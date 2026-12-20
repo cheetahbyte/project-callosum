@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/cheetahbyte/project-callosum/internal/runtime"
 	"github.com/cheetahbyte/soma/pkg/soma"
 	"github.com/cheetahbyte/soma/pkg/wire"
 )
@@ -883,7 +884,7 @@ func TestAdmissionCommitFailureDispatchesNothing(t *testing.T) {
 	})
 	env := append(p.env(), "CALLOSUM_HOME="+home)
 	_, diag, code := runChild(t, dir, append(env, "CALLOSUM_TEST_FAULT=lock-before-admission", "CALLOSUM_TEST_STORE_WAIT=300ms"), "--read-only", rootTask)
-	if code != 1 || !strings.Contains(diag, errStoreFailed.Error()) {
+	if code != 1 || !strings.Contains(diag, runtime.ErrStoreFailed.Error()) {
 		t.Fatalf("root: status %d:\n%s", code, diag)
 	}
 	rootRun := field(t, diag, "run=")
@@ -1414,7 +1415,7 @@ func TestStoreFailureInChildStopsTree(t *testing.T) {
 		t.Fatalf("root: status %d:\n%s", code, diag)
 	}
 	rootRun, childRun := field(t, diag, "run="), field(t, diag, "delegation child=")
-	wantParts(t, diag, "delegation child="+childRun+" parent="+rootRun+" state=unfinished", errStoreFailed.Error())
+	wantParts(t, diag, "delegation child="+childRun+" parent="+rootRun+" state=unfinished", runtime.ErrStoreFailed.Error())
 	if strings.Contains(diag, "state=settled") {
 		t.Errorf("a run settled after the store failed:\n%s", diag)
 	}

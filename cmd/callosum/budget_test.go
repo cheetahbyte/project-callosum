@@ -13,6 +13,7 @@ import (
 	"github.com/cheetahbyte/soma/pkg/wire"
 
 	"github.com/cheetahbyte/project-callosum/internal/delegation"
+	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
 // Run budget tests (spec 0026): the root's request and call limits, the
@@ -349,8 +350,8 @@ func TestChildCallCeiling(t *testing.T) {
 // TestTreeAllowsRootMaximum: the shared tree limit (64 by default) never
 // stops a root that uses the largest --max-requests; its own limit does.
 func TestTreeAllowsRootMaximum(t *testing.T) {
-	if delegation.MaxRequests != maxMaxRequests {
-		t.Fatalf("tree limit %d, root maximum %d", delegation.MaxRequests, maxMaxRequests)
+	if delegation.MaxRequests != runtime.MaxRequests {
+		t.Fatalf("tree limit %d, root maximum %d", delegation.MaxRequests, runtime.MaxRequests)
 	}
 	dir, home := workspace(t)
 	p := newScripted(t, func(_ int, req wire.Request) string {

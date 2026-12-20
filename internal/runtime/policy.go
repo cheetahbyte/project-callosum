@@ -1,4 +1,4 @@
-package main
+package runtime
 
 import (
 	"fmt"
@@ -6,16 +6,14 @@ import (
 
 	"github.com/cheetahbyte/project-callosum/internal/delegation"
 	"github.com/cheetahbyte/project-callosum/internal/history"
+	"github.com/cheetahbyte/project-callosum/internal/inference"
 )
-
-// treeRequests is the shared model request limit of a delegation tree.
-// Only tests narrow it (installChildSeams); no option changes it.
-var treeRequests = delegation.MaxRequests
 
 // newPolicy adapts the delegation rules to the facts the history reads in
 // its admission and request transactions. Both funcs are pure: they close
-// over the tree's original deadline and a clock, and do no I/O.
-func newPolicy(deadline time.Time, now func() time.Time) *history.Policy {
+// over the tree's original deadline, its shared request limit and a clock,
+// and do no I/O.
+func newPolicy(deadline time.Time, now func() time.Time, treeRequests int) *history.Policy {
 	return &history.Policy{
 		Admit: func(f history.AdmissionFacts) error {
 			parent, err := parentGrant(f, deadline)
@@ -51,24 +49,13 @@ func parentGrant(f history.AdmissionFacts, deadline time.Time) (delegation.Grant
 
 // modeTools maps a grant mode to the tool names it holds.
 func modeTools(mode string) ([]string, bool) {
-	switch mode {
-	case "none":
-		return []string{}, true
-	case "read_only":
-		return []string{"list", "read", "find", "grep"}, true
-	case "allow_write":
-		return []string{"list", "read", "find", "grep", "write", "edit"}, true
-	case "allow_native":
-		return []string{"list", "read", "find", "grep", "write", "edit", "shell"}, true
-	}
-	return nil, false
+	return inference.Access(mode).ToolNames()
 }
 
 // childTools maps the mode a delegate call asks for to tool names.
 func childTools(mode string) ([]string, bool) {
-	switch mode {
-	case "none", "read_only":
-		return modeTools(mode)
+	if !inference.Access(mode).Delegable() {
+		return nil, false
 	}
-	return nil, false
+	return modeTools(mode)
 }

@@ -1,10 +1,8 @@
-package main
+package runtime
 
 import (
 	"context"
 	"errors"
-	"fmt"
-	"io"
 	"sync"
 	"time"
 
@@ -27,10 +25,11 @@ const (
 // context. SQLite stays the only channel for notices; the tree only wakes
 // an idle parent after a child's terminal record committed.
 type tree struct {
+	rt         *Runtime
 	store      *history.Store
 	cfg        inference.Config
-	diag       io.Writer // line-atomic and shared by every run
-	deadline   time.Time // the root's original deadline; never reset
+	emit       func(Event) // serialized and shared by every run
+	deadline   time.Time   // the root's original deadline; never reset
 	maxContext int
 	wg         sync.WaitGroup // one per child goroutine
 
@@ -61,9 +60,9 @@ type node struct {
 
 // newTree returns the tree of a root run with cfg. Its children run with
 // cfg but the library's default budget, whatever the root's limits are.
-func newTree(store *history.Store, cfg inference.Config, diag io.Writer, deadline time.Time, maxContext int) *tree {
+func (rt *Runtime) newTree(store *history.Store, cfg inference.Config, emit func(Event), deadline time.Time, maxContext int) *tree {
 	cfg.Budget = inference.Budget{}
-	return &tree{store: store, cfg: cfg, diag: diag, deadline: deadline, maxContext: maxContext}
+	return &tree{rt: rt, store: store, cfg: cfg, emit: emit, deadline: deadline, maxContext: maxContext}
 }
 
 // root registers the root run, which runs under ctx until cancel.
@@ -89,8 +88,8 @@ func (t *tree) delegation(n *node) *inference.Delegation {
 // delegate admits a child of n and starts it once the admission committed.
 // A replayed admission returns the original child and starts nothing.
 func (t *tree) delegate(ctx context.Context, n *node, c inference.DelegateCall) (string, error) {
-	hit("before-admission-commit")
-	wctx, cancel := bounded(ctx)
+	t.rt.hit("before-admission-commit")
+	wctx, cancel := t.rt.bounded(ctx)
 	child, err := n.pending.Delegate(wctx, history.ChildRequest{
 		RequestID: c.RequestID, CallID: c.CallID, OperationID: c.OperationID,
 		Brief: c.Brief, Mode: c.Tools, AllowDelegation: c.AllowDelegation,
@@ -107,7 +106,7 @@ func (t *tree) delegate(ctx context.Context, n *node, c inference.DelegateCall) 
 	case child.Duplicate:
 		return child.RunID, nil
 	}
-	hit("after-admission")
+	t.rt.hit("after-admission")
 	t.launch(n, child, c.Brief)
 	return child.RunID, nil
 }
@@ -129,8 +128,9 @@ func (t *tree) launch(parent *node, c history.Child, brief string) {
 	if swept {
 		cancel()
 	}
-	t.printf("delegation child=%s parent=%s depth=%d grant=%s allow_delegation=%t state=accepted\n",
-		n.runID, parent.runID, n.depth, n.mode, c.Pending.AllowsDelegation)
+	t.emit(Event{Kind: EventChildAccepted, RunID: n.runID, ParentRunID: parent.runID, Child: &Child{
+		Depth: n.depth, Grant: n.mode, AllowDelegation: c.Pending.AllowsDelegation,
+	}})
 	go t.run(n, brief, swept)
 }
 
@@ -156,20 +156,17 @@ func (t *tree) run(n *node, brief string, swept bool) {
 	}
 	access := inference.AccessNone
 	var ws *localtools.Workspace
-	var call toolCall
+	var call ToolCall
 	if n.mode == string(inference.AccessReadOnly) {
-		w, err := openWorkspace(inference.AccessReadOnly)
+		w, err := t.rt.openWorkspace(inference.AccessReadOnly)
 		if err != nil {
 			t.settle(n, inference.Result{}, err, 0)
 			return
 		}
 		defer func() { _ = w.Close() }()
-		access, ws, call = inference.AccessReadOnly, w, w.Call
-		if wrapCall != nil {
-			call = wrapCall(call)
-		}
+		access, ws, call = inference.AccessReadOnly, w, t.rt.wrap(w.Call)
 	}
-	rec := newRecorder(t.store, n.pending, ws)
+	rec := t.rt.newRecorder(t.store, n.pending, ws)
 	rec.tree, rec.node = t, n
 	res, err := inference.RunDurable(n.ctx, t.cfg, brief, rec.observe(t.observer(n)), inference.Durable{
 		RunID: n.runID, MaxContextBytes: t.maxContext, Access: access, Call: call,
@@ -178,25 +175,24 @@ func (t *tree) run(n *node, brief string, swept bool) {
 	t.settle(n, res, err, rec.requests)
 }
 
-// observer shows a child's progress on stderr, attributed to the child. Its
-// text never reaches stdout.
+// observer emits a child's progress, attributed to the child and its
+// parent. Its text is never emitted: it reaches the parent as a notice.
 func (t *tree) observer(n *node) inference.Observer {
-	w := prefixed{w: t.diag, prefix: "child=" + n.runID + " "}
 	return func(e inference.Event) {
 		switch e.Kind {
 		case inference.EventText:
 			return
 		case inference.EventStarted:
 			// The parent started it, not the user (see history's initiator).
-			e.Run.Initiator = initiatorDelegation
+			e.Run.Initiator = InitiatorDelegation
 		default:
 		}
-		progress(w, e)
+		t.emit(Event{Kind: EventProgress, RunID: n.runID, ParentRunID: n.parent.runID, Progress: e})
 	}
 }
 
-// initiatorDelegation is shown for a run its parent started.
-const initiatorDelegation inference.Initiator = "delegation"
+// InitiatorDelegation is the initiator of a run its parent started.
+const InitiatorDelegation inference.Initiator = "delegation"
 
 // settle records child n's outcome and its notice in one transaction,
 // releases its lock and only then wakes its parent. requests is the number
@@ -215,12 +211,12 @@ func (t *tree) settle(n *node, res inference.Result, runErr error, requests int)
 	}
 	recorded := !t.store.Failed()
 	if recorded {
-		ctx, cancel := bounded(context.Background())
+		ctx, cancel := t.rt.bounded(context.Background())
 		recorded = n.pending.FinishNotice(ctx, res.Text, outcome, failure) == nil
 		cancel()
 	}
 	if recorded {
-		hit("after-notice")
+		t.rt.hit("after-notice")
 	}
 	_ = n.pending.Close()
 	t.mu.Lock()
@@ -228,16 +224,14 @@ func (t *tree) settle(n *node, res inference.Result, runErr error, requests int)
 	parentEnded := n.parent.ended
 	t.mu.Unlock()
 	if !recorded {
-		t.printf("delegation child=%s parent=%s state=unfinished requests=%d: work history could not be saved\n", n.runID, n.parent.runID, requests)
+		t.emit(Event{Kind: EventChildUnfinished, RunID: n.runID, ParentRunID: n.parent.runID, Child: &Child{Requests: requests}})
 		t.abort()
 		return
 	}
 	wakeUp(n.parent)
-	line := fmt.Sprintf("delegation child=%s parent=%s state=settled outcome=%s requests=%d", n.runID, n.parent.runID, outcome, requests)
-	if parentEnded {
-		line += " parent_terminal=true"
-	}
-	t.printf("%s\n", line)
+	t.emit(Event{Kind: EventChildSettled, RunID: n.runID, ParentRunID: n.parent.runID, Child: &Child{
+		Outcome: outcome, Requests: requests, ParentTerminal: parentEnded,
+	}})
 }
 
 // wakeUp leaves a wake-up token for n unless one is already waiting.
@@ -259,7 +253,7 @@ func (t *tree) markEnded(n *node) {
 // refused by the store; one admitted just before is cancelled here or on
 // registration. It returns the number of runs the record stopped.
 func (t *tree) stop(n *node) int {
-	ctx, cancel := bounded(context.Background())
+	ctx, cancel := t.rt.bounded(context.Background())
 	stopped, err := t.store.StopSubtree(ctx, n.runID)
 	cancel()
 	// A failed record failed the store: nothing more is recorded, so the
@@ -279,7 +273,7 @@ func (t *tree) stop(n *node) int {
 		d.cancel()
 	}
 	if len(stopped) > 0 && !again {
-		t.printf("delegation stop run=%s stopped=%d\n", n.runID, len(stopped))
+		t.emit(Event{Kind: EventSubtreeStopped, RunID: n.runID, Stopped: len(stopped)})
 	}
 	return len(stopped)
 }
@@ -309,7 +303,7 @@ func (t *tree) abort() {
 // ctx ended. It sends nothing and polls nothing.
 func (t *tree) idle(ctx context.Context, n *node) error {
 	if t.store.Failed() {
-		return errStoreFailed
+		return ErrStoreFailed
 	}
 	select {
 	case <-n.wake:
@@ -317,14 +311,14 @@ func (t *tree) idle(ctx context.Context, n *node) error {
 		return ctx.Err()
 	}
 	if t.store.Failed() {
-		return errStoreFailed
+		return ErrStoreFailed
 	}
 	return nil
 }
 
 // result returns a result already delivered to run n.
 func (t *tree) result(ctx context.Context, n *node, childRunID string) (string, error) {
-	ctx, cancel := bounded(ctx)
+	ctx, cancel := t.rt.bounded(ctx)
 	defer cancel()
 	nt, ok, err := n.pending.DeliveredNotice(ctx, childRunID)
 	switch {
@@ -355,7 +349,7 @@ func (t *tree) rootReturned(root *node, outcome string) {
 	if outcome == string(inference.OutcomeCancelled) {
 		// An idle run stops without a stopping state: record its own
 		// accepted cancellation before its subtree's (idempotent).
-		ctx, cancel := bounded(context.Background())
+		ctx, cancel := t.rt.bounded(context.Background())
 		_ = root.pending.Cancel(ctx)
 		cancel()
 	}
@@ -398,12 +392,10 @@ func (t *tree) outstanding() int {
 // wait blocks until every child settled.
 func (t *tree) wait() { t.wg.Wait() }
 
-// drain keeps the process alive after the root completed until its
-// descendants settle. They stop on their own at the original deadline; an
+// drain blocks after the root completed until its descendants settle. They stop on their own at the original deadline; an
 // interrupt (ctx cancelled) records their stop first. The root's committed
 // outcome is never changed.
 func (t *tree) drain(ctx context.Context, root *node) {
-	t.printf("drain outstanding=%d\n", t.outstanding())
 	settled := make(chan struct{})
 	go func() {
 		t.wait()
@@ -411,46 +403,17 @@ func (t *tree) drain(ctx context.Context, root *node) {
 	}()
 	select {
 	case <-settled:
-		t.printf("drain settled\n")
+		t.emit(Event{Kind: EventDrained, RunID: root.runID})
 		return
 	case <-ctx.Done():
 	}
 	if !errors.Is(ctx.Err(), context.Canceled) {
 		// The original deadline: the descendants time out on their own.
 		<-settled
-		t.printf("drain settled\n")
+		t.emit(Event{Kind: EventDrained, RunID: root.runID})
 		return
 	}
 	stopped := t.stop(root)
 	<-settled
-	t.printf("drain interrupted stopped=%d\n", stopped)
-}
-
-func (t *tree) printf(format string, args ...any) {
-	_, _ = fmt.Fprintf(t.diag, format, args...)
-}
-
-// lineWriter serializes writes of whole lines from concurrent runs.
-type lineWriter struct {
-	mu sync.Mutex
-	w  io.Writer
-}
-
-func (l *lineWriter) Write(p []byte) (int, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.w.Write(p)
-}
-
-// prefixed writes each line (one Write per line) with a prefix.
-type prefixed struct {
-	w      io.Writer
-	prefix string
-}
-
-func (p prefixed) Write(b []byte) (int, error) {
-	if _, err := io.WriteString(p.w, p.prefix+string(b)); err != nil {
-		return 0, err
-	}
-	return len(b), nil
+	t.emit(Event{Kind: EventDrained, RunID: root.runID, Interrupted: true, Stopped: stopped})
 }
