@@ -7,9 +7,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
 from pathlib import Path
 import re
+import shutil
+import signal
 import subprocess
 import tempfile
-from threading import Event, Lock, Thread
+from threading import Condition, Event, Lock, Thread
 
 TOKEN = "daily-smoke-token"
 ANSWER = "src/answer.txt"
@@ -367,8 +369,130 @@ def ask_during_run(repo):
     require(not repo.git("status", "--porcelain"), "ask changed the checkout")
 
 
+class Background:
+    """A CLI process left running, its stderr collected line by line."""
+
+    def __init__(self, repo, args, env, on_line=None):
+        self.lines, self.cond, self.on_line = [], Condition(), on_line
+        self.proc = subprocess.Popen([repo.binary, *args], cwd=repo.path, env=env, stdin=subprocess.DEVNULL,
+                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                     encoding="utf-8", errors="replace")
+        self.reader = Thread(target=self.read)
+        self.reader.start()
+
+    def read(self):
+        for line in self.proc.stderr:
+            if self.on_line:
+                self.on_line(line)
+            with self.cond:
+                self.lines.append(line)
+                self.cond.notify_all()
+        with self.cond:
+            self.lines.append(None)
+            self.cond.notify_all()
+
+    def await_line(self, part):
+        with self.cond:
+            found = self.cond.wait_for(lambda: any(l is None or part in l for l in self.lines), 15)
+            line = next((l for l in self.lines if l is None or part in l), None) if found else None
+        require(line is not None, f"no {part!r} line: {self.stderr()}")
+        return line
+
+    def stderr(self):
+        with self.cond:
+            return "".join(l for l in self.lines if l)
+
+    def finish(self, sig=None):
+        if sig is not None and self.proc.poll() is None:
+            self.proc.send_signal(sig)
+        try:
+            stdout = self.proc.stdout.read()
+            self.proc.wait(15)
+        finally:
+            if self.proc.poll() is None:
+                self.proc.kill()
+                self.proc.wait()
+            self.reader.join()
+        return stdout, self.stderr(), self.proc.returncode
+
+
+def hosted_reconnect(repo):
+    prompt, payload, answer = "Write the hosted note.", "hosted payload\n", "hosted note written"
+    attached = Event()
+
+    def script():
+        offered((yield), "write")
+        # The run waits here until a second client is attached to it.
+        require(attached.wait(8), "attach never connected")
+        req = yield [tool("write", path="hosted.txt", content=payload)]
+        require(result(req, "write")["path"] == "hosted.txt", "hosted write not acknowledged")
+        yield answer
+
+    # A short private CALLOSUM_HOME keeps the default socket path within the
+    # Unix socket path limit; temporary directories on macOS are too long.
+    home = tempfile.mkdtemp(prefix="callosum-", dir="/tmp")
+    env = repo.env | repo.soma | {"CALLOSUM_HOME": home}
+    server, hosts = repo.server, []
+
+    def serve():
+        host = Background(repo, ("host", "serve"), env)
+        hosts.append(host)
+        return host, host.await_line("host serving ")
+
+    def stop(host):
+        _, stderr, code = host.finish(signal.SIGTERM)
+        require(code == 0 and "host stopped" in stderr, f"host exited {code}: {stderr}")
+
+    def client(*args):
+        return repo.spawn([repo.binary, "host", *args], env)
+
+    try:
+        server.reset(script())
+        next(server.script)
+        host, serving = serve()
+        start = client("start", "--detach", "--request-id", "smoke-1", prompt)
+        require(start.returncode == 0, f"host start exited {start.returncode}: {start.stderr}")
+        run = identifier(start.stderr, "run")
+
+        def seen(line):
+            if line.startswith("snapshot run="):
+                attached.set()
+
+        stdout, stderr, code = Background(repo, ("host", "attach", run), env, seen).finish()
+        require(code == 0 and stdout == answer, f"attach exited {code} with {stdout!r}: {stderr}")
+        require("tool=write phase=finished" in stderr and f"run={run} outcome=completed" in stderr,
+                f"attach did not show the tool and outcome: {stderr}")
+        require((repo.path / "hosted.txt").read_text(encoding="utf-8") == payload, "hosted write did not persist")
+        require(server.requests == 2 and server.script is None, f"Soma saw {server.requests} request(s), want 2")
+        stop(host)
+
+        down = client("status")
+        require(down.returncode == 1 and "callosum host serve" in down.stderr,
+                f"status without a host exited {down.returncode}: {down.stderr}")
+        host, again = serve()
+        require(identifier(again, "instance") != identifier(serving, "instance"), "restarted host kept its instance")
+        saved = client("attach", run)
+        require(saved.returncode == 0 and saved.stdout == answer and "saved=true" in saved.stderr
+                and "tool=" not in saved.stderr, f"attach after restart: {saved.returncode} {saved.stdout!r} {saved.stderr}")
+        dup = client("start", "--detach", "--request-id", "smoke-1", prompt)
+        require(dup.returncode == 0 and f"run={run}" in dup.stderr and "duplicate=true" in dup.stderr,
+                f"resend was not reported as a duplicate: {dup.stderr}")
+        conflict = client("start", "--detach", "--request-id", "smoke-1", "Another prompt.")
+        require(conflict.returncode == 1 and "different prompt" in conflict.stderr,
+                f"conflicting resend exited {conflict.returncode}: {conflict.stderr}")
+        require(server.requests == 2, f"restart or resend sent a model request ({server.requests} in all)")
+        stop(host)
+        if server.issue is not None:
+            raise server.issue
+    finally:
+        for host in hosts:
+            if host.proc.poll() is None:
+                host.finish(signal.SIGKILL)
+        shutil.rmtree(home, ignore_errors=True)
+
+
 CASES = (workspace_search, edit_test_retest, cross_process_resume, removed_grant_flags,
-         default_toolset, outside_path_rejected, ask_during_run)
+         default_toolset, outside_path_rejected, ask_during_run, hosted_reconnect)
 
 
 def main():

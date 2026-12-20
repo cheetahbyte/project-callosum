@@ -24,8 +24,10 @@
 // ErrDisconnected, call it again with After(cursor of the last frame
 // received).
 //
-// Host state lives in memory only: after a host restart every earlier run
-// is unknown (wire.CodeUnknownRun) and nothing is replayed.
+// Events are never replayed across a host restart. An in-memory host then
+// knows no earlier run (wire.CodeUnknownRun); a durable host reports an
+// earlier run from its work history as one snapshot (wire.Snapshot.Saved).
+// Host tells them apart and identifies the host process.
 package client
 
 import (
@@ -132,6 +134,15 @@ func (c *Client) Start(ctx context.Context, req wire.StartRequest) (wire.StartRe
 	}
 	err = c.call(ctx, http.MethodPost, "/v1/runs", body, &resp)
 	return resp, err
+}
+
+// Host returns the identity of the host serving the socket: its instance
+// ID, which changes when the host restarts, and for a durable host its
+// workspace. Pass a ctx with a deadline: none is imposed here.
+func (c *Client) Host(ctx context.Context) (wire.HostInfo, error) {
+	var info wire.HostInfo
+	err := c.call(ctx, http.MethodGet, "/v1/host", nil, &info)
+	return info, err
 }
 
 // Snapshot returns the current state of a run. Pass a ctx with a

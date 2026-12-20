@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -23,6 +24,9 @@ const (
 
 func (h *Host) routes() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/host", func(w http.ResponseWriter, _ *http.Request) {
+		h.writeJSON(w, http.StatusOK, h.info)
+	})
 	mux.HandleFunc("POST /v1/runs", h.handleStart)
 	mux.HandleFunc("GET /v1/runs/{id}", h.handleSnapshot)
 	mux.HandleFunc("POST /v1/runs/{id}/cancel", h.handleCancel)
@@ -37,6 +41,10 @@ func (h *Host) handleStart(w http.ResponseWriter, req *http.Request) {
 	start, msg := h.decodeStart(w, req)
 	if msg != "" {
 		h.writeError(w, http.StatusBadRequest, wire.CodeInvalidRequest, msg)
+		return
+	}
+	if start.Workspace != "" && !h.serves(start.Workspace) {
+		h.writeError(w, http.StatusConflict, wire.CodeWorkspaceMismatch, "the host does not serve that workspace; see GET /v1/host")
 		return
 	}
 	timeout := h.opts.DefaultTimeout
@@ -66,6 +74,13 @@ func (h *Host) handleStart(w http.ResponseWriter, req *http.Request) {
 	r.mu.Lock()
 	ref = r.refusal
 	r.mu.Unlock()
+	if ref != nil && ref.duplicate != "" {
+		// The work history accepted the request ID: report that run.
+		if r, ref = h.find(req.Context(), ref.duplicate); ref == nil {
+			h.writeJSON(w, http.StatusOK, wire.StartResponse{Run: r.snapshot(), Duplicate: true})
+			return
+		}
+	}
 	if ref != nil {
 		h.writeError(w, ref.status, ref.code, ref.message)
 		return
@@ -105,8 +120,20 @@ func (h *Host) decodeStart(w http.ResponseWriter, req *http.Request) (start wire
 		return start, "timeout_ms must not be negative"
 	case start.TimeoutMS > h.opts.MaxTimeout.Milliseconds():
 		return start, "timeout_ms is over the host's maximum of " + strconv.FormatInt(h.opts.MaxTimeout.Milliseconds(), 10)
+	case start.Workspace != "" && !filepath.IsAbs(start.Workspace):
+		return start, "workspace must be an absolute path"
 	}
 	return start, ""
+}
+
+// serves reports whether workspace, an absolute path, names the host's
+// workspace. An in-memory host serves none.
+func (h *Host) serves(workspace string) bool {
+	if h.info.Workspace == "" {
+		return false
+	}
+	resolved, err := filepath.EvalSymlinks(workspace)
+	return err == nil && resolved == h.info.Workspace
 }
 
 func validRequestID(id string) bool {
@@ -122,18 +149,31 @@ func validRequestID(id string) bool {
 }
 
 func (h *Host) handleSnapshot(w http.ResponseWriter, req *http.Request) {
-	r := h.lookup(req.PathValue("id"))
-	if r == nil {
-		h.writeUnknown(w)
+	r, ref := h.find(req.Context(), req.PathValue("id"))
+	if ref != nil {
+		h.writeError(w, ref.status, ref.code, ref.message)
 		return
 	}
 	h.writeJSON(w, http.StatusOK, r.snapshot())
 }
 
+// owned returns the run named by req that this host can stream or cancel,
+// or writes the refusal.
+func (h *Host) owned(w http.ResponseWriter, req *http.Request) *run {
+	r, ref := h.find(req.Context(), req.PathValue("id"))
+	if ref == nil && r.snapshot().NotOwned {
+		ref = refusedNotOwner
+	}
+	if ref != nil {
+		h.writeError(w, ref.status, ref.code, ref.message)
+		return nil
+	}
+	return r
+}
+
 func (h *Host) handleCancel(w http.ResponseWriter, req *http.Request) {
-	r := h.lookup(req.PathValue("id"))
+	r := h.owned(w, req)
 	if r == nil {
-		h.writeUnknown(w)
 		return
 	}
 	r.stop()
@@ -154,9 +194,8 @@ func (h *Host) handleEvents(w http.ResponseWriter, req *http.Request) {
 			return
 		}
 	}
-	r := h.lookup(req.PathValue("id"))
+	r := h.owned(w, req)
 	if r == nil {
-		h.writeUnknown(w)
 		return
 	}
 
@@ -199,10 +238,6 @@ func (h *Host) flush(rc *http.ResponseController) error {
 		return err
 	}
 	return rc.Flush()
-}
-
-func (h *Host) writeUnknown(w http.ResponseWriter) {
-	h.writeError(w, http.StatusNotFound, wire.CodeUnknownRun, "no such run: it never existed, was evicted, or predates a host restart")
 }
 
 func (h *Host) writeError(w http.ResponseWriter, status int, code wire.ErrorCode, msg string) {

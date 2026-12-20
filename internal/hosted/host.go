@@ -1,12 +1,20 @@
-// Package hosted is a runtime host: it owns runs in memory and serves them to
-// local clients over HTTP/1.1 on a private Unix domain socket, following the
+// Package hosted is a runtime host: it owns runs and serves them to local
+// clients over HTTP/1.1 on a private Unix domain socket, following the
 // contract in package wire.
 //
-//	h, err := hosted.Listen(hosted.Options{SocketPath: path, Run: hosted.Inference(cfg)})
+//	h, err := hosted.Listen(hosted.Options{SocketPath: path, Runtime: rt})
 //	if err != nil {
-//		return err // the socket could not be secured or bound
+//		return err // the socket could not be secured or bound, or the history recovered
 //	}
 //	err = h.Serve(ctx) // blocks until ctx is done, then cancels runs and removes the socket
+//
+// A host is durable or in-memory. A durable host (Options.Runtime) performs
+// every run as an agent run of the shared runtime.Runtime in its one
+// workspace and data directory, so its runs are recorded in the work
+// history: after a restart they are reported from there, a resent request
+// ID reports its run, and a run whose owner died is recovered as
+// interrupted, never resumed. An in-memory host (Options.Run) performs any
+// RunFunc, such as Inference, and forgets everything when it stops.
 //
 // The host owns every run it starts: a run's context derives from the
 // host's lifetime and the run's deadline, never from a request, so a client
@@ -20,12 +28,17 @@
 // is created with mode 0600. Any process of that user can use the host.
 //
 // Limitations:
-//   - State is held in memory only. A host restart forgets every run, cursor
-//     and request ID; nothing is written to disk but the socket and its lock
-//     file.
-//   - Request IDs deduplicate only while their run is retained: active runs
-//     and the most recent Options.RetainRuns ended runs. A resend after
-//     eviction starts a new run.
+//   - Events and cursors are held in memory only. An in-memory host's
+//     restart forgets every run, cursor and request ID; nothing is written to
+//     disk but the socket and its lock file. A durable host reports earlier
+//     runs from the work history as a snapshot, without events.
+//   - An in-memory host deduplicates request IDs only while their run is
+//     retained: active runs and the most recent Options.RetainRuns ended
+//     runs. A resend after eviction starts a new run. A durable host also
+//     asks the work history.
+//   - A durable host forwards the progress of its top-level runs only;
+//     delegated runs' progress is not sent, and a run reports its outcome
+//     once every run it delegated settled.
 //   - A snapshot carries a run's full answer text, so memory grows with the
 //     answers of retained runs; only the replay window is bounded.
 //   - Shutdown waits for every RunFunc to return after cancellation. A
@@ -35,6 +48,7 @@ package hosted
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -47,7 +61,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/cheetahbyte/project-callosum/internal/hosted/wire"
 	"github.com/cheetahbyte/project-callosum/internal/inference"
+	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
 // RunFunc performs one run. It follows inference.Run's contract: ctx has a
@@ -71,8 +87,15 @@ type Options struct {
 	// directory must be private to the effective user (see the package
 	// documentation); only a missing final directory is created.
 	SocketPath string
-	// Run performs each run; required.
+	// Run performs each run of an in-memory host. Exactly one of Run and
+	// Runtime is required.
 	Run RunFunc
+	// Runtime makes the host durable: it performs each start as an agent
+	// run of Runtime, under the start's request ID, in Runtime's workspace,
+	// and reads the work history in Runtime's data directory, which must be
+	// set. Configure Runtime with the model defaults (Environment) the
+	// runs use; the credential stays in the host process.
+	Runtime *runtime.Runtime
 	// MaxActive is the number of active runs admitted at once; default 8.
 	MaxActive int
 	// RetainEvents is the number of events kept per run for cursor replay;
@@ -99,6 +122,9 @@ const maxSocketPath = 103
 // shutdownGrace bounds the graceful HTTP shutdown once every run ended.
 const shutdownGrace = 5 * time.Second
 
+// recoverWait bounds the recovery sweep of a durable host's Listen.
+const recoverWait = 30 * time.Second
+
 func (o Options) withDefaults() (Options, error) {
 	switch {
 	case o.SocketPath == "":
@@ -107,8 +133,8 @@ func (o Options) withDefaults() (Options, error) {
 		return o, fmt.Errorf("hosted: the socket path %q must be absolute", o.SocketPath)
 	case len(o.SocketPath) > maxSocketPath:
 		return o, fmt.Errorf("hosted: the socket path is %d bytes, over the limit of %d; choose a shorter path", len(o.SocketPath), maxSocketPath)
-	case o.Run == nil:
-		return o, errors.New("hosted: a RunFunc is required")
+	case (o.Run == nil) == (o.Runtime == nil):
+		return o, errors.New("hosted: exactly one of a RunFunc and a Runtime is required")
 	case o.MaxActive < 0 || o.RetainEvents < 0 || o.RetainBytes < 0 || o.RetainRuns < 0:
 		return o, errors.New("hosted: limits must not be negative")
 	case o.DefaultTimeout < 0 || o.MaxTimeout < 0 || o.WriteTimeout < 0:
@@ -141,6 +167,8 @@ type Host struct {
 	lock *os.File
 	srv  *http.Server
 
+	info wire.HostInfo // Workspace is set for a durable host
+
 	// base is the host's lifetime; every run's context derives from it.
 	base     context.Context
 	stopRuns context.CancelFunc
@@ -160,10 +188,26 @@ type Host struct {
 
 // Listen validates opts, secures the socket's directory, takes the socket's
 // lock and binds the socket. Call Serve to serve it, or Close to release it.
+//
+// A durable host first resolves its workspace and records the recovery of
+// every dead unfinished run of the work history, as the next durable
+// prompt would; a run live in another process is left to its owner.
 func Listen(opts Options) (*Host, error) {
 	opts, err := opts.withDefaults()
 	if err != nil {
 		return nil, err
+	}
+	info := wire.HostInfo{InstanceID: rand.Text(), PID: os.Getpid(), StartedAt: time.Now().UTC(), Durable: opts.Runtime != nil}
+	if rt := opts.Runtime; rt != nil {
+		if info.Workspace, err = rt.Workspace(); err != nil {
+			return nil, fmt.Errorf("hosted: %w", err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), recoverWait)
+		err = rt.Recover(ctx, nil)
+		cancel()
+		if err != nil {
+			return nil, fmt.Errorf("hosted: cannot recover the work history: %w", err)
+		}
 	}
 	ln, lock, err := bindSocket(opts.SocketPath)
 	if err != nil {
@@ -172,6 +216,7 @@ func Listen(opts Options) (*Host, error) {
 	base, stop := context.WithCancel(context.Background())
 	h := &Host{
 		opts:     opts,
+		info:     info,
 		ln:       ln,
 		lock:     lock,
 		base:     base,

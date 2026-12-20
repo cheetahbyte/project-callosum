@@ -1,6 +1,6 @@
 # 0016 — Local hosted connectivity
 
-**Status:** Proposed; library slice implemented, CLI integration pending · **Milestone:** M4.1
+**Status:** Proposed; durable host and `callosum host` CLI implemented, pending integration · **Issue:** [#12](https://github.com/cheetahbyte/project-callosum/issues/12) · **Milestone:** M4.1
 
 A hosted runtime on this machine owns an inference run. Two local clients observe the same run, either can disconnect and resume by cursor, and no reconnect or resend causes a second model request. See the [roadmap](../roadmap.md), [execution ownership](../adr/0003-execution-ownership.md), [run lifecycle](../adr/0006-run-lifecycle.md), [trusted agents](../adr/0011-trusted-agents.md) and [Communication and synchronization](../../README.md#communication-and-synchronization). [Plan](../plans/2026-12-20-hosted.md).
 
@@ -8,19 +8,29 @@ A hosted runtime on this machine owns an inference run. Two local clients observ
 
 The authoritative message contract is [`internal/hosted/wire`](../../internal/hosted/wire/wire.go): HTTP/1.1 with JSON over a Unix domain socket, with a line-delimited JSON stream for events.
 
+- **Two kinds of host.** An in-memory host performs any run function and forgets everything when it stops. A durable host, the one the CLI serves, performs each start as an agent run of the shared runtime, with tools, under the start's request ID, in one explicit workspace and data directory, so its runs are saved in the work history. `GET /v1/host` identifies the owner: a random instance ID per start, its PID, start time, whether it is durable and its canonical workspace. A start that names another workspace is `workspace_mismatch`; nothing is recorded or sent.
 - **One owner.** The host owns every run it starts. A run's lifetime derives from the host and the run's deadline, never from a client's request. A starter or observer that disconnects does not cancel or change the run.
 - **Start and dedupe.** A start needs a request ID. The same ID with the same prompt reports the existing run (`duplicate`) and starts nothing, also when two starts race. The same ID with a different prompt is `request_conflict`. A start rejected before the run began releases its ID. Deduplication does not make external effects exactly-once.
 - **Observe.** Every event has a cursor, starting at 1. `after=N` replays events `N+1…` when the host retains them, then continues live. Without `after`, or when `N` is outside the retained window, the first frame is a snapshot that replaces what the client knew. The stream ends after the frame that reports the run's end. A client that applies frames in order ends with exactly the answer text.
 - **Bounded replay.** Per run the host retains a bounded window of recent events (count and text bytes) plus the aggregate for a snapshot. Observers pull from it; there is no per-observer queue. An observer that falls behind gets a snapshot; one that stops reading is dropped after a write timeout. Neither delays the run or other observers.
 - **Cancel.** Any client can cancel a run; it is idempotent. The reply shows `stopping`, or `ended` if the run settled first. The outcome is the one the run reports.
 - **Local authorization.** Access is filesystem permission only. The socket's directory must be a real directory owned by the effective user with no group or other access; the host refuses otherwise and never changes an existing directory. The socket is mode 0600, guarded by an exclusive lock file so two hosts cannot serve one path; a stale socket is replaced only under that lock. Any process of the same OS user has full access. There is no network listener.
-- **Secrets and payloads.** The Soma credential and endpoint stay in the host process. The contract returns no prompt, credential or endpoint; tool and steering events are payload-free metadata; failure messages are the safe ones written by inference. The host logs nothing and retains a prompt only as a hash for dedupe.
-- **Ephemeral state.** Runs, cursors and request IDs live in the host's memory. After a host restart every earlier run ID is `unknown_run`: nothing is replayed, and a resent request ID starts a new run. Ended runs are retained up to a limit, then evicted with their request IDs.
+- **Secrets and payloads.** The Soma credential and endpoint stay in the host process. The contract returns no prompt, credential or endpoint; tool and steering events are payload-free metadata; failure messages are the safe ones written by inference. The host logs nothing. An in-memory host retains a prompt only as a hash for dedupe; a durable host saves its runs like any durable prompt.
+- **Restarts.** Events and cursors live in the host's memory only; ended runs are retained up to a limit, then evicted. After an in-memory host restarts, every earlier run ID is `unknown_run` and a resent request ID starts a new run. A durable host reports a run it does not hold, such as one from before a restart, from the work history as one snapshot (`saved`, cursor 0, the answer text and outcome) and never replays it. A resent request ID that the history accepted reports that run (`duplicate`); with another prompt it is `request_conflict`. When it starts, the host records each dead unfinished run as `interrupted` (`stopped` if its cancellation had been accepted) and never resumes or retries it. A run that is live in another process is reported `not_owned`; the host never takes it over, and refuses to stream or cancel it (`not_owner`).
 - **Shutdown.** The host refuses new starts (`shutting_down`), cancels active runs, waits for them to settle so connected observers receive the outcome, then removes the socket.
 
 ## Progress and failure
 
-Clients see `active`, `stopping` and `ended`, the run's progress states, text fragments, payload-free tool and steering metadata, and one outcome with usage and a safe failure. Refusals carry a stable code: `invalid_request`, `unknown_run`, `request_conflict`, `busy`, `shutting_down`, `internal`. The client library distinguishes no host at the socket, a broken stream and a protocol error. It never resends a start on its own; following a run only observes.
+Clients see `active`, `stopping` and `ended`, the run's progress states, text fragments, payload-free tool and steering metadata, and one outcome with usage and a safe failure. Refusals carry a stable code: `invalid_request`, `unknown_run`, `request_conflict`, `not_owner`, `workspace_mismatch`, `busy` (also: another agent run or job uses a durable host's workspace), `shutting_down`, `internal`. The client library distinguishes no host at the socket, a broken stream and a protocol error. It never resends a start on its own; following a run only observes.
+
+## CLI
+
+`callosum host serve|start|attach|status|cancel` (see `callosum --help`) is a thin client of this contract.
+
+- `serve` runs a durable host for the current directory, with the normal data directory and settings, in the foreground until Ctrl-C or SIGTERM. It prints the socket, workspace, PID and instance once the socket answers. Nothing starts or backgrounds a host on its own.
+- The socket defaults to `<data dir>/host/<first 16 hex digits of SHA-256 of the canonical workspace>.sock`, so every command in one directory finds its host; `--socket` overrides it. A default over the 103-byte limit is refused with that advice.
+- `start` always sends the current directory as the workspace and a request ID (default random, printed); it follows the run unless `--detach`. `attach` follows from the latest snapshot or `--after N`; a saved run is shown as saved, not replayed. Ending or interrupting a client never cancels the run. Exit status: 0 completed, 130 cancelled (or a client interrupted while following), 1 otherwise or refused, 2 usage.
+- With no host at the socket, client commands say so, suggest `callosum host serve` and start nothing. Output never shows the prompt, token or endpoint.
 
 ## Acceptance cases
 
@@ -32,16 +42,19 @@ Real `inference.Run` through the host against a scripted loopback Soma, two real
 - [x] **Broken connection.** Following a run across a connection cut reconstructs the exact text.
 - [x] **Starter leaves.** The run completes after the starter's connection drops, and a resend finds it.
 - [x] **Cancel from another client.** Every observer sees `cancelled`.
-- [x] **Restart forgets.** A new host on the same path answers `unknown_run` for the old run; nothing is replayed or sent. While down, clients report the host unavailable.
+- [x] **Restart forgets (in-memory).** A new host on the same path answers `unknown_run` for the old run; nothing is replayed or sent. While down, clients report the host unavailable.
 - [x] **No secrets on the socket.** No frame, snapshot or raw response contains the token, endpoint or prompt, including when Soma echoes the token in an auth failure.
 - [x] **Private socket.** Socket 0600, directory 0700; group-accessible directories, non-socket paths and a second host are refused.
-- [ ] **CLI.** A `callosum` command serves the host and client commands start, observe and cancel. Pending M3's shared changes.
+- [x] **Durable tool run outlives its starter.** A run with a tool call continues after its starter leaves; a late observer catches up from a snapshot.
+- [x] **Durable restart.** A new host reports earlier runs from the work history without replay or model requests; a resend is a duplicate, a changed prompt conflicts.
+- [x] **Dead and foreign runs.** A dead run is reported interrupted and never resumed; a run live in another process is `not_owned` and never taken over; another workspace is refused.
+- [x] **CLI.** Separate processes against one served host: `start --detach`, then `attach` from another client shows tool progress, the exact answer and the outcome; `status` shows the owner and workspace. With the host stopped, clients report no host. A restarted host (new instance) shows the saved result, reports the resend as a duplicate and refuses a changed prompt, with no new model request. Cancel from another client ends the run `cancelled`; an interrupted follower leaves the run active; another directory is refused; a second host on the socket is refused; usage errors exit 2.
 
 ## Non-goals
 
 - network listeners, TLS, paired credentials, WebSockets and OpenAPI ([0017](0017-remote-clients.md))
-- durable hosted runs, work history, continuation, tools, steering or side questions through the host; the wire has the event shapes, but only text-only runs are wired
-- replay across a host restart, or persistence of streamed fragments
+- continuation, steering, side questions, follow-ups or delegated runs' progress through the host; it serves new top-level agent runs only
+- replay across a host restart, or persistence of streamed fragments and cursors
 - starting or supervising the host as a daemon
 - per-client identity, or protection from other processes of the same OS user
 
@@ -52,11 +65,12 @@ Real `inference.Run` through the host against a scripted loopback Soma, two real
 3. **Text fragments have cursors.** Local observers get gap-free text on resume. 0017 treats streamed text as live-only over the network; the snapshot rule already lets a host shrink the window without changing clients.
 4. **Run ID from the run itself.** The host takes the ID from the run's started event, so a later durable run function keeps host and work-history IDs equal.
 5. **Filesystem permission is the authorization.** Peer-credential checks would add platform code without a stronger guarantee than a 0600 socket in a 0700 directory for a single-user host.
-6. **Dedupe window equals retention.** Request IDs are forgotten with their evicted run and on restart. Durable dedupe belongs with durable hosted runs.
+6. **Dedupe follows the run's state.** An in-memory host forgets request IDs with their evicted run and on restart. A durable host also asks the work history, so a resend is recognised after eviction and restart.
 7. **A duplicate start during shutdown is refused** (`shutting_down`) rather than answered with the existing run. The client can observe the run by ID.
+8. **One foreground host per workspace, found by path.** The default socket is derived from the data directory and the canonical workspace, so clients need no flag or discovery, and hosts for different workspaces do not collide. The user starts and stops the host; a hidden daemon would own work the user cannot see.
 
 ## Limitations
 
-In-memory only; text-only runs; any same-user process can start, observe and cancel; a run function that ignores cancellation delays shutdown; darwin and linux only (linux and the other-owner refusal are untested).
+Events and cursors are in memory only; a saved run reports only its text, outcome and elapsed time; a durable host forwards only top-level progress, and a run reports its outcome once its delegated runs settled; stopping the host cancels its active runs; any same-user process can start, observe and cancel; a run function that ignores cancellation delays shutdown; darwin and linux only (linux and the other-owner refusal are untested).
 
-Proof: [acceptance](../../internal/hosted/acceptance_test.go), [host](../../internal/hosted/host_test.go), [socket](../../internal/hosted/socket_test.go), [replay window](../../internal/hosted/log_test.go), [client](../../internal/hosted/client/observe_test.go).
+Proof: [acceptance](../../internal/hosted/acceptance_test.go), [durable host](../../internal/hosted/durable_test.go), [CLI](../../cmd/callosum/hosted_test.go), [smoke `hosted-reconnect`](../../scripts/daily-smoke.py), [host](../../internal/hosted/host_test.go), [socket](../../internal/hosted/socket_test.go), [replay window](../../internal/hosted/log_test.go), [client](../../internal/hosted/client/observe_test.go).

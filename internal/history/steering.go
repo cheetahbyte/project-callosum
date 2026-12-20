@@ -224,14 +224,14 @@ func steerDuplicate(ctx context.Context, q *sqldb.Queries, run, message, req str
 		return nil, err
 	}
 	if len(runs) > 0 {
-		return nil, fmt.Errorf("history: request ID was already used for other input: %w", ErrInvalid)
+		return nil, fmt.Errorf("history: %w: %w", ErrRequestReused, ErrInvalid)
 	}
 	rows, err := q.SteeringRequest(ctx, req)
 	if err != nil || len(rows) == 0 {
 		return nil, err
 	}
 	if rows[0].RunID != run || rows[0].Content != message {
-		return nil, fmt.Errorf("history: request ID was already used for other input: %w", ErrInvalid)
+		return nil, fmt.Errorf("history: %w: %w", ErrRequestReused, ErrInvalid)
 	}
 	st, err := q.GetSteering(ctx, rows[0].ID)
 	if err != nil {
