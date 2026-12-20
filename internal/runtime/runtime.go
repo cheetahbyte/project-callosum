@@ -226,8 +226,9 @@ type Request struct {
 	// Model is the gateway and model to run with. A zero Budget field
 	// uses DefaultMaxRequests or DefaultMaxCalls.
 	Model inference.Config
-	// Access is the tool grant of this run only. An earlier grant is never
-	// restored.
+	// Access selects the tools of this run only (default: none). An
+	// earlier run's access is never restored. It is the legacy grant mode:
+	// see policy.go.
 	Access inference.Access
 	// Ephemeral runs without saving anything. It excludes every field
 	// below.
@@ -275,6 +276,9 @@ func (r *Request) normalize() (limited bool, err error) {
 		return false, &inference.InputError{Field: "ephemeral", Message: "an ephemeral run saves nothing and cannot continue, hand off, ask during or retain saved work"}
 	case exclusive(r.Conversation, r.HandoffOf, r.AskDuring) > 1:
 		return false, &inference.InputError{Field: "request", Message: "a run continues a conversation, hands one off or asks during a run, not several at once"}
+	}
+	if r.Access == "" {
+		r.Access = inference.AccessNone
 	}
 	if r.Model.Budget.MaxRequests == 0 {
 		r.Model.Budget.MaxRequests = DefaultMaxRequests

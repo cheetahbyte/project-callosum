@@ -6,8 +6,14 @@ import (
 
 	"github.com/cheetahbyte/project-callosum/internal/delegation"
 	"github.com/cheetahbyte/project-callosum/internal/history"
-	"github.com/cheetahbyte/project-callosum/internal/inference"
 )
+
+// This file is the whole of the runtime's legacy grant policy: which tools
+// a grant mode holds and what a delegated child may be given. It was moved
+// unchanged from the CLI. Agents are to be trusted by default, without
+// Callosum grants, so nothing new should build on it; it is kept in one
+// place to be removed together with Request.Access and the grant columns
+// of the history.
 
 // newPolicy adapts the delegation rules to the facts the history reads in
 // its admission and request transactions. Both funcs are pure: they close
@@ -49,13 +55,24 @@ func parentGrant(f history.AdmissionFacts, deadline time.Time) (delegation.Grant
 
 // modeTools maps a grant mode to the tool names it holds.
 func modeTools(mode string) ([]string, bool) {
-	return inference.Access(mode).ToolNames()
+	switch mode {
+	case "none":
+		return []string{}, true
+	case "read_only":
+		return []string{"list", "read", "find", "grep"}, true
+	case "allow_write":
+		return []string{"list", "read", "find", "grep", "write", "edit"}, true
+	case "allow_native":
+		return []string{"list", "read", "find", "grep", "write", "edit", "shell"}, true
+	}
+	return nil, false
 }
 
 // childTools maps the mode a delegate call asks for to tool names.
 func childTools(mode string) ([]string, bool) {
-	if !inference.Access(mode).Delegable() {
-		return nil, false
+	switch mode {
+	case "none", "read_only":
+		return modeTools(mode)
 	}
-	return modeTools(mode)
+	return nil, false
 }
