@@ -27,6 +27,7 @@ const usage = `Usage: callosum [--interactive] [LIMIT FLAGS] [--timeout 30m] [--
        callosum history --path PATH
        callosum [--model M] [--effort E] config
        callosum skills
+       callosum assistant SUBCOMMAND ... (see callosum assistant --help)
        callosum --ephemeral [LIMIT FLAGS] [--timeout 30m] [--] "prompt"
 
 Work flags: [LIMIT FLAGS] [--retain-context] [--request-id ID]
@@ -270,6 +271,9 @@ func runtimeIn(dataDir, workspace string) *runtime.Runtime {
 }
 
 func run(args []string, out, errOut io.Writer) int {
+	if len(args) > 0 && args[0] == "assistant" {
+		return assistantCommand(args[1:], out, errOut)
+	}
 	c, help, ok := parse(args)
 	switch {
 	case help:
@@ -323,6 +327,13 @@ func run(args []string, out, errOut io.Writer) int {
 // stream performs req on rt, writes the root run's text to out and renders
 // every other event on errOut. The exit status is the root run's.
 func stream(ctx context.Context, rt *runtime.Runtime, req runtime.Request, out, errOut io.Writer) int {
+	return streamRun(ctx, func(ctx context.Context, observe func(runtime.Event)) (inference.Result, error) {
+		return rt.Run(ctx, req, observe)
+	}, out, errOut)
+}
+
+// streamRun renders the run that start performs, as stream does.
+func streamRun(ctx context.Context, start func(context.Context, func(runtime.Event)) (inference.Result, error), out, errOut io.Writer) int {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var writeErr error
@@ -381,7 +392,7 @@ func stream(ctx context.Context, rt *runtime.Runtime, req runtime.Request, out, 
 			notice(errOut, e)
 		}
 	}
-	result, err := rt.Run(ctx, req, observe)
+	result, err := start(ctx, observe)
 	if concluded {
 		return code
 	}

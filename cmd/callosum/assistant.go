@@ -1,0 +1,238 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"strings"
+	"time"
+
+	"github.com/cheetahbyte/project-callosum/internal/inference"
+	"github.com/cheetahbyte/project-callosum/internal/runtime"
+)
+
+const assistantUsage = `Usage: callosum assistant create NAME
+       callosum assistant remember [--responsibility ID] NAME "text"
+       callosum assistant forget MEMORY_ID
+       callosum assistant assign NAME "objective"
+       callosum assistant end RESPONSIBILITY_ID
+       callosum assistant trigger [--trigger-id ID] [--timeout 30m] [--model M] [--effort E] RESPONSIBILITY_ID
+       callosum assistant status NAME
+
+An assistant is a named identity in CALLOSUM_HOME with memory you give it
+and responsibilities in a directory. Nothing runs on its own: only trigger
+starts work, as one saved agent run in the current directory with the
+tools and history of any prompt and no others. Its prompt names the
+assistant and the objective and quotes the assistant's own memory and that
+responsibility's, never another responsibility's or forgotten text.
+A responsibility is assigned, triggered, ended and given memory only from
+the directory it was assigned in. End admits no new work; its memory and
+earlier work stay. Forget removes the text of an entry from the history
+database and keeps a tombstone; a run that was already sent it keeps it in
+its own prompt. --trigger-id names the trigger: sending it again starts
+nothing new. status shows the assistant, its memory by scope, each
+responsibility and each trigger with its run and outcome; it contacts no
+model. Results go to stdout as key=value lines; a triggered run streams
+like a prompt.`
+
+// assistantCommand runs `callosum assistant ...`. Each subcommand is one
+// call into the runtime; this function only parses and renders.
+func assistantCommand(args []string, out, errOut io.Writer) int {
+	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" {
+		if len(args) == 0 {
+			_, _ = fmt.Fprintln(errOut, assistantUsage)
+			return 2
+		}
+		return printText(out, assistantUsage)
+	}
+	sub := args[0]
+	flags := flag.NewFlagSet("callosum assistant", flag.ContinueOnError)
+	flags.SetOutput(io.Discard) // Parse errors may echo a private argument.
+	responsibility := flags.String("responsibility", "", "")
+	triggerID := flags.String("trigger-id", "", "")
+	timeout := flags.Duration("timeout", defaultTimeout, "")
+	model := flags.String("model", "", "")
+	effort := flags.String("effort", "", "")
+	err := flags.Parse(args[1:])
+	set := map[string]bool{}
+	flags.Visit(func(f *flag.Flag) { set[f.Name] = true })
+	pos := flags.Args()
+	allowed := map[string][]string{"remember": {"responsibility"}, "trigger": {"trigger-id", "timeout", "model", "effort"}}[sub]
+	arity := map[string]int{"create": 1, "remember": 2, "forget": 1, "assign": 2, "end": 1, "trigger": 1, "status": 1}[sub]
+	if err != nil || arity == 0 || len(pos) != arity || !onlyFlags(set, allowed) || blank(pos) ||
+		set["responsibility"] && strings.TrimSpace(*responsibility) == "" || *timeout <= 0 ||
+		set["model"] && strings.TrimSpace(*model) == "" || set["effort"] && strings.TrimSpace(*effort) == "" {
+		_, _ = fmt.Fprintln(errOut, assistantUsage)
+		return 2
+	}
+	rt := hostRuntime()
+	if sub == "trigger" {
+		return triggerWork(rt, pos[0], runtime.TriggerOptions{TriggerID: *triggerID, Model: choice{model: *model, effort: *effort}.request(inference.Budget{})}, *timeout, out, errOut)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), inspectTimeout)
+	defer cancel()
+	var lines []string
+	switch sub {
+	case "create":
+		lines, err = created(rt.CreateAssistant(ctx, pos[0]))
+	case "remember":
+		lines, err = remembered(ctx, rt, pos[0], *responsibility, pos[1])
+	case "forget":
+		lines, err = forgotten(rt.Forget(ctx, pos[0]))
+	case "assign":
+		lines, err = assigned(ctx, rt, pos[0], pos[1])
+	case "end":
+		lines, err = ended(rt.EndResponsibility(ctx, pos[0]))
+	case "status":
+		lines, err = assistantStatus(ctx, rt, pos[0])
+	}
+	if err != nil {
+		_, _ = fmt.Fprintln(errOut, "callosum:", errText(err))
+		if _, ok := errors.AsType[*inference.InputError](err); ok {
+			return 2
+		}
+		return 1
+	}
+	for _, l := range lines {
+		if _, err := fmt.Fprintln(out, l); err != nil {
+			return 1
+		}
+	}
+	return 0
+}
+
+func onlyFlags(set map[string]bool, allowed []string) bool {
+	n := len(set)
+	for _, name := range allowed {
+		if set[name] {
+			n--
+		}
+	}
+	return n == 0
+}
+
+func blank(args []string) bool {
+	for _, a := range args {
+		if strings.TrimSpace(a) == "" {
+			return true
+		}
+	}
+	return false
+}
+
+func printText(out io.Writer, text string) int {
+	if _, err := fmt.Fprintln(out, text); err != nil {
+		return 1
+	}
+	return 0
+}
+
+func created(a runtime.Assistant, err error) ([]string, error) {
+	return []string{fmt.Sprintf("assistant=%s name=%q", a.ID, a.Name)}, err
+}
+
+func remembered(ctx context.Context, rt *runtime.Runtime, name, responsibility, text string) ([]string, error) {
+	a, err := rt.AssistantByName(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	m, err := rt.Remember(ctx, a.ID, responsibility, text)
+	return []string{fmt.Sprintf("memory=%s assistant=%s scope=%s", m.ID, m.AssistantID, scope(m))}, err
+}
+
+func forgotten(m runtime.Memory, err error) ([]string, error) {
+	return []string{fmt.Sprintf("memory=%s assistant=%s scope=%s forgotten=%s", m.ID, m.AssistantID, scope(m), stamp(m.ForgottenAt))}, err
+}
+
+func assigned(ctx context.Context, rt *runtime.Runtime, name, objective string) ([]string, error) {
+	a, err := rt.AssistantByName(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	r, err := rt.Assign(ctx, a.ID, objective)
+	return []string{fmt.Sprintf("responsibility=%s assistant=%s workspace=%q", r.ID, r.AssistantID, r.Workspace)}, err
+}
+
+func ended(r runtime.Responsibility, err error) ([]string, error) {
+	return []string{fmt.Sprintf("responsibility=%s assistant=%s state=ended ended=%s", r.ID, r.AssistantID, stamp(r.EndedAt))}, err
+}
+
+// triggerWork triggers a responsibility and streams its run as a prompt's.
+func triggerWork(rt *runtime.Runtime, responsibility string, opt runtime.TriggerOptions, timeout time.Duration, out, errOut io.Writer) int {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	var work runtime.AssistantWork
+	code := streamRun(ctx, func(ctx context.Context, observe func(runtime.Event)) (inference.Result, error) {
+		opt.Observe = observe
+		w, result, err := rt.Trigger(ctx, responsibility, opt)
+		work = w
+		return result, err
+	}, out, errOut)
+	if work.ID != "" {
+		_, _ = fmt.Fprintln(errOut, workLine("trigger="+work.ID, work))
+	}
+	return code
+}
+
+// assistantStatus shows everything recorded about the assistant called
+// name. It reads the store only.
+func assistantStatus(ctx context.Context, rt *runtime.Runtime, name string) ([]string, error) {
+	a, err := rt.AssistantByName(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	v, err := rt.InspectAssistant(ctx, a.ID)
+	if err != nil {
+		return nil, err
+	}
+	lines := []string{fmt.Sprintf("assistant %s name=%q created=%s", v.Assistant.ID, v.Assistant.Name, stamp(v.Assistant.CreatedAt))}
+	for _, m := range v.Memory {
+		lines = append(lines, memoryLine(m))
+	}
+	for _, r := range v.Responsibilities {
+		state := "active"
+		if r.Ended() {
+			state = "ended ended=" + stamp(r.EndedAt)
+		}
+		lines = append(lines, fmt.Sprintf("responsibility %s state=%s workspace=%q created=%s objective=%q", r.ID, state, r.Workspace, stamp(r.CreatedAt), r.Objective))
+		for _, m := range r.Memory {
+			lines = append(lines, memoryLine(m))
+		}
+		for _, w := range r.Work {
+			lines = append(lines, workLine("work "+w.ID, w))
+		}
+	}
+	return lines, nil
+}
+
+func memoryLine(m runtime.Memory) string {
+	if m.Forgotten() {
+		return fmt.Sprintf("memory %s scope=%s created=%s forgotten=%s", m.ID, scope(m), stamp(m.CreatedAt), stamp(m.ForgottenAt))
+	}
+	return fmt.Sprintf("memory %s scope=%s created=%s text=%q", m.ID, scope(m), stamp(m.CreatedAt), m.Text)
+}
+
+// workLine shows a trigger with its run and the run's outcome; a trigger
+// whose run was never accepted shows run=none outcome=not_accepted.
+func workLine(head string, w runtime.AssistantWork) string {
+	if w.RunID == "" {
+		return fmt.Sprintf("%s responsibility=%s triggered=%s run=none outcome=not_accepted", head, w.ResponsibilityID, stamp(w.TriggeredAt))
+	}
+	return fmt.Sprintf("%s responsibility=%s triggered=%s run=%s conversation=%s outcome=%s live=%t",
+		head, w.ResponsibilityID, stamp(w.TriggeredAt), w.RunID, w.ConversationID, w.Outcome, w.Live)
+}
+
+func scope(m runtime.Memory) string {
+	if m.ResponsibilityID == "" {
+		return "assistant"
+	}
+	return "responsibility:" + m.ResponsibilityID
+}
+
+func stamp(t time.Time) string { return t.Format(time.RFC3339) }
