@@ -251,7 +251,10 @@ func (t *tree) markEnded(n *node) {
 // stop records an accepted cancellation for every unsettled descendant of
 // n, and only then cancels them. A child admitted after the record is
 // refused by the store; one admitted just before is cancelled here or on
-// registration. It returns the number of runs the record stopped.
+// registration. At or after the original deadline they are not cancelled:
+// each times out on its own, and a cancel could beat its timer and turn a
+// timeout into a cancellation. It returns the number of runs the record
+// stopped.
 func (t *tree) stop(n *node) int {
 	ctx, cancel := t.rt.bounded(context.Background())
 	stopped, err := t.store.StopSubtree(ctx, n.runID)
@@ -263,8 +266,9 @@ func (t *tree) stop(n *node) int {
 	again := n.stopped
 	n.stopped = true
 	var below []*node
+	expired := !time.Now().Before(t.deadline)
 	for _, d := range t.nodes {
-		if d != n && descends(d, n) {
+		if !expired && d != n && descends(d, n) {
 			below = append(below, d)
 		}
 	}

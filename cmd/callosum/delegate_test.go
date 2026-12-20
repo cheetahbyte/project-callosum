@@ -805,6 +805,9 @@ func TestTreeSharesLimitsAndDeadline(t *testing.T) {
 		p := gatedScripted(t, rootGate, func(_ int, req wire.Request) string {
 			switch {
 			case from(req, "CHILD-L"):
+				// The root's second request is recorded before it arrives, so
+				// the child's next request is the tree's fourth.
+				<-rootGate.arrived
 				return calls("", callBlock("l1", "list", `{"path":"."}`))
 			case replies(req) == 0:
 				return calls("", delegateBlock("d1", map[string]any{"brief": "CHILD-L", "tools": "read_only"}))
