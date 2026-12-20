@@ -27,7 +27,7 @@ const usage = `Usage: callosum [--interactive] [LIMIT FLAGS] [--timeout 30m] [--
        callosum [--max-context-bytes N] resume --context ID
        callosum history RUN_ID
        callosum history --path PATH
-       callosum read conversations | conversation ID | run RUN_ID | changes PATH
+       callosum read conversations | conversation ID | run RUN_ID | changes PATH | timeline
        callosum [--model M] [--effort E] config
        callosum skills
        callosum assistant SUBCOMMAND ... (see callosum assistant --help)
@@ -131,7 +131,8 @@ resume lists conversations or shows one; history shows a saved run, or the
 runs that changed a file in this directory. Neither contacts the model.
 read prints the same saved work as one JSON object with a version field,
 for programs: conversations, one conversation with its full turns, one run,
-or the changes of a file. It contacts no model and needs no settings.
+the changes of a file, or the timeline of the runs of this directory across
+its conversations, newest first. It contacts no model and needs no settings.
 ask answers a question during a live run from this workspace, as a
 separate text-only run without tools, with only the question as context;
 the live run neither waits nor sees it.

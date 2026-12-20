@@ -17,6 +17,9 @@ func TestReadPrintsJSONViews(t *testing.T) {
 	if out, diag, code := runChild(t, dir, env, "read", "conversations"); code != 0 || out != `{"version":1,"conversations":[]}`+"\n" || diag != "" {
 		t.Fatalf("empty: status %d stdout %q stderr %q", code, out, diag)
 	}
+	if out, diag, code := runChild(t, dir, env, "read", "timeline"); code != 0 || out != `{"version":1,"runs":[],"truncated":false}`+"\n" || diag != "" {
+		t.Fatalf("empty timeline: status %d stdout %q stderr %q", code, out, diag)
+	}
 	prompt := "first line\nuser: second line"
 	p := newScripted(t, func(n int, _ wire.Request) string {
 		if n == 0 {
@@ -45,6 +48,13 @@ func TestReadPrintsJSONViews(t *testing.T) {
 		Changes []struct {
 			RunID string `json:"run_id"`
 		}
+		Runs []struct {
+			RunID          string `json:"run_id"`
+			ConversationID string `json:"conversation_id"`
+			Status         string
+			Changes        int
+			Paths          []string
+		}
 	}
 	read := func(args ...string) view {
 		t.Helper()
@@ -69,10 +79,15 @@ func TestReadPrintsJSONViews(t *testing.T) {
 		t.Errorf("changes = %+v", changes)
 	}
 
+	if runs := read("timeline").Runs; len(runs) != 1 || runs[0].RunID != runID || runs[0].ConversationID != conv || runs[0].Status != "completed" ||
+		runs[0].Changes != 1 || len(runs[0].Paths) != 1 || runs[0].Paths[0] != "a b.txt" {
+		t.Errorf("timeline = %+v", runs)
+	}
+
 	if out, diag, code := runChild(t, dir, env, "read", "run", "0123456789abcdef"); code != 1 || out != "" || !strings.Contains(diag, "no run with that ID") {
 		t.Errorf("unknown run: status %d stdout %q stderr %q", code, out, diag)
 	}
-	for _, args := range [][]string{{"read"}, {"read", "runs"}, {"read", "run"}, {"read", "conversations", "x"}, {"--model", "m", "read", "conversations"}, {"--retain-context", "read", "conversations"}} {
+	for _, args := range [][]string{{"read"}, {"read", "runs"}, {"read", "run"}, {"read", "conversations", "x"}, {"read", "timeline", "x"}, {"--model", "m", "read", "conversations"}, {"--retain-context", "read", "conversations"}} {
 		if out, _, code := runChild(t, dir, env, args...); code != 2 || out != "" {
 			t.Errorf("%v: status %d stdout %q, want usage error", args, code, out)
 		}

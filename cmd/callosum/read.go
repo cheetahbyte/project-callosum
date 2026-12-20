@@ -10,7 +10,7 @@ import (
 
 // readJSON writes one client read view of saved work as a JSON object
 // and a newline, for a program such as the desktop app (args: conversations,
-// conversation ID, run RUN_ID or changes PATH). It reads the store only. A
+// conversation ID, run RUN_ID, changes PATH or timeline). It reads the store only. A
 // failure writes nothing to out and is reported on errOut as for resume
 // and history.
 func readJSON(rt *runtime.Runtime, args []string, out, errOut io.Writer) int {
@@ -23,6 +23,8 @@ func readJSON(rt *runtime.Runtime, args []string, out, errOut io.Writer) int {
 		view, err = rt.ReadConversations(ctx)
 	case "conversation":
 		view, err = rt.ReadConversation(ctx, args[1])
+	case "timeline":
+		view, err = rt.ReadTimeline(ctx)
 	case "run":
 		view, err = rt.ReadRun(ctx, args[1])
 	case "changes":
@@ -43,7 +45,7 @@ func readJSON(rt *runtime.Runtime, args []string, out, errOut io.Writer) int {
 func validRead(args []string) bool {
 	switch {
 	case len(args) == 1:
-		return args[0] == "conversations"
+		return args[0] == "conversations" || args[0] == "timeline"
 	case len(args) == 2:
 		return args[0] == "conversation" || args[0] == "run" || args[0] == "changes"
 	}
