@@ -17,18 +17,23 @@ import (
 // renders the runtime's typed events and results for the session. It
 // starts no process, parses no text and uses the runtime's default tools.
 type inProcess struct {
-	dataDir string           // the data directory of the history
-	model   inference.Config // the gateway and model, without a budget
-	mcpFile string           // explicit definition, ordinary turns only
-	missing string           // the Soma setting that is not set, or ""
+	dataDir string              // the data directory of the history and the user settings
+	home    string              // the home directory with the user's skills, or ""
+	env     func(string) string // the environment defaults of the settings
+	mcpFile string              // explicit definition, ordinary turns only
 }
 
 // Send implements terminal.Transport.
 func (p *inProcess) Send(ctx context.Context, turn terminal.Turn, observe func(terminal.Event)) (terminal.Result, error) {
-	if p.missing != "" {
-		return terminal.Result{}, fmt.Errorf("set %s before running inference", p.missing)
+	// The runtime resolves the settings and names one a turn lacks:
+	// inspection and steering contact no model.
+	req := runtime.Request{
+		Prompt: turn.Prompt, Conversation: turn.Conversation, FollowUpDuring: turn.FollowUpRun, HandoffOf: turn.HandoffOf,
+		Model: inference.Config{Model: turn.Model, Effort: turn.Effort},
 	}
-	req := runtime.Request{Prompt: turn.Prompt, Model: p.model, Conversation: turn.Conversation, FollowUpDuring: turn.FollowUpRun, HandoffOf: turn.HandoffOf}
+	if turn.Skill != "" {
+		req.Skills = []string{turn.Skill}
+	}
 	timeout := defaultTimeout
 	if turn.FollowUpRun == "" { // a follow-up takes no limits or server
 		req.MCPServerFile = p.mcpFile
@@ -42,7 +47,7 @@ func (p *inProcess) Send(ctx context.Context, turn terminal.Turn, observe func(t
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	v := &turnView{observe: observe, pinned: turn.FollowUpRun != ""}
-	result, err := runtimeIn(p.dataDir, turn.Workspace).Run(ctx, req, v.event)
+	result, err := p.runtime(turn.Workspace).Run(ctx, req, v.event)
 	if refused, ok := errors.AsType[*runtime.RefusalError](err); ok {
 		msg, _ := refusal(refused)
 		if turn.FollowUpRun != "" {
@@ -50,6 +55,9 @@ func (p *inProcess) Send(ctx context.Context, turn terminal.Turn, observe func(t
 			return v.res, terminal.ErrUnsendable
 		}
 		return v.res, errors.New(msg)
+	}
+	if busy, ok := errors.AsType[*runtime.JobBusyError](err); ok {
+		return v.res, jobBusy(busy)
 	}
 	if err != nil && result.RunID == "" {
 		return v.res, errors.New(errText(err)) // nothing started
@@ -65,7 +73,7 @@ func (p *inProcess) Send(ctx context.Context, turn terminal.Turn, observe func(t
 func (p *inProcess) Inspect(ctx context.Context, workspace string, what terminal.Inspection, out, diag io.Writer) error {
 	ctx, cancel := context.WithTimeout(ctx, inspectTimeout)
 	defer cancel()
-	rt := runtimeIn(p.dataDir, workspace)
+	rt := p.runtime(workspace)
 	var err error
 	switch {
 	case what.Context:
@@ -88,7 +96,7 @@ func (p *inProcess) Inspect(ctx context.Context, workspace string, what terminal
 func (p *inProcess) Steer(ctx context.Context, workspace, run, message string, diag io.Writer) error {
 	ctx, cancel := context.WithTimeout(ctx, inspectTimeout)
 	defer cancel()
-	rec, err := runtimeIn(p.dataDir, workspace).Steer(ctx, run, message, "")
+	rec, err := p.runtime(workspace).Steer(ctx, run, message, "")
 	if err != nil {
 		return fmt.Errorf("cannot steer run %s: %s; nothing was recorded", run, errText(err))
 	}
@@ -115,6 +123,9 @@ func (v *turnView) event(e runtime.Event) {
 	switch {
 	case e.Kind == runtime.EventGuidance && e.Guidance.Skipped == "absent":
 		// A workspace without optional instructions needs no terminal notice.
+		return
+	case e.Kind == runtime.EventSettings:
+		// /model shows the settings; a turn only says when they change.
 		return
 	case e.Kind == runtime.EventAccepted:
 		v.accepted(*e.Accepted)
@@ -146,6 +157,13 @@ func (v *turnView) accepted(a runtime.Accepted) {
 	}
 	v.res.Conversation = a.ConversationID
 	v.observe(terminal.Event{Kind: terminal.EventProgress, Conversation: a.ConversationID, Run: a.RunID})
+	if a.HandoffOf != "" {
+		text := fmt.Sprintf("new conversation %s from a handoff record of %s", a.ConversationID, a.HandoffOf)
+		if a.SwitchedFrom != "" {
+			text += fmt.Sprintf(" · model switched from %q", a.SwitchedFrom)
+		}
+		v.notice(text)
+	}
 }
 
 // progress shows the progress of the turn's own run that the session
@@ -162,7 +180,8 @@ func (v *turnView) progress(e inference.Event) bool {
 		if e.Tool.MCPStatus != "" {
 			v.notice("tool=" + e.Tool.Name + toolDetail(e.Tool))
 		}
-		v.observe(terminal.Event{Kind: terminal.EventProgress, Tool: e.Tool.Name, Outcome: string(e.Tool.Outcome)})
+		t := e.Tool
+		v.observe(terminal.Event{Kind: terminal.EventProgress, Tool: t.Name, Outcome: string(t.Outcome), ShellStatus: t.ShellStatus, ExitCode: t.ExitCode})
 	case e.Kind == inference.EventState:
 		v.observe(terminal.Event{Kind: terminal.EventProgress, State: string(e.State)})
 	case e.Kind == inference.EventDelegation && e.Delegation.Phase == inference.DelegationYielded:

@@ -103,7 +103,7 @@ func storedRun(t *testing.T, s *history.Store, f *fixture, o stored) (*history.P
 	p, err := s.Begin(ctx, storeBinding, o.conv, o.prompt, history.Options{
 		Tools: o.call != nil, Retain: !o.summaryOnly, ClientRequest: newID(),
 		Check: func(prior []history.Turn, snapshot string) error {
-			return CheckRunContext(storeLimit, storedTurns(prior), snapshot, "", o.prompt)
+			return CheckRunContext(storeLimit, storedTurns(prior), snapshot, "", nil, o.prompt)
 		},
 	})
 	if err != nil {

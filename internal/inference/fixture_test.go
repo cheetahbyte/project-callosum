@@ -29,6 +29,15 @@ type fixture struct {
 	dispatches  int      // streams that started (sent a stream id)
 	bodies      []wire.StreamRequest
 	aborts      chan string
+
+	// GET /v1/info answers info, infoRaw or a redirect to infoRedirect; with
+	// none set it is not found. The last authorized request is recorded.
+	info         *wire.Info
+	infoRaw      string
+	infoRedirect string
+	infoUpstream string
+	infoMethod   string
+	infoHeader   http.Header
 }
 
 func newFixture(t *testing.T, stream func(s *session)) *fixture {
@@ -63,6 +72,21 @@ func (f *fixture) serve(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set(wire.HeaderProtocol, "2")
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, `{"user":"fixture"}`)
+	case "GET /v1/info":
+		f.mu.Lock()
+		f.infoUpstream, f.infoMethod, f.infoHeader = r.URL.Query().Get("upstream"), r.Method, r.Header.Clone()
+		f.mu.Unlock()
+		w.Header().Set(wire.HeaderProtocol, "2")
+		switch {
+		case f.infoRedirect != "":
+			http.Redirect(w, r, f.infoRedirect, http.StatusFound)
+		case f.infoRaw != "":
+			_, _ = io.WriteString(w, f.infoRaw)
+		case f.info != nil:
+			_ = json.NewEncoder(w).Encode(f.info)
+		default:
+			http.NotFound(w, r)
+		}
 	case "POST /v1/abort":
 		var a wire.Abort
 		_ = json.NewDecoder(r.Body).Decode(&a)

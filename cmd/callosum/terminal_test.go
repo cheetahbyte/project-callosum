@@ -558,3 +558,84 @@ func TestContextAndHandoffInTerminal(t *testing.T) {
 		t.Fatalf("handoff sent %q", got)
 	}
 }
+
+// takeover is model text that would set the title, write the clipboard
+// and clear the screen if a terminal obeyed it.
+const takeover = "before \x1b]0;owned\x07\x1b]52;c;ZXZpbA==\x07\x1b[2J after"
+
+// TestModelTextCannotControlTheTerminal: on a terminal, control sequences
+// in an answer are shown as text, in the session and for a prompt.
+func TestModelTextCannotControlTheTerminal(t *testing.T) {
+	const shown = "before ^[]0;owned^G^[]52;c;ZXZpbA==^G^[[2J after"
+	p := newProvider(t, func(_ int, s *liveStream) { s.answer(takeover) })
+	dir, env := t.TempDir(), p.env(t, "NO_COLOR=1")
+
+	term := startTTY(t, dir, env)
+	term.expect(" > ")
+	term.write("hi\r")
+	p.next(0)
+	term.expect(shown)
+	term.expect("completed · ")
+	term.expect(" > ")
+	term.write("/quit\r")
+	if code := term.exit(); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+
+	prompt := startTTY(t, dir, env, "--", "hi")
+	p.next(1)
+	prompt.expect(shown)
+	if code := prompt.exit(); code != 0 {
+		t.Fatalf("prompt exit %d", code)
+	}
+	for _, out := range []string{term.output(), prompt.output()} {
+		if strings.Contains(out, "\x1b]") || strings.Contains(out, "\x07") || strings.Contains(out, "\x1b[2J") {
+			t.Fatalf("a control sequence reached the terminal:\n%q", out)
+		}
+	}
+}
+
+// TestPipedPromptKeepsModelTextAsSent: a pipe is data, not a display, so
+// the answer reaches it byte for byte.
+func TestPipedPromptKeepsModelTextAsSent(t *testing.T) {
+	p := newProvider(t, func(_ int, s *liveStream) { s.answer(takeover) })
+	out, diag, code := runPiped(t, t.TempDir(), p.env(t), "", "--", "hi")
+	if code != 0 || out != takeover {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, out, diag)
+	}
+}
+
+// TestTerminalShowsHowShellCommandsEnded: a failing check, its passing
+// retest and a command that reaches its timeout each leave a different
+// tool line, from the runtime's typed result, on a pseudo-terminal. The
+// commands are shell builtins run in a temporary workspace.
+func TestTerminalShowsHowShellCommandsEnded(t *testing.T) {
+	p := newProvider(t, func(n int, s *liveStream) {
+		switch n {
+		case 0:
+			s.line(`{"done":true,"message":` + calls("", callBlock("fail", "shell", `{"command":"exit 1"}`)) + `}`)
+		case 1:
+			s.line(`{"done":true,"message":` + calls("", callBlock("pass", "shell", `{"command":"exit 0"}`)) + `}`)
+		case 2:
+			s.line(`{"done":true,"message":` + calls("", callBlock("slow", "shell", `{"command":"while :; do :; done","timeout_seconds":1}`)) + `}`)
+		default:
+			s.answer("checked")
+		}
+	})
+	term := startTTY(t, t.TempDir(), p.env(t, "NO_COLOR=1"))
+	term.expect(" > ")
+	term.write("check it\r")
+	term.expect("· tool shell exit 1\r\n")
+	term.expect("· tool shell exit 0\r\n")
+	term.expect("· tool shell timeout\r\n")
+	term.expect("checked")
+	term.expect("completed · ")
+	term.expect(" > ")
+	term.write("/quit\r")
+	if code := term.exit(); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	if out := term.output(); strings.Contains(out, "tool shell ok") {
+		t.Fatalf("a shell line hides how its command ended:\n%q", out)
+	}
+}

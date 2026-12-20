@@ -1,0 +1,168 @@
+package runtime
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path/filepath"
+
+	"github.com/cheetahbyte/project-callosum/internal/config"
+	"github.com/cheetahbyte/project-callosum/internal/history"
+	"github.com/cheetahbyte/project-callosum/internal/inference"
+)
+
+// EffortDefault is the reasoning effort that sends none and leaves the
+// upstream's own default. A request or a file names it to hide an effort
+// set by a lower layer.
+const EffortDefault = config.EffortDefault
+
+// Efforts lists the reasoning efforts a request can name besides
+// EffortDefault, lowest first.
+func Efforts() []string { return append([]string(nil), config.Efforts...) }
+
+// Setting is a resolved value and the layer that set it: "request",
+// "env", "project", "user", "default" or, for the model of a run on a
+// saved conversation, "conversation".
+type Setting = config.Setting
+
+// SettingsFile is a settings file the runtime looked for, with status
+// "loaded", "absent" or "unavailable".
+type SettingsFile = config.File
+
+// Settings is the model configuration in effect, safe to show. Precedence,
+// highest first: the request, the environment defaults, the project file
+// (Workspace/.callosum/config.toml, which may set only model and effort),
+// the user file (DataDir/config.toml), the built-in default.
+type Settings struct {
+	Workspace   string
+	UserFile    SettingsFile
+	ProjectFile SettingsFile
+	// Endpoint has no value when EndpointRedacted: the endpoint does not
+	// parse or may embed a credential.
+	Endpoint         Setting
+	EndpointRedacted bool
+	Upstream         Setting
+	Model            Setting
+	// Effort is one of Efforts or EffortDefault.
+	Effort Setting
+	// TokenSet says whether a token is known. Its value is never shown; it
+	// comes from the request or the environment default only, never a file.
+	TokenSet bool
+}
+
+// Settings resolves the model configuration a new run with choice as its
+// Request.Model would use, with the source of each setting. It reads at
+// most the two settings files, contacts nothing and opens no history. A
+// missing setting is not an error; a refused file or value is an
+// *inference.InputError ("settings") that names no value.
+func (rt *Runtime) Settings(choice inference.Config) (Settings, error) {
+	eff, err := rt.loadSettings(choice)
+	if err != nil {
+		return Settings{}, err
+	}
+	return shownSettings(eff), nil
+}
+
+// loadSettings resolves the layers for a request that chooses choice.
+// Without a usable workspace or data directory their file is not read; the
+// operation that needs the path reports it.
+func (rt *Runtime) loadSettings(choice inference.Config) (config.Effective, error) {
+	workspace, _ := rt.canonicalWorkspace()
+	home := rt.opt.DataDir
+	if !filepath.IsAbs(home) {
+		home = ""
+	}
+	eff, err := config.Load(config.Input{
+		Workspace: workspace, Home: home, Getenv: rt.opt.Environment,
+		Endpoint: choice.Endpoint, Upstream: choice.Upstream, Model: choice.Model, Effort: choice.Effort,
+		TokenSet: choice.Token != "",
+	})
+	if err != nil {
+		return eff, &inference.InputError{Field: "settings", Message: err.Error()}
+	}
+	return eff, nil
+}
+
+// emitSettings reports the settings of a run about to be accepted.
+func emitSettings(eff config.Effective, emit func(Event)) {
+	shown := shownSettings(eff)
+	emit(Event{Kind: EventSettings, Settings: &shown})
+}
+
+func shownSettings(eff config.Effective) Settings {
+	s := Settings{
+		Workspace: eff.Workspace, UserFile: eff.User, ProjectFile: eff.Project,
+		Endpoint: eff.Endpoint, Upstream: eff.Upstream, Model: eff.Model, Effort: eff.Effort, TokenSet: eff.TokenSet,
+	}
+	if _, ok := eff.ShownEndpoint(); !ok {
+		s.Endpoint.Value, s.EndpointRedacted = "", true
+	}
+	return s
+}
+
+// target returns the model configuration of req's run from the resolved
+// settings: it names a setting nothing supplied, validates the request and
+// verifies a configured effort with the gateway's catalog, so that it is
+// applied or refused, never replaced. Nothing was recorded and no
+// inference request was sent when it fails.
+func (rt *Runtime) target(ctx context.Context, eff config.Effective, req Request) (inference.Config, error) {
+	if err := eff.Require(); err != nil {
+		if missing, ok := errors.AsType[*config.MissingError](err); ok {
+			return inference.Config{}, &inference.InputError{Field: missing.Setting, Message: missing.Error()}
+		}
+		return inference.Config{}, err
+	}
+	token := req.Model.Token
+	if token == "" && rt.opt.Environment != nil {
+		token = rt.opt.Environment(config.EnvToken)
+	}
+	cfg := eff.Inference(token)
+	cfg.Budget = req.Model.Budget
+	if err := inference.Validate(ctx, cfg, req.Prompt); err != nil {
+		return inference.Config{}, err
+	}
+	if err := inference.CheckEffort(ctx, cfg); err != nil {
+		if ie, ok := errors.AsType[*inference.InputError](err); ok && ie.Field == "effort" {
+			return inference.Config{}, &RefusalError{Reason: RefusedEffort, Detail: ie.Message, Err: errors.New(ie.Message)}
+		}
+		return inference.Config{}, err
+	}
+	return cfg, nil
+}
+
+// keepSavedModel applies the rule that a saved conversation keeps its
+// model to a request that continues, hands off or asks during saved work.
+// When the saved model cannot be read, the settings go on unchanged and
+// acceptance reports the problem with the conversation or run.
+func keepSavedModel(ctx context.Context, store *history.Store, workspace string, eff config.Effective, req Request) (config.Kept, error) {
+	var saved string
+	var err error
+	switch {
+	case req.AskDuring != "":
+		var rec history.RunRecord
+		if rec, err = store.Inspect(ctx, req.AskDuring); err == nil && rec.Workspace != workspace {
+			err = history.ErrRunWorkspace
+		}
+		saved = rec.Model
+	case req.Conversation != "" || req.HandoffOf != "":
+		_, saved, err = store.BoundModel(ctx, workspace, req.Conversation+req.HandoffOf)
+	default:
+		return config.Kept{Effective: eff}, nil
+	}
+	if err != nil {
+		if eff.Model.Value == "" {
+			// Acceptance needs a model to get as far as reporting the
+			// problem; none is sent anywhere.
+			eff.Model = Setting{Value: "unknown", Source: config.SourceDefault}
+		}
+		return config.Kept{Effective: eff}, nil
+	}
+	kept, err := eff.KeepModel(saved, req.HandoffOf != "")
+	if mismatch, ok := errors.AsType[*config.ModelMismatchError](err); ok {
+		return kept, &RefusalError{
+			Reason: RefusedModel, Conversation: req.Conversation, RunID: req.AskDuring, Detail: mismatch.Error(),
+			Err: fmt.Errorf("%w: %w", history.ErrMismatch, mismatch),
+		}
+	}
+	return kept, err
+}

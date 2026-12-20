@@ -36,10 +36,21 @@ const (
 	// (Detail).
 	RefusedEarlierRun RefusalReason = "earlier_run"
 	// RefusedContext: the context would exceed the limit (Limit), with
-	// GuidanceBytes of project guidance. Conversation is empty for a new one.
+	// GuidanceBytes of project guidance and SkillBytes of skill text.
+	// Conversation is empty for a new one.
 	RefusedContext RefusalReason = "context"
 	// RefusedRecord: the context of Conversation cannot be rebuilt (Detail).
 	RefusedRecord RefusalReason = "record"
+	// RefusedModel: the request names a model other than the one the saved
+	// Conversation, or the conversation of RunID, is bound to (Detail). Only
+	// a handoff that names a model starts a new conversation on it.
+	RefusedModel RefusalReason = "model"
+	// RefusedEffort: the reasoning effort is not supported by the model or
+	// could not be verified (Detail). It is never replaced or dropped.
+	RefusedEffort RefusalReason = "effort"
+	// RefusedSkill: Skill cannot be activated (Detail): neither root has
+	// it, or it is unusable. No part of the selection was sent.
+	RefusedSkill RefusalReason = "skill"
 )
 
 // RefusalError reports that a request was valid but not admitted. Nothing was
@@ -59,6 +70,8 @@ type RefusalError struct {
 	Handoff        *HandoffSizes
 	PromptBytes    int
 	GuidanceBytes  int
+	SkillBytes     int
+	Skill          string
 	Settling       bool
 	Err            error
 }

@@ -37,6 +37,24 @@ type Turn struct {
 	Snapshot string
 	// Steering is the steering the execution delivered, in order.
 	Steering []PriorSteering
+	// Notices are the results of the execution's delegated children: those
+	// it received, in delivery order, then those recorded after it ended
+	// (Late), in record order.
+	Notices []PriorNotice
+}
+
+// PriorNotice is the recorded result of a child an earlier execution
+// delegated. Before is as for PriorSteering: a retained turn sends a
+// received result where it was sent, after that request's steering; a
+// summarized turn appends it to the prompt after its steering. A Late
+// result, recorded after the execution ended without reaching it, follows
+// the turn, labeled as never received. Results are evidence the execution
+// received like its answer, not tool payloads, so both kinds of turn send
+// their text.
+type PriorNotice struct {
+	Notice
+	Before int
+	Late   bool
 }
 
 // PriorSteering is steering an earlier execution delivered. Before is the
@@ -139,7 +157,7 @@ func CheckContext(limit int, prior []Turn, prompt string) error {
 // CheckSnapshotContext is CheckContext for a run that sends snapshot
 // before prompt, like a durable run with Durable.Snapshot.
 func CheckSnapshotContext(limit int, prior []Turn, snapshot, prompt string) error {
-	return CheckRunContext(limit, prior, snapshot, "", prompt)
+	return CheckRunContext(limit, prior, snapshot, "", nil, prompt)
 }
 
 // TurnSize is what one earlier turn adds to a continuation's context.
@@ -161,14 +179,18 @@ type TurnSize struct {
 func MeasureContext(prior []Turn) ([]TurnSize, error) {
 	out := make([]TurnSize, len(prior))
 	var msgs []soma.Message
+	size := 0
 	win := newWindow(0)
 	for i, t := range prior {
-		start, slots := len(msgs), len(win.slots)
+		slots := len(win.slots)
 		var err error
 		if msgs, err = appendTurn(msgs, t, win); err != nil {
 			return nil, err
 		}
-		out[i] = TurnSize{Bytes: messageBytes(msgs[start:]), Retained: retainedTurn(t)}
+		// A turn may add to the last message of the turn before it.
+		next := messageBytes(msgs)
+		out[i] = TurnSize{Bytes: next - size, Retained: retainedTurn(t)}
+		size = next
 		for _, s := range win.slots[slots:] {
 			if s.masked {
 				out[i].Masked++
@@ -267,12 +289,26 @@ func buildContext(prior []Turn, snapshot, prompt string, win *window) ([]soma.Me
 			return nil, 0, err
 		}
 	}
-	msgs = append(msgs, promptMessage(snapshot, prompt))
+	msgs = appendPrompt(msgs, promptMessage(snapshot, prompt))
 	return msgs, messageBytes(msgs), nil
 }
 
+// appendPrompt appends a turn's user message, as extra blocks when the
+// latest message is already a user message: the late results of the turn
+// before.
+func appendPrompt(msgs []soma.Message, m soma.Message) []soma.Message {
+	if n := len(msgs); n > 0 && msgs[n-1].Role == soma.RoleUser {
+		last := msgs[n-1]
+		last.Blocks = append(append([]soma.Block(nil), last.Blocks...), m.Blocks...)
+		msgs[n-1] = last
+		return msgs
+	}
+	return append(msgs, m)
+}
+
 // appendTurn appends the messages of earlier turn t. They only ever change
-// messages from the turn's own prompt on.
+// messages from the turn's own prompt on, or the trailing user message of
+// the turn before.
 func appendTurn(msgs []soma.Message, t Turn, win *window) ([]soma.Message, error) {
 	if !turnOutcomes[t.Outcome] {
 		return nil, historyError("an earlier turn has an unknown outcome")
@@ -280,12 +316,13 @@ func appendTurn(msgs []soma.Message, t Turn, win *window) ([]soma.Message, error
 	if strings.TrimSpace(t.Prompt) == "" || (t.Outcome == string(OutcomeCompleted) && strings.TrimSpace(t.Answer) == "") {
 		return nil, historyError("a completed earlier turn has no prompt or answer")
 	}
-	msgs = append(msgs, promptMessage(t.Snapshot, t.Prompt))
+	msgs = appendPrompt(msgs, promptMessage(t.Snapshot, t.Prompt))
 	var err error
 	if retainedTurn(t) {
-		msgs, err = appendRetained(msgs, t.Replies, t.Steering, win)
+		msgs, err = appendRetained(msgs, t.Replies, t.Steering, t.Notices, win)
 	} else {
 		msgs = appendSteering(msgs, steersBefore(t.Steering, func(int) bool { return true }))
+		msgs = appendNotices(msgs, t.Notices, func(int) bool { return true })
 		msgs, err = appendSummary(msgs, t)
 	}
 	if err != nil {
@@ -294,7 +331,23 @@ func appendTurn(msgs []soma.Message, t Turn, win *window) ([]soma.Message, error
 	if t.Outcome != string(OutcomeCompleted) {
 		msgs = appendNote(msgs, endingNote(t.Outcome))
 	}
+	for _, n := range t.Notices {
+		if n.Late {
+			msgs = appendUserText(msgs, lateNoticeText(n.Notice))
+		}
+	}
 	return msgs, nil
+}
+
+// appendNotices appends the received results whose Before index matches,
+// each as user text.
+func appendNotices(msgs []soma.Message, notices []PriorNotice, match func(before int) bool) []soma.Message {
+	for _, n := range notices {
+		if !n.Late && match(n.Before) {
+			msgs = appendUserText(msgs, noticeText(n.Notice))
+		}
+	}
+	return msgs
 }
 
 // retainedTurn reports whether t is sent with its exact exchanges.
@@ -343,11 +396,15 @@ func steersBefore(steering []PriorSteering, match func(before int) bool) []Steer
 }
 
 // appendRetained appends a retained turn's exact replies, each call
-// followed by exactly one result in call order, with its steering where
-// the run sent it: before the reply of the request that delivered it.
-func appendRetained(msgs []soma.Message, replies []PriorReply, steering []PriorSteering, win *window) ([]soma.Message, error) {
+// followed by exactly one result in call order, with its steering and
+// received results where the run sent them: before the reply of the
+// request that delivered them. Only tool results register in win: a
+// result is evidence the run received, never masked.
+func appendRetained(msgs []soma.Message, replies []PriorReply, steering []PriorSteering, notices []PriorNotice, win *window) ([]soma.Message, error) {
 	for i, rp := range replies {
-		msgs = appendSteering(msgs, steersBefore(steering, func(before int) bool { return before == i }))
+		at := func(before int) bool { return before == i }
+		msgs = appendSteering(msgs, steersBefore(steering, at))
+		msgs = appendNotices(msgs, notices, at)
 		calls := sentCalls(rp)
 		var blocks []soma.Block
 		if rp.Text != "" {
@@ -377,7 +434,8 @@ func appendRetained(msgs []soma.Message, replies []PriorReply, steering []PriorS
 			win.addPrior(msgs, c, text, isErr)
 		}
 	}
-	return appendSteering(msgs, steersBefore(steering, func(before int) bool { return before >= len(replies) })), nil
+	after := func(before int) bool { return before >= len(replies) }
+	return appendNotices(appendSteering(msgs, steersBefore(steering, after)), notices, after), nil
 }
 
 // priorResult is the result sent for an earlier call: the retained one, or

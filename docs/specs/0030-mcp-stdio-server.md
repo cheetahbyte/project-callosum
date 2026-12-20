@@ -32,7 +32,7 @@ The requesting agent fixed: a real stdio client reached through inference, a use
 
 - **No grant for the server:** the connected service decides its own permissions. The runtime records the effects it can confirm; a server runs with the OS user’s access and is not sandboxed.
 - **Two fixed tools rather than one model tool per server tool:** the toolset stays fixed and strictly validated, discovery is lazy so startup never waits for a server, and server-written schemas reach the model only on request and bounded.
-- **JSON, not TOML:** the standard library has no TOML reader and the engineering guide's TOML precedence has no loader yet. The file is not part of that precedence: it is never found, only named.
+- **JSON, not TOML:** the definition is separate from the [settings files](0027-configuration-and-model-selection.md) and their precedence. It is never discovered, only explicitly named.
 - **Definition inside the workspace:** refused, so that whoever controls the workspace cannot define what runs as the user.
 - **After an unknown call:** stop the server for the run rather than restart it. A restart could repeat work or hide state the lost call changed.
 

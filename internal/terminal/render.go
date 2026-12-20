@@ -26,10 +26,14 @@ const (
 // of err instead: it is erased before any permanent output and drawn again
 // by draw. With outLive, out is the same terminal and answer text since its
 // last newline is shown in the region's first row until the line ends.
+//
+// Text that reaches a terminal (out with outTerm, err when styled) is shown
+// as Visible shows it; only the screen's own sequences control it.
 type screen struct {
 	mu       sync.Mutex
 	out, err io.Writer
 	styled   bool // err is a terminal: transient status allowed
+	outTerm  bool // out is a terminal
 	color    bool
 	midLine  io.Writer // the stream that left the cursor mid-line, or nil
 	status   string    // the status line shown, if any
@@ -91,10 +95,19 @@ func (s *screen) dim(text string) string {
 	return text
 }
 
+// shown returns text to write to w: Visible if w is a terminal.
+func (s *screen) shown(w io.Writer, text string) string {
+	if w == s.out && s.outTerm || w == s.err && s.styled {
+		return Visible(text)
+	}
+	return text
+}
+
 // text writes answer text.
 func (s *screen) text(text string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	text = s.shown(s.out, text)
 	if !s.live || !s.outLive {
 		s.write(s.out, text)
 		return
@@ -153,6 +166,7 @@ func (s *screen) line(text string, dim bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.newline()
+	text = s.shown(s.err, text)
 	if dim {
 		text = s.dim(text)
 	}
@@ -184,15 +198,36 @@ func (s *screen) typed() {
 }
 
 // showStatus shows a transient status line on a terminal, unless the
-// cursor is mid-line: answer text is still being written there.
-func (s *screen) showStatus(text string) {
+// cursor is mid-line: answer text is still being written there. It is
+// fitted to the width, so that erasing its row erases all of it.
+func (s *screen) showStatus(parts ...string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	text := fitParts(parts, s.cols()-1)
 	if !s.styled || s.midLine != nil || text == s.status {
 		return
 	}
 	_, _ = io.WriteString(s.err, eraseLine+s.dim(text))
 	s.status = text
+}
+
+// fitParts joins the parts of a status with " · " in width cells. The
+// first is always shown, cut if it must be; a later part that does not
+// fit whole is left out, so that no part is shown cut off.
+func fitParts(parts []string, width int) string {
+	if len(parts) == 0 {
+		return ""
+	}
+	text := prefix(Visible(parts[0]), width)
+	n := cells(text)
+	for _, p := range parts[1:] {
+		p = Visible(p)
+		if w := 3 + cells(p); p != "" && n+w <= width {
+			text += " · " + prefix(p, w)
+			n += w
+		}
+	}
+	return text
 }
 
 func (s *screen) cols() int {
@@ -202,11 +237,12 @@ func (s *screen) cols() int {
 	return max(s.width(), 2)
 }
 
-// draw shows the live region: the open answer line, the status if any and
-// the input row, a dim label and " > " followed by the input that view
-// renders in the given width, with the cursor at the cell view returns.
-// Each row is cut to one cell less than the width, so it never wraps.
-func (s *screen) draw(status, label string, view func(width int) (string, int)) {
+// draw shows the live region: the open answer line, the status if any
+// (its parts fitted as fitParts does) and the input row, a dim label and
+// " > " followed by the input that view renders in the given width, with
+// the cursor at the cell view returns. Each row is cut to one cell less
+// than the width, so it never wraps.
+func (s *screen) draw(status []string, label string, view func(width int) (string, int)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	limit := s.cols() - 1
@@ -214,12 +250,12 @@ func (s *screen) draw(status, label string, view func(width int) (string, int)) 
 	if s.open != "" {
 		rows = append(rows, prefix(s.open, limit))
 	}
-	if status != "" {
-		rows = append(rows, s.dim(prefix(status, limit)))
+	if len(status) > 0 {
+		rows = append(rows, s.dim(fitParts(status, limit)))
 	}
 	// The label leaves at least a third of the row to the input.
 	room := max(limit/3, 1)
-	label = prefix(label, max(limit-3-room, 0))
+	label = prefix(Visible(label), max(limit-3-room, 0))
 	used := cells(label) + 3
 	input, cursor := view(max(limit-used, 1))
 	rows = append(rows, s.dim(label)+" > "+input)
@@ -268,7 +304,7 @@ type screenWriter struct {
 func (sw screenWriter) Write(p []byte) (int, error) {
 	sw.s.mu.Lock()
 	defer sw.s.mu.Unlock()
-	sw.s.write(sw.w, string(p))
+	sw.s.write(sw.w, sw.s.shown(sw.w, string(p)))
 	return len(p), nil
 }
 

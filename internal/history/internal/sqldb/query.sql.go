@@ -224,6 +224,59 @@ func (q *Queries) CloseAcceptance(ctx context.Context, arg CloseAcceptanceParams
 	return err
 }
 
+const conversationNotices = `-- name: ConversationNotices :many
+SELECT n.child_run_id, n.parent_run_id, d.call_id, d.objective_rev, n.outcome, n.summary,
+       n.delivered_request_id, n.superseded
+FROM delegation_notices n
+JOIN delegations d ON d.child_run_id = n.child_run_id
+JOIN runs pr ON pr.id = n.parent_run_id
+WHERE pr.conversation_id = ?
+ORDER BY pr.seq, n.recorded_at, n.child_run_id
+`
+
+type ConversationNoticesRow struct {
+	ChildRunID         string
+	ParentRunID        string
+	CallID             string
+	ObjectiveRev       int64
+	Outcome            string
+	Summary            string
+	DeliveredRequestID sql.NullString
+	Superseded         sql.NullInt64
+}
+
+func (q *Queries) ConversationNotices(ctx context.Context, conversationID string) ([]ConversationNoticesRow, error) {
+	rows, err := q.db.QueryContext(ctx, conversationNotices, conversationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ConversationNoticesRow
+	for rows.Next() {
+		var i ConversationNoticesRow
+		if err := rows.Scan(
+			&i.ChildRunID,
+			&i.ParentRunID,
+			&i.CallID,
+			&i.ObjectiveRev,
+			&i.Outcome,
+			&i.Summary,
+			&i.DeliveredRequestID,
+			&i.Superseded,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const conversationSteering = `-- name: ConversationSteering :many
 SELECT s.id, s.run_id, s.seq, s.content, s.delivered_request_id
 FROM steering s JOIN runs r ON r.id = s.run_id
@@ -490,6 +543,42 @@ func (q *Queries) FindConversation(ctx context.Context, arg FindConversationPara
 	return items, nil
 }
 
+const findJob = `-- name: FindJob :many
+SELECT id FROM jobs
+WHERE workspace = ?1 AND id >= ?2 AND id < ?3
+ORDER BY id
+LIMIT 2
+`
+
+type FindJobParams struct {
+	Workspace string
+	Low       string
+	High      string
+}
+
+func (q *Queries) FindJob(ctx context.Context, arg FindJobParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, findJob, arg.Workspace, arg.Low, arg.High)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const findRun = `-- name: FindRun :many
 SELECT id FROM runs WHERE id >= ?1 AND id < ?2 ORDER BY id LIMIT 2
 `
@@ -661,6 +750,37 @@ func (q *Queries) GetGrant(ctx context.Context, runID string) (Grant, error) {
 		&i.Via,
 		&i.Duration,
 		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const getJob = `-- name: GetJob :one
+SELECT id, workspace, instance_id, computer, initiator, grant_mode, granter, grant_via, command_sha256, timeout_ns, state, pid, exit_code, output_bytes, output_incomplete, accepted_at, started_at, stop_requested_at, ended_at FROM jobs WHERE id = ?
+`
+
+func (q *Queries) GetJob(ctx context.Context, id string) (Job, error) {
+	row := q.db.QueryRowContext(ctx, getJob, id)
+	var i Job
+	err := row.Scan(
+		&i.ID,
+		&i.Workspace,
+		&i.InstanceID,
+		&i.Computer,
+		&i.Initiator,
+		&i.GrantMode,
+		&i.Granter,
+		&i.GrantVia,
+		&i.CommandSha256,
+		&i.TimeoutNs,
+		&i.State,
+		&i.Pid,
+		&i.ExitCode,
+		&i.OutputBytes,
+		&i.OutputIncomplete,
+		&i.AcceptedAt,
+		&i.StartedAt,
+		&i.StopRequestedAt,
+		&i.EndedAt,
 	)
 	return i, err
 }
@@ -1037,6 +1157,35 @@ func (q *Queries) InsertGrant(ctx context.Context, arg InsertGrantParams) error 
 		arg.Bounded,
 		arg.Granter,
 		arg.CreatedAt,
+	)
+	return err
+}
+
+const insertJob = `-- name: InsertJob :exec
+INSERT INTO jobs (id, workspace, instance_id, computer, initiator, grant_mode, granter, grant_via, command_sha256, timeout_ns, state, accepted_at)
+VALUES (?, ?, ?, 'local', 'user', 'allow_native', 'runtime', 'trusted_default', ?, ?, 'accepted', ?)
+`
+
+type InsertJobParams struct {
+	ID            string
+	Workspace     string
+	InstanceID    string
+	CommandSha256 string
+	TimeoutNs     int64
+	AcceptedAt    int64
+}
+
+// The grant columns predate trusted agents (ADR 0011) and the table requires
+// them: no client gives a grant, so they record that the runtime's default
+// allowed the job.
+func (q *Queries) InsertJob(ctx context.Context, arg InsertJobParams) error {
+	_, err := q.db.ExecContext(ctx, insertJob,
+		arg.ID,
+		arg.Workspace,
+		arg.InstanceID,
+		arg.CommandSha256,
+		arg.TimeoutNs,
+		arg.AcceptedAt,
 	)
 	return err
 }
@@ -1494,6 +1643,53 @@ func (q *Queries) ListConversations(ctx context.Context, workspace string) ([]Li
 			&i.UpdatedAt,
 			&i.Outcome,
 			&i.Disposition,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listJobs = `-- name: ListJobs :many
+SELECT id, workspace, instance_id, computer, initiator, grant_mode, granter, grant_via, command_sha256, timeout_ns, state, pid, exit_code, output_bytes, output_incomplete, accepted_at, started_at, stop_requested_at, ended_at FROM jobs WHERE workspace = ? ORDER BY accepted_at DESC, id
+`
+
+func (q *Queries) ListJobs(ctx context.Context, workspace string) ([]Job, error) {
+	rows, err := q.db.QueryContext(ctx, listJobs, workspace)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Job
+	for rows.Next() {
+		var i Job
+		if err := rows.Scan(
+			&i.ID,
+			&i.Workspace,
+			&i.InstanceID,
+			&i.Computer,
+			&i.Initiator,
+			&i.GrantMode,
+			&i.Granter,
+			&i.GrantVia,
+			&i.CommandSha256,
+			&i.TimeoutNs,
+			&i.State,
+			&i.Pid,
+			&i.ExitCode,
+			&i.OutputBytes,
+			&i.OutputIncomplete,
+			&i.AcceptedAt,
+			&i.StartedAt,
+			&i.StopRequestedAt,
+			&i.EndedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1997,6 +2193,24 @@ func (q *Queries) RequestInRun(ctx context.Context, arg RequestInRunParams) (int
 	return count, err
 }
 
+const requestJobStop = `-- name: RequestJobStop :execrows
+UPDATE jobs SET stop_requested_at = ?
+WHERE id = ? AND state IN ('accepted', 'running') AND stop_requested_at IS NULL
+`
+
+type RequestJobStopParams struct {
+	StopRequestedAt sql.NullInt64
+	ID              string
+}
+
+func (q *Queries) RequestJobStop(ctx context.Context, arg RequestJobStopParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, requestJobStop, arg.StopRequestedAt, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const runSteering = `-- name: RunSteering :many
 SELECT id, seq, delivered_request_id FROM steering WHERE run_id = ? ORDER BY seq
 `
@@ -2057,6 +2271,35 @@ type SetWorkStateParams struct {
 func (q *Queries) SetWorkState(ctx context.Context, arg SetWorkStateParams) error {
 	_, err := q.db.ExecContext(ctx, setWorkState, arg.State, arg.RunID)
 	return err
+}
+
+const settleJob = `-- name: SettleJob :execrows
+UPDATE jobs SET state = ?, exit_code = ?, output_bytes = ?, output_incomplete = ?, ended_at = ?
+WHERE id = ? AND state IN ('accepted', 'running')
+`
+
+type SettleJobParams struct {
+	State            string
+	ExitCode         sql.NullInt64
+	OutputBytes      sql.NullInt64
+	OutputIncomplete int64
+	EndedAt          sql.NullInt64
+	ID               string
+}
+
+func (q *Queries) SettleJob(ctx context.Context, arg SettleJobParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, settleJob,
+		arg.State,
+		arg.ExitCode,
+		arg.OutputBytes,
+		arg.OutputIncomplete,
+		arg.EndedAt,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const settleOperation = `-- name: SettleOperation :execrows
@@ -2153,6 +2396,24 @@ func (q *Queries) SnapshotSize(ctx context.Context, runID string) ([]int64, erro
 		return nil, err
 	}
 	return items, nil
+}
+
+const startJob = `-- name: StartJob :execrows
+UPDATE jobs SET state = 'running', pid = ?, started_at = ? WHERE id = ? AND state = 'accepted'
+`
+
+type StartJobParams struct {
+	Pid       sql.NullInt64
+	StartedAt sql.NullInt64
+	ID        string
+}
+
+func (q *Queries) StartJob(ctx context.Context, arg StartJobParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, startJob, arg.Pid, arg.StartedAt, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const steeringRequest = `-- name: SteeringRequest :many

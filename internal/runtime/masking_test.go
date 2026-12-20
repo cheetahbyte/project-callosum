@@ -216,6 +216,35 @@ func TestPressureMasksRecordsAndRecallsAcrossRuns(t *testing.T) {
 	}
 }
 
+// A skill can push a continuation over the cap. Admission and inference
+// must both account for the skill and mask the same retained result.
+func TestSkillPressureMasksRetainedResult(t *testing.T) {
+	h := newSkillsHost(t)
+	h.gateway = newScripted(t, maskStep)
+	maskFiles(t, h.workspace)
+	h.put(h.workspace, "review", "REVIEW-RULE\n"+strings.Repeat("s", 6000))
+	_, first := lifeComplete(t, h.rt, runtime.Request{Prompt: "read one.txt", Model: h.gateway.model(), Retain: true})
+
+	const limit = 24500
+	view, err := h.rt.Context(t.Context(), first.ConversationID, limit)
+	if err != nil || view.Bytes+len("review it") > limit {
+		t.Fatalf("prior context does not fit without the skill: %+v, %v", view, err)
+	}
+	res, seen, err := h.run(runtime.Request{Prompt: "review it", Conversation: first.ConversationID, Skills: []string{"review"}, MaxContextBytes: limit})
+	if err != nil || res.Outcome != inference.OutcomeCompleted {
+		t.Fatalf("review: %+v, %v", res, err)
+	}
+	if masks := contextEvents(seen); len(masks) != 1 || masks[0].Masked != 1 {
+		t.Fatalf("context events = %+v", masks)
+	}
+	reqs := h.gateway.requests()
+	last := reqs[len(reqs)-1]
+	if !strings.Contains(last.System, "REVIEW-RULE") || !slices.Contains(toolNames(last), "context_recall") ||
+		!strings.HasPrefix(resultOf(last, "r-one"), "[Callosum: this tool result was masked") {
+		t.Fatal("review did not send the skill alongside the masked result and recall tool")
+	}
+}
+
 // A continuation whose earlier turns cannot fit even with every eligible
 // result masked is refused before anything is recorded or sent, and the
 // context view says so.

@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
+	somaconfig "github.com/cheetahbyte/soma/pkg/config"
 	"github.com/cheetahbyte/soma/pkg/soma"
 	"github.com/cheetahbyte/soma/pkg/wire"
 )
@@ -225,6 +226,10 @@ func newScripted(t *testing.T, step func(n int, req wire.Request) string) *scrip
 }
 
 func (s *scripted) serve(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/v1/info" {
+		serveCatalog(w)
+		return
+	}
 	var body wire.StreamRequest
 	if r.URL.Path != "/v1/stream" || json.NewDecoder(r.Body).Decode(&body) != nil {
 		s.t.Error("unexpected request")
@@ -347,4 +352,13 @@ func writeFile(t *testing.T, name, content string) {
 	if err := os.WriteFile(name, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// serveCatalog answers Soma's model catalog: test-model supports every
+// reasoning effort and low-model only off and low.
+func serveCatalog(w http.ResponseWriter) {
+	w.Header().Set("Soma-Protocol", "2")
+	_ = json.NewEncoder(w).Encode(wire.Info{Models: []somaconfig.ModelInfo{
+		{ID: "test-model"}, {ID: "other-model"}, {ID: "low-model", Thinking: []string{"off", "low"}},
+	}})
 }

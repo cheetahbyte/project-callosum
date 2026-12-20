@@ -16,20 +16,25 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-const usage = `Usage: callosum [--interactive] [LIMIT FLAGS] [--timeout 30m] [--resume ID] [--mcp-server FILE]
+const usage = `Usage: callosum [--interactive] [LIMIT FLAGS] [--timeout 30m] [--resume ID]
+                [--model M] [--effort E] [--mcp-server FILE]
        callosum [WORK FLAGS] [--] "prompt"
        callosum [WORK FLAGS] resume ID "follow-up"
        callosum [WORK FLAGS] handoff ID "prompt"
-       callosum [--request-id ID] [--timeout 30m] ask RUN_ID "question"
+       callosum [--request-id ID] [--timeout 30m] [--model M] [--effort E] ask RUN_ID "question"
        callosum [--request-id ID] steer RUN_ID "message"
        callosum resume [ID]
        callosum [--max-context-bytes N] resume --context ID
        callosum history RUN_ID
        callosum history --path PATH
-       callosum --ephemeral [LIMIT FLAGS] [--mcp-server FILE] [--timeout 30m] [--] "prompt"
+       callosum [--model M] [--effort E] config
+       callosum skills
+       callosum --ephemeral [LIMIT FLAGS] [--timeout 30m]
+                          [--model M] [--effort E] [--skill NAME]... [--mcp-server FILE] [--] "prompt"
 
 Work flags: [LIMIT FLAGS] [--retain-context] [--request-id ID]
-            [--max-context-bytes N] [--timeout 30m] [--mcp-server FILE]
+            [--max-context-bytes N] [--timeout 30m]
+            [--model M] [--effort E] [--skill NAME]... [--mcp-server FILE]
 Limit flags: [--max-requests N] [--max-calls N]
 
 A prompt, resume ID "follow-up", handoff and an --ephemeral prompt each
@@ -55,14 +60,17 @@ at most 64 such calls run per run (nested_calls= in the report).
 
 --mcp-server FILE explicitly attaches a user-owned stdio MCP definition
 outside the workspace. Its server starts only on a tool call and decides
-which of its tools to permit. It is not available in Code Mode or side questions.
+which of its tools to permit. It is not available in Code Mode, delegated
+runs or text-only turns.
 
 Without a prompt, on a terminal or with --interactive, callosum starts an
 interactive session in this workspace: each line is a prompt, the first
 starts a conversation and later ones continue it. It takes only limit
 flags and --timeout, which bound each ordinary turn as they bound a
-prompt; --resume ID, which shows a saved conversation and continues it;
-and --interactive, which also reads prompts one per line from a pipe.
+prompt; --model and --effort, which /model and /effort change; --resume
+ID, which shows a saved conversation and continues it; --mcp-server FILE
+for ordinary turns; and --interactive, which also reads prompts one per
+line from a pipe.
 Ordinary turns include file editing and native shell execution. Every
 turn is a saved run, performed in this process. While work is active,
 Enter asks a separate contextual question without tools or limit flags;
@@ -136,8 +144,23 @@ grandchild never can. Its result arrives in the parent automatically;
 there is nothing to wait for or poll. If the parent finishes first, the
 process stays until the children end or the original --timeout;
 interrupting stops them.
-Set SOMA_URL, SOMA_TOKEN, SOMA_UPSTREAM and SOMA_MODEL. Use --timeout with
-a positive duration.`
+Settings resolve, highest first, from the command line (--model, --effort),
+the environment (SOMA_URL, SOMA_UPSTREAM, SOMA_MODEL, CALLOSUM_EFFORT), the
+project file .callosum/config.toml in this directory (model and effort
+only), the user file config.toml in CALLOSUM_HOME (default ~/.callosum:
+endpoint, upstream, model, effort) and built-in defaults. SOMA_TOKEN is
+read from the environment only. config shows what is in effect and where
+each value comes from, never the token; it contacts nothing. --effort is
+default (send none), off, minimal, low, medium, high or xhigh; one the
+model does not support is refused, never replaced. A saved conversation
+keeps its model: defaults that changed since do not move it and --model
+naming another one is refused, except on handoff, which starts the new
+conversation on that model. ask also takes --model and --effort.
+skills lists the skills in .agents/skills of this directory and of your
+home directory; yours win a name collision. --skill NAME, up to four
+times, sends that skill's instructions, labeled untrusted, with the agent
+run it starts and no later one. It counts toward --max-context-bytes and
+is never saved. Use --timeout with a positive duration.`
 
 func main() { os.Exit(start(os.Args[1:], os.Stdin, os.Stdout, os.Stderr)) }
 
@@ -153,6 +176,7 @@ type command struct {
 	requestID  string // blank unless given: the runtime names the request
 	maxContext int
 	mcpFile    string
+	choice     // the settings and skills the command line names
 }
 
 // parse parses a command line. help is true for no arguments or --help; ok
@@ -168,6 +192,10 @@ func parse(args []string) (c command, help, ok bool) {
 	requestID := flags.String("request-id", "", "")
 	mcpFile := flags.String("mcp-server", "", "")
 	maxContext := flags.Int("max-context-bytes", inference.MaxContextBytes, "")
+	model := flags.String("model", "", "")
+	effort := flags.String("effort", "", "")
+	var skills skillFlags
+	flags.Var(&skills, "skill", "")
 	err := flags.Parse(args)
 	if len(args) == 0 || errors.Is(err, flag.ErrHelp) {
 		return c, true, false
@@ -175,6 +203,7 @@ func parse(args []string) (c command, help, ok bool) {
 	c = command{
 		args: flags.Args(), ephemeral: *ephemeral, timeout: *timeout,
 		retain: *retain, requestID: *requestID, maxContext: *maxContext, mcpFile: *mcpFile,
+		choice: choice{model: *model, effort: *effort, skills: skills},
 	}
 	c.sub = subcommand(flags.Arg(0), *ephemeral, args[0] == "--")
 	// Work flags apply to a new durable run only: a prompt, resume with a
@@ -194,7 +223,8 @@ func parse(args []string) (c command, help, ok bool) {
 	if set["max-calls"] {
 		c.budget.MaxCalls = *maxCalls
 	}
-	misused := misusedFlags(c, set, work, contextView)
+	agent := work || *ephemeral && c.sub == ""
+	misused := misusedFlags(c, set, work, contextView) || misusedChoice(c, set, agent)
 	badValue := set["mcp-server"] && strings.TrimSpace(c.mcpFile) == "" || *timeout <= 0 || *maxContext < 1 || *maxContext > inference.MaxContextBytes || set["request-id"] && !runtime.ValidRequestID(*requestID) ||
 		*maxRequests < 1 || *maxCalls < 1 || !runtime.ValidBudget(inference.Budget{MaxRequests: *maxRequests, MaxCalls: *maxCalls})
 	if err != nil || misused || badValue || !validArguments(c.args, c.sub) {
@@ -225,7 +255,7 @@ func subcommand(name string, ephemeral, prompt bool) string {
 		return ""
 	}
 	switch name {
-	case "resume", "history", "ask", "steer":
+	case "resume", "history", "ask", "steer", "config", "skills":
 		return name
 	}
 	return ""
@@ -251,23 +281,10 @@ func dataDir() string {
 	return runtime.DefaultDataDir(os.Getenv("CALLOSUM_HOME"), home)
 }
 
-// runtimeIn returns the runtime for a data directory and a workspace.
+// runtimeIn returns the runtime for a data directory and a workspace, with
+// this process's environment as its defaults and the user's home for skills.
 func runtimeIn(dataDir, workspace string) *runtime.Runtime {
-	return runtime.New(runtime.Options{DataDir: dataDir, Workspace: workspace, Seams: seams})
-}
-
-// modelConfig reads the gateway and model from the Soma settings of the
-// environment. missing names the first one that is not set, or is "".
-func modelConfig() (cfg inference.Config, missing string) {
-	for _, key := range []string{"SOMA_URL", "SOMA_TOKEN", "SOMA_UPSTREAM", "SOMA_MODEL"} {
-		if strings.TrimSpace(os.Getenv(key)) == "" {
-			return inference.Config{}, key
-		}
-	}
-	return inference.Config{
-		Endpoint: os.Getenv("SOMA_URL"), Token: os.Getenv("SOMA_TOKEN"),
-		Upstream: os.Getenv("SOMA_UPSTREAM"), Model: os.Getenv("SOMA_MODEL"),
-	}, ""
+	return runtime.New(runtime.Options{DataDir: dataDir, Workspace: workspace, UserHome: userHome(), Environment: environment, Seams: seams})
 }
 
 func run(args []string, out, errOut io.Writer) int {
@@ -283,8 +300,13 @@ func run(args []string, out, errOut io.Writer) int {
 	req := runtime.Request{
 		Prompt: c.args[len(c.args)-1], Ephemeral: c.ephemeral,
 		Retain: c.retain, RequestID: c.requestID, MaxContextBytes: c.maxContext,
+		Model: c.request(c.budget), Skills: c.skills,
 	}
 	switch {
+	case c.sub == "config":
+		return showSettings(rt, c.choice, out, errOut)
+	case c.sub == "skills":
+		return showSkills(rt, out, errOut)
 	case c.sub == "history":
 		return showWork(rt, c.args[1:], out, errOut)
 	case c.sub == "resume" && len(c.args) == 3 && c.args[1] == "--context":
@@ -314,13 +336,6 @@ func run(args []string, out, errOut io.Writer) int {
 			return 2
 		}
 	}
-	model, missing := modelConfig()
-	if missing != "" {
-		_, _ = fmt.Fprintf(errOut, "callosum: set %s before running inference\n", missing)
-		return 2
-	}
-	req.Model = model
-	req.Model.Budget = c.budget
 	// An interrupt is the request to stop; the timeout bounds the run and
 	// every run it delegates to.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -442,6 +457,8 @@ func validArguments(args []string, sub string) bool {
 		ok = len(args) == 2 && args[1] != "--path" || len(args) == 3 && args[1] == "--path"
 	case "ask", "steer":
 		ok = len(args) == 3
+	case "config", "skills":
+		ok = len(args) == 1
 	default:
 		ok = len(args) == 1
 	}

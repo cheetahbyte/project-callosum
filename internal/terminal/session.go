@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cheetahbyte/project-callosum/internal/jobs"
 	"github.com/cheetahbyte/project-callosum/internal/workspace"
 )
 
@@ -25,10 +26,14 @@ const help = `/help                 list commands
                       /workspace PATH. PATH is taken literally (no ~ or $).
 /pwd                  show the workspace
 /steer MESSAGE        change the working run before its next model request
+` + jobHelp + `
 /quit                 exit (or Ctrl-D)
 A line ending in \ continues on the next line. Ctrl-C interrupts a run.
 While a run works, Enter sends the line as a question about the work: it is
-answered separately, without tools, and the run is not changed.`
+answered separately, without tools, and the run is not changed.
+A job and a coding turn never share a workspace: while a job runs, a prompt
+there is refused and comes back; /cd PATH works in another checkout. Jobs
+end with the session.`
 
 // Session is an interactive conversation with Callosum.
 type Session struct {
@@ -37,6 +42,7 @@ type Session struct {
 	Out, Err   io.Writer       // answer text; everything else
 	Interrupts <-chan struct{} // one value per Ctrl-C
 	Budget     Budget          // limits for ordinary turns, not questions or steering
+	Choice     Choice          // the model and effort chosen for the session; /model and /effort change it
 	Workspace  string          // the starting workspace; empty means the current directory
 	Resume     string          // a saved conversation to show and continue
 	Input      *Terminal       // the input terminal, or nil for plain line input
@@ -45,15 +51,22 @@ type Session struct {
 	// Editor makes the session edit its input itself: In sends the keys
 	// of a terminal (Input, which the session switches to raw mode) and
 	// Err is a terminal. Input is read and edited while runs work.
-	Editor      bool
-	OutTerminal bool       // in editor mode, Out is the same terminal as Err
+	Editor bool
+	// OutTerminal means Out is a terminal: its text is shown as Visible
+	// shows it. In editor mode, Out is then the same terminal as Err.
+	OutTerminal bool
 	Width       func() int // the terminal's width in cells; nil means 80
+	// Jobs opens the runtime's job manager, on the first job command; nil
+	// leaves the job commands unavailable.
+	Jobs func(context.Context) (*jobs.Manager, error)
 
 	screen       *screen
 	scope        workspace.Scope
 	conversation string
 	reader       *lineReader
 	edit         editState
+	jobs         jobState
+	chosen       chosen // what /model and /skill arranged for the next turn
 }
 
 // Run reads prompts until EOF or /quit and returns nil. Cancelling ctx
@@ -70,8 +83,9 @@ func (s *Session) Run(ctx context.Context) error {
 	}
 	s.scope = scope
 	styled := s.Styled || s.Editor
-	s.screen = &screen{out: s.Out, err: s.Err, styled: styled, color: styled && s.Color, live: s.Editor, outLive: s.Editor && s.OutTerminal, width: s.Width}
+	s.screen = &screen{out: s.Out, err: s.Err, styled: styled, outTerm: s.OutTerminal, color: styled && s.Color, live: s.Editor, outLive: s.Editor && s.OutTerminal, width: s.Width}
 	defer s.screen.end()
+	s.jobs.wake = make(chan struct{}, 1)
 	if s.Editor {
 		s.Input.Raw()
 		defer s.Input.Restore()
@@ -79,6 +93,7 @@ func (s *Session) Run(ctx context.Context) error {
 		defer s.screen.bracketedPaste(false)
 		defer s.screen.end()
 	}
+	defer s.closeJobs()
 	s.banner()
 	if s.Resume != "" {
 		if err := s.resume(ctx, s.Resume); err != nil {
@@ -90,6 +105,7 @@ func (s *Session) Run(ctx context.Context) error {
 	}
 	s.reader = newLineReader(s.In)
 	for {
+		s.jobNotices()
 		text, err := s.read(ctx)
 		if errors.Is(err, io.EOF) {
 			return nil
@@ -221,7 +237,7 @@ func (s *Session) command(ctx context.Context, text string) bool {
 	case name == "/quit" && len(args) == 0:
 		return true
 	case name == "/help" && len(args) == 0:
-		s.screen.line(help, false)
+		s.screen.line(help+settingsHelp, false)
 	case name == "/new" && len(args) == 0:
 		s.conversation = ""
 		s.screen.line("new conversation; the next prompt starts it", true)
@@ -253,11 +269,14 @@ func (s *Session) command(ctx context.Context, text string) bool {
 		s.handoff(ctx, text, strings.TrimSpace(text[len(name):]))
 	case name == "/steer":
 		s.steer(ctx, text)
+	case name == "/jobs" || name == "/job":
+		s.jobCommand(ctx, text)
 	case name == "/cd" || name == "/workspace":
 		// The path is the rest of the line, as typed: never split or expanded.
 		s.switchTo(name, strings.TrimSpace(text[len(name):]), text)
 	case name == "/pwd" && len(args) == 0:
 		s.screen.line(s.where(), false)
+	case s.settingsCommand(ctx, name, args, text):
 	default:
 		s.screen.line(fmt.Sprintf("unknown command %s; nothing was sent (/help lists commands)", text), false)
 	}
@@ -317,19 +336,21 @@ type progress struct {
 	run      string // the run's ID, once reported
 }
 
-func (p progress) String() string {
+// parts are the parts of the status: the state with the elapsed time,
+// then the current tool or request, if any.
+func (p progress) parts() []string {
 	state := "working"
 	if p.stopping {
 		state = "stopping"
 	}
-	text := fmt.Sprintf("%s %s", state, time.Since(p.start).Truncate(time.Second))
-	if p.tool != "" {
-		return text + " · tool " + p.tool
+	parts := []string{fmt.Sprintf("%s %s", state, time.Since(p.start).Truncate(time.Second))}
+	switch {
+	case p.tool != "":
+		parts = append(parts, "tool "+p.tool)
+	case p.request > 0:
+		parts = append(parts, fmt.Sprintf("request %d", p.request))
 	}
-	if p.request > 0 {
-		return text + fmt.Sprintf(" · request %d", p.request)
-	}
-	return text
+	return parts
 }
 
 // work is a turn being sent.
@@ -354,6 +375,7 @@ func (s *Session) start(ctx context.Context, prompt string) *work {
 // startTurn sends turn.
 func (s *Session) startTurn(ctx context.Context, turn Turn) *work {
 	run, cancel := context.WithCancel(ctx)
+	turn = s.choose(turn)
 	w := &work{prompt: turn.Prompt, cancel: cancel, events: make(chan Event), done: make(chan sent, 1), p: progress{start: time.Now()}}
 	go func() {
 		res, err := s.Transport.Send(run, turn, func(e Event) { w.events <- e })
@@ -376,7 +398,7 @@ func (s *Session) follow(ctx context.Context, w *work) {
 		defer ticker.Stop()
 		tick = ticker.C
 	}
-	s.screen.showStatus(w.p.String())
+	s.screen.showStatus(w.p.parts()...)
 	stopped := ctx.Done()
 	for {
 		select {
@@ -399,7 +421,7 @@ func (s *Session) follow(ctx context.Context, w *work) {
 			w.cancel()
 		case <-tick:
 		}
-		s.screen.showStatus(w.p.String())
+		s.screen.showStatus(w.p.parts()...)
 	}
 }
 
@@ -427,10 +449,27 @@ func (s *Session) render(e Event, p *progress) {
 			if e.Outcome != "" {
 				p.tool = ""
 				s.screen.breakAnswer()
-				s.screen.line(fmt.Sprintf("tool %s %s", e.Tool, e.Outcome), true)
+				// Marked apart from answer text also without color; an
+				// operation that needs attention is not dimmed.
+				ended, fine := toolEnd(e)
+				s.screen.line(fmt.Sprintf("· tool %s %s", e.Tool, ended), fine)
 			}
 		}
 	}
+}
+
+// toolEnd words how a finished tool operation ended and reports whether
+// it went as expected. A shell command that reported how it ended is
+// described by that, not by the tool's outcome: a failing check exits 1
+// and a passing one 0, though both are "ok"; a timeout is an "error".
+func toolEnd(e Event) (string, bool) {
+	switch {
+	case e.ShellStatus == "exited" && e.ExitCode != nil:
+		return fmt.Sprintf("exit %d", *e.ExitCode), e.Outcome == "ok" && *e.ExitCode == 0
+	case e.ShellStatus != "":
+		return strings.ReplaceAll(e.ShellStatus, "_", " "), false
+	}
+	return e.Outcome, e.Outcome == "ok"
 }
 
 func (s *Session) finish(r Result, err error) {
@@ -442,7 +481,8 @@ func (s *Session) finish(r Result, err error) {
 	if r.Conversation != "" {
 		s.conversation = r.Conversation
 	}
-	s.screen.line(summary(r), true)
+	// A run that did not complete is not dimmed: it needs attention.
+	s.screen.line(summary(r), r.Outcome == "completed")
 }
 
 // summary is the line that reports how a run ended.

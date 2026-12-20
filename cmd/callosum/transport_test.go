@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cheetahbyte/project-callosum/internal/inference"
 	"github.com/cheetahbyte/project-callosum/internal/terminal"
 )
 
@@ -23,10 +22,19 @@ import (
 // and a workspace of its own.
 func transportFor(t *testing.T, p *provider) (tr *inProcess, workspace string) {
 	t.Helper()
-	return &inProcess{
-		dataDir: t.TempDir(),
-		model:   inference.Config{Endpoint: p.srv.URL, Token: "fixture-token", Upstream: "fixture", Model: "test-model"},
-	}, t.TempDir()
+	return &inProcess{dataDir: t.TempDir(), env: p.defaults()}, t.TempDir()
+}
+
+// defaults are the environment defaults that reach p, for a transport that
+// reads nothing from the test process's environment.
+func (p *provider) defaults() func(string) string {
+	values := map[string]string{"SOMA_URL": p.srv.URL, "SOMA_UPSTREAM": "fixture", "SOMA_MODEL": "test-model"}
+	return func(key string) string {
+		if key == "SOMA_TOKEN" {
+			return "fixture-token"
+		}
+		return values[key]
+	}
 }
 
 // texts returns the text of each message of request n.
@@ -411,9 +419,9 @@ func TestTransportInspectsSavedWork(t *testing.T) {
 // TestTransportNeedsSomaSettingsOnlyForTurns: inspection and steering
 // contact no model, so they work without the settings a turn names.
 func TestTransportNeedsSomaSettingsOnlyForTurns(t *testing.T) {
-	tr := &inProcess{dataDir: t.TempDir(), missing: "SOMA_URL"}
+	tr := &inProcess{dataDir: t.TempDir()}
 	dir := t.TempDir()
-	if _, err := tr.Send(t.Context(), terminal.Turn{Prompt: "x", Workspace: dir}, func(terminal.Event) {}); err == nil || err.Error() != "set SOMA_URL before running inference" {
+	if _, err := tr.Send(t.Context(), terminal.Turn{Prompt: "x", Workspace: dir}, func(terminal.Event) {}); err == nil || !strings.HasPrefix(err.Error(), "set SOMA_URL before running inference") {
 		t.Fatalf("turn: %v", err)
 	}
 	var out, diag strings.Builder

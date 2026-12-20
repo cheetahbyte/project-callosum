@@ -17,8 +17,9 @@ import (
 // Every return after the tree started waits for the whole tree to settle,
 // so the shared workspace is closed once, after the last run of the tree.
 func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, emit func(Event)) (inference.Result, error) {
-	cfg, prompt := req.Model, req.Prompt
-	if err := inference.Validate(ctx, cfg, prompt); err != nil {
+	prompt := req.Prompt
+	eff, err := rt.loadSettings(req.Model)
+	if err != nil {
 		return inference.Result{}, err
 	}
 	store, workspace, err := rt.openHistory(ctx)
@@ -26,8 +27,16 @@ func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, em
 		return inference.Result{}, openError(req, err)
 	}
 	defer func() { _ = store.Close() }()
+	kept, err := keepSavedModel(ctx, store, workspace, eff, req)
+	if err != nil {
+		return inference.Result{}, err
+	}
+	cfg, err := rt.target(ctx, kept.Effective, req)
+	if err != nil {
+		return inference.Result{}, err
+	}
 	binding := history.Binding{Workspace: workspace, Endpoint: cfg.Endpoint, Upstream: cfg.Upstream, Model: cfg.Model}
-	d, err := classify(ctx, store, binding, admission{Request: req, limited: limited})
+	d, err := classify(ctx, store, binding, admission{Request: req, limited: limited, switchModel: kept.SwitchModel, switchedFrom: kept.SwitchedFrom})
 	if err != nil {
 		return inference.Result{}, err
 	}
@@ -42,6 +51,9 @@ func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, em
 		defer func() { _ = ws.Close() }()
 		call = rt.wrap(ws.Call)
 		d.guidance = projectGuidance(ws, emit)
+		if d.skills, err = rt.activate(req.Skills, emit); err != nil {
+			return inference.Result{}, err
+		}
 	}
 	client, err := rt.attachMCP(req.MCPServerFile, emit)
 	if err != nil {
@@ -50,6 +62,7 @@ func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, em
 	if client != nil {
 		defer client.Close()
 	}
+	emitSettings(kept.Effective, emit)
 	policy := rt.rootPolicy(ctx, d.agent())
 	pending, err := rt.accept(ctx, store, binding, d, policy, emit)
 	if err != nil {
@@ -59,7 +72,7 @@ func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, em
 	rec := rt.newRecorder(store, pending, ws)
 	in := inference.Durable{
 		RunID: pending.RunID, Prior: priorTurns(pending.Prior), MaxContextBytes: req.MaxContextBytes,
-		Call: call, Recorder: rec, Snapshot: pending.Snapshot, Inbox: rec, Guidance: d.guidance,
+		Call: call, Recorder: rec, Snapshot: pending.Snapshot, Inbox: rec, Guidance: d.guidance, Skills: d.skills,
 	}
 	if client != nil {
 		in.MCP = client
@@ -109,11 +122,16 @@ func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, em
 // admission is a request with what the runtime derived for admitting it.
 type admission struct {
 	Request
-	limited    bool   // the client set a budget
-	guidance   string // project guidance the run sends; set only for an agent run
-	sideOf     string // the live run a text-only side run is started during, or blank
-	sideKind   string // history.SideQuestion or history.SideFollowUp with sideOf
-	followUpOf string // the conversation a follow-up was addressed to
+	limited  bool              // the client set a budget
+	guidance string            // project guidance the run sends; set only for an agent run
+	skills   []inference.Skill // the skills the run sends; set only for an agent run
+	// switchModel lets a handoff bind its new conversation to the model the
+	// request named; switchedFrom is the source's model when they differ.
+	switchModel  bool
+	switchedFrom string
+	sideOf       string // the live run a text-only side run is started during, or blank
+	sideKind     string // history.SideQuestion or history.SideFollowUp with sideOf
+	followUpOf   string // the conversation a follow-up was addressed to
 }
 
 // agent reports whether the admission starts an agent run: anything but a
@@ -189,12 +207,14 @@ func (rt *Runtime) accept(ctx context.Context, store *history.Store, b history.B
 		Retain:        d.Retain,
 		ClientRequest: d.RequestID,
 		Check: func(prior []history.Turn, snapshot string) error {
-			return inference.CheckRunContext(d.MaxContextBytes, priorTurns(prior), snapshot, d.guidance, d.Prompt)
+			return inference.CheckRunContext(d.MaxContextBytes, priorTurns(prior), snapshot, d.guidance, d.skills, d.Prompt)
 		},
 		SideOf:     d.sideOf,
 		SideKind:   d.sideKind,
 		Delegation: policy,
 		HandoffOf:  d.HandoffOf,
+		// Only a model the request named moves a handoff to another model.
+		HandoffModel: d.switchModel,
 	})
 	if err != nil {
 		return nil, beginError(err, d)
@@ -204,7 +224,7 @@ func (rt *Runtime) accept(ctx context.Context, store *history.Store, b history.B
 		FollowsRunID: pending.FollowsRunID,
 	}
 	if pending.HandoffOf != "" {
-		accepted.HandoffOf, accepted.RecordBytes = pending.HandoffOf, len(pending.Snapshot)
+		accepted.HandoffOf, accepted.RecordBytes, accepted.SwitchedFrom = pending.HandoffOf, len(pending.Snapshot), d.switchedFrom
 	}
 	if pending.SideKind == history.SideFollowUp {
 		accepted.FollowUpOf = d.followUpOf
@@ -235,7 +255,7 @@ func followUpOfLiveRun(ctx context.Context, store *history.Store, b history.Bind
 		return d, &RefusalError{Reason: RefusedFollowUp, RunID: pinned, Err: why}
 	}
 	if err == nil && live != "" {
-		if d.Retain || d.limited || d.MCPServerFile != "" {
+		if d.Retain || d.limited || d.MCPServerFile != "" || len(d.Skills) > 0 {
 			return d, &RefusalError{Reason: RefusedFollowUpOptions, Conversation: conversation, RunID: live}
 		}
 		d.followUpOf, d.Conversation, d.sideOf, d.sideKind = conversation, "", live, history.SideFollowUp
@@ -260,18 +280,19 @@ func recoverRuns(ctx context.Context, store *history.Store, emit func(Event)) er
 // busyError explains why agent run d did not get the workspace: a resent
 // request ID that history already accepted, often for the very run that
 // holds the workspace, is refused as a duplicate naming that run, as Begin
-// would refuse it; anything else is err. It only reads the store.
+// would refuse it; a workspace held by a background job is refused naming
+// the job; anything else is err. It only reads the store.
 func busyError(ctx context.Context, store *history.Store, b history.Binding, d admission, err error) error {
 	if !errors.Is(err, ErrWorkspaceBusy) {
 		return err
 	}
 	dup := store.Duplicate(ctx, b, d.Conversation, d.Prompt, history.Options{
-		Tools: d.agent(), Retain: d.Retain, ClientRequest: d.RequestID, HandoffOf: d.HandoffOf,
+		Tools: d.agent(), Retain: d.Retain, ClientRequest: d.RequestID, HandoffOf: d.HandoffOf, HandoffModel: d.switchModel,
 	})
 	if _, ok := errors.AsType[*history.DuplicateError](dup); ok {
 		return beginError(dup, d)
 	}
-	return err
+	return jobBusy(ctx, store, b.Workspace)
 }
 
 // beginError classifies why a turn was not accepted. Nothing was sent.
@@ -292,7 +313,7 @@ func beginError(err error, d admission) error {
 		return &RefusalError{Reason: RefusedEarlierRun, Conversation: d.Conversation, RunID: re.RunID, Detail: re.Reason, Err: err}
 	}
 	if le, ok := errors.AsType[*inference.LimitError](err); ok {
-		return &RefusalError{Reason: RefusedContext, Conversation: d.Conversation, Limit: le, GuidanceBytes: len(d.guidance), Err: err}
+		return &RefusalError{Reason: RefusedContext, Conversation: d.Conversation, Limit: le, GuidanceBytes: len(d.guidance), SkillBytes: skillBytes(d.skills), Err: err}
 	}
 	if ie, ok := errors.AsType[*inference.InputError](err); ok {
 		// Raised while rebuilding the context: a record problem, not user input.
@@ -313,7 +334,8 @@ func handoffError(err error, d admission) error {
 		sizes := he.Sizes
 		r.Handoff, r.Limit = &sizes, le
 		// A handoff sends only the record, new prompt and optional labeled system prompt.
-		r.GuidanceBytes = max(le.Size-sizes.Record-len(d.Prompt), 0)
+		r.SkillBytes = skillBytes(d.skills)
+		r.GuidanceBytes = max(le.Size-sizes.Record-len(d.Prompt)-r.SkillBytes, 0)
 	case isRun:
 		r.RunID, r.Detail = re.RunID, re.Reason
 	case isInput:
@@ -322,6 +344,29 @@ func handoffError(err error, d admission) error {
 		r.Settling = true
 	}
 	return r
+}
+
+// priorNotices converts a turn's child notices. A delivered result is sent
+// again where it was sent: before the reply of its request (an index in
+// reply), or after all replies when that request has none. One recorded
+// after the run ended follows the turn. A live run's pending result is not
+// part of an earlier turn yet. No child runs again.
+func priorNotices(notices []history.TurnNotice, reply map[string]int, replies int) []inference.PriorNotice {
+	var out []inference.PriorNotice
+	for _, n := range notices {
+		notice := inference.Notice{ChildRunID: n.ChildRunID, CallID: n.CallID, Outcome: n.Outcome, Summary: n.Summary, Superseded: n.Superseded}
+		switch n.State {
+		case history.NoticeDelivered:
+			before, ok := reply[n.RequestID]
+			if !ok {
+				before = replies
+			}
+			out = append(out, inference.PriorNotice{Notice: notice, Before: before})
+		case history.NoticeUndelivered:
+			out = append(out, inference.PriorNotice{Notice: notice, Late: true})
+		}
+	}
+	return out
 }
 
 // priorTurns converts recorded turns to the earlier turns of a run.
@@ -345,6 +390,7 @@ func priorTurns(turns []history.Turn) []inference.Turn {
 			}
 			turn.Steering = append(turn.Steering, inference.PriorSteering{ID: s.ID, Text: s.Content, Before: before})
 		}
+		turn.Notices = priorNotices(t.Notices, reply, len(t.Replies))
 		for _, r := range t.Replies {
 			reply := inference.PriorReply{Text: r.Text, Aborted: r.Aborted}
 			for _, c := range r.Calls {

@@ -628,6 +628,50 @@ func TestTerminalParentNoticeIsUndelivered(t *testing.T) {
 	}
 }
 
+// TestTurnsCarryChildNotices: a conversation's turns hold each run's
+// child notices with text: a delivered one with its request and the
+// superseded flag stored at delivery, one recorded after the parent ended
+// as undelivered and superseded as of the parent's delivered steering, and
+// none for a child that has not settled. Reading changes nothing.
+func TestTurnsCarryChildNotices(t *testing.T) {
+	dir := t.TempDir()
+	s := open(t, dir)
+	ctx := context.Background()
+	p := root(t, s, allowAll())
+	delivered := admit(t, p, 1, false)
+	late := admit(t, p, 2, false)
+	admit(t, p, 3, false) // still working: no notice
+	must(t, delivered.Pending.FinishNotice(ctx, answerMarker+" first", "completed", ""))
+	req := randomID()
+	must(t, p.BeginRequestWith(ctx, req, 4, nil, []string{delivered.RunID}))
+	st := steer(t, s, p, "revised objective")
+	must(t, p.BeginRequest(ctx, randomID(), 5, st.ID))
+	must(t, p.Finish(ctx, "done", "completed"))
+	must(t, late.Pending.FinishNotice(ctx, "", "failed", "upstream: the provider returned an error"))
+
+	before := dumpAll(t, dir)
+	turns := show(t, s, "/ws", p.ID)
+	if dumpAll(t, dir) != before {
+		t.Fatal("reading turns wrote")
+	}
+	if len(turns) != 1 {
+		t.Fatalf("turns = %+v", turns)
+	}
+	want := []TurnNotice{
+		{Notice: Notice{ChildRunID: delivered.RunID, CallID: "call_d", Outcome: "completed", Summary: answerMarker + " first"}, State: NoticeDelivered, RequestID: req},
+		{
+			Notice: Notice{
+				ChildRunID: late.RunID, CallID: "call_d", Outcome: "failed", Superseded: true,
+				Summary: "The delegated run ended with outcome=failed: upstream: the provider returned an error",
+			},
+			State: NoticeUndelivered,
+		},
+	}
+	if !slices.Equal(turns[0].Notices, want) {
+		t.Fatalf("notices = %+v\nwant %+v", turns[0].Notices, want)
+	}
+}
+
 func TestStopSubtree(t *testing.T) {
 	dir := t.TempDir()
 	s := open(t, dir)

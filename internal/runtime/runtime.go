@@ -2,8 +2,8 @@
 //
 // A Runtime validates a Request and owns everything that follows: recovery
 // of dead runs, admission of the turn, the workspace and its writer slot,
-// project guidance, the work history, steering, the delegation tree,
-// cancellation and the terminal record.
+// the model configuration, project guidance, skills, the work history,
+// steering, the delegation tree, cancellation and the terminal record.
 //
 // Every run is an agent run in the workspace, trusted with list, read, find,
 // grep, code, write, edit and shell without grants or approval (ADR 0011), except
@@ -12,10 +12,14 @@
 // follow-up. Those are not agents and are offered no tools. Only one agent
 // run at a time works in a workspace; a second is refused with
 // ErrWorkspaceBusy before anything is recorded or sent. A client (a CLI, a host, a test) supplies the
-// data directory, the workspace, the model configuration and a context, and
-// renders the typed events and results it gets back. Nothing here reads the
-// current directory or ambient settings, writes to a terminal, starts
-// Callosum as a process or decides an exit status.
+// data directory, the workspace, its environment defaults, what a request
+// chooses and a context, and renders the typed events and results it gets
+// back. The runtime resolves the model configuration of every run from the
+// request, those defaults and the settings files (Settings), keeps a saved
+// conversation on its model and activates the skills a request names
+// (Skills). Nothing here reads the process environment or current
+// directory, writes to a terminal, starts Callosum as a process or decides
+// an exit status.
 //
 // Cancelling the context of Run is the request to stop: the runtime records
 // the accepted cancellation before it stops the run and its delegated
@@ -29,6 +33,7 @@ import (
 	"errors"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -61,10 +66,11 @@ var (
 	ErrWorkspaceUnresolved = errors.New("cannot resolve workspace")
 	// ErrWorkspace means the workspace cannot be opened for an agent run.
 	ErrWorkspace = errors.New("cannot open the current workspace")
-	// ErrWorkspaceBusy refuses an agent run while another agent run, in
-	// this or another process, works in the workspace. Nothing was
-	// recorded or sent; side questions, steering and follow-ups to that run
-	// still work.
+	// ErrWorkspaceBusy refuses an agent run while another agent run or a
+	// background job, in this or another process, works in the workspace.
+	// Nothing was recorded or sent; side questions, steering and follow-ups
+	// to that run still work. A durable run refused for a job gets a
+	// *JobBusyError, which names it.
 	ErrWorkspaceBusy = errors.New("another Callosum agent run is using this workspace")
 	// ErrStoreFailed ends a run whose work history could not be saved.
 	ErrStoreFailed = errors.New("work history could not be saved; the run stopped and stays unfinished until the next durable prompt recovers it as interrupted")
@@ -96,6 +102,14 @@ type Options struct {
 	// Workspace is the absolute directory runs work in and conversations
 	// belong to. Every run needs it.
 	Workspace string
+	// UserHome is the absolute home directory of the user, whose
+	// .agents/skills holds the user's skills, or "" for none.
+	UserHome string
+	// Environment looks up a default the client's environment supplies:
+	// SOMA_URL, SOMA_TOKEN, SOMA_UPSTREAM, SOMA_MODEL and CALLOSUM_EFFORT.
+	// A blank value is unset; nil supplies nothing. These are defaults
+	// below a request's own choice and are never saved as settings.
+	Environment func(key string) string
 	// Seams are for tests of crash and fault behavior; zero in production.
 	Seams Seams
 }
@@ -112,6 +126,9 @@ type Seams struct {
 	// TreeRequests narrows the shared model request limit of a delegation
 	// tree (default MaxRequests).
 	TreeRequests int
+	// SteerCheck is how long an idle run waits before it reads steering
+	// another process may have recorded (default 250ms).
+	SteerCheck time.Duration
 }
 
 // Runtime runs and inspects work for one data directory and workspace. It
@@ -119,6 +136,10 @@ type Seams struct {
 // each call opens the history it needs, as separate processes would.
 type Runtime struct {
 	opt Options
+	// running maps the ID of each run of a delegation tree this Runtime
+	// owns to its node, so that Steer wakes it at once when idle. Steering
+	// from another process is found by the idle run's store check.
+	running sync.Map
 }
 
 // New returns a Runtime. Paths are validated when an operation needs them.
@@ -219,16 +240,26 @@ func projectGuidance(ws *localtools.Workspace, emit func(Event)) string {
 type Request struct {
 	// Prompt is the user's message.
 	Prompt string
-	// Model is the gateway and model to run with. A zero Budget field
-	// uses DefaultMaxRequests or DefaultMaxCalls.
+	// Model is what the request itself chooses of the gateway, model and
+	// reasoning effort; the runtime resolves every blank field from the
+	// environment defaults and the settings files (see Settings). Effort
+	// may be EffortDefault to send none. A model named here is held
+	// against a saved conversation's model; one resolved from a default
+	// yields to it. A zero Budget field uses DefaultMaxRequests or
+	// DefaultMaxCalls.
 	Model inference.Config
 	// MCPServerFile optionally names an absolute user-owned stdio server
 	// definition outside the workspace. It applies to this agent run only,
 	// not children or text-only interactions, and is never persisted. Only
 	// variables explicitly named by the definition are read from the host.
 	MCPServerFile string
-	// Ephemeral runs without saving anything; it cannot continue, hand off,
-	// ask during or retain saved work.
+	// Skills names the skills to activate for this agent run only, in
+	// order, at most MaxSkills. They are sent labeled untrusted in the
+	// system prompt, count toward the context limit and are never saved:
+	// a later turn sends none unless it names them again.
+	Skills []string
+	// Ephemeral runs without saving anything. It excludes every field
+	// below.
 	Ephemeral bool
 	// Conversation continues a saved conversation as a new agent run.
 	// While its latest run is live, the message becomes a text-only
@@ -284,6 +315,11 @@ func (r *Request) normalize() (limited bool, err error) {
 		return false, &inference.InputError{Field: "request", Message: "a run continues a conversation, hands one off or asks during a run, not several at once"}
 	case r.FollowUpDuring != "" && (r.Conversation == "" || limited || r.Retain || r.MaxContextBytes != 0):
 		return false, &inference.InputError{Field: "follow_up", Message: "a follow-up pinned to a run names its conversation and takes no limits or retention"}
+	case len(r.Skills) > 0 && (r.AskDuring != "" || r.FollowUpDuring != ""):
+		return false, &inference.InputError{Field: "skills", Message: "a side question or follow-up is text-only and takes no skills"}
+	}
+	if err := checkSkillNames(r.Skills); err != nil {
+		return false, err
 	}
 	if r.Model.Budget.MaxRequests == 0 {
 		r.Model.Budget.MaxRequests = DefaultMaxRequests
@@ -340,7 +376,12 @@ func (rt *Runtime) Run(ctx context.Context, req Request, observe func(Event)) (i
 
 // runEphemeral runs req as an agent run without saving anything.
 func (rt *Runtime) runEphemeral(ctx context.Context, req Request, emit func(Event)) (inference.Result, error) {
-	if err := inference.Validate(ctx, req.Model, req.Prompt); err != nil {
+	eff, err := rt.loadSettings(req.Model)
+	if err != nil {
+		return inference.Result{}, err
+	}
+	cfg, err := rt.target(ctx, eff, req)
+	if err != nil {
 		return inference.Result{}, err
 	}
 	progress := func(e inference.Event) { emit(Event{Kind: EventProgress, Progress: e}) }
@@ -349,7 +390,12 @@ func (rt *Runtime) runEphemeral(ctx context.Context, req Request, emit func(Even
 		return inference.Result{}, err
 	}
 	defer func() { _ = workspace.Close() }()
-	tools := inference.Tools{Call: rt.wrap(workspace.Call), Guidance: projectGuidance(workspace, emit)}
+	emitSettings(eff, emit)
+	active, err := rt.activate(req.Skills, emit)
+	if err != nil {
+		return inference.Result{}, err
+	}
+	tools := inference.Tools{Call: rt.wrap(workspace.Call), Guidance: projectGuidance(workspace, emit), Skills: active}
 	client, err := rt.attachMCP(req.MCPServerFile, emit)
 	if err != nil {
 		return inference.Result{}, err
@@ -358,5 +404,5 @@ func (rt *Runtime) runEphemeral(ctx context.Context, req Request, emit func(Even
 		defer client.Close()
 		tools.MCP = client
 	}
-	return inference.RunEphemeral(ctx, req.Model, req.Prompt, progress, tools)
+	return inference.RunEphemeral(ctx, cfg, req.Prompt, progress, tools)
 }

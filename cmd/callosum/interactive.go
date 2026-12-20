@@ -30,13 +30,15 @@ func start(args []string, in, out, errOut *os.File) int {
 	timeout := flags.Duration("timeout", 0, "")
 	maxRequests := flags.Int("max-requests", 0, "")
 	maxCalls := flags.Int("max-calls", 0, "")
+	model := flags.String("model", "", "")
+	effort := flags.String("effort", "", "")
 	// Any other flag, or a positional argument, leaves the command line to
 	// run: it prints help, runs the command, or reports a usage error, also
 	// for --interactive or --resume, which it does not take.
 	err := flags.Parse(args)
 	terminals := terminal.IsTerminal(int(in.Fd())) && terminal.IsTerminal(int(out.Fd()))
 	if err != nil || flags.NArg() > 0 || !*interactive && !terminals {
-		return run(args, out, errOut)
+		return run(args, safeOutput(out), safeOutput(errOut))
 	}
 	set := map[string]bool{}
 	flags.Visit(func(f *flag.Flag) { set[f.Name] = true })
@@ -46,7 +48,10 @@ func start(args []string, in, out, errOut *os.File) int {
 	badLimit := set["timeout"] && *timeout <= 0 ||
 		set["max-requests"] && (*maxRequests < 1 || *maxRequests > runtime.MaxRequests) ||
 		set["max-calls"] && (*maxCalls < 1 || *maxCalls > runtime.MaxCalls)
-	if badLimit || set["mcp-server"] && strings.TrimSpace(*mcpFile) == "" || set["resume"] && strings.TrimSpace(*resume) == "" {
+	chosen := terminal.Choice{Model: *model, Effort: *effort}
+	blank := set["resume"] && strings.TrimSpace(*resume) == "" || set["model"] && strings.TrimSpace(*model) == "" || set["effort"] && strings.TrimSpace(*effort) == "" ||
+		set["mcp-server"] && strings.TrimSpace(*mcpFile) == ""
+	if badLimit || blank {
 		_, _ = fmt.Fprintln(errOut, usage)
 		return 2
 	}
@@ -58,21 +63,29 @@ func start(args []string, in, out, errOut *os.File) int {
 			return 2
 		}
 	}
-	return session(budget, *resume, path, in, out, errOut)
+	return session(budget, chosen, *resume, path, in, out, errOut)
+}
+
+// safeOutput is f as the command writes to it: text written to a terminal
+// cannot control it, while a pipe or a file gets the text unchanged.
+func safeOutput(f *os.File) io.Writer {
+	if terminal.IsTerminal(int(f.Fd())) {
+		return terminal.VisibleWriter(f)
+	}
+	return f
 }
 
 // session runs the interactive session. Its turns, inspections and
 // steering are performed by the runtime in this process.
-func session(budget terminal.Budget, resume, mcpFile string, in, out, errOut *os.File) int {
+func session(budget terminal.Budget, chosen terminal.Choice, resume, mcpFile string, in, out, errOut *os.File) int {
 	workspace, err := os.Getwd()
 	if err != nil {
 		_, _ = fmt.Fprintln(errOut, "callosum: cannot resolve workspace")
 		return 1
 	}
-	// A missing Soma setting is reported by the turn that needs it:
+	// A missing or refused setting is reported by the turn that needs it:
 	// inspection and steering contact no model.
-	model, missing := modelConfig()
-	transport := &inProcess{dataDir: dataDir(), model: model, missing: missing, mcpFile: mcpFile}
+	transport := &inProcess{dataDir: dataDir(), home: userHome(), env: environment, mcpFile: mcpFile}
 
 	input := terminal.OpenTerminal(int(in.Fd()))
 	defer input.Restore()
@@ -102,11 +115,13 @@ func session(budget terminal.Budget, resume, mcpFile string, in, out, errOut *os
 	styled := terminal.IsTerminal(int(errOut.Fd()))
 	s := &terminal.Session{
 		Transport:  transport,
+		Jobs:       transport.Jobs,
 		In:         in,
 		Out:        out,
 		Err:        errOut,
 		Interrupts: interrupts,
 		Budget:     budget,
+		Choice:     chosen,
 		Workspace:  workspace,
 		Resume:     resume,
 		Input:      input,

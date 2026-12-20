@@ -81,6 +81,7 @@ func (s *Session) runEditor(ctx context.Context) error {
 		if ending && !s.busy() {
 			return result
 		}
+		s.jobNotices()
 		s.draw()
 		var events <-chan Event
 		var finished <-chan sent
@@ -105,6 +106,8 @@ func (s *Session) runEditor(ctx context.Context) error {
 			s.answered(a)
 		case <-s.Interrupts:
 			s.interrupt()
+		case <-s.jobs.wake:
+			// A job of the session ended; the loop shows it.
 		case <-stopped:
 			stopped, input, ending, result = nil, nil, true, ctx.Err()
 			s.cancelAll()
@@ -119,17 +122,19 @@ func (s *Session) runEditor(ctx context.Context) error {
 // draw shows the live region for the current state.
 func (s *Session) draw() {
 	label := s.idleLabel()
-	var status string
+	var status []string
+	// The state first, then the keys by how much they matter: on a narrow
+	// terminal, the hints that do not fit are left out.
 	switch w := s.edit.work; {
 	case w != nil:
 		label = "question about the work (does not change it)"
-		status = w.p.String() + s.pending() + " · Enter asks · /steer MESSAGE changes it · Ctrl-C interrupts"
+		status = append(w.p.parts(), s.pending(), "Ctrl-C interrupts", "Enter asks", "/steer changes it")
 	case len(s.edit.asked) > 0:
 		state := "answering"
 		if s.edit.stopping {
 			state = "stopping"
 		}
-		status = state + s.pending() + " · Ctrl-C cancels"
+		status = []string{state, s.pending(), "Ctrl-C cancels"}
 	}
 	s.screen.draw(status, label, s.edit.editor.View)
 }
@@ -139,9 +144,9 @@ func (s *Session) pending() string {
 	case 0:
 		return ""
 	case 1:
-		return " · 1 question pending"
+		return "1 question pending"
 	default:
-		return fmt.Sprintf(" · %d questions pending", n)
+		return fmt.Sprintf("%d questions pending", n)
 	}
 }
 

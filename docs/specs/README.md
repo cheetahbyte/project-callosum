@@ -5,6 +5,9 @@
 - [Project guidance](0024-project-guidance.md): agent runs send the workspace's root `AGENTS.md` as untrusted guidance.
 - [Code Mode](0029-code-mode.md): every agent run offers `code`, a Starlark script over the read-only tools in a bounded interpreter process.
 - [MCP stdio server](0030-mcp-stdio-server.md): explicitly attach one user-defined MCP server that decides its own permissions.
+- [Background jobs](0031-background-jobs.md): the runtime owns a user-started command while the session keeps its prompt; a job and a coding turn never share a workspace.
+- [Configuration, model and reasoning effort](0027-configuration-and-model-selection.md): settings from the request, environment and TOML files, resolved by the runtime for every client.
+- [Skills](0028-skills.md): list skills offline and activate one explicitly for a single agent run.
 - [Storage integration](0034-storage-integration.md): one migration sequence for jobs, Code Mode and context masks, and how stores written by their branches upgrade.
 - [Context headroom and handoff](0025-context-headroom-and-handoff.md): see how close a conversation is to its cap and start a new one from its record.
 - [Context masking and recall](0032-context-masking-and-recall.md): at the cap, older large tool results are masked and the model can recall them.

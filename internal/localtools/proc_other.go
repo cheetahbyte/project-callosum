@@ -7,19 +7,28 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"syscall"
 )
 
 // Native Workspaces cannot be opened here, because the writer slot is not
 // supported; these keep the package building.
 
-type group struct{}
+// Group is a process group; it cannot be started on this platform.
+type Group struct{}
 
-func startGroup(context.Context) (*group, error) {
+// StartGroup fails: process groups are not supported here.
+func StartGroup(context.Context) (*Group, error) {
 	return nil, errors.New("process groups are not supported")
 }
 
-func (*group) join(*exec.Cmd) {}
+// Join does nothing.
+func (*Group) Join(*exec.Cmd) {}
 
-func (*group) kill() {}
+// Signal does nothing.
+func (*Group) Signal(syscall.Signal) {}
 
-func exitCode(ps *os.ProcessState) int { return ps.ExitCode() }
+// Kill does nothing.
+func (*Group) Kill() {}
+
+// ExitCode returns the exit code of ps.
+func ExitCode(ps *os.ProcessState) int { return ps.ExitCode() }

@@ -268,7 +268,7 @@ func TestSideQuestionRefusals(t *testing.T) {
 	primaryRun := field(t, primary.await(t, "conversation="), "run=")
 	primary.until(t, g.arrived)
 
-	otherModel := slices.Concat(env, []string{"SOMA_MODEL=other-model"})
+	otherUpstream := slices.Concat(env, []string{"SOMA_UPSTREAM=other-upstream"})
 	for _, tc := range []struct {
 		name, dir string
 		env       []string
@@ -278,7 +278,8 @@ func TestSideQuestionRefusals(t *testing.T) {
 	}{
 		{"unknown run", dir, env, []string{"ask", "abcdef12", sideQuestion}, 1, "no run with that ID"},
 		{"other workspace", other, env, []string{"ask", primaryRun, sideQuestion}, 1, "different workspace"},
-		{"other model", dir, otherModel, []string{"ask", primaryRun, sideQuestion}, 1, "different endpoint, upstream or model"},
+		{"other model", dir, env, []string{"--model", "other-model", "ask", primaryRun, sideQuestion}, 1, `bound to model "test-model"`},
+		{"other upstream", dir, otherUpstream, []string{"ask", primaryRun, sideQuestion}, 1, "different endpoint, upstream or model"},
 		{"request ID of a prompt", dir, env, []string{"--request-id", "primary-2", "ask", primaryRun, primaryTask}, 1, "already used for other input"},
 		{"limit flag", dir, env, []string{"--max-calls", "3", "ask", primaryRun, sideQuestion}, 2, "Usage:"},
 		{"retain flag", dir, env, []string{"--retain-context", "ask", primaryRun, sideQuestion}, 2, "Usage:"},

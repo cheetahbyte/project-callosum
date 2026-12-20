@@ -40,9 +40,13 @@ type Turn struct {
 	Budget       Budget // ignored with FollowUpRun: a follow-up takes no limits
 	FollowUpRun  string // require this live run; never continue its conversation
 	Workspace    string // the directory the turn runs in
-	// HandoffOf starts a new conversation from a handoff record of this
-	// one; Conversation is then empty.
-	HandoffOf string
+	// Model and Effort are the session's choice for the turn, or empty for
+	// the configured ones. HandoffOf starts a new conversation from a
+	// handoff record of that one instead of continuing Conversation.
+	// Skill is activated for this turn only.
+	Model, Effort string
+	HandoffOf     string
+	Skill         string
 }
 
 // EventKind classifies an Event.
@@ -63,7 +67,12 @@ type Event struct {
 	Conversation, Run string
 	Request           int // request number, counting from 1
 	Tool, Outcome     string
-	State             string
+	// ShellStatus is how a finished shell command ended, as the runtime
+	// names it ("exited", "timeout", "cancelled" or "launch_failed"), and
+	// ExitCode its exit status when it exited.
+	ShellStatus string
+	ExitCode    *int
+	State       string
 }
 
 // Result is how a turn ended.

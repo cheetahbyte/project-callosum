@@ -148,9 +148,9 @@ func TestFollowUpDuringLiveWork(t *testing.T) {
 	conv, run := field(t, line, "conversation="), field(t, line, "run=")
 	primary.until(t, g.arrived)
 
-	for _, flags := range [][]string{{"--retain-context"}, {"--max-requests", "10"}, {"--max-calls", "10"}, {"--mcp-server", filepath.Join(dir, "unread-definition.json")}} {
+	for _, flags := range [][]string{{"--retain-context"}, {"--max-requests", "10"}, {"--max-calls", "10"}, {"--skill", "tidy"}, {"--mcp-server", filepath.Join(dir, "unread-definition.json")}} {
 		_, diag, code := runChild(t, dir, env, append(flags, "resume", conv, question)...)
-		if code != 1 || !strings.Contains(diag, "so this message is a follow-up, which is text-only and retains nothing: drop the limit and --retain-context flags") ||
+		if code != 1 || !strings.Contains(diag, "so this message is a follow-up, which is text-only and retains nothing: drop the limit, --retain-context, --skill and --mcp-server flags") ||
 			!strings.Contains(diag, "nothing was sent") || !strings.Contains(diag, "callosum steer "+run) {
 			t.Errorf("%v while live: status %d:\n%s", flags, code, diag)
 		}

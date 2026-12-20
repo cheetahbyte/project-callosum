@@ -9,25 +9,28 @@ import (
 	"syscall"
 )
 
-// group is a process group that does not outlive this process. Its leader
+// Group is a process group that does not outlive this process. Its leader
 // is a guard that waits for end of file on a pipe whose only write end this
 // process holds, so when this process dies, however it dies, the guard
 // kills the group. The guard also keeps the group's ID from being reused
-// until kill reaps it.
-type group struct {
+// until Kill reaps it. The shell tool and background jobs share it.
+type Group struct {
 	guard    *exec.Cmd
 	lifeline *os.File
 }
 
-// guardScript reads nothing until the pipe closes, then kills its own group.
-const guardScript = "read _; kill -s KILL 0"
+// guardScript reads nothing until the pipe closes, then kills its own
+// group. It ignores SIGTERM, so that asking the group to end (Signal) does
+// not disarm it.
+const guardScript = "trap '' TERM; read _; kill -s KILL 0"
 
-func startGroup(ctx context.Context) (*group, error) {
+// StartGroup starts an empty group. The caller must Kill it.
+func StartGroup(ctx context.Context) (*Group, error) {
 	r, w, err := os.Pipe()
 	if err != nil {
 		return nil, err
 	}
-	// The guard must outlive cancellation: kill stops it with its group.
+	// The guard must outlive cancellation: Kill stops it with its group.
 	guard := exec.CommandContext(context.WithoutCancel(ctx), shellPath, "-c", guardScript)
 	guard.Dir, guard.Env, guard.Stdin = "/", []string{}, r
 	guard.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -37,33 +40,36 @@ func startGroup(ctx context.Context) (*group, error) {
 		_ = w.Close()
 		return nil, err
 	}
-	return &group{guard: guard, lifeline: w}, nil
+	return &Group{guard: guard, lifeline: w}, nil
 }
 
-// join starts cmd in g; cancellation kills the whole group.
-func (g *group) join(cmd *exec.Cmd) {
+// Join makes cmd, which is not yet started and was made with a context,
+// start in g; cancelling that context kills the whole group.
+func (g *Group) Join(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pgid: g.guard.Process.Pid}
 	cmd.Cancel = func() error {
-		g.signal()
+		g.Signal(syscall.SIGKILL)
 		return nil
 	}
 }
 
-func (g *group) signal() {
+// Signal sends sig to every process in g.
+func (g *Group) Signal(sig syscall.Signal) {
 	// ESRCH just means the group is already gone; there is nothing else to
 	// do if the kill fails. The unreaped guard keeps the ID ours.
-	_ = syscall.Kill(-g.guard.Process.Pid, syscall.SIGKILL)
+	_ = syscall.Kill(-g.guard.Process.Pid, sig)
 }
 
-// kill kills every process left in g and reaps the guard.
-func (g *group) kill() {
-	g.signal()
+// Kill kills every process left in g and reaps the guard.
+func (g *Group) Kill() {
+	g.Signal(syscall.SIGKILL)
 	_ = g.lifeline.Close()
 	_ = g.guard.Wait() // killed by the signal
 }
 
-// exitCode reports a signalled shell as 128 plus the signal, like shells do.
-func exitCode(ps *os.ProcessState) int {
+// ExitCode reports a signalled command as 128 plus the signal, like shells
+// do.
+func ExitCode(ps *os.ProcessState) int {
 	if ws, ok := ps.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
 		return 128 + int(ws.Signal())
 	}

@@ -59,19 +59,29 @@ func awaitMCPCall(t *testing.T, log, name string) {
 	}
 }
 
-func TestRuntimeAttachesMCPOnlyForAnExplicitAgentRun(t *testing.T) {
-	rt, _, _ := host(t, runtime.Seams{})
+func TestRuntimeCombinesSkillsCodeAndExplicitMCPForOneTurn(t *testing.T) {
+	h := newSkillsHost(t)
+	h.put(h.home, "review", "REVIEW-FIXTURE")
+	write(t, h.workspace, "check.txt", "workspace fixture")
+	rt := h.rt
 	def, log := mcpDefinition(t)
 	g := newScripted(t, func(n int, req wire.Request) string {
 		names := toolNames(req)
-		if !slices.Contains(names, "code") || slices.Contains(names, "mcp_call") != (n < 2) {
+		if !slices.Contains(names, "code") || slices.Contains(names, "mcp_call") != (n < 2) || slices.Contains(names, "mcp_list") != (n < 2) {
 			t.Errorf("request %d offers %v", n, names)
 		}
+		if strings.Contains(req.System, "REVIEW-FIXTURE") != (n < 2) {
+			t.Errorf("request %d has unexpected skill context: %q", n, req.System)
+		}
 		if n == 0 {
-			return calls(callBlock("list", "mcp_list", `{}`), callBlock("deny", "mcp_call", `{"tool":"denied"}`), callBlock("ok", "mcp_call", `{"tool":"record","arguments":{"note":"once"}}`))
+			return calls(
+				callBlock("code", "code", codeArgs(t, `print(tools.read("check.txt")["content"])`)),
+				callBlock("list", "mcp_list", `{}`), callBlock("deny", "mcp_call", `{"tool":"denied"}`),
+				callBlock("ok", "mcp_call", `{"tool":"record","arguments":{"note":"once"}}`),
+			)
 		}
 		if n == 1 {
-			for id, want := range map[string]string{"list": "echo", "deny": `"status":"tool_error"`, "ok": `"status":"ok"`} {
+			for id, want := range map[string]string{"code": "workspace fixture", "list": "echo", "deny": `"status":"tool_error"`, "ok": `"status":"ok"`} {
 				if got := resultOf(req, id); !strings.Contains(got, want) {
 					t.Errorf("%s result = %q", id, got)
 				}
@@ -80,15 +90,15 @@ func TestRuntimeAttachesMCPOnlyForAnExplicitAgentRun(t *testing.T) {
 		return answer("done")
 	})
 	var seen events
-	res, err := rt.Run(deadline(t), runtime.Request{Model: g.model(), Prompt: "use server", MCPServerFile: def}, seen.observe)
-	if err != nil || res.Outcome != inference.OutcomeCompleted || res.ToolCalls != 3 {
+	res, err := rt.Run(deadline(t), runtime.Request{Model: g.model(), Prompt: "use server", MCPServerFile: def, Skills: []string{"review"}}, seen.observe)
+	if err != nil || res.Outcome != inference.OutcomeCompleted || res.ToolCalls != 4 || res.NestedCalls != 1 {
 		t.Fatalf("run = %+v, %v", res, err)
 	}
 	if ev := seen.of(runtime.EventMCPAttached); len(ev) != 1 || ev[0].MCP.Name != "fixture" || len(ev[0].MCP.SHA256) != 64 {
 		t.Fatalf("attachment = %+v", ev)
 	}
 	rec, err := rt.RunRecord(t.Context(), res.RunID)
-	if got := operations(rec); err != nil || !slices.Equal(got, []string{"mcp_list:allowed:ok:untracked", "mcp_call:allowed:error:untracked", "mcp_call:allowed:ok:untracked"}) {
+	if got := operations(rec); err != nil || !slices.Equal(got, []string{"code:allowed:ok:none", "read:allowed:ok:none", "mcp_list:allowed:ok:untracked", "mcp_call:allowed:error:untracked", "mcp_call:allowed:ok:untracked"}) {
 		t.Fatalf("operations = %v, %v", got, err)
 	}
 	conv := seen.accepted(t).ConversationID

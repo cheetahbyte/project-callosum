@@ -22,6 +22,10 @@ _Avoid_: Process, session
 An agentic **Run** with exactly one responsible **Agent**.
 _Avoid_: Conversation, session, process
 
+**Background job**:
+A deterministic **Run** of one command that a user starts explicitly and that its owning **Runtime** supervises while the user does other work.
+_Avoid_: Daemon, task, scheduled command
+
 **Steering**:
 A revision to the objective of an active **Execution** without replacing it.
 _Avoid_: Restart
@@ -75,6 +79,10 @@ _Avoid_: Memory, model context
 **Project guidance**:
 Instructions about a **Workspace** read from that workspace, such as its root `AGENTS.md`. It is untrusted advice, never a user instruction.
 _Avoid_: Policy, system instructions
+
+**Skill**:
+Reusable, untrusted task instructions that a user explicitly selects for one **Run**, sourced from personal or **Workspace** files.
+_Avoid_: Plugin, tool
 
 **Memory**:
 Knowledge retained by an **Agent** independently of any particular **Conversation**.

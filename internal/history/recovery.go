@@ -84,10 +84,14 @@ func turns(ctx context.Context, q *sqldb.Queries, conversation string) ([]Turn, 
 	if err != nil {
 		return nil, storageError("read steering", err)
 	}
+	notices, err := conversationNotices(ctx, q, conversation, steering, ended)
+	if err != nil {
+		return nil, storageError("read notices", err)
+	}
 	for i, r := range rows {
 		t := Turn{
 			RunID: r.ID, Prompt: r.Prompt, Answer: r.Answer.String, Outcome: turnOutcome(r.Outcome, r.Disposition),
-			Snapshot: r.Snapshot.String, Steering: steering[r.ID],
+			Snapshot: r.Snapshot.String, Steering: steering[r.ID], Notices: notices[r.ID],
 		}
 		if r.WorkRunID.Valid {
 			if r.Format.Int64 > supportedFormat {
