@@ -10,6 +10,10 @@ Callosum supports both temporary assistance and ongoing work across computers.
 A distinct actor that pursues objectives by choosing and taking actions. It may be unnamed, idle or engaged in several concurrent **Executions**.
 _Avoid_: Bot, session
 
+**Project agent**:
+A persistent **Agent** associated with a **Project** across conversations and assignments. A project can have none, one or several.
+_Avoid_: Project owner, mandatory coordinator
+
 **Profile**:
 Reusable preferences and instructions for configuring an **Agent**. Sharing a profile does not confer shared identity or **Memory**.
 _Avoid_: Agent
