@@ -283,6 +283,12 @@ type Request struct {
 	// MaxContextBytes caps the context a continuation rebuilds, from 1 to
 	// inference.MaxContextBytes (default: that maximum).
 	MaxContextBytes int
+
+	// noFollowUp, with Conversation, refuses with ErrConversationActive
+	// instead of turning the message into a follow-up while the
+	// conversation's latest run is live: a project agent's turn is always
+	// a new agent run (AgentTurn).
+	noFollowUp bool
 }
 
 // ValidRequestID reports whether id can name a request.
