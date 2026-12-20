@@ -22,6 +22,10 @@ _Avoid_: Process, session
 An agentic **Run** with exactly one responsible **Agent**.
 _Avoid_: Conversation, session, process
 
+**Background job**:
+A deterministic **Run** of one command that a user starts explicitly and that its owning **Runtime** supervises while the user does other work.
+_Avoid_: Daemon, task, scheduled command
+
 **Steering**:
 A revision to the objective of an active **Execution** without replacing it.
 _Avoid_: Restart

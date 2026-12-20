@@ -3,6 +3,7 @@
 ## Everyday use
 
 - [Project guidance](0024-project-guidance.md): agent runs send the workspace's root `AGENTS.md` as untrusted guidance.
+- [Background jobs](0031-background-jobs.md): the runtime owns a user-started command while the session keeps its prompt; a job and a coding turn never share a workspace.
 - [Storage integration](0034-storage-integration.md): one migration sequence for jobs, Code Mode and context masks, and how stores written by their branches upgrade.
 
 ## M6 proposals
