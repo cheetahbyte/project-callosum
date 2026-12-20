@@ -114,7 +114,7 @@ func LoadDefinition(path, workspace string) (Definition, error) {
 	if err != nil {
 		return Definition{}, refuse("the file cannot be found")
 	}
-	if err := checkOutsideWorkspace(workspace, resolved); err != nil {
+	if err = checkOutsideWorkspace(workspace, resolved); err != nil {
 		return Definition{}, err
 	}
 	raw, err := readOwned(resolved)
