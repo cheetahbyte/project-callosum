@@ -38,6 +38,7 @@ All runs are in [experiments/context-management](../../experiments/context-manag
 - **Historical (Sol, 2026-12-20 12:54 UTC):** `chatgpt/gpt-6.2-sol`, six requests, old loop that stopped at the edit. All arms succeeded. Compaction cut input from 16,631 to 8,718 and cost from 0.0349 to 0.0187. No final text was produced.
 - **Met:** written result with fixtures, models, seed and raw counts. Offline checks pass for pairing across a checkpoint, unchanged stored records and exact recall. For DeepSeek, run 2 measured with three samples per arm: retention of both standing instructions and the reporting of the unknown effect.
 - **Not met:** summarizer cost (the summary was recorded, not model-written; it would only add to the compact arms). Cold-cache resume was not measured. Sol has one sample under the old loop.
+- **Follow-up:** [0032](0032-context-masking-and-recall.md) builds only what this result leaves room for: masking with recall, with no summary and no extra request, and only once a context exceeds its cap, so a warm cached history is never edited.
 - **Recommendation:** drop for DeepSeek and do not build compaction now. It kept quality but cost 74 to 157% more than cached full history, which fails the 15% bar. Revisit only for upstreams without prefix caching, for cold resumes, or for histories near the context limit. The Sol figures do not transfer. Recall was cheaper than re-running in two of three samples, but never cheaper than full history.
 
 ## Non-goals

@@ -17,7 +17,7 @@ After Callosum exits, a user can send a new prompt to an earlier durable convers
   Orphan or duplicate results never reach the provider.
 - **Provider metadata.** Keep provider, API, model and stop reason. Use only provider continuation data explicitly approved for retention; never persist opaque request envelopes by default. Retained aborted text stays marked aborted; calls from an aborted reply are never included. Summary mode uses the ending note instead.
 - **No replay.** Reconstruction never dispatches a tool, retries an inference request or repeats an earlier prompt. The model may choose to call a tool again in the new execution. That call is a new operation, subject to current argument validation and limits.
-- **Limits apply to the rebuilt context.** `--max-context-bytes` caps the bytes sent as text, arguments and results, including the new prompt (1–262144, default 262144). Refuse oversized context before accepting the new run or sending a request. No silent truncation or compaction.
+- **Limits apply to the rebuilt context.** `--max-context-bytes` caps the bytes sent as text, arguments and results, including the new prompt (1–262144, default 262144). Refuse oversized context before accepting the new run or sending a request. No silent truncation or compaction. Since [0032](0032-context-masking-and-recall.md), older large tool results are first masked, visibly and with a recall handle, and only a context that still does not fit is refused.
 
 ## Progress and failure
 
@@ -40,7 +40,7 @@ Use a controlled Soma endpoint, scripted replies, a disposable workspace and a t
 ## Non-goals
 
 - Resuming or replaying an interrupted execution, retrying unconfirmed calls, or automatically continuing without a new prompt.
-- Compaction, checkpoints, collapse or recall ([0011](0011-context-management.md)). An explicit handoff to a new conversation is [0025](0025-context-headroom-and-handoff.md).
+- Compaction and checkpoints ([0011](0011-context-management.md)). Masking with recall under pressure is [0032](0032-context-masking-and-recall.md). An explicit handoff to a new conversation is [0025](0025-context-headroom-and-handoff.md).
 - Branching from earlier points, choosing which conversation to continue from a list, multi-client continuation, and switching models within a conversation.
 - Retention or deletion policy, and reading Axon or other prior session formats.
 
