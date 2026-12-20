@@ -114,8 +114,8 @@ func LoadDefinition(path, workspace string) (Definition, error) {
 	if err != nil {
 		return Definition{}, refuse("the file cannot be found")
 	}
-	if rel, relErr := filepath.Rel(workspace, resolved); relErr == nil && filepath.IsLocal(rel) {
-		return Definition{}, refuse("the file is inside the workspace; keep it outside, where the workspace cannot change it")
+	if err := checkOutsideWorkspace(workspace, resolved); err != nil {
+		return Definition{}, err
 	}
 	raw, err := readOwned(resolved)
 	if err != nil {
@@ -137,6 +137,27 @@ func LoadDefinition(path, workspace string) (Definition, error) {
 	sum := sha256.Sum256(raw)
 	def.SHA256 = hex.EncodeToString(sum[:])
 	return def, nil
+}
+
+// checkOutsideWorkspace compares directory identities, not path spelling:
+// differently cased or normalized paths can name the same workspace.
+func checkOutsideWorkspace(workspace, resolved string) error {
+	ws, err := os.Stat(workspace)
+	if err != nil || !ws.IsDir() {
+		return refuse("the workspace cannot be resolved")
+	}
+	for dir := filepath.Dir(resolved); ; dir = filepath.Dir(dir) {
+		info, err := os.Stat(dir)
+		if err != nil {
+			return refuse("the file's location cannot be verified")
+		}
+		if os.SameFile(info, ws) {
+			return refuse("the file is inside the workspace; keep it outside, where the workspace cannot change it")
+		}
+		if dir == filepath.Dir(dir) {
+			return nil
+		}
+	}
 }
 
 // readOwned reads a regular file that passes the ownership check, checked

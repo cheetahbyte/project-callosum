@@ -111,6 +111,14 @@ func TestLoadDefinitionRefusesFilesTheWorkspaceControls(t *testing.T) {
 	if reason := refusal(t, inside, ws); !strings.Contains(reason, "inside the workspace") {
 		t.Fatalf("reason = %q", reason)
 	}
+	// Case-insensitive filesystems may resolve a differently spelled path
+	// to the same directory without a symlink.
+	alias := filepath.Join(filepath.Dir(ws), "WORKSPACE", "mcp.json")
+	if _, err := os.Stat(alias); err == nil {
+		if reason := refusal(t, alias, ws); !strings.Contains(reason, "inside the workspace") {
+			t.Fatalf("case alias reason = %q", reason)
+		}
+	}
 	// So is a relative path, also from a symlinked spelling of the workspace.
 	spelled := filepath.Join(filepath.Dir(path), "spelled")
 	if err := os.Symlink(ws, spelled); err != nil {
