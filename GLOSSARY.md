@@ -14,6 +14,14 @@ _Avoid_: Bot, session
 A persistent **Agent** associated with a **Project** across conversations and assignments. A project can have none, one or several.
 _Avoid_: Project owner, mandatory coordinator
 
+**Assignment**:
+Independent work a user gives a **Project agent**, carried out in a new **Conversation**.
+_Avoid_: Task, trigger
+
+**Takeover**:
+A change of the **Project agent** responsible for the next step of a **Conversation**. Earlier **Executions** keep their responsible **Agent**, and an active one is never taken over.
+_Avoid_: Transfer, adoption, handoff
+
 **Profile**:
 Reusable preferences and instructions for configuring an **Agent**. Sharing a profile does not confer shared identity or **Memory**.
 _Avoid_: Agent

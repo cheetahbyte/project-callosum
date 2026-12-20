@@ -15,6 +15,7 @@
 ## M7 proposals
 
 - [Persistent assistants](0021-assistants.md): a named assistant with explicit, scoped memory and responsibilities; each explicit trigger starts one ordinary agent run in shared work history.
+- [Project agency](0035-project-agency.md) (M7.1): explicit projects across checkouts with zero or more agents; assign independent work and take over saved conversations without moving attribution or active runs.
 
 ## M6 proposals
 
