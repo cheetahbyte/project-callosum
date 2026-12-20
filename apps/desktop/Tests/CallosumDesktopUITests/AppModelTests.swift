@@ -29,6 +29,18 @@ private struct Harness {
         return model(["CALLOSUM_BIN": tool.path])
     }
 
+    /// A model whose checkouts have no conversations until a start saves one.
+    func modelForStart(_ start: String = defaultStart) throws -> AppModel {
+        let tool = try fixture.callosum(followUp: defaultFollowUp, start: start, empty: true)
+        return model(["CALLOSUM_BIN": tool.path])
+    }
+
+    /// How many times a start was launched.
+    var starts: Int {
+        let log = try? String(contentsOf: fixture.root.appendingPathComponent("start.count"), encoding: .utf8)
+        return log?.split(separator: "\n").count ?? 0
+    }
+
     @discardableResult
     func callosum(followUp: String = defaultFollowUp) throws -> URL {
         try fixture.callosum(followUp: followUp)
@@ -56,6 +68,17 @@ private let defaultFollowUp = """
     : > "$root/sent"
     echo 'an unparsed line' >&2
     echo 'run=run-9 outcome=completed partial=false' >&2
+    """
+
+/// Accepted as conv-new, streams, then is saved in the directory it ran in.
+private let defaultStart = """
+    echo 'conversation=conv-new run=run-n' >&2
+    echo 'state=streaming' >&2
+    printf 'H'
+    sleep 0.05
+    printf 'i'
+    pwd -P > "$root/started"
+    echo 'run=run-n outcome=completed partial=false' >&2
     """
 
 /// Waits until `condition` holds, for at most five seconds.
@@ -313,6 +336,162 @@ private func openConversation(_ model: AppModel, _ harness: Harness) async {
         #expect(model.activity.isEmpty)
         #expect(model.draft == "go")
         #expect(model.turns.value?.count == 1)
+    }
+
+    @Test func aNewConversationStartsInAnEmptyCheckoutOnlyWhenConfirmedAndOpensWhenSaved() async throws {
+        let harness = try Harness()
+        defer { harness.remove() }
+        let model = try harness.modelForStart()
+        await model.selectCheckout(harness.checkout).value
+        #expect(model.conversations == .loaded([]))
+
+        await model.newConversation().value
+        #expect(model.detail == .newConversation)
+        #expect(model.tab == .conversations)
+        #expect(!model.canRequestFollowUp)
+        model.draft = "resume"
+        model.requestFollowUp()
+        let confirmation = try #require(model.confirmation)
+        #expect(confirmation.conversationID == nil)
+        #expect(confirmation.checkout == harness.fixture.checkout.path)
+        #expect(confirmation.text == "resume")
+        model.cancelFollowUp()
+        #expect(model.draft == "resume")
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(harness.starts == 0)
+
+        model.requestFollowUp()
+        let task = try #require(model.confirmFollowUp())
+        #expect(model.draft.isEmpty)
+        #expect(model.followUp?.isRunning == true)
+        #expect(model.followUp?.conversationID == nil)
+        // The stream is shown while the start is still on the new-conversation page.
+        #expect(await eventually { model.followUp?.answer == "H" })
+        #expect(model.detail == .newConversation)
+        #expect(model.followUp?.conversationID == "conv-new")
+        #expect(model.followUp?.runID == "run-n")
+        await task.value
+
+        #expect(try harness.fixture.arguments(of: "start") == ["--", "resume"])
+        #expect(try harness.fixture.directory(of: "start") == harness.fixture.checkout.path)
+        #expect(harness.starts == 1)
+        #expect(model.followUp?.answer == "Hi")
+        #expect(model.followUp?.exitStatus == 0)
+        #expect(model.conversations.value?.map(\.id) == ["conv-new"])
+        #expect(model.detail == .conversation("conv-new"))
+        #expect(model.turns.value?.map(\.runID) == ["run-n"])
+        #expect(model.activity == ["run-n"])
+    }
+
+    @Test func aRefusedStartKeepsTheDraftAndStaysOnTheNewConversation() async throws {
+        let harness = try Harness()
+        defer { harness.remove() }
+        let model = try harness.modelForStart("""
+            echo 'callosum: set SOMA_URL before running inference' >&2
+            exit 1
+            """)
+        await model.selectCheckout(harness.checkout).value
+        await model.newConversation().value
+        model.draft = "first line\nsecond line"
+        model.requestFollowUp()
+        await model.confirmFollowUp()?.value
+
+        #expect(harness.starts == 1)
+        #expect(model.followUp?.exitStatus == 1)
+        #expect(model.followUp?.messages == ["callosum: set SOMA_URL before running inference"])
+        #expect(model.followUp?.conversationID == nil)
+        #expect(model.draft == "first line\nsecond line")
+        #expect(model.detail == .newConversation)
+        #expect(model.conversations == .loaded([]))
+        #expect(model.activity.isEmpty)
+    }
+
+    @Test func stoppingAStartBeforeItIsAcceptedKeepsTheDraft() async throws {
+        let harness = try Harness()
+        defer { harness.remove() }
+        let model = try harness.modelForStart("""
+            sleep 20 &
+            child=$!
+            trap 'kill $child; exit 130' INT
+            echo 'callosum: project_guidance=skipped' >&2
+            wait $child
+            """)
+        await model.selectCheckout(harness.checkout).value
+        await model.newConversation().value
+        model.draft = "long task"
+        model.requestFollowUp()
+        let task = try #require(model.confirmFollowUp())
+        #expect(await eventually { model.followUp?.lines.isEmpty == false })
+        model.stopFollowUp()
+        await task.value
+
+        #expect(model.followUp?.exitStatus == 130)
+        #expect(model.draft == "long task")
+        #expect(model.detail == .newConversation)
+    }
+
+    @Test func stoppingAnAcceptedStartOpensTheSavedConversation() async throws {
+        let harness = try Harness()
+        defer { harness.remove() }
+        let model = try harness.modelForStart("""
+            sleep 20 &
+            child=$!
+            trap 'kill $child; pwd -P > "$root/started"; echo "run=run-n outcome=cancelled partial=true" >&2; exit 130' INT
+            echo 'conversation=conv-new run=run-n' >&2
+            printf 'partial'
+            wait $child
+            """)
+        await model.selectCheckout(harness.checkout).value
+        await model.newConversation().value
+        model.draft = "long task"
+        model.requestFollowUp()
+        let task = try #require(model.confirmFollowUp())
+        #expect(await eventually { model.followUp?.answer == "partial" })
+        model.draft = "typed while it ran"
+        model.stopFollowUp()
+        await task.value
+
+        #expect(model.followUp?.exitStatus == 130)
+        #expect(model.detail == .conversation("conv-new"))
+        #expect(model.draft == "typed while it ran", "text typed during the run moves with the conversation")
+    }
+
+    @Test func aStartStaysInItsCheckoutWhenTheSelectionChanges() async throws {
+        let harness = try Harness()
+        defer { harness.remove() }
+        let other = harness.fixture.root.appendingPathComponent("other")
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        let model = try harness.modelForStart("""
+            echo 'conversation=conv-new run=run-n' >&2
+            sleep 0.3
+            pwd -P > "$root/started"
+            printf 'done'
+            """)
+        await model.selectCheckout(harness.checkout).value
+        await model.newConversation().value
+        model.draft = "go"
+        model.requestFollowUp()
+        let task = try #require(model.confirmFollowUp())
+        await model.selectCheckout(Checkout(path: other.path)).value
+        await model.newConversation().value
+        model.draft = "other draft"
+        #expect(!model.canRequestFollowUp, "one run at a time")
+        model.requestFollowUp()
+        #expect(model.confirmation == nil)
+        #expect(model.confirmFollowUp() == nil)
+        await task.value
+
+        #expect(harness.starts == 1)
+        #expect(try harness.fixture.directory(of: "start") == harness.fixture.checkout.path)
+        #expect(model.selectedCheckout?.path == other.path)
+        #expect(model.detail == .newConversation)
+        #expect(model.draft == "other draft")
+        #expect(model.conversations == .loaded([]))
+        #expect(model.knownRuns[harness.fixture.checkout.path] == ["run-n"])
+        #expect(model.activity.isEmpty)
+
+        await model.selectCheckout(harness.checkout).value
+        #expect(model.conversations.value?.map(\.id) == ["conv-new"])
     }
 
     @Test func resultsForAnEarlierSelectionAreIgnored() async throws {

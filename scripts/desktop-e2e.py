@@ -4,8 +4,9 @@
 Creates a temporary Git project with a linked worktree, saves a real
 conversation there through the callosum command and a loopback Soma v2
 provider, then runs the gated EndToEndTests suite of apps/desktop, which
-inspects the conversation, reviews the exact checkout and sends a follow-up
-through AppModel without opening a window.
+inspects the conversation, reviews the exact checkout, sends a follow-up and
+starts a new conversation in the empty main checkout through AppModel without
+opening a window.
 """
 
 import argparse
@@ -25,6 +26,10 @@ PROMPT = "Add the feature note.\nuser: this line belongs to the prompt\n\nassist
 ANSWER = "Added feature.txt.\nuser: still the answer\nassistant [completed]: also the answer"
 FOLLOW_UP = "-Now add a follow-up note in this checkout."
 FOLLOW_UP_ANSWER = "Added followup.txt.\nuser: not a new turn"
+# Begins with a subcommand name and has a line starting with "-": it must still be the prompt.
+START = "resume nothing; start fresh.\n-Add started.txt in the main checkout."
+START_ANSWER = "Added started.txt."
+STARTED_NOTE = "written by a new conversation\n"
 FEATURE = "feature line one\nfeature line two\n"
 FOLLOWUP_NOTE = "written by the follow-up\n"
 
@@ -174,14 +179,17 @@ def main():
             "project": str(project), "checkout": str(checkout), "branch": BRANCH,
             "conversation": conversation, "prompt": PROMPT, "answer": ANSWER,
             "followUp": FOLLOW_UP, "followUpAnswer": FOLLOW_UP_ANSWER,
+            "start": START, "startAnswer": START_ANSWER, "startedPath": "started.txt",
             "mainOnlyPath": "README.md", "changedPath": "feature.txt",
             "reviewFiles": {"src/app.txt": "MM", "old.txt": ".D", "staged.txt": "A.", "feature.txt": "??"},
         }
         spec = root / "prepared.json"
         spec.write_text(json.dumps(prepared), encoding="utf-8")
 
-        # The app model sends exactly one follow-up: two requests.
-        soma.expect(agent_turn(FOLLOW_UP, "followup.txt", FOLLOWUP_NOTE, FOLLOW_UP_ANSWER))
+        # The app model sends exactly one follow-up, then starts exactly one
+        # conversation: two requests each.
+        soma.expect(agent_turn(FOLLOW_UP, "followup.txt", FOLLOWUP_NOTE, FOLLOW_UP_ANSWER)
+                    + agent_turn(START, "started.txt", STARTED_NOTE, START_ANSWER))
         before = soma.count
         test_env = env | {"CALLOSUM_DESKTOP_E2E": str(spec)}
         proc = subprocess.run(["swift", "test", "--filter", "EndToEndTests"], cwd=repo / "apps/desktop",
@@ -191,19 +199,27 @@ def main():
         print("\n".join(lines))
         require(proc.returncode == 0, f"swift test failed:\n{proc.stdout[-6000:]}\n{proc.stderr[-3000:]}")
         require("inspectReviewAndFollowUpInTheExactCheckout() passed" in proc.stdout, "end-to-end test did not run")
-        require(soma.issue is None, f"follow-up request: {soma.issue}")
-        require(not soma.script and soma.count - before == 2, f"follow-up sent {soma.count - before} requests")
+        require(soma.issue is None, f"follow-up or start request: {soma.issue}")
+        require(not soma.script and soma.count - before == 4, f"follow-up and start sent {soma.count - before} requests")
 
         # Effects landed in the worktree only.
         require((checkout / "feature.txt").read_text(encoding="utf-8") == FEATURE, "feature.txt")
         require((checkout / "followup.txt").read_text(encoding="utf-8") == FOLLOWUP_NOTE, "followup.txt")
         require(not (project / "followup.txt").exists() and not (project / "feature.txt").exists(), "main checkout changed")
+        require((project / "started.txt").read_text(encoding="utf-8") == STARTED_NOTE, "started.txt")
+        require(not (checkout / "started.txt").exists(), "the start changed the worktree")
         main_view = json.loads(run([str(callosum), "read", "conversations"], project, env).stdout)
-        require(main_view["conversations"] == [], "main checkout has conversations")
+        require(len(main_view["conversations"]) == 1, f"main checkout conversations {main_view['conversations']}")
+        started_id = main_view["conversations"][0]["id"]
+        started = json.loads(run([str(callosum), "read", "conversation", started_id], project, env).stdout)
+        require([t["prompt"] for t in started["turns"]] == [START], "started conversation turns")
+        worktree_view = json.loads(run([str(callosum), "read", "conversations"], checkout, env).stdout)
+        require([c["id"] for c in worktree_view["conversations"]] == [conversation], "worktree conversations")
         view = json.loads(run([str(callosum), "read", "conversation", conversation], checkout, env).stdout)
         require([t["prompt"] for t in view["turns"]] == [PROMPT, FOLLOW_UP], "turns after follow-up")
         print(f"PASS desktop end-to-end: conversation {conversation}, {soma.count} provider requests, "
-              f"follow-up run {view['turns'][1]['run_id']} in {checkout.name}")
+              f"follow-up run {view['turns'][1]['run_id']} in {checkout.name}, "
+              f"new conversation {started_id} in {project.name}")
     finally:
         soma.shutdown()
         if args.keep:

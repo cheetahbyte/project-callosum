@@ -38,12 +38,15 @@ public enum Detail: Hashable, Sendable {
     case run(String)
     /// A changed file of the review, by path.
     case file(String)
+    /// The composer for a new conversation in the selected checkout.
+    case newConversation
 }
 
 /// A follow-up the user typed and must confirm before anything is launched.
 public struct FollowUpConfirmation: Identifiable, Equatable, Sendable {
     public let id = UUID()
-    public let conversationID: String
+    /// The conversation to continue, or nil to start a new one.
+    public let conversationID: String?
     /// The exact checkout path the command will run in.
     public let checkout: String
     public let text: String
@@ -83,7 +86,11 @@ public struct FollowUpSession: Equatable, Sendable {
         case verbatim
     }
 
-    public let conversationID: String
+    /// The conversation continued, or for a start the one the command
+    /// reported accepting; nil until then.
+    public var conversationID: String?
+    /// Whether this session starts a new conversation.
+    public let isStart: Bool
     public let checkout: String
     public let text: String
     public var answer = ""

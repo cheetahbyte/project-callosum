@@ -15,6 +15,9 @@ public struct CallosumScenes: Scene {
         }
         .commands {
             CommandGroup(after: .newItem) {
+                Button("New Conversation") { model.newConversation() }
+                    .keyboardShortcut("n")
+                    .disabled(model.selectedCheckout == nil)
                 Button("Add Project\u{2026}") { model.isAddingProject = true }
                     .keyboardShortcut("o")
             }
@@ -79,6 +82,8 @@ struct DetailColumn: View {
             RunDetail(model: model, id: id)
         case .file(let path):
             FileDetail(model: model, path: path)
+        case .newConversation:
+            ConversationDetail(model: model, id: nil)
         }
     }
 }
