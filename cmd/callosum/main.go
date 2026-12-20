@@ -73,6 +73,12 @@ message, at most 16384 bytes, and the run delivers it before its next model
 request. A tool call or final reply based on the old objective then does
 not start or complete. Steering never changes the run's tools or grant.
 steer contacts no model and needs no Soma settings.
+A durable run with a tool flag may hand a brief to a separate child run
+by itself; no flag or prompt enables or approves this. A child receives
+only the brief, at most read-only access and never more than its parent.
+Its result arrives in the parent automatically; there is nothing to wait
+for or poll. If the parent finishes first, the process stays until the
+children end or the original --timeout; interrupting stops them.
 Set SOMA_URL, SOMA_TOKEN, SOMA_UPSTREAM and SOMA_MODEL. Use --timeout with
 a positive duration.`
 
@@ -178,9 +184,11 @@ func run(args []string, out, errOut io.Writer) int {
 	if access == inference.AccessNative {
 		_, _ = fmt.Fprintln(errOut, "callosum: unrestricted native shell enabled for this run")
 	}
+	errOut = &lineWriter{w: errOut} // runs of a delegation tree write concurrently
 	invoke := inference.Run
+	var drain func(context.Context)
 	if !c.ephemeral {
-		invoke = savedInvocation(c.work, errOut)
+		invoke = savedInvocation(c.work, errOut, &drain)
 	} else if access != inference.AccessNone {
 		workspace, err := openWorkspace(access)
 		if err != nil {
@@ -196,7 +204,12 @@ func run(args []string, out, errOut io.Writer) int {
 			return inference.RunEphemeral(ctx, cfg, prompt, observe, tools)
 		}
 	}
-	return stream(ctx, prompt, invoke, out, errOut)
+	code := stream(ctx, prompt, invoke, out, errOut)
+	if drain != nil {
+		// The answer and report are shown; the exit status stays the root's.
+		drain(ctx)
+	}
+	return code
 }
 
 // toolCall performs one tool call, like localtools.Workspace.Call.
@@ -303,7 +316,9 @@ func stream(ctx context.Context, prompt string, invoke invocation, out, errOut i
 	}
 }
 
-func report(w io.Writer, r inference.Result) {
+func report(out io.Writer, r inference.Result) {
+	var w strings.Builder // one write per line: other runs may be writing
+	defer func() { _, _ = io.WriteString(out, w.String()) }()
 	first := "unknown"
 	if r.TimeToFirstText != nil {
 		first = r.TimeToFirstText.String()
@@ -312,16 +327,18 @@ func report(w io.Writer, r inference.Result) {
 	if u := r.Usage; u != nil {
 		usage = fmt.Sprintf("input_tokens=%d output_tokens=%d cache_read=%d cache_write=%d", u.Input, u.Output, u.CacheRead, u.CacheWrite)
 	}
-	_, _ = fmt.Fprintf(w, "run=%s outcome=%s partial=%t upstream_outcome=%s elapsed=%s ttft=%s %s", r.RunID, r.Outcome, r.Partial, r.Upstream, r.Elapsed, first, usage)
+	_, _ = fmt.Fprintf(&w, "run=%s outcome=%s partial=%t upstream_outcome=%s elapsed=%s ttft=%s %s", r.RunID, r.Outcome, r.Partial, r.Upstream, r.Elapsed, first, usage)
 	if r.Requests > 0 {
-		_, _ = fmt.Fprintf(w, " requests=%d calls=%d usage_partial=%t", r.Requests, r.ToolCalls, r.UsagePartial)
+		_, _ = fmt.Fprintf(&w, " requests=%d calls=%d usage_partial=%t", r.Requests, r.ToolCalls, r.UsagePartial)
 	}
 	if r.FinishReason != "" {
-		_, _ = fmt.Fprintf(w, " finish=%q", r.FinishReason)
+		_, _ = fmt.Fprintf(&w, " finish=%q", r.FinishReason)
 	}
-	_, _ = fmt.Fprintln(w)
+	_, _ = fmt.Fprintln(&w)
 	if r.Failure != nil {
-		_, _ = fmt.Fprintln(w, "callosum:", r.Failure)
+		_, _ = io.WriteString(out, w.String())
+		w.Reset()
+		_, _ = fmt.Fprintln(&w, "callosum:", r.Failure)
 	}
 }
 
@@ -371,7 +388,16 @@ func validArguments(args []string, sub string) bool {
 	return true
 }
 
+// progress shows an event on errOut, writing each line at once.
 func progress(errOut io.Writer, event inference.Event) {
+	var b strings.Builder
+	line(&b, event)
+	if b.Len() > 0 {
+		_, _ = io.WriteString(errOut, b.String())
+	}
+}
+
+func line(errOut *strings.Builder, event inference.Event) {
 	switch event.Kind {
 	case inference.EventStarted:
 		info := event.Run
@@ -395,7 +421,9 @@ func progress(errOut io.Writer, event inference.Event) {
 		}
 		_, _ = fmt.Fprintln(errOut)
 	case inference.EventState:
-		_, _ = fmt.Fprintf(errOut, "state=%s\n", event.State)
+		if event.State != inference.StateIdle { // shown with the yield, with its count
+			_, _ = fmt.Fprintf(errOut, "state=%s\n", event.State)
+		}
 	case inference.EventSteering:
 		s := event.Steering
 		switch s.Phase {
@@ -405,6 +433,16 @@ func progress(errOut io.Writer, event inference.Event) {
 			_, _ = fmt.Fprintf(errOut, "steering pending: call position=%d tool=%s not started\n", s.Position, s.Tool)
 		case inference.SteeringSuperseded:
 			_, _ = fmt.Fprintln(errOut, "steering pending: reply superseded before completion")
+		}
+	case inference.EventDelegation:
+		d := event.Delegation
+		switch d.Phase {
+		case inference.DelegationDelivered:
+			_, _ = fmt.Fprintf(errOut, "delegation child=%s delivered request=%s superseded=%t\n", d.ChildRunID, d.RequestID, d.Superseded)
+		case inference.DelegationSuperseded:
+			_, _ = fmt.Fprintln(errOut, "delegation result pending: stale final reply not used; the next request delivers the result")
+		case inference.DelegationYielded:
+			_, _ = fmt.Fprintf(errOut, "state=idle outstanding=%d\n", d.Outstanding)
 		}
 	case inference.EventText:
 		return // streamed directly to stdout

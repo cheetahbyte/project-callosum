@@ -37,9 +37,12 @@
 //		RunID: runID, Prior: prior, Access: inference.AccessWrite, Call: call, Recorder: rec,
 //	})
 //
-// A durable run with a SteeringSource takes the user's steering at safe
-// boundaries: it delivers pending steering in its next request, starts no
-// call and completes with no reply while steering is pending.
+// A durable run with an Inbox takes the user's steering and its delegated
+// children's results at safe boundaries: it delivers them in its next
+// request, starts no call while steering is pending and completes with no
+// reply while either is pending. A durable run with a Delegation that can
+// delegate also offers delegate and delegation_result, and yields without
+// model requests while its children are outstanding.
 //
 // In every tool run, list, read, write and edit calls whose path is absolute
 // or leaves the workspace lexically are denied without reaching the handler;
@@ -98,6 +101,10 @@ const (
 	// EventSteering is sent by durable runs when steering is delivered or
 	// stops a stale call or reply, with Event.Steering set.
 	EventSteering EventKind = "steering"
+	// EventDelegation is sent by durable runs when a delegated result is
+	// delivered or stops a stale reply, or when the run yields to wait for
+	// its children, with Event.Delegation set.
+	EventDelegation EventKind = "delegation"
 )
 
 // Event is one progress observation.
@@ -109,6 +116,36 @@ type Event struct {
 	Request  RequestInfo  // EventRequest
 	Tool     ToolInfo     // EventTool
 	Steering SteeringInfo // EventSteering
+	// Delegation is set for EventDelegation.
+	Delegation DelegationInfo
+}
+
+// DelegationPhase says what happened with delegated work.
+type DelegationPhase string
+
+// Delegation phases.
+const (
+	// DelegationDelivered: the result of child run ChildRunID was sent in
+	// request RequestID; Superseded says it was flagged as superseded.
+	DelegationDelivered DelegationPhase = "delivered"
+	// DelegationSuperseded: a final reply did not complete the run because
+	// a delegated result was pending; its text is not part of the answer,
+	// and another request delivers the result.
+	DelegationSuperseded DelegationPhase = "superseded"
+	// DelegationYielded: a final reply left Outstanding direct children
+	// unsettled, so the run yields (StateIdle follows) until a result may
+	// be pending. Its text stays part of the answer.
+	DelegationYielded DelegationPhase = "yielded"
+)
+
+// DelegationInfo is safe metadata about delegated work. Briefs and results
+// never appear in it.
+type DelegationInfo struct {
+	Phase       DelegationPhase
+	ChildRunID  string // DelegationDelivered
+	RequestID   string // DelegationDelivered
+	Superseded  bool   // DelegationDelivered
+	Outstanding int    // DelegationYielded
 }
 
 // SteeringPhase says what pending steering did.
@@ -167,7 +204,7 @@ const (
 type ToolInfo struct {
 	OperationID string
 	RequestID   string // the request whose reply asked for the call
-	Name        string // "list", "read", "write", "edit", "shell" or "unknown"
+	Name        string // "list", "read", "write", "edit", "shell", "delegate", "delegation_result" or "unknown"
 	Phase       ToolPhase
 	Outcome     ToolOutcome   // ToolFinished only
 	Truncated   bool          // ToolFinished only: the model saw a capped result
@@ -199,6 +236,9 @@ const (
 	StateStopping State = "stopping"
 	// StateRunningTool means a tool operation is running (tool runs only).
 	StateRunningTool State = "running_tool"
+	// StateIdle means the run yielded while its delegated children are
+	// outstanding; it sends no request until a result may be pending.
+	StateIdle State = "idle"
 )
 
 // Initiator records what started a run. M1 runs are always user-initiated.
@@ -247,7 +287,8 @@ type Result struct {
 	Outcome Outcome
 	// Text is all answer text known for the run: the streamed fragments,
 	// or the final reply's text when that extends them. It is partial
-	// unless Outcome is OutcomeCompleted.
+	// unless Outcome is OutcomeCompleted. It omits a final reply that a
+	// pending delegated result made stale (DelegationSuperseded).
 	Text string
 	// Unstreamed is the suffix of Text that was not delivered as EventText
 	// (for example a final reply sent without text deltas). Show it to

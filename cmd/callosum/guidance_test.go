@@ -197,3 +197,79 @@ func TestGuidanceOverContextLimitIsRefusedBeforeSending(t *testing.T) {
 		}
 	}
 }
+
+// noGuidance reports whether req carries guidance in neither its system
+// prompt nor any message.
+func noGuidance(req wire.Request) bool {
+	if req.System != "" {
+		return false
+	}
+	for _, m := range req.Messages {
+		for _, b := range m.Blocks {
+			if strings.Contains(b.Text, guidanceSentinel) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func TestDelegatedChildrenReceiveNoGuidance(t *testing.T) {
+	dir, home := workspace(t)
+	writeFile(t, "AGENTS.md", "Prefer tabs. "+guidanceSentinel+"\n")
+	p := newScripted(t, func(_ int, req wire.Request) string {
+		switch {
+		case from(req, "CHILD-"):
+			return answer("child done", "")
+		case replies(req) == 0:
+			return calls("",
+				delegateBlock("d1", map[string]any{"brief": "CHILD-RO", "tools": "read_only"}),
+				delegateBlock("d2", map[string]any{"brief": "CHILD-NONE", "tools": "none"}))
+		case hasNotice(req, ""):
+			return answer("root done", "")
+		}
+		return answer("waiting", "")
+	})
+	_, diag, code := runChild(t, dir, append(p.env(), "CALLOSUM_HOME="+home), "--read-only", rootTask)
+	if code != 0 {
+		t.Fatalf("root: status %d:\n%s", code, diag)
+	}
+	for _, r := range requestsFrom(p, rootTask) {
+		if strings.Count(r.System, guidanceSentinel) != 1 {
+			t.Errorf("root system %q, want the guidance once", r.System)
+		}
+	}
+	for _, marker := range []string{"CHILD-RO", "CHILD-NONE"} {
+		reqs := requestsFrom(p, marker)
+		if len(reqs) == 0 {
+			t.Fatalf("%s sent no request", marker)
+		}
+		for _, r := range reqs {
+			if !noGuidance(r) {
+				t.Errorf("%s received guidance: system %q", marker, r.System)
+			}
+		}
+	}
+	if n := strings.Count(diag, "project_guidance="); n != 1 {
+		t.Errorf("stderr reports guidance %d times, want once for the root:\n%s", n, diag)
+	}
+}
+
+func TestFollowUpWithoutToolsSendsNoGuidance(t *testing.T) {
+	workspace(t)
+	writeFile(t, "AGENTS.md", guidanceSentinel+"\n")
+	p := newScripted(t, func(int, wire.Request) string { return answer("done", "") })
+	p.setenv(t)
+	diag, code := runQuiet("--read-only", "--retain-context", "first")
+	if code != 0 {
+		t.Fatalf("status %d: %s", code, diag)
+	}
+	diag, code = runQuiet("resume", field(t, diag, "conversation="), "second")
+	reqs := p.requests()[1:]
+	if code != 0 || len(reqs) != 1 {
+		t.Fatalf("status %d, %d requests: %s", code, len(reqs), diag)
+	}
+	if !noGuidance(reqs[0]) || strings.Contains(diag, "project_guidance") {
+		t.Errorf("system %q, stderr %q: a follow-up without tools must not send guidance", reqs[0].System, diag)
+	}
+}

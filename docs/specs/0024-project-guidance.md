@@ -1,4 +1,4 @@
-# 0017 — Project guidance
+# 0024 — Project guidance
 
 **Status:** Accepted; implemented · **Milestone:** M6 (everyday use)
 
@@ -10,7 +10,7 @@ Axon (`internal/prompt/build.go` at `b2a3713`) assembles one system prompt from 
 
 ## Contract
 
-- **Scope.** Only `--read-only`, `--allow-write` and `--allow-native` runs, durable or `--ephemeral`, read guidance. Those grants already authorize reading the workspace. Prompts without a tool flag, `ask`, follow-ups and `steer` read nothing.
+- **Scope.** Only `--read-only`, `--allow-write` and `--allow-native` runs, durable or `--ephemeral`, read guidance. Those grants already authorize reading the workspace. Prompts without a tool flag, `ask`, follow-ups and `steer` read nothing. A [delegated](0014-delegation.md) child reads nothing and receives none, whatever its grant: its input stays the brief.
 - **Source.** Exactly `AGENTS.md` in the workspace root (the current directory). Parent directories, home or user files, and other file names are never read.
 - **Containment.** The file is read through the same `os.Root` as the `read` tool. A symlink is followed only if it stays inside the workspace. Only a regular file is opened, checked before and after opening, with a non-blocking open, so a FIFO or device never blocks the run.
 - **Bounds.** At most 32768 bytes of UTF-8 text without NUL bytes. A larger file is skipped whole, never cut. A file holding only whitespace is skipped.
@@ -36,4 +36,4 @@ Callosum reads no home, config-root, ancestor, `AGENTS.override.md` or `CLAUDE.m
 
 - `internal/localtools/guidance_test.go` and `fifo_unix_test.go` cover: the exact content with its digest, and a file at the limit, both loaded. Each skip reason, including absolute and relative symlink escapes, a directory and a FIFO (without blocking). An in-workspace symlink is followed and a parent's file is ignored.
 - `internal/inference/guidance_test.go` covers, for ephemeral and durable runs: the label and content on every request, a neutralized closing tag, and no copy in any message. A shell call stays rejected under `--read-only`, and nothing leaks into events or results. Guidance without tools is refused before any request. Guidance counts toward the context limit.
-- `cmd/callosum/guidance_test.go` covers, for all three tool modes, durable and ephemeral: the system prompt and the `loaded` line, no guidance text on stderr, in `history` or in any file under `CALLOSUM_HOME`, and no data directory for ephemeral runs. Runs without tools send and report nothing. Skips for a parent-only file, a symlink escape and an oversize file are reported and the run continues. A continuation sends only the current guidance, once. An oversize context is refused before sending.
+- `cmd/callosum/guidance_test.go` covers, for all three tool modes, durable and ephemeral: the system prompt and the `loaded` line, no guidance text on stderr, in `history` or in any file under `CALLOSUM_HOME`, and no data directory for ephemeral runs. Runs without tools, a follow-up without a tool flag, and delegated children with or without read access send and report nothing. Skips for a parent-only file, a symlink escape and an oversize file are reported and the run continues. A continuation sends only the current guidance, once. An oversize context is refused before sending.

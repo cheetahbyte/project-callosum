@@ -340,9 +340,9 @@ func storedRecovery(ctx context.Context, q *sqldb.Queries, runID, conversation s
 }
 
 // recoverRun records the recovery decision of a dead run in q's
-// transaction if the run is still unfinished and undecided. The caller
-// holds the run's conversation lock. A run that fails closed returns its
-// *RunError.
+// transaction if the run is still unfinished and undecided, with the
+// notice for its parent when it was delegated. The caller holds the run's
+// conversation lock. A run that fails closed returns its *RunError.
 func (s *Store) recoverRun(ctx context.Context, q *sqldb.Queries, runID string, now int64) (Recovery, bool, error) {
 	w, err := q.GetWorkRun(ctx, runID)
 	if err != nil {
@@ -368,6 +368,9 @@ func (s *Store) recoverRun(ctx context.Context, q *sqldb.Queries, runID string, 
 		RunID: runID, Disposition: disposition, Confirmed: int64(rec.Confirmed), Unknown: int64(rec.Unknown),
 		NotStarted: int64(rec.NotStarted), InstanceID: s.instance, DecidedAt: now,
 	})
+	if err == nil { // a no-op for a run that was not delegated
+		err = q.InsertNotice(ctx, sqldb.InsertNoticeParams{Outcome: disposition, Summary: recoverySummary(rec), Now: now, ChildRunID: runID})
+	}
 	return rec, err == nil, err
 }
 

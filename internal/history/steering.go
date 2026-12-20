@@ -266,24 +266,12 @@ func (p *Pending) pending(rows []sqldb.PendingSteeringRow) []Steering {
 	return out
 }
 
-// CloseAcceptance is called when a final reply would complete the run. In
-// one transaction it returns the pending steering, if any, without
-// changing it; otherwise it closes acceptance, after which Steer refuses
-// the run. Finish is still required.
+// CloseAcceptance is CloseVerdict(ctx, false) reporting only the pending
+// steering. For a run with no children it closes acceptance exactly when
+// it returns no steering; a delegating run should call CloseVerdict.
 func (p *Pending) CloseAcceptance(ctx context.Context) ([]Steering, error) {
-	var pending []Steering
-	err := p.write(ctx, "close acceptance", func(q *sqldb.Queries, now int64) error {
-		rows, err := q.PendingSteering(ctx, p.RunID)
-		if err != nil {
-			return err
-		}
-		if len(rows) > 0 {
-			pending = p.pending(rows)
-			return nil
-		}
-		return q.CloseAcceptance(ctx, sqldb.CloseAcceptanceParams{Now: nullInt(&now), RunID: p.RunID})
-	})
-	return pending, err
+	c, err := p.CloseVerdict(ctx, false)
+	return c.Steering, err
 }
 
 // LiveRun returns the latest run of conversation id (or a unique prefix)

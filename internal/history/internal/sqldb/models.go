@@ -39,6 +39,32 @@ type Conversation struct {
 	Activity  int64
 }
 
+type Delegation struct {
+	ChildRunID      string
+	ParentRunID     string
+	RootRunID       string
+	Depth           int64
+	AllowDelegation int64
+	RequestID       string
+	CallID          string
+	OperationID     string
+	ParentGrantID   string
+	BriefSha256     string
+	ObjectiveRev    int64
+	AcceptedAt      int64
+}
+
+type DelegationNotice struct {
+	ChildRunID         string
+	ParentRunID        string
+	Outcome            string
+	Summary            string
+	RecordedAt         int64
+	DeliveredRequestID sql.NullString
+	DeliveredAt        sql.NullInt64
+	Superseded         sql.NullInt64
+}
+
 type Grant struct {
 	ID        string
 	RunID     string

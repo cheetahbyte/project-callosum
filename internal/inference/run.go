@@ -31,8 +31,8 @@ func Run(ctx context.Context, cfg Config, prompt string, obs Observer) (Result, 
 // runText starts a run with the supplied ID and sends s.msgs as one
 // request, recording it through s.rec when that is not nil. When the
 // context exceeds s.limit the run fails with FailLimit before any request.
-// With s.steer it delivers pending steering in each request and, when
-// steering keeps a final reply from completing, sends another request.
+// With s.inbox it delivers pending steering and results in each request
+// and, when they keep a final reply from completing, sends another request.
 // Input must already be validated.
 func runText(ctx context.Context, cfg Config, s runInput, obs Observer) (Result, error) {
 	p, err := newProvider(cfg)
@@ -55,12 +55,12 @@ func runText(ctx context.Context, cfg Config, s runInput, obs Observer) (Result,
 	}
 	messages, reqID := s.msgs, r.res.RequestID
 	for n := 1; ; n++ {
-		var steering []string
+		var d delivery
 		var ok bool
-		if messages, steering, ok = r.takeSteering(ctx, s.steer, messages); !ok {
+		if messages, d, ok = r.takeInbox(ctx, s.inbox, messages); !ok {
 			return r.stopped(ctx), nil
 		}
-		if (n > 1 && !r.admit(ctx)) || !r.openRequest(ctx, rec, reqID, n, steering) {
+		if (n > 1 && !r.admit(ctx)) || !r.openRequest(ctx, rec, reqID, n, d) {
 			return r.stopped(ctx), nil
 		}
 		r.mu.Lock()
@@ -68,7 +68,7 @@ func runText(ctx context.Context, cfg Config, s runInput, obs Observer) (Result,
 			r.res.Requests = n
 			r.emit(Event{Kind: EventRequest, Request: RequestInfo{RequestID: reqID, Number: n}})
 		}
-		r.delivered(reqID, steering)
+		r.delivered(reqID, d)
 		r.mu.Unlock()
 		r.setState(StateRequesting)
 
@@ -76,12 +76,17 @@ func runText(ctx context.Context, cfg Config, s runInput, obs Observer) (Result,
 		msg, streamErr := r.stream(ctx, p, soma.Request{Model: cfg.Model, Messages: messages})
 		stopWatch()
 		stored := r.closeRequest(ctx, rec, settledRequest(ctx, reqID, msg, streamErr, toolset{}))
-		if stored && completing(ctx, msg, streamErr) && r.superseded(ctx, s.steer) {
-			if !r.supersede(msg, n) {
+		if stored && completing(ctx, msg, streamErr) {
+			switch r.finalReply(ctx, s, msg, n) {
+			case finalEnded:
 				return r.end(), nil
+			case finalStopped:
+				return r.stopped(ctx), nil
+			case finalContinue:
+				messages, reqID = append(messages, msg), newID()
+				continue
+			case finalComplete:
 			}
-			messages, reqID = append(messages, msg), newID()
-			continue
 		}
 
 		r.mu.Lock()
@@ -146,6 +151,9 @@ type run struct {
 	// storeFailure is the safe message of the first work-history failure;
 	// once set, the run ends failed with FailStore.
 	storeFailure string
+	// limited is set when a shared limit of the delegation tree refused a
+	// request; the run ends failed with FailLimit.
+	limited bool
 }
 
 func (r *run) emit(e Event) {
