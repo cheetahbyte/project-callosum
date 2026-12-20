@@ -1,0 +1,117 @@
+import Foundation
+
+/// A persistent assistant: a named identity in the data directory. It owns
+/// no run and starts none; see spec 0021.
+public struct Assistant: Sendable, Equatable, Decodable, Identifiable {
+    public let id: String
+    public let name: String
+    public let created: Date
+
+    public init(id: String, name: String, created: Date) {
+        self.id = id
+        self.name = name
+        self.created = created
+    }
+}
+
+/// A memory entry the user gave the assistant. A forgotten entry is a
+/// tombstone: its text is gone.
+public struct AssistantMemory: Sendable, Equatable, Decodable, Identifiable {
+    public let id: String
+    public let text: String
+    public let created: Date
+    public let forgotten: Date?
+
+    public var isForgotten: Bool { forgotten != nil }
+}
+
+/// One trigger of a responsibility and the run it started.
+public struct AssistantWork: Sendable, Equatable, Decodable, Identifiable {
+    public let id: String
+    public let triggered: Date
+    /// Empty while no run was accepted for the trigger.
+    public let runID: String
+    public let conversationID: String
+    /// A run outcome, a recovery disposition, `unfinished` or `not_accepted`.
+    public let outcome: String
+    /// Whether an unfinished run's process still works on it.
+    public let live: Bool
+
+    public var acceptedRun: String? { runID.isEmpty ? nil : runID }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, triggered, outcome, live
+        case runID = "run_id"
+        case conversationID = "conversation_id"
+    }
+}
+
+/// An objective of an assistant in one workspace.
+public struct Responsibility: Sendable, Equatable, Decodable, Identifiable {
+    public let id: String
+    /// The directory it was assigned in. It can be triggered only from there.
+    public let workspace: String
+    public let objective: String
+    public let created: Date
+    /// When it was ended; nil while active. An ended one admits no new work.
+    public let ended: Date?
+    public let memory: [AssistantMemory]
+    public let work: [AssistantWork]
+
+    public var isActive: Bool { ended == nil }
+}
+
+/// Everything recorded about one assistant. Responsibilities of every
+/// workspace are listed.
+public struct AssistantDetail: Sendable, Equatable, Decodable {
+    public let assistant: Assistant
+    /// Memory scoped to the assistant itself.
+    public let memory: [AssistantMemory]
+    public let responsibilities: [Responsibility]
+}
+
+struct AssistantsView: Decodable { let assistants: [Assistant] }
+
+extension Callosum {
+    /// The assistants of the data directory, by name. Contacts no model.
+    public func assistants() async throws -> [Assistant] {
+        try await read(["assistants"], as: AssistantsView.self).assistants
+    }
+
+    public func assistant(named name: String) async throws -> AssistantDetail {
+        try Self.require(name, "assistant name")
+        return try await read(["assistant", name], as: AssistantDetail.self)
+    }
+
+    /// Runs `callosum assistant create NAME`. Nothing else is recorded and no
+    /// run starts.
+    public func createAssistant(named name: String) async throws {
+        try Self.require(name, "assistant name")
+        // `--` first: the command's flag parser stops at the first positional.
+        try await perform(["assistant", "create", "--", name])
+    }
+
+    /// Runs `callosum assistant assign NAME "objective"`: records a
+    /// responsibility in this checkout. It starts no run.
+    public func assign(to name: String, objective: String) async throws {
+        try Self.require(name, "assistant name")
+        try Self.require(objective, "objective")
+        try await perform(["assistant", "assign", "--", name, objective])
+    }
+
+    /// Starts `callosum assistant trigger RESPONSIBILITY_ID` as an agent run
+    /// in this checkout, with the events of a follow-up. The command refuses
+    /// an ended responsibility or one assigned in another directory before
+    /// recording anything. Call `stop()` to interrupt it.
+    public func trigger(_ responsibility: String) throws -> FollowUp {
+        try Self.require(responsibility, "responsibility ID")
+        return try ProcessRunner.stream(executable, arguments: ["assistant", "trigger", responsibility], in: checkout) { FollowUpEvent($0) }
+    }
+
+    private func perform(_ arguments: [String]) async throws {
+        let output = try await ProcessRunner.run(executable, arguments: arguments, in: checkout, timeout: timeout)
+        guard output.status == 0 else {
+            throw CommandError.failed(status: output.status, stderr: String(output.stderrText.prefix(16 << 10)))
+        }
+    }
+}
