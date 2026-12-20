@@ -1,0 +1,49 @@
+# Callosum desktop
+
+A native macOS app (SwiftUI, macOS 14 or newer) for the local `callosum` command. Pick a project and one of its checkouts, review what changed there, trace a changed file to the run and conversation responsible, read the conversation, and send an explicit follow-up that runs in exactly that checkout. See [the spec](../../docs/specs/0022-ade.md).
+
+The app is a client of the command. It loads saved conversations, runs and file changes through the versioned JSON interface in `callosum read`. It also runs `callosum-review` and `git worktree list`. It never opens the database.
+
+## Build, test, run
+
+```sh
+cd apps/desktop
+swift build
+swift test
+swift run CallosumDesktop
+```
+
+No third-party packages, so all three work offline. `CallosumKit` is the UI-free library: process launching, binary lookup and command output decoding. `CallosumDesktopUI` holds the app model and views. `CallosumDesktop` is the executable.
+
+## Finding the binaries
+
+Each of `callosum` and `callosum-review` is looked up in this order:
+
+1. the path set in Settings (Cmd-,)
+2. `CALLOSUM_BIN` or `CALLOSUM_REVIEW_BIN`
+3. next to the other binary
+4. `PATH`
+
+An app opened from the Finder gets a minimal `PATH`. Set the path in Settings, or start the app from a shell. Settings shows which file each lookup found.
+
+Listing and showing conversations and runs needs no credentials. A follow-up does: the `SOMA_*` variables must be in the environment the app starts from. The app passes its own environment to `callosum` unchanged and never reads or shows it. If a variable is missing, `callosum` refuses the follow-up, nothing is recorded, and the app shows the command's message.
+
+## Follow-ups
+
+A follow-up runs only after you confirm a sheet that names the conversation and the checkout path. The app runs `callosum resume ID "text"` in that checkout. The agent can edit files and run native shell commands without approval prompts. There is no access choice; the checkout is not a sandbox. Stop sends SIGINT, so the command records the cancellation. When the command exits, the app reloads the conversation instead of assuming an outcome.
+
+## Privacy
+
+The app stores only the chosen project directories and the binary paths. It logs no prompts, answers, diffs or environment. Run IDs it learns stay in memory for the session.
+
+## End-to-end check
+
+`python3 scripts/desktop-e2e.py CALLOSUM CALLOSUM_REVIEW` (from the repository root, with built binaries) saves a real conversation in a temporary Git worktree through a loopback provider, then runs the `EndToEndTests` suite, which drives the app model headlessly: checkouts, conversation, review, changed file to run, and a confirmed follow-up. Plain `swift test` skips that suite. No window opens.
+
+## Known limits
+
+- Follow-up progress (run ID, state, notices) is read from the command's stderr lines while it streams. Saved work is read as typed JSON.
+
+- Activity is not a complete list of runs. It shows runs from follow-ups, changed-file lookups, runs opened from conversation turns, and IDs you enter.
+- `callosum-review` is delivered separately (`cmd/callosum-review`). Without it, Review explains what is missing and the rest of the app still works.
+- One window. It cannot start new conversations, follow a run started elsewhere, edit files, or manage worktrees.

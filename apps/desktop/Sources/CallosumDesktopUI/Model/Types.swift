@@ -1,0 +1,111 @@
+import CallosumKit
+import Foundation
+
+/// The state of something the app asks the command for.
+public enum Loadable<Value> {
+    case idle
+    case loading
+    case loaded(Value)
+    /// A user-facing message explaining why the value could not be loaded.
+    case failed(String)
+
+    public var value: Value? {
+        if case .loaded(let value) = self { value } else { nil }
+    }
+}
+
+extension Loadable: Equatable where Value: Equatable {}
+extension Loadable: Sendable where Value: Sendable {}
+
+/// The lists shown for the selected checkout.
+public enum ContentTab: String, CaseIterable, Identifiable, Sendable {
+    case conversations, activity, review
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .conversations: "Conversations"
+        case .activity: "Activity"
+        case .review: "Review"
+        }
+    }
+}
+
+/// What the detail column shows.
+public enum Detail: Hashable, Sendable {
+    case conversation(String)
+    case run(String)
+    /// A changed file of the review, by path.
+    case file(String)
+}
+
+/// A follow-up the user typed and must confirm before anything is launched.
+public struct FollowUpConfirmation: Identifiable, Equatable, Sendable {
+    public let id = UUID()
+    public let conversationID: String
+    /// The exact checkout path the command will run in.
+    public let checkout: String
+    public let text: String
+}
+
+/// A follow-up the app started, with what it streamed so far.
+public struct FollowUpSession: Equatable, Sendable {
+    /// A stderr line of the command.
+    public enum Line: Equatable, Sendable {
+        case progress(CallosumKit.Progress)
+        /// A line the kit did not recognize, verbatim.
+        case verbatim(String)
+
+        public var text: String {
+            switch self {
+            case .progress(let progress): progress.line
+            case .verbatim(let line): line
+            }
+        }
+
+        public var style: LineStyle {
+            if text.contains("effect=unknown") { return .unknownEffect }
+            switch self {
+            case .progress(let progress): return progress.kind == .notice ? .notice : .progress
+            case .verbatim: return .verbatim
+            }
+        }
+    }
+
+    public enum LineStyle: Sendable {
+        case progress
+        /// A `callosum:` message: recovery, error or other notice.
+        case notice
+        /// An operation that may or may not have taken effect. Neither failure
+        /// nor success.
+        case unknownEffect
+        case verbatim
+    }
+
+    public let conversationID: String
+    public let checkout: String
+    public let text: String
+    public var answer = ""
+    public var lines: [Line] = []
+    /// The first run ID the command reported.
+    public var runID: String?
+    /// The last `state=` the command reported.
+    public var state: String?
+    public var exitStatus: Int32?
+    /// Why the command could not be started.
+    public var launchError: String?
+    public var stopRequested = false
+
+    public var isRunning: Bool { exitStatus == nil && launchError == nil }
+
+    /// The command's own messages: notices and unrecognized lines.
+    public var messages: [String] {
+        lines.filter { $0.style != .progress }.map(\.text)
+    }
+}
+
+/// Formats a token count; a count the record does not have is not zero.
+public func formatTokens(_ count: Int64?) -> String {
+    count.map { $0.formatted() } ?? "\u{2014}"
+}

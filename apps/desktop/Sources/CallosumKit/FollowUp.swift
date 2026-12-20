@@ -1,0 +1,86 @@
+import Foundation
+
+/// A running follow-up. Its `events` end with `.exit`.
+public typealias FollowUp = RunningProcess<FollowUpEvent>
+
+extension RunningProcess where Event == FollowUpEvent {
+    /// Interrupts the follow-up with SIGINT so the command records
+    /// cancellation; it is terminated only if it has not exited after 10 s.
+    public func stop() { interrupt() }
+}
+
+/// An event of a follow-up.
+public enum FollowUpEvent: Sendable, Equatable {
+    /// A chunk of the streamed answer (stdout).
+    case answer(String)
+    /// A recognized stderr line.
+    case progress(Progress)
+    /// A stderr line that was not recognized, verbatim.
+    case stderr(String)
+    /// The exit status: 0 completed, 130 cancelled, otherwise failed; 128
+    /// plus the signal number when signalled.
+    case exit(Int32)
+
+    init(_ event: ProcessEvent) {
+        switch event {
+        case .stdout(let text): self = .answer(text)
+        case .stderr(let line): self = Progress(line).map(Self.progress) ?? .stderr(line)
+        case .exit(let status): self = .exit(status)
+        }
+    }
+}
+
+/// A progress line the command printed on stderr.
+public struct Progress: Sendable, Equatable {
+    public enum Kind: String, Sendable {
+        /// `conversation=ID run=ID`: the turn was accepted.
+        case accepted
+        /// `follows=RUN_ID`.
+        case follows
+        /// `run=ID request=ID initiator=... model=...`: the run started.
+        case started
+        /// `request=ID number=N`.
+        case request
+        /// `request=ID operation=ID tool=NAME phase=...`.
+        case operation
+        /// `state=STATE`.
+        case state
+        /// `run=ID outcome=...`: the final summary.
+        case summary
+        /// A `callosum:` message, such as a recovery or unknown-effect
+        /// notice or an error; also an unconfirmed operation's notice.
+        case notice
+    }
+
+    public var kind: Kind
+    /// The line's `key=value` fields; empty for a `callosum:` notice.
+    public var fields: [String: String]
+    /// The line exactly as printed.
+    public var line: String
+
+    public var runID: String? { fields["run"] }
+
+    init?(_ line: String) {
+        self.line = line
+        if line.hasPrefix("callosum:") {
+            kind = .notice
+            fields = [:]
+            return
+        }
+        guard let parsed = Fields(line), parsed.words.isEmpty || line.hasPrefix("operation="), let first = parsed.keys.first else { return nil }
+        let keys = Set(parsed.keys)
+        switch first {
+        case "conversation" where keys.contains("run"): kind = .accepted
+        case "follows": kind = .follows
+        case "run" where keys.contains("outcome"): kind = .summary
+        case "run" where keys.contains("request"): kind = .started
+        case "state": kind = .state
+        case "request" where keys.contains("operation"): kind = .operation
+        case "request" where keys.contains("number"): kind = .request
+        // "operation=ID tool=NAME effect=unknown: confirmation could not be saved; ..."
+        case "operation" where keys.contains("effect"): kind = .notice
+        default: return nil
+        }
+        fields = parsed.values
+    }
+}

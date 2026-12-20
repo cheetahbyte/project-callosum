@@ -1,0 +1,311 @@
+package runtime
+
+import (
+	"context"
+	"time"
+)
+
+// ReadVersion is the version of the client read views below. A client
+// rejects a view with a version it does not know; fields may be added
+// within a version.
+const ReadVersion = 1
+
+// The client read views are the saved work of a workspace as typed,
+// JSON-encodable values, for a client that is not written in Go, such as
+// the desktop app. They are built from the same records as Conversations,
+// Turns, RunRecord and Changes and add no policy. Like those records they
+// hold no tool arguments, tool results or file contents, and no reply
+// text other than answers.
+type (
+	// ConversationsView lists the saved conversations of the workspace,
+	// most recently updated first.
+	ConversationsView struct {
+		Version       int                `json:"version"`
+		Conversations []ConversationItem `json:"conversations"`
+	}
+	// ConversationItem is one saved conversation.
+	ConversationItem struct {
+		ID      string    `json:"id"`
+		State   string    `json:"state"` // outcome of the latest turn, or "unfinished"
+		Updated time.Time `json:"updated"`
+	}
+
+	// ConversationView is one conversation with its turns in order. Each
+	// field holds its text exactly, newlines included.
+	ConversationView struct {
+		Version int        `json:"version"`
+		ID      string     `json:"id"`
+		Turns   []TurnItem `json:"turns"`
+	}
+	// TurnItem is one prompt with its steering and answer.
+	TurnItem struct {
+		RunID    string         `json:"run_id"`
+		Prompt   string         `json:"prompt"`
+		Steering []SteeringItem `json:"steering"`
+		Outcome  string         `json:"outcome"` // a run outcome, a recovery disposition or "unfinished"
+		Answer   string         `json:"answer"`
+	}
+	// SteeringItem is one steering message of a turn.
+	SteeringItem struct {
+		State   string `json:"state"` // pending, delivered or undelivered
+		Content string `json:"content"`
+	}
+
+	// RunView is the work history of one run.
+	RunView struct {
+		Version int     `json:"version"`
+		Run     RunItem `json:"run"`
+	}
+	// RunItem mirrors RunRecord. Outcome is empty for a run without a
+	// terminal outcome: then Recovery holds its recovery decision, or is
+	// nil when none is recorded yet (Live tells whether it still runs).
+	RunItem struct {
+		RunID          string        `json:"run_id"`
+		ConversationID string        `json:"conversation_id"`
+		State          string        `json:"state"` // the last stored state
+		Outcome        string        `json:"outcome"`
+		Live           bool          `json:"live"`
+		Initiator      string        `json:"initiator"`
+		Workspace      string        `json:"workspace"`
+		Provider       string        `json:"provider"`
+		Upstream       string        `json:"upstream"`
+		Model          string        `json:"model"`
+		StartedAt      time.Time     `json:"started_at"`
+		FinishedAt     *time.Time    `json:"finished_at"`
+		Tools          bool          `json:"tools"` // an agent run; false is a text-only run
+		Retained       bool          `json:"retained"`
+		FollowsRunID   string        `json:"follows_run_id"`
+		SideOf         string        `json:"side_of"`
+		SideKind       string        `json:"side_kind"`
+		HandoffOf      string        `json:"handoff_of"`
+		DelegatedBy    string        `json:"delegated_by"`
+		Depth          int           `json:"depth"`
+		LegacyGrant    *LegacyGrant  `json:"legacy_grant"` // history of a run recorded before ADR 0011; enables nothing
+		Requests       []RequestItem `json:"requests"`
+		Operations     []OpItem      `json:"operations"`
+		Changes        []ChangeItem  `json:"changes"`
+		Calls          []CallItem    `json:"calls"`
+		Steering       []SteerMeta   `json:"steering"`
+		Children       []ChildItem   `json:"children"`
+		Recovery       *RecoveryItem `json:"recovery"`
+	}
+	// LegacyGrant is the stored grant of a run recorded before ADR 0011.
+	LegacyGrant struct {
+		ID      string `json:"id"`
+		Mode    string `json:"mode"`
+		Scope   string `json:"scope"`
+		Root    string `json:"root"`
+		Bounded bool   `json:"bounded"`
+	}
+	// RequestItem is a model request. A nil token count is missing, which
+	// is not zero. Outcome is empty while unfinished.
+	RequestItem struct {
+		Seq          int64  `json:"seq"` // record order across requests, operations and changes
+		ID           string `json:"id"`
+		Number       int    `json:"number"`
+		Outcome      string `json:"outcome"`
+		Upstream     string `json:"upstream"`
+		FinishReason string `json:"finish_reason"`
+		InputTokens  *int64 `json:"input_tokens"`
+		OutputTokens *int64 `json:"output_tokens"`
+		CacheRead    *int64 `json:"cache_read"`
+		CacheWrite   *int64 `json:"cache_write"`
+	}
+	// OpItem is a tool operation. Outcome is empty while unsettled; Effect
+	// "unknown" means it may or may not have taken effect.
+	OpItem struct {
+		Seq         int64  `json:"seq"`
+		ID          string `json:"id"`
+		RequestID   string `json:"request_id"`
+		CallID      string `json:"call_id"`
+		Tool        string `json:"tool"`
+		Decision    string `json:"decision"`
+		Outcome     string `json:"outcome"`
+		Effect      string `json:"effect"`
+		ShellStatus string `json:"shell_status"`
+		ExitCode    *int   `json:"exit_code"`
+	}
+	// ChangeItem is a confirmed workspace change. Before is nil for a
+	// created file.
+	ChangeItem struct {
+		Seq         int64       `json:"seq"`
+		OperationID string      `json:"operation_id"`
+		Path        string      `json:"path"`
+		Created     bool        `json:"created"`
+		Before      *DigestItem `json:"before"`
+		After       DigestItem  `json:"after"`
+	}
+	// DigestItem identifies file content.
+	DigestItem struct {
+		SHA256 string `json:"sha256"`
+		Size   int64  `json:"size"`
+	}
+	// CallItem is a call of a committed reply with its derived state:
+	// confirmed, unknown, not_started or refused.
+	CallItem struct {
+		Position    int    `json:"position"`
+		CallID      string `json:"call_id"`
+		Tool        string `json:"tool"`
+		State       string `json:"state"`
+		OperationID string `json:"operation_id"`
+		Path        string `json:"path"`
+	}
+	// SteerMeta is a steering message of the run, without its text.
+	SteerMeta struct {
+		ID        string `json:"id"`
+		State     string `json:"state"`
+		RequestID string `json:"request_id"`
+	}
+	// ChildItem is a delegated child run. Outcome is empty while it runs.
+	ChildItem struct {
+		RunID   string `json:"run_id"`
+		Depth   int    `json:"depth"`
+		Outcome string `json:"outcome"`
+		Notice  string `json:"notice"`
+	}
+	// RecoveryItem is the recovery decision of a run that ended without a
+	// terminal outcome.
+	RecoveryItem struct {
+		Disposition string `json:"disposition"` // interrupted or stopped
+		Confirmed   int    `json:"confirmed"`
+		Unknown     int    `json:"unknown"`
+		NotStarted  int    `json:"not_started"`
+	}
+
+	// ChangesView lists the recorded changes of one workspace file, oldest
+	// first.
+	ChangesView struct {
+		Version int              `json:"version"`
+		Changes []PathChangeItem `json:"changes"`
+	}
+	// PathChangeItem is one change of the file by a run.
+	PathChangeItem struct {
+		RunID          string     `json:"run_id"`
+		ConversationID string     `json:"conversation_id"`
+		OperationID    string     `json:"operation_id"`
+		Created        bool       `json:"created"`
+		After          DigestItem `json:"after"`
+		At             time.Time  `json:"at"`
+	}
+)
+
+// ReadConversations is Conversations as a client read view.
+func (rt *Runtime) ReadConversations(ctx context.Context) (ConversationsView, error) {
+	rows, err := rt.Conversations(ctx)
+	if err != nil {
+		return ConversationsView{}, err
+	}
+	view := ConversationsView{Version: ReadVersion, Conversations: make([]ConversationItem, len(rows))}
+	for i, r := range rows {
+		view.Conversations[i] = ConversationItem{ID: r.ID, State: r.State, Updated: r.Updated.UTC()}
+	}
+	return view, nil
+}
+
+// ReadConversation is Turns of conversation id (or a unique prefix of at
+// least four characters) as a client read view, with the full ID.
+func (rt *Runtime) ReadConversation(ctx context.Context, id string) (ConversationView, error) {
+	store, workspace, err := rt.openHistory(ctx)
+	if err != nil {
+		return ConversationView{}, err
+	}
+	defer func() { _ = store.Close() }()
+	id, err = store.Resolve(ctx, workspace, id)
+	var turns []Turn
+	if err == nil {
+		turns, err = store.Show(ctx, workspace, id)
+	}
+	if err != nil {
+		return ConversationView{}, err
+	}
+	view := ConversationView{Version: ReadVersion, ID: id, Turns: make([]TurnItem, len(turns))}
+	for i, t := range turns {
+		steering := make([]SteeringItem, len(t.Steering))
+		for j, s := range t.Steering {
+			steering[j] = SteeringItem{State: s.State, Content: s.Content}
+		}
+		view.Turns[i] = TurnItem{RunID: t.RunID, Prompt: t.Prompt, Steering: steering, Outcome: t.Outcome, Answer: t.Answer}
+	}
+	return view, nil
+}
+
+// ReadRun is RunRecord as a client read view.
+func (rt *Runtime) ReadRun(ctx context.Context, runID string) (RunView, error) {
+	rec, err := rt.RunRecord(ctx, runID)
+	if err != nil {
+		return RunView{}, err
+	}
+	run := RunItem{
+		RunID: rec.RunID, ConversationID: rec.ConversationID, State: rec.State, Outcome: rec.Outcome, Live: rec.Live,
+		Initiator: rec.Initiator, Workspace: rec.Workspace, Provider: rec.Provider, Upstream: rec.Upstream, Model: rec.Model,
+		StartedAt: rec.StartedAt.UTC(), Tools: rec.Tools, Retained: rec.Retained, FollowsRunID: rec.FollowsRunID,
+		SideOf: rec.SideOf, SideKind: rec.SideKind, HandoffOf: rec.HandoffOf, DelegatedBy: rec.DelegatedBy, Depth: rec.Depth,
+		Requests: []RequestItem{}, Operations: []OpItem{}, Changes: []ChangeItem{},
+		Calls: make([]CallItem, len(rec.Calls)), Steering: make([]SteerMeta, len(rec.Steering)), Children: make([]ChildItem, len(rec.Children)),
+	}
+	if !rec.FinishedAt.IsZero() {
+		at := rec.FinishedAt.UTC()
+		run.FinishedAt = &at
+	}
+	if g := rec.LegacyGrant; g != nil {
+		run.LegacyGrant = &LegacyGrant{ID: g.ID, Mode: g.Mode, Scope: g.Scope, Root: g.Root, Bounded: g.Bounded}
+	}
+	for _, e := range rec.Entries {
+		switch {
+		case e.Request != nil:
+			r := e.Request
+			run.Requests = append(run.Requests, RequestItem{
+				Seq: e.Seq, ID: r.ID, Number: r.Number, Outcome: r.Outcome, Upstream: r.Upstream, FinishReason: r.FinishReason,
+				InputTokens: r.Usage.Input, OutputTokens: r.Usage.Output, CacheRead: r.Usage.CacheRead, CacheWrite: r.Usage.CacheWrite,
+			})
+		case e.Operation != nil:
+			o := e.Operation
+			run.Operations = append(run.Operations, OpItem{
+				Seq: e.Seq, ID: o.ID, RequestID: o.RequestID, CallID: o.CallID, Tool: o.Tool, Decision: o.Decision,
+				Outcome: o.Outcome, Effect: o.Effect, ShellStatus: o.ShellStatus, ExitCode: o.ExitCode,
+			})
+		case e.Change != nil:
+			c := e.Change
+			run.Changes = append(run.Changes, ChangeItem{
+				Seq: e.Seq, OperationID: c.OperationID, Path: c.Path, Created: c.Created, Before: digestItem(c.Before), After: *digestItem(&c.After),
+			})
+		}
+	}
+	for i, c := range rec.Calls {
+		run.Calls[i] = CallItem{Position: c.Position, CallID: c.CallID, Tool: c.Tool, State: c.State, OperationID: c.OperationID, Path: c.Path}
+	}
+	for i, s := range rec.Steering {
+		run.Steering[i] = SteerMeta{ID: s.ID, State: s.State, RequestID: s.RequestID}
+	}
+	for i, c := range rec.Children {
+		run.Children[i] = ChildItem{RunID: c.RunID, Depth: c.Depth, Outcome: c.Outcome, Notice: c.Notice}
+	}
+	if r := rec.Recovery; r != nil {
+		run.Recovery = &RecoveryItem{Disposition: r.Disposition, Confirmed: r.Confirmed, Unknown: r.Unknown, NotStarted: r.NotStarted}
+	}
+	return RunView{Version: ReadVersion, Run: run}, nil
+}
+
+// ReadChanges is Changes of the workspace file at path as a client read
+// view.
+func (rt *Runtime) ReadChanges(ctx context.Context, path string) (ChangesView, error) {
+	changes, err := rt.Changes(ctx, path)
+	if err != nil {
+		return ChangesView{}, err
+	}
+	view := ChangesView{Version: ReadVersion, Changes: make([]PathChangeItem, len(changes))}
+	for i, c := range changes {
+		view.Changes[i] = PathChangeItem{
+			RunID: c.RunID, ConversationID: c.ConversationID, OperationID: c.OperationID,
+			Created: c.Created, After: *digestItem(&c.After), At: c.At.UTC(),
+		}
+	}
+	return view, nil
+}
+
+func digestItem(d *Digest) *DigestItem {
+	if d == nil {
+		return nil
+	}
+	return &DigestItem{SHA256: d.SHA256, Size: d.Size}
+}

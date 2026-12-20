@@ -1,0 +1,389 @@
+import CallosumDesktopUI
+import CallosumKit
+import Foundation
+import Testing
+
+/// A fixture directory, a private defaults suite and fixture binaries.
+@MainActor
+private struct Harness {
+    let fixture: Fixture
+    let suite = "callosum-desktop-tests-\(UUID().uuidString)"
+    let defaults: UserDefaults
+
+    init() throws {
+        fixture = try Fixture()
+        defaults = UserDefaults(suiteName: suite)!
+    }
+
+    var checkout: Checkout { Checkout(path: fixture.checkout.path) }
+
+    /// A model that finds binaries only through `environment`.
+    func model(_ environment: [String: String] = [:]) -> AppModel {
+        AppModel(defaults: defaults, environment: ["PATH": ""].merging(environment) { $1 },
+                 git: fixture.root.appendingPathComponent("git"))
+    }
+
+    /// A model whose `callosum` is the fixture script.
+    func modelWithCallosum(followUp: String = defaultFollowUp) throws -> AppModel {
+        let tool = try callosum(followUp: followUp)
+        return model(["CALLOSUM_BIN": tool.path])
+    }
+
+    @discardableResult
+    func callosum(followUp: String = defaultFollowUp) throws -> URL {
+        try fixture.callosum(followUp: followUp)
+    }
+
+    func followUpArguments() throws -> [String] { try fixture.arguments(of: "followup") }
+
+    var followUpLaunched: Bool {
+        FileManager.default.fileExists(atPath: fixture.root.appendingPathComponent("followup.log.argv").path)
+    }
+
+    func remove() {
+        defaults.removePersistentDomain(forName: suite)
+        fixture.remove()
+    }
+}
+
+private let defaultFollowUp = """
+    echo 'conversation=conv-a run=run-9' >&2
+    echo 'callosum: earlier run run-2 operation op-2 tool=shell effect=unknown; it may have taken effect, verify before retrying' >&2
+    echo 'state=streaming' >&2
+    printf 'Hel'
+    sleep 0.05
+    printf 'lo'
+    : > "$root/sent"
+    echo 'an unparsed line' >&2
+    echo 'run=run-9 outcome=completed partial=false' >&2
+    """
+
+/// Waits until `condition` holds, for at most five seconds.
+@MainActor
+private func eventually(_ condition: () -> Bool) async -> Bool {
+    let deadline = ContinuousClock.now + .seconds(5)
+    while !condition() {
+        if ContinuousClock.now > deadline { return false }
+        try? await Task.sleep(for: .milliseconds(10))
+    }
+    return true
+}
+
+/// Selects the fixture checkout and opens conversation conv-a.
+@MainActor
+private func openConversation(_ model: AppModel, _ harness: Harness) async {
+    await model.selectCheckout(harness.checkout, detail: .conversation("conv-a")).value
+}
+
+@MainActor
+@Suite struct AppModelTests {
+    @Test func selectingACheckoutLoadsItsConversationsInThatDirectory() async throws {
+        let harness = try Harness()
+        defer { harness.remove() }
+        let other = harness.fixture.root.appendingPathComponent("other")
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        try harness.fixture.script("git", """
+            cat <<'EOF'
+            worktree \(harness.fixture.checkout.path)
+            HEAD 1111111111111111111111111111111111111111
+            branch refs/heads/main
+
+            worktree \(other.path)
+            HEAD 2222222222222222222222222222222222222222
+            detached
+
+            EOF
+            """)
+        let model = try harness.modelWithCallosum()
+
+        await model.addProject(harness.fixture.checkout).value
+        #expect(model.checkouts.value?.map(\.path) == [harness.fixture.checkout.path, other.path])
+        #expect(model.checkouts.value?.last?.isDetached == true)
+        #expect(model.selectedCheckout == nil, "two checkouts: the user chooses")
+
+        let second = try #require(model.checkouts.value?.last)
+        await model.selectCheckout(second).value
+        #expect(model.conversations.value?.map(\.id) == ["conv-a"])
+        #expect(try harness.fixture.directory(of: "callosum") == other.path)
+        #expect(try harness.fixture.arguments(of: "callosum") == ["read", "conversations"])
+    }
+
+    @Test func aDirectoryOutsideARepositoryIsItsOwnCheckoutAndIsSelected() async throws {
+        let harness = try Harness()
+        defer { harness.remove() }
+        try harness.fixture.script("git", "echo 'fatal: not a git repository' >&2; exit 128")
+        let model = try harness.modelWithCallosum()
+
+        await model.addProject(harness.fixture.checkout).value
+        #expect(model.selectedCheckout?.path == harness.fixture.checkout.path)
+        #expect(model.conversations.value?.map(\.id) == ["conv-a"])
+        #expect(try harness.fixture.directory(of: "callosum") == harness.fixture.checkout.path)
+    }
+
+    @Test func missingCallosumIsUnavailableUntilItIsSet() async throws {
+        let harness = try Harness()
+        defer { harness.remove() }
+        let model = harness.model()
+
+        await openConversation(model, harness)
+        #expect(model.callosum == nil)
+        #expect(model.conversations == .idle)
+        #expect(model.turns == .idle)
+        #expect(model.review == .loaded(.missing(path: nil)))
+        model.draft = "hello"
+        #expect(!model.canRequestFollowUp)
+        model.requestFollowUp()
+        #expect(model.confirmation == nil)
+
+        let tool = try harness.callosum()
+        await model.setBinaryPath(.callosum, tool.path).value
+        #expect(model.conversations.value?.map(\.id) == ["conv-a"])
+        #expect(model.turns.value?.count == 1)
+    }
+
+    @Test(arguments: [
+        (#"{"version":2,"other_payload":true}"#, "command and desktop app versions differ"),
+        ("not JSON", "did not return valid JSON"),
+    ])
+    func readErrorsShowAnExplanationInsteadOfAnEmptyList(json: String, explanation: String) async throws {
+        let harness = try Harness()
+        defer { harness.remove() }
+        let tool = try harness.fixture.script("callosum", """
+            [ "$1:$2" = read:conversations ] || exit 2
+            cat <<'JSON'
+            \(json)
+            JSON
+            """)
+        let model = harness.model(["CALLOSUM_BIN": tool.path])
+
+        await model.selectCheckout(harness.checkout).value
+
+        guard case .failed(let message) = model.conversations else {
+            Issue.record("Expected conversation loading to fail")
+            return
+        }
+        #expect(message.contains(explanation))
+    }
+
+    @Test func aMissingReviewHelperLeavesConversationsWorking() async throws {
+        let harness = try Harness()
+        defer { harness.remove() }
+        let model = try harness.modelWithCallosum()
+
+        await openConversation(model, harness)
+        #expect(model.resolved[.review] == nil)
+        #expect(model.review == .loaded(.missing(path: nil)))
+        #expect(model.conversations.value?.map(\.id) == ["conv-a"])
+        #expect(model.turns.value?.count == 1)
+    }
+
+    @Test func aChangedFileOffersTheRunsThatChangedItAndAddsThemToActivity() async throws {
+        let harness = try Harness()
+        defer { harness.remove() }
+        try harness.fixture.script("callosum-review", """
+            echo '{"root":"/r","head":"abc","branch":"main","extra":1,"files":[{"path":"a.txt","status":"modified","diff":"+x","truncated":true}]}'
+            """)
+        let model = try harness.modelWithCallosum()
+
+        await model.selectCheckout(harness.checkout).value
+        guard case .loaded(.ready(let snapshot)) = model.review else {
+            Issue.record("expected a review, got \(model.review)")
+            return
+        }
+        #expect(snapshot.files.map(\.path) == ["a.txt"])
+        #expect(try harness.fixture.arguments(of: "callosum-review") == ["--cwd", harness.fixture.checkout.path])
+
+        await model.selectDetail(.file("a.txt")).value
+        #expect(model.selectedFile?.truncated == true)
+        #expect(try harness.fixture.arguments(of: "callosum") == ["read", "changes", "a.txt"])
+        #expect(model.fileRuns.value?.map(\.runID) == ["run-7", "run-6"])
+        #expect(model.activity == ["run-7", "run-6"])
+
+        await model.openRun("run-6").value
+        #expect(model.tab == .activity)
+        #expect(model.detail == .run("run-6"))
+        #expect(try harness.fixture.arguments(of: "callosum") == ["read", "run", "run-6"])
+        #expect(model.run.value?.runID == "run-6")
+        #expect(model.run.value?.status == "incomplete record")
+    }
+
+    @Test func aFollowUpLaunchesOnlyWhenConfirmedAndNeverAddsAToolFlag() async throws {
+        let harness = try Harness()
+        defer { harness.remove() }
+        let model = try harness.modelWithCallosum()
+        await openConversation(model, harness)
+
+        model.draft = "-v hello"
+        model.requestFollowUp()
+        let confirmation = try #require(model.confirmation)
+        #expect(confirmation.conversationID == "conv-a")
+        #expect(confirmation.checkout == harness.fixture.checkout.path)
+        #expect(confirmation.text == "-v hello")
+        #expect(model.followUp == nil)
+        #expect(!harness.followUpLaunched)
+        model.cancelFollowUp()
+        #expect(model.confirmation == nil)
+        #expect(model.draft == "-v hello")
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(!harness.followUpLaunched)
+
+        model.requestFollowUp()
+        await model.confirmFollowUp()?.value
+        #expect(try harness.followUpArguments() == ["resume", "conv-a", "-v hello"])
+        #expect(try harness.fixture.directory(of: "followup") == harness.fixture.checkout.path)
+    }
+
+    @Test func theAnswerAndRunStreamIntoTheModelAndTheConversationIsReloaded() async throws {
+        let harness = try Harness()
+        defer { harness.remove() }
+        let model = try harness.modelWithCallosum()
+        await openConversation(model, harness)
+        #expect(model.turns.value?.count == 1)
+
+        model.draft = "again"
+        model.requestFollowUp()
+        let task = try #require(model.confirmFollowUp())
+        #expect(model.draft.isEmpty)
+        #expect(model.followUp?.isRunning == true)
+        #expect(!model.canRequestFollowUp)
+        await task.value
+
+        let session = try #require(model.followUp)
+        #expect(session.answer == "Hello")
+        #expect(session.runID == "run-9")
+        #expect(session.state == "streaming")
+        #expect(session.exitStatus == 0)
+        #expect(session.lines.map(\.style) == [.progress, .unknownEffect, .progress, .verbatim, .progress])
+        #expect(model.activity == ["run-9"])
+        #expect(model.turns.value?.map(\.runID) == ["run-7", "run-9"])
+        #expect(model.turns.value?.map(\.prompt) == ["first", "again"])
+        #expect(model.turns.value?.map(\.outcome) == ["completed", "cancelled"])
+        #expect(model.turns.value?.map(\.answer) == ["one", "two"])
+        #expect(model.conversations.value?.map(\.id) == ["conv-a", "conv-b"])
+
+        model.dismissFollowUp()
+        #expect(model.followUp == nil)
+    }
+
+    @Test func stopInterruptsTheFollowUp() async throws {
+        let harness = try Harness()
+        defer { harness.remove() }
+        let model = try harness.modelWithCallosum(followUp: """
+            sleep 20 &
+            child=$!
+            trap 'kill $child; echo state=stopping >&2; echo "run=run-5 outcome=cancelled partial=true" >&2; exit 130' INT
+            echo 'conversation=conv-a run=run-5' >&2
+            printf 'partial'
+            wait $child
+            """)
+        await openConversation(model, harness)
+
+        model.draft = "long task"
+        model.requestFollowUp()
+        let task = try #require(model.confirmFollowUp())
+        #expect(await eventually { model.followUp?.answer == "partial" })
+        let start = ContinuousClock.now
+        model.stopFollowUp()
+        await task.value
+
+        #expect(ContinuousClock.now - start < .seconds(5))
+        #expect(model.followUp?.exitStatus == 130)
+        #expect(model.followUp?.stopRequested == true)
+        #expect(model.followUp?.state == "stopping")
+        #expect(model.activity == ["run-5"])
+        #expect(model.draft.isEmpty, "a run was accepted, so the text is in the conversation")
+    }
+
+    @Test func aRefusedFollowUpSurfacesItsStatusAndMessageAndReturnsTheText() async throws {
+        let harness = try Harness()
+        defer { harness.remove() }
+        let model = try harness.modelWithCallosum(followUp: """
+            echo 'callosum: set SOMA_URL before running inference' >&2
+            exit 2
+            """)
+        await openConversation(model, harness)
+
+        model.draft = "go"
+        model.requestFollowUp()
+        await model.confirmFollowUp()?.value
+
+        #expect(model.followUp?.exitStatus == 2)
+        #expect(model.followUp?.messages == ["callosum: set SOMA_URL before running inference"])
+        #expect(model.followUp?.runID == nil)
+        #expect(model.activity.isEmpty)
+        #expect(model.draft == "go")
+        #expect(model.turns.value?.count == 1)
+    }
+
+    @Test func resultsForAnEarlierSelectionAreIgnored() async throws {
+        let harness = try Harness()
+        defer { harness.remove() }
+        let slow = harness.fixture.root.appendingPathComponent("slow")
+        try FileManager.default.createDirectory(at: slow, withIntermediateDirectories: true)
+        let tool = try harness.fixture.script("callosum", #"""
+            case "$1:$2" in
+              read:conversations)
+                if [ "$(pwd -P)" = '\#(slow.path)' ]; then
+                  sleep 1
+                  echo '{"version":1,"conversations":[{"id":"conv-slow","updated":"2026-12-20T10:00:00Z","state":"completed"}]}'
+                else
+                  echo '{"version":1,"conversations":[{"id":"conv-fast","updated":"2026-12-20T10:00:00Z","state":"completed"}]}'
+                fi ;;
+              read:conversation)
+                sleep 1
+                echo '{"version":1,"id":"conv-slow","turns":[{"run_id":"run-slow","prompt":"slow","answer":"slow","outcome":"completed","steering":[]}]}' ;;
+              *) exit 2 ;;
+            esac
+            """#)
+        let model = harness.model(["CALLOSUM_BIN": tool.path])
+
+        let first = model.selectCheckout(Checkout(path: slow.path), detail: .conversation("conv-slow"))
+        let second = model.selectCheckout(harness.checkout)
+        await second.value
+        await first.value
+
+        #expect(model.selectedCheckout?.path == harness.fixture.checkout.path)
+        #expect(model.conversations.value?.map(\.id) == ["conv-fast"])
+        #expect(model.detail == nil)
+        #expect(model.turns == .idle)
+    }
+
+    @Test func onlyChosenPathsArePersisted() async throws {
+        let harness = try Harness()
+        defer { harness.remove() }
+        try harness.fixture.script("git", "exit 128")
+        let tool = try harness.callosum()
+        let model = harness.model()
+        model.setBinaryPath(.callosum, tool.path)
+        #expect(model.callosum == tool)
+
+        await model.addProject(harness.fixture.checkout).value
+        await model.selectDetail(.conversation("conv-a")).value
+        model.draft = "a private prompt"
+        model.requestFollowUp()
+        await model.confirmFollowUp()?.value
+        #expect(model.followUp?.exitStatus == 0)
+        model.addRun("run-1")
+
+        let stored = try #require(harness.defaults.persistentDomain(forName: harness.suite))
+        #expect(Set(stored.keys) == ["projects", "binary.callosum"])
+        #expect(stored["projects"] as? [String] == [harness.fixture.checkout.path])
+        #expect(stored["binary.callosum"] as? String == tool.path)
+
+        let restored = harness.model()
+        #expect(restored.projects == [harness.fixture.checkout.path])
+        #expect(restored.binaryPaths == [.callosum: tool.path])
+        #expect(restored.callosum == tool)
+        #expect(restored.activity.isEmpty)
+
+        restored.removeProject(harness.fixture.checkout.path)
+        restored.setBinaryPath(.callosum, "  ")
+        #expect(harness.defaults.persistentDomain(forName: harness.suite)?["binary.callosum"] == nil)
+        #expect(harness.defaults.stringArray(forKey: "projects") == [])
+    }
+
+    @Test func missingTokenCountsAreNotZero() {
+        #expect(formatTokens(nil) == "\u{2014}")
+        #expect(formatTokens(0) == "0")
+    }
+}

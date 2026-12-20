@@ -1,0 +1,91 @@
+import Foundation
+
+/// A saved conversation in the checkout.
+public struct ConversationSummary: Sendable, Equatable, Decodable, Identifiable {
+    public let id: String
+    public let state: String
+    public let updated: Date
+}
+
+/// One turn, with the original prompt, steering messages and answer.
+public struct Turn: Sendable, Equatable, Decodable {
+    public struct Steering: Sendable, Equatable, Decodable {
+        public let state: String
+        public let content: String
+    }
+
+    public let runID: String
+    public let prompt: String
+    public let steering: [Steering]
+    public let outcome: String
+    public let answer: String
+
+    private enum CodingKeys: String, CodingKey {
+        case runID = "run_id"
+        case prompt
+        case steering
+        case outcome
+        case answer
+    }
+}
+
+struct ConversationsView: Decodable { let conversations: [ConversationSummary] }
+struct ConversationView: Decodable {
+    let id: String
+    let turns: [Turn]
+}
+struct RunView: Decodable { let run: RunRecord }
+struct ChangesView: Decodable { let changes: [PathChange] }
+
+/// The command succeeded but its `read` response could not be used.
+public enum ReadError: Error, Sendable, Equatable, LocalizedError {
+    case unsupportedVersion(Int)
+    case malformedJSON
+    case truncatedOutput
+
+    public var errorDescription: String? {
+        switch self {
+        case .unsupportedVersion(let version):
+            "The callosum command and desktop app versions differ: the command uses read format version \(version), but the app supports version \(ReadJSON.version). Use matching versions."
+        case .malformedJSON:
+            "callosum read did not return valid JSON in the expected format."
+        case .truncatedOutput:
+            "The callosum read response was too large to load."
+        }
+    }
+}
+
+enum ReadJSON {
+    static let version = 1
+    private struct Header: Decodable { let version: Int }
+
+    static func decode<View: Decodable>(_ type: View.Type, from output: ProcessOutput) throws -> View {
+        guard !output.stdoutTruncated else { throw ReadError.truncatedOutput }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .custom { decoder in
+            let field = try decoder.singleValueContainer()
+            let text = try field.decode(String.self)
+            guard let date = timestamp(text) else {
+                throw DecodingError.dataCorruptedError(in: field, debugDescription: "Expected a UTC RFC 3339 timestamp")
+            }
+            return date
+        }
+        // Check the version before decoding fields that a newer schema may change.
+        guard let header = try? decoder.decode(Header.self, from: output.stdout) else { throw ReadError.malformedJSON }
+        guard header.version == version else { throw ReadError.unsupportedVersion(header.version) }
+        do {
+            return try decoder.decode(type, from: output.stdout)
+        } catch {
+            throw ReadError.malformedJSON
+        }
+    }
+
+    private static func timestamp(_ text: String) -> Date? {
+        // Go emits UTC with zero to nine fractional digits. Parse the fraction
+        // separately so Foundation never has to interpret nanosecond text.
+        guard let match = text.wholeMatch(of: /([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(?:\.([0-9]{1,9}))?Z/),
+              let whole = try? Date(String(match.1) + "Z", strategy: .iso8601) else { return nil }
+        guard let digits = match.2, let fraction = Double("0." + digits) else { return whole }
+        return whole.addingTimeInterval(fraction)
+    }
+}

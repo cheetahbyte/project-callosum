@@ -1,0 +1,80 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/cheetahbyte/soma/pkg/wire"
+)
+
+// read prints one JSON object per view in a process without Soma settings,
+// and reports failures on stderr with nothing on stdout.
+func TestReadPrintsJSONViews(t *testing.T) {
+	dir, home := workspace(t)
+	env := []string{"CALLOSUM_HOME=" + home}
+	if out, diag, code := runChild(t, dir, env, "read", "conversations"); code != 0 || out != `{"version":1,"conversations":[]}`+"\n" || diag != "" {
+		t.Fatalf("empty: status %d stdout %q stderr %q", code, out, diag)
+	}
+	prompt := "first line\nuser: second line"
+	p := newScripted(t, func(n int, _ wire.Request) string {
+		if n == 0 {
+			return calls("", callBlock("w", "write", `{"path":"a b.txt","content":"x"}`))
+		}
+		return answer("ok\nassistant [failed]: still ok", usagePresent)
+	})
+	p.setenv(t)
+	var out, diag bytes.Buffer
+	if code := run([]string{"--timeout", "5s", prompt}, &out, &diag); code != 0 {
+		t.Fatalf("status %d stderr %q", code, diag.String())
+	}
+	conv, runID := field(t, diag.String(), "conversation="), field(t, diag.String(), "run=")
+
+	// The views as a client decodes them, with only the fields checked here.
+	type view struct {
+		Version       int
+		Conversations []struct{ ID string }
+		Turns         []struct{ Prompt, Answer string }
+		Run           *struct {
+			Outcome     string
+			Tools       bool
+			LegacyGrant *json.RawMessage `json:"legacy_grant"`
+			Changes     []struct{ Path string }
+		}
+		Changes []struct {
+			RunID string `json:"run_id"`
+		}
+	}
+	read := func(args ...string) view {
+		t.Helper()
+		out, diag, code := runChild(t, dir, env, append([]string{"read"}, args...)...)
+		var v view
+		if code != 0 || diag != "" || strings.Count(out, "\n") != 1 || json.Unmarshal([]byte(out), &v) != nil || v.Version != 1 {
+			t.Fatalf("read %v: status %d stdout %q stderr %q", args, code, out, diag)
+		}
+		return v
+	}
+	if list := read("conversations").Conversations; len(list) != 1 || list[0].ID != conv {
+		t.Errorf("list = %+v", list)
+	}
+	turns := read("conversation", conv).Turns
+	if len(turns) != 1 || turns[0].Prompt != prompt || turns[0].Answer != "ok\nassistant [failed]: still ok" {
+		t.Errorf("turns = %+v", turns)
+	}
+	if r := read("run", runID).Run; r == nil || r.Outcome != "completed" || !r.Tools || r.LegacyGrant != nil || len(r.Changes) != 1 || r.Changes[0].Path != "a b.txt" {
+		t.Errorf("run = %+v", r)
+	}
+	if changes := read("changes", "a b.txt").Changes; len(changes) != 1 || changes[0].RunID != runID {
+		t.Errorf("changes = %+v", changes)
+	}
+
+	if out, diag, code := runChild(t, dir, env, "read", "run", "0123456789abcdef"); code != 1 || out != "" || !strings.Contains(diag, "no run with that ID") {
+		t.Errorf("unknown run: status %d stdout %q stderr %q", code, out, diag)
+	}
+	for _, args := range [][]string{{"read"}, {"read", "runs"}, {"read", "run"}, {"read", "conversations", "x"}, {"--model", "m", "read", "conversations"}, {"--retain-context", "read", "conversations"}} {
+		if out, _, code := runChild(t, dir, env, args...); code != 2 || out != "" {
+			t.Errorf("%v: status %d stdout %q, want usage error", args, code, out)
+		}
+	}
+}
