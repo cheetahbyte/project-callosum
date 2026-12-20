@@ -61,9 +61,9 @@ func TestPrecedenceIsCLIThenEnvironmentThenProjectThenUserThenDefault(t *testing
 		{name: "environment over project", user: userFile, project: projectFile, env: env,
 			wantModel: config.Setting{Value: "env-model", Source: config.SourceEnv}, wantEffort: config.Setting{Value: "high", Source: config.SourceEnv}},
 		{name: "command line over environment", user: userFile, project: projectFile, env: env, model: "cli-model", effort: "xhigh",
-			wantModel: config.Setting{Value: "cli-model", Source: config.SourceCLI}, wantEffort: config.Setting{Value: "xhigh", Source: config.SourceCLI}},
+			wantModel: config.Setting{Value: "cli-model", Source: config.SourceRequest}, wantEffort: config.Setting{Value: "xhigh", Source: config.SourceRequest}},
 		{name: "settings resolve independently", user: userFile, project: "effort = \"off\"\n", model: "cli-model",
-			wantModel: config.Setting{Value: "cli-model", Source: config.SourceCLI}, wantEffort: config.Setting{Value: "off", Source: config.SourceProject}},
+			wantModel: config.Setting{Value: "cli-model", Source: config.SourceRequest}, wantEffort: config.Setting{Value: "off", Source: config.SourceProject}},
 		{name: "an explicit default effort hides lower layers", user: userFile, project: "effort = \"default\"\n",
 			wantModel: config.Setting{Value: "user-model", Source: config.SourceUser}, wantEffort: config.Setting{Value: "default", Source: config.SourceProject}},
 	} {
@@ -243,14 +243,15 @@ func TestASavedConversationKeepsItsModel(t *testing.T) {
 		{name: "project file default yields", model: "other", source: config.SourceProject, want: config.Setting{Value: "saved", Source: config.SourceConversation}},
 		{name: "project file default yields on handoff", model: "other", source: config.SourceProject, handoff: true,
 			want: config.Setting{Value: "saved", Source: config.SourceConversation}},
-		{name: "same model from the environment", model: "saved", source: config.SourceEnv, want: config.Setting{Value: "saved", Source: config.SourceEnv}},
-		{name: "same model from the command line on handoff", model: "saved", source: config.SourceCLI, handoff: true, allow: true,
-			want: config.Setting{Value: "saved", Source: config.SourceCLI}},
-		{name: "another model from the environment", model: "other", source: config.SourceEnv, refused: true, refusedBy: "SOMA_MODEL"},
-		{name: "another model from the command line", model: "other", source: config.SourceCLI, refused: true, refusedBy: "--model"},
-		{name: "another model from the environment on handoff", model: "other", source: config.SourceEnv, handoff: true, refused: true, refusedBy: "SOMA_MODEL"},
-		{name: "another model from the command line on handoff switches", model: "other", source: config.SourceCLI, handoff: true,
-			want: config.Setting{Value: "other", Source: config.SourceCLI}, from: "saved", allow: true},
+		{name: "same model from the environment", model: "saved", source: config.SourceEnv, want: config.Setting{Value: "saved", Source: config.SourceConversation}},
+		{name: "environment default yields", model: "other", source: config.SourceEnv, want: config.Setting{Value: "saved", Source: config.SourceConversation}},
+		{name: "environment default yields on handoff", model: "other", source: config.SourceEnv, handoff: true,
+			want: config.Setting{Value: "saved", Source: config.SourceConversation}},
+		{name: "same model from the command line on handoff", model: "saved", source: config.SourceRequest, handoff: true, allow: true,
+			want: config.Setting{Value: "saved", Source: config.SourceRequest}},
+		{name: "another model from the command line", model: "other", source: config.SourceRequest, refused: true, refusedBy: "requested"},
+		{name: "another model from the command line on handoff switches", model: "other", source: config.SourceRequest, handoff: true,
+			want: config.Setting{Value: "other", Source: config.SourceRequest}, from: "saved", allow: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := effective(tc.model, tc.source).KeepModel("saved", tc.handoff)
@@ -337,5 +338,32 @@ func TestNamesWithControlCharactersAreRefusedByLayer(t *testing.T) {
 		if _, err := config.Load(l.input(map[string]string{key: "bad\x07private"})); err == nil || !strings.Contains(err.Error(), key) || strings.Contains(err.Error(), "private") {
 			t.Errorf("%s: %v", key, err)
 		}
+	}
+}
+
+func TestTheRequestSuppliesTheTargetOverEveryOtherLayer(t *testing.T) {
+	l := newLayout(t)
+	l.user(t, "endpoint = \"https://user.example\"\nupstream = \"user-up\"\n")
+	in := l.input(map[string]string{"SOMA_URL": "https://env.example", "SOMA_UPSTREAM": "env-up"})
+	in.Endpoint, in.Upstream, in.TokenSet = "https://request.example", "request-up", true
+	got, err := config.Load(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := config.Setting{Value: "https://request.example", Source: config.SourceRequest}
+	if got.Endpoint != want || got.Upstream != (config.Setting{Value: "request-up", Source: config.SourceRequest}) || !got.TokenSet {
+		t.Errorf("got endpoint %+v upstream %+v token %t", got.Endpoint, got.Upstream, got.TokenSet)
+	}
+}
+
+func TestWithoutAWorkspaceThereIsNoProjectFile(t *testing.T) {
+	l := newLayout(t)
+	t.Chdir(l.workspace)
+	l.project(t, "model = \"project-model\"\n")
+	in := l.input(nil)
+	in.Workspace = ""
+	got, err := config.Load(in)
+	if err != nil || got.Project.Status != config.StatusUnavailable || got.Model.Value != "" {
+		t.Fatalf("got %+v model %+v, %v", got.Project, got.Model, err)
 	}
 }

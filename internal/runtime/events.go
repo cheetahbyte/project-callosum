@@ -16,6 +16,13 @@ const (
 	EventProgress EventKind = "progress"
 	// EventGuidance reports whether project guidance was loaded (Guidance).
 	EventGuidance EventKind = "guidance"
+	// EventSettings reports the model configuration of the run with the
+	// source of each setting (Settings), once the run can start and before
+	// it is accepted.
+	EventSettings EventKind = "settings"
+	// EventSkill reports a skill activated for this run (Skill), without
+	// its text.
+	EventSkill EventKind = "skill"
 	// EventRecovered reports a dead earlier run recorded as interrupted or
 	// stopped (Recovery). Nothing is ever resumed.
 	EventRecovered EventKind = "recovered"
@@ -61,6 +68,8 @@ type Event struct {
 
 	Progress  inference.Event
 	Guidance  *Guidance
+	Settings  *Settings
+	Skill     *ActiveSkill
 	Recovery  *Recovery
 	Reason    string
 	Accepted  *Accepted
@@ -86,9 +95,12 @@ type Guidance struct {
 type Accepted struct {
 	ConversationID string
 	RunID          string
-	// HandoffOf and RecordBytes are set for a handoff.
-	HandoffOf   string
-	RecordBytes int
+	// HandoffOf and RecordBytes are set for a handoff. SwitchedFrom is the
+	// source's model when the request named another one for the new
+	// conversation.
+	HandoffOf    string
+	RecordBytes  int
+	SwitchedFrom string
 	// SideOf and SideKind are set for a side run of a live run.
 	SideOf   string
 	SideKind string

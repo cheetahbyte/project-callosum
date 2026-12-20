@@ -1,8 +1,10 @@
 // Package config resolves the settings of an invocation: the Soma endpoint,
 // upstream, model and reasoning effort, each with the layer that set it.
 //
-// Precedence, highest first: command line, environment, project file, user
-// file, built-in default.
+// Precedence, highest first: the request (a flag, a session command or an
+// embedding caller's choice), environment, project file, user file,
+// built-in default. Environment values are defaults like the files: only a
+// model the request names is held against a saved conversation.
 //
 //	eff, err := config.Load(config.Input{
 //		Workspace: cwd, Home: home, Getenv: os.Getenv, Model: flagModel, Effort: flagEffort,
@@ -35,6 +37,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"unicode"
 
 	"github.com/BurntSushi/toml"
@@ -48,7 +51,7 @@ type Source string
 // Sources, highest precedence first. SourceConversation is never returned by
 // Load: a caller uses it for a model taken from a saved conversation.
 const (
-	SourceCLI          Source = "cli"
+	SourceRequest      Source = "request"
 	SourceEnv          Source = "env"
 	SourceProject      Source = "project"
 	SourceUser         Source = "user"
@@ -87,7 +90,7 @@ type Setting struct {
 const (
 	StatusLoaded      = "loaded"
 	StatusAbsent      = "absent"
-	StatusUnavailable = "unavailable" // no user home directory is known
+	StatusUnavailable = "unavailable" // no home directory or workspace is known
 )
 
 // File is a configuration file Load looked for.
@@ -118,8 +121,10 @@ type Input struct {
 	Home string
 	// Getenv reads the environment; a blank value is unset.
 	Getenv func(string) string
-	// Model and Effort are the command-line choices, or "".
-	Model, Effort string
+	// Endpoint, Upstream, Model and Effort are the request's own choices,
+	// or "". TokenSet says the request brought a token.
+	Endpoint, Upstream, Model, Effort string
+	TokenSet                          bool
 }
 
 // FileError reports a configuration file that was refused.
@@ -142,11 +147,19 @@ func Load(in Input) (Effective, error) {
 			return eff, err
 		}
 	}
-	eff.Project.Path = filepath.Join(in.Workspace, ".callosum", "config.toml")
-	if project, eff.Project.Status, err = readFile(eff.Project.Path, projectKeys, "a project file can set only model and effort"); err != nil {
-		return eff, err
+	eff.Project.Status = StatusUnavailable
+	if in.Workspace != "" {
+		eff.Project.Path = filepath.Join(in.Workspace, ".callosum", "config.toml")
+		if project, eff.Project.Status, err = readFile(eff.Project.Path, projectKeys, "a project file can set only model and effort"); err != nil {
+			return eff, err
+		}
 	}
-	env := func(key string) string { return strings.TrimSpace(in.Getenv(key)) }
+	env := func(key string) string {
+		if in.Getenv == nil {
+			return ""
+		}
+		return strings.TrimSpace(in.Getenv(key))
+	}
 	if v := env(EnvEffort); v != "" && !validEffort(v) {
 		return eff, fmt.Errorf("%s must be one of %s", EnvEffort, effortNames())
 	}
@@ -154,19 +167,19 @@ func Load(in Input) (Effective, error) {
 		return eff, fmt.Errorf("--effort must be one of %s", effortNames())
 	}
 	for _, name := range []struct{ value, what string }{
-		{in.Model, "--model"}, {env(EnvModel), EnvModel}, {env(EnvUpstream), EnvUpstream},
+		{in.Model, "--model"}, {in.Upstream, "the requested upstream"}, {env(EnvModel), EnvModel}, {env(EnvUpstream), EnvUpstream},
 	} {
 		if strings.IndexFunc(name.value, unicode.IsControl) >= 0 {
 			return eff, fmt.Errorf("%s must not contain control characters", name.what)
 		}
 	}
-	eff.Endpoint = first(Setting{}, Setting{env(EnvEndpoint), SourceEnv}, Setting{user["endpoint"], SourceUser})
-	eff.Upstream = first(Setting{}, Setting{env(EnvUpstream), SourceEnv}, Setting{user["upstream"], SourceUser})
-	eff.Model = first(Setting{}, Setting{in.Model, SourceCLI}, Setting{env(EnvModel), SourceEnv},
+	eff.Endpoint = first(Setting{}, Setting{in.Endpoint, SourceRequest}, Setting{env(EnvEndpoint), SourceEnv}, Setting{user["endpoint"], SourceUser})
+	eff.Upstream = first(Setting{}, Setting{in.Upstream, SourceRequest}, Setting{env(EnvUpstream), SourceEnv}, Setting{user["upstream"], SourceUser})
+	eff.Model = first(Setting{}, Setting{in.Model, SourceRequest}, Setting{env(EnvModel), SourceEnv},
 		Setting{project["model"], SourceProject}, Setting{user["model"], SourceUser})
-	eff.Effort = first(Setting{Value: EffortDefault}, Setting{in.Effort, SourceCLI}, Setting{env(EnvEffort), SourceEnv},
+	eff.Effort = first(Setting{Value: EffortDefault}, Setting{in.Effort, SourceRequest}, Setting{env(EnvEffort), SourceEnv},
 		Setting{project["effort"], SourceProject}, Setting{user["effort"], SourceUser})
-	eff.TokenSet = env(EnvToken) != ""
+	eff.TokenSet = in.TokenSet || env(EnvToken) != ""
 	return eff, nil
 }
 
@@ -199,7 +212,8 @@ func readFile(path string, allowed []string, rule string) (map[string]string, st
 	}
 	// A symlink could point the parser, and its error text, at any file.
 	info, err := os.Lstat(path)
-	if errors.Is(err, fs.ErrNotExist) {
+	// Below something that is not a directory there is no file either.
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
 		return nil, StatusAbsent, nil
 	}
 	if err != nil {
@@ -259,25 +273,20 @@ func printable(key string) string {
 type Kept struct {
 	Effective
 	// SwitchModel says that a handoff may start its new conversation on
-	// the configured model: the command line named it.
+	// the configured model: the request named it.
 	SwitchModel bool
 	// SwitchedFrom is the saved model a handoff leaves, or "".
 	SwitchedFrom string
 }
 
-// ModelMismatchError refuses a run on a saved conversation whose chosen
+// ModelMismatchError refuses a run on a saved conversation whose requested
 // model differs from the conversation's.
 type ModelMismatchError struct {
 	Saved, Chosen string
-	Source        Source
 }
 
 func (e *ModelMismatchError) Error() string {
-	by := "--model"
-	if e.Source == SourceEnv {
-		by = EnvModel
-	}
-	return fmt.Sprintf("the conversation was started with a different endpoint, upstream or model, and keeps them: it is bound to model %q and %s selects %q", e.Saved, by, e.Chosen)
+	return fmt.Sprintf("the conversation keeps its endpoint, upstream and model: it is bound to model %q and the requested model is %q", e.Saved, e.Chosen)
 }
 
 // KeepModel applies the rule that a saved conversation keeps its model, so
@@ -285,26 +294,25 @@ func (e *ModelMismatchError) Error() string {
 // the model of the conversation a run continues, asks during or, with
 // handoff, hands off.
 //
-// A model that only a configuration file or nothing chose yields to saved
-// (SourceConversation): file defaults pick models for new conversations.
-// A model from the command line or the environment must equal saved, or
-// the run is refused with a *ModelMismatchError. The one exception is a
-// handoff whose model the command line names: its new conversation starts
-// on that model, reported in SwitchedFrom.
+// A model that the environment, a configuration file or nothing chose
+// yields to saved (SourceConversation): those are defaults, which pick
+// models for new conversations. A model the request names must equal
+// saved, or the run is refused with a *ModelMismatchError. The one
+// exception is a handoff: its new conversation starts on the requested
+// model, reported in SwitchedFrom.
 func (e Effective) KeepModel(saved string, handoff bool) (Kept, error) {
 	k := Kept{Effective: e}
-	switch e.Model.Source {
-	case SourceCLI, SourceEnv:
-		k.SwitchModel = handoff && e.Model.Source == SourceCLI
-		switch {
-		case e.Model.Value == saved:
-		case k.SwitchModel:
-			k.SwitchedFrom = saved
-		default:
-			return k, &ModelMismatchError{Saved: saved, Chosen: e.Model.Value, Source: e.Model.Source}
-		}
-	case SourceProject, SourceUser, SourceDefault, SourceConversation:
+	if e.Model.Source != SourceRequest {
 		k.Model = Setting{Value: saved, Source: SourceConversation}
+		return k, nil
+	}
+	k.SwitchModel = handoff
+	switch {
+	case e.Model.Value == saved:
+	case handoff:
+		k.SwitchedFrom = saved
+	default:
+		return k, &ModelMismatchError{Saved: saved, Chosen: e.Model.Value}
 	}
 	return k, nil
 }
