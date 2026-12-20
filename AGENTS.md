@@ -1,5 +1,8 @@
 # Project Callosum
 
+- Track remaining work in [GitHub Issues](https://github.com/cheetahbyte/project-callosum/issues). Before starting, look for an existing issue and check its dependencies and active branches. Keep the roadmap for milestones, not task status.
+- Reference the issue in commits or PRs. At handoff, report the branch, verified behavior and blockers. A worktree commit is not done: close only after integration into `main` and verification against the acceptance criteria. Propose newly discovered gaps for tracking; ask before publishing or changing issues unless already authorized.
+
 - Backend behavior belongs in the headless Go runtime, never exclusively in a client. Require a direct, non-CLI test before merging. See [runtime ownership](docs/engineering.md#runtime-ownership).
 - For a new capability, follow [the specification workflow](docs/specs/README.md). Check [the roadmap](docs/roadmap.md) for scope.
 - Before changing behavior, check the relevant section of [README.md](README.md) and its linked decisions. Use [GLOSSARY.md](GLOSSARY.md) when naming domain concepts.
