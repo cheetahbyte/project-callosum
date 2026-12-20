@@ -1,0 +1,51 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+
+	"github.com/cheetahbyte/project-callosum/internal/runtime"
+)
+
+// readJSON writes one client read view of saved work as a JSON object
+// and a newline, for a program such as the desktop app (args: conversations,
+// conversation ID, run RUN_ID or changes PATH). It reads the store only. A
+// failure writes nothing to out and is reported on errOut as for resume
+// and history.
+func readJSON(rt *runtime.Runtime, args []string, out, errOut io.Writer) int {
+	ctx, cancel := context.WithTimeout(context.Background(), inspectTimeout)
+	defer cancel()
+	var view any
+	var err error
+	switch args[0] {
+	case "conversations":
+		view, err = rt.ReadConversations(ctx)
+	case "conversation":
+		view, err = rt.ReadConversation(ctx, args[1])
+	case "run":
+		view, err = rt.ReadRun(ctx, args[1])
+	case "changes":
+		view, err = rt.ReadChanges(ctx, args[1])
+	}
+	if err == nil {
+		var data []byte
+		if data, err = json.Marshal(view); err == nil {
+			if _, werr := out.Write(append(data, '\n')); werr != nil {
+				err = errWrite
+			}
+		}
+	}
+	return shown(err, errOut)
+}
+
+// validRead reports whether args (after read) name a read view.
+func validRead(args []string) bool {
+	switch {
+	case len(args) == 1:
+		return args[0] == "conversations"
+	case len(args) == 2:
+		return args[0] == "conversation" || args[0] == "run" || args[0] == "changes"
+	}
+	return false
+}

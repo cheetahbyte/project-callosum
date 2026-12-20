@@ -80,6 +80,8 @@ Without `--ephemeral`, a run also saves a work history: model requests with repo
 ./callosum history --path README.md
 ```
 
+Programs such as the [desktop app](apps/desktop/README.md) read the same saved work as one JSON object with a `version` field: `callosum read conversations`, `read conversation ID` (full turns, newlines intact), `read run RUN_ID` or `read changes PATH`. A failure prints to stderr only and exits non-zero. See [the ADE spec](docs/specs/0022-ade.md).
+
 Before accepting a durable prompt, Callosum reports newly recovered runs as `interrupted` or `stopped` (if cancellation was accepted). An operation with `effect=unknown` may have taken effect; verify before retrying. Recovery never reruns, retries or resumes anything.
 
 While a durable run is working, ask its agent an unrelated text-only question from another terminal in the same workspace, with the same Soma settings:

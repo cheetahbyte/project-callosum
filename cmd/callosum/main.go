@@ -25,6 +25,7 @@ const usage = `Usage: callosum [--interactive] [LIMIT FLAGS] [--timeout 30m] [--
        callosum [--max-context-bytes N] resume --context ID
        callosum history RUN_ID
        callosum history --path PATH
+       callosum read conversations | conversation ID | run RUN_ID | changes PATH
        callosum [--model M] [--effort E] config
        callosum skills
        callosum --ephemeral [LIMIT FLAGS] [--timeout 30m] [--] "prompt"
@@ -106,6 +107,9 @@ stopped. Recovery never runs, retries or resumes anything: an operation
 whose effect is unknown may have taken effect and is never retried.
 resume lists conversations or shows one; history shows a saved run, or the
 runs that changed a file in this directory. Neither contacts the model.
+read prints the same saved work as one JSON object with a version field,
+for programs: conversations, one conversation with its full turns, one run,
+or the changes of a file. It contacts no model and needs no settings.
 ask answers a question during a live run from this workspace, as a
 separate text-only run without tools, with only the question as context;
 the live run neither waits nor sees it.
@@ -151,7 +155,7 @@ func main() { os.Exit(start(os.Args[1:], os.Stdin, os.Stdout, os.Stderr)) }
 // command is a parsed command line. The runtime validates and runs what
 // it asks for; this package only translates it.
 type command struct {
-	sub        string   // "resume", "history", "ask", "steer", "handoff" or empty for a prompt
+	sub        string   // "resume", "history", "read", "ask", "steer", "handoff" or empty for a prompt
 	args       []string // positional arguments, including sub
 	ephemeral  bool
 	timeout    time.Duration
@@ -237,7 +241,7 @@ func subcommand(name string, ephemeral, prompt bool) string {
 		return ""
 	}
 	switch name {
-	case "resume", "history", "ask", "steer", "config", "skills":
+	case "resume", "history", "read", "ask", "steer", "config", "skills":
 		return name
 	}
 	return ""
@@ -291,6 +295,8 @@ func run(args []string, out, errOut io.Writer) int {
 		return showSkills(rt, out, errOut)
 	case c.sub == "history":
 		return showWork(rt, c.args[1:], out, errOut)
+	case c.sub == "read":
+		return readJSON(rt, c.args[1:], out, errOut)
 	case c.sub == "resume" && len(c.args) == 3 && c.args[1] == "--context":
 		return contextView(rt, c.args[2], c.maxContext, out, errOut)
 	case c.sub == "resume" && len(c.args) < 3:
@@ -432,6 +438,8 @@ func validArguments(args []string, sub string) bool {
 		ok = len(args) == 2 && args[1] != "--path" || len(args) == 3 && args[1] == "--path"
 	case "ask", "steer":
 		ok = len(args) == 3
+	case "read":
+		ok = validRead(args[1:])
 	case "config", "skills":
 		ok = len(args) == 1
 	default:
