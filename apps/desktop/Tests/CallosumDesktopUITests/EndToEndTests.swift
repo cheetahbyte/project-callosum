@@ -100,8 +100,11 @@ struct EndToEndTests {
         #expect(turns.map(\.answer) == [p.answer])
         let firstRun = try #require(turns.first?.runID)
         #expect(saved.first?.runID == firstRun)
+        #expect(model.title(of: p.conversation) == p.prompt.split(separator: "\n").first.map(String.init))
 
-        // A changed file leads to the run and conversation responsible.
+        // A changed file leads to the run and conversation responsible, and
+        // back to the conversation with its unsent draft.
+        model.draft = "unsent"
         await model.selectDetail(.file(p.changedPath)).value
         let changes = try #require(model.fileRuns.value)
         #expect(changes.map(\.runID) == [firstRun])
@@ -113,6 +116,11 @@ struct EndToEndTests {
         #expect(run.tools)
         #expect(run.legacyGrant == nil)
         #expect(run.changes.map(\.path) == [p.changedPath])
+        await model.returnToConversation().value
+        #expect(model.detail == .conversation(p.conversation))
+        #expect(model.draft == "unsent")
+        #expect(model.turns.value?.map(\.prompt) == [p.prompt])
+        model.draft = ""
 
         // A follow-up is launched only after confirmation, in the worktree.
         await model.openConversation(p.conversation).value

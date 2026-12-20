@@ -48,7 +48,17 @@ struct Fixture {
     func callosum(followUp: String, start: String = "exit 2", empty: Bool = false) throws -> URL {
         try script("callosum", #"""
             root='\#(root.path)'
+            # Records this invocation as NAME.log.* without sharing a file with
+            # concurrent invocations, which overwrite callosum.log.*.
+            record() {
+              name=$1; shift
+              pwd -P > "$root/$name.log.cwd.$$" && mv "$root/$name.log.cwd.$$" "$root/$name.log.cwd"
+              : > "$root/$name.log.argv.$$"
+              for arg in "$@"; do printf '%s\000' "$arg" >> "$root/$name.log.argv.$$"; done
+              mv "$root/$name.log.argv.$$" "$root/$name.log.argv"
+            }
             if [ "$1" = read ] && [ "$2" = conversations ] && [ $# -eq 2 ]; then
+              record conversations "$@"
               if [ -f "$root/started" ] && [ "$(pwd -P)" = "$(cat "$root/started")" ]; then
                 printf '%s\n' '{"version":1,"conversations":[{"id":"conv-new","state":"completed","updated":"2026-12-20T13:00:00Z"}]}'
                 exit 0
@@ -95,12 +105,10 @@ struct Fixture {
             }}
             JSON
             elif [ "$1" = resume ] && [ "$2" = conv-a ] && [ $# -eq 3 ]; then
-              cp "$root/callosum.log.argv" "$root/followup.log.argv"
-              pwd -P > "$root/followup.log.cwd"
+              record followup "$@"
               \#(followUp)
             elif [ "$1" = -- ] && [ $# -eq 2 ]; then
-              cp "$root/callosum.log.argv" "$root/start.log.argv"
-              pwd -P > "$root/start.log.cwd"
+              record start "$@"
               echo x >> "$root/start.count"
               \#(start)
             else

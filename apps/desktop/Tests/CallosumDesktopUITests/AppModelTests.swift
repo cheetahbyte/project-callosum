@@ -127,7 +127,8 @@ private func openConversation(_ model: AppModel, _ harness: Harness) async {
         let second = try #require(model.checkouts.value?.last)
         await model.selectCheckout(second).value
         #expect(model.conversations.value?.map(\.id) == ["conv-a"])
-        #expect(try harness.fixture.directory(of: "callosum") == other.path)
+        #expect(try harness.fixture.directory(of: "conversations") == other.path)
+        #expect(try harness.fixture.arguments(of: "conversations") == ["read", "conversations"])
     }
 
     @Test func aDirectoryOutsideARepositoryIsItsOwnCheckoutAndIsSelected() async throws {
@@ -222,7 +223,7 @@ private func openConversation(_ model: AppModel, _ harness: Harness) async {
         #expect(model.activity == ["run-7", "run-6"])
 
         await model.openRun("run-6").value
-        #expect(model.tab == .activity)
+        #expect(model.inspectorTab == .activity)
         #expect(model.detail == .run("run-6"))
         #expect(try harness.fixture.arguments(of: "callosum") == ["read", "run", "run-6"])
         #expect(model.run.value?.runID == "run-6")
@@ -402,7 +403,6 @@ private func openConversation(_ model: AppModel, _ harness: Harness) async {
 
         await model.newConversation().value
         #expect(model.detail == .newConversation)
-        #expect(model.tab == .conversations)
         #expect(!model.canRequestFollowUp)
         model.draft = "resume"
         model.requestFollowUp()
