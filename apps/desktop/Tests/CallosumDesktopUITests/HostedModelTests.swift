@@ -364,6 +364,37 @@ private func send(_ model: AppModel, _ text: String) -> Task<Void, Never>? {
         #expect(model.hostedRuns.count == 1)
     }
 
+    @Test func aListFailureAfterStatusIsShownAndClearedByTheNextListing() async throws {
+        let harness = try HostedHarness()
+        defer { harness.remove() }
+        try harness.fixture.write("internal", to: "list.mode")
+        try harness.fixture.write(#"[{"run_id":"run-x","conversation_id":"conv-a","cursor":0,"status":"active"}]"#, to: "runs.json")
+        let model = harness.model()
+
+        await model.selectCheckout(harness.checkout, detail: .conversation("conv-a")).value
+        #expect(model.hostAvailability.host != nil)
+        #expect(model.runMode == .hosted)
+        #expect(model.hostListFailure == "list refused: internal")
+        #expect(model.hostedRuns.isEmpty)
+
+        try FileManager.default.removeItem(at: harness.fixture.root.appendingPathComponent("list.mode"))
+        await model.refreshHost().value
+        #expect(model.hostListFailure == nil)
+        #expect(model.hostedRuns.map(\.runID) == ["run-x"])
+    }
+
+    @Test func aHostGoneBeforeListingRunsLocally() async throws {
+        let harness = try HostedHarness()
+        defer { harness.remove() }
+        try harness.fixture.write("unavailable", to: "list.mode")
+        let model = harness.model()
+
+        await model.selectCheckout(harness.checkout, detail: .conversation("conv-a")).value
+        #expect(model.hostAvailability == .unavailable("list refused: unavailable"))
+        #expect(model.runMode == .local)
+        #expect(model.hostListFailure == nil)
+    }
+
     @Test func dismissingKeepsRunningWorkAndRemovesFinishedWork() async throws {
         let harness = try HostedHarness()
         defer { harness.remove() }

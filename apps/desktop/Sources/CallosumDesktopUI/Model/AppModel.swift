@@ -57,6 +57,9 @@ public final class AppModel {
 
     /// Host availability by checkout path.
     public internal(set) var hosts: [String: HostAvailability] = [:]
+    /// Why the latest listing of a checkout's active runs failed after its
+    /// host answered, by checkout path; cleared by a listing that succeeds.
+    public internal(set) var hostListFailures: [String: String] = [:]
     /// Hosted runs the app started or found this session, in every checkout,
     /// oldest first.
     public internal(set) var hostedRuns: [HostedRun] = []

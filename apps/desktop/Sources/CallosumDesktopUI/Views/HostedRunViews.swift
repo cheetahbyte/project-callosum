@@ -191,6 +191,8 @@ struct HostStatusLabel: View {
             switch model.hostAvailability {
             case .checking:
                 Label("Checking host\u{2026}", systemImage: "antenna.radiowaves.left.and.right")
+            case .available where model.hostListFailure != nil:
+                Label("Hosted, runs not listed", systemImage: "exclamationmark.triangle")
             case .available:
                 Label("Hosted", systemImage: "server.rack")
             case .unavailable, .failed, .unknown:
@@ -204,6 +206,8 @@ struct HostStatusLabel: View {
 
     private var help: String {
         switch model.hostAvailability {
+        case .available(let host) where model.hostListFailure != nil:
+            "Work runs in this checkout's host (process \(host.pid)), but its active runs could not be listed, so runs started earlier are not followed: \(model.hostListFailure ?? "") Click to check again."
         case .available(let host):
             "Work runs in this checkout's host (process \(host.pid)) and continues if you close the window or quit the app. Click to check again."
         case .unavailable(let message):

@@ -20,6 +20,12 @@ extension AppModel {
         selectedCheckout.flatMap { hosts[$0.path] } ?? .unknown
     }
 
+    /// Why the selected checkout's host could not list its active runs, if
+    /// its latest listing failed: runs started earlier are then not followed.
+    public var hostListFailure: String? {
+        selectedCheckout.flatMap { hostListFailures[$0.path] }
+    }
+
     /// Where a message confirmed now would run: in the host when the selected
     /// checkout has one, else locally.
     public var runMode: RunMode {
@@ -65,22 +71,37 @@ extension AppModel {
                 let info = try await bridge.status()
                 guard !Task.isCancelled else { return }
                 hosts[path] = .available(info)
-                let runs = try await bridge.activeRuns()
+                let runs: [HostedSnapshot]
+                do {
+                    runs = try await bridge.activeRuns()
+                } catch let error as HostBridgeError where !Self.isUnavailable(error) {
+                    // The host answered its status, so new work still runs
+                    // there, but its earlier runs are not followed: show why.
+                    guard !Task.isCancelled else { return }
+                    hostListFailures[path] = error.localizedDescription
+                    return
+                }
                 guard !Task.isCancelled else { return }
+                hostListFailures[path] = nil
                 for snapshot in runs { adopt(snapshot, checkout: path) }
             } catch is CancellationError {
                 return
             } catch HostBridgeError.refused(.unavailable, let message) {
                 guard !Task.isCancelled else { return }
                 hosts[path] = .unavailable(message.isEmpty ? "No host serves this checkout." : message)
+                hostListFailures[path] = nil
             } catch {
                 guard !Task.isCancelled else { return }
-                // A failed list keeps a host that answered its status.
+                // A failed status keeps a host that answered before.
                 if hosts[path]?.host == nil { hosts[path] = .failed(error.localizedDescription) }
             }
         }
         hostTasks[path] = task
         return task
+    }
+
+    private static func isUnavailable(_ error: HostBridgeError) -> Bool {
+        if case .refused(.unavailable, _) = error { true } else { false }
     }
 
     /// Tracks an active run the host reported and follows it.

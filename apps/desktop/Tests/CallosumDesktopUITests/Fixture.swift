@@ -120,6 +120,7 @@ struct Fixture {
     ///
     /// - `host`: present while a host serves every checkout.
     /// - `runs.json`: the active runs `list` reports (default none).
+    /// - `list.mode`: when present, `list` is refused with that code.
     /// - `start.mode`: `ok` (default) accepts as `run-<checkout name>` in the
     ///   request's conversation or `conv-new`; `silent` exits without a
     ///   reply; any other word is refused with that code. While `start.hold`
@@ -150,6 +151,10 @@ struct Fixture {
                 exit 1
               fi ;;
             list)
+              if [ -f "$root/list.mode" ]; then
+                printf '{"version":1,"error":{"code":"%s","message":"list refused: %s"}}\n' "$(cat "$root/list.mode")" "$(cat "$root/list.mode")"
+                exit 1
+              fi
               runs='[]'
               [ -f "$root/runs.json" ] && runs=$(cat "$root/runs.json")
               printf '{"version":1,"runs":%s}\n' "$runs" ;;
