@@ -33,7 +33,7 @@ func sentMessages(body wire.StreamRequest) []sent {
 	return out
 }
 
-func TestConversationSendsOnlyCompletedPairsThenPrompt(t *testing.T) {
+func TestConversationSendsEveryTurnWithEndingNotesThenPrompt(t *testing.T) {
 	f := newFixture(t, answering("third answer"))
 	rec := &recorder{}
 	ctx, _ := deadlineCtx(t, 10*time.Second)
@@ -42,7 +42,6 @@ func TestConversationSendsOnlyCompletedPairsThenPrompt(t *testing.T) {
 		{Prompt: "failed question", Answer: "half an ans", Outcome: "failed"},
 		{Prompt: "cancelled question", Answer: "", Outcome: "cancelled"},
 		{Prompt: "cut question", Answer: "cut ans", Outcome: "incomplete"},
-		{Prompt: "unknown question", Answer: "", Outcome: ""},
 		{Prompt: "second question", Answer: "second answer", Outcome: "completed"},
 	}
 
@@ -67,16 +66,21 @@ func TestConversationSendsOnlyCompletedPairsThenPrompt(t *testing.T) {
 		t.Fatalf("stream posts = %d dispatches = %d, want 1", posts, dispatches)
 	}
 	body := f.bodies[0]
-	want := []sent{
-		{soma.RoleUser, "first question"},
-		{soma.RoleAssistant, "first answer"},
-		{soma.RoleUser, "second question"},
-		{soma.RoleAssistant, "second answer"},
-		{soma.RoleUser, "third question"},
-	}
-	if got := sentMessages(body); !slices.Equal(got, want) {
-		t.Errorf("messages = %+v, want %+v", got, want)
-	}
+	// Completed text-only turns stay exactly prompt and answer; any other
+	// turn keeps its partial answer and ends with a fixed note.
+	assertMessages(t, body.Request.Messages, []msgView{
+		userV("first question"),
+		assistantV(textB("first answer")),
+		userV("failed question"),
+		assistantV(textB("half an ans"), textB(wantEnding("failed"))),
+		userV("cancelled question"),
+		assistantV(textB(wantEnding("cancelled"))),
+		userV("cut question"),
+		assistantV(textB("cut ans"), textB(wantEnding("incomplete"))),
+		userV("second question"),
+		assistantV(textB("second answer")),
+		userV("third question"),
+	})
 	for _, m := range body.Request.Messages {
 		for _, b := range m.Blocks {
 			if b.Type != soma.BlockText {
@@ -138,17 +142,17 @@ func TestConversationOverContextLimitFailsBeforeDispatch(t *testing.T) {
 	}
 }
 
-func TestConversationExcludedTurnsDoNotCountTowardLimit(t *testing.T) {
-	f := newFixture(t, answering("ok"))
+func TestConversationUnfinishedTurnsCountTowardLimit(t *testing.T) {
+	f := newFixture(t, func(_ *session) { t.Error("over-limit context was sent") })
 	ctx, _ := deadlineCtx(t, 10*time.Second)
-	huge := strings.Repeat("b", MaxContextBytes+1)
+	huge := strings.Repeat("b", MaxContextBytes)
 	prior := []Turn{{Prompt: "q", Answer: huge, Outcome: "failed"}}
 	res, err := RunConversation(ctx, f.config(), "r", prior, "next", nil)
-	if err != nil || res.Outcome != OutcomeCompleted {
+	if err != nil || res.Outcome != OutcomeFailed || res.Failure == nil || res.Failure.Category != FailLimit {
 		t.Fatalf("err = %v result = %+v", err, res)
 	}
-	if got := sentMessages(f.bodies[0]); !slices.Equal(got, []sent{{soma.RoleUser, "next"}}) {
-		t.Errorf("messages = %+v", got)
+	if n, _, _ := f.counts(); n != 0 {
+		t.Errorf("server saw %d requests", n)
 	}
 }
 
@@ -170,6 +174,7 @@ func TestConversationRejectsInvalidInputBeforeStart(t *testing.T) {
 		{"run id too long", "run", strings.Repeat("r", 129), "p", ok, ctx},
 		{"completed turn without answer", "history", "r", "p", []Turn{{Prompt: "q", Answer: " ", Outcome: "completed"}}, ctx},
 		{"completed turn without prompt", "history", "r", "p", []Turn{{Prompt: "", Answer: "a", Outcome: "completed"}}, ctx},
+		{"turn with unknown outcome", "history", "r", "p", []Turn{{Prompt: "q", Answer: "a", Outcome: ""}}, ctx},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

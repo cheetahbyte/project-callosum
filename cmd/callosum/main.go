@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -10,28 +12,64 @@ import (
 	"os/signal"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 	"github.com/cheetahbyte/project-callosum/internal/localtools"
 )
 
-const usage = `Usage: callosum [--timeout 5m] "prompt"
-       callosum resume [ID ["follow-up"]]
-       callosum --ephemeral [--read-only | --allow-write | --allow-native] [--timeout 5m] [--] "prompt"
+const usage = `Usage: callosum [WORK FLAGS] [--] "prompt"
+       callosum [WORK FLAGS] resume ID "follow-up"
+       callosum resume [ID]
+       callosum history RUN_ID
+       callosum history --path PATH
+       callosum --ephemeral [TOOL FLAG] [--timeout 5m] [--] "prompt"
+
+Work flags: [TOOL FLAG] [--retain-context] [--request-id ID]
+            [--max-context-bytes N] [--timeout 5m]
+Tool flags: --read-only | --allow-write | --allow-native
 
 By default no tools are available. Workspace modes can send file names
 and contents to the model. Use --read-only to inspect the current directory
 or --allow-write to also create and edit files. Edits persist after exit.
 --allow-native additionally grants unrestricted shell execution as your OS
 user, including outside this directory. Command output may reach the model.
+A tool flag grants access for that run only; resume never restores an
+earlier grant.
 
-Ordinary prompts save local history. Use --ephemeral for unsaved runs.
-Tool modes require --ephemeral. Set SOMA_URL, SOMA_TOKEN,
-SOMA_UPSTREAM and SOMA_MODEL. Use --timeout with a positive duration.`
+Ordinary prompts save local history: the conversation text and a work
+history of model requests, tool operations, authority decisions, changed
+paths and file digests, but no tool arguments, file contents, commands or
+output. --retain-context also stores the run's replies, tool arguments and
+tool results in the transcript so a later resume can send them again; the
+work history still never holds them. Without it, resume sends a summary of
+earlier tool calls. --request-id names the request so that resending it
+starts nothing new (default: random). --max-context-bytes caps the context
+resume rebuilds, from 1 to 262144 bytes (default 262144); a larger one is
+refused before anything is sent. Use --ephemeral for unsaved runs.
+
+A durable prompt first reports earlier runs that were interrupted or
+stopped. Recovery never runs, retries or resumes anything: an operation
+whose effect is unknown may have taken effect and is never retried.
+resume lists conversations or shows one; history shows a saved run, or the
+runs that changed a file in this directory. Neither contacts the model.
+Set SOMA_URL, SOMA_TOKEN, SOMA_UPSTREAM and SOMA_MODEL. Use --timeout with
+a positive duration.`
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
-func run(args []string, out, errOut io.Writer) int {
+// command is a parsed command line.
+type command struct {
+	sub       string   // "resume", "history" or empty for a prompt
+	args      []string // positional arguments, including sub
+	ephemeral bool
+	timeout   time.Duration
+	work      durable // the new run's choices; conversation is set by run
+}
+
+// parse parses a command line. help is true for no arguments or --help; ok
+// is false for a usage error.
+func parse(args []string) (c command, help, ok bool) {
 	flags := flag.NewFlagSet("callosum", flag.ContinueOnError)
 	flags.SetOutput(io.Discard) // Parse errors may echo a private argument.
 	ephemeral := flags.Bool("ephemeral", false, "")
@@ -39,25 +77,59 @@ func run(args []string, out, errOut io.Writer) int {
 	allowWrite := flags.Bool("allow-write", false, "")
 	native := flags.Bool("allow-native", false, "")
 	timeout := flags.Duration("timeout", 5*time.Minute, "")
+	retain := flags.Bool("retain-context", false, "")
+	requestID := flags.String("request-id", "", "")
+	maxContext := flags.Int("max-context-bytes", inference.MaxContextBytes, "")
 	err := flags.Parse(args)
 	if len(args) == 0 || errors.Is(err, flag.ErrHelp) {
-		return printUsage(out)
+		return c, true, false
 	}
-	tools := *readOnly || *allowWrite || *native
-	resume := !*ephemeral && flags.Arg(0) == "resume" && args[0] != "--"
+	c = command{args: flags.Args(), ephemeral: *ephemeral, timeout: *timeout, work: durable{
+		access: grantedAccess(*readOnly, *allowWrite, *native), retain: *retain, requestID: *requestID, maxContext: *maxContext,
+	}}
+	if !*ephemeral && args[0] != "--" && (flags.Arg(0) == "resume" || flags.Arg(0) == "history") {
+		c.sub = flags.Arg(0)
+	}
+	// Work flags apply to a new durable run only: a prompt, or resume with
+	// a follow-up. Listing, inspection and history take none of them, and
+	// an earlier grant is never restored.
+	work := !*ephemeral && (c.sub == "" || c.sub == "resume" && flags.NArg() == 3)
+	set := map[string]bool{}
+	flags.Visit(func(f *flag.Flag) { set[f.Name] = true })
+	durableOnly := set["retain-context"] || set["request-id"] || set["max-context-bytes"]
 	conflict := (*readOnly && *allowWrite) || (*native && (*readOnly || *allowWrite))
-	if err != nil || conflict || (tools && !*ephemeral) || *timeout <= 0 || !validArguments(flags.Args(), resume) {
+	misused := (c.work.access != inference.AccessNone && c.sub != "" && !work) || (durableOnly && !work)
+	badValue := *timeout <= 0 || *maxContext < 1 || *maxContext > inference.MaxContextBytes || set["request-id"] && !validRequestID(*requestID)
+	if err != nil || conflict || misused || badValue || !validArguments(c.args, c.sub) {
+		return c, false, false
+	}
+	if c.work.requestID == "" {
+		c.work.requestID = rand.Text()
+	}
+	return c, false, true
+}
+
+func run(args []string, out, errOut io.Writer) int {
+	c, help, ok := parse(args)
+	switch {
+	case help:
+		return printUsage(out)
+	case !ok:
 		_, _ = fmt.Fprintln(errOut, usage)
 		return 2
-	}
-	var id string
-	if resume {
-		id = flags.Arg(1)
-		if flags.NArg() < 3 {
-			return inspect(id, out, errOut)
+	case c.sub == "history":
+		return showWork(c.args[1:], out, errOut)
+	case c.sub == "resume" && len(c.args) < 3:
+		var id string
+		if len(c.args) == 2 {
+			id = c.args[1]
 		}
+		return inspect(id, out, errOut)
+	case c.sub == "resume":
+		c.work.conversation = c.args[1]
 	}
-	prompt := flags.Arg(flags.NArg() - 1)
+	access := c.work.access
+	prompt := c.args[len(c.args)-1]
 	for _, key := range []string{"SOMA_URL", "SOMA_TOKEN", "SOMA_UPSTREAM", "SOMA_MODEL"} {
 		if strings.TrimSpace(os.Getenv(key)) == "" {
 			_, _ = fmt.Fprintf(errOut, "callosum: set %s before running inference\n", key)
@@ -66,31 +138,76 @@ func run(args []string, out, errOut io.Writer) int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	ctx, cancel := context.WithTimeout(ctx, *timeout)
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
+	if access == inference.AccessNative {
+		_, _ = fmt.Fprintln(errOut, "callosum: unrestricted native shell enabled for this run")
+	}
 	invoke := inference.Run
-	if !*ephemeral {
-		invoke = savedInvocation(id, errOut)
-	} else if tools {
-		open, execute := localtools.Open, inference.RunWithTools
-		switch {
-		case *native:
-			open, execute = localtools.OpenNative, inference.RunNative
-			_, _ = fmt.Fprintln(errOut, "callosum: unrestricted native shell enabled for this run")
-		case *allowWrite:
-			open, execute = localtools.OpenWritable, inference.RunWithWrites
-		}
-		workspace, err := open(".")
+	if !c.ephemeral {
+		invoke = savedInvocation(c.work, errOut)
+	} else if access != inference.AccessNone {
+		workspace, err := openWorkspace(access)
 		if err != nil {
-			_, _ = fmt.Fprintln(errOut, "callosum: cannot open current workspace with requested access")
+			_, _ = fmt.Fprintln(errOut, "callosum:", err)
 			return 1
 		}
 		defer func() { _ = workspace.Close() }()
+		execute := ephemeralRun(access)
+		call := workspace.Call
+		if wrapCall != nil {
+			call = wrapCall(call)
+		}
 		invoke = func(ctx context.Context, cfg inference.Config, prompt string, observe inference.Observer) (inference.Result, error) {
-			return execute(ctx, cfg, prompt, observe, workspace.Call)
+			return execute(ctx, cfg, prompt, observe, call)
 		}
 	}
 	return stream(ctx, prompt, invoke, out, errOut)
+}
+
+// toolCall performs one tool call, like localtools.Workspace.Call.
+type toolCall = func(context.Context, string, json.RawMessage) (string, error)
+
+var errWorkspace = errors.New("cannot open current workspace with requested access")
+
+func grantedAccess(readOnly, allowWrite, native bool) inference.Access {
+	switch {
+	case native:
+		return inference.AccessNative
+	case allowWrite:
+		return inference.AccessWrite
+	case readOnly:
+		return inference.AccessReadOnly
+	}
+	return inference.AccessNone
+}
+
+// openWorkspace opens the current directory with the tools a grants.
+func openWorkspace(a inference.Access) (*localtools.Workspace, error) {
+	open := localtools.Open
+	switch a {
+	case inference.AccessNative:
+		open = localtools.OpenNative
+	case inference.AccessWrite:
+		open = localtools.OpenWritable
+	case inference.AccessNone, inference.AccessReadOnly:
+	}
+	ws, err := open(".")
+	if err != nil {
+		return nil, errWorkspace
+	}
+	return ws, nil
+}
+
+func ephemeralRun(a inference.Access) func(context.Context, inference.Config, string, inference.Observer, toolCall) (inference.Result, error) {
+	switch a {
+	case inference.AccessNative:
+		return inference.RunNative
+	case inference.AccessWrite:
+		return inference.RunWithWrites
+	case inference.AccessNone, inference.AccessReadOnly:
+	}
+	return inference.RunWithTools
 }
 
 type invocation func(context.Context, inference.Config, string, inference.Observer) (inference.Result, error)
@@ -118,6 +235,10 @@ func stream(ctx context.Context, prompt string, invoke invocation, out, errOut i
 		progress(errOut, event)
 	}
 	result, err := invoke(ctx, cfg, prompt, observe)
+	if exit, ok := errors.AsType[*exitError](err); ok {
+		_, _ = fmt.Fprintln(errOut, "callosum:", exit.msg)
+		return exit.code
+	}
 	if err != nil {
 		_, _ = fmt.Fprintln(errOut, "callosum:", err)
 		if _, ok := errors.AsType[*inference.InputError](err); ok {
@@ -167,6 +288,22 @@ func report(w io.Writer, r inference.Result) {
 	}
 }
 
+// exitError ends an invocation before any run started, with a message and
+// an exit status.
+type exitError struct {
+	code int
+	msg  string
+}
+
+func (e *exitError) Error() string { return e.msg }
+
+// maxRequestID is the longest request ID the history accepts, in bytes.
+const maxRequestID = 256
+
+func validRequestID(id string) bool {
+	return strings.TrimSpace(id) != "" && len(id) <= maxRequestID && strings.IndexFunc(id, unicode.IsControl) < 0
+}
+
 func printUsage(out io.Writer) int {
 	if _, err := fmt.Fprintln(out, usage); err != nil {
 		return 1
@@ -174,8 +311,17 @@ func printUsage(out io.Writer) int {
 	return 0
 }
 
-func validArguments(args []string, resume bool) bool {
-	if len(args) == 0 || len(args) > 3 || (!resume && len(args) != 1) {
+func validArguments(args []string, sub string) bool {
+	var ok bool
+	switch sub {
+	case "resume":
+		ok = len(args) <= 3
+	case "history":
+		ok = len(args) == 2 && args[1] != "--path" || len(args) == 3 && args[1] == "--path"
+	default:
+		ok = len(args) == 1
+	}
+	if !ok {
 		return false
 	}
 	for _, arg := range args {

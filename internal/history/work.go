@@ -1,0 +1,693 @@
+package history
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/cheetahbyte/project-callosum/internal/history/internal/sqldb"
+)
+
+// Work history records what a run did: its grant, each model request and
+// each tool operation with its authority decision, outcome, effect and
+// workspace change. It holds no payloads: no prompt or answer text, tool
+// arguments, file contents, commands or output. A run that retains context
+// also stores reply text, tool arguments and tool results, in separate
+// transcript-side tables only. Every write method commits one transaction
+// before it returns.
+
+const maxLabel = 256 // bytes in a call ID, tool name, finish reason or shell status
+
+var (
+	grantModes = map[string]bool{"none": true, "read_only": true, "allow_write": true, "allow_native": true}
+	upstreams  = map[string]bool{"not_dispatched": true, "reported": true, "unknown": true}
+	decisions  = map[string]bool{"allowed": true, "denied": true, "rejected": true}
+	opOutcomes = map[string]bool{"ok": true, "error": true, "rejected": true, "denied": true, "cancelled": true}
+	effects    = map[string]bool{"none": true, "confirmed": true, "unknown": true, "untracked": true}
+)
+
+// Grant is the authority a user gave a run through a CLI flag, for that run.
+type Grant struct {
+	Mode    string // none, read_only, allow_write or allow_native
+	Granter string // OS user name; empty records "unknown"
+}
+
+// UnknownOperation is an earlier operation whose effect is unknown, either
+// recorded as unknown or never settled.
+type UnknownOperation struct {
+	RunID, OperationID, Tool string
+}
+
+// Usage is provider-reported token usage. A nil field is missing, which is
+// distinct from zero.
+type Usage struct {
+	Input, Output, CacheRead, CacheWrite *int64
+}
+
+// RequestResult settles a model request.
+type RequestResult struct {
+	Outcome      string // completed, incomplete, cancelled or failed
+	Upstream     string // not_dispatched, reported or unknown
+	FinishReason string // provider finish reason, or empty
+	Usage        Usage
+	Reply        *ReplyRecord // the committed reply, or nil when none arrived
+}
+
+// ReplyRecord is a model reply committed with its request's settlement.
+// Text, call names and arguments are stored only when the run retains
+// context. An aborted reply has no calls.
+type ReplyRecord struct {
+	Text    string
+	Aborted bool
+	Calls   []ReplyCall
+}
+
+// ReplyCall is one call of a reply. Tool is the operational label: an
+// offered tool or "unknown". Name and Arguments are as the model sent them.
+type ReplyCall struct {
+	Position     int
+	CallID, Tool string
+	Name         string
+	Arguments    json.RawMessage
+}
+
+// Result is the exact tool result text sent to the model.
+type Result struct {
+	Content string
+	IsError bool
+}
+
+// Digest identifies file content: a lowercase hex SHA-256 and a size in bytes.
+type Digest struct {
+	SHA256 string
+	Size   int64
+}
+
+// Intent records a tool operation before its handler runs.
+type Intent struct {
+	ID, RequestID string
+	CallID        string // the model's call ID
+	Tool          string
+	Decision      string  // allowed, denied or rejected
+	Before        *Digest // expected content before a write, when known
+	Position      int     // the call's position in its reply
+	ArgsSHA256    string  // lowercase hex SHA-256 of the raw arguments, or empty
+}
+
+// Change is a confirmed workspace change. Path is workspace-relative and
+// slash-separated. Before is nil exactly when the file was created.
+type Change struct {
+	Path    string
+	Created bool
+	Before  *Digest
+	After   Digest
+}
+
+// Settlement settles a tool operation. Change is required exactly when
+// Effect is confirmed.
+type Settlement struct {
+	Outcome     string // ok, error, rejected, denied or cancelled
+	Effect      string // none, confirmed, unknown or untracked
+	ShellStatus string // shell exit status category, or empty
+	ExitCode    *int
+	Change      *Change
+	Result      *Result // what the model was sent; stored only when the run retains context
+}
+
+// GrantRecord is a stored grant.
+type GrantRecord struct {
+	ID, Mode, Scope, Root, Granter, Via, Duration string
+	Bounded                                       bool // false when not bounded by the file-tool scope
+	At                                            time.Time
+}
+
+// RequestRecord is a stored model request. An unfinished request has an
+// empty Outcome, Upstream "unknown" and a zero FinishedAt.
+type RequestRecord struct {
+	ID                              string
+	Number                          int
+	StartedAt, FinishedAt           time.Time
+	Outcome, Upstream, FinishReason string
+	Usage                           Usage
+}
+
+// OperationRecord is a stored tool operation. An unsettled operation has an
+// empty Outcome, Effect "unknown" and a zero SettledAt.
+type OperationRecord struct {
+	ID, RequestID, CallID, Tool, Decision, GrantID string
+	StartedAt, SettledAt                           time.Time
+	Outcome, Effect, ShellStatus                   string
+	ExitCode                                       *int
+	Before                                         *Digest
+}
+
+// ChangeRecord is a stored workspace change.
+type ChangeRecord struct {
+	OperationID, Path string
+	Created           bool
+	Before            *Digest
+	After             Digest
+}
+
+// Entry is one record of a run in sequence order. Exactly one of Request,
+// Operation and Change is set.
+type Entry struct {
+	Seq       int64
+	Request   *RequestRecord
+	Operation *OperationRecord
+	Change    *ChangeRecord
+}
+
+// RunRecord is the work history of one run.
+type RunRecord struct {
+	RunID, ConversationID                                                                    string
+	InstructionSeq                                                                           int64 // sequence of the user message in the conversation
+	Initiator, AgentID, InstanceID, Computer, Workspace, Provider, Endpoint, Upstream, Model string
+	State                                                                                    string // stored state
+	Outcome                                                                                  string // terminal outcome, or "" for an incomplete record
+	StartedAt                                                                                time.Time
+	FinishedAt                                                                               time.Time
+	Grant                                                                                    GrantRecord
+	Entries                                                                                  []Entry // in sequence order
+
+	Format         int // record format of the run
+	Retained       bool
+	ClientRequest  string
+	FollowsRunID   string
+	CancelAccepted bool
+	// Live reports that the owning process holds the conversation lock of
+	// this unfinished, undecided run.
+	Live     bool
+	Recovery *Recovery // the recorded recovery decision, or nil
+	Calls    []Call    // derived calls of committed replies, in order
+}
+
+// PathChange is one change of a workspace path by a run.
+type PathChange struct {
+	RunID, ConversationID, OperationID string
+	InstructionSeq, Seq                int64
+	Created                            bool
+	After                              Digest
+	At                                 time.Time
+}
+
+// insertWork records the run's work record and grant during acceptance.
+func (s *Store) insertWork(ctx context.Context, q *sqldb.Queries, p *Pending, workspace string, instruction int64, o Options, now int64) error {
+	g := o.Grant
+	err := q.InsertWorkRun(ctx, sqldb.InsertWorkRunParams{
+		RunID: p.RunID, AgentID: randomID(), InstanceID: s.instance, InstructionSeq: instruction,
+		RetainContext: boolInt(o.Retain), ClientRequestID: nullString(o.ClientRequest), FollowsRunID: nullString(p.FollowsRunID),
+	})
+	if err != nil {
+		return err
+	}
+	seq, err := q.NextRecordSeq(ctx, p.RunID)
+	if err != nil {
+		return err
+	}
+	scope, bounded := "workspace", int64(1)
+	if g.Mode == "allow_native" {
+		scope, bounded = "unrestricted", 0
+	}
+	granter := g.Granter
+	if granter == "" {
+		granter = "unknown"
+	}
+	return q.InsertGrant(ctx, sqldb.InsertGrantParams{
+		ID: p.GrantID, RunID: p.RunID, Seq: seq, Mode: g.Mode, Scope: scope, Root: workspace,
+		Bounded: bounded, Granter: granter, CreatedAt: now,
+	})
+}
+
+func unknownOperations(ctx context.Context, q *sqldb.Queries, conversation string) ([]UnknownOperation, error) {
+	rows, err := q.UnknownOperations(ctx, conversation)
+	if err != nil {
+		return nil, storageError("read work history", err)
+	}
+	var out []UnknownOperation
+	for _, r := range rows {
+		out = append(out, UnknownOperation{RunID: r.RunID, OperationID: r.ID, Tool: r.Tool})
+	}
+	return out, nil
+}
+
+// write runs fn in one transaction for an open turn. Errors wrapping
+// ErrInvalid come from this package and are returned as they are.
+func (p *Pending) write(ctx context.Context, op string, fn func(q *sqldb.Queries, now int64) error) error {
+	if err := p.writable(); err != nil {
+		return err
+	}
+	return p.s.writeTx(ctx, op, fn)
+}
+
+// BeginRequest records model request id, number n of the run, as
+// dispatching. It must commit before the request is sent.
+func (p *Pending) BeginRequest(ctx context.Context, id string, number int) error {
+	if !isID(id) || number < 1 {
+		return fmt.Errorf("history: invalid request: %w", ErrInvalid)
+	}
+	return p.write(ctx, "record request", func(q *sqldb.Queries, now int64) error {
+		seq, err := q.NextRecordSeq(ctx, p.RunID)
+		if err != nil {
+			return err
+		}
+		return q.InsertRequest(ctx, sqldb.InsertRequestParams{ID: id, RunID: p.RunID, Seq: seq, Number: int64(number), StartedAt: now})
+	})
+}
+
+// FinishRequest settles an unfinished request of this run.
+func (p *Pending) FinishRequest(ctx context.Context, id string, r RequestResult) error {
+	u := r.Usage
+	switch {
+	case !isID(id), !outcomes[r.Outcome], !upstreams[r.Upstream], !isLabel(r.FinishReason):
+		return fmt.Errorf("history: invalid request result: %w", ErrInvalid)
+	case negative(u.Input), negative(u.Output), negative(u.CacheRead), negative(u.CacheWrite):
+		return fmt.Errorf("history: invalid usage: %w", ErrInvalid)
+	}
+	if err := r.Reply.validate(); err != nil {
+		return err
+	}
+	var aborted sql.NullInt64
+	if r.Reply != nil {
+		aborted = sql.NullInt64{Int64: boolInt(r.Reply.Aborted), Valid: true}
+	}
+	return p.write(ctx, "record request result", func(q *sqldb.Queries, now int64) error {
+		n, err := q.FinishRequest(ctx, sqldb.FinishRequestParams{
+			FinishedAt: nullInt(&now), Outcome: nullString(r.Outcome), Upstream: nullString(r.Upstream),
+			FinishReason: nullString(r.FinishReason), InputTokens: nullInt(u.Input), OutputTokens: nullInt(u.Output),
+			CacheReadTokens: nullInt(u.CacheRead), CacheWriteTokens: nullInt(u.CacheWrite), Aborted: aborted, ID: id, RunID: p.RunID,
+		})
+		if err == nil && n != 1 {
+			return fmt.Errorf("history: no unfinished request with that ID in this run: %w", ErrInvalid)
+		}
+		if err != nil || r.Reply == nil {
+			return err
+		}
+		return p.insertReply(ctx, q, id, r.Reply)
+	})
+}
+
+func (r *ReplyRecord) validate() error {
+	if r == nil {
+		return nil
+	}
+	if r.Aborted && len(r.Calls) > 0 {
+		return fmt.Errorf("history: an aborted reply has no calls: %w", ErrInvalid)
+	}
+	seen := make(map[int]bool, len(r.Calls))
+	for _, c := range r.Calls {
+		if c.Position < 0 || seen[c.Position] || !isLabel(c.CallID) || c.Tool == "" || !isLabel(c.Tool) {
+			return fmt.Errorf("history: invalid reply call: %w", ErrInvalid)
+		}
+		seen[c.Position] = true
+	}
+	return nil
+}
+
+// storedCall is one call in context_replies.calls. Arguments are kept as a
+// string so that arguments that are not valid JSON survive unchanged.
+type storedCall struct {
+	Position  int64  `json:"position"`
+	Name      string `json:"name"`
+	Arguments string `json:"arguments"`
+}
+
+// insertReply records the reply's calls and, for a retained run, its text,
+// names and arguments.
+func (p *Pending) insertReply(ctx context.Context, q *sqldb.Queries, requestID string, r *ReplyRecord) error {
+	stored := make([]storedCall, len(r.Calls))
+	for i, c := range r.Calls {
+		if err := q.InsertReplyCall(ctx, sqldb.InsertReplyCallParams{
+			RequestID: requestID, RunID: p.RunID, Position: int64(c.Position), CallID: c.CallID, Tool: c.Tool,
+		}); err != nil {
+			return err
+		}
+		stored[i] = storedCall{Position: int64(c.Position), Name: c.Name, Arguments: string(c.Arguments)}
+	}
+	if !p.retain {
+		return nil
+	}
+	calls, err := json.Marshal(stored)
+	if err != nil {
+		return err
+	}
+	return q.InsertContextReply(ctx, sqldb.InsertContextReplyParams{
+		RequestID: requestID, RunID: p.RunID, Text: r.Text, Aborted: boolInt(r.Aborted), Calls: string(calls),
+	})
+}
+
+// BeginOperation records an operation intent with its authority decision
+// under the run's grant. It must commit before the handler runs.
+func (p *Pending) BeginOperation(ctx context.Context, op Intent) error {
+	switch {
+	case !isID(op.ID), !isID(op.RequestID), !isLabel(op.CallID), op.Tool == "", !isLabel(op.Tool), !decisions[op.Decision]:
+		return fmt.Errorf("history: invalid operation: %w", ErrInvalid)
+	case op.Before != nil && !op.Before.valid():
+		return fmt.Errorf("history: invalid digest: %w", ErrInvalid)
+	case op.Position < 0, op.ArgsSHA256 != "" && !(Digest{SHA256: op.ArgsSHA256}).valid():
+		return fmt.Errorf("history: invalid operation: %w", ErrInvalid)
+	}
+	return p.write(ctx, "record operation", func(q *sqldb.Queries, now int64) error {
+		n, err := q.RequestInRun(ctx, sqldb.RequestInRunParams{ID: op.RequestID, RunID: p.RunID})
+		if err != nil {
+			return err
+		}
+		if n != 1 {
+			return fmt.Errorf("history: no request with that ID in this run: %w", ErrInvalid)
+		}
+		seq, err := q.NextRecordSeq(ctx, p.RunID)
+		if err != nil {
+			return err
+		}
+		sha, size := nullDigest(op.Before)
+		return q.InsertOperation(ctx, sqldb.InsertOperationParams{
+			ID: op.ID, RunID: p.RunID, Seq: seq, RequestID: op.RequestID, CallID: op.CallID, Tool: op.Tool,
+			Decision: op.Decision, GrantID: p.GrantID, BeforeSha256: sha, BeforeSize: size, StartedAt: now,
+			Position: sql.NullInt64{Int64: int64(op.Position), Valid: true}, ArgsSha256: nullString(op.ArgsSHA256),
+		})
+	})
+}
+
+// FinishOperation settles an unsettled operation of this run and records
+// its workspace change in the same transaction.
+func (p *Pending) FinishOperation(ctx context.Context, id string, st Settlement) error {
+	if !isID(id) {
+		return fmt.Errorf("history: invalid operation: %w", ErrInvalid)
+	}
+	if err := st.validate(); err != nil {
+		return err
+	}
+	return p.write(ctx, "record operation result", func(q *sqldb.Queries, now int64) error {
+		decision, err := q.UnsettledDecision(ctx, sqldb.UnsettledDecisionParams{ID: id, RunID: p.RunID})
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("history: no unsettled operation with that ID in this run: %w", ErrInvalid)
+		}
+		if err != nil {
+			return err
+		}
+		if decision != "allowed" && (st.Outcome != decision || st.Effect != "none") {
+			return fmt.Errorf("history: a refused operation settles as refused with no effect: %w", ErrInvalid)
+		}
+		var code *int64
+		if st.ExitCode != nil {
+			c := int64(*st.ExitCode)
+			code = &c
+		}
+		if _, err = q.SettleOperation(ctx, sqldb.SettleOperationParams{
+			SettledAt: nullInt(&now), Outcome: nullString(st.Outcome), Effect: nullString(st.Effect),
+			ShellStatus: nullString(st.ShellStatus), ExitCode: nullInt(code), ID: id, RunID: p.RunID,
+		}); err != nil {
+			return err
+		}
+		if st.Change != nil {
+			if err := insertChange(ctx, q, p.RunID, id, st.Change); err != nil {
+				return err
+			}
+		}
+		if !p.retain || st.Result == nil {
+			return nil
+		}
+		return q.InsertContextResult(ctx, sqldb.InsertContextResultParams{
+			OperationID: id, RunID: p.RunID, Content: st.Result.Content, IsError: boolInt(st.Result.IsError),
+		})
+	})
+}
+
+func insertChange(ctx context.Context, q *sqldb.Queries, runID, opID string, c *Change) error {
+	seq, err := q.NextRecordSeq(ctx, runID)
+	if err != nil {
+		return err
+	}
+	sha, size := nullDigest(c.Before)
+	return q.InsertChange(ctx, sqldb.InsertChangeParams{
+		OperationID: opID, RunID: runID, Seq: seq, Path: c.Path, Created: boolInt(c.Created),
+		BeforeSha256: sha, BeforeSize: size, AfterSha256: c.After.SHA256, AfterSize: c.After.Size,
+	})
+}
+
+// Cancel durably records an accepted cancellation: the run is stopping
+// and keeps the first acceptance time. It is idempotent and never changes a
+// terminal state.
+func (p *Pending) Cancel(ctx context.Context) error {
+	return p.write(ctx, "record cancellation", func(q *sqldb.Queries, now int64) error {
+		return q.AcceptCancel(ctx, sqldb.AcceptCancelParams{Now: nullInt(&now), RunID: p.RunID})
+	})
+}
+
+func (st Settlement) validate() error {
+	invalid := func(what string) error { return fmt.Errorf("history: invalid settlement: %s: %w", what, ErrInvalid) }
+	switch {
+	case !opOutcomes[st.Outcome], !effects[st.Effect]:
+		return invalid("unknown outcome or effect")
+	case !isLabel(st.ShellStatus):
+		return invalid("shell status")
+	case (st.Effect == "confirmed") != (st.Change != nil):
+		return invalid("a change is required exactly for a confirmed effect")
+	case st.Change == nil:
+		return nil
+	}
+	c := st.Change
+	switch {
+	case !validPath(c.Path):
+		return invalid("path")
+	case c.Created != (c.Before == nil):
+		return invalid("a before digest is required exactly for a replaced file")
+	case c.Before != nil && !c.Before.valid(), !c.After.valid():
+		return invalid("digest")
+	}
+	return nil
+}
+
+// validPath reports whether p is a clean, slash-separated path inside the
+// workspace, as stored in workspace changes.
+func validPath(p string) bool {
+	return p != "." && path.Clean(p) == p && filepath.IsLocal(filepath.FromSlash(p)) && !hasControl(p)
+}
+
+func (d Digest) valid() bool {
+	return len(d.SHA256) == 64 && strings.Trim(d.SHA256, "0123456789abcdef") == "" && d.Size >= 0
+}
+
+// Inspect returns the work history of a run. runID may be a unique prefix
+// of at least four characters. It reads no transcript text.
+func (s *Store) Inspect(ctx context.Context, runID string) (RunRecord, error) {
+	id, err := s.resolveRun(ctx, runID)
+	if err != nil {
+		return RunRecord{}, err
+	}
+	r, err := s.q.GetRunRecord(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return RunRecord{}, fmt.Errorf("history: %w", ErrNoWorkHistory)
+	}
+	if err != nil {
+		return RunRecord{}, storageError("read work history", err)
+	}
+	if r.Format > supportedFormat {
+		return RunRecord{}, newerFormat(id, r.Format)
+	}
+	rec := RunRecord{
+		RunID: r.ID, ConversationID: r.ConversationID, InstructionSeq: r.InstructionSeq,
+		Initiator: r.Initiator, AgentID: r.AgentID, InstanceID: r.InstanceID, Computer: r.Computer,
+		Workspace: r.Workspace, Provider: r.Provider, Endpoint: r.Endpoint, Upstream: r.Upstream, Model: r.Model,
+		State: r.State, Outcome: r.Outcome.String, StartedAt: time.Unix(0, r.StartedAt), FinishedAt: timeOf(r.FinishedAt),
+		Format: int(r.Format), Retained: r.RetainContext == 1, ClientRequest: r.ClientRequestID.String,
+		FollowsRunID: r.FollowsRunID.String, CancelAccepted: r.CancelAcceptedAt.Valid,
+	}
+	replies, err := loadReplies(ctx, s.q, id, rec.Retained)
+	if err != nil {
+		return RunRecord{}, err
+	}
+	for _, reply := range replies {
+		rec.Calls = append(rec.Calls, reply.Calls...)
+	}
+	if rec.Recovery, err = storedRecovery(ctx, s.q, id, r.ConversationID, replies); err != nil {
+		return RunRecord{}, err
+	}
+	if !r.Outcome.Valid && rec.Recovery == nil {
+		if rec.Live, err = s.live(r.ConversationID); err != nil {
+			return RunRecord{}, err
+		}
+	}
+	g, err := s.q.GetGrant(ctx, id)
+	if err != nil {
+		return RunRecord{}, storageError("read work history", err)
+	}
+	rec.Grant = GrantRecord{
+		ID: g.ID, Mode: g.Mode, Scope: g.Scope, Root: g.Root, Granter: g.Granter, Via: g.Via,
+		Duration: g.Duration, Bounded: g.Bounded == 1, At: time.Unix(0, g.CreatedAt),
+	}
+	if rec.Entries, err = s.entries(ctx, id); err != nil {
+		return RunRecord{}, err
+	}
+	return rec, nil
+}
+
+func (s *Store) entries(ctx context.Context, runID string) ([]Entry, error) {
+	reqs, err := s.q.ListRequests(ctx, runID)
+	if err != nil {
+		return nil, storageError("read work history", err)
+	}
+	ops, err := s.q.ListOperations(ctx, runID)
+	if err != nil {
+		return nil, storageError("read work history", err)
+	}
+	changes, err := s.q.ListChanges(ctx, runID)
+	if err != nil {
+		return nil, storageError("read work history", err)
+	}
+	out := make([]Entry, 0, len(reqs)+len(ops)+len(changes))
+	for _, r := range reqs {
+		out = append(out, Entry{Seq: r.Seq, Request: requestRecord(r)})
+	}
+	for _, o := range ops {
+		out = append(out, Entry{Seq: o.Seq, Operation: operationRecord(o)})
+	}
+	for _, c := range changes {
+		out = append(out, Entry{Seq: c.Seq, Change: &ChangeRecord{
+			OperationID: c.OperationID, Path: c.Path, Created: c.Created == 1,
+			Before: digestOf(c.BeforeSha256, c.BeforeSize), After: Digest{SHA256: c.AfterSha256, Size: c.AfterSize},
+		}})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Seq < out[j].Seq })
+	return out, nil
+}
+
+func requestRecord(r sqldb.ModelRequest) *RequestRecord {
+	upstream := r.Upstream.String
+	if !r.Upstream.Valid {
+		upstream = "unknown"
+	}
+	return &RequestRecord{
+		ID: r.ID, Number: int(r.Number), StartedAt: time.Unix(0, r.StartedAt), FinishedAt: timeOf(r.FinishedAt),
+		Outcome: r.Outcome.String, Upstream: upstream, FinishReason: r.FinishReason.String,
+		Usage: Usage{
+			Input: intOf(r.InputTokens), Output: intOf(r.OutputTokens),
+			CacheRead: intOf(r.CacheReadTokens), CacheWrite: intOf(r.CacheWriteTokens),
+		},
+	}
+}
+
+func operationRecord(o sqldb.Operation) *OperationRecord {
+	effect := o.Effect.String
+	if !o.Effect.Valid {
+		effect = "unknown"
+	}
+	var code *int
+	if o.ExitCode.Valid {
+		c := int(o.ExitCode.Int64)
+		code = &c
+	}
+	return &OperationRecord{
+		ID: o.ID, RequestID: o.RequestID, CallID: o.CallID, Tool: o.Tool, Decision: o.Decision, GrantID: o.GrantID,
+		StartedAt: time.Unix(0, o.StartedAt), SettledAt: timeOf(o.SettledAt),
+		Outcome: o.Outcome.String, Effect: effect, ShellStatus: o.ShellStatus.String, ExitCode: code,
+		Before: digestOf(o.BeforeSha256, o.BeforeSize),
+	}
+}
+
+// Changes returns the changes of path by runs in workspace, oldest first.
+// rel is workspace-relative and slash-separated.
+func (s *Store) Changes(ctx context.Context, workspace, rel string) ([]PathChange, error) {
+	if workspace == "" || !validPath(rel) {
+		return nil, fmt.Errorf("history: invalid path query: %w", ErrInvalid)
+	}
+	rows, err := s.q.PathChanges(ctx, sqldb.PathChangesParams{Workspace: workspace, Path: rel})
+	if err != nil {
+		return nil, storageError("read work history", err)
+	}
+	out := make([]PathChange, len(rows))
+	for i, r := range rows {
+		out[i] = PathChange{
+			RunID: r.RunID, ConversationID: r.ConversationID, OperationID: r.OperationID,
+			InstructionSeq: r.InstructionSeq, Seq: r.Seq, Created: r.Created == 1,
+			After: Digest{SHA256: r.AfterSha256, Size: r.AfterSize}, At: timeOf(r.SettledAt),
+		}
+	}
+	return out, nil
+}
+
+// resolveRun maps a full run ID or unique prefix to a run.
+func (s *Store) resolveRun(ctx context.Context, id string) (string, error) {
+	id = strings.ToLower(id)
+	if len(id) < minPrefix || len(id) > idLen || strings.Trim(id, "0123456789abcdef") != "" {
+		return "", fmt.Errorf("history: %w", ErrRunNotFound)
+	}
+	ids, err := s.q.FindRun(ctx, sqldb.FindRunParams{Low: id, High: id + "g"})
+	if err != nil {
+		return "", storageError("find run", err)
+	}
+	switch len(ids) {
+	case 0:
+		return "", fmt.Errorf("history: %w", ErrRunNotFound)
+	case 1:
+		return ids[0], nil
+	}
+	return "", fmt.Errorf("history: %w", ErrRunAmbiguous)
+}
+
+func isID(s string) bool {
+	return len(s) == idLen && strings.Trim(s, "0123456789abcdef") == ""
+}
+
+// isLabel reports whether s is a short identifier without control characters.
+func isLabel(s string) bool {
+	return len(s) <= maxLabel && !hasControl(s)
+}
+
+func hasControl(s string) bool {
+	return strings.IndexFunc(s, unicode.IsControl) >= 0
+}
+
+func negative(v *int64) bool { return v != nil && *v < 0 }
+
+func boolInt(b bool) int64 {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+func nullString(s string) sql.NullString { return sql.NullString{String: s, Valid: s != ""} }
+
+func nullInt(v *int64) sql.NullInt64 {
+	if v == nil {
+		return sql.NullInt64{}
+	}
+	return sql.NullInt64{Int64: *v, Valid: true}
+}
+
+func nullDigest(d *Digest) (sql.NullString, sql.NullInt64) {
+	if d == nil {
+		return sql.NullString{}, sql.NullInt64{}
+	}
+	return nullString(d.SHA256), nullInt(&d.Size)
+}
+
+func intOf(v sql.NullInt64) *int64 {
+	if !v.Valid {
+		return nil
+	}
+	return &v.Int64
+}
+
+func digestOf(sha sql.NullString, size sql.NullInt64) *Digest {
+	if !sha.Valid {
+		return nil
+	}
+	return &Digest{SHA256: sha.String, Size: size.Int64}
+}
+
+func timeOf(v sql.NullInt64) time.Time {
+	if !v.Valid {
+		return time.Time{}
+	}
+	return time.Unix(0, v.Int64)
+}

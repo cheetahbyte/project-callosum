@@ -1,0 +1,289 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/cheetahbyte/soma/pkg/soma"
+	"github.com/cheetahbyte/soma/pkg/wire"
+)
+
+// TestMain runs the command instead of the tests in a child process started
+// by runChild, with the test seams set from its environment:
+//
+//   - CALLOSUM_TEST_BARRIER=name[#n]: SIGKILL the process the first (or
+//     nth) time it reaches the named barrier (see hit; "after-effect" is
+//     right after a real tool handler returns).
+//   - CALLOSUM_TEST_COUNT=path: append one line per real handler execution.
+//   - CALLOSUM_TEST_INTERRUPT=n: the nth handler execution runs, then
+//     interrupts the process and blocks until the run stops.
+//   - CALLOSUM_TEST_FAULT=lock-after-effect: once the first handler
+//     returns, another connection holds the database write lock, so the
+//     confirmation commit fails.
+//   - CALLOSUM_TEST_FAULT=lock-after-reply: once the first reply is
+//     committed, another connection holds the write lock, so the first
+//     intent commit fails.
+//   - CALLOSUM_TEST_STORE_WAIT=duration: bound each store write by it.
+func TestMain(m *testing.M) {
+	if os.Getenv("CALLOSUM_TEST_CHILD") == "1" {
+		installChildSeams()
+		os.Exit(run(os.Args[3:], os.Stdout, os.Stderr))
+	}
+	os.Exit(m.Run())
+}
+
+// heldLock keeps the fault's write transaction open until the process exits.
+var heldLock *sql.Tx
+
+func installChildSeams() {
+	fault := os.Getenv("CALLOSUM_TEST_FAULT")
+	name, nth, found := strings.Cut(os.Getenv("CALLOSUM_TEST_BARRIER"), "#")
+	want, hits := 1, 0
+	if found {
+		want, _ = strconv.Atoi(nth)
+	}
+	barrier = func(at string) {
+		if fault == "lock-after-reply" && at == "after-reply" && heldLock == nil {
+			heldLock = holdWriteLock()
+		}
+		if name == "" || at != name {
+			return
+		}
+		if hits++; hits == want {
+			_ = syscall.Kill(os.Getpid(), syscall.SIGKILL)
+			select {} // the kill is delivered before this returns; never continue
+		}
+	}
+	if wait, err := time.ParseDuration(os.Getenv("CALLOSUM_TEST_STORE_WAIT")); err == nil {
+		storeWait = wait
+	}
+	countPath := os.Getenv("CALLOSUM_TEST_COUNT")
+	interrupt, _ := strconv.Atoi(os.Getenv("CALLOSUM_TEST_INTERRUPT"))
+	executions := 0
+	wrapCall = func(next toolCall) toolCall {
+		return func(ctx context.Context, name string, args json.RawMessage) (string, error) {
+			executions++
+			if countPath != "" {
+				appendLine(countPath, name)
+			}
+			res, err := next(ctx, name, args)
+			if fault == "lock-after-effect" && heldLock == nil {
+				heldLock = holdWriteLock()
+			}
+			hit("after-effect")
+			if executions == interrupt {
+				if killErr := syscall.Kill(os.Getpid(), syscall.SIGINT); killErr != nil {
+					panic(killErr)
+				}
+				<-ctx.Done()
+				return "", ctx.Err()
+			}
+			return res, err
+		}
+	}
+}
+
+func appendLine(path, line string) {
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600) //nolint:gosec // The test names its own count file.
+	if err == nil {
+		_, err = f.WriteString(line + "\n")
+		if closeErr := f.Close(); err == nil {
+			err = closeErr
+		}
+	}
+	if err != nil {
+		panic(err)
+	}
+}
+
+// holdWriteLock opens a second connection to the history database and
+// keeps its write transaction open.
+func holdWriteLock() *sql.Tx {
+	path := filepath.Join(os.Getenv("CALLOSUM_HOME"), "history.db")
+	db, err := sql.Open("sqlite", "file:"+path+"?_txlock=immediate")
+	if err != nil {
+		panic(err)
+	}
+	tx, err := db.BeginTx(context.Background(), nil)
+	if err != nil {
+		panic(err)
+	}
+	return tx
+}
+
+// runChild runs the command in a new process in dir with only env set and
+// returns its output and exit status.
+func runChild(t *testing.T, dir string, env []string, args ...string) (stdout, stderr string, code int) {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), os.Args[0], append([]string{"-test.run=^$", "--"}, args...)...) //nolint:gosec // Re-executes this test binary with fixture arguments only.
+	cmd.Dir = dir
+	cmd.Env = append([]string{"CALLOSUM_TEST_CHILD=1", "GORACE=atexit_sleep_ms=0"}, env...)
+	var out, diag bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &diag
+	if err := cmd.Run(); err != nil {
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) {
+			t.Fatalf("%v: %v", args, err)
+		}
+		code = exit.ExitCode()
+	}
+	return out.String(), diag.String(), code
+}
+
+// scripted is a loopback Soma gateway that answers request n with step(n).
+// A reply starting with "error:" is a server error whose message is the rest.
+type scripted struct {
+	t    *testing.T
+	step func(n int, req wire.Request) string
+	mu   sync.Mutex
+	reqs []wire.Request
+	srv  *httptest.Server
+}
+
+func newScripted(t *testing.T, step func(n int, req wire.Request) string) *scripted {
+	t.Helper()
+	s := &scripted{t: t, step: step}
+	s.srv = httptest.NewServer(http.HandlerFunc(s.serve))
+	t.Cleanup(s.srv.Close)
+	return s
+}
+
+func (s *scripted) serve(w http.ResponseWriter, r *http.Request) {
+	var body wire.StreamRequest
+	if r.URL.Path != "/v1/stream" || json.NewDecoder(r.Body).Decode(&body) != nil {
+		s.t.Error("unexpected request")
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	s.mu.Lock()
+	n := len(s.reqs)
+	s.reqs = append(s.reqs, body.Request)
+	s.mu.Unlock()
+	reply := s.step(n, body.Request)
+	w.Header().Set("Soma-Protocol", "2")
+	if msg, ok := strings.CutPrefix(reply, "error:"); ok {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusInternalServerError)
+		_ = json.NewEncoder(w).Encode(wire.Error{Kind: "server", Status: http.StatusInternalServerError, Message: msg})
+		return
+	}
+	w.Header().Set("Content-Type", "application/x-ndjson")
+	writeFixtureLine(s.t, w, `{"stream":"work"}`)
+	writeFixtureLine(s.t, w, `{"done":true,"message":`+reply+`}`)
+}
+
+func (s *scripted) requests() []wire.Request {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]wire.Request(nil), s.reqs...)
+}
+
+func (s *scripted) env() []string {
+	return []string{"SOMA_URL=" + s.srv.URL, "SOMA_TOKEN=fixture-token", "SOMA_UPSTREAM=fixture", "SOMA_MODEL=test-model"}
+}
+
+func (s *scripted) setenv(t *testing.T) {
+	t.Helper()
+	for _, kv := range s.env() {
+		k, v, _ := strings.Cut(kv, "=")
+		t.Setenv(k, v)
+	}
+}
+
+const (
+	usagePresent = `,"usage":{"input":12,"output":3,"cacheRead":4,"cacheWrite":1}`
+	usageZero    = `,"usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0}`
+)
+
+func callBlock(id, name, args string) string {
+	return fmt.Sprintf(`{"type":"tool_call","callId":%q,"name":%q,"args":%s}`, id, name, args)
+}
+
+// calls is an assistant reply asking for tools; usage is "" or a usage field.
+func calls(usage string, blocks ...string) string {
+	return `{"role":"assistant","blocks":[` + strings.Join(blocks, ",") + `],"stopReason":"tool_calls"` + usage + `}`
+}
+
+func answer(text, usage string) string {
+	return fmt.Sprintf(`{"role":"assistant","blocks":[{"type":"text","text":%q}],"stopReason":"stop"%s}`, text, usage)
+}
+
+func lastMessage(req wire.Request) soma.Message {
+	return req.Messages[len(req.Messages)-1]
+}
+
+// revisionOf returns the revision of a read result.
+func revisionOf(t *testing.T, msg soma.Message) string {
+	t.Helper()
+	var read struct{ Revision string }
+	if len(msg.Blocks) == 0 || json.Unmarshal([]byte(msg.Blocks[0].Text), &read) != nil || read.Revision == "" {
+		t.Errorf("no revision in %+v", msg)
+	}
+	return read.Revision
+}
+
+// field returns the value after the first key (such as "run=") in s.
+func field(t *testing.T, s, key string) string {
+	t.Helper()
+	_, rest, ok := strings.Cut(s, key)
+	if !ok {
+		t.Fatalf("no %s in %q", key, s)
+	}
+	return strings.Fields(rest)[0]
+}
+
+// workLines runs `history RUN_ID` in a new process without SOMA_* settings.
+func workLines(t *testing.T, dir, home string, args ...string) []string {
+	t.Helper()
+	out, diag, code := runChild(t, dir, []string{"CALLOSUM_HOME=" + home}, append([]string{"history"}, args...)...)
+	if code != 0 {
+		t.Fatalf("history %v: status %d: %s", args, code, diag)
+	}
+	return strings.Split(strings.TrimSuffix(out, "\n"), "\n")
+}
+
+// lineFor returns the only line starting with prefix and containing part.
+func lineFor(t *testing.T, lines []string, prefix, part string) string {
+	t.Helper()
+	var found []string
+	for _, l := range lines {
+		if strings.HasPrefix(l, prefix) && strings.Contains(l, part) {
+			found = append(found, l)
+		}
+	}
+	if len(found) != 1 {
+		t.Fatalf("want one %q line with %q, got %q in\n%s", prefix, part, found, strings.Join(lines, "\n"))
+	}
+	return found[0]
+}
+
+func wantParts(t *testing.T, line string, parts ...string) {
+	t.Helper()
+	for _, p := range parts {
+		if !strings.Contains(line, p) {
+			t.Errorf("line %q lacks %q", line, p)
+		}
+	}
+}
+
+func writeFile(t *testing.T, name, content string) {
+	t.Helper()
+	if err := os.WriteFile(name, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}

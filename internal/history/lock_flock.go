@@ -57,13 +57,18 @@ func lockTry(root *os.Root, name string) (*os.File, error) {
 	return f, nil
 }
 
-// lockWait polls for the lock until ctx ends or openWait passes.
-func lockWait(ctx context.Context, root *os.Root, name string) (*os.File, error) {
+// lockBusy, when set by a test, is called after each busy attempt of
+// lockWait.
+var lockBusy func(name string)
+
+// lockWait polls for the lock until ctx ends or wait passes, then fails
+// with busy.
+func lockWait(ctx context.Context, root *os.Root, name string, wait time.Duration, busy error) (*os.File, error) {
 	f, err := openLockFile(root, name)
 	if err != nil {
 		return nil, err
 	}
-	deadline := time.Now().Add(openWait)
+	deadline := time.Now().Add(wait)
 	for {
 		err := flock(f)
 		if err == nil {
@@ -71,11 +76,14 @@ func lockWait(ctx context.Context, root *os.Root, name string) (*os.File, error)
 		}
 		if !errors.Is(err, syscall.EWOULDBLOCK) {
 			_ = f.Close() // the lock error is the one to report
-			return nil, fmt.Errorf("history: cannot lock the data directory: %w", ErrStorage)
+			return nil, fmt.Errorf("history: cannot lock %s: %w", name, ErrStorage)
+		}
+		if lockBusy != nil {
+			lockBusy(name)
 		}
 		if time.Now().After(deadline) {
 			_ = f.Close() // the lock error is the one to report
-			return nil, fmt.Errorf("history: data directory: %w", ErrBusy)
+			return nil, fmt.Errorf("history: %w", busy)
 		}
 		select {
 		case <-ctx.Done():

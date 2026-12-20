@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -34,7 +35,7 @@ func helper(mode, dir, arg string) int {
 	case "open":
 		return 0
 	case "turn":
-		p, err := s.Begin(ctx, bind("/ws"), "", arg)
+		p, err := s.Begin(ctx, bind("/ws"), "", arg, opts(noGrant))
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 3
@@ -47,13 +48,34 @@ func helper(mode, dir, arg string) int {
 		return 0
 	case "accept-then-die":
 		// Accept a continuation, then exit abruptly while holding the turn.
-		p, err := s.Begin(ctx, bind("/ws"), arg, "never answered")
+		p, err := s.Begin(ctx, bind("/ws"), arg, "never answered", opts(noGrant))
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 3
 		}
 		fmt.Print(p.RunID)
 		os.Exit(0)
+	case "recover-killed":
+		// Sweep, and SIGKILL the process inside the nth recovery
+		// transaction: its row is written, the commit has not run and the
+		// conversation lock is held.
+		want, err := strconv.Atoi(arg)
+		if err != nil {
+			return 1
+		}
+		hits := 0
+		s.fault = func(op string) error {
+			if op == "record recovery" {
+				if hits++; hits == want {
+					p, _ := os.FindProcess(os.Getpid())
+					_ = p.Kill()
+					select {} // never commit
+				}
+			}
+			return nil
+		}
+		_, _, _ = s.Recover(ctx)
+		return 5 // not killed
 	}
 	return 1
 }
@@ -68,6 +90,22 @@ func runHelper(t *testing.T, mode, dir, arg string) (string, error) {
 		return "", fmt.Errorf("%w: %s", err, errOut.String())
 	}
 	return out.String(), nil
+}
+
+var noGrant = Grant{Mode: "none", Granter: "tester"}
+
+// opts returns options with grant g and a fresh client request ID.
+func opts(g Grant) Options {
+	return Options{Grant: g, ClientRequest: randomID()}
+}
+
+// brief renders turns without run IDs and replies, for text-only checks.
+func brief(turns []Turn) string {
+	out := ""
+	for _, t := range turns {
+		out += fmt.Sprintf("{%q %q %s}", t.Prompt, t.Answer, t.Outcome)
+	}
+	return out
 }
 
 func bind(ws string) Binding {
@@ -87,7 +125,7 @@ func open(t *testing.T, dir string) *Store {
 func turn(t *testing.T, s *Store, b Binding, id, prompt, answer, outcome string) *Pending {
 	t.Helper()
 	ctx := context.Background()
-	p, err := s.Begin(ctx, b, id, prompt)
+	p, err := s.Begin(ctx, b, id, prompt, opts(noGrant))
 	if err != nil {
 		t.Fatalf("Begin(%q): %v", prompt, err)
 	}
@@ -172,7 +210,7 @@ func TestOpenCreatesPrivateStoreThatAnotherProcessReads(t *testing.T) {
 	s := open(t, dir)
 	got := show(t, s, "/ws", id)
 	want := []Turn{{Prompt: "hello from child", Answer: "answer to hello from child", Outcome: "completed"}}
-	if fmt.Sprint(got) != fmt.Sprint(want) {
+	if brief(got) != brief(want) {
 		t.Fatalf("turns = %+v, want %+v", got, want)
 	}
 }
@@ -214,23 +252,24 @@ func TestReopenKeepsLogicalContents(t *testing.T) {
 func TestFailedMigrationStopsAtLastSuccessfulBoundary(t *testing.T) {
 	dir := t.TempDir()
 	ctx := context.Background()
-	good := migrations[0]
+	good := migrations
 	extra := "CREATE TABLE extra (x INTEGER);"
 	bad := "CREATE TABLE half (x INTEGER); INSERT INTO missing VALUES (1);"
+	with := func(more ...string) []string { return append(append([]string(nil), good...), more...) }
 
-	s, err := openWith(ctx, dir, []string{good})
+	s, err := openWith(ctx, dir, good)
 	if err != nil {
 		t.Fatal(err)
 	}
 	p := turn(t, s, bind("/ws"), "", "kept", "yes", "completed")
 	closeStore(t, s)
 
-	_, err = openWith(ctx, dir, []string{good, extra, bad})
+	_, err = openWith(ctx, dir, with(extra, bad))
 	if !errors.Is(err, ErrStorage) {
 		t.Fatalf("err = %v, want ErrStorage", err)
 	}
-	if v := rawVersion(t, dir); v != 2 {
-		t.Fatalf("version = %d, want 2", v)
+	if v := rawVersion(t, dir); v != len(good)+1 {
+		t.Fatalf("version = %d, want %d", v, len(good)+1)
 	}
 	db := rawDB(t, dir)
 	for name, want := range map[string]int{"half": 0, "extra": 1} {
@@ -243,7 +282,7 @@ func TestFailedMigrationStopsAtLastSuccessfulBoundary(t *testing.T) {
 		}
 	}
 
-	s2, err := openWith(ctx, dir, []string{good, extra})
+	s2, err := openWith(ctx, dir, with(extra))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -298,11 +337,11 @@ func TestBeginRejectsInvalidInputWithoutCreatingAnything(t *testing.T) {
 		"no workspace": {Endpoint: "e", Upstream: "u", Model: "m"},
 		"no model":     {Workspace: "/ws", Endpoint: "e", Upstream: "u"},
 	} {
-		if _, err := s.Begin(ctx, b, "", "q"); !errors.Is(err, ErrInvalid) {
+		if _, err := s.Begin(ctx, b, "", "q", opts(noGrant)); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%s: err = %v, want ErrInvalid", name, err)
 		}
 	}
-	if _, err := s.Begin(ctx, bind("/ws"), "", ""); !errors.Is(err, ErrInvalid) {
+	if _, err := s.Begin(ctx, bind("/ws"), "", "", opts(noGrant)); !errors.Is(err, ErrInvalid) {
 		t.Errorf("empty prompt: err = %v", err)
 	}
 	if got := list(t, s, "/ws"); len(got) != 0 {
@@ -313,7 +352,7 @@ func TestBeginRejectsInvalidInputWithoutCreatingAnything(t *testing.T) {
 func TestAcceptedTurnIsVisibleBeforeFinishAndFailureIsRecorded(t *testing.T) {
 	s := open(t, t.TempDir())
 	ctx := context.Background()
-	p, err := s.Begin(ctx, bind("/ws"), "", "will fail")
+	p, err := s.Begin(ctx, bind("/ws"), "", "will fail", opts(noGrant))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -332,7 +371,7 @@ func TestAcceptedTurnIsVisibleBeforeFinishAndFailureIsRecorded(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := show(t, s, "/ws", p.ID)
-	if fmt.Sprint(got) != fmt.Sprint([]Turn{{Prompt: "will fail", Outcome: "failed"}}) {
+	if brief(got) != brief([]Turn{{Prompt: "will fail", Outcome: "failed"}}) || got[0].RunID != p.RunID {
 		t.Fatalf("after failure = %+v", got)
 	}
 	if err := p.Finish(ctx, "again", "completed"); !errors.Is(err, ErrInvalid) {
@@ -343,7 +382,7 @@ func TestAcceptedTurnIsVisibleBeforeFinishAndFailureIsRecorded(t *testing.T) {
 func TestFinishRejectsUnknownOutcomeAndCloseStillReleases(t *testing.T) {
 	s := open(t, t.TempDir())
 	ctx := context.Background()
-	p, err := s.Begin(ctx, bind("/ws"), "", "q")
+	p, err := s.Begin(ctx, bind("/ws"), "", "q", opts(noGrant))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -356,12 +395,13 @@ func TestFinishRejectsUnknownOutcomeAndCloseStillReleases(t *testing.T) {
 	if err = p.Close(); err != nil {
 		t.Fatalf("second Close: %v", err)
 	}
-	next, err := s.Begin(ctx, bind("/ws"), p.ID, "next")
+	next, err := s.Begin(ctx, bind("/ws"), p.ID, "next", opts(noGrant))
 	if err != nil {
 		t.Fatalf("lock not released: %v", err)
 	}
 	defer closePending(t, next)
-	if len(next.Prior) != 1 || next.Prior[0].Outcome != OutcomeUnfinished {
+	// The abandoned turn's owner is gone, so continuing recovers it first.
+	if len(next.Prior) != 1 || next.Prior[0].Outcome != "interrupted" || len(next.Recovered) != 1 {
 		t.Fatalf("prior = %+v", next.Prior)
 	}
 }
@@ -374,7 +414,7 @@ func TestContinuationSeesPriorTurnsInOrder(t *testing.T) {
 	closeStore(t, s)
 
 	s = open(t, dir)
-	p, err := s.Begin(context.Background(), bind("/ws"), first.ID, "third")
+	p, err := s.Begin(context.Background(), bind("/ws"), first.ID, "third", opts(noGrant))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -383,8 +423,35 @@ func TestContinuationSeesPriorTurnsInOrder(t *testing.T) {
 		{Prompt: "Grüße 🌍", Answer: "Hallo", Outcome: "completed"},
 		{Prompt: "stop early", Answer: "partial te", Outcome: "cancelled"},
 	}
-	if p.ID != first.ID || p.RunID == first.RunID || fmt.Sprint(p.Prior) != fmt.Sprint(want) {
+	if p.ID != first.ID || p.RunID == first.RunID || brief(p.Prior) != brief(want) {
 		t.Fatalf("pending = %+v", p)
+	}
+}
+
+// An inspection probe or recovery sweep holds a conversation lock only
+// briefly; a continuation started meanwhile is not refused as a conflict.
+func TestBrieflyHeldLockDoesNotRefuseContinuation(t *testing.T) {
+	s := open(t, t.TempDir())
+	c := turn(t, s, bind("/ws"), "", "q", "a", "completed")
+	probe, err := lockTry(s.root, "turns/"+c.ID+".lock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Release the probe only once Begin has found the lock busy.
+	var busy int
+	lockBusy = func(string) {
+		if busy++; busy == 1 {
+			_ = probe.Close()
+		}
+	}
+	t.Cleanup(func() { lockBusy = nil })
+	p, err := s.Begin(context.Background(), bind("/ws"), c.ID, "follow-up", opts(noGrant))
+	if err != nil {
+		t.Fatal(err)
+	}
+	closePending(t, p)
+	if busy != 1 {
+		t.Fatalf("busy attempts = %d, want 1", busy)
 	}
 }
 
@@ -393,11 +460,11 @@ func TestConcurrentContinuationOfSameConversationConflicts(t *testing.T) {
 	other := open(t, s.root.Name()) // a second handle stands in for another process
 	ctx := context.Background()
 	c := turn(t, s, bind("/ws"), "", "q", "a", "completed")
-	p, err := s.Begin(ctx, bind("/ws"), c.ID, "first writer")
+	p, err := s.Begin(ctx, bind("/ws"), c.ID, "first writer", opts(noGrant))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := other.Begin(ctx, bind("/ws"), c.ID, "second writer"); !errors.Is(err, ErrConflict) {
+	if _, err := other.Begin(ctx, bind("/ws"), c.ID, "second writer", opts(noGrant)); !errors.Is(err, ErrConflict) {
 		t.Fatalf("err = %v, want ErrConflict", err)
 	}
 	// An independent conversation proceeds meanwhile.
@@ -418,7 +485,7 @@ func TestProcessDeathReleasesTurnAndKeepsAcceptedPrompt(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := show(t, s, "/ws", c.ID)
-	if len(got) != 2 || got[1] != (Turn{Prompt: "never answered", Outcome: OutcomeUnfinished}) {
+	if len(got) != 2 || brief(got[1:]) != brief([]Turn{{Prompt: "never answered", Outcome: OutcomeUnfinished}}) {
 		t.Fatalf("turns = %+v", got)
 	}
 	turn(t, s, bind("/ws"), c.ID, "after crash", "ok", "completed")
@@ -446,7 +513,7 @@ func TestListIsScopedOrderedAndStable(t *testing.T) {
 	if _, err := s.Show(context.Background(), "/a", other.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("cross-workspace Show err = %v", err)
 	}
-	if _, err := s.Begin(context.Background(), bind("/a"), other.ID, "q"); !errors.Is(err, ErrNotFound) {
+	if _, err := s.Begin(context.Background(), bind("/a"), other.ID, "q", opts(noGrant)); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("cross-workspace Begin err = %v", err)
 	}
 	// Show does not change recency.
@@ -489,7 +556,7 @@ func TestContinuationRejectsChangedBinding(t *testing.T) {
 	} {
 		b := bind("/ws")
 		change(&b)
-		if _, err := s.Begin(context.Background(), b, c.ID, "q"); !errors.Is(err, ErrMismatch) {
+		if _, err := s.Begin(context.Background(), b, c.ID, "q", opts(noGrant)); !errors.Is(err, ErrMismatch) {
 			t.Errorf("binding %+v err = %v, want ErrMismatch", b, err)
 		}
 	}
@@ -502,7 +569,7 @@ func TestErrorsDoNotLeakContent(t *testing.T) {
 	dir := t.TempDir()
 	s := open(t, dir)
 	ctx := context.Background()
-	p, err := s.Begin(ctx, bind("/ws"), "", "secret-prompt")
+	p, err := s.Begin(ctx, bind("/ws"), "", "secret-prompt", opts(noGrant))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -521,7 +588,7 @@ func TestCancelledContextAcceptsNothing(t *testing.T) {
 	s := open(t, t.TempDir())
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := s.Begin(ctx, bind("/ws"), "", "q"); err == nil {
+	if _, err := s.Begin(ctx, bind("/ws"), "", "q", opts(noGrant)); err == nil {
 		t.Fatal("Begin succeeded with cancelled context")
 	}
 	if got := list(t, s, "/ws"); len(got) != 0 {

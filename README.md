@@ -31,9 +31,15 @@ Replace `"$id"` with the conversation ID, or set `id` to that value. To send a f
 ./callosum resume "$id" 'follow-up prompt'
 ```
 
-Continuing starts a new request with the earlier completed exchanges as context. It does not resume an interrupted run or replay earlier work.
+Continuing starts a new run with every earlier turn as context. Non-completed turns carry a Callosum ending note. A fresh tool flag can grant access for the new run only, for example `./callosum --read-only resume "$id" 'follow-up prompt'`. Earlier grants are never restored. Listing and inspection reject tool flags.
 
-Prompts and replies are stored locally as plaintext in a SQLite database until explicitly removed, under the absolute directory `CALLOSUM_HOME` (default `~/.callosum`). Avoid saving sensitive prompts or replies. Use `--ephemeral` to skip local history; Soma and the upstream provider may still retain data.
+Durable work flags apply to a new prompt or a follow-up:
+
+- `--retain-context` saves the run's replies, tool arguments and results in the transcript so a later continuation can send them again. Without it, earlier calls are represented by a safe summary. Operational history never stores those payloads.
+- `--request-id ID` deduplicates a resend of the same target and prompt. The CLI reports the original run without sending anything; it exits 0 if that run completed, 1 otherwise. A different target or prompt with the same ID is rejected. The default ID is random.
+- `--max-context-bytes N` caps rebuilt context, including the new prompt (1–262144 bytes, default 262144). Oversize input is refused before a run is accepted or a request is sent.
+
+Prompts and answers are stored locally as plaintext in a SQLite database until explicitly removed, under the absolute directory `CALLOSUM_HOME` (default `~/.callosum`). Avoid saving sensitive prompts or replies. Use `--ephemeral` to skip local history; it rejects the three flags above. Soma and the upstream provider may still retain data.
 
 ```sh
 ./callosum --ephemeral 'prompt'
@@ -41,7 +47,16 @@ Prompts and replies are stored locally as plaintext in a SQLite database until e
 ./callosum --ephemeral --timeout 5m 'prompt'
 ```
 
-Tool modes (`--read-only`, `--allow-write`, and `--allow-native`) require `--ephemeral` and cannot be continued.
+Tool modes (`--read-only`, `--allow-write`, and `--allow-native`) grant access for one run. Without `--ephemeral`, the run also saves a work history: model requests with reported usage, tool operations with their authority decision and outcome, changed paths, and SHA-256 digests and sizes of changed files. It stores no tool arguments, file contents, shell commands or output. Each run prints `run=...` on stderr. Inspect a run, or the runs that changed a file in this workspace, without contacting Soma:
+
+```sh
+./callosum history "$run"
+./callosum history --path README.md
+```
+
+Before accepting a durable prompt, Callosum reports newly recovered runs as `interrupted` or `stopped` (if cancellation was accepted). An operation with `effect=unknown` may have taken effect; verify before retrying. Recovery never reruns, retries or resumes anything.
+
+`history RUN_ID` shows derived call states (`confirmed`, `unknown`, `not_started`, `refused`), `live=`, `follows=` (the previous run), and any recorded recovery decision. A run with neither a terminal outcome nor a recovery decision shows as an `"incomplete record"`. Inspection does not record recovery.
 
 To let Callosum list directory entries and read files in pages, run this from the directory you want it to inspect (adjust the path to the binary as needed):
 

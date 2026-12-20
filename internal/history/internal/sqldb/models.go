@@ -8,6 +8,21 @@ import (
 	"database/sql"
 )
 
+type ContextReply struct {
+	RequestID string
+	RunID     string
+	Text      string
+	Aborted   int64
+	Calls     string
+}
+
+type ContextResult struct {
+	OperationID string
+	RunID       string
+	Content     string
+	IsError     int64
+}
+
 type Conversation struct {
 	ID        string
 	Workspace string
@@ -19,6 +34,20 @@ type Conversation struct {
 	Activity  int64
 }
 
+type Grant struct {
+	ID        string
+	RunID     string
+	Seq       int64
+	Mode      string
+	Scope     string
+	Root      string
+	Bounded   int64
+	Granter   string
+	Via       string
+	Duration  string
+	CreatedAt int64
+}
+
 type Message struct {
 	ConversationID string
 	Seq            int64
@@ -28,6 +57,63 @@ type Message struct {
 	CreatedAt      int64
 }
 
+type ModelRequest struct {
+	ID               string
+	RunID            string
+	Seq              int64
+	Number           int64
+	StartedAt        int64
+	FinishedAt       sql.NullInt64
+	Outcome          sql.NullString
+	Upstream         sql.NullString
+	FinishReason     sql.NullString
+	InputTokens      sql.NullInt64
+	OutputTokens     sql.NullInt64
+	CacheReadTokens  sql.NullInt64
+	CacheWriteTokens sql.NullInt64
+	Aborted          sql.NullInt64
+}
+
+type Operation struct {
+	ID           string
+	RunID        string
+	Seq          int64
+	RequestID    string
+	CallID       string
+	Tool         string
+	Decision     string
+	GrantID      string
+	BeforeSha256 sql.NullString
+	BeforeSize   sql.NullInt64
+	StartedAt    int64
+	SettledAt    sql.NullInt64
+	Outcome      sql.NullString
+	Effect       sql.NullString
+	ShellStatus  sql.NullString
+	ExitCode     sql.NullInt64
+	Position     sql.NullInt64
+	ArgsSha256   sql.NullString
+	Attempt      int64
+}
+
+type Recovery struct {
+	RunID       string
+	Disposition string
+	Confirmed   int64
+	Unknown     int64
+	NotStarted  int64
+	InstanceID  string
+	DecidedAt   int64
+}
+
+type ReplyCall struct {
+	RequestID string
+	RunID     string
+	Position  int64
+	CallID    string
+	Tool      string
+}
+
 type Run struct {
 	ID             string
 	ConversationID string
@@ -35,4 +121,33 @@ type Run struct {
 	StartedAt      int64
 	FinishedAt     sql.NullInt64
 	Outcome        sql.NullString
+}
+
+type WorkRun struct {
+	RunID            string
+	AgentID          string
+	InstanceID       string
+	Computer         string
+	Initiator        string
+	InstructionSeq   int64
+	Provider         string
+	State            string
+	NextSeq          int64
+	Format           int64
+	RetainContext    int64
+	ClientRequestID  sql.NullString
+	FollowsRunID     sql.NullString
+	CancelAcceptedAt sql.NullInt64
+}
+
+type WorkspaceChange struct {
+	OperationID  string
+	RunID        string
+	Seq          int64
+	Path         string
+	Created      int64
+	BeforeSha256 sql.NullString
+	BeforeSize   sql.NullInt64
+	AfterSha256  string
+	AfterSize    int64
 }

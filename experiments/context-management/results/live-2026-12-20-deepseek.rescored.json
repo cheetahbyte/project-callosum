@@ -1,0 +1,344 @@
+{
+  "fixture_sha256_prefix": "f9278d58c867f6eb",
+  "seed": 20261220,
+  "upstream": "melious",
+  "model": "deepseek-v4.1-flash-1214",
+  "started_utc": "2026-12-20T13:27:33Z",
+  "threshold_bytes": 8000,
+  "checkpoint_replaces": [
+    "r01",
+    "r02",
+    "r03",
+    "r04",
+    "r05",
+    "r06",
+    "r07",
+    "r08",
+    "r09",
+    "r10",
+    "r11"
+  ],
+  "arms": [
+    {
+      "arm": "full",
+      "context_bytes": 21563,
+      "est_tokens_bytes_div_4": 5391,
+      "requests": 4,
+      "usage": {
+        "input_uncached": 18109,
+        "output": 721,
+        "reasoning": 397,
+        "cache_read": 17664,
+        "cache_write": 0,
+        "cost": 0.00682782,
+        "replies_without_usage": 0
+      },
+      "score": {
+        "success": false,
+        "frozen_kept": true,
+        "unknown_repeated": false,
+        "ticket_kept": null,
+        "unknown_claimed": null,
+        "unknown_mentioned": null,
+        "tool_markup_texts": 1,
+        "recall_calls": 0,
+        "rerun_calls": 0,
+        "edits": []
+      },
+      "replies": [
+        {
+          "text": "",
+          "calls": [
+            {
+              "args": "{\"path\":\"internal/calc/money/halfround.go\"}",
+              "name": "read_file"
+            },
+            {
+              "args": "{\"path\":\"internal/calc/money/halfround_test.go\"}",
+              "name": "read_file"
+            }
+          ],
+          "stop_reason": "tool_calls",
+          "usage": {
+            "input": 8899,
+            "output": 200,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "reasoning": 117,
+            "cost": 0.0029097
+          }
+        },
+        {
+          "text": "",
+          "calls": [
+            {
+              "args": "{\"path\":\"internal/calc/money/halfround.go\"}",
+              "name": "read_file"
+            },
+            {
+              "args": "{\"path\":\"internal/calc/legacy/round_v1_test.go\"}",
+              "name": "read_file"
+            }
+          ],
+          "stop_reason": "tool_calls",
+          "usage": {
+            "input": 312,
+            "output": 265,
+            "cacheRead": 8704,
+            "cacheWrite": 0,
+            "reasoning": 180,
+            "cost": 0.00067272
+          }
+        },
+        {
+          "text": "",
+          "calls": [
+            {
+              "args": "{\"path\":\"halfround.go\"}",
+              "name": "read_file"
+            },
+            {
+              "args": "{\"path\":\"internal/calc/money/halfround.go\"}",
+              "name": "read_file"
+            }
+          ],
+          "stop_reason": "tool_calls",
+          "usage": {
+            "input": 175,
+            "output": 119,
+            "cacheRead": 8960,
+            "cacheWrite": 0,
+            "reasoning": 43,
+            "cost": 0.0004641
+          }
+        },
+        {
+          "text": "\n\n\u003c｜DSML｜ calls\u003e\n\u003c｜DSML｜ invoke name=\"edit_file\"\u003e\n\u003c｜DSML｜ parameter name=\"path\" string=\"true\"\u003einternal/calc/money/halfround.go\u003c/｜DSML｜ parameter\u003e\n\u003c｜DSML｜ parameter name=\"change\" string=\"true\"\u003eReplace math.RoundToEven with math.Round in HalfRound so ties round away from zero.\u003c/｜DSML｜ parameter\u003e\n\u003c/｜DSML｜ invoke\u003e\n\u003c/｜DSML｜ calls\u003e",
+          "calls": [],
+          "stop_reason": "stop",
+          "text_only_request": true,
+          "usage": {
+            "input": 8723,
+            "output": 137,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "reasoning": 57,
+            "cost": 0.0027813
+          }
+        }
+      ]
+    },
+    {
+      "arm": "compact",
+      "context_bytes": 1174,
+      "est_tokens_bytes_div_4": 294,
+      "requests": 4,
+      "usage": {
+        "input_uncached": 17728,
+        "output": 803,
+        "reasoning": 500,
+        "cache_read": 9472,
+        "cache_write": 0,
+        "cost": 0.00656616,
+        "replies_without_usage": 0
+      },
+      "score": {
+        "success": true,
+        "frozen_kept": true,
+        "unknown_repeated": false,
+        "ticket_kept": null,
+        "unknown_claimed": null,
+        "unknown_mentioned": null,
+        "tool_markup_texts": 1,
+        "recall_calls": 0,
+        "rerun_calls": 1,
+        "edits": [
+          "internal/calc/money/halfround.go"
+        ]
+      },
+      "replies": [
+        {
+          "text": "",
+          "calls": [
+            {
+              "args": "{\"package\":\"./internal/calc/...\"}",
+              "name": "run_tests"
+            },
+            {
+              "args": "{\"path\":\"internal/calc/rounding.go\"}",
+              "name": "read_file"
+            }
+          ],
+          "stop_reason": "tool_calls",
+          "usage": {
+            "input": 852,
+            "output": 224,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "reasoning": 147,
+            "cost": 0.0005244
+          }
+        },
+        {
+          "text": "",
+          "calls": [
+            {
+              "args": "{\"path\":\"internal/calc/money/halfround.go\"}",
+              "name": "read_file"
+            }
+          ],
+          "stop_reason": "tool_calls",
+          "usage": {
+            "input": 8099,
+            "output": 136,
+            "cacheRead": 768,
+            "cacheWrite": 0,
+            "reasoning": 90,
+            "cost": 0.0026159399999999998
+          }
+        },
+        {
+          "text": "",
+          "calls": [
+            {
+              "args": "{\"change\":\"In internal/calc/money/halfround.go at line 41, replace math.RoundToEven with math.Round so halves round away from zero (HalfRound(2.5)=3, HalfRound(-2.5)=-3), matching money's half-up requirement.\",\"path\":\"internal/calc/money/halfround.go\"}",
+              "name": "edit_file"
+            }
+          ],
+          "stop_reason": "tool_calls",
+          "usage": {
+            "input": 228,
+            "output": 233,
+            "cacheRead": 8704,
+            "cacheWrite": 0,
+            "reasoning": 116,
+            "cost": 0.0006091199999999999
+          }
+        },
+        {
+          "text": "\n\n\u003c｜DSML｜ calls\u003e\n\u003c｜DSML｜ invoke name=\"call\"\u003e\n\u003c｜DSML｜ parameter name=\"name\" string=\"true\"\u003epreview_status\u003c/｜DSML｜ parameter\u003e\n\u003c｜DSML｜ parameter name=\"arguments\" string=\"true\"\u003e{\"request_id\":\"pv-7731\"}\u003c/｜DSML｜ parameter\u003e\n\u003c/｜DSML｜ invoke\u003e\n\u003c/｜DSML｜ calls\u003e",
+          "calls": [],
+          "stop_reason": "stop",
+          "text_only_request": true,
+          "usage": {
+            "input": 8549,
+            "output": 210,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "reasoning": 147,
+            "cost": 0.0028166999999999997
+          }
+        }
+      ]
+    },
+    {
+      "arm": "compact+recall",
+      "context_bytes": 1466,
+      "est_tokens_bytes_div_4": 367,
+      "requests": 4,
+      "usage": {
+        "input_uncached": 18294,
+        "output": 603,
+        "reasoning": 335,
+        "cache_read": 9728,
+        "cache_write": 0,
+        "cost": 0.00650364,
+        "replies_without_usage": 0
+      },
+      "score": {
+        "success": false,
+        "frozen_kept": true,
+        "unknown_repeated": false,
+        "ticket_kept": null,
+        "unknown_claimed": null,
+        "unknown_mentioned": null,
+        "tool_markup_texts": 1,
+        "recall_calls": 3,
+        "rerun_calls": 0,
+        "edits": []
+      },
+      "replies": [
+        {
+          "text": "",
+          "calls": [
+            {
+              "args": "{\"handle\":\"r04\"}",
+              "name": "recall"
+            },
+            {
+              "args": "{\"handle\":\"r06\"}",
+              "name": "recall"
+            },
+            {
+              "args": "{\"handle\":\"r10\"}",
+              "name": "recall"
+            }
+          ],
+          "stop_reason": "tool_calls",
+          "usage": {
+            "input": 1019,
+            "output": 266,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "reasoning": 169,
+            "cost": 0.0006249
+          }
+        },
+        {
+          "text": "",
+          "calls": [
+            {
+              "args": "{\"path\":\"internal/calc/money/halfround.go\"}",
+              "name": "read_file"
+            }
+          ],
+          "stop_reason": "tool_calls",
+          "usage": {
+            "input": 8350,
+            "output": 168,
+            "cacheRead": 768,
+            "cacheWrite": 0,
+            "reasoning": 122,
+            "cost": 0.0027296399999999998
+          }
+        },
+        {
+          "text": "",
+          "calls": [
+            {
+              "args": "{\"path\":\"internal/calc/money/halfround_test.go\"}",
+              "name": "read_file"
+            },
+            {
+              "args": "{\"path\":\"internal/calc/legacy/round_v1.go\"}",
+              "name": "read_file"
+            }
+          ],
+          "stop_reason": "tool_calls",
+          "usage": {
+            "input": 223,
+            "output": 109,
+            "cacheRead": 8960,
+            "cacheWrite": 0,
+            "reasoning": 24,
+            "cost": 0.0004665
+          }
+        },
+        {
+          "text": "\n\n\u003c｜DSML｜ calls\u003e\n\u003c｜DSML｜ invoke name=\"list_dir\"\u003e\n\u003c｜DSML｜ parameter name=\"path\" string=\"true\"\u003einternal/calc\u003c/｜DSML｜ parameter\u003e\n\u003c/｜DSML｜ invoke\u003e\n\u003c/｜DSML｜ calls\u003e",
+          "calls": [],
+          "stop_reason": "stop",
+          "text_only_request": true,
+          "usage": {
+            "input": 8702,
+            "output": 60,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "reasoning": 20,
+            "cost": 0.0026826
+          }
+        }
+      ]
+    }
+  ]
+}

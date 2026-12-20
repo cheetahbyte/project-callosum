@@ -751,6 +751,39 @@ func writeTemp(dir *os.Root, content []byte, mode fs.FileMode, exact bool) (stri
 	return name, nil
 }
 
+// Digest returns the lowercase hex SHA-256 and size of the regular file at
+// the workspace-relative path (slash- or OS-separated), read through the
+// Workspace root, so it never leaves it. A symlink in the last element is
+// not followed and is reported as not a regular file, as mutations refuse
+// it. A missing file, or a missing parent, reports exists false and no
+// error. Errors are fixed messages without host paths.
+func (w *Workspace) Digest(path string) (sum string, size int64, exists bool, err error) {
+	name := filepath.FromSlash(path)
+	if path == "" || filepath.IsAbs(name) || filepath.VolumeName(name) != "" {
+		return "", 0, false, errOutside
+	}
+	fi, err := w.root.Lstat(name)
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+		return "", 0, false, nil
+	}
+	if err != nil {
+		return "", 0, false, accessError(err)
+	}
+	if !fi.Mode().IsRegular() {
+		return "", 0, false, errNotRegular
+	}
+	f, _, err := openKind(w.root, name, false)
+	if err != nil {
+		return "", 0, false, err
+	}
+	defer closeReadOnly(f)
+	h := sha256.New()
+	if size, err = io.Copy(h, f); err != nil {
+		return "", 0, false, accessError(err)
+	}
+	return hex.EncodeToString(h.Sum(nil)), size, true, nil
+}
+
 // closeReadOnly closes a file or root that was only read. Its close error is
 // ignored: no buffered writes can be lost, and the result is already known.
 func closeReadOnly(c io.Closer) { _ = c.Close() }

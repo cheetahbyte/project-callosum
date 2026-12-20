@@ -1,5 +1,5 @@
-// Package inference runs one ephemeral, headless model inference through a
-// Soma gateway and reports its progress and outcome in provider-neutral terms.
+// Package inference runs one headless model inference through a Soma
+// gateway and reports its progress and outcome in provider-neutral terms.
 //
 // Run sends one request; RunWithTools additionally offers the read-only list
 // and read tools and loops until the model answers; RunWithWrites also offers
@@ -11,12 +11,27 @@
 //	res, err := inference.RunWithWrites(ctx, cfg, prompt, observer, call)
 //	res, err := inference.RunNative(ctx, cfg, prompt, observer, call)
 //
-// RunConversation sends a text-only follow-up after the completed earlier
-// turns of a conversation, under a run ID the caller supplies; Validate checks
-// its input before the caller admits the request:
+// RunConversation sends a text-only follow-up after the earlier turns of a
+// conversation, under a run ID the caller supplies; Validate and
+// CheckContext check its input before the caller admits the request:
 //
 //	err := inference.Validate(ctx, cfg, prompt)
+//	err = inference.CheckContext(limit, prior, prompt)
 //	res, err := inference.RunConversation(ctx, cfg, runID, prior, prompt, observer)
+//
+// RunDurable is the durable run: it sends the earlier turns and the prompt
+// under a caller-supplied run ID, offers the tools its Access
+// grants, and records each model request and tool operation through a
+// Recorder before dispatch and after it settles. A recorder error stops the
+// run before the next dispatch with FailStore:
+//
+//	res, err := inference.RunDurable(ctx, cfg, prompt, observer, inference.Durable{
+//		RunID: runID, Prior: prior, Access: inference.AccessWrite, Call: call, Recorder: rec,
+//	})
+//
+// In every tool run, list, read, write and edit calls whose path is absolute
+// or leaves the workspace lexically are denied without reaching the handler;
+// unknown tools and invalid arguments are rejected.
 //
 // err is non-nil only when the request was rejected before a run started
 // (empty prompt, incomplete or invalid configuration, no context deadline);
@@ -103,7 +118,8 @@ const (
 	ToolOK        ToolOutcome = "ok"
 	ToolError     ToolOutcome = "error"     // the handler returned an error
 	ToolRejected  ToolOutcome = "rejected"  // unknown tool or invalid arguments; not dispatched
-	ToolCancelled ToolOutcome = "cancelled" // the run was cancelled while the handler ran
+	ToolDenied    ToolOutcome = "denied"    // refused by the grant; not dispatched
+	ToolCancelled ToolOutcome = "cancelled" // the run was cancelled before or while the handler ran
 )
 
 // ToolInfo is safe metadata about one tool operation. Arguments, results,
@@ -215,8 +231,8 @@ type Result struct {
 	UsagePartial bool
 	// Requests is the number of model requests started (tool runs).
 	Requests int
-	// ToolCalls is the number of tool calls handled, dispatched or
-	// rejected (tool runs).
+	// ToolCalls is the number of tool calls handled, dispatched, denied
+	// or rejected (tool runs).
 	ToolCalls int
 	// Failure is set when Outcome is OutcomeFailed.
 	Failure *Failure
@@ -260,6 +276,7 @@ const (
 	FailToolCall        FailureCategory = "tool_call"        // an unsupported or malformed tool call
 	FailLimit           FailureCategory = "limit"            // a request or tool-call limit was reached
 	FailProvider        FailureCategory = "provider"         // any other provider failure
+	FailStore           FailureCategory = "store"            // work history could not be saved
 )
 
 // Failure is a safe description of a failed run.
@@ -281,9 +298,19 @@ func (f *Failure) Error() string {
 	return fmt.Sprintf("%s: %s", f.Category, f.Message)
 }
 
+// LimitError reports a rebuilt conversation context larger than its limit,
+// in bytes. Its message is the FailLimit message a run would report.
+type LimitError struct {
+	Size, Limit int
+}
+
+func (e *LimitError) Error() string {
+	return fmt.Sprintf("the conversation context is %d bytes, over the context limit of %d bytes; start a new conversation", e.Size, e.Limit)
+}
+
 // InputError reports a request rejected before a run started. Field names
 // the offending input ("prompt", "endpoint", "token", "upstream", "model",
-// "deadline", "tools", "run", "history"); Message is safe to show.
+// "deadline", "tools", "run", "history", "context"); Message is safe to show.
 type InputError struct {
 	Field   string
 	Message string

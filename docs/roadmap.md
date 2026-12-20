@@ -17,6 +17,8 @@ Each milestone ends in a demonstration. Order can change as we use Callosum. Kee
 
 ## M2 · Continuity proposals
 
+**Complete.** Durable runs and explicit continuation are implemented. The [context experiment](../experiments/context-management/README.md) found no cost advantage for compaction on warm-cache DeepSeek. Keep full history within the configured limit; compaction and recall remain experimental.
+
 Start with a prompt, restart, inspect the exchange offline and send one follow-up. Deliver the no-tool parts of M2.2–M2.4 together before tackling side effects. Keep explicit ephemeral work independent of the database. The numbering groups behaviors, not release gates.
 
 | Slice | Proof |

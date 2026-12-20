@@ -46,10 +46,9 @@ func TestDurableFailureRemainsVisible(t *testing.T) {
 	}
 }
 
+// TestConversationProcess re-executes the test binary; TestMain runs the
+// command in the child.
 func TestConversationProcess(t *testing.T) {
-	if os.Getenv("CALLOSUM_TEST_CHILD") == "1" {
-		os.Exit(run(os.Args[3:], os.Stdout, os.Stderr))
-	}
 	dir := t.TempDir()
 	home := filepath.Join(dir, "data")
 	var requests = make(chan wire.StreamRequest, 8)

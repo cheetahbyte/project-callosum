@@ -26,6 +26,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"modernc.org/sqlite"
@@ -44,6 +45,10 @@ var (
 	ErrUnreadable  = errors.New("history database is unreadable or not a Callosum database; it was left unchanged")
 	ErrUnsupported = errors.New("history database was written by a newer callosum; upgrade callosum to read it")
 	ErrStorage     = errors.New("history storage failed")
+
+	ErrRunNotFound   = errors.New("no run with that ID")
+	ErrRunAmbiguous  = errors.New("run ID prefix matches more than one run; use more characters")
+	ErrNoWorkHistory = errors.New("run was recorded before work history existed")
 )
 
 // OutcomeUnfinished marks a turn that was accepted but has no terminal
@@ -56,6 +61,9 @@ const (
 	idLen     = 32
 	minPrefix = 4
 	openWait  = 10 * time.Second
+	// turnWait bounds how long Begin waits for a briefly held conversation
+	// lock before reporting a conflict.
+	turnWait = 500 * time.Millisecond
 )
 
 var outcomes = map[string]bool{"completed": true, "incomplete": true, "cancelled": true, "failed": true}
@@ -94,10 +102,49 @@ type Summary struct {
 	Updated time.Time
 }
 
-// Turn is one user prompt with its answer and terminal outcome.
+// Turn is one execution of a conversation: the user prompt, the answer, the
+// outcome and the committed replies with their derived call states.
 type Turn struct {
+	RunID          string
 	Prompt, Answer string
-	Outcome        string // a Finish outcome, or OutcomeUnfinished
+	// Outcome is a Finish outcome, a recovery disposition (interrupted or
+	// stopped) once one is recorded, or OutcomeUnfinished.
+	Outcome  string
+	Retained bool    // the run retained its tool exchanges for context
+	Replies  []Reply // committed replies in request order; empty for runs without work history
+}
+
+// Options are the per-run choices of Begin.
+type Options struct {
+	Grant  Grant
+	Retain bool // retain reply text, tool arguments and results for context
+	// ClientRequest is the dedupe key of the request, unique per store.
+	// Callers pass a fresh random value by default.
+	ClientRequest string
+	// Check is called inside acceptance with the reconstructed earlier
+	// turns. An error aborts acceptance unchanged and is returned as is.
+	Check func(prior []Turn) error
+}
+
+// DuplicateError reports that the client request was already accepted. No
+// run was created.
+type DuplicateError struct {
+	RunID, ConversationID string
+	Outcome               string // the original run's outcome, as in Turn
+}
+
+func (e *DuplicateError) Error() string {
+	return "history: request ID was already accepted as run " + e.RunID
+}
+
+// RunError reports a run whose records cannot be used: written in a newer
+// format or undecodable. Reason never contains payloads.
+type RunError struct {
+	RunID, Reason string
+}
+
+func (e *RunError) Error() string {
+	return "history: run " + e.RunID + ": " + e.Reason
 }
 
 // Store is an open history database. It is safe for concurrent use.
@@ -107,6 +154,12 @@ type Store struct {
 	q     *sqldb.Queries
 	now   func() time.Time
 	newID func() string
+	// instance identifies this runtime instance (one Store open).
+	instance string
+	// failed is set by the first failed write; later writes are refused.
+	failed atomic.Bool
+	// fault, set only by tests, makes the commit of the named write fail.
+	fault func(op string) error
 
 	closeOnce sync.Once
 	closeErr  error
@@ -116,9 +169,19 @@ type Store struct {
 type Pending struct {
 	ID, RunID string
 	Prior     []Turn // earlier turns of the conversation, in order
+	// GrantID is the run's grant, recorded with every operation.
+	GrantID string
+	// Unknown lists earlier operations of the conversation whose effect is
+	// unknown or that never settled, in order. Empty for a new conversation.
+	Unknown []UnknownOperation
+	// Recovered lists the dead runs of the conversation that Begin recovered.
+	Recovered []Recovery
+	// FollowsRunID is the conversation's previous run, or empty.
+	FollowsRunID string
 
 	s        *Store
 	lock     *os.File
+	retain   bool
 	finished bool
 }
 
@@ -156,7 +219,7 @@ func openRoot(ctx context.Context, root *os.Root, migs []string) (*Store, error)
 	if err := root.MkdirAll("turns", 0o700); err != nil {
 		return nil, fsError("cannot create the data directory", err)
 	}
-	lock, err := lockWait(ctx, root, "open.lock")
+	lock, err := lockWait(ctx, root, "open.lock", openWait, ErrBusy)
 	if err != nil {
 		return nil, err
 	}
@@ -179,7 +242,7 @@ func openRoot(ctx context.Context, root *os.Root, migs []string) (*Store, error)
 		_ = db.Close() // the migration error is the one to report
 		return nil, err
 	}
-	return &Store{root: root, db: db, q: sqldb.New(db), now: time.Now, newID: randomID}, nil
+	return &Store{root: root, db: db, q: sqldb.New(db), now: time.Now, newID: randomID, instance: randomID()}, nil
 }
 
 func migrate(ctx context.Context, db *sql.DB, migs []string) error {
@@ -255,6 +318,77 @@ func (s *Store) Close() error {
 	return s.closeErr
 }
 
+// Failed reports whether a write failed in this process. A failed store
+// refuses every later write without touching the database.
+func (s *Store) Failed() bool { return s.failed.Load() }
+
+func (s *Store) poisoned() error {
+	if s.failed.Load() {
+		return fmt.Errorf("history: an earlier write failed; this process records nothing more: %w", ErrStorage)
+	}
+	return nil
+}
+
+// refusal marks an error that rejects a write without a storage failure.
+type refusal struct{ err error }
+
+func (r *refusal) Error() string { return r.err.Error() }
+
+func refuse(err error) error { return &refusal{err} }
+
+// refuseRunError passes a *RunError on as a refusal and anything else as is.
+func refuseRunError(err error) error {
+	var re *RunError
+	if errors.As(err, &re) {
+		return refuse(err)
+	}
+	return err
+}
+
+// writeTx runs fn in one immediate transaction and commits it. Errors
+// wrapping ErrInvalid and refusals are returned as they are; any other
+// failure, including the commit, fails the store for later writes.
+func (s *Store) writeTx(ctx context.Context, op string, fn func(q *sqldb.Queries, now int64) error) error {
+	if err := s.poisoned(); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("history: %w", err)
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return s.fail(op, err)
+	}
+	defer func() { _ = tx.Rollback() }() // no-op after Commit
+	if err := fn(s.q.WithTx(tx), s.now().UnixNano()); err != nil {
+		var r *refusal
+		switch {
+		case errors.As(err, &r):
+			return r.err
+		case errors.Is(err, ErrInvalid):
+			return err
+		}
+		return s.fail(op, err)
+	}
+	if s.fault != nil {
+		if err := s.fault(op); err != nil {
+			return s.fail(op, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return s.fail(op, err)
+	}
+	return nil
+}
+
+func (s *Store) fail(op string, err error) error {
+	s.failed.Store(true)
+	if errors.Is(err, ErrStorage) || errors.Is(err, ErrBusy) || errors.Is(err, ErrUnreadable) {
+		return err // already classified by a read inside the transaction
+	}
+	return storageError(op, err)
+}
+
 // List returns the conversations of workspace, most recent first.
 func (s *Store) List(ctx context.Context, workspace string) ([]Summary, error) {
 	if workspace == "" {
@@ -266,7 +400,7 @@ func (s *Store) List(ctx context.Context, workspace string) ([]Summary, error) {
 	}
 	out := make([]Summary, len(rows))
 	for i, r := range rows {
-		out[i] = Summary{ID: r.ID, State: outcome(r.Outcome), Updated: time.Unix(0, r.UpdatedAt)}
+		out[i] = Summary{ID: r.ID, State: turnOutcome(r.Outcome, r.Disposition), Updated: time.Unix(0, r.UpdatedAt)}
 	}
 	return out, nil
 }
@@ -278,132 +412,204 @@ func (s *Store) Show(ctx context.Context, workspace, id string) ([]Turn, error) 
 	if err != nil {
 		return nil, err
 	}
-	return s.turns(ctx, s.q, id)
+	return turns(ctx, s.q, id)
 }
 
 // Begin accepts a turn. A blank id starts a new conversation; otherwise id
 // (or a unique prefix) names one in b.Workspace with the same binding.
-func (s *Store) Begin(ctx context.Context, b Binding, id, prompt string) (*Pending, error) {
-	if b.Workspace == "" || b.Endpoint == "" || b.Upstream == "" || b.Model == "" {
+// Under the conversation lock it first recovers the conversation's dead
+// runs, then reconstructs the earlier turns and calls o.Check, all in the
+// acceptance transaction with the new run's work record and grant.
+func (s *Store) Begin(ctx context.Context, b Binding, id, prompt string, o Options) (*Pending, error) {
+	switch {
+	case !grantModes[o.Grant.Mode]:
+		return nil, fmt.Errorf("history: unknown grant mode: %w", ErrInvalid)
+	case b.Workspace == "" || b.Endpoint == "" || b.Upstream == "" || b.Model == "":
 		return nil, fmt.Errorf("history: incomplete binding: %w", ErrInvalid)
-	}
-	if prompt == "" {
+	case prompt == "":
 		return nil, fmt.Errorf("history: empty prompt: %w", ErrInvalid)
+	case o.ClientRequest == "" || !isLabel(o.ClientRequest):
+		return nil, fmt.Errorf("history: invalid request ID: %w", ErrInvalid)
+	}
+	if err := s.poisoned(); err != nil {
+		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("history: %w", err)
 	}
 	isNew := id == ""
-	if isNew {
-		id = s.newID()
-	} else {
+	if !isNew {
 		var err error
 		if id, err = s.resolve(ctx, b.Workspace, id); err != nil {
 			return nil, err
 		}
 	}
-	lock, err := lockTry(s.root, "turns/"+id+".lock")
+	// A resent request reports its original run even while that run lives.
+	refused, err := duplicate(ctx, s.q, b, id, prompt, o.ClientRequest)
+	if err != nil {
+		return nil, storageError("check request ID", err)
+	}
+	if refused != nil {
+		return nil, refused
+	}
+	if isNew {
+		id = s.newID()
+	}
+	// An owner holds the lock for its whole run; an inspection probe or a
+	// recovery sweep holds it only briefly, so wait out such holders.
+	lock, err := lockWait(ctx, s.root, "turns/"+id+".lock", turnWait, ErrConflict)
 	if err != nil {
 		return nil, err
 	}
-	p := &Pending{ID: id, RunID: randomID(), s: s, lock: lock}
-	if err := s.accept(ctx, p, b, isNew, prompt); err != nil {
+	p := &Pending{ID: id, RunID: randomID(), GrantID: randomID(), s: s, lock: lock, retain: o.Retain}
+	if err := s.accept(ctx, p, b, isNew, prompt, o); err != nil {
 		_ = lock.Close() // the acceptance error is the one to report
 		return nil, err
 	}
 	return p, nil
 }
 
-func (s *Store) accept(ctx context.Context, p *Pending, b Binding, isNew bool, prompt string) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return storageError("accept turn", err)
+// duplicate returns a refusal when req was already accepted: a
+// *DuplicateError for the same input, ErrInvalid for other input.
+func duplicate(ctx context.Context, q *sqldb.Queries, b Binding, id, prompt, req string) (refused, err error) {
+	rows, err := q.ClientRequest(ctx, nullString(req))
+	if err != nil || len(rows) == 0 {
+		return nil, err
 	}
-	defer func() { _ = tx.Rollback() }() // no-op after Commit
-	q := s.q.WithTx(tx)
-	now := s.now().UnixNano()
-	activity, err := q.NextActivity(ctx)
-	if err != nil {
-		return storageError("accept turn", err)
+	r := rows[0]
+	// A new conversation's run is its first; a continuation names its conversation.
+	sameTarget := r.Workspace == b.Workspace && (id == "") == (r.Seq == 1) && (id == "" || r.ConversationID == id)
+	if !sameTarget || r.Prompt != prompt {
+		return fmt.Errorf("history: request ID was already used for other input: %w", ErrInvalid), nil
 	}
-	if isNew {
-		err = q.InsertConversation(ctx, sqldb.InsertConversationParams{
-			ID: p.ID, Workspace: b.Workspace, Endpoint: b.Endpoint, Upstream: b.Upstream, Model: b.Model,
-			CreatedAt: now, UpdatedAt: now, Activity: activity,
-		})
-	} else {
-		var c sqldb.Conversation
-		if c, err = q.GetConversation(ctx, p.ID); err != nil {
-			return storageError("accept turn", err)
-		}
-		if c.Workspace != b.Workspace || c.Endpoint != b.Endpoint || c.Upstream != b.Upstream || c.Model != b.Model {
-			return fmt.Errorf("history: %w", ErrMismatch)
-		}
-		if p.Prior, err = s.turns(ctx, q, p.ID); err != nil {
-			return err
-		}
-		err = q.TouchConversation(ctx, sqldb.TouchConversationParams{UpdatedAt: now, Activity: activity, ID: p.ID})
-	}
-	if err != nil {
-		return storageError("accept turn", err)
-	}
-	runSeq, err := q.NextRunSeq(ctx, p.ID)
-	if err == nil {
-		err = q.InsertRun(ctx, sqldb.InsertRunParams{ID: p.RunID, ConversationID: p.ID, Seq: runSeq, StartedAt: now})
-	}
-	if err == nil {
-		err = insertMessage(ctx, q, p, "user", prompt, now)
-	}
-	if err == nil {
-		err = tx.Commit()
-	}
-	if err != nil {
-		return storageError("accept turn", err)
-	}
-	return nil
+	return &DuplicateError{RunID: r.ID, ConversationID: r.ConversationID, Outcome: turnOutcome(r.Outcome, r.Disposition)}, nil
 }
 
-// Finish records the terminal outcome and any answer text atomically.
-// outcome is completed, incomplete, cancelled or failed; a non-empty answer
-// with another outcome is partial text. Finish does not release the lock.
-func (p *Pending) Finish(ctx context.Context, answer, outcome string) error {
-	switch {
-	case !outcomes[outcome]:
-		return fmt.Errorf("history: unknown outcome: %w", ErrInvalid)
-	case p.finished:
-		return fmt.Errorf("history: turn already finished: %w", ErrInvalid)
-	case p.lock == nil:
-		return fmt.Errorf("history: turn already closed: %w", ErrInvalid)
-	}
-	s := p.s
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return storageError("record outcome", err)
-	}
-	defer func() { _ = tx.Rollback() }() // no-op after Commit
-	q := s.q.WithTx(tx)
-	now := s.now().UnixNano()
-	n, err := q.FinishRun(ctx, sqldb.FinishRunParams{
-		Outcome: sql.NullString{String: outcome, Valid: true}, FinishedAt: sql.NullInt64{Int64: now, Valid: true}, ID: p.RunID,
+func (s *Store) accept(ctx context.Context, p *Pending, b Binding, isNew bool, prompt string, o Options) error {
+	return s.writeTx(ctx, "accept turn", func(q *sqldb.Queries, now int64) error {
+		target := p.ID
+		if isNew {
+			target = ""
+		}
+		refused, err := duplicate(ctx, q, b, target, prompt, o.ClientRequest)
+		if err != nil {
+			return err
+		}
+		if refused != nil {
+			return refuse(refused)
+		}
+		activity, err := q.NextActivity(ctx)
+		if err != nil {
+			return err
+		}
+		if isNew {
+			err = q.InsertConversation(ctx, sqldb.InsertConversationParams{
+				ID: p.ID, Workspace: b.Workspace, Endpoint: b.Endpoint, Upstream: b.Upstream, Model: b.Model,
+				CreatedAt: now, UpdatedAt: now, Activity: activity,
+			})
+		} else {
+			err = s.prepareContinuation(ctx, q, p, b, now, activity)
+		}
+		if err != nil {
+			return err
+		}
+		if o.Check != nil {
+			if checkErr := o.Check(p.Prior); checkErr != nil {
+				return refuse(checkErr)
+			}
+		}
+		runSeq, err := q.NextRunSeq(ctx, p.ID)
+		if err != nil {
+			return err
+		}
+		if err = q.InsertRun(ctx, sqldb.InsertRunParams{ID: p.RunID, ConversationID: p.ID, Seq: runSeq, StartedAt: now}); err != nil {
+			return err
+		}
+		msgSeq, err := insertMessage(ctx, q, p, "user", prompt, now)
+		if err != nil {
+			return err
+		}
+		return s.insertWork(ctx, q, p, b.Workspace, msgSeq, o, now)
 	})
-	if err == nil && n != 1 {
-		err = errors.New("run missing or finished")
-	}
-	if err == nil && answer != "" {
-		err = insertMessage(ctx, q, p, "assistant", answer, now)
-	}
-	var activity int64
-	if err == nil {
-		activity, err = q.NextActivity(ctx)
-	}
-	if err == nil {
-		err = q.TouchConversation(ctx, sqldb.TouchConversationParams{UpdatedAt: now, Activity: activity, ID: p.ID})
-	}
-	if err == nil {
-		err = tx.Commit()
-	}
+}
+
+// prepareContinuation checks the binding, recovers the conversation's dead
+// runs (its lock is held, so none of them lives) and reconstructs Prior.
+func (s *Store) prepareContinuation(ctx context.Context, q *sqldb.Queries, p *Pending, b Binding, now, activity int64) error {
+	c, err := q.GetConversation(ctx, p.ID)
 	if err != nil {
-		return storageError("record outcome", err)
+		return err
+	}
+	if c.Workspace != b.Workspace || c.Endpoint != b.Endpoint || c.Upstream != b.Upstream || c.Model != b.Model {
+		return refuse(fmt.Errorf("history: %w", ErrMismatch))
+	}
+	undecided, err := q.UndecidedRuns(ctx)
+	if err != nil {
+		return err
+	}
+	for _, r := range undecided {
+		if r.ConversationID != p.ID {
+			continue
+		}
+		rec, decided, recoverErr := s.recoverRun(ctx, q, r.ID, now)
+		if recoverErr != nil {
+			return refuseRunError(recoverErr)
+		}
+		if decided {
+			p.Recovered = append(p.Recovered, rec)
+		}
+	}
+	if p.Prior, err = turns(ctx, q, p.ID); err != nil {
+		return refuseRunError(err)
+	}
+	if p.Unknown, err = unknownOperations(ctx, q, p.ID); err != nil {
+		return err
+	}
+	latest, err := q.LatestRun(ctx, p.ID)
+	if err != nil {
+		return err
+	}
+	if len(latest) == 1 {
+		p.FollowsRunID = latest[0]
+	}
+	return q.TouchConversation(ctx, sqldb.TouchConversationParams{UpdatedAt: now, Activity: activity, ID: p.ID})
+}
+
+// Finish records the terminal outcome, the run's final state and any answer
+// text atomically. outcome is completed, incomplete, cancelled or failed; a
+// non-empty answer with another outcome is partial text. A stored terminal
+// outcome is never rewritten. Finish does not release the lock.
+func (p *Pending) Finish(ctx context.Context, answer, outcome string) error {
+	if !outcomes[outcome] {
+		return fmt.Errorf("history: unknown outcome: %w", ErrInvalid)
+	}
+	if err := p.writable(); err != nil {
+		return err
+	}
+	err := p.s.writeTx(ctx, "record outcome", func(q *sqldb.Queries, now int64) error {
+		n, err := q.FinishRun(ctx, sqldb.FinishRunParams{
+			Outcome: sql.NullString{String: outcome, Valid: true}, FinishedAt: sql.NullInt64{Int64: now, Valid: true}, ID: p.RunID,
+		})
+		if err == nil && n != 1 {
+			err = errors.New("run missing or finished")
+		}
+		if err == nil {
+			err = q.SetWorkState(ctx, sqldb.SetWorkStateParams{State: outcome, RunID: p.RunID})
+		}
+		if err == nil && answer != "" {
+			_, err = insertMessage(ctx, q, p, "assistant", answer, now)
+		}
+		var activity int64
+		if err == nil {
+			activity, err = q.NextActivity(ctx)
+		}
+		if err == nil {
+			err = q.TouchConversation(ctx, sqldb.TouchConversationParams{UpdatedAt: now, Activity: activity, ID: p.ID})
+		}
+		return err
+	})
+	if err != nil {
+		return err
 	}
 	p.finished = true
 	return nil
@@ -422,24 +628,24 @@ func (p *Pending) Close() error {
 	return nil
 }
 
-func insertMessage(ctx context.Context, q *sqldb.Queries, p *Pending, role, content string, now int64) error {
-	seq, err := q.NextMessageSeq(ctx, p.ID)
-	if err != nil {
-		return err
+// writable reports whether p still accepts writes.
+func (p *Pending) writable() error {
+	switch {
+	case p.finished:
+		return fmt.Errorf("history: turn already finished: %w", ErrInvalid)
+	case p.lock == nil:
+		return fmt.Errorf("history: turn already closed: %w", ErrInvalid)
 	}
-	return q.InsertMessage(ctx, sqldb.InsertMessageParams{ConversationID: p.ID, Seq: seq, RunID: p.RunID, Role: role, Content: content, CreatedAt: now})
+	return nil
 }
 
-func (s *Store) turns(ctx context.Context, q *sqldb.Queries, id string) ([]Turn, error) {
-	rows, err := q.ListTurns(ctx, id)
+// insertMessage appends a message and returns its sequence number.
+func insertMessage(ctx context.Context, q *sqldb.Queries, p *Pending, role, content string, now int64) (int64, error) {
+	seq, err := q.NextMessageSeq(ctx, p.ID)
 	if err != nil {
-		return nil, storageError("read conversation", err)
+		return 0, err
 	}
-	out := make([]Turn, len(rows))
-	for i, r := range rows {
-		out[i] = Turn{Prompt: r.Prompt, Answer: r.Answer.String, Outcome: outcome(r.Outcome)}
-	}
-	return out, nil
+	return seq, q.InsertMessage(ctx, sqldb.InsertMessageParams{ConversationID: p.ID, Seq: seq, RunID: p.RunID, Role: role, Content: content, CreatedAt: now})
 }
 
 // resolve maps a full ID or unique prefix to a conversation in workspace.
@@ -464,11 +670,16 @@ func (s *Store) resolve(ctx context.Context, workspace, id string) (string, erro
 	return "", fmt.Errorf("history: %w", ErrAmbiguous)
 }
 
-func outcome(o sql.NullString) string {
-	if !o.Valid {
-		return OutcomeUnfinished
+// turnOutcome is a run's terminal outcome, else its recovery disposition,
+// else OutcomeUnfinished.
+func turnOutcome(o, disposition sql.NullString) string {
+	switch {
+	case o.Valid:
+		return o.String
+	case disposition.Valid:
+		return disposition.String
 	}
-	return o.String
+	return OutcomeUnfinished
 }
 
 func randomID() string {

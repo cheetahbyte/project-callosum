@@ -25,25 +25,25 @@ func Run(ctx context.Context, cfg Config, prompt string, obs Observer) (Result, 
 	if err := validate(ctx, cfg, prompt); err != nil {
 		return Result{}, err
 	}
-	return runText(ctx, cfg, newID(), []soma.Message{userMessage(prompt)}, 0, obs)
+	return runText(ctx, cfg, runInput{runID: newID(), msgs: []soma.Message{userMessage(prompt)}}, obs)
 }
 
-// runText starts a run with the supplied ID and sends msgs as one request.
-// When size exceeds MaxContextBytes the run fails with FailLimit before any
-// request. Input must already be validated.
-func runText(ctx context.Context, cfg Config, runID string, msgs []soma.Message, size int, obs Observer) (Result, error) {
+// runText starts a run with the supplied ID and sends s.msgs as one
+// request, recording it through s.rec when that is not nil. When the
+// context exceeds s.limit the run fails with FailLimit before any request.
+// Input must already be validated.
+func runText(ctx context.Context, cfg Config, s runInput, obs Observer) (Result, error) {
 	p, err := newProvider(cfg)
 	if err != nil {
 		return Result{}, err
 	}
+	rec := s.rec
 
 	r := &run{obs: obs}
-	r.res.RunInfo = RunInfo{RunID: runID, RequestID: newID(), Initiator: InitiatorUser, Upstream: cfg.Upstream, Model: cfg.Model}
+	r.res.RunInfo = RunInfo{RunID: s.runID, RequestID: newID(), Initiator: InitiatorUser, Upstream: cfg.Upstream, Model: cfg.Model}
 	r.emit(Event{Kind: EventStarted, Run: r.res.RunInfo})
 
-	if size > MaxContextBytes {
-		r.res.Upstream = UpstreamNotDispatched
-		r.fail(FailLimit, 0, "the conversation context exceeds Callosum's context limit; start a new conversation")
+	if r.overLimit(s) {
 		return r.res, nil
 	}
 
@@ -56,17 +56,22 @@ func runText(ctx context.Context, cfg Config, runID string, msgs []soma.Message,
 		r.res.Elapsed = time.Since(start)
 		return r.res, nil
 	}
+	if !r.openRequest(ctx, rec, r.res.RequestID, 1) {
+		return r.stopped(ctx), nil
+	}
 	r.setState(StateRequesting)
 
 	stopWatch := context.AfterFunc(ctx, func() { r.setState(StateStopping) })
-	msg, streamErr := r.stream(ctx, p, soma.Request{Model: cfg.Model, Messages: msgs})
+	msg, streamErr := r.stream(ctx, p, soma.Request{Model: cfg.Model, Messages: s.msgs})
 	stopWatch()
+	r.closeRequest(ctx, rec, settledRequest(ctx, r.res.RequestID, msg, streamErr, toolset{}))
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.closed = true
 	r.res.Elapsed = time.Since(start)
 	r.complete(ctx, msg, streamErr)
+	r.applyStoreFailure()
 	return r.res, nil
 }
 
@@ -110,6 +115,9 @@ type run struct {
 	streamed strings.Builder // text streamed for the current reply
 	prior    string          // text of earlier completed replies
 	closed   bool            // no more events
+	// storeFailure is the safe message of the first work-history failure;
+	// once set, the run ends failed with FailStore.
+	storeFailure string
 }
 
 func (r *run) emit(e Event) {
@@ -163,22 +171,17 @@ func (r *run) complete(ctx context.Context, msg soma.Message, err error) {
 		r.res.Text, r.res.Unstreamed = r.prior+final, final[len(streamed):]
 	}
 	r.addUsage(msg.Usage)
-	reply := msg.Role != ""
-	if reply && msg.StopReason != soma.StopAborted {
-		r.res.FinishReason = string(msg.StopReason)
+	end := requestEnd(ctx, "", msg, err)
+	if end.FinishReason != "" {
+		r.res.FinishReason = end.FinishReason
 	}
+	r.res.Upstream = end.Upstream
 
 	var pe *soma.ProviderError
 	switch {
 	case ctx.Err() != nil:
-		// Soma substitutes an empty reply when the abort was not settled.
-		r.res.Upstream = UpstreamUnknown
-		if msg.Usage != nil || len(msg.Blocks) > 0 {
-			r.res.Upstream = UpstreamReported
-		}
 		r.finishContext(ctx.Err())
 	case err == nil:
-		r.res.Upstream = UpstreamReported
 		switch msg.StopReason {
 		case soma.StopEnd, "":
 			r.res.Outcome = OutcomeCompleted
@@ -190,11 +193,9 @@ func (r *run) complete(ctx context.Context, msg soma.Message, err error) {
 			r.fail(FailProvider, 0, "the provider ended the reply without a usable answer")
 		}
 	case errors.As(err, &pe):
-		r.res.Upstream = upstreamOutcome(pe, reply)
 		cat, msg := classify(pe)
 		r.fail(cat, pe.Status, msg)
 	default:
-		r.res.Upstream = UpstreamUnknown
 		r.fail(FailProvider, 0, "the request failed for an unexpected reason")
 	}
 	r.res.Partial = r.res.Text != "" && r.res.Outcome != OutcomeCompleted
@@ -352,8 +353,9 @@ func isLoopback(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
+// newID returns 128 random bits in hex, for run, request and operation IDs.
 func newID() string {
-	var b [8]byte
+	var b [16]byte
 	_, _ = rand.Read(b[:])
 	return hex.EncodeToString(b[:])
 }

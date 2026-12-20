@@ -10,6 +10,72 @@ import (
 	"database/sql"
 )
 
+const acceptCancel = `-- name: AcceptCancel :exec
+UPDATE work_runs SET state = 'stopping', cancel_accepted_at = coalesce(cancel_accepted_at, ?1)
+WHERE run_id = ?2 AND state IN ('running', 'stopping')
+`
+
+type AcceptCancelParams struct {
+	Now   sql.NullInt64
+	RunID string
+}
+
+func (q *Queries) AcceptCancel(ctx context.Context, arg AcceptCancelParams) error {
+	_, err := q.db.ExecContext(ctx, acceptCancel, arg.Now, arg.RunID)
+	return err
+}
+
+const clientRequest = `-- name: ClientRequest :many
+SELECT r.id, r.conversation_id, r.seq, r.outcome, c.workspace, u.content AS prompt, rec.disposition
+FROM work_runs w
+JOIN runs r ON r.id = w.run_id
+JOIN conversations c ON c.id = r.conversation_id
+JOIN messages u ON u.run_id = r.id AND u.role = 'user'
+LEFT JOIN recoveries rec ON rec.run_id = r.id
+WHERE w.client_request_id = ?
+`
+
+type ClientRequestRow struct {
+	ID             string
+	ConversationID string
+	Seq            int64
+	Outcome        sql.NullString
+	Workspace      string
+	Prompt         string
+	Disposition    sql.NullString
+}
+
+func (q *Queries) ClientRequest(ctx context.Context, clientRequestID sql.NullString) ([]ClientRequestRow, error) {
+	rows, err := q.db.QueryContext(ctx, clientRequest, clientRequestID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ClientRequestRow
+	for rows.Next() {
+		var i ClientRequestRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ConversationID,
+			&i.Seq,
+			&i.Outcome,
+			&i.Workspace,
+			&i.Prompt,
+			&i.Disposition,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const findConversation = `-- name: FindConversation :many
 SELECT id FROM conversations
 WHERE workspace = ?1 AND id >= ?2 AND id < ?3
@@ -44,6 +110,79 @@ func (q *Queries) FindConversation(ctx context.Context, arg FindConversationPara
 		return nil, err
 	}
 	return items, nil
+}
+
+const findRun = `-- name: FindRun :many
+SELECT id FROM runs WHERE id >= ?1 AND id < ?2 ORDER BY id LIMIT 2
+`
+
+type FindRunParams struct {
+	Low  string
+	High string
+}
+
+func (q *Queries) FindRun(ctx context.Context, arg FindRunParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, findRun, arg.Low, arg.High)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const finishRequest = `-- name: FinishRequest :execrows
+UPDATE model_requests
+SET finished_at = ?, outcome = ?, upstream = ?, finish_reason = ?,
+    input_tokens = ?, output_tokens = ?, cache_read_tokens = ?, cache_write_tokens = ?, aborted = ?
+WHERE id = ? AND run_id = ? AND finished_at IS NULL
+`
+
+type FinishRequestParams struct {
+	FinishedAt       sql.NullInt64
+	Outcome          sql.NullString
+	Upstream         sql.NullString
+	FinishReason     sql.NullString
+	InputTokens      sql.NullInt64
+	OutputTokens     sql.NullInt64
+	CacheReadTokens  sql.NullInt64
+	CacheWriteTokens sql.NullInt64
+	Aborted          sql.NullInt64
+	ID               string
+	RunID            string
+}
+
+func (q *Queries) FinishRequest(ctx context.Context, arg FinishRequestParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, finishRequest,
+		arg.FinishedAt,
+		arg.Outcome,
+		arg.Upstream,
+		arg.FinishReason,
+		arg.InputTokens,
+		arg.OutputTokens,
+		arg.CacheReadTokens,
+		arg.CacheWriteTokens,
+		arg.Aborted,
+		arg.ID,
+		arg.RunID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const finishRun = `-- name: FinishRun :execrows
@@ -84,6 +223,231 @@ func (q *Queries) GetConversation(ctx context.Context, id string) (Conversation,
 	return i, err
 }
 
+const getGrant = `-- name: GetGrant :one
+SELECT id, run_id, seq, mode, scope, root, bounded, granter, via, duration, created_at FROM grants WHERE run_id = ?
+`
+
+func (q *Queries) GetGrant(ctx context.Context, runID string) (Grant, error) {
+	row := q.db.QueryRowContext(ctx, getGrant, runID)
+	var i Grant
+	err := row.Scan(
+		&i.ID,
+		&i.RunID,
+		&i.Seq,
+		&i.Mode,
+		&i.Scope,
+		&i.Root,
+		&i.Bounded,
+		&i.Granter,
+		&i.Via,
+		&i.Duration,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const getRecovery = `-- name: GetRecovery :many
+SELECT run_id, disposition, confirmed, unknown, not_started, instance_id, decided_at FROM recoveries WHERE run_id = ?
+`
+
+func (q *Queries) GetRecovery(ctx context.Context, runID string) ([]Recovery, error) {
+	rows, err := q.db.QueryContext(ctx, getRecovery, runID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Recovery
+	for rows.Next() {
+		var i Recovery
+		if err := rows.Scan(
+			&i.RunID,
+			&i.Disposition,
+			&i.Confirmed,
+			&i.Unknown,
+			&i.NotStarted,
+			&i.InstanceID,
+			&i.DecidedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getRunRecord = `-- name: GetRunRecord :one
+SELECT r.id, r.conversation_id, r.started_at, r.finished_at, r.outcome,
+       c.workspace, c.endpoint, c.upstream, c.model,
+       w.agent_id, w.instance_id, w.computer, w.initiator, w.instruction_seq, w.provider, w.state,
+       w.format, w.retain_context, w.client_request_id, w.follows_run_id, w.cancel_accepted_at
+FROM runs r
+JOIN conversations c ON c.id = r.conversation_id
+JOIN work_runs w ON w.run_id = r.id
+WHERE r.id = ?
+`
+
+type GetRunRecordRow struct {
+	ID               string
+	ConversationID   string
+	StartedAt        int64
+	FinishedAt       sql.NullInt64
+	Outcome          sql.NullString
+	Workspace        string
+	Endpoint         string
+	Upstream         string
+	Model            string
+	AgentID          string
+	InstanceID       string
+	Computer         string
+	Initiator        string
+	InstructionSeq   int64
+	Provider         string
+	State            string
+	Format           int64
+	RetainContext    int64
+	ClientRequestID  sql.NullString
+	FollowsRunID     sql.NullString
+	CancelAcceptedAt sql.NullInt64
+}
+
+func (q *Queries) GetRunRecord(ctx context.Context, id string) (GetRunRecordRow, error) {
+	row := q.db.QueryRowContext(ctx, getRunRecord, id)
+	var i GetRunRecordRow
+	err := row.Scan(
+		&i.ID,
+		&i.ConversationID,
+		&i.StartedAt,
+		&i.FinishedAt,
+		&i.Outcome,
+		&i.Workspace,
+		&i.Endpoint,
+		&i.Upstream,
+		&i.Model,
+		&i.AgentID,
+		&i.InstanceID,
+		&i.Computer,
+		&i.Initiator,
+		&i.InstructionSeq,
+		&i.Provider,
+		&i.State,
+		&i.Format,
+		&i.RetainContext,
+		&i.ClientRequestID,
+		&i.FollowsRunID,
+		&i.CancelAcceptedAt,
+	)
+	return i, err
+}
+
+const getWorkRun = `-- name: GetWorkRun :one
+SELECT r.conversation_id, r.outcome, w.format, w.retain_context, w.cancel_accepted_at
+FROM runs r JOIN work_runs w ON w.run_id = r.id
+WHERE r.id = ?
+`
+
+type GetWorkRunRow struct {
+	ConversationID   string
+	Outcome          sql.NullString
+	Format           int64
+	RetainContext    int64
+	CancelAcceptedAt sql.NullInt64
+}
+
+func (q *Queries) GetWorkRun(ctx context.Context, id string) (GetWorkRunRow, error) {
+	row := q.db.QueryRowContext(ctx, getWorkRun, id)
+	var i GetWorkRunRow
+	err := row.Scan(
+		&i.ConversationID,
+		&i.Outcome,
+		&i.Format,
+		&i.RetainContext,
+		&i.CancelAcceptedAt,
+	)
+	return i, err
+}
+
+const insertChange = `-- name: InsertChange :exec
+INSERT INTO workspace_changes (operation_id, run_id, seq, path, created, before_sha256, before_size, after_sha256, after_size)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+`
+
+type InsertChangeParams struct {
+	OperationID  string
+	RunID        string
+	Seq          int64
+	Path         string
+	Created      int64
+	BeforeSha256 sql.NullString
+	BeforeSize   sql.NullInt64
+	AfterSha256  string
+	AfterSize    int64
+}
+
+func (q *Queries) InsertChange(ctx context.Context, arg InsertChangeParams) error {
+	_, err := q.db.ExecContext(ctx, insertChange,
+		arg.OperationID,
+		arg.RunID,
+		arg.Seq,
+		arg.Path,
+		arg.Created,
+		arg.BeforeSha256,
+		arg.BeforeSize,
+		arg.AfterSha256,
+		arg.AfterSize,
+	)
+	return err
+}
+
+const insertContextReply = `-- name: InsertContextReply :exec
+INSERT INTO context_replies (request_id, run_id, text, aborted, calls) VALUES (?, ?, ?, ?, ?)
+`
+
+type InsertContextReplyParams struct {
+	RequestID string
+	RunID     string
+	Text      string
+	Aborted   int64
+	Calls     string
+}
+
+func (q *Queries) InsertContextReply(ctx context.Context, arg InsertContextReplyParams) error {
+	_, err := q.db.ExecContext(ctx, insertContextReply,
+		arg.RequestID,
+		arg.RunID,
+		arg.Text,
+		arg.Aborted,
+		arg.Calls,
+	)
+	return err
+}
+
+const insertContextResult = `-- name: InsertContextResult :exec
+INSERT INTO context_results (operation_id, run_id, content, is_error) VALUES (?, ?, ?, ?)
+`
+
+type InsertContextResultParams struct {
+	OperationID string
+	RunID       string
+	Content     string
+	IsError     int64
+}
+
+func (q *Queries) InsertContextResult(ctx context.Context, arg InsertContextResultParams) error {
+	_, err := q.db.ExecContext(ctx, insertContextResult,
+		arg.OperationID,
+		arg.RunID,
+		arg.Content,
+		arg.IsError,
+	)
+	return err
+}
+
 const insertConversation = `-- name: InsertConversation :exec
 INSERT INTO conversations (id, workspace, endpoint, upstream, model, created_at, updated_at, activity)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -114,6 +478,38 @@ func (q *Queries) InsertConversation(ctx context.Context, arg InsertConversation
 	return err
 }
 
+const insertGrant = `-- name: InsertGrant :exec
+INSERT INTO grants (id, run_id, seq, mode, scope, root, bounded, granter, via, duration, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'cli_flag', 'run', ?)
+`
+
+type InsertGrantParams struct {
+	ID        string
+	RunID     string
+	Seq       int64
+	Mode      string
+	Scope     string
+	Root      string
+	Bounded   int64
+	Granter   string
+	CreatedAt int64
+}
+
+func (q *Queries) InsertGrant(ctx context.Context, arg InsertGrantParams) error {
+	_, err := q.db.ExecContext(ctx, insertGrant,
+		arg.ID,
+		arg.RunID,
+		arg.Seq,
+		arg.Mode,
+		arg.Scope,
+		arg.Root,
+		arg.Bounded,
+		arg.Granter,
+		arg.CreatedAt,
+	)
+	return err
+}
+
 const insertMessage = `-- name: InsertMessage :exec
 INSERT INTO messages (conversation_id, seq, run_id, role, content, created_at)
 VALUES (?, ?, ?, ?, ?, ?)
@@ -140,6 +536,122 @@ func (q *Queries) InsertMessage(ctx context.Context, arg InsertMessageParams) er
 	return err
 }
 
+const insertOperation = `-- name: InsertOperation :exec
+INSERT INTO operations (id, run_id, seq, request_id, call_id, tool, decision, grant_id, before_sha256, before_size, started_at,
+                        position, args_sha256)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+`
+
+type InsertOperationParams struct {
+	ID           string
+	RunID        string
+	Seq          int64
+	RequestID    string
+	CallID       string
+	Tool         string
+	Decision     string
+	GrantID      string
+	BeforeSha256 sql.NullString
+	BeforeSize   sql.NullInt64
+	StartedAt    int64
+	Position     sql.NullInt64
+	ArgsSha256   sql.NullString
+}
+
+func (q *Queries) InsertOperation(ctx context.Context, arg InsertOperationParams) error {
+	_, err := q.db.ExecContext(ctx, insertOperation,
+		arg.ID,
+		arg.RunID,
+		arg.Seq,
+		arg.RequestID,
+		arg.CallID,
+		arg.Tool,
+		arg.Decision,
+		arg.GrantID,
+		arg.BeforeSha256,
+		arg.BeforeSize,
+		arg.StartedAt,
+		arg.Position,
+		arg.ArgsSha256,
+	)
+	return err
+}
+
+const insertRecovery = `-- name: InsertRecovery :exec
+INSERT INTO recoveries (run_id, disposition, confirmed, unknown, not_started, instance_id, decided_at)
+VALUES (?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (run_id) DO NOTHING
+`
+
+type InsertRecoveryParams struct {
+	RunID       string
+	Disposition string
+	Confirmed   int64
+	Unknown     int64
+	NotStarted  int64
+	InstanceID  string
+	DecidedAt   int64
+}
+
+func (q *Queries) InsertRecovery(ctx context.Context, arg InsertRecoveryParams) error {
+	_, err := q.db.ExecContext(ctx, insertRecovery,
+		arg.RunID,
+		arg.Disposition,
+		arg.Confirmed,
+		arg.Unknown,
+		arg.NotStarted,
+		arg.InstanceID,
+		arg.DecidedAt,
+	)
+	return err
+}
+
+const insertReplyCall = `-- name: InsertReplyCall :exec
+INSERT INTO reply_calls (request_id, run_id, position, call_id, tool) VALUES (?, ?, ?, ?, ?)
+`
+
+type InsertReplyCallParams struct {
+	RequestID string
+	RunID     string
+	Position  int64
+	CallID    string
+	Tool      string
+}
+
+func (q *Queries) InsertReplyCall(ctx context.Context, arg InsertReplyCallParams) error {
+	_, err := q.db.ExecContext(ctx, insertReplyCall,
+		arg.RequestID,
+		arg.RunID,
+		arg.Position,
+		arg.CallID,
+		arg.Tool,
+	)
+	return err
+}
+
+const insertRequest = `-- name: InsertRequest :exec
+INSERT INTO model_requests (id, run_id, seq, number, started_at) VALUES (?, ?, ?, ?, ?)
+`
+
+type InsertRequestParams struct {
+	ID        string
+	RunID     string
+	Seq       int64
+	Number    int64
+	StartedAt int64
+}
+
+func (q *Queries) InsertRequest(ctx context.Context, arg InsertRequestParams) error {
+	_, err := q.db.ExecContext(ctx, insertRequest,
+		arg.ID,
+		arg.RunID,
+		arg.Seq,
+		arg.Number,
+		arg.StartedAt,
+	)
+	return err
+}
+
 const insertRun = `-- name: InsertRun :exec
 INSERT INTO runs (id, conversation_id, seq, started_at) VALUES (?, ?, ?, ?)
 `
@@ -161,18 +673,179 @@ func (q *Queries) InsertRun(ctx context.Context, arg InsertRunParams) error {
 	return err
 }
 
+const insertWorkRun = `-- name: InsertWorkRun :exec
+INSERT INTO work_runs (run_id, agent_id, instance_id, computer, initiator, instruction_seq, provider, state, next_seq,
+                       format, retain_context, client_request_id, follows_run_id)
+VALUES (?, ?, ?, 'local', 'user', ?, 'soma', 'running', 1, 1, ?, ?, ?)
+`
+
+type InsertWorkRunParams struct {
+	RunID           string
+	AgentID         string
+	InstanceID      string
+	InstructionSeq  int64
+	RetainContext   int64
+	ClientRequestID sql.NullString
+	FollowsRunID    sql.NullString
+}
+
+func (q *Queries) InsertWorkRun(ctx context.Context, arg InsertWorkRunParams) error {
+	_, err := q.db.ExecContext(ctx, insertWorkRun,
+		arg.RunID,
+		arg.AgentID,
+		arg.InstanceID,
+		arg.InstructionSeq,
+		arg.RetainContext,
+		arg.ClientRequestID,
+		arg.FollowsRunID,
+	)
+	return err
+}
+
+const latestRun = `-- name: LatestRun :many
+SELECT id FROM runs WHERE conversation_id = ? ORDER BY seq DESC LIMIT 1
+`
+
+func (q *Queries) LatestRun(ctx context.Context, conversationID string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, latestRun, conversationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listChanges = `-- name: ListChanges :many
+SELECT operation_id, run_id, seq, path, created, before_sha256, before_size, after_sha256, after_size FROM workspace_changes WHERE run_id = ? ORDER BY seq
+`
+
+func (q *Queries) ListChanges(ctx context.Context, runID string) ([]WorkspaceChange, error) {
+	rows, err := q.db.QueryContext(ctx, listChanges, runID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []WorkspaceChange
+	for rows.Next() {
+		var i WorkspaceChange
+		if err := rows.Scan(
+			&i.OperationID,
+			&i.RunID,
+			&i.Seq,
+			&i.Path,
+			&i.Created,
+			&i.BeforeSha256,
+			&i.BeforeSize,
+			&i.AfterSha256,
+			&i.AfterSize,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listContextReplies = `-- name: ListContextReplies :many
+SELECT request_id, run_id, text, aborted, calls FROM context_replies WHERE run_id = ?
+`
+
+func (q *Queries) ListContextReplies(ctx context.Context, runID string) ([]ContextReply, error) {
+	rows, err := q.db.QueryContext(ctx, listContextReplies, runID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ContextReply
+	for rows.Next() {
+		var i ContextReply
+		if err := rows.Scan(
+			&i.RequestID,
+			&i.RunID,
+			&i.Text,
+			&i.Aborted,
+			&i.Calls,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listContextResults = `-- name: ListContextResults :many
+SELECT operation_id, run_id, content, is_error FROM context_results WHERE run_id = ?
+`
+
+func (q *Queries) ListContextResults(ctx context.Context, runID string) ([]ContextResult, error) {
+	rows, err := q.db.QueryContext(ctx, listContextResults, runID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ContextResult
+	for rows.Next() {
+		var i ContextResult
+		if err := rows.Scan(
+			&i.OperationID,
+			&i.RunID,
+			&i.Content,
+			&i.IsError,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listConversations = `-- name: ListConversations :many
 SELECT c.id, c.updated_at,
-       (SELECT r.outcome FROM runs r WHERE r.conversation_id = c.id ORDER BY r.seq DESC LIMIT 1) AS outcome
+       (SELECT r.outcome FROM runs r WHERE r.conversation_id = c.id ORDER BY r.seq DESC LIMIT 1) AS outcome,
+       (SELECT rec.disposition FROM runs r LEFT JOIN recoveries rec ON rec.run_id = r.id
+        WHERE r.conversation_id = c.id ORDER BY r.seq DESC LIMIT 1) AS disposition
 FROM conversations c
 WHERE c.workspace = ?
 ORDER BY c.activity DESC
 `
 
 type ListConversationsRow struct {
-	ID        string
-	UpdatedAt int64
-	Outcome   sql.NullString
+	ID          string
+	UpdatedAt   int64
+	Outcome     sql.NullString
+	Disposition sql.NullString
 }
 
 func (q *Queries) ListConversations(ctx context.Context, workspace string) ([]ListConversationsRow, error) {
@@ -184,7 +857,134 @@ func (q *Queries) ListConversations(ctx context.Context, workspace string) ([]Li
 	var items []ListConversationsRow
 	for rows.Next() {
 		var i ListConversationsRow
-		if err := rows.Scan(&i.ID, &i.UpdatedAt, &i.Outcome); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.UpdatedAt,
+			&i.Outcome,
+			&i.Disposition,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOperations = `-- name: ListOperations :many
+SELECT id, run_id, seq, request_id, call_id, tool, decision, grant_id, before_sha256, before_size, started_at, settled_at, outcome, effect, shell_status, exit_code, position, args_sha256, attempt FROM operations WHERE run_id = ? ORDER BY seq
+`
+
+func (q *Queries) ListOperations(ctx context.Context, runID string) ([]Operation, error) {
+	rows, err := q.db.QueryContext(ctx, listOperations, runID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Operation
+	for rows.Next() {
+		var i Operation
+		if err := rows.Scan(
+			&i.ID,
+			&i.RunID,
+			&i.Seq,
+			&i.RequestID,
+			&i.CallID,
+			&i.Tool,
+			&i.Decision,
+			&i.GrantID,
+			&i.BeforeSha256,
+			&i.BeforeSize,
+			&i.StartedAt,
+			&i.SettledAt,
+			&i.Outcome,
+			&i.Effect,
+			&i.ShellStatus,
+			&i.ExitCode,
+			&i.Position,
+			&i.ArgsSha256,
+			&i.Attempt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listReplyCalls = `-- name: ListReplyCalls :many
+SELECT request_id, run_id, position, call_id, tool FROM reply_calls WHERE run_id = ? ORDER BY request_id, position
+`
+
+func (q *Queries) ListReplyCalls(ctx context.Context, runID string) ([]ReplyCall, error) {
+	rows, err := q.db.QueryContext(ctx, listReplyCalls, runID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ReplyCall
+	for rows.Next() {
+		var i ReplyCall
+		if err := rows.Scan(
+			&i.RequestID,
+			&i.RunID,
+			&i.Position,
+			&i.CallID,
+			&i.Tool,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRequests = `-- name: ListRequests :many
+SELECT id, run_id, seq, number, started_at, finished_at, outcome, upstream, finish_reason, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, aborted FROM model_requests WHERE run_id = ? ORDER BY seq
+`
+
+func (q *Queries) ListRequests(ctx context.Context, runID string) ([]ModelRequest, error) {
+	rows, err := q.db.QueryContext(ctx, listRequests, runID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ModelRequest
+	for rows.Next() {
+		var i ModelRequest
+		if err := rows.Scan(
+			&i.ID,
+			&i.RunID,
+			&i.Seq,
+			&i.Number,
+			&i.StartedAt,
+			&i.FinishedAt,
+			&i.Outcome,
+			&i.Upstream,
+			&i.FinishReason,
+			&i.InputTokens,
+			&i.OutputTokens,
+			&i.CacheReadTokens,
+			&i.CacheWriteTokens,
+			&i.Aborted,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -199,18 +999,26 @@ func (q *Queries) ListConversations(ctx context.Context, workspace string) ([]Li
 }
 
 const listTurns = `-- name: ListTurns :many
-SELECT r.outcome, u.content AS prompt, a.content AS answer
+SELECT r.id, r.outcome, u.content AS prompt, a.content AS answer,
+       w.run_id AS work_run_id, w.format, w.retain_context, rec.disposition
 FROM runs r
 JOIN messages u ON u.run_id = r.id AND u.role = 'user'
 LEFT JOIN messages a ON a.run_id = r.id AND a.role = 'assistant'
+LEFT JOIN work_runs w ON w.run_id = r.id
+LEFT JOIN recoveries rec ON rec.run_id = r.id
 WHERE r.conversation_id = ?
 ORDER BY r.seq
 `
 
 type ListTurnsRow struct {
-	Outcome sql.NullString
-	Prompt  string
-	Answer  sql.NullString
+	ID            string
+	Outcome       sql.NullString
+	Prompt        string
+	Answer        sql.NullString
+	WorkRunID     sql.NullString
+	Format        sql.NullInt64
+	RetainContext sql.NullInt64
+	Disposition   sql.NullString
 }
 
 func (q *Queries) ListTurns(ctx context.Context, conversationID string) ([]ListTurnsRow, error) {
@@ -222,7 +1030,16 @@ func (q *Queries) ListTurns(ctx context.Context, conversationID string) ([]ListT
 	var items []ListTurnsRow
 	for rows.Next() {
 		var i ListTurnsRow
-		if err := rows.Scan(&i.Outcome, &i.Prompt, &i.Answer); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.Outcome,
+			&i.Prompt,
+			&i.Answer,
+			&i.WorkRunID,
+			&i.Format,
+			&i.RetainContext,
+			&i.Disposition,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -258,6 +1075,18 @@ func (q *Queries) NextMessageSeq(ctx context.Context, conversationID string) (in
 	return column_1, err
 }
 
+const nextRecordSeq = `-- name: NextRecordSeq :one
+UPDATE work_runs SET next_seq = next_seq + 1 WHERE run_id = ?
+RETURNING CAST(next_seq - 1 AS INTEGER) AS seq
+`
+
+func (q *Queries) NextRecordSeq(ctx context.Context, runID string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, nextRecordSeq, runID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const nextRunSeq = `-- name: NextRunSeq :one
 SELECT CAST(coalesce(max(seq), 0) + 1 AS INTEGER) FROM runs WHERE conversation_id = ?
 `
@@ -267,6 +1096,129 @@ func (q *Queries) NextRunSeq(ctx context.Context, conversationID string) (int64,
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const pathChanges = `-- name: PathChanges :many
+SELECT wc.run_id, r.conversation_id, wc.operation_id, w.instruction_seq, wc.seq, wc.created,
+       wc.after_sha256, wc.after_size, o.settled_at
+FROM workspace_changes wc
+JOIN runs r ON r.id = wc.run_id
+JOIN conversations c ON c.id = r.conversation_id
+JOIN work_runs w ON w.run_id = wc.run_id
+JOIN operations o ON o.id = wc.operation_id
+WHERE c.workspace = ? AND wc.path = ?
+ORDER BY o.settled_at, r.started_at, wc.seq
+`
+
+type PathChangesParams struct {
+	Workspace string
+	Path      string
+}
+
+type PathChangesRow struct {
+	RunID          string
+	ConversationID string
+	OperationID    string
+	InstructionSeq int64
+	Seq            int64
+	Created        int64
+	AfterSha256    string
+	AfterSize      int64
+	SettledAt      sql.NullInt64
+}
+
+func (q *Queries) PathChanges(ctx context.Context, arg PathChangesParams) ([]PathChangesRow, error) {
+	rows, err := q.db.QueryContext(ctx, pathChanges, arg.Workspace, arg.Path)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PathChangesRow
+	for rows.Next() {
+		var i PathChangesRow
+		if err := rows.Scan(
+			&i.RunID,
+			&i.ConversationID,
+			&i.OperationID,
+			&i.InstructionSeq,
+			&i.Seq,
+			&i.Created,
+			&i.AfterSha256,
+			&i.AfterSize,
+			&i.SettledAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const requestInRun = `-- name: RequestInRun :one
+SELECT count(*) FROM model_requests WHERE id = ? AND run_id = ?
+`
+
+type RequestInRunParams struct {
+	ID    string
+	RunID string
+}
+
+func (q *Queries) RequestInRun(ctx context.Context, arg RequestInRunParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, requestInRun, arg.ID, arg.RunID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const setWorkState = `-- name: SetWorkState :exec
+UPDATE work_runs SET state = ?1 WHERE run_id = ?2 AND state IN ('running', 'stopping')
+`
+
+type SetWorkStateParams struct {
+	State string
+	RunID string
+}
+
+func (q *Queries) SetWorkState(ctx context.Context, arg SetWorkStateParams) error {
+	_, err := q.db.ExecContext(ctx, setWorkState, arg.State, arg.RunID)
+	return err
+}
+
+const settleOperation = `-- name: SettleOperation :execrows
+UPDATE operations SET settled_at = ?, outcome = ?, effect = ?, shell_status = ?, exit_code = ?
+WHERE id = ? AND run_id = ? AND settled_at IS NULL
+`
+
+type SettleOperationParams struct {
+	SettledAt   sql.NullInt64
+	Outcome     sql.NullString
+	Effect      sql.NullString
+	ShellStatus sql.NullString
+	ExitCode    sql.NullInt64
+	ID          string
+	RunID       string
+}
+
+func (q *Queries) SettleOperation(ctx context.Context, arg SettleOperationParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, settleOperation,
+		arg.SettledAt,
+		arg.Outcome,
+		arg.Effect,
+		arg.ShellStatus,
+		arg.ExitCode,
+		arg.ID,
+		arg.RunID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const touchConversation = `-- name: TouchConversation :exec
@@ -282,4 +1234,93 @@ type TouchConversationParams struct {
 func (q *Queries) TouchConversation(ctx context.Context, arg TouchConversationParams) error {
 	_, err := q.db.ExecContext(ctx, touchConversation, arg.UpdatedAt, arg.Activity, arg.ID)
 	return err
+}
+
+const undecidedRuns = `-- name: UndecidedRuns :many
+SELECT r.id, r.conversation_id
+FROM runs r
+JOIN work_runs w ON w.run_id = r.id
+LEFT JOIN recoveries rec ON rec.run_id = r.id
+WHERE r.outcome IS NULL AND rec.run_id IS NULL
+ORDER BY r.conversation_id, r.seq
+`
+
+type UndecidedRunsRow struct {
+	ID             string
+	ConversationID string
+}
+
+func (q *Queries) UndecidedRuns(ctx context.Context) ([]UndecidedRunsRow, error) {
+	rows, err := q.db.QueryContext(ctx, undecidedRuns)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []UndecidedRunsRow
+	for rows.Next() {
+		var i UndecidedRunsRow
+		if err := rows.Scan(&i.ID, &i.ConversationID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const unknownOperations = `-- name: UnknownOperations :many
+SELECT o.run_id, o.id, o.tool
+FROM operations o JOIN runs r ON r.id = o.run_id
+WHERE r.conversation_id = ? AND (o.effect IS NULL OR o.effect = 'unknown')
+ORDER BY r.seq, o.seq
+`
+
+type UnknownOperationsRow struct {
+	RunID string
+	ID    string
+	Tool  string
+}
+
+func (q *Queries) UnknownOperations(ctx context.Context, conversationID string) ([]UnknownOperationsRow, error) {
+	rows, err := q.db.QueryContext(ctx, unknownOperations, conversationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []UnknownOperationsRow
+	for rows.Next() {
+		var i UnknownOperationsRow
+		if err := rows.Scan(&i.RunID, &i.ID, &i.Tool); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const unsettledDecision = `-- name: UnsettledDecision :one
+SELECT decision FROM operations WHERE id = ? AND run_id = ? AND settled_at IS NULL
+`
+
+type UnsettledDecisionParams struct {
+	ID    string
+	RunID string
+}
+
+func (q *Queries) UnsettledDecision(ctx context.Context, arg UnsettledDecisionParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, unsettledDecision, arg.ID, arg.RunID)
+	var decision string
+	err := row.Scan(&decision)
+	return decision, err
 }

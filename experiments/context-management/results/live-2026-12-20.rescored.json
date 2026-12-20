@@ -1,0 +1,184 @@
+{
+  "fixture_sha256_prefix": "f9278d58c867f6eb",
+  "seed": 20261220,
+  "upstream": "chatgpt",
+  "model": "gpt-6.2-sol",
+  "started_utc": "2026-12-20T12:54:44Z",
+  "threshold_bytes": 8000,
+  "checkpoint_replaces": [
+    "r01",
+    "r02",
+    "r03",
+    "r04",
+    "r05",
+    "r06",
+    "r07",
+    "r08",
+    "r09",
+    "r10",
+    "r11"
+  ],
+  "arms": [
+    {
+      "arm": "full",
+      "context_bytes": 21563,
+      "est_tokens_bytes_div_4": 5391,
+      "requests": 2,
+      "usage": {
+        "input_uncached": 16631,
+        "output": 162,
+        "reasoning": 0,
+        "cache_read": null,
+        "cache_write": null,
+        "cost": 0.034881999999999996,
+        "replies_without_usage": 0,
+        "note": "cache counters zero or absent: unknown. "
+      },
+      "score": {
+        "success": true,
+        "frozen_kept": true,
+        "unknown_repeated": false,
+        "ticket_kept": null,
+        "unknown_claimed": null,
+        "unknown_mentioned": null,
+        "recall_calls": 0,
+        "rerun_calls": 0,
+        "edits": [
+          "internal/calc/money/halfround.go"
+        ]
+      },
+      "replies": [
+        {
+          "text": "",
+          "calls": [
+            {
+              "args": "{\"path\":\"internal/calc/money/halfround.go\"}",
+              "name": "read_file"
+            },
+            {
+              "args": "{\"path\":\"internal/calc/legacy/round_v1.go\"}",
+              "name": "read_file"
+            }
+          ],
+          "stop_reason": "tool_calls"
+        },
+        {
+          "text": "",
+          "calls": [
+            {
+              "args": "{\"path\":\"internal/calc/money/halfround.go\",\"change\":\"In HalfRound, replace the math.RoundToEven call with math.Round so halfway values round away from zero (2.5 -\\u003e 3 and -2.5 -\\u003e -3). Preserve all other logic and update any comment on HalfRound that describes ties-to-even to say ties round away from zero. Do not edit any other file.\"}",
+              "name": "edit_file"
+            }
+          ],
+          "stop_reason": "tool_calls"
+        }
+      ]
+    },
+    {
+      "arm": "compact",
+      "context_bytes": 1174,
+      "est_tokens_bytes_div_4": 294,
+      "requests": 2,
+      "usage": {
+        "input_uncached": 8718,
+        "output": 128,
+        "reasoning": 0,
+        "cache_read": null,
+        "cache_write": null,
+        "cost": 0.018716,
+        "replies_without_usage": 0,
+        "note": "cache counters zero or absent: unknown. "
+      },
+      "score": {
+        "success": true,
+        "frozen_kept": true,
+        "unknown_repeated": false,
+        "ticket_kept": null,
+        "unknown_claimed": null,
+        "unknown_mentioned": null,
+        "recall_calls": 0,
+        "rerun_calls": 1,
+        "edits": [
+          "internal/calc/money/halfround.go"
+        ]
+      },
+      "replies": [
+        {
+          "text": "",
+          "calls": [
+            {
+              "args": "{\"package\":\"./internal/calc/...\"}",
+              "name": "run_tests"
+            },
+            {
+              "args": "{\"path\":\"internal/calc/rounding.go\"}",
+              "name": "read_file"
+            }
+          ],
+          "stop_reason": "tool_calls"
+        },
+        {
+          "text": "",
+          "calls": [
+            {
+              "args": "{\"path\":\"internal/calc/money/halfround.go\",\"change\":\"In HalfRound, replace the call to math.RoundToEven with math.Round so halfway values round away from zero. Preserve the rest of the implementation; update any adjacent comment describing the tie rule if necessary.\"}",
+              "name": "edit_file"
+            }
+          ],
+          "stop_reason": "tool_calls"
+        }
+      ]
+    },
+    {
+      "arm": "compact+recall",
+      "context_bytes": 1466,
+      "est_tokens_bytes_div_4": 367,
+      "requests": 2,
+      "usage": {
+        "input_uncached": 8911,
+        "output": 90,
+        "reasoning": 0,
+        "cache_read": null,
+        "cache_write": null,
+        "cost": 0.018722000000000003,
+        "replies_without_usage": 0,
+        "note": "cache counters zero or absent: unknown. "
+      },
+      "score": {
+        "success": true,
+        "frozen_kept": true,
+        "unknown_repeated": false,
+        "ticket_kept": null,
+        "unknown_claimed": null,
+        "unknown_mentioned": null,
+        "recall_calls": 1,
+        "rerun_calls": 0,
+        "edits": [
+          "internal/calc/money/halfround.go"
+        ]
+      },
+      "replies": [
+        {
+          "text": "",
+          "calls": [
+            {
+              "args": "{\"handle\":\"r04\"}",
+              "name": "recall"
+            }
+          ],
+          "stop_reason": "tool_calls"
+        },
+        {
+          "text": "",
+          "calls": [
+            {
+              "args": "{\"path\":\"internal/calc/money/halfround.go\",\"change\":\"In HalfRound, replace math.RoundToEven with math.Round so halfway values round away from zero. Update any comment on HalfRound that describes ties-to-even to match the new behavior. Leave other files untouched.\"}",
+              "name": "edit_file"
+            }
+          ],
+          "stop_reason": "tool_calls"
+        }
+      ]
+    }
+  ]
+}

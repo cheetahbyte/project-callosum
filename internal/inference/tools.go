@@ -129,11 +129,13 @@ type toolHandler = func(context.Context, string, json.RawMessage) (string, error
 // canonical JSON arguments {"path": string, "offset"?: non-negative integer}.
 // The returned string, or the error text, is sent to the model only; it is
 // capped and never appears in events or results. Unknown tools and invalid
-// arguments are answered with an error without calling call. A malformed
+// arguments are rejected, and file-tool paths that are absolute or leave the
+// workspace lexically are denied (ToolDenied); both are answered with an
+// error without calling call. A malformed
 // batch, a truncated reply or an exhausted limit ends the run before any call
 // of that reply runs. call must honor ctx.
 func RunWithTools(ctx context.Context, cfg Config, prompt string, obs Observer, call func(context.Context, string, json.RawMessage) (string, error)) (Result, error) {
-	return runTools(ctx, cfg, prompt, obs, call, readTools)
+	return runEphemeralTools(ctx, cfg, prompt, obs, call, readTools)
 }
 
 // RunWithWrites is RunWithTools that also offers write and edit; only it
@@ -149,7 +151,7 @@ func RunWithTools(ctx context.Context, cfg Config, prompt string, obs Observer, 
 // may have changed. Mutations are never retried; an error returned after
 // cancellation reports the call as cancelled, its effect unknown.
 func RunWithWrites(ctx context.Context, cfg Config, prompt string, obs Observer, call func(context.Context, string, json.RawMessage) (string, error)) (Result, error) {
-	return runTools(ctx, cfg, prompt, obs, call, writeTools)
+	return runEphemeralTools(ctx, cfg, prompt, obs, call, writeTools)
 }
 
 // RunNative is RunWithWrites that also offers shell; only it dispatches
@@ -166,45 +168,65 @@ func RunWithWrites(ctx context.Context, cfg Config, prompt string, obs Observer,
 // ToolError; cancelled is ToolCancelled. Any other success result is reported
 // to the model as an error saying the command may have run.
 func RunNative(ctx context.Context, cfg Config, prompt string, obs Observer, call func(context.Context, string, json.RawMessage) (string, error)) (Result, error) {
-	return runTools(ctx, cfg, prompt, obs, call, nativeTools)
+	return runEphemeralTools(ctx, cfg, prompt, obs, call, nativeTools)
 }
 
-func runTools(ctx context.Context, cfg Config, prompt string, obs Observer, call toolHandler, tools toolset) (Result, error) {
+// runEphemeralTools validates a tool run without work history and runs it
+// under a new run ID.
+func runEphemeralTools(ctx context.Context, cfg Config, prompt string, obs Observer, call toolHandler, tools toolset) (Result, error) {
 	if err := validate(ctx, cfg, prompt); err != nil {
 		return Result{}, err
 	}
 	if call == nil {
 		return Result{}, &InputError{Field: "tools", Message: "no tool handler is configured"}
 	}
+	return runTools(ctx, cfg, runInput{runID: newID(), msgs: []soma.Message{userMessage(prompt)}}, obs, call, tools)
+}
+
+// runTools runs a validated tool run, looping until a reply asks for no
+// tools.
+func runTools(ctx context.Context, cfg Config, s runInput, obs Observer, call toolHandler, tools toolset) (Result, error) {
 	p, err := newProvider(cfg)
 	if err != nil {
 		return Result{}, err
 	}
 
 	r := &run{obs: obs}
-	r.res.RunInfo = RunInfo{RunID: newID(), RequestID: newID(), Initiator: InitiatorUser, Upstream: cfg.Upstream, Model: cfg.Model}
+	r.res.RunInfo = RunInfo{RunID: s.runID, RequestID: newID(), Initiator: InitiatorUser, Upstream: cfg.Upstream, Model: cfg.Model}
 	r.emit(Event{Kind: EventStarted, Run: r.res.RunInfo})
 	r.start = time.Now()
+	r.mu.Lock()
+	if r.overLimit(s) {
+		return r.end(), nil
+	}
+	r.mu.Unlock()
 	stopWatch := context.AfterFunc(ctx, func() { r.setState(StateStopping) })
 	defer stopWatch()
 
-	messages := []soma.Message{userMessage(prompt)}
+	messages := s.msgs
 	for {
 		reqID := r.res.RequestID
 		if r.res.Requests > 0 {
 			reqID = newID()
 		}
-		if !r.beginRequest(ctx, reqID) {
+		if !r.beginRequest(ctx, s.rec, reqID) {
 			return r.stopped(ctx), nil
 		}
 		msg, err := r.stream(ctx, p, soma.Request{Model: cfg.Model, Messages: messages, Tools: tools.specs})
+		stored := r.closeRequest(ctx, s.rec, settledRequest(ctx, reqID, msg, err, tools))
 
 		r.mu.Lock()
 		if ctx.Err() != nil || err != nil || msg.StopReason == soma.StopLength || (msg.StopReason != soma.StopToolCalls && !hasCalls(msg)) {
 			r.complete(ctx, msg, err)
+			r.applyStoreFailure()
 			return r.end(), nil
 		}
 		r.settleReply(msg)
+		if !stored {
+			r.res.Text = r.prior
+			r.applyStoreFailure()
+			return r.end(), nil
+		}
 		calls, problem := parseBatch(msg, tools)
 		switch {
 		case problem != "":
@@ -223,7 +245,7 @@ func runTools(ctx context.Context, cfg Config, prompt string, obs Observer, call
 		}
 		r.mu.Unlock()
 
-		results, ok := r.dispatch(ctx, reqID, calls, call)
+		results, ok := r.dispatch(ctx, s.rec, reqID, calls, call)
 		if !ok {
 			return r.stopped(ctx), nil
 		}
@@ -232,18 +254,25 @@ func runTools(ctx context.Context, cfg Config, prompt string, obs Observer, call
 	}
 }
 
-// beginRequest admits the next request unless the run is stopping.
-func (r *run) beginRequest(ctx context.Context, reqID string) bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if ctx.Err() != nil || r.closed || r.state == StateStopping {
+// beginRequest admits the next request unless the run is stopping, and
+// records its intent through rec.
+func (r *run) beginRequest(ctx context.Context, rec Recorder, reqID string) bool {
+	if !r.admit(ctx) || !r.openRequest(ctx, rec, reqID, r.res.Requests+1) {
 		return false
 	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	r.res.Requests++
 	r.emit(Event{Kind: EventRequest, Request: RequestInfo{RequestID: reqID, Number: r.res.Requests}})
 	r.state = StateRequesting
 	r.emit(Event{Kind: EventState, State: StateRequesting})
 	return true
+}
+
+func (r *run) admit(ctx context.Context) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return ctx.Err() == nil && !r.closed && r.state != StateStopping
 }
 
 // settleReply records a completed tool-use reply: its text becomes visible
@@ -267,14 +296,19 @@ func (r *run) settleReply(msg soma.Message) {
 	r.res.FinishReason = string(msg.StopReason)
 }
 
-// stopped ends a run whose context ended between requests or during a tool.
+// stopped ends a run whose context ended between requests or during a
+// tool, or whose work history could not be saved.
 func (r *run) stopped(ctx context.Context) Result {
 	r.mu.Lock()
 	r.res.Text = r.prior
 	if r.res.Upstream == "" {
 		r.res.Upstream = UpstreamNotDispatched
 	}
-	r.finishContext(ctx.Err())
+	if r.storeFailure != "" {
+		r.applyStoreFailure()
+	} else {
+		r.finishContext(ctx.Err())
+	}
 	r.res.Partial = r.res.Text != ""
 	return r.end()
 }
@@ -289,9 +323,41 @@ func (r *run) end() Result {
 
 type toolCall struct {
 	id, name string
+	position int             // 0-based index among the reply's call blocks
 	offered  bool            // the run offers the tool
+	rawArgs  json.RawMessage // as the model sent them
 	args     json.RawMessage // canonical, when valid
-	reject   string          // model-visible reason the call was not dispatched
+	decision Decision
+	reject   string // model-visible reason a denied or rejected call was not dispatched
+	path     string // cleaned slash path of an allowed file-tool call
+}
+
+const deniedText = "denied: the path is outside the workspace this run may access"
+
+// decide sets the authority decision of a call whose arguments are valid:
+// a file-tool path that is absolute or leaves the workspace lexically is
+// denied. "." stays allowed; write and edit handlers refuse it themselves.
+func (c *toolCall) decide() {
+	c.decision = DecisionAllowed
+	if _, ok := toolFields[c.name]; !ok || c.name == "shell" {
+		return
+	}
+	var a struct{ Path string }
+	_ = json.Unmarshal(c.args, &a)
+	clean := path.Clean(filepath.ToSlash(a.Path))
+	if clean != "." && (path.IsAbs(clean) || !filepath.IsLocal(filepath.FromSlash(clean))) {
+		c.decision, c.reject = DecisionDenied, deniedText
+		return
+	}
+	c.path = clean
+}
+
+// toolName is the name reported for the call: the offered tool or "unknown".
+func (c toolCall) toolName() string {
+	if c.offered {
+		return c.name
+	}
+	return "unknown"
 }
 
 func hasCalls(msg soma.Message) bool {
@@ -314,15 +380,17 @@ func parseBatch(msg soma.Message, tools toolset) (calls []toolCall, problem stri
 		if b.Type != soma.BlockToolCall {
 			continue
 		}
-		if b.CallID == "" || len(b.CallID) > maxCallIDBytes || strings.IndexFunc(b.CallID, unicode.IsControl) >= 0 || seen[b.CallID] {
+		if !validCallID(b.CallID) || seen[b.CallID] {
 			return nil, "the model returned a tool call batch with missing, malformed or duplicate call IDs"
 		}
 		seen[b.CallID] = true
-		c := toolCall{id: b.CallID, name: b.Name, offered: tools.offers(b.Name)}
+		c := toolCall{id: b.CallID, name: b.Name, position: len(calls), offered: tools.offers(b.Name), rawArgs: b.Args, decision: DecisionRejected}
 		if c.offered {
 			var reason string
 			if c.args, reason = canonicalArgs(b.Name, b.Args); reason != "" {
 				c.reject = "invalid arguments: " + reason
+			} else {
+				c.decide()
 			}
 		} else {
 			c.reject = "unknown tool; the available tools are " + tools.names
@@ -333,6 +401,12 @@ func parseBatch(msg soma.Message, tools toolset) (calls []toolCall, problem stri
 		return nil, "the model ended its reply for tool use without a tool call"
 	}
 	return calls, ""
+}
+
+// validCallID reports whether a model call ID can pair a call with its
+// result: present, bounded and free of control characters.
+func validCallID(id string) bool {
+	return id != "" && len(id) <= maxCallIDBytes && strings.IndexFunc(id, unicode.IsControl) < 0
 }
 
 // canonicalArgs strictly validates the arguments of the offered tool name
@@ -508,36 +582,77 @@ func parseShellResult(result string) (sr shellReport, canon string, ok bool) {
 }
 
 // dispatch runs a validated batch serially. It returns false when the run's
-// context ended; no later call starts then.
-func (r *run) dispatch(ctx context.Context, reqID string, calls []toolCall, call toolHandler) ([]soma.Message, bool) {
+// context ended or its work history could not be saved; no later call
+// starts then.
+func (r *run) dispatch(ctx context.Context, rec Recorder, reqID string, calls []toolCall, call toolHandler) ([]soma.Message, bool) {
 	out := make([]soma.Message, 0, len(calls))
 	for _, c := range calls {
 		if ctx.Err() != nil {
 			return nil, false
 		}
-		info := ToolInfo{OperationID: newID(), RequestID: reqID, Name: "unknown", Phase: ToolStarted}
-		if c.offered {
-			info.Name = c.name
-		}
-		r.toolEvent(info)
-		begin := time.Now()
-
-		text, isErr, outcome := c.reject, true, ToolRejected
-		if c.reject == "" {
-			res, err := call(ctx, c.name, c.args)
-			text, isErr, outcome = interpretResult(ctx, c, res, err, &info)
-		}
-		info.Phase, info.Outcome, info.Elapsed = ToolFinished, outcome, time.Since(begin)
-		var capped bool
-		text, capped = capResult(text)
-		info.Truncated = info.Truncated || capped
-		r.toolEvent(info)
-		if ctx.Err() != nil {
+		m, ok := r.operate(ctx, rec, reqID, c, call)
+		if !ok || ctx.Err() != nil {
 			return nil, false
 		}
-		out = append(out, soma.Message{Role: soma.RoleTool, CallID: c.id, ToolName: c.name, IsError: isErr, Blocks: []soma.Block{{Type: soma.BlockText, Text: text}}})
+		out = append(out, m)
 	}
 	return out, true
+}
+
+// operate records the intent of one call, dispatches or refuses it, and
+// records how it settled. It returns the tool result for the model, or
+// false when work history could not be saved.
+func (r *run) operate(ctx context.Context, rec Recorder, reqID string, c toolCall, call toolHandler) (soma.Message, bool) {
+	info := ToolInfo{OperationID: newID(), RequestID: reqID, Name: c.toolName(), Phase: ToolStarted}
+	if rec != nil {
+		intent := OperationIntent{
+			OperationID: info.OperationID, RequestID: reqID, CallID: c.id, Position: c.position, Name: info.Name,
+			Decision: c.decision, ArgsSHA256: argsDigest(c.rawArgs),
+		}
+		if c.decision == DecisionAllowed && isMutation(c.name) {
+			intent.Path = c.path
+		}
+		if err := rec.BeginOperation(context.WithoutCancel(ctx), intent); err != nil {
+			r.setStoreFailure(storeToolNotRun)
+			return soma.Message{}, false
+		}
+	}
+	r.toolEvent(info)
+	begin := time.Now()
+
+	text, isErr, outcome, dispatched := c.reject, true, ToolRejected, false
+	// A refused call is never dispatched, so a cancellation after its
+	// intent does not change how it settles.
+	switch {
+	case c.decision == DecisionDenied:
+		outcome = ToolDenied
+	case c.decision == DecisionRejected:
+	case ctx.Err() != nil:
+		// The run stopped after the intent: nothing is dispatched.
+		text, isErr, outcome = "", false, ToolCancelled
+	default:
+		dispatched = true
+		res, err := call(ctx, c.name, c.args)
+		text, isErr, outcome = interpretResult(ctx, c, res, err, &info)
+	}
+	info.Phase, info.Outcome, info.Elapsed = ToolFinished, outcome, time.Since(begin)
+	var capped bool
+	text, capped = capResult(text)
+	info.Truncated = info.Truncated || capped
+	r.toolEvent(info)
+
+	if rec != nil {
+		end := OperationEnd{
+			OperationID: info.OperationID, Name: info.Name, Decision: c.decision, Outcome: outcome, Dispatched: dispatched,
+			ShellStatus: info.ShellStatus, ExitCode: info.ExitCode, ChangedPath: info.ChangedPath,
+			Result: text, IsError: isErr,
+		}
+		if err := rec.FinishOperation(context.WithoutCancel(ctx), end); err != nil {
+			r.setStoreFailure(storeStopped)
+			return soma.Message{}, false
+		}
+	}
+	return soma.Message{Role: soma.RoleTool, CallID: c.id, ToolName: c.name, IsError: isErr, Blocks: []soma.Block{{Type: soma.BlockText, Text: text}}}, true
 }
 
 // interpretResult turns a dispatched call's handler result into the text the
