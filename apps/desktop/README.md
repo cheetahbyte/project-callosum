@@ -72,6 +72,8 @@ The app stores only the chosen project directories and the binary paths. It logs
 
 `python3 scripts/desktop-hosted-e2e.py CALLOSUM` serves a real durable host in a temporary checkout with a loopback provider whose requests wait for the test, then runs the `HostedEndToEndTests` suite: a hosted start, stopping to follow as on quit, a resent start reported as a duplicate, a new session that finds and follows the run, a continued conversation, and an explicit stop. It checks that the provider saw exactly one request per run.
 
+`python3 scripts/desktop-parallel-e2e.py CALLOSUM` runs the `ParallelHostedEndToEndTests` suite: the app creates two checkouts, a host serves each, a conversation starts in each host and both wait in the provider at once, and after the app stops following a new session finds and follows each run in its own checkout.
+
 ## Known limits
 
 - Follow-up progress (run ID, state, notices) is read from the command's stderr lines while it streams. Saved work is read as typed JSON.
