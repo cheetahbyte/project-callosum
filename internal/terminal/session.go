@@ -284,19 +284,21 @@ type progress struct {
 	run      string // the run's ID, once reported
 }
 
-func (p progress) String() string {
+// parts are the parts of the status: the state with the elapsed time,
+// then the current tool or request, if any.
+func (p progress) parts() []string {
 	state := "working"
 	if p.stopping {
 		state = "stopping"
 	}
-	text := fmt.Sprintf("%s %s", state, time.Since(p.start).Truncate(time.Second))
-	if p.tool != "" {
-		return text + " · tool " + p.tool
+	parts := []string{fmt.Sprintf("%s %s", state, time.Since(p.start).Truncate(time.Second))}
+	switch {
+	case p.tool != "":
+		parts = append(parts, "tool "+p.tool)
+	case p.request > 0:
+		parts = append(parts, fmt.Sprintf("request %d", p.request))
 	}
-	if p.request > 0 {
-		return text + fmt.Sprintf(" · request %d", p.request)
-	}
-	return text
+	return parts
 }
 
 // work is a turn being sent.
@@ -335,7 +337,7 @@ func (s *Session) send(ctx context.Context, prompt string) {
 		defer ticker.Stop()
 		tick = ticker.C
 	}
-	s.screen.showStatus(w.p.String())
+	s.screen.showStatus(w.p.parts()...)
 	stopped := ctx.Done()
 	for {
 		select {
@@ -358,7 +360,7 @@ func (s *Session) send(ctx context.Context, prompt string) {
 			w.cancel()
 		case <-tick:
 		}
-		s.screen.showStatus(w.p.String())
+		s.screen.showStatus(w.p.parts()...)
 	}
 }
 
@@ -386,7 +388,9 @@ func (s *Session) render(e Event, p *progress) {
 			if e.Outcome != "" {
 				p.tool = ""
 				s.screen.breakAnswer()
-				s.screen.line(fmt.Sprintf("tool %s %s", e.Tool, e.Outcome), true)
+				// Marked apart from answer text also without color; a
+				// failed operation is not dimmed.
+				s.screen.line(fmt.Sprintf("· tool %s %s", e.Tool, e.Outcome), e.Outcome == "ok")
 			}
 		}
 	}
@@ -401,7 +405,8 @@ func (s *Session) finish(r Result, err error) {
 	if r.Conversation != "" {
 		s.conversation = r.Conversation
 	}
-	s.screen.line(summary(r), true)
+	// A run that did not complete is not dimmed: it needs attention.
+	s.screen.line(summary(r), r.Outcome == "completed")
 }
 
 // summary is the line that reports how a run ended.

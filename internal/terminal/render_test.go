@@ -52,3 +52,75 @@ func TestPipedSessionKeepsAnswerTextAsSent(t *testing.T) {
 		t.Fatalf("piped answer changed: %q", out.String())
 	}
 }
+
+// TestStatusKeepsWholeHintsInTheWidth: at 80 columns the working status
+// shows the state and every key hint whole; a narrower terminal leaves
+// out hints rather than cutting one off.
+func TestStatusKeepsWholeHintsInTheWidth(t *testing.T) {
+	e := startEditor(t, nil)
+	run := e.working("go") // up to "working 0s · request 1"
+	e.expect(" · Ctrl-C interrupts · Enter asks · /steer changes it\n")
+	run.end(completed, nil)
+	e.expect("completed · ")
+
+	narrow := startEditor(t, func(s *Session) { s.Width = func() int { return 50 } })
+	run = narrow.working("go")
+	narrow.expect(" · Ctrl-C interrupts\n")
+	run.end(completed, nil)
+	narrow.expect("completed · ")
+}
+
+// TestLineStatusFitsTheTerminal: without the editor, the transient status
+// is one row that fits the width, so erasing that row erases all of it.
+func TestLineStatusFitsTheTerminal(t *testing.T) {
+	tr := &fakeTransport{t: t, sends: make(chan *fakeTurn, 1)}
+	var diag display
+	diag.changed = make(chan struct{}, 1)
+	var out strings.Builder
+	s := &Session{Transport: tr, In: strings.NewReader("go\n"), Out: &out, Err: &diag, Workspace: t.TempDir(),
+		Styled: true, Width: func() int { return 24 }}
+	done := make(chan error, 1)
+	go func() { done <- s.Run(t.Context()) }()
+	ft := <-tr.sends
+	ft.emit(Event{Kind: EventProgress, Tool: "a_tool_with_a_long_name"})
+	ft.emit(Event{Kind: EventProgress, Tool: "a_tool_with_a_long_name", Outcome: "ok"})
+	ft.end(completed, nil)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	// A status is written after an erase and ends with the next erase;
+	// permanent lines end with a newline.
+	var shown int
+	for _, row := range strings.Split(diag.String(), eraseLine)[1:] {
+		if strings.Contains(row, "\n") {
+			continue
+		}
+		shown++
+		if cells(row) > 23 {
+			t.Fatalf("status row %q is wider than 23 cells:\n%q", row, diag.String())
+		}
+	}
+	if shown == 0 {
+		t.Fatalf("no status shown:\n%q", diag.String())
+	}
+}
+
+// TestDimmingLeavesWhatNeedsAttention: with color, finished tools and a
+// completed run are dimmed; a failed tool and a failed run are not, and a
+// tool line is marked apart from answer text.
+func TestDimmingLeavesWhatNeedsAttention(t *testing.T) {
+	e := startEditor(t, func(s *Session) { s.Color = true })
+	run := e.working("go")
+	run.emit(Event{Kind: EventProgress, Tool: "read"})
+	run.emit(Event{Kind: EventProgress, Tool: "read", Outcome: "ok"})
+	e.expect(dimOn + "· tool read ok" + dimOff + "\n")
+	run.emit(Event{Kind: EventProgress, Tool: "edit"})
+	run.emit(Event{Kind: EventProgress, Tool: "edit", Outcome: "error"})
+	e.expect("\x1b[J· tool edit error\n")
+	run.end(completed, nil)
+	e.expect(dimOn + "completed · 1s")
+
+	run = e.working("again")
+	run.end(Result{Conversation: "c1", Run: "r2", Outcome: "failed", Elapsed: "1s", Tokens: "unknown"}, nil)
+	e.expect("\x1b[Jfailed · 1s · tokens unknown · run r2\n")
+}

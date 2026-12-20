@@ -198,15 +198,36 @@ func (s *screen) typed() {
 }
 
 // showStatus shows a transient status line on a terminal, unless the
-// cursor is mid-line: answer text is still being written there.
-func (s *screen) showStatus(text string) {
+// cursor is mid-line: answer text is still being written there. It is
+// fitted to the width, so that erasing its row erases all of it.
+func (s *screen) showStatus(parts ...string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	text := fitParts(parts, s.cols()-1)
 	if !s.styled || s.midLine != nil || text == s.status {
 		return
 	}
-	_, _ = io.WriteString(s.err, eraseLine+s.dim(Visible(text)))
+	_, _ = io.WriteString(s.err, eraseLine+s.dim(text))
 	s.status = text
+}
+
+// fitParts joins the parts of a status with " · " in width cells. The
+// first is always shown, cut if it must be; a later part that does not
+// fit whole is left out, so that no part is shown cut off.
+func fitParts(parts []string, width int) string {
+	if len(parts) == 0 {
+		return ""
+	}
+	text := prefix(Visible(parts[0]), width)
+	n := cells(text)
+	for _, p := range parts[1:] {
+		p = Visible(p)
+		if w := 3 + cells(p); p != "" && n+w <= width {
+			text += " · " + prefix(p, w)
+			n += w
+		}
+	}
+	return text
 }
 
 func (s *screen) cols() int {
@@ -216,11 +237,12 @@ func (s *screen) cols() int {
 	return max(s.width(), 2)
 }
 
-// draw shows the live region: the open answer line, the status if any and
-// the input row, a dim label and " > " followed by the input that view
-// renders in the given width, with the cursor at the cell view returns.
-// Each row is cut to one cell less than the width, so it never wraps.
-func (s *screen) draw(status, label string, view func(width int) (string, int)) {
+// draw shows the live region: the open answer line, the status if any
+// (its parts fitted as fitParts does) and the input row, a dim label and
+// " > " followed by the input that view renders in the given width, with
+// the cursor at the cell view returns. Each row is cut to one cell less
+// than the width, so it never wraps.
+func (s *screen) draw(status []string, label string, view func(width int) (string, int)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	limit := s.cols() - 1
@@ -228,8 +250,8 @@ func (s *screen) draw(status, label string, view func(width int) (string, int)) 
 	if s.open != "" {
 		rows = append(rows, prefix(s.open, limit))
 	}
-	if status != "" {
-		rows = append(rows, s.dim(prefix(Visible(status), limit)))
+	if len(status) > 0 {
+		rows = append(rows, s.dim(fitParts(status, limit)))
 	}
 	// The label leaves at least a third of the row to the input.
 	room := max(limit/3, 1)
