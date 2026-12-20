@@ -25,15 +25,17 @@ type CLI struct {
 	Grace time.Duration // zero means DefaultGrace
 }
 
-// ErrUnsendable is returned for a prompt the command cannot take as a new
-// conversation (see turnArgs). Nothing was sent.
-var ErrUnsendable = errors.New(`the command reads a first prompt "resume" or "history" with a tool flag as a subcommand; rephrase it`)
+// ErrUnsendable means the turn was refused before dispatch.
+var ErrUnsendable = errors.New("the message could not be sent")
 
 // turnArgs builds the command line for t. The command parses "resume" or
 // "history" as a subcommand unless "--" is its first argument, so such a
 // prompt cannot follow a tool flag in a new conversation. A follow-up's
 // prompt comes after the conversation ID, where flags are no longer parsed.
 func turnArgs(t Turn) ([]string, error) {
+	if t.FollowUpRun != "" {
+		return []string{"--live-follow-up", t.FollowUpRun, "resume", t.Conversation, t.Prompt}, nil
+	}
 	var args []string
 	if t.Access != AccessNone {
 		args = append(args, "--"+string(t.Access))
@@ -42,7 +44,7 @@ func turnArgs(t Turn) ([]string, error) {
 		return append(args, "resume", t.Conversation, t.Prompt), nil
 	}
 	if len(args) > 0 && (t.Prompt == "resume" || t.Prompt == "history") {
-		return nil, ErrUnsendable
+		return nil, fmt.Errorf(`the command reads a first prompt "resume" or "history" with a tool flag as a subcommand; rephrase it: %w`, ErrUnsendable)
 	}
 	return append(args, "--", t.Prompt), nil
 }
@@ -107,6 +109,9 @@ func (c *CLI) Send(ctx context.Context, turn Turn, observe func(Event)) (Result,
 		return p.res, fmt.Errorf("callosum did not run: %w", waitErr)
 	}
 	p.res.ExitCode = cmd.ProcessState.ExitCode()
+	if turn.FollowUpRun != "" && p.res.Run == "" && p.refused {
+		return p.res, ErrUnsendable
+	}
 	if ws, ok := cmd.ProcessState.Sys().(syscall.WaitStatus); ok && ws.Signaled() && ws.Signal() == syscall.SIGKILL && ctx.Err() != nil {
 		p.res.Killed = true
 	}
@@ -133,6 +138,7 @@ type parser struct {
 	res     Result
 	pending []byte // stdout bytes ending in an incomplete UTF-8 sequence
 	line    []byte // stderr bytes of an unfinished line
+	refused bool   // command explicitly reported that nothing was sent
 }
 
 func (p *parser) text(b []byte) {
@@ -184,6 +190,9 @@ func (p *parser) flush() {
 // diagnostic interprets one stderr line of the command. Anything it does
 // not recognize is a notice.
 func (p *parser) diagnostic(line string) {
+	if strings.HasPrefix(line, "callosum: ") && strings.HasSuffix(line, "; nothing was sent") {
+		p.refused = true
+	}
 	keys, kv, ok := pairs(line)
 	if !ok {
 		p.observe(Event{Kind: EventNotice, Text: line})

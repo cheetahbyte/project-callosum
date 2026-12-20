@@ -243,7 +243,7 @@ func (s *Session) ask(ctx context.Context, text string) {
 	key := s.edit.next
 	s.edit.next++
 	s.edit.asked[key] = cancel
-	turn := Turn{Prompt: text, Conversation: s.conversation, Access: AccessNone}
+	turn := Turn{Prompt: text, Conversation: s.conversation, FollowUpRun: s.edit.work.p.run}
 	answers := s.edit.answers
 	go func() {
 		a := answer{key: key, question: text}
@@ -279,9 +279,10 @@ func (s *Session) answered(a answer) {
 		s.screen.line(text, false)
 	}
 	if a.err != nil {
-		s.screen.line("callosum: "+a.err.Error(), false)
 		if errors.Is(a.err, ErrUnsendable) {
 			s.unsent(a.question, "the question could not be sent")
+		} else {
+			s.screen.line("callosum: "+a.err.Error(), false)
 		}
 		return
 	}

@@ -297,6 +297,70 @@ func TestDraftTypedDuringRunSurvivesCompletion(t *testing.T) {
 	}
 }
 
+func TestTerminalFollowUpAndSteering(t *testing.T) {
+	const prompt = "primary objective"
+	const question = "how is the work going?"
+	const correction = "make the answer shorter"
+	release := make(chan struct{})
+	p := newProvider(t, func(n int, s *liveStream) {
+		switch n {
+		case 0:
+			s.text("working on it")
+			select {
+			case <-release:
+			case <-t.Context().Done():
+				return
+			case <-s.r.Context().Done():
+				return
+			}
+			s.settle("stop", "")
+		case 1:
+			s.answer("separate answer")
+		default:
+			s.answer("revised answer")
+		}
+	})
+	term := startTTY(t, t.TempDir(), p.env(t, "NO_COLOR=1"), "--read-only")
+	term.expect("(read-only) new > ")
+	term.write(prompt + "\r")
+	p.next(0)
+	term.expect("working on it\r\nworking ")
+	term.write(question + "\r")
+	p.next(1)
+	term.expect("answer to the question")
+	term.expect("separate answer")
+	term.expect("question completed · ")
+	p.mu.Lock()
+	primary, side := p.reqs[0], p.reqs[1]
+	p.mu.Unlock()
+	if len(primary.Tools) == 0 || len(side.Tools) != 0 {
+		t.Fatalf("primary offered %d tools, follow-up offered %d", len(primary.Tools), len(side.Tools))
+	}
+	if len(side.Messages) != 1 || len(side.Messages[0].Blocks) != 2 ||
+		!strings.Contains(side.Messages[0].Blocks[0].Text, "objective: "+prompt) || side.Messages[0].Blocks[1].Text != question {
+		t.Fatalf("missing contextual follow-up: %+v", side.Messages)
+	}
+	term.write("/steer " + correction + "\r")
+	term.expect("steering=")
+	term.expect("state=pending")
+	if p.count() != 2 {
+		t.Fatalf("steering itself dispatched a model request: %d requests", p.count())
+	}
+	close(release)
+	p.next(2)
+	term.expect("revised answer")
+	term.expect("completed · ")
+	term.expect(" > ")
+	msgs := strings.Join(p.latest(), "\n")
+	if !strings.Contains(msgs, correction) || strings.Contains(msgs, question) || strings.Contains(msgs, "separate answer") {
+		t.Fatalf("wrong context after steering: %q", msgs)
+	}
+	term.write("/quit\r")
+	if code := term.exit(); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+}
+
 func TestCtrlCAtIdlePromptDoesNotExit(t *testing.T) {
 	p := newProvider(t, func(_ int, s *liveStream) { s.answer("unused") })
 	term := startTTY(t, t.TempDir(), p.env(t))

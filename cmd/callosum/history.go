@@ -115,6 +115,7 @@ type durable struct {
 	retain       bool
 	requestID    string
 	maxContext   int
+	liveFollowUp string // expected live run; never fall back to a continuation
 }
 
 // errStoreFailed ends a run whose work history could not be saved.
@@ -188,7 +189,16 @@ func accept(ctx context.Context, store *history.Store, b history.Binding, d dura
 	conversation := d.conversation
 	if conversation != "" {
 		// Errors are reported by Begin, which resolves the conversation again.
-		if live, err := store.LiveRun(ctx, b.Workspace, conversation); err == nil && live != "" {
+		live, err := store.LiveRun(ctx, b.Workspace, conversation)
+		if d.liveFollowUp != "" {
+			if err != nil {
+				return nil, &exitError{code: 1, msg: fmt.Sprintf("cannot check the active run of conversation %s: %v; nothing was sent", conversation, err)}
+			}
+			if live != d.liveFollowUp {
+				return nil, &exitError{code: 1, msg: fmt.Sprintf("cannot follow up during run %s: it is no longer the active run of conversation %s; nothing was sent", d.liveFollowUp, conversation)}
+			}
+		}
+		if err == nil && live != "" {
 			if d.access != inference.AccessNone || d.retain {
 				return nil, &exitError{code: 1, msg: fmt.Sprintf("conversation %s is working in run %s, so this message is a follow-up, which offers no tools and retains nothing: "+
 					"drop the tool and --retain-context flags, or change the work with: callosum steer %s \"message\"; nothing was sent", conversation, live, live)}

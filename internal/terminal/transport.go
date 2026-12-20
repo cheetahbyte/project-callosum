@@ -23,6 +23,7 @@ type Turn struct {
 	Prompt       string
 	Conversation string // empty starts a new conversation
 	Access       Access
+	FollowUpRun  string // require this live run; never continue its conversation
 }
 
 // EventKind classifies an Event.
@@ -60,7 +61,7 @@ type Transport interface {
 	// Cancelling ctx interrupts the run and Send still returns its Result.
 	// The error is for a turn that could not be started or observed.
 	Send(ctx context.Context, turn Turn, observe func(Event)) (Result, error)
-	// Inspect runs a command that contacts no model ("resume", "history")
+	// Inspect runs a command that contacts no model ("resume", "history", "steer")
 	// and writes its output to out and its diagnostics to diag.
 	Inspect(ctx context.Context, out, diag io.Writer, args ...string) error
 }

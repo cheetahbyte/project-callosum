@@ -44,10 +44,12 @@ earlier grant.
 Without a prompt, on a terminal or with --interactive, callosum starts an
 interactive session in this workspace: each line is a prompt, the first
 starts a conversation and later ones continue it. It takes only a tool
-flag, which grants that access to every run of the session, --resume ID,
+flag, which grants that access to ordinary turns, --resume ID,
 which shows a saved conversation and continues it, and --interactive,
 which also reads prompts one per line from a pipe. Every turn is an
-ordinary saved run of this same program. Type /help for commands.
+saved run of this same program. While work is active, Enter asks a
+separate contextual question without tools; /steer changes the work.
+Type /help for commands.
 
 Ordinary prompts save local history: the conversation text and a work
 history of model requests, tool operations, authority decisions, changed
@@ -105,12 +107,14 @@ func parse(args []string) (c command, help, ok bool) {
 	retain := flags.Bool("retain-context", false, "")
 	requestID := flags.String("request-id", "", "")
 	maxContext := flags.Int("max-context-bytes", inference.MaxContextBytes, "")
+	// The interactive adapter pins a side question to the run it showed.
+	liveFollowUp := flags.String("live-follow-up", "", "")
 	err := flags.Parse(args)
 	if len(args) == 0 || errors.Is(err, flag.ErrHelp) {
 		return c, true, false
 	}
 	c = command{args: flags.Args(), ephemeral: *ephemeral, timeout: *timeout, work: durable{
-		access: grantedAccess(*readOnly, *allowWrite, *native), retain: *retain, requestID: *requestID, maxContext: *maxContext,
+		access: grantedAccess(*readOnly, *allowWrite, *native), retain: *retain, requestID: *requestID, maxContext: *maxContext, liveFollowUp: *liveFollowUp,
 	}}
 	switch flags.Arg(0) {
 	case "resume", "history", "ask", "steer":
@@ -128,7 +132,7 @@ func parse(args []string) (c command, help, ok bool) {
 	flags.Visit(func(f *flag.Flag) { set[f.Name] = true })
 	durableOnly := set["retain-context"] || set["max-context-bytes"] || set["request-id"] && c.sub != "ask" && c.sub != "steer"
 	conflict := (*readOnly && *allowWrite) || (*native && (*readOnly || *allowWrite))
-	misused := (c.work.access != inference.AccessNone && c.sub != "" && !work) || (durableOnly && !work) || misusedFlag(c.sub, set)
+	misused := (c.work.access != inference.AccessNone && c.sub != "" && !work) || (durableOnly && !work) || misusedFlag(c, set)
 	badValue := *timeout <= 0 || *maxContext < 1 || *maxContext > inference.MaxContextBytes || set["request-id"] && !validRequestID(*requestID)
 	if err != nil || conflict || misused || badValue || !validArguments(c.args, c.sub) {
 		return c, false, false
@@ -139,10 +143,12 @@ func parse(args []string) (c command, help, ok bool) {
 	return c, false, true
 }
 
-// misusedFlag reports a flag that sub does not take beyond the work flags:
-// steering runs nothing, so it has no timeout.
-func misusedFlag(sub string, set map[string]bool) bool {
-	return sub == "steer" && set["timeout"]
+// misusedFlag checks command-specific flag restrictions.
+func misusedFlag(c command, set map[string]bool) bool {
+	if set["live-follow-up"] && (c.work.liveFollowUp == "" || c.sub != "resume" || len(c.args) != 3 || c.work.access != inference.AccessNone || c.work.retain) {
+		return true
+	}
+	return c.sub == "steer" && set["timeout"]
 }
 
 func run(args []string, out, errOut io.Writer) int {

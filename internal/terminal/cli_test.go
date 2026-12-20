@@ -206,6 +206,22 @@ func TestPromptsThatLookLikeArguments(t *testing.T) {
 	}
 }
 
+func TestLateFollowUpIsUnsendable(t *testing.T) {
+	p := newProvider(t, func(_ int, s *stream) { s.answer("answer") })
+	p.setenv(t)
+	cli := &CLI{Path: callosumBin}
+	res, err := cli.Send(t.Context(), Turn{Prompt: "primary"}, func(Event) {})
+	if err != nil || res.Outcome != "completed" {
+		t.Fatalf("primary: %+v, %v", res, err)
+	}
+	var c collect
+	res, err = cli.Send(t.Context(), Turn{Prompt: "late question", Conversation: res.Conversation, FollowUpRun: res.Run}, c.observe)
+	if !errors.Is(err, ErrUnsendable) || res.Run != "" || len(p.requests()) != 1 ||
+		!strings.Contains(strings.Join(c.notices(), "\n"), "nothing was sent") {
+		t.Fatalf("late follow-up: %+v, %v, %d model requests, notices %q", res, err, len(p.requests()), c.notices())
+	}
+}
+
 func TestInspectShowsSavedConversation(t *testing.T) {
 	p := newProvider(t, func(_ int, s *stream) { s.answer("noted") })
 	p.setenv(t)

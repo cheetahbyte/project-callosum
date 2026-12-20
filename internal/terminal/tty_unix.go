@@ -51,6 +51,7 @@ func (t *Terminal) Raw() {
 	}
 	raw := t.saved
 	raw.Lflag &^= unix.ICANON | unix.ECHO | unix.ECHONL | unix.IEXTEN
+	raw.Lflag |= unix.NOFLSH // Ctrl-C must not discard unread keys.
 	raw.Iflag &^= unix.ICRNL | unix.INLCR | unix.IGNCR
 	raw.Cc[unix.VMIN], raw.Cc[unix.VTIME] = 1, 0
 	_ = unix.IoctlSetTermios(t.fd, setTermios, &raw)

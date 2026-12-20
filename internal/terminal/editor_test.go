@@ -265,7 +265,7 @@ func TestQuestionDuringRunIsAnsweredSeparately(t *testing.T) {
 	e.press("how is it?\r")
 	e.expect(">> question about the work: how is it?")
 	q := e.sent()
-	if q.turn != (Turn{Prompt: "how is it?", Conversation: "c1", Access: AccessNone}) {
+	if q.turn != (Turn{Prompt: "how is it?", Conversation: "c1", FollowUpRun: "r1"}) {
 		t.Fatalf("question sent as %+v", q.turn)
 	}
 	e.expect("1 question pending")
@@ -367,6 +367,19 @@ func TestUnsentMessagesComeBack(t *testing.T) {
 			e.nothingSent()
 		})
 	}
+}
+
+func TestLateQuestionReturnsToDraft(t *testing.T) {
+	e := startEditor(t, nil)
+	run := e.working("first")
+	e.press("late question\r")
+	q := e.sent()
+	run.end(completed, nil)
+	e.expect("(read-only) c1 > ")
+	q.end(Result{ExitCode: 1}, ErrUnsendable)
+	e.expect("the question could not be sent; nothing was sent\n")
+	e.expect("(read-only) c1 > late question")
+	e.nothingSent()
 }
 
 func TestUnsendablePromptIsRecalledWhenTheEditorHasADraft(t *testing.T) {
