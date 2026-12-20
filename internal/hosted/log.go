@@ -22,10 +22,11 @@ type eventLog struct {
 	bytes  int    // text bytes in the window
 	last   uint64 // cursor of the latest event; 0 before the first
 
-	runID, upstream, model, state string
-	status                        wire.Status
-	text                          strings.Builder // all text, not only the window
-	result                        *wire.Result
+	runID, conversation, upstream, model, state string
+	saved, notOwned                             bool // see wire.Snapshot
+	status                                      wire.Status
+	text                                        strings.Builder // all text, not only the window
+	result                                      *wire.Result
 }
 
 type entry struct {
@@ -81,14 +82,17 @@ func (l *eventLog) oldest() uint64 {
 
 func (l *eventLog) snapshot() wire.Snapshot {
 	return wire.Snapshot{
-		RunID:    l.runID,
-		Cursor:   l.last,
-		Status:   l.status,
-		Upstream: l.upstream,
-		Model:    l.model,
-		State:    l.state,
-		Text:     l.text.String(), // shares the builder's bytes, which later appends never modify
-		Result:   l.result,
+		RunID:          l.runID,
+		ConversationID: l.conversation,
+		Saved:          l.saved,
+		NotOwned:       l.notOwned,
+		Cursor:         l.last,
+		Status:         l.status,
+		Upstream:       l.upstream,
+		Model:          l.model,
+		State:          l.state,
+		Text:           l.text.String(), // shares the builder's bytes, which later appends never modify
+		Result:         l.result,
 	}
 }
 

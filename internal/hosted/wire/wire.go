@@ -1,6 +1,7 @@
 // Package wire is the contract between a hosted runtime and its local
 // clients: HTTP/1.1 with JSON over a private Unix domain socket.
 //
+//	GET  /v1/host                                    -> HostInfo
 //	POST /v1/runs                      StartRequest  -> StartResponse (201 new, 200 duplicate)
 //	GET  /v1/runs/{id}                               -> Snapshot
 //	POST /v1/runs/{id}/cancel                        -> Snapshot (idempotent)
@@ -26,11 +27,38 @@
 //     knows about the run up to its cursor: discard accumulated text and
 //     adopt the snapshot's.
 //
-// Run state is held in the host's memory only. After a host restart every
-// earlier run ID and cursor is unknown (CodeUnknownRun); nothing is replayed.
+// # Hosts and restarts
+//
+// A host is in-memory or durable (HostInfo.Durable). An in-memory host
+// holds run state in its memory only: after a restart every earlier run ID
+// and cursor is unknown (CodeUnknownRun) and a resent request ID starts a
+// new run.
+//
+// A durable host runs agent work of the shared runtime in one workspace
+// (HostInfo.Workspace) and saves it in the work history. Events and cursors
+// are still held in memory only, but its runs outlive it:
+//
+//   - A run the host does not hold in memory, such as one from before a
+//     restart, is reported from the work history (Snapshot.Saved): its
+//     snapshot has cursor 0, and its events stream is that snapshot alone,
+//     whatever after was. Nothing is replayed and no model is contacted.
+//   - Resending a request ID the history accepted reports that run
+//     (Duplicate) and starts nothing; with another prompt it is
+//     CodeRequestConflict.
+//   - A run whose owner died before it ended is recorded as "interrupted",
+//     or "stopped" when its cancellation had been accepted, and reported
+//     ended with that outcome. It is never resumed or retried.
+//   - A run that is live in another process is reported active with
+//     Snapshot.NotOwned set; the host never takes it over, and refuses to
+//     stream or cancel it (CodeNotOwner).
+//
+// Only top-level runs of the host's workspace are served; side questions,
+// follow-ups and delegated runs are CodeUnknownRun.
 //
 // The contract carries no credential, endpoint or prompt back to a client.
 package wire
+
+import "time"
 
 // Content types.
 const (
@@ -48,6 +76,26 @@ type StartRequest struct {
 	// TimeoutMS bounds the run; 0 selects the host's default. Values over
 	// the host's maximum are rejected.
 	TimeoutMS int64 `json:"timeout_ms,omitempty"`
+	// Workspace, when set, is the absolute workspace the client expects
+	// the run to work in. A host serving another workspace, or none,
+	// refuses the start with CodeWorkspaceMismatch; nothing is recorded or
+	// sent.
+	Workspace string `json:"workspace,omitempty"`
+}
+
+// HostInfo identifies the host serving the socket.
+type HostInfo struct {
+	// InstanceID is random for each start of a host; a client that sees it
+	// change knows the host restarted.
+	InstanceID string    `json:"instance_id"`
+	PID        int       `json:"pid"`
+	StartedAt  time.Time `json:"started_at"`
+	// Durable reports a host whose runs are saved in the work history (see
+	// the package documentation).
+	Durable bool `json:"durable"`
+	// Workspace is the canonical absolute workspace of a durable host: free
+	// of symlinks. It is empty for an in-memory host.
+	Workspace string `json:"workspace,omitempty"`
 }
 
 // StartResponse reports the run a StartRequest refers to.
@@ -70,6 +118,15 @@ const (
 // Snapshot is the current state of a run, complete up to Cursor.
 type Snapshot struct {
 	RunID string `json:"run_id"`
+	// ConversationID is the saved conversation of a durable host's run.
+	ConversationID string `json:"conversation_id,omitempty"`
+	// Saved reports a snapshot read from the work history rather than the
+	// host's memory: there are no events to replay. Text is the saved
+	// answer, and Result holds only Outcome and ElapsedMS.
+	Saved bool `json:"saved,omitempty"`
+	// NotOwned reports a run that is live in another process: this host
+	// cannot stream or cancel it (CodeNotOwner).
+	NotOwned bool `json:"not_owned,omitempty"`
 	// Cursor is the cursor of the last event this snapshot includes.
 	Cursor   uint64 `json:"cursor"`
 	Status   Status `json:"status"`
@@ -143,7 +200,10 @@ type Steering struct {
 // Result is the terminal report of a run. The answer text is the run's
 // accumulated text (Snapshot.Text, or the EventText fragments in order).
 type Result struct {
-	Outcome         string   `json:"outcome"` // "completed", "incomplete", "cancelled" or "failed"
+	// Outcome is "completed", "incomplete", "cancelled" or "failed"; a
+	// saved run whose owner died before it ended is "interrupted", or
+	// "stopped" when its cancellation had been accepted.
+	Outcome         string   `json:"outcome"`
 	Partial         bool     `json:"partial,omitempty"`
 	FinishReason    string   `json:"finish_reason,omitempty"`
 	UpstreamOutcome string   `json:"upstream_outcome,omitempty"` // "not_dispatched", "reported" or "unknown"
@@ -184,11 +244,17 @@ type ErrorCode string
 // Error codes with their HTTP status.
 const (
 	CodeInvalidRequest  ErrorCode = "invalid_request"  // 400; 404 for an unknown path or method
-	CodeUnknownRun      ErrorCode = "unknown_run"      // 404: never existed, evicted, or from before a host restart
+	CodeUnknownRun      ErrorCode = "unknown_run"      // 404: never existed, evicted, or from before an in-memory host's restart
 	CodeRequestConflict ErrorCode = "request_conflict" // 409: request ID reused with a different prompt
-	CodeBusy            ErrorCode = "busy"             // 429: too many active runs
-	CodeShuttingDown    ErrorCode = "shutting_down"    // 503
-	CodeInternal        ErrorCode = "internal"         // 500
+	CodeNotOwner        ErrorCode = "not_owner"        // 409: the run is live in another process
+	// CodeWorkspaceMismatch is 409: StartRequest.Workspace is not the
+	// host's workspace.
+	CodeWorkspaceMismatch ErrorCode = "workspace_mismatch"
+	// CodeBusy is 429: too many active runs, or another agent run or
+	// background job is using a durable host's workspace.
+	CodeBusy         ErrorCode = "busy"
+	CodeShuttingDown ErrorCode = "shutting_down" // 503
+	CodeInternal     ErrorCode = "internal"      // 500
 )
 
 // Error is a refused request. Message is safe to show.

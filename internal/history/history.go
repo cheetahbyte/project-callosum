@@ -54,6 +54,9 @@ var (
 	ErrNoWorkHistory = errors.New("run was recorded before work history existed")
 	ErrNotActive     = errors.New("run is not active: it finished, was recovered, or its process is gone")
 	ErrRunWorkspace  = errors.New("run belongs to a different workspace; use it from its workspace")
+	// ErrRequestReused refuses a turn or steering whose request ID was
+	// already accepted for other input. It is returned with ErrInvalid.
+	ErrRequestReused = errors.New("request ID was already used for other input")
 )
 
 // OutcomeUnfinished marks a turn that was accepted but has no terminal
@@ -712,7 +715,7 @@ func duplicate(ctx context.Context, q *sqldb.Queries, b Binding, id, prompt stri
 		return nil, err
 	}
 	if len(steering) > 0 {
-		return fmt.Errorf("history: request ID was already used for other input: %w", ErrInvalid), nil
+		return fmt.Errorf("history: %w: %w", ErrRequestReused, ErrInvalid), nil
 	}
 	rows, err := q.ClientRequest(ctx, nullString(o.ClientRequest))
 	if err != nil || len(rows) == 0 {
@@ -722,7 +725,7 @@ func duplicate(ctx context.Context, q *sqldb.Queries, b Binding, id, prompt stri
 	kind, ref := requestTarget(id, o, sideConv)
 	storedKind, storedRef := storedTarget(r)
 	if r.Workspace != b.Workspace || kind != storedKind || ref != storedRef || r.Prompt != prompt {
-		return fmt.Errorf("history: request ID was already used for other input: %w", ErrInvalid), nil
+		return fmt.Errorf("history: %w: %w", ErrRequestReused, ErrInvalid), nil
 	}
 	return &DuplicateError{RunID: r.ID, ConversationID: r.ConversationID, Outcome: turnOutcome(r.Outcome, r.Disposition)}, nil
 }

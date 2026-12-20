@@ -10,6 +10,7 @@ import (
 
 	"github.com/cheetahbyte/project-callosum/internal/hosted/wire"
 	"github.com/cheetahbyte/project-callosum/internal/inference"
+	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
 // run is one run the host owns, from the reservation of its request ID
@@ -39,12 +40,37 @@ type refusal struct {
 	status  int
 	code    wire.ErrorCode
 	message string
+	// duplicate, when set, is the run the work history accepted the
+	// request ID for; the start request is answered with that run.
+	duplicate string
 }
 
-var refusedInternal = &refusal{status: http.StatusInternalServerError, code: wire.CodeInternal, message: "the host could not start the run"}
+var (
+	refusedInternal = &refusal{status: http.StatusInternalServerError, code: wire.CodeInternal, message: "the host could not start the run"}
+	refusedConflict = &refusal{status: http.StatusConflict, code: wire.CodeRequestConflict, message: "the request ID was already used with a different prompt"}
+	refusedBusy     = &refusal{status: http.StatusTooManyRequests, code: wire.CodeBusy, message: "another agent run or background job is using the workspace; retry later"}
+)
 
 // genericFailure ends a run whose RunFunc broke its contract.
 var genericFailure = wire.Failure{Category: string(inference.FailProvider), Message: "the run failed unexpectedly"}
+
+// refusedStart is the answer to a start whose RunFunc returned err before
+// the run started. Only safe text reaches a client.
+func refusedStart(err error) *refusal {
+	if re, ok := errors.AsType[*runtime.RefusalError](err); ok {
+		if re.Reason == runtime.RefusedDuplicate && re.RunID != "" {
+			return &refusal{duplicate: re.RunID}
+		}
+		return &refusal{status: http.StatusBadRequest, code: wire.CodeInvalidRequest, message: "the run was refused (" + string(re.Reason) + "); nothing was sent"}
+	}
+	switch {
+	case errors.Is(err, runtime.ErrRequestReused):
+		return refusedConflict
+	case errors.Is(err, runtime.ErrWorkspaceBusy):
+		return refusedBusy
+	}
+	return refusedInput(err)
+}
 
 func refusedInput(err error) *refusal {
 	msg := "the run could not be started"
@@ -101,7 +127,7 @@ func (h *Host) reserve(req wire.StartRequest, sum [sha256.Size]byte, cancel cont
 	}
 	if r = h.requests[req.RequestID]; r != nil {
 		if r.promptSum != sum {
-			return nil, false, &refusal{status: http.StatusConflict, code: wire.CodeRequestConflict, message: "the request ID was already used with a different prompt"}
+			return nil, false, refusedConflict
 		}
 		return r, true, nil
 	}
@@ -127,8 +153,33 @@ func (h *Host) reserve(req wire.StartRequest, sum [sha256.Size]byte, cancel cont
 func (h *Host) execute(ctx context.Context, r *run, prompt string) {
 	defer h.wg.Done()
 	defer r.cancel()
-	res, panicked, err := callRun(ctx, h.opts.Run, prompt, func(ev inference.Event) { h.observe(r, ev) })
+	fn := h.opts.Run
+	if h.opts.Runtime != nil {
+		fn = h.durable(r)
+	}
+	res, panicked, err := callRun(ctx, fn, prompt, func(ev inference.Event) { h.observe(r, ev) })
 	h.finish(r, res, panicked, err)
+}
+
+// durable returns the RunFunc of r on a durable host: an agent run of the
+// runtime under r's request ID. The runtime's started event carries the run
+// ID it records, so host and history name the run alike. Only the root
+// run's progress is forwarded; the accepted turn supplies its conversation.
+func (h *Host) durable(r *run) RunFunc {
+	rt := h.opts.Runtime
+	return func(ctx context.Context, prompt string, obs inference.Observer) (inference.Result, error) {
+		return rt.Run(ctx, runtime.Request{Prompt: prompt, RequestID: r.requestID}, func(ev runtime.Event) {
+			switch {
+			case ev.Kind == runtime.EventAccepted && ev.Accepted != nil:
+				r.mu.Lock()
+				r.log.conversation = ev.Accepted.ConversationID
+				r.mu.Unlock()
+			case ev.Kind == runtime.EventProgress && ev.ParentRunID == "":
+				obs(ev.Progress)
+			default: // delegated runs and runtime notices are not part of the contract
+			}
+		})
+	}
 }
 
 // callRun calls fn and recovers a panic, so that a broken RunFunc cannot
@@ -199,7 +250,7 @@ func (h *Host) finish(r *run, res inference.Result, panicked bool, err error) {
 		case panicked || (err == nil && res.RunID == ""):
 			r.refusal = refusedInternal
 		case err != nil:
-			r.refusal = refusedInput(err)
+			r.refusal = refusedStart(err)
 		default:
 			r.beginLocked(res.RunInfo)
 			late = true

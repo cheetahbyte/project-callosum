@@ -131,9 +131,10 @@ func isEnd(f wire.Frame) bool {
 // Follow gives up and returns the View so far when fn returns an error
 // (returned as is), ctx ends, the stream is unreadable (ErrProtocol), the
 // host refuses the request (*Error), or reconnecting fails repeatedly
-// without a frame arriving. Ephemeral host state does not survive a host
-// restart: the run is then unknown (wire.CodeUnknownRun), which is
-// returned at once.
+// without a frame arriving. After an in-memory host restarted, the run is
+// unknown (wire.CodeUnknownRun), which is returned at once; a durable host
+// sends a snapshot from its work history instead. A run live in another
+// process is refused with wire.CodeNotOwner.
 func (c *Client) Follow(ctx context.Context, runID string, from Position, fn func(wire.Frame) error) (View, error) {
 	var (
 		view     View
@@ -182,14 +183,16 @@ func (c *Client) Follow(ctx context.Context, runID string, from Position, fn fun
 
 // View is the client's picture of a run, folded from frames.
 type View struct {
-	RunID    string
-	Cursor   uint64 // cursor of the last frame applied
-	Status   wire.Status
-	Upstream string
-	Model    string
-	State    string
-	Text     string
-	Result   *wire.Result
+	RunID          string
+	ConversationID string // from a snapshot of a durable host's run
+	Saved          bool   // the last snapshot was read from the work history
+	Cursor         uint64 // cursor of the last frame applied
+	Status         wire.Status
+	Upstream       string
+	Model          string
+	State          string
+	Text           string
+	Result         *wire.Result
 }
 
 // Apply folds one frame into v. A snapshot replaces v. A text event
@@ -199,14 +202,16 @@ type View struct {
 func (v *View) Apply(f wire.Frame) {
 	if s := f.Snapshot; s != nil {
 		*v = View{
-			RunID:    s.RunID,
-			Cursor:   f.Cursor,
-			Status:   s.Status,
-			Upstream: s.Upstream,
-			Model:    s.Model,
-			State:    s.State,
-			Text:     s.Text,
-			Result:   s.Result,
+			RunID:          s.RunID,
+			ConversationID: s.ConversationID,
+			Saved:          s.Saved,
+			Cursor:         f.Cursor,
+			Status:         s.Status,
+			Upstream:       s.Upstream,
+			Model:          s.Model,
+			State:          s.State,
+			Text:           s.Text,
+			Result:         s.Result,
 		}
 		return
 	}

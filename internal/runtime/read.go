@@ -56,6 +56,38 @@ const (
 	SideFollowUp      = history.SideFollowUp
 )
 
+// Errors of the reads and runs of saved work. Callers match them with
+// errors.Is.
+var (
+	// ErrRunNotFound, ErrRunAmbiguous and ErrNoWorkHistory mean RunRecord
+	// has no record for the ID.
+	ErrRunNotFound   = history.ErrRunNotFound
+	ErrRunAmbiguous  = history.ErrRunAmbiguous
+	ErrNoWorkHistory = history.ErrNoWorkHistory
+	// ErrRequestReused refuses a request whose request ID was already
+	// accepted for other input. Nothing was recorded or sent.
+	ErrRequestReused = history.ErrRequestReused
+)
+
+// Workspace returns the canonical workspace path: absolute and free of
+// symlinks, the key its conversations and runs are bound to.
+func (rt *Runtime) Workspace() (string, error) { return rt.canonicalWorkspace() }
+
+// Recover records a recovery decision for every dead unfinished run of
+// the data directory, as each durable prompt does before it is accepted,
+// and emits EventRecovered for each decision and EventRecoveryFailed for
+// each run that cannot be read. A run whose owner is alive, in this or
+// another process, is left untouched. Nothing is resumed or retried and no
+// model is contacted. observe may be nil.
+func (rt *Runtime) Recover(ctx context.Context, observe func(Event)) error {
+	store, _, err := rt.openHistory(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = store.Close() }()
+	return recoverRuns(ctx, store, serialized(observe))
+}
+
 // Conversations lists the saved conversations of the workspace.
 func (rt *Runtime) Conversations(ctx context.Context) ([]Conversation, error) {
 	store, workspace, err := rt.openHistory(ctx)
