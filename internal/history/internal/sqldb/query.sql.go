@@ -1442,7 +1442,7 @@ func (q *Queries) ListConversations(ctx context.Context, workspace string) ([]Li
 }
 
 const listOperations = `-- name: ListOperations :many
-SELECT id, run_id, seq, request_id, call_id, tool, decision, grant_id, before_sha256, before_size, started_at, settled_at, outcome, effect, shell_status, exit_code, position, args_sha256, attempt FROM operations WHERE run_id = ? ORDER BY seq
+SELECT id, run_id, seq, request_id, call_id, tool, decision, grant_id, before_sha256, before_size, started_at, settled_at, outcome, effect, shell_status, exit_code, position, args_sha256, attempt, parent_id FROM operations WHERE run_id = ? ORDER BY seq
 `
 
 func (q *Queries) ListOperations(ctx context.Context, runID string) ([]Operation, error) {
@@ -1474,6 +1474,7 @@ func (q *Queries) ListOperations(ctx context.Context, runID string) ([]Operation
 			&i.Position,
 			&i.ArgsSha256,
 			&i.Attempt,
+			&i.ParentID,
 		); err != nil {
 			return nil, err
 		}

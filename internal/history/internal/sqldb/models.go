@@ -8,6 +8,15 @@ import (
 	"database/sql"
 )
 
+type ContextMask struct {
+	OperationID  string
+	RunID        string
+	RequestID    string
+	MaskingRunID string
+	Bytes        int64
+	MaskedAt     int64
+}
+
 type ContextReply struct {
 	RequestID string
 	RunID     string
@@ -80,6 +89,28 @@ type Grant struct {
 	CreatedAt int64
 }
 
+type Job struct {
+	ID               string
+	Workspace        string
+	InstanceID       string
+	Computer         string
+	Initiator        string
+	GrantMode        string
+	Granter          string
+	GrantVia         string
+	CommandSha256    string
+	TimeoutNs        int64
+	State            string
+	Pid              sql.NullInt64
+	ExitCode         sql.NullInt64
+	OutputBytes      sql.NullInt64
+	OutputIncomplete int64
+	AcceptedAt       int64
+	StartedAt        sql.NullInt64
+	StopRequestedAt  sql.NullInt64
+	EndedAt          sql.NullInt64
+}
+
 type Message struct {
 	ConversationID string
 	Seq            int64
@@ -126,6 +157,7 @@ type Operation struct {
 	Position     sql.NullInt64
 	ArgsSha256   sql.NullString
 	Attempt      int64
+	ParentID     sql.NullString
 }
 
 type Recovery struct {
