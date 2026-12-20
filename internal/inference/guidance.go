@@ -89,19 +89,21 @@ var errSkillsWithoutTools = &InputError{Field: "skills", Message: "skills requir
 var errGuidanceWithoutTools = &InputError{Field: "guidance", Message: "project guidance requires an agent run with workspace tools"}
 
 // CheckRunContext is CheckSnapshotContext for a run that also sends
-// guidance and skills as Durable.Guidance and Durable.Skills do: their
-// labeled system prompt counts toward the limit.
+// guidance or skills: the labeled system prompt counts toward the limit.
+// As in RunDurable, older large tool results are masked under pressure
+// before refusing input that still exceeds the limit.
 func CheckRunContext(limit int, prior []Turn, snapshot, guidance string, skills []Skill, prompt string) error {
 	limit, err := contextLimit(limit)
 	if err != nil {
 		return err
 	}
-	_, size, err := buildContext(prior, snapshot, prompt)
+	win := newWindow(limit)
+	msgs, size, err := buildContext(prior, snapshot, prompt, win)
 	if err != nil {
 		return err
 	}
-	if size += len(systemPrompt(guidance, skills)); size > limit {
-		return &LimitError{Size: size, Limit: limit}
+	if size = win.relieve(msgs, size+len(systemPrompt(guidance, skills))); size > limit {
+		return &LimitError{Size: size, Limit: limit, Masked: len(win.pending)}
 	}
 	return nil
 }

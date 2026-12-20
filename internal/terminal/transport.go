@@ -67,7 +67,12 @@ type Event struct {
 	Conversation, Run string
 	Request           int // request number, counting from 1
 	Tool, Outcome     string
-	State             string
+	// ShellStatus is how a finished shell command ended, as the runtime
+	// names it ("exited", "timeout", "cancelled" or "launch_failed"), and
+	// ExitCode its exit status when it exited.
+	ShellStatus string
+	ExitCode    *int
+	State       string
 }
 
 // Result is how a turn ended.
@@ -78,9 +83,11 @@ type Result struct {
 
 // Inspection names saved work to show. Run shows a run's work history,
 // Path the runs that changed a workspace file and Conversation a saved
-// conversation; with nothing set it lists the workspace's conversations.
+// conversation, or with Context what continuing it would send; with
+// nothing set it lists the workspace's conversations.
 type Inspection struct {
 	Conversation, Run, Path string
+	Context                 bool
 }
 
 // ErrUnsendable means the turn was refused before anything was sent.

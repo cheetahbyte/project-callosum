@@ -86,7 +86,7 @@ A conversation stays bound to its workspace, endpoint, upstream and model ([0009
 The session takes `--model` and `--effort` and changes them with commands. It decides nothing: it passes its choice with each turn and shows what the runtime reports.
 
 - `/model` and `/effort` show the lines of `callosum config` for the session's choice, and say when the current conversation keeps its own model.
-- `/model NAME` on a new conversation makes the next prompt start on `NAME`. With a current conversation, the next prompt starts a new conversation on `NAME` from a handoff record of the current one, which keeps its model; `/resume ID` returns to it. `/new` or `/cd` before the prompt drops the handoff.
+- `/model NAME` on a new conversation makes the next prompt start on `NAME`. With a current conversation, the next prompt starts a new conversation on `NAME` from a handoff record of the current one, which keeps its model; `/resume ID` returns to it. `/handoff PROMPT` can send that next prompt explicitly; without a pending `/model NAME`, it keeps the source model. `/new` or `/cd` before the prompt drops the pending handoff.
 - `/effort LEVEL` sets the effort of later turns. A choice the runtime refuses (an unknown effort, a refused file) changes nothing and gives the line back. Both commands wait until nothing is in flight.
 
 ### Runtime

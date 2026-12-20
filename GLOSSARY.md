@@ -92,6 +92,10 @@ _Avoid_: Conversation history, memory
 A summary and selected evidence that an **Execution** can carry forward in place of earlier material in its **Model context**.
 _Avoid_: Workspace snapshot, deletion
 
+**Context mask**:
+A line sent in **Model context** in place of an earlier tool result, naming a handle with which the model can recall the unchanged original from **Conversation history**. The **Runtime** adds masks only when the context exceeds its limit.
+_Avoid_: Compaction, summary, truncation, deletion
+
 **Handoff record**:
 A deterministic, payload-free record of a **Conversation**, built by the runtime from its **Conversation history**, that starts a new **Conversation** in its place: every earlier user prompt and delivered **Steering** verbatim, each turn's safe tool record and the latest answer.
 _Avoid_: Summary, checkpoint, compaction

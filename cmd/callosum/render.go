@@ -293,7 +293,7 @@ func showConversation(ctx context.Context, rt *runtime.Runtime, id string, out i
 func contextView(rt *runtime.Runtime, id string, limit int, out, errOut io.Writer) int {
 	ctx, cancel := context.WithTimeout(context.Background(), inspectTimeout)
 	defer cancel()
-	view, err := rt.Context(ctx, id)
+	view, err := rt.Context(ctx, id, limit)
 	switch {
 	case errors.Is(err, runtime.ErrNoDataDir), errors.Is(err, runtime.ErrDataDirRelative), errors.Is(err, runtime.ErrWorkspaceUnresolved):
 		_, _ = fmt.Fprintln(errOut, "callosum:", errText(err))
@@ -304,22 +304,30 @@ func contextView(rt *runtime.Runtime, id string, limit int, out, errOut io.Write
 	}
 	conv, total := view.ConversationID, view.Bytes
 	var b strings.Builder
-	_, _ = fmt.Fprintf(&b, "conversation=%s context_bytes=%d limit=%d headroom=%d\n", conv, total, limit, max(limit-total, 0))
+	_, _ = fmt.Fprintf(&b, "conversation=%s context_bytes=%d limit=%d headroom=%d masked=%d masked_bytes=%d\n",
+		conv, total, limit, max(limit-total, 0), view.Masked, view.MaskedBytes)
 	for i, t := range view.Turns {
 		mode := "summary"
 		if t.Retained {
 			mode = "retained"
 		}
-		_, _ = fmt.Fprintf(&b, "turn=%d outcome=%s bytes=%d mode=%s unknown=%d\n", i+1, t.Outcome, t.Bytes, mode, t.Unknown)
+		_, _ = fmt.Fprintf(&b, "turn=%d outcome=%s bytes=%d mode=%s unknown=%d masked=%d\n", i+1, t.Outcome, t.Bytes, mode, t.Unknown, t.Masked)
 	}
 	for i, t := range view.Turns {
 		if t.Outcome == runtime.OutcomeUnfinished {
 			_, _ = fmt.Fprintf(&b, "note: turn %d is unfinished; if its process has ended, the next durable prompt first records it as interrupted or stopped, which changes its ending note by a few bytes\n", i+1)
 		}
 	}
-	if total >= limit {
-		_, _ = fmt.Fprintf(&b, "no headroom: the earlier turns alone take %d of %d bytes, over the limit for any prompt, so nothing can be sent as a continuation; "+
-			"to go on, hand it off to a new conversation: callosum handoff %s \"prompt\"\n", total, limit, conv)
+	switch relief := view.Relief; {
+	case total < limit:
+	case relief.Size < limit:
+		// The runtime's plan decides; this only words it. A prompt of
+		// exactly the remaining headroom may add one more result to the batch.
+		_, _ = fmt.Fprintf(&b, "over the limit: the earlier turns take %d of %d bytes; the next continuation masks %d older tool results (%d bytes) and sends context_bytes=%d headroom=%d; "+
+			"the originals stay stored and the model can read them back with context_recall\n", total, limit, relief.Results, relief.Bytes, relief.Size, limit-relief.Size)
+	default:
+		_, _ = fmt.Fprintf(&b, "no headroom: the earlier turns alone take %d of %d bytes, over the limit for any prompt even with every eligible tool result masked (%d bytes then), "+
+			"so nothing can be sent as a continuation; to go on, hand it off to a new conversation: callosum handoff %s \"prompt\"\n", total, limit, relief.Size, conv)
 	}
 	if _, err := io.WriteString(out, b.String()); err != nil {
 		return 1

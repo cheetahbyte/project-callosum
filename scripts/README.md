@@ -1,8 +1,9 @@
-# Offline daily CLI smoke
+# Offline smoke tests
 
 ```sh
 go build -o ./callosum ./cmd/callosum   # or use an existing build
 python3 scripts/daily-smoke.py ./callosum
+python3 scripts/pty-dogfood-smoke.py ./callosum
 ```
 
 Run on macOS or Linux with Python 3.9+ and Git on the system path. Each workflow gets a fresh temporary Git checkout and private Callosum state. The harness launches the supplied executable as a subprocess with a fresh environment and a scripted Soma v2 server on `127.0.0.1`. It uses no real credentials or provider; the only native commands are fixed fixture checks. Use a **trusted** executable: this is not an OS sandbox, and agent runs have shell access as your OS user.
@@ -10,3 +11,5 @@ Run on macOS or Linux with Python 3.9+ and Git on the system path. Each workflow
 The smoke runs seven cases; no agent run in them needs a flag to get tools: `workspace-search` (`find`/`grep` locate the fixture), `edit-test-retest` (a real failing check, an edit, then a passing retest), `cross-process-resume` (offline `resume` and `history`, then a continuation in a new process that is offered the full toolset and replays no earlier tool call), `removed-grant-flags` (`--read-only`, `--allow-write` and `--allow-native` each print usage, exit 2 and send nothing), `default-toolset` (an ephemeral run offers exactly list, read, find, grep, write, edit and shell; a saved run offers exactly those plus delegate and delegation_result), `outside-path-rejected` (relative-escaping and absolute file-tool paths are rejected as invalid arguments, the file outside the checkout is untouched and the run continues), and `ask-during-run` (`ask` during a live saved run sends no tools). It prints `PASS`, `MISSING` (a required tool wasn't offered), or `FAIL` (including unsupported CLI syntax or protocol incompatibility). Missing or failed cases make the exit status nonzero; independent cases still run.
 
 This is a small subset of the [Axon daily parity scenarios](../docs/research/axon-daily-parity.md), not a parity verdict. It does not exercise long-running jobs, context limits/handoff, settings or skills, Code Mode, or interactive terminal/hosted workflows. Scripted replies test the CLI, not model quality.
+
+The PTY smoke additionally requires `ps` and exercises interactive repair, contextual questions and steering, interruption and continuation, terminal restoration, and startup and idle observations against a fixture provider. Timing warnings are observational, not failures.

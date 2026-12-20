@@ -157,6 +157,10 @@ type run struct {
 	// limited is set when a shared limit of the delegation tree refused a
 	// request; the run ends failed with FailLimit.
 	limited bool
+	// overflow is the safe message set when the next request would exceed
+	// the context limit even after masking; the run ends failed with
+	// FailLimit before that request is recorded or sent.
+	overflow string
 }
 
 func (r *run) emit(e Event) {

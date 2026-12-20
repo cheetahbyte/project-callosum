@@ -102,6 +102,22 @@ func TestModelCommandStartsOrHandsOffAConversation(t *testing.T) {
 	}
 }
 
+// A plain handoff keeps the source model, while a pending /model choice
+// switches it. Both carry the session's reasoning effort.
+func TestExplicitHandoffHonorsPendingModelChoice(t *testing.T) {
+	tr := &settingsTransport{}
+	script(t, tr, Choice{Model: "session-model", Effort: "high"},
+		"/resume saved", "/handoff plain", "/model other", "/handoff switch", "follow up")
+	var got []string
+	for _, turn := range tr.turns {
+		got = append(got, strings.Join([]string{turn.Prompt, turn.Conversation, turn.HandoffOf, turn.Model, turn.Effort}, "|"))
+	}
+	want := []string{"plain||saved||high", "switch||c1|other|high", "follow up|c2|||high"}
+	if !slices.Equal(got, want) {
+		t.Errorf("turns %q, want %q", got, want)
+	}
+}
+
 // An effort applies to every later turn; a refused choice changes nothing.
 func TestEffortCommandAppliesToLaterTurns(t *testing.T) {
 	tr := &settingsTransport{refuse: "extreme"}

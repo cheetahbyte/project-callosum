@@ -516,8 +516,9 @@ func TestAnswerWrapsAtWordsInTheLiveRegion(t *testing.T) {
 	run.emit(Event{Kind: EventProgress, Conversation: "c1", Run: "r1"})
 	run.emit(Event{Kind: EventText, Text: "hello world this is long"})
 	e.expect("hello world this\n")
-	// The open row, then the status and the input row, each cut to 19 cells.
-	e.expect("is long\nworking 0s · Enter \nquestion a > \r")
+	// The open row, then the status and the input row, each in 19 cells:
+	// no key hint fits whole, so none is shown cut off.
+	e.expect("is long\nworking 0s\nquestion a > \r")
 	run.emit(Event{Kind: EventText, Text: " and done"})
 	run.end(completed, nil)
 	e.expect("is long and done\n")

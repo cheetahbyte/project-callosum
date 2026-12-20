@@ -77,12 +77,20 @@ type PriorCall struct {
 	Result    *PriorResult // retained, settled results only
 	// Detail is safe metadata for summaries, such as `changed "a.txt"`.
 	Detail string
+	// Handle is the stable ID of the call's operation. It names the result
+	// when it is masked (MaskedResult.Handle); a confirmed result without
+	// one is never masked.
+	Handle string
 }
 
 // PriorResult is the exact tool result an earlier call sent to the model.
 type PriorResult struct {
 	Content string
 	IsError bool
+	// Masked is true when an earlier request recorded this result as
+	// masked (RequestStart.Masked). It is then sent masked again, and
+	// Content is what context_recall returns.
+	Masked bool
 }
 
 // Fixed Callosum texts the model sees for earlier work.
@@ -136,26 +144,69 @@ func CheckSnapshotContext(limit int, prior []Turn, snapshot, prompt string) erro
 
 // TurnSize is what one earlier turn adds to a continuation's context.
 type TurnSize struct {
-	Bytes int // counted as the context limit counts them
+	Bytes int // counted as the context limit counts them, masks applied
 	// Retained is true when the turn is sent with its exact replies, calls
 	// and results; otherwise it is sent as its answer and a labeled summary.
 	Retained bool
+	// Masked counts the turn's tool results that are sent masked, and
+	// MaskedBytes the original bytes they hide.
+	Masked, MaskedBytes int
 }
 
 // MeasureContext returns what each earlier turn in prior adds to the
-// context a continuation sends, in order, without contacting Soma. The sum
-// plus the new prompt's length is the size CheckContext compares with the
-// limit. Malformed history fails like CheckContext.
+// context a continuation sends, in order, without contacting Soma. Results
+// already recorded as masked count as their masks. The sum plus the new
+// prompt's length is the size CheckContext compares with the limit before
+// it masks anything more. Malformed history fails like CheckContext.
 func MeasureContext(prior []Turn) ([]TurnSize, error) {
 	out := make([]TurnSize, len(prior))
 	var msgs []soma.Message
+	win := newWindow(0)
 	for i, t := range prior {
-		start := len(msgs)
+		start, slots := len(msgs), len(win.slots)
 		var err error
-		if msgs, err = appendTurn(msgs, t); err != nil {
+		if msgs, err = appendTurn(msgs, t, win); err != nil {
 			return nil, err
 		}
 		out[i] = TurnSize{Bytes: messageBytes(msgs[start:]), Retained: retainedTurn(t)}
+		for _, s := range win.slots[slots:] {
+			if s.masked {
+				out[i].Masked++
+				out[i].MaskedBytes += len(s.original)
+			}
+		}
+	}
+	return out, nil
+}
+
+// Relief is what masking under pressure would do to a context.
+type Relief struct {
+	// Results is the number of tool results that would be newly masked, and
+	// Bytes the original bytes they hide.
+	Results, Bytes int
+	// Size is the context size afterwards.
+	Size int
+}
+
+// PlanRelief reports what a continuation of prior with prompt would mask
+// under limit bytes (0 means MaxContextBytes), without contacting Soma or
+// recording anything. Results is 0 when the context fits as it is. The
+// continuation is refused when Size still exceeds the limit. Errors are as
+// for CheckContext.
+func PlanRelief(limit int, prior []Turn, prompt string) (Relief, error) {
+	limit, err := contextLimit(limit)
+	if err != nil {
+		return Relief{}, err
+	}
+	win := newWindow(limit)
+	msgs, size, err := buildContext(prior, "", prompt, win)
+	if err != nil {
+		return Relief{}, err
+	}
+	out := Relief{Size: win.relieve(msgs, size)}
+	for _, m := range win.pending {
+		out.Results++
+		out.Bytes += m.Bytes
 	}
 	return out, nil
 }
@@ -183,7 +234,7 @@ func contextLimit(limit int) (int, error) {
 // as a turn without a prompt, a completed turn without an answer or an
 // unknown outcome or call state. Otherwise it behaves like Run.
 func RunConversation(ctx context.Context, cfg Config, runID string, prior []Turn, prompt string, obs Observer) (Result, error) {
-	msgs, size, err := conversationInput(ctx, cfg, runID, prior, "", prompt)
+	msgs, size, err := conversationInput(ctx, cfg, runID, prior, "", prompt, nil)
 	if err != nil {
 		return Result{}, err
 	}
@@ -191,27 +242,28 @@ func RunConversation(ctx context.Context, cfg Config, runID string, prior []Turn
 }
 
 // conversationInput validates the input of RunConversation and RunDurable
-// and returns the messages to send and their context size.
-func conversationInput(ctx context.Context, cfg Config, runID string, prior []Turn, snapshot, prompt string) ([]soma.Message, int, error) {
+// and returns the messages to send and their context size. Maskable
+// results are registered in win, and those already masked are sent masked.
+func conversationInput(ctx context.Context, cfg Config, runID string, prior []Turn, snapshot, prompt string, win *window) ([]soma.Message, int, error) {
 	if err := Validate(ctx, cfg, prompt); err != nil {
 		return nil, 0, err
 	}
 	if runID == "" || len(runID) > maxRunIDLen || strings.IndexFunc(runID, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0 {
 		return nil, 0, &InputError{Field: "run", Message: "the run ID is missing or malformed"}
 	}
-	return buildContext(prior, snapshot, prompt)
+	return buildContext(prior, snapshot, prompt, win)
 }
 
 func historyError(msg string) error { return &InputError{Field: "history", Message: msg} }
 
 // buildContext returns the messages for prior and prompt, preceded by
 // snapshot when set, and their size: the bytes of every text and argument
-// sent.
-func buildContext(prior []Turn, snapshot, prompt string) ([]soma.Message, int, error) {
+// sent. win, which may be nil, is told of every maskable result.
+func buildContext(prior []Turn, snapshot, prompt string, win *window) ([]soma.Message, int, error) {
 	var msgs []soma.Message
 	for _, t := range prior {
 		var err error
-		if msgs, err = appendTurn(msgs, t); err != nil {
+		if msgs, err = appendTurn(msgs, t, win); err != nil {
 			return nil, 0, err
 		}
 	}
@@ -221,7 +273,7 @@ func buildContext(prior []Turn, snapshot, prompt string) ([]soma.Message, int, e
 
 // appendTurn appends the messages of earlier turn t. They only ever change
 // messages from the turn's own prompt on.
-func appendTurn(msgs []soma.Message, t Turn) ([]soma.Message, error) {
+func appendTurn(msgs []soma.Message, t Turn, win *window) ([]soma.Message, error) {
 	if !turnOutcomes[t.Outcome] {
 		return nil, historyError("an earlier turn has an unknown outcome")
 	}
@@ -231,7 +283,7 @@ func appendTurn(msgs []soma.Message, t Turn) ([]soma.Message, error) {
 	msgs = append(msgs, promptMessage(t.Snapshot, t.Prompt))
 	var err error
 	if retainedTurn(t) {
-		msgs, err = appendRetained(msgs, t.Replies, t.Steering)
+		msgs, err = appendRetained(msgs, t.Replies, t.Steering, win)
 	} else {
 		msgs = appendSteering(msgs, steersBefore(t.Steering, func(int) bool { return true }))
 		msgs, err = appendSummary(msgs, t)
@@ -293,7 +345,7 @@ func steersBefore(steering []PriorSteering, match func(before int) bool) []Steer
 // appendRetained appends a retained turn's exact replies, each call
 // followed by exactly one result in call order, with its steering where
 // the run sent it: before the reply of the request that delivered it.
-func appendRetained(msgs []soma.Message, replies []PriorReply, steering []PriorSteering) ([]soma.Message, error) {
+func appendRetained(msgs []soma.Message, replies []PriorReply, steering []PriorSteering, win *window) ([]soma.Message, error) {
 	for i, rp := range replies {
 		msgs = appendSteering(msgs, steersBefore(steering, func(before int) bool { return before == i }))
 		calls := sentCalls(rp)
@@ -322,6 +374,7 @@ func appendRetained(msgs []soma.Message, replies []PriorReply, steering []PriorS
 				return nil, err
 			}
 			msgs = append(msgs, soma.Message{Role: soma.RoleTool, CallID: c.CallID, ToolName: c.Name, IsError: isErr, Blocks: []soma.Block{{Type: soma.BlockText, Text: text}}})
+			win.addPrior(msgs, c, text, isErr)
 		}
 	}
 	return appendSteering(msgs, steersBefore(steering, func(before int) bool { return before >= len(replies) })), nil

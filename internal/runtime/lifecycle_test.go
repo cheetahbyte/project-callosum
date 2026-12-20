@@ -642,7 +642,7 @@ func TestLifeTypedReadsRoundTripRecordedText(t *testing.T) {
 	if turns[0].Prompt != prompt || turns[0].Answer != reply || turns[0].Outcome != "completed" {
 		t.Errorf("turn = %q / %q / %q", turns[0].Prompt, turns[0].Answer, turns[0].Outcome)
 	}
-	view, err := rt.Context(t.Context(), accepted.ConversationID)
+	view, err := rt.Context(t.Context(), accepted.ConversationID, 0)
 	if err != nil || view.ConversationID != accepted.ConversationID || len(view.Turns) != 1 {
 		t.Fatalf("context = %+v, %v", view, err)
 	}

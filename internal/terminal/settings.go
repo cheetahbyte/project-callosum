@@ -56,7 +56,7 @@ func (s *Session) choose(turn Turn) Turn {
 	switch {
 	case s.chosen.handoffOf != "":
 		turn.HandoffOf, turn.Conversation, turn.Model = s.chosen.handoffOf, "", s.Choice.Model
-	case turn.Conversation == "":
+	case turn.Conversation == "" && turn.HandoffOf == "":
 		turn.Model = s.Choice.Model
 	}
 	return turn
