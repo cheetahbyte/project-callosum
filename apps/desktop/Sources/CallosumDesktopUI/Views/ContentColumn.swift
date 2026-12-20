@@ -34,7 +34,7 @@ struct ContentColumn: View {
 
 /// Binds a list's selection to the detail column.
 @MainActor
-private func detailSelection(_ model: AppModel) -> Binding<Detail?> {
+func detailSelection(_ model: AppModel) -> Binding<Detail?> {
     Binding { model.detail } set: { model.selectDetail($0) }
 }
 
@@ -86,47 +86,6 @@ private struct ConversationsList: View {
                 }
             }
         }
-    }
-}
-
-private struct ActivityList: View {
-    let model: AppModel
-    @State private var entry = ""
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 6) {
-                TextField("Run ID", text: $entry)
-                    .textFieldStyle(.roundedBorder)
-                    .font(.body.monospaced())
-                    .onSubmit(open)
-                Button("Open", action: open)
-                    .disabled(entry.trimmingCharacters(in: .whitespaces).isEmpty)
-            }
-            .padding(10)
-            Divider()
-            if model.activity.isEmpty {
-                ContentUnavailableView("No Known Runs", systemImage: "clock.arrow.circlepath",
-                                       description: Text("Runs appear here after a follow-up you send, when you open a run from a conversation or file, or when you enter a run ID."))
-            } else {
-                List(selection: detailSelection(model)) {
-                    ForEach(model.activity, id: \.self) { id in
-                        Text(id)
-                            .font(.body.monospaced())
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .tag(Detail.run(id))
-                    }
-                }
-            }
-        }
-    }
-
-    private func open() {
-        let id = entry.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !id.isEmpty else { return }
-        model.openRun(id)
-        entry = ""
     }
 }
 

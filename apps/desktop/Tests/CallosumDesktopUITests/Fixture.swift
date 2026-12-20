@@ -70,6 +70,13 @@ struct Fixture {
                 printf '%s' ',{"run_id":"run-9","prompt":"again","steering":[],"outcome":"cancelled","answer":"two"}'
               fi
               printf ']}\n'
+            elif [ "$1" = read ] && [ "$2" = timeline ] && [ $# -eq 2 ]; then
+              printf '%s' '{"version":1,"truncated":false,"runs":['
+              if [ -f "$root/sent" ]; then
+                printf '%s' '{"run_id":"run-9","conversation_id":"conv-a","started_at":"2026-12-20T13:00:00Z","finished_at":"2026-12-20T13:00:05Z","status":"cancelled","live":false,"tools":true,"side_kind":"","delegated_by":"","changes":0,"unknown":0,"paths":[]},'
+              fi
+              printf '%s' '{"run_id":"run-b1","conversation_id":"conv-b","started_at":"2026-12-20T11:30:00Z","finished_at":null,"status":"interrupted","live":false,"tools":true,"side_kind":"","delegated_by":"","changes":1,"unknown":1,"paths":["a.txt"]},'
+              printf '%s\n' '{"run_id":"run-7","conversation_id":"conv-a","started_at":"2026-12-20T10:00:00Z","finished_at":"2026-12-20T10:00:02Z","status":"completed","live":false,"tools":true,"side_kind":"","delegated_by":"","changes":1,"unknown":0,"paths":["a.txt"]}]}'
             elif [ "$1" = read ] && [ "$2" = changes ] && [ "$3" = a.txt ] && [ $# -eq 3 ]; then
               cat <<'JSON'
             {"version":1,"changes":[

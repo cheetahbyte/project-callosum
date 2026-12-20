@@ -128,7 +128,6 @@ private func openConversation(_ model: AppModel, _ harness: Harness) async {
         await model.selectCheckout(second).value
         #expect(model.conversations.value?.map(\.id) == ["conv-a"])
         #expect(try harness.fixture.directory(of: "callosum") == other.path)
-        #expect(try harness.fixture.arguments(of: "callosum") == ["read", "conversations"])
     }
 
     @Test func aDirectoryOutsideARepositoryIsItsOwnCheckoutAndIsSelected() async throws {
@@ -286,6 +285,62 @@ private func openConversation(_ model: AppModel, _ harness: Harness) async {
 
         model.dismissFollowUp()
         #expect(model.followUp == nil)
+    }
+
+    @Test func activityIsTheCheckoutsSavedRunsAcrossConversationsNotTheSessionsKnownRuns() async throws {
+        let harness = try Harness()
+        defer { harness.remove() }
+        let model = try harness.modelWithCallosum()
+        await model.selectCheckout(harness.checkout).value
+
+        #expect(model.activity.isEmpty, "nothing was opened or sent in this session")
+        let runs = try #require(model.timeline.value?.runs)
+        #expect(runs.map(\.runID) == ["run-b1", "run-7"])
+        #expect(runs.map(\.conversationID) == ["conv-b", "conv-a"])
+        #expect(runs[0].status == "interrupted" && runs[0].unknown == 1 && runs[0].paths == ["a.txt"])
+
+        // A run links to its conversation and opens as a run.
+        await model.openConversation(runs[0].conversationID).value
+        #expect(model.detail == .conversation("conv-b"))
+        await model.selectDetail(.run("run-b1")).value
+        #expect(model.detail == .run("run-b1"))
+
+        // A new session, with no memory of this one, lists the same runs.
+        let later = try harness.modelWithCallosum()
+        await later.selectCheckout(harness.checkout).value
+        #expect(later.timeline.value?.runs.map(\.runID) == ["run-b1", "run-7"])
+        #expect(later.activity.isEmpty)
+    }
+
+    @Test func aFollowUpAppearsInTheTimelineFromTheCommandsHistory() async throws {
+        let harness = try Harness()
+        defer { harness.remove() }
+        let model = try harness.modelWithCallosum()
+        await openConversation(model, harness)
+        #expect(model.timeline.value?.runs.map(\.runID) == ["run-b1", "run-7"])
+
+        model.draft = "again"
+        model.requestFollowUp()
+        await model.confirmFollowUp()?.value
+        #expect(model.timeline.value?.runs.map(\.runID) == ["run-9", "run-b1", "run-7"])
+        #expect(model.timeline.value?.runs.first?.status == "cancelled")
+    }
+
+    @Test func aTimelineFailureIsShownAndDoesNotBreakConversations() async throws {
+        let harness = try Harness()
+        defer { harness.remove() }
+        let tool = try harness.fixture.script("callosum", """
+            if [ "$2" = timeline ]; then echo 'history is locked' >&2; exit 1; fi
+            printf '%s\\n' '{"version":1,"conversations":[]}'
+            """)
+        let model = harness.model(["CALLOSUM_BIN": tool.path])
+        await model.selectCheckout(harness.checkout).value
+        guard case .failed(let message) = model.timeline else {
+            Issue.record("timeline = \(model.timeline)")
+            return
+        }
+        #expect(message.contains("history is locked"))
+        #expect(model.conversations.value?.isEmpty == true)
     }
 
     @Test func stopInterruptsTheFollowUp() async throws {

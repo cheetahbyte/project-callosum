@@ -48,6 +48,6 @@ The app stores only the chosen project directories and the binary paths. It logs
 
 - Follow-up progress (run ID, state, notices) is read from the command's stderr lines while it streams. Saved work is read as typed JSON.
 
-- Activity is not a complete list of runs. It shows runs from follow-ups, changed-file lookups, runs opened from conversation turns, and IDs you enter.
+- Activity lists the checkout's saved runs across all its conversations, newest first, up to 200, read from the command's history. A run still working is marked live, and one with no recorded outcome is shown as unfinished, not as failed. You can still enter a run ID.
 - `callosum-review` is delivered separately (`cmd/callosum-review`). Without it, Review explains what is missing and the rest of the app still works.
 - One window. It cannot follow a run started elsewhere, edit files, or manage worktrees. A new conversation takes no work flags (model, skills, limits): it uses the command's defaults.
