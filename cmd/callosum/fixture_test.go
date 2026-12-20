@@ -49,7 +49,7 @@ func TestMain(m *testing.M) {
 		installChildSeams()
 		os.Exit(run(os.Args[3:], os.Stdout, os.Stderr))
 	}
-	os.Exit(m.Run())
+	os.Exit(runWithSessionDir(m))
 }
 
 // heldLock keeps the fault's write transaction open until the process exits.

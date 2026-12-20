@@ -102,14 +102,15 @@ On macOS and Linux, `--allow-native` grants list, read, write, and edit tools pl
 
 ### Interactive terminal
 
-`callosum-tui` is a conversational client of `callosum` (macOS and Linux). Build both side by side, then start it in the workspace with the same `SOMA_*` settings:
+Without a prompt on a terminal, `callosum` starts an interactive conversation (macOS and Linux). Start it in the workspace with the `SOMA_*` settings:
 
 ```sh
-go build ./cmd/callosum ./cmd/callosum-tui
-./callosum-tui --read-only
+go build ./cmd/callosum
+./callosum              # no tools
+./callosum --read-only
 ```
 
-Each line is a prompt: the first starts a saved conversation, later ones continue it. End a line with `\` to continue on the next. Ctrl-C interrupts the current run and keeps the conversation; at the prompt Ctrl-D or `/quit` exits. Input typed while a run works is discarded. `/new` starts a fresh conversation, `/resume` lists saved ones, `/resume ID` shows one and continues it, and `/history RUN_ID` or `/history --path PATH` shows work history; `/help` lists them. `--read-only`, `--allow-write` or `--allow-native` grants that access to every run of the session; the prompt shows it. `--resume ID` starts in a saved conversation. The terminal runs `callosum` from `--callosum PATH`, `CALLOSUM_BIN`, its own directory or `PATH`. With stdin not a terminal, it reads one prompt per line until EOF.
+Each line is a prompt: the first starts a saved conversation, later ones continue it. End a line with `\` to continue on the next. Ctrl-C interrupts the current run and keeps the conversation; at the prompt Ctrl-D or `/quit` exits. Input typed while a run works is discarded. `/new` starts a fresh conversation, `/resume` lists saved ones, `/resume ID` shows one and continues it, and `/history RUN_ID` or `/history --path PATH` shows work history; `/help` lists them. By default no tools are available; `--read-only`, `--allow-write` or `--allow-native` grants that access to every run of the session, and the banner and prompt show it. `--resume ID` starts in a saved conversation. The session takes no other flags. Every turn is an ordinary saved run of the same `callosum` program. With stdin or stdout not a terminal, `callosum` without a prompt prints usage as before; `--interactive` starts the session anyway and, with stdin not a terminal, reads one prompt per line until EOF.
 
 The sections below describe the target architecture, not shipped features.
 

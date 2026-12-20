@@ -15,43 +15,61 @@ import (
 	"github.com/cheetahbyte/soma/pkg/wire"
 )
 
-// tuiBin and callosumBin are the real commands, built side by side once
-// for the package, so that callosum-tui finds callosum next to itself.
-var tuiBin, callosumBin string
+// built is the real callosum command, built once for the test process by
+// sessionBinary into dir, which TestMain creates and removes. The
+// session's turns run the session's own executable, so its tests cannot
+// use the re-executed test binary.
+var built struct {
+	once sync.Once
+	dir  string
+	path string
+	err  error
+}
 
-func TestMain(m *testing.M) {
-	dir, err := os.MkdirTemp("", "callosum-tui-test")
+// sessionBinary returns the path of the built callosum command, building
+// it on first use.
+func sessionBinary(t *testing.T) string {
+	t.Helper()
+	built.once.Do(func() {
+		built.path = filepath.Join(built.dir, "callosum")
+		build := exec.Command("go", "build", "-o", built.path, "github.com/cheetahbyte/project-callosum/cmd/callosum") //nolint:gosec,noctx // Builds this module's command once, outside any one test's lifetime.
+		if out, err := build.CombinedOutput(); err != nil {
+			built.err = fmt.Errorf("build callosum: %w\n%s", err, out)
+		}
+	})
+	if built.err != nil {
+		t.Fatal(built.err)
+	}
+	return built.path
+}
+
+// runWithSessionDir runs the tests with a directory for sessionBinary.
+func runWithSessionDir(m *testing.M) int {
+	dir, err := os.MkdirTemp("", "callosum-test")
 	if err != nil {
 		panic(err)
 	}
-	tuiBin, callosumBin = filepath.Join(dir, "callosum-tui"), filepath.Join(dir, "callosum")
-	for bin, pkg := range map[string]string{tuiBin: "cmd/callosum-tui", callosumBin: "cmd/callosum"} {
-		build := exec.Command("go", "build", "-o", bin, "github.com/cheetahbyte/project-callosum/"+pkg) //nolint:gosec,noctx // Builds this module's commands before any test runs.
-		if out, err := build.CombinedOutput(); err != nil {
-			panic(fmt.Sprintf("build %s: %v\n%s", pkg, err, out))
-		}
-	}
-	code := m.Run()
-	_ = os.RemoveAll(dir)
-	os.Exit(code)
+	defer func() { _ = os.RemoveAll(dir) }()
+	built.dir = dir
+	return m.Run()
 }
 
-// wait is the generous deadline for anything a test waits for.
-const wait = 30 * time.Second
+// sessionWait is the generous deadline for anything a session test waits for.
+const sessionWait = 30 * time.Second
 
-// provider is a loopback Soma gateway. reply writes the response to
-// request n after the stream has started.
+// provider is a loopback Soma gateway that streams. reply writes the
+// response to request n after the stream has started.
 type provider struct {
 	t       *testing.T
 	srv     *httptest.Server
-	reply   func(n int, s *stream)
+	reply   func(n int, s *liveStream)
 	mu      sync.Mutex
 	reqs    []wire.Request
 	arrived chan int
 	aborts  chan struct{}
 }
 
-func newProvider(t *testing.T, reply func(n int, s *stream)) *provider {
+func newProvider(t *testing.T, reply func(n int, s *liveStream)) *provider {
 	t.Helper()
 	p := &provider{t: t, reply: reply, arrived: make(chan int, 16), aborts: make(chan struct{}, 16)}
 	p.srv = httptest.NewServer(http.HandlerFunc(p.serve))
@@ -77,7 +95,7 @@ func (p *provider) serve(w http.ResponseWriter, r *http.Request) {
 	p.reqs = append(p.reqs, body.Request)
 	p.mu.Unlock()
 	w.Header().Set("Content-Type", "application/x-ndjson")
-	s := &stream{t: p.t, w: w, r: r, aborts: p.aborts}
+	s := &liveStream{t: p.t, w: w, r: r, aborts: p.aborts}
 	s.line(`{"stream":"work"}`)
 	p.arrived <- n
 	p.reply(n, s)
@@ -112,12 +130,12 @@ func (p *provider) next(n int) {
 		if got != n {
 			p.t.Fatalf("request %d arrived, want %d", got, n)
 		}
-	case <-time.After(wait):
+	case <-time.After(sessionWait):
 		p.t.Fatalf("request %d did not arrive", n)
 	}
 }
 
-// env is a complete environment for the commands: p as the provider, a
+// env is a complete environment for the command: p as the provider, a
 // private history and nothing else.
 func (p *provider) env(t *testing.T, extra ...string) []string {
 	t.Helper()
@@ -127,8 +145,8 @@ func (p *provider) env(t *testing.T, extra ...string) []string {
 	}, extra...)
 }
 
-// stream writes one ndjson response.
-type stream struct {
+// liveStream writes one ndjson response.
+type liveStream struct {
 	t      *testing.T
 	w      http.ResponseWriter
 	r      *http.Request
@@ -136,31 +154,31 @@ type stream struct {
 	sent   string
 }
 
-func (s *stream) line(line string) {
+func (s *liveStream) line(line string) {
 	if _, err := fmt.Fprintln(s.w, line); err != nil {
 		s.t.Errorf("write fixture response: %v", err)
 	}
 	_ = http.NewResponseController(s.w).Flush()
 }
 
-func (s *stream) text(text string) {
+func (s *liveStream) text(text string) {
 	b, _ := json.Marshal(text)
 	s.line(`{"delta":{"kind":"text","text":` + string(b) + `}}`)
 	s.sent += text
 }
 
-func (s *stream) settle(stop, failure string) {
+func (s *liveStream) settle(stop, failure string) {
 	b, _ := json.Marshal(s.sent)
 	s.line(`{"done":true,"message":{"role":"assistant","blocks":[{"type":"text","text":` + string(b) + `}],"stopReason":"` + stop + `"}` + failure + `}`)
 }
 
-func (s *stream) answer(text string) {
+func (s *liveStream) answer(text string) {
 	s.text(text)
 	s.settle("stop", "")
 }
 
 // block holds the stream open until the client aborts or disconnects.
-func (s *stream) block() {
+func (s *liveStream) block() {
 	select {
 	case <-s.aborts:
 		s.settle("aborted", `,"error":{"kind":"other","message":"context canceled"}`)

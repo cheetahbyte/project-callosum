@@ -77,7 +77,7 @@ func (s *Session) banner() {
 	if s.Access == AccessNone {
 		access = "no tools"
 	}
-	s.screen.line(fmt.Sprintf("callosum-tui · %s · %s · /help lists commands", s.Workspace, access), true)
+	s.screen.line(fmt.Sprintf("callosum · %s · %s · /help lists commands", s.Workspace, access), true)
 	if s.Access == AccessNative {
 		s.screen.line("warning: every run may execute any shell command as your OS user, including outside this directory", false)
 	}
@@ -145,7 +145,7 @@ func (s *Session) command(ctx context.Context, text string) bool {
 		s.inspect(ctx, "resume")
 	case name == "/resume" && len(args) == 1:
 		if err := s.resume(ctx, args[0]); err != nil {
-			s.screen.line("callosum-tui: "+err.Error(), false)
+			s.screen.line("callosum: "+err.Error(), false)
 		}
 	case name == "/history" && len(args) > 0:
 		s.inspect(ctx, append([]string{"history"}, args...)...)
@@ -157,7 +157,7 @@ func (s *Session) command(ctx context.Context, text string) bool {
 
 func (s *Session) inspect(ctx context.Context, args ...string) {
 	if err := s.Transport.Inspect(ctx, s.screen.writer(s.Out), s.screen.writer(s.Err), args...); err != nil {
-		s.screen.line("callosum-tui: "+err.Error(), false)
+		s.screen.line("callosum: "+err.Error(), false)
 	}
 }
 
@@ -270,7 +270,7 @@ func (s *Session) render(e Event, p *progress) {
 
 func (s *Session) finish(r Result, err error) {
 	if err != nil {
-		s.screen.line("callosum-tui: "+err.Error(), false)
+		s.screen.line("callosum: "+err.Error(), false)
 		return
 	}
 	if r.Conversation != "" {

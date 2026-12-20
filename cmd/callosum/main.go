@@ -19,7 +19,8 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/localtools"
 )
 
-const usage = `Usage: callosum [WORK FLAGS] [--] "prompt"
+const usage = `Usage: callosum [--interactive] [TOOL FLAG] [--resume ID]
+       callosum [WORK FLAGS] [--] "prompt"
        callosum [WORK FLAGS] resume ID "follow-up"
        callosum [--request-id ID] [--timeout 5m] ask RUN_ID "question"
        callosum [--request-id ID] steer RUN_ID "message"
@@ -39,6 +40,14 @@ or --allow-write to also create and edit files. Edits persist after exit.
 user, including outside this directory. Command output may reach the model.
 A tool flag grants access for that run only; resume never restores an
 earlier grant.
+
+Without a prompt, on a terminal or with --interactive, callosum starts an
+interactive session in this workspace: each line is a prompt, the first
+starts a conversation and later ones continue it. It takes only a tool
+flag, which grants that access to every run of the session, --resume ID,
+which shows a saved conversation and continues it, and --interactive,
+which also reads prompts one per line from a pipe. Every turn is an
+ordinary saved run of this same program. Type /help for commands.
 
 Ordinary prompts save local history: the conversation text and a work
 history of model requests, tool operations, authority decisions, changed
@@ -72,7 +81,7 @@ steer contacts no model and needs no Soma settings.
 Set SOMA_URL, SOMA_TOKEN, SOMA_UPSTREAM and SOMA_MODEL. Use --timeout with
 a positive duration.`
 
-func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
+func main() { os.Exit(start(os.Args[1:], os.Stdin, os.Stdout, os.Stderr)) }
 
 // command is a parsed command line.
 type command struct {

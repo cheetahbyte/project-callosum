@@ -55,7 +55,20 @@ func TestScriptedSessionInput(t *testing.T) {
 		t.Errorf("answers %q", out.String())
 	}
 	d := diag.String()
-	if !strings.Contains(d, "unknown command /bogus") || strings.Count(d, "completed · ") != 3 || strings.ContainsRune(d+out.String(), 0x1b) {
+	if !strings.HasPrefix(d, "callosum · /w · no tools · /help lists commands\n") || !strings.Contains(d, "unknown command /bogus") || strings.Count(d, "completed · ") != 3 || strings.ContainsRune(d+out.String(), 0x1b) {
 		t.Errorf("diagnostics:\n%s", d)
+	}
+}
+
+func TestFailedCommandIsReportedAsCallosum(t *testing.T) {
+	p := newProvider(t, func(_ int, s *stream) { s.answer("unused") })
+	p.setenv(t)
+	var out, diag strings.Builder
+	s := &Session{Transport: &CLI{Path: callosumBin}, In: strings.NewReader("/resume no-such-conversation\n"), Out: &out, Err: &diag}
+	if err := s.Run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if d := diag.String(); !strings.Contains(d, "\ncallosum: callosum resume exited with status 1\n") || len(p.requests()) != 0 {
+		t.Fatalf("stdout %q, diagnostics:\n%s", out.String(), d)
 	}
 }

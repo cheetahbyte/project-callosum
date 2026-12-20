@@ -17,7 +17,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// tty is callosum-tui running on a pseudo-terminal.
+// tty is the built callosum command running on a pseudo-terminal.
 type tty struct {
 	t             *testing.T
 	master, slave *os.File
@@ -39,13 +39,13 @@ func openSlave(t *testing.T, name string) *os.File {
 	return slave
 }
 
-// startTUI runs callosum-tui in dir with only env set, on a new
-// pseudo-terminal that is its controlling terminal.
-func startTUI(t *testing.T, dir string, env []string, args ...string) *tty {
+// startTTY runs the built callosum command in dir with only env set, on a
+// new pseudo-terminal that is its controlling terminal.
+func startTTY(t *testing.T, dir string, env []string, args ...string) *tty {
 	t.Helper()
 	master, slave := openPTY(t)
 	p := &tty{t: t, master: master, slave: slave, changed: make(chan struct{}, 1), exited: make(chan struct{})}
-	p.cmd = exec.CommandContext(t.Context(), tuiBin, args...) //nolint:gosec // Runs the binary this package built.
+	p.cmd = exec.CommandContext(t.Context(), sessionBinary(t), args...) //nolint:gosec // Runs the binary this package built.
 	p.cmd.Dir, p.cmd.Env = dir, env
 	p.cmd.Stdin, p.cmd.Stdout, p.cmd.Stderr = slave, slave, slave
 	p.cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
@@ -102,7 +102,7 @@ func (p *tty) output() string {
 // expect waits for want to appear after the previous match.
 func (p *tty) expect(want string) {
 	p.t.Helper()
-	deadline := time.After(wait)
+	deadline := time.After(sessionWait)
 	for {
 		p.mu.Lock()
 		i := bytes.Index(p.out[p.pos:], []byte(want))
@@ -134,8 +134,8 @@ func (p *tty) exit() int {
 	select {
 	case <-p.exited:
 		return p.code
-	case <-time.After(wait):
-		p.t.Fatalf("callosum-tui did not exit; output:\n%q", p.output())
+	case <-time.After(sessionWait):
+		p.t.Fatalf("callosum did not exit; output:\n%q", p.output())
 		return -1
 	}
 }
@@ -150,8 +150,70 @@ func (p *tty) echo() bool {
 	return tios.Lflag&unix.ECHO != 0
 }
 
+func TestNoArgumentsOnTerminalStartsSession(t *testing.T) {
+	p := newProvider(t, func(_ int, s *liveStream) { s.answer("hello back") })
+	term := startTTY(t, t.TempDir(), p.env(t, "NO_COLOR=1"))
+	term.expect("callosum · ")
+	term.expect(" · no tools · /help lists commands")
+	term.expect("(no tools) new > ")
+	term.write("hello\n")
+	p.next(0)
+	term.expect("hello back")
+	term.expect("completed · ")
+	term.expect(" > ")
+	term.write("/quit\n")
+	if code := term.exit(); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	if got := p.latest(); !slices.Equal(got, []string{"hello"}) {
+		t.Fatalf("turn sent as %q", got)
+	}
+	if strings.Contains(term.output(), "Usage:") {
+		t.Fatalf("usage printed:\n%q", term.output())
+	}
+}
+
+func TestReadOnlyOnTerminalStartsSession(t *testing.T) {
+	p := newProvider(t, func(_ int, s *liveStream) { s.answer("unused") })
+	term := startTTY(t, t.TempDir(), p.env(t, "NO_COLOR=1"), "--read-only")
+	term.expect(" · read-only · /help lists commands")
+	term.expect("(read-only) new > ")
+	term.write("/quit\n")
+	if code := term.exit(); code != 0 || p.count() != 0 {
+		t.Fatalf("exit %d, %d requests", code, p.count())
+	}
+}
+
+func TestHelpOnTerminalPrintsUsage(t *testing.T) {
+	term := startTTY(t, t.TempDir(), []string{}, "--help")
+	term.expect("Usage: callosum")
+	if code := term.exit(); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	if strings.Contains(term.output(), " > ") {
+		t.Fatalf("a session started:\n%q", term.output())
+	}
+}
+
+func TestNoArgumentsWithStdoutPipedPrintsUsage(t *testing.T) {
+	master, slave := openPTY(t)
+	defer func() { _ = master.Close() }()
+	defer func() { _ = slave.Close() }()
+	cmd := exec.CommandContext(t.Context(), sessionBinary(t)) //nolint:gosec // Runs the binary this package built.
+	cmd.Dir, cmd.Env = t.TempDir(), []string{}
+	var out, diag bytes.Buffer
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = slave, &out, &diag
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("%v: stdout %q, stderr %q", err, out.String(), diag.String())
+	}
+	if !strings.HasPrefix(out.String(), "Usage: callosum") || diag.Len() != 0 {
+		t.Fatalf("stdout %q, stderr %q", out.String(), diag.String())
+	}
+}
+
 func TestCtrlCInterruptsRunAndConversationContinues(t *testing.T) {
-	p := newProvider(t, func(n int, s *stream) {
+	p := newProvider(t, func(n int, s *liveStream) {
 		if n == 0 {
 			s.text("partial answer")
 			s.block()
@@ -159,7 +221,7 @@ func TestCtrlCInterruptsRunAndConversationContinues(t *testing.T) {
 		}
 		s.answer("resumed")
 	})
-	term := startTUI(t, t.TempDir(), p.env(t, "NO_COLOR=1"))
+	term := startTTY(t, t.TempDir(), p.env(t, "NO_COLOR=1"))
 	term.expect("(no tools) new > ")
 	term.write("first question\n")
 	p.next(0)
@@ -199,7 +261,7 @@ func TestCtrlCInterruptsRunAndConversationContinues(t *testing.T) {
 
 func TestInputTypedDuringRunIsDiscarded(t *testing.T) {
 	release := make(chan struct{})
-	p := newProvider(t, func(n int, s *stream) {
+	p := newProvider(t, func(n int, s *liveStream) {
 		if n == 0 {
 			s.text("working")
 			select {
@@ -210,7 +272,7 @@ func TestInputTypedDuringRunIsDiscarded(t *testing.T) {
 		}
 		s.answer(" done")
 	})
-	term := startTUI(t, t.TempDir(), p.env(t, "NO_COLOR=1"))
+	term := startTTY(t, t.TempDir(), p.env(t, "NO_COLOR=1"))
 	term.expect(" > ")
 	term.write("first\n")
 	p.next(0)
@@ -236,8 +298,8 @@ func TestInputTypedDuringRunIsDiscarded(t *testing.T) {
 }
 
 func TestCtrlCAtIdlePromptDoesNotExit(t *testing.T) {
-	p := newProvider(t, func(_ int, s *stream) { s.answer("unused") })
-	term := startTUI(t, t.TempDir(), p.env(t))
+	p := newProvider(t, func(_ int, s *liveStream) { s.answer("unused") })
+	term := startTTY(t, t.TempDir(), p.env(t))
 	prompt := "new\x1b[0m > " // dimmed: NO_COLOR is not set
 	term.expect(prompt)
 	term.write("\x03")
@@ -250,11 +312,11 @@ func TestCtrlCAtIdlePromptDoesNotExit(t *testing.T) {
 }
 
 func TestTerminationDuringRunRestoresTerminal(t *testing.T) {
-	p := newProvider(t, func(_ int, s *stream) {
+	p := newProvider(t, func(_ int, s *liveStream) {
 		s.text("partial")
 		s.block()
 	})
-	term := startTUI(t, t.TempDir(), p.env(t, "NO_COLOR=1"))
+	term := startTTY(t, t.TempDir(), p.env(t, "NO_COLOR=1"))
 	term.expect(" > ")
 	term.write("work\n")
 	p.next(0)
@@ -273,32 +335,13 @@ func TestTerminationDuringRunRestoresTerminal(t *testing.T) {
 	}
 }
 
-// saved starts a conversation with the callosum command itself and
-// returns its conversation and run IDs.
-func saved(t *testing.T, dir string, env []string, prompt string) (conversation, run string) {
-	t.Helper()
-	cmd := exec.CommandContext(t.Context(), callosumBin, "--", prompt) //nolint:gosec // Runs the binary this package built.
-	cmd.Dir, cmd.Env = dir, env
-	var diag bytes.Buffer
-	cmd.Stderr = &diag
-	if err := cmd.Run(); err != nil {
-		t.Fatalf("%v: %s", err, diag.String())
-	}
-	_, rest, ok := strings.Cut(diag.String(), "conversation=")
-	if !ok {
-		t.Fatalf("no conversation in %q", diag.String())
-	}
-	f := strings.Fields(rest)
-	return f[0], strings.TrimPrefix(f[1], "run=")
-}
-
 func TestResumeInTerminal(t *testing.T) {
-	p := newProvider(t, func(n int, s *stream) { s.answer([]string{"noted", "again"}[n]) })
+	p := newProvider(t, func(n int, s *liveStream) { s.answer([]string{"noted", "again"}[n]) })
 	dir, env := t.TempDir(), p.env(t, "NO_COLOR=1")
 	id, run := saved(t, dir, env, "remember me")
 	p.next(0)
 
-	term := startTUI(t, dir, env)
+	term := startTTY(t, dir, env)
 	term.expect("(no tools) new > ")
 	term.write("/resume\n")
 	term.expect(id)
@@ -321,7 +364,7 @@ func TestResumeInTerminal(t *testing.T) {
 		t.Fatalf("follow-up sent as %q", got)
 	}
 
-	started := startTUI(t, dir, env, "--resume", id)
+	started := startTTY(t, dir, env, "--resume", id)
 	started.expect("user: remember me")
 	started.expect("assistant [completed]: again")
 	started.expect(id[:6] + " > ")
@@ -330,7 +373,7 @@ func TestResumeInTerminal(t *testing.T) {
 		t.Fatalf("exit %d", code)
 	}
 
-	unknown := startTUI(t, dir, env, "--resume", "no-such-conversation")
+	unknown := startTTY(t, dir, env, "--resume", "no-such-conversation")
 	if code := unknown.exit(); code == 0 || strings.Contains(unknown.output(), " > ") {
 		t.Fatalf("unknown --resume: exit %d, output %q", code, unknown.output())
 	}

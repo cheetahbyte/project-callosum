@@ -1,0 +1,120 @@
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"strings"
+	"sync/atomic"
+	"syscall"
+
+	"github.com/cheetahbyte/project-callosum/internal/terminal"
+)
+
+// start runs the interactive session for a command line with no positional
+// arguments and either --interactive or stdin and stdout on a terminal, and
+// run for everything else.
+func start(args []string, in, out, errOut *os.File) int {
+	flags := flag.NewFlagSet("callosum", flag.ContinueOnError)
+	flags.SetOutput(io.Discard) // Parse errors may echo a private argument.
+	interactive := flags.Bool("interactive", false, "")
+	resume := flags.String("resume", "", "")
+	readOnly := flags.Bool("read-only", false, "")
+	allowWrite := flags.Bool("allow-write", false, "")
+	native := flags.Bool("allow-native", false, "")
+	// Any other flag, or a positional argument, leaves the command line to
+	// run: it prints help, runs the command, or reports a usage error, also
+	// for --interactive or --resume, which it does not take.
+	err := flags.Parse(args)
+	terminals := terminal.IsTerminal(int(in.Fd())) && terminal.IsTerminal(int(out.Fd()))
+	if err != nil || flags.NArg() > 0 || !*interactive && !terminals {
+		return run(args, out, errOut)
+	}
+	grants := 0
+	for _, g := range []bool{*readOnly, *allowWrite, *native} {
+		if g {
+			grants++
+		}
+	}
+	resumed := false
+	flags.Visit(func(f *flag.Flag) { resumed = resumed || f.Name == "resume" })
+	if grants > 1 || resumed && strings.TrimSpace(*resume) == "" {
+		_, _ = fmt.Fprintln(errOut, usage)
+		return 2
+	}
+	access := terminal.AccessNone
+	switch {
+	case *native:
+		access = terminal.AccessNative
+	case *allowWrite:
+		access = terminal.AccessWrite
+	case *readOnly:
+		access = terminal.AccessReadOnly
+	}
+	return session(access, *resume, in, out, errOut)
+}
+
+// session runs the interactive session; every turn runs this executable.
+func session(access terminal.Access, resume string, in, out, errOut *os.File) int {
+	self, err := os.Executable()
+	if err != nil {
+		_, _ = fmt.Fprintln(errOut, "callosum: cannot find this program's executable to run turns:", err)
+		return 1
+	}
+	workspace, err := os.Getwd()
+	if err != nil {
+		_, _ = fmt.Fprintln(errOut, "callosum: cannot resolve workspace")
+		return 1
+	}
+
+	input := terminal.OpenTerminal(int(in.Fd()))
+	defer input.Restore()
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	signals := make(chan os.Signal, 4)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer signal.Stop(signals)
+	interrupts := make(chan struct{}, 1)
+	var ended atomic.Int64 // the terminating signal's number
+	go func() {
+		for sig := range signals {
+			if sig == os.Interrupt {
+				select {
+				case interrupts <- struct{}{}:
+				default:
+				}
+				continue
+			}
+			if s, ok := sig.(syscall.Signal); ok {
+				ended.Store(int64(s))
+			}
+			stop()
+		}
+	}()
+
+	s := &terminal.Session{
+		Transport:  &terminal.CLI{Path: self},
+		In:         in,
+		Out:        out,
+		Err:        errOut,
+		Interrupts: interrupts,
+		Access:     access,
+		Workspace:  workspace,
+		Resume:     resume,
+		Input:      input,
+		Styled:     terminal.IsTerminal(int(errOut.Fd())),
+		Color:      os.Getenv("NO_COLOR") == "",
+	}
+	err = s.Run(ctx)
+	switch {
+	case ended.Load() != 0:
+		return 128 + int(ended.Load())
+	case err != nil:
+		_, _ = fmt.Fprintln(errOut, "callosum:", err)
+		return 1
+	}
+	return 0
+}

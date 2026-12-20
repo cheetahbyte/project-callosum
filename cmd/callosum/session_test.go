@@ -1,0 +1,145 @@
+package main
+
+import (
+	"bytes"
+	"errors"
+	"os/exec"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// runPiped runs the built callosum command in dir with only env set,
+// stdin as input and stdout and stderr captured through pipes.
+func runPiped(t *testing.T, dir string, env []string, stdin string, args ...string) (stdout, stderr string, code int) {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), sessionBinary(t), args...) //nolint:gosec // Runs the binary this package built.
+	cmd.Dir, cmd.Env = dir, env
+	cmd.Stdin = strings.NewReader(stdin)
+	var out, diag bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &diag
+	err := cmd.Run()
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
+		code = exit.ExitCode()
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	return out.String(), diag.String(), code
+}
+
+// saved starts a conversation with a one-shot callosum run and returns its
+// conversation and run IDs.
+func saved(t *testing.T, dir string, env []string, prompt string) (conversation, run string) {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), sessionBinary(t), "--", prompt) //nolint:gosec // Runs the binary this package built.
+	cmd.Dir, cmd.Env = dir, env
+	var diag bytes.Buffer
+	cmd.Stderr = &diag
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("%v: %s", err, diag.String())
+	}
+	_, rest, ok := strings.Cut(diag.String(), "conversation=")
+	if !ok {
+		t.Fatalf("no conversation in %q", diag.String())
+	}
+	f := strings.Fields(rest)
+	return f[0], strings.TrimPrefix(f[1], "run=")
+}
+
+func TestNoArgumentsPipedPrintsUsage(t *testing.T) {
+	out, diag, code := runPiped(t, t.TempDir(), []string{}, "")
+	if code != 0 || !strings.HasPrefix(out, "Usage: callosum") || diag != "" {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, out, diag)
+	}
+}
+
+func TestToolFlagWithoutPromptPipedIsUsageError(t *testing.T) {
+	out, diag, code := runPiped(t, t.TempDir(), []string{}, "", "--read-only")
+	if code != 2 || out != "" || !strings.HasPrefix(diag, "Usage: callosum") {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, out, diag)
+	}
+}
+
+func TestSessionUsageErrors(t *testing.T) {
+	for _, args := range [][]string{
+		{"--interactive", "--timeout", "1m"},
+		{"--interactive", "--ephemeral"},
+		{"--ephemeral", "--interactive"},
+		{"--interactive", "--retain-context"},
+		{"--interactive", "--request-id", "r1"},
+		{"--interactive", "--max-context-bytes", "10"},
+		{"--interactive", "prompt"},
+		{"--resume", "ID", "prompt"},
+		{"--resume", "ID"}, // not a terminal and no --interactive
+		{"--interactive", "--resume", " "},
+		{"--interactive", "--read-only", "--allow-write"},
+		{"--interactive", "--allow-native", "--read-only"},
+		{"--interactive", "--bogus"},
+	} {
+		out, diag, code := runPiped(t, t.TempDir(), []string{}, "", args...)
+		if code != 2 || out != "" || !strings.HasPrefix(diag, "Usage: callosum") {
+			t.Errorf("%q: exit %d, stdout %q, stderr %q", args, code, out, diag)
+		}
+	}
+}
+
+func TestInteractivePipedConversation(t *testing.T) {
+	p := newProvider(t, func(n int, s *liveStream) { s.answer([]string{"one", "two"}[n]) })
+	out, diag, code := runPiped(t, t.TempDir(), p.env(t), "first\nsecond\n", "--interactive")
+	if code != 0 || out != "one\ntwo\n" {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, out, diag)
+	}
+	if got := p.latest(); !slices.Equal(got, []string{"first", "one", "second"}) {
+		t.Fatalf("second turn sent as %q", got)
+	}
+	if strings.ContainsRune(out+diag, 0x1b) {
+		t.Fatalf("control sequences in piped output:\nstdout %q\nstderr %q", out, diag)
+	}
+	if !strings.HasPrefix(diag, "callosum · ") || !strings.Contains(diag, " · no tools · ") || strings.Count(diag, "completed · ") != 2 {
+		t.Fatalf("stderr %q", diag)
+	}
+}
+
+func TestInteractivePipedSessionWithReadOnly(t *testing.T) {
+	p := newProvider(t, func(_ int, s *liveStream) { s.answer("looked") })
+	out, diag, code := runPiped(t, t.TempDir(), p.env(t), "look\n", "--interactive", "--read-only")
+	if code != 0 || out != "looked\n" || !strings.Contains(diag, " · read-only · ") || strings.Count(diag, "completed · ") != 1 {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, out, diag)
+	}
+}
+
+func TestFailedRunKeepsPartialTextAndQuitExitsZero(t *testing.T) {
+	p := newProvider(t, func(_ int, s *liveStream) { s.text("partial") }) // ends without settling
+	out, diag, code := runPiped(t, t.TempDir(), p.env(t), "fail\n", "--interactive")
+	if code != 0 || out != "partial\n" || !strings.Contains(diag, "callosum: ") || !strings.Contains(diag, "failed · ") {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, out, diag)
+	}
+}
+
+func TestAllowNativeWarnsAtStart(t *testing.T) {
+	p := newProvider(t, func(_ int, s *liveStream) { s.answer("unused") })
+	_, diag, code := runPiped(t, t.TempDir(), p.env(t), "", "--interactive", "--allow-native")
+	if code != 0 || !strings.Contains(diag, "warning: every run may execute any shell command") || p.count() != 0 {
+		t.Fatalf("exit %d, stderr %q", code, diag)
+	}
+}
+
+func TestInteractiveResumeShowsTranscriptAndContinues(t *testing.T) {
+	p := newProvider(t, func(n int, s *liveStream) { s.answer([]string{"noted", "again"}[n]) })
+	dir, env := t.TempDir(), p.env(t)
+	id, _ := saved(t, dir, env, "remember me")
+	p.next(0)
+
+	out, diag, code := runPiped(t, dir, env, "follow\n", "--interactive", "--resume", id)
+	if code != 0 || !strings.Contains(out, "user: remember me") || !strings.HasSuffix(out, "again\n") {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, out, diag)
+	}
+	if got := p.latest(); !slices.Equal(got, []string{"remember me", "noted", "follow"}) {
+		t.Fatalf("follow-up sent as %q", got)
+	}
+
+	out, diag, code = runPiped(t, dir, env, "unsent\n", "--interactive", "--resume", "no-such-conversation")
+	if code == 0 || p.count() != 2 {
+		t.Fatalf("unknown --resume: exit %d, %d requests, stdout %q, stderr %q", code, p.count(), out, diag)
+	}
+}
