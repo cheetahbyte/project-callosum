@@ -146,6 +146,9 @@ const (
 	// delivered or stops a stale reply, or when the run yields to wait for
 	// its children, with Event.Delegation set.
 	EventDelegation EventKind = "delegation"
+	// EventContext is sent by durable runs when a request is the first to
+	// send tool results masked, with Event.Context set.
+	EventContext EventKind = "context"
 )
 
 // Event is one progress observation.
@@ -159,6 +162,8 @@ type Event struct {
 	Steering SteeringInfo // EventSteering
 	// Delegation is set for EventDelegation.
 	Delegation DelegationInfo
+	// Context is set for EventContext.
+	Context ContextInfo
 }
 
 // DelegationPhase says what happened with delegated work.
@@ -255,7 +260,7 @@ type ToolInfo struct {
 	// that code call. Such calls count in Result.NestedCalls.
 	ParentID  string
 	RequestID string // the request whose reply asked for the call
-	Name      string // "list", "read", "find", "grep", "code", "write", "edit", "shell", "delegate", "delegation_result" or "unknown"
+	Name      string // offered tool name or "unknown"
 	Phase     ToolPhase
 	Outcome   ToolOutcome   // ToolFinished only
 	Truncated bool          // ToolFinished only: the model saw a capped result, or a search a budget stopped early
@@ -439,10 +444,17 @@ func (f *Failure) Error() string {
 // in bytes. Its message is the FailLimit message a run would report.
 type LimitError struct {
 	Size, Limit int
+	// Masked is the number of tool results Size already counts as masked
+	// beyond those masked before: masking them was not enough.
+	Masked int
 }
 
 func (e *LimitError) Error() string {
-	return fmt.Sprintf("the conversation context is %d bytes, over the context limit of %d bytes; start a new conversation", e.Size, e.Limit)
+	masked := ""
+	if e.Masked > 0 {
+		masked = fmt.Sprintf(" even with %d more tool results masked", e.Masked)
+	}
+	return fmt.Sprintf("the conversation context is %d bytes%s, over the context limit of %d bytes; start a new conversation", e.Size, masked, e.Limit)
 }
 
 // InputError reports a request rejected before a run started. Field names

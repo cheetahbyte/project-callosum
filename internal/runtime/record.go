@@ -74,7 +74,11 @@ func (r *recorder) observe(next inference.Observer) inference.Observer {
 func (r *recorder) BeginRequest(ctx context.Context, s inference.RequestStart) error {
 	ctx, cancel := r.rt.bounded(ctx)
 	defer cancel()
-	err := r.pending.BeginRequestWith(ctx, s.RequestID, s.Number, s.Steering, s.Notices)
+	masks := make([]history.Mask, len(s.Masked))
+	for i, m := range s.Masked {
+		masks[i] = history.Mask{OperationID: m.Handle, Bytes: m.Bytes}
+	}
+	err := r.pending.BeginRequestMasked(ctx, s.RequestID, s.Number, s.Steering, s.Notices, masks)
 	if err == nil {
 		r.requests++
 	}

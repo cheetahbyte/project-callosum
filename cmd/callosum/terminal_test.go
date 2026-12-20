@@ -526,3 +526,35 @@ func TestTerminalTimeoutBoundsOrdinaryTurn(t *testing.T) {
 		t.Fatalf("exit %d", code)
 	}
 }
+
+// TestContextAndHandoffInTerminal: in editor mode /context shows the
+// current conversation's context, /handoff starts a new conversation from
+// it, and a second /handoff while that run works is given back unsent.
+func TestContextAndHandoffInTerminal(t *testing.T) {
+	p := newProvider(t, func(n int, s *liveStream) { s.answer([]string{"noted", "handed"}[n]) })
+	dir, env := t.TempDir(), p.env(t, "NO_COLOR=1")
+	id, _ := saved(t, dir, env, "remember me")
+	p.next(0)
+
+	term := startTTY(t, dir, env, "--resume", id)
+	term.expect(id[:6] + " > ")
+	term.write("/context\r")
+	term.expect("conversation=" + id + " context_bytes=")
+	term.expect("turn=1 outcome=completed bytes=")
+	term.write("/handoff carry on\r")
+	p.next(1)
+	term.write("/handoff again\r")
+	term.expect("/handoff waits until nothing is in flight")
+	term.expect("completed · ")
+	// The refused line was given back to the editor; Ctrl-C clears it.
+	term.write("\x03")
+	term.expect("draft cleared")
+	term.write("/quit\r")
+	if code := term.exit(); code != 0 || p.count() != 2 {
+		t.Fatalf("exit %d, %d requests", code, p.count())
+	}
+	got := p.latest()
+	if len(got) != 1 || !strings.HasPrefix(got[0], "[Callosum handoff record of conversation "+id) || !strings.HasSuffix(got[0], "carry on") {
+		t.Fatalf("handoff sent %q", got)
+	}
+}

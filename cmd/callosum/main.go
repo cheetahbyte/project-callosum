@@ -72,13 +72,19 @@ tool results in the transcript so a later resume can send them again; the
 work history still never holds them. Without it, resume sends a summary of
 earlier tool calls. --request-id names the request so that resending it
 starts nothing new (default: random). --max-context-bytes caps the context
-resume rebuilds, from 1 to 262144 bytes (default 262144); a larger one is
-refused before anything is sent, and nothing is ever cut or summarized to
-fit. Use --ephemeral for unsaved runs.
+a request sends, from 1 to 262144 bytes (default 262144). Only when a
+request would exceed it are older tool results of at least 2048 bytes
+masked, oldest first: each becomes one line with a handle, stderr shows
+context_masked, and the model can read the unchanged original back in pages
+with the context_recall tool, offered from then on. Nothing is summarized,
+and prompts, steering and answers are never cut; a context that still does
+not fit is refused before anything is sent. Use --ephemeral for unsaved
+runs.
 resume --context ID shows, without contacting the model, how many bytes a
 continuation would send for the earlier turns, the headroom left for a
-prompt, and per turn its outcome, bytes, whether it is sent retained or as
-a summary, and its calls of unknown effect.
+prompt, how many tool results are masked or would be, and per turn its
+outcome, bytes, whether it is sent retained or as a summary, its calls of
+unknown effect and its masked results.
 handoff ID "prompt" starts a new conversation instead, whose first request
 is a handoff record of conversation ID, then the prompt. The record quotes
 every earlier prompt and delivered steering message, the safe tool record
@@ -488,6 +494,10 @@ func line(errOut *strings.Builder, event inference.Event) {
 		case inference.DelegationYielded:
 			_, _ = fmt.Fprintf(errOut, "state=idle outstanding=%d\n", d.Outstanding)
 		}
+	case inference.EventContext:
+		c := event.Context
+		_, _ = fmt.Fprintf(errOut, "context_masked request=%s results=%d bytes=%d context_bytes=%d limit=%d headroom=%d\n",
+			c.RequestID, c.Masked, c.MaskedBytes, c.ContextBytes, c.Limit, max(c.Limit-c.ContextBytes, 0))
 	case inference.EventText:
 		return // streamed directly to stdout
 	}

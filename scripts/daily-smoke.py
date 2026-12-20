@@ -13,7 +13,7 @@ from threading import Event, Lock, Thread
 
 TOKEN = "daily-smoke-token"
 ANSWER = "src/answer.txt"
-AGENT_TOOLS = frozenset({"list", "read", "find", "grep", "write", "edit", "shell"})
+AGENT_TOOLS = frozenset({"list", "read", "find", "grep", "code", "write", "edit", "shell"})
 # A saved (durable) agent run may also delegate; an ephemeral one never does.
 DELEGATION_TOOLS = frozenset({"delegate", "delegation_result"})
 OUTSIDE = "rejected: file tools take a path relative to the workspace; use shell for anything outside it"

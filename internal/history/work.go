@@ -300,28 +300,37 @@ func (p *Pending) BeginRequest(ctx context.Context, id string, number int, steer
 	return p.BeginRequestWith(ctx, id, number, steering, nil)
 }
 
-// BeginRequestWith records model request id, number n of the run, as
+// Mask names a tool result that a model request is the first to send
+// masked: OperationID is the result's operation, Bytes the original size.
+type Mask struct {
+	OperationID string
+	Bytes       int
+}
+
+// BeginRequestWith is BeginRequestMasked without masks.
+func (p *Pending) BeginRequestWith(ctx context.Context, id string, number int, steering, notices []string) error {
+	return p.BeginRequestMasked(ctx, id, number, steering, notices, nil)
+}
+
+// BeginRequestMasked records model request id, number n of the run, as
 // dispatching, and marks the given pending steering, then the given pending
 // notices (by child run ID), delivered by it in the same transaction. It
 // must commit before the request is sent. Steering or a notice that is not
 // pending for this run fails it with ErrInvalid.
 //
+// It also records masks: the tool results this request is the first to
+// send masked. A mask is an added row that later reconstruction reports as
+// Call.MaskedBy; the operation, its retained result and its reply are not
+// changed. Each mask must name a settled, not yet masked operation of this
+// run's conversation; anything else fails the request with ErrInvalid and
+// records nothing.
+//
 // In a delegation tree it first asks the Policy's Spend with tree totals
 // read in the same transaction; a refusal records nothing, does not fail
 // the store and wraps ErrLimit and the policy's error.
-func (p *Pending) BeginRequestWith(ctx context.Context, id string, number int, steering, notices []string) error {
-	if !isID(id) || number < 1 {
-		return fmt.Errorf("history: invalid request: %w", ErrInvalid)
-	}
-	for _, s := range steering {
-		if !isID(s) {
-			return fmt.Errorf("history: invalid steering: %w", ErrInvalid)
-		}
-	}
-	for _, n := range notices {
-		if !isID(n) {
-			return fmt.Errorf("history: invalid notice: %w", ErrInvalid)
-		}
+func (p *Pending) BeginRequestMasked(ctx context.Context, id string, number int, steering, notices []string, masks []Mask) error {
+	if err := validRequest(id, number, steering, notices, masks); err != nil {
+		return err
 	}
 	return p.write(ctx, "record request", func(q *sqldb.Queries, now int64) error {
 		if err := p.spend(ctx, q); err != nil {
@@ -344,8 +353,50 @@ func (p *Pending) BeginRequestWith(ctx context.Context, id string, number int, s
 				return fmt.Errorf("history: steering is not pending for this run: %w", ErrInvalid)
 			}
 		}
-		return p.deliverNotices(ctx, q, id, notices, now)
+		if err := p.deliverNotices(ctx, q, id, notices, now); err != nil {
+			return err
+		}
+		return p.insertMasks(ctx, q, id, masks, now)
 	})
+}
+
+// validRequest checks the IDs of a request record before any write.
+func validRequest(id string, number int, steering, notices []string, masks []Mask) error {
+	if !isID(id) || number < 1 {
+		return fmt.Errorf("history: invalid request: %w", ErrInvalid)
+	}
+	for _, s := range steering {
+		if !isID(s) {
+			return fmt.Errorf("history: invalid steering: %w", ErrInvalid)
+		}
+	}
+	for _, n := range notices {
+		if !isID(n) {
+			return fmt.Errorf("history: invalid notice: %w", ErrInvalid)
+		}
+	}
+	for _, m := range masks {
+		if !isID(m.OperationID) || m.Bytes < 1 {
+			return fmt.Errorf("history: invalid context mask: %w", ErrInvalid)
+		}
+	}
+	return nil
+}
+
+// insertMasks records masks as first sent by request id of this run.
+func (p *Pending) insertMasks(ctx context.Context, q *sqldb.Queries, id string, masks []Mask, now int64) error {
+	for _, m := range masks {
+		n, err := q.InsertContextMask(ctx, sqldb.InsertContextMaskParams{
+			RequestID: id, MaskingRunID: p.RunID, Bytes: int64(m.Bytes), MaskedAt: now, OperationID: m.OperationID, ConversationID: p.ID,
+		})
+		if err != nil {
+			return err
+		}
+		if n != 1 {
+			return fmt.Errorf("history: a context mask names no settled, unmasked operation of this conversation: %w", ErrInvalid)
+		}
+	}
+	return nil
 }
 
 // FinishRequest settles an unfinished request of this run.

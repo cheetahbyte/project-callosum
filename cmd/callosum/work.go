@@ -124,6 +124,9 @@ func callLine(c runtime.Call) string {
 	if c.Path != "" {
 		line += fmt.Sprintf(" path=%q", c.Path)
 	}
+	if c.MaskedBy != "" {
+		line += " masked_by=" + c.MaskedBy
+	}
 	return line
 }
 

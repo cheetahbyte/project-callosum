@@ -6,7 +6,7 @@ With no prompt on a terminal, `callosum` starts a conversational session for rou
 
 ## Boundary
 
-The terminal reaches Callosum only through a transport with three operations: send one turn and observe it, show saved work, and steer a working run. Its adapter (`cmd/callosum/transport.go`) calls `internal/runtime` in the session's own process: `Runtime.Run` for ordinary turns and questions, `Conversations`, `Turns`, `RunRecord` and `Changes` for `/resume` and `/history`, and `Steer` for `/steer`. It renders the runtime's typed events and results; it starts no process, parses no text and passes no flags.
+The terminal reaches Callosum only through a transport with three operations: send one turn and observe it, show saved work, and steer a working run. Its adapter (`cmd/callosum/transport.go`) calls `internal/runtime` in the session's own process: `Runtime.Run` for ordinary turns, questions and `/handoff` (a request with `HandoffOf`), `Conversations`, `Turns`, `RunRecord` and `Changes` for `/resume` and `/history`, `Context` for `/context`, and `Steer` for `/steer`. It renders the runtime's typed events and results; it starts no process, parses no text and passes no flags.
 
 Consequences:
 
