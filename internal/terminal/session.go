@@ -16,8 +16,11 @@ const help = `/help                 list commands
 /resume ID            show a conversation and continue it
 /history RUN_ID       show a run's work history
 /history --path PATH  show the runs that changed a file
+/steer MESSAGE        change the working run before its next model request
 /quit                 exit (or Ctrl-D)
-A line ending in \ continues on the next line. Ctrl-C interrupts a run.`
+A line ending in \ continues on the next line. Ctrl-C interrupts a run.
+While a run works, Enter sends the line as a question about the work: it is
+answered separately, without tools, and the run is not changed.`
 
 // Session is an interactive conversation with Callosum.
 type Session struct {
@@ -31,25 +34,43 @@ type Session struct {
 	Input      *Terminal // the input terminal, or nil for plain line input
 	Styled     bool      // Err is a terminal: transient status and dimming
 	Color      bool      // dim status and summaries (when Styled)
+	// Editor makes the session edit its input itself: In sends the keys
+	// of a terminal (Input, which the session switches to raw mode) and
+	// Err is a terminal. Input is read and edited while runs work.
+	Editor      bool
+	OutTerminal bool       // in editor mode, Out is the same terminal as Err
+	Width       func() int // the terminal's width in cells; nil means 80
 
 	screen       *screen
 	conversation string
 	reader       *lineReader
+	edit         editState
 }
 
 // Run reads prompts until EOF or /quit and returns nil. Cancelling ctx
 // stops the current run and returns ctx's error. Any other error means
 // the session could not start.
 func (s *Session) Run(ctx context.Context) error {
-	s.screen = &screen{out: s.Out, err: s.Err, styled: s.Styled, color: s.Styled && s.Color}
+	styled := s.Styled || s.Editor
+	s.screen = &screen{out: s.Out, err: s.Err, styled: styled, color: styled && s.Color, live: s.Editor, outLive: s.Editor && s.OutTerminal, width: s.Width}
 	defer s.screen.end()
-	s.reader = newLineReader(s.In)
+	if s.Editor {
+		s.Input.Raw()
+		defer s.Input.Restore()
+		s.screen.bracketedPaste(true)
+		defer s.screen.bracketedPaste(false)
+		defer s.screen.end()
+	}
 	s.banner()
 	if s.Resume != "" {
 		if err := s.resume(ctx, s.Resume); err != nil {
 			return err
 		}
 	}
+	if s.Editor {
+		return s.runEditor(ctx)
+	}
+	s.reader = newLineReader(s.In)
 	for {
 		text, err := s.read(ctx)
 		if errors.Is(err, io.EOF) {
@@ -72,11 +93,15 @@ func (s *Session) Run(ctx context.Context) error {
 	}
 }
 
-func (s *Session) banner() {
-	access := string(s.Access)
+func (s *Session) access() string {
 	if s.Access == AccessNone {
-		access = "no tools"
+		return "no tools"
 	}
+	return string(s.Access)
+}
+
+func (s *Session) banner() {
+	access := s.access()
 	s.screen.line(fmt.Sprintf("callosum · %s · %s · /help lists commands", s.Workspace, access), true)
 	if s.Access == AccessNative {
 		s.screen.line("warning: every run may execute any shell command as your OS user, including outside this directory", false)
@@ -91,15 +116,16 @@ func (s *Session) prompt(first bool) {
 		s.screen.prompt("... ")
 		return
 	}
-	access := string(s.Access)
-	if s.Access == AccessNone {
-		access = "no tools"
-	}
+	s.screen.prompt(s.screen.dim(s.idleLabel()) + " > ")
+}
+
+// idleLabel names the access and the conversation, in the idle prompt.
+func (s *Session) idleLabel() string {
 	marker := "new"
 	if s.conversation != "" {
 		marker = s.conversation[:min(6, len(s.conversation))]
 	}
-	s.screen.prompt(s.screen.dim("("+access+") "+marker) + " > ")
+	return "(" + s.access() + ") " + marker
 }
 
 // read returns the next input: a line, or lines joined by a trailing
@@ -149,6 +175,8 @@ func (s *Session) command(ctx context.Context, text string) bool {
 		}
 	case name == "/history" && len(args) > 0:
 		s.inspect(ctx, append([]string{"history"}, args...)...)
+	case name == "/steer":
+		s.steer(ctx, text)
 	default:
 		s.screen.line(fmt.Sprintf("unknown command %s; nothing was sent (/help lists commands)", text), false)
 	}
@@ -177,6 +205,7 @@ type progress struct {
 	request  int
 	tool     string
 	stopping bool
+	run      string // the run's ID, once reported
 }
 
 func (p progress) String() string {
@@ -194,66 +223,84 @@ func (p progress) String() string {
 	return text
 }
 
-// send runs one turn and renders it until it ends.
-func (s *Session) send(ctx context.Context, prompt string) {
-	s.Input.Quiet()
-	defer s.Input.Ready()
+// work is a turn being sent.
+type work struct {
+	prompt string
+	cancel context.CancelFunc
+	events chan Event
+	done   chan sent
+	p      progress
+}
+
+type sent struct {
+	res Result
+	err error
+}
+
+// start sends prompt as the session's next turn.
+func (s *Session) start(ctx context.Context, prompt string) *work {
 	run, cancel := context.WithCancel(ctx)
-	defer cancel()
-	events := make(chan Event)
-	type sent struct {
-		res Result
-		err error
-	}
-	done := make(chan sent, 1)
+	w := &work{prompt: prompt, cancel: cancel, events: make(chan Event), done: make(chan sent, 1), p: progress{start: time.Now()}}
 	turn := Turn{Prompt: prompt, Conversation: s.conversation, Access: s.Access}
 	go func() {
-		res, err := s.Transport.Send(run, turn, func(e Event) { events <- e })
-		done <- sent{res, err}
+		res, err := s.Transport.Send(run, turn, func(e Event) { w.events <- e })
+		w.done <- sent{res, err}
 	}()
+	return w
+}
+
+// send runs one turn and renders it until it ends.
+func (s *Session) send(ctx context.Context, prompt string) {
+	w := s.start(ctx, prompt)
+	defer w.cancel()
 	var tick <-chan time.Time
 	if s.Styled {
 		ticker := time.NewTicker(250 * time.Millisecond)
 		defer ticker.Stop()
 		tick = ticker.C
 	}
-	p := progress{start: time.Now()}
-	s.screen.showStatus(p.String())
+	s.screen.showStatus(w.p.String())
 	stopped := ctx.Done()
 	for {
 		select {
-		case e := <-events:
-			s.render(e, &p)
-		case d := <-done:
+		case e := <-w.events:
+			s.render(e, &w.p)
+		case d := <-w.done:
 			s.finish(d.res, d.err)
 			return
 		case <-s.Interrupts:
-			if p.stopping {
-				s.screen.line("still stopping; the command is killed if it does not stop within the grace period", true)
+			if w.p.stopping {
+				s.screen.line(stillStopping, true)
 				break
 			}
-			p.stopping = true
-			cancel()
+			w.p.stopping = true
+			w.cancel()
 			s.screen.line("interrupting the run", true)
 		case <-stopped:
 			stopped = nil
-			p.stopping = true
-			cancel()
+			w.p.stopping = true
+			w.cancel()
 		case <-tick:
 		}
-		s.screen.showStatus(p.String())
+		s.screen.showStatus(w.p.String())
 	}
 }
+
+const stillStopping = "still stopping; the command is killed if it does not stop within the grace period"
 
 func (s *Session) render(e Event, p *progress) {
 	switch e.Kind {
 	case EventText:
 		s.screen.text(e.Text)
 	case EventNotice:
+		s.screen.breakAnswer()
 		s.screen.line(e.Text, false)
 	case EventProgress:
 		if e.Conversation != "" {
 			s.conversation = e.Conversation
+		}
+		if e.Run != "" {
+			p.run = e.Run
 		}
 		if e.Request > 0 {
 			p.request = e.Request
@@ -262,6 +309,7 @@ func (s *Session) render(e Event, p *progress) {
 			p.tool = e.Tool
 			if e.Outcome != "" {
 				p.tool = ""
+				s.screen.breakAnswer()
 				s.screen.line(fmt.Sprintf("tool %s %s", e.Tool, e.Outcome), true)
 			}
 		}
@@ -269,6 +317,7 @@ func (s *Session) render(e Event, p *progress) {
 }
 
 func (s *Session) finish(r Result, err error) {
+	s.screen.endAnswer()
 	if err != nil {
 		s.screen.line("callosum: "+err.Error(), false)
 		return
@@ -279,16 +328,19 @@ func (s *Session) finish(r Result, err error) {
 	if r.Killed {
 		s.screen.line("the command did not stop within the grace period and was killed; the next prompt reports the run through recovery", false)
 	}
-	var summary string
+	s.screen.line(summary(r), true)
+}
+
+// summary is the line that reports how a run ended.
+func summary(r Result) string {
 	switch {
 	case r.Outcome != "":
-		summary = strings.Join([]string{r.Outcome, short(r.Elapsed), "tokens " + r.Tokens, "run " + r.Run}, " · ")
+		return strings.Join([]string{r.Outcome, short(r.Elapsed), "tokens " + r.Tokens, "run " + r.Run}, " · ")
 	case r.Killed:
-		summary = "killed"
+		return "killed"
 	default:
-		summary = fmt.Sprintf("no run reported, exit status %d", r.ExitCode)
+		return fmt.Sprintf("no run reported, exit status %d", r.ExitCode)
 	}
-	s.screen.line(summary, true)
 }
 
 var errInterrupted = errors.New("interrupted")

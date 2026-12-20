@@ -31,25 +31,29 @@ func IsTerminal(fd int) bool {
 	return err == nil
 }
 
-// Quiet stops echoing input while a run works. Line editing and signals
-// stay on, so Ctrl-C still raises SIGINT.
-func (t *Terminal) Quiet() {
-	if t == nil {
-		return
+// Width returns the width in cells of the terminal on fd, or 80 if it is
+// unknown.
+func Width(fd int) int {
+	ws, err := unix.IoctlGetWinsize(fd, unix.TIOCGWINSZ)
+	if err != nil || ws.Col == 0 {
+		return 80
 	}
-	quiet := t.saved
-	quiet.Lflag &^= unix.ECHO | unix.ECHONL
-	_ = unix.IoctlSetTermios(t.fd, setTermios, &quiet)
+	return int(ws.Col)
 }
 
-// Ready discards input typed while the run worked and restores the saved
-// settings.
-func (t *Terminal) Ready() {
+// Raw switches off the terminal's line editing and echo, so that every key
+// reaches the session as typed. Signals stay on, so Ctrl-C still raises
+// SIGINT, and so does output processing. CR is no longer translated to LF,
+// so a pasted CR LF stays one line end.
+func (t *Terminal) Raw() {
 	if t == nil {
 		return
 	}
-	saved := t.saved
-	_ = unix.IoctlSetTermios(t.fd, setTermiosFlush, &saved)
+	raw := t.saved
+	raw.Lflag &^= unix.ICANON | unix.ECHO | unix.ECHONL | unix.IEXTEN
+	raw.Iflag &^= unix.ICRNL | unix.INLCR | unix.IGNCR
+	raw.Cc[unix.VMIN], raw.Cc[unix.VTIME] = 1, 0
+	_ = unix.IoctlSetTermios(t.fd, setTermios, &raw)
 }
 
 // Restore restores the saved settings.

@@ -95,6 +95,7 @@ func session(access terminal.Access, resume string, in, out, errOut *os.File) in
 		}
 	}()
 
+	styled := terminal.IsTerminal(int(errOut.Fd()))
 	s := &terminal.Session{
 		Transport:  &terminal.CLI{Path: self},
 		In:         in,
@@ -105,8 +106,13 @@ func session(access terminal.Access, resume string, in, out, errOut *os.File) in
 		Workspace:  workspace,
 		Resume:     resume,
 		Input:      input,
-		Styled:     terminal.IsTerminal(int(errOut.Fd())),
+		Styled:     styled,
 		Color:      os.Getenv("NO_COLOR") == "",
+		// The session edits input itself when it can draw on a terminal;
+		// otherwise it reads plain lines between runs.
+		Editor:      input != nil && styled,
+		OutTerminal: terminal.IsTerminal(int(out.Fd())),
+		Width:       func() int { return terminal.Width(int(errOut.Fd())) },
 	}
 	err = s.Run(ctx)
 	switch {

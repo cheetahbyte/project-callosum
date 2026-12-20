@@ -225,8 +225,7 @@ func TestCtrlCInterruptsRunAndConversationContinues(t *testing.T) {
 	term.expect("(no tools) new > ")
 	term.write("first question\n")
 	p.next(0)
-	term.expect("working 0s")
-	term.expect("\r\x1b[2Kpartial answer") // the status is erased before text
+	term.expect("partial answer\r\nworking ") // answer and status have separate rows
 	if term.echo() {
 		t.Error("input is echoed while the run works")
 	}
@@ -235,8 +234,8 @@ func TestCtrlCInterruptsRunAndConversationContinues(t *testing.T) {
 	term.expect("cancelled · ")
 	term.expect("run ")
 	term.expect(" > ")
-	if !term.echo() {
-		t.Error("input is not echoed at the prompt after a run")
+	if term.echo() {
+		t.Error("kernel echo is enabled while the editor still owns input")
 	}
 	term.write("second\n")
 	p.next(1)
@@ -259,7 +258,7 @@ func TestCtrlCInterruptsRunAndConversationContinues(t *testing.T) {
 	}
 }
 
-func TestInputTypedDuringRunIsDiscarded(t *testing.T) {
+func TestDraftTypedDuringRunSurvivesCompletion(t *testing.T) {
 	release := make(chan struct{})
 	p := newProvider(t, func(n int, s *liveStream) {
 		if n == 0 {
@@ -277,23 +276,24 @@ func TestInputTypedDuringRunIsDiscarded(t *testing.T) {
 	term.write("first\n")
 	p.next(0)
 	term.expect("working")
-	term.write("typed during run\n")
+	term.write("typed during run")
+	term.expect("question about the work (does not change it) > typed during run")
 	close(release)
 	term.expect("completed · ")
-	term.expect(" > ")
-	term.write("second\n")
+	term.expect(" > typed during run")
+	if p.count() != 1 {
+		t.Fatalf("draft submitted without Enter: %d requests", p.count())
+	}
+	term.write("\r")
 	p.next(1)
 	term.expect("completed · ")
-	term.expect(" > ") // input typed before the prompt returns is discarded
+	term.expect(" > ")
 	term.write("/quit\n")
 	if code := term.exit(); code != 0 {
 		t.Fatalf("exit %d", code)
 	}
-	if got := p.latest(); got[len(got)-1] != "second" || p.count() != 2 {
-		t.Fatalf("typed input was sent: %q, %d requests", got, p.count())
-	}
-	if strings.Contains(term.output(), "typed during run") {
-		t.Fatalf("typed input was echoed:\n%q", term.output())
+	if got := p.latest(); got[len(got)-1] != "typed during run" || p.count() != 2 {
+		t.Fatalf("draft was not sent as the next turn: %q, %d requests", got, p.count())
 	}
 }
 

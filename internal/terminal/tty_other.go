@@ -13,11 +13,11 @@ func OpenTerminal(int) *Terminal { return nil }
 // IsTerminal reports false on this system.
 func IsTerminal(int) bool { return false }
 
-// Quiet does nothing on this system.
-func (*Terminal) Quiet() {}
+// Width returns 80 on this system.
+func Width(int) int { return 80 }
 
-// Ready does nothing on this system.
-func (*Terminal) Ready() {}
+// Raw does nothing on this system.
+func (*Terminal) Raw() {}
 
 // Restore does nothing on this system.
 func (*Terminal) Restore() {}
