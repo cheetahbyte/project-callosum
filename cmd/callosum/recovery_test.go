@@ -700,7 +700,7 @@ func TestResumeGrantIsCurrentOnly(t *testing.T) {
 			offered[i] = append(offered[i], tool.Name)
 		}
 	}
-	if !slices.Contains(offered[0], "write") || len(offered[1]) != 0 || !slices.Equal(offered[2], []string{"list", "read"}) {
+	if !slices.Contains(offered[0], "write") || len(offered[1]) != 0 || !slices.Equal(offered[2], []string{"list", "read", "delegate", "delegation_result"}) {
 		t.Errorf("tools offered per run: %q", offered)
 	}
 }

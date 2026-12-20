@@ -9,6 +9,7 @@ import (
 	"io"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -46,11 +47,13 @@ func (s toolset) offers(name string) bool {
 }
 
 // field describes one tool argument. Strings may be required to be
-// non-empty; numbers are integers of at least min and, when max is set, at
-// most max.
+// non-empty or one of enum; numbers are integers of at least min and, when
+// max is set, at most max; booleans are true or false.
 type field struct {
 	name     string
 	number   bool
+	boolean  bool
+	enum     []string
 	min, max int64
 	required bool
 	nonEmpty bool
@@ -77,6 +80,12 @@ var toolFields = map[string][]field{
 		{name: "command", required: true, nonEmpty: true, desc: "The command line, run by /bin/sh -c."},
 		{name: "cwd", nonEmpty: true, desc: "Working directory relative to the workspace root; defaults to the root."},
 		{name: "timeout_seconds", number: true, min: 1, max: 120, desc: "Seconds before the command is stopped; defaults to 30."}},
+	"delegate": {
+		{name: "brief", required: true, nonEmpty: true, desc: "The complete task for the separate agent. It receives only this text, nothing of this conversation."},
+		{name: "tools", enum: []string{"none", "read_only"}, desc: `"none" (the default) gives the agent no tools; "read_only" lets it list and read the workspace.`},
+		{name: "allow_delegation", boolean: true, desc: "Whether that agent may delegate one more level itself; defaults to false."}},
+	"delegation_result": {
+		{name: "child_run_id", required: true, nonEmpty: true, desc: "The child run ID that delegate returned."}},
 }
 
 // mutationResult is what the handler must return for a successful write or
@@ -90,12 +99,17 @@ func spec(name, description string) soma.ToolSpec {
 	required := []string{}
 	for _, f := range toolFields[name] {
 		p := map[string]any{"type": "string", "description": f.desc}
-		if f.number {
+		switch {
+		case f.number:
 			p = map[string]any{"type": "integer", "minimum": f.min, "description": f.desc}
 			if f.max > 0 {
 				p["maximum"] = f.max
 			}
-		} else if f.nonEmpty {
+		case f.boolean:
+			p["type"] = "boolean"
+		case f.enum != nil:
+			p["enum"] = f.enum
+		case f.nonEmpty:
 			p["minLength"] = 1
 		}
 		props[f.name] = p
@@ -117,9 +131,29 @@ var (
 	readTools   = toolset{specs: []soma.ToolSpec{listSpec, readSpec}, names: "list and read"}
 	writeTools  = toolset{specs: []soma.ToolSpec{listSpec, readSpec, writeSpec, editSpec}, names: "list, read, write and edit"}
 	nativeTools = toolset{specs: []soma.ToolSpec{listSpec, readSpec, writeSpec, editSpec, shellSpec}, names: "list, read, write, edit and shell"}
+
+	delegateSpec = spec("delegate", "Start a separate agent on brief. It receives only the brief, none of this conversation, "+
+		`and gets no tools, or read-only list and read access with tools "read_only". `+
+		"Returns the child run ID at once, and you keep working. The child's result arrives automatically in a later message when the child ends; "+
+		"there is no way to wait for it or check on it. allow_delegation lets that child delegate one more level.")
+	delegationResultSpec = spec("delegation_result", "Return again the result of a child run that was already delivered to this conversation, by its child run ID. "+
+		"It does not wait for or report on a child whose result has not arrived.")
 )
 
+// withDelegation adds delegate and delegation_result to tools.
+func withDelegation(tools toolset) toolset {
+	specs := append(append([]soma.ToolSpec(nil), tools.specs...), delegateSpec, delegationResultSpec)
+	names := make([]string, len(specs))
+	for i, s := range specs {
+		names[i] = s.Name
+	}
+	last := len(names) - 1
+	return toolset{specs: specs, names: strings.Join(names[:last], ", ") + " and " + names[last]}
+}
+
 func isMutation(name string) bool { return name == "write" || name == "edit" }
+
+func isDelegation(name string) bool { return name == "delegate" || name == "delegation_result" }
 
 // toolHandler performs one validated tool call. See RunWithTools.
 type toolHandler = func(context.Context, string, json.RawMessage) (string, error)
@@ -210,22 +244,27 @@ func runTools(ctx context.Context, cfg Config, s runInput, obs Observer, call to
 		if r.res.Requests > 0 {
 			reqID = newID()
 		}
-		var steering []string
+		var d delivery
 		var ok bool
-		if messages, steering, ok = r.takeSteering(ctx, s.steer, messages); !ok {
+		if messages, d, ok = r.takeInbox(ctx, s.inbox, messages); !ok {
 			return r.stopped(ctx), nil
 		}
-		if !r.beginRequest(ctx, s.rec, reqID, steering) {
+		if !r.beginRequest(ctx, s.rec, reqID, d) {
 			return r.stopped(ctx), nil
 		}
 		msg, err := r.stream(ctx, p, soma.Request{Model: cfg.Model, Messages: messages, Tools: tools.specs})
 		stored := r.closeRequest(ctx, s.rec, settledRequest(ctx, reqID, msg, err, tools))
-		if stored && completing(ctx, msg, err) && r.superseded(ctx, s.steer) {
-			if !r.supersede(msg, r.res.Requests) {
+		if stored && completing(ctx, msg, err) {
+			switch r.finalReply(ctx, s, msg, r.res.Requests) {
+			case finalEnded:
 				return r.end(), nil
+			case finalStopped:
+				return r.stopped(ctx), nil
+			case finalContinue:
+				messages = append(messages, msg)
+				continue
+			case finalComplete:
 			}
-			messages = append(messages, msg)
-			continue
 		}
 
 		r.mu.Lock()
@@ -248,7 +287,7 @@ func runTools(ctx context.Context, cfg Config, s runInput, obs Observer, call to
 		}
 		r.mu.Unlock()
 
-		results, ok := r.dispatch(ctx, s.rec, reqID, calls, call)
+		results, ok := r.dispatch(ctx, s, reqID, calls, call)
 		if !ok {
 			return r.stopped(ctx), nil
 		}
@@ -275,16 +314,16 @@ func (r *run) admitBatch(msg soma.Message, tools toolset) []toolCall {
 }
 
 // beginRequest admits the next request unless the run is stopping, and
-// records its intent, with the steering it delivers, through rec.
-func (r *run) beginRequest(ctx context.Context, rec Recorder, reqID string, steering []string) bool {
-	if !r.admit(ctx) || !r.openRequest(ctx, rec, reqID, r.res.Requests+1, steering) {
+// records its intent, with what it delivers, through rec.
+func (r *run) beginRequest(ctx context.Context, rec Recorder, reqID string, d delivery) bool {
+	if !r.admit(ctx) || !r.openRequest(ctx, rec, reqID, r.res.Requests+1, d) {
 		return false
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.res.Requests++
 	r.emit(Event{Kind: EventRequest, Request: RequestInfo{RequestID: reqID, Number: r.res.Requests}})
-	r.delivered(reqID, steering)
+	r.delivered(reqID, d)
 	r.state = StateRequesting
 	r.emit(Event{Kind: EventState, State: StateRequesting})
 	return true
@@ -317,17 +356,21 @@ func (r *run) settleReply(msg soma.Message) {
 	r.res.FinishReason = string(msg.StopReason)
 }
 
-// stopped ends a run whose context ended between requests or during a
-// tool, or whose work history could not be saved.
+// stopped ends a run whose context ended between requests, during a tool
+// or while idle, whose work history could not be saved, or whose next
+// request a shared limit refused.
 func (r *run) stopped(ctx context.Context) Result {
 	r.mu.Lock()
 	r.res.Text = r.prior
 	if r.res.Upstream == "" {
 		r.res.Upstream = UpstreamNotDispatched
 	}
-	if r.storeFailure != "" {
+	switch {
+	case r.storeFailure != "":
 		r.applyStoreFailure()
-	} else {
+	case r.limited:
+		r.fail(FailLimit, 0, ErrLimit.Error())
+	default:
 		r.finishContext(ctx.Err())
 	}
 	r.res.Partial = r.res.Text != ""
@@ -360,7 +403,7 @@ const deniedText = "denied: the path is outside the workspace this run may acces
 // denied. "." stays allowed; write and edit handlers refuse it themselves.
 func (c *toolCall) decide() {
 	c.decision = DecisionAllowed
-	if _, ok := toolFields[c.name]; !ok || c.name == "shell" {
+	if _, ok := toolFields[c.name]; !ok || c.name == "shell" || isDelegation(c.name) {
 		return
 	}
 	var a struct{ Path string }
@@ -521,6 +564,13 @@ func lookupField(fields []field, name string) (field, bool) {
 
 func checkValue(f field, v json.RawMessage) (json.RawMessage, string) {
 	q := strconv.Quote(f.name)
+	if f.boolean {
+		switch string(v) {
+		case "true", "false":
+			return v, ""
+		}
+		return nil, q + " must be true or false"
+	}
 	if f.number {
 		n, err := strconv.ParseInt(string(v), 10, 64)
 		if f.max > 0 && (err != nil || n < f.min || n > f.max) {
@@ -540,6 +590,13 @@ func checkValue(f field, v json.RawMessage) (json.RawMessage, string) {
 			return nil, `"path" is required; use "." for the workspace root`
 		}
 		return nil, q + " must not be empty"
+	}
+	if f.enum != nil && !slices.Contains(f.enum, s) {
+		quoted := make([]string, len(f.enum))
+		for i, e := range f.enum {
+			quoted[i] = strconv.Quote(e)
+		}
+		return nil, q + " must be one of " + strings.Join(quoted, ", ")
 	}
 	b, _ := json.Marshal(s)
 	return b, ""
@@ -606,13 +663,13 @@ func parseShellResult(result string) (sr shellReport, canon string, ok bool) {
 // context ended or its work history could not be saved; no later call
 // starts then. When pending steering refuses a call's intent, that call
 // and the rest of the batch are answered as not started.
-func (r *run) dispatch(ctx context.Context, rec Recorder, reqID string, calls []toolCall, call toolHandler) ([]soma.Message, bool) {
+func (r *run) dispatch(ctx context.Context, s runInput, reqID string, calls []toolCall, call toolHandler) ([]soma.Message, bool) {
 	out := make([]soma.Message, 0, len(calls))
 	for i, c := range calls {
 		if ctx.Err() != nil {
 			return nil, false
 		}
-		m, status := r.operate(ctx, rec, reqID, c, call)
+		m, status := r.operate(ctx, s, reqID, c, call)
 		if status == opSteered {
 			for _, rest := range calls[i:] {
 				out = append(out, r.notStarted(rest))
@@ -638,7 +695,9 @@ const (
 
 // operate records the intent of one call, dispatches or refuses it, and
 // records how it settled. It returns the tool result for the model.
-func (r *run) operate(ctx context.Context, rec Recorder, reqID string, c toolCall, call toolHandler) (soma.Message, opStatus) {
+// Delegation calls go to s.del, never to call.
+func (r *run) operate(ctx context.Context, s runInput, reqID string, c toolCall, call toolHandler) (soma.Message, opStatus) {
+	rec := s.rec
 	info := ToolInfo{OperationID: newID(), RequestID: reqID, Name: c.toolName(), Phase: ToolStarted}
 	if rec != nil {
 		intent := OperationIntent{
@@ -669,6 +728,9 @@ func (r *run) operate(ctx context.Context, rec Recorder, reqID string, c toolCal
 	case ctx.Err() != nil:
 		// The run stopped after the intent: nothing is dispatched.
 		text, isErr, outcome = "", false, ToolCancelled
+	case isDelegation(c.name):
+		dispatched = true
+		text, isErr, outcome = delegationCall(ctx, s.del, DelegateCall{OperationID: info.OperationID, RequestID: reqID, CallID: c.id}, c)
 	default:
 		dispatched = true
 		res, err := call(ctx, c.name, c.args)
@@ -725,6 +787,52 @@ func interpretResult(ctx context.Context, c toolCall, res string, err error, inf
 		return canon, false, ToolOK
 	}
 	return res, false, ToolOK
+}
+
+// delegationCall performs a validated delegate or delegation_result call
+// through del. dc carries the operation, request and call IDs.
+func delegationCall(ctx context.Context, del *Delegation, dc DelegateCall, c toolCall) (string, bool, ToolOutcome) {
+	var res string
+	var err error
+	if c.name == "delegation_result" {
+		var a struct {
+			ChildRunID string `json:"child_run_id"`
+		}
+		_ = json.Unmarshal(c.args, &a)
+		res, err = del.Result(ctx, a.ChildRunID)
+	} else {
+		var a struct {
+			Brief           string `json:"brief"`
+			Tools           string `json:"tools"`
+			AllowDelegation bool   `json:"allow_delegation"`
+		}
+		_ = json.Unmarshal(c.args, &a)
+		dc.Brief, dc.Tools, dc.AllowDelegation = a.Brief, a.Tools, a.AllowDelegation
+		if dc.Tools == "" {
+			dc.Tools = "none"
+		}
+		var id string
+		if id, err = del.Delegate(ctx, dc); err == nil {
+			res = acceptedResult(id)
+		}
+	}
+	switch {
+	case err != nil && ctx.Err() != nil:
+		return "", false, ToolCancelled
+	case err != nil:
+		return err.Error(), true, ToolError
+	}
+	return res, false, ToolOK
+}
+
+// acceptedResult is the fixed result of an accepted delegate call.
+func acceptedResult(childRunID string) string {
+	b, _ := json.Marshal(struct {
+		ChildRunID string `json:"child_run_id"`
+		State      string `json:"state"`
+		Result     string `json:"result"`
+	}{childRunID, "accepted", "arrives automatically in a later message when the child run ends"})
+	return string(b)
 }
 
 func (r *run) toolEvent(info ToolInfo) {

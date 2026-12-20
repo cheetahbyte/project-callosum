@@ -120,24 +120,25 @@ type durable struct {
 // errStoreFailed ends a run whose work history could not be saved.
 var errStoreFailed = errors.New("work history could not be saved; the run stopped and stays unfinished until the next durable prompt recovers it as interrupted")
 
-func savedInvocation(d durable, diagnostics io.Writer) invocation {
+// savedInvocation runs a durable turn. A run with a tool flag is the root
+// of a delegation tree; when it completes while descendants are still
+// working, it sets *drain to keep the process alive for them after the
+// answer and report were shown.
+func savedInvocation(d durable, diagnostics io.Writer, drain *func(context.Context)) invocation {
 	return func(ctx context.Context, cfg inference.Config, prompt string, obs inference.Observer) (inference.Result, error) {
 		if err := inference.Validate(ctx, cfg, prompt); err != nil {
 			return inference.Result{}, err
 		}
+		// Closed on return, or after the drain when it is handed over.
+		var res resources
+		defer res.close()
 		access := d.access
-		var ws *localtools.Workspace
-		var call toolCall
-		if access != inference.AccessNone {
-			w, err := openWorkspace(access)
-			if err != nil {
-				return inference.Result{}, err
-			}
-			defer func() { _ = w.Close() }()
-			ws, call = w, w.Call
-			if wrapCall != nil {
-				call = wrapCall(call)
-			}
+		ws, call, err := openTools(access)
+		if err != nil {
+			return inference.Result{}, err
+		}
+		if ws != nil {
+			res.add(func() { _ = ws.Close() })
 		}
 		store, cwd, err := openHistory(ctx)
 		if err != nil && d.conversation != "" {
@@ -146,20 +147,31 @@ func savedInvocation(d durable, diagnostics io.Writer) invocation {
 		if err != nil {
 			return inference.Result{}, err
 		}
-		defer func() { _ = store.Close() }()
+		res.add(func() { _ = store.Close() })
+		policy := rootPolicy(ctx, access)
 		binding := history.Binding{Workspace: cwd, Endpoint: cfg.Endpoint, Upstream: cfg.Upstream, Model: cfg.Model}
-		pending, err := accept(ctx, store, binding, d, prompt, diagnostics)
+		pending, err := accept(ctx, store, binding, d, prompt, policy, diagnostics)
 		if err != nil {
 			return inference.Result{}, err
 		}
-		defer func() { _ = pending.Close() }()
+		res.add(func() { _ = pending.Close() })
 		rec := newRecorder(store, pending, ws)
-		result, runErr := inference.RunDurable(ctx, cfg, prompt, rec.observe(obs), inference.Durable{
+		in := inference.Durable{
 			RunID: pending.RunID, Prior: priorTurns(pending.Prior), MaxContextBytes: d.maxContext,
-			Access: access, Call: call, Recorder: rec, Snapshot: pending.Snapshot, Steering: rec,
-		})
+			Access: access, Call: call, Recorder: rec, Snapshot: pending.Snapshot, Inbox: rec,
+		}
+		var tr *tree
+		var root *node
+		if policy != nil {
+			var cancelRun context.CancelFunc
+			ctx, cancelRun = context.WithCancel(ctx)
+			defer cancelRun()
+			tr, root = startTree(ctx, cancelRun, store, cfg, diagnostics, d.maxContext, rec, &in)
+		}
+		result, runErr := inference.RunDurable(ctx, cfg, prompt, rec.observe(obs), in)
 		if store.Failed() {
-			// The store refuses every later write: leave the run unfinished.
+			// The store refuses every later write: leave every run unfinished.
+			tr.shutdown()
 			rec.reportUnconfirmed(diagnostics)
 			return result, errStoreFailed
 		}
@@ -167,21 +179,99 @@ func savedInvocation(d durable, diagnostics io.Writer) invocation {
 		if runErr != nil {
 			outcome = "failed"
 		}
+		tr.rootReturned(root, outcome)
 		// Even an interrupted turn needs a terminal record before release.
 		finish, cancel := bounded(ctx)
 		defer cancel()
 		if err := pending.Finish(finish, result.Text, outcome); err != nil {
+			tr.shutdown()
 			return result, fmt.Errorf("could not confirm saved response; inspect history before retrying: %w", err)
 		}
 		hit("after-terminal")
+		if tr.outlives(outcome) {
+			release := res.handOff()
+			*drain = func(ctx context.Context) {
+				tr.drain(ctx, root)
+				release()
+			}
+		}
 		return result, runErr
+	}
+}
+
+// rootPolicy returns the delegation rules of a new run with access, or
+// nil. A tool flag makes the run a delegation root (no flag or approval
+// enables delegation itself); a run without tools is unchanged.
+func rootPolicy(ctx context.Context, access inference.Access) *history.Policy {
+	deadline, ok := ctx.Deadline()
+	if access == inference.AccessNone || !ok {
+		return nil
+	}
+	return newPolicy(deadline, time.Now)
+}
+
+// startTree makes the accepted run of rec the root of a delegation tree
+// that runs under ctx until cancel, and offers it delegation through in.
+func startTree(ctx context.Context, cancel context.CancelFunc, store *history.Store, cfg inference.Config, diagnostics io.Writer,
+	maxContext int, rec *recorder, in *inference.Durable,
+) (*tree, *node) {
+	deadline, _ := ctx.Deadline()
+	tr := newTree(store, cfg, diagnostics, deadline, maxContext)
+	root := tr.root(rec.pending, ctx, cancel)
+	rec.tree, rec.node = tr, root
+	in.Delegation = tr.delegation(root)
+	return tr, root
+}
+
+// openTools opens the current workspace with the tools access grants, or
+// returns nil for a run without tools.
+func openTools(access inference.Access) (*localtools.Workspace, toolCall, error) {
+	if access == inference.AccessNone {
+		return nil, nil, nil
+	}
+	ws, err := openWorkspace(access)
+	if err != nil {
+		return nil, nil, err
+	}
+	call := ws.Call
+	if wrapCall != nil {
+		call = wrapCall(call)
+	}
+	return ws, call, nil
+}
+
+// resources are closed in reverse order when an invocation returns, or
+// later by whoever they were handed off to.
+type resources struct {
+	closers []func()
+	handed  bool
+}
+
+func (r *resources) add(f func()) { r.closers = append(r.closers, f) }
+
+// close closes the resources unless they were handed off.
+func (r *resources) close() {
+	if !r.handed {
+		r.closeAll()
+	}
+}
+
+// handOff keeps close from closing them and returns what closes them.
+func (r *resources) handOff() func() {
+	r.handed = true
+	return r.closeAll
+}
+
+func (r *resources) closeAll() {
+	for i := len(r.closers) - 1; i >= 0; i-- {
+		r.closers[i]()
 	}
 }
 
 // accept recovers the store's dead runs, then accepts the turn and reports
 // what it continues. A message to a conversation whose latest run is live
 // becomes a contextual follow-up. Nothing is sent before it returns.
-func accept(ctx context.Context, store *history.Store, b history.Binding, d durable, prompt string, diagnostics io.Writer) (*history.Pending, error) {
+func accept(ctx context.Context, store *history.Store, b history.Binding, d durable, prompt string, policy *history.Policy, diagnostics io.Writer) (*history.Pending, error) {
 	if err := recoverRuns(ctx, store, diagnostics); err != nil {
 		return nil, err
 	}
@@ -204,8 +294,9 @@ func accept(ctx context.Context, store *history.Store, b history.Binding, d dura
 		Check: func(prior []history.Turn, snapshot string) error {
 			return inference.CheckSnapshotContext(d.maxContext, priorTurns(prior), snapshot, prompt)
 		},
-		SideOf:   d.sideOf,
-		SideKind: d.sideKind,
+		SideOf:     d.sideOf,
+		SideKind:   d.sideKind,
+		Delegation: policy,
 	})
 	if err != nil {
 		return nil, beginError(err, d)

@@ -140,6 +140,10 @@ type Options struct {
 	// nothing of the live run's context; SideFollowUp records a snapshot of
 	// it in the acceptance transaction and is answered from it.
 	SideKind string
+	// Delegation, when set, makes the run the root of a delegation tree:
+	// it may Delegate, and its descendants inherit the Policy. Both funcs
+	// are required.
+	Delegation *Policy
 }
 
 // DuplicateError reports that the client request was already accepted. No
@@ -199,8 +203,18 @@ type Pending struct {
 	SideOf, SideKind string
 	// Snapshot is a follow-up's snapshot, to send before the prompt.
 	Snapshot string
+	// Delegation position: Depth is 0 for a root or a run outside a tree;
+	// AllowsDelegation is true for a delegation root and for a child its
+	// parent enabled; ParentRunID is the delegating run of a child; Mode is
+	// the run's grant mode. Read only.
+	Depth            int
+	AllowsDelegation bool
+	ParentRunID      string
+	Mode             string
 
-	sideConv string // the conversation of SideOf
+	policy   *Policy // the tree's rules; nil outside a delegation tree
+	root     string  // the tree's root run
+	sideConv string  // the conversation of SideOf
 	s        *Store
 	lock     *os.File
 	retain   bool
@@ -452,6 +466,8 @@ func (s *Store) Begin(ctx context.Context, b Binding, id, prompt string, o Optio
 		return nil, fmt.Errorf("history: empty prompt: %w", ErrInvalid)
 	case o.ClientRequest == "" || !isLabel(o.ClientRequest):
 		return nil, fmt.Errorf("history: invalid request ID: %w", ErrInvalid)
+	case o.Delegation != nil && (o.Delegation.Admit == nil || o.Delegation.Spend == nil):
+		return nil, fmt.Errorf("history: incomplete delegation policy: %w", ErrInvalid)
 	}
 	if err := s.poisoned(); err != nil {
 		return nil, err
@@ -499,7 +515,10 @@ func (s *Store) Begin(ctx context.Context, b Binding, id, prompt string, o Optio
 	}
 	p := &Pending{
 		ID: id, RunID: randomID(), GrantID: randomID(), SideOf: o.SideOf, SideKind: o.SideKind, sideConv: side.ConversationID,
-		s: s, lock: lock, retain: o.Retain,
+		s: s, lock: lock, retain: o.Retain, Mode: o.Grant.Mode,
+	}
+	if o.Delegation != nil {
+		p.policy, p.root, p.AllowsDelegation = o.Delegation, p.RunID, true
 	}
 	if err := s.accept(ctx, p, b, isNew, prompt, agent, o); err != nil {
 		_ = lock.Close() // the acceptance error is the one to report
@@ -734,11 +753,21 @@ func (s *Store) prepareContinuation(ctx context.Context, q *sqldb.Queries, p *Pe
 	return q.TouchConversation(ctx, sqldb.TouchConversationParams{UpdatedAt: now, Activity: activity, ID: p.ID})
 }
 
-// Finish records the terminal outcome, the run's final state and any answer
-// text atomically. outcome is completed, incomplete, cancelled or failed; a
-// non-empty answer with another outcome is partial text. A stored terminal
-// outcome is never rewritten. Finish does not release the lock.
+// Finish is FinishNotice without a failure message.
 func (p *Pending) Finish(ctx context.Context, answer, outcome string) error {
+	return p.FinishNotice(ctx, answer, outcome, "")
+}
+
+// FinishNotice records the terminal outcome, the run's final state and any
+// answer text atomically. outcome is completed, incomplete, cancelled or
+// failed; a non-empty answer with another outcome is partial text. A stored
+// terminal outcome is never rewritten. FinishNotice does not release the
+// lock.
+//
+// For a delegated run it records the notice for its parent in the same
+// transaction: the answer capped at MaxNoticeBytes when completed, else a
+// line from outcome and failure, a safe message (never partial text).
+func (p *Pending) FinishNotice(ctx context.Context, answer, outcome, failure string) error {
 	if !outcomes[outcome] {
 		return fmt.Errorf("history: unknown outcome: %w", ErrInvalid)
 	}
@@ -754,6 +783,11 @@ func (p *Pending) Finish(ctx context.Context, answer, outcome string) error {
 		}
 		if err == nil {
 			err = q.SetWorkState(ctx, sqldb.SetWorkStateParams{State: outcome, RunID: p.RunID})
+		}
+		if err == nil { // a no-op for a run that was not delegated
+			err = q.InsertNotice(ctx, sqldb.InsertNoticeParams{
+				Outcome: outcome, Summary: noticeSummary(outcome, answer, failure), Now: now, ChildRunID: p.RunID,
+			})
 		}
 		if err == nil && answer != "" {
 			_, err = insertMessage(ctx, q, p, "assistant", answer, now)

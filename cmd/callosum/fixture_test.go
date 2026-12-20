@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -39,11 +40,22 @@ import (
 //   - CALLOSUM_TEST_FAULT=lock-after-reply: once the first reply is
 //     committed, another connection holds the write lock, so the first
 //     intent commit fails.
+//   - CALLOSUM_TEST_FAULT=lock-before-admission: at the first
+//     "before-admission-commit", another connection holds the write lock,
+//     so the admission commit fails.
+//   - CALLOSUM_TEST_FAULT=lock-at=name#n: the same at the nth time any run
+//     reaches the named barrier.
 //   - CALLOSUM_TEST_STORE_WAIT=duration: bound each store write by it.
-//   - CALLOSUM_TEST_GATE=name=path: the first time the process reaches the
-//     named barrier ("before-effect" is right before a real tool handler
-//     runs), it opens the FIFO at path for reading and reads until the test
-//     closes its end. Opening rendezvouses with the test (see openGate).
+//   - CALLOSUM_TEST_GATE=name[#n]=path: the first (or nth) time the process
+//     reaches the named barrier ("before-effect" is right before a real
+//     tool handler runs), it opens the FIFO at path for reading and reads
+//     until the test closes its end. Opening rendezvouses with the test
+//     (see openGate).
+//   - CALLOSUM_TEST_TREE_REQUESTS=n: the shared model request limit of a
+//     delegation tree.
+//
+// Barriers are process-global and runs of a delegation tree reach them
+// concurrently: name#n counts hits of every run.
 func TestMain(m *testing.M) {
 	if os.Getenv("CALLOSUM_TEST_CHILD") == "1" {
 		installChildSeams()
@@ -55,26 +67,44 @@ func TestMain(m *testing.M) {
 // heldLock keeps the fault's write transaction open until the process exits.
 var heldLock *sql.Tx
 
-func installChildSeams() {
-	fault := os.Getenv("CALLOSUM_TEST_FAULT")
-	name, nth, found := strings.Cut(os.Getenv("CALLOSUM_TEST_BARRIER"), "#")
-	want, hits := 1, 0
+// nthBarrier parses name[#n].
+func nthBarrier(s string) (string, int) {
+	name, nth, found := strings.Cut(s, "#")
+	want := 1
 	if found {
 		want, _ = strconv.Atoi(nth)
 	}
-	gateName, gatePath, _ := strings.Cut(os.Getenv("CALLOSUM_TEST_GATE"), "=")
+	return name, want
+}
+
+func installChildSeams() {
+	fault := os.Getenv("CALLOSUM_TEST_FAULT")
+	name, want := nthBarrier(os.Getenv("CALLOSUM_TEST_BARRIER"))
+	gateSpec, gatePath, _ := strings.Cut(os.Getenv("CALLOSUM_TEST_GATE"), "=")
+	gateName, gateWant := nthBarrier(gateSpec)
+	lockName, lockWant := "", 0
+	switch {
+	case fault == "lock-after-reply":
+		lockName, lockWant = "after-reply", 1
+	case fault == "lock-before-admission":
+		lockName, lockWant = "before-admission-commit", 1
+	case strings.HasPrefix(fault, "lock-at="):
+		lockName, lockWant = nthBarrier(strings.TrimPrefix(fault, "lock-at="))
+	}
+	var mu sync.Mutex // runs of a delegation tree hit barriers concurrently
+	counts := map[string]int{}
 	barrier = func(at string) {
-		if fault == "lock-after-reply" && at == "after-reply" && heldLock == nil {
+		mu.Lock()
+		counts[at]++
+		n := counts[at]
+		if at == lockName && n == lockWant && heldLock == nil {
 			heldLock = holdWriteLock()
 		}
-		if gateName != "" && at == gateName {
-			gateName = ""
+		mu.Unlock()
+		if gateName != "" && at == gateName && n == gateWant {
 			waitGate(gatePath)
 		}
-		if name == "" || at != name {
-			return
-		}
-		if hits++; hits == want {
+		if name != "" && at == name && n == want {
 			_ = syscall.Kill(os.Getpid(), syscall.SIGKILL)
 			select {} // the kill is delivered before this returns; never continue
 		}
@@ -82,22 +112,31 @@ func installChildSeams() {
 	if wait, err := time.ParseDuration(os.Getenv("CALLOSUM_TEST_STORE_WAIT")); err == nil {
 		storeWait = wait
 	}
+	if n, err := strconv.Atoi(os.Getenv("CALLOSUM_TEST_TREE_REQUESTS")); err == nil {
+		treeRequests = n
+	}
 	countPath := os.Getenv("CALLOSUM_TEST_COUNT")
 	interrupt, _ := strconv.Atoi(os.Getenv("CALLOSUM_TEST_INTERRUPT"))
-	executions := 0
+	var executions atomic.Int64
 	wrapCall = func(next toolCall) toolCall {
 		return func(ctx context.Context, name string, args json.RawMessage) (string, error) {
-			executions++
+			execution := executions.Add(1)
 			if countPath != "" {
+				mu.Lock()
 				appendLine(countPath, name)
+				mu.Unlock()
 			}
 			hit("before-effect")
 			res, err := next(ctx, name, args)
-			if fault == "lock-after-effect" && heldLock == nil {
-				heldLock = holdWriteLock()
+			if fault == "lock-after-effect" {
+				mu.Lock()
+				if heldLock == nil {
+					heldLock = holdWriteLock()
+				}
+				mu.Unlock()
 			}
 			hit("after-effect")
-			if executions == interrupt {
+			if execution == int64(interrupt) {
 				if killErr := syscall.Kill(os.Getpid(), syscall.SIGINT); killErr != nil {
 					panic(killErr)
 				}

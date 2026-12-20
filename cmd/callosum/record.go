@@ -26,6 +26,11 @@ type recorder struct {
 	ops     map[string]mutation   // allowed write and edit operations by ID
 	// unconfirmed lists operations whose settlement could not be saved.
 	unconfirmed []history.UnknownOperation
+	// tree and node are set for a run in a delegation tree.
+	tree *tree
+	node *node
+	// requests counts the model requests recorded.
+	requests int
 }
 
 // mutation is what was known about a write or edit target before dispatch.
@@ -54,7 +59,8 @@ func bounded(ctx context.Context) (context.Context, context.CancelFunc) {
 }
 
 // observe durably records an accepted cancellation when the run enters the
-// stopping state, and forwards every event. A failed commit fails the
+// stopping state, then the stop of its delegated subtree, which is only
+// then cancelled, and forwards every event. A failed commit fails the
 // store, so the run is not finished in this process.
 func (r *recorder) observe(next inference.Observer) inference.Observer {
 	return func(e inference.Event) {
@@ -64,6 +70,9 @@ func (r *recorder) observe(next inference.Observer) inference.Observer {
 			cancel()
 			if err == nil {
 				hit("stopping")
+			}
+			if r.tree != nil {
+				r.tree.stop(r.node)
 			}
 		}
 		if next != nil {
@@ -75,27 +84,60 @@ func (r *recorder) observe(next inference.Observer) inference.Observer {
 func (r *recorder) BeginRequest(ctx context.Context, s inference.RequestStart) error {
 	ctx, cancel := bounded(ctx)
 	defer cancel()
-	return r.pending.BeginRequest(ctx, s.RequestID, s.Number, s.Steering...)
+	err := r.pending.BeginRequestWith(ctx, s.RequestID, s.Number, s.Steering, s.Notices)
+	if err == nil {
+		r.requests++
+	}
+	if errors.Is(err, history.ErrLimit) {
+		return fmt.Errorf("%w", inference.ErrLimit) // a refusal: nothing was recorded
+	}
+	return err
 }
 
-// Pending returns the run's pending steering (inference.SteeringSource).
-func (r *recorder) Pending(ctx context.Context) ([]inference.Steer, error) {
+// Pending returns the run's pending steering and, in a delegation tree, its
+// children's undelivered notices (inference.Inbox).
+func (r *recorder) Pending(ctx context.Context) ([]inference.Steer, []inference.Notice, error) {
 	ctx, cancel := bounded(ctx)
 	defer cancel()
 	pending, err := r.pending.PendingSteering(ctx)
-	return steers(pending), err
+	if err != nil || r.tree == nil {
+		return steers(pending), nil, err
+	}
+	notices, err := r.pending.PendingNotices(ctx)
+	return steers(pending), inferenceNotices(notices), err
 }
 
-// Close returns pending steering, or closes acceptance when there is none
-// (inference.SteeringSource).
-func (r *recorder) Close(ctx context.Context) ([]inference.Steer, error) {
+// Close returns what is pending, or closes acceptance when nothing is and,
+// unless force, no child is outstanding (inference.Inbox).
+func (r *recorder) Close(ctx context.Context, force bool) (inference.Closing, error) {
 	ctx, cancel := bounded(ctx)
 	defer cancel()
-	pending, err := r.pending.CloseAcceptance(ctx)
-	if err == nil && len(pending) == 0 {
+	if r.tree == nil {
+		pending, err := r.pending.CloseAcceptance(ctx)
+		if err == nil && len(pending) == 0 {
+			hit("after-close")
+		}
+		return inference.Closing{Steering: steers(pending), Closed: err == nil && len(pending) == 0}, err
+	}
+	c, err := r.pending.CloseVerdict(ctx, force)
+	if err != nil {
+		return inference.Closing{}, err
+	}
+	if c.Closed {
 		hit("after-close")
 	}
-	return steers(pending), err
+	return inference.Closing{Steering: steers(c.Steering), Notices: inferenceNotices(c.Notices), Outstanding: c.Outstanding, Closed: c.Closed}, nil
+}
+
+func inferenceNotices(notices []history.Notice) []inference.Notice {
+	if len(notices) == 0 {
+		return nil
+	}
+	out := make([]inference.Notice, len(notices))
+	for i, n := range notices {
+		out[i] = inference.Notice{ChildRunID: n.ChildRunID, CallID: n.CallID, Outcome: n.Outcome, Summary: n.Summary, Superseded: n.Superseded}
+	}
+	return out
 }
 
 func steers(pending []history.Steering) []inference.Steer {

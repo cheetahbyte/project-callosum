@@ -344,7 +344,7 @@ VALUES (?, 'agent', 'inst', 'local', 'user', 1, 'soma', 'completed', 2, 'req-sid
 	before := dumpTables(t, dir, tables...)
 
 	s := open(t, dir)
-	if v := rawVersion(t, dir); v != len(migrations) || v != 5 {
+	if v := rawVersion(t, dir); v != len(migrations) || v != 6 {
 		t.Fatalf("version = %d", v)
 	}
 	if after := dumpTables(t, dir, tables...); after != before {
