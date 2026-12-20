@@ -19,6 +19,7 @@ import (
 type inProcess struct {
 	dataDir string           // the data directory of the history
 	model   inference.Config // the gateway and model, without a budget
+	mcpFile string           // explicit definition, ordinary turns only
 	missing string           // the Soma setting that is not set, or ""
 }
 
@@ -29,7 +30,8 @@ func (p *inProcess) Send(ctx context.Context, turn terminal.Turn, observe func(t
 	}
 	req := runtime.Request{Prompt: turn.Prompt, Model: p.model, Conversation: turn.Conversation, FollowUpDuring: turn.FollowUpRun, HandoffOf: turn.HandoffOf}
 	timeout := defaultTimeout
-	if turn.FollowUpRun == "" { // a follow-up takes no limits
+	if turn.FollowUpRun == "" { // a follow-up takes no limits or server
+		req.MCPServerFile = p.mcpFile
 		req.Model.Budget = inference.Budget{MaxRequests: turn.Budget.MaxRequests, MaxCalls: turn.Budget.MaxCalls}
 		if turn.Budget.Timeout > 0 {
 			timeout = turn.Budget.Timeout
@@ -157,6 +159,9 @@ func (v *turnView) progress(e inference.Event) bool {
 	case e.Kind == inference.EventRequest:
 		v.observe(terminal.Event{Kind: terminal.EventProgress, Request: e.Request.Number})
 	case e.Kind == inference.EventTool:
+		if e.Tool.MCPStatus != "" {
+			v.notice("tool=" + e.Tool.Name + toolDetail(e.Tool))
+		}
 		v.observe(terminal.Event{Kind: terminal.EventProgress, Tool: e.Tool.Name, Outcome: string(e.Tool.Outcome)})
 	case e.Kind == inference.EventState:
 		v.observe(terminal.Event{Kind: terminal.EventProgress, State: string(e.State)})

@@ -7,7 +7,7 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-// This file renders what the runtime reports about Code Mode. It decides
+// This file renders what the runtime reports about Code Mode and MCP. It decides
 // nothing: the runtime offers the tools and owns their limits.
 
 // toolDetail is the part of a tool progress line that only some tools
@@ -15,6 +15,13 @@ import (
 func toolDetail(tool inference.ToolInfo) string {
 	if tool.ParentID != "" {
 		return " parent=" + tool.ParentID
+	}
+	if tool.MCPStatus != "" {
+		status := " mcp_status=" + tool.MCPStatus
+		if tool.MCPTool != "" {
+			status += " mcp_tool=" + tool.MCPTool
+		}
+		return status
 	}
 	return ""
 }

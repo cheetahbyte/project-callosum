@@ -25,7 +25,7 @@ const (
 	// when its work or delegated runs have not settled.
 	RefusedHandoff RefusalReason = "handoff"
 	// RefusedFollowUpOptions: Conversation is working in RunID, so the
-	// message is a text-only follow-up, which takes no budget or retention.
+	// message is a text-only follow-up, which takes no budget, retention or MCP.
 	RefusedFollowUpOptions RefusalReason = "follow_up_options"
 	// RefusedFollowUp: the follow-up during RunID was not accepted (Err),
 	// also when RunID was pinned and is not the conversation's live run.

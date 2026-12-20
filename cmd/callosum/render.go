@@ -37,6 +37,8 @@ func notice(errOut io.Writer, e runtime.Event) {
 			_, _ = io.WriteString(errOut, "child="+e.RunID+" "+b.String())
 			return
 		}
+	case runtime.EventMCPAttached:
+		_, _ = fmt.Fprintf(&b, "mcp_server=%s definition_sha256=%s state=not_started\n", e.MCP.Name, e.MCP.SHA256)
 	case runtime.EventGuidance:
 		g := e.Guidance
 		if g.Loaded {
@@ -152,7 +154,7 @@ func refusal(r *runtime.RefusalError) (msg string, code int) {
 		msg = handoffRefusal(r)
 	case runtime.RefusedFollowUpOptions:
 		msg = fmt.Sprintf("conversation %s is working in run %s, so this message is a follow-up, which is text-only and retains nothing: "+
-			"drop the limit and --retain-context flags, or change the work with: callosum steer %s \"message\"", r.Conversation, r.RunID, r.RunID)
+			"drop the limit, --retain-context and --mcp-server flags, or change the work with: callosum steer %s \"message\"", r.Conversation, r.RunID, r.RunID)
 	case runtime.RefusedFollowUp:
 		msg = fmt.Sprintf("cannot follow up during run %s: %v", r.RunID, r.Err)
 	case runtime.RefusedAsk:

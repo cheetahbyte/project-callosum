@@ -43,6 +43,13 @@ func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, em
 		call = rt.wrap(ws.Call)
 		d.guidance = projectGuidance(ws, emit)
 	}
+	client, err := rt.attachMCP(req.MCPServerFile, emit)
+	if err != nil {
+		return inference.Result{}, err
+	}
+	if client != nil {
+		defer client.Close()
+	}
 	policy := rt.rootPolicy(ctx, d.agent())
 	pending, err := rt.accept(ctx, store, binding, d, policy, emit)
 	if err != nil {
@@ -53,6 +60,9 @@ func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, em
 	in := inference.Durable{
 		RunID: pending.RunID, Prior: priorTurns(pending.Prior), MaxContextBytes: req.MaxContextBytes,
 		Call: call, Recorder: rec, Snapshot: pending.Snapshot, Inbox: rec, Guidance: d.guidance,
+	}
+	if client != nil {
+		in.MCP = client
 	}
 	var tr *tree
 	var root *node
@@ -65,6 +75,9 @@ func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, em
 	}
 	progress := func(e inference.Event) { emit(Event{Kind: EventProgress, RunID: pending.RunID, Progress: e}) }
 	result, runErr := inference.RunDurable(runCtx, cfg, prompt, rec.observe(progress), in)
+	if client != nil {
+		client.Close() // the root is done even if its delegation tree drains
+	}
 	if store.Failed() {
 		// The store refuses every later write: leave every run unfinished.
 		tr.shutdown()
@@ -222,7 +235,7 @@ func followUpOfLiveRun(ctx context.Context, store *history.Store, b history.Bind
 		return d, &RefusalError{Reason: RefusedFollowUp, RunID: pinned, Err: why}
 	}
 	if err == nil && live != "" {
-		if d.Retain || d.limited {
+		if d.Retain || d.limited || d.MCPServerFile != "" {
 			return d, &RefusalError{Reason: RefusedFollowUpOptions, Conversation: conversation, RunID: live}
 		}
 		d.followUpOf, d.Conversation, d.sideOf, d.sideKind = conversation, "", live, history.SideFollowUp

@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -15,7 +16,7 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-const usage = `Usage: callosum [--interactive] [LIMIT FLAGS] [--timeout 30m] [--resume ID]
+const usage = `Usage: callosum [--interactive] [LIMIT FLAGS] [--timeout 30m] [--resume ID] [--mcp-server FILE]
        callosum [WORK FLAGS] [--] "prompt"
        callosum [WORK FLAGS] resume ID "follow-up"
        callosum [WORK FLAGS] handoff ID "prompt"
@@ -25,10 +26,10 @@ const usage = `Usage: callosum [--interactive] [LIMIT FLAGS] [--timeout 30m] [--
        callosum [--max-context-bytes N] resume --context ID
        callosum history RUN_ID
        callosum history --path PATH
-       callosum --ephemeral [LIMIT FLAGS] [--timeout 30m] [--] "prompt"
+       callosum --ephemeral [LIMIT FLAGS] [--mcp-server FILE] [--timeout 30m] [--] "prompt"
 
 Work flags: [LIMIT FLAGS] [--retain-context] [--request-id ID]
-            [--max-context-bytes N] [--timeout 30m]
+            [--max-context-bytes N] [--timeout 30m] [--mcp-server FILE]
 Limit flags: [--max-requests N] [--max-calls N]
 
 A prompt, resume ID "follow-up", handoff and an --ephemeral prompt each
@@ -51,6 +52,10 @@ an interpreter process of its own that ends at 10000000 steps, 30s of
 computing or 128 MiB of memory. Each call it makes is checked, shown and
 saved like an ordinary call, with parent= naming the code operation, and
 at most 64 such calls run per run (nested_calls= in the report).
+
+--mcp-server FILE explicitly attaches a user-owned stdio MCP definition
+outside the workspace. Its server starts only on a tool call and decides
+which of its tools to permit. It is not available in Code Mode or side questions.
 
 Without a prompt, on a terminal or with --interactive, callosum starts an
 interactive session in this workspace: each line is a prompt, the first
@@ -147,6 +152,7 @@ type command struct {
 	retain     bool
 	requestID  string // blank unless given: the runtime names the request
 	maxContext int
+	mcpFile    string
 }
 
 // parse parses a command line. help is true for no arguments or --help; ok
@@ -160,6 +166,7 @@ func parse(args []string) (c command, help, ok bool) {
 	maxCalls := flags.Int("max-calls", runtime.DefaultMaxCalls, "")
 	retain := flags.Bool("retain-context", false, "")
 	requestID := flags.String("request-id", "", "")
+	mcpFile := flags.String("mcp-server", "", "")
 	maxContext := flags.Int("max-context-bytes", inference.MaxContextBytes, "")
 	err := flags.Parse(args)
 	if len(args) == 0 || errors.Is(err, flag.ErrHelp) {
@@ -167,7 +174,7 @@ func parse(args []string) (c command, help, ok bool) {
 	}
 	c = command{
 		args: flags.Args(), ephemeral: *ephemeral, timeout: *timeout,
-		retain: *retain, requestID: *requestID, maxContext: *maxContext,
+		retain: *retain, requestID: *requestID, maxContext: *maxContext, mcpFile: *mcpFile,
 	}
 	c.sub = subcommand(flags.Arg(0), *ephemeral, args[0] == "--")
 	// Work flags apply to a new durable run only: a prompt, resume with a
@@ -188,7 +195,7 @@ func parse(args []string) (c command, help, ok bool) {
 		c.budget.MaxCalls = *maxCalls
 	}
 	misused := misusedFlags(c, set, work, contextView)
-	badValue := *timeout <= 0 || *maxContext < 1 || *maxContext > inference.MaxContextBytes || set["request-id"] && !runtime.ValidRequestID(*requestID) ||
+	badValue := set["mcp-server"] && strings.TrimSpace(c.mcpFile) == "" || *timeout <= 0 || *maxContext < 1 || *maxContext > inference.MaxContextBytes || set["request-id"] && !runtime.ValidRequestID(*requestID) ||
 		*maxRequests < 1 || *maxCalls < 1 || !runtime.ValidBudget(inference.Budget{MaxRequests: *maxRequests, MaxCalls: *maxCalls})
 	if err != nil || misused || badValue || !validArguments(c.args, c.sub) {
 		return c, false, false
@@ -202,7 +209,7 @@ func parse(args []string) (c command, help, ok bool) {
 func misusedFlags(c command, set map[string]bool, work, contextView bool) bool {
 	rootOnly := c.budget != (inference.Budget{})
 	durableOnly := set["retain-context"] || set["max-context-bytes"] && !contextView || set["request-id"] && c.sub != "ask" && c.sub != "steer"
-	return !work && (rootOnly && c.sub != "" || durableOnly) || c.sub == "steer" && set["timeout"]
+	return set["mcp-server"] && !work && c.sub != "" || !work && (rootOnly && c.sub != "" || durableOnly) || c.sub == "steer" && set["timeout"]
 }
 
 // subcommand returns the subcommand a first argument names, or "" for a
@@ -299,6 +306,13 @@ func run(args []string, out, errOut io.Writer) int {
 		return 1
 	case c.sub == "handoff":
 		req.HandoffOf = c.args[1]
+	}
+	if c.mcpFile != "" {
+		var err error
+		if req.MCPServerFile, err = filepath.Abs(c.mcpFile); err != nil {
+			_, _ = fmt.Fprintln(errOut, "callosum: cannot resolve the MCP definition path; nothing was started or sent")
+			return 2
+		}
 	}
 	model, missing := modelConfig()
 	if missing != "" {

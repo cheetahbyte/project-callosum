@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -22,6 +23,7 @@ func start(args []string, in, out, errOut *os.File) int {
 	flags := flag.NewFlagSet("callosum", flag.ContinueOnError)
 	flags.SetOutput(io.Discard) // Parse errors may echo a private argument.
 	interactive := flags.Bool("interactive", false, "")
+	mcpFile := flags.String("mcp-server", "", "")
 	resume := flags.String("resume", "", "")
 	// No tool flag: the session sets no permissions of its own. A tool flag
 	// leaves the command line to run, which reports it as a usage error.
@@ -44,16 +46,24 @@ func start(args []string, in, out, errOut *os.File) int {
 	badLimit := set["timeout"] && *timeout <= 0 ||
 		set["max-requests"] && (*maxRequests < 1 || *maxRequests > runtime.MaxRequests) ||
 		set["max-calls"] && (*maxCalls < 1 || *maxCalls > runtime.MaxCalls)
-	if badLimit || set["resume"] && strings.TrimSpace(*resume) == "" {
+	if badLimit || set["mcp-server"] && strings.TrimSpace(*mcpFile) == "" || set["resume"] && strings.TrimSpace(*resume) == "" {
 		_, _ = fmt.Fprintln(errOut, usage)
 		return 2
 	}
-	return session(budget, *resume, in, out, errOut)
+	var path string
+	if *mcpFile != "" {
+		path, err = filepath.Abs(*mcpFile)
+		if err != nil {
+			_, _ = fmt.Fprintln(errOut, "callosum: cannot resolve the MCP definition path; nothing was started or sent")
+			return 2
+		}
+	}
+	return session(budget, *resume, path, in, out, errOut)
 }
 
 // session runs the interactive session. Its turns, inspections and
 // steering are performed by the runtime in this process.
-func session(budget terminal.Budget, resume string, in, out, errOut *os.File) int {
+func session(budget terminal.Budget, resume, mcpFile string, in, out, errOut *os.File) int {
 	workspace, err := os.Getwd()
 	if err != nil {
 		_, _ = fmt.Fprintln(errOut, "callosum: cannot resolve workspace")
@@ -62,7 +72,7 @@ func session(budget terminal.Budget, resume string, in, out, errOut *os.File) in
 	// A missing Soma setting is reported by the turn that needs it:
 	// inspection and steering contact no model.
 	model, missing := modelConfig()
-	transport := &inProcess{dataDir: dataDir(), model: model, missing: missing}
+	transport := &inProcess{dataDir: dataDir(), model: model, missing: missing, mcpFile: mcpFile}
 
 	input := terminal.OpenTerminal(int(in.Fd()))
 	defer input.Restore()

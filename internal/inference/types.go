@@ -274,6 +274,10 @@ type ToolInfo struct {
 	// and their output never appear here.
 	ShellStatus string
 	ExitCode    *int
+	// MCPStatus is the bounded report status of a dispatched MCP operation.
+	// MCPTool is set only for a server-listed tool with a plain name.
+	MCPStatus string
+	MCPTool   string
 }
 
 // State is the live progress of a started run.

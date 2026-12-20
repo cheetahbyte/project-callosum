@@ -16,6 +16,8 @@ const (
 	EventProgress EventKind = "progress"
 	// EventGuidance reports whether project guidance was loaded (Guidance).
 	EventGuidance EventKind = "guidance"
+	// EventMCPAttached reports a validated definition (MCP), before startup.
+	EventMCPAttached EventKind = "mcp_attached"
 	// EventRecovered reports a dead earlier run recorded as interrupted or
 	// stopped (Recovery). Nothing is ever resumed.
 	EventRecovered EventKind = "recovered"
@@ -61,6 +63,7 @@ type Event struct {
 
 	Progress  inference.Event
 	Guidance  *Guidance
+	MCP       *MCPAttachment
 	Recovery  *Recovery
 	Reason    string
 	Accepted  *Accepted

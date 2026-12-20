@@ -6,7 +6,7 @@
 // cancellation and the terminal record.
 //
 // Every run is an agent run in the workspace, trusted with list, read, find,
-// grep, write, edit and shell without grants or approval (ADR 0011), except
+// grep, code, write, edit and shell without grants or approval (ADR 0011), except
 // the text-only interactions: a side question during a live run, and a
 // message to a conversation whose latest run is live, which becomes a
 // follow-up. Those are not agents and are offered no tools. Only one agent
@@ -14,7 +14,7 @@
 // ErrWorkspaceBusy before anything is recorded or sent. A client (a CLI, a host, a test) supplies the
 // data directory, the workspace, the model configuration and a context, and
 // renders the typed events and results it gets back. Nothing here reads the
-// process environment or current directory, writes to a terminal, starts
+// current directory or ambient settings, writes to a terminal, starts
 // Callosum as a process or decides an exit status.
 //
 // Cancelling the context of Run is the request to stop: the runtime records
@@ -222,8 +222,13 @@ type Request struct {
 	// Model is the gateway and model to run with. A zero Budget field
 	// uses DefaultMaxRequests or DefaultMaxCalls.
 	Model inference.Config
-	// Ephemeral runs without saving anything. It excludes every field
-	// below.
+	// MCPServerFile optionally names an absolute user-owned stdio server
+	// definition outside the workspace. It applies to this agent run only,
+	// not children or text-only interactions, and is never persisted. Only
+	// variables explicitly named by the definition are read from the host.
+	MCPServerFile string
+	// Ephemeral runs without saving anything; it cannot continue, hand off,
+	// ask during or retain saved work.
 	Ephemeral bool
 	// Conversation continues a saved conversation as a new agent run.
 	// While its latest run is live, the message becomes a text-only
@@ -265,6 +270,8 @@ func ValidBudget(b inference.Budget) bool {
 func (r *Request) normalize() (limited bool, err error) {
 	limited = r.Model.Budget != (inference.Budget{})
 	switch {
+	case r.MCPServerFile != "" && (r.AskDuring != "" || r.FollowUpDuring != ""):
+		return false, &inference.InputError{Field: "mcp", Message: "MCP requires an ordinary agent run; nothing was started or sent"}
 	case !ValidBudget(r.Model.Budget):
 		return false, &inference.InputError{Field: "budget", Message: "the run budget is outside the allowed limits"}
 	case r.RequestID != "" && !ValidRequestID(r.RequestID):
@@ -343,5 +350,13 @@ func (rt *Runtime) runEphemeral(ctx context.Context, req Request, emit func(Even
 	}
 	defer func() { _ = workspace.Close() }()
 	tools := inference.Tools{Call: rt.wrap(workspace.Call), Guidance: projectGuidance(workspace, emit)}
+	client, err := rt.attachMCP(req.MCPServerFile, emit)
+	if err != nil {
+		return inference.Result{}, err
+	}
+	if client != nil {
+		defer client.Close()
+		tools.MCP = client
+	}
 	return inference.RunEphemeral(ctx, req.Model, req.Prompt, progress, tools)
 }

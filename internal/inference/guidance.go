@@ -12,7 +12,7 @@ import (
 // Tools configures a RunEphemeral run.
 type Tools struct {
 	// Call performs the tool calls of an agent run. When it is set, the run
-	// offers list, read, find, grep, write, edit and shell; when it is nil,
+	// offers list, read, find, grep, code, write, edit and shell; when it is nil,
 	// the run is text-only and offers no tools.
 	//
 	// Each valid call from a completed reply is passed to Call, serially
@@ -57,6 +57,8 @@ type Tools struct {
 	// Guidance is the exact content of the workspace's project guidance
 	// file, or empty. See Durable.Guidance.
 	Guidance string
+	// MCP is the optional attached server for this agent run only.
+	MCP MCPServer
 }
 
 // RunEphemeral runs prompt without work history. With t.Call it is an agent
@@ -73,10 +75,18 @@ func RunEphemeral(ctx context.Context, cfg Config, prompt string, obs Observer, 
 	}
 	in := runInput{runID: newID(), msgs: []soma.Message{userMessage(prompt)}}
 	if t.Call == nil {
+		if t.MCP != nil {
+			return Result{}, errMCPWithoutTools
+		}
 		return runText(ctx, cfg, in, obs)
 	}
 	in.system = guidanceSystem(t.Guidance)
-	return runTools(ctx, cfg, in, obs, t.Call, agentTools)
+	tools := agentTools
+	if t.MCP != nil {
+		in.mcp = t.MCP
+		tools = withMCP(tools)
+	}
+	return runTools(ctx, cfg, in, obs, t.Call, tools)
 }
 
 var errGuidanceWithoutTools = &InputError{Field: "guidance", Message: "project guidance requires an agent run with workspace tools"}

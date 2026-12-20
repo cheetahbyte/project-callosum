@@ -215,6 +215,8 @@ func (r *recorder) settle(e inference.OperationEnd) history.Settlement {
 	case !e.Dispatched:
 		// Cancelled before dispatch: never started, and the model saw nothing.
 		st.Outcome, st.Result = string(inference.ToolCancelled), nil
+	case e.Effect != "":
+		st.Effect = e.Effect
 	case e.Outcome == inference.ToolCancelled:
 		// Cancelled while running: it may have done anything up to then.
 		st.Effect = "unknown"

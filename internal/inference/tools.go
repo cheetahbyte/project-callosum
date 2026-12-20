@@ -16,6 +16,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/cheetahbyte/soma/pkg/soma"
+
+	"github.com/cheetahbyte/project-callosum/internal/mcp"
 )
 
 // Fixed limits of every agent run; Config.Budget sets the request and
@@ -55,6 +57,7 @@ type field struct {
 	name     string
 	number   bool
 	boolean  bool
+	object   bool
 	min, max int64
 	required bool
 	nonEmpty bool
@@ -100,6 +103,10 @@ var toolFields = map[string][]field{
 		{name: "allow_delegation", boolean: true, desc: "Whether that agent may delegate one more level itself; defaults to false."}},
 	"delegation_result": {
 		{name: "child_run_id", required: true, nonEmpty: true, desc: "The child run ID that delegate returned."}},
+	mcp.ToolList: {},
+	mcp.ToolCall: {
+		{name: "tool", required: true, nonEmpty: true, desc: "The name of a tool of the server."},
+		{name: "arguments", object: true, max: maxMCPArguments, desc: "The tool arguments following its input schema; defaults to {}."}},
 	recallName: {
 		{name: "handle", required: true, nonEmpty: true, desc: "The handle named by the masked tool result."},
 		{name: "offset", number: true, desc: "Zero-based byte offset to start from; pass next_offset from the previous page to continue."}},
@@ -124,6 +131,8 @@ func spec(name, description string) soma.ToolSpec {
 			}
 		case f.boolean:
 			p["type"] = "boolean"
+		case f.object:
+			p["type"] = "object"
 		case f.nonEmpty:
 			p["minLength"] = 1
 		}
@@ -418,7 +427,7 @@ const outsideText = "rejected: file tools take a path relative to the workspace;
 // argument. "." stays allowed; write and edit handlers refuse it themselves.
 func (c *toolCall) decide() {
 	c.decision = DecisionAllowed
-	if _, ok := toolFields[c.name]; !ok || c.name == "shell" || c.name == codeTool || isDelegation(c.name) || c.name == recallName {
+	if _, ok := toolFields[c.name]; !ok || c.name == "shell" || c.name == codeTool || isDelegation(c.name) || c.name == recallName || isMCP(c.name) {
 		return
 	}
 	var a struct{ Path string }
@@ -527,12 +536,7 @@ func canonicalArgs(name string, raw json.RawMessage) (json.RawMessage, string) {
 // at most once and of its type, with every required field present. Values
 // are returned re-encoded.
 func parseObject(raw json.RawMessage, fields []field) (map[string]json.RawMessage, string) {
-	var names []string
-	for _, f := range fields {
-		names = append(names, strconv.Quote(f.name))
-	}
-	allowed := strings.Join(names, ", ")
-	notObject := "arguments must be one JSON object with only the fields " + allowed
+	notObject, extraField := objectProblems(fields)
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
 		return nil, notObject
@@ -550,7 +554,7 @@ func parseObject(raw json.RawMessage, fields []field) (map[string]json.RawMessag
 		}
 		f, ok := lookupField(fields, key)
 		if !ok {
-			return nil, "only the fields " + allowed + " are allowed"
+			return nil, extraField
 		}
 		canon, reason := checkValue(f, v)
 		if reason != "" {
@@ -575,6 +579,20 @@ func parseObject(raw json.RawMessage, fields []field) (map[string]json.RawMessag
 	return vals, ""
 }
 
+// objectProblems words the rejection of arguments that are not one object
+// and of a field that is not among fields.
+func objectProblems(fields []field) (notObject, extraField string) {
+	if len(fields) == 0 {
+		return "arguments must be the empty JSON object {}", "arguments must be the empty JSON object {}"
+	}
+	names := make([]string, len(fields))
+	for i, f := range fields {
+		names[i] = strconv.Quote(f.name)
+	}
+	allowed := strings.Join(names, ", ")
+	return "arguments must be one JSON object with only the fields " + allowed, "only the fields " + allowed + " are allowed"
+}
+
 func lookupField(fields []field, name string) (field, bool) {
 	for _, f := range fields {
 		if f.name == name {
@@ -592,6 +610,9 @@ func checkValue(f field, v json.RawMessage) (json.RawMessage, string) {
 			return v, ""
 		}
 		return nil, q + " must be true or false"
+	}
+	if f.object {
+		return checkObject(f, v)
 	}
 	if f.number {
 		n, err := strconv.ParseInt(string(v), 10, 64)
@@ -618,6 +639,19 @@ func checkValue(f field, v json.RawMessage) (json.RawMessage, string) {
 	}
 	b, _ := json.Marshal(s)
 	return b, ""
+}
+
+// checkObject accepts any JSON object of at most f.max bytes, compacted.
+func checkObject(f field, v json.RawMessage) (json.RawMessage, string) {
+	q := strconv.Quote(f.name)
+	var compact bytes.Buffer
+	if len(v) == 0 || v[0] != '{' || json.Compact(&compact, v) != nil {
+		return nil, q + " must be a JSON object"
+	}
+	if int64(compact.Len()) > f.max {
+		return nil, fmt.Sprintf("%s must be at most %d bytes of JSON", q, f.max)
+	}
+	return compact.Bytes(), ""
 }
 
 // changedPath validates a successful mutation result for the requested
@@ -767,6 +801,12 @@ func (r *run) perform(ctx context.Context, s runInput, reqID string, c toolCall,
 	case isDelegation(c.name):
 		dispatched = true
 		text, isErr, outcome = delegationCall(ctx, s.del, DelegateCall{OperationID: info.OperationID, RequestID: reqID, CallID: c.id}, c)
+	case isMCP(c.name):
+		dispatched = true
+		stopProgress := r.reportRunning(info, begin)
+		res, err := s.mcp.Handle(ctx, c.name, c.args)
+		stopProgress()
+		text, isErr, outcome = mcpResult(ctx, res, err, &info)
 	case c.name == recallName:
 		// Reads this run's own context; it never reaches the handler.
 		dispatched, outcome = true, ToolOK
@@ -792,6 +832,9 @@ func (r *run) perform(ctx context.Context, s runInput, reqID string, c toolCall,
 			OperationID: info.OperationID, Parent: c.parent, Name: info.Name, Decision: c.decision, Outcome: outcome, Dispatched: dispatched,
 			ShellStatus: info.ShellStatus, ExitCode: info.ExitCode, ChangedPath: info.ChangedPath,
 			Result: text, IsError: isErr,
+		}
+		if dispatched && isMCP(c.name) {
+			end.Effect = mcpEffect(info.MCPStatus)
 		}
 		if c.parent != "" {
 			// The model is sent what the script prints, never this result.

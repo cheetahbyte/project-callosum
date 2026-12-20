@@ -112,6 +112,8 @@ type OperationEnd struct {
 	ShellStatus string
 	ExitCode    *int
 	ChangedPath string
+	// Effect is set for a dispatched MCP operation; otherwise the recorder derives it.
+	Effect string
 	// Result and IsError are exactly the tool result the model was sent,
 	// after capping; empty for a call cancelled before dispatch and for a
 	// call a code script made, whose result the model is never sent. A
@@ -171,6 +173,8 @@ type Durable struct {
 	// the conversation, or a delegated child, sends only its own. It
 	// requires an agent run: without Call it is an *InputError ("guidance").
 	Guidance string
+	// MCP is the optional attached server for this agent run only.
+	MCP MCPServer
 }
 
 // Steer is one steering message of the user.
@@ -495,7 +499,7 @@ func RunDurable(ctx context.Context, cfg Config, prompt string, obs Observer, d 
 	// Under pressure, older results are masked before the context is
 	// checked; the first request records the masks.
 	size = win.relieve(msgs, size+len(system))
-	in := runInput{runID: d.RunID, msgs: msgs, system: system, size: size, limit: limit, rec: d.Recorder, inbox: d.Inbox, win: win}
+	in := runInput{runID: d.RunID, msgs: msgs, system: system, size: size, limit: limit, rec: d.Recorder, inbox: d.Inbox, win: win, mcp: d.MCP}
 	if del := d.Delegation; del != nil && del.CanDelegate {
 		if d.Call == nil {
 			return Result{}, &InputError{Field: "tools", Message: "delegation requires an agent run with workspace tools"}
@@ -508,10 +512,16 @@ func RunDurable(ctx context.Context, cfg Config, prompt string, obs Observer, d 
 		}
 		in.del = del
 	}
+	if d.Call == nil && d.MCP != nil {
+		return Result{}, errMCPWithoutTools
+	}
 	if d.Call == nil && !win.active() {
 		return runText(ctx, cfg, in, obs)
 	}
 	tools := agentTools
+	if d.MCP != nil {
+		tools = withMCP(tools)
+	}
 	if d.Call == nil {
 		// A text-only run under pressure offers only context_recall, which
 		// never reaches a handler.
@@ -534,7 +544,8 @@ type runInput struct {
 	rec    Recorder    // nil for runs without work history
 	inbox  Inbox       // nil for runs without steering or children
 	del    *Delegation // set only when the run can delegate
-	win    *window     // set for durable runs: masks results under pressure
+	mcp    MCPServer
+	win    *window // set for durable runs: masks results under pressure
 }
 
 // overLimit ends a run whose context exceeds its limit before any request.
