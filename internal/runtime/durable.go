@@ -176,7 +176,7 @@ func (rt *Runtime) accept(ctx context.Context, store *history.Store, b history.B
 		Retain:        d.Retain,
 		ClientRequest: d.RequestID,
 		Check: func(prior []history.Turn, snapshot string) error {
-			return inference.CheckRunContext(d.MaxContextBytes, priorTurns(prior), snapshot, d.guidance, d.Prompt)
+			return inference.CheckRunContext(d.MaxContextBytes, priorTurns(prior), snapshot, d.guidance, nil, d.Prompt)
 		},
 		SideOf:     d.sideOf,
 		SideKind:   d.sideKind,

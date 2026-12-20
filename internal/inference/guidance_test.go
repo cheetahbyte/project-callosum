@@ -104,10 +104,10 @@ func TestGuidanceOnATextOnlyRunIsAnInputError(t *testing.T) {
 func TestGuidanceCountsTowardContextLimit(t *testing.T) {
 	guidance := strings.Repeat("g", 200)
 	prompt := "do it"
-	if err := CheckRunContext(100, nil, "", guidance, prompt); !errors.As(err, new(*LimitError)) {
+	if err := CheckRunContext(100, nil, "", guidance, nil, prompt); !errors.As(err, new(*LimitError)) {
 		t.Errorf("CheckRunContext = %v, want a LimitError", err)
 	}
-	if err := CheckRunContext(100, nil, "", "", prompt); err != nil {
+	if err := CheckRunContext(100, nil, "", "", nil, prompt); err != nil {
 		t.Errorf("CheckRunContext without guidance = %v, want nil", err)
 	}
 

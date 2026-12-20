@@ -160,6 +160,13 @@ type Durable struct {
 	// the conversation, or a delegated child, sends only its own. It
 	// requires an agent run: without Call it is an *InputError ("guidance").
 	Guidance string
+	// Skills, when set, are the skills the user selected for this run.
+	// Every request sends them in its system prompt after any guidance,
+	// labeled as untrusted instructions, and they count toward the context
+	// limit. Like guidance they are never part of the messages and change
+	// no tools. They require an agent run: without Call they are an
+	// *InputError ("skills").
+	Skills []Skill
 }
 
 // Steer is one steering message of the user.
@@ -469,7 +476,10 @@ func RunDurable(ctx context.Context, cfg Config, prompt string, obs Observer, d 
 	if d.Call == nil && d.Guidance != "" {
 		return Result{}, errGuidanceWithoutTools
 	}
-	system := guidanceSystem(d.Guidance)
+	if d.Call == nil && len(d.Skills) > 0 {
+		return Result{}, errSkillsWithoutTools
+	}
+	system := systemPrompt(d.Guidance, d.Skills)
 	in := runInput{runID: d.RunID, msgs: msgs, system: system, size: size + len(system), limit: limit, rec: d.Recorder, inbox: d.Inbox}
 	if del := d.Delegation; del != nil && del.CanDelegate {
 		if d.Call == nil {
@@ -497,7 +507,8 @@ func RunDurable(ctx context.Context, cfg Config, prompt string, obs Observer, d 
 type runInput struct {
 	runID string
 	msgs  []soma.Message
-	// system is the system prompt of every request: labeled guidance, or "".
+	// system is the system prompt of every request: labeled guidance and
+	// skills, or "".
 	system string
 	size   int         // the context size checked against limit, system included
 	limit  int         // the context limit; 0 for runs without one

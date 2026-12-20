@@ -21,6 +21,9 @@
 //	cfg.Effort = "high"
 //	err := inference.CheckEffort(ctx, cfg)
 //
+// Tools.Skills and Durable.Skills add skills the user selected, labeled
+// untrusted, after the guidance; they change no tools and need an agent run.
+//
 // RunConversation sends a text-only follow-up after the earlier turns of a
 // conversation, under a run ID the caller supplies; Validate and
 // CheckContext check its input before the caller admits the request:
