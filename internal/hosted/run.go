@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -58,8 +59,12 @@ var genericFailure = wire.Failure{Category: string(inference.FailProvider), Mess
 // the run started. Only safe text reaches a client.
 func refusedStart(err error) *refusal {
 	if re, ok := errors.AsType[*runtime.RefusalError](err); ok {
-		if re.Reason == runtime.RefusedDuplicate && re.RunID != "" {
+		switch {
+		case re.Reason == runtime.RefusedDuplicate && re.RunID != "":
 			return &refusal{duplicate: re.RunID}
+		case re.Reason == runtime.RefusedConversationLive:
+			return &refusal{status: http.StatusConflict, code: wire.CodeConversationBusy,
+				message: "the conversation is still working in run " + re.RunID + "; steer that run or start again once it ended; nothing was started"}
 		}
 		return &refusal{status: http.StatusBadRequest, code: wire.CodeInvalidRequest, message: "the run was refused (" + string(re.Reason) + "); nothing was sent"}
 	}
@@ -150,25 +155,28 @@ func (h *Host) reserve(req wire.StartRequest, sum [sha256.Size]byte, cancel cont
 }
 
 // execute performs r on its own goroutine. ctx is the run's context.
-func (h *Host) execute(ctx context.Context, r *run, prompt string) {
+func (h *Host) execute(ctx context.Context, r *run, start wire.StartRequest) {
 	defer h.wg.Done()
 	defer r.cancel()
 	fn := h.opts.Run
 	if h.opts.Runtime != nil {
-		fn = h.durable(r)
+		fn = h.durable(r, start.ConversationID)
 	}
-	res, panicked, err := callRun(ctx, fn, prompt, func(ev inference.Event) { h.observe(r, ev) })
+	res, panicked, err := callRun(ctx, fn, start.Prompt, func(ev inference.Event) { h.observe(r, ev) })
 	h.finish(r, res, panicked, err)
 }
 
 // durable returns the RunFunc of r on a durable host: an agent run of the
-// runtime under r's request ID. The runtime's started event carries the run
-// ID it records, so host and history name the run alike. Only the root
-// run's progress is forwarded; the accepted turn supplies its conversation.
-func (h *Host) durable(r *run) RunFunc {
+// runtime under r's request ID, continuing conversation when it is set, as
+// its next turn only. The runtime's started event carries the run ID it
+// records, so host and history name the run alike. Only the root run's
+// progress is forwarded; the accepted turn supplies its conversation.
+func (h *Host) durable(r *run, conversation string) RunFunc {
 	rt := h.opts.Runtime
+	req := runtime.Request{RequestID: r.requestID, Conversation: conversation, NextTurn: conversation != ""}
 	return func(ctx context.Context, prompt string, obs inference.Observer) (inference.Result, error) {
-		return rt.Run(ctx, runtime.Request{Prompt: prompt, RequestID: r.requestID}, func(ev runtime.Event) {
+		req.Prompt = prompt
+		return rt.Run(ctx, req, func(ev runtime.Event) {
 			switch {
 			case ev.Kind == runtime.EventAccepted && ev.Accepted != nil:
 				r.mu.Lock()
@@ -318,6 +326,25 @@ func (h *Host) retire(r *run) {
 			delete(h.requests, old.requestID)
 		}
 	}
+}
+
+// activeRuns returns the snapshots of the started runs that have not
+// ended, oldest first.
+func (h *Host) activeRuns() []wire.Snapshot {
+	h.mu.Lock()
+	runs := make([]*run, 0, len(h.runs))
+	for _, r := range h.runs {
+		runs = append(runs, r)
+	}
+	h.mu.Unlock()
+	slices.SortFunc(runs, func(a, b *run) int { return a.began.Compare(b.began) })
+	out := []wire.Snapshot{}
+	for _, r := range runs {
+		if s := r.snapshot(); s.Status != wire.StatusEnded {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 func (h *Host) lookup(id string) *run {

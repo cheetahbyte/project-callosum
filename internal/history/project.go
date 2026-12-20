@@ -105,13 +105,15 @@ type ProjectView struct {
 
 // AgentBrief is what an agent's run starts from: the project, the agent,
 // its own memory (the assistant-scoped entries, without tombstones, oldest
-// first), the work and the run requested.
+// first), the work and the run requested. Recorded reports that the call
+// returning it recorded the run, rather than finding it recorded before.
 type AgentBrief struct {
 	Project   Project
 	Assistant Assistant
 	Memory    []Memory
 	Work      AgentWork
 	Run       AgentRun
+	Recorded  bool
 }
 
 // RunAttribution names the project agent a run of a conversation was
@@ -313,7 +315,7 @@ func (s *Store) BeginAssignment(ctx context.Context, workspace, projectID, assis
 			}
 			b.Work = agentWorkOf(w)
 		}
-		b.Run, err = recordAgentRun(ctx, q, b.Work, requestID, now)
+		b.Run, b.Recorded, err = recordAgentRun(ctx, q, b.Work, requestID, now)
 		return err
 	})
 	return b, err
@@ -405,43 +407,56 @@ func (s *Store) BeginAgentTurn(ctx context.Context, workspace, projectID, assist
 		}
 		b.Work = agentWorkOf(held[0])
 		b.Work.Responsible = true
-		b.Run, err = recordAgentRun(ctx, q, b.Work, requestID, now)
+		b.Run, b.Recorded, err = recordAgentRun(ctx, q, b.Work, requestID, now)
 		return err
 	})
 	return b, err
 }
 
-// recordAgentRun inserts the requested run of work, or returns the one
-// recorded before, linked to the run of its request ID if one was
-// accepted.
-func recordAgentRun(ctx context.Context, q *sqldb.Queries, w AgentWork, requestID string, now int64) (AgentRun, error) {
+// ForgetAgentRun removes the requested run requestID while no run was
+// accepted for it, so that an agent turn refused before acceptance leaves
+// no trace. A requested run with an accepted run is kept.
+func (s *Store) ForgetAgentRun(ctx context.Context, requestID string) error {
+	return s.writeTx(ctx, "forget agent run", func(q *sqldb.Queries, _ int64) error {
+		runs, err := q.WorkRunRequest(ctx, sql.NullString{String: requestID, Valid: true})
+		if err != nil || len(runs) > 0 {
+			return err
+		}
+		return q.DeleteUnlinkedProjectAgentRun(ctx, requestID)
+	})
+}
+
+// recordAgentRun inserts the requested run of work and reports true, or
+// returns the one recorded before, linked to the run of its request ID if
+// one was accepted.
+func recordAgentRun(ctx context.Context, q *sqldb.Queries, w AgentWork, requestID string, now int64) (AgentRun, bool, error) {
 	rows, err := q.GetProjectAgentRun(ctx, requestID)
 	if err != nil {
-		return AgentRun{}, err
+		return AgentRun{}, false, err
 	}
 	runs, err := q.WorkRunRequest(ctx, sql.NullString{String: requestID, Valid: true})
 	if err != nil {
-		return AgentRun{}, err
+		return AgentRun{}, false, err
 	}
 	if len(rows) == 0 {
 		if len(runs) > 0 {
-			return AgentRun{}, refuse(fmt.Errorf("history: %w", ErrWorkReused))
+			return AgentRun{}, false, refuse(fmt.Errorf("history: %w", ErrWorkReused))
 		}
 		r := sqldb.ProjectAgentRun{RequestID: requestID, WorkID: w.ID, RecordedAt: now}
-		return agentRunOf(r), q.InsertProjectAgentRun(ctx, sqldb.InsertProjectAgentRunParams{RequestID: requestID, WorkID: w.ID, RecordedAt: now})
+		return agentRunOf(r), true, q.InsertProjectAgentRun(ctx, sqldb.InsertProjectAgentRunParams{RequestID: requestID, WorkID: w.ID, RecordedAt: now})
 	}
 	r := rows[0]
 	if r.WorkID != w.ID {
-		return AgentRun{}, refuse(fmt.Errorf("history: %w", ErrWorkReused))
+		return AgentRun{}, false, refuse(fmt.Errorf("history: %w", ErrWorkReused))
 	}
 	if !r.RunID.Valid && len(runs) > 0 {
 		// Accepted, but its process ended before linking it.
 		if err := linkAgentRun(ctx, q, requestID, runs[0]); err != nil {
-			return AgentRun{}, err
+			return AgentRun{}, false, err
 		}
 		r.RunID = nullString(runs[0])
 	}
-	return agentRunOf(r), nil
+	return agentRunOf(r), false, nil
 }
 
 // LinkAgentRun links the requested run requestID to its accepted run and

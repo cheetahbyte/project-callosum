@@ -228,7 +228,7 @@ func (rt *Runtime) AssignWork(ctx context.Context, projectID, assistantID, instr
 		return AgentRun{}, inference.Result{}, err
 	}
 	requestID := AssignmentRequestPrefix + id
-	return rt.agentRun(ctx, opt, func(s *history.Store, workspace string) (history.AgentBrief, Request, error) {
+	return rt.agentRun(ctx, opt, false, func(s *history.Store, workspace string) (history.AgentBrief, Request, error) {
 		b, err := s.BeginAssignment(ctx, workspace, projectID, assistantID, id, requestID)
 		return b, Request{Prompt: assignmentPrompt(b, instruction), Model: opt.Model, RequestID: requestID}, err
 	})
@@ -240,30 +240,37 @@ func (rt *Runtime) AssignWork(ctx context.Context, projectID, assistantID, instr
 // Run. ctx must have a deadline. It refuses a conversation another agent,
 // or none, is responsible for (ErrNotResponsible) and one with an active
 // run (ErrConversationActive): never a follow-up, never a second run.
-// The run's request ID is AgentTurnRequestPrefix and opt.ID; resending it
-// starts nothing new.
+// A turn refused before its run was accepted, such as by a run that
+// started meanwhile, leaves no record. The run's request ID is
+// AgentTurnRequestPrefix and opt.ID; resending it starts nothing new.
 func (rt *Runtime) AgentTurn(ctx context.Context, projectID, assistantID, conversation, message string, opt AgentRunOptions) (AgentRun, inference.Result, error) {
 	id, err := agentRunID(opt.ID, message)
 	if err != nil {
 		return AgentRun{}, inference.Result{}, err
 	}
 	requestID := AgentTurnRequestPrefix + id
-	return rt.agentRun(ctx, opt, func(s *history.Store, workspace string) (history.AgentBrief, Request, error) {
+	return rt.agentRun(ctx, opt, true, func(s *history.Store, workspace string) (history.AgentBrief, Request, error) {
 		if live, err := s.LiveRun(ctx, workspace, conversation); err != nil || live != "" {
 			if err == nil {
-				err = fmt.Errorf("conversation %s is working in run %s: %w", conversation, live, ErrConversationActive)
+				err = conversationActive(conversation, live)
 			}
 			return history.AgentBrief{}, Request{}, err
 		}
 		b, err := s.BeginAgentTurn(ctx, workspace, projectID, assistantID, conversation, requestID)
-		req := Request{Prompt: agentTurnPrompt(b, message), Model: opt.Model, RequestID: requestID, Conversation: b.Work.ConversationID, noFollowUp: true}
+		req := Request{Prompt: agentTurnPrompt(b, message), Model: opt.Model, RequestID: requestID, Conversation: b.Work.ConversationID, NextTurn: true}
 		return b, req, err
 	})
 }
 
+func conversationActive(conversation, live string) error {
+	return fmt.Errorf("conversation %s is working in run %s: %w", conversation, live, ErrConversationActive)
+}
+
 // agentRun records a project agent's run with begin, then starts it
-// through Run and links it once accepted, as Trigger does.
-func (rt *Runtime) agentRun(ctx context.Context, opt AgentRunOptions, begin func(*history.Store, string) (history.AgentBrief, Request, error)) (AgentRun, inference.Result, error) {
+// through Run and links it once accepted, as Trigger does. With
+// forgetRefused, a run this call recorded that Run did not accept is
+// removed again.
+func (rt *Runtime) agentRun(ctx context.Context, opt AgentRunOptions, forgetRefused bool, begin func(*history.Store, string) (history.AgentBrief, Request, error)) (AgentRun, inference.Result, error) {
 	store, workspace, err := rt.openHistory(ctx)
 	if err != nil {
 		return AgentRun{}, inference.Result{}, err
@@ -282,6 +289,7 @@ func (rt *Runtime) agentRun(ctx context.Context, opt AgentRunOptions, begin func
 		dup := &history.DuplicateError{RunID: r.RunID, ConversationID: r.ConversationID, Outcome: r.Outcome}
 		return r, inference.Result{}, &RefusalError{Reason: RefusedDuplicate, RunID: r.RunID, ConversationID: r.ConversationID, Outcome: r.Outcome, Err: dup}
 	}
+	rt.hit("after-agent-record")
 	run := brief.Run
 	var linkErr error
 	link := func(runID string) {
@@ -303,6 +311,17 @@ func (rt *Runtime) agentRun(ctx context.Context, opt AgentRunOptions, begin func
 		// Accepted by another call meanwhile.
 		run.RunID, run.ConversationID = refused.RunID, refused.ConversationID
 		link(run.RunID)
+	}
+	if refused, ok := errors.AsType[*RefusalError](err); ok && refused.Reason == RefusedConversationLive {
+		// A run of the conversation started after begin checked it.
+		err = conversationActive(refused.Conversation, refused.RunID)
+	}
+	if err != nil && run.RunID == "" && forgetRefused && brief.Recorded {
+		forget, cancel := rt.bounded(ctx)
+		defer cancel()
+		if ferr := store.ForgetAgentRun(forget, requestID); ferr != nil {
+			err = errors.Join(err, fmt.Errorf("the refused agent run stays recorded as not accepted: %w", ferr))
+		}
 	}
 	if run.RunID != "" {
 		read, cancel := rt.bounded(ctx)

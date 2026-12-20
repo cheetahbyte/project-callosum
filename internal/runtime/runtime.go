@@ -271,6 +271,11 @@ type Request struct {
 	// showed the run as working sets it. A follow-up takes no tools,
 	// budget or retention.
 	FollowUpDuring string
+	// NextTurn, with Conversation, admits the message only as the
+	// conversation's next agent run: while its latest run is live it is
+	// refused (RefusedConversationLive) instead of becoming a follow-up. A
+	// client that offers steering for live work, such as a host, sets it.
+	NextTurn bool
 	// HandoffOf starts a new conversation from a handoff record of this one.
 	HandoffOf string
 	// AskDuring asks a text-only side question during this live run.
@@ -283,12 +288,6 @@ type Request struct {
 	// MaxContextBytes caps the context a continuation rebuilds, from 1 to
 	// inference.MaxContextBytes (default: that maximum).
 	MaxContextBytes int
-
-	// noFollowUp, with Conversation, refuses with ErrConversationActive
-	// instead of turning the message into a follow-up while the
-	// conversation's latest run is live: a project agent's turn is always
-	// a new agent run (AgentTurn).
-	noFollowUp bool
 }
 
 // ValidRequestID reports whether id can name a request.
@@ -321,6 +320,8 @@ func (r *Request) normalize() (limited bool, err error) {
 		return false, &inference.InputError{Field: "request", Message: "a run continues a conversation, hands one off or asks during a run, not several at once"}
 	case r.FollowUpDuring != "" && (r.Conversation == "" || limited || r.Retain || r.MaxContextBytes != 0):
 		return false, &inference.InputError{Field: "follow_up", Message: "a follow-up pinned to a run names its conversation and takes no limits or retention"}
+	case r.NextTurn && (r.Conversation == "" || r.FollowUpDuring != ""):
+		return false, &inference.InputError{Field: "next_turn", Message: "a next turn names its conversation and is not a follow-up"}
 	case len(r.Skills) > 0 && (r.AskDuring != "" || r.FollowUpDuring != ""):
 		return false, &inference.InputError{Field: "skills", Message: "a side question or follow-up is text-only and takes no skills"}
 	}

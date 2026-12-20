@@ -37,9 +37,9 @@ func hostEnv(p *provider, home string) []string {
 }
 
 // served starts `host serve` in dir and returns it with its serving line.
-func served(t *testing.T, dir string, env []string, args ...string) (*child, string) {
+func served(t *testing.T, dir string, env []string) (*child, string) {
 	t.Helper()
-	h := spawn(t, dir, env, append([]string{"host", "serve"}, args...)...)
+	h := spawn(t, dir, env, "host", "serve")
 	return h, h.await(t, "host serving ")
 }
 

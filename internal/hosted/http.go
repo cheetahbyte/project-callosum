@@ -27,7 +27,11 @@ func (h *Host) routes() http.Handler {
 	mux.HandleFunc("GET /v1/host", func(w http.ResponseWriter, _ *http.Request) {
 		h.writeJSON(w, http.StatusOK, h.info)
 	})
+	mux.HandleFunc("GET /v1/runs", func(w http.ResponseWriter, _ *http.Request) {
+		h.writeJSON(w, http.StatusOK, wire.RunsResponse{Runs: h.activeRuns()})
+	})
 	mux.HandleFunc("POST /v1/runs", h.handleStart)
+	mux.HandleFunc("POST /v1/runs/{id}/steer", h.handleSteer)
 	mux.HandleFunc("GET /v1/runs/{id}", h.handleSnapshot)
 	mux.HandleFunc("POST /v1/runs/{id}/cancel", h.handleCancel)
 	mux.HandleFunc("GET /v1/runs/{id}/events", h.handleEvents)
@@ -43,6 +47,10 @@ func (h *Host) handleStart(w http.ResponseWriter, req *http.Request) {
 		h.writeError(w, http.StatusBadRequest, wire.CodeInvalidRequest, msg)
 		return
 	}
+	if start.ConversationID != "" && h.opts.Runtime == nil {
+		h.writeError(w, http.StatusBadRequest, wire.CodeInvalidRequest, "this host keeps no conversations; conversation_id needs a durable host")
+		return
+	}
 	if start.Workspace != "" && !h.serves(start.Workspace) {
 		h.writeError(w, http.StatusConflict, wire.CodeWorkspaceMismatch, "the host does not serve that workspace; see GET /v1/host")
 		return
@@ -51,13 +59,13 @@ func (h *Host) handleStart(w http.ResponseWriter, req *http.Request) {
 	if start.TimeoutMS > 0 {
 		timeout = time.Duration(start.TimeoutMS) * time.Millisecond
 	}
-	sum := sha256.Sum256([]byte(start.Prompt))
+	sum := requestSum(start.ConversationID, start.Prompt)
 
 	// The run's context derives from the host, never from req.
 	ctx, cancel := context.WithTimeout(h.base, timeout)
 	r, existing, ref := h.reserve(start, sum, cancel)
 	if !existing && r != nil {
-		go h.execute(ctx, r, start.Prompt)
+		go h.execute(ctx, r, start)
 	} else {
 		cancel()
 	}
@@ -92,9 +100,19 @@ func (h *Host) handleStart(w http.ResponseWriter, req *http.Request) {
 	h.writeJSON(w, status, wire.StartResponse{Run: r.snapshot(), Duplicate: existing})
 }
 
-// decodeStart reads and validates a start request. msg is a safe reason
-// when it is invalid.
-func (h *Host) decodeStart(w http.ResponseWriter, req *http.Request) (start wire.StartRequest, msg string) {
+// requestSum identifies what a start's request ID names: the conversation
+// it continues and its prompt.
+func requestSum(conversation, prompt string) [sha256.Size]byte {
+	h := sha256.New()
+	_, _ = io.WriteString(h, conversation) // a hash never fails
+	_, _ = h.Write([]byte{0})
+	_, _ = io.WriteString(h, prompt)
+	return [sha256.Size]byte(h.Sum(nil))
+}
+
+// decodeBody reads one JSON object of a request into v, refusing unknown
+// fields and trailing data. msg is a safe reason when it is invalid.
+func decodeBody(w http.ResponseWriter, req *http.Request, v any, what string) (msg string) {
 	rc := http.NewResponseController(w)
 	// Best effort: bounds a stalled body, then restores the connection.
 	_ = rc.SetReadDeadline(time.Now().Add(bodyReadTimeout))
@@ -102,14 +120,23 @@ func (h *Host) decodeStart(w http.ResponseWriter, req *http.Request) (start wire
 
 	dec := json.NewDecoder(http.MaxBytesReader(w, req.Body, maxBody))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&start); err != nil {
+	if err := dec.Decode(v); err != nil {
 		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
-			return start, "the request body is over 1 MiB"
+			return "the request body is over 1 MiB"
 		}
-		return start, "the request body is not a valid start request"
+		return "the request body is not a valid " + what
 	}
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return start, "the request body has data after the start request"
+		return "the request body has data after the " + what
+	}
+	return ""
+}
+
+// decodeStart reads and validates a start request. msg is a safe reason
+// when it is invalid.
+func (h *Host) decodeStart(w http.ResponseWriter, req *http.Request) (start wire.StartRequest, msg string) {
+	if msg = decodeBody(w, req, &start, "start request"); msg != "" {
+		return start, msg
 	}
 	switch {
 	case !validRequestID(start.RequestID):
@@ -169,6 +196,44 @@ func (h *Host) owned(w http.ResponseWriter, req *http.Request) *run {
 		return nil
 	}
 	return r
+}
+
+// handleSteer records steering for a live run of a durable host's
+// workspace through the runtime, which delivers it before the run's next
+// model request. The message is never echoed or logged.
+func (h *Host) handleSteer(w http.ResponseWriter, req *http.Request) {
+	var body wire.SteerRequest
+	if msg := decodeBody(w, req, &body, "steer request"); msg != "" {
+		h.writeError(w, http.StatusBadRequest, wire.CodeInvalidRequest, msg)
+		return
+	}
+	switch {
+	case !validRequestID(body.RequestID):
+		h.writeError(w, http.StatusBadRequest, wire.CodeInvalidRequest, "request_id is required: at most 128 bytes of printable ASCII without spaces")
+		return
+	case strings.TrimSpace(body.Message) == "":
+		h.writeError(w, http.StatusBadRequest, wire.CodeInvalidRequest, "message is required")
+		return
+	}
+	id := req.PathValue("id")
+	// On a durable host the runtime decides whether the run takes
+	// steering, so a resend of steering already recorded is reported as
+	// such even after the run ended.
+	_, ref := h.find(req.Context(), id)
+	if ref == nil && h.opts.Runtime == nil {
+		ref = refusedInMemorySteer
+	}
+	if ref != nil {
+		h.writeError(w, ref.status, ref.code, ref.message)
+		return
+	}
+	receipt, err := h.opts.Runtime.Steer(req.Context(), id, body.Message, body.RequestID)
+	if err != nil {
+		ref = refusedSteer(err)
+		h.writeError(w, ref.status, ref.code, ref.message)
+		return
+	}
+	h.writeJSON(w, http.StatusOK, wire.SteerResponse{SteeringID: receipt.ID, Duplicate: receipt.Duplicate, State: receipt.State})
 }
 
 func (h *Host) handleCancel(w http.ResponseWriter, req *http.Request) {

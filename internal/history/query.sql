@@ -533,6 +533,9 @@ INSERT INTO project_agent_runs (request_id, work_id, recorded_at) VALUES (?, ?, 
 -- name: GetProjectAgentRun :many
 SELECT * FROM project_agent_runs WHERE request_id = ?;
 
+-- name: DeleteUnlinkedProjectAgentRun :exec
+DELETE FROM project_agent_runs WHERE request_id = ? AND run_id IS NULL;
+
 -- name: LinkProjectAgentRun :exec
 UPDATE project_agent_runs SET run_id = ? WHERE request_id = ? AND run_id IS NULL;
 

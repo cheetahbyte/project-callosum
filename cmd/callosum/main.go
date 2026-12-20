@@ -39,6 +39,7 @@ const usage = `Usage: callosum [--interactive] [LIMIT FLAGS] [--timeout 30m] [--
        callosum host attach [--socket PATH] [--after N] RUN_ID
        callosum host status [--socket PATH] [RUN_ID]
        callosum host cancel [--socket PATH] RUN_ID
+       callosum host bridge < request.json
 
 Work flags: [LIMIT FLAGS] [--retain-context] [--request-id ID]
             [--max-context-bytes N] [--timeout 30m]
@@ -187,7 +188,10 @@ nothing new. attach follows a run from any client, from the latest
 snapshot or after cursor N; a run from before a host restart is shown
 from the work history, not replayed. status shows the host, or one run,
 without following; cancel stops a run. Ending a client never stops the
-run: only cancel, the run's timeout or stopping the host does.`
+run: only cancel, the run's timeout or stopping the host does. host
+bridge is for programs: it reads one JSON request (status, list, start,
+observe, cancel or steer) on stdin and answers with JSON lines on stdout;
+see docs/specs/0016-hosted-connectivity.md.`
 
 func main() { os.Exit(start(os.Args[1:], os.Stdin, os.Stdout, os.Stderr)) }
 

@@ -380,6 +380,76 @@ func TestTakeoverAndAgentTurnWaitForActiveRun(t *testing.T) {
 	}
 }
 
+// A direct run that starts in the conversation after AgentTurn checked it
+// and recorded the turn, but before the turn is admitted, makes the turn
+// refused as ErrConversationActive: nothing is sent, the turn leaves no
+// record, and resending its ID once the run ended continues the
+// conversation.
+func TestAgentTurnRacedByADirectRunIsRefusedWithoutTrace(t *testing.T) {
+	var race func()
+	rt, _, _ := host(t, runtime.Seams{Barrier: func(name string) {
+		if name == "after-agent-record" && race != nil {
+			r := race
+			race = nil
+			r()
+		}
+	}})
+	p := createProject(t, rt)
+	ada := createAssistant(t, rt, "ada")
+	addAgent(t, rt, p.ID, ada.ID)
+	started, release := make(chan struct{}), make(chan struct{})
+	gateway := newScripted(t, func(n int, _ wire.Request) string {
+		if n == 1 { // the direct run
+			close(started)
+			<-release
+		}
+		return answer("done")
+	})
+	held := assignWork(t, rt, gateway, p.ID, ada.ID, "first pass", "a1")
+
+	finished := make(chan error, 1)
+	race = func() {
+		go func() {
+			_, err := rt.Run(deadline(t), runtime.Request{Prompt: "a direct look", Model: gateway.model(), Conversation: held.ConversationID}, nil)
+			finished <- err
+		}()
+		select { // the direct run is live before the turn is admitted
+		case <-started:
+		case err := <-finished:
+			t.Fatalf("direct run ended before it went live: %v", err)
+		}
+	}
+	turn := runtime.AgentRunOptions{ID: "t1", Model: gateway.model()}
+	_, _, err := rt.AgentTurn(deadline(t), p.ID, ada.ID, held.ConversationID, "my turn", turn)
+	if !errors.Is(err, runtime.ErrConversationActive) {
+		t.Errorf("raced agent turn = %v, want ErrConversationActive", err)
+	}
+	if race != nil {
+		t.Fatal("the direct run never started between record and admission")
+	}
+	if _, ok := errors.AsType[*runtime.RefusalError](err); ok {
+		t.Errorf("raced agent turn = %#v, want the project refusal, not the host's", err)
+	}
+	if w := agentOf(t, inspectProject(t, rt, p.ID), ada.ID).Work; len(w) != 1 || len(w[0].Runs) != 1 || w[0].Runs[0].RunID != held.RunID {
+		t.Errorf("ada's work after the refusal = %+v, want only the assignment's run", w)
+	}
+	close(release)
+	if direct := <-finished; direct != nil {
+		t.Fatal(direct)
+	}
+	if n := len(gateway.requests()); n != 2 {
+		t.Fatalf("requests = %d, want 2: nothing was sent for the refused turn", n)
+	}
+
+	r, res, err := rt.AgentTurn(deadline(t), p.ID, ada.ID, held.ConversationID, "my turn", turn)
+	if err != nil || res.Outcome != inference.OutcomeCompleted || r.ConversationID != held.ConversationID {
+		t.Fatalf("resent agent turn = %+v, %+v, %v", r, res, err)
+	}
+	if w := agentOf(t, inspectProject(t, rt, p.ID), ada.ID).Work; len(w[0].Runs) != 2 || w[0].Runs[1].RunID != r.RunID {
+		t.Fatalf("ada's work after the resend = %+v, want the assignment's run and the turn's", w)
+	}
+}
+
 // Acceptance: A project spans several workspaces.
 func TestProjectSpansWorkspacesAndEachBelongsToOne(t *testing.T) {
 	first, _, dataDir := host(t, runtime.Seams{})

@@ -169,6 +169,32 @@ func (c *Client) Cancel(ctx context.Context, runID string) (wire.Snapshot, error
 	return snap, err
 }
 
+// List returns the runs the host holds that have not ended, oldest first.
+// Pass a ctx with a deadline: none is imposed here.
+func (c *Client) List(ctx context.Context) ([]wire.Snapshot, error) {
+	var resp wire.RunsResponse
+	err := c.call(ctx, http.MethodGet, "/v1/runs", nil, &resp)
+	return resp.Runs, err
+}
+
+// Steer records steering for a live run of a durable host. Like Start it
+// never retries; resending the same request is safe and reports the
+// steering already recorded (Duplicate). Pass a ctx with a deadline: none
+// is imposed here.
+func (c *Client) Steer(ctx context.Context, runID string, req wire.SteerRequest) (wire.SteerResponse, error) {
+	var resp wire.SteerResponse
+	path, err := runPath(runID, "/steer")
+	if err != nil {
+		return resp, err
+	}
+	body, err := json.Marshal(req)
+	if err != nil {
+		return resp, fmt.Errorf("encode steer request: %w", err)
+	}
+	err = c.call(ctx, http.MethodPost, path, body, &resp)
+	return resp, err
+}
+
 func runPath(runID, suffix string) (string, error) {
 	if runID == "" {
 		return "", errors.New("empty run ID")

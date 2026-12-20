@@ -66,6 +66,52 @@ func TestLifePinnedFollowUpNeedsItsConversation(t *testing.T) {
 	}
 }
 
+// TestLifeNextTurnIsRefusedWhileTheConversationWorks: a client that only
+// continues conversations (a host) asks for the next turn; while the
+// conversation's latest run is live the message is refused before
+// anything is sent, never answered as a follow-up, and once the run ended
+// the same request continues the conversation.
+func TestLifeNextTurnIsRefusedWhileTheConversationWorks(t *testing.T) {
+	rt, _, _ := host(t, runtime.Seams{})
+	g := lifeNewGate()
+	gateway := newScripted(t, lifeStep(g))
+	run := lifeStart(t, rt, runtime.Request{Prompt: lifeHold, Model: gateway.model()}, g)
+	live := run.seen.accepted(t)
+	next := runtime.Request{Prompt: "and then", Model: gateway.model(), Conversation: live.ConversationID, NextTurn: true, RequestID: "next-1"}
+
+	sent := len(gateway.requests())
+	_, err := rt.Run(deadline(t), next, nil)
+	if refusal := lifeRefusal(t, err, runtime.RefusedConversationLive); refusal.RunID != live.RunID || refusal.Conversation != live.ConversationID {
+		t.Errorf("refusal while live = %+v, live run %+v", refusal, live)
+	}
+	if got := len(gateway.requests()); got != sent {
+		t.Errorf("requests after the refusal = %d, want %d", got, sent)
+	}
+
+	if done, doneErr := run.finish(t, g); doneErr != nil || done.Outcome != inference.OutcomeCompleted {
+		t.Fatalf("live run: %+v, %v", done, doneErr)
+	}
+	_, turn := lifeComplete(t, rt, next)
+	if turn.ConversationID != live.ConversationID || turn.SideKind != "" || turn.FollowsRunID != live.RunID {
+		t.Errorf("next turn accepted = %+v, live run %+v", turn, live)
+	}
+}
+
+func TestLifeNextTurnNeedsAConversation(t *testing.T) {
+	rt, _, _ := host(t, runtime.Seams{})
+	gateway := lifeNoGateway(t)
+	for name, req := range map[string]runtime.Request{
+		"no conversation": {Prompt: "q", Model: gateway.model(), NextTurn: true},
+		"pinned":          {Prompt: "q", Model: gateway.model(), Conversation: "c", FollowUpDuring: "run", NextTurn: true},
+	} {
+		if _, err := rt.Run(deadline(t), req, nil); err == nil {
+			t.Errorf("%s: accepted", name)
+		} else {
+			lifeInputError(t, err, "next_turn")
+		}
+	}
+}
+
 func withBudget(c inference.Config) inference.Config {
 	c.Budget.MaxRequests = 2
 	return c

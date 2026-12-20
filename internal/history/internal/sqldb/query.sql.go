@@ -634,6 +634,15 @@ func (q *Queries) DelegationByKey(ctx context.Context, arg DelegationByKeyParams
 	return items, nil
 }
 
+const deleteUnlinkedProjectAgentRun = `-- name: DeleteUnlinkedProjectAgentRun :exec
+DELETE FROM project_agent_runs WHERE request_id = ? AND run_id IS NULL
+`
+
+func (q *Queries) DeleteUnlinkedProjectAgentRun(ctx context.Context, requestID string) error {
+	_, err := q.db.ExecContext(ctx, deleteUnlinkedProjectAgentRun, requestID)
+	return err
+}
+
 const deliverNotice = `-- name: DeliverNotice :execrows
 UPDATE delegation_notices
 SET delivered_request_id = ?1, delivered_at = ?2, superseded = ?3

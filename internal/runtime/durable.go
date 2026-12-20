@@ -255,8 +255,8 @@ func followUpOfLiveRun(ctx context.Context, store *history.Store, b history.Bind
 		return d, &RefusalError{Reason: RefusedFollowUp, RunID: pinned, Err: why}
 	}
 	if err == nil && live != "" {
-		if d.noFollowUp {
-			return d, fmt.Errorf("conversation %s is working in run %s: %w", conversation, live, ErrConversationActive)
+		if d.NextTurn {
+			return d, &RefusalError{Reason: RefusedConversationLive, Conversation: conversation, RunID: live}
 		}
 		if d.Retain || d.limited || d.MCPServerFile != "" || len(d.Skills) > 0 {
 			return d, &RefusalError{Reason: RefusedFollowUpOptions, Conversation: conversation, RunID: live}

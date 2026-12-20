@@ -2,9 +2,11 @@
 // clients: HTTP/1.1 with JSON over a private Unix domain socket.
 //
 //	GET  /v1/host                                    -> HostInfo
+//	GET  /v1/runs                                    -> RunsResponse: the host's active runs
 //	POST /v1/runs                      StartRequest  -> StartResponse (201 new, 200 duplicate)
 //	GET  /v1/runs/{id}                               -> Snapshot
 //	POST /v1/runs/{id}/cancel                        -> Snapshot (idempotent)
+//	POST /v1/runs/{id}/steer           SteerRequest  -> SteerResponse (idempotent per request ID)
 //	GET  /v1/runs/{id}/events[?after=N]              -> stream of Frame, one JSON object per line
 //
 // Any other status carries an ErrorResponse. Messages are safe to show. An
@@ -55,6 +57,18 @@
 // Only top-level runs of the host's workspace are served; side questions,
 // follow-ups and delegated runs are CodeUnknownRun.
 //
+// # Conversations and steering
+//
+// On a durable host a start may continue a saved conversation of its
+// workspace (StartRequest.ConversationID) as its next agent run. While the
+// conversation's latest run is still live the start is refused with
+// CodeConversationBusy, never turned into a follow-up: steer the live run
+// instead, or start again once it ended. Steering records a message the
+// live run applies before its next model request; the run's events report
+// it (EventSteering) without its text. An in-memory host has no
+// conversations (CodeInvalidRequest) and takes no steering
+// (CodeNotSteerable).
+//
 // The contract carries no credential, endpoint or prompt back to a client.
 package wire
 
@@ -81,6 +95,36 @@ type StartRequest struct {
 	// refuses the start with CodeWorkspaceMismatch; nothing is recorded or
 	// sent.
 	Workspace string `json:"workspace,omitempty"`
+	// ConversationID, when set, continues that saved conversation of a
+	// durable host's workspace. It is part of the request a RequestID
+	// names: a resend with another conversation is CodeRequestConflict.
+	ConversationID string `json:"conversation_id,omitempty"`
+}
+
+// RunsResponse lists the runs a host holds that have not ended: active or
+// stopping, oldest first. Runs live in another process are not listed.
+type RunsResponse struct {
+	Runs []Snapshot `json:"runs"`
+}
+
+// SteerRequest steers a live run of a durable host.
+type SteerRequest struct {
+	// RequestID deduplicates a resend: the same ID with the same message
+	// reports the steering already recorded. Same rules as
+	// StartRequest.RequestID.
+	RequestID string `json:"request_id"`
+	// Message is the steering text, at most 16 KiB of UTF-8. It is never
+	// sent back.
+	Message string `json:"message"`
+}
+
+// SteerResponse reports recorded steering.
+type SteerResponse struct {
+	SteeringID string `json:"steering_id"`
+	// Duplicate is true when RequestID named steering already recorded.
+	Duplicate bool `json:"duplicate,omitempty"`
+	// State is "pending", "delivered" or "undelivered".
+	State string `json:"state"`
 }
 
 // HostInfo identifies the host serving the socket.
@@ -250,6 +294,11 @@ const (
 	// CodeWorkspaceMismatch is 409: StartRequest.Workspace is not the
 	// host's workspace.
 	CodeWorkspaceMismatch ErrorCode = "workspace_mismatch"
+	// CodeConversationBusy is 409: the conversation's latest run is live.
+	CodeConversationBusy ErrorCode = "conversation_busy"
+	// CodeNotSteerable is 409: the run takes no steering: it ended, is
+	// finishing, or runs on an in-memory host.
+	CodeNotSteerable ErrorCode = "not_steerable"
 	// CodeBusy is 429: too many active runs, or another agent run or
 	// background job is using a durable host's workspace.
 	CodeBusy         ErrorCode = "busy"

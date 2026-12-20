@@ -37,6 +37,11 @@ func hostCommand(args []string, out, errOut io.Writer) int {
 		_, _ = fmt.Fprintln(errOut, usage)
 		return 2
 	}
+	if args[0] == "bridge" {
+		// The bridge is for programs: its request arrives on stdin and every
+		// answer, including a usage error, is a JSON line on stdout.
+		return hostBridge(args[1:], os.Stdin, out)
+	}
 	flags := flag.NewFlagSet("callosum host", flag.ContinueOnError)
 	flags.SetOutput(io.Discard) // Parse errors may echo a private argument.
 	socket := flags.String("socket", "", "")
