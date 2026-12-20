@@ -1,4 +1,4 @@
-# 0035 — Project agency
+# 0036 — Project agency
 
 **Status:** Proposed · **Issue:** [#18](https://github.com/cheetahbyte/project-callosum/issues/18) · **Milestone:** [M7.1](../roadmap.md#m71--project-agency)
 

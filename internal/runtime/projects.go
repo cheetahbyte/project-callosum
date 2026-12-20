@@ -11,7 +11,7 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 )
 
-// Project agency (spec 0035). A project is an explicit identity that spans
+// Project agency (spec 0036). A project is an explicit identity that spans
 // the workspaces (checkouts) attached to it. An assistant may be associated
 // with it as a project agent: a project has none, one or several, and
 // direct work never needs one. A project agent works through ordinary

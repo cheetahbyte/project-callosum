@@ -22,7 +22,7 @@ const (
 
 // latestVersion is the schema version of a fresh store: the shared
 // sequence of spec 0034 plus 0011_assistants.sql (spec 0021) and
-// 0012_project_agency.sql (spec 0035).
+// 0012_project_agency.sql (spec 0036).
 const latestVersion = 12
 
 // savedHistory is a version 7 store's agent run: one request and two

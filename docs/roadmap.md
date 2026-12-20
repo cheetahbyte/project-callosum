@@ -26,7 +26,7 @@ A [project agent](../GLOSSARY.md) is an optional way to work with Callosum. One 
 
 A takeover changes who is responsible for the next step. It must preserve attribution and [one runtime owner per active execution](adr/0003-execution-ownership.md), never duplicate an in-flight action. Limits on concurrent work are independent of how many agents can be associated with a project.
 
-Proposed contract: [project agency](specs/0035-project-agency.md).
+Proposed contract: [project agency](specs/0036-project-agency.md).
 
 ## M3 · Agency proposals
 

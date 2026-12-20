@@ -10,7 +10,7 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/history/internal/sqldb"
 )
 
-// Errors about projects and project agents (spec 0035). Nothing was
+// Errors about projects and project agents (spec 0036). Nothing was
 // recorded when one of them is returned.
 var (
 	ErrProjectNotFound = errors.New("no project with that ID or name")

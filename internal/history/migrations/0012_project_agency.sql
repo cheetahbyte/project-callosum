@@ -1,4 +1,4 @@
--- Project agency (spec 0035): a project spans the workspaces attached to
+-- Project agency (spec 0036): a project spans the workspaces attached to
 -- it; assistants may be associated with it as project agents. Nothing here
 -- shares memory, moves earlier runs or creates an agent.
 CREATE TABLE projects (

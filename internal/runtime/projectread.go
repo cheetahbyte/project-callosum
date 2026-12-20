@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// Client read views of project agency (spec 0035), versioned with
+// Client read views of project agency (spec 0036), versioned with
 // ReadVersion like the other client read views. They hold IDs, names,
 // states and outcomes only: no prompts, answers or memory text.
 type (
