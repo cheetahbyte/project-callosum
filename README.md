@@ -80,7 +80,7 @@ Without `--ephemeral`, a run also saves a work history: model requests with repo
 ./callosum history --path README.md
 ```
 
-Programs such as the [desktop app](apps/desktop/README.md) read the same saved work as one JSON object with a `version` field: `callosum read conversations`, `read conversation ID` (full turns, newlines intact), `read run RUN_ID` or `read changes PATH`. A failure prints to stderr only and exits non-zero. See [the ADE spec](docs/specs/0022-ade.md).
+Programs such as the [desktop app](apps/desktop/README.md) read the same saved work as one JSON object with a `version` field: `callosum read conversations`, `read conversation ID` (full turns, newlines intact), `read run RUN_ID`, `read changes PATH` or `read timeline` (the runs of this directory across its conversations, newest first). A failure prints to stderr only and exits non-zero. See [the ADE spec](docs/specs/0022-ade.md).
 
 To give a second assignment its own checkout while an agent works in this one, run `callosum workspace create [--revision REV]` in a Git repository. It adds a clean, detached linked worktree at that commit in `workspaces/` of `CALLOSUM_HOME` and prints `{"version":1,"path":…,"base":…,"source":…}`. It creates no branch or commit, runs no repository hooks and leaves this checkout unchanged. Run agents in the new checkout. Callosum never removes it; use `git worktree remove PATH`. The desktop app's New Checkout button does the same and opens the new checkout. See [spec 0035](docs/specs/0035-parallel-checkouts.md).
 

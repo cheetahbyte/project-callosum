@@ -1,7 +1,7 @@
 import CallosumKit
 import SwiftUI
 
-/// The selected checkout's changes and known runs beside the conversation.
+/// The selected checkout's changes and saved runs beside the conversation.
 /// Choosing a file or run opens it in place of the conversation; Back
 /// returns to it.
 struct InspectorView: View {
@@ -35,49 +35,8 @@ struct InspectorView: View {
 /// Binds a list's selection to the detail column. Clearing the selection,
 /// such as by clicking empty space, keeps what is open.
 @MainActor
-private func detailSelection(_ model: AppModel) -> Binding<Detail?> {
+func detailSelection(_ model: AppModel) -> Binding<Detail?> {
     Binding { model.detail } set: { if let detail = $0 { model.selectDetail(detail) } }
-}
-
-private struct ActivityList: View {
-    let model: AppModel
-    @State private var entry = ""
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 6) {
-                TextField("Run ID", text: $entry)
-                    .textFieldStyle(.roundedBorder)
-                    .font(.body.monospaced())
-                    .onSubmit(open)
-                Button("Open", action: open)
-                    .disabled(entry.trimmingCharacters(in: .whitespaces).isEmpty)
-            }
-            .padding(10)
-            Divider()
-            if model.activity.isEmpty {
-                ContentUnavailableView("No Known Runs", systemImage: "clock.arrow.circlepath",
-                                       description: Text("Runs appear here after a follow-up you send, when you open a run from a conversation or file, or when you enter a run ID."))
-            } else {
-                List(selection: detailSelection(model)) {
-                    ForEach(model.activity, id: \.self) { id in
-                        Text(id)
-                            .font(.body.monospaced())
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .tag(Detail.run(id))
-                    }
-                }
-            }
-        }
-    }
-
-    private func open() {
-        let id = entry.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !id.isEmpty else { return }
-        model.openRun(id)
-        entry = ""
-    }
 }
 
 private struct ReviewList: View {

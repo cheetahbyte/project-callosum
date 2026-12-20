@@ -66,6 +66,7 @@ struct EndToEndTests {
         // The main checkout has no conversation and only its own change.
         await model.selectCheckout(main).value
         #expect(model.conversations == .loaded([]))
+        #expect(model.timeline.value?.runs.isEmpty == true, "the main checkout has no saved runs")
         guard case .loaded(.ready(let mainReview)) = model.review else {
             Issue.record("main review: \(model.review)")
             return
@@ -78,6 +79,15 @@ struct EndToEndTests {
         let listed = try #require(model.conversations.value)
         #expect(listed.map(\.id) == [p.conversation])
         #expect(listed.first?.state == "completed")
+        // Activity is the worktree's saved history, though nothing was opened this session.
+        #expect(model.activity.isEmpty)
+        let saved = try #require(model.timeline.value?.runs)
+        #expect(saved.count == 1)
+        #expect(saved.first?.conversationID == p.conversation)
+        #expect(saved.first?.status == "completed")
+        #expect(saved.first?.changes == 1)
+        #expect(saved.first?.paths == [p.changedPath])
+        #expect(saved.first?.live == false)
         guard case .loaded(.ready(let review)) = model.review else {
             Issue.record("worktree review: \(model.review)")
             return
@@ -93,6 +103,7 @@ struct EndToEndTests {
         #expect(turns.map(\.prompt) == [p.prompt])
         #expect(turns.map(\.answer) == [p.answer])
         let firstRun = try #require(turns.first?.runID)
+        #expect(saved.first?.runID == firstRun)
         #expect(model.title(of: p.conversation) == p.prompt.split(separator: "\n").first.map(String.init))
 
         // A changed file leads to the run and conversation responsible, and
@@ -132,8 +143,12 @@ struct EndToEndTests {
         #expect(followRun != firstRun)
         #expect(model.knownRuns[p.checkout]?.contains(followRun) == true)
 
-        // The reloaded conversation has the follow-up as its second turn.
+        // The reloaded conversation has the follow-up as its second turn, and
+        // the timeline lists both runs of it, newest first.
         #expect(await eventually { model.turns.value?.count == 2 })
+        #expect(await eventually { model.timeline.value?.runs.count == 2 })
+        #expect(model.timeline.value?.runs.map(\.runID) == [followRun, firstRun])
+        #expect(model.timeline.value?.runs.map(\.conversationID) == [p.conversation, p.conversation])
         let after = try #require(model.turns.value)
         #expect(after.map(\.prompt) == [p.prompt, p.followUp])
         #expect(after.last?.answer == p.followUpAnswer)
@@ -170,6 +185,8 @@ struct EndToEndTests {
         #expect(model.turns.value?.map(\.answer) == [p.startAnswer])
         #expect(model.turns.value?.map(\.runID) == [startRun])
         #expect(model.knownRuns[p.project] == [startRun])
+        #expect(await eventually { model.timeline.value?.runs.map(\.runID) == [startRun] })
+        #expect(model.timeline.value?.runs.first?.conversationID == newConversation)
         await model.openRun(startRun).value
         #expect(model.run.value?.workspace == p.project)
         #expect(model.run.value?.followsRunID == "")
@@ -178,6 +195,7 @@ struct EndToEndTests {
         // The worktree still has only its own conversation.
         await model.selectCheckout(worktree).value
         #expect(model.conversations.value?.map(\.id) == [p.conversation])
+        #expect(model.timeline.value?.runs.map(\.runID) == [followRun, firstRun], "the main checkout's run is not listed here")
 
         // A second, clean checkout of the main one is created and selected,
         // with a new conversation; its review shows no changes at the main
@@ -234,6 +252,9 @@ struct EndToEndTests {
         // assignment's run and back to that conversation with its draft.
         #expect(await eventually { model.turns.value?.count == 1 })
         let secondRun = try #require(model.turns.value?.first?.runID)
+        // Its Activity lists only the second assignment's run.
+        #expect(await eventually { model.timeline.value?.runs.map(\.runID) == [secondRun] })
+        #expect(model.timeline.value?.runs.first?.conversationID == secondConversation)
         model.draft = "unsent in the created checkout"
         await model.selectDetail(.file(p.secondPath)).value
         #expect(model.fileRuns.value?.map(\.runID) == [secondRun])
@@ -252,6 +273,7 @@ struct EndToEndTests {
         await model.newConversation().value
         #expect(model.draft == "draft in main")
         #expect(model.conversations.value?.map(\.id) == [newConversation])
+        #expect(await eventually { model.timeline.value?.runs.map(\.runID) == [startRun] }, "the created checkout's run is not listed here")
         guard case .loaded(.ready(let mainAfter)) = model.review else {
             Issue.record("main review after: \(model.review)")
             return

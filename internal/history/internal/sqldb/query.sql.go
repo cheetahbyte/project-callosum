@@ -2628,6 +2628,38 @@ func (q *Queries) RequestJobStop(ctx context.Context, arg RequestJobStopParams) 
 	return result.RowsAffected()
 }
 
+const runChangedPaths = `-- name: RunChangedPaths :many
+SELECT DISTINCT path FROM workspace_changes WHERE run_id = ? ORDER BY path LIMIT ?
+`
+
+type RunChangedPathsParams struct {
+	RunID string
+	Limit int64
+}
+
+func (q *Queries) RunChangedPaths(ctx context.Context, arg RunChangedPathsParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, runChangedPaths, arg.RunID, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var path string
+		if err := rows.Scan(&path); err != nil {
+			return nil, err
+		}
+		items = append(items, path)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const runOutcome = `-- name: RunOutcome :many
 SELECT r.conversation_id, r.outcome, rec.disposition
 FROM runs r LEFT JOIN recoveries rec ON rec.run_id = r.id
@@ -3109,6 +3141,78 @@ func (q *Queries) WorkRunRequest(ctx context.Context, clientRequestID sql.NullSt
 			return nil, err
 		}
 		items = append(items, run_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const workspaceTimeline = `-- name: WorkspaceTimeline :many
+SELECT r.id, r.conversation_id, r.started_at, r.finished_at, r.outcome, rec.disposition,
+       w.format, w.side_kind, g.mode, d.parent_run_id,
+       (SELECT count(*) FROM workspace_changes wc WHERE wc.run_id = r.id) AS change_count,
+       (SELECT count(*) FROM operations o WHERE o.run_id = r.id AND (o.effect IS NULL OR o.effect = 'unknown')) AS unknown_count
+FROM runs r
+JOIN conversations c ON c.id = r.conversation_id
+JOIN work_runs w ON w.run_id = r.id
+JOIN grants g ON g.run_id = r.id
+LEFT JOIN recoveries rec ON rec.run_id = r.id
+LEFT JOIN delegations d ON d.child_run_id = r.id
+WHERE c.workspace = ?
+ORDER BY r.started_at DESC, r.id DESC
+LIMIT ?
+`
+
+type WorkspaceTimelineParams struct {
+	Workspace string
+	Limit     int64
+}
+
+type WorkspaceTimelineRow struct {
+	ID             string
+	ConversationID string
+	StartedAt      int64
+	FinishedAt     sql.NullInt64
+	Outcome        sql.NullString
+	Disposition    sql.NullString
+	Format         int64
+	SideKind       sql.NullString
+	Mode           string
+	ParentRunID    sql.NullString
+	ChangeCount    int64
+	UnknownCount   int64
+}
+
+func (q *Queries) WorkspaceTimeline(ctx context.Context, arg WorkspaceTimelineParams) ([]WorkspaceTimelineRow, error) {
+	rows, err := q.db.QueryContext(ctx, workspaceTimeline, arg.Workspace, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []WorkspaceTimelineRow
+	for rows.Next() {
+		var i WorkspaceTimelineRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ConversationID,
+			&i.StartedAt,
+			&i.FinishedAt,
+			&i.Outcome,
+			&i.Disposition,
+			&i.Format,
+			&i.SideKind,
+			&i.Mode,
+			&i.ParentRunID,
+			&i.ChangeCount,
+			&i.UnknownCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

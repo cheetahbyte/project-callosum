@@ -296,7 +296,12 @@ extension AppModel {
         guard let run = hostedRun(id), run.hasEnded else { return }
         if let runID = run.runID { addRun(runID, checkout: run.checkout) }
         guard selectedCheckout?.path == run.checkout else { return }
-        let list = reloadConversations()
+        let conversationsLoad = reloadConversations()
+        let timelineLoad = reloadTimeline()
+        let list = Task {
+            await conversationsLoad.value
+            await timelineLoad.value
+        }
         if !run.isStart, let conversation = run.conversationID, detail == .conversation(conversation) {
             await reloadDetail().value
             await list.value

@@ -90,6 +90,11 @@ struct RootView: View {
                 HostStatusLabel(model: model)
             }
             ToolbarItemGroup(placement: .primaryAction) {
+                Button { model.assistants.isPresented = true } label: {
+                    Label("Assistants", systemImage: "person.crop.circle")
+                }
+                .help("Assistants of this checkout")
+                .disabled(model.selectedCheckout == nil)
                 Button { model.refresh() } label: {
                     Label("Refresh", systemImage: "arrow.clockwise")
                 }
@@ -107,12 +112,16 @@ struct RootView: View {
         .sheet(item: $model.confirmation) { _ in
             ConfirmFollowUpSheet(model: model)
         }
+        .sheet(isPresented: Bindable(model.assistants).isPresented) {
+            AssistantsPanel(assistants: model.assistants, checkoutName: model.selectedCheckout?.name ?? "checkout")
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
             // Let the command record cancellation instead of orphaning it.
             // Only a local run, a child of this app, is stopped: hosted runs
             // belong to their host and continue; only following them ends.
             model.stopFollowUp()
             model.detachHostedRuns()
+            model.assistants.stopTrigger()
         }
         .frame(minWidth: 760, minHeight: 520)
     }

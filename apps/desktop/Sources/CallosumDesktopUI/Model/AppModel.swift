@@ -29,6 +29,9 @@ public final class AppModel {
     public var isInspectorShown = false
     public private(set) var conversations: Loadable<[ConversationSummary]> = .idle
     public private(set) var review: Loadable<ReviewResult> = .idle
+    /// The saved runs of the selected checkout across its conversations,
+    /// read from the command's history.
+    public private(set) var timeline: Loadable<Timeline> = .idle
     /// Run IDs learned this session, newest first, by checkout path.
     public private(set) var knownRuns: [String: [String]] = [:]
 
@@ -63,10 +66,16 @@ public final class AppModel {
     /// Hosted runs the app started or found this session, in every checkout,
     /// oldest first.
     public internal(set) var hostedRuns: [HostedRun] = []
+    /// Persistent assistants of the selected checkout (see `AssistantsModel`).
+    @ObservationIgnored public private(set) lazy var assistants = AssistantsModel { [unowned self] in
+        guard let tool = callosum, let checkout = selectedCheckout else { return nil }
+        return AssistantsContext(executable: tool, checkout: checkout)
+    }
 
     @ObservationIgnored private var checkoutsTask: Task<Void, Never>?
     @ObservationIgnored private var conversationsTask: Task<Void, Never>?
     @ObservationIgnored private var reviewTask: Task<Void, Never>?
+    @ObservationIgnored private var timelineTask: Task<Void, Never>?
     @ObservationIgnored private var detailTask: Task<Void, Never>?
     @ObservationIgnored private var process: FollowUp?
     @ObservationIgnored var hostTasks: [String: Task<Void, Never>] = [:]
@@ -177,6 +186,7 @@ public final class AppModel {
         if checkout?.path != selectedCheckout?.path {
             conversations = .idle
             review = .idle
+            timeline = .idle
             returnDetail = nil
         }
         selectedCheckout = checkout
@@ -184,14 +194,17 @@ public final class AppModel {
         guard checkout != nil else {
             conversationsTask?.cancel()
             reviewTask?.cancel()
+            timelineTask?.cancel()
             return Task {}
         }
         let conversationsLoad = reloadConversations()
         let reviewLoad = reloadReview()
         let hostLoad = refreshHost()
+        let timelineLoad = reloadTimeline()
         return Task {
             await conversationsLoad.value
             await reviewLoad.value
+            await timelineLoad.value
             await detailLoad.value
             await hostLoad.value
         }
@@ -297,6 +310,21 @@ public final class AppModel {
                         isCurrent: { [weak self] in self?.selectedCheckout?.path == checkout.path },
                         apply: { [weak self] in self?.review = $0 })
         reviewTask = task
+        return task
+    }
+
+    @discardableResult
+    public func reloadTimeline() -> Task<Void, Never> {
+        timelineTask?.cancel()
+        guard let checkout = selectedCheckout, let tool = callosum else {
+            timeline = .idle
+            return Task {}
+        }
+        if timeline.value == nil { timeline = .loading }
+        let task = load({ try await Callosum(executable: tool, checkout: checkout.url).timeline() },
+                        isCurrent: { [weak self] in self?.selectedCheckout?.path == checkout.path },
+                        apply: { [weak self] in self?.timeline = $0 })
+        timelineTask = task
         return task
     }
 
@@ -603,7 +631,12 @@ public final class AppModel {
             drafts[key] = request.text
         }
         guard selectedCheckout?.path == request.checkout else { return }
-        let list = reloadConversations()
+        let conversationsLoad = reloadConversations()
+        let timelineLoad = reloadTimeline()
+        let list = Task {
+            await conversationsLoad.value
+            await timelineLoad.value
+        }
         let composer: Detail = request.conversationID.map(Detail.conversation) ?? .newConversation
         guard detail == composer else {
             await list.value

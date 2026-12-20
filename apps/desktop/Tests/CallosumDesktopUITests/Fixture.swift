@@ -60,7 +60,17 @@ struct Fixture {
             fi
             """#, #"""
             root='\#(root.path)'
+            # Records this invocation as NAME.log.* without sharing a file with
+            # concurrent invocations, which overwrite callosum.log.*.
+            record() {
+              name=$1; shift
+              pwd -P > "$root/$name.log.cwd.$$" && mv "$root/$name.log.cwd.$$" "$root/$name.log.cwd"
+              : > "$root/$name.log.argv.$$"
+              for arg in "$@"; do printf '%s\000' "$arg" >> "$root/$name.log.argv.$$"; done
+              mv "$root/$name.log.argv.$$" "$root/$name.log.argv"
+            }
             if [ "$1" = read ] && [ "$2" = conversations ] && [ $# -eq 2 ]; then
+              record conversations "$@"
               if [ -f "$root/started" ] && [ "$(pwd -P)" = "$(cat "$root/started")" ]; then
                 printf '%s\n' '{"version":1,"conversations":[{"id":"conv-new","state":"completed","updated":"2026-12-20T13:00:00Z"}]}'
                 exit 0
@@ -82,6 +92,16 @@ struct Fixture {
                 printf '%s' ',{"run_id":"run-9","prompt":"again","steering":[],"outcome":"cancelled","answer":"two"}'
               fi
               printf ']}\n'
+            elif [ "$1" = read ] && [ "$2" = timeline ] && [ $# -eq 2 ]; then
+              printf '%s' '{"version":1,"truncated":false,"runs":['
+              if [ -f "$root/started" ] && [ "$(pwd -P)" = "$(cat "$root/started")" ]; then
+                printf '%s' '{"run_id":"run-checkout","conversation_id":"conv-new","started_at":"2026-12-20T14:00:00Z","finished_at":"2026-12-20T14:00:05Z","status":"completed","live":false,"tools":true,"side_kind":"","delegated_by":"","changes":0,"unknown":0,"paths":[]},'
+              fi
+              if [ -f "$root/sent" ]; then
+                printf '%s' '{"run_id":"run-9","conversation_id":"conv-a","started_at":"2026-12-20T13:00:00Z","finished_at":"2026-12-20T13:00:05Z","status":"cancelled","live":false,"tools":true,"side_kind":"","delegated_by":"","changes":0,"unknown":0,"paths":[]},'
+              fi
+              printf '%s' '{"run_id":"run-b1","conversation_id":"conv-b","started_at":"2026-12-20T11:30:00Z","finished_at":null,"status":"interrupted","live":false,"tools":true,"side_kind":"","delegated_by":"","changes":1,"unknown":1,"paths":["a.txt"]},'
+              printf '%s\n' '{"run_id":"run-7","conversation_id":"conv-a","started_at":"2026-12-20T10:00:00Z","finished_at":"2026-12-20T10:00:02Z","status":"completed","live":false,"tools":true,"side_kind":"","delegated_by":"","changes":1,"unknown":0,"paths":["a.txt"]}]}'
             elif [ "$1" = read ] && [ "$2" = changes ] && [ "$3" = a.txt ] && [ $# -eq 3 ]; then
               cat <<'JSON'
             {"version":1,"changes":[
@@ -100,12 +120,10 @@ struct Fixture {
             }}
             JSON
             elif [ "$1" = resume ] && [ "$2" = conv-a ] && [ $# -eq 3 ]; then
-              cp "$root/callosum.log.argv" "$root/followup.log.argv"
-              pwd -P > "$root/followup.log.cwd"
+              record followup "$@"
               \#(followUp)
             elif [ "$1" = -- ] && [ $# -eq 2 ]; then
-              cp "$root/callosum.log.argv" "$root/start.log.argv"
-              pwd -P > "$root/start.log.cwd"
+              record start "$@"
               echo x >> "$root/start.count"
               \#(start)
             else

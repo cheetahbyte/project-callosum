@@ -397,11 +397,15 @@ func TestResumeCarriesALateResult(t *testing.T) {
 	rt, _, _ := host(t, runtime.Seams{})
 	g := newDelegGate()
 	gateway := delegForced(t, g)
-	g.open()
 	var seen events
-	res, err := rt.Run(deadline(t), delegForcedRequest(gateway), seen.observe)
-	if err != nil || res.Outcome != inference.OutcomeCompleted {
-		t.Fatalf("run: %+v, %v", res, err)
+	draining := newDelegSignal()
+	done := delegStart(deadline(t), rt, delegForcedRequest(gateway), delegObserver(&seen, runtime.EventDraining, draining))
+	// Hold the child until the parent has completed, so it settles during the drain.
+	delegAwait(t, draining.ch, "draining")
+	g.open()
+	o := delegResult(t, done)
+	if o.err != nil || o.res.Outcome != inference.OutcomeCompleted {
+		t.Fatalf("run: %+v, %v", o.res, o.err)
 	}
 	accepted := seen.accepted(t)
 	childRun := delegOnly(t, &seen, runtime.EventChildAccepted).RunID

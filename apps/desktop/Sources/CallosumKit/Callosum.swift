@@ -54,7 +54,7 @@ public struct Callosum: Sendable {
         return try ProcessRunner.stream(executable, arguments: ["--", text], in: checkout) { FollowUpEvent($0) }
     }
 
-    private func read<View: Decodable>(_ arguments: [String], as type: View.Type) async throws -> View {
+    func read<View: Decodable>(_ arguments: [String], as type: View.Type) async throws -> View {
         let output = try await ProcessRunner.run(executable, arguments: ["read"] + arguments, in: checkout, timeout: timeout)
         guard output.status == 0 else {
             throw CommandError.failed(status: output.status, stderr: String(output.stderrText.prefix(16 << 10)))
@@ -63,7 +63,7 @@ public struct Callosum: Sendable {
     }
 
     /// The command refuses blank arguments; refuse them before launching.
-    private static func require(_ value: String, _ name: String) throws {
+    static func require(_ value: String, _ name: String) throws {
         if value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             throw CommandError.invalidRequest("The \(name) is empty.")
         }

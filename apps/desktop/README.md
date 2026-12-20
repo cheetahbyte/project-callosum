@@ -34,7 +34,7 @@ One window: a sidebar, the conversation, and an optional inspector.
 
 - **Sidebar.** Projects, with the selected project's checkouts indented below it, then the selected checkout's conversations grouped by day (Today, Yesterday, Previous 7 Days, Previous 30 Days, Older), newest first. A conversation is listed by the first line of its first prompt once the app has read it this session, otherwise by its ID. A pencil marks an unsent draft, a spinner the running follow-up. Arrow keys move through the list.
 - **Conversation.** Your messages on the right, answers below them, the composer at the bottom. Send (Cmd-Return) opens the confirmation; while this conversation's run streams, the button becomes Stop.
-- **Inspector** (Option-Cmd-I, or the toolbar button). Review lists the checkout's changed files, Activity its known runs. Choosing a file or run opens it in place of the conversation; Back (Cmd-[, or the toolbar arrow) returns to the conversation it was opened from.
+- **Inspector** (Option-Cmd-I, or the toolbar button). Review lists the checkout's changed files, Activity its saved runs. Choosing a file or run opens it in place of the conversation; Back (Cmd-[, or the toolbar arrow) returns to the conversation it was opened from.
 
 Each conversation, and the new-conversation composer, keeps its own draft per checkout while you switch, in memory only. Shortcuts: Cmd-N new conversation, Option-Cmd-Up and Option-Cmd-Down previous and next conversation, Cmd-L focus the composer, Shift-Cmd-R review changes, Shift-Cmd-A activity, Cmd-R refresh, Cmd-O add project.
 
@@ -58,6 +58,10 @@ The app talks to the host only through `callosum host bridge`: one JSON request 
 - **Uncertain sends.** If the bridge does not confirm a start or steering message (it reports `uncertain`, times out or exits without a reply), the app shows it as unconfirmed and does not resend it. **Send Again** resends it with the same request ID, so the host never runs it twice.
 - **Refusals.** A refused start returns the text to its composer. `conversation_busy` means the conversation has an active run: the app finds it, and the composer steers it. If the host has gone, the next message runs locally, after a new confirmation; nothing falls back on its own.
 
+## Assistants
+
+The Assistants toolbar button (enabled with a selected checkout) opens a panel for the persistent assistants of the data directory ([spec 0021](../../docs/specs/0021-assistants.md)). It lists them (`callosum read assistants`; an empty list is normal, no assistant is required), creates one by name (`callosum assistant create -- NAME`), and shows one assistant's memory by scope, its responsibilities with their directory and state, and each trigger with its run and outcome (`callosum read assistant NAME`). Assign gives the selected assistant a responsibility in the selected checkout (`callosum assistant assign -- NAME "objective"`) and starts nothing. Trigger is offered only for an active responsibility assigned in the selected checkout; it opens the same kind of confirmation sheet, naming the checkout and stating that an agent with file editing and native shell runs without approval prompts, and only Run Check runs `callosum assistant trigger RESPONSIBILITY_ID` there. Progress and Stop work as for a follow-up, and the record is reloaded when the command exits. Opening the panel only reads. The command decides what is valid; the app shows its message. Memory entries are read-only here.
+
 ## New checkouts
 
 New Checkout (in the sidebar, below the selected project's checkouts) runs `callosum workspace create` in the selected checkout. It adds a clean, detached Git worktree of that checkout's commit in `workspaces/` of `CALLOSUM_HOME`. Your checkout's files, index and branches do not change, and it works while an agent is busy there. The app then lists the new checkout with the others, selects it and opens a new conversation, so a second assignment can run in parallel. Review shows only that checkout's changes. Select the other checkout to go back. A refusal (for example, a directory outside a Git repository) shows the command's message. Nothing in the app removes a checkout: run `git worktree remove PATH` when you no longer need it. See [spec 0035](../../docs/specs/0035-parallel-checkouts.md). Each checkout has its own host: a new checkout runs locally until `callosum host serve` runs in it.
@@ -68,7 +72,7 @@ The app stores only the chosen project directories and the binary paths. It logs
 
 ## End-to-end check
 
-`python3 scripts/desktop-e2e.py CALLOSUM CALLOSUM_REVIEW` (from the repository root, with built binaries) saves a real conversation in a temporary Git worktree through a loopback provider, then runs the `EndToEndTests` suite, which drives the app model headlessly: checkouts, conversation, review, changed file to run and back to the conversation with its draft, a confirmed follow-up, a new conversation started in the empty main checkout, and a second assignment in a checkout created from the main one. Plain `swift test` skips that suite. No window opens.
+`python3 scripts/desktop-e2e.py CALLOSUM CALLOSUM_REVIEW` (from the repository root, with built binaries) saves a real conversation in a temporary Git worktree through a loopback provider, then runs the `EndToEndTests` suite, which drives the app model headlessly: checkouts, conversation, review, changed file to run and back to the conversation with its draft, a confirmed follow-up, a new conversation started in the empty main checkout, and a second assignment in a checkout created from the main one. It then runs `AssistantEndToEndTests`, which creates an assistant, assigns it in the worktree and triggers it there after confirmation. Plain `swift test` skips both suites. No window opens.
 
 `python3 scripts/desktop-hosted-e2e.py CALLOSUM` serves a real durable host in a temporary checkout with a loopback provider whose requests wait for the test, then runs the `HostedEndToEndTests` suite: a hosted start, stopping to follow as on quit, a resent start reported as a duplicate, a new session that finds and follows the run, a continued conversation, and an explicit stop. It checks that the provider saw exactly one request per run.
 
@@ -78,8 +82,8 @@ The app stores only the chosen project directories and the binary paths. It logs
 
 - Follow-up progress (run ID, state, notices) is read from the command's stderr lines while it streams. Saved work is read as typed JSON.
 
-- Activity is not a complete list of runs.
-- Conversation titles come only from conversations opened this session: `read conversations` has no title. It shows runs from follow-ups, changed-file lookups, runs opened from conversation turns, and IDs you enter.
+- Activity lists the checkout's saved runs across all its conversations, newest first, up to 200, read from the command's history. A run still working is marked live, and one with no recorded outcome is shown as unfinished, not as failed. You can still enter a run ID.
+- Conversation titles come only from conversations opened this session: `read conversations` has no title.
 - `callosum-review` is delivered separately (`cmd/callosum-review`). Without it, Review explains what is missing and the rest of the app still works.
 - Hosted work needs a `callosum` with `host bridge`. An older command refuses it and the app works locally. A host started after a checkout was selected is noticed on Refresh or a click on the label.
 - Activity lists a hosted run once it ends; while it runs it shows in its conversation.

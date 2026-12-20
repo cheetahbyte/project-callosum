@@ -474,3 +474,21 @@ SELECT * FROM assistant_work WHERE assistant_id = ? ORDER BY triggered_at, id;
 SELECT r.conversation_id, r.outcome, rec.disposition
 FROM runs r LEFT JOIN recoveries rec ON rec.run_id = r.id
 WHERE r.id = ?;
+
+-- name: WorkspaceTimeline :many
+SELECT r.id, r.conversation_id, r.started_at, r.finished_at, r.outcome, rec.disposition,
+       w.format, w.side_kind, g.mode, d.parent_run_id,
+       (SELECT count(*) FROM workspace_changes wc WHERE wc.run_id = r.id) AS change_count,
+       (SELECT count(*) FROM operations o WHERE o.run_id = r.id AND (o.effect IS NULL OR o.effect = 'unknown')) AS unknown_count
+FROM runs r
+JOIN conversations c ON c.id = r.conversation_id
+JOIN work_runs w ON w.run_id = r.id
+JOIN grants g ON g.run_id = r.id
+LEFT JOIN recoveries rec ON rec.run_id = r.id
+LEFT JOIN delegations d ON d.child_run_id = r.id
+WHERE c.workspace = ?
+ORDER BY r.started_at DESC, r.id DESC
+LIMIT ?;
+
+-- name: RunChangedPaths :many
+SELECT DISTINCT path FROM workspace_changes WHERE run_id = ? ORDER BY path LIMIT ?;

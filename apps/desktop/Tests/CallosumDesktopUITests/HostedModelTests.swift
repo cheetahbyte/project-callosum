@@ -129,6 +129,8 @@ private func send(_ model: AppModel, _ text: String) -> Task<Void, Never>? {
         #expect(model.detail == .conversation("conv-new"))
         #expect(model.draft == "typed meanwhile")
         #expect(model.activity == ["run-checkout"])
+        // Activity lists the ended run from the command's history.
+        #expect(model.timeline.value?.runs.first?.runID == "run-checkout")
         let start = try #require(harness.requests("start").first)
         #expect(start["prompt"] == AnyHashable("build it"))
         #expect(start["conversation_id"] == nil)
