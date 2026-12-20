@@ -27,7 +27,7 @@ func (p *inProcess) Send(ctx context.Context, turn terminal.Turn, observe func(t
 	if p.missing != "" {
 		return terminal.Result{}, fmt.Errorf("set %s before running inference", p.missing)
 	}
-	req := runtime.Request{Prompt: turn.Prompt, Model: p.model, Conversation: turn.Conversation, FollowUpDuring: turn.FollowUpRun}
+	req := runtime.Request{Prompt: turn.Prompt, Model: p.model, Conversation: turn.Conversation, FollowUpDuring: turn.FollowUpRun, HandoffOf: turn.HandoffOf}
 	timeout := defaultTimeout
 	if turn.FollowUpRun == "" { // a follow-up takes no limits
 		req.Model.Budget = inference.Budget{MaxRequests: turn.Budget.MaxRequests, MaxCalls: turn.Budget.MaxCalls}
@@ -66,6 +66,9 @@ func (p *inProcess) Inspect(ctx context.Context, workspace string, what terminal
 	rt := runtimeIn(p.dataDir, workspace)
 	var err error
 	switch {
+	case what.Context:
+		// contextView reports its own failures on diag.
+		_ = contextView(rt, what.Conversation, inference.MaxContextBytes, out, diag)
 	case what.Run != "" || what.Path != "":
 		err = writeWork(ctx, rt, what.Run, what.Path, out, diag)
 	case what.Conversation != "":
