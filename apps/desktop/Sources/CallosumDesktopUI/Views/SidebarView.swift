@@ -48,7 +48,10 @@ struct SidebarView: View {
                         .contextMenu {
                             Button("Remove Project") { model.removeProject(path) }
                         }
-                    if path == model.selectedProject { checkouts }
+                    if path == model.selectedProject {
+                        checkouts
+                        newCheckoutSlot
+                    }
                 }
             }
             if model.selectedCheckout != nil { recents }
@@ -88,6 +91,14 @@ struct SidebarView: View {
                     .selectionDisabled(!checkout.isUsable)
             }
         }
+    }
+
+    /// Reserved for the New Checkout action, directly below the selected
+    /// project's checkouts. Empty until the worktree change binds it here
+    /// (integration: `NewWorkspaceButton(model: model)`, indented like a
+    /// checkout row with `.padding(.leading, 18)` and `.selectionDisabled()`).
+    @ViewBuilder private var newCheckoutSlot: some View {
+        EmptyView()
     }
 
     @ViewBuilder private var recents: some View {
@@ -162,6 +173,8 @@ struct SidebarView: View {
             .accessibilityLabel("Remove Project")
             .help("Remove the selected project from the list")
             .disabled(model.selectedProject == nil)
+            // Integration point for the worktree change's bottom-bar
+            // NewWorkspaceButton(model: model), after minus.
             Spacer()
             SettingsLink {
                 Image(systemName: "gearshape").frame(width: 24, height: 24)
