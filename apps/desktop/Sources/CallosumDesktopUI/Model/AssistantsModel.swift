@@ -1,0 +1,248 @@
+import CallosumKit
+import Foundation
+import Observation
+
+/// Where assistant commands run: the `callosum` binary and the selected
+/// checkout.
+public struct AssistantsContext: Sendable, Equatable {
+    public var executable: URL
+    public var checkout: Checkout
+
+    public init(executable: URL, checkout: Checkout) {
+        self.executable = executable
+        self.checkout = checkout
+    }
+
+    /// The same place: a refresh that only moves the checkout's HEAD does
+    /// not make an answer stale.
+    public static func == (a: Self, b: Self) -> Bool {
+        a.executable == b.executable && a.checkout.path == b.checkout.path
+    }
+}
+
+/// A trigger the user asked for and must confirm before anything is launched.
+public struct TriggerConfirmation: Identifiable, Equatable, Sendable {
+    public let id = UUID()
+    public let assistant: String
+    public let responsibilityID: String
+    public let objective: String
+    /// The exact checkout path the command will run in.
+    public let checkout: String
+}
+
+/// The assistants panel: list, create, inspect and, on explicit request,
+/// assign and trigger. Every fact comes from the `callosum` command; the
+/// model decides nothing the command decides. Nothing here runs on its own:
+/// opening the panel only reads, and work starts only after `confirmTrigger`.
+@MainActor @Observable
+public final class AssistantsModel {
+    /// Whether the panel is shown.
+    public var isPresented = false
+    public private(set) var assistants: Loadable<[Assistant]> = .idle
+    public private(set) var selected: String?
+    public private(set) var detail: Loadable<AssistantDetail> = .idle
+    public var newName = ""
+    public var objective = ""
+    /// The command's message about the last create or assign that failed.
+    public private(set) var actionError: String?
+    public private(set) var isChanging = false
+    public var confirmation: TriggerConfirmation?
+    public private(set) var session: FollowUpSession?
+
+    @ObservationIgnored private let context: @MainActor () -> AssistantsContext?
+    @ObservationIgnored private var listTask: Task<Void, Never>?
+    @ObservationIgnored private var detailTask: Task<Void, Never>?
+    @ObservationIgnored private var process: FollowUp?
+
+    /// `context` returns where commands run now, or nil when there is no
+    /// `callosum` or no selected checkout.
+    public init(context: @escaping @MainActor () -> AssistantsContext?) {
+        self.context = context
+    }
+
+    public var isTriggerRunning: Bool { session?.isRunning == true }
+
+    // MARK: Reading
+
+    /// Lists the assistants again and the selected one's detail.
+    @discardableResult
+    public func reload() -> Task<Void, Never> {
+        listTask?.cancel()
+        guard let now = context() else {
+            assistants = .idle
+            detail = .idle
+            return Task {}
+        }
+        if assistants.value == nil { assistants = .loading }
+        let task = Task {
+            let result = await Self.attempt { try await Callosum(executable: now.executable, checkout: now.checkout.url).assistants() }
+            guard !Task.isCancelled, context() == now else { return }
+            assistants = result
+            if let name = selected, result.value?.contains(where: { $0.name == name }) == false { selected = nil }
+            if selected == nil { detail = .idle }
+            if selected != nil { await reloadDetail().value }
+        }
+        listTask = task
+        return task
+    }
+
+    @discardableResult
+    public func select(_ name: String?) -> Task<Void, Never> {
+        if name != selected { detail = .idle }
+        selected = name
+        return reloadDetail()
+    }
+
+    @discardableResult
+    private func reloadDetail() -> Task<Void, Never> {
+        detailTask?.cancel()
+        guard let name = selected, let now = context() else { return Task {} }
+        if detail.value == nil { detail = .loading }
+        let task = Task {
+            let result = await Self.attempt { try await Callosum(executable: now.executable, checkout: now.checkout.url).assistant(named: name) }
+            guard !Task.isCancelled, context() == now, selected == name else { return }
+            detail = result
+        }
+        detailTask = task
+        return task
+    }
+
+    // MARK: Creating and assigning
+
+    public var canCreate: Bool { context() != nil && !isChanging && !newName.isBlank }
+
+    /// Creates the assistant named `newName`, then selects it. It records
+    /// only the name; no run starts.
+    @discardableResult
+    public func create() -> Task<Void, Never> {
+        guard canCreate, let now = context() else { return Task {} }
+        let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return change(now) { try await $0.createAssistant(named: name) } done: { [self] in
+            newName = ""
+            await select(name).value
+        }
+    }
+
+    public var canAssign: Bool { context() != nil && selected != nil && !isChanging && !objective.isBlank }
+
+    /// Gives the selected assistant a responsibility in the selected
+    /// checkout. It starts nothing: triggering is a separate request.
+    @discardableResult
+    public func assign() -> Task<Void, Never> {
+        guard canAssign, let now = context(), let name = selected else { return Task {} }
+        let text = objective
+        return change(now) { try await $0.assign(to: name, objective: text) } done: { [self] in
+            objective = ""
+            await reloadDetail().value
+        }
+    }
+
+    private func change(
+        _ now: AssistantsContext, _ work: @escaping @Sendable (Callosum) async throws -> Void,
+        done: @escaping @MainActor () async -> Void
+    ) -> Task<Void, Never> {
+        isChanging = true
+        actionError = nil
+        return Task {
+            defer { isChanging = false }
+            do {
+                try await work(Callosum(executable: now.executable, checkout: now.checkout.url))
+            } catch {
+                actionError = error.localizedDescription
+                return
+            }
+            // The record is saved whichever checkout is selected now; show it
+            // only for the one it was made in.
+            await done()
+            await reload().value
+        }
+    }
+
+    // MARK: Triggering
+
+    /// Whether `responsibility` may be triggered here: active, assigned in
+    /// the selected checkout, and nothing else running. The command decides
+    /// again and refuses otherwise.
+    public func canTrigger(_ responsibility: Responsibility) -> Bool {
+        guard let now = context(), responsibility.isActive, !isTriggerRunning else { return false }
+        return Self.sameDirectory(responsibility.workspace, now.checkout.path)
+    }
+
+    /// Opens the confirmation. Launches nothing.
+    public func requestTrigger(_ responsibility: Responsibility) {
+        guard canTrigger(responsibility), let now = context(), let name = selected else { return }
+        confirmation = TriggerConfirmation(assistant: name, responsibilityID: responsibility.id,
+                                           objective: responsibility.objective, checkout: now.checkout.path)
+    }
+
+    public func cancelTrigger() {
+        confirmation = nil
+    }
+
+    /// Launches the confirmed trigger in the checkout the sheet named. The
+    /// returned task ends after the command exits and the record is reloaded.
+    @discardableResult
+    public func confirmTrigger() -> Task<Void, Never>? {
+        guard let request = confirmation, let now = context(), now.checkout.path == request.checkout, !isTriggerRunning else {
+            confirmation = nil
+            return nil
+        }
+        confirmation = nil
+        var started = FollowUpSession(conversationID: nil, isStart: false, checkout: request.checkout, text: request.objective)
+        let running: FollowUp
+        do {
+            running = try Callosum(executable: now.executable, checkout: now.checkout.url).trigger(request.responsibilityID)
+        } catch {
+            started.launchError = error.localizedDescription
+            session = started
+            return nil
+        }
+        session = started
+        process = running
+        return Task {
+            for await event in running.events { receive(event) }
+            process = nil
+            await reload().value
+        }
+    }
+
+    /// Interrupts the running trigger; the command records cancellation.
+    public func stopTrigger() {
+        guard let process, isTriggerRunning else { return }
+        session?.stopRequested = true
+        process.stop()
+    }
+
+    public func dismissSession() {
+        if session?.isRunning == false { session = nil }
+    }
+
+    private func receive(_ event: FollowUpEvent) {
+        switch event {
+        case .answer(let chunk): session?.answer += chunk
+        case .progress(let progress):
+            session?.lines.append(.progress(progress))
+            if session?.runID == nil, let run = progress.runID { session?.runID = run }
+            if progress.kind == .accepted { session?.conversationID = progress.fields["conversation"] }
+            if progress.kind == .state, let state = progress.fields["state"] { session?.state = state }
+        case .stderr(let line): session?.lines.append(.verbatim(line))
+        case .exit(let status): session?.exitStatus = status
+        }
+    }
+
+    // MARK: Helpers
+
+    /// Whether two paths name the same directory. The command stores the
+    /// canonical path, the app may hold a symlinked one.
+    static func sameDirectory(_ a: String, _ b: String) -> Bool {
+        URL(fileURLWithPath: a).resolvingSymlinksInPath().path == URL(fileURLWithPath: b).resolvingSymlinksInPath().path
+    }
+
+    private static func attempt<Value: Sendable>(_ work: @Sendable () async throws -> Value) async -> Loadable<Value> {
+        do { return .loaded(try await work()) } catch { return .failed(error.localizedDescription) }
+    }
+}
+
+extension String {
+    fileprivate var isBlank: Bool { trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+}

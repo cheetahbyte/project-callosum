@@ -37,6 +37,8 @@ callosum assistant trigger RID                           # refused, exit 1; noth
 
 Results are `key=value` lines on stdout. Usage errors exit 2 and refusals exit 1. A trigger exits as a prompt does.
 
+`callosum read assistants` and `callosum read assistant NAME` print the same records as one JSON object with `version: 1`, for a client that is not written in Go (the runtime's `ReadAssistants` and `ReadAssistant`). The detail lists the assistant's memory, and each responsibility with its workspace, end time, memory and triggers, tombstones without text. They read the store only: they start nothing and contact no model. Reading lists responsibilities of every workspace; the command still refuses triggering one from another. [`TestClientReadAssistants`](../../internal/runtime/assistantread_test.go), [`TestReadPrintsAssistantViews`](../../cmd/callosum/read_test.go)
+
 ## Non-goals
 
 Grants, approvals or any authority beyond an ordinary agent run. Initiative, intervals or scheduling. Memory written by runs, and memory search. Hosted wire endpoints for assistants. Continuing an assistant's earlier conversation: each trigger starts a new one.
