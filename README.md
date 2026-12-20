@@ -20,7 +20,17 @@ To stream a single response, set `SOMA_URL` to your Soma endpoint (HTTPS except 
 ./callosum --ephemeral --timeout 5m 'prompt'
 ```
 
-Each invocation sends one prompt and streams one response: no tools or persisted Callosum history yet. Soma and the upstream provider may still retain data. The sections below describe the target architecture, not shipped features.
+Without `--read-only`, Callosum sends one prompt and streams one response without using tools. Neither mode persists Callosum history, but Soma and the upstream provider may retain data.
+
+To let Callosum list directory entries and read files in pages, run this from the directory you want it to inspect (adjust the path to the binary as needed):
+
+```sh
+./callosum --ephemeral --read-only 'Summarize this workspace'
+```
+
+This opt-in is scoped to the current working directory and cannot write files or run shell commands. **Never use `--read-only` in sensitive folders:** file names and contents may be sent to Soma and the configured model provider.
+
+The sections below describe the target architecture, not shipped features.
 
 [Roadmap](docs/roadmap.md) · [Specifications](docs/specs/README.md) · [Engineering guide](docs/engineering.md)
 

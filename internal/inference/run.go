@@ -25,13 +25,9 @@ func Run(ctx context.Context, cfg Config, prompt string, obs Observer) (Result, 
 	if err := validate(ctx, cfg, prompt); err != nil {
 		return Result{}, err
 	}
-	// The provider name stays fixed so that no configured name can turn the
-	// token into a "$ENV" lookup or a file read; validate rejects "$" tokens.
-	p, err := provider.New(&config.Config{}, config.ProviderConfig{
-		Name: "callosum", API: "soma", Upstream: cfg.Upstream, BaseURL: cfg.Endpoint, APIKey: cfg.Token,
-	})
+	p, err := newProvider(cfg)
 	if err != nil {
-		return Result{}, &InputError{Field: "endpoint", Message: "the Soma endpoint must be an http(s) server URL without credentials, query or fragment"}
+		return Result{}, err
 	}
 
 	r := &run{obs: obs}
@@ -50,17 +46,7 @@ func Run(ctx context.Context, cfg Config, prompt string, obs Observer) (Result, 
 	r.setState(StateRequesting)
 
 	stopWatch := context.AfterFunc(ctx, func() { r.setState(StateStopping) })
-	sctx := somaclient.WithDrainWait(ctx, func(waiting bool) {
-		if waiting {
-			r.setState(StateWaiting)
-		} else {
-			r.setState(StateRequesting)
-		}
-	})
-	msg, streamErr := p.Stream(sctx, soma.Request{
-		Model:    cfg.Model,
-		Messages: []soma.Message{{Role: soma.RoleUser, Blocks: []soma.Block{{Type: soma.BlockText, Text: prompt}}}},
-	}, r.delta)
+	msg, streamErr := r.stream(ctx, p, soma.Request{Model: cfg.Model, Messages: []soma.Message{userMessage(prompt)}})
 	stopWatch()
 
 	r.mu.Lock()
@@ -71,6 +57,36 @@ func Run(ctx context.Context, cfg Config, prompt string, obs Observer) (Result, 
 	return r.res, nil
 }
 
+// newProvider builds the Soma client. The provider name stays fixed so that no
+// configured name can turn the token into a "$ENV" lookup or a file read;
+// validate rejects "$" tokens.
+func newProvider(cfg Config) (soma.Provider, error) {
+	p, err := provider.New(&config.Config{}, config.ProviderConfig{
+		Name: "callosum", API: "soma", Upstream: cfg.Upstream, BaseURL: cfg.Endpoint, APIKey: cfg.Token,
+	})
+	if err != nil {
+		return nil, &InputError{Field: "endpoint", Message: "the Soma endpoint must be an http(s) server URL without credentials, query or fragment"}
+	}
+	return p, nil
+}
+
+func userMessage(prompt string) soma.Message {
+	return soma.Message{Role: soma.RoleUser, Blocks: []soma.Block{{Type: soma.BlockText, Text: prompt}}}
+}
+
+// stream sends one request, reporting drain waits as states and deltas as
+// events.
+func (r *run) stream(ctx context.Context, p soma.Provider, req soma.Request) (soma.Message, error) {
+	sctx := somaclient.WithDrainWait(ctx, func(waiting bool) {
+		if waiting {
+			r.setState(StateWaiting)
+		} else {
+			r.setState(StateRequesting)
+		}
+	})
+	return p.Stream(sctx, req, r.delta)
+}
+
 type run struct {
 	obs   Observer
 	start time.Time
@@ -78,8 +94,9 @@ type run struct {
 	mu       sync.Mutex
 	res      Result
 	state    State
-	streamed strings.Builder
-	closed   bool // no more events
+	streamed strings.Builder // text streamed for the current reply
+	prior    string          // text of earlier completed replies
+	closed   bool            // no more events
 }
 
 func (r *run) emit(e Event) {
@@ -126,15 +143,13 @@ func (r *run) delta(d soma.Delta) {
 // complete sets the terminal fields from the Soma reply. r.mu is held.
 func (r *run) complete(ctx context.Context, msg soma.Message, err error) {
 	streamed := r.streamed.String()
-	r.res.Text = streamed
+	r.res.Text = r.prior + streamed
 	// After cancellation nothing new becomes visible, even if Soma's settled
 	// reply holds more text than was shown.
 	if final := msg.Text(); ctx.Err() == nil && final != "" && strings.HasPrefix(final, streamed) {
-		r.res.Text, r.res.Unstreamed = final, final[len(streamed):]
+		r.res.Text, r.res.Unstreamed = r.prior+final, final[len(streamed):]
 	}
-	if u := msg.Usage; u != nil {
-		r.res.Usage = &Usage{Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite}
-	}
+	r.addUsage(msg.Usage)
 	reply := msg.Role != ""
 	if reply && msg.StopReason != soma.StopAborted {
 		r.res.FinishReason = string(msg.StopReason)
@@ -170,6 +185,24 @@ func (r *run) complete(ctx context.Context, msg soma.Message, err error) {
 		r.fail(FailProvider, 0, "the request failed for an unexpected reason")
 	}
 	r.res.Partial = r.res.Text != "" && r.res.Outcome != OutcomeCompleted
+}
+
+// addUsage counts one reply's reported usage once.
+func (r *run) addUsage(u *soma.Usage) {
+	if u == nil {
+		if r.res.Usage != nil {
+			r.res.UsagePartial = true
+		}
+		return
+	}
+	if r.res.Usage == nil {
+		r.res.UsagePartial = r.res.Requests > 1
+		r.res.Usage = &Usage{}
+	}
+	r.res.Usage.Input += u.Input
+	r.res.Usage.Output += u.Output
+	r.res.Usage.CacheRead += u.CacheRead
+	r.res.Usage.CacheWrite += u.CacheWrite
 }
 
 func (r *run) finishContext(err error) {

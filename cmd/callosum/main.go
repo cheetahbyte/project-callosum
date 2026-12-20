@@ -11,11 +11,15 @@ import (
 	"time"
 
 	"github.com/cheetahbyte/project-callosum/internal/inference"
+	"github.com/cheetahbyte/project-callosum/internal/localtools"
 )
 
-const usage = `Usage: callosum --ephemeral [--timeout 5m] [--] "prompt"
+const usage = `Usage: callosum --ephemeral [--read-only] [--timeout 5m] [--] "prompt"
 
-Stream one response without saving local history. Set SOMA_URL, SOMA_TOKEN,
+Use --read-only only in a trusted working directory: names and contents
+under it may be sent to the model. Otherwise no tools are available.
+
+Stream without saving local history. Set SOMA_URL, SOMA_TOKEN,
 SOMA_UPSTREAM and SOMA_MODEL. Use --timeout with a positive duration.`
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
@@ -24,6 +28,7 @@ func run(args []string, out, errOut io.Writer) int {
 	flags := flag.NewFlagSet("callosum", flag.ContinueOnError)
 	flags.SetOutput(io.Discard) // Parse errors may echo a private argument.
 	ephemeral := flags.Bool("ephemeral", false, "")
+	readOnly := flags.Bool("read-only", false, "")
 	timeout := flags.Duration("timeout", 5*time.Minute, "")
 	err := flags.Parse(args)
 	if len(args) == 0 || err == flag.ErrHelp {
@@ -44,10 +49,10 @@ func run(args []string, out, errOut io.Writer) int {
 	defer stop()
 	ctx, cancel := context.WithTimeout(ctx, *timeout)
 	defer cancel()
-	return stream(ctx, flags.Arg(0), out, errOut)
+	return stream(ctx, flags.Arg(0), *readOnly, out, errOut)
 }
 
-func stream(ctx context.Context, prompt string, out, errOut io.Writer) int {
+func stream(ctx context.Context, prompt string, readOnly bool, out, errOut io.Writer) int {
 	cfg := inference.Config{
 		Endpoint: os.Getenv("SOMA_URL"), Token: os.Getenv("SOMA_TOKEN"),
 		Upstream: os.Getenv("SOMA_UPSTREAM"), Model: os.Getenv("SOMA_MODEL"),
@@ -62,17 +67,39 @@ func stream(ctx context.Context, prompt string, out, errOut io.Writer) int {
 			}
 		}
 	}
-	result, err := inference.Run(ctx, cfg, prompt, func(event inference.Event) {
+	observe := func(event inference.Event) {
 		switch event.Kind {
 		case inference.EventStarted:
 			info := event.Run
 			fmt.Fprintf(errOut, "run=%s request=%s initiator=%s provider=soma upstream=%q model=%q\n", info.RunID, info.RequestID, info.Initiator, info.Upstream, info.Model)
+		case inference.EventRequest:
+			fmt.Fprintf(errOut, "request=%s number=%d\n", event.Request.RequestID, event.Request.Number)
+		case inference.EventTool:
+			tool := event.Tool
+			fmt.Fprintf(errOut, "request=%s operation=%s tool=%s phase=%s", tool.RequestID, tool.OperationID, tool.Name, tool.Phase)
+			if tool.Outcome != "" {
+				fmt.Fprintf(errOut, " outcome=%s elapsed=%s truncated=%t", tool.Outcome, tool.Elapsed, tool.Truncated)
+			}
+			fmt.Fprintln(errOut)
 		case inference.EventState:
 			fmt.Fprintf(errOut, "state=%s\n", event.State)
 		case inference.EventText:
 			emit(event.Text)
 		}
-	})
+	}
+	var result inference.Result
+	var err error
+	if readOnly {
+		workspace, openErr := localtools.Open(".")
+		if openErr != nil {
+			fmt.Fprintln(errOut, "callosum: cannot open current workspace")
+			return 1
+		}
+		defer workspace.Close()
+		result, err = inference.RunWithTools(ctx, cfg, prompt, observe, workspace.Call)
+	} else {
+		result, err = inference.Run(ctx, cfg, prompt, observe)
+	}
 	if err != nil {
 		fmt.Fprintln(errOut, "callosum:", err)
 		return 2
@@ -103,6 +130,9 @@ func report(w io.Writer, r inference.Result) {
 		usage = fmt.Sprintf("input_tokens=%d output_tokens=%d cache_read=%d cache_write=%d", u.Input, u.Output, u.CacheRead, u.CacheWrite)
 	}
 	fmt.Fprintf(w, "run=%s outcome=%s partial=%t upstream_outcome=%s elapsed=%s ttft=%s %s", r.RunID, r.Outcome, r.Partial, r.Upstream, r.Elapsed, first, usage)
+	if r.Requests > 0 {
+		fmt.Fprintf(w, " requests=%d calls=%d usage_partial=%t", r.Requests, r.ToolCalls, r.UsagePartial)
+	}
 	if r.FinishReason != "" {
 		fmt.Fprintf(w, " finish=%q", r.FinishReason)
 	}

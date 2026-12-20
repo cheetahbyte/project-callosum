@@ -1,9 +1,11 @@
 // Package inference runs one ephemeral, headless model inference through a
 // Soma gateway and reports its progress and outcome in provider-neutral terms.
 //
-// Run is the only operation:
+// Run sends one request; RunWithTools additionally offers the read-only list
+// and read tools and loops until the model answers:
 //
 //	res, err := inference.Run(ctx, cfg, prompt, observer)
+//	res, err := inference.RunWithTools(ctx, cfg, prompt, observer, call)
 //
 // err is non-nil only when the request was rejected before a run started
 // (empty prompt, incomplete or invalid configuration, no context deadline);
@@ -49,14 +51,58 @@ const (
 	// Fragments arrive in order; reasoning, tool and keepalive payloads are
 	// never sent as text.
 	EventText EventKind = "text"
+	// EventRequest is sent by RunWithTools before each logical model
+	// request, with Event.Request set. Run does not send it.
+	EventRequest EventKind = "request"
+	// EventTool is sent by RunWithTools when a tool operation starts and
+	// finishes, with Event.Tool set.
+	EventTool EventKind = "tool"
 )
 
 // Event is one progress observation.
 type Event struct {
-	Kind  EventKind
-	Run   RunInfo // EventStarted
-	State State   // EventState
-	Text  string  // EventText
+	Kind    EventKind
+	Run     RunInfo     // EventStarted
+	State   State       // EventState
+	Text    string      // EventText
+	Request RequestInfo // EventRequest
+	Tool    ToolInfo    // EventTool
+}
+
+// RequestInfo identifies one logical model request of a run.
+type RequestInfo struct {
+	RequestID string
+	Number    int // 1-based
+}
+
+// ToolPhase says whether a tool operation started or finished.
+type ToolPhase string
+
+const (
+	ToolStarted  ToolPhase = "started"
+	ToolFinished ToolPhase = "finished"
+)
+
+// ToolOutcome is the result of a finished tool operation.
+type ToolOutcome string
+
+const (
+	ToolOK        ToolOutcome = "ok"
+	ToolError     ToolOutcome = "error"     // the handler returned an error
+	ToolRejected  ToolOutcome = "rejected"  // unknown tool or invalid arguments; not dispatched
+	ToolCancelled ToolOutcome = "cancelled" // the run was cancelled while the handler ran
+)
+
+// ToolInfo is safe metadata about one tool operation. Arguments, results,
+// handler errors and model call IDs never appear in it.
+type ToolInfo struct {
+	OperationID string
+	RequestID   string // the request whose reply asked for the call
+	Name        string // "list", "read" or "unknown"
+	Phase       ToolPhase
+	Outcome     ToolOutcome   // ToolFinished only
+	Truncated   bool          // ToolFinished only: the model saw a capped result
+	Elapsed     time.Duration // ToolFinished only
 }
 
 // State is the live progress of a started run.
@@ -73,6 +119,8 @@ const (
 	// StateStopping: cancellation or the deadline was accepted; Soma was
 	// asked to abort and the run is settling (bounded).
 	StateStopping State = "stopping"
+	// StateRunningTool: a tool operation is running (RunWithTools only).
+	StateRunningTool State = "running_tool"
 )
 
 // Initiator records what started a run. M1 runs are always user-initiated.
@@ -80,7 +128,7 @@ type Initiator string
 
 const InitiatorUser Initiator = "user"
 
-// RunInfo correlates a run and its single model request.
+// RunInfo correlates a run and its first model request.
 type RunInfo struct {
 	RunID     string
 	RequestID string
@@ -136,9 +184,16 @@ type Result struct {
 	// TimeToFirstText runs from the start of the request to the first
 	// visible text fragment; nil when no fragment arrived.
 	TimeToFirstText *time.Duration
-	// Usage is the provider-reported usage; nil when none was reported
-	// (unknown, not zero).
+	// Usage is the provider-reported usage summed over requests; nil when
+	// none was reported (unknown, not zero).
 	Usage *Usage
+	// UsagePartial is true when Usage omits requests that reported none.
+	UsagePartial bool
+	// Requests is the number of model requests started (RunWithTools).
+	Requests int
+	// ToolCalls is the number of tool calls handled, dispatched or
+	// rejected (RunWithTools).
+	ToolCalls int
 	// Failure is set when Outcome is OutcomeFailed.
 	Failure *Failure
 }
@@ -177,7 +232,8 @@ const (
 	FailUnavailable     FailureCategory = "unavailable"      // Soma, gateway or upstream unavailable
 	FailTransport       FailureCategory = "transport"        // connection failed, or a broken, malformed or stalled stream
 	FailTimeout         FailureCategory = "timeout"          // the context deadline passed
-	FailToolCall        FailureCategory = "tool_call"        // the model asked for a tool, which is unsupported
+	FailToolCall        FailureCategory = "tool_call"        // an unsupported or malformed tool call
+	FailLimit           FailureCategory = "limit"            // a request or tool-call limit was reached
 	FailProvider        FailureCategory = "provider"         // any other provider failure
 )
 
@@ -199,7 +255,7 @@ func (f *Failure) Error() string {
 
 // InputError reports a request rejected before a run started. Field names
 // the offending input ("prompt", "endpoint", "token", "upstream", "model",
-// "deadline"); Message is safe to show.
+// "deadline", "tools"); Message is safe to show.
 type InputError struct {
 	Field   string
 	Message string
