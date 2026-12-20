@@ -1060,8 +1060,8 @@ func (q *Queries) InsertNotice(ctx context.Context, arg InsertNoticeParams) erro
 
 const insertOperation = `-- name: InsertOperation :exec
 INSERT INTO operations (id, run_id, seq, request_id, call_id, tool, decision, grant_id, before_sha256, before_size, started_at,
-                        position, args_sha256)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        position, args_sha256, parent_id)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertOperationParams struct {
@@ -1078,6 +1078,7 @@ type InsertOperationParams struct {
 	StartedAt    int64
 	Position     sql.NullInt64
 	ArgsSha256   sql.NullString
+	ParentID     sql.NullString
 }
 
 func (q *Queries) InsertOperation(ctx context.Context, arg InsertOperationParams) error {
@@ -1095,6 +1096,7 @@ func (q *Queries) InsertOperation(ctx context.Context, arg InsertOperationParams
 		arg.StartedAt,
 		arg.Position,
 		arg.ArgsSha256,
+		arg.ParentID,
 	)
 	return err
 }
@@ -1678,6 +1680,25 @@ func (q *Queries) NextSteeringSeq(ctx context.Context, runID string) (int64, err
 	return column_1, err
 }
 
+const openCodeOperation = `-- name: OpenCodeOperation :one
+SELECT count(*) FROM operations
+WHERE id = ? AND run_id = ? AND request_id = ? AND tool = 'code' AND decision = 'allowed'
+  AND parent_id IS NULL AND settled_at IS NULL
+`
+
+type OpenCodeOperationParams struct {
+	ID        string
+	RunID     string
+	RequestID string
+}
+
+func (q *Queries) OpenCodeOperation(ctx context.Context, arg OpenCodeOperationParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, openCodeOperation, arg.ID, arg.RunID, arg.RequestID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const openOperations = `-- name: OpenOperations :many
 SELECT id, tool FROM operations WHERE run_id = ? AND settled_at IS NULL ORDER BY seq
 `
@@ -1735,6 +1756,22 @@ func (q *Queries) OpenRequests(ctx context.Context, runID string) ([]string, err
 		return nil, err
 	}
 	return items, nil
+}
+
+const operationParent = `-- name: OperationParent :one
+SELECT parent_id FROM operations WHERE id = ? AND run_id = ?
+`
+
+type OperationParentParams struct {
+	ID    string
+	RunID string
+}
+
+func (q *Queries) OperationParent(ctx context.Context, arg OperationParentParams) (sql.NullString, error) {
+	row := q.db.QueryRowContext(ctx, operationParent, arg.ID, arg.RunID)
+	var parent_id sql.NullString
+	err := row.Scan(&parent_id)
+	return parent_id, err
 }
 
 const pathChanges = `-- name: PathChanges :many
@@ -2166,7 +2203,7 @@ func (q *Queries) UndecidedRuns(ctx context.Context) ([]UndecidedRunsRow, error)
 const unknownOperations = `-- name: UnknownOperations :many
 SELECT o.run_id, o.id, o.tool
 FROM operations o JOIN runs r ON r.id = o.run_id
-WHERE r.conversation_id = ? AND (o.effect IS NULL OR o.effect = 'unknown')
+WHERE r.conversation_id = ? AND (o.effect IS NULL OR o.effect = 'unknown') AND o.parent_id IS NULL
 ORDER BY r.seq, o.seq
 `
 

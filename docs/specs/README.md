@@ -3,6 +3,7 @@
 ## Everyday use
 
 - [Project guidance](0024-project-guidance.md): agent runs send the workspace's root `AGENTS.md` as untrusted guidance.
+- [Code Mode](0029-code-mode.md): every agent run offers `code`, a Starlark script over the read-only tools in a bounded interpreter process.
 
 ## M6 proposals
 

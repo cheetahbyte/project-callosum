@@ -166,7 +166,7 @@ func (r *recorder) FinishRequest(ctx context.Context, e inference.RequestEnd) er
 
 func (r *recorder) BeginOperation(ctx context.Context, o inference.OperationIntent) error {
 	intent := history.Intent{
-		ID: o.OperationID, RequestID: o.RequestID, CallID: o.CallID, Tool: o.Name, Decision: string(o.Decision),
+		ID: o.OperationID, Parent: o.Parent, RequestID: o.RequestID, CallID: o.CallID, Tool: o.Name, Decision: string(o.Decision),
 		Position: o.Position, ArgsSHA256: o.ArgsSHA256,
 	}
 	if o.Decision == inference.DecisionAllowed && o.Path != "" && r.ws != nil {

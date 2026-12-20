@@ -173,7 +173,7 @@ Allow concurrent readers but only one Callosum-controlled writer per mutable wor
 
 Capabilities can come from computers, the runtime or external services. Agents can discover them on demand; discovery connects nothing. Choosing which computers and services to connect is explicit user configuration. Browser automation, screenshots, accessibility trees and graphical application control are first-class computer capabilities where available.
 
-Code Mode is a priority: let models compose available operations in a small program and filter results before returning them to model context. Keep ordinary tools available. Language and isolation choices remain open.
+Code Mode is a priority: let models compose available operations in a small program and filter results before returning them to model context. Keep ordinary tools available. Every agent run offers it, with no setting to turn it off: a [Starlark script](docs/specs/0029-code-mode.md) calls the read-only workspace tools from an interpreter process of its own with fixed limits on steps, computing time, memory, output and nested calls. The permanent language choice remains open.
 
 ## Work and communication
 

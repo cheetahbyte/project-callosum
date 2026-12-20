@@ -4,6 +4,7 @@ go 1.27.0
 
 require (
 	github.com/cheetahbyte/soma v0.1.4-0.20261213083854-d96eef20e169
+	go.starlark.net v0.0.0-20261021141710-4f4267fb140d
 	golang.org/x/sys v0.49.0
 	modernc.org/sqlite v1.64.0
 )

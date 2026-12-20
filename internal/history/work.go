@@ -110,12 +110,16 @@ type Digest struct {
 // Intent records a tool operation before its handler runs.
 type Intent struct {
 	ID, RequestID string
-	CallID        string // the model's call ID
-	Tool          string
-	Decision      string  // allowed or rejected (invalid arguments)
-	Before        *Digest // expected content before a write, when known
-	Position      int     // the call's position in its reply
-	ArgsSHA256    string  // lowercase hex SHA-256 of the raw arguments, or empty
+	// Parent is set for a call a code script made: the ID of the open,
+	// allowed code operation of the same request it runs under. CallID is
+	// then generated and Position counts the script's calls.
+	Parent     string
+	CallID     string // the model's call ID
+	Tool       string
+	Decision   string  // allowed or rejected (invalid arguments)
+	Before     *Digest // expected content before a write, when known
+	Position   int     // the call's position in its reply
+	ArgsSHA256 string  // lowercase hex SHA-256 of the raw arguments, or empty
 }
 
 // Change is a confirmed workspace change. Path is workspace-relative and
@@ -163,6 +167,8 @@ type RequestRecord struct {
 // Outcome are read as stored: legacy runs may hold "denied".
 type OperationRecord struct {
 	ID, RequestID, CallID, Tool, Decision string
+	// Parent is the code operation a call made by its script ran under.
+	Parent string
 	// LegacyGrantID is the legacy grant the operation was decided under,
 	// for a run recorded before ADR 0011; empty for later runs.
 	LegacyGrantID                string
@@ -433,7 +439,7 @@ func (p *Pending) BeginOperation(ctx context.Context, op Intent) error {
 		return fmt.Errorf("history: invalid operation: %w", ErrInvalid)
 	case op.Before != nil && !op.Before.valid():
 		return fmt.Errorf("history: invalid digest: %w", ErrInvalid)
-	case op.Position < 0, op.ArgsSHA256 != "" && !(Digest{SHA256: op.ArgsSHA256}).valid():
+	case op.Position < 0, op.ArgsSHA256 != "" && !(Digest{SHA256: op.ArgsSHA256}).valid(), op.Parent != "" && !isID(op.Parent):
 		return fmt.Errorf("history: invalid operation: %w", ErrInvalid)
 	}
 	return p.write(ctx, "record operation", func(q *sqldb.Queries, now int64) error {
@@ -451,6 +457,15 @@ func (p *Pending) BeginOperation(ctx context.Context, op Intent) error {
 		if n != 1 {
 			return fmt.Errorf("history: no request with that ID in this run: %w", ErrInvalid)
 		}
+		if op.Parent != "" {
+			n, err = q.OpenCodeOperation(ctx, sqldb.OpenCodeOperationParams{ID: op.Parent, RunID: p.RunID, RequestID: op.RequestID})
+			if err != nil {
+				return err
+			}
+			if n != 1 {
+				return fmt.Errorf("history: no open code operation with that ID in this request: %w", ErrInvalid)
+			}
+		}
 		seq, err := q.NextRecordSeq(ctx, p.RunID)
 		if err != nil {
 			return err
@@ -460,6 +475,7 @@ func (p *Pending) BeginOperation(ctx context.Context, op Intent) error {
 			ID: op.ID, RunID: p.RunID, Seq: seq, RequestID: op.RequestID, CallID: op.CallID, Tool: op.Tool,
 			Decision: op.Decision, GrantID: p.storageRow, BeforeSha256: sha, BeforeSize: size, StartedAt: now,
 			Position: sql.NullInt64{Int64: int64(op.Position), Valid: true}, ArgsSha256: nullString(op.ArgsSHA256),
+			ParentID: nullString(op.Parent),
 		})
 	})
 }
@@ -502,6 +518,10 @@ func (p *Pending) FinishOperation(ctx context.Context, id string, st Settlement)
 		}
 		if !p.retain || st.Result == nil {
 			return nil
+		}
+		// A nested result was never sent to the model: nothing to retain.
+		if parent, err := q.OperationParent(ctx, sqldb.OperationParentParams{ID: id, RunID: p.RunID}); err != nil || parent.Valid {
+			return err
 		}
 		return q.InsertContextResult(ctx, sqldb.InsertContextResultParams{
 			OperationID: id, RunID: p.RunID, Content: st.Result.Content, IsError: boolInt(st.Result.IsError),
@@ -722,7 +742,7 @@ func operationRecord(o sqldb.Operation, legacy bool) *OperationRecord {
 		code = &c
 	}
 	rec := &OperationRecord{
-		ID: o.ID, RequestID: o.RequestID, CallID: o.CallID, Tool: o.Tool, Decision: o.Decision,
+		ID: o.ID, RequestID: o.RequestID, CallID: o.CallID, Tool: o.Tool, Decision: o.Decision, Parent: o.ParentID.String,
 		StartedAt: time.Unix(0, o.StartedAt), SettledAt: timeOf(o.SettledAt),
 		Outcome: o.Outcome.String, Effect: effect, ShellStatus: o.ShellStatus.String, ExitCode: code,
 		Before: digestOf(o.BeforeSha256, o.BeforeSize),

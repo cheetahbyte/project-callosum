@@ -245,8 +245,11 @@ func readFacts(ctx context.Context, q *sqldb.Queries, runID string, retained boo
 		return nil, err
 	}
 	for _, o := range ops {
-		f.byRequest[o.RequestID] = append(f.byRequest[o.RequestID], o)
 		f.ops[o.ID] = o
+		if o.ParentID.Valid {
+			continue // a call a code script made stands for no call of a reply
+		}
+		f.byRequest[o.RequestID] = append(f.byRequest[o.RequestID], o)
 	}
 	changes, err := q.ListChanges(ctx, runID)
 	if err != nil {

@@ -126,7 +126,7 @@ func TestToolRoundTripFeedsResultsInOrder(t *testing.T) {
 	// Both requests offer exactly the agent tools, list and read with path required.
 	for i, b := range f.bodies {
 		tools := b.Request.Tools
-		if got := toolNames(f, i); !slices.Equal(got, []string{"list", "read", "find", "grep", "write", "edit", "shell"}) {
+		if got := toolNames(f, i); !slices.Equal(got, []string{"list", "read", "find", "grep", "code", "write", "edit", "shell"}) {
 			t.Fatalf("request %d tools = %v", i, got)
 		}
 		var schema struct {

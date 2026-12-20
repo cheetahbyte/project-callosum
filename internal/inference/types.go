@@ -39,6 +39,14 @@
 // can delegate also offers delegate and delegation_result, and yields
 // without model requests while its children are outstanding.
 //
+// Every agent run also offers code: a Starlark script that calls list, read,
+// find and grep through a tools module and returns only what it prints.
+// Nothing turns it off. The script runs in an interpreter process of its
+// own with bounded steps, computing time, memory and output. Each call it
+// makes is validated, reported (ToolInfo.ParentID) and recorded
+// (OperationIntent.Parent) like a call of a reply, and charged to a
+// nested-call limit of the run (Result.NestedCalls).
+//
 // Agent runs are trusted with every tool; Callosum asks for no grant or approval.
 // File tools take workspace-relative paths by contract, so a list, read,
 // find, grep, write or edit call whose path is absolute or leaves the
@@ -243,12 +251,15 @@ const (
 // handler errors and model call IDs never appear in it.
 type ToolInfo struct {
 	OperationID string
-	RequestID   string // the request whose reply asked for the call
-	Name        string // "list", "read", "find", "grep", "write", "edit", "shell", "delegate", "delegation_result" or "unknown"
-	Phase       ToolPhase
-	Outcome     ToolOutcome   // ToolFinished only
-	Truncated   bool          // ToolFinished only: the model saw a capped result, or a search a budget stopped early
-	Elapsed     time.Duration // ToolRunning and ToolFinished: time since the operation started
+	// ParentID is set for a call a code script made: the operation ID of
+	// that code call. Such calls count in Result.NestedCalls.
+	ParentID  string
+	RequestID string // the request whose reply asked for the call
+	Name      string // "list", "read", "find", "grep", "code", "write", "edit", "shell", "delegate", "delegation_result" or "unknown"
+	Phase     ToolPhase
+	Outcome   ToolOutcome   // ToolFinished only
+	Truncated bool          // ToolFinished only: the model saw a capped result, or a search a budget stopped early
+	Elapsed   time.Duration // ToolRunning and ToolFinished: time since the operation started
 	// ChangedPath is set only on a ToolFinished event with ToolOK for write
 	// or edit: the cleaned, slash-separated workspace-relative path changed.
 	ChangedPath string
@@ -356,6 +367,10 @@ type Result struct {
 	// ToolCalls is the number of tool calls handled, dispatched or
 	// rejected (agent runs).
 	ToolCalls int
+	// NestedCalls is the number of tool calls made by code scripts,
+	// dispatched or rejected. They are not part of ToolCalls and have
+	// their own limit.
+	NestedCalls int
 	// Failure is set when Outcome is OutcomeFailed.
 	Failure *Failure
 }

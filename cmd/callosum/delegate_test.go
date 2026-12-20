@@ -127,7 +127,7 @@ func acceptedChild(req wire.Request, callID string) string {
 // file tools and delegation, and none to wait, join, poll or check status.
 func wantOnlyKnownTools(t *testing.T, p *scripted) {
 	t.Helper()
-	known := []string{"list", "read", "find", "grep", "write", "edit", "shell", "delegate", "delegation_result"}
+	known := []string{"list", "read", "find", "grep", "code", "write", "edit", "shell", "delegate", "delegation_result"}
 	for _, r := range p.requests() {
 		for _, tool := range r.Tools {
 			name := strings.ToLower(tool.Name)

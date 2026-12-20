@@ -80,11 +80,16 @@ type ReplyCall struct {
 // refused. It carries no arguments, only their digest.
 type OperationIntent struct {
 	OperationID string
-	RequestID   string // the request whose reply asked for the call
-	CallID      string // the model's call ID, to pair with the transcript
-	Position    int    // the call's ReplyCall.Position in that reply
-	Name        string // the offered tool name, or "unknown"
-	Decision    Decision
+	// Parent is set for a call a code script made: the operation ID of
+	// that code call, whose intent was recorded before and which settles
+	// after. CallID is then generated, and Position counts the script's
+	// calls from 0.
+	Parent    string
+	RequestID string // the request whose reply asked for the call
+	CallID    string // the model's call ID, to pair with the transcript
+	Position  int    // the call's ReplyCall.Position in that reply
+	Name      string // the offered tool name, or "unknown"
+	Decision  Decision
 	// ArgsSHA256 is the hex SHA-256 of the raw arguments the model sent.
 	ArgsSHA256 string
 	// Path is set only for an allowed write or edit: the cleaned,
@@ -95,6 +100,7 @@ type OperationIntent struct {
 // OperationEnd is the settled state of one tool operation.
 type OperationEnd struct {
 	OperationID string
+	Parent      string // as in OperationIntent
 	Name        string
 	Decision    Decision
 	Outcome     ToolOutcome
@@ -103,7 +109,8 @@ type OperationEnd struct {
 	ExitCode    *int
 	ChangedPath string
 	// Result and IsError are exactly the tool result the model was sent,
-	// after capping; empty for a call cancelled before dispatch. A
+	// after capping; empty for a call cancelled before dispatch and for a
+	// call a code script made, whose result the model is never sent. A
 	// recorder stores them only where context retention allows.
 	Result  string
 	IsError bool

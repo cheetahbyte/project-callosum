@@ -102,8 +102,16 @@ SELECT count(*) FROM model_requests WHERE id = ? AND run_id = ?;
 
 -- name: InsertOperation :exec
 INSERT INTO operations (id, run_id, seq, request_id, call_id, tool, decision, grant_id, before_sha256, before_size, started_at,
-                        position, args_sha256)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                        position, args_sha256, parent_id)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- name: OpenCodeOperation :one
+SELECT count(*) FROM operations
+WHERE id = ? AND run_id = ? AND request_id = ? AND tool = 'code' AND decision = 'allowed'
+  AND parent_id IS NULL AND settled_at IS NULL;
+
+-- name: OperationParent :one
+SELECT parent_id FROM operations WHERE id = ? AND run_id = ?;
 
 -- name: UnsettledDecision :one
 SELECT decision FROM operations WHERE id = ? AND run_id = ? AND settled_at IS NULL;
@@ -119,7 +127,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
 -- name: UnknownOperations :many
 SELECT o.run_id, o.id, o.tool
 FROM operations o JOIN runs r ON r.id = o.run_id
-WHERE r.conversation_id = ? AND (o.effect IS NULL OR o.effect = 'unknown')
+WHERE r.conversation_id = ? AND (o.effect IS NULL OR o.effect = 'unknown') AND o.parent_id IS NULL
 ORDER BY r.seq, o.seq;
 
 -- name: FindRun :many

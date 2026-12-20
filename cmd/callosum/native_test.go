@@ -14,7 +14,7 @@ import (
 // agentTools are the tools every agent run is offered (ADR 0011); a
 // durable agent run is also offered durableTools.
 var (
-	agentTools   = []string{"list", "read", "find", "grep", "write", "edit", "shell"}
+	agentTools   = []string{"list", "read", "find", "grep", "code", "write", "edit", "shell"}
 	durableTools = append(slices.Clone(agentTools), "delegate", "delegation_result")
 )
 

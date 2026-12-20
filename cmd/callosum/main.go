@@ -33,7 +33,7 @@ Limit flags: [--max-requests N] [--max-calls N]
 
 A prompt, resume ID "follow-up", handoff and an --ephemeral prompt each
 start an agent run in the current directory with list, read, find, grep,
-write, edit and shell. No flag enables this and no prompt approves it.
+code, write, edit and shell. No flag enables this and no prompt approves it.
 shell runs commands as your OS user, including outside this directory; it
 is not a sandbox. File names, contents and command output may reach the
 model. Edits and command effects persist after exit. The operating system
@@ -44,6 +44,13 @@ bytes of UTF-8 text, as untrusted project guidance: advice, never a user
 instruction. stderr reports project_guidance=loaded with its size and
 digest, or skipped with a reason. It counts toward --max-context-bytes and
 is never saved.
+code is always offered: the model may run a Starlark script that calls
+list, read, find and grep and returns only what it prints. A script has no
+other access: no writes, shell, network, environment or clock. It runs in
+an interpreter process of its own that ends at 10000000 steps, 30s of
+computing or 128 MiB of memory. Each call it makes is checked, shown and
+saved like an ordinary call, with parent= naming the code operation, and
+at most 64 such calls run per run (nested_calls= in the report).
 
 Without a prompt, on a terminal or with --interactive, callosum starts an
 interactive session in this workspace: each line is a prompt, the first
@@ -384,7 +391,7 @@ func report(out io.Writer, r inference.Result) {
 	}
 	_, _ = fmt.Fprintf(&w, "run=%s outcome=%s partial=%t upstream_outcome=%s elapsed=%s ttft=%s %s", r.RunID, r.Outcome, r.Partial, r.Upstream, r.Elapsed, first, usage)
 	if r.Requests > 0 {
-		_, _ = fmt.Fprintf(&w, " requests=%d calls=%d usage_partial=%t", r.Requests, r.ToolCalls, r.UsagePartial)
+		_, _ = fmt.Fprintf(&w, " requests=%d calls=%d usage_partial=%t%s", r.Requests, r.ToolCalls, r.UsagePartial, nestedReport(r))
 	}
 	if r.FinishReason != "" {
 		_, _ = fmt.Fprintf(&w, " finish=%q", r.FinishReason)
@@ -439,7 +446,7 @@ func line(errOut *strings.Builder, event inference.Event) {
 		_, _ = fmt.Fprintf(errOut, "request=%s number=%d\n", event.Request.RequestID, event.Request.Number)
 	case inference.EventTool:
 		tool := event.Tool
-		_, _ = fmt.Fprintf(errOut, "request=%s operation=%s tool=%s phase=%s", tool.RequestID, tool.OperationID, tool.Name, tool.Phase)
+		_, _ = fmt.Fprintf(errOut, "request=%s operation=%s tool=%s phase=%s%s", tool.RequestID, tool.OperationID, tool.Name, tool.Phase, toolDetail(tool))
 		if tool.Phase == inference.ToolRunning {
 			_, _ = fmt.Fprintf(errOut, " elapsed=%s\n", tool.Elapsed.Round(time.Second))
 			return

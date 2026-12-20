@@ -161,7 +161,7 @@ func entryLine(e runtime.Entry) string {
 			count(r.Usage.Input), count(r.Usage.Output), count(r.Usage.CacheRead), count(r.Usage.CacheWrite))
 	case e.Operation != nil:
 		o := e.Operation
-		line := fmt.Sprintf("operation %s request=%s call=%q tool=%s decision=%s", o.ID, o.RequestID, o.CallID, o.Tool, o.Decision)
+		line := fmt.Sprintf("operation %s request=%s call=%q tool=%s decision=%s%s", o.ID, o.RequestID, o.CallID, o.Tool, o.Decision, operationDetail(o))
 		if o.LegacyGrantID != "" {
 			line += " legacy_grant=" + o.LegacyGrantID
 		}

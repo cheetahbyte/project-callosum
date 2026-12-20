@@ -49,8 +49,8 @@ func (s toolset) offers(name string) bool {
 }
 
 // field describes one tool argument. Strings may be required to be
-// non-empty; numbers are integers of at least min and, when
-// max is set, at most max; booleans are true or false.
+// non-empty or at most maxBytes long; numbers are integers of at least min
+// and, when max is set, at most max; booleans are true or false.
 type field struct {
 	name     string
 	number   bool
@@ -58,6 +58,7 @@ type field struct {
 	min, max int64
 	required bool
 	nonEmpty bool
+	maxBytes int
 	desc     string
 }
 
@@ -92,6 +93,8 @@ var toolFields = map[string][]field{
 		{name: "command", required: true, nonEmpty: true, desc: "The command line, run by /bin/sh -c."},
 		{name: "cwd", nonEmpty: true, desc: "Working directory relative to the workspace root; defaults to the root."},
 		{name: "timeout_seconds", number: true, min: 1, max: 1800, desc: "Seconds before the command is stopped; defaults to 30."}},
+	codeTool: {
+		{name: "script", required: true, nonEmpty: true, maxBytes: maxScriptBytes, desc: "The Starlark source to run."}},
 	"delegate": {
 		{name: "brief", required: true, nonEmpty: true, desc: "The complete task for the separate agent. It receives only this text, nothing of this conversation."},
 		{name: "allow_delegation", boolean: true, desc: "Whether that agent may delegate one more level itself; defaults to false."}},
@@ -121,6 +124,9 @@ func spec(name, description string) soma.ToolSpec {
 		case f.nonEmpty:
 			p["minLength"] = 1
 		}
+		if f.maxBytes > 0 {
+			p["maxLength"] = f.maxBytes
+		}
 		props[f.name] = p
 		if f.required {
 			required = append(required, f.name)
@@ -139,8 +145,22 @@ var (
 	grepSpec  = spec("grep", "Search the lines of text files in the workspace, recursively in name order, without following symlinks, entering .git, node_modules and similar directories, or reading binary or very large files. Returns path, line number and a bounded excerpt per match. Results are paged by next_offset; incomplete names a search budget that stopped it early.")
 	shellSpec = spec("shell", "Run a foreground command as the OS user with closed stdin and a clean environment. This is not a sandbox: the command can reach anything the user can, regardless of cwd. Returns status (exited, timeout, cancelled or launch_failed), exit_code when exited, bounded stdout and stderr, and whether output was truncated.")
 
-	// agentTools is what every agent run offers.
-	agentTools = toolset{specs: []soma.ToolSpec{listSpec, readSpec, findSpec, grepSpec, writeSpec, editSpec, shellSpec}, names: "list, read, find, grep, write, edit and shell"}
+	codeSpec = spec(codeTool, "Run a Starlark (Python-like) script that calls the read-only tools as functions and returns only what it prints, "+
+		"so many or large results can be filtered, counted and combined without entering this conversation. "+
+		`tools.list, tools.read, tools.find and tools.grep take the same arguments as those tools, in order or by keyword, e.g. tools.read("go.mod") or tools.grep("TODO", glob="*.go"). `+
+		`Each returns the tool's result as a dict, e.g. r["content"], r["matches"], r.get("next_offset"), or {"error": reason} when that call fails. `+
+		"Return data with print(...); json.encode and json.decode are available. "+
+		"A script can only read the workspace through those four functions: it cannot write, run commands, load modules, or reach the network, environment or clock. "+
+		"def, for, while and if work at top level; there is no recursion, import, try/except or class. "+
+		fmt.Sprintf("Calls run one at a time and each is checked and recorded like an ordinary call. A run may make %d such calls in total; a script stops after %d steps, %s of computing or %d MiB of memory, or when it tries a call beyond that, and its output is cut at %d bytes.",
+			maxNestedCalls, maxScriptSteps, maxScriptCompute, maxScriptMemory>>20, maxScriptOutput))
+
+	// nestedTools are the tools a code script may call: the read-only
+	// workspace tools, and never code itself.
+	nestedTools = toolset{specs: []soma.ToolSpec{listSpec, readSpec, findSpec, grepSpec}, names: "list, read, find and grep"}
+
+	// agentTools is what every agent run offers. Nothing turns code off.
+	agentTools = toolset{specs: []soma.ToolSpec{listSpec, readSpec, findSpec, grepSpec, codeSpec, writeSpec, editSpec, shellSpec}, names: "list, read, find, grep, code, write, edit and shell"}
 
 	delegateSpec = spec("delegate", "Start a separate agent on brief. It receives only the brief, none of this conversation. "+
 		"It is a full agent with the same tools as you, in the same workspace. "+
@@ -151,8 +171,11 @@ var (
 )
 
 // withDelegation adds delegate and delegation_result to tools.
-func withDelegation(tools toolset) toolset {
-	specs := append(append([]soma.ToolSpec(nil), tools.specs...), delegateSpec, delegationResultSpec)
+func withDelegation(tools toolset) toolset { return extend(tools, delegateSpec, delegationResultSpec) }
+
+// extend returns tools with more specs, named for the model.
+func extend(tools toolset, more ...soma.ToolSpec) toolset {
+	specs := append(append([]soma.ToolSpec(nil), tools.specs...), more...)
 	names := make([]string, len(specs))
 	for i, s := range specs {
 		names[i] = s.Name
@@ -355,6 +378,7 @@ type toolCall struct {
 	decision Decision
 	reject   string // model-visible reason a rejected call was not dispatched
 	path     string // cleaned slash path of an allowed file-tool call
+	parent   string // for a call a code script made: the code operation's ID
 }
 
 // outsideText answers a file-tool call whose path is not workspace-relative.
@@ -366,7 +390,7 @@ const outsideText = "rejected: file tools take a path relative to the workspace;
 // argument. "." stays allowed; write and edit handlers refuse it themselves.
 func (c *toolCall) decide() {
 	c.decision = DecisionAllowed
-	if _, ok := toolFields[c.name]; !ok || c.name == "shell" || isDelegation(c.name) {
+	if _, ok := toolFields[c.name]; !ok || c.name == "shell" || c.name == codeTool || isDelegation(c.name) {
 		return
 	}
 	var a struct{ Path string }
@@ -411,23 +435,30 @@ func parseBatch(msg soma.Message, tools toolset) (calls []toolCall, problem stri
 			return nil, "the model returned a tool call batch with missing, malformed or duplicate call IDs"
 		}
 		seen[b.CallID] = true
-		c := toolCall{id: b.CallID, name: b.Name, position: len(calls), offered: tools.offers(b.Name), rawArgs: b.Args, decision: DecisionRejected}
-		if c.offered {
-			var reason string
-			if c.args, reason = canonicalArgs(b.Name, b.Args); reason != "" {
-				c.reject = "invalid arguments: " + reason
-			} else {
-				c.decide()
-			}
-		} else {
-			c.reject = "unknown tool; the available tools are " + tools.names
-		}
-		calls = append(calls, c)
+		calls = append(calls, newCall(b.CallID, b.Name, len(calls), b.Args, tools))
 	}
 	if len(calls) == 0 {
 		return nil, "the model ended its reply for tool use without a tool call"
 	}
 	return calls, ""
+}
+
+// newCall validates one call against tools and decides it: a tool that is
+// not offered or arguments that are not valid, including a file-tool path
+// outside the workspace, are rejected.
+func newCall(id, name string, position int, raw json.RawMessage, tools toolset) toolCall {
+	c := toolCall{id: id, name: name, position: position, offered: tools.offers(name), rawArgs: raw, decision: DecisionRejected}
+	if !c.offered {
+		c.reject = "unknown tool; the available tools are " + tools.names
+		return c
+	}
+	var reason string
+	if c.args, reason = canonicalArgs(name, raw); reason != "" {
+		c.reject = "invalid arguments: " + reason
+		return c
+	}
+	c.decide()
+	return c
 }
 
 // validCallID reports whether a model call ID can pair a call with its
@@ -554,6 +585,9 @@ func checkValue(f field, v json.RawMessage) (json.RawMessage, string) {
 		}
 		return nil, q + " must not be empty"
 	}
+	if f.maxBytes > 0 && len(s) > f.maxBytes {
+		return nil, fmt.Sprintf("%s must be at most %d bytes", q, f.maxBytes)
+	}
 	b, _ := json.Marshal(s)
 	return b, ""
 }
@@ -649,15 +683,27 @@ const (
 	opStopped                 // work history could not be saved
 )
 
-// operate records the intent of one call, dispatches or refuses it, and
-// records how it settled. It returns the tool result for the model.
-// Delegation calls go to s.del, never to call.
+// operate performs one call of a reply and returns its tool result for the
+// model.
 func (r *run) operate(ctx context.Context, s runInput, reqID string, c toolCall, call toolHandler) (soma.Message, opStatus) {
+	text, isErr, _, status := r.perform(ctx, s, reqID, c, call)
+	if status != opSettled {
+		return soma.Message{}, status
+	}
+	return soma.Message{Role: soma.RoleTool, CallID: c.id, ToolName: c.name, IsError: isErr, Blocks: []soma.Block{{Type: soma.BlockText, Text: text}}}, opSettled
+}
+
+// perform records the intent of one call, dispatches or refuses it, and
+// records how it settled. It returns the result text, whether it is an
+// error, and the outcome. Delegation calls go to s.del and code calls to
+// the script evaluator, never to call. A call with a parent is one a code
+// script made: it is recorded and reported under that operation.
+func (r *run) perform(ctx context.Context, s runInput, reqID string, c toolCall, call toolHandler) (string, bool, ToolOutcome, opStatus) {
 	rec := s.rec
-	info := ToolInfo{OperationID: newID(), RequestID: reqID, Name: c.toolName(), Phase: ToolStarted}
+	info := ToolInfo{OperationID: newID(), ParentID: c.parent, RequestID: reqID, Name: c.toolName(), Phase: ToolStarted}
 	if rec != nil {
 		intent := OperationIntent{
-			OperationID: info.OperationID, RequestID: reqID, CallID: c.id, Position: c.position, Name: info.Name,
+			OperationID: info.OperationID, Parent: c.parent, RequestID: reqID, CallID: c.id, Position: c.position, Name: info.Name,
 			Decision: c.decision, ArgsSHA256: argsDigest(c.rawArgs),
 		}
 		if c.decision == DecisionAllowed && isMutation(c.name) {
@@ -665,10 +711,10 @@ func (r *run) operate(ctx context.Context, s runInput, reqID string, c toolCall,
 		}
 		if err := rec.BeginOperation(context.WithoutCancel(ctx), intent); err != nil {
 			if errors.Is(err, ErrSteered) {
-				return soma.Message{}, opSteered
+				return "", false, "", opSteered
 			}
 			r.setStoreFailure(storeToolNotRun)
-			return soma.Message{}, opStopped
+			return "", false, "", opStopped
 		}
 	}
 	r.toolEvent(info)
@@ -682,6 +728,14 @@ func (r *run) operate(ctx context.Context, s runInput, reqID string, c toolCall,
 	case ctx.Err() != nil:
 		// The run stopped after the intent: nothing is dispatched.
 		text, isErr, outcome = "", false, ToolCancelled
+	case c.name == codeTool:
+		dispatched = true
+		var stopped bool
+		if text, isErr, outcome, stopped = r.runScript(ctx, s, reqID, c, &info, call); stopped {
+			// Work history could not be saved for a nested call: the code
+			// operation stays unsettled, like any call the run did not finish.
+			return "", false, "", opStopped
+		}
 	case isDelegation(c.name):
 		dispatched = true
 		text, isErr, outcome = delegationCall(ctx, s.del, DelegateCall{OperationID: info.OperationID, RequestID: reqID, CallID: c.id}, c)
@@ -700,16 +754,20 @@ func (r *run) operate(ctx context.Context, s runInput, reqID string, c toolCall,
 
 	if rec != nil {
 		end := OperationEnd{
-			OperationID: info.OperationID, Name: info.Name, Decision: c.decision, Outcome: outcome, Dispatched: dispatched,
+			OperationID: info.OperationID, Parent: c.parent, Name: info.Name, Decision: c.decision, Outcome: outcome, Dispatched: dispatched,
 			ShellStatus: info.ShellStatus, ExitCode: info.ExitCode, ChangedPath: info.ChangedPath,
 			Result: text, IsError: isErr,
 		}
+		if c.parent != "" {
+			// The model is sent what the script prints, never this result.
+			end.Result, end.IsError = "", false
+		}
 		if err := rec.FinishOperation(context.WithoutCancel(ctx), end); err != nil {
 			r.setStoreFailure(storeStopped)
-			return soma.Message{}, opStopped
+			return "", false, "", opStopped
 		}
 	}
-	return soma.Message{Role: soma.RoleTool, CallID: c.id, ToolName: c.name, IsError: isErr, Blocks: []soma.Block{{Type: soma.BlockText, Text: text}}}, opSettled
+	return text, isErr, outcome, opSettled
 }
 
 // interpretResult turns a dispatched call's handler result into the text the
@@ -830,7 +888,11 @@ func (r *run) toolEvent(info ToolInfo) {
 		return
 	}
 	if info.Phase == ToolStarted {
-		r.res.ToolCalls++
+		if info.ParentID != "" {
+			r.res.NestedCalls++
+		} else {
+			r.res.ToolCalls++
+		}
 		if r.state != StateStopping && r.state != StateRunningTool {
 			r.state = StateRunningTool
 			r.emit(Event{Kind: EventState, State: StateRunningTool})

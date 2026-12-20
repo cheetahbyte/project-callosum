@@ -1,0 +1,209 @@
+// Package codemode evaluates one Starlark script whose only way to reach
+// anything outside itself is a fixed set of host tools:
+//
+//	res, err := codemode.Run(ctx, script, tools, call, limits)
+//
+// The script sees Starlark's own built-ins, json, print and a tools module
+// with one function per offered Tool. It has no load, filesystem, network,
+// environment, clock or process access: every such effect is a tools call,
+// which the host performs and accounts for in call. Calls run one at a time
+// on the goroutine that called Run.
+//
+// The interpreter runs in a worker process of its own, never in the
+// caller's: a copy of the running executable, started with an empty
+// environment and talking only over its standard input and output. The
+// worker ends itself when its memory or computing time passes Limits, and
+// the host kills it when ctx ends, so a script cannot exhaust or stall the
+// process that owns the run, even inside a single built-in operation. Any
+// executable that links this package serves as that worker: its init takes
+// over the process when the worker variable is set, before main runs.
+//
+// The worker is a resource boundary, not an OS sandbox: it holds no
+// capability to drop, because the interpreter gives a script none.
+package codemode
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"time"
+)
+
+// Reasons a script was stopped at one of its Limits.
+var (
+	// ErrSteps reports a script stopped at Limits.Steps.
+	ErrSteps = errors.New("the script was stopped: it ran more steps than allowed")
+	// ErrMemory reports a script stopped at Limits.MemoryBytes.
+	ErrMemory = errors.New("the script was stopped: it used more memory than allowed")
+	// ErrTime reports a script stopped at Limits.Compute.
+	ErrTime = errors.New("the script was stopped: it computed for longer than allowed")
+	// ErrWorker reports an interpreter that could not be started or ended
+	// without a result. The script may have made some of its calls.
+	ErrWorker = errors.New("the script interpreter is unavailable or stopped unexpectedly")
+)
+
+// Tool is one host tool offered to the script as tools.Name. Params names
+// its arguments in positional order; any argument may also be passed by
+// keyword.
+type Tool struct {
+	Name   string   `json:"name"`
+	Params []string `json:"params"`
+}
+
+// Call performs one nested tool call with args, a JSON object of the
+// arguments the script passed: strings, integers and booleans, in Params
+// order then keyword order, omitting None. It returns the tool's result,
+// which the script receives decoded when it is JSON and as a string
+// otherwise. failed reports a call that did not succeed: the script then
+// receives {"error": result} and continues. A non-nil error ends the script
+// with that error.
+type Call func(ctx context.Context, name string, args json.RawMessage) (result string, failed bool, err error)
+
+// Limits bounds one script. Every field must be positive.
+type Limits struct {
+	Steps       uint64 // Starlark computation steps
+	OutputBytes int    // bytes of printed output kept
+	// MemoryBytes bounds the memory of the interpreter process, its own
+	// baseline of a few megabytes included.
+	MemoryBytes int64
+	// Compute bounds the time the script spends computing; time spent
+	// waiting for a Call is not counted, and is bounded by ctx.
+	Compute time.Duration
+}
+
+// Result is what a script printed.
+type Result struct {
+	// Output is the printed text, one line per print, cut at
+	// Limits.OutputBytes on a rune boundary.
+	Output string
+	// Truncated reports that the script printed more than Output holds.
+	Truncated bool
+}
+
+// maxArgsBytes bounds the encoded arguments of one nested call.
+const maxArgsBytes = 64 << 10
+
+// Run evaluates script until it ends, fails, exceeds limits or ctx ends.
+// The script is parsed and its names resolved first: a script that is not
+// valid, or names something it was not given, makes no call. Result holds
+// what was printed until then, whatever the error: a host error from call
+// as returned, ctx's error after cancellation, ErrSteps, ErrMemory,
+// ErrTime, ErrWorker, or the script's own failure with its position.
+func Run(ctx context.Context, script string, tools []Tool, call Call, limits Limits) (Result, error) {
+	if err := ctx.Err(); err != nil {
+		return Result{}, err
+	}
+	w, err := startWorker(ctx)
+	if err != nil {
+		return Result{}, ErrWorker
+	}
+	defer w.stop()
+	var res Result
+	if err := writeFrame(w.in, frame{Type: frameRun, Script: script, Tools: tools, Limits: &limits}); err != nil {
+		return res, w.ended(ctx)
+	}
+	for {
+		f, err := readFrame(w.out)
+		if err != nil {
+			return res, w.ended(ctx)
+		}
+		switch f.Type {
+		case framePrint:
+			res.Output += f.Text
+			res.Truncated = res.Truncated || f.Truncated
+			if len(res.Output) > limits.OutputBytes {
+				return res, ErrWorker // the worker caps its output; more is a broken worker
+			}
+		case frameCall:
+			answer := frame{Type: frameResult}
+			var hostErr error
+			if answer.Text, answer.Failed, hostErr = call(ctx, f.Name, f.Args); hostErr != nil {
+				return res, hostErr
+			}
+			if len(answer.Text) > maxFrameBytes/2 {
+				answer.Text, answer.Failed = "the result is too large for a script", true
+			}
+			if err := writeFrame(w.in, answer); err != nil {
+				return res, w.ended(ctx)
+			}
+		case frameDone:
+			switch {
+			case f.Steps:
+				return res, ErrSteps
+			case f.Text != "":
+				return res, errors.New(f.Text)
+			}
+			return res, nil
+		default:
+			return res, ErrWorker
+		}
+	}
+}
+
+// worker is the interpreter process of one Run.
+type worker struct {
+	cmd *exec.Cmd
+	in  *os.File // the worker's standard input
+	out *os.File // the worker's standard output
+}
+
+// startWorker starts this executable as an interpreter that ctx kills.
+func startWorker(ctx context.Context) (*worker, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	inR, inW, err := os.Pipe()
+	if err != nil {
+		return nil, err
+	}
+	outR, outW, err := os.Pipe()
+	if err != nil {
+		_, _ = inR.Close(), inW.Close()
+		return nil, err
+	}
+	cmd := exec.CommandContext(ctx, exe) //nolint:gosec // the running executable itself, with no arguments
+	cmd.Args = []string{workerName}
+	cmd.Env = []string{workerEnv + "=" + workerToken}
+	cmd.Stdin, cmd.Stdout = inR, outW
+	err = cmd.Start()
+	_, _ = inR.Close(), outW.Close() // the worker holds its own copies
+	if err != nil {
+		_, _ = inW.Close(), outR.Close()
+		return nil, err
+	}
+	return &worker{cmd: cmd, in: inW, out: outR}, nil
+}
+
+// reaped, when set by a test, sees every worker after it ended.
+var reaped func(*os.ProcessState)
+
+// stop kills the worker, if it still runs, and reaps it.
+func (w *worker) stop() {
+	_ = w.cmd.Process.Kill()
+	_ = w.cmd.Wait()
+	if reaped != nil {
+		reaped(w.cmd.ProcessState)
+	}
+	_, _ = w.in.Close(), w.out.Close()
+}
+
+// ended explains why the worker went away without a result: ctx ended, it
+// stopped itself at a limit, or it broke.
+func (w *worker) ended(ctx context.Context) error {
+	err := w.cmd.Wait()
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
+		switch exit.ExitCode() {
+		case exitMemory:
+			return ErrMemory
+		case exitTime:
+			return ErrTime
+		}
+	}
+	return ErrWorker
+}

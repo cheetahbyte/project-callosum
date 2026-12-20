@@ -23,6 +23,7 @@ type fakeStore struct {
 	log     []string
 	counts  map[string]int
 	failAt  string
+	steerAt string // this step records nothing and reports pending steering
 	hooks   map[string]func()
 	starts  []RequestStart
 	reqEnds []RequestEnd
@@ -46,6 +47,12 @@ func (s *fakeStore) step(ctx context.Context, kind, entry string, keep func()) e
 		s.cancelledCtx = true
 	}
 	hook, fail := s.hooks[key], s.failAt == key
+	if s.steerAt == key {
+		s.log = s.log[:len(s.log)-1]
+		s.intents = s.intents[:len(s.intents)-1]
+		s.mu.Unlock()
+		return fmt.Errorf("fake: %w", ErrSteered)
+	}
 	s.mu.Unlock()
 	if hook != nil {
 		hook()
@@ -74,6 +81,9 @@ func (s *fakeStore) FinishRequest(ctx context.Context, r RequestEnd) error {
 
 func (s *fakeStore) BeginOperation(ctx context.Context, o OperationIntent) error {
 	entry := fmt.Sprintf("begin-op %s %s %s path=%s", o.CallID, o.Name, o.Decision, o.Path)
+	if o.Parent != "" { // a nested call's ID is generated
+		entry = fmt.Sprintf("begin-op nested %d %s %s", o.Position, o.Name, o.Decision)
+	}
 	return s.step(ctx, "begin-op", entry, func() { s.intents = append(s.intents, o) })
 }
 
@@ -221,7 +231,7 @@ func TestDurableRunSendsPriorTurnsFirst(t *testing.T) {
 	if got := sentMessages(f.bodies[1])[:5]; !slices.Equal(got, want) {
 		t.Fatalf("follow-up starts with %+v", got)
 	}
-	if got := toolNames(f, 0); !slices.Equal(got, []string{"list", "read", "find", "grep", "write", "edit", "shell"}) {
+	if got := toolNames(f, 0); !slices.Equal(got, []string{"list", "read", "find", "grep", "code", "write", "edit", "shell"}) {
 		t.Fatalf("agent run offered %v", got)
 	}
 }

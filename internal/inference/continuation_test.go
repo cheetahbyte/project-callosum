@@ -160,7 +160,7 @@ func TestDurableRecordsRepliesPositionsDigestsAndSentResults(t *testing.T) {
 	if r := s.opEnds[0]; len(r.Result) != maxResultBytes || !strings.HasSuffix(r.Result, "bytes]") || r.IsError {
 		t.Fatalf("capped result: %d bytes, error %v", len(r.Result), r.IsError)
 	}
-	if r := s.opEnds[1]; r.Result != "unknown tool; the available tools are list, read, find, grep, write, edit and shell" || !r.IsError {
+	if r := s.opEnds[1]; r.Result != "unknown tool; the available tools are list, read, find, grep, code, write, edit and shell" || !r.IsError {
 		t.Fatalf("rejected result = %+v", r)
 	}
 	if r := s.opEnds[2]; r.Result != wantOutside || !r.IsError {
