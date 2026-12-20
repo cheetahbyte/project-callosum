@@ -122,6 +122,9 @@ type Turn struct {
 	Snapshot string
 	// Steering lists the run's steering in acceptance order, with text.
 	Steering []Steering
+	// Notices lists the recorded notices of the run's delegated children,
+	// with text, in record order.
+	Notices []TurnNotice
 }
 
 // Options are the per-run choices of Begin.

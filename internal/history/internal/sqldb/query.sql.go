@@ -224,6 +224,59 @@ func (q *Queries) CloseAcceptance(ctx context.Context, arg CloseAcceptanceParams
 	return err
 }
 
+const conversationNotices = `-- name: ConversationNotices :many
+SELECT n.child_run_id, n.parent_run_id, d.call_id, d.objective_rev, n.outcome, n.summary,
+       n.delivered_request_id, n.superseded
+FROM delegation_notices n
+JOIN delegations d ON d.child_run_id = n.child_run_id
+JOIN runs pr ON pr.id = n.parent_run_id
+WHERE pr.conversation_id = ?
+ORDER BY pr.seq, n.recorded_at, n.child_run_id
+`
+
+type ConversationNoticesRow struct {
+	ChildRunID         string
+	ParentRunID        string
+	CallID             string
+	ObjectiveRev       int64
+	Outcome            string
+	Summary            string
+	DeliveredRequestID sql.NullString
+	Superseded         sql.NullInt64
+}
+
+func (q *Queries) ConversationNotices(ctx context.Context, conversationID string) ([]ConversationNoticesRow, error) {
+	rows, err := q.db.QueryContext(ctx, conversationNotices, conversationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ConversationNoticesRow
+	for rows.Next() {
+		var i ConversationNoticesRow
+		if err := rows.Scan(
+			&i.ChildRunID,
+			&i.ParentRunID,
+			&i.CallID,
+			&i.ObjectiveRev,
+			&i.Outcome,
+			&i.Summary,
+			&i.DeliveredRequestID,
+			&i.Superseded,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const conversationSteering = `-- name: ConversationSteering :many
 SELECT s.id, s.run_id, s.seq, s.content, s.delivered_request_id
 FROM steering s JOIN runs r ON r.id = s.run_id

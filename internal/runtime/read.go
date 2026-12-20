@@ -219,5 +219,9 @@ func (rt *Runtime) Steer(ctx context.Context, runID, message, requestID string) 
 	if requestID == "" {
 		requestID = rand.Text()
 	}
-	return store.Steer(ctx, workspace, runID, message, requestID)
+	receipt, err := store.Steer(ctx, workspace, runID, message, requestID)
+	if err == nil {
+		rt.wakeRun(runID)
+	}
+	return receipt, err
 }

@@ -346,6 +346,15 @@ SELECT n.child_run_id, d.call_id, n.outcome, n.summary, n.superseded
 FROM delegation_notices n JOIN delegations d ON d.child_run_id = n.child_run_id
 WHERE n.child_run_id = ? AND n.parent_run_id = ? AND n.delivered_request_id IS NOT NULL;
 
+-- name: ConversationNotices :many
+SELECT n.child_run_id, n.parent_run_id, d.call_id, d.objective_rev, n.outcome, n.summary,
+       n.delivered_request_id, n.superseded
+FROM delegation_notices n
+JOIN delegations d ON d.child_run_id = n.child_run_id
+JOIN runs pr ON pr.id = n.parent_run_id
+WHERE pr.conversation_id = ?
+ORDER BY pr.seq, n.recorded_at, n.child_run_id;
+
 -- name: UnsettledChildren :one
 SELECT count(*) FROM delegations d JOIN runs r ON r.id = d.child_run_id
 WHERE d.parent_run_id = ? AND r.outcome IS NULL
