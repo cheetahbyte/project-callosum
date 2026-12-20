@@ -174,10 +174,12 @@ func appendLine(path, line string) {
 }
 
 // holdWriteLock opens a second connection to the history database and
-// keeps its write transaction open.
+// keeps its write transaction open. Other runs of a delegation tree may be
+// committing when a barrier takes the lock, so it waits for their write as
+// the store's own connections do instead of failing with SQLITE_BUSY.
 func holdWriteLock() *sql.Tx {
 	path := filepath.Join(os.Getenv("CALLOSUM_HOME"), "history.db")
-	db, err := sql.Open("sqlite", "file:"+path+"?_txlock=immediate")
+	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(5000)&_txlock=immediate")
 	if err != nil {
 		panic(err)
 	}
