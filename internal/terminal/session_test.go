@@ -35,7 +35,7 @@ func TestScriptedSessionInput(t *testing.T) {
 	p.setenv(t)
 	script := "first \\\nline two\n\n   \n/bogus\nfollow-up\n/new\nfresh"
 	var out, diag strings.Builder
-	s := &Session{Transport: &CLI{Path: callosumBin}, In: strings.NewReader(script), Out: &out, Err: &diag, Workspace: "/w"}
+	s := &Session{Transport: &CLI{Path: callosumBin}, In: strings.NewReader(script), Out: &out, Err: &diag}
 	if err := s.Run(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func TestScriptedSessionInput(t *testing.T) {
 		t.Errorf("answers %q", out.String())
 	}
 	d := diag.String()
-	if !strings.HasPrefix(d, "callosum · /w · no tools · /help lists commands\n") || !strings.Contains(d, "unknown command /bogus") || strings.Count(d, "completed · ") != 3 || strings.ContainsRune(d+out.String(), 0x1b) {
+	if !strings.HasPrefix(d, "callosum · "+cwd(t)+" · no tools · /help lists commands\n") || !strings.Contains(d, "unknown command /bogus") || strings.Count(d, "completed · ") != 3 || strings.ContainsRune(d+out.String(), 0x1b) {
 		t.Errorf("diagnostics:\n%s", d)
 	}
 }

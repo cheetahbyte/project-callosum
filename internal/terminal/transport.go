@@ -7,17 +7,19 @@ import (
 	"io"
 	"strconv"
 	"time"
+
+	"github.com/cheetahbyte/project-callosum/internal/workspace"
 )
 
 // Access is the tool grant repeated for every run of a session.
-type Access string
+type Access = workspace.Grant
 
 // Access modes, named like the command's tool flags.
 const (
-	AccessNone     Access = ""
-	AccessReadOnly Access = "read-only"
-	AccessWrite    Access = "allow-write"
-	AccessNative   Access = "allow-native"
+	AccessNone     = workspace.None
+	AccessReadOnly = workspace.ReadOnly
+	AccessWrite    = workspace.Write
+	AccessNative   = workspace.Native
 )
 
 // Budget is the run limits repeated for every ordinary turn of a session.
@@ -50,6 +52,7 @@ type Turn struct {
 	Access       Access
 	Budget       Budget // ignored with FollowUpRun: a follow-up takes no limits
 	FollowUpRun  string // require this live run; never continue its conversation
+	Workspace    string // the directory the turn runs in; empty inherits the client's
 }
 
 // EventKind classifies an Event.
@@ -88,6 +91,7 @@ type Transport interface {
 	// The error is for a turn that could not be started or observed.
 	Send(ctx context.Context, turn Turn, observe func(Event)) (Result, error)
 	// Inspect runs a command that contacts no model ("resume", "history", "steer")
-	// and writes its output to out and its diagnostics to diag.
-	Inspect(ctx context.Context, out, diag io.Writer, args ...string) error
+	// in the directory workspace (empty inherits the client's) and writes
+	// its output to out and its diagnostics to diag.
+	Inspect(ctx context.Context, workspace string, out, diag io.Writer, args ...string) error
 }
