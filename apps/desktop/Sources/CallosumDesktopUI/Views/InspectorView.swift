@@ -1,30 +1,30 @@
 import CallosumKit
 import SwiftUI
 
-struct ContentColumn: View {
+/// The selected checkout's changes and known runs beside the conversation.
+/// Choosing a file or run opens it in place of the conversation; Back
+/// returns to it.
+struct InspectorView: View {
     @Bindable var model: AppModel
 
     var body: some View {
-        if let checkout = model.selectedCheckout {
+        if model.selectedCheckout != nil {
             VStack(spacing: 0) {
-                Picker("Show", selection: $model.tab) {
-                    ForEach(ContentTab.allCases) { Text($0.title).tag($0) }
+                Picker("Show", selection: $model.inspectorTab) {
+                    ForEach(InspectorTab.allCases) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .padding(10)
                 Divider()
                 Group {
-                    switch model.tab {
-                    case .conversations: ConversationsList(model: model)
-                    case .activity: ActivityList(model: model)
+                    switch model.inspectorTab {
                     case .review: ReviewList(model: model)
+                    case .activity: ActivityList(model: model)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .navigationTitle(checkout.branch ?? checkout.name)
-            .navigationSubtitle(checkout.path)
         } else {
             ContentUnavailableView("No Checkout Selected", systemImage: "arrow.triangle.branch",
                                    description: Text("Choose a checkout in the sidebar."))
@@ -32,61 +32,11 @@ struct ContentColumn: View {
     }
 }
 
-/// Binds a list's selection to the detail column.
+/// Binds a list's selection to the detail column. Clearing the selection,
+/// such as by clicking empty space, keeps what is open.
 @MainActor
 private func detailSelection(_ model: AppModel) -> Binding<Detail?> {
-    Binding { model.detail } set: { model.selectDetail($0) }
-}
-
-private struct ConversationsList: View {
-    let model: AppModel
-
-    var body: some View {
-        if model.callosum == nil {
-            CallosumMissingView()
-        } else {
-            switch model.conversations {
-            case .idle, .loading:
-                LoadingView(title: "Loading conversations\u{2026}")
-            case .failed(let message):
-                FailureView(title: "Could Not List Conversations", message: message) { model.reloadConversations() }
-            case .loaded(let list) where list.isEmpty:
-                ContentUnavailableView {
-                    Label("No Saved Conversations", systemImage: "bubble.left.and.bubble.right")
-                } description: {
-                    Text("Conversations started in this checkout appear here.")
-                } actions: {
-                    Button("New Conversation") { model.newConversation() }
-                }
-            case .loaded(let list):
-                List(selection: detailSelection(model)) {
-                    Button { model.newConversation() } label: {
-                        Label("New Conversation", systemImage: "square.and.pencil")
-                    }
-                    .buttonStyle(.borderless)
-                    ForEach(list) { conversation in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(conversation.id)
-                                .font(.body.monospaced())
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                            HStack {
-                                Text(conversation.state)
-                                Spacer()
-                                Text(conversation.updated, format: .relative(presentation: .named))
-                                    .monospacedDigit()
-                                    .help(conversation.updated.formatted(date: .abbreviated, time: .standard))
-                            }
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        }
-                        .padding(.vertical, 2)
-                        .tag(Detail.conversation(conversation.id))
-                    }
-                }
-            }
-        }
-    }
+    Binding { model.detail } set: { if let detail = $0 { model.selectDetail(detail) } }
 }
 
 private struct ActivityList: View {

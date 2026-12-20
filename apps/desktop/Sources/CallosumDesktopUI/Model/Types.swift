@@ -17,18 +17,60 @@ public enum Loadable<Value> {
 extension Loadable: Equatable where Value: Equatable {}
 extension Loadable: Sendable where Value: Sendable {}
 
-/// The lists shown for the selected checkout.
-public enum ContentTab: String, CaseIterable, Identifiable, Sendable {
-    case conversations, activity, review
+/// What the inspector beside the conversation lists for the selected checkout.
+public enum InspectorTab: String, CaseIterable, Identifiable, Sendable {
+    case review, activity
 
     public var id: String { rawValue }
 
     public var title: String {
         switch self {
-        case .conversations: "Conversations"
-        case .activity: "Activity"
         case .review: "Review"
+        case .activity: "Activity"
         }
+    }
+}
+
+/// One composer: a conversation, or a new one (nil), in a checkout.
+public struct ComposerKey: Hashable, Sendable {
+    public let checkout: String
+    public let conversation: String?
+
+    public init(checkout: String, conversation: String?) {
+        self.checkout = checkout
+        self.conversation = conversation
+    }
+}
+
+/// Conversations last updated in the same period, newest first.
+public struct RecentGroup: Equatable, Sendable {
+    public let title: String
+    public let conversations: [ConversationSummary]
+
+    /// Groups `conversations` into Today, Yesterday, Previous 7 Days,
+    /// Previous 30 Days and Older, relative to `now`, dropping empty groups.
+    /// A time after `now` counts as today.
+    public static func group(_ conversations: [ConversationSummary], now: Date, calendar: Calendar) -> [RecentGroup] {
+        let today = calendar.startOfDay(for: now)
+        let titles = ["Today", "Yesterday", "Previous 7 Days", "Previous 30 Days", "Older"]
+        var buckets = Array(repeating: [ConversationSummary](), count: titles.count)
+        // Stable: equal times keep the command's order.
+        let sorted = conversations.enumerated().sorted {
+            $0.element.updated != $1.element.updated ? $0.element.updated > $1.element.updated : $0.offset < $1.offset
+        }.map(\.element)
+        for conversation in sorted {
+            let day = calendar.startOfDay(for: conversation.updated)
+            let days = calendar.dateComponents([.day], from: day, to: today).day ?? 0
+            let bucket = switch days {
+            case ...0: 0
+            case 1: 1
+            case 2...7: 2
+            case 8...30: 3
+            default: 4
+            }
+            buckets[bucket].append(conversation)
+        }
+        return zip(titles, buckets).filter { !$0.1.isEmpty }.map { RecentGroup(title: $0.0, conversations: $0.1) }
     }
 }
 
