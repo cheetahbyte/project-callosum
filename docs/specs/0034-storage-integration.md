@@ -12,11 +12,11 @@ Three development branches each added a different history migration as schema ve
 | 9 | `0009_code_mode.sql` | `85283fc:internal/history/migrations/0008_code_mode.sql` |
 | 10 | `0010_context_masks.sql` | `a7dc98d:internal/history/migrations/0008_context_masks.sql` |
 
-The SQL is byte-for-byte what each branch shipped. Each file only adds schema and the three are independent, so their order changes no table definition. The next migration is `0011`. Automation, assistants and any other feature take later numbers from this sequence and never reuse one. This change adds only the schema and regenerated sqlc code. The features that use it stay on their branches.
+The SQL is byte-for-byte what each branch shipped. Each file only adds schema and the three are independent, so their order changes no table definition. Later features take the next numbers from this sequence and never reuse one: assistants took `0011` ([0021](0021-assistants.md)). This change adds only the schema and regenerated sqlc code. The features that use it stay on their branches.
 
 ## Behavior and acceptance
 
-- **Fresh store.** `history.Open` creates the store at version 10 with `jobs`, `operations.parent_id` and `context_masks`.
+- **Fresh store.** `history.Open` creates the store with `jobs`, `operations.parent_id` and `context_masks` (version 10 here; later migrations follow).
 - **Upgrade from main (version 7 or earlier).** The migrations run in order, one transaction each, as before. The upgraded schema is identical to a fresh store's schema, and every saved row and column keeps its value. Earlier runs still read back, and their conversations can still be continued.
 - **A store at version 8 is identified before anything is written.** Its full schema, including the SQL text of every table and index, is compared with the schema that versions 1 to 7 plus each of the three migrations would produce. The schema has to match one of the three exactly.
   - It holds `0008_jobs.sql`, as on `main`: versions 9 and 10 run as usual.
