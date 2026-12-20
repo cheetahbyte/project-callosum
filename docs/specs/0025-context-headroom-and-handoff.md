@@ -21,7 +21,7 @@ callosum [WORK FLAGS] handoff ID "prompt"
 
 ### Handoff
 
-- **New conversation.** `handoff ID "prompt"` starts a new durable conversation in the same workspace and Soma binding (endpoint, upstream, model). Its first run is sent one user message: the **handoff record** of conversation `ID`, then the prompt. The record is stored with that run (as follow-up snapshots are), so a later continuation of the new conversation sends the same bytes again from storage, not a rebuilt record.
+- **New conversation.** `handoff ID "prompt"` starts a new durable conversation in the same workspace and Soma binding (endpoint, upstream, model), unless an explicit `--model M` changes the new conversation’s model ([0027](0027-configuration-and-model-selection.md)). Its first run is sent one user message: the **handoff record** of conversation `ID`, then the prompt. The record is stored with that run (as follow-up snapshots are), so a later continuation of the new conversation sends the same bytes again from storage, not a rebuilt record.
 - **The record** is built by Callosum, deterministically, from the committed rows of conversation `ID` inside the acceptance transaction. No model writes or edits it.
   - A fixed header naming the conversation and the number of turns. It states that assistant answers other than the latest (with their byte count), tool arguments, tool results and file contents are omitted, even where a run retained them; that the record is history only; that nothing from the earlier conversation will run again; and that the workspace state must be verified rather than assumed.
   - Per turn, in order: `Earlier turn K [outcome]`; the context that turn was itself sent with, verbatim, if any (an earlier handoff record or follow-up snapshot, so a chain of handoffs keeps its first instructions); `user:` and the prompt verbatim; `steer:` and each delivered steering message verbatim (undelivered steering never); one line per call of each committed, non-aborted reply in the format summarized continuations already use (`- tool=T state=S` with a changed path, exit code, shell status or refusal outcome, and for unknown calls the exact wording `this call started but how it ended was not recorded; it may have taken effect, verify before retrying`); and the fixed ending note for a turn that did not complete.
@@ -36,7 +36,7 @@ callosum [WORK FLAGS] handoff ID "prompt"
 
 Before the first request stderr shows recoveries, `conversation=NEW run=RUN`, `handoff_of=`, and unknown effects of the source; progress, stop and failure then follow [0002](0002-agent-execution.md) for the new run. Every refusal below happens before acceptance, exits 1, says `nothing was sent` and records no conversation or run:
 
-- unknown, ambiguous or other-workspace source; a source bound to another endpoint, upstream or model;
+- unknown, ambiguous or other-workspace source; a source bound to another endpoint or upstream; a model change without an explicit request;
 - a source whose records cannot be read (newer format, corrupt rows), naming the run;
 - a source whose latest run is working, naming the run and `callosum steer RUN "message"`; a source whose owner lock is otherwise held by a live process (for example while it drains delegated runs); a source with delegated runs that have not settled;
 - a record and prompt over the limit, with sizes;
@@ -73,7 +73,7 @@ The consequential choices were resolved by the user's direction for this gap: ex
 1. **A flag on `resume`.** `resume --context ID` sits with the other offline `resume` forms and mirrors `history --path PATH`. It takes only `--max-context-bytes`.
 2. **Snapshot storage for the record.** The record is stored in the same transcript-side table as follow-up snapshots. It is not tied to side runs: continuation already sends any run's stored snapshot before its prompt, so the new conversation resends the record byte for byte without new reconstruction code.
 3. **The link lives on the conversation** (`conversations.handoff_of`, migration 7), since a handoff is a property of the new conversation; request deduplication reads it to recognise a resent handoff.
-4. **Same binding.** A handoff to another endpoint, upstream or model is refused like a continuation, so that saved prompts do not reach another provider implicitly.
+4. **Same binding by default.** Another endpoint or upstream is refused. Only an explicit model choice on the handoff can switch models ([0027](0027-configuration-and-model-selection.md)); settings defaults never redirect saved prompts.
 5. **The source's lock is held during acceptance.** It serializes the handoff against a new run of the source, and a held lock means a live owner: a running turn, or a finished root still draining its children.
 6. **Earlier context is quoted.** A turn that was sent with a handoff record or follow-up snapshot has it quoted verbatim, so a chain of handoffs never loses the first standing instructions. Its size is reported separately.
 7. **Notices of terminal parents.** Notices that a terminal parent never received stay undelivered for good; they do not block a handoff (refusing would be a permanent dead end), and like continuations the record does not carry them.

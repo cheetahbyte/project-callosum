@@ -3,6 +3,8 @@
 ## Everyday use
 
 - [Project guidance](0024-project-guidance.md): agent runs send the workspace's root `AGENTS.md` as untrusted guidance.
+- [Configuration, model and reasoning effort](0027-configuration-and-model-selection.md): settings from the request, environment and TOML files, resolved by the runtime for every client.
+- [Skills](0028-skills.md): list skills offline and activate one explicitly for a single agent run.
 
 ## M6 proposals
 
