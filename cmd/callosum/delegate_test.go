@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 
@@ -540,6 +541,152 @@ func TestSteeringSupersedesDelegatedResult(t *testing.T) {
 	lines := workLines(t, dir, home, rootRun)
 	wantParts(t, lineFor(t, lines, "delegation child=", childRun), "objective_rev=0", "notice=delivered", "superseded=true")
 	lineFor(t, lines, "steering "+id, "state=delivered")
+}
+
+// TestSteeringWakesIdleParent: steering a parent that idles while its
+// child's request is held wakes it at once, from another process: its next
+// request delivers the steering before the child settles, with no request
+// while idle. The parent yields again and receives the child's result,
+// superseded, once.
+func TestSteeringWakesIdleParent(t *testing.T) {
+	dir, home := workspace(t)
+	g := newGate()
+	steerReached := make(chan struct{})
+	var once sync.Once
+	p := gatedScripted(t, g, func(_ int, req wire.Request) string {
+		switch {
+		case from(req, "CHECK-W"):
+			g.hold()
+			return answer("child finding", "")
+		case hasNotice(req, ""):
+			return answer("done", "")
+		case strings.Contains(lastMessage(req).Text(), "[Callosum steering "):
+			once.Do(func() { close(steerReached) })
+			return answer("revised", "")
+		case replies(req) == 0:
+			return calls("", delegateBlock("d1", map[string]any{"brief": "CHECK-W"}))
+		}
+		return answer("waiting", "")
+	})
+	root := spawn(t, dir, append(p.env(), "CALLOSUM_HOME="+home), rootTask)
+	w := watch(root)
+	rootRun := field(t, w.await(t, "conversation=", ""), "run=")
+	childRun := field(t, w.await(t, "delegation child=", "state=accepted"), "child=")
+	w.await(t, "state=idle outstanding=1", "")
+	root.until(t, g.arrived)
+	idle := len(requestsFrom(p, rootTask))
+	id, diag := steerOK(t, dir, home, "steer", rootRun, "check plan B instead")
+	wantParts(t, diag, "in_flight=none")
+	root.until(t, steerReached)
+	w.await(t, "steering="+id+" delivered request=", "")
+	roots := requestsFrom(p, rootTask)
+	if idle != 2 || len(roots) != 3 || hasNotice(roots[2], "") {
+		t.Fatalf("%d root requests while idle, %d after steering; request 3 must deliver only the steering", idle, len(roots))
+	}
+	if strings.Contains(root.stderr(), "delegation child="+childRun+" parent="+rootRun+" state=settled") {
+		t.Fatal("the child settled while held")
+	}
+	w.await(t, "state=idle outstanding=1", "")
+	g.open()
+	out, rdiag, code := root.wait(t)
+	if code != 0 || out != "waitingreviseddone" {
+		t.Fatalf("root: status %d stdout %q:\n%s", code, out, rdiag)
+	}
+	got := deliveries(p, childRun)
+	if len(got) != 1 || len(requestsFrom(p, rootTask)) != 4 {
+		t.Fatalf("the result reached %d requests of %d", len(got), len(requestsFrom(p, rootTask)))
+	}
+	wantParts(t, lastMessage(got[0]).Text(), "[Superseded: the user steered this work after the brief was issued")
+	lines := workLines(t, dir, home, rootRun)
+	lineFor(t, lines, "steering "+id, "state=delivered")
+	wantParts(t, lineFor(t, lines, "delegation child=", childRun), "notice=delivered", "superseded=true")
+	wantOnlyKnownTools(t, p)
+}
+
+// TestResumeAfterKillCarriesResultOnce: the owner is killed after its
+// child's result was delivered, while the parent's next call is
+// unconfirmed. Continuing the conversation recovers the parent and sends
+// the result once, attributed to the child and its call, without running
+// the child again or admitting another.
+func TestResumeAfterKillCarriesResultOnce(t *testing.T) {
+	dir, home := workspace(t)
+	p := newScripted(t, func(_ int, req wire.Request) string {
+		switch {
+		case lastMessage(req).Text() == "NEXT-TURN":
+			return answer("resumed", "")
+		case from(req, "CHECK-C"):
+			return answer("child "+answerMarker, "")
+		case hasNotice(req, ""):
+			return calls("", callBlock("l1", "list", `{"path":"."}`))
+		case replies(req) == 0:
+			return calls("", delegateBlock("d1", map[string]any{"brief": "CHECK-C"}))
+		}
+		return answer("waiting", "")
+	})
+	env := append(p.env(), "CALLOSUM_HOME="+home)
+	// The delegate call is the first intent, the list call after the result
+	// the second; the child calls no tool.
+	_, diag, code := runChild(t, dir, append(env, "CALLOSUM_TEST_BARRIER=after-intent#2"), rootTask)
+	if code != killed {
+		t.Fatalf("root: status %d:\n%s", code, diag)
+	}
+	conv, rootRun, childRun := field(t, diag, "conversation="), field(t, diag, "run="), field(t, diag, "delegation child=")
+	wantParts(t, diag, "delegation child="+childRun+" delivered request=")
+	for range 2 {
+		out, rdiag, rcode := runChild(t, dir, env, "resume", conv, "NEXT-TURN")
+		if rcode != 0 || out != "resumed" {
+			t.Fatalf("resume: status %d stdout %q:\n%s", rcode, out, rdiag)
+		}
+		last := lastRequest(t, p)
+		var carrying []string
+		for _, m := range last.Messages {
+			if strings.Contains(m.Text(), noticeHead) {
+				carrying = append(carrying, m.Text())
+			}
+		}
+		if len(carrying) != 1 || strings.Count(carrying[0], noticeHead) != 1 {
+			t.Fatalf("the resumed request carries %d results:\n%s", len(carrying), strings.Join(describeAll(last.Messages), "\n"))
+		}
+		wantParts(t, carrying[0], noticeHead+childRun+" (call d1) ended with outcome=completed"+noticeTail+"child "+answerMarker)
+		wantNone(t, "resume stderr", rdiag, answerMarker, "delegation child=")
+	}
+	if n := len(requestsFrom(p, "CHECK-C")); n != 1 || delegationRows(t, home) != 1 {
+		t.Errorf("%d child requests and %d delegations, want 1 and 1", n, delegationRows(t, home))
+	}
+	wantParts(t, lineFor(t, workLines(t, dir, home, rootRun), "delegation child=", childRun), "notice=delivered")
+}
+
+// TestResumeAfterKillWhileIdleCarriesRecoveredResult: the owner is killed
+// while the parent idles and its child's request is held. Continuing the
+// conversation recovers both, and sends the child's recovered outcome once,
+// as a result the parent never received, with its uncertain operations
+// counted; nothing of the tree runs again.
+func TestResumeAfterKillWhileIdleCarriesRecoveredResult(t *testing.T) {
+	dir, home := workspace(t)
+	root, _, p, rootRun, childRun := startIdleTree(t, dir, home, "CHECK-U")
+	conv := field(t, root.stderr(), "conversation=")
+	if err := root.cmd.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	if _, diag, code := root.wait(t); code != killed {
+		t.Fatalf("root: status %d:\n%s", code, diag)
+	}
+	sent := len(requestsFrom(p, "CHECK-U"))
+	_, diag, code := runChild(t, dir, append(p.env(), "CALLOSUM_HOME="+home), "resume", conv, "NEXT-TURN")
+	if code != 0 {
+		t.Fatalf("resume: status %d:\n%s", code, diag)
+	}
+	wantParts(t, diag, "recovered earlier run "+rootRun+" ", "recovered earlier run "+childRun+" ")
+	last := lastRequest(t, p)
+	if n := len(deliveries(p, childRun)); n != 1 || !hasNotice(last, childRun) {
+		t.Fatalf("the result reached %d requests", n)
+	}
+	wantParts(t, lastMessage(last).Text(),
+		noticeHead+childRun+" (call d1) ended with outcome=interrupted after the execution that delegated it had ended, which never received it.",
+		"Nothing was replayed.", "NEXT-TURN")
+	if n := len(requestsFrom(p, "CHECK-U")); n != sent || delegationRows(t, home) != 1 {
+		t.Errorf("%d child requests after the kill, %d delegations", n-sent, delegationRows(t, home))
+	}
 }
 
 // TestNoticeBeforeFinalAnswerIsDelivered: a child that settles while the

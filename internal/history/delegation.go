@@ -108,6 +108,17 @@ type Notice struct {
 	Superseded bool
 }
 
+// TurnNotice is a child's notice as a turn of its parent's conversation
+// holds it.
+type TurnNotice struct {
+	Notice
+	// State is NoticeDelivered, NoticeUndelivered (the parent ended without
+	// receiving it) or NoticePending (the parent is live).
+	State string
+	// RequestID is the parent's request that delivered it, or "".
+	RequestID string
+}
+
 // Closing is the finalization verdict of a final reply. At most one of
 // Steering and Notices is set; then the run must make another request.
 type Closing struct {
@@ -465,6 +476,38 @@ func capNotice(s string) string {
 		cut--
 	}
 	return s[:cut] + noticeCut
+}
+
+// conversationNotices reads the notices of the children of every run of a
+// conversation, by parent run. Superseded is as delivered, or, for a
+// notice not delivered, as it would be delivered now: whether the parent
+// delivered steering after the brief was issued. steering holds the
+// conversation's steering by run; ended whether each run has ended.
+func conversationNotices(ctx context.Context, q *sqldb.Queries, conversation string, steering map[string][]Steering, ended map[string]bool) (map[string][]TurnNotice, error) {
+	rows, err := q.ConversationNotices(ctx, conversation)
+	if err != nil {
+		return nil, err
+	}
+	steered := map[string]int64{}
+	for run, list := range steering {
+		for _, s := range list {
+			if s.State == SteeringDelivered {
+				steered[run]++
+			}
+		}
+	}
+	out := map[string][]TurnNotice{}
+	for _, r := range rows {
+		superseded := steered[r.ParentRunID] > r.ObjectiveRev
+		if r.DeliveredRequestID.Valid {
+			superseded = r.Superseded.Int64 == 1
+		}
+		out[r.ParentRunID] = append(out[r.ParentRunID], TurnNotice{
+			Notice: Notice{ChildRunID: r.ChildRunID, CallID: r.CallID, Outcome: r.Outcome, Summary: r.Summary, Superseded: superseded},
+			State:  noticeState(sql.NullInt64{Valid: true}, r.DeliveredRequestID, ended[r.ParentRunID]), RequestID: r.DeliveredRequestID.String,
+		})
+	}
+	return out, nil
 }
 
 // childLinks reads the children of a run whose end (an outcome or recovery

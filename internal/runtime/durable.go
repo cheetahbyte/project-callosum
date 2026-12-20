@@ -311,6 +311,29 @@ func handoffError(err error, d admission) error {
 	return r
 }
 
+// priorNotices converts a turn's child notices. A delivered result is sent
+// again where it was sent: before the reply of its request (an index in
+// reply), or after all replies when that request has none. One recorded
+// after the run ended follows the turn. A live run's pending result is not
+// part of an earlier turn yet. No child runs again.
+func priorNotices(notices []history.TurnNotice, reply map[string]int, replies int) []inference.PriorNotice {
+	var out []inference.PriorNotice
+	for _, n := range notices {
+		notice := inference.Notice{ChildRunID: n.ChildRunID, CallID: n.CallID, Outcome: n.Outcome, Summary: n.Summary, Superseded: n.Superseded}
+		switch n.State {
+		case history.NoticeDelivered:
+			before, ok := reply[n.RequestID]
+			if !ok {
+				before = replies
+			}
+			out = append(out, inference.PriorNotice{Notice: notice, Before: before})
+		case history.NoticeUndelivered:
+			out = append(out, inference.PriorNotice{Notice: notice, Late: true})
+		}
+	}
+	return out
+}
+
 // priorTurns converts recorded turns to the earlier turns of a run.
 func priorTurns(turns []history.Turn) []inference.Turn {
 	out := make([]inference.Turn, len(turns))
@@ -332,6 +355,7 @@ func priorTurns(turns []history.Turn) []inference.Turn {
 			}
 			turn.Steering = append(turn.Steering, inference.PriorSteering{ID: s.ID, Text: s.Content, Before: before})
 		}
+		turn.Notices = priorNotices(t.Notices, reply, len(t.Replies))
 		for _, r := range t.Replies {
 			reply := inference.PriorReply{Text: r.Text, Aborted: r.Aborted}
 			for _, c := range r.Calls {

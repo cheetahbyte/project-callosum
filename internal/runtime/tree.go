@@ -26,8 +26,9 @@ const (
 // open workspace and tool call: a second writable open would be refused by
 // the writer slot the root holds, and the shared handle serializes
 // mutations and accepts revisions across the runs. The root closes it once
-// the tree settled. SQLite stays the only channel for notices; the tree only wakes
-// an idle parent after a child's terminal record committed.
+// the tree settled. SQLite stays the only channel for notices and steering:
+// the tree wakes an idle parent after a child's terminal record committed,
+// and an idle run looks for steering in the store (steerCheck).
 type tree struct {
 	rt         *Runtime
 	store      *history.Store
@@ -301,14 +302,24 @@ func (t *tree) abort() {
 	}
 }
 
-// idle blocks run n until one of its children settled, the store failed or
-// ctx ended. It sends nothing and polls nothing.
+// steerCheck is how long an idle run waits before it looks for steering.
+// Steering may be recorded by another process, which cannot reach the
+// wake channel, so the run reads its pending steering from the store at
+// this interval. It never sends a model request to find out.
+const steerCheck = 250 * time.Millisecond
+
+// idle blocks run n until one of its children settled, steering may be
+// pending, the store failed or ctx ended. It sends nothing; the caller
+// reads what is pending and idles again when nothing is.
 func (t *tree) idle(ctx context.Context, n *node) error {
 	if t.store.Failed() {
 		return ErrStoreFailed
 	}
+	timer := time.NewTimer(steerCheck)
+	defer timer.Stop()
 	select {
 	case <-n.wake:
+	case <-timer.C:
 	case <-ctx.Done():
 		return ctx.Err()
 	}
