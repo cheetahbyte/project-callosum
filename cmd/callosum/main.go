@@ -38,6 +38,7 @@ const usage = `Usage: callosum [--interactive] [LIMIT FLAGS] [--timeout 30m] [--
        callosum host attach [--socket PATH] [--after N] RUN_ID
        callosum host status [--socket PATH] [RUN_ID]
        callosum host cancel [--socket PATH] RUN_ID
+       callosum workspace create [--revision REV]
 
 Work flags: [LIMIT FLAGS] [--retain-context] [--request-id ID]
             [--max-context-bytes N] [--timeout 30m]
@@ -186,7 +187,17 @@ nothing new. attach follows a run from any client, from the latest
 snapshot or after cursor N; a run from before a host restart is shown
 from the work history, not replayed. status shows the host, or one run,
 without following; cancel stops a run. Ending a client never stops the
-run: only cancel, the run's timeout or stopping the host does.`
+run: only cancel, the run's timeout or stopping the host does.
+
+workspace create adds a second, clean checkout of this directory's Git
+repository for parallel work: a detached linked worktree at REV (default
+HEAD) in workspaces/ of CALLOSUM_HOME, which git worktree list shows. It
+prints one JSON object with version, path, base (the full commit) and
+source. It creates no branch or commit, leaves this checkout's files,
+index and branches unchanged, runs no repository hooks and works while an
+agent run uses this directory. An agent run in the new checkout has its
+own writer slot and saved conversations. Nothing removes it yet: delete
+it with git worktree remove once nothing in it is needed.`
 
 func main() { os.Exit(start(os.Args[1:], os.Stdin, os.Stdout, os.Stderr)) }
 
@@ -319,6 +330,9 @@ func run(args []string, out, errOut io.Writer) int {
 	}
 	if len(args) > 0 && args[0] == "host" {
 		return hostCommand(args[1:], out, errOut)
+	}
+	if len(args) > 0 && args[0] == "workspace" {
+		return workspaceCommand(args[1:], out, errOut)
 	}
 	c, help, ok := parse(args)
 	switch {

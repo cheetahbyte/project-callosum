@@ -1,0 +1,72 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// fixtureRepo makes dir a synthetic Git repository with one commit and
+// returns that commit.
+func fixtureRepo(t *testing.T, dir string) string {
+	t.Helper()
+	git := func(args ...string) string {
+		cmd := exec.CommandContext(t.Context(), "git", append([]string{"-C", dir, "-c", "commit.gpgsign=false"}, args...)...) //nolint:gosec // Fixture git with test-controlled arguments.
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1",
+			"GIT_AUTHOR_NAME=Fixture", "GIT_AUTHOR_EMAIL=fixture@example.invalid",
+			"GIT_COMMITTER_NAME=Fixture", "GIT_COMMITTER_EMAIL=fixture@example.invalid")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git("init", "-q", "-b", "main")
+	writeFile(t, filepath.Join(dir, "README.md"), "source\n")
+	git("add", "README.md")
+	git("commit", "-q", "-m", "initial")
+	return git("rev-parse", "HEAD")
+}
+
+// workspace create prints the created checkout as one JSON object, without
+// Soma settings, and reports a failure on stderr with nothing on stdout.
+func TestWorkspaceCreatePrintsJSON(t *testing.T) {
+	dir, home := workspace(t)
+	env := []string{"CALLOSUM_HOME=" + home, "PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir()}
+	if out, diag, code := runChild(t, dir, env, "workspace", "create"); code != 1 || out != "" || !strings.Contains(diag, "not in a Git repository") {
+		t.Fatalf("outside a repository: status %d stdout %q stderr %q", code, out, diag)
+	}
+	head := fixtureRepo(t, dir)
+	source, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	out, diag, code := runChild(t, dir, env, "workspace", "create", "--revision", "HEAD")
+	var view struct {
+		Version            int
+		Path, Base, Source string
+	}
+	if code != 0 || diag != "" || strings.Count(out, "\n") != 1 || json.Unmarshal([]byte(out), &view) != nil {
+		t.Fatalf("create: status %d stdout %q stderr %q", code, out, diag)
+	}
+	root, err := filepath.EvalSymlinks(filepath.Join(home, "workspaces"))
+	if err != nil || view.Version != 1 || view.Base != head || view.Source != source || filepath.Dir(view.Path) != root {
+		t.Fatalf("view = %+v, want base %s from %s in %s (%v)", view, head, source, root, err)
+	}
+	if b, err := os.ReadFile(filepath.Join(view.Path, "README.md")); err != nil || string(b) != "source\n" {
+		t.Fatalf("README in the created workspace = %q, %v", b, err)
+	}
+
+	if out, diag, code := runChild(t, dir, env, "workspace", "create", "--revision", "no-such-revision"); code != 1 || out != "" || !strings.Contains(diag, "unknown revision") {
+		t.Errorf("unknown revision: status %d stdout %q stderr %q", code, out, diag)
+	}
+	for _, args := range [][]string{{"workspace"}, {"workspace", "remove", view.Path}, {"workspace", "create", "extra"}, {"workspace", "create", "--model", "m"}} {
+		if out, _, code := runChild(t, dir, env, args...); code != 2 || out != "" {
+			t.Errorf("%v: status %d stdout %q, want usage error", args, code, out)
+		}
+	}
+}
