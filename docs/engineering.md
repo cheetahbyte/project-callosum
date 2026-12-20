@@ -9,6 +9,12 @@ These are development decisions, not a list of installed dependencies.
 - Use OpenAPI for HTTP and explicit typed schemas for WebSocket messages. Generate client types and validators from authoritative contracts. Commit generated code where needed for ordinary builds.
 - TOML configuration precedence, highest first: CLI arguments, environment, project file, user file, defaults. Project files cannot elevate authority or override security restrictions.
 
+## Runtime ownership
+
+A client can collect input, choose an explicit grant, pass credentials and paths, host the runtime, translate signals and render typed events. The runtime validates the request and owns admission, permissions, model configuration, tool selection, jobs, delegation, scheduling, recovery, cancellation and notifications. It must not depend on a terminal, CLI process, shelling out to Callosum, parsing diagnostics or a process-wide current directory. A client disconnect is not a request to cancel.
+
+For every backend capability, demonstrate its operation in a Go test that imports neither a command nor the terminal and never launches Callosum. Include denial, cancellation or failure where applicable. A CLI-only test is not sufficient. During integration check that a second client can reuse the same decision without copying it. Import lint catches structural violations, not duplicated policy.
+
 ## Verification
 
 Run `golangci-lint config verify` and `golangci-lint run ./...` from the module root (tested with v2.15.0). This checks handwritten code and tests, including gofmt and goimports. `golangci-lint fmt` applies formatting. Generated code is recognized by its standard header. Run the full check, not just changed lines; avoid blanket suppressions.

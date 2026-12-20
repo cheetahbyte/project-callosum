@@ -10,6 +10,7 @@ linters:
     - asciicheck
     - bidichk
     - bodyclose
+    - depguard
     - durationcheck
     - errname
     - errorlint
@@ -39,6 +40,23 @@ linters:
     - usetesting
     - wastedassign
   settings:
+    depguard:
+      rules:
+        headless:
+          files: ["**/internal/**/*.go", "!**/internal/terminal/**/*.go", "!$test"]
+          deny:
+            - pkg: github.com/cheetahbyte/project-callosum/cmd/
+              desc: Runtime code cannot depend on an executable.
+            - pkg: github.com/cheetahbyte/project-callosum/internal/terminal
+              desc: Send typed events to clients instead of calling a terminal.
+        clients:
+          files:
+            - "**/cmd/**/*.go"
+            - "**/internal/terminal/**/*.go"
+            - "!$test"
+          deny:
+            - pkg: database/sql
+              desc: Storage belongs behind the runtime API.
     errcheck:
       check-type-assertions: true
     exhaustive:
