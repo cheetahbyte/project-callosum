@@ -68,6 +68,7 @@ struct SidebarView: View {
                 .accessibilityLabel("Remove Project")
                 .help("Remove the selected project from the list")
                 .disabled(model.selectedProject == nil)
+                NewWorkspaceButton(model: model)
                 Spacer()
             }
             .buttonStyle(.borderless)

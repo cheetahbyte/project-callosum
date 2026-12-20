@@ -36,13 +36,17 @@ A follow-up runs only after you confirm a sheet that names the conversation and 
 
 New Conversation (Cmd-N, or the button in Conversations, also when the checkout has none) opens an empty composer for the selected checkout. The first message goes through the same confirmation sheet, naming the checkout, and runs `callosum -- "text"` there: `--` keeps text such as `resume` or `-v` a prompt. The answer and progress stream as for a follow-up, and Stop works the same way. Once the command exits, the app reloads the checkout's conversations and, if the one the command reported (`conversation=ID run=ID`) is listed and you are still on that composer in that checkout, opens it; text typed meanwhile stays in the composer. If no run was accepted (missing `SOMA_*`, refused, stopped early), nothing was saved and the text goes back into the composer. Only one follow-up or start runs at a time.
 
+## New checkouts
+
+New Checkout (the second button at the bottom of the sidebar, next to Remove Project) runs `callosum workspace create` in the selected checkout. It adds a clean, detached Git worktree of that checkout's commit in `workspaces/` of `CALLOSUM_HOME`. Your checkout's files, index and branches do not change, and it works while an agent is busy there. The app then lists the new checkout with the others, selects it and opens a new conversation, so a second assignment can run in parallel. Review shows only that checkout's changes. Select the other checkout to go back. A refusal (for example, a directory outside a Git repository) shows the command's message. Nothing in the app removes a checkout: run `git worktree remove PATH` when you no longer need it. See [spec 0035](../../docs/specs/0035-parallel-checkouts.md).
+
 ## Privacy
 
 The app stores only the chosen project directories and the binary paths. It logs no prompts, answers, diffs or environment. Run IDs it learns stay in memory for the session.
 
 ## End-to-end check
 
-`python3 scripts/desktop-e2e.py CALLOSUM CALLOSUM_REVIEW` (from the repository root, with built binaries) saves a real conversation in a temporary Git worktree through a loopback provider, then runs the `EndToEndTests` suite, which drives the app model headlessly: checkouts, conversation, review, changed file to run, a confirmed follow-up, and a new conversation started in the empty main checkout. Plain `swift test` skips that suite. No window opens.
+`python3 scripts/desktop-e2e.py CALLOSUM CALLOSUM_REVIEW` (from the repository root, with built binaries) saves a real conversation in a temporary Git worktree through a loopback provider, then runs the `EndToEndTests` suite, which drives the app model headlessly: checkouts, conversation, review, changed file to run, a confirmed follow-up, a new conversation started in the empty main checkout, and a second assignment in a checkout created from the main one. Plain `swift test` skips that suite. No window opens.
 
 ## Known limits
 
@@ -50,4 +54,4 @@ The app stores only the chosen project directories and the binary paths. It logs
 
 - Activity is not a complete list of runs. It shows runs from follow-ups, changed-file lookups, runs opened from conversation turns, and IDs you enter.
 - `callosum-review` is delivered separately (`cmd/callosum-review`). Without it, Review explains what is missing and the rest of the app still works.
-- One window. It cannot follow a run started elsewhere, edit files, or manage worktrees. A new conversation takes no work flags (model, skills, limits): it uses the command's defaults.
+- One window. It cannot follow a run started elsewhere, edit files, or remove worktrees. New Checkout always uses the selected checkout's commit. A new conversation takes no work flags (model, skills, limits): it uses the command's defaults.
