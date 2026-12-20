@@ -83,6 +83,10 @@ func TestReplacedWorkspaceIsRefused(t *testing.T) {
 	e.expect(refused)
 	e.press("\x15/history r1\r")
 	e.expect(refused)
+	// A refused /resume ID is given back like every other refused line.
+	e.press("\x15/resume c0\r")
+	e.expect(refused)
+	e.expect("c1 > /resume c0")
 	e.press("\x15/pwd\r")
 	e.expect("workspace " + a + " · " + a + " is no longer the directory the session chose")
 	e.nothingSent()

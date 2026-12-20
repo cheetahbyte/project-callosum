@@ -226,6 +226,10 @@ func (s *Session) command(ctx context.Context, text string) bool {
 	case name == "/resume" && len(args) == 0:
 		s.inspect(ctx, text, Inspection{})
 	case name == "/resume" && len(args) == 1:
+		// A stale workspace gives the line back, as for every refused line.
+		if !s.usable(text) {
+			break
+		}
 		if err := s.resume(ctx, args[0]); err != nil {
 			s.screen.line("callosum: "+err.Error(), false)
 		}
