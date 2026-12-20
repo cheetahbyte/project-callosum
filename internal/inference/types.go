@@ -2,10 +2,14 @@
 // Soma gateway and reports its progress and outcome in provider-neutral terms.
 //
 // Run sends one request; RunWithTools additionally offers the read-only list
-// and read tools and loops until the model answers:
+// and read tools and loops until the model answers; RunWithWrites also offers
+// write and edit; RunNative also offers shell, unrestricted native execution
+// as the OS user, and is the only run that does:
 //
 //	res, err := inference.Run(ctx, cfg, prompt, observer)
 //	res, err := inference.RunWithTools(ctx, cfg, prompt, observer, call)
+//	res, err := inference.RunWithWrites(ctx, cfg, prompt, observer, call)
+//	res, err := inference.RunNative(ctx, cfg, prompt, observer, call)
 //
 // err is non-nil only when the request was rejected before a run started
 // (empty prompt, incomplete or invalid configuration, no context deadline);
@@ -51,10 +55,10 @@ const (
 	// Fragments arrive in order; reasoning, tool and keepalive payloads are
 	// never sent as text.
 	EventText EventKind = "text"
-	// EventRequest is sent by RunWithTools before each logical model
+	// EventRequest is sent by tool runs before each logical model
 	// request, with Event.Request set. Run does not send it.
 	EventRequest EventKind = "request"
-	// EventTool is sent by RunWithTools when a tool operation starts and
+	// EventTool is sent by tool runs when a tool operation starts and
 	// finishes, with Event.Tool set.
 	EventTool EventKind = "tool"
 )
@@ -98,11 +102,20 @@ const (
 type ToolInfo struct {
 	OperationID string
 	RequestID   string // the request whose reply asked for the call
-	Name        string // "list", "read" or "unknown"
+	Name        string // "list", "read", "write", "edit", "shell" or "unknown"
 	Phase       ToolPhase
 	Outcome     ToolOutcome   // ToolFinished only
 	Truncated   bool          // ToolFinished only: the model saw a capped result
 	Elapsed     time.Duration // ToolFinished only
+	// ChangedPath is set only on a ToolFinished event with ToolOK for write
+	// or edit: the cleaned, slash-separated workspace-relative path changed.
+	ChangedPath string
+	// ShellStatus is set only on a ToolFinished event for shell whose
+	// handler reported a valid result: "exited", "timeout", "cancelled" or
+	// "launch_failed". ExitCode is set only when it is "exited". Commands
+	// and their output never appear here.
+	ShellStatus string
+	ExitCode    *int
 }
 
 // State is the live progress of a started run.
@@ -119,7 +132,7 @@ const (
 	// StateStopping: cancellation or the deadline was accepted; Soma was
 	// asked to abort and the run is settling (bounded).
 	StateStopping State = "stopping"
-	// StateRunningTool: a tool operation is running (RunWithTools only).
+	// StateRunningTool: a tool operation is running (tool runs only).
 	StateRunningTool State = "running_tool"
 )
 
@@ -189,10 +202,10 @@ type Result struct {
 	Usage *Usage
 	// UsagePartial is true when Usage omits requests that reported none.
 	UsagePartial bool
-	// Requests is the number of model requests started (RunWithTools).
+	// Requests is the number of model requests started (tool runs).
 	Requests int
 	// ToolCalls is the number of tool calls handled, dispatched or
-	// rejected (RunWithTools).
+	// rejected (tool runs).
 	ToolCalls int
 	// Failure is set when Outcome is OutcomeFailed.
 	Failure *Failure

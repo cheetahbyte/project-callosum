@@ -14,10 +14,13 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/localtools"
 )
 
-const usage = `Usage: callosum --ephemeral [--read-only] [--timeout 5m] [--] "prompt"
+const usage = `Usage: callosum --ephemeral [--read-only | --allow-write | --allow-native] [--timeout 5m] [--] "prompt"
 
-Use --read-only only in a trusted working directory: names and contents
-under it may be sent to the model. Otherwise no tools are available.
+By default no tools are available. Workspace modes can send file names
+and contents to the model. Use --read-only to inspect the current directory
+or --allow-write to also create and edit files. Edits persist after exit.
+--allow-native additionally grants unrestricted shell execution as your OS
+user, including outside this directory. Command output may reach the model.
 
 Stream without saving local history. Set SOMA_URL, SOMA_TOKEN,
 SOMA_UPSTREAM and SOMA_MODEL. Use --timeout with a positive duration.`
@@ -29,13 +32,16 @@ func run(args []string, out, errOut io.Writer) int {
 	flags.SetOutput(io.Discard) // Parse errors may echo a private argument.
 	ephemeral := flags.Bool("ephemeral", false, "")
 	readOnly := flags.Bool("read-only", false, "")
+	allowWrite := flags.Bool("allow-write", false, "")
+	native := flags.Bool("allow-native", false, "")
 	timeout := flags.Duration("timeout", 5*time.Minute, "")
 	err := flags.Parse(args)
 	if len(args) == 0 || err == flag.ErrHelp {
 		fmt.Fprintln(out, usage)
 		return 0
 	}
-	if err != nil || !*ephemeral || *timeout <= 0 || flags.NArg() != 1 || strings.TrimSpace(flags.Arg(0)) == "" {
+	conflict := (*readOnly && *allowWrite) || (*native && (*readOnly || *allowWrite))
+	if err != nil || conflict || !*ephemeral || *timeout <= 0 || flags.NArg() != 1 || strings.TrimSpace(flags.Arg(0)) == "" {
 		fmt.Fprintln(errOut, usage)
 		return 2
 	}
@@ -49,10 +55,32 @@ func run(args []string, out, errOut io.Writer) int {
 	defer stop()
 	ctx, cancel := context.WithTimeout(ctx, *timeout)
 	defer cancel()
-	return stream(ctx, flags.Arg(0), *readOnly, out, errOut)
+	invoke := inference.Run
+	if *readOnly || *allowWrite || *native {
+		open, execute := localtools.Open, inference.RunWithTools
+		switch {
+		case *native:
+			open, execute = localtools.OpenNative, inference.RunNative
+			fmt.Fprintln(errOut, "callosum: unrestricted native shell enabled for this run")
+		case *allowWrite:
+			open, execute = localtools.OpenWritable, inference.RunWithWrites
+		}
+		workspace, err := open(".")
+		if err != nil {
+			fmt.Fprintln(errOut, "callosum: cannot open current workspace with requested access")
+			return 1
+		}
+		defer workspace.Close()
+		invoke = func(ctx context.Context, cfg inference.Config, prompt string, observe inference.Observer) (inference.Result, error) {
+			return execute(ctx, cfg, prompt, observe, workspace.Call)
+		}
+	}
+	return stream(ctx, flags.Arg(0), invoke, out, errOut)
 }
 
-func stream(ctx context.Context, prompt string, readOnly bool, out, errOut io.Writer) int {
+type invocation func(context.Context, inference.Config, string, inference.Observer) (inference.Result, error)
+
+func stream(ctx context.Context, prompt string, invoke invocation, out, errOut io.Writer) int {
 	cfg := inference.Config{
 		Endpoint: os.Getenv("SOMA_URL"), Token: os.Getenv("SOMA_TOKEN"),
 		Upstream: os.Getenv("SOMA_UPSTREAM"), Model: os.Getenv("SOMA_MODEL"),
@@ -80,6 +108,15 @@ func stream(ctx context.Context, prompt string, readOnly bool, out, errOut io.Wr
 			if tool.Outcome != "" {
 				fmt.Fprintf(errOut, " outcome=%s elapsed=%s truncated=%t", tool.Outcome, tool.Elapsed, tool.Truncated)
 			}
+			if tool.ShellStatus != "" {
+				fmt.Fprintf(errOut, " shell_status=%s", tool.ShellStatus)
+			}
+			if tool.ExitCode != nil {
+				fmt.Fprintf(errOut, " exit_code=%d", *tool.ExitCode)
+			}
+			if tool.ChangedPath != "" {
+				fmt.Fprintf(errOut, " changed=%q", tool.ChangedPath)
+			}
 			fmt.Fprintln(errOut)
 		case inference.EventState:
 			fmt.Fprintf(errOut, "state=%s\n", event.State)
@@ -87,19 +124,7 @@ func stream(ctx context.Context, prompt string, readOnly bool, out, errOut io.Wr
 			emit(event.Text)
 		}
 	}
-	var result inference.Result
-	var err error
-	if readOnly {
-		workspace, openErr := localtools.Open(".")
-		if openErr != nil {
-			fmt.Fprintln(errOut, "callosum: cannot open current workspace")
-			return 1
-		}
-		defer workspace.Close()
-		result, err = inference.RunWithTools(ctx, cfg, prompt, observe, workspace.Call)
-	} else {
-		result, err = inference.Run(ctx, cfg, prompt, observe)
-	}
+	result, err := invoke(ctx, cfg, prompt, observe)
 	if err != nil {
 		fmt.Fprintln(errOut, "callosum:", err)
 		return 2

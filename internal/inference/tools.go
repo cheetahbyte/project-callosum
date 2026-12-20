@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"path"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -15,7 +17,7 @@ import (
 	"github.com/cheetahbyte/soma/pkg/soma"
 )
 
-// Limits of one RunWithTools run.
+// Limits of one RunWithTools, RunWithWrites or RunNative run.
 const (
 	maxRequests      = 8  // logical model requests
 	maxCalls         = 16 // tool calls in total
@@ -26,33 +28,100 @@ const (
 
 var truncationMarker = fmt.Sprintf("\n[truncated: the result exceeded %d bytes]", maxResultBytes)
 
-const pathDescription = `Path relative to the workspace root; use "." for the root.`
-
-var toolSpecs = []soma.ToolSpec{
-	{
-		Name:        "list",
-		Description: "List the entries of a directory in the workspace. Results are paged; to continue, call again with offset set to the next entry index.",
-		Schema:      toolSchema("Zero-based index of the first entry to return."),
-	},
-	{
-		Name:        "read",
-		Description: "Read a UTF-8 text file in the workspace. Results are paged; to continue, call again with offset set to the next byte offset.",
-		Schema:      toolSchema("Zero-based byte offset to start reading from."),
-	},
+// toolset is the fixed set of tools one run offers. Calls to any other name
+// are rejected without reaching the handler.
+type toolset struct {
+	specs []soma.ToolSpec
+	names string // for the model, e.g. "list and read"
 }
 
-func toolSchema(offset string) json.RawMessage {
-	b, _ := json.Marshal(map[string]any{
-		"type": "object",
-		"properties": map[string]any{
-			"path":   map[string]any{"type": "string", "description": pathDescription},
-			"offset": map[string]any{"type": "integer", "minimum": 0, "description": offset},
-		},
-		"required":             []string{"path"},
-		"additionalProperties": false,
-	})
-	return b
+func (s toolset) offers(name string) bool {
+	for _, t := range s.specs {
+		if t.Name == name {
+			return true
+		}
+	}
+	return false
 }
+
+// field describes one tool argument. Strings may be required to be
+// non-empty; numbers are integers of at least min and, when max is set, at
+// most max.
+type field struct {
+	name     string
+	number   bool
+	min, max int64
+	required bool
+	nonEmpty bool
+	desc     string
+}
+
+var (
+	pathField     = field{name: "path", required: true, nonEmpty: true, desc: `Path relative to the workspace root; use "." for the root.`}
+	revisionField = field{name: "revision", nonEmpty: true, desc: "The file revision returned by the latest read or change of this file."}
+)
+
+// toolFields lists each tool's arguments in canonical order.
+var toolFields = map[string][]field{
+	"list": {pathField, {name: "offset", number: true, desc: "Zero-based index of the first entry to return."}},
+	"read": {pathField, {name: "offset", number: true, desc: "Zero-based byte offset to start reading from."}},
+	"write": {pathField,
+		{name: "content", required: true, desc: "The complete new UTF-8 text of the file."},
+		withDesc(revisionField, "Omit to create a file that must not exist yet. To replace a file, pass the revision returned by the latest read or change of it.")},
+	"edit": {pathField,
+		{name: "old", required: true, nonEmpty: true, desc: "Exact text to replace; it must occur exactly once in the file."},
+		{name: "new", required: true, desc: "Replacement text."},
+		{name: "revision", required: true, nonEmpty: true, desc: revisionField.desc}},
+	"shell": {
+		{name: "command", required: true, nonEmpty: true, desc: "The command line, run by /bin/sh -c."},
+		{name: "cwd", nonEmpty: true, desc: "Working directory relative to the workspace root; defaults to the root."},
+		{name: "timeout_seconds", number: true, min: 1, max: 120, desc: "Seconds before the command is stopped; defaults to 30."}},
+}
+
+// mutationResult is what the handler must return for a successful write or
+// edit: {"path": the changed path, "revision": its new revision}.
+var mutationResult = []field{{name: "path", required: true, nonEmpty: true}, {name: "revision", required: true, nonEmpty: true}}
+
+func withDesc(f field, desc string) field { f.desc = desc; return f }
+
+func spec(name, description string) soma.ToolSpec {
+	props := map[string]any{}
+	required := []string{}
+	for _, f := range toolFields[name] {
+		p := map[string]any{"type": "string", "description": f.desc}
+		if f.number {
+			p = map[string]any{"type": "integer", "minimum": f.min, "description": f.desc}
+			if f.max > 0 {
+				p["maximum"] = f.max
+			}
+		} else if f.nonEmpty {
+			p["minLength"] = 1
+		}
+		props[f.name] = p
+		if f.required {
+			required = append(required, f.name)
+		}
+	}
+	b, _ := json.Marshal(map[string]any{"type": "object", "properties": props, "required": required, "additionalProperties": false})
+	return soma.ToolSpec{Name: name, Description: description, Schema: b}
+}
+
+var (
+	listSpec  = spec("list", "List the entries of a directory in the workspace. Results are paged; to continue, call again with offset set to the next entry index.")
+	readSpec  = spec("read", "Read a UTF-8 text file in the workspace. Results are paged; to continue, call again with offset set to the next byte offset.")
+	writeSpec = spec("write", "Create or replace a UTF-8 text file in the workspace. Without revision the file is created and must not exist; with revision it is replaced only if unchanged since that revision. Returns the path and new revision.")
+	editSpec  = spec("edit", "Replace one exact, unique occurrence of old with new in a UTF-8 text file in the workspace, only if the file is unchanged since revision. Returns the path and new revision.")
+	shellSpec = spec("shell", "Run a foreground command as the OS user with closed stdin and a clean environment. This is not a sandbox: the command can reach anything the user can, regardless of cwd. Returns status (exited, timeout, cancelled or launch_failed), exit_code when exited, bounded stdout and stderr, and whether output was truncated.")
+
+	readTools   = toolset{specs: []soma.ToolSpec{listSpec, readSpec}, names: "list and read"}
+	writeTools  = toolset{specs: []soma.ToolSpec{listSpec, readSpec, writeSpec, editSpec}, names: "list, read, write and edit"}
+	nativeTools = toolset{specs: []soma.ToolSpec{listSpec, readSpec, writeSpec, editSpec, shellSpec}, names: "list, read, write, edit and shell"}
+)
+
+func isMutation(name string) bool { return name == "write" || name == "edit" }
+
+// toolHandler performs one validated tool call. See RunWithTools.
+type toolHandler = func(context.Context, string, json.RawMessage) (string, error)
 
 // RunWithTools runs prompt like Run, but offers the model the read-only list
 // and read tools and loops until a reply asks for none. Each valid call from
@@ -64,6 +133,43 @@ func toolSchema(offset string) json.RawMessage {
 // batch, a truncated reply or an exhausted limit ends the run before any call
 // of that reply runs. call must honor ctx.
 func RunWithTools(ctx context.Context, cfg Config, prompt string, obs Observer, call func(context.Context, string, json.RawMessage) (string, error)) (Result, error) {
+	return runTools(ctx, cfg, prompt, obs, call, readTools)
+}
+
+// RunWithWrites is RunWithTools that also offers write and edit; only it
+// dispatches them. Their canonical arguments are
+//
+//	write: {"path": string, "content": string, "revision"?: non-empty string}
+//	edit:  {"path": string, "old": non-empty string, "new": string, "revision": non-empty string}
+//
+// A successful write or edit must return {"path": string, "revision":
+// non-empty string}, where path is the requested path, cleaned and relative
+// to the workspace. Its ToolFinished event then carries ChangedPath. Any
+// other success result is reported to the model as an error saying the file
+// may have changed. Mutations are never retried; an error returned after
+// cancellation reports the call as cancelled, its effect unknown.
+func RunWithWrites(ctx context.Context, cfg Config, prompt string, obs Observer, call func(context.Context, string, json.RawMessage) (string, error)) (Result, error) {
+	return runTools(ctx, cfg, prompt, obs, call, writeTools)
+}
+
+// RunNative is RunWithWrites that also offers shell; only it dispatches
+// shell, so calling it is the explicit grant of unrestricted native execution
+// as the OS user. It is not a sandbox. Canonical shell arguments are
+//
+//	shell: {"command": non-empty string, "cwd"?: non-empty string, "timeout_seconds"?: integer 1..120}
+//
+// A shell call must return {"status": "exited"|"timeout"|"cancelled"|
+// "launch_failed", "exit_code": integer (only when exited), "stdout":
+// string, "stderr": string, "truncated": bool}. Its ToolFinished event then
+// carries ShellStatus, ExitCode and Truncated, and the model sees the result
+// re-encoded. An exit, zero or not, is ToolOK; timeout and launch_failed are
+// ToolError; cancelled is ToolCancelled. Any other success result is reported
+// to the model as an error saying the command may have run.
+func RunNative(ctx context.Context, cfg Config, prompt string, obs Observer, call func(context.Context, string, json.RawMessage) (string, error)) (Result, error) {
+	return runTools(ctx, cfg, prompt, obs, call, nativeTools)
+}
+
+func runTools(ctx context.Context, cfg Config, prompt string, obs Observer, call toolHandler, tools toolset) (Result, error) {
 	if err := validate(ctx, cfg, prompt); err != nil {
 		return Result{}, err
 	}
@@ -91,7 +197,7 @@ func RunWithTools(ctx context.Context, cfg Config, prompt string, obs Observer, 
 		if !r.beginRequest(ctx, reqID) {
 			return r.stopped(ctx), nil
 		}
-		msg, err := r.stream(ctx, p, soma.Request{Model: cfg.Model, Messages: messages, Tools: toolSpecs})
+		msg, err := r.stream(ctx, p, soma.Request{Model: cfg.Model, Messages: messages, Tools: tools.specs})
 
 		r.mu.Lock()
 		if ctx.Err() != nil || err != nil || msg.StopReason == soma.StopLength || (msg.StopReason != soma.StopToolCalls && !hasCalls(msg)) {
@@ -99,7 +205,7 @@ func RunWithTools(ctx context.Context, cfg Config, prompt string, obs Observer, 
 			return r.end(), nil
 		}
 		r.settleReply(msg)
-		calls, problem := parseBatch(msg)
+		calls, problem := parseBatch(msg, tools)
 		switch {
 		case problem != "":
 			r.fail(FailToolCall, 0, problem)
@@ -183,6 +289,7 @@ func (r *run) end() Result {
 
 type toolCall struct {
 	id, name string
+	offered  bool            // the run offers the tool
 	args     json.RawMessage // canonical, when valid
 	reject   string          // model-visible reason the call was not dispatched
 }
@@ -198,7 +305,7 @@ func hasCalls(msg soma.Message) bool {
 
 // parseBatch validates a completed reply's tool calls. A non-empty problem
 // is a safe reason to dispatch none of them.
-func parseBatch(msg soma.Message) (calls []toolCall, problem string) {
+func parseBatch(msg soma.Message, tools toolset) (calls []toolCall, problem string) {
 	if msg.StopReason != soma.StopToolCalls {
 		return nil, "the model returned tool calls in a reply that did not end for tool use"
 	}
@@ -211,14 +318,14 @@ func parseBatch(msg soma.Message) (calls []toolCall, problem string) {
 			return nil, "the model returned a tool call batch with missing, malformed or duplicate call IDs"
 		}
 		seen[b.CallID] = true
-		c := toolCall{id: b.CallID, name: b.Name}
-		if knownTool(b.Name) {
+		c := toolCall{id: b.CallID, name: b.Name, offered: tools.offers(b.Name)}
+		if c.offered {
 			var reason string
-			if c.args, reason = canonicalArgs(b.Args); reason != "" {
+			if c.args, reason = canonicalArgs(b.Name, b.Args); reason != "" {
 				c.reject = "invalid arguments: " + reason
 			}
 		} else {
-			c.reject = "unknown tool; the available tools are list and read"
+			c.reject = "unknown tool; the available tools are " + tools.names
 		}
 		calls = append(calls, c)
 	}
@@ -228,46 +335,68 @@ func parseBatch(msg soma.Message) (calls []toolCall, problem string) {
 	return calls, ""
 }
 
-func knownTool(name string) bool { return name == "list" || name == "read" }
+// canonicalArgs strictly validates the arguments of the offered tool name
+// and re-encodes them in canonical field order, so the handler never sees
+// duplicate keys, extra or null fields, or odd numbers.
+func canonicalArgs(name string, raw json.RawMessage) (json.RawMessage, string) {
+	fields := toolFields[name]
+	vals, reason := parseObject(raw, fields)
+	if reason != "" {
+		return nil, reason
+	}
+	var b bytes.Buffer
+	b.WriteByte('{')
+	for _, f := range fields {
+		v, ok := vals[f.name]
+		if !ok {
+			continue
+		}
+		if b.Len() > 1 {
+			b.WriteByte(',')
+		}
+		k, _ := json.Marshal(f.name)
+		b.Write(k)
+		b.WriteByte(':')
+		b.Write(v)
+	}
+	b.WriteByte('}')
+	return b.Bytes(), ""
+}
 
-// canonicalArgs strictly validates list/read arguments and re-encodes them,
-// so the handler never sees duplicate keys, extra fields or odd numbers.
-func canonicalArgs(raw json.RawMessage) (json.RawMessage, string) {
-	const notObject = `arguments must be one JSON object with a string "path" and an optional "offset"`
+// parseObject decodes one JSON object holding only the given fields, each
+// at most once and of its type, with every required field present. Values
+// are returned re-encoded.
+func parseObject(raw json.RawMessage, fields []field) (map[string]json.RawMessage, string) {
+	var names []string
+	for _, f := range fields {
+		names = append(names, strconv.Quote(f.name))
+	}
+	allowed := strings.Join(names, ", ")
+	notObject := "arguments must be one JSON object with only the fields " + allowed
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
 		return nil, notObject
 	}
-	var args struct {
-		Path   string `json:"path"`
-		Offset *int64 `json:"offset,omitempty"`
-	}
-	seen := map[string]bool{}
+	vals := map[string]json.RawMessage{}
 	for dec.More() {
 		tok, err := dec.Token()
 		key, _ := tok.(string)
-		if err != nil || seen[key] {
+		if _, dup := vals[key]; err != nil || dup {
 			return nil, "arguments must not repeat a field"
 		}
-		seen[key] = true
 		var v json.RawMessage
 		if err := dec.Decode(&v); err != nil {
 			return nil, notObject
 		}
-		switch key {
-		case "path":
-			if len(v) == 0 || v[0] != '"' || json.Unmarshal(v, &args.Path) != nil {
-				return nil, `"path" must be a string`
-			}
-		case "offset":
-			n, err := strconv.ParseInt(string(v), 10, 64)
-			if err != nil || n < 0 {
-				return nil, `"offset" must be a non-negative integer`
-			}
-			args.Offset = &n
-		default:
-			return nil, `only "path" and "offset" are allowed`
+		f, ok := lookupField(fields, key)
+		if !ok {
+			return nil, "only the fields " + allowed + " are allowed"
 		}
+		canon, reason := checkValue(f, v)
+		if reason != "" {
+			return nil, reason
+		}
+		vals[key] = canon
 	}
 	if _, err := dec.Token(); err != nil {
 		return nil, notObject
@@ -275,26 +404,119 @@ func canonicalArgs(raw json.RawMessage) (json.RawMessage, string) {
 	if _, err := dec.Token(); err != io.EOF {
 		return nil, notObject
 	}
-	if args.Path == "" {
-		return nil, `"path" is required; use "." for the workspace root`
+	for _, f := range fields {
+		if _, ok := vals[f.name]; f.required && !ok {
+			if f.name == "path" {
+				return nil, `"path" is required; use "." for the workspace root`
+			}
+			return nil, strconv.Quote(f.name) + " is required"
+		}
 	}
-	b, err := json.Marshal(args)
-	if err != nil {
-		return nil, notObject
+	return vals, ""
+}
+
+func lookupField(fields []field, name string) (field, bool) {
+	for _, f := range fields {
+		if f.name == name {
+			return f, true
+		}
 	}
+	return field{}, false
+}
+
+func checkValue(f field, v json.RawMessage) (json.RawMessage, string) {
+	q := strconv.Quote(f.name)
+	if f.number {
+		n, err := strconv.ParseInt(string(v), 10, 64)
+		if f.max > 0 && (err != nil || n < f.min || n > f.max) {
+			return nil, fmt.Sprintf("%s must be an integer from %d to %d", q, f.min, f.max)
+		}
+		if err != nil || n < f.min {
+			return nil, q + " must be a non-negative integer"
+		}
+		return strconv.AppendInt(nil, n, 10), ""
+	}
+	var s string
+	if len(v) == 0 || v[0] != '"' || json.Unmarshal(v, &s) != nil {
+		return nil, q + " must be a string"
+	}
+	if f.nonEmpty && s == "" {
+		if f.name == "path" {
+			return nil, `"path" is required; use "." for the workspace root`
+		}
+		return nil, q + " must not be empty"
+	}
+	b, _ := json.Marshal(s)
 	return b, ""
+}
+
+// changedPath validates a successful mutation result for the requested
+// path. It returns the canonical result and the changed path, or ok false.
+func changedPath(result string, args json.RawMessage) (canon, changed string, ok bool) {
+	var req struct{ Path string }
+	if json.Unmarshal(args, &req) != nil {
+		return "", "", false
+	}
+	vals, reason := parseObject(json.RawMessage(result), mutationResult)
+	if reason != "" {
+		return "", "", false
+	}
+	var p string
+	_ = json.Unmarshal(vals["path"], &p)
+	if p != path.Clean(req.Path) || p == "." || !filepath.IsLocal(filepath.FromSlash(p)) {
+		return "", "", false
+	}
+	return `{"path":` + string(vals["path"]) + `,"revision":` + string(vals["revision"]) + `}`, p, true
+}
+
+// shellReport is the result a shell handler must return.
+type shellReport struct {
+	Status    string  `json:"status"`
+	ExitCode  *int    `json:"exit_code,omitempty"`
+	Stdout    *string `json:"stdout"`
+	Stderr    *string `json:"stderr"`
+	Truncated *bool   `json:"truncated"`
+}
+
+// parseShellResult strictly validates a shell handler result and returns it
+// with its canonical encoding, or ok false.
+func parseShellResult(result string) (sr shellReport, canon string, ok bool) {
+	dec := json.NewDecoder(strings.NewReader(result))
+	dec.DisallowUnknownFields()
+	if dec.Decode(&sr) != nil || dec.Decode(&struct{}{}) != io.EOF {
+		return sr, "", false
+	}
+	switch {
+	case sr.Stdout == nil || sr.Stderr == nil || sr.Truncated == nil:
+		return sr, "", false
+	case sr.Status == "exited":
+		if sr.ExitCode == nil {
+			return sr, "", false
+		}
+	case sr.Status == "timeout", sr.Status == "cancelled", sr.Status == "launch_failed":
+		if sr.ExitCode != nil {
+			return sr, "", false
+		}
+	default:
+		return sr, "", false
+	}
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(sr)
+	return sr, strings.TrimSuffix(b.String(), "\n"), true
 }
 
 // dispatch runs a validated batch serially. It returns false when the run's
 // context ended; no later call starts then.
-func (r *run) dispatch(ctx context.Context, reqID string, calls []toolCall, call func(context.Context, string, json.RawMessage) (string, error)) ([]soma.Message, bool) {
+func (r *run) dispatch(ctx context.Context, reqID string, calls []toolCall, call toolHandler) ([]soma.Message, bool) {
 	out := make([]soma.Message, 0, len(calls))
 	for _, c := range calls {
 		if ctx.Err() != nil {
 			return nil, false
 		}
 		info := ToolInfo{OperationID: newID(), RequestID: reqID, Name: "unknown", Phase: ToolStarted}
-		if knownTool(c.name) {
+		if c.offered {
 			info.Name = c.name
 		}
 		r.toolEvent(info)
@@ -309,10 +531,30 @@ func (r *run) dispatch(ctx context.Context, reqID string, calls []toolCall, call
 				outcome = ToolCancelled
 			case err != nil:
 				text, isErr, outcome = err.Error(), true, ToolError
+			case c.name == "shell":
+				if sr, canon, ok := parseShellResult(res); ok {
+					text, info.ShellStatus, info.ExitCode, info.Truncated = canon, sr.Status, sr.ExitCode, *sr.Truncated
+					switch sr.Status {
+					case "timeout", "launch_failed":
+						isErr, outcome = true, ToolError
+					case "cancelled":
+						isErr, outcome = true, ToolCancelled
+					}
+				} else {
+					text, isErr, outcome = "the shell tool did not report its result correctly; the command may have run and changed state", true, ToolError
+				}
+			case isMutation(c.name):
+				if canon, p, ok := changedPath(res, c.args); ok {
+					text, info.ChangedPath = canon, p
+				} else {
+					text, isErr, outcome = "the "+c.name+" tool did not report its result correctly; the file may have changed, so read it before trying again", true, ToolError
+				}
 			}
 		}
 		info.Phase, info.Outcome, info.Elapsed = ToolFinished, outcome, time.Since(begin)
-		text, info.Truncated = capResult(text)
+		var capped bool
+		text, capped = capResult(text)
+		info.Truncated = info.Truncated || capped
 		r.toolEvent(info)
 		if ctx.Err() != nil {
 			return nil, false

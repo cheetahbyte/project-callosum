@@ -30,6 +30,9 @@ func TestConfigurationErrors(t *testing.T) {
 		{[]string{"--ephemeral", "--timeout", "0", "sensitive"}, "timeout"},
 		{[]string{"--ephemeral", "--timeout", "sensitive", "prompt"}, "Usage:"},
 		{[]string{"--ephemeral", " "}, "Usage:"},
+		{[]string{"--ephemeral", "--read-only", "--allow-write", "sensitive"}, "Usage:"},
+		{[]string{"--ephemeral", "--read-only", "--allow-native", "sensitive"}, "Usage:"},
+		{[]string{"--ephemeral", "--allow-native", "--allow-write", "sensitive"}, "Usage:"},
 	} {
 		var out, stderr bytes.Buffer
 		status := run(tc.args, &out, &stderr)

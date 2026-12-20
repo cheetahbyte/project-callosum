@@ -1,19 +1,43 @@
-// Package localtools exposes read-only inspection of one local Workspace
-// directory to a model: the "list" and "read" Tools.
+// Package localtools exposes one local Workspace directory to a model through
+// Tools. Open offers read-only inspection ("list" and "read"); OpenWritable
+// also offers "write" and "edit".
 //
 //	ws, err := localtools.Open(dir)
 //	defer ws.Close()
 //	out, err := ws.Call(ctx, "read", json.RawMessage(`{"path":"go.mod"}`))
 //
-// Both Tools take {"path": string, "offset"?: integer}. path is required and
-// relative to the Workspace root ("." is the root). offset is zero-based: an
-// entry index for list, a byte offset for read. Results are compact JSON and
-// bounded to one page; next_offset is present only when more remains.
+// Arguments are JSON objects; unknown fields are rejected. path is required
+// and relative to the Workspace root ("." is the root). offset is zero-based:
+// an entry index for list, a byte offset for read. Results are compact JSON
+// and bounded to one page; next_offset is present only when more remains.
 //
-//	list: {"path","offset","total","entries":[{"name","type","size"?}],"next_offset"?}
+//	list(path, offset?): {"path","offset","total","entries":[{"name","type","size"?}],"next_offset"?}
 //	      type is "file", "dir", "symlink" or "other"; size only for files.
-//	read: {"path","offset","size","content","next_offset"?}
+//	read(path, offset?): {"path","offset","size","content","next_offset"?,"revision"?}
 //	      content is UTF-8 text that never ends inside a character.
+//
+// A writable Workspace adds revision to reads of files up to MaxFileBytes,
+// and offers:
+//
+//	write(path, content, revision?): {"path","revision"}
+//	edit(path, old, new, revision):  {"path","revision"}
+//
+// write without revision creates the file only if path is absent; with
+// revision it replaces the file only if it still has that revision. edit
+// replaces the one exact occurrence of old with new and requires a revision.
+// A revision is opaque and only valid in the Workspace value that returned
+// it, for the same cleaned path, while the content is unchanged; fabricated,
+// stale or earlier-session revisions are refused without modifying the file.
+// Mutation results report the cleaned, slash-separated path and the new
+// revision, so mutations can be chained without rereading.
+//
+// Content is UTF-8 text without NUL bytes, at most MaxFileBytes. The parent
+// directory must exist. Mutations never follow a symlink in the last path
+// element, write a temporary file in the target directory, and publish it
+// atomically: by hard link for creates (failing if the path exists) and by
+// rename for replacements, which keeps the permission bits but not
+// ownership, extended attributes or other hard links to the old file.
+// Failures remove the temporary file and leave the target unchanged.
 //
 // Containment is enforced during access by os.Root, so paths that leave the
 // root, including through symlinks, are denied. Only directories and regular
@@ -21,12 +45,44 @@
 // actionable messages that contain neither host paths nor tool arguments, so
 // they are safe to return to the model and to log.
 //
+// A writable Workspace holds a non-blocking exclusive flock on the root
+// directory until Close, so at most one Callosum writer, in any process, uses
+// a directory at a time; the kernel releases it when the process exits, and
+// no lock file is left behind. Mutations within a Workspace are serialized.
+// Close waits for a running mutation or command before releasing the slot.
+// External writers (editors, git, shells) are not locked out: a revision
+// check just before publishing narrows, but cannot close, the window in which
+// their concurrent change is overwritten. Writes are only supported on Linux
+// and macOS. Nothing outside explicit mutations is persisted.
+//
+// OpenNative also offers shell, which grants unrestricted native execution as
+// the OS user. It is not a sandbox: a command can read, change or reach
+// anything the user can, regardless of cwd or the Workspace.
+//
+//	shell(command, cwd?, timeout_seconds?): {"status","exit_code"?,"stdout","stderr","truncated"}
+//
+// command runs as /bin/sh -c in cwd (relative, default ".") with stdin from
+// /dev/null and an environment of a fixed PATH, TERM=dumb and only HOME,
+// USER, LOGNAME, TMPDIR and LANG from the host. timeout_seconds defaults to
+// 30 and is at most 120. status is "exited" (with exit_code; 128+n after
+// signal n), "timeout", "cancelled" or "launch_failed". stdout and stderr
+// keep the start of each stream as valid UTF-8, truncated so the whole result
+// stays under MaxShellResultBytes; truncated reports whether anything was
+// dropped. On timeout, cancellation, Close, and after the shell exits, its
+// process group is killed; the call returns once the shell is reaped and
+// holds the writer slot until then. A stopped or failed command may already
+// have changed state, and descendants that left the group may survive.
+//
 // A Workspace is safe for concurrent use.
 package localtools
 
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -45,16 +101,30 @@ const (
 	ListPageEntries = 100
 	// ReadPageBytes is the maximum number of content bytes in one read result.
 	ReadPageBytes = 32 << 10
+	// MaxFileBytes is the largest file a writable Workspace creates, replaces
+	// or reports a revision for.
+	MaxFileBytes = 1 << 20
 
 	maxPathBytes = 4096
+	maxArgsBytes = 16 << 20
 )
 
 // Workspace is an open Workspace root.
 type Workspace struct {
 	root *os.Root
+
+	// Set only for writable Workspaces.
+	key  []byte        // signs revisions issued by this Workspace
+	lock *os.File      // root directory holding the writer flock
+	mu   chan struct{} // serializes mutations
+
+	// Set only for native Workspaces.
+	dir    string             // absolute root path, for command cwd
+	stop   context.Context    // cancelled by Close to stop commands
+	cancel context.CancelFunc // cancels stop
 }
 
-// Open opens the directory at path as a Workspace root.
+// Open opens the directory at path as a read-only Workspace root.
 func Open(path string) (*Workspace, error) {
 	if path == "" {
 		return nil, errors.New("open workspace: empty path")
@@ -66,31 +136,80 @@ func Open(path string) (*Workspace, error) {
 	return &Workspace{root: root}, nil
 }
 
-// Close releases the Workspace root. Later calls fail.
-func (w *Workspace) Close() error {
-	return w.root.Close()
+// OpenWritable opens the directory at path as a Workspace root that also
+// offers write and edit. It fails if another writable Workspace, in this or
+// another process, has the directory open.
+func OpenWritable(path string) (*Workspace, error) {
+	w, err := Open(path)
+	if err != nil {
+		return nil, err
+	}
+	dir, err := w.root.Open(".")
+	if err == nil {
+		err = lockDir(dir)
+		if err != nil {
+			dir.Close()
+		}
+	}
+	if err != nil {
+		w.root.Close()
+		return nil, fmt.Errorf("open workspace: %w", err)
+	}
+	w.key = make([]byte, 32)
+	rand.Read(w.key)
+	w.lock = dir
+	w.mu = make(chan struct{}, 1)
+	return w, nil
 }
+
+// Close releases the Workspace root and, if writable, its writer slot. Later
+// calls fail.
+func (w *Workspace) Close() error {
+	if w.cancel != nil {
+		w.cancel()
+	}
+	var lockErr error
+	if w.lock != nil {
+		// Wait for a running mutation or command to settle.
+		w.mu <- struct{}{}
+		defer func() { <-w.mu }()
+		lockErr = w.lock.Close()
+	}
+	return errors.Join(w.root.Close(), lockErr)
+}
+
+type tool func(context.Context, json.RawMessage) (any, error)
 
 // Call runs the named Tool with JSON arguments and returns its JSON result.
 // On error the result is empty and the error message is safe to show.
 func (w *Workspace) Call(ctx context.Context, name string, args json.RawMessage) (string, error) {
-	var run func(context.Context, string, int64) (any, error)
-	switch name {
-	case "list":
+	var run tool
+	switch {
+	case name == "list":
 		run = w.list
-	case "read":
+	case name == "read":
 		run = w.read
+	case name == "write" && w.key != nil:
+		run = w.write
+	case name == "edit" && w.key != nil:
+		run = w.edit
+	case name == "shell" && w.stop != nil:
+		run = w.shell
+	case w.stop != nil:
+		return "", errors.New("unknown tool: available tools are list, read, write, edit and shell")
+	case w.key != nil:
+		return "", errors.New("unknown tool: available tools are list, read, write and edit")
 	default:
 		return "", errors.New("unknown tool: available tools are list and read")
 	}
-	path, offset, err := parseArgs(args)
-	if err != nil {
-		return "", fmt.Errorf("%s: invalid arguments: %w", name, err)
-	}
 	if err := ctx.Err(); err != nil {
-		return "", fmt.Errorf("%s: cancelled", name)
+		return "", fmt.Errorf("%s: %w", name, errCancelled)
 	}
-	res, err := run(ctx, path, offset)
+	res, err := run(ctx, args)
+	var ae argError
+	if errors.As(err, &ae) {
+		return "", fmt.Errorf("%s: invalid arguments: %s", name, ae)
+	}
 	if err != nil {
 		return "", fmt.Errorf("%s: %w", name, err)
 	}
@@ -103,33 +222,58 @@ func (w *Workspace) Call(ctx context.Context, name string, args json.RawMessage)
 	return strings.TrimSuffix(b.String(), "\n"), nil
 }
 
-func parseArgs(raw json.RawMessage) (string, int64, error) {
+type argError string
+
+func (e argError) Error() string { return string(e) }
+
+// decode strictly decodes one JSON object into v; usage describes it.
+func decode(raw json.RawMessage, v any, usage string) error {
+	switch {
+	case len(raw) > maxArgsBytes:
+		return argError(fmt.Sprintf("arguments are larger than %d bytes", maxArgsBytes))
+	case !utf8.Valid(raw):
+		return argError("arguments are not valid UTF-8")
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		return argError("want a JSON object " + usage)
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return argError("unexpected data after the arguments object")
+	}
+	return nil
+}
+
+func checkPath(p *string) error {
+	switch {
+	case p == nil || *p == "":
+		return argError(`path is required; use "." for the workspace root`)
+	case len(*p) > maxPathBytes:
+		return argError(fmt.Sprintf("path is longer than %d bytes", maxPathBytes))
+	case strings.IndexByte(*p, 0) >= 0:
+		return argError("path contains invalid characters")
+	}
+	return nil
+}
+
+func parsePage(raw json.RawMessage) (string, int64, error) {
 	var a struct {
 		Path   *string `json:"path"`
 		Offset *int64  `json:"offset"`
 	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&a); err != nil {
-		return "", 0, errors.New(`want a JSON object {"path": string, "offset"?: non-negative integer}`)
+	if err := decode(raw, &a, `{"path": string, "offset"?: non-negative integer}`); err != nil {
+		return "", 0, err
 	}
-	if _, err := dec.Token(); err != io.EOF {
-		return "", 0, errors.New("unexpected data after the arguments object")
-	}
-	switch {
-	case a.Path == nil || *a.Path == "":
-		return "", 0, errors.New(`path is required; use "." for the workspace root`)
-	case len(*a.Path) > maxPathBytes:
-		return "", 0, fmt.Errorf("path is longer than %d bytes", maxPathBytes)
-	case strings.IndexByte(*a.Path, 0) >= 0 || !utf8.ValidString(*a.Path):
-		return "", 0, errors.New("path contains invalid characters")
+	if err := checkPath(a.Path); err != nil {
+		return "", 0, err
 	}
 	var offset int64
 	if a.Offset != nil {
 		offset = *a.Offset
 	}
 	if offset < 0 {
-		return "", 0, errors.New("offset must not be negative")
+		return "", 0, argError("offset must not be negative")
 	}
 	return *a.Path, offset, nil
 }
@@ -141,6 +285,15 @@ var (
 	errClosed     = errors.New("workspace is closed")
 	errNotDir     = errors.New("path is not a directory")
 	errNotRegular = errors.New("path is not a regular file")
+	errCancelled  = errors.New("cancelled")
+	errBusy       = errors.New("another Callosum writer is using this workspace; wait for it to finish")
+	errExists     = errors.New("path already exists; read it and pass its revision to replace it")
+	errStale      = errors.New("revision does not match the current file; read it again")
+	errSymlink    = errors.New("path is a symlink; write to the path it points to instead")
+	errNotFile    = errors.New("path must name a file")
+	errText       = errors.New("content must be UTF-8 text without NUL bytes")
+	errTooLarge   = fmt.Errorf("content is larger than %d bytes", MaxFileBytes)
+	errFileLarge  = fmt.Errorf("file is larger than %d bytes and cannot be replaced", MaxFileBytes)
 )
 
 // accessError maps a filesystem error to a fixed message without host paths.
@@ -157,11 +310,11 @@ func accessError(err error) error {
 	}
 }
 
-// openKind opens path only if it is a directory (wantDir) or a regular file.
-// It checks the kind before opening so FIFOs and devices are never opened,
-// opens non-blocking in case the path was swapped meanwhile, and rechecks the
-// kind of what was actually opened.
-func (w *Workspace) openKind(path string, wantDir bool) (*os.File, fs.FileInfo, error) {
+// openKind opens path in root only if it is a directory (wantDir) or a
+// regular file. It checks the kind before opening so FIFOs and devices are
+// never opened, opens non-blocking in case the path was swapped meanwhile,
+// and rechecks the kind of what was actually opened.
+func openKind(root *os.Root, path string, wantDir bool) (*os.File, fs.FileInfo, error) {
 	if filepath.IsAbs(path) || filepath.VolumeName(path) != "" {
 		return nil, nil, errOutside
 	}
@@ -175,14 +328,14 @@ func (w *Workspace) openKind(path string, wantDir bool) (*os.File, fs.FileInfo, 
 		}
 		return fi.Mode().IsRegular()
 	}
-	fi, err := w.root.Stat(path)
+	fi, err := root.Stat(path)
 	if err != nil {
 		return nil, nil, accessError(err)
 	}
 	if !ok(fi) {
 		return nil, nil, kindErr
 	}
-	f, err := w.root.OpenFile(path, os.O_RDONLY|nonBlock, 0)
+	f, err := root.OpenFile(path, os.O_RDONLY|nonBlock, 0)
 	if err != nil {
 		return nil, nil, accessError(err)
 	}
@@ -212,8 +365,12 @@ type listResult struct {
 	NextOffset *int64      `json:"next_offset,omitempty"`
 }
 
-func (w *Workspace) list(_ context.Context, path string, offset int64) (any, error) {
-	f, _, err := w.openKind(path, true)
+func (w *Workspace) list(_ context.Context, raw json.RawMessage) (any, error) {
+	path, offset, err := parsePage(raw)
+	if err != nil {
+		return nil, err
+	}
+	f, _, err := openKind(w.root, path, true)
 	if err != nil {
 		return nil, err
 	}
@@ -258,35 +415,59 @@ type readResult struct {
 	Size       int64  `json:"size"`
 	Content    string `json:"content"`
 	NextOffset *int64 `json:"next_offset,omitempty"`
+	Revision   string `json:"revision,omitempty"`
 }
 
-func (w *Workspace) read(ctx context.Context, path string, offset int64) (any, error) {
-	f, fi, err := w.openKind(path, false)
+func (w *Workspace) read(ctx context.Context, raw json.RawMessage) (any, error) {
+	path, offset, err := parsePage(raw)
+	if err != nil {
+		return nil, err
+	}
+	f, fi, err := openKind(w.root, path, false)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
 	size := fi.Size()
+	// A writable Workspace reads small files whole, so the page and its
+	// revision describe the same content.
+	var whole []byte
+	var rev string
+	if w.key != nil && size <= MaxFileBytes {
+		all, err := io.ReadAll(io.LimitReader(f, MaxFileBytes+1))
+		if err != nil {
+			return nil, accessError(err)
+		}
+		if len(all) <= MaxFileBytes {
+			whole, size = all, int64(len(all))
+			rev = w.revision(filepath.Clean(path), all)
+		}
+	}
 	if offset > size {
 		return nil, fmt.Errorf("offset is past the end of the file (file has %d bytes)", size)
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, errors.New("cancelled")
+		return nil, errCancelled
 	}
-	buf := make([]byte, min(ReadPageBytes, size-offset))
-	n, err := f.ReadAt(buf, offset)
-	if err != nil && err != io.EOF {
-		return nil, accessError(err)
+	var buf []byte
+	if whole != nil {
+		buf = whole[offset:min(size, offset+ReadPageBytes)]
+	} else {
+		buf = make([]byte, min(ReadPageBytes, size-offset))
+		n, err := f.ReadAt(buf, offset)
+		if err != nil && err != io.EOF {
+			return nil, accessError(err)
+		}
+		buf = buf[:n]
 	}
-	buf = buf[:n]
-	more := offset+int64(n) < size
+	more := offset+int64(len(buf)) < size
 	if more {
 		buf = trimPartialRune(buf)
 	}
-	if !utf8.Valid(buf) || bytes.IndexByte(buf, 0) >= 0 {
+	if !isText(buf) {
 		return nil, errors.New("file is not UTF-8 text at this offset")
 	}
-	res := readResult{Path: path, Offset: offset, Size: size, Content: string(buf)}
+	res := readResult{Path: path, Offset: offset, Size: size, Content: string(buf), Revision: rev}
 	if next := offset + int64(len(buf)); more {
 		res.NextOffset = &next
 	}
@@ -305,4 +486,264 @@ func trimPartialRune(b []byte) []byte {
 		}
 	}
 	return b
+}
+
+func isText(b []byte) bool { return utf8.Valid(b) && bytes.IndexByte(b, 0) < 0 }
+
+// revision identifies content at a cleaned path, keyed so that only this
+// Workspace can issue it.
+func (w *Workspace) revision(clean string, content []byte) string {
+	mac := hmac.New(sha256.New, w.key)
+	mac.Write([]byte(filepath.ToSlash(clean)))
+	mac.Write([]byte{0})
+	mac.Write(content)
+	return hex.EncodeToString(mac.Sum(nil)[:16])
+}
+
+type mutationResult struct {
+	Path     string `json:"path"`
+	Revision string `json:"revision"`
+}
+
+func (w *Workspace) write(ctx context.Context, raw json.RawMessage) (any, error) {
+	var a struct {
+		Path     *string `json:"path"`
+		Content  *string `json:"content"`
+		Revision *string `json:"revision"`
+	}
+	if err := decode(raw, &a, `{"path": string, "content": string, "revision"?: string}`); err != nil {
+		return nil, err
+	}
+	if err := checkPath(a.Path); err != nil {
+		return nil, err
+	}
+	switch {
+	case a.Content == nil:
+		return nil, argError("content is required")
+	case a.Revision != nil && *a.Revision == "":
+		return nil, argError("revision must not be empty; omit it to create a new file")
+	}
+	content := []byte(*a.Content)
+	if a.Revision == nil {
+		return w.create(ctx, *a.Path, content)
+	}
+	return w.replace(ctx, *a.Path, *a.Revision, func([]byte) ([]byte, error) { return content, nil })
+}
+
+func (w *Workspace) edit(ctx context.Context, raw json.RawMessage) (any, error) {
+	var a struct {
+		Path     *string `json:"path"`
+		Old      *string `json:"old"`
+		New      *string `json:"new"`
+		Revision *string `json:"revision"`
+	}
+	if err := decode(raw, &a, `{"path": string, "old": string, "new": string, "revision": string}`); err != nil {
+		return nil, err
+	}
+	if err := checkPath(a.Path); err != nil {
+		return nil, err
+	}
+	switch {
+	case a.Old == nil || *a.Old == "":
+		return nil, argError("old is required and must not be empty")
+	case a.New == nil:
+		return nil, argError(`new is required; use "" to delete the old text`)
+	case *a.Old == *a.New:
+		return nil, argError("new must differ from old")
+	case a.Revision == nil || *a.Revision == "":
+		return nil, argError("revision is required; read the file first")
+	}
+	old, repl := []byte(*a.Old), []byte(*a.New)
+	return w.replace(ctx, *a.Path, *a.Revision, func(cur []byte) ([]byte, error) {
+		i := bytes.Index(cur, old)
+		if i < 0 {
+			return nil, errors.New("old text was not found in the file; read it again")
+		}
+		if bytes.Contains(cur[i+1:], old) {
+			return nil, errors.New("old text occurs more than once; include more surrounding text to make it unique")
+		}
+		return slices.Concat(cur[:i], repl, cur[i+len(old):]), nil
+	})
+}
+
+// target opens the parent directory of path as its own root, pinning it for
+// the whole mutation, and returns the file name within it.
+func (w *Workspace) target(path string) (dir *os.Root, name, clean string, err error) {
+	if filepath.IsAbs(path) || filepath.VolumeName(path) != "" {
+		return nil, "", "", errOutside
+	}
+	clean = filepath.Clean(path)
+	parent, name := filepath.Split(clean)
+	if name == "." || name == ".." {
+		return nil, "", "", errNotFile
+	}
+	if parent == "" {
+		parent = "."
+	}
+	dir, err = w.root.OpenRoot(parent)
+	if err != nil {
+		return nil, "", "", accessError(err)
+	}
+	return dir, name, clean, nil
+}
+
+// locked runs fn while holding this Workspace's mutation slot, stopping if
+// ctx is cancelled while waiting.
+func (w *Workspace) locked(ctx context.Context, fn func() (any, error)) (any, error) {
+	select {
+	case w.mu <- struct{}{}:
+	case <-ctx.Done():
+		return nil, errCancelled
+	}
+	defer func() { <-w.mu }()
+	if ctx.Err() != nil {
+		return nil, errCancelled
+	}
+	return fn()
+}
+
+func checkContent(b []byte) error {
+	if len(b) > MaxFileBytes {
+		return errTooLarge
+	}
+	if !isText(b) {
+		return errText
+	}
+	return nil
+}
+
+func (w *Workspace) create(ctx context.Context, path string, content []byte) (any, error) {
+	if err := checkContent(content); err != nil {
+		return nil, err
+	}
+	return w.locked(ctx, func() (any, error) {
+		dir, name, clean, err := w.target(path)
+		if err != nil {
+			return nil, err
+		}
+		defer dir.Close()
+		tmp, err := writeTemp(dir, content, 0o644, false)
+		if err != nil {
+			return nil, err
+		}
+		// After a successful link both names exist; drop the temporary one.
+		defer dir.Remove(tmp)
+		if ctx.Err() != nil {
+			return nil, errCancelled
+		}
+		if err := dir.Link(tmp, name); err != nil {
+			if errors.Is(err, fs.ErrExist) {
+				return nil, errExists
+			}
+			return nil, accessError(err)
+		}
+		return mutationResult{Path: filepath.ToSlash(clean), Revision: w.revision(clean, content)}, nil
+	})
+}
+
+func (w *Workspace) replace(ctx context.Context, path, rev string, change func([]byte) ([]byte, error)) (any, error) {
+	return w.locked(ctx, func() (any, error) {
+		dir, name, clean, err := w.target(path)
+		if err != nil {
+			return nil, err
+		}
+		defer dir.Close()
+		cur, mode, err := readCurrent(dir, name)
+		if err != nil {
+			return nil, err
+		}
+		if !hmac.Equal([]byte(rev), []byte(w.revision(clean, cur))) {
+			return nil, errStale
+		}
+		next, err := change(cur)
+		if err != nil {
+			return nil, err
+		}
+		if err := checkContent(next); err != nil {
+			return nil, err
+		}
+		tmp, err := writeTemp(dir, next, mode, true)
+		if err != nil {
+			return nil, err
+		}
+		defer dir.Remove(tmp) // no-op after a successful rename
+		// Recheck just before publishing to narrow the window for external
+		// writers; Callosum writers are already excluded.
+		again, _, err := readCurrent(dir, name)
+		if err != nil {
+			return nil, err
+		}
+		if !bytes.Equal(again, cur) {
+			return nil, errStale
+		}
+		if ctx.Err() != nil {
+			return nil, errCancelled
+		}
+		if err := dir.Rename(tmp, name); err != nil {
+			return nil, accessError(err)
+		}
+		return mutationResult{Path: filepath.ToSlash(clean), Revision: w.revision(clean, next)}, nil
+	})
+}
+
+// readCurrent returns the content and mode bits of the regular file name in
+// dir, refusing symlinks and files above MaxFileBytes.
+func readCurrent(dir *os.Root, name string) ([]byte, fs.FileMode, error) {
+	fi, err := dir.Lstat(name)
+	if err != nil {
+		return nil, 0, accessError(err)
+	}
+	if fi.Mode()&fs.ModeSymlink != 0 {
+		return nil, 0, errSymlink
+	}
+	f, fi, err := openKind(dir, name, false)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer f.Close()
+	if fi.Size() > MaxFileBytes {
+		return nil, 0, errFileLarge
+	}
+	b, err := io.ReadAll(io.LimitReader(f, MaxFileBytes+1))
+	if err != nil {
+		return nil, 0, accessError(err)
+	}
+	if len(b) > MaxFileBytes {
+		return nil, 0, errFileLarge
+	}
+	return b, fi.Mode() & (fs.ModePerm | fs.ModeSetuid | fs.ModeSetgid | fs.ModeSticky), nil
+}
+
+// writeTemp writes content to a new, uniquely named, synced file in dir and
+// returns its name. With exact, the file gets exactly mode; otherwise mode is
+// reduced by the umask like any new file. On failure nothing is left behind.
+func writeTemp(dir *os.Root, content []byte, mode fs.FileMode, exact bool) (string, error) {
+	var name string
+	var f *os.File
+	var err error
+	for range 8 {
+		name = ".callosum-" + rand.Text()[:16] + ".tmp"
+		f, err = dir.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode.Perm())
+		if !errors.Is(err, fs.ErrExist) {
+			break
+		}
+	}
+	if err != nil {
+		return "", accessError(err)
+	}
+	_, err = f.Write(content)
+	if err == nil && exact {
+		err = f.Chmod(mode)
+	}
+	if err == nil {
+		err = f.Sync()
+	}
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		dir.Remove(name)
+		return "", accessError(err)
+	}
+	return name, nil
 }

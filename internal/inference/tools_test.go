@@ -314,11 +314,11 @@ func TestRejectedAndFailedCallsReturnBoundedErrorsAndModelRecovers(t *testing.T)
 
 func TestInvalidArgumentsAreRejected(t *testing.T) {
 	for _, args := range []string{``, `null`, `[]`, `{}`, `{"path":""}`, `{"path":1}`, `{"path":".","offset":-1}`, `{"path":".","offset":1.5}`, `{"path":".","offset":"1"}`, `{"path":"."} {}`} {
-		if _, reason := canonicalArgs(json.RawMessage(args)); reason == "" {
+		if _, reason := canonicalArgs("read", json.RawMessage(args)); reason == "" {
 			t.Errorf("args %q accepted", args)
 		}
 	}
-	got, reason := canonicalArgs(json.RawMessage(`{"offset":0,"path":"a/b"}`))
+	got, reason := canonicalArgs("list", json.RawMessage(`{"offset":0,"path":"a/b"}`))
 	if reason != "" || string(got) != `{"path":"a/b","offset":0}` {
 		t.Fatalf("got %s, %q", got, reason)
 	}

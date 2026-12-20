@@ -20,7 +20,7 @@ To stream a single response, set `SOMA_URL` to your Soma endpoint (HTTPS except 
 ./callosum --ephemeral --timeout 5m 'prompt'
 ```
 
-Without `--read-only`, Callosum sends one prompt and streams one response without using tools. Neither mode persists Callosum history, but Soma and the upstream provider may retain data.
+Without `--read-only`, `--allow-write`, or `--allow-native`, Callosum sends one prompt and streams one response without using tools. `--ephemeral` does not save Callosum history, but Soma and the upstream provider may retain data.
 
 To let Callosum list directory entries and read files in pages, run this from the directory you want it to inspect (adjust the path to the binary as needed):
 
@@ -28,7 +28,23 @@ To let Callosum list directory entries and read files in pages, run this from th
 ./callosum --ephemeral --read-only 'Summarize this workspace'
 ```
 
-This opt-in is scoped to the current working directory and cannot write files or run shell commands. **Never use `--read-only` in sensitive folders:** file names and contents may be sent to Soma and the configured model provider.
+To explicitly grant write access for this session, use `--allow-write` instead of `--read-only`:
+
+```sh
+./callosum --ephemeral --allow-write 'Fix the typo in README.md'
+```
+
+Both modes can list and read files only within the current working directory. Of these two modes, only `--allow-write` can create or edit files, and neither can run shell commands. **File changes persist even with `--ephemeral`.** Avoid either mode in sensitive folders: file names and contents may be sent to Soma and the configured model provider.
+
+Writes currently support macOS and Linux, existing parent directories and UTF-8 text up to 1 MiB. Edits require a matching revision from this run. Avoid concurrent external edits: the final revision check is not a lock on other editors. Replacing a file preserves permission bits but can change ownership and does not preserve extended attributes or hard-link relationships.
+
+On macOS and Linux, `--allow-native` grants list, read, write, and edit tools plus unrestricted shell execution as your OS user for one run. It cannot be combined with `--read-only` or `--allow-write`.
+
+```sh
+./callosum --ephemeral --allow-native 'Run the project tests and summarize the results'
+```
+
+**This is not a sandbox.** Commands can access files and credentials outside the workspace, use the network, and make changes that persist after the run. Use this mode only if you trust the model with your OS user's access. File contents and shell output, including any secrets they contain, may be sent to Soma and the configured model provider even with `--ephemeral`.
 
 The sections below describe the target architecture, not shipped features.
 

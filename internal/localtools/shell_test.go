@@ -1,0 +1,307 @@
+//go:build darwin || linux
+
+package localtools_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/cheetahbyte/project-callosum/internal/localtools"
+)
+
+type shellResult struct {
+	Status    string `json:"status"`
+	ExitCode  *int   `json:"exit_code"`
+	Stdout    string `json:"stdout"`
+	Stderr    string `json:"stderr"`
+	Truncated bool   `json:"truncated"`
+}
+
+func openN(t *testing.T, dir string) *localtools.Workspace {
+	t.Helper()
+	ws, err := localtools.OpenNative(dir)
+	if err != nil {
+		t.Fatalf("OpenNative: %v", err)
+	}
+	t.Cleanup(func() { ws.Close() })
+	return ws
+}
+
+func shellCtx(t *testing.T, ctx context.Context, ws *localtools.Workspace, args any) (shellResult, string) {
+	t.Helper()
+	b, _ := json.Marshal(args)
+	out, err := ws.Call(ctx, "shell", b)
+	if err != nil {
+		t.Fatalf("shell %s: %v", b, err)
+	}
+	var r shellResult
+	dec := json.NewDecoder(strings.NewReader(out))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&r); err != nil {
+		t.Fatalf("shell result is not JSON: %v: %q", err, out)
+	}
+	return r, out
+}
+
+func shell(t *testing.T, ws *localtools.Workspace, args any) shellResult {
+	t.Helper()
+	r, _ := shellCtx(t, context.Background(), ws, args)
+	return r
+}
+
+func wantExit(t *testing.T, r shellResult, code int) {
+	t.Helper()
+	if r.Status != "exited" || r.ExitCode == nil || *r.ExitCode != code {
+		t.Fatalf("result = %+v, want exited with code %d", r, code)
+	}
+}
+
+func TestShellRequiresNativeGrant(t *testing.T) {
+	dir := t.TempDir()
+	args := `{"command":"touch ran"}`
+	wantErr(t, open(t, dir), "shell", args, "unknown tool")
+	wantErr(t, openW(t, dir), "shell", args, "unknown tool")
+	wantNames(t, dir)
+}
+
+func TestShellRunsCommandInWorkspace(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "sub", "f.txt"), "hello")
+	ws := openN(t, dir)
+
+	r := shell(t, ws, map[string]any{"command": `printf 'out "q"'; printf err >&2; exit 3`})
+	wantExit(t, r, 3)
+	if r.Stdout != `out "q"` || r.Stderr != "err" || r.Truncated {
+		t.Fatalf("result = %+v", r)
+	}
+
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r = shell(t, ws, map[string]any{"command": "pwd -P"})
+	wantExit(t, r, 0)
+	if got := strings.TrimSpace(r.Stdout); got != real {
+		t.Errorf("default cwd = %q, want %q", got, real)
+	}
+	r = shell(t, ws, map[string]any{"command": "cat f.txt", "cwd": "sub"})
+	wantExit(t, r, 0)
+	if r.Stdout != "hello" {
+		t.Errorf("stdout in cwd sub = %q", r.Stdout)
+	}
+
+	// The other tools remain available.
+	mustMutate(t, ws, "write", map[string]any{"path": "new.txt", "content": "x"})
+	wantErr(t, ws, "nope", `{}`, "list, read, write, edit and shell")
+}
+
+func TestShellEnvironmentIsMinimal(t *testing.T) {
+	t.Setenv("CALLOSUM_TEST_SECRET", "hunter2")
+	ws := openN(t, t.TempDir())
+	r := shell(t, ws, map[string]any{"command": "env; command -v ls"})
+	wantExit(t, r, 0)
+	if strings.Contains(r.Stdout, "hunter2") || strings.Contains(r.Stdout, "CALLOSUM_TEST_SECRET") {
+		t.Errorf("environment leaks host variables:\n%s", r.Stdout)
+	}
+	if !strings.Contains(r.Stdout, "PATH=") || !strings.Contains(r.Stdout, "/ls\n") {
+		t.Errorf("environment lacks a usable PATH:\n%s", r.Stdout)
+	}
+}
+
+func TestShellStdinIsClosed(t *testing.T) {
+	ws := openN(t, t.TempDir())
+	r := shell(t, ws, map[string]any{"command": "cat; echo done", "timeout_seconds": 5})
+	wantExit(t, r, 0)
+	if r.Stdout != "done\n" {
+		t.Errorf("stdout = %q", r.Stdout)
+	}
+}
+
+func TestShellRejectsInvalidArguments(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "f.txt"), "x")
+	ws := openN(t, dir)
+	for _, tc := range []struct{ args, contains string }{
+		{`{}`, "command is required"},
+		{`{"command":""}`, "command is required"},
+		{`{"command":"true","extra":1}`, "want a JSON object"},
+		{`{"command":"true","timeout_seconds":0}`, "timeout_seconds"},
+		{`{"command":"true","timeout_seconds":121}`, "timeout_seconds"},
+		{`{"command":"true","timeout_seconds":1.5}`, "want a JSON object"},
+		{`{"command":"true","cwd":"missing"}`, "not found"},
+		{`{"command":"true","cwd":"f.txt"}`, "not a directory"},
+		{`{"command":"true","cwd":".."}`, "outside the workspace"},
+		{fmt.Sprintf(`{"command":"true","cwd":%q}`, dir), "outside the workspace"},
+	} {
+		wantErr(t, ws, "shell", tc.args, tc.contains, dir)
+	}
+}
+
+func TestShellBoundsOutput(t *testing.T) {
+	ws := openN(t, t.TempDir())
+	for _, cmd := range []string{
+		// NUL bytes and invalid UTF-8 inflate the most when escaped.
+		"head -c 200000 /dev/zero; head -c 200000 /dev/zero >&2",
+		`yes '"\' | head -c 1000000; printf '\377\001<&>' | head -c 300000 >&2`,
+		"yes", // never ends on its own
+	} {
+		r, out := shellCtx(t, context.Background(), ws, map[string]any{"command": cmd, "timeout_seconds": 2})
+		if len(out) >= 64<<10 {
+			t.Errorf("%s: result is %d bytes", cmd, len(out))
+		}
+		if !r.Truncated || r.Stdout == "" {
+			t.Errorf("%s: want truncated non-empty stdout, got truncated=%v len=%d", cmd, r.Truncated, len(r.Stdout))
+		}
+	}
+}
+
+func TestShellTimeoutStopsProcessGroup(t *testing.T) {
+	dir := t.TempDir()
+	ws := openN(t, dir)
+	start := time.Now()
+	// The background child keeps the output pipes open.
+	r := shell(t, ws, map[string]any{
+		"command":         "sleep 60 & echo $! > child; echo started; wait",
+		"timeout_seconds": 1,
+	})
+	if r.Status != "timeout" || r.ExitCode != nil {
+		t.Fatalf("result = %+v, want timeout without exit code", r)
+	}
+	if r.Stdout != "started\n" {
+		t.Errorf("stdout = %q", r.Stdout)
+	}
+	if d := time.Since(start); d > 10*time.Second {
+		t.Errorf("timeout took %v", d)
+	}
+	wantGone(t, filepath.Join(dir, "child"))
+}
+
+func wantGone(t *testing.T, pidFile string) {
+	t.Helper()
+	b, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 50 {
+		if syscall.Kill(pid, 0) != nil {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	syscall.Kill(pid, syscall.SIGKILL)
+	t.Errorf("child %d still running", pid)
+}
+
+func waitFile(t *testing.T, path string) {
+	t.Helper()
+	for range 500 {
+		if _, err := os.Stat(path); err == nil {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("%s never appeared", path)
+}
+
+func TestShellCancellation(t *testing.T) {
+	dir := t.TempDir()
+	ws := openN(t, dir)
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		waitFile(t, filepath.Join(dir, "child"))
+		cancel()
+	}()
+	start := time.Now()
+	r, _ := shellCtx(t, ctx, ws, map[string]any{"command": "sleep 60 & echo $! > child; wait"})
+	if r.Status != "cancelled" || r.ExitCode != nil {
+		t.Fatalf("result = %+v, want cancelled without exit code", r)
+	}
+	if d := time.Since(start); d > 10*time.Second {
+		t.Errorf("cancellation took %v", d)
+	}
+	wantGone(t, filepath.Join(dir, "child"))
+
+	// A call cancelled before it starts launches nothing.
+	b, _ := json.Marshal(map[string]any{"command": "touch late"})
+	if _, err := ws.Call(ctx, "shell", b); err == nil || !strings.Contains(err.Error(), "cancelled") {
+		t.Errorf("cancelled call error = %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "late")); err == nil {
+		t.Error("cancelled call ran its command")
+	}
+}
+
+func TestShellReportsLaunchFailure(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "ws")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ws := openN(t, dir)
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	r := shell(t, ws, map[string]any{"command": "true"})
+	if r.Status != "launch_failed" || r.ExitCode != nil {
+		t.Fatalf("result = %+v, want launch_failed without exit code", r)
+	}
+}
+
+func TestShellHoldsWriterSlot(t *testing.T) {
+	dir := t.TempDir()
+	ws := openN(t, dir)
+	if other, err := localtools.OpenWritable(dir); err == nil {
+		other.Close()
+		t.Fatal("writable workspace opened beside a native one")
+	}
+
+	// A mutation waits until a running command has finished.
+	done := make(chan shellResult)
+	go func() {
+		done <- shell(t, ws, map[string]any{"command": "touch started; sleep 1; echo shell > f.txt"})
+	}()
+	waitFile(t, filepath.Join(dir, "started"))
+	b, _ := json.Marshal(map[string]any{"path": "f.txt", "content": "write"})
+	if _, err := call(t, ws, "write", string(b)); err == nil || !strings.Contains(err.Error(), "already exists") {
+		t.Errorf("write during shell: %v", err)
+	}
+	wantExit(t, <-done, 0)
+
+	// Close stops a running command and releases the slot only after it is
+	// reaped. With job control the child leaves the process group, survives
+	// and keeps the output pipes open, so the reap gives up on them later.
+	go func() {
+		done <- shell(t, ws, map[string]any{"command": "set -m; sleep 60 & echo $! > child; wait"})
+	}()
+	child := filepath.Join(dir, "child")
+	waitFile(t, child)
+	t.Cleanup(func() {
+		if b, err := os.ReadFile(child); err == nil {
+			if pid, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil {
+				syscall.Kill(pid, syscall.SIGKILL)
+			}
+		}
+	})
+	start := time.Now()
+	if err := ws.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d < time.Second || d > 10*time.Second {
+		t.Errorf("Close took %v, want it to wait for the reap", d)
+	}
+	if r := <-done; r.Status != "cancelled" {
+		t.Errorf("result after Close = %+v", r)
+	}
+	openW(t, dir)
+}
