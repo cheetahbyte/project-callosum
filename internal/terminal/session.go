@@ -136,7 +136,10 @@ func (s *Session) nativeWarning() {
 // where describes the workspace and the access runs get there.
 func (s *Session) where() string {
 	text := "workspace " + s.scope.Dir() + " · " + s.access()
-	if s.scope.Lowered() {
+	switch {
+	case s.scope.Lowered() && s.scope.Displaced():
+		text += fmt.Sprintf(" (%s applies only to the directory the session started in, and %s no longer names it)", label(s.scope.Granted()), s.scope.Origin())
+	case s.scope.Lowered():
 		text += fmt.Sprintf(" (%s applies only in %s)", label(s.scope.Granted()), s.scope.Origin())
 	}
 	return text
@@ -162,6 +165,8 @@ func (s *Session) switchTo(name, path, text string) {
 	s.scope, s.conversation = c.Scope, ""
 	s.screen.line("workspace "+s.scope.Dir()+" · "+s.access()+" · new conversation; the next prompt starts it", false)
 	switch {
+	case s.scope.Lowered() && s.scope.Displaced():
+		s.screen.line(fmt.Sprintf("runs here are read-only: %s no longer names the directory the session started in, and %s was granted for that directory only", s.scope.Origin(), s.scope.Granted()), false)
 	case c.Lowered:
 		s.screen.line(fmt.Sprintf("runs here are read-only: %s was granted for %s; switching back restores it", s.scope.Granted(), s.scope.Origin()), false)
 	case c.Restored:

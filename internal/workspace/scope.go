@@ -36,13 +36,20 @@ var ErrInvalid = errors.New("not a usable workspace")
 // absolute. The result must be a directory the process can open. Errors
 // wrap ErrInvalid.
 func Resolve(base, path string) (string, error) {
+	dir, _, err := resolve(base, path)
+	return dir, err
+}
+
+// resolve is Resolve that also returns the identity of the directory it
+// opened.
+func resolve(base, path string) (string, os.FileInfo, error) {
 	switch {
 	case strings.TrimSpace(path) == "":
-		return "", fmt.Errorf("an empty path: %w", ErrInvalid)
+		return "", nil, fmt.Errorf("an empty path: %w", ErrInvalid)
 	case strings.ContainsRune(path, 0):
-		return "", fmt.Errorf("a path with a NUL byte: %w", ErrInvalid)
+		return "", nil, fmt.Errorf("a path with a NUL byte: %w", ErrInvalid)
 	case !filepath.IsAbs(path) && !filepath.IsAbs(base):
-		return "", fmt.Errorf("%q is relative and there is no absolute workspace to resolve it against: %w", path, ErrInvalid)
+		return "", nil, fmt.Errorf("%q is relative and there is no absolute workspace to resolve it against: %w", path, ErrInvalid)
 	}
 	dir := path
 	if !filepath.IsAbs(dir) {
@@ -51,17 +58,26 @@ func Resolve(base, path string) (string, error) {
 	dir = filepath.Clean(dir)
 	info, err := os.Stat(dir)
 	if err != nil {
-		return "", fmt.Errorf("%s: %s%s: %w", dir, reason(err), literal(path), ErrInvalid)
+		return "", nil, fmt.Errorf("%s: %s%s: %w", dir, reason(err), literal(path), ErrInvalid)
 	}
 	if !info.IsDir() {
-		return "", fmt.Errorf("%s is not a directory: %w", dir, ErrInvalid)
+		return "", nil, fmt.Errorf("%s is not a directory: %w", dir, ErrInvalid)
 	}
 	f, err := os.Open(dir)
 	if err != nil {
-		return "", fmt.Errorf("%s: %s: %w", dir, reason(err), ErrInvalid)
+		return "", nil, fmt.Errorf("%s: %s: %w", dir, reason(err), ErrInvalid)
 	}
-	_ = f.Close()
-	return dir, nil
+	defer func() { _ = f.Close() }()
+	// The identity of what was opened, not of what the path named a
+	// moment earlier.
+	opened, err := f.Stat()
+	if err != nil {
+		return "", nil, fmt.Errorf("%s: %s: %w", dir, reason(err), ErrInvalid)
+	}
+	if !opened.IsDir() {
+		return "", nil, fmt.Errorf("%s is not a directory: %w", dir, ErrInvalid)
+	}
+	return dir, opened, nil
 }
 
 func reason(err error) string {
@@ -87,13 +103,19 @@ func literal(path string) string {
 }
 
 // Scope is where a session works and the grant its runs get there. The
-// grant given at start belongs to the starting workspace: elsewhere, a
-// grant that changes files or executes commands is lowered to read-only,
-// and returning restores it. The zero value is not usable; use Start.
+// grant given at start belongs to the starting workspace, the directory
+// itself and not only its path: elsewhere, a grant that changes files or
+// executes commands is lowered to read-only, and returning restores it.
+// If the starting path comes to name another directory (a retargeted
+// symlink, a replaced or removed directory), the grant stays lowered
+// there too. The check is made each time Grant is asked, so ask it right
+// before each run; a change between that check and the run's own use of
+// the path is not detected. The zero value is not usable; use Start.
 type Scope struct {
-	origin  string
-	granted Grant
-	dir     string
+	origin   string
+	identity os.FileInfo // of the directory origin named at start
+	granted  Grant
+	dir      string
 }
 
 // Start scopes granted to the workspace dir, which must be absolute and a
@@ -107,11 +129,11 @@ func Start(dir string, granted Grant) (Scope, error) {
 	if !filepath.IsAbs(dir) {
 		return Scope{}, fmt.Errorf("%q is not absolute: %w", dir, ErrInvalid)
 	}
-	resolved, err := Resolve(dir, dir)
+	resolved, identity, err := resolve(dir, dir)
 	if err != nil {
 		return Scope{}, err
 	}
-	return Scope{origin: resolved, granted: granted, dir: resolved}, nil
+	return Scope{origin: resolved, identity: identity, granted: granted, dir: resolved}, nil
 }
 
 // Dir is the current workspace.
@@ -123,12 +145,24 @@ func (s Scope) Origin() string { return s.origin }
 // Granted is the grant given at start.
 func (s Scope) Granted() Grant { return s.granted }
 
-// Grant is the grant runs get in the current workspace.
+// Grant is the grant runs get in the current workspace. It checks the
+// file system each time it is asked; see Scope.
 func (s Scope) Grant() Grant {
-	if s.dir != s.origin && s.granted.changes() {
+	if s.granted.changes() && (s.dir != s.origin || s.Displaced()) {
 		return ReadOnly
 	}
 	return s.granted
+}
+
+// Displaced reports whether the scope is at the origin's path but that
+// path no longer names the directory the session started in, or cannot
+// be checked.
+func (s Scope) Displaced() bool {
+	if s.dir != s.origin {
+		return false
+	}
+	now, err := os.Stat(s.origin)
+	return err != nil || !os.SameFile(now, s.identity)
 }
 
 // Lowered reports whether the current workspace gets less than was granted.
@@ -158,10 +192,11 @@ func (s Scope) Switch(path string) (Change, error) {
 	}
 	next := s
 	next.dir = dir
+	before, after := s.Grant(), next.Grant()
 	return Change{
 		Scope:    next,
 		Moved:    dir != s.dir,
-		Lowered:  next.Grant() != s.Grant() && next.Lowered(),
-		Restored: next.Grant() != s.Grant() && !next.Lowered(),
+		Lowered:  after != before && after != s.granted,
+		Restored: after != before && after == s.granted,
 	}, nil
 }

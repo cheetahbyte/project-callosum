@@ -176,6 +176,33 @@ func TestSwitchWaitsWhileBusyAndKeepsSteering(t *testing.T) {
 	}
 }
 
+func TestReturnToReplacedStartingWorkspaceStaysReadOnly(t *testing.T) {
+	var a string
+	e := startEditor(t, func(s *Session) {
+		a, _ = twoCheckouts(t)
+		s.Workspace, s.Access = a, AccessWrite
+	})
+	e.press("/cd ../b\r")
+	e.expect("(read-only) new > ")
+	if err := os.Rename(a, a+".old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(a, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	e.press("/cd " + a + "\r")
+	e.expect("runs here are read-only: " + a + " no longer names the directory the session started in, and allow-write was granted for that directory only\n")
+	e.press("/pwd\r")
+	e.expect("workspace " + a + " · read-only (allow-write applies only to the directory the session started in, and " + a + " no longer names it)\n")
+	e.press("here\r")
+	if next := e.sent(); next.turn != (Turn{Prompt: "here", Access: AccessReadOnly, Workspace: a}) {
+		t.Fatalf("turn in the replaced workspace %+v", next.turn)
+	}
+	if strings.Contains(e.screen.String(), "back where the session started") {
+		t.Fatal("claimed the grant was restored")
+	}
+}
+
 func TestFailedSwitchGivesThePathBack(t *testing.T) {
 	var a string
 	e := startEditor(t, func(s *Session) {

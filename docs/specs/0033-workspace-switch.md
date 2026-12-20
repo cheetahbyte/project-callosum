@@ -24,7 +24,8 @@ The policy lives in a runtime package (`internal/workspace`), not in the termina
 
 - No in-session grant changes: to use `--allow-write` or `--allow-native` in another workspace, start a session there.
 - No shell-style conveniences: no `cd` without a path for home, no `cd -`, no expansion and no completion.
-- Workspaces are compared by their cleaned absolute path. A symlinked alias of the starting directory, or one of its subdirectories, counts as another workspace and is read-only. The command binds conversations to the real path (symlinks resolved), so two aliases of one directory share saved conversations.
+- Workspaces are compared by their cleaned absolute path. A symlinked alias of the starting directory, or one of its subdirectories, counts as another workspace and is read-only. The starting workspace must also still be the same directory: the scope records its file identity at start and checks it on every switch and each time a turn asks for its grant. If the path now names another directory (a retargeted symlink, a directory renamed away and replaced) or nothing, turns there are read-only, and the switch line and `/pwd` say why. Pointing the path back at the original directory restores the grant.
+- The identity check does not close a race: the path can change between the check and the command opening it for the turn, and the policy makes no promise about that window. A directory removed and recreated may reuse the old identity on file systems that reuse inode numbers. The command binds conversations to the real path (symlinks resolved), so two aliases of one directory share saved conversations.
 - A hosted transport must also honor the turn's workspace. Only the subprocess adapter exists.
 
 ## Decisions
@@ -35,8 +36,9 @@ The policy lives in a runtime package (`internal/workspace`), not in the termina
 
 ## Proof
 
-- Policy, directly: `internal/workspace/workspace_test.go`. It covers literal resolution and refusal of `~`, `$VAR`, wildcards, quotes, files, missing and unreadable directories. It also covers grant lowering and restoration for each grant, subdirectories, a switch to the same workspace, and a failed switch that keeps the scope.
+- Policy, directly: `internal/workspace/scope_test.go`. It covers literal resolution and refusal of `~`, `$VAR`, wildcards, quotes, files, missing and unreadable directories. It also covers grant lowering and restoration for each grant, subdirectories, a switch to the same workspace, a failed switch that keeps the scope, and a starting path retargeted, replaced or removed, both on return and while still in it.
 - Two checkouts with the real binary: `TestSwitchedWorkspaceRunsLaterTurnsThere` (`internal/terminal/workspace_test.go`). Turns read the file of the active checkout. Tools offered change with the grant. A switch starts a new conversation while a failed switch continues the current one. `/resume` lists only the new workspace's conversations, and the terminal process's directory is unchanged.
+- Replaced starting workspace through the terminal: `TestReturnToReplacedStartingWorkspaceStaysReadOnly`. The turn is sent read-only and nothing claims the grant was restored.
 - Busy and steering: `TestSwitchWaitsWhileBusyAndKeepsSteering`. Invalid path given back: `TestFailedSwitchGivesThePathBack`. Unusable start: `TestSessionRefusesUnusableStartingWorkspace`.
 - Through `callosum --interactive`: `TestInteractiveWorkspaceSwitch` (`cmd/callosum/session_test.go`). The turn is saved in the new checkout and not the original.
-- Controlled mutations each failed the suite: removing the subprocess directory, the conversation reset, the busy refusal, grant lowering or the readability check, or sending the start grant after a switch.
+- Controlled mutations each failed the suite: removing the subprocess directory, the conversation reset, the busy refusal, grant lowering or the readability check, or sending the start grant after a switch. So did dropping the identity check from `Scope.Grant`.
