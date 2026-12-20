@@ -371,3 +371,33 @@ LEFT JOIN recoveries rec ON rec.run_id = d.child_run_id
 LEFT JOIN delegation_notices n ON n.child_run_id = d.child_run_id
 WHERE d.parent_run_id = ?
 ORDER BY d.accepted_at, d.child_run_id;
+
+-- name: InsertJob :exec
+-- The grant columns predate trusted agents (ADR 0011) and the table requires
+-- them: no client gives a grant, so they record that the runtime's default
+-- allowed the job.
+INSERT INTO jobs (id, workspace, instance_id, computer, initiator, grant_mode, granter, grant_via, command_sha256, timeout_ns, state, accepted_at)
+VALUES (?, ?, ?, 'local', 'user', 'allow_native', 'runtime', 'trusted_default', ?, ?, 'accepted', ?);
+
+-- name: StartJob :execrows
+UPDATE jobs SET state = 'running', pid = ?, started_at = ? WHERE id = ? AND state = 'accepted';
+
+-- name: SettleJob :execrows
+UPDATE jobs SET state = ?, exit_code = ?, output_bytes = ?, output_incomplete = ?, ended_at = ?
+WHERE id = ? AND state IN ('accepted', 'running');
+
+-- name: RequestJobStop :execrows
+UPDATE jobs SET stop_requested_at = ?
+WHERE id = ? AND state IN ('accepted', 'running') AND stop_requested_at IS NULL;
+
+-- name: GetJob :one
+SELECT * FROM jobs WHERE id = ?;
+
+-- name: FindJob :many
+SELECT id FROM jobs
+WHERE workspace = sqlc.arg(workspace) AND id >= sqlc.arg(low) AND id < sqlc.arg(high)
+ORDER BY id
+LIMIT 2;
+
+-- name: ListJobs :many
+SELECT * FROM jobs WHERE workspace = ? ORDER BY accepted_at DESC, id;

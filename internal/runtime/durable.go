@@ -247,7 +247,8 @@ func recoverRuns(ctx context.Context, store *history.Store, emit func(Event)) er
 // busyError explains why agent run d did not get the workspace: a resent
 // request ID that history already accepted, often for the very run that
 // holds the workspace, is refused as a duplicate naming that run, as Begin
-// would refuse it; anything else is err. It only reads the store.
+// would refuse it; a workspace held by a background job is refused naming
+// the job; anything else is err. It only reads the store.
 func busyError(ctx context.Context, store *history.Store, b history.Binding, d admission, err error) error {
 	if !errors.Is(err, ErrWorkspaceBusy) {
 		return err
@@ -258,7 +259,7 @@ func busyError(ctx context.Context, store *history.Store, b history.Binding, d a
 	if _, ok := errors.AsType[*history.DuplicateError](dup); ok {
 		return beginError(dup, d)
 	}
-	return err
+	return jobBusy(ctx, store, b.Workspace)
 }
 
 // beginError classifies why a turn was not accepted. Nothing was sent.

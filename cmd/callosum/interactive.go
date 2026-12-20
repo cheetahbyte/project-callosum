@@ -101,6 +101,7 @@ func session(budget terminal.Budget, resume string, in, out, errOut *os.File) in
 	styled := terminal.IsTerminal(int(errOut.Fd()))
 	s := &terminal.Session{
 		Transport:  transport,
+		Jobs:       transport.Jobs,
 		In:         in,
 		Out:        out,
 		Err:        errOut,

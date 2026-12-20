@@ -16,7 +16,7 @@ import (
 // one, which would let later text overwrite the line, is shown as ^M.
 // Invalid UTF-8 is shown as U+FFFD.
 func Visible(text string) string {
-	if plain(text) {
+	if isVisibleText(text) {
 		return text
 	}
 	var b strings.Builder
@@ -44,8 +44,8 @@ func Visible(text string) string {
 	return b.String()
 }
 
-// plain reports whether Visible would return text unchanged.
-func plain(text string) bool {
+// isVisibleText reports whether Visible would return text unchanged.
+func isVisibleText(text string) bool {
 	for i := 0; i < len(text); i++ {
 		switch c := text[i]; {
 		case c < 0x20 && c != '\n' && c != '\t', c == 0x7f:

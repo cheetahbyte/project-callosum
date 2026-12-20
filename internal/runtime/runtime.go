@@ -61,10 +61,11 @@ var (
 	ErrWorkspaceUnresolved = errors.New("cannot resolve workspace")
 	// ErrWorkspace means the workspace cannot be opened for an agent run.
 	ErrWorkspace = errors.New("cannot open the current workspace")
-	// ErrWorkspaceBusy refuses an agent run while another agent run, in
-	// this or another process, works in the workspace. Nothing was
-	// recorded or sent; side questions, steering and follow-ups to that run
-	// still work.
+	// ErrWorkspaceBusy refuses an agent run while another agent run or a
+	// background job, in this or another process, works in the workspace.
+	// Nothing was recorded or sent; side questions, steering and follow-ups
+	// to that run still work. A durable run refused for a job gets a
+	// *JobBusyError, which names it.
 	ErrWorkspaceBusy = errors.New("another Callosum agent run is using this workspace")
 	// ErrStoreFailed ends a run whose work history could not be saved.
 	ErrStoreFailed = errors.New("work history could not be saved; the run stopped and stays unfinished until the next durable prompt recovers it as interrupted")

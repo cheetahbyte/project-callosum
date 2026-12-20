@@ -130,10 +130,10 @@ func runShell(ctx context.Context, command, dir string, timeout time.Duration) s
 	cmd.WaitDelay = waitDelay
 
 	res := shellResult{Status: "launch_failed"}
-	g, err := startGroup(ctx)
+	g, err := StartGroup(ctx)
 	if err == nil {
-		defer g.kill() // also once the shell exits, before the result returns
-		g.join(cmd)
+		defer g.Kill() // also once the shell exits, before the result returns
+		g.Join(cmd)
 		err = cmd.Start()
 	}
 	if err == nil {
@@ -146,7 +146,7 @@ func runShell(ctx context.Context, command, dir string, timeout time.Duration) s
 		case tctx.Err() != nil:
 			res.Status = "timeout"
 		default:
-			code := exitCode(cmd.ProcessState)
+			code := ExitCode(cmd.ProcessState)
 			res.Status, res.ExitCode = "exited", &code
 		}
 	}

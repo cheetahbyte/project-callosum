@@ -49,6 +49,9 @@ func (p *inProcess) Send(ctx context.Context, turn terminal.Turn, observe func(t
 		}
 		return v.res, errors.New(msg)
 	}
+	if busy, ok := errors.AsType[*runtime.JobBusyError](err); ok {
+		return v.res, jobBusy(busy)
+	}
 	if err != nil && result.RunID == "" {
 		return v.res, errors.New(errText(err)) // nothing started
 	}

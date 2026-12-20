@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cheetahbyte/project-callosum/internal/jobs"
 	"github.com/cheetahbyte/project-callosum/internal/workspace"
 )
 
@@ -25,10 +26,14 @@ const help = `/help                 list commands
                       /workspace PATH. PATH is taken literally (no ~ or $).
 /pwd                  show the workspace
 /steer MESSAGE        change the working run before its next model request
+` + jobHelp + `
 /quit                 exit (or Ctrl-D)
 A line ending in \ continues on the next line. Ctrl-C interrupts a run.
 While a run works, Enter sends the line as a question about the work: it is
-answered separately, without tools, and the run is not changed.`
+answered separately, without tools, and the run is not changed.
+A job and a coding turn never share a workspace: while a job runs, a prompt
+there is refused and comes back; /cd PATH works in another checkout. Jobs
+end with the session.`
 
 // Session is an interactive conversation with Callosum.
 type Session struct {
@@ -50,12 +55,16 @@ type Session struct {
 	// shows it. In editor mode, Out is then the same terminal as Err.
 	OutTerminal bool
 	Width       func() int // the terminal's width in cells; nil means 80
+	// Jobs opens the runtime's job manager, on the first job command; nil
+	// leaves the job commands unavailable.
+	Jobs func(context.Context) (*jobs.Manager, error)
 
 	screen       *screen
 	scope        workspace.Scope
 	conversation string
 	reader       *lineReader
 	edit         editState
+	jobs         jobState
 }
 
 // Run reads prompts until EOF or /quit and returns nil. Cancelling ctx
@@ -74,6 +83,7 @@ func (s *Session) Run(ctx context.Context) error {
 	styled := s.Styled || s.Editor
 	s.screen = &screen{out: s.Out, err: s.Err, styled: styled, outTerm: s.OutTerminal, color: styled && s.Color, live: s.Editor, outLive: s.Editor && s.OutTerminal, width: s.Width}
 	defer s.screen.end()
+	s.jobs.wake = make(chan struct{}, 1)
 	if s.Editor {
 		s.Input.Raw()
 		defer s.Input.Restore()
@@ -81,6 +91,7 @@ func (s *Session) Run(ctx context.Context) error {
 		defer s.screen.bracketedPaste(false)
 		defer s.screen.end()
 	}
+	defer s.closeJobs()
 	s.banner()
 	if s.Resume != "" {
 		if err := s.resume(ctx, s.Resume); err != nil {
@@ -92,6 +103,7 @@ func (s *Session) Run(ctx context.Context) error {
 	}
 	s.reader = newLineReader(s.In)
 	for {
+		s.jobNotices()
 		text, err := s.read(ctx)
 		if errors.Is(err, io.EOF) {
 			return nil
@@ -255,6 +267,8 @@ func (s *Session) command(ctx context.Context, text string) bool {
 		s.handoff(ctx, text, strings.TrimSpace(text[len(name):]))
 	case name == "/steer":
 		s.steer(ctx, text)
+	case name == "/jobs" || name == "/job":
+		s.jobCommand(ctx, text)
 	case name == "/cd" || name == "/workspace":
 		// The path is the rest of the line, as typed: never split or expanded.
 		s.switchTo(name, strings.TrimSpace(text[len(name):]), text)

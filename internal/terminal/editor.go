@@ -81,6 +81,7 @@ func (s *Session) runEditor(ctx context.Context) error {
 		if ending && !s.busy() {
 			return result
 		}
+		s.jobNotices()
 		s.draw()
 		var events <-chan Event
 		var finished <-chan sent
@@ -105,6 +106,8 @@ func (s *Session) runEditor(ctx context.Context) error {
 			s.answered(a)
 		case <-s.Interrupts:
 			s.interrupt()
+		case <-s.jobs.wake:
+			// A job of the session ended; the loop shows it.
 		case <-stopped:
 			stopped, input, ending, result = nil, nil, true, ctx.Err()
 			s.cancelAll()
