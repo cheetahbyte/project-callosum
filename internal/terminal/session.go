@@ -21,9 +21,7 @@ const help = `/help                 list commands
 /history --path PATH  show the runs that changed a file
 /cd PATH              switch the workspace and start a new conversation; also
                       /workspace PATH. PATH is taken literally (no ~ or $).
-                      allow-write and allow-native apply only where the
-                      session started; elsewhere runs are read-only
-/pwd                  show the workspace and its access
+/pwd                  show the workspace
 /steer MESSAGE        change the working run before its next model request
 /quit                 exit (or Ctrl-D)
 A line ending in \ continues on the next line. Ctrl-C interrupts a run.
@@ -36,7 +34,6 @@ type Session struct {
 	In         io.Reader
 	Out, Err   io.Writer       // answer text; everything else
 	Interrupts <-chan struct{} // one value per Ctrl-C
-	Access     Access          // granted at start, for Workspace only
 	Budget     Budget          // limits for ordinary turns, not questions or steering
 	Workspace  string          // the starting workspace; empty means the current directory
 	Resume     string          // a saved conversation to show and continue
@@ -65,7 +62,7 @@ func (s *Session) Run(ctx context.Context) error {
 	if dir == "" {
 		dir, _ = os.Getwd()
 	}
-	scope, err := workspace.Start(dir, s.Access)
+	scope, err := workspace.Start(dir)
 	if err != nil {
 		return fmt.Errorf("cannot start in the workspace: %w", err)
 	}
@@ -103,7 +100,7 @@ func (s *Session) Run(ctx context.Context) error {
 			if s.command(ctx, text) {
 				return nil
 			}
-		case strings.TrimSpace(text) != "":
+		case strings.TrimSpace(text) != "" && s.usable(text):
 			s.send(ctx, text)
 		}
 		if ctx.Err() != nil {
@@ -112,47 +109,44 @@ func (s *Session) Run(ctx context.Context) error {
 	}
 }
 
-func (s *Session) access() string {
-	return label(s.scope.Grant())
-}
-
-func label(g Access) string {
-	if g == AccessNone {
-		return "no tools"
-	}
-	return string(g)
-}
-
 func (s *Session) banner() {
-	parts := []string{"callosum", s.scope.Dir(), s.access()}
+	parts := []string{"callosum", s.scope.Dir()}
 	if limits := s.Budget.flags(); len(limits) > 0 {
 		parts = append(parts, strings.Join(limits, " "))
 	}
 	s.screen.line(strings.Join(append(parts, "/help lists commands"), " · "), true)
-	s.nativeWarning()
 }
 
-func (s *Session) nativeWarning() {
-	if s.scope.Grant() == AccessNative {
-		s.screen.line("warning: every run may execute any shell command as your OS user, including outside this directory", false)
-	}
-}
-
-// where describes the workspace and the access runs get there.
+// where describes the workspace, and says so if it can no longer be used.
 func (s *Session) where() string {
-	text := "workspace " + s.scope.Dir() + " · " + s.access()
-	switch {
-	case s.scope.Lowered() && s.scope.Displaced():
-		text += fmt.Sprintf(" (%s applies only to the directory the session started in, and %s no longer names it)", label(s.scope.Granted()), s.scope.Origin())
-	case s.scope.Lowered():
-		text += fmt.Sprintf(" (%s applies only in %s)", label(s.scope.Granted()), s.scope.Origin())
+	text := "workspace " + s.scope.Dir()
+	if err := s.scope.Check(); err != nil {
+		text += " · " + stale(s.scope.Dir(), err)
 	}
 	return text
 }
 
+// stale explains a workspace whose path no longer names the directory
+// the session chose, and how to use what it names now.
+func stale(dir string, err error) string {
+	return fmt.Sprintf("%s; runs and inspections there are refused until /cd %s chooses what it names now", err, dir)
+}
+
+// usable reports whether the workspace may be used for text; if not, it
+// gives text back unsent. A workspace whose path came to name another
+// directory is refused rather than used.
+func (s *Session) usable(text string) bool {
+	err := s.scope.Check()
+	if err == nil {
+		return true
+	}
+	s.unsent(text, "cannot use the workspace: "+stale(s.scope.Dir(), err))
+	return false
+}
+
 // switchTo makes path the workspace of later turns and inspections, if
 // nothing is in flight and path is a usable directory. The conversation
-// does not carry over, and the grant follows the scope's policy.
+// does not carry over.
 func (s *Session) switchTo(name, path, text string) {
 	if s.busy() {
 		s.unsent(text, name+" waits until nothing is in flight: interrupt the run first (Ctrl-C)")
@@ -168,16 +162,7 @@ func (s *Session) switchTo(name, path, text string) {
 		return
 	}
 	s.scope, s.conversation = c.Scope, ""
-	s.screen.line("workspace "+s.scope.Dir()+" · "+s.access()+" · new conversation; the next prompt starts it", false)
-	switch {
-	case s.scope.Lowered() && s.scope.Displaced():
-		s.screen.line(fmt.Sprintf("runs here are read-only: %s no longer names the directory the session started in, and %s was granted for that directory only", s.scope.Origin(), s.scope.Granted()), false)
-	case c.Lowered:
-		s.screen.line(fmt.Sprintf("runs here are read-only: %s was granted for %s; switching back restores it", s.scope.Granted(), s.scope.Origin()), false)
-	case c.Restored:
-		s.screen.line(fmt.Sprintf("back where the session started: runs have %s again", s.scope.Granted()), false)
-		s.nativeWarning()
-	}
+	s.screen.line("workspace "+s.scope.Dir()+" · new conversation; the next prompt starts it", false)
 }
 
 func (s *Session) prompt(first bool) {
@@ -191,13 +176,12 @@ func (s *Session) prompt(first bool) {
 	s.screen.prompt(s.screen.dim(s.idleLabel()) + " > ")
 }
 
-// idleLabel names the access and the conversation, in the idle prompt.
+// idleLabel names the conversation, in the idle prompt.
 func (s *Session) idleLabel() string {
-	marker := "new"
-	if s.conversation != "" {
-		marker = s.conversation[:min(6, len(s.conversation))]
+	if s.conversation == "" {
+		return "new"
 	}
-	return "(" + s.access() + ") " + marker
+	return s.conversation[:min(6, len(s.conversation))]
 }
 
 // read returns the next input: a line, or lines joined by a trailing
@@ -261,6 +245,9 @@ func (s *Session) command(ctx context.Context, text string) bool {
 }
 
 func (s *Session) inspect(ctx context.Context, args ...string) {
+	if !s.usable("/" + strings.Join(args, " ")) {
+		return
+	}
 	if err := s.Transport.Inspect(ctx, s.scope.Dir(), s.screen.writer(s.Out), s.screen.writer(s.Err), args...); err != nil {
 		s.screen.line("callosum: "+err.Error(), false)
 	}
@@ -268,6 +255,9 @@ func (s *Session) inspect(ctx context.Context, args ...string) {
 
 // resume shows a saved conversation and makes it the current one.
 func (s *Session) resume(ctx context.Context, id string) error {
+	if err := s.scope.Check(); err != nil {
+		return fmt.Errorf("cannot resume %s: %w", id, err)
+	}
 	if err := s.Transport.Inspect(ctx, s.scope.Dir(), s.screen.writer(s.Out), s.screen.writer(s.Err), "resume", id); err != nil {
 		return err
 	}
@@ -318,7 +308,7 @@ type sent struct {
 func (s *Session) start(ctx context.Context, prompt string) *work {
 	run, cancel := context.WithCancel(ctx)
 	w := &work{prompt: prompt, cancel: cancel, events: make(chan Event), done: make(chan sent, 1), p: progress{start: time.Now()}}
-	turn := Turn{Prompt: prompt, Conversation: s.conversation, Access: s.scope.Grant(), Budget: s.Budget, Workspace: s.scope.Dir()}
+	turn := Turn{Prompt: prompt, Conversation: s.conversation, Budget: s.Budget, Workspace: s.scope.Dir()}
 	go func() {
 		res, err := s.Transport.Send(run, turn, func(e Event) { w.events <- e })
 		w.done <- sent{res, err}

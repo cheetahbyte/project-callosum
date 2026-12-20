@@ -5,7 +5,6 @@ package main
 import (
 	"bytes"
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"slices"
@@ -155,8 +154,8 @@ func TestNoArgumentsOnTerminalStartsSession(t *testing.T) {
 	p := newProvider(t, func(_ int, s *liveStream) { s.answer("hello back") })
 	term := startTTY(t, t.TempDir(), p.env(t, "NO_COLOR=1"))
 	term.expect("callosum · ")
-	term.expect(" · no tools · /help lists commands")
-	term.expect("(no tools) new > ")
+	term.expect(" · /help lists commands")
+	term.expect("new > ")
 	term.write("hello\n")
 	p.next(0)
 	term.expect("hello back")
@@ -169,19 +168,32 @@ func TestNoArgumentsOnTerminalStartsSession(t *testing.T) {
 	if got := p.latest(); !slices.Equal(got, []string{"hello"}) {
 		t.Fatalf("turn sent as %q", got)
 	}
-	if strings.Contains(term.output(), "Usage:") {
-		t.Fatalf("usage printed:\n%q", term.output())
+	if out := term.output(); strings.Contains(out, "Usage:") || strings.Contains(out, "no tools") || strings.Contains(out, "warning") {
+		t.Fatalf("usage, access or a warning printed:\n%q", out)
+	}
+	p.mu.Lock()
+	reqs := slices.Clone(p.reqs)
+	p.mu.Unlock()
+	if len(reqs) != 1 || len(reqs[0].Tools) != 0 {
+		t.Fatalf("%d requests; the terminal added a tool flag", len(reqs))
 	}
 }
 
-func TestReadOnlyOnTerminalStartsSession(t *testing.T) {
-	p := newProvider(t, func(_ int, s *liveStream) { s.answer("unused") })
-	term := startTTY(t, t.TempDir(), p.env(t, "NO_COLOR=1"), "--read-only")
-	term.expect(" · read-only · /help lists commands")
-	term.expect("(read-only) new > ")
-	term.write("/quit\n")
-	if code := term.exit(); code != 0 || p.count() != 0 {
-		t.Fatalf("exit %d, %d requests", code, p.count())
+// TestToolFlagOnTerminalIsUsageError: the session takes no tool flag, so
+// one leaves the command line to the command, which needs a prompt.
+func TestToolFlagOnTerminalIsUsageError(t *testing.T) {
+	for _, flag := range []string{"--read-only", "--allow-write", "--allow-native"} {
+		t.Run(flag, func(t *testing.T) {
+			p := newProvider(t, func(_ int, s *liveStream) { s.answer("unused") })
+			term := startTTY(t, t.TempDir(), p.env(t, "NO_COLOR=1"), flag)
+			term.expect("Usage: callosum")
+			if code := term.exit(); code != 2 || p.count() != 0 {
+				t.Fatalf("exit %d, %d requests", code, p.count())
+			}
+			if strings.Contains(term.output(), " > ") {
+				t.Fatalf("a session started:\n%q", term.output())
+			}
+		})
 	}
 }
 
@@ -223,7 +235,7 @@ func TestCtrlCInterruptsRunAndConversationContinues(t *testing.T) {
 		s.answer("resumed")
 	})
 	term := startTTY(t, t.TempDir(), p.env(t, "NO_COLOR=1"))
-	term.expect("(no tools) new > ")
+	term.expect("new > ")
 	term.write("first question\n")
 	p.next(0)
 	term.expect("partial answer\r\nworking ") // answer and status have separate rows
@@ -299,14 +311,14 @@ func TestDraftTypedDuringRunSurvivesCompletion(t *testing.T) {
 }
 
 func TestTerminalFollowUpAndSteering(t *testing.T) {
-	followUpAndSteering(t, "--read-only")
+	followUpAndSteering(t)
 }
 
 // TestTerminalLimitsLeaveFollowUpAndSteeringAlone: limits given at launch
 // reach the ordinary turn, but a contextual question during it and /steer
 // take none of them, which the command would refuse.
 func TestTerminalLimitsLeaveFollowUpAndSteeringAlone(t *testing.T) {
-	followUpAndSteering(t, "--read-only", "--max-requests", "2", "--max-calls", "1", "--timeout", "5m")
+	followUpAndSteering(t, "--max-requests", "2", "--max-calls", "1", "--timeout", "5m")
 }
 
 // followUpAndSteering asks a question during a session's working turn,
@@ -336,7 +348,7 @@ func followUpAndSteering(t *testing.T, args ...string) {
 		}
 	})
 	term := startTTY(t, t.TempDir(), p.env(t, "NO_COLOR=1"), args...)
-	term.expect("(read-only) new > ")
+	term.expect("new > ")
 	term.write(prompt + "\r")
 	p.next(0)
 	term.expect("working on it\r\nworking ")
@@ -348,7 +360,7 @@ func followUpAndSteering(t *testing.T, args ...string) {
 	p.mu.Lock()
 	primary, side := p.reqs[0], p.reqs[1]
 	p.mu.Unlock()
-	if len(primary.Tools) == 0 || len(side.Tools) != 0 {
+	if len(primary.Tools) != 0 || len(side.Tools) != 0 {
 		t.Fatalf("primary offered %d tools, follow-up offered %d", len(primary.Tools), len(side.Tools))
 	}
 	if len(side.Messages) != 1 || len(side.Messages[0].Blocks) != 2 ||
@@ -421,7 +433,7 @@ func TestResumeInTerminal(t *testing.T) {
 	p.next(0)
 
 	term := startTTY(t, dir, env)
-	term.expect("(no tools) new > ")
+	term.expect("new > ")
 	term.write("/resume\n")
 	term.expect(id)
 	term.expect(" > ")
@@ -430,7 +442,7 @@ func TestResumeInTerminal(t *testing.T) {
 	term.expect(" > ")
 	term.write("/resume " + id + "\n")
 	term.expect("user: remember me")
-	term.expect("(no tools) " + id[:6] + " > ")
+	term.expect(id[:6] + " > ")
 	term.write("follow\n")
 	p.next(1)
 	term.expect("completed · ")
@@ -458,27 +470,20 @@ func TestResumeInTerminal(t *testing.T) {
 	}
 }
 
-// TestTerminalLimitsBoundEveryOrdinaryTurn: --max-requests given at launch
-// bounds the first turn and the turn that continues it. Each fails with the
-// limit before its tool call runs.
+// TestTerminalLimitsBoundEveryOrdinaryTurn: limits given at launch are
+// shown and reach the first turn and the turn that continues it: --timeout
+// ends each whose model does not answer. The request and call limits only
+// bound tool-enabled runs, which the terminal does not start yet (see the
+// interactive terminal specification); here they are accepted with them.
 func TestTerminalLimitsBoundEveryOrdinaryTurn(t *testing.T) {
-	// A run that ignored the limit would get its answer after the call.
-	var p *provider
-	p = newProvider(t, func(n int, s *liveStream) {
-		if p.afterTools(n) {
-			s.answer("beyond the limit")
-			return
-		}
-		s.calls(callBlock(fmt.Sprintf("r%d", n), "read", `{"path":"secret.txt"}`))
-	})
-	dir := t.TempDir()
-	term := startTTY(t, dir, p.env(t, "NO_COLOR=1"), "--read-only", "--max-requests", "1")
-	term.expect(" · read-only · --max-requests 1 · /help lists commands")
+	p := newProvider(t, func(_ int, s *liveStream) { s.block() })
+	term := startTTY(t, t.TempDir(), p.env(t, "NO_COLOR=1"), "--max-requests", "1", "--max-calls", "1", "--timeout", "2s")
+	term.expect(" · --timeout 2s --max-requests 1 --max-calls 1 · /help lists commands")
 	for i, prompt := range []string{"first", "second"} {
 		term.expect(" > ")
 		term.write(prompt + "\r")
 		p.next(i)
-		term.expect("the model did not finish within 1 requests")
+		term.expect("did not finish before its deadline")
 		term.expect("failed · ")
 	}
 	term.expect(" > ")
@@ -488,9 +493,6 @@ func TestTerminalLimitsBoundEveryOrdinaryTurn(t *testing.T) {
 	}
 	if got := p.latest(); !slices.Contains(got, "first") || got[len(got)-1] != "second" {
 		t.Fatalf("second turn did not continue the conversation: %q", got)
-	}
-	if strings.Contains(term.output(), "beyond the limit") || strings.Contains(term.output(), "tool read ") {
-		t.Fatalf("a call beyond the limit started:\n%q", term.output())
 	}
 }
 
@@ -505,7 +507,7 @@ func TestTerminalTimeoutBoundsOrdinaryTurn(t *testing.T) {
 		s.answer("in time")
 	})
 	term := startTTY(t, t.TempDir(), p.env(t, "NO_COLOR=1"), "--timeout", "2s")
-	term.expect(" · no tools · --timeout 2s · /help lists commands")
+	term.expect(" · --timeout 2s · /help lists commands")
 	term.expect(" > ")
 	start := time.Now()
 	term.write("slow\r")

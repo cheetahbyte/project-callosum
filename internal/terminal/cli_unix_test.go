@@ -19,6 +19,10 @@ import (
 // their own process group, must not outlive it. They hold the write end of
 // the alive fifo, so its reader sees EOF once every one of them is gone;
 // the child blocks opening the release fifo until cleanup releases it.
+//
+// Turns never carry a tool flag (see turnArgs), so the test starts the
+// command the way the transport does but with an explicit --allow-native,
+// which the one-shot command still requires for a shell.
 func TestKilledCommandLeavesNoShellRunning(t *testing.T) {
 	dir := t.TempDir()
 	alive, release := filepath.Join(dir, "alive"), filepath.Join(dir, "release")
@@ -68,9 +72,14 @@ func TestKilledCommandLeavesNoShellRunning(t *testing.T) {
 		<-stopped
 		cancel()
 	}()
-	res, err := (&CLI{Path: callosumBin, Grace: 200 * time.Millisecond}).Send(ctx, Turn{Prompt: "run it", Access: AccessNative}, func(Event) {})
-	if err != nil || !res.Killed {
-		t.Fatalf("%+v, %v", res, err)
+	cmd := (&CLI{Path: callosumBin, Grace: 200 * time.Millisecond}).command(ctx, dir, []string{"--allow-native", "--", "run it"})
+	err := cmd.Run()
+	if cmd.ProcessState == nil {
+		t.Fatalf("the command did not run: %v", err)
+	}
+	ws, ok := cmd.ProcessState.Sys().(syscall.WaitStatus)
+	if !ok || !ws.Signaled() || ws.Signal() != syscall.SIGKILL {
+		t.Fatalf("the command was not killed after the grace period: %v", err)
 	}
 	select {
 	case <-gone:

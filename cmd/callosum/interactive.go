@@ -22,9 +22,8 @@ func start(args []string, in, out, errOut *os.File) int {
 	flags.SetOutput(io.Discard) // Parse errors may echo a private argument.
 	interactive := flags.Bool("interactive", false, "")
 	resume := flags.String("resume", "", "")
-	readOnly := flags.Bool("read-only", false, "")
-	allowWrite := flags.Bool("allow-write", false, "")
-	native := flags.Bool("allow-native", false, "")
+	// No tool flag: the session sets no permissions of its own. A tool flag
+	// leaves the command line to run, which reports it as a usage error.
 	timeout := flags.Duration("timeout", 0, "")
 	maxRequests := flags.Int("max-requests", 0, "")
 	maxCalls := flags.Int("max-calls", 0, "")
@@ -36,12 +35,6 @@ func start(args []string, in, out, errOut *os.File) int {
 	if err != nil || flags.NArg() > 0 || !*interactive && !terminals {
 		return run(args, out, errOut)
 	}
-	grants := 0
-	for _, g := range []bool{*readOnly, *allowWrite, *native} {
-		if g {
-			grants++
-		}
-	}
 	set := map[string]bool{}
 	flags.Visit(func(f *flag.Flag) { set[f.Name] = true })
 	// Limits are checked here, before the session starts, with the bounds
@@ -50,24 +43,15 @@ func start(args []string, in, out, errOut *os.File) int {
 	badLimit := set["timeout"] && *timeout <= 0 ||
 		set["max-requests"] && (*maxRequests < 1 || *maxRequests > maxMaxRequests) ||
 		set["max-calls"] && (*maxCalls < 1 || *maxCalls > maxMaxCalls)
-	if grants > 1 || badLimit || set["resume"] && strings.TrimSpace(*resume) == "" {
+	if badLimit || set["resume"] && strings.TrimSpace(*resume) == "" {
 		_, _ = fmt.Fprintln(errOut, usage)
 		return 2
 	}
-	access := terminal.AccessNone
-	switch {
-	case *native:
-		access = terminal.AccessNative
-	case *allowWrite:
-		access = terminal.AccessWrite
-	case *readOnly:
-		access = terminal.AccessReadOnly
-	}
-	return session(access, budget, *resume, in, out, errOut)
+	return session(budget, *resume, in, out, errOut)
 }
 
 // session runs the interactive session; every turn runs this executable.
-func session(access terminal.Access, budget terminal.Budget, resume string, in, out, errOut *os.File) int {
+func session(budget terminal.Budget, resume string, in, out, errOut *os.File) int {
 	self, err := os.Executable()
 	if err != nil {
 		_, _ = fmt.Fprintln(errOut, "callosum: cannot find this program's executable to run turns:", err)
@@ -111,7 +95,6 @@ func session(access terminal.Access, budget terminal.Budget, resume string, in, 
 		Out:        out,
 		Err:        errOut,
 		Interrupts: interrupts,
-		Access:     access,
 		Budget:     budget,
 		Workspace:  workspace,
 		Resume:     resume,

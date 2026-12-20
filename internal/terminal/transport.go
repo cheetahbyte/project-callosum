@@ -7,19 +7,6 @@ import (
 	"io"
 	"strconv"
 	"time"
-
-	"github.com/cheetahbyte/project-callosum/internal/workspace"
-)
-
-// Access is the tool grant repeated for every run of a session.
-type Access = workspace.Grant
-
-// Access modes, named like the command's tool flags.
-const (
-	AccessNone     = workspace.None
-	AccessReadOnly = workspace.ReadOnly
-	AccessWrite    = workspace.Write
-	AccessNative   = workspace.Native
 )
 
 // Budget is the run limits repeated for every ordinary turn of a session.
@@ -49,7 +36,6 @@ func (b Budget) flags() []string {
 type Turn struct {
 	Prompt       string
 	Conversation string // empty starts a new conversation
-	Access       Access
 	Budget       Budget // ignored with FollowUpRun: a follow-up takes no limits
 	FollowUpRun  string // require this live run; never continue its conversation
 	Workspace    string // the directory the turn runs in; empty inherits the client's

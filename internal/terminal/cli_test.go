@@ -190,7 +190,7 @@ func TestPromptsThatLookLikeArguments(t *testing.T) {
 		}
 		conversation = res.Conversation
 	}
-	res, err := cli.Send(t.Context(), Turn{Prompt: "resume", Conversation: conversation, Access: AccessReadOnly}, func(Event) {})
+	res, err := cli.Send(t.Context(), Turn{Prompt: "resume", Conversation: conversation, Budget: Budget{MaxRequests: 4}}, func(Event) {})
 	if err != nil || res.Outcome != "completed" {
 		t.Fatalf("follow-up resume: %+v, %v", res, err)
 	}
@@ -199,8 +199,8 @@ func TestPromptsThatLookLikeArguments(t *testing.T) {
 	}
 	// The command cannot take these (see turnArgs): nothing is sent.
 	for _, turn := range []Turn{
-		{Prompt: "resume", Access: AccessReadOnly},
-		{Prompt: "handoff", Access: AccessReadOnly},
+		{Prompt: "resume", Budget: Budget{MaxCalls: 4}},
+		{Prompt: "handoff", Budget: Budget{MaxRequests: 4}},
 		{Prompt: "ask", Budget: Budget{MaxRequests: 4}},
 		{Prompt: "steer", Budget: Budget{Timeout: time.Minute}},
 	} {

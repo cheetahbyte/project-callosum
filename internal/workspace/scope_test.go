@@ -83,211 +83,159 @@ func TestResolveRefusesUnreadableDirectory(t *testing.T) {
 	}
 }
 
-func TestStartValidatesWorkspaceAndGrant(t *testing.T) {
+func TestStartValidatesWorkspace(t *testing.T) {
 	a, _ := checkouts(t)
-	if _, err := Start("relative", None); !errors.Is(err, ErrInvalid) {
+	if _, err := Start("relative"); !errors.Is(err, ErrInvalid) {
 		t.Errorf("relative start: %v", err)
 	}
-	if _, err := Start(filepath.Join(a, "missing"), None); !errors.Is(err, ErrInvalid) {
+	if _, err := Start(filepath.Join(a, "missing")); !errors.Is(err, ErrInvalid) {
 		t.Errorf("missing start: %v", err)
 	}
-	if _, err := Start(a, Grant("allow-everything")); err == nil {
-		t.Error("unknown grant accepted")
-	}
-	s, err := Start(a+"/.", Write)
-	if err != nil || s.Dir() != a || s.Origin() != a || s.Grant() != Write || s.Lowered() {
+	s, err := Start(a + "/.")
+	if err != nil || s.Dir() != a || s.Check() != nil {
 		t.Fatalf("Start: %+v, %v", s, err)
 	}
 }
 
-func TestSwitchScopesChangingGrantsToTheOrigin(t *testing.T) {
-	for _, c := range []struct {
-		granted, elsewhere Grant
-	}{
-		{None, None},
-		{ReadOnly, ReadOnly},
-		{Write, ReadOnly},
-		{Native, ReadOnly},
-	} {
-		t.Run(string(c.granted)+"_", func(t *testing.T) {
-			a, b := checkouts(t)
-			s, err := Start(a, c.granted)
-			if err != nil {
-				t.Fatal(err)
-			}
-			lowers := c.elsewhere != c.granted
-			away, err := s.Switch("../b")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !away.Moved || away.Scope.Dir() != b || away.Scope.Grant() != c.elsewhere || away.Lowered != lowers || away.Restored || away.Scope.Lowered() != lowers {
-				t.Fatalf("switch away: %+v", away)
-			}
-			back, err := away.Scope.Switch(a)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !back.Moved || back.Scope.Dir() != a || back.Scope.Grant() != c.granted || back.Lowered || back.Restored != lowers {
-				t.Fatalf("switch back: %+v", back)
-			}
-			if s.Dir() != a || away.Scope.Dir() != b {
-				t.Fatal("a switch changed the scope it was called on")
-			}
-		})
+func TestSwitchMovesAndComesBack(t *testing.T) {
+	a, b := checkouts(t)
+	s, err := Start(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	away, err := s.Switch("../b")
+	if err != nil || !away.Moved || away.Scope.Dir() != b || away.Scope.Check() != nil {
+		t.Fatalf("switch away: %+v, %v", away, err)
+	}
+	back, err := away.Scope.Switch(a)
+	if err != nil || !back.Moved || back.Scope.Dir() != a || back.Scope.Check() != nil {
+		t.Fatalf("switch back: %+v, %v", back, err)
+	}
+	if s.Dir() != a || away.Scope.Dir() != b {
+		t.Fatal("a switch changed the scope it was called on")
 	}
 }
 
-// replaceOrigin makes the path origin name another directory than the one
-// a session started in, while that one still exists.
-type replaceOrigin func(t *testing.T, origin string)
+// replaceDir makes the path dir name another directory than the one a
+// scope chose, while that one still exists.
+type replaceDir func(t *testing.T, dir string)
 
-var originReplacements = map[string]replaceOrigin{
-	"retargeted symlink": func(t *testing.T, origin string) {
+var replacements = map[string]replaceDir{
+	"retargeted symlink": func(t *testing.T, dir string) {
 		t.Helper()
-		other := filepath.Join(filepath.Dir(origin), "other")
+		other := filepath.Join(filepath.Dir(dir), "other")
 		if err := os.Mkdir(other, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.Remove(origin); err != nil {
+		if err := os.Remove(dir); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.Symlink(other, origin); err != nil {
+		if err := os.Symlink(other, dir); err != nil {
 			t.Fatal(err)
 		}
 	},
-	"replaced directory": func(t *testing.T, origin string) {
+	"replaced directory": func(t *testing.T, dir string) {
 		t.Helper()
 		// Renamed rather than removed, so the new directory cannot reuse
 		// the old one's file identity.
-		if err := os.Rename(origin, origin+".old"); err != nil {
+		if err := os.Rename(dir, dir+".old"); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.Mkdir(origin, 0o700); err != nil {
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	},
+	"removed directory": func(t *testing.T, dir string) {
+		t.Helper()
+		if err := os.Remove(dir); err != nil {
 			t.Fatal(err)
 		}
 	},
 }
 
-// symlinkedOrigin returns a symlink naming a fresh directory, and b beside it.
-func symlinkedOrigin(t *testing.T) (link, b string) {
+// replaceable returns a directory, a symlink to it for the retargeted
+// case, and a sibling b.
+func replaceable(t *testing.T, name string) (dir, b string) {
 	t.Helper()
 	a, b := checkouts(t)
-	link = filepath.Join(filepath.Dir(a), "link")
+	if name != "retargeted symlink" {
+		return a, b
+	}
+	link := filepath.Join(filepath.Dir(a), "link")
 	if err := os.Symlink(a, link); err != nil {
 		t.Fatal(err)
 	}
 	return link, b
 }
 
-func TestReturnToReplacedOriginStaysReadOnly(t *testing.T) {
-	for name, replace := range originReplacements {
-		for _, granted := range []Grant{Write, Native} {
-			t.Run(name+"/"+string(granted), func(t *testing.T) {
-				origin, b := symlinkedOrigin(t)
-				if name == "replaced directory" {
-					origin, b = checkouts(t)
-				}
-				s, err := Start(origin, granted)
-				if err != nil {
-					t.Fatal(err)
-				}
-				away, err := s.Switch(b)
-				if err != nil {
-					t.Fatal(err)
-				}
-				replace(t, origin)
-				back, err := away.Scope.Switch(origin)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if back.Scope.Dir() != origin || back.Scope.Grant() != ReadOnly || back.Restored || !back.Scope.Lowered() || !back.Scope.Displaced() {
-					t.Fatalf("return to a replaced origin: %+v, grant %s", back, back.Scope.Grant())
-				}
-			})
-		}
-	}
-}
-
-func TestReplacedOriginLowersBeforeTheNextRun(t *testing.T) {
-	for name, replace := range originReplacements {
-		t.Run(name, func(t *testing.T) {
-			origin, _ := symlinkedOrigin(t)
-			if name == "replaced directory" {
-				origin, _ = checkouts(t)
+func TestReplacedWorkspaceIsStale(t *testing.T) {
+	for name, replace := range replacements {
+		t.Run(name+"/starting", func(t *testing.T) {
+			dir, _ := replaceable(t, name)
+			s, err := Start(dir)
+			if err != nil {
+				t.Fatal(err)
 			}
-			s, err := Start(origin, Native)
-			if err != nil || s.Grant() != Native || s.Displaced() {
-				t.Fatalf("Start: %+v, %v", s, err)
+			replace(t, dir)
+			if err := s.Check(); !errors.Is(err, ErrStale) || !strings.Contains(err.Error(), dir) {
+				t.Fatalf("Check after replacement: %v", err)
 			}
-			replace(t, origin)
-			if s.Grant() != ReadOnly || !s.Lowered() || !s.Displaced() {
-				t.Fatalf("origin replaced while in it: grant %s", s.Grant())
+		})
+		t.Run(name+"/switched", func(t *testing.T) {
+			dir, b := replaceable(t, name)
+			s, _ := Start(b)
+			c, err := s.Switch(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			replace(t, dir)
+			if err := c.Scope.Check(); !errors.Is(err, ErrStale) {
+				t.Fatalf("Check after replacement: %v", err)
 			}
 		})
 	}
 }
 
-func TestRemovedOriginLowers(t *testing.T) {
-	a, _ := checkouts(t)
-	s, _ := Start(a, Write)
-	if err := os.Remove(a); err != nil {
-		t.Fatal(err)
-	}
-	if s.Grant() != ReadOnly || !s.Displaced() {
-		t.Fatalf("origin removed: grant %s", s.Grant())
-	}
-}
-
-func TestRestoredSymlinkRestoresGrant(t *testing.T) {
-	origin, b := symlinkedOrigin(t)
-	s, _ := Start(origin, Write)
-	away, _ := s.Switch(b)
-	target, err := os.Readlink(origin)
-	if err != nil {
-		t.Fatal(err)
-	}
-	originReplacements["retargeted symlink"](t, origin)
-	if err = os.Remove(origin); err != nil {
-		t.Fatal(err)
-	}
-	if err = os.Symlink(target, origin); err != nil { // the same directory again
-		t.Fatal(err)
-	}
-	back, err := away.Scope.Switch(origin)
-	if err != nil || back.Scope.Grant() != Write || !back.Restored || back.Scope.Displaced() {
-		t.Fatalf("symlink pointed back at the origin: %+v, %v", back, err)
-	}
-}
-
-func TestSwitchToSubdirectoryOfOriginStillLowers(t *testing.T) {
-	a, _ := checkouts(t)
-	if err := os.Mkdir(filepath.Join(a, "sub"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	s, _ := Start(a, Native)
-	c, err := s.Switch("sub")
-	if err != nil || c.Scope.Grant() != ReadOnly || !c.Lowered {
-		t.Fatalf("subdirectory: %+v, %v", c, err)
+func TestSwitchToReplacedPathChoosesWhatItNamesNow(t *testing.T) {
+	for _, name := range []string{"retargeted symlink", "replaced directory"} {
+		t.Run(name, func(t *testing.T) {
+			dir, b := replaceable(t, name)
+			s, _ := Start(dir)
+			replacements[name](t, dir)
+			c, err := s.Switch(dir)
+			if err != nil || !c.Moved || c.Scope.Dir() != dir || c.Scope.Check() != nil {
+				t.Fatalf("switch to the same path: %+v, %v", c, err)
+			}
+			// Leaving and returning also chooses the directory named now.
+			away, _ := s.Switch(b)
+			back, err := away.Scope.Switch(dir)
+			if err != nil || !back.Moved || back.Scope.Check() != nil {
+				t.Fatalf("return: %+v, %v", back, err)
+			}
+		})
 	}
 }
 
 func TestSwitchToSameWorkspaceChangesNothing(t *testing.T) {
 	a, _ := checkouts(t)
-	s, _ := Start(a, Write)
+	s, _ := Start(a)
 	c, err := s.Switch("../a/")
-	if err != nil || c.Moved || c.Lowered || c.Restored || c.Scope != s {
+	if err != nil || c.Moved || c.Scope != s {
 		t.Fatalf("same workspace: %+v, %v", c, err)
 	}
 }
 
 func TestFailedSwitchKeepsScope(t *testing.T) {
 	a, _ := checkouts(t)
-	s, _ := Start(a, Write)
+	s, _ := Start(a)
 	c, err := s.Switch("missing")
 	if !errors.Is(err, ErrInvalid) || c.Scope != s || c.Moved {
 		t.Fatalf("failed switch: %+v, %v", c, err)
 	}
 	if _, err := (Scope{}).Switch(a); err == nil {
 		t.Fatal("zero scope switched")
+	}
+	if err := (Scope{}).Check(); err == nil {
+		t.Fatal("zero scope checked")
 	}
 }

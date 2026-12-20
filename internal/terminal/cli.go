@@ -28,27 +28,25 @@ type CLI struct {
 // ErrUnsendable means the turn was refused before dispatch.
 var ErrUnsendable = errors.New("the message could not be sent")
 
-// turnArgs builds the command line for t. The command parses a subcommand
-// name as a subcommand unless "--" is its first argument, so such a prompt
-// cannot follow a tool or limit flag in a new conversation. A follow-up's
-// prompt comes after the conversation ID, where flags are no longer parsed;
-// it takes no tool or limit flags.
+// turnArgs builds the command line for t. It never adds a tool flag: the
+// terminal sets no permissions of its own (see the interactive terminal
+// specification), so a turn gets what the command gives a run without one.
+// The command parses a subcommand name as a subcommand unless "--" is its
+// first argument, so such a prompt cannot follow a limit flag in a new
+// conversation. A follow-up's prompt comes after the conversation ID,
+// where flags are no longer parsed; it takes no limit flags.
 func turnArgs(t Turn) ([]string, error) {
 	if t.FollowUpRun != "" {
 		return []string{"--live-follow-up", t.FollowUpRun, "resume", t.Conversation, t.Prompt}, nil
 	}
-	var args []string
-	if t.Access != AccessNone {
-		args = append(args, "--"+string(t.Access))
-	}
-	args = append(args, t.Budget.flags()...)
+	args := t.Budget.flags()
 	if t.Conversation != "" {
 		return append(args, "resume", t.Conversation, t.Prompt), nil
 	}
 	switch t.Prompt {
 	case "resume", "history", "ask", "steer", "handoff":
 		if len(args) > 0 {
-			return nil, fmt.Errorf("the command reads a first prompt %q after a tool or limit flag as a subcommand; rephrase it: %w", t.Prompt, ErrUnsendable)
+			return nil, fmt.Errorf("the command reads a first prompt %q after a limit flag as a subcommand; rephrase it: %w", t.Prompt, ErrUnsendable)
 		}
 	}
 	return append(args, "--", t.Prompt), nil

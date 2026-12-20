@@ -1,27 +1,34 @@
 package terminal
 
 import (
-	"os"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
+// TestToolOperationLeavesOneLine: a tool operation shows in the status
+// while it runs and leaves one line with its outcome. Turns carry no tool
+// flag (see turnArgs), so the command's tool events come from the
+// transport here.
 func TestToolOperationLeavesOneLine(t *testing.T) {
-	p := newProvider(t, func(n int, s *stream) {
-		if n == 0 {
-			s.line(`{"done":true,"message":{"role":"assistant","blocks":[{"type":"tool_call","callId":"c1","name":"read","args":{"path":"notes.txt"}}],"stopReason":"tool_calls"}}`)
-			return
-		}
-		s.answer("read it")
-	})
-	p.setenv(t)
-	if err := os.WriteFile("notes.txt", []byte("hello"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	tr := &fakeTransport{t: t, sends: make(chan *fakeTurn, 1)}
 	var out, diag strings.Builder
-	s := &Session{Transport: &CLI{Path: callosumBin}, In: strings.NewReader("read notes\n"), Out: &out, Err: &diag, Access: AccessReadOnly}
-	if err := s.Run(t.Context()); err != nil {
+	s := &Session{Transport: tr, In: strings.NewReader("read notes\n"), Out: &out, Err: &diag, Workspace: t.TempDir()}
+	done := make(chan error, 1)
+	go func() { done <- s.Run(t.Context()) }()
+	var ft *fakeTurn
+	select {
+	case ft = <-tr.sends:
+	case <-time.After(wait):
+		t.Fatal("nothing was sent")
+	}
+	ft.emit(Event{Kind: EventProgress, Conversation: "c1", Run: "r1"})
+	ft.emit(Event{Kind: EventProgress, Tool: "read"})
+	ft.emit(Event{Kind: EventProgress, Tool: "read", Outcome: "ok"})
+	ft.emit(Event{Kind: EventText, Text: "read it"})
+	ft.end(completed, nil)
+	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
 	d := diag.String()
@@ -55,7 +62,7 @@ func TestScriptedSessionInput(t *testing.T) {
 		t.Errorf("answers %q", out.String())
 	}
 	d := diag.String()
-	if !strings.HasPrefix(d, "callosum · "+cwd(t)+" · no tools · /help lists commands\n") || !strings.Contains(d, "unknown command /bogus") || strings.Count(d, "completed · ") != 3 || strings.ContainsRune(d+out.String(), 0x1b) {
+	if !strings.HasPrefix(d, "callosum · "+cwd(t)+" · /help lists commands\n") || !strings.Contains(d, "unknown command /bogus") || strings.Count(d, "completed · ") != 3 || strings.ContainsRune(d+out.String(), 0x1b) {
 		t.Errorf("diagnostics:\n%s", d)
 	}
 }

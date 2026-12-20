@@ -64,27 +64,15 @@ func TestToolOrLimitFlagWithoutPromptPipedIsUsageError(t *testing.T) {
 	}
 }
 
-// TestInteractivePipedLimits: --max-calls given at launch bounds a piped
-// session's turn, which fails before its calls run; the bounds are accepted.
+// TestInteractivePipedLimits: limits given at launch are accepted within
+// their bounds, shown in the banner and reach a piped session's turn.
 func TestInteractivePipedLimits(t *testing.T) {
-	// A run that ignored the limit would get its answer after the calls.
-	var p *provider
-	p = newProvider(t, func(n int, s *liveStream) {
-		if p.afterTools(n) {
-			s.answer("beyond the limit")
-			return
-		}
-		s.calls(callBlock("ra", "read", `{"path":"a.txt"}`), callBlock("rb", "read", `{"path":"b.txt"}`))
-	})
-	out, diag, code := runPiped(t, t.TempDir(), p.env(t), "look\n", "--interactive", "--read-only", "--max-calls", "1", "--max-requests", "64", "--timeout", "1h")
-	if code != 0 || out != "" || p.count() != 1 {
+	p := newProvider(t, func(_ int, s *liveStream) { s.answer("within") })
+	out, diag, code := runPiped(t, t.TempDir(), p.env(t), "look\n", "--interactive", "--max-calls", "1", "--max-requests", "64", "--timeout", "1h")
+	if code != 0 || out != "within\n" || p.count() != 1 {
 		t.Fatalf("exit %d, %d requests, stdout %q, stderr %q", code, p.count(), out, diag)
 	}
-	wantParts(t, diag, " · read-only · --timeout 1h0m0s --max-requests 64 --max-calls 1 · ",
-		"the model asked for more than 1 tool calls in total", "failed · ")
-	if strings.Contains(diag, "tool read ") {
-		t.Fatalf("a call beyond the limit started:\n%s", diag)
-	}
+	wantParts(t, diag, "callosum · ", " · --timeout 1h0m0s --max-requests 64 --max-calls 1 · ", "completed · ")
 }
 
 func TestSessionUsageErrors(t *testing.T) {
@@ -106,8 +94,10 @@ func TestSessionUsageErrors(t *testing.T) {
 		{"--resume", "ID", "prompt"},
 		{"--resume", "ID"}, // not a terminal and no --interactive
 		{"--interactive", "--resume", " "},
+		{"--interactive", "--read-only"}, // the session sets no permissions
+		{"--interactive", "--allow-write"},
+		{"--interactive", "--allow-native"},
 		{"--interactive", "--read-only", "--allow-write"},
-		{"--interactive", "--allow-native", "--read-only"},
 		{"--interactive", "--bogus"},
 	} {
 		out, diag, code := runPiped(t, t.TempDir(), []string{}, "", args...)
@@ -129,16 +119,8 @@ func TestInteractivePipedConversation(t *testing.T) {
 	if strings.ContainsRune(out+diag, 0x1b) {
 		t.Fatalf("control sequences in piped output:\nstdout %q\nstderr %q", out, diag)
 	}
-	if !strings.HasPrefix(diag, "callosum · ") || !strings.Contains(diag, " · no tools · ") || strings.Count(diag, "completed · ") != 2 {
+	if !strings.HasPrefix(diag, "callosum · ") || strings.Contains(diag, "no tools") || strings.Count(diag, "completed · ") != 2 {
 		t.Fatalf("stderr %q", diag)
-	}
-}
-
-func TestInteractivePipedSessionWithReadOnly(t *testing.T) {
-	p := newProvider(t, func(_ int, s *liveStream) { s.answer("looked") })
-	out, diag, code := runPiped(t, t.TempDir(), p.env(t), "look\n", "--interactive", "--read-only")
-	if code != 0 || out != "looked\n" || !strings.Contains(diag, " · read-only · ") || strings.Count(diag, "completed · ") != 1 {
-		t.Fatalf("exit %d, stdout %q, stderr %q", code, out, diag)
 	}
 }
 
@@ -155,8 +137,8 @@ func TestInteractiveWorkspaceSwitch(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	_, diag, code := runPiped(t, a, env, "/cd ../b\n/pwd\nin b\n/cd ../nowhere\n/pwd\n", "--interactive", "--allow-write")
-	if code != 0 || strings.Count(diag, "workspace "+b+" · read-only") != 3 || !strings.Contains(diag, "cannot switch the workspace") {
+	_, diag, code := runPiped(t, a, env, "/cd ../b\n/pwd\nin b\n/cd ../nowhere\n/pwd\n", "--interactive")
+	if code != 0 || strings.Count(diag, "workspace "+b+" · new conversation") != 1 || strings.Count(diag, "workspace "+b+"\n") != 2 || !strings.Contains(diag, "cannot switch the workspace") {
 		t.Fatalf("exit %d, stderr %q", code, diag)
 	}
 	// The turn was saved to b's conversations, not a's.
@@ -173,14 +155,6 @@ func TestFailedRunKeepsPartialTextAndQuitExitsZero(t *testing.T) {
 	out, diag, code := runPiped(t, t.TempDir(), p.env(t), "fail\n", "--interactive")
 	if code != 0 || out != "partial\n" || !strings.Contains(diag, "callosum: ") || !strings.Contains(diag, "failed · ") {
 		t.Fatalf("exit %d, stdout %q, stderr %q", code, out, diag)
-	}
-}
-
-func TestAllowNativeWarnsAtStart(t *testing.T) {
-	p := newProvider(t, func(_ int, s *liveStream) { s.answer("unused") })
-	_, diag, code := runPiped(t, t.TempDir(), p.env(t), "", "--interactive", "--allow-native")
-	if code != 0 || !strings.Contains(diag, "warning: every run may execute any shell command") || p.count() != 0 {
-		t.Fatalf("exit %d, stderr %q", code, diag)
 	}
 }
 

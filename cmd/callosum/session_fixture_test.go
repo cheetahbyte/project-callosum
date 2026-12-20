@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cheetahbyte/soma/pkg/soma"
 	"github.com/cheetahbyte/soma/pkg/wire"
 )
 
@@ -117,15 +116,6 @@ func (p *provider) latest() []string {
 	return out
 }
 
-// afterTools reports whether request n follows up tool results, rather
-// than a prompt.
-func (p *provider) afterTools(n int) bool {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	msgs := p.reqs[n].Messages
-	return len(msgs) > 0 && msgs[len(msgs)-1].Role == soma.RoleTool
-}
-
 func (p *provider) count() int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -180,11 +170,6 @@ func (s *liveStream) text(text string) {
 func (s *liveStream) settle(stop, failure string) {
 	b, _ := json.Marshal(s.sent)
 	s.line(`{"done":true,"message":{"role":"assistant","blocks":[{"type":"text","text":` + string(b) + `}],"stopReason":"` + stop + `"}` + failure + `}`)
-}
-
-// calls settles the reply as a request for the tool calls in blocks.
-func (s *liveStream) calls(blocks ...string) {
-	s.line(`{"done":true,"message":` + calls("", blocks...) + `}`)
 }
 
 func (s *liveStream) answer(text string) {

@@ -183,10 +183,12 @@ func (s *Session) submit(ctx context.Context, text string) bool {
 		s.ask(ctx, text)
 	case len(s.edit.asked) > 0:
 		s.echo("prompt", text)
-		s.unsent(text, "questions about the last run are still being answered; send it again when they end, so that it runs as a turn with this session's access")
+		s.unsent(text, "questions about the last run are still being answered; send it again when they end, so that it runs as an ordinary turn")
 	default:
 		s.echo("prompt", text)
-		s.edit.work = s.start(ctx, text)
+		if s.usable(text) {
+			s.edit.work = s.start(ctx, text)
+		}
 	}
 	return false
 }

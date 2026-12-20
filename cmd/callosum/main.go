@@ -20,7 +20,7 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/localtools"
 )
 
-const usage = `Usage: callosum [--interactive] [TOOL FLAG] [LIMIT FLAGS] [--timeout 30m] [--resume ID]
+const usage = `Usage: callosum [--interactive] [LIMIT FLAGS] [--timeout 30m] [--resume ID]
        callosum [WORK FLAGS] [--] "prompt"
        callosum [WORK FLAGS] resume ID "follow-up"
        callosum [WORK FLAGS] handoff ID "prompt"
@@ -51,14 +51,15 @@ its size and digest, or skipped with a reason. It counts toward
 
 Without a prompt, on a terminal or with --interactive, callosum starts an
 interactive session in this workspace: each line is a prompt, the first
-starts a conversation and later ones continue it. It takes only a tool
-flag, which grants that access to ordinary turns; limit flags and
---timeout, which bound each ordinary turn as they bound a prompt;
---resume ID, which shows a saved conversation and continues it; and
---interactive, which also reads prompts one per line from a pipe. Every
+starts a conversation and later ones continue it. It takes only limit
+flags and --timeout, which bound each ordinary turn as they bound a
+prompt; --resume ID, which shows a saved conversation and continues it;
+and --interactive, which also reads prompts one per line from a pipe.
+It takes no tool flag and sets no permissions of its own, so for now its
+turns run without tools, as a prompt without a tool flag does. Every
 turn is a saved run of this same program. While work is active, Enter
 asks a separate contextual question without tools or limit flags; /steer
-changes the work and never changes its grant or limits.
+changes the work and never changes its limits.
 Type /help for commands.
 
 Ordinary prompts save local history: the conversation text and a work

@@ -156,7 +156,7 @@ func startEditor(t *testing.T, configure func(*Session)) *editorSession {
 	}
 	s := &Session{
 		Transport: e.tr, In: in, Out: e.screen, Err: e.screen, Interrupts: e.interrupts,
-		Access: AccessReadOnly, Workspace: e.dir, Editor: true, OutTerminal: true, Styled: true,
+		Workspace: e.dir, Editor: true, OutTerminal: true, Styled: true,
 	}
 	if configure != nil {
 		configure(s)
@@ -261,7 +261,7 @@ var completed = Result{Conversation: "c1", Run: "r1", Outcome: "completed", Elap
 func TestQuestionDuringRunIsAnsweredSeparately(t *testing.T) {
 	e := startEditor(t, nil)
 	run := e.working("first")
-	if run.turn != (Turn{Prompt: "first", Access: AccessReadOnly, Workspace: e.dir}) {
+	if run.turn != (Turn{Prompt: "first", Workspace: e.dir}) {
 		t.Fatalf("prompt sent as %+v", run.turn)
 	}
 	e.expect(busyRow)
@@ -288,7 +288,7 @@ func TestQuestionDuringRunIsAnsweredSeparately(t *testing.T) {
 	}
 	run.end(completed, nil)
 	e.expect("completed · 1s · tokens unknown · run r1\n")
-	e.expect("(read-only) c1 > ")
+	e.expect("c1 > ")
 	e.press("next\r")
 	if next := e.sent(); next.turn.Conversation != "c1" {
 		t.Fatalf("the question's conversation replaced the session's: %+v", next.turn)
@@ -348,7 +348,7 @@ func TestUnsentMessagesComeBack(t *testing.T) {
 			}
 			e.expect("4 questions pending")
 		}, "one more", "4 questions are already being answered", busyRow},
-		{"steer without a run", nil, func(*editorSession) {}, "/steer go", "no run is working", "(read-only) new > "},
+		{"steer without a run", nil, func(*editorSession) {}, "/steer go", "no run is working", "new > "},
 		{"steering refused", refused, func(e *editorSession) {
 			e.working("first")
 		}, "/steer go", "the steering was not recorded", busyRow},
@@ -357,8 +357,8 @@ func TestUnsentMessagesComeBack(t *testing.T) {
 			e.press("q\r")
 			e.sent()
 			run.end(completed, nil)
-			e.expect("(read-only) c1 > ")
-		}, "next prompt", "questions about the last run are still being answered", "(read-only) c1 > "},
+			e.expect("c1 > ")
+		}, "next prompt", "questions about the last run are still being answered", "c1 > "},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			e := startEditor(t, c.configure)
@@ -378,10 +378,10 @@ func TestLateQuestionReturnsToDraft(t *testing.T) {
 	e.press("late question\r")
 	q := e.sent()
 	run.end(completed, nil)
-	e.expect("(read-only) c1 > ")
+	e.expect("c1 > ")
 	q.end(Result{ExitCode: 1}, ErrUnsendable)
 	e.expect("the question could not be sent; nothing was sent\n")
-	e.expect("(read-only) c1 > late question")
+	e.expect("c1 > late question")
 	e.nothingSent()
 }
 
@@ -393,11 +393,11 @@ func TestUnsendablePromptIsRecalledWhenTheEditorHasADraft(t *testing.T) {
 	e.expect(busyRow + "draft")
 	ft.end(Result{}, ErrUnsendable)
 	e.expect("the prompt could not be sent; nothing was sent\n")
-	e.expect("(read-only) new > draft")
+	e.expect("new > draft")
 	e.press("\x1b[A")
-	e.expect("(read-only) new > resume")
+	e.expect("new > resume")
 	e.press("\x1b[B")
-	e.expect("(read-only) new > draft")
+	e.expect("new > draft")
 }
 
 func TestCommandsThatLeaveWaitWhileBusy(t *testing.T) {
@@ -427,7 +427,7 @@ func TestCommandsThatLeaveWaitWhileBusy(t *testing.T) {
 		t.Fatalf("inspections %q", got)
 	}
 	run.end(completed, nil)
-	e.expect("(read-only) c1 > ")
+	e.expect("c1 > ")
 	e.exit()
 }
 
@@ -448,7 +448,7 @@ func TestCtrlCWhileBusyKeepsDraft(t *testing.T) {
 	run.end(Result{Conversation: "c1", Run: "r1", Outcome: "cancelled", Elapsed: "1s", Tokens: "unknown"}, nil)
 	q.end(Result{Outcome: "cancelled", Run: "r2", Elapsed: "1s", Tokens: "unknown"}, nil)
 	e.expect("question cancelled · ")
-	e.expect("(read-only) c1 > my draft")
+	e.expect("c1 > my draft")
 	e.nothingSent()
 }
 
@@ -474,11 +474,11 @@ func TestCtrlCAtIdleRemembersDraft(t *testing.T) {
 func TestUpRecallsEarlierPrompt(t *testing.T) {
 	e := startEditor(t, nil)
 	e.working("first prompt").end(completed, nil)
-	e.expect("(read-only) c1 > ")
+	e.expect("c1 > ")
 	e.press("\x1b[A")
-	e.expect("(read-only) c1 > first prompt")
+	e.expect("c1 > first prompt")
 	e.press("\r")
-	if again := e.sent(); again.turn != (Turn{Prompt: "first prompt", Conversation: "c1", Access: AccessReadOnly, Workspace: e.dir}) {
+	if again := e.sent(); again.turn != (Turn{Prompt: "first prompt", Conversation: "c1", Workspace: e.dir}) {
 		t.Fatalf("recalled prompt sent as %+v", again.turn)
 	}
 }
