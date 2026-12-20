@@ -16,14 +16,15 @@ import (
 // binding. Admission, the child's terminal record with its notice, notice
 // delivery, the finalization verdict and a subtree stop are each one
 // immediate transaction, so they serialize against each other. Rules
-// (depth, the delegation setting, grant subsets, shared limits) are not
-// decided here: they come from the caller's Policy, called inside those
+// (depth, the delegation setting, shared limits) are not decided here: they come from the caller's Policy, called inside those
 // transactions with facts read in them. Only the schema CHECKs on depth and
 // the delegation setting remain as a backstop.
 //
 // Operational rows hold no briefs or results: the brief is the child's user
 // message and a notice's summary lives in the transcript-side
 // delegation_notices table.
+//
+// A child is an agent run, offered the same tools as any other (ADR 0011).
 
 // Bounds of delegation payloads.
 const (
@@ -56,13 +57,12 @@ var (
 // AdmissionFacts are what a Policy decides an admission from. They are read
 // in the admission transaction.
 type AdmissionFacts struct {
-	ParentDepth            int    // 0 for the root
-	ParentAllowsDelegation bool   // true for the root; a child's own allow_delegation
-	ParentMode, Mode       string // grant modes; Mode is "none" or "read_only"
-	AllowDelegation        bool   // requested for the child
-	TreeActive             int    // unsettled descendants in the tree, the root excluded
-	TreeChildren           int    // descendants ever admitted in the tree
-	TreeRequests           int    // model requests recorded across the tree
+	ParentDepth            int  // 0 for the root
+	ParentAllowsDelegation bool // true for the root; a child's own allow_delegation
+	AllowDelegation        bool // requested for the child
+	TreeActive             int  // unsettled descendants in the tree, the root excluded
+	TreeChildren           int  // descendants ever admitted in the tree
+	TreeRequests           int  // model requests recorded across the tree
 	BriefBytes             int
 	// Brief is for validation only. It never reaches an error of this
 	// package; a policy error must not quote it either.
@@ -88,7 +88,7 @@ type Policy struct {
 // ChildRequest is a parent's validated delegation call.
 type ChildRequest struct {
 	RequestID, CallID, OperationID string // the parent's request, call and operation that asked
-	Brief, Mode                    string // Mode "none" | "read_only"
+	Brief                          string
 	AllowDelegation                bool
 }
 
@@ -119,19 +119,22 @@ type Closing struct {
 
 // ChildLink describes a child of a run, without brief or summary text.
 type ChildLink struct {
-	RunID, Mode, RequestID, CallID, Outcome, Notice, DeliveredRequest string
-	Depth, ObjectiveRev                                               int
-	AllowDelegation, Superseded                                       bool
+	RunID, RequestID, CallID, Outcome, Notice, DeliveredRequest string
+	// LegacyMode is the legacy grant mode of a child recorded before ADR
+	// 0011 (none or read_only); empty for a later child.
+	LegacyMode                  string
+	Depth, ObjectiveRev         int
+	AllowDelegation, Superseded bool
 }
 
 // Delegate admits a child run for the brief r asks for, in one immediate
 // transaction: the child's conversation, run, user message (the brief),
-// work record, grant (r.Mode, granted by the parent run) and its link to
-// the parent's request, call and operation. The child's conversation lock
+// work record as an agent run and its link to the parent's request, call
+// and operation. The child's conversation lock
 // is taken before the commit and held by the returned Pending.
 //
 // The same (request, call) again returns the original child with Duplicate
-// set when the brief, mode and flag match, and fails with ErrInvalid
+// set when the brief and allow_delegation match, and fails with ErrInvalid
 // otherwise. A lifecycle or policy refusal wraps ErrRefused.
 func (p *Pending) Delegate(ctx context.Context, r ChildRequest) (Child, error) {
 	switch {
@@ -141,14 +144,12 @@ func (p *Pending) Delegate(ctx context.Context, r ChildRequest) (Child, error) {
 		return Child{}, fmt.Errorf("history: the run is not part of a delegation tree: %w", ErrInvalid)
 	case !isID(r.RequestID), !isID(r.OperationID), r.CallID == "", !isLabel(r.CallID):
 		return Child{}, fmt.Errorf("history: invalid delegation request: %w", ErrInvalid)
-	case r.Mode != "none" && r.Mode != "read_only":
-		return Child{}, fmt.Errorf("history: invalid delegation mode: %w", ErrInvalid)
 	}
 	sum := sha256.Sum256([]byte(r.Brief))
 	brief := hex.EncodeToString(sum[:])
 	child := &Pending{
-		ID: p.s.newID(), RunID: randomID(), GrantID: randomID(), s: p.s, retain: p.retain,
-		AllowsDelegation: r.AllowDelegation, ParentRunID: p.RunID, Mode: r.Mode, policy: p.policy,
+		ID: p.s.newID(), RunID: randomID(), storageRow: randomID(), s: p.s, retain: p.retain,
+		AllowsDelegation: r.AllowDelegation, ParentRunID: p.RunID, Tools: true, policy: p.policy,
 	}
 	// Held from before the commit, so no recovery sweep can see the child
 	// without its owner.
@@ -183,7 +184,7 @@ func replay(ctx context.Context, q *sqldb.Queries, parent string, r ChildRequest
 		return nil, err
 	}
 	d := rows[0]
-	if d.BriefSha256 != brief || d.Mode != r.Mode || (d.AllowDelegation == 1) != r.AllowDelegation {
+	if d.BriefSha256 != brief || (d.AllowDelegation == 1) != r.AllowDelegation {
 		return nil, fmt.Errorf("history: that delegation was already admitted with other input: %w", ErrInvalid)
 	}
 	return &Child{RunID: d.ChildRunID, ConversationID: d.ConversationID, Depth: int(d.Depth), Duplicate: true}, nil
@@ -230,7 +231,7 @@ func (p *Pending) admit(ctx context.Context, q *sqldb.Queries, child *Pending, r
 		return err
 	}
 	if refused := p.policy.Admit(AdmissionFacts{
-		ParentDepth: depth, ParentAllowsDelegation: allows, ParentMode: parent.GrantMode, Mode: r.Mode,
+		ParentDepth: depth, ParentAllowsDelegation: allows,
 		AllowDelegation: r.AllowDelegation, TreeActive: int(tree.Active), TreeChildren: int(tree.Children),
 		TreeRequests: int(tree.Requests), BriefBytes: len(r.Brief), Brief: r.Brief,
 	}); refused != nil {
@@ -251,16 +252,14 @@ func (p *Pending) admit(ctx context.Context, q *sqldb.Queries, child *Pending, r
 		return err
 	}
 	child.Depth, child.root = depth+1, root
-	// The grant is derived from the parent's, never given by the OS user:
-	// the granter names the parent run. via stays 'cli_flag' in the row
-	// (see migration 0006); Inspect reports the derivation.
-	o := Options{Grant: Grant{Mode: r.Mode, Granter: "run:" + p.RunID}, Retain: p.retain}
+	o := Options{Tools: true, Retain: p.retain}
 	if err := p.s.insertRun(ctx, q, child, parent.Workspace, r.Brief, randomID(), o, now); err != nil {
 		return err
 	}
 	return q.InsertDelegation(ctx, sqldb.InsertDelegationParams{
 		ChildRunID: child.RunID, ParentRunID: p.RunID, RootRunID: root, Depth: int64(child.Depth),
 		AllowDelegation: boolInt(r.AllowDelegation), RequestID: r.RequestID, CallID: r.CallID, OperationID: r.OperationID,
+		// The parent's storage row in grants, which the schema requires.
 		ParentGrantID: parent.GrantID, BriefSha256: brief, ObjectiveRev: rev, AcceptedAt: now,
 	})
 }
@@ -478,11 +477,14 @@ func childLinks(ctx context.Context, q *sqldb.Queries, run string, ended bool) (
 	var out []ChildLink
 	for _, r := range rows {
 		out = append(out, ChildLink{
-			RunID: r.ChildRunID, Mode: r.Mode, RequestID: r.RequestID, CallID: r.CallID,
+			RunID: r.ChildRunID, RequestID: r.RequestID, CallID: r.CallID,
 			Outcome: turnOutcome(r.Outcome, r.Disposition), Notice: noticeState(r.NoticeAt, r.DeliveredRequestID, ended),
 			DeliveredRequest: r.DeliveredRequestID.String, Depth: int(r.Depth), ObjectiveRev: int(r.ObjectiveRev),
 			AllowDelegation: r.AllowDelegation == 1, Superseded: r.Superseded.Int64 == 1,
 		})
+		if legacyGrant(r.Granter) {
+			out[len(out)-1].LegacyMode = r.Mode
+		}
 	}
 	return out, nil
 }

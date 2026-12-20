@@ -123,7 +123,10 @@ type Turn struct {
 
 // Options are the per-run choices of Begin.
 type Options struct {
-	Grant  Grant
+	// Tools marks an agent run, offered the workspace tools; false is a
+	// text-only run (such as a side question) offered none. This is the
+	// kind of interaction, not a permission (ADR 0011).
+	Tools  bool
 	Retain bool // retain reply text, tool arguments and results for context
 	// ClientRequest is the dedupe key of the request, unique per store.
 	// Callers pass a fresh random value by default.
@@ -197,8 +200,6 @@ type Store struct {
 type Pending struct {
 	ID, RunID string
 	Prior     []Turn // earlier turns of the conversation, in order
-	// GrantID is the run's grant, recorded with every operation.
-	GrantID string
 	// Unknown lists earlier operations of the conversation, or of the
 	// handed-off conversation, whose effect is unknown or that never
 	// settled, in order. Empty for another new conversation.
@@ -219,21 +220,24 @@ type Pending struct {
 	Snapshot string
 	// Delegation position: Depth is 0 for a root or a run outside a tree;
 	// AllowsDelegation is true for a delegation root and for a child its
-	// parent enabled; ParentRunID is the delegating run of a child; Mode is
-	// the run's grant mode. Read only.
+	// parent enabled; ParentRunID is the delegating run of a child; Tools
+	// reports an agent run (a child always is one). Read only.
 	Depth            int
 	AllowsDelegation bool
 	ParentRunID      string
-	Mode             string
+	Tools            bool
 
-	handoff  HandoffSizes // the parts of a handoff record
-	policy   *Policy      // the tree's rules; nil outside a delegation tree
-	root     string       // the tree's root run
-	sideConv string       // the conversation of SideOf
-	s        *Store
-	lock     *os.File
-	retain   bool
-	finished bool
+	// storageRow is the ID of the run's row in the grants table, which the
+	// schema still requires; operations and delegations reference it.
+	storageRow string
+	handoff    HandoffSizes // the parts of a handoff record
+	policy     *Policy      // the tree's rules; nil outside a delegation tree
+	root       string       // the tree's root run
+	sideConv   string       // the conversation of SideOf
+	s          *Store
+	lock       *os.File
+	retain     bool
+	finished   bool
 }
 
 // Open creates dir (0700) and the database (0600) if needed and applies
@@ -476,11 +480,9 @@ func (s *Store) Resolve(ctx context.Context, workspace, id string) (string, erro
 // (or a unique prefix) names one in b.Workspace with the same binding.
 // Under the conversation lock it first recovers the conversation's dead
 // runs, then reconstructs the earlier turns and calls o.Check, all in the
-// acceptance transaction with the new run's work record and grant.
+// acceptance transaction with the new run's work record.
 func (s *Store) Begin(ctx context.Context, b Binding, id, prompt string, o Options) (*Pending, error) {
 	switch {
-	case !grantModes[o.Grant.Mode]:
-		return nil, fmt.Errorf("history: unknown grant mode: %w", ErrInvalid)
 	case b.Workspace == "" || b.Endpoint == "" || b.Upstream == "" || b.Model == "":
 		return nil, fmt.Errorf("history: incomplete binding: %w", ErrInvalid)
 	case prompt == "":
@@ -497,22 +499,9 @@ func (s *Store) Begin(ctx context.Context, b Binding, id, prompt string, o Optio
 		return nil, fmt.Errorf("history: %w", err)
 	}
 	isNew := id == ""
-	id, err := s.targets(ctx, b.Workspace, id, &o)
+	id, side, err := s.unused(ctx, b, id, prompt, &o)
 	if err != nil {
 		return nil, err
-	}
-	side, err := s.sideRun(ctx, &o)
-	if err != nil {
-		return nil, err
-	}
-	// A resent request reports its original run even while that run lives,
-	// and a resent side run even after its target finished.
-	refused, err := duplicate(ctx, s.q, b, id, prompt, o, side.ConversationID)
-	if err != nil {
-		return nil, storageError("check request ID", err)
-	}
-	if refused != nil {
-		return nil, refused
 	}
 	agent := randomID()
 	if o.SideOf != "" {
@@ -536,8 +525,8 @@ func (s *Store) Begin(ctx context.Context, b Binding, id, prompt string, o Optio
 	}
 	defer release()
 	p := &Pending{
-		ID: id, RunID: randomID(), GrantID: randomID(), SideOf: o.SideOf, SideKind: o.SideKind, sideConv: side.ConversationID,
-		HandoffOf: o.HandoffOf, s: s, lock: lock, retain: o.Retain, Mode: o.Grant.Mode,
+		ID: id, RunID: randomID(), storageRow: randomID(), SideOf: o.SideOf, SideKind: o.SideKind, sideConv: side.ConversationID,
+		HandoffOf: o.HandoffOf, s: s, lock: lock, retain: o.Retain, Tools: o.Tools,
 	}
 	if o.Delegation != nil {
 		p.policy, p.root, p.AllowsDelegation = o.Delegation, p.RunID, true
@@ -547,6 +536,42 @@ func (s *Store) Begin(ctx context.Context, b Binding, id, prompt string, o Optio
 		return nil, err
 	}
 	return p, nil
+}
+
+// Duplicate returns, without locking or recording anything, the refusal
+// Begin would give the request because its ID was already accepted: a
+// *DuplicateError for the same input, or another error as Begin would
+// return it. It returns nil for an unused or blank request ID.
+func (s *Store) Duplicate(ctx context.Context, b Binding, id, prompt string, o Options) error {
+	if o.ClientRequest == "" {
+		return nil
+	}
+	_, _, err := s.unused(ctx, b, id, prompt, &o)
+	return err
+}
+
+// unused resolves the targets of a turn as Begin does and refuses it when
+// its request ID was already accepted. It returns the full conversation ID
+// (blank for a new one) and the side run's target.
+func (s *Store) unused(ctx context.Context, b Binding, id, prompt string, o *Options) (string, sqldb.SideTargetRow, error) {
+	id, err := s.targets(ctx, b.Workspace, id, o)
+	if err != nil {
+		return "", sqldb.SideTargetRow{}, err
+	}
+	side, err := s.sideRun(ctx, o)
+	if err != nil {
+		return "", sqldb.SideTargetRow{}, err
+	}
+	// A resent request reports its original run even while that run lives,
+	// and a resent side run even after its target finished.
+	refused, err := duplicate(ctx, s.q, b, id, prompt, *o, side.ConversationID)
+	if err != nil {
+		return "", sqldb.SideTargetRow{}, storageError("check request ID", err)
+	}
+	if refused != nil {
+		return "", sqldb.SideTargetRow{}, refused
+	}
+	return id, side, nil
 }
 
 // targets resolves conversation id, unless blank, and o.HandoffOf to full
@@ -765,8 +790,8 @@ func (p *Pending) checkContext(ctx context.Context, q *sqldb.Queries, o Options)
 	return nil
 }
 
-// insertRun records the accepted run, its prompt, work record, grant and
-// any snapshot.
+// insertRun records the accepted run, its prompt, work record and any
+// snapshot.
 func (s *Store) insertRun(ctx context.Context, q *sqldb.Queries, p *Pending, workspace, prompt, agent string, o Options, now int64) error {
 	runSeq, err := q.NextRunSeq(ctx, p.ID)
 	if err != nil {

@@ -47,7 +47,6 @@ type Request struct {
 	Timeout     time.Duration
 	Cwd         string
 	Argv        []string // Argv[0] is the executable
-	AllowNative bool     // the grant given on this invocation
 }
 
 // Spec is a syntactically valid request. Its exported fields are what
@@ -96,8 +95,6 @@ func Normalize(req Request) (Spec, error) {
 		return Spec{}, errors.New("the start window must be positive")
 	case req.Timeout <= 0:
 		return Spec{}, errors.New("the command timeout must be positive")
-	case !req.AllowNative:
-		return Spec{}, errors.New("native execution needs --allow-native on this invocation")
 	case !filepath.IsAbs(req.Cwd) || strings.IndexByte(req.Cwd, 0) >= 0:
 		return Spec{}, errors.New("the workspace directory must be an absolute path")
 	case len(req.Argv) == 0 || !filepath.IsAbs(req.Argv[0]):

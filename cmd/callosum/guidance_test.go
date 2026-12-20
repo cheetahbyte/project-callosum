@@ -51,15 +51,15 @@ func filesContaining(t *testing.T, dir, s string) []string {
 	return found
 }
 
-func TestToolModesSendRootGuidanceAsUntrustedSystemPrompt(t *testing.T) {
+func TestAgentRunsSendRootGuidanceAsUntrustedSystemPrompt(t *testing.T) {
 	content := "Prefer tabs. " + guidanceSentinel + "\n"
 	loaded := fmt.Sprintf("project_guidance=loaded path=AGENTS.md bytes=%d sha256=%s trust=untrusted\n", len(content), sha(content))
-	for _, mode := range []string{"--read-only", "--allow-write", "--allow-native"} {
+	{
 		for _, ephemeral := range []bool{true, false} {
-			t.Run(fmt.Sprintf("%s ephemeral=%t", mode, ephemeral), func(t *testing.T) {
+			t.Run(fmt.Sprintf("ephemeral=%t", ephemeral), func(t *testing.T) {
 				dir, home := workspace(t)
 				writeFile(t, "AGENTS.md", content)
-				args := []string{mode, "go"}
+				args := []string{"go"}
 				if ephemeral {
 					args = append([]string{"--ephemeral"}, args...)
 				}
@@ -94,19 +94,38 @@ func TestToolModesSendRootGuidanceAsUntrustedSystemPrompt(t *testing.T) {
 	}
 }
 
-func TestRunsWithoutToolsReadNoGuidance(t *testing.T) {
-	for _, args := range [][]string{{"go"}, {"--ephemeral", "go"}} {
-		t.Run(strings.Join(args, " "), func(t *testing.T) {
-			workspace(t)
-			writeFile(t, "AGENTS.md", guidanceSentinel+"\n")
-			reqs, diag, code := guidanceRequests(t, args...)
-			if code != 0 || len(reqs) != 1 {
-				t.Fatalf("status %d, %d requests: %s", code, len(reqs), diag)
-			}
-			if reqs[0].System != "" || strings.Contains(diag, "project_guidance") {
-				t.Errorf("system %q, stderr %q: a run without tools must not read guidance", reqs[0].System, diag)
-			}
-		})
+// TestAskAndFollowUpSendNoGuidance: during a live agent run, a side
+// question and a follow-up are text-only runs that send and report no
+// guidance, while the live run sent it.
+func TestAskAndFollowUpSendNoGuidance(t *testing.T) {
+	dir, home := workspace(t)
+	writeFile(t, "AGENTS.md", guidanceSentinel+"\n")
+	g, p := gatedProvider(t, false)
+	env := append(p.env(), "CALLOSUM_HOME="+home)
+	primary := spawn(t, dir, env, primaryTask)
+	line := primary.await(t, "conversation=")
+	conv, runID := field(t, line, "conversation="), field(t, line, "run=")
+	primary.until(t, g.arrived)
+	for _, args := range [][]string{{"ask", runID, sideQuestion}, {"resume", conv, "FOLLOW-UP"}} {
+		_, diag, code := runChild(t, dir, env, args...)
+		if code != 0 || strings.Contains(diag, "project_guidance") {
+			t.Errorf("%v: status %d, stderr reports guidance:\n%s", args, code, diag)
+		}
+	}
+	g.open()
+	if _, pdiag, code := primary.wait(t); code != 0 || !strings.Contains(pdiag, "project_guidance=loaded") {
+		t.Fatalf("primary: status %d:\n%s", code, pdiag)
+	}
+	for _, text := range []string{sideQuestion, "FOLLOW-UP"} {
+		reqs := requestsWith(p.requests(), text)
+		if len(reqs) != 1 || !noGuidance(reqs[0]) || len(reqs[0].Tools) != 0 {
+			t.Errorf("%s: %d requests, want one without guidance or tools: %+v", text, len(reqs), reqs)
+		}
+	}
+	// The live run sent the first request; the follow-up's snapshot also
+	// names its objective.
+	if prim := p.requests()[0]; lastMessage(prim).Text() != primaryTask || !strings.Contains(prim.System, guidanceSentinel) {
+		t.Errorf("the live run did not send its guidance")
 	}
 }
 
@@ -141,7 +160,7 @@ func TestGuidanceSkipsAreVisibleAndRunsContinue(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			dir, _ := workspace(t)
 			tc.setup(t, dir)
-			reqs, diag, code := guidanceRequests(t, "--ephemeral", "--read-only", "go")
+			reqs, diag, code := guidanceRequests(t, "--ephemeral", "go")
 			if code != 0 || len(reqs) != 1 {
 				t.Fatalf("status %d, %d requests: %s", code, len(reqs), diag)
 			}
@@ -160,13 +179,13 @@ func TestContinuationSendsCurrentGuidanceOnce(t *testing.T) {
 	writeFile(t, "AGENTS.md", "old "+guidanceSentinel+"\n")
 	p := newScripted(t, func(int, wire.Request) string { return answer("done", "") })
 	p.setenv(t)
-	diag, code := runQuiet("--read-only", "--retain-context", "first")
+	diag, code := runQuiet("--retain-context", "first")
 	if code != 0 {
 		t.Fatalf("status %d: %s", code, diag)
 	}
 	writeFile(t, "AGENTS.md", "new "+guidanceSentinel+"\n")
 
-	diag, code = runQuiet("--read-only", "resume", field(t, diag, "conversation="), "second")
+	diag, code = runQuiet("resume", field(t, diag, "conversation="), "second")
 	reqs := p.requests()[1:]
 	if code != 0 || len(reqs) != 1 {
 		t.Fatalf("status %d, %d requests: %s", code, len(reqs), diag)
@@ -187,7 +206,7 @@ func TestContinuationSendsCurrentGuidanceOnce(t *testing.T) {
 func TestGuidanceOverContextLimitIsRefusedBeforeSending(t *testing.T) {
 	workspace(t)
 	writeFile(t, "AGENTS.md", strings.Repeat("g", 2000))
-	reqs, diag, code := guidanceRequests(t, "--read-only", "--max-context-bytes", "1000", "go")
+	reqs, diag, code := guidanceRequests(t, "--max-context-bytes", "1000", "go")
 	if code != 1 || len(reqs) != 0 {
 		t.Fatalf("status %d, %d requests, want 1 and none sent: %s", code, len(reqs), diag)
 	}
@@ -223,14 +242,14 @@ func TestDelegatedChildrenReceiveNoGuidance(t *testing.T) {
 			return answer("child done", "")
 		case replies(req) == 0:
 			return calls("",
-				delegateBlock("d1", map[string]any{"brief": "CHILD-RO", "tools": "read_only"}),
-				delegateBlock("d2", map[string]any{"brief": "CHILD-NONE", "tools": "none"}))
+				delegateBlock("d1", map[string]any{"brief": "CHILD-ONE"}),
+				delegateBlock("d2", map[string]any{"brief": "CHILD-TWO"}))
 		case hasNotice(req, ""):
 			return answer("root done", "")
 		}
 		return answer("waiting", "")
 	})
-	_, diag, code := runChild(t, dir, append(p.env(), "CALLOSUM_HOME="+home), "--read-only", rootTask)
+	_, diag, code := runChild(t, dir, append(p.env(), "CALLOSUM_HOME="+home), rootTask)
 	if code != 0 {
 		t.Fatalf("root: status %d:\n%s", code, diag)
 	}
@@ -239,7 +258,7 @@ func TestDelegatedChildrenReceiveNoGuidance(t *testing.T) {
 			t.Errorf("root system %q, want the guidance once", r.System)
 		}
 	}
-	for _, marker := range []string{"CHILD-RO", "CHILD-NONE"} {
+	for _, marker := range []string{"CHILD-ONE", "CHILD-TWO"} {
 		reqs := requestsFrom(p, marker)
 		if len(reqs) == 0 {
 			t.Fatalf("%s sent no request", marker)
@@ -252,24 +271,5 @@ func TestDelegatedChildrenReceiveNoGuidance(t *testing.T) {
 	}
 	if n := strings.Count(diag, "project_guidance="); n != 1 {
 		t.Errorf("stderr reports guidance %d times, want once for the root:\n%s", n, diag)
-	}
-}
-
-func TestFollowUpWithoutToolsSendsNoGuidance(t *testing.T) {
-	workspace(t)
-	writeFile(t, "AGENTS.md", guidanceSentinel+"\n")
-	p := newScripted(t, func(int, wire.Request) string { return answer("done", "") })
-	p.setenv(t)
-	diag, code := runQuiet("--read-only", "--retain-context", "first")
-	if code != 0 {
-		t.Fatalf("status %d: %s", code, diag)
-	}
-	diag, code = runQuiet("resume", field(t, diag, "conversation="), "second")
-	reqs := p.requests()[1:]
-	if code != 0 || len(reqs) != 1 {
-		t.Fatalf("status %d, %d requests: %s", code, len(reqs), diag)
-	}
-	if !noGuidance(reqs[0]) || strings.Contains(diag, "project_guidance") {
-		t.Errorf("system %q, stderr %q: a follow-up without tools must not send guidance", reqs[0].System, diag)
 	}
 }

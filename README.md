@@ -18,7 +18,7 @@ To send a prompt, set `SOMA_URL` to your Soma endpoint (HTTPS except on loopback
 ./callosum 'prompt'
 ```
 
-An ordinary prompt streams a response without tools and saves the conversation. Copy the ID printed to stderr as `conversation=...` (use only the value after `=`). From the same workspace directory, list saved conversations or show one without contacting Soma or providing credentials:
+An ordinary prompt is an agent run in the current directory, its workspace, with all local tools (see [local tools](#local-tools) below). It streams the answer and saves the conversation. Copy the ID printed to stderr as `conversation=...` (use only the value after `=`). From the same workspace directory, list saved conversations or show one without contacting Soma or providing credentials:
 
 ```sh
 ./callosum resume
@@ -31,7 +31,7 @@ Replace `"$id"` with the conversation ID, or set `id` to that value. To send a f
 ./callosum resume "$id" 'follow-up prompt'
 ```
 
-Continuing starts a new run with every earlier turn as context. Non-completed turns carry a Callosum ending note. A fresh tool flag can grant access for the new run only, for example `./callosum --read-only resume "$id" 'follow-up prompt'`. Earlier grants are never restored. Listing and inspection reject tool flags.
+Continuing starts a new agent run, with the same local tools as any prompt and every earlier turn as context. Non-completed turns carry a Callosum ending note. Nothing from an earlier run runs again.
 
 Durable work flags apply to a new prompt, a follow-up or a handoff (below):
 
@@ -53,7 +53,7 @@ When a conversation no longer fits, or you want to start afresh from where it en
 ./callosum handoff "$id" 'next prompt'
 ```
 
-The new conversation's first request is a handoff record of `"$id"`, then the prompt. The record quotes every earlier prompt and delivered steering message, lists each turn's safe tool record (tool, state, changed path or exit code, and the unknown-effect warning) and quotes the latest answer. It omits other answers, tool arguments, tool results and file contents, even for runs saved with `--retain-context`, and says so. It is stored with the new run, so continuing the new conversation sends the same record again. Callosum checks the record, prompt and any labeled project guidance against `--max-context-bytes` and refuses, with the size of each part, rather than cut anything. The earlier conversation is left as it was and can still be continued. A handoff is refused while that conversation is working or runs it delegated have not settled. It takes the durable work flags, and the new run has only the tool flag given on that command line. stderr shows `handoff_of=`, and `history RUN_ID` shows `handoff_of=` for the new conversation's runs.
+The new conversation's first request is a handoff record of `"$id"`, then the prompt. The record quotes every earlier prompt and delivered steering message, lists each turn's safe tool record (tool, state, changed path or exit code, and the unknown-effect warning) and quotes the latest answer. It omits other answers, tool arguments, tool results and file contents, even for runs saved with `--retain-context`, and says so. It is stored with the new run, so continuing the new conversation sends the same record again. Callosum checks the record, prompt and any labeled project guidance against `--max-context-bytes` and refuses, with the size of each part, rather than cut anything. The earlier conversation is left as it was and can still be continued. A handoff is refused while that conversation is working or runs it delegated have not settled. It takes the durable work flags and, like any prompt, is an agent run with all local tools. stderr shows `handoff_of=`, and `history RUN_ID` shows `handoff_of=` for the new conversation's runs.
 
 Prompts and answers are stored locally as plaintext in a SQLite database until explicitly removed, under the absolute directory `CALLOSUM_HOME` (default `~/.callosum`). Avoid saving sensitive prompts or replies. Use `--ephemeral` to skip local history; it rejects the three flags above. Soma and the upstream provider may still retain data.
 
@@ -63,9 +63,11 @@ Prompts and answers are stored locally as plaintext in a SQLite database until e
 ./callosum --ephemeral --timeout 5m 'prompt'
 ```
 
-A tool-enabled run you start makes at most 32 model requests and 64 tool calls; change that with `--max-requests N` (1–64) and `--max-calls N` (1–256). A run that needs to exceed either limit fails with the limit named, before starting the batch. `--timeout` bounds the run and everything it delegates. With `--allow-native`, a command runs in the foreground for up to its `timeout_seconds` (default 30, at most 1800) and never past `--timeout`; while it runs, stderr shows `phase=running elapsed=...` every 30 s, then the actual exit status. Long output keeps its start and end. Interrupting stops the command but does not undo its effects. Nothing runs in the background. See [run budgets and long checks](docs/specs/0026-run-budgets-and-long-checks.md) for every limit.
+A run you start makes at most 32 model requests and 64 tool calls; change that with `--max-requests N` (1–64) and `--max-calls N` (1–256). A run that needs to exceed either limit fails with the limit named, before starting the batch. `--timeout` bounds the run and everything it delegates. A shell command runs in the foreground for up to its `timeout_seconds` (default 30, at most 1800) and never past `--timeout`; while it runs, stderr shows `phase=running elapsed=...` every 30 s, then the actual exit status. Long output keeps its start and end. Interrupting stops the command but does not undo its effects. Nothing runs in the background. See [run budgets and long checks](docs/specs/0026-run-budgets-and-long-checks.md) for every limit.
 
-Tool modes (`--read-only`, `--allow-write`, and `--allow-native`) grant access for one run. Without `--ephemeral`, the run also saves a work history: model requests with reported usage, tool operations with their authority decision and outcome, changed paths, and SHA-256 digests and sizes of changed files. It stores no tool arguments, file contents, shell commands or output. Each run prints `run=...` on stderr. Inspect a run, or the runs that changed a file in this workspace, without contacting Soma:
+An agent run can delegate a check with the `delegate` tool. The child is a full agent with the same tools in the same workspace; it receives only the brief. It may delegate one more level only if its parent allowed it. The whole tree shares the limits in [delegation](docs/specs/0014-delegation.md).
+
+Without `--ephemeral`, a run also saves a work history: model requests with reported usage, tool operations with their dispatch decision and outcome, changed paths, and SHA-256 digests and sizes of changed files. It stores no tool arguments, file contents, shell commands or output. New runs record no grant. Runs saved before [trusted agents](docs/adr/0011-trusted-agents.md) keep their stored grant and per-operation decisions, including `denied`, and `history` shows them as legacy records (a `legacy_grant ID mode=...` line, and `legacy_grant=` on its operations and child links). The run line shows `tools=agent` for an agent run and `tools=none` for a text-only run. Each run prints `run=...` on stderr. Inspect a run, or the runs that changed a file in this workspace, without contacting Soma:
 
 ```sh
 ./callosum history "$run"
@@ -80,9 +82,9 @@ While a durable run is working, ask its agent an unrelated text-only question fr
 ./callosum ask "$run" 'question'
 ```
 
-The answer is a separate run in a new conversation, attributed to the same agent and shown as `side_of=` in `history`. It sends only the question, offers no tools whatever the running work was granted, and neither waits for nor changes that work. Callosum refuses to ask a run that finished or whose process is gone. `ask` accepts `--request-id` and `--timeout` only. Interrupting it cancels just the answer.
+The answer is a separate run in a new conversation, attributed to the same agent and shown as `side_of=` in `history`. It sends only the question and neither waits for nor changes that work. It is a text-only interaction, not an agent run, so it offers no tools. Callosum refuses to ask a run that finished or whose process is gone. `ask` accepts `--request-id` and `--timeout` only. Interrupting it cancels just the answer.
 
-An ordinary `resume "$conversation" 'message'` while that conversation's run is live is a contextual follow-up, never a correction. It is answered the same way, as a separate tool-less run (`side_kind=follow_up`), but the model also receives a bounded snapshot of the live work as committed at acceptance: earlier turns, the objective, steering and progress metadata. The snapshot holds no tool arguments, results, file contents, command output or live reply text. Tool and retention flags are refused while the run is live.
+An ordinary `resume "$conversation" 'message'` while that conversation's run is live is a contextual follow-up, never a correction. It is answered the same way, as a separate text-only run without tools (`side_kind=follow_up`), but the model also receives a bounded snapshot of the live work as committed at acceptance: earlier turns, the objective, steering and progress metadata. The snapshot holds no tool arguments, results, file contents, command output or live reply text. Retention and budget flags are refused while the run is live.
 
 To correct the live work, steer it explicitly:
 
@@ -90,35 +92,29 @@ To correct the live work, steer it explicitly:
 ./callosum steer "$run" 'use the staging config instead'
 ```
 
-`steer` records the message without contacting a model and reports what is in flight (`in_flight=request`, `operation:...` or `none`). The run sends pending steering, in order, with its next model request. A tool call from a reply that predates pending steering is not started, and such a final reply cannot complete the run; a request or tool already in flight finishes first. Steering never changes grants, model or limits. If the run ends first, its pending steering stays `undelivered` and is never sent. `history RUN_ID` lists steering states; `resume ID` shows the messages.
+`steer` records the message without contacting a model and reports what is in flight (`in_flight=request`, `operation:...` or `none`). The run sends pending steering, in order, with its next model request. A tool call from a reply that predates pending steering is not started, and such a final reply cannot complete the run; a request or tool already in flight finishes first. Steering never changes tools, model or limits. If the run ends first, its pending steering stays `undelivered` and is never sent. `history RUN_ID` lists steering states; `resume ID` shows the messages.
 
 `history RUN_ID` shows derived call states (`confirmed`, `unknown`, `not_started`, `refused`), `live=`, `follows=` (the previous run), and any recorded recovery decision. A run with neither a terminal outcome nor a recovery decision shows as an `"incomplete record"`. Inspection does not record recovery.
 
-To let Callosum list directory entries and read files in pages, run this from the directory you want it to inspect (adjust the path to the binary as needed):
+### Local tools
+
+Every prompt, `resume ID 'follow-up'` continuation, `handoff` and `--ephemeral` prompt is an agent run in the current directory with all local tools: `list`, `read`, `find`, `grep`, `write`, `edit` and `shell`. No flag enables them and no prompt approves a call: Callosum trusts its agents ([trusted agents](docs/adr/0011-trusted-agents.md)). The former `--read-only`, `--allow-write` and `--allow-native` flags are unknown flags and a usage error. Run Callosum from the directory you want it to work in (adjust the path to the binary as needed):
 
 ```sh
-./callosum --ephemeral --read-only 'Summarize this workspace'
+./callosum --ephemeral 'Run the project tests and fix the first failure'
 ```
 
-To explicitly grant write access for this session, use `--allow-write` instead of `--read-only`:
+File tools take paths relative to the workspace; an absolute path or one that leaves the workspace is rejected as an invalid argument. `find` matches file names and `grep` matches lines of text files with RE2 regular expressions; both run in-process, follow no symlinks, skip `.git`, `node_modules` and similar directories, and stop after 10 seconds, 50,000 entries or 64 MiB read, saying so in the result. **File changes persist even with `--ephemeral`.**
 
-```sh
-./callosum --ephemeral --allow-write 'Fix the typo in README.md'
-```
+One Callosum agent run works in a workspace at a time. It holds an exclusive lock on the workspace directory, so a second concurrent agent run in the same directory, durable or `--ephemeral`, is refused before anything is recorded or sent; resending the request ID of the run that holds the directory reports that run instead. Runs it delegates share its workspace. `ask`, contextual follow-ups and `steer` are not agent runs and are not refused.
 
-Both modes can list, read and search files only within the current working directory. `find` matches file names and `grep` matches lines of text files with RE2 regular expressions; both run in-process, follow no symlinks, skip `.git`, `node_modules` and similar directories, and stop after 10 seconds, 50,000 entries or 64 MiB read, saying so in the result. Of these two modes, only `--allow-write` can create or edit files, and neither can run shell commands. **File changes persist even with `--ephemeral`.** Avoid either mode in sensitive folders: file names and contents may be sent to Soma and the configured model provider.
+In every agent run, Callosum also sends `AGENTS.md` from the current directory, if present, to the model with every request as untrusted project guidance. It never reads parent directories, symlinks that leave the workspace, or anything but a regular UTF-8 text file of at most 32,768 bytes. The guidance is labeled as untrusted advice from whoever controls the workspace: trusting the agent does not make repository text a user instruction, and the guidance cannot change limits or override your request. Each agent run prints `project_guidance=loaded path=AGENTS.md bytes=N sha256=...` or `project_guidance=skipped path=AGENTS.md reason=...` (`absent`, `empty`, `too_large`, `not_text`, `not_regular`, `outside` or `unreadable`) on stderr, never the text itself. Each run reads the file again; the guidance is not saved in local history, and a continuation sends only the current version, once. It counts toward `--max-context-bytes`. Side questions, follow-ups and delegated runs never read it.
 
-In these tool modes (including `--allow-native`), Callosum also sends `AGENTS.md` from the current directory, if present, to the model with every request as untrusted project guidance. It never reads parent directories, symlinks that leave the workspace, or anything but a regular UTF-8 text file of at most 32,768 bytes. The guidance is labeled as advice that cannot grant tools, access or permissions, so it cannot change what the run may do. Each tool run prints `project_guidance=loaded path=AGENTS.md bytes=N sha256=...` or `project_guidance=skipped path=AGENTS.md reason=...` (`absent`, `empty`, `too_large`, `not_text`, `not_regular`, `outside` or `unreadable`) on stderr, never the text itself. Each run reads the file again; the guidance is not saved in local history, and a continuation sends only the current version, once. It counts toward `--max-context-bytes`. Prompts without a tool flag, side questions and follow-ups never read it.
+Writes currently support macOS and Linux, existing parent directories and UTF-8 text up to 1 MiB. Edits require a matching revision from this run. Avoid concurrent external edits: the final revision check and the workspace lock do not stop other editors. Replacing a file preserves permission bits but can change ownership and does not preserve extended attributes or hard-link relationships.
 
-Writes currently support macOS and Linux, existing parent directories and UTF-8 text up to 1 MiB. Edits require a matching revision from this run. Avoid concurrent external edits: the final revision check is not a lock on other editors. Replacing a file preserves permission bits but can change ownership and does not preserve extended attributes or hard-link relationships.
+On macOS and Linux, `shell` runs commands as your OS user, with a clean environment that does not carry your Soma token.
 
-On macOS and Linux, `--allow-native` grants list, read, find, grep, write, and edit tools plus unrestricted shell execution as your OS user for one run. It cannot be combined with `--read-only` or `--allow-write`.
-
-```sh
-./callosum --ephemeral --allow-native 'Run the project tests and summarize the results'
-```
-
-**This is not a sandbox.** Commands can access files and credentials outside the workspace, use the network, and make changes that persist after the run. Use this mode only if you trust the model with your OS user's access. File contents and shell output, including any secrets they contain, may be sent to Soma and the configured model provider even with `--ephemeral`.
+**This is not a sandbox.** Commands can access files and credentials outside the workspace, use the network, and make changes that persist after the run. The operating system and the services you use enforce access, not Callosum. Run Callosum only where you trust the model with your OS user's access. File names, file contents and shell output, including any secrets they contain, may be sent to Soma and the configured model provider even with `--ephemeral`.
 
 The sections below describe the target architecture, not shipped features.
 
@@ -131,7 +127,7 @@ The sections below describe the target architecture, not shipped features.
 - **Local and hosted capability parity.** A personal assistant can run entirely on a Mac. Hosting changes availability and resources, not which features are allowed. See [deployment parity](docs/adr/0001-deployment-parity.md).
 - **Standalone use.** With model access configured, a single executable supports local coding without a daemon, external database, container runtime or Callosum account.
 - **Self-hosting.** Persistent agents, remote access, automation and isolated computers must work without a Callosum-operated service. Personal use is the default. Multi-user hosting is optional, not a launch requirement.
-- **Independent agent characteristics.** Lifetime, identity, initiative, responsibility, memory, environment, location and authority can vary independently where feasible. Persistent agents need neither dedicated computers nor elevated permissions. These are design dimensions, not eight mandatory settings.
+- **Independent agent characteristics.** Lifetime, identity, initiative, responsibility, memory, environment and location can vary independently where feasible. Persistent agents need neither dedicated computers nor elevated permissions. These are design dimensions, not seven mandatory settings.
 
 ## Runtime and deployment
 
@@ -149,13 +145,13 @@ All clients and integrations use one application interface with the same validat
 
 Clients select authorized subscriptions and resume retained activity by cursor. Supply a fresh snapshot when replay is unavailable. Persist meaningful outcomes, not every streaming fragment or progress update. Allow permitted cached inspection while disconnected, without initially queuing offline mutations or synchronizing independent runtimes.
 
-Use request IDs to deduplicate mutating commands and return the existing outcome on retry. Check expected revisions for state-dependent actions such as approvals, not ordinary independent messages. Request deduplication does not guarantee exactly-once external effects.
+Use request IDs to deduplicate mutating commands and return the existing outcome on retry. Check expected revisions for state-dependent actions such as file edits, not ordinary independent messages. Request deduplication does not guarantee exactly-once external effects.
 
 Remote computers use persistent, authenticated, bidirectional connections with a distinct protocol for capability registration, operations, progress, cancellation and outcomes.
 
 ## Computers and capabilities
 
-Local machines, remote hosts, containers and VMs expose the capabilities they actually provide. Authorized local work can use files and processes directly without virtualization. Computer lifetimes are independent of agents: support external machines and, over time, provisioning, suspending, resuming and destroying managed environments.
+Local machines, remote hosts, containers and VMs expose the capabilities they actually provide. Local work can use files and processes directly without virtualization. Computer lifetimes are independent of agents: support external machines and, over time, provisioning, suspending, resuming and destroying managed environments.
 
 A directory on a computer is enough to start a workspace. Tooling, environment settings and instructions can enrich it without mandatory configuration. Use [Git worktrees for isolated checkouts](docs/adr/0007-git-worktrees.md).
 
@@ -163,9 +159,9 @@ Support direct connections and outbound connections from remote computers to the
 
 Allow concurrent readers but only one Callosum-controlled writer per mutable workspace. Use separate Git worktrees for parallel edits and detect changes made outside Callosum.
 
-Capabilities can come from computers, the runtime or external services. Agents can discover them on demand; discovery does not grant authorization. Browser automation, screenshots, accessibility trees and graphical application control are first-class computer capabilities where available.
+Capabilities can come from computers, the runtime or external services. Agents can discover them on demand; discovery connects nothing. Choosing which computers and services to connect is explicit user configuration. Browser automation, screenshots, accessibility trees and graphical application control are first-class computer capabilities where available.
 
-Code Mode is a priority: let models compose permitted operations in a small program and filter results before returning them to model context. Keep ordinary tools available. Language and isolation choices remain open.
+Code Mode is a priority: let models compose available operations in a small program and filter results before returning them to model context. Keep ordinary tools available. Language and isolation choices remain open.
 
 ## Work and communication
 
@@ -185,7 +181,7 @@ An execution uses a model and tool loop without mandatory planning or supervisio
 
 Route messages using explicit targets and deterministic controls first. Distinguish corrections, independent work, progress questions, stops and conversation. Use model interpretation when needed and clarify consequential ambiguity. Steering revises the objective; a result based on an outdated objective cannot silently complete the revised work.
 
-Order changes to shared state without blocking independent work when one execution waits. Delegation creates a separate execution linked to its parent, with its own progress, cancellation, permissions, accounting and context. The runtime automatically notifies the direct parent when a child finishes. Parents have no wait or polling operation; they can retrieve delivered results without blocking.
+Order changes to shared state without blocking independent work when one execution waits. Delegation creates a separate execution linked to its parent, with its own progress, cancellation, accounting and context. The runtime automatically notifies the direct parent when a child finishes. Parents have no wait or polling operation; they can retrieve delivered results without blocking.
 
 The runtime enforces configurable limits where measurable, including cost, elapsed time, model requests, concurrency, delegation depth and resource use.
 
@@ -207,19 +203,19 @@ Persist ordinary terminal work by default, even for temporary agents. Explicitly
 
 ## Trust and connections
 
-[Agents are trusted by default](docs/adr/0011-trusted-agents.md). This decision supersedes older permission requirements. The CLI examples above still describe the current implementation until the transition lands.
+[Agents are trusted by default](docs/adr/0011-trusted-agents.md), including delegated agents. This supersedes the per-run grants of [ADR 0010](docs/adr/0010-authority.md).
 
 Use the operating-system identity for standalone use. Authenticate remote clients. Explicitly pair each remote computer over an authenticated, encrypted connection with individually revocable credentials. No central account provider is required.
 
-Callosum does not add agent permission tiers, tool allowlists or approval prompts. The OS and connected services, including MCP servers, enforce their own access rules.
+Callosum does not add agent permission tiers, tool allowlists or approval prompts. The OS and connected services, including MCP servers, enforce their own access rules; Callosum does not bypass them. Nothing starts services on its own: Callosum starts no unconfigured service, and untrusted configuration or repository content cannot make anything execute at startup. Resource limits, writer coordination, argument validation, cancellation and recovery, client authentication and credential protection remain enforced as separate concerns.
 
-Prefer managed credentials that integrations use without exposing raw secrets to models, transcripts or ordinary logs. Use OS credential storage where available and protected self-hosted storage elsewhere. Preserve the provenance of retrieved content; untrusted text cannot grant authority or change policy.
+Prefer managed credentials that integrations use without exposing raw secrets to models, transcripts or ordinary logs. Use OS credential storage where available and protected self-hosted storage elsewhere. Preserve the provenance of retrieved content; untrusted text is never a user instruction and cannot change configuration or limits.
 
 Record pairing, credential use and consequential actions with the actor, never the secret value.
 
 ## Observability
 
-Correlate model requests, tool operations, approvals, delegated runs and recovery decisions with the originating run. Show progress live and make retained outcomes inspectable afterward. Distinguish missing measurements from zero, and uncertain effects from failures. A transcript alone is not a trace.
+Correlate model requests, tool operations, delegated runs and recovery decisions with the originating run. Show progress live and make retained outcomes inspectable afterward. Distinguish missing measurements from zero, and uncertain effects from failures. A transcript alone is not a trace.
 
 Measure model latency and time to first token, usage and cache hits when reported, context changes, tool duration, failures and recovery. Keep structured diagnostics local by default. Respect ephemeral mode, retention and secret handling; tracing does not require storing raw prompts or tool payloads.
 

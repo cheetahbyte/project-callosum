@@ -35,7 +35,7 @@ func finishedTools(rec *recorder) []ToolInfo {
 	return out
 }
 
-func TestRunWithWritesOffersAndDispatchesWriteAndEdit(t *testing.T) {
+func TestAgentRunOffersAndDispatchesWriteAndEdit(t *testing.T) {
 	f := newFixture(t, scripted(
 		toolReply("",
 			callBlock("call-1", "read", `{"path":"notes/a.txt"}`),
@@ -48,7 +48,7 @@ func TestRunWithWritesOffersAndDispatchesWriteAndEdit(t *testing.T) {
 	rec := &recorder{}
 	ctx, _ := deadlineCtx(t, 5*time.Second)
 
-	res, err := RunWithWrites(ctx, f.config(), "edit it", rec.observe, h.call)
+	res, err := runAgent(ctx, f.config(), "edit it", rec.observe, h.call)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +77,7 @@ func TestRunWithWritesOffersAndDispatchesWriteAndEdit(t *testing.T) {
 			if err := json.Unmarshal(ts.Schema, &schema); err != nil || schema.Additional == nil || *schema.Additional {
 				t.Fatalf("request %d: %s schema is not strict: %s", i, ts.Name, ts.Schema)
 			}
-			wantReq := map[string]string{"list": "[path]", "read": "[path]", "write": "[path content]", "edit": "[path old new revision]", "find": "[pattern]", "grep": "[pattern]"}[ts.Name]
+			wantReq := map[string]string{"list": "[path]", "read": "[path]", "write": "[path content]", "edit": "[path old new revision]", "find": "[pattern]", "grep": "[pattern]", "shell": "[command]"}[ts.Name]
 			if fmt.Sprint(schema.Required) != wantReq {
 				t.Fatalf("request %d: %s required = %v", i, ts.Name, schema.Required)
 			}
@@ -85,7 +85,7 @@ func TestRunWithWritesOffersAndDispatchesWriteAndEdit(t *testing.T) {
 				t.Fatalf("write schema lacks optional revision: %s", ts.Schema)
 			}
 		}
-		if fmt.Sprint(names) != "[list read find grep write edit]" {
+		if fmt.Sprint(names) != "[list read find grep write edit shell]" {
 			t.Fatalf("request %d tools = %v", i, names)
 		}
 	}
@@ -109,45 +109,7 @@ func TestRunWithWritesOffersAndDispatchesWriteAndEdit(t *testing.T) {
 	}
 }
 
-func TestReadOnlyRunsNeverOfferOrDispatchWrites(t *testing.T) {
-	f := newFixture(t, scripted(
-		toolReply("",
-			callBlock("call-1", "write", `{"path":"a","content":"x"}`),
-			callBlock("call-2", "edit", `{"path":"a","old":"x","new":"y","revision":"r"}`)),
-		reply("Ok.", soma.StopEnd, nil),
-	))
-	h := &handler{fn: mutationOK}
-	rec := &recorder{}
-	ctx, _ := deadlineCtx(t, 5*time.Second)
-	res, err := RunWithTools(ctx, f.config(), "go", rec.observe, h.call)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res.Outcome != OutcomeCompleted {
-		t.Fatalf("result = %+v", res)
-	}
-	if n := len(h.invocations()); n != 0 {
-		t.Fatalf("a read-only run dispatched %d mutations", n)
-	}
-	for _, b := range f.bodies {
-		for _, ts := range b.Request.Tools {
-			if ts.Name == "write" || ts.Name == "edit" || ts.Name == "shell" {
-				t.Fatalf("read-only run offered %q", ts.Name)
-			}
-		}
-	}
-	for _, ti := range finishedTools(rec) {
-		if ti.Name != "unknown" || ti.Outcome != ToolRejected || ti.ChangedPath != "" {
-			t.Fatalf("tool event = %+v", ti)
-		}
-	}
-	m := f.bodies[1].Request.Messages[2]
-	if !m.IsError || !strings.Contains(m.Text(), "list, read, find and grep") || strings.Contains(m.Text(), "write") {
-		t.Fatalf("rejection = %q", m.Text())
-	}
-}
-
-func TestStreamedToolDeltasAuthorizeNothing(t *testing.T) {
+func TestStreamedToolDeltasDispatchNothing(t *testing.T) {
 	f := newFixture(t, func(s *session) {
 		s.start()
 		s.delta(soma.DeltaToolCall, `{"name":"write","args":{"path":"a","content":"x"}}`)
@@ -155,7 +117,7 @@ func TestStreamedToolDeltasAuthorizeNothing(t *testing.T) {
 	})
 	h := &handler{fn: mutationOK}
 	ctx, _ := deadlineCtx(t, 5*time.Second)
-	res, err := RunWithWrites(ctx, f.config(), "go", nil, h.call)
+	res, err := runAgent(ctx, f.config(), "go", nil, h.call)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +182,7 @@ func TestMutationFailuresReportNoChangedPathAndAreNotRetried(t *testing.T) {
 			h := &handler{fn: func(context.Context, string, json.RawMessage) (string, error) { return tc.result, tc.err }}
 			rec := &recorder{}
 			ctx, _ := deadlineCtx(t, 5*time.Second)
-			res, err := RunWithWrites(ctx, f.config(), "go", rec.observe, h.call)
+			res, err := runAgent(ctx, f.config(), "go", rec.observe, h.call)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -251,7 +213,7 @@ func TestCancellationDuringMutation(t *testing.T) {
 			return mutationOK(ctx, name, args)
 		}}
 		rec := &recorder{}
-		res, _ := RunWithWrites(ctx, f.config(), "go", rec.observe, h.call)
+		res, _ := runAgent(ctx, f.config(), "go", rec.observe, h.call)
 		if res.Outcome != OutcomeCancelled || len(h.invocations()) != 1 {
 			t.Fatalf("result = %+v, invocations = %d", res, len(h.invocations()))
 		}
@@ -271,7 +233,7 @@ func TestCancellationDuringMutation(t *testing.T) {
 			return "", ctx.Err()
 		}}
 		rec := &recorder{}
-		res, _ := RunWithWrites(ctx, f.config(), "go", rec.observe, h.call)
+		res, _ := runAgent(ctx, f.config(), "go", rec.observe, h.call)
 		if res.Outcome != OutcomeCancelled || len(h.invocations()) != 1 {
 			t.Fatalf("result = %+v, invocations = %d", res, len(h.invocations()))
 		}
@@ -280,15 +242,4 @@ func TestCancellationDuringMutation(t *testing.T) {
 			t.Fatalf("tool events = %+v", ti)
 		}
 	})
-}
-
-func TestRunWithWritesRejectsInvalidInputBeforeDispatch(t *testing.T) {
-	f := newFixture(t, scripted())
-	ctx, _ := deadlineCtx(t, time.Second)
-	if _, err := RunWithWrites(ctx, f.config(), "go", nil, nil); err == nil {
-		t.Fatal("nil handler accepted")
-	}
-	if n, _, _ := f.counts(); n != 0 {
-		t.Fatalf("requests = %d", n)
-	}
 }

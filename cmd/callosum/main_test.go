@@ -31,9 +31,6 @@ func TestConfigurationErrors(t *testing.T) {
 		{[]string{"--ephemeral", "--timeout", "0", "sensitive"}, "timeout"},
 		{[]string{"--ephemeral", "--timeout", "sensitive", "prompt"}, "Usage:"},
 		{[]string{"--ephemeral", " "}, "Usage:"},
-		{[]string{"--ephemeral", "--read-only", "--allow-write", "sensitive"}, "Usage:"},
-		{[]string{"--ephemeral", "--read-only", "--allow-native", "sensitive"}, "Usage:"},
-		{[]string{"--ephemeral", "--allow-native", "--allow-write", "sensitive"}, "Usage:"},
 	} {
 		var out, stderr bytes.Buffer
 		status := run(tc.args, &out, &stderr)
@@ -44,6 +41,7 @@ func TestConfigurationErrors(t *testing.T) {
 }
 
 func TestEphemeralStream(t *testing.T) {
+	t.Chdir(t.TempDir()) // an ephemeral prompt is an agent run in the current directory
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/stream" || r.Header.Get("Authorization") != "Bearer fixture-token" {
 			t.Error("unexpected request or missing authentication")

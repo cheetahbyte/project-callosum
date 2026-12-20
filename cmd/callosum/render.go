@@ -20,6 +20,8 @@ func errText(err error) string {
 		return "set CALLOSUM_HOME to a private directory"
 	case errors.Is(err, runtime.ErrDataDirRelative):
 		return "CALLOSUM_HOME must be absolute"
+	case errors.Is(err, runtime.ErrWorkspaceBusy):
+		return "another Callosum agent run is using this directory; wait for it to finish (ask, steer or a follow-up to that run still work); nothing was sent"
 	}
 	return err.Error()
 }
@@ -56,8 +58,8 @@ func notice(errOut io.Writer, e runtime.Event) {
 		_, _ = fmt.Fprintf(&b, "operation=%s tool=%s effect=unknown: confirmation could not be saved; it may have taken effect\n", o.OperationID, o.Tool)
 	case runtime.EventChildAccepted:
 		c := e.Child
-		_, _ = fmt.Fprintf(&b, "delegation child=%s parent=%s depth=%d grant=%s allow_delegation=%t state=accepted\n",
-			e.RunID, e.ParentRunID, c.Depth, c.Grant, c.AllowDelegation)
+		_, _ = fmt.Fprintf(&b, "delegation child=%s parent=%s depth=%d allow_delegation=%t state=accepted\n",
+			e.RunID, e.ParentRunID, c.Depth, c.AllowDelegation)
 	case runtime.EventChildSettled:
 		c := e.Child
 		_, _ = fmt.Fprintf(&b, "delegation child=%s parent=%s state=settled outcome=%s requests=%d", e.RunID, e.ParentRunID, c.Outcome, c.Requests)
@@ -144,8 +146,8 @@ func refusal(r *runtime.RefusalError) (msg string, code int) {
 	case runtime.RefusedHandoff:
 		msg = handoffRefusal(r)
 	case runtime.RefusedFollowUpOptions:
-		msg = fmt.Sprintf("conversation %s is working in run %s, so this message is a follow-up, which offers no tools and retains nothing: "+
-			"drop the tool, limit and --retain-context flags, or change the work with: callosum steer %s \"message\"", r.Conversation, r.RunID, r.RunID)
+		msg = fmt.Sprintf("conversation %s is working in run %s, so this message is a follow-up, which is text-only and retains nothing: "+
+			"drop the limit and --retain-context flags, or change the work with: callosum steer %s \"message\"", r.Conversation, r.RunID, r.RunID)
 	case runtime.RefusedFollowUp:
 		msg = fmt.Sprintf("cannot follow up during run %s: %v", r.RunID, r.Err)
 	case runtime.RefusedAsk:

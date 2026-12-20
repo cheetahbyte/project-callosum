@@ -186,7 +186,7 @@ func TestBarrierSweep(t *testing.T) {
 			if tc.barrier == "stopping" {
 				first = append(first, "CALLOSUM_TEST_INTERRUPT=1")
 			}
-			_, diag, code := runChild(t, dir, first, "--allow-write", "--timeout", "5s", "PROMPT-1")
+			_, diag, code := runChild(t, dir, first, "--timeout", "5s", "PROMPT-1")
 			if code != killed {
 				t.Fatalf("child exited %d, want killed: %s", code, diag)
 			}
@@ -236,9 +236,8 @@ func TestBarrierSweep(t *testing.T) {
 			}
 			last := reqs[len(reqs)-1]
 			wantMessages(t, last.Messages, []string{"user: PROMPT-1", "assistant: " + tc.reply, "user: next"})
-			if len(last.Tools) != 0 {
-				t.Errorf("follow-up without a grant offered %d tools", len(last.Tools))
-			}
+			// The continuation is an agent run with every tool again.
+			wantTools(t, last, durableTools...)
 			if n := countLines(t, count); n != tc.executions {
 				t.Errorf("handler ran %d times after the follow-up, want %d", n, tc.executions)
 			}
@@ -266,7 +265,7 @@ func TestBarrierBeforeInputLeavesNoRun(t *testing.T) {
 	dir, home := workspace(t)
 	p := newScripted(t, func(int, wire.Request) string { return answer("ok", "") })
 	env := append(p.env(), "CALLOSUM_HOME="+home)
-	_, diag, code := runChild(t, dir, append(env, "CALLOSUM_TEST_BARRIER=before-input"), "--allow-write", "--timeout", "5s", "PROMPT-1")
+	_, diag, code := runChild(t, dir, append(env, "CALLOSUM_TEST_BARRIER=before-input"), "--timeout", "5s", "PROMPT-1")
 	if code != killed || strings.Contains(diag, "conversation=") {
 		t.Fatalf("status %d stderr %q", code, diag)
 	}
@@ -300,7 +299,7 @@ func TestRetainedIncompleteBatch(t *testing.T) {
 	wc := callBlock("w3", "write", `{"path":"c.txt","content":"`+argC+`"}`)
 	p := newScripted(t, writer(read, wb, wc))
 	env := append(p.env(), "CALLOSUM_HOME="+home, "CALLOSUM_TEST_COUNT="+count)
-	_, diag, code := runChild(t, dir, append(env, "CALLOSUM_TEST_BARRIER=after-confirmation"), "--allow-write", "--retain-context", "--timeout", "5s", "PROMPT-2")
+	_, diag, code := runChild(t, dir, append(env, "CALLOSUM_TEST_BARRIER=after-confirmation"), "--retain-context", "--timeout", "5s", "PROMPT-2")
 	if code != killed {
 		t.Fatalf("status %d: %s", code, diag)
 	}
@@ -372,7 +371,7 @@ func TestRetainedContinuationMatchesBaseline(t *testing.T) {
 		return answer("ok", "")
 	})
 	env := append(p.env(), "CALLOSUM_HOME="+home)
-	_, diag, code := runChild(t, dir, env, "--allow-write", "--retain-context", "--timeout", "5s", "PROMPT-3")
+	_, diag, code := runChild(t, dir, env, "--retain-context", "--timeout", "5s", "PROMPT-3")
 	if code != 0 {
 		t.Fatalf("status %d: %s", code, diag)
 	}
@@ -396,7 +395,7 @@ func TestStoppedMidBatch(t *testing.T) {
 		callBlock("y", "write", `{"path":"y.txt","content":"y"}`),
 		callBlock("z", "write", `{"path":"z.txt","content":"z"}`)))
 	env := append(p.env(), "CALLOSUM_HOME="+home, "CALLOSUM_TEST_COUNT="+count)
-	_, diag, code := runChild(t, dir, append(env, "CALLOSUM_TEST_INTERRUPT=2"), "--allow-write", "--retain-context", "--timeout", "5s", "PROMPT-4")
+	_, diag, code := runChild(t, dir, append(env, "CALLOSUM_TEST_INTERRUPT=2"), "--retain-context", "--timeout", "5s", "PROMPT-4")
 	if code != 130 {
 		t.Fatalf("status %d: %s", code, diag)
 	}
@@ -459,8 +458,9 @@ func startChild(t *testing.T, dir string, env []string, args ...string) (*exec.C
 }
 
 // TestLiveRunIsNotRecovered blocks a run in its model request: another
-// process sees it live, does not recover it, and a message to its
-// conversation becomes a separate follow-up instead of a continuation.
+// process, prompting in another directory with the same history, sees it
+// live and does not recover it, and a message to its conversation becomes
+// a separate follow-up instead of a continuation.
 func TestLiveRunIsNotRecovered(t *testing.T) {
 	dir, home := workspace(t)
 	started, release := make(chan struct{}), make(chan struct{})
@@ -488,7 +488,8 @@ func TestLiveRunIsNotRecovered(t *testing.T) {
 
 	wantParts(t, workLines(t, dir, home, runID)[0], "live=true")
 	lineFor(t, workLines(t, dir, home, runID), "recovery none: the run is live", "")
-	_, diag, code := runChild(t, dir, env, "other conversation")
+	// Recovery sweeps the whole history; the live run holds this directory.
+	_, diag, code := runChild(t, t.TempDir(), env, "other conversation")
 	if code != 0 || strings.Contains(diag, "recovered") {
 		t.Errorf("second prompt: status %d stderr %q", code, diag)
 	}
@@ -524,7 +525,7 @@ func TestConfirmationCommitFailureStopsTheRun(t *testing.T) {
 		callBlock("w2", "write", `{"path":"two.txt","content":"2"}`)))
 	env := append(p.env(), "CALLOSUM_HOME="+home, "CALLOSUM_TEST_COUNT="+count)
 	_, diag, code := runChild(t, dir, append(env, "CALLOSUM_TEST_FAULT=lock-after-effect", "CALLOSUM_TEST_STORE_WAIT=300ms"),
-		"--allow-write", "--timeout", "1m", "PROMPT-6")
+		"--timeout", "1m", "PROMPT-6")
 	if code != 1 {
 		t.Fatalf("status %d: %s", code, diag)
 	}
@@ -676,34 +677,44 @@ func TestRecoveryReportsUnreadableRun(t *testing.T) {
 	}
 }
 
-// TestResumeGrantIsCurrentOnly continues a run that had write access: with
-// no tool flag nothing is offered, and a new grant offers only its tools.
-func TestResumeGrantIsCurrentOnly(t *testing.T) {
+// TestContinuationIsAnAgentRun continues a conversation without any flag:
+// the continuation is offered every tool, its write takes effect and its
+// history records tools=agent and no grant.
+func TestContinuationIsAnAgentRun(t *testing.T) {
 	dir, home := workspace(t)
-	p := newScripted(t, func(int, wire.Request) string { return answer("ok", "") })
-	env := append(p.env(), "CALLOSUM_HOME="+home)
-	_, diag, code := runChild(t, dir, env, "--allow-write", "PROMPT-9")
-	if code != 0 {
-		t.Fatalf("status %d: %s", code, diag)
-	}
-	conv := field(t, diag, "conversation=")
-	if _, diag, code = runChild(t, dir, env, "resume", conv, "plain"); code != 0 {
-		t.Fatalf("status %d: %s", code, diag)
-	}
-	_, diag, code = runChild(t, dir, env, "--read-only", "resume", conv, "look")
-	if code != 0 {
-		t.Fatalf("status %d: %s", code, diag)
-	}
-	lineFor(t, workLines(t, dir, home, field(t, diag, "run=")), "grant ", "mode=read_only")
-	reqs := p.requests()
-	var offered [3][]string
-	for i, r := range reqs {
-		for _, tool := range r.Tools {
-			offered[i] = append(offered[i], tool.Name)
+	p := newScripted(t, func(_ int, req wire.Request) string {
+		last := lastMessage(req)
+		switch {
+		case last.Role == soma.RoleUser && last.Text() == "write it":
+			return calls("", callBlock("w1", "write", `{"path":"cont.txt","content":"continued"}`))
+		case last.Role == soma.RoleTool:
+			return answer("written", "")
 		}
+		return answer("ok", "")
+	})
+	env := append(p.env(), "CALLOSUM_HOME="+home)
+	_, diag, code := runChild(t, dir, env, "PROMPT-9")
+	if code != 0 {
+		t.Fatalf("status %d: %s", code, diag)
 	}
-	if !slices.Contains(offered[0], "write") || len(offered[1]) != 0 || !slices.Equal(offered[2], []string{"list", "read", "find", "grep", "delegate", "delegation_result"}) {
-		t.Errorf("tools offered per run: %q", offered)
+	conv, first := field(t, diag, "conversation="), field(t, diag, "run=")
+	out, diag, code := runChild(t, dir, env, "resume", conv, "write it")
+	if code != 0 || out != "written" {
+		t.Fatalf("continuation: status %d stdout %q: %s", code, out, diag)
+	}
+	for _, r := range p.requests() {
+		wantTools(t, r, durableTools...)
+	}
+	if got, err := os.ReadFile("cont.txt"); err != nil || string(got) != "continued" {
+		t.Errorf("cont.txt = %q, %v", got, err)
+	}
+	lines := workLines(t, dir, home, field(t, diag, "run="))
+	wantParts(t, lines[0], "follows="+first, "tools=agent")
+	wantParts(t, lineFor(t, lines, "operation ", `call="w1"`), "tool=write decision=allowed outcome=ok effect=confirmed")
+	for _, l := range lines {
+		if strings.Contains(l, "grant") {
+			t.Errorf("the continuation records a grant: %q", l)
+		}
 	}
 }
 
@@ -711,7 +722,7 @@ func TestEphemeralKillLeavesNoRecord(t *testing.T) {
 	dir, home := workspace(t)
 	p := newScripted(t, writer(callBlock("w1", "write", `{"path":"out.txt","content":"kept"}`)))
 	env := append(p.env(), "CALLOSUM_HOME="+home, "CALLOSUM_TEST_BARRIER=after-effect")
-	if _, diag, code := runChild(t, dir, env, "--ephemeral", "--allow-write", "--timeout", "5s", "write"); code != killed {
+	if _, diag, code := runChild(t, dir, env, "--ephemeral", "--timeout", "5s", "write"); code != killed {
 		t.Fatalf("status %d: %s", code, diag)
 	}
 	if got, err := os.ReadFile("out.txt"); err != nil || string(got) != "kept" {

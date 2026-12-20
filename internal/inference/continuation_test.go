@@ -98,7 +98,7 @@ func continueWith(t *testing.T, prior []Turn) []soma.Message {
 	t.Helper()
 	f := newFixture(t, answering("ok"))
 	ctx, _ := deadlineCtx(t, 5*time.Second)
-	res, err := RunDurable(ctx, f.config(), "next", nil, Durable{RunID: "run-next", Prior: prior, Access: AccessNone, Recorder: newFakeStore()})
+	res, err := RunDurable(ctx, f.config(), "next", nil, Durable{RunID: "run-next", Prior: prior, Recorder: newFakeStore()})
 	if err != nil || res.Outcome != OutcomeCompleted {
 		t.Fatalf("err = %v result = %+v", err, res)
 	}
@@ -121,7 +121,7 @@ func TestDurableRecordsRepliesPositionsDigestsAndSentResults(t *testing.T) {
 	))
 	s := newFakeStore()
 	h := &handler{fn: func(context.Context, string, json.RawMessage) (string, error) { return big, nil }}
-	res := runDurable(t, f, Durable{RunID: "r", Access: AccessReadOnly, Call: h.call, Recorder: s}, nil)
+	res := runDurable(t, f, Durable{RunID: "r", Call: h.call, Recorder: s}, nil)
 	if res.Outcome != OutcomeCompleted {
 		t.Fatalf("result = %+v", res)
 	}
@@ -160,11 +160,11 @@ func TestDurableRecordsRepliesPositionsDigestsAndSentResults(t *testing.T) {
 	if r := s.opEnds[0]; len(r.Result) != maxResultBytes || !strings.HasSuffix(r.Result, "bytes]") || r.IsError {
 		t.Fatalf("capped result: %d bytes, error %v", len(r.Result), r.IsError)
 	}
-	if r := s.opEnds[1]; r.Result != "unknown tool; the available tools are list, read, find and grep" || !r.IsError {
+	if r := s.opEnds[1]; r.Result != "unknown tool; the available tools are list, read, find, grep, write, edit and shell" || !r.IsError {
 		t.Fatalf("rejected result = %+v", r)
 	}
-	if r := s.opEnds[2]; r.Result != "denied: the path is outside the workspace this run may access" || !r.IsError {
-		t.Fatalf("denied result = %+v", r)
+	if r := s.opEnds[2]; r.Result != wantOutside || !r.IsError {
+		t.Fatalf("outside-workspace result = %+v", r)
 	}
 }
 
@@ -173,7 +173,7 @@ func TestDurableRecordsNoReplyWhenNoneArrived(t *testing.T) {
 		writeSomaError(s.w, 401, wire.Error{Kind: "auth", Message: "no"})
 	})
 	s := newFakeStore()
-	runDurable(t, f, Durable{RunID: "r", Access: AccessReadOnly, Call: handlerFor(s).call, Recorder: s}, nil)
+	runDurable(t, f, Durable{RunID: "r", Call: handlerFor(s).call, Recorder: s}, nil)
 	if len(s.reqEnds) != 1 || s.reqEnds[0].Reply != nil {
 		t.Fatalf("request ends = %+v, want one without a reply", s.reqEnds)
 	}
@@ -191,14 +191,14 @@ func abortingWithCall(s *session) {
 }
 
 func TestAbortedReplyIsRecordedWithoutCallsAndNothingRuns(t *testing.T) {
-	for _, access := range []Access{AccessNone, AccessWrite} {
-		t.Run(string(access), func(t *testing.T) {
+	for _, agent := range []bool{false, true} {
+		t.Run(kindName(agent), func(t *testing.T) {
 			f := newFixture(t, abortingWithCall)
 			s := newFakeStore()
 			h := handlerFor(s)
 			ctx, cancel := deadlineCtx(t, 10*time.Second)
 			rec := &recorder{onText: func(string) { cancel() }}
-			res, err := RunDurable(ctx, f.config(), "do it", rec.observe, Durable{RunID: "r", Access: access, Call: h.call, Recorder: s})
+			res, err := RunDurable(ctx, f.config(), "do it", rec.observe, Durable{RunID: "r", Call: agentCall(agent, h.call), Recorder: s})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -241,7 +241,7 @@ func TestRetainedCleanContinueMatchesNoRestartBaseline(t *testing.T) {
 		final,
 	))
 	s := newFakeStore()
-	first := runDurable(t, f, Durable{RunID: "run-1", Access: AccessWrite, Call: handlerFor(s).call, Recorder: s}, nil)
+	first := runDurable(t, f, Durable{RunID: "run-1", Call: handlerFor(s).call, Recorder: s}, nil)
 	if first.Outcome != OutcomeCompleted {
 		t.Fatalf("first run = %+v", first)
 	}
@@ -298,7 +298,7 @@ func TestRetainedStoppedBatchPairsEveryCallInOrder(t *testing.T) {
 func TestRetainedRefusedAndUnretainedResultsUseFixedMarkers(t *testing.T) {
 	prior := []Turn{{Prompt: "go", Answer: "Done.", Outcome: "completed", Retained: true, Replies: []PriorReply{
 		{Text: "Trying.", Calls: []PriorCall{
-			{CallID: "c1", Name: "read", Tool: "read", Arguments: json.RawMessage(`{"path":"../x"}`), State: CallRefused, Result: &PriorResult{Content: "denied: outside", IsError: true}},
+			{CallID: "c1", Name: "read", Tool: "read", Arguments: json.RawMessage(`{"path":"../x"}`), State: CallRefused, Result: &PriorResult{Content: wantOutside, IsError: true}},
 			{CallID: "c2", Name: "nope", Tool: "unknown", Arguments: json.RawMessage(`{}`), State: CallRefused},
 			{CallID: "c3", Name: "list", Tool: "list", Arguments: json.RawMessage(`{"path":"."}`), State: CallConfirmed},
 		}},
@@ -307,7 +307,7 @@ func TestRetainedRefusedAndUnretainedResultsUseFixedMarkers(t *testing.T) {
 	assertMessages(t, continueWith(t, prior), []msgView{
 		userV("go"),
 		assistantV(textB("Trying."), callB("c1", "read", `{"path":"../x"}`), callB("c2", "nope", `{}`), callB("c3", "list", `{"path":"."}`)),
-		resultV("c1", "read", "denied: outside", true),
+		resultV("c1", "read", wantOutside, true),
 		resultV("c2", "nope", wantRefused, true),
 		resultV("c3", "list", wantConfirmed, false),
 		assistantV(textB("Done.")),
@@ -386,7 +386,7 @@ func TestMalformedHistoryIsRejectedBeforeAnyRequest(t *testing.T) {
 			f := newFixture(t, func(_ *session) { t.Error("malformed history was sent") })
 			s := newFakeStore()
 			ctx, _ := deadlineCtx(t, time.Second)
-			if _, err := RunDurable(ctx, f.config(), "next", nil, Durable{RunID: "r", Prior: prior, Access: AccessNone, Recorder: s}); !errors.As(err, &ie) || ie.Field != "history" {
+			if _, err := RunDurable(ctx, f.config(), "next", nil, Durable{RunID: "r", Prior: prior, Recorder: s}); !errors.As(err, &ie) || ie.Field != "history" {
 				t.Fatalf("RunDurable err = %v", err)
 			}
 			assertLog(t, s, nil)
@@ -420,11 +420,11 @@ func TestCheckContextCountsEverythingSentAgainstTheLimit(t *testing.T) {
 
 func TestDurableConfiguredContextLimitSendsNothing(t *testing.T) {
 	prior := []Turn{{Prompt: "q", Answer: strings.Repeat("a", 100), Outcome: "completed"}}
-	for _, access := range []Access{AccessNone, AccessWrite} {
-		t.Run(string(access), func(t *testing.T) {
+	for _, agent := range []bool{false, true} {
+		t.Run(kindName(agent), func(t *testing.T) {
 			f := newFixture(t, func(_ *session) { t.Error("over-limit context was sent") })
 			s := newFakeStore()
-			res := runDurable(t, f, Durable{RunID: "r", Prior: prior, MaxContextBytes: 100, Access: access, Call: handlerFor(s).call, Recorder: s}, nil)
+			res := runDurable(t, f, Durable{RunID: "r", Prior: prior, MaxContextBytes: 100, Call: agentCall(agent, handlerFor(s).call), Recorder: s}, nil)
 			if res.Outcome != OutcomeFailed || res.Failure == nil || res.Failure.Category != FailLimit || res.Upstream != UpstreamNotDispatched || res.Requests != 0 {
 				t.Fatalf("result = %+v", res)
 			}
@@ -441,7 +441,7 @@ func TestDurableConfiguredContextLimitSendsNothing(t *testing.T) {
 		f := newFixture(t, func(_ *session) { t.Error("stream must not be requested") })
 		ctx, _ := deadlineCtx(t, time.Second)
 		var ie *InputError
-		if _, err := RunDurable(ctx, f.config(), "go", nil, Durable{RunID: "r", MaxContextBytes: bad, Access: AccessNone, Recorder: newFakeStore()}); !errors.As(err, &ie) || ie.Field != "context" {
+		if _, err := RunDurable(ctx, f.config(), "go", nil, Durable{RunID: "r", MaxContextBytes: bad, Recorder: newFakeStore()}); !errors.As(err, &ie) || ie.Field != "context" {
 			t.Fatalf("limit %d: err = %v", bad, err)
 		}
 	}

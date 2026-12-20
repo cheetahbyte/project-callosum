@@ -35,7 +35,7 @@ func helper(mode, dir, arg string) int {
 	case "open":
 		return 0
 	case "turn":
-		p, err := s.Begin(ctx, bind("/ws"), "", arg, opts(noGrant))
+		p, err := s.Begin(ctx, bind("/ws"), "", arg, opts(textRun))
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 3
@@ -48,7 +48,7 @@ func helper(mode, dir, arg string) int {
 		return 0
 	case "accept-then-die":
 		// Accept a continuation, then exit abruptly while holding the turn.
-		p, err := s.Begin(ctx, bind("/ws"), arg, "never answered", opts(noGrant))
+		p, err := s.Begin(ctx, bind("/ws"), arg, "never answered", opts(textRun))
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 3
@@ -92,11 +92,16 @@ func runHelper(t *testing.T, mode, dir, arg string) (string, error) {
 	return out.String(), nil
 }
 
-var noGrant = Grant{Mode: "none", Granter: "tester"}
+// Run kinds for Options.Tools: an agent run offered the workspace tools,
+// or a text-only run offered none.
+const (
+	agentRun = true
+	textRun  = false
+)
 
-// opts returns options with grant g and a fresh client request ID.
-func opts(g Grant) Options {
-	return Options{Grant: g, ClientRequest: randomID()}
+// opts returns options for a run of kind tools with a fresh client request ID.
+func opts(tools bool) Options {
+	return Options{Tools: tools, ClientRequest: randomID()}
 }
 
 // brief renders turns without run IDs and replies, for text-only checks.
@@ -125,7 +130,7 @@ func open(t *testing.T, dir string) *Store {
 func turn(t *testing.T, s *Store, b Binding, id, prompt, answer, outcome string) *Pending {
 	t.Helper()
 	ctx := context.Background()
-	p, err := s.Begin(ctx, b, id, prompt, opts(noGrant))
+	p, err := s.Begin(ctx, b, id, prompt, opts(textRun))
 	if err != nil {
 		t.Fatalf("Begin(%q): %v", prompt, err)
 	}
@@ -337,11 +342,11 @@ func TestBeginRejectsInvalidInputWithoutCreatingAnything(t *testing.T) {
 		"no workspace": {Endpoint: "e", Upstream: "u", Model: "m"},
 		"no model":     {Workspace: "/ws", Endpoint: "e", Upstream: "u"},
 	} {
-		if _, err := s.Begin(ctx, b, "", "q", opts(noGrant)); !errors.Is(err, ErrInvalid) {
+		if _, err := s.Begin(ctx, b, "", "q", opts(textRun)); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%s: err = %v, want ErrInvalid", name, err)
 		}
 	}
-	if _, err := s.Begin(ctx, bind("/ws"), "", "", opts(noGrant)); !errors.Is(err, ErrInvalid) {
+	if _, err := s.Begin(ctx, bind("/ws"), "", "", opts(textRun)); !errors.Is(err, ErrInvalid) {
 		t.Errorf("empty prompt: err = %v", err)
 	}
 	if got := list(t, s, "/ws"); len(got) != 0 {
@@ -352,7 +357,7 @@ func TestBeginRejectsInvalidInputWithoutCreatingAnything(t *testing.T) {
 func TestAcceptedTurnIsVisibleBeforeFinishAndFailureIsRecorded(t *testing.T) {
 	s := open(t, t.TempDir())
 	ctx := context.Background()
-	p, err := s.Begin(ctx, bind("/ws"), "", "will fail", opts(noGrant))
+	p, err := s.Begin(ctx, bind("/ws"), "", "will fail", opts(textRun))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -382,7 +387,7 @@ func TestAcceptedTurnIsVisibleBeforeFinishAndFailureIsRecorded(t *testing.T) {
 func TestFinishRejectsUnknownOutcomeAndCloseStillReleases(t *testing.T) {
 	s := open(t, t.TempDir())
 	ctx := context.Background()
-	p, err := s.Begin(ctx, bind("/ws"), "", "q", opts(noGrant))
+	p, err := s.Begin(ctx, bind("/ws"), "", "q", opts(textRun))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -395,7 +400,7 @@ func TestFinishRejectsUnknownOutcomeAndCloseStillReleases(t *testing.T) {
 	if err = p.Close(); err != nil {
 		t.Fatalf("second Close: %v", err)
 	}
-	next, err := s.Begin(ctx, bind("/ws"), p.ID, "next", opts(noGrant))
+	next, err := s.Begin(ctx, bind("/ws"), p.ID, "next", opts(textRun))
 	if err != nil {
 		t.Fatalf("lock not released: %v", err)
 	}
@@ -414,7 +419,7 @@ func TestContinuationSeesPriorTurnsInOrder(t *testing.T) {
 	closeStore(t, s)
 
 	s = open(t, dir)
-	p, err := s.Begin(context.Background(), bind("/ws"), first.ID, "third", opts(noGrant))
+	p, err := s.Begin(context.Background(), bind("/ws"), first.ID, "third", opts(textRun))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -445,7 +450,7 @@ func TestBrieflyHeldLockDoesNotRefuseContinuation(t *testing.T) {
 		}
 	}
 	t.Cleanup(func() { lockBusy = nil })
-	p, err := s.Begin(context.Background(), bind("/ws"), c.ID, "follow-up", opts(noGrant))
+	p, err := s.Begin(context.Background(), bind("/ws"), c.ID, "follow-up", opts(textRun))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -460,11 +465,11 @@ func TestConcurrentContinuationOfSameConversationConflicts(t *testing.T) {
 	other := open(t, s.root.Name()) // a second handle stands in for another process
 	ctx := context.Background()
 	c := turn(t, s, bind("/ws"), "", "q", "a", "completed")
-	p, err := s.Begin(ctx, bind("/ws"), c.ID, "first writer", opts(noGrant))
+	p, err := s.Begin(ctx, bind("/ws"), c.ID, "first writer", opts(textRun))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := other.Begin(ctx, bind("/ws"), c.ID, "second writer", opts(noGrant)); !errors.Is(err, ErrConflict) {
+	if _, err := other.Begin(ctx, bind("/ws"), c.ID, "second writer", opts(textRun)); !errors.Is(err, ErrConflict) {
 		t.Fatalf("err = %v, want ErrConflict", err)
 	}
 	// An independent conversation proceeds meanwhile.
@@ -513,7 +518,7 @@ func TestListIsScopedOrderedAndStable(t *testing.T) {
 	if _, err := s.Show(context.Background(), "/a", other.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("cross-workspace Show err = %v", err)
 	}
-	if _, err := s.Begin(context.Background(), bind("/a"), other.ID, "q", opts(noGrant)); !errors.Is(err, ErrNotFound) {
+	if _, err := s.Begin(context.Background(), bind("/a"), other.ID, "q", opts(textRun)); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("cross-workspace Begin err = %v", err)
 	}
 	// Show does not change recency.
@@ -556,7 +561,7 @@ func TestContinuationRejectsChangedBinding(t *testing.T) {
 	} {
 		b := bind("/ws")
 		change(&b)
-		if _, err := s.Begin(context.Background(), b, c.ID, "q", opts(noGrant)); !errors.Is(err, ErrMismatch) {
+		if _, err := s.Begin(context.Background(), b, c.ID, "q", opts(textRun)); !errors.Is(err, ErrMismatch) {
 			t.Errorf("binding %+v err = %v, want ErrMismatch", b, err)
 		}
 	}
@@ -569,7 +574,7 @@ func TestErrorsDoNotLeakContent(t *testing.T) {
 	dir := t.TempDir()
 	s := open(t, dir)
 	ctx := context.Background()
-	p, err := s.Begin(ctx, bind("/ws"), "", "secret-prompt", opts(noGrant))
+	p, err := s.Begin(ctx, bind("/ws"), "", "secret-prompt", opts(textRun))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -588,7 +593,7 @@ func TestCancelledContextAcceptsNothing(t *testing.T) {
 	s := open(t, t.TempDir())
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := s.Begin(ctx, bind("/ws"), "", "q", opts(noGrant)); err == nil {
+	if _, err := s.Begin(ctx, bind("/ws"), "", "q", opts(textRun)); err == nil {
 		t.Fatal("Begin succeeded with cancelled context")
 	}
 	if got := list(t, s, "/ws"); len(got) != 0 {

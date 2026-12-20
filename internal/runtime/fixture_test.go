@@ -116,7 +116,7 @@ func host(t *testing.T, seams runtime.Seams) (rt *runtime.Runtime, workspace, da
 		t.Fatal(err)
 	}
 	dataDir = filepath.Join(t.TempDir(), "data")
-	return runtime.New(runtime.Options{DataDir: dataDir, Workspace: workspace, Granter: "tester", Seams: seams}), workspace, dataDir
+	return runtime.New(runtime.Options{DataDir: dataDir, Workspace: workspace, Seams: seams}), workspace, dataDir
 }
 
 // deadline returns a context that bounds a run, as Run requires.
@@ -160,4 +160,31 @@ func (e *events) accepted(t *testing.T) runtime.Accepted {
 		t.Fatalf("accepted events = %d, want 1", len(got))
 	}
 	return *got[0].Accepted
+}
+
+// The tools an agent run is offered, in the order requests list them: every
+// agent run gets the workspace tools; a durable root also gets delegation.
+var (
+	agentTools = []string{"list", "read", "find", "grep", "write", "edit", "shell"}
+	rootTools  = append(append([]string(nil), agentTools...), "delegate", "delegation_result")
+)
+
+// toolNames returns the names of the tools req offers, in order.
+func toolNames(req wire.Request) []string {
+	names := make([]string, len(req.Tools))
+	for i, tool := range req.Tools {
+		names[i] = tool.Name
+	}
+	return names
+}
+
+// operations returns the operations of rec as "tool:decision:outcome:effect".
+func operations(rec runtime.RunRecord) []string {
+	var out []string
+	for _, e := range rec.Entries {
+		if op := e.Operation; op != nil {
+			out = append(out, op.Tool+":"+op.Decision+":"+op.Outcome+":"+op.Effect)
+		}
+	}
+	return out
 }

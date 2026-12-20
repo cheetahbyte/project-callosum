@@ -9,7 +9,6 @@ import (
 	"io"
 	"path"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -19,7 +18,7 @@ import (
 	"github.com/cheetahbyte/soma/pkg/soma"
 )
 
-// Fixed limits of every tool run; Config.Budget sets the request and
+// Fixed limits of every agent run; Config.Budget sets the request and
 // total call limits.
 const (
 	maxCallsPerReply = 4 // tool calls in one reply
@@ -50,13 +49,12 @@ func (s toolset) offers(name string) bool {
 }
 
 // field describes one tool argument. Strings may be required to be
-// non-empty or one of enum; numbers are integers of at least min and, when
+// non-empty; numbers are integers of at least min and, when
 // max is set, at most max; booleans are true or false.
 type field struct {
 	name     string
 	number   bool
 	boolean  bool
-	enum     []string
 	min, max int64
 	required bool
 	nonEmpty bool
@@ -96,7 +94,6 @@ var toolFields = map[string][]field{
 		{name: "timeout_seconds", number: true, min: 1, max: 1800, desc: "Seconds before the command is stopped; defaults to 30."}},
 	"delegate": {
 		{name: "brief", required: true, nonEmpty: true, desc: "The complete task for the separate agent. It receives only this text, nothing of this conversation."},
-		{name: "tools", enum: []string{"none", "read_only"}, desc: `"none" (the default) gives the agent no tools; "read_only" lets it list, read and search the workspace.`},
 		{name: "allow_delegation", boolean: true, desc: "Whether that agent may delegate one more level itself; defaults to false."}},
 	"delegation_result": {
 		{name: "child_run_id", required: true, nonEmpty: true, desc: "The child run ID that delegate returned."}},
@@ -121,8 +118,6 @@ func spec(name, description string) soma.ToolSpec {
 			}
 		case f.boolean:
 			p["type"] = "boolean"
-		case f.enum != nil:
-			p["enum"] = f.enum
 		case f.nonEmpty:
 			p["minLength"] = 1
 		}
@@ -144,12 +139,11 @@ var (
 	grepSpec  = spec("grep", "Search the lines of text files in the workspace, recursively in name order, without following symlinks, entering .git, node_modules and similar directories, or reading binary or very large files. Returns path, line number and a bounded excerpt per match. Results are paged by next_offset; incomplete names a search budget that stopped it early.")
 	shellSpec = spec("shell", "Run a foreground command as the OS user with closed stdin and a clean environment. This is not a sandbox: the command can reach anything the user can, regardless of cwd. Returns status (exited, timeout, cancelled or launch_failed), exit_code when exited, bounded stdout and stderr, and whether output was truncated.")
 
-	readTools   = toolset{specs: []soma.ToolSpec{listSpec, readSpec, findSpec, grepSpec}, names: "list, read, find and grep"}
-	writeTools  = toolset{specs: []soma.ToolSpec{listSpec, readSpec, findSpec, grepSpec, writeSpec, editSpec}, names: "list, read, find, grep, write and edit"}
-	nativeTools = toolset{specs: []soma.ToolSpec{listSpec, readSpec, findSpec, grepSpec, writeSpec, editSpec, shellSpec}, names: "list, read, find, grep, write, edit and shell"}
+	// agentTools is what every agent run offers.
+	agentTools = toolset{specs: []soma.ToolSpec{listSpec, readSpec, findSpec, grepSpec, writeSpec, editSpec, shellSpec}, names: "list, read, find, grep, write, edit and shell"}
 
-	delegateSpec = spec("delegate", "Start a separate agent on brief. It receives only the brief, none of this conversation, "+
-		`and gets no tools, or read-only list, read, find and grep access with tools "read_only". `+
+	delegateSpec = spec("delegate", "Start a separate agent on brief. It receives only the brief, none of this conversation. "+
+		"It is a full agent with the same tools as you, in the same workspace. "+
 		"Returns the child run ID at once, and you keep working. The child's result arrives automatically in a later message when the child ends; "+
 		"there is no way to wait for it or check on it. allow_delegation lets that child delegate one more level.")
 	delegationResultSpec = spec("delegation_result", "Return again the result of a child run that was already delivered to this conversation, by its child run ID. "+
@@ -171,65 +165,10 @@ func isMutation(name string) bool { return name == "write" || name == "edit" }
 
 func isDelegation(name string) bool { return name == "delegate" || name == "delegation_result" }
 
-// toolHandler performs one validated tool call. See RunWithTools.
+// toolHandler performs one validated tool call. See Tools.Call.
 type toolHandler = func(context.Context, string, json.RawMessage) (string, error)
 
-// RunWithTools runs prompt like Run, but offers the model the read-only list,
-// read, find and grep tools and loops until a reply asks for none. Each valid
-// call from a completed reply is passed to call, serially and in reply order,
-// with canonical JSON arguments
-//
-//	list, read: {"path": string, "offset"?: non-negative integer}
-//	find:       {"pattern": string, "path"?: string, "offset"?: non-negative integer}
-//	grep:       {"pattern": string, "path"?: string, "glob"?: string, "offset"?: non-negative integer}
-//
-// A find or grep result with a non-empty "incomplete" field marks its
-// ToolFinished event Truncated.
-// The returned string, or the error text, is sent to the model only; it is
-// capped and never appears in events or results. Unknown tools and invalid
-// arguments are rejected, and file-tool paths that are absolute or leave the
-// workspace lexically are denied (ToolDenied); both are answered with an
-// error without calling call. A malformed
-// batch, a truncated reply or an exhausted limit ends the run before any call
-// of that reply runs. call must honor ctx.
-func RunWithTools(ctx context.Context, cfg Config, prompt string, obs Observer, call func(context.Context, string, json.RawMessage) (string, error)) (Result, error) {
-	return RunEphemeral(ctx, cfg, prompt, obs, Tools{Access: AccessReadOnly, Call: call})
-}
-
-// RunWithWrites is RunWithTools that also offers write and edit; only it
-// dispatches them. Their canonical arguments are
-//
-//	write: {"path": string, "content": string, "revision"?: non-empty string}
-//	edit:  {"path": string, "old": non-empty string, "new": string, "revision": non-empty string}
-//
-// A successful write or edit must return {"path": string, "revision":
-// non-empty string}, where path is the requested path, cleaned and relative
-// to the workspace. Its ToolFinished event then carries ChangedPath. Any
-// other success result is reported to the model as an error saying the file
-// may have changed. Mutations are never retried; an error returned after
-// cancellation reports the call as cancelled, its effect unknown.
-func RunWithWrites(ctx context.Context, cfg Config, prompt string, obs Observer, call func(context.Context, string, json.RawMessage) (string, error)) (Result, error) {
-	return RunEphemeral(ctx, cfg, prompt, obs, Tools{Access: AccessWrite, Call: call})
-}
-
-// RunNative is RunWithWrites that also offers shell; only it dispatches
-// shell, so calling it is the explicit grant of unrestricted native execution
-// as the OS user. It is not a sandbox. Canonical shell arguments are
-//
-//	shell: {"command": non-empty string, "cwd"?: non-empty string, "timeout_seconds"?: integer 1..1800}
-//
-// A shell call must return {"status": "exited"|"timeout"|"cancelled"|
-// "launch_failed", "exit_code": integer (only when exited), "stdout":
-// string, "stderr": string, "truncated": bool}. Its ToolFinished event then
-// carries ShellStatus, ExitCode and Truncated, and the model sees the result
-// re-encoded. An exit, zero or not, is ToolOK; timeout and launch_failed are
-// ToolError; cancelled is ToolCancelled. Any other success result is reported
-// to the model as an error saying the command may have run.
-func RunNative(ctx context.Context, cfg Config, prompt string, obs Observer, call func(context.Context, string, json.RawMessage) (string, error)) (Result, error) {
-	return RunEphemeral(ctx, cfg, prompt, obs, Tools{Access: AccessNative, Call: call})
-}
-
-// runTools runs a validated tool run, looping until a reply asks for no
+// runTools runs a validated agent run, looping until a reply asks for no
 // tools.
 func runTools(ctx context.Context, cfg Config, s runInput, obs Observer, call toolHandler, tools toolset) (Result, error) {
 	p, budget, err := toolProvider(cfg)
@@ -307,7 +246,7 @@ func runTools(ctx context.Context, cfg Config, s runInput, obs Observer, call to
 	}
 }
 
-// toolProvider builds the Soma client of a tool run and resolves its
+// toolProvider builds the Soma client of an agent run and resolves its
 // budget, or returns an *InputError before the run starts.
 func toolProvider(cfg Config) (soma.Provider, Budget, error) {
 	budget, err := cfg.Budget.resolve()
@@ -414,15 +353,17 @@ type toolCall struct {
 	rawArgs  json.RawMessage // as the model sent them
 	args     json.RawMessage // canonical, when valid
 	decision Decision
-	reject   string // model-visible reason a denied or rejected call was not dispatched
+	reject   string // model-visible reason a rejected call was not dispatched
 	path     string // cleaned slash path of an allowed file-tool call
 }
 
-const deniedText = "denied: the path is outside the workspace this run may access"
+// outsideText answers a file-tool call whose path is not workspace-relative.
+const outsideText = "rejected: file tools take a path relative to the workspace; use shell for anything outside it"
 
-// decide sets the authority decision of a call whose arguments are valid:
-// a file-tool path that is absolute or leaves the workspace lexically is
-// denied. "." stays allowed; write and edit handlers refuse it themselves.
+// decide sets the dispatch decision of a call whose arguments are
+// well-formed: file tools take workspace-relative paths, so one that is
+// absolute or leaves the workspace lexically is rejected as an invalid
+// argument. "." stays allowed; write and edit handlers refuse it themselves.
 func (c *toolCall) decide() {
 	c.decision = DecisionAllowed
 	if _, ok := toolFields[c.name]; !ok || c.name == "shell" || isDelegation(c.name) {
@@ -432,7 +373,7 @@ func (c *toolCall) decide() {
 	_ = json.Unmarshal(c.args, &a)
 	clean := path.Clean(filepath.ToSlash(a.Path))
 	if clean != "." && (path.IsAbs(clean) || !filepath.IsLocal(filepath.FromSlash(clean))) {
-		c.decision, c.reject = DecisionDenied, deniedText
+		c.decision, c.reject = DecisionRejected, outsideText
 		return
 	}
 	c.path = clean
@@ -613,13 +554,6 @@ func checkValue(f field, v json.RawMessage) (json.RawMessage, string) {
 		}
 		return nil, q + " must not be empty"
 	}
-	if f.enum != nil && !slices.Contains(f.enum, s) {
-		quoted := make([]string, len(f.enum))
-		for i, e := range f.enum {
-			quoted[i] = strconv.Quote(e)
-		}
-		return nil, q + " must be one of " + strings.Join(quoted, ", ")
-	}
 	b, _ := json.Marshal(s)
 	return b, ""
 }
@@ -744,8 +678,6 @@ func (r *run) operate(ctx context.Context, s runInput, reqID string, c toolCall,
 	// A refused call is never dispatched, so a cancellation after its
 	// intent does not change how it settles.
 	switch {
-	case c.decision == DecisionDenied:
-		outcome = ToolDenied
 	case c.decision == DecisionRejected:
 	case ctx.Err() != nil:
 		// The run stopped after the intent: nothing is dispatched.
@@ -830,14 +762,10 @@ func delegationCall(ctx context.Context, del *Delegation, dc DelegateCall, c too
 	} else {
 		var a struct {
 			Brief           string `json:"brief"`
-			Tools           string `json:"tools"`
 			AllowDelegation bool   `json:"allow_delegation"`
 		}
 		_ = json.Unmarshal(c.args, &a)
-		dc.Brief, dc.Tools, dc.AllowDelegation = a.Brief, a.Tools, a.AllowDelegation
-		if dc.Tools == "" {
-			dc.Tools = "none"
-		}
+		dc.Brief, dc.AllowDelegation = a.Brief, a.AllowDelegation
 		var id string
 		if id, err = del.Delegate(ctx, dc); err == nil {
 			res = acceptedResult(id)

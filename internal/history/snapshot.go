@@ -140,7 +140,7 @@ func liveSnapshot(ctx context.Context, q *sqldb.Queries, live Turn) (string, err
 	}
 	lines = append(lines, fmt.Sprintf("requests sent: %d", len(reqs)))
 	for _, o := range ops {
-		rec := operationRecord(o)
+		rec := operationRecord(o, false)
 		line := "- operation tool=" + rec.Tool + " decision=" + rec.Decision
 		if !o.SettledAt.Valid {
 			lines = append(lines, line+" in progress")

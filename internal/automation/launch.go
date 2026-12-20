@@ -18,8 +18,8 @@ const waitDelay = 2 * time.Second
 // killed on cancellation, on timeout and after it exits, so that nothing in
 // the group outlives settlement; descendants that left the group may survive.
 func (r *run) launch(ctx context.Context) Outcome {
-	// Running this exact command is the purpose of the grant on this
-	// invocation. exec.Cmd is built directly so that nothing is looked up.
+	// This runs exactly the command the user scheduled. exec.Cmd is built
+	// directly so that nothing is looked up.
 	cmd := &exec.Cmd{
 		Path:      r.b.argv[0],
 		Args:      r.b.argv,

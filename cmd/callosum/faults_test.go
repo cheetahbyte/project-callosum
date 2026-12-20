@@ -97,7 +97,7 @@ func TestStoppedStreamingReplyContinues(t *testing.T) {
 	g := newAbortingGateway(t)
 	env := append(g.env(), "CALLOSUM_HOME="+home, "CALLOSUM_TEST_COUNT="+count)
 
-	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^$", "--", "--allow-write", "--retain-context", "--timeout", "1m", "PROMPT-S") //nolint:gosec // Re-executes this test binary with fixture arguments only.
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^$", "--", "--retain-context", "--timeout", "1m", "PROMPT-S") //nolint:gosec // Re-executes this test binary with fixture arguments only.
 	cmd.Dir = dir
 	cmd.Env = append([]string{"CALLOSUM_TEST_CHILD=1", "GORACE=atexit_sleep_ms=0"}, env...)
 	var diag bytes.Buffer
@@ -127,7 +127,7 @@ func TestStoppedStreamingReplyContinues(t *testing.T) {
 		t.Errorf("an aborted reply recorded calls:\n%s", strings.Join(lines, "\n"))
 	}
 
-	out, stderr, code := runChild(t, dir, env, "--allow-write", "resume", conv, "next")
+	out, stderr, code := runChild(t, dir, env, "resume", conv, "next")
 	if code != 0 || out != "ok" || strings.Contains(stderr, "recovered") {
 		t.Fatalf("follow-up: status %d stdout %q stderr %q", code, out, stderr)
 	}
@@ -205,7 +205,7 @@ func TestIntentCommitFailureBlocksDispatch(t *testing.T) {
 	p := newScripted(t, writer(callBlock("w1", "write", `{"path":"out.txt","content":"x"}`)))
 	env := append(p.env(), "CALLOSUM_HOME="+home, "CALLOSUM_TEST_COUNT="+count)
 	_, diag, code := runChild(t, dir, append(env, "CALLOSUM_TEST_FAULT=lock-after-reply", "CALLOSUM_TEST_STORE_WAIT=300ms"),
-		"--allow-write", "--timeout", "1m", "PROMPT-I")
+		"--timeout", "1m", "PROMPT-I")
 	if code != 1 {
 		t.Fatalf("status %d: %s", code, diag)
 	}
@@ -249,7 +249,7 @@ func TestCorruptRetainedReplyFailsClosed(t *testing.T) {
 		return answer("ok", "")
 	})
 	env := append(p.env(), "CALLOSUM_HOME="+home)
-	_, diag, code := runChild(t, dir, env, "--read-only", "--retain-context", "PROMPT-J")
+	_, diag, code := runChild(t, dir, env, "--retain-context", "PROMPT-J")
 	if code != 0 {
 		t.Fatalf("status %d: %s", code, diag)
 	}

@@ -55,7 +55,7 @@ func TestSteeringSerializesWithRequestsOperationsAndCompletion(t *testing.T) {
 	dir := t.TempDir()
 	s := open(t, dir)
 	ctx := context.Background()
-	p := begin(t, s, "", "objective", Grant{Mode: "allow_write"})
+	p := begin(t, s, "", "objective", agentRun)
 
 	first := steer(t, s, p, "first")
 	if first.State != SteeringPending || first.InFlight != "none" || first.Seq != 1 || first.ConversationID != p.ID {
@@ -145,11 +145,11 @@ func TestSteerRefusesWithoutRecording(t *testing.T) {
 	dir := t.TempDir()
 	s := open(t, dir)
 	ctx := context.Background()
-	live := begin(t, s, "", "live", noGrant)
-	dead := begin(t, s, "", "dead", noGrant)
+	live := begin(t, s, "", "live", textRun)
+	dead := begin(t, s, "", "dead", textRun)
 	abandon(t, dead)
 	done := turn(t, s, bind("/ws"), "", "done", "answer", "completed")
-	other := begin(t, s, "", "elsewhere", noGrant)
+	other := begin(t, s, "", "elsewhere", textRun)
 
 	original, err := s.Steer(ctx, "/ws", live.RunID, "change it", "steer-1")
 	must(t, err)
@@ -175,7 +175,7 @@ func TestSteerRefusesWithoutRecording(t *testing.T) {
 		t.Fatalf("steering rows = %d, want 1", n)
 	}
 	// A run cannot take a steering request ID either.
-	if _, err = s.Begin(ctx, bind("/ws"), "", "prompt", Options{Grant: noGrant, ClientRequest: "steer-1"}); !errors.Is(err, ErrInvalid) {
+	if _, err = s.Begin(ctx, bind("/ws"), "", "prompt", Options{ClientRequest: "steer-1"}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("Begin with a steering request ID: %v", err)
 	}
 
@@ -197,7 +197,7 @@ func TestUndeliveredSteeringIsShownButNeverSent(t *testing.T) {
 	dir := t.TempDir()
 	s := open(t, dir)
 	ctx := context.Background()
-	cancelled := begin(t, s, "", "objective", noGrant)
+	cancelled := begin(t, s, "", "objective", textRun)
 	steer(t, s, cancelled, "too late")
 	must(t, cancelled.Finish(ctx, "", "cancelled"))
 	closePending(t, cancelled)
@@ -205,7 +205,7 @@ func TestUndeliveredSteeringIsShownButNeverSent(t *testing.T) {
 		t.Fatalf("cancelled: %s", got)
 	}
 
-	died := begin(t, s, cancelled.ID, "again", noGrant)
+	died := begin(t, s, cancelled.ID, "again", textRun)
 	steer(t, s, died, "lost")
 	abandon(t, died)
 	recoverAll(t, s)
@@ -230,7 +230,7 @@ func TestFollowUpSnapshotHoldsMetadataOnly(t *testing.T) {
 	ctx := context.Background()
 	const marker = "SECRET-MARKER-31"
 	earlier := turn(t, s, bind("/ws"), "", "earlier prompt", "earlier answer", "completed")
-	live := retain(t, s, earlier.ID, "OBJECTIVE", Grant{Mode: "read_only"})
+	live := retain(t, s, earlier.ID, "OBJECTIVE", agentRun)
 	r1 := reply(t, live, 1, ReplyRecord{Text: "reading " + marker, Calls: []ReplyCall{
 		call(0, "call_1", "read", `{"path":"`+marker+`.txt"}`), call(1, "call_2", "list", `{"path":"."}`),
 	}})
@@ -239,7 +239,7 @@ func TestFollowUpSnapshotHoldsMetadataOnly(t *testing.T) {
 	steering := steer(t, s, live, "focus on tests")
 
 	f, err := s.Begin(ctx, bind("/ws"), "", "how is it going?", Options{
-		Grant: noGrant, ClientRequest: "follow-1", SideOf: live.RunID[:8], SideKind: SideFollowUp,
+		ClientRequest: "follow-1", SideOf: live.RunID[:8], SideKind: SideFollowUp,
 		Check: func(prior []Turn, snapshot string) error {
 			if len(prior) != 0 || !strings.Contains(snapshot, "OBJECTIVE") {
 				t.Errorf("Check(%d turns, %q)", len(prior), snapshot)
@@ -264,7 +264,7 @@ func TestFollowUpSnapshotHoldsMetadataOnly(t *testing.T) {
 	must(t, f.Finish(ctx, "fine", "completed"))
 	closePending(t, f)
 	rec := inspect(t, s, f.RunID)
-	if rec.SideOf != live.RunID || rec.SideKind != SideFollowUp || rec.SnapshotBytes != len(snap) || rec.Grant.Mode != "none" || rec.ConversationID == earlier.ID {
+	if rec.SideOf != live.RunID || rec.SideKind != SideFollowUp || rec.SnapshotBytes != len(snap) || rec.Tools || rec.ConversationID == earlier.ID {
 		t.Fatalf("follow-up record = %+v", rec)
 	}
 	if shown := show(t, s, "/ws", f.ID); len(shown) != 1 || shown[0].Snapshot != snap {
@@ -276,17 +276,17 @@ func TestFollowUpSnapshotHoldsMetadataOnly(t *testing.T) {
 
 	// Resending reports the follow-up while the primary works and after
 	// it finished, when the same message would be a continuation.
-	resend := Options{Grant: noGrant, ClientRequest: "follow-1", SideOf: live.RunID, SideKind: SideFollowUp}
+	resend := Options{ClientRequest: "follow-1", SideOf: live.RunID, SideKind: SideFollowUp}
 	var dup *DuplicateError
 	if _, err := s.Begin(ctx, bind("/ws"), "", "how is it going?", resend); !errors.As(err, &dup) || dup.RunID != f.RunID {
 		t.Fatalf("resend while live: %v", err)
 	}
 	must(t, live.Finish(ctx, "", "cancelled"))
 	closePending(t, live)
-	if _, err := s.Begin(ctx, bind("/ws"), earlier.ID, "how is it going?", opts(noGrant)); err != nil && !errors.Is(err, ErrInvalid) {
+	if _, err := s.Begin(ctx, bind("/ws"), earlier.ID, "how is it going?", opts(textRun)); err != nil && !errors.Is(err, ErrInvalid) {
 		t.Fatalf("unrelated continuation: %v", err)
 	}
-	cont := Options{Grant: noGrant, ClientRequest: "follow-1"}
+	cont := Options{ClientRequest: "follow-1"}
 	if _, err := s.Begin(ctx, bind("/ws"), earlier.ID[:6], "how is it going?", cont); !errors.As(err, &dup) || dup.RunID != f.RunID {
 		t.Fatalf("resend after finish: %v", err)
 	}
@@ -360,7 +360,7 @@ VALUES (?, 'agent', 'inst', 'local', 'user', 1, 'soma', 'completed', 2, 'req-sid
 	}
 	// The migrated side question still deduplicates as a question.
 	var dup *DuplicateError
-	_, err = s.Begin(ctx, bind("/ws"), "", "question", Options{Grant: noGrant, ClientRequest: "req-side", SideOf: primary})
+	_, err = s.Begin(ctx, bind("/ws"), "", "question", Options{ClientRequest: "req-side", SideOf: primary})
 	if !errors.As(err, &dup) || dup.RunID != asked {
 		t.Fatalf("resent migrated question: %v", err)
 	}

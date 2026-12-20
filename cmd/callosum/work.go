@@ -58,26 +58,32 @@ func runLines(ctx context.Context, rt *runtime.Runtime, id string) ([]string, er
 	if rec.Outcome == "" {
 		state += " last_state=" + rec.State
 	}
-	g := rec.Grant
-	// A delegated run names its parent; its grant was derived from the
-	// parent's, not given by the user (granter run:PARENT, via=delegation).
+	// A delegated run names its parent.
 	delegated := " delegated_by=none"
 	if rec.DelegatedBy != "" {
 		delegated = fmt.Sprintf(" delegated_by=%s depth=%d allow_delegation=%t", rec.DelegatedBy, rec.Depth, rec.AllowDelegation)
 	}
-	grant := fmt.Sprintf("grant %s mode=%s scope=%s root=%q bounded=%t granter=%q via=%s duration=%s",
-		g.ID, g.Mode, g.Scope, g.Root, g.Bounded, g.Granter, g.Via, g.Duration)
-	if g.DerivedFrom != "" {
-		grant += " derived_from=" + g.DerivedFrom
+	tools := "none" // a text-only run
+	if rec.Tools {
+		tools = "agent"
 	}
 	lines := []string{
 		fmt.Sprintf("run %s conversation=%s instruction=%s#%d state=%s initiator=%s agent=%s instance=%s computer=%s workspace=%q provider=%s upstream=%q model=%q started=%s"+
-			" live=%t follows=%s retained=%t request_id=%q cancel_accepted=%t format=%d side_of=%s side_kind=%s snapshot_bytes=%s handoff_of=%s",
+			" live=%t follows=%s retained=%t request_id=%q cancel_accepted=%t format=%d side_of=%s side_kind=%s snapshot_bytes=%s handoff_of=%s tools=%s",
 			rec.RunID, rec.ConversationID, rec.ConversationID, rec.InstructionSeq, state, rec.Initiator, rec.AgentID, rec.InstanceID,
 			rec.Computer, rec.Workspace, rec.Provider, rec.Upstream, rec.Model, rec.StartedAt.Format(time.RFC3339),
 			rec.Live, orElse(rec.FollowsRunID, "none"), rec.Retained, rec.ClientRequest, rec.CancelAccepted, rec.Format, orElse(rec.SideOf, "none"),
-			orElse(rec.SideKind, "none"), snapshotBytes(rec.SnapshotBytes), orElse(rec.HandoffOf, "none")) + delegated,
-		grant,
+			orElse(rec.SideKind, "none"), snapshotBytes(rec.SnapshotBytes), orElse(rec.HandoffOf, "none"), tools) + delegated,
+	}
+	// Only a run recorded before grants were removed has one; it is shown
+	// as history and enables nothing.
+	if g := rec.LegacyGrant; g != nil {
+		grant := fmt.Sprintf("legacy_grant %s mode=%s scope=%s root=%q bounded=%t granter=%q via=%s duration=%s",
+			g.ID, g.Mode, g.Scope, g.Root, g.Bounded, g.Granter, g.Via, g.Duration)
+		if g.DerivedFrom != "" {
+			grant += " derived_from=" + g.DerivedFrom
+		}
+		lines = append(lines, grant)
 	}
 	for _, e := range rec.Entries {
 		lines = append(lines, entryLine(e))
@@ -110,10 +116,15 @@ func callLine(c runtime.Call) string {
 	return line
 }
 
-// childLine shows a delegated child of the run, without brief or result.
+// childLine shows a delegated child of the run, without brief or result,
+// and the legacy grant mode of a child recorded with one.
 func childLine(c runtime.ChildLink) string {
-	return fmt.Sprintf("delegation child=%s depth=%d grant=%s allow_delegation=%t request=%s call=%q objective_rev=%d outcome=%s notice=%s delivered_request=%s superseded=%t",
-		c.RunID, c.Depth, c.Mode, c.AllowDelegation, c.RequestID, c.CallID, c.ObjectiveRev, orElse(c.Outcome, "unfinished"), c.Notice,
+	legacy := ""
+	if c.LegacyMode != "" {
+		legacy = " legacy_grant=" + c.LegacyMode
+	}
+	return fmt.Sprintf("delegation child=%s depth=%d%s allow_delegation=%t request=%s call=%q objective_rev=%d outcome=%s notice=%s delivered_request=%s superseded=%t",
+		c.RunID, c.Depth, legacy, c.AllowDelegation, c.RequestID, c.CallID, c.ObjectiveRev, orElse(c.Outcome, "unfinished"), c.Notice,
 		orElse(c.DeliveredRequest, "none"), c.Superseded)
 }
 
@@ -139,8 +150,11 @@ func entryLine(e runtime.Entry) string {
 			count(r.Usage.Input), count(r.Usage.Output), count(r.Usage.CacheRead), count(r.Usage.CacheWrite))
 	case e.Operation != nil:
 		o := e.Operation
-		line := fmt.Sprintf("operation %s request=%s call=%q tool=%s decision=%s grant=%s outcome=%s effect=%s",
-			o.ID, o.RequestID, o.CallID, o.Tool, o.Decision, o.GrantID, orElse(o.Outcome, "unsettled"), o.Effect)
+		line := fmt.Sprintf("operation %s request=%s call=%q tool=%s decision=%s", o.ID, o.RequestID, o.CallID, o.Tool, o.Decision)
+		if o.LegacyGrantID != "" {
+			line += " legacy_grant=" + o.LegacyGrantID
+		}
+		line += fmt.Sprintf(" outcome=%s effect=%s", orElse(o.Outcome, "unsettled"), o.Effect)
 		if o.ShellStatus != "" {
 			line += " shell_status=" + o.ShellStatus
 		}

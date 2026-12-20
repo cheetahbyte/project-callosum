@@ -21,7 +21,7 @@ const (
 	CallConfirmed  = "confirmed"   // settled, with an effect other than unknown
 	CallUnknown    = "unknown"     // an intent without a settlement, or a settled unknown effect
 	CallNotStarted = "not_started" // a reply call without an intent, or cancelled before dispatch
-	CallRefused    = "refused"     // denied or rejected
+	CallRefused    = "refused"     // rejected, or denied in a legacy run
 )
 
 // Reply is a committed model reply.
@@ -284,7 +284,7 @@ func readFacts(ctx context.Context, q *sqldb.Queries, runID string, retained boo
 
 // fill sets the call's state and operation fields from its paired operation.
 func (f *facts) fill(c *Call, o sqldb.Operation) {
-	rec := operationRecord(o)
+	rec := operationRecord(o, false)
 	c.OperationID, c.Outcome, c.Effect, c.ShellStatus, c.ExitCode = o.ID, rec.Outcome, rec.Effect, rec.ShellStatus, rec.ExitCode
 	c.Path = f.paths[o.ID]
 	switch {

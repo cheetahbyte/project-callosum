@@ -1,22 +1,17 @@
 // Package inference runs one headless model inference through a Soma
 // gateway and reports its progress and outcome in provider-neutral terms.
 //
-// Run sends one request; RunWithTools additionally offers the read-only list,
-// read, find and grep tools and loops until the model answers; RunWithWrites also offers
-// write and edit; RunNative also offers shell, unrestricted native execution
-// as the OS user, and is the only run that does:
+// Run sends one text-only request. RunEphemeral with a tool handler is an
+// agent run: it offers the model the workspace tools list, read, find,
+// grep, write, edit and shell (unrestricted native execution as the OS
+// user) and loops until the model answers. It can send the workspace's
+// project guidance, labeled untrusted, in every request's system prompt;
+// Durable.Guidance does the same for a durable run. Without a handler it is
+// a text-only run that offers no tools:
 //
 //	res, err := inference.Run(ctx, cfg, prompt, observer)
-//	res, err := inference.RunWithTools(ctx, cfg, prompt, observer, call)
-//	res, err := inference.RunWithWrites(ctx, cfg, prompt, observer, call)
-//	res, err := inference.RunNative(ctx, cfg, prompt, observer, call)
-//
-// RunEphemeral selects those tools by Access and can send the workspace's
-// project guidance, labeled untrusted, in every request's system prompt;
-// Durable.Guidance does the same for a durable run:
-//
 //	res, err := inference.RunEphemeral(ctx, cfg, prompt, observer, inference.Tools{
-//		Access: inference.AccessReadOnly, Call: call, Guidance: text,
+//		Call: call, Guidance: text,
 //	})
 //
 // RunConversation sends a text-only follow-up after the earlier turns of a
@@ -28,25 +23,27 @@
 //	res, err := inference.RunConversation(ctx, cfg, runID, prior, prompt, observer)
 //
 // RunDurable is the durable run: it sends the earlier turns and the prompt
-// under a caller-supplied run ID, offers the tools its Access
-// grants, and records each model request and tool operation through a
+// under a caller-supplied run ID, offers the workspace tools when it has a
+// tool handler, and records each model request and tool operation through a
 // Recorder before dispatch and after it settles. A recorder error stops the
 // run before the next dispatch with FailStore:
 //
 //	res, err := inference.RunDurable(ctx, cfg, prompt, observer, inference.Durable{
-//		RunID: runID, Prior: prior, Access: inference.AccessWrite, Call: call, Recorder: rec,
+//		RunID: runID, Prior: prior, Call: call, Recorder: rec,
 //	})
 //
 // A durable run with an Inbox takes the user's steering and its delegated
 // children's results at safe boundaries: it delivers them in its next
 // request, starts no call while steering is pending and completes with no
-// reply while either is pending. A durable run with a Delegation that can
-// delegate also offers delegate and delegation_result, and yields without
-// model requests while its children are outstanding.
+// reply while either is pending. A durable agent run with a Delegation that
+// can delegate also offers delegate and delegation_result, and yields
+// without model requests while its children are outstanding.
 //
-// In every tool run, list, read, find, grep, write and edit calls whose path is absolute
-// or leaves the workspace lexically are denied without reaching the handler;
-// unknown tools and invalid arguments are rejected.
+// Agent runs are trusted with every tool; Callosum asks for no grant or approval.
+// File tools take workspace-relative paths by contract, so a list, read,
+// find, grep, write or edit call whose path is absolute or leaves the
+// workspace lexically has invalid arguments. Such calls, unknown tools and
+// other invalid arguments are rejected without reaching the handler.
 //
 // err is non-nil only when the request was rejected before a run started
 // (empty prompt, incomplete or invalid configuration, no context deadline);
@@ -73,13 +70,13 @@ type Config struct {
 	Upstream string
 	// Model is the upstream model ID.
 	Model string
-	// Budget bounds a tool run: RunWithTools, RunWithWrites, RunNative and
-	// RunDurable with tools. It is not part of the Soma target, and
+	// Budget bounds an agent run: RunEphemeral or RunDurable with a tool
+	// handler. It is not part of the Soma target, and
 	// text-only runs ignore it. The zero value uses the defaults.
 	Budget Budget
 }
 
-// Budget bounds one tool run. A zero field uses its default
+// Budget bounds one agent run. A zero field uses its default
 // (DefaultMaxRequests, DefaultMaxCalls); a negative field is an
 // *InputError ("budget") before the run starts.
 type Budget struct {
@@ -89,7 +86,7 @@ type Budget struct {
 	MaxCalls int
 }
 
-// Default limits of a tool run, used for zero Budget fields.
+// Default limits of an agent run, used for zero Budget fields.
 const (
 	DefaultMaxRequests = 8
 	DefaultMaxCalls    = 16
@@ -127,10 +124,10 @@ const (
 	// Fragments arrive in order; reasoning, tool and keepalive payloads are
 	// never sent as text.
 	EventText EventKind = "text"
-	// EventRequest is sent by tool runs before each logical model
+	// EventRequest is sent by agent runs before each logical model
 	// request, with Event.Request set. Run does not send it.
 	EventRequest EventKind = "request"
-	// EventTool is sent by tool runs when a tool operation starts, at a
+	// EventTool is sent by agent runs when a tool operation starts, at a
 	// fixed interval while a dispatched call is running, and when it
 	// finishes, with Event.Tool set.
 	EventTool EventKind = "tool"
@@ -223,7 +220,8 @@ type ToolPhase string
 // cancelled-before-dispatch or delegation call) that is still running
 // also has a ToolRunning event at a fixed interval (30 s), driven by a
 // timer and never after its ToolFinished. ToolRunning does not count as a
-// call, does not change the run state and is not recorded.
+// call, does not change the run state and is not recorded. A rejected
+// call was not dispatched.
 const (
 	ToolStarted  ToolPhase = "started"
 	ToolRunning  ToolPhase = "running"
@@ -237,8 +235,7 @@ type ToolOutcome string
 const (
 	ToolOK        ToolOutcome = "ok"
 	ToolError     ToolOutcome = "error"     // the handler returned an error
-	ToolRejected  ToolOutcome = "rejected"  // unknown tool or invalid arguments; not dispatched
-	ToolDenied    ToolOutcome = "denied"    // refused by the grant; not dispatched
+	ToolRejected  ToolOutcome = "rejected"  // unknown tool or invalid arguments, including a file-tool path outside the workspace; not dispatched
 	ToolCancelled ToolOutcome = "cancelled" // the run was cancelled before or while the handler ran
 )
 
@@ -277,7 +274,7 @@ const (
 	// StateStopping means cancellation or the deadline was accepted; Soma was
 	// asked to abort and the run is settling (bounded).
 	StateStopping State = "stopping"
-	// StateRunningTool means a tool operation is running (tool runs only).
+	// StateRunningTool means a tool operation is running (agent runs only).
 	StateRunningTool State = "running_tool"
 	// StateIdle means the run yielded while its delegated children are
 	// outstanding; it sends no request until a result may be pending.
@@ -353,11 +350,11 @@ type Result struct {
 	Usage *Usage
 	// UsagePartial is true when Usage omits requests that reported none.
 	UsagePartial bool
-	// Requests is the number of model requests started (tool runs, and
+	// Requests is the number of model requests started (agent runs, and
 	// text runs that steering made send more than one).
 	Requests int
-	// ToolCalls is the number of tool calls handled, dispatched, denied
-	// or rejected (tool runs).
+	// ToolCalls is the number of tool calls handled, dispatched or
+	// rejected (agent runs).
 	ToolCalls int
 	// Failure is set when Outcome is OutcomeFailed.
 	Failure *Failure
@@ -435,7 +432,7 @@ func (e *LimitError) Error() string {
 
 // InputError reports a request rejected before a run started. Field names
 // the offending input ("prompt", "endpoint", "token", "upstream", "model",
-// "deadline", "tools", "run", "history", "context", "budget"); Message is
+// "deadline", "tools", "run", "history", "context", "budget", "guidance"); Message is
 // safe to show.
 type InputError struct {
 	Field   string

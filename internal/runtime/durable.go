@@ -8,34 +8,43 @@ import (
 
 	"github.com/cheetahbyte/project-callosum/internal/history"
 	"github.com/cheetahbyte/project-callosum/internal/inference"
+	"github.com/cheetahbyte/project-callosum/internal/localtools"
 )
 
-// runDurable runs a saved turn. A run with a tool grant is the root of a
-// delegation tree; when it completes while descendants are still working,
-// runDurable emits EventDraining and waits for them.
+// runDurable runs a saved turn. An agent run is the root of a delegation
+// tree whose runs share its workspace; when it completes while descendants
+// are still working, runDurable emits EventDraining and waits for them.
+// Every return after the tree started waits for the whole tree to settle,
+// so the shared workspace is closed once, after the last run of the tree.
 func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, emit func(Event)) (inference.Result, error) {
 	cfg, prompt := req.Model, req.Prompt
 	if err := inference.Validate(ctx, cfg, prompt); err != nil {
 		return inference.Result{}, err
-	}
-	access := req.Access
-	ws, call, err := rt.openTools(access)
-	if err != nil {
-		return inference.Result{}, err
-	}
-	var guidance string
-	if ws != nil {
-		defer func() { _ = ws.Close() }()
-		guidance = projectGuidance(ws, emit)
 	}
 	store, workspace, err := rt.openHistory(ctx)
 	if err != nil {
 		return inference.Result{}, openError(req, err)
 	}
 	defer func() { _ = store.Close() }()
-	policy := rt.rootPolicy(ctx, access)
 	binding := history.Binding{Workspace: workspace, Endpoint: cfg.Endpoint, Upstream: cfg.Upstream, Model: cfg.Model}
-	pending, err := rt.accept(ctx, store, binding, admission{Request: req, limited: limited, guidance: guidance}, policy, emit)
+	d, err := classify(ctx, store, binding, admission{Request: req, limited: limited})
+	if err != nil {
+		return inference.Result{}, err
+	}
+	var ws *localtools.Workspace
+	var call ToolCall
+	if d.agent() {
+		// Only an agent run takes the writer slot, and before anything is
+		// recorded: a refused run leaves no trace and its request ID unused.
+		if ws, err = rt.openWorkspace(); err != nil {
+			return inference.Result{}, busyError(ctx, store, binding, d, err)
+		}
+		defer func() { _ = ws.Close() }()
+		call = rt.wrap(ws.Call)
+		d.guidance = projectGuidance(ws, emit)
+	}
+	policy := rt.rootPolicy(ctx, d.agent())
+	pending, err := rt.accept(ctx, store, binding, d, policy, emit)
 	if err != nil {
 		return inference.Result{}, err
 	}
@@ -43,7 +52,7 @@ func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, em
 	rec := rt.newRecorder(store, pending, ws)
 	in := inference.Durable{
 		RunID: pending.RunID, Prior: priorTurns(pending.Prior), MaxContextBytes: req.MaxContextBytes,
-		Access: access, Call: call, Recorder: rec, Snapshot: pending.Snapshot, Inbox: rec, Guidance: guidance,
+		Call: call, Recorder: rec, Snapshot: pending.Snapshot, Inbox: rec, Guidance: d.guidance,
 	}
 	var tr *tree
 	var root *node
@@ -52,7 +61,7 @@ func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, em
 		var cancelRun context.CancelFunc
 		runCtx, cancelRun = context.WithCancel(ctx)
 		defer cancelRun()
-		tr, root = rt.startTree(runCtx, cancelRun, store, cfg, emit, req.MaxContextBytes, rec, &in)
+		tr, root = rt.startTree(runCtx, cancelRun, store, cfg, emit, req.MaxContextBytes, ws, call, rec, &in)
 	}
 	progress := func(e inference.Event) { emit(Event{Kind: EventProgress, RunID: pending.RunID, Progress: e}) }
 	result, runErr := inference.RunDurable(runCtx, cfg, prompt, rec.observe(progress), in)
@@ -87,11 +96,16 @@ func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, em
 // admission is a request with what the runtime derived for admitting it.
 type admission struct {
 	Request
-	limited  bool   // the client set a budget
-	guidance string // project guidance the run sends; set only with a tool grant
-	sideOf   string // the live run a side run is started during, or blank
-	sideKind string // history.SideQuestion or history.SideFollowUp with sideOf
+	limited    bool   // the client set a budget
+	guidance   string // project guidance the run sends; set only for an agent run
+	sideOf     string // the live run a text-only side run is started during, or blank
+	sideKind   string // history.SideQuestion or history.SideFollowUp with sideOf
+	followUpOf string // the conversation a follow-up was addressed to
 }
+
+// agent reports whether the admission starts an agent run: anything but a
+// text-only side run.
+func (d admission) agent() bool { return d.sideOf == "" }
 
 // openError explains why the history for req could not be opened.
 func openError(req Request, err error) error {
@@ -101,60 +115,70 @@ func openError(req Request, err error) error {
 	return err
 }
 
-// rootPolicy returns the delegation rules of a new run with access, or
-// nil. A tool grant makes the run a delegation root (nothing else enables
-// or approves delegation); a run without tools is unchanged.
-func (rt *Runtime) rootPolicy(ctx context.Context, access inference.Access) *history.Policy {
+// classify tells the text-only interactions from agent runs by reading the
+// store only, so that it never needs the workspace's writer slot, which a
+// live agent run holds: a side question, and a message to a conversation
+// whose latest run is live, which becomes a follow-up. A handoff of a live
+// conversation is refused here for the same reason. Begin checks each of
+// these again under its locks.
+func classify(ctx context.Context, store *history.Store, b history.Binding, d admission) (admission, error) {
+	if d.AskDuring != "" {
+		d.sideOf, d.sideKind = d.AskDuring, history.SideQuestion
+		return d, nil
+	}
+	if d.HandoffOf != "" {
+		// Errors are reported by Begin, which resolves the conversation again
+		// and refuses a live one under its lock.
+		if live, err := store.LiveRun(ctx, b.Workspace, d.HandoffOf); err == nil && live != "" {
+			return d, &RefusalError{Reason: RefusedHandoffLive, HandoffOf: d.HandoffOf, RunID: live}
+		}
+	}
+	if d.Conversation != "" {
+		// Errors are reported by Begin, which resolves the conversation again.
+		if live, err := store.LiveRun(ctx, b.Workspace, d.Conversation); err == nil && live != "" {
+			if d.Retain || d.limited {
+				return d, &RefusalError{Reason: RefusedFollowUpOptions, Conversation: d.Conversation, RunID: live}
+			}
+			d.followUpOf, d.Conversation, d.sideOf, d.sideKind = d.Conversation, "", live, history.SideFollowUp
+		}
+	}
+	return d, nil
+}
+
+// rootPolicy returns the delegation rules of a new run, or nil. Every
+// agent run is a delegation root (nothing else enables or approves
+// delegation); a text-only run is not.
+func (rt *Runtime) rootPolicy(ctx context.Context, agent bool) *history.Policy {
 	deadline, ok := ctx.Deadline()
-	if access == inference.AccessNone || !ok {
+	if !agent || !ok {
 		return nil
 	}
 	return newPolicy(deadline, time.Now, rt.treeRequests())
 }
 
 // startTree makes the accepted run of rec the root of a delegation tree
-// that runs under ctx until cancel, and offers it delegation through in.
+// that runs under ctx until cancel, shares the root's workspace ws and tool
+// call with every run, and offers the root delegation through in.
 func (rt *Runtime) startTree(ctx context.Context, cancel context.CancelFunc, store *history.Store, cfg inference.Config, emit func(Event),
-	maxContext int, rec *recorder, in *inference.Durable,
+	maxContext int, ws *localtools.Workspace, call ToolCall, rec *recorder, in *inference.Durable,
 ) (*tree, *node) {
 	deadline, _ := ctx.Deadline()
-	tr := rt.newTree(store, cfg, emit, deadline, maxContext)
+	tr := rt.newTree(store, cfg, emit, deadline, maxContext, ws, call)
 	root := tr.root(rec.pending, ctx, cancel)
 	rec.tree, rec.node = tr, root
 	in.Delegation = tr.delegation(root)
 	return tr, root
 }
 
-// accept recovers the store's dead runs, then accepts the turn and emits
-// what it continues. A message to a conversation whose latest run is live
-// becomes a contextual follow-up. Nothing is sent before it returns.
+// accept recovers the store's dead runs, then accepts the turn d classify
+// returned and emits what it continues. Nothing is sent before it returns.
 func (rt *Runtime) accept(ctx context.Context, store *history.Store, b history.Binding, d admission, policy *history.Policy, emit func(Event)) (*history.Pending, error) {
 	if err := recoverRuns(ctx, store, emit); err != nil {
 		return nil, err
 	}
-	if d.AskDuring != "" {
-		d.sideOf, d.sideKind = d.AskDuring, history.SideQuestion
-	}
-	if d.HandoffOf != "" {
-		// Errors are reported by Begin, which resolves the conversation again
-		// and refuses a live one under its lock.
-		if live, err := store.LiveRun(ctx, b.Workspace, d.HandoffOf); err == nil && live != "" {
-			return nil, &RefusalError{Reason: RefusedHandoffLive, HandoffOf: d.HandoffOf, RunID: live}
-		}
-	}
-	conversation := d.Conversation
-	if conversation != "" {
-		// Errors are reported by Begin, which resolves the conversation again.
-		if live, err := store.LiveRun(ctx, b.Workspace, conversation); err == nil && live != "" {
-			if d.Access != inference.AccessNone || d.Retain || d.limited {
-				return nil, &RefusalError{Reason: RefusedFollowUpOptions, Conversation: conversation, RunID: live}
-			}
-			d.Conversation, d.sideOf, d.sideKind = "", live, history.SideFollowUp
-		}
-	}
 	rt.hit("before-input")
 	pending, err := store.Begin(ctx, b, d.Conversation, d.Prompt, history.Options{
-		Grant:         history.Grant{Mode: string(d.Access), Granter: rt.opt.Granter},
+		Tools:         d.agent(),
 		Retain:        d.Retain,
 		ClientRequest: d.RequestID,
 		Check: func(prior []history.Turn, snapshot string) error {
@@ -176,7 +200,7 @@ func (rt *Runtime) accept(ctx context.Context, store *history.Store, b history.B
 		accepted.HandoffOf, accepted.RecordBytes = pending.HandoffOf, len(pending.Snapshot)
 	}
 	if pending.SideKind == history.SideFollowUp {
-		accepted.FollowUpOf = conversation
+		accepted.FollowUpOf = d.followUpOf
 	}
 	emit(Event{Kind: EventAccepted, RunID: pending.RunID, Accepted: accepted})
 	rt.hit("after-input")
@@ -199,6 +223,23 @@ func recoverRuns(ctx context.Context, store *history.Store, emit func(Event)) er
 	}
 	for _, f := range failed {
 		emit(Event{Kind: EventRecoveryFailed, RunID: f.RunID, Reason: f.Reason})
+	}
+	return err
+}
+
+// busyError explains why agent run d did not get the workspace: a resent
+// request ID that history already accepted, often for the very run that
+// holds the workspace, is refused as a duplicate naming that run, as Begin
+// would refuse it; anything else is err. It only reads the store.
+func busyError(ctx context.Context, store *history.Store, b history.Binding, d admission, err error) error {
+	if !errors.Is(err, ErrWorkspaceBusy) {
+		return err
+	}
+	dup := store.Duplicate(ctx, b, d.Conversation, d.Prompt, history.Options{
+		Tools: d.agent(), Retain: d.Retain, ClientRequest: d.RequestID, HandoffOf: d.HandoffOf,
+	})
+	if _, ok := errors.AsType[*history.DuplicateError](dup); ok {
+		return beginError(dup, d)
 	}
 	return err
 }

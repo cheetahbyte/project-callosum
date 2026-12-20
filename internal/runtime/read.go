@@ -17,13 +17,24 @@ type (
 	Conversation = history.Summary
 	// Turn is one prompt of a conversation with its steering and answer.
 	Turn = history.Turn
-	// RunRecord is the work history of one run.
+	// RunRecord is the work history of one run. Tools reports an agent
+	// run (false: a text-only run). LegacyGrant is set only for a run
+	// recorded before ADR 0011 removed grants; a later run has none.
 	RunRecord = history.RunRecord
+	// GrantRecord is a legacy grant, stored for a run recorded before ADR
+	// 0011. It describes history only and enables nothing.
+	GrantRecord = history.GrantRecord
 	// Entry is a request, operation or change of a run record.
 	Entry = history.Entry
+	// OperationRecord is a tool operation of a run record. LegacyGrantID
+	// names the legacy grant of a run recorded before ADR 0011, else empty;
+	// such a run may also read decision and outcome "denied".
+	OperationRecord = history.OperationRecord
 	// Call is a tool call of a committed reply.
 	Call = history.Call
 	// ChildLink is a delegated child in its parent's run record.
+	// LegacyMode is the legacy grant mode of a child recorded before ADR
+	// 0011, else empty.
 	ChildLink = history.ChildLink
 	// PathChange is a recorded change of a workspace file.
 	PathChange = history.PathChange

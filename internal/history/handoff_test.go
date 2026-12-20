@@ -9,7 +9,7 @@ import (
 
 // handoff begins a handoff of conversation src from workspace /ws.
 func handoff(s *Store, src string) (*Pending, error) {
-	return s.Begin(context.Background(), bind("/ws"), "", "carry on", Options{Grant: noGrant, ClientRequest: randomID(), HandoffOf: src})
+	return s.Begin(context.Background(), bind("/ws"), "", "carry on", Options{ClientRequest: randomID(), HandoffOf: src})
 }
 
 // TestHandoffRecordQuotesInstructionsAndOmitsPayloads builds the record of
@@ -27,7 +27,7 @@ func TestHandoffRecordQuotesInstructionsAndOmitsPayloads(t *testing.T) {
 	)
 	s := open(t, t.TempDir())
 	ctx := context.Background()
-	p := retain(t, s, "", "PROMPT-ONE", Grant{Mode: "allow_write"})
+	p := retain(t, s, "", "PROMPT-ONE", agentRun)
 	delivered := steer(t, s, p, "DELIVERED-STEER")
 	req := randomID()
 	must(t, p.BeginRequest(ctx, req, 1, delivered.ID))
@@ -106,14 +106,14 @@ func TestHandoffRefusesHeldOrDelegatingSource(t *testing.T) {
 	dir := t.TempDir()
 	s := open(t, dir)
 	ctx := context.Background()
-	live := begin(t, s, "", "still working", noGrant)
+	live := begin(t, s, "", "still working", textRun)
 	conversations := count(t, dir, "conversations")
 	if _, err := handoff(s, live.ID); !errors.Is(err, ErrHandoffLive) || count(t, dir, "conversations") != conversations {
 		t.Fatalf("live source: %v", err)
 	}
 
 	r := root(t, s, allowAll())
-	child := admit(t, r, 1, "read_only", false)
+	child := admit(t, r, 1, false)
 	must(t, r.Finish(ctx, "root done", "completed"))
 	closePending(t, r)
 	conversations = count(t, dir, "conversations")
@@ -136,7 +136,7 @@ func TestHandoffRequestTargetsDeduplicate(t *testing.T) {
 	ctx := context.Background()
 	a := turn(t, s, bind("/ws"), "", "A", "a", "completed")
 	b := turn(t, s, bind("/ws"), "", "B", "b", "completed")
-	o := Options{Grant: noGrant, ClientRequest: "req-h", HandoffOf: a.ID}
+	o := Options{ClientRequest: "req-h", HandoffOf: a.ID}
 	h, err := s.Begin(ctx, bind("/ws"), "", "go", o)
 	must(t, err)
 	closePending(t, h)
@@ -145,8 +145,8 @@ func TestHandoffRequestTargetsDeduplicate(t *testing.T) {
 		t.Fatalf("resend: %v", err)
 	}
 	for _, other := range []Options{
-		{Grant: noGrant, ClientRequest: "req-h"},
-		{Grant: noGrant, ClientRequest: "req-h", HandoffOf: b.ID},
+		{ClientRequest: "req-h"},
+		{ClientRequest: "req-h", HandoffOf: b.ID},
 	} {
 		if _, err := s.Begin(ctx, bind("/ws"), "", "go", other); !errors.Is(err, ErrInvalid) {
 			t.Errorf("reuse for %+v: %v", other, err)
@@ -186,7 +186,7 @@ VALUES (?, 'agent', 'inst', 'local', 'user', 1, 'soma', 'completed', 2, 'req-1')
 	}
 	// A prompt accepted before handoffs existed still deduplicates as one.
 	var dup *DuplicateError
-	if _, resent := s.Begin(ctx, bind("/ws"), "", "task", Options{Grant: noGrant, ClientRequest: "req-1"}); !errors.As(resent, &dup) || dup.RunID != run {
+	if _, resent := s.Begin(ctx, bind("/ws"), "", "task", Options{ClientRequest: "req-1"}); !errors.As(resent, &dup) || dup.RunID != run {
 		t.Fatalf("resent migrated prompt: %v", err)
 	}
 	h, err := handoff(s, conv)

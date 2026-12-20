@@ -34,7 +34,7 @@ func TestBudgetRaisesTheRequestLimit(t *testing.T) {
 	cfg.Budget = Budget{MaxRequests: 12, MaxCalls: 40}
 	h := &handler{}
 	ctx, _ := deadlineCtx(t, 5*time.Second)
-	res, err := RunWithTools(ctx, cfg, "go", nil, h.call)
+	res, err := runAgent(ctx, cfg, "go", nil, h.call)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestDefaultBudgetStopsTheSameScript(t *testing.T) {
 	f := newFixture(t, scripted(listReplies(10)...))
 	h := &handler{}
 	ctx, _ := deadlineCtx(t, 5*time.Second)
-	res, err := RunWithTools(ctx, f.config(), "go", nil, h.call)
+	res, err := runAgent(ctx, f.config(), "go", nil, h.call)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestSmallBudgetStopsBeforeUnusableWork(t *testing.T) {
 		cfg.Budget = Budget{MaxRequests: 2}
 		h := &handler{}
 		ctx, _ := deadlineCtx(t, 5*time.Second)
-		res, err := RunWithTools(ctx, cfg, "go", nil, h.call)
+		res, err := runAgent(ctx, cfg, "go", nil, h.call)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -97,7 +97,7 @@ func TestSmallBudgetStopsBeforeUnusableWork(t *testing.T) {
 		cfg.Budget = Budget{MaxCalls: 3}
 		h := &handler{}
 		ctx, _ := deadlineCtx(t, 5*time.Second)
-		res, err := RunWithTools(ctx, cfg, "go", nil, h.call)
+		res, err := runAgent(ctx, cfg, "go", nil, h.call)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -121,9 +121,9 @@ func TestNegativeBudgetStartsNoRun(t *testing.T) {
 			h := &handler{}
 			ctx, _ := deadlineCtx(t, 5*time.Second)
 			runs := map[string]func() error{
-				"native": func() error { _, err := RunNative(ctx, cfg, "go", rec.observe, h.call); return err },
+				"native": func() error { _, err := runAgent(ctx, cfg, "go", rec.observe, h.call); return err },
 				"durable": func() error {
-					_, err := RunDurable(ctx, cfg, "go", rec.observe, Durable{RunID: "r", Access: AccessReadOnly, Call: h.call, Recorder: newFakeStore()})
+					_, err := RunDurable(ctx, cfg, "go", rec.observe, Durable{RunID: "r", Call: h.call, Recorder: newFakeStore()})
 					return err
 				},
 			}
@@ -160,7 +160,7 @@ func TestShellTimeoutMaximumIs1800(t *testing.T) {
 	))
 	h := &handler{fn: shellReply(`{"status":"exited","exit_code":0,"stdout":"","stderr":"","truncated":false}`)}
 	ctx, _ := deadlineCtx(t, 5*time.Second)
-	res, err := RunNative(ctx, f.config(), "go", nil, h.call)
+	res, err := runAgent(ctx, f.config(), "go", nil, h.call)
 	if err != nil || res.Outcome != OutcomeCompleted {
 		t.Fatalf("result = %+v, err = %v", res, err)
 	}
@@ -273,7 +273,7 @@ func TestRunningCallReportsProgressUntilItFinishes(t *testing.T) {
 		return "ok", nil
 	}}
 	ctx, _ := deadlineCtx(t, 5*time.Second)
-	res, err := RunWithTools(ctx, f.config(), "go", g.observe, h.call)
+	res, err := runAgent(ctx, f.config(), "go", g.observe, h.call)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -298,7 +298,7 @@ func TestRefusedAndQuickCallsReportNoProgress(t *testing.T) {
 	rec := &recorder{}
 	h := &handler{}
 	ctx, _ := deadlineCtx(t, 5*time.Second)
-	if _, err := RunWithTools(ctx, f.config(), "go", rec.observe, h.call); err != nil {
+	if _, err := runAgent(ctx, f.config(), "go", rec.observe, h.call); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(4 * toolProgressInterval)
@@ -320,7 +320,7 @@ func TestCancelWhileCallRunsEndsProgress(t *testing.T) {
 		<-g.thirdRunning // still reported while the cancelled call settles
 		return "", ctx.Err()
 	}}
-	res, err := RunNative(ctx, f.config(), "go", g.observe, h.call)
+	res, err := runAgent(ctx, f.config(), "go", g.observe, h.call)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -347,7 +347,7 @@ func TestDurableRecordsALongCallOnce(t *testing.T) {
 		return inner.call(ctx, name, args)
 	}}
 
-	res := runDurable(t, f, Durable{RunID: "run-long", Access: AccessNative, Call: h.call, Recorder: s}, g.observe)
+	res := runDurable(t, f, Durable{RunID: "run-long", Call: h.call, Recorder: s}, g.observe)
 
 	if res.Outcome != OutcomeCompleted || res.ToolCalls != 1 {
 		t.Fatalf("result = %+v", res)

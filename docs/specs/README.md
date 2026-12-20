@@ -2,7 +2,7 @@
 
 ## Everyday use
 
-[Project guidance](0024-project-guidance.md): tool runs send the workspace's root `AGENTS.md` as untrusted guidance.
+[Project guidance](0024-project-guidance.md): agent runs send the workspace's root `AGENTS.md` as untrusted guidance.
 
 ## M6 proposals
 

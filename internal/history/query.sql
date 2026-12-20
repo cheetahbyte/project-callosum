@@ -257,7 +257,7 @@ SELECT CAST(length(CAST(content AS BLOB)) AS INTEGER) AS size FROM context_snaps
 -- name: AdmissionParent :one
 SELECT r.conversation_id, r.outcome, w.closing_at, w.cancel_accepted_at,
        EXISTS (SELECT 1 FROM recoveries rec WHERE rec.run_id = r.id) AS decided,
-       g.id AS grant_id, g.mode AS grant_mode,
+       g.id AS grant_id,
        c.workspace, c.endpoint, c.upstream, c.model
 FROM runs r
 JOIN work_runs w ON w.run_id = r.id
@@ -269,9 +269,8 @@ WHERE r.id = ?;
 SELECT * FROM delegations WHERE child_run_id = ?;
 
 -- name: DelegationByKey :many
-SELECT d.child_run_id, d.depth, d.allow_delegation, d.brief_sha256, g.mode, r.conversation_id
+SELECT d.child_run_id, d.depth, d.allow_delegation, d.brief_sha256, r.conversation_id
 FROM delegations d
-JOIN grants g ON g.run_id = d.child_run_id
 JOIN runs r ON r.id = d.child_run_id
 WHERE d.parent_run_id = ? AND d.request_id = ? AND d.call_id = ?;
 
@@ -352,7 +351,7 @@ WHERE r.outcome IS NULL AND NOT EXISTS (SELECT 1 FROM recoveries rec WHERE rec.r
 ORDER BY r.id;
 
 -- name: ChildLinks :many
-SELECT d.child_run_id, d.depth, d.allow_delegation, d.request_id, d.call_id, d.objective_rev, g.mode,
+SELECT d.child_run_id, d.depth, d.allow_delegation, d.request_id, d.call_id, d.objective_rev, g.mode, g.granter,
        r.outcome, rec.disposition, n.recorded_at AS notice_at, n.delivered_request_id, n.superseded
 FROM delegations d
 JOIN grants g ON g.run_id = d.child_run_id

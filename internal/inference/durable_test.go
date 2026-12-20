@@ -154,7 +154,7 @@ func TestDurableRecordsEachStepAroundDispatch(t *testing.T) {
 	h := handlerFor(s)
 	rec := &recorder{}
 
-	res := runDurable(t, f, Durable{RunID: "run-durable", Access: AccessNative, Call: h.call, Recorder: s}, rec.observe)
+	res := runDurable(t, f, Durable{RunID: "run-durable", Call: h.call, Recorder: s}, rec.observe)
 
 	if res.Outcome != OutcomeCompleted || res.Text != "Done." || res.RunID != "run-durable" || res.Requests != 2 || res.ToolCalls != 3 {
 		t.Fatalf("result = %+v", res)
@@ -206,7 +206,7 @@ func TestDurableRunSendsPriorTurnsFirst(t *testing.T) {
 		{Prompt: "first question", Answer: "first answer", Outcome: "completed"},
 		{Prompt: "failed question", Answer: "half", Outcome: "failed"},
 	}
-	res := runDurable(t, f, Durable{RunID: "run-2", Prior: prior, Access: AccessReadOnly, Call: handlerFor(s).call, Recorder: s}, nil)
+	res := runDurable(t, f, Durable{RunID: "run-2", Prior: prior, Call: handlerFor(s).call, Recorder: s}, nil)
 	if res.Outcome != OutcomeCompleted {
 		t.Fatalf("result = %+v", res)
 	}
@@ -221,8 +221,8 @@ func TestDurableRunSendsPriorTurnsFirst(t *testing.T) {
 	if got := sentMessages(f.bodies[1])[:5]; !slices.Equal(got, want) {
 		t.Fatalf("follow-up starts with %+v", got)
 	}
-	if tools := f.bodies[0].Request.Tools; len(tools) != 4 {
-		t.Fatalf("read-only run offered %d tools", len(tools))
+	if got := toolNames(f, 0); !slices.Equal(got, []string{"list", "read", "find", "grep", "write", "edit", "shell"}) {
+		t.Fatalf("agent run offered %v", got)
 	}
 }
 
@@ -230,7 +230,7 @@ func TestDurableWithoutToolsRecordsOneRequest(t *testing.T) {
 	f := newFixture(t, answering("hello"))
 	s := newFakeStore()
 	prior := []Turn{{Prompt: "q", Answer: "a", Outcome: "completed"}}
-	res := runDurable(t, f, Durable{RunID: "run-text", Prior: prior, Access: AccessNone, Recorder: s}, nil)
+	res := runDurable(t, f, Durable{RunID: "run-text", Prior: prior, Recorder: s}, nil)
 	if res.Outcome != OutcomeCompleted || res.Text != "hello" || res.RunID != "run-text" {
 		t.Fatalf("result = %+v", res)
 	}
@@ -245,12 +245,12 @@ func TestDurableWithoutToolsRecordsOneRequest(t *testing.T) {
 }
 
 func TestDurableRequestIntentFailureSendsNothing(t *testing.T) {
-	for _, access := range []Access{AccessNone, AccessWrite} {
-		t.Run(string(access), func(t *testing.T) {
+	for _, agent := range []bool{false, true} {
+		t.Run(kindName(agent), func(t *testing.T) {
 			f := newFixture(t, func(_ *session) { t.Error("a request was sent without its intent") })
 			s := newFakeStore()
 			s.failAt = "begin-request 1"
-			res := runDurable(t, f, Durable{RunID: "r", Access: access, Call: handlerFor(s).call, Recorder: s}, nil)
+			res := runDurable(t, f, Durable{RunID: "r", Call: agentCall(agent, handlerFor(s).call), Recorder: s}, nil)
 			assertStoreFailure(t, res)
 			if res.Upstream != UpstreamNotDispatched || res.Requests != 0 {
 				t.Fatalf("result = %+v", res)
@@ -268,7 +268,7 @@ func TestDurableRequestSettlementFailureRunsNoTools(t *testing.T) {
 	s := newFakeStore()
 	s.failAt = "finish-request 1"
 	h := handlerFor(s)
-	res := runDurable(t, f, Durable{RunID: "r", Access: AccessWrite, Call: h.call, Recorder: s}, nil)
+	res := runDurable(t, f, Durable{RunID: "r", Call: h.call, Recorder: s}, nil)
 	assertStoreFailure(t, res)
 	if res.Upstream != UpstreamReported || len(h.invocations()) != 0 {
 		t.Fatalf("result = %+v, invocations = %v", res, h.invocations())
@@ -284,7 +284,7 @@ func TestDurableOperationIntentFailureNeverRunsTheHandler(t *testing.T) {
 	s.failAt = "begin-op 1"
 	h := handlerFor(s)
 	rec := &recorder{}
-	res := runDurable(t, f, Durable{RunID: "r", Access: AccessWrite, Call: h.call, Recorder: s}, rec.observe)
+	res := runDurable(t, f, Durable{RunID: "r", Call: h.call, Recorder: s}, rec.observe)
 	assertStoreFailure(t, res)
 	if len(h.invocations()) != 0 || len(toolEvents(rec)) != 0 {
 		t.Fatalf("invocations = %v, tool events = %+v", h.invocations(), toolEvents(rec))
@@ -308,7 +308,7 @@ func TestDurableOperationSettlementFailureStopsTheRun(t *testing.T) {
 	ctx, cancel := deadlineCtx(t, 5*time.Second)
 	s.hooks["finish-op 1"] = cancel // the store failure wins over a concurrent cancellation
 	h := handlerFor(s)
-	res, err := RunDurable(ctx, f.config(), "go", nil, Durable{RunID: "r", Access: AccessReadOnly, Call: h.call, Recorder: s})
+	res, err := RunDurable(ctx, f.config(), "go", nil, Durable{RunID: "r", Call: h.call, Recorder: s})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -328,19 +328,19 @@ func TestDurableOperationSettlementFailureStopsTheRun(t *testing.T) {
 	})
 }
 
-func TestDurableRecordsDeniedAndRejectedCallsWithoutDispatch(t *testing.T) {
+func TestDurableRecordsRejectedCallsWithoutDispatch(t *testing.T) {
 	f := newFixture(t, scripted(
 		toolReply("",
 			callBlock("call-1", "read", `{"path":"../outside.txt"}`),
 			callBlock("call-2", "write", `{"path":"/etc/passwd","content":"x"}`),
-			callBlock("call-3", "shell", `{"command":"true"}`),
+			callBlock("call-3", "nope", `{"command":"true"}`),
 			callBlock("call-4", "list", `{"path":"sub/.."}`)),
 		reply("Done.", soma.StopEnd, nil),
 	))
 	s := newFakeStore()
 	h := handlerFor(s)
 	rec := &recorder{}
-	res := runDurable(t, f, Durable{RunID: "r", Access: AccessWrite, Call: h.call, Recorder: s}, rec.observe)
+	res := runDurable(t, f, Durable{RunID: "r", Call: h.call, Recorder: s}, rec.observe)
 	if res.Outcome != OutcomeCompleted || res.ToolCalls != 4 {
 		t.Fatalf("result = %+v", res)
 	}
@@ -350,10 +350,10 @@ func TestDurableRecordsDeniedAndRejectedCallsWithoutDispatch(t *testing.T) {
 	assertLog(t, s, []string{
 		"begin-request 1",
 		"finish-request completed reported tool_calls usage=10/2",
-		"begin-op call-1 read denied path=",
-		"finish-op read denied denied dispatched=false shell= exit=nil changed=",
-		"begin-op call-2 write denied path=",
-		"finish-op write denied denied dispatched=false shell= exit=nil changed=",
+		"begin-op call-1 read rejected path=",
+		"finish-op read rejected rejected dispatched=false shell= exit=nil changed=",
+		"begin-op call-2 write rejected path=",
+		"finish-op write rejected rejected dispatched=false shell= exit=nil changed=",
 		"begin-op call-3 unknown rejected path=",
 		"finish-op unknown rejected rejected dispatched=false shell= exit=nil changed=",
 		"begin-op call-4 list allowed path=",
@@ -366,18 +366,18 @@ func TestDurableRecordsDeniedAndRejectedCallsWithoutDispatch(t *testing.T) {
 	for _, ti := range finishedTools(rec) {
 		outcomes = append(outcomes, ti.Outcome)
 	}
-	if !slices.Equal(outcomes, []ToolOutcome{ToolDenied, ToolDenied, ToolRejected, ToolOK}) {
+	if !slices.Equal(outcomes, []ToolOutcome{ToolRejected, ToolRejected, ToolRejected, ToolOK}) {
 		t.Fatalf("tool outcomes = %v", outcomes)
 	}
 	msgs := f.bodies[1].Request.Messages[2:]
 	for i := range 2 {
-		if !msgs[i].IsError || !strings.HasPrefix(msgs[i].Text(), "denied: ") {
-			t.Fatalf("denied result %d = %+v", i, msgs[i])
+		if !msgs[i].IsError || msgs[i].Text() != wantOutside {
+			t.Fatalf("outside-workspace result %d = %+v", i, msgs[i])
 		}
 	}
 }
 
-func TestEphemeralToolRunsDenyPathsOutsideTheWorkspace(t *testing.T) {
+func TestEphemeralAgentRunsRejectPathsOutsideTheWorkspace(t *testing.T) {
 	f := newFixture(t, scripted(
 		toolReply("", callBlock("call-1", "read", `{"path":"a/../../x"}`)),
 		reply("Ok.", soma.StopEnd, nil),
@@ -385,15 +385,18 @@ func TestEphemeralToolRunsDenyPathsOutsideTheWorkspace(t *testing.T) {
 	h := &handler{}
 	rec := &recorder{}
 	ctx, _ := deadlineCtx(t, 5*time.Second)
-	res, err := RunWithTools(ctx, f.config(), "go", rec.observe, h.call)
+	res, err := runAgent(ctx, f.config(), "go", rec.observe, h.call)
 	if err != nil || res.Outcome != OutcomeCompleted {
 		t.Fatalf("err = %v result = %+v", err, res)
 	}
 	if len(h.invocations()) != 0 {
 		t.Fatalf("invocations = %v", h.invocations())
 	}
-	if ti := finishedTools(rec); len(ti) != 1 || ti[0].Name != "read" || ti[0].Outcome != ToolDenied {
+	if ti := finishedTools(rec); len(ti) != 1 || ti[0].Name != "read" || ti[0].Outcome != ToolRejected {
 		t.Fatalf("tool events = %+v", ti)
+	}
+	if msg := f.bodies[1].Request.Messages[2]; !msg.IsError || msg.Text() != wantOutside {
+		t.Fatalf("tool result = %+v", msg)
 	}
 	if !isID(res.RunID) {
 		t.Fatalf("run ID %q is not 128-bit", res.RunID)
@@ -412,7 +415,7 @@ func TestDurableCancellationWhileHandlerRunsIsRecordedAsDispatched(t *testing.T)
 		<-ctx.Done()
 		return "", ctx.Err()
 	}}
-	res, err := RunDurable(ctx, f.config(), "go", nil, Durable{RunID: "r", Access: AccessWrite, Call: h.call, Recorder: s})
+	res, err := RunDurable(ctx, f.config(), "go", nil, Durable{RunID: "r", Call: h.call, Recorder: s})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -437,7 +440,7 @@ func TestDurableCancellationAfterIntentDoesNotDispatch(t *testing.T) {
 	ctx, cancel := deadlineCtx(t, 5*time.Second)
 	s.hooks["begin-op 1"] = cancel
 	h := handlerFor(s)
-	res, err := RunDurable(ctx, f.config(), "go", nil, Durable{RunID: "r", Access: AccessWrite, Call: h.call, Recorder: s})
+	res, err := RunDurable(ctx, f.config(), "go", nil, Durable{RunID: "r", Call: h.call, Recorder: s})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -455,12 +458,12 @@ func TestDurableCancellationAfterIntentDoesNotDispatch(t *testing.T) {
 func TestDurableCancellationAfterRefusedIntentKeepsTheDecision(t *testing.T) {
 	f := newFixture(t, scripted(toolReply("",
 		callBlock("call-1", "read", `{"path":"../x"}`),
-		callBlock("call-2", "shell", `{"command":"true"}`))))
+		callBlock("call-2", "nope", `{"command":"true"}`))))
 	s := newFakeStore()
 	ctx, cancel := deadlineCtx(t, 5*time.Second)
 	s.hooks["begin-op 1"] = cancel
 	h := handlerFor(s)
-	res, err := RunDurable(ctx, f.config(), "go", nil, Durable{RunID: "r", Access: AccessWrite, Call: h.call, Recorder: s})
+	res, err := RunDurable(ctx, f.config(), "go", nil, Durable{RunID: "r", Call: h.call, Recorder: s})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -470,15 +473,15 @@ func TestDurableCancellationAfterRefusedIntentKeepsTheDecision(t *testing.T) {
 	assertLog(t, s, []string{
 		"begin-request 1",
 		"finish-request completed reported tool_calls usage=10/2",
-		"begin-op call-1 read denied path=",
-		"finish-op read denied denied dispatched=false shell= exit=nil changed=",
+		"begin-op call-1 read rejected path=",
+		"finish-op read rejected rejected dispatched=false shell= exit=nil changed=",
 	})
 
-	f = newFixture(t, scripted(toolReply("", callBlock("call-1", "shell", `{"command":"true"}`))))
+	f = newFixture(t, scripted(toolReply("", callBlock("call-1", "nope", `{"command":"true"}`))))
 	s = newFakeStore()
 	ctx, cancel = deadlineCtx(t, 5*time.Second)
 	s.hooks["begin-op 1"] = cancel
-	if _, err := RunDurable(ctx, f.config(), "go", nil, Durable{RunID: "r", Access: AccessWrite, Call: h.call, Recorder: s}); err != nil {
+	if _, err := RunDurable(ctx, f.config(), "go", nil, Durable{RunID: "r", Call: h.call, Recorder: s}); err != nil {
 		t.Fatal(err)
 	}
 	assertLog(t, s, []string{
@@ -494,7 +497,7 @@ func TestDurableCancellationAfterRequestIntentSendsNothing(t *testing.T) {
 	s := newFakeStore()
 	ctx, cancel := deadlineCtx(t, 5*time.Second)
 	s.hooks["begin-request 1"] = cancel
-	res, err := RunDurable(ctx, f.config(), "go", nil, Durable{RunID: "r", Access: AccessReadOnly, Call: handlerFor(s).call, Recorder: s})
+	res, err := RunDurable(ctx, f.config(), "go", nil, Durable{RunID: "r", Call: handlerFor(s).call, Recorder: s})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -509,10 +512,10 @@ func TestDurableContextLimitFailsBeforeAnyIntent(t *testing.T) {
 	s := newFakeStore()
 	half := strings.Repeat("a", MaxContextBytes/2)
 	prior := []Turn{{Prompt: "q1", Answer: half, Outcome: "completed"}, {Prompt: "q2", Answer: half, Outcome: "completed"}}
-	for _, access := range []Access{AccessNone, AccessReadOnly} {
-		res := runDurable(t, f, Durable{RunID: "r", Prior: prior, Access: access, Call: handlerFor(s).call, Recorder: s}, nil)
+	for _, agent := range []bool{false, true} {
+		res := runDurable(t, f, Durable{RunID: "r", Prior: prior, Call: agentCall(agent, handlerFor(s).call), Recorder: s}, nil)
 		if res.Outcome != OutcomeFailed || res.Failure.Category != FailLimit || res.Upstream != UpstreamNotDispatched {
-			t.Fatalf("%s: result = %+v", access, res)
+			t.Fatalf("%s: result = %+v", kindName(agent), res)
 		}
 	}
 	assertLog(t, s, nil)
@@ -526,12 +529,10 @@ func TestDurableRejectsInvalidInputBeforeStart(t *testing.T) {
 		name, field string
 		d           Durable
 	}{
-		{"no recorder", "run", Durable{RunID: "r", Access: AccessReadOnly, Call: call}},
-		{"unknown access", "tools", Durable{RunID: "r", Access: "everything", Call: call, Recorder: s}},
-		{"empty access", "tools", Durable{RunID: "r", Call: call, Recorder: s}},
-		{"no handler", "tools", Durable{RunID: "r", Access: AccessWrite, Recorder: s}},
-		{"bad run ID", "run", Durable{RunID: "a b", Access: AccessNone, Recorder: s}},
-		{"bad history", "history", Durable{RunID: "r", Prior: []Turn{{Outcome: "completed"}}, Access: AccessNone, Recorder: s}},
+		{"no recorder", "run", Durable{RunID: "r", Call: call}},
+		{"guidance without a handler", "guidance", Durable{RunID: "r", Recorder: s, Guidance: "rules"}},
+		{"bad run ID", "run", Durable{RunID: "a b", Recorder: s}},
+		{"bad history", "history", Durable{RunID: "r", Prior: []Turn{{Outcome: "completed"}}, Recorder: s}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

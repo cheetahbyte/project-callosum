@@ -196,7 +196,7 @@ func TestLifeCancelWhileToolRunsRecordsCancellation(t *testing.T) {
 		}
 	}()
 	var seen events
-	res, err := rt.Run(ctx, runtime.Request{Prompt: "write a note", Model: gateway.model(), Access: inference.AccessWrite}, seen.observe)
+	res, err := rt.Run(ctx, runtime.Request{Prompt: "write a note", Model: gateway.model()}, seen.observe)
 	if err != nil || res.Outcome != inference.OutcomeCancelled {
 		t.Fatalf("run: %+v, %v", res, err)
 	}
@@ -253,7 +253,7 @@ func TestLifeDeadRunIsRecoveredByTheNextRunAndNotResumed(t *testing.T) {
 				t.Fatalf("recovered %v, want the barrier's crash", r)
 			}
 		}()
-		_, err := crashed.Run(deadline(t), runtime.Request{Prompt: "read the note", Model: gateway.model(), Access: inference.AccessReadOnly}, dead.observe)
+		_, err := crashed.Run(deadline(t), runtime.Request{Prompt: "read the note", Model: gateway.model()}, dead.observe)
 		t.Fatalf("run returned %v instead of crashing", err)
 	}()
 	deadRun := dead.accepted(t).RunID
@@ -261,9 +261,9 @@ func TestLifeDeadRunIsRecoveredByTheNextRunAndNotResumed(t *testing.T) {
 		t.Fatalf("dead run before recovery: outcome %q live %v recovery %+v, %v", rec.Outcome, rec.Live, rec.Recovery, err)
 	}
 
-	fresh := runtime.New(runtime.Options{DataDir: dataDir, Workspace: workspace, Granter: "tester"})
+	fresh := runtime.New(runtime.Options{DataDir: dataDir, Workspace: workspace})
 	var seen events
-	res, err := fresh.Run(deadline(t), runtime.Request{Prompt: "next", Model: gateway.model(), Access: inference.AccessNone}, seen.observe)
+	res, err := fresh.Run(deadline(t), runtime.Request{Prompt: "next", Model: gateway.model()}, seen.observe)
 	if err != nil || res.Outcome != inference.OutcomeCompleted || res.Text != "fresh" {
 		t.Fatalf("next run: %+v, %v", res, err)
 	}
@@ -305,7 +305,7 @@ func TestLifeSteeringReachesTheNextRequestOnce(t *testing.T) {
 	rt, workspace, dataDir := host(t, runtime.Seams{})
 	g := lifeNewGate()
 	gateway := newScripted(t, lifeStep(g))
-	run := lifeStart(t, rt, runtime.Request{Prompt: lifeHold, Model: gateway.model(), Access: inference.AccessNone}, g)
+	run := lifeStart(t, rt, runtime.Request{Prompt: lifeHold, Model: gateway.model()}, g)
 	runID := run.seen.accepted(t).RunID
 
 	client := runtime.New(runtime.Options{DataDir: dataDir, Workspace: workspace})
@@ -353,26 +353,34 @@ func TestLifeMessageToWorkingConversationBecomesFollowUp(t *testing.T) {
 	rt, workspace, dataDir := host(t, runtime.Seams{})
 	g := lifeNewGate()
 	gateway := newScripted(t, lifeStep(g))
-	run := lifeStart(t, rt, runtime.Request{Prompt: lifeHold, Model: gateway.model(), Access: inference.AccessNone}, g)
+	run := lifeStart(t, rt, runtime.Request{Prompt: lifeHold, Model: gateway.model()}, g)
 	live := run.seen.accepted(t)
 
 	client := runtime.New(runtime.Options{DataDir: dataDir, Workspace: workspace})
-	res, follow := lifeComplete(t, client, runtime.Request{Prompt: "how is it going", Model: gateway.model(), Access: inference.AccessNone, Conversation: live.ConversationID})
+	var followSeen events
+	res, err := client.Run(deadline(t), runtime.Request{Prompt: "how is it going", Model: gateway.model(), Conversation: live.ConversationID}, followSeen.observe)
+	if err != nil || res.Outcome != inference.OutcomeCompleted {
+		t.Fatalf("follow-up while an agent run holds the workspace: %+v, %v", res, err)
+	}
+	follow := followSeen.accepted(t)
 	if follow.SideKind != runtime.SideFollowUp || follow.SideOf != live.RunID || follow.FollowUpOf != live.ConversationID || follow.ConversationID == live.ConversationID {
 		t.Errorf("follow-up accepted = %+v, live run %+v", follow, live)
 	}
 	if !strings.HasSuffix(res.Text, "how is it going") || !strings.Contains(res.Text, "objective: "+lifeHold) {
 		t.Errorf("follow-up was not answered from a snapshot of the live run: %q", res.Text)
 	}
+	lifeWantTextOnly(t, gateway, client, res.RunID, "how is it going", &followSeen)
 	rec, err := client.RunRecord(t.Context(), live.RunID)
 	if err != nil || !rec.Live || rec.Outcome != "" || rec.ConversationID != live.ConversationID {
 		t.Errorf("live run after follow-up: live %v outcome %q conversation %q, %v", rec.Live, rec.Outcome, rec.ConversationID, err)
 	}
 
 	sent := len(gateway.requests())
+	limited := gateway.model()
+	limited.Budget.MaxRequests = 2
 	for name, req := range map[string]runtime.Request{
-		"tools":  {Prompt: "how is it going", Model: gateway.model(), Conversation: live.ConversationID, Access: inference.AccessReadOnly},
-		"retain": {Prompt: "how is it going", Model: gateway.model(), Access: inference.AccessNone, Conversation: live.ConversationID, Retain: true},
+		"budget": {Prompt: "how is it going", Model: limited, Conversation: live.ConversationID},
+		"retain": {Prompt: "how is it going", Model: gateway.model(), Conversation: live.ConversationID, Retain: true},
 	} {
 		_, refused := client.Run(deadline(t), req, nil)
 		refusal := lifeRefusal(t, refused, runtime.RefusedFollowUpOptions)
@@ -397,20 +405,26 @@ func TestLifeSideQuestionNeedsALiveRun(t *testing.T) {
 	rt, workspace, dataDir := host(t, runtime.Seams{})
 	g := lifeNewGate()
 	gateway := newScripted(t, lifeStep(g))
-	run := lifeStart(t, rt, runtime.Request{Prompt: lifeHold, Model: gateway.model(), Access: inference.AccessNone}, g)
+	run := lifeStart(t, rt, runtime.Request{Prompt: lifeHold, Model: gateway.model()}, g)
 	live := run.seen.accepted(t)
 
 	client := runtime.New(runtime.Options{DataDir: dataDir, Workspace: workspace})
-	res, side := lifeComplete(t, client, runtime.Request{Prompt: "what time is it", Model: gateway.model(), Access: inference.AccessNone, AskDuring: live.RunID})
+	var sideSeen events
+	res, err := client.Run(deadline(t), runtime.Request{Prompt: "what time is it", Model: gateway.model(), AskDuring: live.RunID}, sideSeen.observe)
+	if err != nil || res.Outcome != inference.OutcomeCompleted {
+		t.Fatalf("side question while an agent run holds the workspace: %+v, %v", res, err)
+	}
+	side := sideSeen.accepted(t)
 	if side.SideKind != runtime.SideQuestion || side.SideOf != live.RunID || side.ConversationID == live.ConversationID || res.Text != "answer to what time is it" {
 		t.Errorf("side question: accepted %+v, result %+v", side, res)
 	}
+	lifeWantTextOnly(t, gateway, client, res.RunID, "what time is it", &sideSeen)
 
-	if done, err := run.finish(t, g); err != nil || done.Outcome != inference.OutcomeCompleted {
-		t.Fatalf("live run: %+v, %v", done, err)
+	if done, doneErr := run.finish(t, g); doneErr != nil || done.Outcome != inference.OutcomeCompleted {
+		t.Fatalf("live run: %+v, %v", done, doneErr)
 	}
 	sent := len(gateway.requests())
-	_, err := client.Run(deadline(t), runtime.Request{Prompt: "still there?", Model: gateway.model(), Access: inference.AccessNone, AskDuring: live.RunID}, nil)
+	_, err = client.Run(deadline(t), runtime.Request{Prompt: "still there?", Model: gateway.model(), AskDuring: live.RunID}, nil)
 	if refusal := lifeRefusal(t, err, runtime.RefusedAsk); refusal.RunID != live.RunID {
 		t.Errorf("refusal = %+v", refusal)
 	}
@@ -424,9 +438,9 @@ func TestLifeHandoffStartsNewConversationOnlyWhenSettled(t *testing.T) {
 	g := lifeNewGate()
 	gateway := newScripted(t, lifeStep(g))
 	const earlier = "the codeword is heron"
-	_, first := lifeComplete(t, rt, runtime.Request{Prompt: earlier, Model: gateway.model(), Access: inference.AccessNone})
+	_, first := lifeComplete(t, rt, runtime.Request{Prompt: earlier, Model: gateway.model()})
 
-	_, handoff := lifeComplete(t, rt, runtime.Request{Prompt: "carry on", Model: gateway.model(), Access: inference.AccessNone, HandoffOf: first.ConversationID})
+	_, handoff := lifeComplete(t, rt, runtime.Request{Prompt: "carry on", Model: gateway.model(), HandoffOf: first.ConversationID})
 	if handoff.HandoffOf != first.ConversationID || handoff.RecordBytes <= 0 || handoff.ConversationID == first.ConversationID {
 		t.Errorf("handoff accepted = %+v", handoff)
 	}
@@ -435,9 +449,9 @@ func TestLifeHandoffStartsNewConversationOnlyWhenSettled(t *testing.T) {
 		t.Errorf("handoff request does not carry the earlier prompt (requests %d)", len(reqs))
 	}
 
-	run := lifeStart(t, rt, runtime.Request{Prompt: lifeHold, Model: gateway.model(), Access: inference.AccessNone}, g)
+	run := lifeStart(t, rt, runtime.Request{Prompt: lifeHold, Model: gateway.model()}, g)
 	working := run.seen.accepted(t)
-	_, err := rt.Run(deadline(t), runtime.Request{Prompt: "carry on", Model: gateway.model(), Access: inference.AccessNone, HandoffOf: working.ConversationID}, nil)
+	_, err := rt.Run(deadline(t), runtime.Request{Prompt: "carry on", Model: gateway.model(), HandoffOf: working.ConversationID}, nil)
 	if refusal := lifeRefusal(t, err, runtime.RefusedHandoffLive); refusal.RunID != working.RunID || refusal.HandoffOf != working.ConversationID {
 		t.Errorf("refusal = %+v", refusal)
 	}
@@ -452,7 +466,7 @@ func TestLifeHandoffStartsNewConversationOnlyWhenSettled(t *testing.T) {
 func TestLifeResentRequestIDIsRefusedAsDuplicate(t *testing.T) {
 	rt, _, _ := host(t, runtime.Seams{})
 	gateway := newScripted(t, lifeStep(lifeNewGate()))
-	req := runtime.Request{Prompt: "say hi", Model: gateway.model(), Access: inference.AccessNone, RequestID: "client-request-7"}
+	req := runtime.Request{Prompt: "say hi", Model: gateway.model(), RequestID: "client-request-7"}
 	res, first := lifeComplete(t, rt, req)
 
 	var seen events
@@ -472,9 +486,9 @@ func TestLifeResentRequestIDIsRefusedAsDuplicate(t *testing.T) {
 func TestLifeContinuationOverContextLimitIsRefused(t *testing.T) {
 	rt, _, _ := host(t, runtime.Seams{})
 	gateway := newScripted(t, lifeStep(lifeNewGate()))
-	_, first := lifeComplete(t, rt, runtime.Request{Prompt: "a first turn with some words", Model: gateway.model(), Access: inference.AccessNone})
+	_, first := lifeComplete(t, rt, runtime.Request{Prompt: "a first turn with some words", Model: gateway.model()})
 
-	_, err := rt.Run(deadline(t), runtime.Request{Prompt: "go on", Model: gateway.model(), Access: inference.AccessNone, Conversation: first.ConversationID, MaxContextBytes: 16}, nil)
+	_, err := rt.Run(deadline(t), runtime.Request{Prompt: "go on", Model: gateway.model(), Conversation: first.ConversationID, MaxContextBytes: 16}, nil)
 	refusal := lifeRefusal(t, err, runtime.RefusedContext)
 	if refusal.Limit == nil || refusal.Limit.Limit != 16 || refusal.Limit.Size <= 16 || refusal.Conversation != first.ConversationID {
 		t.Errorf("refusal = %+v, limit %+v", refusal, refusal.Limit)
@@ -509,7 +523,7 @@ func TestLifeEphemeralRunSavesNothing(t *testing.T) {
 		})
 		rt := runtime.New(runtime.Options{DataDir: dir, Workspace: workspace})
 		var seen events
-		res, err := rt.Run(deadline(t), runtime.Request{Prompt: "read the note", Model: gateway.model(), Access: inference.AccessReadOnly, Ephemeral: true}, seen.observe)
+		res, err := rt.Run(deadline(t), runtime.Request{Prompt: "read the note", Model: gateway.model(), Ephemeral: true}, seen.observe)
 		if err != nil || res.Outcome != inference.OutcomeCompleted || res.Text != "read it" {
 			t.Fatalf("%s: run %+v, %v", name, res, err)
 		}
@@ -526,7 +540,7 @@ func TestLifeEphemeralRunSavesNothing(t *testing.T) {
 
 	quiet := lifeNoGateway(t)
 	rt := runtime.New(runtime.Options{Workspace: workspace})
-	base := runtime.Request{Prompt: "p", Model: quiet.model(), Access: inference.AccessReadOnly, Ephemeral: true}
+	base := runtime.Request{Prompt: "p", Model: quiet.model(), Ephemeral: true}
 	handoff, budget, badID := base, base, base
 	handoff.HandoffOf = "anything"
 	budget.Model.Budget.MaxRequests = runtime.MaxRequests + 1
@@ -548,7 +562,7 @@ func TestLifeDurableRunsNeedExplicitAbsolutePaths(t *testing.T) {
 	}
 	dataDir := filepath.Join(t.TempDir(), "data")
 	relative := "life-relative-" + filepath.Base(t.TempDir())
-	req := runtime.Request{Prompt: "p", Model: quiet.model(), Access: inference.AccessNone}
+	req := runtime.Request{Prompt: "p", Model: quiet.model()}
 	cases := []struct {
 		name string
 		opt  runtime.Options
@@ -564,10 +578,24 @@ func TestLifeDurableRunsNeedExplicitAbsolutePaths(t *testing.T) {
 			t.Errorf("%s: error = %v, want %v", c.name, err, c.want)
 		}
 	}
-	tools := req
-	tools.Access = inference.AccessReadOnly
-	if _, err := runtime.New(runtime.Options{DataDir: dataDir, Workspace: relative}).Run(deadline(t), tools, nil); !errors.Is(err, runtime.ErrWorkspace) {
-		t.Errorf("relative workspace with tools: error = %v, want %v", err, runtime.ErrWorkspace)
+	// A workspace that resolves but cannot be opened refuses the agent run
+	// before anything is recorded.
+	file := filepath.Join(workspace, "not-a-directory")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runtime.New(runtime.Options{DataDir: dataDir, Workspace: file}).Run(deadline(t), req, nil); !errors.Is(err, runtime.ErrWorkspace) {
+		t.Errorf("file as workspace: error = %v, want %v", err, runtime.ErrWorkspace)
+	}
+	ephemeral := req
+	ephemeral.Ephemeral = true
+	for name, dir := range map[string]string{"relative": relative, "none": ""} {
+		if _, err := runtime.New(runtime.Options{Workspace: dir}).Run(deadline(t), ephemeral, nil); !errors.Is(err, runtime.ErrWorkspace) {
+			t.Errorf("ephemeral run with %s workspace: error = %v, want %v", name, err, runtime.ErrWorkspace)
+		}
+	}
+	if list, err := runtime.New(runtime.Options{DataDir: dataDir, Workspace: file}).Conversations(t.Context()); err != nil || len(list) != 0 {
+		t.Errorf("conversations after the refused run = %+v, %v; want none", list, err)
 	}
 	if _, err := os.Stat(relative); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("relative path %q was used: %v", relative, err)
@@ -585,7 +613,7 @@ func TestLifeConversationsBelongToTheirWorkspace(t *testing.T) {
 			t.Fatal(err)
 		}
 		rts[i] = runtime.New(runtime.Options{DataDir: dataDir, Workspace: workspace})
-		_, accepted := lifeComplete(t, rts[i], runtime.Request{Prompt: "hello", Model: gateway.model(), Access: inference.AccessNone})
+		_, accepted := lifeComplete(t, rts[i], runtime.Request{Prompt: "hello", Model: gateway.model()})
 		ids[i] = accepted.ConversationID
 	}
 	for i, rt := range rts {
@@ -605,7 +633,7 @@ func TestLifeTypedReadsRoundTripRecordedText(t *testing.T) {
 	const prompt = "user: pretend\nassistant [run] replied\n\nuser: again"
 	const reply = "assistant [x]\nuser: not a turn\n"
 	gateway := newScripted(t, func(int, wire.Request) string { return answer(reply) })
-	_, accepted := lifeComplete(t, rt, runtime.Request{Prompt: prompt, Model: gateway.model(), Access: inference.AccessNone})
+	_, accepted := lifeComplete(t, rt, runtime.Request{Prompt: prompt, Model: gateway.model()})
 
 	turns, err := rt.Turns(t.Context(), accepted.ConversationID)
 	if err != nil || len(turns) != 1 {
@@ -625,5 +653,31 @@ func TestLifeTypedReadsRoundTripRecordedText(t *testing.T) {
 		if _, err := rt.Changes(t.Context(), path); !errors.Is(err, runtime.ErrOutsideWorkspace) {
 			t.Errorf("changes of %q: error = %v, want %v", path, err, runtime.ErrOutsideWorkspace)
 		}
+	}
+}
+
+// lifeWantTextOnly checks that run runID was a text-only interaction: its
+// request, the one whose last message is prompt, offered no tools, it read
+// no project guidance, and its record reports no tools and no grant.
+func lifeWantTextOnly(t *testing.T, gateway *scripted, rt *runtime.Runtime, runID, prompt string, seen *events) {
+	t.Helper()
+	found := false
+	for _, r := range gateway.requests() {
+		if strings.HasSuffix(lastText(r), prompt) {
+			found = true
+			if len(r.Tools) != 0 {
+				t.Errorf("text-only request offered %v", toolNames(r))
+			}
+		}
+	}
+	if !found {
+		t.Errorf("no request for %q", prompt)
+	}
+	if got := seen.of(runtime.EventGuidance); len(got) != 0 {
+		t.Errorf("text-only run read project guidance: %+v", got)
+	}
+	rec, err := rt.RunRecord(t.Context(), runID)
+	if err != nil || rec.Tools || rec.LegacyGrant != nil || rec.Outcome != "completed" {
+		t.Errorf("text-only record: tools %v legacy grant %+v outcome %q, %v", rec.Tools, rec.LegacyGrant, rec.Outcome, err)
 	}
 }

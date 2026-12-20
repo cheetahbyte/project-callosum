@@ -25,11 +25,11 @@ func allowAll() *Policy {
 	return &Policy{Admit: func(AdmissionFacts) error { return nil }, Spend: func(SpendFacts) error { return nil }}
 }
 
-// root begins a read-only delegation root with policy pol in workspace /ws.
+// root begins an agent run as a delegation root with policy pol in workspace /ws.
 func root(t *testing.T, s *Store, pol *Policy) *Pending {
 	t.Helper()
 	p, err := s.Begin(context.Background(), bind("/ws"), "", "root objective", Options{
-		Grant: Grant{Mode: "read_only", Granter: "tester"}, ClientRequest: randomID(), Delegation: pol,
+		Tools: agentRun, ClientRequest: randomID(), Delegation: pol,
 	})
 	must(t, err)
 	t.Cleanup(func() { closePending(t, p) })
@@ -38,17 +38,17 @@ func root(t *testing.T, s *Store, pol *Policy) *Pending {
 
 // delegateCall records request n of p with one delegate call and its
 // allowed intent, and returns the matching admission request.
-func delegateCall(t *testing.T, p *Pending, n int, brief, mode string, allow bool) ChildRequest {
+func delegateCall(t *testing.T, p *Pending, n int, brief string, allow bool) ChildRequest {
 	t.Helper()
 	req := reply(t, p, n, ReplyRecord{Calls: []ReplyCall{call(0, "call_d", "delegate", `{}`)}})
 	op := intent(t, p, req, "call_d", "delegate", "allowed", 0)
-	return ChildRequest{RequestID: req, CallID: "call_d", OperationID: op, Brief: brief, Mode: mode, AllowDelegation: allow}
+	return ChildRequest{RequestID: req, CallID: "call_d", OperationID: op, Brief: brief, AllowDelegation: allow}
 }
 
 // admit delegates through request n of p and returns the new child.
-func admit(t *testing.T, p *Pending, n int, mode string, allow bool) Child {
+func admit(t *testing.T, p *Pending, n int, allow bool) Child {
 	t.Helper()
-	c, err := p.Delegate(context.Background(), delegateCall(t, p, n, briefMarker+" check the flags", mode, allow))
+	c, err := p.Delegate(context.Background(), delegateCall(t, p, n, briefMarker+" check the flags", allow))
 	must(t, err)
 	if c.Duplicate || c.Pending == nil {
 		t.Fatalf("admission = %+v", c)
@@ -80,12 +80,12 @@ func TestDelegateRecordsChildAtomically(t *testing.T) {
 	s := open(t, dir)
 	ctx := context.Background()
 	p := root(t, s, allowAll())
-	r := delegateCall(t, p, 1, briefMarker+" check the flags", "none", false)
+	r := delegateCall(t, p, 1, briefMarker+" check the flags", false)
 	before := count(t, dir, "runs")
 	c, err := p.Delegate(ctx, r)
 	must(t, err)
 	t.Cleanup(func() { closePending(t, c.Pending) })
-	if c.Depth != 1 || c.Duplicate || c.Pending.Depth != 1 || c.Pending.ParentRunID != p.RunID || c.Pending.Mode != "none" || c.Pending.AllowsDelegation {
+	if c.Depth != 1 || c.Duplicate || c.Pending.Depth != 1 || c.Pending.ParentRunID != p.RunID || !c.Pending.Tools || c.Pending.AllowsDelegation {
 		t.Fatalf("child = %+v / %+v", c, c.Pending)
 	}
 	if n := count(t, dir, "runs"); n != before+1 {
@@ -99,10 +99,10 @@ func TestDelegateRecordsChildAtomically(t *testing.T) {
 		Scan(&depth, &rev, &sha, &op, &parentGrant))
 	must(t, db.QueryRowContext(ctx, `SELECT granter, via, mode FROM grants WHERE run_id = ?`, c.RunID).Scan(&granter, &via, &mode))
 	must(t, db.QueryRowContext(ctx, `SELECT content FROM messages WHERE run_id = ? AND role = 'user'`, c.RunID).Scan(&prompt))
-	if depth != 1 || rev != 0 || sha != hex.EncodeToString(sum[:]) || op != r.OperationID || parentGrant != p.GrantID {
+	if depth != 1 || rev != 0 || sha != hex.EncodeToString(sum[:]) || op != r.OperationID || parentGrant != p.storageRow {
 		t.Fatalf("delegation row: depth %d rev %d sha %s op %s grant %s", depth, rev, sha, op, parentGrant)
 	}
-	if granter != "run:"+p.RunID || via != "cli_flag" || mode != "none" || prompt != r.Brief {
+	if granter != noGrantGranter || via != "cli_flag" || mode != agentRunMode || prompt != r.Brief {
 		t.Fatalf("grant %s/%s/%s, prompt %q", granter, via, mode, prompt)
 	}
 	turns := show(t, s, "/ws", c.ConversationID)
@@ -124,7 +124,7 @@ func TestPolicyRefusalRecordsNothing(t *testing.T) {
 	pol := allowAll()
 	pol.Admit = func(AdmissionFacts) error { return errPolicy }
 	p := root(t, s, pol)
-	r := delegateCall(t, p, 1, briefMarker, "none", false)
+	r := delegateCall(t, p, 1, briefMarker, false)
 	before := dumpAll(t, dir)
 	_, err := p.Delegate(context.Background(), r)
 	if !errors.Is(err, ErrRefused) || !errors.Is(err, errPolicy) || err.Error() != "delegation refused: "+errPolicy.Error() {
@@ -144,7 +144,7 @@ func TestFailedAdmissionCommitRecordsNothing(t *testing.T) {
 	dir := t.TempDir()
 	s := open(t, dir)
 	p := root(t, s, allowAll())
-	r := delegateCall(t, p, 1, briefMarker, "none", false)
+	r := delegateCall(t, p, 1, briefMarker, false)
 	before := dumpAll(t, dir)
 	s.fault = func(op string) error {
 		if op == "admit delegation" {
@@ -172,22 +172,22 @@ func TestAdmissionLifecycleRefusals(t *testing.T) {
 		{"parent cancelled", func(t *testing.T, s *Store) (*Pending, ChildRequest) {
 			t.Helper()
 			p := root(t, s, allowAll())
-			r := delegateCall(t, p, 1, briefMarker, "none", false)
+			r := delegateCall(t, p, 1, briefMarker, false)
 			must(t, p.Cancel(ctx))
 			return p, r
 		}, "the parent run is stopping"},
 		{"grandparent cancelled", func(t *testing.T, s *Store) (*Pending, ChildRequest) {
 			t.Helper()
 			p := root(t, s, allowAll())
-			c := admit(t, p, 1, "read_only", true)
-			r := delegateCall(t, c.Pending, 1, briefMarker, "none", false)
+			c := admit(t, p, 1, true)
+			r := delegateCall(t, c.Pending, 1, briefMarker, false)
 			must(t, p.Cancel(ctx))
 			return c.Pending, r
 		}, "an ancestor run is stopping"},
 		{"parent finishing", func(t *testing.T, s *Store) (*Pending, ChildRequest) {
 			t.Helper()
 			p := root(t, s, allowAll())
-			r := delegateCall(t, p, 1, briefMarker, "none", false)
+			r := delegateCall(t, p, 1, briefMarker, false)
 			if c, err := p.CloseVerdict(ctx, false); err != nil || !c.Closed {
 				t.Fatalf("CloseVerdict = %+v, %v", c, err)
 			}
@@ -196,7 +196,7 @@ func TestAdmissionLifecycleRefusals(t *testing.T) {
 		{"parent ended", func(t *testing.T, s *Store) (*Pending, ChildRequest) {
 			t.Helper()
 			p := root(t, s, allowAll())
-			r := delegateCall(t, p, 1, briefMarker, "none", false)
+			r := delegateCall(t, p, 1, briefMarker, false)
 			must(t, p.Finish(ctx, "", "failed"))
 			return p, r
 		}, "the parent run has ended"},
@@ -219,9 +219,9 @@ func TestAdmissionLifecycleRefusals(t *testing.T) {
 	// A completed, draining ancestor still admits.
 	s := open(t, t.TempDir())
 	p := root(t, s, allowAll())
-	c := admit(t, p, 1, "read_only", true)
+	c := admit(t, p, 1, true)
 	must(t, p.Finish(ctx, "done", "completed"))
-	if g := admit(t, c.Pending, 1, "none", false); g.Depth != 2 {
+	if g := admit(t, c.Pending, 1, false); g.Depth != 2 {
 		t.Fatalf("grandchild = %+v", g)
 	}
 }
@@ -238,22 +238,22 @@ func TestAdmissionFactsAcrossNesting(t *testing.T) {
 		return nil
 	}
 	p := root(t, s, pol)
-	child := admit(t, p, 1, "read_only", true)
-	grand := admit(t, child.Pending, 1, "none", false)
-	second := admit(t, p, 2, "none", false)
+	child := admit(t, p, 1, true)
+	grand := admit(t, child.Pending, 1, false)
+	second := admit(t, p, 2, false)
 	if grand.Pending.Depth != 2 || grand.Pending.AllowsDelegation || second.Depth != 1 || !child.Pending.AllowsDelegation || !p.AllowsDelegation {
 		t.Fatalf("positions: child %+v grand %+v second %+v", child.Pending, grand.Pending, second)
 	}
-	_, err := grand.Pending.Delegate(context.Background(), delegateCall(t, grand.Pending, 1, briefMarker, "none", false))
+	_, err := grand.Pending.Delegate(context.Background(), delegateCall(t, grand.Pending, 1, briefMarker, false))
 	if !errors.Is(err, errPolicy) {
 		t.Fatalf("grandchild delegation: %v", err)
 	}
 	brief := briefMarker + " check the flags"
 	want := []AdmissionFacts{
-		{ParentDepth: 0, ParentAllowsDelegation: true, ParentMode: "read_only", Mode: "read_only", AllowDelegation: true, TreeRequests: 1},
-		{ParentDepth: 1, ParentAllowsDelegation: true, ParentMode: "read_only", Mode: "none", TreeActive: 1, TreeChildren: 1, TreeRequests: 2},
-		{ParentDepth: 0, ParentAllowsDelegation: true, ParentMode: "read_only", Mode: "none", TreeActive: 2, TreeChildren: 2, TreeRequests: 3},
-		{ParentDepth: 2, ParentAllowsDelegation: false, ParentMode: "none", Mode: "none", TreeActive: 3, TreeChildren: 3, TreeRequests: 4},
+		{ParentDepth: 0, ParentAllowsDelegation: true, AllowDelegation: true, TreeRequests: 1},
+		{ParentDepth: 1, ParentAllowsDelegation: true, TreeActive: 1, TreeChildren: 1, TreeRequests: 2},
+		{ParentDepth: 0, ParentAllowsDelegation: true, TreeActive: 2, TreeChildren: 2, TreeRequests: 3},
+		{ParentDepth: 2, ParentAllowsDelegation: false, TreeActive: 3, TreeChildren: 3, TreeRequests: 4},
 	}
 	for i := range want {
 		want[i].Brief, want[i].BriefBytes = brief, len(brief)
@@ -278,7 +278,7 @@ func TestSpendRefusalRecordsNothing(t *testing.T) {
 		return nil
 	}
 	p := root(t, s, pol)
-	c := admit(t, p, 1, "none", false) // tree request 1
+	c := admit(t, p, 1, false) // tree request 1
 	reply(t, c.Pending, 1, ReplyRecord{Text: "partial"})
 	reply(t, p, 2, ReplyRecord{Text: "working"}) // tree request 3
 	before := dumpAll(t, dir)
@@ -301,7 +301,7 @@ func TestSpendRefusalRecordsNothing(t *testing.T) {
 		t.Fatalf("link = %+v", l)
 	}
 	// A run outside a tree is never asked.
-	plain := begin(t, s, "", "plain", noGrant)
+	plain := begin(t, s, "", "plain", textRun)
 	reply(t, plain, 1, ReplyRecord{Text: "x"})
 	if len(seen) != 4 {
 		t.Fatalf("spend asked for a run outside the tree")
@@ -313,7 +313,7 @@ func TestFinishNoticeAndDelivery(t *testing.T) {
 	s := open(t, dir)
 	ctx := context.Background()
 	p := root(t, s, allowAll())
-	c := admit(t, p, 1, "none", false)
+	c := admit(t, p, 1, false)
 	must(t, c.Pending.FinishNotice(ctx, answerMarker+" ok", "completed", ""))
 	notices, err := p.PendingNotices(ctx)
 	must(t, err)
@@ -345,7 +345,7 @@ func TestFinishNoticeAndDelivery(t *testing.T) {
 	}
 
 	// A long answer is cut on a rune boundary with the marker.
-	long := admit(t, p, 4, "none", false)
+	long := admit(t, p, 4, false)
 	must(t, long.Pending.FinishNotice(ctx, strings.Repeat("é", 5000), "completed", ""))
 	notices, err = p.PendingNotices(ctx)
 	must(t, err)
@@ -362,9 +362,9 @@ func TestFailedAndCancelledNoticesCarryNoPartialText(t *testing.T) {
 	s := open(t, t.TempDir())
 	ctx := context.Background()
 	p := root(t, s, allowAll())
-	failed := admit(t, p, 1, "none", false)
-	cancelled := admit(t, p, 2, "none", false)
-	incomplete := admit(t, p, 3, "none", false)
+	failed := admit(t, p, 1, false)
+	cancelled := admit(t, p, 2, false)
+	incomplete := admit(t, p, 3, false)
 	must(t, failed.Pending.FinishNotice(ctx, partialMarker, "failed", "upstream: the provider returned an error"))
 	must(t, cancelled.Pending.FinishNotice(ctx, partialMarker, "cancelled", ""))
 	must(t, incomplete.Pending.Finish(ctx, partialMarker, "incomplete"))
@@ -389,7 +389,7 @@ func TestCloseVerdictYieldsForUnsettledChild(t *testing.T) {
 	s := open(t, t.TempDir())
 	ctx := context.Background()
 	p := root(t, s, allowAll())
-	c := admit(t, p, 1, "none", false)
+	c := admit(t, p, 1, false)
 	v, err := p.CloseVerdict(ctx, false)
 	must(t, err)
 	if v.Outstanding != 1 || v.Closed || len(v.Notices) != 0 || len(v.Steering) != 0 {
@@ -414,12 +414,12 @@ func TestCloseVerdictYieldsForUnsettledChild(t *testing.T) {
 
 	// force closes despite working children.
 	q := root(t, s, allowAll())
-	admit(t, q, 1, "none", false)
+	admit(t, q, 1, false)
 	if v, err = q.CloseVerdict(ctx, true); err != nil || !v.Closed || v.Outstanding != 1 {
 		t.Fatalf("forced: %+v, %v", v, err)
 	}
 	// CloseAcceptance keeps its meaning for runs without children.
-	plain := begin(t, s, "", "plain", noGrant)
+	plain := begin(t, s, "", "plain", textRun)
 	if pending, err := plain.CloseAcceptance(ctx); err != nil || len(pending) != 0 {
 		t.Fatalf("CloseAcceptance = %+v, %v", pending, err)
 	}
@@ -433,7 +433,7 @@ func TestCloseVerdictSerializesWithChildFinish(t *testing.T) {
 	ctx := context.Background()
 	for i := range 200 {
 		p := root(t, s, allowAll())
-		c := admit(t, p, 1, "none", false)
+		c := admit(t, p, 1, false)
 		var v Closing
 		var closeErr, finishErr error
 		var wg sync.WaitGroup
@@ -458,7 +458,7 @@ func TestDelegateReplayIsIdempotent(t *testing.T) {
 	s := open(t, dir)
 	ctx := context.Background()
 	p := root(t, s, allowAll())
-	r := delegateCall(t, p, 1, briefMarker, "none", false)
+	r := delegateCall(t, p, 1, briefMarker, false)
 	first, err := p.Delegate(ctx, r)
 	must(t, err)
 	t.Cleanup(func() { closePending(t, first.Pending) })
@@ -470,9 +470,8 @@ func TestDelegateReplayIsIdempotent(t *testing.T) {
 			t.Fatalf("%s: replay = %+v, %v", when, again, err)
 		}
 		for _, other := range []ChildRequest{
-			{RequestID: r.RequestID, CallID: r.CallID, OperationID: r.OperationID, Brief: "other", Mode: r.Mode},
-			{RequestID: r.RequestID, CallID: r.CallID, OperationID: r.OperationID, Brief: r.Brief, Mode: "read_only"},
-			{RequestID: r.RequestID, CallID: r.CallID, OperationID: r.OperationID, Brief: r.Brief, Mode: r.Mode, AllowDelegation: true},
+			{RequestID: r.RequestID, CallID: r.CallID, OperationID: r.OperationID, Brief: "other"},
+			{RequestID: r.RequestID, CallID: r.CallID, OperationID: r.OperationID, Brief: r.Brief, AllowDelegation: true},
 		} {
 			if _, err := p.Delegate(ctx, other); !errors.Is(err, ErrInvalid) || s.Failed() {
 				t.Fatalf("%s: conflicting replay = %v (failed %t)", when, err, s.Failed())
@@ -494,9 +493,9 @@ func TestChildRecoveryRecordsOneNotice(t *testing.T) {
 	s := open(t, dir)
 	ctx := context.Background()
 	p := root(t, s, allowAll())
-	dead := admit(t, p, 1, "none", false)
-	stopped := admit(t, p, 2, "none", false)
-	live := admit(t, p, 3, "none", false)
+	dead := admit(t, p, 1, false)
+	stopped := admit(t, p, 2, false)
+	live := admit(t, p, 3, false)
 	reply(t, dead.Pending, 1, ReplyRecord{Text: partialMarker})
 	must(t, stopped.Pending.Cancel(ctx))
 	abandon(t, dead.Pending)
@@ -526,7 +525,7 @@ func TestChildRecoveryRecordsOneNotice(t *testing.T) {
 		t.Fatalf("second recovery recorded %+v", recs)
 	}
 	// Continuing the dead child's conversation adds no notice either.
-	cont := begin(t, s, dead.ConversationID, "again", noGrant)
+	cont := begin(t, s, dead.ConversationID, "again", textRun)
 	must(t, cont.Finish(ctx, "x", "completed"))
 	if count(t, dir, "delegation_notices") != 2 {
 		t.Fatal("a continuation of a child recorded a notice")
@@ -538,8 +537,8 @@ func TestDeliverySurvivesReopen(t *testing.T) {
 	ctx := context.Background()
 	s := open(t, dir)
 	p := root(t, s, allowAll())
-	delivered := admit(t, p, 1, "none", false)
-	kept := admit(t, p, 2, "none", false)
+	delivered := admit(t, p, 1, false)
+	kept := admit(t, p, 2, false)
 	must(t, delivered.Pending.FinishNotice(ctx, "first", "completed", ""))
 	req := randomID()
 	must(t, p.BeginRequestWith(ctx, req, 3, nil, []string{delivered.RunID}))
@@ -575,7 +574,7 @@ func TestSupersededIsStoredAtDelivery(t *testing.T) {
 	s := open(t, t.TempDir())
 	ctx := context.Background()
 	p := root(t, s, allowAll())
-	before := admit(t, p, 1, "none", false)
+	before := admit(t, p, 1, false)
 	st := steer(t, s, p, "revised objective")
 	must(t, before.Pending.FinishNotice(ctx, "ok", "completed", ""))
 	// Delivered together: the steering goes first, so the notice is stale.
@@ -589,7 +588,7 @@ func TestSupersededIsStoredAtDelivery(t *testing.T) {
 	if n, ok, err := p.DeliveredNotice(ctx, before.RunID); err != nil || !ok || !n.Superseded {
 		t.Fatalf("stale notice = %+v %t %v", n, ok, err)
 	}
-	after := admit(t, p, 3, "none", false)
+	after := admit(t, p, 3, false)
 	must(t, after.Pending.FinishNotice(ctx, "ok", "completed", ""))
 	must(t, p.BeginRequestWith(ctx, randomID(), 4, nil, []string{after.RunID}))
 	if l := link(t, s, p.RunID, after.RunID); l.Superseded || l.ObjectiveRev != 1 {
@@ -601,7 +600,7 @@ func TestTerminalParentNoticeIsUndelivered(t *testing.T) {
 	s := open(t, t.TempDir())
 	ctx := context.Background()
 	p := root(t, s, allowAll())
-	c := admit(t, p, 1, "none", false)
+	c := admit(t, p, 1, false)
 	must(t, p.Finish(ctx, "done", "completed"))
 	must(t, c.Pending.FinishNotice(ctx, "late", "completed", ""))
 	if l := link(t, s, p.RunID, c.RunID); l.Notice != NoticeUndelivered || l.Outcome != "completed" {
@@ -617,7 +616,7 @@ func TestTerminalParentNoticeIsUndelivered(t *testing.T) {
 	// A recovered parent: never pending, and the verdict of a later
 	// owner cannot see it either.
 	q := root(t, s, allowAll())
-	orphan := admit(t, q, 1, "none", false)
+	orphan := admit(t, q, 1, false)
 	abandon(t, q)
 	recoverAll(t, s)
 	must(t, orphan.Pending.FinishNotice(ctx, "late", "completed", ""))
@@ -634,9 +633,9 @@ func TestStopSubtree(t *testing.T) {
 	s := open(t, dir)
 	ctx := context.Background()
 	p := root(t, s, allowAll())
-	child := admit(t, p, 1, "read_only", true)
-	grand := admit(t, child.Pending, 1, "none", false)
-	done := admit(t, p, 2, "none", false)
+	child := admit(t, p, 1, true)
+	grand := admit(t, child.Pending, 1, false)
+	done := admit(t, p, 2, false)
 	must(t, done.Pending.FinishNotice(ctx, "ok", "completed", ""))
 	must(t, p.Finish(ctx, "done", "completed")) // a drain: the root has ended
 
@@ -661,7 +660,7 @@ func TestStopSubtree(t *testing.T) {
 		}
 	}
 	// The stopped child admits nothing more.
-	if _, err = child.Pending.Delegate(ctx, delegateCall(t, child.Pending, 2, briefMarker, "none", false)); !errors.Is(err, ErrRefused) {
+	if _, err = child.Pending.Delegate(ctx, delegateCall(t, child.Pending, 2, briefMarker, false)); !errors.Is(err, ErrRefused) {
 		t.Fatalf("admission under a stopped run: %v", err)
 	}
 	must(t, child.Pending.FinishNotice(ctx, "", "cancelled", ""))
@@ -677,14 +676,14 @@ func TestInspectDelegationLinksAndAudit(t *testing.T) {
 	s := open(t, t.TempDir())
 	ctx := context.Background()
 	p := root(t, s, allowAll())
-	c := admit(t, p, 1, "read_only", true)
+	c := admit(t, p, 1, true)
 	r := inspect(t, s, p.RunID)
-	if r.Initiator != "user" || r.Grant.Via != "cli_flag" || r.Grant.DerivedFrom != "" || r.Grant.Granter != "tester" || r.DelegatedBy != "" || r.Depth != 0 {
+	if r.Initiator != "user" || !r.Tools || r.LegacyGrant != nil || r.DelegatedBy != "" || r.Depth != 0 {
 		t.Fatalf("root record = %+v", r)
 	}
 	ops := r.Entries[len(r.Entries)-1].Operation
 	want := ChildLink{
-		RunID: c.RunID, Mode: "read_only", RequestID: ops.RequestID, CallID: "call_d", Outcome: OutcomeUnfinished,
+		RunID: c.RunID, RequestID: ops.RequestID, CallID: "call_d", Outcome: OutcomeUnfinished,
 		Notice: NoticeNone, Depth: 1, AllowDelegation: true,
 	}
 	if len(r.Children) != 1 || r.Children[0] != want {
@@ -692,8 +691,7 @@ func TestInspectDelegationLinksAndAudit(t *testing.T) {
 	}
 	cr := inspect(t, s, c.RunID)
 	if cr.DelegatedBy != p.RunID || cr.Depth != 1 || !cr.AllowDelegation || cr.Initiator != "delegation" ||
-		cr.Grant.Via != "delegation" || cr.Grant.DerivedFrom != p.GrantID || cr.Grant.Granter != "run:"+p.RunID ||
-		cr.Grant.Mode != "read_only" || cr.SideOf != "" || cr.FollowsRunID != "" || !cr.Live {
+		!cr.Tools || cr.LegacyGrant != nil || cr.SideOf != "" || cr.FollowsRunID != "" || !cr.Live {
 		t.Fatalf("child record = %+v", cr)
 	}
 	must(t, c.Pending.FinishNotice(ctx, answerMarker, "completed", ""))
@@ -716,10 +714,10 @@ func TestDelegationKeepsPayloadsOutOfRecordsAndErrors(t *testing.T) {
 		return nil
 	}
 	p := root(t, s, pol)
-	c := admit(t, p, 1, "none", false)
+	c := admit(t, p, 1, false)
 	var errs []error
 	errs = append(errs, c.Pending.BeginRequest(ctx, randomID(), 1))
-	r := delegateCall(t, p, 2, briefMarker+" second", "none", false)
+	r := delegateCall(t, p, 2, briefMarker+" second", false)
 	c2, err := p.Delegate(ctx, r)
 	must(t, err)
 	t.Cleanup(func() { closePending(t, c2.Pending) })
@@ -787,11 +785,79 @@ VALUES (?, 'agent', 'inst', 'local', 'user', 1, 'soma', 'completed', 2, 'req-1',
 		t.Fatalf("migration changed data:\nbefore %s\nafter  %s", before, after)
 	}
 	rec := inspect(t, s, run)
-	if rec.Outcome != "completed" || rec.Initiator != "user" || rec.Grant.Via != "cli_flag" || rec.DelegatedBy != "" || len(rec.Children) != 0 {
+	if rec.Outcome != "completed" || rec.Initiator != "user" || rec.Tools != true || rec.LegacyGrant == nil ||
+		rec.LegacyGrant.Mode != "read_only" || rec.LegacyGrant.Via != "cli_flag" || rec.DelegatedBy != "" || len(rec.Children) != 0 {
 		t.Fatalf("migrated run = %+v", rec)
 	}
-	p := begin(t, s, conv, "continue", noGrant)
+	p := begin(t, s, conv, "continue", textRun)
 	if p.FollowsRunID != run || len(p.Prior) != 1 || p.Prior[0].Answer != "done" {
 		t.Fatalf("continuation = %+v", p)
+	}
+}
+
+// TestLegacyGrantRowsStayReadable checks that runs recorded under grants,
+// before ADR 0011, read back with their grants, denied operations and
+// child modes, next to a run recorded now.
+func TestLegacyGrantRowsStayReadable(t *testing.T) {
+	dir := t.TempDir()
+	s := open(t, dir)
+	conv, childConv := strings.Repeat("c", idLen), strings.Repeat("d", idLen)
+	parent, child := strings.Repeat("1", idLen), strings.Repeat("2", idLen)
+	parentGrant, childGrant := strings.Repeat("3", idLen), strings.Repeat("4", idLen)
+	req, delegateOp, deniedOp := strings.Repeat("5", idLen), strings.Repeat("6", idLen), strings.Repeat("7", idLen)
+	execAll(t, s.db,
+		stmt{"INSERT INTO conversations (id, workspace, endpoint, upstream, model, created_at, updated_at, activity) VALUES (?, '/ws', ?, 'openai', 'm1', 1, 1, 1)", []any{conv, bind("/ws").Endpoint}},
+		stmt{"INSERT INTO runs (id, conversation_id, seq, started_at, finished_at, outcome) VALUES (?, ?, 1, 1, 9, 'completed')", []any{parent, conv}},
+		stmt{"INSERT INTO messages VALUES (?, 1, ?, 'user', 'legacy task', 1)", []any{conv, parent}},
+		stmt{"INSERT INTO work_runs (run_id, agent_id, instance_id, computer, initiator, instruction_seq, provider, state, next_seq) VALUES (?, 'agent', 'inst', 'local', 'user', 1, 'soma', 'completed', 5)", []any{parent}},
+		stmt{"INSERT INTO grants VALUES (?, ?, 1, 'read_only', 'workspace', '/ws', 1, 'alice', 'cli_flag', 'run', 1)", []any{parentGrant, parent}},
+		stmt{"INSERT INTO model_requests (id, run_id, seq, number, started_at, finished_at, outcome, upstream) VALUES (?, ?, 2, 1, 2, 3, 'completed', 'reported')", []any{req, parent}},
+		stmt{`INSERT INTO operations (id, run_id, seq, request_id, call_id, tool, decision, grant_id, started_at, settled_at, outcome, effect, position)
+VALUES (?, ?, 3, ?, 'call_d', 'delegate', 'allowed', ?, 3, 8, 'ok', 'none', 0)`, []any{delegateOp, parent, req, parentGrant}},
+		stmt{`INSERT INTO operations (id, run_id, seq, request_id, call_id, tool, decision, grant_id, started_at, settled_at, outcome, effect, position)
+VALUES (?, ?, 4, ?, 'call_w', 'write', 'denied', ?, 3, 3, 'denied', 'none', 1)`, []any{deniedOp, parent, req, parentGrant}},
+		stmt{"INSERT INTO conversations (id, workspace, endpoint, upstream, model, created_at, updated_at, activity) VALUES (?, '/ws', ?, 'openai', 'm1', 4, 4, 2)", []any{childConv, bind("/ws").Endpoint}},
+		stmt{"INSERT INTO runs (id, conversation_id, seq, started_at, finished_at, outcome) VALUES (?, ?, 1, 4, 7, 'completed')", []any{child, childConv}},
+		stmt{"INSERT INTO messages VALUES (?, 1, ?, 'user', 'legacy brief', 4)", []any{childConv, child}},
+		stmt{"INSERT INTO work_runs (run_id, agent_id, instance_id, computer, initiator, instruction_seq, provider, state, next_seq) VALUES (?, 'agent2', 'inst', 'local', 'user', 1, 'soma', 'completed', 2)", []any{child}},
+		stmt{"INSERT INTO grants VALUES (?, ?, 1, 'read_only', 'workspace', '/ws', 1, ?, 'cli_flag', 'run', 4)", []any{childGrant, child, "run:" + parent}},
+		stmt{`INSERT INTO delegations (child_run_id, parent_run_id, root_run_id, depth, allow_delegation, request_id, call_id, operation_id,
+parent_grant_id, brief_sha256, objective_rev, accepted_at) VALUES (?, ?, ?, 1, 0, ?, 'call_d', ?, ?, ?, 0, 4)`,
+			[]any{child, parent, parent, req, delegateOp, parentGrant, strings.Repeat("e", 64)}},
+	)
+	closeStore(t, s)
+	s = open(t, dir)
+
+	rec := inspect(t, s, parent)
+	if g := rec.LegacyGrant; g == nil || g.ID != parentGrant || g.Mode != "read_only" || g.Scope != "workspace" || g.Root != "/ws" ||
+		!g.Bounded || g.Granter != "alice" || g.Via != "cli_flag" || g.Duration != "run" || g.DerivedFrom != "" || g.At.IsZero() {
+		t.Fatalf("legacy grant = %+v", g)
+	}
+	if !rec.Tools || kinds(rec.Entries) != "ROO" {
+		t.Fatalf("legacy run: tools %v, entries %s", rec.Tools, kinds(rec.Entries))
+	}
+	if o := rec.Entries[2].Operation; o.ID != deniedOp || o.Decision != "denied" || o.Outcome != "denied" || o.Effect != "none" || o.LegacyGrantID != parentGrant {
+		t.Fatalf("legacy denied operation = %+v", o)
+	}
+	if got := states(rec.Calls); got != "0:call_d=confirmed 1:call_w=refused" {
+		t.Fatalf("legacy calls = %s", got)
+	}
+	if len(rec.Children) != 1 || rec.Children[0].RunID != child || rec.Children[0].LegacyMode != "read_only" || rec.Children[0].Outcome != "completed" {
+		t.Fatalf("legacy children = %+v", rec.Children)
+	}
+	cr := inspect(t, s, child)
+	if g := cr.LegacyGrant; g == nil || g.Mode != "read_only" || g.Granter != "run:"+parent || g.Via != "delegation" || g.DerivedFrom != parentGrant {
+		t.Fatalf("legacy child grant = %+v", g)
+	}
+	if !cr.Tools || cr.Initiator != "delegation" || cr.DelegatedBy != parent || cr.Depth != 1 {
+		t.Fatalf("legacy child = %+v", cr)
+	}
+
+	// A run recorded now next to them has no legacy grant.
+	for _, tools := range []bool{agentRun, textRun} {
+		p := begin(t, s, "", "new task", tools)
+		if r := inspect(t, s, p.RunID); r.LegacyGrant != nil || r.Tools != tools {
+			t.Errorf("new run (tools %v): tools %v, legacy grant %+v", tools, r.Tools, r.LegacyGrant)
+		}
 	}
 }

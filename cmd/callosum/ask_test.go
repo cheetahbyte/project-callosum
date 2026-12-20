@@ -172,7 +172,7 @@ func TestSideQuestionDuringActiveRun(t *testing.T) {
 	g, p := gatedProvider(t, false)
 	env := append(p.env(), "CALLOSUM_HOME="+home)
 
-	primary := spawn(t, dir, env, "--read-only", "--request-id", "primary-1", primaryTask)
+	primary := spawn(t, dir, env, "--request-id", "primary-1", primaryTask)
 	line := primary.await(t, "conversation=")
 	primaryConv, primaryRun := field(t, line, "conversation="), field(t, line, "run=")
 	primary.until(t, g.arrived) // the primary is live and inside its model request
@@ -197,7 +197,7 @@ func TestSideQuestionDuringActiveRun(t *testing.T) {
 	if side[len(side)-1] != "outcome completed" {
 		t.Errorf("side outcome %q", side[len(side)-1])
 	}
-	wantParts(t, lineFor(t, side, "grant ", ""), "mode=none")
+	wantParts(t, side[0], "tools=none")
 
 	g.open()
 	out, pdiag, code := primary.wait(t)
@@ -215,15 +215,22 @@ func TestSideQuestionDuringActiveRun(t *testing.T) {
 	}
 	wantMessages(t, asked[0].Messages, []string{"user: " + sideQuestion})
 	if len(asked[0].Tools) != 0 {
-		t.Errorf("side request offered %d tools despite the primary's grant", len(asked[0].Tools))
+		t.Errorf("side request offered %d tools though the primary is an agent run", len(asked[0].Tools))
 	}
-	if prim := requestsWith(reqs, primaryTask); len(prim) != 1 || len(prim[0].Tools) == 0 {
-		t.Errorf("primary request missing or without its read-only tools")
+	if prim := requestsWith(reqs, primaryTask); len(prim) != 1 {
+		t.Errorf("primary requests = %d, want 1", len(prim))
+	} else {
+		wantTools(t, prim[0], durableTools...)
 	}
 
 	primaryLines := workLines(t, dir, home, primaryRun)
 	wantParts(t, primaryLines[0], "side_of=none", "live=false")
-	wantParts(t, lineFor(t, primaryLines, "grant ", ""), "mode=read_only")
+	wantParts(t, primaryLines[0], "tools=agent")
+	for _, l := range slices.Concat(side, primaryLines) {
+		if strings.Contains(l, "grant") {
+			t.Errorf("a new run records a grant: %q", l)
+		}
+	}
 	if primaryLines[len(primaryLines)-1] != "outcome completed" {
 		t.Errorf("primary outcome %q", primaryLines[len(primaryLines)-1])
 	}
@@ -273,8 +280,7 @@ func TestSideQuestionRefusals(t *testing.T) {
 		{"other workspace", other, env, []string{"ask", primaryRun, sideQuestion}, 1, "different workspace"},
 		{"other model", dir, otherModel, []string{"ask", primaryRun, sideQuestion}, 1, "different endpoint, upstream or model"},
 		{"request ID of a prompt", dir, env, []string{"--request-id", "primary-2", "ask", primaryRun, primaryTask}, 1, "already used for other input"},
-		{"read-only flag", dir, env, []string{"--read-only", "ask", primaryRun, sideQuestion}, 2, "Usage:"},
-		{"native flag", dir, env, []string{"--allow-native", "ask", primaryRun, sideQuestion}, 2, "Usage:"},
+		{"limit flag", dir, env, []string{"--max-calls", "3", "ask", primaryRun, sideQuestion}, 2, "Usage:"},
 		{"retain flag", dir, env, []string{"--retain-context", "ask", primaryRun, sideQuestion}, 2, "Usage:"},
 		{"context flag", dir, env, []string{"--max-context-bytes", "100", "ask", primaryRun, sideQuestion}, 2, "Usage:"},
 		{"ephemeral", dir, env, []string{"--ephemeral", "ask", primaryRun, sideQuestion}, 2, "Usage:"},
@@ -335,5 +341,55 @@ func TestSideQuestionCancellation(t *testing.T) {
 	out, pdiag, code := primary.wait(t)
 	if code != 0 || out != "primary done" {
 		t.Fatalf("primary: status %d stdout %q:\n%s", code, out, pdiag)
+	}
+}
+
+// TestSecondAgentRunInDirectoryIsRefused: while an agent run works in a
+// directory, a new prompt, an ephemeral prompt, a continuation of another
+// conversation and a handoff there are refused before anything is sent or
+// recorded, while ask still works; once the run ends a prompt works again.
+func TestSecondAgentRunInDirectoryIsRefused(t *testing.T) {
+	dir, home := workspace(t)
+	g, p := gatedProvider(t, false)
+	env := append(p.env(), "CALLOSUM_HOME="+home)
+	_, diag, code := runChild(t, dir, env, "earlier")
+	if code != 0 {
+		t.Fatalf("earlier: status %d:\n%s", code, diag)
+	}
+	earlier := field(t, diag, "conversation=")
+
+	primary := spawn(t, dir, env, primaryTask)
+	primaryRun := field(t, primary.await(t, "conversation="), "run=")
+	primary.until(t, g.arrived)
+	sent := len(p.requests())
+
+	const busy = "callosum: another Callosum agent run is using this directory; wait for it to finish (ask, steer or a follow-up to that run still work); nothing was sent"
+	for _, args := range [][]string{
+		{"second prompt"},
+		{"--ephemeral", "second prompt"},
+		{"resume", earlier, "second prompt"},
+		{"handoff", earlier, "second prompt"},
+	} {
+		out, diag, code := runChild(t, dir, env, args...)
+		if code != 1 || out != "" || strings.TrimSpace(diag) != busy {
+			t.Errorf("%q: status %d stdout %q stderr:\n%s", args, code, out, diag)
+		}
+	}
+	if n := len(p.requests()); n != sent {
+		t.Fatalf("refused runs sent %d requests", n-sent)
+	}
+	if list, _, _ := runChild(t, dir, []string{"CALLOSUM_HOME=" + home}, "resume"); strings.Count(list, "\n") != 2 {
+		t.Errorf("refused runs recorded a conversation:\n%s", list)
+	}
+	if out, diag, code := runChild(t, dir, env, "ask", primaryRun, sideQuestion); code != 0 || out != "side answer" {
+		t.Errorf("ask while busy: status %d stdout %q:\n%s", code, out, diag)
+	}
+
+	g.open()
+	if _, pdiag, code := primary.wait(t); code != 0 {
+		t.Fatalf("primary: status %d:\n%s", code, pdiag)
+	}
+	if out, diag, code := runChild(t, dir, env, "after"); code != 0 || out != "other" {
+		t.Errorf("prompt after the run ended: status %d stdout %q:\n%s", code, out, diag)
 	}
 }
