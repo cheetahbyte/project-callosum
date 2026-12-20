@@ -28,6 +28,11 @@ const usage = `Usage: callosum [--interactive] [LIMIT FLAGS] [--timeout 30m] [--
        callosum [--model M] [--effort E] config
        callosum skills
        callosum --ephemeral [LIMIT FLAGS] [--timeout 30m] [--] "prompt"
+       callosum host serve [--socket PATH]
+       callosum host start [--socket PATH] [--request-id ID] [--timeout 30m] [--detach] "prompt"
+       callosum host attach [--socket PATH] [--after N] RUN_ID
+       callosum host status [--socket PATH] [RUN_ID]
+       callosum host cancel [--socket PATH] RUN_ID
 
 Work flags: [LIMIT FLAGS] [--retain-context] [--request-id ID]
             [--max-context-bytes N] [--timeout 30m]
@@ -144,7 +149,23 @@ skills lists the skills in .agents/skills of this directory and of your
 home directory; yours win a name collision. --skill NAME, up to four
 times, sends that skill's instructions, labeled untrusted, with the agent
 run it starts and no later one. It counts toward --max-context-bytes and
-is never saved. Use --timeout with a positive duration.`
+is never saved. Use --timeout with a positive duration.
+
+host serve runs a host for this directory in the foreground until
+Ctrl-C or SIGTERM, which cancel its active runs; nothing starts it for
+you. Its socket defaults to host/<digest of this directory>.sock in
+CALLOSUM_HOME, so host commands in this directory find it without
+--socket. Any process of your OS user can use the socket, and every host
+run is an agent run with the tools above, as your OS user. host start
+sends a prompt to the host as a saved run in this directory (a host for
+another directory refuses it) and follows it unless --detach; --timeout
+defaults to 30m. Its --request-id (default: random, printed) makes a
+resend report the same run, also after a host restart, and starts
+nothing new. attach follows a run from any client, from the latest
+snapshot or after cursor N; a run from before a host restart is shown
+from the work history, not replayed. status shows the host, or one run,
+without following; cancel stops a run. Ending a client never stops the
+run: only cancel, the run's timeout or stopping the host does.`
 
 func main() { os.Exit(start(os.Args[1:], os.Stdin, os.Stdout, os.Stderr)) }
 
@@ -270,6 +291,9 @@ func runtimeIn(dataDir, workspace string) *runtime.Runtime {
 }
 
 func run(args []string, out, errOut io.Writer) int {
+	if len(args) > 0 && args[0] == "host" {
+		return hostCommand(args[1:], out, errOut)
+	}
 	c, help, ok := parse(args)
 	switch {
 	case help:
