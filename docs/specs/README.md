@@ -3,6 +3,7 @@
 ## Everyday use
 
 - [Project guidance](0024-project-guidance.md): agent runs send the workspace's root `AGENTS.md` as untrusted guidance.
+- [Storage integration](0034-storage-integration.md): one migration sequence for jobs, Code Mode and context masks, and how stores written by their branches upgrade.
 
 ## M6 proposals
 

@@ -45,6 +45,9 @@ var (
 	ErrUnreadable  = errors.New("history database is unreadable or not a Callosum database; it was left unchanged")
 	ErrUnsupported = errors.New("history database was written by a newer callosum; upgrade callosum to read it")
 	ErrStorage     = errors.New("history storage failed")
+	// ErrDiverged reports a store at a schema version that development
+	// builds assigned differently, in a form this callosum does not know.
+	ErrDiverged = errors.New("history database has a schema from a development build of callosum that this version cannot reconcile; it was left unchanged")
 
 	ErrRunNotFound   = errors.New("no run with that ID")
 	ErrRunAmbiguous  = errors.New("run ID prefix matches more than one run; use more characters")
@@ -322,9 +325,24 @@ func migrate(ctx context.Context, db *sql.DB, migs []string) error {
 	case version > len(migs):
 		return fmt.Errorf("history: schema version %d: %w", version, ErrUnsupported)
 	}
+	// A store at the contested version is identified before any write.
+	held := -1
+	if version == contestedVersion && len(migs) >= sharedVersion {
+		h, err := contestedMigration(ctx, conn, migs)
+		if err != nil {
+			return err
+		}
+		held = h
+	}
 	// Switch to WAL only once the file is known to be ours; it persists.
 	if _, err := conn.ExecContext(ctx, "PRAGMA journal_mode = WAL"); err != nil {
 		return storageError("set journal mode", err)
+	}
+	if held > contestedVersion-1 {
+		if err := reconcile(ctx, conn, migs, held); err != nil {
+			return err
+		}
+		version = sharedVersion
 	}
 	for i := version; i < len(migs); i++ {
 		if err := applyMigration(ctx, conn, i, migs[i]); err != nil {
