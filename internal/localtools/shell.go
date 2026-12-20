@@ -109,9 +109,9 @@ func (w *Workspace) shell(ctx context.Context, raw json.RawMessage) (any, error)
 }
 
 // runShell runs command in its own process group and reaps it. The group is
-// killed on timeout or cancellation, and after the shell exits, so that no
-// command outlives its settlement; descendants that left the group may
-// survive.
+// killed on timeout or cancellation, after the shell exits, and when this
+// process dies, so that no command outlives its settlement or its owner;
+// descendants that left the group may survive.
 func runShell(ctx context.Context, command, dir string, timeout time.Duration) shellResult {
 	tctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -122,14 +122,18 @@ func runShell(ctx context.Context, command, dir string, timeout time.Duration) s
 	cmd.Env = shellEnv()
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr // stdin is /dev/null
 	cmd.WaitDelay = waitDelay
-	setProcessGroup(cmd)
 
 	res := shellResult{Status: "launch_failed"}
-	if err := cmd.Start(); err == nil {
+	g, err := startGroup(ctx)
+	if err == nil {
+		defer g.kill() // also once the shell exits, before the result returns
+		g.join(cmd)
+		err = cmd.Start()
+	}
+	if err == nil {
 		// The outcome comes from the contexts and ProcessState; Wait's error
 		// only restates a non-zero exit, a signal or the WaitDelay cutoff.
 		_ = cmd.Wait()
-		killProcessGroup(cmd)
 		switch {
 		case ctx.Err() != nil:
 			res.Status = "cancelled"
