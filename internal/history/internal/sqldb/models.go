@@ -8,6 +8,40 @@ import (
 	"database/sql"
 )
 
+type Assistant struct {
+	ID        string
+	Name      string
+	CreatedAt int64
+}
+
+type AssistantMemory struct {
+	ID               string
+	AssistantID      string
+	ResponsibilityID sql.NullString
+	Text             sql.NullString
+	CreatedAt        int64
+	ForgottenAt      sql.NullInt64
+}
+
+type AssistantResponsibility struct {
+	ID          string
+	AssistantID string
+	Workspace   string
+	Objective   string
+	CreatedAt   int64
+	EndedAt     sql.NullInt64
+}
+
+type AssistantWork struct {
+	ID               string
+	AssistantID      string
+	ResponsibilityID string
+	RequestID        string
+	TriggeredAt      int64
+	RunID            sql.NullString
+	ConversationID   sql.NullString
+}
+
 type ContextMask struct {
 	OperationID  string
 	RunID        string

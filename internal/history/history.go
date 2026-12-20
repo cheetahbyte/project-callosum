@@ -298,7 +298,9 @@ func openRoot(ctx context.Context, root *os.Root, migs []string) (*Store, error)
 		return nil, fsError("cannot open the history database", err)
 	}
 	path := filepath.Join(root.Name(), dbName)
-	u := url.URL{Scheme: "file", OmitHost: true, Path: path, RawQuery: "_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=synchronous(FULL)&_txlock=immediate"}
+	// secure_delete overwrites deleted content, also cells that page splits
+	// move, so that forgotten assistant memory leaves no copy in free space.
+	u := url.URL{Scheme: "file", OmitHost: true, Path: path, RawQuery: "_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=synchronous(FULL)&_pragma=secure_delete(1)&_txlock=immediate"}
 	db, err := sql.Open("sqlite", u.String())
 	if err != nil {
 		return nil, storageError("open", err)

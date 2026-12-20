@@ -345,7 +345,7 @@ VALUES (?, 'agent', 'inst', 'local', 'user', 1, 'soma', 'completed', 2, 'req-sid
 	before := dump()
 
 	s := open(t, dir)
-	if v := rawVersion(t, dir); v != len(migrations) || v != 10 {
+	if v := rawVersion(t, dir); v != len(migrations) || v != latestVersion {
 		t.Fatalf("version = %d", v)
 	}
 	if after := dump(); after != before {

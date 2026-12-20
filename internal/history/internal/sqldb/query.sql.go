@@ -68,6 +68,136 @@ func (q *Queries) AdmissionParent(ctx context.Context, id string) (AdmissionPare
 	return i, err
 }
 
+const assistantByName = `-- name: AssistantByName :many
+SELECT id, name, created_at FROM assistants WHERE name = ?
+`
+
+func (q *Queries) AssistantByName(ctx context.Context, name string) ([]Assistant, error) {
+	rows, err := q.db.QueryContext(ctx, assistantByName, name)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Assistant
+	for rows.Next() {
+		var i Assistant
+		if err := rows.Scan(&i.ID, &i.Name, &i.CreatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const assistantMemory = `-- name: AssistantMemory :many
+SELECT id, assistant_id, responsibility_id, text, created_at, forgotten_at FROM assistant_memory WHERE assistant_id = ? ORDER BY created_at, id
+`
+
+func (q *Queries) AssistantMemory(ctx context.Context, assistantID string) ([]AssistantMemory, error) {
+	rows, err := q.db.QueryContext(ctx, assistantMemory, assistantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AssistantMemory
+	for rows.Next() {
+		var i AssistantMemory
+		if err := rows.Scan(
+			&i.ID,
+			&i.AssistantID,
+			&i.ResponsibilityID,
+			&i.Text,
+			&i.CreatedAt,
+			&i.ForgottenAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const assistantResponsibilities = `-- name: AssistantResponsibilities :many
+SELECT id, assistant_id, workspace, objective, created_at, ended_at FROM assistant_responsibilities WHERE assistant_id = ? ORDER BY created_at, id
+`
+
+func (q *Queries) AssistantResponsibilities(ctx context.Context, assistantID string) ([]AssistantResponsibility, error) {
+	rows, err := q.db.QueryContext(ctx, assistantResponsibilities, assistantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AssistantResponsibility
+	for rows.Next() {
+		var i AssistantResponsibility
+		if err := rows.Scan(
+			&i.ID,
+			&i.AssistantID,
+			&i.Workspace,
+			&i.Objective,
+			&i.CreatedAt,
+			&i.EndedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const assistantWorkList = `-- name: AssistantWorkList :many
+SELECT id, assistant_id, responsibility_id, request_id, triggered_at, run_id, conversation_id FROM assistant_work WHERE assistant_id = ? ORDER BY triggered_at, id
+`
+
+func (q *Queries) AssistantWorkList(ctx context.Context, assistantID string) ([]AssistantWork, error) {
+	rows, err := q.db.QueryContext(ctx, assistantWorkList, assistantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AssistantWork
+	for rows.Next() {
+		var i AssistantWork
+		if err := rows.Scan(
+			&i.ID,
+			&i.AssistantID,
+			&i.ResponsibilityID,
+			&i.RequestID,
+			&i.TriggeredAt,
+			&i.RunID,
+			&i.ConversationID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const cancelledAncestors = `-- name: CancelledAncestors :one
 WITH RECURSIVE up (run_id) AS (
     SELECT d.parent_run_id FROM delegations d WHERE d.child_run_id = ?1
@@ -507,6 +637,23 @@ func (q *Queries) DeliveredSteeringCount(ctx context.Context, runID string) (int
 	return count, err
 }
 
+const endResponsibility = `-- name: EndResponsibility :execrows
+UPDATE assistant_responsibilities SET ended_at = ? WHERE id = ? AND ended_at IS NULL
+`
+
+type EndResponsibilityParams struct {
+	EndedAt sql.NullInt64
+	ID      string
+}
+
+func (q *Queries) EndResponsibility(ctx context.Context, arg EndResponsibilityParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, endResponsibility, arg.EndedAt, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const findConversation = `-- name: FindConversation :many
 SELECT id FROM conversations
 WHERE workspace = ?1 AND id >= ?2 AND id < ?3
@@ -670,6 +817,82 @@ func (q *Queries) FinishRun(ctx context.Context, arg FinishRunParams) (int64, er
 	return result.RowsAffected()
 }
 
+const forgetMemory = `-- name: ForgetMemory :exec
+UPDATE assistant_memory SET text = NULL, forgotten_at = ? WHERE id = ? AND forgotten_at IS NULL
+`
+
+type ForgetMemoryParams struct {
+	ForgottenAt sql.NullInt64
+	ID          string
+}
+
+func (q *Queries) ForgetMemory(ctx context.Context, arg ForgetMemoryParams) error {
+	_, err := q.db.ExecContext(ctx, forgetMemory, arg.ForgottenAt, arg.ID)
+	return err
+}
+
+const getAssistant = `-- name: GetAssistant :many
+SELECT id, name, created_at FROM assistants WHERE id = ?
+`
+
+func (q *Queries) GetAssistant(ctx context.Context, id string) ([]Assistant, error) {
+	rows, err := q.db.QueryContext(ctx, getAssistant, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Assistant
+	for rows.Next() {
+		var i Assistant
+		if err := rows.Scan(&i.ID, &i.Name, &i.CreatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getAssistantWork = `-- name: GetAssistantWork :many
+SELECT id, assistant_id, responsibility_id, request_id, triggered_at, run_id, conversation_id FROM assistant_work WHERE id = ?
+`
+
+func (q *Queries) GetAssistantWork(ctx context.Context, id string) ([]AssistantWork, error) {
+	rows, err := q.db.QueryContext(ctx, getAssistantWork, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AssistantWork
+	for rows.Next() {
+		var i AssistantWork
+		if err := rows.Scan(
+			&i.ID,
+			&i.AssistantID,
+			&i.ResponsibilityID,
+			&i.RequestID,
+			&i.TriggeredAt,
+			&i.RunID,
+			&i.ConversationID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getConversation = `-- name: GetConversation :one
 SELECT id, workspace, endpoint, upstream, model, created_at, updated_at, activity, handoff_of FROM conversations WHERE id = ?
 `
@@ -785,6 +1008,40 @@ func (q *Queries) GetJob(ctx context.Context, id string) (Job, error) {
 	return i, err
 }
 
+const getMemory = `-- name: GetMemory :many
+SELECT id, assistant_id, responsibility_id, text, created_at, forgotten_at FROM assistant_memory WHERE id = ?
+`
+
+func (q *Queries) GetMemory(ctx context.Context, id string) ([]AssistantMemory, error) {
+	rows, err := q.db.QueryContext(ctx, getMemory, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AssistantMemory
+	for rows.Next() {
+		var i AssistantMemory
+		if err := rows.Scan(
+			&i.ID,
+			&i.AssistantID,
+			&i.ResponsibilityID,
+			&i.Text,
+			&i.CreatedAt,
+			&i.ForgottenAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getRecovery = `-- name: GetRecovery :many
 SELECT run_id, disposition, confirmed, unknown, not_started, instance_id, decided_at FROM recoveries WHERE run_id = ?
 `
@@ -806,6 +1063,40 @@ func (q *Queries) GetRecovery(ctx context.Context, runID string) ([]Recovery, er
 			&i.NotStarted,
 			&i.InstanceID,
 			&i.DecidedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getResponsibility = `-- name: GetResponsibility :many
+SELECT id, assistant_id, workspace, objective, created_at, ended_at FROM assistant_responsibilities WHERE id = ?
+`
+
+func (q *Queries) GetResponsibility(ctx context.Context, id string) ([]AssistantResponsibility, error) {
+	rows, err := q.db.QueryContext(ctx, getResponsibility, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AssistantResponsibility
+	for rows.Next() {
+		var i AssistantResponsibility
+		if err := rows.Scan(
+			&i.ID,
+			&i.AssistantID,
+			&i.Workspace,
+			&i.Objective,
+			&i.CreatedAt,
+			&i.EndedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -947,6 +1238,44 @@ func (q *Queries) GetWorkRun(ctx context.Context, id string) (GetWorkRunRow, err
 		&i.CancelAcceptedAt,
 	)
 	return i, err
+}
+
+const insertAssistant = `-- name: InsertAssistant :exec
+INSERT INTO assistants (id, name, created_at) VALUES (?, ?, ?)
+`
+
+type InsertAssistantParams struct {
+	ID        string
+	Name      string
+	CreatedAt int64
+}
+
+func (q *Queries) InsertAssistant(ctx context.Context, arg InsertAssistantParams) error {
+	_, err := q.db.ExecContext(ctx, insertAssistant, arg.ID, arg.Name, arg.CreatedAt)
+	return err
+}
+
+const insertAssistantWork = `-- name: InsertAssistantWork :exec
+INSERT INTO assistant_work (id, assistant_id, responsibility_id, request_id, triggered_at) VALUES (?, ?, ?, ?, ?)
+`
+
+type InsertAssistantWorkParams struct {
+	ID               string
+	AssistantID      string
+	ResponsibilityID string
+	RequestID        string
+	TriggeredAt      int64
+}
+
+func (q *Queries) InsertAssistantWork(ctx context.Context, arg InsertAssistantWorkParams) error {
+	_, err := q.db.ExecContext(ctx, insertAssistantWork,
+		arg.ID,
+		arg.AssistantID,
+		arg.ResponsibilityID,
+		arg.RequestID,
+		arg.TriggeredAt,
+	)
+	return err
 }
 
 const insertChange = `-- name: InsertChange :exec
@@ -1190,6 +1519,29 @@ func (q *Queries) InsertJob(ctx context.Context, arg InsertJobParams) error {
 	return err
 }
 
+const insertMemory = `-- name: InsertMemory :exec
+INSERT INTO assistant_memory (id, assistant_id, responsibility_id, text, created_at) VALUES (?, ?, ?, ?, ?)
+`
+
+type InsertMemoryParams struct {
+	ID               string
+	AssistantID      string
+	ResponsibilityID sql.NullString
+	Text             sql.NullString
+	CreatedAt        int64
+}
+
+func (q *Queries) InsertMemory(ctx context.Context, arg InsertMemoryParams) error {
+	_, err := q.db.ExecContext(ctx, insertMemory,
+		arg.ID,
+		arg.AssistantID,
+		arg.ResponsibilityID,
+		arg.Text,
+		arg.CreatedAt,
+	)
+	return err
+}
+
 const insertMessage = `-- name: InsertMessage :exec
 INSERT INTO messages (conversation_id, seq, run_id, role, content, created_at)
 VALUES (?, ?, ?, ?, ?, ?)
@@ -1356,6 +1708,29 @@ func (q *Queries) InsertRequest(ctx context.Context, arg InsertRequestParams) er
 	return err
 }
 
+const insertResponsibility = `-- name: InsertResponsibility :exec
+INSERT INTO assistant_responsibilities (id, assistant_id, workspace, objective, created_at) VALUES (?, ?, ?, ?, ?)
+`
+
+type InsertResponsibilityParams struct {
+	ID          string
+	AssistantID string
+	Workspace   string
+	Objective   string
+	CreatedAt   int64
+}
+
+func (q *Queries) InsertResponsibility(ctx context.Context, arg InsertResponsibilityParams) error {
+	_, err := q.db.ExecContext(ctx, insertResponsibility,
+		arg.ID,
+		arg.AssistantID,
+		arg.Workspace,
+		arg.Objective,
+		arg.CreatedAt,
+	)
+	return err
+}
+
 const insertRun = `-- name: InsertRun :exec
 INSERT INTO runs (id, conversation_id, seq, started_at) VALUES (?, ?, ?, ?)
 `
@@ -1466,6 +1841,48 @@ func (q *Queries) LatestRun(ctx context.Context, conversationID string) ([]strin
 			return nil, err
 		}
 		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const linkAssistantWork = `-- name: LinkAssistantWork :exec
+UPDATE assistant_work SET run_id = ?, conversation_id = ? WHERE id = ? AND run_id IS NULL
+`
+
+type LinkAssistantWorkParams struct {
+	RunID          sql.NullString
+	ConversationID sql.NullString
+	ID             string
+}
+
+func (q *Queries) LinkAssistantWork(ctx context.Context, arg LinkAssistantWorkParams) error {
+	_, err := q.db.ExecContext(ctx, linkAssistantWork, arg.RunID, arg.ConversationID, arg.ID)
+	return err
+}
+
+const listAssistants = `-- name: ListAssistants :many
+SELECT id, name, created_at FROM assistants ORDER BY name
+`
+
+func (q *Queries) ListAssistants(ctx context.Context) ([]Assistant, error) {
+	rows, err := q.db.QueryContext(ctx, listAssistants)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Assistant
+	for rows.Next() {
+		var i Assistant
+		if err := rows.Scan(&i.ID, &i.Name, &i.CreatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -2209,6 +2626,41 @@ func (q *Queries) RequestJobStop(ctx context.Context, arg RequestJobStopParams) 
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const runOutcome = `-- name: RunOutcome :many
+SELECT r.conversation_id, r.outcome, rec.disposition
+FROM runs r LEFT JOIN recoveries rec ON rec.run_id = r.id
+WHERE r.id = ?
+`
+
+type RunOutcomeRow struct {
+	ConversationID string
+	Outcome        sql.NullString
+	Disposition    sql.NullString
+}
+
+func (q *Queries) RunOutcome(ctx context.Context, id string) ([]RunOutcomeRow, error) {
+	rows, err := q.db.QueryContext(ctx, runOutcome, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RunOutcomeRow
+	for rows.Next() {
+		var i RunOutcomeRow
+		if err := rows.Scan(&i.ConversationID, &i.Outcome, &i.Disposition); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const runSteering = `-- name: RunSteering :many

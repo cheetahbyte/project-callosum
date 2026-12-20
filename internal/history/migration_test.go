@@ -20,6 +20,10 @@ const (
 	contextMasksMigration = 9
 )
 
+// latestVersion is the schema version of a fresh store: the shared
+// sequence of spec 0034 plus 0011_assistants.sql (spec 0021).
+const latestVersion = 11
+
 // savedHistory is a version 7 store's agent run: one request and two
 // settled operations, the rows that branch schemas refer to.
 type savedHistory struct {
@@ -83,8 +87,8 @@ func freshSchema(t *testing.T) string {
 func TestFreshStoreHasJobsCodeModeAndContextMasks(t *testing.T) {
 	dir := t.TempDir()
 	closeStore(t, open(t, dir))
-	if v := rawVersion(t, dir); v != 10 {
-		t.Fatalf("version = %d, want 10", v)
+	if v := rawVersion(t, dir); v != latestVersion {
+		t.Fatalf("version = %d, want %d", v, latestVersion)
 	}
 	db := rawDB(t, dir)
 	for _, name := range []string{"jobs", "jobs_by_workspace", "context_masks", "context_masks_by_run"} {
@@ -106,8 +110,8 @@ func TestVersionSevenStoreUpgradesToSharedSchemaWithHistoryIntact(t *testing.T) 
 	before := dump()
 
 	s := open(t, dir)
-	if v := rawVersion(t, dir); v != 10 {
-		t.Fatalf("version = %d, want 10", v)
+	if v := rawVersion(t, dir); v != latestVersion {
+		t.Fatalf("version = %d, want %d", v, latestVersion)
 	}
 	if got, want := schemaText(t, dir), freshSchema(t); got != want {
 		t.Fatalf("upgraded schema differs from a fresh store:\ngot  %s\nwant %s", got, want)
@@ -146,8 +150,8 @@ func TestBranchVersionEightStoreReconcilesKeepingItsRows(t *testing.T) {
 			before := dump()
 
 			s := open(t, dir)
-			if v := rawVersion(t, dir); v != 10 {
-				t.Fatalf("version = %d, want 10", v)
+			if v := rawVersion(t, dir); v != latestVersion {
+				t.Fatalf("version = %d, want %d", v, latestVersion)
 			}
 			if got := schemaText(t, dir); got != want {
 				t.Fatalf("reconciled schema differs from a fresh store:\ngot  %s\nwant %s", got, want)
@@ -232,5 +236,69 @@ func TestReconciliationThatMissesTheSharedSchemaRollsBack(t *testing.T) {
 	}
 	if after := dumpAll(t, dir); after != before {
 		t.Fatalf("data changed:\nbefore %s\nafter  %s", before, after)
+	}
+}
+
+func TestVersionTenStoreUpgradesToAssistantsWithHistoryIntact(t *testing.T) {
+	dir := t.TempDir()
+	ctx := context.Background()
+	s, err := openWith(ctx, dir, migrations[:10])
+	must(t, err)
+	p := begin(t, s, "", "fix the test", agentRun)
+	must(t, p.Finish(ctx, "done", "completed"))
+	closePending(t, p)
+	closeStore(t, s)
+	dump := columnDump(t, dir, tableNames(t, rawDB(t, dir))...)
+	before := dump()
+
+	s = open(t, dir)
+	if v := rawVersion(t, dir); v != latestVersion {
+		t.Fatalf("version = %d, want %d", v, latestVersion)
+	}
+	if got, want := schemaText(t, dir), freshSchema(t); got != want {
+		t.Fatalf("upgraded schema differs from a fresh store:\ngot  %s\nwant %s", got, want)
+	}
+	if after := dump(); after != before {
+		t.Fatalf("upgrade changed saved history:\nbefore %s\nafter  %s", before, after)
+	}
+	if rec := inspect(t, s, p.RunID); rec.Outcome != "completed" {
+		t.Fatalf("upgraded run = %+v", rec)
+	}
+	// The earlier run can be linked to a trigger of the new schema.
+	a, err := s.CreateAssistant(ctx, "ada")
+	must(t, err)
+	r, err := s.Assign(ctx, a.ID, "/ws", "keep tests green")
+	must(t, err)
+	_, err = s.BeginAssistantWork(ctx, "/ws", r.ID, "t1", "req-t1")
+	must(t, err)
+	must(t, s.LinkAssistantWork(ctx, "t1", p.RunID, p.ID))
+	v, err := s.ViewAssistant(ctx, a.ID)
+	must(t, err)
+	if w := v.Responsibilities[0].Work; len(w) != 1 || w[0].RunID != p.RunID || w[0].Outcome != "completed" {
+		t.Fatalf("work = %+v", w)
+	}
+}
+
+func TestOlderBuildRefusesAssistantStoreUnchanged(t *testing.T) {
+	dir := t.TempDir()
+	s := open(t, dir)
+	_, err := s.CreateAssistant(context.Background(), "ada")
+	must(t, err)
+	closeStore(t, s)
+	path := filepath.Join(dir, dbName)
+	before, err := os.ReadFile(path) //nolint:gosec // Path belongs to the test fixture.
+	must(t, err)
+
+	old, err := openWith(context.Background(), dir, migrations[:10])
+	if err == nil {
+		closeStore(t, old)
+	}
+	if !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("err = %v, want ErrUnsupported", err)
+	}
+	after, err := os.ReadFile(path) //nolint:gosec // Path belongs to the test fixture.
+	must(t, err)
+	if !bytes.Equal(before, after) {
+		t.Fatal("refused store was modified")
 	}
 }
