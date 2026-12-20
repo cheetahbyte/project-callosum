@@ -56,6 +56,12 @@ public final class AppModel {
     /// Whether the open panel for a new project is shown.
     public var isAddingProject = false
 
+    /// Persistent assistants of the selected checkout (see `AssistantsModel`).
+    @ObservationIgnored public private(set) lazy var assistants = AssistantsModel { [unowned self] in
+        guard let tool = callosum, let checkout = selectedCheckout else { return nil }
+        return AssistantsContext(executable: tool, checkout: checkout)
+    }
+
     @ObservationIgnored private var checkoutsTask: Task<Void, Never>?
     @ObservationIgnored private var conversationsTask: Task<Void, Never>?
     @ObservationIgnored private var reviewTask: Task<Void, Never>?

@@ -63,7 +63,7 @@ public struct Callosum: Sendable {
     }
 
     /// The command refuses blank arguments; refuse them before launching.
-    private static func require(_ value: String, _ name: String) throws {
+    static func require(_ value: String, _ name: String) throws {
         if value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             throw CommandError.invalidRequest("The \(name) is empty.")
         }
