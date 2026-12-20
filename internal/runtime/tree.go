@@ -28,7 +28,9 @@ const (
 // mutations and accepts revisions across the runs. The root closes it once
 // the tree settled. SQLite stays the only channel for notices and steering:
 // the tree wakes an idle parent after a child's terminal record committed,
-// and an idle run looks for steering in the store (steerCheck).
+// Steer through the same Runtime wakes the steered run after its record
+// committed, and an idle run looks for steering from other processes in
+// the store (steerCheck).
 type tree struct {
 	rt         *Runtime
 	store      *history.Store
@@ -55,8 +57,8 @@ type node struct {
 	pending *history.Pending
 	ctx     context.Context
 	cancel  context.CancelFunc
-	// wake holds at most one token: a child of this run settled, or the
-	// store failed. It is written without blocking after the commit.
+	// wake holds at most one token: a child of this run settled, steering
+	// for it was recorded through this Runtime, or the store failed. It is written without blocking after the commit.
 	wake chan struct{}
 
 	// Guarded by tree.mu.
@@ -81,6 +83,7 @@ func (t *tree) root(p *history.Pending, ctx context.Context, cancel context.Canc
 	t.mu.Lock()
 	t.nodes = append(t.nodes, n)
 	t.mu.Unlock()
+	t.rt.running.Store(n.runID, n)
 	return n
 }
 
@@ -128,6 +131,7 @@ func (t *tree) launch(parent *node, c history.Child, brief string) {
 		runID: c.RunID, depth: c.Depth, parent: parent, pending: c.Pending,
 		ctx: ctx, cancel: cancel, wake: make(chan struct{}, 1),
 	}
+	t.rt.running.Store(n.runID, n)
 	t.mu.Lock()
 	t.nodes = append(t.nodes, n)
 	swept := stoppedAbove(n)
@@ -242,9 +246,20 @@ func wakeUp(n *node) {
 }
 
 func (t *tree) markEnded(n *node) {
+	t.rt.running.Delete(n.runID)
 	t.mu.Lock()
 	n.ended = true
 	t.mu.Unlock()
+}
+
+// wakeRun wakes run runID if a tree of rt runs it: steering for it was
+// recorded. A token left while the run works only makes its next idle
+// return early, with nothing sent.
+func (rt *Runtime) wakeRun(runID string) {
+	v, _ := rt.running.Load(runID)
+	if n, ok := v.(*node); ok {
+		wakeUp(n)
+	}
 }
 
 // stop records an accepted cancellation for every unsettled descendant of
@@ -308,6 +323,13 @@ func (t *tree) abort() {
 // this interval. It never sends a model request to find out.
 const steerCheck = 250 * time.Millisecond
 
+func (rt *Runtime) steerCheck() time.Duration {
+	if d := rt.opt.Seams.SteerCheck; d > 0 {
+		return d
+	}
+	return steerCheck
+}
+
 // idle blocks run n until one of its children settled, steering may be
 // pending, the store failed or ctx ended. It sends nothing; the caller
 // reads what is pending and idles again when nothing is.
@@ -315,7 +337,7 @@ func (t *tree) idle(ctx context.Context, n *node) error {
 	if t.store.Failed() {
 		return ErrStoreFailed
 	}
-	timer := time.NewTimer(steerCheck)
+	timer := time.NewTimer(t.rt.steerCheck())
 	defer timer.Stop()
 	select {
 	case <-n.wake:

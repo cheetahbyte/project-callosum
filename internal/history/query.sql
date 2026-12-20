@@ -176,6 +176,17 @@ INSERT INTO context_results (operation_id, run_id, content, is_error) VALUES (?,
 -- name: ListContextResults :many
 SELECT * FROM context_results WHERE run_id = ?;
 
+-- name: InsertContextMask :execrows
+-- Masks a settled, not yet masked operation of the given conversation only.
+INSERT INTO context_masks (operation_id, run_id, request_id, masking_run_id, bytes, masked_at)
+SELECT o.id, o.run_id, sqlc.arg(request_id), sqlc.arg(masking_run_id), sqlc.arg(bytes), sqlc.arg(masked_at)
+FROM operations o JOIN runs r ON r.id = o.run_id
+WHERE o.id = sqlc.arg(operation_id) AND r.conversation_id = sqlc.arg(conversation_id) AND o.settled_at IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM context_masks m WHERE m.operation_id = o.id);
+
+-- name: ListContextMasks :many
+SELECT * FROM context_masks WHERE run_id = ?;
+
 -- name: GetWorkRun :one
 SELECT r.conversation_id, r.outcome, w.format, w.retain_context, w.cancel_accepted_at
 FROM runs r JOIN work_runs w ON w.run_id = r.id

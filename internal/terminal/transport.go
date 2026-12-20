@@ -40,6 +40,9 @@ type Turn struct {
 	Budget       Budget // ignored with FollowUpRun: a follow-up takes no limits
 	FollowUpRun  string // require this live run; never continue its conversation
 	Workspace    string // the directory the turn runs in
+	// HandoffOf starts a new conversation from a handoff record of this
+	// one; Conversation is then empty.
+	HandoffOf string
 }
 
 // EventKind classifies an Event.
@@ -71,9 +74,11 @@ type Result struct {
 
 // Inspection names saved work to show. Run shows a run's work history,
 // Path the runs that changed a workspace file and Conversation a saved
-// conversation; with nothing set it lists the workspace's conversations.
+// conversation, or with Context what continuing it would send; with
+// nothing set it lists the workspace's conversations.
 type Inspection struct {
 	Conversation, Run, Path string
+	Context                 bool
 }
 
 // ErrUnsendable means the turn was refused before anything was sent.

@@ -29,6 +29,7 @@ import (
 	"errors"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -112,6 +113,9 @@ type Seams struct {
 	// TreeRequests narrows the shared model request limit of a delegation
 	// tree (default MaxRequests).
 	TreeRequests int
+	// SteerCheck is how long an idle run waits before it reads steering
+	// another process may have recorded (default 250ms).
+	SteerCheck time.Duration
 }
 
 // Runtime runs and inspects work for one data directory and workspace. It
@@ -119,6 +123,10 @@ type Seams struct {
 // each call opens the history it needs, as separate processes would.
 type Runtime struct {
 	opt Options
+	// running maps the ID of each run of a delegation tree this Runtime
+	// owns to its node, so that Steer wakes it at once when idle. Steering
+	// from another process is found by the idle run's store check.
+	running sync.Map
 }
 
 // New returns a Runtime. Paths are validated when an operation needs them.

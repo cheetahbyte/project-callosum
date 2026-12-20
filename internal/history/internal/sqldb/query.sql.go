@@ -914,6 +914,39 @@ func (q *Queries) InsertChange(ctx context.Context, arg InsertChangeParams) erro
 	return err
 }
 
+const insertContextMask = `-- name: InsertContextMask :execrows
+INSERT INTO context_masks (operation_id, run_id, request_id, masking_run_id, bytes, masked_at)
+SELECT o.id, o.run_id, ?1, ?2, ?3, ?4
+FROM operations o JOIN runs r ON r.id = o.run_id
+WHERE o.id = ?5 AND r.conversation_id = ?6 AND o.settled_at IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM context_masks m WHERE m.operation_id = o.id)
+`
+
+type InsertContextMaskParams struct {
+	RequestID      string
+	MaskingRunID   string
+	Bytes          int64
+	MaskedAt       int64
+	OperationID    string
+	ConversationID string
+}
+
+// Masks a settled, not yet masked operation of the given conversation only.
+func (q *Queries) InsertContextMask(ctx context.Context, arg InsertContextMaskParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, insertContextMask,
+		arg.RequestID,
+		arg.MaskingRunID,
+		arg.Bytes,
+		arg.MaskedAt,
+		arg.OperationID,
+		arg.ConversationID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const insertContextReply = `-- name: InsertContextReply :exec
 INSERT INTO context_replies (request_id, run_id, text, aborted, calls) VALUES (?, ?, ?, ?, ?)
 `
@@ -1384,6 +1417,40 @@ func (q *Queries) ListChanges(ctx context.Context, runID string) ([]WorkspaceCha
 	return items, nil
 }
 
+const listContextMasks = `-- name: ListContextMasks :many
+SELECT operation_id, run_id, request_id, masking_run_id, bytes, masked_at FROM context_masks WHERE run_id = ?
+`
+
+func (q *Queries) ListContextMasks(ctx context.Context, runID string) ([]ContextMask, error) {
+	rows, err := q.db.QueryContext(ctx, listContextMasks, runID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ContextMask
+	for rows.Next() {
+		var i ContextMask
+		if err := rows.Scan(
+			&i.OperationID,
+			&i.RunID,
+			&i.RequestID,
+			&i.MaskingRunID,
+			&i.Bytes,
+			&i.MaskedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listContextReplies = `-- name: ListContextReplies :many
 SELECT request_id, run_id, text, aborted, calls FROM context_replies WHERE run_id = ?
 `
@@ -1495,7 +1562,7 @@ func (q *Queries) ListConversations(ctx context.Context, workspace string) ([]Li
 }
 
 const listOperations = `-- name: ListOperations :many
-SELECT id, run_id, seq, request_id, call_id, tool, decision, grant_id, before_sha256, before_size, started_at, settled_at, outcome, effect, shell_status, exit_code, position, args_sha256, attempt FROM operations WHERE run_id = ? ORDER BY seq
+SELECT id, run_id, seq, request_id, call_id, tool, decision, grant_id, before_sha256, before_size, started_at, settled_at, outcome, effect, shell_status, exit_code, position, args_sha256, attempt, parent_id FROM operations WHERE run_id = ? ORDER BY seq
 `
 
 func (q *Queries) ListOperations(ctx context.Context, runID string) ([]Operation, error) {
@@ -1527,6 +1594,7 @@ func (q *Queries) ListOperations(ctx context.Context, runID string) ([]Operation
 			&i.Position,
 			&i.ArgsSha256,
 			&i.Attempt,
+			&i.ParentID,
 		); err != nil {
 			return nil, err
 		}

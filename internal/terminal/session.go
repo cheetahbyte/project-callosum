@@ -17,6 +17,8 @@ const help = `/help                 list commands
 /new                  start a new conversation
 /resume               list saved conversations of this workspace
 /resume ID            show a conversation and continue it
+/context [ID]         show what continuing this conversation (or ID) would send
+/handoff PROMPT       start a new conversation from a handoff record of this one
 /history RUN_ID       show a run's work history
 /history --path PATH  show the runs that changed a file
 /cd PATH              switch the workspace and start a new conversation; also
@@ -237,6 +239,18 @@ func (s *Session) command(ctx context.Context, text string) bool {
 		s.inspect(ctx, text, Inspection{Run: args[0]})
 	case name == "/history" && len(args) == 2 && args[0] == "--path":
 		s.inspect(ctx, text, Inspection{Path: args[1]})
+	case name == "/context" && len(args) <= 1:
+		id := s.conversation
+		if len(args) == 1 {
+			id = args[0]
+		}
+		if id == "" {
+			s.unsent(text, "no conversation yet: /context measures the current conversation, or /context ID a saved one")
+			break
+		}
+		s.inspect(ctx, text, Inspection{Conversation: id, Context: true})
+	case name == "/handoff" && len(args) > 0:
+		s.handoff(ctx, text, strings.TrimSpace(text[len(name):]))
 	case name == "/steer":
 		s.steer(ctx, text)
 	case name == "/cd" || name == "/workspace":
@@ -248,6 +262,27 @@ func (s *Session) command(ctx context.Context, text string) bool {
 		s.screen.line(fmt.Sprintf("unknown command %s; nothing was sent (/help lists commands)", text), false)
 	}
 	return false
+}
+
+// handoff sends prompt as the first turn of a new conversation that starts
+// from a handoff record of the current one, if nothing is in flight.
+func (s *Session) handoff(ctx context.Context, text, prompt string) {
+	switch {
+	case s.busy():
+		s.unsent(text, "/handoff waits until nothing is in flight: interrupt the run first (Ctrl-C)")
+		return
+	case s.conversation == "":
+		s.unsent(text, "no conversation yet: /handoff starts a new conversation from the current one")
+		return
+	case !s.usable(text):
+		return
+	}
+	w := s.startTurn(ctx, Turn{Prompt: prompt, HandoffOf: s.conversation, Budget: s.Budget, Workspace: s.scope.Dir()})
+	if s.Editor {
+		s.edit.work = w
+		return
+	}
+	s.follow(ctx, w)
 }
 
 // inspect shows saved work of the workspace for the command text.
@@ -313,9 +348,13 @@ type sent struct {
 
 // start sends prompt as the session's next turn.
 func (s *Session) start(ctx context.Context, prompt string) *work {
+	return s.startTurn(ctx, Turn{Prompt: prompt, Conversation: s.conversation, Budget: s.Budget, Workspace: s.scope.Dir()})
+}
+
+// startTurn sends turn.
+func (s *Session) startTurn(ctx context.Context, turn Turn) *work {
 	run, cancel := context.WithCancel(ctx)
-	w := &work{prompt: prompt, cancel: cancel, events: make(chan Event), done: make(chan sent, 1), p: progress{start: time.Now()}}
-	turn := Turn{Prompt: prompt, Conversation: s.conversation, Budget: s.Budget, Workspace: s.scope.Dir()}
+	w := &work{prompt: turn.Prompt, cancel: cancel, events: make(chan Event), done: make(chan sent, 1), p: progress{start: time.Now()}}
 	go func() {
 		res, err := s.Transport.Send(run, turn, func(e Event) { w.events <- e })
 		w.done <- sent{res, err}
@@ -325,7 +364,11 @@ func (s *Session) start(ctx context.Context, prompt string) *work {
 
 // send runs one turn and renders it until it ends.
 func (s *Session) send(ctx context.Context, prompt string) {
-	w := s.start(ctx, prompt)
+	s.follow(ctx, s.start(ctx, prompt))
+}
+
+// follow renders work until it ends.
+func (s *Session) follow(ctx context.Context, w *work) {
 	defer w.cancel()
 	var tick <-chan time.Time
 	if s.Styled {

@@ -77,11 +77,20 @@ func (rt *Runtime) Turns(ctx context.Context, id string) ([]Turn, error) {
 }
 
 // ContextView is what a continuation of a conversation would send now for
-// its earlier turns. It is metadata only.
+// its earlier turns, against a context limit. It is metadata only.
 type ContextView struct {
 	ConversationID string
-	Bytes          int // total of the turns
-	Turns          []TurnContext
+	Bytes          int // total of the turns, earlier masks applied
+	Limit          int
+	// Masked counts the tool results already sent masked, and MaskedBytes
+	// the original bytes they hide.
+	Masked, MaskedBytes int
+	// Relief is what the next continuation would mask under Limit before
+	// its first request, without a prompt. Relief.Results is 0 when the
+	// turns fit; a continuation is refused when Relief.Size still exceeds
+	// Limit.
+	Relief inference.Relief
+	Turns  []TurnContext
 }
 
 // TurnContext is what one earlier turn adds to a continuation.
@@ -90,12 +99,20 @@ type TurnContext struct {
 	Bytes    int
 	Retained bool // sent as retained context, otherwise as a summary
 	Unknown  int  // calls whose effect is unknown
+	Masked   int  // tool results sent masked
 }
 
 // Context measures what a continuation of conversation id would send for
-// its earlier turns. It changes nothing and contacts no model. Its errors
-// are safe to show.
-func (rt *Runtime) Context(ctx context.Context, id string) (ContextView, error) {
+// its earlier turns under limit bytes (0: inference.MaxContextBytes), and
+// what masking would relieve. It changes nothing and contacts no model.
+// Its errors are safe to show.
+func (rt *Runtime) Context(ctx context.Context, id string, limit int) (ContextView, error) {
+	if limit == 0 {
+		limit = inference.MaxContextBytes
+	}
+	if limit < 0 || limit > inference.MaxContextBytes {
+		return ContextView{}, &inference.InputError{Field: "context", Message: "the context limit is outside the allowed range"}
+	}
 	store, workspace, err := rt.openHistory(ctx)
 	if err != nil {
 		return ContextView{}, err
@@ -107,8 +124,12 @@ func (rt *Runtime) Context(ctx context.Context, id string) (ContextView, error) 
 		turns, err = store.Show(ctx, workspace, conv)
 	}
 	var sizes []inference.TurnSize
+	var relief inference.Relief
 	if err == nil {
 		sizes, err = inference.MeasureContext(priorTurns(turns))
+	}
+	if err == nil {
+		relief, err = inference.PlanRelief(limit, priorTurns(turns), "")
 	}
 	if err != nil {
 		if ie, ok := errors.AsType[*inference.InputError](err); ok {
@@ -116,10 +137,13 @@ func (rt *Runtime) Context(ctx context.Context, id string) (ContextView, error) 
 		}
 		return ContextView{}, err
 	}
-	view := ContextView{ConversationID: conv, Turns: make([]TurnContext, len(turns))}
+	view := ContextView{ConversationID: conv, Limit: limit, Relief: relief, Turns: make([]TurnContext, len(turns))}
 	for i, t := range turns {
-		view.Turns[i] = TurnContext{Outcome: t.Outcome, Bytes: sizes[i].Bytes, Retained: sizes[i].Retained, Unknown: unknownCalls(t)}
-		view.Bytes += sizes[i].Bytes
+		s := sizes[i]
+		view.Turns[i] = TurnContext{Outcome: t.Outcome, Bytes: s.Bytes, Retained: s.Retained, Unknown: unknownCalls(t), Masked: s.Masked}
+		view.Bytes += s.Bytes
+		view.Masked += s.Masked
+		view.MaskedBytes += s.MaskedBytes
 	}
 	return view, nil
 }
@@ -195,5 +219,9 @@ func (rt *Runtime) Steer(ctx context.Context, runID, message, requestID string) 
 	if requestID == "" {
 		requestID = rand.Text()
 	}
-	return store.Steer(ctx, workspace, runID, message, requestID)
+	receipt, err := store.Steer(ctx, workspace, runID, message, requestID)
+	if err == nil {
+		rt.wakeRun(runID)
+	}
+	return receipt, err
 }
