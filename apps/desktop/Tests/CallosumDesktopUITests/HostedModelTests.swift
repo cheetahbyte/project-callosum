@@ -443,4 +443,40 @@ private func send(_ model: AppModel, _ text: String) -> Task<Void, Never>? {
         await model.openConversation("conv-a").value
         #expect(model.draft == "for conv-a")
     }
+
+    @Test func theBridgesDisconnectedErrorIsFollowedAgainFromTheCursor() async throws {
+        let harness = try HostedHarness()
+        defer { harness.remove() }
+        let model = harness.model()
+        await model.selectCheckout(harness.checkout, detail: .conversation("conv-a")).value
+        try harness.fixture.append([text(1, "a"), "DISCONNECT", text(2, "b"), outcome(3)], to: harness.frames)
+
+        await send(model, "go")?.value
+        #expect(model.composerHostedRun?.answer == "ab")
+        #expect(harness.afters == ["0", "1"])
+    }
+
+    @Test func detachingOnTerminationStopsFollowingButNotTheRun() async throws {
+        let harness = try HostedHarness()
+        defer { harness.remove() }
+        let model = harness.model()
+        await model.selectCheckout(harness.checkout, detail: .conversation("conv-a")).value
+        _ = send(model, "go")
+        #expect(await eventually { model.composerHostedRun?.connection == .following })
+        let id = try #require(model.composerHostedRun?.id)
+
+        model.detachHostedRuns()
+        guard case .lost = model.hostedRun(id)?.connection else { Issue.record("still following"); return }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(harness.requests("cancel").isEmpty)
+        #expect(model.hostedRun(id)?.isActive == true)
+
+        // The host still lists it: refreshing follows it again.
+        try harness.fixture.write(#"[{"run_id":"run-checkout","conversation_id":"conv-a","cursor":0,"status":"active"}]"#, to: "runs.json")
+        await model.refreshHost().value
+        #expect(model.hostedRun(id)?.connection == .following)
+        try harness.fixture.append([text(1, "done"), outcome(2)], to: harness.frames)
+        #expect(await eventually { model.hostedRun(id)?.hasEnded == true })
+        #expect(model.hostedRuns.count == 1)
+    }
 }

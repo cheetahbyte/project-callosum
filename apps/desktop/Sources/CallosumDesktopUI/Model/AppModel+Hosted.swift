@@ -246,6 +246,15 @@ extension AppModel {
         }
     }
 
+    /// Stops following every hosted run, without stopping any: for when the
+    /// app terminates. `refreshHost` or `reconnectHostedRun` follows again.
+    public func detachHostedRuns() {
+        for id in Array(observers.keys) {
+            detach(id)
+            update(id) { $0.connection = .lost("Not following: the app stopped following this run.") }
+        }
+    }
+
     /// Stops following a run in this app, without stopping the run.
     func detach(_ id: String) {
         guard let observer = observers.removeValue(forKey: id) else { return }
@@ -256,7 +265,7 @@ extension AppModel {
     private static func mayReconnect(after failure: HostBridgeError) -> Bool {
         switch failure {
         case .disconnected, .exited, .timedOut: true
-        case .refused(let code, _): code == .unavailable || code == .shuttingDown
+        case .refused(let code, _): code == .disconnected || code == .unavailable || code == .shuttingDown
         case .launchFailed, .protocolViolation: false
         }
     }

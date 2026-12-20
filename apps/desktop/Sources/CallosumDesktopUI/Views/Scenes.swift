@@ -110,8 +110,9 @@ struct RootView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
             // Let the command record cancellation instead of orphaning it.
             // Only a local run, a child of this app, is stopped: hosted runs
-            // belong to their host and continue.
+            // belong to their host and continue; only following them ends.
             model.stopFollowUp()
+            model.detachHostedRuns()
         }
         .frame(minWidth: 760, minHeight: 520)
     }

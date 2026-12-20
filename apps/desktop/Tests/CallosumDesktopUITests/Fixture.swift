@@ -55,7 +55,7 @@ struct Fixture {
             if [ "$1" = host ] && [ "$2" = bridge ] && [ $# -eq 2 ]; then
               if [ -x '\#(root.path)/bridge' ]; then exec '\#(root.path)/bridge'; fi
               cat > /dev/null
-              echo '{"version":1,"type":"error","error":{"code":"unavailable","message":"No host serves this checkout."}}'
+              echo '{"version":1,"error":{"code":"unavailable","message":"No host serves this checkout."}}'
               exit 1
             fi
             """#, #"""
@@ -128,7 +128,8 @@ struct Fixture {
     /// - `frames-<checkout name>`: frames `observe` streams, one JSON frame
     ///   per line, appended to while it runs. Frames with a cursor at or below
     ///   the request's `after` are skipped. A `DROP` line ends that one stream
-    ///   without the run's end, once. The stream ends after an end frame.
+    ///   without the run's end, once; `DISCONNECT` does so with the bridge's
+    ///   `disconnected` error. The stream ends after an end frame.
     ///
     /// `cancel` appends a `cancelled` outcome to the checkout's frames. Every
     /// request is appended to `requests.ndjson`.
@@ -143,15 +144,15 @@ struct Fixture {
             case "$(field op)" in
             status)
               if [ -f "$root/host" ]; then
-                echo '{"version":1,"type":"status","host":{"instance_id":"i-1","pid":1,"durable":true,"workspace":"/w"}}'
+                echo '{"version":1,"host":{"instance_id":"i-1","pid":1,"durable":true,"workspace":"/w"}}'
               else
-                echo '{"version":1,"type":"error","error":{"code":"unavailable","message":"No host serves this checkout."}}'
+                echo '{"version":1,"error":{"code":"unavailable","message":"No host serves this checkout."}}'
                 exit 1
               fi ;;
             list)
               runs='[]'
               [ -f "$root/runs.json" ] && runs=$(cat "$root/runs.json")
-              printf '{"version":1,"type":"runs","runs":%s}\n' "$runs" ;;
+              printf '{"version":1,"runs":%s}\n' "$runs" ;;
             start)
               while [ -f "$root/start.hold" ] && [ -d "$root" ]; do sleep 0.02; done
               mode=ok
@@ -160,10 +161,10 @@ struct Fixture {
               ok)
                 conv=$(field conversation_id)
                 [ -n "$conv" ] || conv=conv-new
-                printf '{"version":1,"type":"started","run":{"run_id":"run-%s","conversation_id":"%s","cursor":0,"status":"active"},"duplicate":false}\n' "$name" "$conv" ;;
+                printf '{"version":1,"run":{"run_id":"run-%s","conversation_id":"%s","cursor":0,"status":"active"},"duplicate":false}\n' "$name" "$conv" ;;
               silent) exit 1 ;;
               *)
-                printf '{"version":1,"type":"error","error":{"code":"%s","message":"refused: %s"}}\n' "$mode" "$mode"
+                printf '{"version":1,"error":{"code":"%s","message":"refused: %s"}}\n' "$mode" "$mode"
                 exit 1 ;;
               esac ;;
             observe)
@@ -177,27 +178,29 @@ struct Fixture {
                 while [ "$n" -lt "$total" ]; do
                   n=$((n + 1))
                   line=$(sed -n "${n}p" "$frames")
-                  if [ "$line" = DROP ]; then
+                  if [ "$line" = DROP ] || [ "$line" = DISCONNECT ]; then
                     [ -f "$frames.dropped.$n" ] && continue
                     : > "$frames.dropped.$n"
-                    exit 0
+                    [ "$line" = DROP ] && exit 0
+                    echo '{"version":1,"error":{"code":"disconnected","message":"lost the host while observing"}}'
+                    exit 1
                   fi
                   c=$(printf '%s' "$line" | sed -n 's/^{"cursor":\([0-9]*\).*/\1/p')
                   [ -n "$c" ] && [ "$c" -le "$after" ] && continue
-                  printf '{"version":1,"type":"frame","frame":%s}\n' "$line"
+                  printf '{"version":1,"frame":%s}\n' "$line"
                   case "$line" in *'"kind":"outcome"'*|*'"status":"ended"'*) exit 0 ;; esac
                 done
                 sleep 0.02
               done ;;
             cancel)
               printf '%s\n' '{"cursor":99,"event":{"kind":"outcome","result":{"outcome":"cancelled"}}}' >> "$frames"
-              printf '{"version":1,"type":"cancelled","run":{"run_id":"%s","cursor":0,"status":"stopping"}}\n' "$(field run_id)" ;;
+              printf '{"version":1,"run":{"run_id":"%s","cursor":0,"status":"stopping"}}\n' "$(field run_id)" ;;
             steer)
               [ "$(cat "$root/steer.mode" 2>/dev/null)" = silent ] && exit 1
-              echo '{"version":1,"type":"steered","steering_id":"st-1"}' ;;
+              echo '{"version":1,"steering_id":"st-1"}' ;;
             *)
-              echo '{"version":1,"type":"error","error":{"code":"invalid_request","message":"unknown op"}}'
-              exit 2 ;;
+              echo '{"version":1,"error":{"code":"invalid_request","message":"unknown op"}}'
+              exit 1 ;;
             esac
             """#)
     }

@@ -35,7 +35,7 @@ private let runningSnapshot = #"{"run_id":"run-1","conversation_id":"conv-1","cu
         let fixture = try Fixture()
         defer { fixture.remove() }
         let tool = try bridge(fixture, #"""
-            echo '{"version":1,"type":"status","host":{"instance_id":"i-1","pid":42,"started_at":"2026-12-20T10:00:00Z","durable":true,"workspace":"/w","extra":{"a":1}},"later":true}'
+            echo '{"version":1,"host":{"instance_id":"i-1","pid":42,"started_at":"2026-12-20T10:00:00Z","durable":true,"workspace":"/w","extra":{"a":1}},"later":true}'
             """#)
         let host = try await HostBridge(executable: tool, checkout: fixture.checkout).status()
 
@@ -51,7 +51,7 @@ private let runningSnapshot = #"{"run_id":"run-1","conversation_id":"conv-1","cu
         let fixture = try Fixture()
         defer { fixture.remove() }
         let tool = try bridge(fixture, """
-            echo '{"version":1,"type":"started","run":\(runningSnapshot),"duplicate":true}'
+            echo '{"version":1,"run":\(runningSnapshot),"duplicate":true}'
             """)
         let started = try await HostBridge(executable: tool, checkout: fixture.checkout)
             .start(requestID: "req-1", prompt: "-v resume\nnext", conversationID: "conv-1")
@@ -69,19 +69,19 @@ private let runningSnapshot = #"{"run_id":"run-1","conversation_id":"conv-1","cu
         let fixture = try Fixture()
         defer { fixture.remove() }
         let tool = try bridge(fixture, """
-            echo '{"version":1,"type":"started","run":\(runningSnapshot)}'
+            echo '{"version":1,"run":\(runningSnapshot)}'
             """)
         let started = try await HostBridge(executable: tool, checkout: fixture.checkout).start(requestID: "req-1", prompt: "hi")
         #expect(!started.duplicate)
         #expect(try requests(fixture) == [["version": 1, "op": "start", "request_id": "req-1", "prompt": "hi"]])
     }
 
-    @Test(arguments: [("unavailable", Int32(1)), ("conversation_busy", 1), ("invalid_request", 2)])
+    @Test(arguments: [("unavailable", Int32(1)), ("conversation_busy", 1), ("invalid_request", 1), ("invalid_request", 2)])
     func aRefusalCarriesItsCodeAndMessage(code: String, status: Int32) async throws {
         let fixture = try Fixture()
         defer { fixture.remove() }
         let tool = try bridge(fixture, """
-            echo '{"version":1,"type":"error","error":{"code":"\(code)","message":"safe message"}}'
+            echo '{"version":1,"error":{"code":"\(code)","message":"safe message"}}'
             exit \(status)
             """)
         let error = await #expect(throws: HostBridgeError.self) {
@@ -104,6 +104,20 @@ private let runningSnapshot = #"{"run_id":"run-1","conversation_id":"conv-1","cu
         #expect(try requests(fixture).count == 1)
     }
 
+    @Test func anUncertainRefusalMayHaveStarted() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let tool = try bridge(fixture, #"""
+            echo '{"version":1,"error":{"code":"uncertain","message":"resend with the same request ID"}}'
+            exit 1
+            """#)
+        let error = await #expect(throws: HostBridgeError.self) {
+            try await HostBridge(executable: tool, checkout: fixture.checkout).start(requestID: "r", prompt: "p")
+        }
+        #expect(error == .refused(code: .uncertain, message: "resend with the same request ID"))
+        #expect(error?.mayHaveStarted == true)
+    }
+
     @Test func aStartThatTimesOutMayHaveStarted() async throws {
         let fixture = try Fixture()
         defer { fixture.remove() }
@@ -116,8 +130,9 @@ private let runningSnapshot = #"{"run_id":"run-1","conversation_id":"conv-1","cu
     }
 
     @Test(arguments: [
-        #"{"version":2,"type":"status","host":{"instance_id":"i","pid":1,"durable":true}}"#,
-        #"{"version":1,"type":"runs","runs":[]}"#,
+        #"{"version":2,"host":{"instance_id":"i","pid":1,"durable":true}}"#,
+        #"{"version":1,"runs":[]}"#,
+        #"{"version":1,"type":"runs","host":{"instance_id":"i","pid":1,"durable":true}}"#,
         "not json",
     ])
     func anUnexpectedReplyIsAProtocolViolation(reply: String) async throws {
@@ -136,9 +151,9 @@ private let runningSnapshot = #"{"run_id":"run-1","conversation_id":"conv-1","cu
         defer { fixture.remove() }
         let tool = try bridge(fixture, #"""
             case "$req" in
-              *'"op":"list"'*) echo '{"version":1,"type":"runs","runs":[{"run_id":"run-1","cursor":3,"status":"active"}]}' ;;
-              *'"op":"cancel"'*) echo '{"version":1,"type":"cancelled","run":{"run_id":"run-1","cursor":3,"status":"stopping"}}' ;;
-              *'"op":"steer"'*) echo '{"version":1,"type":"steered","steering_id":"st-1"}' ;;
+              *'"op":"list"'*) echo '{"version":1,"runs":[{"run_id":"run-1","cursor":3,"status":"active"}]}' ;;
+              *'"op":"cancel"'*) echo '{"version":1,"run":{"run_id":"run-1","cursor":3,"status":"stopping"}}' ;;
+              *'"op":"steer"'*) echo '{"version":1,"steering_id":"st-1"}' ;;
             esac
             """#)
         let host = HostBridge(executable: tool, checkout: fixture.checkout)
@@ -171,9 +186,9 @@ private let runningSnapshot = #"{"run_id":"run-1","conversation_id":"conv-1","cu
         let fixture = try Fixture()
         defer { fixture.remove() }
         let tool = try bridge(fixture, #"""
-            echo '{"version":1,"type":"frame","frame":{"cursor":2,"snapshot":{"run_id":"run-1","cursor":2,"status":"active","text":"He"}}}'
-            echo '{"version":1,"type":"frame","frame":{"cursor":3,"event":{"kind":"text","text":"llo"}}}'
-            echo '{"version":1,"type":"frame","frame":{"cursor":4,"event":{"kind":"outcome","result":{"outcome":"completed","elapsed_ms":5}}}}'
+            echo '{"version":1,"frame":{"cursor":2,"snapshot":{"run_id":"run-1","cursor":2,"status":"active","text":"He"}}}'
+            echo '{"version":1,"frame":{"cursor":3,"event":{"kind":"text","text":"llo"}}}'
+            echo '{"version":1,"frame":{"cursor":4,"event":{"kind":"outcome","result":{"outcome":"completed","elapsed_ms":5}}}}'
             """#)
         let events = await collect(try HostBridge(executable: tool, checkout: fixture.checkout).observe("run-1", after: 1))
 
@@ -191,7 +206,7 @@ private let runningSnapshot = #"{"run_id":"run-1","conversation_id":"conv-1","cu
         let fixture = try Fixture()
         defer { fixture.remove() }
         let tool = try bridge(fixture, #"""
-            echo '{"version":1,"type":"frame","frame":{"cursor":1,"event":{"kind":"text","text":"a"}}}'
+            echo '{"version":1,"frame":{"cursor":1,"event":{"kind":"text","text":"a"}}}'
             """#)
         let events = await collect(try HostBridge(executable: tool, checkout: fixture.checkout).observe("run-1"))
         #expect(events.last == .failed(.disconnected))
@@ -202,7 +217,7 @@ private let runningSnapshot = #"{"run_id":"run-1","conversation_id":"conv-1","cu
         let fixture = try Fixture()
         defer { fixture.remove() }
         let tool = try bridge(fixture, #"""
-            echo '{"version":1,"type":"error","error":{"code":"unknown_run","message":"no such run"}}'
+            echo '{"version":1,"error":{"code":"unknown_run","message":"no such run"}}'
             exit 1
             """#)
         let events = await collect(try HostBridge(executable: tool, checkout: fixture.checkout).observe("run-1"))
@@ -214,9 +229,9 @@ private let runningSnapshot = #"{"run_id":"run-1","conversation_id":"conv-1","cu
         defer { fixture.remove() }
         let gate = fixture.root.appendingPathComponent("gate").path
         let tool = try bridge(fixture, """
-            echo '{"version":1,"type":"frame","frame":{"cursor":1,"event":{"kind":"text","text":"a"}}}'
+            echo '{"version":1,"frame":{"cursor":1,"event":{"kind":"text","text":"a"}}}'
             while [ ! -f '\(gate)' ]; do sleep 0.02; done
-            echo '{"version":1,"type":"frame","frame":{"cursor":2,"event":{"kind":"outcome","result":{"outcome":"completed"}}}}'
+            echo '{"version":1,"frame":{"cursor":2,"event":{"kind":"outcome","result":{"outcome":"completed"}}}}'
             """)
         let observation = try HostBridge(executable: tool, checkout: fixture.checkout).observe("run-1")
         var received: [HostObserveEvent] = []

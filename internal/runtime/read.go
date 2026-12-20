@@ -67,6 +67,14 @@ var (
 	// ErrRequestReused refuses a request whose request ID was already
 	// accepted for other input. Nothing was recorded or sent.
 	ErrRequestReused = history.ErrRequestReused
+	// ErrRunNotActive and ErrRunFinishing refuse steering for a run that
+	// ended, was recovered, lost its process, or whose final reply was
+	// accepted. Nothing was recorded.
+	ErrRunNotActive = history.ErrNotActive
+	ErrRunFinishing = history.ErrFinishing
+	// ErrSteeringInvalid refuses steering whose message or request ID is
+	// invalid; it is also set with ErrRequestReused. Nothing was recorded.
+	ErrSteeringInvalid = history.ErrInvalid
 )
 
 // Workspace returns the canonical workspace path: absolute and free of

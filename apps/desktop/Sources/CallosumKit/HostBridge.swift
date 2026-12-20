@@ -2,8 +2,9 @@ import Foundation
 
 // The hosted-run transport: `callosum host bridge`, run in one checkout. Each
 // operation is one bridge process that reads one JSON request from stdin and
-// writes NDJSON envelopes to stdout. The bridge finds the host of the checkout
-// and never starts one. Its stderr is not interpreted.
+// writes NDJSON envelopes to stdout, told apart by their keys; it exits 0 on
+// success and 1 after an error envelope. The bridge finds the host of the
+// checkout and never starts one. Its stderr is not interpreted.
 //
 // The types below mirror `internal/hosted/wire`; unknown fields are ignored.
 
@@ -158,6 +159,13 @@ public struct HostErrorCode: RawRepresentable, Hashable, Sendable {
     public static let busy = Self(rawValue: "busy")
     /// The conversation has an active run: steer it instead.
     public static let conversationBusy = Self(rawValue: "conversation_busy")
+    /// The run takes no steering: it ended or is finishing.
+    public static let notSteerable = Self(rawValue: "not_steerable")
+    /// A start, steer or cancel may have reached the host; resend it with
+    /// the same request ID.
+    public static let uncertain = Self(rawValue: "uncertain")
+    /// The host stopped answering; observe again after the last cursor.
+    public static let disconnected = Self(rawValue: "disconnected")
     public static let shuttingDown = Self(rawValue: "shutting_down")
     public static let `internal` = Self(rawValue: "internal")
 }
@@ -196,7 +204,7 @@ public enum HostBridgeError: Error, Sendable, Equatable, LocalizedError {
     /// request ID is safe, because the host deduplicates it.
     public var mayHaveStarted: Bool {
         switch self {
-        case .refused(let code, _): code == .internal
+        case .refused(let code, _): code == .uncertain || code == .internal
         case .launchFailed: false
         case .timedOut, .exited, .protocolViolation, .disconnected: true
         }
@@ -421,6 +429,7 @@ public struct HostBridge: Sendable {
         if let error = header.error {
             throw HostBridgeError.refused(code: HostErrorCode(rawValue: error.code), message: error.message ?? "")
         }
+        // The bridge names no type; a type, if a later one sends it, must match.
         if let actual = header.type, actual != type {
             throw HostBridgeError.protocolViolation("type \(actual), expected \(type)")
         }

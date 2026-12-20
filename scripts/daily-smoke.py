@@ -491,8 +491,76 @@ def hosted_reconnect(repo):
         shutil.rmtree(home, ignore_errors=True)
 
 
+def hosted_bridge(repo):
+    first, second = "bridged first turn", "bridged second turn"
+
+    def turn(answer):
+        # A text answer completes the script, so each run gets its own.
+        def script():
+            yield  # receives the run's request
+            yield answer
+        server.reset(script())
+        next(server.script)
+
+    home = tempfile.mkdtemp(prefix="callosum-", dir="/tmp")
+    env = repo.env | repo.soma | {"CALLOSUM_HOME": home}
+    server, host = repo.server, None
+
+    def bridge(**request):
+        proc = subprocess.run([repo.binary, "host", "bridge"], cwd=repo.path, env=env,
+                              input=json.dumps({"version": 1, **request}), capture_output=True,
+                              encoding="utf-8", errors="replace", timeout=15)
+        lines = [json.loads(line) for line in proc.stdout.splitlines()]
+        require(all(line.get("version") == 1 for line in lines), f"bridge line without version 1: {proc.stdout}")
+        return proc.returncode, lines
+
+    def observed(run_id):
+        code, lines = bridge(op="observe", run_id=run_id)
+        require(code == 0 and lines and "snapshot" in lines[0]["frame"], f"observe exited {code}: {lines}")
+        text = lines[0]["frame"]["snapshot"].get("text", "")
+        text += "".join(l["frame"]["event"].get("text", "") for l in lines[1:] if l["frame"]["event"]["kind"] == "text")
+        return text, lines[-1]["frame"]
+
+    try:
+        code, lines = bridge(op="status")
+        require(code == 1 and lines[0]["error"]["code"] == "unavailable", f"status without a host: {code} {lines}")
+        host = Background(repo, ("host", "serve"), env)
+        host.await_line("host serving ")
+        code, lines = bridge(op="status")
+        require(code == 0 and lines[0]["host"]["durable"], f"status: {code} {lines}")
+        turn(first)
+        code, lines = bridge(op="start", request_id="bridge-1", prompt="Say the first turn.")
+        require(code == 0 and lines[0]["duplicate"] is False, f"start: {code} {lines}")
+        run = lines[0]["run"]
+        text, last = observed(run["run_id"])
+        require(text == first, f"first turn observed {text!r}: {last}")
+        code, lines = bridge(op="start", request_id="bridge-1", prompt="Say the first turn.")
+        require(code == 0 and lines[0]["duplicate"] is True and lines[0]["run"]["run_id"] == run["run_id"],
+                f"resent start was not a duplicate: {lines}")
+        code, lines = bridge(op="steer", run_id=run["run_id"], request_id="bridge-steer", message="too late")
+        require(code == 1 and lines[0]["error"]["code"] == "not_steerable", f"steering an ended run: {code} {lines}")
+        require(server.requests == 1 and server.script is None, f"Soma saw {server.requests} request(s), want 1")
+        turn(second)
+        code, lines = bridge(op="start", request_id="bridge-2", prompt="Say the second turn.",
+                             conversation_id=run["conversation_id"])
+        require(code == 0 and lines[0]["run"]["conversation_id"] == run["conversation_id"], f"continuation: {lines}")
+        text, last = observed(lines[0]["run"]["run_id"])
+        require(text == second, f"second turn observed {text!r}: {last}")
+        code, lines = bridge(op="list")
+        require(code == 0 and lines[0]["runs"] == [], f"list after both runs ended: {lines}")
+        require(server.requests == 1 and server.script is None, f"Soma saw {server.requests} request(s), want 1")
+        _, stderr, code = host.finish(signal.SIGTERM)
+        require(code == 0 and "host stopped" in stderr, f"host exited {code}: {stderr}")
+        if server.issue is not None:
+            raise server.issue
+    finally:
+        if host is not None and host.proc.poll() is None:
+            host.finish(signal.SIGKILL)
+        shutil.rmtree(home, ignore_errors=True)
+
+
 CASES = (workspace_search, edit_test_retest, cross_process_resume, removed_grant_flags,
-         default_toolset, outside_path_rejected, ask_during_run, hosted_reconnect)
+         default_toolset, outside_path_rejected, ask_during_run, hosted_reconnect, hosted_bridge)
 
 
 def main():

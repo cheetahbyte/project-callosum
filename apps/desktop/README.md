@@ -50,12 +50,12 @@ New Conversation (Cmd-N, or the button in Conversations, also when the checkout 
 
 When `callosum host serve` runs in the selected checkout, the toolbar shows **Hosted** and a confirmed message runs in that host instead of as a child of the app; otherwise it shows **Local** and everything above applies. The confirmation says which. Click the label to check again; selecting a checkout or Refresh also checks. The app never starts a host.
 
-The app talks to the host only through `callosum host bridge`: one JSON request on stdin, NDJSON on stdout, one process per operation, run in the checkout. It never interprets the bridge's stderr.
+The app talks to the host only through `callosum host bridge`: one JSON request on stdin, NDJSON on stdout, one process per operation, run in the checkout. It never interprets the bridge's stderr. Quitting ends the bridge processes that follow runs; ending a bridge never cancels a run.
 
 - **Lifetime.** A hosted run belongs to the host. Closing the window, switching checkouts or quitting the app stops only the app's following; the run continues. Runs in several checkouts proceed at once. When you select a checkout, the app lists its host's active runs and follows them again from where it left off.
-- **Following.** The answer streams by cursor. After a broken stream the app follows again from the last cursor, up to five times in a row; then it shows **Not following** with Reconnect.
+- **Following.** The answer streams by cursor. After a broken stream or the bridge's `disconnected` the app follows again from the last cursor, up to five times in a row; then it shows **Not following** with Reconnect.
 - **Stop and steer.** Stop asks the host to cancel the run; the outcome arrives as the run's end. While the conversation's run is active, the composer's send button steers it (no second confirmation: steering starts nothing).
-- **Uncertain sends.** If the bridge does not confirm a start or steering message (it timed out or exited without a reply), the app shows it as unconfirmed and does not resend it. **Send Again** resends it with the same request ID, so the host never runs it twice.
+- **Uncertain sends.** If the bridge does not confirm a start or steering message (it reports `uncertain`, times out or exits without a reply), the app shows it as unconfirmed and does not resend it. **Send Again** resends it with the same request ID, so the host never runs it twice.
 - **Refusals.** A refused start returns the text to its composer. `conversation_busy` means the conversation has an active run: the app finds it, and the composer steers it. If the host has gone, the next message runs locally, after a new confirmation; nothing falls back on its own.
 
 ## Privacy
@@ -65,6 +65,8 @@ The app stores only the chosen project directories and the binary paths. It logs
 ## End-to-end check
 
 `python3 scripts/desktop-e2e.py CALLOSUM CALLOSUM_REVIEW` (from the repository root, with built binaries) saves a real conversation in a temporary Git worktree through a loopback provider, then runs the `EndToEndTests` suite, which drives the app model headlessly: checkouts, conversation, review, changed file to run and back to the conversation with its draft, a confirmed follow-up, and a new conversation started in the empty main checkout. Plain `swift test` skips that suite. No window opens.
+
+`python3 scripts/desktop-hosted-e2e.py CALLOSUM` serves a real durable host in a temporary checkout with a loopback provider whose requests wait for the test, then runs the `HostedEndToEndTests` suite: a hosted start, stopping to follow as on quit, a resent start reported as a duplicate, a new session that finds and follows the run, a continued conversation, and an explicit stop. It checks that the provider saw exactly one request per run.
 
 ## Known limits
 
