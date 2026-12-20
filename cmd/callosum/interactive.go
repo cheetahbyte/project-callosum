@@ -34,7 +34,7 @@ func start(args []string, in, out, errOut *os.File) int {
 	err := flags.Parse(args)
 	terminals := terminal.IsTerminal(int(in.Fd())) && terminal.IsTerminal(int(out.Fd()))
 	if err != nil || flags.NArg() > 0 || !*interactive && !terminals {
-		return run(args, out, errOut)
+		return run(args, safeOutput(out), safeOutput(errOut))
 	}
 	set := map[string]bool{}
 	flags.Visit(func(f *flag.Flag) { set[f.Name] = true })
@@ -49,6 +49,15 @@ func start(args []string, in, out, errOut *os.File) int {
 		return 2
 	}
 	return session(budget, *resume, in, out, errOut)
+}
+
+// safeOutput is f as the command writes to it: text written to a terminal
+// cannot control it, while a pipe or a file gets the text unchanged.
+func safeOutput(f *os.File) io.Writer {
+	if terminal.IsTerminal(int(f.Fd())) {
+		return terminal.VisibleWriter(f)
+	}
+	return f
 }
 
 // session runs the interactive session. Its turns, inspections and

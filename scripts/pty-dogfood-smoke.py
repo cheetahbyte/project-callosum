@@ -46,8 +46,9 @@ PARTIAL = "This partial answer must survive."
 CHECK = b'read -r answer < answer.txt && [ "$answer" = fixed ]\n'
 PROMPT = rb"(?:new|[\w-]{6}) > \r"
 RUN = rb"([\w-]+)\r\n"
-# Finished tool lines are permanent (unlike the editable status redraw).
-TOOL_LINE = rb"(?:^|\r\n|\x1b\[J)(tool %s [^\r\n]+)\r\n"
+# Finished tool lines are permanent (unlike the editable status redraw) and
+# start with a "· " marker that sets them apart from answer text.
+TOOL_LINE = rb"(?:^|\r\n|\x1b\[J)\xc2\xb7 (tool %s [^\r\n]+)\r\n"
 
 
 def require(ok, message):
@@ -382,9 +383,9 @@ def workflow(binary, workspace, fixture, env):
             term.expect(PROMPT)
             fixture.check(4)
             require((workspace / "answer.txt").read_bytes() == b"fixed\n", "repair did not persist")
-            print("PASS edit/retest: failing check, revision-checked edit, passing check")
-            if before == after:
-                print(f"WARN terminal progress: exit 1 and exit 0 both display {before.decode()!r}")
+            require((before, after) == (b"tool shell exit 1", b"tool shell exit 0"),
+                    f"tool lines do not show the check's exit status: {before!r}, {after!r}")
+            print("PASS edit/retest: failing check (exit 1), revision-checked edit, passing check (exit 0)")
 
             term.send(PRIMARY + "\r")
             term.expect(rb"Waiting on the fixture\.\r\nworking ")

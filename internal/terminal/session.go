@@ -45,8 +45,10 @@ type Session struct {
 	// Editor makes the session edit its input itself: In sends the keys
 	// of a terminal (Input, which the session switches to raw mode) and
 	// Err is a terminal. Input is read and edited while runs work.
-	Editor      bool
-	OutTerminal bool       // in editor mode, Out is the same terminal as Err
+	Editor bool
+	// OutTerminal means Out is a terminal: its text is shown as Visible
+	// shows it. In editor mode, Out is then the same terminal as Err.
+	OutTerminal bool
 	Width       func() int // the terminal's width in cells; nil means 80
 
 	screen       *screen
@@ -70,7 +72,7 @@ func (s *Session) Run(ctx context.Context) error {
 	}
 	s.scope = scope
 	styled := s.Styled || s.Editor
-	s.screen = &screen{out: s.Out, err: s.Err, styled: styled, color: styled && s.Color, live: s.Editor, outLive: s.Editor && s.OutTerminal, width: s.Width}
+	s.screen = &screen{out: s.Out, err: s.Err, styled: styled, outTerm: s.OutTerminal, color: styled && s.Color, live: s.Editor, outLive: s.Editor && s.OutTerminal, width: s.Width}
 	defer s.screen.end()
 	if s.Editor {
 		s.Input.Raw()
@@ -317,19 +319,21 @@ type progress struct {
 	run      string // the run's ID, once reported
 }
 
-func (p progress) String() string {
+// parts are the parts of the status: the state with the elapsed time,
+// then the current tool or request, if any.
+func (p progress) parts() []string {
 	state := "working"
 	if p.stopping {
 		state = "stopping"
 	}
-	text := fmt.Sprintf("%s %s", state, time.Since(p.start).Truncate(time.Second))
-	if p.tool != "" {
-		return text + " · tool " + p.tool
+	parts := []string{fmt.Sprintf("%s %s", state, time.Since(p.start).Truncate(time.Second))}
+	switch {
+	case p.tool != "":
+		parts = append(parts, "tool "+p.tool)
+	case p.request > 0:
+		parts = append(parts, fmt.Sprintf("request %d", p.request))
 	}
-	if p.request > 0 {
-		return text + fmt.Sprintf(" · request %d", p.request)
-	}
-	return text
+	return parts
 }
 
 // work is a turn being sent.
@@ -376,7 +380,7 @@ func (s *Session) follow(ctx context.Context, w *work) {
 		defer ticker.Stop()
 		tick = ticker.C
 	}
-	s.screen.showStatus(w.p.String())
+	s.screen.showStatus(w.p.parts()...)
 	stopped := ctx.Done()
 	for {
 		select {
@@ -399,7 +403,7 @@ func (s *Session) follow(ctx context.Context, w *work) {
 			w.cancel()
 		case <-tick:
 		}
-		s.screen.showStatus(w.p.String())
+		s.screen.showStatus(w.p.parts()...)
 	}
 }
 
@@ -427,10 +431,27 @@ func (s *Session) render(e Event, p *progress) {
 			if e.Outcome != "" {
 				p.tool = ""
 				s.screen.breakAnswer()
-				s.screen.line(fmt.Sprintf("tool %s %s", e.Tool, e.Outcome), true)
+				// Marked apart from answer text also without color; an
+				// operation that needs attention is not dimmed.
+				ended, fine := toolEnd(e)
+				s.screen.line(fmt.Sprintf("· tool %s %s", e.Tool, ended), fine)
 			}
 		}
 	}
+}
+
+// toolEnd words how a finished tool operation ended and reports whether
+// it went as expected. A shell command that reported how it ended is
+// described by that, not by the tool's outcome: a failing check exits 1
+// and a passing one 0, though both are "ok"; a timeout is an "error".
+func toolEnd(e Event) (string, bool) {
+	switch {
+	case e.ShellStatus == "exited" && e.ExitCode != nil:
+		return fmt.Sprintf("exit %d", *e.ExitCode), e.Outcome == "ok" && *e.ExitCode == 0
+	case e.ShellStatus != "":
+		return strings.ReplaceAll(e.ShellStatus, "_", " "), false
+	}
+	return e.Outcome, e.Outcome == "ok"
 }
 
 func (s *Session) finish(r Result, err error) {
@@ -442,7 +463,8 @@ func (s *Session) finish(r Result, err error) {
 	if r.Conversation != "" {
 		s.conversation = r.Conversation
 	}
-	s.screen.line(summary(r), true)
+	// A run that did not complete is not dimmed: it needs attention.
+	s.screen.line(summary(r), r.Outcome == "completed")
 }
 
 // summary is the line that reports how a run ended.
