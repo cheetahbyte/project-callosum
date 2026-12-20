@@ -1,0 +1,16 @@
+# Engineering guide
+
+These are development decisions, not a list of installed dependencies.
+
+- Use one Go module for the backend, embeddable runtime and terminal. Start at `cmd/callosum`; add packages under `internal/` by function as needed. Defer UI frameworks and create app directories only when used.
+- Prefer the Go standard library, including `net/http`, `encoding/json`, `log/slog`, `context` and `testing`. Choose established libraries over rebuilding infrastructure.
+- Use explicit SQL and sqlc. Evaluate `modernc.org/sqlite` for FTS5, startup, binary size and representative workloads before settling on the driver.
+- Start Code Mode evaluation with Starlark and compare JavaScript on real model tasks before a permanent choice. Interpreter selection does not replace isolation.
+- Use OpenAPI for HTTP and explicit typed schemas for WebSocket messages. Generate client types and validators from authoritative contracts. Commit generated code where needed for ordinary builds.
+- TOML configuration precedence, highest first: CLI arguments, environment, project file, user file, defaults. Project files cannot elevate authority or override security restrictions.
+
+## Verification
+
+Keep ordinary builds and deterministic tests independent of Docker, JavaScript tooling, generators and external databases. Combine focused unit tests with real SQLite, temporary directories, controlled model responses, interface contracts and crash recovery tests. Run real-model evaluations separately.
+
+Establish baselines before setting budgets: cold startup, idle CPU, memory, binary size, local tool overhead, long-history loading, request preparation and streaming overhead.

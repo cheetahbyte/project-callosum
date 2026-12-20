@@ -1,0 +1,6 @@
+# Project Callosum
+
+- Before changing behavior, check the relevant section of [README.md](README.md) and its linked decisions. Use [GLOSSARY.md](GLOSSARY.md) when naming domain concepts.
+- For tooling, dependencies, configuration or benchmarks, see [the engineering guide](docs/engineering.md). For model-dependent experiments, see [experiments](experiments/README.md).
+- For a new run path, test what a user can observe during progress, failure and recovery. Correlate effects with the run without logging secrets or defeating ephemeral mode.
+- Test observable behavior. Keep live-model evaluations separate. Once the Go module and command exist, verify changes with `go build ./cmd/callosum`, `go test ./...`, `go test -race ./...` and `go vet ./...`. Report any checks not run.
