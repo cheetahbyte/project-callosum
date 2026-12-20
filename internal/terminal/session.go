@@ -35,6 +35,7 @@ type Session struct {
 	Out, Err   io.Writer       // answer text; everything else
 	Interrupts <-chan struct{} // one value per Ctrl-C
 	Budget     Budget          // limits for ordinary turns, not questions or steering
+	Choice     Choice          // the model and effort chosen for the session; /model and /effort change it
 	Workspace  string          // the starting workspace; empty means the current directory
 	Resume     string          // a saved conversation to show and continue
 	Input      *Terminal       // the input terminal, or nil for plain line input
@@ -52,6 +53,7 @@ type Session struct {
 	conversation string
 	reader       *lineReader
 	edit         editState
+	chosen       chosen // what /model and /skill arranged for the next turn
 }
 
 // Run reads prompts until EOF or /quit and returns nil. Cancelling ctx
@@ -219,7 +221,7 @@ func (s *Session) command(ctx context.Context, text string) bool {
 	case name == "/quit" && len(args) == 0:
 		return true
 	case name == "/help" && len(args) == 0:
-		s.screen.line(help, false)
+		s.screen.line(help+settingsHelp, false)
 	case name == "/new" && len(args) == 0:
 		s.conversation = ""
 		s.screen.line("new conversation; the next prompt starts it", true)
@@ -244,6 +246,7 @@ func (s *Session) command(ctx context.Context, text string) bool {
 		s.switchTo(name, strings.TrimSpace(text[len(name):]), text)
 	case name == "/pwd" && len(args) == 0:
 		s.screen.line(s.where(), false)
+	case s.settingsCommand(ctx, name, args, text):
 	default:
 		s.screen.line(fmt.Sprintf("unknown command %s; nothing was sent (/help lists commands)", text), false)
 	}
@@ -315,7 +318,7 @@ type sent struct {
 func (s *Session) start(ctx context.Context, prompt string) *work {
 	run, cancel := context.WithCancel(ctx)
 	w := &work{prompt: prompt, cancel: cancel, events: make(chan Event), done: make(chan sent, 1), p: progress{start: time.Now()}}
-	turn := Turn{Prompt: prompt, Conversation: s.conversation, Budget: s.Budget, Workspace: s.scope.Dir()}
+	turn := s.choose(Turn{Prompt: prompt, Conversation: s.conversation, Budget: s.Budget, Workspace: s.scope.Dir()})
 	go func() {
 		res, err := s.Transport.Send(run, turn, func(e Event) { w.events <- e })
 		w.done <- sent{res, err}

@@ -40,6 +40,13 @@ type Turn struct {
 	Budget       Budget // ignored with FollowUpRun: a follow-up takes no limits
 	FollowUpRun  string // require this live run; never continue its conversation
 	Workspace    string // the directory the turn runs in
+	// Model and Effort are the session's choice for the turn, or empty for
+	// the configured ones. HandoffOf starts a new conversation from a
+	// handoff record of that one instead of continuing Conversation.
+	// Skill is activated for this turn only.
+	Model, Effort string
+	HandoffOf     string
+	Skill         string
 }
 
 // EventKind classifies an Event.

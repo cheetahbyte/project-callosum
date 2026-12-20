@@ -44,6 +44,10 @@ func notice(errOut io.Writer, e runtime.Event) {
 		} else {
 			_, _ = fmt.Fprintf(&b, "project_guidance=skipped path=%s reason=%s\n", g.Path, g.Skipped)
 		}
+	case runtime.EventSettings:
+		_, _ = fmt.Fprintln(&b, settingsLine(*e.Settings))
+	case runtime.EventSkill:
+		_, _ = fmt.Fprintln(&b, skillLine(*e.Skill))
 	case runtime.EventRecovered:
 		reportRecovery(&b, *e.Recovery)
 	case runtime.EventRecoveryFailed:
@@ -90,6 +94,9 @@ func accepted(b *strings.Builder, a runtime.Accepted) {
 	_, _ = fmt.Fprintf(b, "conversation=%s run=%s\n", a.ConversationID, a.RunID)
 	if a.HandoffOf != "" {
 		_, _ = fmt.Fprintf(b, "handoff_of=%s record_bytes=%d\n", a.HandoffOf, a.RecordBytes)
+	}
+	if a.SwitchedFrom != "" {
+		_, _ = fmt.Fprintf(b, "model_switch from=%q\n", a.SwitchedFrom)
 	}
 	if a.SideOf != "" {
 		_, _ = fmt.Fprintf(b, "side_of=%s side_kind=%s\n", a.SideOf, a.SideKind)
@@ -152,7 +159,7 @@ func refusal(r *runtime.RefusalError) (msg string, code int) {
 		msg = handoffRefusal(r)
 	case runtime.RefusedFollowUpOptions:
 		msg = fmt.Sprintf("conversation %s is working in run %s, so this message is a follow-up, which is text-only and retains nothing: "+
-			"drop the limit and --retain-context flags, or change the work with: callosum steer %s \"message\"", r.Conversation, r.RunID, r.RunID)
+			"drop the limit, --retain-context and --skill flags, or change the work with: callosum steer %s \"message\"", r.Conversation, r.RunID, r.RunID)
 	case runtime.RefusedFollowUp:
 		msg = fmt.Sprintf("cannot follow up during run %s: %v", r.RunID, r.Err)
 	case runtime.RefusedAsk:
@@ -167,6 +174,9 @@ func refusal(r *runtime.RefusalError) (msg string, code int) {
 		if r.GuidanceBytes > 0 {
 			what += fmt.Sprintf(" (the context includes %d bytes of project guidance from %s)", r.GuidanceBytes, runtime.GuidanceFile)
 		}
+		if r.SkillBytes > 0 {
+			what += fmt.Sprintf(" (the context includes %d bytes of skills)", r.SkillBytes)
+		}
 		msg = fmt.Sprintf("%s: %s, or raise --max-context-bytes (at most %d)", what, r.Limit.Error(), inference.MaxContextBytes)
 		if r.Conversation != "" {
 			msg += fmt.Sprintf("; see what each turn takes with: callosum resume --context %s; or carry its prompts, tool record and latest answer into a new conversation with: "+
@@ -175,8 +185,9 @@ func refusal(r *runtime.RefusalError) (msg string, code int) {
 	case runtime.RefusedRecord:
 		msg = fmt.Sprintf("cannot rebuild conversation %s: %s", r.Conversation, r.Detail)
 	default:
-		msg = r.Error()
-		return msg, code
+		if msg = choiceRefusal(r); msg == "" {
+			return r.Error(), code
+		}
 	}
 	return msg + "; nothing was sent", code
 }
@@ -192,6 +203,9 @@ func handoffRefusal(r *runtime.RefusalError) string {
 		if r.GuidanceBytes > 0 {
 			what += ", with project guidance,"
 			guidance = fmt.Sprintf(", project guidance %d", r.GuidanceBytes)
+		}
+		if r.SkillBytes > 0 {
+			guidance += fmt.Sprintf(", skills %d", r.SkillBytes)
 		}
 		return fmt.Sprintf("cannot hand off conversation %s: %s would be %d bytes, over the context limit of %d bytes "+
 			"(earlier prompts and steering %d, earlier context %d, tool record %d, latest answer %d, Callosum labels %d, new prompt %d%s); "+

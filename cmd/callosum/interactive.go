@@ -28,6 +28,8 @@ func start(args []string, in, out, errOut *os.File) int {
 	timeout := flags.Duration("timeout", 0, "")
 	maxRequests := flags.Int("max-requests", 0, "")
 	maxCalls := flags.Int("max-calls", 0, "")
+	model := flags.String("model", "", "")
+	effort := flags.String("effort", "", "")
 	// Any other flag, or a positional argument, leaves the command line to
 	// run: it prints help, runs the command, or reports a usage error, also
 	// for --interactive or --resume, which it does not take.
@@ -44,25 +46,26 @@ func start(args []string, in, out, errOut *os.File) int {
 	badLimit := set["timeout"] && *timeout <= 0 ||
 		set["max-requests"] && (*maxRequests < 1 || *maxRequests > runtime.MaxRequests) ||
 		set["max-calls"] && (*maxCalls < 1 || *maxCalls > runtime.MaxCalls)
-	if badLimit || set["resume"] && strings.TrimSpace(*resume) == "" {
+	chosen := terminal.Choice{Model: *model, Effort: *effort}
+	blank := set["resume"] && strings.TrimSpace(*resume) == "" || set["model"] && strings.TrimSpace(*model) == "" || set["effort"] && strings.TrimSpace(*effort) == ""
+	if badLimit || blank {
 		_, _ = fmt.Fprintln(errOut, usage)
 		return 2
 	}
-	return session(budget, *resume, in, out, errOut)
+	return session(budget, chosen, *resume, in, out, errOut)
 }
 
 // session runs the interactive session. Its turns, inspections and
 // steering are performed by the runtime in this process.
-func session(budget terminal.Budget, resume string, in, out, errOut *os.File) int {
+func session(budget terminal.Budget, chosen terminal.Choice, resume string, in, out, errOut *os.File) int {
 	workspace, err := os.Getwd()
 	if err != nil {
 		_, _ = fmt.Fprintln(errOut, "callosum: cannot resolve workspace")
 		return 1
 	}
-	// A missing Soma setting is reported by the turn that needs it:
+	// A missing or refused setting is reported by the turn that needs it:
 	// inspection and steering contact no model.
-	model, missing := modelConfig()
-	transport := &inProcess{dataDir: dataDir(), model: model, missing: missing}
+	transport := &inProcess{dataDir: dataDir(), home: userHome(), env: environment}
 
 	input := terminal.OpenTerminal(int(in.Fd()))
 	defer input.Restore()
@@ -97,6 +100,7 @@ func session(budget terminal.Budget, resume string, in, out, errOut *os.File) in
 		Err:        errOut,
 		Interrupts: interrupts,
 		Budget:     budget,
+		Choice:     chosen,
 		Workspace:  workspace,
 		Resume:     resume,
 		Input:      input,

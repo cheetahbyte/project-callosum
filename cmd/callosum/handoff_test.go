@@ -506,7 +506,7 @@ func TestHandoffRefusals(t *testing.T) {
 		}},
 		{"unknown", l.dir, l.env, []string{"handoff", "abcdef12", handoffPrompt}, 1, []string{"no conversation with that ID", "nothing was sent"}},
 		{"other workspace", other, l.env, []string{"handoff", l.conv, handoffPrompt}, 1, []string{"no conversation with that ID", "nothing was sent"}},
-		{"other model", l.dir, append(slices.Clone(l.env), "SOMA_MODEL=other-model"), []string{"handoff", l.conv, handoffPrompt}, 1,
+		{"other upstream", l.dir, append(slices.Clone(l.env), "SOMA_UPSTREAM=other-upstream"), []string{"handoff", l.conv, handoffPrompt}, 1,
 			[]string{"different endpoint, upstream or model", "nothing was sent"}},
 		{"ephemeral", l.dir, l.env, []string{"--ephemeral", "handoff", l.conv, handoffPrompt}, 1, []string{"--ephemeral saves nothing", "nothing was sent"}},
 		{"no prompt", l.dir, l.env, []string{"handoff", l.conv}, 2, []string{"Usage:"}},
