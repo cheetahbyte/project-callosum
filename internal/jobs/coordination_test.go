@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cheetahbyte/project-callosum/internal/history"
 	"github.com/cheetahbyte/project-callosum/internal/jobs"
 )
 
@@ -81,7 +80,7 @@ func TestJobsInTwoWorkspacesStayApart(t *testing.T) {
 		t.Fatalf("Locate from another workspace = %+v, %v", found, err)
 	}
 	// ...which a client that does not own it does not.
-	if _, err := other.Locate(t.Context(), second, a.ID); !errors.Is(err, history.ErrJobNotFound) {
+	if _, err := other.Locate(t.Context(), second, a.ID); !errors.Is(err, jobs.ErrNotFound) {
 		t.Fatalf("Locate by a client that owns nothing: %v", err)
 	}
 	if own, err := owner.Locate(t.Context(), second, b.ID); err != nil || own.Workspace != second {
@@ -95,7 +94,7 @@ func TestJobsInTwoWorkspacesStayApart(t *testing.T) {
 		t.Fatalf("stopping the first job touched the second: %+v", j)
 	}
 	// Settled, the first job belongs to its workspace only.
-	if _, err := owner.Locate(t.Context(), second, a.ID); !errors.Is(err, history.ErrJobNotFound) {
+	if _, err := owner.Locate(t.Context(), second, a.ID); !errors.Is(err, jobs.ErrNotFound) {
 		t.Fatalf("Locate of a settled job of another workspace: %v", err)
 	}
 	f.release(gate)

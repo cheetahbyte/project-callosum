@@ -374,7 +374,7 @@ func TestExitStatusAndBothStreamsAreRecorded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.Status(t.Context(), elsewhere, h.ID); !errors.Is(err, history.ErrJobNotFound) {
+	if _, err := m.Status(t.Context(), elsewhere, h.ID); !errors.Is(err, jobs.ErrNotFound) {
 		t.Fatalf("Status from another workspace: %v", err)
 	}
 	if list, err := m.List(t.Context(), elsewhere); err != nil || len(list) != 0 {

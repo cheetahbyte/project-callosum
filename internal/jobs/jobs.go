@@ -141,6 +141,10 @@ var (
 	ErrOwnerLost = errors.New("the job has no owner")
 	// ErrActive means the job is not settled and still has an owner.
 	ErrActive = errors.New("the job is still owned; stop it first")
+	// ErrNotFound means the workspace has no job with that ID or prefix.
+	ErrNotFound = history.ErrJobNotFound
+	// ErrAmbiguous means the prefix names more than one job.
+	ErrAmbiguous = history.ErrJobAmbiguous
 	// ErrClosed means the Manager was closed.
 	ErrClosed = errors.New("the job manager is closed")
 )
@@ -652,7 +656,7 @@ func (m *Manager) Owned() []Job {
 // RemoveOutput.
 func (m *Manager) Locate(ctx context.Context, workspace, id string) (Job, error) {
 	j, err := m.Status(ctx, workspace, id)
-	if !errors.Is(err, history.ErrJobNotFound) || len(id) < minPrefix {
+	if !errors.Is(err, ErrNotFound) || len(id) < minPrefix {
 		return j, err
 	}
 	var found []Job
@@ -668,7 +672,7 @@ func (m *Manager) Locate(ctx context.Context, workspace, id string) (Job, error)
 		// The record, not the owner's copy: one view for every client.
 		return m.Status(ctx, found[0].Workspace, found[0].ID)
 	}
-	return Job{}, fmt.Errorf("jobs: %w", history.ErrJobAmbiguous)
+	return Job{}, fmt.Errorf("jobs: %w", ErrAmbiguous)
 }
 
 // OutputInfo describes what Output wrote. Offsets count the bytes the

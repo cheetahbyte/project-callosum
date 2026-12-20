@@ -32,7 +32,7 @@ func TestMain(m *testing.M) {
 // jobManager opens the job manager of dataDir and closes it at cleanup.
 func jobManager(t *testing.T, dataDir string) *jobs.Manager {
 	t.Helper()
-	m, err := jobs.Open(t.Context(), dataDir)
+	m, err := runtime.OpenJobs(t.Context(), dataDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,4 +134,17 @@ func TestJobIsRefusedWhileAnAgentRunWorks(t *testing.T) {
 		t.Fatal(err)
 	}
 	<-h.Done()
+}
+
+// A job host names its data directory explicitly, as a durable run does.
+func TestOpenJobsNeedsAnAbsoluteDataDirectory(t *testing.T) {
+	if _, err := runtime.OpenJobs(t.Context(), ""); !errors.Is(err, runtime.ErrNoDataDir) {
+		t.Errorf("no data directory: %v", err)
+	}
+	if _, err := runtime.OpenJobs(t.Context(), "relative/data"); !errors.Is(err, runtime.ErrDataDirRelative) {
+		t.Errorf("relative data directory: %v", err)
+	}
+	if _, err := os.Stat("relative"); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a refused data directory was created: %v", err)
+	}
 }

@@ -3,9 +3,25 @@ package runtime
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 
 	"github.com/cheetahbyte/project-callosum/internal/history"
+	"github.com/cheetahbyte/project-callosum/internal/jobs"
 )
+
+// OpenJobs opens the manager of background jobs of the data directory
+// dataDir, for a client that hosts jobs: it owns the jobs it starts until
+// they are settled and must be closed. A job is a writer of its workspace
+// as an agent run is: see JobBusyError.
+func OpenJobs(ctx context.Context, dataDir string) (*jobs.Manager, error) {
+	switch {
+	case dataDir == "":
+		return nil, ErrNoDataDir
+	case !filepath.IsAbs(dataDir):
+		return nil, ErrDataDirRelative
+	}
+	return jobs.Open(ctx, dataDir)
+}
 
 // JobBusyError is ErrWorkspaceBusy for a workspace held by the background
 // job JobID (see package jobs) rather than by an agent run. Nothing was
