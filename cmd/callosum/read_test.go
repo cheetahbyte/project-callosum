@@ -78,3 +78,58 @@ func TestReadPrintsJSONViews(t *testing.T) {
 		}
 	}
 }
+
+// read assistants and read assistant NAME print the saved assistants as
+// JSON without Soma settings, and refuse an unknown name or wrong
+// arguments with nothing on stdout.
+func TestReadPrintsAssistantViews(t *testing.T) {
+	dir, home := workspace(t)
+	env := []string{"CALLOSUM_HOME=" + home}
+	if out, diag, code := runChild(t, dir, env, "read", "assistants"); code != 0 || out != `{"version":1,"assistants":[]}`+"\n" || diag != "" {
+		t.Fatalf("empty: status %d stdout %q stderr %q", code, out, diag)
+	}
+	for _, args := range [][]string{
+		{"assistant", "create", "tester"},
+		{"assistant", "assign", "tester", "run the checks"},
+		{"assistant", "remember", "tester", "likes short reports"},
+	} {
+		if _, diag, code := runChild(t, dir, env, args...); code != 0 {
+			t.Fatalf("%v: status %d stderr %q", args, code, diag)
+		}
+	}
+	type item struct{ ID, Name string }
+	var list struct {
+		Version    int
+		Assistants []item
+	}
+	out, _, code := runChild(t, dir, env, "read", "assistants")
+	if err := json.Unmarshal([]byte(out), &list); code != 0 || err != nil || list.Version != 1 || len(list.Assistants) != 1 || list.Assistants[0].Name != "tester" {
+		t.Fatalf("list: status %d stdout %q: %v", code, out, err)
+	}
+	var detail struct {
+		Version          int
+		Assistant        item
+		Memory           []struct{ Text string }
+		Responsibilities []struct {
+			ID, Workspace, Objective string
+			Ended                    *string
+			Work                     []struct{ Outcome string }
+		}
+	}
+	out, diag, code := runChild(t, dir, env, "read", "assistant", "tester")
+	if err := json.Unmarshal([]byte(out), &detail); code != 0 || err != nil || diag != "" {
+		t.Fatalf("detail: status %d stdout %q stderr %q: %v", code, out, diag, err)
+	}
+	if detail.Assistant.ID != list.Assistants[0].ID || len(detail.Memory) != 1 || detail.Memory[0].Text != "likes short reports" ||
+		len(detail.Responsibilities) != 1 || detail.Responsibilities[0].Objective != "run the checks" || detail.Responsibilities[0].Ended != nil || len(detail.Responsibilities[0].Work) != 0 {
+		t.Errorf("detail = %+v", detail)
+	}
+	if out, diag, code := runChild(t, dir, env, "read", "assistant", "nobody"); code != 1 || out != "" || diag == "" {
+		t.Errorf("unknown assistant: status %d stdout %q stderr %q", code, out, diag)
+	}
+	for _, args := range [][]string{{"read", "assistant"}, {"read", "assistants", "x"}} {
+		if out, _, code := runChild(t, dir, env, args...); code != 2 || out != "" {
+			t.Errorf("%v: status %d stdout %q, want usage error", args, code, out)
+		}
+	}
+}
