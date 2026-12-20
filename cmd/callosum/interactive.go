@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"syscall"
 
+	"github.com/cheetahbyte/project-callosum/internal/runtime"
 	"github.com/cheetahbyte/project-callosum/internal/terminal"
 )
 
@@ -41,8 +42,8 @@ func start(args []string, in, out, errOut *os.File) int {
 	// every turn's command applies; an unset flag leaves its default.
 	budget := terminal.Budget{Timeout: *timeout, MaxRequests: *maxRequests, MaxCalls: *maxCalls}
 	badLimit := set["timeout"] && *timeout <= 0 ||
-		set["max-requests"] && (*maxRequests < 1 || *maxRequests > maxMaxRequests) ||
-		set["max-calls"] && (*maxCalls < 1 || *maxCalls > maxMaxCalls)
+		set["max-requests"] && (*maxRequests < 1 || *maxRequests > runtime.MaxRequests) ||
+		set["max-calls"] && (*maxCalls < 1 || *maxCalls > runtime.MaxCalls)
 	if badLimit || set["resume"] && strings.TrimSpace(*resume) == "" {
 		_, _ = fmt.Fprintln(errOut, usage)
 		return 2

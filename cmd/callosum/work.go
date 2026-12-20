@@ -2,14 +2,12 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
-	"path/filepath"
 	"strconv"
 	"time"
 
-	"github.com/cheetahbyte/project-callosum/internal/history"
+	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
 const incomplete = `"incomplete record"`
@@ -17,26 +15,22 @@ const incomplete = `"incomplete record"`
 // showWork prints the work history of a run (args: RUN_ID) or the runs that
 // changed a path in this workspace (args: --path PATH). It reads the store
 // only and dispatches nothing.
-func showWork(args []string, out, errOut io.Writer) int {
+func showWork(rt *runtime.Runtime, args []string, out, errOut io.Writer) int {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	store, cwd, err := openHistory(ctx)
-	if err != nil {
-		_, _ = fmt.Fprintln(errOut, "callosum:", err)
-		return 1
-	}
-	defer func() { _ = store.Close() }()
 	var lines []string
+	var err error
 	if len(args) == 2 {
-		lines, err = pathLines(ctx, store, cwd, args[1])
+		lines, err = pathLines(ctx, rt, args[1])
+		// Opening the history comes first: its failure is reported alone.
 		if err == nil && len(lines) == 0 {
 			_, _ = fmt.Fprintln(errOut, "No recorded run changed that path.")
 		}
 	} else {
-		lines, err = runLines(ctx, store, args[0])
+		lines, err = runLines(ctx, rt, args[0])
 	}
 	if err != nil {
-		_, _ = fmt.Fprintln(errOut, "callosum:", err)
+		_, _ = fmt.Fprintln(errOut, "callosum:", errText(err))
 		return 1
 	}
 	for _, line := range lines {
@@ -47,8 +41,8 @@ func showWork(args []string, out, errOut io.Writer) int {
 	return 0
 }
 
-func runLines(ctx context.Context, store *history.Store, id string) ([]string, error) {
-	rec, err := store.Inspect(ctx, id)
+func runLines(ctx context.Context, rt *runtime.Runtime, id string) ([]string, error) {
+	rec, err := rt.RunRecord(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -105,7 +99,7 @@ func runLines(ctx context.Context, store *history.Store, id string) ([]string, e
 
 // callLine shows a call of a committed reply with its state derived from
 // the stored facts.
-func callLine(c history.Call) string {
+func callLine(c runtime.Call) string {
 	line := fmt.Sprintf("call position=%d call=%q tool=%s state=%s", c.Position, c.CallID, c.Tool, c.State)
 	if c.OperationID != "" {
 		line += " operation=" + c.OperationID
@@ -117,7 +111,7 @@ func callLine(c history.Call) string {
 }
 
 // childLine shows a delegated child of the run, without brief or result.
-func childLine(c history.ChildLink) string {
+func childLine(c runtime.ChildLink) string {
 	return fmt.Sprintf("delegation child=%s depth=%d grant=%s allow_delegation=%t request=%s call=%q objective_rev=%d outcome=%s notice=%s delivered_request=%s superseded=%t",
 		c.RunID, c.Depth, c.Mode, c.AllowDelegation, c.RequestID, c.CallID, c.ObjectiveRev, orElse(c.Outcome, "unfinished"), c.Notice,
 		orElse(c.DeliveredRequest, "none"), c.Superseded)
@@ -125,7 +119,7 @@ func childLine(c history.ChildLink) string {
 
 // recoveryLine shows the recovery decision of a run without a terminal
 // outcome. Inspection never records one.
-func recoveryLine(rec history.RunRecord) string {
+func recoveryLine(rec runtime.RunRecord) string {
 	r := rec.Recovery
 	switch {
 	case r != nil:
@@ -136,7 +130,7 @@ func recoveryLine(rec history.RunRecord) string {
 	return "recovery none: not yet recorded; the next durable prompt in this data directory records it"
 }
 
-func entryLine(e history.Entry) string {
+func entryLine(e runtime.Entry) string {
 	switch {
 	case e.Request != nil:
 		r := e.Request
@@ -161,12 +155,8 @@ func entryLine(e history.Entry) string {
 	}
 }
 
-func pathLines(ctx context.Context, store *history.Store, cwd, arg string) ([]string, error) {
-	rel, err := workspacePath(cwd, arg)
-	if err != nil {
-		return nil, err
-	}
-	changes, err := store.Changes(ctx, cwd, rel)
+func pathLines(ctx context.Context, rt *runtime.Runtime, arg string) ([]string, error) {
+	changes, err := rt.Changes(ctx, arg)
 	if err != nil {
 		return nil, err
 	}
@@ -176,26 +166,6 @@ func pathLines(ctx context.Context, store *history.Store, cwd, arg string) ([]st
 			c.RunID, c.ConversationID, c.ConversationID, c.InstructionSeq, c.OperationID, kind(c.Created), digest(&c.After), c.At.Format(time.RFC3339))
 	}
 	return lines, nil
-}
-
-// workspacePath resolves arg against cwd (already free of symlinks) and
-// returns it as a slash-separated path inside the workspace. The parent
-// directory is resolved when it exists, so a symlinked spelling of the
-// workspace still matches; the file itself may be gone.
-func workspacePath(cwd, arg string) (string, error) {
-	abs := arg
-	if !filepath.IsAbs(abs) {
-		abs = filepath.Join(cwd, abs)
-	}
-	abs = filepath.Clean(abs)
-	if dir, err := filepath.EvalSymlinks(filepath.Dir(abs)); err == nil {
-		abs = filepath.Join(dir, filepath.Base(abs))
-	}
-	rel, err := filepath.Rel(cwd, abs)
-	if err != nil || rel == "." || !filepath.IsLocal(rel) {
-		return "", errors.New("the path must name a file inside the current workspace")
-	}
-	return filepath.ToSlash(rel), nil
 }
 
 func snapshotBytes(n int) string {
@@ -226,7 +196,7 @@ func kind(created bool) string {
 	return "replaced"
 }
 
-func digest(d *history.Digest) string {
+func digest(d *runtime.Digest) string {
 	if d == nil {
 		return "absent"
 	}

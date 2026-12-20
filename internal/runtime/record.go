@@ -1,25 +1,21 @@
-package main
+package runtime
 
 import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
-	"time"
 
 	"github.com/cheetahbyte/project-callosum/internal/history"
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 	"github.com/cheetahbyte/project-callosum/internal/localtools"
 )
 
-// storeWait bounds each work-history write. Tests may shorten it.
-var storeWait = 5 * time.Second
-
 // recorder maps a durable run's records to its accepted turn. It passes
 // reply text, arguments and results on to the store, which keeps them only
 // for a run that retains context; the work history itself holds IDs,
 // outcomes, usage, decisions, paths and digests only.
 type recorder struct {
+	rt      *Runtime
 	store   *history.Store
 	pending *history.Pending
 	ws      *localtools.Workspace // nil for a run without tools
@@ -40,22 +36,16 @@ type mutation struct {
 	known  bool            // whether the before digest could be computed
 }
 
-func newRecorder(s *history.Store, p *history.Pending, ws *localtools.Workspace) *recorder {
-	return &recorder{store: s, pending: p, ws: ws, ops: map[string]mutation{}}
+func (rt *Runtime) newRecorder(s *history.Store, p *history.Pending, ws *localtools.Workspace) *recorder {
+	return &recorder{rt: rt, store: s, pending: p, ws: ws, ops: map[string]mutation{}}
 }
 
 // reportUnconfirmed reports each operation whose confirmation could not be
 // saved as having an unknown effect.
-func (r *recorder) reportUnconfirmed(w io.Writer) {
+func (r *recorder) reportUnconfirmed(emit func(Event)) {
 	for _, o := range r.unconfirmed {
-		_, _ = fmt.Fprintf(w, "operation=%s tool=%s effect=unknown: confirmation could not be saved; it may have taken effect\n", o.OperationID, o.Tool)
+		emit(Event{Kind: EventUnconfirmed, RunID: r.pending.RunID, Operation: &Operation{RunID: r.pending.RunID, OperationID: o.OperationID, Tool: o.Tool}})
 	}
-}
-
-// bounded returns a context for one store write that the run's
-// cancellation does not cancel.
-func bounded(ctx context.Context) (context.Context, context.CancelFunc) {
-	return context.WithTimeout(context.WithoutCancel(ctx), storeWait)
 }
 
 // observe durably records an accepted cancellation when the run enters the
@@ -65,11 +55,11 @@ func bounded(ctx context.Context) (context.Context, context.CancelFunc) {
 func (r *recorder) observe(next inference.Observer) inference.Observer {
 	return func(e inference.Event) {
 		if e.Kind == inference.EventState && e.State == inference.StateStopping && !r.store.Failed() {
-			ctx, cancel := bounded(context.Background())
+			ctx, cancel := r.rt.bounded(context.Background())
 			err := r.pending.Cancel(ctx)
 			cancel()
 			if err == nil {
-				hit("stopping")
+				r.rt.hit("stopping")
 			}
 			if r.tree != nil {
 				r.tree.stop(r.node)
@@ -82,7 +72,7 @@ func (r *recorder) observe(next inference.Observer) inference.Observer {
 }
 
 func (r *recorder) BeginRequest(ctx context.Context, s inference.RequestStart) error {
-	ctx, cancel := bounded(ctx)
+	ctx, cancel := r.rt.bounded(ctx)
 	defer cancel()
 	err := r.pending.BeginRequestWith(ctx, s.RequestID, s.Number, s.Steering, s.Notices)
 	if err == nil {
@@ -97,7 +87,7 @@ func (r *recorder) BeginRequest(ctx context.Context, s inference.RequestStart) e
 // Pending returns the run's pending steering and, in a delegation tree, its
 // children's undelivered notices (inference.Inbox).
 func (r *recorder) Pending(ctx context.Context) ([]inference.Steer, []inference.Notice, error) {
-	ctx, cancel := bounded(ctx)
+	ctx, cancel := r.rt.bounded(ctx)
 	defer cancel()
 	pending, err := r.pending.PendingSteering(ctx)
 	if err != nil || r.tree == nil {
@@ -110,12 +100,12 @@ func (r *recorder) Pending(ctx context.Context) ([]inference.Steer, []inference.
 // Close returns what is pending, or closes acceptance when nothing is and,
 // unless force, no child is outstanding (inference.Inbox).
 func (r *recorder) Close(ctx context.Context, force bool) (inference.Closing, error) {
-	ctx, cancel := bounded(ctx)
+	ctx, cancel := r.rt.bounded(ctx)
 	defer cancel()
 	if r.tree == nil {
 		pending, err := r.pending.CloseAcceptance(ctx)
 		if err == nil && len(pending) == 0 {
-			hit("after-close")
+			r.rt.hit("after-close")
 		}
 		return inference.Closing{Steering: steers(pending), Closed: err == nil && len(pending) == 0}, err
 	}
@@ -124,7 +114,7 @@ func (r *recorder) Close(ctx context.Context, force bool) (inference.Closing, er
 		return inference.Closing{}, err
 	}
 	if c.Closed {
-		hit("after-close")
+		r.rt.hit("after-close")
 	}
 	return inference.Closing{Steering: steers(c.Steering), Notices: inferenceNotices(c.Notices), Outstanding: c.Outstanding, Closed: c.Closed}, nil
 }
@@ -149,7 +139,7 @@ func steers(pending []history.Steering) []inference.Steer {
 }
 
 func (r *recorder) FinishRequest(ctx context.Context, e inference.RequestEnd) error {
-	ctx, cancel := bounded(ctx)
+	ctx, cancel := r.rt.bounded(ctx)
 	defer cancel()
 	var u history.Usage
 	if e.Usage != nil {
@@ -169,7 +159,7 @@ func (r *recorder) FinishRequest(ctx context.Context, e inference.RequestEnd) er
 		Outcome: string(e.Outcome), Upstream: string(e.Upstream), FinishReason: e.FinishReason, Usage: u, Reply: reply,
 	})
 	if err == nil && reply != nil {
-		hit("after-reply")
+		r.rt.hit("after-reply")
 	}
 	return err
 }
@@ -185,7 +175,7 @@ func (r *recorder) BeginOperation(ctx context.Context, o inference.OperationInte
 		intent.Before = m.before
 		r.ops[o.OperationID] = m
 	}
-	ctx, cancel := bounded(ctx)
+	ctx, cancel := r.rt.bounded(ctx)
 	defer cancel()
 	err := r.pending.BeginOperation(ctx, intent)
 	if errors.Is(err, history.ErrSteered) {
@@ -193,7 +183,7 @@ func (r *recorder) BeginOperation(ctx context.Context, o inference.OperationInte
 		return fmt.Errorf("%w", inference.ErrSteered) // nothing was recorded
 	}
 	if err == nil {
-		hit("after-intent")
+		r.rt.hit("after-intent")
 	}
 	return err
 }
@@ -201,14 +191,14 @@ func (r *recorder) BeginOperation(ctx context.Context, o inference.OperationInte
 func (r *recorder) FinishOperation(ctx context.Context, e inference.OperationEnd) error {
 	st := r.settle(e)
 	delete(r.ops, e.OperationID)
-	ctx, cancel := bounded(ctx)
+	ctx, cancel := r.rt.bounded(ctx)
 	defer cancel()
 	err := r.pending.FinishOperation(ctx, e.OperationID, st)
 	if err != nil {
 		r.unconfirmed = append(r.unconfirmed, history.UnknownOperation{OperationID: e.OperationID, Tool: e.Name})
 		return err
 	}
-	hit("after-confirmation")
+	r.rt.hit("after-confirmation")
 	return nil
 }
 

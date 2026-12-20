@@ -217,15 +217,17 @@ Persist ordinary terminal work by default, even for temporary agents. Explicitly
 
 [Recover progress before deciding whether to resume](docs/adr/0009-recovery.md). Resume safe read-only work and persistent coordination, reconcile scheduled work according to policy, and offer to continue interactive coding. Never automatically resume cancelled work.
 
-## Security and permissions
+## Trust and connections
+
+[Agents are trusted by default](docs/adr/0011-trusted-agents.md). This decision supersedes older permission requirements. The CLI examples above still describe the current implementation until the transition lands.
 
 Use the operating-system identity for standalone use. Authenticate remote clients. Explicitly pair each remote computer over an authenticated, encrypted connection with individually revocable credentials. No central account provider is required.
 
-[Enforce authority at the point of action](docs/adr/0010-authority.md). Allow, request approval or deny based on the action and resources. Approvals can cover one operation, a run, a workspace or an agent. Recheck scope and invalidate approval when the proposed operation materially changes. Unattended work may act under explicit, revocable grants; otherwise wait or notify when approval is required.
+Callosum does not add agent permission tiers, tool allowlists or approval prompts. The OS and connected services, including MCP servers, enforce their own access rules.
 
 Prefer managed credentials that integrations use without exposing raw secrets to models, transcripts or ordinary logs. Use OS credential storage where available and protected self-hosted storage elsewhere. Preserve the provenance of retrieved content; untrusted text cannot grant authority or change policy.
 
-Record grants, revocations, approval decisions, pairing, credential use and consequential actions in work history with the actor and applicable authority, never the secret value.
+Record pairing, credential use and consequential actions with the actor, never the secret value.
 
 ## Observability
 

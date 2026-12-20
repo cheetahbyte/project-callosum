@@ -2,22 +2,18 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"os/signal"
+	"os/user"
 	"strings"
 	"time"
-	"unicode"
 
-	"github.com/cheetahbyte/project-callosum/internal/delegation"
-	"github.com/cheetahbyte/project-callosum/internal/history"
 	"github.com/cheetahbyte/project-callosum/internal/inference"
-	"github.com/cheetahbyte/project-callosum/internal/localtools"
+	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
 const usage = `Usage: callosum [--interactive] [LIMIT FLAGS] [--timeout 30m] [--resume ID]
@@ -125,24 +121,21 @@ a positive duration.`
 
 func main() { os.Exit(start(os.Args[1:], os.Stdin, os.Stdout, os.Stderr)) }
 
-// command is a parsed command line.
+// command is a parsed command line. The runtime validates and runs what
+// it asks for; this package only translates it.
 type command struct {
-	sub       string   // "resume", "history", "ask", "steer", "handoff" or empty for a prompt
-	args      []string // positional arguments, including sub
-	ephemeral bool
-	timeout   time.Duration
-	budget    inference.Budget // the root run's limits; children keep the defaults
-	work      durable          // the new run's choices; conversation is set by run
+	sub        string   // "resume", "history", "ask", "steer", "handoff" or empty for a prompt
+	args       []string // positional arguments, including sub
+	ephemeral  bool
+	timeout    time.Duration
+	budget     inference.Budget // the limit flags given; zero fields keep the runtime's defaults
+	access     inference.Access
+	retain     bool
+	requestID  string // blank unless given: the runtime names the request
+	maxContext int
+	// liveFollowUp pins a follow-up to the run the session showed.
+	liveFollowUp string
 }
-
-// Limits of the run a user starts (--max-requests, --max-calls). A root
-// can never spend more requests than its delegation tree.
-const (
-	defaultMaxRequests = 32
-	maxMaxRequests     = delegation.MaxRequests
-	defaultMaxCalls    = 64
-	maxMaxCalls        = 256
-)
 
 // parse parses a command line. help is true for no arguments or --help; ok
 // is false for a usage error.
@@ -154,8 +147,8 @@ func parse(args []string) (c command, help, ok bool) {
 	allowWrite := flags.Bool("allow-write", false, "")
 	native := flags.Bool("allow-native", false, "")
 	timeout := flags.Duration("timeout", 30*time.Minute, "")
-	maxRequests := flags.Int("max-requests", defaultMaxRequests, "")
-	maxCalls := flags.Int("max-calls", defaultMaxCalls, "")
+	maxRequests := flags.Int("max-requests", runtime.DefaultMaxRequests, "")
+	maxCalls := flags.Int("max-calls", runtime.DefaultMaxCalls, "")
 	retain := flags.Bool("retain-context", false, "")
 	requestID := flags.String("request-id", "", "")
 	maxContext := flags.Int("max-context-bytes", inference.MaxContextBytes, "")
@@ -165,9 +158,11 @@ func parse(args []string) (c command, help, ok bool) {
 	if len(args) == 0 || errors.Is(err, flag.ErrHelp) {
 		return c, true, false
 	}
-	c = command{args: flags.Args(), ephemeral: *ephemeral, timeout: *timeout, budget: inference.Budget{MaxRequests: *maxRequests, MaxCalls: *maxCalls}, work: durable{
-		access: grantedAccess(*readOnly, *allowWrite, *native), retain: *retain, requestID: *requestID, maxContext: *maxContext, liveFollowUp: *liveFollowUp,
-	}}
+	c = command{
+		args: flags.Args(), ephemeral: *ephemeral, timeout: *timeout,
+		access: grantedAccess(*readOnly, *allowWrite, *native), retain: *retain, requestID: *requestID, maxContext: *maxContext,
+		liveFollowUp: *liveFollowUp,
+	}
 	c.sub = subcommand(flags.Arg(0), *ephemeral, args[0] == "--")
 	// Work flags apply to a new durable run only: a prompt, resume with a
 	// follow-up, or a handoff. Listing, inspection and history take none of
@@ -180,22 +175,21 @@ func parse(args []string) (c command, help, ok bool) {
 	work := !*ephemeral && (c.sub == "" || c.sub == "resume" && flags.NArg() == 3 && !contextView || c.sub == "handoff")
 	set := map[string]bool{}
 	flags.Visit(func(f *flag.Flag) { set[f.Name] = true })
-	c.work.limited = set["max-requests"] || set["max-calls"]
+	// Only a limit flag that was given is passed on: a follow-up takes none.
+	if set["max-requests"] {
+		c.budget.MaxRequests = *maxRequests
+	}
+	if set["max-calls"] {
+		c.budget.MaxCalls = *maxCalls
+	}
 	conflict := (*readOnly && *allowWrite) || (*native && (*readOnly || *allowWrite))
 	misused := misusedFlags(c, set, work, contextView)
-	badValue := *timeout <= 0 || *maxContext < 1 || *maxContext > inference.MaxContextBytes || set["request-id"] && !validRequestID(*requestID) || !validBudget(c.budget)
+	badValue := *timeout <= 0 || *maxContext < 1 || *maxContext > inference.MaxContextBytes || set["request-id"] && !runtime.ValidRequestID(*requestID) ||
+		*maxRequests < 1 || *maxCalls < 1 || !runtime.ValidBudget(inference.Budget{MaxRequests: *maxRequests, MaxCalls: *maxCalls})
 	if err != nil || conflict || misused || badValue || !validArguments(c.args, c.sub) {
 		return c, false, false
 	}
-	if c.work.requestID == "" {
-		c.work.requestID = rand.Text()
-	}
 	return c, false, true
-}
-
-// validBudget reports whether b is within the bounds of the limit flags.
-func validBudget(b inference.Budget) bool {
-	return b.MaxRequests >= 1 && b.MaxRequests <= maxMaxRequests && b.MaxCalls >= 1 && b.MaxCalls <= maxMaxCalls
 }
 
 // misusedFlags rejects work flags on commands that cannot start the
@@ -203,9 +197,9 @@ func validBudget(b inference.Budget) bool {
 // runs nothing, so it also rejects a timeout. --live-follow-up pins a
 // follow-up, which takes no tool, limit or retention flag.
 func misusedFlags(c command, set map[string]bool, work, contextView bool) bool {
-	rootOnly := c.work.access != inference.AccessNone || c.work.limited
+	rootOnly := c.access != inference.AccessNone || c.budget != (inference.Budget{})
 	durableOnly := set["retain-context"] || set["max-context-bytes"] && !contextView || set["request-id"] && c.sub != "ask" && c.sub != "steer"
-	pinned := set["live-follow-up"] && (c.work.liveFollowUp == "" || c.sub != "resume" || len(c.args) != 3 || contextView || rootOnly || c.work.retain)
+	pinned := set["live-follow-up"] && (c.liveFollowUp == "" || c.sub != "resume" || len(c.args) != 3 || contextView || rootOnly || c.retain)
 	return !work && (rootOnly && c.sub != "" || durableOnly) || c.sub == "steer" && set["timeout"] || pinned
 }
 
@@ -228,6 +222,32 @@ func subcommand(name string, ephemeral, prompt bool) string {
 	return ""
 }
 
+// seams is set only by tests, to intercept the runtime this command hosts.
+var seams runtime.Seams
+
+// hostRuntime returns the runtime of this process: the data directory from
+// CALLOSUM_HOME or the user's home, and the current directory as workspace.
+// The runtime reports a path it cannot use when an operation needs it.
+func hostRuntime() *runtime.Runtime {
+	home, _ := os.UserHomeDir()
+	cwd, _ := os.Getwd()
+	return runtime.New(runtime.Options{
+		DataDir:   runtime.DefaultDataDir(os.Getenv("CALLOSUM_HOME"), home),
+		Workspace: cwd,
+		Granter:   granter(),
+		Seams:     seams,
+	})
+}
+
+// granter names the OS user who grants a run's access, or "" if unknown.
+func granter() string {
+	u, err := user.Current()
+	if err != nil {
+		return ""
+	}
+	return u.Username
+}
+
 func run(args []string, out, errOut io.Writer) int {
 	c, help, ok := parse(args)
 	switch {
@@ -236,75 +256,57 @@ func run(args []string, out, errOut io.Writer) int {
 	case !ok:
 		_, _ = fmt.Fprintln(errOut, usage)
 		return 2
+	}
+	rt := hostRuntime()
+	req := runtime.Request{
+		Prompt: c.args[len(c.args)-1], Access: c.access, Ephemeral: c.ephemeral,
+		Retain: c.retain, RequestID: c.requestID, MaxContextBytes: c.maxContext,
+	}
+	switch {
 	case c.sub == "history":
-		return showWork(c.args[1:], out, errOut)
+		return showWork(rt, c.args[1:], out, errOut)
 	case c.sub == "resume" && len(c.args) == 3 && c.args[1] == "--context":
-		return contextView(c.args[2], c.work.maxContext, out, errOut)
+		return contextView(rt, c.args[2], c.maxContext, out, errOut)
 	case c.sub == "resume" && len(c.args) < 3:
 		var id string
 		if len(c.args) == 2 {
 			id = c.args[1]
 		}
-		return inspect(id, out, errOut)
+		return inspect(rt, id, out, errOut)
 	case c.sub == "resume":
-		c.work.conversation = c.args[1]
+		req.Conversation, req.FollowUpDuring = c.args[1], c.liveFollowUp
 	case c.sub == "ask":
-		c.work.sideOf, c.work.sideKind = c.args[1], history.SideQuestion
+		req.AskDuring = c.args[1]
 	case c.sub == "steer":
-		return steer(c.args[1], c.args[2], c.work.requestID, errOut)
+		return steer(rt, c.args[1], c.args[2], c.requestID, errOut)
 	case c.sub == "handoff" && c.ephemeral:
 		_, _ = fmt.Fprintln(errOut, "callosum: a handoff starts a saved conversation from saved history, and --ephemeral saves nothing: drop --ephemeral; nothing was sent")
 		return 1
 	case c.sub == "handoff":
-		c.work.handoffOf = c.args[1]
+		req.HandoffOf = c.args[1]
 	}
-	access := c.work.access
-	prompt := c.args[len(c.args)-1]
 	for _, key := range []string{"SOMA_URL", "SOMA_TOKEN", "SOMA_UPSTREAM", "SOMA_MODEL"} {
 		if strings.TrimSpace(os.Getenv(key)) == "" {
 			_, _ = fmt.Fprintf(errOut, "callosum: set %s before running inference\n", key)
 			return 2
 		}
 	}
+	req.Model = inference.Config{
+		Endpoint: os.Getenv("SOMA_URL"), Token: os.Getenv("SOMA_TOKEN"),
+		Upstream: os.Getenv("SOMA_UPSTREAM"), Model: os.Getenv("SOMA_MODEL"),
+		Budget: c.budget,
+	}
+	// An interrupt is the request to stop; the timeout bounds the run and
+	// every run it delegates to.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
-	if access == inference.AccessNative {
+	if c.access == inference.AccessNative {
 		_, _ = fmt.Fprintln(errOut, "callosum: unrestricted native shell enabled for this run")
 	}
-	errOut = &lineWriter{w: errOut} // runs of a delegation tree write concurrently
-	invoke := inference.Run
-	var drain func(context.Context)
-	if !c.ephemeral {
-		invoke = savedInvocation(c.work, errOut, &drain)
-	} else if access != inference.AccessNone {
-		workspace, err := openWorkspace(access)
-		if err != nil {
-			_, _ = fmt.Fprintln(errOut, "callosum:", err)
-			return 1
-		}
-		defer func() { _ = workspace.Close() }()
-		tools := inference.Tools{Access: access, Call: workspace.Call, Guidance: projectGuidance(workspace, errOut)}
-		if wrapCall != nil {
-			tools.Call = wrapCall(tools.Call)
-		}
-		invoke = func(ctx context.Context, cfg inference.Config, prompt string, observe inference.Observer) (inference.Result, error) {
-			return inference.RunEphemeral(ctx, cfg, prompt, observe, tools)
-		}
-	}
-	code := stream(ctx, prompt, c.budget, invoke, out, errOut)
-	if drain != nil {
-		// The answer and report are shown; the exit status stays the root's.
-		drain(ctx)
-	}
-	return code
+	return stream(ctx, rt, req, out, errOut)
 }
-
-// toolCall performs one tool call, like localtools.Workspace.Call.
-type toolCall = func(context.Context, string, json.RawMessage) (string, error)
-
-var errWorkspace = errors.New("cannot open current workspace with requested access")
 
 func grantedAccess(readOnly, allowWrite, native bool) inference.Access {
 	switch {
@@ -318,93 +320,72 @@ func grantedAccess(readOnly, allowWrite, native bool) inference.Access {
 	return inference.AccessNone
 }
 
-// openWorkspace opens the current directory with the tools a grants.
-func openWorkspace(a inference.Access) (*localtools.Workspace, error) {
-	open := localtools.Open
-	switch a {
-	case inference.AccessNative:
-		open = localtools.OpenNative
-	case inference.AccessWrite:
-		open = localtools.OpenWritable
-	case inference.AccessNone, inference.AccessReadOnly:
-	}
-	ws, err := open(".")
-	if err != nil {
-		return nil, errWorkspace
-	}
-	return ws, nil
-}
-
-// projectGuidance reads the project guidance of a workspace opened for a
-// tool grant and reports on diagnostics whether it was loaded, with its
-// size and digest, or why it was skipped. Its content is never shown,
-// logged or stored. It returns the content, or "" when skipped.
-func projectGuidance(ws *localtools.Workspace, diagnostics io.Writer) string {
-	g := ws.Guidance()
-	if !g.Loaded() {
-		_, _ = fmt.Fprintf(diagnostics, "project_guidance=skipped path=%s reason=%s\n", localtools.GuidanceFile, g.Skipped)
-		return ""
-	}
-	_, _ = fmt.Fprintf(diagnostics, "project_guidance=loaded path=%s bytes=%d sha256=%s trust=untrusted\n", localtools.GuidanceFile, g.Size, g.SHA256)
-	return g.Text
-}
-
-type invocation func(context.Context, inference.Config, string, inference.Observer) (inference.Result, error)
-
-// stream runs the root run with budget and shows its progress.
-func stream(ctx context.Context, prompt string, budget inference.Budget, invoke invocation, out, errOut io.Writer) int {
-	cfg := inference.Config{
-		Endpoint: os.Getenv("SOMA_URL"), Token: os.Getenv("SOMA_TOKEN"),
-		Upstream: os.Getenv("SOMA_UPSTREAM"), Model: os.Getenv("SOMA_MODEL"),
-		Budget: budget,
-	}
+// stream performs req on rt, writes the root run's text to out and renders
+// every other event on errOut. The exit status is the root run's.
+func stream(ctx context.Context, rt *runtime.Runtime, req runtime.Request, out, errOut io.Writer) int {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var writeErr error
+	draining := false // the root ended; a failed write no longer stops anything
 	emit := func(s string) {
 		if s != "" && writeErr == nil {
-			if _, writeErr = io.WriteString(out, s); writeErr != nil {
+			if _, writeErr = io.WriteString(out, s); writeErr != nil && !draining {
 				cancel()
 			}
 		}
 	}
-	observe := func(event inference.Event) {
-		if event.Kind == inference.EventText {
-			emit(event.Text)
-			return
+	conclude := func(result inference.Result, err error) int {
+		if refused, ok := errors.AsType[*runtime.RefusalError](err); ok {
+			msg, code := refusal(refused)
+			_, _ = fmt.Fprintln(errOut, "callosum:", msg)
+			return code
 		}
-		progress(errOut, event)
-	}
-	result, err := invoke(ctx, cfg, prompt, observe)
-	if exit, ok := errors.AsType[*exitError](err); ok {
-		_, _ = fmt.Fprintln(errOut, "callosum:", exit.msg)
-		return exit.code
-	}
-	if err != nil {
-		_, _ = fmt.Fprintln(errOut, "callosum:", err)
-		if _, ok := errors.AsType[*inference.InputError](err); ok {
-			return 2
+		if err != nil {
+			_, _ = fmt.Fprintln(errOut, "callosum:", errText(err))
+			if _, ok := errors.AsType[*inference.InputError](err); ok {
+				return 2
+			}
+			emit(result.Unstreamed)
+			if result.RunID != "" {
+				report(errOut, result)
+			}
+			return 1
 		}
 		emit(result.Unstreamed)
-		if result.RunID != "" {
-			report(errOut, result)
+		report(errOut, result)
+		if writeErr != nil {
+			_, _ = fmt.Fprintln(errOut, "callosum: could not write response")
+			return 1
 		}
-		return 1
+		switch result.Outcome {
+		case inference.OutcomeCompleted:
+			return 0
+		case inference.OutcomeCancelled:
+			return 130
+		default:
+			return 1
+		}
 	}
-	emit(result.Unstreamed)
-	report(errOut, result)
-	if writeErr != nil {
-		_, _ = fmt.Fprintln(errOut, "callosum: could not write response")
-		return 1
+	code, concluded := 0, false
+	// The runtime calls observe one event at a time.
+	observe := func(e runtime.Event) {
+		switch {
+		case e.Kind == runtime.EventProgress && e.ParentRunID == "" && e.Progress.Kind == inference.EventText:
+			emit(e.Progress.Text)
+		case e.Kind == runtime.EventDraining:
+			// The answer and report are shown now; the exit status stays the root's.
+			draining = true
+			code, concluded = conclude(*e.Result, nil), true
+			_, _ = fmt.Fprintf(errOut, "drain outstanding=%d\n", e.Outstanding)
+		default:
+			notice(errOut, e)
+		}
 	}
-	switch result.Outcome {
-	case inference.OutcomeCompleted:
-		return 0
-	case inference.OutcomeCancelled:
-		return 130
-	default:
-		return 1
+	result, err := rt.Run(ctx, req, observe)
+	if concluded {
+		return code
 	}
+	return conclude(result, err)
 }
 
 func report(out io.Writer, r inference.Result) {
@@ -431,22 +412,6 @@ func report(out io.Writer, r inference.Result) {
 		w.Reset()
 		_, _ = fmt.Fprintln(&w, "callosum:", r.Failure)
 	}
-}
-
-// exitError ends an invocation before any run started, with a message and
-// an exit status.
-type exitError struct {
-	code int
-	msg  string
-}
-
-func (e *exitError) Error() string { return e.msg }
-
-// maxRequestID is the longest request ID the history accepts, in bytes.
-const maxRequestID = 256
-
-func validRequestID(id string) bool {
-	return strings.TrimSpace(id) != "" && len(id) <= maxRequestID && strings.IndexFunc(id, unicode.IsControl) < 0
 }
 
 func printUsage(out io.Writer) int {
@@ -481,15 +446,7 @@ func validArguments(args []string, sub string) bool {
 	return true
 }
 
-// progress shows an event on errOut, writing each line at once.
-func progress(errOut io.Writer, event inference.Event) {
-	var b strings.Builder
-	line(&b, event)
-	if b.Len() > 0 {
-		_, _ = io.WriteString(errOut, b.String())
-	}
-}
-
+// line writes the progress line of a run event, if it has one.
 func line(errOut *strings.Builder, event inference.Event) {
 	switch event.Kind {
 	case inference.EventStarted:

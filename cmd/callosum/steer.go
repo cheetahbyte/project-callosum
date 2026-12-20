@@ -6,28 +6,24 @@ import (
 	"io"
 	"time"
 
-	"github.com/cheetahbyte/project-callosum/internal/history"
+	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
 // steer records message as steering for a live run in this workspace and
 // reports it. It contacts no model.
-func steer(runID, message, requestID string, errOut io.Writer) int {
+func steer(rt *runtime.Runtime, runID, message, requestID string, errOut io.Writer) int {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	store, cwd, err := openHistory(ctx)
-	if err == nil {
-		defer func() { _ = store.Close() }()
-		var rec history.SteerReceipt
-		if rec, err = store.Steer(ctx, cwd, runID, message, requestID); err == nil {
-			reportSteering(errOut, rec)
-			return 0
-		}
+	rec, err := rt.Steer(ctx, runID, message, requestID)
+	if err != nil {
+		_, _ = fmt.Fprintf(errOut, "callosum: cannot steer run %s: %v; nothing was recorded\n", runID, errText(err))
+		return 1
 	}
-	_, _ = fmt.Fprintf(errOut, "callosum: cannot steer run %s: %v; nothing was recorded\n", runID, err)
-	return 1
+	reportSteering(errOut, rec)
+	return 0
 }
 
-func reportSteering(w io.Writer, rec history.SteerReceipt) {
+func reportSteering(w io.Writer, rec runtime.SteerReceipt) {
 	if rec.Duplicate {
 		_, _ = fmt.Fprintf(w, "steering=%s run=%s conversation=%s state=%s request=%s\n",
 			rec.ID, rec.RunID, rec.ConversationID, rec.State, orElse(rec.RequestID, "none"))

@@ -1,4 +1,4 @@
-package main
+package runtime
 
 import (
 	"fmt"
@@ -8,14 +8,18 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/history"
 )
 
-// treeRequests is the shared model request limit of a delegation tree.
-// Only tests narrow it (installChildSeams); no option changes it.
-var treeRequests = delegation.MaxRequests
+// This file is the whole of the runtime's legacy grant policy: which tools
+// a grant mode holds and what a delegated child may be given. It was moved
+// unchanged from the CLI. Agents are to be trusted by default, without
+// Callosum grants, so nothing new should build on it; it is kept in one
+// place to be removed together with Request.Access and the grant columns
+// of the history.
 
 // newPolicy adapts the delegation rules to the facts the history reads in
 // its admission and request transactions. Both funcs are pure: they close
-// over the tree's original deadline and a clock, and do no I/O.
-func newPolicy(deadline time.Time, now func() time.Time) *history.Policy {
+// over the tree's original deadline, its shared request limit and a clock,
+// and do no I/O.
+func newPolicy(deadline time.Time, now func() time.Time, treeRequests int) *history.Policy {
 	return &history.Policy{
 		Admit: func(f history.AdmissionFacts) error {
 			parent, err := parentGrant(f, deadline)

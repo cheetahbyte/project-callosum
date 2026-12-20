@@ -16,6 +16,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cheetahbyte/project-callosum/internal/runtime"
 	"github.com/cheetahbyte/soma/pkg/wire"
 	_ "modernc.org/sqlite" // read-only inspection of the history database
 )
@@ -213,7 +214,7 @@ func TestWorkHistoryUnknownAfterCrash(t *testing.T) {
 func TestWorkHistoryCancelAfterEdit(t *testing.T) {
 	dir, home := workspace(t)
 	writeFile(t, "color", "red\n")
-	wrapCall = func(next toolCall) toolCall {
+	seams.WrapCall = func(next runtime.ToolCall) runtime.ToolCall {
 		return func(ctx context.Context, name string, args json.RawMessage) (string, error) {
 			res, err := next(ctx, name, args)
 			if name != "edit" || err != nil {
@@ -231,7 +232,7 @@ func TestWorkHistoryCancelAfterEdit(t *testing.T) {
 			return "", ctx.Err()
 		}
 	}
-	t.Cleanup(func() { wrapCall = nil })
+	t.Cleanup(func() { seams.WrapCall = nil })
 	p := newScripted(t, func(n int, req wire.Request) string {
 		switch n {
 		case 0:

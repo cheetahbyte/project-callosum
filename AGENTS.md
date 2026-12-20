@@ -1,5 +1,6 @@
 # Project Callosum
 
+- Backend behavior belongs in the headless Go runtime, never exclusively in a client. Require a direct, non-CLI test before merging. See [runtime ownership](docs/engineering.md#runtime-ownership).
 - For a new capability, follow [the specification workflow](docs/specs/README.md). Check [the roadmap](docs/roadmap.md) for scope.
 - Before changing behavior, check the relevant section of [README.md](README.md) and its linked decisions. Use [GLOSSARY.md](GLOSSARY.md) when naming domain concepts.
 - For tooling, dependencies, configuration or benchmarks, see [the engineering guide](docs/engineering.md). For model-dependent experiments, see [experiments](experiments/README.md).

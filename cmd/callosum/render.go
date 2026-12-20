@@ -1,0 +1,281 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+	"time"
+
+	"github.com/cheetahbyte/project-callosum/internal/inference"
+	"github.com/cheetahbyte/project-callosum/internal/runtime"
+)
+
+// errText is err as this command words it: the runtime's path errors name
+// the setting a user of this command changes.
+func errText(err error) string {
+	switch {
+	case errors.Is(err, runtime.ErrNoDataDir):
+		return "set CALLOSUM_HOME to a private directory"
+	case errors.Is(err, runtime.ErrDataDirRelative):
+		return "CALLOSUM_HOME must be absolute"
+	}
+	return err.Error()
+}
+
+// notice shows a runtime event on errOut, each line written at once.
+func notice(errOut io.Writer, e runtime.Event) {
+	var b strings.Builder
+	switch e.Kind {
+	case runtime.EventProgress:
+		line(&b, e.Progress)
+		if e.ParentRunID != "" && b.Len() > 0 {
+			// A delegated run's progress is attributed to it.
+			_, _ = io.WriteString(errOut, "child="+e.RunID+" "+b.String())
+			return
+		}
+	case runtime.EventGuidance:
+		g := e.Guidance
+		if g.Loaded {
+			_, _ = fmt.Fprintf(&b, "project_guidance=loaded path=%s bytes=%d sha256=%s trust=untrusted\n", g.Path, g.Bytes, g.SHA256)
+		} else {
+			_, _ = fmt.Fprintf(&b, "project_guidance=skipped path=%s reason=%s\n", g.Path, g.Skipped)
+		}
+	case runtime.EventRecovered:
+		reportRecovery(&b, *e.Recovery)
+	case runtime.EventRecoveryFailed:
+		_, _ = fmt.Fprintf(&b, "callosum: cannot recover earlier run %s: %s\n", e.RunID, e.Reason)
+	case runtime.EventAccepted:
+		accepted(&b, *e.Accepted)
+	case runtime.EventUnknownEffect:
+		o := e.Operation
+		_, _ = fmt.Fprintf(&b, "callosum: earlier run %s operation %s tool=%s effect=unknown; it may have taken effect, verify before retrying\n", o.RunID, o.OperationID, o.Tool)
+	case runtime.EventUnconfirmed:
+		o := e.Operation
+		_, _ = fmt.Fprintf(&b, "operation=%s tool=%s effect=unknown: confirmation could not be saved; it may have taken effect\n", o.OperationID, o.Tool)
+	case runtime.EventChildAccepted:
+		c := e.Child
+		_, _ = fmt.Fprintf(&b, "delegation child=%s parent=%s depth=%d grant=%s allow_delegation=%t state=accepted\n",
+			e.RunID, e.ParentRunID, c.Depth, c.Grant, c.AllowDelegation)
+	case runtime.EventChildSettled:
+		c := e.Child
+		_, _ = fmt.Fprintf(&b, "delegation child=%s parent=%s state=settled outcome=%s requests=%d", e.RunID, e.ParentRunID, c.Outcome, c.Requests)
+		if c.ParentTerminal {
+			_, _ = io.WriteString(&b, " parent_terminal=true")
+		}
+		_, _ = fmt.Fprintln(&b)
+	case runtime.EventChildUnfinished:
+		_, _ = fmt.Fprintf(&b, "delegation child=%s parent=%s state=unfinished requests=%d: work history could not be saved\n", e.RunID, e.ParentRunID, e.Child.Requests)
+	case runtime.EventSubtreeStopped:
+		_, _ = fmt.Fprintf(&b, "delegation stop run=%s stopped=%d\n", e.RunID, e.Stopped)
+	case runtime.EventDrained:
+		if e.Interrupted {
+			_, _ = fmt.Fprintf(&b, "drain interrupted stopped=%d\n", e.Stopped)
+		} else {
+			_, _ = fmt.Fprintln(&b, "drain settled")
+		}
+	case runtime.EventDraining:
+		// Shown by stream, after the root's report.
+	}
+	if b.Len() > 0 {
+		_, _ = io.WriteString(errOut, b.String())
+	}
+}
+
+// accepted shows what an admitted turn is and continues.
+func accepted(b *strings.Builder, a runtime.Accepted) {
+	_, _ = fmt.Fprintf(b, "conversation=%s run=%s\n", a.ConversationID, a.RunID)
+	if a.HandoffOf != "" {
+		_, _ = fmt.Fprintf(b, "handoff_of=%s record_bytes=%d\n", a.HandoffOf, a.RecordBytes)
+	}
+	if a.SideOf != "" {
+		_, _ = fmt.Fprintf(b, "side_of=%s side_kind=%s\n", a.SideOf, a.SideKind)
+	}
+	if a.SideKind == runtime.SideFollowUp {
+		_, _ = fmt.Fprintf(b, "callosum: conversation %s is working in run %s; this follow-up is answered separately from a snapshot of it, "+
+			"and that run is unchanged (to change it: callosum steer %s \"message\")\n", a.FollowUpOf, a.SideOf, a.SideOf)
+	}
+	if a.FollowsRunID != "" {
+		_, _ = fmt.Fprintf(b, "follows=%s\n", a.FollowsRunID)
+	}
+}
+
+func reportRecovery(w io.Writer, r runtime.Recovery) {
+	_, _ = fmt.Fprintf(w, "callosum: recovered earlier run %s in conversation %s as %s: confirmed %d, unknown %d, not started %d; nothing was resumed\n",
+		r.RunID, r.ConversationID, r.Disposition, r.Confirmed, r.Unknown, r.NotStarted)
+	for _, c := range r.Calls {
+		what := fmt.Sprintf("callosum:   call %d tool=%s", c.Position, c.Tool)
+		if c.OperationID != "" {
+			what += " operation " + c.OperationID
+		}
+		if c.Path != "" {
+			what += fmt.Sprintf(" path=%q", c.Path)
+		}
+		switch c.State {
+		case runtime.CallUnknown:
+			_, _ = fmt.Fprintln(w, what+" effect=unknown: it may have taken effect; it will not be retried")
+		default:
+			_, _ = fmt.Fprintln(w, what+" not started: it will not be started")
+		}
+	}
+}
+
+// refusal words why the runtime did not admit a request, with the flags
+// and commands of this client, and gives the exit status. Resending a
+// request that completed is a success.
+func refusal(r *runtime.RefusalError) (msg string, code int) {
+	code = 1
+	switch r.Reason {
+	case runtime.RefusedDuplicate:
+		if r.Outcome == "completed" {
+			code = 0
+		}
+		msg = fmt.Sprintf("request ID was already accepted as run %s in conversation %s (outcome %s)", r.RunID, r.ConversationID, r.Outcome)
+	case runtime.RefusedUnavailable:
+		if r.Conversation != "" {
+			msg = fmt.Sprintf("cannot continue conversation %s: %v", r.Conversation, errText(r.Err))
+		} else {
+			msg = fmt.Sprintf("cannot hand off conversation %s: %v", r.HandoffOf, errText(r.Err))
+		}
+	case runtime.RefusedHandoffLive:
+		msg = fmt.Sprintf("cannot hand off conversation %s: it is working in run %s, which may still change it or receive steering: "+
+			"wait for it to finish, or change its work with: callosum steer %s \"message\"", r.HandoffOf, r.RunID, r.RunID)
+	case runtime.RefusedHandoff:
+		msg = handoffRefusal(r)
+	case runtime.RefusedFollowUpOptions:
+		msg = fmt.Sprintf("conversation %s is working in run %s, so this message is a follow-up, which offers no tools and retains nothing: "+
+			"drop the tool, limit and --retain-context flags, or change the work with: callosum steer %s \"message\"", r.Conversation, r.RunID, r.RunID)
+	case runtime.RefusedFollowUp:
+		msg = fmt.Sprintf("cannot follow up during run %s: %v", r.RunID, r.Err)
+	case runtime.RefusedAsk:
+		msg = fmt.Sprintf("cannot ask during run %s: %v", r.RunID, r.Err)
+	case runtime.RefusedEarlierRun:
+		msg = fmt.Sprintf("cannot continue conversation %s: earlier run %s: %s", r.Conversation, r.RunID, r.Detail)
+	case runtime.RefusedContext:
+		what := "cannot continue conversation " + r.Conversation
+		if r.Conversation == "" {
+			what = "cannot start a conversation"
+		}
+		if r.GuidanceBytes > 0 {
+			what += fmt.Sprintf(" (the context includes %d bytes of project guidance from %s)", r.GuidanceBytes, runtime.GuidanceFile)
+		}
+		msg = fmt.Sprintf("%s: %s, or raise --max-context-bytes (at most %d)", what, r.Limit.Error(), inference.MaxContextBytes)
+		if r.Conversation != "" {
+			msg += fmt.Sprintf("; see what each turn takes with: callosum resume --context %s; or carry its prompts, tool record and latest answer into a new conversation with: "+
+				"callosum handoff %s \"prompt\"", r.Conversation, r.Conversation)
+		}
+	case runtime.RefusedRecord:
+		msg = fmt.Sprintf("cannot rebuild conversation %s: %s", r.Conversation, r.Detail)
+	default:
+		msg = r.Error()
+		return msg, code
+	}
+	return msg + "; nothing was sent", code
+}
+
+// handoffRefusal words why conversation r.HandoffOf was not handed off.
+func handoffRefusal(r *runtime.RefusalError) string {
+	src := r.HandoffOf
+	switch {
+	case r.Handoff != nil && r.Limit != nil:
+		s, le := r.Handoff, r.Limit
+		what := "the handoff record and prompt"
+		var guidance string
+		if r.GuidanceBytes > 0 {
+			what += ", with project guidance,"
+			guidance = fmt.Sprintf(", project guidance %d", r.GuidanceBytes)
+		}
+		return fmt.Sprintf("cannot hand off conversation %s: %s would be %d bytes, over the context limit of %d bytes "+
+			"(earlier prompts and steering %d, earlier context %d, tool record %d, latest answer %d, Callosum labels %d, new prompt %d%s); "+
+			"a handoff record is never cut: shorten the prompt or raise --max-context-bytes (at most %d)",
+			src, what, le.Size, le.Limit, s.Prompts, s.Context, s.Tools, s.Answer, s.Record-s.Prompts-s.Context-s.Tools-s.Answer, r.PromptBytes, guidance, inference.MaxContextBytes)
+	case r.RunID != "":
+		return fmt.Sprintf("cannot hand off conversation %s: earlier run %s: %s", src, r.RunID, r.Detail)
+	case r.Detail != "":
+		return fmt.Sprintf("cannot hand off conversation %s: %s", src, r.Detail)
+	}
+	msg := fmt.Sprintf("cannot hand off conversation %s: %v", src, r.Err)
+	if r.Settling {
+		msg += "; wait for it to finish"
+	}
+	return msg
+}
+
+func inspect(rt *runtime.Runtime, id string, out, errOut io.Writer) int {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if id == "" {
+		rows, err := rt.Conversations(ctx)
+		if err != nil {
+			_, _ = fmt.Fprintln(errOut, "callosum:", errText(err))
+			return 1
+		}
+		for _, row := range rows {
+			if _, writeErr := fmt.Fprintf(out, "%s\t%s\t%s\n", row.ID, row.Updated.Format(time.RFC3339), row.State); writeErr != nil {
+				return 1
+			}
+		}
+		if len(rows) == 0 {
+			_, _ = fmt.Fprintln(errOut, "No saved conversations in this workspace.")
+		}
+		return 0
+	}
+	turns, err := rt.Turns(ctx, id)
+	if err != nil {
+		_, _ = fmt.Fprintln(errOut, "callosum:", errText(err))
+		return 1
+	}
+	var b strings.Builder
+	for _, turn := range turns {
+		_, _ = fmt.Fprintf(&b, "user: %s\n", turn.Prompt)
+		for _, s := range turn.Steering {
+			_, _ = fmt.Fprintf(&b, "steer [%s]: %s\n", s.State, s.Content)
+		}
+		_, _ = fmt.Fprintf(&b, "assistant [%s]: %s\n", turn.Outcome, turn.Answer)
+	}
+	if _, err := io.WriteString(out, b.String()); err != nil {
+		return 1
+	}
+	return 0
+}
+
+// contextView prints what a continuation of conversation id would send
+// now for its earlier turns, against limit, and what each turn adds. It
+// shows metadata only, changes nothing and contacts no model.
+func contextView(rt *runtime.Runtime, id string, limit int, out, errOut io.Writer) int {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	view, err := rt.Context(ctx, id)
+	switch {
+	case errors.Is(err, runtime.ErrNoDataDir), errors.Is(err, runtime.ErrDataDirRelative), errors.Is(err, runtime.ErrWorkspaceUnresolved):
+		_, _ = fmt.Fprintln(errOut, "callosum:", errText(err))
+		return 1
+	case err != nil:
+		_, _ = fmt.Fprintf(errOut, "callosum: cannot measure conversation %s: %v\n", id, err)
+		return 1
+	}
+	conv, total := view.ConversationID, view.Bytes
+	var b strings.Builder
+	_, _ = fmt.Fprintf(&b, "conversation=%s context_bytes=%d limit=%d headroom=%d\n", conv, total, limit, max(limit-total, 0))
+	for i, t := range view.Turns {
+		mode := "summary"
+		if t.Retained {
+			mode = "retained"
+		}
+		_, _ = fmt.Fprintf(&b, "turn=%d outcome=%s bytes=%d mode=%s unknown=%d\n", i+1, t.Outcome, t.Bytes, mode, t.Unknown)
+	}
+	for i, t := range view.Turns {
+		if t.Outcome == runtime.OutcomeUnfinished {
+			_, _ = fmt.Fprintf(&b, "note: turn %d is unfinished; if its process has ended, the next durable prompt first records it as interrupted or stopped, which changes its ending note by a few bytes\n", i+1)
+		}
+	}
+	if total >= limit {
+		_, _ = fmt.Fprintf(&b, "no headroom: the earlier turns alone take %d of %d bytes, over the limit for any prompt, so nothing can be sent as a continuation; "+
+			"to go on, hand it off to a new conversation: callosum handoff %s \"prompt\"\n", total, limit, conv)
+	}
+	if _, err := io.WriteString(out, b.String()); err != nil {
+		return 1
+	}
+	return 0
+}
