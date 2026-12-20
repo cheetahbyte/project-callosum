@@ -196,3 +196,59 @@ VALUES (?, 'agent', 'inst', 'local', 'user', 1, 'soma', 'completed', 2, 'req-1')
 		t.Fatalf("record of a migrated conversation:\n%s", h.Snapshot)
 	}
 }
+
+// TestHandoffSwitchesModelOnlyWhenAllowed binds the new conversation of a
+// handoff to another model only with Options.HandoffModel, never to another
+// endpoint or upstream, and leaves the source bound as it was.
+func TestHandoffSwitchesModelOnlyWhenAllowed(t *testing.T) {
+	dir := t.TempDir()
+	s := open(t, dir)
+	ctx := context.Background()
+	src := turn(t, s, bind("/ws"), "", "ORIGINAL-INSTRUCTION", "done", "completed")
+	if conv, model, err := s.BoundModel(ctx, "/ws", src.ID[:8]); err != nil || conv != src.ID || model != "m1" {
+		t.Fatalf("BoundModel = %q %q %v", conv, model, err)
+	}
+	if _, _, err := s.BoundModel(ctx, "/other", src.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("BoundModel in another workspace: %v", err)
+	}
+	other := bind("/ws")
+	other.Model = "m2"
+	conversations := count(t, dir, "conversations")
+	o := opts(textRun)
+	o.HandoffOf = src.ID
+	if _, err := s.Begin(ctx, other, "", "carry on", o); !errors.Is(err, ErrMismatch) {
+		t.Fatalf("another model without HandoffModel: %v", err)
+	}
+	for _, change := range []func(*Binding){
+		func(b *Binding) { b.Endpoint = "http://other/v1" },
+		func(b *Binding) { b.Upstream = "anthropic" },
+	} {
+		b := other
+		change(&b)
+		allowed := opts(textRun)
+		allowed.HandoffOf, allowed.HandoffModel = src.ID, true
+		if _, err := s.Begin(ctx, b, "", "carry on", allowed); !errors.Is(err, ErrMismatch) {
+			t.Errorf("binding %+v with HandoffModel: %v, want ErrMismatch", b, err)
+		}
+	}
+	if n := count(t, dir, "conversations"); n != conversations {
+		t.Fatalf("refusals recorded %d conversations", n-conversations)
+	}
+	o = opts(textRun)
+	o.HandoffOf, o.HandoffModel = src.ID, true
+	h, err := s.Begin(ctx, other, "", "carry on", o)
+	must(t, err)
+	if !strings.Contains(h.Snapshot, "ORIGINAL-INSTRUCTION") {
+		t.Errorf("record:\n%s", h.Snapshot)
+	}
+	must(t, h.Finish(ctx, "carried", "completed"))
+	closePending(t, h)
+	if _, model, err := s.BoundModel(ctx, "/ws", h.ID); err != nil || model != "m2" {
+		t.Errorf("new conversation bound to %q, %v", model, err)
+	}
+	if _, err := s.Begin(ctx, bind("/ws"), h.ID, "next", opts(textRun)); !errors.Is(err, ErrMismatch) {
+		t.Errorf("continuing the new conversation with the old model: %v", err)
+	}
+	turn(t, s, other, h.ID, "next", "ok", "completed")
+	turn(t, s, bind("/ws"), src.ID, "source goes on", "ok", "completed")
+}

@@ -14,6 +14,13 @@
 //		Call: call, Guidance: text,
 //	})
 //
+// Config.Effort sets the reasoning effort of every model request of a run.
+// CheckEffort verifies it against Soma's model catalog first, because Soma
+// replaces or drops an unsupported effort without saying so:
+//
+//	cfg.Effort = "high"
+//	err := inference.CheckEffort(ctx, cfg)
+//
 // RunConversation sends a text-only follow-up after the earlier turns of a
 // conversation, under a run ID the caller supplies; Validate and
 // CheckContext check its input before the caller admits the request:
@@ -70,6 +77,11 @@ type Config struct {
 	Upstream string
 	// Model is the upstream model ID.
 	Model string
+	// Effort is the reasoning effort sent with every model request of the
+	// run: one of Efforts, or "" to send none and leave the upstream's
+	// default. Soma maps an effort a model does not support to another one
+	// without saying so; call CheckEffort first to refuse it instead.
+	Effort string
 	// Budget bounds an agent run: RunEphemeral or RunDurable with a tool
 	// handler. It is not part of the Soma target, and
 	// text-only runs ignore it. The zero value uses the defaults.

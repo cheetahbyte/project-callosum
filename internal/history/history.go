@@ -39,7 +39,7 @@ var (
 	ErrInvalid     = errors.New("invalid history request")
 	ErrNotFound    = errors.New("no conversation with that ID in this working directory")
 	ErrAmbiguous   = errors.New("conversation ID prefix matches more than one conversation; use more characters")
-	ErrMismatch    = errors.New("conversation was started with a different endpoint, upstream or model; switching is not supported")
+	ErrMismatch    = errors.New("conversation was started with a different endpoint, upstream or model, and keeps them")
 	ErrConflict    = errors.New("conversation is in use by another callosum process; wait for it to finish and retry")
 	ErrBusy        = errors.New("history storage is busy; retry shortly")
 	ErrUnreadable  = errors.New("history database is unreadable or not a Callosum database; it was left unchanged")
@@ -155,6 +155,10 @@ type Options struct {
 	// acceptance and refuses it with ErrHandoffLive when a live process
 	// holds it.
 	HandoffOf string
+	// HandoffModel lets a handoff bind the new conversation to a model
+	// other than the source's. The workspace, endpoint and upstream must
+	// still match. Set it only for a model the user chose for this request.
+	HandoffModel bool
 }
 
 // DuplicateError reports that the client request was already accepted. No
@@ -476,6 +480,19 @@ func (s *Store) Resolve(ctx context.Context, workspace, id string) (string, erro
 	return s.resolve(ctx, workspace, id)
 }
 
+// BoundModel returns the full ID of conversation id (or a unique prefix of
+// at least four characters) in workspace and the model it is bound to.
+func (s *Store) BoundModel(ctx context.Context, workspace, id string) (conversation, model string, err error) {
+	if conversation, err = s.resolve(ctx, workspace, id); err != nil {
+		return "", "", err
+	}
+	c, err := s.q.GetConversation(ctx, conversation)
+	if err != nil {
+		return "", "", storageError("read conversation", err)
+	}
+	return conversation, c.Model, nil
+}
+
 // Begin accepts a turn. A blank id starts a new conversation; otherwise id
 // (or a unique prefix) names one in b.Workspace with the same binding.
 // Under the conversation lock it first recovers the conversation's dead
@@ -756,7 +773,7 @@ func (s *Store) accept(ctx context.Context, p *Pending, b Binding, isNew bool, p
 			err = s.prepareContinuation(ctx, q, p, b, now, activity)
 		}
 		if err == nil && p.HandoffOf != "" {
-			err = s.prepareHandoff(ctx, q, p, b, now)
+			err = s.prepareHandoff(ctx, q, p, b, o.HandoffModel, now)
 		}
 		if err != nil {
 			return err

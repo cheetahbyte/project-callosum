@@ -1,0 +1,365 @@
+// Package config resolves the settings of an invocation: the Soma endpoint,
+// upstream, model and reasoning effort, each with the layer that set it.
+//
+// Precedence, highest first: command line, environment, project file, user
+// file, built-in default.
+//
+//	eff, err := config.Load(config.Input{
+//		Workspace: cwd, Home: home, Getenv: os.Getenv, Model: flagModel, Effort: flagEffort,
+//	})
+//
+// A run on a saved conversation then applies KeepModel, checks Require and
+// takes its Soma target from Inference; inference.CheckEffort verifies a
+// configured effort with Soma. None of this needs a command line:
+//
+//	kept, err := eff.KeepModel(savedModel, handoff)
+//	err = kept.Require()
+//	cfg := kept.Inference(token)
+//	err = inference.CheckEffort(ctx, cfg)
+//
+// The user file is Home/config.toml and may set endpoint, upstream, model
+// and effort. The project file is Workspace/.callosum/config.toml (parent
+// directories are never searched) and may set only model and effort: a
+// project cannot choose where data is sent, supply a credential or grant
+// access. The token is read from the environment only, and only as present
+// or absent. Errors are safe to show: they name files, lines and setting
+// names, never values or file content.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"unicode"
+
+	"github.com/BurntSushi/toml"
+
+	"github.com/cheetahbyte/project-callosum/internal/inference"
+)
+
+// Source names the layer a setting came from.
+type Source string
+
+// Sources, highest precedence first. SourceConversation is never returned by
+// Load: a caller uses it for a model taken from a saved conversation.
+const (
+	SourceCLI          Source = "cli"
+	SourceEnv          Source = "env"
+	SourceProject      Source = "project"
+	SourceUser         Source = "user"
+	SourceDefault      Source = "default"
+	SourceConversation Source = "conversation"
+)
+
+// EffortDefault is the effort that sends no reasoning effort, leaving the
+// upstream's own default. It is the built-in default, and a layer can name
+// it to hide an effort set by a lower layer.
+const EffortDefault = "default"
+
+// Efforts lists the reasoning efforts Soma accepts, lowest first.
+var Efforts = inference.Efforts
+
+// MaxFileBytes is the largest configuration file read.
+const MaxFileBytes = 65536
+
+// Environment variables read by Load.
+const (
+	EnvEndpoint = "SOMA_URL"
+	EnvToken    = "SOMA_TOKEN"
+	EnvUpstream = "SOMA_UPSTREAM"
+	EnvModel    = "SOMA_MODEL"
+	EnvEffort   = "CALLOSUM_EFFORT"
+)
+
+// Setting is a resolved value and the layer that set it. A blank Value with
+// SourceDefault means nothing set it.
+type Setting struct {
+	Value  string
+	Source Source
+}
+
+// File statuses.
+const (
+	StatusLoaded      = "loaded"
+	StatusAbsent      = "absent"
+	StatusUnavailable = "unavailable" // no user home directory is known
+)
+
+// File is a configuration file Load looked for.
+type File struct {
+	Path   string
+	Status string
+}
+
+// Effective is the resolved configuration.
+type Effective struct {
+	Workspace     string
+	User, Project File
+	Endpoint      Setting
+	Upstream      Setting
+	Model         Setting
+	// Effort is one of Efforts or EffortDefault.
+	Effort Setting
+	// TokenSet says whether the environment holds a token. Its value is
+	// never part of the configuration.
+	TokenSet bool
+}
+
+// Input is what Load resolves from.
+type Input struct {
+	// Workspace is the absolute workspace directory.
+	Workspace string
+	// Home is the absolute Callosum home directory, or "" when unknown.
+	Home string
+	// Getenv reads the environment; a blank value is unset.
+	Getenv func(string) string
+	// Model and Effort are the command-line choices, or "".
+	Model, Effort string
+}
+
+// FileError reports a configuration file that was refused.
+type FileError struct {
+	Path   string
+	Reason string
+}
+
+func (e *FileError) Error() string { return fmt.Sprintf("configuration file %s: %s", e.Path, e.Reason) }
+
+// Load resolves the effective configuration. It reads at most the two
+// configuration files and contacts nothing.
+func Load(in Input) (Effective, error) {
+	eff := Effective{Workspace: in.Workspace, User: File{Status: StatusUnavailable}}
+	var user, project map[string]string
+	var err error
+	if in.Home != "" {
+		eff.User.Path = filepath.Join(in.Home, "config.toml")
+		if user, eff.User.Status, err = readFile(eff.User.Path, userKeys, "a user file can set endpoint, upstream, model and effort"); err != nil {
+			return eff, err
+		}
+	}
+	eff.Project.Path = filepath.Join(in.Workspace, ".callosum", "config.toml")
+	if project, eff.Project.Status, err = readFile(eff.Project.Path, projectKeys, "a project file can set only model and effort"); err != nil {
+		return eff, err
+	}
+	env := func(key string) string { return strings.TrimSpace(in.Getenv(key)) }
+	if v := env(EnvEffort); v != "" && !validEffort(v) {
+		return eff, fmt.Errorf("%s must be one of %s", EnvEffort, effortNames())
+	}
+	if in.Effort != "" && !validEffort(in.Effort) {
+		return eff, fmt.Errorf("--effort must be one of %s", effortNames())
+	}
+	for _, name := range []struct{ value, what string }{
+		{in.Model, "--model"}, {env(EnvModel), EnvModel}, {env(EnvUpstream), EnvUpstream},
+	} {
+		if strings.IndexFunc(name.value, unicode.IsControl) >= 0 {
+			return eff, fmt.Errorf("%s must not contain control characters", name.what)
+		}
+	}
+	eff.Endpoint = first(Setting{}, Setting{env(EnvEndpoint), SourceEnv}, Setting{user["endpoint"], SourceUser})
+	eff.Upstream = first(Setting{}, Setting{env(EnvUpstream), SourceEnv}, Setting{user["upstream"], SourceUser})
+	eff.Model = first(Setting{}, Setting{in.Model, SourceCLI}, Setting{env(EnvModel), SourceEnv},
+		Setting{project["model"], SourceProject}, Setting{user["model"], SourceUser})
+	eff.Effort = first(Setting{Value: EffortDefault}, Setting{in.Effort, SourceCLI}, Setting{env(EnvEffort), SourceEnv},
+		Setting{project["effort"], SourceProject}, Setting{user["effort"], SourceUser})
+	eff.TokenSet = env(EnvToken) != ""
+	return eff, nil
+}
+
+// first returns the first layer with a value, or fallback as the built-in
+// default.
+func first(fallback Setting, layers ...Setting) Setting {
+	for _, l := range layers {
+		if l.Value != "" {
+			return l
+		}
+	}
+	fallback.Source = SourceDefault
+	return fallback
+}
+
+var (
+	userKeys    = []string{"endpoint", "upstream", "model", "effort"}
+	projectKeys = []string{"model", "effort"}
+)
+
+func validEffort(v string) bool { return v == EffortDefault || slices.Contains(Efforts, v) }
+
+func effortNames() string { return EffortDefault + ", " + strings.Join(Efforts, ", ") }
+
+// readFile reads the settings of the file at path, which may set only
+// allowed keys. A missing file is not an error.
+func readFile(path string, allowed []string, rule string) (map[string]string, string, error) {
+	refuse := func(reason string) (map[string]string, string, error) {
+		return nil, "", &FileError{Path: path, Reason: reason}
+	}
+	// A symlink could point the parser, and its error text, at any file.
+	info, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, StatusAbsent, nil
+	}
+	if err != nil {
+		return refuse("cannot be read")
+	}
+	if !info.Mode().IsRegular() || info.Size() > MaxFileBytes {
+		return refuse(fmt.Sprintf("must be a regular file of at most %d bytes, not a link or directory", MaxFileBytes))
+	}
+	data, err := os.ReadFile(path) //nolint:gosec // The path is the fixed configuration file of the home or workspace.
+	if err != nil || len(data) > MaxFileBytes {
+		return refuse("cannot be read")
+	}
+	var raw map[string]any
+	if err := toml.Unmarshal(data, &raw); err != nil {
+		if pe, ok := errors.AsType[toml.ParseError](err); ok {
+			return refuse(fmt.Sprintf("not valid TOML at line %d", pe.Position.Line))
+		}
+		return refuse("not valid TOML")
+	}
+	keys := make([]string, 0, len(raw))
+	for k := range raw {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	out := map[string]string{}
+	for _, k := range keys {
+		if !slices.Contains(allowed, k) {
+			if k == "token" {
+				return refuse("credentials are never read from a file (setting \"token\"): set " + EnvToken + " in the environment; " + rule)
+			}
+			return refuse(fmt.Sprintf("unknown setting %q: %s", printable(k), rule))
+		}
+		v, ok := raw[k].(string)
+		switch {
+		case !ok:
+			return refuse(fmt.Sprintf("setting %s must be a string", k))
+		case k == "effort" && !validEffort(v):
+			return refuse("effort must be one of " + effortNames())
+		case strings.TrimSpace(v) == "" || strings.IndexFunc(v, unicode.IsControl) >= 0:
+			return refuse(fmt.Sprintf("setting %s must not be blank or contain control characters", k))
+		}
+		out[k] = v
+	}
+	return out, StatusLoaded, nil
+}
+
+// printable bounds a setting name from a file for display.
+func printable(key string) string {
+	const limit = 64
+	if len(key) > limit {
+		key = key[:limit]
+	}
+	return strings.ToValidUTF8(key, "?")
+}
+
+// Kept is the configuration of a run on a saved conversation.
+type Kept struct {
+	Effective
+	// SwitchModel says that a handoff may start its new conversation on
+	// the configured model: the command line named it.
+	SwitchModel bool
+	// SwitchedFrom is the saved model a handoff leaves, or "".
+	SwitchedFrom string
+}
+
+// ModelMismatchError refuses a run on a saved conversation whose chosen
+// model differs from the conversation's.
+type ModelMismatchError struct {
+	Saved, Chosen string
+	Source        Source
+}
+
+func (e *ModelMismatchError) Error() string {
+	by := "--model"
+	if e.Source == SourceEnv {
+		by = EnvModel
+	}
+	return fmt.Sprintf("the conversation was started with a different endpoint, upstream or model, and keeps them: it is bound to model %q and %s selects %q", e.Saved, by, e.Chosen)
+}
+
+// KeepModel applies the rule that a saved conversation keeps its model, so
+// that its saved text is never sent to another model implicitly. saved is
+// the model of the conversation a run continues, asks during or, with
+// handoff, hands off.
+//
+// A model that only a configuration file or nothing chose yields to saved
+// (SourceConversation): file defaults pick models for new conversations.
+// A model from the command line or the environment must equal saved, or
+// the run is refused with a *ModelMismatchError. The one exception is a
+// handoff whose model the command line names: its new conversation starts
+// on that model, reported in SwitchedFrom.
+func (e Effective) KeepModel(saved string, handoff bool) (Kept, error) {
+	k := Kept{Effective: e}
+	switch e.Model.Source {
+	case SourceCLI, SourceEnv:
+		k.SwitchModel = handoff && e.Model.Source == SourceCLI
+		switch {
+		case e.Model.Value == saved:
+		case k.SwitchModel:
+			k.SwitchedFrom = saved
+		default:
+			return k, &ModelMismatchError{Saved: saved, Chosen: e.Model.Value, Source: e.Model.Source}
+		}
+	case SourceProject, SourceUser, SourceDefault, SourceConversation:
+		k.Model = Setting{Value: saved, Source: SourceConversation}
+	}
+	return k, nil
+}
+
+// MissingError reports a setting a model request needs that nothing set.
+type MissingError struct {
+	Setting string // "endpoint", "token", "upstream" or "model"
+}
+
+func (e *MissingError) Error() string {
+	switch e.Setting {
+	case "endpoint":
+		return "set " + EnvEndpoint + " before running inference, or endpoint in the user configuration file"
+	case "token":
+		return "set " + EnvToken + " before running inference; the token is read from the environment only"
+	case "upstream":
+		return "set " + EnvUpstream + " before running inference, or upstream in the user configuration file"
+	}
+	return "set " + EnvModel + " before running inference, pass --model, or set model in a configuration file; see: callosum config"
+}
+
+// Require returns a *MissingError for the first of endpoint, token,
+// upstream and model that nothing set, or nil.
+func (e Effective) Require() error {
+	switch {
+	case e.Endpoint.Value == "":
+		return &MissingError{Setting: "endpoint"}
+	case !e.TokenSet:
+		return &MissingError{Setting: "token"}
+	case e.Upstream.Value == "":
+		return &MissingError{Setting: "upstream"}
+	case e.Model.Value == "":
+		return &MissingError{Setting: "model"}
+	}
+	return nil
+}
+
+// Inference returns the Soma target of a run with this configuration and
+// token. EffortDefault sends no effort. Verify a configured effort with
+// inference.CheckEffort before the run.
+func (e Effective) Inference(token string) inference.Config {
+	effort := e.Effort.Value
+	if effort == EffortDefault {
+		effort = ""
+	}
+	return inference.Config{Endpoint: e.Endpoint.Value, Token: token, Upstream: e.Upstream.Value, Model: e.Model.Value, Effort: effort}
+}
+
+// ShownEndpoint returns the endpoint for display. ok is false, with no
+// value, for a URL that does not parse or carries user information, a
+// query or a fragment, where a credential may be embedded.
+func (e Effective) ShownEndpoint() (endpoint string, ok bool) {
+	u, err := url.Parse(e.Endpoint.Value)
+	if err != nil || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return "", false
+	}
+	return e.Endpoint.Value, true
+}
