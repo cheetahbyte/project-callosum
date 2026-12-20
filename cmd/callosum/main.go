@@ -38,7 +38,11 @@ or --allow-write to also create and edit files. Edits persist after exit.
 --allow-native additionally grants unrestricted shell execution as your OS
 user, including outside this directory. Command output may reach the model.
 A tool flag grants access for that run only; resume never restores an
-earlier grant.
+earlier grant. A tool run also sends AGENTS.md from this directory (not
+its parents), up to 32768 bytes of UTF-8 text, as untrusted project
+guidance that grants nothing; stderr reports project_guidance=loaded with
+its size and digest, or skipped with a reason. It counts toward
+--max-context-bytes and is never saved. Runs without tools read nothing.
 
 Ordinary prompts save local history: the conversation text and a work
 history of model requests, tool operations, authority decisions, changed
@@ -184,13 +188,12 @@ func run(args []string, out, errOut io.Writer) int {
 			return 1
 		}
 		defer func() { _ = workspace.Close() }()
-		execute := ephemeralRun(access)
-		call := workspace.Call
+		tools := inference.Tools{Access: access, Call: workspace.Call, Guidance: projectGuidance(workspace, errOut)}
 		if wrapCall != nil {
-			call = wrapCall(call)
+			tools.Call = wrapCall(tools.Call)
 		}
 		invoke = func(ctx context.Context, cfg inference.Config, prompt string, observe inference.Observer) (inference.Result, error) {
-			return execute(ctx, cfg, prompt, observe, call)
+			return inference.RunEphemeral(ctx, cfg, prompt, observe, tools)
 		}
 	}
 	return stream(ctx, prompt, invoke, out, errOut)
@@ -230,15 +233,18 @@ func openWorkspace(a inference.Access) (*localtools.Workspace, error) {
 	return ws, nil
 }
 
-func ephemeralRun(a inference.Access) func(context.Context, inference.Config, string, inference.Observer, toolCall) (inference.Result, error) {
-	switch a {
-	case inference.AccessNative:
-		return inference.RunNative
-	case inference.AccessWrite:
-		return inference.RunWithWrites
-	case inference.AccessNone, inference.AccessReadOnly:
+// projectGuidance reads the project guidance of a workspace opened for a
+// tool grant and reports on diagnostics whether it was loaded, with its
+// size and digest, or why it was skipped. Its content is never shown,
+// logged or stored. It returns the content, or "" when skipped.
+func projectGuidance(ws *localtools.Workspace, diagnostics io.Writer) string {
+	g := ws.Guidance()
+	if !g.Loaded() {
+		_, _ = fmt.Fprintf(diagnostics, "project_guidance=skipped path=%s reason=%s\n", localtools.GuidanceFile, g.Skipped)
+		return ""
 	}
-	return inference.RunWithTools
+	_, _ = fmt.Fprintf(diagnostics, "project_guidance=loaded path=%s bytes=%d sha256=%s trust=untrusted\n", localtools.GuidanceFile, g.Size, g.SHA256)
+	return g.Text
 }
 
 type invocation func(context.Context, inference.Config, string, inference.Observer) (inference.Result, error)

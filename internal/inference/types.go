@@ -11,6 +11,14 @@
 //	res, err := inference.RunWithWrites(ctx, cfg, prompt, observer, call)
 //	res, err := inference.RunNative(ctx, cfg, prompt, observer, call)
 //
+// RunEphemeral selects those tools by Access and can send the workspace's
+// project guidance, labeled untrusted, in every request's system prompt;
+// Durable.Guidance does the same for a durable run:
+//
+//	res, err := inference.RunEphemeral(ctx, cfg, prompt, observer, inference.Tools{
+//		Access: inference.AccessReadOnly, Call: call, Guidance: text,
+//	})
+//
 // RunConversation sends a text-only follow-up after the earlier turns of a
 // conversation, under a run ID the caller supplies; Validate and
 // CheckContext check its input before the caller admits the request:

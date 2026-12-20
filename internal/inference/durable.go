@@ -154,6 +154,13 @@ type Durable struct {
 	Snapshot string
 	// Steering, when set, supplies the user's steering of this run.
 	Steering SteeringSource
+	// Guidance, when set, is the exact content of the workspace's project
+	// guidance file. Every request sends it in its system prompt, labeled as
+	// untrusted advice that grants nothing, and it counts toward the context
+	// limit. It is never part of the messages, so a later run of the
+	// conversation sends only its own. It requires a tool grant: with
+	// AccessNone it is an *InputError ("guidance").
+	Guidance string
 }
 
 // Steer is one steering message of the user.
@@ -302,19 +309,14 @@ func RunDurable(ctx context.Context, cfg Config, prompt string, obs Observer, d 
 	if d.Recorder == nil {
 		return Result{}, &InputError{Field: "run", Message: "no work history recorder is configured"}
 	}
-	in := runInput{runID: d.RunID, msgs: msgs, size: size, limit: limit, rec: d.Recorder, steer: d.Steering}
-	var tools toolset
-	switch d.Access {
-	case AccessNone:
+	tools, err := toolsFor(d.Access, d.Guidance)
+	if err != nil {
+		return Result{}, err
+	}
+	system := guidanceSystem(d.Guidance)
+	in := runInput{runID: d.RunID, msgs: msgs, system: system, size: size + len(system), limit: limit, rec: d.Recorder, steer: d.Steering}
+	if d.Access == AccessNone {
 		return runText(ctx, cfg, in, obs)
-	case AccessReadOnly:
-		tools = readTools
-	case AccessWrite:
-		tools = writeTools
-	case AccessNative:
-		tools = nativeTools
-	default:
-		return Result{}, &InputError{Field: "tools", Message: "the tool access mode is unknown"}
 	}
 	if d.Call == nil {
 		return Result{}, &InputError{Field: "tools", Message: "no tool handler is configured"}
@@ -326,10 +328,12 @@ func RunDurable(ctx context.Context, cfg Config, prompt string, obs Observer, d 
 type runInput struct {
 	runID string
 	msgs  []soma.Message
-	size  int            // the context size checked against limit
-	limit int            // the context limit; 0 for runs without one
-	rec   Recorder       // nil for runs without work history
-	steer SteeringSource // nil for runs without steering
+	// system is the system prompt of every request: labeled guidance, or "".
+	system string
+	size   int            // the context size checked against limit, system included
+	limit  int            // the context limit; 0 for runs without one
+	rec    Recorder       // nil for runs without work history
+	steer  SteeringSource // nil for runs without steering
 }
 
 // overLimit ends a run whose context exceeds its limit before any request.

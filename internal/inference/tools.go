@@ -136,7 +136,7 @@ type toolHandler = func(context.Context, string, json.RawMessage) (string, error
 // batch, a truncated reply or an exhausted limit ends the run before any call
 // of that reply runs. call must honor ctx.
 func RunWithTools(ctx context.Context, cfg Config, prompt string, obs Observer, call func(context.Context, string, json.RawMessage) (string, error)) (Result, error) {
-	return runEphemeralTools(ctx, cfg, prompt, obs, call, readTools)
+	return RunEphemeral(ctx, cfg, prompt, obs, Tools{Access: AccessReadOnly, Call: call})
 }
 
 // RunWithWrites is RunWithTools that also offers write and edit; only it
@@ -152,7 +152,7 @@ func RunWithTools(ctx context.Context, cfg Config, prompt string, obs Observer, 
 // may have changed. Mutations are never retried; an error returned after
 // cancellation reports the call as cancelled, its effect unknown.
 func RunWithWrites(ctx context.Context, cfg Config, prompt string, obs Observer, call func(context.Context, string, json.RawMessage) (string, error)) (Result, error) {
-	return runEphemeralTools(ctx, cfg, prompt, obs, call, writeTools)
+	return RunEphemeral(ctx, cfg, prompt, obs, Tools{Access: AccessWrite, Call: call})
 }
 
 // RunNative is RunWithWrites that also offers shell; only it dispatches
@@ -169,19 +169,7 @@ func RunWithWrites(ctx context.Context, cfg Config, prompt string, obs Observer,
 // ToolError; cancelled is ToolCancelled. Any other success result is reported
 // to the model as an error saying the command may have run.
 func RunNative(ctx context.Context, cfg Config, prompt string, obs Observer, call func(context.Context, string, json.RawMessage) (string, error)) (Result, error) {
-	return runEphemeralTools(ctx, cfg, prompt, obs, call, nativeTools)
-}
-
-// runEphemeralTools validates a tool run without work history and runs it
-// under a new run ID.
-func runEphemeralTools(ctx context.Context, cfg Config, prompt string, obs Observer, call toolHandler, tools toolset) (Result, error) {
-	if err := validate(ctx, cfg, prompt); err != nil {
-		return Result{}, err
-	}
-	if call == nil {
-		return Result{}, &InputError{Field: "tools", Message: "no tool handler is configured"}
-	}
-	return runTools(ctx, cfg, runInput{runID: newID(), msgs: []soma.Message{userMessage(prompt)}}, obs, call, tools)
+	return RunEphemeral(ctx, cfg, prompt, obs, Tools{Access: AccessNative, Call: call})
 }
 
 // runTools runs a validated tool run, looping until a reply asks for no
@@ -218,7 +206,7 @@ func runTools(ctx context.Context, cfg Config, s runInput, obs Observer, call to
 		if !r.beginRequest(ctx, s.rec, reqID, steering) {
 			return r.stopped(ctx), nil
 		}
-		msg, err := r.stream(ctx, p, soma.Request{Model: cfg.Model, Messages: messages, Tools: tools.specs})
+		msg, err := r.stream(ctx, p, soma.Request{Model: cfg.Model, System: s.system, Messages: messages, Tools: tools.specs})
 		stored := r.closeRequest(ctx, s.rec, settledRequest(ctx, reqID, msg, err, tools))
 		if stored && completing(ctx, msg, err) && r.superseded(ctx, s.steer) {
 			if !r.supersede(msg, r.res.Requests) {

@@ -115,6 +115,7 @@ type durable struct {
 	retain       bool
 	requestID    string
 	maxContext   int
+	guidance     string // project guidance the run sends; set only with a tool grant
 }
 
 // errStoreFailed ends a run whose work history could not be saved.
@@ -135,6 +136,7 @@ func savedInvocation(d durable, diagnostics io.Writer) invocation {
 			}
 			defer func() { _ = w.Close() }()
 			ws, call = w, w.Call
+			d.guidance = projectGuidance(w, diagnostics)
 			if wrapCall != nil {
 				call = wrapCall(call)
 			}
@@ -156,7 +158,7 @@ func savedInvocation(d durable, diagnostics io.Writer) invocation {
 		rec := newRecorder(store, pending, ws)
 		result, runErr := inference.RunDurable(ctx, cfg, prompt, rec.observe(obs), inference.Durable{
 			RunID: pending.RunID, Prior: priorTurns(pending.Prior), MaxContextBytes: d.maxContext,
-			Access: access, Call: call, Recorder: rec, Snapshot: pending.Snapshot, Steering: rec,
+			Access: access, Call: call, Recorder: rec, Snapshot: pending.Snapshot, Steering: rec, Guidance: d.guidance,
 		})
 		if store.Failed() {
 			// The store refuses every later write: leave the run unfinished.
@@ -202,7 +204,7 @@ func accept(ctx context.Context, store *history.Store, b history.Binding, d dura
 		Retain:        d.retain,
 		ClientRequest: d.requestID,
 		Check: func(prior []history.Turn, snapshot string) error {
-			return inference.CheckSnapshotContext(d.maxContext, priorTurns(prior), snapshot, prompt)
+			return inference.CheckRunContext(d.maxContext, priorTurns(prior), snapshot, d.guidance, prompt)
 		},
 		SideOf:   d.sideOf,
 		SideKind: d.sideKind,
@@ -286,8 +288,15 @@ func beginError(err error, d durable) error {
 		return &exitError{code: 1, msg: fmt.Sprintf("cannot continue conversation %s: earlier run %s: %s; nothing was sent", conversation, re.RunID, re.Reason)}
 	}
 	if le, ok := errors.AsType[*inference.LimitError](err); ok {
-		return &exitError{code: 1, msg: fmt.Sprintf("cannot continue conversation %s: %s, or raise --max-context-bytes (at most %d); nothing was sent",
-			conversation, le.Error(), inference.MaxContextBytes)}
+		what := "cannot continue conversation " + conversation
+		if conversation == "" {
+			what = "cannot start a conversation"
+		}
+		if d.guidance != "" {
+			what += fmt.Sprintf(" (the context includes %d bytes of project guidance from %s)", len(d.guidance), localtools.GuidanceFile)
+		}
+		return &exitError{code: 1, msg: fmt.Sprintf("%s: %s, or raise --max-context-bytes (at most %d); nothing was sent",
+			what, le.Error(), inference.MaxContextBytes)}
 	}
 	if ie, ok := errors.AsType[*inference.InputError](err); ok {
 		// Raised while rebuilding the context: a record problem, not user input.
