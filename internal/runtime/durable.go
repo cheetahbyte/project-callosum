@@ -337,10 +337,10 @@ func priorTurns(turns []history.Turn) []inference.Turn {
 			for _, c := range r.Calls {
 				call := inference.PriorCall{
 					CallID: c.CallID, Name: c.Name, Tool: c.Tool, Arguments: c.Arguments,
-					State: inference.CallState(c.State), Detail: c.Detail(),
+					State: inference.CallState(c.State), Detail: c.Detail(), Handle: c.OperationID,
 				}
 				if c.Result != nil {
-					call.Result = &inference.PriorResult{Content: c.Result.Content, IsError: c.Result.IsError}
+					call.Result = &inference.PriorResult{Content: c.Result.Content, IsError: c.Result.IsError, Masked: c.MaskedBy != ""}
 				}
 				reply.Calls = append(reply.Calls, call)
 			}
