@@ -140,7 +140,10 @@ import Testing
         #expect(try fixture.directory(of: "callosum") == fixture.checkout.path)
         #expect(events.contains(.answer("checked")))
         #expect(events.last == .exit(0))
-        guard case .progress(let accepted)? = events.first else { Issue.record("\(events)"); return }
-        #expect(accepted.kind == .accepted && accepted.runID == "r1")
+        // stdout and stderr are separate pipes, so only their own order is fixed.
+        let accepted = events.compactMap { event -> CallosumKit.Progress? in
+            if case .progress(let progress) = event, progress.kind == .accepted { progress } else { nil }
+        }
+        #expect(accepted.map { $0.runID } == ["r1"])
     }
 }
