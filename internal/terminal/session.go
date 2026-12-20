@@ -43,8 +43,10 @@ type Session struct {
 	// Editor makes the session edit its input itself: In sends the keys
 	// of a terminal (Input, which the session switches to raw mode) and
 	// Err is a terminal. Input is read and edited while runs work.
-	Editor      bool
-	OutTerminal bool       // in editor mode, Out is the same terminal as Err
+	Editor bool
+	// OutTerminal means Out is a terminal: its text is shown as Visible
+	// shows it. In editor mode, Out is then the same terminal as Err.
+	OutTerminal bool
 	Width       func() int // the terminal's width in cells; nil means 80
 
 	screen       *screen
@@ -68,7 +70,7 @@ func (s *Session) Run(ctx context.Context) error {
 	}
 	s.scope = scope
 	styled := s.Styled || s.Editor
-	s.screen = &screen{out: s.Out, err: s.Err, styled: styled, color: styled && s.Color, live: s.Editor, outLive: s.Editor && s.OutTerminal, width: s.Width}
+	s.screen = &screen{out: s.Out, err: s.Err, styled: styled, outTerm: s.OutTerminal, color: styled && s.Color, live: s.Editor, outLive: s.Editor && s.OutTerminal, width: s.Width}
 	defer s.screen.end()
 	if s.Editor {
 		s.Input.Raw()

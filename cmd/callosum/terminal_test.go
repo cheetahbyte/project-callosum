@@ -526,3 +526,49 @@ func TestTerminalTimeoutBoundsOrdinaryTurn(t *testing.T) {
 		t.Fatalf("exit %d", code)
 	}
 }
+
+// takeover is model text that would set the title, write the clipboard
+// and clear the screen if a terminal obeyed it.
+const takeover = "before \x1b]0;owned\x07\x1b]52;c;ZXZpbA==\x07\x1b[2J after"
+
+// TestModelTextCannotControlTheTerminal: on a terminal, control sequences
+// in an answer are shown as text, in the session and for a prompt.
+func TestModelTextCannotControlTheTerminal(t *testing.T) {
+	const shown = "before ^[]0;owned^G^[]52;c;ZXZpbA==^G^[[2J after"
+	p := newProvider(t, func(_ int, s *liveStream) { s.answer(takeover) })
+	dir, env := t.TempDir(), p.env(t, "NO_COLOR=1")
+
+	term := startTTY(t, dir, env)
+	term.expect(" > ")
+	term.write("hi\r")
+	p.next(0)
+	term.expect(shown)
+	term.expect("completed · ")
+	term.expect(" > ")
+	term.write("/quit\r")
+	if code := term.exit(); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+
+	prompt := startTTY(t, dir, env, "--", "hi")
+	p.next(1)
+	prompt.expect(shown)
+	if code := prompt.exit(); code != 0 {
+		t.Fatalf("prompt exit %d", code)
+	}
+	for _, out := range []string{term.output(), prompt.output()} {
+		if strings.Contains(out, "\x1b]") || strings.Contains(out, "\x07") || strings.Contains(out, "\x1b[2J") {
+			t.Fatalf("a control sequence reached the terminal:\n%q", out)
+		}
+	}
+}
+
+// TestPipedPromptKeepsModelTextAsSent: a pipe is data, not a display, so
+// the answer reaches it byte for byte.
+func TestPipedPromptKeepsModelTextAsSent(t *testing.T) {
+	p := newProvider(t, func(_ int, s *liveStream) { s.answer(takeover) })
+	out, diag, code := runPiped(t, t.TempDir(), p.env(t), "", "--", "hi")
+	if code != 0 || out != takeover {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, out, diag)
+	}
+}
