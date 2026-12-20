@@ -1,0 +1,276 @@
+package hosted
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/cheetahbyte/project-callosum/internal/hosted/wire"
+	"github.com/cheetahbyte/project-callosum/internal/inference"
+)
+
+// run is one run the host owns, from the reservation of its request ID
+// until it is evicted.
+type run struct {
+	requestID string
+	promptSum [sha256.Size]byte
+	cancel    context.CancelFunc
+	began     time.Time
+
+	// ready is closed once a start request for this run can be answered:
+	// the run started, or it was refused.
+	ready     chan struct{}
+	readyOnce sync.Once
+
+	mu       sync.Mutex
+	log      eventLog
+	changed  chan struct{} // closed and replaced whenever log changes
+	stopping bool          // cancellation was accepted
+	started  bool          // a started event was accepted
+	finished bool          // RunFunc returned; later observer calls are dropped
+	refusal  *refusal      // set when no run started; the start request's answer
+}
+
+// refusal is the error response for a start request whose run never started.
+type refusal struct {
+	status  int
+	code    wire.ErrorCode
+	message string
+}
+
+var refusedInternal = &refusal{status: http.StatusInternalServerError, code: wire.CodeInternal, message: "the host could not start the run"}
+
+// genericFailure ends a run whose RunFunc broke its contract.
+var genericFailure = wire.Failure{Category: string(inference.FailProvider), Message: "the run failed unexpectedly"}
+
+func refusedInput(err error) *refusal {
+	msg := "the run could not be started"
+	if ie, ok := errors.AsType[*inference.InputError](err); ok && ie.Message != "" {
+		msg = ie.Message
+	}
+	return &refusal{status: http.StatusBadRequest, code: wire.CodeInvalidRequest, message: msg}
+}
+
+func (r *run) markReady() { r.readyOnce.Do(func() { close(r.ready) }) }
+
+// notifyLocked wakes every observer waiting for a change. r.mu is held.
+func (r *run) notifyLocked() {
+	close(r.changed)
+	r.changed = make(chan struct{})
+}
+
+// stop records that cancellation was accepted. The caller cancels.
+func (r *run) stop() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.stopping = true
+	if r.started && r.log.status == wire.StatusActive {
+		r.log.status = wire.StatusStopping
+		r.notifyLocked()
+	}
+}
+
+// beginLocked accepts the run's start. r.mu is held.
+func (r *run) beginLocked(info inference.RunInfo) {
+	r.started = true
+	r.log.runID, r.log.upstream, r.log.model = info.RunID, info.Upstream, info.Model
+	if r.stopping {
+		r.log.status = wire.StatusStopping
+	}
+	r.log.append(wire.Event{Kind: wire.EventStarted})
+	r.notifyLocked()
+}
+
+func (r *run) snapshot() wire.Snapshot {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.log.snapshot()
+}
+
+// reserve admits a new run for the request ID, or reports the existing
+// run for it. It returns a refusal when the host cannot admit one. cancel
+// cancels the new run's context.
+func (h *Host) reserve(req wire.StartRequest, sum [sha256.Size]byte, cancel context.CancelFunc) (r *run, existing bool, ref *refusal) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.shutting {
+		return nil, false, &refusal{status: http.StatusServiceUnavailable, code: wire.CodeShuttingDown, message: "the host is shutting down"}
+	}
+	if r = h.requests[req.RequestID]; r != nil {
+		if r.promptSum != sum {
+			return nil, false, &refusal{status: http.StatusConflict, code: wire.CodeRequestConflict, message: "the request ID was already used with a different prompt"}
+		}
+		return r, true, nil
+	}
+	if h.active >= h.opts.MaxActive {
+		return nil, false, &refusal{status: http.StatusTooManyRequests, code: wire.CodeBusy, message: "too many active runs; retry later"}
+	}
+	r = &run{
+		requestID: req.RequestID,
+		promptSum: sum,
+		cancel:    cancel,
+		began:     time.Now(),
+		ready:     make(chan struct{}),
+		log:       newEventLog(h.opts.RetainEvents, h.opts.RetainBytes),
+		changed:   make(chan struct{}),
+	}
+	h.requests[req.RequestID] = r
+	h.active++
+	h.wg.Add(1)
+	return r, false, nil
+}
+
+// execute performs r on its own goroutine. ctx is the run's context.
+func (h *Host) execute(ctx context.Context, r *run, prompt string) {
+	defer h.wg.Done()
+	defer r.cancel()
+	res, panicked, err := callRun(ctx, h.opts.Run, prompt, func(ev inference.Event) { h.observe(r, ev) })
+	h.finish(r, res, panicked, err)
+}
+
+// callRun calls fn and recovers a panic, so that a broken RunFunc cannot
+// take the host down.
+func callRun(ctx context.Context, fn RunFunc, prompt string, obs inference.Observer) (res inference.Result, panicked bool, err error) {
+	defer func() {
+		if recover() != nil {
+			panicked = true
+		}
+	}()
+	res, err = fn(ctx, prompt, obs)
+	return res, false, err
+}
+
+// observe is the run's inference.Observer. It appends to the log and never
+// blocks on a client.
+func (h *Host) observe(r *run, ev inference.Event) {
+	r.mu.Lock()
+	if r.finished || r.refusal != nil {
+		r.mu.Unlock()
+		return
+	}
+	if ev.Kind == inference.EventStarted {
+		if r.started {
+			r.mu.Unlock()
+			return
+		}
+		r.beginLocked(ev.Run)
+		r.mu.Unlock()
+		if h.register(r, ev.Run.RunID) {
+			r.markReady()
+		}
+		return
+	}
+	if wev, ok := convertEvent(ev); ok && r.started {
+		r.log.append(wev)
+		r.notifyLocked()
+	}
+	r.mu.Unlock()
+}
+
+// register makes a started run reachable by its ID. A missing or reused
+// run ID breaks the RunFunc contract: the run is cancelled and refused.
+func (h *Host) register(r *run, id string) bool {
+	h.mu.Lock()
+	_, taken := h.runs[id]
+	if id != "" && !taken {
+		h.runs[id] = r
+	}
+	h.mu.Unlock()
+	if id == "" || taken {
+		r.mu.Lock()
+		r.refusal = refusedInternal
+		r.mu.Unlock()
+		r.cancel()
+		return false
+	}
+	return true
+}
+
+// finish settles r after its RunFunc returned.
+func (h *Host) finish(r *run, res inference.Result, panicked bool, err error) {
+	r.mu.Lock()
+	r.finished = true
+	late := false // started only now, from the Result
+	if r.refusal == nil && !r.started {
+		switch {
+		case panicked || (err == nil && res.RunID == ""):
+			r.refusal = refusedInternal
+		case err != nil:
+			r.refusal = refusedInput(err)
+		default:
+			r.beginLocked(res.RunInfo)
+			late = true
+		}
+	}
+	r.mu.Unlock()
+	if late {
+		h.register(r, res.RunID)
+	}
+
+	r.mu.Lock()
+	if r.refusal != nil {
+		r.mu.Unlock()
+		h.release(r)
+		r.markReady()
+		return
+	}
+	result := convertResult(res)
+	if panicked || err != nil {
+		result = &wire.Result{
+			Outcome:         string(inference.OutcomeFailed),
+			Partial:         r.log.text.Len() > 0,
+			UpstreamOutcome: string(inference.UpstreamUnknown),
+			ElapsedMS:       time.Since(r.began).Milliseconds(),
+			Failure:         &genericFailure,
+		}
+	} else if res.Unstreamed != "" {
+		r.log.append(wire.Event{Kind: wire.EventText, Text: res.Unstreamed})
+	}
+	r.log.append(wire.Event{Kind: wire.EventOutcome, Result: result})
+	r.notifyLocked()
+	r.mu.Unlock()
+
+	h.retire(r)
+	r.markReady()
+}
+
+// release forgets a run that never started, so its request ID can be used
+// again.
+func (h *Host) release(r *run) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.requests[r.requestID] == r {
+		delete(h.requests, r.requestID)
+	}
+	h.active--
+}
+
+// retire moves an ended run to the retained ended runs, evicting the oldest
+// beyond RetainRuns together with its request ID.
+func (h *Host) retire(r *run) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.active--
+	h.ended = append(h.ended, r)
+	for len(h.ended) > h.opts.RetainRuns {
+		old := h.ended[0]
+		h.ended[0] = nil
+		h.ended = h.ended[1:]
+		id := old.snapshot().RunID
+		if h.runs[id] == old {
+			delete(h.runs, id)
+		}
+		if h.requests[old.requestID] == old {
+			delete(h.requests, old.requestID)
+		}
+	}
+}
+
+func (h *Host) lookup(id string) *run {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.runs[id]
+}

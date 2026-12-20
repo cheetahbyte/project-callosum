@@ -1,0 +1,203 @@
+// Package wire is the contract between a hosted runtime and its local
+// clients: HTTP/1.1 with JSON over a private Unix domain socket.
+//
+//	POST /v1/runs                      StartRequest  -> StartResponse (201 new, 200 duplicate)
+//	GET  /v1/runs/{id}                               -> Snapshot
+//	POST /v1/runs/{id}/cancel                        -> Snapshot (idempotent)
+//	GET  /v1/runs/{id}/events[?after=N]              -> stream of Frame, one JSON object per line
+//
+// Any other status carries an ErrorResponse. Messages are safe to show. An
+// unknown path or method is 404 with CodeInvalidRequest. A cancel reply
+// reports StatusStopping, or StatusEnded when the run settled first.
+//
+// # Observing
+//
+// Every event of a run has a cursor: 1 for its first event, increasing by
+// one. The events stream sends frames in cursor order and ends after the
+// frame that reports the end of the run: an EventOutcome event, or a
+// snapshot whose Status is StatusEnded. A stream that closes earlier was
+// disconnected; reconnect with after set to the cursor of the last frame
+// received.
+//
+//   - With after=N the stream replays events N+1.. when the host still
+//     retains them, then continues live.
+//   - Without after, or when N is outside the retained window, the first
+//     frame is a snapshot instead. A snapshot replaces everything the client
+//     knows about the run up to its cursor: discard accumulated text and
+//     adopt the snapshot's.
+//
+// Run state is held in the host's memory only. After a host restart every
+// earlier run ID and cursor is unknown (CodeUnknownRun); nothing is replayed.
+//
+// The contract carries no credential, endpoint or prompt back to a client.
+package wire
+
+// Content types.
+const (
+	ContentJSON   = "application/json"
+	ContentStream = "application/x-ndjson"
+)
+
+// StartRequest asks the host to start one run.
+type StartRequest struct {
+	// RequestID deduplicates a resend: the same ID with the same prompt
+	// reports the run already started, without new work. It is required,
+	// at most 128 bytes of printable ASCII without spaces.
+	RequestID string `json:"request_id"`
+	Prompt    string `json:"prompt"`
+	// TimeoutMS bounds the run; 0 selects the host's default. Values over
+	// the host's maximum are rejected.
+	TimeoutMS int64 `json:"timeout_ms,omitempty"`
+}
+
+// StartResponse reports the run a StartRequest refers to.
+type StartResponse struct {
+	Run Snapshot `json:"run"`
+	// Duplicate is true when RequestID named a run that already existed.
+	Duplicate bool `json:"duplicate,omitempty"`
+}
+
+// Status is the lifecycle of a hosted run.
+type Status string
+
+// Run statuses.
+const (
+	StatusActive   Status = "active"
+	StatusStopping Status = "stopping" // cancellation accepted, not yet settled
+	StatusEnded    Status = "ended"    // Result is set
+)
+
+// Snapshot is the current state of a run, complete up to Cursor.
+type Snapshot struct {
+	RunID string `json:"run_id"`
+	// Cursor is the cursor of the last event this snapshot includes.
+	Cursor   uint64 `json:"cursor"`
+	Status   Status `json:"status"`
+	Upstream string `json:"upstream,omitempty"`
+	Model    string `json:"model,omitempty"`
+	// State is the latest progress state (see the inference package):
+	// "requesting", "waiting", "streaming", "stopping" or "running_tool".
+	State string `json:"state,omitempty"`
+	// Text is all answer text observed so far.
+	Text string `json:"text,omitempty"`
+	// Result is set when Status is StatusEnded.
+	Result *Result `json:"result,omitempty"`
+}
+
+// EventKind identifies an Event.
+type EventKind string
+
+// Event kinds. Their meaning follows the inference package's events.
+const (
+	EventStarted  EventKind = "started"
+	EventState    EventKind = "state"
+	EventText     EventKind = "text"
+	EventRequest  EventKind = "request"
+	EventTool     EventKind = "tool"
+	EventSteering EventKind = "steering"
+	// EventOutcome is the last event of a run, with Result set.
+	EventOutcome EventKind = "outcome"
+)
+
+// Event is one observation of a run. Only the field for its Kind is set.
+type Event struct {
+	Kind     EventKind `json:"kind"`
+	State    string    `json:"state,omitempty"`    // EventState
+	Text     string    `json:"text,omitempty"`     // EventText: one answer fragment
+	Request  *Request  `json:"request,omitempty"`  // EventRequest
+	Tool     *Tool     `json:"tool,omitempty"`     // EventTool
+	Steering *Steering `json:"steering,omitempty"` // EventSteering
+	Result   *Result   `json:"result,omitempty"`   // EventOutcome
+}
+
+// Request identifies one logical model request of a run.
+type Request struct {
+	RequestID string `json:"request_id"`
+	Number    int    `json:"number"`
+}
+
+// Tool is payload-free metadata about one tool operation. Arguments,
+// results and commands never appear.
+type Tool struct {
+	OperationID string `json:"operation_id"`
+	RequestID   string `json:"request_id,omitempty"`
+	Name        string `json:"name"`
+	Phase       string `json:"phase"` // "started" or "finished"
+	Outcome     string `json:"outcome,omitempty"`
+	Truncated   bool   `json:"truncated,omitempty"`
+	ElapsedMS   int64  `json:"elapsed_ms,omitempty"`
+	ChangedPath string `json:"changed_path,omitempty"`
+	ShellStatus string `json:"shell_status,omitempty"`
+	ExitCode    *int   `json:"exit_code,omitempty"`
+}
+
+// Steering is payload-free metadata about steering; its text never appears.
+type Steering struct {
+	Phase     string `json:"phase"`
+	ID        string `json:"id,omitempty"`
+	RequestID string `json:"request_id,omitempty"`
+	Position  int    `json:"position,omitempty"`
+	Tool      string `json:"tool,omitempty"`
+}
+
+// Result is the terminal report of a run. The answer text is the run's
+// accumulated text (Snapshot.Text, or the EventText fragments in order).
+type Result struct {
+	Outcome         string   `json:"outcome"` // "completed", "incomplete", "cancelled" or "failed"
+	Partial         bool     `json:"partial,omitempty"`
+	FinishReason    string   `json:"finish_reason,omitempty"`
+	UpstreamOutcome string   `json:"upstream_outcome,omitempty"` // "not_dispatched", "reported" or "unknown"
+	ElapsedMS       int64    `json:"elapsed_ms"`
+	Usage           *Usage   `json:"usage,omitempty"` // nil when none was reported
+	UsagePartial    bool     `json:"usage_partial,omitempty"`
+	Requests        int      `json:"requests,omitempty"`
+	ToolCalls       int      `json:"tool_calls,omitempty"`
+	Failure         *Failure `json:"failure,omitempty"` // set when Outcome is "failed"
+}
+
+// Usage holds provider-reported token counts.
+type Usage struct {
+	Input      int `json:"input"`
+	Output     int `json:"output"`
+	CacheRead  int `json:"cache_read"`
+	CacheWrite int `json:"cache_write"`
+}
+
+// Failure is a safe description of a failed run.
+type Failure struct {
+	Category string `json:"category"`
+	Status   int    `json:"status,omitempty"`
+	Message  string `json:"message"`
+}
+
+// Frame is one line of an events stream. Exactly one of Event and Snapshot
+// is set. Cursor is the position to resume after.
+type Frame struct {
+	Cursor   uint64    `json:"cursor"`
+	Event    *Event    `json:"event,omitempty"`
+	Snapshot *Snapshot `json:"snapshot,omitempty"`
+}
+
+// ErrorCode is a stable error code.
+type ErrorCode string
+
+// Error codes with their HTTP status.
+const (
+	CodeInvalidRequest  ErrorCode = "invalid_request"  // 400; 404 for an unknown path or method
+	CodeUnknownRun      ErrorCode = "unknown_run"      // 404: never existed, evicted, or from before a host restart
+	CodeRequestConflict ErrorCode = "request_conflict" // 409: request ID reused with a different prompt
+	CodeBusy            ErrorCode = "busy"             // 429: too many active runs
+	CodeShuttingDown    ErrorCode = "shutting_down"    // 503
+	CodeInternal        ErrorCode = "internal"         // 500
+)
+
+// Error is a refused request. Message is safe to show.
+type Error struct {
+	Code    ErrorCode `json:"code"`
+	Message string    `json:"message"`
+}
+
+// ErrorResponse is the body of every non-2xx response.
+type ErrorResponse struct {
+	Error Error `json:"error"`
+}

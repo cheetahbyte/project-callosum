@@ -1,0 +1,254 @@
+// Package hosted is a runtime host: it owns runs in memory and serves them to
+// local clients over HTTP/1.1 on a private Unix domain socket, following the
+// contract in package wire.
+//
+//	h, err := hosted.Listen(hosted.Options{SocketPath: path, Run: hosted.Inference(cfg)})
+//	if err != nil {
+//		return err // the socket could not be secured or bound
+//	}
+//	err = h.Serve(ctx) // blocks until ctx is done, then cancels runs and removes the socket
+//
+// The host owns every run it starts: a run's context derives from the
+// host's lifetime and the run's deadline, never from a request, so a client
+// that disconnects does not cancel or change it. Observers pull events from
+// a bounded per-run window and fall back to a snapshot when they ask for a
+// cursor outside it, so a slow or stalled observer never delays a run or
+// another observer.
+//
+// Access control is the filesystem only: the socket's directory must be
+// owned by the effective user and closed to group and others, and the socket
+// is created with mode 0600. Any process of that user can use the host.
+//
+// Limitations:
+//   - State is held in memory only. A host restart forgets every run, cursor
+//     and request ID; nothing is written to disk but the socket and its lock
+//     file.
+//   - Request IDs deduplicate only while their run is retained: active runs
+//     and the most recent Options.RetainRuns ended runs. A resend after
+//     eviction starts a new run.
+//   - A snapshot carries a run's full answer text, so memory grows with the
+//     answers of retained runs; only the replay window is bounded.
+//   - Shutdown waits for every RunFunc to return after cancellation. A
+//     RunFunc that ignores its context delays shutdown indefinitely.
+//   - Only darwin and linux are supported.
+package hosted
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/cheetahbyte/project-callosum/internal/inference"
+)
+
+// RunFunc performs one run. It follows inference.Run's contract: ctx has a
+// deadline; a non-nil error means the input was rejected before the run
+// started (an *inference.InputError has a message safe to show); otherwise
+// the run started, obs received EventStarted first, and Result holds its
+// single outcome.
+type RunFunc func(ctx context.Context, prompt string, obs inference.Observer) (inference.Result, error)
+
+// Inference returns the RunFunc that sends each prompt as one text-only
+// inference.Run with cfg. The credential in cfg stays in the host process.
+func Inference(cfg inference.Config) RunFunc {
+	return func(ctx context.Context, prompt string, obs inference.Observer) (inference.Result, error) {
+		return inference.Run(ctx, cfg, prompt, obs)
+	}
+}
+
+// Options configures a Host. Zero values select the defaults.
+type Options struct {
+	// SocketPath is the absolute path of the Unix socket; required. Its
+	// directory must be private to the effective user (see the package
+	// documentation); only a missing final directory is created.
+	SocketPath string
+	// Run performs each run; required.
+	Run RunFunc
+	// MaxActive is the number of active runs admitted at once; default 8.
+	MaxActive int
+	// RetainEvents is the number of events kept per run for cursor replay;
+	// default 512.
+	RetainEvents int
+	// RetainBytes is the text bytes kept per run in the replay window;
+	// default 256 KiB.
+	RetainBytes int
+	// RetainRuns is the number of ended runs kept for late observers and
+	// request-ID deduplication; default 32.
+	RetainRuns int
+	// DefaultTimeout and MaxTimeout bound a run's deadline; defaults 5m and
+	// 1h.
+	DefaultTimeout, MaxTimeout time.Duration
+	// WriteTimeout bounds the write of each frame to an observer; a client
+	// that does not read for that long is dropped. Default 10s.
+	WriteTimeout time.Duration
+}
+
+// maxSocketPath is the longest socket path that fits sun_path on darwin
+// (104 bytes with the terminating NUL); linux allows 107.
+const maxSocketPath = 103
+
+// shutdownGrace bounds the graceful HTTP shutdown once every run ended.
+const shutdownGrace = 5 * time.Second
+
+func (o Options) withDefaults() (Options, error) {
+	switch {
+	case o.SocketPath == "":
+		return o, errors.New("hosted: a socket path is required")
+	case !filepath.IsAbs(o.SocketPath):
+		return o, fmt.Errorf("hosted: the socket path %q must be absolute", o.SocketPath)
+	case len(o.SocketPath) > maxSocketPath:
+		return o, fmt.Errorf("hosted: the socket path is %d bytes, over the limit of %d; choose a shorter path", len(o.SocketPath), maxSocketPath)
+	case o.Run == nil:
+		return o, errors.New("hosted: a RunFunc is required")
+	case o.MaxActive < 0 || o.RetainEvents < 0 || o.RetainBytes < 0 || o.RetainRuns < 0:
+		return o, errors.New("hosted: limits must not be negative")
+	case o.DefaultTimeout < 0 || o.MaxTimeout < 0 || o.WriteTimeout < 0:
+		return o, errors.New("hosted: timeouts must not be negative")
+	}
+	o.MaxActive = orDefault(o.MaxActive, 8)
+	o.RetainEvents = orDefault(o.RetainEvents, 512)
+	o.RetainBytes = orDefault(o.RetainBytes, 256<<10)
+	o.RetainRuns = orDefault(o.RetainRuns, 32)
+	o.DefaultTimeout = orDefault(o.DefaultTimeout, 5*time.Minute)
+	o.MaxTimeout = orDefault(o.MaxTimeout, time.Hour)
+	o.WriteTimeout = orDefault(o.WriteTimeout, 10*time.Second)
+	if o.DefaultTimeout > o.MaxTimeout {
+		return o, errors.New("hosted: the default timeout exceeds the maximum timeout")
+	}
+	return o, nil
+}
+
+func orDefault[T int | time.Duration](v, def T) T {
+	if v == 0 {
+		return def
+	}
+	return v
+}
+
+// Host owns runs and serves them on its socket. Create it with Listen.
+type Host struct {
+	opts Options
+	ln   net.Listener
+	lock *os.File
+	srv  *http.Server
+
+	// base is the host's lifetime; every run's context derives from it.
+	base     context.Context
+	stopRuns context.CancelFunc
+
+	mu       sync.Mutex
+	shutting bool
+	runs     map[string]*run // started runs by run ID
+	requests map[string]*run // reserved runs by request ID
+	ended    []*run          // retained ended runs, oldest first
+	active   int             // reserved runs that have not ended
+
+	wg        sync.WaitGroup // run goroutines
+	served    atomic.Bool
+	closeOnce sync.Once
+	closeErr  error
+}
+
+// Listen validates opts, secures the socket's directory, takes the socket's
+// lock and binds the socket. Call Serve to serve it, or Close to release it.
+func Listen(opts Options) (*Host, error) {
+	opts, err := opts.withDefaults()
+	if err != nil {
+		return nil, err
+	}
+	ln, lock, err := bindSocket(opts.SocketPath)
+	if err != nil {
+		return nil, err
+	}
+	base, stop := context.WithCancel(context.Background())
+	h := &Host{
+		opts:     opts,
+		ln:       ln,
+		lock:     lock,
+		base:     base,
+		stopRuns: stop,
+		runs:     map[string]*run{},
+		requests: map[string]*run{},
+	}
+	h.srv = &http.Server{
+		Handler:           h.routes(),
+		ReadHeaderTimeout: 10 * time.Second,
+		MaxHeaderBytes:    16 << 10,
+		IdleTimeout:       2 * time.Minute,
+		// No WriteTimeout: event streams are long-lived and each frame has
+		// its own write deadline. Server diagnostics are discarded so that
+		// nothing about requests reaches a log.
+		ErrorLog: log.New(io.Discard, "", 0),
+	}
+	return h, nil
+}
+
+// Serve serves the socket until ctx is done, then shuts down: it refuses
+// new runs, cancels active ones, waits for every run to end so connected
+// observers receive its outcome, closes the server and removes the socket.
+// It returns nil after a clean shutdown and may be called once.
+func (h *Host) Serve(ctx context.Context) error {
+	if !h.served.CompareAndSwap(false, true) {
+		return errors.New("hosted: Serve was already called")
+	}
+	errc := make(chan error, 1)
+	go func() { errc <- h.srv.Serve(h.ln) }()
+
+	var serveErr error
+	select {
+	case <-ctx.Done():
+	case serveErr = <-errc:
+		errc = nil
+	}
+	h.shutdown()
+	h.wg.Wait()
+
+	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownGrace)
+	if err := h.srv.Shutdown(sctx); err != nil {
+		_ = h.srv.Close() // the grace period passed; drop remaining connections
+	}
+	cancel()
+	if errc != nil {
+		serveErr = <-errc
+	}
+	if errors.Is(serveErr, http.ErrServerClosed) {
+		serveErr = nil
+	}
+	return errors.Join(serveErr, h.Close())
+}
+
+// Close removes the socket and releases its lock. It is for a Host that
+// is not served; Serve calls it on return, and later calls do nothing.
+func (h *Host) Close() error {
+	h.closeOnce.Do(func() {
+		h.stopRuns()
+		if err := h.ln.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+			h.closeErr = err
+		}
+		if err := os.Remove(h.opts.SocketPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+			h.closeErr = errors.Join(h.closeErr, fmt.Errorf("hosted: cannot remove the socket: %w", err))
+		}
+		h.closeErr = errors.Join(h.closeErr, h.lock.Close())
+	})
+	return h.closeErr
+}
+
+// shutdown refuses new runs and cancels every run, reporting it stopping.
+func (h *Host) shutdown() {
+	h.mu.Lock()
+	h.shutting = true
+	for _, r := range h.requests {
+		r.stop()
+	}
+	h.mu.Unlock()
+	h.stopRuns()
+}
