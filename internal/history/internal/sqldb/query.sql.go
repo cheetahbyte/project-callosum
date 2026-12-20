@@ -25,6 +25,44 @@ func (q *Queries) AcceptCancel(ctx context.Context, arg AcceptCancelParams) erro
 	return err
 }
 
+const activeProjectAgent = `-- name: ActiveProjectAgent :many
+SELECT id, project_id, assistant_id, added_at, removed_at FROM project_agents WHERE project_id = ? AND assistant_id = ? AND removed_at IS NULL
+`
+
+type ActiveProjectAgentParams struct {
+	ProjectID   string
+	AssistantID string
+}
+
+func (q *Queries) ActiveProjectAgent(ctx context.Context, arg ActiveProjectAgentParams) ([]ProjectAgent, error) {
+	rows, err := q.db.QueryContext(ctx, activeProjectAgent, arg.ProjectID, arg.AssistantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ProjectAgent
+	for rows.Next() {
+		var i ProjectAgent
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectID,
+			&i.AssistantID,
+			&i.AddedAt,
+			&i.RemovedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const admissionParent = `-- name: AdmissionParent :one
 SELECT r.conversation_id, r.outcome, w.closing_at, w.cancel_accepted_at,
        EXISTS (SELECT 1 FROM recoveries rec WHERE rec.run_id = r.id) AS decided,
@@ -354,6 +392,42 @@ func (q *Queries) CloseAcceptance(ctx context.Context, arg CloseAcceptanceParams
 	return err
 }
 
+const conversationHolder = `-- name: ConversationHolder :many
+SELECT id, project_id, assistant_id, kind, workspace, conversation_id, from_run_id, created_at FROM project_work WHERE conversation_id = ? ORDER BY created_at DESC, id DESC LIMIT 1
+`
+
+func (q *Queries) ConversationHolder(ctx context.Context, conversationID sql.NullString) ([]ProjectWork, error) {
+	rows, err := q.db.QueryContext(ctx, conversationHolder, conversationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ProjectWork
+	for rows.Next() {
+		var i ProjectWork
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectID,
+			&i.AssistantID,
+			&i.Kind,
+			&i.Workspace,
+			&i.ConversationID,
+			&i.FromRunID,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const conversationNotices = `-- name: ConversationNotices :many
 SELECT n.child_run_id, n.parent_run_id, d.call_id, d.objective_rev, n.outcome, n.summary,
        n.delivered_request_id, n.superseded
@@ -394,6 +468,41 @@ func (q *Queries) ConversationNotices(ctx context.Context, conversationID string
 			&i.DeliveredRequestID,
 			&i.Superseded,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const conversationRunRequests = `-- name: ConversationRunRequests :many
+SELECT r.id, w.client_request_id
+FROM runs r LEFT JOIN work_runs w ON w.run_id = r.id
+WHERE r.conversation_id = ?
+ORDER BY r.seq
+`
+
+type ConversationRunRequestsRow struct {
+	ID              string
+	ClientRequestID sql.NullString
+}
+
+func (q *Queries) ConversationRunRequests(ctx context.Context, conversationID string) ([]ConversationRunRequestsRow, error) {
+	rows, err := q.db.QueryContext(ctx, conversationRunRequests, conversationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ConversationRunRequestsRow
+	for rows.Next() {
+		var i ConversationRunRequestsRow
+		if err := rows.Scan(&i.ID, &i.ClientRequestID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -523,6 +632,15 @@ func (q *Queries) DelegationByKey(ctx context.Context, arg DelegationByKeyParams
 		return nil, err
 	}
 	return items, nil
+}
+
+const deleteUnlinkedProjectAgentRun = `-- name: DeleteUnlinkedProjectAgentRun :exec
+DELETE FROM project_agent_runs WHERE request_id = ? AND run_id IS NULL
+`
+
+func (q *Queries) DeleteUnlinkedProjectAgentRun(ctx context.Context, requestID string) error {
+	_, err := q.db.ExecContext(ctx, deleteUnlinkedProjectAgentRun, requestID)
+	return err
 }
 
 const deliverNotice = `-- name: DeliverNotice :execrows
@@ -1028,6 +1146,101 @@ func (q *Queries) GetMemory(ctx context.Context, id string) ([]AssistantMemory, 
 			&i.Text,
 			&i.CreatedAt,
 			&i.ForgottenAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getProject = `-- name: GetProject :many
+SELECT id, name, created_at FROM projects WHERE id = ?
+`
+
+func (q *Queries) GetProject(ctx context.Context, id string) ([]Project, error) {
+	rows, err := q.db.QueryContext(ctx, getProject, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Project
+	for rows.Next() {
+		var i Project
+		if err := rows.Scan(&i.ID, &i.Name, &i.CreatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getProjectAgentRun = `-- name: GetProjectAgentRun :many
+SELECT request_id, work_id, run_id, recorded_at FROM project_agent_runs WHERE request_id = ?
+`
+
+func (q *Queries) GetProjectAgentRun(ctx context.Context, requestID string) ([]ProjectAgentRun, error) {
+	rows, err := q.db.QueryContext(ctx, getProjectAgentRun, requestID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ProjectAgentRun
+	for rows.Next() {
+		var i ProjectAgentRun
+		if err := rows.Scan(
+			&i.RequestID,
+			&i.WorkID,
+			&i.RunID,
+			&i.RecordedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getProjectWork = `-- name: GetProjectWork :many
+SELECT id, project_id, assistant_id, kind, workspace, conversation_id, from_run_id, created_at FROM project_work WHERE id = ?
+`
+
+func (q *Queries) GetProjectWork(ctx context.Context, id string) ([]ProjectWork, error) {
+	rows, err := q.db.QueryContext(ctx, getProjectWork, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ProjectWork
+	for rows.Next() {
+		var i ProjectWork
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectID,
+			&i.AssistantID,
+			&i.Kind,
+			&i.Workspace,
+			&i.ConversationID,
+			&i.FromRunID,
+			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1633,6 +1846,102 @@ func (q *Queries) InsertOperation(ctx context.Context, arg InsertOperationParams
 	return err
 }
 
+const insertProject = `-- name: InsertProject :exec
+INSERT INTO projects (id, name, created_at) VALUES (?, ?, ?)
+`
+
+type InsertProjectParams struct {
+	ID        string
+	Name      string
+	CreatedAt int64
+}
+
+func (q *Queries) InsertProject(ctx context.Context, arg InsertProjectParams) error {
+	_, err := q.db.ExecContext(ctx, insertProject, arg.ID, arg.Name, arg.CreatedAt)
+	return err
+}
+
+const insertProjectAgent = `-- name: InsertProjectAgent :exec
+INSERT INTO project_agents (id, project_id, assistant_id, added_at) VALUES (?, ?, ?, ?)
+`
+
+type InsertProjectAgentParams struct {
+	ID          string
+	ProjectID   string
+	AssistantID string
+	AddedAt     int64
+}
+
+func (q *Queries) InsertProjectAgent(ctx context.Context, arg InsertProjectAgentParams) error {
+	_, err := q.db.ExecContext(ctx, insertProjectAgent,
+		arg.ID,
+		arg.ProjectID,
+		arg.AssistantID,
+		arg.AddedAt,
+	)
+	return err
+}
+
+const insertProjectAgentRun = `-- name: InsertProjectAgentRun :exec
+INSERT INTO project_agent_runs (request_id, work_id, recorded_at) VALUES (?, ?, ?)
+`
+
+type InsertProjectAgentRunParams struct {
+	RequestID  string
+	WorkID     string
+	RecordedAt int64
+}
+
+func (q *Queries) InsertProjectAgentRun(ctx context.Context, arg InsertProjectAgentRunParams) error {
+	_, err := q.db.ExecContext(ctx, insertProjectAgentRun, arg.RequestID, arg.WorkID, arg.RecordedAt)
+	return err
+}
+
+const insertProjectWork = `-- name: InsertProjectWork :exec
+INSERT INTO project_work (id, project_id, assistant_id, kind, workspace, conversation_id, from_run_id, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+`
+
+type InsertProjectWorkParams struct {
+	ID             string
+	ProjectID      string
+	AssistantID    string
+	Kind           string
+	Workspace      string
+	ConversationID sql.NullString
+	FromRunID      sql.NullString
+	CreatedAt      int64
+}
+
+func (q *Queries) InsertProjectWork(ctx context.Context, arg InsertProjectWorkParams) error {
+	_, err := q.db.ExecContext(ctx, insertProjectWork,
+		arg.ID,
+		arg.ProjectID,
+		arg.AssistantID,
+		arg.Kind,
+		arg.Workspace,
+		arg.ConversationID,
+		arg.FromRunID,
+		arg.CreatedAt,
+	)
+	return err
+}
+
+const insertProjectWorkspace = `-- name: InsertProjectWorkspace :exec
+INSERT INTO project_workspaces (workspace, project_id, attached_at) VALUES (?, ?, ?)
+`
+
+type InsertProjectWorkspaceParams struct {
+	Workspace  string
+	ProjectID  string
+	AttachedAt int64
+}
+
+func (q *Queries) InsertProjectWorkspace(ctx context.Context, arg InsertProjectWorkspaceParams) error {
+	_, err := q.db.ExecContext(ctx, insertProjectWorkspace, arg.Workspace, arg.ProjectID, arg.AttachedAt)
+	return err
+}
+
 const insertRecovery = `-- name: InsertRecovery :exec
 INSERT INTO recoveries (run_id, disposition, confirmed, unknown, not_started, instance_id, decided_at)
 VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -1863,6 +2172,34 @@ type LinkAssistantWorkParams struct {
 
 func (q *Queries) LinkAssistantWork(ctx context.Context, arg LinkAssistantWorkParams) error {
 	_, err := q.db.ExecContext(ctx, linkAssistantWork, arg.RunID, arg.ConversationID, arg.ID)
+	return err
+}
+
+const linkProjectAgentRun = `-- name: LinkProjectAgentRun :exec
+UPDATE project_agent_runs SET run_id = ? WHERE request_id = ? AND run_id IS NULL
+`
+
+type LinkProjectAgentRunParams struct {
+	RunID     sql.NullString
+	RequestID string
+}
+
+func (q *Queries) LinkProjectAgentRun(ctx context.Context, arg LinkProjectAgentRunParams) error {
+	_, err := q.db.ExecContext(ctx, linkProjectAgentRun, arg.RunID, arg.RequestID)
+	return err
+}
+
+const linkProjectWork = `-- name: LinkProjectWork :exec
+UPDATE project_work SET conversation_id = ? WHERE id = ? AND conversation_id IS NULL
+`
+
+type LinkProjectWorkParams struct {
+	ConversationID sql.NullString
+	ID             string
+}
+
+func (q *Queries) LinkProjectWork(ctx context.Context, arg LinkProjectWorkParams) error {
+	_, err := q.db.ExecContext(ctx, linkProjectWork, arg.ConversationID, arg.ID)
 	return err
 }
 
@@ -2156,6 +2493,33 @@ func (q *Queries) ListOperations(ctx context.Context, runID string) ([]Operation
 			&i.Attempt,
 			&i.ParentID,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listProjects = `-- name: ListProjects :many
+SELECT id, name, created_at FROM projects ORDER BY name
+`
+
+func (q *Queries) ListProjects(ctx context.Context) ([]Project, error) {
+	rows, err := q.db.QueryContext(ctx, listProjects)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Project
+	for rows.Next() {
+		var i Project
+		if err := rows.Scan(&i.ID, &i.Name, &i.CreatedAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -2592,6 +2956,193 @@ func (q *Queries) PendingSteering(ctx context.Context, runID string) ([]PendingS
 		return nil, err
 	}
 	return items, nil
+}
+
+const projectAgentRuns = `-- name: ProjectAgentRuns :many
+SELECT request_id, work_id, run_id, recorded_at FROM project_agent_runs WHERE work_id = ? ORDER BY recorded_at, request_id
+`
+
+func (q *Queries) ProjectAgentRuns(ctx context.Context, workID string) ([]ProjectAgentRun, error) {
+	rows, err := q.db.QueryContext(ctx, projectAgentRuns, workID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ProjectAgentRun
+	for rows.Next() {
+		var i ProjectAgentRun
+		if err := rows.Scan(
+			&i.RequestID,
+			&i.WorkID,
+			&i.RunID,
+			&i.RecordedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const projectAgents = `-- name: ProjectAgents :many
+SELECT pa.id, pa.project_id, pa.assistant_id, pa.added_at, pa.removed_at, a.name, a.created_at AS assistant_created_at
+FROM project_agents pa JOIN assistants a ON a.id = pa.assistant_id
+WHERE pa.project_id = ?
+ORDER BY pa.added_at, pa.id
+`
+
+type ProjectAgentsRow struct {
+	ID                 string
+	ProjectID          string
+	AssistantID        string
+	AddedAt            int64
+	RemovedAt          sql.NullInt64
+	Name               string
+	AssistantCreatedAt int64
+}
+
+func (q *Queries) ProjectAgents(ctx context.Context, projectID string) ([]ProjectAgentsRow, error) {
+	rows, err := q.db.QueryContext(ctx, projectAgents, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ProjectAgentsRow
+	for rows.Next() {
+		var i ProjectAgentsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectID,
+			&i.AssistantID,
+			&i.AddedAt,
+			&i.RemovedAt,
+			&i.Name,
+			&i.AssistantCreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const projectByName = `-- name: ProjectByName :many
+SELECT id, name, created_at FROM projects WHERE name = ?
+`
+
+func (q *Queries) ProjectByName(ctx context.Context, name string) ([]Project, error) {
+	rows, err := q.db.QueryContext(ctx, projectByName, name)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Project
+	for rows.Next() {
+		var i Project
+		if err := rows.Scan(&i.ID, &i.Name, &i.CreatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const projectWorkList = `-- name: ProjectWorkList :many
+SELECT id, project_id, assistant_id, kind, workspace, conversation_id, from_run_id, created_at FROM project_work WHERE project_id = ? ORDER BY created_at, id
+`
+
+func (q *Queries) ProjectWorkList(ctx context.Context, projectID string) ([]ProjectWork, error) {
+	rows, err := q.db.QueryContext(ctx, projectWorkList, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ProjectWork
+	for rows.Next() {
+		var i ProjectWork
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectID,
+			&i.AssistantID,
+			&i.Kind,
+			&i.Workspace,
+			&i.ConversationID,
+			&i.FromRunID,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const projectWorkspaces = `-- name: ProjectWorkspaces :many
+SELECT workspace, project_id, attached_at FROM project_workspaces WHERE project_id = ? ORDER BY attached_at, workspace
+`
+
+func (q *Queries) ProjectWorkspaces(ctx context.Context, projectID string) ([]ProjectWorkspace, error) {
+	rows, err := q.db.QueryContext(ctx, projectWorkspaces, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ProjectWorkspace
+	for rows.Next() {
+		var i ProjectWorkspace
+		if err := rows.Scan(&i.Workspace, &i.ProjectID, &i.AttachedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const removeProjectAgent = `-- name: RemoveProjectAgent :execrows
+UPDATE project_agents SET removed_at = ? WHERE id = ? AND removed_at IS NULL
+`
+
+type RemoveProjectAgentParams struct {
+	RemovedAt sql.NullInt64
+	ID        string
+}
+
+func (q *Queries) RemoveProjectAgent(ctx context.Context, arg RemoveProjectAgentParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, removeProjectAgent, arg.RemovedAt, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const requestInRun = `-- name: RequestInRun :one
@@ -3141,6 +3692,33 @@ func (q *Queries) WorkRunRequest(ctx context.Context, clientRequestID sql.NullSt
 			return nil, err
 		}
 		items = append(items, run_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const workspaceProject = `-- name: WorkspaceProject :many
+SELECT workspace, project_id, attached_at FROM project_workspaces WHERE workspace = ?
+`
+
+func (q *Queries) WorkspaceProject(ctx context.Context, workspace string) ([]ProjectWorkspace, error) {
+	rows, err := q.db.QueryContext(ctx, workspaceProject, workspace)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ProjectWorkspace
+	for rows.Next() {
+		var i ProjectWorkspace
+		if err := rows.Scan(&i.Workspace, &i.ProjectID, &i.AttachedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

@@ -1,0 +1,147 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/cheetahbyte/project-callosum/internal/runtime"
+	"github.com/cheetahbyte/soma/pkg/wire"
+)
+
+// projectRun runs `callosum project ARGS` in this process.
+func projectRun(t *testing.T, args ...string) (stdout, stderr string, code int) {
+	t.Helper()
+	var out, diag bytes.Buffer
+	code = run(append([]string{"project"}, args...), &out, &diag)
+	return out.String(), diag.String(), code
+}
+
+// projectJSON runs a project subcommand that must succeed and decodes its
+// single JSON object into v.
+func projectJSON(t *testing.T, v any, args ...string) {
+	t.Helper()
+	out, diag, code := projectRun(t, args...)
+	if code != 0 {
+		t.Fatalf("project %q: status %d, stdout %q, stderr %q", args, code, out, diag)
+	}
+	if strings.Count(out, "\n") != 1 {
+		t.Fatalf("project %q: stdout %q, want one JSON line", args, out)
+	}
+	if err := json.Unmarshal([]byte(out), v); err != nil {
+		t.Fatalf("project %q: %v in %q", args, err, out)
+	}
+}
+
+func TestProjectCommandTakesOverDirectWorkAndReportsJSON(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("CALLOSUM_HOME", t.TempDir())
+	gateway := newScripted(t, func(int, wire.Request) string { return answer("done", "") })
+	gateway.setenv(t)
+	ada := field(t, assistantOK(t, "create", "ada"), "assistant=")
+
+	var created runtime.ProjectReadView
+	projectJSON(t, &created, "create", "callosum")
+	if created.Version != runtime.ReadVersion || created.Project.Name != "callosum" || len(created.Workspaces) != 1 || len(created.Agents) != 0 {
+		t.Fatalf("created = %+v, want one workspace and no agent", created)
+	}
+
+	// Direct work first, unchanged by the project.
+	var out, diag bytes.Buffer
+	if code := run([]string{"start the refactor"}, &out, &diag); code != 0 || out.String() != "done" {
+		t.Fatalf("direct prompt: status %d, stdout %q, stderr %q", code, out.String(), diag.String())
+	}
+	var convs runtime.ConversationsView
+	out.Reset()
+	if code := run([]string{"read", "conversations"}, &out, &diag); code != 0 || json.Unmarshal(out.Bytes(), &convs) != nil || len(convs.Conversations) != 1 {
+		t.Fatalf("read conversations: status %d, %q", code, out.String())
+	}
+	conv := convs.Conversations[0].ID
+
+	var added runtime.ProjectReadView
+	projectJSON(t, &added, "agent", "add", "ada")
+	if len(added.Agents) != 1 || added.Agents[0].AssistantID != ada || added.Agents[0].State != "associated" {
+		t.Fatalf("after add = %+v", added.Agents)
+	}
+	var taken struct {
+		Version int              `json:"version"`
+		Work    runtime.WorkItem `json:"work"`
+	}
+	projectJSON(t, &taken, "takeover", "ada", conv)
+	if taken.Work.Kind != "takeover" || taken.Work.ConversationID != conv || !taken.Work.Responsible {
+		t.Fatalf("takeover = %+v", taken)
+	}
+
+	var turned struct {
+		Version int                  `json:"version"`
+		Run     runtime.AgentRunItem `json:"run"`
+	}
+	projectJSON(t, &turned, "turn", "--json", "--id", "t1", "--timeout", "30s", "ada", conv, "finish the refactor")
+	if turned.Run.Outcome != "completed" || turned.Run.ConversationID != conv || turned.Run.RequestID != runtime.AgentTurnRequestPrefix+"t1" {
+		t.Fatalf("turn = %+v", turned)
+	}
+	var assigned struct {
+		Run runtime.AgentRunItem `json:"run"`
+	}
+	projectJSON(t, &assigned, "assign", "--json", "--id", "a1", "ada", "update the changelog")
+	if assigned.Run.Outcome != "completed" || assigned.Run.ConversationID == conv {
+		t.Fatalf("assign = %+v, want a completed run in a new conversation", assigned)
+	}
+
+	var who runtime.AttributionView
+	projectJSON(t, &who, "who", conv)
+	if who.HolderID != ada || len(who.Runs) != 2 || who.Runs[0].AssistantID != "" || who.Runs[1].AssistantID != ada || who.Runs[1].RunID != turned.Run.RunID {
+		t.Fatalf("who = %+v", who)
+	}
+	var status runtime.ProjectReadView
+	projectJSON(t, &status, "status")
+	if len(status.Agents) != 1 || len(status.Agents[0].Work) != 2 {
+		t.Fatalf("status = %+v", status)
+	}
+	var list runtime.ProjectsView
+	projectJSON(t, &list, "list")
+	if len(list.Projects) != 1 || list.Projects[0].ID != created.Project.ID {
+		t.Fatalf("list = %+v", list)
+	}
+	if n := len(gateway.requests()); n != 3 {
+		t.Fatalf("requests = %d, want 3", n)
+	}
+
+	// Without --json an agent run streams like a prompt.
+	stdout, stderr, code := projectRun(t, "turn", "ada", conv, "one more")
+	if code != 0 || stdout != "done" {
+		t.Fatalf("streamed turn: status %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	wantParts(t, lineFor(t, lines(stderr), "agent-run ", ""), "outcome=completed", "conversation="+conv)
+
+	var removed runtime.ProjectReadView
+	projectJSON(t, &removed, "agent", "remove", "ada")
+	if removed.Agents[0].State != "removed" || len(removed.Agents[0].Work) != 2 {
+		t.Fatalf("after remove = %+v", removed.Agents)
+	}
+	stdout, stderr, code = projectRun(t, "assign", "ada", "more")
+	if code != 1 || stdout != "" || !strings.Contains(stderr, "not an agent of this project") {
+		t.Fatalf("assign after removal: status %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	if n := len(gateway.requests()); n != 4 {
+		t.Fatalf("requests = %d, want 4: the refused assignment sent nothing", n)
+	}
+}
+
+func TestProjectCommandRejectsMisuse(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("CALLOSUM_HOME", t.TempDir())
+	for _, args := range [][]string{
+		{}, {"create"}, {"create", " "}, {"agent", "add"}, {"agent", "grant", "ada"}, {"assign", "ada"},
+		{"takeover", "ada"}, {"turn", "ada", "c"}, {"status", "a", "b"}, {"create", "--json", "x"}, {"bogus"},
+	} {
+		if _, _, code := projectRun(t, args...); code != 2 {
+			t.Errorf("project %q: status %d, want 2", args, code)
+		}
+	}
+	// Outside any project the status is a refusal, not a usage error.
+	if _, stderr, code := projectRun(t, "status"); code != 1 || !strings.Contains(stderr, "not attached") {
+		t.Errorf("status outside a project: status %d, stderr %q", code, stderr)
+	}
+}

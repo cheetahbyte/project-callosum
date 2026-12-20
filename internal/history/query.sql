@@ -492,3 +492,76 @@ LIMIT ?;
 
 -- name: RunChangedPaths :many
 SELECT DISTINCT path FROM workspace_changes WHERE run_id = ? ORDER BY path LIMIT ?;
+
+-- name: InsertProject :exec
+INSERT INTO projects (id, name, created_at) VALUES (?, ?, ?);
+
+-- name: GetProject :many
+SELECT * FROM projects WHERE id = ?;
+
+-- name: ProjectByName :many
+SELECT * FROM projects WHERE name = ?;
+
+-- name: ListProjects :many
+SELECT * FROM projects ORDER BY name;
+
+-- name: InsertProjectWorkspace :exec
+INSERT INTO project_workspaces (workspace, project_id, attached_at) VALUES (?, ?, ?);
+
+-- name: WorkspaceProject :many
+SELECT * FROM project_workspaces WHERE workspace = ?;
+
+-- name: ProjectWorkspaces :many
+SELECT * FROM project_workspaces WHERE project_id = ? ORDER BY attached_at, workspace;
+
+-- name: InsertProjectAgent :exec
+INSERT INTO project_agents (id, project_id, assistant_id, added_at) VALUES (?, ?, ?, ?);
+
+-- name: ActiveProjectAgent :many
+SELECT * FROM project_agents WHERE project_id = ? AND assistant_id = ? AND removed_at IS NULL;
+
+-- name: RemoveProjectAgent :execrows
+UPDATE project_agents SET removed_at = ? WHERE id = ? AND removed_at IS NULL;
+
+-- name: ProjectAgents :many
+SELECT pa.id, pa.project_id, pa.assistant_id, pa.added_at, pa.removed_at, a.name, a.created_at AS assistant_created_at
+FROM project_agents pa JOIN assistants a ON a.id = pa.assistant_id
+WHERE pa.project_id = ?
+ORDER BY pa.added_at, pa.id;
+
+-- name: InsertProjectWork :exec
+INSERT INTO project_work (id, project_id, assistant_id, kind, workspace, conversation_id, from_run_id, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+
+-- name: GetProjectWork :many
+SELECT * FROM project_work WHERE id = ?;
+
+-- name: LinkProjectWork :exec
+UPDATE project_work SET conversation_id = ? WHERE id = ? AND conversation_id IS NULL;
+
+-- name: ProjectWorkList :many
+SELECT * FROM project_work WHERE project_id = ? ORDER BY created_at, id;
+
+-- name: ConversationHolder :many
+SELECT * FROM project_work WHERE conversation_id = ? ORDER BY created_at DESC, id DESC LIMIT 1;
+
+-- name: InsertProjectAgentRun :exec
+INSERT INTO project_agent_runs (request_id, work_id, recorded_at) VALUES (?, ?, ?);
+
+-- name: GetProjectAgentRun :many
+SELECT * FROM project_agent_runs WHERE request_id = ?;
+
+-- name: DeleteUnlinkedProjectAgentRun :exec
+DELETE FROM project_agent_runs WHERE request_id = ? AND run_id IS NULL;
+
+-- name: LinkProjectAgentRun :exec
+UPDATE project_agent_runs SET run_id = ? WHERE request_id = ? AND run_id IS NULL;
+
+-- name: ProjectAgentRuns :many
+SELECT * FROM project_agent_runs WHERE work_id = ? ORDER BY recorded_at, request_id;
+
+-- name: ConversationRunRequests :many
+SELECT r.id, w.client_request_id
+FROM runs r LEFT JOIN work_runs w ON w.run_id = r.id
+WHERE r.conversation_id = ?
+ORDER BY r.seq;

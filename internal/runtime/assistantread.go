@@ -35,13 +35,13 @@ type (
 	// ResponsibilityItem is a responsibility with the memory scoped to it
 	// and the work it started. Ended is null while it is active.
 	ResponsibilityItem struct {
-		ID        string       `json:"id"`
-		Workspace string       `json:"workspace"`
-		Objective string       `json:"objective"`
-		Created   time.Time    `json:"created"`
-		Ended     *time.Time   `json:"ended"`
-		Memory    []MemoryItem `json:"memory"`
-		Work      []WorkItem   `json:"work"`
+		ID        string        `json:"id"`
+		Workspace string        `json:"workspace"`
+		Objective string        `json:"objective"`
+		Created   time.Time     `json:"created"`
+		Ended     *time.Time    `json:"ended"`
+		Memory    []MemoryItem  `json:"memory"`
+		Work      []TriggerItem `json:"work"`
 	}
 	// MemoryItem is a memory entry. Text is empty and Forgotten set for a
 	// tombstone.
@@ -51,9 +51,9 @@ type (
 		Created   time.Time  `json:"created"`
 		Forgotten *time.Time `json:"forgotten"`
 	}
-	// WorkItem is one trigger. RunID and ConversationID are empty and
+	// TriggerItem is one trigger. RunID and ConversationID are empty and
 	// Outcome is "not_accepted" while no run was accepted for the trigger.
-	WorkItem struct {
+	TriggerItem struct {
 		ID             string    `json:"id"`
 		Triggered      time.Time `json:"triggered"`
 		RunID          string    `json:"run_id"`
@@ -96,7 +96,7 @@ func (rt *Runtime) ReadAssistant(ctx context.Context, name string) (AssistantDet
 	for i, r := range v.Responsibilities {
 		item := ResponsibilityItem{
 			ID: r.ID, Workspace: r.Workspace, Objective: r.Objective, Created: r.CreatedAt.UTC(),
-			Memory: memoryItems(r.Memory), Work: make([]WorkItem, len(r.Work)),
+			Memory: memoryItems(r.Memory), Work: make([]TriggerItem, len(r.Work)),
 		}
 		if r.Ended() {
 			at := r.EndedAt.UTC()
@@ -107,7 +107,7 @@ func (rt *Runtime) ReadAssistant(ctx context.Context, name string) (AssistantDet
 			if w.RunID == "" {
 				outcome = "not_accepted"
 			}
-			item.Work[j] = WorkItem{ID: w.ID, Triggered: w.TriggeredAt.UTC(), RunID: w.RunID, ConversationID: w.ConversationID, Outcome: outcome, Live: w.Live}
+			item.Work[j] = TriggerItem{ID: w.ID, Triggered: w.TriggeredAt.UTC(), RunID: w.RunID, ConversationID: w.ConversationID, Outcome: outcome, Live: w.Live}
 		}
 		view.Responsibilities[i] = item
 	}

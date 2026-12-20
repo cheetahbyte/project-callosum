@@ -21,8 +21,9 @@ const (
 )
 
 // latestVersion is the schema version of a fresh store: the shared
-// sequence of spec 0034 plus 0011_assistants.sql (spec 0021).
-const latestVersion = 11
+// sequence of spec 0034 plus 0011_assistants.sql (spec 0021) and
+// 0012_project_agency.sql (spec 0036).
+const latestVersion = 12
 
 // savedHistory is a version 7 store's agent run: one request and two
 // settled operations, the rows that branch schemas refer to.
@@ -290,6 +291,66 @@ func TestOlderBuildRefusesAssistantStoreUnchanged(t *testing.T) {
 	must(t, err)
 
 	old, err := openWith(context.Background(), dir, migrations[:10])
+	if err == nil {
+		closeStore(t, old)
+	}
+	if !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("err = %v, want ErrUnsupported", err)
+	}
+	after, err := os.ReadFile(path) //nolint:gosec // Path belongs to the test fixture.
+	must(t, err)
+	if !bytes.Equal(before, after) {
+		t.Fatal("refused store was modified")
+	}
+}
+
+func TestVersionElevenStoreUpgradesToProjectAgencyWithHistoryIntact(t *testing.T) {
+	dir := t.TempDir()
+	ctx := context.Background()
+	s, err := openWith(ctx, dir, migrations[:11])
+	must(t, err)
+	p := begin(t, s, "", "fix the test", agentRun)
+	must(t, p.Finish(ctx, "done", "completed"))
+	closePending(t, p)
+	a, err := s.CreateAssistant(ctx, "ada")
+	must(t, err)
+	closeStore(t, s)
+	dump := columnDump(t, dir, tableNames(t, rawDB(t, dir))...)
+	before := dump()
+
+	s = open(t, dir)
+	if v := rawVersion(t, dir); v != latestVersion {
+		t.Fatalf("version = %d, want %d", v, latestVersion)
+	}
+	if got, want := schemaText(t, dir), freshSchema(t); got != want {
+		t.Fatalf("upgraded schema differs from a fresh store:\ngot  %s\nwant %s", got, want)
+	}
+	if after := dump(); after != before {
+		t.Fatalf("upgrade changed saved history:\nbefore %s\nafter  %s", before, after)
+	}
+	// The earlier conversation and assistant join a project of the new schema.
+	pr, err := s.CreateProject(ctx, "/ws", "callosum")
+	must(t, err)
+	_, err = s.AddProjectAgent(ctx, pr.ID, a.ID)
+	must(t, err)
+	w, err := s.TakeOver(ctx, "/ws", pr.ID, a.ID, p.ID)
+	must(t, err)
+	if w.ConversationID != p.ID || w.FromRunID != p.RunID {
+		t.Fatalf("takeover of the upgraded conversation = %+v", w)
+	}
+}
+
+func TestOlderBuildRefusesProjectStoreUnchanged(t *testing.T) {
+	dir := t.TempDir()
+	s := open(t, dir)
+	_, err := s.CreateProject(context.Background(), "/ws", "callosum")
+	must(t, err)
+	closeStore(t, s)
+	path := filepath.Join(dir, dbName)
+	before, err := os.ReadFile(path) //nolint:gosec // Path belongs to the test fixture.
+	must(t, err)
+
+	old, err := openWith(context.Background(), dir, migrations[:11])
 	if err == nil {
 		closeStore(t, old)
 	}

@@ -194,6 +194,44 @@ type Operation struct {
 	ParentID     sql.NullString
 }
 
+type Project struct {
+	ID        string
+	Name      string
+	CreatedAt int64
+}
+
+type ProjectAgent struct {
+	ID          string
+	ProjectID   string
+	AssistantID string
+	AddedAt     int64
+	RemovedAt   sql.NullInt64
+}
+
+type ProjectAgentRun struct {
+	RequestID  string
+	WorkID     string
+	RunID      sql.NullString
+	RecordedAt int64
+}
+
+type ProjectWork struct {
+	ID             string
+	ProjectID      string
+	AssistantID    string
+	Kind           string
+	Workspace      string
+	ConversationID sql.NullString
+	FromRunID      sql.NullString
+	CreatedAt      int64
+}
+
+type ProjectWorkspace struct {
+	Workspace  string
+	ProjectID  string
+	AttachedAt int64
+}
+
 type Recovery struct {
 	RunID       string
 	Disposition string

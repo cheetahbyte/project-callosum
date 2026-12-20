@@ -32,6 +32,7 @@ const usage = `Usage: callosum [--interactive] [LIMIT FLAGS] [--timeout 30m] [--
        callosum [--model M] [--effort E] config
        callosum skills
        callosum assistant SUBCOMMAND ... (see callosum assistant --help)
+       callosum project SUBCOMMAND ... (see callosum project --help)
        callosum --ephemeral [LIMIT FLAGS] [--timeout 30m]
                           [--model M] [--effort E] [--skill NAME]... [--mcp-server FILE] [--] "prompt"
        callosum host serve [--socket PATH]
@@ -334,6 +335,9 @@ func runtimeIn(dataDir, workspace string) *runtime.Runtime {
 func run(args []string, out, errOut io.Writer) int {
 	if len(args) > 0 && args[0] == "assistant" {
 		return assistantCommand(args[1:], out, errOut)
+	}
+	if len(args) > 0 && args[0] == "project" {
+		return projectCommand(args[1:], out, errOut)
 	}
 	if len(args) > 0 && args[0] == "host" {
 		return hostCommand(args[1:], out, errOut)
