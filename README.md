@@ -88,11 +88,11 @@ To explicitly grant write access for this session, use `--allow-write` instead o
 ./callosum --ephemeral --allow-write 'Fix the typo in README.md'
 ```
 
-Both modes can list and read files only within the current working directory. Of these two modes, only `--allow-write` can create or edit files, and neither can run shell commands. **File changes persist even with `--ephemeral`.** Avoid either mode in sensitive folders: file names and contents may be sent to Soma and the configured model provider.
+Both modes can list, read and search files only within the current working directory. `find` matches file names and `grep` matches lines of text files with RE2 regular expressions; both run in-process, follow no symlinks, skip `.git`, `node_modules` and similar directories, and stop after 10 seconds, 50,000 entries or 64 MiB read, saying so in the result. Of these two modes, only `--allow-write` can create or edit files, and neither can run shell commands. **File changes persist even with `--ephemeral`.** Avoid either mode in sensitive folders: file names and contents may be sent to Soma and the configured model provider.
 
 Writes currently support macOS and Linux, existing parent directories and UTF-8 text up to 1 MiB. Edits require a matching revision from this run. Avoid concurrent external edits: the final revision check is not a lock on other editors. Replacing a file preserves permission bits but can change ownership and does not preserve extended attributes or hard-link relationships.
 
-On macOS and Linux, `--allow-native` grants list, read, write, and edit tools plus unrestricted shell execution as your OS user for one run. It cannot be combined with `--read-only` or `--allow-write`.
+On macOS and Linux, `--allow-native` grants list, read, find, grep, write, and edit tools plus unrestricted shell execution as your OS user for one run. It cannot be combined with `--read-only` or `--allow-write`.
 
 ```sh
 ./callosum --ephemeral --allow-native 'Run the project tests and summarize the results'

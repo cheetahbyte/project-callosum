@@ -160,7 +160,7 @@ func TestDurableRecordsRepliesPositionsDigestsAndSentResults(t *testing.T) {
 	if r := s.opEnds[0]; len(r.Result) != maxResultBytes || !strings.HasSuffix(r.Result, "bytes]") || r.IsError {
 		t.Fatalf("capped result: %d bytes, error %v", len(r.Result), r.IsError)
 	}
-	if r := s.opEnds[1]; r.Result != "unknown tool; the available tools are list and read" || !r.IsError {
+	if r := s.opEnds[1]; r.Result != "unknown tool; the available tools are list, read, find and grep" || !r.IsError {
 		t.Fatalf("rejected result = %+v", r)
 	}
 	if r := s.opEnds[2]; r.Result != "denied: the path is outside the workspace this run may access" || !r.IsError {
