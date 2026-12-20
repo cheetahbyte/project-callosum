@@ -12,4 +12,6 @@ The smoke runs seven cases; no agent run in them needs a flag to get tools: `wor
 
 This is a small subset of the [Axon daily parity scenarios](../docs/research/axon-daily-parity.md), not a parity verdict. It does not exercise long-running jobs, context limits/handoff, settings or skills, Code Mode, or interactive terminal/hosted workflows. Scripted replies test the CLI, not model quality.
 
+`desktop-e2e.py CALLOSUM CALLOSUM_REVIEW` (macOS, needs Swift) is the desktop app's headless end-to-end check: it saves a conversation in a temporary linked worktree through the supplied `callosum` and a loopback provider, then runs the gated `EndToEndTests` suite in `apps/desktop`, which reviews that exact checkout with the supplied `callosum-review`, inspects the conversation and its run through `callosum read`, and sends a confirmed follow-up. It opens no window.
+
 The PTY smoke additionally requires `ps` and exercises interactive repair, contextual questions and steering, interruption and continuation, terminal restoration, and startup and idle observations against a fixture provider. Timing warnings are observational, not failures.

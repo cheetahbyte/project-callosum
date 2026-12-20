@@ -1,0 +1,60 @@
+import Foundation
+
+/// The local `callosum` command, run in one checkout.
+public struct Callosum: Sendable {
+    public var executable: URL
+    /// The working directory of every command.
+    public var checkout: URL
+    /// The limit for read-only commands. A follow-up has none.
+    public var timeout: Duration
+
+    public init(executable: URL, checkout: URL, timeout: Duration = .seconds(30)) {
+        self.executable = executable
+        self.checkout = checkout
+        self.timeout = timeout
+    }
+
+    public func conversations() async throws -> [ConversationSummary] {
+        try await read(["conversations"], as: ConversationsView.self).conversations
+    }
+
+    public func turns(of conversation: String) async throws -> [Turn] {
+        try Self.require(conversation, "conversation ID")
+        return try await read(["conversation", conversation], as: ConversationView.self).turns
+    }
+
+    public func run(_ id: String) async throws -> RunRecord {
+        try Self.require(id, "run ID")
+        return try await read(["run", id], as: RunView.self).run
+    }
+
+    public func runsChanging(_ path: String) async throws -> [PathChange] {
+        try Self.require(path, "path")
+        return try await read(["changes", path], as: ChangesView.self).changes
+    }
+
+    /// Starts `callosum resume ID "text"` as an agent run. Text beginning
+    /// with `-` stays a positional argument. Call `stop()` to interrupt it.
+    /// - Throws: `CommandError.invalidRequest` for blank text or ID, before
+    ///   launching anything, or `.launchFailed`.
+    public func followUp(_ conversation: String, text: String) throws -> FollowUp {
+        try Self.require(conversation, "conversation ID")
+        try Self.require(text, "follow-up")
+        return try ProcessRunner.stream(executable, arguments: ["resume", conversation, text], in: checkout) { FollowUpEvent($0) }
+    }
+
+    private func read<View: Decodable>(_ arguments: [String], as type: View.Type) async throws -> View {
+        let output = try await ProcessRunner.run(executable, arguments: ["read"] + arguments, in: checkout, timeout: timeout)
+        guard output.status == 0 else {
+            throw CommandError.failed(status: output.status, stderr: String(output.stderrText.prefix(16 << 10)))
+        }
+        return try ReadJSON.decode(type, from: output)
+    }
+
+    /// The command refuses blank arguments; refuse them before launching.
+    private static func require(_ value: String, _ name: String) throws {
+        if value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            throw CommandError.invalidRequest("The \(name) is empty.")
+        }
+    }
+}

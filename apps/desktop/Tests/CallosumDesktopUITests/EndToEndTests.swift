@@ -1,0 +1,133 @@
+import CallosumDesktopUI
+import CallosumKit
+import Foundation
+import Testing
+
+/// What `scripts/desktop-e2e.py` prepared: real binaries, a temporary Git
+/// project with a linked worktree, a saved conversation in that worktree and
+/// a loopback provider in the environment. Absent, the suite is skipped.
+private struct Prepared: Decodable {
+    let callosum, review, git, project, checkout, conversation, prompt, answer: String
+    let followUp, followUpAnswer, mainOnlyPath: String
+    let changedPath: String
+    /// Review paths and their porcelain status expected in the worktree.
+    let reviewFiles: [String: String]
+    let branch: String
+
+    static let file = ProcessInfo.processInfo.environment["CALLOSUM_DESKTOP_E2E"]
+
+    static func load() throws -> Prepared {
+        try JSONDecoder().decode(Prepared.self, from: Data(contentsOf: URL(fileURLWithPath: try #require(file))))
+    }
+}
+
+/// Waits until `condition` holds, for at most `seconds`.
+@MainActor
+private func eventually(_ seconds: Int = 20, _ condition: () -> Bool) async -> Bool {
+    let deadline = ContinuousClock.now + .seconds(seconds)
+    while !condition() {
+        if ContinuousClock.now > deadline { return false }
+        try? await Task.sleep(for: .milliseconds(20))
+    }
+    return true
+}
+
+/// The app model against the real command, helper and Git, without a window.
+@MainActor
+@Suite(.enabled(if: Prepared.file != nil, "set by scripts/desktop-e2e.py"), .serialized)
+struct EndToEndTests {
+    @Test func inspectReviewAndFollowUpInTheExactCheckout() async throws {
+        let p = try Prepared.load()
+        let suite = "callosum-desktop-e2e-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var environment = ProcessInfo.processInfo.environment
+        environment["CALLOSUM_BIN"] = p.callosum
+        environment["CALLOSUM_REVIEW_BIN"] = p.review
+        environment["PATH"] = ""
+        let model = AppModel(defaults: defaults, environment: environment, git: URL(fileURLWithPath: p.git))
+        #expect(model.resolved[.callosum]?.path == p.callosum)
+        #expect(model.resolved[.review]?.path == p.review)
+
+        // The project lists both checkouts; neither is chosen for the user.
+        await model.addProject(URL(fileURLWithPath: p.project, isDirectory: true)).value
+        let checkouts = try #require(model.checkouts.value)
+        #expect(Set(checkouts.map(\.path)) == [p.project, p.checkout])
+        let main = try #require(checkouts.first { $0.path == p.project })
+        let worktree = try #require(checkouts.first { $0.path == p.checkout })
+        #expect(worktree.branch == p.branch)
+
+        // The main checkout has no conversation and only its own change.
+        await model.selectCheckout(main).value
+        #expect(model.conversations == .loaded([]))
+        guard case .loaded(.ready(let mainReview)) = model.review else {
+            Issue.record("main review: \(model.review)")
+            return
+        }
+        #expect(mainReview.root == p.project)
+        #expect(mainReview.files.map(\.path) == [p.mainOnlyPath])
+
+        // The worktree has the saved conversation and its staged and unstaged changes.
+        await model.selectCheckout(worktree).value
+        let listed = try #require(model.conversations.value)
+        #expect(listed.map(\.id) == [p.conversation])
+        #expect(listed.first?.state == "completed")
+        guard case .loaded(.ready(let review)) = model.review else {
+            Issue.record("worktree review: \(model.review)")
+            return
+        }
+        #expect(review.root == p.checkout)
+        #expect(review.branch == p.branch)
+        #expect(Dictionary(uniqueKeysWithValues: review.files.map { ($0.path, $0.status) }) == p.reviewFiles)
+        #expect(review.files.allSatisfy { !$0.truncated })
+
+        // The transcript is exact, including lines that look like labels.
+        await model.openConversation(p.conversation).value
+        let turns = try #require(model.turns.value)
+        #expect(turns.map(\.prompt) == [p.prompt])
+        #expect(turns.map(\.answer) == [p.answer])
+        let firstRun = try #require(turns.first?.runID)
+
+        // A changed file leads to the run and conversation responsible.
+        await model.selectDetail(.file(p.changedPath)).value
+        let changes = try #require(model.fileRuns.value)
+        #expect(changes.map(\.runID) == [firstRun])
+        #expect(changes.map(\.conversationID) == [p.conversation])
+        await model.openRun(firstRun).value
+        let run = try #require(model.run.value)
+        #expect(run.conversationID == p.conversation)
+        #expect(run.workspace == p.checkout)
+        #expect(run.tools)
+        #expect(run.legacyGrant == nil)
+        #expect(run.changes.map(\.path) == [p.changedPath])
+
+        // A follow-up is launched only after confirmation, in the worktree.
+        await model.openConversation(p.conversation).value
+        model.draft = p.followUp
+        model.requestFollowUp()
+        let confirmation = try #require(model.confirmation)
+        #expect(confirmation.checkout == p.checkout)
+        #expect(confirmation.conversationID == p.conversation)
+        #expect(model.followUp == nil)
+        let sent = try #require(model.confirmFollowUp())
+        await sent.value
+        let session = try #require(model.followUp)
+        #expect(session.exitStatus == 0, "follow-up messages: \(session.messages)")
+        #expect(session.answer == p.followUpAnswer)
+        let followRun = try #require(session.runID)
+        #expect(followRun != firstRun)
+        #expect(model.knownRuns[p.checkout]?.contains(followRun) == true)
+
+        // The reloaded conversation has the follow-up as its second turn.
+        #expect(await eventually { model.turns.value?.count == 2 })
+        let after = try #require(model.turns.value)
+        #expect(after.map(\.prompt) == [p.prompt, p.followUp])
+        #expect(after.last?.answer == p.followUpAnswer)
+        #expect(after.last?.runID == followRun)
+        await model.openRun(followRun).value
+        let follow = try #require(model.run.value)
+        #expect(follow.workspace == p.checkout)
+        #expect(follow.outcome == "completed")
+        #expect(follow.followsRunID == firstRun)
+    }
+}
