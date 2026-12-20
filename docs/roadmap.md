@@ -15,8 +15,21 @@ Each milestone ends in a demonstration. Order can change as we use Callosum. Kee
 | M8 · ADE | Review an agent’s work and continue in the exact checkout from the native desktop. |
 | M9 · Access | Use web and messaging clients with a self-hosted runtime. |
 
-## First M1 slice
+## M2 · Continuity proposals
 
-Stream one Soma response through the command, including an observable failure and cancellation path. Prove it against a controlled endpoint before an opt-in live smoke test. No tools, database, daemon or TUI required yet. Then add the tool loop and local actions. Observability applies to every slice, not just the final demo.
+Start with a prompt, restart, inspect the exchange offline and send one follow-up. Deliver the no-tool parts of M2.2–M2.4 together before tackling side effects. Keep explicit ephemeral work independent of the database. The numbering groups behaviors, not release gates.
+
+| Slice | Proof |
+| --- | --- |
+| [M2.1 Storage](specs/0006-storage.md) | Safely initialize, migrate and reopen a real database across processes. |
+| [M2.2 Conversations](specs/0007-conversations.md) | Inspect a saved exchange without dispatching anything. |
+| [M2.3 Work history](specs/0008-work-history.md) | Trace the answer and any effects to the originating run. |
+| [M2.4 Continuation](specs/0009-context-resume.md) | Send a follow-up as a new execution without repeating prior work. |
+| [M2.5 Recovery](specs/0010-recovery.md) | Interrupt a tool batch and reconcile confirmed, unstarted and uncertain actions before permitting more work. |
+| [M2.6 Context experiment](specs/0011-context-management.md) | Compare full history, compaction and recall on the same task before changing defaults. |
+
+## M1 evidence
+
+[The repair regression](../cmd/callosum/repair_test.go) uses a controlled provider with real commands. Live Soma checks covered streaming and workspace edits separately without a native shell grant.
 
 [Specification workflow](specs/README.md) · [Engineering guide](engineering.md)

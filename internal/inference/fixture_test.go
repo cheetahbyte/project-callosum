@@ -62,7 +62,7 @@ func (f *fixture) serve(w http.ResponseWriter, r *http.Request) {
 	case "GET /v1/whoami":
 		w.Header().Set(wire.HeaderProtocol, "2")
 		w.Header().Set("Content-Type", "application/json")
-		io.WriteString(w, `{"user":"fixture"}`)
+		_, _ = io.WriteString(w, `{"user":"fixture"}`)
 	case "POST /v1/abort":
 		var a wire.Abort
 		_ = json.NewDecoder(r.Body).Decode(&a)
@@ -92,7 +92,7 @@ func writeSomaError(w http.ResponseWriter, status int, e wire.Error) {
 	w.Header().Set(wire.HeaderProtocol, "2")
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(e)
+	_ = json.NewEncoder(w).Encode(e)
 }
 
 // session scripts one stream response.
@@ -119,8 +119,9 @@ func (s *session) line(l wire.Line) {
 }
 
 func (s *session) raw(data string) {
-	io.WriteString(s.w, data)
-	http.NewResponseController(s.w).Flush()
+	// A failed write means the client went away; the test observes that.
+	_, _ = io.WriteString(s.w, data)
+	_ = http.NewResponseController(s.w).Flush()
 }
 
 func (s *session) delta(kind soma.DeltaKind, text string) {

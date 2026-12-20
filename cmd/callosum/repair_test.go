@@ -35,14 +35,16 @@ func TestNativeRepair(t *testing.T) {
 		var body wire.StreamRequest
 		if r.URL.Path != "/v1/stream" || json.NewDecoder(r.Body).Decode(&body) != nil {
 			t.Error("unexpected request")
-			w.WriteHeader(400)
+			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
 		w.Header().Set("Soma-Protocol", "2")
 		w.Header().Set("Content-Type", "application/x-ndjson")
-		fmt.Fprintln(w, `{"stream":"repair"}`)
+		writeFixtureLine(t, w, `{"stream":"repair"}`)
 		call := func(id, name, args string) {
-			fmt.Fprintf(w, `{"done":true,"message":{"role":"assistant","blocks":[{"type":"tool_call","callId":%q,"name":%q,"args":%s}],"stopReason":"tool_calls"}}`+"\n", id, name, args)
+			if _, err := fmt.Fprintf(w, `{"done":true,"message":{"role":"assistant","blocks":[{"type":"tool_call","callId":%q,"name":%q,"args":%s}],"stopReason":"tool_calls"}}`+"\n", id, name, args); err != nil {
+				t.Errorf("write fixture response: %v", err)
+			}
 		}
 		msgs := body.Request.Messages
 		last := msgs[len(msgs)-1]
@@ -71,7 +73,7 @@ func TestNativeRepair(t *testing.T) {
 			if code := shellResult(last.Blocks[0].Text); code != 0 {
 				t.Errorf("proof exit=%d, want 0", code)
 			}
-			fmt.Fprintln(w, `{"done":true,"message":{"role":"assistant","blocks":[{"type":"text","text":"repaired"}],"stopReason":"stop"}}`)
+			writeFixtureLine(t, w, `{"done":true,"message":{"role":"assistant","blocks":[{"type":"text","text":"repaired"}],"stopReason":"stop"}}`)
 		default:
 			t.Errorf("unexpected call ID %q", last.CallID)
 		}

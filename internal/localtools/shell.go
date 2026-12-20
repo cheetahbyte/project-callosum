@@ -96,7 +96,7 @@ func (w *Workspace) shell(ctx context.Context, raw json.RawMessage) (any, error)
 	if err != nil {
 		return nil, err
 	}
-	f.Close()
+	closeReadOnly(f)
 	dir := filepath.Join(w.dir, filepath.Clean(cwd))
 
 	// Close cancels running commands, then waits for them to be reaped.
@@ -116,7 +116,8 @@ func runShell(ctx context.Context, command, dir string, timeout time.Duration) s
 	tctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var stdout, stderr capture
-	cmd := exec.CommandContext(tctx, shellPath, "-c", command)
+	// Running the model's command is the purpose of the native shell grant.
+	cmd := exec.CommandContext(tctx, shellPath, "-c", command) //nolint:gosec // G204: intentional unrestricted execution, see OpenNative
 	cmd.Dir = dir
 	cmd.Env = shellEnv()
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr // stdin is /dev/null
@@ -125,7 +126,9 @@ func runShell(ctx context.Context, command, dir string, timeout time.Duration) s
 
 	res := shellResult{Status: "launch_failed"}
 	if err := cmd.Start(); err == nil {
-		cmd.Wait()
+		// The outcome comes from the contexts and ProcessState; Wait's error
+		// only restates a non-zero exit, a signal or the WaitDelay cutoff.
+		_ = cmd.Wait()
 		killProcessGroup(cmd)
 		switch {
 		case ctx.Err() != nil:

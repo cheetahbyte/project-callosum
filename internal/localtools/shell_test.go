@@ -31,11 +31,11 @@ func openN(t *testing.T, dir string) *localtools.Workspace {
 	if err != nil {
 		t.Fatalf("OpenNative: %v", err)
 	}
-	t.Cleanup(func() { ws.Close() })
+	closeOnCleanup(t, ws)
 	return ws
 }
 
-func shellCtx(t *testing.T, ctx context.Context, ws *localtools.Workspace, args any) (shellResult, string) {
+func shellCtx(ctx context.Context, t *testing.T, ws *localtools.Workspace, args any) (shellResult, string) {
 	t.Helper()
 	b, _ := json.Marshal(args)
 	out, err := ws.Call(ctx, "shell", b)
@@ -53,7 +53,7 @@ func shellCtx(t *testing.T, ctx context.Context, ws *localtools.Workspace, args 
 
 func shell(t *testing.T, ws *localtools.Workspace, args any) shellResult {
 	t.Helper()
-	r, _ := shellCtx(t, context.Background(), ws, args)
+	r, _ := shellCtx(context.Background(), t, ws, args)
 	return r
 }
 
@@ -83,14 +83,14 @@ func TestShellRunsCommandInWorkspace(t *testing.T) {
 		t.Fatalf("result = %+v", r)
 	}
 
-	real, err := filepath.EvalSymlinks(dir)
+	resolved, err := filepath.EvalSymlinks(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	r = shell(t, ws, map[string]any{"command": "pwd -P"})
 	wantExit(t, r, 0)
-	if got := strings.TrimSpace(r.Stdout); got != real {
-		t.Errorf("default cwd = %q, want %q", got, real)
+	if got := strings.TrimSpace(r.Stdout); got != resolved {
+		t.Errorf("default cwd = %q, want %q", got, resolved)
 	}
 	r = shell(t, ws, map[string]any{"command": "cat f.txt", "cwd": "sub"})
 	wantExit(t, r, 0)
@@ -153,7 +153,7 @@ func TestShellBoundsOutput(t *testing.T) {
 		`yes '"\' | head -c 1000000; printf '\377\001<&>' | head -c 300000 >&2`,
 		"yes", // never ends on its own
 	} {
-		r, out := shellCtx(t, context.Background(), ws, map[string]any{"command": cmd, "timeout_seconds": 2})
+		r, out := shellCtx(context.Background(), t, ws, map[string]any{"command": cmd, "timeout_seconds": 2})
 		if len(out) >= 64<<10 {
 			t.Errorf("%s: result is %d bytes", cmd, len(out))
 		}
@@ -186,7 +186,7 @@ func TestShellTimeoutStopsProcessGroup(t *testing.T) {
 
 func wantGone(t *testing.T, pidFile string) {
 	t.Helper()
-	b, err := os.ReadFile(pidFile)
+	b, err := os.ReadFile(pidFile) //nolint:gosec // Path belongs to the test fixture.
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +200,7 @@ func wantGone(t *testing.T, pidFile string) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	syscall.Kill(pid, syscall.SIGKILL)
+	_ = syscall.Kill(pid, syscall.SIGKILL) // best effort; the test already fails
 	t.Errorf("child %d still running", pid)
 }
 
@@ -224,7 +224,7 @@ func TestShellCancellation(t *testing.T) {
 		cancel()
 	}()
 	start := time.Now()
-	r, _ := shellCtx(t, ctx, ws, map[string]any{"command": "sleep 60 & echo $! > child; wait"})
+	r, _ := shellCtx(ctx, t, ws, map[string]any{"command": "sleep 60 & echo $! > child; wait"})
 	if r.Status != "cancelled" || r.ExitCode != nil {
 		t.Fatalf("result = %+v, want cancelled without exit code", r)
 	}
@@ -245,7 +245,7 @@ func TestShellCancellation(t *testing.T) {
 
 func TestShellReportsLaunchFailure(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "ws")
-	if err := os.Mkdir(dir, 0o755); err != nil {
+	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	ws := openN(t, dir)
@@ -262,7 +262,7 @@ func TestShellHoldsWriterSlot(t *testing.T) {
 	dir := t.TempDir()
 	ws := openN(t, dir)
 	if other, err := localtools.OpenWritable(dir); err == nil {
-		other.Close()
+		_ = other.Close() // the test already fails
 		t.Fatal("writable workspace opened beside a native one")
 	}
 
@@ -287,9 +287,9 @@ func TestShellHoldsWriterSlot(t *testing.T) {
 	child := filepath.Join(dir, "child")
 	waitFile(t, child)
 	t.Cleanup(func() {
-		if b, err := os.ReadFile(child); err == nil {
+		if b, err := os.ReadFile(child); err == nil { //nolint:gosec // Path belongs to the test fixture.
 			if pid, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil {
-				syscall.Kill(pid, syscall.SIGKILL)
+				_ = syscall.Kill(pid, syscall.SIGKILL) // ESRCH if it already exited
 			}
 		}
 	})

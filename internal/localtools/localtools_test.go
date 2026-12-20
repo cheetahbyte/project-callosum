@@ -3,6 +3,7 @@ package localtools_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -42,16 +43,27 @@ func open(t *testing.T, dir string) *localtools.Workspace {
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	t.Cleanup(func() { ws.Close() })
+	closeOnCleanup(t, ws)
 	return ws
+}
+
+// closeOnCleanup closes ws when the test ends. A test may already have
+// closed it; a second Close of a writable Workspace reports os.ErrClosed.
+func closeOnCleanup(t *testing.T, ws *localtools.Workspace) {
+	t.Helper()
+	t.Cleanup(func() {
+		if err := ws.Close(); err != nil && !errors.Is(err, os.ErrClosed) {
+			t.Errorf("Close: %v", err)
+		}
+	})
 }
 
 func write(t *testing.T, path, content string) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -111,7 +123,7 @@ func TestOpenRejectsMissingOrNonDirectory(t *testing.T) {
 	write(t, filepath.Join(dir, "file"), "x")
 	for _, p := range []string{filepath.Join(dir, "missing"), filepath.Join(dir, "file"), ""} {
 		if ws, err := localtools.Open(p); err == nil {
-			ws.Close()
+			_ = ws.Close() // the test already fails
 			t.Errorf("Open(%q): want error", p)
 		}
 	}

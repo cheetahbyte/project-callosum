@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -11,7 +12,7 @@ import (
 
 func TestUnsupportedInput(t *testing.T) {
 	var out, stderr bytes.Buffer
-	status := run([]string{"private prompt"}, &out, &stderr)
+	status := run([]string{"--unknown", "private prompt"}, &out, &stderr)
 	if status != 2 || out.Len() != 0 || stderr.Len() == 0 || strings.Contains(stderr.String(), "private prompt") {
 		t.Fatalf("status %d, output %q, stderr %q", status, out.String(), stderr.String())
 	}
@@ -46,15 +47,17 @@ func TestEphemeralStream(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/stream" || r.Header.Get("Authorization") != "Bearer fixture-token" {
 			t.Error("unexpected request or missing authentication")
-			w.WriteHeader(400)
+			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
 		w.Header().Set("Soma-Protocol", "2")
 		w.Header().Set("Content-Type", "application/x-ndjson")
-		io.WriteString(w, `{"stream":"cli-test"}
+		if _, err := io.WriteString(w, `{"stream":"cli-test"}
 {"delta":{"kind":"text","text":"answer"}}
 {"done":true,"message":{"role":"assistant","blocks":[{"type":"text","text":"answer"}],"stopReason":"stop"}}
-`)
+`); err != nil {
+			t.Errorf("write fixture response: %v", err)
+		}
 	}))
 	defer server.Close()
 	t.Setenv("SOMA_URL", server.URL)
@@ -70,6 +73,13 @@ func TestEphemeralStream(t *testing.T) {
 		if strings.Contains(stderr.String(), private) {
 			t.Errorf("diagnostics leaked %q", private)
 		}
+	}
+}
+
+func writeFixtureLine(t *testing.T, w http.ResponseWriter, line string) {
+	t.Helper()
+	if _, err := fmt.Fprintln(w, line); err != nil {
+		t.Errorf("write fixture response: %v", err)
 	}
 }
 

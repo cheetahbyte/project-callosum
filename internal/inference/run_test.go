@@ -126,7 +126,7 @@ func TestFinalTextWithoutDeltasIsReported(t *testing.T) {
 // --- 2. Configuration, auth, protocol, privacy ----------------------------
 
 func TestInvalidInputIsRejectedBeforeDispatch(t *testing.T) {
-	f := newFixture(t, func(s *session) { t.Error("stream must not be requested") })
+	f := newFixture(t, func(_ *session) { t.Error("stream must not be requested") })
 	good := f.config()
 	with := func(mod func(*Config)) Config { c := good; mod(&c); return c }
 	ctx, _ := deadlineCtx(t, 10*time.Second)
@@ -194,7 +194,7 @@ func assertNoSecret(t *testing.T, res Result, rec *recorder) {
 }
 
 func TestRejectedCredentialIsSafeAndNotDispatched(t *testing.T) {
-	f := newFixture(t, func(s *session) { t.Error("unauthorized stream reached the upstream") })
+	f := newFixture(t, func(_ *session) { t.Error("unauthorized stream reached the upstream") })
 	cfg := f.config()
 	cfg.Token = sentinel
 	rec := &recorder{}
@@ -214,10 +214,10 @@ func TestRejectedCredentialIsSafeAndNotDispatched(t *testing.T) {
 
 func TestRedirectDoesNotForwardCredential(t *testing.T) {
 	var leaked atomic.Int32
-	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { leaked.Add(1) }))
+	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { leaked.Add(1) }))
 	defer other.Close()
 	redirect := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, other.URL+r.URL.Path+"?token="+r.Header.Get("Authorization"), http.StatusTemporaryRedirect)
+		http.Redirect(w, r, other.URL+r.URL.Path+"?token="+r.Header.Get("Authorization"), http.StatusTemporaryRedirect) //nolint:gosec // Deliberate redirect between loopback servers to test credential handling.
 	}))
 	defer redirect.Close()
 	rec := &recorder{}
@@ -315,7 +315,7 @@ func TestEphemeralRunLeavesNoFiles(t *testing.T) {
 // --- 3. Cancellation -------------------------------------------------------
 
 func TestCancelBeforeDispatchSendsNothing(t *testing.T) {
-	f := newFixture(t, func(s *session) { t.Error("stream requested after cancellation") })
+	f := newFixture(t, func(_ *session) { t.Error("stream requested after cancellation") })
 	ctx, cancel := deadlineCtx(t, 10*time.Second)
 	cancel()
 	rec := &recorder{}

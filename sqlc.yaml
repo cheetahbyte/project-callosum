@@ -1,0 +1,9 @@
+version: "2"
+sql:
+  - engine: sqlite
+    schema: internal/history/migrations
+    queries: internal/history/query.sql
+    gen:
+      go:
+        package: sqldb
+        out: internal/history/internal/sqldb

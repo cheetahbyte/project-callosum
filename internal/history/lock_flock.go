@@ -1,0 +1,87 @@
+//go:build darwin || linux
+
+package history
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"syscall"
+	"time"
+)
+
+// flock locks an open file description, so it excludes other opens in this
+// process as well as other processes, and is released when the file is
+// closed or the process ends. There is no stale-PID timeout to tune.
+func flock(f *os.File) error {
+	conn, err := f.SyscallConn()
+	if err != nil {
+		return err
+	}
+	var lockErr error
+	if err := conn.Control(func(fd uintptr) {
+		for {
+			lockErr = syscall.Flock(int(fd), syscall.LOCK_EX|syscall.LOCK_NB)
+			if !errors.Is(lockErr, syscall.EINTR) {
+				return
+			}
+		}
+	}); err != nil {
+		return err
+	}
+	return lockErr
+}
+
+func openLockFile(root *os.Root, name string) (*os.File, error) {
+	f, err := openCreate(root, name)
+	if err != nil {
+		return nil, fsError("cannot open a lock file", err)
+	}
+	return f, nil
+}
+
+// lockTry takes the lock or fails with ErrConflict.
+func lockTry(root *os.Root, name string) (*os.File, error) {
+	f, err := openLockFile(root, name)
+	if err != nil {
+		return nil, err
+	}
+	if err := flock(f); err != nil {
+		_ = f.Close() // the lock error is the one to report
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return nil, fmt.Errorf("history: %w", ErrConflict)
+		}
+		return nil, fmt.Errorf("history: cannot lock the conversation: %w", ErrStorage)
+	}
+	return f, nil
+}
+
+// lockWait polls for the lock until ctx ends or openWait passes.
+func lockWait(ctx context.Context, root *os.Root, name string) (*os.File, error) {
+	f, err := openLockFile(root, name)
+	if err != nil {
+		return nil, err
+	}
+	deadline := time.Now().Add(openWait)
+	for {
+		err := flock(f)
+		if err == nil {
+			return f, nil
+		}
+		if !errors.Is(err, syscall.EWOULDBLOCK) {
+			_ = f.Close() // the lock error is the one to report
+			return nil, fmt.Errorf("history: cannot lock the data directory: %w", ErrStorage)
+		}
+		if time.Now().After(deadline) {
+			_ = f.Close() // the lock error is the one to report
+			return nil, fmt.Errorf("history: data directory: %w", ErrBusy)
+		}
+		select {
+		case <-ctx.Done():
+			_ = f.Close() // the lock error is the one to report
+			return nil, fmt.Errorf("history: %w", ctx.Err())
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+}

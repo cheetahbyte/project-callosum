@@ -35,7 +35,7 @@ func openW(t *testing.T, dir string) *localtools.Workspace {
 	if err != nil {
 		t.Fatalf("OpenWritable: %v", err)
 	}
-	t.Cleanup(func() { ws.Close() })
+	closeOnCleanup(t, ws)
 	return ws
 }
 
@@ -80,7 +80,7 @@ func wantMutateErr(t *testing.T, ws *localtools.Workspace, name string, args any
 
 func fileContent(t *testing.T, path string) string {
 	t.Helper()
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(path) //nolint:gosec // Path belongs to the test fixture.
 	if err != nil {
 		t.Fatalf("read %s: %v", path, err)
 	}
@@ -200,7 +200,9 @@ func TestRejectsRevisionsThisWorkspaceDidNotIssue(t *testing.T) {
 
 	first := openW(t, dir)
 	oldRev := revision(t, first, "a.txt")
-	first.Close()
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
 	ws := openW(t, dir)
 
 	sum := sha256.Sum256([]byte("same"))
@@ -397,15 +399,19 @@ func TestFailedReplacementLeavesFileAndNoTemporaryFiles(t *testing.T) {
 	rev := revision(t, ws, "locked/f.txt")
 
 	locked := filepath.Join(dir, "locked")
-	if err := os.Chmod(locked, 0o555); err != nil {
+	if err := os.Chmod(locked, 0o500); err != nil { //nolint:gosec // Temporary directory needs owner traversal for the permissions test.
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { os.Chmod(locked, 0o755) })
+	t.Cleanup(func() {
+		if err := os.Chmod(locked, 0o700); err != nil { //nolint:gosec // Temporary directory needs owner traversal for the permissions test.
+			t.Error(err)
+		}
+	})
 
 	wantMutateErr(t, ws, "write", W{"path": "locked/f.txt", "content": "new", "revision": rev}, "permission denied", dir)
 	wantMutateErr(t, ws, "edit", W{"path": "locked/f.txt", "old": "original", "new": "new", "revision": rev}, "permission denied", dir)
 	wantMutateErr(t, ws, "write", W{"path": "locked/g.txt", "content": "new"}, "permission denied", dir)
-	if err := os.Chmod(locked, 0o755); err != nil {
+	if err := os.Chmod(locked, 0o700); err != nil { //nolint:gosec // Temporary directory needs owner traversal for the permissions test.
 		t.Fatal(err)
 	}
 	if fileContent(t, filepath.Join(locked, "f.txt")) != "original" {
@@ -504,7 +510,7 @@ func TestOneWritableWorkspacePerDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	if ws, err := localtools.OpenWritable(dir); err == nil {
-		ws.Close()
+		_ = ws.Close() // the test already fails
 		t.Fatal("second writable workspace opened while the first is open")
 	} else if !strings.Contains(err.Error(), "another Callosum writer") || strings.Contains(err.Error(), dir) {
 		t.Fatalf("second OpenWritable error = %v", err)
@@ -530,14 +536,20 @@ func TestHelperHoldWriter(t *testing.T) {
 		fmt.Println("error:", err)
 		return
 	}
-	defer ws.Close()
+	defer func() {
+		if err := ws.Close(); err != nil {
+			t.Errorf("Close: %v", err)
+		}
+	}()
 	fmt.Println("ready")
-	io.Copy(io.Discard, os.Stdin)
+	if _, err := io.Copy(io.Discard, os.Stdin); err != nil {
+		t.Errorf("read stdin: %v", err)
+	}
 }
 
 func TestWriterSlotSpansProcesses(t *testing.T) {
 	dir := t.TempDir()
-	cmd := exec.Command(os.Args[0], "-test.run=^TestHelperHoldWriter$")
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestHelperHoldWriter$") //nolint:gosec // Re-executes this test binary with fixture arguments only.
 	cmd.Env = append(os.Environ(), "LOCALTOOLS_HOLD_WRITER="+dir)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -552,15 +564,17 @@ func TestWriterSlotSpansProcesses(t *testing.T) {
 	}
 	line, _ := bufio.NewReader(stdout).ReadString('\n')
 	if strings.TrimSpace(line) != "ready" {
-		stdin.Close()
-		cmd.Wait()
+		_ = stdin.Close() // best effort; the test already fails
+		_ = cmd.Wait()
 		t.Fatalf("helper did not acquire the writer slot: %q", line)
 	}
 	if ws, err := localtools.OpenWritable(dir); err == nil {
-		ws.Close()
+		_ = ws.Close() // the test already fails
 		t.Error("writable workspace opened while another process holds it")
 	}
-	stdin.Close()
+	if err := stdin.Close(); err != nil {
+		t.Fatal(err)
+	}
 	if err := cmd.Wait(); err != nil {
 		t.Fatalf("helper: %v", err)
 	}

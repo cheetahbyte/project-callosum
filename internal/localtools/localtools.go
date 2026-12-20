@@ -148,11 +148,11 @@ func OpenWritable(path string) (*Workspace, error) {
 	if err == nil {
 		err = lockDir(dir)
 		if err != nil {
-			dir.Close()
+			_ = dir.Close() // best effort: the lock error is the one to report
 		}
 	}
 	if err != nil {
-		w.root.Close()
+		_ = w.root.Close() // best effort: the open or lock error is the one to report
 		return nil, fmt.Errorf("open workspace: %w", err)
 	}
 	w.key = make([]byte, 32)
@@ -208,7 +208,7 @@ func (w *Workspace) Call(ctx context.Context, name string, args json.RawMessage)
 	res, err := run(ctx, args)
 	var ae argError
 	if errors.As(err, &ae) {
-		return "", fmt.Errorf("%s: invalid arguments: %s", name, ae)
+		return "", fmt.Errorf("%s: invalid arguments: %w", name, ae)
 	}
 	if err != nil {
 		return "", fmt.Errorf("%s: %w", name, err)
@@ -286,7 +286,6 @@ var (
 	errNotDir     = errors.New("path is not a directory")
 	errNotRegular = errors.New("path is not a regular file")
 	errCancelled  = errors.New("cancelled")
-	errBusy       = errors.New("another Callosum writer is using this workspace; wait for it to finish")
 	errExists     = errors.New("path already exists; read it and pass its revision to replace it")
 	errStale      = errors.New("revision does not match the current file; read it again")
 	errSymlink    = errors.New("path is a symlink; write to the path it points to instead")
@@ -341,11 +340,11 @@ func openKind(root *os.Root, path string, wantDir bool) (*os.File, fs.FileInfo, 
 	}
 	fi, err = f.Stat()
 	if err != nil {
-		f.Close()
+		_ = f.Close() // read-only; the stat error is the one to report
 		return nil, nil, accessError(err)
 	}
 	if !ok(fi) {
-		f.Close()
+		_ = f.Close() // read-only; nothing was written
 		return nil, nil, kindErr
 	}
 	return f, fi, nil
@@ -374,7 +373,7 @@ func (w *Workspace) list(_ context.Context, raw json.RawMessage) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	defer closeReadOnly(f)
 	all, err := f.ReadDir(-1)
 	if err != nil {
 		return nil, accessError(err)
@@ -427,7 +426,7 @@ func (w *Workspace) read(ctx context.Context, raw json.RawMessage) (any, error) 
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	defer closeReadOnly(f)
 	size := fi.Size()
 	// A writable Workspace reads small files whole, so the page and its
 	// revision describe the same content.
@@ -621,13 +620,15 @@ func (w *Workspace) create(ctx context.Context, path string, content []byte) (an
 		if err != nil {
 			return nil, err
 		}
-		defer dir.Close()
+		defer closeReadOnly(dir)
 		tmp, err := writeTemp(dir, content, 0o644, false)
 		if err != nil {
 			return nil, err
 		}
 		// After a successful link both names exist; drop the temporary one.
-		defer dir.Remove(tmp)
+		// Best effort: the outcome is decided by the link, and a leftover
+		// temporary file does not change the target.
+		defer func() { _ = dir.Remove(tmp) }()
 		if ctx.Err() != nil {
 			return nil, errCancelled
 		}
@@ -647,7 +648,7 @@ func (w *Workspace) replace(ctx context.Context, path, rev string, change func([
 		if err != nil {
 			return nil, err
 		}
-		defer dir.Close()
+		defer closeReadOnly(dir)
 		cur, mode, err := readCurrent(dir, name)
 		if err != nil {
 			return nil, err
@@ -659,14 +660,16 @@ func (w *Workspace) replace(ctx context.Context, path, rev string, change func([
 		if err != nil {
 			return nil, err
 		}
-		if err := checkContent(next); err != nil {
+		if err = checkContent(next); err != nil {
 			return nil, err
 		}
 		tmp, err := writeTemp(dir, next, mode, true)
 		if err != nil {
 			return nil, err
 		}
-		defer dir.Remove(tmp) // no-op after a successful rename
+		// Fails harmlessly after a successful rename; otherwise best effort,
+		// as the target is unchanged either way.
+		defer func() { _ = dir.Remove(tmp) }()
 		// Recheck just before publishing to narrow the window for external
 		// writers; Callosum writers are already excluded.
 		again, _, err := readCurrent(dir, name)
@@ -700,7 +703,7 @@ func readCurrent(dir *os.Root, name string) ([]byte, fs.FileMode, error) {
 	if err != nil {
 		return nil, 0, err
 	}
-	defer f.Close()
+	defer closeReadOnly(f)
 	if fi.Size() > MaxFileBytes {
 		return nil, 0, errFileLarge
 	}
@@ -742,8 +745,12 @@ func writeTemp(dir *os.Root, content []byte, mode fs.FileMode, exact bool) (stri
 		err = closeErr
 	}
 	if err != nil {
-		dir.Remove(name)
+		_ = dir.Remove(name) // best effort: the write error is the one to report
 		return "", accessError(err)
 	}
 	return name, nil
 }
+
+// closeReadOnly closes a file or root that was only read. Its close error is
+// ignored: no buffered writes can be lost, and the result is already known.
+func closeReadOnly(c io.Closer) { _ = c.Close() }

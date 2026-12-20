@@ -26,7 +26,7 @@ func TestWorkspaceGrant(t *testing.T) {
 				var body wire.StreamRequest
 				if r.URL.Path != "/v1/stream" || json.NewDecoder(r.Body).Decode(&body) != nil {
 					t.Error("unexpected request")
-					w.WriteHeader(400)
+					w.WriteHeader(http.StatusBadRequest)
 					return
 				}
 				req := body.Request
@@ -44,9 +44,9 @@ func TestWorkspaceGrant(t *testing.T) {
 				}
 				w.Header().Set("Soma-Protocol", "2")
 				w.Header().Set("Content-Type", "application/x-ndjson")
-				fmt.Fprintln(w, `{"stream":"workspace"}`)
+				writeFixtureLine(t, w, `{"stream":"workspace"}`)
 				if requests.Add(1) == 1 {
-					fmt.Fprintln(w, `{"done":true,"message":{"role":"assistant","blocks":[{"type":"tool_call","callId":"lookup","name":"read","args":{"path":"note.txt"}}],"stopReason":"tool_calls"}}`)
+					writeFixtureLine(t, w, `{"done":true,"message":{"role":"assistant","blocks":[{"type":"tool_call","callId":"lookup","name":"read","args":{"path":"note.txt"}}],"stopReason":"tool_calls"}}`)
 					return
 				}
 				if len(req.Messages) < 3 {
@@ -57,7 +57,7 @@ func TestWorkspaceGrant(t *testing.T) {
 				if last.Role != "tool" || last.CallID != "lookup" || len(last.Blocks) == 0 || !strings.Contains(last.Blocks[0].Text, "marker-734") {
 					t.Error("expected file contents paired with lookup")
 				}
-				fmt.Fprintln(w, `{"done":true,"message":{"role":"assistant","blocks":[{"type":"text","text":"found"}],"stopReason":"stop"}}`)
+				writeFixtureLine(t, w, `{"done":true,"message":{"role":"assistant","blocks":[{"type":"text","text":"found"}],"stopReason":"stop"}}`)
 			}))
 			defer server.Close()
 			t.Setenv("SOMA_URL", server.URL)

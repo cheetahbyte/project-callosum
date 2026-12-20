@@ -1,5 +1,9 @@
 # Capability specifications
 
+## M2 proposals
+
+See the [continuity roadmap](../roadmap.md#m2--continuity-proposals) for the first cross-process proof and its supporting specs.
+
 ## M1 proposals
 
 - First stream: [model inference](0001-model-inference.md), [observability](0003-observability.md) and [one-shot terminal](0005-terminal.md). Prove cancellation and safe failure alongside success.

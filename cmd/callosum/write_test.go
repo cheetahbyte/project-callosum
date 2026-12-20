@@ -25,7 +25,7 @@ func TestWriteGrant(t *testing.T) {
 				var body wire.StreamRequest
 				if r.URL.Path != "/v1/stream" || json.NewDecoder(r.Body).Decode(&body) != nil {
 					t.Error("unexpected request")
-					w.WriteHeader(400)
+					w.WriteHeader(http.StatusBadRequest)
 					return
 				}
 				req := body.Request
@@ -38,23 +38,25 @@ func TestWriteGrant(t *testing.T) {
 				}
 				w.Header().Set("Soma-Protocol", "2")
 				w.Header().Set("Content-Type", "application/x-ndjson")
-				fmt.Fprintln(w, `{"stream":"workspace"}`)
+				writeFixtureLine(t, w, `{"stream":"workspace"}`)
 				last := req.Messages[len(req.Messages)-1]
 				switch last.CallID {
 				case "":
-					fmt.Fprintln(w, `{"done":true,"message":{"role":"assistant","blocks":[{"type":"tool_call","callId":"lookup","name":"read","args":{"path":"color"}}],"stopReason":"tool_calls"}}`)
+					writeFixtureLine(t, w, `{"done":true,"message":{"role":"assistant","blocks":[{"type":"tool_call","callId":"lookup","name":"read","args":{"path":"color"}}],"stopReason":"tool_calls"}}`)
 				case "lookup":
 					var read struct{ Revision string }
 					if err := json.Unmarshal([]byte(last.Blocks[0].Text), &read); err != nil || writable && read.Revision == "" {
 						t.Error("missing read result")
 						return
 					}
-					fmt.Fprintf(w, `{"done":true,"message":{"role":"assistant","blocks":[{"type":"tool_call","callId":"replace","name":"edit","args":{"path":"color","revision":%q,"old":"red","new":"blue"}}],"stopReason":"tool_calls"}}`+"\n", read.Revision)
+					if _, err := fmt.Fprintf(w, `{"done":true,"message":{"role":"assistant","blocks":[{"type":"tool_call","callId":"replace","name":"edit","args":{"path":"color","revision":%q,"old":"red","new":"blue"}}],"stopReason":"tool_calls"}}`+"\n", read.Revision); err != nil {
+						t.Errorf("write fixture response: %v", err)
+					}
 				case "replace":
 					if last.IsError == writable {
 						t.Errorf("unexpected edit outcome: %s", last.Blocks[0].Text)
 					}
-					fmt.Fprintln(w, `{"done":true,"message":{"role":"assistant","blocks":[{"type":"text","text":"finished"}],"stopReason":"stop"}}`)
+					writeFixtureLine(t, w, `{"done":true,"message":{"role":"assistant","blocks":[{"type":"text","text":"finished"}],"stopReason":"stop"}}`)
 				default:
 					t.Error("unexpected call ID")
 				}

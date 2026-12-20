@@ -25,14 +25,27 @@ func Run(ctx context.Context, cfg Config, prompt string, obs Observer) (Result, 
 	if err := validate(ctx, cfg, prompt); err != nil {
 		return Result{}, err
 	}
+	return runText(ctx, cfg, newID(), []soma.Message{userMessage(prompt)}, 0, obs)
+}
+
+// runText starts a run with the supplied ID and sends msgs as one request.
+// When size exceeds MaxContextBytes the run fails with FailLimit before any
+// request. Input must already be validated.
+func runText(ctx context.Context, cfg Config, runID string, msgs []soma.Message, size int, obs Observer) (Result, error) {
 	p, err := newProvider(cfg)
 	if err != nil {
 		return Result{}, err
 	}
 
 	r := &run{obs: obs}
-	r.res.RunInfo = RunInfo{RunID: newID(), RequestID: newID(), Initiator: InitiatorUser, Upstream: cfg.Upstream, Model: cfg.Model}
+	r.res.RunInfo = RunInfo{RunID: runID, RequestID: newID(), Initiator: InitiatorUser, Upstream: cfg.Upstream, Model: cfg.Model}
 	r.emit(Event{Kind: EventStarted, Run: r.res.RunInfo})
+
+	if size > MaxContextBytes {
+		r.res.Upstream = UpstreamNotDispatched
+		r.fail(FailLimit, 0, "the conversation context exceeds Callosum's context limit; start a new conversation")
+		return r.res, nil
+	}
 
 	start := time.Now()
 	r.start = start
@@ -46,7 +59,7 @@ func Run(ctx context.Context, cfg Config, prompt string, obs Observer) (Result, 
 	r.setState(StateRequesting)
 
 	stopWatch := context.AfterFunc(ctx, func() { r.setState(StateStopping) })
-	msg, streamErr := r.stream(ctx, p, soma.Request{Model: cfg.Model, Messages: []soma.Message{userMessage(prompt)}})
+	msg, streamErr := r.stream(ctx, p, soma.Request{Model: cfg.Model, Messages: msgs})
 	stopWatch()
 
 	r.mu.Lock()
@@ -260,6 +273,8 @@ func classify(pe *soma.ProviderError) (FailureCategory, string) {
 		return FailUnavailable, "Soma or the upstream reported a server error; the outcome of the request is unknown"
 	case soma.ErrNetwork:
 		return FailTransport, "the connection to Soma failed or the response stream broke; the outcome of the request is unknown"
+	default:
+		// ErrOther and unknown kinds are classified by status below.
 	}
 	switch {
 	case isProtocolError(pe):

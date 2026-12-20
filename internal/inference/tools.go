@@ -525,31 +525,7 @@ func (r *run) dispatch(ctx context.Context, reqID string, calls []toolCall, call
 		text, isErr, outcome := c.reject, true, ToolRejected
 		if c.reject == "" {
 			res, err := call(ctx, c.name, c.args)
-			text, isErr, outcome = res, false, ToolOK
-			switch {
-			case err != nil && ctx.Err() != nil:
-				outcome = ToolCancelled
-			case err != nil:
-				text, isErr, outcome = err.Error(), true, ToolError
-			case c.name == "shell":
-				if sr, canon, ok := parseShellResult(res); ok {
-					text, info.ShellStatus, info.ExitCode, info.Truncated = canon, sr.Status, sr.ExitCode, *sr.Truncated
-					switch sr.Status {
-					case "timeout", "launch_failed":
-						isErr, outcome = true, ToolError
-					case "cancelled":
-						isErr, outcome = true, ToolCancelled
-					}
-				} else {
-					text, isErr, outcome = "the shell tool did not report its result correctly; the command may have run and changed state", true, ToolError
-				}
-			case isMutation(c.name):
-				if canon, p, ok := changedPath(res, c.args); ok {
-					text, info.ChangedPath = canon, p
-				} else {
-					text, isErr, outcome = "the "+c.name+" tool did not report its result correctly; the file may have changed, so read it before trying again", true, ToolError
-				}
-			}
+			text, isErr, outcome = interpretResult(ctx, c, res, err, &info)
 		}
 		info.Phase, info.Outcome, info.Elapsed = ToolFinished, outcome, time.Since(begin)
 		var capped bool
@@ -562,6 +538,39 @@ func (r *run) dispatch(ctx context.Context, reqID string, calls []toolCall, call
 		out = append(out, soma.Message{Role: soma.RoleTool, CallID: c.id, ToolName: c.name, IsError: isErr, Blocks: []soma.Block{{Type: soma.BlockText, Text: text}}})
 	}
 	return out, true
+}
+
+// interpretResult turns a dispatched call's handler result into the text the
+// model sees, whether it is an error, and the outcome. It records shell and
+// changed-path metadata in info.
+func interpretResult(ctx context.Context, c toolCall, res string, err error, info *ToolInfo) (string, bool, ToolOutcome) {
+	switch {
+	case err != nil && ctx.Err() != nil:
+		return res, false, ToolCancelled
+	case err != nil:
+		return err.Error(), true, ToolError
+	case c.name == "shell":
+		sr, canon, ok := parseShellResult(res)
+		if !ok {
+			return "the shell tool did not report its result correctly; the command may have run and changed state", true, ToolError
+		}
+		info.ShellStatus, info.ExitCode, info.Truncated = sr.Status, sr.ExitCode, *sr.Truncated
+		switch sr.Status {
+		case "timeout", "launch_failed":
+			return canon, true, ToolError
+		case "cancelled":
+			return canon, true, ToolCancelled
+		}
+		return canon, false, ToolOK
+	case isMutation(c.name):
+		canon, p, ok := changedPath(res, c.args)
+		if !ok {
+			return "the " + c.name + " tool did not report its result correctly; the file may have changed, so read it before trying again", true, ToolError
+		}
+		info.ChangedPath = p
+		return canon, false, ToolOK
+	}
+	return res, false, ToolOK
 }
 
 func (r *run) toolEvent(info ToolInfo) {

@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -22,7 +21,7 @@ func TestNativeGrant(t *testing.T) {
 				var body wire.StreamRequest
 				if r.URL.Path != "/v1/stream" || json.NewDecoder(r.Body).Decode(&body) != nil {
 					t.Error("unexpected request")
-					w.WriteHeader(400)
+					w.WriteHeader(http.StatusBadRequest)
 					return
 				}
 				req := body.Request
@@ -37,10 +36,10 @@ func TestNativeGrant(t *testing.T) {
 				}
 				w.Header().Set("Soma-Protocol", "2")
 				w.Header().Set("Content-Type", "application/x-ndjson")
-				fmt.Fprintln(w, `{"stream":"workspace"}`)
+				writeFixtureLine(t, w, `{"stream":"workspace"}`)
 				last := req.Messages[len(req.Messages)-1]
 				if last.CallID == "" {
-					fmt.Fprintln(w, `{"done":true,"message":{"role":"assistant","blocks":[{"type":"tool_call","callId":"task1","name":"shell","args":{"command":"printf marker > proof; printf private-output; exit 7"}}],"stopReason":"tool_calls"}}`)
+					writeFixtureLine(t, w, `{"done":true,"message":{"role":"assistant","blocks":[{"type":"tool_call","callId":"task1","name":"shell","args":{"command":"printf marker > proof; printf private-output; exit 7"}}],"stopReason":"tool_calls"}}`)
 					return
 				}
 				if last.CallID != "task1" || len(last.Blocks) == 0 {
@@ -59,7 +58,7 @@ func TestNativeGrant(t *testing.T) {
 				} else if !last.IsError {
 					t.Error("expected rejected shell request")
 				}
-				fmt.Fprintln(w, `{"done":true,"message":{"role":"assistant","blocks":[{"type":"text","text":"finished"}],"stopReason":"stop"}}`)
+				writeFixtureLine(t, w, `{"done":true,"message":{"role":"assistant","blocks":[{"type":"text","text":"finished"}],"stopReason":"stop"}}`)
 			}))
 			defer server.Close()
 			t.Setenv("SOMA_URL", server.URL)

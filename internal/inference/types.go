@@ -11,6 +11,13 @@
 //	res, err := inference.RunWithWrites(ctx, cfg, prompt, observer, call)
 //	res, err := inference.RunNative(ctx, cfg, prompt, observer, call)
 //
+// RunConversation sends a text-only follow-up after the completed earlier
+// turns of a conversation, under a run ID the caller supplies; Validate checks
+// its input before the caller admits the request:
+//
+//	err := inference.Validate(ctx, cfg, prompt)
+//	res, err := inference.RunConversation(ctx, cfg, runID, prior, prompt, observer)
+//
 // err is non-nil only when the request was rejected before a run started
 // (empty prompt, incomplete or invalid configuration, no context deadline);
 // it is an *InputError whose message is safe to show. Otherwise the run
@@ -82,6 +89,7 @@ type RequestInfo struct {
 // ToolPhase says whether a tool operation started or finished.
 type ToolPhase string
 
+// Tool operation phases.
 const (
 	ToolStarted  ToolPhase = "started"
 	ToolFinished ToolPhase = "finished"
@@ -90,6 +98,7 @@ const (
 // ToolOutcome is the result of a finished tool operation.
 type ToolOutcome string
 
+// Tool operation outcomes.
 const (
 	ToolOK        ToolOutcome = "ok"
 	ToolError     ToolOutcome = "error"     // the handler returned an error
@@ -122,23 +131,24 @@ type ToolInfo struct {
 type State string
 
 const (
-	// StateRequesting: the request is being submitted to Soma.
+	// StateRequesting means the request is being submitted to Soma.
 	StateRequesting State = "requesting"
-	// StateWaiting: Soma is restarting (draining); the request will be
+	// StateWaiting means Soma is restarting (draining); the request will be
 	// submitted once it is ready again.
 	StateWaiting State = "waiting"
-	// StateStreaming: Soma accepted the request and output is arriving.
+	// StateStreaming means Soma accepted the request and output is arriving.
 	StateStreaming State = "streaming"
-	// StateStopping: cancellation or the deadline was accepted; Soma was
+	// StateStopping means cancellation or the deadline was accepted; Soma was
 	// asked to abort and the run is settling (bounded).
 	StateStopping State = "stopping"
-	// StateRunningTool: a tool operation is running (tool runs only).
+	// StateRunningTool means a tool operation is running (tool runs only).
 	StateRunningTool State = "running_tool"
 )
 
 // Initiator records what started a run. M1 runs are always user-initiated.
 type Initiator string
 
+// InitiatorUser marks a run started by the user.
 const InitiatorUser Initiator = "user"
 
 // RunInfo correlates a run and its first model request.
@@ -153,6 +163,7 @@ type RunInfo struct {
 // Outcome is the single terminal outcome of a started run.
 type Outcome string
 
+// Run outcomes.
 const (
 	OutcomeCompleted  Outcome = "completed"
 	OutcomeIncomplete Outcome = "incomplete" // stopped at the output limit
@@ -164,12 +175,12 @@ const (
 type UpstreamOutcome string
 
 const (
-	// UpstreamNotDispatched: no request reached an upstream (cancelled
+	// UpstreamNotDispatched means no request reached an upstream (cancelled
 	// before submission, or Soma itself rejected the request).
 	UpstreamNotDispatched UpstreamOutcome = "not_dispatched"
-	// UpstreamReported: Soma returned a final reply for the request.
+	// UpstreamReported means Soma returned a final reply for the request.
 	UpstreamReported UpstreamOutcome = "reported"
-	// UpstreamUnknown: the request may have been dispatched, but no final
+	// UpstreamUnknown means the request may have been dispatched, but no final
 	// reply arrived; upstream work and charges are unknown.
 	UpstreamUnknown UpstreamOutcome = "unknown"
 )
@@ -234,6 +245,7 @@ func (u Usage) CacheHitPercent() (percent int, ok bool) {
 // FailureCategory is a stable, safe failure code.
 type FailureCategory string
 
+// Failure categories.
 const (
 	FailAuth            FailureCategory = "auth"             // credential rejected
 	FailNotFound        FailureCategory = "not_found"        // unknown upstream or model
@@ -251,7 +263,10 @@ const (
 )
 
 // Failure is a safe description of a failed run.
-type Failure struct {
+//
+// Failure is result data (Result.Failure), never returned as an error;
+// Error only formats it for display, so the XxxError name does not fit.
+type Failure struct { //nolint:errname // result data, not a returned error; see above
 	Category FailureCategory
 	// Status is the HTTP status reported for the failure, or 0.
 	Status int
@@ -268,7 +283,7 @@ func (f *Failure) Error() string {
 
 // InputError reports a request rejected before a run started. Field names
 // the offending input ("prompt", "endpoint", "token", "upstream", "model",
-// "deadline", "tools"); Message is safe to show.
+// "deadline", "tools", "run", "history"); Message is safe to show.
 type InputError struct {
 	Field   string
 	Message string

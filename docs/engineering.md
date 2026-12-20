@@ -11,6 +11,8 @@ These are development decisions, not a list of installed dependencies.
 
 ## Verification
 
+Run `golangci-lint config verify` and `golangci-lint run ./...` from the module root (tested with v2.15.0). This checks handwritten code and tests, including gofmt and goimports. `golangci-lint fmt` applies formatting. Generated code is recognized by its standard header. Run the full check, not just changed lines; avoid blanket suppressions.
+
 Keep ordinary builds and deterministic tests independent of Docker, JavaScript tooling, generators and external databases. Combine focused unit tests with real SQLite, temporary directories, controlled model responses, interface contracts and crash recovery tests. Run real-model evaluations separately.
 
 M0 reference (Go 1.27.5, darwin/arm64, default `go build ./cmd/callosum`): 2,429,986 bytes. The median wall time for 30 warm `./callosum --help` launches was 2.72 ms, measured around Python `subprocess.run` with stdout discarded after one warm-up. This includes process launch overhead and does not measure cold startup or inference.

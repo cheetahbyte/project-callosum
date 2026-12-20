@@ -19,7 +19,9 @@ func setProcessGroup(cmd *exec.Cmd) {
 
 func killProcessGroup(cmd *exec.Cmd) {
 	if cmd.Process != nil {
-		syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		// ESRCH just means the group is already gone; there is nothing
+		// else to do if the kill fails.
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	}
 }
 

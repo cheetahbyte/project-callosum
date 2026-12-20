@@ -12,7 +12,28 @@ go build ./cmd/callosum
 go test ./...
 ```
 
-To stream a single response, set `SOMA_URL` to your Soma endpoint (HTTPS except on loopback), `SOMA_UPSTREAM` and `SOMA_MODEL` to your target, and provide your existing credential through the `SOMA_TOKEN` environment variable, not a command-line flag.
+To send a prompt, set `SOMA_URL` to your Soma endpoint (HTTPS except on loopback), `SOMA_UPSTREAM` and `SOMA_MODEL` to your target, and provide your existing credential through the `SOMA_TOKEN` environment variable, not a command-line flag.
+
+```sh
+./callosum 'prompt'
+```
+
+An ordinary prompt streams a response without tools and saves the conversation. Copy the ID printed to stderr as `conversation=...` (use only the value after `=`). From the same workspace directory, list saved conversations or show one without contacting Soma or providing credentials:
+
+```sh
+./callosum resume
+./callosum resume "$id"
+```
+
+Replace `"$id"` with the conversation ID, or set `id` to that value. To send a follow-up, use the same workspace and Soma target (endpoint, upstream, and model):
+
+```sh
+./callosum resume "$id" 'follow-up prompt'
+```
+
+Continuing starts a new request with the earlier completed exchanges as context. It does not resume an interrupted run or replay earlier work.
+
+Prompts and replies are stored locally as plaintext in a SQLite database until explicitly removed, under the absolute directory `CALLOSUM_HOME` (default `~/.callosum`). Avoid saving sensitive prompts or replies. Use `--ephemeral` to skip local history; Soma and the upstream provider may still retain data.
 
 ```sh
 ./callosum --ephemeral 'prompt'
@@ -20,7 +41,7 @@ To stream a single response, set `SOMA_URL` to your Soma endpoint (HTTPS except 
 ./callosum --ephemeral --timeout 5m 'prompt'
 ```
 
-Without `--read-only`, `--allow-write`, or `--allow-native`, Callosum sends one prompt and streams one response without using tools. `--ephemeral` does not save Callosum history, but Soma and the upstream provider may retain data.
+Tool modes (`--read-only`, `--allow-write`, and `--allow-native`) require `--ephemeral` and cannot be continued.
 
 To let Callosum list directory entries and read files in pages, run this from the directory you want it to inspect (adjust the path to the binary as needed):
 
