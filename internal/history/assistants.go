@@ -200,27 +200,18 @@ func (s *Store) Remember(ctx context.Context, workspace, assistantID, responsibi
 	return m, err
 }
 
-// Forget replaces the text of memory entry id with a tombstone. SQLite
-// overwrites the freed bytes, then the write-ahead log is checkpointed, so
-// the text is gone from the database files; when another reader blocks the
-// checkpoint, the tombstone stands and ErrForgetUnflushed is returned.
-// Forgetting a tombstone changes nothing and retries the checkpoint.
+// Forget replaces the text of memory entry id with a tombstone. The store
+// overwrites deleted content (secure_delete), then the write-ahead log is
+// checkpointed, so the text is gone from the database files; when another
+// reader blocks the checkpoint, the tombstone stands and
+// ErrForgetUnflushed is returned. Forgetting a tombstone changes nothing
+// and retries the checkpoint.
 func (s *Store) Forget(ctx context.Context, id string) (Memory, error) {
-	conn, err := s.db.Conn(ctx)
-	if err != nil {
-		return Memory{}, storageError("forget", err)
-	}
-	defer func() { _ = conn.Close() }() // returns the connection to the pool
-	if _, err = conn.ExecContext(ctx, "PRAGMA secure_delete = ON"); err != nil {
-		return Memory{}, storageError("forget", err)
-	}
-	// The pooled connection goes back as the others are.
-	defer func() { _, _ = conn.ExecContext(context.WithoutCancel(ctx), "PRAGMA secure_delete = OFF") }()
 	var m Memory
-	err = s.writeTxOn(ctx, "forget", conn, func(q *sqldb.Queries, now int64) error {
-		rows, qErr := q.GetMemory(ctx, id)
-		if qErr != nil {
-			return qErr
+	err := s.writeTx(ctx, "forget", func(q *sqldb.Queries, now int64) error {
+		rows, err := q.GetMemory(ctx, id)
+		if err != nil {
+			return err
 		}
 		if len(rows) == 0 {
 			return refuse(fmt.Errorf("history: %w", ErrMemoryNotFound))
@@ -236,7 +227,7 @@ func (s *Store) Forget(ctx context.Context, id string) (Memory, error) {
 		return Memory{}, err
 	}
 	var busy, frames, done int
-	if err := conn.QueryRowContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &frames, &done); err != nil {
+	if err := s.db.QueryRowContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &frames, &done); err != nil {
 		return m, storageError("checkpoint after forgetting", err)
 	}
 	if busy != 0 {
@@ -383,6 +374,19 @@ func (s *Store) ViewAssistant(ctx context.Context, id string) (AssistantView, er
 		rv.Work = append(rv.Work, w)
 	}
 	return v, nil
+}
+
+// AssistantWork returns trigger id with its run and outcome, as
+// ViewAssistant shows it.
+func (s *Store) AssistantWork(ctx context.Context, id string) (AssistantWork, error) {
+	rows, err := s.q.GetAssistantWork(ctx, id)
+	if err != nil {
+		return AssistantWork{}, storageError("read assistant work", err)
+	}
+	if len(rows) == 0 {
+		return AssistantWork{}, fmt.Errorf("history: no trigger with that ID: %w", ErrInvalid)
+	}
+	return s.workOutcome(ctx, rows[0])
 }
 
 // workOutcome adds the run of a trigger and its outcome. A trigger whose

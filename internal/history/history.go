@@ -298,7 +298,9 @@ func openRoot(ctx context.Context, root *os.Root, migs []string) (*Store, error)
 		return nil, fsError("cannot open the history database", err)
 	}
 	path := filepath.Join(root.Name(), dbName)
-	u := url.URL{Scheme: "file", OmitHost: true, Path: path, RawQuery: "_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=synchronous(FULL)&_txlock=immediate"}
+	// secure_delete overwrites deleted content, also cells that page splits
+	// move, so that forgotten assistant memory leaves no copy in free space.
+	u := url.URL{Scheme: "file", OmitHost: true, Path: path, RawQuery: "_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=synchronous(FULL)&_pragma=secure_delete(1)&_txlock=immediate"}
 	db, err := sql.Open("sqlite", u.String())
 	if err != nil {
 		return nil, storageError("open", err)
@@ -429,24 +431,13 @@ func refuseRunError(err error) error {
 // wrapping ErrInvalid and refusals are returned as they are; any other
 // failure, including the commit, fails the store for later writes.
 func (s *Store) writeTx(ctx context.Context, op string, fn func(q *sqldb.Queries, now int64) error) error {
-	return s.writeTxOn(ctx, op, nil, fn)
-}
-
-// writeTxOn is writeTx on conn, or on any pooled connection when conn is nil.
-func (s *Store) writeTxOn(ctx context.Context, op string, conn *sql.Conn, fn func(q *sqldb.Queries, now int64) error) error {
 	if err := s.poisoned(); err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("history: %w", err)
 	}
-	var tx *sql.Tx
-	var err error
-	if conn != nil {
-		tx, err = conn.BeginTx(ctx, nil)
-	} else {
-		tx, err = s.db.BeginTx(ctx, nil)
-	}
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return s.fail(op, err)
 	}
