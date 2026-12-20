@@ -93,12 +93,17 @@ func accepted(b *strings.Builder, a runtime.Accepted) {
 		_, _ = fmt.Fprintf(b, "side_of=%s side_kind=%s\n", a.SideOf, a.SideKind)
 	}
 	if a.SideKind == runtime.SideFollowUp {
-		_, _ = fmt.Fprintf(b, "callosum: conversation %s is working in run %s; this follow-up is answered separately from a snapshot of it, "+
-			"and that run is unchanged (to change it: callosum steer %s \"message\")\n", a.FollowUpOf, a.SideOf, a.SideOf)
+		_, _ = fmt.Fprintln(b, followUpNotice(a))
 	}
 	if a.FollowsRunID != "" {
 		_, _ = fmt.Fprintf(b, "follows=%s\n", a.FollowsRunID)
 	}
+}
+
+// followUpNotice says that a message became a follow-up of a working run.
+func followUpNotice(a runtime.Accepted) string {
+	return fmt.Sprintf("callosum: conversation %s is working in run %s; this follow-up is answered separately from a snapshot of it, "+
+		"and that run is unchanged (to change it: callosum steer %s \"message\")", a.FollowUpOf, a.SideOf, a.SideOf)
 }
 
 func reportRecovery(w io.Writer, r runtime.Recovery) {
@@ -202,29 +207,55 @@ func handoffRefusal(r *runtime.RefusalError) string {
 	return msg
 }
 
+// errWrite means output could not be written; nothing more is said.
+var errWrite = errors.New("could not write output")
+
+// shown reports err on errOut, worded for this command, and gives the
+// exit status of showing saved work.
+func shown(err error, errOut io.Writer) int {
+	switch {
+	case err == nil:
+		return 0
+	case !errors.Is(err, errWrite):
+		_, _ = fmt.Fprintln(errOut, "callosum:", errText(err))
+	}
+	return 1
+}
+
+// inspect lists the saved conversations of the workspace, or shows
+// conversation id.
 func inspect(rt *runtime.Runtime, id string, out, errOut io.Writer) int {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), inspectTimeout)
 	defer cancel()
 	if id == "" {
-		rows, err := rt.Conversations(ctx)
-		if err != nil {
-			_, _ = fmt.Fprintln(errOut, "callosum:", errText(err))
-			return 1
-		}
-		for _, row := range rows {
-			if _, writeErr := fmt.Fprintf(out, "%s\t%s\t%s\n", row.ID, row.Updated.Format(time.RFC3339), row.State); writeErr != nil {
-				return 1
-			}
-		}
-		if len(rows) == 0 {
-			_, _ = fmt.Fprintln(errOut, "No saved conversations in this workspace.")
-		}
-		return 0
+		return shown(listConversations(ctx, rt, out, errOut), errOut)
 	}
+	return shown(showConversation(ctx, rt, id, out), errOut)
+}
+
+// listConversations writes the saved conversations of the workspace to
+// out, or says on errOut that there are none.
+func listConversations(ctx context.Context, rt *runtime.Runtime, out, errOut io.Writer) error {
+	rows, err := rt.Conversations(ctx)
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		if _, err := fmt.Fprintf(out, "%s\t%s\t%s\n", row.ID, row.Updated.Format(time.RFC3339), row.State); err != nil {
+			return errWrite
+		}
+	}
+	if len(rows) == 0 {
+		_, _ = fmt.Fprintln(errOut, "No saved conversations in this workspace.")
+	}
+	return nil
+}
+
+// showConversation writes the turns of conversation id to out.
+func showConversation(ctx context.Context, rt *runtime.Runtime, id string, out io.Writer) error {
 	turns, err := rt.Turns(ctx, id)
 	if err != nil {
-		_, _ = fmt.Fprintln(errOut, "callosum:", errText(err))
-		return 1
+		return err
 	}
 	var b strings.Builder
 	for _, turn := range turns {
@@ -235,16 +266,16 @@ func inspect(rt *runtime.Runtime, id string, out, errOut io.Writer) int {
 		_, _ = fmt.Fprintf(&b, "assistant [%s]: %s\n", turn.Outcome, turn.Answer)
 	}
 	if _, err := io.WriteString(out, b.String()); err != nil {
-		return 1
+		return errWrite
 	}
-	return 0
+	return nil
 }
 
 // contextView prints what a continuation of conversation id would send
 // now for its earlier turns, against limit, and what each turn adds. It
 // shows metadata only, changes nothing and contacts no model.
 func contextView(rt *runtime.Runtime, id string, limit int, out, errOut io.Writer) int {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), inspectTimeout)
 	defer cancel()
 	view, err := rt.Context(ctx, id)
 	switch {

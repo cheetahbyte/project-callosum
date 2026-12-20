@@ -224,13 +224,15 @@ func (s *Session) command(ctx context.Context, text string) bool {
 		s.conversation = ""
 		s.screen.line("new conversation; the next prompt starts it", true)
 	case name == "/resume" && len(args) == 0:
-		s.inspect(ctx, "resume")
+		s.inspect(ctx, text, Inspection{})
 	case name == "/resume" && len(args) == 1:
 		if err := s.resume(ctx, args[0]); err != nil {
 			s.screen.line("callosum: "+err.Error(), false)
 		}
-	case name == "/history" && len(args) > 0:
-		s.inspect(ctx, append([]string{"history"}, args...)...)
+	case name == "/history" && len(args) == 1 && args[0] != "--path":
+		s.inspect(ctx, text, Inspection{Run: args[0]})
+	case name == "/history" && len(args) == 2 && args[0] == "--path":
+		s.inspect(ctx, text, Inspection{Path: args[1]})
 	case name == "/steer":
 		s.steer(ctx, text)
 	case name == "/cd" || name == "/workspace":
@@ -244,11 +246,12 @@ func (s *Session) command(ctx context.Context, text string) bool {
 	return false
 }
 
-func (s *Session) inspect(ctx context.Context, args ...string) {
-	if !s.usable("/" + strings.Join(args, " ")) {
+// inspect shows saved work of the workspace for the command text.
+func (s *Session) inspect(ctx context.Context, text string, what Inspection) {
+	if !s.usable(text) {
 		return
 	}
-	if err := s.Transport.Inspect(ctx, s.scope.Dir(), s.screen.writer(s.Out), s.screen.writer(s.Err), args...); err != nil {
+	if err := s.Transport.Inspect(ctx, s.scope.Dir(), what, s.screen.writer(s.Out), s.screen.writer(s.Err)); err != nil {
 		s.screen.line("callosum: "+err.Error(), false)
 	}
 }
@@ -258,7 +261,7 @@ func (s *Session) resume(ctx context.Context, id string) error {
 	if err := s.scope.Check(); err != nil {
 		return fmt.Errorf("cannot resume %s: %w", id, err)
 	}
-	if err := s.Transport.Inspect(ctx, s.scope.Dir(), s.screen.writer(s.Out), s.screen.writer(s.Err), "resume", id); err != nil {
+	if err := s.Transport.Inspect(ctx, s.scope.Dir(), Inspection{Conversation: id}, s.screen.writer(s.Out), s.screen.writer(s.Err)); err != nil {
 		return err
 	}
 	s.conversation = id
@@ -353,7 +356,7 @@ func (s *Session) send(ctx context.Context, prompt string) {
 	}
 }
 
-const stillStopping = "still stopping; the command is killed if it does not stop within the grace period"
+const stillStopping = "still stopping: the run ends once its cancellation is recorded and its tools have stopped"
 
 func (s *Session) render(e Event, p *progress) {
 	switch e.Kind {
@@ -392,22 +395,15 @@ func (s *Session) finish(r Result, err error) {
 	if r.Conversation != "" {
 		s.conversation = r.Conversation
 	}
-	if r.Killed {
-		s.screen.line("the command did not stop within the grace period and was killed; the next prompt reports the run through recovery", false)
-	}
 	s.screen.line(summary(r), true)
 }
 
 // summary is the line that reports how a run ended.
 func summary(r Result) string {
-	switch {
-	case r.Outcome != "":
-		return strings.Join([]string{r.Outcome, short(r.Elapsed), "tokens " + r.Tokens, "run " + r.Run}, " · ")
-	case r.Killed:
-		return "killed"
-	default:
-		return fmt.Sprintf("no run reported, exit status %d", r.ExitCode)
+	if r.Outcome == "" {
+		return "no run reported"
 	}
+	return strings.Join([]string{r.Outcome, short(r.Elapsed), "tokens " + r.Tokens, "run " + r.Run}, " · ")
 }
 
 var errInterrupted = errors.New("interrupted")

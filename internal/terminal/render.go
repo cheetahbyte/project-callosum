@@ -338,7 +338,7 @@ func wide(r rune) bool {
 		r >= 0x1f300 && r <= 0x1faff || r >= 0x20000 && r <= 0x3fffd)
 }
 
-// short rounds a duration reported by the command for display.
+// short rounds a reported duration for display.
 func short(elapsed string) string {
 	d, err := time.ParseDuration(elapsed)
 	if err != nil {

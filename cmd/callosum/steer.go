@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"time"
 
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
@@ -12,7 +11,7 @@ import (
 // steer records message as steering for a live run in this workspace and
 // reports it. It contacts no model.
 func steer(rt *runtime.Runtime, runID, message, requestID string, errOut io.Writer) int {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), inspectTimeout)
 	defer cancel()
 	rec, err := rt.Steer(ctx, runID, message, requestID)
 	if err != nil {

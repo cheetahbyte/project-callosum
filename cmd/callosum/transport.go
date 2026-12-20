@@ -1,0 +1,182 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+
+	"github.com/cheetahbyte/project-callosum/internal/inference"
+	"github.com/cheetahbyte/project-callosum/internal/runtime"
+	"github.com/cheetahbyte/project-callosum/internal/terminal"
+)
+
+// inProcess is the transport of the interactive session: it performs
+// turns, inspections and steering on the runtime in this process and
+// renders the runtime's typed events and results for the session. It
+// starts no process, parses no text and chooses no access: a turn gets the
+// tools the runtime gives a request that asks for none.
+type inProcess struct {
+	dataDir string           // the data directory of the history
+	model   inference.Config // the gateway and model, without a budget
+	missing string           // the Soma setting that is not set, or ""
+}
+
+// Send implements terminal.Transport.
+func (p *inProcess) Send(ctx context.Context, turn terminal.Turn, observe func(terminal.Event)) (terminal.Result, error) {
+	if p.missing != "" {
+		return terminal.Result{}, fmt.Errorf("set %s before running inference", p.missing)
+	}
+	req := runtime.Request{Prompt: turn.Prompt, Model: p.model, Conversation: turn.Conversation, FollowUpDuring: turn.FollowUpRun}
+	timeout := defaultTimeout
+	if turn.FollowUpRun == "" { // a follow-up takes no limits
+		req.Model.Budget = inference.Budget{MaxRequests: turn.Budget.MaxRequests, MaxCalls: turn.Budget.MaxCalls}
+		if turn.Budget.Timeout > 0 {
+			timeout = turn.Budget.Timeout
+		}
+	}
+	// Cancelling ctx is the request to stop; the timeout bounds the run
+	// and every run it delegates to.
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	v := &turnView{observe: observe, pinned: turn.FollowUpRun != ""}
+	result, err := runtimeIn(p.dataDir, turn.Workspace).Run(ctx, req, v.event)
+	if refused, ok := errors.AsType[*runtime.RefusalError](err); ok {
+		msg, _ := refusal(refused)
+		if turn.FollowUpRun != "" {
+			v.notice("callosum: " + msg)
+			return v.res, terminal.ErrUnsendable
+		}
+		return v.res, errors.New(msg)
+	}
+	if err != nil && result.RunID == "" {
+		return v.res, errors.New(errText(err)) // nothing started
+	}
+	if err != nil {
+		v.notice("callosum: " + errText(err))
+	}
+	v.conclude(result)
+	return v.res, nil
+}
+
+// Inspect implements terminal.Transport.
+func (p *inProcess) Inspect(ctx context.Context, workspace string, what terminal.Inspection, out, diag io.Writer) error {
+	ctx, cancel := context.WithTimeout(ctx, inspectTimeout)
+	defer cancel()
+	rt := runtimeIn(p.dataDir, workspace)
+	var err error
+	switch {
+	case what.Run != "" || what.Path != "":
+		err = writeWork(ctx, rt, what.Run, what.Path, out, diag)
+	case what.Conversation != "":
+		err = showConversation(ctx, rt, what.Conversation, out)
+	default:
+		err = listConversations(ctx, rt, out, diag)
+	}
+	if err != nil {
+		return errors.New(errText(err))
+	}
+	return nil
+}
+
+// Steer implements terminal.Transport.
+func (p *inProcess) Steer(ctx context.Context, workspace, run, message string, diag io.Writer) error {
+	ctx, cancel := context.WithTimeout(ctx, inspectTimeout)
+	defer cancel()
+	rec, err := runtimeIn(p.dataDir, workspace).Steer(ctx, run, message, "")
+	if err != nil {
+		return fmt.Errorf("cannot steer run %s: %s; nothing was recorded", run, errText(err))
+	}
+	reportSteering(diag, rec)
+	return nil
+}
+
+// turnView renders the runtime's events of one turn as the session's. The
+// runtime calls event one at a time.
+type turnView struct {
+	observe   func(terminal.Event)
+	pinned    bool // the turn was sent as a question about a working run
+	res       terminal.Result
+	concluded bool // the root's result was shown
+}
+
+func (v *turnView) notice(text string) {
+	for line := range strings.SplitSeq(strings.TrimSuffix(text, "\n"), "\n") {
+		v.observe(terminal.Event{Kind: terminal.EventNotice, Text: line})
+	}
+}
+
+func (v *turnView) event(e runtime.Event) {
+	switch {
+	case e.Kind == runtime.EventAccepted:
+		v.accepted(*e.Accepted)
+	case e.Kind == runtime.EventProgress && e.ParentRunID == "" && v.progress(e.Progress):
+	case e.Kind == runtime.EventDraining:
+		// The root's result is final; only its descendants go on.
+		v.conclude(*e.Result)
+		v.notice(fmt.Sprintf("drain outstanding=%d", e.Outstanding))
+	default:
+		var b strings.Builder
+		notice(&b, e)
+		if b.Len() > 0 {
+			v.notice(b.String())
+		}
+	}
+}
+
+// accepted reports the admitted turn. A side run is saved apart from the
+// conversation it is about, so it never becomes the session's conversation.
+func (v *turnView) accepted(a runtime.Accepted) {
+	v.res.Run = a.RunID
+	if a.SideOf != "" {
+		v.observe(terminal.Event{Kind: terminal.EventProgress, Run: a.RunID})
+		if !v.pinned && a.SideKind == runtime.SideFollowUp {
+			// A prompt found its conversation working elsewhere.
+			v.notice(followUpNotice(a))
+		}
+		return
+	}
+	v.res.Conversation = a.ConversationID
+	v.observe(terminal.Event{Kind: terminal.EventProgress, Conversation: a.ConversationID, Run: a.RunID})
+}
+
+// progress shows the progress of the turn's own run that the session
+// tracks, and reports whether e was such progress.
+func (v *turnView) progress(e inference.Event) bool {
+	switch {
+	case e.Kind == inference.EventText:
+		v.observe(terminal.Event{Kind: terminal.EventText, Text: e.Text})
+	case e.Kind == inference.EventStarted:
+		v.observe(terminal.Event{Kind: terminal.EventProgress, Run: e.Run.RunID})
+	case e.Kind == inference.EventRequest:
+		v.observe(terminal.Event{Kind: terminal.EventProgress, Request: e.Request.Number})
+	case e.Kind == inference.EventTool:
+		v.observe(terminal.Event{Kind: terminal.EventProgress, Tool: e.Tool.Name, Outcome: string(e.Tool.Outcome)})
+	case e.Kind == inference.EventState:
+		v.observe(terminal.Event{Kind: terminal.EventProgress, State: string(e.State)})
+	case e.Kind == inference.EventDelegation && e.Delegation.Phase == inference.DelegationYielded:
+		v.observe(terminal.Event{Kind: terminal.EventProgress, State: string(inference.StateIdle)})
+	default:
+		return false
+	}
+	return true
+}
+
+// conclude shows how the turn's own run ended, once.
+func (v *turnView) conclude(r inference.Result) {
+	if v.concluded {
+		return
+	}
+	v.concluded = true
+	if r.Unstreamed != "" {
+		v.observe(terminal.Event{Kind: terminal.EventText, Text: r.Unstreamed})
+	}
+	if r.Failure != nil {
+		v.notice("callosum: " + r.Failure.Error())
+	}
+	v.res.Run, v.res.Outcome, v.res.Elapsed, v.res.Tokens = r.RunID, string(r.Outcome), r.Elapsed.String(), "unknown"
+	if u := r.Usage; u != nil {
+		v.res.Tokens = fmt.Sprintf("%d in, %d out", u.Input, u.Output)
+	}
+}

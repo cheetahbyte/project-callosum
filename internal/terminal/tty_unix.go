@@ -2,11 +2,7 @@
 
 package terminal
 
-import (
-	"syscall"
-
-	"golang.org/x/sys/unix"
-)
+import "golang.org/x/sys/unix"
 
 // Terminal is the session's input terminal. A nil *Terminal (input is not
 // a terminal) ignores every call.
@@ -65,7 +61,3 @@ func (t *Terminal) Restore() {
 	saved := t.saved
 	_ = unix.IoctlSetTermios(t.fd, setTermios, &saved)
 }
-
-// ownGroup starts a child in its own process group, so that the terminal's
-// Ctrl-C reaches only the session, which forwards it.
-func ownGroup() *syscall.SysProcAttr { return &syscall.SysProcAttr{Setpgid: true} }

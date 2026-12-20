@@ -4,20 +4,21 @@ package terminal
 
 import (
 	"context"
+	"errors"
 	"io"
 	"strconv"
 	"time"
 )
 
 // Budget is the run limits repeated for every ordinary turn of a session.
-// A zero field leaves the command's default.
+// A zero field leaves the runtime's default.
 type Budget struct {
 	Timeout     time.Duration
 	MaxRequests int
 	MaxCalls    int
 }
 
-// flags returns b as the command's flags, naming only the fields set.
+// flags returns b as the flags that set it, naming only the fields set.
 func (b Budget) flags() []string {
 	var args []string
 	if b.Timeout > 0 {
@@ -38,7 +39,7 @@ type Turn struct {
 	Conversation string // empty starts a new conversation
 	Budget       Budget // ignored with FollowUpRun: a follow-up takes no limits
 	FollowUpRun  string // require this live run; never continue its conversation
-	Workspace    string // the directory the turn runs in; empty inherits the client's
+	Workspace    string // the directory the turn runs in
 }
 
 // EventKind classifies an Event.
@@ -47,7 +48,7 @@ type EventKind int
 // Event kinds.
 const (
 	EventText     EventKind = iota // answer text
-	EventProgress                  // a progress report from the command
+	EventProgress                  // a progress report of the run
 	EventNotice                    // a diagnostic line, shown as is
 )
 
@@ -55,7 +56,7 @@ const (
 type Event struct {
 	Kind EventKind
 	Text string // answer text, or a notice line
-	// Progress, as far as the command reported it:
+	// Progress, as far as the run reported it:
 	Conversation, Run string
 	Request           int // request number, counting from 1
 	Tool, Outcome     string
@@ -64,20 +65,31 @@ type Event struct {
 
 // Result is how a turn ended.
 type Result struct {
-	Conversation, Run, Outcome string // Outcome as the command names it
-	ExitCode                   int
-	Elapsed, Tokens            string // display values from the command's report
-	Killed                     bool   // did not stop within the grace period
+	Conversation, Run, Outcome string // Outcome as the runtime names it
+	Elapsed, Tokens            string // display values
 }
+
+// Inspection names saved work to show. Run shows a run's work history,
+// Path the runs that changed a workspace file and Conversation a saved
+// conversation; with nothing set it lists the workspace's conversations.
+type Inspection struct {
+	Conversation, Run, Path string
+}
+
+// ErrUnsendable means the turn was refused before anything was sent.
+var ErrUnsendable = errors.New("the message could not be sent")
 
 // Transport reaches Callosum.
 type Transport interface {
-	// Send runs one turn, calling observe in order from one goroutine.
-	// Cancelling ctx interrupts the run and Send still returns its Result.
-	// The error is for a turn that could not be started or observed.
+	// Send runs one turn, calling observe one event at a time. Cancelling
+	// ctx interrupts the run and Send still returns its Result. The error
+	// is for a turn that did not start; it is ErrUnsendable for a
+	// follow-up refused before anything was sent.
 	Send(ctx context.Context, turn Turn, observe func(Event)) (Result, error)
-	// Inspect runs a command that contacts no model ("resume", "history", "steer")
-	// in the directory workspace (empty inherits the client's) and writes
-	// its output to out and its diagnostics to diag.
-	Inspect(ctx context.Context, workspace string, out, diag io.Writer, args ...string) error
+	// Inspect shows saved work of the directory workspace without
+	// contacting a model: it writes the record to out and remarks to diag.
+	Inspect(ctx context.Context, workspace string, what Inspection, out, diag io.Writer) error
+	// Steer records message as steering for the live run of workspace and
+	// writes its receipt to diag. It contacts no model.
+	Steer(ctx context.Context, workspace, run, message string, diag io.Writer) error
 }

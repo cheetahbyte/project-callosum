@@ -316,7 +316,7 @@ func (s *Session) steer(ctx context.Context, text string) {
 		s.unsent(text, "the working run has not reported its run ID yet, so it cannot be steered")
 		return
 	}
-	err := s.Transport.Inspect(ctx, s.scope.Dir(), s.screen.writer(s.Out), s.screen.writer(s.Err), "steer", s.edit.work.p.run, message)
+	err := s.Transport.Steer(ctx, s.scope.Dir(), s.edit.work.p.run, message, s.screen.writer(s.Err))
 	if err != nil {
 		s.screen.line("callosum: "+err.Error(), false)
 		s.unsent(text, "the steering was not recorded")

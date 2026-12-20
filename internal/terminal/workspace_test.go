@@ -10,16 +10,6 @@ import (
 	"time"
 )
 
-// cwd is the test's working directory.
-func cwd(t *testing.T) string {
-	t.Helper()
-	dir, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return dir
-}
-
 // twoCheckouts makes synthetic checkouts a and b side by side, each with a
 // where.txt naming it.
 func twoCheckouts(t *testing.T) (a, b string) {
@@ -35,95 +25,6 @@ func twoCheckouts(t *testing.T) (a, b string) {
 		}
 	}
 	return a, b
-}
-
-// conversations counts the saved conversations of workspace dir.
-func conversations(t *testing.T, dir string) int {
-	t.Helper()
-	var out, diag strings.Builder
-	if err := (&CLI{Path: callosumBin}).Inspect(t.Context(), dir, &out, &diag, "resume"); err != nil {
-		t.Fatalf("%v: %s", err, diag.String())
-	}
-	return strings.Count(out.String(), "\n")
-}
-
-func TestSwitchedWorkspaceRunsLaterTurnsThere(t *testing.T) {
-	p := newProvider(t, func(_ int, s *stream) { s.answer("ok") })
-	p.setenv(t)
-	launched := cwd(t)
-	a, b := twoCheckouts(t)
-	t.Setenv("HOME", b)
-	t.Setenv("B", b)
-	script := strings.Join([]string{
-		"where?", "/pwd",
-		"/cd ../b", "/pwd",
-		"where?",
-		"/cd missing", "/cd ~", "/workspace $B", "/cd ../a/where.txt",
-		"follow-up",
-		"/resume",
-		"/workspace " + a,
-		"where again?",
-	}, "\n") + "\n"
-	var out, diag strings.Builder
-	s := &Session{Transport: &CLI{Path: callosumBin}, In: strings.NewReader(script), Out: &out, Err: &diag, Workspace: a}
-	if err := s.Run(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	d := diag.String()
-	reqs := p.requests()
-	if len(reqs) != 4 {
-		t.Fatalf("%d requests; diagnostics:\n%s", len(reqs), d)
-	}
-	// The terminal adds no tool flag, here or after a switch.
-	for i, r := range reqs {
-		if len(r.Tools) != 0 {
-			t.Errorf("request %d offered %d tools", i, len(r.Tools))
-		}
-	}
-	// A switch starts a new conversation; a failed one continues it.
-	if got := p.texts(1); !slices.Equal(got, []string{"where?"}) {
-		t.Errorf("first turn in b sent as %q", got)
-	}
-	if got := p.texts(2); len(got) != 3 || got[0] != "where?" || got[2] != "follow-up" {
-		t.Errorf("follow-up after failed switches sent as %q", got)
-	}
-	if got := p.texts(3); !slices.Equal(got, []string{"where again?"}) {
-		t.Errorf("first turn back in a sent as %q", got)
-	}
-	for _, want := range []string{
-		"workspace " + a + "\n",
-		"workspace " + b + " · new conversation; the next prompt starts it\n",
-		"workspace " + b + "\n",
-		"cannot switch the workspace: " + filepath.Join(b, "missing") + ": no such directory",
-		"; still in " + b + "; nothing was sent\n",
-		filepath.Join(b, "~") + ": no such directory (the path is taken literally",
-		filepath.Join(b, "$B") + ": no such directory (the path is taken literally",
-		filepath.Join(a, "where.txt") + " is not a directory",
-		"workspace " + a + " · new conversation; the next prompt starts it\n",
-	} {
-		if !strings.Contains(d, want) {
-			t.Errorf("diagnostics lack %q:\n%s", want, d)
-		}
-	}
-	for _, gone := range []string{"read-only", "allow-", "warning", "no tools"} {
-		if strings.Contains(d, gone) {
-			t.Errorf("diagnostics mention %q:\n%s", gone, d)
-		}
-	}
-	// /resume listed the conversations of b only: the one started there.
-	if listed := strings.Count(out.String(), "\t"); listed != 2 {
-		t.Errorf("/resume in b listed %d fields, want one conversation:\n%s", listed, out.String())
-	}
-	// Each turn was saved in the workspace it ran in.
-	if na, nb := conversations(t, a), conversations(t, b); na != 2 || nb != 1 {
-		t.Errorf("a has %d conversations and b %d, want 2 and 1", na, nb)
-	}
-	if cwd(t) != launched {
-		t.Error("the session changed the process's working directory")
-	}
-	if entries, _ := os.ReadDir(launched); len(entries) != 0 {
-		t.Errorf("turns ran in the launch directory: %v", entries)
-	}
 }
 
 func TestSwitchWaitsWhileBusyAndKeepsSteering(t *testing.T) {
@@ -152,8 +53,8 @@ func TestSwitchWaitsWhileBusyAndKeepsSteering(t *testing.T) {
 	if next := e.sent(); next.turn != (Turn{Prompt: "there", Workspace: b}) {
 		t.Fatalf("turn after the switch %+v", next.turn)
 	}
-	if got := e.tr.inspected(); len(got) != 1 || got[0][0] != "steer" || e.tr.inDirs[0] != a {
-		t.Fatalf("inspections %q in %q", got, e.tr.inDirs)
+	if got := e.tr.steered(); !slices.Equal(got, []steered{{a, "r1", "be brief"}}) {
+		t.Fatalf("steering %+v", got)
 	}
 }
 
@@ -186,7 +87,7 @@ func TestReplacedWorkspaceIsRefused(t *testing.T) {
 	e.expect("workspace " + a + " · " + a + " is no longer the directory the session chose")
 	e.nothingSent()
 	if got := e.tr.inspected(); len(got) != 0 {
-		t.Fatalf("inspections %q in a replaced workspace", got)
+		t.Fatalf("inspections %+v in a replaced workspace", got)
 	}
 	e.press("\x15/cd " + a + "\r")
 	e.expect("workspace " + a + " · new conversation; the next prompt starts it\n")
@@ -254,7 +155,7 @@ func TestFailedSwitchGivesThePathBack(t *testing.T) {
 
 func TestSessionRefusesUnusableStartingWorkspace(t *testing.T) {
 	var out, diag strings.Builder
-	s := &Session{Transport: &CLI{Path: callosumBin}, In: strings.NewReader("x\n"), Out: &out, Err: &diag, Workspace: filepath.Join(t.TempDir(), "gone")}
+	s := &Session{Transport: &fakeTransport{t: t}, In: strings.NewReader("x\n"), Out: &out, Err: &diag, Workspace: filepath.Join(t.TempDir(), "gone")}
 	if err := s.Run(t.Context()); err == nil || !strings.Contains(err.Error(), "no such directory") {
 		t.Fatalf("error %v", err)
 	}

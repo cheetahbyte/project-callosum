@@ -53,9 +53,9 @@ prompt; --resume ID, which shows a saved conversation and continues it;
 and --interactive, which also reads prompts one per line from a pipe.
 It takes no tool flag and sets no permissions of its own, so for now its
 turns run without tools, as a prompt without a tool flag does. Every
-turn is a saved run of this same program. While work is active, Enter
-asks a separate contextual question without tools or limit flags; /steer
-changes the work and never changes its limits.
+turn is a saved run, performed in this process. While work is active,
+Enter asks a separate contextual question without tools or limit flags;
+/steer changes the work and never changes its limits.
 Type /help for commands.
 
 Ordinary prompts save local history: the conversation text and a work
@@ -133,8 +133,6 @@ type command struct {
 	retain     bool
 	requestID  string // blank unless given: the runtime names the request
 	maxContext int
-	// liveFollowUp pins a follow-up to the run the session showed.
-	liveFollowUp string
 }
 
 // parse parses a command line. help is true for no arguments or --help; ok
@@ -146,14 +144,12 @@ func parse(args []string) (c command, help, ok bool) {
 	readOnly := flags.Bool("read-only", false, "")
 	allowWrite := flags.Bool("allow-write", false, "")
 	native := flags.Bool("allow-native", false, "")
-	timeout := flags.Duration("timeout", 30*time.Minute, "")
+	timeout := flags.Duration("timeout", defaultTimeout, "")
 	maxRequests := flags.Int("max-requests", runtime.DefaultMaxRequests, "")
 	maxCalls := flags.Int("max-calls", runtime.DefaultMaxCalls, "")
 	retain := flags.Bool("retain-context", false, "")
 	requestID := flags.String("request-id", "", "")
 	maxContext := flags.Int("max-context-bytes", inference.MaxContextBytes, "")
-	// The interactive adapter pins a side question to the run it showed.
-	liveFollowUp := flags.String("live-follow-up", "", "")
 	err := flags.Parse(args)
 	if len(args) == 0 || errors.Is(err, flag.ErrHelp) {
 		return c, true, false
@@ -161,7 +157,6 @@ func parse(args []string) (c command, help, ok bool) {
 	c = command{
 		args: flags.Args(), ephemeral: *ephemeral, timeout: *timeout,
 		access: grantedAccess(*readOnly, *allowWrite, *native), retain: *retain, requestID: *requestID, maxContext: *maxContext,
-		liveFollowUp: *liveFollowUp,
 	}
 	c.sub = subcommand(flags.Arg(0), *ephemeral, args[0] == "--")
 	// Work flags apply to a new durable run only: a prompt, resume with a
@@ -194,13 +189,11 @@ func parse(args []string) (c command, help, ok bool) {
 
 // misusedFlags rejects work flags on commands that cannot start the
 // required run; the context view takes only --max-context-bytes. Steering
-// runs nothing, so it also rejects a timeout. --live-follow-up pins a
-// follow-up, which takes no tool, limit or retention flag.
+// runs nothing, so it also rejects a timeout.
 func misusedFlags(c command, set map[string]bool, work, contextView bool) bool {
 	rootOnly := c.access != inference.AccessNone || c.budget != (inference.Budget{})
 	durableOnly := set["retain-context"] || set["max-context-bytes"] && !contextView || set["request-id"] && c.sub != "ask" && c.sub != "steer"
-	pinned := set["live-follow-up"] && (c.liveFollowUp == "" || c.sub != "resume" || len(c.args) != 3 || contextView || rootOnly || c.retain)
-	return !work && (rootOnly && c.sub != "" || durableOnly) || c.sub == "steer" && set["timeout"] || pinned
+	return !work && (rootOnly && c.sub != "" || durableOnly) || c.sub == "steer" && set["timeout"]
 }
 
 // subcommand returns the subcommand a first argument names, or "" for a
@@ -222,6 +215,9 @@ func subcommand(name string, ephemeral, prompt bool) string {
 	return ""
 }
 
+// defaultTimeout bounds a run and its children unless --timeout is given.
+const defaultTimeout = 30 * time.Minute
+
 // seams is set only by tests, to intercept the runtime this command hosts.
 var seams runtime.Seams
 
@@ -229,14 +225,33 @@ var seams runtime.Seams
 // CALLOSUM_HOME or the user's home, and the current directory as workspace.
 // The runtime reports a path it cannot use when an operation needs it.
 func hostRuntime() *runtime.Runtime {
-	home, _ := os.UserHomeDir()
 	cwd, _ := os.Getwd()
-	return runtime.New(runtime.Options{
-		DataDir:   runtime.DefaultDataDir(os.Getenv("CALLOSUM_HOME"), home),
-		Workspace: cwd,
-		Granter:   granter(),
-		Seams:     seams,
-	})
+	return runtimeIn(dataDir(), cwd)
+}
+
+// dataDir is the data directory of this process, or "" if unknown.
+func dataDir() string {
+	home, _ := os.UserHomeDir()
+	return runtime.DefaultDataDir(os.Getenv("CALLOSUM_HOME"), home)
+}
+
+// runtimeIn returns the runtime for a data directory and a workspace.
+func runtimeIn(dataDir, workspace string) *runtime.Runtime {
+	return runtime.New(runtime.Options{DataDir: dataDir, Workspace: workspace, Granter: granter(), Seams: seams})
+}
+
+// modelConfig reads the gateway and model from the Soma settings of the
+// environment. missing names the first one that is not set, or is "".
+func modelConfig() (cfg inference.Config, missing string) {
+	for _, key := range []string{"SOMA_URL", "SOMA_TOKEN", "SOMA_UPSTREAM", "SOMA_MODEL"} {
+		if strings.TrimSpace(os.Getenv(key)) == "" {
+			return inference.Config{}, key
+		}
+	}
+	return inference.Config{
+		Endpoint: os.Getenv("SOMA_URL"), Token: os.Getenv("SOMA_TOKEN"),
+		Upstream: os.Getenv("SOMA_UPSTREAM"), Model: os.Getenv("SOMA_MODEL"),
+	}, ""
 }
 
 // granter names the OS user who grants a run's access, or "" if unknown.
@@ -274,7 +289,7 @@ func run(args []string, out, errOut io.Writer) int {
 		}
 		return inspect(rt, id, out, errOut)
 	case c.sub == "resume":
-		req.Conversation, req.FollowUpDuring = c.args[1], c.liveFollowUp
+		req.Conversation = c.args[1]
 	case c.sub == "ask":
 		req.AskDuring = c.args[1]
 	case c.sub == "steer":
@@ -285,17 +300,13 @@ func run(args []string, out, errOut io.Writer) int {
 	case c.sub == "handoff":
 		req.HandoffOf = c.args[1]
 	}
-	for _, key := range []string{"SOMA_URL", "SOMA_TOKEN", "SOMA_UPSTREAM", "SOMA_MODEL"} {
-		if strings.TrimSpace(os.Getenv(key)) == "" {
-			_, _ = fmt.Fprintf(errOut, "callosum: set %s before running inference\n", key)
-			return 2
-		}
+	model, missing := modelConfig()
+	if missing != "" {
+		_, _ = fmt.Fprintf(errOut, "callosum: set %s before running inference\n", missing)
+		return 2
 	}
-	req.Model = inference.Config{
-		Endpoint: os.Getenv("SOMA_URL"), Token: os.Getenv("SOMA_TOKEN"),
-		Upstream: os.Getenv("SOMA_UPSTREAM"), Model: os.Getenv("SOMA_MODEL"),
-		Budget: c.budget,
-	}
+	req.Model = model
+	req.Model.Budget = c.budget
 	// An interrupt is the request to stop; the timeout bounds the run and
 	// every run it delegates to.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)

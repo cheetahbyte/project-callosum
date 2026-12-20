@@ -39,7 +39,7 @@ func start(args []string, in, out, errOut *os.File) int {
 	set := map[string]bool{}
 	flags.Visit(func(f *flag.Flag) { set[f.Name] = true })
 	// Limits are checked here, before the session starts, with the bounds
-	// every turn's command applies; an unset flag leaves its default.
+	// the runtime applies to every turn; an unset flag leaves its default.
 	budget := terminal.Budget{Timeout: *timeout, MaxRequests: *maxRequests, MaxCalls: *maxCalls}
 	badLimit := set["timeout"] && *timeout <= 0 ||
 		set["max-requests"] && (*maxRequests < 1 || *maxRequests > runtime.MaxRequests) ||
@@ -51,18 +51,18 @@ func start(args []string, in, out, errOut *os.File) int {
 	return session(budget, *resume, in, out, errOut)
 }
 
-// session runs the interactive session; every turn runs this executable.
+// session runs the interactive session. Its turns, inspections and
+// steering are performed by the runtime in this process.
 func session(budget terminal.Budget, resume string, in, out, errOut *os.File) int {
-	self, err := os.Executable()
-	if err != nil {
-		_, _ = fmt.Fprintln(errOut, "callosum: cannot find this program's executable to run turns:", err)
-		return 1
-	}
 	workspace, err := os.Getwd()
 	if err != nil {
 		_, _ = fmt.Fprintln(errOut, "callosum: cannot resolve workspace")
 		return 1
 	}
+	// A missing Soma setting is reported by the turn that needs it:
+	// inspection and steering contact no model.
+	model, missing := modelConfig()
+	transport := &inProcess{dataDir: dataDir(), model: model, missing: missing}
 
 	input := terminal.OpenTerminal(int(in.Fd()))
 	defer input.Restore()
@@ -91,7 +91,7 @@ func session(budget terminal.Budget, resume string, in, out, errOut *os.File) in
 
 	styled := terminal.IsTerminal(int(errOut.Fd()))
 	s := &terminal.Session{
-		Transport:  &terminal.CLI{Path: self},
+		Transport:  transport,
 		In:         in,
 		Out:        out,
 		Err:        errOut,

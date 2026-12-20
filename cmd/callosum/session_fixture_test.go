@@ -16,9 +16,9 @@ import (
 )
 
 // built is the real callosum command, built once for the test process by
-// sessionBinary into dir, which TestMain creates and removes. The
-// session's turns run the session's own executable, so its tests cannot
-// use the re-executed test binary.
+// sessionBinary into dir, which TestMain creates and removes. Tests of the
+// session on a pseudo-terminal or a pipe run it: the re-executed test
+// binary hosts the one-shot command only.
 var built struct {
 	once sync.Once
 	dir  string

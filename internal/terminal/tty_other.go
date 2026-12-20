@@ -2,8 +2,6 @@
 
 package terminal
 
-import "syscall"
-
 // Terminal is unsupported on this system: input is read as plain lines.
 type Terminal struct{}
 
@@ -21,5 +19,3 @@ func (*Terminal) Raw() {}
 
 // Restore does nothing on this system.
 func (*Terminal) Restore() {}
-
-func ownGroup() *syscall.SysProcAttr { return nil }

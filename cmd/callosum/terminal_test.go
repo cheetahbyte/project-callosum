@@ -316,7 +316,7 @@ func TestTerminalFollowUpAndSteering(t *testing.T) {
 
 // TestTerminalLimitsLeaveFollowUpAndSteeringAlone: limits given at launch
 // reach the ordinary turn, but a contextual question during it and /steer
-// take none of them, which the command would refuse.
+// take none of them, which the runtime would refuse.
 func TestTerminalLimitsLeaveFollowUpAndSteeringAlone(t *testing.T) {
 	followUpAndSteering(t, "--max-requests", "2", "--max-calls", "1", "--timeout", "5m")
 }

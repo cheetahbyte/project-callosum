@@ -12,33 +12,44 @@ import (
 
 const incomplete = `"incomplete record"`
 
+// inspectTimeout bounds reading saved work and recording steering.
+const inspectTimeout = 10 * time.Second
+
 // showWork prints the work history of a run (args: RUN_ID) or the runs that
 // changed a path in this workspace (args: --path PATH). It reads the store
 // only and dispatches nothing.
 func showWork(rt *runtime.Runtime, args []string, out, errOut io.Writer) int {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), inspectTimeout)
 	defer cancel()
+	if len(args) == 2 {
+		return shown(writeWork(ctx, rt, "", args[1], out, errOut), errOut)
+	}
+	return shown(writeWork(ctx, rt, args[0], "", out, errOut), errOut)
+}
+
+// writeWork writes the work history of run to out or, with run empty, the
+// runs that changed path, saying on errOut when there are none.
+func writeWork(ctx context.Context, rt *runtime.Runtime, run, path string, out, errOut io.Writer) error {
 	var lines []string
 	var err error
-	if len(args) == 2 {
-		lines, err = pathLines(ctx, rt, args[1])
+	if run == "" {
+		lines, err = pathLines(ctx, rt, path)
 		// Opening the history comes first: its failure is reported alone.
 		if err == nil && len(lines) == 0 {
 			_, _ = fmt.Fprintln(errOut, "No recorded run changed that path.")
 		}
 	} else {
-		lines, err = runLines(ctx, rt, args[0])
+		lines, err = runLines(ctx, rt, run)
 	}
 	if err != nil {
-		_, _ = fmt.Fprintln(errOut, "callosum:", errText(err))
-		return 1
+		return err
 	}
 	for _, line := range lines {
 		if _, err := fmt.Fprintln(out, line); err != nil {
-			return 1
+			return errWrite
 		}
 	}
-	return 0
+	return nil
 }
 
 func runLines(ctx context.Context, rt *runtime.Runtime, id string) ([]string, error) {

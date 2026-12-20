@@ -52,14 +52,21 @@ func (f *fakeTurn) cancelled() {
 	}
 }
 
-// fakeTransport hands each Send to the test and records inspections.
+// steered is one Steer call to a fakeTransport.
+type steered struct {
+	dir, run, message string
+}
+
+// fakeTransport hands each Send to the test and records inspections and
+// steering.
 type fakeTransport struct {
 	t       *testing.T
 	sends   chan *fakeTurn
-	inspect func(out, diag io.Writer, args []string) error
+	steer   func(diag io.Writer) error // the outcome of Steer; nil records it
 	mu      sync.Mutex
-	inspded [][]string
+	inspded []Inspection
 	inDirs  []string // the workspace of each inspection
+	steers  []steered
 	turns   []*fakeTurn
 }
 
@@ -94,21 +101,34 @@ func (f *fakeTransport) Send(ctx context.Context, turn Turn, observe func(Event)
 	}
 }
 
-func (f *fakeTransport) Inspect(_ context.Context, dir string, out, diag io.Writer, args ...string) error {
+func (f *fakeTransport) Inspect(_ context.Context, dir string, what Inspection, _, _ io.Writer) error {
 	f.mu.Lock()
-	f.inspded = append(f.inspded, args)
+	defer f.mu.Unlock()
+	f.inspded = append(f.inspded, what)
 	f.inDirs = append(f.inDirs, dir)
-	f.mu.Unlock()
-	if f.inspect == nil {
-		return nil
-	}
-	return f.inspect(out, diag, args)
+	return nil
 }
 
-func (f *fakeTransport) inspected() [][]string {
+func (f *fakeTransport) Steer(_ context.Context, dir, run, message string, diag io.Writer) error {
+	f.mu.Lock()
+	f.steers = append(f.steers, steered{dir, run, message})
+	f.mu.Unlock()
+	if f.steer == nil {
+		return nil
+	}
+	return f.steer(diag)
+}
+
+func (f *fakeTransport) inspected() []Inspection {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(f.inspded)
+}
+
+func (f *fakeTransport) steered() []steered {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.steers)
 }
 
 // display collects what the session writes, as one terminal would.
@@ -301,7 +321,7 @@ func TestSteerReachesWorkingRun(t *testing.T) {
 		if !ok {
 			t.Fatalf("transport is %T, want *fakeTransport", s.Transport)
 		}
-		tr.inspect = func(_, diag io.Writer, _ []string) error {
+		tr.steer = func(diag io.Writer) error {
 			_, _ = io.WriteString(diag, "steering=s1 run=r1 conversation=c1 state=pending in_flight=request\n")
 			return nil
 		}
@@ -310,8 +330,8 @@ func TestSteerReachesWorkingRun(t *testing.T) {
 	e.press("/steer be brief\r")
 	e.expect(">> steering: be brief\n")
 	e.expect("steering=s1 run=r1 ")
-	if got := e.tr.inspected(); len(got) != 1 || !slices.Equal(got[0], []string{"steer", "r1", "be brief"}) {
-		t.Fatalf("inspections %q", got)
+	if got := e.tr.steered(); !slices.Equal(got, []steered{{e.dir, "r1", "be brief"}}) {
+		t.Fatalf("steering %+v", got)
 	}
 	e.nothingSent()
 	run.end(completed, nil)
@@ -323,9 +343,8 @@ func TestUnsentMessagesComeBack(t *testing.T) {
 		if !ok {
 			t.Fatalf("transport is %T, want *fakeTransport", s.Transport)
 		}
-		tr.inspect = func(_, diag io.Writer, _ []string) error {
-			_, _ = io.WriteString(diag, "callosum: cannot steer run r1: too long; nothing was recorded\n")
-			return errors.New("callosum steer exited with status 1")
+		tr.steer = func(io.Writer) error {
+			return errors.New("cannot steer run r1: too long; nothing was recorded")
 		}
 	}
 	for _, c := range []struct {
@@ -379,7 +398,7 @@ func TestLateQuestionReturnsToDraft(t *testing.T) {
 	q := e.sent()
 	run.end(completed, nil)
 	e.expect("c1 > ")
-	q.end(Result{ExitCode: 1}, ErrUnsendable)
+	q.end(Result{}, ErrUnsendable)
 	e.expect("the question could not be sent; nothing was sent\n")
 	e.expect("c1 > late question")
 	e.nothingSent()
@@ -423,8 +442,8 @@ func TestCommandsThatLeaveWaitWhileBusy(t *testing.T) {
 		t.Fatalf("the session ended while busy: %v", err)
 	default:
 	}
-	if got := e.tr.inspected(); len(got) != 1 || !slices.Equal(got[0], []string{"history", "r0"}) {
-		t.Fatalf("inspections %q", got)
+	if got := e.tr.inspected(); !slices.Equal(got, []Inspection{{Run: "r0"}}) {
+		t.Fatalf("inspections %+v", got)
 	}
 	run.end(completed, nil)
 	e.expect("c1 > ")
