@@ -59,6 +59,7 @@ type fakeTransport struct {
 	inspect func(out, diag io.Writer, args []string) error
 	mu      sync.Mutex
 	inspded [][]string
+	inDirs  []string // the workspace of each inspection
 	turns   []*fakeTurn
 }
 
@@ -93,9 +94,10 @@ func (f *fakeTransport) Send(ctx context.Context, turn Turn, observe func(Event)
 	}
 }
 
-func (f *fakeTransport) Inspect(_ context.Context, out, diag io.Writer, args ...string) error {
+func (f *fakeTransport) Inspect(_ context.Context, dir string, out, diag io.Writer, args ...string) error {
 	f.mu.Lock()
 	f.inspded = append(f.inspded, args)
+	f.inDirs = append(f.inDirs, dir)
 	f.mu.Unlock()
 	if f.inspect == nil {
 		return nil
@@ -137,6 +139,7 @@ func (d *display) String() string {
 type editorSession struct {
 	t          *testing.T
 	tr         *fakeTransport
+	dir        string // the starting workspace
 	keys       *io.PipeWriter
 	screen     *display
 	interrupts chan struct{}
@@ -148,12 +151,12 @@ func startEditor(t *testing.T, configure func(*Session)) *editorSession {
 	t.Helper()
 	in, keys := io.Pipe()
 	e := &editorSession{
-		t: t, tr: &fakeTransport{t: t, sends: make(chan *fakeTurn, 8)}, keys: keys,
+		t: t, tr: &fakeTransport{t: t, sends: make(chan *fakeTurn, 8)}, keys: keys, dir: t.TempDir(),
 		screen: &display{changed: make(chan struct{}, 1)}, interrupts: make(chan struct{}, 1), done: make(chan error, 1),
 	}
 	s := &Session{
 		Transport: e.tr, In: in, Out: e.screen, Err: e.screen, Interrupts: e.interrupts,
-		Access: AccessReadOnly, Workspace: "/w", Editor: true, OutTerminal: true, Styled: true,
+		Access: AccessReadOnly, Workspace: e.dir, Editor: true, OutTerminal: true, Styled: true,
 	}
 	if configure != nil {
 		configure(s)
@@ -258,14 +261,14 @@ var completed = Result{Conversation: "c1", Run: "r1", Outcome: "completed", Elap
 func TestQuestionDuringRunIsAnsweredSeparately(t *testing.T) {
 	e := startEditor(t, nil)
 	run := e.working("first")
-	if run.turn != (Turn{Prompt: "first", Access: AccessReadOnly}) {
+	if run.turn != (Turn{Prompt: "first", Access: AccessReadOnly, Workspace: e.dir}) {
 		t.Fatalf("prompt sent as %+v", run.turn)
 	}
 	e.expect(busyRow)
 	e.press("how is it?\r")
 	e.expect(">> question about the work: how is it?")
 	q := e.sent()
-	if q.turn != (Turn{Prompt: "how is it?", Conversation: "c1", FollowUpRun: "r1"}) {
+	if q.turn != (Turn{Prompt: "how is it?", Conversation: "c1", FollowUpRun: "r1", Workspace: e.dir}) {
 		t.Fatalf("question sent as %+v", q.turn)
 	}
 	e.expect("1 question pending")
@@ -475,7 +478,7 @@ func TestUpRecallsEarlierPrompt(t *testing.T) {
 	e.press("\x1b[A")
 	e.expect("(read-only) c1 > first prompt")
 	e.press("\r")
-	if again := e.sent(); again.turn != (Turn{Prompt: "first prompt", Conversation: "c1", Access: AccessReadOnly}) {
+	if again := e.sent(); again.turn != (Turn{Prompt: "first prompt", Conversation: "c1", Access: AccessReadOnly, Workspace: e.dir}) {
 		t.Fatalf("recalled prompt sent as %+v", again.turn)
 	}
 }

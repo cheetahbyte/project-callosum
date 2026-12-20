@@ -169,7 +169,7 @@ func TestMissingBinary(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), missing) {
 		t.Fatalf("error %v does not name %s", err, missing)
 	}
-	if err := (&CLI{Path: missing}).Inspect(t.Context(), os.Stdout, os.Stderr, "resume"); err == nil {
+	if err := (&CLI{Path: missing}).Inspect(t.Context(), "", os.Stdout, os.Stderr, "resume"); err == nil {
 		t.Fatal("inspect with a missing binary succeeded")
 	}
 }
@@ -231,10 +231,10 @@ func TestInspectShowsSavedConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out, diag strings.Builder
-	if err := cli.Inspect(t.Context(), &out, &diag, "resume", res.Conversation); err != nil || !strings.Contains(out.String(), "user: remember this") {
+	if err := cli.Inspect(t.Context(), "", &out, &diag, "resume", res.Conversation); err != nil || !strings.Contains(out.String(), "user: remember this") {
 		t.Fatalf("%v: %q %q", err, out.String(), diag.String())
 	}
-	if err := cli.Inspect(t.Context(), &out, &diag, "resume", "no-such-id"); err == nil {
+	if err := cli.Inspect(t.Context(), "", &out, &diag, "resume", "no-such-id"); err == nil {
 		t.Fatal("unknown conversation succeeded")
 	}
 }

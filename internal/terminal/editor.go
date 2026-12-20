@@ -243,7 +243,7 @@ func (s *Session) ask(ctx context.Context, text string) {
 	key := s.edit.next
 	s.edit.next++
 	s.edit.asked[key] = cancel
-	turn := Turn{Prompt: text, Conversation: s.conversation, FollowUpRun: s.edit.work.p.run}
+	turn := Turn{Prompt: text, Conversation: s.conversation, FollowUpRun: s.edit.work.p.run, Workspace: s.scope.Dir()}
 	answers := s.edit.answers
 	go func() {
 		a := answer{key: key, question: text}
@@ -314,7 +314,7 @@ func (s *Session) steer(ctx context.Context, text string) {
 		s.unsent(text, "the working run has not reported its run ID yet, so it cannot be steered")
 		return
 	}
-	err := s.Transport.Inspect(ctx, s.screen.writer(s.Out), s.screen.writer(s.Err), "steer", s.edit.work.p.run, message)
+	err := s.Transport.Inspect(ctx, s.scope.Dir(), s.screen.writer(s.Out), s.screen.writer(s.Err), "steer", s.edit.work.p.run, message)
 	if err != nil {
 		s.screen.line("callosum: "+err.Error(), false)
 		s.unsent(text, "the steering was not recorded")

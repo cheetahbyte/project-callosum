@@ -3,7 +3,9 @@ package main
 import (
 	"bytes"
 	"errors"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -105,6 +107,32 @@ func TestInteractivePipedSessionWithReadOnly(t *testing.T) {
 	out, diag, code := runPiped(t, t.TempDir(), p.env(t), "look\n", "--interactive", "--read-only")
 	if code != 0 || out != "looked\n" || !strings.Contains(diag, " · read-only · ") || strings.Count(diag, "completed · ") != 1 {
 		t.Fatalf("exit %d, stdout %q, stderr %q", code, out, diag)
+	}
+}
+
+func TestInteractiveWorkspaceSwitch(t *testing.T) {
+	p := newProvider(t, func(_ int, s *liveStream) { s.answer("ok") })
+	root, err := filepath.EvalSymlinks(t.TempDir()) // the session reports the real path
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := p.env(t)
+	a, b := filepath.Join(root, "a"), filepath.Join(root, "b")
+	for _, d := range []string{a, b} {
+		if err := os.Mkdir(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, diag, code := runPiped(t, a, env, "/cd ../b\n/pwd\nin b\n/cd ../nowhere\n/pwd\n", "--interactive", "--allow-write")
+	if code != 0 || strings.Count(diag, "workspace "+b+" · read-only") != 3 || !strings.Contains(diag, "cannot switch the workspace") {
+		t.Fatalf("exit %d, stderr %q", code, diag)
+	}
+	// The turn was saved to b's conversations, not a's.
+	for dir, want := range map[string]int{a: 0, b: 1} {
+		out, _, code := runPiped(t, dir, env, "", "resume")
+		if got := strings.Count(out, "\n"); code != 0 || got != want {
+			t.Errorf("%s has %d conversations, want %d: %q", dir, got, want, out)
+		}
 	}
 }
 

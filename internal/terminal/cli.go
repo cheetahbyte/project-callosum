@@ -49,8 +49,11 @@ func turnArgs(t Turn) ([]string, error) {
 	return append(args, "--", t.Prompt), nil
 }
 
-func (c *CLI) command(ctx context.Context, args []string) *exec.Cmd {
+// command runs the binary with args in dir. With Env nil, exec also sets
+// PWD to dir, so the command resolves the same workspace path.
+func (c *CLI) command(ctx context.Context, dir string, args []string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, c.Path, args...) //nolint:gosec // Runs the callosum binary the user chose, with the user's own prompt.
+	cmd.Dir = dir
 	cmd.SysProcAttr = ownGroup()
 	// Ctrl-C reaches only the terminal's process group; forward it as the
 	// one-shot command would receive it, then kill after the grace period.
@@ -84,7 +87,7 @@ func (c *CLI) Send(ctx context.Context, turn Turn, observe func(Event)) (Result,
 	if err != nil {
 		return Result{}, err
 	}
-	cmd := c.command(ctx, args)
+	cmd := c.command(ctx, turn.Workspace, args)
 	chunks := make(chan chunk)
 	cmd.Stdout = chunkWriter{false, chunks}
 	cmd.Stderr = chunkWriter{true, chunks}
@@ -119,8 +122,8 @@ func (c *CLI) Send(ctx context.Context, turn Turn, observe func(Event)) (Result,
 }
 
 // Inspect implements Transport.
-func (c *CLI) Inspect(ctx context.Context, out, diag io.Writer, args ...string) error {
-	cmd := c.command(ctx, args)
+func (c *CLI) Inspect(ctx context.Context, workspace string, out, diag io.Writer, args ...string) error {
+	cmd := c.command(ctx, workspace, args)
 	cmd.Stdout, cmd.Stderr = out, diag
 	err := cmd.Run()
 	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
