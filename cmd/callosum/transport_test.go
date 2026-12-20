@@ -222,8 +222,8 @@ func TestTransportSendsAnyPromptAsIs(t *testing.T) {
 		p.mu.Lock()
 		tools := len(p.reqs[i].Tools)
 		p.mu.Unlock()
-		if tools != 0 {
-			t.Fatalf("prompt %q offered %d tools; the transport asks for none", prompt, tools)
+		if tools == 0 {
+			t.Fatalf("prompt %q offered %d tools; expected runtime coding tools", prompt, tools)
 		}
 	}
 }

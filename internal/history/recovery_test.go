@@ -15,9 +15,9 @@ import (
 )
 
 // retain begins a run that retains context.
-func retain(t *testing.T, s *Store, id, prompt string, g Grant) *Pending {
+func retain(t *testing.T, s *Store, id, prompt string, tools bool) *Pending {
 	t.Helper()
-	p, err := s.Begin(context.Background(), bind("/ws"), id, prompt, Options{Grant: g, Retain: true, ClientRequest: randomID()})
+	p, err := s.Begin(context.Background(), bind("/ws"), id, prompt, Options{Tools: tools, Retain: true, ClientRequest: randomID()})
 	if err != nil {
 		t.Fatalf("Begin: %v", err)
 	}
@@ -146,7 +146,8 @@ VALUES (?, ?, 5, ?, 'call_2', 'edit', 'allowed', ?, 4)`, []any{unsettled, run, r
 	}
 	rec := inspect(t, s, run)
 	if rec.Format != 1 || rec.Retained || rec.ClientRequest != "" || rec.FollowsRunID != "" || rec.SideOf != "" || rec.CancelAccepted ||
-		kinds(rec.Entries) != "ROCO" || rec.Grant.Granter != "bob" {
+		kinds(rec.Entries) != "ROCO" || !rec.Tools || rec.LegacyGrant == nil || rec.LegacyGrant.Granter != "bob" ||
+		rec.LegacyGrant.Mode != "allow_write" || rec.Entries[1].Operation.LegacyGrantID != grant {
 		t.Fatalf("migrated run = %+v", rec)
 	}
 	// Operations recorded before replies existed still count.
@@ -157,7 +158,7 @@ VALUES (?, ?, 5, ?, 'call_2', 'edit', 'allowed', ?, 4)`, []any{unsettled, run, r
 	if len(fails) != 0 || len(recs) != 1 || recs[0].Disposition != "interrupted" || recs[0].Confirmed != 1 || recs[0].Unknown != 1 {
 		t.Fatalf("recovery = %+v, %+v", recs, fails)
 	}
-	p := begin(t, s, conv, "continue", noGrant)
+	p := begin(t, s, conv, "continue", textRun)
 	if p.FollowsRunID != run || len(p.Prior) != 1 || p.Prior[0].Outcome != "interrupted" || p.Prior[0].Prompt != "v2 prompt" {
 		t.Fatalf("continuation = %+v", p)
 	}
@@ -167,7 +168,7 @@ func TestPairingGuardFollowsReplyPositionsAndLeavesRowsUnchanged(t *testing.T) {
 	dir := t.TempDir()
 	ctx := context.Background()
 	s := open(t, dir)
-	p := retain(t, s, "", "seed", Grant{Mode: "allow_write"})
+	p := retain(t, s, "", "seed", agentRun)
 	r1 := reply(t, p, 1, ReplyRecord{Text: "working", Calls: []ReplyCall{
 		call(0, "call_a", "edit", `{"path":"a"}`), call(1, "call_b", "read", `{"path":"b"}`), call(2, "call_c", "write", `{not json`),
 	}})
@@ -201,7 +202,7 @@ func TestPairingGuardFollowsReplyPositionsAndLeavesRowsUnchanged(t *testing.T) {
 	shown, err := s.Show(ctx, "/ws", p.ID)
 	must(t, err)
 	inspect(t, s, p.RunID)
-	next := begin(t, s, p.ID, "next", noGrant)
+	next := begin(t, s, p.ID, "next", textRun)
 	for _, got := range [][]Turn{shown, next.Prior} {
 		if len(got) != 1 || !got[0].Retained || got[0].RunID != p.RunID || len(got[0].Replies) != 3 {
 			t.Fatalf("turns = %+v", got)
@@ -242,7 +243,7 @@ func TestRetentionKeepsPayloadsOnlyInContextTables(t *testing.T) {
 		t.Helper()
 		ctx := context.Background()
 		s := open(t, dir)
-		p, err := s.Begin(ctx, bind("/ws"), "", "prompt", Options{Grant: Grant{Mode: "read_only"}, Retain: keep, ClientRequest: randomID()})
+		p, err := s.Begin(ctx, bind("/ws"), "", "prompt", Options{Tools: agentRun, Retain: keep, ClientRequest: randomID()})
 		must(t, err)
 		defer closePending(t, p)
 		req := reply(t, p, 1, ReplyRecord{Text: text, Calls: []ReplyCall{
@@ -315,22 +316,22 @@ func TestRetentionKeepsPayloadsOnlyInContextTables(t *testing.T) {
 func deadRun(t *testing.T, s *Store, cancel bool) (*Pending, string) {
 	t.Helper()
 	ctx := context.Background()
-	p := begin(t, s, "", "work", Grant{Mode: "allow_write"})
+	p := begin(t, s, "", "work", agentRun)
 	req := reply(t, p, 1, ReplyRecord{Calls: []ReplyCall{
 		call(0, "read", "read", `{}`), call(1, "edit", "edit", `{}`), call(2, "open", "write", `{}`),
-		call(3, "maybe", "write", `{}`), call(4, "never", "write", `{}`), call(5, "held", "write", `{}`), call(6, "denied", "read", `{}`),
+		call(3, "maybe", "write", `{}`), call(4, "never", "write", `{}`), call(5, "held", "write", `{}`), call(6, "bad", "read", `{}`),
 	}})
 	settle(t, p, intent(t, p, req, "read", "read", "allowed", 0), Settlement{Outcome: "ok", Effect: "none"})
 	settle(t, p, intent(t, p, req, "edit", "edit", "allowed", 1), *edit("a.txt", nil, digest("a", 1)))
 	intent(t, p, req, "open", "write", "allowed", 2)
 	settle(t, p, intent(t, p, req, "maybe", "write", "allowed", 3), Settlement{Outcome: "cancelled", Effect: "unknown"})
 	settle(t, p, intent(t, p, req, "held", "write", "allowed", 5), Settlement{Outcome: "cancelled", Effect: "none"})
-	settle(t, p, intent(t, p, req, "denied", "read", "denied", 6), Settlement{Outcome: "denied", Effect: "none"})
+	settle(t, p, intent(t, p, req, "bad", "read", "rejected", 6), Settlement{Outcome: "rejected", Effect: "none"})
 	if cancel {
 		must(t, p.Cancel(ctx))
 	}
 	abandon(t, p)
-	return p, "0:read=confirmed 1:edit=confirmed 2:open=unknown 3:maybe=unknown 4:never=not_started 5:held=not_started 6:denied=refused"
+	return p, "0:read=confirmed 1:edit=confirmed 2:open=unknown 3:maybe=unknown 4:never=not_started 5:held=not_started 6:bad=refused"
 }
 
 func TestRecoveryDerivesStatesAndDisposition(t *testing.T) {
@@ -378,7 +379,7 @@ func TestRecoverLeavesLiveRunsAloneAndIsIdempotent(t *testing.T) {
 	dir := t.TempDir()
 	ctx := context.Background()
 	owner := open(t, dir)
-	p := begin(t, owner, "", "long test", noGrant)
+	p := begin(t, owner, "", "long test", textRun)
 	must(t, p.BeginRequest(ctx, randomID(), 1))
 
 	other := open(t, dir) // stands in for a second invocation
@@ -475,10 +476,10 @@ func TestRunsThatFailClosedFailAloneWithAReason(t *testing.T) {
 	s := open(t, dir)
 	good, _ := deadRun(t, s, false)
 	newer, _ := deadRun(t, s, false)
-	garbled := retain(t, s, "", "retained", noGrant)
+	garbled := retain(t, s, "", "retained", textRun)
 	reply(t, garbled, 1, ReplyRecord{Text: "t", Calls: []ReplyCall{call(0, "c", "read", `{}`)}})
 	abandon(t, garbled)
-	aborted := begin(t, s, "", "aborted", noGrant)
+	aborted := begin(t, s, "", "aborted", textRun)
 	cut := reply(t, aborted, 1, ReplyRecord{Text: "partial", Aborted: true})
 	abandon(t, aborted)
 	closeStore(t, s)
@@ -513,7 +514,7 @@ func TestRunsThatFailClosedFailAloneWithAReason(t *testing.T) {
 			t.Errorf("Show err = %v", err)
 		}
 		before := dumpAll(t, dir)
-		if _, err := s.Begin(ctx, bind("/ws"), p.ID, "continue", opts(noGrant)); !errors.As(err, &re) || re.RunID != p.RunID {
+		if _, err := s.Begin(ctx, bind("/ws"), p.ID, "continue", opts(textRun)); !errors.As(err, &re) || re.RunID != p.RunID {
 			t.Errorf("Begin err = %v", err)
 		}
 		if after := dumpAll(t, dir); after != before {
@@ -526,7 +527,7 @@ func TestRunsThatFailClosedFailAloneWithAReason(t *testing.T) {
 	if s.Failed() {
 		t.Fatal("a fail-closed run failed the store")
 	}
-	begin(t, s, good.ID, "continue", noGrant)
+	begin(t, s, good.ID, "continue", textRun)
 }
 
 func TestBeginRecoversDeadRunsAndChecksBeforeAccepting(t *testing.T) {
@@ -535,13 +536,13 @@ func TestBeginRecoversDeadRunsAndChecksBeforeAccepting(t *testing.T) {
 	s := open(t, dir)
 	first := turn(t, s, bind("/ws"), "", "first", "one", "completed")
 	dead, _ := deadRun(t, s, false)
-	p := begin(t, s, first.ID, "second", noGrant)
+	p := begin(t, s, first.ID, "second", textRun)
 	abandon(t, p)
 
 	before := dumpAll(t, dir)
 	tooBig := errors.New("context too large")
 	var seen []Turn
-	_, err := s.Begin(ctx, bind("/ws"), first.ID, "third", Options{Grant: noGrant, ClientRequest: randomID(), Check: func(prior []Turn, _ string) error {
+	_, err := s.Begin(ctx, bind("/ws"), first.ID, "third", Options{ClientRequest: randomID(), Check: func(prior []Turn, _ string) error {
 		seen = prior
 		return tooBig
 	}})
@@ -555,7 +556,7 @@ func TestBeginRecoversDeadRunsAndChecksBeforeAccepting(t *testing.T) {
 		t.Fatal("refused acceptance changed the store")
 	}
 
-	next, err := s.Begin(ctx, bind("/ws"), first.ID, "third", Options{Grant: noGrant, ClientRequest: randomID(), Check: func([]Turn, string) error { return nil }})
+	next, err := s.Begin(ctx, bind("/ws"), first.ID, "third", Options{ClientRequest: randomID(), Check: func([]Turn, string) error { return nil }})
 	must(t, err)
 	defer closePending(t, next)
 	if len(next.Recovered) != 1 || next.Recovered[0].RunID != p.RunID || next.FollowsRunID != p.RunID ||
@@ -575,7 +576,7 @@ func TestResentRequestIDCreatesNoRun(t *testing.T) {
 	dir := t.TempDir()
 	ctx := context.Background()
 	s := open(t, dir)
-	o := opts(noGrant)
+	o := opts(textRun)
 	p, err := s.Begin(ctx, bind("/ws"), "", "hello", o)
 	must(t, err)
 
@@ -608,7 +609,7 @@ func TestResentRequestIDCreatesNoRun(t *testing.T) {
 	}
 
 	// A continuation's ID dedupes against that conversation.
-	c := opts(noGrant)
+	c := opts(textRun)
 	next, err := s.Begin(ctx, bind("/ws"), p.ID, "more", c)
 	must(t, err)
 	abandon(t, next)
@@ -618,8 +619,43 @@ func TestResentRequestIDCreatesNoRun(t *testing.T) {
 	if rec := inspect(t, s, next.RunID); rec.ClientRequest != c.ClientRequest {
 		t.Fatalf("client request = %q", rec.ClientRequest)
 	}
-	if _, err := s.Begin(ctx, bind("/ws"), "", "x", Options{Grant: noGrant}); !errors.Is(err, ErrInvalid) {
+	if _, err := s.Begin(ctx, bind("/ws"), "", "x", Options{}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("missing request ID err = %v", err)
+	}
+}
+
+// Duplicate gives the refusal Begin would give a resent request, while its
+// run lives and after, and changes nothing; an unused ID is no refusal.
+func TestDuplicateReportsAcceptedRequestWithoutWriting(t *testing.T) {
+	dir := t.TempDir()
+	ctx := context.Background()
+	s := open(t, dir)
+	o := opts(agentRun)
+	p, err := s.Begin(ctx, bind("/ws"), "", "hello", o)
+	must(t, err)
+
+	before := dumpAll(t, dir)
+	var dup *DuplicateError
+	if err := s.Duplicate(ctx, bind("/ws"), "", "hello", o); !errors.As(err, &dup) ||
+		*dup != (DuplicateError{RunID: p.RunID, ConversationID: p.ID, Outcome: OutcomeUnfinished}) {
+		t.Fatalf("live duplicate err = %v", err)
+	}
+	if err := s.Duplicate(ctx, bind("/ws"), "", "bye", o); !errors.Is(err, ErrInvalid) {
+		t.Errorf("other input err = %v, want ErrInvalid", err)
+	}
+	for name, other := range map[string]Options{"unused": opts(agentRun), "blank": {Tools: agentRun}} {
+		if err := s.Duplicate(ctx, bind("/ws"), "", "hello", other); err != nil {
+			t.Errorf("%s request ID err = %v, want nil", name, err)
+		}
+	}
+	if after := dumpAll(t, dir); after != before {
+		t.Fatal("Duplicate changed the store")
+	}
+
+	must(t, p.Finish(ctx, "hi", "completed"))
+	closePending(t, p)
+	if err := s.Duplicate(ctx, bind("/ws"), "", "hello", o); !errors.As(err, &dup) || dup.RunID != p.RunID || dup.Outcome != "completed" {
+		t.Fatalf("finished duplicate err = %v", err)
 	}
 }
 
@@ -627,7 +663,7 @@ func TestFailedWriteFailsTheStoreForLaterWrites(t *testing.T) {
 	dir := t.TempDir()
 	ctx := context.Background()
 	s := open(t, dir)
-	p := begin(t, s, "", "q", Grant{Mode: "allow_write"})
+	p := begin(t, s, "", "q", agentRun)
 	req := reply(t, p, 1, ReplyRecord{Calls: []ReplyCall{call(0, "e", "edit", `{}`), call(1, "f", "edit", `{}`)}})
 	op := intent(t, p, req, "e", "edit", "allowed", 0)
 	faults := 0
@@ -645,7 +681,7 @@ func TestFailedWriteFailsTheStoreForLaterWrites(t *testing.T) {
 	before := dumpAll(t, dir)
 	faults = 0
 	_, _, recoverErr := s.Recover(ctx)
-	_, beginErr := s.Begin(ctx, bind("/ws"), "", "another", opts(noGrant))
+	_, beginErr := s.Begin(ctx, bind("/ws"), "", "another", opts(textRun))
 	for name, err := range map[string]error{
 		"Finish":          p.Finish(ctx, "", "failed"),
 		"Cancel":          p.Cancel(ctx),
@@ -675,7 +711,7 @@ func TestFailedWriteFailsTheStoreForLaterWrites(t *testing.T) {
 func TestFailedCancellationCommitFailsTheStore(t *testing.T) {
 	s := open(t, t.TempDir())
 	ctx := context.Background()
-	p := begin(t, s, "", "q", noGrant)
+	p := begin(t, s, "", "q", textRun)
 	s.fault = func(op string) error {
 		if op == "record cancellation" {
 			return errors.New("io error")
@@ -694,7 +730,7 @@ func TestCancelIsDurableIdempotentAndKeepsTerminalOutcomes(t *testing.T) {
 	dir := t.TempDir()
 	ctx := context.Background()
 	s := open(t, dir)
-	p := begin(t, s, "", "q", noGrant)
+	p := begin(t, s, "", "q", textRun)
 	must(t, p.Cancel(ctx))
 	must(t, p.Cancel(ctx))
 	if rec := inspect(t, s, p.RunID); !rec.CancelAccepted || rec.State != "stopping" {
@@ -709,7 +745,7 @@ func TestCancelIsDurableIdempotentAndKeepsTerminalOutcomes(t *testing.T) {
 	}
 
 	// A terminal state written by another writer is never rewritten.
-	q := begin(t, s, "", "q2", noGrant)
+	q := begin(t, s, "", "q2", textRun)
 	execAll(t, rawDB(t, dir),
 		stmt{"UPDATE runs SET outcome = 'completed', finished_at = 1 WHERE id = ?", []any{q.RunID}},
 		stmt{"UPDATE work_runs SET state = 'completed' WHERE run_id = ?", []any{q.RunID}},
@@ -723,7 +759,7 @@ func TestCancelIsDurableIdempotentAndKeepsTerminalOutcomes(t *testing.T) {
 func TestRecordsRejectInconsistentReplies(t *testing.T) {
 	s := open(t, t.TempDir())
 	ctx := context.Background()
-	p := begin(t, s, "", "q", noGrant)
+	p := begin(t, s, "", "q", textRun)
 	n := 0
 	for name, r := range map[string]ReplyRecord{
 		"aborted with calls": {Aborted: true, Calls: []ReplyCall{call(0, "c", "read", `{}`)}},

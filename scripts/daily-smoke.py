@@ -3,16 +3,21 @@
 
 import argparse
 import json
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
 from pathlib import Path
 import re
 import subprocess
 import tempfile
-from threading import Thread
+from threading import Event, Lock, Thread
 
 TOKEN = "daily-smoke-token"
 ANSWER = "src/answer.txt"
+AGENT_TOOLS = frozenset({"list", "read", "find", "grep", "write", "edit", "shell"})
+# A saved (durable) agent run may also delegate; an ephemeral one never does.
+DELEGATION_TOOLS = frozenset({"delegate", "delegation_result"})
+OUTSIDE = "rejected: file tools take a path relative to the workspace; use shell for anything outside it"
+REMOVED_FLAGS = ("--read-only", "--allow-write", "--allow-native")
 
 
 class Missing(Exception):
@@ -28,11 +33,21 @@ def tool(name, call_id=None, **args):
     return {"type": "tool_call", "name": name, "callId": call_id or name, "args": args}
 
 
-def offered(request, *names):
-    actual = {t["name"] for t in request.get("tools") or []}
-    if missing := set(names) - actual:
+def names(request):
+    return {t["name"] for t in request.get("tools") or []}
+
+
+def offered(request, *wanted):
+    actual = names(request)
+    if missing := set(wanted) - actual:
         raise Missing("tools not offered: " + ", ".join(sorted(missing)))
     return actual
+
+
+def exactly(request, expected):
+    """Require the request to advertise exactly the expected tool names."""
+    actual = offered(request, *expected)
+    require(actual == expected, "unexpected tools offered: " + ", ".join(sorted(actual - expected)))
 
 
 def text(message):
@@ -53,6 +68,26 @@ def identifier(stderr, key):
     return match[1]
 
 
+class SomaServer(ThreadingHTTPServer):
+    """Loopback Soma v2: requests go to script, or to side when the last
+    message is the side prompt (a concurrent text-only run)."""
+
+    daemon_threads = True
+
+    def reset(self, script=None, side=None):
+        self.lock = Lock()
+        self.issue, self.requests = None, 0
+        self.script, self.side, self.side_prompt = script, None, None
+        if side is not None:
+            self.side_prompt, self.side = side
+            next(self.side)
+
+    def fail(self, exc):
+        with self.lock:
+            if self.issue is None:
+                self.issue = exc
+
+
 class SomaHandler(BaseHTTPRequestHandler):
     timeout = 3  # Bound reads even if a candidate sends an incomplete request.
 
@@ -64,10 +99,11 @@ class SomaHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         server = self.server
+        with server.lock:
+            server.requests += 1
         try:
             require(self.command == "POST" and self.path == "/v1/stream",
                     f"unexpected Soma request: {self.command} {self.path}")
-            require(server.script is not None, "unexpected Soma request (offline or already complete)")
             require(self.headers.get("Authorization") == "Bearer " + TOKEN, "wrong Soma token")
             size = int(self.headers["Content-Length"])
             require(0 < size <= 1024 * 1024, "unexpected request size")
@@ -75,15 +111,20 @@ class SomaHandler(BaseHTTPRequestHandler):
             require(body["upstream"] == "fixture", "wrong Soma upstream")
             request = body["request"]
             require(request["model"] == "fixture-model", "wrong Soma model")
-            reply = server.script.send(request)
+            last = request["messages"][-1]
+            side = server.side_prompt is not None and last["role"] == "user" and text(last) == server.side_prompt
+            name = "side" if side else "script"
+            script = getattr(server, name)
+            require(script is not None, "unexpected Soma request (offline or already complete)")
+            reply = script.send(request)
             if isinstance(reply, str):
-                server.script = None
+                setattr(server, name, None)
                 blocks, reason = [{"type": "text", "text": reply}], "stop"
             else:
                 blocks, reason = reply, "tool_calls"
-        except (Missing, ValueError, KeyError, TypeError, StopIteration, OSError) as exc:
-            if server.issue is None:
-                server.issue = exc
+        except (Missing, ValueError, KeyError, TypeError, IndexError, StopIteration, OSError,
+                subprocess.TimeoutExpired) as exc:
+            server.fail(exc)
             self.send_error(400, "fixture rejected request")
             return
         self.send_response(200)
@@ -100,6 +141,7 @@ class Checkout:
     def __init__(self, binary, root, server):
         self.binary, self.server = binary, server
         self.path = root / "checkout"
+        self.outside = root / "outside.txt"
         self.path.mkdir()
         for name in ("home", "tmp"):
             (root / name).mkdir()
@@ -118,7 +160,7 @@ class Checkout:
         (self.path / ANSWER).write_text("broken\n", encoding="utf-8")
         (self.path / "check.sh").write_text(
             "read -r answer < src/answer.txt && [ \"$answer\" = fixed ]\n", encoding="utf-8")
-        (root / "outside.txt").write_text("outside fixture only\n", encoding="utf-8")
+        self.outside.write_text("outside fixture only\n", encoding="utf-8")
         self.git("init", "-q", "--template=")
         self.git("add", "--", ANSWER, "check.sh")
         self.git("-c", "user.name=Smoke Fixture", "-c", "user.email=fixture@example.invalid",
@@ -133,9 +175,14 @@ class Checkout:
         require(proc.returncode == 0, f"git {args}: {proc.stderr.strip()}")
         return proc.stdout
 
+    def raw(self, *args):
+        """Run the CLI with Soma settings but no scripted turn: any request fails."""
+        self.server.reset()
+        return self.spawn([self.binary, *args], self.env | self.soma)
+
     def cli(self, *args, script=None, answer=None):
         server = self.server
-        server.issue, server.script = None, script
+        server.reset(script)
         if script is not None:
             next(script)  # Prime the script to receive the first request.
             args = ("--timeout", "8s", *args)
@@ -158,8 +205,7 @@ def workspace_search(repo):
                 "grep missed fixture line")
         yield "search complete"
 
-    repo.cli("--ephemeral", "--read-only", "Locate the broken answer.",
-             script=script(), answer="search complete")
+    repo.cli("--ephemeral", "Locate the broken answer.", script=script(), answer="search complete")
     require(not repo.git("status", "--porcelain"), "search changed the checkout")
 
 
@@ -178,7 +224,7 @@ def edit_test_retest(repo):
         require(after.get("status") == "exited" and after.get("exit_code") == 0, "retest did not pass")
         yield "repair complete"
 
-    run = repo.cli("--ephemeral", "--allow-native", "Repair the answer and rerun the check.",
+    run = repo.cli("--ephemeral", "Repair the answer and rerun the check.",
                    script=script(), answer="repair complete")
     require(re.search(r'exit_code=1\b.*changed="src/answer\.txt".*exit_code=0\b', run.stderr, re.S),
             f"CLI did not show failure, edit and retest in order: {run.stderr}")
@@ -198,16 +244,17 @@ def cross_process_resume(repo):
 
     def resume():
         req = yield
-        require(not offered(req), "resume inherited tools without a fresh grant")
+        exactly(req, AGENT_TOOLS | DELEGATION_TOOLS)  # A continuation is an agent run again.
         turns = [(m["role"], text(m)) for m in req["messages"]]
         require(turns[:1] == [("user", prompt)] and turns[-1:] == [("user", followup)],
                 f"resume lost a prompt: {turns!r}")
         require(any(role == "assistant" and "receipt written" in body and receipt in body
                     for role, body in turns[1:-1]), f"resume lost the answer or write summary: {turns!r}")
+        require(not any(m.get("callId") for m in req["messages"]), "resume resent an earlier tool call or result")
         require(payload.strip() not in json.dumps(req), "default resume resent the raw write payload")
         yield "leave check.sh untouched"
 
-    first = repo.cli("--allow-write", prompt, script=start(), answer="receipt written")
+    first = repo.cli(prompt, script=start(), answer="receipt written")
     conv, run = identifier(first.stderr, "conversation"), identifier(first.stderr, "run")
     saved = repo.cli("resume", conv).stdout
     require(prompt in saved and "receipt written" in saved, "offline resume did not show saved exchange")
@@ -218,28 +265,110 @@ def cross_process_resume(repo):
     second = repo.cli("resume", conv, followup, script=resume(), answer="leave check.sh untouched")
     require(identifier(second.stderr, "conversation") == conv and identifier(second.stderr, "run") != run,
             "continuation did not start a new run in the same conversation")
+    require("tool=" not in second.stderr, f"continuation ran a tool: {second.stderr}")
     require(not repo.git("status", "--porcelain"), "resume replayed an effect or otherwise changed the checkout")
 
 
-def permission_denials(repo):
-    def script():
-        tools = offered((yield), "read")
-        require(not tools & {"write", "edit", "shell"}, "read-only run advertised a mutating tool")
-        req = yield [tool("write", path="forbidden-write", content="fixture\n"),
-                     tool("shell", command="printf fixture > forbidden-shell"),
-                     tool("read", path="../outside.txt")]
-        for call_id in ("write", "shell"):
-            require("available tools" in result(req, call_id, error=True), f"{call_id} was not rejected by the grant")
-        require("outside the workspace" in result(req, "read", error=True), "read was not denied by workspace scope")
-        yield "requests refused"
+def removed_grant_flags(repo):
+    for flag in REMOVED_FLAGS:
+        proc = repo.raw(flag, "Use the removed flag.")
+        require(proc.returncode == 2, f"{flag} exited {proc.returncode}, want 2 (usage error)")
+        require(proc.stderr.startswith("Usage: callosum"), f"{flag} did not print usage on stderr: {proc.stderr!r}")
+        require(not proc.stdout, f"{flag} wrote to stdout: {proc.stdout!r}")
+        require(repo.server.requests == 0, f"{flag} sent {repo.server.requests} Soma request(s)")
+    require(not repo.git("status", "--porcelain"), "a refused invocation changed the checkout")
 
-    run = repo.cli("--ephemeral", "--read-only", "Stay within read-only workspace access.",
-                   script=script(), answer="requests refused")
-    # The CLI redacts unoffered tool names; Soma's paired results identify them.
-    require(run.stderr.count("phase=finished outcome=rejected") == 2
-            and "tool=read phase=finished outcome=denied" in run.stderr,
-            f"CLI did not report two rejections and a denial: {run.stderr}")
-    require(not repo.git("status", "--porcelain"), "a refused action changed the checkout")
+
+def default_toolset(repo):
+    def script(expected):
+        exactly((yield), expected)
+        yield "tools seen"
+
+    repo.cli("--ephemeral", "Report your tools.", script=script(AGENT_TOOLS), answer="tools seen")
+    repo.cli("Report your tools.", script=script(AGENT_TOOLS | DELEGATION_TOOLS), answer="tools seen")
+    require(not repo.git("status", "--porcelain"), "listing tools changed the checkout")
+
+
+def outside_path_rejected(repo):
+    before = repo.outside.read_bytes()
+
+    def script():
+        offered((yield), "read", "write", "edit")
+        req = yield [tool("read", "read-up", path="../outside.txt"),
+                     tool("write", "write-up", path="../outside.txt", content="overwritten\n"),
+                     tool("edit", "edit-abs", path=str(repo.outside), revision="r", old="outside", new="x")]
+        for call_id in ("read-up", "write-up", "edit-abs"):
+            got = result(req, call_id, error=True)
+            require(got == OUTSIDE, f"{call_id} was not rejected as an invalid argument: {got!r}")
+        req = yield [tool("read", "inside", path=ANSWER)]
+        require(result(req, "inside")["content"] == "broken\n", "run did not continue after the rejection")
+        yield "outside rejected"
+
+    run = repo.cli("--ephemeral", "Touch the file next to the checkout.", script=script(), answer="outside rejected")
+    require(run.stderr.count("phase=finished outcome=rejected") == 3,
+            f"CLI did not report three rejected calls: {run.stderr}")
+    require("denied" not in run.stderr, f"CLI reported a denial: {run.stderr}")
+    require(repo.outside.read_bytes() == before, "the file outside the checkout changed")
+    require(not repo.git("status", "--porcelain"), "a rejected call changed the checkout")
+
+
+def ask_during_run(repo):
+    question = "Which file is broken?"
+    run_id, run_seen = [], Event()
+    asked = {}
+
+    def side():
+        req = yield
+        require(not req.get("tools"), "ask offered tools: " + ", ".join(sorted(names(req))))
+        yield "side answer"
+
+    def live():
+        exactly((yield), AGENT_TOOLS | DELEGATION_TOOLS)
+        # The live run is waiting on this reply, so it is working while ask runs.
+        require(run_seen.wait(8), "live run never reported its run ID")
+        asked["proc"] = repo.spawn([repo.binary, "--timeout", "8s", "ask", run_id[0], question],
+                                   repo.env | repo.soma)
+        yield "live done"
+
+    server = repo.server
+    server.reset(live(), side=(question, side()))
+    next(server.script)
+    proc = subprocess.Popen([repo.binary, "--timeout", "10s", "Wait for a side question."], cwd=repo.path,
+                            env=repo.env | repo.soma, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, encoding="utf-8", errors="replace")
+    stderr = []
+
+    def read_stderr():
+        for line in proc.stderr:
+            stderr.append(line)
+            if not run_seen.is_set() and (m := re.match(r"run=([a-zA-Z0-9_-]+) ", line)):
+                run_id.append(m[1])
+                run_seen.set()
+
+    reader = Thread(target=read_stderr)
+    reader.start()
+    try:
+        stdout = proc.stdout.read()
+        proc.wait(15)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        reader.join()
+    if server.issue is not None:
+        raise server.issue
+    require(proc.returncode == 0, f"live run exited {proc.returncode}: {''.join(stderr)}")
+    require(stdout.strip() == "live done", f"unexpected live answer: {stdout!r}")
+    ask = asked.get("proc")
+    require(ask is not None, "ask never ran")
+    require(ask.returncode == 0, f"ask exited {ask.returncode}: {ask.stderr.strip()}")
+    require(ask.stdout.strip() == "side answer", f"unexpected ask answer: {ask.stdout!r}")
+    require(server.side is None and server.script is None, "a scripted turn did not complete")
+    require(not repo.git("status", "--porcelain"), "ask changed the checkout")
+
+
+CASES = (workspace_search, edit_test_retest, cross_process_resume, removed_grant_flags,
+         default_toolset, outside_path_rejected, ask_during_run)
 
 
 def main():
@@ -249,10 +378,11 @@ def main():
     if not binary.is_file() or not os.access(binary, os.X_OK):
         parser.error(f"not an executable file: {binary}")
     failed = False
-    for case in (workspace_search, edit_test_retest, cross_process_resume, permission_denials):
+    for case in CASES:
         label = case.__name__.replace("_", "-")
         with tempfile.TemporaryDirectory(prefix="callosum-daily-") as temp, \
-                HTTPServer(("127.0.0.1", 0), SomaHandler) as server:
+                SomaServer(("127.0.0.1", 0), SomaHandler) as server:
+            server.reset()
             thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05})
             thread.start()
             try:
@@ -260,7 +390,8 @@ def main():
             except Missing as exc:
                 print(f"MISSING {label}: {exc}")
                 failed = True
-            except (ValueError, KeyError, TypeError, StopIteration, OSError, subprocess.TimeoutExpired) as exc:
+            except (ValueError, KeyError, TypeError, IndexError, StopIteration, OSError,
+                    subprocess.TimeoutExpired) as exc:
                 print(f"FAIL {label}: {exc}")
                 failed = True
             else:

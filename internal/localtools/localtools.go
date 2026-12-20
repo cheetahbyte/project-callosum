@@ -54,7 +54,7 @@
 // Failures remove the temporary file and leave the target unchanged.
 //
 // Containment is enforced during access by os.Root, so paths that leave the
-// root, including through symlinks, are denied. Only directories and regular
+// root, including through symlinks, are refused. Only directories and regular
 // files are opened, without blocking on FIFOs or devices. Errors are fixed,
 // actionable messages that contain neither host paths nor tool arguments, so
 // they are safe to return to the model and to log.
@@ -62,16 +62,17 @@
 // A writable Workspace holds a non-blocking exclusive flock on the root
 // directory until Close, so at most one Callosum writer, in any process, uses
 // a directory at a time; the kernel releases it when the process exits, and
-// no lock file is left behind. Mutations within a Workspace are serialized.
+// no lock file is left behind; a second open fails with an error that wraps
+// ErrBusy. Mutations within a Workspace are serialized.
 // Close waits for a running mutation or command before releasing the slot.
 // External writers (editors, git, shells) are not locked out: a revision
 // check just before publishing narrows, but cannot close, the window in which
 // their concurrent change is overwritten. Writes are only supported on Linux
 // and macOS. Nothing outside explicit mutations is persisted.
 //
-// OpenNative also offers shell, which grants unrestricted native execution as
-// the OS user. It is not a sandbox: a command can read, change or reach
-// anything the user can, regardless of cwd or the Workspace.
+// OpenNative also offers shell, which runs commands as the OS user. It is not
+// a sandbox: a command can read, change or reach anything the user can,
+// regardless of cwd or the Workspace.
 //
 //	shell(command, cwd?, timeout_seconds?): {"status","exit_code"?,"stdout","stderr","truncated"}
 //
@@ -151,9 +152,13 @@ func Open(path string) (*Workspace, error) {
 	return &Workspace{root: root}, nil
 }
 
+// ErrBusy reports that another writable Workspace, in this or another
+// process, holds the writer slot of the directory.
+var ErrBusy = errors.New("another Callosum writer is using this workspace; wait for it to finish")
+
 // OpenWritable opens the directory at path as a Workspace root that also
-// offers write and edit. It fails if another writable Workspace, in this or
-// another process, has the directory open.
+// offers write and edit. It fails with an error wrapping ErrBusy if another
+// writable Workspace, in this or another process, has the directory open.
 func OpenWritable(path string) (*Workspace, error) {
 	w, err := Open(path)
 	if err != nil {

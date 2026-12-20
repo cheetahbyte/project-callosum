@@ -20,7 +20,7 @@ func stopTree(t *testing.T, deadline, childDeadline time.Time) (tr *tree, root *
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	tr = New(Options{}).newTree(store, inference.Config{}, func(Event) {}, deadline, 0)
+	tr = New(Options{}).newTree(store, inference.Config{}, func(Event) {}, deadline, 0, nil, nil)
 	root = &node{runID: strings.Repeat("a", 32)}
 	ctx, cancel := context.WithDeadline(context.Background(), childDeadline)
 	t.Cleanup(cancel)

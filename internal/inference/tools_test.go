@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -107,7 +108,7 @@ func TestToolRoundTripFeedsResultsInOrder(t *testing.T) {
 	rec := &recorder{}
 	ctx, _ := deadlineCtx(t, 5*time.Second)
 
-	res, err := RunWithTools(ctx, f.config(), "inspect", rec.observe, h.call)
+	res, err := runAgent(ctx, f.config(), "inspect", rec.observe, h.call)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,11 +123,11 @@ func TestToolRoundTripFeedsResultsInOrder(t *testing.T) {
 		t.Fatalf("invocations = %v, want %v", got, want)
 	}
 
-	// Both requests offer the read-only tools, list and read with path required.
+	// Both requests offer exactly the agent tools, list and read with path required.
 	for i, b := range f.bodies {
 		tools := b.Request.Tools
-		if len(tools) != 4 || tools[0].Name != "list" || tools[1].Name != "read" || tools[2].Name != "find" || tools[3].Name != "grep" {
-			t.Fatalf("request %d tools = %+v", i, tools)
+		if got := toolNames(f, i); !slices.Equal(got, []string{"list", "read", "find", "grep", "write", "edit", "shell"}) {
+			t.Fatalf("request %d tools = %v", i, got)
 		}
 		var schema struct {
 			Required   []string                   `json:"required"`
@@ -194,7 +195,7 @@ func TestDirectAnswerMakesOneRequestWithoutTools(t *testing.T) {
 	f := newFixture(t, scripted(reply("Hi.", soma.StopEnd, &soma.Usage{Output: 1})))
 	h := &handler{}
 	ctx, _ := deadlineCtx(t, 5*time.Second)
-	res, err := RunWithTools(ctx, f.config(), "hi", nil, h.call)
+	res, err := runAgent(ctx, f.config(), "hi", nil, h.call)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -236,7 +237,7 @@ func TestInvalidBatchesDispatchNothing(t *testing.T) {
 			f := newFixture(t, scripted(tc.reply))
 			h := &handler{}
 			ctx, _ := deadlineCtx(t, 5*time.Second)
-			res, err := RunWithTools(ctx, f.config(), "go", nil, h.call)
+			res, err := runAgent(ctx, f.config(), "go", nil, h.call)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -257,7 +258,7 @@ func TestRejectedAndFailedCallsReturnBoundedErrorsAndModelRecovers(t *testing.T)
 	huge := strings.Repeat("x", 200<<10)
 	f := newFixture(t, scripted(
 		toolReply("",
-			callBlock("call-1", "shell", `{"path":"."}`),
+			callBlock("call-1", "nope", `{"path":"."}`),
 			callBlock("call-2", "read", `{"path":"a","extra":1}`),
 			callBlock("call-3", "read", `{"path":"a","path":"`+argSentinel+`"}`),
 			callBlock("call-4", "read", `{"path":"`+argSentinel+`"}`)),
@@ -272,7 +273,7 @@ func TestRejectedAndFailedCallsReturnBoundedErrorsAndModelRecovers(t *testing.T)
 	}}
 	rec := &recorder{}
 	ctx, _ := deadlineCtx(t, 5*time.Second)
-	res, err := RunWithTools(ctx, f.config(), "go", rec.observe, h.call)
+	res, err := runAgent(ctx, f.config(), "go", rec.observe, h.call)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -333,7 +334,7 @@ func TestRequestAndCallLimitsStopBeforeUnusableWork(t *testing.T) {
 		f := newFixture(t, scripted(replies...))
 		h := &handler{}
 		ctx, _ := deadlineCtx(t, 5*time.Second)
-		res, _ := RunWithTools(ctx, f.config(), "go", nil, h.call)
+		res, _ := runAgent(ctx, f.config(), "go", nil, h.call)
 		if res.Outcome != OutcomeFailed || res.Failure.Category != FailLimit || res.Requests != maxRequests {
 			t.Fatalf("result = %+v failure=%+v", res, res.Failure)
 		}
@@ -352,7 +353,7 @@ func TestRequestAndCallLimitsStopBeforeUnusableWork(t *testing.T) {
 		f := newFixture(t, scripted(batch(0), batch(1), batch(2), batch(3), batch(4)))
 		h := &handler{}
 		ctx, _ := deadlineCtx(t, 5*time.Second)
-		res, _ := RunWithTools(ctx, f.config(), "go", nil, h.call)
+		res, _ := runAgent(ctx, f.config(), "go", nil, h.call)
 		if res.Outcome != OutcomeFailed || res.Failure.Category != FailLimit || res.ToolCalls != maxCalls {
 			t.Fatalf("result = %+v failure=%+v", res, res.Failure)
 		}
@@ -383,7 +384,7 @@ func TestCancelDuringToolStartsNoFurtherWork(t *testing.T) {
 		<-stopping // stopping is visible while the tool is still running
 		return "", ctx.Err()
 	}}
-	res, err := RunWithTools(ctx, f.config(), "go", obs, h.call)
+	res, err := runAgent(ctx, f.config(), "go", obs, h.call)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -405,13 +406,9 @@ func TestCancelDuringToolStartsNoFurtherWork(t *testing.T) {
 	}
 }
 
-func TestRunWithToolsRejectsInvalidInputBeforeDispatch(t *testing.T) {
+func TestAgentRunWithoutDeadlineIsRejectedBeforeAnyRequest(t *testing.T) {
 	f := newFixture(t, scripted())
-	ctx, _ := deadlineCtx(t, time.Second)
-	if _, err := RunWithTools(ctx, f.config(), "go", nil, nil); err == nil {
-		t.Fatal("nil handler accepted")
-	}
-	if _, err := RunWithTools(t.Context(), f.config(), "go", nil, (&handler{}).call); err == nil {
+	if _, err := runAgent(t.Context(), f.config(), "go", nil, (&handler{}).call); err == nil {
 		t.Fatal("missing deadline accepted")
 	}
 	if n, _, _ := f.counts(); n != 0 {
@@ -419,59 +416,57 @@ func TestRunWithToolsRejectsInvalidInputBeforeDispatch(t *testing.T) {
 	}
 }
 
-func TestEveryToolRunOffersSearchWithinTheWorkspace(t *testing.T) {
-	runs := map[string]func(context.Context, Config, string, Observer, func(context.Context, string, json.RawMessage) (string, error)) (Result, error){
-		"read-only": RunWithTools, "writes": RunWithWrites, "native": RunNative,
+func TestAgentRunOffersSearchWithinTheWorkspace(t *testing.T) {
+	f := newFixture(t, scripted(
+		toolReply("",
+			callBlock("call-1", "find", `{"offset":2,"pattern":"*.go"}`),
+			callBlock("call-2", "grep", `{"glob":"*.go","pattern":"func (?i)run","path":"internal"}`),
+			callBlock("call-3", "grep", `{"pattern":"x","path":"../outside"}`),
+			callBlock("call-4", "find", `{"pattern":"*","path":"/etc"}`)),
+		reply("Ok.", soma.StopEnd, nil),
+	))
+	h := &handler{fn: func(_ context.Context, name string, _ json.RawMessage) (string, error) {
+		if name == "grep" {
+			return `{"matches":[],"incomplete":"deadline"}`, nil
+		}
+		return `{"matches":[]}`, nil
+	}}
+	rec := &recorder{}
+	ctx, _ := deadlineCtx(t, 5*time.Second)
+	res, err := runAgent(ctx, f.config(), "search", rec.observe, h.call)
+	if err != nil || res.Outcome != OutcomeCompleted {
+		t.Fatalf("err = %v result = %+v", err, res)
 	}
-	for mode, run := range runs {
-		t.Run(mode, func(t *testing.T) {
-			f := newFixture(t, scripted(
-				toolReply("",
-					callBlock("call-1", "find", `{"offset":2,"pattern":"*.go"}`),
-					callBlock("call-2", "grep", `{"glob":"*.go","pattern":"func (?i)run","path":"internal"}`),
-					callBlock("call-3", "grep", `{"pattern":"x","path":"../outside"}`),
-					callBlock("call-4", "find", `{"pattern":"*","path":"/etc"}`)),
-				reply("Ok.", soma.StopEnd, nil),
-			))
-			h := &handler{fn: func(_ context.Context, name string, _ json.RawMessage) (string, error) {
-				if name == "grep" {
-					return `{"matches":[],"incomplete":"deadline"}`, nil
-				}
-				return `{"matches":[]}`, nil
-			}}
-			rec := &recorder{}
-			ctx, _ := deadlineCtx(t, 5*time.Second)
-			res, err := run(ctx, f.config(), "search", rec.observe, h.call)
-			if err != nil || res.Outcome != OutcomeCompleted {
-				t.Fatalf("err = %v result = %+v", err, res)
-			}
-			offered := map[string]json.RawMessage{}
-			for _, ts := range f.bodies[0].Request.Tools {
-				offered[ts.Name] = ts.Schema
-			}
-			for _, name := range []string{"find", "grep"} {
-				var schema struct {
-					Required []string `json:"required"`
-				}
-				if err := json.Unmarshal(offered[name], &schema); err != nil || fmt.Sprint(schema.Required) != "[pattern]" {
-					t.Fatalf("%s schema = %s", name, offered[name])
-				}
-			}
-			want := []invocation{
-				{"find", `{"pattern":"*.go","offset":2}`},
-				{"grep", `{"pattern":"func (?i)run","path":"internal","glob":"*.go"}`},
-			}
-			if got := h.invocations(); fmt.Sprint(got) != fmt.Sprint(want) {
-				t.Fatalf("invocations = %v, want %v", got, want)
-			}
-			var got []string
-			for _, ti := range finishedTools(rec) {
-				got = append(got, fmt.Sprintf("%s:%s:%t", ti.Name, ti.Outcome, ti.Truncated))
-			}
-			// An incomplete search is reported as truncated; escapes are denied.
-			if fmt.Sprint(got) != "[find:ok:false grep:ok:true grep:denied:false find:denied:false]" {
-				t.Fatalf("tool events = %v", got)
-			}
-		})
+	offered := map[string]json.RawMessage{}
+	for _, ts := range f.bodies[0].Request.Tools {
+		offered[ts.Name] = ts.Schema
+	}
+	for _, name := range []string{"find", "grep"} {
+		var schema struct {
+			Required []string `json:"required"`
+		}
+		if err := json.Unmarshal(offered[name], &schema); err != nil || fmt.Sprint(schema.Required) != "[pattern]" {
+			t.Fatalf("%s schema = %s", name, offered[name])
+		}
+	}
+	want := []invocation{
+		{"find", `{"pattern":"*.go","offset":2}`},
+		{"grep", `{"pattern":"func (?i)run","path":"internal","glob":"*.go"}`},
+	}
+	if got := h.invocations(); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("invocations = %v, want %v", got, want)
+	}
+	var got []string
+	for _, ti := range finishedTools(rec) {
+		got = append(got, fmt.Sprintf("%s:%s:%t", ti.Name, ti.Outcome, ti.Truncated))
+	}
+	// An incomplete search is reported as truncated; paths outside the workspace are rejected.
+	if fmt.Sprint(got) != "[find:ok:false grep:ok:true grep:rejected:false find:rejected:false]" {
+		t.Fatalf("tool events = %v", got)
+	}
+	for _, m := range f.bodies[1].Request.Messages[4:] {
+		if !m.IsError || m.Text() != wantOutside {
+			t.Fatalf("outside-workspace result = %+v", m)
+		}
 	}
 }

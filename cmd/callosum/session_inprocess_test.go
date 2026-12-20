@@ -123,10 +123,10 @@ func TestSwitchedWorkspaceRunsLaterTurnsThere(t *testing.T) {
 	if p.count() != 4 {
 		t.Fatalf("%d requests; diagnostics:\n%s", p.count(), d)
 	}
-	// The session asks for no tools, here or after a switch.
+	// Ordinary turns keep the runtime coding tools after a switch.
 	p.mu.Lock()
 	for i, r := range p.reqs {
-		if len(r.Tools) != 0 {
+		if len(r.Tools) == 0 {
 			t.Errorf("request %d offered %d tools", i, len(r.Tools))
 		}
 	}

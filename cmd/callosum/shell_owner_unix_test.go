@@ -23,8 +23,7 @@ import (
 //
 // The interactive session runs its turns in its own process, so it owns
 // their shells exactly as this one-shot command does and is covered by the
-// same guard. The session's turns have no tools yet, so the test uses the
-// one-shot command with an explicit --allow-native.
+// same guard.
 func TestKilledCommandLeavesNoShellRunning(t *testing.T) {
 	dir := t.TempDir()
 	alive, release := filepath.Join(dir, "alive"), filepath.Join(dir, "release")
@@ -67,7 +66,7 @@ func TestKilledCommandLeavesNoShellRunning(t *testing.T) {
 		_, _ = io.Copy(io.Discard, f)
 	}()
 
-	cmd := exec.CommandContext(t.Context(), sessionBinary(t), "--allow-native", "--", "run it") //nolint:gosec // Runs the binary this package built.
+	cmd := exec.CommandContext(t.Context(), sessionBinary(t), "--", "run it") //nolint:gosec // Runs the binary this package built.
 	cmd.Dir, cmd.Env = dir, p.env(t)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)

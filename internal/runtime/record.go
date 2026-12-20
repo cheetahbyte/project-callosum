@@ -18,7 +18,7 @@ type recorder struct {
 	rt      *Runtime
 	store   *history.Store
 	pending *history.Pending
-	ws      *localtools.Workspace // nil for a run without tools
+	ws      *localtools.Workspace // the workspace of an agent run, shared in its tree; nil for a text-only run
 	ops     map[string]mutation   // allowed write and edit operations by ID
 	// unconfirmed lists operations whose settlement could not be saved.
 	unconfirmed []history.UnknownOperation
@@ -207,7 +207,7 @@ func (r *recorder) settle(e inference.OperationEnd) history.Settlement {
 	st := history.Settlement{Outcome: string(e.Outcome), Effect: "none", Result: &history.Result{Content: e.Result, IsError: e.IsError}}
 	switch {
 	case e.Decision != inference.DecisionAllowed:
-		// Denied or rejected: never dispatched.
+		// Rejected: never dispatched.
 	case !e.Dispatched:
 		// Cancelled before dispatch: never started, and the model saw nothing.
 		st.Outcome, st.Result = string(inference.ToolCancelled), nil

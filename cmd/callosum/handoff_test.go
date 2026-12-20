@@ -99,7 +99,7 @@ func longConversation(t *testing.T, retain bool) *long {
 
 	// Turn 1: steer while the read runs; the next request delivers it.
 	fifo := mkfifo(t)
-	first := spawn(t, dir, append(l.env, "CALLOSUM_TEST_GATE=before-effect="+fifo), slices.Concat([]string{"--read-only"}, retainFlag, []string{standingPrompt})...)
+	first := spawn(t, dir, append(l.env, "CALLOSUM_TEST_GATE=before-effect="+fifo), slices.Concat(retainFlag, []string{standingPrompt})...)
 	line := first.await(t, "conversation=")
 	l.conv = field(t, line, "conversation=")
 	l.runs = append(l.runs, field(t, line, "run="))
@@ -112,12 +112,12 @@ func longConversation(t *testing.T, retain bool) *long {
 		t.Fatalf("turn 1: status %d stdout %q:\n%s", code, out, diag)
 	}
 
-	_, diag, code := runChild(t, dir, l.env, slices.Concat([]string{"--allow-write"}, retainFlag, []string{"resume", l.conv, secondPrompt})...)
+	_, diag, code := runChild(t, dir, l.env, slices.Concat(retainFlag, []string{"resume", l.conv, secondPrompt})...)
 	if code != 0 {
 		t.Fatalf("turn 2: status %d:\n%s", code, diag)
 	}
 	l.runs = append(l.runs, field(t, diag, "run="))
-	_, diag, code = runChild(t, dir, append(l.env, "CALLOSUM_TEST_BARRIER=after-effect"), "--allow-write", "resume", l.conv, thirdPrompt)
+	_, diag, code = runChild(t, dir, append(l.env, "CALLOSUM_TEST_BARRIER=after-effect"), "resume", l.conv, thirdPrompt)
 	if code != killed {
 		t.Fatalf("turn 3: status %d, want killed:\n%s", code, diag)
 	}
@@ -236,7 +236,7 @@ func TestContextHeadroom(t *testing.T) {
 	for _, args := range [][]string{
 		{"resume", "--context", "abcdef12"},
 		{"resume", "--context"},
-		{"--read-only", "resume", "--context", l.conv},
+		{"--max-requests", "3", "resume", "--context", l.conv},
 		{"--retain-context", "resume", "--context", l.conv},
 	} {
 		_, diag, code := l.offline(t, args...)
@@ -330,16 +330,13 @@ func TestHandoffCarriesInstructionsAndEffectsWithoutPayloads(t *testing.T) {
 				"[Callosum handoff record of conversation "+l.conv,
 				"It covers 4 earlier turn(s)",
 				fmt.Sprintf("Assistant answers other than the latest (%d bytes)", len(answerOne)+len(answerTwo)),
-				"grants no tools or permissions", "nothing from the earlier conversation will run again", "Verify the current workspace state",
+				"This record is history only, and nothing from the earlier conversation will run again. Verify the current workspace state",
 				"Earlier turn 1 [completed]\nuser: "+standingPrompt+"\nsteer: "+steerText+"\n- tool=read state=confirmed",
 				"Earlier turn 2 [completed]\nuser: "+secondPrompt+"\n"+`- tool=write state=confirmed changed "src.txt"`,
 				"Earlier turn 3 [interrupted]\nuser: "+thirdPrompt+"\n- tool=write state=unknown: "+unknownWording+"\n"+endingNote("interrupted"),
 				"Earlier turn 4 [completed]\nuser: "+fourthPrompt,
 				"Latest answer (turn 4, completed):\n"+latestAnswer)
-			wantNone(t, "handoff record", record, bigPayload, writeArg, unknownArg, answerOne, answerTwo, `"path"`, `"content"`)
-			if len(req.Tools) != 0 {
-				t.Errorf("a handoff without a tool flag offered %v", toolNames(req))
-			}
+			wantNone(t, "handoff record", record, bigPayload, writeArg, unknownArg, answerOne, answerTwo, `"path"`, `"content"`, "grant")
 			wantParts(t, diag, fmt.Sprintf("handoff_of=%s record_bytes=%d", l.conv, len(record)),
 				"callosum: earlier run "+l.runs[2]+" operation ", " tool=write effect=unknown; it may have taken effect, verify before retrying")
 			if n := countLines(t, l.count); n != 3 {
@@ -437,23 +434,19 @@ func TestHandoffLeavesSourceIntact(t *testing.T) {
 	wantMessages(t, lastRequest(t, l.p).Messages, []string{describe(req.Messages[0]), "assistant: ok", "user: after the handoff"})
 }
 
-// TestHandoffGrantsOnlyItsOwnFlags hands off a conversation whose runs
-// could write: without a tool flag nothing is offered, with --read-only
-// only the read-only tools.
-func TestHandoffGrantsOnlyItsOwnFlags(t *testing.T) {
+// TestHandoffIsAnAgentRun hands off a conversation without any flag: the
+// new run is offered the full durable toolset and its history records
+// tools=agent and no grant.
+func TestHandoffIsAnAgentRun(t *testing.T) {
 	l := longConversation(t, false)
 	req, diag := l.handoff(t)
-	if len(req.Tools) != 0 {
-		t.Errorf("no flag offered %v", toolNames(req))
-	}
-	wantParts(t, lineFor(t, workLines(t, l.dir, l.home, field(t, diag, "run=")), "grant ", ""), "mode=none")
-	req, diag = l.handoff(t, "--read-only")
-	if got := toolNames(req); !slices.Equal(got, []string{"list", "read", "find", "grep", "delegate", "delegation_result"}) {
-		t.Errorf("--read-only offered %v", got)
-	}
-	wantParts(t, lineFor(t, workLines(t, l.dir, l.home, field(t, diag, "run=")), "grant ", ""), "mode=read_only")
-	if strings.Contains(handoffRecord(t, req), "allow_write") {
-		t.Error("the record mentions the source's grant")
+	wantTools(t, req, durableTools...)
+	lines := workLines(t, l.dir, l.home, field(t, diag, "run="))
+	wantParts(t, lines[0], "handoff_of="+l.conv, "tools=agent")
+	for _, line := range lines {
+		if strings.Contains(line, "grant") {
+			t.Errorf("the handoff run records a grant: %q", line)
+		}
 	}
 }
 
@@ -468,7 +461,7 @@ func TestHandoffContextLimitBreaksOutProjectGuidance(t *testing.T) {
 	}
 	conv := field(t, diag, "conversation=")
 
-	diag, code = runQuiet("--read-only", "handoff", conv, handoffPrompt)
+	diag, code = runQuiet("handoff", conv, handoffPrompt)
 	if code != 0 {
 		t.Fatalf("handoff: status %d: %s", code, diag)
 	}
@@ -480,7 +473,7 @@ func TestHandoffContextLimitBreaksOutProjectGuidance(t *testing.T) {
 	limit := size - 1 // Fits without the labeled system prompt.
 	sent := len(p.requests())
 
-	diag, code = runQuiet("--read-only", "--max-context-bytes", strconv.Itoa(limit), "handoff", conv, handoffPrompt)
+	diag, code = runQuiet("--max-context-bytes", strconv.Itoa(limit), "handoff", conv, handoffPrompt)
 	if code != 1 || len(p.requests()) != sent || strings.Contains(diag, "run=") {
 		t.Fatalf("over-limit handoff: status %d, %d new requests: %s", code, len(p.requests())-sent, diag)
 	}

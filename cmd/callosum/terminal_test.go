@@ -174,8 +174,8 @@ func TestNoArgumentsOnTerminalStartsSession(t *testing.T) {
 	p.mu.Lock()
 	reqs := slices.Clone(p.reqs)
 	p.mu.Unlock()
-	if len(reqs) != 1 || len(reqs[0].Tools) != 0 {
-		t.Fatalf("%d requests; the terminal added a tool flag", len(reqs))
+	if len(reqs) != 1 || len(reqs[0].Tools) == 0 {
+		t.Fatalf("expected one request with coding tools, got %d requests", len(reqs))
 	}
 }
 
@@ -360,7 +360,7 @@ func followUpAndSteering(t *testing.T, args ...string) {
 	p.mu.Lock()
 	primary, side := p.reqs[0], p.reqs[1]
 	p.mu.Unlock()
-	if len(primary.Tools) != 0 || len(side.Tools) != 0 {
+	if len(primary.Tools) == 0 || len(side.Tools) != 0 {
 		t.Fatalf("primary offered %d tools, follow-up offered %d", len(primary.Tools), len(side.Tools))
 	}
 	if len(side.Messages) != 1 || len(side.Messages[0].Blocks) != 2 ||
@@ -472,9 +472,7 @@ func TestResumeInTerminal(t *testing.T) {
 
 // TestTerminalLimitsBoundEveryOrdinaryTurn: limits given at launch are
 // shown and reach the first turn and the turn that continues it: --timeout
-// ends each whose model does not answer. The request and call limits only
-// bound tool-enabled runs, which the terminal does not start yet (see the
-// interactive terminal specification); here they are accepted with them.
+// ends each whose model does not answer.
 func TestTerminalLimitsBoundEveryOrdinaryTurn(t *testing.T) {
 	p := newProvider(t, func(_ int, s *liveStream) { s.block() })
 	term := startTTY(t, t.TempDir(), p.env(t, "NO_COLOR=1"), "--max-requests", "1", "--max-calls", "1", "--timeout", "2s")

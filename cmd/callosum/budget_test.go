@@ -52,7 +52,7 @@ func wantSettled(t *testing.T, dir, home, run, outcome string) []string {
 
 const repairCheck = "grep -qx fixed b.txt && grep -qx fixed c.txt"
 
-// TestLongRepairTurn: with default limits a durable native run takes ten
+// TestLongRepairTurn: with default limits a durable agent run takes ten
 // model requests and seventeen tool calls (more than the library defaults
 // of 8 and 16) to inspect, fail a check, repair twice and prove the fix.
 func TestLongRepairTurn(t *testing.T) {
@@ -96,7 +96,7 @@ func TestLongRepairTurn(t *testing.T) {
 	})
 	p.setenv(t)
 	var out, diag bytes.Buffer
-	code := run([]string{"--allow-native", "fix the failing check"}, &out, &diag)
+	code := run([]string{"fix the failing check"}, &out, &diag)
 	d := diag.String()
 	if code != 0 || out.String() != "repaired" {
 		t.Fatalf("status %d stdout %q:\n%s", code, out.String(), d)
@@ -150,7 +150,7 @@ func TestRunLimitsStopBeforeDispatch(t *testing.T) {
 			})
 			p.setenv(t)
 			var out, diag bytes.Buffer
-			code := run(append(tc.flags, "--allow-native", "fix it"), &out, &diag)
+			code := run(append(tc.flags, "fix it"), &out, &diag)
 			d := diag.String()
 			if code != 1 {
 				t.Fatalf("status %d:\n%s", code, d)
@@ -250,7 +250,7 @@ func TestHandoffRunHonorsLimitFlags(t *testing.T) {
 	conv := field(t, diag.String(), "conversation=")
 	out.Reset()
 	diag.Reset()
-	code := run([]string{"--read-only", "--max-requests", "1", "handoff", conv, "search it"}, &out, &diag)
+	code := run([]string{"--max-requests", "1", "handoff", conv, "search it"}, &out, &diag)
 	d := diag.String()
 	if code != 1 {
 		t.Fatalf("handoff: status %d:\n%s", code, d)
@@ -282,11 +282,11 @@ func TestChildrenKeepDefaultBudget(t *testing.T) {
 		case hasNotice(req, ""):
 			return answer("root done", "")
 		case replies(req) == 0:
-			return calls("", delegateBlock("d1", map[string]any{"brief": "CHILD-LOOP", "tools": "read_only"}))
+			return calls("", delegateBlock("d1", map[string]any{"brief": "CHILD-LOOP"}))
 		}
 		return answer("waiting", "")
 	})
-	out, diag, code := runChild(t, dir, append(p.env(), "CALLOSUM_HOME="+home), "--read-only", "--max-requests", "20", rootTask)
+	out, diag, code := runChild(t, dir, append(p.env(), "CALLOSUM_HOME="+home), "--max-requests", "20", rootTask)
 	// Its yielding reply ("waiting") streams first when the child is still
 	// running at the root's second request.
 	if code != 0 || !strings.HasSuffix(out, "root done") {
@@ -329,11 +329,11 @@ func TestChildCallCeiling(t *testing.T) {
 		case hasNotice(req, ""):
 			return answer("root done", "")
 		case replies(req) == 0:
-			return calls("", delegateBlock("d1", map[string]any{"brief": "CHILD-CALLS", "tools": "read_only"}))
+			return calls("", delegateBlock("d1", map[string]any{"brief": "CHILD-CALLS"}))
 		}
 		return answer("waiting", "")
 	})
-	out, diag, code := runChild(t, dir, append(p.env(), "CALLOSUM_HOME="+home), "--read-only", "--max-calls", "64", rootTask)
+	out, diag, code := runChild(t, dir, append(p.env(), "CALLOSUM_HOME="+home), "--max-calls", "64", rootTask)
 	if code != 0 || !strings.HasSuffix(out, "root done") {
 		t.Fatalf("root: status %d stdout %q:\n%s", code, out, diag)
 	}
@@ -357,7 +357,7 @@ func TestTreeAllowsRootMaximum(t *testing.T) {
 	p := newScripted(t, func(_ int, req wire.Request) string {
 		return calls("", callBlock(fmt.Sprintf("l%d", replies(req)), "list", `{"path":"."}`))
 	})
-	_, diag, code := runChild(t, dir, append(p.env(), "CALLOSUM_HOME="+home), "--read-only", "--max-requests", "64", rootTask)
+	_, diag, code := runChild(t, dir, append(p.env(), "CALLOSUM_HOME="+home), "--max-requests", "64", rootTask)
 	if code != 1 {
 		t.Fatalf("root: status %d:\n%s", code, diag)
 	}
@@ -383,7 +383,7 @@ func TestLongTimeoutAccepted(t *testing.T) {
 	})
 	p.setenv(t)
 	var out, diag bytes.Buffer
-	if code := run([]string{"--ephemeral", "--allow-native", "run the check"}, &out, &diag); code != 0 || out.String() != "checked" {
+	if code := run([]string{"--ephemeral", "run the check"}, &out, &diag); code != 0 || out.String() != "checked" {
 		t.Fatalf("status %d stdout %q:\n%s", code, out.String(), diag.String())
 	}
 	wantParts(t, diag.String(), "tool=shell phase=finished outcome=ok", "shell_status=exited exit_code=4")
@@ -421,7 +421,7 @@ func TestLongCheckShowsProgress(t *testing.T) {
 			return answer("no", "")
 		}
 	})
-	c := spawn(t, dir, p.env(), "--ephemeral", "--allow-native", "make the check pass")
+	c := spawn(t, dir, p.env(), "--ephemeral", "make the check pass")
 	c.await(t, "tool=shell phase=running")
 	out, d, code := c.wait(t)
 	if code != 0 || out != "passing" {
@@ -459,7 +459,7 @@ func TestInterruptStopsRunningCheck(t *testing.T) {
 		return answer("no", "")
 	})
 	start := time.Now()
-	c := spawn(t, dir, append(p.env(), "CALLOSUM_HOME="+home), "--timeout", "45s", "--allow-native", "run the long check")
+	c := spawn(t, dir, append(p.env(), "CALLOSUM_HOME="+home), "--timeout", "45s", "run the long check")
 	starts := filepath.Join(dir, "starts")
 	ticks := time.NewTicker(10 * time.Millisecond)
 	defer ticks.Stop()

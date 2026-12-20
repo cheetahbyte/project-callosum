@@ -2,13 +2,13 @@
 
 ## Everyday use
 
-- [Project guidance](0024-project-guidance.md): tool runs send the workspace's root `AGENTS.md` as untrusted guidance.
+- [Project guidance](0024-project-guidance.md): agent runs send the workspace's root `AGENTS.md` as untrusted guidance.
 
 ## M6 proposals
 
 - [Interactive terminal](0020-terminal.md): a conversational client of the headless runtime, in process.
 - [Run budgets and long checks](0026-run-budgets-and-long-checks.md): finish an ordinary repair turn and run a check that takes minutes.
-- [Workspace switch](0033-workspace-switch.md): `/cd PATH` and `/pwd` in the interactive terminal, with grants scoped to the starting workspace.
+- [Workspace switch](0033-workspace-switch.md): `/cd PATH` and `/pwd` in the interactive terminal, with directory identity checks.
 
 ## M3 proposals
 

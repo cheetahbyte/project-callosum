@@ -204,3 +204,29 @@ func deadlineCtx(t *testing.T, d time.Duration) (context.Context, context.Cancel
 	t.Cleanup(cancel)
 	return ctx, cancel
 }
+
+// agentCall returns call for an agent run and nil for a text-only run.
+func agentCall(agent bool, call toolHandler) toolHandler {
+	if agent {
+		return call
+	}
+	return nil
+}
+
+// kindName names a run kind for subtests.
+func kindName(agent bool) string {
+	if agent {
+		return "agent"
+	}
+	return "text-only"
+}
+
+// wantOutside is the fixed result of a file-tool call whose path is not
+// workspace-relative, written out independently of the implementation.
+const wantOutside = "rejected: file tools take a path relative to the workspace; use shell for anything outside it"
+
+// runAgent is an ephemeral agent run: RunEphemeral with call as its tool
+// handler.
+func runAgent(ctx context.Context, cfg Config, prompt string, obs Observer, call toolHandler) (Result, error) {
+	return RunEphemeral(ctx, cfg, prompt, obs, Tools{Call: call})
+}

@@ -11,7 +11,7 @@ A distinct actor that pursues objectives by choosing and taking actions. It may 
 _Avoid_: Bot, session
 
 **Profile**:
-Reusable preferences and instructions for configuring an **Agent**. Sharing a profile does not confer shared identity, **Memory** or **Authority**.
+Reusable preferences and instructions for configuring an **Agent**. Sharing a profile does not confer shared identity or **Memory**.
 _Avoid_: Agent
 
 **Run**:
@@ -44,22 +44,18 @@ _Avoid_: Schedule, execution
 
 **Initiative**:
 The latitude an **Agent** has to start work without a new instruction.
-_Avoid_: Authority
+_Avoid_: Permission
 
-**Authority**:
-The actions an **Agent** is permitted to take and the resources it may access.
-_Avoid_: Initiative
-
-**Approval**:
-A decision authorizing a specified action on particular resources within a defined scope and duration.
-_Avoid_: Blanket permission
+**Legacy grant**:
+The per-run record of tool access (mode, scope, granter) that runs saved before agents were trusted by default still carry in **Work history**. New runs record none, and nothing enforces it.
+_Avoid_: Authority, permission
 
 **Capability**:
-An action available under particular conditions and permissions.
+An action available on a **Computer**, the **Runtime** or an external service under particular conditions.
 _Avoid_: Tool
 
 **Code Mode**:
-A way for a model to combine permitted operations in a program and return selected results.
+A way for a model to combine available operations in a program and return selected results.
 _Avoid_: Shell access
 
 **Tool**:
@@ -77,7 +73,7 @@ The record of messages exchanged in a **Conversation**.
 _Avoid_: Memory, model context
 
 **Project guidance**:
-Instructions about a **Workspace** read from that workspace, such as its root `AGENTS.md`. It is untrusted advice and never confers **Authority**.
+Instructions about a **Workspace** read from that workspace, such as its root `AGENTS.md`. It is untrusted advice, never a user instruction.
 _Avoid_: Policy, system instructions
 
 **Memory**:

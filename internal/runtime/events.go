@@ -73,7 +73,7 @@ type Event struct {
 	Interrupted bool
 }
 
-// Guidance describes the project guidance of a tool run without its text.
+// Guidance describes the project guidance of an agent run without its text.
 type Guidance struct {
 	Path    string
 	Loaded  bool
@@ -107,7 +107,6 @@ type Operation struct {
 // Child describes a delegated run in a delegation event.
 type Child struct {
 	Depth           int
-	Grant           string
 	AllowDelegation bool
 	Outcome         string
 	Requests        int

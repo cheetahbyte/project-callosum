@@ -13,9 +13,9 @@ import (
 	"github.com/cheetahbyte/soma/pkg/wire"
 )
 
-// TestNativeRepair scripts a model that runs a failing check, reads the
+// TestShellRepair scripts a model that runs a failing check, reads the
 // fixture, edits it with the returned revision and reruns the check as proof.
-func TestNativeRepair(t *testing.T) {
+func TestShellRepair(t *testing.T) {
 	t.Chdir(t.TempDir())
 	if err := os.WriteFile("answer", []byte("broken\n"), 0600); err != nil {
 		t.Fatal(err)
@@ -84,7 +84,7 @@ func TestNativeRepair(t *testing.T) {
 	t.Setenv("SOMA_MODEL", "fixture-model")
 	t.Setenv("SOMA_UPSTREAM", "fixture")
 	var out, diag bytes.Buffer
-	status := run([]string{"--ephemeral", "--allow-native", "--timeout", "5s", "fix the failing check"}, &out, &diag)
+	status := run([]string{"--ephemeral", "--timeout", "5s", "fix the failing check"}, &out, &diag)
 	got, err := os.ReadFile("answer")
 	if err != nil || string(got) != "fixed\n" {
 		t.Errorf("file=%q err=%v", got, err)

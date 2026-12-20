@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -196,11 +198,12 @@ func delegRecord(t *testing.T, rt *runtime.Runtime, runID string) runtime.RunRec
 	return rec
 }
 
-// TestDelegatedChildResultReachesParent: a root with a write grant
-// delegates a read-only brief. The child runs with only the brief and the
-// read-only tools, settles, and its result reaches the root once, in a
-// later request; the root then completes. The child's record names its
-// parent and holds read-only access.
+// TestDelegatedChildResultReachesParent: a root delegates a brief. The
+// child runs with only the brief as a full agent with the workspace tools,
+// but no delegation since the root did not allow it; it settles, and its
+// result reaches the root once, in a later request; the root then
+// completes. The child's record names its parent and reports an agent run
+// without a grant.
 func TestDelegatedChildResultReachesParent(t *testing.T) {
 	rt, _, _ := host(t, runtime.Seams{})
 	brief := "CHECK-A list the workspace"
@@ -213,14 +216,14 @@ func TestDelegatedChildResultReachesParent(t *testing.T) {
 		case delegHasNotice(req, ""):
 			return answer("root done")
 		case delegReplies(req) == 0:
-			return calls(delegBlock("d1", map[string]any{"brief": brief, "tools": "read_only"}))
+			return calls(delegBlock("d1", map[string]any{"brief": brief}))
 		}
 		g.open()
 		return answer("waiting")
 	})
 	t.Cleanup(g.open)
 	var seen events
-	res, err := rt.Run(deadline(t), runtime.Request{Prompt: delegRootTask, Model: gateway.model(), Access: inference.AccessWrite}, seen.observe)
+	res, err := rt.Run(deadline(t), runtime.Request{Prompt: delegRootTask, Model: gateway.model()}, seen.observe)
 	if err != nil || res.Outcome != inference.OutcomeCompleted || !strings.HasSuffix(res.Text, "root done") {
 		t.Fatalf("run: %+v, %v", res, err)
 	}
@@ -228,7 +231,7 @@ func TestDelegatedChildResultReachesParent(t *testing.T) {
 
 	accepted := delegOnly(t, &seen, runtime.EventChildAccepted)
 	childRun := accepted.RunID
-	if accepted.ParentRunID != rootRun || accepted.Child.Depth != 1 || accepted.Child.Grant != "read_only" || accepted.Child.AllowDelegation {
+	if accepted.ParentRunID != rootRun || accepted.Child.Depth != 1 || accepted.Child.AllowDelegation {
 		t.Errorf("child accepted: parent %s, %+v", accepted.ParentRunID, *accepted.Child)
 	}
 	settled := delegOnly(t, &seen, runtime.EventChildSettled)
@@ -260,8 +263,11 @@ func TestDelegatedChildResultReachesParent(t *testing.T) {
 	if len(child.Messages) != 1 || child.Messages[0].Text() != brief {
 		t.Errorf("the child was sent more than its brief: %d messages", len(child.Messages))
 	}
-	if names := delegToolNames(child); !slices.Equal(names, []string{"list", "read", "find", "grep"}) {
-		t.Errorf("child offered %v", names)
+	if names := delegToolNames(child); !slices.Equal(names, agentTools) {
+		t.Errorf("child offered %v, want %v", names, agentTools)
+	}
+	if got := seen.of(runtime.EventGuidance); len(got) != 1 || got[0].RunID != "" {
+		t.Errorf("guidance events = %+v, want only the root's", got)
 	}
 	if m := delegToolResult(t, roots[1], "d1"); m.IsError || !strings.Contains(m.Text(), childRun) {
 		t.Errorf("delegate result: error %v %q", m.IsError, m.Text())
@@ -279,85 +285,243 @@ func TestDelegatedChildResultReachesParent(t *testing.T) {
 	if childRec.DelegatedBy != rootRun || childRec.Depth != 1 || childRec.Initiator != string(runtime.InitiatorDelegation) || childRec.Outcome != "completed" {
 		t.Errorf("child record: delegated by %q depth %d initiator %q outcome %q", childRec.DelegatedBy, childRec.Depth, childRec.Initiator, childRec.Outcome)
 	}
-	if childRec.Grant.Mode != "read_only" || childRec.Grant.Via != "delegation" {
-		t.Errorf("child grant %+v", childRec.Grant)
+	if !childRec.Tools || childRec.LegacyGrant != nil {
+		t.Errorf("child record: tools %v legacy grant %+v", childRec.Tools, childRec.LegacyGrant)
 	}
 	rootRec := delegRecord(t, rt, rootRun)
 	if rootRec.Outcome != "completed" || len(rootRec.Children) != 1 {
 		t.Fatalf("root record: outcome %q children %+v", rootRec.Outcome, rootRec.Children)
 	}
-	if link := rootRec.Children[0]; link.RunID != childRun || link.Outcome != "completed" || link.Notice != "delivered" || link.Mode != "read_only" || link.CallID != "d1" {
+	if link := rootRec.Children[0]; link.RunID != childRun || link.Outcome != "completed" || link.Notice != "delivered" || link.LegacyMode != "" || link.CallID != "d1" {
 		t.Errorf("child link %+v", link)
 	}
 }
 
-// TestDelegationRefusedStartsNoChild: asking for a child with more than
-// read-only tools, and asking a child that holds no tools for a read-only
-// grandchild, are both refused. No run starts for either, the model is
-// told so, and every run still ends normally.
-func TestDelegationRefusedStartsNoChild(t *testing.T) {
+// TestChildDelegatesOnlyWhenAllowed: a child the root did not allow to
+// delegate is not offered delegate, and its call is rejected as a tool it
+// was not offered. A child allowed to delegate is offered it; it may not
+// allow its grandchild to delegate, and a grandchild admitted without that
+// is a full agent that is not offered delegate. Every run ends normally.
+func TestChildDelegatesOnlyWhenAllowed(t *testing.T) {
 	rt, _, _ := host(t, runtime.Seams{})
 	gateway := newScripted(t, func(_ int, req wire.Request) string {
 		switch {
-		case delegFrom(req, "CHILD-W"), delegFrom(req, "GRAND-RO"):
+		case delegFrom(req, "GRAND-DEEP"), delegFrom(req, "GRAND-OFF"):
 			return answer("must not run")
+		case delegFrom(req, "GRAND-OK"):
+			return answer("grand done")
 		case delegFrom(req, "CHILD-N"):
 			if delegReplies(req) == 0 {
-				return calls(delegBlock("n1", map[string]any{"brief": "GRAND-RO", "tools": "read_only"}))
+				return calls(delegBlock("n1", map[string]any{"brief": "GRAND-OFF"}))
 			}
 			return answer("none done")
+		case delegFrom(req, "CHILD-Y"):
+			switch {
+			case delegReplies(req) == 0:
+				return calls(
+					delegBlock("y1", map[string]any{"brief": "GRAND-DEEP", "allow_delegation": true}),
+					delegBlock("y2", map[string]any{"brief": "GRAND-OK"}))
+			case delegHasNotice(req, ""):
+				return answer("yes done")
+			}
+			return answer("child waiting")
 		case delegReplies(req) == 0:
 			return calls(
-				delegBlock("d1", map[string]any{"brief": "CHILD-W", "tools": "allow_write"}),
-				delegBlock("d2", map[string]any{"brief": "CHILD-N", "tools": "none", "allow_delegation": true}))
+				delegBlock("d1", map[string]any{"brief": "CHILD-N"}),
+				delegBlock("d2", map[string]any{"brief": "CHILD-Y", "allow_delegation": true}))
 		case delegHasNotice(req, ""):
 			return answer("root done")
 		}
 		return answer("waiting")
 	})
 	var seen events
-	res, err := rt.Run(deadline(t), runtime.Request{Prompt: delegRootTask, Model: gateway.model(), Access: inference.AccessReadOnly}, seen.observe)
-	if err != nil || res.Outcome != inference.OutcomeCompleted || !strings.HasSuffix(res.Text, "root done") {
+	res, err := rt.Run(deadline(t), runtime.Request{Prompt: delegRootTask, Model: gateway.model()}, seen.observe)
+	if err != nil || res.Outcome != inference.OutcomeCompleted {
 		t.Fatalf("run: %+v, %v", res, err)
 	}
-	rootRun := seen.accepted(t).RunID
-
-	roots := delegRequests(gateway, delegRootTask)
-	if len(roots) < 2 {
-		t.Fatalf("%d root requests", len(roots))
-	}
-	if m := delegToolResult(t, roots[1], "d1"); !m.IsError || !strings.Contains(m.Text(), `"tools" must be one of "none", "read_only"`) {
-		t.Errorf("allow_write child: error %v %q", m.IsError, m.Text())
-	}
-	nones := delegRequests(gateway, "CHILD-N")
-	if len(nones) != 2 {
-		t.Fatalf("%d requests of the no-tools child, want 2", len(nones))
-	}
-	if m := delegToolResult(t, nones[1], "n1"); !m.IsError || !strings.HasPrefix(m.Text(), "delegation refused: ") ||
-		!strings.Contains(m.Text(), "requested tools exceed the delegable authority") {
-		t.Errorf("read-only grandchild: error %v %q", m.IsError, m.Text())
-	}
-	for _, marker := range []string{"CHILD-W", "GRAND-RO"} {
+	for _, marker := range []string{"GRAND-DEEP", "GRAND-OFF"} {
 		if n := len(delegRequests(gateway, marker)); n != 0 {
 			t.Errorf("refused %s sent %d requests", marker, n)
 		}
 	}
+	nones := delegRequests(gateway, "CHILD-N")
+	if len(nones) != 2 {
+		t.Fatalf("%d requests of the child without delegation, want 2", len(nones))
+	}
+	if names := delegToolNames(nones[0]); !slices.Equal(names, agentTools) {
+		t.Errorf("child without delegation offered %v", names)
+	}
+	if m := delegToolResult(t, nones[1], "n1"); !m.IsError || strings.HasPrefix(m.Text(), "delegation refused") {
+		t.Errorf("delegate call of a child without delegation: error %v %q, want it rejected as not offered", m.IsError, m.Text())
+	}
+	yes := delegRequests(gateway, "CHILD-Y")
+	if len(yes) < 2 {
+		t.Fatalf("%d requests of the child with delegation", len(yes))
+	}
+	if names := delegToolNames(yes[0]); !slices.Equal(names, rootTools) {
+		t.Errorf("child with delegation offered %v", names)
+	}
+	if m := delegToolResult(t, yes[1], "y1"); !m.IsError || !strings.HasPrefix(m.Text(), "delegation refused: ") ||
+		!strings.Contains(m.Text(), "a grandchild cannot be allowed to delegate") {
+		t.Errorf("grandchild allowed to delegate: error %v %q", m.IsError, m.Text())
+	}
+	grand := delegRequests(gateway, "GRAND-OK")
+	if len(grand) != 1 || !slices.Equal(delegToolNames(grand[0]), agentTools) {
+		t.Fatalf("grandchild requests %d, want 1 offering %v", len(grand), agentTools)
+	}
 
-	accepted := delegOnly(t, &seen, runtime.EventChildAccepted)
-	noneRun := accepted.RunID
-	if accepted.ParentRunID != rootRun || accepted.Child.Grant != "none" || !accepted.Child.AllowDelegation {
-		t.Errorf("accepted child: parent %s %+v", accepted.ParentRunID, *accepted.Child)
+	byDepth := map[int]int{}
+	for _, e := range seen.of(runtime.EventChildAccepted) {
+		byDepth[e.Child.Depth]++
+		rec := delegRecord(t, rt, e.RunID)
+		if !rec.Tools || rec.LegacyGrant != nil || rec.Outcome != "completed" {
+			t.Errorf("child %s record: tools %v legacy grant %+v outcome %q", e.RunID, rec.Tools, rec.LegacyGrant, rec.Outcome)
+		}
 	}
-	if settled := delegOnly(t, &seen, runtime.EventChildSettled); settled.RunID != noneRun || settled.Child.Outcome != "completed" {
-		t.Errorf("settled %s %+v", settled.RunID, *settled.Child)
+	if byDepth[1] != 2 || byDepth[2] != 1 || len(byDepth) != 2 {
+		t.Errorf("children by depth = %v, want two children and one grandchild", byDepth)
 	}
-	rootRec := delegRecord(t, rt, rootRun)
-	if rootRec.Outcome != "completed" || len(rootRec.Children) != 1 || rootRec.Children[0].RunID != noneRun {
-		t.Errorf("root record: outcome %q children %+v", rootRec.Outcome, rootRec.Children)
+}
+
+// TestChildWritesThroughTheSharedWorkspace: a child edits, with the
+// revision the root's write returned, the file the root wrote: both runs
+// use the root's open workspace. The edit takes effect and is recorded
+// under the child, and the workspace is free for the next agent run once
+// the tree settled.
+func TestChildWritesThroughTheSharedWorkspace(t *testing.T) {
+	rt, workspace, _ := host(t, runtime.Seams{})
+	var mu sync.Mutex
+	var revision string
+	gateway := newScripted(t, func(_ int, req wire.Request) string {
+		switch {
+		case delegFrom(req, "CHILD-E"):
+			if delegReplies(req) == 0 {
+				mu.Lock()
+				rev := revision
+				mu.Unlock()
+				args, err := json.Marshal(map[string]string{"path": "shared.txt", "old": "root", "new": "child", "revision": rev})
+				if err != nil {
+					t.Error(err)
+				}
+				return calls(callBlock("e1", "edit", string(args)))
+			}
+			return answer("edited")
+		case delegFrom(req, "NEXT-RUN"):
+			return answer("next done")
+		case delegReplies(req) == 0:
+			return calls(callBlock("w1", "write", `{"path":"shared.txt","content":"written by root\n"}`))
+		case delegReplies(req) == 1:
+			var out struct {
+				Revision string `json:"revision"`
+			}
+			if err := json.Unmarshal([]byte(lastText(req)), &out); err != nil || out.Revision == "" {
+				t.Errorf("write result %q: %v", lastText(req), err)
+			}
+			mu.Lock()
+			revision = out.Revision
+			mu.Unlock()
+			return calls(delegBlock("d1", map[string]any{"brief": "CHILD-E edit shared.txt"}))
+		case delegHasNotice(req, ""):
+			return answer("root done")
+		}
+		return answer("waiting")
+	})
+	var seen events
+	res, err := rt.Run(deadline(t), runtime.Request{Prompt: delegRootTask, Model: gateway.model()}, seen.observe)
+	if err != nil || res.Outcome != inference.OutcomeCompleted {
+		t.Fatalf("run: %+v, %v", res, err)
 	}
-	noneRec := delegRecord(t, rt, noneRun)
-	if noneRec.Outcome != "completed" || len(noneRec.Children) != 0 || noneRec.Grant.Mode != "none" {
-		t.Errorf("no-tools child record: outcome %q children %+v grant %+v", noneRec.Outcome, noneRec.Children, noneRec.Grant)
+	childRun := delegOnly(t, &seen, runtime.EventChildAccepted).RunID
+	if got, readErr := fs.ReadFile(os.DirFS(workspace), "shared.txt"); readErr != nil || string(got) != "written by child\n" {
+		t.Errorf("shared.txt = %q, %v", got, readErr)
+	}
+	children := delegRequests(gateway, "CHILD-E")
+	if len(children) != 2 {
+		t.Fatalf("%d child requests, want 2", len(children))
+	}
+	if m := delegToolResult(t, children[1], "e1"); m.IsError {
+		t.Errorf("child edit failed: %q", m.Text())
+	}
+	if ops := operations(delegRecord(t, rt, childRun)); !slices.Equal(ops, []string{"edit:allowed:ok:confirmed"}) {
+		t.Errorf("child operations = %v", ops)
+	}
+	changes, err := rt.Changes(t.Context(), "shared.txt")
+	if err != nil || len(changes) != 2 || changes[0].RunID != res.RunID || !changes[0].Created || changes[1].RunID != childRun || changes[1].Created {
+		t.Errorf("changes = %+v, %v; want the root's create, then the child's replacement", changes, err)
+	}
+	if next, err := rt.Run(deadline(t), runtime.Request{Prompt: "NEXT-RUN", Model: gateway.model()}, nil); err != nil || next.Outcome != inference.OutcomeCompleted {
+		t.Errorf("next agent run after the tree settled: %+v, %v", next, err)
+	}
+}
+
+// TestDelegationTreeLimitsRefuse: with as many children working as the
+// tree allows, one more delegate call is refused, starts no run, and the
+// model is told so; the tree then settles normally.
+func TestDelegationTreeLimitsRefuse(t *testing.T) {
+	rt, _, _ := host(t, runtime.Seams{})
+	g := newDelegGate()
+	gateway := newScripted(t, func(_ int, req wire.Request) string {
+		switch {
+		case delegFrom(req, "CHILD-"):
+			g.hold()
+			return answer("child done")
+		case delegReplies(req) == 0:
+			return calls(
+				delegBlock("d1", map[string]any{"brief": "CHILD-1"}),
+				delegBlock("d2", map[string]any{"brief": "CHILD-2"}),
+				delegBlock("d3", map[string]any{"brief": "CHILD-3"}),
+				delegBlock("d4", map[string]any{"brief": "CHILD-4"}))
+		case delegReplies(req) == 1:
+			return calls(delegBlock("d5", map[string]any{"brief": "CHILD-5"}))
+		case delegHasNotice(req, ""):
+			return answer("root done")
+		}
+		g.open()
+		return answer("waiting")
+	})
+	t.Cleanup(g.open)
+	var seen events
+	res, err := rt.Run(deadline(t), runtime.Request{Prompt: delegRootTask, Model: gateway.model()}, seen.observe)
+	if err != nil || res.Outcome != inference.OutcomeCompleted {
+		t.Fatalf("run: %+v, %v", res, err)
+	}
+	if n := len(seen.of(runtime.EventChildAccepted)); n != 4 {
+		t.Errorf("%d children accepted, want 4", n)
+	}
+	if n := len(delegRequests(gateway, "CHILD-5")); n != 0 {
+		t.Errorf("the refused child sent %d requests", n)
+	}
+	roots := delegRequests(gateway, delegRootTask)
+	if len(roots) < 3 {
+		t.Fatalf("%d root requests", len(roots))
+	}
+	if m := delegToolResult(t, roots[2], "d5"); !m.IsError || !strings.HasPrefix(m.Text(), "delegation refused: ") || !strings.Contains(m.Text(), "the delegation tree limit is reached") {
+		t.Errorf("fifth delegate call: error %v %q", m.IsError, m.Text())
+	}
+}
+
+// TestDelegationTreeSharesTheRequestLimit: the tree's shared request limit
+// counts the root's requests, so neither a child nor the root sends a
+// request past it; both fail without sending.
+func TestDelegationTreeSharesTheRequestLimit(t *testing.T) {
+	rt, _, _ := host(t, runtime.Seams{TreeRequests: 1})
+	gateway := newScripted(t, func(_ int, req wire.Request) string {
+		if delegFrom(req, delegRootTask) && delegReplies(req) == 0 {
+			return calls(delegBlock("d1", map[string]any{"brief": "CHILD-L"}))
+		}
+		return answer("over the limit")
+	})
+	var seen events
+	res, err := rt.Run(deadline(t), runtime.Request{Prompt: delegRootTask, Model: gateway.model()}, seen.observe)
+	if err != nil || res.Outcome != inference.OutcomeFailed || res.Failure == nil || res.Failure.Category != inference.FailLimit {
+		t.Fatalf("run: %+v (failure %v), %v; want a limit failure", res, res.Failure, err)
+	}
+	if n := len(gateway.requests()); n != 1 {
+		t.Errorf("requests = %d, want only the root's first", n)
+	}
+	settled := delegOnly(t, &seen, runtime.EventChildSettled)
+	if settled.Child.Requests != 0 || settled.Child.Outcome == "completed" {
+		t.Errorf("child settled %+v, want it ended without a request", *settled.Child)
 	}
 }
 
@@ -386,7 +550,7 @@ func TestCancelStopsChildSubtree(t *testing.T) {
 	ctx, cancel := context.WithCancel(deadline(t))
 	defer cancel()
 	var seen events
-	done := delegStart(ctx, rt, runtime.Request{Prompt: delegRootTask, Model: gateway.model(), Access: inference.AccessReadOnly}, seen.observe)
+	done := delegStart(ctx, rt, runtime.Request{Prompt: delegRootTask, Model: gateway.model()}, seen.observe)
 	delegAwait(t, g.arrived, "the child's request")
 	delegAwait(t, rootFinal.ch, "the root's final reply")
 	cancel()
@@ -430,13 +594,19 @@ func TestCancelStopsChildSubtree(t *testing.T) {
 
 // delegForced is a root that delegates a held child with CHECK-D and
 // completes with its second request, the last its budget of two allows.
+// Once released, the child writes late.txt, then answers.
 func delegForced(t *testing.T, g *delegGate) *scripted {
 	t.Helper()
 	gateway := newScripted(t, func(_ int, req wire.Request) string {
 		switch {
 		case delegFrom(req, "CHECK-D"):
-			g.hold()
+			if delegReplies(req) == 0 {
+				g.hold()
+				return calls(callBlock("w1", "write", `{"path":"late.txt","content":"after the root\n"}`))
+			}
 			return answer("child answer")
+		case delegFrom(req, "NEXT-RUN"):
+			return answer("next done")
 		case delegReplies(req) == 0:
 			return calls(delegBlock("d1", map[string]any{"brief": "CHECK-D"}))
 		}
@@ -450,7 +620,7 @@ func delegForced(t *testing.T, g *delegGate) *scripted {
 func delegForcedRequest(gateway *scripted) runtime.Request {
 	model := gateway.model()
 	model.Budget.MaxRequests = 2
-	return runtime.Request{Prompt: delegRootTask, Model: model, Access: inference.AccessReadOnly}
+	return runtime.Request{Prompt: delegRootTask, Model: model}
 }
 
 // delegObserver collects events and fires on the first event of kind.
@@ -465,9 +635,10 @@ func delegObserver(seen *events, kind runtime.EventKind, on *delegSignal) func(r
 
 // TestCompletedRootDrainsChild: a root that completes while its child
 // works reports its final result in EventDraining, then waits for the
-// child; Run returns that result after EventDrained.
+// child, which still works in the shared workspace; Run returns that result
+// after EventDrained, and only then is the workspace free.
 func TestCompletedRootDrainsChild(t *testing.T) {
-	rt, _, _ := host(t, runtime.Seams{})
+	rt, workspace, _ := host(t, runtime.Seams{})
 	g := newDelegGate()
 	gateway := delegForced(t, g)
 	var seen events
@@ -513,6 +684,15 @@ func TestCompletedRootDrainsChild(t *testing.T) {
 	}
 	if link := rootRec.Children[0]; link.RunID != childRun || link.Outcome != "completed" || link.Notice != "undelivered" {
 		t.Errorf("child link %+v", link)
+	}
+	if got, err := fs.ReadFile(os.DirFS(workspace), "late.txt"); err != nil || string(got) != "after the root\n" {
+		t.Errorf("late.txt = %q, %v; want the child's write after the root completed", got, err)
+	}
+	if ops := operations(delegRecord(t, rt, childRun)); !slices.Equal(ops, []string{"write:allowed:ok:confirmed"}) {
+		t.Errorf("child operations = %v", ops)
+	}
+	if next, err := rt.Run(deadline(t), runtime.Request{Prompt: "NEXT-RUN", Model: gateway.model()}, nil); err != nil || next.Outcome != inference.OutcomeCompleted {
+		t.Errorf("next agent run after the drain: %+v, %v", next, err)
 	}
 }
 
@@ -626,7 +806,7 @@ func TestDelegationAdmissionStoreFailure(t *testing.T) {
 		return answer("ok")
 	})
 	var seen events
-	_, err := rt.Run(deadline(t), runtime.Request{Prompt: delegRootTask, Model: gateway.model(), Access: inference.AccessReadOnly}, seen.observe)
+	_, err := rt.Run(deadline(t), runtime.Request{Prompt: delegRootTask, Model: gateway.model()}, seen.observe)
 	if !errors.Is(err, runtime.ErrStoreFailed) {
 		t.Fatalf("run error %v, want %v", err, runtime.ErrStoreFailed)
 	}

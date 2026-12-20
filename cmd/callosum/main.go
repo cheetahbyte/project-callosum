@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"os/signal"
-	"os/user"
 	"strings"
 	"time"
 
@@ -26,24 +25,25 @@ const usage = `Usage: callosum [--interactive] [LIMIT FLAGS] [--timeout 30m] [--
        callosum [--max-context-bytes N] resume --context ID
        callosum history RUN_ID
        callosum history --path PATH
-       callosum --ephemeral [TOOL FLAG] [LIMIT FLAGS] [--timeout 30m] [--] "prompt"
+       callosum --ephemeral [LIMIT FLAGS] [--timeout 30m] [--] "prompt"
 
-Work flags: [TOOL FLAG] [LIMIT FLAGS] [--retain-context] [--request-id ID]
+Work flags: [LIMIT FLAGS] [--retain-context] [--request-id ID]
             [--max-context-bytes N] [--timeout 30m]
-Tool flags: --read-only | --allow-write | --allow-native
 Limit flags: [--max-requests N] [--max-calls N]
 
-By default no tools are available. Workspace modes can send file names
-and contents to the model. Use --read-only to list, read and search the
-current directory or --allow-write to also create and edit files. Edits persist after exit.
---allow-native additionally grants unrestricted shell execution as your OS
-user, including outside this directory. Command output may reach the model.
-A tool flag grants access for that run only; resume never restores an
-earlier grant. A tool run also sends AGENTS.md from this directory (not
-its parents), up to 32768 bytes of UTF-8 text, as untrusted project
-guidance that grants nothing; stderr reports project_guidance=loaded with
-its size and digest, or skipped with a reason. It counts toward
---max-context-bytes and is never saved. Runs without tools read nothing.
+A prompt, resume ID "follow-up", handoff and an --ephemeral prompt each
+start an agent run in the current directory with list, read, find, grep,
+write, edit and shell. No flag enables this and no prompt approves it.
+shell runs commands as your OS user, including outside this directory; it
+is not a sandbox. File names, contents and command output may reach the
+model. Edits and command effects persist after exit. The operating system
+and connected services enforce access. Only one agent run at a time works
+in a directory; a second is refused before anything is sent. An agent run
+also sends AGENTS.md from this directory (not its parents), up to 32768
+bytes of UTF-8 text, as untrusted project guidance: advice, never a user
+instruction. stderr reports project_guidance=loaded with its size and
+digest, or skipped with a reason. It counts toward --max-context-bytes and
+is never saved.
 
 Without a prompt, on a terminal or with --interactive, callosum starts an
 interactive session in this workspace: each line is a prompt, the first
@@ -51,15 +51,14 @@ starts a conversation and later ones continue it. It takes only limit
 flags and --timeout, which bound each ordinary turn as they bound a
 prompt; --resume ID, which shows a saved conversation and continues it;
 and --interactive, which also reads prompts one per line from a pipe.
-It takes no tool flag and sets no permissions of its own, so for now its
-turns run without tools, as a prompt without a tool flag does. Every
+Ordinary turns include file editing and native shell execution. Every
 turn is a saved run, performed in this process. While work is active,
 Enter asks a separate contextual question without tools or limit flags;
 /steer changes the work and never changes its limits.
 Type /help for commands.
 
 Ordinary prompts save local history: the conversation text and a work
-history of model requests, tool operations, authority decisions, changed
+history of model requests, tool operations and their decisions, changed
 paths and file digests, but no tool arguments, file contents, commands or
 output. --retain-context also stores the run's replies, tool arguments and
 tool results in the transcript so a later resume can send them again; the
@@ -82,15 +81,15 @@ results or file contents, even of runs that retained them. It is checked
 against --max-context-bytes and refused, never cut, if it does not fit.
 Conversation ID is not changed and can still be continued. A handoff is
 refused while that conversation is working or its delegated runs have not
-settled. The new run has only the tool flag given to handoff.
+settled.
 
 --max-requests (1 to 64, default 32) and --max-calls (1 to 256, default
-64) bound requests and calls in the tool-enabled run you start. A run
-that needs more fails. Delegated children keep 8 and 16. --timeout
-(default 30m) bounds the whole run and its children. shell runs in the
-foreground: timeout_seconds may be up to 1800 but never outlasts
---timeout, and a running command shows a status line on stderr every 30s.
-Interrupting stops the command but does not undo its effects.
+64) bound requests and calls in the agent run you start. A run that needs
+more fails. Delegated children keep 8 and 16. --timeout (default 30m)
+bounds the whole run and its children. shell runs in the foreground:
+timeout_seconds may be up to 1800 but never outlasts --timeout, and a
+running command shows a status line on stderr every 30s. Interrupting
+stops the command but does not undo its effects.
 
 A durable prompt first reports earlier runs that were interrupted or
 stopped. Recovery never runs, retries or resumes anything: an operation
@@ -98,24 +97,27 @@ whose effect is unknown may have taken effect and is never retried.
 resume lists conversations or shows one; history shows a saved run, or the
 runs that changed a file in this directory. Neither contacts the model.
 ask answers a question during a live run from this workspace, as a
-separate run of the same agent with only the question as context and no
-tools; the live run neither waits nor sees it.
+separate text-only run without tools, with only the question as context;
+the live run neither waits nor sees it.
 resume ID "message" while the conversation's latest run is still working
-sends a follow-up instead: a separate run of the same agent, without tools
-or tool and retention flags, answered from a snapshot of that work (its
-objective, steering and progress, but no tool arguments, results, file
-contents or replies). The working run neither waits nor sees it.
+sends a follow-up instead: a separate text-only run without tools, which
+takes no limit or retention flags, answered from a snapshot of that work
+(its objective, steering and progress, but no tool arguments, results,
+file contents or replies). The working run neither waits nor sees it.
+ask and follow-ups work while that run uses this directory.
 steer changes a live run from this workspace instead: it records the
 message, at most 16384 bytes, and the run delivers it before its next model
 request. A tool call or final reply based on the old objective then does
-not start or complete. Steering never changes the run's tools or grant.
+not start or complete. Steering never changes the run's tools.
 steer contacts no model and needs no Soma settings.
-A durable run with a tool flag may hand a brief to a separate child run
-by itself; no flag or prompt enables or approves this. A child receives
-only the brief, at most read-only access and never more than its parent.
-Its result arrives in the parent automatically; there is nothing to wait
-for or poll. If the parent finishes first, the process stays until the
-children end or the original --timeout; interrupting stops them.
+A durable agent run may hand a brief to a separate child run by itself; no
+flag or prompt enables or approves this. A child is a full agent with the
+same tools in the same directory and receives only the brief. It may
+delegate one more level only if its parent set allow_delegation; a
+grandchild never can. Its result arrives in the parent automatically;
+there is nothing to wait for or poll. If the parent finishes first, the
+process stays until the children end or the original --timeout;
+interrupting stops them.
 Set SOMA_URL, SOMA_TOKEN, SOMA_UPSTREAM and SOMA_MODEL. Use --timeout with
 a positive duration.`
 
@@ -129,7 +131,6 @@ type command struct {
 	ephemeral  bool
 	timeout    time.Duration
 	budget     inference.Budget // the limit flags given; zero fields keep the runtime's defaults
-	access     inference.Access
 	retain     bool
 	requestID  string // blank unless given: the runtime names the request
 	maxContext int
@@ -141,9 +142,6 @@ func parse(args []string) (c command, help, ok bool) {
 	flags := flag.NewFlagSet("callosum", flag.ContinueOnError)
 	flags.SetOutput(io.Discard) // Parse errors may echo a private argument.
 	ephemeral := flags.Bool("ephemeral", false, "")
-	readOnly := flags.Bool("read-only", false, "")
-	allowWrite := flags.Bool("allow-write", false, "")
-	native := flags.Bool("allow-native", false, "")
 	timeout := flags.Duration("timeout", defaultTimeout, "")
 	maxRequests := flags.Int("max-requests", runtime.DefaultMaxRequests, "")
 	maxCalls := flags.Int("max-calls", runtime.DefaultMaxCalls, "")
@@ -156,16 +154,15 @@ func parse(args []string) (c command, help, ok bool) {
 	}
 	c = command{
 		args: flags.Args(), ephemeral: *ephemeral, timeout: *timeout,
-		access: grantedAccess(*readOnly, *allowWrite, *native), retain: *retain, requestID: *requestID, maxContext: *maxContext,
+		retain: *retain, requestID: *requestID, maxContext: *maxContext,
 	}
 	c.sub = subcommand(flags.Arg(0), *ephemeral, args[0] == "--")
 	// Work flags apply to a new durable run only: a prompt, resume with a
 	// follow-up, or a handoff. Listing, inspection and history take none of
-	// them, and an earlier grant is never restored. The context view takes
-	// only the limit it reports against. A side question takes only a
-	// request ID: it never has tools or earlier context. Steering takes only
-	// a request ID: it runs nothing. Tool and limit flags also apply to an
-	// ephemeral run.
+	// them. The context view takes only the limit it reports against. A
+	// side question takes only a request ID and a timeout: it is text-only
+	// and has no earlier context. Steering takes only a request ID: it runs
+	// nothing. Limit flags also apply to an ephemeral run.
 	contextView := c.sub == "resume" && flags.NArg() == 3 && flags.Arg(1) == "--context"
 	work := !*ephemeral && (c.sub == "" || c.sub == "resume" && flags.NArg() == 3 && !contextView || c.sub == "handoff")
 	set := map[string]bool{}
@@ -177,21 +174,20 @@ func parse(args []string) (c command, help, ok bool) {
 	if set["max-calls"] {
 		c.budget.MaxCalls = *maxCalls
 	}
-	conflict := (*readOnly && *allowWrite) || (*native && (*readOnly || *allowWrite))
 	misused := misusedFlags(c, set, work, contextView)
 	badValue := *timeout <= 0 || *maxContext < 1 || *maxContext > inference.MaxContextBytes || set["request-id"] && !runtime.ValidRequestID(*requestID) ||
 		*maxRequests < 1 || *maxCalls < 1 || !runtime.ValidBudget(inference.Budget{MaxRequests: *maxRequests, MaxCalls: *maxCalls})
-	if err != nil || conflict || misused || badValue || !validArguments(c.args, c.sub) {
+	if err != nil || misused || badValue || !validArguments(c.args, c.sub) {
 		return c, false, false
 	}
 	return c, false, true
 }
 
-// misusedFlags rejects work flags on commands that cannot start the
-// required run; the context view takes only --max-context-bytes. Steering
-// runs nothing, so it also rejects a timeout.
+// misusedFlags rejects work flags on commands that start no agent run; the
+// context view takes only --max-context-bytes. Steering runs nothing, so it
+// also rejects a timeout.
 func misusedFlags(c command, set map[string]bool, work, contextView bool) bool {
-	rootOnly := c.access != inference.AccessNone || c.budget != (inference.Budget{})
+	rootOnly := c.budget != (inference.Budget{})
 	durableOnly := set["retain-context"] || set["max-context-bytes"] && !contextView || set["request-id"] && c.sub != "ask" && c.sub != "steer"
 	return !work && (rootOnly && c.sub != "" || durableOnly) || c.sub == "steer" && set["timeout"]
 }
@@ -237,7 +233,7 @@ func dataDir() string {
 
 // runtimeIn returns the runtime for a data directory and a workspace.
 func runtimeIn(dataDir, workspace string) *runtime.Runtime {
-	return runtime.New(runtime.Options{DataDir: dataDir, Workspace: workspace, Granter: granter(), Seams: seams})
+	return runtime.New(runtime.Options{DataDir: dataDir, Workspace: workspace, Seams: seams})
 }
 
 // modelConfig reads the gateway and model from the Soma settings of the
@@ -254,15 +250,6 @@ func modelConfig() (cfg inference.Config, missing string) {
 	}, ""
 }
 
-// granter names the OS user who grants a run's access, or "" if unknown.
-func granter() string {
-	u, err := user.Current()
-	if err != nil {
-		return ""
-	}
-	return u.Username
-}
-
 func run(args []string, out, errOut io.Writer) int {
 	c, help, ok := parse(args)
 	switch {
@@ -274,7 +261,7 @@ func run(args []string, out, errOut io.Writer) int {
 	}
 	rt := hostRuntime()
 	req := runtime.Request{
-		Prompt: c.args[len(c.args)-1], Access: c.access, Ephemeral: c.ephemeral,
+		Prompt: c.args[len(c.args)-1], Ephemeral: c.ephemeral,
 		Retain: c.retain, RequestID: c.requestID, MaxContextBytes: c.maxContext,
 	}
 	switch {
@@ -313,22 +300,7 @@ func run(args []string, out, errOut io.Writer) int {
 	defer stop()
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
-	if c.access == inference.AccessNative {
-		_, _ = fmt.Fprintln(errOut, "callosum: unrestricted native shell enabled for this run")
-	}
 	return stream(ctx, rt, req, out, errOut)
-}
-
-func grantedAccess(readOnly, allowWrite, native bool) inference.Access {
-	switch {
-	case native:
-		return inference.AccessNative
-	case allowWrite:
-		return inference.AccessWrite
-	case readOnly:
-		return inference.AccessReadOnly
-	}
-	return inference.AccessNone
 }
 
 // stream performs req on rt, writes the root run's text to out and renders

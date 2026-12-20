@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -119,16 +118,8 @@ func steeringCount(t *testing.T, home string) int {
 	return n
 }
 
-func toolNames(req wire.Request) []string {
-	var out []string
-	for _, tool := range req.Tools {
-		out = append(out, tool.Name)
-	}
-	return out
-}
-
 // TestFollowUpDuringLiveWork sends a message to a conversation whose
-// retained, read-only run is blocked in request 2 after reading a secret:
+// retained agent run is blocked in request 2 after reading a secret:
 // it is answered at once as a separate follow-up from a snapshot holding
 // the objective and tool metadata but neither the secret nor the tool
 // arguments, with no tools; the primary then completes without seeing it.
@@ -152,14 +143,15 @@ func TestFollowUpDuringLiveWork(t *testing.T) {
 	})
 	env := append(p.env(), "CALLOSUM_HOME="+home)
 
-	primary := spawn(t, dir, env, "--read-only", "--retain-context", "--request-id", "primary-1", primaryTask)
+	primary := spawn(t, dir, env, "--retain-context", "--request-id", "primary-1", primaryTask)
 	line := primary.await(t, "conversation=")
 	conv, run := field(t, line, "conversation="), field(t, line, "run=")
 	primary.until(t, g.arrived)
 
-	for _, flags := range [][]string{{"--read-only"}, {"--allow-write"}, {"--retain-context"}, {"--max-requests", "10"}, {"--max-calls", "10"}} {
+	for _, flags := range [][]string{{"--retain-context"}, {"--max-requests", "10"}, {"--max-calls", "10"}} {
 		_, diag, code := runChild(t, dir, env, append(flags, "resume", conv, question)...)
-		if code != 1 || !strings.Contains(diag, "nothing was sent") || !strings.Contains(diag, "callosum steer "+run) {
+		if code != 1 || !strings.Contains(diag, "so this message is a follow-up, which is text-only and retains nothing: drop the limit and --retain-context flags") ||
+			!strings.Contains(diag, "nothing was sent") || !strings.Contains(diag, "callosum steer "+run) {
 			t.Errorf("%v while live: status %d:\n%s", flags, code, diag)
 		}
 	}
@@ -191,7 +183,12 @@ func TestFollowUpDuringLiveWork(t *testing.T) {
 	}
 	side := workLines(t, dir, home, followRun)
 	wantParts(t, side[0], "side_of="+run, "side_kind=follow_up", fmt.Sprintf("snapshot_bytes=%d", len(snapshot)))
-	wantParts(t, lineFor(t, side, "grant ", ""), "mode=none")
+	wantParts(t, side[0], "tools=none")
+	for _, l := range side {
+		if strings.Contains(l, "grant") {
+			t.Errorf("follow-up history records a grant: %q", l)
+		}
+	}
 	wantParts(t, workLines(t, dir, home, run)[0], "live=true", "side_kind=none", "snapshot_bytes=none")
 
 	g.open()
@@ -252,7 +249,7 @@ func TestSteeringSupersedesFinalReply(t *testing.T) {
 		return answer("ok", "")
 	})
 	env := append(p.env(), "CALLOSUM_HOME="+home)
-	primary := spawn(t, dir, env, "--read-only", "--retain-context", primaryTask)
+	primary := spawn(t, dir, env, "--retain-context", primaryTask)
 	line := primary.await(t, "conversation=")
 	conv, run := field(t, line, "conversation="), field(t, line, "run=")
 	primary.until(t, g.arrived)
@@ -287,7 +284,7 @@ func TestSteeringSupersedesFinalReply(t *testing.T) {
 	wantMessages(t, lastRequest(t, p).Messages, append(second, "assistant: final", "user: next"))
 }
 
-// TestSteeringStopsStaleToolCall steers a writing run while request 1 is
+// TestSteeringStopsStaleToolCall steers an agent run while request 1 is
 // outstanding: reply 1's calls never start, have no operation and are
 // answered with a fixed result in request 2, which delivers the steering.
 func TestSteeringStopsStaleToolCall(t *testing.T) {
@@ -302,7 +299,7 @@ func TestSteeringStopsStaleToolCall(t *testing.T) {
 		return answer("revised", "")
 	})
 	env := append(p.env(), "CALLOSUM_HOME="+home, "CALLOSUM_TEST_COUNT="+count)
-	primary := spawn(t, dir, env, "--allow-write", primaryTask)
+	primary := spawn(t, dir, env, primaryTask)
 	run := field(t, primary.await(t, "conversation="), "run=")
 	primary.until(t, g.arrived)
 	id, _ := steerOK(t, dir, home, "steer", run, "do not write anything")
@@ -350,7 +347,7 @@ func TestSteeringDuringTool(t *testing.T) {
 		return answer("done", "")
 	})
 	env := append(p.env(), "CALLOSUM_HOME="+home, "CALLOSUM_TEST_GATE=before-effect="+fifo)
-	primary := spawn(t, dir, env, "--read-only", primaryTask)
+	primary := spawn(t, dir, env, primaryTask)
 	run := field(t, primary.await(t, "conversation="), "run=")
 	held := openGate(t, primary, fifo) // the read handler is about to run
 
@@ -428,9 +425,10 @@ func TestSteeringOrderAndDedupe(t *testing.T) {
 	wantParts(t, diag, "steering="+second, "state=delivered request="+req2)
 }
 
-// TestSteeringKeepsAuthority steers a read-only run to write: the write is
-// rejected, the run still offers read-only tools and its grant is unchanged.
-func TestSteeringKeepsAuthority(t *testing.T) {
+// TestSteeringNeverChangesTools steers a run not to write: steering is
+// advice for the model, not a restriction, so every request still offers
+// the full durable toolset and a later write takes effect.
+func TestSteeringNeverChangesTools(t *testing.T) {
 	dir, home := workspace(t)
 	g := newGate()
 	p := gatedScripted(t, g, func(n int, _ wire.Request) string {
@@ -441,29 +439,30 @@ func TestSteeringKeepsAuthority(t *testing.T) {
 		case 1:
 			return calls("", callBlock("w1", "write", `{"path":"out.txt","content":"x"}`))
 		}
-		return answer("could not write", "")
+		return answer("wrote anyway", "")
 	})
 	env := append(p.env(), "CALLOSUM_HOME="+home)
-	primary := spawn(t, dir, env, "--read-only", primaryTask)
+	primary := spawn(t, dir, env, primaryTask)
 	run := field(t, primary.await(t, "conversation="), "run=")
 	primary.until(t, g.arrived)
-	steerOK(t, dir, home, "steer", run, "you may write out.txt now")
+	steerOK(t, dir, home, "steer", run, "only read from now on")
 	g.open()
 	if _, pdiag, code := primary.wait(t); code != 0 {
 		t.Fatalf("primary: status %d:\n%s", code, pdiag)
 	}
-	if _, err := os.Stat("out.txt"); !os.IsNotExist(err) {
-		t.Errorf("out.txt exists: %v", err)
+	if got, err := os.ReadFile("out.txt"); err != nil || string(got) != "x" {
+		t.Errorf("out.txt = %q, %v", got, err)
 	}
-	for _, req := range p.requests() {
-		// Delegation adds no file authority: a child gets at most read-only tools.
-		if names := toolNames(req); !slices.Equal(names, []string{"list", "read", "find", "grep", "delegate", "delegation_result"}) {
-			t.Errorf("offered tools %v", names)
-		}
+	reqs := p.requests()
+	if len(reqs) != 3 {
+		t.Fatalf("requests = %d", len(reqs))
+	}
+	for _, req := range reqs {
+		wantTools(t, req, durableTools...)
 	}
 	lines := workLines(t, dir, home, run)
-	wantParts(t, lineFor(t, lines, "operation ", ""), "tool=unknown", "decision=rejected")
-	wantParts(t, lineFor(t, lines, "grant ", ""), "mode=read_only")
+	wantParts(t, lines[0], "tools=agent")
+	wantParts(t, lineFor(t, lines, "operation ", ""), "tool=write decision=allowed outcome=ok effect=confirmed")
 }
 
 // TestSteeringRefusals refuses unknown, other-workspace, killed, finishing
@@ -474,6 +473,16 @@ func TestSteeringRefusals(t *testing.T) {
 	if err := os.Mkdir(other, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	quick := newScripted(t, func(int, wire.Request) string { return answer("quick", "") })
+	quickEnv := append(quick.env(), "CALLOSUM_HOME="+home)
+	// The killed run ends before the live run starts: one agent run at a
+	// time works in a directory.
+	_, diag, code := runChild(t, dir, append(quickEnv, "CALLOSUM_TEST_BARRIER=after-input"), "killed task")
+	if code != killed {
+		t.Fatalf("killed run: status %d:\n%s", code, diag)
+	}
+	killedRun := field(t, diag, "run=")
+
 	g := newGate()
 	live := gatedScripted(t, g, func(int, wire.Request) string {
 		g.hold()
@@ -483,16 +492,10 @@ func TestSteeringRefusals(t *testing.T) {
 	liveRun := field(t, primary.await(t, "conversation="), "run=")
 	primary.until(t, g.arrived)
 
-	quick := newScripted(t, func(int, wire.Request) string { return answer("quick", "") })
-	quickEnv := append(quick.env(), "CALLOSUM_HOME="+home)
-	_, diag, code := runChild(t, dir, append(quickEnv, "CALLOSUM_TEST_BARRIER=after-input"), "killed task")
-	if code != killed {
-		t.Fatalf("killed run: status %d:\n%s", code, diag)
-	}
-	killedRun := field(t, diag, "run=")
-
+	// The finishing run works in the other directory, where the live run
+	// is from a different workspace.
 	fifo := mkfifo(t)
-	finishing := spawn(t, dir, append(quickEnv, "CALLOSUM_TEST_GATE=after-close="+fifo), "finishing task")
+	finishing := spawn(t, other, append(quickEnv, "CALLOSUM_TEST_GATE=after-close="+fifo), "finishing task")
 	finishingRun := field(t, finishing.await(t, "conversation="), "run=")
 	held := openGate(t, finishing, fifo) // acceptance is closed, the outcome not yet recorded
 
@@ -506,9 +509,9 @@ func TestSteeringRefusals(t *testing.T) {
 		{"unknown run", dir, []string{"steer", "abcdef12", "x"}, 1, "no run with that ID"},
 		{"other workspace", other, []string{"steer", liveRun, "x"}, 1, "different workspace"},
 		{"killed run", dir, []string{"steer", killedRun, "x"}, 1, "not active"},
-		{"finishing run", dir, []string{"steer", finishingRun, "x"}, 1, "the run is finishing"},
+		{"finishing run", other, []string{"steer", finishingRun, "x"}, 1, "the run is finishing"},
 		{"too long", dir, []string{"steer", liveRun, strings.Repeat("x", 16385)}, 1, "at most 16384 bytes"},
-		{"tool flag", dir, []string{"--allow-write", "steer", liveRun, "x"}, 2, "Usage:"},
+		{"limit flag", dir, []string{"--max-requests", "3", "steer", liveRun, "x"}, 2, "Usage:"},
 		{"timeout", dir, []string{"--timeout", "1m", "steer", liveRun, "x"}, 2, "Usage:"},
 		{"retain flag", dir, []string{"--retain-context", "steer", liveRun, "x"}, 2, "Usage:"},
 		{"ephemeral", dir, []string{"--ephemeral", "steer", liveRun, "x"}, 2, "Usage:"},
@@ -530,7 +533,7 @@ func TestSteeringRefusals(t *testing.T) {
 	if _, fdiag, status := finishing.wait(t); status != 0 {
 		t.Fatalf("finishing run: status %d:\n%s", status, fdiag)
 	}
-	diag, code = steerCmd(t, dir, home, "steer", finishingRun, "x")
+	diag, code = steerCmd(t, other, home, "steer", finishingRun, "x")
 	if code != 1 || !strings.Contains(diag, "not active") {
 		t.Errorf("finished run: status %d:\n%s", code, diag)
 	}
@@ -581,10 +584,10 @@ func TestSteeringCancelledStaysUndelivered(t *testing.T) {
 	}
 }
 
-// TestTextOnlyRunCanBeSteered steers a run without tools like any other,
-// and a continuation of the summarized run appends the delivered steering
-// to its prompt.
-func TestTextOnlyRunCanBeSteered(t *testing.T) {
+// TestSummarizedContinuationCarriesSteering steers a run that retains
+// nothing and makes no tool call: a continuation of the summarized run
+// appends the delivered steering to its prompt.
+func TestSummarizedContinuationCarriesSteering(t *testing.T) {
 	dir, home := workspace(t)
 	g := newGate()
 	p := gatedScripted(t, g, func(n int, _ wire.Request) string {
@@ -613,9 +616,6 @@ func TestTextOnlyRunCanBeSteered(t *testing.T) {
 	req2 := secondRequest(t, lines)
 	wantParts(t, pdiag, "steering pending: reply superseded before completion", "steering="+id+" delivered request="+req2, "requests=2")
 	reqs := p.requests()
-	if len(reqs[0].Tools)+len(reqs[1].Tools) != 0 {
-		t.Errorf("a text-only run offered tools")
-	}
 	steer := steeringText(id, "be brief")
 	wantMessages(t, reqs[1].Messages, []string{"user: " + primaryTask, "assistant: draft", "user: " + steer})
 	if _, diag, code = runChild(t, dir, env, "resume", conv, "next"); code != 0 {

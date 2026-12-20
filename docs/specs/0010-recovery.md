@@ -12,7 +12,7 @@ Kill Callosum during a durable terminal execution, then reopen it. Each call sho
   - A call settled with an effect other than unknown is **confirmed**, except as below.
   - An intent without a settlement, or a settled unknown effect, means **unknown** ("may already have happened"). Cancellation while a handler runs leaves an unknown effect for any tool.
   - A call in a committed reply with no intent, or settled as cancelled with no effect, is **not started** (`not_started`).
-  - A denied or rejected call is **refused**.
+  - A rejected call, or a denied call in a run saved before [trusted agents](../adr/0011-trusted-agents.md), is **refused**.
   - An uncommitted or partial reply is **incomplete** and authorized nothing.
   - A non-terminal run is **stopped** if cancellation was accepted and **interrupted** otherwise. These are distinct from failed.
   - A missing measurement stays unknown, not zero.

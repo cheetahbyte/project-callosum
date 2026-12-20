@@ -40,7 +40,7 @@ const (
 var shellEnvKeys = []string{"HOME", "USER", "LOGNAME", "TMPDIR", "LANG"}
 
 // OpenNative opens the directory at path like OpenWritable and also offers
-// shell: unrestricted native execution as the OS user. This is not a sandbox;
+// shell, which runs commands as the OS user. This is not a sandbox;
 // commands can reach anything the user can, regardless of the Workspace.
 func OpenNative(path string) (*Workspace, error) {
 	abs, err := filepath.Abs(path)
@@ -122,7 +122,7 @@ func runShell(ctx context.Context, command, dir string, timeout time.Duration) s
 	tctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var stdout, stderr capture
-	// Running the model's command is the purpose of the native shell grant.
+	// Running the model's command is the purpose of the shell tool.
 	cmd := exec.CommandContext(tctx, shellPath, "-c", command) //nolint:gosec // G204: intentional unrestricted execution, see OpenNative
 	cmd.Dir = dir
 	cmd.Env = shellEnv()

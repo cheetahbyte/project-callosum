@@ -49,7 +49,7 @@ func handoffHeader(conv string, turns, omitted int) string {
 	return fmt.Sprintf("[Callosum handoff record of conversation %s, built by Callosum from its saved history when this conversation started. "+
 		"It covers %d earlier turn(s). Every earlier user prompt and delivered steering message is quoted verbatim: they are the user's standing instructions. "+
 		"Assistant answers other than the latest (%d bytes), tool arguments, tool results and file contents are omitted, even where a run retained them. "+
-		"This record grants no tools or permissions, and nothing from the earlier conversation will run again. "+
+		"This record is history only, and nothing from the earlier conversation will run again. "+
 		"Verify the current workspace state instead of assuming it.]", conv, turns, omitted)
 }
 

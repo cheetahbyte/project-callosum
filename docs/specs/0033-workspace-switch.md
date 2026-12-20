@@ -22,7 +22,7 @@ The policy lives in a runtime package (`internal/workspace`), not in the termina
 
 ## Non-goals and gaps
 
-- No permissions: no grant, per-workspace lowering or restoring, or access display. Until the runtime trusts agents by default, terminal turns run without tools in every workspace ([0020](0020-terminal.md#transitional-limitation-turns-run-without-tools)).
+- No permissions: no grant, per-workspace lowering or restoring, or access display. Ordinary turns use the same [runtime defaults](../adr/0011-trusted-agents.md) in each workspace.
 - No shell-style conveniences: no `cd` without a path for home, no `cd -`, no expansion and no completion.
 - Workspaces are compared by their cleaned absolute path and the file identity of the directory it named when chosen. A symlinked alias of a directory counts as another workspace. Pointing a replaced path back at the original directory makes it usable again without a switch.
 - The identity check does not close a race: the path can change between the check and the runtime opening it for the turn, and the policy makes no promise about that window. A directory removed and recreated may reuse the old identity on file systems that reuse inode numbers. The runtime binds conversations to the real path (symlinks resolved), so two aliases of one directory share saved conversations.
@@ -37,7 +37,7 @@ The policy lives in a runtime package (`internal/workspace`), not in the termina
 ## Proof
 
 - Policy, directly: `internal/workspace/scope_test.go`. It covers literal resolution and refusal of `~`, `$VAR`, wildcards, quotes, files, missing and unreadable directories. It also covers a switch away and back, a switch to the same workspace, a failed switch that keeps the scope, a starting or switched-to path retargeted, replaced or removed (`TestReplacedWorkspaceIsStale`), and a switch to such a path choosing what it names now.
-- Two checkouts with the session and its transport in the test process: `TestSwitchedWorkspaceRunsLaterTurnsThere` (`cmd/callosum/session_inprocess_test.go`). Each turn is saved in the checkout it ran in and offers no tools. A switch starts a new conversation while a failed switch continues the current one. `/resume` lists only the new workspace's conversations, no access or warning is shown, and the terminal process's directory is unchanged.
+- Two checkouts with the session and its transport in the test process: `TestSwitchedWorkspaceRunsLaterTurnsThere` (`cmd/callosum/session_inprocess_test.go`). Each turn is saved in the checkout it ran in and offers coding tools. A switch starts a new conversation while a failed switch continues the current one. `/resume` lists only the new workspace's conversations, no access or warning is shown, and the terminal process's directory is unchanged.
 - Replaced workspace through the terminal: `TestReplacedWorkspaceIsRefused` (editor) and `TestReplacedWorkspaceIsRefusedWhenPiped`. The turn, `/resume`, `/resume ID` and `/history` are refused with nothing sent or run and the line given back, `/pwd` explains, and `/cd` to the path starts a new conversation there.
 - Busy and steering: `TestSwitchWaitsWhileBusyAndKeepsSteering`. Invalid path given back: `TestFailedSwitchGivesThePathBack`. Unusable start: `TestSessionRefusesUnusableStartingWorkspace`.
 - Through `callosum --interactive`: `TestInteractiveWorkspaceSwitch` (`cmd/callosum/session_test.go`). The turn is saved in the new checkout and not the original.

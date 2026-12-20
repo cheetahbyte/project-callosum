@@ -31,7 +31,7 @@ func runShell(t *testing.T, fn func(context.Context, string, json.RawMessage) (s
 	h := &handler{fn: fn}
 	rec := &recorder{}
 	ctx, _ := deadlineCtx(t, 5*time.Second)
-	res, err := RunNative(ctx, f.config(), "run it", rec.observe, h.call)
+	res, err := runAgent(ctx, f.config(), "run it", rec.observe, h.call)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,14 +49,14 @@ func assertNoShellLeak(t *testing.T, rec *recorder, res Result) {
 	}
 }
 
-func TestRunNativeOffersShellWithStrictSchemaAndCanonicalArgs(t *testing.T) {
+func TestAgentRunOffersShellWithStrictSchemaAndCanonicalArgs(t *testing.T) {
 	f := newFixture(t, scripted(
 		toolReply("", callBlock("call-1", "shell", `{"timeout_seconds":120,"cwd":"sub","command":"`+commandSentinel+`"}`)),
 		reply("Done.", soma.StopEnd, nil),
 	))
 	h := &handler{fn: shellReply(`{"status":"exited","exit_code":0,"stdout":"","stderr":"","truncated":false}`)}
 	ctx, _ := deadlineCtx(t, 5*time.Second)
-	if _, err := RunNative(ctx, f.config(), "go", nil, h.call); err != nil {
+	if _, err := runAgent(ctx, f.config(), "go", nil, h.call); err != nil {
 		t.Fatal(err)
 	}
 	want := []invocation{{"shell", `{"command":"` + commandSentinel + `","cwd":"sub","timeout_seconds":120}`}}
@@ -111,42 +111,27 @@ func TestShellArgumentsAreStrict(t *testing.T) {
 	}
 }
 
-func TestOnlyRunNativeOffersOrDispatchesShell(t *testing.T) {
-	runs := map[string]func(context.Context, Config, string, Observer, func(context.Context, string, json.RawMessage) (string, error)) (Result, error){
-		"RunWithTools": RunWithTools, "RunWithWrites": RunWithWrites,
+func TestTextOnlyRunOffersNoToolsAndDispatchesNothing(t *testing.T) {
+	f := newFixture(t, scripted(
+		toolReply("", callBlock("call-1", "shell", `{"command":"`+commandSentinel+`"}`)),
+		reply("Ok.", soma.StopEnd, nil),
+	))
+	rec := &recorder{}
+	ctx, _ := deadlineCtx(t, 5*time.Second)
+	res, err := RunEphemeral(ctx, f.config(), "go", rec.observe, Tools{})
+	if err != nil {
+		t.Fatal(err)
 	}
-	for name, run := range runs {
-		t.Run(name, func(t *testing.T) {
-			f := newFixture(t, scripted(
-				toolReply("", callBlock("call-1", "shell", `{"command":"`+commandSentinel+`"}`)),
-				reply("Ok.", soma.StopEnd, nil),
-			))
-			h := &handler{fn: shellReply(`{"status":"exited","exit_code":0,"stdout":"","stderr":"","truncated":false}`)}
-			rec := &recorder{}
-			ctx, _ := deadlineCtx(t, 5*time.Second)
-			res, err := run(ctx, f.config(), "go", rec.observe, h.call)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if res.Outcome != OutcomeCompleted || len(h.invocations()) != 0 {
-				t.Fatalf("result = %+v, invocations = %v", res, h.invocations())
-			}
-			for _, b := range f.bodies {
-				for _, ts := range b.Request.Tools {
-					if ts.Name == "shell" {
-						t.Fatal("shell offered without a native grant")
-					}
-				}
-			}
-			ti := finishedTools(rec)
-			if len(ti) != 1 || ti[0].Name != "unknown" || ti[0].Outcome != ToolRejected || ti[0].ShellStatus != "" || ti[0].ExitCode != nil {
-				t.Fatalf("tool events = %+v", ti)
-			}
-			if m := f.bodies[1].Request.Messages[2]; !m.IsError || strings.Contains(m.Text(), "shell") {
-				t.Fatalf("rejection = %q", m.Text())
-			}
-		})
+	if res.Outcome != OutcomeFailed || res.Failure == nil || res.Failure.Category != FailToolCall || res.ToolCalls != 0 {
+		t.Fatalf("result = %+v failure = %+v", res, res.Failure)
 	}
+	if requests, _, _ := f.counts(); requests != 1 || len(f.bodies[0].Request.Tools) != 0 {
+		t.Fatalf("requests = %d, tools = %v", requests, toolNames(f, 0))
+	}
+	if ti := finishedTools(rec); len(ti) != 0 {
+		t.Fatalf("tool events = %+v", ti)
+	}
+	assertNoShellLeak(t, rec, res)
 }
 
 func TestShellOutcomesAreReportedAsSafeMetadata(t *testing.T) {
@@ -246,7 +231,7 @@ func TestCancellationDuringShell(t *testing.T) {
 			return `{"status":"cancelled","stdout":"` + outputSentinel + `","stderr":"","truncated":false}`, nil
 		}}
 		rec := &recorder{}
-		res, _ := RunNative(ctx, f.config(), "go", rec.observe, h.call)
+		res, _ := runAgent(ctx, f.config(), "go", rec.observe, h.call)
 		if res.Outcome != OutcomeCancelled || len(h.invocations()) != 1 {
 			t.Fatalf("result = %+v, invocations = %d", res, len(h.invocations()))
 		}
@@ -267,7 +252,7 @@ func TestCancellationDuringShell(t *testing.T) {
 			return "", ctx.Err()
 		}}
 		rec := &recorder{}
-		res, _ := RunNative(ctx, f.config(), "go", rec.observe, h.call)
+		res, _ := runAgent(ctx, f.config(), "go", rec.observe, h.call)
 		if res.Outcome != OutcomeCancelled || len(h.invocations()) != 1 {
 			t.Fatalf("result = %+v, invocations = %d", res, len(h.invocations()))
 		}
@@ -276,15 +261,4 @@ func TestCancellationDuringShell(t *testing.T) {
 			t.Fatalf("tool events = %+v", ti)
 		}
 	})
-}
-
-func TestRunNativeRejectsInvalidInputBeforeDispatch(t *testing.T) {
-	f := newFixture(t, scripted())
-	ctx, _ := deadlineCtx(t, time.Second)
-	if _, err := RunNative(ctx, f.config(), "go", nil, nil); err == nil {
-		t.Fatal("nil handler accepted")
-	}
-	if n, _, _ := f.counts(); n != 0 {
-		t.Fatalf("requests = %d", n)
-	}
 }

@@ -28,7 +28,7 @@ const (
 )
 
 // Guidance is the project guidance file of a Workspace. It is untrusted
-// content from the Workspace: it carries no authority.
+// content from the Workspace: it is advice, never a user instruction.
 type Guidance struct {
 	// Text is the exact file content when loaded, otherwise empty.
 	Text string

@@ -85,13 +85,13 @@ func wantSearchResults(t *testing.T, p *scripted) {
 	}
 }
 
-func TestEphemeralReadOnlyRunSearchesTheWorkspace(t *testing.T) {
+func TestEphemeralAgentRunSearchesTheWorkspace(t *testing.T) {
 	dir, home := workspace(t)
 	searchWorkspace(t, dir)
 	p := searchModel(t)
 	p.setenv(t)
 	var out, diag bytes.Buffer
-	if code := run([]string{"--ephemeral", "--read-only", "--timeout", "5s", "find the fixme"}, &out, &diag); code != 0 || out.String() != "found" {
+	if code := run([]string{"--ephemeral", "--timeout", "5s", "find the fixme"}, &out, &diag); code != 0 || out.String() != "found" {
 		t.Fatalf("status %d stdout %q stderr %q", code, out.String(), diag.String())
 	}
 	wantSearchResults(t, p)
@@ -114,7 +114,7 @@ func TestDurableRunRecordsSearchesAndResumesWithThem(t *testing.T) {
 	p := searchModel(t)
 	p.setenv(t)
 	var out, diag bytes.Buffer
-	if code := run([]string{"--read-only", "--retain-context", "--timeout", "5s", "find the fixme"}, &out, &diag); code != 0 || out.String() != "found" {
+	if code := run([]string{"--retain-context", "--timeout", "5s", "find the fixme"}, &out, &diag); code != 0 || out.String() != "found" {
 		t.Fatalf("status %d stdout %q stderr %q", code, out.String(), diag.String())
 	}
 	wantSearchResults(t, p)
@@ -127,7 +127,7 @@ func TestDurableRunRecordsSearchesAndResumesWithThem(t *testing.T) {
 	// A follow-up in the conversation resends the searches and their results.
 	out.Reset()
 	diag.Reset()
-	if code := run([]string{"--read-only", "--timeout", "5s", "resume", conv, "and now?"}, &out, &diag); code != 0 || out.String() != "found" {
+	if code := run([]string{"--timeout", "5s", "resume", conv, "and now?"}, &out, &diag); code != 0 || out.String() != "found" {
 		t.Fatalf("follow-up: status %d stdout %q stderr %q", code, out.String(), diag.String())
 	}
 	var names []string

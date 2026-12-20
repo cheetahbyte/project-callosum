@@ -1,9 +1,17 @@
 // Package runtime is the headless owner of Callosum work on one computer.
 //
 // A Runtime validates a Request and owns everything that follows: recovery
-// of dead runs, admission of the turn, the grant and its tools, project
-// guidance, the work history, steering, the delegation tree, cancellation
-// and the terminal record. A client (a CLI, a host, a test) supplies the
+// of dead runs, admission of the turn, the workspace and its writer slot,
+// project guidance, the work history, steering, the delegation tree,
+// cancellation and the terminal record.
+//
+// Every run is an agent run in the workspace, trusted with list, read, find,
+// grep, write, edit and shell without grants or approval (ADR 0011), except
+// the text-only interactions: a side question during a live run, and a
+// message to a conversation whose latest run is live, which becomes a
+// follow-up. Those are not agents and are offered no tools. Only one agent
+// run at a time works in a workspace; a second is refused with
+// ErrWorkspaceBusy before anything is recorded or sent. A client (a CLI, a host, a test) supplies the
 // data directory, the workspace, the model configuration and a context, and
 // renders the typed events and results it gets back. Nothing here reads the
 // process environment or current directory, writes to a terminal, starts
@@ -51,8 +59,13 @@ var (
 	ErrDataDirRelative = errors.New("the data directory must be absolute")
 	// ErrWorkspaceUnresolved means Options.Workspace cannot be resolved.
 	ErrWorkspaceUnresolved = errors.New("cannot resolve workspace")
-	// ErrWorkspace means the workspace cannot be opened with the grant.
-	ErrWorkspace = errors.New("cannot open current workspace with requested access")
+	// ErrWorkspace means the workspace cannot be opened for an agent run.
+	ErrWorkspace = errors.New("cannot open the current workspace")
+	// ErrWorkspaceBusy refuses an agent run while another agent run, in
+	// this or another process, works in the workspace. Nothing was
+	// recorded or sent; side questions, steering and follow-ups to that run
+	// still work.
+	ErrWorkspaceBusy = errors.New("another Callosum agent run is using this workspace")
 	// ErrStoreFailed ends a run whose work history could not be saved.
 	ErrStoreFailed = errors.New("work history could not be saved; the run stopped and stays unfinished until the next durable prompt recovers it as interrupted")
 	// ErrOutsideWorkspace refuses a path history query outside the workspace.
@@ -81,10 +94,8 @@ type Options struct {
 	// Only ephemeral runs work without it.
 	DataDir string
 	// Workspace is the absolute directory runs work in and conversations
-	// belong to. Only runs without tools that save nothing work without it.
+	// belong to. Every run needs it.
 	Workspace string
-	// Granter names who grants a run its access, or "" if unknown.
-	Granter string
 	// Seams are for tests of crash and fault behavior; zero in production.
 	Seams Seams
 }
@@ -93,7 +104,8 @@ type Options struct {
 type Seams struct {
 	// Barrier is called at named points of a durable run.
 	Barrier func(name string)
-	// WrapCall wraps the tool call of every workspace a run opens.
+	// WrapCall wraps the tool call of every workspace an agent run opens;
+	// its delegated runs share the wrapped call.
 	WrapCall func(ToolCall) ToolCall
 	// StoreWait bounds each work-history write (default 5s).
 	StoreWait time.Duration
@@ -172,41 +184,25 @@ func (rt *Runtime) canonicalWorkspace() (string, error) {
 	return abs, nil
 }
 
-// openWorkspace opens the workspace with the tools a grants.
-func (rt *Runtime) openWorkspace(a inference.Access) (*localtools.Workspace, error) {
-	open := localtools.Open
-	switch a {
-	case inference.AccessNative:
-		open = localtools.OpenNative
-	case inference.AccessWrite:
-		open = localtools.OpenWritable
-	case inference.AccessNone, inference.AccessReadOnly:
-	}
+// openWorkspace opens the workspace for an agent run, with every tool. It
+// takes the workspace's writer slot until Close: while another agent run
+// holds it, it fails with ErrWorkspaceBusy.
+func (rt *Runtime) openWorkspace() (*localtools.Workspace, error) {
 	if !filepath.IsAbs(rt.opt.Workspace) {
 		return nil, ErrWorkspace
 	}
-	ws, err := open(rt.opt.Workspace)
-	if err != nil {
+	ws, err := localtools.OpenNative(rt.opt.Workspace)
+	switch {
+	case errors.Is(err, localtools.ErrBusy):
+		return nil, ErrWorkspaceBusy
+	case err != nil:
 		return nil, ErrWorkspace
 	}
 	return ws, nil
 }
 
-// openTools opens the workspace with the tools access grants, or returns
-// nil for a run without tools.
-func (rt *Runtime) openTools(access inference.Access) (*localtools.Workspace, ToolCall, error) {
-	if access == inference.AccessNone {
-		return nil, nil, nil
-	}
-	ws, err := rt.openWorkspace(access)
-	if err != nil {
-		return nil, nil, err
-	}
-	return ws, rt.wrap(ws.Call), nil
-}
-
-// projectGuidance reads the project guidance of a workspace opened for a
-// tool grant and emits whether it was loaded, with its size and digest, or
+// projectGuidance reads the project guidance of a workspace opened for an
+// agent run and emits whether it was loaded, with its size and digest, or
 // why it was skipped. Its content is never emitted, logged or stored. It
 // returns the content, or "" when skipped.
 func projectGuidance(ws *localtools.Workspace, emit func(Event)) string {
@@ -219,22 +215,19 @@ func projectGuidance(ws *localtools.Workspace, emit func(Event)) string {
 }
 
 // Request asks for one run. The zero value of every optional field means
-// "not asked for"; the runtime never infers a grant.
+// "not asked for".
 type Request struct {
 	// Prompt is the user's message.
 	Prompt string
 	// Model is the gateway and model to run with. A zero Budget field
 	// uses DefaultMaxRequests or DefaultMaxCalls.
 	Model inference.Config
-	// Access selects the tools of this run only (default: none). An
-	// earlier run's access is never restored. It is the legacy grant mode:
-	// see policy.go.
-	Access inference.Access
 	// Ephemeral runs without saving anything. It excludes every field
 	// below.
 	Ephemeral bool
-	// Conversation continues a saved conversation. While its latest run
-	// is live, the message becomes a follow-up answered from a snapshot.
+	// Conversation continues a saved conversation as a new agent run.
+	// While its latest run is live, the message becomes a text-only
+	// follow-up answered from a snapshot instead.
 	Conversation string
 	// FollowUpDuring, with Conversation, pins the message to this run: it
 	// is a follow-up while the run is the conversation's live one and is
@@ -244,7 +237,7 @@ type Request struct {
 	FollowUpDuring string
 	// HandoffOf starts a new conversation from a handoff record of this one.
 	HandoffOf string
-	// AskDuring asks a side question during this live run.
+	// AskDuring asks a text-only side question during this live run.
 	AskDuring string
 	// Retain stores replies, tool arguments and results for later turns.
 	Retain bool
@@ -282,11 +275,8 @@ func (r *Request) normalize() (limited bool, err error) {
 		return false, &inference.InputError{Field: "ephemeral", Message: "an ephemeral run saves nothing and cannot continue, hand off, ask during or retain saved work"}
 	case exclusive(r.Conversation, r.HandoffOf, r.AskDuring) > 1:
 		return false, &inference.InputError{Field: "request", Message: "a run continues a conversation, hands one off or asks during a run, not several at once"}
-	case r.FollowUpDuring != "" && (r.Conversation == "" || limited || r.Retain || r.Access != "" && r.Access != inference.AccessNone):
-		return false, &inference.InputError{Field: "follow_up", Message: "a follow-up pinned to a run names its conversation and takes no tools, budget or retention"}
-	}
-	if r.Access == "" {
-		r.Access = inference.AccessNone
+	case r.FollowUpDuring != "" && (r.Conversation == "" || limited || r.Retain || r.MaxContextBytes != 0):
+		return false, &inference.InputError{Field: "follow_up", Message: "a follow-up pinned to a run names its conversation and takes no limits or retention"}
 	}
 	if r.Model.Budget.MaxRequests == 0 {
 		r.Model.Budget.MaxRequests = DefaultMaxRequests
@@ -323,8 +313,10 @@ func exclusive(values ...string) int {
 // EventDraining with the root's final result and keeps waiting for them;
 // they stop at the deadline, or when ctx is cancelled.
 //
-// err is an *inference.InputError when the request is invalid and a
-// *RefusalError when it was not admitted; in both cases nothing was sent.
+// err is an *inference.InputError when the request is invalid, a
+// *RefusalError when it was not admitted, and ErrWorkspaceBusy or
+// ErrWorkspace when its agent run cannot work in the workspace; in each
+// case nothing was recorded or sent.
 // Otherwise the result holds the run's single terminal outcome, and err
 // reports that its record could not be saved.
 func (rt *Runtime) Run(ctx context.Context, req Request, observe func(Event)) (inference.Result, error) {
@@ -339,17 +331,17 @@ func (rt *Runtime) Run(ctx context.Context, req Request, observe func(Event)) (i
 	return rt.runDurable(ctx, req, limited, emit)
 }
 
-// runEphemeral runs req without saving anything.
+// runEphemeral runs req as an agent run without saving anything.
 func (rt *Runtime) runEphemeral(ctx context.Context, req Request, emit func(Event)) (inference.Result, error) {
-	progress := func(e inference.Event) { emit(Event{Kind: EventProgress, Progress: e}) }
-	if req.Access == inference.AccessNone {
-		return inference.Run(ctx, req.Model, req.Prompt, progress)
+	if err := inference.Validate(ctx, req.Model, req.Prompt); err != nil {
+		return inference.Result{}, err
 	}
-	workspace, err := rt.openWorkspace(req.Access)
+	progress := func(e inference.Event) { emit(Event{Kind: EventProgress, Progress: e}) }
+	workspace, err := rt.openWorkspace()
 	if err != nil {
 		return inference.Result{}, err
 	}
 	defer func() { _ = workspace.Close() }()
-	tools := inference.Tools{Access: req.Access, Call: rt.wrap(workspace.Call), Guidance: projectGuidance(workspace, emit)}
+	tools := inference.Tools{Call: rt.wrap(workspace.Call), Guidance: projectGuidance(workspace, emit)}
 	return inference.RunEphemeral(ctx, req.Model, req.Prompt, progress, tools)
 }

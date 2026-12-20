@@ -2,7 +2,6 @@ package delegation_test
 
 import (
 	"errors"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,16 +15,16 @@ var (
 	idle     = delegation.Tree{}
 )
 
-func root(t *testing.T, tools ...string) delegation.Grant {
+func root(t *testing.T) delegation.Level {
 	t.Helper()
-	g, err := delegation.Root(tools, deadline)
+	l, err := delegation.Root(deadline)
 	if err != nil {
-		t.Fatalf("Root(%v) = %v", tools, err)
+		t.Fatalf("Root = %v", err)
 	}
-	return g
+	return l
 }
 
-func admit(t *testing.T, parent delegation.Grant, req delegation.Request) delegation.Grant {
+func admit(t *testing.T, parent delegation.Level, req delegation.Request) delegation.Level {
 	t.Helper()
 	g, err := delegation.Admit(parent, req, idle, now)
 	if err != nil {
@@ -35,10 +34,10 @@ func admit(t *testing.T, parent delegation.Grant, req delegation.Request) delega
 }
 
 func TestRootMayDelegateAChildThatCannotDelegateByDefault(t *testing.T) {
-	child := admit(t, root(t, "list", "read"), delegation.Request{Brief: "check the README against the CLI flags"})
+	child := admit(t, root(t), delegation.Request{Brief: "check the README against the CLI flags"})
 
-	if child.Depth != 1 || child.MayDelegate || len(child.Tools) != 0 || !child.Deadline.Equal(deadline) {
-		t.Fatalf("child = %+v, want depth 1, no delegation, no tools, parent deadline", child)
+	if child.Depth != 1 || child.MayDelegate || !child.Deadline.Equal(deadline) {
+		t.Fatalf("child = %+v, want depth 1, no delegation, parent deadline", child)
 	}
 	_, err := delegation.Admit(child, delegation.Request{Brief: "nested"}, idle, now)
 	if !errors.Is(err, delegation.ErrNotPermitted) {
@@ -70,70 +69,21 @@ func TestDelegationCannotBePassedToAGrandchild(t *testing.T) {
 	}
 }
 
-func TestRestoredGrantPastTheBoundaryCannotDelegate(t *testing.T) {
-	restored := delegation.Grant{Depth: 2, MayDelegate: true, Deadline: deadline}
+func TestRestoredLevelPastTheBoundaryCannotDelegate(t *testing.T) {
+	restored := delegation.Level{Depth: 2, MayDelegate: true, Deadline: deadline}
 
 	if _, err := delegation.Admit(restored, delegation.Request{Brief: "fourth generation"}, idle, now); !errors.Is(err, delegation.ErrNotPermitted) {
 		t.Fatalf("err = %v, want ErrNotPermitted", err)
 	}
 }
 
-func TestChildToolsAreARequestedSubsetOfTheParentsListAndReadAccess(t *testing.T) {
-	parent := root(t, "shell", "edit", "write", "read", "list")
-
-	child := admit(t, parent, delegation.Request{Brief: "inspect", Tools: []string{"read", "list"}})
-	if !slices.Equal(child.Tools, []string{"list", "read"}) {
-		t.Fatalf("child tools = %v, want [list read]", child.Tools)
-	}
-	readOnly := admit(t, parent, delegation.Request{Brief: "inspect", Tools: []string{"read"}})
-	if !slices.Equal(readOnly.Tools, []string{"read"}) {
-		t.Fatalf("child tools = %v, want [read]", readOnly.Tools)
-	}
-}
-
-func TestChildCannotReceiveWriteEditOrShell(t *testing.T) {
-	parent := root(t, "list", "read", "write", "edit", "shell")
-	for _, tool := range []string{"write", "edit", "shell"} {
-		_, err := delegation.Admit(parent, delegation.Request{Brief: "fix it", Tools: []string{"read", tool}}, idle, now)
-		if !errors.Is(err, delegation.ErrAuthority) {
-			t.Errorf("%s: err = %v, want ErrAuthority", tool, err)
-		}
-	}
-}
-
-func TestDescendantCannotRecoverAccessAnAncestorDropped(t *testing.T) {
-	parent := root(t, "list", "read")
-	child := admit(t, parent, delegation.Request{Brief: "list only", Tools: []string{"list"}, AllowDelegation: true})
-
-	_, err := delegation.Admit(child, delegation.Request{Brief: "read again", Tools: []string{"read"}}, idle, now)
-	if !errors.Is(err, delegation.ErrAuthority) {
-		t.Fatalf("grandchild regaining read: err = %v, want ErrAuthority", err)
-	}
-	if _, err := delegation.Admit(root(t, "list"), delegation.Request{Brief: "read", Tools: []string{"read"}}, idle, now); !errors.Is(err, delegation.ErrAuthority) {
-		t.Fatalf("child gaining read the root lacks: err = %v, want ErrAuthority", err)
-	}
-}
-
-func TestChildGrantDoesNotAliasTheRequest(t *testing.T) {
-	tools := []string{"read"}
-	child := admit(t, root(t, "list", "read"), delegation.Request{Brief: "inspect", Tools: tools})
-	tools[0] = "list"
-	if !slices.Equal(child.Tools, []string{"read"}) {
-		t.Fatalf("child tools changed with the request slice: %v", child.Tools)
-	}
-}
-
 func TestIncompleteOrInvalidRequestsAreRejected(t *testing.T) {
-	parent := root(t, "list", "read")
+	parent := root(t)
 	cases := map[string]delegation.Request{
 		"empty brief":     {Brief: ""},
 		"blank brief":     {Brief: " \n\t"},
 		"invalid UTF-8":   {Brief: "check \xff"},
 		"oversized brief": {Brief: strings.Repeat("x", delegation.MaxBriefBytes+1)},
-		"unknown tool":    {Brief: "inspect", Tools: []string{"fetch"}},
-		"duplicate tool":  {Brief: "inspect", Tools: []string{"read", "read"}},
-		"empty tool name": {Brief: "inspect", Tools: []string{""}},
-		"later duplicate": {Brief: "inspect", Tools: []string{"list", "read", "list"}},
 	}
 	for name, req := range cases {
 		if _, err := delegation.Admit(parent, req, idle, now); !errors.Is(err, delegation.ErrInvalid) {
@@ -159,16 +109,13 @@ func TestDeadlineIsInheritedAndNotReset(t *testing.T) {
 	}
 }
 
-func TestRootRequiresADeadlineAndKnownTools(t *testing.T) {
-	if _, err := delegation.Root(nil, time.Time{}); !errors.Is(err, delegation.ErrInvalid) {
+func TestRootRequiresADeadlineAndMayDelegate(t *testing.T) {
+	if _, err := delegation.Root(time.Time{}); !errors.Is(err, delegation.ErrInvalid) {
 		t.Errorf("zero deadline: err = %v, want ErrInvalid", err)
 	}
-	if _, err := delegation.Root([]string{"read", "fetch"}, deadline); !errors.Is(err, delegation.ErrInvalid) {
-		t.Errorf("unknown tool: err = %v, want ErrInvalid", err)
-	}
-	g := root(t, "read", "list")
-	if g.Depth != 0 || !g.MayDelegate || !slices.Equal(g.Tools, []string{"list", "read"}) {
-		t.Errorf("root = %+v, want depth 0, may delegate, tools [list read]", g)
+	l := root(t)
+	if l.Depth != 0 || !l.MayDelegate || !l.Deadline.Equal(deadline) {
+		t.Errorf("root = %+v, want depth 0, may delegate, the given deadline", l)
 	}
 }
 
@@ -190,9 +137,29 @@ func TestSharedTreeLimitsApplyAcrossNesting(t *testing.T) {
 
 func TestRejectionMessagesAreSafeToShowTheModel(t *testing.T) {
 	brief := "secret brief text"
-	_, err := delegation.Admit(root(t, "list"), delegation.Request{Brief: brief, Tools: []string{"read"}}, idle, now)
-	if err == nil || err.Error() == "" || strings.Contains(err.Error(), brief) {
-		t.Fatalf("err = %v, want a non-empty message without the brief", err)
+	child := admit(t, root(t), delegation.Request{Brief: "split", AllowDelegation: true})
+	rejections := map[string]func() error{
+		"grandchild allowed to delegate": func() error {
+			_, err := delegation.Admit(child, delegation.Request{Brief: brief, AllowDelegation: true}, idle, now)
+			return err
+		},
+		"past the deadline": func() error {
+			_, err := delegation.Admit(child, delegation.Request{Brief: brief}, idle, deadline)
+			return err
+		},
+		"tree limit": func() error {
+			_, err := delegation.Admit(child, delegation.Request{Brief: brief}, delegation.Tree{Admitted: delegation.MaxAdmitted}, now)
+			return err
+		},
+		"oversized brief": func() error {
+			_, err := delegation.Admit(child, delegation.Request{Brief: brief + strings.Repeat("x", delegation.MaxBriefBytes)}, idle, now)
+			return err
+		},
+	}
+	for name, reject := range rejections {
+		if err := reject(); err == nil || err.Error() == "" || strings.Contains(err.Error(), brief) {
+			t.Errorf("%s: err = %v, want a non-empty message without the brief", name, err)
+		}
 	}
 }
 

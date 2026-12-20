@@ -52,10 +52,10 @@ func TestLifePinnedFollowUpNeedsItsConversation(t *testing.T) {
 	rt, _, _ := host(t, runtime.Seams{})
 	gateway := lifeNoGateway(t)
 	for name, req := range map[string]runtime.Request{
-		"no conversation": {Prompt: "q", Model: gateway.model(), FollowUpDuring: "run"},
-		"with a budget":   {Prompt: "q", Model: withBudget(gateway.model()), Conversation: "c", FollowUpDuring: "run"},
-		"with retention":  {Prompt: "q", Model: gateway.model(), Conversation: "c", FollowUpDuring: "run", Retain: true},
-		"with tools":      {Prompt: "q", Model: gateway.model(), Conversation: "c", FollowUpDuring: "run", Access: inference.AccessReadOnly},
+		"no conversation":    {Prompt: "q", Model: gateway.model(), FollowUpDuring: "run"},
+		"with a budget":      {Prompt: "q", Model: withBudget(gateway.model()), Conversation: "c", FollowUpDuring: "run"},
+		"with retention":     {Prompt: "q", Model: gateway.model(), Conversation: "c", FollowUpDuring: "run", Retain: true},
+		"with context limit": {Prompt: "q", Model: gateway.model(), Conversation: "c", FollowUpDuring: "run", MaxContextBytes: 1200},
 	} {
 		_, err := rt.Run(deadline(t), req, nil)
 		if err == nil {

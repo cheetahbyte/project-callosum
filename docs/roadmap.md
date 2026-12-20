@@ -9,7 +9,7 @@ Each milestone ends in a demonstration. Order can change as we use Callosum. Kee
 | M2 · Continuity | Reopen a conversation and recover interrupted work without blindly replaying side effects. |
 | M3 · Agency | Answer a side question during active work, redirect that work and delegate a check. Run scheduled commands without invoking a model unless needed. |
 | M4 · Connectivity | Observe one hosted execution from two clients and reconnect without duplicating work. |
-| M5 · Computers | Provision an isolated computer, perform authorized remote actions and handle a disconnect. |
+| M5 · Computers | Provision an isolated computer, perform remote actions on a paired computer and handle a disconnect. |
 | M6 · Everyday use | Use the [terminal](specs/0020-terminal.md) for routine Callosum development. Start using earlier slices as soon as practical. |
 | M7 · Persistent assistants | Assign an ongoing responsibility, leave, and inspect results and decisions on return. |
 | M8 · ADE | Review an agent’s work and continue in the exact checkout from the native desktop. |

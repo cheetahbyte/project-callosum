@@ -15,8 +15,7 @@ import (
 // inProcess is the transport of the interactive session: it performs
 // turns, inspections and steering on the runtime in this process and
 // renders the runtime's typed events and results for the session. It
-// starts no process, parses no text and chooses no access: a turn gets the
-// tools the runtime gives a request that asks for none.
+// starts no process, parses no text and uses the runtime's default tools.
 type inProcess struct {
 	dataDir string           // the data directory of the history
 	model   inference.Config // the gateway and model, without a budget
@@ -109,6 +108,9 @@ func (v *turnView) notice(text string) {
 
 func (v *turnView) event(e runtime.Event) {
 	switch {
+	case e.Kind == runtime.EventGuidance && e.Guidance.Skipped == "absent":
+		// A workspace without optional instructions needs no terminal notice.
+		return
 	case e.Kind == runtime.EventAccepted:
 		v.accepted(*e.Accepted)
 	case e.Kind == runtime.EventProgress && e.ParentRunID == "" && v.progress(e.Progress):

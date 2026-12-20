@@ -53,7 +53,7 @@ func TestWorkHistoryRoundTrip(t *testing.T) {
 	})
 	p.setenv(t)
 	var out, diag bytes.Buffer
-	if code := run([]string{"--allow-native", "--timeout", "5s", "fix the check"}, &out, &diag); code != 0 || out.String() != "repaired" {
+	if code := run([]string{"--timeout", "5s", "fix the check"}, &out, &diag); code != 0 || out.String() != "repaired" {
 		t.Fatalf("status %d stdout %q stderr %q", code, out.String(), diag.String())
 	}
 	conv, runID := field(t, diag.String(), "conversation="), field(t, diag.String(), "run=")
@@ -67,7 +67,7 @@ func TestWorkHistoryRoundTrip(t *testing.T) {
 	for _, l := range lines {
 		kinds = append(kinds, strings.Fields(l)[0])
 	}
-	want := []string{"run", "grant", "request", "operation", "request", "operation", "change", "request", "operation", "request", "call", "call", "call", "outcome"}
+	want := []string{"run", "request", "operation", "request", "operation", "change", "request", "operation", "request", "call", "call", "call", "outcome"}
 	if !slices.Equal(kinds, want) {
 		t.Fatalf("records in order %v, want %v:\n%s", kinds, want, strings.Join(lines, "\n"))
 	}
@@ -75,33 +75,38 @@ func TestWorkHistoryRoundTrip(t *testing.T) {
 		t.Errorf("run line %q", lines[0])
 	}
 	wantParts(t, lines[0], fmt.Sprintf("workspace=%q", root), `provider=soma upstream="fixture" model="test-model" started=`)
-	wantParts(t, lines[1], "mode=allow_native scope=unrestricted", fmt.Sprintf("root=%q", root), "bounded=false", "via=cli_flag duration=run")
-	grant := strings.Fields(lines[1])[1]
-	wantParts(t, lines[2], "number=1 outcome=completed upstream=reported", `finish="tool_calls"`, "input_tokens=12 output_tokens=3 cache_read=4 cache_write=1")
-	wantParts(t, lines[4], "number=2 ", "input_tokens=0 output_tokens=0 cache_read=0 cache_write=0")
-	wantParts(t, lines[7], "number=3 ", "input_tokens=missing output_tokens=missing cache_read=missing cache_write=missing")
-	wantParts(t, lines[9], "number=4 outcome=completed", `finish="stop"`, "input_tokens=12")
-	wantParts(t, lines[3], `call="inspect" tool=read decision=allowed grant=`+grant+" outcome=ok effect=none")
-	wantParts(t, lines[5], `call="repair" tool=edit decision=allowed grant=`+grant+" outcome=ok effect=confirmed")
-	wantParts(t, lines[8], `call="proof" tool=shell decision=allowed grant=`+grant+" outcome=ok effect=untracked shell_status=exited exit_code=0")
-	for i, op := range []int{3, 5, 8} {
-		if !strings.Contains(lines[op], "request="+strings.Fields(lines[[]int{2, 4, 7}[i]])[1]) {
+	// A new agent run records its tools and no grant.
+	wantParts(t, lines[0], "tools=agent delegated_by=none")
+	wantParts(t, lines[1], "number=1 outcome=completed upstream=reported", `finish="tool_calls"`, "input_tokens=12 output_tokens=3 cache_read=4 cache_write=1")
+	wantParts(t, lines[3], "number=2 ", "input_tokens=0 output_tokens=0 cache_read=0 cache_write=0")
+	wantParts(t, lines[6], "number=3 ", "input_tokens=missing output_tokens=missing cache_read=missing cache_write=missing")
+	wantParts(t, lines[8], "number=4 outcome=completed", `finish="stop"`, "input_tokens=12")
+	wantParts(t, lines[2], `call="inspect" tool=read decision=allowed outcome=ok effect=none`)
+	wantParts(t, lines[4], `call="repair" tool=edit decision=allowed outcome=ok effect=confirmed`)
+	wantParts(t, lines[7], `call="proof" tool=shell decision=allowed outcome=ok effect=untracked shell_status=exited exit_code=0`)
+	for i, op := range []int{2, 4, 7} {
+		if !strings.Contains(lines[op], "request="+strings.Fields(lines[[]int{1, 3, 6}[i]])[1]) {
 			t.Errorf("operation %q is not linked to the request before it", lines[op])
 		}
 	}
-	edit := strings.Fields(lines[5])[1]
+	for _, l := range lines {
+		if strings.Contains(l, "grant") {
+			t.Errorf("a new run records a grant: %q", l)
+		}
+	}
+	edit := strings.Fields(lines[4])[1]
 	disk, err := os.ReadFile("answer")
 	if err != nil || string(disk) != "fixed\n" {
 		t.Fatalf("file %q, %v", disk, err)
 	}
 	after := fmt.Sprintf("after=sha256:%s/%d", sha(string(disk)), len(disk))
-	wantParts(t, lines[6], "change operation="+edit+` path="answer" kind=replaced before=sha256:`+sha("broken\n")+"/7 "+after)
+	wantParts(t, lines[5], "change operation="+edit+` path="answer" kind=replaced before=sha256:`+sha("broken\n")+"/7 "+after)
 	wantParts(t, lines[0], "live=false follows=none retained=false request_id=", "cancel_accepted=false format=1")
-	wantParts(t, lines[10], `call position=0 call="inspect" tool=read state=confirmed operation=`+strings.Fields(lines[3])[1])
-	wantParts(t, lines[11], `call position=0 call="repair" tool=edit state=confirmed operation=`+edit+` path="answer"`)
-	wantParts(t, lines[12], `call position=0 call="proof" tool=shell state=confirmed operation=`+strings.Fields(lines[8])[1])
-	if lines[13] != "outcome completed" {
-		t.Errorf("outcome line %q", lines[13])
+	wantParts(t, lines[9], `call position=0 call="inspect" tool=read state=confirmed operation=`+strings.Fields(lines[2])[1])
+	wantParts(t, lines[10], `call position=0 call="repair" tool=edit state=confirmed operation=`+edit+` path="answer"`)
+	wantParts(t, lines[11], `call position=0 call="proof" tool=shell state=confirmed operation=`+strings.Fields(lines[7])[1])
+	if lines[12] != "outcome completed" {
+		t.Errorf("outcome line %q", lines[12])
 	}
 
 	byPath := workLines(t, dir, home, "--path", "answer")
@@ -117,40 +122,50 @@ func TestWorkHistoryRoundTrip(t *testing.T) {
 	}
 }
 
-func TestWorkHistoryRecordsAuthority(t *testing.T) {
+// TestWorkHistoryRecordsDecisions: a file-tool path outside the workspace
+// and an unknown tool are rejected as invalid arguments, never denied, while
+// shell, which may reach outside, is allowed. Nothing records a grant.
+func TestWorkHistoryRecordsDecisions(t *testing.T) {
 	dir, home := workspace(t)
-	p := newScripted(t, func(_ int, req wire.Request) string {
-		last := lastMessage(req)
-		if last.Role == "user" && len(req.Tools) > 0 {
-			return calls("", callBlock("out", "read", `{"path":"../outside.txt"}`), callBlock("sh", "shell", `{"command":"true"}`))
+	absolute := filepath.Join(t.TempDir(), "absolute.txt")
+	p := newScripted(t, func(n int, req wire.Request) string {
+		if n == 0 {
+			return calls("",
+				callBlock("out", "read", `{"path":"../outside.txt"}`),
+				callBlock("abs", "write", fmt.Sprintf(`{"path":%q,"content":"x"}`, absolute)),
+				callBlock("odd", "teleport", `{}`),
+				callBlock("sh", "shell", `{"command":"true"}`))
+		}
+		msgs := req.Messages[len(req.Messages)-4:]
+		for _, m := range msgs[:2] {
+			if !m.IsError || m.Text() != "rejected: file tools take a path relative to the workspace; use shell for anything outside it" {
+				t.Errorf("outside path result = %+v", m)
+			}
+		}
+		if !msgs[2].IsError || msgs[3].IsError {
+			t.Errorf("unknown tool and shell results = %+v, %+v", msgs[2], msgs[3])
 		}
 		return answer("ok", "")
 	})
 	p.setenv(t)
-	runs := map[string]string{}
-	for _, flag := range []string{"--allow-write", "--read-only", ""} {
-		args := []string{"--timeout", "5s", "overreach"}
-		if flag != "" {
-			args = append([]string{flag}, args...)
-		}
-		var out, diag bytes.Buffer
-		if code := run(args, &out, &diag); code != 0 || out.String() != "ok" {
-			t.Fatalf("%s: status %d stdout %q stderr %q", flag, code, out.String(), diag.String())
-		}
-		runs[flag] = field(t, diag.String(), "run=")
+	var out, diag bytes.Buffer
+	if code := run([]string{"--timeout", "5s", "overreach"}, &out, &diag); code != 0 || out.String() != "ok" {
+		t.Fatalf("status %d stdout %q stderr %q", code, out.String(), diag.String())
 	}
-
-	lines := workLines(t, dir, home, runs["--allow-write"])
-	grant := strings.Fields(lineFor(t, lines, "grant ", "mode=allow_write scope=workspace"))[1]
-	wantParts(t, lineFor(t, lines, "grant ", ""), "bounded=true")
-	wantParts(t, lineFor(t, lines, "operation ", `call="out"`), "tool=read decision=denied grant="+grant+" outcome=denied effect=none")
-	wantParts(t, lineFor(t, lines, "operation ", `call="sh"`), "tool=unknown decision=rejected grant="+grant+" outcome=rejected effect=none")
+	if _, err := os.Stat(absolute); !os.IsNotExist(err) {
+		t.Errorf("an absolute file-tool path was written: %v", err)
+	}
+	lines := workLines(t, dir, home, field(t, diag.String(), "run="))
+	wantParts(t, lines[0], "tools=agent")
+	wantParts(t, lineFor(t, lines, "operation ", `call="out"`), "tool=read decision=rejected outcome=rejected effect=none")
+	wantParts(t, lineFor(t, lines, "operation ", `call="abs"`), "tool=write decision=rejected outcome=rejected effect=none")
+	wantParts(t, lineFor(t, lines, "operation ", `call="odd"`), "tool=unknown decision=rejected outcome=rejected effect=none")
+	wantParts(t, lineFor(t, lines, "operation ", `call="sh"`), "tool=shell decision=allowed outcome=ok effect=untracked shell_status=exited exit_code=0")
 	lineFor(t, lines, "outcome completed", "")
-	lineFor(t, workLines(t, dir, home, runs["--read-only"]), "grant ", "mode=read_only scope=workspace")
-	none := workLines(t, dir, home, runs[""])
-	lineFor(t, none, "grant ", "mode=none scope=workspace")
-	if len(none) != 4 {
-		t.Errorf("text-only run records %q", none)
+	for _, l := range lines {
+		if strings.Contains(l, "grant") || strings.Contains(l, "denied") {
+			t.Errorf("history line %q", l)
+		}
 	}
 }
 
@@ -170,8 +185,10 @@ func TestWorkHistoryUnknownAfterCrash(t *testing.T) {
 				"assistant: " + summaryHeader + "\n- tool=read state=confirmed\n- tool=edit state=unknown: " + unknownWording + " | " + endingNote("interrupted"),
 				"user: next",
 			}
-			if got := describeAll(req.Messages); !slices.Equal(got, want) || len(req.Tools) != 0 {
-				t.Errorf("continuation sent %d tools and\n%s\nwant\n%s", len(req.Tools), strings.Join(got, "\n"), strings.Join(want, "\n"))
+			// The continuation is an agent run again.
+			wantTools(t, req, durableTools...)
+			if got := describeAll(req.Messages); !slices.Equal(got, want) {
+				t.Errorf("continuation sent\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 			}
 			return answer("fine", "")
 		}
@@ -179,7 +196,7 @@ func TestWorkHistoryUnknownAfterCrash(t *testing.T) {
 		return answer("no", "")
 	})
 	env := append(p.env(), "CALLOSUM_HOME="+home)
-	_, diag, code := runChild(t, dir, append(env, "CALLOSUM_TEST_BARRIER=after-effect#2"), "--allow-write", "--timeout", "5s", "edit the note")
+	_, diag, code := runChild(t, dir, append(env, "CALLOSUM_TEST_BARRIER=after-effect#2"), "--timeout", "5s", "edit the note")
 	if code != killed {
 		t.Fatalf("crashing child exited %d: %s", code, diag)
 	}
@@ -246,7 +263,7 @@ func TestWorkHistoryCancelAfterEdit(t *testing.T) {
 	})
 	p.setenv(t)
 	var out, diag bytes.Buffer
-	if code := run([]string{"--allow-write", "--timeout", "5s", "change color"}, &out, &diag); code != 130 {
+	if code := run([]string{"--timeout", "5s", "change color"}, &out, &diag); code != 130 {
 		t.Fatalf("status %d stderr %q", code, diag.String())
 	}
 	lines := workLines(t, dir, home, field(t, diag.String(), "run="))
@@ -270,7 +287,7 @@ func TestFailedEditThatLeftTheFileUnchangedHasNoEffect(t *testing.T) {
 	})
 	p.setenv(t)
 	var out, diag bytes.Buffer
-	if code := run([]string{"--allow-write", "--timeout", "5s", "change color"}, &out, &diag); code != 0 {
+	if code := run([]string{"--timeout", "5s", "change color"}, &out, &diag); code != 0 {
 		t.Fatalf("status %d stderr %q", code, diag.String())
 	}
 	lines := workLines(t, dir, home, field(t, diag.String(), "run="))
@@ -291,7 +308,7 @@ func TestStoreFailureBeforeAcceptanceSendsNothing(t *testing.T) {
 	})
 	p.setenv(t)
 	var out, diag bytes.Buffer
-	if code := run([]string{"--allow-write", "--timeout", "5s", "write something"}, &out, &diag); code == 0 || out.Len() != 0 {
+	if code := run([]string{"--timeout", "5s", "write something"}, &out, &diag); code == 0 || out.Len() != 0 {
 		t.Fatalf("status %d stdout %q stderr %q", code, out.String(), diag.String())
 	}
 	entries, err := os.ReadDir(dir)
@@ -331,7 +348,7 @@ func TestWorkHistoryStoresNoPayloads(t *testing.T) {
 	})
 	p.setenv(t)
 	var out, diag bytes.Buffer
-	if code := run([]string{"--allow-native", "--timeout", "5s", "please " + prompt}, &out, &diag); code != 0 || out.String() != "done" {
+	if code := run([]string{"--timeout", "5s", "please " + prompt}, &out, &diag); code != 0 || out.String() != "done" {
 		t.Fatalf("status %d stdout %q stderr %q", code, out.String(), diag.String())
 	}
 	conv := field(t, diag.String(), "conversation=")
@@ -445,10 +462,10 @@ func TestEphemeralToolRunsLeaveNoData(t *testing.T) {
 	})
 	p.setenv(t)
 	var out, diag bytes.Buffer
-	if code := run([]string{"--ephemeral", "--allow-write", "--timeout", "5s", "write"}, &out, &diag); code != 0 || out.String() != "written" {
+	if code := run([]string{"--ephemeral", "--timeout", "5s", "write"}, &out, &diag); code != 0 || out.String() != "written" {
 		t.Fatalf("status %d stdout %q stderr %q", code, out.String(), diag.String())
 	}
-	if code := run([]string{"--ephemeral", "--allow-write", "--timeout", "5s", "fail"}, &out, &diag); code != 1 {
+	if code := run([]string{"--ephemeral", "--timeout", "5s", "fail"}, &out, &diag); code != 1 {
 		t.Fatalf("failing run: status %d stderr %q", code, diag.String())
 	}
 	if got, err := os.ReadFile("new.txt"); err != nil || string(got) != "x" {
@@ -459,15 +476,19 @@ func TestEphemeralToolRunsLeaveNoData(t *testing.T) {
 	}
 }
 
-// TestWorkFlagsAreRejectedOutsideWork: tool and work flags are rejected for
-// listing, inspection, history and (except tool flags) ephemeral runs, and
-// out-of-range values are usage errors that touch no data.
+// TestWorkFlagsAreRejectedOutsideWork: limit and work flags are rejected for
+// commands that start no agent run (listing, inspection, history, ask,
+// steer), work flags for ephemeral runs, and out-of-range values are usage
+// errors that touch no data.
 func TestWorkFlagsAreRejectedOutsideWork(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "data")
 	t.Setenv("CALLOSUM_HOME", home)
 	for _, args := range [][]string{
-		{"--allow-write", "resume", "abcd"},
-		{"--read-only", "resume"},
+		{"--max-requests", "3", "resume", "abcd"},
+		{"--max-calls", "3", "resume"},
+		{"--max-calls", "3", "resume", "--context", "abcd"},
+		{"--max-requests", "3", "ask", "abcd", "question"},
+		{"--max-calls", "3", "steer", "abcd", "message"},
 		{"--retain-context", "resume"},
 		{"--request-id", "r1", "resume", "abcd"},
 		{"--max-context-bytes", "10", "history", "abcd"},
@@ -480,7 +501,7 @@ func TestWorkFlagsAreRejectedOutsideWork(t *testing.T) {
 		{"--request-id", " ", "prompt"},
 		{"--request-id", "a\tb", "prompt"},
 		{"--request-id", strings.Repeat("r", 257), "prompt"},
-		{"--allow-native", "history", "abcd"},
+		{"--max-requests", "3", "history", "abcd"},
 		{"history"},
 		{"history", "--path"},
 		{"history", "a", "b"},
@@ -494,4 +515,62 @@ func TestWorkFlagsAreRejectedOutsideWork(t *testing.T) {
 	if _, err := os.Stat(home); !os.IsNotExist(err) {
 		t.Fatalf("usage errors touched the data directory: %v", err)
 	}
+}
+
+// TestHistoryShowsLegacyGrants rewrites a finished delegation tree's stored
+// rows as a run recorded before ADR 0011 would have them: history then shows
+// each legacy grant as history, names it on the run's operations and its
+// child link, and reports the child's grant as derived from its parent's.
+func TestHistoryShowsLegacyGrants(t *testing.T) {
+	dir, home := workspace(t)
+	writeFile(t, "notes.txt", "hello\n")
+	p := newScripted(t, func(_ int, req wire.Request) string {
+		switch {
+		case from(req, "CHILD-LEGACY"):
+			return answer("child done", "")
+		case replies(req) == 0:
+			return calls("", callBlock("r1", "read", `{"path":"notes.txt"}`), delegateBlock("d1", map[string]any{"brief": "CHILD-LEGACY"}))
+		case hasNotice(req, ""):
+			return answer("root done", "")
+		}
+		return answer("waiting", "")
+	})
+	_, diag, code := runChild(t, dir, append(p.env(), "CALLOSUM_HOME="+home), rootTask)
+	if code != 0 {
+		t.Fatalf("root: status %d:\n%s", code, diag)
+	}
+	rootRun, childRun := field(t, diag, "run="), field(t, diag, "delegation child=")
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(home, "history.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	legacy := func(run, mode, granter string) string {
+		t.Helper()
+		var id string
+		if scanErr := db.QueryRowContext(t.Context(), `SELECT id FROM grants WHERE run_id = ?`, run).Scan(&id); scanErr != nil {
+			t.Fatal(scanErr)
+		}
+		if _, execErr := db.ExecContext(t.Context(), `UPDATE grants SET mode = ?, scope = 'workspace', bounded = 1, granter = ? WHERE id = ?`, mode, granter, id); execErr != nil {
+			t.Fatal(execErr)
+		}
+		return id
+	}
+	rootGrant := legacy(rootRun, "allow_write", "alice")
+	childGrant := legacy(childRun, "read_only", "run:"+rootRun)
+	root, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	lines := workLines(t, dir, home, rootRun)
+	wantParts(t, lines[0], "tools=agent delegated_by=none")
+	if want := fmt.Sprintf(`legacy_grant %s mode=allow_write scope=workspace root=%q bounded=true granter="alice" via=cli_flag duration=run`, rootGrant, root); lines[1] != want {
+		t.Errorf("legacy grant line\n%s\nwant\n%s", lines[1], want)
+	}
+	wantParts(t, lineFor(t, lines, "operation ", `call="r1"`), "tool=read decision=allowed legacy_grant="+rootGrant+" outcome=ok effect=none")
+	wantParts(t, lineFor(t, lines, "delegation child=", childRun), "depth=1 legacy_grant=read_only allow_delegation=false")
+	child := workLines(t, dir, home, childRun)
+	wantParts(t, child[0], "tools=agent", "delegated_by="+rootRun)
+	wantParts(t, child[1], "legacy_grant "+childGrant+" mode=read_only", `granter="run:`+rootRun+`" via=delegation duration=run derived_from=`+rootGrant)
 }

@@ -23,7 +23,7 @@ func lockDir(dir *os.File) error {
 		return err
 	}
 	if errors.Is(lockErr, syscall.EWOULDBLOCK) {
-		return errors.New("another Callosum writer is using this workspace; wait for it to finish")
+		return ErrBusy
 	}
 	if lockErr != nil {
 		return errors.New("cannot lock the workspace for writing")

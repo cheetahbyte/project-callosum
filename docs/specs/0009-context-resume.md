@@ -16,7 +16,7 @@ After Callosum exits, a user can send a new prompt to an earlier durable convers
 
   Orphan or duplicate results never reach the provider.
 - **Provider metadata.** Keep provider, API, model and stop reason. Use only provider continuation data explicitly approved for retention; never persist opaque request envelopes by default. Retained aborted text stays marked aborted; calls from an aborted reply are never included. Summary mode uses the ending note instead.
-- **No replay.** Reconstruction never dispatches a tool, retries an inference request or repeats an earlier prompt. The model may choose to call a tool again in the new execution. That call is a new operation, subject to current authority.
+- **No replay.** Reconstruction never dispatches a tool, retries an inference request or repeats an earlier prompt. The model may choose to call a tool again in the new execution. That call is a new operation, subject to current argument validation and limits.
 - **Limits apply to the rebuilt context.** `--max-context-bytes` caps the bytes sent as text, arguments and results, including the new prompt (1–262144, default 262144). Refuse oversized context before accepting the new run or sending a request. No silent truncation or compaction.
 
 ## Progress and failure
@@ -47,8 +47,8 @@ Use a controlled Soma endpoint, scripted replies, a disposable workspace and a t
 ## Decisions and proof
 
 1. **Retention is per run.** `--retain-context` commits reply text, call names and raw arguments with the request settlement, and the exact result sent to the model with the operation settlement. Payloads stay transcript-side. Without retention, a summary uses safe metadata and never invents calls.
-2. **Fresh prompt and grant.** A follow-up links to the previous run (`follows=`). Only an explicit tool flag grants tools for the new run. Listing and inspection reject tool flags. Recovery never dispatches anything.
+2. **Fresh prompt.** A follow-up links to the previous run (`follows=`). It is a new agent run with all local tools ([trusted agents](../adr/0011-trusted-agents.md); until then only an explicit tool flag granted tools for the new run). It records no grant and restores nothing from earlier runs. Recovery never dispatches anything.
 3. **Binding and cap.** Match workspace, endpoint, upstream and model. Check the rebuilt context inside acceptance; refuse malformed or oversized context without inserting a run or sending a request.
 4. **Ordered reconstruction.** Match operations within each originating reply and send one result per retained call. Unknown effects may have taken effect; verify before retrying. Not-started, refused and confirmed-without-payload calls get their own markers when needed. Aborted replies authorize no calls.
 
-Proof: [text-only CLI](../../cmd/callosum/continuation_test.go), [CLI stopped stream, ephemeral and truncated targets, corrupt records](../../cmd/callosum/faults_test.go), [CLI follow-ups, links, grants and refusals](../../cmd/callosum/recovery_test.go), [inspection flag rejection](../../cmd/callosum/work_test.go), [history retention and pairing](../../internal/history/recovery_test.go), [inference message order, markers, malformed history and byte limits](../../internal/inference/continuation_test.go).
+Proof: [text-only CLI](../../cmd/callosum/continuation_test.go), [CLI stopped stream, ephemeral and truncated targets, corrupt records](../../cmd/callosum/faults_test.go), [CLI follow-ups, links, agent-run continuations and refusals](../../cmd/callosum/recovery_test.go), [continuations as agent runs through the runtime directly](../../internal/runtime/workspace_test.go), [inspection flag rejection](../../cmd/callosum/work_test.go), [history retention and pairing](../../internal/history/recovery_test.go), [inference message order, markers, malformed history and byte limits](../../internal/inference/continuation_test.go).

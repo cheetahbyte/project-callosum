@@ -11,9 +11,9 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/history/internal/sqldb"
 )
 
-func begin(t *testing.T, s *Store, id, prompt string, g Grant) *Pending {
+func begin(t *testing.T, s *Store, id, prompt string, tools bool) *Pending {
 	t.Helper()
-	p, err := s.Begin(context.Background(), bind("/ws"), id, prompt, opts(g))
+	p, err := s.Begin(context.Background(), bind("/ws"), id, prompt, opts(tools))
 	if err != nil {
 		t.Fatalf("Begin: %v", err)
 	}
@@ -134,7 +134,7 @@ func TestVersionOneStoreMigratesAndOldRunsHaveNoWorkHistory(t *testing.T) {
 			t.Errorf("Inspect(%q) err = %v, want ErrRunNotFound", id, err)
 		}
 	}
-	p := begin(t, s, conv, "new", noGrant)
+	p := begin(t, s, conv, "new", textRun)
 	if len(p.Prior) != 2 || len(p.Unknown) != 0 {
 		t.Fatalf("continuation of old conversation = %+v", p)
 	}
@@ -147,8 +147,8 @@ func TestWorkHistoryRoundTripAfterReopen(t *testing.T) {
 	dir := t.TempDir()
 	ctx := context.Background()
 	s := open(t, dir)
-	p := begin(t, s, "", "fix the test", Grant{Mode: "allow_native", Granter: "alice"})
-	if p.GrantID == "" || len(p.Unknown) != 0 {
+	p := begin(t, s, "", "fix the test", agentRun)
+	if !p.Tools || len(p.Unknown) != 0 {
 		t.Fatalf("pending = %+v", p)
 	}
 	d0, d1, d2 := digest("0", 10), digest("1", 11), digest("2", 12)
@@ -158,13 +158,12 @@ func TestWorkHistoryRoundTripAfterReopen(t *testing.T) {
 	code := 1
 	sh := operation(t, p, r1, "shell", "allowed", nil, &Settlement{Outcome: "ok", Effect: "untracked", ShellStatus: "exited", ExitCode: &code})
 	r2 := request(t, p, 2, Usage{})
-	denied := operation(t, p, r2, "read", "denied", nil, &Settlement{Outcome: "denied", Effect: "none"})
 	rejected := operation(t, p, r2, "launch", "rejected", nil, &Settlement{Outcome: "rejected", Effect: "none"})
 	request(t, p, 3, Usage{Input: i64(5), Output: i64(7), CacheRead: i64(0), CacheWrite: i64(0)})
 	must(t, p.Finish(ctx, "done", "completed"))
 	closePending(t, p)
 	// A later turn creates another file and replaces src/a.go again.
-	p2 := begin(t, s, p.ID, "again", Grant{Mode: "allow_write"})
+	p2 := begin(t, s, p.ID, "again", agentRun)
 	r := request(t, p2, 1, Usage{})
 	operation(t, p2, r, "write", "allowed", nil, edit("new.txt", nil, d2))
 	operation(t, p2, r, "write", "allowed", nil, edit("src/a.go", &d1, d2))
@@ -179,11 +178,10 @@ func TestWorkHistoryRoundTripAfterReopen(t *testing.T) {
 		rec.State != "completed" || rec.Outcome != "completed" || rec.FinishedAt.Before(rec.StartedAt) {
 		t.Fatalf("run = %+v", rec)
 	}
-	if g := rec.Grant; g.ID != p.GrantID || g.Mode != "allow_native" || g.Scope != "unrestricted" || g.Root != "/ws" ||
-		g.Bounded || g.Granter != "alice" || g.Via != "cli_flag" || g.Duration != "run" || g.At.IsZero() {
-		t.Fatalf("grant = %+v", g)
+	if !rec.Tools || rec.LegacyGrant != nil {
+		t.Fatalf("run kind: tools %v, legacy grant %+v; want an agent run without a legacy grant", rec.Tools, rec.LegacyGrant)
 	}
-	if got := kinds(rec.Entries); got != "ROOCOROOR" {
+	if got := kinds(rec.Entries); got != "ROOCOROR" {
 		t.Fatalf("entry kinds = %s", got)
 	}
 	for i := 1; i < len(rec.Entries); i++ {
@@ -191,7 +189,7 @@ func TestWorkHistoryRoundTripAfterReopen(t *testing.T) {
 			t.Fatalf("entries out of order: %+v", rec.Entries)
 		}
 	}
-	u1, u2, u3 := rec.Entries[0].Request.Usage, rec.Entries[5].Request.Usage, rec.Entries[8].Request.Usage
+	u1, u2, u3 := rec.Entries[0].Request.Usage, rec.Entries[5].Request.Usage, rec.Entries[7].Request.Usage
 	if *u1.Input != 10 || *u1.Output != 0 || u1.CacheRead != nil || *u1.CacheWrite != 3 {
 		t.Errorf("usage 1 = %+v", u1)
 	}
@@ -208,13 +206,12 @@ func TestWorkHistoryRoundTripAfterReopen(t *testing.T) {
 		{1, read, "read", "allowed", "ok", "none"},
 		{2, ed, "edit", "allowed", "ok", "confirmed"},
 		{4, sh, "shell", "allowed", "ok", "untracked"},
-		{6, denied, "read", "denied", "denied", "none"},
-		{7, rejected, "launch", "rejected", "rejected", "none"},
+		{6, rejected, "launch", "rejected", "rejected", "none"},
 	}
 	for _, w := range wantOps {
 		o := rec.Entries[w.entry].Operation
 		if o == nil || o.ID != w.id || o.Tool != w.tool || o.Decision != w.decision || o.Outcome != w.outcome ||
-			o.Effect != w.effect || o.GrantID != p.GrantID || o.CallID != "call_"+w.id[:6] || o.SettledAt.IsZero() {
+			o.Effect != w.effect || o.LegacyGrantID != "" || o.CallID != "call_"+w.id[:6] || o.SettledAt.IsZero() {
 			t.Errorf("operation %d = %+v", w.entry, o)
 		}
 	}
@@ -225,7 +222,7 @@ func TestWorkHistoryRoundTripAfterReopen(t *testing.T) {
 		t.Errorf("shell = %+v", o)
 	}
 	if o := rec.Entries[6].Operation; o.RequestID != r2 {
-		t.Errorf("denied = %+v", o)
+		t.Errorf("rejected = %+v", o)
 	}
 	c := rec.Entries[3].Change
 	if c == nil || c.OperationID != ed || c.Path != "src/a.go" || c.Created || *c.Before != d0 || c.After != d1 {
@@ -254,7 +251,7 @@ func TestUnsettledOperationReadsUnknownAfterReopen(t *testing.T) {
 	dir := t.TempDir()
 	ctx := context.Background()
 	s := open(t, dir)
-	p := begin(t, s, "", "q", Grant{Mode: "allow_write"})
+	p := begin(t, s, "", "q", agentRun)
 	d0, d1 := digest("a", 1), digest("b", 2)
 	r := request(t, p, 1, Usage{})
 	operation(t, p, r, "edit", "allowed", &d0, edit("a.txt", &d0, d1))
@@ -283,7 +280,7 @@ func TestUnsettledOperationReadsUnknownAfterReopen(t *testing.T) {
 		t.Fatalf("unfinished request = %+v", q)
 	}
 
-	next := begin(t, s, p.ID, "continue", noGrant)
+	next := begin(t, s, p.ID, "continue", textRun)
 	want := []UnknownOperation{{p.RunID, pending, "edit"}, {p.RunID, cancelled, "write"}}
 	if fmt.Sprint(next.Unknown) != fmt.Sprint(want) {
 		t.Fatalf("unknown = %+v, want %+v", next.Unknown, want)
@@ -293,7 +290,7 @@ func TestUnsettledOperationReadsUnknownAfterReopen(t *testing.T) {
 func TestTerminalOutcomeIsNeverRewritten(t *testing.T) {
 	s := open(t, t.TempDir())
 	ctx := context.Background()
-	p := begin(t, s, "", "q", noGrant)
+	p := begin(t, s, "", "q", textRun)
 	must(t, p.Cancel(ctx))
 	must(t, p.Finish(ctx, "", "cancelled"))
 	for name, err := range map[string]error{
@@ -310,7 +307,7 @@ func TestTerminalOutcomeIsNeverRewritten(t *testing.T) {
 	}
 
 	// Another writer stored a terminal outcome first: Finish changes nothing.
-	q := begin(t, s, "", "q2", noGrant)
+	q := begin(t, s, "", "q2", textRun)
 	_, err := rawDB(t, s.root.Name()).ExecContext(ctx, "UPDATE runs SET outcome = 'failed', finished_at = 1 WHERE id = ?", q.RunID)
 	must(t, err)
 	if err := q.Finish(ctx, "answer", "completed"); !errors.Is(err, ErrStorage) {
@@ -332,20 +329,12 @@ func TestTerminalOutcomeIsNeverRewritten(t *testing.T) {
 func TestInvalidRecordsWriteNothing(t *testing.T) {
 	s := open(t, t.TempDir())
 	ctx := context.Background()
-	if _, err := s.Begin(ctx, bind("/ws"), "", "q", opts(Grant{Mode: "admin"})); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("unknown grant mode err = %v", err)
-	}
-	if got := list(t, s, "/ws"); len(got) != 0 {
-		t.Fatalf("rejected grant created %+v", got)
-	}
-
-	other := begin(t, s, "", "other", noGrant)
+	other := begin(t, s, "", "other", textRun)
 	foreign := request(t, other, 1, Usage{})
-	p := begin(t, s, "", "q", Grant{Mode: "allow_write"})
+	p := begin(t, s, "", "q", agentRun)
 	d := digest("d", 4)
 	req := request(t, p, 1, Usage{})
 	allowed := operation(t, p, req, "edit", "allowed", nil, nil)
-	denied := operation(t, p, req, "read", "denied", nil, nil)
 	rejected := operation(t, p, req, "nope", "rejected", nil, nil)
 	settled := operation(t, p, req, "read", "allowed", nil, &Settlement{Outcome: "ok", Effect: "none"})
 	before := render(inspect(t, s, p.RunID))
@@ -370,8 +359,9 @@ func TestInvalidRecordsWriteNothing(t *testing.T) {
 		"negative size":            {allowed, *edit("a", nil, digest("d", -1))},
 		"unknown effect":           {allowed, Settlement{Outcome: "ok", Effect: "maybe"}},
 		"unknown outcome":          {allowed, Settlement{Outcome: "fine", Effect: "none"}},
-		"denied settles ok":        {denied, Settlement{Outcome: "ok", Effect: "none"}},
-		"denied with effect":       {denied, Settlement{Outcome: "denied", Effect: "unknown"}},
+		"allowed settles denied":   {allowed, Settlement{Outcome: "denied", Effect: "none"}},
+		"rejected settles ok":      {rejected, Settlement{Outcome: "ok", Effect: "none"}},
+		"rejected with effect":     {rejected, Settlement{Outcome: "rejected", Effect: "unknown"}},
 		"rejected settles denied":  {rejected, Settlement{Outcome: "denied", Effect: "none"}},
 		"already settled":          {settled, Settlement{Outcome: "ok", Effect: "none"}},
 		"unknown operation":        {randomID(), Settlement{Outcome: "ok", Effect: "none"}},
@@ -387,6 +377,7 @@ func TestInvalidRecordsWriteNothing(t *testing.T) {
 		"long call ID":     {ID: randomID(), RequestID: req, CallID: strings.Repeat("x", maxLabel+1), Tool: "read", Decision: "allowed"},
 		"control call ID":  {ID: randomID(), RequestID: req, CallID: "a\x00", Tool: "read", Decision: "allowed"},
 		"unknown decision": {ID: randomID(), RequestID: req, Tool: "read", Decision: "maybe"},
+		"denied decision":  {ID: randomID(), RequestID: req, Tool: "read", Decision: "denied"},
 		"no tool":          {ID: randomID(), RequestID: req, Decision: "allowed"},
 		"bad ID":           {ID: "x", RequestID: req, Tool: "read", Decision: "allowed"},
 		"bad before":       {ID: randomID(), RequestID: req, Tool: "edit", Decision: "allowed", Before: &Digest{SHA256: "x"}},
@@ -423,14 +414,31 @@ func TestInvalidRecordsWriteNothing(t *testing.T) {
 	}
 }
 
-func TestGrantsAreRecordedForEveryMode(t *testing.T) {
-	s := open(t, t.TempDir())
-	for _, mode := range []string{"none", "read_only", "allow_write"} {
-		p := begin(t, s, "", "q", Grant{Mode: mode})
-		g := inspect(t, s, p.RunID).Grant
-		if g.ID != p.GrantID || g.Mode != mode || g.Scope != "workspace" || g.Root != "/ws" || !g.Bounded || g.Granter != "unknown" {
-			t.Errorf("%s grant = %+v", mode, g)
+func TestAgentAndTextOnlyRunsRoundTripWithoutAGrant(t *testing.T) {
+	dir := t.TempDir()
+	s := open(t, dir)
+	agent := begin(t, s, "", "fix it", agentRun)
+	text := begin(t, s, "", "what is this?", textRun)
+	if !agent.Tools || text.Tools {
+		t.Fatalf("pending tools: agent %v, text-only %v", agent.Tools, text.Tools)
+	}
+	closePending(t, agent)
+	closePending(t, text)
+	closeStore(t, s)
+
+	s = open(t, dir)
+	for run, want := range map[string]bool{agent.RunID: true, text.RunID: false} {
+		rec := inspect(t, s, run)
+		if rec.Tools != want || rec.LegacyGrant != nil {
+			t.Errorf("run %s: tools %v, legacy grant %+v; want tools %v and no legacy grant", run[:8], rec.Tools, rec.LegacyGrant, want)
 		}
+	}
+	// The storage row the schema requires carries the no-grant marker.
+	var rows, marked int
+	must(t, rawDB(t, dir).QueryRowContext(t.Context(), "SELECT count(*), count(*) FILTER (WHERE granter = ?) FROM grants", noGrantGranter).
+		Scan(&rows, &marked))
+	if rows != 2 || marked != 2 {
+		t.Fatalf("%d of %d stored rows carry the no-grant marker, want 2 of 2", marked, rows)
 	}
 }
 
@@ -439,7 +447,7 @@ func TestWorkHistoryHoldsNoTranscriptText(t *testing.T) {
 	s := open(t, dir)
 	ctx := context.Background()
 	const promptSecret, answerSecret = "PROMPT-SENTINEL-7f3a", "ANSWER-SENTINEL-91bc"
-	p := begin(t, s, "", "please "+promptSecret, Grant{Mode: "allow_native", Granter: "alice"})
+	p := begin(t, s, "", "please "+promptSecret, agentRun)
 	d := digest("e", 3)
 	r := request(t, p, 1, Usage{Input: i64(1)})
 	operation(t, p, r, "write", "allowed", nil, edit("out.txt", nil, d))

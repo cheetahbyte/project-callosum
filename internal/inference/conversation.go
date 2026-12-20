@@ -63,7 +63,7 @@ const (
 	CallConfirmed  CallState = "confirmed"   // settled, with a known effect
 	CallUnknown    CallState = "unknown"     // started, but how it ended was not recorded
 	CallNotStarted CallState = "not_started" // never started
-	CallRefused    CallState = "refused"     // denied or rejected before it ran
+	CallRefused    CallState = "refused"     // not dispatched: rejected (or, in older history, denied) before it ran
 )
 
 // PriorCall is one tool call of an earlier reply.
@@ -261,7 +261,7 @@ func messageBytes(msgs []soma.Message) int {
 }
 
 // sentCalls returns the calls of rp that are sent: none for an aborted
-// reply, whose calls were incomplete and authorized nothing.
+// reply, whose calls were incomplete and dispatched nothing.
 func sentCalls(rp PriorReply) []PriorCall {
 	if rp.Aborted {
 		return nil

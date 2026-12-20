@@ -16,9 +16,9 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/history/internal/sqldb"
 )
 
-// Work history records what a run did: its grant, each model request and
-// each tool operation with its authority decision, outcome, effect and
-// workspace change. It holds no payloads: no prompt or answer text, tool
+// Work history records what a run did: whether it was offered tools, each
+// model request and each tool operation with its decision, outcome, effect
+// and workspace change. It holds no payloads: no prompt or answer text, tool
 // arguments, file contents, commands or output. A run that retains context
 // also stores reply text, tool arguments and tool results, in separate
 // transcript-side tables only. Every write method commits one transaction
@@ -27,18 +27,34 @@ import (
 const maxLabel = 256 // bytes in a call ID, tool name, finish reason or shell status
 
 var (
-	grantModes = map[string]bool{"none": true, "read_only": true, "allow_write": true, "allow_native": true}
-	upstreams  = map[string]bool{"not_dispatched": true, "reported": true, "unknown": true}
-	decisions  = map[string]bool{"allowed": true, "denied": true, "rejected": true}
-	opOutcomes = map[string]bool{"ok": true, "error": true, "rejected": true, "denied": true, "cancelled": true}
+	upstreams = map[string]bool{"not_dispatched": true, "reported": true, "unknown": true}
+	// New operations are never denied (ADR 0011); legacy rows may read
+	// "denied" as decision and outcome.
+	decisions  = map[string]bool{"allowed": true, "rejected": true}
+	opOutcomes = map[string]bool{"ok": true, "error": true, "rejected": true, "cancelled": true}
 	effects    = map[string]bool{"none": true, "confirmed": true, "unknown": true, "untracked": true}
 )
 
-// Grant is the authority a user gave a run through a CLI flag, for that run.
-type Grant struct {
-	Mode    string // none, read_only, allow_write or allow_native
-	Granter string // OS user name; empty records "unknown"
-}
+// Every run must have a row in the grants table: operations.grant_id and
+// delegations.parent_grant_id reference it and the schema has no other
+// place for it. Since ADR 0011 no grant is made, so new runs store that row
+// only for storage compatibility, with these values, and an empty granter.
+// Runs recorded before stored the OS user name, "unknown" or "run:PARENT",
+// never an empty granter, so the empty granter marks a run recorded after
+// ADR 0011, whose row is not a grant.
+const (
+	noGrantGranter = ""
+	agentRunMode   = "allow_native" // a run offered the workspace tools
+	textRunMode    = "none"         // a run offered no tools
+)
+
+// legacyGrant reports whether a stored grants row with granter is a real
+// grant recorded before ADR 0011.
+func legacyGrant(granter string) bool { return granter != noGrantGranter }
+
+// storedTools reports whether a run whose grants row has mode was offered
+// tools. Every legacy mode but "none" offered some.
+func storedTools(mode string) bool { return mode != textRunMode }
 
 // UnknownOperation is an earlier operation whose effect is unknown, either
 // recorded as unknown or never settled.
@@ -96,7 +112,7 @@ type Intent struct {
 	ID, RequestID string
 	CallID        string // the model's call ID
 	Tool          string
-	Decision      string  // allowed, denied or rejected
+	Decision      string  // allowed or rejected (invalid arguments)
 	Before        *Digest // expected content before a write, when known
 	Position      int     // the call's position in its reply
 	ArgsSHA256    string  // lowercase hex SHA-256 of the raw arguments, or empty
@@ -114,7 +130,7 @@ type Change struct {
 // Settlement settles a tool operation. Change is required exactly when
 // Effect is confirmed.
 type Settlement struct {
-	Outcome     string // ok, error, rejected, denied or cancelled
+	Outcome     string // ok, error, rejected or cancelled
 	Effect      string // none, confirmed, unknown or untracked
 	ShellStatus string // shell exit status category, or empty
 	ExitCode    *int
@@ -122,8 +138,9 @@ type Settlement struct {
 	Result      *Result // what the model was sent; stored only when the run retains context
 }
 
-// GrantRecord is a stored grant. A delegated run's grant reads Via
-// "delegation" and names the parent's grant in DerivedFrom.
+// GrantRecord is a legacy grant, stored for a run recorded before ADR 0011
+// removed grants. A delegated run's grant reads Via "delegation" and names
+// the parent's grant in DerivedFrom.
 type GrantRecord struct {
 	ID, Mode, Scope, Root, Granter, Via, Duration string
 	DerivedFrom                                   string // the parent's grant of a delegated run, else ""
@@ -142,13 +159,17 @@ type RequestRecord struct {
 }
 
 // OperationRecord is a stored tool operation. An unsettled operation has an
-// empty Outcome, Effect "unknown" and a zero SettledAt.
+// empty Outcome, Effect "unknown" and a zero SettledAt. Decision and
+// Outcome are read as stored: legacy runs may hold "denied".
 type OperationRecord struct {
-	ID, RequestID, CallID, Tool, Decision, GrantID string
-	StartedAt, SettledAt                           time.Time
-	Outcome, Effect, ShellStatus                   string
-	ExitCode                                       *int
-	Before                                         *Digest
+	ID, RequestID, CallID, Tool, Decision string
+	// LegacyGrantID is the legacy grant the operation was decided under,
+	// for a run recorded before ADR 0011; empty for later runs.
+	LegacyGrantID                string
+	StartedAt, SettledAt         time.Time
+	Outcome, Effect, ShellStatus string
+	ExitCode                     *int
+	Before                       *Digest
 }
 
 // ChangeRecord is a stored workspace change.
@@ -177,8 +198,13 @@ type RunRecord struct {
 	Outcome                                                                                  string // terminal outcome, or "" for an incomplete record
 	StartedAt                                                                                time.Time
 	FinishedAt                                                                               time.Time
-	Grant                                                                                    GrantRecord
-	Entries                                                                                  []Entry // in sequence order
+	// Tools reports an agent run, offered the workspace tools; false is a
+	// text-only run.
+	Tools bool
+	// LegacyGrant is the grant of a run recorded before ADR 0011, nil for
+	// a later run, which had no grant.
+	LegacyGrant *GrantRecord
+	Entries     []Entry // in sequence order
 
 	Format         int // record format of the run
 	Retained       bool
@@ -215,9 +241,9 @@ type PathChange struct {
 	At                                 time.Time
 }
 
-// insertWork records the run's work record and grant during acceptance.
+// insertWork records the run's work record and its storage row in grants
+// during acceptance.
 func (s *Store) insertWork(ctx context.Context, q *sqldb.Queries, p *Pending, workspace, agent string, instruction int64, o Options, now int64) error {
-	g := o.Grant
 	err := q.InsertWorkRun(ctx, sqldb.InsertWorkRunParams{
 		RunID: p.RunID, AgentID: agent, InstanceID: s.instance, InstructionSeq: instruction,
 		RetainContext: boolInt(o.Retain), ClientRequestID: nullString(o.ClientRequest), FollowsRunID: nullString(p.FollowsRunID),
@@ -230,17 +256,15 @@ func (s *Store) insertWork(ctx context.Context, q *sqldb.Queries, p *Pending, wo
 	if err != nil {
 		return err
 	}
-	scope, bounded := "workspace", int64(1)
-	if g.Mode == "allow_native" {
-		scope, bounded = "unrestricted", 0
-	}
-	granter := g.Granter
-	if granter == "" {
-		granter = "unknown"
+	// The scope and bounded values are the ones legacy rows paired with
+	// each mode; they describe no restriction.
+	mode, scope, bounded := textRunMode, "workspace", int64(1)
+	if p.Tools {
+		mode, scope, bounded = agentRunMode, "unrestricted", 0
 	}
 	return q.InsertGrant(ctx, sqldb.InsertGrantParams{
-		ID: p.GrantID, RunID: p.RunID, Seq: seq, Mode: g.Mode, Scope: scope, Root: workspace,
-		Bounded: bounded, Granter: granter, CreatedAt: now,
+		ID: p.storageRow, RunID: p.RunID, Seq: seq, Mode: mode, Scope: scope, Root: workspace,
+		Bounded: bounded, Granter: noGrantGranter, CreatedAt: now,
 	})
 }
 
@@ -399,8 +423,8 @@ func (p *Pending) insertReply(ctx context.Context, q *sqldb.Queries, requestID s
 	})
 }
 
-// BeginOperation records an operation intent with its authority decision
-// under the run's grant. It must commit before the handler runs. While
+// BeginOperation records an operation intent with its decision. It must
+// commit before the handler runs. While
 // steering is pending for the run it records nothing and returns an error
 // wrapping ErrSteered: the call must not start.
 func (p *Pending) BeginOperation(ctx context.Context, op Intent) error {
@@ -434,7 +458,7 @@ func (p *Pending) BeginOperation(ctx context.Context, op Intent) error {
 		sha, size := nullDigest(op.Before)
 		return q.InsertOperation(ctx, sqldb.InsertOperationParams{
 			ID: op.ID, RunID: p.RunID, Seq: seq, RequestID: op.RequestID, CallID: op.CallID, Tool: op.Tool,
-			Decision: op.Decision, GrantID: p.GrantID, BeforeSha256: sha, BeforeSize: size, StartedAt: now,
+			Decision: op.Decision, GrantID: p.storageRow, BeforeSha256: sha, BeforeSize: size, StartedAt: now,
 			Position: sql.NullInt64{Int64: int64(op.Position), Valid: true}, ArgsSha256: nullString(op.ArgsSHA256),
 		})
 	})
@@ -592,14 +616,17 @@ func (s *Store) Inspect(ctx context.Context, runID string) (RunRecord, error) {
 	if err != nil {
 		return RunRecord{}, storageError("read work history", err)
 	}
-	rec.Grant = GrantRecord{
-		ID: g.ID, Mode: g.Mode, Scope: g.Scope, Root: g.Root, Granter: g.Granter, Via: g.Via,
-		Duration: g.Duration, Bounded: g.Bounded == 1, At: time.Unix(0, g.CreatedAt),
+	rec.Tools = storedTools(g.Mode)
+	if legacyGrant(g.Granter) {
+		rec.LegacyGrant = &GrantRecord{
+			ID: g.ID, Mode: g.Mode, Scope: g.Scope, Root: g.Root, Granter: g.Granter, Via: g.Via,
+			Duration: g.Duration, Bounded: g.Bounded == 1, At: time.Unix(0, g.CreatedAt),
+		}
 	}
 	if err = s.delegationRecord(ctx, &rec, r.Outcome.Valid || rec.Recovery != nil); err != nil {
 		return RunRecord{}, err
 	}
-	if rec.Entries, err = s.entries(ctx, id); err != nil {
+	if rec.Entries, err = s.entries(ctx, id, rec.LegacyGrant != nil); err != nil {
 		return RunRecord{}, err
 	}
 	steering, err := s.q.RunSteering(ctx, id)
@@ -624,17 +651,22 @@ func (s *Store) delegationRecord(ctx context.Context, rec *RunRecord, ended bool
 	if len(link) == 1 {
 		d := link[0]
 		rec.DelegatedBy, rec.Depth, rec.AllowDelegation = d.ParentRunID, int(d.Depth), d.AllowDelegation == 1
-		// The stored initiator and via keep their 'user' and 'cli_flag'
-		// CHECK values (migration 0006); report the actual derivation so
-		// the audit never implies the user authorized the child.
+		// The stored initiator keeps its 'user' CHECK value (migration
+		// 0006); report that a parent run started the child. A legacy
+		// child's grant likewise keeps via 'cli_flag'; report its
+		// derivation from the parent's grant.
 		rec.Initiator = "delegation"
-		rec.Grant.Via, rec.Grant.DerivedFrom = "delegation", d.ParentGrantID
+		if rec.LegacyGrant != nil {
+			rec.LegacyGrant.Via, rec.LegacyGrant.DerivedFrom = "delegation", d.ParentGrantID
+		}
 	}
 	rec.Children, err = childLinks(ctx, s.q, rec.RunID, ended)
 	return err
 }
 
-func (s *Store) entries(ctx context.Context, runID string) ([]Entry, error) {
+// entries reads the records of a run; legacy reports a run recorded with a
+// legacy grant, whose operations name it.
+func (s *Store) entries(ctx context.Context, runID string, legacy bool) ([]Entry, error) {
 	reqs, err := s.q.ListRequests(ctx, runID)
 	if err != nil {
 		return nil, storageError("read work history", err)
@@ -652,7 +684,7 @@ func (s *Store) entries(ctx context.Context, runID string) ([]Entry, error) {
 		out = append(out, Entry{Seq: r.Seq, Request: requestRecord(r)})
 	}
 	for _, o := range ops {
-		out = append(out, Entry{Seq: o.Seq, Operation: operationRecord(o)})
+		out = append(out, Entry{Seq: o.Seq, Operation: operationRecord(o, legacy)})
 	}
 	for _, c := range changes {
 		out = append(out, Entry{Seq: c.Seq, Change: &ChangeRecord{
@@ -679,7 +711,7 @@ func requestRecord(r sqldb.ModelRequest) *RequestRecord {
 	}
 }
 
-func operationRecord(o sqldb.Operation) *OperationRecord {
+func operationRecord(o sqldb.Operation, legacy bool) *OperationRecord {
 	effect := o.Effect.String
 	if !o.Effect.Valid {
 		effect = "unknown"
@@ -689,12 +721,16 @@ func operationRecord(o sqldb.Operation) *OperationRecord {
 		c := int(o.ExitCode.Int64)
 		code = &c
 	}
-	return &OperationRecord{
-		ID: o.ID, RequestID: o.RequestID, CallID: o.CallID, Tool: o.Tool, Decision: o.Decision, GrantID: o.GrantID,
+	rec := &OperationRecord{
+		ID: o.ID, RequestID: o.RequestID, CallID: o.CallID, Tool: o.Tool, Decision: o.Decision,
 		StartedAt: time.Unix(0, o.StartedAt), SettledAt: timeOf(o.SettledAt),
 		Outcome: o.Outcome.String, Effect: effect, ShellStatus: o.ShellStatus.String, ExitCode: code,
 		Before: digestOf(o.BeforeSha256, o.BeforeSize),
 	}
+	if legacy {
+		rec.LegacyGrantID = o.GrantID
+	}
+	return rec
 }
 
 // Changes returns the changes of path by runs in workspace, oldest first.

@@ -6,13 +6,13 @@ An ordinary edit–test–repair turn finishes within its budget, and a test sui
 
 ## Contract
 
-- **Explicit, bounded budgets.** The run a user starts takes `--max-requests N` (1–64, default 32) and `--max-calls N` (1–256, default 64). They apply to a new prompt, `resume ID "message"` as a new run, `--ephemeral`, and each ordinary turn of an [interactive session](0020-terminal.md) started with them, never its contextual questions or steering. A value out of range, or either flag on `ask`, `steer`, `history` or a listing `resume`, is a usage error before anything is contacted. A message that becomes a follow-up of a working run refuses them like tool flags. The limits are fixed when the run starts; steering, model output and resume never change them.
+- **Explicit, bounded budgets.** The run a user starts takes `--max-requests N` (1–64, default 32) and `--max-calls N` (1–256, default 64). They apply to a new prompt, `resume ID "message"` as a new run, `--ephemeral`, and each ordinary turn of an [interactive session](0020-terminal.md) started with them, never its contextual questions or steering. A value out of range, or either flag on `ask`, `steer`, `history` or a listing `resume`, is a usage error before anything is contacted. A message that becomes a follow-up of a working run refuses them like `--retain-context`. The limits are fixed when the run starts; steering, model output and resume never change them.
 - **Per-tree budgets stay bounded.** A delegated child keeps 8 requests and 16 calls whatever the root was given. The tree shares 64 model requests, the root included, so `--max-requests` can never exceed the tree. Nesting resets nothing. All of it runs under the original `--timeout`, which now defaults to 30m.
 - **Admission before dispatch.** A batch is refused before any call starts if the run has no request left to use its results or the batch would exceed the run’s call limit. A limit refusal ends the run as `failed` with the limit named; operations already recorded stay settled.
 - **Long foreground checks.** `shell.timeout_seconds` is 1–1800 (default 30). The command stays a supervised foreground child of the run: it holds the workspace writer slot, is killed with its process group on timeout, cancellation or the run deadline, and is reaped before the call settles. Nothing is detached, queued or retried. A stopped command may have changed state; nothing is rolled back.
 - **Status without polling.** While a dispatched tool call is running, the runtime reports `phase=running elapsed=…` for its operation every 30 s on stderr. A timer drives it: it makes no model request, is not a tool call, is not recorded and never follows the operation's `finished` line. The finished line carries the actual `shell_status` and `exit_code`.
 - **The end of the log survives.** A stdout or stderr stream over its share of the 64 KiB result keeps its start and its end around one line `[... N bytes omitted ...]`, with `truncated` true. Capture memory is bounded however much the command writes. The omitted part is not retained anywhere.
-- **Unchanged.** At most 4 calls per reply, 64 KiB per result, the authority rules (a tool flag grants one run; resume restores nothing), recovery without replay, and the delegation concurrency limits.
+- **Unchanged.** At most 4 calls per reply, 64 KiB per result, resume restoring nothing from earlier runs, recovery without replay, and the delegation concurrency limits.
 
 ## Limits
 
@@ -37,7 +37,6 @@ Background or detached jobs, task IDs, a task list, stopping one command without
 
 - A long check blocks its run: the model cannot do other work meanwhile, and only interrupting the run stops the command.
 - A root at `--max-requests 64` can leave no tree budget for its children, which then stop at the shared limit. The tree limit is enforced at request admission, not reserved for a pending tool batch; another run can take the last shared request before that batch’s results can be sent.
-- The limit flags are accepted on a prompt without a tool flag, where they have no effect.
 - Running status reaches stderr only. The hosted contract carries tool phases but hosts no tool runs yet.
 - Not checked against a live model.
 

@@ -114,7 +114,7 @@ func newFixture(t *testing.T, body string) *fixture {
 func (f *fixture) request(args ...string) automation.Request {
 	return automation.Request{
 		RequestID: "nightly-check-001", At: at, StartWithin: window, Timeout: time.Minute,
-		Cwd: f.cwd, Argv: append([]string{f.exe}, args...), AllowNative: true,
+		Cwd: f.cwd, Argv: append([]string{f.exe}, args...),
 	}
 }
 
@@ -189,7 +189,6 @@ func TestNormalizeRejectsIncompleteRequests(t *testing.T) {
 		"no trigger":           func(r *automation.Request) { r.At = time.Time{} },
 		"zero window":          func(r *automation.Request) { r.StartWithin = 0 },
 		"negative timeout":     func(r *automation.Request) { r.Timeout = -time.Second },
-		"no grant":             func(r *automation.Request) { r.AllowNative = false },
 		"relative cwd":         func(r *automation.Request) { r.Cwd = "." },
 		"no command":           func(r *automation.Request) { r.Argv = nil },
 		"bare executable name": func(r *automation.Request) { r.Argv = []string{"git", "status"} },
@@ -233,7 +232,7 @@ func TestSpecFingerprintIdentifiesTheExactCommand(t *testing.T) {
 func TestSpecNormalizesTheTriggerWithoutTheClockOrFiles(t *testing.T) {
 	req := automation.Request{
 		RequestID: "r", At: at.In(time.FixedZone("", 3600)), StartWithin: window, Timeout: time.Minute,
-		Cwd: "/no/such/workspace", Argv: []string{"/no/such/executable"}, AllowNative: true,
+		Cwd: "/no/such/workspace", Argv: []string{"/no/such/executable"},
 	}
 	spec, err := automation.Normalize(req)
 	if err != nil {
