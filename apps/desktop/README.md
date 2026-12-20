@@ -50,13 +50,17 @@ New Conversation (Cmd-N, or the button in Conversations, also when the checkout 
 
 The Assistants toolbar button (enabled with a selected checkout) opens a panel for the persistent assistants of the data directory ([spec 0021](../../docs/specs/0021-assistants.md)). It lists them (`callosum read assistants`; an empty list is normal, no assistant is required), creates one by name (`callosum assistant create -- NAME`), and shows one assistant's memory by scope, its responsibilities with their directory and state, and each trigger with its run and outcome (`callosum read assistant NAME`). Assign gives the selected assistant a responsibility in the selected checkout (`callosum assistant assign -- NAME "objective"`) and starts nothing. Trigger is offered only for an active responsibility assigned in the selected checkout; it opens the same kind of confirmation sheet, naming the checkout and stating that an agent with file editing and native shell runs without approval prompts, and only Run Check runs `callosum assistant trigger RESPONSIBILITY_ID` there. Progress and Stop work as for a follow-up, and the record is reloaded when the command exits. Opening the panel only reads. The command decides what is valid; the app shows its message. Memory entries are read-only here.
 
+## New checkouts
+
+New Checkout (in the sidebar, below the selected project's checkouts) runs `callosum workspace create` in the selected checkout. It adds a clean, detached Git worktree of that checkout's commit in `workspaces/` of `CALLOSUM_HOME`. Your checkout's files, index and branches do not change, and it works while an agent is busy there. The app then lists the new checkout with the others, selects it and opens a new conversation, so a second assignment can run in parallel. Review shows only that checkout's changes. Select the other checkout to go back. A refusal (for example, a directory outside a Git repository) shows the command's message. Nothing in the app removes a checkout: run `git worktree remove PATH` when you no longer need it. See [spec 0035](../../docs/specs/0035-parallel-checkouts.md).
+
 ## Privacy
 
 The app stores only the chosen project directories and the binary paths. It logs no prompts, answers, diffs or environment. Run IDs, drafts and conversation titles stay in memory for the session.
 
 ## End-to-end check
 
-`python3 scripts/desktop-e2e.py CALLOSUM CALLOSUM_REVIEW` (from the repository root, with built binaries) saves a real conversation in a temporary Git worktree through a loopback provider, then runs the `EndToEndTests` suite, which drives the app model headlessly: checkouts, conversation, review, changed file to run and back to the conversation with its draft, a confirmed follow-up, and a new conversation started in the empty main checkout. Plain `swift test` skips that suite. No window opens.
+`python3 scripts/desktop-e2e.py CALLOSUM CALLOSUM_REVIEW` (from the repository root, with built binaries) saves a real conversation in a temporary Git worktree through a loopback provider, then runs the `EndToEndTests` suite, which drives the app model headlessly: checkouts, conversation, review, changed file to run and back to the conversation with its draft, a confirmed follow-up, a new conversation started in the empty main checkout, and a second assignment in a checkout created from the main one. It then runs `AssistantEndToEndTests`, which creates an assistant, assigns it in the worktree and triggers it there after confirmation. Plain `swift test` skips both suites. No window opens.
 
 ## Known limits
 
@@ -65,4 +69,4 @@ The app stores only the chosen project directories and the binary paths. It logs
 - Activity lists the checkout's saved runs across all its conversations, newest first, up to 200, read from the command's history. A run still working is marked live, and one with no recorded outcome is shown as unfinished, not as failed. You can still enter a run ID.
 - Conversation titles come only from conversations opened this session: `read conversations` has no title.
 - `callosum-review` is delivered separately (`cmd/callosum-review`). Without it, Review explains what is missing and the rest of the app still works.
-- One window. It cannot follow a run started elsewhere, edit files, or manage worktrees. A new conversation takes no work flags (model, skills, limits): it uses the command's defaults.
+- One window. It cannot follow a run started elsewhere, edit files, or remove worktrees. New Checkout always uses the selected checkout's commit. A new conversation takes no work flags (model, skills, limits): it uses the command's defaults.

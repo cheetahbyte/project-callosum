@@ -28,6 +28,7 @@ const usage = `Usage: callosum [--interactive] [LIMIT FLAGS] [--timeout 30m] [--
        callosum history RUN_ID
        callosum history --path PATH
        callosum read conversations | conversation ID | run RUN_ID | changes PATH | timeline
+                     | assistants | assistant NAME
        callosum [--model M] [--effort E] config
        callosum skills
        callosum assistant SUBCOMMAND ... (see callosum assistant --help)
@@ -38,6 +39,7 @@ const usage = `Usage: callosum [--interactive] [LIMIT FLAGS] [--timeout 30m] [--
        callosum host attach [--socket PATH] [--after N] RUN_ID
        callosum host status [--socket PATH] [RUN_ID]
        callosum host cancel [--socket PATH] RUN_ID
+       callosum workspace create [--revision REV]
 
 Work flags: [LIMIT FLAGS] [--retain-context] [--request-id ID]
             [--max-context-bytes N] [--timeout 30m]
@@ -131,8 +133,9 @@ resume lists conversations or shows one; history shows a saved run, or the
 runs that changed a file in this directory. Neither contacts the model.
 read prints the same saved work as one JSON object with a version field,
 for programs: conversations, one conversation with its full turns, one run,
-the changes of a file, or the timeline of the runs of this directory across
-its conversations, newest first. It contacts no model and needs no settings.
+the changes of a file, the timeline of the runs of this directory across
+its conversations, newest first, the persistent assistants, or one
+assistant with its memory, responsibilities and triggers. It contacts no model and needs no settings.
 ask answers a question during a live run from this workspace, as a
 separate text-only run without tools, with only the question as context;
 the live run neither waits nor sees it.
@@ -187,7 +190,17 @@ nothing new. attach follows a run from any client, from the latest
 snapshot or after cursor N; a run from before a host restart is shown
 from the work history, not replayed. status shows the host, or one run,
 without following; cancel stops a run. Ending a client never stops the
-run: only cancel, the run's timeout or stopping the host does.`
+run: only cancel, the run's timeout or stopping the host does.
+
+workspace create adds a second, clean checkout of this directory's Git
+repository for parallel work: a detached linked worktree at REV (default
+HEAD) in workspaces/ of CALLOSUM_HOME, which git worktree list shows. It
+prints one JSON object with version, path, base (the full commit) and
+source. It creates no branch or commit, leaves this checkout's files,
+index and branches unchanged, runs no repository hooks and works while an
+agent run uses this directory. An agent run in the new checkout has its
+own writer slot and saved conversations. Nothing removes it yet: delete
+it with git worktree remove once nothing in it is needed.`
 
 func main() { os.Exit(start(os.Args[1:], os.Stdin, os.Stdout, os.Stderr)) }
 
@@ -320,6 +333,9 @@ func run(args []string, out, errOut io.Writer) int {
 	}
 	if len(args) > 0 && args[0] == "host" {
 		return hostCommand(args[1:], out, errOut)
+	}
+	if len(args) > 0 && args[0] == "workspace" {
+		return workspaceCommand(args[1:], out, errOut)
 	}
 	c, help, ok := parse(args)
 	switch {

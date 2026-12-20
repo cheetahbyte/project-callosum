@@ -4,10 +4,11 @@
 Creates a temporary Git project with a linked worktree, saves a real
 conversation there through the callosum command and a loopback Soma v2
 provider, then runs the gated EndToEndTests suite of apps/desktop, which
-inspects the conversation, reviews the exact checkout, sends a follow-up and
-starts a new conversation in the empty main checkout through AppModel without
-opening a window. It then creates an assistant, assigns it in the worktree and
-triggers it there, with the same loopback provider.
+inspects the conversation, reviews the exact checkout, sends a follow-up,
+starts a new conversation in the empty main checkout, then creates a second
+clean checkout of the main one and starts a second assignment there, through
+AppModel without opening a window. It then creates an assistant, assigns it in
+the worktree and triggers it there, with the same loopback provider.
 """
 
 import argparse
@@ -33,6 +34,9 @@ START_ANSWER = "Added started.txt."
 STARTED_NOTE = "written by a new conversation\n"
 FEATURE = "feature line one\nfeature line two\n"
 FOLLOWUP_NOTE = "written by the follow-up\n"
+SECOND = "Add second.txt in the new checkout."
+SECOND_ANSWER = "Added second.txt."
+SECOND_NOTE = "written by a second assignment\n"
 ASSISTANT = "ada"
 OBJECTIVE = "Run the check and leave a note."
 TRIGGER_ANSWER = "Added trigger.txt."
@@ -190,15 +194,18 @@ def main():
             "followUp": FOLLOW_UP, "followUpAnswer": FOLLOW_UP_ANSWER,
             "start": START, "startAnswer": START_ANSWER, "startedPath": "started.txt",
             "mainOnlyPath": "README.md", "changedPath": "feature.txt",
+            "second": SECOND, "secondAnswer": SECOND_ANSWER, "secondPath": "second.txt",
+            "workspaces": str(root / "state" / "workspaces"),
             "reviewFiles": {"src/app.txt": "MM", "old.txt": ".D", "staged.txt": "A.", "feature.txt": "??"},
         }
         spec = root / "prepared.json"
         spec.write_text(json.dumps(prepared), encoding="utf-8")
 
-        # The app model sends exactly one follow-up, then starts exactly one
-        # conversation: two requests each.
+        # The app model sends exactly one follow-up, starts exactly one
+        # conversation, then one in the created checkout: two requests each.
         soma.expect(agent_turn(FOLLOW_UP, "followup.txt", FOLLOWUP_NOTE, FOLLOW_UP_ANSWER)
-                    + agent_turn(START, "started.txt", STARTED_NOTE, START_ANSWER))
+                    + agent_turn(START, "started.txt", STARTED_NOTE, START_ANSWER)
+                    + agent_turn(SECOND, "second.txt", SECOND_NOTE, SECOND_ANSWER))
         before = soma.count
         test_env = env | {"CALLOSUM_DESKTOP_E2E": str(spec)}
         proc = subprocess.run(["swift", "test", "--filter", "EndToEndTests"], cwd=repo / "apps/desktop",
@@ -209,7 +216,7 @@ def main():
         require(proc.returncode == 0, f"swift test failed:\n{proc.stdout[-6000:]}\n{proc.stderr[-3000:]}")
         require("inspectReviewAndFollowUpInTheExactCheckout() passed" in proc.stdout, "end-to-end test did not run")
         require(soma.issue is None, f"follow-up or start request: {soma.issue}")
-        require(not soma.script and soma.count - before == 4, f"follow-up and start sent {soma.count - before} requests")
+        require(not soma.script and soma.count - before == 6, f"follow-up and starts sent {soma.count - before} requests")
 
         # Effects landed in the worktree only.
         require((checkout / "feature.txt").read_text(encoding="utf-8") == FEATURE, "feature.txt")
@@ -217,6 +224,14 @@ def main():
         require(not (project / "followup.txt").exists() and not (project / "feature.txt").exists(), "main checkout changed")
         require((project / "started.txt").read_text(encoding="utf-8") == STARTED_NOTE, "started.txt")
         require(not (checkout / "started.txt").exists(), "the start changed the worktree")
+        # The second assignment landed only in the created checkout, which
+        # left the main checkout's own change in place.
+        created = list((root / "state" / "workspaces").iterdir())
+        require(len(created) == 1, f"created checkouts {created}")
+        require((created[0] / "second.txt").read_text(encoding="utf-8") == SECOND_NOTE, "second.txt")
+        require(not (project / "second.txt").exists() and not (checkout / "second.txt").exists(), "second.txt leaked")
+        require((project / "README.md").read_text(encoding="utf-8") == "readme changed in main\n", "main README")
+        require(str(created[0]) in g(project, "worktree", "list", "--porcelain").stdout, "created checkout not listed")
         main_view = json.loads(run([str(callosum), "read", "conversations"], project, env).stdout)
         require(len(main_view["conversations"]) == 1, f"main checkout conversations {main_view['conversations']}")
         started_id = main_view["conversations"][0]["id"]
@@ -245,9 +260,10 @@ def main():
         require(soma.issue is None and not soma.script and soma.count - before == 2, f"trigger sent {soma.count - before} requests: {soma.issue}")
         require((checkout / "trigger.txt").read_text(encoding="utf-8") == TRIGGER_NOTE, "trigger.txt")
         require(not (project / "trigger.txt").exists(), "the trigger changed the main checkout")
+        require(not (created[0] / "trigger.txt").exists(), "the trigger changed the created checkout")
         print(f"PASS desktop end-to-end: conversation {conversation}, {soma.count} provider requests, "
               f"follow-up run {view['turns'][1]['run_id']} in {checkout.name}, "
-              f"new conversation {started_id} in {project.name}")
+              f"new conversation {started_id} in {project.name}, second assignment in {created[0].name}")
     finally:
         soma.shutdown()
         if args.keep:

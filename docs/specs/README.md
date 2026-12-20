@@ -12,6 +12,11 @@
 - [Context headroom and handoff](0025-context-headroom-and-handoff.md): see how close a conversation is to its cap and start a new one from its record.
 - [Context masking and recall](0032-context-masking-and-recall.md): at the cap, older large tool results are masked and the model can recall them.
 
+## M8 proposals
+
+- [Native desktop ADE](0022-ade.md): pick a checkout, review it, trace changes to runs and continue or start conversations there.
+- [Parallel checkouts](0035-parallel-checkouts.md): create a second clean checkout for a parallel assignment from the desktop, review it and move between checkouts.
+
 ## M7 proposals
 
 - [Persistent assistants](0021-assistants.md): a named assistant with explicit, scoped memory and responsibilities; each explicit trigger starts one ordinary agent run in shared work history.

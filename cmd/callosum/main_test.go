@@ -87,4 +87,9 @@ func TestHelp(t *testing.T) {
 	if status != 0 || !strings.Contains(out.String(), "Usage: callosum") || stderr.Len() != 0 {
 		t.Fatalf("status %d, output %q, stderr %q", status, out.String(), stderr.String())
 	}
+	for _, want := range []string{"| timeline", "| assistants | assistant NAME", "callosum workspace create"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("help does not list %q", want)
+		}
+	}
 }
