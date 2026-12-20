@@ -410,3 +410,56 @@ LIMIT 2;
 
 -- name: ListJobs :many
 SELECT * FROM jobs WHERE workspace = ? ORDER BY accepted_at DESC, id;
+
+-- name: InsertAssistant :exec
+INSERT INTO assistants (id, name, created_at) VALUES (?, ?, ?);
+
+-- name: GetAssistant :many
+SELECT * FROM assistants WHERE id = ?;
+
+-- name: AssistantByName :many
+SELECT * FROM assistants WHERE name = ?;
+
+-- name: ListAssistants :many
+SELECT * FROM assistants ORDER BY name;
+
+-- name: InsertResponsibility :exec
+INSERT INTO assistant_responsibilities (id, assistant_id, workspace, objective, created_at) VALUES (?, ?, ?, ?, ?);
+
+-- name: GetResponsibility :many
+SELECT * FROM assistant_responsibilities WHERE id = ?;
+
+-- name: EndResponsibility :execrows
+UPDATE assistant_responsibilities SET ended_at = ? WHERE id = ? AND ended_at IS NULL;
+
+-- name: AssistantResponsibilities :many
+SELECT * FROM assistant_responsibilities WHERE assistant_id = ? ORDER BY created_at, id;
+
+-- name: InsertMemory :exec
+INSERT INTO assistant_memory (id, assistant_id, responsibility_id, text, created_at) VALUES (?, ?, ?, ?, ?);
+
+-- name: GetMemory :many
+SELECT * FROM assistant_memory WHERE id = ?;
+
+-- name: ForgetMemory :exec
+UPDATE assistant_memory SET text = NULL, forgotten_at = ? WHERE id = ? AND forgotten_at IS NULL;
+
+-- name: AssistantMemory :many
+SELECT * FROM assistant_memory WHERE assistant_id = ? ORDER BY created_at, id;
+
+-- name: InsertAssistantWork :exec
+INSERT INTO assistant_work (id, assistant_id, responsibility_id, request_id, triggered_at) VALUES (?, ?, ?, ?, ?);
+
+-- name: GetAssistantWork :many
+SELECT * FROM assistant_work WHERE id = ?;
+
+-- name: LinkAssistantWork :exec
+UPDATE assistant_work SET run_id = ?, conversation_id = ? WHERE id = ? AND run_id IS NULL;
+
+-- name: AssistantWorkList :many
+SELECT * FROM assistant_work WHERE assistant_id = ? ORDER BY triggered_at, id;
+
+-- name: RunOutcome :many
+SELECT r.conversation_id, r.outcome, rec.disposition
+FROM runs r LEFT JOIN recoveries rec ON rec.run_id = r.id
+WHERE r.id = ?;

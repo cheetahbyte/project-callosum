@@ -1,0 +1,471 @@
+package history
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/cheetahbyte/project-callosum/internal/history/internal/sqldb"
+)
+
+// Errors about assistants (spec 0021). Callers match them with errors.Is.
+var (
+	ErrAssistantNotFound       = errors.New("no assistant with that ID or name")
+	ErrAssistantExists         = errors.New("an assistant with that name already exists")
+	ErrResponsibilityNotFound  = errors.New("no responsibility with that ID for this assistant")
+	ErrResponsibilityEnded     = errors.New("the responsibility has ended and admits no new work or memory")
+	ErrResponsibilityElsewhere = errors.New("the responsibility belongs to a different workspace; use it from its workspace")
+	ErrMemoryNotFound          = errors.New("no memory entry with that ID")
+	ErrTriggerReused           = errors.New("the trigger ID was already used for another responsibility or request")
+	// ErrForgetUnflushed reports a memory entry that is forgotten, while its
+	// text may remain in the write-ahead log until a checkpoint succeeds.
+	// Forgetting it again retries only the checkpoint.
+	ErrForgetUnflushed = errors.New("the memory entry is forgotten, but its text stays in the write-ahead log until another process stops reading; forget it again to retry")
+)
+
+// Assistant is a persistent identity.
+type Assistant struct {
+	ID, Name  string
+	CreatedAt time.Time
+}
+
+// Responsibility is an ongoing objective of an assistant in one workspace.
+// EndedAt is zero while it is active.
+type Responsibility struct {
+	ID, AssistantID, Workspace, Objective string
+	CreatedAt, EndedAt                    time.Time
+}
+
+// Ended reports whether the responsibility was ended.
+func (r Responsibility) Ended() bool { return !r.EndedAt.IsZero() }
+
+// Memory is an entry an assistant was told to remember. ResponsibilityID
+// is empty for an entry scoped to the assistant. A forgotten entry is a
+// tombstone: Text is empty and ForgottenAt is set.
+type Memory struct {
+	ID, AssistantID, ResponsibilityID string
+	Text                              string
+	CreatedAt, ForgottenAt            time.Time
+}
+
+// Forgotten reports whether the entry is a tombstone.
+func (m Memory) Forgotten() bool { return !m.ForgottenAt.IsZero() }
+
+// AssistantWork is one trigger of a responsibility and the agent run it
+// started. RunID and ConversationID are empty while no run with RequestID
+// was accepted; Outcome is then empty too. Otherwise Outcome is the run's
+// terminal outcome, its recovery disposition or OutcomeUnfinished, and
+// Live reports whether an unfinished run's process still works on it.
+type AssistantWork struct {
+	ID, AssistantID, ResponsibilityID, RequestID string
+	TriggeredAt                                  time.Time
+	RunID, ConversationID                        string
+	Outcome                                      string
+	Live                                         bool
+}
+
+// WorkBrief is what a trigger starts its run from: the assistant, the
+// responsibility, the memory in scope (the assistant's own entries and
+// that responsibility's, without tombstones, oldest first) and the trigger.
+type WorkBrief struct {
+	Assistant      Assistant
+	Responsibility Responsibility
+	Memory         []Memory
+	Work           AssistantWork
+}
+
+// ResponsibilityView is a responsibility with its memory, tombstones
+// included, and its work, oldest first.
+type ResponsibilityView struct {
+	Responsibility
+	Memory []Memory
+	Work   []AssistantWork
+}
+
+// AssistantView is everything recorded about an assistant.
+type AssistantView struct {
+	Assistant        Assistant
+	Memory           []Memory // scoped to the assistant, tombstones included
+	Responsibilities []ResponsibilityView
+}
+
+// CreateAssistant records a new assistant with a unique name.
+func (s *Store) CreateAssistant(ctx context.Context, name string) (Assistant, error) {
+	if name == "" {
+		return Assistant{}, fmt.Errorf("history: empty assistant name: %w", ErrInvalid)
+	}
+	var a Assistant
+	err := s.writeTx(ctx, "create assistant", func(q *sqldb.Queries, now int64) error {
+		rows, err := q.AssistantByName(ctx, name)
+		if err != nil {
+			return err
+		}
+		if len(rows) > 0 {
+			return refuse(fmt.Errorf("history: %w", ErrAssistantExists))
+		}
+		a = Assistant{ID: s.newID(), Name: name, CreatedAt: time.Unix(0, now)}
+		return q.InsertAssistant(ctx, sqldb.InsertAssistantParams{ID: a.ID, Name: name, CreatedAt: now})
+	})
+	return a, err
+}
+
+// Assistants lists the assistants by name.
+func (s *Store) Assistants(ctx context.Context) ([]Assistant, error) {
+	rows, err := s.q.ListAssistants(ctx)
+	if err != nil {
+		return nil, storageError("list assistants", err)
+	}
+	out := make([]Assistant, len(rows))
+	for i, r := range rows {
+		out[i] = assistantOf(r)
+	}
+	return out, nil
+}
+
+// AssistantByName returns the assistant called name.
+func (s *Store) AssistantByName(ctx context.Context, name string) (Assistant, error) {
+	rows, err := s.q.AssistantByName(ctx, name)
+	if err != nil {
+		return Assistant{}, storageError("read assistant", err)
+	}
+	if len(rows) == 0 {
+		return Assistant{}, fmt.Errorf("history: %w", ErrAssistantNotFound)
+	}
+	return assistantOf(rows[0]), nil
+}
+
+// Assign gives assistant a responsibility in workspace.
+func (s *Store) Assign(ctx context.Context, assistantID, workspace, objective string) (Responsibility, error) {
+	if workspace == "" || objective == "" {
+		return Responsibility{}, fmt.Errorf("history: incomplete responsibility: %w", ErrInvalid)
+	}
+	var r Responsibility
+	err := s.writeTx(ctx, "assign responsibility", func(q *sqldb.Queries, now int64) error {
+		if _, err := getAssistant(ctx, q, assistantID); err != nil {
+			return err
+		}
+		r = Responsibility{ID: s.newID(), AssistantID: assistantID, Workspace: workspace, Objective: objective, CreatedAt: time.Unix(0, now)}
+		return q.InsertResponsibility(ctx, sqldb.InsertResponsibilityParams{
+			ID: r.ID, AssistantID: assistantID, Workspace: workspace, Objective: objective, CreatedAt: now,
+		})
+	})
+	return r, err
+}
+
+// EndResponsibility ends responsibility id of workspace. Ending it again
+// is ErrResponsibilityEnded. Its memory and work stay.
+func (s *Store) EndResponsibility(ctx context.Context, workspace, id string) (Responsibility, error) {
+	var r Responsibility
+	err := s.writeTx(ctx, "end responsibility", func(q *sqldb.Queries, now int64) error {
+		var err error
+		if r, err = activeResponsibility(ctx, q, workspace, id); err != nil {
+			return err
+		}
+		if _, err = q.EndResponsibility(ctx, sqldb.EndResponsibilityParams{EndedAt: nullInt(&now), ID: id}); err != nil {
+			return err
+		}
+		r.EndedAt = time.Unix(0, now)
+		return nil
+	})
+	return r, err
+}
+
+// Remember records text for an assistant, scoped to the assistant or, with
+// responsibilityID, to one of its active responsibilities in workspace.
+func (s *Store) Remember(ctx context.Context, workspace, assistantID, responsibilityID, text string) (Memory, error) {
+	if text == "" {
+		return Memory{}, fmt.Errorf("history: empty memory: %w", ErrInvalid)
+	}
+	var m Memory
+	err := s.writeTx(ctx, "remember", func(q *sqldb.Queries, now int64) error {
+		if _, err := getAssistant(ctx, q, assistantID); err != nil {
+			return err
+		}
+		if responsibilityID != "" {
+			r, err := activeResponsibility(ctx, q, workspace, responsibilityID)
+			if err != nil {
+				return err
+			}
+			if r.AssistantID != assistantID {
+				return refuse(fmt.Errorf("history: %w", ErrResponsibilityNotFound))
+			}
+		}
+		m = Memory{ID: s.newID(), AssistantID: assistantID, ResponsibilityID: responsibilityID, Text: text, CreatedAt: time.Unix(0, now)}
+		return q.InsertMemory(ctx, sqldb.InsertMemoryParams{
+			ID: m.ID, AssistantID: assistantID, ResponsibilityID: nullString(responsibilityID), Text: nullString(text), CreatedAt: now,
+		})
+	})
+	return m, err
+}
+
+// Forget replaces the text of memory entry id with a tombstone. SQLite
+// overwrites the freed bytes, then the write-ahead log is checkpointed, so
+// the text is gone from the database files; when another reader blocks the
+// checkpoint, the tombstone stands and ErrForgetUnflushed is returned.
+// Forgetting a tombstone changes nothing and retries the checkpoint.
+func (s *Store) Forget(ctx context.Context, id string) (Memory, error) {
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		return Memory{}, storageError("forget", err)
+	}
+	defer func() { _ = conn.Close() }() // returns the connection to the pool
+	if _, err = conn.ExecContext(ctx, "PRAGMA secure_delete = ON"); err != nil {
+		return Memory{}, storageError("forget", err)
+	}
+	// The pooled connection goes back as the others are.
+	defer func() { _, _ = conn.ExecContext(context.WithoutCancel(ctx), "PRAGMA secure_delete = OFF") }()
+	var m Memory
+	err = s.writeTxOn(ctx, "forget", conn, func(q *sqldb.Queries, now int64) error {
+		rows, qErr := q.GetMemory(ctx, id)
+		if qErr != nil {
+			return qErr
+		}
+		if len(rows) == 0 {
+			return refuse(fmt.Errorf("history: %w", ErrMemoryNotFound))
+		}
+		m = memoryOf(rows[0])
+		if m.Forgotten() {
+			return nil
+		}
+		m.Text, m.ForgottenAt = "", time.Unix(0, now)
+		return q.ForgetMemory(ctx, sqldb.ForgetMemoryParams{ForgottenAt: nullInt(&now), ID: id})
+	})
+	if err != nil {
+		return Memory{}, err
+	}
+	var busy, frames, done int
+	if err := conn.QueryRowContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &frames, &done); err != nil {
+		return m, storageError("checkpoint after forgetting", err)
+	}
+	if busy != 0 {
+		return m, fmt.Errorf("history: %w", ErrForgetUnflushed)
+	}
+	return m, nil
+}
+
+// BeginAssistantWork records trigger triggerID of responsibility id in
+// workspace, whose run will use requestID, and returns its brief, in one
+// transaction. It refuses an unknown responsibility, one of another
+// workspace and an ended one before anything is recorded. A trigger ID
+// recorded before for the same responsibility records nothing new: its
+// brief names the run already accepted for requestID, if any.
+func (s *Store) BeginAssistantWork(ctx context.Context, workspace, id, triggerID, requestID string) (WorkBrief, error) {
+	if triggerID == "" || requestID == "" {
+		return WorkBrief{}, fmt.Errorf("history: incomplete trigger: %w", ErrInvalid)
+	}
+	var b WorkBrief
+	err := s.writeTx(ctx, "record trigger", func(q *sqldb.Queries, now int64) error {
+		r, err := activeResponsibility(ctx, q, workspace, id)
+		if err != nil {
+			return err
+		}
+		b.Responsibility = r
+		if b.Assistant, err = getAssistant(ctx, q, r.AssistantID); err != nil {
+			return err
+		}
+		if b.Work, err = recordTrigger(ctx, q, r, triggerID, requestID, now); err != nil {
+			return err
+		}
+		memory, err := q.AssistantMemory(ctx, r.AssistantID)
+		if err != nil {
+			return err
+		}
+		for _, row := range memory {
+			m := memoryOf(row)
+			if !m.Forgotten() && (m.ResponsibilityID == "" || m.ResponsibilityID == r.ID) {
+				b.Memory = append(b.Memory, m)
+			}
+		}
+		return nil
+	})
+	return b, err
+}
+
+// recordTrigger inserts the trigger, or returns the one recorded before,
+// linked to the run of its request ID if one was accepted.
+func recordTrigger(ctx context.Context, q *sqldb.Queries, r Responsibility, triggerID, requestID string, now int64) (AssistantWork, error) {
+	rows, err := q.GetAssistantWork(ctx, triggerID)
+	if err != nil {
+		return AssistantWork{}, err
+	}
+	runs, err := q.WorkRunRequest(ctx, sql.NullString{String: requestID, Valid: true})
+	if err != nil {
+		return AssistantWork{}, err
+	}
+	if len(rows) == 0 {
+		if len(runs) > 0 {
+			return AssistantWork{}, refuse(fmt.Errorf("history: %w", ErrTriggerReused))
+		}
+		w := sqldb.AssistantWork{ID: triggerID, AssistantID: r.AssistantID, ResponsibilityID: r.ID, RequestID: requestID, TriggeredAt: now}
+		err := q.InsertAssistantWork(ctx, sqldb.InsertAssistantWorkParams{
+			ID: w.ID, AssistantID: w.AssistantID, ResponsibilityID: w.ResponsibilityID, RequestID: w.RequestID, TriggeredAt: now,
+		})
+		return workOf(w), err
+	}
+	w := rows[0]
+	if w.ResponsibilityID != r.ID || w.RequestID != requestID {
+		return AssistantWork{}, refuse(fmt.Errorf("history: %w", ErrTriggerReused))
+	}
+	if !w.RunID.Valid && len(runs) > 0 {
+		// Accepted, but its process ended before linking it.
+		out, err := q.RunOutcome(ctx, runs[0])
+		if err != nil || len(out) == 0 {
+			return AssistantWork{}, errors.Join(err, errors.New("run without conversation"))
+		}
+		w.RunID, w.ConversationID = sql.NullString{String: runs[0], Valid: true}, sql.NullString{String: out[0].ConversationID, Valid: true}
+		if err := q.LinkAssistantWork(ctx, sqldb.LinkAssistantWorkParams{RunID: w.RunID, ConversationID: w.ConversationID, ID: w.ID}); err != nil {
+			return AssistantWork{}, err
+		}
+	}
+	return workOf(w), nil
+}
+
+// LinkAssistantWork links trigger triggerID to its accepted run. A trigger
+// keeps the first link.
+func (s *Store) LinkAssistantWork(ctx context.Context, triggerID, runID, conversationID string) error {
+	if triggerID == "" || runID == "" || conversationID == "" {
+		return fmt.Errorf("history: incomplete link: %w", ErrInvalid)
+	}
+	return s.writeTx(ctx, "link trigger", func(q *sqldb.Queries, _ int64) error {
+		return q.LinkAssistantWork(ctx, sqldb.LinkAssistantWorkParams{
+			RunID: nullString(runID), ConversationID: nullString(conversationID), ID: triggerID,
+		})
+	})
+}
+
+// ViewAssistant returns everything recorded about assistant id, with the
+// outcome of each trigger's run as the history records it. It records
+// nothing; an unfinished run whose process died reads as unfinished and
+// not live until a durable run recovers it.
+func (s *Store) ViewAssistant(ctx context.Context, id string) (AssistantView, error) {
+	a, err := getAssistant(ctx, s.q, id)
+	if r, ok := errors.AsType[*refusal](err); ok {
+		return AssistantView{}, r.err
+	}
+	if err != nil {
+		return AssistantView{}, storageError("read assistant", err)
+	}
+	v := AssistantView{Assistant: a}
+	resps, err := s.q.AssistantResponsibilities(ctx, id)
+	if err != nil {
+		return AssistantView{}, storageError("read responsibilities", err)
+	}
+	index := map[string]int{}
+	for i, r := range resps {
+		index[r.ID] = i
+		v.Responsibilities = append(v.Responsibilities, ResponsibilityView{Responsibility: responsibilityOf(r)})
+	}
+	memory, err := s.q.AssistantMemory(ctx, id)
+	if err != nil {
+		return AssistantView{}, storageError("read memory", err)
+	}
+	for _, row := range memory {
+		m := memoryOf(row)
+		if m.ResponsibilityID == "" {
+			v.Memory = append(v.Memory, m)
+			continue
+		}
+		rv := &v.Responsibilities[index[m.ResponsibilityID]]
+		rv.Memory = append(rv.Memory, m)
+	}
+	work, err := s.q.AssistantWorkList(ctx, id)
+	if err != nil {
+		return AssistantView{}, storageError("read assistant work", err)
+	}
+	for _, row := range work {
+		w, err := s.workOutcome(ctx, row)
+		if err != nil {
+			return AssistantView{}, err
+		}
+		rv := &v.Responsibilities[index[w.ResponsibilityID]]
+		rv.Work = append(rv.Work, w)
+	}
+	return v, nil
+}
+
+// workOutcome adds the run of a trigger and its outcome. A trigger whose
+// link was never saved finds its run by request ID.
+func (s *Store) workOutcome(ctx context.Context, row sqldb.AssistantWork) (AssistantWork, error) {
+	w := workOf(row)
+	if w.RunID == "" {
+		runs, err := s.q.WorkRunRequest(ctx, sql.NullString{String: w.RequestID, Valid: true})
+		if err != nil {
+			return w, storageError("read assistant work", err)
+		}
+		if len(runs) == 0 {
+			return w, nil // never accepted
+		}
+		w.RunID = runs[0]
+	}
+	out, err := s.q.RunOutcome(ctx, w.RunID)
+	if err != nil || len(out) == 0 {
+		return w, storageError("read assistant work", errors.Join(err, errors.New("linked run missing")))
+	}
+	w.ConversationID = out[0].ConversationID
+	w.Outcome = turnOutcome(out[0].Outcome, out[0].Disposition)
+	if w.Outcome == OutcomeUnfinished {
+		if w.Live, err = s.live(w.ConversationID); err != nil {
+			return w, err
+		}
+	}
+	return w, nil
+}
+
+// getAssistant reads assistant id; a missing one is a refusal.
+func getAssistant(ctx context.Context, q *sqldb.Queries, id string) (Assistant, error) {
+	rows, err := q.GetAssistant(ctx, id)
+	if err != nil {
+		return Assistant{}, err
+	}
+	if len(rows) == 0 {
+		return Assistant{}, refuse(fmt.Errorf("history: %w", ErrAssistantNotFound))
+	}
+	return assistantOf(rows[0]), nil
+}
+
+// activeResponsibility reads responsibility id and refuses it unless it
+// belongs to workspace and is active.
+func activeResponsibility(ctx context.Context, q *sqldb.Queries, workspace, id string) (Responsibility, error) {
+	rows, err := q.GetResponsibility(ctx, id)
+	if err != nil {
+		return Responsibility{}, err
+	}
+	if len(rows) == 0 {
+		return Responsibility{}, refuse(fmt.Errorf("history: %w", ErrResponsibilityNotFound))
+	}
+	r := responsibilityOf(rows[0])
+	switch {
+	case r.Workspace != workspace:
+		return r, refuse(fmt.Errorf("history: %w", ErrResponsibilityElsewhere))
+	case r.Ended():
+		return r, refuse(fmt.Errorf("history: %w", ErrResponsibilityEnded))
+	}
+	return r, nil
+}
+
+func assistantOf(r sqldb.Assistant) Assistant {
+	return Assistant{ID: r.ID, Name: r.Name, CreatedAt: time.Unix(0, r.CreatedAt)}
+}
+
+func responsibilityOf(r sqldb.AssistantResponsibility) Responsibility {
+	return Responsibility{
+		ID: r.ID, AssistantID: r.AssistantID, Workspace: r.Workspace, Objective: r.Objective,
+		CreatedAt: time.Unix(0, r.CreatedAt), EndedAt: timeOf(r.EndedAt),
+	}
+}
+
+func memoryOf(r sqldb.AssistantMemory) Memory {
+	return Memory{
+		ID: r.ID, AssistantID: r.AssistantID, ResponsibilityID: r.ResponsibilityID.String, Text: r.Text.String,
+		CreatedAt: time.Unix(0, r.CreatedAt), ForgottenAt: timeOf(r.ForgottenAt),
+	}
+}
+
+func workOf(r sqldb.AssistantWork) AssistantWork {
+	return AssistantWork{
+		ID: r.ID, AssistantID: r.AssistantID, ResponsibilityID: r.ResponsibilityID, RequestID: r.RequestID,
+		TriggeredAt: time.Unix(0, r.TriggeredAt), RunID: r.RunID.String, ConversationID: r.ConversationID.String,
+	}
+}

@@ -429,13 +429,24 @@ func refuseRunError(err error) error {
 // wrapping ErrInvalid and refusals are returned as they are; any other
 // failure, including the commit, fails the store for later writes.
 func (s *Store) writeTx(ctx context.Context, op string, fn func(q *sqldb.Queries, now int64) error) error {
+	return s.writeTxOn(ctx, op, nil, fn)
+}
+
+// writeTxOn is writeTx on conn, or on any pooled connection when conn is nil.
+func (s *Store) writeTxOn(ctx context.Context, op string, conn *sql.Conn, fn func(q *sqldb.Queries, now int64) error) error {
 	if err := s.poisoned(); err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("history: %w", err)
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	var tx *sql.Tx
+	var err error
+	if conn != nil {
+		tx, err = conn.BeginTx(ctx, nil)
+	} else {
+		tx, err = s.db.BeginTx(ctx, nil)
+	}
 	if err != nil {
 		return s.fail(op, err)
 	}
