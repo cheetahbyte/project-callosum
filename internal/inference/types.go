@@ -29,6 +29,10 @@
 //		RunID: runID, Prior: prior, Access: inference.AccessWrite, Call: call, Recorder: rec,
 //	})
 //
+// A durable run with a SteeringSource takes the user's steering at safe
+// boundaries: it delivers pending steering in its next request, starts no
+// call and completes with no reply while steering is pending.
+//
 // In every tool run, list, read, write and edit calls whose path is absolute
 // or leaves the workspace lexically are denied without reaching the handler;
 // unknown tools and invalid arguments are rejected.
@@ -83,16 +87,44 @@ const (
 	// EventTool is sent by tool runs when a tool operation starts and
 	// finishes, with Event.Tool set.
 	EventTool EventKind = "tool"
+	// EventSteering is sent by durable runs when steering is delivered or
+	// stops a stale call or reply, with Event.Steering set.
+	EventSteering EventKind = "steering"
 )
 
 // Event is one progress observation.
 type Event struct {
-	Kind    EventKind
-	Run     RunInfo     // EventStarted
-	State   State       // EventState
-	Text    string      // EventText
-	Request RequestInfo // EventRequest
-	Tool    ToolInfo    // EventTool
+	Kind     EventKind
+	Run      RunInfo      // EventStarted
+	State    State        // EventState
+	Text     string       // EventText
+	Request  RequestInfo  // EventRequest
+	Tool     ToolInfo     // EventTool
+	Steering SteeringInfo // EventSteering
+}
+
+// SteeringPhase says what pending steering did.
+type SteeringPhase string
+
+// Steering phases.
+const (
+	// SteeringDelivered: steering ID was sent in request RequestID.
+	SteeringDelivered SteeringPhase = "delivered"
+	// SteeringCallNotStarted: the call at Position for Tool was not
+	// started because steering was pending.
+	SteeringCallNotStarted SteeringPhase = "call_not_started"
+	// SteeringSuperseded: a final reply did not complete the run because
+	// steering was pending; another request delivers it.
+	SteeringSuperseded SteeringPhase = "superseded"
+)
+
+// SteeringInfo is safe metadata about steering. Its text never appears.
+type SteeringInfo struct {
+	Phase     SteeringPhase
+	ID        string // SteeringDelivered
+	RequestID string // SteeringDelivered
+	Position  int    // SteeringCallNotStarted
+	Tool      string // SteeringCallNotStarted
 }
 
 // RequestInfo identifies one logical model request of a run.
@@ -229,7 +261,8 @@ type Result struct {
 	Usage *Usage
 	// UsagePartial is true when Usage omits requests that reported none.
 	UsagePartial bool
-	// Requests is the number of model requests started (tool runs).
+	// Requests is the number of model requests started (tool runs, and
+	// text runs that steering made send more than one).
 	Requests int
 	// ToolCalls is the number of tool calls handled, dispatched, denied
 	// or rejected (tool runs).

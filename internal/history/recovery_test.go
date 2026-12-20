@@ -137,14 +137,14 @@ VALUES (?, ?, 5, ?, 'call_2', 'edit', 'allowed', ?, 4)`, []any{unsettled, run, r
 	before := dumpTables(t, dir, "conversations", "runs", "messages", "grants", "workspace_changes")
 
 	s := open(t, dir)
-	if v := rawVersion(t, dir); v != 3 {
-		t.Fatalf("version = %d, want 3", v)
+	if v := rawVersion(t, dir); v != len(migrations) {
+		t.Fatalf("version = %d, want %d", v, len(migrations))
 	}
 	if after := dumpTables(t, dir, "conversations", "runs", "messages", "grants", "workspace_changes"); after != before {
 		t.Fatalf("migration changed data:\nbefore %s\nafter  %s", before, after)
 	}
 	rec := inspect(t, s, run)
-	if rec.Format != 1 || rec.Retained || rec.ClientRequest != "" || rec.FollowsRunID != "" || rec.CancelAccepted ||
+	if rec.Format != 1 || rec.Retained || rec.ClientRequest != "" || rec.FollowsRunID != "" || rec.SideOf != "" || rec.CancelAccepted ||
 		kinds(rec.Entries) != "ROCO" || rec.Grant.Granter != "bob" {
 		t.Fatalf("migrated run = %+v", rec)
 	}
@@ -540,7 +540,7 @@ func TestBeginRecoversDeadRunsAndChecksBeforeAccepting(t *testing.T) {
 	before := dumpAll(t, dir)
 	tooBig := errors.New("context too large")
 	var seen []Turn
-	_, err := s.Begin(ctx, bind("/ws"), first.ID, "third", Options{Grant: noGrant, ClientRequest: randomID(), Check: func(prior []Turn) error {
+	_, err := s.Begin(ctx, bind("/ws"), first.ID, "third", Options{Grant: noGrant, ClientRequest: randomID(), Check: func(prior []Turn, _ string) error {
 		seen = prior
 		return tooBig
 	}})
@@ -554,7 +554,7 @@ func TestBeginRecoversDeadRunsAndChecksBeforeAccepting(t *testing.T) {
 		t.Fatal("refused acceptance changed the store")
 	}
 
-	next, err := s.Begin(ctx, bind("/ws"), first.ID, "third", Options{Grant: noGrant, ClientRequest: randomID(), Check: func([]Turn) error { return nil }})
+	next, err := s.Begin(ctx, bind("/ws"), first.ID, "third", Options{Grant: noGrant, ClientRequest: randomID(), Check: func([]Turn, string) error { return nil }})
 	must(t, err)
 	defer closePending(t, next)
 	if len(next.Recovered) != 1 || next.Recovered[0].RunID != p.RunID || next.FollowsRunID != p.RunID ||

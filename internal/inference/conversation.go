@@ -31,6 +31,20 @@ type Turn struct {
 	Retained bool
 	// Replies are the committed replies in request order.
 	Replies []PriorReply
+	// Snapshot is the context a follow-up was answered from, sent before
+	// Prompt in the same message; empty for other turns.
+	Snapshot string
+	// Steering is the steering the execution delivered, in order.
+	Steering []PriorSteering
+}
+
+// PriorSteering is steering an earlier execution delivered. Before is the
+// index of the reply whose request delivered it, or len(Replies) when that
+// request has no committed reply. A retained turn sends it where it was
+// sent; a summarized turn appends it to the prompt.
+type PriorSteering struct {
+	ID, Text string
+	Before   int
 }
 
 // PriorReply is one committed reply of an earlier execution.
@@ -110,11 +124,17 @@ func Validate(ctx context.Context, cfg Config, prompt string) error {
 // context is too large, and an *InputError for a limit below 0 or above
 // MaxContextBytes ("context") or malformed history ("history").
 func CheckContext(limit int, prior []Turn, prompt string) error {
+	return CheckSnapshotContext(limit, prior, "", prompt)
+}
+
+// CheckSnapshotContext is CheckContext for a run that sends snapshot
+// before prompt, like a durable run with Durable.Snapshot.
+func CheckSnapshotContext(limit int, prior []Turn, snapshot, prompt string) error {
 	limit, err := contextLimit(limit)
 	if err != nil {
 		return err
 	}
-	_, size, err := buildContext(prior, prompt)
+	_, size, err := buildContext(prior, snapshot, prompt)
 	if err != nil {
 		return err
 	}
@@ -147,7 +167,7 @@ func contextLimit(limit int) (int, error) {
 // as a turn without a prompt, a completed turn without an answer or an
 // unknown outcome or call state. Otherwise it behaves like Run.
 func RunConversation(ctx context.Context, cfg Config, runID string, prior []Turn, prompt string, obs Observer) (Result, error) {
-	msgs, size, err := conversationInput(ctx, cfg, runID, prior, prompt)
+	msgs, size, err := conversationInput(ctx, cfg, runID, prior, "", prompt)
 	if err != nil {
 		return Result{}, err
 	}
@@ -156,21 +176,22 @@ func RunConversation(ctx context.Context, cfg Config, runID string, prior []Turn
 
 // conversationInput validates the input of RunConversation and RunDurable
 // and returns the messages to send and their context size.
-func conversationInput(ctx context.Context, cfg Config, runID string, prior []Turn, prompt string) ([]soma.Message, int, error) {
+func conversationInput(ctx context.Context, cfg Config, runID string, prior []Turn, snapshot, prompt string) ([]soma.Message, int, error) {
 	if err := Validate(ctx, cfg, prompt); err != nil {
 		return nil, 0, err
 	}
 	if runID == "" || len(runID) > maxRunIDLen || strings.IndexFunc(runID, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0 {
 		return nil, 0, &InputError{Field: "run", Message: "the run ID is missing or malformed"}
 	}
-	return buildContext(prior, prompt)
+	return buildContext(prior, snapshot, prompt)
 }
 
 func historyError(msg string) error { return &InputError{Field: "history", Message: msg} }
 
-// buildContext returns the messages for prior and prompt and their size:
-// the bytes of every text and argument sent.
-func buildContext(prior []Turn, prompt string) ([]soma.Message, int, error) {
+// buildContext returns the messages for prior and prompt, preceded by
+// snapshot when set, and their size: the bytes of every text and argument
+// sent.
+func buildContext(prior []Turn, snapshot, prompt string) ([]soma.Message, int, error) {
 	var msgs []soma.Message
 	for _, t := range prior {
 		if !turnOutcomes[t.Outcome] {
@@ -179,11 +200,12 @@ func buildContext(prior []Turn, prompt string) ([]soma.Message, int, error) {
 		if strings.TrimSpace(t.Prompt) == "" || (t.Outcome == string(OutcomeCompleted) && strings.TrimSpace(t.Answer) == "") {
 			return nil, 0, historyError("a completed earlier turn has no prompt or answer")
 		}
-		msgs = append(msgs, userMessage(t.Prompt))
+		msgs = append(msgs, promptMessage(t.Snapshot, t.Prompt))
 		var err error
 		if t.Retained && len(t.Replies) > 0 {
-			msgs, err = appendRetained(msgs, t.Replies)
+			msgs, err = appendRetained(msgs, t.Replies, t.Steering)
 		} else {
+			msgs = appendSteering(msgs, steersBefore(t.Steering, func(int) bool { return true }))
 			msgs, err = appendSummary(msgs, t)
 		}
 		if err != nil {
@@ -193,7 +215,7 @@ func buildContext(prior []Turn, prompt string) ([]soma.Message, int, error) {
 			msgs = appendNote(msgs, endingNote(t.Outcome))
 		}
 	}
-	msgs = append(msgs, userMessage(prompt))
+	msgs = append(msgs, promptMessage(snapshot, prompt))
 	size := 0
 	for _, m := range msgs {
 		for _, b := range m.Blocks {
@@ -212,10 +234,33 @@ func sentCalls(rp PriorReply) []PriorCall {
 	return rp.Calls
 }
 
+// promptMessage is a turn's user message: the snapshot, if any, then the
+// prompt.
+func promptMessage(snapshot, prompt string) soma.Message {
+	m := userMessage(prompt)
+	if snapshot != "" {
+		m.Blocks = append([]soma.Block{{Type: soma.BlockText, Text: snapshot}}, m.Blocks...)
+	}
+	return m
+}
+
+// steersBefore returns the steering whose Before index matches.
+func steersBefore(steering []PriorSteering, match func(before int) bool) []Steer {
+	var out []Steer
+	for _, s := range steering {
+		if match(s.Before) {
+			out = append(out, Steer{ID: s.ID, Text: s.Text})
+		}
+	}
+	return out
+}
+
 // appendRetained appends a retained turn's exact replies, each call
-// followed by exactly one result in call order.
-func appendRetained(msgs []soma.Message, replies []PriorReply) ([]soma.Message, error) {
-	for _, rp := range replies {
+// followed by exactly one result in call order, with its steering where
+// the run sent it: before the reply of the request that delivered it.
+func appendRetained(msgs []soma.Message, replies []PriorReply, steering []PriorSteering) ([]soma.Message, error) {
+	for i, rp := range replies {
+		msgs = appendSteering(msgs, steersBefore(steering, func(before int) bool { return before == i }))
 		calls := sentCalls(rp)
 		var blocks []soma.Block
 		if rp.Text != "" {
@@ -244,7 +289,7 @@ func appendRetained(msgs []soma.Message, replies []PriorReply) ([]soma.Message, 
 			msgs = append(msgs, soma.Message{Role: soma.RoleTool, CallID: c.CallID, ToolName: c.Name, IsError: isErr, Blocks: []soma.Block{{Type: soma.BlockText, Text: text}}})
 		}
 	}
-	return msgs, nil
+	return appendSteering(msgs, steersBefore(steering, func(before int) bool { return before >= len(replies) })), nil
 }
 
 // priorResult is the result sent for an earlier call: the retained one, or

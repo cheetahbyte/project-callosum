@@ -72,8 +72,19 @@ func turns(ctx context.Context, q *sqldb.Queries, conversation string) ([]Turn, 
 		return nil, storageError("read conversation", err)
 	}
 	out := make([]Turn, len(rows))
+	ended := map[string]bool{}
+	for _, r := range rows {
+		ended[r.ID] = r.Outcome.Valid || r.Disposition.Valid
+	}
+	steering, err := conversationSteering(ctx, q, conversation, ended)
+	if err != nil {
+		return nil, storageError("read steering", err)
+	}
 	for i, r := range rows {
-		t := Turn{RunID: r.ID, Prompt: r.Prompt, Answer: r.Answer.String, Outcome: turnOutcome(r.Outcome, r.Disposition)}
+		t := Turn{
+			RunID: r.ID, Prompt: r.Prompt, Answer: r.Answer.String, Outcome: turnOutcome(r.Outcome, r.Disposition),
+			Snapshot: r.Snapshot.String, Steering: steering[r.ID],
+		}
 		if r.WorkRunID.Valid {
 			if r.Format.Int64 > supportedFormat {
 				return nil, newerFormat(r.ID, r.Format.Int64)

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -39,6 +40,10 @@ import (
 //     committed, another connection holds the write lock, so the first
 //     intent commit fails.
 //   - CALLOSUM_TEST_STORE_WAIT=duration: bound each store write by it.
+//   - CALLOSUM_TEST_GATE=name=path: the first time the process reaches the
+//     named barrier ("before-effect" is right before a real tool handler
+//     runs), it opens the FIFO at path for reading and reads until the test
+//     closes its end. Opening rendezvouses with the test (see openGate).
 func TestMain(m *testing.M) {
 	if os.Getenv("CALLOSUM_TEST_CHILD") == "1" {
 		installChildSeams()
@@ -57,9 +62,14 @@ func installChildSeams() {
 	if found {
 		want, _ = strconv.Atoi(nth)
 	}
+	gateName, gatePath, _ := strings.Cut(os.Getenv("CALLOSUM_TEST_GATE"), "=")
 	barrier = func(at string) {
 		if fault == "lock-after-reply" && at == "after-reply" && heldLock == nil {
 			heldLock = holdWriteLock()
+		}
+		if gateName != "" && at == gateName {
+			gateName = ""
+			waitGate(gatePath)
 		}
 		if name == "" || at != name {
 			return
@@ -81,6 +91,7 @@ func installChildSeams() {
 			if countPath != "" {
 				appendLine(countPath, name)
 			}
+			hit("before-effect")
 			res, err := next(ctx, name, args)
 			if fault == "lock-after-effect" && heldLock == nil {
 				heldLock = holdWriteLock()
@@ -96,6 +107,16 @@ func installChildSeams() {
 			return res, err
 		}
 	}
+}
+
+// waitGate blocks until the test opened the FIFO at path and closed it.
+func waitGate(path string) {
+	f, err := os.Open(path) //nolint:gosec // The test names its own FIFO.
+	if err != nil {
+		panic(err)
+	}
+	_, _ = io.Copy(io.Discard, f)
+	_ = f.Close()
 }
 
 func appendLine(path, line string) {

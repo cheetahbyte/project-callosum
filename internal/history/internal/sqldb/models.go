@@ -23,6 +23,11 @@ type ContextResult struct {
 	IsError     int64
 }
 
+type ContextSnapshot struct {
+	RunID   string
+	Content string
+}
+
 type Conversation struct {
 	ID        string
 	Workspace string
@@ -123,6 +128,17 @@ type Run struct {
 	Outcome        sql.NullString
 }
 
+type Steering struct {
+	ID                 string
+	RunID              string
+	Seq                int64
+	Content            string
+	ClientRequestID    string
+	AcceptedAt         int64
+	DeliveredRequestID sql.NullString
+	DeliveredAt        sql.NullInt64
+}
+
 type WorkRun struct {
 	RunID            string
 	AgentID          string
@@ -138,6 +154,9 @@ type WorkRun struct {
 	ClientRequestID  sql.NullString
 	FollowsRunID     sql.NullString
 	CancelAcceptedAt sql.NullInt64
+	SideOfRunID      sql.NullString
+	SideKind         sql.NullString
+	ClosingAt        sql.NullInt64
 }
 
 type WorkspaceChange struct {

@@ -459,8 +459,8 @@ func startChild(t *testing.T, dir string, env []string, args ...string) (*exec.C
 }
 
 // TestLiveRunIsNotRecovered blocks a run in its model request: another
-// process sees it live, does not recover it, and cannot continue its
-// conversation.
+// process sees it live, does not recover it, and a message to its
+// conversation becomes a separate follow-up instead of a continuation.
 func TestLiveRunIsNotRecovered(t *testing.T) {
 	dir, home := workspace(t)
 	started, release := make(chan struct{}), make(chan struct{})
@@ -493,11 +493,11 @@ func TestLiveRunIsNotRecovered(t *testing.T) {
 		t.Errorf("second prompt: status %d stderr %q", code, diag)
 	}
 	_, diag, code = runChild(t, dir, env, "resume", conv, "next")
-	if code != 1 || !strings.Contains(diag, "in use by another callosum process") {
+	if code != 0 || !strings.Contains(diag, "side_of="+runID+" side_kind=follow_up") || strings.Contains(diag, "recovered") {
 		t.Errorf("resume of a live conversation: status %d stderr %q", code, diag)
 	}
-	if n := len(p.requests()); n != 2 {
-		t.Errorf("requests = %d, want the blocked one and the other conversation's", n)
+	if n := len(p.requests()); n != 3 {
+		t.Errorf("requests = %d, want the blocked one, the other conversation's and the follow-up", n)
 	}
 
 	unblock()

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"path"
@@ -209,11 +210,23 @@ func runTools(ctx context.Context, cfg Config, s runInput, obs Observer, call to
 		if r.res.Requests > 0 {
 			reqID = newID()
 		}
-		if !r.beginRequest(ctx, s.rec, reqID) {
+		var steering []string
+		var ok bool
+		if messages, steering, ok = r.takeSteering(ctx, s.steer, messages); !ok {
+			return r.stopped(ctx), nil
+		}
+		if !r.beginRequest(ctx, s.rec, reqID, steering) {
 			return r.stopped(ctx), nil
 		}
 		msg, err := r.stream(ctx, p, soma.Request{Model: cfg.Model, Messages: messages, Tools: tools.specs})
 		stored := r.closeRequest(ctx, s.rec, settledRequest(ctx, reqID, msg, err, tools))
+		if stored && completing(ctx, msg, err) && r.superseded(ctx, s.steer) {
+			if !r.supersede(msg, r.res.Requests) {
+				return r.end(), nil
+			}
+			messages = append(messages, msg)
+			continue
+		}
 
 		r.mu.Lock()
 		if ctx.Err() != nil || err != nil || msg.StopReason == soma.StopLength || (msg.StopReason != soma.StopToolCalls && !hasCalls(msg)) {
@@ -227,17 +240,7 @@ func runTools(ctx context.Context, cfg Config, s runInput, obs Observer, call to
 			r.applyStoreFailure()
 			return r.end(), nil
 		}
-		calls, problem := parseBatch(msg, tools)
-		switch {
-		case problem != "":
-			r.fail(FailToolCall, 0, problem)
-		case len(calls) > maxCallsPerReply:
-			r.fail(FailLimit, 0, fmt.Sprintf("the model asked for %d tool calls in one reply; at most %d are allowed", len(calls), maxCallsPerReply))
-		case r.res.Requests >= maxRequests:
-			r.fail(FailLimit, 0, fmt.Sprintf("the model did not finish within %d requests", maxRequests))
-		case r.res.ToolCalls+len(calls) > maxCalls:
-			r.fail(FailLimit, 0, fmt.Sprintf("the model asked for more than %d tool calls in total", maxCalls))
-		}
+		calls := r.admitBatch(msg, tools)
 		if r.res.Outcome != "" {
 			r.res.Text = r.prior
 			r.res.Partial = r.res.Text != ""
@@ -254,16 +257,34 @@ func runTools(ctx context.Context, cfg Config, s runInput, obs Observer, call to
 	}
 }
 
+// admitBatch validates a tool-use reply's calls against the run's limits,
+// failing the run when they cannot run. r.mu is held.
+func (r *run) admitBatch(msg soma.Message, tools toolset) []toolCall {
+	calls, problem := parseBatch(msg, tools)
+	switch {
+	case problem != "":
+		r.fail(FailToolCall, 0, problem)
+	case len(calls) > maxCallsPerReply:
+		r.fail(FailLimit, 0, fmt.Sprintf("the model asked for %d tool calls in one reply; at most %d are allowed", len(calls), maxCallsPerReply))
+	case r.res.Requests >= maxRequests:
+		r.fail(FailLimit, 0, fmt.Sprintf("the model did not finish within %d requests", maxRequests))
+	case r.res.ToolCalls+len(calls) > maxCalls:
+		r.fail(FailLimit, 0, fmt.Sprintf("the model asked for more than %d tool calls in total", maxCalls))
+	}
+	return calls
+}
+
 // beginRequest admits the next request unless the run is stopping, and
-// records its intent through rec.
-func (r *run) beginRequest(ctx context.Context, rec Recorder, reqID string) bool {
-	if !r.admit(ctx) || !r.openRequest(ctx, rec, reqID, r.res.Requests+1) {
+// records its intent, with the steering it delivers, through rec.
+func (r *run) beginRequest(ctx context.Context, rec Recorder, reqID string, steering []string) bool {
+	if !r.admit(ctx) || !r.openRequest(ctx, rec, reqID, r.res.Requests+1, steering) {
 		return false
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.res.Requests++
 	r.emit(Event{Kind: EventRequest, Request: RequestInfo{RequestID: reqID, Number: r.res.Requests}})
+	r.delivered(reqID, steering)
 	r.state = StateRequesting
 	r.emit(Event{Kind: EventState, State: StateRequesting})
 	return true
@@ -583,15 +604,22 @@ func parseShellResult(result string) (sr shellReport, canon string, ok bool) {
 
 // dispatch runs a validated batch serially. It returns false when the run's
 // context ended or its work history could not be saved; no later call
-// starts then.
+// starts then. When pending steering refuses a call's intent, that call
+// and the rest of the batch are answered as not started.
 func (r *run) dispatch(ctx context.Context, rec Recorder, reqID string, calls []toolCall, call toolHandler) ([]soma.Message, bool) {
 	out := make([]soma.Message, 0, len(calls))
-	for _, c := range calls {
+	for i, c := range calls {
 		if ctx.Err() != nil {
 			return nil, false
 		}
-		m, ok := r.operate(ctx, rec, reqID, c, call)
-		if !ok || ctx.Err() != nil {
+		m, status := r.operate(ctx, rec, reqID, c, call)
+		if status == opSteered {
+			for _, rest := range calls[i:] {
+				out = append(out, r.notStarted(rest))
+			}
+			return out, true
+		}
+		if status == opStopped || ctx.Err() != nil {
 			return nil, false
 		}
 		out = append(out, m)
@@ -599,10 +627,18 @@ func (r *run) dispatch(ctx context.Context, rec Recorder, reqID string, calls []
 	return out, true
 }
 
+// opStatus says how operate ended.
+type opStatus int
+
+const (
+	opSettled opStatus = iota // the call settled and has a result
+	opSteered                 // pending steering refused its intent; nothing was recorded
+	opStopped                 // work history could not be saved
+)
+
 // operate records the intent of one call, dispatches or refuses it, and
-// records how it settled. It returns the tool result for the model, or
-// false when work history could not be saved.
-func (r *run) operate(ctx context.Context, rec Recorder, reqID string, c toolCall, call toolHandler) (soma.Message, bool) {
+// records how it settled. It returns the tool result for the model.
+func (r *run) operate(ctx context.Context, rec Recorder, reqID string, c toolCall, call toolHandler) (soma.Message, opStatus) {
 	info := ToolInfo{OperationID: newID(), RequestID: reqID, Name: c.toolName(), Phase: ToolStarted}
 	if rec != nil {
 		intent := OperationIntent{
@@ -613,8 +649,11 @@ func (r *run) operate(ctx context.Context, rec Recorder, reqID string, c toolCal
 			intent.Path = c.path
 		}
 		if err := rec.BeginOperation(context.WithoutCancel(ctx), intent); err != nil {
+			if errors.Is(err, ErrSteered) {
+				return soma.Message{}, opSteered
+			}
 			r.setStoreFailure(storeToolNotRun)
-			return soma.Message{}, false
+			return soma.Message{}, opStopped
 		}
 	}
 	r.toolEvent(info)
@@ -649,10 +688,10 @@ func (r *run) operate(ctx context.Context, rec Recorder, reqID string, c toolCal
 		}
 		if err := rec.FinishOperation(context.WithoutCancel(ctx), end); err != nil {
 			r.setStoreFailure(storeStopped)
-			return soma.Message{}, false
+			return soma.Message{}, opStopped
 		}
 	}
-	return soma.Message{Role: soma.RoleTool, CallID: c.id, ToolName: c.name, IsError: isErr, Blocks: []soma.Block{{Type: soma.BlockText, Text: text}}}, true
+	return soma.Message{Role: soma.RoleTool, CallID: c.id, ToolName: c.name, IsError: isErr, Blocks: []soma.Block{{Type: soma.BlockText, Text: text}}}, opSettled
 }
 
 // interpretResult turns a dispatched call's handler result into the text the

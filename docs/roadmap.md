@@ -15,6 +15,15 @@ Each milestone ends in a demonstration. Order can change as we use Callosum. Kee
 | M8 · ADE | Review an agent’s work and continue in the exact checkout from the native desktop. |
 | M9 · Access | Use web and messaging clients with a self-hosted runtime. |
 
+## M3 · Agency proposals
+
+Start with explicit, deterministic controls before model interpretation, delegation or a daemon.
+
+| Slice | Proof |
+| --- | --- |
+| [M3.1 Side questions](specs/0012-side-questions.md) | Answer a text-only question from another terminal while a run works, without waiting for or changing it. |
+| [M3.2 Follow-ups and steering](specs/0013-follow-ups-and-steering.md) | Answer a follow-up from a snapshot of live work, and redirect that work explicitly without a stale reply completing it. |
+
 ## M2 · Continuity proposals
 
 **Complete.** Durable runs and explicit continuation are implemented. The [context experiment](../experiments/context-management/README.md) found no cost advantage for compaction on warm-cache DeepSeek. Keep full history within the configured limit; compaction and recall remain experimental.

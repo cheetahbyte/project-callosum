@@ -14,12 +14,15 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/cheetahbyte/project-callosum/internal/history"
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 	"github.com/cheetahbyte/project-callosum/internal/localtools"
 )
 
 const usage = `Usage: callosum [WORK FLAGS] [--] "prompt"
        callosum [WORK FLAGS] resume ID "follow-up"
+       callosum [--request-id ID] [--timeout 5m] ask RUN_ID "question"
+       callosum [--request-id ID] steer RUN_ID "message"
        callosum resume [ID]
        callosum history RUN_ID
        callosum history --path PATH
@@ -53,6 +56,19 @@ stopped. Recovery never runs, retries or resumes anything: an operation
 whose effect is unknown may have taken effect and is never retried.
 resume lists conversations or shows one; history shows a saved run, or the
 runs that changed a file in this directory. Neither contacts the model.
+ask answers a question during a live run from this workspace, as a
+separate run of the same agent with only the question as context and no
+tools; the live run neither waits nor sees it.
+resume ID "message" while the conversation's latest run is still working
+sends a follow-up instead: a separate run of the same agent, without tools
+or tool and retention flags, answered from a snapshot of that work (its
+objective, steering and progress, but no tool arguments, results, file
+contents or replies). The working run neither waits nor sees it.
+steer changes a live run from this workspace instead: it records the
+message, at most 16384 bytes, and the run delivers it before its next model
+request. A tool call or final reply based on the old objective then does
+not start or complete. Steering never changes the run's tools or grant.
+steer contacts no model and needs no Soma settings.
 Set SOMA_URL, SOMA_TOKEN, SOMA_UPSTREAM and SOMA_MODEL. Use --timeout with
 a positive duration.`
 
@@ -60,7 +76,7 @@ func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
 // command is a parsed command line.
 type command struct {
-	sub       string   // "resume", "history" or empty for a prompt
+	sub       string   // "resume", "history", "ask", "steer" or empty for a prompt
 	args      []string // positional arguments, including sub
 	ephemeral bool
 	timeout   time.Duration
@@ -87,18 +103,23 @@ func parse(args []string) (c command, help, ok bool) {
 	c = command{args: flags.Args(), ephemeral: *ephemeral, timeout: *timeout, work: durable{
 		access: grantedAccess(*readOnly, *allowWrite, *native), retain: *retain, requestID: *requestID, maxContext: *maxContext,
 	}}
-	if !*ephemeral && args[0] != "--" && (flags.Arg(0) == "resume" || flags.Arg(0) == "history") {
-		c.sub = flags.Arg(0)
+	switch flags.Arg(0) {
+	case "resume", "history", "ask", "steer":
+		if !*ephemeral && args[0] != "--" {
+			c.sub = flags.Arg(0)
+		}
 	}
 	// Work flags apply to a new durable run only: a prompt, or resume with
 	// a follow-up. Listing, inspection and history take none of them, and
-	// an earlier grant is never restored.
+	// an earlier grant is never restored. A side question takes only a
+	// request ID: it never has tools or earlier context. Steering takes
+	// only a request ID: it runs nothing.
 	work := !*ephemeral && (c.sub == "" || c.sub == "resume" && flags.NArg() == 3)
 	set := map[string]bool{}
 	flags.Visit(func(f *flag.Flag) { set[f.Name] = true })
-	durableOnly := set["retain-context"] || set["request-id"] || set["max-context-bytes"]
+	durableOnly := set["retain-context"] || set["max-context-bytes"] || set["request-id"] && c.sub != "ask" && c.sub != "steer"
 	conflict := (*readOnly && *allowWrite) || (*native && (*readOnly || *allowWrite))
-	misused := (c.work.access != inference.AccessNone && c.sub != "" && !work) || (durableOnly && !work)
+	misused := (c.work.access != inference.AccessNone && c.sub != "" && !work) || (durableOnly && !work) || misusedFlag(c.sub, set)
 	badValue := *timeout <= 0 || *maxContext < 1 || *maxContext > inference.MaxContextBytes || set["request-id"] && !validRequestID(*requestID)
 	if err != nil || conflict || misused || badValue || !validArguments(c.args, c.sub) {
 		return c, false, false
@@ -107,6 +128,12 @@ func parse(args []string) (c command, help, ok bool) {
 		c.work.requestID = rand.Text()
 	}
 	return c, false, true
+}
+
+// misusedFlag reports a flag that sub does not take beyond the work flags:
+// steering runs nothing, so it has no timeout.
+func misusedFlag(sub string, set map[string]bool) bool {
+	return sub == "steer" && set["timeout"]
 }
 
 func run(args []string, out, errOut io.Writer) int {
@@ -127,6 +154,10 @@ func run(args []string, out, errOut io.Writer) int {
 		return inspect(id, out, errOut)
 	case c.sub == "resume":
 		c.work.conversation = c.args[1]
+	case c.sub == "ask":
+		c.work.sideOf, c.work.sideKind = c.args[1], history.SideQuestion
+	case c.sub == "steer":
+		return steer(c.args[1], c.args[2], c.work.requestID, errOut)
 	}
 	access := c.work.access
 	prompt := c.args[len(c.args)-1]
@@ -318,6 +349,8 @@ func validArguments(args []string, sub string) bool {
 		ok = len(args) <= 3
 	case "history":
 		ok = len(args) == 2 && args[1] != "--path" || len(args) == 3 && args[1] == "--path"
+	case "ask", "steer":
+		ok = len(args) == 3
 	default:
 		ok = len(args) == 1
 	}
@@ -357,6 +390,16 @@ func progress(errOut io.Writer, event inference.Event) {
 		_, _ = fmt.Fprintln(errOut)
 	case inference.EventState:
 		_, _ = fmt.Fprintf(errOut, "state=%s\n", event.State)
+	case inference.EventSteering:
+		s := event.Steering
+		switch s.Phase {
+		case inference.SteeringDelivered:
+			_, _ = fmt.Fprintf(errOut, "steering=%s delivered request=%s\n", s.ID, s.RequestID)
+		case inference.SteeringCallNotStarted:
+			_, _ = fmt.Fprintf(errOut, "steering pending: call position=%d tool=%s not started\n", s.Position, s.Tool)
+		case inference.SteeringSuperseded:
+			_, _ = fmt.Fprintln(errOut, "steering pending: reply superseded before completion")
+		}
 	case inference.EventText:
 		return // streamed directly to stdout
 	}

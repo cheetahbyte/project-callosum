@@ -1,5 +1,9 @@
 # Capability specifications
 
+## M3 proposals
+
+See the [agency roadmap](../roadmap.md#m3--agency-proposals). First: [side questions](0012-side-questions.md), then [follow-ups and steering](0013-follow-ups-and-steering.md).
+
 ## M2 proposals
 
 See the [continuity roadmap](../roadmap.md#m2--continuity-proposals) for the first cross-process proof and its supporting specs.

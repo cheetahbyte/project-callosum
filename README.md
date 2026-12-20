@@ -56,6 +56,24 @@ Tool modes (`--read-only`, `--allow-write`, and `--allow-native`) grant access f
 
 Before accepting a durable prompt, Callosum reports newly recovered runs as `interrupted` or `stopped` (if cancellation was accepted). An operation with `effect=unknown` may have taken effect; verify before retrying. Recovery never reruns, retries or resumes anything.
 
+While a durable run is working, ask its agent an unrelated text-only question from another terminal in the same workspace, with the same Soma settings:
+
+```sh
+./callosum ask "$run" 'question'
+```
+
+The answer is a separate run in a new conversation, attributed to the same agent and shown as `side_of=` in `history`. It sends only the question, offers no tools whatever the running work was granted, and neither waits for nor changes that work. Callosum refuses to ask a run that finished or whose process is gone. `ask` accepts `--request-id` and `--timeout` only. Interrupting it cancels just the answer.
+
+An ordinary `resume "$conversation" 'message'` while that conversation's run is live is a contextual follow-up, never a correction. It is answered the same way, as a separate tool-less run (`side_kind=follow_up`), but the model also receives a bounded snapshot of the live work as committed at acceptance: earlier turns, the objective, steering and progress metadata. The snapshot holds no tool arguments, results, file contents, command output or live reply text. Tool and retention flags are refused while the run is live.
+
+To correct the live work, steer it explicitly:
+
+```sh
+./callosum steer "$run" 'use the staging config instead'
+```
+
+`steer` records the message without contacting a model and reports what is in flight (`in_flight=request`, `operation:...` or `none`). The run sends pending steering, in order, with its next model request. A tool call from a reply that predates pending steering is not started, and such a final reply cannot complete the run; a request or tool already in flight finishes first. Steering never changes grants, model or limits. If the run ends first, its pending steering stays `undelivered` and is never sent. `history RUN_ID` lists steering states; `resume ID` shows the messages.
+
 `history RUN_ID` shows derived call states (`confirmed`, `unknown`, `not_started`, `refused`), `live=`, `follows=` (the previous run), and any recorded recovery decision. A run with neither a terminal outcome nor a recovery decision shows as an `"incomplete record"`. Inspection does not record recovery.
 
 To let Callosum list directory entries and read files in pages, run this from the directory you want it to inspect (adjust the path to the binary as needed):
@@ -147,7 +165,7 @@ An execution uses a model and tool loop without mandatory planning or supervisio
 
 Route messages using explicit targets and deterministic controls first. Distinguish corrections, independent work, progress questions, stops and conversation. Use model interpretation when needed and clarify consequential ambiguity. Steering revises the objective; a result based on an outdated objective cannot silently complete the revised work.
 
-Order changes to shared state without blocking independent work when one execution waits. Delegation creates a separate execution linked to its parent, with its own progress, cancellation, permissions, accounting and context. The parent need not wait.
+Order changes to shared state without blocking independent work when one execution waits. Delegation creates a separate execution linked to its parent, with its own progress, cancellation, permissions, accounting and context. The runtime automatically notifies the direct parent when a child finishes. Parents have no wait or polling operation; they can retrieve delivered results without blocking.
 
 The runtime enforces configurable limits where measurable, including cost, elapsed time, model requests, concurrency, delegation depth and resource use.
 

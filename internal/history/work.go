@@ -182,12 +182,16 @@ type RunRecord struct {
 	Retained       bool
 	ClientRequest  string
 	FollowsRunID   string
+	SideOf         string // the run a side run was started during, or ""
+	SideKind       string // SideQuestion or SideFollowUp for a side run, else ""
+	SnapshotBytes  int    // the size of a follow-up's snapshot; 0 for other runs
 	CancelAccepted bool
 	// Live reports that the owning process holds the conversation lock of
 	// this unfinished, undecided run.
 	Live     bool
-	Recovery *Recovery // the recorded recovery decision, or nil
-	Calls    []Call    // derived calls of committed replies, in order
+	Recovery *Recovery  // the recorded recovery decision, or nil
+	Calls    []Call     // derived calls of committed replies, in order
+	Steering []Steering // in acceptance order, without text
 }
 
 // PathChange is one change of a workspace path by a run.
@@ -200,11 +204,12 @@ type PathChange struct {
 }
 
 // insertWork records the run's work record and grant during acceptance.
-func (s *Store) insertWork(ctx context.Context, q *sqldb.Queries, p *Pending, workspace string, instruction int64, o Options, now int64) error {
+func (s *Store) insertWork(ctx context.Context, q *sqldb.Queries, p *Pending, workspace, agent string, instruction int64, o Options, now int64) error {
 	g := o.Grant
 	err := q.InsertWorkRun(ctx, sqldb.InsertWorkRunParams{
-		RunID: p.RunID, AgentID: randomID(), InstanceID: s.instance, InstructionSeq: instruction,
+		RunID: p.RunID, AgentID: agent, InstanceID: s.instance, InstructionSeq: instruction,
 		RetainContext: boolInt(o.Retain), ClientRequestID: nullString(o.ClientRequest), FollowsRunID: nullString(p.FollowsRunID),
+		SideOfRunID: nullString(p.SideOf), SideKind: nullString(p.SideKind),
 	})
 	if err != nil {
 		return err
@@ -249,17 +254,37 @@ func (p *Pending) write(ctx context.Context, op string, fn func(q *sqldb.Queries
 }
 
 // BeginRequest records model request id, number n of the run, as
-// dispatching. It must commit before the request is sent.
-func (p *Pending) BeginRequest(ctx context.Context, id string, number int) error {
+// dispatching, and marks the given pending steering delivered by it in the
+// same transaction. It must commit before the request is sent. Steering
+// that is not pending for this run fails it with ErrInvalid.
+func (p *Pending) BeginRequest(ctx context.Context, id string, number int, steering ...string) error {
 	if !isID(id) || number < 1 {
 		return fmt.Errorf("history: invalid request: %w", ErrInvalid)
+	}
+	for _, s := range steering {
+		if !isID(s) {
+			return fmt.Errorf("history: invalid steering: %w", ErrInvalid)
+		}
 	}
 	return p.write(ctx, "record request", func(q *sqldb.Queries, now int64) error {
 		seq, err := q.NextRecordSeq(ctx, p.RunID)
 		if err != nil {
 			return err
 		}
-		return q.InsertRequest(ctx, sqldb.InsertRequestParams{ID: id, RunID: p.RunID, Seq: seq, Number: int64(number), StartedAt: now})
+		err = q.InsertRequest(ctx, sqldb.InsertRequestParams{ID: id, RunID: p.RunID, Seq: seq, Number: int64(number), StartedAt: now})
+		if err != nil {
+			return err
+		}
+		for _, s := range steering {
+			n, err := q.DeliverSteering(ctx, sqldb.DeliverSteeringParams{RequestID: nullString(id), Now: nullInt(&now), ID: s, RunID: p.RunID})
+			if err != nil {
+				return err
+			}
+			if n != 1 {
+				return fmt.Errorf("history: steering is not pending for this run: %w", ErrInvalid)
+			}
+		}
+		return nil
 	})
 }
 
@@ -345,7 +370,9 @@ func (p *Pending) insertReply(ctx context.Context, q *sqldb.Queries, requestID s
 }
 
 // BeginOperation records an operation intent with its authority decision
-// under the run's grant. It must commit before the handler runs.
+// under the run's grant. It must commit before the handler runs. While
+// steering is pending for the run it records nothing and returns an error
+// wrapping ErrSteered: the call must not start.
 func (p *Pending) BeginOperation(ctx context.Context, op Intent) error {
 	switch {
 	case !isID(op.ID), !isID(op.RequestID), !isLabel(op.CallID), op.Tool == "", !isLabel(op.Tool), !decisions[op.Decision]:
@@ -356,6 +383,13 @@ func (p *Pending) BeginOperation(ctx context.Context, op Intent) error {
 		return fmt.Errorf("history: invalid operation: %w", ErrInvalid)
 	}
 	return p.write(ctx, "record operation", func(q *sqldb.Queries, now int64) error {
+		pending, err := q.PendingSteering(ctx, p.RunID)
+		if err != nil {
+			return err
+		}
+		if len(pending) > 0 {
+			return refuse(fmt.Errorf("history: %w", ErrSteered))
+		}
 		n, err := q.RequestInRun(ctx, sqldb.RequestInRunParams{ID: op.RequestID, RunID: p.RunID})
 		if err != nil {
 			return err
@@ -499,7 +533,15 @@ func (s *Store) Inspect(ctx context.Context, runID string) (RunRecord, error) {
 		Workspace: r.Workspace, Provider: r.Provider, Endpoint: r.Endpoint, Upstream: r.Upstream, Model: r.Model,
 		State: r.State, Outcome: r.Outcome.String, StartedAt: time.Unix(0, r.StartedAt), FinishedAt: timeOf(r.FinishedAt),
 		Format: int(r.Format), Retained: r.RetainContext == 1, ClientRequest: r.ClientRequestID.String,
-		FollowsRunID: r.FollowsRunID.String, CancelAccepted: r.CancelAcceptedAt.Valid,
+		FollowsRunID: r.FollowsRunID.String, SideOf: r.SideOfRunID.String, SideKind: r.SideKind.String,
+		CancelAccepted: r.CancelAcceptedAt.Valid,
+	}
+	sizes, err := s.q.SnapshotSize(ctx, id)
+	if err != nil {
+		return RunRecord{}, storageError("read work history", err)
+	}
+	if len(sizes) == 1 {
+		rec.SnapshotBytes = int(sizes[0])
 	}
 	replies, err := loadReplies(ctx, s.q, id, rec.Retained)
 	if err != nil {
@@ -526,6 +568,16 @@ func (s *Store) Inspect(ctx context.Context, runID string) (RunRecord, error) {
 	}
 	if rec.Entries, err = s.entries(ctx, id); err != nil {
 		return RunRecord{}, err
+	}
+	steering, err := s.q.RunSteering(ctx, id)
+	if err != nil {
+		return RunRecord{}, storageError("read steering", err)
+	}
+	for _, st := range steering {
+		rec.Steering = append(rec.Steering, Steering{
+			ID: st.ID, RunID: id, Seq: int(st.Seq), State: steeringState(st.DeliveredRequestID, r.Outcome.Valid || rec.Recovery != nil),
+			RequestID: st.DeliveredRequestID.String,
+		})
 	}
 	return rec, nil
 }

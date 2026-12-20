@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/cheetahbyte/project-callosum/internal/history"
@@ -68,10 +69,16 @@ func inspect(id string, out, errOut io.Writer) int {
 		_, _ = fmt.Fprintln(errOut, "callosum:", err)
 		return 1
 	}
+	var b strings.Builder
 	for _, turn := range turns {
-		if _, writeErr := fmt.Fprintf(out, "user: %s\nassistant [%s]: %s\n", turn.Prompt, turn.Outcome, turn.Answer); writeErr != nil {
-			return 1
+		_, _ = fmt.Fprintf(&b, "user: %s\n", turn.Prompt)
+		for _, s := range turn.Steering {
+			_, _ = fmt.Fprintf(&b, "steer [%s]: %s\n", s.State, s.Content)
 		}
+		_, _ = fmt.Fprintf(&b, "assistant [%s]: %s\n", turn.Outcome, turn.Answer)
+	}
+	if _, err := io.WriteString(out, b.String()); err != nil {
+		return 1
 	}
 	return 0
 }
@@ -102,6 +109,8 @@ func hit(name string) {
 // durable holds the choices of a durable work invocation.
 type durable struct {
 	conversation string // blank for a new conversation
+	sideOf       string // the live run a side run is started during, or blank
+	sideKind     string // history.SideQuestion or history.SideFollowUp with sideOf
 	access       inference.Access
 	retain       bool
 	requestID    string
@@ -147,7 +156,7 @@ func savedInvocation(d durable, diagnostics io.Writer) invocation {
 		rec := newRecorder(store, pending, ws)
 		result, runErr := inference.RunDurable(ctx, cfg, prompt, rec.observe(obs), inference.Durable{
 			RunID: pending.RunID, Prior: priorTurns(pending.Prior), MaxContextBytes: d.maxContext,
-			Access: access, Call: call, Recorder: rec,
+			Access: access, Call: call, Recorder: rec, Snapshot: pending.Snapshot, Steering: rec,
 		})
 		if store.Failed() {
 			// The store refuses every later write: leave the run unfinished.
@@ -170,25 +179,46 @@ func savedInvocation(d durable, diagnostics io.Writer) invocation {
 }
 
 // accept recovers the store's dead runs, then accepts the turn and reports
-// what it continues. Nothing is sent before it returns.
+// what it continues. A message to a conversation whose latest run is live
+// becomes a contextual follow-up. Nothing is sent before it returns.
 func accept(ctx context.Context, store *history.Store, b history.Binding, d durable, prompt string, diagnostics io.Writer) (*history.Pending, error) {
 	if err := recoverRuns(ctx, store, diagnostics); err != nil {
 		return nil, err
+	}
+	conversation := d.conversation
+	if conversation != "" {
+		// Errors are reported by Begin, which resolves the conversation again.
+		if live, err := store.LiveRun(ctx, b.Workspace, conversation); err == nil && live != "" {
+			if d.access != inference.AccessNone || d.retain {
+				return nil, &exitError{code: 1, msg: fmt.Sprintf("conversation %s is working in run %s, so this message is a follow-up, which offers no tools and retains nothing: "+
+					"drop the tool and --retain-context flags, or change the work with: callosum steer %s \"message\"; nothing was sent", conversation, live, live)}
+			}
+			d.conversation, d.sideOf, d.sideKind = "", live, history.SideFollowUp
+		}
 	}
 	hit("before-input")
 	pending, err := store.Begin(ctx, b, d.conversation, prompt, history.Options{
 		Grant:         history.Grant{Mode: string(d.access), Granter: granter()},
 		Retain:        d.retain,
 		ClientRequest: d.requestID,
-		Check: func(prior []history.Turn) error {
-			return inference.CheckContext(d.maxContext, priorTurns(prior), prompt)
+		Check: func(prior []history.Turn, snapshot string) error {
+			return inference.CheckSnapshotContext(d.maxContext, priorTurns(prior), snapshot, prompt)
 		},
+		SideOf:   d.sideOf,
+		SideKind: d.sideKind,
 	})
 	if err != nil {
-		return nil, beginError(err, d.conversation)
+		return nil, beginError(err, d)
 	}
 	_, _ = fmt.Fprintf(diagnostics, "conversation=%s run=%s\n", pending.ID, pending.RunID)
 	hit("after-input")
+	if pending.SideOf != "" {
+		_, _ = fmt.Fprintf(diagnostics, "side_of=%s side_kind=%s\n", pending.SideOf, pending.SideKind)
+	}
+	if pending.SideKind == history.SideFollowUp {
+		_, _ = fmt.Fprintf(diagnostics, "callosum: conversation %s is working in run %s; this follow-up is answered separately from a snapshot of it, "+
+			"and that run is unchanged (to change it: callosum steer %s \"message\")\n", conversation, pending.SideOf, pending.SideOf)
+	}
 	if pending.FollowsRunID != "" {
 		_, _ = fmt.Fprintf(diagnostics, "follows=%s\n", pending.FollowsRunID)
 	}
@@ -236,7 +266,8 @@ func reportRecovery(w io.Writer, r history.Recovery) {
 }
 
 // beginError explains why a turn was not accepted. Nothing was sent.
-func beginError(err error, conversation string) error {
+func beginError(err error, d durable) error {
+	conversation := d.conversation
 	if dup, ok := errors.AsType[*history.DuplicateError](err); ok {
 		code := 1
 		if dup.Outcome == "completed" {
@@ -244,6 +275,12 @@ func beginError(err error, conversation string) error {
 		}
 		return &exitError{code: code, msg: fmt.Sprintf("request ID was already accepted as run %s in conversation %s (outcome %s); nothing was sent",
 			dup.RunID, dup.ConversationID, dup.Outcome)}
+	}
+	if d.sideKind == history.SideFollowUp {
+		return &exitError{code: 1, msg: fmt.Sprintf("cannot follow up during run %s: %v; nothing was sent", d.sideOf, err)}
+	}
+	if d.sideOf != "" {
+		return &exitError{code: 1, msg: fmt.Sprintf("cannot ask during run %s: %v; nothing was sent", d.sideOf, err)}
 	}
 	if re, ok := errors.AsType[*history.RunError](err); ok {
 		return &exitError{code: 1, msg: fmt.Sprintf("cannot continue conversation %s: earlier run %s: %s; nothing was sent", conversation, re.RunID, re.Reason)}
@@ -263,7 +300,23 @@ func beginError(err error, conversation string) error {
 func priorTurns(turns []history.Turn) []inference.Turn {
 	out := make([]inference.Turn, len(turns))
 	for i, t := range turns {
-		turn := inference.Turn{Prompt: t.Prompt, Answer: t.Answer, Outcome: t.Outcome, Retained: t.Retained}
+		turn := inference.Turn{Prompt: t.Prompt, Answer: t.Answer, Outcome: t.Outcome, Retained: t.Retained, Snapshot: t.Snapshot}
+		reply := map[string]int{}
+		for j, r := range t.Replies {
+			reply[r.RequestID] = j
+		}
+		// Delivered steering is sent again where it was sent; undelivered
+		// steering never is.
+		for _, s := range t.Steering {
+			if s.State != history.SteeringDelivered {
+				continue
+			}
+			before, ok := reply[s.RequestID]
+			if !ok {
+				before = len(t.Replies)
+			}
+			turn.Steering = append(turn.Steering, inference.PriorSteering{ID: s.ID, Text: s.Content, Before: before})
+		}
 		for _, r := range t.Replies {
 			reply := inference.PriorReply{Text: r.Text, Aborted: r.Aborted}
 			for _, c := range r.Calls {

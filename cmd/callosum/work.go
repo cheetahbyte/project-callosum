@@ -67,10 +67,11 @@ func runLines(ctx context.Context, store *history.Store, id string) ([]string, e
 	g := rec.Grant
 	lines := []string{
 		fmt.Sprintf("run %s conversation=%s instruction=%s#%d state=%s initiator=%s agent=%s instance=%s computer=%s workspace=%q provider=%s upstream=%q model=%q started=%s"+
-			" live=%t follows=%s retained=%t request_id=%q cancel_accepted=%t format=%d",
+			" live=%t follows=%s retained=%t request_id=%q cancel_accepted=%t format=%d side_of=%s side_kind=%s snapshot_bytes=%s",
 			rec.RunID, rec.ConversationID, rec.ConversationID, rec.InstructionSeq, state, rec.Initiator, rec.AgentID, rec.InstanceID,
 			rec.Computer, rec.Workspace, rec.Provider, rec.Upstream, rec.Model, rec.StartedAt.Format(time.RFC3339),
-			rec.Live, orElse(rec.FollowsRunID, "none"), rec.Retained, rec.ClientRequest, rec.CancelAccepted, rec.Format),
+			rec.Live, orElse(rec.FollowsRunID, "none"), rec.Retained, rec.ClientRequest, rec.CancelAccepted, rec.Format, orElse(rec.SideOf, "none"),
+			orElse(rec.SideKind, "none"), snapshotBytes(rec.SnapshotBytes)),
 		fmt.Sprintf("grant %s mode=%s scope=%s root=%q bounded=%t granter=%q via=%s duration=%s",
 			g.ID, g.Mode, g.Scope, g.Root, g.Bounded, g.Granter, g.Via, g.Duration),
 	}
@@ -79,6 +80,9 @@ func runLines(ctx context.Context, store *history.Store, id string) ([]string, e
 	}
 	for _, c := range rec.Calls {
 		lines = append(lines, callLine(c))
+	}
+	for _, s := range rec.Steering {
+		lines = append(lines, fmt.Sprintf("steering %s seq=%d state=%s request=%s", s.ID, s.Seq, s.State, orElse(s.RequestID, "none")))
 	}
 	if rec.Outcome == "" {
 		lines = append(lines, recoveryLine(rec))
@@ -172,6 +176,13 @@ func workspacePath(cwd, arg string) (string, error) {
 		return "", errors.New("the path must name a file inside the current workspace")
 	}
 	return filepath.ToSlash(rel), nil
+}
+
+func snapshotBytes(n int) string {
+	if n == 0 {
+		return "none"
+	}
+	return strconv.Itoa(n)
 }
 
 func orElse(s, fallback string) string {

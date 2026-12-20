@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 
 	"github.com/cheetahbyte/soma/pkg/soma"
 )
@@ -40,6 +41,9 @@ const (
 type RequestStart struct {
 	RequestID string
 	Number    int // 1-based within the run
+	// Steering lists the IDs of the steering the request delivers, in
+	// order. Recording the request must mark exactly these delivered.
+	Steering []string
 }
 
 // RequestEnd is the settled state of one model request.
@@ -114,7 +118,10 @@ type OperationEnd struct {
 }
 
 // Recorder persists work history. Begin* is called before the request is
-// sent or the handler runs; an error stops the run before that dispatch.
+// sent or the handler runs; an error stops the run before that dispatch,
+// except that BeginOperation returns an error wrapping ErrSteered, having
+// recorded nothing, when steering is pending: that call and the rest of its
+// batch are then answered as not started and the run continues.
 // Finish* is called after the request or operation settled; an error stops
 // the run before anything else is sent or run. Every call gets a context
 // that the run's cancellation does not cancel (context.WithoutCancel), so a
@@ -142,6 +149,129 @@ type Durable struct {
 	Call func(context.Context, string, json.RawMessage) (string, error)
 	// Recorder is required.
 	Recorder Recorder
+	// Snapshot, when set, is sent before prompt in the same user message:
+	// the context of a contextual follow-up.
+	Snapshot string
+	// Steering, when set, supplies the user's steering of this run.
+	Steering SteeringSource
+}
+
+// Steer is one steering message of the user.
+type Steer struct {
+	ID, Text string
+}
+
+// SteeringSource supplies a durable run's steering. Pending returns the
+// steering not yet delivered, in acceptance order; it is read before every
+// request, and the request then delivers it (RequestStart.Steering). Close
+// is called when a final reply would complete the run: it returns pending
+// steering, if any, without changing it, or else closes acceptance so that
+// no later steering is accepted. Errors stop the run with FailStore. Calls
+// get a context the run's cancellation does not cancel.
+type SteeringSource interface {
+	Pending(context.Context) ([]Steer, error)
+	Close(context.Context) ([]Steer, error)
+}
+
+// ErrSteered is wrapped by a Recorder's BeginOperation error when the
+// operation was not recorded because steering is pending.
+var ErrSteered = errors.New("steering is pending; the call was not started")
+
+// Fixed texts the model sees for steering.
+const steeredResult = "not started: the user steered this work before the call started"
+
+func steeringText(s Steer) string {
+	return "[Callosum steering " + s.ID + " from the user; it revises the objective of this work]\n" + s.Text
+}
+
+// appendSteering appends each steering message as a user message after the
+// latest message, or as an extra block when the latest message is already
+// a user message.
+func appendSteering(msgs []soma.Message, steers []Steer) []soma.Message {
+	for _, s := range steers {
+		block := soma.Block{Type: soma.BlockText, Text: steeringText(s)}
+		if n := len(msgs); n > 0 && msgs[n-1].Role == soma.RoleUser {
+			last := msgs[n-1]
+			last.Blocks = append(append([]soma.Block(nil), last.Blocks...), block)
+			msgs[n-1] = last
+			continue
+		}
+		msgs = append(msgs, soma.Message{Role: soma.RoleUser, Blocks: []soma.Block{block}})
+	}
+	return msgs
+}
+
+// takeSteering reads pending steering and appends it to msgs, returning
+// the delivered IDs. ok is false when the store failed (recorded in r).
+func (r *run) takeSteering(ctx context.Context, src SteeringSource, msgs []soma.Message) ([]soma.Message, []string, bool) {
+	if src == nil {
+		return msgs, nil, true
+	}
+	steers, err := src.Pending(context.WithoutCancel(ctx))
+	if err != nil {
+		r.setStoreFailure(storeRequestNotSent)
+		return msgs, nil, false
+	}
+	ids := make([]string, len(steers))
+	for i, s := range steers {
+		ids[i] = s.ID
+	}
+	return appendSteering(msgs, steers), ids, true
+}
+
+// superseded reports whether pending steering keeps a final reply from
+// completing the run; otherwise acceptance is now closed. A store failure
+// is recorded in r and reported as not superseded.
+func (r *run) superseded(ctx context.Context, src SteeringSource) bool {
+	if src == nil {
+		return false
+	}
+	pending, err := src.Close(context.WithoutCancel(ctx))
+	if err != nil {
+		r.setStoreFailure(storeStopped)
+		return false
+	}
+	return len(pending) > 0
+}
+
+// completing reports whether a settled reply would complete the run.
+func completing(ctx context.Context, msg soma.Message, err error) bool {
+	return ctx.Err() == nil && err == nil && (msg.StopReason == soma.StopEnd || msg.StopReason == "") && !hasCalls(msg)
+}
+
+// supersede makes a final reply that pending steering superseded visible
+// and part of the earlier text, as for a tool-use reply. It returns false,
+// with the run failed and r.mu still held, when no request may follow;
+// otherwise r.mu is released.
+func (r *run) supersede(msg soma.Message, requests int) bool {
+	r.mu.Lock()
+	r.settleReply(msg)
+	r.emit(Event{Kind: EventSteering, Steering: SteeringInfo{Phase: SteeringSuperseded}})
+	if requests >= maxRequests {
+		r.fail(FailLimit, 0, fmt.Sprintf("the model did not finish within %d requests", maxRequests))
+		r.res.Text = r.prior
+		r.res.Partial = r.res.Text != ""
+		return false
+	}
+	r.mu.Unlock()
+	return true
+}
+
+// delivered reports the steering a recorded request delivers. r.mu is held.
+func (r *run) delivered(reqID string, steering []string) {
+	for _, id := range steering {
+		r.emit(Event{Kind: EventSteering, Steering: SteeringInfo{Phase: SteeringDelivered, ID: id, RequestID: reqID}})
+	}
+}
+
+// notStarted answers a call that steering kept from starting.
+func (r *run) notStarted(c toolCall) soma.Message {
+	r.mu.Lock()
+	if !r.closed {
+		r.emit(Event{Kind: EventSteering, Steering: SteeringInfo{Phase: SteeringCallNotStarted, Position: c.position, Tool: c.toolName()}})
+	}
+	r.mu.Unlock()
+	return soma.Message{Role: soma.RoleTool, CallID: c.id, ToolName: c.name, IsError: true, Blocks: []soma.Block{{Type: soma.BlockText, Text: steeredResult}}}
 }
 
 // Safe messages for store failures.
@@ -161,7 +291,7 @@ const (
 // before any request is recorded or sent; a limit below 0 or above the
 // MaxContextBytes constant is an *InputError ("context").
 func RunDurable(ctx context.Context, cfg Config, prompt string, obs Observer, d Durable) (Result, error) {
-	msgs, size, err := conversationInput(ctx, cfg, d.RunID, d.Prior, prompt)
+	msgs, size, err := conversationInput(ctx, cfg, d.RunID, d.Prior, d.Snapshot, prompt)
 	if err != nil {
 		return Result{}, err
 	}
@@ -172,7 +302,7 @@ func RunDurable(ctx context.Context, cfg Config, prompt string, obs Observer, d 
 	if d.Recorder == nil {
 		return Result{}, &InputError{Field: "run", Message: "no work history recorder is configured"}
 	}
-	in := runInput{runID: d.RunID, msgs: msgs, size: size, limit: limit, rec: d.Recorder}
+	in := runInput{runID: d.RunID, msgs: msgs, size: size, limit: limit, rec: d.Recorder, steer: d.Steering}
 	var tools toolset
 	switch d.Access {
 	case AccessNone:
@@ -196,9 +326,10 @@ func RunDurable(ctx context.Context, cfg Config, prompt string, obs Observer, d 
 type runInput struct {
 	runID string
 	msgs  []soma.Message
-	size  int      // the context size checked against limit
-	limit int      // the context limit; 0 for runs without one
-	rec   Recorder // nil for runs without work history
+	size  int            // the context size checked against limit
+	limit int            // the context limit; 0 for runs without one
+	rec   Recorder       // nil for runs without work history
+	steer SteeringSource // nil for runs without steering
 }
 
 // overLimit ends a run whose context exceeds its limit before any request.
@@ -233,11 +364,11 @@ func (r *run) applyStoreFailure() {
 // openRequest records the intent of request n. It returns false when the
 // run must stop: the store failed (recorded in r), or ctx ended after the
 // intent committed, which is recorded as not dispatched.
-func (r *run) openRequest(ctx context.Context, rec Recorder, reqID string, n int) bool {
+func (r *run) openRequest(ctx context.Context, rec Recorder, reqID string, n int, steering []string) bool {
 	if rec == nil {
 		return true
 	}
-	if err := rec.BeginRequest(context.WithoutCancel(ctx), RequestStart{RequestID: reqID, Number: n}); err != nil {
+	if err := rec.BeginRequest(context.WithoutCancel(ctx), RequestStart{RequestID: reqID, Number: n, Steering: steering}); err != nil {
 		r.setStoreFailure(storeRequestNotSent)
 		return false
 	}

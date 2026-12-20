@@ -26,23 +26,28 @@ func (q *Queries) AcceptCancel(ctx context.Context, arg AcceptCancelParams) erro
 }
 
 const clientRequest = `-- name: ClientRequest :many
-SELECT r.id, r.conversation_id, r.seq, r.outcome, c.workspace, u.content AS prompt, rec.disposition
+SELECT r.id, r.conversation_id, r.seq, r.outcome, c.workspace, u.content AS prompt, rec.disposition, w.side_of_run_id,
+       w.side_kind, so.conversation_id AS side_of_conversation
 FROM work_runs w
 JOIN runs r ON r.id = w.run_id
 JOIN conversations c ON c.id = r.conversation_id
 JOIN messages u ON u.run_id = r.id AND u.role = 'user'
 LEFT JOIN recoveries rec ON rec.run_id = r.id
+LEFT JOIN runs so ON so.id = w.side_of_run_id
 WHERE w.client_request_id = ?
 `
 
 type ClientRequestRow struct {
-	ID             string
-	ConversationID string
-	Seq            int64
-	Outcome        sql.NullString
-	Workspace      string
-	Prompt         string
-	Disposition    sql.NullString
+	ID                 string
+	ConversationID     string
+	Seq                int64
+	Outcome            sql.NullString
+	Workspace          string
+	Prompt             string
+	Disposition        sql.NullString
+	SideOfRunID        sql.NullString
+	SideKind           sql.NullString
+	SideOfConversation sql.NullString
 }
 
 func (q *Queries) ClientRequest(ctx context.Context, clientRequestID sql.NullString) ([]ClientRequestRow, error) {
@@ -62,6 +67,9 @@ func (q *Queries) ClientRequest(ctx context.Context, clientRequestID sql.NullStr
 			&i.Workspace,
 			&i.Prompt,
 			&i.Disposition,
+			&i.SideOfRunID,
+			&i.SideKind,
+			&i.SideOfConversation,
 		); err != nil {
 			return nil, err
 		}
@@ -74,6 +82,89 @@ func (q *Queries) ClientRequest(ctx context.Context, clientRequestID sql.NullStr
 		return nil, err
 	}
 	return items, nil
+}
+
+const closeAcceptance = `-- name: CloseAcceptance :exec
+UPDATE work_runs SET closing_at = coalesce(closing_at, ?1) WHERE run_id = ?2
+`
+
+type CloseAcceptanceParams struct {
+	Now   sql.NullInt64
+	RunID string
+}
+
+func (q *Queries) CloseAcceptance(ctx context.Context, arg CloseAcceptanceParams) error {
+	_, err := q.db.ExecContext(ctx, closeAcceptance, arg.Now, arg.RunID)
+	return err
+}
+
+const conversationSteering = `-- name: ConversationSteering :many
+SELECT s.id, s.run_id, s.seq, s.content, s.delivered_request_id
+FROM steering s JOIN runs r ON r.id = s.run_id
+WHERE r.conversation_id = ?
+ORDER BY r.seq, s.seq
+`
+
+type ConversationSteeringRow struct {
+	ID                 string
+	RunID              string
+	Seq                int64
+	Content            string
+	DeliveredRequestID sql.NullString
+}
+
+func (q *Queries) ConversationSteering(ctx context.Context, conversationID string) ([]ConversationSteeringRow, error) {
+	rows, err := q.db.QueryContext(ctx, conversationSteering, conversationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ConversationSteeringRow
+	for rows.Next() {
+		var i ConversationSteeringRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.RunID,
+			&i.Seq,
+			&i.Content,
+			&i.DeliveredRequestID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const deliverSteering = `-- name: DeliverSteering :execrows
+UPDATE steering SET delivered_request_id = ?1, delivered_at = ?2
+WHERE id = ?3 AND run_id = ?4 AND delivered_request_id IS NULL
+`
+
+type DeliverSteeringParams struct {
+	RequestID sql.NullString
+	Now       sql.NullInt64
+	ID        string
+	RunID     string
+}
+
+func (q *Queries) DeliverSteering(ctx context.Context, arg DeliverSteeringParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deliverSteering,
+		arg.RequestID,
+		arg.Now,
+		arg.ID,
+		arg.RunID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const findConversation = `-- name: FindConversation :many
@@ -285,7 +376,7 @@ const getRunRecord = `-- name: GetRunRecord :one
 SELECT r.id, r.conversation_id, r.started_at, r.finished_at, r.outcome,
        c.workspace, c.endpoint, c.upstream, c.model,
        w.agent_id, w.instance_id, w.computer, w.initiator, w.instruction_seq, w.provider, w.state,
-       w.format, w.retain_context, w.client_request_id, w.follows_run_id, w.cancel_accepted_at
+       w.format, w.retain_context, w.client_request_id, w.follows_run_id, w.cancel_accepted_at, w.side_of_run_id, w.side_kind
 FROM runs r
 JOIN conversations c ON c.id = r.conversation_id
 JOIN work_runs w ON w.run_id = r.id
@@ -314,6 +405,8 @@ type GetRunRecordRow struct {
 	ClientRequestID  sql.NullString
 	FollowsRunID     sql.NullString
 	CancelAcceptedAt sql.NullInt64
+	SideOfRunID      sql.NullString
+	SideKind         sql.NullString
 }
 
 func (q *Queries) GetRunRecord(ctx context.Context, id string) (GetRunRecordRow, error) {
@@ -341,6 +434,40 @@ func (q *Queries) GetRunRecord(ctx context.Context, id string) (GetRunRecordRow,
 		&i.ClientRequestID,
 		&i.FollowsRunID,
 		&i.CancelAcceptedAt,
+		&i.SideOfRunID,
+		&i.SideKind,
+	)
+	return i, err
+}
+
+const getSteering = `-- name: GetSteering :one
+SELECT s.id, s.run_id, s.seq, s.delivered_request_id, r.conversation_id, r.outcome,
+       EXISTS (SELECT 1 FROM recoveries rec WHERE rec.run_id = s.run_id) AS decided
+FROM steering s JOIN runs r ON r.id = s.run_id
+WHERE s.id = ?
+`
+
+type GetSteeringRow struct {
+	ID                 string
+	RunID              string
+	Seq                int64
+	DeliveredRequestID sql.NullString
+	ConversationID     string
+	Outcome            sql.NullString
+	Decided            bool
+}
+
+func (q *Queries) GetSteering(ctx context.Context, id string) (GetSteeringRow, error) {
+	row := q.db.QueryRowContext(ctx, getSteering, id)
+	var i GetSteeringRow
+	err := row.Scan(
+		&i.ID,
+		&i.RunID,
+		&i.Seq,
+		&i.DeliveredRequestID,
+		&i.ConversationID,
+		&i.Outcome,
+		&i.Decided,
 	)
 	return i, err
 }
@@ -673,10 +800,49 @@ func (q *Queries) InsertRun(ctx context.Context, arg InsertRunParams) error {
 	return err
 }
 
+const insertSnapshot = `-- name: InsertSnapshot :exec
+INSERT INTO context_snapshots (run_id, content) VALUES (?, ?)
+`
+
+type InsertSnapshotParams struct {
+	RunID   string
+	Content string
+}
+
+func (q *Queries) InsertSnapshot(ctx context.Context, arg InsertSnapshotParams) error {
+	_, err := q.db.ExecContext(ctx, insertSnapshot, arg.RunID, arg.Content)
+	return err
+}
+
+const insertSteering = `-- name: InsertSteering :exec
+INSERT INTO steering (id, run_id, seq, content, client_request_id, accepted_at) VALUES (?, ?, ?, ?, ?, ?)
+`
+
+type InsertSteeringParams struct {
+	ID              string
+	RunID           string
+	Seq             int64
+	Content         string
+	ClientRequestID string
+	AcceptedAt      int64
+}
+
+func (q *Queries) InsertSteering(ctx context.Context, arg InsertSteeringParams) error {
+	_, err := q.db.ExecContext(ctx, insertSteering,
+		arg.ID,
+		arg.RunID,
+		arg.Seq,
+		arg.Content,
+		arg.ClientRequestID,
+		arg.AcceptedAt,
+	)
+	return err
+}
+
 const insertWorkRun = `-- name: InsertWorkRun :exec
 INSERT INTO work_runs (run_id, agent_id, instance_id, computer, initiator, instruction_seq, provider, state, next_seq,
-                       format, retain_context, client_request_id, follows_run_id)
-VALUES (?, ?, ?, 'local', 'user', ?, 'soma', 'running', 1, 1, ?, ?, ?)
+                       format, retain_context, client_request_id, follows_run_id, side_of_run_id, side_kind)
+VALUES (?, ?, ?, 'local', 'user', ?, 'soma', 'running', 1, 1, ?, ?, ?, ?, ?)
 `
 
 type InsertWorkRunParams struct {
@@ -687,6 +853,8 @@ type InsertWorkRunParams struct {
 	RetainContext   int64
 	ClientRequestID sql.NullString
 	FollowsRunID    sql.NullString
+	SideOfRunID     sql.NullString
+	SideKind        sql.NullString
 }
 
 func (q *Queries) InsertWorkRun(ctx context.Context, arg InsertWorkRunParams) error {
@@ -698,6 +866,8 @@ func (q *Queries) InsertWorkRun(ctx context.Context, arg InsertWorkRunParams) er
 		arg.RetainContext,
 		arg.ClientRequestID,
 		arg.FollowsRunID,
+		arg.SideOfRunID,
+		arg.SideKind,
 	)
 	return err
 }
@@ -1000,12 +1170,13 @@ func (q *Queries) ListRequests(ctx context.Context, runID string) ([]ModelReques
 
 const listTurns = `-- name: ListTurns :many
 SELECT r.id, r.outcome, u.content AS prompt, a.content AS answer,
-       w.run_id AS work_run_id, w.format, w.retain_context, rec.disposition
+       w.run_id AS work_run_id, w.format, w.retain_context, rec.disposition, snap.content AS snapshot
 FROM runs r
 JOIN messages u ON u.run_id = r.id AND u.role = 'user'
 LEFT JOIN messages a ON a.run_id = r.id AND a.role = 'assistant'
 LEFT JOIN work_runs w ON w.run_id = r.id
 LEFT JOIN recoveries rec ON rec.run_id = r.id
+LEFT JOIN context_snapshots snap ON snap.run_id = r.id
 WHERE r.conversation_id = ?
 ORDER BY r.seq
 `
@@ -1019,6 +1190,7 @@ type ListTurnsRow struct {
 	Format        sql.NullInt64
 	RetainContext sql.NullInt64
 	Disposition   sql.NullString
+	Snapshot      sql.NullString
 }
 
 func (q *Queries) ListTurns(ctx context.Context, conversationID string) ([]ListTurnsRow, error) {
@@ -1039,6 +1211,7 @@ func (q *Queries) ListTurns(ctx context.Context, conversationID string) ([]ListT
 			&i.Format,
 			&i.RetainContext,
 			&i.Disposition,
+			&i.Snapshot,
 		); err != nil {
 			return nil, err
 		}
@@ -1096,6 +1269,76 @@ func (q *Queries) NextRunSeq(ctx context.Context, conversationID string) (int64,
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const nextSteeringSeq = `-- name: NextSteeringSeq :one
+SELECT CAST(coalesce(max(seq), 0) + 1 AS INTEGER) FROM steering WHERE run_id = ?
+`
+
+func (q *Queries) NextSteeringSeq(ctx context.Context, runID string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, nextSteeringSeq, runID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const openOperations = `-- name: OpenOperations :many
+SELECT id, tool FROM operations WHERE run_id = ? AND settled_at IS NULL ORDER BY seq
+`
+
+type OpenOperationsRow struct {
+	ID   string
+	Tool string
+}
+
+func (q *Queries) OpenOperations(ctx context.Context, runID string) ([]OpenOperationsRow, error) {
+	rows, err := q.db.QueryContext(ctx, openOperations, runID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []OpenOperationsRow
+	for rows.Next() {
+		var i OpenOperationsRow
+		if err := rows.Scan(&i.ID, &i.Tool); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const openRequests = `-- name: OpenRequests :many
+SELECT id FROM model_requests WHERE run_id = ? AND finished_at IS NULL ORDER BY seq
+`
+
+func (q *Queries) OpenRequests(ctx context.Context, runID string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, openRequests, runID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const pathChanges = `-- name: PathChanges :many
@@ -1160,6 +1403,39 @@ func (q *Queries) PathChanges(ctx context.Context, arg PathChangesParams) ([]Pat
 	return items, nil
 }
 
+const pendingSteering = `-- name: PendingSteering :many
+SELECT id, seq, content FROM steering WHERE run_id = ? AND delivered_request_id IS NULL ORDER BY seq
+`
+
+type PendingSteeringRow struct {
+	ID      string
+	Seq     int64
+	Content string
+}
+
+func (q *Queries) PendingSteering(ctx context.Context, runID string) ([]PendingSteeringRow, error) {
+	rows, err := q.db.QueryContext(ctx, pendingSteering, runID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PendingSteeringRow
+	for rows.Next() {
+		var i PendingSteeringRow
+		if err := rows.Scan(&i.ID, &i.Seq, &i.Content); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const requestInRun = `-- name: RequestInRun :one
 SELECT count(*) FROM model_requests WHERE id = ? AND run_id = ?
 `
@@ -1174,6 +1450,39 @@ func (q *Queries) RequestInRun(ctx context.Context, arg RequestInRunParams) (int
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const runSteering = `-- name: RunSteering :many
+SELECT id, seq, delivered_request_id FROM steering WHERE run_id = ? ORDER BY seq
+`
+
+type RunSteeringRow struct {
+	ID                 string
+	Seq                int64
+	DeliveredRequestID sql.NullString
+}
+
+func (q *Queries) RunSteering(ctx context.Context, runID string) ([]RunSteeringRow, error) {
+	rows, err := q.db.QueryContext(ctx, runSteering, runID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RunSteeringRow
+	for rows.Next() {
+		var i RunSteeringRow
+		if err := rows.Scan(&i.ID, &i.Seq, &i.DeliveredRequestID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const setWorkState = `-- name: SetWorkState :exec
@@ -1219,6 +1528,104 @@ func (q *Queries) SettleOperation(ctx context.Context, arg SettleOperationParams
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const sideTarget = `-- name: SideTarget :one
+SELECT r.conversation_id, r.outcome, c.workspace, c.endpoint, c.upstream, c.model, w.agent_id, w.closing_at,
+       EXISTS (SELECT 1 FROM recoveries rec WHERE rec.run_id = r.id) AS decided
+FROM runs r
+JOIN conversations c ON c.id = r.conversation_id
+JOIN work_runs w ON w.run_id = r.id
+WHERE r.id = ?
+`
+
+type SideTargetRow struct {
+	ConversationID string
+	Outcome        sql.NullString
+	Workspace      string
+	Endpoint       string
+	Upstream       string
+	Model          string
+	AgentID        string
+	ClosingAt      sql.NullInt64
+	Decided        bool
+}
+
+func (q *Queries) SideTarget(ctx context.Context, id string) (SideTargetRow, error) {
+	row := q.db.QueryRowContext(ctx, sideTarget, id)
+	var i SideTargetRow
+	err := row.Scan(
+		&i.ConversationID,
+		&i.Outcome,
+		&i.Workspace,
+		&i.Endpoint,
+		&i.Upstream,
+		&i.Model,
+		&i.AgentID,
+		&i.ClosingAt,
+		&i.Decided,
+	)
+	return i, err
+}
+
+const snapshotSize = `-- name: SnapshotSize :many
+SELECT CAST(length(CAST(content AS BLOB)) AS INTEGER) AS size FROM context_snapshots WHERE run_id = ?
+`
+
+func (q *Queries) SnapshotSize(ctx context.Context, runID string) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, snapshotSize, runID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var size int64
+		if err := rows.Scan(&size); err != nil {
+			return nil, err
+		}
+		items = append(items, size)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const steeringRequest = `-- name: SteeringRequest :many
+SELECT s.id, s.run_id, s.content FROM steering s WHERE s.client_request_id = ?
+`
+
+type SteeringRequestRow struct {
+	ID      string
+	RunID   string
+	Content string
+}
+
+func (q *Queries) SteeringRequest(ctx context.Context, clientRequestID string) ([]SteeringRequestRow, error) {
+	rows, err := q.db.QueryContext(ctx, steeringRequest, clientRequestID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SteeringRequestRow
+	for rows.Next() {
+		var i SteeringRequestRow
+		if err := rows.Scan(&i.ID, &i.RunID, &i.Content); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const touchConversation = `-- name: TouchConversation :exec
@@ -1323,4 +1730,31 @@ func (q *Queries) UnsettledDecision(ctx context.Context, arg UnsettledDecisionPa
 	var decision string
 	err := row.Scan(&decision)
 	return decision, err
+}
+
+const workRunRequest = `-- name: WorkRunRequest :many
+SELECT run_id FROM work_runs WHERE client_request_id = ?
+`
+
+func (q *Queries) WorkRunRequest(ctx context.Context, clientRequestID sql.NullString) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, workRunRequest, clientRequestID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var run_id string
+		if err := rows.Scan(&run_id); err != nil {
+			return nil, err
+		}
+		items = append(items, run_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

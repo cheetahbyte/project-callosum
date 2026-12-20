@@ -26,6 +26,14 @@ _Avoid_: Conversation, session, process
 A revision to the objective of an active **Execution** without replacing it.
 _Avoid_: Restart
 
+**Side question**:
+A question answered in a separate **Execution** of the same **Agent** while another is active, without changing that work.
+_Avoid_: Steering, interruption
+
+**Contextual follow-up**:
+A **Side question** sent to a conversation whose **Execution** is active, answered with a bounded, payload-free snapshot of that work.
+_Avoid_: Steering, continuation
+
 **Delegation**:
 Assignment of work to another **Agent** in a separate **Execution** linked to its parent.
 _Avoid_: Concurrency

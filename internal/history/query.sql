@@ -44,12 +44,13 @@ VALUES (?, ?, ?, ?, ?, ?);
 
 -- name: ListTurns :many
 SELECT r.id, r.outcome, u.content AS prompt, a.content AS answer,
-       w.run_id AS work_run_id, w.format, w.retain_context, rec.disposition
+       w.run_id AS work_run_id, w.format, w.retain_context, rec.disposition, snap.content AS snapshot
 FROM runs r
 JOIN messages u ON u.run_id = r.id AND u.role = 'user'
 LEFT JOIN messages a ON a.run_id = r.id AND a.role = 'assistant'
 LEFT JOIN work_runs w ON w.run_id = r.id
 LEFT JOIN recoveries rec ON rec.run_id = r.id
+LEFT JOIN context_snapshots snap ON snap.run_id = r.id
 WHERE r.conversation_id = ?
 ORDER BY r.seq;
 
@@ -57,18 +58,20 @@ ORDER BY r.seq;
 SELECT id FROM runs WHERE conversation_id = ? ORDER BY seq DESC LIMIT 1;
 
 -- name: ClientRequest :many
-SELECT r.id, r.conversation_id, r.seq, r.outcome, c.workspace, u.content AS prompt, rec.disposition
+SELECT r.id, r.conversation_id, r.seq, r.outcome, c.workspace, u.content AS prompt, rec.disposition, w.side_of_run_id,
+       w.side_kind, so.conversation_id AS side_of_conversation
 FROM work_runs w
 JOIN runs r ON r.id = w.run_id
 JOIN conversations c ON c.id = r.conversation_id
 JOIN messages u ON u.run_id = r.id AND u.role = 'user'
 LEFT JOIN recoveries rec ON rec.run_id = r.id
+LEFT JOIN runs so ON so.id = w.side_of_run_id
 WHERE w.client_request_id = ?;
 
 -- name: InsertWorkRun :exec
 INSERT INTO work_runs (run_id, agent_id, instance_id, computer, initiator, instruction_seq, provider, state, next_seq,
-                       format, retain_context, client_request_id, follows_run_id)
-VALUES (?, ?, ?, 'local', 'user', ?, 'soma', 'running', 1, 1, ?, ?, ?);
+                       format, retain_context, client_request_id, follows_run_id, side_of_run_id, side_kind)
+VALUES (?, ?, ?, 'local', 'user', ?, 'soma', 'running', 1, 1, ?, ?, ?, ?, ?);
 
 -- name: NextRecordSeq :one
 UPDATE work_runs SET next_seq = next_seq + 1 WHERE run_id = ?
@@ -126,7 +129,7 @@ SELECT id FROM runs WHERE id >= sqlc.arg(low) AND id < sqlc.arg(high) ORDER BY i
 SELECT r.id, r.conversation_id, r.started_at, r.finished_at, r.outcome,
        c.workspace, c.endpoint, c.upstream, c.model,
        w.agent_id, w.instance_id, w.computer, w.initiator, w.instruction_seq, w.provider, w.state,
-       w.format, w.retain_context, w.client_request_id, w.follows_run_id, w.cancel_accepted_at
+       w.format, w.retain_context, w.client_request_id, w.follows_run_id, w.cancel_accepted_at, w.side_of_run_id, w.side_kind
 FROM runs r
 JOIN conversations c ON c.id = r.conversation_id
 JOIN work_runs w ON w.run_id = r.id
@@ -178,6 +181,14 @@ SELECT r.conversation_id, r.outcome, w.format, w.retain_context, w.cancel_accept
 FROM runs r JOIN work_runs w ON w.run_id = r.id
 WHERE r.id = ?;
 
+-- name: SideTarget :one
+SELECT r.conversation_id, r.outcome, c.workspace, c.endpoint, c.upstream, c.model, w.agent_id, w.closing_at,
+       EXISTS (SELECT 1 FROM recoveries rec WHERE rec.run_id = r.id) AS decided
+FROM runs r
+JOIN conversations c ON c.id = r.conversation_id
+JOIN work_runs w ON w.run_id = r.id
+WHERE r.id = ?;
+
 -- name: UndecidedRuns :many
 SELECT r.id, r.conversation_id
 FROM runs r
@@ -193,3 +204,52 @@ ON CONFLICT (run_id) DO NOTHING;
 
 -- name: GetRecovery :many
 SELECT * FROM recoveries WHERE run_id = ?;
+
+-- name: WorkRunRequest :many
+SELECT run_id FROM work_runs WHERE client_request_id = ?;
+
+-- name: SteeringRequest :many
+SELECT s.id, s.run_id, s.content FROM steering s WHERE s.client_request_id = ?;
+
+-- name: NextSteeringSeq :one
+SELECT CAST(coalesce(max(seq), 0) + 1 AS INTEGER) FROM steering WHERE run_id = ?;
+
+-- name: InsertSteering :exec
+INSERT INTO steering (id, run_id, seq, content, client_request_id, accepted_at) VALUES (?, ?, ?, ?, ?, ?);
+
+-- name: GetSteering :one
+SELECT s.id, s.run_id, s.seq, s.delivered_request_id, r.conversation_id, r.outcome,
+       EXISTS (SELECT 1 FROM recoveries rec WHERE rec.run_id = s.run_id) AS decided
+FROM steering s JOIN runs r ON r.id = s.run_id
+WHERE s.id = ?;
+
+-- name: PendingSteering :many
+SELECT id, seq, content FROM steering WHERE run_id = ? AND delivered_request_id IS NULL ORDER BY seq;
+
+-- name: DeliverSteering :execrows
+UPDATE steering SET delivered_request_id = sqlc.arg(request_id), delivered_at = sqlc.arg(now)
+WHERE id = sqlc.arg(id) AND run_id = sqlc.arg(run_id) AND delivered_request_id IS NULL;
+
+-- name: CloseAcceptance :exec
+UPDATE work_runs SET closing_at = coalesce(closing_at, sqlc.arg(now)) WHERE run_id = sqlc.arg(run_id);
+
+-- name: RunSteering :many
+SELECT id, seq, delivered_request_id FROM steering WHERE run_id = ? ORDER BY seq;
+
+-- name: ConversationSteering :many
+SELECT s.id, s.run_id, s.seq, s.content, s.delivered_request_id
+FROM steering s JOIN runs r ON r.id = s.run_id
+WHERE r.conversation_id = ?
+ORDER BY r.seq, s.seq;
+
+-- name: OpenRequests :many
+SELECT id FROM model_requests WHERE run_id = ? AND finished_at IS NULL ORDER BY seq;
+
+-- name: OpenOperations :many
+SELECT id, tool FROM operations WHERE run_id = ? AND settled_at IS NULL ORDER BY seq;
+
+-- name: InsertSnapshot :exec
+INSERT INTO context_snapshots (run_id, content) VALUES (?, ?);
+
+-- name: SnapshotSize :many
+SELECT CAST(length(CAST(content AS BLOB)) AS INTEGER) AS size FROM context_snapshots WHERE run_id = ?;

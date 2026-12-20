@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"time"
@@ -74,7 +75,35 @@ func (r *recorder) observe(next inference.Observer) inference.Observer {
 func (r *recorder) BeginRequest(ctx context.Context, s inference.RequestStart) error {
 	ctx, cancel := bounded(ctx)
 	defer cancel()
-	return r.pending.BeginRequest(ctx, s.RequestID, s.Number)
+	return r.pending.BeginRequest(ctx, s.RequestID, s.Number, s.Steering...)
+}
+
+// Pending returns the run's pending steering (inference.SteeringSource).
+func (r *recorder) Pending(ctx context.Context) ([]inference.Steer, error) {
+	ctx, cancel := bounded(ctx)
+	defer cancel()
+	pending, err := r.pending.PendingSteering(ctx)
+	return steers(pending), err
+}
+
+// Close returns pending steering, or closes acceptance when there is none
+// (inference.SteeringSource).
+func (r *recorder) Close(ctx context.Context) ([]inference.Steer, error) {
+	ctx, cancel := bounded(ctx)
+	defer cancel()
+	pending, err := r.pending.CloseAcceptance(ctx)
+	if err == nil && len(pending) == 0 {
+		hit("after-close")
+	}
+	return steers(pending), err
+}
+
+func steers(pending []history.Steering) []inference.Steer {
+	out := make([]inference.Steer, len(pending))
+	for i, s := range pending {
+		out[i] = inference.Steer{ID: s.ID, Text: s.Content}
+	}
+	return out
 }
 
 func (r *recorder) FinishRequest(ctx context.Context, e inference.RequestEnd) error {
@@ -117,6 +146,10 @@ func (r *recorder) BeginOperation(ctx context.Context, o inference.OperationInte
 	ctx, cancel := bounded(ctx)
 	defer cancel()
 	err := r.pending.BeginOperation(ctx, intent)
+	if errors.Is(err, history.ErrSteered) {
+		delete(r.ops, o.OperationID)
+		return fmt.Errorf("%w", inference.ErrSteered) // nothing was recorded
+	}
 	if err == nil {
 		hit("after-intent")
 	}

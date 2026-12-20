@@ -49,6 +49,8 @@ var (
 	ErrRunNotFound   = errors.New("no run with that ID")
 	ErrRunAmbiguous  = errors.New("run ID prefix matches more than one run; use more characters")
 	ErrNoWorkHistory = errors.New("run was recorded before work history existed")
+	ErrNotActive     = errors.New("run is not active: it finished, was recovered, or its process is gone")
+	ErrRunWorkspace  = errors.New("run belongs to a different workspace; use it from its workspace")
 )
 
 // OutcomeUnfinished marks a turn that was accepted but has no terminal
@@ -112,6 +114,11 @@ type Turn struct {
 	Outcome  string
 	Retained bool    // the run retained its tool exchanges for context
 	Replies  []Reply // committed replies in request order; empty for runs without work history
+	// Snapshot is the context a follow-up was answered from, sent before
+	// its prompt; empty for other runs.
+	Snapshot string
+	// Steering lists the run's steering in acceptance order, with text.
+	Steering []Steering
 }
 
 // Options are the per-run choices of Begin.
@@ -122,8 +129,17 @@ type Options struct {
 	// Callers pass a fresh random value by default.
 	ClientRequest string
 	// Check is called inside acceptance with the reconstructed earlier
-	// turns. An error aborts acceptance unchanged and is returned as is.
-	Check func(prior []Turn) error
+	// turns and a follow-up's snapshot (else ""). An error aborts
+	// acceptance unchanged and is returned as is.
+	Check func(prior []Turn, snapshot string) error
+	// SideOf, when set, names a live run (or a unique prefix of its ID) in
+	// the same workspace and binding. The turn then starts a new
+	// conversation as a side run of the same agent, linked to that run.
+	SideOf string
+	// SideKind is the kind of a side run: SideQuestion (the default) has
+	// nothing of the live run's context; SideFollowUp records a snapshot of
+	// it in the acceptance transaction and is answered from it.
+	SideKind string
 }
 
 // DuplicateError reports that the client request was already accepted. No
@@ -178,7 +194,13 @@ type Pending struct {
 	Recovered []Recovery
 	// FollowsRunID is the conversation's previous run, or empty.
 	FollowsRunID string
+	// SideOf is the full ID of the run a side run was started during, and
+	// SideKind its kind.
+	SideOf, SideKind string
+	// Snapshot is a follow-up's snapshot, to send before the prompt.
+	Snapshot string
 
+	sideConv string // the conversation of SideOf
 	s        *Store
 	lock     *os.File
 	retain   bool
@@ -439,18 +461,32 @@ func (s *Store) Begin(ctx context.Context, b Binding, id, prompt string, o Optio
 	}
 	isNew := id == ""
 	if !isNew {
+		if o.SideOf != "" {
+			return nil, fmt.Errorf("history: a side question starts a new conversation: %w", ErrInvalid)
+		}
 		var err error
 		if id, err = s.resolve(ctx, b.Workspace, id); err != nil {
 			return nil, err
 		}
 	}
-	// A resent request reports its original run even while that run lives.
-	refused, err := duplicate(ctx, s.q, b, id, prompt, o.ClientRequest)
+	side, err := s.sideRun(ctx, &o)
+	if err != nil {
+		return nil, err
+	}
+	// A resent request reports its original run even while that run lives,
+	// and a resent side run even after its target finished.
+	refused, err := duplicate(ctx, s.q, b, id, prompt, o, side.ConversationID)
 	if err != nil {
 		return nil, storageError("check request ID", err)
 	}
 	if refused != nil {
 		return nil, refused
+	}
+	agent := randomID()
+	if o.SideOf != "" {
+		if agent, err = s.sideTarget(b, side); err != nil {
+			return nil, err
+		}
 	}
 	if isNew {
 		id = s.newID()
@@ -461,37 +497,135 @@ func (s *Store) Begin(ctx context.Context, b Binding, id, prompt string, o Optio
 	if err != nil {
 		return nil, err
 	}
-	p := &Pending{ID: id, RunID: randomID(), GrantID: randomID(), s: s, lock: lock, retain: o.Retain}
-	if err := s.accept(ctx, p, b, isNew, prompt, o); err != nil {
+	p := &Pending{
+		ID: id, RunID: randomID(), GrantID: randomID(), SideOf: o.SideOf, SideKind: o.SideKind, sideConv: side.ConversationID,
+		s: s, lock: lock, retain: o.Retain,
+	}
+	if err := s.accept(ctx, p, b, isNew, prompt, agent, o); err != nil {
 		_ = lock.Close() // the acceptance error is the one to report
 		return nil, err
 	}
 	return p, nil
 }
 
-// duplicate returns a refusal when req was already accepted: a
-// *DuplicateError for the same input, ErrInvalid for other input.
-func duplicate(ctx context.Context, q *sqldb.Queries, b Binding, id, prompt, req string) (refused, err error) {
-	rows, err := q.ClientRequest(ctx, nullString(req))
+// sideRun resolves o.SideOf to a full run ID, defaults o.SideKind, and
+// reads the run. It returns a zero row when o names no run.
+func (s *Store) sideRun(ctx context.Context, o *Options) (sqldb.SideTargetRow, error) {
+	if o.SideOf == "" {
+		if o.SideKind != "" {
+			return sqldb.SideTargetRow{}, fmt.Errorf("history: a side kind needs a run: %w", ErrInvalid)
+		}
+		return sqldb.SideTargetRow{}, nil
+	}
+	if o.SideKind == "" {
+		o.SideKind = SideQuestion
+	}
+	if o.SideKind != SideQuestion && o.SideKind != SideFollowUp {
+		return sqldb.SideTargetRow{}, fmt.Errorf("history: unknown side kind: %w", ErrInvalid)
+	}
+	var err error
+	if o.SideOf, err = s.resolveRun(ctx, o.SideOf); err != nil {
+		return sqldb.SideTargetRow{}, err
+	}
+	t, err := s.q.SideTarget(ctx, o.SideOf)
+	if errors.Is(err, sql.ErrNoRows) {
+		return t, fmt.Errorf("history: %w", ErrNoWorkHistory)
+	}
+	if err != nil {
+		return t, storageError("read run", err)
+	}
+	return t, nil
+}
+
+// sideTarget checks that the run t describes is live in b's workspace with
+// b's binding, and returns its agent.
+func (s *Store) sideTarget(b Binding, t sqldb.SideTargetRow) (string, error) {
+	switch {
+	case t.Workspace != b.Workspace:
+		return "", fmt.Errorf("history: %w", ErrRunWorkspace)
+	case t.Endpoint != b.Endpoint || t.Upstream != b.Upstream || t.Model != b.Model:
+		return "", fmt.Errorf("history: %w", ErrMismatch)
+	case t.Outcome.Valid || t.Decided:
+		return "", fmt.Errorf("history: %w", ErrNotActive)
+	}
+	// Probe without waiting: a held lock means its owner lives.
+	live, err := s.live(t.ConversationID)
+	if err != nil {
+		return "", err
+	}
+	if !live {
+		return "", fmt.Errorf("history: %w", ErrNotActive)
+	}
+	return t.AgentID, nil
+}
+
+// duplicate returns a refusal when o's request was already accepted: a
+// *DuplicateError for the same input, ErrInvalid for other input. sideConv
+// is the conversation of o.SideOf.
+func duplicate(ctx context.Context, q *sqldb.Queries, b Binding, id, prompt string, o Options, sideConv string) (refused, err error) {
+	steering, err := q.SteeringRequest(ctx, o.ClientRequest)
+	if err != nil {
+		return nil, err
+	}
+	if len(steering) > 0 {
+		return fmt.Errorf("history: request ID was already used for other input: %w", ErrInvalid), nil
+	}
+	rows, err := q.ClientRequest(ctx, nullString(o.ClientRequest))
 	if err != nil || len(rows) == 0 {
 		return nil, err
 	}
 	r := rows[0]
-	// A new conversation's run is its first; a continuation names its conversation.
-	sameTarget := r.Workspace == b.Workspace && (id == "") == (r.Seq == 1) && (id == "" || r.ConversationID == id)
-	if !sameTarget || r.Prompt != prompt {
+	kind, ref := requestTarget(id, o.SideOf, o.SideKind, sideConv)
+	storedKind, storedRef := storedTarget(r)
+	if r.Workspace != b.Workspace || kind != storedKind || ref != storedRef || r.Prompt != prompt {
 		return fmt.Errorf("history: request ID was already used for other input: %w", ErrInvalid), nil
 	}
 	return &DuplicateError{RunID: r.ID, ConversationID: r.ConversationID, Outcome: turnOutcome(r.Outcome, r.Disposition)}, nil
 }
 
-func (s *Store) accept(ctx context.Context, p *Pending, b Binding, isNew bool, prompt string, o Options) error {
+// Request targets, for deduplication: a new conversation; a message to a
+// conversation, as a continuation or, while it works, a follow-up (which
+// one is decided by liveness, so a resend matches either); a question
+// during a run.
+const (
+	targetNew    = "new"
+	targetResume = "resume"
+	targetAsk    = "ask"
+)
+
+func requestTarget(id, sideOf, sideKind, sideConv string) (kind, ref string) {
+	switch {
+	case sideOf != "" && sideKind == SideFollowUp:
+		return targetResume, sideConv
+	case sideOf != "":
+		return targetAsk, sideOf
+	case id == "":
+		return targetNew, ""
+	}
+	return targetResume, id
+}
+
+// storedTarget is the target of an accepted request. A new conversation's
+// run is its first; a continuation names its conversation.
+func storedTarget(r sqldb.ClientRequestRow) (kind, ref string) {
+	switch {
+	case r.SideKind.String == SideFollowUp:
+		return targetResume, r.SideOfConversation.String
+	case r.SideOfRunID.Valid:
+		return targetAsk, r.SideOfRunID.String
+	case r.Seq == 1:
+		return targetNew, ""
+	}
+	return targetResume, r.ConversationID
+}
+
+func (s *Store) accept(ctx context.Context, p *Pending, b Binding, isNew bool, prompt, agent string, o Options) error {
 	return s.writeTx(ctx, "accept turn", func(q *sqldb.Queries, now int64) error {
 		target := p.ID
 		if isNew {
 			target = ""
 		}
-		refused, err := duplicate(ctx, q, b, target, prompt, o.ClientRequest)
+		refused, err := duplicate(ctx, q, b, target, prompt, o, p.sideConv)
 		if err != nil {
 			return err
 		}
@@ -513,24 +647,49 @@ func (s *Store) accept(ctx context.Context, p *Pending, b Binding, isNew bool, p
 		if err != nil {
 			return err
 		}
-		if o.Check != nil {
-			if checkErr := o.Check(p.Prior); checkErr != nil {
-				return refuse(checkErr)
-			}
-		}
-		runSeq, err := q.NextRunSeq(ctx, p.ID)
-		if err != nil {
+		if err := p.checkContext(ctx, q, o); err != nil {
 			return err
 		}
-		if err = q.InsertRun(ctx, sqldb.InsertRunParams{ID: p.RunID, ConversationID: p.ID, Seq: runSeq, StartedAt: now}); err != nil {
-			return err
-		}
-		msgSeq, err := insertMessage(ctx, q, p, "user", prompt, now)
-		if err != nil {
-			return err
-		}
-		return s.insertWork(ctx, q, p, b.Workspace, msgSeq, o, now)
+		return s.insertRun(ctx, q, p, b.Workspace, prompt, agent, o, now)
 	})
+}
+
+// checkContext builds a follow-up's snapshot from the rows committed now
+// and calls o.Check with the earlier turns and the snapshot.
+func (p *Pending) checkContext(ctx context.Context, q *sqldb.Queries, o Options) error {
+	if p.SideKind == SideFollowUp {
+		var err error
+		if p.Snapshot, err = buildSnapshot(ctx, q, p.sideConv, p.SideOf); err != nil {
+			return refuseRunError(err)
+		}
+	}
+	if o.Check == nil {
+		return nil
+	}
+	if err := o.Check(p.Prior, p.Snapshot); err != nil {
+		return refuse(err)
+	}
+	return nil
+}
+
+// insertRun records the accepted run, its prompt, work record, grant and
+// any snapshot.
+func (s *Store) insertRun(ctx context.Context, q *sqldb.Queries, p *Pending, workspace, prompt, agent string, o Options, now int64) error {
+	runSeq, err := q.NextRunSeq(ctx, p.ID)
+	if err != nil {
+		return err
+	}
+	if err = q.InsertRun(ctx, sqldb.InsertRunParams{ID: p.RunID, ConversationID: p.ID, Seq: runSeq, StartedAt: now}); err != nil {
+		return err
+	}
+	msgSeq, err := insertMessage(ctx, q, p, "user", prompt, now)
+	if err != nil {
+		return err
+	}
+	if err = s.insertWork(ctx, q, p, workspace, agent, msgSeq, o, now); err != nil || p.Snapshot == "" {
+		return err
+	}
+	return q.InsertSnapshot(ctx, sqldb.InsertSnapshotParams{RunID: p.RunID, Content: p.Snapshot})
 }
 
 // prepareContinuation checks the binding, recovers the conversation's dead
