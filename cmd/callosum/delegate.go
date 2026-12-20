@@ -59,7 +59,10 @@ type node struct {
 	ended   bool // its run returned
 }
 
+// newTree returns the tree of a root run with cfg. Its children run with
+// cfg but the library's default budget, whatever the root's limits are.
 func newTree(store *history.Store, cfg inference.Config, diag io.Writer, deadline time.Time, maxContext int) *tree {
+	cfg.Budget = inference.Budget{}
 	return &tree{store: store, cfg: cfg, diag: diag, deadline: deadline, maxContext: maxContext}
 }
 

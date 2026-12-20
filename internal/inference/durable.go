@@ -341,7 +341,7 @@ func (r *run) finalReply(ctx context.Context, s runInput, msg soma.Message, requ
 	if s.inbox == nil {
 		return finalComplete
 	}
-	force := requests >= maxRequests || s.del == nil
+	force := requests >= r.budget.MaxRequests || s.del == nil
 	c, err := s.inbox.Close(context.WithoutCancel(ctx), force)
 	switch {
 	case err != nil:
@@ -383,8 +383,8 @@ func (r *run) supersede(msg soma.Message, requests int, e Event, keep bool) fina
 		r.res.FinishReason = string(msg.StopReason)
 	}
 	r.emit(e)
-	if requests >= maxRequests {
-		r.fail(FailLimit, 0, fmt.Sprintf("the model did not finish within %d requests", maxRequests))
+	if requests >= r.budget.MaxRequests {
+		r.fail(FailLimit, 0, fmt.Sprintf("the model did not finish within %d requests", r.budget.MaxRequests))
 		r.res.Text = r.prior
 		r.res.Partial = r.res.Text != ""
 		return finalEnded

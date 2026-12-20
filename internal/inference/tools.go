@@ -19,14 +19,17 @@ import (
 	"github.com/cheetahbyte/soma/pkg/soma"
 )
 
-// Limits of one RunWithTools, RunWithWrites or RunNative run.
+// Fixed limits of every tool run; Config.Budget sets the request and
+// total call limits.
 const (
-	maxRequests      = 8  // logical model requests
-	maxCalls         = 16 // tool calls in total
-	maxCallsPerReply = 4  // tool calls in one reply
+	maxCallsPerReply = 4 // tool calls in one reply
 	maxResultBytes   = 64 << 10
 	maxCallIDBytes   = 256
 )
+
+// toolProgressInterval is how often a running handler call reports
+// ToolRunning. A variable only so tests in this package can shorten it.
+var toolProgressInterval = 30 * time.Second
 
 var truncationMarker = fmt.Sprintf("\n[truncated: the result exceeded %d bytes]", maxResultBytes)
 
@@ -79,7 +82,7 @@ var toolFields = map[string][]field{
 	"shell": {
 		{name: "command", required: true, nonEmpty: true, desc: "The command line, run by /bin/sh -c."},
 		{name: "cwd", nonEmpty: true, desc: "Working directory relative to the workspace root; defaults to the root."},
-		{name: "timeout_seconds", number: true, min: 1, max: 120, desc: "Seconds before the command is stopped; defaults to 30."}},
+		{name: "timeout_seconds", number: true, min: 1, max: 1800, desc: "Seconds before the command is stopped; defaults to 30."}},
 	"delegate": {
 		{name: "brief", required: true, nonEmpty: true, desc: "The complete task for the separate agent. It receives only this text, nothing of this conversation."},
 		{name: "tools", enum: []string{"none", "read_only"}, desc: `"none" (the default) gives the agent no tools; "read_only" lets it list and read the workspace.`},
@@ -193,7 +196,7 @@ func RunWithWrites(ctx context.Context, cfg Config, prompt string, obs Observer,
 // shell, so calling it is the explicit grant of unrestricted native execution
 // as the OS user. It is not a sandbox. Canonical shell arguments are
 //
-//	shell: {"command": non-empty string, "cwd"?: non-empty string, "timeout_seconds"?: integer 1..120}
+//	shell: {"command": non-empty string, "cwd"?: non-empty string, "timeout_seconds"?: integer 1..1800}
 //
 // A shell call must return {"status": "exited"|"timeout"|"cancelled"|
 // "launch_failed", "exit_code": integer (only when exited), "stdout":
@@ -221,12 +224,12 @@ func runEphemeralTools(ctx context.Context, cfg Config, prompt string, obs Obser
 // runTools runs a validated tool run, looping until a reply asks for no
 // tools.
 func runTools(ctx context.Context, cfg Config, s runInput, obs Observer, call toolHandler, tools toolset) (Result, error) {
-	p, err := newProvider(cfg)
+	p, budget, err := toolProvider(cfg)
 	if err != nil {
 		return Result{}, err
 	}
 
-	r := &run{obs: obs}
+	r := &run{obs: obs, budget: budget}
 	r.res.RunInfo = RunInfo{RunID: s.runID, RequestID: newID(), Initiator: InitiatorUser, Upstream: cfg.Upstream, Model: cfg.Model}
 	r.emit(Event{Kind: EventStarted, Run: r.res.RunInfo})
 	r.start = time.Now()
@@ -296,6 +299,17 @@ func runTools(ctx context.Context, cfg Config, s runInput, obs Observer, call to
 	}
 }
 
+// toolProvider builds the Soma client of a tool run and resolves its
+// budget, or returns an *InputError before the run starts.
+func toolProvider(cfg Config) (soma.Provider, Budget, error) {
+	budget, err := cfg.Budget.resolve()
+	if err != nil {
+		return nil, Budget{}, err
+	}
+	p, err := newProvider(cfg)
+	return p, budget, err
+}
+
 // admitBatch validates a tool-use reply's calls against the run's limits,
 // failing the run when they cannot run. r.mu is held.
 func (r *run) admitBatch(msg soma.Message, tools toolset) []toolCall {
@@ -305,10 +319,10 @@ func (r *run) admitBatch(msg soma.Message, tools toolset) []toolCall {
 		r.fail(FailToolCall, 0, problem)
 	case len(calls) > maxCallsPerReply:
 		r.fail(FailLimit, 0, fmt.Sprintf("the model asked for %d tool calls in one reply; at most %d are allowed", len(calls), maxCallsPerReply))
-	case r.res.Requests >= maxRequests:
-		r.fail(FailLimit, 0, fmt.Sprintf("the model did not finish within %d requests", maxRequests))
-	case r.res.ToolCalls+len(calls) > maxCalls:
-		r.fail(FailLimit, 0, fmt.Sprintf("the model asked for more than %d tool calls in total", maxCalls))
+	case r.res.Requests >= r.budget.MaxRequests:
+		r.fail(FailLimit, 0, fmt.Sprintf("the model did not finish within %d requests", r.budget.MaxRequests))
+	case r.res.ToolCalls+len(calls) > r.budget.MaxCalls:
+		r.fail(FailLimit, 0, fmt.Sprintf("the model asked for more than %d tool calls in total", r.budget.MaxCalls))
 	}
 	return calls
 }
@@ -733,7 +747,9 @@ func (r *run) operate(ctx context.Context, s runInput, reqID string, c toolCall,
 		text, isErr, outcome = delegationCall(ctx, s.del, DelegateCall{OperationID: info.OperationID, RequestID: reqID, CallID: c.id}, c)
 	default:
 		dispatched = true
+		stopProgress := r.reportRunning(info, begin)
 		res, err := call(ctx, c.name, c.args)
+		stopProgress()
 		text, isErr, outcome = interpretResult(ctx, c, res, err, &info)
 	}
 	info.Phase, info.Outcome, info.Elapsed = ToolFinished, outcome, time.Since(begin)
@@ -835,6 +851,39 @@ func acceptedResult(childRunID string) string {
 	return string(b)
 }
 
+// reportRunning emits a ToolRunning event for the operation info every
+// toolProgressInterval until the returned stop is called. stop returns
+// only after the timer goroutine has exited, so no ToolRunning event
+// follows it.
+func (r *run) reportRunning(info ToolInfo, begin time.Time) (stop func()) {
+	info.Phase = ToolRunning
+	ticker := time.NewTicker(toolProgressInterval)
+	done, exited := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(exited)
+		for {
+			select {
+			case <-done:
+				return
+			case <-ticker.C:
+				info.Elapsed = time.Since(begin)
+				r.mu.Lock()
+				if !r.closed {
+					r.emit(Event{Kind: EventTool, Tool: info})
+				}
+				r.mu.Unlock()
+			}
+		}
+	}()
+	return func() {
+		ticker.Stop()
+		close(done)
+		<-exited
+	}
+}
+
+// toolEvent emits a ToolStarted or ToolFinished event; a start counts as
+// a call.
 func (r *run) toolEvent(info ToolInfo) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

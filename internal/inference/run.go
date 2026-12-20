@@ -41,7 +41,8 @@ func runText(ctx context.Context, cfg Config, s runInput, obs Observer) (Result,
 	}
 	rec := s.rec
 
-	r := &run{obs: obs}
+	// Text runs ignore Config.Budget: their request limit is the default.
+	r := &run{obs: obs, budget: Budget{MaxRequests: DefaultMaxRequests, MaxCalls: DefaultMaxCalls}}
 	r.res.RunInfo = RunInfo{RunID: s.runID, RequestID: newID(), Initiator: InitiatorUser, Upstream: cfg.Upstream, Model: cfg.Model}
 	r.emit(Event{Kind: EventStarted, Run: r.res.RunInfo})
 
@@ -139,8 +140,9 @@ func (r *run) stream(ctx context.Context, p soma.Provider, req soma.Request) (so
 }
 
 type run struct {
-	obs   Observer
-	start time.Time
+	obs    Observer
+	start  time.Time
+	budget Budget // effective limits, resolved once per run
 
 	mu       sync.Mutex
 	res      Result

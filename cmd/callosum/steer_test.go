@@ -157,7 +157,7 @@ func TestFollowUpDuringLiveWork(t *testing.T) {
 	conv, run := field(t, line, "conversation="), field(t, line, "run=")
 	primary.until(t, g.arrived)
 
-	for _, flags := range [][]string{{"--read-only"}, {"--allow-write"}, {"--retain-context"}} {
+	for _, flags := range [][]string{{"--read-only"}, {"--allow-write"}, {"--retain-context"}, {"--max-requests", "10"}, {"--max-calls", "10"}} {
 		_, diag, code := runChild(t, dir, env, append(flags, "resume", conv, question)...)
 		if code != 1 || !strings.Contains(diag, "nothing was sent") || !strings.Contains(diag, "callosum steer "+run) {
 			t.Errorf("%v while live: status %d:\n%s", flags, code, diag)

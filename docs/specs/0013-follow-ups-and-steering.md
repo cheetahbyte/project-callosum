@@ -7,7 +7,7 @@ While a durable execution is working, send its conversation an ordinary follow-u
 ## Contract
 
 ```sh
-callosum [--request-id ID] [--timeout 5m] [--max-context-bytes N] resume CONVERSATION "message"
+callosum [--request-id ID] [--timeout 30m] [--max-context-bytes N] resume CONVERSATION "message"
 callosum [--request-id ID] steer RUN_ID "message"
 ```
 

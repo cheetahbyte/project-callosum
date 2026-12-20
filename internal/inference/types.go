@@ -65,6 +65,41 @@ type Config struct {
 	Upstream string
 	// Model is the upstream model ID.
 	Model string
+	// Budget bounds a tool run: RunWithTools, RunWithWrites, RunNative and
+	// RunDurable with tools. It is not part of the Soma target, and
+	// text-only runs ignore it. The zero value uses the defaults.
+	Budget Budget
+}
+
+// Budget bounds one tool run. A zero field uses its default
+// (DefaultMaxRequests, DefaultMaxCalls); a negative field is an
+// *InputError ("budget") before the run starts.
+type Budget struct {
+	// MaxRequests bounds the logical model requests of the run.
+	MaxRequests int
+	// MaxCalls bounds the tool calls of the run in total.
+	MaxCalls int
+}
+
+// Default limits of a tool run, used for zero Budget fields.
+const (
+	DefaultMaxRequests = 8
+	DefaultMaxCalls    = 16
+)
+
+// resolve returns the effective budget, or an *InputError when a field is
+// negative.
+func (b Budget) resolve() (Budget, error) {
+	if b.MaxRequests < 0 || b.MaxCalls < 0 {
+		return Budget{}, &InputError{Field: "budget", Message: "the request and tool-call limits must not be negative"}
+	}
+	if b.MaxRequests == 0 {
+		b.MaxRequests = DefaultMaxRequests
+	}
+	if b.MaxCalls == 0 {
+		b.MaxCalls = DefaultMaxCalls
+	}
+	return b, nil
 }
 
 // Observer receives progress in order. Calls are serialized and made from the
@@ -87,7 +122,8 @@ const (
 	// EventRequest is sent by tool runs before each logical model
 	// request, with Event.Request set. Run does not send it.
 	EventRequest EventKind = "request"
-	// EventTool is sent by tool runs when a tool operation starts and
+	// EventTool is sent by tool runs when a tool operation starts, at a
+	// fixed interval while a dispatched call is running, and when it
 	// finishes, with Event.Tool set.
 	EventTool EventKind = "tool"
 	// EventSteering is sent by durable runs when steering is delivered or
@@ -170,12 +206,19 @@ type RequestInfo struct {
 	Number    int // 1-based
 }
 
-// ToolPhase says whether a tool operation started or finished.
+// ToolPhase says whether a tool operation started, is still running or
+// finished.
 type ToolPhase string
 
-// Tool operation phases.
+// Tool operation phases. Every operation has one ToolStarted and one
+// ToolFinished event. A call dispatched to the handler (not a refused,
+// cancelled-before-dispatch or delegation call) that is still running
+// also has a ToolRunning event at a fixed interval (30 s), driven by a
+// timer and never after its ToolFinished. ToolRunning does not count as a
+// call, does not change the run state and is not recorded.
 const (
 	ToolStarted  ToolPhase = "started"
+	ToolRunning  ToolPhase = "running"
 	ToolFinished ToolPhase = "finished"
 )
 
@@ -200,7 +243,7 @@ type ToolInfo struct {
 	Phase       ToolPhase
 	Outcome     ToolOutcome   // ToolFinished only
 	Truncated   bool          // ToolFinished only: the model saw a capped result
-	Elapsed     time.Duration // ToolFinished only
+	Elapsed     time.Duration // ToolRunning and ToolFinished: time since the operation started
 	// ChangedPath is set only on a ToolFinished event with ToolOK for write
 	// or edit: the cleaned, slash-separated workspace-relative path changed.
 	ChangedPath string
@@ -384,7 +427,8 @@ func (e *LimitError) Error() string {
 
 // InputError reports a request rejected before a run started. Field names
 // the offending input ("prompt", "endpoint", "token", "upstream", "model",
-// "deadline", "tools", "run", "history", "context"); Message is safe to show.
+// "deadline", "tools", "run", "history", "context", "budget"); Message is
+// safe to show.
 type InputError struct {
 	Field   string
 	Message string

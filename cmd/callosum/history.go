@@ -113,6 +113,7 @@ type durable struct {
 	sideKind     string // history.SideQuestion or history.SideFollowUp with sideOf
 	access       inference.Access
 	retain       bool
+	limited      bool // --max-requests or --max-calls was given
 	requestID    string
 	maxContext   int
 }
@@ -279,9 +280,9 @@ func accept(ctx context.Context, store *history.Store, b history.Binding, d dura
 	if conversation != "" {
 		// Errors are reported by Begin, which resolves the conversation again.
 		if live, err := store.LiveRun(ctx, b.Workspace, conversation); err == nil && live != "" {
-			if d.access != inference.AccessNone || d.retain {
+			if d.access != inference.AccessNone || d.retain || d.limited {
 				return nil, &exitError{code: 1, msg: fmt.Sprintf("conversation %s is working in run %s, so this message is a follow-up, which offers no tools and retains nothing: "+
-					"drop the tool and --retain-context flags, or change the work with: callosum steer %s \"message\"; nothing was sent", conversation, live, live)}
+					"drop the tool, limit and --retain-context flags, or change the work with: callosum steer %s \"message\"; nothing was sent", conversation, live, live)}
 			}
 			d.conversation, d.sideOf, d.sideKind = "", live, history.SideFollowUp
 		}

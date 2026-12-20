@@ -1083,7 +1083,8 @@ func TestParentFailureStopsDescendants(t *testing.T) {
 }
 
 // forcedRoot answers a root that delegates a held child, lists six times
-// and gives a final reply with its eighth and last request.
+// and gives a final reply with its eighth request, the last one a root run
+// with --max-requests 8 may send.
 func forcedRoot(t *testing.T, g *gate) *scripted {
 	t.Helper()
 	return gatedScripted(t, g, func(_ int, req wire.Request) string {
@@ -1107,7 +1108,7 @@ func TestForcedCompletionDrains(t *testing.T) {
 	dir, home := workspace(t)
 	g := newGate()
 	p := forcedRoot(t, g)
-	root := spawn(t, dir, append(p.env(), "CALLOSUM_HOME="+home), "--read-only", rootTask)
+	root := spawn(t, dir, append(p.env(), "CALLOSUM_HOME="+home), "--read-only", "--max-requests", "8", rootTask)
 	w := watch(root)
 	rootRun := field(t, w.await(t, "conversation=", ""), "run=")
 	childRun := field(t, w.await(t, "delegation child=", "state=accepted"), "child=")
@@ -1137,7 +1138,7 @@ func TestDrainInterruptKeepsParentOutcome(t *testing.T) {
 	dir, home := workspace(t)
 	g := newGate()
 	p := forcedRoot(t, g)
-	root := spawn(t, dir, append(p.env(), "CALLOSUM_HOME="+home), "--read-only", rootTask)
+	root := spawn(t, dir, append(p.env(), "CALLOSUM_HOME="+home), "--read-only", "--max-requests", "8", rootTask)
 	w := watch(root)
 	rootRun := field(t, w.await(t, "conversation=", ""), "run=")
 	childRun := field(t, w.await(t, "delegation child=", "state=accepted"), "child=")

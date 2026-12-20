@@ -1,5 +1,9 @@
 # Capability specifications
 
+## M6 proposals
+
+[Run budgets and long checks](0026-run-budgets-and-long-checks.md): finish an ordinary repair turn and run a check that takes minutes.
+
 ## M3 proposals
 
 See the [agency roadmap](../roadmap.md#m3--agency-proposals). First: [side questions](0012-side-questions.md), then [follow-ups and steering](0013-follow-ups-and-steering.md).

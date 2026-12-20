@@ -43,9 +43,11 @@ Prompts and answers are stored locally as plaintext in a SQLite database until e
 
 ```sh
 ./callosum --ephemeral 'prompt'
-# The timeout defaults to 5m; set it explicitly with --timeout:
+# The timeout defaults to 30m; set it explicitly with --timeout:
 ./callosum --ephemeral --timeout 5m 'prompt'
 ```
+
+A tool-enabled run you start makes at most 32 model requests and 64 tool calls; change that with `--max-requests N` (1–64) and `--max-calls N` (1–256). A run that needs to exceed either limit fails with the limit named, before starting the batch. `--timeout` bounds the run and everything it delegates. With `--allow-native`, a command runs in the foreground for up to its `timeout_seconds` (default 30, at most 1800) and never past `--timeout`; while it runs, stderr shows `phase=running elapsed=...` every 30 s, then the actual exit status. Long output keeps its start and end. Interrupting stops the command but does not undo its effects. Nothing runs in the background. See [run budgets and long checks](docs/specs/0026-run-budgets-and-long-checks.md) for every limit.
 
 Tool modes (`--read-only`, `--allow-write`, and `--allow-native`) grant access for one run. Without `--ephemeral`, the run also saves a work history: model requests with reported usage, tool operations with their authority decision and outcome, changed paths, and SHA-256 digests and sizes of changed files. It stores no tool arguments, file contents, shell commands or output. Each run prints `run=...` on stderr. Inspect a run, or the runs that changed a file in this workspace, without contacting Soma:
 

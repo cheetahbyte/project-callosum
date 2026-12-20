@@ -23,4 +23,4 @@ Use scripted model responses, temporary Workspaces, and real local subprocesses:
 
 ## Non-goals
 
-OS sandboxing, remote Computers, background jobs or PTYs, comprehensive shell change tracking, Code Mode implementation, dynamic plugins, and Axon/Crumble compatibility.
+OS sandboxing, remote Computers, background jobs or PTYs (long foreground checks: [0026](0026-run-budgets-and-long-checks.md)), comprehensive shell change tracking, Code Mode implementation, dynamic plugins, and Axon/Crumble compatibility.

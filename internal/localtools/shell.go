@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -16,14 +17,17 @@ import (
 const (
 	// DefaultShellTimeout applies when a shell call gives no timeout_seconds.
 	DefaultShellTimeout = 30 * time.Second
-	// MaxShellTimeout is the largest timeout_seconds a shell call may ask for.
-	MaxShellTimeout = 120 * time.Second
+	// MaxShellTimeout is the largest timeout_seconds a shell call may ask for,
+	// long enough for a full test suite in the foreground.
+	MaxShellTimeout = 30 * time.Minute
 	// MaxShellResultBytes bounds the whole JSON result of a shell call.
 	MaxShellResultBytes = 64 << 10
 
 	// streamBudget is the encoded JSON size allowed for stdout and for stderr,
 	// leaving room for the other fields within MaxShellResultBytes.
 	streamBudget = 30 << 10
+	// markerBudget bounds the encoded size of the omitted-bytes marker.
+	markerBudget = 64
 	// waitDelay bounds how long a reap waits for descendants that keep the
 	// output pipes open.
 	waitDelay = 2 * time.Second
@@ -78,10 +82,12 @@ func (w *Workspace) shell(ctx context.Context, raw json.RawMessage) (any, error)
 	}
 	timeout := DefaultShellTimeout
 	if a.TimeoutSeconds != nil {
-		timeout = time.Duration(*a.TimeoutSeconds) * time.Second
-		if *a.TimeoutSeconds < 1 || timeout > MaxShellTimeout {
-			return nil, argError(fmt.Sprintf("timeout_seconds must be between 1 and %d", int(MaxShellTimeout/time.Second)))
+		maxSeconds := int(MaxShellTimeout / time.Second)
+		// Compare before converting, so a huge value cannot overflow into range.
+		if *a.TimeoutSeconds < 1 || *a.TimeoutSeconds > maxSeconds {
+			return nil, argError(fmt.Sprintf("timeout_seconds must be between 1 and %d", maxSeconds))
 		}
+		timeout = time.Duration(*a.TimeoutSeconds) * time.Second
 	}
 	cwd := "."
 	if a.Cwd != nil {
@@ -157,42 +163,101 @@ func shellEnv() []string {
 	return env
 }
 
-// capture keeps the first streamBudget bytes written to it and discards the
-// rest, so a chatty command never blocks on a full pipe.
+// capture keeps the first streamBudget bytes written to it and at least the
+// last streamBudget of the rest, in at most 3*streamBudget bytes, so a chatty
+// command never blocks on a full pipe and memory stays bounded.
 type capture struct {
-	buf  []byte
-	over bool
+	head  []byte
+	tail  []byte // the latest bytes after head
+	total int64  // bytes written
 }
 
 func (c *capture) Write(p []byte) (int, error) {
-	n := min(len(p), streamBudget-len(c.buf))
-	c.buf = append(c.buf, p[:n]...)
-	c.over = c.over || n < len(p)
-	return len(p), nil
+	written := len(p)
+	c.total += int64(written)
+	n := min(len(p), streamBudget-len(c.head))
+	c.head = append(c.head, p[:n]...)
+	p = p[n:]
+	if len(p) > streamBudget {
+		p = p[len(p)-streamBudget:]
+	}
+	if len(c.tail)+len(p) > 2*streamBudget {
+		keep := min(len(c.tail), streamBudget-len(p))
+		c.tail = append(c.tail[:0], c.tail[len(c.tail)-keep:]...)
+	}
+	c.tail = append(c.tail, p...)
+	return written, nil
 }
 
-// text returns the captured bytes as valid UTF-8 whose JSON encoding fits in
-// streamBudget, and whether anything was dropped.
+// text returns the captured stream as valid UTF-8 whose JSON encoding fits in
+// streamBudget, and whether anything was dropped. A stream that does not fit
+// keeps its start and its end, joined by one line counting the bytes omitted.
 func (c *capture) text() (string, bool) {
-	b := c.buf
-	if c.over {
-		b = trimPartialRune(b)
-	}
-	s := strings.ToValidUTF8(string(b), string(utf8.RuneError))
-	size := 0
-	for i, r := range s {
-		size += encodedLen(r)
-		if size > streamBudget {
-			return s[:i], true
+	headSrc, tailSrc := c.head, c.tail
+	if c.total == int64(len(c.head)+len(c.tail)) {
+		all := slices.Concat(c.head, c.tail)
+		s := strings.ToValidUTF8(string(all), string(utf8.RuneError))
+		if encodedSize(s) <= streamBudget {
+			return s, false
 		}
+		headSrc, tailSrc = all, all
+	} else if len(tailSrc) > streamBudget {
+		tailSrc = tailSrc[len(tailSrc)-streamBudget:]
 	}
-	return s, c.over
+	// Each part consumes at most half raw bytes, because no rune encodes
+	// shorter than it is, so the parts never overlap or reach a buffer edge
+	// that is not also an edge of the stream.
+	half := (streamBudget - markerBudget) / 2
+	h := headLen(headSrc, half)
+	t := tailLen(tailSrc, half)
+	marker := fmt.Sprintf("\n[... %d bytes omitted ...]\n", c.total-int64(h+t))
+	valid := func(b []byte) string { return strings.ToValidUTF8(string(b), string(utf8.RuneError)) }
+	return valid(headSrc[:h]) + marker + valid(tailSrc[len(tailSrc)-t:]), true
+}
+
+// headLen is the length of the longest prefix of b that ends on a rune
+// boundary and encodes within budget.
+func headLen(b []byte, budget int) int {
+	i, size := 0, 0
+	for i < len(b) && utf8.FullRune(b[i:]) {
+		r, n := utf8.DecodeRune(b[i:])
+		if size += encodedLen(r); size > budget {
+			break
+		}
+		i += n
+	}
+	return i
+}
+
+// tailLen is the length of the longest suffix of b that starts on a rune
+// boundary and encodes within budget.
+func tailLen(b []byte, budget int) int {
+	j, size := len(b), 0
+	for j > 0 {
+		r, n := utf8.DecodeLastRune(b[:j])
+		if size += encodedLen(r); size > budget {
+			break
+		}
+		j -= n
+	}
+	for j < len(b) && !utf8.RuneStart(b[j]) {
+		j++
+	}
+	return len(b) - j
+}
+
+func encodedSize(s string) int {
+	size := 0
+	for _, r := range s {
+		size += encodedLen(r)
+	}
+	return size
 }
 
 // encodedLen is an upper bound on the JSON-encoded size of r.
 func encodedLen(r rune) int {
 	switch {
-	case r == '"' || r == '\\':
+	case r == '"', r == '\\', r == '\b', r == '\f', r == '\n', r == '\r', r == '\t':
 		return 2
 	case r < 0x20, r == '<', r == '>', r == '&', r == '\u2028', r == '\u2029':
 		return 6

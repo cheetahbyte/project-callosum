@@ -25,7 +25,7 @@ const (
 	MaxActive     = 4       // unfinished descendants at once
 	MaxAdmitted   = 8       // descendants admitted over the tree's lifetime
 	MaxBriefBytes = 8 << 10 // UTF-8 bytes in one brief
-	MaxRequests   = 32      // model requests of all runs in the tree, the root included
+	MaxRequests   = 64      // model requests of all runs in the tree, the root included
 	maxDepth      = 2       // grandchildren cannot delegate
 )
 

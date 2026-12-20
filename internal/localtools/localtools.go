@@ -64,12 +64,13 @@
 // command runs as /bin/sh -c in cwd (relative, default ".") with stdin from
 // /dev/null and an environment of a fixed PATH, TERM=dumb and only HOME,
 // USER, LOGNAME, TMPDIR and LANG from the host. timeout_seconds defaults to
-// 30 and is at most 120. status is "exited" (with exit_code; 128+n after
+// 30 and is at most 1800. status is "exited" (with exit_code; 128+n after
 // signal n), "timeout", "cancelled" or "launch_failed". stdout and stderr
-// keep the start of each stream as valid UTF-8, truncated so the whole result
-// stays under MaxShellResultBytes; truncated reports whether anything was
-// dropped. On timeout, cancellation, Close, and after the shell exits, its
-// process group is killed; the call returns once the shell is reaped and
+// are valid UTF-8; a stream too long for its share of MaxShellResultBytes
+// keeps its start and its end around one "[... N bytes omitted ...]" line.
+// truncated reports whether anything was dropped. On timeout, cancellation,
+// Close, and after the shell exits, its process group is killed. The call
+// returns once the shell is reaped and
 // holds the writer slot until then. A stopped or failed command may already
 // have changed state, and descendants that left the group may survive.
 //

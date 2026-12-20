@@ -8,11 +8,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/cheetahbyte/project-callosum/internal/localtools"
 )
@@ -133,8 +135,6 @@ func TestShellRejectsInvalidArguments(t *testing.T) {
 		{`{}`, "command is required"},
 		{`{"command":""}`, "command is required"},
 		{`{"command":"true","extra":1}`, "want a JSON object"},
-		{`{"command":"true","timeout_seconds":0}`, "timeout_seconds"},
-		{`{"command":"true","timeout_seconds":121}`, "timeout_seconds"},
 		{`{"command":"true","timeout_seconds":1.5}`, "want a JSON object"},
 		{`{"command":"true","cwd":"missing"}`, "not found"},
 		{`{"command":"true","cwd":"f.txt"}`, "not a directory"},
@@ -142,6 +142,75 @@ func TestShellRejectsInvalidArguments(t *testing.T) {
 		{fmt.Sprintf(`{"command":"true","cwd":%q}`, dir), "outside the workspace"},
 	} {
 		wantErr(t, ws, "shell", tc.args, tc.contains, dir)
+	}
+}
+
+func TestShellTimeoutRange(t *testing.T) {
+	dir := t.TempDir()
+	ws := openN(t, dir)
+	for _, s := range []int{1, 121, 1800} {
+		r := shell(t, ws, map[string]any{"command": "echo ok", "timeout_seconds": s})
+		wantExit(t, r, 0)
+		if r.Stdout != "ok\n" {
+			t.Errorf("timeout_seconds %d: stdout = %q", s, r.Stdout)
+		}
+	}
+	for _, s := range []string{"0", "-1", "1801", "9223372036854775807"} {
+		args := `{"command":"touch ran","timeout_seconds":` + s + `}`
+		wantErr(t, ws, "shell", args, "timeout_seconds must be between 1 and 1800")
+	}
+	wantNames(t, dir)
+}
+
+var omittedMarker = regexp.MustCompile(`\n\[\.\.\. (\d+) bytes omitted \.\.\.\]\n`)
+
+func TestShellKeepsHeadAndTailOfLongOutput(t *testing.T) {
+	ws := openN(t, t.TempDir())
+	const first, last = "FIRST-LINE\n", "LAST-LINE\n"
+	for _, tc := range []struct {
+		name, filler string
+		size         int // bytes the filler writes
+	}{
+		{"ascii", "yes filler | head -c 500000", 500000},
+		// NUL expands to six bytes when escaped, quote and backslash to two.
+		{"escaped", `head -c 200000 /dev/zero; yes '"\' | head -c 200000`, 400000},
+		// Lines of 2-, 3- and 4-byte runes put buffer edges inside runes.
+		{"multibyte", "yes 'é€😀' | head -n 40000", 40000 * len("é€😀\n")},
+	} {
+		cmd := "printf '" + first + "'; " + tc.filler + "; printf '" + last + "'"
+		r, out := shellCtx(context.Background(), t, ws, map[string]any{"command": cmd})
+		wantExit(t, r, 0)
+		if len(out) > localtools.MaxShellResultBytes {
+			t.Errorf("%s: result is %d bytes", tc.name, len(out))
+		}
+		if !r.Truncated || r.Stderr != "" {
+			t.Errorf("%s: truncated=%v stderr=%q", tc.name, r.Truncated, r.Stderr)
+		}
+		// JSON encoding would hide invalid UTF-8 as U+FFFD, so look for that.
+		if strings.ContainsRune(r.Stdout, utf8.RuneError) {
+			t.Errorf("%s: stdout has a split rune", tc.name)
+		}
+		if !strings.HasPrefix(r.Stdout, first) || !strings.HasSuffix(r.Stdout, last) {
+			t.Errorf("%s: stdout lacks the first or last line: %.40q ... %.40q", tc.name, r.Stdout, r.Stdout[max(0, len(r.Stdout)-40):])
+		}
+		markers := omittedMarker.FindAllStringSubmatch(r.Stdout, -1)
+		if len(markers) != 1 {
+			t.Fatalf("%s: stdout has %d omitted markers, want 1", tc.name, len(markers))
+		}
+		omitted, _ := strconv.Atoi(markers[0][1])
+		kept := len(r.Stdout) - len(markers[0][0])
+		if total := len(first) + tc.size + len(last); kept+omitted != total {
+			t.Errorf("%s: kept %d + omitted %d bytes, want %d in all", tc.name, kept, omitted, total)
+		}
+	}
+}
+
+func TestShellReturnsOutputThatFitsUnchanged(t *testing.T) {
+	ws := openN(t, t.TempDir())
+	r := shell(t, ws, map[string]any{"command": "yes 'abc€' | head -n 3500; yes err | head -n 3 >&2"})
+	wantExit(t, r, 0)
+	if r.Stdout != strings.Repeat("abc€\n", 3500) || r.Stderr != "err\nerr\nerr\n" || r.Truncated {
+		t.Errorf("result changed: truncated=%v len(stdout)=%d stderr=%q", r.Truncated, len(r.Stdout), r.Stderr)
 	}
 }
 
@@ -159,6 +228,9 @@ func TestShellBoundsOutput(t *testing.T) {
 		}
 		if !r.Truncated || r.Stdout == "" {
 			t.Errorf("%s: want truncated non-empty stdout, got truncated=%v len=%d", cmd, r.Truncated, len(r.Stdout))
+		}
+		if n := len(omittedMarker.FindAllString(r.Stdout, -1)); n != 1 {
+			t.Errorf("%s: stdout has %d omitted markers, want 1", cmd, n)
 		}
 	}
 }
