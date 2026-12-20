@@ -122,10 +122,10 @@ func TestToolRoundTripFeedsResultsInOrder(t *testing.T) {
 		t.Fatalf("invocations = %v, want %v", got, want)
 	}
 
-	// Both requests offer list and read with path required.
+	// Both requests offer the read-only tools, list and read with path required.
 	for i, b := range f.bodies {
 		tools := b.Request.Tools
-		if len(tools) != 2 || tools[0].Name != "list" || tools[1].Name != "read" {
+		if len(tools) != 4 || tools[0].Name != "list" || tools[1].Name != "read" || tools[2].Name != "find" || tools[3].Name != "grep" {
 			t.Fatalf("request %d tools = %+v", i, tools)
 		}
 		var schema struct {
@@ -416,5 +416,62 @@ func TestRunWithToolsRejectsInvalidInputBeforeDispatch(t *testing.T) {
 	}
 	if n, _, _ := f.counts(); n != 0 {
 		t.Fatalf("requests = %d", n)
+	}
+}
+
+func TestEveryToolRunOffersSearchWithinTheWorkspace(t *testing.T) {
+	runs := map[string]func(context.Context, Config, string, Observer, func(context.Context, string, json.RawMessage) (string, error)) (Result, error){
+		"read-only": RunWithTools, "writes": RunWithWrites, "native": RunNative,
+	}
+	for mode, run := range runs {
+		t.Run(mode, func(t *testing.T) {
+			f := newFixture(t, scripted(
+				toolReply("",
+					callBlock("call-1", "find", `{"offset":2,"pattern":"*.go"}`),
+					callBlock("call-2", "grep", `{"glob":"*.go","pattern":"func (?i)run","path":"internal"}`),
+					callBlock("call-3", "grep", `{"pattern":"x","path":"../outside"}`),
+					callBlock("call-4", "find", `{"pattern":"*","path":"/etc"}`)),
+				reply("Ok.", soma.StopEnd, nil),
+			))
+			h := &handler{fn: func(_ context.Context, name string, _ json.RawMessage) (string, error) {
+				if name == "grep" {
+					return `{"matches":[],"incomplete":"deadline"}`, nil
+				}
+				return `{"matches":[]}`, nil
+			}}
+			rec := &recorder{}
+			ctx, _ := deadlineCtx(t, 5*time.Second)
+			res, err := run(ctx, f.config(), "search", rec.observe, h.call)
+			if err != nil || res.Outcome != OutcomeCompleted {
+				t.Fatalf("err = %v result = %+v", err, res)
+			}
+			offered := map[string]json.RawMessage{}
+			for _, ts := range f.bodies[0].Request.Tools {
+				offered[ts.Name] = ts.Schema
+			}
+			for _, name := range []string{"find", "grep"} {
+				var schema struct {
+					Required []string `json:"required"`
+				}
+				if err := json.Unmarshal(offered[name], &schema); err != nil || fmt.Sprint(schema.Required) != "[pattern]" {
+					t.Fatalf("%s schema = %s", name, offered[name])
+				}
+			}
+			want := []invocation{
+				{"find", `{"pattern":"*.go","offset":2}`},
+				{"grep", `{"pattern":"func (?i)run","path":"internal","glob":"*.go"}`},
+			}
+			if got := h.invocations(); fmt.Sprint(got) != fmt.Sprint(want) {
+				t.Fatalf("invocations = %v, want %v", got, want)
+			}
+			var got []string
+			for _, ti := range finishedTools(rec) {
+				got = append(got, fmt.Sprintf("%s:%s:%t", ti.Name, ti.Outcome, ti.Truncated))
+			}
+			// An incomplete search is reported as truncated; escapes are denied.
+			if fmt.Sprint(got) != "[find:ok:false grep:ok:true grep:denied:false find:denied:false]" {
+				t.Fatalf("tool events = %v", got)
+			}
+		})
 	}
 }

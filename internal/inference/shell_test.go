@@ -90,7 +90,7 @@ func TestRunNativeOffersShellWithStrictSchemaAndCanonicalArgs(t *testing.T) {
 			t.Fatalf("shell description implies isolation: %q", ts.Description)
 		}
 	}
-	if fmt.Sprint(names) != "[list read write edit shell]" {
+	if fmt.Sprint(names) != "[list read find grep write edit shell]" {
 		t.Fatalf("tools = %v", names)
 	}
 }

@@ -125,7 +125,7 @@ func acceptedChild(req wire.Request, callID string) string {
 // file tools and delegation, and none to wait, join, poll or check status.
 func wantOnlyKnownTools(t *testing.T, p *scripted) {
 	t.Helper()
-	known := []string{"list", "read", "write", "edit", "shell", "delegate", "delegation_result"}
+	known := []string{"list", "read", "find", "grep", "write", "edit", "shell", "delegate", "delegation_result"}
 	for _, r := range p.requests() {
 		for _, tool := range r.Tools {
 			name := strings.ToLower(tool.Name)
@@ -313,7 +313,7 @@ func TestDelegatedResultArrivesAutomatically(t *testing.T) {
 		t.Errorf("child request: tools %v\n%s", toolNames(child), strings.Join(describeAll(child.Messages), "\n"))
 	}
 	for _, r := range roots {
-		if names := toolNames(r); !slices.Equal(names, []string{"list", "read", "delegate", "delegation_result"}) {
+		if names := toolNames(r); !slices.Equal(names, []string{"list", "read", "find", "grep", "delegate", "delegation_result"}) {
 			t.Errorf("root offered %v", names)
 		}
 	}
@@ -739,7 +739,7 @@ func TestNestedDelegationNotifiesEachParent(t *testing.T) {
 	wantParts(t, lineFor(t, workLines(t, dir, home, rootRun), "delegation child=", childRun), "notice=delivered")
 }
 
-// TestChildCannotExceedParentAccess: a child gets at most list and read of
+// TestChildCannotExceedParentAccess: a child gets at most the read-only tools of
 // its parent's access, write is not even expressible, and a child given no
 // tools cannot hand read access to its own child.
 func TestChildCannotExceedParentAccess(t *testing.T) {
@@ -774,7 +774,7 @@ func TestChildCannotExceedParentAccess(t *testing.T) {
 		t.Errorf("allow_write child: %s", describe(m))
 	}
 	ro, none := requestsFrom(p, "CHILD-RO"), requestsFrom(p, "CHILD-NONE")
-	if len(ro) != 2 || !slices.Equal(toolNames(ro[0]), []string{"list", "read"}) || toolResult(t, ro[1], "l1").IsError {
+	if len(ro) != 2 || !slices.Equal(toolNames(ro[0]), []string{"list", "read", "find", "grep"}) || toolResult(t, ro[1], "l1").IsError {
 		t.Errorf("read-only child: %d requests", len(ro))
 	}
 	if len(none) != 2 || !slices.Equal(toolNames(none[0]), []string{"delegate", "delegation_result"}) {

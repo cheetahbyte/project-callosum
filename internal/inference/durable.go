@@ -17,9 +17,9 @@ type Access string
 // Access modes.
 const (
 	AccessNone     Access = "none"         // no tools are offered
-	AccessReadOnly Access = "read_only"    // list and read
-	AccessWrite    Access = "allow_write"  // list, read, write and edit
-	AccessNative   Access = "allow_native" // list, read, write, edit and shell
+	AccessReadOnly Access = "read_only"    // list, read, find and grep
+	AccessWrite    Access = "allow_write"  // also write and edit
+	AccessNative   Access = "allow_native" // also shell
 )
 
 // Decision is the authority decision for one tool call.

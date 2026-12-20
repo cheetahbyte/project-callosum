@@ -77,7 +77,7 @@ func TestRunWithWritesOffersAndDispatchesWriteAndEdit(t *testing.T) {
 			if err := json.Unmarshal(ts.Schema, &schema); err != nil || schema.Additional == nil || *schema.Additional {
 				t.Fatalf("request %d: %s schema is not strict: %s", i, ts.Name, ts.Schema)
 			}
-			wantReq := map[string]string{"list": "[path]", "read": "[path]", "write": "[path content]", "edit": "[path old new revision]"}[ts.Name]
+			wantReq := map[string]string{"list": "[path]", "read": "[path]", "write": "[path content]", "edit": "[path old new revision]", "find": "[pattern]", "grep": "[pattern]"}[ts.Name]
 			if fmt.Sprint(schema.Required) != wantReq {
 				t.Fatalf("request %d: %s required = %v", i, ts.Name, schema.Required)
 			}
@@ -85,7 +85,7 @@ func TestRunWithWritesOffersAndDispatchesWriteAndEdit(t *testing.T) {
 				t.Fatalf("write schema lacks optional revision: %s", ts.Schema)
 			}
 		}
-		if fmt.Sprint(names) != "[list read write edit]" {
+		if fmt.Sprint(names) != "[list read find grep write edit]" {
 			t.Fatalf("request %d tools = %v", i, names)
 		}
 	}
@@ -131,7 +131,7 @@ func TestReadOnlyRunsNeverOfferOrDispatchWrites(t *testing.T) {
 	}
 	for _, b := range f.bodies {
 		for _, ts := range b.Request.Tools {
-			if ts.Name != "list" && ts.Name != "read" {
+			if ts.Name == "write" || ts.Name == "edit" || ts.Name == "shell" {
 				t.Fatalf("read-only run offered %q", ts.Name)
 			}
 		}
@@ -142,7 +142,7 @@ func TestReadOnlyRunsNeverOfferOrDispatchWrites(t *testing.T) {
 		}
 	}
 	m := f.bodies[1].Request.Messages[2]
-	if !m.IsError || !strings.Contains(m.Text(), "list and read") || strings.Contains(m.Text(), "write") {
+	if !m.IsError || !strings.Contains(m.Text(), "list, read, find and grep") || strings.Contains(m.Text(), "write") {
 		t.Fatalf("rejection = %q", m.Text())
 	}
 }

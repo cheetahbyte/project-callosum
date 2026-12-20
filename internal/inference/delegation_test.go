@@ -253,7 +253,7 @@ func TestDelegateToolYieldsAndDelivers(t *testing.T) {
 		t.Fatalf("result = %+v", res)
 	}
 	for i := range 3 {
-		if got := toolNames(f, i); !slices.Equal(got, []string{"list", "read", "delegate", "delegation_result"}) {
+		if got := toolNames(f, i); !slices.Equal(got, []string{"list", "read", "find", "grep", "delegate", "delegation_result"}) {
 			t.Fatalf("request %d offered %v", i+1, got)
 		}
 	}
@@ -298,13 +298,13 @@ func TestDelegationToolsAreOfferedOnlyWithDelegation(t *testing.T) {
 		del    *bool
 		want   []string
 	}{
-		{"read only without delegation", AccessReadOnly, nil, []string{"list", "read"}},
-		{"read only that may not delegate", AccessReadOnly, new(false), []string{"list", "read"}},
-		{"read only with delegation", AccessReadOnly, new(true), []string{"list", "read", "delegate", "delegation_result"}},
+		{"read only without delegation", AccessReadOnly, nil, []string{"list", "read", "find", "grep"}},
+		{"read only that may not delegate", AccessReadOnly, new(false), []string{"list", "read", "find", "grep"}},
+		{"read only with delegation", AccessReadOnly, new(true), []string{"list", "read", "find", "grep", "delegate", "delegation_result"}},
 		{"no tools with delegation", AccessNone, new(true), []string{"delegate", "delegation_result"}},
 		{"no tools that may not delegate", AccessNone, new(false), nil},
-		{"write with delegation", AccessWrite, new(true), []string{"list", "read", "write", "edit", "delegate", "delegation_result"}},
-		{"native with delegation", AccessNative, new(true), []string{"list", "read", "write", "edit", "shell", "delegate", "delegation_result"}},
+		{"write with delegation", AccessWrite, new(true), []string{"list", "read", "find", "grep", "write", "edit", "delegate", "delegation_result"}},
+		{"native with delegation", AccessNative, new(true), []string{"list", "read", "find", "grep", "write", "edit", "shell", "delegate", "delegation_result"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -425,7 +425,7 @@ func TestDelegationToolsAreRejectedWhereNotOffered(t *testing.T) {
 			t.Fatalf("result = %+v", res)
 		}
 		for i, m := range requestMessages(f, 1)[2:] {
-			if !m.IsError || m.Text() != "unknown tool; the available tools are list and read" {
+			if !m.IsError || m.Text() != "unknown tool; the available tools are list, read, find and grep" {
 				t.Fatalf("result %d = %+v", i, m)
 			}
 			if in := tr.intents[i]; in.Name != "unknown" || in.Decision != DecisionRejected {

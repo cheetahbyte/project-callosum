@@ -38,7 +38,7 @@ func TestWorkspaceGrant(t *testing.T) {
 					for _, tool := range req.Tools {
 						names[tool.Name] = true
 					}
-					if len(names) != 2 || !names["read"] || !names["list"] {
+					if len(names) != 4 || !names["read"] || !names["list"] || !names["find"] || !names["grep"] {
 						t.Errorf("unexpected tools: %v", names)
 					}
 				}

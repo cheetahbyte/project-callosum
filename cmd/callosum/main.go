@@ -33,8 +33,8 @@ Work flags: [TOOL FLAG] [--retain-context] [--request-id ID]
 Tool flags: --read-only | --allow-write | --allow-native
 
 By default no tools are available. Workspace modes can send file names
-and contents to the model. Use --read-only to inspect the current directory
-or --allow-write to also create and edit files. Edits persist after exit.
+and contents to the model. Use --read-only to list, read and search the
+current directory or --allow-write to also create and edit files. Edits persist after exit.
 --allow-native additionally grants unrestricted shell execution as your OS
 user, including outside this directory. Command output may reach the model.
 A tool flag grants access for that run only; resume never restores an

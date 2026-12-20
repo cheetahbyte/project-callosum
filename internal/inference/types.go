@@ -1,8 +1,8 @@
 // Package inference runs one headless model inference through a Soma
 // gateway and reports its progress and outcome in provider-neutral terms.
 //
-// Run sends one request; RunWithTools additionally offers the read-only list
-// and read tools and loops until the model answers; RunWithWrites also offers
+// Run sends one request; RunWithTools additionally offers the read-only list,
+// read, find and grep tools and loops until the model answers; RunWithWrites also offers
 // write and edit; RunNative also offers shell, unrestricted native execution
 // as the OS user, and is the only run that does:
 //
@@ -44,7 +44,7 @@
 // delegate also offers delegate and delegation_result, and yields without
 // model requests while its children are outstanding.
 //
-// In every tool run, list, read, write and edit calls whose path is absolute
+// In every tool run, list, read, find, grep, write and edit calls whose path is absolute
 // or leaves the workspace lexically are denied without reaching the handler;
 // unknown tools and invalid arguments are rejected.
 //
@@ -204,10 +204,10 @@ const (
 type ToolInfo struct {
 	OperationID string
 	RequestID   string // the request whose reply asked for the call
-	Name        string // "list", "read", "write", "edit", "shell", "delegate", "delegation_result" or "unknown"
+	Name        string // "list", "read", "find", "grep", "write", "edit", "shell", "delegate", "delegation_result" or "unknown"
 	Phase       ToolPhase
 	Outcome     ToolOutcome   // ToolFinished only
-	Truncated   bool          // ToolFinished only: the model saw a capped result
+	Truncated   bool          // ToolFinished only: the model saw a capped result, or a search a budget stopped early
 	Elapsed     time.Duration // ToolFinished only
 	// ChangedPath is set only on a ToolFinished event with ToolOK for write
 	// or edit: the cleaned, slash-separated workspace-relative path changed.
