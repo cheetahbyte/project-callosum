@@ -204,6 +204,7 @@ func TestLimitFlagValidation(t *testing.T) {
 		{"--max-calls", "10", "history", "--path", "a.txt"},
 		{"--max-requests", "10", "resume"},
 		{"--max-calls", "10", "resume", "abcd"},
+		{"--max-requests", "10", "resume", "--context", "abcd"},
 	} {
 		var out, diag bytes.Buffer
 		if code := run(args, &out, &diag); code != 2 || !strings.Contains(diag.String(), "Usage:") {
@@ -219,6 +220,52 @@ func TestLimitFlagValidation(t *testing.T) {
 	var out, diag bytes.Buffer
 	if code := run([]string{"--ephemeral", "--max-requests", "64", "--max-calls", "256", "prompt"}, &out, &diag); code != 0 || out.String() != "ok" {
 		t.Fatalf("bounds refused: status %d stderr %q", code, diag.String())
+	}
+}
+
+// TestHandoffRunHonorsLimitFlags: a handoff starts a new run, so its
+// limit flags bound that run like any other; the source conversation is
+// unchanged and can still be continued.
+func TestHandoffRunHonorsLimitFlags(t *testing.T) {
+	dir, home := workspace(t)
+	writeFile(t, "a.txt", "alpha\n")
+	p := newScripted(t, func(n int, _ wire.Request) string {
+		switch n {
+		case 0:
+			return answer("first", "")
+		case 1:
+			return calls("", callBlock("g1", "grep", `{"pattern":"alpha"}`))
+		case 2:
+			return answer("continued", "")
+		}
+		t.Errorf("request %d after the limit", n)
+		return answer("no", "")
+	})
+	p.setenv(t)
+	var out, diag bytes.Buffer
+	if code := run([]string{"first prompt"}, &out, &diag); code != 0 {
+		t.Fatalf("first: status %d:\n%s", code, diag.String())
+	}
+	conv := field(t, diag.String(), "conversation=")
+	out.Reset()
+	diag.Reset()
+	code := run([]string{"--read-only", "--max-requests", "1", "handoff", conv, "search it"}, &out, &diag)
+	d := diag.String()
+	if code != 1 {
+		t.Fatalf("handoff: status %d:\n%s", code, d)
+	}
+	wantParts(t, d, "outcome=failed", "the model did not finish within 1 requests")
+	if field(t, d, "conversation=") == conv {
+		t.Errorf("the handoff continued conversation %s", conv)
+	}
+	wantSettled(t, dir, home, field(t, d, "run="), "failed")
+	out.Reset()
+	diag.Reset()
+	if code := run([]string{"resume", conv, "again"}, &out, &diag); code != 0 || out.String() != "continued" {
+		t.Fatalf("resume source: status %d stdout %q:\n%s", code, out.String(), diag.String())
+	}
+	if n := len(p.requests()); n != 3 {
+		t.Errorf("%d requests, want 3", n)
 	}
 }
 

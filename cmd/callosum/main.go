@@ -22,9 +22,11 @@ import (
 
 const usage = `Usage: callosum [WORK FLAGS] [--] "prompt"
        callosum [WORK FLAGS] resume ID "follow-up"
+       callosum [WORK FLAGS] handoff ID "prompt"
        callosum [--request-id ID] [--timeout 30m] ask RUN_ID "question"
        callosum [--request-id ID] steer RUN_ID "message"
        callosum resume [ID]
+       callosum [--max-context-bytes N] resume --context ID
        callosum history RUN_ID
        callosum history --path PATH
        callosum --ephemeral [TOOL FLAG] [LIMIT FLAGS] [--timeout 30m] [--] "prompt"
@@ -35,12 +37,16 @@ Tool flags: --read-only | --allow-write | --allow-native
 Limit flags: [--max-requests N] [--max-calls N]
 
 By default no tools are available. Workspace modes can send file names
-and contents to the model. Use --read-only to inspect the current directory
-or --allow-write to also create and edit files. Edits persist after exit.
+and contents to the model. Use --read-only to list, read and search the
+current directory or --allow-write to also create and edit files. Edits persist after exit.
 --allow-native additionally grants unrestricted shell execution as your OS
 user, including outside this directory. Command output may reach the model.
 A tool flag grants access for that run only; resume never restores an
-earlier grant.
+earlier grant. A tool run also sends AGENTS.md from this directory (not
+its parents), up to 32768 bytes of UTF-8 text, as untrusted project
+guidance that grants nothing; stderr reports project_guidance=loaded with
+its size and digest, or skipped with a reason. It counts toward
+--max-context-bytes and is never saved. Runs without tools read nothing.
 
 Ordinary prompts save local history: the conversation text and a work
 history of model requests, tool operations, authority decisions, changed
@@ -51,7 +57,22 @@ work history still never holds them. Without it, resume sends a summary of
 earlier tool calls. --request-id names the request so that resending it
 starts nothing new (default: random). --max-context-bytes caps the context
 resume rebuilds, from 1 to 262144 bytes (default 262144); a larger one is
-refused before anything is sent. Use --ephemeral for unsaved runs.
+refused before anything is sent, and nothing is ever cut or summarized to
+fit. Use --ephemeral for unsaved runs.
+resume --context ID shows, without contacting the model, how many bytes a
+continuation would send for the earlier turns, the headroom left for a
+prompt, and per turn its outcome, bytes, whether it is sent retained or as
+a summary, and its calls of unknown effect.
+handoff ID "prompt" starts a new conversation instead, whose first request
+is a handoff record of conversation ID, then the prompt. The record quotes
+every earlier prompt and delivered steering message, the safe tool record
+of each turn (tool, state, changed path or exit code, unknown effects) and
+the latest answer; it never holds other answers, tool arguments, tool
+results or file contents, even of runs that retained them. It is checked
+against --max-context-bytes and refused, never cut, if it does not fit.
+Conversation ID is not changed and can still be continued. A handoff is
+refused while that conversation is working or its delegated runs have not
+settled. The new run has only the tool flag given to handoff.
 
 --max-requests (1 to 64, default 32) and --max-calls (1 to 256, default
 64) bound requests and calls in the tool-enabled run you start. A run
@@ -92,7 +113,7 @@ func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
 // command is a parsed command line.
 type command struct {
-	sub       string   // "resume", "history", "ask", "steer" or empty for a prompt
+	sub       string   // "resume", "history", "ask", "steer", "handoff" or empty for a prompt
 	args      []string // positional arguments, including sub
 	ephemeral bool
 	timeout   time.Duration
@@ -131,24 +152,21 @@ func parse(args []string) (c command, help, ok bool) {
 	c = command{args: flags.Args(), ephemeral: *ephemeral, timeout: *timeout, budget: inference.Budget{MaxRequests: *maxRequests, MaxCalls: *maxCalls}, work: durable{
 		access: grantedAccess(*readOnly, *allowWrite, *native), retain: *retain, requestID: *requestID, maxContext: *maxContext,
 	}}
-	switch flags.Arg(0) {
-	case "resume", "history", "ask", "steer":
-		if !*ephemeral && args[0] != "--" {
-			c.sub = flags.Arg(0)
-		}
-	}
-	// Work flags apply to a new durable run only: a prompt, or resume with
-	// a follow-up. Listing, inspection and history take none of them, and
-	// an earlier grant is never restored. A side question takes only a
-	// request ID: it never has tools or earlier context. Steering takes
-	// only a request ID: it runs nothing. Tool and limit flags also apply
-	// to an ephemeral run.
-	work := !*ephemeral && (c.sub == "" || c.sub == "resume" && flags.NArg() == 3)
+	c.sub = subcommand(flags.Arg(0), *ephemeral, args[0] == "--")
+	// Work flags apply to a new durable run only: a prompt, resume with a
+	// follow-up, or a handoff. Listing, inspection and history take none of
+	// them, and an earlier grant is never restored. The context view takes
+	// only the limit it reports against. A side question takes only a
+	// request ID: it never has tools or earlier context. Steering takes only
+	// a request ID: it runs nothing. Tool and limit flags also apply to an
+	// ephemeral run.
+	contextView := c.sub == "resume" && flags.NArg() == 3 && flags.Arg(1) == "--context"
+	work := !*ephemeral && (c.sub == "" || c.sub == "resume" && flags.NArg() == 3 && !contextView || c.sub == "handoff")
 	set := map[string]bool{}
 	flags.Visit(func(f *flag.Flag) { set[f.Name] = true })
 	c.work.limited = set["max-requests"] || set["max-calls"]
 	conflict := (*readOnly && *allowWrite) || (*native && (*readOnly || *allowWrite))
-	misused := misusedFlags(c, set, work)
+	misused := misusedFlags(c, set, work, contextView)
 	badValue := *timeout <= 0 || *maxContext < 1 || *maxContext > inference.MaxContextBytes || set["request-id"] && !validRequestID(*requestID) || !validBudget(c.budget)
 	if err != nil || conflict || misused || badValue || !validArguments(c.args, c.sub) {
 		return c, false, false
@@ -165,11 +183,31 @@ func validBudget(b inference.Budget) bool {
 }
 
 // misusedFlags rejects work flags on commands that cannot start the
-// required run. Steering runs nothing, so it also rejects a timeout.
-func misusedFlags(c command, set map[string]bool, work bool) bool {
+// required run; the context view takes only --max-context-bytes. Steering
+// runs nothing, so it also rejects a timeout.
+func misusedFlags(c command, set map[string]bool, work, contextView bool) bool {
 	rootOnly := c.work.access != inference.AccessNone || c.work.limited
-	durableOnly := set["retain-context"] || set["max-context-bytes"] || set["request-id"] && c.sub != "ask" && c.sub != "steer"
+	durableOnly := set["retain-context"] || set["max-context-bytes"] && !contextView || set["request-id"] && c.sub != "ask" && c.sub != "steer"
 	return !work && (rootOnly && c.sub != "" || durableOnly) || c.sub == "steer" && set["timeout"]
+}
+
+// subcommand returns the subcommand a first argument names, or "" for a
+// prompt: after "--", and with --ephemeral except for handoff, which is
+// named so that run can refuse it plainly.
+func subcommand(name string, ephemeral, prompt bool) string {
+	switch {
+	case prompt:
+		return ""
+	case name == "handoff":
+		return name
+	case ephemeral:
+		return ""
+	}
+	switch name {
+	case "resume", "history", "ask", "steer":
+		return name
+	}
+	return ""
 }
 
 func run(args []string, out, errOut io.Writer) int {
@@ -182,6 +220,8 @@ func run(args []string, out, errOut io.Writer) int {
 		return 2
 	case c.sub == "history":
 		return showWork(c.args[1:], out, errOut)
+	case c.sub == "resume" && len(c.args) == 3 && c.args[1] == "--context":
+		return contextView(c.args[2], c.work.maxContext, out, errOut)
 	case c.sub == "resume" && len(c.args) < 3:
 		var id string
 		if len(c.args) == 2 {
@@ -194,6 +234,11 @@ func run(args []string, out, errOut io.Writer) int {
 		c.work.sideOf, c.work.sideKind = c.args[1], history.SideQuestion
 	case c.sub == "steer":
 		return steer(c.args[1], c.args[2], c.work.requestID, errOut)
+	case c.sub == "handoff" && c.ephemeral:
+		_, _ = fmt.Fprintln(errOut, "callosum: a handoff starts a saved conversation from saved history, and --ephemeral saves nothing: drop --ephemeral; nothing was sent")
+		return 1
+	case c.sub == "handoff":
+		c.work.handoffOf = c.args[1]
 	}
 	access := c.work.access
 	prompt := c.args[len(c.args)-1]
@@ -222,13 +267,12 @@ func run(args []string, out, errOut io.Writer) int {
 			return 1
 		}
 		defer func() { _ = workspace.Close() }()
-		execute := ephemeralRun(access)
-		call := workspace.Call
+		tools := inference.Tools{Access: access, Call: workspace.Call, Guidance: projectGuidance(workspace, errOut)}
 		if wrapCall != nil {
-			call = wrapCall(call)
+			tools.Call = wrapCall(tools.Call)
 		}
 		invoke = func(ctx context.Context, cfg inference.Config, prompt string, observe inference.Observer) (inference.Result, error) {
-			return execute(ctx, cfg, prompt, observe, call)
+			return inference.RunEphemeral(ctx, cfg, prompt, observe, tools)
 		}
 	}
 	code := stream(ctx, prompt, c.budget, invoke, out, errOut)
@@ -273,15 +317,18 @@ func openWorkspace(a inference.Access) (*localtools.Workspace, error) {
 	return ws, nil
 }
 
-func ephemeralRun(a inference.Access) func(context.Context, inference.Config, string, inference.Observer, toolCall) (inference.Result, error) {
-	switch a {
-	case inference.AccessNative:
-		return inference.RunNative
-	case inference.AccessWrite:
-		return inference.RunWithWrites
-	case inference.AccessNone, inference.AccessReadOnly:
+// projectGuidance reads the project guidance of a workspace opened for a
+// tool grant and reports on diagnostics whether it was loaded, with its
+// size and digest, or why it was skipped. Its content is never shown,
+// logged or stored. It returns the content, or "" when skipped.
+func projectGuidance(ws *localtools.Workspace, diagnostics io.Writer) string {
+	g := ws.Guidance()
+	if !g.Loaded() {
+		_, _ = fmt.Fprintf(diagnostics, "project_guidance=skipped path=%s reason=%s\n", localtools.GuidanceFile, g.Skipped)
+		return ""
 	}
-	return inference.RunWithTools
+	_, _ = fmt.Fprintf(diagnostics, "project_guidance=loaded path=%s bytes=%d sha256=%s trust=untrusted\n", localtools.GuidanceFile, g.Size, g.SHA256)
+	return g.Text
 }
 
 type invocation func(context.Context, inference.Config, string, inference.Observer) (inference.Result, error)
@@ -395,7 +442,9 @@ func validArguments(args []string, sub string) bool {
 	var ok bool
 	switch sub {
 	case "resume":
-		ok = len(args) <= 3
+		ok = len(args) <= 3 && (len(args) < 2 || args[1] != "--context" || len(args) == 3)
+	case "handoff":
+		ok = len(args) == 3
 	case "history":
 		ok = len(args) == 2 && args[1] != "--path" || len(args) == 3 && args[1] == "--path"
 	case "ask", "steer":

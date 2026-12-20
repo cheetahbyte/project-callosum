@@ -40,7 +40,7 @@ Use a controlled Soma endpoint, scripted replies, a disposable workspace and a t
 ## Non-goals
 
 - Resuming or replaying an interrupted execution, retrying unconfirmed calls, or automatically continuing without a new prompt.
-- Compaction, checkpoints, collapse or recall ([0011](0011-context-management.md)).
+- Compaction, checkpoints, collapse or recall ([0011](0011-context-management.md)). An explicit handoff to a new conversation is [0025](0025-context-headroom-and-handoff.md).
 - Branching from earlier points, choosing which conversation to continue from a list, multi-client continuation, and switching models within a conversation.
 - Retention or deletion policy, and reading Axon or other prior session formats.
 

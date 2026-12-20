@@ -134,13 +134,14 @@ VALUES (?, ?, 3, ?, 'call_1', 'write', 'allowed', ?, 2, 3, 'ok', 'confirmed')`, 
 VALUES (?, ?, 5, ?, 'call_2', 'edit', 'allowed', ?, 4)`, []any{unsettled, run, req, grant}},
 	)
 	closeStore(t, old)
-	before := dumpTables(t, dir, "conversations", "runs", "messages", "grants", "workspace_changes")
+	dump := columnDump(t, dir, "conversations", "runs", "messages", "grants", "workspace_changes")
+	before := dump()
 
 	s := open(t, dir)
 	if v := rawVersion(t, dir); v != len(migrations) {
 		t.Fatalf("version = %d, want %d", v, len(migrations))
 	}
-	if after := dumpTables(t, dir, "conversations", "runs", "messages", "grants", "workspace_changes"); after != before {
+	if after := dump(); after != before {
 		t.Fatalf("migration changed data:\nbefore %s\nafter  %s", before, after)
 	}
 	rec := inspect(t, s, run)

@@ -1,6 +1,6 @@
 // Package localtools exposes one local Workspace directory to a model through
-// Tools. Open offers read-only inspection ("list" and "read"); OpenWritable
-// also offers "write" and "edit".
+// Tools. Open offers read-only inspection ("list", "read", "find" and
+// "grep"); OpenWritable also offers "write" and "edit".
 //
 //	ws, err := localtools.Open(dir)
 //	defer ws.Close()
@@ -15,6 +15,20 @@
 //	      type is "file", "dir", "symlink" or "other"; size only for files.
 //	read(path, offset?): {"path","offset","size","content","next_offset"?,"revision"?}
 //	      content is UTF-8 text that never ends inside a character.
+//	find(pattern, path?, offset?): {"path","pattern","offset","matches":[{"path","type"}],"next_offset"?,"incomplete"?}
+//	grep(pattern, path?, glob?, offset?): {"path","pattern","offset","matches":[{"path","line","text"}],
+//	      "files_scanned","files_skipped"?,"next_offset"?,"incomplete"?}
+//
+// find and grep search in-process from path (default "."), in lexical order,
+// through the same root as read. They report symlinks without following
+// them, do not descend into ignoredDirs below the start, and page matches by
+// offset (SearchPageMatches at most). A find pattern with *, ? or [ is a
+// glob over the base name, or the whole path if it contains a slash; other
+// patterns match a case-insensitive substring of the path. grep's pattern is
+// RE2 (linear time); glob filters files like a find pattern. It ignores
+// files with NUL bytes, skips and counts files over MaxGrepFileBytes, and
+// returns line excerpts of at most SearchLineBytes. Each call stops after a
+// deadline or an entry or byte budget and then names it in incomplete.
 //
 // A writable Workspace adds revision to reads of files up to MaxFileBytes,
 // and offers:
@@ -190,6 +204,10 @@ func (w *Workspace) Call(ctx context.Context, name string, args json.RawMessage)
 		run = w.list
 	case name == "read":
 		run = w.read
+	case name == "find":
+		run = w.find
+	case name == "grep":
+		run = w.grep
 	case name == "write" && w.key != nil:
 		run = w.write
 	case name == "edit" && w.key != nil:
@@ -197,11 +215,11 @@ func (w *Workspace) Call(ctx context.Context, name string, args json.RawMessage)
 	case name == "shell" && w.stop != nil:
 		run = w.shell
 	case w.stop != nil:
-		return "", errors.New("unknown tool: available tools are list, read, write, edit and shell")
+		return "", errors.New("unknown tool: available tools are list, read, find, grep, write, edit and shell")
 	case w.key != nil:
-		return "", errors.New("unknown tool: available tools are list, read, write and edit")
+		return "", errors.New("unknown tool: available tools are list, read, find, grep, write and edit")
 	default:
-		return "", errors.New("unknown tool: available tools are list and read")
+		return "", errors.New("unknown tool: available tools are list, read, find and grep")
 	}
 	if err := ctx.Err(); err != nil {
 		return "", fmt.Errorf("%s: %w", name, errCancelled)
@@ -388,14 +406,8 @@ func (w *Workspace) list(_ context.Context, raw json.RawMessage) (any, error) {
 
 	res := listResult{Path: path, Offset: offset, Total: total, Entries: make([]listEntry, 0, len(page))}
 	for _, e := range page {
-		le := listEntry{Name: e.Name(), Type: "other"}
-		switch t := e.Type(); {
-		case t.IsDir():
-			le.Type = "dir"
-		case t&fs.ModeSymlink != 0:
-			le.Type = "symlink"
-		case t.IsRegular():
-			le.Type = "file"
+		le := listEntry{Name: e.Name(), Type: entryType(e.Type())}
+		if le.Type == "file" {
 			if info, err := e.Info(); err == nil {
 				size := info.Size()
 				le.Size = &size
@@ -407,6 +419,19 @@ func (w *Workspace) list(_ context.Context, raw json.RawMessage) (any, error) {
 		res.NextOffset = &next
 	}
 	return res, nil
+}
+
+// entryType names the kind of a directory entry without following it.
+func entryType(t fs.FileMode) string {
+	switch {
+	case t.IsDir():
+		return "dir"
+	case t&fs.ModeSymlink != 0:
+		return "symlink"
+	case t.IsRegular():
+		return "file"
+	}
+	return "other"
 }
 
 type readResult struct {

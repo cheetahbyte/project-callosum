@@ -17,9 +17,9 @@ type Access string
 // Access modes.
 const (
 	AccessNone     Access = "none"         // no tools are offered
-	AccessReadOnly Access = "read_only"    // list and read
-	AccessWrite    Access = "allow_write"  // list, read, write and edit
-	AccessNative   Access = "allow_native" // list, read, write, edit and shell
+	AccessReadOnly Access = "read_only"    // list, read, find and grep
+	AccessWrite    Access = "allow_write"  // also write and edit
+	AccessNative   Access = "allow_native" // also shell
 )
 
 // Decision is the authority decision for one tool call.
@@ -155,7 +155,7 @@ type Durable struct {
 	// Recorder is required.
 	Recorder Recorder
 	// Snapshot, when set, is sent before prompt in the same user message:
-	// the context of a contextual follow-up.
+	// the context of a contextual follow-up, or a handoff record.
 	Snapshot string
 	// Inbox, when set, supplies the user's steering of this run and the
 	// results of its delegated children.
@@ -163,6 +163,13 @@ type Durable struct {
 	// Delegation, when set with CanDelegate, offers delegate and
 	// delegation_result. nil: no delegation tools, and the run never idles.
 	Delegation *Delegation
+	// Guidance, when set, is the exact content of the workspace's project
+	// guidance file. Every request sends it in its system prompt, labeled as
+	// untrusted advice that grants nothing, and it counts toward the context
+	// limit. It is never part of the messages, so a later run of the
+	// conversation, or a delegated child, sends only its own. It requires a
+	// tool grant: with AccessNone it is an *InputError ("guidance").
+	Guidance string
 }
 
 // Steer is one steering message of the user.
@@ -470,7 +477,12 @@ func RunDurable(ctx context.Context, cfg Config, prompt string, obs Observer, d 
 	if d.Recorder == nil {
 		return Result{}, &InputError{Field: "run", Message: "no work history recorder is configured"}
 	}
-	in := runInput{runID: d.RunID, msgs: msgs, size: size, limit: limit, rec: d.Recorder, inbox: d.Inbox}
+	tools, err := toolsFor(d.Access, d.Guidance)
+	if err != nil {
+		return Result{}, err
+	}
+	system := guidanceSystem(d.Guidance)
+	in := runInput{runID: d.RunID, msgs: msgs, system: system, size: size + len(system), limit: limit, rec: d.Recorder, inbox: d.Inbox}
 	if del := d.Delegation; del != nil && del.CanDelegate {
 		if del.Delegate == nil || del.Result == nil || del.Idle == nil {
 			return Result{}, &InputError{Field: "tools", Message: "the delegation handlers are incomplete"}
@@ -480,20 +492,8 @@ func RunDurable(ctx context.Context, cfg Config, prompt string, obs Observer, d 
 		}
 		in.del = del
 	}
-	var tools toolset
-	switch d.Access {
-	case AccessNone:
-		if in.del == nil {
-			return runText(ctx, cfg, in, obs)
-		}
-	case AccessReadOnly:
-		tools = readTools
-	case AccessWrite:
-		tools = writeTools
-	case AccessNative:
-		tools = nativeTools
-	default:
-		return Result{}, &InputError{Field: "tools", Message: "the tool access mode is unknown"}
+	if d.Access == AccessNone && in.del == nil {
+		return runText(ctx, cfg, in, obs)
 	}
 	if d.Call == nil && d.Access != AccessNone {
 		return Result{}, &InputError{Field: "tools", Message: "no tool handler is configured"}
@@ -508,11 +508,13 @@ func RunDurable(ctx context.Context, cfg Config, prompt string, obs Observer, d 
 type runInput struct {
 	runID string
 	msgs  []soma.Message
-	size  int         // the context size checked against limit
-	limit int         // the context limit; 0 for runs without one
-	rec   Recorder    // nil for runs without work history
-	inbox Inbox       // nil for runs without steering or children
-	del   *Delegation // set only when the run can delegate
+	// system is the system prompt of every request: labeled guidance, or "".
+	system string
+	size   int         // the context size checked against limit, system included
+	limit  int         // the context limit; 0 for runs without one
+	rec    Recorder    // nil for runs without work history
+	inbox  Inbox       // nil for runs without steering or children
+	del    *Delegation // set only when the run can delegate
 }
 
 // overLimit ends a run whose context exceeds its limit before any request.

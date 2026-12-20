@@ -186,7 +186,8 @@ type RunRecord struct {
 	FollowsRunID   string
 	SideOf         string // the run a side run was started during, or ""
 	SideKind       string // SideQuestion or SideFollowUp for a side run, else ""
-	SnapshotBytes  int    // the size of a follow-up's snapshot; 0 for other runs
+	SnapshotBytes  int    // the size of a follow-up's snapshot or a handoff record; 0 for other runs
+	HandoffOf      string // the conversation the run's conversation was handed off from, or ""
 	CancelAccepted bool
 	// Live reports that the owning process holds the conversation lock of
 	// this unfinished, undecided run.
@@ -563,7 +564,7 @@ func (s *Store) Inspect(ctx context.Context, runID string) (RunRecord, error) {
 		State: r.State, Outcome: r.Outcome.String, StartedAt: time.Unix(0, r.StartedAt), FinishedAt: timeOf(r.FinishedAt),
 		Format: int(r.Format), Retained: r.RetainContext == 1, ClientRequest: r.ClientRequestID.String,
 		FollowsRunID: r.FollowsRunID.String, SideOf: r.SideOfRunID.String, SideKind: r.SideKind.String,
-		CancelAccepted: r.CancelAcceptedAt.Valid,
+		CancelAccepted: r.CancelAcceptedAt.Valid, HandoffOf: r.HandoffOf.String,
 	}
 	sizes, err := s.q.SnapshotSize(ctx, id)
 	if err != nil {

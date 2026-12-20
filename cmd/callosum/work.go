@@ -78,11 +78,11 @@ func runLines(ctx context.Context, store *history.Store, id string) ([]string, e
 	}
 	lines := []string{
 		fmt.Sprintf("run %s conversation=%s instruction=%s#%d state=%s initiator=%s agent=%s instance=%s computer=%s workspace=%q provider=%s upstream=%q model=%q started=%s"+
-			" live=%t follows=%s retained=%t request_id=%q cancel_accepted=%t format=%d side_of=%s side_kind=%s snapshot_bytes=%s",
+			" live=%t follows=%s retained=%t request_id=%q cancel_accepted=%t format=%d side_of=%s side_kind=%s snapshot_bytes=%s handoff_of=%s",
 			rec.RunID, rec.ConversationID, rec.ConversationID, rec.InstructionSeq, state, rec.Initiator, rec.AgentID, rec.InstanceID,
 			rec.Computer, rec.Workspace, rec.Provider, rec.Upstream, rec.Model, rec.StartedAt.Format(time.RFC3339),
 			rec.Live, orElse(rec.FollowsRunID, "none"), rec.Retained, rec.ClientRequest, rec.CancelAccepted, rec.Format, orElse(rec.SideOf, "none"),
-			orElse(rec.SideKind, "none"), snapshotBytes(rec.SnapshotBytes)) + delegated,
+			orElse(rec.SideKind, "none"), snapshotBytes(rec.SnapshotBytes), orElse(rec.HandoffOf, "none")) + delegated,
 		grant,
 	}
 	for _, e := range rec.Entries {

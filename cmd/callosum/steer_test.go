@@ -456,8 +456,8 @@ func TestSteeringKeepsAuthority(t *testing.T) {
 		t.Errorf("out.txt exists: %v", err)
 	}
 	for _, req := range p.requests() {
-		// Delegation adds no file authority: a child gets at most list and read.
-		if names := toolNames(req); !slices.Equal(names, []string{"list", "read", "delegate", "delegation_result"}) {
+		// Delegation adds no file authority: a child gets at most read-only tools.
+		if names := toolNames(req); !slices.Equal(names, []string{"list", "read", "find", "grep", "delegate", "delegation_result"}) {
 			t.Errorf("offered tools %v", names)
 		}
 	}

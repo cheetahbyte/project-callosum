@@ -612,7 +612,9 @@ func TestContinuationRefusals(t *testing.T) {
 		want string
 	}{
 		{"context over the cap", env, []string{"--max-context-bytes", "50", "resume", conv, "next"},
-			"over the context limit of 50 bytes; start a new conversation, or raise --max-context-bytes (at most 262144); nothing was sent"},
+			"over the context limit of 50 bytes; start a new conversation, or raise --max-context-bytes (at most 262144); " +
+				"see what each turn takes with: callosum resume --context " + conv + "; or carry its prompts, tool record and latest answer " +
+				"into a new conversation with: callosum handoff " + conv + ` "prompt"; nothing was sent`},
 		{"other model", append(env, "SOMA_MODEL=other-model"), []string{"resume", conv, "next"}, "different endpoint, upstream or model"},
 		{"unknown conversation", env, []string{"resume", "abcdef12", "next"}, "no conversation with that ID"},
 	} {
@@ -700,7 +702,7 @@ func TestResumeGrantIsCurrentOnly(t *testing.T) {
 			offered[i] = append(offered[i], tool.Name)
 		}
 	}
-	if !slices.Contains(offered[0], "write") || len(offered[1]) != 0 || !slices.Equal(offered[2], []string{"list", "read", "delegate", "delegation_result"}) {
+	if !slices.Contains(offered[0], "write") || len(offered[1]) != 0 || !slices.Equal(offered[2], []string{"list", "read", "find", "grep", "delegate", "delegation_result"}) {
 		t.Errorf("tools offered per run: %q", offered)
 	}
 }

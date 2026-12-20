@@ -102,7 +102,7 @@ func TestShellRunsCommandInWorkspace(t *testing.T) {
 
 	// The other tools remain available.
 	mustMutate(t, ws, "write", map[string]any{"path": "new.txt", "content": "x"})
-	wantErr(t, ws, "nope", `{}`, "list, read, write, edit and shell")
+	wantErr(t, ws, "nope", `{}`, "list, read, find, grep, write, edit and shell")
 }
 
 func TestShellEnvironmentIsMinimal(t *testing.T) {

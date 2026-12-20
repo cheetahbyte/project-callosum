@@ -33,11 +33,27 @@ Replace `"$id"` with the conversation ID, or set `id` to that value. To send a f
 
 Continuing starts a new run with every earlier turn as context. Non-completed turns carry a Callosum ending note. A fresh tool flag can grant access for the new run only, for example `./callosum --read-only resume "$id" 'follow-up prompt'`. Earlier grants are never restored. Listing and inspection reject tool flags.
 
-Durable work flags apply to a new prompt or a follow-up:
+Durable work flags apply to a new prompt, a follow-up or a handoff (below):
 
 - `--retain-context` saves the run's replies, tool arguments and results in the transcript so a later continuation can send them again. Without it, earlier calls are represented by a safe summary. Operational history never stores those payloads.
 - `--request-id ID` deduplicates a resend of the same target and prompt. The CLI reports the original run without sending anything; it exits 0 if that run completed, 1 otherwise. A different target or prompt with the same ID is rejected. The default ID is random.
-- `--max-context-bytes N` caps rebuilt context, including the new prompt (1–262144 bytes, default 262144). Oversize input is refused before a run is accepted or a request is sent.
+- `--max-context-bytes N` caps rebuilt context, including the new prompt and any labeled project guidance (1–262144 bytes, default 262144). Oversize input is refused before a run is accepted or a request is sent. Nothing is ever cut, compacted or summarized to fit.
+
+To see how close a conversation is to that cap, without contacting Soma or providing credentials:
+
+```sh
+./callosum resume --context "$id"
+```
+
+It prints `context_bytes=` (what a continuation sends for the earlier turns), `limit=` (`--max-context-bytes` if given) and `headroom=` (the largest prompt that still fits without project guidance), then one line per turn with its outcome, bytes, `mode=retained` or `mode=summary`, and its number of calls with an unknown effect. It shows no prompt, answer or payload text.
+
+When a conversation no longer fits, or you want to start afresh from where it ended, hand it off to a new conversation:
+
+```sh
+./callosum handoff "$id" 'next prompt'
+```
+
+The new conversation's first request is a handoff record of `"$id"`, then the prompt. The record quotes every earlier prompt and delivered steering message, lists each turn's safe tool record (tool, state, changed path or exit code, and the unknown-effect warning) and quotes the latest answer. It omits other answers, tool arguments, tool results and file contents, even for runs saved with `--retain-context`, and says so. It is stored with the new run, so continuing the new conversation sends the same record again. Callosum checks the record, prompt and any labeled project guidance against `--max-context-bytes` and refuses, with the size of each part, rather than cut anything. The earlier conversation is left as it was and can still be continued. A handoff is refused while that conversation is working or runs it delegated have not settled. It takes the durable work flags, and the new run has only the tool flag given on that command line. stderr shows `handoff_of=`, and `history RUN_ID` shows `handoff_of=` for the new conversation's runs.
 
 Prompts and answers are stored locally as plaintext in a SQLite database until explicitly removed, under the absolute directory `CALLOSUM_HOME` (default `~/.callosum`). Avoid saving sensitive prompts or replies. Use `--ephemeral` to skip local history; it rejects the three flags above. Soma and the upstream provider may still retain data.
 
@@ -90,11 +106,13 @@ To explicitly grant write access for this session, use `--allow-write` instead o
 ./callosum --ephemeral --allow-write 'Fix the typo in README.md'
 ```
 
-Both modes can list and read files only within the current working directory. Of these two modes, only `--allow-write` can create or edit files, and neither can run shell commands. **File changes persist even with `--ephemeral`.** Avoid either mode in sensitive folders: file names and contents may be sent to Soma and the configured model provider.
+Both modes can list, read and search files only within the current working directory. `find` matches file names and `grep` matches lines of text files with RE2 regular expressions; both run in-process, follow no symlinks, skip `.git`, `node_modules` and similar directories, and stop after 10 seconds, 50,000 entries or 64 MiB read, saying so in the result. Of these two modes, only `--allow-write` can create or edit files, and neither can run shell commands. **File changes persist even with `--ephemeral`.** Avoid either mode in sensitive folders: file names and contents may be sent to Soma and the configured model provider.
+
+In these tool modes (including `--allow-native`), Callosum also sends `AGENTS.md` from the current directory, if present, to the model with every request as untrusted project guidance. It never reads parent directories, symlinks that leave the workspace, or anything but a regular UTF-8 text file of at most 32,768 bytes. The guidance is labeled as advice that cannot grant tools, access or permissions, so it cannot change what the run may do. Each tool run prints `project_guidance=loaded path=AGENTS.md bytes=N sha256=...` or `project_guidance=skipped path=AGENTS.md reason=...` (`absent`, `empty`, `too_large`, `not_text`, `not_regular`, `outside` or `unreadable`) on stderr, never the text itself. Each run reads the file again; the guidance is not saved in local history, and a continuation sends only the current version, once. It counts toward `--max-context-bytes`. Prompts without a tool flag, side questions and follow-ups never read it.
 
 Writes currently support macOS and Linux, existing parent directories and UTF-8 text up to 1 MiB. Edits require a matching revision from this run. Avoid concurrent external edits: the final revision check is not a lock on other editors. Replacing a file preserves permission bits but can change ownership and does not preserve extended attributes or hard-link relationships.
 
-On macOS and Linux, `--allow-native` grants list, read, write, and edit tools plus unrestricted shell execution as your OS user for one run. It cannot be combined with `--read-only` or `--allow-write`.
+On macOS and Linux, `--allow-native` grants list, read, find, grep, write, and edit tools plus unrestricted shell execution as your OS user for one run. It cannot be combined with `--read-only` or `--allow-write`.
 
 ```sh
 ./callosum --ephemeral --allow-native 'Run the project tests and summarize the results'
