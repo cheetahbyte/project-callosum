@@ -46,6 +46,10 @@ type Call struct {
 	Outcome, Effect, Path, ShellStatus string
 	ExitCode                           *int
 	Result                             *Result // retained runs only, when settled and paired
+	// MaskedBy is the model request that first sent this call's result
+	// masked, or blank. A masked result is sent masked from then on; Result
+	// still holds the unchanged original.
+	MaskedBy string
 }
 
 // Recovery is the recorded decision for a run that ended without a terminal
@@ -229,12 +233,14 @@ type facts struct {
 	calls     map[string][]sqldb.ReplyCall // in position order
 	replies   map[string]sqldb.ContextReply
 	results   map[string]sqldb.ContextResult
+	masks     map[string]string // masking request by operation
 }
 
 func readFacts(ctx context.Context, q *sqldb.Queries, runID string, retained bool) (*facts, error) {
 	f := &facts{
 		byRequest: map[string][]sqldb.Operation{}, ops: map[string]sqldb.Operation{}, paths: map[string]string{},
 		calls: map[string][]sqldb.ReplyCall{}, replies: map[string]sqldb.ContextReply{}, results: map[string]sqldb.ContextResult{},
+		masks: map[string]string{},
 	}
 	var err error
 	if f.requests, err = q.ListRequests(ctx, runID); err != nil {
@@ -262,6 +268,13 @@ func readFacts(ctx context.Context, q *sqldb.Queries, runID string, retained boo
 	for _, c := range calls {
 		f.calls[c.RequestID] = append(f.calls[c.RequestID], c)
 	}
+	masks, err := q.ListContextMasks(ctx, runID)
+	if err != nil {
+		return nil, err
+	}
+	for _, m := range masks {
+		f.masks[m.OperationID] = m.RequestID
+	}
 	if !retained {
 		return f, nil
 	}
@@ -287,6 +300,7 @@ func (f *facts) fill(c *Call, o sqldb.Operation) {
 	rec := operationRecord(o, false)
 	c.OperationID, c.Outcome, c.Effect, c.ShellStatus, c.ExitCode = o.ID, rec.Outcome, rec.Effect, rec.ShellStatus, rec.ExitCode
 	c.Path = f.paths[o.ID]
+	c.MaskedBy = f.masks[o.ID]
 	switch {
 	case o.Decision != "allowed":
 		c.State = CallRefused
