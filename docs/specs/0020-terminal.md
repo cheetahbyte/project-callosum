@@ -49,7 +49,7 @@ Tests use the real `callosum` binary built per package, a loopback Soma provider
 - **Multi-turn:** `internal/terminal/cli_test.go` (`TestTurnsShareConversation`); `TestPipedSession`.
 - **Streaming:** `TestTextArrivesBeforeNextChunk`; a character split across reads stays whole in `TestUnknownOutputIsShownAndCharactersStayWhole`.
 - **Progress:** tool line in `internal/terminal/session_test.go` (`TestToolOperationLeavesOneLine`); summaries in `TestScriptedSessionInput` and `TestPipedSession`; status erased before text, dimming and `NO_COLOR` in `TestCtrlCInterruptsRunAndConversationContinues` and `TestCtrlCAtIdlePromptDoesNotExit`; no control sequences when piped in `TestPipedSession`.
-- **Interrupt:** Ctrl-C byte on the pseudo-terminal in `TestCtrlCInterruptsRunAndConversationContinues`; `TestCancelKeepsConversation`; kill after the grace period in `TestStubbornCommandIsKilled`; idle Ctrl-C in `TestCtrlCAtIdlePromptDoesNotExit`.
+- **Interrupt:** Ctrl-C byte on the pseudo-terminal in `TestCtrlCInterruptsRunAndConversationContinues`; `TestCancelKeepsConversation`; kill after the grace period in `TestStubbornCommandIsKilled`, without leaving its native shell running in `TestKilledCommandLeavesNoShellRunning`; idle Ctrl-C in `TestCtrlCAtIdlePromptDoesNotExit`.
 - **Failure:** `TestProviderFailureKeepsPartialText`; `TestFailedRunKeepsPartialTextAndQuitExitsZero`.
 - **Resume:** `/resume`, `/resume ID`, `/history RUN_ID` in `TestResumeInTerminal`; `/new` in `TestScriptedSessionInput`.
 - **Input:** continuation, blank lines and unknown commands in `TestScriptedSessionInput`; prompts named like a subcommand or starting with `-` in `TestPromptsThatLookLikeArguments`; draft retention in `TestDraftTypedDuringRunSurvivesCompletion`; contextual questions without tools and explicit steering in `TestTerminalFollowUpAndSteering`; a finished target refused without dispatch in `TestLateFollowUpIsUnsendable`; restored settings after Ctrl-D and SIGTERM in `TestCtrlCInterruptsRunAndConversationContinues` and `TestTerminationDuringRunRestoresTerminal`.
@@ -58,6 +58,7 @@ Tests use the real `callosum` binary built per package, a loopback Soma provider
 Divergences and limits found while implementing:
 
 - The command parses a first prompt of exactly `resume`, `history`, `ask`, `steer` or `handoff` as a subcommand when a tool or limit flag precedes `--` (`parse` checks only whether `--` is the first argument). The terminal refuses that prompt with an error and sends nothing; without such a flag, or as a follow-up, it is sent normally. Fixing `parse` in `cmd/callosum` removes the restriction.
+- A killed command cannot stop its native shell itself, because the shell runs in its own process group. That group's leader is a guard that kills the group once the command's end of a pipe closes. Descendants that leave the group may survive.
 - SIGTERM and SIGHUP stop the current run and exit with status 128 plus the signal number.
 - Without a terminal on stdin no prompt is printed; the banner, notices and summaries still go to stderr.
 - In the terminal editor, the open answer, progress and input occupy separate redrawable rows.
