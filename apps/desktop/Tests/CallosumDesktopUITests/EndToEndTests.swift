@@ -9,6 +9,8 @@ import Testing
 private struct Prepared: Decodable {
     let callosum, review, git, project, checkout, conversation, prompt, answer: String
     let followUp, followUpAnswer, mainOnlyPath: String
+    /// The first message of a conversation started in the main checkout.
+    let start, startAnswer, startedPath: String
     let changedPath: String
     /// Review paths and their porcelain status expected in the worktree.
     let reviewFiles: [String: String]
@@ -129,5 +131,40 @@ struct EndToEndTests {
         #expect(follow.workspace == p.checkout)
         #expect(follow.outcome == "completed")
         #expect(follow.followsRunID == firstRun)
+
+        // A new conversation started in the empty main checkout runs there only
+        // and opens once it is saved.
+        await model.selectCheckout(main).value
+        #expect(model.conversations == .loaded([]))
+        await model.newConversation().value
+        model.draft = p.start
+        model.requestFollowUp()
+        let startConfirmation = try #require(model.confirmation)
+        #expect(startConfirmation.conversationID == nil)
+        #expect(startConfirmation.checkout == p.project)
+        let starting = try #require(model.confirmFollowUp())
+        #expect(model.confirmFollowUp() == nil, "a second confirm starts nothing")
+        await starting.value
+        let started = try #require(model.followUp)
+        #expect(started.exitStatus == 0, "start messages: \(started.messages)")
+        #expect(started.answer == p.startAnswer)
+        let newConversation = try #require(started.conversationID)
+        let startRun = try #require(started.runID)
+        #expect(newConversation != p.conversation)
+        #expect(model.detail == .conversation(newConversation))
+        #expect(model.conversations.value?.map(\.id) == [newConversation])
+        #expect(await eventually { model.turns.value?.count == 1 })
+        #expect(model.turns.value?.map(\.prompt) == [p.start])
+        #expect(model.turns.value?.map(\.answer) == [p.startAnswer])
+        #expect(model.turns.value?.map(\.runID) == [startRun])
+        #expect(model.knownRuns[p.project] == [startRun])
+        await model.openRun(startRun).value
+        #expect(model.run.value?.workspace == p.project)
+        #expect(model.run.value?.followsRunID == "")
+        #expect(model.run.value?.changes.map(\.path) == [p.startedPath])
+
+        // The worktree still has only its own conversation.
+        await model.selectCheckout(worktree).value
+        #expect(model.conversations.value?.map(\.id) == [p.conversation])
     }
 }

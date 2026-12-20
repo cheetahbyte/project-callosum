@@ -264,6 +264,14 @@ public final class AppModel {
         return selectDetail(.conversation(id))
     }
 
+    /// Opens the composer for a new conversation in the selected checkout.
+    @discardableResult
+    public func newConversation() -> Task<Void, Never> {
+        guard selectedCheckout != nil else { return Task {} }
+        tab = .conversations
+        return selectDetail(.newConversation)
+    }
+
     /// The selected changed file, from the loaded review.
     public var selectedFile: ReviewFile? {
         guard case .file(let path) = detail, case .loaded(.ready(let snapshot)) = review else { return nil }
@@ -292,6 +300,8 @@ public final class AppModel {
                 self?.fileRuns = result
                 for entry in result.value?.reversed() ?? [] { self?.addRun(entry.runID, checkout: checkout.path) }
             }
+        case .newConversation:
+            return Task {}
         }
         detailTask = task
         return task
@@ -320,16 +330,27 @@ public final class AppModel {
 
     // MARK: Follow-up
 
-    /// Whether the composer can ask to send its text.
+    /// The conversation the composer continues; nil for a new one. Not
+    /// meaningful unless `composerTarget` is set.
+    private var composerTarget: String?? {
+        switch detail {
+        case .conversation(let id): id
+        case .newConversation: .some(nil)
+        default: nil
+        }
+    }
+
+    /// Whether the composer can ask to send its text: a follow-up in a
+    /// conversation, or the first message of a new one.
     public var canRequestFollowUp: Bool {
-        guard case .conversation = detail, selectedCheckout != nil, callosum != nil else { return false }
+        guard composerTarget != nil, selectedCheckout != nil, callosum != nil else { return false }
         return !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && followUp?.isRunning != true
     }
 
     /// Opens the confirmation for the draft. Launches nothing.
     public func requestFollowUp() {
-        guard canRequestFollowUp, case .conversation(let id) = detail, let checkout = selectedCheckout else { return }
-        confirmation = FollowUpConfirmation(conversationID: id, checkout: checkout.path, text: draft)
+        guard canRequestFollowUp, let target = composerTarget, let checkout = selectedCheckout else { return }
+        confirmation = FollowUpConfirmation(conversationID: target, checkout: checkout.path, text: draft)
     }
 
     public func cancelFollowUp() {
@@ -343,11 +364,16 @@ public final class AppModel {
         guard let request = confirmation, let tool = callosum, followUp?.isRunning != true else { return nil }
         confirmation = nil
         draft = ""
-        var session = FollowUpSession(conversationID: request.conversationID, checkout: request.checkout, text: request.text)
-        let checkout = URL(fileURLWithPath: request.checkout, isDirectory: true)
+        var session = FollowUpSession(conversationID: request.conversationID, isStart: request.conversationID == nil,
+                                      checkout: request.checkout, text: request.text)
+        let command = Callosum(executable: tool, checkout: URL(fileURLWithPath: request.checkout, isDirectory: true))
         let started: FollowUp
         do {
-            started = try Callosum(executable: tool, checkout: checkout).followUp(request.conversationID, text: request.text)
+            if let id = request.conversationID {
+                started = try command.followUp(id, text: request.text)
+            } else {
+                started = try command.start(text: request.text)
+            }
         } catch {
             session.launchError = error.localizedDescription
             followUp = session
@@ -380,6 +406,9 @@ public final class AppModel {
         case .progress(let progress):
             followUp?.lines.append(.progress(progress))
             if followUp?.runID == nil, let run = progress.runID { followUp?.runID = run }
+            if progress.kind == .accepted, followUp?.isStart == true, followUp?.conversationID == nil {
+                followUp?.conversationID = progress.fields["conversation"]
+            }
             if progress.kind == .state, let state = progress.fields["state"] { followUp?.state = state }
         case .stderr(let line):
             followUp?.lines.append(.verbatim(line))
@@ -394,15 +423,31 @@ public final class AppModel {
         if let run = session.runID { addRun(run, checkout: request.checkout) }
         guard selectedCheckout?.path == request.checkout else { return }
         let list = reloadConversations()
-        if detail == .conversation(request.conversationID) {
-            if session.runID == nil, session.exitStatus != 0, draft.isEmpty {
-                // Refused before a run was accepted, so nothing was recorded:
-                // give the text back.
-                draft = request.text
-            }
+        let composer: Detail = request.conversationID.map(Detail.conversation) ?? .newConversation
+        guard detail == composer else {
+            await list.value
+            return
+        }
+        if session.runID == nil, session.exitStatus != 0, draft.isEmpty {
+            // Refused before a run was accepted, so nothing was recorded:
+            // give the text back.
+            draft = request.text
+        }
+        if request.conversationID != nil {
             await reloadDetail().value
+            await list.value
+            return
         }
         await list.value
+        // Open the new conversation once the command lists it as saved, in
+        // the same checkout, if the user is still on the composer.
+        guard let id = session.conversationID, conversations.value?.contains(where: { $0.id == id }) == true,
+              selectedCheckout?.path == request.checkout, detail == .newConversation else { return }
+        let typed = draft
+        let load = selectDetail(.conversation(id))
+        // Text typed during the run becomes the follow-up draft.
+        draft = typed
+        await load.value
     }
 }
 

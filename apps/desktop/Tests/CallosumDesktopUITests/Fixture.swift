@@ -42,16 +42,28 @@ struct Fixture {
         return url
     }
 
-    /// Serves saved work via `read`; a successful follow-up adds another turn and conversation.
-    func callosum(followUp: String) throws -> URL {
+    /// Serves saved work via `read`; a successful follow-up adds another turn
+    /// and conversation. With `empty`, the checkout has no conversations until
+    /// a start creates `$root/started`, which lists conv-new.
+    func callosum(followUp: String, start: String = "exit 2", empty: Bool = false) throws -> URL {
         try script("callosum", #"""
             root='\#(root.path)'
             if [ "$1" = read ] && [ "$2" = conversations ] && [ $# -eq 2 ]; then
+              if [ -f "$root/started" ] && [ "$(pwd -P)" = "$(cat "$root/started")" ]; then
+                printf '%s\n' '{"version":1,"conversations":[{"id":"conv-new","state":"completed","updated":"2026-12-20T13:00:00Z"}]}'
+                exit 0
+              fi
+              if \#(empty ? "true" : "false"); then
+                printf '%s\n' '{"version":1,"conversations":[]}'
+                exit 0
+              fi
               printf '%s' '{"version":1,"conversations":[{"id":"conv-a","state":"completed","updated":"2026-12-20T12:00:00Z"}'
               if [ -f "$root/sent" ]; then
                 printf '%s' ',{"id":"conv-b","state":"completed","updated":"2026-12-20T11:00:00Z"}'
               fi
               printf ']}\n'
+            elif [ "$1" = read ] && [ "$2" = conversation ] && [ "$3" = conv-new ] && [ $# -eq 3 ]; then
+              printf '%s\n' '{"version":1,"id":"conv-new","turns":[{"run_id":"run-n","prompt":"started","steering":[],"outcome":"completed","answer":"Hi"}]}'
             elif [ "$1" = read ] && [ "$2" = conversation ] && [ "$3" = conv-a ] && [ $# -eq 3 ]; then
               printf '%s' '{"version":1,"id":"conv-a","turns":[{"run_id":"run-7","prompt":"first","steering":[],"outcome":"completed","answer":"one"}'
               if [ -f "$root/sent" ]; then
@@ -79,6 +91,11 @@ struct Fixture {
               cp "$root/callosum.log.argv" "$root/followup.log.argv"
               pwd -P > "$root/followup.log.cwd"
               \#(followUp)
+            elif [ "$1" = -- ] && [ $# -eq 2 ]; then
+              cp "$root/callosum.log.argv" "$root/start.log.argv"
+              pwd -P > "$root/start.log.cwd"
+              echo x >> "$root/start.count"
+              \#(start)
             else
               echo 'unexpected callosum invocation' >&2
               exit 2

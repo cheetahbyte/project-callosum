@@ -51,10 +51,19 @@ private struct ConversationsList: View {
             case .failed(let message):
                 FailureView(title: "Could Not List Conversations", message: message) { model.reloadConversations() }
             case .loaded(let list) where list.isEmpty:
-                ContentUnavailableView("No Saved Conversations", systemImage: "bubble.left.and.bubble.right",
-                                       description: Text("Conversations started in this checkout with callosum appear here."))
+                ContentUnavailableView {
+                    Label("No Saved Conversations", systemImage: "bubble.left.and.bubble.right")
+                } description: {
+                    Text("Conversations started in this checkout appear here.")
+                } actions: {
+                    Button("New Conversation") { model.newConversation() }
+                }
             case .loaded(let list):
                 List(selection: detailSelection(model)) {
+                    Button { model.newConversation() } label: {
+                        Label("New Conversation", systemImage: "square.and.pencil")
+                    }
+                    .buttonStyle(.borderless)
                     ForEach(list) { conversation in
                         VStack(alignment: .leading, spacing: 2) {
                             Text(conversation.id)

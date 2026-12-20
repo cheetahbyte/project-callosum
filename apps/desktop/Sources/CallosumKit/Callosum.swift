@@ -43,6 +43,17 @@ public struct Callosum: Sendable {
         return try ProcessRunner.stream(executable, arguments: ["resume", conversation, text], in: checkout) { FollowUpEvent($0) }
     }
 
+    /// Starts `callosum -- "text"`: an agent run in a new saved conversation.
+    /// `--` makes the text the prompt even if it names a subcommand or begins
+    /// with `-`. Events are those of a follow-up; the `accepted` progress line
+    /// names the new conversation. Call `stop()` to interrupt it.
+    /// - Throws: `CommandError.invalidRequest` for blank text, before
+    ///   launching anything, or `.launchFailed`.
+    public func start(text: String) throws -> FollowUp {
+        try Self.require(text, "message")
+        return try ProcessRunner.stream(executable, arguments: ["--", text], in: checkout) { FollowUpEvent($0) }
+    }
+
     private func read<View: Decodable>(_ arguments: [String], as type: View.Type) async throws -> View {
         let output = try await ProcessRunner.run(executable, arguments: ["read"] + arguments, in: checkout, timeout: timeout)
         guard output.status == 0 else {

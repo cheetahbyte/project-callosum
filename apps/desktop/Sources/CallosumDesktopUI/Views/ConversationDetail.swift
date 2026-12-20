@@ -3,13 +3,15 @@ import SwiftUI
 
 struct ConversationDetail: View {
     @Bindable var model: AppModel
-    let id: String
+    /// The conversation shown, or nil for a new conversation.
+    let id: String?
 
-    /// The follow-up of this conversation in this checkout, if any.
+    /// The follow-up of this conversation, or the start of a new one, in this
+    /// checkout, if any.
     private var session: FollowUpSession? {
-        guard let session = model.followUp, session.conversationID == id,
-              session.checkout == model.selectedCheckout?.path else { return nil }
-        return session
+        guard let session = model.followUp, session.checkout == model.selectedCheckout?.path else { return nil }
+        if let id { return session.conversationID == id ? session : nil }
+        return session.isStart ? session : nil
     }
 
     var body: some View {
@@ -17,15 +19,30 @@ struct ConversationDetail: View {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             Divider()
-            Composer(model: model, session: model.followUp)
+            Composer(model: model, session: model.followUp, isNew: id == nil)
         }
-        .navigationTitle(id)
+        .navigationTitle(id ?? "New Conversation")
     }
 
     @ViewBuilder private var content: some View {
         if model.callosum == nil {
             CallosumMissingView()
-        } else {
+        } else if id == nil {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    if let session {
+                        FollowUpPanel(model: model, session: session)
+                    } else {
+                        Text("The first message starts a saved conversation in \(model.selectedCheckout?.path ?? "this checkout").")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(20)
+                .frame(maxWidth: 760, alignment: .leading)
+                .frame(maxWidth: .infinity)
+            }
+            .defaultScrollAnchor(.bottom)
+        } else if let id {
             switch model.turns {
             case .idle, .loading:
                 LoadingView(title: "Loading conversation\u{2026}")
@@ -95,17 +112,20 @@ private struct TurnView: View {
 private struct Composer: View {
     @Bindable var model: AppModel
     let session: FollowUpSession?
+    let isNew: Bool
 
     private var hint: String? {
         if model.callosum == nil { return "callosum was not found." }
-        if session?.isRunning == true { return "A follow-up is running in \(session?.conversationID ?? "another conversation")." }
+        if let session, session.isRunning {
+            return "A run is in progress in \(session.conversationID ?? "a new conversation") (\(session.checkout))."
+        }
         return nil
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .bottom, spacing: 8) {
-                TextField("Follow-up", text: $model.draft, axis: .vertical)
+                TextField(isNew ? "Message" : "Follow-up", text: $model.draft, axis: .vertical)
                     .textFieldStyle(.plain)
                     .lineLimit(1...8)
                     .padding(.horizontal, 10)
@@ -131,18 +151,22 @@ struct ConfirmFollowUpSheet: View {
     var body: some View {
         if let confirmation = model.confirmation {
             VStack(alignment: .leading, spacing: 16) {
-                Text("Send Follow-up").font(.title3.weight(.semibold))
+                Text(confirmation.conversationID == nil ? "Start Conversation" : "Send Follow-up").font(.title3.weight(.semibold))
                 Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 10) {
                     GridRow {
                         Text("Conversation").foregroundStyle(.secondary).gridColumnAlignment(.trailing)
-                        Text(confirmation.conversationID).monospaced().textSelection(.enabled)
+                        if let id = confirmation.conversationID {
+                            Text(id).monospaced().textSelection(.enabled)
+                        } else {
+                            Text("New")
+                        }
                     }
                     GridRow {
                         Text("Checkout").foregroundStyle(.secondary)
                         Text(confirmation.checkout).monospaced().textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                Text("This follow-up runs an agent that can edit files and run native shell commands in this checkout without approval prompts. The checkout is not a sandbox.")
+                Text("This message runs an agent that can edit files and run native shell commands in this checkout without approval prompts. The checkout is not a sandbox.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

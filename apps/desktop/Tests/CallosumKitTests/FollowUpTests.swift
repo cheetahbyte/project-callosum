@@ -56,6 +56,30 @@ private func nonAnswer(_ events: [FollowUpEvent]) -> [FollowUpEvent] {
         #expect(!FileManager.default.fileExists(atPath: fixture.root.appendingPathComponent("callosum.log.argv").path))
     }
 
+    @Test(arguments: ["hello there", "resume", "read conversations", "-v", "--", "--ephemeral", "-\nmulti-line"])
+    func startSendsTheTextAsThePromptAfterDoubleDash(text: String) async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let tool = try fixture.script("callosum", "")
+        let events = await collect(try Callosum(executable: tool, checkout: fixture.checkout).start(text: text))
+
+        #expect(events == [.exit(0)])
+        // "--" first makes the next argument the prompt, even "resume" or a flag.
+        #expect(try fixture.arguments(of: "callosum") == ["--", text])
+        #expect(try fixture.directory(of: "callosum") == fixture.checkout.path)
+    }
+
+    @Test(arguments: ["", "  \n\t"])
+    func startRejectsBlankTextWithoutLaunching(text: String) throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let tool = try fixture.script("callosum", "")
+        #expect(throws: CommandError.self) {
+            _ = try Callosum(executable: tool, checkout: fixture.checkout).start(text: text)
+        }
+        #expect(!FileManager.default.fileExists(atPath: fixture.root.appendingPathComponent("callosum.log.argv").path))
+    }
+
     @Test func streamsTheAnswerAndParsesProgressFromStderr() async throws {
         let fixture = try Fixture()
         defer { fixture.remove() }
