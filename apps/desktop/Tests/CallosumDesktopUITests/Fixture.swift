@@ -122,7 +122,8 @@ struct Fixture {
     /// - `runs.json`: the active runs `list` reports (default none).
     /// - `start.mode`: `ok` (default) accepts as `run-<checkout name>` in the
     ///   request's conversation or `conv-new`; `silent` exits without a
-    ///   reply; any other word is refused with that code.
+    ///   reply; any other word is refused with that code. While `start.hold`
+    ///   exists, the reply waits.
     /// - `steer.mode`: `ok` (default) or `silent`.
     /// - `frames-<checkout name>`: frames `observe` streams, one JSON frame
     ///   per line, appended to while it runs. Frames with a cursor at or below
@@ -152,6 +153,7 @@ struct Fixture {
               [ -f "$root/runs.json" ] && runs=$(cat "$root/runs.json")
               printf '{"version":1,"type":"runs","runs":%s}\n' "$runs" ;;
             start)
+              while [ -f "$root/start.hold" ] && [ -d "$root" ]; do sleep 0.02; done
               mode=ok
               [ -f "$root/start.mode" ] && mode=$(cat "$root/start.mode")
               case "$mode" in

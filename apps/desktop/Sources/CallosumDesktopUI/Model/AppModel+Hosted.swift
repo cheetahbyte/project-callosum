@@ -103,7 +103,7 @@ extension AppModel {
     func confirmHosted(_ request: FollowUpConfirmation) -> Task<Void, Never>? {
         guard callosum != nil else { return nil }
         confirmation = nil
-        draft = ""
+        drafts[ComposerKey(checkout: request.checkout, conversation: request.conversationID)] = nil
         let requestID = HostBridge.newRequestID()
         var run = HostedRun(id: requestID, checkout: request.checkout, requestID: requestID, text: request.text,
                             isStart: request.conversationID == nil, phase: .sending)
@@ -154,6 +154,7 @@ extension AppModel {
                 $0.phase = .accepted
                 $0.apply(started.run)
             }
+            if run.isStart, let conversation = hostedRun(id)?.conversationID { remember(text, as: conversation) }
             if started.run.status == .ended {
                 await finishHosted(id)
             } else {
@@ -162,12 +163,14 @@ extension AppModel {
         }
     }
 
-    /// Nothing ran: give the text back to the composer it came from, and on
-    /// `conversation_busy` look up the active run to steer.
+    /// Nothing ran: give the text back to the composer it came from,
+    /// wherever the user is now, and on `conversation_busy` look up the
+    /// active run to steer.
     private func refused(_ id: String) async {
-        guard let run = hostedRun(id), selectedCheckout?.path == run.checkout else { return }
-        let composer: Detail = run.isStart ? .newConversation : run.conversationID.map(Detail.conversation) ?? .newConversation
-        if detail == composer, draft.isEmpty, let text = run.text { draft = text }
+        guard let run = hostedRun(id) else { return }
+        let key = ComposerKey(checkout: run.checkout, conversation: run.isStart ? nil : run.conversationID)
+        if drafts[key] == nil, let text = run.text { drafts[key] = text }
+        guard selectedCheckout?.path == run.checkout else { return }
         if case .refused(.conversationBusy, _) = run.phase { await refreshHost().value }
     }
 
@@ -275,10 +278,10 @@ extension AppModel {
         guard run.isStart, let conversation = run.conversationID,
               conversations.value?.contains(where: { $0.id == conversation }) == true,
               selectedCheckout?.path == run.checkout, detail == .newConversation else { return }
-        let typed = draft
-        let load = selectDetail(.conversation(conversation))
-        draft = typed
-        await load.value
+        if let typed = drafts.removeValue(forKey: ComposerKey(checkout: run.checkout, conversation: nil)) {
+            drafts[ComposerKey(checkout: run.checkout, conversation: conversation)] = typed
+        }
+        await selectDetail(.conversation(conversation)).value
     }
 
     // MARK: Stop and steer
@@ -317,6 +320,24 @@ extension AppModel {
         let requestID = HostBridge.newRequestID()
         update(id) { $0.steering.append(.init(id: requestID, text: text, state: .sending)) }
         return sendSteering(id, requestID)
+    }
+
+    /// Whether the composer's text would steer its active hosted run rather
+    /// than start another.
+    public var composerSteersHostedRun: Bool {
+        composerHostedRun?.canSteer == true
+    }
+
+    /// Sends the composer's text as steering to its active hosted run and
+    /// clears the draft. The run was confirmed when it started; steering
+    /// starts nothing new, so no confirmation opens.
+    @discardableResult
+    public func steerFromComposer() -> Task<Void, Never> {
+        guard let run = composerHostedRun, run.canSteer,
+              !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return Task {} }
+        let text = draft
+        draft = ""
+        return steerHostedRun(run.id, text: text)
     }
 
     /// Resends an uncertain steering message with the same request ID.

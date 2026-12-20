@@ -28,26 +28,51 @@ An app opened from the Finder gets a minimal `PATH`. Set the path in Settings, o
 
 Listing and showing conversations and runs needs no credentials. A follow-up does: the `SOMA_*` variables must be in the environment the app starts from. The app passes its own environment to `callosum` unchanged and never reads or shows it. If a variable is missing, `callosum` refuses the follow-up, nothing is recorded, and the app shows the command's message.
 
+## Layout and keyboard
+
+One window: a sidebar, the conversation, and an optional inspector.
+
+- **Sidebar.** Projects, with the selected project's checkouts indented below it, then the selected checkout's conversations grouped by day (Today, Yesterday, Previous 7 Days, Previous 30 Days, Older), newest first. A conversation is listed by the first line of its first prompt once the app has read it this session, otherwise by its ID. A pencil marks an unsent draft, a spinner the running follow-up. Arrow keys move through the list.
+- **Conversation.** Your messages on the right, answers below them, the composer at the bottom. Send (Cmd-Return) opens the confirmation; while this conversation's run streams, the button becomes Stop.
+- **Inspector** (Option-Cmd-I, or the toolbar button). Review lists the checkout's changed files, Activity its known runs. Choosing a file or run opens it in place of the conversation; Back (Cmd-[, or the toolbar arrow) returns to the conversation it was opened from.
+
+Each conversation, and the new-conversation composer, keeps its own draft per checkout while you switch, in memory only. Shortcuts: Cmd-N new conversation, Option-Cmd-Up and Option-Cmd-Down previous and next conversation, Cmd-L focus the composer, Shift-Cmd-R review changes, Shift-Cmd-A activity, Cmd-R refresh, Cmd-O add project.
+
 ## Follow-ups
 
 A follow-up runs only after you confirm a sheet that names the conversation and the checkout path. The app runs `callosum resume ID "text"` in that checkout. The agent can edit files and run native shell commands without approval prompts. There is no access choice; the checkout is not a sandbox. Stop sends SIGINT, so the command records the cancellation. When the command exits, the app reloads the conversation instead of assuming an outcome.
 
 ## New conversations
 
-New Conversation (Cmd-N, or the button in Conversations, also when the checkout has none) opens an empty composer for the selected checkout. The first message goes through the same confirmation sheet, naming the checkout, and runs `callosum -- "text"` there: `--` keeps text such as `resume` or `-v` a prompt. The answer and progress stream as for a follow-up, and Stop works the same way. Once the command exits, the app reloads the checkout's conversations and, if the one the command reported (`conversation=ID run=ID`) is listed and you are still on that composer in that checkout, opens it; text typed meanwhile stays in the composer. If no run was accepted (missing `SOMA_*`, refused, stopped early), nothing was saved and the text goes back into the composer. Only one follow-up or start runs at a time.
+New Conversation (Cmd-N, or the button in Conversations, also when the checkout has none) opens an empty composer for the selected checkout. The first message goes through the same confirmation sheet, naming the checkout, and runs `callosum -- "text"` there: `--` keeps text such as `resume` or `-v` a prompt. The answer and progress stream as for a follow-up, and Stop works the same way. Once the command exits, the app reloads the checkout's conversations and, if the one the command reported (`conversation=ID run=ID`) is listed and you are still on that composer in that checkout, opens it; text typed meanwhile stays in the composer. If no run was accepted (missing `SOMA_*`, refused, stopped early), nothing was saved and the text goes back into the composer it was sent from, even if you have moved on. Only one follow-up or start runs at a time.
+
+## Hosted work
+
+When `callosum host serve` runs in the selected checkout, the toolbar shows **Hosted** and a confirmed message runs in that host instead of as a child of the app; otherwise it shows **Local** and everything above applies. The confirmation says which. Click the label to check again; selecting a checkout or Refresh also checks. The app never starts a host.
+
+The app talks to the host only through `callosum host bridge`: one JSON request on stdin, NDJSON on stdout, one process per operation, run in the checkout. It never interprets the bridge's stderr.
+
+- **Lifetime.** A hosted run belongs to the host. Closing the window, switching checkouts or quitting the app stops only the app's following; the run continues. Runs in several checkouts proceed at once. When you select a checkout, the app lists its host's active runs and follows them again from where it left off.
+- **Following.** The answer streams by cursor. After a broken stream the app follows again from the last cursor, up to five times in a row; then it shows **Not following** with Reconnect.
+- **Stop and steer.** Stop asks the host to cancel the run; the outcome arrives as the run's end. While the conversation's run is active, the composer's send button steers it (no second confirmation: steering starts nothing).
+- **Uncertain sends.** If the bridge does not confirm a start or steering message (it timed out or exited without a reply), the app shows it as unconfirmed and does not resend it. **Send Again** resends it with the same request ID, so the host never runs it twice.
+- **Refusals.** A refused start returns the text to its composer. `conversation_busy` means the conversation has an active run: the app finds it, and the composer steers it. If the host has gone, the next message runs locally, after a new confirmation; nothing falls back on its own.
 
 ## Privacy
 
-The app stores only the chosen project directories and the binary paths. It logs no prompts, answers, diffs or environment. Run IDs it learns stay in memory for the session.
+The app stores only the chosen project directories and the binary paths. It logs no prompts, answers, diffs or environment. Run IDs, drafts and conversation titles stay in memory for the session.
 
 ## End-to-end check
 
-`python3 scripts/desktop-e2e.py CALLOSUM CALLOSUM_REVIEW` (from the repository root, with built binaries) saves a real conversation in a temporary Git worktree through a loopback provider, then runs the `EndToEndTests` suite, which drives the app model headlessly: checkouts, conversation, review, changed file to run, a confirmed follow-up, and a new conversation started in the empty main checkout. Plain `swift test` skips that suite. No window opens.
+`python3 scripts/desktop-e2e.py CALLOSUM CALLOSUM_REVIEW` (from the repository root, with built binaries) saves a real conversation in a temporary Git worktree through a loopback provider, then runs the `EndToEndTests` suite, which drives the app model headlessly: checkouts, conversation, review, changed file to run and back to the conversation with its draft, a confirmed follow-up, and a new conversation started in the empty main checkout. Plain `swift test` skips that suite. No window opens.
 
 ## Known limits
 
 - Follow-up progress (run ID, state, notices) is read from the command's stderr lines while it streams. Saved work is read as typed JSON.
 
-- Activity is not a complete list of runs. It shows runs from follow-ups, changed-file lookups, runs opened from conversation turns, and IDs you enter.
+- Activity is not a complete list of runs.
+- Conversation titles come only from conversations opened this session: `read conversations` has no title. It shows runs from follow-ups, changed-file lookups, runs opened from conversation turns, and IDs you enter.
 - `callosum-review` is delivered separately (`cmd/callosum-review`). Without it, Review explains what is missing and the rest of the app still works.
-- One window. It cannot follow a run started elsewhere, edit files, or manage worktrees. A new conversation takes no work flags (model, skills, limits): it uses the command's defaults.
+- Hosted work needs a `callosum` with `host bridge`. An older command refuses it and the app works locally. A host started after a checkout was selected is noticed on Refresh or a click on the label.
+- Activity lists a hosted run once it ends; while it runs it shows in its conversation.
+- One window. It cannot follow a local run started elsewhere, edit files, or manage worktrees. A new conversation takes no work flags (model, skills, limits): it uses the command's defaults.

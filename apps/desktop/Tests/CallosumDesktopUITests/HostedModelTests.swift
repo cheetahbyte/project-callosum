@@ -380,4 +380,67 @@ private func send(_ model: AppModel, _ text: String) -> Task<Void, Never>? {
         model.dismissHostedRun(id)
         #expect(model.hostedRun(id) == nil)
     }
+
+    @Test func theComposerSteersItsActiveRunAndClearsTheDraft() async throws {
+        let harness = try HostedHarness()
+        defer { harness.remove() }
+        let model = harness.model()
+        await model.selectCheckout(harness.checkout, detail: .conversation("conv-a")).value
+        let task = try #require(send(model, "go"))
+        #expect(await eventually { model.composerHostedRun?.connection == .following })
+        #expect(model.composerSteersHostedRun)
+
+        model.draft = "use the fixture"
+        #expect(!model.canRequestFollowUp)
+        model.requestFollowUp()
+        #expect(model.confirmation == nil, "no second start while the run is active")
+        await model.steerFromComposer().value
+        #expect(model.draft.isEmpty)
+        #expect(model.composerHostedRun?.steering.map(\.text) == ["use the fixture"])
+        #expect(harness.requests("steer").first?["message"] == AnyHashable("use the fixture"))
+        #expect(harness.requests("start").count == 1)
+
+        try harness.fixture.append([outcome(1)], to: harness.frames)
+        await task.value
+        #expect(!model.composerSteersHostedRun)
+    }
+
+    @Test func stoppingLocalWorkOnQuitLeavesHostedWorkRunning() async throws {
+        let harness = try HostedHarness()
+        defer { harness.remove() }
+        let model = harness.model()
+        await model.selectCheckout(harness.checkout, detail: .conversation("conv-a")).value
+        let task = try #require(send(model, "go"))
+        #expect(await eventually { model.composerHostedRun?.connection == .following })
+
+        // What the window does when the app terminates.
+        model.stopFollowUp()
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(harness.requests("cancel").isEmpty)
+        #expect(model.composerHostedRun?.isActive == true)
+        #expect(model.composerHostedRun?.stopRequested == false)
+
+        try harness.fixture.append([outcome(1)], to: harness.frames)
+        await task.value
+    }
+
+    @Test func refusedTextReturnsToItsOwnComposerAfterTheUserMovedOn() async throws {
+        let harness = try HostedHarness()
+        defer { harness.remove() }
+        let model = harness.model()
+        await model.selectCheckout(harness.checkout, detail: .conversation("conv-a")).value
+        try harness.fixture.write("busy", to: "start.mode")
+        // The host answers only after the user moved to another composer.
+        try harness.fixture.write("", to: "start.hold")
+        let task = try #require(send(model, "for conv-a"))
+        await model.newConversation().value
+        model.draft = "something else"
+        try FileManager.default.removeItem(at: harness.fixture.root.appendingPathComponent("start.hold"))
+        await task.value
+
+        #expect(model.draft == "something else")
+        #expect(model.hasDraft("conv-a"))
+        await model.openConversation("conv-a").value
+        #expect(model.draft == "for conv-a")
+    }
 }
