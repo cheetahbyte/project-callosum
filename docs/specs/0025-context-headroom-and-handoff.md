@@ -16,7 +16,7 @@ callosum [WORK FLAGS] handoff ID "prompt"
 - **Offline and read-only.** `resume --context ID` (or a unique prefix) contacts no model, needs no Soma settings, records nothing and takes no flag other than `--max-context-bytes`. An unknown, foreign or unreadable conversation fails like `resume ID`, with exit 1.
 - **Report.** The first line is `conversation=ID context_bytes=N limit=L headroom=H`. `N` is what a continuation sends for the earlier turns now, counted exactly as the cap counts it (every text block and tool argument), so a continuation with prompt `P` sends `N + len(P)`, plus any labeled [project guidance](0024-project-guidance.md), which counts separately against the cap. `L` is `--max-context-bytes` or 262144, and `H = max(L - N, 0)` is the largest prompt that still fits.
 - **Per turn,** in order: `turn=K outcome=O bytes=B mode=retained|summary unknown=U`, where `mode` says whether the turn is sent with its exact replies, calls and results or as its answer with a labeled summary, and `U` counts its calls with an unknown effect. No prompt, answer or payload text is shown.
-- **No room.** When `N >= L` a line says so plainly and names `callosum handoff ID "prompt"`. An unfinished turn gets a note that recovery may change its ending note by a few bytes, since the view itself recovers nothing.
+- **No room.** When `N >= L` a line says so plainly and names `callosum handoff ID "prompt"`. Since [0032](0032-context-masking-and-recall.md) the view also counts masked results, and names the handoff only when masking older tool results cannot make room. An unfinished turn gets a note that recovery may change its ending note by a few bytes, since the view itself recovers nothing.
 - **Over-limit continuation.** The existing refusal of `resume ID "msg"` (still exit 1, `nothing was sent`) now also names `callosum resume --context ID` and `callosum handoff ID "prompt"`.
 
 ### Handoff
@@ -49,7 +49,7 @@ Before the first request stderr shows recoveries, `conversation=NEW run=RUN`, `h
 Real child processes, a temporary store and a scripted loopback Soma provider, gated where needed; no live model or timing sleeps.
 
 - [x] **Headroom.** After four turns (a retained read of a 24 KB file with steering during the read, a retained write, a write killed after its effect and a final report), `resume --context` lists each turn's outcome, bytes, mode and unknown count; the bytes sum to the total; the next continuation sends exactly that total plus its prompt; no request is sent and no text is shown. Under `--max-context-bytes 1000` it reports `headroom=0`, says it is over the limit and names the handoff. Unknown IDs, a missing ID and work flags are refused.
-- [x] **Dead end removed.** Under a 4096-byte cap, `resume ID "msg"` is refused with zero requests and names `resume --context` and `handoff`; `handoff ID "msg"` under the same cap succeeds with one request within the cap.
+- [x] **Dead end removed.** Under a 1000-byte cap, which the conversation exceeds even with its large result masked ([0032](0032-context-masking-and-recall.md)), `resume ID "msg"` is refused with zero requests, records no mask and names `resume --context` and `handoff`; `handoff ID "msg"` under a 4096-byte cap succeeds with one request within the cap. (Before 0032 the refusal was shown under 4096 bytes; that continuation is now sent with the result masked.)
 - [x] **Record content, retention on and off.** The one request is one user message: the record, then the prompt. It holds the standing prompt and delivered steering verbatim, the confirmed read, `changed "src.txt"`, the unknown write with the exact wording and the ending note, and the latest answer; it holds neither the saved read result (stored in the retained case) nor arguments nor earlier answers. No handler from the source runs again. stderr shows `handoff_of=` with the record size and the unknown effect.
 - [x] **History integrity.** Every row of every table present before the handoff is still present unchanged after it, and the source transcript is unchanged. The source can still be continued under the full cap and sends its retained read result. The new conversation is listed and `history` shows `handoff_of=` and `snapshot_bytes=`. After the source gained another turn, continuing the new conversation in a new process sends the stored record unchanged, then its first answer and the new prompt.
 - [ ] **Tools.** A handoff offers all local tools without a flag; the record does not mention any legacy grant of the source.
@@ -59,7 +59,7 @@ Real child processes, a temporary store and a scripted loopback Soma provider, g
 
 ## Non-goals
 
-- In-place checkpoints, compaction, collapse or recall, and any automatic or threshold-triggered action ([0011](0011-context-management.md) measured compaction as more expensive for cached upstreams).
+- In-place checkpoints and compaction ([0011](0011-context-management.md) measured compaction as more expensive for cached upstreams). Automatic masking with recall at the cap came later, in [0032](0032-context-masking-and-recall.md).
 - A model-written summary or any extra paid model request.
 - Keeping the N most recent turns verbatim, choosing turns or editing the record.
 - Token-based accounting; the cap stays a byte count.

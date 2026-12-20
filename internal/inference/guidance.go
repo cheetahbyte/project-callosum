@@ -83,18 +83,20 @@ var errGuidanceWithoutTools = &InputError{Field: "guidance", Message: "project g
 
 // CheckRunContext is CheckSnapshotContext for a run that also sends
 // guidance as Durable.Guidance does: its labeled system prompt counts toward
-// the limit.
+// the limit. Like RunDurable it first masks older large tool results when
+// the context is over the limit, and fails only when that is not enough.
 func CheckRunContext(limit int, prior []Turn, snapshot, guidance, prompt string) error {
 	limit, err := contextLimit(limit)
 	if err != nil {
 		return err
 	}
-	_, size, err := buildContext(prior, snapshot, prompt)
+	win := newWindow(limit)
+	msgs, size, err := buildContext(prior, snapshot, prompt, win)
 	if err != nil {
 		return err
 	}
-	if size += len(guidanceSystem(guidance)); size > limit {
-		return &LimitError{Size: size, Limit: limit}
+	if size = win.relieve(msgs, size+len(guidanceSystem(guidance))); size > limit {
+		return &LimitError{Size: size, Limit: limit, Masked: len(win.pending)}
 	}
 	return nil
 }

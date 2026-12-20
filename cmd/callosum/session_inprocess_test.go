@@ -176,3 +176,41 @@ func TestSwitchedWorkspaceRunsLaterTurnsThere(t *testing.T) {
 		t.Errorf("turns ran in the launch directory: %v", entries)
 	}
 }
+
+// /context measures the session's conversation without sending anything,
+// and /handoff PROMPT starts a new conversation from a handoff record of
+// it, which later prompts continue. Both need a conversation first.
+func TestSessionContextAndHandoff(t *testing.T) {
+	p := newProvider(t, func(n int, s *liveStream) { s.answer([]string{"one", "two", "three"}[n]) })
+	tr, dir := transportFor(t, p)
+	script := "/context\n/handoff too early\nfirst\n/context\n/handoff carry on\nafter\n"
+	var out, diag strings.Builder
+	s := &terminal.Session{Transport: tr, In: strings.NewReader(script), Out: &out, Err: &diag, Workspace: dir}
+	if err := s.Run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	d := diag.String()
+	if n := p.count(); n != 3 {
+		t.Fatalf("%d requests; diagnostics:\n%s", n, d)
+	}
+	if strings.Count(d, "no conversation yet") != 2 {
+		t.Errorf("commands before a conversation were not refused:\n%s", d)
+	}
+	o := out.String()
+	if !strings.Contains(o, "context_bytes=") || !strings.Contains(o, " masked=0 masked_bytes=0\n") ||
+		!strings.Contains(o, "turn=1 outcome=completed bytes=") {
+		t.Errorf("/context printed:\n%s", o)
+	}
+	handoff := p.texts(1)
+	// The record and the prompt are one user message.
+	if len(handoff) != 1 || !strings.HasPrefix(handoff[0], "[Callosum handoff record of conversation ") ||
+		!strings.Contains(handoff[0], "user: first\n") || !strings.HasSuffix(handoff[0], "carry on") {
+		t.Errorf("handoff sent %q", handoff)
+	}
+	if got := p.texts(2); len(got) != 3 || got[0] != handoff[0] || got[1] != "two" || got[2] != "after" {
+		t.Errorf("the prompt after the handoff sent %q", got)
+	}
+	if n := conversations(t, tr, dir); n != 2 {
+		t.Errorf("%d conversations, want the first and its handoff", n)
+	}
+}

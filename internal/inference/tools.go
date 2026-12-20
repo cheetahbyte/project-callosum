@@ -97,6 +97,9 @@ var toolFields = map[string][]field{
 		{name: "allow_delegation", boolean: true, desc: "Whether that agent may delegate one more level itself; defaults to false."}},
 	"delegation_result": {
 		{name: "child_run_id", required: true, nonEmpty: true, desc: "The child run ID that delegate returned."}},
+	recallName: {
+		{name: "handle", required: true, nonEmpty: true, desc: "The handle named by the masked tool result."},
+		{name: "offset", number: true, desc: "Zero-based byte offset to start from; pass next_offset from the previous page to continue."}},
 }
 
 // mutationResult is what the handler must return for a successful write or
@@ -152,12 +155,20 @@ var (
 
 // withDelegation adds delegate and delegation_result to tools.
 func withDelegation(tools toolset) toolset {
-	specs := append(append([]soma.ToolSpec(nil), tools.specs...), delegateSpec, delegationResultSpec)
+	return withSpecs(tools, delegateSpec, delegationResultSpec)
+}
+
+// withSpecs adds more tools to tools.
+func withSpecs(tools toolset, more ...soma.ToolSpec) toolset {
+	specs := append(append([]soma.ToolSpec(nil), tools.specs...), more...)
 	names := make([]string, len(specs))
 	for i, s := range specs {
 		names[i] = s.Name
 	}
 	last := len(names) - 1
+	if last == 0 {
+		return toolset{specs: specs, names: names[0]}
+	}
 	return toolset{specs: specs, names: strings.Join(names[:last], ", ") + " and " + names[last]}
 }
 
@@ -199,7 +210,10 @@ func runTools(ctx context.Context, cfg Config, s runInput, obs Observer, call to
 		if messages, d, ok = r.takeInbox(ctx, s.inbox, messages); !ok {
 			return r.stopped(ctx), nil
 		}
-		if !r.beginRequest(ctx, s.rec, reqID, d) {
+		// The request-build boundary: mask older results if the context
+		// outgrew its limit, and offer context_recall once a mask exists.
+		tools = s.manage(messages, &d, tools)
+		if !r.beginRequest(ctx, s, reqID, d) {
 			return r.stopped(ctx), nil
 		}
 		msg, err := r.stream(ctx, p, soma.Request{Model: cfg.Model, System: s.system, Messages: messages, Tools: tools.specs})
@@ -242,7 +256,9 @@ func runTools(ctx context.Context, cfg Config, s runInput, obs Observer, call to
 			return r.stopped(ctx), nil
 		}
 		messages = append(messages, msg)
+		batch := len(messages)
 		messages = append(messages, results...)
+		s.win.place(messages, batch)
 	}
 }
 
@@ -274,16 +290,31 @@ func (r *run) admitBatch(msg soma.Message, tools toolset) []toolCall {
 	return calls
 }
 
-// beginRequest admits the next request unless the run is stopping, and
-// records its intent, with what it delivers, through rec.
-func (r *run) beginRequest(ctx context.Context, rec Recorder, reqID string, d delivery) bool {
-	if !r.admit(ctx) || !r.openRequest(ctx, rec, reqID, r.res.Requests+1, d) {
+// beginRequest admits the next request unless the run is stopping or the
+// request would exceed the context limit even after masking (recorded in
+// r), and records its intent, with what it delivers, through rec.
+func (r *run) beginRequest(ctx context.Context, s runInput, reqID string, d delivery) bool {
+	if s.win != nil && d.contextBytes > s.limit {
+		r.mu.Lock()
+		r.overflow = fmt.Sprintf("the next request would carry %d bytes of context, over the context limit of %d bytes, "+
+			"even with every maskable tool result masked; the request was not sent", d.contextBytes, s.limit)
+		r.mu.Unlock()
+		return false
+	}
+	if !r.admit(ctx) || !r.openRequest(ctx, s.rec, reqID, r.res.Requests+1, d) {
 		return false
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.res.Requests++
 	r.emit(Event{Kind: EventRequest, Request: RequestInfo{RequestID: reqID, Number: r.res.Requests}})
+	if len(d.masked) > 0 {
+		info := ContextInfo{RequestID: reqID, Masked: len(d.masked), ContextBytes: d.contextBytes, Limit: s.limit}
+		for _, m := range d.masked {
+			info.MaskedBytes += m.Bytes
+		}
+		r.emit(Event{Kind: EventContext, Context: info})
+	}
 	r.delivered(reqID, d)
 	r.state = StateRequesting
 	r.emit(Event{Kind: EventState, State: StateRequesting})
@@ -319,7 +350,7 @@ func (r *run) settleReply(msg soma.Message) {
 
 // stopped ends a run whose context ended between requests, during a tool
 // or while idle, whose work history could not be saved, or whose next
-// request a shared limit refused.
+// request a shared limit or the context limit refused.
 func (r *run) stopped(ctx context.Context) Result {
 	r.mu.Lock()
 	r.res.Text = r.prior
@@ -331,6 +362,8 @@ func (r *run) stopped(ctx context.Context) Result {
 		r.applyStoreFailure()
 	case r.limited:
 		r.fail(FailLimit, 0, ErrLimit.Error())
+	case r.overflow != "":
+		r.fail(FailLimit, 0, r.overflow)
 	default:
 		r.finishContext(ctx.Err())
 	}
@@ -366,7 +399,7 @@ const outsideText = "rejected: file tools take a path relative to the workspace;
 // argument. "." stays allowed; write and edit handlers refuse it themselves.
 func (c *toolCall) decide() {
 	c.decision = DecisionAllowed
-	if _, ok := toolFields[c.name]; !ok || c.name == "shell" || isDelegation(c.name) {
+	if _, ok := toolFields[c.name]; !ok || c.name == "shell" || isDelegation(c.name) || c.name == recallName {
 		return
 	}
 	var a struct{ Path string }
@@ -685,6 +718,12 @@ func (r *run) operate(ctx context.Context, s runInput, reqID string, c toolCall,
 	case isDelegation(c.name):
 		dispatched = true
 		text, isErr, outcome = delegationCall(ctx, s.del, DelegateCall{OperationID: info.OperationID, RequestID: reqID, CallID: c.id}, c)
+	case c.name == recallName:
+		// Reads this run's own context; it never reaches the handler.
+		dispatched, outcome = true, ToolOK
+		if text, isErr = s.win.recall(c.args); isErr {
+			outcome = ToolError
+		}
 	default:
 		dispatched = true
 		stopProgress := r.reportRunning(info, begin)
@@ -697,6 +736,7 @@ func (r *run) operate(ctx context.Context, s runInput, reqID string, c toolCall,
 	text, capped = capResult(text)
 	info.Truncated = info.Truncated || capped
 	r.toolEvent(info)
+	s.win.stage(c, info, text, isErr)
 
 	if rec != nil {
 		end := OperationEnd{

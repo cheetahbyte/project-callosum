@@ -189,10 +189,10 @@ func TestContextHeadroom(t *testing.T) {
 	}
 	sum := 0
 	for i, want := range []string{
-		"turn=1 outcome=completed mode=retained unknown=0",
-		"turn=2 outcome=completed mode=retained unknown=0",
-		"turn=3 outcome=interrupted mode=summary unknown=1",
-		"turn=4 outcome=completed mode=summary unknown=0",
+		"turn=1 outcome=completed mode=retained unknown=0 masked=0",
+		"turn=2 outcome=completed mode=retained unknown=0 masked=0",
+		"turn=3 outcome=interrupted mode=summary unknown=1 masked=0",
+		"turn=4 outcome=completed mode=summary unknown=0 masked=0",
 	} {
 		n, err := strconv.Atoi(field(t, turnLines[i], "bytes="))
 		if err != nil {
@@ -250,20 +250,23 @@ func TestContextHeadroom(t *testing.T) {
 	}
 }
 
-// TestOverLimitResumeIsNotADeadEnd refuses a continuation over a small
-// limit with the way out, sending nothing; a handoff under the same limit
-// then starts a new conversation.
+// TestOverLimitResumeIsNotADeadEnd refuses a continuation that does not
+// fit a small limit even with its large tool result masked (0032), with
+// the way out and nothing sent; a handoff then starts a new conversation.
 func TestOverLimitResumeIsNotADeadEnd(t *testing.T) {
 	l := longConversation(t, true)
 	sent := len(l.p.requests())
-	_, diag, code := runChild(t, l.dir, l.env, "--max-context-bytes", "4096", "resume", l.conv, "next")
-	if code != 1 || strings.Contains(diag, "run=") {
+	_, diag, code := runChild(t, l.dir, l.env, "--max-context-bytes", "1000", "resume", l.conv, "next")
+	if code != 1 || strings.Contains(diag, "run=") || strings.Contains(diag, "context_masked") {
 		t.Fatalf("over the limit: status %d:\n%s", code, diag)
 	}
-	wantParts(t, diag, "over the context limit of 4096 bytes", "callosum resume --context "+l.conv,
+	wantParts(t, diag, "even with 1 more tool results masked, over the context limit of 1000 bytes", "callosum resume --context "+l.conv,
 		`callosum handoff `+l.conv+` "prompt"`, "nothing was sent")
 	if n := len(l.p.requests()); n != sent {
 		t.Fatalf("the refusal sent %d requests", n-sent)
+	}
+	if got := tablesWith(t, l.home, bigPayload); !slices.Equal(got, []string{"context_results"}) || rowCount(t, l.home, "context_masks") != 0 {
+		t.Fatalf("the refusal recorded a mask or moved the payload: %v", got)
 	}
 
 	out, diag, code := runChild(t, l.dir, l.env, "--max-context-bytes", "4096", "handoff", l.conv, handoffPrompt)
