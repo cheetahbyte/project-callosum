@@ -1,5 +1,9 @@
 # Capability specifications
 
+## M6 proposals
+
+- [Interactive terminal](0020-terminal.md): a conversational client of the one-shot command.
+
 ## M3 proposals
 
 See the [agency roadmap](../roadmap.md#m3--agency-proposals). First: [side questions](0012-side-questions.md), then [follow-ups and steering](0013-follow-ups-and-steering.md).

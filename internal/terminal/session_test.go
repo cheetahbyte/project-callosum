@@ -1,0 +1,61 @@
+package terminal
+
+import (
+	"os"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestToolOperationLeavesOneLine(t *testing.T) {
+	p := newProvider(t, func(n int, s *stream) {
+		if n == 0 {
+			s.line(`{"done":true,"message":{"role":"assistant","blocks":[{"type":"tool_call","callId":"c1","name":"read","args":{"path":"notes.txt"}}],"stopReason":"tool_calls"}}`)
+			return
+		}
+		s.answer("read it")
+	})
+	p.setenv(t)
+	if err := os.WriteFile("notes.txt", []byte("hello"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out, diag strings.Builder
+	s := &Session{Transport: &CLI{Path: callosumBin}, In: strings.NewReader("read notes\n"), Out: &out, Err: &diag, Access: AccessReadOnly}
+	if err := s.Run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	d := diag.String()
+	if strings.Count(d, "tool read") != 1 || !strings.Contains(d, "tool read ok\n") || strings.Count(d, "completed · ") != 1 || out.String() != "read it\n" {
+		t.Fatalf("stdout %q, diagnostics:\n%s", out.String(), d)
+	}
+}
+
+func TestScriptedSessionInput(t *testing.T) {
+	p := newProvider(t, func(n int, s *stream) { s.answer([]string{"one", "two", "three"}[n]) })
+	p.setenv(t)
+	script := "first \\\nline two\n\n   \n/bogus\nfollow-up\n/new\nfresh"
+	var out, diag strings.Builder
+	s := &Session{Transport: &CLI{Path: callosumBin}, In: strings.NewReader(script), Out: &out, Err: &diag, Workspace: "/w"}
+	if err := s.Run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(p.requests()); n != 3 {
+		t.Fatalf("%d requests; diagnostics:\n%s", n, diag.String())
+	}
+	if got := p.texts(0); !slices.Equal(got, []string{"first \nline two"}) {
+		t.Errorf("continued prompt sent as %q", got)
+	}
+	if got := p.texts(1); !slices.Equal(got, []string{"first \nline two", "one", "follow-up"}) {
+		t.Errorf("follow-up sent as %q", got)
+	}
+	if got := p.texts(2); !slices.Equal(got, []string{"fresh"}) {
+		t.Errorf("/new did not start a new conversation: %q", got)
+	}
+	if out.String() != "one\ntwo\nthree\n" {
+		t.Errorf("answers %q", out.String())
+	}
+	d := diag.String()
+	if !strings.Contains(d, "unknown command /bogus") || strings.Count(d, "completed · ") != 3 || strings.ContainsRune(d+out.String(), 0x1b) {
+		t.Errorf("diagnostics:\n%s", d)
+	}
+}

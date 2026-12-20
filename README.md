@@ -100,6 +100,17 @@ On macOS and Linux, `--allow-native` grants list, read, write, and edit tools pl
 
 **This is not a sandbox.** Commands can access files and credentials outside the workspace, use the network, and make changes that persist after the run. Use this mode only if you trust the model with your OS user's access. File contents and shell output, including any secrets they contain, may be sent to Soma and the configured model provider even with `--ephemeral`.
 
+### Interactive terminal
+
+`callosum-tui` is a conversational client of `callosum` (macOS and Linux). Build both side by side, then start it in the workspace with the same `SOMA_*` settings:
+
+```sh
+go build ./cmd/callosum ./cmd/callosum-tui
+./callosum-tui --read-only
+```
+
+Each line is a prompt: the first starts a saved conversation, later ones continue it. End a line with `\` to continue on the next. Ctrl-C interrupts the current run and keeps the conversation; at the prompt Ctrl-D or `/quit` exits. Input typed while a run works is discarded. `/new` starts a fresh conversation, `/resume` lists saved ones, `/resume ID` shows one and continues it, and `/history RUN_ID` or `/history --path PATH` shows work history; `/help` lists them. `--read-only`, `--allow-write` or `--allow-native` grants that access to every run of the session; the prompt shows it. `--resume ID` starts in a saved conversation. The terminal runs `callosum` from `--callosum PATH`, `CALLOSUM_BIN`, its own directory or `PATH`. With stdin not a terminal, it reads one prompt per line until EOF.
+
 The sections below describe the target architecture, not shipped features.
 
 [Roadmap](docs/roadmap.md) · [Specifications](docs/specs/README.md) · [Engineering guide](docs/engineering.md)
