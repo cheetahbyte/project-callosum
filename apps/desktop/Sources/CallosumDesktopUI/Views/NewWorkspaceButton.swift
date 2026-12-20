@@ -3,8 +3,8 @@ import SwiftUI
 
 /// Creates a second, clean checkout of the selected one for a parallel
 /// assignment, then the model selects it with a new conversation. Shows
-/// progress while the command works and explains a refusal. Self-contained:
-/// place it in any toolbar, bar or menu that has the model.
+/// progress while the command works and explains a refusal. The sidebar lists
+/// it below the selected project's checkouts.
 struct NewWorkspaceButton: View {
     let model: AppModel
 
@@ -16,12 +16,19 @@ struct NewWorkspaceButton: View {
         Button {
             model.createWorkspace()
         } label: {
-            if model.workspaceCreation == .loading {
-                ProgressView().controlSize(.small).frame(width: 24, height: 24)
-            } else {
-                Image(systemName: "plus.square.on.square").frame(width: 24, height: 24)
+            Label {
+                Text(model.workspaceCreation == .loading ? "Creating Checkout\u{2026}" : "New Checkout")
+                    .lineLimit(1)
+            } icon: {
+                if model.workspaceCreation == .loading {
+                    ProgressView().controlSize(.mini)
+                } else {
+                    Image(systemName: "plus.square.on.square")
+                }
             }
+            .foregroundStyle(.secondary)
         }
+        .buttonStyle(.borderless)
         .accessibilityLabel("New Checkout")
         .help(model.workspaceCreation == .loading
             ? "Creating a checkout\u{2026}"

@@ -14,6 +14,7 @@ public struct CallosumScenes: Scene {
             RootView(model: model)
         }
         .commands {
+            SidebarCommands()
             CommandGroup(after: .newItem) {
                 Button("New Conversation") { model.newConversation() }
                     .keyboardShortcut("n")
@@ -22,8 +23,37 @@ public struct CallosumScenes: Scene {
                     .keyboardShortcut("o")
             }
             CommandGroup(after: .sidebar) {
+                Button(model.isInspectorShown ? "Hide Inspector" : "Show Inspector") { model.isInspectorShown.toggle() }
+                    .keyboardShortcut("i", modifiers: [.command, .option])
+                Button("Review Changes") {
+                    model.inspectorTab = .review
+                    model.isInspectorShown = true
+                }
+                .keyboardShortcut("r", modifiers: [.command, .shift])
+                .disabled(model.selectedCheckout == nil)
+                Button("Show Activity") {
+                    model.inspectorTab = .activity
+                    model.isInspectorShown = true
+                }
+                .keyboardShortcut("a", modifiers: [.command, .shift])
+                .disabled(model.selectedCheckout == nil)
+                Divider()
                 Button("Refresh") { model.refresh() }
                     .keyboardShortcut("r")
+            }
+            CommandMenu("Go") {
+                Button("Previous Conversation") { model.openAdjacentConversation(-1) }
+                    .keyboardShortcut(.upArrow, modifiers: [.command, .option])
+                    .disabled(model.conversations.value?.isEmpty != false)
+                Button("Next Conversation") { model.openAdjacentConversation(1) }
+                    .keyboardShortcut(.downArrow, modifiers: [.command, .option])
+                    .disabled(model.conversations.value?.isEmpty != false)
+                Button("Back to Conversation") { model.returnToConversation() }
+                    .keyboardShortcut("[")
+                    .disabled(!model.canReturnToConversation)
+                Divider()
+                Button("Focus Composer") { model.focusComposer() }
+                    .keyboardShortcut("l")
             }
         }
         Settings {
@@ -38,20 +68,34 @@ struct RootView: View {
     var body: some View {
         NavigationSplitView {
             SidebarView(model: model)
-                .navigationSplitViewColumnWidth(min: 200, ideal: 240)
-        } content: {
-            ContentColumn(model: model)
-                .navigationSplitViewColumnWidth(min: 260, ideal: 320)
+                .navigationSplitViewColumnWidth(min: 210, ideal: 245, max: 340)
         } detail: {
             DetailColumn(model: model)
+                .inspector(isPresented: $model.isInspectorShown) {
+                    InspectorView(model: model)
+                        .inspectorColumnWidth(min: 240, ideal: 300, max: 460)
+                }
         }
+        .navigationSubtitle(model.selectedCheckout.map { $0.branch ?? $0.name } ?? "")
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
+            if model.canReturnToConversation, let target = model.returnDetail {
+                ToolbarItem(placement: .navigation) {
+                    Button { model.returnToConversation() } label: {
+                        Label("Back to Conversation", systemImage: "chevron.backward")
+                    }
+                    .help("Back to \(Self.title(of: target, model)) (\u{2318}[)")
+                }
+            }
+            ToolbarItemGroup(placement: .primaryAction) {
                 Button { model.refresh() } label: {
                     Label("Refresh", systemImage: "arrow.clockwise")
                 }
                 .help("Refresh (\u{2318}R)")
                 .disabled(model.selectedProject == nil)
+                Button { model.isInspectorShown.toggle() } label: {
+                    Label("Inspector", systemImage: "sidebar.trailing")
+                }
+                .help("Review and activity (\u{2325}\u{2318}I)")
             }
         }
         .fileImporter(isPresented: $model.isAddingProject, allowedContentTypes: [.folder]) { result in
@@ -64,7 +108,16 @@ struct RootView: View {
             // Let the command record cancellation instead of orphaning it.
             model.stopFollowUp()
         }
-        .frame(minWidth: 960, minHeight: 600)
+        .frame(minWidth: 760, minHeight: 520)
+    }
+
+    static func title(of detail: Detail, _ model: AppModel) -> String {
+        switch detail {
+        case .conversation(let id): model.title(of: id)
+        case .newConversation: "New Conversation"
+        case .run(let id): id
+        case .file(let path): (path as NSString).lastPathComponent
+        }
     }
 }
 
@@ -74,8 +127,19 @@ struct DetailColumn: View {
     var body: some View {
         switch model.detail {
         case nil:
-            ContentUnavailableView("Nothing Selected", systemImage: "sidebar.squares.right",
-                                   description: Text("Choose a conversation, a run or a changed file."))
+            if model.selectedCheckout == nil {
+                ContentUnavailableView("No Checkout Selected", systemImage: "arrow.triangle.branch",
+                                       description: Text("Choose a project and one of its checkouts in the sidebar."))
+            } else {
+                ContentUnavailableView {
+                    Label("No Conversation Open", systemImage: "bubble.left.and.bubble.right")
+                } description: {
+                    Text("Choose a conversation in the sidebar, or start a new one in this checkout.")
+                } actions: {
+                    Button("New Conversation") { model.newConversation() }
+                        .keyboardShortcut(.defaultAction)
+                }
+            }
         case .conversation(let id):
             ConversationDetail(model: model, id: id)
         case .run(let id):

@@ -87,6 +87,9 @@ private struct WorkspaceHarness {
         await model.addProject(harness.fixture.checkout).value
         #expect(model.selectedCheckout?.path == harness.fixture.checkout.path)
         #expect(model.canCreateWorkspace)
+        await model.newConversation().value
+        model.draft = "unsent in the source"
+        model.isInspectorShown = true
 
         let task = try #require(model.createWorkspace())
         #expect(model.workspaceCreation == .loading)
@@ -102,10 +105,17 @@ private struct WorkspaceHarness {
         #expect(model.checkouts.value?.last?.isDetached == true)
         #expect(model.selectedCheckout?.path == harness.linked)
         #expect(model.detail == .newConversation)
-        #expect(model.tab == .conversations)
+        #expect(model.draft == "", "the new checkout's composer starts empty")
+        #expect(model.wantsComposerFocus)
+        #expect(model.isInspectorShown)
         #expect(model.conversations == .loaded([]))
         let readme = try String(contentsOfFile: harness.linked + "/README.md", encoding: .utf8)
         #expect(readme == "source\n")
+
+        // The source checkout's draft is still there.
+        let source = try #require(model.checkouts.value?.first)
+        await model.selectCheckout(source, detail: .newConversation).value
+        #expect(model.draft == "unsent in the source")
     }
 
     @Test func aRefusalIsShownAndChangesNothing() async throws {

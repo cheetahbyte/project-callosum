@@ -93,8 +93,11 @@ struct EndToEndTests {
         #expect(turns.map(\.prompt) == [p.prompt])
         #expect(turns.map(\.answer) == [p.answer])
         let firstRun = try #require(turns.first?.runID)
+        #expect(model.title(of: p.conversation) == p.prompt.split(separator: "\n").first.map(String.init))
 
-        // A changed file leads to the run and conversation responsible.
+        // A changed file leads to the run and conversation responsible, and
+        // back to the conversation with its unsent draft.
+        model.draft = "unsent"
         await model.selectDetail(.file(p.changedPath)).value
         let changes = try #require(model.fileRuns.value)
         #expect(changes.map(\.runID) == [firstRun])
@@ -106,6 +109,11 @@ struct EndToEndTests {
         #expect(run.tools)
         #expect(run.legacyGrant == nil)
         #expect(run.changes.map(\.path) == [p.changedPath])
+        await model.returnToConversation().value
+        #expect(model.detail == .conversation(p.conversation))
+        #expect(model.draft == "unsent")
+        #expect(model.turns.value?.map(\.prompt) == [p.prompt])
+        model.draft = ""
 
         // A follow-up is launched only after confirmation, in the worktree.
         await model.openConversation(p.conversation).value
@@ -173,8 +181,13 @@ struct EndToEndTests {
 
         // A second, clean checkout of the main one is created and selected,
         // with a new conversation; its review shows no changes at the main
-        // checkout's commit, and the main checkout keeps its own change.
+        // checkout's commit, and the main checkout keeps its own change. The
+        // main checkout's draft and the inspector are kept.
         await model.selectCheckout(main).value
+        await model.newConversation().value
+        model.draft = "draft in main"
+        model.isInspectorShown = true
+        model.inspectorTab = .review
         let base = try #require(model.checkouts.value?.first { $0.path == p.project }?.head)
         let creating = try #require(model.createWorkspace())
         await creating.value
@@ -186,6 +199,9 @@ struct EndToEndTests {
         #expect(model.selectedCheckout?.path == created.path)
         #expect(model.selectedCheckout?.isDetached == true)
         #expect(model.detail == .newConversation)
+        #expect(model.draft == "")
+        #expect(model.isInspectorShown)
+        #expect(model.inspectorTab == .review)
         #expect(model.conversations == .loaded([]))
         guard case .loaded(.ready(let createdReview)) = model.review else {
             Issue.record("created checkout review: \(model.review)")
@@ -214,7 +230,27 @@ struct EndToEndTests {
         #expect(afterReview.files.map(\.path) == [p.secondPath])
         #expect(afterReview.files.map(\.status) == ["??"])
 
+        // In the created checkout, its changed file leads to the second
+        // assignment's run and back to that conversation with its draft.
+        #expect(await eventually { model.turns.value?.count == 1 })
+        let secondRun = try #require(model.turns.value?.first?.runID)
+        model.draft = "unsent in the created checkout"
+        await model.selectDetail(.file(p.secondPath)).value
+        #expect(model.fileRuns.value?.map(\.runID) == [secondRun])
+        #expect(model.fileRuns.value?.map(\.conversationID) == [secondConversation])
+        await model.openRun(secondRun).value
+        #expect(model.run.value?.workspace == created.path)
+        #expect(model.run.value?.changes.map(\.path) == [p.secondPath])
+        #expect(model.canReturnToConversation)
+        await model.returnToConversation().value
+        #expect(model.detail == .conversation(secondConversation))
+        #expect(model.draft == "unsent in the created checkout")
+
+        // The main checkout keeps its own conversation, change and draft.
         await model.selectCheckout(main).value
+        #expect(model.hasDraft(nil))
+        await model.newConversation().value
+        #expect(model.draft == "draft in main")
         #expect(model.conversations.value?.map(\.id) == [newConversation])
         guard case .loaded(.ready(let mainAfter)) = model.review else {
             Issue.record("main review after: \(model.review)")

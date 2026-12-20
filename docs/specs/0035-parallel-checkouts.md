@@ -6,7 +6,7 @@ While an agent works in one checkout, the user starts a second assignment in a s
 
 ## User outcome
 
-- **Desktop.** The sidebar's New Checkout button (icon `plus.square.on.square`, next to Remove Project) creates a checkout of the selected one's commit. The new checkout is listed with the project's other checkouts, selected, and opens a new conversation. A refusal is shown with the command's message and changes nothing. Review shows the new checkout's own changes. Selecting a checkout returns to its own conversations and review.
+- **Desktop.** The sidebar's New Checkout button (icon `plus.square.on.square`, below the selected project's checkouts) creates a checkout of the selected one's commit. The new checkout is listed with the project's other checkouts, selected, and opens a new conversation. A refusal is shown with the command's message and changes nothing. Review shows the new checkout's own changes. Selecting a checkout returns to its own conversations and review.
 - **Command.** `callosum workspace create [--revision REV]` creates the checkout from the current directory and prints one JSON object and a newline: `{"version":1,"path":"…","base":"<full commit>","source":"…"}`. It contacts no model and needs no `SOMA_*` settings. On failure it prints to stderr only and exits 1. A usage error exits 2.
 
 ## Behavior and constraints
