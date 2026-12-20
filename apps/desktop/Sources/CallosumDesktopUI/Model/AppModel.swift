@@ -24,7 +24,9 @@ public final class AppModel {
     public private(set) var selectedProject: String?
     public private(set) var checkouts: Loadable<[Checkout]> = .idle
     public private(set) var selectedCheckout: Checkout?
-    public var tab: ContentTab = .conversations
+    /// What the inspector beside the conversation shows.
+    public var inspectorTab: InspectorTab = .review
+    public var isInspectorShown = false
     public private(set) var conversations: Loadable<[ConversationSummary]> = .idle
     public private(set) var review: Loadable<ReviewResult> = .idle
     /// Run IDs learned this session, newest first, by checkout path.
@@ -35,7 +37,17 @@ public final class AppModel {
     public private(set) var run: Loadable<RunRecord> = .idle
     public private(set) var fileRuns: Loadable<[PathChange]> = .idle
 
-    public var draft = ""
+    /// Unsent text by composer, kept in memory while the user switches
+    /// between conversations and checkouts.
+    public private(set) var drafts: [ComposerKey: String] = [:]
+    /// First lines of prompts seen this session, by conversation ID, in
+    /// memory only: the conversation list carries no title.
+    public private(set) var titles: [String: String] = [:]
+    /// The conversation, or new-conversation composer, a file or run was
+    /// opened from in the selected checkout.
+    public private(set) var returnDetail: Detail?
+    /// Set when the composer should take keyboard focus; the view clears it.
+    public var wantsComposerFocus = false
     public var confirmation: FollowUpConfirmation?
     public private(set) var followUp: FollowUpSession?
     /// Whether the open panel for a new project is shown.
@@ -145,6 +157,7 @@ public final class AppModel {
         if checkout?.path != selectedCheckout?.path {
             conversations = .idle
             review = .idle
+            returnDetail = nil
         }
         selectedCheckout = checkout
         let detailLoad = selectDetail(newDetail)
@@ -240,8 +253,12 @@ public final class AppModel {
 
     @discardableResult
     public func selectDetail(_ newDetail: Detail?) -> Task<Void, Never> {
+        switch newDetail {
+        case .conversation, .newConversation: returnDetail = newDetail
+        case nil: returnDetail = nil
+        case .run, .file: break
+        }
         if newDetail != detail {
-            draft = ""
             turns = .idle
             run = .idle
             fileRuns = .idle
@@ -254,22 +271,70 @@ public final class AppModel {
     @discardableResult
     public func openRun(_ id: String) -> Task<Void, Never> {
         addRun(id)
-        tab = .activity
+        inspectorTab = .activity
         return selectDetail(.run(id))
     }
 
     @discardableResult
     public func openConversation(_ id: String) -> Task<Void, Never> {
-        tab = .conversations
-        return selectDetail(.conversation(id))
+        selectDetail(.conversation(id))
     }
 
     /// Opens the composer for a new conversation in the selected checkout.
     @discardableResult
     public func newConversation() -> Task<Void, Never> {
         guard selectedCheckout != nil else { return Task {} }
-        tab = .conversations
+        wantsComposerFocus = true
         return selectDetail(.newConversation)
+    }
+
+    /// Whether a file or run is shown that was opened from a conversation.
+    public var canReturnToConversation: Bool {
+        switch detail {
+        case .file, .run: returnDetail != nil
+        default: false
+        }
+    }
+
+    /// Goes back from a file or run to the conversation it was opened from,
+    /// with its draft.
+    @discardableResult
+    public func returnToConversation() -> Task<Void, Never> {
+        guard canReturnToConversation, let target = returnDetail else { return Task {} }
+        return selectDetail(target)
+    }
+
+    /// The selected checkout's conversations, newest first, grouped by day
+    /// as the sidebar shows them.
+    public var recentGroups: [RecentGroup] {
+        RecentGroup.group(conversations.value ?? [], now: .now, calendar: .current)
+    }
+
+    /// Opens the conversation `offset` places after the open one in
+    /// `recentGroups` order, stopping at either end. Without an open
+    /// conversation it opens the newest one.
+    @discardableResult
+    public func openAdjacentConversation(_ offset: Int) -> Task<Void, Never> {
+        let ids = recentGroups.flatMap(\.conversations).map(\.id)
+        guard !ids.isEmpty else { return Task {} }
+        var index = 0
+        if case .conversation(let id) = detail, let current = ids.firstIndex(of: id) {
+            index = min(max(current + offset, 0), ids.count - 1)
+        }
+        guard detail != .conversation(ids[index]) else { return Task {} }
+        return openConversation(ids[index])
+    }
+
+    /// Whether the composer of `conversation` (nil: a new one) in the
+    /// selected checkout has unsent text.
+    public func hasDraft(_ conversation: String?) -> Bool {
+        guard let checkout = selectedCheckout else { return false }
+        return drafts[ComposerKey(checkout: checkout.path, conversation: conversation)] != nil
+    }
+
+    /// The conversation's title if a prompt of it was seen, else its ID.
+    public func title(of conversation: String) -> String {
+        titles[conversation] ?? conversation
     }
 
     /// The selected changed file, from the loaded review.
@@ -290,7 +355,10 @@ public final class AppModel {
         switch shown {
         case .conversation(let id):
             if turns.value == nil { turns = .loading }
-            task = load({ try await callosum.turns(of: id) }, isCurrent: isCurrent, apply: { [weak self] in self?.turns = $0 })
+            task = load({ try await callosum.turns(of: id) }, isCurrent: isCurrent) { [weak self] result in
+                self?.turns = result
+                if let prompt = result.value?.first?.prompt { self?.remember(prompt, as: id) }
+            }
         case .run(let id):
             if run.value == nil { run = .loading }
             task = load({ try await callosum.run(id) }, isCurrent: isCurrent, apply: { [weak self] in self?.run = $0 })
@@ -340,6 +408,32 @@ public final class AppModel {
         }
     }
 
+    /// The selected composer's draft key, if a composer is shown.
+    private var composerKey: ComposerKey? {
+        guard let checkout = selectedCheckout, let target = composerTarget else { return nil }
+        return ComposerKey(checkout: checkout.path, conversation: target)
+    }
+
+    /// The shown composer's unsent text; empty when no composer is shown.
+    public var draft: String {
+        get { composerKey.flatMap { drafts[$0] } ?? "" }
+        set {
+            guard let key = composerKey else { return }
+            drafts[key] = newValue.isEmpty ? nil : newValue
+        }
+    }
+
+    /// Asks the shown composer to take keyboard focus.
+    public func focusComposer() {
+        if composerKey != nil { wantsComposerFocus = true }
+    }
+
+    private func remember(_ prompt: String, as conversation: String) {
+        let line = prompt.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
+        let title = line.trimmingCharacters(in: .whitespaces)
+        if !title.isEmpty { titles[conversation] = String(title.prefix(120)) }
+    }
+
     /// Whether the composer can ask to send its text: a follow-up in a
     /// conversation, or the first message of a new one.
     public var canRequestFollowUp: Bool {
@@ -363,7 +457,8 @@ public final class AppModel {
     public func confirmFollowUp() -> Task<Void, Never>? {
         guard let request = confirmation, let tool = callosum, followUp?.isRunning != true else { return nil }
         confirmation = nil
-        draft = ""
+        let key = ComposerKey(checkout: request.checkout, conversation: request.conversationID)
+        drafts[key] = nil
         var session = FollowUpSession(conversationID: request.conversationID, isStart: request.conversationID == nil,
                                       checkout: request.checkout, text: request.text)
         let command = Callosum(executable: tool, checkout: URL(fileURLWithPath: request.checkout, isDirectory: true))
@@ -377,7 +472,7 @@ public final class AppModel {
         } catch {
             session.launchError = error.localizedDescription
             followUp = session
-            draft = request.text
+            drafts[key] = request.text
             return nil
         }
         followUp = session
@@ -408,6 +503,7 @@ public final class AppModel {
             if followUp?.runID == nil, let run = progress.runID { followUp?.runID = run }
             if progress.kind == .accepted, followUp?.isStart == true, followUp?.conversationID == nil {
                 followUp?.conversationID = progress.fields["conversation"]
+                if let session = followUp, let id = session.conversationID { remember(session.text, as: id) }
             }
             if progress.kind == .state, let state = progress.fields["state"] { followUp?.state = state }
         case .stderr(let line):
@@ -421,17 +517,18 @@ public final class AppModel {
         process = nil
         guard let session = followUp else { return }
         if let run = session.runID { addRun(run, checkout: request.checkout) }
+        let key = ComposerKey(checkout: request.checkout, conversation: request.conversationID)
+        if session.runID == nil, session.exitStatus != 0, drafts[key] == nil {
+            // Refused before a run was accepted, so nothing was recorded:
+            // give the text back to its composer, wherever the user is now.
+            drafts[key] = request.text
+        }
         guard selectedCheckout?.path == request.checkout else { return }
         let list = reloadConversations()
         let composer: Detail = request.conversationID.map(Detail.conversation) ?? .newConversation
         guard detail == composer else {
             await list.value
             return
-        }
-        if session.runID == nil, session.exitStatus != 0, draft.isEmpty {
-            // Refused before a run was accepted, so nothing was recorded:
-            // give the text back.
-            draft = request.text
         }
         if request.conversationID != nil {
             await reloadDetail().value
@@ -443,11 +540,11 @@ public final class AppModel {
         // the same checkout, if the user is still on the composer.
         guard let id = session.conversationID, conversations.value?.contains(where: { $0.id == id }) == true,
               selectedCheckout?.path == request.checkout, detail == .newConversation else { return }
-        let typed = draft
-        let load = selectDetail(.conversation(id))
         // Text typed during the run becomes the follow-up draft.
-        draft = typed
-        await load.value
+        if let typed = drafts.removeValue(forKey: key) {
+            drafts[ComposerKey(checkout: request.checkout, conversation: id)] = typed
+        }
+        await selectDetail(.conversation(id)).value
     }
 }
 
