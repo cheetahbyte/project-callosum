@@ -30,6 +30,9 @@ const (
 	// RefusedFollowUp: the follow-up during RunID was not accepted (Err),
 	// also when RunID was pinned and is not the conversation's live run.
 	RefusedFollowUp RefusalReason = "follow_up"
+	// RefusedConversationLive: Conversation is working in RunID and the
+	// request asked for its next turn only (NextTurn).
+	RefusedConversationLive RefusalReason = "conversation_live"
 	// RefusedAsk: the side question during RunID was not accepted (Err).
 	RefusedAsk RefusalReason = "ask"
 	// RefusedEarlierRun: earlier run RunID of Conversation is unusable

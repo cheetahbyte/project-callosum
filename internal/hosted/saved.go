@@ -13,7 +13,26 @@ var (
 	refusedUnknown  = &refusal{status: http.StatusNotFound, code: wire.CodeUnknownRun, message: "no such run: it never existed, was evicted, or predates a host restart"}
 	refusedNotOwner = &refusal{status: http.StatusConflict, code: wire.CodeNotOwner, message: "the run is live in another process; this host cannot stream or cancel it"}
 	refusedHistory  = &refusal{status: http.StatusInternalServerError, code: wire.CodeInternal, message: "the host could not read the run's work history"}
+
+	refusedNotSteerable  = &refusal{status: http.StatusConflict, code: wire.CodeNotSteerable, message: "the run takes no steering: it ended, is finishing, or its process is gone; nothing was recorded"}
+	refusedInMemorySteer = &refusal{status: http.StatusConflict, code: wire.CodeNotSteerable, message: "this host keeps no work history, so its runs take no steering; nothing was recorded"}
 )
+
+// refusedSteer is the answer to steering the runtime refused. Only safe
+// text reaches a client; the message is never echoed.
+func refusedSteer(err error) *refusal {
+	switch {
+	case errors.Is(err, runtime.ErrRunNotActive), errors.Is(err, runtime.ErrRunFinishing):
+		return refusedNotSteerable
+	case errors.Is(err, runtime.ErrRequestReused):
+		return &refusal{status: http.StatusConflict, code: wire.CodeRequestConflict, message: "the request ID was already used for other work or steering; nothing was recorded"}
+	case errors.Is(err, runtime.ErrSteeringInvalid):
+		return &refusal{status: http.StatusBadRequest, code: wire.CodeInvalidRequest, message: "the steering must be non-empty text of at most 16 KiB; nothing was recorded"}
+	case errors.Is(err, runtime.ErrRunNotFound), errors.Is(err, runtime.ErrNoWorkHistory):
+		return refusedUnknown
+	}
+	return &refusal{status: http.StatusInternalServerError, code: wire.CodeInternal, message: "the host could not record the steering"}
+}
 
 // find returns the run named id: one the host holds, or, on a durable
 // host, one read from the work history (see saved).
