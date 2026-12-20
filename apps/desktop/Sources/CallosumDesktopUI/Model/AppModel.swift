@@ -52,6 +52,8 @@ public final class AppModel {
     public private(set) var followUp: FollowUpSession?
     /// Whether the open panel for a new project is shown.
     public var isAddingProject = false
+    /// The latest second checkout the user asked for, from creation to result.
+    public private(set) var workspaceCreation: Loadable<CreatedWorkspace> = .idle
 
     /// Host availability by checkout path.
     public internal(set) var hosts: [String: HostAvailability] = [:]
@@ -211,6 +213,55 @@ public final class AppModel {
         }
         checkoutsTask = task
         return task
+    }
+
+    // MARK: New workspace
+
+    /// Whether a second checkout of the selected one can be created now.
+    public var canCreateWorkspace: Bool {
+        selectedCheckout != nil && callosum != nil && workspaceCreation != .loading
+    }
+
+    /// Asks the command for a second, clean checkout of the selected one's
+    /// `HEAD`, for work in parallel with it. Once created, the checkouts are
+    /// listed again and, if the user still has the source selected, the new
+    /// checkout is selected with a new conversation, so a second assignment
+    /// can start there. A failure is shown and changes nothing. The returned
+    /// task ends when that is done; nil if nothing was started.
+    @discardableResult
+    public func createWorkspace() -> Task<Void, Never>? {
+        guard canCreateWorkspace, let source = selectedCheckout, let tool = callosum else { return nil }
+        let project = selectedProject
+        workspaceCreation = .loading
+        let git = git
+        return Task {
+            let created: CreatedWorkspace
+            do {
+                created = try await Callosum(executable: tool, checkout: source.url).createWorkspace()
+            } catch {
+                workspaceCreation = .failed(error.localizedDescription)
+                return
+            }
+            workspaceCreation = .loaded(created)
+            guard selectedProject == project else { return }
+            let list = await Checkouts.list(in: URL(fileURLWithPath: project ?? source.path, isDirectory: true), git: git)
+            guard selectedProject == project else { return }
+            checkouts = .loaded(list)
+            // Navigate only if the user did not move on meanwhile.
+            guard selectedCheckout?.path == source.path,
+                  let linked = list.first(where: { Self.sameDirectory($0.path, created.path) }) else { return }
+            await selectCheckout(linked).value
+            await newConversation().value
+        }
+    }
+
+    /// Clears a finished creation's result, such as a shown refusal.
+    public func dismissWorkspaceCreation() {
+        if workspaceCreation != .loading { workspaceCreation = .idle }
+    }
+
+    private static func sameDirectory(_ a: String, _ b: String) -> Bool {
+        a == b || URL(fileURLWithPath: a).resolvingSymlinksInPath().path == URL(fileURLWithPath: b).resolvingSymlinksInPath().path
     }
 
     // MARK: Lists of the checkout

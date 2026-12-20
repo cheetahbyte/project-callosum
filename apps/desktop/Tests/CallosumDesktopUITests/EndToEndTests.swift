@@ -12,6 +12,10 @@ private struct Prepared: Decodable {
     /// The first message of a conversation started in the main checkout.
     let start, startAnswer, startedPath: String
     let changedPath: String
+    /// The first message of a second assignment in a created checkout.
+    let second, secondAnswer, secondPath: String
+    /// Where the command creates checkouts.
+    let workspaces: String
     /// Review paths and their porcelain status expected in the worktree.
     let reviewFiles: [String: String]
     let branch: String
@@ -174,5 +178,84 @@ struct EndToEndTests {
         // The worktree still has only its own conversation.
         await model.selectCheckout(worktree).value
         #expect(model.conversations.value?.map(\.id) == [p.conversation])
+
+        // A second, clean checkout of the main one is created and selected,
+        // with a new conversation; its review shows no changes at the main
+        // checkout's commit, and the main checkout keeps its own change. The
+        // main checkout's draft and the inspector are kept.
+        await model.selectCheckout(main).value
+        await model.newConversation().value
+        model.draft = "draft in main"
+        model.isInspectorShown = true
+        model.inspectorTab = .review
+        let base = try #require(model.checkouts.value?.first { $0.path == p.project }?.head)
+        let creating = try #require(model.createWorkspace())
+        await creating.value
+        let created = try #require(model.workspaceCreation.value, "creation: \(model.workspaceCreation)")
+        #expect(created.base == base)
+        #expect(created.source == p.project)
+        #expect((created.path as NSString).deletingLastPathComponent == p.workspaces)
+        #expect(Set(model.checkouts.value?.map(\.path) ?? []) == [p.project, p.checkout, created.path])
+        #expect(model.selectedCheckout?.path == created.path)
+        #expect(model.selectedCheckout?.isDetached == true)
+        #expect(model.detail == .newConversation)
+        #expect(model.draft == "")
+        #expect(model.isInspectorShown)
+        #expect(model.inspectorTab == .review)
+        #expect(model.conversations == .loaded([]))
+        guard case .loaded(.ready(let createdReview)) = model.review else {
+            Issue.record("created checkout review: \(model.review)")
+            return
+        }
+        #expect(createdReview.root == created.path)
+        #expect(createdReview.head == base)
+        #expect(createdReview.files.isEmpty)
+
+        // The second assignment runs in the created checkout only.
+        model.draft = p.second
+        model.requestFollowUp()
+        #expect(model.confirmation?.checkout == created.path)
+        let secondStart = try #require(model.confirmFollowUp())
+        await secondStart.value
+        let second = try #require(model.followUp)
+        #expect(second.exitStatus == 0, "second assignment messages: \(second.messages)")
+        #expect(second.answer == p.secondAnswer)
+        let secondConversation = try #require(second.conversationID)
+        #expect(model.detail == .conversation(secondConversation))
+        await model.reloadReview().value
+        guard case .loaded(.ready(let afterReview)) = model.review else {
+            Issue.record("created checkout review after the assignment: \(model.review)")
+            return
+        }
+        #expect(afterReview.files.map(\.path) == [p.secondPath])
+        #expect(afterReview.files.map(\.status) == ["??"])
+
+        // In the created checkout, its changed file leads to the second
+        // assignment's run and back to that conversation with its draft.
+        #expect(await eventually { model.turns.value?.count == 1 })
+        let secondRun = try #require(model.turns.value?.first?.runID)
+        model.draft = "unsent in the created checkout"
+        await model.selectDetail(.file(p.secondPath)).value
+        #expect(model.fileRuns.value?.map(\.runID) == [secondRun])
+        #expect(model.fileRuns.value?.map(\.conversationID) == [secondConversation])
+        await model.openRun(secondRun).value
+        #expect(model.run.value?.workspace == created.path)
+        #expect(model.run.value?.changes.map(\.path) == [p.secondPath])
+        #expect(model.canReturnToConversation)
+        await model.returnToConversation().value
+        #expect(model.detail == .conversation(secondConversation))
+        #expect(model.draft == "unsent in the created checkout")
+
+        // The main checkout keeps its own conversation, change and draft.
+        await model.selectCheckout(main).value
+        #expect(model.hasDraft(nil))
+        await model.newConversation().value
+        #expect(model.draft == "draft in main")
+        #expect(model.conversations.value?.map(\.id) == [newConversation])
+        guard case .loaded(.ready(let mainAfter)) = model.review else {
+            Issue.record("main review after: \(model.review)")
+            return
+        }
+        #expect(mainAfter.files.map(\.path).sorted() == [p.mainOnlyPath, p.startedPath].sorted())
     }
 }

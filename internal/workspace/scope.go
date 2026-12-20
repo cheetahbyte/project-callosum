@@ -2,6 +2,7 @@
 // requested directory and detects when the path a session works in no
 // longer names the directory it chose. Clients keep their own state and
 // commands and ask this package before they change or use the workspace.
+// It also provisions a separate Git checkout for parallel work (Provision).
 package workspace
 
 import (
