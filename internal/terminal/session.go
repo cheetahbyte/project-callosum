@@ -29,6 +29,7 @@ type Session struct {
 	Out, Err   io.Writer       // answer text; everything else
 	Interrupts <-chan struct{} // one value per Ctrl-C
 	Access     Access
+	Budget     Budget // limits for ordinary turns, not questions or steering
 	Workspace  string
 	Resume     string    // a saved conversation to show and continue
 	Input      *Terminal // the input terminal, or nil for plain line input
@@ -101,8 +102,11 @@ func (s *Session) access() string {
 }
 
 func (s *Session) banner() {
-	access := s.access()
-	s.screen.line(fmt.Sprintf("callosum · %s · %s · /help lists commands", s.Workspace, access), true)
+	parts := []string{"callosum", s.Workspace, s.access()}
+	if limits := s.Budget.flags(); len(limits) > 0 {
+		parts = append(parts, strings.Join(limits, " "))
+	}
+	s.screen.line(strings.Join(append(parts, "/help lists commands"), " · "), true)
 	if s.Access == AccessNative {
 		s.screen.line("warning: every run may execute any shell command as your OS user, including outside this directory", false)
 	}
@@ -241,7 +245,7 @@ type sent struct {
 func (s *Session) start(ctx context.Context, prompt string) *work {
 	run, cancel := context.WithCancel(ctx)
 	w := &work{prompt: prompt, cancel: cancel, events: make(chan Event), done: make(chan sent, 1), p: progress{start: time.Now()}}
-	turn := Turn{Prompt: prompt, Conversation: s.conversation, Access: s.Access}
+	turn := Turn{Prompt: prompt, Conversation: s.conversation, Access: s.Access, Budget: s.Budget}
 	go func() {
 		res, err := s.Transport.Send(run, turn, func(e Event) { w.events <- e })
 		w.done <- sent{res, err}

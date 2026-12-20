@@ -179,7 +179,7 @@ func TestPromptsThatLookLikeArguments(t *testing.T) {
 	p.setenv(t)
 	cli := &CLI{Path: callosumBin}
 	var conversation string
-	prompts := []string{"resume", "history", "--read-only", "-x"}
+	prompts := []string{"resume", "history", "ask", "steer", "handoff", "--read-only", "-x"}
 	for i, prompt := range prompts {
 		res, err := cli.Send(t.Context(), Turn{Prompt: prompt}, func(Event) {})
 		if err != nil || res.Outcome != "completed" {
@@ -197,9 +197,16 @@ func TestPromptsThatLookLikeArguments(t *testing.T) {
 	if got := p.texts(len(prompts)); got[len(got)-1] != "resume" {
 		t.Fatalf("follow-up sent as %q", got)
 	}
-	// The command cannot take this one (see turnArgs): nothing is sent.
-	if _, err := cli.Send(t.Context(), Turn{Prompt: "resume", Access: AccessReadOnly}, func(Event) {}); !errors.Is(err, ErrUnsendable) {
-		t.Fatalf("error %v", err)
+	// The command cannot take these (see turnArgs): nothing is sent.
+	for _, turn := range []Turn{
+		{Prompt: "resume", Access: AccessReadOnly},
+		{Prompt: "handoff", Access: AccessReadOnly},
+		{Prompt: "ask", Budget: Budget{MaxRequests: 4}},
+		{Prompt: "steer", Budget: Budget{Timeout: time.Minute}},
+	} {
+		if _, err := cli.Send(t.Context(), turn, func(Event) {}); !errors.Is(err, ErrUnsendable) {
+			t.Fatalf("%+v: error %v", turn, err)
+		}
 	}
 	if n := len(p.requests()); n != len(prompts)+1 {
 		t.Fatalf("%d requests", n)

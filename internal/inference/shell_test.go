@@ -83,14 +83,14 @@ func TestRunNativeOffersShellWithStrictSchemaAndCanonicalArgs(t *testing.T) {
 		}
 		timeout := schema.Properties["timeout_seconds"]
 		if fmt.Sprint(schema.Required) != "[command]" || schema.Properties["cwd"].Type != "string" ||
-			timeout.Type != "integer" || timeout.Minimum == nil || *timeout.Minimum != 1 || timeout.Maximum == nil || *timeout.Maximum != 120 {
+			timeout.Type != "integer" || timeout.Minimum == nil || *timeout.Minimum != 1 || timeout.Maximum == nil || *timeout.Maximum != 1800 {
 			t.Fatalf("shell schema = %s", ts.Schema)
 		}
 		if !strings.Contains(ts.Description, "not a sandbox") {
 			t.Fatalf("shell description implies isolation: %q", ts.Description)
 		}
 	}
-	if fmt.Sprint(names) != "[list read write edit shell]" {
+	if fmt.Sprint(names) != "[list read find grep write edit shell]" {
 		t.Fatalf("tools = %v", names)
 	}
 }
@@ -98,7 +98,7 @@ func TestRunNativeOffersShellWithStrictSchemaAndCanonicalArgs(t *testing.T) {
 func TestShellArgumentsAreStrict(t *testing.T) {
 	for _, args := range []string{
 		`{}`, `{"command":""}`, `{"command":1}`, `{"command":null}`, `{"command":"x","cwd":""}`,
-		`{"command":"x","timeout_seconds":0}`, `{"command":"x","timeout_seconds":121}`, `{"command":"x","timeout_seconds":-1}`,
+		`{"command":"x","timeout_seconds":0}`, `{"command":"x","timeout_seconds":1801}`, `{"command":"x","timeout_seconds":-1}`,
 		`{"command":"x","timeout_seconds":1.5}`, `{"command":"x","timeout_seconds":"5"}`, `{"command":"x","path":"."}`,
 		`{"command":"x","command":"y"}`,
 	} {

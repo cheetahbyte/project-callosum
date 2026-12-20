@@ -7,7 +7,7 @@ While a durable execution is working, ask its agent a separate text-only questio
 ## Contract
 
 ```sh
-callosum [--request-id ID] [--timeout 5m] ask RUN_ID "question"
+callosum [--request-id ID] [--timeout 30m] ask RUN_ID "question"
 ```
 
 - **Target.** `RUN_ID` (or a unique prefix of at least four characters) names a durable run that is live: unfinished, without a recovery decision, and with its owning process holding the conversation lock. The asker must be in the run's workspace and use the same Soma endpoint, upstream and model. Otherwise nothing is accepted or sent.

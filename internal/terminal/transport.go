@@ -5,6 +5,8 @@ package terminal
 import (
 	"context"
 	"io"
+	"strconv"
+	"time"
 )
 
 // Access is the tool grant repeated for every run of a session.
@@ -18,11 +20,35 @@ const (
 	AccessNative   Access = "allow-native"
 )
 
+// Budget is the run limits repeated for every ordinary turn of a session.
+// A zero field leaves the command's default.
+type Budget struct {
+	Timeout     time.Duration
+	MaxRequests int
+	MaxCalls    int
+}
+
+// flags returns b as the command's flags, naming only the fields set.
+func (b Budget) flags() []string {
+	var args []string
+	if b.Timeout > 0 {
+		args = append(args, "--timeout", b.Timeout.String())
+	}
+	if b.MaxRequests > 0 {
+		args = append(args, "--max-requests", strconv.Itoa(b.MaxRequests))
+	}
+	if b.MaxCalls > 0 {
+		args = append(args, "--max-calls", strconv.Itoa(b.MaxCalls))
+	}
+	return args
+}
+
 // Turn is one prompt.
 type Turn struct {
 	Prompt       string
 	Conversation string // empty starts a new conversation
 	Access       Access
+	Budget       Budget // ignored with FollowUpRun: a follow-up takes no limits
 	FollowUpRun  string // require this live run; never continue its conversation
 }
 

@@ -65,15 +65,25 @@ func runLines(ctx context.Context, store *history.Store, id string) ([]string, e
 		state += " last_state=" + rec.State
 	}
 	g := rec.Grant
+	// A delegated run names its parent; its grant was derived from the
+	// parent's, not given by the user (granter run:PARENT, via=delegation).
+	delegated := " delegated_by=none"
+	if rec.DelegatedBy != "" {
+		delegated = fmt.Sprintf(" delegated_by=%s depth=%d allow_delegation=%t", rec.DelegatedBy, rec.Depth, rec.AllowDelegation)
+	}
+	grant := fmt.Sprintf("grant %s mode=%s scope=%s root=%q bounded=%t granter=%q via=%s duration=%s",
+		g.ID, g.Mode, g.Scope, g.Root, g.Bounded, g.Granter, g.Via, g.Duration)
+	if g.DerivedFrom != "" {
+		grant += " derived_from=" + g.DerivedFrom
+	}
 	lines := []string{
 		fmt.Sprintf("run %s conversation=%s instruction=%s#%d state=%s initiator=%s agent=%s instance=%s computer=%s workspace=%q provider=%s upstream=%q model=%q started=%s"+
-			" live=%t follows=%s retained=%t request_id=%q cancel_accepted=%t format=%d side_of=%s side_kind=%s snapshot_bytes=%s",
+			" live=%t follows=%s retained=%t request_id=%q cancel_accepted=%t format=%d side_of=%s side_kind=%s snapshot_bytes=%s handoff_of=%s",
 			rec.RunID, rec.ConversationID, rec.ConversationID, rec.InstructionSeq, state, rec.Initiator, rec.AgentID, rec.InstanceID,
 			rec.Computer, rec.Workspace, rec.Provider, rec.Upstream, rec.Model, rec.StartedAt.Format(time.RFC3339),
 			rec.Live, orElse(rec.FollowsRunID, "none"), rec.Retained, rec.ClientRequest, rec.CancelAccepted, rec.Format, orElse(rec.SideOf, "none"),
-			orElse(rec.SideKind, "none"), snapshotBytes(rec.SnapshotBytes)),
-		fmt.Sprintf("grant %s mode=%s scope=%s root=%q bounded=%t granter=%q via=%s duration=%s",
-			g.ID, g.Mode, g.Scope, g.Root, g.Bounded, g.Granter, g.Via, g.Duration),
+			orElse(rec.SideKind, "none"), snapshotBytes(rec.SnapshotBytes), orElse(rec.HandoffOf, "none")) + delegated,
+		grant,
 	}
 	for _, e := range rec.Entries {
 		lines = append(lines, entryLine(e))
@@ -83,6 +93,9 @@ func runLines(ctx context.Context, store *history.Store, id string) ([]string, e
 	}
 	for _, s := range rec.Steering {
 		lines = append(lines, fmt.Sprintf("steering %s seq=%d state=%s request=%s", s.ID, s.Seq, s.State, orElse(s.RequestID, "none")))
+	}
+	for _, c := range rec.Children {
+		lines = append(lines, childLine(c))
 	}
 	if rec.Outcome == "" {
 		lines = append(lines, recoveryLine(rec))
@@ -101,6 +114,13 @@ func callLine(c history.Call) string {
 		line += fmt.Sprintf(" path=%q", c.Path)
 	}
 	return line
+}
+
+// childLine shows a delegated child of the run, without brief or result.
+func childLine(c history.ChildLink) string {
+	return fmt.Sprintf("delegation child=%s depth=%d grant=%s allow_delegation=%t request=%s call=%q objective_rev=%d outcome=%s notice=%s delivered_request=%s superseded=%t",
+		c.RunID, c.Depth, c.Mode, c.AllowDelegation, c.RequestID, c.CallID, c.ObjectiveRev, orElse(c.Outcome, "unfinished"), c.Notice,
+		orElse(c.DeliveredRequest, "none"), c.Superseded)
 }
 
 // recoveryLine shows the recovery decision of a run without a terminal

@@ -14,41 +14,51 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/cheetahbyte/project-callosum/internal/delegation"
 	"github.com/cheetahbyte/project-callosum/internal/history"
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 	"github.com/cheetahbyte/project-callosum/internal/localtools"
 )
 
-const usage = `Usage: callosum [--interactive] [TOOL FLAG] [--resume ID]
+const usage = `Usage: callosum [--interactive] [TOOL FLAG] [LIMIT FLAGS] [--timeout 30m] [--resume ID]
        callosum [WORK FLAGS] [--] "prompt"
        callosum [WORK FLAGS] resume ID "follow-up"
-       callosum [--request-id ID] [--timeout 5m] ask RUN_ID "question"
+       callosum [WORK FLAGS] handoff ID "prompt"
+       callosum [--request-id ID] [--timeout 30m] ask RUN_ID "question"
        callosum [--request-id ID] steer RUN_ID "message"
        callosum resume [ID]
+       callosum [--max-context-bytes N] resume --context ID
        callosum history RUN_ID
        callosum history --path PATH
-       callosum --ephemeral [TOOL FLAG] [--timeout 5m] [--] "prompt"
+       callosum --ephemeral [TOOL FLAG] [LIMIT FLAGS] [--timeout 30m] [--] "prompt"
 
-Work flags: [TOOL FLAG] [--retain-context] [--request-id ID]
-            [--max-context-bytes N] [--timeout 5m]
+Work flags: [TOOL FLAG] [LIMIT FLAGS] [--retain-context] [--request-id ID]
+            [--max-context-bytes N] [--timeout 30m]
 Tool flags: --read-only | --allow-write | --allow-native
+Limit flags: [--max-requests N] [--max-calls N]
 
 By default no tools are available. Workspace modes can send file names
-and contents to the model. Use --read-only to inspect the current directory
-or --allow-write to also create and edit files. Edits persist after exit.
+and contents to the model. Use --read-only to list, read and search the
+current directory or --allow-write to also create and edit files. Edits persist after exit.
 --allow-native additionally grants unrestricted shell execution as your OS
 user, including outside this directory. Command output may reach the model.
 A tool flag grants access for that run only; resume never restores an
-earlier grant.
+earlier grant. A tool run also sends AGENTS.md from this directory (not
+its parents), up to 32768 bytes of UTF-8 text, as untrusted project
+guidance that grants nothing; stderr reports project_guidance=loaded with
+its size and digest, or skipped with a reason. It counts toward
+--max-context-bytes and is never saved. Runs without tools read nothing.
 
 Without a prompt, on a terminal or with --interactive, callosum starts an
 interactive session in this workspace: each line is a prompt, the first
 starts a conversation and later ones continue it. It takes only a tool
-flag, which grants that access to ordinary turns, --resume ID,
-which shows a saved conversation and continues it, and --interactive,
-which also reads prompts one per line from a pipe. Every turn is an
-saved run of this same program. While work is active, Enter asks a
-separate contextual question without tools; /steer changes the work.
+flag, which grants that access to ordinary turns; limit flags and
+--timeout, which bound each ordinary turn as they bound a prompt;
+--resume ID, which shows a saved conversation and continues it; and
+--interactive, which also reads prompts one per line from a pipe. Every
+turn is a saved run of this same program. While work is active, Enter
+asks a separate contextual question without tools or limit flags; /steer
+changes the work and never changes its grant or limits.
 Type /help for commands.
 
 Ordinary prompts save local history: the conversation text and a work
@@ -60,7 +70,30 @@ work history still never holds them. Without it, resume sends a summary of
 earlier tool calls. --request-id names the request so that resending it
 starts nothing new (default: random). --max-context-bytes caps the context
 resume rebuilds, from 1 to 262144 bytes (default 262144); a larger one is
-refused before anything is sent. Use --ephemeral for unsaved runs.
+refused before anything is sent, and nothing is ever cut or summarized to
+fit. Use --ephemeral for unsaved runs.
+resume --context ID shows, without contacting the model, how many bytes a
+continuation would send for the earlier turns, the headroom left for a
+prompt, and per turn its outcome, bytes, whether it is sent retained or as
+a summary, and its calls of unknown effect.
+handoff ID "prompt" starts a new conversation instead, whose first request
+is a handoff record of conversation ID, then the prompt. The record quotes
+every earlier prompt and delivered steering message, the safe tool record
+of each turn (tool, state, changed path or exit code, unknown effects) and
+the latest answer; it never holds other answers, tool arguments, tool
+results or file contents, even of runs that retained them. It is checked
+against --max-context-bytes and refused, never cut, if it does not fit.
+Conversation ID is not changed and can still be continued. A handoff is
+refused while that conversation is working or its delegated runs have not
+settled. The new run has only the tool flag given to handoff.
+
+--max-requests (1 to 64, default 32) and --max-calls (1 to 256, default
+64) bound requests and calls in the tool-enabled run you start. A run
+that needs more fails. Delegated children keep 8 and 16. --timeout
+(default 30m) bounds the whole run and its children. shell runs in the
+foreground: timeout_seconds may be up to 1800 but never outlasts
+--timeout, and a running command shows a status line on stderr every 30s.
+Interrupting stops the command but does not undo its effects.
 
 A durable prompt first reports earlier runs that were interrupted or
 stopped. Recovery never runs, retries or resumes anything: an operation
@@ -80,6 +113,12 @@ message, at most 16384 bytes, and the run delivers it before its next model
 request. A tool call or final reply based on the old objective then does
 not start or complete. Steering never changes the run's tools or grant.
 steer contacts no model and needs no Soma settings.
+A durable run with a tool flag may hand a brief to a separate child run
+by itself; no flag or prompt enables or approves this. A child receives
+only the brief, at most read-only access and never more than its parent.
+Its result arrives in the parent automatically; there is nothing to wait
+for or poll. If the parent finishes first, the process stays until the
+children end or the original --timeout; interrupting stops them.
 Set SOMA_URL, SOMA_TOKEN, SOMA_UPSTREAM and SOMA_MODEL. Use --timeout with
 a positive duration.`
 
@@ -87,12 +126,22 @@ func main() { os.Exit(start(os.Args[1:], os.Stdin, os.Stdout, os.Stderr)) }
 
 // command is a parsed command line.
 type command struct {
-	sub       string   // "resume", "history", "ask", "steer" or empty for a prompt
+	sub       string   // "resume", "history", "ask", "steer", "handoff" or empty for a prompt
 	args      []string // positional arguments, including sub
 	ephemeral bool
 	timeout   time.Duration
-	work      durable // the new run's choices; conversation is set by run
+	budget    inference.Budget // the root run's limits; children keep the defaults
+	work      durable          // the new run's choices; conversation is set by run
 }
+
+// Limits of the run a user starts (--max-requests, --max-calls). A root
+// can never spend more requests than its delegation tree.
+const (
+	defaultMaxRequests = 32
+	maxMaxRequests     = delegation.MaxRequests
+	defaultMaxCalls    = 64
+	maxMaxCalls        = 256
+)
 
 // parse parses a command line. help is true for no arguments or --help; ok
 // is false for a usage error.
@@ -103,7 +152,9 @@ func parse(args []string) (c command, help, ok bool) {
 	readOnly := flags.Bool("read-only", false, "")
 	allowWrite := flags.Bool("allow-write", false, "")
 	native := flags.Bool("allow-native", false, "")
-	timeout := flags.Duration("timeout", 5*time.Minute, "")
+	timeout := flags.Duration("timeout", 30*time.Minute, "")
+	maxRequests := flags.Int("max-requests", defaultMaxRequests, "")
+	maxCalls := flags.Int("max-calls", defaultMaxCalls, "")
 	retain := flags.Bool("retain-context", false, "")
 	requestID := flags.String("request-id", "", "")
 	maxContext := flags.Int("max-context-bytes", inference.MaxContextBytes, "")
@@ -113,27 +164,25 @@ func parse(args []string) (c command, help, ok bool) {
 	if len(args) == 0 || errors.Is(err, flag.ErrHelp) {
 		return c, true, false
 	}
-	c = command{args: flags.Args(), ephemeral: *ephemeral, timeout: *timeout, work: durable{
+	c = command{args: flags.Args(), ephemeral: *ephemeral, timeout: *timeout, budget: inference.Budget{MaxRequests: *maxRequests, MaxCalls: *maxCalls}, work: durable{
 		access: grantedAccess(*readOnly, *allowWrite, *native), retain: *retain, requestID: *requestID, maxContext: *maxContext, liveFollowUp: *liveFollowUp,
 	}}
-	switch flags.Arg(0) {
-	case "resume", "history", "ask", "steer":
-		if !*ephemeral && args[0] != "--" {
-			c.sub = flags.Arg(0)
-		}
-	}
-	// Work flags apply to a new durable run only: a prompt, or resume with
-	// a follow-up. Listing, inspection and history take none of them, and
-	// an earlier grant is never restored. A side question takes only a
-	// request ID: it never has tools or earlier context. Steering takes
-	// only a request ID: it runs nothing.
-	work := !*ephemeral && (c.sub == "" || c.sub == "resume" && flags.NArg() == 3)
+	c.sub = subcommand(flags.Arg(0), *ephemeral, args[0] == "--")
+	// Work flags apply to a new durable run only: a prompt, resume with a
+	// follow-up, or a handoff. Listing, inspection and history take none of
+	// them, and an earlier grant is never restored. The context view takes
+	// only the limit it reports against. A side question takes only a
+	// request ID: it never has tools or earlier context. Steering takes only
+	// a request ID: it runs nothing. Tool and limit flags also apply to an
+	// ephemeral run.
+	contextView := c.sub == "resume" && flags.NArg() == 3 && flags.Arg(1) == "--context"
+	work := !*ephemeral && (c.sub == "" || c.sub == "resume" && flags.NArg() == 3 && !contextView || c.sub == "handoff")
 	set := map[string]bool{}
 	flags.Visit(func(f *flag.Flag) { set[f.Name] = true })
-	durableOnly := set["retain-context"] || set["max-context-bytes"] || set["request-id"] && c.sub != "ask" && c.sub != "steer"
+	c.work.limited = set["max-requests"] || set["max-calls"]
 	conflict := (*readOnly && *allowWrite) || (*native && (*readOnly || *allowWrite))
-	misused := (c.work.access != inference.AccessNone && c.sub != "" && !work) || (durableOnly && !work) || misusedFlag(c, set)
-	badValue := *timeout <= 0 || *maxContext < 1 || *maxContext > inference.MaxContextBytes || set["request-id"] && !validRequestID(*requestID)
+	misused := misusedFlags(c, set, work, contextView)
+	badValue := *timeout <= 0 || *maxContext < 1 || *maxContext > inference.MaxContextBytes || set["request-id"] && !validRequestID(*requestID) || !validBudget(c.budget)
 	if err != nil || conflict || misused || badValue || !validArguments(c.args, c.sub) {
 		return c, false, false
 	}
@@ -143,12 +192,39 @@ func parse(args []string) (c command, help, ok bool) {
 	return c, false, true
 }
 
-// misusedFlag checks command-specific flag restrictions.
-func misusedFlag(c command, set map[string]bool) bool {
-	if set["live-follow-up"] && (c.work.liveFollowUp == "" || c.sub != "resume" || len(c.args) != 3 || c.work.access != inference.AccessNone || c.work.retain) {
-		return true
+// validBudget reports whether b is within the bounds of the limit flags.
+func validBudget(b inference.Budget) bool {
+	return b.MaxRequests >= 1 && b.MaxRequests <= maxMaxRequests && b.MaxCalls >= 1 && b.MaxCalls <= maxMaxCalls
+}
+
+// misusedFlags rejects work flags on commands that cannot start the
+// required run; the context view takes only --max-context-bytes. Steering
+// runs nothing, so it also rejects a timeout. --live-follow-up pins a
+// follow-up, which takes no tool, limit or retention flag.
+func misusedFlags(c command, set map[string]bool, work, contextView bool) bool {
+	rootOnly := c.work.access != inference.AccessNone || c.work.limited
+	durableOnly := set["retain-context"] || set["max-context-bytes"] && !contextView || set["request-id"] && c.sub != "ask" && c.sub != "steer"
+	pinned := set["live-follow-up"] && (c.work.liveFollowUp == "" || c.sub != "resume" || len(c.args) != 3 || contextView || rootOnly || c.work.retain)
+	return !work && (rootOnly && c.sub != "" || durableOnly) || c.sub == "steer" && set["timeout"] || pinned
+}
+
+// subcommand returns the subcommand a first argument names, or "" for a
+// prompt: after "--", and with --ephemeral except for handoff, which is
+// named so that run can refuse it plainly.
+func subcommand(name string, ephemeral, prompt bool) string {
+	switch {
+	case prompt:
+		return ""
+	case name == "handoff":
+		return name
+	case ephemeral:
+		return ""
 	}
-	return c.sub == "steer" && set["timeout"]
+	switch name {
+	case "resume", "history", "ask", "steer":
+		return name
+	}
+	return ""
 }
 
 func run(args []string, out, errOut io.Writer) int {
@@ -161,6 +237,8 @@ func run(args []string, out, errOut io.Writer) int {
 		return 2
 	case c.sub == "history":
 		return showWork(c.args[1:], out, errOut)
+	case c.sub == "resume" && len(c.args) == 3 && c.args[1] == "--context":
+		return contextView(c.args[2], c.work.maxContext, out, errOut)
 	case c.sub == "resume" && len(c.args) < 3:
 		var id string
 		if len(c.args) == 2 {
@@ -173,6 +251,11 @@ func run(args []string, out, errOut io.Writer) int {
 		c.work.sideOf, c.work.sideKind = c.args[1], history.SideQuestion
 	case c.sub == "steer":
 		return steer(c.args[1], c.args[2], c.work.requestID, errOut)
+	case c.sub == "handoff" && c.ephemeral:
+		_, _ = fmt.Fprintln(errOut, "callosum: a handoff starts a saved conversation from saved history, and --ephemeral saves nothing: drop --ephemeral; nothing was sent")
+		return 1
+	case c.sub == "handoff":
+		c.work.handoffOf = c.args[1]
 	}
 	access := c.work.access
 	prompt := c.args[len(c.args)-1]
@@ -189,9 +272,11 @@ func run(args []string, out, errOut io.Writer) int {
 	if access == inference.AccessNative {
 		_, _ = fmt.Fprintln(errOut, "callosum: unrestricted native shell enabled for this run")
 	}
+	errOut = &lineWriter{w: errOut} // runs of a delegation tree write concurrently
 	invoke := inference.Run
+	var drain func(context.Context)
 	if !c.ephemeral {
-		invoke = savedInvocation(c.work, errOut)
+		invoke = savedInvocation(c.work, errOut, &drain)
 	} else if access != inference.AccessNone {
 		workspace, err := openWorkspace(access)
 		if err != nil {
@@ -199,16 +284,20 @@ func run(args []string, out, errOut io.Writer) int {
 			return 1
 		}
 		defer func() { _ = workspace.Close() }()
-		execute := ephemeralRun(access)
-		call := workspace.Call
+		tools := inference.Tools{Access: access, Call: workspace.Call, Guidance: projectGuidance(workspace, errOut)}
 		if wrapCall != nil {
-			call = wrapCall(call)
+			tools.Call = wrapCall(tools.Call)
 		}
 		invoke = func(ctx context.Context, cfg inference.Config, prompt string, observe inference.Observer) (inference.Result, error) {
-			return execute(ctx, cfg, prompt, observe, call)
+			return inference.RunEphemeral(ctx, cfg, prompt, observe, tools)
 		}
 	}
-	return stream(ctx, prompt, invoke, out, errOut)
+	code := stream(ctx, prompt, c.budget, invoke, out, errOut)
+	if drain != nil {
+		// The answer and report are shown; the exit status stays the root's.
+		drain(ctx)
+	}
+	return code
 }
 
 // toolCall performs one tool call, like localtools.Workspace.Call.
@@ -245,23 +334,28 @@ func openWorkspace(a inference.Access) (*localtools.Workspace, error) {
 	return ws, nil
 }
 
-func ephemeralRun(a inference.Access) func(context.Context, inference.Config, string, inference.Observer, toolCall) (inference.Result, error) {
-	switch a {
-	case inference.AccessNative:
-		return inference.RunNative
-	case inference.AccessWrite:
-		return inference.RunWithWrites
-	case inference.AccessNone, inference.AccessReadOnly:
+// projectGuidance reads the project guidance of a workspace opened for a
+// tool grant and reports on diagnostics whether it was loaded, with its
+// size and digest, or why it was skipped. Its content is never shown,
+// logged or stored. It returns the content, or "" when skipped.
+func projectGuidance(ws *localtools.Workspace, diagnostics io.Writer) string {
+	g := ws.Guidance()
+	if !g.Loaded() {
+		_, _ = fmt.Fprintf(diagnostics, "project_guidance=skipped path=%s reason=%s\n", localtools.GuidanceFile, g.Skipped)
+		return ""
 	}
-	return inference.RunWithTools
+	_, _ = fmt.Fprintf(diagnostics, "project_guidance=loaded path=%s bytes=%d sha256=%s trust=untrusted\n", localtools.GuidanceFile, g.Size, g.SHA256)
+	return g.Text
 }
 
 type invocation func(context.Context, inference.Config, string, inference.Observer) (inference.Result, error)
 
-func stream(ctx context.Context, prompt string, invoke invocation, out, errOut io.Writer) int {
+// stream runs the root run with budget and shows its progress.
+func stream(ctx context.Context, prompt string, budget inference.Budget, invoke invocation, out, errOut io.Writer) int {
 	cfg := inference.Config{
 		Endpoint: os.Getenv("SOMA_URL"), Token: os.Getenv("SOMA_TOKEN"),
 		Upstream: os.Getenv("SOMA_UPSTREAM"), Model: os.Getenv("SOMA_MODEL"),
+		Budget: budget,
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -312,7 +406,9 @@ func stream(ctx context.Context, prompt string, invoke invocation, out, errOut i
 	}
 }
 
-func report(w io.Writer, r inference.Result) {
+func report(out io.Writer, r inference.Result) {
+	var w strings.Builder // one write per line: other runs may be writing
+	defer func() { _, _ = io.WriteString(out, w.String()) }()
 	first := "unknown"
 	if r.TimeToFirstText != nil {
 		first = r.TimeToFirstText.String()
@@ -321,16 +417,18 @@ func report(w io.Writer, r inference.Result) {
 	if u := r.Usage; u != nil {
 		usage = fmt.Sprintf("input_tokens=%d output_tokens=%d cache_read=%d cache_write=%d", u.Input, u.Output, u.CacheRead, u.CacheWrite)
 	}
-	_, _ = fmt.Fprintf(w, "run=%s outcome=%s partial=%t upstream_outcome=%s elapsed=%s ttft=%s %s", r.RunID, r.Outcome, r.Partial, r.Upstream, r.Elapsed, first, usage)
+	_, _ = fmt.Fprintf(&w, "run=%s outcome=%s partial=%t upstream_outcome=%s elapsed=%s ttft=%s %s", r.RunID, r.Outcome, r.Partial, r.Upstream, r.Elapsed, first, usage)
 	if r.Requests > 0 {
-		_, _ = fmt.Fprintf(w, " requests=%d calls=%d usage_partial=%t", r.Requests, r.ToolCalls, r.UsagePartial)
+		_, _ = fmt.Fprintf(&w, " requests=%d calls=%d usage_partial=%t", r.Requests, r.ToolCalls, r.UsagePartial)
 	}
 	if r.FinishReason != "" {
-		_, _ = fmt.Fprintf(w, " finish=%q", r.FinishReason)
+		_, _ = fmt.Fprintf(&w, " finish=%q", r.FinishReason)
 	}
-	_, _ = fmt.Fprintln(w)
+	_, _ = fmt.Fprintln(&w)
 	if r.Failure != nil {
-		_, _ = fmt.Fprintln(w, "callosum:", r.Failure)
+		_, _ = io.WriteString(out, w.String())
+		w.Reset()
+		_, _ = fmt.Fprintln(&w, "callosum:", r.Failure)
 	}
 }
 
@@ -361,7 +459,9 @@ func validArguments(args []string, sub string) bool {
 	var ok bool
 	switch sub {
 	case "resume":
-		ok = len(args) <= 3
+		ok = len(args) <= 3 && (len(args) < 2 || args[1] != "--context" || len(args) == 3)
+	case "handoff":
+		ok = len(args) == 3
 	case "history":
 		ok = len(args) == 2 && args[1] != "--path" || len(args) == 3 && args[1] == "--path"
 	case "ask", "steer":
@@ -380,7 +480,16 @@ func validArguments(args []string, sub string) bool {
 	return true
 }
 
+// progress shows an event on errOut, writing each line at once.
 func progress(errOut io.Writer, event inference.Event) {
+	var b strings.Builder
+	line(&b, event)
+	if b.Len() > 0 {
+		_, _ = io.WriteString(errOut, b.String())
+	}
+}
+
+func line(errOut *strings.Builder, event inference.Event) {
 	switch event.Kind {
 	case inference.EventStarted:
 		info := event.Run
@@ -390,6 +499,10 @@ func progress(errOut io.Writer, event inference.Event) {
 	case inference.EventTool:
 		tool := event.Tool
 		_, _ = fmt.Fprintf(errOut, "request=%s operation=%s tool=%s phase=%s", tool.RequestID, tool.OperationID, tool.Name, tool.Phase)
+		if tool.Phase == inference.ToolRunning {
+			_, _ = fmt.Fprintf(errOut, " elapsed=%s\n", tool.Elapsed.Round(time.Second))
+			return
+		}
 		if tool.Outcome != "" {
 			_, _ = fmt.Fprintf(errOut, " outcome=%s elapsed=%s truncated=%t", tool.Outcome, tool.Elapsed, tool.Truncated)
 		}
@@ -404,7 +517,9 @@ func progress(errOut io.Writer, event inference.Event) {
 		}
 		_, _ = fmt.Fprintln(errOut)
 	case inference.EventState:
-		_, _ = fmt.Fprintf(errOut, "state=%s\n", event.State)
+		if event.State != inference.StateIdle { // shown with the yield, with its count
+			_, _ = fmt.Fprintf(errOut, "state=%s\n", event.State)
+		}
 	case inference.EventSteering:
 		s := event.Steering
 		switch s.Phase {
@@ -414,6 +529,16 @@ func progress(errOut io.Writer, event inference.Event) {
 			_, _ = fmt.Fprintf(errOut, "steering pending: call position=%d tool=%s not started\n", s.Position, s.Tool)
 		case inference.SteeringSuperseded:
 			_, _ = fmt.Fprintln(errOut, "steering pending: reply superseded before completion")
+		}
+	case inference.EventDelegation:
+		d := event.Delegation
+		switch d.Phase {
+		case inference.DelegationDelivered:
+			_, _ = fmt.Fprintf(errOut, "delegation child=%s delivered request=%s superseded=%t\n", d.ChildRunID, d.RequestID, d.Superseded)
+		case inference.DelegationSuperseded:
+			_, _ = fmt.Fprintln(errOut, "delegation result pending: stale final reply not used; the next request delivers the result")
+		case inference.DelegationYielded:
+			_, _ = fmt.Fprintf(errOut, "state=idle outstanding=%d\n", d.Outstanding)
 		}
 	case inference.EventText:
 		return // streamed directly to stdout

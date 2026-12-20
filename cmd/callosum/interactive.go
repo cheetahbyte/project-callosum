@@ -25,6 +25,9 @@ func start(args []string, in, out, errOut *os.File) int {
 	readOnly := flags.Bool("read-only", false, "")
 	allowWrite := flags.Bool("allow-write", false, "")
 	native := flags.Bool("allow-native", false, "")
+	timeout := flags.Duration("timeout", 0, "")
+	maxRequests := flags.Int("max-requests", 0, "")
+	maxCalls := flags.Int("max-calls", 0, "")
 	// Any other flag, or a positional argument, leaves the command line to
 	// run: it prints help, runs the command, or reports a usage error, also
 	// for --interactive or --resume, which it does not take.
@@ -39,9 +42,15 @@ func start(args []string, in, out, errOut *os.File) int {
 			grants++
 		}
 	}
-	resumed := false
-	flags.Visit(func(f *flag.Flag) { resumed = resumed || f.Name == "resume" })
-	if grants > 1 || resumed && strings.TrimSpace(*resume) == "" {
+	set := map[string]bool{}
+	flags.Visit(func(f *flag.Flag) { set[f.Name] = true })
+	// Limits are checked here, before the session starts, with the bounds
+	// every turn's command applies; an unset flag leaves its default.
+	budget := terminal.Budget{Timeout: *timeout, MaxRequests: *maxRequests, MaxCalls: *maxCalls}
+	badLimit := set["timeout"] && *timeout <= 0 ||
+		set["max-requests"] && (*maxRequests < 1 || *maxRequests > maxMaxRequests) ||
+		set["max-calls"] && (*maxCalls < 1 || *maxCalls > maxMaxCalls)
+	if grants > 1 || badLimit || set["resume"] && strings.TrimSpace(*resume) == "" {
 		_, _ = fmt.Fprintln(errOut, usage)
 		return 2
 	}
@@ -54,11 +63,11 @@ func start(args []string, in, out, errOut *os.File) int {
 	case *readOnly:
 		access = terminal.AccessReadOnly
 	}
-	return session(access, *resume, in, out, errOut)
+	return session(access, budget, *resume, in, out, errOut)
 }
 
 // session runs the interactive session; every turn runs this executable.
-func session(access terminal.Access, resume string, in, out, errOut *os.File) int {
+func session(access terminal.Access, budget terminal.Budget, resume string, in, out, errOut *os.File) int {
 	self, err := os.Executable()
 	if err != nil {
 		_, _ = fmt.Fprintln(errOut, "callosum: cannot find this program's executable to run turns:", err)
@@ -103,6 +112,7 @@ func session(access terminal.Access, resume string, in, out, errOut *os.File) in
 		Err:        errOut,
 		Interrupts: interrupts,
 		Access:     access,
+		Budget:     budget,
 		Workspace:  workspace,
 		Resume:     resume,
 		Input:      input,

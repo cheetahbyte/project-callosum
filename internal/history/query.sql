@@ -20,8 +20,8 @@ ORDER BY c.activity DESC;
 SELECT CAST(coalesce(max(activity), 0) + 1 AS INTEGER) FROM conversations;
 
 -- name: InsertConversation :exec
-INSERT INTO conversations (id, workspace, endpoint, upstream, model, created_at, updated_at, activity)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO conversations (id, workspace, endpoint, upstream, model, created_at, updated_at, activity, handoff_of)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: TouchConversation :exec
 UPDATE conversations SET updated_at = ?, activity = ? WHERE id = ?;
@@ -59,7 +59,7 @@ SELECT id FROM runs WHERE conversation_id = ? ORDER BY seq DESC LIMIT 1;
 
 -- name: ClientRequest :many
 SELECT r.id, r.conversation_id, r.seq, r.outcome, c.workspace, u.content AS prompt, rec.disposition, w.side_of_run_id,
-       w.side_kind, so.conversation_id AS side_of_conversation
+       w.side_kind, so.conversation_id AS side_of_conversation, c.handoff_of
 FROM work_runs w
 JOIN runs r ON r.id = w.run_id
 JOIN conversations c ON c.id = r.conversation_id
@@ -127,7 +127,7 @@ SELECT id FROM runs WHERE id >= sqlc.arg(low) AND id < sqlc.arg(high) ORDER BY i
 
 -- name: GetRunRecord :one
 SELECT r.id, r.conversation_id, r.started_at, r.finished_at, r.outcome,
-       c.workspace, c.endpoint, c.upstream, c.model,
+       c.workspace, c.endpoint, c.upstream, c.model, c.handoff_of,
        w.agent_id, w.instance_id, w.computer, w.initiator, w.instruction_seq, w.provider, w.state,
        w.format, w.retain_context, w.client_request_id, w.follows_run_id, w.cancel_accepted_at, w.side_of_run_id, w.side_kind
 FROM runs r
@@ -253,3 +253,111 @@ INSERT INTO context_snapshots (run_id, content) VALUES (?, ?);
 
 -- name: SnapshotSize :many
 SELECT CAST(length(CAST(content AS BLOB)) AS INTEGER) AS size FROM context_snapshots WHERE run_id = ?;
+
+-- name: AdmissionParent :one
+SELECT r.conversation_id, r.outcome, w.closing_at, w.cancel_accepted_at,
+       EXISTS (SELECT 1 FROM recoveries rec WHERE rec.run_id = r.id) AS decided,
+       g.id AS grant_id, g.mode AS grant_mode,
+       c.workspace, c.endpoint, c.upstream, c.model
+FROM runs r
+JOIN work_runs w ON w.run_id = r.id
+JOIN grants g ON g.run_id = r.id
+JOIN conversations c ON c.id = r.conversation_id
+WHERE r.id = ?;
+
+-- name: GetDelegation :many
+SELECT * FROM delegations WHERE child_run_id = ?;
+
+-- name: DelegationByKey :many
+SELECT d.child_run_id, d.depth, d.allow_delegation, d.brief_sha256, g.mode, r.conversation_id
+FROM delegations d
+JOIN grants g ON g.run_id = d.child_run_id
+JOIN runs r ON r.id = d.child_run_id
+WHERE d.parent_run_id = ? AND d.request_id = ? AND d.call_id = ?;
+
+-- name: DelegateOperation :one
+SELECT count(*) FROM operations
+WHERE id = ? AND run_id = ? AND request_id = ? AND call_id = ? AND settled_at IS NULL AND decision = 'allowed';
+
+-- name: CancelledAncestors :one
+WITH RECURSIVE up (run_id) AS (
+    SELECT d.parent_run_id FROM delegations d WHERE d.child_run_id = sqlc.arg(run_id)
+    UNION
+    SELECT d.parent_run_id FROM delegations d JOIN up ON d.child_run_id = up.run_id
+)
+SELECT count(*) FROM work_runs w JOIN up ON w.run_id = up.run_id WHERE w.cancel_accepted_at IS NOT NULL;
+
+-- name: TreeCounts :one
+SELECT
+    (SELECT count(*) FROM delegations d WHERE d.root_run_id = sqlc.arg(root)) AS children,
+    (SELECT count(*) FROM delegations d JOIN runs r ON r.id = d.child_run_id
+     WHERE d.root_run_id = sqlc.arg(root) AND r.outcome IS NULL
+       AND NOT EXISTS (SELECT 1 FROM recoveries rec WHERE rec.run_id = d.child_run_id)) AS active,
+    (SELECT count(*) FROM runs r
+     WHERE r.id = sqlc.arg(root) AND r.outcome IS NULL
+       AND NOT EXISTS (SELECT 1 FROM recoveries rec WHERE rec.run_id = r.id)) AS root_live,
+    (SELECT count(*) FROM model_requests m
+     WHERE m.run_id = sqlc.arg(root) OR m.run_id IN (SELECT d.child_run_id FROM delegations d WHERE d.root_run_id = sqlc.arg(root))) AS requests,
+    (SELECT CAST(coalesce(sum(m.input_tokens), 0) AS INTEGER) FROM model_requests m
+     WHERE m.run_id = sqlc.arg(root) OR m.run_id IN (SELECT d.child_run_id FROM delegations d WHERE d.root_run_id = sqlc.arg(root))) AS input_tokens,
+    (SELECT CAST(coalesce(sum(m.output_tokens), 0) AS INTEGER) FROM model_requests m
+     WHERE m.run_id = sqlc.arg(root) OR m.run_id IN (SELECT d.child_run_id FROM delegations d WHERE d.root_run_id = sqlc.arg(root))) AS output_tokens;
+
+-- name: DeliveredSteeringCount :one
+SELECT count(*) FROM steering WHERE run_id = ? AND delivered_request_id IS NOT NULL;
+
+-- name: InsertDelegation :exec
+INSERT INTO delegations (child_run_id, parent_run_id, root_run_id, depth, allow_delegation, request_id, call_id, operation_id,
+                         parent_grant_id, brief_sha256, objective_rev, accepted_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- name: InsertNotice :exec
+INSERT INTO delegation_notices (child_run_id, parent_run_id, outcome, summary, recorded_at)
+SELECT d.child_run_id, d.parent_run_id, CAST(sqlc.arg(outcome) AS TEXT), CAST(sqlc.arg(summary) AS TEXT), CAST(sqlc.arg(now) AS INTEGER)
+FROM delegations d WHERE d.child_run_id = sqlc.arg(child_run_id)
+ON CONFLICT (child_run_id) DO NOTHING;
+
+-- name: PendingNotices :many
+SELECT n.child_run_id, d.call_id, n.outcome, n.summary, d.objective_rev
+FROM delegation_notices n
+JOIN delegations d ON d.child_run_id = n.child_run_id
+JOIN runs pr ON pr.id = n.parent_run_id
+WHERE n.parent_run_id = ? AND n.delivered_request_id IS NULL AND pr.outcome IS NULL
+  AND NOT EXISTS (SELECT 1 FROM recoveries rec WHERE rec.run_id = n.parent_run_id)
+ORDER BY n.recorded_at, n.child_run_id;
+
+-- name: DeliverNotice :execrows
+UPDATE delegation_notices
+SET delivered_request_id = sqlc.arg(request_id), delivered_at = sqlc.arg(now), superseded = sqlc.arg(superseded)
+WHERE child_run_id = sqlc.arg(child_run_id) AND parent_run_id = sqlc.arg(parent_run_id) AND delivered_request_id IS NULL;
+
+-- name: DeliveredNotice :many
+SELECT n.child_run_id, d.call_id, n.outcome, n.summary, n.superseded
+FROM delegation_notices n JOIN delegations d ON d.child_run_id = n.child_run_id
+WHERE n.child_run_id = ? AND n.parent_run_id = ? AND n.delivered_request_id IS NOT NULL;
+
+-- name: UnsettledChildren :one
+SELECT count(*) FROM delegations d JOIN runs r ON r.id = d.child_run_id
+WHERE d.parent_run_id = ? AND r.outcome IS NULL
+  AND NOT EXISTS (SELECT 1 FROM recoveries rec WHERE rec.run_id = d.child_run_id);
+
+-- name: UnsettledDescendants :many
+WITH RECURSIVE down (run_id) AS (
+    SELECT d.child_run_id FROM delegations d WHERE d.parent_run_id = sqlc.arg(run_id)
+    UNION
+    SELECT d.child_run_id FROM delegations d JOIN down ON d.parent_run_id = down.run_id
+)
+SELECT r.id FROM runs r JOIN down ON down.run_id = r.id
+WHERE r.outcome IS NULL AND NOT EXISTS (SELECT 1 FROM recoveries rec WHERE rec.run_id = r.id)
+ORDER BY r.id;
+
+-- name: ChildLinks :many
+SELECT d.child_run_id, d.depth, d.allow_delegation, d.request_id, d.call_id, d.objective_rev, g.mode,
+       r.outcome, rec.disposition, n.recorded_at AS notice_at, n.delivered_request_id, n.superseded
+FROM delegations d
+JOIN grants g ON g.run_id = d.child_run_id
+JOIN runs r ON r.id = d.child_run_id
+LEFT JOIN recoveries rec ON rec.run_id = d.child_run_id
+LEFT JOIN delegation_notices n ON n.child_run_id = d.child_run_id
+WHERE d.parent_run_id = ?
+ORDER BY d.accepted_at, d.child_run_id;

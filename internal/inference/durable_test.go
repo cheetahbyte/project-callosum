@@ -221,7 +221,7 @@ func TestDurableRunSendsPriorTurnsFirst(t *testing.T) {
 	if got := sentMessages(f.bodies[1])[:5]; !slices.Equal(got, want) {
 		t.Fatalf("follow-up starts with %+v", got)
 	}
-	if tools := f.bodies[0].Request.Tools; len(tools) != 2 {
+	if tools := f.bodies[0].Request.Tools; len(tools) != 4 {
 		t.Fatalf("read-only run offered %d tools", len(tools))
 	}
 }

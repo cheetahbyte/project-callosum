@@ -114,8 +114,8 @@ type Turn struct {
 	Outcome  string
 	Retained bool    // the run retained its tool exchanges for context
 	Replies  []Reply // committed replies in request order; empty for runs without work history
-	// Snapshot is the context a follow-up was answered from, sent before
-	// its prompt; empty for other runs.
+	// Snapshot is the context a follow-up was answered from, or a
+	// handoff record, sent before its prompt; empty for other runs.
 	Snapshot string
 	// Steering lists the run's steering in acceptance order, with text.
 	Steering []Steering
@@ -129,8 +129,9 @@ type Options struct {
 	// Callers pass a fresh random value by default.
 	ClientRequest string
 	// Check is called inside acceptance with the reconstructed earlier
-	// turns and a follow-up's snapshot (else ""). An error aborts
-	// acceptance unchanged and is returned as is.
+	// turns and a follow-up's snapshot or handoff record (else ""). An
+	// error aborts acceptance unchanged and is returned as is, wrapped in a
+	// *HandoffError for a handoff.
 	Check func(prior []Turn, snapshot string) error
 	// SideOf, when set, names a live run (or a unique prefix of its ID) in
 	// the same workspace and binding. The turn then starts a new
@@ -140,6 +141,17 @@ type Options struct {
 	// nothing of the live run's context; SideFollowUp records a snapshot of
 	// it in the acceptance transaction and is answered from it.
 	SideKind string
+	// Delegation, when set, makes the run the root of a delegation tree:
+	// it may Delegate, and its descendants inherit the Policy. Both funcs
+	// are required.
+	Delegation *Policy
+	// HandoffOf, when set, names a conversation (or a unique prefix of its
+	// ID) in the same workspace and binding. The turn then starts a new
+	// conversation linked to it, whose run is sent a handoff record of it
+	// before the prompt. Begin holds that conversation's lock during
+	// acceptance and refuses it with ErrHandoffLive when a live process
+	// holds it.
+	HandoffOf string
 }
 
 // DuplicateError reports that the client request was already accepted. No
@@ -187,20 +199,37 @@ type Pending struct {
 	Prior     []Turn // earlier turns of the conversation, in order
 	// GrantID is the run's grant, recorded with every operation.
 	GrantID string
-	// Unknown lists earlier operations of the conversation whose effect is
-	// unknown or that never settled, in order. Empty for a new conversation.
+	// Unknown lists earlier operations of the conversation, or of the
+	// handed-off conversation, whose effect is unknown or that never
+	// settled, in order. Empty for another new conversation.
 	Unknown []UnknownOperation
-	// Recovered lists the dead runs of the conversation that Begin recovered.
+	// Recovered lists the dead runs of the conversation, or of the
+	// handed-off conversation, that Begin recovered.
 	Recovered []Recovery
+	// HandoffOf is the full ID of the conversation a handoff started from;
+	// Snapshot then holds its handoff record.
+	HandoffOf string
 	// FollowsRunID is the conversation's previous run, or empty.
 	FollowsRunID string
 	// SideOf is the full ID of the run a side run was started during, and
 	// SideKind its kind.
 	SideOf, SideKind string
-	// Snapshot is a follow-up's snapshot, to send before the prompt.
+	// Snapshot is a follow-up's snapshot or a handoff record, to send
+	// before the prompt.
 	Snapshot string
+	// Delegation position: Depth is 0 for a root or a run outside a tree;
+	// AllowsDelegation is true for a delegation root and for a child its
+	// parent enabled; ParentRunID is the delegating run of a child; Mode is
+	// the run's grant mode. Read only.
+	Depth            int
+	AllowsDelegation bool
+	ParentRunID      string
+	Mode             string
 
-	sideConv string // the conversation of SideOf
+	handoff  HandoffSizes // the parts of a handoff record
+	policy   *Policy      // the tree's rules; nil outside a delegation tree
+	root     string       // the tree's root run
+	sideConv string       // the conversation of SideOf
 	s        *Store
 	lock     *os.File
 	retain   bool
@@ -437,6 +466,12 @@ func (s *Store) Show(ctx context.Context, workspace, id string) ([]Turn, error) 
 	return turns(ctx, s.q, id)
 }
 
+// Resolve returns the full ID of conversation id (or a unique prefix of at
+// least four characters) in workspace.
+func (s *Store) Resolve(ctx context.Context, workspace, id string) (string, error) {
+	return s.resolve(ctx, workspace, id)
+}
+
 // Begin accepts a turn. A blank id starts a new conversation; otherwise id
 // (or a unique prefix) names one in b.Workspace with the same binding.
 // Under the conversation lock it first recovers the conversation's dead
@@ -452,6 +487,8 @@ func (s *Store) Begin(ctx context.Context, b Binding, id, prompt string, o Optio
 		return nil, fmt.Errorf("history: empty prompt: %w", ErrInvalid)
 	case o.ClientRequest == "" || !isLabel(o.ClientRequest):
 		return nil, fmt.Errorf("history: invalid request ID: %w", ErrInvalid)
+	case o.Delegation != nil && (o.Delegation.Admit == nil || o.Delegation.Spend == nil):
+		return nil, fmt.Errorf("history: incomplete delegation policy: %w", ErrInvalid)
 	}
 	if err := s.poisoned(); err != nil {
 		return nil, err
@@ -460,14 +497,9 @@ func (s *Store) Begin(ctx context.Context, b Binding, id, prompt string, o Optio
 		return nil, fmt.Errorf("history: %w", err)
 	}
 	isNew := id == ""
-	if !isNew {
-		if o.SideOf != "" {
-			return nil, fmt.Errorf("history: a side question starts a new conversation: %w", ErrInvalid)
-		}
-		var err error
-		if id, err = s.resolve(ctx, b.Workspace, id); err != nil {
-			return nil, err
-		}
+	id, err := s.targets(ctx, b.Workspace, id, &o)
+	if err != nil {
+		return nil, err
 	}
 	side, err := s.sideRun(ctx, &o)
 	if err != nil {
@@ -497,15 +529,64 @@ func (s *Store) Begin(ctx context.Context, b Binding, id, prompt string, o Optio
 	if err != nil {
 		return nil, err
 	}
+	release, err := s.lockSource(ctx, o.HandoffOf)
+	if err != nil {
+		_ = lock.Close() // nothing was accepted
+		return nil, err
+	}
+	defer release()
 	p := &Pending{
 		ID: id, RunID: randomID(), GrantID: randomID(), SideOf: o.SideOf, SideKind: o.SideKind, sideConv: side.ConversationID,
-		s: s, lock: lock, retain: o.Retain,
+		HandoffOf: o.HandoffOf, s: s, lock: lock, retain: o.Retain, Mode: o.Grant.Mode,
+	}
+	if o.Delegation != nil {
+		p.policy, p.root, p.AllowsDelegation = o.Delegation, p.RunID, true
 	}
 	if err := s.accept(ctx, p, b, isNew, prompt, agent, o); err != nil {
 		_ = lock.Close() // the acceptance error is the one to report
 		return nil, err
 	}
 	return p, nil
+}
+
+// targets resolves conversation id, unless blank, and o.HandoffOf to full
+// IDs in workspace, and checks that a side run or handoff starts a new
+// conversation.
+func (s *Store) targets(ctx context.Context, workspace, id string, o *Options) (string, error) {
+	switch {
+	case id != "" && (o.SideOf != "" || o.HandoffOf != ""):
+		return "", fmt.Errorf("history: a side question or handoff starts a new conversation: %w", ErrInvalid)
+	case o.SideOf != "" && o.HandoffOf != "":
+		return "", fmt.Errorf("history: a handoff is not a side run: %w", ErrInvalid)
+	}
+	var err error
+	if id != "" {
+		if id, err = s.resolve(ctx, workspace, id); err != nil {
+			return "", err
+		}
+	}
+	if o.HandoffOf != "" {
+		if o.HandoffOf, err = s.resolve(ctx, workspace, o.HandoffOf); err != nil {
+			return "", err
+		}
+	}
+	return id, nil
+}
+
+// lockSource takes the lock of conversation conv, the source of a
+// handoff, to hold through acceptance, so that no run of it starts or ends
+// meanwhile, and returns what releases it. An owner holds it for its whole
+// run and a probe only briefly: a lock still held after turnWait refuses
+// the handoff with ErrHandoffLive. A blank conv takes nothing.
+func (s *Store) lockSource(ctx context.Context, conv string) (func(), error) {
+	if conv == "" {
+		return func() {}, nil
+	}
+	lock, err := lockWait(ctx, s.root, "turns/"+conv+".lock", turnWait, ErrHandoffLive)
+	if err != nil {
+		return nil, err
+	}
+	return func() { _ = lock.Close() }, nil // releasing the lock cannot lose data
 }
 
 // sideRun resolves o.SideOf to a full run ID, defaults o.SideKind, and
@@ -575,7 +656,7 @@ func duplicate(ctx context.Context, q *sqldb.Queries, b Binding, id, prompt stri
 		return nil, err
 	}
 	r := rows[0]
-	kind, ref := requestTarget(id, o.SideOf, o.SideKind, sideConv)
+	kind, ref := requestTarget(id, o, sideConv)
 	storedKind, storedRef := storedTarget(r)
 	if r.Workspace != b.Workspace || kind != storedKind || ref != storedRef || r.Prompt != prompt {
 		return fmt.Errorf("history: request ID was already used for other input: %w", ErrInvalid), nil
@@ -586,19 +667,22 @@ func duplicate(ctx context.Context, q *sqldb.Queries, b Binding, id, prompt stri
 // Request targets, for deduplication: a new conversation; a message to a
 // conversation, as a continuation or, while it works, a follow-up (which
 // one is decided by liveness, so a resend matches either); a question
-// during a run.
+// during a run; a handoff of a conversation.
 const (
-	targetNew    = "new"
-	targetResume = "resume"
-	targetAsk    = "ask"
+	targetNew     = "new"
+	targetResume  = "resume"
+	targetAsk     = "ask"
+	targetHandoff = "handoff"
 )
 
-func requestTarget(id, sideOf, sideKind, sideConv string) (kind, ref string) {
+func requestTarget(id string, o Options, sideConv string) (kind, ref string) {
 	switch {
-	case sideOf != "" && sideKind == SideFollowUp:
+	case o.SideOf != "" && o.SideKind == SideFollowUp:
 		return targetResume, sideConv
-	case sideOf != "":
-		return targetAsk, sideOf
+	case o.SideOf != "":
+		return targetAsk, o.SideOf
+	case o.HandoffOf != "":
+		return targetHandoff, o.HandoffOf
 	case id == "":
 		return targetNew, ""
 	}
@@ -613,6 +697,8 @@ func storedTarget(r sqldb.ClientRequestRow) (kind, ref string) {
 		return targetResume, r.SideOfConversation.String
 	case r.SideOfRunID.Valid:
 		return targetAsk, r.SideOfRunID.String
+	case r.HandoffOf.Valid && r.Seq == 1:
+		return targetHandoff, r.HandoffOf.String
 	case r.Seq == 1:
 		return targetNew, ""
 	}
@@ -639,10 +725,13 @@ func (s *Store) accept(ctx context.Context, p *Pending, b Binding, isNew bool, p
 		if isNew {
 			err = q.InsertConversation(ctx, sqldb.InsertConversationParams{
 				ID: p.ID, Workspace: b.Workspace, Endpoint: b.Endpoint, Upstream: b.Upstream, Model: b.Model,
-				CreatedAt: now, UpdatedAt: now, Activity: activity,
+				CreatedAt: now, UpdatedAt: now, Activity: activity, HandoffOf: nullString(p.HandoffOf),
 			})
 		} else {
 			err = s.prepareContinuation(ctx, q, p, b, now, activity)
+		}
+		if err == nil && p.HandoffOf != "" {
+			err = s.prepareHandoff(ctx, q, p, b, now)
 		}
 		if err != nil {
 			return err
@@ -655,7 +744,8 @@ func (s *Store) accept(ctx context.Context, p *Pending, b Binding, isNew bool, p
 }
 
 // checkContext builds a follow-up's snapshot from the rows committed now
-// and calls o.Check with the earlier turns and the snapshot.
+// and calls o.Check with the earlier turns and the snapshot or handoff
+// record.
 func (p *Pending) checkContext(ctx context.Context, q *sqldb.Queries, o Options) error {
 	if p.SideKind == SideFollowUp {
 		var err error
@@ -667,6 +757,9 @@ func (p *Pending) checkContext(ctx context.Context, q *sqldb.Queries, o Options)
 		return nil
 	}
 	if err := o.Check(p.Prior, p.Snapshot); err != nil {
+		if p.HandoffOf != "" {
+			err = &HandoffError{Sizes: p.handoff, Err: err}
+		}
 		return refuse(err)
 	}
 	return nil
@@ -702,21 +795,8 @@ func (s *Store) prepareContinuation(ctx context.Context, q *sqldb.Queries, p *Pe
 	if c.Workspace != b.Workspace || c.Endpoint != b.Endpoint || c.Upstream != b.Upstream || c.Model != b.Model {
 		return refuse(fmt.Errorf("history: %w", ErrMismatch))
 	}
-	undecided, err := q.UndecidedRuns(ctx)
-	if err != nil {
+	if p.Recovered, err = s.recoverDead(ctx, q, p.ID, now); err != nil {
 		return err
-	}
-	for _, r := range undecided {
-		if r.ConversationID != p.ID {
-			continue
-		}
-		rec, decided, recoverErr := s.recoverRun(ctx, q, r.ID, now)
-		if recoverErr != nil {
-			return refuseRunError(recoverErr)
-		}
-		if decided {
-			p.Recovered = append(p.Recovered, rec)
-		}
 	}
 	if p.Prior, err = turns(ctx, q, p.ID); err != nil {
 		return refuseRunError(err)
@@ -734,11 +814,45 @@ func (s *Store) prepareContinuation(ctx context.Context, q *sqldb.Queries, p *Pe
 	return q.TouchConversation(ctx, sqldb.TouchConversationParams{UpdatedAt: now, Activity: activity, ID: p.ID})
 }
 
-// Finish records the terminal outcome, the run's final state and any answer
-// text atomically. outcome is completed, incomplete, cancelled or failed; a
-// non-empty answer with another outcome is partial text. A stored terminal
-// outcome is never rewritten. Finish does not release the lock.
+// recoverDead records the recovery decision of every unfinished,
+// undecided run of conversation conv, whose lock the caller holds, in q's
+// transaction, and returns them.
+func (s *Store) recoverDead(ctx context.Context, q *sqldb.Queries, conv string, now int64) ([]Recovery, error) {
+	undecided, err := q.UndecidedRuns(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []Recovery
+	for _, r := range undecided {
+		if r.ConversationID != conv {
+			continue
+		}
+		rec, decided, err := s.recoverRun(ctx, q, r.ID, now)
+		if err != nil {
+			return nil, refuseRunError(err)
+		}
+		if decided {
+			out = append(out, rec)
+		}
+	}
+	return out, nil
+}
+
+// Finish is FinishNotice without a failure message.
 func (p *Pending) Finish(ctx context.Context, answer, outcome string) error {
+	return p.FinishNotice(ctx, answer, outcome, "")
+}
+
+// FinishNotice records the terminal outcome, the run's final state and any
+// answer text atomically. outcome is completed, incomplete, cancelled or
+// failed; a non-empty answer with another outcome is partial text. A stored
+// terminal outcome is never rewritten. FinishNotice does not release the
+// lock.
+//
+// For a delegated run it records the notice for its parent in the same
+// transaction: the answer capped at MaxNoticeBytes when completed, else a
+// line from outcome and failure, a safe message (never partial text).
+func (p *Pending) FinishNotice(ctx context.Context, answer, outcome, failure string) error {
 	if !outcomes[outcome] {
 		return fmt.Errorf("history: unknown outcome: %w", ErrInvalid)
 	}
@@ -754,6 +868,11 @@ func (p *Pending) Finish(ctx context.Context, answer, outcome string) error {
 		}
 		if err == nil {
 			err = q.SetWorkState(ctx, sqldb.SetWorkStateParams{State: outcome, RunID: p.RunID})
+		}
+		if err == nil { // a no-op for a run that was not delegated
+			err = q.InsertNotice(ctx, sqldb.InsertNoticeParams{
+				Outcome: outcome, Summary: noticeSummary(outcome, answer, failure), Now: now, ChildRunID: p.RunID,
+			})
 		}
 		if err == nil && answer != "" {
 			_, err = insertMessage(ctx, q, p, "assistant", answer, now)

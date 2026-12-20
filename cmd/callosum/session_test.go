@@ -53,16 +53,48 @@ func TestNoArgumentsPipedPrintsUsage(t *testing.T) {
 	}
 }
 
-func TestToolFlagWithoutPromptPipedIsUsageError(t *testing.T) {
-	out, diag, code := runPiped(t, t.TempDir(), []string{}, "", "--read-only")
-	if code != 2 || out != "" || !strings.HasPrefix(diag, "Usage: callosum") {
-		t.Fatalf("exit %d, stdout %q, stderr %q", code, out, diag)
+func TestToolOrLimitFlagWithoutPromptPipedIsUsageError(t *testing.T) {
+	for _, args := range [][]string{{"--read-only"}, {"--max-requests", "4"}, {"--timeout", "1m"}} {
+		out, diag, code := runPiped(t, t.TempDir(), []string{}, "", args...)
+		if code != 2 || out != "" || !strings.HasPrefix(diag, "Usage: callosum") {
+			t.Errorf("%q: exit %d, stdout %q, stderr %q", args, code, out, diag)
+		}
+	}
+}
+
+// TestInteractivePipedLimits: --max-calls given at launch bounds a piped
+// session's turn, which fails before its calls run; the bounds are accepted.
+func TestInteractivePipedLimits(t *testing.T) {
+	// A run that ignored the limit would get its answer after the calls.
+	var p *provider
+	p = newProvider(t, func(n int, s *liveStream) {
+		if p.afterTools(n) {
+			s.answer("beyond the limit")
+			return
+		}
+		s.calls(callBlock("ra", "read", `{"path":"a.txt"}`), callBlock("rb", "read", `{"path":"b.txt"}`))
+	})
+	out, diag, code := runPiped(t, t.TempDir(), p.env(t), "look\n", "--interactive", "--read-only", "--max-calls", "1", "--max-requests", "64", "--timeout", "1h")
+	if code != 0 || out != "" || p.count() != 1 {
+		t.Fatalf("exit %d, %d requests, stdout %q, stderr %q", code, p.count(), out, diag)
+	}
+	wantParts(t, diag, " · read-only · --timeout 1h0m0s --max-requests 64 --max-calls 1 · ",
+		"the model asked for more than 1 tool calls in total", "failed · ")
+	if strings.Contains(diag, "tool read ") {
+		t.Fatalf("a call beyond the limit started:\n%s", diag)
 	}
 }
 
 func TestSessionUsageErrors(t *testing.T) {
 	for _, args := range [][]string{
-		{"--interactive", "--timeout", "1m"},
+		{"--interactive", "--timeout", "0"},
+		{"--interactive", "--timeout", "-1s"},
+		{"--interactive", "--timeout", "soon"},
+		{"--interactive", "--max-requests", "0"},
+		{"--interactive", "--max-requests", "65"},
+		{"--interactive", "--max-calls", "0"},
+		{"--interactive", "--max-calls", "257"},
+		{"--interactive", "--max-calls", "many"},
 		{"--interactive", "--ephemeral"},
 		{"--ephemeral", "--interactive"},
 		{"--interactive", "--retain-context"},

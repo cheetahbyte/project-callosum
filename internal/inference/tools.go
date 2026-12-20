@@ -9,6 +9,7 @@ import (
 	"io"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -18,14 +19,17 @@ import (
 	"github.com/cheetahbyte/soma/pkg/soma"
 )
 
-// Limits of one RunWithTools, RunWithWrites or RunNative run.
+// Fixed limits of every tool run; Config.Budget sets the request and
+// total call limits.
 const (
-	maxRequests      = 8  // logical model requests
-	maxCalls         = 16 // tool calls in total
-	maxCallsPerReply = 4  // tool calls in one reply
+	maxCallsPerReply = 4 // tool calls in one reply
 	maxResultBytes   = 64 << 10
 	maxCallIDBytes   = 256
 )
+
+// toolProgressInterval is how often a running handler call reports
+// ToolRunning. A variable only so tests in this package can shorten it.
+var toolProgressInterval = 30 * time.Second
 
 var truncationMarker = fmt.Sprintf("\n[truncated: the result exceeded %d bytes]", maxResultBytes)
 
@@ -46,11 +50,13 @@ func (s toolset) offers(name string) bool {
 }
 
 // field describes one tool argument. Strings may be required to be
-// non-empty; numbers are integers of at least min and, when max is set, at
-// most max.
+// non-empty or one of enum; numbers are integers of at least min and, when
+// max is set, at most max; booleans are true or false.
 type field struct {
 	name     string
 	number   bool
+	boolean  bool
+	enum     []string
 	min, max int64
 	required bool
 	nonEmpty bool
@@ -60,12 +66,23 @@ type field struct {
 var (
 	pathField     = field{name: "path", required: true, nonEmpty: true, desc: `Path relative to the workspace root; use "." for the root.`}
 	revisionField = field{name: "revision", nonEmpty: true, desc: "The file revision returned by the latest read or change of this file."}
+
+	searchPathField   = field{name: "path", nonEmpty: true, desc: "Directory (or, for grep, file) to search, relative to the workspace root; defaults to the root."}
+	searchOffsetField = field{name: "offset", number: true, desc: "Number of matches to skip; pass next_offset from the previous result to continue."}
 )
 
 // toolFields lists each tool's arguments in canonical order.
 var toolFields = map[string][]field{
 	"list": {pathField, {name: "offset", number: true, desc: "Zero-based index of the first entry to return."}},
 	"read": {pathField, {name: "offset", number: true, desc: "Zero-based byte offset to start reading from."}},
+	"find": {
+		{name: "pattern", required: true, nonEmpty: true, desc: "A glob with *, ? or [...] matched against each base name, or against the whole relative path if it contains a slash; any other text matches as a case-insensitive substring of the path."},
+		searchPathField, searchOffsetField},
+	"grep": {
+		{name: "pattern", required: true, nonEmpty: true, desc: "An RE2 regular expression matched against each line; prefix (?i) to ignore case."},
+		searchPathField,
+		{name: "glob", nonEmpty: true, desc: "Only search files whose path matches, with the same rules as the find pattern, e.g. *.go."},
+		searchOffsetField},
 	"write": {pathField,
 		{name: "content", required: true, desc: "The complete new UTF-8 text of the file."},
 		withDesc(revisionField, "Omit to create a file that must not exist yet. To replace a file, pass the revision returned by the latest read or change of it.")},
@@ -76,7 +93,13 @@ var toolFields = map[string][]field{
 	"shell": {
 		{name: "command", required: true, nonEmpty: true, desc: "The command line, run by /bin/sh -c."},
 		{name: "cwd", nonEmpty: true, desc: "Working directory relative to the workspace root; defaults to the root."},
-		{name: "timeout_seconds", number: true, min: 1, max: 120, desc: "Seconds before the command is stopped; defaults to 30."}},
+		{name: "timeout_seconds", number: true, min: 1, max: 1800, desc: "Seconds before the command is stopped; defaults to 30."}},
+	"delegate": {
+		{name: "brief", required: true, nonEmpty: true, desc: "The complete task for the separate agent. It receives only this text, nothing of this conversation."},
+		{name: "tools", enum: []string{"none", "read_only"}, desc: `"none" (the default) gives the agent no tools; "read_only" lets it list, read and search the workspace.`},
+		{name: "allow_delegation", boolean: true, desc: "Whether that agent may delegate one more level itself; defaults to false."}},
+	"delegation_result": {
+		{name: "child_run_id", required: true, nonEmpty: true, desc: "The child run ID that delegate returned."}},
 }
 
 // mutationResult is what the handler must return for a successful write or
@@ -90,12 +113,17 @@ func spec(name, description string) soma.ToolSpec {
 	required := []string{}
 	for _, f := range toolFields[name] {
 		p := map[string]any{"type": "string", "description": f.desc}
-		if f.number {
+		switch {
+		case f.number:
 			p = map[string]any{"type": "integer", "minimum": f.min, "description": f.desc}
 			if f.max > 0 {
 				p["maximum"] = f.max
 			}
-		} else if f.nonEmpty {
+		case f.boolean:
+			p["type"] = "boolean"
+		case f.enum != nil:
+			p["enum"] = f.enum
+		case f.nonEmpty:
 			p["minLength"] = 1
 		}
 		props[f.name] = p
@@ -112,22 +140,51 @@ var (
 	readSpec  = spec("read", "Read a UTF-8 text file in the workspace. Results are paged; to continue, call again with offset set to the next byte offset.")
 	writeSpec = spec("write", "Create or replace a UTF-8 text file in the workspace. Without revision the file is created and must not exist; with revision it is replaced only if unchanged since that revision. Returns the path and new revision.")
 	editSpec  = spec("edit", "Replace one exact, unique occurrence of old with new in a UTF-8 text file in the workspace, only if the file is unchanged since revision. Returns the path and new revision.")
+	findSpec  = spec("find", "Find files and directories in the workspace by name. Searches recursively in name order without following symlinks or entering .git, node_modules and similar directories. Results are paged by next_offset; incomplete names a search budget that stopped it early.")
+	grepSpec  = spec("grep", "Search the lines of text files in the workspace, recursively in name order, without following symlinks, entering .git, node_modules and similar directories, or reading binary or very large files. Returns path, line number and a bounded excerpt per match. Results are paged by next_offset; incomplete names a search budget that stopped it early.")
 	shellSpec = spec("shell", "Run a foreground command as the OS user with closed stdin and a clean environment. This is not a sandbox: the command can reach anything the user can, regardless of cwd. Returns status (exited, timeout, cancelled or launch_failed), exit_code when exited, bounded stdout and stderr, and whether output was truncated.")
 
-	readTools   = toolset{specs: []soma.ToolSpec{listSpec, readSpec}, names: "list and read"}
-	writeTools  = toolset{specs: []soma.ToolSpec{listSpec, readSpec, writeSpec, editSpec}, names: "list, read, write and edit"}
-	nativeTools = toolset{specs: []soma.ToolSpec{listSpec, readSpec, writeSpec, editSpec, shellSpec}, names: "list, read, write, edit and shell"}
+	readTools   = toolset{specs: []soma.ToolSpec{listSpec, readSpec, findSpec, grepSpec}, names: "list, read, find and grep"}
+	writeTools  = toolset{specs: []soma.ToolSpec{listSpec, readSpec, findSpec, grepSpec, writeSpec, editSpec}, names: "list, read, find, grep, write and edit"}
+	nativeTools = toolset{specs: []soma.ToolSpec{listSpec, readSpec, findSpec, grepSpec, writeSpec, editSpec, shellSpec}, names: "list, read, find, grep, write, edit and shell"}
+
+	delegateSpec = spec("delegate", "Start a separate agent on brief. It receives only the brief, none of this conversation, "+
+		`and gets no tools, or read-only list, read, find and grep access with tools "read_only". `+
+		"Returns the child run ID at once, and you keep working. The child's result arrives automatically in a later message when the child ends; "+
+		"there is no way to wait for it or check on it. allow_delegation lets that child delegate one more level.")
+	delegationResultSpec = spec("delegation_result", "Return again the result of a child run that was already delivered to this conversation, by its child run ID. "+
+		"It does not wait for or report on a child whose result has not arrived.")
 )
 
+// withDelegation adds delegate and delegation_result to tools.
+func withDelegation(tools toolset) toolset {
+	specs := append(append([]soma.ToolSpec(nil), tools.specs...), delegateSpec, delegationResultSpec)
+	names := make([]string, len(specs))
+	for i, s := range specs {
+		names[i] = s.Name
+	}
+	last := len(names) - 1
+	return toolset{specs: specs, names: strings.Join(names[:last], ", ") + " and " + names[last]}
+}
+
 func isMutation(name string) bool { return name == "write" || name == "edit" }
+
+func isDelegation(name string) bool { return name == "delegate" || name == "delegation_result" }
 
 // toolHandler performs one validated tool call. See RunWithTools.
 type toolHandler = func(context.Context, string, json.RawMessage) (string, error)
 
-// RunWithTools runs prompt like Run, but offers the model the read-only list
-// and read tools and loops until a reply asks for none. Each valid call from
-// a completed reply is passed to call, serially and in reply order, with
-// canonical JSON arguments {"path": string, "offset"?: non-negative integer}.
+// RunWithTools runs prompt like Run, but offers the model the read-only list,
+// read, find and grep tools and loops until a reply asks for none. Each valid
+// call from a completed reply is passed to call, serially and in reply order,
+// with canonical JSON arguments
+//
+//	list, read: {"path": string, "offset"?: non-negative integer}
+//	find:       {"pattern": string, "path"?: string, "offset"?: non-negative integer}
+//	grep:       {"pattern": string, "path"?: string, "glob"?: string, "offset"?: non-negative integer}
+//
+// A find or grep result with a non-empty "incomplete" field marks its
+// ToolFinished event Truncated.
 // The returned string, or the error text, is sent to the model only; it is
 // capped and never appears in events or results. Unknown tools and invalid
 // arguments are rejected, and file-tool paths that are absolute or leave the
@@ -136,7 +193,7 @@ type toolHandler = func(context.Context, string, json.RawMessage) (string, error
 // batch, a truncated reply or an exhausted limit ends the run before any call
 // of that reply runs. call must honor ctx.
 func RunWithTools(ctx context.Context, cfg Config, prompt string, obs Observer, call func(context.Context, string, json.RawMessage) (string, error)) (Result, error) {
-	return runEphemeralTools(ctx, cfg, prompt, obs, call, readTools)
+	return RunEphemeral(ctx, cfg, prompt, obs, Tools{Access: AccessReadOnly, Call: call})
 }
 
 // RunWithWrites is RunWithTools that also offers write and edit; only it
@@ -152,14 +209,14 @@ func RunWithTools(ctx context.Context, cfg Config, prompt string, obs Observer, 
 // may have changed. Mutations are never retried; an error returned after
 // cancellation reports the call as cancelled, its effect unknown.
 func RunWithWrites(ctx context.Context, cfg Config, prompt string, obs Observer, call func(context.Context, string, json.RawMessage) (string, error)) (Result, error) {
-	return runEphemeralTools(ctx, cfg, prompt, obs, call, writeTools)
+	return RunEphemeral(ctx, cfg, prompt, obs, Tools{Access: AccessWrite, Call: call})
 }
 
 // RunNative is RunWithWrites that also offers shell; only it dispatches
 // shell, so calling it is the explicit grant of unrestricted native execution
 // as the OS user. It is not a sandbox. Canonical shell arguments are
 //
-//	shell: {"command": non-empty string, "cwd"?: non-empty string, "timeout_seconds"?: integer 1..120}
+//	shell: {"command": non-empty string, "cwd"?: non-empty string, "timeout_seconds"?: integer 1..1800}
 //
 // A shell call must return {"status": "exited"|"timeout"|"cancelled"|
 // "launch_failed", "exit_code": integer (only when exited), "stdout":
@@ -169,30 +226,18 @@ func RunWithWrites(ctx context.Context, cfg Config, prompt string, obs Observer,
 // ToolError; cancelled is ToolCancelled. Any other success result is reported
 // to the model as an error saying the command may have run.
 func RunNative(ctx context.Context, cfg Config, prompt string, obs Observer, call func(context.Context, string, json.RawMessage) (string, error)) (Result, error) {
-	return runEphemeralTools(ctx, cfg, prompt, obs, call, nativeTools)
-}
-
-// runEphemeralTools validates a tool run without work history and runs it
-// under a new run ID.
-func runEphemeralTools(ctx context.Context, cfg Config, prompt string, obs Observer, call toolHandler, tools toolset) (Result, error) {
-	if err := validate(ctx, cfg, prompt); err != nil {
-		return Result{}, err
-	}
-	if call == nil {
-		return Result{}, &InputError{Field: "tools", Message: "no tool handler is configured"}
-	}
-	return runTools(ctx, cfg, runInput{runID: newID(), msgs: []soma.Message{userMessage(prompt)}}, obs, call, tools)
+	return RunEphemeral(ctx, cfg, prompt, obs, Tools{Access: AccessNative, Call: call})
 }
 
 // runTools runs a validated tool run, looping until a reply asks for no
 // tools.
 func runTools(ctx context.Context, cfg Config, s runInput, obs Observer, call toolHandler, tools toolset) (Result, error) {
-	p, err := newProvider(cfg)
+	p, budget, err := toolProvider(cfg)
 	if err != nil {
 		return Result{}, err
 	}
 
-	r := &run{obs: obs}
+	r := &run{obs: obs, budget: budget}
 	r.res.RunInfo = RunInfo{RunID: s.runID, RequestID: newID(), Initiator: InitiatorUser, Upstream: cfg.Upstream, Model: cfg.Model}
 	r.emit(Event{Kind: EventStarted, Run: r.res.RunInfo})
 	r.start = time.Now()
@@ -210,22 +255,27 @@ func runTools(ctx context.Context, cfg Config, s runInput, obs Observer, call to
 		if r.res.Requests > 0 {
 			reqID = newID()
 		}
-		var steering []string
+		var d delivery
 		var ok bool
-		if messages, steering, ok = r.takeSteering(ctx, s.steer, messages); !ok {
+		if messages, d, ok = r.takeInbox(ctx, s.inbox, messages); !ok {
 			return r.stopped(ctx), nil
 		}
-		if !r.beginRequest(ctx, s.rec, reqID, steering) {
+		if !r.beginRequest(ctx, s.rec, reqID, d) {
 			return r.stopped(ctx), nil
 		}
-		msg, err := r.stream(ctx, p, soma.Request{Model: cfg.Model, Messages: messages, Tools: tools.specs})
+		msg, err := r.stream(ctx, p, soma.Request{Model: cfg.Model, System: s.system, Messages: messages, Tools: tools.specs})
 		stored := r.closeRequest(ctx, s.rec, settledRequest(ctx, reqID, msg, err, tools))
-		if stored && completing(ctx, msg, err) && r.superseded(ctx, s.steer) {
-			if !r.supersede(msg, r.res.Requests) {
+		if stored && completing(ctx, msg, err) {
+			switch r.finalReply(ctx, s, msg, r.res.Requests) {
+			case finalEnded:
 				return r.end(), nil
+			case finalStopped:
+				return r.stopped(ctx), nil
+			case finalContinue:
+				messages = append(messages, msg)
+				continue
+			case finalComplete:
 			}
-			messages = append(messages, msg)
-			continue
 		}
 
 		r.mu.Lock()
@@ -248,13 +298,24 @@ func runTools(ctx context.Context, cfg Config, s runInput, obs Observer, call to
 		}
 		r.mu.Unlock()
 
-		results, ok := r.dispatch(ctx, s.rec, reqID, calls, call)
+		results, ok := r.dispatch(ctx, s, reqID, calls, call)
 		if !ok {
 			return r.stopped(ctx), nil
 		}
 		messages = append(messages, msg)
 		messages = append(messages, results...)
 	}
+}
+
+// toolProvider builds the Soma client of a tool run and resolves its
+// budget, or returns an *InputError before the run starts.
+func toolProvider(cfg Config) (soma.Provider, Budget, error) {
+	budget, err := cfg.Budget.resolve()
+	if err != nil {
+		return nil, Budget{}, err
+	}
+	p, err := newProvider(cfg)
+	return p, budget, err
 }
 
 // admitBatch validates a tool-use reply's calls against the run's limits,
@@ -266,25 +327,25 @@ func (r *run) admitBatch(msg soma.Message, tools toolset) []toolCall {
 		r.fail(FailToolCall, 0, problem)
 	case len(calls) > maxCallsPerReply:
 		r.fail(FailLimit, 0, fmt.Sprintf("the model asked for %d tool calls in one reply; at most %d are allowed", len(calls), maxCallsPerReply))
-	case r.res.Requests >= maxRequests:
-		r.fail(FailLimit, 0, fmt.Sprintf("the model did not finish within %d requests", maxRequests))
-	case r.res.ToolCalls+len(calls) > maxCalls:
-		r.fail(FailLimit, 0, fmt.Sprintf("the model asked for more than %d tool calls in total", maxCalls))
+	case r.res.Requests >= r.budget.MaxRequests:
+		r.fail(FailLimit, 0, fmt.Sprintf("the model did not finish within %d requests", r.budget.MaxRequests))
+	case r.res.ToolCalls+len(calls) > r.budget.MaxCalls:
+		r.fail(FailLimit, 0, fmt.Sprintf("the model asked for more than %d tool calls in total", r.budget.MaxCalls))
 	}
 	return calls
 }
 
 // beginRequest admits the next request unless the run is stopping, and
-// records its intent, with the steering it delivers, through rec.
-func (r *run) beginRequest(ctx context.Context, rec Recorder, reqID string, steering []string) bool {
-	if !r.admit(ctx) || !r.openRequest(ctx, rec, reqID, r.res.Requests+1, steering) {
+// records its intent, with what it delivers, through rec.
+func (r *run) beginRequest(ctx context.Context, rec Recorder, reqID string, d delivery) bool {
+	if !r.admit(ctx) || !r.openRequest(ctx, rec, reqID, r.res.Requests+1, d) {
 		return false
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.res.Requests++
 	r.emit(Event{Kind: EventRequest, Request: RequestInfo{RequestID: reqID, Number: r.res.Requests}})
-	r.delivered(reqID, steering)
+	r.delivered(reqID, d)
 	r.state = StateRequesting
 	r.emit(Event{Kind: EventState, State: StateRequesting})
 	return true
@@ -317,17 +378,21 @@ func (r *run) settleReply(msg soma.Message) {
 	r.res.FinishReason = string(msg.StopReason)
 }
 
-// stopped ends a run whose context ended between requests or during a
-// tool, or whose work history could not be saved.
+// stopped ends a run whose context ended between requests, during a tool
+// or while idle, whose work history could not be saved, or whose next
+// request a shared limit refused.
 func (r *run) stopped(ctx context.Context) Result {
 	r.mu.Lock()
 	r.res.Text = r.prior
 	if r.res.Upstream == "" {
 		r.res.Upstream = UpstreamNotDispatched
 	}
-	if r.storeFailure != "" {
+	switch {
+	case r.storeFailure != "":
 		r.applyStoreFailure()
-	} else {
+	case r.limited:
+		r.fail(FailLimit, 0, ErrLimit.Error())
+	default:
 		r.finishContext(ctx.Err())
 	}
 	r.res.Partial = r.res.Text != ""
@@ -360,7 +425,7 @@ const deniedText = "denied: the path is outside the workspace this run may acces
 // denied. "." stays allowed; write and edit handlers refuse it themselves.
 func (c *toolCall) decide() {
 	c.decision = DecisionAllowed
-	if _, ok := toolFields[c.name]; !ok || c.name == "shell" {
+	if _, ok := toolFields[c.name]; !ok || c.name == "shell" || isDelegation(c.name) {
 		return
 	}
 	var a struct{ Path string }
@@ -521,6 +586,13 @@ func lookupField(fields []field, name string) (field, bool) {
 
 func checkValue(f field, v json.RawMessage) (json.RawMessage, string) {
 	q := strconv.Quote(f.name)
+	if f.boolean {
+		switch string(v) {
+		case "true", "false":
+			return v, ""
+		}
+		return nil, q + " must be true or false"
+	}
 	if f.number {
 		n, err := strconv.ParseInt(string(v), 10, 64)
 		if f.max > 0 && (err != nil || n < f.min || n > f.max) {
@@ -540,6 +612,13 @@ func checkValue(f field, v json.RawMessage) (json.RawMessage, string) {
 			return nil, `"path" is required; use "." for the workspace root`
 		}
 		return nil, q + " must not be empty"
+	}
+	if f.enum != nil && !slices.Contains(f.enum, s) {
+		quoted := make([]string, len(f.enum))
+		for i, e := range f.enum {
+			quoted[i] = strconv.Quote(e)
+		}
+		return nil, q + " must be one of " + strings.Join(quoted, ", ")
 	}
 	b, _ := json.Marshal(s)
 	return b, ""
@@ -606,13 +685,13 @@ func parseShellResult(result string) (sr shellReport, canon string, ok bool) {
 // context ended or its work history could not be saved; no later call
 // starts then. When pending steering refuses a call's intent, that call
 // and the rest of the batch are answered as not started.
-func (r *run) dispatch(ctx context.Context, rec Recorder, reqID string, calls []toolCall, call toolHandler) ([]soma.Message, bool) {
+func (r *run) dispatch(ctx context.Context, s runInput, reqID string, calls []toolCall, call toolHandler) ([]soma.Message, bool) {
 	out := make([]soma.Message, 0, len(calls))
 	for i, c := range calls {
 		if ctx.Err() != nil {
 			return nil, false
 		}
-		m, status := r.operate(ctx, rec, reqID, c, call)
+		m, status := r.operate(ctx, s, reqID, c, call)
 		if status == opSteered {
 			for _, rest := range calls[i:] {
 				out = append(out, r.notStarted(rest))
@@ -638,7 +717,9 @@ const (
 
 // operate records the intent of one call, dispatches or refuses it, and
 // records how it settled. It returns the tool result for the model.
-func (r *run) operate(ctx context.Context, rec Recorder, reqID string, c toolCall, call toolHandler) (soma.Message, opStatus) {
+// Delegation calls go to s.del, never to call.
+func (r *run) operate(ctx context.Context, s runInput, reqID string, c toolCall, call toolHandler) (soma.Message, opStatus) {
+	rec := s.rec
 	info := ToolInfo{OperationID: newID(), RequestID: reqID, Name: c.toolName(), Phase: ToolStarted}
 	if rec != nil {
 		intent := OperationIntent{
@@ -669,9 +750,14 @@ func (r *run) operate(ctx context.Context, rec Recorder, reqID string, c toolCal
 	case ctx.Err() != nil:
 		// The run stopped after the intent: nothing is dispatched.
 		text, isErr, outcome = "", false, ToolCancelled
+	case isDelegation(c.name):
+		dispatched = true
+		text, isErr, outcome = delegationCall(ctx, s.del, DelegateCall{OperationID: info.OperationID, RequestID: reqID, CallID: c.id}, c)
 	default:
 		dispatched = true
+		stopProgress := r.reportRunning(info, begin)
 		res, err := call(ctx, c.name, c.args)
+		stopProgress()
 		text, isErr, outcome = interpretResult(ctx, c, res, err, &info)
 	}
 	info.Phase, info.Outcome, info.Elapsed = ToolFinished, outcome, time.Since(begin)
@@ -723,10 +809,92 @@ func interpretResult(ctx context.Context, c toolCall, res string, err error, inf
 		}
 		info.ChangedPath = p
 		return canon, false, ToolOK
+	case c.name == "find" || c.name == "grep":
+		var sr struct{ Incomplete string }
+		info.Truncated = json.Unmarshal([]byte(res), &sr) == nil && sr.Incomplete != ""
 	}
 	return res, false, ToolOK
 }
 
+// delegationCall performs a validated delegate or delegation_result call
+// through del. dc carries the operation, request and call IDs.
+func delegationCall(ctx context.Context, del *Delegation, dc DelegateCall, c toolCall) (string, bool, ToolOutcome) {
+	var res string
+	var err error
+	if c.name == "delegation_result" {
+		var a struct {
+			ChildRunID string `json:"child_run_id"`
+		}
+		_ = json.Unmarshal(c.args, &a)
+		res, err = del.Result(ctx, a.ChildRunID)
+	} else {
+		var a struct {
+			Brief           string `json:"brief"`
+			Tools           string `json:"tools"`
+			AllowDelegation bool   `json:"allow_delegation"`
+		}
+		_ = json.Unmarshal(c.args, &a)
+		dc.Brief, dc.Tools, dc.AllowDelegation = a.Brief, a.Tools, a.AllowDelegation
+		if dc.Tools == "" {
+			dc.Tools = "none"
+		}
+		var id string
+		if id, err = del.Delegate(ctx, dc); err == nil {
+			res = acceptedResult(id)
+		}
+	}
+	switch {
+	case err != nil && ctx.Err() != nil:
+		return "", false, ToolCancelled
+	case err != nil:
+		return err.Error(), true, ToolError
+	}
+	return res, false, ToolOK
+}
+
+// acceptedResult is the fixed result of an accepted delegate call.
+func acceptedResult(childRunID string) string {
+	b, _ := json.Marshal(struct {
+		ChildRunID string `json:"child_run_id"`
+		State      string `json:"state"`
+		Result     string `json:"result"`
+	}{childRunID, "accepted", "arrives automatically in a later message when the child run ends"})
+	return string(b)
+}
+
+// reportRunning emits a ToolRunning event for the operation info every
+// toolProgressInterval until the returned stop is called. stop returns
+// only after the timer goroutine has exited, so no ToolRunning event
+// follows it.
+func (r *run) reportRunning(info ToolInfo, begin time.Time) (stop func()) {
+	info.Phase = ToolRunning
+	ticker := time.NewTicker(toolProgressInterval)
+	done, exited := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(exited)
+		for {
+			select {
+			case <-done:
+				return
+			case <-ticker.C:
+				info.Elapsed = time.Since(begin)
+				r.mu.Lock()
+				if !r.closed {
+					r.emit(Event{Kind: EventTool, Tool: info})
+				}
+				r.mu.Unlock()
+			}
+		}
+	}()
+	return func() {
+		ticker.Stop()
+		close(done)
+		<-exited
+	}
+}
+
+// toolEvent emits a ToolStarted or ToolFinished event; a start counts as
+// a call.
 func (r *run) toolEvent(info ToolInfo) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

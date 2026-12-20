@@ -15,7 +15,7 @@ A and B run in parallel. C starts after both are integrated.
 
 ## B. One binary
 
-- `callosum` starts the session when there are no positional arguments and either `--interactive` is given or stdin and stdout are both terminals. Allowed flags then: at most one tool flag, `--resume ID`, `--interactive`. Any other flag is a usage error (status 2).
+- `callosum` starts the session when there are no positional arguments and either `--interactive` is given or stdin and stdout are both terminals. Allowed flags then: at most one tool flag, `--max-requests N`, `--max-calls N`, `--timeout D`, `--resume ID`, `--interactive`. Any other flag is a usage error (status 2).
 - Unchanged for scripts: with no arguments and stdin or stdout not a terminal, `callosum` prints usage and exits 0; `callosum --read-only` there stays a usage error. `--help` always prints usage. `--interactive` with stdin not a terminal reads one prompt per line until EOF.
 - Turns run the current executable (`os.Executable()`); there is no lookup, `--callosum` or `CALLOSUM_BIN`.
 - Default access is no tools. The banner and prompt always name the access.

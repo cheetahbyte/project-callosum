@@ -1,8 +1,8 @@
 // Package inference runs one headless model inference through a Soma
 // gateway and reports its progress and outcome in provider-neutral terms.
 //
-// Run sends one request; RunWithTools additionally offers the read-only list
-// and read tools and loops until the model answers; RunWithWrites also offers
+// Run sends one request; RunWithTools additionally offers the read-only list,
+// read, find and grep tools and loops until the model answers; RunWithWrites also offers
 // write and edit; RunNative also offers shell, unrestricted native execution
 // as the OS user, and is the only run that does:
 //
@@ -10,6 +10,14 @@
 //	res, err := inference.RunWithTools(ctx, cfg, prompt, observer, call)
 //	res, err := inference.RunWithWrites(ctx, cfg, prompt, observer, call)
 //	res, err := inference.RunNative(ctx, cfg, prompt, observer, call)
+//
+// RunEphemeral selects those tools by Access and can send the workspace's
+// project guidance, labeled untrusted, in every request's system prompt;
+// Durable.Guidance does the same for a durable run:
+//
+//	res, err := inference.RunEphemeral(ctx, cfg, prompt, observer, inference.Tools{
+//		Access: inference.AccessReadOnly, Call: call, Guidance: text,
+//	})
 //
 // RunConversation sends a text-only follow-up after the earlier turns of a
 // conversation, under a run ID the caller supplies; Validate and
@@ -29,11 +37,14 @@
 //		RunID: runID, Prior: prior, Access: inference.AccessWrite, Call: call, Recorder: rec,
 //	})
 //
-// A durable run with a SteeringSource takes the user's steering at safe
-// boundaries: it delivers pending steering in its next request, starts no
-// call and completes with no reply while steering is pending.
+// A durable run with an Inbox takes the user's steering and its delegated
+// children's results at safe boundaries: it delivers them in its next
+// request, starts no call while steering is pending and completes with no
+// reply while either is pending. A durable run with a Delegation that can
+// delegate also offers delegate and delegation_result, and yields without
+// model requests while its children are outstanding.
 //
-// In every tool run, list, read, write and edit calls whose path is absolute
+// In every tool run, list, read, find, grep, write and edit calls whose path is absolute
 // or leaves the workspace lexically are denied without reaching the handler;
 // unknown tools and invalid arguments are rejected.
 //
@@ -62,6 +73,41 @@ type Config struct {
 	Upstream string
 	// Model is the upstream model ID.
 	Model string
+	// Budget bounds a tool run: RunWithTools, RunWithWrites, RunNative and
+	// RunDurable with tools. It is not part of the Soma target, and
+	// text-only runs ignore it. The zero value uses the defaults.
+	Budget Budget
+}
+
+// Budget bounds one tool run. A zero field uses its default
+// (DefaultMaxRequests, DefaultMaxCalls); a negative field is an
+// *InputError ("budget") before the run starts.
+type Budget struct {
+	// MaxRequests bounds the logical model requests of the run.
+	MaxRequests int
+	// MaxCalls bounds the tool calls of the run in total.
+	MaxCalls int
+}
+
+// Default limits of a tool run, used for zero Budget fields.
+const (
+	DefaultMaxRequests = 8
+	DefaultMaxCalls    = 16
+)
+
+// resolve returns the effective budget, or an *InputError when a field is
+// negative.
+func (b Budget) resolve() (Budget, error) {
+	if b.MaxRequests < 0 || b.MaxCalls < 0 {
+		return Budget{}, &InputError{Field: "budget", Message: "the request and tool-call limits must not be negative"}
+	}
+	if b.MaxRequests == 0 {
+		b.MaxRequests = DefaultMaxRequests
+	}
+	if b.MaxCalls == 0 {
+		b.MaxCalls = DefaultMaxCalls
+	}
+	return b, nil
 }
 
 // Observer receives progress in order. Calls are serialized and made from the
@@ -84,12 +130,17 @@ const (
 	// EventRequest is sent by tool runs before each logical model
 	// request, with Event.Request set. Run does not send it.
 	EventRequest EventKind = "request"
-	// EventTool is sent by tool runs when a tool operation starts and
+	// EventTool is sent by tool runs when a tool operation starts, at a
+	// fixed interval while a dispatched call is running, and when it
 	// finishes, with Event.Tool set.
 	EventTool EventKind = "tool"
 	// EventSteering is sent by durable runs when steering is delivered or
 	// stops a stale call or reply, with Event.Steering set.
 	EventSteering EventKind = "steering"
+	// EventDelegation is sent by durable runs when a delegated result is
+	// delivered or stops a stale reply, or when the run yields to wait for
+	// its children, with Event.Delegation set.
+	EventDelegation EventKind = "delegation"
 )
 
 // Event is one progress observation.
@@ -101,6 +152,36 @@ type Event struct {
 	Request  RequestInfo  // EventRequest
 	Tool     ToolInfo     // EventTool
 	Steering SteeringInfo // EventSteering
+	// Delegation is set for EventDelegation.
+	Delegation DelegationInfo
+}
+
+// DelegationPhase says what happened with delegated work.
+type DelegationPhase string
+
+// Delegation phases.
+const (
+	// DelegationDelivered: the result of child run ChildRunID was sent in
+	// request RequestID; Superseded says it was flagged as superseded.
+	DelegationDelivered DelegationPhase = "delivered"
+	// DelegationSuperseded: a final reply did not complete the run because
+	// a delegated result was pending; its text is not part of the answer,
+	// and another request delivers the result.
+	DelegationSuperseded DelegationPhase = "superseded"
+	// DelegationYielded: a final reply left Outstanding direct children
+	// unsettled, so the run yields (StateIdle follows) until a result may
+	// be pending. Its text stays part of the answer.
+	DelegationYielded DelegationPhase = "yielded"
+)
+
+// DelegationInfo is safe metadata about delegated work. Briefs and results
+// never appear in it.
+type DelegationInfo struct {
+	Phase       DelegationPhase
+	ChildRunID  string // DelegationDelivered
+	RequestID   string // DelegationDelivered
+	Superseded  bool   // DelegationDelivered
+	Outstanding int    // DelegationYielded
 }
 
 // SteeringPhase says what pending steering did.
@@ -133,12 +214,19 @@ type RequestInfo struct {
 	Number    int // 1-based
 }
 
-// ToolPhase says whether a tool operation started or finished.
+// ToolPhase says whether a tool operation started, is still running or
+// finished.
 type ToolPhase string
 
-// Tool operation phases.
+// Tool operation phases. Every operation has one ToolStarted and one
+// ToolFinished event. A call dispatched to the handler (not a refused,
+// cancelled-before-dispatch or delegation call) that is still running
+// also has a ToolRunning event at a fixed interval (30 s), driven by a
+// timer and never after its ToolFinished. ToolRunning does not count as a
+// call, does not change the run state and is not recorded.
 const (
 	ToolStarted  ToolPhase = "started"
+	ToolRunning  ToolPhase = "running"
 	ToolFinished ToolPhase = "finished"
 )
 
@@ -159,11 +247,11 @@ const (
 type ToolInfo struct {
 	OperationID string
 	RequestID   string // the request whose reply asked for the call
-	Name        string // "list", "read", "write", "edit", "shell" or "unknown"
+	Name        string // "list", "read", "find", "grep", "write", "edit", "shell", "delegate", "delegation_result" or "unknown"
 	Phase       ToolPhase
 	Outcome     ToolOutcome   // ToolFinished only
-	Truncated   bool          // ToolFinished only: the model saw a capped result
-	Elapsed     time.Duration // ToolFinished only
+	Truncated   bool          // ToolFinished only: the model saw a capped result, or a search a budget stopped early
+	Elapsed     time.Duration // ToolRunning and ToolFinished: time since the operation started
 	// ChangedPath is set only on a ToolFinished event with ToolOK for write
 	// or edit: the cleaned, slash-separated workspace-relative path changed.
 	ChangedPath string
@@ -191,6 +279,9 @@ const (
 	StateStopping State = "stopping"
 	// StateRunningTool means a tool operation is running (tool runs only).
 	StateRunningTool State = "running_tool"
+	// StateIdle means the run yielded while its delegated children are
+	// outstanding; it sends no request until a result may be pending.
+	StateIdle State = "idle"
 )
 
 // Initiator records what started a run. M1 runs are always user-initiated.
@@ -239,7 +330,8 @@ type Result struct {
 	Outcome Outcome
 	// Text is all answer text known for the run: the streamed fragments,
 	// or the final reply's text when that extends them. It is partial
-	// unless Outcome is OutcomeCompleted.
+	// unless Outcome is OutcomeCompleted. It omits a final reply that a
+	// pending delegated result made stale (DelegationSuperseded).
 	Text string
 	// Unstreamed is the suffix of Text that was not delivered as EventText
 	// (for example a final reply sent without text deltas). Show it to
@@ -343,7 +435,8 @@ func (e *LimitError) Error() string {
 
 // InputError reports a request rejected before a run started. Field names
 // the offending input ("prompt", "endpoint", "token", "upstream", "model",
-// "deadline", "tools", "run", "history", "context"); Message is safe to show.
+// "deadline", "tools", "run", "history", "context", "budget"); Message is
+// safe to show.
 type InputError struct {
 	Field   string
 	Message string

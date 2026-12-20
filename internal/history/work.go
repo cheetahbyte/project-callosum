@@ -122,10 +122,12 @@ type Settlement struct {
 	Result      *Result // what the model was sent; stored only when the run retains context
 }
 
-// GrantRecord is a stored grant.
+// GrantRecord is a stored grant. A delegated run's grant reads Via
+// "delegation" and names the parent's grant in DerivedFrom.
 type GrantRecord struct {
 	ID, Mode, Scope, Root, Granter, Via, Duration string
-	Bounded                                       bool // false when not bounded by the file-tool scope
+	DerivedFrom                                   string // the parent's grant of a delegated run, else ""
+	Bounded                                       bool   // false when not bounded by the file-tool scope
 	At                                            time.Time
 }
 
@@ -184,7 +186,8 @@ type RunRecord struct {
 	FollowsRunID   string
 	SideOf         string // the run a side run was started during, or ""
 	SideKind       string // SideQuestion or SideFollowUp for a side run, else ""
-	SnapshotBytes  int    // the size of a follow-up's snapshot; 0 for other runs
+	SnapshotBytes  int    // the size of a follow-up's snapshot or a handoff record; 0 for other runs
+	HandoffOf      string // the conversation the run's conversation was handed off from, or ""
 	CancelAccepted bool
 	// Live reports that the owning process holds the conversation lock of
 	// this unfinished, undecided run.
@@ -192,6 +195,15 @@ type RunRecord struct {
 	Recovery *Recovery  // the recorded recovery decision, or nil
 	Calls    []Call     // derived calls of committed replies, in order
 	Steering []Steering // in acceptance order, without text
+
+	// Delegation: DelegatedBy is the parent of a delegated run (Initiator
+	// then reads "delegation"), Depth its depth (0 otherwise) and
+	// AllowDelegation its own setting. Children are the runs it delegated,
+	// in admission order.
+	DelegatedBy     string
+	Depth           int
+	AllowDelegation bool
+	Children        []ChildLink
 }
 
 // PathChange is one change of a workspace path by a run.
@@ -253,11 +265,21 @@ func (p *Pending) write(ctx context.Context, op string, fn func(q *sqldb.Queries
 	return p.s.writeTx(ctx, op, fn)
 }
 
-// BeginRequest records model request id, number n of the run, as
-// dispatching, and marks the given pending steering delivered by it in the
-// same transaction. It must commit before the request is sent. Steering
-// that is not pending for this run fails it with ErrInvalid.
+// BeginRequest is BeginRequestWith without notices.
 func (p *Pending) BeginRequest(ctx context.Context, id string, number int, steering ...string) error {
+	return p.BeginRequestWith(ctx, id, number, steering, nil)
+}
+
+// BeginRequestWith records model request id, number n of the run, as
+// dispatching, and marks the given pending steering, then the given pending
+// notices (by child run ID), delivered by it in the same transaction. It
+// must commit before the request is sent. Steering or a notice that is not
+// pending for this run fails it with ErrInvalid.
+//
+// In a delegation tree it first asks the Policy's Spend with tree totals
+// read in the same transaction; a refusal records nothing, does not fail
+// the store and wraps ErrLimit and the policy's error.
+func (p *Pending) BeginRequestWith(ctx context.Context, id string, number int, steering, notices []string) error {
 	if !isID(id) || number < 1 {
 		return fmt.Errorf("history: invalid request: %w", ErrInvalid)
 	}
@@ -266,7 +288,15 @@ func (p *Pending) BeginRequest(ctx context.Context, id string, number int, steer
 			return fmt.Errorf("history: invalid steering: %w", ErrInvalid)
 		}
 	}
+	for _, n := range notices {
+		if !isID(n) {
+			return fmt.Errorf("history: invalid notice: %w", ErrInvalid)
+		}
+	}
 	return p.write(ctx, "record request", func(q *sqldb.Queries, now int64) error {
+		if err := p.spend(ctx, q); err != nil {
+			return err
+		}
 		seq, err := q.NextRecordSeq(ctx, p.RunID)
 		if err != nil {
 			return err
@@ -284,7 +314,7 @@ func (p *Pending) BeginRequest(ctx context.Context, id string, number int, steer
 				return fmt.Errorf("history: steering is not pending for this run: %w", ErrInvalid)
 			}
 		}
-		return nil
+		return p.deliverNotices(ctx, q, id, notices, now)
 	})
 }
 
@@ -534,7 +564,7 @@ func (s *Store) Inspect(ctx context.Context, runID string) (RunRecord, error) {
 		State: r.State, Outcome: r.Outcome.String, StartedAt: time.Unix(0, r.StartedAt), FinishedAt: timeOf(r.FinishedAt),
 		Format: int(r.Format), Retained: r.RetainContext == 1, ClientRequest: r.ClientRequestID.String,
 		FollowsRunID: r.FollowsRunID.String, SideOf: r.SideOfRunID.String, SideKind: r.SideKind.String,
-		CancelAccepted: r.CancelAcceptedAt.Valid,
+		CancelAccepted: r.CancelAcceptedAt.Valid, HandoffOf: r.HandoffOf.String,
 	}
 	sizes, err := s.q.SnapshotSize(ctx, id)
 	if err != nil {
@@ -566,6 +596,9 @@ func (s *Store) Inspect(ctx context.Context, runID string) (RunRecord, error) {
 		ID: g.ID, Mode: g.Mode, Scope: g.Scope, Root: g.Root, Granter: g.Granter, Via: g.Via,
 		Duration: g.Duration, Bounded: g.Bounded == 1, At: time.Unix(0, g.CreatedAt),
 	}
+	if err = s.delegationRecord(ctx, &rec, r.Outcome.Valid || rec.Recovery != nil); err != nil {
+		return RunRecord{}, err
+	}
 	if rec.Entries, err = s.entries(ctx, id); err != nil {
 		return RunRecord{}, err
 	}
@@ -580,6 +613,25 @@ func (s *Store) Inspect(ctx context.Context, runID string) (RunRecord, error) {
 		})
 	}
 	return rec, nil
+}
+
+// delegationRecord adds the run's delegation link and children to rec.
+func (s *Store) delegationRecord(ctx context.Context, rec *RunRecord, ended bool) error {
+	link, err := s.q.GetDelegation(ctx, rec.RunID)
+	if err != nil {
+		return storageError("read delegations", err)
+	}
+	if len(link) == 1 {
+		d := link[0]
+		rec.DelegatedBy, rec.Depth, rec.AllowDelegation = d.ParentRunID, int(d.Depth), d.AllowDelegation == 1
+		// The stored initiator and via keep their 'user' and 'cli_flag'
+		// CHECK values (migration 0006); report the actual derivation so
+		// the audit never implies the user authorized the child.
+		rec.Initiator = "delegation"
+		rec.Grant.Via, rec.Grant.DerivedFrom = "delegation", d.ParentGrantID
+	}
+	rec.Children, err = childLinks(ctx, s.q, rec.RunID, ended)
+	return err
 }
 
 func (s *Store) entries(ctx context.Context, runID string) ([]Entry, error) {

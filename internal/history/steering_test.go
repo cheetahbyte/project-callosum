@@ -341,13 +341,14 @@ VALUES (?, 'agent', 'inst', 'local', 'user', 1, 'soma', 'completed', 2, 'req-sid
 	)
 	closeStore(t, old)
 	tables := []string{"conversations", "runs", "messages", "grants"}
-	before := dumpTables(t, dir, tables...)
+	dump := columnDump(t, dir, tables...)
+	before := dump()
 
 	s := open(t, dir)
-	if v := rawVersion(t, dir); v != len(migrations) || v != 5 {
+	if v := rawVersion(t, dir); v != len(migrations) || v != 7 {
 		t.Fatalf("version = %d", v)
 	}
-	if after := dumpTables(t, dir, tables...); after != before {
+	if after := dump(); after != before {
 		t.Fatalf("migration changed data:\nbefore %s\nafter  %s", before, after)
 	}
 	rec := inspect(t, s, asked)

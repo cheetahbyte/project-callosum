@@ -157,7 +157,7 @@ func TestFollowUpDuringLiveWork(t *testing.T) {
 	conv, run := field(t, line, "conversation="), field(t, line, "run=")
 	primary.until(t, g.arrived)
 
-	for _, flags := range [][]string{{"--read-only"}, {"--allow-write"}, {"--retain-context"}} {
+	for _, flags := range [][]string{{"--read-only"}, {"--allow-write"}, {"--retain-context"}, {"--max-requests", "10"}, {"--max-calls", "10"}} {
 		_, diag, code := runChild(t, dir, env, append(flags, "resume", conv, question)...)
 		if code != 1 || !strings.Contains(diag, "nothing was sent") || !strings.Contains(diag, "callosum steer "+run) {
 			t.Errorf("%v while live: status %d:\n%s", flags, code, diag)
@@ -456,7 +456,8 @@ func TestSteeringKeepsAuthority(t *testing.T) {
 		t.Errorf("out.txt exists: %v", err)
 	}
 	for _, req := range p.requests() {
-		if names := toolNames(req); !slices.Equal(names, []string{"list", "read"}) {
+		// Delegation adds no file authority: a child gets at most read-only tools.
+		if names := toolNames(req); !slices.Equal(names, []string{"list", "read", "find", "grep", "delegate", "delegation_result"}) {
 			t.Errorf("offered tools %v", names)
 		}
 	}

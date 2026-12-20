@@ -1,8 +1,13 @@
 # Capability specifications
 
+## Everyday use
+
+- [Project guidance](0024-project-guidance.md): tool runs send the workspace's root `AGENTS.md` as untrusted guidance.
+
 ## M6 proposals
 
 - [Interactive terminal](0020-terminal.md): a conversational client of the one-shot command.
+- [Run budgets and long checks](0026-run-budgets-and-long-checks.md): finish an ordinary repair turn and run a check that takes minutes.
 
 ## M3 proposals
 

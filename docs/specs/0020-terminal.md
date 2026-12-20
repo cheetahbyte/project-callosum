@@ -17,7 +17,7 @@ Consequences:
 
 ## Behavior and acceptance
 
-- **Start.** `callosum` with no arguments on a terminal, or with `--interactive`, prints a one-line banner with the workspace and access, then a prompt. `callosum --help` needs no credentials, network or application data. `--resume ID` continues a saved conversation: its transcript is shown first, and an unknown ID exits nonzero without a prompt. `--read-only`, `--allow-write` and `--allow-native` grant that access to ordinary turns and are visible in the idle prompt; `--allow-native` prints the command's warning at start. The session runs the same executable for each turn.
+- **Start.** `callosum` with no arguments on a terminal, or with `--interactive`, prints a one-line banner with the workspace and access, then a prompt. `callosum --help` needs no credentials, network or application data. `--resume ID` continues a saved conversation: its transcript is shown first, and an unknown ID exits nonzero without a prompt. `--read-only`, `--allow-write` and `--allow-native` grant that access to ordinary turns and are visible in the idle prompt; `--allow-native` prints the command's warning at start. `--max-requests N`, `--max-calls N` and `--timeout D` bound each ordinary turn as they bound a [one-shot run](0026-run-budgets-and-long-checks.md), are checked against the same bounds before the session starts (an invalid value is a usage error) and are shown in the banner. Contextual questions and `/steer` never take them. The session runs the same executable for each turn.
 - **Multi-turn.** The first prompt starts a conversation; each later prompt is a follow-up to it. A second prompt whose answer depends on the first receives the earlier turn as context (observable in the provider's request).
 - **Streaming.** With a provider that pauses after the first text, that text is on screen before the second chunk arrives. Text is not duplicated at completion.
 - **Progress.** While waiting, a status shows the run is working, its elapsed time and the current request or tool. Each finished tool operation leaves one line with its name and outcome. A run ends with one summary line: outcome, elapsed time, reported tokens and the run ID. On a terminal, status and summaries are dimmed and the status is transient; otherwise output is plain lines with no control sequences. `NO_COLOR` disables color.
@@ -38,27 +38,29 @@ No alternate screen, Markdown rendering, tool approval prompts, ephemeral sessio
 - **Subprocess, not shared packages.** The command's run path lives in `package main` and is being reshaped by M3. Driving the binary reuses its real behavior, including recovery and exit codes, and survives that work. Cost: one process start per turn (about 3 ms, [engineering guide](../engineering.md)) and text parsing.
 - **Editor on a terminal.** The session owns editing while preserving Ctrl-C as a real signal. Piped input stays line-oriented.
 - **Session-wide grant.** The command grants tools per run; the terminal repeats the grant the user chose at start for each ordinary turn and shows it. It is never taken from a resumed conversation.
+- **Session-wide limits.** Limit flags and `--timeout` given at start are repeated like the grant, only for ordinary turns; an unset one keeps the command's default. A follow-up refuses limits, and steering runs nothing.
 
 ## Proof
 
 Tests use the real `callosum` binary built per package, a loopback Soma provider, a temporary `CALLOSUM_HOME` and workspace, and for terminal behavior a real pseudo-terminal (`cmd/callosum/pty_*_test.go`).
 
-- **Start:** `TestNoArgumentsOnTerminalStartsSession`, `TestReadOnlyOnTerminalStartsSession` and `TestHelpOnTerminalPrintsUsage`; `--resume ID` and an unknown ID in `cmd/callosum/terminal_test.go` (`TestResumeInTerminal`).
+- **Start:** `TestNoArgumentsOnTerminalStartsSession`, `TestReadOnlyOnTerminalStartsSession` and `TestHelpOnTerminalPrintsUsage`; `--resume ID` and an unknown ID in `cmd/callosum/terminal_test.go` (`TestResumeInTerminal`); invalid limits in `TestSessionUsageErrors`.
+- **Limits:** `--max-requests` failing the first and the continuing turn on a pseudo-terminal in `TestTerminalLimitsBoundEveryOrdinaryTurn`; `--timeout` ending a turn without Ctrl-C in `TestTerminalTimeoutBoundsOrdinaryTurn`; `--max-calls` and the bounds accepted when piped in `TestInteractivePipedLimits`; a question and `/steer` during a limited turn in `TestTerminalLimitsLeaveFollowUpAndSteeringAlone`.
 - **Multi-turn:** `internal/terminal/cli_test.go` (`TestTurnsShareConversation`); `TestPipedSession`.
 - **Streaming:** `TestTextArrivesBeforeNextChunk`; a character split across reads stays whole in `TestUnknownOutputIsShownAndCharactersStayWhole`.
 - **Progress:** tool line in `internal/terminal/session_test.go` (`TestToolOperationLeavesOneLine`); summaries in `TestScriptedSessionInput` and `TestPipedSession`; status erased before text, dimming and `NO_COLOR` in `TestCtrlCInterruptsRunAndConversationContinues` and `TestCtrlCAtIdlePromptDoesNotExit`; no control sequences when piped in `TestPipedSession`.
 - **Interrupt:** Ctrl-C byte on the pseudo-terminal in `TestCtrlCInterruptsRunAndConversationContinues`; `TestCancelKeepsConversation`; kill after the grace period in `TestStubbornCommandIsKilled`; idle Ctrl-C in `TestCtrlCAtIdlePromptDoesNotExit`.
 - **Failure:** `TestProviderFailureKeepsPartialText`; `TestFailedRunKeepsPartialTextAndQuitExitsZero`.
 - **Resume:** `/resume`, `/resume ID`, `/history RUN_ID` in `TestResumeInTerminal`; `/new` in `TestScriptedSessionInput`.
-- **Input:** continuation, blank lines and unknown commands in `TestScriptedSessionInput`; prompts named `resume` or starting with `-` in `TestPromptsThatLookLikeArguments`; draft retention in `TestDraftTypedDuringRunSurvivesCompletion`; contextual questions without tools and explicit steering in `TestTerminalFollowUpAndSteering`; a finished target refused without dispatch in `TestLateFollowUpIsUnsendable`; restored settings after Ctrl-D and SIGTERM in `TestCtrlCInterruptsRunAndConversationContinues` and `TestTerminationDuringRunRestoresTerminal`.
+- **Input:** continuation, blank lines and unknown commands in `TestScriptedSessionInput`; prompts named like a subcommand or starting with `-` in `TestPromptsThatLookLikeArguments`; draft retention in `TestDraftTypedDuringRunSurvivesCompletion`; contextual questions without tools and explicit steering in `TestTerminalFollowUpAndSteering`; a finished target refused without dispatch in `TestLateFollowUpIsUnsendable`; restored settings after Ctrl-D and SIGTERM in `TestCtrlCInterruptsRunAndConversationContinues` and `TestTerminationDuringRunRestoresTerminal`.
 - **Non-interactive:** `TestPipedSession`.
 
 Divergences and limits found while implementing:
 
-- The command parses a first prompt of exactly `resume` or `history` as a subcommand when a tool flag precedes `--` (`parse` checks only whether `--` is the first argument). The terminal refuses that prompt with an error and sends nothing; without a tool flag, or as a follow-up, it is sent normally. Fixing `parse` in `cmd/callosum` removes the restriction.
+- The command parses a first prompt of exactly `resume`, `history`, `ask`, `steer` or `handoff` as a subcommand when a tool or limit flag precedes `--` (`parse` checks only whether `--` is the first argument). The terminal refuses that prompt with an error and sends nothing; without such a flag, or as a follow-up, it is sent normally. Fixing `parse` in `cmd/callosum` removes the restriction.
 - SIGTERM and SIGHUP stop the current run and exit with status 128 plus the signal number.
 - Without a terminal on stdin no prompt is printed; the banner, notices and summaries still go to stderr.
 - In the terminal editor, the open answer, progress and input occupy separate redrawable rows.
 - Stdout and stderr arrive through separate pipes, so a progress line can be shown slightly before answer text the command wrote just ahead of it.
-- Each run keeps the command's default `--timeout` of 5 minutes.
+- Without `--timeout`, each turn keeps the command's default of 30 minutes. A turn that reaches it fails with the command's deadline diagnostic.
 - Pseudo-terminal tests were run on macOS; on Linux they build and vet but have not been run.

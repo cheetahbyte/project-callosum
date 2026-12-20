@@ -25,9 +25,133 @@ func (q *Queries) AcceptCancel(ctx context.Context, arg AcceptCancelParams) erro
 	return err
 }
 
+const admissionParent = `-- name: AdmissionParent :one
+SELECT r.conversation_id, r.outcome, w.closing_at, w.cancel_accepted_at,
+       EXISTS (SELECT 1 FROM recoveries rec WHERE rec.run_id = r.id) AS decided,
+       g.id AS grant_id, g.mode AS grant_mode,
+       c.workspace, c.endpoint, c.upstream, c.model
+FROM runs r
+JOIN work_runs w ON w.run_id = r.id
+JOIN grants g ON g.run_id = r.id
+JOIN conversations c ON c.id = r.conversation_id
+WHERE r.id = ?
+`
+
+type AdmissionParentRow struct {
+	ConversationID   string
+	Outcome          sql.NullString
+	ClosingAt        sql.NullInt64
+	CancelAcceptedAt sql.NullInt64
+	Decided          bool
+	GrantID          string
+	GrantMode        string
+	Workspace        string
+	Endpoint         string
+	Upstream         string
+	Model            string
+}
+
+func (q *Queries) AdmissionParent(ctx context.Context, id string) (AdmissionParentRow, error) {
+	row := q.db.QueryRowContext(ctx, admissionParent, id)
+	var i AdmissionParentRow
+	err := row.Scan(
+		&i.ConversationID,
+		&i.Outcome,
+		&i.ClosingAt,
+		&i.CancelAcceptedAt,
+		&i.Decided,
+		&i.GrantID,
+		&i.GrantMode,
+		&i.Workspace,
+		&i.Endpoint,
+		&i.Upstream,
+		&i.Model,
+	)
+	return i, err
+}
+
+const cancelledAncestors = `-- name: CancelledAncestors :one
+WITH RECURSIVE up (run_id) AS (
+    SELECT d.parent_run_id FROM delegations d WHERE d.child_run_id = ?1
+    UNION
+    SELECT d.parent_run_id FROM delegations d JOIN up ON d.child_run_id = up.run_id
+)
+SELECT count(*) FROM work_runs w JOIN up ON w.run_id = up.run_id WHERE w.cancel_accepted_at IS NOT NULL
+`
+
+func (q *Queries) CancelledAncestors(ctx context.Context, runID string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, cancelledAncestors, runID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const childLinks = `-- name: ChildLinks :many
+SELECT d.child_run_id, d.depth, d.allow_delegation, d.request_id, d.call_id, d.objective_rev, g.mode,
+       r.outcome, rec.disposition, n.recorded_at AS notice_at, n.delivered_request_id, n.superseded
+FROM delegations d
+JOIN grants g ON g.run_id = d.child_run_id
+JOIN runs r ON r.id = d.child_run_id
+LEFT JOIN recoveries rec ON rec.run_id = d.child_run_id
+LEFT JOIN delegation_notices n ON n.child_run_id = d.child_run_id
+WHERE d.parent_run_id = ?
+ORDER BY d.accepted_at, d.child_run_id
+`
+
+type ChildLinksRow struct {
+	ChildRunID         string
+	Depth              int64
+	AllowDelegation    int64
+	RequestID          string
+	CallID             string
+	ObjectiveRev       int64
+	Mode               string
+	Outcome            sql.NullString
+	Disposition        sql.NullString
+	NoticeAt           sql.NullInt64
+	DeliveredRequestID sql.NullString
+	Superseded         sql.NullInt64
+}
+
+func (q *Queries) ChildLinks(ctx context.Context, parentRunID string) ([]ChildLinksRow, error) {
+	rows, err := q.db.QueryContext(ctx, childLinks, parentRunID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ChildLinksRow
+	for rows.Next() {
+		var i ChildLinksRow
+		if err := rows.Scan(
+			&i.ChildRunID,
+			&i.Depth,
+			&i.AllowDelegation,
+			&i.RequestID,
+			&i.CallID,
+			&i.ObjectiveRev,
+			&i.Mode,
+			&i.Outcome,
+			&i.Disposition,
+			&i.NoticeAt,
+			&i.DeliveredRequestID,
+			&i.Superseded,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const clientRequest = `-- name: ClientRequest :many
 SELECT r.id, r.conversation_id, r.seq, r.outcome, c.workspace, u.content AS prompt, rec.disposition, w.side_of_run_id,
-       w.side_kind, so.conversation_id AS side_of_conversation
+       w.side_kind, so.conversation_id AS side_of_conversation, c.handoff_of
 FROM work_runs w
 JOIN runs r ON r.id = w.run_id
 JOIN conversations c ON c.id = r.conversation_id
@@ -48,6 +172,7 @@ type ClientRequestRow struct {
 	SideOfRunID        sql.NullString
 	SideKind           sql.NullString
 	SideOfConversation sql.NullString
+	HandoffOf          sql.NullString
 }
 
 func (q *Queries) ClientRequest(ctx context.Context, clientRequestID sql.NullString) ([]ClientRequestRow, error) {
@@ -70,6 +195,7 @@ func (q *Queries) ClientRequest(ctx context.Context, clientRequestID sql.NullStr
 			&i.SideOfRunID,
 			&i.SideKind,
 			&i.SideOfConversation,
+			&i.HandoffOf,
 		); err != nil {
 			return nil, err
 		}
@@ -142,6 +268,111 @@ func (q *Queries) ConversationSteering(ctx context.Context, conversationID strin
 	return items, nil
 }
 
+const delegateOperation = `-- name: DelegateOperation :one
+SELECT count(*) FROM operations
+WHERE id = ? AND run_id = ? AND request_id = ? AND call_id = ? AND settled_at IS NULL AND decision = 'allowed'
+`
+
+type DelegateOperationParams struct {
+	ID        string
+	RunID     string
+	RequestID string
+	CallID    string
+}
+
+func (q *Queries) DelegateOperation(ctx context.Context, arg DelegateOperationParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, delegateOperation,
+		arg.ID,
+		arg.RunID,
+		arg.RequestID,
+		arg.CallID,
+	)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const delegationByKey = `-- name: DelegationByKey :many
+SELECT d.child_run_id, d.depth, d.allow_delegation, d.brief_sha256, g.mode, r.conversation_id
+FROM delegations d
+JOIN grants g ON g.run_id = d.child_run_id
+JOIN runs r ON r.id = d.child_run_id
+WHERE d.parent_run_id = ? AND d.request_id = ? AND d.call_id = ?
+`
+
+type DelegationByKeyParams struct {
+	ParentRunID string
+	RequestID   string
+	CallID      string
+}
+
+type DelegationByKeyRow struct {
+	ChildRunID      string
+	Depth           int64
+	AllowDelegation int64
+	BriefSha256     string
+	Mode            string
+	ConversationID  string
+}
+
+func (q *Queries) DelegationByKey(ctx context.Context, arg DelegationByKeyParams) ([]DelegationByKeyRow, error) {
+	rows, err := q.db.QueryContext(ctx, delegationByKey, arg.ParentRunID, arg.RequestID, arg.CallID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DelegationByKeyRow
+	for rows.Next() {
+		var i DelegationByKeyRow
+		if err := rows.Scan(
+			&i.ChildRunID,
+			&i.Depth,
+			&i.AllowDelegation,
+			&i.BriefSha256,
+			&i.Mode,
+			&i.ConversationID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const deliverNotice = `-- name: DeliverNotice :execrows
+UPDATE delegation_notices
+SET delivered_request_id = ?1, delivered_at = ?2, superseded = ?3
+WHERE child_run_id = ?4 AND parent_run_id = ?5 AND delivered_request_id IS NULL
+`
+
+type DeliverNoticeParams struct {
+	RequestID   sql.NullString
+	Now         sql.NullInt64
+	Superseded  sql.NullInt64
+	ChildRunID  string
+	ParentRunID string
+}
+
+func (q *Queries) DeliverNotice(ctx context.Context, arg DeliverNoticeParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deliverNotice,
+		arg.RequestID,
+		arg.Now,
+		arg.Superseded,
+		arg.ChildRunID,
+		arg.ParentRunID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deliverSteering = `-- name: DeliverSteering :execrows
 UPDATE steering SET delivered_request_id = ?1, delivered_at = ?2
 WHERE id = ?3 AND run_id = ?4 AND delivered_request_id IS NULL
@@ -165,6 +396,65 @@ func (q *Queries) DeliverSteering(ctx context.Context, arg DeliverSteeringParams
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const deliveredNotice = `-- name: DeliveredNotice :many
+SELECT n.child_run_id, d.call_id, n.outcome, n.summary, n.superseded
+FROM delegation_notices n JOIN delegations d ON d.child_run_id = n.child_run_id
+WHERE n.child_run_id = ? AND n.parent_run_id = ? AND n.delivered_request_id IS NOT NULL
+`
+
+type DeliveredNoticeParams struct {
+	ChildRunID  string
+	ParentRunID string
+}
+
+type DeliveredNoticeRow struct {
+	ChildRunID string
+	CallID     string
+	Outcome    string
+	Summary    string
+	Superseded sql.NullInt64
+}
+
+func (q *Queries) DeliveredNotice(ctx context.Context, arg DeliveredNoticeParams) ([]DeliveredNoticeRow, error) {
+	rows, err := q.db.QueryContext(ctx, deliveredNotice, arg.ChildRunID, arg.ParentRunID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DeliveredNoticeRow
+	for rows.Next() {
+		var i DeliveredNoticeRow
+		if err := rows.Scan(
+			&i.ChildRunID,
+			&i.CallID,
+			&i.Outcome,
+			&i.Summary,
+			&i.Superseded,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const deliveredSteeringCount = `-- name: DeliveredSteeringCount :one
+SELECT count(*) FROM steering WHERE run_id = ? AND delivered_request_id IS NOT NULL
+`
+
+func (q *Queries) DeliveredSteeringCount(ctx context.Context, runID string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, deliveredSteeringCount, runID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const findConversation = `-- name: FindConversation :many
@@ -295,7 +585,7 @@ func (q *Queries) FinishRun(ctx context.Context, arg FinishRunParams) (int64, er
 }
 
 const getConversation = `-- name: GetConversation :one
-SELECT id, workspace, endpoint, upstream, model, created_at, updated_at, activity FROM conversations WHERE id = ?
+SELECT id, workspace, endpoint, upstream, model, created_at, updated_at, activity, handoff_of FROM conversations WHERE id = ?
 `
 
 func (q *Queries) GetConversation(ctx context.Context, id string) (Conversation, error) {
@@ -310,8 +600,49 @@ func (q *Queries) GetConversation(ctx context.Context, id string) (Conversation,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Activity,
+		&i.HandoffOf,
 	)
 	return i, err
+}
+
+const getDelegation = `-- name: GetDelegation :many
+SELECT child_run_id, parent_run_id, root_run_id, depth, allow_delegation, request_id, call_id, operation_id, parent_grant_id, brief_sha256, objective_rev, accepted_at FROM delegations WHERE child_run_id = ?
+`
+
+func (q *Queries) GetDelegation(ctx context.Context, childRunID string) ([]Delegation, error) {
+	rows, err := q.db.QueryContext(ctx, getDelegation, childRunID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Delegation
+	for rows.Next() {
+		var i Delegation
+		if err := rows.Scan(
+			&i.ChildRunID,
+			&i.ParentRunID,
+			&i.RootRunID,
+			&i.Depth,
+			&i.AllowDelegation,
+			&i.RequestID,
+			&i.CallID,
+			&i.OperationID,
+			&i.ParentGrantID,
+			&i.BriefSha256,
+			&i.ObjectiveRev,
+			&i.AcceptedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const getGrant = `-- name: GetGrant :one
@@ -374,7 +705,7 @@ func (q *Queries) GetRecovery(ctx context.Context, runID string) ([]Recovery, er
 
 const getRunRecord = `-- name: GetRunRecord :one
 SELECT r.id, r.conversation_id, r.started_at, r.finished_at, r.outcome,
-       c.workspace, c.endpoint, c.upstream, c.model,
+       c.workspace, c.endpoint, c.upstream, c.model, c.handoff_of,
        w.agent_id, w.instance_id, w.computer, w.initiator, w.instruction_seq, w.provider, w.state,
        w.format, w.retain_context, w.client_request_id, w.follows_run_id, w.cancel_accepted_at, w.side_of_run_id, w.side_kind
 FROM runs r
@@ -393,6 +724,7 @@ type GetRunRecordRow struct {
 	Endpoint         string
 	Upstream         string
 	Model            string
+	HandoffOf        sql.NullString
 	AgentID          string
 	InstanceID       string
 	Computer         string
@@ -422,6 +754,7 @@ func (q *Queries) GetRunRecord(ctx context.Context, id string) (GetRunRecordRow,
 		&i.Endpoint,
 		&i.Upstream,
 		&i.Model,
+		&i.HandoffOf,
 		&i.AgentID,
 		&i.InstanceID,
 		&i.Computer,
@@ -576,8 +909,8 @@ func (q *Queries) InsertContextResult(ctx context.Context, arg InsertContextResu
 }
 
 const insertConversation = `-- name: InsertConversation :exec
-INSERT INTO conversations (id, workspace, endpoint, upstream, model, created_at, updated_at, activity)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO conversations (id, workspace, endpoint, upstream, model, created_at, updated_at, activity, handoff_of)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertConversationParams struct {
@@ -589,6 +922,7 @@ type InsertConversationParams struct {
 	CreatedAt int64
 	UpdatedAt int64
 	Activity  int64
+	HandoffOf sql.NullString
 }
 
 func (q *Queries) InsertConversation(ctx context.Context, arg InsertConversationParams) error {
@@ -601,6 +935,46 @@ func (q *Queries) InsertConversation(ctx context.Context, arg InsertConversation
 		arg.CreatedAt,
 		arg.UpdatedAt,
 		arg.Activity,
+		arg.HandoffOf,
+	)
+	return err
+}
+
+const insertDelegation = `-- name: InsertDelegation :exec
+INSERT INTO delegations (child_run_id, parent_run_id, root_run_id, depth, allow_delegation, request_id, call_id, operation_id,
+                         parent_grant_id, brief_sha256, objective_rev, accepted_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+`
+
+type InsertDelegationParams struct {
+	ChildRunID      string
+	ParentRunID     string
+	RootRunID       string
+	Depth           int64
+	AllowDelegation int64
+	RequestID       string
+	CallID          string
+	OperationID     string
+	ParentGrantID   string
+	BriefSha256     string
+	ObjectiveRev    int64
+	AcceptedAt      int64
+}
+
+func (q *Queries) InsertDelegation(ctx context.Context, arg InsertDelegationParams) error {
+	_, err := q.db.ExecContext(ctx, insertDelegation,
+		arg.ChildRunID,
+		arg.ParentRunID,
+		arg.RootRunID,
+		arg.Depth,
+		arg.AllowDelegation,
+		arg.RequestID,
+		arg.CallID,
+		arg.OperationID,
+		arg.ParentGrantID,
+		arg.BriefSha256,
+		arg.ObjectiveRev,
+		arg.AcceptedAt,
 	)
 	return err
 }
@@ -659,6 +1033,30 @@ func (q *Queries) InsertMessage(ctx context.Context, arg InsertMessageParams) er
 		arg.Role,
 		arg.Content,
 		arg.CreatedAt,
+	)
+	return err
+}
+
+const insertNotice = `-- name: InsertNotice :exec
+INSERT INTO delegation_notices (child_run_id, parent_run_id, outcome, summary, recorded_at)
+SELECT d.child_run_id, d.parent_run_id, CAST(?1 AS TEXT), CAST(?2 AS TEXT), CAST(?3 AS INTEGER)
+FROM delegations d WHERE d.child_run_id = ?4
+ON CONFLICT (child_run_id) DO NOTHING
+`
+
+type InsertNoticeParams struct {
+	Outcome    string
+	Summary    string
+	Now        int64
+	ChildRunID string
+}
+
+func (q *Queries) InsertNotice(ctx context.Context, arg InsertNoticeParams) error {
+	_, err := q.db.ExecContext(ctx, insertNotice,
+		arg.Outcome,
+		arg.Summary,
+		arg.Now,
+		arg.ChildRunID,
 	)
 	return err
 }
@@ -1403,6 +1801,53 @@ func (q *Queries) PathChanges(ctx context.Context, arg PathChangesParams) ([]Pat
 	return items, nil
 }
 
+const pendingNotices = `-- name: PendingNotices :many
+SELECT n.child_run_id, d.call_id, n.outcome, n.summary, d.objective_rev
+FROM delegation_notices n
+JOIN delegations d ON d.child_run_id = n.child_run_id
+JOIN runs pr ON pr.id = n.parent_run_id
+WHERE n.parent_run_id = ? AND n.delivered_request_id IS NULL AND pr.outcome IS NULL
+  AND NOT EXISTS (SELECT 1 FROM recoveries rec WHERE rec.run_id = n.parent_run_id)
+ORDER BY n.recorded_at, n.child_run_id
+`
+
+type PendingNoticesRow struct {
+	ChildRunID   string
+	CallID       string
+	Outcome      string
+	Summary      string
+	ObjectiveRev int64
+}
+
+func (q *Queries) PendingNotices(ctx context.Context, parentRunID string) ([]PendingNoticesRow, error) {
+	rows, err := q.db.QueryContext(ctx, pendingNotices, parentRunID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PendingNoticesRow
+	for rows.Next() {
+		var i PendingNoticesRow
+		if err := rows.Scan(
+			&i.ChildRunID,
+			&i.CallID,
+			&i.Outcome,
+			&i.Summary,
+			&i.ObjectiveRev,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const pendingSteering = `-- name: PendingSteering :many
 SELECT id, seq, content FROM steering WHERE run_id = ? AND delivered_request_id IS NULL ORDER BY seq
 `
@@ -1643,6 +2088,46 @@ func (q *Queries) TouchConversation(ctx context.Context, arg TouchConversationPa
 	return err
 }
 
+const treeCounts = `-- name: TreeCounts :one
+SELECT
+    (SELECT count(*) FROM delegations d WHERE d.root_run_id = ?1) AS children,
+    (SELECT count(*) FROM delegations d JOIN runs r ON r.id = d.child_run_id
+     WHERE d.root_run_id = ?1 AND r.outcome IS NULL
+       AND NOT EXISTS (SELECT 1 FROM recoveries rec WHERE rec.run_id = d.child_run_id)) AS active,
+    (SELECT count(*) FROM runs r
+     WHERE r.id = ?1 AND r.outcome IS NULL
+       AND NOT EXISTS (SELECT 1 FROM recoveries rec WHERE rec.run_id = r.id)) AS root_live,
+    (SELECT count(*) FROM model_requests m
+     WHERE m.run_id = ?1 OR m.run_id IN (SELECT d.child_run_id FROM delegations d WHERE d.root_run_id = ?1)) AS requests,
+    (SELECT CAST(coalesce(sum(m.input_tokens), 0) AS INTEGER) FROM model_requests m
+     WHERE m.run_id = ?1 OR m.run_id IN (SELECT d.child_run_id FROM delegations d WHERE d.root_run_id = ?1)) AS input_tokens,
+    (SELECT CAST(coalesce(sum(m.output_tokens), 0) AS INTEGER) FROM model_requests m
+     WHERE m.run_id = ?1 OR m.run_id IN (SELECT d.child_run_id FROM delegations d WHERE d.root_run_id = ?1)) AS output_tokens
+`
+
+type TreeCountsRow struct {
+	Children     int64
+	Active       int64
+	RootLive     int64
+	Requests     int64
+	InputTokens  int64
+	OutputTokens int64
+}
+
+func (q *Queries) TreeCounts(ctx context.Context, root string) (TreeCountsRow, error) {
+	row := q.db.QueryRowContext(ctx, treeCounts, root)
+	var i TreeCountsRow
+	err := row.Scan(
+		&i.Children,
+		&i.Active,
+		&i.RootLive,
+		&i.Requests,
+		&i.InputTokens,
+		&i.OutputTokens,
+	)
+	return i, err
+}
+
 const undecidedRuns = `-- name: UndecidedRuns :many
 SELECT r.id, r.conversation_id
 FROM runs r
@@ -1716,6 +2201,19 @@ func (q *Queries) UnknownOperations(ctx context.Context, conversationID string) 
 	return items, nil
 }
 
+const unsettledChildren = `-- name: UnsettledChildren :one
+SELECT count(*) FROM delegations d JOIN runs r ON r.id = d.child_run_id
+WHERE d.parent_run_id = ? AND r.outcome IS NULL
+  AND NOT EXISTS (SELECT 1 FROM recoveries rec WHERE rec.run_id = d.child_run_id)
+`
+
+func (q *Queries) UnsettledChildren(ctx context.Context, parentRunID string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, unsettledChildren, parentRunID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const unsettledDecision = `-- name: UnsettledDecision :one
 SELECT decision FROM operations WHERE id = ? AND run_id = ? AND settled_at IS NULL
 `
@@ -1730,6 +2228,40 @@ func (q *Queries) UnsettledDecision(ctx context.Context, arg UnsettledDecisionPa
 	var decision string
 	err := row.Scan(&decision)
 	return decision, err
+}
+
+const unsettledDescendants = `-- name: UnsettledDescendants :many
+WITH RECURSIVE down (run_id) AS (
+    SELECT d.child_run_id FROM delegations d WHERE d.parent_run_id = ?1
+    UNION
+    SELECT d.child_run_id FROM delegations d JOIN down ON d.parent_run_id = down.run_id
+)
+SELECT r.id FROM runs r JOIN down ON down.run_id = r.id
+WHERE r.outcome IS NULL AND NOT EXISTS (SELECT 1 FROM recoveries rec WHERE rec.run_id = r.id)
+ORDER BY r.id
+`
+
+func (q *Queries) UnsettledDescendants(ctx context.Context, runID string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, unsettledDescendants, runID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const workRunRequest = `-- name: WorkRunRequest :many

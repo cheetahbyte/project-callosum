@@ -122,7 +122,7 @@ type Tool struct {
 	OperationID string `json:"operation_id"`
 	RequestID   string `json:"request_id,omitempty"`
 	Name        string `json:"name"`
-	Phase       string `json:"phase"` // "started" or "finished"
+	Phase       string `json:"phase"` // "started", "running" or "finished"
 	Outcome     string `json:"outcome,omitempty"`
 	Truncated   bool   `json:"truncated,omitempty"`
 	ElapsedMS   int64  `json:"elapsed_ms,omitempty"`
