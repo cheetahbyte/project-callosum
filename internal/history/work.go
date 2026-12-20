@@ -471,12 +471,16 @@ func (p *Pending) BeginOperation(ctx context.Context, op Intent) error {
 			return err
 		}
 		sha, size := nullDigest(op.Before)
-		return q.InsertOperation(ctx, sqldb.InsertOperationParams{
+		err = q.InsertOperation(ctx, sqldb.InsertOperationParams{
 			ID: op.ID, RunID: p.RunID, Seq: seq, RequestID: op.RequestID, CallID: op.CallID, Tool: op.Tool,
 			Decision: op.Decision, GrantID: p.storageRow, BeforeSha256: sha, BeforeSize: size, StartedAt: now,
 			Position: sql.NullInt64{Int64: int64(op.Position), Valid: true}, ArgsSha256: nullString(op.ArgsSHA256),
-			ParentID: nullString(op.Parent),
 		})
+		if err != nil || op.Parent == "" {
+			return err
+		}
+		// Only a nested call names its parent, in the same transaction.
+		return q.SetOperationParent(ctx, sqldb.SetOperationParentParams{ParentID: nullString(op.Parent), ID: op.ID, RunID: p.RunID})
 	})
 }
 

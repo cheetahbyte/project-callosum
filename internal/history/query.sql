@@ -102,8 +102,11 @@ SELECT count(*) FROM model_requests WHERE id = ? AND run_id = ?;
 
 -- name: InsertOperation :exec
 INSERT INTO operations (id, run_id, seq, request_id, call_id, tool, decision, grant_id, before_sha256, before_size, started_at,
-                        position, args_sha256, parent_id)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                        position, args_sha256)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- name: SetOperationParent :exec
+UPDATE operations SET parent_id = ? WHERE id = ? AND run_id = ?;
 
 -- name: OpenCodeOperation :one
 SELECT count(*) FROM operations

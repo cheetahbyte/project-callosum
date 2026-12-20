@@ -1,0 +1,236 @@
+package history
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// Indices in migrations of the three migrations that development branches
+// each shipped as schema version 8 (spec 0034).
+const (
+	jobsMigration         = 7
+	codeModeMigration     = 8
+	contextMasksMigration = 9
+)
+
+// savedHistory is a version 7 store's agent run: one request and two
+// settled operations, the rows that branch schemas refer to.
+type savedHistory struct {
+	conv, run, req, opA, opB string
+}
+
+// versionSevenStore writes a store as main wrote it before spec 0034.
+func versionSevenStore(t *testing.T, dir string) savedHistory {
+	t.Helper()
+	ctx := context.Background()
+	s, err := openWith(ctx, dir, migrations[:7])
+	must(t, err)
+	p := begin(t, s, "", "fix the test", agentRun)
+	req := request(t, p, 1, Usage{Input: i64(3)})
+	a := operation(t, p, req, "read", "allowed", nil, &Settlement{Outcome: "ok", Effect: "none"})
+	b := operation(t, p, req, "grep", "allowed", nil, &Settlement{Outcome: "ok", Effect: "none"})
+	must(t, p.Finish(ctx, "done", "completed"))
+	closePending(t, p)
+	closeStore(t, s)
+	return savedHistory{conv: p.ID, run: p.RunID, req: req, opA: a, opB: b}
+}
+
+// execClosed runs statements on the store file and closes it again, so
+// that the file holds everything written.
+func execClosed(t *testing.T, dir string, stmts ...stmt) {
+	t.Helper()
+	db, err := sql.Open("sqlite", filepath.Join(dir, dbName))
+	must(t, err)
+	execAll(t, db, stmts...)
+	must(t, db.Close())
+}
+
+// branchStore writes a store as a development branch did: version 7 plus
+// one migration labelled version 8, with a row that uses it.
+func branchStore(t *testing.T, dir string, mig int) savedHistory {
+	t.Helper()
+	h := versionSevenStore(t, dir)
+	use := map[int]stmt{
+		jobsMigration: {`INSERT INTO jobs (id, workspace, instance_id, computer, initiator, grant_mode, granter, grant_via, command_sha256, timeout_ns, state, exit_code, accepted_at, ended_at)
+VALUES ('job-1', '/ws', 'inst', 'local', 'user', 'allow_native', 'bob', 'cli_flag', ?, 1000, 'exited', 0, 5, 6)`, []any{strings.Repeat("a", 64)}},
+		codeModeMigration:     {"UPDATE operations SET parent_id = ? WHERE id = ?", []any{h.opA, h.opB}},
+		contextMasksMigration: {"INSERT INTO context_masks VALUES (?, ?, ?, ?, 42, 7)", []any{h.opA, h.run, h.req, h.run}},
+	}[mig]
+	execClosed(t, dir, stmt{migrations[mig], nil}, stmt{"PRAGMA user_version = 8", nil}, use)
+	return h
+}
+
+// schemaText renders every schema object of the store at dir.
+func schemaText(t *testing.T, dir string) string {
+	t.Helper()
+	return dumpQuery(t, rawDB(t, dir), "SELECT type, name, tbl_name, sql FROM sqlite_schema ORDER BY type, name")
+}
+
+func freshSchema(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	closeStore(t, open(t, dir))
+	return schemaText(t, dir)
+}
+
+func TestFreshStoreHasJobsCodeModeAndContextMasks(t *testing.T) {
+	dir := t.TempDir()
+	closeStore(t, open(t, dir))
+	if v := rawVersion(t, dir); v != 10 {
+		t.Fatalf("version = %d, want 10", v)
+	}
+	db := rawDB(t, dir)
+	for _, name := range []string{"jobs", "jobs_by_workspace", "context_masks", "context_masks_by_run"} {
+		var n int
+		must(t, db.QueryRowContext(t.Context(), "SELECT count(*) FROM sqlite_schema WHERE name = ?", name).Scan(&n))
+		if n != 1 {
+			t.Errorf("schema object %s present %d times", name, n)
+		}
+	}
+	if cols := strings.Join(columnsOf(t, db, "operations"), ","); !strings.HasSuffix(cols, `"parent_id"`) {
+		t.Errorf("operations columns = %s, want parent_id last", cols)
+	}
+}
+
+func TestVersionSevenStoreUpgradesToSharedSchemaWithHistoryIntact(t *testing.T) {
+	dir := t.TempDir()
+	h := versionSevenStore(t, dir)
+	dump := columnDump(t, dir, tableNames(t, rawDB(t, dir))...)
+	before := dump()
+
+	s := open(t, dir)
+	if v := rawVersion(t, dir); v != 10 {
+		t.Fatalf("version = %d, want 10", v)
+	}
+	if got, want := schemaText(t, dir), freshSchema(t); got != want {
+		t.Fatalf("upgraded schema differs from a fresh store:\ngot  %s\nwant %s", got, want)
+	}
+	if after := dump(); after != before {
+		t.Fatalf("upgrade changed saved history:\nbefore %s\nafter  %s", before, after)
+	}
+	if rec := inspect(t, s, h.run); rec.Outcome != "completed" || kinds(rec.Entries) != "ROO" {
+		t.Fatalf("upgraded run = %+v", rec)
+	}
+	p := begin(t, s, h.conv, "continue", agentRun)
+	if p.FollowsRunID != h.run || len(p.Prior) != 1 || p.Prior[0].Answer != "done" {
+		t.Fatalf("continuation = %+v", p)
+	}
+}
+
+func TestBranchVersionEightStoreReconcilesKeepingItsRows(t *testing.T) {
+	want := freshSchema(t)
+	cases := map[string]struct {
+		mig  int
+		kept string // a query over the branch's own rows and its expected dump
+		rows func(h savedHistory) string
+	}{
+		"jobs": {jobsMigration, "SELECT id, state, exit_code FROM jobs",
+			func(savedHistory) string { return "job-1|exited|0|\n" }},
+		"code mode": {codeModeMigration, "SELECT id, parent_id FROM operations WHERE parent_id IS NOT NULL",
+			func(h savedHistory) string { return h.opB + "|" + h.opA + "|\n" }},
+		"context masks": {contextMasksMigration, "SELECT operation_id, request_id, bytes FROM context_masks",
+			func(h savedHistory) string { return h.opA + "|" + h.req + "|42|\n" }},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			h := branchStore(t, dir, c.mig)
+			dump := columnDump(t, dir, tableNames(t, rawDB(t, dir))...)
+			before := dump()
+
+			s := open(t, dir)
+			if v := rawVersion(t, dir); v != 10 {
+				t.Fatalf("version = %d, want 10", v)
+			}
+			if got := schemaText(t, dir); got != want {
+				t.Fatalf("reconciled schema differs from a fresh store:\ngot  %s\nwant %s", got, want)
+			}
+			if after := dump(); after != before {
+				t.Fatalf("reconciliation changed data:\nbefore %s\nafter  %s", before, after)
+			}
+			if got := dumpQuery(t, rawDB(t, dir), c.kept); got != c.rows(h) {
+				t.Fatalf("branch rows = %q, want %q", got, c.rows(h))
+			}
+			if rec := inspect(t, s, h.run); rec.Outcome != "completed" || kinds(rec.Entries) != "ROO" {
+				t.Fatalf("reconciled run = %+v", rec)
+			}
+			closeStore(t, s)
+			// Reopening a reconciled store changes nothing.
+			closeStore(t, open(t, dir))
+			if after := dump(); after != before {
+				t.Fatalf("reopen changed data:\nbefore %s\nafter  %s", before, after)
+			}
+		})
+	}
+}
+
+func TestUnknownVersionEightStoreIsRefusedUnchanged(t *testing.T) {
+	cases := map[string]string{
+		"nothing added":        "",
+		"two branch schemas":   migrations[codeModeMigration] + migrations[contextMasksMigration],
+		"edited jobs table":    strings.Replace(migrations[jobsMigration], "CHECK (timeout_ns > 0)", "", 1),
+		"jobs and more":        migrations[jobsMigration] + "CREATE TABLE automations (id TEXT PRIMARY KEY) STRICT;",
+		"another branch table": "CREATE TABLE assistants (id TEXT PRIMARY KEY) STRICT;",
+	}
+	for name, sql := range cases {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			versionSevenStore(t, dir)
+			execClosed(t, dir, stmt{sql + "PRAGMA user_version = 8;", nil})
+			path := filepath.Join(dir, dbName)
+			before, err := os.ReadFile(path) //nolint:gosec // Path belongs to the test fixture.
+			must(t, err)
+
+			s, err := Open(context.Background(), dir)
+			if err == nil {
+				closeStore(t, s)
+			}
+			if !errors.Is(err, ErrDiverged) {
+				t.Fatalf("err = %v, want ErrDiverged", err)
+			}
+			after, err := os.ReadFile(path) //nolint:gosec // Path belongs to the test fixture.
+			must(t, err)
+			if !bytes.Equal(before, after) {
+				t.Fatal("refused store was modified")
+			}
+		})
+	}
+}
+
+func TestReconciliationThatMissesTheSharedSchemaRollsBack(t *testing.T) {
+	// Contested migrations whose order matters: a store that holds the
+	// second one would end with a different table p than a fresh store.
+	migs := append(slices.Clone(migrations[:7]),
+		"CREATE TABLE IF NOT EXISTS p (a);",
+		"CREATE TABLE IF NOT EXISTS p (a, b);",
+		"CREATE TABLE r (x);")
+	dir := t.TempDir()
+	versionSevenStore(t, dir)
+	execClosed(t, dir, stmt{migs[8] + "PRAGMA user_version = 8;", nil})
+	before := dumpAll(t, dir)
+	schema := schemaText(t, dir)
+
+	s, err := openWith(context.Background(), dir, migs)
+	if err == nil {
+		closeStore(t, s)
+	}
+	if !errors.Is(err, ErrDiverged) {
+		t.Fatalf("err = %v, want ErrDiverged", err)
+	}
+	if v := rawVersion(t, dir); v != 8 {
+		t.Fatalf("version = %d, want 8", v)
+	}
+	if got := schemaText(t, dir); got != schema {
+		t.Fatalf("schema changed:\nbefore %s\nafter  %s", schema, got)
+	}
+	if after := dumpAll(t, dir); after != before {
+		t.Fatalf("data changed:\nbefore %s\nafter  %s", before, after)
+	}
+}

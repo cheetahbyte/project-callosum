@@ -1060,8 +1060,8 @@ func (q *Queries) InsertNotice(ctx context.Context, arg InsertNoticeParams) erro
 
 const insertOperation = `-- name: InsertOperation :exec
 INSERT INTO operations (id, run_id, seq, request_id, call_id, tool, decision, grant_id, before_sha256, before_size, started_at,
-                        position, args_sha256, parent_id)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        position, args_sha256)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertOperationParams struct {
@@ -1078,7 +1078,6 @@ type InsertOperationParams struct {
 	StartedAt    int64
 	Position     sql.NullInt64
 	ArgsSha256   sql.NullString
-	ParentID     sql.NullString
 }
 
 func (q *Queries) InsertOperation(ctx context.Context, arg InsertOperationParams) error {
@@ -1096,7 +1095,6 @@ func (q *Queries) InsertOperation(ctx context.Context, arg InsertOperationParams
 		arg.StartedAt,
 		arg.Position,
 		arg.ArgsSha256,
-		arg.ParentID,
 	)
 	return err
 }
@@ -1963,6 +1961,21 @@ func (q *Queries) RunSteering(ctx context.Context, runID string) ([]RunSteeringR
 		return nil, err
 	}
 	return items, nil
+}
+
+const setOperationParent = `-- name: SetOperationParent :exec
+UPDATE operations SET parent_id = ? WHERE id = ? AND run_id = ?
+`
+
+type SetOperationParentParams struct {
+	ParentID sql.NullString
+	ID       string
+	RunID    string
+}
+
+func (q *Queries) SetOperationParent(ctx context.Context, arg SetOperationParentParams) error {
+	_, err := q.db.ExecContext(ctx, setOperationParent, arg.ParentID, arg.ID, arg.RunID)
+	return err
 }
 
 const setWorkState = `-- name: SetWorkState :exec
