@@ -50,6 +50,9 @@ public struct FollowUpConfirmation: Identifiable, Equatable, Sendable {
     /// The exact checkout path the command will run in.
     public let checkout: String
     public let text: String
+    /// Where it runs: decided when the confirmation opens, never changed
+    /// afterwards.
+    public let mode: RunMode
 }
 
 /// A follow-up the app started, with what it streamed so far.

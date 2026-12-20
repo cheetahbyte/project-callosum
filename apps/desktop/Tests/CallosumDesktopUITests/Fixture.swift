@@ -19,9 +19,10 @@ struct Fixture {
     }
 
     /// Writes an executable `#!/bin/sh` script named `name` in `directory`
-    /// (default: the fixture root) that records its invocation, then runs body.
+    /// (default: the fixture root) that runs `preamble`, records its
+    /// invocation, then runs body.
     @discardableResult
-    func script(_ name: String, in directory: String? = nil, _ body: String) throws -> URL {
+    func script(_ name: String, in directory: String? = nil, preamble: String = "", _ body: String) throws -> URL {
         var dir = root
         if let directory {
             dir = root.appendingPathComponent(directory)
@@ -31,6 +32,7 @@ struct Fixture {
         let log = root.appendingPathComponent("\(name).log").path
         let text = """
             #!/bin/sh
+            \(preamble)
             pwd -P > '\(log).cwd'
             : > '\(log).argv'
             for arg in "$@"; do printf '%s\\000' "$arg" >> '\(log).argv'; done
@@ -45,8 +47,18 @@ struct Fixture {
     /// Serves saved work via `read`; a successful follow-up adds another turn
     /// and conversation. With `empty`, the checkout has no conversations until
     /// a start creates `$root/started`, which lists conv-new.
+    /// `host bridge` runs `$root/bridge` when it exists (see `bridge()`),
+    /// else reports that no host serves the checkout; either way it is not
+    /// recorded as the last `callosum` invocation.
     func callosum(followUp: String, start: String = "exit 2", empty: Bool = false) throws -> URL {
-        try script("callosum", #"""
+        try script("callosum", preamble: #"""
+            if [ "$1" = host ] && [ "$2" = bridge ] && [ $# -eq 2 ]; then
+              if [ -x '\#(root.path)/bridge' ]; then exec '\#(root.path)/bridge'; fi
+              cat > /dev/null
+              echo '{"version":1,"type":"error","error":{"code":"unavailable","message":"No host serves this checkout."}}'
+              exit 1
+            fi
+            """#, #"""
             root='\#(root.path)'
             if [ "$1" = read ] && [ "$2" = conversations ] && [ $# -eq 2 ]; then
               if [ -f "$root/started" ] && [ "$(pwd -P)" = "$(cat "$root/started")" ]; then
@@ -101,6 +113,113 @@ struct Fixture {
               exit 2
             fi
             """#)
+    }
+
+    /// Installs a controllable `callosum host bridge`, driven by files in the
+    /// root so a test decides what the host does and when:
+    ///
+    /// - `host`: present while a host serves every checkout.
+    /// - `runs.json`: the active runs `list` reports (default none).
+    /// - `start.mode`: `ok` (default) accepts as `run-<checkout name>` in the
+    ///   request's conversation or `conv-new`; `silent` exits without a
+    ///   reply; any other word is refused with that code.
+    /// - `steer.mode`: `ok` (default) or `silent`.
+    /// - `frames-<checkout name>`: frames `observe` streams, one JSON frame
+    ///   per line, appended to while it runs. Frames with a cursor at or below
+    ///   the request's `after` are skipped. A `DROP` line ends that one stream
+    ///   without the run's end, once. The stream ends after an end frame.
+    ///
+    /// `cancel` appends a `cancelled` outcome to the checkout's frames. Every
+    /// request is appended to `requests.ndjson`.
+    func bridge() throws {
+        try script("bridge", #"""
+            root='\#(root.path)'
+            req=$(cat)
+            printf '%s\n' "$req" >> "$root/requests.ndjson"
+            field() { printf '%s' "$req" | sed -n "s/.*\"$1\":\"\([^\"]*\)\".*/\1/p"; }
+            name=$(basename "$(pwd -P)")
+            frames="$root/frames-$name"
+            case "$(field op)" in
+            status)
+              if [ -f "$root/host" ]; then
+                echo '{"version":1,"type":"status","host":{"instance_id":"i-1","pid":1,"durable":true,"workspace":"/w"}}'
+              else
+                echo '{"version":1,"type":"error","error":{"code":"unavailable","message":"No host serves this checkout."}}'
+                exit 1
+              fi ;;
+            list)
+              runs='[]'
+              [ -f "$root/runs.json" ] && runs=$(cat "$root/runs.json")
+              printf '{"version":1,"type":"runs","runs":%s}\n' "$runs" ;;
+            start)
+              mode=ok
+              [ -f "$root/start.mode" ] && mode=$(cat "$root/start.mode")
+              case "$mode" in
+              ok)
+                conv=$(field conversation_id)
+                [ -n "$conv" ] || conv=conv-new
+                printf '{"version":1,"type":"started","run":{"run_id":"run-%s","conversation_id":"%s","cursor":0,"status":"active"},"duplicate":false}\n' "$name" "$conv" ;;
+              silent) exit 1 ;;
+              *)
+                printf '{"version":1,"type":"error","error":{"code":"%s","message":"refused: %s"}}\n' "$mode" "$mode"
+                exit 1 ;;
+              esac ;;
+            observe)
+              after=$(printf '%s' "$req" | sed -n 's/.*"after":\([0-9]*\).*/\1/p')
+              [ -n "$after" ] || after=0
+              n=0
+              while :; do
+                [ -d "$root" ] || exit 0
+                total=0
+                [ -f "$frames" ] && total=$(wc -l < "$frames" | tr -d ' ')
+                while [ "$n" -lt "$total" ]; do
+                  n=$((n + 1))
+                  line=$(sed -n "${n}p" "$frames")
+                  if [ "$line" = DROP ]; then
+                    [ -f "$frames.dropped.$n" ] && continue
+                    : > "$frames.dropped.$n"
+                    exit 0
+                  fi
+                  c=$(printf '%s' "$line" | sed -n 's/^{"cursor":\([0-9]*\).*/\1/p')
+                  [ -n "$c" ] && [ "$c" -le "$after" ] && continue
+                  printf '{"version":1,"type":"frame","frame":%s}\n' "$line"
+                  case "$line" in *'"kind":"outcome"'*|*'"status":"ended"'*) exit 0 ;; esac
+                done
+                sleep 0.02
+              done ;;
+            cancel)
+              printf '%s\n' '{"cursor":99,"event":{"kind":"outcome","result":{"outcome":"cancelled"}}}' >> "$frames"
+              printf '{"version":1,"type":"cancelled","run":{"run_id":"%s","cursor":0,"status":"stopping"}}\n' "$(field run_id)" ;;
+            steer)
+              [ "$(cat "$root/steer.mode" 2>/dev/null)" = silent ] && exit 1
+              echo '{"version":1,"type":"steered","steering_id":"st-1"}' ;;
+            *)
+              echo '{"version":1,"type":"error","error":{"code":"invalid_request","message":"unknown op"}}'
+              exit 2 ;;
+            esac
+            """#)
+    }
+
+    /// The requests the bridge received, decoded, in order.
+    func bridgeRequests() -> [[String: AnyHashable]] {
+        guard let text = try? String(contentsOf: root.appendingPathComponent("requests.ndjson"), encoding: .utf8) else { return [] }
+        return text.split(separator: "\n").compactMap {
+            try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: AnyHashable]
+        }
+    }
+
+    /// Appends lines to a bridge control file such as `frames-checkout`.
+    func append(_ lines: [String], to name: String) throws {
+        let url = root.appendingPathComponent(name)
+        if !FileManager.default.fileExists(atPath: url.path) { FileManager.default.createFile(atPath: url.path, contents: nil) }
+        let handle = try FileHandle(forWritingTo: url)
+        defer { try? handle.close() }
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data(lines.map { $0 + "\n" }.joined().utf8))
+    }
+
+    func write(_ text: String, to name: String) throws {
+        try text.write(to: root.appendingPathComponent(name), atomically: true, encoding: .utf8)
     }
 
     /// The arguments the script named `name` last received.

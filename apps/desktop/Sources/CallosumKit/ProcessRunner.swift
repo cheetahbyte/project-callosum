@@ -62,19 +62,25 @@ public final class RunningProcess<Event: Sendable>: Sendable {
     public func interrupt(grace: Duration = .seconds(10)) {
         child.interrupt(grace: grace)
     }
+
+    /// Sends SIGTERM.
+    func terminate() {
+        child.terminate()
+    }
 }
 
 /// Launches executables directly, never through a shell, with the inherited
-/// environment unchanged and stdin connected to /dev/null.
+/// environment unchanged. Stdin is /dev/null unless `input` is given, which
+/// is written to stdin and then closed.
 public enum ProcessRunner {
     /// Runs a process to completion and captures up to `limit` bytes of each
     /// output stream. A non-zero exit is returned, not thrown.
     /// - Throws: `CommandError.launchFailed`, `.timedOut`, or `CancellationError`.
     public static func run(
-        _ executable: URL, arguments: [String], in directory: URL,
+        _ executable: URL, arguments: [String], in directory: URL, input: Data? = nil,
         timeout: Duration = .seconds(30), limit: Int = 8 << 20
     ) async throws -> ProcessOutput {
-        let child = Child(executable: executable, arguments: arguments, directory: directory)
+        let child = Child(executable: executable, arguments: arguments, directory: directory, input: input)
         let capture = Capture(limit: limit)
         let completion = Completion<ProcessOutput>()
         return try await withTaskCancellationHandler {
@@ -106,16 +112,23 @@ public enum ProcessRunner {
         try stream(executable, arguments: arguments, in: directory) { $0 }
     }
 
+    /// With `stdoutLines`, each `.stdout` event is one stdout line without
+    /// its newline instead of an arbitrary chunk.
     static func stream<Event: Sendable>(
-        _ executable: URL, arguments: [String], in directory: URL,
+        _ executable: URL, arguments: [String], in directory: URL, input: Data? = nil, stdoutLines: Bool = false,
         transform: @escaping @Sendable (ProcessEvent) -> Event
     ) throws -> RunningProcess<Event> {
-        let child = Child(executable: executable, arguments: arguments, directory: directory)
+        let child = Child(executable: executable, arguments: arguments, directory: directory, input: input)
         let (events, continuation) = AsyncStream<Event>.makeStream()
         let text = TextDecoder()
+        let outLines = LineSplitter()
         let lines = LineSplitter()
         try child.start(
             stdout: { data in
+                if stdoutLines {
+                    for line in outLines.split(data) { continuation.yield(transform(.stdout(line))) }
+                    return
+                }
                 let chunk = text.decode(data)
                 if !chunk.isEmpty { continuation.yield(transform(.stdout(chunk))) }
             },
@@ -144,9 +157,11 @@ final class Child: @unchecked Sendable {
     private var status: Int32?
     private var started = false
     private var finished: (@Sendable (Int32) -> Void)?
+    private let input: Data?
 
-    init(executable: URL, arguments: [String], directory: URL) {
+    init(executable: URL, arguments: [String], directory: URL, input: Data? = nil) {
         path = executable.path
+        self.input = input
         process.executableURL = executable
         process.arguments = arguments
         process.currentDirectoryURL = directory
@@ -160,6 +175,8 @@ final class Child: @unchecked Sendable {
         let out = Pipe(), err = Pipe()
         process.standardOutput = out
         process.standardError = err
+        let inPipe = input.map { _ in Pipe() }
+        if let inPipe { process.standardInput = inPipe }
         self.finished = finished
         process.terminationHandler = { [self] process in
             let status = process.terminationReason == .uncaughtSignal ? 128 + process.terminationStatus : process.terminationStatus
@@ -174,6 +191,10 @@ final class Child: @unchecked Sendable {
         settle { $0.started = true }
         try? out.fileHandleForWriting.close()
         try? err.fileHandleForWriting.close()
+        if let inPipe, let input {
+            try? inPipe.fileHandleForReading.close()
+            write(input, to: inPipe.fileHandleForWriting)
+        }
         read(out.fileHandleForReading, stdout)
         read(err.fileHandleForReading, stderr)
     }
@@ -198,6 +219,25 @@ final class Child: @unchecked Sendable {
         defer { lock.unlock() }
         guard started, status == nil else { return false }
         return kill(process.processIdentifier, number) == 0
+    }
+
+    /// Writes `data` on its own thread, so a child that does not read stdin
+    /// cannot block the caller, then closes the pipe. A child that exits
+    /// early gets EPIPE, not a SIGPIPE in this process.
+    private func write(_ data: Data, to handle: FileHandle) {
+        let fd = handle.fileDescriptor
+        _ = fcntl(fd, F_SETNOSIGPIPE, 1)
+        Thread.detachNewThread {
+            let bytes = [UInt8](data)
+            var offset = 0
+            while offset < bytes.count {
+                let count = bytes[offset...].withUnsafeBytes { Darwin.write(fd, $0.baseAddress, $0.count) }
+                if count < 0 && errno == EINTR { continue }
+                guard count > 0 else { break }
+                offset += count
+            }
+            try? handle.close()
+        }
     }
 
     private func read(_ handle: FileHandle, _ handler: @escaping @Sendable (Data?) -> Void) {

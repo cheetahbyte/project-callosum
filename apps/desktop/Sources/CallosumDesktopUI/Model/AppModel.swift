@@ -41,17 +41,32 @@ public final class AppModel {
     /// Whether the open panel for a new project is shown.
     public var isAddingProject = false
 
+    /// Host availability by checkout path.
+    public internal(set) var hosts: [String: HostAvailability] = [:]
+    /// Hosted runs the app started or found this session, in every checkout,
+    /// oldest first.
+    public internal(set) var hostedRuns: [HostedRun] = []
+
     @ObservationIgnored private var checkoutsTask: Task<Void, Never>?
     @ObservationIgnored private var conversationsTask: Task<Void, Never>?
     @ObservationIgnored private var reviewTask: Task<Void, Never>?
     @ObservationIgnored private var detailTask: Task<Void, Never>?
     @ObservationIgnored private var process: FollowUp?
+    @ObservationIgnored var hostTasks: [String: Task<Void, Never>] = [:]
+    /// Observations by hosted run ID; a token tells a stale one apart.
+    @ObservationIgnored var observers: [String: HostedObserver] = [:]
+    @ObservationIgnored let hostReconnectDelay: Duration
+    @ObservationIgnored let hostReconnectAttempts: Int
 
     public init(
         defaults: UserDefaults = .standard,
         environment: [String: String] = ProcessInfo.processInfo.environment,
-        git: URL = URL(fileURLWithPath: "/usr/bin/git")
+        git: URL = URL(fileURLWithPath: "/usr/bin/git"),
+        hostReconnectDelay: Duration = .seconds(1),
+        hostReconnectAttempts: Int = 5
     ) {
+        self.hostReconnectDelay = hostReconnectDelay
+        self.hostReconnectAttempts = hostReconnectAttempts
         self.defaults = defaults
         self.environment = environment
         self.git = git
@@ -155,10 +170,12 @@ public final class AppModel {
         }
         let conversationsLoad = reloadConversations()
         let reviewLoad = reloadReview()
+        let hostLoad = refreshHost()
         return Task {
             await conversationsLoad.value
             await reviewLoad.value
             await detailLoad.value
+            await hostLoad.value
         }
     }
 
@@ -227,7 +244,7 @@ public final class AppModel {
         addRun(id, checkout: checkout.path)
     }
 
-    private func addRun(_ id: String, checkout: String) {
+    func addRun(_ id: String, checkout: String) {
         let id = id.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !id.isEmpty else { return }
         var runs = knownRuns[checkout] ?? []
@@ -279,7 +296,7 @@ public final class AppModel {
     }
 
     @discardableResult
-    private func reloadDetail() -> Task<Void, Never> {
+    func reloadDetail() -> Task<Void, Never> {
         detailTask?.cancel()
         guard let shown = detail, let checkout = selectedCheckout, let tool = callosum else { return Task {} }
         let callosum = Callosum(executable: tool, checkout: checkout.url)
@@ -332,7 +349,7 @@ public final class AppModel {
 
     /// The conversation the composer continues; nil for a new one. Not
     /// meaningful unless `composerTarget` is set.
-    private var composerTarget: String?? {
+    var composerTarget: String?? {
         switch detail {
         case .conversation(let id): id
         case .newConversation: .some(nil)
@@ -342,15 +359,22 @@ public final class AppModel {
 
     /// Whether the composer can ask to send its text: a follow-up in a
     /// conversation, or the first message of a new one.
+    /// In hosted mode, a conversation with an active hosted run takes
+    /// steering instead (`steerHostedRun`).
     public var canRequestFollowUp: Bool {
         guard composerTarget != nil, selectedCheckout != nil, callosum != nil else { return false }
-        return !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && followUp?.isRunning != true
+        guard !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        switch runMode {
+        case .local: return followUp?.isRunning != true
+        case .hosted: return composerHostedRun.map { !$0.isActive && $0.phase != .sending } ?? true
+        }
     }
 
-    /// Opens the confirmation for the draft. Launches nothing.
+    /// Opens the confirmation for the draft, in the selected checkout's
+    /// current `runMode`. Launches nothing.
     public func requestFollowUp() {
         guard canRequestFollowUp, let target = composerTarget, let checkout = selectedCheckout else { return }
-        confirmation = FollowUpConfirmation(conversationID: target, checkout: checkout.path, text: draft)
+        confirmation = FollowUpConfirmation(conversationID: target, checkout: checkout.path, text: draft, mode: runMode)
     }
 
     public func cancelFollowUp() {
@@ -361,6 +385,7 @@ public final class AppModel {
     /// command exits and what it changed has been reloaded.
     @discardableResult
     public func confirmFollowUp() -> Task<Void, Never>? {
+        if let request = confirmation, request.mode == .hosted { return confirmHosted(request) }
         guard let request = confirmation, let tool = callosum, followUp?.isRunning != true else { return nil }
         confirmation = nil
         draft = ""

@@ -1,0 +1,383 @@
+import CallosumDesktopUI
+import CallosumKit
+import Foundation
+import Testing
+
+/// A fixture `callosum` with the controllable bridge, and models using it.
+@MainActor
+private struct HostedHarness {
+    let fixture: Fixture
+    let suite = "callosum-desktop-hosted-\(UUID().uuidString)"
+    let defaults: UserDefaults
+    let tool: URL
+
+    init(host: Bool = true, empty: Bool = false) throws {
+        fixture = try Fixture()
+        defaults = UserDefaults(suiteName: suite)!
+        tool = try fixture.callosum(followUp: "exit 0", start: "exit 0", empty: empty)
+        try fixture.bridge()
+        if host { try fixture.write("", to: "host") }
+    }
+
+    var checkout: Checkout { Checkout(path: fixture.checkout.path) }
+    var frames: String { "frames-checkout" }
+
+    func model(reconnectAttempts: Int = 5) -> AppModel {
+        AppModel(defaults: defaults, environment: ["PATH": "", "CALLOSUM_BIN": tool.path],
+                 git: fixture.root.appendingPathComponent("git"),
+                 hostReconnectDelay: .milliseconds(10), hostReconnectAttempts: reconnectAttempts)
+    }
+
+    func requests(_ op: String) -> [[String: AnyHashable]] {
+        fixture.bridgeRequests().filter { $0["op"] == AnyHashable(op) }
+    }
+
+    /// The `after` of each observe request, "-" for none.
+    var afters: [String] {
+        requests("observe").map { $0["after"].map { "\($0)" } ?? "-" }
+    }
+
+    /// Whether the local command was launched for a follow-up or a start.
+    var launchedLocally: Bool {
+        ["followup.log.argv", "start.log.argv"].contains {
+            FileManager.default.fileExists(atPath: fixture.root.appendingPathComponent($0).path)
+        }
+    }
+
+    func remove() {
+        defaults.removePersistentDomain(forName: suite)
+        fixture.remove()
+    }
+}
+
+private func text(_ cursor: Int, _ text: String) -> String {
+    #"{"cursor":\#(cursor),"event":{"kind":"text","text":"\#(text)"}}"#
+}
+
+private func outcome(_ cursor: Int, _ outcome: String = "completed") -> String {
+    #"{"cursor":\#(cursor),"event":{"kind":"outcome","result":{"outcome":"\#(outcome)","elapsed_ms":3}}}"#
+}
+
+@MainActor
+private func eventually(_ condition: () -> Bool) async -> Bool {
+    let deadline = ContinuousClock.now + .seconds(5)
+    while !condition() {
+        if ContinuousClock.now > deadline { return false }
+        try? await Task.sleep(for: .milliseconds(10))
+    }
+    return true
+}
+
+/// Requests and confirms the draft in the shown composer.
+@MainActor
+private func send(_ model: AppModel, _ text: String) -> Task<Void, Never>? {
+    model.draft = text
+    model.requestFollowUp()
+    return model.confirmFollowUp()
+}
+
+@MainActor
+@Suite struct HostedModelTests {
+    @Test func withoutAHostWorkRunsLocallyAsBefore() async throws {
+        let harness = try HostedHarness(host: false)
+        defer { harness.remove() }
+        let model = harness.model()
+        await model.selectCheckout(harness.checkout, detail: .conversation("conv-a")).value
+
+        #expect(model.hostAvailability == .unavailable("No host serves this checkout."))
+        #expect(model.runMode == .local)
+        model.draft = "again"
+        model.requestFollowUp()
+        #expect(model.confirmation?.mode == .local)
+        await model.confirmFollowUp()?.value
+        #expect(try harness.fixture.arguments(of: "followup") == ["resume", "conv-a", "again"])
+        #expect(harness.requests("start").isEmpty)
+        #expect(model.hostedRuns.isEmpty)
+    }
+
+    @Test func aHostedStartStreamsThenOpensTheSavedConversation() async throws {
+        let harness = try HostedHarness(empty: true)
+        defer { harness.remove() }
+        let model = harness.model()
+        await model.selectCheckout(harness.checkout, detail: .newConversation).value
+        #expect(model.hostAvailability.host?.durable == true)
+        #expect(model.runMode == .hosted)
+
+        model.draft = "build it"
+        model.requestFollowUp()
+        #expect(model.confirmation?.mode == .hosted)
+        let task = try #require(model.confirmFollowUp())
+        #expect(model.draft.isEmpty)
+        #expect(await eventually { model.composerHostedRun?.connection == .following })
+        let run = try #require(model.composerHostedRun)
+        #expect(run.runID == "run-checkout")
+        #expect(run.conversationID == "conv-new")
+        #expect(run.isActive)
+
+        try harness.fixture.append([text(1, "Hel")], to: harness.frames)
+        #expect(await eventually { model.hostedRun(run.id)?.answer == "Hel" })
+        model.draft = "typed meanwhile"
+        // The host saved the conversation in this checkout.
+        try harness.fixture.write(harness.fixture.checkout.path, to: "started")
+        try harness.fixture.append([text(2, "lo"), outcome(3)], to: harness.frames)
+        await task.value
+
+        let ended = try #require(model.hostedRun(run.id))
+        #expect(ended.answer == "Hello")
+        #expect(ended.result?.outcome == "completed")
+        #expect(ended.connection == .idle)
+        #expect(model.detail == .conversation("conv-new"))
+        #expect(model.draft == "typed meanwhile")
+        #expect(model.activity == ["run-checkout"])
+        let start = try #require(harness.requests("start").first)
+        #expect(start["prompt"] == AnyHashable("build it"))
+        #expect(start["conversation_id"] == nil)
+        #expect(harness.requests("start").count == 1)
+        #expect(harness.afters == ["0"])
+        #expect(!harness.launchedLocally)
+    }
+
+    @Test func aHostedFollowUpContinuesTheConversationAndReloadsIt() async throws {
+        let harness = try HostedHarness()
+        defer { harness.remove() }
+        let model = harness.model()
+        await model.selectCheckout(harness.checkout, detail: .conversation("conv-a")).value
+        try harness.fixture.append([text(1, "two"), outcome(2)], to: harness.frames)
+
+        let task = try #require(send(model, "again"))
+        // The saved turn appears once the run ends.
+        try harness.fixture.write("", to: "sent")
+        await task.value
+
+        #expect(harness.requests("start").first?["conversation_id"] == AnyHashable("conv-a"))
+        #expect(model.composerHostedRun?.answer == "two")
+        #expect(model.turns.value?.map(\.runID) == ["run-7", "run-9"])
+        #expect(!harness.launchedLocally)
+    }
+
+    @Test func anUncertainStartIsNotResentUntilTheUserRetriesWithTheSameRequestID() async throws {
+        let harness = try HostedHarness()
+        defer { harness.remove() }
+        try harness.fixture.write("silent", to: "start.mode")
+        let model = harness.model()
+        await model.selectCheckout(harness.checkout, detail: .conversation("conv-a")).value
+
+        await send(model, "again")?.value
+        let run = try #require(model.composerHostedRun)
+        guard case .uncertain = run.phase else { Issue.record("expected uncertain, got \(run.phase)"); return }
+        #expect(model.draft.isEmpty, "the run may exist: the text stays with it, not the composer")
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(harness.requests("start").count == 1)
+        #expect(!harness.launchedLocally, "no fallback to local")
+
+        try harness.fixture.write("ok", to: "start.mode")
+        try harness.fixture.append([outcome(1)], to: harness.frames)
+        await model.retryHostedStart(run.id).value
+        let starts = harness.requests("start")
+        #expect(starts.count == 2)
+        #expect(starts[0]["request_id"] == starts[1]["request_id"])
+        #expect(starts[1]["request_id"] == AnyHashable(run.id))
+        #expect(model.hostedRun(run.id)?.result?.outcome == "completed")
+    }
+
+    @Test func aStartRefusedBecauseTheHostIsGoneGivesTheTextBackWithoutFallingBack() async throws {
+        let harness = try HostedHarness()
+        defer { harness.remove() }
+        let model = harness.model()
+        await model.selectCheckout(harness.checkout, detail: .conversation("conv-a")).value
+        #expect(model.runMode == .hosted)
+        try harness.fixture.write("unavailable", to: "start.mode")
+
+        await send(model, "again")?.value
+        #expect(model.composerHostedRun?.phase == .refused(code: .unavailable, message: "refused: unavailable"))
+        #expect(model.draft == "again")
+        #expect(model.runMode == .local, "the next message runs locally, after a new confirmation")
+        #expect(!harness.launchedLocally)
+    }
+
+    @Test func aBusyConversationOffersItsActiveRunForSteering() async throws {
+        let harness = try HostedHarness()
+        defer { harness.remove() }
+        let model = harness.model()
+        await model.selectCheckout(harness.checkout, detail: .conversation("conv-a")).value
+        try harness.fixture.write("conversation_busy", to: "start.mode")
+        try harness.fixture.write(#"[{"run_id":"run-live","conversation_id":"conv-a","cursor":1,"status":"active","text":"wor"}]"#, to: "runs.json")
+
+        await send(model, "also check tests")?.value
+        #expect(model.draft == "also check tests")
+        #expect(await eventually { model.composerHostedRun?.runID == "run-live" })
+        let live = try #require(model.composerHostedRun)
+        #expect(live.answer == "wor")
+        #expect(live.canSteer)
+        #expect(!model.canRequestFollowUp, "an active run in this conversation takes steering")
+
+        await model.steerHostedRun(live.id, text: model.draft).value
+        #expect(model.hostedRun(live.id)?.steering.map(\.state) == [.accepted(steeringID: "st-1")])
+        let steer = try #require(harness.requests("steer").first)
+        #expect(steer["run_id"] == AnyHashable("run-live"))
+        #expect(steer["message"] == AnyHashable("also check tests"))
+    }
+
+    @Test func anUncertainSteeringMessageIsRetriedOnlyOnRequestWithItsRequestID() async throws {
+        let harness = try HostedHarness()
+        defer { harness.remove() }
+        let model = harness.model()
+        await model.selectCheckout(harness.checkout, detail: .conversation("conv-a")).value
+        _ = send(model, "go")
+        #expect(await eventually { model.composerHostedRun?.connection == .following })
+        let id = try #require(model.composerHostedRun?.id)
+        try harness.fixture.write("silent", to: "steer.mode")
+
+        await model.steerHostedRun(id, text: "narrow it").value
+        let message = try #require(model.hostedRun(id)?.steering.first)
+        guard case .uncertain = message.state else { Issue.record("expected uncertain, got \(message.state)"); return }
+        #expect(harness.requests("steer").count == 1)
+
+        try harness.fixture.write("ok", to: "steer.mode")
+        await model.retrySteering(id, message: message.id).value
+        let steers = harness.requests("steer")
+        #expect(steers.count == 2)
+        #expect(steers[0]["request_id"] == steers[1]["request_id"])
+        #expect(model.hostedRun(id)?.steering.first?.state == .accepted(steeringID: "st-1"))
+        try harness.fixture.append([outcome(1)], to: harness.frames)
+    }
+
+    @Test func aBrokenStreamResumesFromTheLastCursor() async throws {
+        let harness = try HostedHarness()
+        defer { harness.remove() }
+        let model = harness.model()
+        await model.selectCheckout(harness.checkout, detail: .conversation("conv-a")).value
+        try harness.fixture.append([text(1, "a"), "DROP", text(2, "b"), outcome(3)], to: harness.frames)
+
+        await send(model, "go")?.value
+        #expect(model.composerHostedRun?.answer == "ab")
+        #expect(harness.afters == ["0", "1"])
+        #expect(harness.requests("start").count == 1)
+    }
+
+    @Test func aSnapshotAfterReconnectingReplacesTheText() async throws {
+        let harness = try HostedHarness()
+        defer { harness.remove() }
+        let model = harness.model()
+        await model.selectCheckout(harness.checkout, detail: .conversation("conv-a")).value
+        try harness.fixture.append([
+            text(1, "stale"), "DROP",
+            #"{"cursor":5,"snapshot":{"run_id":"run-checkout","cursor":5,"status":"active","state":"streaming","text":"Hello"}}"#,
+            text(6, "!"), outcome(7),
+        ], to: harness.frames)
+
+        await send(model, "go")?.value
+        #expect(model.composerHostedRun?.answer == "Hello!")
+        #expect(model.composerHostedRun?.cursor == 7)
+    }
+
+    @Test func followingIsLostAfterRepeatedFailuresUntilTheUserReconnects() async throws {
+        let harness = try HostedHarness()
+        defer { harness.remove() }
+        let model = harness.model(reconnectAttempts: 1)
+        await model.selectCheckout(harness.checkout, detail: .conversation("conv-a")).value
+        try harness.fixture.append(["DROP", "DROP"], to: harness.frames)
+
+        await send(model, "go")?.value
+        let run = try #require(model.composerHostedRun)
+        #expect(run.connection == .lost(HostBridgeError.disconnected.localizedDescription))
+        #expect(run.isActive, "the run itself continues in the host")
+        #expect(harness.requests("observe").count == 2)
+
+        try harness.fixture.append([text(1, "done"), outcome(2)], to: harness.frames)
+        await model.reconnectHostedRun(run.id).value
+        #expect(model.hostedRun(run.id)?.answer == "done")
+        #expect(model.hostedRun(run.id)?.hasEnded == true)
+        #expect(harness.requests("cancel").isEmpty)
+    }
+
+    @Test func stopAsksTheHostAndTheRunEndsWithItsOutcome() async throws {
+        let harness = try HostedHarness()
+        defer { harness.remove() }
+        let model = harness.model()
+        await model.selectCheckout(harness.checkout, detail: .conversation("conv-a")).value
+        let task = try #require(send(model, "go"))
+        #expect(await eventually { model.composerHostedRun?.connection == .following })
+        let id = try #require(model.composerHostedRun?.id)
+
+        await model.stopHostedRun(id).value
+        #expect(model.hostedRun(id)?.stopRequested == true)
+        await task.value
+        #expect(model.hostedRun(id)?.result?.outcome == "cancelled")
+        #expect(harness.requests("cancel").map { $0["run_id"] } == [AnyHashable("run-checkout")])
+    }
+
+    @Test func workContinuesInEachCheckoutWhileAnotherIsSelected() async throws {
+        let harness = try HostedHarness()
+        defer { harness.remove() }
+        let other = harness.fixture.root.appendingPathComponent("other")
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        let second = Checkout(path: other.path)
+        let model = harness.model()
+
+        await model.selectCheckout(harness.checkout, detail: .conversation("conv-a")).value
+        let first = try #require(send(model, "in the first"))
+        await model.selectCheckout(second, detail: .conversation("conv-a")).value
+        #expect(model.checkoutHostedRuns.isEmpty)
+        let next = try #require(send(model, "in the second"))
+        #expect(await eventually { model.hostedRuns.allSatisfy { $0.connection == .following } && model.hostedRuns.count == 2 })
+
+        // The first checkout's run streams and ends while the second is shown.
+        try harness.fixture.append([text(1, "one"), outcome(2)], to: harness.frames)
+        await first.value
+        let done = try #require(model.hostedRuns.first { $0.checkout == harness.checkout.path })
+        #expect(done.answer == "one")
+        #expect(done.hasEnded)
+        #expect(model.checkoutHostedRuns.map(\.runID) == ["run-other"])
+        #expect(model.checkoutHostedRuns.first?.isActive == true)
+
+        await model.selectCheckout(harness.checkout, detail: .conversation("conv-a")).value
+        #expect(model.activity == ["run-checkout"])
+        #expect(model.composerHostedRun?.answer == "one")
+
+        try harness.fixture.append([outcome(1)], to: "frames-other")
+        await next.value
+        #expect(harness.requests("cancel").isEmpty)
+        #expect(Set(harness.requests("start").map { $0["conversation_id"] }) == [AnyHashable("conv-a")])
+    }
+
+    @Test func aNewSessionFindsAndFollowsTheHostsActiveRunsFromTheirCursor() async throws {
+        let harness = try HostedHarness()
+        defer { harness.remove() }
+        try harness.fixture.write(#"[{"run_id":"run-x","conversation_id":"conv-a","cursor":3,"status":"active","state":"running_tool","text":"abc"}]"#, to: "runs.json")
+        let model = harness.model()
+
+        await model.selectCheckout(harness.checkout, detail: .conversation("conv-a")).value
+        let found = try #require(model.composerHostedRun)
+        #expect(found.runID == "run-x")
+        #expect(found.answer == "abc")
+        #expect(found.text == nil)
+        #expect(await eventually { harness.requests("observe").first?["after"] == AnyHashable(3) })
+
+        try harness.fixture.append([text(3, "ignored"), text(4, "d"), outcome(5)], to: harness.frames)
+        #expect(await eventually { model.hostedRun(found.id)?.hasEnded == true })
+        #expect(model.hostedRun(found.id)?.answer == "abcd")
+        #expect(harness.requests("start").isEmpty)
+
+        // Refreshing again does not follow the same run twice.
+        await model.refreshHost().value
+        #expect(model.hostedRuns.count == 1)
+    }
+
+    @Test func dismissingKeepsRunningWorkAndRemovesFinishedWork() async throws {
+        let harness = try HostedHarness()
+        defer { harness.remove() }
+        let model = harness.model()
+        await model.selectCheckout(harness.checkout, detail: .conversation("conv-a")).value
+        let task = try #require(send(model, "go"))
+        #expect(await eventually { model.composerHostedRun?.connection == .following })
+        let id = try #require(model.composerHostedRun?.id)
+
+        model.dismissHostedRun(id)
+        #expect(model.hostedRun(id) != nil, "an active run stays listed")
+        try harness.fixture.append([outcome(1)], to: harness.frames)
+        await task.value
+        model.dismissHostedRun(id)
+        #expect(model.hostedRun(id) == nil)
+    }
+}
