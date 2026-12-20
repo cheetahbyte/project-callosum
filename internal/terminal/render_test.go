@@ -124,3 +124,30 @@ func TestDimmingLeavesWhatNeedsAttention(t *testing.T) {
 	run.end(Result{Conversation: "c1", Run: "r2", Outcome: "failed", Elapsed: "1s", Tokens: "unknown"}, nil)
 	e.expect("\x1b[Jfailed · 1s · tokens unknown · run r2\n")
 }
+
+// TestShellLineSaysHowTheCommandEnded: a failing check and its passing
+// retest leave different lines; only a command that exited 0 is dimmed.
+func TestShellLineSaysHowTheCommandEnded(t *testing.T) {
+	code := func(n int) *int { return &n }
+	e := startEditor(t, func(s *Session) { s.Color = true })
+	run := e.working("check")
+	for _, c := range []struct {
+		event Event
+		line  string
+	}{
+		{Event{Outcome: "ok", ShellStatus: "exited", ExitCode: code(1)}, "\x1b[J· tool shell exit 1\n"},
+		{Event{Outcome: "ok", ShellStatus: "exited", ExitCode: code(0)}, dimOn + "· tool shell exit 0" + dimOff + "\n"},
+		{Event{Outcome: "error", ShellStatus: "timeout"}, "\x1b[J· tool shell timeout\n"},
+		{Event{Outcome: "error", ShellStatus: "launch_failed"}, "\x1b[J· tool shell launch failed\n"},
+		{Event{Outcome: "cancelled", ShellStatus: "cancelled"}, "\x1b[J· tool shell cancelled\n"},
+		{Event{Outcome: "rejected"}, "\x1b[J· tool shell rejected\n"},
+	} {
+		run.emit(Event{Kind: EventProgress, Tool: "shell"})
+		ev := c.event
+		ev.Kind, ev.Tool = EventProgress, "shell"
+		run.emit(ev)
+		e.expect(c.line)
+	}
+	run.end(completed, nil)
+	e.expect("completed · ")
+}

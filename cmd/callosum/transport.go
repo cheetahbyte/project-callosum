@@ -154,7 +154,8 @@ func (v *turnView) progress(e inference.Event) bool {
 	case e.Kind == inference.EventRequest:
 		v.observe(terminal.Event{Kind: terminal.EventProgress, Request: e.Request.Number})
 	case e.Kind == inference.EventTool:
-		v.observe(terminal.Event{Kind: terminal.EventProgress, Tool: e.Tool.Name, Outcome: string(e.Tool.Outcome)})
+		t := e.Tool
+		v.observe(terminal.Event{Kind: terminal.EventProgress, Tool: t.Name, Outcome: string(t.Outcome), ShellStatus: t.ShellStatus, ExitCode: t.ExitCode})
 	case e.Kind == inference.EventState:
 		v.observe(terminal.Event{Kind: terminal.EventProgress, State: string(e.State)})
 	case e.Kind == inference.EventDelegation && e.Delegation.Phase == inference.DelegationYielded:

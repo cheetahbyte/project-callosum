@@ -60,7 +60,12 @@ type Event struct {
 	Conversation, Run string
 	Request           int // request number, counting from 1
 	Tool, Outcome     string
-	State             string
+	// ShellStatus is how a finished shell command ended, as the runtime
+	// names it ("exited", "timeout", "cancelled" or "launch_failed"), and
+	// ExitCode its exit status when it exited.
+	ShellStatus string
+	ExitCode    *int
+	State       string
 }
 
 // Result is how a turn ended.

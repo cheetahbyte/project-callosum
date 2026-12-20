@@ -388,12 +388,27 @@ func (s *Session) render(e Event, p *progress) {
 			if e.Outcome != "" {
 				p.tool = ""
 				s.screen.breakAnswer()
-				// Marked apart from answer text also without color; a
-				// failed operation is not dimmed.
-				s.screen.line(fmt.Sprintf("· tool %s %s", e.Tool, e.Outcome), e.Outcome == "ok")
+				// Marked apart from answer text also without color; an
+				// operation that needs attention is not dimmed.
+				ended, fine := toolEnd(e)
+				s.screen.line(fmt.Sprintf("· tool %s %s", e.Tool, ended), fine)
 			}
 		}
 	}
+}
+
+// toolEnd words how a finished tool operation ended and reports whether
+// it went as expected. A shell command that reported how it ended is
+// described by that, not by the tool's outcome: a failing check exits 1
+// and a passing one 0, though both are "ok"; a timeout is an "error".
+func toolEnd(e Event) (string, bool) {
+	switch {
+	case e.ShellStatus == "exited" && e.ExitCode != nil:
+		return fmt.Sprintf("exit %d", *e.ExitCode), e.Outcome == "ok" && *e.ExitCode == 0
+	case e.ShellStatus != "":
+		return strings.ReplaceAll(e.ShellStatus, "_", " "), false
+	}
+	return e.Outcome, e.Outcome == "ok"
 }
 
 func (s *Session) finish(r Result, err error) {

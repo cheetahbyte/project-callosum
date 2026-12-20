@@ -572,3 +572,38 @@ func TestPipedPromptKeepsModelTextAsSent(t *testing.T) {
 		t.Fatalf("exit %d, stdout %q, stderr %q", code, out, diag)
 	}
 }
+
+// TestTerminalShowsHowShellCommandsEnded: a failing check, its passing
+// retest and a command that reaches its timeout each leave a different
+// tool line, from the runtime's typed result, on a pseudo-terminal. The
+// commands are shell builtins run in a temporary workspace.
+func TestTerminalShowsHowShellCommandsEnded(t *testing.T) {
+	p := newProvider(t, func(n int, s *liveStream) {
+		switch n {
+		case 0:
+			s.line(`{"done":true,"message":` + calls("", callBlock("fail", "shell", `{"command":"exit 1"}`)) + `}`)
+		case 1:
+			s.line(`{"done":true,"message":` + calls("", callBlock("pass", "shell", `{"command":"exit 0"}`)) + `}`)
+		case 2:
+			s.line(`{"done":true,"message":` + calls("", callBlock("slow", "shell", `{"command":"while :; do :; done","timeout_seconds":1}`)) + `}`)
+		default:
+			s.answer("checked")
+		}
+	})
+	term := startTTY(t, t.TempDir(), p.env(t, "NO_COLOR=1"))
+	term.expect(" > ")
+	term.write("check it\r")
+	term.expect("· tool shell exit 1\r\n")
+	term.expect("· tool shell exit 0\r\n")
+	term.expect("· tool shell timeout\r\n")
+	term.expect("checked")
+	term.expect("completed · ")
+	term.expect(" > ")
+	term.write("/quit\r")
+	if code := term.exit(); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	if out := term.output(); strings.Contains(out, "tool shell ok") {
+		t.Fatalf("a shell line hides how its command ended:\n%q", out)
+	}
+}
