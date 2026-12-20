@@ -55,11 +55,11 @@ func modeTools(mode string) ([]string, bool) {
 	case "none":
 		return []string{}, true
 	case "read_only":
-		return []string{"list", "read"}, true
+		return []string{"list", "read", "find", "grep"}, true
 	case "allow_write":
-		return []string{"list", "read", "write", "edit"}, true
+		return []string{"list", "read", "find", "grep", "write", "edit"}, true
 	case "allow_native":
-		return []string{"list", "read", "write", "edit", "shell"}, true
+		return []string{"list", "read", "find", "grep", "write", "edit", "shell"}, true
 	}
 	return nil, false
 }

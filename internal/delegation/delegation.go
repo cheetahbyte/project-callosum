@@ -30,10 +30,10 @@ const (
 )
 
 // knownTools are the tool names a root grant may hold.
-var knownTools = []string{"edit", "list", "read", "shell", "write"}
+var knownTools = []string{"edit", "find", "grep", "list", "read", "shell", "write"}
 
 // delegable are the tools a child may receive, if its parent holds them.
-var delegable = []string{"list", "read"}
+var delegable = []string{"find", "grep", "list", "read"}
 
 var (
 	// ErrInvalid rejects an incomplete or malformed request or root grant.
@@ -60,7 +60,7 @@ type Grant struct {
 // Request is a parent's complete, already parsed delegation call.
 type Request struct {
 	Brief           string
-	Tools           []string // requested subset of the parent's list/read tools
+	Tools           []string // requested subset of the parent's read-only tools
 	AllowDelegation bool     // let the child admit one more level
 }
 

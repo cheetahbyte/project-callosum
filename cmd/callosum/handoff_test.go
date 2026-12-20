@@ -448,13 +448,45 @@ func TestHandoffGrantsOnlyItsOwnFlags(t *testing.T) {
 	}
 	wantParts(t, lineFor(t, workLines(t, l.dir, l.home, field(t, diag, "run=")), "grant ", ""), "mode=none")
 	req, diag = l.handoff(t, "--read-only")
-	if got := toolNames(req); !slices.Equal(got, []string{"list", "read", "delegate", "delegation_result"}) {
+	if got := toolNames(req); !slices.Equal(got, []string{"list", "read", "find", "grep", "delegate", "delegation_result"}) {
 		t.Errorf("--read-only offered %v", got)
 	}
 	wantParts(t, lineFor(t, workLines(t, l.dir, l.home, field(t, diag, "run=")), "grant ", ""), "mode=read_only")
 	if strings.Contains(handoffRecord(t, req), "allow_write") {
 		t.Error("the record mentions the source's grant")
 	}
+}
+
+func TestHandoffContextLimitBreaksOutProjectGuidance(t *testing.T) {
+	workspace(t)
+	writeFile(t, "AGENTS.md", "Prefer tabs. "+guidanceSentinel+"\n")
+	p := newScripted(t, func(int, wire.Request) string { return answer("done", "") })
+	p.setenv(t)
+	diag, code := runQuiet("first")
+	if code != 0 {
+		t.Fatalf("source: status %d: %s", code, diag)
+	}
+	conv := field(t, diag, "conversation=")
+
+	diag, code = runQuiet("--read-only", "handoff", conv, handoffPrompt)
+	if code != 0 {
+		t.Fatalf("handoff: status %d: %s", code, diag)
+	}
+	req := lastRequest(t, p)
+	wantParts(t, req.System, guidanceSentinel)
+	record := handoffRecord(t, req)
+	wantNone(t, "handoff record", record, guidanceSentinel)
+	size := contextBytes(req.Messages) + len(req.System)
+	limit := size - 1 // Fits without the labeled system prompt.
+	sent := len(p.requests())
+
+	diag, code = runQuiet("--read-only", "--max-context-bytes", strconv.Itoa(limit), "handoff", conv, handoffPrompt)
+	if code != 1 || len(p.requests()) != sent || strings.Contains(diag, "run=") {
+		t.Fatalf("over-limit handoff: status %d, %d new requests: %s", code, len(p.requests())-sent, diag)
+	}
+	wantParts(t, diag, fmt.Sprintf("would be %d bytes, over the context limit of %d bytes", size, limit),
+		fmt.Sprintf("new prompt %d, project guidance %d)", len(handoffPrompt), len(req.System)), "nothing was sent")
+	wantNone(t, "handoff refusal", diag, guidanceSentinel)
 }
 
 // TestHandoffRefusals refuses, before anything is accepted or sent, a

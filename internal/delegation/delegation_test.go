@@ -130,7 +130,7 @@ func TestIncompleteOrInvalidRequestsAreRejected(t *testing.T) {
 		"blank brief":     {Brief: " \n\t"},
 		"invalid UTF-8":   {Brief: "check \xff"},
 		"oversized brief": {Brief: strings.Repeat("x", delegation.MaxBriefBytes+1)},
-		"unknown tool":    {Brief: "inspect", Tools: []string{"grep"}},
+		"unknown tool":    {Brief: "inspect", Tools: []string{"fetch"}},
 		"duplicate tool":  {Brief: "inspect", Tools: []string{"read", "read"}},
 		"empty tool name": {Brief: "inspect", Tools: []string{""}},
 		"later duplicate": {Brief: "inspect", Tools: []string{"list", "read", "list"}},
@@ -163,7 +163,7 @@ func TestRootRequiresADeadlineAndKnownTools(t *testing.T) {
 	if _, err := delegation.Root(nil, time.Time{}); !errors.Is(err, delegation.ErrInvalid) {
 		t.Errorf("zero deadline: err = %v, want ErrInvalid", err)
 	}
-	if _, err := delegation.Root([]string{"read", "grep"}, deadline); !errors.Is(err, delegation.ErrInvalid) {
+	if _, err := delegation.Root([]string{"read", "fetch"}, deadline); !errors.Is(err, delegation.ErrInvalid) {
 		t.Errorf("unknown tool: err = %v, want ErrInvalid", err)
 	}
 	g := root(t, "read", "list")

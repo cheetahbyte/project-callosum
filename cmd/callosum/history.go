@@ -185,6 +185,7 @@ type durable struct {
 	retain       bool
 	requestID    string
 	maxContext   int
+	guidance     string // project guidance the run sends; set only with a tool grant
 }
 
 // errStoreFailed ends a run whose work history could not be saved.
@@ -209,6 +210,7 @@ func savedInvocation(d durable, diagnostics io.Writer, drain *func(context.Conte
 		}
 		if ws != nil {
 			res.add(func() { _ = ws.Close() })
+			d.guidance = projectGuidance(ws, diagnostics)
 		}
 		store, cwd, err := openHistory(ctx)
 		if err != nil {
@@ -225,7 +227,7 @@ func savedInvocation(d durable, diagnostics io.Writer, drain *func(context.Conte
 		rec := newRecorder(store, pending, ws)
 		in := inference.Durable{
 			RunID: pending.RunID, Prior: priorTurns(pending.Prior), MaxContextBytes: d.maxContext,
-			Access: access, Call: call, Recorder: rec, Snapshot: pending.Snapshot, Inbox: rec,
+			Access: access, Call: call, Recorder: rec, Snapshot: pending.Snapshot, Inbox: rec, Guidance: d.guidance,
 		}
 		var tr *tree
 		var root *node
@@ -378,7 +380,7 @@ func accept(ctx context.Context, store *history.Store, b history.Binding, d dura
 		Retain:        d.retain,
 		ClientRequest: d.requestID,
 		Check: func(prior []history.Turn, snapshot string) error {
-			return inference.CheckSnapshotContext(d.maxContext, priorTurns(prior), snapshot, prompt)
+			return inference.CheckRunContext(d.maxContext, priorTurns(prior), snapshot, d.guidance, prompt)
 		},
 		SideOf:     d.sideOf,
 		SideKind:   d.sideKind,
@@ -386,7 +388,7 @@ func accept(ctx context.Context, store *history.Store, b history.Binding, d dura
 		HandoffOf:  d.handoffOf,
 	})
 	if err != nil {
-		return nil, beginError(err, d)
+		return nil, beginError(err, d, len(prompt))
 	}
 	_, _ = fmt.Fprintf(diagnostics, "conversation=%s run=%s\n", pending.ID, pending.RunID)
 	hit("after-input")
@@ -447,7 +449,7 @@ func reportRecovery(w io.Writer, r history.Recovery) {
 }
 
 // beginError explains why a turn was not accepted. Nothing was sent.
-func beginError(err error, d durable) error {
+func beginError(err error, d durable, promptBytes int) error {
 	conversation := d.conversation
 	if dup, ok := errors.AsType[*history.DuplicateError](err); ok {
 		code := 1
@@ -458,7 +460,7 @@ func beginError(err error, d durable) error {
 			dup.RunID, dup.ConversationID, dup.Outcome)}
 	}
 	if d.handoffOf != "" {
-		return handoffError(err, d.handoffOf)
+		return handoffError(err, d.handoffOf, promptBytes)
 	}
 	if d.sideKind == history.SideFollowUp {
 		return &exitError{code: 1, msg: fmt.Sprintf("cannot follow up during run %s: %v; nothing was sent", d.sideOf, err)}
@@ -470,10 +472,19 @@ func beginError(err error, d durable) error {
 		return &exitError{code: 1, msg: fmt.Sprintf("cannot continue conversation %s: earlier run %s: %s; nothing was sent", conversation, re.RunID, re.Reason)}
 	}
 	if le, ok := errors.AsType[*inference.LimitError](err); ok {
-		return &exitError{code: 1, msg: fmt.Sprintf("cannot continue conversation %s: %s, or raise --max-context-bytes (at most %d); "+
-			"see what each turn takes with: callosum resume --context %s; or carry its prompts, tool record and latest answer into a new conversation with: "+
-			"callosum handoff %s \"prompt\"; nothing was sent",
-			conversation, le.Error(), inference.MaxContextBytes, conversation, conversation)}
+		what := "cannot continue conversation " + conversation
+		if conversation == "" {
+			what = "cannot start a conversation"
+		}
+		if d.guidance != "" {
+			what += fmt.Sprintf(" (the context includes %d bytes of project guidance from %s)", len(d.guidance), localtools.GuidanceFile)
+		}
+		msg := fmt.Sprintf("%s: %s, or raise --max-context-bytes (at most %d)", what, le.Error(), inference.MaxContextBytes)
+		if conversation != "" {
+			msg += fmt.Sprintf("; see what each turn takes with: callosum resume --context %s; or carry its prompts, tool record and latest answer into a new conversation with: "+
+				"callosum handoff %s \"prompt\"", conversation, conversation)
+		}
+		return &exitError{code: 1, msg: msg + "; nothing was sent"}
 	}
 	if ie, ok := errors.AsType[*inference.InputError](err); ok {
 		// Raised while rebuilding the context: a record problem, not user input.
@@ -484,7 +495,7 @@ func beginError(err error, d durable) error {
 
 // handoffError explains why a handoff of conversation src was not
 // accepted. Nothing was sent.
-func handoffError(err error, src string) error {
+func handoffError(err error, src string, promptBytes int) error {
 	msg := fmt.Sprintf("cannot hand off conversation %s: %v", src, err)
 	he, isHandoff := errors.AsType[*history.HandoffError](err)
 	le, isLimit := errors.AsType[*inference.LimitError](err)
@@ -493,10 +504,17 @@ func handoffError(err error, src string) error {
 	switch {
 	case isHandoff && isLimit:
 		s := he.Sizes
-		msg = fmt.Sprintf("cannot hand off conversation %s: the handoff record and prompt would be %d bytes, over the context limit of %d bytes "+
-			"(earlier prompts and steering %d, earlier context %d, tool record %d, latest answer %d, Callosum labels %d, new prompt %d); "+
+		what := "the handoff record and prompt"
+		var guidance string
+		// A handoff sends only the record, new prompt and optional labeled system prompt.
+		if n := le.Size - s.Record - promptBytes; n > 0 {
+			what += ", with project guidance,"
+			guidance = fmt.Sprintf(", project guidance %d", n)
+		}
+		msg = fmt.Sprintf("cannot hand off conversation %s: %s would be %d bytes, over the context limit of %d bytes "+
+			"(earlier prompts and steering %d, earlier context %d, tool record %d, latest answer %d, Callosum labels %d, new prompt %d%s); "+
 			"a handoff record is never cut: shorten the prompt or raise --max-context-bytes (at most %d)",
-			src, le.Size, le.Limit, s.Prompts, s.Context, s.Tools, s.Answer, s.Record-s.Prompts-s.Context-s.Tools-s.Answer, le.Size-s.Record, inference.MaxContextBytes)
+			src, what, le.Size, le.Limit, s.Prompts, s.Context, s.Tools, s.Answer, s.Record-s.Prompts-s.Context-s.Tools-s.Answer, promptBytes, guidance, inference.MaxContextBytes)
 	case isRun:
 		msg = fmt.Sprintf("cannot hand off conversation %s: earlier run %s: %s", src, re.RunID, re.Reason)
 	case isInput:

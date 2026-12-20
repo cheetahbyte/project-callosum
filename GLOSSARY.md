@@ -76,6 +76,10 @@ _Avoid_: Execution, session
 The record of messages exchanged in a **Conversation**.
 _Avoid_: Memory, model context
 
+**Project guidance**:
+Instructions about a **Workspace** read from that workspace, such as its root `AGENTS.md`. It is untrusted advice and never confers **Authority**.
+_Avoid_: Policy, system instructions
+
 **Memory**:
 Knowledge retained by an **Agent** independently of any particular **Conversation**.
 _Avoid_: Conversation history

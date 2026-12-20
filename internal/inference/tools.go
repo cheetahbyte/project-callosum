@@ -63,12 +63,23 @@ type field struct {
 var (
 	pathField     = field{name: "path", required: true, nonEmpty: true, desc: `Path relative to the workspace root; use "." for the root.`}
 	revisionField = field{name: "revision", nonEmpty: true, desc: "The file revision returned by the latest read or change of this file."}
+
+	searchPathField   = field{name: "path", nonEmpty: true, desc: "Directory (or, for grep, file) to search, relative to the workspace root; defaults to the root."}
+	searchOffsetField = field{name: "offset", number: true, desc: "Number of matches to skip; pass next_offset from the previous result to continue."}
 )
 
 // toolFields lists each tool's arguments in canonical order.
 var toolFields = map[string][]field{
 	"list": {pathField, {name: "offset", number: true, desc: "Zero-based index of the first entry to return."}},
 	"read": {pathField, {name: "offset", number: true, desc: "Zero-based byte offset to start reading from."}},
+	"find": {
+		{name: "pattern", required: true, nonEmpty: true, desc: "A glob with *, ? or [...] matched against each base name, or against the whole relative path if it contains a slash; any other text matches as a case-insensitive substring of the path."},
+		searchPathField, searchOffsetField},
+	"grep": {
+		{name: "pattern", required: true, nonEmpty: true, desc: "An RE2 regular expression matched against each line; prefix (?i) to ignore case."},
+		searchPathField,
+		{name: "glob", nonEmpty: true, desc: "Only search files whose path matches, with the same rules as the find pattern, e.g. *.go."},
+		searchOffsetField},
 	"write": {pathField,
 		{name: "content", required: true, desc: "The complete new UTF-8 text of the file."},
 		withDesc(revisionField, "Omit to create a file that must not exist yet. To replace a file, pass the revision returned by the latest read or change of it.")},
@@ -82,7 +93,7 @@ var toolFields = map[string][]field{
 		{name: "timeout_seconds", number: true, min: 1, max: 120, desc: "Seconds before the command is stopped; defaults to 30."}},
 	"delegate": {
 		{name: "brief", required: true, nonEmpty: true, desc: "The complete task for the separate agent. It receives only this text, nothing of this conversation."},
-		{name: "tools", enum: []string{"none", "read_only"}, desc: `"none" (the default) gives the agent no tools; "read_only" lets it list and read the workspace.`},
+		{name: "tools", enum: []string{"none", "read_only"}, desc: `"none" (the default) gives the agent no tools; "read_only" lets it list, read and search the workspace.`},
 		{name: "allow_delegation", boolean: true, desc: "Whether that agent may delegate one more level itself; defaults to false."}},
 	"delegation_result": {
 		{name: "child_run_id", required: true, nonEmpty: true, desc: "The child run ID that delegate returned."}},
@@ -126,14 +137,16 @@ var (
 	readSpec  = spec("read", "Read a UTF-8 text file in the workspace. Results are paged; to continue, call again with offset set to the next byte offset.")
 	writeSpec = spec("write", "Create or replace a UTF-8 text file in the workspace. Without revision the file is created and must not exist; with revision it is replaced only if unchanged since that revision. Returns the path and new revision.")
 	editSpec  = spec("edit", "Replace one exact, unique occurrence of old with new in a UTF-8 text file in the workspace, only if the file is unchanged since revision. Returns the path and new revision.")
+	findSpec  = spec("find", "Find files and directories in the workspace by name. Searches recursively in name order without following symlinks or entering .git, node_modules and similar directories. Results are paged by next_offset; incomplete names a search budget that stopped it early.")
+	grepSpec  = spec("grep", "Search the lines of text files in the workspace, recursively in name order, without following symlinks, entering .git, node_modules and similar directories, or reading binary or very large files. Returns path, line number and a bounded excerpt per match. Results are paged by next_offset; incomplete names a search budget that stopped it early.")
 	shellSpec = spec("shell", "Run a foreground command as the OS user with closed stdin and a clean environment. This is not a sandbox: the command can reach anything the user can, regardless of cwd. Returns status (exited, timeout, cancelled or launch_failed), exit_code when exited, bounded stdout and stderr, and whether output was truncated.")
 
-	readTools   = toolset{specs: []soma.ToolSpec{listSpec, readSpec}, names: "list and read"}
-	writeTools  = toolset{specs: []soma.ToolSpec{listSpec, readSpec, writeSpec, editSpec}, names: "list, read, write and edit"}
-	nativeTools = toolset{specs: []soma.ToolSpec{listSpec, readSpec, writeSpec, editSpec, shellSpec}, names: "list, read, write, edit and shell"}
+	readTools   = toolset{specs: []soma.ToolSpec{listSpec, readSpec, findSpec, grepSpec}, names: "list, read, find and grep"}
+	writeTools  = toolset{specs: []soma.ToolSpec{listSpec, readSpec, findSpec, grepSpec, writeSpec, editSpec}, names: "list, read, find, grep, write and edit"}
+	nativeTools = toolset{specs: []soma.ToolSpec{listSpec, readSpec, findSpec, grepSpec, writeSpec, editSpec, shellSpec}, names: "list, read, find, grep, write, edit and shell"}
 
 	delegateSpec = spec("delegate", "Start a separate agent on brief. It receives only the brief, none of this conversation, "+
-		`and gets no tools, or read-only list and read access with tools "read_only". `+
+		`and gets no tools, or read-only list, read, find and grep access with tools "read_only". `+
 		"Returns the child run ID at once, and you keep working. The child's result arrives automatically in a later message when the child ends; "+
 		"there is no way to wait for it or check on it. allow_delegation lets that child delegate one more level.")
 	delegationResultSpec = spec("delegation_result", "Return again the result of a child run that was already delivered to this conversation, by its child run ID. "+
@@ -158,10 +171,17 @@ func isDelegation(name string) bool { return name == "delegate" || name == "dele
 // toolHandler performs one validated tool call. See RunWithTools.
 type toolHandler = func(context.Context, string, json.RawMessage) (string, error)
 
-// RunWithTools runs prompt like Run, but offers the model the read-only list
-// and read tools and loops until a reply asks for none. Each valid call from
-// a completed reply is passed to call, serially and in reply order, with
-// canonical JSON arguments {"path": string, "offset"?: non-negative integer}.
+// RunWithTools runs prompt like Run, but offers the model the read-only list,
+// read, find and grep tools and loops until a reply asks for none. Each valid
+// call from a completed reply is passed to call, serially and in reply order,
+// with canonical JSON arguments
+//
+//	list, read: {"path": string, "offset"?: non-negative integer}
+//	find:       {"pattern": string, "path"?: string, "offset"?: non-negative integer}
+//	grep:       {"pattern": string, "path"?: string, "glob"?: string, "offset"?: non-negative integer}
+//
+// A find or grep result with a non-empty "incomplete" field marks its
+// ToolFinished event Truncated.
 // The returned string, or the error text, is sent to the model only; it is
 // capped and never appears in events or results. Unknown tools and invalid
 // arguments are rejected, and file-tool paths that are absolute or leave the
@@ -170,7 +190,7 @@ type toolHandler = func(context.Context, string, json.RawMessage) (string, error
 // batch, a truncated reply or an exhausted limit ends the run before any call
 // of that reply runs. call must honor ctx.
 func RunWithTools(ctx context.Context, cfg Config, prompt string, obs Observer, call func(context.Context, string, json.RawMessage) (string, error)) (Result, error) {
-	return runEphemeralTools(ctx, cfg, prompt, obs, call, readTools)
+	return RunEphemeral(ctx, cfg, prompt, obs, Tools{Access: AccessReadOnly, Call: call})
 }
 
 // RunWithWrites is RunWithTools that also offers write and edit; only it
@@ -186,7 +206,7 @@ func RunWithTools(ctx context.Context, cfg Config, prompt string, obs Observer, 
 // may have changed. Mutations are never retried; an error returned after
 // cancellation reports the call as cancelled, its effect unknown.
 func RunWithWrites(ctx context.Context, cfg Config, prompt string, obs Observer, call func(context.Context, string, json.RawMessage) (string, error)) (Result, error) {
-	return runEphemeralTools(ctx, cfg, prompt, obs, call, writeTools)
+	return RunEphemeral(ctx, cfg, prompt, obs, Tools{Access: AccessWrite, Call: call})
 }
 
 // RunNative is RunWithWrites that also offers shell; only it dispatches
@@ -203,19 +223,7 @@ func RunWithWrites(ctx context.Context, cfg Config, prompt string, obs Observer,
 // ToolError; cancelled is ToolCancelled. Any other success result is reported
 // to the model as an error saying the command may have run.
 func RunNative(ctx context.Context, cfg Config, prompt string, obs Observer, call func(context.Context, string, json.RawMessage) (string, error)) (Result, error) {
-	return runEphemeralTools(ctx, cfg, prompt, obs, call, nativeTools)
-}
-
-// runEphemeralTools validates a tool run without work history and runs it
-// under a new run ID.
-func runEphemeralTools(ctx context.Context, cfg Config, prompt string, obs Observer, call toolHandler, tools toolset) (Result, error) {
-	if err := validate(ctx, cfg, prompt); err != nil {
-		return Result{}, err
-	}
-	if call == nil {
-		return Result{}, &InputError{Field: "tools", Message: "no tool handler is configured"}
-	}
-	return runTools(ctx, cfg, runInput{runID: newID(), msgs: []soma.Message{userMessage(prompt)}}, obs, call, tools)
+	return RunEphemeral(ctx, cfg, prompt, obs, Tools{Access: AccessNative, Call: call})
 }
 
 // runTools runs a validated tool run, looping until a reply asks for no
@@ -252,7 +260,7 @@ func runTools(ctx context.Context, cfg Config, s runInput, obs Observer, call to
 		if !r.beginRequest(ctx, s.rec, reqID, d) {
 			return r.stopped(ctx), nil
 		}
-		msg, err := r.stream(ctx, p, soma.Request{Model: cfg.Model, Messages: messages, Tools: tools.specs})
+		msg, err := r.stream(ctx, p, soma.Request{Model: cfg.Model, System: s.system, Messages: messages, Tools: tools.specs})
 		stored := r.closeRequest(ctx, s.rec, settledRequest(ctx, reqID, msg, err, tools))
 		if stored && completing(ctx, msg, err) {
 			switch r.finalReply(ctx, s, msg, r.res.Requests) {
@@ -785,6 +793,9 @@ func interpretResult(ctx context.Context, c toolCall, res string, err error, inf
 		}
 		info.ChangedPath = p
 		return canon, false, ToolOK
+	case c.name == "find" || c.name == "grep":
+		var sr struct{ Incomplete string }
+		info.Truncated = json.Unmarshal([]byte(res), &sr) == nil && sr.Incomplete != ""
 	}
 	return res, false, ToolOK
 }
