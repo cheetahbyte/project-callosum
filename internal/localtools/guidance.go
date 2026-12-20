@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"os"
 	"strings"
 )
 
@@ -47,8 +48,16 @@ func (g Guidance) Loaded() bool { return g.Skipped == "" }
 // inside it, opening only a regular file and never blocking on a FIFO or
 // device. It never fails; a file that cannot be loaded is reported with a
 // reason in Skipped.
-func (w *Workspace) Guidance() Guidance {
-	f, fi, err := openKind(w.root, GuidanceFile, false)
+func (w *Workspace) Guidance() Guidance { return ReadText(w.root, GuidanceFile) }
+
+// ReadText reads the file at path in root with the checks and bounds of
+// Workspace.Guidance: containment in root, a regular file opened without
+// blocking, at most MaxGuidanceBytes of UTF-8 text without NUL bytes and
+// not only whitespace. It never fails; a file that cannot be loaded is
+// reported with a reason in Skipped. Other untrusted instruction files,
+// such as skills, use it too.
+func ReadText(root *os.Root, path string) Guidance {
+	f, fi, err := openKind(root, path, false)
 	switch {
 	case errors.Is(err, errNotFound):
 		return Guidance{Skipped: SkipAbsent}

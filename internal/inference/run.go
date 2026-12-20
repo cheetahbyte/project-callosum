@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -74,7 +75,7 @@ func runText(ctx context.Context, cfg Config, s runInput, obs Observer) (Result,
 		r.setState(StateRequesting)
 
 		stopWatch := context.AfterFunc(ctx, func() { r.setState(StateStopping) })
-		msg, streamErr := r.stream(ctx, p, soma.Request{Model: cfg.Model, Messages: messages})
+		msg, streamErr := r.stream(ctx, p, soma.Request{Model: cfg.Model, Messages: messages, Thinking: cfg.Effort})
 		stopWatch()
 		stored := r.closeRequest(ctx, rec, settledRequest(ctx, reqID, msg, streamErr, toolset{}))
 		if stored && completing(ctx, msg, streamErr) {
@@ -341,6 +342,11 @@ func validate(ctx context.Context, cfg Config, prompt string) error {
 	if _, ok := ctx.Deadline(); !ok {
 		return &InputError{Field: "deadline", Message: "the request needs a deadline"}
 	}
+	return validateTarget(cfg)
+}
+
+// validateTarget checks the Soma target and effort of cfg.
+func validateTarget(cfg Config) error {
 	if cfg.Endpoint == "" {
 		return &InputError{Field: "endpoint", Message: "no Soma endpoint is configured"}
 	}
@@ -356,7 +362,13 @@ func validate(ctx context.Context, cfg Config, prompt string) error {
 	if err := checkName("upstream", cfg.Upstream); err != nil {
 		return err
 	}
-	return checkName("model", cfg.Model)
+	if err := checkName("model", cfg.Model); err != nil {
+		return err
+	}
+	if cfg.Effort != "" && !slices.Contains(Efforts, cfg.Effort) {
+		return &InputError{Field: "effort", Message: "the reasoning effort must be one of " + strings.Join(Efforts, ", ")}
+	}
+	return nil
 }
 
 func checkName(field, v string) error {

@@ -80,6 +80,10 @@ _Avoid_: Memory, model context
 Instructions about a **Workspace** read from that workspace, such as its root `AGENTS.md`. It is untrusted advice, never a user instruction.
 _Avoid_: Policy, system instructions
 
+**Skill**:
+Reusable, untrusted task instructions that a user explicitly selects for one **Run**, sourced from personal or **Workspace** files.
+_Avoid_: Plugin, tool
+
 **Memory**:
 Knowledge retained by an **Agent** independently of any particular **Conversation**.
 _Avoid_: Conversation history

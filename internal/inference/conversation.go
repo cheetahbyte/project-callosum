@@ -157,7 +157,7 @@ func CheckContext(limit int, prior []Turn, prompt string) error {
 // CheckSnapshotContext is CheckContext for a run that sends snapshot
 // before prompt, like a durable run with Durable.Snapshot.
 func CheckSnapshotContext(limit int, prior []Turn, snapshot, prompt string) error {
-	return CheckRunContext(limit, prior, snapshot, "", prompt)
+	return CheckRunContext(limit, prior, snapshot, "", nil, prompt)
 }
 
 // TurnSize is what one earlier turn adds to a continuation's context.

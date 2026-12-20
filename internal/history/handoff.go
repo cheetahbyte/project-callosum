@@ -161,14 +161,15 @@ func handoffCall(c Call) string {
 }
 
 // prepareHandoff reads conversation p.HandoffOf, whose lock the caller
-// holds, in q's transaction: it checks the binding, recovers dead runs,
-// refuses unsettled delegated runs and builds the record as p.Snapshot.
-func (s *Store) prepareHandoff(ctx context.Context, q *sqldb.Queries, p *Pending, b Binding, now int64) error {
+// holds, in q's transaction: it checks the binding (the model only unless
+// switchModel), recovers dead runs, refuses unsettled delegated runs and
+// builds the record as p.Snapshot.
+func (s *Store) prepareHandoff(ctx context.Context, q *sqldb.Queries, p *Pending, b Binding, switchModel bool, now int64) error {
 	c, err := q.GetConversation(ctx, p.HandoffOf)
 	if err != nil {
 		return err
 	}
-	if c.Workspace != b.Workspace || c.Endpoint != b.Endpoint || c.Upstream != b.Upstream || c.Model != b.Model {
+	if c.Workspace != b.Workspace || c.Endpoint != b.Endpoint || c.Upstream != b.Upstream || c.Model != b.Model && !switchModel {
 		return refuse(fmt.Errorf("history: %w", ErrMismatch))
 	}
 	if p.Recovered, err = s.recoverDead(ctx, q, p.HandoffOf, now); err != nil {

@@ -84,6 +84,10 @@ func (p *provider) serve(w http.ResponseWriter, r *http.Request) {
 		p.aborts <- struct{}{}
 		return
 	}
+	if r.URL.Path == "/v1/info" {
+		serveCatalog(w)
+		return
+	}
 	var body wire.StreamRequest
 	if r.URL.Path != "/v1/stream" || json.NewDecoder(r.Body).Decode(&body) != nil {
 		p.t.Error("unexpected request")

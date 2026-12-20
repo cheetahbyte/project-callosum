@@ -10,13 +10,15 @@ The terminal reaches Callosum only through a transport with three operations: se
 
 Consequences:
 
-- Conversations, runs, recovery, deduplication, context limits, cancellation and tool selection stay owned by the runtime. The session opens no database itself and holds only the model settings it read from the environment at start.
+- Conversations, runs, recovery, deduplication, context limits, cancellation and tool selection stay owned by the runtime. The session opens no database itself and holds only the model and effort choices made for the session; the runtime resolves defaults.
 - A conversation started in the terminal is an ordinary saved conversation: `callosum resume ID` shows it, and one started by the command can be resumed in the terminal. Inspection output is the one-shot command's, produced by the same code.
 - A question asked during work is pinned to the run the session shows (`Request.FollowUpDuring`): the runtime answers it as a contextual follow-up while that run is the conversation's live one and refuses it otherwise, never as the conversation's next turn.
 - The runtime selects coding tools. The terminal does not set an access mode.
 - Runs work in the session's process. Ctrl-C cancels the turn's context, which is the runtime's request to stop; nothing is signalled or killed.
 
 ## Behavior and acceptance
+
+- **Settings and skills.** `--model` and `--effort` choose session settings; `/model [NAME]` and `/effort [LEVEL]` inspect or change them ([0027](0027-configuration-and-model-selection.md)). `/skills` lists skills offline and `/skill NAME PROMPT` activates one for a turn ([0028](0028-skills.md)).
 
 - **Start.** `callosum` with no arguments on a terminal, or with `--interactive`, prints a one-line banner with the workspace and any limits, then a prompt. `callosum --help` needs no credentials, network or application data. `--resume ID` continues a saved conversation: its transcript is shown first, and an unknown ID exits nonzero without a prompt. The session takes no tool flag and sets no permissions of its own: `--read-only`, `--allow-write` and `--allow-native` are a usage error (exit 2, no session), and the banner, idle prompt and `/pwd` show no access mode or permission warning. `--max-requests N`, `--max-calls N` and `--timeout D` bound each ordinary turn as they bound a [one-shot run](0026-run-budgets-and-long-checks.md), are checked against the same bounds before the session starts (an invalid value is a usage error) and are shown in the banner. Contextual questions and `/steer` never take them. Every turn is an ordinary saved run, performed in the session's process.
 - **Multi-turn.** The first prompt starts a conversation; each later prompt is a follow-up to it. A second prompt whose answer depends on the first receives the earlier turn as context (observable in the provider's request).

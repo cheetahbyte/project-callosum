@@ -216,7 +216,7 @@ func runTools(ctx context.Context, cfg Config, s runInput, obs Observer, call to
 		if !r.beginRequest(ctx, s, reqID, d) {
 			return r.stopped(ctx), nil
 		}
-		msg, err := r.stream(ctx, p, soma.Request{Model: cfg.Model, System: s.system, Messages: messages, Tools: tools.specs})
+		msg, err := r.stream(ctx, p, soma.Request{Model: cfg.Model, System: s.system, Messages: messages, Tools: tools.specs, Thinking: cfg.Effort})
 		stored := r.closeRequest(ctx, s.rec, settledRequest(ctx, reqID, msg, err, tools))
 		if stored && completing(ctx, msg, err) {
 			switch r.finalReply(ctx, s, msg, r.res.Requests) {
