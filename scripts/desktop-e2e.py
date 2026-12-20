@@ -6,7 +6,8 @@ conversation there through the callosum command and a loopback Soma v2
 provider, then runs the gated EndToEndTests suite of apps/desktop, which
 inspects the conversation, reviews the exact checkout, sends a follow-up and
 starts a new conversation in the empty main checkout through AppModel without
-opening a window.
+opening a window. It then creates an assistant, assigns it in the worktree and
+triggers it there, with the same loopback provider.
 """
 
 import argparse
@@ -32,6 +33,10 @@ START_ANSWER = "Added started.txt."
 STARTED_NOTE = "written by a new conversation\n"
 FEATURE = "feature line one\nfeature line two\n"
 FOLLOWUP_NOTE = "written by the follow-up\n"
+ASSISTANT = "ada"
+OBJECTIVE = "Run the check and leave a note."
+TRIGGER_ANSWER = "Added trigger.txt."
+TRIGGER_NOTE = "written by the assistant\n"
 
 
 def require(condition, message):
@@ -96,11 +101,15 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write((json.dumps(line) + "\n").encode())
 
 
-def agent_turn(prompt, path, content, answer):
-    """A script: check the prompt and tools, write path, then answer."""
+def agent_turn(prompt, path, content, answer, contains=()):
+    """A script: check the prompt and tools, write path, then answer.
+
+    With contains, the prompt must start with prompt and hold each fragment."""
     def first(request):
         last = request["messages"][-1]
-        require(last["role"] == "user" and text(last) == prompt, f"unexpected prompt {text(last)!r}")
+        got = text(last)
+        require(last["role"] == "user" and (got.startswith(prompt) and all(c in got for c in contains)
+                                            if contains else got == prompt), f"unexpected prompt {got!r}")
         names = {t["name"] for t in request.get("tools") or []}
         require({"write", "shell"} <= names, f"not an agent run: {sorted(names)}")
         return write_call("w-" + path, path, content)
@@ -217,6 +226,25 @@ def main():
         require([c["id"] for c in worktree_view["conversations"]] == [conversation], "worktree conversations")
         view = json.loads(run([str(callosum), "read", "conversation", conversation], checkout, env).stdout)
         require([t["prompt"] for t in view["turns"]] == [PROMPT, FOLLOW_UP], "turns after follow-up")
+        # The assistants model creates, assigns and, after confirmation,
+        # triggers one responsibility in the worktree: two more requests.
+        assistant_spec = root / "prepared-assistant.json"
+        assistant_spec.write_text(json.dumps({
+            "callosum": str(callosum), "git": git, "project": str(project), "checkout": str(checkout),
+            "assistant": ASSISTANT, "objective": OBJECTIVE, "triggerAnswer": TRIGGER_ANSWER, "triggerPath": "trigger.txt",
+        }), encoding="utf-8")
+        soma.expect(agent_turn(f'You are the persistent assistant "{ASSISTANT}"', "trigger.txt", TRIGGER_NOTE, TRIGGER_ANSWER,
+                               contains=(OBJECTIVE,)))
+        before = soma.count
+        proc = subprocess.run(["swift", "test", "--filter", "AssistantEndToEndTests"], cwd=repo / "apps/desktop",
+                              env=env | {"CALLOSUM_DESKTOP_E2E_ASSISTANT": str(assistant_spec)}, stdin=subprocess.DEVNULL,
+                              capture_output=True, encoding="utf-8", errors="replace", timeout=900)
+        print("\n".join(l for l in proc.stdout.splitlines() if "AssistantEndToEnd" in l or "Test run" in l or "error" in l.lower()))
+        require(proc.returncode == 0, f"assistants swift test failed:\n{proc.stdout[-6000:]}\n{proc.stderr[-3000:]}")
+        require("createAssignAndTriggerOnlyInTheCheckoutItWasAssignedIn() passed" in proc.stdout, "assistants test did not run")
+        require(soma.issue is None and not soma.script and soma.count - before == 2, f"trigger sent {soma.count - before} requests: {soma.issue}")
+        require((checkout / "trigger.txt").read_text(encoding="utf-8") == TRIGGER_NOTE, "trigger.txt")
+        require(not (project / "trigger.txt").exists(), "the trigger changed the main checkout")
         print(f"PASS desktop end-to-end: conversation {conversation}, {soma.count} provider requests, "
               f"follow-up run {view['turns'][1]['run_id']} in {checkout.name}, "
               f"new conversation {started_id} in {project.name}")
