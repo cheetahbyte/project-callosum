@@ -36,6 +36,10 @@ type RequestStart struct {
 	// Notices lists the child run IDs whose results the request delivers,
 	// in order. Recording the request must mark exactly these delivered.
 	Notices []string
+	// Masked lists the tool results this request is the first to send
+	// masked, oldest first. Recording the request must record them, so that
+	// a later run of the conversation sets PriorResult.Masked for them.
+	Masked []MaskedResult
 }
 
 // RequestEnd is the settled state of one model request.
@@ -274,10 +278,14 @@ func appendUserText(msgs []soma.Message, text string) []soma.Message {
 	return append(msgs, soma.Message{Role: soma.RoleUser, Blocks: []soma.Block{block}})
 }
 
-// delivery is what one request delivers from the inbox.
+// delivery is what one request delivers from the inbox, and the tool
+// results it is the first to send masked.
 type delivery struct {
 	steering []string // steering IDs
 	notices  []Notice
+	masked   []MaskedResult
+	// contextBytes is the context the request sends; set with masked.
+	contextBytes int
 }
 
 func (d delivery) noticeIDs() []string {
@@ -444,6 +452,12 @@ const (
 	storeStopped        = "work history could not be saved; the run stopped before sending or running anything further"
 )
 
+// RunDurable masks older large tool results when the context exceeds
+// d.MaxContextBytes, before the first request and before each later one,
+// records them through RequestStart.Masked and reports them with
+// EventContext; from then on it offers context_recall, even in a text-only
+// run. Below the limit nothing is masked and the tool is not offered.
+//
 // RunDurable runs prompt after the turns in d.Prior under d.RunID,
 // recording each model request and tool operation through d.Recorder before
 // it is dispatched and after it settles. A recorder error stops the run with
@@ -455,11 +469,12 @@ const (
 // before any request is recorded or sent; a limit below 0 or above the
 // MaxContextBytes constant is an *InputError ("context").
 func RunDurable(ctx context.Context, cfg Config, prompt string, obs Observer, d Durable) (Result, error) {
-	msgs, size, err := conversationInput(ctx, cfg, d.RunID, d.Prior, d.Snapshot, prompt)
+	limit, err := contextLimit(d.MaxContextBytes)
 	if err != nil {
 		return Result{}, err
 	}
-	limit, err := contextLimit(d.MaxContextBytes)
+	win := newWindow(limit)
+	msgs, size, err := conversationInput(ctx, cfg, d.RunID, d.Prior, d.Snapshot, prompt, win)
 	if err != nil {
 		return Result{}, err
 	}
@@ -470,7 +485,10 @@ func RunDurable(ctx context.Context, cfg Config, prompt string, obs Observer, d 
 		return Result{}, errGuidanceWithoutTools
 	}
 	system := guidanceSystem(d.Guidance)
-	in := runInput{runID: d.RunID, msgs: msgs, system: system, size: size + len(system), limit: limit, rec: d.Recorder, inbox: d.Inbox}
+	// Under pressure, older results are masked before the context is
+	// checked; the first request records the masks.
+	size = win.relieve(msgs, size+len(system))
+	in := runInput{runID: d.RunID, msgs: msgs, system: system, size: size, limit: limit, rec: d.Recorder, inbox: d.Inbox, win: win}
 	if del := d.Delegation; del != nil && del.CanDelegate {
 		if d.Call == nil {
 			return Result{}, &InputError{Field: "tools", Message: "delegation requires an agent run with workspace tools"}
@@ -483,10 +501,15 @@ func RunDurable(ctx context.Context, cfg Config, prompt string, obs Observer, d 
 		}
 		in.del = del
 	}
-	if d.Call == nil {
+	if d.Call == nil && !win.active() {
 		return runText(ctx, cfg, in, obs)
 	}
 	tools := agentTools
+	if d.Call == nil {
+		// A text-only run under pressure offers only context_recall, which
+		// never reaches a handler.
+		tools = toolset{}
+	}
 	if in.del != nil {
 		tools = withDelegation(tools)
 	}
@@ -504,6 +527,7 @@ type runInput struct {
 	rec    Recorder    // nil for runs without work history
 	inbox  Inbox       // nil for runs without steering or children
 	del    *Delegation // set only when the run can delegate
+	win    *window     // set for durable runs: masks results under pressure
 }
 
 // overLimit ends a run whose context exceeds its limit before any request.
@@ -543,7 +567,7 @@ func (r *run) openRequest(ctx context.Context, rec Recorder, reqID string, n int
 	if rec == nil {
 		return true
 	}
-	start := RequestStart{RequestID: reqID, Number: n, Steering: d.steering, Notices: d.noticeIDs()}
+	start := RequestStart{RequestID: reqID, Number: n, Steering: d.steering, Notices: d.noticeIDs(), Masked: d.masked}
 	err := rec.BeginRequest(context.WithoutCancel(ctx), start)
 	switch {
 	case errors.Is(err, ErrLimit):
