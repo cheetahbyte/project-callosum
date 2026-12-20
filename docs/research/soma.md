@@ -1,0 +1,21 @@
+# Soma integration for Callosum
+
+M0 source review only. **A** = sibling Axon at `b2a3713e875221a15486abb641046e4283f5a91a`. **S** = cached `github.com/cheetahbyte/soma@v0.1.4-0.20261213083854-d96eef20e169` (revision `d96eef20e169`, pinned by A `go.mod`). Paths below are relative to those revisions.
+
+## Findings
+
+| Concern | Observed in source |
+| --- | --- |
+| Streaming | S `pkg/client/client.go` (`Stream`, `stream`), `pkg/wire/wire.go`, `pkg/server/stream.go`: `POST /v1/stream` returns flushed NDJSON: stream ID, ordered deltas or keepalives, then a final message with optional error. The client ignores keepalives for display; EOF before the final line, malformed frames and idle streams fail. Text, thinking, tool calls and notices are distinct. |
+| Auth and discovery | S `pkg/client/client.go` (`newClient`, `request`, `fetchAndCacheInfo`): bearer token and `Soma-Protocol: 2`; redirects disabled; `/v1/info` discovery writes a catalog. Soma manages upstream credentials. A `cmd/axon/login.go`, `cmd/axon/login_oauth.go`, `internal/config/discover.go`: token or browser/device login, `/v1/upstreams` plus per-upstream discovery, then save the selected connection. Catalog caching is separate from prompt caching. |
+| Cancellation | S `pkg/client/client.go` (`aborter`), `pkg/server/stream.go` (`abort`): caller cancellation stops subsequent delta callbacks and sends `/v1/abort` when the ID is known. The client waits up to five seconds for settlement so a partial message and usage can come back with `StopAborted` and the context error. A `internal/agent/agent.go` (`keepAborted`) keeps partial output marked aborted. |
+| Failures and retries | S `pkg/soma/provider.go`, `pkg/client/client.go` (`decodeError`, `wireError`), `pkg/client/retry.go`: typed provider errors retain kind/status/retry hint; client redacts its token. Only known pre-dispatch dial failures and explicit Soma drain rejections are retried for text inference, within the caller's budget and the client's retry window. A bare gateway error or broken stream is not proof of non-dispatch. A `internal/rpc/provider_wait.go` surfaces drain waits; A `internal/agent/agent.go` (`Stream`) adds its own retries for rate limits, server and network errors, including restarts after visible output. |
+| Usage and cache | S `pkg/soma/message.go` (`Usage`, `CacheHitPercent`): final usage is nullable; input excludes cached tokens. Hit share is cache reads divided by uncached input plus cache reads and writes; no input means unknown. S `pkg/server/stream.go`, `pkg/server/usage.go`, `docs/server.md` (Prices, Usage log): Soma records reported tokens even for some aborted or undelivered replies; zero cost can mean no prices, not free inference. Server timing uses the first non-notice delta, not necessarily first visible text. A `internal/agent/agent.go` records client elapsed time and reported usage on correlated traces. |
+
+## Lessons and offline tests to adapt
+
+Use the Soma client behind a Callosum-owned boundary, not Axon's Soma type aliases (A `internal/core/provider.go`) or an independent wire implementation. Keep the final outcome separate from displayed fragments, preserve unknown accounting, and don't copy Axon's outer retry policy. Keep discovery and credentials out of the run path when the target is already configured.
+
+- **Streaming and stop:** S `pkg/server/server_test.go` (`TestDeltasArriveBeforeFinalReply`, `TestAbortKeepsPartialText`, `TestEarlyStreamEndIsNetworkError`) uses a gated flush and a hanging scripted upstream. Use `pkg/somatest/model` for loopback gateway coverage or a minimal NDJSON fixture for malformed frames.
+- **Auth and recovery:** S `pkg/server/server_test.go` (`TestWrongTokenIsAuthError`, `TestVersionMismatch`, `TestRedirectDoesNotForwardToken`); S `pkg/client/retry_test.go` (`TestStreamResumesAfterDraining`, `TestStreamDoesNotReplayUnconfirmedRejections`). A `cmd/axon/login_test.go` (`TestLoginNoninteractive`) checks that an echoed fake token is not exposed.
+- **Accounting:** S `pkg/server/usage_test.go` (`TestUsageLogRecordsAbortedRequest`, `TestUsageLogSkipsReplyWithoutUsage`); A `internal/agent/trace_test.go` (`TestRunTracingAndSessionTelemetry`) demonstrates in-memory correlation checks. Adapt assertions; verify reuse rights before copying source.

@@ -13,4 +13,6 @@ These are development decisions, not a list of installed dependencies.
 
 Keep ordinary builds and deterministic tests independent of Docker, JavaScript tooling, generators and external databases. Combine focused unit tests with real SQLite, temporary directories, controlled model responses, interface contracts and crash recovery tests. Run real-model evaluations separately.
 
+M0 reference (Go 1.27.5, darwin/arm64, default `go build ./cmd/callosum`): 2,429,986 bytes. The median wall time for 30 warm `./callosum --help` launches was 2.72 ms, measured around Python `subprocess.run` with stdout discarded after one warm-up. This includes process launch overhead and does not measure cold startup or inference.
+
 Establish baselines before setting budgets: cold startup, idle CPU, memory, binary size, local tool overhead, long-history loading, request preparation and streaming overhead.

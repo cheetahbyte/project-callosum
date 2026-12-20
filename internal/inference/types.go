@@ -1,0 +1,208 @@
+// Package inference runs one ephemeral, headless model inference through a
+// Soma gateway and reports its progress and outcome in provider-neutral terms.
+//
+// Run is the only operation:
+//
+//	res, err := inference.Run(ctx, cfg, prompt, observer)
+//
+// err is non-nil only when the request was rejected before a run started
+// (empty prompt, incomplete or invalid configuration, no context deadline);
+// it is an *InputError whose message is safe to show. Otherwise the run
+// started and res.Outcome holds its single terminal outcome. Failure messages
+// are written by this package; raw provider errors, credentials and prompts
+// never appear in results, events or diagnostics.
+package inference
+
+import (
+	"fmt"
+	"time"
+)
+
+// Config selects the Soma target. The caller supplies every field; nothing is
+// read from the environment or disk.
+type Config struct {
+	// Endpoint is the Soma server base URL. HTTPS is required except for
+	// loopback hosts (localhost, 127.0.0.0/8, ::1).
+	Endpoint string
+	// Token is the Soma bearer token. It is sent only to Endpoint.
+	Token string
+	// Upstream names the upstream configured on the Soma server.
+	Upstream string
+	// Model is the upstream model ID.
+	Model string
+}
+
+// Observer receives progress in order. Calls are serialized and made from the
+// goroutine running Run or a Soma client goroutine; an observer must not block
+// for long. A nil Observer is allowed.
+type Observer func(Event)
+
+// EventKind identifies an Event.
+type EventKind string
+
+const (
+	// EventStarted is sent once, before any request, with Event.Run set.
+	EventStarted EventKind = "started"
+	// EventState reports a progress state change in Event.State.
+	EventState EventKind = "state"
+	// EventText carries one visible answer-text fragment in Event.Text.
+	// Fragments arrive in order; reasoning, tool and keepalive payloads are
+	// never sent as text.
+	EventText EventKind = "text"
+)
+
+// Event is one progress observation.
+type Event struct {
+	Kind  EventKind
+	Run   RunInfo // EventStarted
+	State State   // EventState
+	Text  string  // EventText
+}
+
+// State is the live progress of a started run.
+type State string
+
+const (
+	// StateRequesting: the request is being submitted to Soma.
+	StateRequesting State = "requesting"
+	// StateWaiting: Soma is restarting (draining); the request will be
+	// submitted once it is ready again.
+	StateWaiting State = "waiting"
+	// StateStreaming: Soma accepted the request and output is arriving.
+	StateStreaming State = "streaming"
+	// StateStopping: cancellation or the deadline was accepted; Soma was
+	// asked to abort and the run is settling (bounded).
+	StateStopping State = "stopping"
+)
+
+// Initiator records what started a run. M1 runs are always user-initiated.
+type Initiator string
+
+const InitiatorUser Initiator = "user"
+
+// RunInfo correlates a run and its single model request.
+type RunInfo struct {
+	RunID     string
+	RequestID string
+	Initiator Initiator
+	Upstream  string
+	Model     string
+}
+
+// Outcome is the single terminal outcome of a started run.
+type Outcome string
+
+const (
+	OutcomeCompleted  Outcome = "completed"
+	OutcomeIncomplete Outcome = "incomplete" // stopped at the output limit
+	OutcomeCancelled  Outcome = "cancelled"
+	OutcomeFailed     Outcome = "failed"
+)
+
+// UpstreamOutcome says what is known about upstream work for the request.
+type UpstreamOutcome string
+
+const (
+	// UpstreamNotDispatched: no request reached an upstream (cancelled
+	// before submission, or Soma itself rejected the request).
+	UpstreamNotDispatched UpstreamOutcome = "not_dispatched"
+	// UpstreamReported: Soma returned a final reply for the request.
+	UpstreamReported UpstreamOutcome = "reported"
+	// UpstreamUnknown: the request may have been dispatched, but no final
+	// reply arrived; upstream work and charges are unknown.
+	UpstreamUnknown UpstreamOutcome = "unknown"
+)
+
+// Result is the terminal report of a started run.
+type Result struct {
+	RunInfo
+	Outcome Outcome
+	// Text is all answer text known for the run: the streamed fragments,
+	// or the final reply's text when that extends them. It is partial
+	// unless Outcome is OutcomeCompleted.
+	Text string
+	// Unstreamed is the suffix of Text that was not delivered as EventText
+	// (for example a final reply sent without text deltas). Show it to
+	// avoid printing streamed text twice.
+	Unstreamed string
+	// Partial is true when some text exists but the outcome is not
+	// OutcomeCompleted.
+	Partial bool
+	// FinishReason is the provider-supplied finish reason, if any.
+	FinishReason string
+	Upstream     UpstreamOutcome
+	// Elapsed runs from the start of the request to the terminal outcome.
+	Elapsed time.Duration
+	// TimeToFirstText runs from the start of the request to the first
+	// visible text fragment; nil when no fragment arrived.
+	TimeToFirstText *time.Duration
+	// Usage is the provider-reported usage; nil when none was reported
+	// (unknown, not zero).
+	Usage *Usage
+	// Failure is set when Outcome is OutcomeFailed.
+	Failure *Failure
+}
+
+// Usage holds provider-reported token counts. An explicit zero is a reported
+// zero. Cost is not reported: Soma reports zero when it has no prices.
+type Usage struct {
+	Input      int // uncached input tokens
+	Output     int
+	CacheRead  int
+	CacheWrite int
+}
+
+// CacheHitPercent is the share of input read from the cache, using Soma's
+// denominator (uncached input + cache reads + cache writes), rounded down.
+// ok is false when no input was reported.
+func (u Usage) CacheHitPercent() (percent int, ok bool) {
+	total := u.Input + u.CacheRead + u.CacheWrite
+	if total <= 0 {
+		return 0, false
+	}
+	return u.CacheRead * 100 / total, true
+}
+
+// FailureCategory is a stable, safe failure code.
+type FailureCategory string
+
+const (
+	FailAuth            FailureCategory = "auth"             // credential rejected
+	FailNotFound        FailureCategory = "not_found"        // unknown upstream or model
+	FailRejected        FailureCategory = "rejected"         // request refused as invalid
+	FailProtocol        FailureCategory = "protocol"         // incompatible Soma protocol or not a Soma server
+	FailRateLimit       FailureCategory = "rate_limit"       // rate limited
+	FailQuota           FailureCategory = "quota"            // quota exhausted
+	FailContextOverflow FailureCategory = "context_overflow" // prompt exceeds the context window
+	FailUnavailable     FailureCategory = "unavailable"      // Soma, gateway or upstream unavailable
+	FailTransport       FailureCategory = "transport"        // connection failed, or a broken, malformed or stalled stream
+	FailTimeout         FailureCategory = "timeout"          // the context deadline passed
+	FailToolCall        FailureCategory = "tool_call"        // the model asked for a tool, which is unsupported
+	FailProvider        FailureCategory = "provider"         // any other provider failure
+)
+
+// Failure is a safe description of a failed run.
+type Failure struct {
+	Category FailureCategory
+	// Status is the HTTP status reported for the failure, or 0.
+	Status int
+	// Message is a short, safe, actionable summary written by this package.
+	Message string
+}
+
+func (f *Failure) Error() string {
+	if f.Status != 0 {
+		return fmt.Sprintf("%s (HTTP %d): %s", f.Category, f.Status, f.Message)
+	}
+	return fmt.Sprintf("%s: %s", f.Category, f.Message)
+}
+
+// InputError reports a request rejected before a run started. Field names
+// the offending input ("prompt", "endpoint", "token", "upstream", "model",
+// "deadline"); Message is safe to show.
+type InputError struct {
+	Field   string
+	Message string
+}
+
+func (e *InputError) Error() string { return e.Message }

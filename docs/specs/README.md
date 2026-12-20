@@ -1,0 +1,16 @@
+# Capability specifications
+
+## M1 proposals
+
+- First stream: [model inference](0001-model-inference.md), [observability](0003-observability.md) and [one-shot terminal](0005-terminal.md). Prove cancellation and safe failure alongside success.
+- Then: [agent execution](0002-agent-execution.md) and [local tools](0004-local-tools.md). Verify the selected Soma upstream handles a tool call and its paired result before relying on it.
+
+## Workflow
+
+1. Read the relevant [decisions](../adr/) and [research](../research/). Investigate missing evidence in the owning source, including failure tests and reversals. Cite the revision. Do not copy code without checking provenance.
+2. Write a numbered **Proposed** spec for the smallest end-to-end behavior. Describe the user outcome, constraints, visible progress, failure and cancellation behavior, non-goals and reproducible acceptance checks. Link evidence instead of repeating it.
+3. Ask only about consequential unresolved choices. Give a recommendation and a concrete example where the alternatives differ. Record the resolution before marking the spec **Accepted**. A draft is not approval.
+4. Split accepted work into independently verifiable slices. For a multi-agent change, record file ownership, dependencies and checks in `docs/plans/` before dispatch. Avoid parallel edits to the same contract.
+5. Implement a behavior with a failing test first, verify the integrated result, then update the spec with the proof. Keep paid model evaluations separate from local checks. Record meaningful divergences rather than silently changing the contract.
+
+Specs describe behavior, not package layouts. Their numbers identify documents, not build order. Keep the planning horizon to the [current milestone](../roadmap.md).

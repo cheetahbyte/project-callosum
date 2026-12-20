@@ -2,6 +2,28 @@
 
 One product, one repository, one roadmap. Callosum brings together the lessons of Axon, Cortex and Crumble. Development is private and focused on Leonhard’s own work. Licensing and wider distribution are undecided.
 
+## Getting started
+
+With Go 1.27 or newer, run these from the repository root:
+
+```sh
+go build ./cmd/callosum
+./callosum --help
+go test ./...
+```
+
+To stream a single response, set `SOMA_URL` to your Soma endpoint (HTTPS except on loopback), `SOMA_UPSTREAM` and `SOMA_MODEL` to your target, and provide your existing credential through the `SOMA_TOKEN` environment variable, not a command-line flag.
+
+```sh
+./callosum --ephemeral 'prompt'
+# The timeout defaults to 5m; set it explicitly with --timeout:
+./callosum --ephemeral --timeout 5m 'prompt'
+```
+
+Each invocation sends one prompt and streams one response: no tools or persisted Callosum history yet. Soma and the upstream provider may still retain data. The sections below describe the target architecture, not shipped features.
+
+[Roadmap](docs/roadmap.md) · [Specifications](docs/specs/README.md) · [Engineering guide](docs/engineering.md)
+
 ## Product commitments
 
 - **Observability is a core product principle.** For any run, a user should be able to tell what initiated it, what is happening or blocking progress, what changed, and what remains uncertain. This must work locally without an external monitoring service.
