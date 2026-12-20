@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cheetahbyte/project-callosum/internal/runtime"
 	"github.com/cheetahbyte/soma/pkg/soma"
 	"github.com/cheetahbyte/soma/pkg/wire"
 )
@@ -29,7 +30,7 @@ import (
 // by runChild, with the test seams set from its environment:
 //
 //   - CALLOSUM_TEST_BARRIER=name[#n]: SIGKILL the process the first (or
-//     nth) time it reaches the named barrier (see hit; "after-effect" is
+//     nth) time it reaches the named barrier (see runtime.Seams; "after-effect" is
 //     right after a real tool handler returns).
 //   - CALLOSUM_TEST_COUNT=path: append one line per real handler execution.
 //   - CALLOSUM_TEST_INTERRUPT=n: the nth handler execution runs, then
@@ -93,7 +94,7 @@ func installChildSeams() {
 	}
 	var mu sync.Mutex // runs of a delegation tree hit barriers concurrently
 	counts := map[string]int{}
-	barrier = func(at string) {
+	seams.Barrier = func(at string) {
 		mu.Lock()
 		counts[at]++
 		n := counts[at]
@@ -110,15 +111,15 @@ func installChildSeams() {
 		}
 	}
 	if wait, err := time.ParseDuration(os.Getenv("CALLOSUM_TEST_STORE_WAIT")); err == nil {
-		storeWait = wait
+		seams.StoreWait = wait
 	}
 	if n, err := strconv.Atoi(os.Getenv("CALLOSUM_TEST_TREE_REQUESTS")); err == nil {
-		treeRequests = n
+		seams.TreeRequests = n
 	}
 	countPath := os.Getenv("CALLOSUM_TEST_COUNT")
 	interrupt, _ := strconv.Atoi(os.Getenv("CALLOSUM_TEST_INTERRUPT"))
 	var executions atomic.Int64
-	wrapCall = func(next toolCall) toolCall {
+	seams.WrapCall = func(next runtime.ToolCall) runtime.ToolCall {
 		return func(ctx context.Context, name string, args json.RawMessage) (string, error) {
 			execution := executions.Add(1)
 			if countPath != "" {
@@ -126,7 +127,7 @@ func installChildSeams() {
 				appendLine(countPath, name)
 				mu.Unlock()
 			}
-			hit("before-effect")
+			seams.Barrier("before-effect")
 			res, err := next(ctx, name, args)
 			if fault == "lock-after-effect" {
 				mu.Lock()
@@ -135,7 +136,7 @@ func installChildSeams() {
 				}
 				mu.Unlock()
 			}
-			hit("after-effect")
+			seams.Barrier("after-effect")
 			if execution == int64(interrupt) {
 				if killErr := syscall.Kill(os.Getpid(), syscall.SIGINT); killErr != nil {
 					panic(killErr)

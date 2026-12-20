@@ -1,0 +1,129 @@
+package runtime
+
+import (
+	"sync"
+
+	"github.com/cheetahbyte/project-callosum/internal/inference"
+)
+
+// EventKind names what an Event reports.
+type EventKind string
+
+// Event kinds.
+const (
+	// EventProgress is progress of a run (Progress). ParentRunID is set
+	// for a delegated run, whose text is never emitted.
+	EventProgress EventKind = "progress"
+	// EventGuidance reports whether project guidance was loaded (Guidance).
+	EventGuidance EventKind = "guidance"
+	// EventRecovered reports a dead earlier run recorded as interrupted or
+	// stopped (Recovery). Nothing is ever resumed.
+	EventRecovered EventKind = "recovered"
+	// EventRecoveryFailed reports an earlier run that cannot be read
+	// (RunID, Reason).
+	EventRecoveryFailed EventKind = "recovery_failed"
+	// EventAccepted reports the admitted turn (Accepted). Nothing was sent
+	// before it.
+	EventAccepted EventKind = "accepted"
+	// EventUnknownEffect reports an operation of an earlier run in this
+	// conversation whose effect is unknown (Operation).
+	EventUnknownEffect EventKind = "unknown_effect"
+	// EventUnconfirmed reports an operation of this run whose settlement
+	// could not be saved (Operation). It may have taken effect.
+	EventUnconfirmed EventKind = "unconfirmed"
+	// EventChildAccepted reports an admitted delegated run (Child).
+	EventChildAccepted EventKind = "child_accepted"
+	// EventChildSettled reports a delegated run's terminal record (Child).
+	EventChildSettled EventKind = "child_settled"
+	// EventChildUnfinished reports a delegated run whose terminal record
+	// could not be saved (Child.Requests).
+	EventChildUnfinished EventKind = "child_unfinished"
+	// EventSubtreeStopped reports that the stop of the runs delegated
+	// below RunID was recorded (Stopped).
+	EventSubtreeStopped EventKind = "subtree_stopped"
+	// EventDraining reports that the root completed with Result while
+	// Outstanding descendants still work. The result is final.
+	EventDraining EventKind = "draining"
+	// EventDrained reports that those descendants settled; Interrupted
+	// with Stopped when a cancellation stopped them first.
+	EventDrained EventKind = "drained"
+)
+
+// Event is one typed notice of a Run. Only the fields its Kind names are
+// set. No event holds tool arguments, results, file contents or guidance.
+type Event struct {
+	Kind EventKind
+	// RunID is the run the event concerns: empty for an ephemeral run's
+	// progress and for guidance.
+	RunID string
+	// ParentRunID is set for events of a delegated run.
+	ParentRunID string
+
+	Progress  inference.Event
+	Guidance  *Guidance
+	Recovery  *Recovery
+	Reason    string
+	Accepted  *Accepted
+	Operation *Operation
+	Child     *Child
+
+	Result      *inference.Result
+	Outstanding int
+	Stopped     int
+	Interrupted bool
+}
+
+// Guidance describes the project guidance of a tool run without its text.
+type Guidance struct {
+	Path    string
+	Loaded  bool
+	Bytes   int64
+	SHA256  string
+	Skipped string // why it was not loaded
+}
+
+// Accepted describes an admitted turn.
+type Accepted struct {
+	ConversationID string
+	RunID          string
+	// HandoffOf and RecordBytes are set for a handoff.
+	HandoffOf   string
+	RecordBytes int
+	// SideOf and SideKind are set for a side run of a live run.
+	SideOf   string
+	SideKind string
+	// FollowUpOf is the conversation a message became a follow-up of,
+	// because its run SideOf is still working.
+	FollowUpOf string
+	// FollowsRunID is the earlier run this one continues.
+	FollowsRunID string
+}
+
+// Operation identifies a tool operation whose effect is unknown.
+type Operation struct {
+	RunID, OperationID, Tool string
+}
+
+// Child describes a delegated run in a delegation event.
+type Child struct {
+	Depth           int
+	Grant           string
+	AllowDelegation bool
+	Outcome         string
+	Requests        int
+	// ParentTerminal is true when the parent had already ended.
+	ParentTerminal bool
+}
+
+// serialized returns an emitter that calls observe one event at a time.
+func serialized(observe func(Event)) func(Event) {
+	if observe == nil {
+		return func(Event) {}
+	}
+	var mu sync.Mutex
+	return func(e Event) {
+		mu.Lock()
+		defer mu.Unlock()
+		observe(e)
+	}
+}

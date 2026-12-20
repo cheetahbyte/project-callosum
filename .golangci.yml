@@ -57,6 +57,12 @@ linters:
           deny:
             - pkg: database/sql
               desc: Storage belongs behind the runtime API.
+            - pkg: github.com/cheetahbyte/project-callosum/internal/history
+              desc: Read and change saved work through the runtime API.
+            - pkg: github.com/cheetahbyte/project-callosum/internal/localtools
+              desc: The runtime opens workspaces and dispatches tools.
+            - pkg: github.com/cheetahbyte/project-callosum/internal/delegation
+              desc: Delegation policy belongs to the runtime.
     errcheck:
       check-type-assertions: true
     exhaustive:
