@@ -37,6 +37,7 @@ type Conversation struct {
 	CreatedAt int64
 	UpdatedAt int64
 	Activity  int64
+	HandoffOf sql.NullString
 }
 
 type Delegation struct {

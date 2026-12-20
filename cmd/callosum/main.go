@@ -21,9 +21,11 @@ import (
 
 const usage = `Usage: callosum [WORK FLAGS] [--] "prompt"
        callosum [WORK FLAGS] resume ID "follow-up"
+       callosum [WORK FLAGS] handoff ID "prompt"
        callosum [--request-id ID] [--timeout 5m] ask RUN_ID "question"
        callosum [--request-id ID] steer RUN_ID "message"
        callosum resume [ID]
+       callosum [--max-context-bytes N] resume --context ID
        callosum history RUN_ID
        callosum history --path PATH
        callosum --ephemeral [TOOL FLAG] [--timeout 5m] [--] "prompt"
@@ -49,7 +51,22 @@ work history still never holds them. Without it, resume sends a summary of
 earlier tool calls. --request-id names the request so that resending it
 starts nothing new (default: random). --max-context-bytes caps the context
 resume rebuilds, from 1 to 262144 bytes (default 262144); a larger one is
-refused before anything is sent. Use --ephemeral for unsaved runs.
+refused before anything is sent, and nothing is ever cut or summarized to
+fit. Use --ephemeral for unsaved runs.
+resume --context ID shows, without contacting the model, how many bytes a
+continuation would send for the earlier turns, the headroom left for a
+prompt, and per turn its outcome, bytes, whether it is sent retained or as
+a summary, and its calls of unknown effect.
+handoff ID "prompt" starts a new conversation instead, whose first request
+is a handoff record of conversation ID, then the prompt. The record quotes
+every earlier prompt and delivered steering message, the safe tool record
+of each turn (tool, state, changed path or exit code, unknown effects) and
+the latest answer; it never holds other answers, tool arguments, tool
+results or file contents, even of runs that retained them. It is checked
+against --max-context-bytes and refused, never cut, if it does not fit.
+Conversation ID is not changed and can still be continued. A handoff is
+refused while that conversation is working or its delegated runs have not
+settled. The new run has only the tool flag given to handoff.
 
 A durable prompt first reports earlier runs that were interrupted or
 stopped. Recovery never runs, retries or resumes anything: an operation
@@ -82,7 +99,7 @@ func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
 // command is a parsed command line.
 type command struct {
-	sub       string   // "resume", "history", "ask", "steer" or empty for a prompt
+	sub       string   // "resume", "history", "ask", "steer", "handoff" or empty for a prompt
 	args      []string // positional arguments, including sub
 	ephemeral bool
 	timeout   time.Duration
@@ -109,21 +126,18 @@ func parse(args []string) (c command, help, ok bool) {
 	c = command{args: flags.Args(), ephemeral: *ephemeral, timeout: *timeout, work: durable{
 		access: grantedAccess(*readOnly, *allowWrite, *native), retain: *retain, requestID: *requestID, maxContext: *maxContext,
 	}}
-	switch flags.Arg(0) {
-	case "resume", "history", "ask", "steer":
-		if !*ephemeral && args[0] != "--" {
-			c.sub = flags.Arg(0)
-		}
-	}
-	// Work flags apply to a new durable run only: a prompt, or resume with
-	// a follow-up. Listing, inspection and history take none of them, and
-	// an earlier grant is never restored. A side question takes only a
-	// request ID: it never has tools or earlier context. Steering takes
-	// only a request ID: it runs nothing.
-	work := !*ephemeral && (c.sub == "" || c.sub == "resume" && flags.NArg() == 3)
+	c.sub = subcommand(flags.Arg(0), *ephemeral, args[0] == "--")
+	// Work flags apply to a new durable run only: a prompt, resume with a
+	// follow-up, or a handoff. Listing, inspection and history take none of
+	// them, and an earlier grant is never restored. The context view takes
+	// only the limit it reports against. A side question takes only a
+	// request ID: it never has tools or earlier context. Steering takes only
+	// a request ID: it runs nothing.
+	contextView := c.sub == "resume" && flags.NArg() == 3 && flags.Arg(1) == "--context"
+	work := !*ephemeral && (c.sub == "" || c.sub == "resume" && flags.NArg() == 3 && !contextView || c.sub == "handoff")
 	set := map[string]bool{}
 	flags.Visit(func(f *flag.Flag) { set[f.Name] = true })
-	durableOnly := set["retain-context"] || set["max-context-bytes"] || set["request-id"] && c.sub != "ask" && c.sub != "steer"
+	durableOnly := set["retain-context"] || set["max-context-bytes"] && !contextView || set["request-id"] && c.sub != "ask" && c.sub != "steer"
 	conflict := (*readOnly && *allowWrite) || (*native && (*readOnly || *allowWrite))
 	misused := (c.work.access != inference.AccessNone && c.sub != "" && !work) || (durableOnly && !work) || misusedFlag(c.sub, set)
 	badValue := *timeout <= 0 || *maxContext < 1 || *maxContext > inference.MaxContextBytes || set["request-id"] && !validRequestID(*requestID)
@@ -134,6 +148,25 @@ func parse(args []string) (c command, help, ok bool) {
 		c.work.requestID = rand.Text()
 	}
 	return c, false, true
+}
+
+// subcommand returns the subcommand a first argument names, or "" for a
+// prompt: after "--", and with --ephemeral except for handoff, which is
+// named so that run can refuse it plainly.
+func subcommand(name string, ephemeral, prompt bool) string {
+	switch {
+	case prompt:
+		return ""
+	case name == "handoff":
+		return name
+	case ephemeral:
+		return ""
+	}
+	switch name {
+	case "resume", "history", "ask", "steer":
+		return name
+	}
+	return ""
 }
 
 // misusedFlag reports a flag that sub does not take beyond the work flags:
@@ -152,6 +185,8 @@ func run(args []string, out, errOut io.Writer) int {
 		return 2
 	case c.sub == "history":
 		return showWork(c.args[1:], out, errOut)
+	case c.sub == "resume" && len(c.args) == 3 && c.args[1] == "--context":
+		return contextView(c.args[2], c.work.maxContext, out, errOut)
 	case c.sub == "resume" && len(c.args) < 3:
 		var id string
 		if len(c.args) == 2 {
@@ -164,6 +199,11 @@ func run(args []string, out, errOut io.Writer) int {
 		c.work.sideOf, c.work.sideKind = c.args[1], history.SideQuestion
 	case c.sub == "steer":
 		return steer(c.args[1], c.args[2], c.work.requestID, errOut)
+	case c.sub == "handoff" && c.ephemeral:
+		_, _ = fmt.Fprintln(errOut, "callosum: a handoff starts a saved conversation from saved history, and --ephemeral saves nothing: drop --ephemeral; nothing was sent")
+		return 1
+	case c.sub == "handoff":
+		c.work.handoffOf = c.args[1]
 	}
 	access := c.work.access
 	prompt := c.args[len(c.args)-1]
@@ -363,7 +403,9 @@ func validArguments(args []string, sub string) bool {
 	var ok bool
 	switch sub {
 	case "resume":
-		ok = len(args) <= 3
+		ok = len(args) <= 3 && (len(args) < 2 || args[1] != "--context" || len(args) == 3)
+	case "handoff":
+		ok = len(args) == 3
 	case "history":
 		ok = len(args) == 2 && args[1] != "--path" || len(args) == 3 && args[1] == "--path"
 	case "ask", "steer":

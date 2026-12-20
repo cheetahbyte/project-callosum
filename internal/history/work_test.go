@@ -112,9 +112,7 @@ func TestVersionOneStoreMigratesAndOldRunsHaveNoWorkHistory(t *testing.T) {
 	must(t, err)
 	conv := strings.Repeat("c", idLen)
 	runA, runB := "abcd"+strings.Repeat("0", idLen-4), "abcd"+strings.Repeat("1", idLen-4)
-	must(t, old.q.InsertConversation(ctx, sqldb.InsertConversationParams{
-		ID: conv, Workspace: "/ws", Endpoint: bind("/ws").Endpoint, Upstream: "openai", Model: "m1", CreatedAt: 1, UpdatedAt: 1, Activity: 1,
-	}))
+	execAll(t, old.db, stmt{"INSERT INTO conversations VALUES (?, '/ws', ?, 'openai', 'm1', 1, 1, 1)", []any{conv, bind("/ws").Endpoint}})
 	for i, run := range []string{runA, runB} {
 		must(t, old.q.InsertRun(ctx, sqldb.InsertRunParams{ID: run, ConversationID: conv, Seq: int64(i + 1), StartedAt: 1}))
 		must(t, old.q.InsertMessage(ctx, sqldb.InsertMessageParams{ConversationID: conv, Seq: int64(i + 1), RunID: run, Role: "user", Content: "old", CreatedAt: 1}))
@@ -485,7 +483,48 @@ func tableNames(t *testing.T, db *sql.DB) []string {
 // dumpTable renders every column of every row of table as text.
 func dumpTable(t *testing.T, db *sql.DB, table string) string {
 	t.Helper()
-	rows, err := db.QueryContext(t.Context(), `SELECT * FROM "`+table+`"`) //nolint:gosec // G202: the name comes from sqlite_schema of the test database.
+	return dumpQuery(t, db, `SELECT * FROM "`+table+`"`)
+}
+
+// columnDump captures the columns tables have now and returns a func that
+// renders exactly those columns, so that a migration that adds columns can
+// be checked to keep every existing value.
+func columnDump(t *testing.T, dir string, tables ...string) func() string {
+	t.Helper()
+	db := rawDB(t, dir)
+	queries := make([]string, len(tables))
+	for i, table := range tables {
+		queries[i] = "SELECT " + strings.Join(columnsOf(t, db, table), ", ") + ` FROM "` + table + `"`
+	}
+	return func() string {
+		db := rawDB(t, dir)
+		var b strings.Builder
+		for i, table := range tables {
+			fmt.Fprintf(&b, "%s:\n%s", table, dumpQuery(t, db, queries[i]))
+		}
+		return b.String()
+	}
+}
+
+// columnsOf returns the quoted column names of table in order.
+func columnsOf(t *testing.T, db *sql.DB, table string) []string {
+	t.Helper()
+	rows, err := db.QueryContext(t.Context(), "SELECT name FROM pragma_table_info(?) ORDER BY cid", table)
+	must(t, err)
+	defer func() { must(t, rows.Close()) }()
+	var cols []string
+	for rows.Next() {
+		var name string
+		must(t, rows.Scan(&name))
+		cols = append(cols, `"`+name+`"`)
+	}
+	must(t, rows.Err())
+	return cols
+}
+
+func dumpQuery(t *testing.T, db *sql.DB, query string) string {
+	t.Helper()
+	rows, err := db.QueryContext(t.Context(), query)
 	must(t, err)
 	defer func() { must(t, rows.Close()) }()
 	cols, err := rows.Columns()

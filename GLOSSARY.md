@@ -88,6 +88,10 @@ _Avoid_: Conversation history, memory
 A summary and selected evidence that an **Execution** can carry forward in place of earlier material in its **Model context**.
 _Avoid_: Workspace snapshot, deletion
 
+**Handoff record**:
+A deterministic, payload-free record of a **Conversation**, built by the runtime from its **Conversation history**, that starts a new **Conversation** in its place: every earlier user prompt and delivered **Steering** verbatim, each turn's safe tool record and the latest answer.
+_Avoid_: Summary, checkpoint, compaction
+
 **Work history**:
 The record linking instructions and **Executions** to model requests, tool operations, **Workspace** changes and results.
 _Avoid_: Conversation history, model context

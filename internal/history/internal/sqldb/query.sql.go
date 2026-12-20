@@ -151,7 +151,7 @@ func (q *Queries) ChildLinks(ctx context.Context, parentRunID string) ([]ChildLi
 
 const clientRequest = `-- name: ClientRequest :many
 SELECT r.id, r.conversation_id, r.seq, r.outcome, c.workspace, u.content AS prompt, rec.disposition, w.side_of_run_id,
-       w.side_kind, so.conversation_id AS side_of_conversation
+       w.side_kind, so.conversation_id AS side_of_conversation, c.handoff_of
 FROM work_runs w
 JOIN runs r ON r.id = w.run_id
 JOIN conversations c ON c.id = r.conversation_id
@@ -172,6 +172,7 @@ type ClientRequestRow struct {
 	SideOfRunID        sql.NullString
 	SideKind           sql.NullString
 	SideOfConversation sql.NullString
+	HandoffOf          sql.NullString
 }
 
 func (q *Queries) ClientRequest(ctx context.Context, clientRequestID sql.NullString) ([]ClientRequestRow, error) {
@@ -194,6 +195,7 @@ func (q *Queries) ClientRequest(ctx context.Context, clientRequestID sql.NullStr
 			&i.SideOfRunID,
 			&i.SideKind,
 			&i.SideOfConversation,
+			&i.HandoffOf,
 		); err != nil {
 			return nil, err
 		}
@@ -583,7 +585,7 @@ func (q *Queries) FinishRun(ctx context.Context, arg FinishRunParams) (int64, er
 }
 
 const getConversation = `-- name: GetConversation :one
-SELECT id, workspace, endpoint, upstream, model, created_at, updated_at, activity FROM conversations WHERE id = ?
+SELECT id, workspace, endpoint, upstream, model, created_at, updated_at, activity, handoff_of FROM conversations WHERE id = ?
 `
 
 func (q *Queries) GetConversation(ctx context.Context, id string) (Conversation, error) {
@@ -598,6 +600,7 @@ func (q *Queries) GetConversation(ctx context.Context, id string) (Conversation,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Activity,
+		&i.HandoffOf,
 	)
 	return i, err
 }
@@ -702,7 +705,7 @@ func (q *Queries) GetRecovery(ctx context.Context, runID string) ([]Recovery, er
 
 const getRunRecord = `-- name: GetRunRecord :one
 SELECT r.id, r.conversation_id, r.started_at, r.finished_at, r.outcome,
-       c.workspace, c.endpoint, c.upstream, c.model,
+       c.workspace, c.endpoint, c.upstream, c.model, c.handoff_of,
        w.agent_id, w.instance_id, w.computer, w.initiator, w.instruction_seq, w.provider, w.state,
        w.format, w.retain_context, w.client_request_id, w.follows_run_id, w.cancel_accepted_at, w.side_of_run_id, w.side_kind
 FROM runs r
@@ -721,6 +724,7 @@ type GetRunRecordRow struct {
 	Endpoint         string
 	Upstream         string
 	Model            string
+	HandoffOf        sql.NullString
 	AgentID          string
 	InstanceID       string
 	Computer         string
@@ -750,6 +754,7 @@ func (q *Queries) GetRunRecord(ctx context.Context, id string) (GetRunRecordRow,
 		&i.Endpoint,
 		&i.Upstream,
 		&i.Model,
+		&i.HandoffOf,
 		&i.AgentID,
 		&i.InstanceID,
 		&i.Computer,
@@ -904,8 +909,8 @@ func (q *Queries) InsertContextResult(ctx context.Context, arg InsertContextResu
 }
 
 const insertConversation = `-- name: InsertConversation :exec
-INSERT INTO conversations (id, workspace, endpoint, upstream, model, created_at, updated_at, activity)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO conversations (id, workspace, endpoint, upstream, model, created_at, updated_at, activity, handoff_of)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertConversationParams struct {
@@ -917,6 +922,7 @@ type InsertConversationParams struct {
 	CreatedAt int64
 	UpdatedAt int64
 	Activity  int64
+	HandoffOf sql.NullString
 }
 
 func (q *Queries) InsertConversation(ctx context.Context, arg InsertConversationParams) error {
@@ -929,6 +935,7 @@ func (q *Queries) InsertConversation(ctx context.Context, arg InsertConversation
 		arg.CreatedAt,
 		arg.UpdatedAt,
 		arg.Activity,
+		arg.HandoffOf,
 	)
 	return err
 }

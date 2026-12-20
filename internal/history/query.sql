@@ -20,8 +20,8 @@ ORDER BY c.activity DESC;
 SELECT CAST(coalesce(max(activity), 0) + 1 AS INTEGER) FROM conversations;
 
 -- name: InsertConversation :exec
-INSERT INTO conversations (id, workspace, endpoint, upstream, model, created_at, updated_at, activity)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO conversations (id, workspace, endpoint, upstream, model, created_at, updated_at, activity, handoff_of)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: TouchConversation :exec
 UPDATE conversations SET updated_at = ?, activity = ? WHERE id = ?;
@@ -59,7 +59,7 @@ SELECT id FROM runs WHERE conversation_id = ? ORDER BY seq DESC LIMIT 1;
 
 -- name: ClientRequest :many
 SELECT r.id, r.conversation_id, r.seq, r.outcome, c.workspace, u.content AS prompt, rec.disposition, w.side_of_run_id,
-       w.side_kind, so.conversation_id AS side_of_conversation
+       w.side_kind, so.conversation_id AS side_of_conversation, c.handoff_of
 FROM work_runs w
 JOIN runs r ON r.id = w.run_id
 JOIN conversations c ON c.id = r.conversation_id
@@ -127,7 +127,7 @@ SELECT id FROM runs WHERE id >= sqlc.arg(low) AND id < sqlc.arg(high) ORDER BY i
 
 -- name: GetRunRecord :one
 SELECT r.id, r.conversation_id, r.started_at, r.finished_at, r.outcome,
-       c.workspace, c.endpoint, c.upstream, c.model,
+       c.workspace, c.endpoint, c.upstream, c.model, c.handoff_of,
        w.agent_id, w.instance_id, w.computer, w.initiator, w.instruction_seq, w.provider, w.state,
        w.format, w.retain_context, w.client_request_id, w.follows_run_id, w.cancel_accepted_at, w.side_of_run_id, w.side_kind
 FROM runs r

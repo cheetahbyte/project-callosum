@@ -155,7 +155,7 @@ type Durable struct {
 	// Recorder is required.
 	Recorder Recorder
 	// Snapshot, when set, is sent before prompt in the same user message:
-	// the context of a contextual follow-up.
+	// the context of a contextual follow-up, or a handoff record.
 	Snapshot string
 	// Inbox, when set, supplies the user's steering of this run and the
 	// results of its delegated children.

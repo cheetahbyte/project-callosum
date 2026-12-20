@@ -31,8 +31,9 @@ type Turn struct {
 	Retained bool
 	// Replies are the committed replies in request order.
 	Replies []PriorReply
-	// Snapshot is the context a follow-up was answered from, sent before
-	// Prompt in the same message; empty for other turns.
+	// Snapshot is the context a follow-up was answered from, or a
+	// handoff record, sent before Prompt in the same message; empty for
+	// other turns.
 	Snapshot string
 	// Steering is the steering the execution delivered, in order.
 	Steering []PriorSteering
@@ -144,6 +145,32 @@ func CheckSnapshotContext(limit int, prior []Turn, snapshot, prompt string) erro
 	return nil
 }
 
+// TurnSize is what one earlier turn adds to a continuation's context.
+type TurnSize struct {
+	Bytes int // counted as the context limit counts them
+	// Retained is true when the turn is sent with its exact replies, calls
+	// and results; otherwise it is sent as its answer and a labeled summary.
+	Retained bool
+}
+
+// MeasureContext returns what each earlier turn in prior adds to the
+// context a continuation sends, in order, without contacting Soma. The sum
+// plus the new prompt's length is the size CheckContext compares with the
+// limit. Malformed history fails like CheckContext.
+func MeasureContext(prior []Turn) ([]TurnSize, error) {
+	out := make([]TurnSize, len(prior))
+	var msgs []soma.Message
+	for i, t := range prior {
+		start := len(msgs)
+		var err error
+		if msgs, err = appendTurn(msgs, t); err != nil {
+			return nil, err
+		}
+		out[i] = TurnSize{Bytes: messageBytes(msgs[start:]), Retained: retainedTurn(t)}
+	}
+	return out, nil
+}
+
 func contextLimit(limit int) (int, error) {
 	if limit < 0 || limit > MaxContextBytes {
 		return 0, &InputError{Field: "context", Message: "the context limit must be from 1 to 262144 bytes"}
@@ -194,35 +221,54 @@ func historyError(msg string) error { return &InputError{Field: "history", Messa
 func buildContext(prior []Turn, snapshot, prompt string) ([]soma.Message, int, error) {
 	var msgs []soma.Message
 	for _, t := range prior {
-		if !turnOutcomes[t.Outcome] {
-			return nil, 0, historyError("an earlier turn has an unknown outcome")
-		}
-		if strings.TrimSpace(t.Prompt) == "" || (t.Outcome == string(OutcomeCompleted) && strings.TrimSpace(t.Answer) == "") {
-			return nil, 0, historyError("a completed earlier turn has no prompt or answer")
-		}
-		msgs = append(msgs, promptMessage(t.Snapshot, t.Prompt))
 		var err error
-		if t.Retained && len(t.Replies) > 0 {
-			msgs, err = appendRetained(msgs, t.Replies, t.Steering)
-		} else {
-			msgs = appendSteering(msgs, steersBefore(t.Steering, func(int) bool { return true }))
-			msgs, err = appendSummary(msgs, t)
-		}
-		if err != nil {
+		if msgs, err = appendTurn(msgs, t); err != nil {
 			return nil, 0, err
-		}
-		if t.Outcome != string(OutcomeCompleted) {
-			msgs = appendNote(msgs, endingNote(t.Outcome))
 		}
 	}
 	msgs = append(msgs, promptMessage(snapshot, prompt))
+	return msgs, messageBytes(msgs), nil
+}
+
+// appendTurn appends the messages of earlier turn t. They only ever change
+// messages from the turn's own prompt on.
+func appendTurn(msgs []soma.Message, t Turn) ([]soma.Message, error) {
+	if !turnOutcomes[t.Outcome] {
+		return nil, historyError("an earlier turn has an unknown outcome")
+	}
+	if strings.TrimSpace(t.Prompt) == "" || (t.Outcome == string(OutcomeCompleted) && strings.TrimSpace(t.Answer) == "") {
+		return nil, historyError("a completed earlier turn has no prompt or answer")
+	}
+	msgs = append(msgs, promptMessage(t.Snapshot, t.Prompt))
+	var err error
+	if retainedTurn(t) {
+		msgs, err = appendRetained(msgs, t.Replies, t.Steering)
+	} else {
+		msgs = appendSteering(msgs, steersBefore(t.Steering, func(int) bool { return true }))
+		msgs, err = appendSummary(msgs, t)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if t.Outcome != string(OutcomeCompleted) {
+		msgs = appendNote(msgs, endingNote(t.Outcome))
+	}
+	return msgs, nil
+}
+
+// retainedTurn reports whether t is sent with its exact exchanges.
+func retainedTurn(t Turn) bool { return t.Retained && len(t.Replies) > 0 }
+
+// messageBytes is the size the context limit counts: the bytes of every
+// text and argument sent.
+func messageBytes(msgs []soma.Message) int {
 	size := 0
 	for _, m := range msgs {
 		for _, b := range m.Blocks {
 			size += len(b.Text) + len(b.Args)
 		}
 	}
-	return msgs, size, nil
+	return size
 }
 
 // sentCalls returns the calls of rp that are sent: none for an aborted

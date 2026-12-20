@@ -33,11 +33,27 @@ Replace `"$id"` with the conversation ID, or set `id` to that value. To send a f
 
 Continuing starts a new run with every earlier turn as context. Non-completed turns carry a Callosum ending note. A fresh tool flag can grant access for the new run only, for example `./callosum --read-only resume "$id" 'follow-up prompt'`. Earlier grants are never restored. Listing and inspection reject tool flags.
 
-Durable work flags apply to a new prompt or a follow-up:
+Durable work flags apply to a new prompt, a follow-up or a handoff (below):
 
 - `--retain-context` saves the run's replies, tool arguments and results in the transcript so a later continuation can send them again. Without it, earlier calls are represented by a safe summary. Operational history never stores those payloads.
 - `--request-id ID` deduplicates a resend of the same target and prompt. The CLI reports the original run without sending anything; it exits 0 if that run completed, 1 otherwise. A different target or prompt with the same ID is rejected. The default ID is random.
-- `--max-context-bytes N` caps rebuilt context, including the new prompt (1–262144 bytes, default 262144). Oversize input is refused before a run is accepted or a request is sent.
+- `--max-context-bytes N` caps rebuilt context, including the new prompt (1–262144 bytes, default 262144). Oversize input is refused before a run is accepted or a request is sent. Nothing is ever cut, compacted or summarized to fit.
+
+To see how close a conversation is to that cap, without contacting Soma or providing credentials:
+
+```sh
+./callosum resume --context "$id"
+```
+
+It prints `context_bytes=` (what a continuation sends for the earlier turns), `limit=` (`--max-context-bytes` if given) and `headroom=` (the largest prompt that still fits), then one line per turn with its outcome, bytes, `mode=retained` or `mode=summary`, and its number of calls with an unknown effect. It shows no prompt, answer or payload text.
+
+When a conversation no longer fits, or you want to start afresh from where it ended, hand it off to a new conversation:
+
+```sh
+./callosum handoff "$id" 'next prompt'
+```
+
+The new conversation's first request is a handoff record of `"$id"`, then the prompt. The record quotes every earlier prompt and delivered steering message, lists each turn's safe tool record (tool, state, changed path or exit code, and the unknown-effect warning) and quotes the latest answer. It omits other answers, tool arguments, tool results and file contents, even for runs saved with `--retain-context`, and says so. It is stored with the new run, so continuing the new conversation sends the same record again. Callosum checks the record and prompt against `--max-context-bytes` and refuses, with the size of each part, rather than cut anything. The earlier conversation is left as it was and can still be continued. A handoff is refused while that conversation is working or runs it delegated have not settled. It takes the durable work flags, and the new run has only the tool flag given on that command line. stderr shows `handoff_of=`, and `history RUN_ID` shows `handoff_of=` for the new conversation's runs.
 
 Prompts and answers are stored locally as plaintext in a SQLite database until explicitly removed, under the absolute directory `CALLOSUM_HOME` (default `~/.callosum`). Avoid saving sensitive prompts or replies. Use `--ephemeral` to skip local history; it rejects the three flags above. Soma and the upstream provider may still retain data.
 
