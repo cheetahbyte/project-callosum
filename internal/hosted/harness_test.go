@@ -51,6 +51,12 @@ type harness struct {
 
 func newHarness(t *testing.T, opts Options) *harness {
 	t.Helper()
+	host := listenHost(t, opts)
+	return serveHarness(t, host, unixClient(host.opts.SocketPath))
+}
+
+func listenHost(t *testing.T, opts Options) *Host {
+	t.Helper()
 	if opts.SocketPath == "" {
 		opts.SocketPath = filepath.Join(shortDir(t), "h.sock")
 	}
@@ -58,8 +64,13 @@ func newHarness(t *testing.T, opts Options) *harness {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return host
+}
+
+func serveHarness(t *testing.T, host *Host, client *http.Client) *harness {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	h := &harness{t: t, path: opts.SocketPath, client: unixClient(opts.SocketPath), stop: cancel, served: make(chan error, 1)}
+	h := &harness{t: t, path: host.opts.SocketPath, client: client, stop: cancel, served: make(chan error, 1)}
 	go func() { h.served <- host.Serve(ctx) }()
 	t.Cleanup(func() {
 		if err := h.shutdown(); err != nil {
@@ -68,6 +79,56 @@ func newHarness(t *testing.T, opts Options) *harness {
 		h.client.CloseIdleConnections()
 	})
 	return h
+}
+
+// newPipeHarness uses net.Pipe instead of socket I/O so that HTTP writes
+// and their deadlines both participate in a synctest bubble.
+func newPipeHarness(t *testing.T, opts Options) (*harness, *pipeListener) {
+	t.Helper()
+	host := listenHost(t, opts)
+	ln := &pipeListener{Listener: host.ln, incoming: make(chan net.Conn), closed: make(chan struct{})}
+	host.ln = ln
+	return serveHarness(t, host, &http.Client{Transport: &http.Transport{DialContext: ln.dial}}), ln
+}
+
+type pipeListener struct {
+	net.Listener // owns the reserved socket, but never accepts from it
+	incoming     chan net.Conn
+	closed       chan struct{}
+	closeOnce    sync.Once
+}
+
+func (l *pipeListener) Accept() (net.Conn, error) {
+	select {
+	case c := <-l.incoming:
+		return c, nil
+	case <-l.closed:
+		return nil, net.ErrClosed
+	}
+}
+
+func (l *pipeListener) Close() (err error) {
+	l.closeOnce.Do(func() {
+		close(l.closed)
+		err = l.Listener.Close()
+	})
+	return err
+}
+
+func (l *pipeListener) dial(ctx context.Context, _, _ string) (net.Conn, error) {
+	server, client := net.Pipe()
+	var err error
+	select {
+	case l.incoming <- server:
+		return client, nil
+	case <-l.closed:
+		err = net.ErrClosed
+	case <-ctx.Done():
+		err = ctx.Err()
+	}
+	_ = server.Close()
+	_ = client.Close()
+	return nil, err
 }
 
 func unixClient(path string) *http.Client {
