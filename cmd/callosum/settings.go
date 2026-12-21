@@ -15,8 +15,7 @@ import (
 
 // This file is the command's whole part in settings and skills: flags,
 // the two listings and the wording of events and refusals. The runtime
-// resolves settings, keeps a conversation on its model and activates
-// skills; nothing here decides any of that.
+// owns target resolution and activates skills.
 
 // maxShownDescription is the most characters of a skill description a
 // listing shows.
@@ -24,8 +23,8 @@ const maxShownDescription = 200
 
 // choice is what a command line itself chooses of settings and skills.
 type choice struct {
-	model, effort string
-	skills        []string
+	upstream, model, effort string
+	skills                  []string
 }
 
 // skillFlags collects repeated --skill flags.
@@ -38,20 +37,20 @@ func (s *skillFlags) Set(name string) error {
 	return nil
 }
 
-// misusedChoice rejects --model and --effort where no model request is
+// misusedChoice rejects target and effort flags where no model request is
 // sent, a blank one anywhere, and --skill where no agent run starts: agent
 // is a prompt, a continuation or a handoff, saved or ephemeral.
 func misusedChoice(c command, set map[string]bool, agent bool) bool {
-	target := set["model"] || set["effort"]
+	target := set["upstream"] || set["model"] || set["effort"]
 	switch {
-	case set["model"] && strings.TrimSpace(c.model) == "", set["effort"] && strings.TrimSpace(c.effort) == "":
+	case set["upstream"] && strings.TrimSpace(c.upstream) == "", set["model"] && strings.TrimSpace(c.model) == "", set["effort"] && strings.TrimSpace(c.effort) == "":
 		return true
 	case set["skill"] && !agent:
 		return true
 	case c.sub == "config":
-		// The view takes only the two settings a command line can choose.
+		// The view takes only the settings a command line can choose.
 		others := len(set)
-		for _, name := range []string{"model", "effort"} {
+		for _, name := range []string{"upstream", "model", "effort"} {
 			if set[name] {
 				others--
 			}
@@ -59,13 +58,16 @@ func misusedChoice(c command, set map[string]bool, agent bool) bool {
 		return others > 0
 	case c.sub == "skills":
 		return len(set) > 0
+	case c.sub == "ask":
+		return set["upstream"]
+	default:
+		return target && !agent
 	}
-	return target && !agent && c.sub != "ask"
 }
 
 // request is c's choice as the request's part of the model configuration.
 func (c choice) request(budget inference.Budget) inference.Config {
-	return inference.Config{Model: c.model, Effort: c.effort, Budget: budget}
+	return inference.Config{Upstream: c.upstream, Model: c.model, Effort: c.effort, Budget: budget}
 }
 
 // environment supplies the Soma settings of this process's environment to
@@ -192,8 +194,7 @@ func choiceRefusal(r *runtime.RefusalError) string {
 	switch r.Reason {
 	case runtime.RefusedModel:
 		if r.Conversation != "" {
-			return fmt.Sprintf("cannot continue conversation %s: %s; to start a new conversation on another model from its handoff record: "+
-				"callosum --model MODEL handoff %s \"prompt\"", r.Conversation, r.Detail, r.Conversation)
+			return fmt.Sprintf("cannot continue conversation %s: %s", r.Conversation, r.Detail)
 		}
 		return fmt.Sprintf("cannot ask during run %s: %s", r.RunID, r.Detail)
 	case runtime.RefusedEffort:
@@ -207,10 +208,33 @@ func choiceRefusal(r *runtime.RefusalError) string {
 
 // Settings implements terminal.Configurable: the settings in effect in
 // workspace for a session that chose c.
-func (p *inProcess) Settings(_ context.Context, workspace string, c terminal.Choice, out io.Writer) error {
-	s, err := p.runtime(workspace).Settings(inference.Config{Model: c.Model, Effort: c.Effort})
+func (p *inProcess) Settings(ctx context.Context, workspace, conversation string, c terminal.Choice, out io.Writer) error {
+	rt := p.runtime(workspace)
+	s, err := rt.Settings(inference.Config{Upstream: c.Upstream, Model: c.Model, Effort: c.Effort})
 	if err != nil {
 		return errors.New(errText(err))
+	}
+	if conversation != "" && (c.Upstream == "" || c.Model == "") {
+		// Use the latest run rather than the environment or project
+		// defaults, which may have changed since that turn.
+		inspect, cancel := context.WithTimeout(ctx, inspectTimeout)
+		defer cancel()
+		turns, err := rt.Turns(inspect, conversation)
+		if err != nil {
+			return errors.New(errText(err))
+		}
+		if len(turns) > 0 {
+			run, err := rt.RunRecord(inspect, turns[len(turns)-1].RunID)
+			if err != nil {
+				return errors.New(errText(err))
+			}
+			if c.Upstream == "" {
+				s.Upstream = runtime.Setting{Value: run.Upstream, Source: "conversation"}
+			}
+			if c.Model == "" {
+				s.Model = runtime.Setting{Value: run.Model, Source: "conversation"}
+			}
+		}
 	}
 	if _, err := io.WriteString(out, settingsText(s)); err != nil {
 		return errWrite

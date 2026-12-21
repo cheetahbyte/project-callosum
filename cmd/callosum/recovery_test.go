@@ -616,9 +616,7 @@ func TestContinuationRefusals(t *testing.T) {
 			"over the context limit of 50 bytes; start a new conversation, or raise --max-context-bytes (at most 262144); " +
 				"see what each turn takes with: callosum resume --context " + conv + "; or carry its prompts, tool record and latest answer " +
 				"into a new conversation with: callosum handoff " + conv + ` "prompt"; nothing was sent`},
-		{"other model", env, []string{"--model", "other-model", "resume", conv, "next"},
-			`bound to model "test-model" and the requested model is "other-model"; to start a new conversation on another model from its handoff record: callosum --model MODEL handoff ` + conv},
-		{"other upstream", append(slices.Clone(env), "SOMA_UPSTREAM=other-upstream"), []string{"resume", conv, "next"}, "different endpoint, upstream or model"},
+		{"other endpoint", append(slices.Clone(env), "SOMA_URL="+p.srv.URL+"/other"), []string{"resume", conv, "next"}, "different endpoint"},
 		{"unknown conversation", env, []string{"resume", "abcdef12", "next"}, "no conversation with that ID"},
 	} {
 		_, refused, status := runChild(t, dir, tc.env, tc.args...)

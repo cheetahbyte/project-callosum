@@ -67,11 +67,11 @@ func TestConfigShowsSourcesWithoutTheToken(t *testing.T) {
 	f := newSettingsFixture(t)
 	f.put("model = \"user-model\"\neffort = \"low\"\n", f.data, "config.toml")
 	f.put("effort = \"medium\"\n", f.dir, ".callosum", "config.toml")
-	out, diag, code := f.run("--model", "flag-model", "config")
+	out, diag, code := f.run("--upstream", "selected", "--model", "flag-model", "config")
 	if code != 0 || diag != "" {
 		t.Fatalf("status %d: %s", code, diag)
 	}
-	wantParts(t, out, `endpoint="`+f.p.srv.URL+`" source=env`, `upstream="fixture" source=env`, `model="flag-model" source=request`,
+	wantParts(t, out, `endpoint="`+f.p.srv.URL+`" source=env`, `upstream="selected" source=request`, `model="flag-model" source=request`,
 		"effort=medium source=project", "token=set source=env", "status=loaded")
 	if strings.Contains(out, "fixture-token-value") {
 		t.Errorf("the listing shows the token:\n%s", out)
@@ -128,6 +128,76 @@ func TestModelAndEffortFlagsReachTheProvider(t *testing.T) {
 	}
 }
 
+func TestSessionModelShowsSavedTargetInsteadOfDefaults(t *testing.T) {
+	f := newSettingsFixture(t)
+	f.env = append(f.env, "SOMA_MODEL=test-model")
+	_, diag, code := f.run("original")
+	if code != 0 {
+		t.Fatalf("initial prompt: status %d: %s", code, diag)
+	}
+	conv := field(t, diag, "conversation=")
+	env := append(slices.Clone(f.env), "SOMA_UPSTREAM=unrelated", "SOMA_MODEL=other-model")
+	out, diag, code := runPiped(t, f.dir, env, "/model\n", "--interactive", "--resume", conv[:8])
+	if code != 0 || f.p.lastUpstream() != "fixture" || len(f.p.requests()) != 1 {
+		t.Fatalf("status %d, output %q, diagnostics %q, requests %d", code, out, diag, len(f.p.requests()))
+	}
+	wantParts(t, out, `upstream="fixture" source=conversation`, `model="test-model" source=conversation`)
+	if strings.Contains(out, "unrelated") || strings.Contains(out, "other-model") {
+		t.Errorf("showed defaults instead of the saved target: %s", out)
+	}
+}
+
+func TestUpstreamFlagReachesProvider(t *testing.T) {
+	f := newSettingsFixture(t)
+	for _, interactive := range []bool{false, true} {
+		var out, diag string
+		var code int
+		args := []string{"--upstream", "selected", "--model", "other-model"}
+		if interactive {
+			out, diag, code = runPiped(t, f.dir, f.env, "/model other-model\nprompt\n", "--interactive", "--upstream", "selected")
+		} else {
+			out, diag, code = f.run(append(args, "prompt")...)
+		}
+		if code != 0 || strings.TrimSpace(out) != "ok" {
+			t.Fatalf("interactive=%v: status %d, output %q: %s", interactive, code, out, diag)
+		}
+		if upstream, model := f.p.lastUpstream(), f.last().Model; upstream != "selected" || model != "other-model" {
+			t.Errorf("interactive=%v: sent %q/%q", interactive, upstream, model)
+		}
+	}
+}
+
+// A resume can name another target without replacing the conversation or
+// rewriting the first run's attribution. Later defaults do not redirect it.
+func TestResumeWithNewTargetKeepsConversation(t *testing.T) {
+	f := newSettingsFixture(t)
+	f.env = append(f.env, "SOMA_MODEL=test-model")
+	_, diag, code := f.run("original")
+	if code != 0 {
+		t.Fatalf("initial prompt: status %d: %s", code, diag)
+	}
+	conv, first := field(t, diag, "conversation="), field(t, diag, "run=")
+
+	_, diag, code = f.run("--upstream", "selected", "--model", "other-model", "resume", conv, "switched")
+	if code != 0 || field(t, diag, "conversation=") != conv || strings.Contains(diag, "handoff_of=") {
+		t.Fatalf("switch: status %d: %s", code, diag)
+	}
+	second := field(t, diag, "run=")
+	if req := f.last(); f.p.lastUpstream() != "selected" || req.Model != "other-model" || len(req.Messages) != 3 || req.Messages[0].Text() != "original" || req.Messages[1].Text() != "ok" || req.Messages[2].Text() != "switched" {
+		t.Errorf("switched request did not carry the original exchange and next prompt: upstream %q, request %+v", f.p.lastUpstream(), req)
+	}
+	_, diag, code = f.run("resume", conv, "continue")
+	if code != 0 || f.last().Model != "other-model" || f.p.lastUpstream() != "selected" {
+		t.Errorf("resume without selection: status %d: %s", code, diag)
+	}
+	for run, target := range map[string]string{first: `upstream="fixture" model="test-model"`, second: `upstream="selected" model="other-model"`} {
+		out, diag, code := f.run("history", run)
+		if code != 0 || !strings.Contains(out, target) {
+			t.Errorf("history %s: status %d, stdout %q, diagnostics %q", run, code, out, diag)
+		}
+	}
+}
+
 func TestSkillsListingAndSkillFlag(t *testing.T) {
 	f := newSettingsFixture(t)
 	f.env = append(f.env, "SOMA_MODEL=test-model")
@@ -177,6 +247,7 @@ func TestSettingsFlagsAreRefusedWhereTheyDoNotApply(t *testing.T) {
 		{"--skill", "tidy", "skills"}, {"--skill", "tidy", "history", "x"}, {"--skill", "tidy", "ask", "run", "why"}, {"--skill", "tidy", "config"},
 		{"--model", "m", "skills"}, {"--model", "m", "resume"}, {"--effort", "low", "steer", "run", "x"}, {"--model", "", "prompt"}, {"--effort", " ", "prompt"},
 		{"--timeout", "1m", "config"}, {"config", "extra"}, {"skills", "extra"},
+		{"--upstream", "u", "resume"}, {"--upstream", " ", "prompt"},
 	} {
 		if _, diag, code := f.run(args...); code != 2 || !strings.Contains(diag, "Usage:") {
 			t.Errorf("%q: status %d: %s", args, code, diag)
@@ -195,7 +266,7 @@ func TestSessionSettingsAndSkillCommands(t *testing.T) {
 	tr.home = t.TempDir()
 	f := &settingsFixture{t: t}
 	f.skill(dir, "tidy", "TIDY-RULE")
-	lines := []string{"one", "/model other-model", "two", "/effort high", "/skill tidy three", "four", "/skill missing five", "/effort extreme", "/skills", "/model"}
+	lines := []string{"one", "/model selected/other-model", "two", "/effort high", "/skill tidy three", "four", "/skill missing five", "/effort extreme", "/skills", "/model"}
 	var out, diag strings.Builder
 	s := &terminal.Session{Transport: tr, In: strings.NewReader(strings.Join(lines, "\n") + "\n"), Out: &out, Err: &diag, Workspace: dir}
 	if err := s.Run(t.Context()); err != nil {
@@ -209,24 +280,26 @@ func TestSessionSettingsAndSkillCommands(t *testing.T) {
 			skill = "tidy"
 		}
 		text := r.Messages[len(r.Messages)-1].Text()
-		got = append(got, strings.Join([]string{text[max(0, len(text)-5):], r.Model, r.Thinking, skill}, "|"))
+		got = append(got, strings.Join([]string{text, r.Model, r.Thinking, skill}, "|"))
 	}
-	handoff := p.reqs[1].Messages
 	p.mu.Unlock()
-	want := []string{"one|test-model||", "oktwo|other-model||", "three|other-model|high|tidy", "four|other-model|high|"}
+	want := []string{"one|test-model||", "two|other-model||", "three|other-model|high|tidy", "four|other-model|high|"}
 	if !slices.Equal(got, want) {
 		t.Errorf("requests %q, want %q", got, want)
 	}
-	if len(handoff) != 1 || !strings.Contains(handoff[0].Text(), "handoff record") || !strings.Contains(handoff[0].Text(), "user: one") {
-		t.Errorf("the handoff did not carry the record: %+v", handoff)
+	if p.count() >= 2 && !slices.Equal(p.texts(1), []string{"one", "ok", "two"}) {
+		t.Errorf("the switch did not preserve the conversation's exchange: %q", p.texts(1))
+	}
+	if n := conversations(t, tr, dir); n != 1 {
+		t.Errorf("session saved %d conversations, want one", n)
 	}
 	d := diag.String()
-	for _, part := range []string{`model switched from "test-model"`, "missing", "the settings were not changed", "conversation "} {
+	for _, part := range []string{`model "selected"/"other-model"`, "missing", "the settings were not changed", "next turn in conversation "} {
 		if !strings.Contains(d, part) {
 			t.Errorf("diagnostics lack %q:\n%s", part, d)
 		}
 	}
-	for _, part := range []string{"skill=tidy source=project", `model="other-model" source=request`, "effort=high source=request", "token=set"} {
+	for _, part := range []string{"skill=tidy source=project", `upstream="selected" source=conversation`, `model="other-model" source=conversation`, "effort=high source=request", "token=set"} {
 		if !strings.Contains(out.String(), part) {
 			t.Errorf("stdout lacks %q:\n%s", part, out.String())
 		}

@@ -30,6 +30,7 @@ func start(args []string, in, out, errOut *os.File) int {
 	timeout := flags.Duration("timeout", 0, "")
 	maxRequests := flags.Int("max-requests", 0, "")
 	maxCalls := flags.Int("max-calls", 0, "")
+	upstream := flags.String("upstream", "", "")
 	model := flags.String("model", "", "")
 	effort := flags.String("effort", "", "")
 	// Any other flag, or a positional argument, leaves the command line to
@@ -48,9 +49,9 @@ func start(args []string, in, out, errOut *os.File) int {
 	badLimit := set["timeout"] && *timeout <= 0 ||
 		set["max-requests"] && (*maxRequests < 1 || *maxRequests > runtime.MaxRequests) ||
 		set["max-calls"] && (*maxCalls < 1 || *maxCalls > runtime.MaxCalls)
-	chosen := terminal.Choice{Model: *model, Effort: *effort}
+	chosen := terminal.Choice{Upstream: *upstream, Model: *model, Effort: *effort}
 	blank := set["resume"] && strings.TrimSpace(*resume) == "" || set["model"] && strings.TrimSpace(*model) == "" || set["effort"] && strings.TrimSpace(*effort) == "" ||
-		set["mcp-server"] && strings.TrimSpace(*mcpFile) == ""
+		set["upstream"] && strings.TrimSpace(*upstream) == "" || set["mcp-server"] && strings.TrimSpace(*mcpFile) == ""
 	if badLimit || blank {
 		_, _ = fmt.Fprintln(errOut, usage)
 		return 2

@@ -8,56 +8,39 @@ import (
 
 // This file holds the session's settings and skill commands: /model,
 // /effort, /skills and /skill. They only collect a choice and show what
-// the transport reports; the runtime behind it resolves settings, keeps a
-// conversation on its model and activates skills.
+// the transport reports; the runtime behind it resolves settings and activates skills.
 
 const settingsHelp = `
-/model                show the settings in effect and where each comes from
-/model NAME           use model NAME: a new conversation starts on it; a
-                      current one is handed off to a new conversation on it
+/model                show the target and settings for the next turn
+/model [UPSTREAM/]NAME select the next turn's model without leaving the conversation
 /effort [LEVEL]       show the settings, or set the reasoning effort of later
                       turns: default, off, minimal, low, medium, high, xhigh
 /skills               list the skills of this workspace and of your home
 /skill NAME PROMPT    send PROMPT with skill NAME, for that turn only`
 
-// Choice is the model and reasoning effort a session chose itself. An
-// empty field leaves the configured one.
+// Choice selects the next turn's target and the session's reasoning effort.
+// An empty field leaves the runtime to resolve it.
 type Choice struct {
-	Model, Effort string
+	Upstream, Model, Effort string
 }
 
 // Configurable is a Transport that can show settings and skills. Neither
 // method contacts a model.
 type Configurable interface {
 	// Settings writes the settings in effect in workspace for a session
-	// that chose c to out. It fails for a choice or settings file that is
-	// refused.
-	Settings(ctx context.Context, workspace string, c Choice, out io.Writer) error
+	// that chose c to out. A nonempty conversation supplies the saved
+	// upstream and model for any unselected fields.
+	Settings(ctx context.Context, workspace, conversation string, c Choice, out io.Writer) error
 	// Skills writes the skills of workspace to out and remarks to diag.
 	Skills(ctx context.Context, workspace string, out, diag io.Writer) error
 }
 
-// chosen is what the settings commands arranged for the next turn.
-type chosen struct {
-	handoffOf string // the conversation /model hands off with the next prompt
-	skill     string // the skill of the next turn
-}
-
-// choose applies the session's choice to an ordinary turn. The effort
-// applies to every turn. The model applies to a new conversation only: a
-// saved conversation keeps its model, unless /model asked to hand it off.
-// The skill is consumed: the turn after sends none.
+// choose sends explicit choices only; the runtime resolves saved targets.
 func (s *Session) choose(turn Turn) Turn {
-	if s.chosen.handoffOf != s.conversation {
-		s.chosen.handoffOf = "" // the session left that conversation
-	}
 	turn.Effort = s.Choice.Effort
-	turn.Skill, s.chosen.skill = s.chosen.skill, ""
-	switch {
-	case s.chosen.handoffOf != "":
-		turn.HandoffOf, turn.Conversation, turn.Model = s.chosen.handoffOf, "", s.Choice.Model
-	case turn.Conversation == "" && turn.HandoffOf == "":
-		turn.Model = s.Choice.Model
+	turn.Skill, s.skill = s.skill, ""
+	if turn.HandoffOf == "" {
+		turn.Upstream, turn.Model = s.Choice.Upstream, s.Choice.Model
 	}
 	return turn
 }
@@ -97,12 +80,9 @@ func (s *Session) showSettings(ctx context.Context, text string) {
 	if !ok {
 		return
 	}
-	if err := c.Settings(ctx, s.scope.Dir(), s.Choice, s.screen.writer(s.Out)); err != nil {
+	if err := c.Settings(ctx, s.scope.Dir(), s.conversation, s.Choice, s.screen.writer(s.Out)); err != nil {
 		s.screen.line("callosum: "+err.Error(), false)
 		return
-	}
-	if s.conversation != "" && s.chosen.handoffOf != s.conversation {
-		s.screen.line("conversation "+s.conversation+" keeps the model it started with; /model NAME hands it off to another", true)
 	}
 }
 
@@ -116,7 +96,7 @@ func (s *Session) accepts(ctx context.Context, choice Choice, text string) bool 
 		s.unsent(text, strings.Fields(text)[0]+" waits until nothing is in flight: interrupt the run first (Ctrl-C)")
 		return false
 	}
-	if err := c.Settings(ctx, s.scope.Dir(), choice, io.Discard); err != nil {
+	if err := c.Settings(ctx, s.scope.Dir(), "", choice, io.Discard); err != nil {
 		s.screen.line("callosum: "+err.Error(), false)
 		s.unsent(text, "the settings were not changed")
 		return false
@@ -124,20 +104,31 @@ func (s *Session) accepts(ctx context.Context, choice Choice, text string) bool 
 	return true
 }
 
-func (s *Session) setModel(ctx context.Context, model, text string) {
+func (s *Session) setModel(ctx context.Context, target, text string) {
 	choice := s.Choice
+	upstream, model, qualified := strings.Cut(target, "/")
+	if qualified && (upstream == "" || model == "") {
+		s.unsent(text, "/model needs a model name and, before the slash, an upstream")
+		return
+	}
+	if qualified {
+		choice.Upstream = upstream
+	} else {
+		model = target
+	}
 	choice.Model = model
 	if !s.accepts(ctx, choice, text) {
 		return
 	}
 	s.Choice = choice
-	if s.conversation == "" {
-		s.screen.line("model "+model+" · the next prompt starts a conversation on it", false)
-		return
+	message := "model " + target + " · for the next turn"
+	if s.conversation != "" {
+		message += " in conversation " + s.conversation
+		if qualified {
+			message += "; the new upstream may receive earlier context"
+		}
 	}
-	s.chosen.handoffOf = s.conversation
-	s.screen.line("model "+model+" · the next prompt starts a new conversation on it from a handoff record of "+s.conversation+
-		", which keeps its own model (/resume "+s.conversation+" returns to it)", false)
+	s.screen.line(message, false)
 }
 
 func (s *Session) setEffort(ctx context.Context, effort, text string) {
@@ -175,10 +166,10 @@ func (s *Session) sendWithSkill(ctx context.Context, args []string, text string)
 		s.unsent(text, "/skill starts an ordinary turn and waits until nothing is in flight: interrupt the run first (Ctrl-C)")
 	case !s.usable(text):
 	case s.Editor:
-		s.chosen.skill = args[0]
+		s.skill = args[0]
 		s.edit.work = s.start(ctx, prompt)
 	default:
-		s.chosen.skill = args[0]
+		s.skill = args[0]
 		s.send(ctx, prompt)
 	}
 }

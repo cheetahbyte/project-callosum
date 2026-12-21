@@ -113,8 +113,8 @@ func TestTransportTurnsShareConversation(t *testing.T) {
 	if _, err := time.ParseDuration(res2.Elapsed); err != nil || res2.Tokens == "" {
 		t.Errorf("result not reported: %+v", res2)
 	}
-	if n := first.notices(); len(n) != 0 {
-		t.Errorf("an ordinary turn left notices %q", n)
+	if n := first.notices(); !slices.Equal(n, []string{`model "fixture"/"test-model" · effort default`}) {
+		t.Errorf("ordinary turn did not report its actual target: %q", n)
 	}
 }
 
@@ -324,8 +324,8 @@ func TestTransportQuestionAndSteeringDuringWork(t *testing.T) {
 		t.Fatalf("prompt to a working conversation: %+v, %v, text %q, notices %q", f, err, stray.text(), stray.notices())
 	}
 	p.next(2)
-	if n := side.notices(); len(n) != 0 {
-		t.Errorf("the pinned question left notices %q", n)
+	if n := side.notices(); !slices.Equal(n, []string{`model "fixture"/"test-model" · effort default`}) {
+		t.Errorf("pinned question did not report its actual target: %q", n)
 	}
 
 	var receipt strings.Builder

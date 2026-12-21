@@ -43,14 +43,14 @@ func (f *settingsTransport) Steer(context.Context, string, string, string, io.Wr
 	return nil
 }
 
-func (f *settingsTransport) Settings(_ context.Context, _ string, c Choice, out io.Writer) error {
+func (f *settingsTransport) Settings(_ context.Context, _, _ string, c Choice, out io.Writer) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.asked = append(f.asked, c)
 	if f.refuse != "" && (c.Model == f.refuse || c.Effort == f.refuse) {
 		return errors.New("refused choice")
 	}
-	_, err := fmt.Fprintf(out, "model=%q effort=%q\n", c.Model, c.Effort)
+	_, err := fmt.Fprintf(out, "model=%q effort=%q upstream=%q\n", c.Model, c.Effort, c.Upstream)
 	return err
 }
 
@@ -73,18 +73,18 @@ func script(t *testing.T, tr Transport, choice Choice, lines ...string) (out, di
 	return o.String(), d.String()
 }
 
-// A model applies to a new conversation. A conversation in progress keeps
-// its model: /model NAME hands it off with the next prompt, once.
-func TestModelCommandStartsOrHandsOffAConversation(t *testing.T) {
+// A model choice applies to the next ordinary turn without starting a handoff.
+func TestModelCommandContinuesInPlace(t *testing.T) {
 	tr := &settingsTransport{}
 	out, diag := script(t, tr, Choice{Model: "flag-model"},
-		"first", "second", "/model other", "third", "fourth", "/model", "/model last", "/new", "fifth")
+		"first", "second", "/model selected/other", "/model", "third", "fourth", "/model last", "fifth", "/new", "sixth")
 	want := []Turn{
 		{Prompt: "first", Model: "flag-model"},
 		{Prompt: "second", Conversation: "c1"},
-		{Prompt: "third", HandoffOf: "c1", Model: "other"},
-		{Prompt: "fourth", Conversation: "c2"},
-		{Prompt: "fifth", Model: "last"}, // /new left the conversation: nothing is handed off
+		{Prompt: "third", Conversation: "c1", Upstream: "selected", Model: "other"},
+		{Prompt: "fourth", Conversation: "c1"},
+		{Prompt: "fifth", Conversation: "c1", Model: "last"},
+		{Prompt: "sixth"},
 	}
 	for i := range tr.turns {
 		tr.turns[i].Workspace = ""
@@ -95,24 +95,33 @@ func TestModelCommandStartsOrHandsOffAConversation(t *testing.T) {
 	if !strings.Contains(out, `model="other" effort=""`) {
 		t.Errorf("/model did not show the settings: %q", out)
 	}
-	for _, part := range []string{"from a handoff record of c1", "conversation c2 keeps the model it started with"} {
+	for _, part := range []string{"model selected/other", "next turn in conversation c1", "new upstream may receive earlier context"} {
 		if !strings.Contains(diag, part) {
 			t.Errorf("diagnostics lack %q:\n%s", part, diag)
 		}
 	}
 }
 
-// A plain handoff keeps the source model, while a pending /model choice
-// switches it. Both carry the session's reasoning effort.
-func TestExplicitHandoffHonorsPendingModelChoice(t *testing.T) {
+// A target selected for one conversation cannot redirect a different saved one.
+func TestPendingModelDoesNotFollowResumeToAnotherConversation(t *testing.T) {
+	tr := &settingsTransport{}
+	script(t, tr, Choice{}, "/resume first", "/model selected/other", "/resume second", "continue")
+	if len(tr.turns) != 1 || tr.turns[0].Conversation != "second" || tr.turns[0].Model != "" || tr.turns[0].Upstream != "" {
+		t.Errorf("resume redirected a different conversation: %+v", tr.turns)
+	}
+}
+
+// An explicit handoff still starts a separate conversation on the source
+// target rather than applying a pending target to the handoff.
+func TestExplicitHandoffKeepsSourceTarget(t *testing.T) {
 	tr := &settingsTransport{}
 	script(t, tr, Choice{Model: "session-model", Effort: "high"},
-		"/resume saved", "/handoff plain", "/model other", "/handoff switch", "follow up")
+		"/resume saved", "/handoff plain", "follow up")
 	var got []string
 	for _, turn := range tr.turns {
 		got = append(got, strings.Join([]string{turn.Prompt, turn.Conversation, turn.HandoffOf, turn.Model, turn.Effort}, "|"))
 	}
-	want := []string{"plain||saved||high", "switch||c1|other|high", "follow up|c2|||high"}
+	want := []string{"plain||saved||high", "follow up|c1|||high"}
 	if !slices.Equal(got, want) {
 		t.Errorf("turns %q, want %q", got, want)
 	}

@@ -17,7 +17,7 @@ import (
 )
 
 const usage = `Usage: callosum [--interactive] [LIMIT FLAGS] [--timeout 30m] [--resume ID]
-                [--model M] [--effort E] [--mcp-server FILE]
+                [--upstream U] [--model M] [--effort E] [--mcp-server FILE]
        callosum [WORK FLAGS] [--] "prompt"
        callosum [WORK FLAGS] resume ID "follow-up"
        callosum [WORK FLAGS] handoff ID "prompt"
@@ -29,12 +29,12 @@ const usage = `Usage: callosum [--interactive] [LIMIT FLAGS] [--timeout 30m] [--
        callosum history --path PATH
        callosum read conversations | conversation ID | run RUN_ID | changes PATH | timeline
                      | assistants | assistant NAME | inbox | decision RUN_ID | readiness
-       callosum [--model M] [--effort E] config
+       callosum [--upstream U] [--model M] [--effort E] config
        callosum skills
        callosum assistant SUBCOMMAND ... (see callosum assistant --help)
        callosum project SUBCOMMAND ... (see callosum project --help)
        callosum --ephemeral [LIMIT FLAGS] [--timeout 30m]
-                          [--model M] [--effort E] [--skill NAME]... [--mcp-server FILE] [--] "prompt"
+                          [--upstream U] [--model M] [--effort E] [--skill NAME]... [--mcp-server FILE] [--] "prompt"
        callosum host serve [--socket PATH]
        callosum host start [--socket PATH] [--request-id ID] [--timeout 30m] [--detach]
                            [--upstream U] [--model M] [--effort E] "prompt"
@@ -47,7 +47,7 @@ const usage = `Usage: callosum [--interactive] [LIMIT FLAGS] [--timeout 30m] [--
 
 Work flags: [LIMIT FLAGS] [--retain-context] [--request-id ID]
             [--max-context-bytes N] [--timeout 30m]
-            [--model M] [--effort E] [--skill NAME]... [--mcp-server FILE]
+            [--upstream U] [--model M] [--effort E] [--skill NAME]... [--mcp-server FILE]
 Limit flags: [--max-requests N] [--max-calls N]
 
 A prompt, resume ID "follow-up", handoff and an --ephemeral prompt each
@@ -80,10 +80,10 @@ Without a prompt, on a terminal or with --interactive, callosum starts an
 interactive session in this workspace: each line is a prompt, the first
 starts a conversation and later ones continue it. It takes only limit
 flags and --timeout, which bound each ordinary turn as they bound a
-prompt; --model and --effort, which /model and /effort change; --resume
-ID, which shows a saved conversation and continues it; --mcp-server FILE
-for ordinary turns; and --interactive, which also reads prompts one per
-line from a pipe.
+prompt; --upstream, --model and --effort, which /model [UPSTREAM/]NAME
+and /effort change; --resume ID, which shows a saved conversation and
+continues it; --mcp-server FILE for ordinary turns; and --interactive,
+which also reads prompts one per line from a pipe.
 Ordinary turns include file editing and native shell execution. Every
 turn is a saved run, performed in this process. While work is active,
 Enter asks a separate contextual question without tools or limit flags;
@@ -167,18 +167,20 @@ grandchild never can. Its result arrives in the parent automatically;
 there is nothing to wait for or poll. If the parent finishes first, the
 process stays until the children end or the original --timeout;
 interrupting stops them.
-Settings resolve, highest first, from the command line (--model, --effort),
-the environment (SOMA_URL, SOMA_UPSTREAM, SOMA_MODEL, CALLOSUM_EFFORT), the
-project file .callosum/config.toml in this directory (model and effort
+Settings resolve, highest first, from the command line (--upstream, --model,
+--effort), the environment (SOMA_URL, SOMA_UPSTREAM, SOMA_MODEL,
+CALLOSUM_EFFORT), the project file .callosum/config.toml (model and effort
 only), the user file config.toml in CALLOSUM_HOME (default ~/.callosum:
 endpoint, upstream, model, effort) and built-in defaults. SOMA_TOKEN is
 read from the environment only. config shows what is in effect and where
 each value comes from, never the token; it contacts nothing. --effort is
 default (send none), off, minimal, low, medium, high or xhigh; one the
-model does not support is refused, never replaced. A saved conversation
-keeps its model: defaults that changed since do not move it and --model
-naming another one is refused, except on handoff, which starts the new
-conversation on that model. ask also takes --model and --effort.
+model does not support is refused, never replaced. Resume uses the last
+saved upstream and model unless explicitly selected for the next turn.
+For example, --upstream U --model M resume ID "prompt" continues ID on
+that target; an explicitly chosen upstream may receive earlier context.
+This does not change the endpoint or credentials, or retarget live work.
+ask also takes --model and --effort.
 skills lists the skills in .agents/skills of this directory and of your
 home directory; yours win a name collision. --skill NAME, up to four
 times, sends that skill's instructions, labeled untrusted, with the agent
@@ -244,6 +246,7 @@ func parse(args []string) (c command, help, ok bool) {
 	requestID := flags.String("request-id", "", "")
 	mcpFile := flags.String("mcp-server", "", "")
 	maxContext := flags.Int("max-context-bytes", inference.MaxContextBytes, "")
+	upstream := flags.String("upstream", "", "")
 	model := flags.String("model", "", "")
 	effort := flags.String("effort", "", "")
 	var skills skillFlags
@@ -255,7 +258,7 @@ func parse(args []string) (c command, help, ok bool) {
 	c = command{
 		args: flags.Args(), ephemeral: *ephemeral, timeout: *timeout,
 		retain: *retain, requestID: *requestID, maxContext: *maxContext, mcpFile: *mcpFile,
-		choice: choice{model: *model, effort: *effort, skills: skills},
+		choice: choice{upstream: *upstream, model: *model, effort: *effort, skills: skills},
 	}
 	c.sub = subcommand(flags.Arg(0), *ephemeral, args[0] == "--")
 	// Work flags apply to a new durable run only: a prompt, resume with a
@@ -388,6 +391,9 @@ func run(args []string, out, errOut io.Writer) int {
 		return inspect(rt, id, out, errOut)
 	case c.sub == "resume":
 		req.Conversation = c.args[1]
+		// An explicit target is for the next turn, not a side question
+		// about work that happens to be live in the conversation.
+		req.NextTurn = c.upstream != "" || c.model != ""
 	case c.sub == "ask":
 		req.AskDuring = c.args[1]
 	case c.sub == "steer":
