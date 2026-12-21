@@ -136,7 +136,7 @@ func (rt *Runtime) EndResponsibility(ctx context.Context, responsibilityID strin
 
 // Remember records text for an assistant: scoped to the assistant when
 // responsibilityID is empty, else to that active responsibility of the
-// assistant in the workspace of rt. Only this call writes memory.
+// assistant in the workspace of rt. It registers a managed Markdown note.
 func (rt *Runtime) Remember(ctx context.Context, assistantID, responsibilityID, text string) (Memory, error) {
 	if !validText(text, MaxMemoryText) {
 		return Memory{}, &inference.InputError{Field: "memory", Message: fmt.Sprintf("a memory entry is 1 to %d bytes of text", MaxMemoryText)}
@@ -149,10 +149,9 @@ func (rt *Runtime) Remember(ctx context.Context, assistantID, responsibilityID, 
 	return m, err
 }
 
-// Forget replaces memory entry memoryID with a tombstone; its text is gone
-// from the database files (see ErrForgetUnflushed) and no later trigger
-// sends it. A run that was already sent the entry keeps it in its own
-// prompt. Forgetting a tombstone changes nothing.
+// Forget removes the managed note (or its legacy SQL text) and leaves a
+// tombstone. New work no longer reads it as memory. Earlier conversation
+// history is unchanged. For legacy text, see ErrForgetUnflushed.
 func (rt *Runtime) Forget(ctx context.Context, memoryID string) (Memory, error) {
 	var m Memory
 	err := rt.withHistory(ctx, func(s *history.Store, _ string) (err error) {
@@ -160,6 +159,28 @@ func (rt *Runtime) Forget(ctx context.Context, memoryID string) (Memory, error) 
 		return err
 	})
 	return m, err
+}
+
+// MigrateMemory exports active legacy memory to Markdown and returns the
+// number of notes newly migrated. It does not require a workspace.
+func (rt *Runtime) MigrateMemory(ctx context.Context) (int, error) {
+	store, err := rt.openStore(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = store.Close() }()
+	return store.MigrateMemory(ctx)
+}
+
+// MemoryPath returns the absolute path of an active Markdown note by ID.
+// It does not require a workspace.
+func (rt *Runtime) MemoryPath(ctx context.Context, id string) (string, error) {
+	store, err := rt.openStore(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = store.Close() }()
+	return store.MemoryPath(ctx, id)
 }
 
 // InspectAssistant returns the identity, responsibilities, memory by scope

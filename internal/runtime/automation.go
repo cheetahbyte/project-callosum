@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"path/filepath"
 	"time"
 
 	"github.com/cheetahbyte/project-callosum/internal/automation"
@@ -206,18 +205,6 @@ func (rt *Runtime) clock() func() time.Time {
 		return rt.opt.Seams.Now
 	}
 	return func() time.Time { return time.Now().Round(0) }
-}
-
-// openStore opens the history of the data directory. Unlike openHistory
-// it needs no workspace: a scheduled command names its own directory.
-func (rt *Runtime) openStore(ctx context.Context) (*history.Store, error) {
-	switch {
-	case rt.opt.DataDir == "":
-		return nil, ErrNoDataDir
-	case !filepath.IsAbs(rt.opt.DataDir):
-		return nil, ErrDataDirRelative
-	}
-	return history.Open(ctx, rt.opt.DataDir)
 }
 
 // commandJournal commits the run's launch intent, accepted cancellation

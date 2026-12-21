@@ -22,6 +22,8 @@
 
 ## M7 proposals
 
+- [Markdown memory](0042-markdown-memory.md): edit a registered assistant note privately or in a dedicated vault directory.
+
 - [Investigate a change, return a decision](0041-investigate-changes.md): watch new local commits and reopen an attributed recommendation without another model request.
 
 - [Recurring responsibility checks](0038-recurring-responsibilities.md): save an interval, run an explicit owner and inspect recent work across assistants.

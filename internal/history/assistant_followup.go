@@ -109,16 +109,16 @@ func assistantFollowUpDuplicate(ctx context.Context, q *sqldb.Queries, workspace
 }
 
 // prepareAssistantWork returns the work ID to link to the admitted run.
-func prepareAssistantWork(ctx context.Context, q *sqldb.Queries, workspace string, p *Pending, o Options, now int64) (string, error) {
+func (s *Store) prepareAssistantWork(ctx context.Context, q *sqldb.Queries, workspace string, p *Pending, o Options, now int64) (string, error) {
 	if o.AssistantRoute == nil {
 		return o.AssistantTriggerID, nil
 	}
-	return p.RunID, acceptAssistantFollowUp(ctx, q, workspace, p, o, now)
+	return p.RunID, s.acceptAssistantFollowUp(ctx, q, workspace, p, o, now)
 }
 
 // acceptAssistantFollowUp checks the exact target again in the acceptance
 // transaction, which serializes it with new work and EndResponsibility.
-func acceptAssistantFollowUp(ctx context.Context, q *sqldb.Queries, workspace string, p *Pending, o Options, now int64) error {
+func (s *Store) acceptAssistantFollowUp(ctx context.Context, q *sqldb.Queries, workspace string, p *Pending, o Options, now int64) error {
 	route, r, err := assistantFollowUpTarget(ctx, q, workspace, o.AssistantRoute.ResponsibilityID)
 	if err != nil {
 		return err
@@ -130,7 +130,7 @@ func acceptAssistantFollowUp(ctx context.Context, q *sqldb.Queries, workspace st
 	if err != nil {
 		return err
 	}
-	memory, err := scopedAssistantMemory(ctx, q, r)
+	memory, err := s.scopedAssistantMemory(ctx, q, r)
 	if err != nil {
 		return err
 	}

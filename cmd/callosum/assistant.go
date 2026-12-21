@@ -17,6 +17,8 @@ import (
 
 const assistantUsage = `Usage: callosum assistant create NAME
        callosum assistant remember [--responsibility ID] NAME "text"
+       callosum assistant memory-path MEMORY_ID
+       callosum assistant migrate-memory
        callosum assistant forget MEMORY_ID
        callosum assistant assign NAME "objective"
        callosum assistant end RESPONSIBILITY_ID
@@ -42,9 +44,10 @@ assistant and the objective and quotes the assistant's own memory and that
 responsibility's, never another responsibility's or forgotten text.
 A responsibility is assigned, triggered, ended and given memory only from
 the directory it was assigned in. End admits no new work; its memory and
-earlier work stay. Forget removes the text of an entry from the history
-database and keeps a tombstone; a run that was already sent it keeps it in
-its own prompt. --trigger-id names the trigger: sending it again starts
+earlier work stay. memory-path prints a managed Markdown file path.
+migrate-memory moves legacy entries to Markdown in CALLOSUM_HOME/memory
+or the dedicated absolute CALLOSUM_MEMORY_DIR. Forget removes the note
+and keeps a tombstone; a run already sent the text keeps its prompt. --trigger-id names the trigger: sending it again starts
 nothing new after its run was accepted. schedule waits in the foreground
 for one trigger at an RFC3339 time, within its start window, with no retry.
 The timeout bounds the run, not the wait. status shows the assistant,
@@ -76,6 +79,8 @@ func assistantCommand(args []string, out, errOut io.Writer) int {
 	}
 	sub := args[0]
 	switch sub {
+	case "memory-path", "migrate-memory":
+		return memoryCommand(args, out, errOut)
 	case "ask":
 		return assistantAsk(args[1:], out, errOut)
 	case "find":

@@ -23,8 +23,8 @@ const (
 // latestVersion is the schema version of a fresh store: the shared
 // sequence of spec 0034 plus 0011_assistants.sql (spec 0021),
 // 0012_project_agency.sql (spec 0036), 0013_automation.sql (spec 0015),
-// and 0014_recurring_responsibilities.sql (spec 0038).
-const latestVersion = 14
+// 0014_recurring_responsibilities.sql (spec 0038), and 0015_markdown_memory.sql (spec 0042).
+const latestVersion = 15
 
 // savedHistory is a version 7 store's agent run: one request and two
 // settled operations, the rows that branch schemas refer to.

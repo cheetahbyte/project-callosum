@@ -201,11 +201,12 @@ func (e *RunError) Error() string {
 
 // Store is an open history database. It is safe for concurrent use.
 type Store struct {
-	root  *os.Root
-	db    *sql.DB
-	q     *sqldb.Queries
-	now   func() time.Time
-	newID func() string
+	root      *os.Root
+	memoryDir string
+	db        *sql.DB
+	q         *sqldb.Queries
+	now       func() time.Time
+	newID     func() string
 	// instance identifies this runtime instance (one Store open).
 	instance string
 	// failed is set by the first failed write; later writes are refused.
@@ -265,16 +266,32 @@ type Pending struct {
 // Open creates dir (0700) and the database (0600) if needed and applies
 // pending migrations. Concurrent opens are serialized by an OS lock.
 func Open(ctx context.Context, dir string) (*Store, error) {
-	return openWith(ctx, dir, migrations)
+	return OpenWithMemory(ctx, dir, "")
+}
+
+// OpenWithMemory opens history and selects its Markdown memory directory.
+// An empty memoryDir selects dir/memory; an override must be absolute.
+// The first file-backed operation pins the root for future opens.
+func OpenWithMemory(ctx context.Context, dir, memoryDir string) (*Store, error) {
+	return openWithMemory(ctx, dir, memoryDir, migrations)
 }
 
 func openWith(ctx context.Context, dir string, migs []string) (*Store, error) {
+	return openWithMemory(ctx, dir, "", migs)
+}
+
+func openWithMemory(ctx context.Context, dir, memoryDir string, migs []string) (*Store, error) {
 	if dir == "" {
 		return nil, fmt.Errorf("history: no data directory: %w", ErrInvalid)
 	}
 	dir, err := filepath.Abs(dir)
 	if err != nil {
 		return nil, fmt.Errorf("history: data directory: %w", ErrInvalid)
+	}
+	if memoryDir == "" {
+		memoryDir = filepath.Join(dir, "memory")
+	} else if !filepath.IsAbs(memoryDir) {
+		return nil, fmt.Errorf("history: memory directory must be absolute: %w", ErrInvalid)
 	}
 	// The data directory is chosen by the caller, never by a repository.
 	if err = os.MkdirAll(dir, 0o700); err != nil { //nolint:gosec // G703: the path is the caller's trusted data directory
@@ -288,6 +305,13 @@ func openWith(ctx context.Context, dir string, migs []string) (*Store, error) {
 	if err != nil {
 		_ = root.Close()
 		return nil, err
+	}
+	s.memoryDir = filepath.Clean(memoryDir)
+	if len(migs) >= markdownMemoryVersion {
+		if err := s.checkMemoryRoot(ctx); err != nil {
+			_ = s.Close()
+			return nil, err
+		}
 	}
 	return s, nil
 }
@@ -836,7 +860,7 @@ func (s *Store) accept(ctx context.Context, p *Pending, b Binding, isNew bool, p
 		if err != nil {
 			return err
 		}
-		workID, err := prepareAssistantWork(ctx, q, b.Workspace, p, o, now)
+		workID, err := s.prepareAssistantWork(ctx, q, b.Workspace, p, o, now)
 		if err != nil {
 			return err
 		}

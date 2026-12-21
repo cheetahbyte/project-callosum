@@ -207,15 +207,25 @@ func TestTriggerSendsOnlyInScopeMemoryAndForgottenTextLeavesTheFile(t *testing.T
 	bravo := assign(t, rt, a.ID, "objective bravo")
 	remember(t, rt, a.ID, "", "global-note-3141")
 	remember(t, rt, a.ID, alpha.ID, "alpha-note-2718")
-	remember(t, rt, a.ID, bravo.ID, "bravo-secret-1618")
+	remaining := remember(t, rt, a.ID, bravo.ID, "bravo-secret-1618")
 	small := "zebra-quartz-7731"
-	large := strings.Repeat("okapi-marble-4410 ", 200) // spills to overflow pages
+	large := strings.Repeat("okapi-marble-4410 ", 200)
 	forgotten := []runtime.Memory{remember(t, rt, a.ID, alpha.ID, small), remember(t, rt, a.ID, "", large)}
-	if !filesContain(t, dataDir, small) || !filesContain(t, dataDir, "okapi-marble-4410") {
-		t.Fatal("precondition: remembered text is not in the database files")
+	if filesContain(t, dataDir, small) || filesContain(t, dataDir, "okapi-marble-4410") {
+		t.Fatal("new Markdown note text was copied into SQLite")
 	}
 	for _, m := range forgotten {
+		path, err := rt.MemoryPath(t.Context(), m.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if b, readErr := os.ReadFile(filepath.Clean(path)); readErr != nil || string(b) != m.Text {
+			t.Fatalf("expected the complete note before forget: %v", readErr)
+		}
 		got, err := rt.Forget(t.Context(), m.ID)
+		if _, statErr := os.Lstat(path); !errors.Is(statErr, os.ErrNotExist) {
+			t.Fatalf("forgotten note still on disk: %v", statErr)
+		}
 		if err != nil || !got.Forgotten() || got.Text != "" {
 			t.Fatalf("forget %s = %+v, %v", m.ID, got, err)
 		}
@@ -225,8 +235,12 @@ func TestTriggerSendsOnlyInScopeMemoryAndForgottenTextLeavesTheFile(t *testing.T
 			t.Errorf("forgotten text %q is still in the database files", needle)
 		}
 	}
-	if !filesContain(t, dataDir, "bravo-secret-1618") {
-		t.Error("remaining memory is missing from the database files")
+	path, err := rt.MemoryPath(t.Context(), remaining.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, readErr := os.ReadFile(filepath.Clean(path)); readErr != nil || string(b) != remaining.Text {
+		t.Errorf("unrelated Markdown memory changed: %v", readErr)
 	}
 
 	gateway := done(t)

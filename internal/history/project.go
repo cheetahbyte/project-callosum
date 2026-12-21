@@ -293,7 +293,7 @@ func (s *Store) BeginAssignment(ctx context.Context, workspace, projectID, assis
 	var b AgentBrief
 	err := s.writeTx(ctx, "record assignment", func(q *sqldb.Queries, now int64) error {
 		var err error
-		if b, err = agentBrief(ctx, q, workspace, projectID, assistantID); err != nil {
+		if b, err = s.agentBrief(ctx, q, workspace, projectID, assistantID); err != nil {
 			return err
 		}
 		rows, err := q.GetProjectWork(ctx, workID)
@@ -344,7 +344,7 @@ func (s *Store) TakeOver(ctx context.Context, workspace, projectID, assistantID,
 	defer func() { _ = lock.Close() }() // nothing to confirm on release
 	var w AgentWork
 	err = s.writeTx(ctx, "take over conversation", func(q *sqldb.Queries, now int64) (err error) {
-		if _, err = agentBrief(ctx, q, workspace, projectID, assistantID); err != nil {
+		if _, err = s.agentBrief(ctx, q, workspace, projectID, assistantID); err != nil {
 			return err
 		}
 		held, err := q.ConversationHolder(ctx, nullString(conv))
@@ -395,7 +395,7 @@ func (s *Store) BeginAgentTurn(ctx context.Context, workspace, projectID, assist
 	}
 	var b AgentBrief
 	err = s.writeTx(ctx, "record agent turn", func(q *sqldb.Queries, now int64) (err error) {
-		if b, err = agentBrief(ctx, q, workspace, projectID, assistantID); err != nil {
+		if b, err = s.agentBrief(ctx, q, workspace, projectID, assistantID); err != nil {
 			return err
 		}
 		held, err := q.ConversationHolder(ctx, nullString(conv))
@@ -660,7 +660,7 @@ func (s *Store) agentRunOutcome(ctx context.Context, row sqldb.ProjectAgentRun) 
 
 // agentBrief checks that workspace is attached to project id and that
 // assistantID is its agent, and returns the agent's own memory.
-func agentBrief(ctx context.Context, q *sqldb.Queries, workspace, id, assistantID string) (AgentBrief, error) {
+func (s *Store) agentBrief(ctx context.Context, q *sqldb.Queries, workspace, id, assistantID string) (AgentBrief, error) {
 	var b AgentBrief
 	var err error
 	if b.Project, err = getProject(ctx, q, id); err != nil {
@@ -679,18 +679,10 @@ func agentBrief(ctx context.Context, q *sqldb.Queries, workspace, id, assistantI
 	if _, err = activeAgent(ctx, q, id, assistantID); err != nil {
 		return b, err
 	}
-	memory, err := q.AssistantMemory(ctx, assistantID)
-	if err != nil {
-		return b, err
-	}
-	for _, row := range memory {
-		// Only the agent's own entries: responsibility-scoped memory stays
-		// with its responsibility.
-		if m := memoryOf(row); !m.Forgotten() && m.ResponsibilityID == "" {
-			b.Memory = append(b.Memory, m)
-		}
-	}
-	return b, nil
+	// Only the agent's own entries: responsibility-scoped memory stays
+	// with its responsibility.
+	b.Memory, err = s.activeMemory(ctx, q, assistantID, "")
+	return b, err
 }
 
 func activeAgent(ctx context.Context, q *sqldb.Queries, id, assistantID string) (sqldb.ProjectAgent, error) {
