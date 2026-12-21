@@ -12,9 +12,15 @@ import Testing
         try fixture.script("callosum", #"""
             case "$1:$2" in
               read:conversations)
-                echo '{"version":1,"conversations":[{"id":"conv-a","state":"completed","updated":"2026-12-20T12:00:00Z"},{"id":"conv-b","state":"failed","updated":"2026-12-20T11:00:00Z"},{"id":"conv-c","state":"completed","updated":"2026-12-20T13:00:00Z"}]}' ;;
+                echo '{"version":1,"conversations":[{"id":"conv-a","state":"completed","updated":"2026-12-20T12:00:00Z"},{"id":"conv-b","state":"failed","updated":"2026-12-20T11:00:00Z"},{"id":"conv-c","state":"completed","updated":"2026-12-20T13:00:00Z"},{"id":"delegated","state":"completed","updated":"2026-12-20T14:00:00Z"}]}' ;;
+              read:threads)
+                printf '%s\n' '{"version":1,"threads":[
+                  {"id":"conv-c","workspace":"\\#(fixture.root.path)/other","title":"Linked work","state":"completed","updated":"2026-12-20T13:00:00Z"},
+                  {"id":"conv-a","workspace":"\\#(fixture.checkout.path)","title":"Main work","state":"completed","updated":"2026-12-20T12:00:00Z"},
+                  {"id":"conv-b","workspace":"\\#(fixture.checkout.path)","title":"Earlier work","state":"failed","updated":"2026-12-20T11:00:00Z"}
+                ]}' ;;
               read:conversation)
-                printf '{"version":1,"id":"%s","turns":[{"run_id":"run-%s","prompt":"  Prompt of %s\\nsecond line","steering":[],"outcome":"completed","answer":"ok"}]}\n' "$3" "$3" "$3" ;;
+                printf '{"version":1,"id":"%s","turns":[{"run_id":"run-%s","prompt":"  Prompt of %s\\nsecond line","steering":[],"outcome":"completed","answer":"%s"}]}\n' "$3" "$3" "$3" "$(pwd -P)" ;;
               read:changes)
                 echo '{"version":1,"changes":[]}' ;;
               read:run)
@@ -54,7 +60,12 @@ import Testing
         #expect(model.hasDraft("conv-a") && model.hasDraft("conv-b") && model.hasDraft(nil))
         #expect(!model.hasDraft("conv-c"))
 
-        await model.selectCheckout(Checkout(path: other.path), detail: .conversation("conv-a")).value
+        await model.openConversation("conv-a").value
+        #expect(model.turns.value?.first?.answer == fixture.checkout.path)
+        let switchCheckout = model.selectCheckout(Checkout(path: other.path), detail: .conversation("conv-a"))
+        #expect(model.turns == .loading, "the previous checkout’s transcript must not remain visible")
+        await switchCheckout.value
+        #expect(model.turns.value?.first?.answer == other.path)
         #expect(model.draft.isEmpty, "the same ID in another checkout is another composer")
         #expect(!model.hasDraft(nil))
 
@@ -109,14 +120,31 @@ import Testing
     @Test func nextAndPreviousConversationFollowTheNewestFirstOrderAndStopAtTheEnds() async throws {
         let fixture = try Fixture()
         defer { fixture.remove() }
+        let linked = fixture.root.appendingPathComponent("other")
+        try FileManager.default.createDirectory(at: linked, withIntermediateDirectories: true)
+        try fixture.script("git", """
+            printf 'worktree %s\\n\\nworktree %s\\n' '\(fixture.checkout.path)' '\(linked.path)'
+            """)
         let model = Self.model(fixture, try Self.callosum(fixture))
-        await model.selectCheckout(Checkout(path: fixture.checkout.path)).value
-        #expect(model.recentGroups.flatMap(\.conversations).map(\.id) == ["conv-c", "conv-a", "conv-b"])
+        await model.addProject(fixture.checkout).value
+        #expect(model.recentGroups.flatMap(\.conversations).map(\.id) == ["delegated", "conv-c", "conv-a", "conv-b"])
+        #expect(model.projectThreads.value?.map(\.id) == ["conv-c", "conv-a", "conv-b"])
+        #expect(model.projectThreads.value?.map(\.title) == ["Linked work", "Main work", "Earlier work"])
+        #expect(model.title(of: "conv-c") == "Linked work")
+        #expect(model.turns == .idle, "titles are available without opening a conversation")
+        model.draft = "new draft in main"
 
         await model.openAdjacentConversation(1).value
         #expect(model.detail == .conversation("conv-c"), "without an open conversation: the newest")
+        #expect(model.selectedCheckout?.path == linked.path)
+        #expect(model.turns.value?.map(\.runID) == ["run-conv-c"])
+        #expect(model.turns.value?.first?.answer == linked.path)
+        #expect(model.draft.isEmpty)
+        model.draft = "linked draft"
         await model.openAdjacentConversation(1).value
         #expect(model.detail == .conversation("conv-a"))
+        #expect(model.selectedCheckout?.path == fixture.checkout.path)
+        #expect(model.draft.isEmpty)
         #expect(model.turns.value?.map(\.runID) == ["run-conv-a"])
         await model.openAdjacentConversation(1).value
         await model.openAdjacentConversation(1).value
@@ -125,6 +153,10 @@ import Testing
         #expect(model.detail == .conversation("conv-a"))
         await model.openAdjacentConversation(-5).value
         #expect(model.detail == .conversation("conv-c"))
+        #expect(model.selectedCheckout?.path == linked.path)
+        #expect(model.draft == "linked draft")
+        await model.selectCheckout(Checkout(path: fixture.checkout.path), detail: .newConversation).value
+        #expect(model.draft == "new draft in main")
     }
 
     @Test func anOpenedConversationIsTitledByTheFirstLineOfItsFirstPrompt() async throws {

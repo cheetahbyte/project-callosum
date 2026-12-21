@@ -24,6 +24,7 @@ public final class AppModel {
 
     public private(set) var selectedProject: String?
     public private(set) var checkouts: Loadable<[Checkout]> = .idle
+    public private(set) var projectThreads: Loadable<[ProjectThread]> = .idle
     public private(set) var selectedCheckout: Checkout?
     /// What the inspector beside the conversation shows.
     public var inspectorTab: InspectorTab = .review {
@@ -81,6 +82,7 @@ public final class AppModel {
     }
 
     @ObservationIgnored private var checkoutsTask: Task<Void, Never>?
+    @ObservationIgnored private var projectThreadsTask: Task<Void, Never>?
     @ObservationIgnored private var conversationsTask: Task<Void, Never>?
     @ObservationIgnored private var reviewTask: Task<Void, Never>?
     @ObservationIgnored private var timelineTask: Task<Void, Never>?
@@ -137,7 +139,8 @@ public final class AppModel {
         }
         let before = resolved
         resolveBinaries()
-        guard resolved != before, let checkout = selectedCheckout else { return Task {} }
+        guard resolved != before else { return Task {} }
+        guard let checkout = selectedCheckout else { return reloadProjectThreads() }
         return selectCheckout(checkout, detail: detail)
     }
 
@@ -168,11 +171,13 @@ public final class AppModel {
         if selectedProject == path { selectProject(nil) }
     }
 
-    /// Selects a project and lists its checkouts; a single usable checkout is
-    /// selected for the user.
+    /// Selects a project and opens a new composer in its directory, or the
+    /// first usable checkout when that directory is not a listed checkout.
     @discardableResult
     public func selectProject(_ path: String?) -> Task<Void, Never> {
         checkoutsTask?.cancel()
+        projectThreadsTask?.cancel()
+        projectThreads = .idle
         selectedProject = path
         selectCheckout(nil)
         guard let path else {
@@ -180,18 +185,37 @@ public final class AppModel {
             return Task {}
         }
         checkouts = .loading
+        if callosum != nil { projectThreads = .loading }
         let git = git
         let task = Task {
             let list = await Checkouts.list(in: URL(fileURLWithPath: path, isDirectory: true), git: git)
             guard !Task.isCancelled, selectedProject == path else { return }
             checkouts = .loaded(list)
-            let usable = list.filter(\.isUsable)
-            if selectedCheckout == nil, usable.count == 1 {
-                await selectCheckout(usable[0]).value
+            if selectedCheckout == nil, let checkout = Self.defaultCheckout(for: path, in: list) {
+                await selectNewComposer(in: checkout).value
+            } else {
+                await reloadProjectThreads().value
             }
         }
         checkoutsTask = task
         return task
+    }
+
+    private static func defaultCheckout(for project: String, in checkouts: [Checkout]) -> Checkout? {
+        let usable = checkouts.filter(Self.canEnter)
+        return usable.first { sameDirectory($0.path, project) } ?? usable.first
+    }
+
+    nonisolated private static func canEnter(_ checkout: Checkout) -> Bool {
+        var isDirectory: ObjCBool = false
+        return checkout.isUsable && FileManager.default.fileExists(atPath: checkout.path, isDirectory: &isDirectory)
+            && isDirectory.boolValue
+    }
+
+    private func selectNewComposer(in checkout: Checkout) -> Task<Void, Never> {
+        let load = selectCheckout(checkout, detail: .newConversation)
+        wantsComposerFocus = true
+        return load
     }
 
     /// Selects a checkout and loads its conversations and review, then shows
@@ -207,6 +231,9 @@ public final class AppModel {
             conversations = .idle
             review = .idle
             timeline = .idle
+            turns = .idle
+            run = .idle
+            fileRuns = .idle
             resetInbox()
             returnDetail = nil
         }
@@ -246,9 +273,18 @@ public final class AppModel {
             let list = await Checkouts.list(in: URL(fileURLWithPath: project, isDirectory: true), git: git)
             guard !Task.isCancelled, selectedProject == project else { return }
             checkouts = .loaded(list)
-            guard let checkoutPath, selectedCheckout?.path == checkoutPath else { return }
-            let same = list.first { $0.path == checkoutPath }
-            await selectCheckout(same, detail: same == nil ? nil : detail).value
+            guard selectedCheckout?.path == checkoutPath else {
+                await reloadProjectThreads().value
+                return
+            }
+            if let same = list.first(where: { $0.path == checkoutPath && Self.canEnter($0) }) {
+                await selectCheckout(same, detail: detail).value
+            } else if let fallback = Self.defaultCheckout(for: project, in: list) {
+                await selectNewComposer(in: fallback).value
+            } else {
+                selectCheckout(nil)
+                await reloadProjectThreads().value
+            }
         }
         checkoutsTask = task
         return task
@@ -271,6 +307,7 @@ public final class AppModel {
     public func createWorkspace() -> Task<Void, Never>? {
         guard canCreateWorkspace, let source = selectedCheckout, let tool = callosum else { return nil }
         let project = selectedProject
+        let sourceDetail = detail
         workspaceCreation = .loading
         let git = git
         return Task {
@@ -287,10 +324,9 @@ public final class AppModel {
             guard selectedProject == project else { return }
             checkouts = .loaded(list)
             // Navigate only if the user did not move on meanwhile.
-            guard selectedCheckout?.path == source.path,
-                  let linked = list.first(where: { Self.sameDirectory($0.path, created.path) }) else { return }
-            await selectCheckout(linked).value
-            await newConversation().value
+            guard selectedCheckout?.path == source.path, detail == sourceDetail,
+                  let linked = list.first(where: { Self.sameDirectory($0.path, created.path) && Self.canEnter($0) }) else { return }
+            await selectNewComposer(in: linked).value
         }
     }
 
@@ -303,21 +339,41 @@ public final class AppModel {
         a == b || URL(fileURLWithPath: a).resolvingSymlinksInPath().path == URL(fileURLWithPath: b).resolvingSymlinksInPath().path
     }
 
-    // MARK: Lists of the checkout
+    // MARK: Saved work
 
+    private func reloadProjectThreads() -> Task<Void, Never> {
+        projectThreadsTask?.cancel()
+        guard let project = selectedProject, let tool = callosum,
+              let checkout = Self.defaultCheckout(for: project, in: checkouts.value ?? []) else {
+            projectThreads = .idle
+            return Task {}
+        }
+        if projectThreads.value == nil { projectThreads = .loading }
+        let task = load({ try await Callosum(executable: tool, checkout: checkout.url).threads() },
+                        isCurrent: { [weak self] in self?.selectedProject == project && self?.callosum == tool },
+                        apply: { [weak self] in self?.projectThreads = $0 })
+        projectThreadsTask = task
+        return task
+    }
+
+    /// Updates both saved-work lists, including after local or hosted sends.
     @discardableResult
     public func reloadConversations() -> Task<Void, Never> {
+        let threadsLoad = reloadProjectThreads()
         conversationsTask?.cancel()
         guard let checkout = selectedCheckout, let tool = callosum else {
             conversations = .idle
-            return Task {}
+            return threadsLoad
         }
         if conversations.value == nil { conversations = .loading }
         let task = load({ try await Callosum(executable: tool, checkout: checkout.url).conversations() },
                         isCurrent: { [weak self] in self?.selectedCheckout?.path == checkout.path },
                         apply: { [weak self] in self?.conversations = $0 })
         conversationsTask = task
-        return task
+        return Task {
+            await task.value
+            await threadsLoad.value
+        }
     }
 
     @discardableResult
@@ -652,19 +708,35 @@ public final class AppModel {
         RecentGroup.group(conversations.value ?? [], now: .now, calendar: .current)
     }
 
-    /// Opens the conversation `offset` places after the open one in
-    /// `recentGroups` order, stopping at either end. Without an open
-    /// conversation it opens the newest one.
+    /// Opens a listed thread in its original checkout, never in the current
+    /// checkout as a fallback. A stale or unavailable thread is left alone.
+    @discardableResult
+    public func openThread(_ thread: ProjectThread) -> Task<Void, Never> {
+        guard projectThreads.value?.contains(where: { $0.id == thread.id && $0.workspace == thread.workspace }) == true,
+              let checkout = checkout(for: thread) else { return Task {} }
+        if selectedCheckout?.path == checkout.path { return openConversation(thread.id) }
+        return selectCheckout(checkout, detail: .conversation(thread.id))
+    }
+
+    private func checkout(for thread: ProjectThread) -> Checkout? {
+        checkouts.value?.first { Self.sameDirectory($0.path, thread.workspace) && Self.canEnter($0) }
+    }
+
+    /// Steps through the project’s openable top-level threads in newest-first
+    /// order, stopping at either end. From a composer or non-thread detail,
+    /// opens the newest thread.
     @discardableResult
     public func openAdjacentConversation(_ offset: Int) -> Task<Void, Never> {
-        let ids = recentGroups.flatMap(\.conversations).map(\.id)
-        guard !ids.isEmpty else { return Task {} }
-        var index = 0
-        if case .conversation(let id) = detail, let current = ids.firstIndex(of: id) {
-            index = min(max(current + offset, 0), ids.count - 1)
+        let threads = (projectThreads.value ?? []).compactMap { thread in
+            checkout(for: thread).map { (thread: thread, checkout: $0) }
         }
-        guard detail != .conversation(ids[index]) else { return Task {} }
-        return openConversation(ids[index])
+        guard let first = threads.first else { return Task {} }
+        guard let current = threads.firstIndex(where: {
+            detail == .conversation($0.thread.id) && selectedCheckout?.path == $0.checkout.path
+        }) else { return openThread(first.thread) }
+        let step = min(max(offset, -current), threads.count - 1 - current)
+        guard step != 0 else { return Task {} }
+        return openThread(threads[current + step].thread)
     }
 
     /// Whether the composer of `conversation` (nil: a new one) in the
@@ -674,9 +746,9 @@ public final class AppModel {
         return drafts[ComposerKey(checkout: checkout.path, conversation: conversation)] != nil
     }
 
-    /// The conversation's title if a prompt of it was seen, else its ID.
+    /// The saved thread title, or the prompt seen when opening other work.
     public func title(of conversation: String) -> String {
-        titles[conversation] ?? conversation
+        projectThreads.value?.first { $0.id == conversation }?.title ?? titles[conversation] ?? conversation
     }
 
     /// The selected changed file, from the loaded review.

@@ -34,6 +34,8 @@ private struct WorkspaceHarness {
               \#(create ?? defaultCreate)
             elif [ "$1" = read ] && [ "$2" = conversations ] && [ $# -eq 2 ]; then
               printf '%s\n' '{"version":1,"conversations":[]}'
+            elif [ "$1" = read ] && [ "$2" = threads ] && [ $# -eq 2 ]; then
+              printf '%s\n' '{"version":1,"threads":[]}'
             else
               echo 'unexpected callosum invocation' >&2
               exit 2
@@ -109,6 +111,7 @@ private struct WorkspaceHarness {
         #expect(model.wantsComposerFocus)
         #expect(model.isInspectorShown)
         #expect(model.conversations == .loaded([]))
+        #expect(model.projectThreads == .loaded([]))
         let readme = try String(contentsOfFile: harness.linked + "/README.md", encoding: .utf8)
         #expect(readme == "source\n")
 
@@ -136,7 +139,7 @@ private struct WorkspaceHarness {
         #expect(message.contains(#"unknown revision "HEAD""#))
         #expect(model.checkouts.value?.map(\.path) == [harness.fixture.checkout.path])
         #expect(model.selectedCheckout?.path == harness.fixture.checkout.path)
-        #expect(model.detail == nil)
+        #expect(model.detail == .newConversation, "the refusal leaves the project composer open")
         #expect(model.canCreateWorkspace, "it can be tried again")
         model.dismissWorkspaceCreation()
         #expect(model.workspaceCreation == .idle)

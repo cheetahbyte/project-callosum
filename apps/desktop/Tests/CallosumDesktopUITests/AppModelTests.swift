@@ -119,15 +119,18 @@ private func openConversation(_ model: AppModel, _ harness: Harness) async {
             """)
         let model = try harness.modelWithCallosum()
 
-        await model.addProject(harness.fixture.checkout).value
+        await model.addProject(other).value
         #expect(model.checkouts.value?.map(\.path) == [harness.fixture.checkout.path, other.path])
         #expect(model.checkouts.value?.last?.isDetached == true)
-        #expect(model.selectedCheckout == nil, "two checkouts: the user chooses")
-
-        let second = try #require(model.checkouts.value?.last)
-        await model.selectCheckout(second).value
+        #expect(model.selectedCheckout?.path == other.path, "prefer the project directory over Git’s first checkout")
+        #expect(model.detail == .newConversation)
         #expect(model.conversations.value?.map(\.id) == ["conv-a"])
         #expect(try harness.fixture.directory(of: "conversations") == other.path)
+
+        let first = try #require(model.checkouts.value?.first)
+        await model.selectCheckout(first).value
+        #expect(model.conversations.value?.map(\.id) == ["conv-a"])
+        #expect(try harness.fixture.directory(of: "conversations") == harness.fixture.checkout.path)
         #expect(try harness.fixture.arguments(of: "conversations") == ["read", "conversations"])
     }
 
@@ -141,6 +144,86 @@ private func openConversation(_ model: AppModel, _ harness: Harness) async {
         #expect(model.selectedCheckout?.path == harness.fixture.checkout.path)
         #expect(model.conversations.value?.map(\.id) == ["conv-a"])
         #expect(try harness.fixture.directory(of: "callosum") == harness.fixture.checkout.path)
+    }
+
+    @Test func aSlowProjectReadCannotReplaceTheNextProjectsEmptyList() async throws {
+        let harness = try Harness()
+        defer { harness.remove() }
+        let other = harness.fixture.root.appendingPathComponent("empty")
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        let marker = harness.fixture.root.appendingPathComponent("slow-read-started")
+        let tool = try harness.fixture.script("callosum", #"""
+            case "$1:$2" in
+              read:threads)
+                if [ "$(pwd -P)" = '\#(harness.fixture.checkout.path)' ]; then
+                  touch '\#(marker.path)'
+                  sleep 0.6
+                  echo '{"version":1,"threads":[{"id":"old","workspace":"\#(harness.fixture.checkout.path)","title":"Earlier project","state":"completed","updated":"2026-12-20T10:00:00Z"}]}'
+                else
+                  echo '{"version":1,"threads":[]}'
+                fi ;;
+              read:conversations) echo '{"version":1,"conversations":[]}' ;;
+              *) exit 2 ;;
+            esac
+            """#)
+        let model = harness.model(["CALLOSUM_BIN": tool.path])
+
+        let slow = model.addProject(harness.fixture.checkout)
+        #expect(await eventually { FileManager.default.fileExists(atPath: marker.path) })
+        #expect(model.projectThreads == .loading)
+        await model.addProject(other).value
+        await slow.value
+
+        #expect(model.selectedCheckout?.path == other.path)
+        #expect(model.detail == .newConversation)
+        #expect(model.projectThreads == .loaded([]))
+        model.draft = "don't send yet"
+        await model.openAdjacentConversation(1).value
+        #expect(model.detail == .newConversation)
+        #expect(model.draft == "don't send yet")
+        #expect(model.followUp == nil)
+    }
+
+    @Test func aRemovedCheckoutNeverOpensItsThreadInAnotherDirectory() async throws {
+        let harness = try Harness()
+        defer { harness.remove() }
+        let linked = harness.fixture.root.appendingPathComponent("linked")
+        try FileManager.default.createDirectory(at: linked, withIntermediateDirectories: true)
+        try harness.fixture.script("git", #"""
+            printf 'worktree %s\n\nworktree %s\n' '\#(harness.fixture.checkout.path)' '\#(linked.path)'
+            """#)
+        let tool = try harness.fixture.script("callosum", #"""
+            case "$1:$2" in
+              read:threads)
+                echo '{"version":1,"threads":[{"id":"linked-chat","workspace":"\#(linked.path)","title":"Linked work","state":"completed","updated":"2026-12-20T10:00:00Z"}]}' ;;
+              read:conversation)
+                pwd -P > '\#(harness.fixture.root.path)/opened'
+                echo '{"version":1,"id":"linked-chat","turns":[]}' ;;
+              read:conversations) echo '{"version":1,"conversations":[]}' ;;
+              *) exit 2 ;;
+            esac
+            """#)
+        let model = harness.model(["CALLOSUM_BIN": tool.path])
+        await model.addProject(harness.fixture.checkout).value
+        let thread = try #require(model.projectThreads.value?.first)
+        model.draft = "main draft"
+        await model.openThread(thread).value
+        #expect(model.selectedCheckout?.path == linked.path)
+        #expect(model.detail == .conversation("linked-chat"))
+        #expect(model.turns == .loaded([]))
+        let opened = harness.fixture.root.appendingPathComponent("opened")
+        #expect(try String(contentsOf: opened, encoding: .utf8) == linked.path + "\n")
+
+        await model.selectCheckout(harness.checkout, detail: .newConversation).value
+        try FileManager.default.removeItem(at: linked)
+        try FileManager.default.removeItem(at: opened)
+        await model.openThread(thread).value
+        await model.openAdjacentConversation(1).value
+
+        #expect(model.selectedCheckout?.path == harness.fixture.checkout.path)
+        #expect(model.detail == .newConversation)
+        #expect(model.draft == "main draft")
+        #expect(!FileManager.default.fileExists(atPath: opened.path), "no transcript was read in the wrong checkout")
     }
 
     @Test func missingCallosumIsUnavailableUntilItIsSet() async throws {
