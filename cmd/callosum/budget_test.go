@@ -11,13 +11,9 @@ import (
 	"time"
 
 	"github.com/cheetahbyte/soma/pkg/wire"
-
-	"github.com/cheetahbyte/project-callosum/internal/delegation"
-	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-// Run budget tests (spec 0026): the root's request and call limits, the
-// children's defaults, the shared tree limit and long foreground checks.
+// Run budget tests: optional root limits, uncapped work and long foreground checks.
 
 func shellBlock(id, command string, timeout int) string {
 	return callBlock(id, "shell", fmt.Sprintf(`{"command":%q,"timeout_seconds":%d}`, command, timeout))
@@ -52,9 +48,8 @@ func wantSettled(t *testing.T, dir, home, run, outcome string) []string {
 
 const repairCheck = "grep -qx fixed b.txt && grep -qx fixed c.txt"
 
-// TestLongRepairTurn: with default limits a durable agent run takes ten
-// model requests and seventeen tool calls (more than the library defaults
-// of 8 and 16) to inspect, fail a check, repair twice and prove the fix.
+// TestLongRepairTurn: a durable agent run takes ten model requests and
+// seventeen tool calls to inspect, fail a check, repair twice and prove the fix.
 func TestLongRepairTurn(t *testing.T) {
 	dir, home := workspace(t)
 	for _, f := range []string{"a.txt", "notes.txt", "d.txt", "e.txt"} {
@@ -182,9 +177,9 @@ func TestRunLimitsStopBeforeDispatch(t *testing.T) {
 	}
 }
 
-// TestLimitFlagValidation: out-of-range limits, and limits for commands
-// that start no root run of their own, are usage errors that contact
-// nothing and touch no data. The bounds themselves are accepted.
+// TestLimitFlagValidation: nonpositive or malformed limits, and limits for
+// commands that start no root run, are usage errors that contact nothing
+// and touch no data. Limits above the old ceilings are accepted.
 func TestLimitFlagValidation(t *testing.T) {
 	t.Chdir(t.TempDir())
 	home := filepath.Join(t.TempDir(), "data")
@@ -193,12 +188,12 @@ func TestLimitFlagValidation(t *testing.T) {
 	p.setenv(t)
 	for _, args := range [][]string{
 		{"--max-requests", "0", "prompt"},
-		{"--max-requests", "65", "prompt"},
 		{"--max-requests", "many", "prompt"},
 		{"--max-requests", "-1", "prompt"},
 		{"--max-calls", "0", "prompt"},
-		{"--max-calls", "257", "prompt"},
-		{"--ephemeral", "--max-requests", "65", "prompt"},
+		{"--max-calls", "many", "prompt"},
+		{"--max-calls", "-1", "prompt"},
+		{"--ephemeral", "--max-requests", "0", "prompt"},
 		{"--max-requests", "10", "ask", "abcd", "question"},
 		{"--max-calls", "10", "steer", "abcd", "message"},
 		{"--max-requests", "10", "history", "abcd"},
@@ -219,8 +214,8 @@ func TestLimitFlagValidation(t *testing.T) {
 		t.Fatalf("usage errors touched the data directory: %v", err)
 	}
 	var out, diag bytes.Buffer
-	if code := run([]string{"--ephemeral", "--max-requests", "64", "--max-calls", "256", "prompt"}, &out, &diag); code != 0 || out.String() != "ok" {
-		t.Fatalf("bounds refused: status %d stderr %q", code, diag.String())
+	if code := run([]string{"--ephemeral", "--max-requests", "100000", "--max-calls", "100000", "prompt"}, &out, &diag); code != 0 || out.String() != "ok" {
+		t.Fatalf("limits refused: status %d stderr %q", code, diag.String())
 	}
 }
 
@@ -270,102 +265,85 @@ func TestHandoffRunHonorsLimitFlags(t *testing.T) {
 	}
 }
 
-// TestChildrenKeepDefaultBudget: a delegated child that never finishes is
-// stopped at the library's 8 requests, even under a root with
-// --max-requests 20; the root receives its failure and completes.
-func TestChildrenKeepDefaultBudget(t *testing.T) {
+// TestChildrenRunWithoutCountLimits shows that a child can exceed the old
+// request and call ceilings, even when its parent has explicit limits.
+func TestChildrenRunWithoutCountLimits(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		batches       int
+		callsPerBatch int
+	}{
+		{"requests", 8, 1}, // 9 requests, 8 calls
+		{"calls", 5, 4},    // 6 requests, 20 calls
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, home := workspace(t)
+			const brief = "CHILD-CHECK"
+			const childAnswer = "child check completed"
+			p := newScripted(t, func(_ int, req wire.Request) string {
+				n := replies(req)
+				switch {
+				case from(req, brief):
+					if n >= tc.batches {
+						return answer(childAnswer, "")
+					}
+					var batch []string
+					for i := range tc.callsPerBatch {
+						batch = append(batch, callBlock(fmt.Sprintf("l%d-%d", n, i), "list", `{"path":"."}`))
+					}
+					return calls("", batch...)
+				case hasNotice(req, ""):
+					return answer("root done", "")
+				case n == 0:
+					return calls("", delegateBlock("d1", map[string]any{"brief": brief}))
+				}
+				return answer("waiting", "")
+			})
+			out, diag, code := runChild(t, dir, append(p.env(), "CALLOSUM_HOME="+home), "--max-requests", "5", "--max-calls", "1", rootTask)
+			if code != 0 || !strings.HasSuffix(out, "root done") {
+				t.Fatalf("root: status %d stdout %q:\n%s", code, out, diag)
+			}
+			child := field(t, diag, "delegation child=")
+			wantRequests := tc.batches + 1
+			wantParts(t, lineFor(t, strings.Split(diag, "\n"), "delegation child="+child, "state=settled"),
+				fmt.Sprintf("outcome=completed requests=%d", wantRequests))
+			if n := len(requestsFrom(p, brief)); n != wantRequests {
+				t.Errorf("%d child requests, want %d", n, wantRequests)
+			}
+			if n, want := strings.Count(diag, "tool=list phase=finished outcome=ok"), tc.batches*tc.callsPerBatch; n != want {
+				t.Errorf("%d successful list calls, want %d", n, want)
+			}
+			wantSettled(t, dir, home, child, "completed")
+			delivered := deliveries(p, child)
+			if len(delivered) != 1 {
+				t.Fatalf("child result appeared in %d requests, want 1", len(delivered))
+			}
+			for _, m := range delivered[0].Messages {
+				if strings.Contains(m.Text(), noticeHead+child) {
+					wantParts(t, m.Text(), "outcome=completed", childAnswer)
+					return
+				}
+			}
+			t.Fatal("missing child notice")
+		})
+	}
+}
+
+// TestRootRunWithoutCountLimits exceeds both old CLI defaults and the old
+// shared request ceiling with a finite script and no limit flags.
+func TestRootRunWithoutCountLimits(t *testing.T) {
 	dir, home := workspace(t)
-	p := newScripted(t, func(_ int, req wire.Request) string {
-		switch {
-		case from(req, "CHILD-LOOP"):
-			return calls("", callBlock(fmt.Sprintf("l%d", replies(req)), "list", `{"path":"."}`))
-		case hasNotice(req, ""):
-			return answer("root done", "")
-		case replies(req) == 0:
-			return calls("", delegateBlock("d1", map[string]any{"brief": "CHILD-LOOP"}))
+	p := newScripted(t, func(n int, _ wire.Request) string {
+		if n >= 65 {
+			return answer("all checks completed", "")
 		}
-		return answer("waiting", "")
+		return calls("", callBlock(fmt.Sprintf("l%d", n), "list", `{"path":"."}`))
 	})
-	out, diag, code := runChild(t, dir, append(p.env(), "CALLOSUM_HOME="+home), "--max-requests", "20", rootTask)
-	// Its yielding reply ("waiting") streams first when the child is still
-	// running at the root's second request.
-	if code != 0 || !strings.HasSuffix(out, "root done") {
+	out, diag, code := runChild(t, dir, append(p.env(), "CALLOSUM_HOME="+home), rootTask)
+	if code != 0 || out != "all checks completed" {
 		t.Fatalf("root: status %d stdout %q:\n%s", code, out, diag)
 	}
-	childRun := field(t, diag, "delegation child=")
-	wantParts(t, diag, "delegation child="+childRun+" parent=", "state=settled outcome=failed requests=8")
-	if n := len(requestsFrom(p, "CHILD-LOOP")); n != 8 {
-		t.Errorf("%d child requests, want 8", n)
-	}
-	wantChildLimitNotice(t, p, childRun, "within 8 requests")
-}
-
-func wantChildLimitNotice(t *testing.T, p *scripted, child, limit string) {
-	t.Helper()
-	delivered := deliveries(p, child)
-	if len(delivered) == 0 {
-		t.Fatal("the child's result was not delivered")
-	}
-	for _, m := range delivered[0].Messages {
-		if strings.Contains(m.Text(), noticeHead+child) {
-			wantParts(t, m.Text(), "outcome=failed", limit)
-			return
-		}
-	}
-	t.Fatal("missing child notice")
-}
-
-func TestChildCallCeiling(t *testing.T) {
-	dir, home := workspace(t)
-	p := newScripted(t, func(_ int, req wire.Request) string {
-		switch {
-		case from(req, "CHILD-CALLS"):
-			n := replies(req)
-			return calls("",
-				callBlock(fmt.Sprintf("l%d-a", n), "list", `{"path":"."}`),
-				callBlock(fmt.Sprintf("l%d-b", n), "list", `{"path":"."}`),
-				callBlock(fmt.Sprintf("l%d-c", n), "list", `{"path":"."}`),
-				callBlock(fmt.Sprintf("l%d-d", n), "list", `{"path":"."}`))
-		case hasNotice(req, ""):
-			return answer("root done", "")
-		case replies(req) == 0:
-			return calls("", delegateBlock("d1", map[string]any{"brief": "CHILD-CALLS"}))
-		}
-		return answer("waiting", "")
-	})
-	out, diag, code := runChild(t, dir, append(p.env(), "CALLOSUM_HOME="+home), "--max-calls", "64", rootTask)
-	if code != 0 || !strings.HasSuffix(out, "root done") {
-		t.Fatalf("root: status %d stdout %q:\n%s", code, out, diag)
-	}
-	child := field(t, diag, "delegation child=")
-	wantParts(t, lineFor(t, strings.Split(diag, "\n"), "delegation child="+child, "state=settled"), "outcome=failed requests=5")
-	wantChildLimitNotice(t, p, child, "the model asked for more than 16 tool calls in total")
-	lines := wantSettled(t, dir, home, child, "failed")
-	wantParts(t, lineFor(t, lines, "call ", `call="l4-a"`), "state=not_started")
-	if n := strings.Count(diag, "tool=list phase=started"); n != 16 {
-		t.Errorf("started %d list calls, want 16", n)
-	}
-}
-
-// TestTreeAllowsRootMaximum: the shared tree limit (64 by default) never
-// stops a root that uses the largest --max-requests; its own limit does.
-func TestTreeAllowsRootMaximum(t *testing.T) {
-	if delegation.MaxRequests != runtime.MaxRequests {
-		t.Fatalf("tree limit %d, root maximum %d", delegation.MaxRequests, runtime.MaxRequests)
-	}
-	dir, home := workspace(t)
-	p := newScripted(t, func(_ int, req wire.Request) string {
-		return calls("", callBlock(fmt.Sprintf("l%d", replies(req)), "list", `{"path":"."}`))
-	})
-	_, diag, code := runChild(t, dir, append(p.env(), "CALLOSUM_HOME="+home), "--max-requests", "64", rootTask)
-	if code != 1 {
-		t.Fatalf("root: status %d:\n%s", code, diag)
-	}
-	wantParts(t, diag, "outcome=failed", "the model did not finish within 64 requests")
-	wantNone(t, "stderr", diag, "shared limit")
-	if n := len(p.requests()); n != 64 {
-		t.Errorf("%d requests, want 64", n)
-	}
+	wantParts(t, diag, "outcome=completed", "requests=66 calls=65")
 }
 
 // TestLongTimeoutAccepted: a shell call may ask for a timeout far above the

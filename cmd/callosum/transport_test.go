@@ -236,10 +236,10 @@ func TestTransportSendsAnyPromptAsIs(t *testing.T) {
 	}
 }
 
-func TestTransportRefusesLimitsOutsideTheRuntimeBounds(t *testing.T) {
+func TestTransportRefusesNegativeLimits(t *testing.T) {
 	p := newProvider(t, func(_ int, s *liveStream) { s.answer("unused") })
 	tr, dir := transportFor(t, p)
-	_, err := tr.Send(t.Context(), terminal.Turn{Prompt: "x", Workspace: dir, Budget: terminal.Budget{MaxCalls: 100000}}, func(terminal.Event) {})
+	_, err := tr.Send(t.Context(), terminal.Turn{Prompt: "x", Workspace: dir, Budget: terminal.Budget{MaxCalls: -1}}, func(terminal.Event) {})
 	if err == nil || p.count() != 0 {
 		t.Fatalf("error %v, %d requests", err, p.count())
 	}

@@ -12,7 +12,6 @@ import (
 	"sync/atomic"
 	"syscall"
 
-	"github.com/cheetahbyte/project-callosum/internal/runtime"
 	"github.com/cheetahbyte/project-callosum/internal/terminal"
 )
 
@@ -43,12 +42,8 @@ func start(args []string, in, out, errOut *os.File) int {
 	}
 	set := map[string]bool{}
 	flags.Visit(func(f *flag.Flag) { set[f.Name] = true })
-	// Limits are checked here, before the session starts, with the bounds
-	// the runtime applies to every turn; an unset flag leaves its default.
 	budget := terminal.Budget{Timeout: *timeout, MaxRequests: *maxRequests, MaxCalls: *maxCalls}
-	badLimit := set["timeout"] && *timeout <= 0 ||
-		set["max-requests"] && (*maxRequests < 1 || *maxRequests > runtime.MaxRequests) ||
-		set["max-calls"] && (*maxCalls < 1 || *maxCalls > runtime.MaxCalls)
+	badLimit := set["timeout"] && *timeout <= 0 || invalidCountLimits(set, *maxRequests, *maxCalls)
 	chosen := terminal.Choice{Upstream: *upstream, Model: *model, Effort: *effort}
 	blank := set["resume"] && strings.TrimSpace(*resume) == "" || set["model"] && strings.TrimSpace(*model) == "" || set["effort"] && strings.TrimSpace(*effort) == "" ||
 		set["upstream"] && strings.TrimSpace(*upstream) == "" || set["mcp-server"] && strings.TrimSpace(*mcpFile) == ""

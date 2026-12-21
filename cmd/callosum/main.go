@@ -122,10 +122,11 @@ Conversation ID is not changed and can still be continued. A handoff is
 refused while that conversation is working or its delegated runs have not
 settled.
 
---max-requests (1 to 64, default 32) and --max-calls (1 to 256, default
-64) bound requests and calls in the agent run you start. A run that needs
-more fails. Delegated children keep 8 and 16. --timeout (default 30m)
-bounds the whole run and its children. shell runs in the foreground:
+--max-requests N and --max-calls N each take a positive integer and
+bound requests and calls in the agent run you start. A run that needs
+more fails. Omit either flag for no limit on that count. These limits do
+not apply to delegated children. --timeout (default 30m) bounds the whole
+run and its children. shell runs in the foreground:
 timeout_seconds may be up to 1800 but never outlasts --timeout, and a
 running command shows a status line on stderr every 30s. Interrupting
 stops the command but does not undo its effects.
@@ -225,7 +226,7 @@ type command struct {
 	args       []string // positional arguments, including sub
 	ephemeral  bool
 	timeout    time.Duration
-	budget     inference.Budget // the limit flags given; zero fields keep the runtime's defaults
+	budget     inference.Budget // the limit flags given; zero fields mean no count limit
 	retain     bool
 	requestID  string // blank unless given: the runtime names the request
 	maxContext int
@@ -240,8 +241,8 @@ func parse(args []string) (c command, help, ok bool) {
 	flags.SetOutput(io.Discard) // Parse errors may echo a private argument.
 	ephemeral := flags.Bool("ephemeral", false, "")
 	timeout := flags.Duration("timeout", defaultTimeout, "")
-	maxRequests := flags.Int("max-requests", runtime.DefaultMaxRequests, "")
-	maxCalls := flags.Int("max-calls", runtime.DefaultMaxCalls, "")
+	maxRequests := flags.Int("max-requests", 0, "")
+	maxCalls := flags.Int("max-calls", 0, "")
 	retain := flags.Bool("retain-context", false, "")
 	requestID := flags.String("request-id", "", "")
 	mcpFile := flags.String("mcp-server", "", "")
@@ -257,6 +258,7 @@ func parse(args []string) (c command, help, ok bool) {
 	}
 	c = command{
 		args: flags.Args(), ephemeral: *ephemeral, timeout: *timeout,
+		budget: inference.Budget{MaxRequests: *maxRequests, MaxCalls: *maxCalls},
 		retain: *retain, requestID: *requestID, maxContext: *maxContext, mcpFile: *mcpFile,
 		choice: choice{upstream: *upstream, model: *model, effort: *effort, skills: skills},
 	}
@@ -271,21 +273,19 @@ func parse(args []string) (c command, help, ok bool) {
 	work := !*ephemeral && (c.sub == "" || c.sub == "resume" && flags.NArg() == 3 && !contextView || c.sub == "handoff")
 	set := map[string]bool{}
 	flags.Visit(func(f *flag.Flag) { set[f.Name] = true })
-	// Only a limit flag that was given is passed on: a follow-up takes none.
-	if set["max-requests"] {
-		c.budget.MaxRequests = *maxRequests
-	}
-	if set["max-calls"] {
-		c.budget.MaxCalls = *maxCalls
-	}
 	agent := work || *ephemeral && c.sub == ""
 	misused := misusedFlags(c, set, work, contextView) || misusedChoice(c, set, agent)
 	badValue := set["mcp-server"] && strings.TrimSpace(c.mcpFile) == "" || *timeout <= 0 || *maxContext < 1 || *maxContext > inference.MaxContextBytes || set["request-id"] && !runtime.ValidRequestID(*requestID) ||
-		*maxRequests < 1 || *maxCalls < 1 || !runtime.ValidBudget(inference.Budget{MaxRequests: *maxRequests, MaxCalls: *maxCalls})
+		invalidCountLimits(set, *maxRequests, *maxCalls)
 	if err != nil || misused || badValue || !validArguments(c.args, c.sub) {
 		return c, false, false
 	}
 	return c, false, true
+}
+
+// invalidCountLimits distinguishes an omitted flag from an explicit zero.
+func invalidCountLimits(set map[string]bool, requests, calls int) bool {
+	return set["max-requests"] && requests <= 0 || set["max-calls"] && calls <= 0
 }
 
 // misusedFlags rejects work flags on commands that start no agent run; the

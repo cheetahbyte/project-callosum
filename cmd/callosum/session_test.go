@@ -64,15 +64,15 @@ func TestToolOrLimitFlagWithoutPromptPipedIsUsageError(t *testing.T) {
 	}
 }
 
-// TestInteractivePipedLimits: limits given at launch are accepted within
-// their bounds, shown in the banner and reach a piped session's turn.
+// TestInteractivePipedLimits: limits above the old ceilings are accepted,
+// shown in the banner and reach a piped session's turn.
 func TestInteractivePipedLimits(t *testing.T) {
 	p := newProvider(t, func(_ int, s *liveStream) { s.answer("within") })
-	out, diag, code := runPiped(t, t.TempDir(), p.env(t), "look\n", "--interactive", "--max-calls", "1", "--max-requests", "64", "--timeout", "1h")
+	out, diag, code := runPiped(t, t.TempDir(), p.env(t), "look\n", "--interactive", "--max-calls", "100000", "--max-requests", "100000", "--timeout", "1h")
 	if code != 0 || out != "within\n" || p.count() != 1 {
 		t.Fatalf("exit %d, %d requests, stdout %q, stderr %q", code, p.count(), out, diag)
 	}
-	wantParts(t, diag, "callosum · ", " · --timeout 1h0m0s --max-requests 64 --max-calls 1 · ", "completed · ")
+	wantParts(t, diag, "callosum · ", " · --timeout 1h0m0s --max-requests 100000 --max-calls 100000 · ", "completed · ")
 }
 
 func TestSessionUsageErrors(t *testing.T) {
@@ -81,9 +81,9 @@ func TestSessionUsageErrors(t *testing.T) {
 		{"--interactive", "--timeout", "-1s"},
 		{"--interactive", "--timeout", "soon"},
 		{"--interactive", "--max-requests", "0"},
-		{"--interactive", "--max-requests", "65"},
+		{"--interactive", "--max-requests", "-1"},
 		{"--interactive", "--max-calls", "0"},
-		{"--interactive", "--max-calls", "257"},
+		{"--interactive", "--max-calls", "-1"},
 		{"--interactive", "--max-calls", "many"},
 		{"--interactive", "--ephemeral"},
 		{"--ephemeral", "--interactive"},
