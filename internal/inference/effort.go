@@ -39,7 +39,7 @@ const (
 // *InputError (Field "effort", or the field of an invalid target) whose
 // message is safe to show.
 func CheckEffort(ctx context.Context, cfg Config) error {
-	if err := validateTarget(cfg); err != nil {
+	if err := ValidateTarget(cfg); err != nil {
 		return err
 	}
 	if cfg.Effort == "" {
