@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"net/http"
 	"net/url"
 	"time"
@@ -170,7 +171,7 @@ func (c *Client) Follow(ctx context.Context, runID string, from Position, fn fun
 		if failures >= c.maxAttempts {
 			return view, fmt.Errorf("gave up following run after %d failed attempts: %w", failures, err)
 		}
-		timer := time.NewTimer(delay)
+		timer := time.NewTimer(jitter(delay))
 		select {
 		case <-ctx.Done():
 			timer.Stop()
@@ -179,6 +180,16 @@ func (c *Client) Follow(ctx context.Context, runID string, from Position, fn fun
 		}
 		delay = min(delay*2, c.backoffMax)
 	}
+}
+
+// jitter spreads a reconnect delay over [d/2, d], so that clients cut off
+// together do not reconnect together.
+func jitter(d time.Duration) time.Duration {
+	half := d / 2
+	if half <= 0 {
+		return d
+	}
+	return half + rand.N(half+1) //nolint:gosec // G404: timing spread, not a secret
 }
 
 // View is the client's picture of a run, folded from frames.

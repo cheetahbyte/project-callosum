@@ -80,7 +80,7 @@ Real `inference.Run` through the host against a scripted loopback Soma, two real
 
 ## Decisions
 
-1. **NDJSON over HTTP on the socket, not WebSockets.** Observation is one-way, and commands are separate idempotent requests. The standard library covers it; a WebSocket would need a dependency this slice may not add. 0017 chooses its own live transport; cursor and snapshot semantics carry over.
+1. **NDJSON over HTTP on the socket, not WebSockets.** Observation is one-way, and commands are separate idempotent requests. The standard library covers it; a WebSocket would need a dependency this slice may not add. 0017 adds a WebSocket (`github.com/coder/websocket`) for remote clients only; cursor and snapshot semantics carry over.
 2. **Pull from a bounded log, not per-observer queues.** A queue either grows without bound or needs a drop policy per observer. Pulling makes "behind the window" and "reconnect with an old cursor" the same case with the same answer. Cost: a snapshot carries the full answer text, so memory grows with retained answers; only the replay window is bounded.
 3. **Text fragments have cursors.** Local observers get gap-free text on resume. 0017 treats streamed text as live-only over the network; the snapshot rule already lets a host shrink the window without changing clients.
 4. **Run ID from the run itself.** The host takes the ID from the run's started event, so a later durable run function keeps host and work-history IDs equal.

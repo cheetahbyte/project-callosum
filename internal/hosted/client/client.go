@@ -62,9 +62,11 @@ const (
 // or refuses connections.
 var ErrUnavailable = errors.New("hosted runtime unavailable")
 
-// Client is a client for one host socket. It is safe for concurrent use.
+// Client is a client for one host, on its socket or, for a paired remote
+// client, over the network. It is safe for concurrent use.
 type Client struct {
 	socketPath string
+	base       string // base URL of every request
 	http       *http.Client
 
 	// Stream and reconnect limits; overridden by tests.
@@ -91,6 +93,7 @@ func New(socketPath string) *Client {
 	}
 	return &Client{
 		socketPath:  socketPath,
+		base:        baseURL,
 		http:        &http.Client{Transport: transport},
 		maxLine:     16 << 20,
 		backoffMin:  50 * time.Millisecond,
@@ -228,7 +231,7 @@ func (c *Client) send(ctx context.Context, method, path string, body []byte) (*h
 	if body != nil {
 		reader = bytes.NewReader(body)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, baseURL+path, reader)
+	req, err := http.NewRequestWithContext(ctx, method, c.base+path, reader)
 	if err != nil {
 		return nil, fmt.Errorf("build request: %w", err)
 	}

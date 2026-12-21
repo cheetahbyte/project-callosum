@@ -26,6 +26,8 @@
 // Access control is the filesystem only: the socket's directory must be
 // owned by the effective user and closed to group and others, and the socket
 // is created with mode 0600. Any process of that user can use the host.
+// Paired network clients are served only through ServeRemote, on a
+// listener the caller opens; they authenticate with a credential.
 //
 // Limitations:
 //   - Events and cursors are held in memory only. An in-memory host's
@@ -63,6 +65,7 @@ import (
 
 	"github.com/cheetahbyte/project-callosum/internal/hosted/wire"
 	"github.com/cheetahbyte/project-callosum/internal/inference"
+	"github.com/cheetahbyte/project-callosum/internal/remote"
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
@@ -179,6 +182,11 @@ type Host struct {
 	requests map[string]*run // reserved runs by request ID
 	ended    []*run          // retained ended runs, oldest first
 	active   int             // reserved runs that have not ended
+	// listChanged is closed and replaced when a run starts, stops or ends.
+	listChanged chan struct{}
+
+	// registry authenticates remote clients once ServeRemote was called.
+	registry atomic.Pointer[remote.Registry]
 
 	wg        sync.WaitGroup // run goroutines
 	served    atomic.Bool
@@ -223,6 +231,8 @@ func Listen(opts Options) (*Host, error) {
 		stopRuns: stop,
 		runs:     map[string]*run{},
 		requests: map[string]*run{},
+
+		listChanged: make(chan struct{}),
 	}
 	h.srv = &http.Server{
 		Handler:           h.routes(),
@@ -294,6 +304,27 @@ func (h *Host) shutdown() {
 	for _, r := range h.requests {
 		r.stop()
 	}
+	h.notifyListLocked()
 	h.mu.Unlock()
 	h.stopRuns()
+}
+
+// listChanges returns a channel that is closed at the next change of the
+// active runs.
+func (h *Host) listChanges() <-chan struct{} {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.listChanged
+}
+
+// notifyListLocked reports a change of the active runs. h.mu is held.
+func (h *Host) notifyListLocked() {
+	close(h.listChanged)
+	h.listChanged = make(chan struct{})
+}
+
+func (h *Host) notifyList() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.notifyListLocked()
 }

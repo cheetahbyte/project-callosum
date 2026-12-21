@@ -5,6 +5,7 @@ go 1.27.0
 require (
 	github.com/BurntSushi/toml v1.6.0
 	github.com/cheetahbyte/soma v0.1.4-0.20261213083854-d96eef20e169
+	github.com/coder/websocket v1.8.17
 	go.starlark.net v0.0.0-20261021141710-4f4267fb140d
 	golang.org/x/sys v0.49.0
 	modernc.org/sqlite v1.64.0
