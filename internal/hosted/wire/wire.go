@@ -100,6 +100,8 @@ type StartRequest struct {
 	// durable host's workspace. It is part of the request a RequestID
 	// names: a resend with another conversation is CodeRequestConflict.
 	ConversationID string `json:"conversation_id,omitempty"`
+	// ExpectedRunID pins a continuation to the last run of this conversation.
+	ExpectedRunID string `json:"expected_run_id,omitempty"`
 }
 
 // RunsResponse lists the runs a host holds that have not ended: active or
@@ -297,6 +299,9 @@ const (
 	CodeWorkspaceMismatch ErrorCode = "workspace_mismatch"
 	// CodeConversationBusy is 409: the conversation's latest run is live.
 	CodeConversationBusy ErrorCode = "conversation_busy"
+	// CodeStaleRevision is 409: the conversation has advanced; nothing was started.
+	CodeStaleRevision       ErrorCode = "stale_revision"
+	CodeUnknownConversation ErrorCode = "unknown_conversation" // 404
 	// CodeNotSteerable is 409: the run takes no steering: it ended, is
 	// finishing, or runs on an in-memory host.
 	CodeNotSteerable ErrorCode = "not_steerable"

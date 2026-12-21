@@ -293,6 +293,8 @@ type Request struct {
 	// refused (RefusedConversationLive) instead of becoming a follow-up. A
 	// client that offers steering for live work, such as a host, sets it.
 	NextTurn bool
+	// ExpectedRunID pins a NextTurn to the conversation's latest accepted run.
+	ExpectedRunID string
 	// HandoffOf starts a new conversation from a handoff record of this one.
 	HandoffOf string
 	// AskDuring asks a text-only side question during this live run.
@@ -343,6 +345,8 @@ func (r *Request) normalize() (limited bool, err error) {
 		return false, &inference.InputError{Field: "request", Message: "a run continues a conversation, hands one off or asks during a run, not several at once"}
 	case r.FollowUpDuring != "" && (r.Conversation == "" || limited || r.Retain || r.MaxContextBytes != 0):
 		return false, &inference.InputError{Field: "follow_up", Message: "a follow-up pinned to a run names its conversation and takes no limits or retention"}
+	case r.ExpectedRunID != "" && !r.NextTurn:
+		return false, &inference.InputError{Field: "expected_run_id", Message: "a revision pin requires a next turn"}
 	case r.NextTurn && (r.Conversation == "" || r.FollowUpDuring != ""):
 		return false, &inference.InputError{Field: "next_turn", Message: "a next turn names its conversation and is not a follow-up"}
 	case len(r.Skills) > 0 && (r.AskDuring != "" || r.FollowUpDuring != ""):

@@ -59,7 +59,7 @@ SELECT id FROM runs WHERE conversation_id = ? ORDER BY seq DESC LIMIT 1;
 
 -- name: ClientRequest :many
 SELECT r.id, r.conversation_id, r.seq, r.outcome, c.workspace, u.content AS prompt, rec.disposition, w.side_of_run_id,
-       w.side_kind, so.conversation_id AS side_of_conversation, c.handoff_of
+       w.side_kind, so.conversation_id AS side_of_conversation, c.handoff_of, w.follows_run_id
 FROM work_runs w
 JOIN runs r ON r.id = w.run_id
 JOIN conversations c ON c.id = r.conversation_id
