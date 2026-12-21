@@ -43,6 +43,7 @@ public enum ReadError: Error, Sendable, Equatable, LocalizedError {
     case malformedJSON
     case truncatedOutput
     case assistantResultMismatch
+    case decisionMismatch
 
     public var errorDescription: String? {
         switch self {
@@ -54,6 +55,8 @@ public enum ReadError: Error, Sendable, Equatable, LocalizedError {
             "The callosum read response was too large to load."
         case .assistantResultMismatch:
             "The conversation does not match the assistant’s recorded result."
+        case .decisionMismatch:
+            "The decision does not match the run and conversation recorded in the inbox."
         }
     }
 }
