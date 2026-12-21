@@ -23,6 +23,12 @@ func OpenJobs(ctx context.Context, dataDir string) (*jobs.Manager, error) {
 	return jobs.Open(ctx, dataDir)
 }
 
+// OpenJobManager opens a manager using this runtime's data directory. The
+// host owns its lifetime and closes it independently of client connections.
+func (rt *Runtime) OpenJobManager(ctx context.Context) (*jobs.Manager, error) {
+	return OpenJobs(ctx, rt.opt.DataDir)
+}
+
 // JobBusyError is ErrWorkspaceBusy for a workspace held by the background
 // job JobID (see package jobs) rather than by an agent run. Nothing was
 // recorded or sent. The job's owner or any other client can stop it; the

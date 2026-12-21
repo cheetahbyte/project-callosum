@@ -224,6 +224,18 @@ The sections below describe the target architecture, not shipped features.
 
 [Roadmap](docs/roadmap.md) · [Specifications](docs/specs/README.md) · [Engineering guide](docs/engineering.md)
 
+### Host-owned checks
+
+Use the [local host's job API](docs/specs/0047-host-owned-jobs.md) to keep a long check running after its client disconnects. In the intended checkout, run `callosum host serve --socket PATH` with an absolute socket path in a private directory. In another terminal, set `socket` to the same path and submit an argument vector (no shell expansion):
+
+```sh
+curl --unix-socket "$socket" -H 'Content-Type: application/json' \
+  --data '{"request_id":"test-1","command":["go","test","./..."]}' \
+  http://localhost/v1/jobs
+```
+
+Use `GET /v1/jobs` to find jobs after reconnecting, even if you did not save an ID. Use a job ID at `GET /v1/jobs/ID` for status, `GET /v1/jobs/ID/output?from=0` for retained output (base64 in JSON), or `POST /v1/jobs/ID/stop` to request cancellation. Resend the same request ID and arguments to recover an uncertain start without launching twice. The host must stay alive for the job to continue. A job uses the configured checkout's writer slot and runs as the host's OS user. Paired network and browser clients cannot use this API.
+
 ## Product commitments
 
 - **Observability is a core product principle.** For any run, a user should be able to tell what initiated it, what is happening or blocking progress, what changed, and what remains uncertain. This must work locally without an external monitoring service.

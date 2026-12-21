@@ -9,6 +9,7 @@
 - [Project guidance](0024-project-guidance.md): agent runs send the workspace's root `AGENTS.md` as untrusted guidance.
 - [Code Mode](0029-code-mode.md): every agent run offers `code`, a Starlark script over the read-only tools in a bounded interpreter process.
 - [MCP stdio server](0030-mcp-stdio-server.md): explicitly attach one user-defined MCP server that decides its own permissions.
+- [Host-owned background jobs](0047-host-owned-jobs.md): start a local check that survives client disconnect and can be inspected or stopped from another client.
 - [Background jobs](0031-background-jobs.md): the runtime owns a user-started command while the session keeps its prompt; a job and a coding turn never share a workspace.
 - [Configuration, model and reasoning effort](0027-configuration-and-model-selection.md): settings from the request, environment and TOML files, resolved by the runtime for every client.
 - [Skills](0028-skills.md): list skills offline and activate one explicitly for a single agent run.

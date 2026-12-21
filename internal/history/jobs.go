@@ -26,17 +26,20 @@ const (
 
 // Errors about jobs. Callers match them with errors.Is.
 var (
-	ErrJobNotFound  = errors.New("no job with that ID in this working directory")
-	ErrJobAmbiguous = errors.New("job ID prefix matches more than one job; use more characters")
-	ErrJobSettled   = errors.New("job already has a recorded ending")
+	ErrJobNotFound      = errors.New("no job with that ID in this working directory")
+	ErrJobAmbiguous     = errors.New("job ID prefix matches more than one job; use more characters")
+	ErrJobSettled       = errors.New("job already has a recorded ending")
+	ErrJobReceiptExists = errors.New("job request already accepted")
+	ErrJobRequestReused = errors.New("job request ID already used with different input")
 )
 
 // JobRequest is what is recorded when a job is accepted. The command line
 // itself is never stored here, only its digest.
 type JobRequest struct {
-	Workspace     string
-	CommandSHA256 string
-	Timeout       time.Duration
+	Workspace              string
+	CommandSHA256          string
+	Timeout                time.Duration
+	RequestID, Fingerprint string // optional receipt
 }
 
 // JobSettlement is the one terminal record of a job.
@@ -87,6 +90,9 @@ func (s *Store) AcceptJob(ctx context.Context, r JobRequest) (*JobOwner, error) 
 	if r.Workspace == "" || r.CommandSHA256 == "" || r.Timeout <= 0 {
 		return nil, fmt.Errorf("history: incomplete job: %w", ErrInvalid)
 	}
+	if (r.RequestID == "") != (r.Fingerprint == "") {
+		return nil, fmt.Errorf("history: incomplete job receipt: %w", ErrInvalid)
+	}
 	if err := s.root.MkdirAll("jobs", 0o700); err != nil {
 		return nil, fsError("cannot create the jobs directory", err)
 	}
@@ -96,9 +102,24 @@ func (s *Store) AcceptJob(ctx context.Context, r JobRequest) (*JobOwner, error) 
 		return nil, err
 	}
 	err = s.writeTx(ctx, "accept job", func(q *sqldb.Queries, now int64) error {
-		return q.InsertJob(ctx, sqldb.InsertJobParams{
+		if r.RequestID != "" {
+			if _, readErr := q.GetJobReceipt(ctx, sqldb.GetJobReceiptParams{Workspace: r.Workspace, RequestID: r.RequestID}); readErr == nil {
+				return refuse(ErrJobReceiptExists)
+			} else if !errors.Is(readErr, sql.ErrNoRows) {
+				return readErr
+			}
+		}
+		if insertErr := q.InsertJob(ctx, sqldb.InsertJobParams{
 			ID: id, Workspace: r.Workspace, InstanceID: s.instance,
 			CommandSha256: r.CommandSHA256, TimeoutNs: int64(r.Timeout), AcceptedAt: now,
+		}); insertErr != nil {
+			return insertErr
+		}
+		if r.RequestID == "" {
+			return nil
+		}
+		return q.InsertJobReceipt(ctx, sqldb.InsertJobReceiptParams{
+			Workspace: r.Workspace, RequestID: r.RequestID, Fingerprint: r.Fingerprint, JobID: id,
 		})
 	})
 	if err != nil {
@@ -106,6 +127,21 @@ func (s *Store) AcceptJob(ctx context.Context, r JobRequest) (*JobOwner, error) 
 		return nil, err
 	}
 	return &JobOwner{ID: id, s: s, lock: lock}, nil
+}
+
+// JobByReceipt returns the original job, or a zero record if nothing was accepted.
+func (s *Store) JobByReceipt(ctx context.Context, workspace, requestID, fingerprint string) (JobRecord, error) {
+	r, err := s.q.GetJobReceipt(ctx, sqldb.GetJobReceiptParams{Workspace: workspace, RequestID: requestID})
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return JobRecord{}, nil
+	case err != nil:
+		return JobRecord{}, storageError("read job receipt", err)
+	case r.Fingerprint != fingerprint:
+		return JobRecord{}, ErrJobRequestReused
+	default:
+		return s.Job(ctx, workspace, r.JobID)
+	}
 }
 
 // Started records that the command was launched as process pid.
@@ -164,20 +200,38 @@ func (o *JobOwner) Close() error {
 
 // Jobs returns the jobs of workspace, most recently accepted first.
 func (s *Store) Jobs(ctx context.Context, workspace string) ([]JobRecord, error) {
+	rows, _, err := s.listJobs(ctx, workspace, -1)
+	return rows, err
+}
+
+// RecentJobs returns at most limit jobs in the checkout, newest first.
+func (s *Store) RecentJobs(ctx context.Context, workspace string, limit int) ([]JobRecord, bool, error) {
+	return s.listJobs(ctx, workspace, int64(limit))
+}
+
+func (s *Store) listJobs(ctx context.Context, workspace string, limit int64) ([]JobRecord, bool, error) {
 	if workspace == "" {
-		return nil, fmt.Errorf("history: no workspace: %w", ErrInvalid)
+		return nil, false, fmt.Errorf("history: no workspace: %w", ErrInvalid)
 	}
-	rows, err := s.q.ListJobs(ctx, workspace)
+	rowLimit := limit
+	if limit > 0 {
+		rowLimit++
+	}
+	rows, err := s.q.ListJobs(ctx, sqldb.ListJobsParams{Workspace: workspace, RowLimit: rowLimit})
 	if err != nil {
-		return nil, storageError("list jobs", err)
+		return nil, false, storageError("list jobs", err)
+	}
+	truncated := limit > 0 && int64(len(rows)) > limit
+	if truncated {
+		rows = rows[:limit]
 	}
 	out := make([]JobRecord, len(rows))
 	for i, row := range rows {
 		if out[i], err = s.jobRecord(ctx, row); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 	}
-	return out, nil
+	return out, truncated, nil
 }
 
 // Job returns the job of workspace named by id, which may be a unique

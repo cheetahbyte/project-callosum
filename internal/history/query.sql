@@ -474,6 +474,12 @@ ORDER BY d.accepted_at, d.child_run_id;
 INSERT INTO jobs (id, workspace, instance_id, computer, initiator, grant_mode, granter, grant_via, command_sha256, timeout_ns, state, accepted_at)
 VALUES (?, ?, ?, 'local', 'user', 'allow_native', 'runtime', 'trusted_default', ?, ?, 'accepted', ?);
 
+-- name: InsertJobReceipt :exec
+INSERT INTO job_receipts (workspace, request_id, fingerprint, job_id) VALUES (?, ?, ?, ?);
+
+-- name: GetJobReceipt :one
+SELECT fingerprint, job_id FROM job_receipts WHERE workspace = ? AND request_id = ?;
+
 -- name: StartJob :execrows
 UPDATE jobs SET state = 'running', pid = ?, started_at = ? WHERE id = ? AND state = 'accepted';
 
@@ -495,7 +501,7 @@ ORDER BY id
 LIMIT 2;
 
 -- name: ListJobs :many
-SELECT * FROM jobs WHERE workspace = ? ORDER BY accepted_at DESC, id;
+SELECT * FROM jobs WHERE workspace = sqlc.arg(workspace) ORDER BY accepted_at DESC, id LIMIT sqlc.arg(row_limit);
 
 -- name: InsertAssistant :exec
 INSERT INTO assistants (id, name, created_at) VALUES (?, ?, ?);

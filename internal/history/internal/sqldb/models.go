@@ -183,6 +183,13 @@ type Job struct {
 	EndedAt          sql.NullInt64
 }
 
+type JobReceipt struct {
+	Workspace   string
+	RequestID   string
+	Fingerprint string
+	JobID       string
+}
+
 type MemoryRoot struct {
 	Singleton int64
 	Path      string

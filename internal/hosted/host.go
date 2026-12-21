@@ -66,6 +66,7 @@ import (
 
 	"github.com/cheetahbyte/project-callosum/internal/hosted/wire"
 	"github.com/cheetahbyte/project-callosum/internal/inference"
+	"github.com/cheetahbyte/project-callosum/internal/jobs"
 	"github.com/cheetahbyte/project-callosum/internal/remote"
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
@@ -172,6 +173,7 @@ type Host struct {
 	ln     net.Listener
 	lock   *os.File
 	srv    *http.Server
+	jobs   *jobs.Manager // owned by this host, not by a client connection
 	access *remoteAccess // optional network listener and its socket-only administration
 
 	info wire.HostInfo // Workspace is set for a durable host
@@ -237,6 +239,14 @@ func Listen(opts Options) (*Host, error) {
 		requests: map[string]*run{},
 
 		listChanged: make(chan struct{}),
+	}
+	if opts.Runtime != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), recoverWait)
+		h.jobs, err = opts.Runtime.OpenJobManager(ctx)
+		cancel()
+		if err != nil {
+			return nil, errors.Join(fmt.Errorf("hosted: cannot open jobs: %w", err), h.Close())
+		}
 	}
 	if opts.Remote != nil {
 		h.access, err = openRemoteAccess(opts.SocketPath, *opts.Remote)
@@ -317,6 +327,9 @@ func (h *Host) Close() error {
 			if err := h.access.listener.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
 				h.closeErr = errors.Join(h.closeErr, err)
 			}
+		}
+		if h.jobs != nil {
+			h.closeErr = errors.Join(h.closeErr, h.jobs.Close())
 		}
 		h.closeErr = errors.Join(h.closeErr, h.lock.Close())
 	})

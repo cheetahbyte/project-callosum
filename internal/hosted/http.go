@@ -27,6 +27,7 @@ const (
 
 func (h *Host) routes() http.Handler {
 	mux := h.mux()
+	h.socketJobs(mux)
 	// Discovery uses host credentials and is available only on the local socket.
 	mux.HandleFunc("GET /v1/models", func(w http.ResponseWriter, r *http.Request) {
 		if h.opts.Runtime == nil {

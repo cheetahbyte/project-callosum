@@ -148,3 +148,38 @@ func TestOpenJobsNeedsAnAbsoluteDataDirectory(t *testing.T) {
 		t.Errorf("a refused data directory was created: %v", err)
 	}
 }
+
+func TestRuntimeJobReceiptIsSharedByManagers(t *testing.T) {
+	workspace, home := t.TempDir(), t.TempDir()
+	rt := runtime.New(runtime.Options{DataDir: home, Workspace: workspace})
+	owner, err := rt.OpenJobManager(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if closeErr := owner.Close(); closeErr != nil {
+			t.Error(closeErr)
+		}
+	})
+	ctx := deadline(t)
+	gate := filepath.Join(t.TempDir(), "gate")
+	req := jobs.Request{Workspace: workspace, Command: []string{os.Args[0], "job-fixture", gate}}
+	started, dup, err := owner.StartOnce(ctx, "test", req)
+	if err != nil || dup || started.ID == "" {
+		t.Fatalf("first admission = %+v, duplicate=%t, %v", started, dup, err)
+	}
+	other := jobManager(t, home)
+	recent, truncated, err := other.Recent(ctx, workspace, 1)
+	if err != nil || truncated || len(recent) != 1 || recent[0].ID != started.ID || recent[0].State != jobs.StateRunning || recent[0].Command != nil {
+		t.Fatalf("recent jobs = %+v, truncated=%t, %v", recent, truncated, err)
+	}
+	req.Timeout = jobs.DefaultTimeout
+	existing, dup, err := other.StartOnce(ctx, "test", req)
+	if err != nil || !dup || existing.ID != started.ID {
+		t.Fatalf("equivalent resend = %+v, duplicate=%t, %v", existing, dup, err)
+	}
+	req.Grace = time.Millisecond
+	if _, _, err := other.StartOnce(ctx, "test", req); !errors.Is(err, jobs.ErrRequestReused) {
+		t.Fatalf("different request = %v", err)
+	}
+}

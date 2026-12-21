@@ -65,6 +65,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/cheetahbyte/project-callosum/internal/history"
 	"github.com/cheetahbyte/project-callosum/internal/localtools"
@@ -109,6 +111,8 @@ const (
 	DefaultGrace = 3 * time.Second
 	// MaxCommandBytes bounds the argument vector of a job.
 	MaxCommandBytes = 64 << 10
+	// MaxRecentJobs bounds a discovery read, including the default response.
+	MaxRecentJobs = 50
 	// SegmentBytes is the size of one output segment.
 	SegmentBytes = 256 << 10
 	// MaxOutputBytes is the most output kept for one job.
@@ -147,6 +151,8 @@ var (
 	ErrAmbiguous = history.ErrJobAmbiguous
 	// ErrClosed means the Manager was closed.
 	ErrClosed = errors.New("the job manager is closed")
+	// ErrRequestReused means the request ID names different job input.
+	ErrRequestReused = history.ErrJobRequestReused
 )
 
 // BusyError is ErrWorkspaceBusy for a workspace that the living job JobID
@@ -326,6 +332,66 @@ func (m *Manager) Start(ctx context.Context, r Request) (*Handle, error) {
 	if err := r.normalize(); err != nil {
 		return nil, err
 	}
+	h, err := m.startNormalized(ctx, r, "", "")
+	if err != nil {
+		return nil, err
+	}
+	return h, nil
+}
+
+// StartOnce starts a job or returns the job previously accepted for this
+// request ID in the workspace. An accepted launch failure is a job state,
+// not a refusal. A duplicate never invokes Observe or launches a command.
+func (m *Manager) StartOnce(ctx context.Context, requestID string, r Request) (Job, bool, error) {
+	if strings.TrimSpace(requestID) == "" || len(requestID) > 128 || strings.IndexFunc(requestID, unicode.IsControl) >= 0 {
+		return Job{}, false, fmt.Errorf("%w: a valid request ID is required", ErrInvalid)
+	}
+	if err := r.normalize(); err != nil {
+		return Job{}, false, err
+	}
+	for _, arg := range r.Command {
+		if !utf8.ValidString(arg) {
+			return Job{}, false, fmt.Errorf("%w: request IDs require UTF-8 arguments", ErrInvalid)
+		}
+	}
+	// Use the normalized input so an explicit default and an omitted
+	// default identify the same job. Do not retain the arguments here.
+	raw, err := json.Marshal(struct {
+		Command []string
+		Timeout time.Duration
+		Grace   time.Duration
+	}{Command: r.Command, Timeout: r.Timeout, Grace: r.Grace})
+	if err != nil {
+		return Job{}, false, fmt.Errorf("%w: the command cannot be recorded", ErrInvalid)
+	}
+	sum := sha256.Sum256(raw)
+	fingerprint := hex.EncodeToString(sum[:])
+	lookup := func() (Job, bool, error) {
+		rec, readErr := m.store.JobByReceipt(ctx, r.Workspace, requestID, fingerprint)
+		if readErr != nil || rec.ID == "" {
+			return Job{}, false, readErr
+		}
+		return m.job(rec), true, nil
+	}
+	if job, duplicate, lookupErr := lookup(); duplicate || lookupErr != nil {
+		return job, duplicate, lookupErr
+	}
+	h, err := m.startNormalized(ctx, r, requestID, fingerprint)
+	if h != nil {
+		job, _ := h.Result()
+		return job, false, nil
+	}
+	// Another caller could have accepted between lookup and acquisition
+	// of the writer slot. Prefer that receipt over a busy refusal.
+	if errors.Is(err, ErrWorkspaceBusy) || errors.Is(err, history.ErrJobReceiptExists) {
+		if job, duplicate, lookupErr := lookup(); duplicate || lookupErr != nil {
+			return job, duplicate, lookupErr
+		}
+	}
+	return Job{}, false, err
+}
+
+func (m *Manager) startNormalized(ctx context.Context, r Request, requestID, fingerprint string) (*Handle, error) {
 	m.mu.Lock()
 	if m.closed {
 		m.mu.Unlock()
@@ -333,7 +399,7 @@ func (m *Manager) Start(ctx context.Context, r Request) (*Handle, error) {
 	}
 	m.wg.Add(1) // held by Start until supervise takes over
 	m.mu.Unlock()
-	h, err := m.start(ctx, r)
+	h, err := m.start(ctx, r, requestID, fingerprint)
 	if err != nil {
 		m.wg.Done()
 	}
@@ -382,7 +448,7 @@ func canonical(workspace string) (string, error) {
 	return dir, nil
 }
 
-func (m *Manager) start(ctx context.Context, r Request) (*Handle, error) {
+func (m *Manager) start(ctx context.Context, r Request, requestID, fingerprint string) (*Handle, error) {
 	// The writer slot first: a busy workspace is refused with no record.
 	ws, err := localtools.OpenNative(r.Workspace)
 	switch {
@@ -399,6 +465,7 @@ func (m *Manager) start(ctx context.Context, r Request) (*Handle, error) {
 	sum := sha256.Sum256(raw)
 	owner, err := m.store.AcceptJob(ctx, history.JobRequest{
 		Workspace: r.Workspace, CommandSHA256: hex.EncodeToString(sum[:]), Timeout: r.Timeout,
+		RequestID: requestID, Fingerprint: fingerprint,
 	})
 	if err != nil {
 		_ = ws.Close() // nothing ran
@@ -422,10 +489,14 @@ func (m *Manager) start(ctx context.Context, r Request) (*Handle, error) {
 		run.settle(history.JobSettlement{State: history.JobLaunchFailed})
 		run.release()
 		_, settleErr := h.Result()
-		return nil, fmt.Errorf("job %s was accepted but its command could not be started: %w", owner.ID, errors.Join(err, settleErr))
+		return h, fmt.Errorf("job %s was accepted but its command could not be started: %w", owner.ID, errors.Join(err, settleErr))
 	}
 	pid := run.proc.pid()
-	if err := owner.Started(ctx, pid); err != nil {
+	// Once accepted, finishing startup is the owner's responsibility, not
+	// the initiating client's. Keep the write bounded even after disconnect.
+	started, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleWait)
+	defer cancel()
+	if err := owner.Started(started, pid); err != nil {
 		// The command runs but that cannot be recorded: stop it at once.
 		run.proc.kill()
 		code := run.proc.wait()
@@ -433,7 +504,7 @@ func (m *Manager) start(ctx context.Context, r Request) (*Handle, error) {
 		run.settle(history.JobSettlement{State: history.JobStopped, ExitCode: &code})
 		run.release()
 		_, settleErr := h.Result()
-		return nil, fmt.Errorf("job %s was stopped because its start could not be recorded: %w", owner.ID, errors.Join(err, settleErr))
+		return h, fmt.Errorf("job %s was stopped because its start could not be recorded: %w", owner.ID, errors.Join(err, settleErr))
 	}
 	m.mu.Lock()
 	m.owned[h.ID] = h
@@ -614,6 +685,27 @@ func (m *Manager) List(ctx context.Context, workspace string) ([]Job, error) {
 	return out, nil
 }
 
+// Recent lists bounded checkout job metadata, newest accepted first. It
+// reports whether there are older rows and does not read command arguments.
+func (m *Manager) Recent(ctx context.Context, workspace string, limit int) ([]Job, bool, error) {
+	if limit < 1 || limit > MaxRecentJobs {
+		return nil, false, fmt.Errorf("%w: list limit must be between 1 and %d", ErrInvalid, MaxRecentJobs)
+	}
+	workspace, err := canonical(workspace)
+	if err != nil {
+		return nil, false, err
+	}
+	recs, truncated, err := m.store.RecentJobs(ctx, workspace, limit)
+	if err != nil {
+		return nil, false, err
+	}
+	out := make([]Job, len(recs))
+	for i, rec := range recs {
+		out[i] = m.jobStatus(rec)
+	}
+	return out, truncated, nil
+}
+
 // Status returns the job of workspace named by id or a unique prefix of at
 // least four characters.
 func (m *Manager) Status(ctx context.Context, workspace, id string) (Job, error) {
@@ -785,8 +877,8 @@ func (m *Manager) RemoveOutput(ctx context.Context, workspace, id string) (Job, 
 	return j, nil
 }
 
-// job is rec as a client sees it, with what the managed files add.
-func (m *Manager) job(rec history.JobRecord) Job {
+// jobStatus projects lifecycle and output size without reading the command.
+func (m *Manager) jobStatus(rec history.JobRecord) Job {
 	j := Job{
 		ID: rec.ID, Workspace: rec.Workspace, Timeout: rec.Timeout, AcceptedAt: rec.AcceptedAt, StartedAt: rec.StartedAt,
 		EndedAt: rec.EndedAt, PID: rec.PID, ExitCode: rec.ExitCode, OutputBytes: rec.OutputBytes,
@@ -807,6 +899,12 @@ func (m *Manager) job(rec history.JobRecord) Job {
 	if !rec.Settled() {
 		j.OutputBytes = outputBytes(m.files, rec.ID)
 	}
+	return j
+}
+
+// job also reads the argument vector for manager clients that need it.
+func (m *Manager) job(rec history.JobRecord) Job {
+	j := m.jobStatus(rec)
 	raw, err := m.files.ReadFile(path.Join(rec.ID, commandFile))
 	if err != nil || json.Unmarshal(raw, &j.Command) != nil {
 		j.Command = nil

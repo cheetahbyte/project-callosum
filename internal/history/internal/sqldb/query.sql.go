@@ -1530,6 +1530,27 @@ func (q *Queries) GetJob(ctx context.Context, id string) (Job, error) {
 	return i, err
 }
 
+const getJobReceipt = `-- name: GetJobReceipt :one
+SELECT fingerprint, job_id FROM job_receipts WHERE workspace = ? AND request_id = ?
+`
+
+type GetJobReceiptParams struct {
+	Workspace string
+	RequestID string
+}
+
+type GetJobReceiptRow struct {
+	Fingerprint string
+	JobID       string
+}
+
+func (q *Queries) GetJobReceipt(ctx context.Context, arg GetJobReceiptParams) (GetJobReceiptRow, error) {
+	row := q.db.QueryRowContext(ctx, getJobReceipt, arg.Workspace, arg.RequestID)
+	var i GetJobReceiptRow
+	err := row.Scan(&i.Fingerprint, &i.JobID)
+	return i, err
+}
+
 const getMemory = `-- name: GetMemory :many
 SELECT id, assistant_id, responsibility_id, text, created_at, forgotten_at FROM assistant_memory WHERE id = ?
 `
@@ -2272,6 +2293,27 @@ func (q *Queries) InsertJob(ctx context.Context, arg InsertJobParams) error {
 		arg.CommandSha256,
 		arg.TimeoutNs,
 		arg.AcceptedAt,
+	)
+	return err
+}
+
+const insertJobReceipt = `-- name: InsertJobReceipt :exec
+INSERT INTO job_receipts (workspace, request_id, fingerprint, job_id) VALUES (?, ?, ?, ?)
+`
+
+type InsertJobReceiptParams struct {
+	Workspace   string
+	RequestID   string
+	Fingerprint string
+	JobID       string
+}
+
+func (q *Queries) InsertJobReceipt(ctx context.Context, arg InsertJobReceiptParams) error {
+	_, err := q.db.ExecContext(ctx, insertJobReceipt,
+		arg.Workspace,
+		arg.RequestID,
+		arg.Fingerprint,
+		arg.JobID,
 	)
 	return err
 }
@@ -3095,11 +3137,16 @@ func (q *Queries) ListConversations(ctx context.Context, workspace string) ([]Li
 }
 
 const listJobs = `-- name: ListJobs :many
-SELECT id, workspace, instance_id, computer, initiator, grant_mode, granter, grant_via, command_sha256, timeout_ns, state, pid, exit_code, output_bytes, output_incomplete, accepted_at, started_at, stop_requested_at, ended_at FROM jobs WHERE workspace = ? ORDER BY accepted_at DESC, id
+SELECT id, workspace, instance_id, computer, initiator, grant_mode, granter, grant_via, command_sha256, timeout_ns, state, pid, exit_code, output_bytes, output_incomplete, accepted_at, started_at, stop_requested_at, ended_at FROM jobs WHERE workspace = ?1 ORDER BY accepted_at DESC, id LIMIT ?2
 `
 
-func (q *Queries) ListJobs(ctx context.Context, workspace string) ([]Job, error) {
-	rows, err := q.db.QueryContext(ctx, listJobs, workspace)
+type ListJobsParams struct {
+	Workspace string
+	RowLimit  int64
+}
+
+func (q *Queries) ListJobs(ctx context.Context, arg ListJobsParams) ([]Job, error) {
+	rows, err := q.db.QueryContext(ctx, listJobs, arg.Workspace, arg.RowLimit)
 	if err != nil {
 		return nil, err
 	}
