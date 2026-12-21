@@ -19,6 +19,8 @@
 
 ## M7 proposals
 
+- [Recurring responsibility checks](0038-recurring-responsibilities.md): save an interval, run an explicit owner and inspect recent work across assistants.
+
 - [Assistant check-ins](0037-assistant-check-ins.md): schedule one investigation and return to the result in its conversation.
 
 - [Persistent assistants](0021-assistants.md): a named assistant with explicit, scoped memory and responsibilities; each explicit trigger starts one ordinary agent run in shared work history.

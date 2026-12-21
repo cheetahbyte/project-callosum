@@ -22,6 +22,10 @@ const assistantUsage = `Usage: callosum assistant create NAME
        callosum assistant end RESPONSIBILITY_ID
        callosum assistant trigger [--trigger-id ID] [--timeout 30m] [--model M] [--effort E] RESPONSIBILITY_ID
        callosum assistant schedule --trigger-id ID --at TIME --start-within DURATION --timeout DURATION [--model M] [--effort E] RESPONSIBILITY_ID
+       callosum assistant repeat --every DURATION --timeout DURATION RESPONSIBILITY_ID
+       callosum assistant unrepeat RESPONSIBILITY_ID
+       callosum assistant repeats
+       callosum assistant serve
        callosum assistant inbox
        callosum assistant status NAME
 
@@ -41,7 +45,13 @@ for one trigger at an RFC3339 time, within its start window, with no retry.
 The timeout bounds the run, not the wait. status shows the assistant,
 its scoped memory, responsibilities, triggers and outcomes without contacting
 a model. Results go to stdout as key=value lines; a triggered run streams
-like a prompt.`
+like a prompt.
+
+repeat saves an interval; keep assistant serve running in this checkout
+for checks to run. Each uses the owner's model settings and native tools
+and can incur model costs. Missed intervals are not replayed. Ctrl-C stops
+the owner and its current check. unrepeat stops future checks only.
+repeats and inbox inspect schedules and recent work without inference.`
 
 // assistantCommand runs `callosum assistant ...`. Each subcommand is one
 // call into the runtime; this function only parses and renders.
@@ -54,6 +64,10 @@ func assistantCommand(args []string, out, errOut io.Writer) int {
 		return printText(out, assistantUsage)
 	}
 	sub := args[0]
+	switch sub {
+	case "repeat", "unrepeat", "repeats", "serve":
+		return repeatCommand(args, out, errOut)
+	}
 	if sub == "inbox" && len(args) == 1 {
 		return assistantInbox(hostRuntime(), out, errOut)
 	}

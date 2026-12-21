@@ -596,7 +596,49 @@ def assistant_check_in(repo):
     require(answer in saved and work['run_id'] in saved, 'linked conversation lost the result')
 
 
-CASES = (assistant_check_in, workspace_search, edit_test_retest, cross_process_resume, removed_grant_flags,
+def recurring_assistant(repo):
+    repo.cli('assistant', 'create', 'Scout')
+    assigned = repo.cli('assistant', 'assign', 'Scout', 'Investigate the private fixture')
+    rid = identifier(assigned.stdout, 'responsibility')
+    repo.cli('assistant', 'repeat', '--every', '5s', '--timeout', '10s', rid)
+    require(rid in repo.cli('assistant', 'repeats').stdout, 'interval not saved')
+    entered, release = Event(), Event()
+
+    def script():
+        first = yield
+        require('private fixture' in text(first['messages'][-1]), 'wrong responsibility')
+        entered.set()
+        require(release.wait(8), 'check-in not released')
+        yield 'Private fixture report'
+
+    turn = script()
+    next(turn)
+    repo.server.reset(turn)
+    owner = Background(repo, ['assistant', 'serve'], repo.env | repo.soma)
+    try:
+        require(entered.wait(14), f'owner never started a check: {owner.stderr()}')
+        # Do not reset the scripted provider while it still owns an active request.
+        removed = repo.spawn([repo.binary, 'assistant', 'unrepeat', rid], repo.env)
+        require(removed.returncode == 0, f'unrepeat failed: {removed.stderr}')
+        release.set()
+        completed = owner.await_line('status=completed')
+        run = identifier(completed, 'run')
+        require(run != 'none' and rid in completed, 'check missing its attribution')
+        owner.proc.send_signal(signal.SIGINT)
+        require(owner.proc.wait(10) == 0, 'owner did not stop cleanly')
+        if repo.server.issue:
+            raise repo.server.issue
+        require(repo.server.requests == 1, 'repeated or lost investigation')
+    finally:
+        release.set()
+        owner.finish(signal.SIGKILL)
+    inbox = repo.cli('assistant', 'inbox').stdout
+    require(run in inbox and 'completed' in inbox and 'private fixture' not in inbox.lower(),
+            'inbox lost the run or leaked its payload')
+    require(rid not in repo.cli('assistant', 'repeats').stdout, 'interval survived unrepeat')
+
+
+CASES = (recurring_assistant, assistant_check_in, workspace_search, edit_test_retest, cross_process_resume, removed_grant_flags,
          default_toolset, outside_path_rejected, ask_during_run, hosted_reconnect, hosted_bridge)
 
 
