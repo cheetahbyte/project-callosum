@@ -45,6 +45,7 @@ import (
 	"time"
 
 	"github.com/cheetahbyte/project-callosum/internal/hosted/wire"
+	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
 // baseURL is a placeholder: every connection goes to the socket.
@@ -146,6 +147,13 @@ func (c *Client) Host(ctx context.Context) (wire.HostInfo, error) {
 	var info wire.HostInfo
 	err := c.call(ctx, http.MethodGet, "/v1/host", nil, &info)
 	return info, err
+}
+
+// Models discovers the local host's catalog without starting a run.
+func (c *Client) Models(ctx context.Context) (runtime.ModelCatalog, error) {
+	var catalog runtime.ModelCatalog
+	err := c.call(ctx, http.MethodGet, "/v1/models", nil, &catalog)
+	return catalog, err
 }
 
 // Snapshot returns the current state of a run. Pass a ctx with a

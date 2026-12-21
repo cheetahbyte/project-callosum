@@ -89,7 +89,10 @@ struct HostedEndToEndTests {
         #expect(await eventually { second.turns.value?.map(\.prompt) == [p.start] })
 
         // The conversation continues in the host.
-        second.composerModelChoice = .init(upstream: "alternate", model: "second-model")
+        let catalog = try await second.discoverModels()
+        let entry = try #require(catalog.matching("SECOND").first)
+        #expect(entry.efforts == [.high])
+        second.composerModelChoice = .init(upstream: entry.upstream, model: entry.id, effort: entry.efforts.first)
         second.draft = p.continue
         #expect(second.runMode == .hosted)
         await second.requestFollowUp()?.value

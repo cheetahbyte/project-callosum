@@ -850,6 +850,15 @@ public final class AppModel {
         }
     }
 
+    /// Only the open model picker requests discovery. Never fall back to a
+    /// different runtime on a hosted failure.
+    public func discoverModels() async throws -> ModelCatalog {
+        guard let tool = callosum, let checkout = selectedCheckout, checkout.isUsable else {
+            throw CommandError.invalidRequest("Choose a usable checkout and configure callosum first.")
+        }
+        return try await ModelCatalog.load(executable: tool, checkout: checkout.url, hosted: runMode == .hosted)
+    }
+
     /// Remembers only the three model fields, for future new composers.
     public func rememberComposerModelChoice() {
         guard composerKey != nil else { return }

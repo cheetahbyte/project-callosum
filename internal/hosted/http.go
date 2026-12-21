@@ -27,6 +27,14 @@ const (
 
 func (h *Host) routes() http.Handler {
 	mux := h.mux()
+	// Discovery uses host credentials and is available only on the local socket.
+	mux.HandleFunc("GET /v1/models", func(w http.ResponseWriter, r *http.Request) {
+		if h.opts.Runtime == nil {
+			h.writeError(w, http.StatusBadRequest, wire.CodeInvalidRequest, "model discovery needs a durable host")
+			return
+		}
+		h.writeJSON(w, http.StatusOK, h.opts.Runtime.ModelCatalog(r.Context()))
+	})
 	if h.access != nil {
 		h.socketAdmin(mux)
 	}

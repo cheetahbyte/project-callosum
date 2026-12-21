@@ -84,6 +84,18 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
 
+    def do_GET(self):
+        require(self.headers.get("Authorization") == "Bearer " + TOKEN, "wrong discovery token")
+        if self.path == "/v1/upstreams":
+            result = {"upstreams": ["alternate"]}
+        else:
+            require(self.path == "/v1/info?upstream=alternate", "unexpected catalog")
+            result = {"models": [{"id": "second-model", "thinking": ["high"]}]}
+        self.send_response(200)
+        self.send_header("Soma-Protocol", "2")
+        self.end_headers()
+        self.wfile.write(json.dumps(result).encode())
+
     def do_POST(self):
         server = self.server
         try:
@@ -93,6 +105,8 @@ class Handler(BaseHTTPRequestHandler):
             turns = body["request"]["messages"]
             follow_up = any(m["role"] == "user" and text(m) == FOLLOW_UP for m in turns)
             target = ("alternate", "second-model") if follow_up else ("fixture", "fixture-model")
+            if follow_up:
+                require(body["request"].get("thinking") == "high", "missing selected effort")
             require((body["upstream"], body["request"]["model"]) == target,
                     f"expected local desktop target {target}")
             blocks = server.take(body["request"])

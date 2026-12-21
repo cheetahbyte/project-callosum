@@ -254,6 +254,10 @@ public struct HostBridge: Sendable {
         try await call(Request(op: "status"), type: "status", as: StatusReply.self).host
     }
 
+    func models() async throws -> ModelCatalog.Response {
+        try await call(Request(op: "models"), type: "models", as: ModelsReply.self).catalog
+    }
+
     /// The host's active runs.
     public func activeRuns() async throws -> [HostedSnapshot] {
         try await call(Request(op: "list"), type: "runs", as: RunsReply.self).runs
@@ -387,6 +391,7 @@ public struct HostBridge: Sendable {
     }
 
     private struct StatusReply: Decodable { let host: HostInfo }
+    private struct ModelsReply: Decodable { let catalog: ModelCatalog.Response }
     private struct RunsReply: Decodable { let runs: [HostedSnapshot] }
     private struct StartReply: Decodable {
         let run: HostedSnapshot

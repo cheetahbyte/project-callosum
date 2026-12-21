@@ -352,6 +352,11 @@ func TestBridgeStartsWithExplicitModelSelection(t *testing.T) {
 	p := newProvider(t, func(_ int, s *liveStream) { s.answer("answer") })
 	ws, env := t.TempDir(), hostEnv(p, shortHome(t))
 	host, _ := served(t, ws, env)
+	// The bridge has only the home directory, not the host's Soma configuration.
+	catalog := bridgeOne(t, ws, env[4:], `{"version":1,"op":"models"}`)
+	if !strings.Contains(catalog.raw, `"upstream":"alternate","id":"low-model","efforts":["off","low"]`) {
+		t.Fatalf("catalog = %s", catalog.raw)
+	}
 	l := bridgeOne(t, ws, env, `{"version":1,"op":"start","request_id":"custom","prompt":"hello","upstream":"alternate","model":"other-model","effort":"high"}`)
 	if l.Run == nil || l.Run.Upstream != "alternate" || l.Run.Model != "other-model" {
 		t.Fatalf("start = %s, want alternate/other-model", l.raw)

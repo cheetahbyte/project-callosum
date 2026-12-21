@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -29,6 +30,7 @@ const usage = `Usage: callosum [--interactive] [LIMIT FLAGS] [--timeout 30m] [--
        callosum history --path PATH
        callosum read threads | conversations | conversation ID | run RUN_ID | changes PATH | timeline
                      | assistants | assistant NAME | inbox | decision RUN_ID | readiness
+       callosum models --json
        callosum [--upstream U] [--model M] [--effort E] config
        callosum skills
        callosum assistant SUBCOMMAND ... (see callosum assistant --help)
@@ -168,6 +170,7 @@ grandchild never can. Its result arrives in the parent automatically;
 there is nothing to wait for or poll. If the parent finishes first, the
 process stays until the children end or the original --timeout;
 interrupting stops them.
+models --json queries Soma for available upstreams, models and efforts.
 Settings resolve, highest first, from the command line (--upstream, --model,
 --effort), the environment (SOMA_URL, SOMA_UPSTREAM, SOMA_MODEL,
 CALLOSUM_EFFORT), the project file .callosum/config.toml (model and effort
@@ -203,7 +206,7 @@ snapshot or after cursor N; a run from before a host restart is shown
 from the work history, not replayed. status shows the host, or one run,
 without following; cancel stops a run. Ending a client never stops the
 run: only cancel, the run's timeout or stopping the host does. host
-bridge is for programs: it reads one JSON request (status, list, start,
+bridge is for programs: it reads one JSON request (status, list, models, start,
 observe, cancel or steer) on stdin and answers with JSON lines on stdout;
 see docs/specs/0016-hosted-connectivity.md.
 
@@ -343,20 +346,21 @@ func runtimeIn(dataDir, workspace string) *runtime.Runtime {
 }
 
 func run(args []string, out, errOut io.Writer) int {
-	if len(args) > 0 && args[0] == "assistant" {
-		return assistantCommand(args[1:], out, errOut)
-	}
-	if len(args) > 0 && args[0] == "project" {
-		return projectCommand(args[1:], out, errOut)
-	}
-	if len(args) > 0 && args[0] == "host" {
-		return hostCommand(args[1:], out, errOut)
-	}
-	if len(args) > 0 && args[0] == "workspace" {
-		return workspaceCommand(args[1:], out, errOut)
-	}
-	if len(args) > 0 && args[0] == "automation" {
-		return automationCommand(args[1:], out, errOut)
+	if len(args) != 0 {
+		switch args[0] {
+		case "models":
+			return modelsCommand(args[1:], out, errOut)
+		case "assistant":
+			return assistantCommand(args[1:], out, errOut)
+		case "project":
+			return projectCommand(args[1:], out, errOut)
+		case "host":
+			return hostCommand(args[1:], out, errOut)
+		case "workspace":
+			return workspaceCommand(args[1:], out, errOut)
+		case "automation":
+			return automationCommand(args[1:], out, errOut)
+		}
 	}
 	c, help, ok := parse(args)
 	switch {
@@ -616,4 +620,17 @@ func line(errOut *strings.Builder, event inference.Event) {
 	case inference.EventText:
 		return // streamed directly to stdout
 	}
+}
+
+func modelsCommand(args []string, out, errOut io.Writer) int {
+	if len(args) != 1 || args[0] != "--json" {
+		_, _ = fmt.Fprintln(errOut, usage)
+		return 2
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	if err := json.NewEncoder(out).Encode(hostRuntime().ModelCatalog(ctx)); err != nil {
+		return 1
+	}
+	return 0
 }

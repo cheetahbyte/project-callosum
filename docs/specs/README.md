@@ -2,6 +2,8 @@
 
 ## Everyday use
 
+- [Discover and select available models](0045-model-discovery.md): searchable Soma catalog and supported efforts.
+
 - [Switch models between turns](0044-turn-models.md): change the upstream, model and effort without starting another conversation.
 
 - [Project guidance](0024-project-guidance.md): agent runs send the workspace's root `AGENTS.md` as untrusted guidance.

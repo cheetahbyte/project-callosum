@@ -54,16 +54,30 @@ func CheckEffort(ctx context.Context, cfg Config) error {
 		return effortError("support for reasoning effort %s could not be verified: Soma does not list model %q for upstream %q", cfg.Effort, cfg.Model, cfg.Upstream)
 	}
 	m := models[i]
-	if levels := m.Levels(); !slices.Contains(levels, cfg.Effort) {
+	levels := supportedEfforts(m)
+	if slices.Contains(levels, cfg.Effort) {
+		return nil
+	}
+	if !slices.Contains(m.Levels(), cfg.Effort) {
 		if m.Reasoning != nil && !*m.Reasoning {
 			return effortError("model %q does not reason, so reasoning effort %s cannot apply; it supports only off", cfg.Model, cfg.Effort)
 		}
 		return effortError("model %q does not support reasoning effort %s; it supports: %s", cfg.Model, cfg.Effort, strings.Join(levels, ", "))
 	}
-	if _, sent := m.WireEffort(cfg.Effort); !sent && cfg.Effort != "off" {
-		return effortError("Soma sends no reasoning effort to model %q for %s, so it would not apply", cfg.Model, cfg.Effort)
+	return effortError("Soma sends no reasoning effort to model %q for %s, so it would not apply", cfg.Model, cfg.Effort)
+}
+
+// Check membership before WireEffort: Soma may otherwise substitute a nearby level.
+func supportedEfforts(m config.ModelInfo) []string {
+	levels := []string{}
+	for _, level := range Efforts {
+		if slices.Contains(m.Levels(), level) {
+			if _, sent := m.WireEffort(level); sent || level == "off" {
+				levels = append(levels, level)
+			}
+		}
 	}
-	return nil
+	return levels
 }
 
 func effortError(format string, args ...any) error {
@@ -73,12 +87,18 @@ func effortError(format string, args ...any) error {
 // catalog fetches the models Soma lists for the upstream of cfg. On failure
 // it returns a safe reason; server text is never part of it.
 func catalog(ctx context.Context, cfg Config) (models []config.ModelInfo, reason string) {
+	var info wire.Info
+	reason = fetchCatalog(ctx, cfg, "/v1/info?upstream="+url.QueryEscape(cfg.Upstream), &info)
+	return info.Models, reason
+}
+
+func fetchCatalog(ctx context.Context, cfg Config, path string, dest any) string {
 	ctx, cancel := context.WithTimeout(ctx, effortCheckTimeout)
 	defer cancel()
-	target := strings.TrimRight(cfg.Endpoint, "/") + "/v1/info?upstream=" + url.QueryEscape(cfg.Upstream)
+	target := strings.TrimRight(cfg.Endpoint, "/") + path
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
-		return nil, "the Soma endpoint is not a usable URL"
+		return "the Soma endpoint is not a usable URL"
 	}
 	req.Header.Set("Authorization", "Bearer "+cfg.Token)
 	req.Header.Set(wire.HeaderProtocol, strconv.Itoa(wire.Version))
@@ -87,24 +107,27 @@ func catalog(ctx context.Context, cfg Config) (models []config.ModelInfo, reason
 	res, err := client.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
-			return nil, "the catalog request was cancelled or timed out"
+			return "the catalog request was cancelled or timed out"
 		}
-		return nil, "the connection to Soma failed"
+		return "the connection to Soma failed"
 	}
 	defer func() { _ = res.Body.Close() }()
 	switch {
 	case res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden:
-		return nil, "Soma rejected the credential; check the Soma token"
-	case res.StatusCode == http.StatusNotFound:
-		return nil, fmt.Sprintf("Soma has no model catalog for upstream %q (HTTP 404); check the endpoint and upstream", cfg.Upstream)
+		return "Soma rejected the credential; check the Soma token"
+	case res.StatusCode == http.StatusNotFound && path != "/v1/upstreams":
+		return fmt.Sprintf("Soma has no model catalog for upstream %q (HTTP 404); check the endpoint and upstream", cfg.Upstream)
 	case res.StatusCode != http.StatusOK:
-		return nil, fmt.Sprintf("Soma did not return the model catalog (HTTP %d)", res.StatusCode)
+		return fmt.Sprintf("Soma did not return the model catalog (HTTP %d)", res.StatusCode)
 	case res.Header.Get(wire.HeaderProtocol) != strconv.Itoa(wire.Version):
-		return nil, "the endpoint did not answer as a compatible Soma server"
+		return "the endpoint did not answer as a compatible Soma server"
 	}
-	var info wire.Info
-	if err := json.NewDecoder(io.LimitReader(res.Body, maxCatalogBytes)).Decode(&info); err != nil {
-		return nil, "Soma returned an unreadable model catalog"
+	data, err := io.ReadAll(io.LimitReader(res.Body, maxCatalogBytes+1))
+	if ctx.Err() != nil {
+		return "the catalog request was cancelled or timed out"
 	}
-	return info.Models, ""
+	if err != nil || len(data) > maxCatalogBytes || json.Unmarshal(data, dest) != nil {
+		return "Soma returned an unreadable model catalog"
+	}
+	return ""
 }

@@ -135,7 +135,10 @@ struct EndToEndTests {
 
         // A follow-up is launched directly in the worktree.
         await model.openConversation(p.conversation).value
-        model.composerModelChoice = .init(upstream: "alternate", model: "second-model")
+        let catalog = try await model.discoverModels()
+        let entry = try #require(catalog.matching("SECOND").first)
+        #expect(entry.efforts == [.high])
+        model.composerModelChoice = .init(upstream: entry.upstream, model: entry.id, effort: entry.efforts.first)
         model.draft = p.followUp
         #expect(model.followUp == nil)
         let sent = try #require(model.requestFollowUp())

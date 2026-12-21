@@ -64,6 +64,18 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
 
+    def do_GET(self):
+        require(self.headers.get("Authorization") == "Bearer " + TOKEN, "wrong discovery token")
+        if self.path == "/v1/upstreams":
+            result = {"upstreams": ["alternate"]}
+        else:
+            require(self.path == "/v1/info?upstream=alternate", "unexpected catalog")
+            result = {"models": [{"id": "second-model", "thinking": ["high"]}]}
+        self.send_response(200)
+        self.send_header("Soma-Protocol", "2")
+        self.end_headers()
+        self.wfile.write(json.dumps(result).encode())
+
     def do_POST(self):
         server = self.server
         try:
@@ -72,6 +84,8 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             number, (prompt, answer, gated) = server.take()
             expected = ("fixture", "fixture-model") if number == 1 else ("alternate", "second-model")
+            if number == 2:
+                require(body["request"].get("thinking") == "high", "missing selected effort")
             require((body["upstream"], body["request"]["model"]) == expected,
                     f"request {number}: expected {expected}")
             last = body["request"]["messages"][-1]

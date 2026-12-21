@@ -10,6 +10,7 @@ import (
 
 	"github.com/cheetahbyte/project-callosum/internal/hosted/client"
 	"github.com/cheetahbyte/project-callosum/internal/hosted/wire"
+	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
 // bridgeVersion is the version of the bridge's request and every line it
@@ -49,6 +50,10 @@ type bridgeRequest struct {
 
 // Output lines. Each carries the version and the field of its operation.
 type (
+	bridgeModels struct {
+		Version int                  `json:"version"`
+		Catalog runtime.ModelCatalog `json:"catalog"`
+	}
 	bridgeHost struct {
 		Version int           `json:"version"`
 		Host    wire.HostInfo `json:"host"`
@@ -108,6 +113,12 @@ func hostBridge(args []string, in io.Reader, out io.Writer) int {
 	cctx, cancel := context.WithTimeout(ctx, hostCallTimeout)
 	defer cancel()
 	switch req.Op {
+	case "models":
+		catalog, err := c.Models(cctx)
+		if err != nil {
+			return b.refused(err, false)
+		}
+		return b.write(bridgeModels{Version: bridgeVersion, Catalog: catalog})
 	case "status":
 		info, err := c.Host(cctx)
 		if err != nil {
@@ -176,6 +187,7 @@ func (r bridgeRequest) validate() string {
 	type fields struct{ requestID, prompt, conversation, modelSelection, runID, after, message bool }
 	allowed := map[string]fields{
 		"status":  {},
+		"models":  {},
 		"list":    {},
 		"start":   {requestID: true, prompt: true, conversation: true, modelSelection: true},
 		"observe": {runID: true, after: true},
@@ -185,7 +197,7 @@ func (r bridgeRequest) validate() string {
 	f, ok := allowed[r.Op]
 	switch {
 	case !ok:
-		return "op must be status, list, start, observe, cancel or steer"
+		return "op must be status, list, models, start, observe, cancel or steer"
 	case !f.requestID && r.RequestID != "", !f.prompt && r.Prompt != "", !f.conversation && r.ConversationID != "",
 		!f.modelSelection && (r.Upstream != "" || r.Model != "" || r.Effort != ""),
 		!f.runID && r.RunID != "", !f.after && r.After != nil, !f.message && r.Message != "":

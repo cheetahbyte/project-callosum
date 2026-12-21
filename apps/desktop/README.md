@@ -65,7 +65,9 @@ Each conversation, and the new-conversation composer, keeps its own draft per ch
 
 ## Choosing a model
 
-Open the model control next to the checkout name under the message field. Click **Use Sol** to fill in `chatgpt` as the upstream and `gpt-6.2-sol` as the model, or type your own upstream and model. Choose an effort or leave it at **Inherit**. The app does not fetch a catalog or accept an endpoint or credentials here.
+Open the model control next to the checkout name under the message field. Opening it queries Soma through the selected checkout’s runtime (the host when connected). Only an endpoint and token are needed. Search locally by model or upstream, then click a model or use the arrow keys and Return. **Refresh Models** repeats discovery. If one upstream fails, you can still choose from the others.
+
+Choose a supported reasoning effort, **Inherit** to keep the saved or configured effort, or **Upstream default** to send no override to Soma. If an explicit effort is incompatible, choose again. The runtime verifies explicit efforts before starting. **Done** applies your changes; Escape discards unapplied edits.
 
 **Remember Default** saves the current choice for future new-conversation composers. Drafts in open composers keep their own choices. **Reset** clears this composer's overrides; with no upstream or model specified, a follow-up uses the conversation's saved target and a new conversation uses the runtime's configured target.
 

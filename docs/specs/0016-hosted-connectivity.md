@@ -41,6 +41,7 @@ Clients see `active`, `stopping` and `ended`, the run's progress states, text fr
 
 | `op` | Request fields | Lines on success |
 | --- | --- | --- |
+| `models` | — | `{version, catalog}`: [model discovery](0045-model-discovery.md) on the durable host, socket only |
 | `status` | — | `{version, host: HostInfo}` |
 | `list` | — | `{version, runs: [Snapshot]}`: the host's runs that have not ended |
 | `start` | `request_id`, `prompt`, optional `conversation_id` | `{version, run: Snapshot, duplicate: bool}`, as soon as the run is accepted; the run continues on the host |

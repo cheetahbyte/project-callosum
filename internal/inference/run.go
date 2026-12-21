@@ -349,6 +349,22 @@ func validate(ctx context.Context, cfg Config, prompt string) error {
 // ValidateTarget checks the Soma target and effort locally. It does not
 // contact Soma or check whether the model supports the requested effort.
 func ValidateTarget(cfg Config) error {
+	if err := validateConnection(cfg); err != nil {
+		return err
+	}
+	if err := checkName("upstream", cfg.Upstream); err != nil {
+		return err
+	}
+	if err := checkName("model", cfg.Model); err != nil {
+		return err
+	}
+	if cfg.Effort != "" && !slices.Contains(Efforts, cfg.Effort) {
+		return &InputError{Field: "effort", Message: "the reasoning effort must be one of " + strings.Join(Efforts, ", ")}
+	}
+	return nil
+}
+
+func validateConnection(cfg Config) error {
 	if cfg.Endpoint == "" {
 		return &InputError{Field: "endpoint", Message: "no Soma endpoint is configured"}
 	}
@@ -360,15 +376,6 @@ func ValidateTarget(cfg Config) error {
 	}
 	if strings.HasPrefix(cfg.Token, "$") || strings.IndexFunc(cfg.Token, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0 {
 		return &InputError{Field: "token", Message: "the Soma token is malformed"}
-	}
-	if err := checkName("upstream", cfg.Upstream); err != nil {
-		return err
-	}
-	if err := checkName("model", cfg.Model); err != nil {
-		return err
-	}
-	if cfg.Effort != "" && !slices.Contains(Efforts, cfg.Effort) {
-		return &InputError{Field: "effort", Message: "the reasoning effort must be one of " + strings.Join(Efforts, ", ")}
 	}
 	return nil
 }

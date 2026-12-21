@@ -11,7 +11,7 @@ For the [native macOS app](apps/desktop/README.md), build and launch from the re
 fish scripts/desktop.fish
 ```
 
-The app includes the CLI and review helper. It inherits the launching shell's provider settings. If you already use Axon's local Soma connection, use `fish scripts/desktop.fish --axon` instead of the second command. This supplies only the endpoint and token. Choose your upstream and model through configuration or the environment, e.g. `env SOMA_UPSTREAM=chatgpt SOMA_MODEL=gpt-6.2-sol fish scripts/desktop.fish --axon`. Settings checks configuration locally; it does not verify connectivity or send a prompt.
+The app includes the CLI and review helper. It inherits the launching shell's provider settings. If you already use Axon's local Soma connection, use `fish scripts/desktop.fish --axon` instead of the second command. This supplies only the endpoint and token. Open the composer’s model picker to search Soma by upstream or model and choose a supported reasoning effort. You can also set defaults in configuration or the environment. Settings checks configuration locally; it does not verify connectivity or send a prompt.
 
 ### Terminal
 
@@ -24,6 +24,8 @@ go test ./...
 ```
 
 To send a prompt, set `SOMA_URL` to your Soma endpoint (HTTPS except on loopback), `SOMA_UPSTREAM` and `SOMA_MODEL` to your target, and provide your existing credential through the `SOMA_TOKEN` environment variable, not a command-line flag.
+
+With just the endpoint and token, `./callosum models --json` queries Soma without sending a prompt. The [version 1 catalog](docs/specs/0045-model-discovery.md) lists upstreams, model IDs and supported efforts. Check `error` for a failed lookup and `failures` for unavailable upstreams, even on exit status zero.
 
 Those environment values are defaults; set `CALLOSUM_EFFORT` to supply the default reasoning effort. Defaults can also live in files: `endpoint`, `upstream`, `model` and `effort` in `$CALLOSUM_HOME/config.toml` (default `~/.callosum/config.toml`), and `model` and `effort` only in a workspace's `.callosum/config.toml`. `--model` and `--effort` (`default`, `off`, `minimal`, `low`, `medium`, `high`, `xhigh`) choose for one run or session; the order is command line, environment, project file, user file. A project file cannot set the endpoint, upstream or token. An effort the model does not support is refused, never replaced. `./callosum config` shows what is in effect and where each value comes from, without the token. In the terminal, `/model` and `/effort` show the current settings. Use `/model chatgpt/gpt-6.2-sol` or `/model NAME` for the next turn in the **same conversation**, and `/effort LEVEL` for reasoning effort. Changing models does not interrupt an active run. A handoff is a separate, explicit action. See [configuration](docs/specs/0027-configuration-and-model-selection.md).
 

@@ -84,6 +84,10 @@ func (p *provider) serve(w http.ResponseWriter, r *http.Request) {
 		p.aborts <- struct{}{}
 		return
 	}
+	if r.URL.Path == "/v1/upstreams" {
+		_ = json.NewEncoder(w).Encode(wire.Upstreams{Upstreams: []string{"alternate"}})
+		return
+	}
 	if r.URL.Path == "/v1/info" {
 		serveCatalog(w)
 		return

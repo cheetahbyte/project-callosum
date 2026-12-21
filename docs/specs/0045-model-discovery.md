@@ -1,0 +1,9 @@
+# Discover and select available models
+
+Accepted — M8, #19. The approved picker replaces manual desktop entry, not CLI overrides. Extends [turn models](0044-turn-models.md) and [configuration](0027-configuration-and-model-selection.md).
+
+Only opening or refreshing the picker or explicitly requesting discovery (`callosum models --json` or host bridge `models`) queries Soma. Use the runtime that would start work, its endpoint and bearer credential, without requiring a target, opening history or starting inference. No fallback from host discovery to local configuration. Follow [inference transport](0001-model-inference.md); bound time, bytes and concurrency, propagate cancellation, never return credentials, URLs or server diagnostics. Evidence: Soma d96eef20e169 `/v1/upstreams`, `/v1/info?upstream=…`, pkg/config ModelInfo.Levels and WireEffort.
+
+Return version 1 with `upstreams` (names), `models` (upstream, id, efforts), `failures` (upstream and safe message), and an optional safe `error` string for global failure. Retain successful groups on partial failure. Advertise only explicit efforts admission can honor exactly; admission still checks live. Inherit and upstream default remain distinct. Don't silently replace an incompatible explicit effort.
+
+Check with a fixture and just endpoint/token: open picker, see loading then groups, filter locally by either name, navigate by keyboard, choose a pair and compatible effort, remember or reset, dismiss with Escape. Verify next start uses that choice without altering active work or retry. Try empty lists, no matches, failed upstream, bad token and delayed reply across checkout changes: show actionable state, ignore obsolete results and keep existing choices and drafts. No persistent catalog, terminal browser, pricing or provider-specific UI.
