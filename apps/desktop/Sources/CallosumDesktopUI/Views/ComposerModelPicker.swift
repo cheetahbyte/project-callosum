@@ -6,25 +6,11 @@ import SwiftUI
 struct ComposerModelPicker: View {
     @Bindable var model: AppModel
     let isNew: Bool
-    @State private var isPresented = false
-
     var body: some View {
-        Button { isPresented.toggle() } label: {
-            Image(systemName: "plus")
-                .font(.system(size: 15, weight: .medium))
-                .frame(width: 24, height: 24)
-        }
-        .buttonStyle(.glass)
-        .buttonBorderShape(.circle)
-        .controlSize(.large)
-        .accessibilityLabel("Choose Model")
-        .accessibilityValue(title)
-        .help("Choose model and reasoning effort · \(title)")
-        .popover(isPresented: $isPresented, arrowEdge: .top) {
-            ModelMenu(model: model, isNew: isNew, draft: .init(choice: model.composerModelChoice.trimmed))
-                .id(Source(checkout: model.selectedCheckout, tool: model.callosum,
-                            host: model.hostAvailability.host?.instanceID, detail: model.detail))
-        }
+        TurnModelPicker(choice: $model.composerModelChoice, isNew: isNew,
+                        discover: { try await model.discoverModels() }, remember: { model.rememberComposerModelChoice() })
+            .id(Source(checkout: model.selectedCheckout, tool: model.callosum,
+                       host: model.hostAvailability.host?.instanceID, detail: model.detail))
     }
 
     private struct Source: Hashable {
@@ -34,8 +20,40 @@ struct ComposerModelPicker: View {
         let detail: Detail?
     }
 
+}
+
+struct TurnModelPicker: View {
+    @Binding var choice: TurnModelChoice
+    let isNew: Bool
+    let discover: () async throws -> ModelCatalog
+    var remember: (() -> Void)?
+    var assistantDefault = false
+    @State private var isPresented = false
+
+    var body: some View {
+        Button { isPresented.toggle() } label: {
+            if assistantDefault {
+                Text("Choose Model…")
+            } else {
+                Image(systemName: "cpu")
+                    .font(.system(size: 15, weight: .medium))
+                    .frame(width: 24, height: 24)
+            }
+        }
+        .buttonStyle(.glass)
+        .buttonBorderShape(assistantDefault ? .capsule : .circle)
+        .controlSize(.large)
+        .accessibilityLabel("Choose Model")
+        .accessibilityValue(title)
+        .help("Choose model and reasoning effort · \(title)")
+        .popover(isPresented: $isPresented, arrowEdge: .top) {
+            ModelMenu(isNew: isNew, assistantDefault: assistantDefault, draft: .init(choice: choice.trimmed), discover: discover,
+                      apply: { choice = $0 }, remember: remember)
+        }
+    }
+
     private var title: String {
-        let choice = model.composerModelChoice.trimmed
+        let choice = choice.trimmed
         let names = [choice.upstream, choice.model].filter { !$0.isEmpty }.joined(separator: "/")
         let target = names.isEmpty ? (isNew ? "Configured model" : "Saved model") : names
         return choice.effort.map { "\(target) · \($0.rawValue)" } ?? target
@@ -44,9 +62,12 @@ struct ComposerModelPicker: View {
 
 /// Stage edits so dismissing the popover can never commit an incompatible pair.
 private struct ModelMenu: View {
-    let model: AppModel
     let isNew: Bool
+    let assistantDefault: Bool
     @State var draft: ModelPickerState
+    let discover: () async throws -> ModelCatalog
+    let apply: (TurnModelChoice) -> Void
+    let remember: (() -> Void)?
     @State private var failure: String?
     @State private var refresh = 0
     @Environment(\.dismiss) private var dismiss
@@ -62,7 +83,7 @@ private struct ModelMenu: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Choose Model").font(.headline)
-                    Text("For the next run").font(.caption).foregroundStyle(.secondary)
+                    Text(assistantDefault ? "Default for this assistant" : "For the next run").font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Button {
@@ -133,16 +154,18 @@ private struct ModelMenu: View {
             HStack {
                 Button("Reset") { draft.reset(); searching = true }
                     .help("Inherit upstream, model and effort")
-                Button("Remember Default") {
-                    model.composerModelChoice = draft.choice
-                    model.rememberComposerModelChoice()
-                    dismiss()
+                if let remember {
+                    Button("Remember Default") {
+                        apply(draft.choice)
+                        remember()
+                        dismiss()
+                    }
+                    .help("Apply and remember for future new conversations")
+                    .disabled(!draft.canApply || loading)
                 }
-                .help("Apply and remember for future new conversations")
-                .disabled(!draft.canApply || loading)
                 Spacer()
-                Button("Done") {
-                    model.composerModelChoice = draft.choice
+                Button(assistantDefault ? "Save Default" : "Done") {
+                    apply(draft.choice)
                     dismiss()
                 }
                 .buttonStyle(.glassProminent)
@@ -156,7 +179,7 @@ private struct ModelMenu: View {
             failure = nil
             searching = true
             do {
-                let result = try await model.discoverModels()
+                let result = try await discover()
                 guard !Task.isCancelled else { return }
                 draft.replaceCatalog(result)
             } catch {

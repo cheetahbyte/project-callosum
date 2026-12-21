@@ -7,16 +7,18 @@ import Observation
 public struct AssistantsContext: Sendable, Equatable {
     public var executable: URL
     public var checkout: Checkout
+    public var canWork: Bool
 
-    public init(executable: URL, checkout: Checkout) {
+    public init(executable: URL, checkout: Checkout, canWork: Bool = true) {
         self.executable = executable
         self.checkout = checkout
+        self.canWork = canWork
     }
 
     /// The same place: a refresh that only moves the checkout's HEAD does
     /// not make an answer stale.
     public static func == (a: Self, b: Self) -> Bool {
-        a.executable == b.executable && a.checkout.path == b.checkout.path
+        a.executable == b.executable && a.checkout.path == b.checkout.path && a.canWork == b.canWork
     }
 }
 
@@ -43,6 +45,7 @@ public final class AssistantsModel {
     public private(set) var detail: Loadable<AssistantDetail> = .idle
     public var newName = ""
     public var objective = ""
+    var memoryDraft = ""
     /// The command's message about the last create or assign that failed.
     public private(set) var actionError: String?
     public private(set) var isChanging = false
@@ -88,7 +91,11 @@ public final class AssistantsModel {
 
     @discardableResult
     public func select(_ name: String?) -> Task<Void, Never> {
-        if name != selected { detail = .idle }
+        if name != selected {
+            detail = .idle
+            memoryDraft = ""
+            actionError = nil
+        }
         selected = name
         return reloadDetail()
     }
@@ -123,7 +130,7 @@ public final class AssistantsModel {
         }
     }
 
-    public var canAssign: Bool { context() != nil && selected != nil && !isChanging && !objective.isBlank }
+    public var canAssign: Bool { context()?.canWork == true && selected != nil && !isChanging && !objective.isBlank }
 
     /// Gives the selected assistant a responsibility in the selected
     /// checkout. It starts nothing: triggering is a separate request.
@@ -134,6 +141,24 @@ public final class AssistantsModel {
         return change(now) { try await $0.assign(to: name, objective: text) } done: { [self] in
             objective = ""
             await reloadDetail().value
+        }
+    }
+
+    var canRemember: Bool { context() != nil && selected != nil && !isChanging && !memoryDraft.isBlank }
+    var workCheckout: Checkout? { context().flatMap { $0.canWork ? $0.checkout : nil } }
+    var canLoad: Bool { context() != nil }
+
+    func discoverModels() async throws -> ModelCatalog {
+        guard let now = context() else { throw CommandError.invalidRequest("Choose Callosum in Settings.") }
+        return try await ModelCatalog.load(executable: now.executable, checkout: now.checkout.url, hosted: false)
+    }
+
+    @discardableResult
+    func remember() -> Task<Void, Never> {
+        guard canRemember, let now = context(), let name = selected else { return Task {} }
+        let text = memoryDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        return change(now) { try await $0.remember(assistant: name, text: text) } done: { [self] in
+            if selected == name, memoryDraft.trimmingCharacters(in: .whitespacesAndNewlines) == text { memoryDraft = "" }
         }
     }
 
@@ -164,7 +189,7 @@ public final class AssistantsModel {
     /// the selected checkout, and nothing else running. The command decides
     /// again and refuses otherwise.
     public func canTrigger(_ responsibility: Responsibility) -> Bool {
-        guard let now = context(), responsibility.isActive, !isTriggerRunning else { return false }
+        guard let now = context(), now.canWork, responsibility.isActive, !isTriggerRunning else { return false }
         return Self.sameDirectory(responsibility.workspace, now.checkout.path)
     }
 
@@ -183,7 +208,7 @@ public final class AssistantsModel {
     /// returned task ends after the command exits and the record is reloaded.
     @discardableResult
     public func confirmTrigger() -> Task<Void, Never>? {
-        guard let request = confirmation, let now = context(), now.checkout.path == request.checkout, !isTriggerRunning else {
+        guard let request = confirmation, let now = context(), now.canWork, now.checkout.path == request.checkout, !isTriggerRunning else {
             confirmation = nil
             return nil
         }

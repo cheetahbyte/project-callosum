@@ -70,9 +70,9 @@ type Session struct {
 }
 
 // Run reads prompts until EOF or /quit and returns nil. Cancelling ctx
-// stops the current run and returns ctx's error. Any other error means
-// the session could not start.
-func (s *Session) Run(ctx context.Context) error {
+// stops the current run and returns ctx's error. ErrForcedExit asks the
+// owning process to exit without waiting for in-flight work to settle.
+func (s *Session) Run(ctx context.Context) (result error) {
 	dir := s.Workspace
 	if dir == "" {
 		dir, _ = os.Getwd()
@@ -93,7 +93,11 @@ func (s *Session) Run(ctx context.Context) error {
 		defer s.screen.bracketedPaste(false)
 		defer s.screen.end()
 	}
-	defer s.closeJobs()
+	defer func() {
+		if !errors.Is(result, ErrForcedExit) {
+			s.closeJobs()
+		}
+	}()
 	s.banner()
 	if s.Resume != "" {
 		if err := s.resume(ctx, s.Resume); err != nil {
@@ -387,8 +391,14 @@ func (s *Session) startTurn(ctx context.Context, turn Turn) *work {
 	run, cancel := context.WithCancel(ctx)
 	turn = s.choose(turn)
 	w := &work{prompt: turn.Prompt, cancel: cancel, events: make(chan Event), done: make(chan sent, 1), p: progress{start: time.Now()}}
+	done := s.edit.done
 	go func() {
-		res, err := s.Transport.Send(run, turn, func(e Event) { w.events <- e })
+		res, err := s.Transport.Send(run, turn, func(e Event) {
+			select {
+			case w.events <- e:
+			case <-done:
+			}
+		})
 		w.done <- sent{res, err}
 	}()
 	return w

@@ -189,7 +189,7 @@ func startEditor(t *testing.T, configure func(*Session)) *editorSession {
 		e.tr.endAll()
 		select {
 		case err := <-e.done:
-			if err != nil && !errors.Is(err, context.Canceled) {
+			if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, ErrForcedExit) {
 				t.Error(err)
 			}
 		case <-time.After(wait):
@@ -462,6 +462,10 @@ func TestCtrlCWhileBusyKeepsDraft(t *testing.T) {
 	run.cancelled()
 	q.cancelled()
 	e.expect("stopping ")
+	e.press("\r")
+	e.expect("cancellation is still pending; nothing was sent")
+	e.expect(busyRow + "my draft")
+	e.nothingSent()
 	e.press("\x03") // the byte, when the terminal does not raise SIGINT
 	e.expect(stillStopping + "\n")
 	run.end(Result{Conversation: "c1", Run: "r1", Outcome: "cancelled", Elapsed: "1s", Tokens: "unknown"}, nil)
@@ -541,4 +545,37 @@ func TestAnswerToAnotherDeviceSkipsTheLiveRegion(t *testing.T) {
 	if strings.Contains(e.screen.String(), "partial") {
 		t.Fatalf("answer text on the terminal:\n%q", e.screen.String())
 	}
+}
+
+func TestUnresponsiveRunCanBeAbandonedAfterInterrupt(t *testing.T) {
+	e := startEditor(t, nil)
+	run := e.working("first")
+	e.press("draft")
+	e.expect(busyRow + "draft")
+	e.press("\x03")
+	e.expect("interrupting the run\n")
+	run.cancelled()
+	e.expect("Ctrl-C again to exit")
+	e.press("\x03")
+	select {
+	case err := <-e.done:
+		e.done <- err
+		if !errors.Is(err, ErrForcedExit) {
+			t.Fatalf("exit error = %v", err)
+		}
+	case <-time.After(wait):
+		t.Fatal("terminal waited for the unresponsive run")
+	}
+}
+
+func TestSlashCompletionDoesNotSendDraft(t *testing.T) {
+	e := startEditor(t, nil)
+	e.press("/pw")
+	e.expect("> /pwd")
+	e.press("\t")
+	e.expect(" > /pwd")
+	e.nothingSent()
+	e.press("\r")
+	e.expect(">> command: /pwd")
+	e.expect("workspace ")
 }

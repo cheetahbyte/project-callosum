@@ -14,14 +14,24 @@ import (
 // maxQuestions is how many questions about a working run may be in flight.
 const maxQuestions = 4
 
+// ErrForcedExit means the user chose to leave before cancellation settled.
+var ErrForcedExit = errors.New("terminal left before cancellation settled")
+
+const interruptGrace = 2 * time.Second
+
 // editState is the state of a session in editor mode.
 type editState struct {
-	editor   *lineedit.Editor
-	work     *work                      // the working run, or nil
-	asked    map[int]context.CancelFunc // questions in flight
-	answers  chan answer
-	next     int  // the next question's key in asked
-	stopping bool // an interrupt is stopping what is in flight
+	editor     *lineedit.Editor
+	work       *work                      // the working run, or nil
+	asked      map[int]context.CancelFunc // questions in flight
+	answers    chan answer
+	next       int  // the next question's key in asked
+	stopping   bool // an interrupt is stopping what is in flight
+	stopAt     time.Time
+	completion *palette
+	query      string
+	done       <-chan struct{}
+	panel      *editorPanel
 }
 
 // answer is how a question about the working run ended.
@@ -69,8 +79,15 @@ func (s *Session) busy() bool { return s.edit.work != nil || len(s.edit.asked) >
 // all the time, also while a run and questions about it are in flight.
 func (s *Session) runEditor(ctx context.Context) error {
 	s.edit = editState{editor: lineedit.New(), asked: map[int]context.CancelFunc{}, answers: make(chan answer)}
+	s.edit.editor.EnableAxonKeys()
+	s.edit.editor.SetCompletion(func(text string) bool {
+		p := commandCompletion(text)
+		return p != nil && len(p.matches) > 0
+	})
 	done := make(chan struct{})
 	defer close(done)
+	defer s.dismissPanel()
+	s.edit.done = done
 	input := readKeys(s.In, done)
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
@@ -89,8 +106,13 @@ func (s *Session) runEditor(ctx context.Context) error {
 			events, finished = w.events, w.done
 		}
 		select {
+		case result := <-s.panelLoaded():
+			s.finishPanelLoad(result)
 		case k := <-input:
-			quit := s.feed(ctx, k.data)
+			quit, force := s.feed(ctx, k.data)
+			if force {
+				return ErrForcedExit
+			}
 			if quit || k.err != nil {
 				input, ending = nil, true
 				s.cancelAll()
@@ -105,7 +127,9 @@ func (s *Session) runEditor(ctx context.Context) error {
 		case a := <-s.edit.answers:
 			s.answered(a)
 		case <-s.Interrupts:
-			s.interrupt()
+			if s.interrupt() {
+				return ErrForcedExit
+			}
 		case <-s.jobs.wake:
 			// A job of the session ended; the loop shows it.
 		case <-stopped:
@@ -136,7 +160,32 @@ func (s *Session) draw() {
 		}
 		status = []string{state, s.pending(), "Ctrl-C cancels"}
 	}
-	s.screen.draw(status, label, s.edit.editor.View)
+	if s.edit.stopping && time.Since(s.edit.stopAt) >= interruptGrace {
+		status = append([]string{"Ctrl-C again to exit"}, status...)
+	}
+	if p := s.edit.panel; p != nil {
+		s.screen.draw(status, p.title, p.input.View, p.rows()...)
+		return
+	}
+	var menu []string
+	if p := s.completion(s.edit.editor.Text()); p != nil {
+		menu = p.lines(4)
+	}
+	if strings.ContainsRune(s.edit.editor.Text(), '\n') {
+		s.screen.drawFrame(status, label, func(width int) ([]string, int, int) {
+			return s.edit.editor.Frame(width, 4)
+		}, menu...)
+		return
+	}
+	s.screen.draw(status, label, s.edit.editor.View, menu...)
+}
+
+func (s *Session) completion(draft string) *palette {
+	if draft != s.edit.query {
+		s.edit.query = draft
+		s.edit.completion = commandCompletion(draft)
+	}
+	return s.edit.completion
 }
 
 func (s *Session) pending() string {
@@ -152,31 +201,61 @@ func (s *Session) pending() string {
 
 // feed edits input and acts on what the user asked for; it reports
 // whether the session ends.
-func (s *Session) feed(ctx context.Context, data []byte) bool {
+func (s *Session) feed(ctx context.Context, data []byte) (quit, force bool) {
+	if s.edit.panel != nil {
+		return false, s.feedPanel(ctx, data)
+	}
 	for _, e := range s.edit.editor.Feed(data) {
 		switch e.Kind {
+		case lineedit.Complete, lineedit.CompletionUp, lineedit.CompletionDown:
+			s.completeCommand(e)
 		case lineedit.Submit:
 			if s.submit(ctx, e.Text) {
-				return true
+				return true, false
 			}
 		case lineedit.Interrupt:
-			s.interrupt()
+			if s.interrupt() {
+				return true, true
+			}
 		case lineedit.EOF:
 			if !s.busy() {
-				return true
+				return true, false
 			}
 			s.screen.line("Ctrl-D exits only when nothing is in flight: interrupt the run first (Ctrl-C)", false)
+		case lineedit.Search:
+			s.openPanel("Search transcript")
+		case lineedit.Dismiss:
 		case lineedit.Truncated:
 			s.screen.line(fmt.Sprintf("input beyond %d KiB was not accepted", lineedit.Limit>>10), false)
 		}
 	}
-	return false
+	return false, false
+}
+
+func (s *Session) completeCommand(e lineedit.Event) {
+	p := s.completion(e.Text)
+	if p == nil {
+		return
+	}
+	if e.Kind == lineedit.Complete {
+		if item, ok := p.current(); ok && s.edit.editor.Text() == e.Text {
+			s.edit.editor.Set(item.value)
+		}
+		return
+	}
+	delta := 1
+	if e.Kind == lineedit.CompletionUp {
+		delta = -1
+	}
+	p.move(delta)
 }
 
 // submit acts on a submitted message; it reports whether the session ends.
 func (s *Session) submit(ctx context.Context, text string) bool {
 	s.edit.editor.Remember(text)
 	switch {
+	case s.edit.stopping && s.busy():
+		s.unsent(text, "cancellation is still pending")
 	case isSteer(text):
 		s.echo("steering", strings.TrimSpace(strings.TrimPrefix(text, "/steer")))
 		s.steer(ctx, text)
@@ -227,6 +306,9 @@ func isSteer(text string) bool {
 func (s *Session) editorCommand(ctx context.Context, text string) bool {
 	fields := strings.Fields(text)
 	name, args := fields[0], fields[1:]
+	if s.pickerCommand(ctx, name, args) {
+		return false
+	}
 	leaves := (name == "/new" || name == "/quit") && len(args) == 0 || name == "/resume" && len(args) == 1
 	if leaves && s.busy() {
 		s.unsent(text, name+" waits until nothing is in flight: interrupt the run first (Ctrl-C)")
@@ -251,7 +333,7 @@ func (s *Session) ask(ctx context.Context, text string) {
 	s.edit.next++
 	s.edit.asked[key] = cancel
 	turn := Turn{Prompt: text, Conversation: s.conversation, FollowUpRun: s.edit.work.p.run, Workspace: s.scope.Dir()}
-	answers := s.edit.answers
+	answers, done := s.edit.answers, s.edit.done
 	go func() {
 		a := answer{key: key, question: text}
 		var b strings.Builder
@@ -266,7 +348,10 @@ func (s *Session) ask(ctx context.Context, text string) {
 			}
 		})
 		a.text = b.String()
-		answers <- a
+		select {
+		case answers <- a:
+		case <-done:
+		}
 	}()
 }
 
@@ -330,12 +415,19 @@ func (s *Session) steer(ctx context.Context, text string) {
 
 // interrupt handles Ctrl-C: it stops what is in flight, or else clears the
 // draft, which Up brings back.
-func (s *Session) interrupt() {
+func (s *Session) interrupt() bool {
 	switch {
+	case !s.busy() && s.edit.panel != nil:
+		s.dismissPanel()
 	case s.busy() && s.edit.stopping:
+		if time.Since(s.edit.stopAt) >= interruptGrace {
+			s.screen.line("exiting before cancellation was confirmed; unfinished work may need recovery", false)
+			return true
+		}
 		s.screen.line(stillStopping, true)
 	case s.busy():
 		s.edit.stopping = true
+		s.edit.stopAt = time.Now()
 		s.cancelAll()
 		if s.edit.work != nil {
 			s.screen.line("interrupting the run", true)
@@ -349,6 +441,7 @@ func (s *Session) interrupt() {
 	default:
 		s.screen.line("(Ctrl-D or /quit exits)", true)
 	}
+	return false
 }
 
 // cancelAll interrupts the working run and cancels the questions.

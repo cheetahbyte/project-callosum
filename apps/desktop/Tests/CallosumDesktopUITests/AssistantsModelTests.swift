@@ -1,4 +1,4 @@
-import CallosumDesktopUI
+@testable import CallosumDesktopUI
 import CallosumKit
 import Foundation
 import Testing
@@ -37,6 +37,7 @@ private struct Harness {
               printf '%s\n' '{"version":1,"assistant":{"id":"a1","name":"amy","created":"2026-12-20T10:00:00Z"},"memory":[{"id":"m0","text":"be brief","created":"2026-12-20T10:01:00Z","forgotten":null}],"responsibilities":[{"id":"r-here","workspace":"\#(workspace)","objective":"run the checks","created":"2026-12-20T11:00:00Z","ended":null,"memory":[{"id":"m1","text":"only here","created":"2026-12-20T11:01:00Z","forgotten":null}],"work":'"$work"'},{"id":"r-away","workspace":"/elsewhere","objective":"other dir","created":"2026-12-20T11:10:00Z","ended":null,"memory":[],"work":[]},{"id":"r-ended","workspace":"\#(workspace)","objective":"old","created":"2026-12-20T11:20:00Z","ended":"2026-12-20T11:21:00Z","memory":[],"work":[]}'"$mine"']}' ;;
             "assistant create")
               \#(createFails ? "echo 'callosum: an assistant with that name exists' >&2; exit 1" : ": > \"$root/created\"") ;;
+            "assistant remember") [ "$3|$4|$5" = '--|amy|prefer concise notes' ] || exit 8 ;;
             "assistant assign") : > "$root/assigned" ;;
             "assistant trigger")
               echo 'conversation=conv-9 run=run-9' >&2
@@ -86,6 +87,23 @@ extension Fixture {
         #expect(detail.responsibilities[0].memory.map(\.text) == ["only here"])
         #expect(h.nonReadCalls.isEmpty)
         #expect(h.model.session == nil)
+    }
+
+    @Test func remembersWithoutAProjectButCannotAssignWorkThere() async throws {
+        let h = try Harness()
+        defer { h.fixture.remove() }
+        h.box.value = AssistantsContext(executable: h.tool, checkout: Checkout(path: h.fixture.checkout.path), canWork: false)
+        try await h.opened()
+        await h.model.select("amy").value
+        h.model.objective = "Check the build"
+        h.model.memoryDraft = "prefer concise notes"
+        #expect(!h.model.canAssign)
+        let responsibility = try #require(h.model.detail.value?.responsibilities.first)
+        #expect(!h.model.canTrigger(responsibility))
+        await h.model.remember().value
+        #expect(h.model.memoryDraft.isEmpty)
+        #expect(h.model.actionError == nil)
+        #expect(h.nonReadCalls == ["assistant|remember|--|amy|prefer concise notes|"])
     }
 
     @Test func noAssistantsIsAnEmptyListNotAnError() async throws {

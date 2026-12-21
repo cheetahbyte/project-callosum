@@ -33,6 +33,8 @@ struct CheckoutMenu: View {
             }
         }
         .labelStyle(.iconOnly)
+        .accessibilityLabel("Checkouts")
+        .accessibilityValue(checkoutHelp)
         .help(checkoutHelp)
         .disabled(model.selectedProject == nil)
         .alert("Cannot Create a Checkout", isPresented: Binding {

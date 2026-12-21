@@ -1,18 +1,28 @@
 #!/usr/bin/env -S fish --no-config
 
+set -l debug 0
+if test "$argv[1]" = --debug
+    set debug 1
+    set -e argv[1]
+end
+
 if set -q argv[1]; and begin
         test "$argv[1]" != --axon; or set -q argv[2]
     end
-    printf '%s\n' 'Usage: fish --no-config scripts/desktop.fish [--axon]' >&2
+    printf '%s\n' 'Usage: fish --no-config scripts/desktop.fish [--debug] [--axon]' >&2
     exit 2
 end
 
 set -l scripts_dir (status dirname)
-# Never fall back to a previously built app if the current build fails.
-"$scripts_dir/build-desktop.sh"; or exit $status
-set -l app "$scripts_dir/../apps/desktop/.build/Callosum.app/Contents/MacOS/CallosumDesktop"
+set -l app
+if test $debug = 1
+    set app "$scripts_dir/../apps/desktop/.build/debug/CallosumDesktop"
+else
+    "$scripts_dir/build-desktop.sh"; or exit $status
+    set app "$scripts_dir/../apps/desktop/.build/Callosum.app/Contents/MacOS/CallosumDesktop"
+end
 if not test -f "$app"; or not test -x "$app"
-    printf '%s\n' 'desktop.fish: scripts/build-desktop.sh did not produce an executable app.' >&2
+    printf '%s\n' 'desktop.fish: missing desktop executable; use mise run dev for debug or scripts/build-desktop.sh for release.' >&2
     exit 1
 end
 

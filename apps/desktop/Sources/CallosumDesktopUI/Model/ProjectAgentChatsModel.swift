@@ -8,6 +8,12 @@ final class ProjectAgentChatsModel {
     private(set) var entries: Loadable<[ProjectAgentChatEntry]> = .idle
     private(set) var selected: ProjectAgentChatModel?
 
+    @ObservationIgnored private let defaultModel: (String) -> TurnModelChoice
+
+    init(defaultModel: @escaping (String) -> TurnModelChoice = { _ in .init() }) {
+        self.defaultModel = defaultModel
+    }
+
     private struct Key: Hashable {
         let executable: URL
         let workspace: String
@@ -57,7 +63,7 @@ final class ProjectAgentChatsModel {
     func open(_ choice: ProjectAgentChatEntry) -> Task<Void, Never> {
         guard let executable, let entry = entries.value?.first(where: { $0.id == choice.id }) else { return Task {} }
         let key = Key(executable: executable, workspace: entry.workspace, membership: entry.id)
-        let chat = chats[key] ?? ProjectAgentChatModel(entry: entry, executable: executable)
+        let chat = chats[key] ?? ProjectAgentChatModel(entry: entry, executable: executable, defaultModel: defaultModel)
         chats[key] = chat
         chat.update(entry)
         selected = chat
@@ -78,14 +84,27 @@ final class ProjectAgentChatModel {
     private(set) var turns: Loadable<[Turn]> = .idle
     private(set) var reply: FollowUpSession?
     private(set) var assignment: FollowUpSession?
+    private(set) var startedSessionID: String?
     private(set) var takeover: Loadable<String> = .idle
     var draft = ""
+    @ObservationIgnored private let defaultModel: (String) -> TurnModelChoice
+    var modelChoice: TurnModelChoice { defaultModel(entry.agentID) }
+
+    var needsModelSelection: Bool {
+        guard let reply, reply.runID == nil, reply.exitStatus != nil else { return false }
+        let choice = modelChoice
+        return reply.messages.contains {
+            (choice.upstream.isEmpty && $0.hasPrefix("callosum: set SOMA_UPSTREAM ")) ||
+            (choice.model.isEmpty && $0.hasPrefix("callosum: set SOMA_MODEL "))
+        }
+    }
 
     private let tool: Callosum
     @ObservationIgnored private var reading: Task<Void, Never>?
     @ObservationIgnored private var process: FollowUp?
 
-    init(entry: ProjectAgentChatEntry, executable: URL) {
+    init(entry: ProjectAgentChatEntry, executable: URL, defaultModel: @escaping (String) -> TurnModelChoice) {
+        self.defaultModel = defaultModel
         self.entry = entry
         conversationID = entry.conversationID
         tool = Callosum(executable: executable, checkout: URL(fileURLWithPath: entry.workspace, isDirectory: true))
@@ -136,6 +155,18 @@ final class ProjectAgentChatModel {
         return run(instructions, assignment: true)
     }
 
+    /// Takeover runs in this chat's checkout. The runtime still checks that
+    /// the chosen conversation is idle at the moment of takeover.
+    func takeoverTargets(excluding dedicatedChats: Set<String>) async throws -> [ProjectThread] {
+        let threads = try await tool.threads()
+        let home = tool.checkout.resolvingSymlinksInPath().standardizedFileURL.path
+        return threads.filter { thread in
+            URL(fileURLWithPath: thread.workspace, isDirectory: true)
+                .resolvingSymlinksInPath().standardizedFileURL.path == home
+                && thread.id != conversationID && !dedicatedChats.contains(thread.id)
+        }
+    }
+
     @discardableResult
     func takeOver(_ fullID: String) -> Task<Void, Never> {
         let id = fullID.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -167,8 +198,8 @@ final class ProjectAgentChatModel {
         let child: FollowUp
         do {
             child = try isAssignment
-                ? tool.assignProjectWork(id: requestID, agent: entry.name, instructions: text)
-                : tool.projectChat(id: requestID, agent: entry.name, message: text)
+                ? tool.assignProjectWork(id: requestID, agent: entry.name, instructions: text, modelChoice: modelChoice)
+                : tool.projectChat(id: requestID, agent: entry.name, message: text, modelChoice: modelChoice)
         } catch {
             session.launchError = error.localizedDescription
             self[keyPath: key] = session
@@ -185,6 +216,10 @@ final class ProjectAgentChatModel {
                 case .answer(let chunk): current.answer += chunk
                 case .progress(let progress):
                     current.record(progress)
+                    if !isAssignment, progress.kind == .projectSession,
+                       progress.fields["source_run"] == current.runID {
+                        startedSessionID = progress.fields["project_session"]
+                    }
                     if progress.kind == .accepted {
                         current.runID = progress.runID
                         current.conversationID = progress.fields["conversation"]
@@ -209,5 +244,14 @@ final class ProjectAgentChatModel {
                 await reloadTurns().value
             }
         }
+    }
+}
+
+
+extension AppModel {
+    func openProjectAgentSession(_ id: String, from chat: ProjectAgentChatModel) {
+        guard agentChats.selected === chat else { return }
+        let checkout = Checkout(path: chat.entry.workspace)
+        selectCheckout(checkout, detail: .conversation(id))
     }
 }

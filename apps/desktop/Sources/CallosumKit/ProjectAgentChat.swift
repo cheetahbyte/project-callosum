@@ -28,12 +28,12 @@ extension Callosum {
         try await read(["project-agent-chats"], as: ProjectAgentChatsView.self).agents
     }
 
-    public func projectChat(id: String, agent: String, message: String) throws -> FollowUp {
-        try projectAgentRun("chat", id: id, agent: agent, text: message)
+    public func projectChat(id: String, agent: String, message: String, modelChoice: TurnModelChoice = .init()) throws -> FollowUp {
+        try projectAgentRun("chat", id: id, agent: agent, text: message, modelChoice: modelChoice)
     }
 
-    public func assignProjectWork(id: String, agent: String, instructions: String) throws -> FollowUp {
-        try projectAgentRun("assign", id: id, agent: agent, text: instructions)
+    public func assignProjectWork(id: String, agent: String, instructions: String, modelChoice: TurnModelChoice = .init()) throws -> FollowUp {
+        try projectAgentRun("assign", id: id, agent: agent, text: instructions, modelChoice: modelChoice)
     }
 
     public func takeOverProjectConversation(agent: String, conversation: String) async throws {
@@ -49,11 +49,11 @@ extension Callosum {
         }
     }
 
-    private func projectAgentRun(_ action: String, id: String, agent: String, text: String) throws -> FollowUp {
+    private func projectAgentRun(_ action: String, id: String, agent: String, text: String, modelChoice: TurnModelChoice) throws -> FollowUp {
         try Self.require(id, "request ID")
         try Self.require(agent, "project agent")
         try Self.require(text, action == "chat" ? "message" : "instructions")
-        return try ProcessRunner.stream(executable, arguments: ["project", action, "--id", id, agent, text],
+        return try ProcessRunner.stream(executable, arguments: ["project", action, "--id", id] + modelChoice.arguments + [agent, text],
                                         in: checkout) { FollowUpEvent($0) }
     }
 }

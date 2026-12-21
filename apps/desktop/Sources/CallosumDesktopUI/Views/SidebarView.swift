@@ -7,7 +7,7 @@ struct SidebarView: View {
     @AppStorage("sidebarProjectsExpanded") private var projectsExpanded = true
 
     private var currentChat: String? {
-        guard model.agentChats.selected == nil else { return nil }
+        guard !model.assistants.isPresented, model.agentChats.selected == nil else { return nil }
         return switch model.detail {
         case .conversation(let id): id
         case .run, .file:
@@ -21,7 +21,13 @@ struct SidebarView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 6) {
-                        SidebarProjectAgents(chats: model.agentChats) {
+                        Button { model.showAssistants() } label: {
+                            Label("Assistants", systemImage: "person.2")
+                        }
+                        .buttonStyle(NavigationRow(selected: model.assistants.isPresented))
+                        .accessibilityAddTraits(model.assistants.isPresented ? .isSelected : [])
+
+                        SidebarProjectAgents(chats: model.agentChats, onOpen: { model.assistants.isPresented = false }) {
                             model.agentChats.reload(executable: model.callosum)
                         }
                         HStack(spacing: 0) {
@@ -36,9 +42,19 @@ struct SidebarView: View {
                             .padding(.trailing, 3)
                         }
                         if projectsExpanded {
+                            if model.projects.isEmpty {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text("No projects yet").font(.callout.weight(.medium))
+                                    Text("Add a project folder to see its chats.")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                    Button("Add Project…") { model.isAddingProject = true }
+                                        .font(.caption)
+                                }
+                                .padding(.horizontal, 9).padding(.vertical, 8)
+                            }
                             ForEach(model.projects, id: \.self) { path in
                                 let selected = path == model.selectedProject
-                                Button { model.selectProject(path) } label: {
+                                Button { model.assistants.isPresented = false; model.selectProject(path) } label: {
                                     HStack(spacing: 9) {
                                         Image(systemName: selected ? "folder.fill" : "folder")
                                             .foregroundStyle(Color.accentColor).frame(width: 18)
@@ -75,6 +91,9 @@ struct SidebarView: View {
                 .help("Settings (⌘,)")
                 .padding(.horizontal, 19).padding(.vertical, 16)
         }
+        .task(id: model.projects) {
+            model.prefetchProjects()
+        }
     }
 
     private func sectionHeader(_ title: String, expanded: Binding<Bool>) -> some View {
@@ -95,6 +114,7 @@ struct SidebarView: View {
         }
         .buttonStyle(.plain)
         .accessibilityValue(expanded.wrappedValue ? "Expanded" : "Collapsed")
+        .accessibilityHint(expanded.wrappedValue ? "Collapse projects" : "Expand projects")
     }
 
     private var chats: some View {
@@ -114,6 +134,9 @@ struct SidebarView: View {
                 case .loading: note("Loading chats…")
                 case .failed(let reason): note("Couldn’t load chats.").help(reason)
                 case .loaded(let threads):
+                    if threads.isEmpty {
+                        note("No chats yet. Start a new chat to begin.")
+                    }
                     ForEach(threads) { thread in
                         let selected = currentChat == thread.id
                         Button { _ = model.openThread(thread) } label: {
@@ -157,8 +180,9 @@ struct NavigationRow: ButtonStyle {
             .foregroundStyle(.primary)
             .padding(.horizontal, 9)
             .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
-            .background(.primary.opacity(configuration.isPressed ? 0.16 : selected ? 0.11 : hovered ? 0.055 : 0),
-                        in: RoundedRectangle(cornerRadius: 12))
+            .background(selected ? Color.accentColor.opacity(configuration.isPressed ? 0.23 : 0.15) :
+                        Color.primary.opacity(configuration.isPressed ? 0.14 : hovered ? 0.06 : 0),
+                        in: RoundedRectangle(cornerRadius: 8))
             .contentShape(Rectangle())
             .onHover { hovered = $0 }
     }

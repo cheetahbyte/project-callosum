@@ -36,17 +36,11 @@ struct HostedRunPanel: View {
                 TranscriptReply(reply: reply, model: model, runID: run.runID,
                                 dismiss: canDismissFromMenu ? { model.dismissHostedRun(run.id) } : nil) {
                     status(hasAnswer: !reply.final.isEmpty)
-                    if let failure = run.result?.failure {
-                        TranscriptDetails { Text(failure.message) }
-                    }
                 }
             }
-            if let error = run.stopError {
-                if run.canStop {
-                    Text("Couldn’t stop the reply. Try the stop button again.")
-                        .font(.callout).foregroundStyle(.secondary)
-                }
-                TranscriptDetails(title: "Stop Error Details") { Text(error) }
+            if run.stopError != nil && run.canStop {
+                Text("Couldn’t stop the reply. Try the stop button again.")
+                    .font(.callout).foregroundStyle(.secondary)
             }
         }
     }
@@ -60,15 +54,12 @@ struct HostedRunPanel: View {
         VStack(alignment: .trailing, spacing: 5) {
             UserBubble(text: message.text, label: Self.steeringLabel(message.state))
             switch message.state {
-            case .uncertain(let reason):
+            case .uncertain:
                 Button("Send Again") { model.retrySteering(run.id, message: message.id) }
                     .buttonStyle(.link)
                     .font(.caption)
                     .help("Retries the same steering message without applying it twice.")
-                TranscriptDetails { Text(reason) }
-            case .refused(let reason):
-                TranscriptDetails { Text(reason) }
-            case .sending, .accepted:
+            case .refused, .sending, .accepted:
                 EmptyView()
             }
         }
@@ -78,7 +69,7 @@ struct HostedRunPanel: View {
         switch run.phase {
         case .sending:
             TranscriptWorking(title: "Sending…")
-        case .uncertain(let reason):
+        case .uncertain:
             VStack(alignment: .leading, spacing: 6) {
                 Text("Delivery is unconfirmed. The reply may already be running.")
                     .foregroundStyle(.secondary)
@@ -89,15 +80,13 @@ struct HostedRunPanel: View {
                         .help("Clears this notice without stopping any reply that started.")
                 }
                 .controlSize(.small)
-                TranscriptDetails { Text(reason) }
             }
-        case .refused(let code, let message):
+        case .refused(let code, _):
             Text(code == .conversationBusy
                  ? "This conversation is already working. Use the composer to steer the active reply."
-                 : "The message couldn’t start. Check the details, then try sending it again.")
+                 : "The message couldn’t start. Try sending it again.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
-            TranscriptDetails { Text(message) }
         case .accepted:
             if let outcome = saved?.outcome ?? run.result?.outcome {
                 TranscriptOutcome(outcome: outcome, hasAnswer: hasAnswer)
@@ -109,7 +98,7 @@ struct HostedRunPanel: View {
         switch run.connection {
         case .reconnecting:
             TranscriptWorking(title: "Reconnecting…")
-        case .lost(let reason):
+        case .lost:
             HStack(spacing: 8) {
                 Text("Live updates disconnected.")
                 if !run.notOwned {
@@ -118,7 +107,6 @@ struct HostedRunPanel: View {
             }
             .font(.callout)
             .foregroundStyle(.secondary)
-            TranscriptDetails { Text(reason) }
         case .idle, .following:
             TranscriptWorking(title: run.stopRequested || run.status == .stopping ? "Stopping…" : run.work.status(run.answer))
         }

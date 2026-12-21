@@ -7,12 +7,25 @@ struct WindowChrome: ViewModifier {
     func body(content: Content) -> some View {
         content
             .toolbar {
-                if model.agentChats.selected != nil {
+                if model.assistants.isPresented {
+                    ToolbarItem(placement: .navigation) {
+                        Button { model.assistants.isPresented = false } label: {
+                            Label("Back", systemImage: "chevron.backward")
+                        }
+                        .help("Back (⌘[)")
+                    }
+                } else if let chat = model.agentChats.selected {
                     ToolbarItem(placement: .navigation) {
                         Button { model.agentChats.close() } label: {
                             Label("Back to Projects", systemImage: "chevron.backward")
                         }
                         .help("Back to Projects (⌘[)")
+                    }
+                    ToolbarItem(placement: .primaryAction) {
+                        Button { model.showAssistants(chat.entry.name) } label: {
+                            Label("Configure Assistant", systemImage: "gearshape")
+                        }
+                        .help("Configure \(chat.entry.name)")
                     }
                 } else if model.canReturnToConversation {
                     ToolbarItem(placement: .navigation) {
@@ -22,7 +35,7 @@ struct WindowChrome: ViewModifier {
                         .help("Back to Conversation (⌘[)")
                     }
                 }
-                if model.agentChats.selected == nil {
+                if !model.assistants.isPresented && model.agentChats.selected == nil {
                     projectToolbar
                 }
             }
@@ -40,8 +53,6 @@ struct WindowChrome: ViewModifier {
             Menu {
                 Button("Refresh Project", systemImage: "arrow.clockwise") { model.refresh() }
                     .disabled(model.selectedProject == nil)
-                Button("Assistants…", systemImage: "person.crop.circle") { model.assistants.isPresented = true }
-                    .disabled(model.selectedCheckout == nil)
                 Divider()
                 Button("Host Status…", systemImage: "server.rack") { showsHostStatus = true }
                     .disabled(model.selectedCheckout == nil)
@@ -56,6 +67,7 @@ struct WindowChrome: ViewModifier {
             Button { model.isInspectorShown.toggle() } label: {
                 Label(model.isInspectorShown ? "Hide Inspector" : "Show Inspector", systemImage: "sidebar.trailing")
             }
+            .accessibilityValue(model.isInspectorShown ? "Shown" : "Hidden")
             .help("Review, activity and inbox (⌥⌘I)")
         }
     }

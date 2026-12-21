@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 	"unicode"
+	"unicode/utf8"
 )
 
 const (
@@ -38,12 +39,15 @@ type screen struct {
 	midLine  io.Writer // the stream that left the cursor mid-line, or nil
 	status   string    // the status line shown, if any
 
-	live    bool
-	outLive bool
-	width   func() int // of the terminal, or nil for 80
-	open    string     // answer text after its last newline (outLive)
-	rows    int        // live rows on screen; 0 when erased
-	drawn   string     // the region as last drawn
+	transcript transcript
+	live       bool
+	outLive    bool
+	width      func() int // of the terminal, or nil for 80
+	open       string     // answer text after its last newline (outLive)
+	tail       string     // incomplete UTF-8 or trailing CR in live answer text
+	rows       int        // live rows on screen; 0 when erased
+	cursorUp   int        // rows above the bottom of the live region
+	drawn      string     // the region as last drawn
 }
 
 func (s *screen) write(w io.Writer, text string) {
@@ -81,8 +85,8 @@ func (s *screen) erase() {
 		return
 	}
 	up := ""
-	if s.rows > 1 {
-		up = fmt.Sprintf("\x1b[%dA", s.rows-1)
+	if n := s.rows - 1 - s.cursorUp; n > 0 {
+		up = fmt.Sprintf("\x1b[%dA", n)
 	}
 	_, _ = io.WriteString(s.err, "\r"+up+eraseBelow)
 	s.rows = 0
@@ -107,17 +111,32 @@ func (s *screen) shown(w io.Writer, text string) string {
 func (s *screen) text(text string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	text = s.shown(s.out, text)
 	if !s.live || !s.outLive {
-		s.write(s.out, text)
+		s.write(s.out, s.shown(s.out, text))
 		return
 	}
-	s.open += text
+	// Event boundaries need not coincide with UTF-8 characters or CRLF.
+	// Keep the incomplete suffix until the next event before sanitizing it.
+	text = s.tail + text
+	s.tail = ""
+	cut := len(text)
+	if cut > 0 && text[cut-1] == '\r' {
+		cut--
+	}
+	for i := max(0, cut-utf8.UTFMax+1); i < cut; i++ {
+		if utf8.RuneStart(text[i]) && !utf8.FullRuneInString(text[i:cut]) {
+			cut = i
+			break
+		}
+	}
+	s.tail = text[cut:]
+	s.open += s.shown(s.out, text[:cut])
 	for {
 		i := strings.IndexByte(s.open, '\n')
 		if i < 0 {
 			break
 		}
+		s.transcript.add(s.open[:i])
 		s.write(s.out, s.open[:i+1])
 		s.open = s.open[i+1:]
 	}
@@ -129,6 +148,7 @@ func (s *screen) text(text string) {
 		if i := strings.LastIndexByte(line, ' '); i > 0 {
 			line, rest = s.open[:i], s.open[i+1:]
 		}
+		s.transcript.add(line)
 		s.write(s.out, line+"\n")
 		s.open = rest
 	}
@@ -143,9 +163,14 @@ func (s *screen) breakAnswer() {
 }
 
 func (s *screen) flushOpen() {
+	if s.tail != "" {
+		s.open += s.shown(s.out, s.tail)
+		s.tail = ""
+	}
 	if s.open != "" {
 		open := s.open
 		s.open = ""
+		s.transcript.add(open)
 		s.write(s.out, open+"\n")
 	}
 }
@@ -167,6 +192,9 @@ func (s *screen) line(text string, dim bool) {
 	defer s.mu.Unlock()
 	s.newline()
 	text = s.shown(s.err, text)
+	if s.live {
+		s.transcript.add(text)
+	}
 	if dim {
 		text = s.dim(text)
 	}
@@ -242,7 +270,14 @@ func (s *screen) cols() int {
 // " > " followed by the input that view renders in the given width, with
 // the cursor at the cell view returns. Each row is cut to one cell less
 // than the width, so it never wraps.
-func (s *screen) draw(status []string, label string, view func(width int) (string, int)) {
+func (s *screen) draw(status []string, label string, view func(width int) (string, int), menu ...string) {
+	s.drawFrame(status, label, func(width int) ([]string, int, int) {
+		input, cursor := view(width)
+		return []string{input}, 0, cursor
+	}, menu...)
+}
+
+func (s *screen) drawFrame(status []string, label string, view func(int) ([]string, int, int), menu ...string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	limit := s.cols() - 1
@@ -253,13 +288,42 @@ func (s *screen) draw(status []string, label string, view func(width int) (strin
 	if len(status) > 0 {
 		rows = append(rows, s.dim(fitParts(status, limit)))
 	}
-	// The label leaves at least a third of the row to the input.
-	room := max(limit/3, 1)
-	label = prefix(Visible(label), max(limit-3-room, 0))
+	for _, line := range menu {
+		rows = append(rows, prefix(line, limit))
+	}
+	// Keep the familiar label and prompt inside an Axon-style rounded box.
+	// Very narrow terminals fall back to the original unboxed input row.
+	boxed := limit >= 24 && len(status) == 0
+	inner := limit
+	if boxed {
+		inner -= 4 // border and space on each side
+		rows = append(rows, s.dim("╭"+strings.Repeat("─", limit-2)+"╮"))
+	}
+	room := max(inner/3, 1)
+	label = prefix(Visible(label), max(inner-3-room, 0))
 	used := cells(label) + 3
-	input, cursor := view(max(limit-used, 1))
-	rows = append(rows, s.dim(label)+" > "+input)
+	input, cursorRow, cursor := view(max(inner-used, 1))
+	cursorUp := len(input) - 1 - cursorRow
+	for i, line := range input {
+		lead := strings.Repeat(" ", used)
+		if i == 0 {
+			lead = s.dim(label) + " > "
+		}
+		body := lead + line
+		if boxed {
+			body = fmt.Sprintf("\x1b[%dC", limit-1) + s.dim("│") + "\r" + s.dim("│") + " " + body + "\r"
+		}
+		rows = append(rows, body)
+	}
+	if boxed {
+		used += 2
+		rows = append(rows, s.dim("╰"+strings.Repeat("─", limit-2)+"╯"))
+		cursorUp++
+	}
 	region := strings.Join(rows, "\n") + "\r"
+	if cursorUp > 0 {
+		region += fmt.Sprintf("\x1b[%dA", cursorUp)
+	}
 	if col := used + cursor; col > 0 {
 		region += fmt.Sprintf("\x1b[%dC", col)
 	}
@@ -269,7 +333,7 @@ func (s *screen) draw(status []string, label string, view func(width int) (strin
 	s.erase()
 	s.newline()
 	_, _ = io.WriteString(s.err, region)
-	s.rows, s.drawn = len(rows), region
+	s.rows, s.drawn, s.cursorUp = len(rows), region, cursorUp
 }
 
 // bracketedPaste switches the terminal's bracketed paste mode.
@@ -304,7 +368,11 @@ type screenWriter struct {
 func (sw screenWriter) Write(p []byte) (int, error) {
 	sw.s.mu.Lock()
 	defer sw.s.mu.Unlock()
-	sw.s.write(sw.w, sw.s.shown(sw.w, string(p)))
+	text := sw.s.shown(sw.w, string(p))
+	if sw.s.live && (sw.w == sw.s.err || sw.w == sw.s.out && sw.s.outLive) {
+		sw.s.transcript.add(text)
+	}
+	sw.s.write(sw.w, text)
 	return len(p), nil
 }
 

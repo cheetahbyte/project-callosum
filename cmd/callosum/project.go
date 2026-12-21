@@ -27,7 +27,7 @@ const projectUsage = `Usage: callosum project create NAME
        callosum project turn [AGENT FLAGS] ASSISTANT CONVERSATION_ID "message"
        callosum project who CONVERSATION_ID
 
-Agent flags: [--json] [--id ID] [--timeout 30m] [--model M] [--effort E]
+Agent flags: [--json] [--id ID] [--timeout 30m] [--upstream U] [--model M] [--effort E]
 
 A project is a named identity in CALLOSUM_HOME that spans the directories
 (checkouts) attached to it: create attaches the current directory, attach
@@ -72,6 +72,7 @@ func projectCommand(args []string, out, errOut io.Writer) int {
 	asJSON := flags.Bool("json", false, "")
 	id := flags.String("id", "", "")
 	timeout := flags.Duration("timeout", defaultTimeout, "")
+	upstream := flags.String("upstream", "", "")
 	model := flags.String("model", "", "")
 	effort := flags.String("effort", "", "")
 	err := flags.Parse(args[1:])
@@ -81,16 +82,16 @@ func projectCommand(args []string, out, errOut io.Writer) int {
 	agentRun := sub == "assign" || sub == "turn" || sub == "chat"
 	var allowed []string
 	if agentRun {
-		allowed = []string{"json", "id", "timeout", "model", "effort"}
+		allowed = []string{"json", "id", "timeout", "upstream", "model", "effort"}
 	}
 	if err != nil || !projectArity(sub, pos) || !onlyFlags(set, allowed) || blank(pos) || *timeout <= 0 ||
-		set["id"] && strings.TrimSpace(*id) == "" || set["model"] && strings.TrimSpace(*model) == "" || set["effort"] && strings.TrimSpace(*effort) == "" {
+		set["id"] && strings.TrimSpace(*id) == "" || set["upstream"] && strings.TrimSpace(*upstream) == "" || set["model"] && strings.TrimSpace(*model) == "" || set["effort"] && strings.TrimSpace(*effort) == "" {
 		_, _ = fmt.Fprintln(errOut, projectUsage)
 		return 2
 	}
 	rt := hostRuntime()
 	if agentRun {
-		opt := runtime.AgentRunOptions{ID: *id, Model: choice{model: *model, effort: *effort}.request(inference.Budget{})}
+		opt := runtime.AgentRunOptions{ID: *id, Model: choice{upstream: *upstream, model: *model, effort: *effort}.request(inference.Budget{})}
 		return projectAgentRun(rt, sub, pos, opt, *timeout, *asJSON, out, errOut)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), inspectTimeout)

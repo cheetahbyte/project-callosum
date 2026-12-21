@@ -10,6 +10,12 @@ final class ProviderSetupModel {
         var revision = 0
     }
 
+    static func settingsRequest(for app: AppModel, revision: Int = 0) -> Request {
+        let checkout = app.agentChats.selected.map { URL(fileURLWithPath: $0.entry.workspace, isDirectory: true) }
+            ?? app.selectedCheckout?.url
+        return Request(checkout: checkout, executable: app.resolved[.callosum], revision: revision)
+    }
+
     enum Status: Equatable {
         case noCheckout, noExecutable, checking, loaded(ProviderReadiness), unavailable
     }

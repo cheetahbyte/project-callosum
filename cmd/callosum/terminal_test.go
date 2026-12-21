@@ -639,3 +639,110 @@ func TestTerminalShowsHowShellCommandsEnded(t *testing.T) {
 		t.Fatalf("a shell line hides how its command ended:\n%q", out)
 	}
 }
+
+// A pending side question and an unsubmitted draft remain distinct from the
+// working run when the user interrupts it from the real terminal.
+func TestCtrlCKeepsDraftWhileCancellingPendingQuestion(t *testing.T) {
+	p := newProvider(t, func(n int, s *liveStream) {
+		if n < 2 {
+			s.text("waiting")
+			s.block()
+			return
+		}
+		s.answer("continued")
+	})
+	term := startTTY(t, t.TempDir(), p.env(t, "NO_COLOR=1"))
+	term.expect("new > ")
+	term.write("primary\r")
+	p.next(0)
+	term.expect("waiting")
+	term.write("question?\r")
+	p.next(1)
+	term.expect("1 question pending")
+	term.write("unsent correction")
+	term.expect("question about the work (does not change it) > unsent correction")
+	term.write("\x03")
+	term.expect("interrupting the run")
+	// Either cancellation can finish first; wait for both before submitting.
+	term.expect("cancelled · ")
+	term.expect("cancelled · ")
+	term.expect(" > unsent correction")
+	if p.count() != 2 {
+		t.Fatalf("draft submitted during cancellation: %d requests", p.count())
+	}
+	term.write("\r")
+	p.next(2)
+	term.expect("continued")
+	term.expect("completed · ")
+	term.expect(" > ")
+	term.write("/quit\r")
+	if code := term.exit(); code != 0 || !term.echo() {
+		t.Fatalf("exit %d, terminal echo restored: %v", code, term.echo())
+	}
+	if got := p.latest(); got[len(got)-1] != "unsent correction" {
+		t.Fatalf("restored draft sent as %q", got)
+	}
+}
+
+func TestTerminalSlashCompletionFillsWithoutDispatch(t *testing.T) {
+	p := newProvider(t, func(_ int, s *liveStream) { s.answer("unexpected") })
+	term := startTTY(t, t.TempDir(), p.env(t, "NO_COLOR=1"))
+	term.expect("new > ")
+	term.write("/pw")
+	term.expect("> /pwd")
+	term.write("\t")
+	term.expect("new > /pwd")
+	term.write("\r")
+	term.expect(">> command: /pwd")
+	term.expect("workspace ")
+	term.write("\x04")
+	if code := term.exit(); code != 0 || p.count() != 0 {
+		t.Fatalf("exit %d, %d model requests", code, p.count())
+	}
+}
+
+func TestTerminalResumePickerAndSearchPreserveDraft(t *testing.T) {
+	p := newProvider(t, func(_ int, s *liveStream) { s.answer("answer marker") })
+	dir, env := t.TempDir(), p.env(t, "NO_COLOR=1")
+	id, _ := saved(t, dir, env, "saved prompt")
+	term := startTTY(t, dir, env)
+	term.expect("new > ")
+	term.write("/pick resume\r")
+	term.expect("> " + id)
+	term.write("\r")
+	term.expect("user: saved prompt")
+	term.expect(id[:6] + " > ")
+	term.write("unfinished draft")
+	term.expect("unfinished draft")
+	term.write("\x12")
+	term.expect("Search transcript > ")
+	term.write("saved prompt")
+	term.expect("> user: saved prompt")
+	term.write("\r")
+	term.expect("match: user: saved prompt")
+	term.expect(id[:6] + " > unfinished draft")
+	term.write("\x15/quit\r")
+	if code := term.exit(); code != 0 || p.count() != 1 {
+		t.Fatalf("exit %d, %d model requests", code, p.count())
+	}
+}
+
+func TestTerminalModelPickerKeepsPartialCatalog(t *testing.T) {
+	srv := pickerCatalogServer(t)
+	defer srv.Close()
+	term := startTTY(t, t.TempDir(), []string{
+		"SOMA_URL=" + srv.URL, "SOMA_TOKEN=fixture-token", "SOMA_UPSTREAM=good", "SOMA_MODEL=original",
+		"CALLOSUM_HOME=" + t.TempDir(), "TERM=xterm-256color", "NO_COLOR=1",
+	})
+	term.expect("new > ")
+	term.write("/pick model\r")
+	term.expect("Picker data incomplete:")
+	term.expect("> good/vendor/model")
+	term.write("\r")
+	term.expect("model good/vendor/model · for the next turn")
+	term.expect("new > ")
+	term.write("/quit\r")
+	if code := term.exit(); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+}

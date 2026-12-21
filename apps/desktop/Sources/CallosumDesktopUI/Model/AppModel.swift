@@ -53,6 +53,7 @@ public final class AppModel {
     public internal(set) var drafts: [ComposerKey: String] = [:]
     private var composerModelChoices: [ComposerKey: TurnModelChoice] = [:]
     private var defaultModelChoice: TurnModelChoice
+    private var assistantModelChoices: [String: TurnModelChoice]
     /// First lines of prompts seen this session, by conversation ID, in
     /// memory only: the conversation list carries no title.
     public private(set) var titles: [String: String] = [:]
@@ -77,14 +78,36 @@ public final class AppModel {
     public internal(set) var hostedRuns: [HostedRun] = []
     /// Persistent assistants of the selected checkout (see `AssistantsModel`).
     @ObservationIgnored public private(set) lazy var assistants = AssistantsModel { [unowned self] in
-        guard let tool = callosum, let checkout = selectedCheckout else { return nil }
-        return AssistantsContext(executable: tool, checkout: checkout)
+        guard let tool = callosum else { return nil }
+        let checkout = agentChats.selected.map { Checkout(path: $0.entry.workspace) } ?? selectedCheckout
+        return AssistantsContext(executable: tool,
+                                 checkout: checkout ?? Checkout(path: FileManager.default.homeDirectoryForCurrentUser.path),
+                                 canWork: checkout != nil)
     }
 
-    let agentChats = ProjectAgentChatsModel()
+    @ObservationIgnored private(set) lazy var agentChats = ProjectAgentChatsModel { [unowned self] id in
+        assistantModelChoice(id)
+    }
+
+    func assistantModelChoice(_ id: String) -> TurnModelChoice {
+        assistantModelChoices[id] ?? .init()
+    }
+
+    func setAssistantModelChoice(_ choice: TurnModelChoice, for id: String) {
+        let choice = choice.trimmed
+        assistantModelChoices[id] = choice == .init() ? nil : choice
+        defaults.set(try? JSONEncoder().encode(assistantModelChoices), forKey: "assistantModelChoices")
+    }
+
+    func showAssistants(_ name: String? = nil) {
+        assistants.isPresented = true
+        if let name { assistants.select(name) }
+    }
 
     @ObservationIgnored private var checkoutsTask: Task<Void, Never>?
     @ObservationIgnored private var projectThreadsTask: Task<Void, Never>?
+    @ObservationIgnored private var projectThreadsCache: [String: [ProjectThread]] = [:]
+    @ObservationIgnored private var checkoutsCache: [String: [Checkout]] = [:]
     @ObservationIgnored private var conversationsTask: Task<Void, Never>?
     @ObservationIgnored private var reviewTask: Task<Void, Never>?
     @ObservationIgnored private var timelineTask: Task<Void, Never>?
@@ -118,6 +141,9 @@ public final class AppModel {
         defaultModelChoice = defaults.data(forKey: Self.modelChoiceKey).flatMap {
             try? JSONDecoder().decode(TurnModelChoice.self, from: $0)
         } ?? .init()
+        assistantModelChoices = defaults.data(forKey: "assistantModelChoices").flatMap {
+            try? JSONDecoder().decode([String: TurnModelChoice].self, from: $0)
+        } ?? [:]
         var paths: [Binary: String] = [:]
         for binary in Binary.allCases {
             if let path = defaults.string(forKey: Self.binaryKey(binary)), !path.isEmpty { paths[binary] = path }
@@ -158,6 +184,7 @@ public final class AppModel {
         var found: [Binary: URL] = [:]
         for binary in Binary.allCases { found[binary] = locator.locate(binary) }
         if found[.callosum] != callosum {
+            projectThreadsCache.removeAll()
             resetInbox()
             detailTask?.cancel()
             recentTurns.removeAll()
@@ -181,34 +208,109 @@ public final class AppModel {
 
     public func removeProject(_ path: String) {
         projects.removeAll { $0 == path }
+        projectThreadsCache.removeValue(forKey: path)
+        checkoutsCache.removeValue(forKey: path)
         defaults.set(projects, forKey: Self.projectsKey)
         if selectedProject == path { selectProject(nil) }
     }
 
+    /// Warms the per-project checkouts and thread caches in the background so
+    /// the first click on a project folder opens immediately without a loading flash.
+    public func prefetchProjects() {
+        let tool = callosum
+        let git = git
+        for path in projects where path != selectedProject {
+            let projectURL = URL(fileURLWithPath: path, isDirectory: true)
+            if checkoutsCache[path] == nil {
+                Task.detached(priority: .utility) {
+                    let list = await Checkouts.list(in: projectURL, git: git)
+                    await MainActor.run { [weak self] in
+                        guard let self, self.projects.contains(path), self.checkoutsCache[path] == nil else { return }
+                        self.checkoutsCache[path] = list
+                    }
+                }
+            }
+            if let tool, projectThreadsCache[path] == nil {
+                Task.detached(priority: .utility) {
+                    guard let threads = try? await Callosum(executable: tool, checkout: projectURL).threads() else { return }
+                    await MainActor.run { [weak self] in
+                        guard let self, self.projects.contains(path), self.callosum == tool,
+                              self.projectThreadsCache[path] == nil else { return }
+                        self.projectThreadsCache[path] = threads
+                    }
+                }
+            }
+        }
+    }
+
     /// Selects a project and opens a new composer in its directory, or the
     /// first usable checkout when that directory is not a listed checkout.
+    /// Re-selecting the current project keeps the visible state intact and
+    /// refreshes in the background. Cached checkouts and threads are shown
+    /// immediately while fresh reads run in parallel.
     @discardableResult
     public func selectProject(_ path: String?) -> Task<Void, Never> {
         checkoutsTask?.cancel()
         projectThreadsTask?.cancel()
-        projectThreads = .idle
-        selectedProject = path
-        selectCheckout(nil)
         guard let path else {
+            projectThreads = .idle
+            selectedProject = nil
+            selectCheckout(nil)
             checkouts = .idle
             return Task {}
         }
-        checkouts = .loading
-        if callosum != nil { projectThreads = .loading }
+        let sameProject = path == selectedProject
+        let projectURL = URL(fileURLWithPath: path, isDirectory: true)
         let git = git
+        // Launch both subprocess reads off MainActor immediately so they run in
+        // parallel with SwiftUI's layout pass instead of waiting for it.
+        let checkoutsFetch = Task.detached(priority: .userInitiated) {
+            await Checkouts.list(in: projectURL, git: git)
+        }
+        var cachedCheckout: Checkout?
+        var cachedSelectionLoad: Task<Void, Never>?
+        if !sameProject {
+            selectedProject = path
+            if let cached = checkoutsCache[path] {
+                checkouts = .loaded(cached)
+                cachedCheckout = Self.defaultCheckout(for: path, in: cached)
+            } else {
+                checkouts = .loading
+            }
+            projectThreads = callosum == nil ? .idle : (projectThreadsCache[path].map { .loaded($0) } ?? .loading)
+            if let checkout = cachedCheckout {
+                cachedSelectionLoad = selectNewComposer(in: checkout, reloadThreads: false)
+            } else {
+                selectCheckout(nil)
+            }
+        }
+        let threadsLoad = reloadProjectThreads(in: projectURL, for: path)
         let task = Task {
-            let list = await Checkouts.list(in: URL(fileURLWithPath: path, isDirectory: true), git: git)
+            let list = await withTaskCancellationHandler {
+                await checkoutsFetch.value
+            } onCancel: {
+                checkoutsFetch.cancel()
+            }
             guard !Task.isCancelled, selectedProject == path else { return }
+            checkoutsCache[path] = list
             checkouts = .loaded(list)
             if selectedCheckout == nil, let checkout = Self.defaultCheckout(for: path, in: list) {
-                await selectNewComposer(in: checkout).value
+                let needsThreadReload = !Self.sameDirectory(checkout.path, path)
+                await selectNewComposer(in: checkout, reloadThreads: needsThreadReload).value
+                if !needsThreadReload { await threadsLoad.value }
+            } else if let current = selectedCheckout,
+                      !list.contains(where: { $0.path == current.path && Self.canEnter($0) }) {
+                if let fallback = Self.defaultCheckout(for: path, in: list) {
+                    let needsThreadReload = !Self.sameDirectory(fallback.path, path)
+                    await selectNewComposer(in: fallback, reloadThreads: needsThreadReload).value
+                    if !needsThreadReload { await threadsLoad.value }
+                } else {
+                    selectCheckout(nil)
+                    await threadsLoad.value
+                }
             } else {
-                await reloadProjectThreads().value
+                await cachedSelectionLoad?.value
+                await threadsLoad.value
             }
         }
         checkoutsTask = task
@@ -226,8 +328,8 @@ public final class AppModel {
             && isDirectory.boolValue
     }
 
-    private func selectNewComposer(in checkout: Checkout) -> Task<Void, Never> {
-        let load = selectCheckout(checkout, detail: .newConversation, savedTurns: nil)
+    private func selectNewComposer(in checkout: Checkout, reloadThreads: Bool = true) -> Task<Void, Never> {
+        let load = selectCheckout(checkout, detail: .newConversation, savedTurns: nil, reloadThreads: reloadThreads)
         if agentChats.selected == nil { wantsComposerFocus = true }
         return load
     }
@@ -236,11 +338,12 @@ public final class AppModel {
     /// `detail` in it.
     @discardableResult
     public func selectCheckout(_ checkout: Checkout?, detail newDetail: Detail? = nil) -> Task<Void, Never> {
+        assistants.isPresented = false
         agentChats.close()
-        return selectCheckout(checkout, detail: newDetail, savedTurns: nil)
+        return selectCheckout(checkout, detail: newDetail, savedTurns: nil, reloadThreads: true)
     }
 
-    private func selectCheckout(_ checkout: Checkout?, detail newDetail: Detail?, savedTurns: [Turn]?) -> Task<Void, Never> {
+    private func selectCheckout(_ checkout: Checkout?, detail newDetail: Detail?, savedTurns: [Turn]?, reloadThreads: Bool = true) -> Task<Void, Never> {
         if checkout?.path != selectedCheckout?.path {
             wantsComposerFocus = false
             conversations = .idle
@@ -260,7 +363,7 @@ public final class AppModel {
             timelineTask?.cancel()
             return Task {}
         }
-        let conversationsLoad = reloadConversations()
+        let conversationsLoad = reloadConversations(reloadThreads: reloadThreads)
         let reviewLoad = reloadReview()
         let hostLoad = refreshHost()
         let timelineLoad = reloadTimeline()
@@ -360,17 +463,23 @@ public final class AppModel {
 
     // MARK: Saved work
 
-    private func reloadProjectThreads() -> Task<Void, Never> {
+    private func reloadProjectThreads(in directory: URL? = nil, for targetProject: String? = nil) -> Task<Void, Never> {
         projectThreadsTask?.cancel()
-        guard let project = selectedProject, let tool = callosum,
-              let checkout = Self.defaultCheckout(for: project, in: checkouts.value ?? []) else {
+        guard let project = targetProject ?? selectedProject, let tool = callosum,
+              let checkoutURL = directory ?? Self.defaultCheckout(for: project, in: checkouts.value ?? [])?.url else {
             projectThreads = .idle
             return Task {}
         }
-        if projectThreads.value == nil { projectThreads = .loading }
-        let task = load({ try await Callosum(executable: tool, checkout: checkout.url).threads() },
+        if projectThreads.value == nil {
+            projectThreads = projectThreadsCache[project].map { .loaded($0) } ?? .loading
+        }
+        let task = load({ try await Callosum(executable: tool, checkout: checkoutURL).threads() },
                         isCurrent: { [weak self] in self?.selectedProject == project && self?.callosum == tool },
-                        apply: { [weak self] in self?.projectThreads = $0 })
+                        apply: { [weak self] state in
+                            guard let self else { return }
+                            if let threads = state.value { self.projectThreadsCache[project] = threads }
+                            self.projectThreads = state
+                        })
         projectThreadsTask = task
         return task
     }
@@ -378,11 +487,15 @@ public final class AppModel {
     /// Updates both saved-work lists, including after local or hosted sends.
     @discardableResult
     public func reloadConversations() -> Task<Void, Never> {
-        let threadsLoad = reloadProjectThreads()
+        reloadConversations(reloadThreads: true)
+    }
+
+    private func reloadConversations(reloadThreads: Bool) -> Task<Void, Never> {
+        let threadsLoad = reloadThreads ? reloadProjectThreads() : nil
         conversationsTask?.cancel()
         guard let checkout = selectedCheckout, let tool = callosum else {
             conversations = .idle
-            return threadsLoad
+            return threadsLoad ?? Task {}
         }
         if conversations.value == nil { conversations = .loading }
         let task = load({ try await Callosum(executable: tool, checkout: checkout.url).conversations() },
@@ -391,7 +504,7 @@ public final class AppModel {
         conversationsTask = task
         return Task {
             await task.value
-            await threadsLoad.value
+            await threadsLoad?.value
         }
     }
 
@@ -623,7 +736,10 @@ public final class AppModel {
             }
             switch loaded {
             case .success(let savedTurns):
-                if source == .assistants { assistants.isPresented = false }
+                if source == .assistants {
+                    assistants.isPresented = false
+                    agentChats.close()
+                }
                 let result = Detail.conversation(conversation)
                 if selectedCheckout?.path == checkout.path {
                     await selectDetail(result, savedTurns: savedTurns).value
@@ -653,6 +769,7 @@ public final class AppModel {
 
     @discardableResult
     public func selectDetail(_ newDetail: Detail?) -> Task<Void, Never> {
+        assistants.isPresented = false
         agentChats.close()
         return selectDetail(newDetail, savedTurns: nil)
     }
@@ -834,14 +951,15 @@ public final class AppModel {
         recentTurns.removeAll { $0.key == key }
     }
 
-    /// Runs `work` and applies its result only if the selection it was
-    /// started for is still current.
+    /// Runs `work` off MainActor so subprocesses start immediately without
+    /// waiting for SwiftUI layout, and applies its result on MainActor only if
+    /// the selection it was started for is still current.
     private func load<Value: Sendable>(
         _ work: @escaping @Sendable () async throws -> Value,
         isCurrent: @escaping @MainActor () -> Bool,
         apply: @escaping @MainActor (Loadable<Value>) -> Void
     ) -> Task<Void, Never> {
-        Task {
+        Task.detached(priority: .userInitiated) {
             let result: Loadable<Value>
             do {
                 result = .loaded(try await work())
@@ -850,8 +968,10 @@ public final class AppModel {
             } catch {
                 result = .failed(error.localizedDescription)
             }
-            guard !Task.isCancelled, isCurrent() else { return }
-            apply(result)
+            await MainActor.run {
+                guard !Task.isCancelled, isCurrent() else { return }
+                apply(result)
+            }
         }
     }
 
@@ -908,7 +1028,7 @@ public final class AppModel {
     }
 
     var canFocusComposer: Bool {
-        agentChats.selected != nil || (selectedCheckout != nil && (composerTarget != nil || canReturnToConversation))
+        !assistants.isPresented && (agentChats.selected != nil || (selectedCheckout != nil && (composerTarget != nil || canReturnToConversation)))
     }
 
     /// Returns to the composer if needed and asks it to take keyboard focus.

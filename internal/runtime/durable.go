@@ -87,7 +87,7 @@ func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, as
 	rec := rt.newRecorder(store, pending, ws)
 	in := inference.Durable{
 		RunID: pending.RunID, Prior: priorTurns(pending.Prior), MaxContextBytes: req.MaxContextBytes,
-		Call: call, Remote: remote, Recorder: rec, Snapshot: pending.ContextPrefix(), Inbox: rec, Guidance: d.guidance, Skills: d.skills,
+		Call: call, StartSession: req.projectChatStartSession, Remote: remote, Recorder: rec, Snapshot: pending.ContextPrefix(), Inbox: rec, Guidance: d.guidance, Skills: d.skills,
 	}
 	if client != nil {
 		in.MCP = client

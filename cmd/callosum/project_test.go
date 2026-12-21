@@ -145,3 +145,24 @@ func TestProjectCommandRejectsMisuse(t *testing.T) {
 		t.Errorf("status outside a project: status %d, stderr %q", code, stderr)
 	}
 }
+
+func TestProjectChatUsesExplicitUpstreamWithoutShellDefault(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("CALLOSUM_HOME", t.TempDir())
+	gateway := newScripted(t, func(int, wire.Request) string { return answer("done", "") })
+	gateway.setenv(t)
+	t.Setenv("SOMA_UPSTREAM", "")
+	assistantOK(t, "create", "ada")
+	var project runtime.ProjectReadView
+	projectJSON(t, &project, "create", "callosum")
+	projectJSON(t, &project, "agent", "add", "ada")
+	if _, diag, code := projectRun(t, "chat", "ada", "hello"); code == 0 || !strings.Contains(diag, "SOMA_UPSTREAM") {
+		t.Fatalf("missing default: status %d, stderr %q", code, diag)
+	}
+	if out, diag, code := projectRun(t, "chat", "--upstream", "fixture", "--model", "fixture-model", "ada", "hello"); code != 0 || out != "done" {
+		t.Fatalf("explicit target: status %d, stdout %q, stderr %q", code, out, diag)
+	}
+	if reqs := gateway.requests(); len(reqs) != 1 || gateway.lastUpstream() != "fixture" || reqs[0].Model != "fixture-model" {
+		t.Fatalf("expected one request to the selected target, got %d requests", len(reqs))
+	}
+}

@@ -94,7 +94,9 @@ WHERE r.conversation_id = ?
 ORDER BY r.seq;
 
 -- name: TranscriptTurns :many
-SELECT r.id, r.outcome, r.started_at, r.finished_at, u.content AS prompt, a.content AS answer, a.commentary_ends,
+SELECT EXISTS(SELECT 1 FROM project_agent_chats c WHERE c.work_id = ar.work_id) AS project_chat,
+       CAST(coalesce(ar.work_id, '') AS TEXT) AS project_work_id,
+       r.id, r.outcome, r.started_at, r.finished_at, u.content AS prompt, a.content AS answer, a.commentary_ends,
        CAST(COALESCE(CASE WHEN a.commentary_ends IS NULL AND r.outcome = 'completed' THEN
          (SELECT length(CAST(cr.text AS BLOB)) FROM context_replies cr
           WHERE cr.aborted = 0 AND cr.request_id =
@@ -107,6 +109,7 @@ FROM runs r
 JOIN messages u ON u.run_id = r.id AND u.role = 'user'
 LEFT JOIN messages a ON a.run_id = r.id AND a.role = 'assistant'
 LEFT JOIN work_runs w ON w.run_id = r.id
+LEFT JOIN project_agent_runs ar ON ar.request_id = w.client_request_id
 LEFT JOIN recoveries rec ON rec.run_id = r.id
 WHERE r.conversation_id = ?
 ORDER BY r.seq;

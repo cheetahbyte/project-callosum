@@ -1,0 +1,12 @@
+# Axon terminal parity
+
+Compared against local Axon revision `b2a3713` and Callosum’s in-process terminal. This is a partial port, not a compatibility claim. See [interactive terminal](../specs/0020-terminal.md) and [issue #17](https://github.com/cheetahbyte/project-callosum/issues/17).
+
+| Surface | Axon source | Callosum result |
+| --- | --- | --- |
+| Composer and command discovery | `internal/tui/editor.go`, `keys.go`, `complete.go`; `cmd/axon/interactive_menu.go` | Slash-prefix suggestions, arrows and Tab completion without submission; Alt-D, Alt-Backspace and Ctrl-K editing. Rounded idle composer and a wrapping, vertically scrolled viewport for multiline drafts. Combining-mark-aware editing; no full grapheme-cluster parity, external editor, file mentions or attachments. |
+| Transcript, tools and search | `internal/tui/screen.go`, `frame.go`, `transcript.go`, `markdown.go`, `screen_search.go`; `cmd/axon/interactive_result.go` | Existing native scrollback, streamed plain text and tool summaries. Split UTF-8/CRLF is preserved for live TTY replies. Ctrl-R or Ctrl-/ searches a bounded local transcript including displayed saved records, newest first; Enter shows the matching line, not its scrollback position. No full Axon frame/header/theme, rich Markdown, images, links, selection, collapsible records or result viewer. |
+| Pickers and runtime controls | `internal/tui/picker.go`, `model.go`, `resume.go`, `tasks.go`, `agents.go`, `mcp.go` | The filterable `/pick model` and `/pick resume` panels use structured Soma discovery and workspace-scoped records without changing the existing text commands. Task/agent panels and other Axon-specific controls are not ported. |
+| Working input and exit | `cmd/axon/interactive.go`, `interactive_queue_test.go`, `interactive_btw_test.go`; `internal/tui/signal.go` | Enter still asks a side question, `/steer` still explicitly steers, and no queued ordinary turn is inferred from draft text. Forced exit after a cancellation grace period is a Callosum-specific fallback; Axon’s idle double-interrupt behavior was not copied. |
+
+Darwin PTY coverage exercises slash completion, partial model discovery, selecting a saved conversation, searching its transcript without losing a draft, ordinary interrupts, drafts typed during progress, pending questions and echo restoration. A scripted transport that deliberately does not settle exercises the forced-return path; the forced exit itself has not been exercised on a process PTY. Linux cross-compilation is not Linux PTY execution.

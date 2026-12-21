@@ -8,8 +8,7 @@ struct SettingsView: View {
     @State private var readinessRevision = 0
 
     var body: some View {
-        let request = ProviderSetupModel.Request(
-            checkout: model.selectedCheckout?.url, executable: model.resolved[.callosum], revision: readinessRevision)
+        let request = ProviderSetupModel.settingsRequest(for: model, revision: readinessRevision)
         Form {
             Section("Appearance") {
                 Toggle("Use dark workspace regardless of system appearance", isOn: $darkWorkspace)
@@ -17,16 +16,19 @@ struct SettingsView: View {
             Section {
                 providerStatus(provider.status(for: request))
                 Button("Refresh Status") { readinessRevision += 1 }
+                    .help("Check local provider configuration again.")
                     .disabled(request.checkout == nil || request.executable == nil)
             } header: {
                 Text("Provider Setup")
             } footer: {
-                Text("Checks the local setup for the selected checkout. Configured does not mean reachable.")
+                Text("Checks local settings for the open project agent chat or selected checkout. It doesn’t contact the provider.")
                     .foregroundStyle(.secondary)
             }
             ForEach(Binary.allCases, id: \.self) { binary in
                 Section(binary.rawValue) {
                     TextField("Path", text: path(binary), prompt: Text("Found automatically"))
+                        .accessibilityLabel("\(binary.rawValue) path")
+                        .help("Leave empty to find \(binary.rawValue) automatically.")
                         .font(.body.monospaced())
                     LabeledContent("Using") {
                         if let url = model.resolved[binary] {
@@ -44,15 +46,14 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 520)
-        .fixedSize(horizontal: false, vertical: true)
+        .frame(minWidth: 380, idealWidth: 520, minHeight: 320, idealHeight: 560)
         .task(id: request) { await provider.load(request) }
     }
 
     @ViewBuilder private func providerStatus(_ status: ProviderSetupModel.Status) -> some View {
         switch status {
         case .noCheckout:
-            Text("Select a checkout to check provider setup.").foregroundStyle(.secondary)
+            Text("Open a project agent chat or select a checkout to check provider setup.").foregroundStyle(.secondary)
         case .noExecutable:
             Text("Set a path to callosum below to check provider setup.").foregroundStyle(.secondary)
         case .checking:
@@ -67,6 +68,8 @@ struct SettingsView: View {
                 LabeledContent("Missing") {
                     Text(setup.missing.map(\.rawValue).joined(separator: ", "))
                 }
+                Text("Set the missing variables in your shell and relaunch Callosum. Binary paths below don’t change provider settings.")
+                    .foregroundStyle(.secondary)
             }
             if !setup.model.isEmpty { LabeledContent("Model", value: setup.model) }
             if !setup.upstream.isEmpty { LabeledContent("Upstream", value: setup.upstream) }

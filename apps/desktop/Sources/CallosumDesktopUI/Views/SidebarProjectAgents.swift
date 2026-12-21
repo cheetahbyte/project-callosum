@@ -3,6 +3,7 @@ import SwiftUI
 
 struct SidebarProjectAgents: View {
     let chats: ProjectAgentChatsModel
+    let onOpen: () -> Void
     let reload: () -> Void
 
     var body: some View {
@@ -29,11 +30,11 @@ struct SidebarProjectAgents: View {
         case .failed(let reason):
             note("Couldn’t load project agents.").help(reason)
         case .loaded(let entries) where entries.isEmpty:
-            note("No project agents yet.")
+            note("No project agents yet. Configure an assistant to get started.")
         case .loaded(let entries):
             ForEach(entries) { entry in
                 let selected = chats.selected?.entry.id == entry.id
-                Button { chats.open(entry) } label: {
+                Button { onOpen(); chats.open(entry) } label: {
                     HStack(spacing: 9) {
                         Image(systemName: selected ? "person.crop.circle.fill" : "person.crop.circle")
                             .foregroundStyle(selected ? Color.accentColor : Color.secondary)
@@ -45,6 +46,7 @@ struct SidebarProjectAgents: View {
                         .lineLimit(1)
                     }
                 }
+                .accessibilityLabel("\(entry.name), \(entry.projectName)")
                 .buttonStyle(NavigationRow(selected: selected))
                 .accessibilityAddTraits(selected ? .isSelected : [])
                 .help("Chat with \(entry.name) · \(entry.projectName)")

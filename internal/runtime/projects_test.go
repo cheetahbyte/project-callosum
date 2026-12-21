@@ -1,9 +1,12 @@
 package runtime_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"slices"
+
 	"strings"
 	"testing"
 
@@ -677,6 +680,10 @@ func TestProjectAgentChatPersistsSeparatelyFromWork(t *testing.T) {
 	if err != nil || next.RunID == first.RunID || next.ConversationID != first.ConversationID || len(gateway.requests()) != 3 {
 		t.Fatalf("next = %+v, %v; requests = %d", next, err, len(gateway.requests()))
 	}
+	transcript, err := rt.ReadConversation(t.Context(), first.ConversationID)
+	if err != nil || len(transcript.Turns) != 2 || transcript.Turns[0].Prompt != "what is next?" || transcript.Turns[1].Prompt != "and after that?" {
+		t.Fatalf("expected only the user's messages in project chat history, got %d turns, error: %v", len(transcript.Turns), err)
+	}
 }
 
 func TestProjectAgentChatFirstSendCannotFork(t *testing.T) {
@@ -727,5 +734,78 @@ func TestProjectAgentChatFirstSendCannotFork(t *testing.T) {
 	view, err = rt.ReadProjectAgentChats(ctx)
 	if err != nil || len(view.Agents) != 2 || view.Agents[0].ConversationID != winner.ConversationID {
 		t.Fatalf("rejoined chat = %+v, %v", view, err)
+	}
+}
+
+func TestProjectAgentChatStartsSeparateSessionAfterReply(t *testing.T) {
+	rt, _, _ := host(t, runtime.Seams{})
+	p := createProject(t, rt)
+	a := createAssistant(t, rt, "callo")
+	addAgent(t, rt, p.ID, a.ID)
+	gateway := newScripted(t, func(n int, req wire.Request) string {
+		switch n {
+		case 0:
+			if !slices.Contains(toolNames(req), "start_session") {
+				t.Error("dedicated chat does not offer start_session")
+				return answer("No session started")
+			}
+			return calls(callBlock("one", "start_session", `{"instructions":"Draft the release notes"}`),
+				callBlock("two", "start_session", `{"instructions":"Duplicate work"}`))
+		case 1:
+			return answer("I’ll start a separate session.")
+		case 2:
+			if slices.Contains(toolNames(req), "start_session") {
+				t.Error("work session offers recursive starts")
+			}
+			return answer("Release notes drafted.")
+		default:
+			t.Errorf("unexpected request %d", n)
+			return answer("unexpected")
+		}
+	})
+	opt := runtime.AgentRunOptions{ID: "release-chat", Model: gateway.model()}
+	chat, _, err := rt.ProjectAgentChat(deadline(t), p.ID, a.ID, "Start a session for release notes", opt)
+	if err != nil || len(gateway.requests()) != 3 {
+		t.Fatalf("chat = %+v, %v; requests = %d, want chat, tool response, then assignment", chat, err, len(gateway.requests()))
+	}
+	work := agentOf(t, inspectProject(t, rt, p.ID), a.ID).Work
+	found := false
+	for _, w := range work {
+		if w.ConversationID != "" && w.ConversationID != chat.ConversationID {
+			transcript, readErr := rt.ReadConversation(t.Context(), w.ConversationID)
+			if readErr != nil || len(transcript.Turns) != 1 || transcript.Turns[0].Prompt != "Draft the release notes" {
+				t.Fatalf("expected just the assigned task in the work transcript; turns=%d, error=%v", len(transcript.Turns), readErr)
+			}
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("no separate assignment: %+v", work)
+	}
+	if _, _, retryErr := rt.ProjectAgentChat(deadline(t), p.ID, a.ID, "Start a session for release notes", opt); retryErr == nil || len(gateway.requests()) != 3 {
+		t.Fatalf("retry = %v; requests = %d", retryErr, len(gateway.requests()))
+	}
+}
+
+func TestProjectAgentChatDoesNotLaunchAfterCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(deadline(t))
+	defer cancel()
+	rt, _, _ := host(t, runtime.Seams{Barrier: func(name string) {
+		if name == "after-terminal" {
+			cancel()
+		}
+	}})
+	p := createProject(t, rt)
+	a := createAssistant(t, rt, "callo")
+	addAgent(t, rt, p.ID, a.ID)
+	gateway := newScripted(t, func(n int, _ wire.Request) string {
+		if n == 0 {
+			return calls(callBlock("start", "start_session", `{"instructions":"Draft release notes"}`))
+		}
+		return answer("Session requested.")
+	})
+	_, _, err := rt.ProjectAgentChat(ctx, p.ID, a.ID, "Start a session for release notes", runtime.AgentRunOptions{Model: gateway.model()})
+	if !errors.Is(err, context.Canceled) || len(gateway.requests()) != 2 {
+		t.Fatalf("cancel after the chat turn = %v; requests = %d, want no assignment", err, len(gateway.requests()))
 	}
 }

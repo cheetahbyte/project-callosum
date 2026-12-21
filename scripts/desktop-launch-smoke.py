@@ -125,6 +125,15 @@ class DesktopLaunchTest(unittest.TestCase):
                                "SOMA_MODEL": None, "SOMA_UPSTREAM": None})
         self.assertEqual(self.launch("--axon").returncode, 42)
 
+    def test_debug_axon_uses_incremental_product_without_packaging(self):
+        self.enable_jq()
+        self.write_connection(json.dumps(AXON))
+        self.install_builder("exit 1")
+        self.receiver = self.launcher.parents[1] / "apps/desktop/.build/debug/CallosumDesktop"
+        self.receiver.parent.mkdir()
+        self.install_receiver({"SOMA_URL": AXON["url"], "SOMA_TOKEN": AXON["token"]})
+        self.assertEqual(self.launch("--debug", "--axon").returncode, 42)
+
     def test_bad_arguments_do_not_start_the_app(self):
         self.install_receiver(INHERITED)
         for args in [("--typo",), ("--axon", "extra")]:

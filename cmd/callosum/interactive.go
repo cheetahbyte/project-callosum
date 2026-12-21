@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -93,7 +94,13 @@ func session(budget terminal.Budget, chosen terminal.Choice, resume, mcpFile str
 	interrupts := make(chan struct{}, 1)
 	var ended atomic.Int64 // the terminating signal's number
 	go func() {
-		for sig := range signals {
+		for {
+			var sig os.Signal
+			select {
+			case sig = <-signals:
+			case <-ctx.Done():
+				return
+			}
 			if sig == os.Interrupt {
 				select {
 				case interrupts <- struct{}{}:
@@ -133,6 +140,8 @@ func session(budget terminal.Budget, chosen terminal.Choice, resume, mcpFile str
 	switch {
 	case ended.Load() != 0:
 		return 128 + int(ended.Load())
+	case errors.Is(err, terminal.ErrForcedExit):
+		return 130
 	case err != nil:
 		_, _ = fmt.Fprintln(errOut, "callosum:", err)
 		return 1

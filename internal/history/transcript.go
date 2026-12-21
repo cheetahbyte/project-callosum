@@ -8,6 +8,8 @@ import (
 
 // TranscriptTurn is the visible part of a turn, not context for resuming it.
 type TranscriptTurn struct {
+	ProjectChat                    bool
+	ProjectWorkID                  string
 	CommentaryEnds                 []int
 	ElapsedMS                      *int64
 	Activity                       []string
@@ -41,6 +43,7 @@ func (s *Store) Transcript(ctx context.Context, workspace, id string) (string, [
 	out := make([]TranscriptTurn, len(rows))
 	for i, r := range rows {
 		out[i] = TranscriptTurn{
+			ProjectChat: r.ProjectChat, ProjectWorkID: r.ProjectWorkID,
 			RunID: r.ID, Prompt: r.Prompt, Answer: r.Answer.String,
 			Outcome: turnOutcome(r.Outcome, r.Disposition), Steering: steering[r.ID],
 		}

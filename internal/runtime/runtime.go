@@ -311,9 +311,10 @@ type Request struct {
 	// inference.MaxContextBytes (default: that maximum).
 	MaxContextBytes int
 
-	assistantRoute    *history.AssistantRoute
-	projectTurnWorkID string
-	projectChatWorkID string
+	assistantRoute          *history.AssistantRoute
+	projectTurnWorkID       string
+	projectChatWorkID       string
+	projectChatStartSession func(string) error
 }
 
 // ValidRequestID reports whether id can name a request.

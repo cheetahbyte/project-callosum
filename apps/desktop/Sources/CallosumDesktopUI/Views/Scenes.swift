@@ -51,6 +51,8 @@ public struct CallosumScenes: Scene {
                     .keyboardShortcut("r")
             }
             CommandMenu("Go") {
+                Button("Assistants") { model.showAssistants() }
+                Divider()
                 Button("Previous Conversation") { model.openAdjacentConversation(-1) }
                     .keyboardShortcut(.upArrow, modifiers: [.command, .option])
                     .disabled(model.projectThreads.value?.isEmpty != false)
@@ -58,11 +60,12 @@ public struct CallosumScenes: Scene {
                     .keyboardShortcut(.downArrow, modifiers: [.command, .option])
                     .disabled(model.projectThreads.value?.isEmpty != false)
                 Button(model.agentChats.selected == nil ? "Back to Conversation" : "Back to Projects") {
-                    if model.agentChats.selected != nil { model.agentChats.close() }
+                    if model.assistants.isPresented { model.assistants.isPresented = false }
+                    else if model.agentChats.selected != nil { model.agentChats.close() }
                     else { model.returnToConversation() }
                 }
                 .keyboardShortcut("[")
-                .disabled(model.agentChats.selected == nil && !model.canReturnToConversation)
+                .disabled(!model.assistants.isPresented && model.agentChats.selected == nil && !model.canReturnToConversation)
                 Divider()
                 Button("Focus Composer") { model.focusComposer() }
                     .keyboardShortcut("l")
@@ -87,7 +90,7 @@ struct RootView: View {
         } detail: {
             ContentColumn(model: model)
                 .inspector(isPresented: Binding(
-                    get: { model.agentChats.selected == nil && model.isInspectorShown },
+                    get: { !model.assistants.isPresented && model.agentChats.selected == nil && model.isInspectorShown },
                     set: { if model.agentChats.selected == nil { model.isInspectorShown = $0 } }
                 )) {
                     InspectorView(model: model)
@@ -101,9 +104,6 @@ struct RootView: View {
         .modifier(WindowChrome(model: model))
         .fileImporter(isPresented: $model.isAddingProject, allowedContentTypes: [.folder]) { result in
             if case .success(let url) = result { model.addProject(url) }
-        }
-        .sheet(isPresented: Bindable(model.assistants).isPresented, onDismiss: model.cancelAssistantResultOpen) {
-            AssistantsPanel(model: model)
         }
         .task { await model.agentChats.reload(executable: model.callosum).value }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in

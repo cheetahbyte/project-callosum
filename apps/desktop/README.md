@@ -6,7 +6,9 @@ The app is a client of the command. It loads saved conversations, runs and file 
 
 ## Start a work day
 
-From the repository root, build and launch with Fish:
+For development, run `mise run dev` from the repository root, or `mise run dev:axon` to use the endpoint and token from `~/.axon/connection.json` (requires Fish and jq). It builds both Go helpers in `apps/desktop/.build/dev`, sets `CALLOSUM_BIN` and `CALLOSUM_REVIEW_BIN` for this launch and uses the incremental Swift debug build. Leave the paths in Settings blank to use these helpers. For Xcode, run `mise run desktop:helpers` after Go changes and set the two absolute helper paths in the Run scheme’s environment variables.
+
+For a packaged release build, launch with Fish:
 
 ```fish
 fish scripts/desktop.fish
@@ -14,7 +16,9 @@ fish scripts/desktop.fish
 
 The launcher rebuilds the app before every launch and stops if the selected Xcode has no macOS 27 SDK or the build fails. To build without launching, run `scripts/build-desktop.sh`. The bundle is `apps/desktop/.build/Callosum.app`; it contains both command helpers. The launcher inherits your environment. To explicitly use an existing local Axon connection instead, run `fish scripts/desktop.fish --axon`. Do not paste credentials into commands or issue reports. The launcher does not start a host.
 
-Select a project and checkout, then open Settings (Cmd-,) and refresh readiness. Readiness is an offline configuration check, not a connection test: configured does not mean reachable. With no checkout selected there is no readiness read. You can inspect saved work and edit drafts offline.
+Open Settings (Cmd-,) to check provider readiness for the open project agent chat or selected checkout. The agent chat uses its own checkout even if no project is selected. Readiness is an offline configuration check, not a connection test. You can inspect saved work and edit drafts offline.
+
+**Assistants:** Open **Assistants** in the sidebar, or use the gear in a project agent chat. The page lets you create assistants, set a desktop default for their project-chat model, add memory, and manage checkout-scoped responsibilities. Assistant chats always use the saved preference; their composers have no model picker. Opening the page starts no work.
 
 **Local vs hosted:** Local runs are children of the app; closing it stops following them and they do not have the host's independent lifetime. To use hosted work, start `callosum host serve` separately in the checkout, then refresh or check Host Status in More Actions. The app does not start a host. Hosted runs belong to that host and can continue when the app quits; reconnect by selecting the checkout again. See [Hosted work](#hosted-work).
 
@@ -57,7 +61,8 @@ Listing and showing conversations and runs needs no credentials. A follow-up doe
 One window: a sidebar, the conversation, and an optional inspector.
 
 - **Sidebar.** Select a project folder to see its chats, newest first. Opening a chat selects the checkout it belongs to. Delegated work stays in Activity rather than appearing as a separate chat. Use the checkout menu in the toolbar only when you want to switch or create a checkout.
-- **Conversation.** Your messages on the right, answers below them, the composer at the bottom. A short status follows the current reply. Expand **Worked for…** to review earlier updates and activity. **Copy answer** copies just the final Markdown. Older messages without reliable reply boundaries stay intact. The four most recently opened conversations are cached in memory and refreshed on opening. Return sends immediately and Shift-Return inserts a new line; while this conversation's run streams, the button becomes Stop.
+- **Assistant chat.** A typing indicator gives way to the reply. Right-click a reply to copy it. Timers, work updates and tool activity stay out of these chats.
+- **Coding conversation.** Your messages on the right, answers below them, the composer at the bottom. A short status follows the current reply. Expand **Worked for…** to review earlier updates and activity. **Copy answer** copies just the final Markdown. Older messages without reliable reply boundaries stay intact. The four most recently opened conversations are cached in memory and refreshed on opening. Return sends immediately and Shift-Return inserts a new line; while this conversation's run streams, the button becomes Stop.
 - **Inspector** (Option-Cmd-I, or the toolbar button). Review lists the checkout’s changed files, Activity its saved runs, and Inbox its latest responsibility checks. Choosing a file or run opens it in place of the conversation; Back (Cmd-[, or the toolbar arrow) returns to the conversation it was opened from.
 
 Each conversation, and the new-conversation composer, keeps its own draft per checkout while you switch, in memory only. Shortcuts: Cmd-N new conversation, Option-Cmd-Up and Option-Cmd-Down previous and next conversation, Cmd-L focus the composer, Shift-Cmd-R review changes, Shift-Cmd-A activity, Cmd-R refresh, Cmd-O add project.
@@ -65,6 +70,8 @@ Each conversation, and the new-conversation composer, keeps its own draft per ch
 ## Choosing a model
 
 Open the model control next to the checkout name under the message field. Opening it queries Soma through the selected checkout’s runtime (the host when connected). Only an endpoint and token are needed. Search locally by model or upstream, then click a model or use the arrow keys and Return. **Refresh Models** repeats discovery. If one upstream fails, you can still choose from the others.
+
+For a project agent chat, open the gear, then **Default Model → Choose Model…**. Select a model and reasoning effort and click **Save Default**. This applies to future messages and assignments across that assistant’s project chats on this Mac. Return to the chat to resend a refused draft. **Reset** followed by **Save Default** restores runtime defaults.
 
 Choose a supported reasoning effort, **Inherit** to keep the saved or configured effort, or **Upstream default** to send no override to Soma. If an explicit effort is incompatible, choose again. The runtime verifies explicit efforts before starting. **Done** applies your changes; Escape discards unapplied edits.
 

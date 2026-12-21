@@ -154,6 +154,9 @@ type Durable struct {
 	// is an agent run offering the workspace tools; when nil it is
 	// text-only and offers no tools.
 	Call func(context.Context, string, json.RawMessage) (string, error)
+	// StartSession requests one ordinary assignment after this chat completes.
+	// It is only offered to an agent with workspace tools.
+	StartSession func(string) error
 	// Recorder is required.
 	Recorder Recorder
 	// Snapshot, when set, is sent before prompt in the same user message:
@@ -561,7 +564,29 @@ func RunDurable(ctx context.Context, cfg Config, prompt string, obs Observer, d 
 	if in.del != nil {
 		tools = withDelegation(tools)
 	}
-	return runTools(ctx, cfg, in, obs, d.Call, tools)
+	tools, call := withStartSession(tools, d.Call, d.StartSession)
+	return runTools(ctx, cfg, in, obs, call, tools)
+}
+
+func withStartSession(tools toolset, call toolHandler, start func(string) error) (toolset, toolHandler) {
+	if call == nil || start == nil {
+		return tools, call
+	}
+	return extend(tools, startSessionSpec), func(ctx context.Context, name string, args json.RawMessage) (string, error) {
+		if name != startSessionName {
+			return call(ctx, name, args)
+		}
+		var input struct {
+			Instructions string `json:"instructions"`
+		}
+		if err := json.Unmarshal(args, &input); err != nil {
+			return "", err
+		}
+		if err := start(input.Instructions); err != nil {
+			return "", err
+		}
+		return "Session requested. It will be attempted after this chat turn completes; no session has started yet.", nil
+	}
 }
 
 // runInput is the validated input of one run.

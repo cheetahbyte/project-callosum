@@ -12,8 +12,8 @@ struct AssistantsPanel: View {
         @Bindable var assistants = model.assistants
         VStack(spacing: 0) {
             HSplitView {
-                sidebar.frame(minWidth: 200, idealWidth: 220, maxWidth: 280)
-                detail.frame(minWidth: 380, maxWidth: .infinity)
+                sidebar.frame(minWidth: 180, idealWidth: 220, maxWidth: 280)
+                detail.frame(minWidth: 300, maxWidth: .infinity)
             }
             if model.isOpeningAssistantResult {
                 Divider()
@@ -24,16 +24,12 @@ struct AssistantsPanel: View {
                     .frame(maxWidth: .infinity, alignment: .leading).padding(8)
             }
         }
-        .frame(minWidth: 720, minHeight: 460)
-        .task { await assistants.reload().value }
+        .navigationTitle("Assistants")
+        .task(id: model.callosum) { await assistants.reload().value }
+        .onDisappear { model.cancelAssistantResultOpen() }
         .onChange(of: assistants.selected) { model.cancelAssistantResultOpen() }
         .sheet(item: $assistants.confirmation) { _ in
             ConfirmTriggerSheet(assistants: assistants)
-        }
-        .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button("Done") { assistants.isPresented = false }
-            }
         }
     }
 
@@ -41,6 +37,9 @@ struct AssistantsPanel: View {
         @Bindable var assistants = model.assistants
         return VStack(spacing: 0) {
             switch assistants.assistants {
+            case .idle where !assistants.canLoad:
+                ContentUnavailableView("Callosum Unavailable", systemImage: "exclamationmark.circle",
+                                       description: Text("Choose the Callosum executable in Settings."))
             case .idle, .loading:
                 LoadingView(title: "Loading assistants\u{2026}")
             case .failed(let message):
@@ -59,6 +58,7 @@ struct AssistantsPanel: View {
             Divider()
             HStack {
                 TextField("New assistant name", text: $assistants.newName)
+                    .accessibilityLabel("New assistant name")
                     .onSubmit { assistants.create() }
                 Button("Create") { assistants.create() }
                     .disabled(!assistants.canCreate)
@@ -84,18 +84,51 @@ struct AssistantsPanel: View {
                 @Bindable var assistants = model.assistants
                 VStack(alignment: .leading, spacing: 8) {
                     Text(value.assistant.name).font(.title2.bold())
+                        .accessibilityAddTraits(.isHeader)
+                    GroupBox("Default Model") {
+                        VStack(alignment: .leading, spacing: 8) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                let choice = model.assistantModelChoice(value.assistant.id)
+                                let target = [choice.upstream, choice.model].filter { !$0.isEmpty }.joined(separator: "/")
+                                Text(target.isEmpty ? "Use runtime defaults" : target)
+                                    .font(.callout.weight(.medium))
+                                Text("Applies to this assistant’s project chats and assignments on this Mac.")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                            TurnModelPicker(choice: Binding(
+                                get: { model.assistantModelChoice(value.assistant.id) },
+                                set: { model.setAssistantModelChoice($0, for: value.assistant.id) }
+                            ), isNew: true, discover: { try await assistants.discoverModels() }, assistantDefault: true)
+                            .id(value.assistant.id)
+                        }
+                        .padding(4)
+                    }
                     SectionHeader(title: "Memory", count: value.memory.count)
                     MemoryList(entries: value.memory)
-                    SectionHeader(title: "Responsibilities", count: value.responsibilities.count)
-                    ForEach(value.responsibilities) { ResponsibilityCard(model: model, responsibility: $0) }
-                    SectionHeader(title: "Assign in \(model.selectedCheckout?.name ?? "checkout")")
                     HStack(alignment: .top) {
-                        TextField("Objective", text: $assistants.objective, axis: .vertical)
+                        TextField("What should this assistant remember?", text: $assistants.memoryDraft, axis: .vertical)
                             .lineLimit(1...4)
-                        Button("Assign") { assistants.assign() }
-                            .disabled(!assistants.canAssign)
+                        Button("Remember") { assistants.remember() }
+                            .disabled(!assistants.canRemember)
                     }
-                    Text("Assigning only records the responsibility. It starts no work.").font(.caption).foregroundStyle(.secondary)
+                    Text("Memory applies to this assistant across projects.").font(.caption).foregroundStyle(.secondary)
+                    SectionHeader(title: "Responsibilities", count: value.responsibilities.count)
+                    if value.responsibilities.isEmpty {
+                        Text("No responsibilities assigned yet.").foregroundStyle(.secondary)
+                    }
+                    ForEach(value.responsibilities) { ResponsibilityCard(model: model, responsibility: $0) }
+                    if let checkout = assistants.workCheckout {
+                        SectionHeader(title: "Assign in \(checkout.name)")
+                        HStack(alignment: .top) {
+                            TextField("Objective", text: $assistants.objective, axis: .vertical)
+                                .lineLimit(1...4)
+                            Button("Assign") { assistants.assign() }
+                                .disabled(!assistants.canAssign)
+                        }
+                        Text("Assigning only records the responsibility. It starts no work.").font(.caption).foregroundStyle(.secondary)
+                    } else {
+                        Text("Select a checkout to assign or run a responsibility.").font(.caption).foregroundStyle(.secondary)
+                    }
                     if let session = assistants.session { TriggerSessionView(model: model, session: session) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -139,10 +172,12 @@ private struct ResponsibilityCard: View {
                 MemoryList(entries: responsibility.memory)
                 ForEach(responsibility.work) { work in
                     let unavailable = model.assistantResultUnavailable(work, in: responsibility)
-                    HStack(spacing: 6) {
-                        Image(systemName: "bolt").foregroundStyle(.secondary)
-                        Text(work.triggered.formatted(date: .abbreviated, time: .shortened))
-                        Badge(text: work.live ? "live" : work.outcome == "not_accepted" ? "not accepted" : work.outcome)
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "bolt").foregroundStyle(.secondary)
+                            Text(work.triggered.formatted(date: .abbreviated, time: .shortened))
+                            Badge(text: work.live ? "live" : work.outcome == "not_accepted" ? "not accepted" : work.outcome)
+                        }
                         if unavailable == nil {
                             Button("Open Conversation") { model.openAssistantResult(work, in: responsibility) }
                                 .disabled(model.isOpeningAssistantResult)
@@ -187,7 +222,6 @@ private struct TriggerSessionView: View {
                         if session.exitStatus != 0 {
                             Text(session.exitStatus == 130 ? "Stopped." : "The check didn’t finish.")
                         }
-                        SessionDiagnostics(session: session)
                     }
                     Button("Dismiss") { model.assistants.dismissSession() }
                 }
@@ -217,7 +251,7 @@ private struct ConfirmTriggerSheet: View {
                 }
             }
             .padding(20)
-            .frame(width: 460)
+            .frame(minWidth: 320, idealWidth: 460, maxWidth: 460)
         }
     }
 }

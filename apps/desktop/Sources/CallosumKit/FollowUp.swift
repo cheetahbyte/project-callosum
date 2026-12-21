@@ -35,6 +35,8 @@ public struct Progress: Sendable, Equatable {
     public enum Kind: String, Sendable {
         /// `conversation=ID run=ID`: the turn was accepted.
         case accepted
+        /// `project_session=ID run=ID source_run=ID`: separate work was accepted.
+        case projectSession
         /// `follows=RUN_ID`.
         case follows
         /// `run=ID request=ID initiator=... model=...`: the run started.
@@ -71,6 +73,7 @@ public struct Progress: Sendable, Equatable {
         let keys = Set(parsed.keys)
         switch first {
         case "conversation" where keys.contains("run"): kind = .accepted
+        case "project_session" where keys.contains("run") && keys.contains("source_run"): kind = .projectSession
         case "follows": kind = .follows
         case "run" where keys.contains("outcome"): kind = .summary
         case "run" where keys.contains("request"): kind = .started

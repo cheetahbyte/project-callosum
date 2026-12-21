@@ -39,6 +39,9 @@ const (
 	// EventAccepted reports the admitted turn (Accepted). Nothing was sent
 	// before it.
 	EventAccepted EventKind = "accepted"
+	// EventProjectSessionStarted names an assignment accepted after a chat
+	// turn. RunID is the source chat run; Accepted names the work session.
+	EventProjectSessionStarted EventKind = "project_session_started"
 	// EventUnknownEffect reports an operation of an earlier run in this
 	// conversation whose effect is unknown (Operation).
 	EventUnknownEffect EventKind = "unknown_effect"

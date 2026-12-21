@@ -17,7 +17,9 @@ type Editor struct {
 	events []Event
 	// truncated is set once input was dropped in the current Feed call;
 	// the rest of that call's text is dropped too, so no text is garbled.
-	truncated bool
+	truncated   bool
+	axonKeys    bool
+	canComplete func(string) bool
 
 	// Parser state, kept across Feed calls.
 	state state
@@ -54,6 +56,13 @@ const maxSeq = 16
 // New returns an empty editor.
 func New() *Editor { return &Editor{} }
 
+// EnableAxonKeys enables Alt-Backspace word deletion and Ctrl-K joining
+// lines at the end of a line. By default the existing key behavior is kept.
+func (e *Editor) EnableAxonKeys() { e.axonKeys = true }
+
+// SetCompletion enables completion keys for drafts accepted by match.
+func (e *Editor) SetCompletion(match func(string) bool) { e.canComplete = match }
+
 // Kind says what the user asked for.
 type Kind int
 
@@ -63,6 +72,11 @@ const (
 	Interrupt             // Ctrl-C (0x03); the buffer is unchanged
 	EOF                   // Ctrl-D on an empty buffer
 	Truncated             // input beyond Limit was dropped; reported, never silent
+	Complete
+	CompletionUp
+	CompletionDown
+	Search
+	Dismiss
 )
 
 // Event is one request from the user.
@@ -146,6 +160,7 @@ func (e *Editor) stepGround(b byte, last bool) {
 	case b == 0x1b:
 		e.state = escape
 		e.afterCR = false
+	case b == '\t' && e.completion(Complete):
 	case b == '\t' || b >= 0x20 && b < 0x7f:
 		e.insert(rune(b))
 	case !e.paste:
@@ -179,6 +194,16 @@ func (e *Editor) stepUTF8(b byte, last bool) {
 // control handles a control character other than line ends and tab;
 // unknown ones are dropped.
 func (e *Editor) control(b byte) {
+	if e.axonKeys {
+		switch b {
+		case 0x1f, 0x12: // Ctrl-/ or Ctrl-R
+			e.events = append(e.events, Event{Kind: Search})
+			return
+		case 0x07:
+			e.events = append(e.events, Event{Kind: Dismiss})
+			return
+		}
+	}
 	switch b {
 	case 0x01:
 		e.cursor = e.lineStart()
@@ -189,7 +214,11 @@ func (e *Editor) control(b byte) {
 	case 0x06:
 		e.right()
 	case 0x0b:
-		e.delete(e.cursor, e.lineEnd())
+		end := e.lineEnd()
+		if e.axonKeys && end == e.cursor && end < len(e.buf) {
+			end++
+		}
+		e.delete(e.cursor, end)
 	case 0x0e:
 		e.lineOrHistoryDown()
 	case 0x10:
@@ -233,6 +262,8 @@ func (e *Editor) stepEscape(b byte) {
 	case b == 0x1b:
 		// A lone ESC, followed by the start of another sequence.
 		e.state = escape
+	case (b == 0x7f || b == 0x08) && !e.paste && e.axonKeys:
+		e.delete(e.wordStart(notWord), e.cursor)
 	case b < 0x20 || b >= 0x7f:
 		// A lone ESC before a key or character of its own.
 		e.stepGround(b, false)
@@ -249,6 +280,8 @@ func (e *Editor) altKey(b byte) {
 		e.cursor = e.wordStart(notWord)
 	case 'f':
 		e.cursor = e.wordEnd()
+	case 'd':
+		e.delete(e.cursor, e.wordEnd())
 	}
 }
 
@@ -281,6 +314,8 @@ func (e *Editor) csiKey(params string, final byte) {
 	// A modifier of Alt (3) or Ctrl (5) on Left or Right moves by word.
 	word := params == "1;3" || params == "1;5"
 	switch {
+	case final == 'A' && e.completion(CompletionUp):
+	case final == 'B' && e.completion(CompletionDown):
 	case final == 'A':
 		e.lineOrHistoryUp()
 	case final == 'B':
@@ -304,6 +339,18 @@ func (e *Editor) csiKey(params string, final byte) {
 	}
 }
 
+func (e *Editor) completion(kind Kind) bool {
+	if e.canComplete == nil || e.paste || e.recalled != len(e.history) {
+		return false
+	}
+	text := string(e.buf)
+	if !e.canComplete(text) {
+		return false
+	}
+	e.events = append(e.events, Event{Kind: kind, Text: text})
+	return true
+}
+
 func (e *Editor) ss3Key(final byte) {
 	e.csiKey("", final)
 }
@@ -315,6 +362,7 @@ func (e *Editor) enter() {
 	case e.cursor == len(e.buf) && e.cursor > 0 && e.buf[e.cursor-1] == '\\':
 		e.buf[e.cursor-1] = '\n'
 	case strings.TrimSpace(string(e.buf)) == "":
+		e.completion(Complete)
 		e.Clear()
 	default:
 		e.events = append(e.events, Event{Kind: Submit, Text: string(e.buf)})
@@ -338,29 +386,38 @@ func (e *Editor) insert(r rune) {
 	e.size += n
 }
 
-func (e *Editor) left() {
-	if e.cursor > 0 {
-		e.cursor--
+// previous and next keep combining marks attached to their base character.
+func (e *Editor) previous(pos int) int {
+	if pos == 0 {
+		return 0
 	}
+	pos--
+	for pos > 0 && combining(e.buf[pos]) {
+		pos--
+	}
+	return pos
 }
 
-func (e *Editor) right() {
-	if e.cursor < len(e.buf) {
-		e.cursor++
+func (e *Editor) next(pos int) int {
+	if pos == len(e.buf) {
+		return pos
 	}
+	pos++
+	for pos < len(e.buf) && combining(e.buf[pos]) {
+		pos++
+	}
+	return pos
 }
 
-func (e *Editor) backspace() {
-	if e.cursor > 0 {
-		e.delete(e.cursor-1, e.cursor)
-	}
-}
+func combining(r rune) bool { return unicode.In(r, unicode.Mn, unicode.Me, unicode.Mc) }
 
-func (e *Editor) deleteForward() {
-	if e.cursor < len(e.buf) {
-		e.delete(e.cursor, e.cursor+1)
-	}
-}
+func (e *Editor) left() { e.cursor = e.previous(e.cursor) }
+
+func (e *Editor) right() { e.cursor = e.next(e.cursor) }
+
+func (e *Editor) backspace() { e.delete(e.previous(e.cursor), e.cursor) }
+
+func (e *Editor) deleteForward() { e.delete(e.cursor, e.next(e.cursor)) }
 
 // delete removes buf[from:to] and leaves the cursor at from; the cursor
 // must be within or at the edges of that range.
@@ -410,9 +467,9 @@ func (e *Editor) up() bool {
 	if start == 0 {
 		return false
 	}
-	col := e.cursor - start
+	col := e.lineColumn(start, e.cursor)
 	e.cursor = start - 1
-	e.cursor = min(e.lineStart()+col, start-1)
+	e.cursor = e.atColumn(e.lineStart(), start-1, col)
 	return true
 }
 
@@ -423,10 +480,33 @@ func (e *Editor) down() bool {
 	if end == len(e.buf) {
 		return false
 	}
-	col := e.cursor - e.lineStart()
+	col := e.lineColumn(e.lineStart(), e.cursor)
 	e.cursor = end + 1
-	e.cursor = min(end+1+col, e.lineEnd())
+	e.cursor = e.atColumn(end+1, e.lineEnd(), col)
 	return true
+}
+
+func (e *Editor) lineColumn(start, end int) int {
+	col := 0
+	for _, r := range e.buf[start:end] {
+		_, w := cell(r)
+		col += w
+	}
+	return col
+}
+
+func (e *Editor) atColumn(start, end, col int) int {
+	pos, width := start, 0
+	for pos < end {
+		next := min(e.next(pos), end)
+		w := e.lineColumn(pos, next)
+		if width+w > col {
+			break
+		}
+		width += w
+		pos = next
+	}
+	return pos
 }
 
 // notWord reports whether r is outside a word for word moves.
@@ -597,4 +677,56 @@ var wide = &unicode.RangeTable{
 		{Lo: 0x20000, Hi: 0x2fffd, Stride: 1},
 		{Lo: 0x30000, Hi: 0x3fffd, Stride: 1},
 	},
+}
+
+// Frame renders a vertically scrolled, wrapped viewport. It returns rows and
+// the cursor's zero-based row and display column, in that order. Newlines
+// start rows; tabs and control characters are displayed as in View. A wide
+// character that cannot fit in a one-cell row is displayed as a space.
+// Non-positive dimensions return no rows and position (0, 0).
+func (e *Editor) Frame(width, height int) (lines []string, row, col int) {
+	if width <= 0 || height <= 0 {
+		return nil, 0, 0
+	}
+	var b strings.Builder
+	cells := 0
+	flush := func() { lines = append(lines, b.String()); b.Reset(); cells = 0 }
+	cursorSet := false
+	for i, r := range e.buf {
+		if r == '\n' {
+			if i == e.cursor {
+				row, col, cursorSet = len(lines), cells, true
+			}
+			flush()
+			continue
+		}
+		s, w := cell(r)
+		if w > width {
+			s, w = " ", 1
+		}
+		if w > 0 && cells+w > width {
+			flush()
+		}
+		if i == e.cursor {
+			row, col, cursorSet = len(lines), cells, true
+		}
+		b.WriteString(s)
+		cells += w
+	}
+	if !cursorSet {
+		row, col = len(lines), cells
+	}
+	flush()
+	// The insertion point at a full row needs its own cell, unless it is
+	// before a newline, in which case it also needs an empty wrapped row.
+	if col >= width {
+		row++
+		col = 0
+		lines = append(lines, "")
+		copy(lines[row+1:], lines[row:len(lines)-1])
+		lines[row] = ""
+	}
+	start := max(0, row-height+1)
+	end := min(len(lines), start+height)
+	return lines[start:end], row - start, col
 }

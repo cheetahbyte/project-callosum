@@ -91,6 +91,13 @@ extension Callosum {
         try await perform(["assistant", "create", "--", name])
     }
 
+    /// Records a user-provided assistant memory without starting a run.
+    public func remember(assistant: String, text: String) async throws {
+        try Self.require(assistant, "assistant name")
+        try Self.require(text, "memory text")
+        try await perform(["assistant", "remember", "--", assistant, text])
+    }
+
     /// Runs `callosum assistant assign NAME "objective"`: records a
     /// responsibility in this checkout. It starts no run.
     public func assign(to name: String, objective: String) async throws {

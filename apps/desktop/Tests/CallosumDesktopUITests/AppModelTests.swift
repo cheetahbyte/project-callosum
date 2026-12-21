@@ -738,6 +738,130 @@ private func openConversation(_ model: AppModel, _ harness: Harness) async {
         #expect(harness.defaults.stringArray(forKey: "projects") == [])
     }
 
+    @Test func reselectingTheCurrentProjectKeepsStateVisibleWhileRefreshing() async throws {
+        let harness = try Harness()
+        defer { harness.remove() }
+        let release = harness.fixture.root.appendingPathComponent("release-refresh")
+        let refreshStarted = harness.fixture.root.appendingPathComponent("refresh-started")
+        let updated = harness.fixture.root.appendingPathComponent("updated")
+        let tool = try harness.fixture.script("callosum", #"""
+            case "$1:$2" in
+              read:threads)
+                if [ -f '\#(updated.path)' ]; then
+                  touch '\#(refreshStarted.path)'
+                  while [ ! -f '\#(release.path)' ]; do sleep 0.02; done
+                  echo '{"version":1,"threads":[{"id":"t1","workspace":"\#(harness.fixture.checkout.path)","title":"First","state":"completed","updated":"2026-12-20T10:00:00Z"},{"id":"t2","workspace":"\#(harness.fixture.checkout.path)","title":"Second","state":"completed","updated":"2026-12-20T11:00:00Z"}]}'
+                else
+                  echo '{"version":1,"threads":[{"id":"t1","workspace":"\#(harness.fixture.checkout.path)","title":"First","state":"completed","updated":"2026-12-20T10:00:00Z"}]}'
+                fi ;;
+              read:conversations) echo '{"version":1,"conversations":[]}' ;;
+              *) exit 2 ;;
+            esac
+            """#)
+        let model = harness.model(["CALLOSUM_BIN": tool.path])
+        await model.addProject(harness.fixture.checkout).value
+        #expect(model.selectedCheckout?.path == harness.fixture.checkout.path)
+        #expect(model.projectThreads.value?.map(\.id) == ["t1"])
+
+        FileManager.default.createFile(atPath: updated.path, contents: nil)
+        let refresh = model.selectProject(harness.fixture.checkout.path)
+        #expect(model.selectedCheckout?.path == harness.fixture.checkout.path)
+        #expect(model.checkouts.value?.map(\.path) == [harness.fixture.checkout.path])
+        #expect(model.projectThreads.value?.map(\.id) == ["t1"])
+        #expect(await eventually { FileManager.default.fileExists(atPath: refreshStarted.path) })
+        #expect(model.projectThreads.value?.map(\.id) == ["t1"])
+        #expect(model.selectedCheckout?.path == harness.fixture.checkout.path)
+
+        FileManager.default.createFile(atPath: release.path, contents: nil)
+        await refresh.value
+        #expect(model.projectThreads.value?.map(\.id) == ["t1", "t2"])
+    }
+
+    @Test func switchingToACachedProjectShowsThreadsImmediatelyAndClearsCacheOnRemove() async throws {
+        let harness = try Harness()
+        defer { harness.remove() }
+        let other = harness.fixture.root.appendingPathComponent("other")
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        let release = harness.fixture.root.appendingPathComponent("release-cached-refresh")
+        let started = harness.fixture.root.appendingPathComponent("cached-refresh-started")
+        let v2 = harness.fixture.root.appendingPathComponent("v2")
+        let tool = try harness.fixture.script("callosum", #"""
+            case "$1:$2" in
+              read:threads)
+                if [ "$(pwd -P)" = '\#(harness.fixture.checkout.path)' ]; then
+                  if [ -f '\#(v2.path)' ]; then
+                    touch '\#(started.path)'
+                    while [ ! -f '\#(release.path)' ]; do sleep 0.02; done
+                    echo '{"version":1,"threads":[{"id":"t-new","workspace":"\#(harness.fixture.checkout.path)","title":"Updated","state":"completed","updated":"2026-12-20T12:00:00Z"}]}'
+                  else
+                    echo '{"version":1,"threads":[{"id":"t-old","workspace":"\#(harness.fixture.checkout.path)","title":"Cached","state":"completed","updated":"2026-12-20T10:00:00Z"}]}'
+                  fi
+                else
+                  echo '{"version":1,"threads":[]}'
+                fi ;;
+              read:conversations) echo '{"version":1,"conversations":[]}' ;;
+              *) exit 2 ;;
+            esac
+            """#)
+        let model = harness.model(["CALLOSUM_BIN": tool.path])
+        await model.addProject(harness.fixture.checkout).value
+        #expect(model.projectThreads.value?.map(\.id) == ["t-old"])
+
+        await model.addProject(other).value
+        #expect(model.projectThreads == .loaded([]))
+
+        FileManager.default.createFile(atPath: v2.path, contents: nil)
+        let back = model.selectProject(harness.fixture.checkout.path)
+        #expect(model.projectThreads.value?.map(\.id) == ["t-old"])
+        #expect(model.checkouts.value?.map(\.path) == [harness.fixture.checkout.path])
+        #expect(await eventually { FileManager.default.fileExists(atPath: started.path) })
+        #expect(model.projectThreads.value?.map(\.id) == ["t-old"])
+
+        FileManager.default.createFile(atPath: release.path, contents: nil)
+        await back.value
+        #expect(model.projectThreads.value?.map(\.id) == ["t-new"])
+
+        model.removeProject(harness.fixture.checkout.path)
+        let afterRemove = model.selectProject(harness.fixture.checkout.path)
+        #expect(model.projectThreads == .loading)
+        await afterRemove.value
+        #expect(model.projectThreads.value?.map(\.id) == ["t-new"])
+    }
+
+    @Test func coldSelectProjectLoadsThreadsInParallelWithCheckoutsWithoutDuplicateCall() async throws {
+        let harness = try Harness()
+        defer { harness.remove() }
+        let threadsRan = harness.fixture.root.appendingPathComponent("threads-ran")
+        let countFile = harness.fixture.root.appendingPathComponent("threads-count")
+        try harness.fixture.script("git", #"""
+            # Wait until callosum read threads has already started, proving parallelism.
+            i=0
+            while [ ! -f '\#(threadsRan.path)' ] && [ "$i" -lt 100 ]; do
+              sleep 0.02
+              i=$((i + 1))
+            done
+            if [ ! -f '\#(threadsRan.path)' ]; then exit 1; fi
+            printf 'worktree %s\n' '\#(harness.fixture.checkout.path)'
+            """#)
+        let tool = try harness.fixture.script("callosum", #"""
+            case "$1:$2" in
+              read:threads)
+                echo 1 >> '\#(countFile.path)'
+                touch '\#(threadsRan.path)'
+                echo '{"version":1,"threads":[{"id":"t1","workspace":"\#(harness.fixture.checkout.path)","title":"Parallel","state":"completed","updated":"2026-12-20T10:00:00Z"}]}' ;;
+              read:conversations) echo '{"version":1,"conversations":[]}' ;;
+              *) exit 2 ;;
+            esac
+            """#)
+        let model = harness.model(["CALLOSUM_BIN": tool.path])
+        await model.addProject(harness.fixture.checkout).value
+        #expect(model.selectedCheckout?.path == harness.fixture.checkout.path)
+        #expect(model.projectThreads.value?.map(\.id) == ["t1"])
+        let lines = try String(contentsOf: countFile, encoding: .utf8)
+            .split(whereSeparator: \.isNewline)
+        #expect(lines.count == 1, "expected a single read threads invocation, got \(lines.count)")
+    }
+
     @Test func missingTokenCountsAreNotZero() {
         #expect(formatTokens(nil) == "\u{2014}")
         #expect(formatTokens(0) == "0")

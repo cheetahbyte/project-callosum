@@ -8,23 +8,38 @@ struct ProjectAgentChatView: View {
     @FocusState private var focused: Bool
     @State private var action: WorkAction?
     @State private var instructions = ""
-    @State private var takeoverID = ""
+    @State private var takeoverTitle: String?
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 26) {
-                transcript
-                work
+        GeometryReader { viewport in
+            TranscriptScrollView {
+                LazyVStack(alignment: .leading, spacing: 18) {
+                    if isEmptyChat {
+                        welcome.frame(minHeight: max(0, viewport.size.height - 48))
+                    } else {
+                        transcript
+                        work
+                    }
+                }
+                .padding(.vertical, 24)
+                .modifier(ConversationColumn())
             }
-            .padding(.vertical, 24)
-            .modifier(ConversationColumn())
         }
-        .defaultScrollAnchor(.bottom)
         .safeAreaBar(edge: .bottom) { composer }
         .navigationTitle(chat.entry.name)
-        .navigationSubtitle("\(chat.entry.projectName) · Project Agent")
-        .sheet(item: $action) { form($0) }
-        .onChange(of: app.wantsComposerFocus) { _, wantsFocus in
+        .navigationSubtitle(chat.entry.projectName)
+        .sheet(item: $action) { action in
+            switch action {
+            case .assign: assignmentForm
+            case .takeover:
+                ProjectAgentTakeoverSheet(chat: chat, dedicatedChats: Set(
+                    (app.agentChats.entries.value ?? []).compactMap(\.conversationID)
+                )) { title in
+                    takeoverTitle = title
+                }
+            }
+        }
+        .onChange(of: app.wantsComposerFocus, initial: true) { _, wantsFocus in
             if wantsFocus {
                 focused = true
                 app.wantsComposerFocus = false
@@ -32,19 +47,38 @@ struct ProjectAgentChatView: View {
         }
     }
 
+    private var isEmptyChat: Bool {
+        chat.turns.value?.isEmpty == true && chat.reply == nil && chat.assignment == nil && chat.takeover == .idle
+    }
+
+    private var welcome: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "person.crop.circle")
+                .font(.system(size: 29, weight: .light))
+                .foregroundStyle(Color.accentColor)
+                .frame(width: 56, height: 56)
+                .background(Color.accentColor.opacity(0.10), in: Circle())
+                .accessibilityHidden(true)
+            Text("Chat with \(chat.entry.name)")
+                .font(.title2.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
+            Text("Talk through what’s next for \(chat.entry.projectName), or hand off a conversation.")
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 350)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
     @ViewBuilder private var transcript: some View {
         switch chat.turns {
         case .idle, .loading:
             TranscriptWorking(title: "Loading messages…")
-        case .failed(let reason):
+        case .failed:
             VStack(alignment: .leading, spacing: 6) {
                 Text("Couldn’t load the saved messages.").foregroundStyle(.secondary)
                 Button("Try Again") { chat.reloadTurns() }.buttonStyle(.link)
-                TranscriptDetails { Text(reason) }
             }
-        case .loaded(let turns) where turns.isEmpty && chat.reply == nil:
-            Text("Send a message to start your dedicated chat with \(chat.entry.name).")
-                .foregroundStyle(.secondary)
         case .loaded:
             EmptyView()
         }
@@ -54,103 +88,131 @@ struct ProjectAgentChatView: View {
     }
 
     @ViewBuilder private var work: some View {
-        switch chat.takeover {
-        case .loading:
-            TranscriptWorking(title: "Taking over the conversation…")
-        case .loaded(let id):
-            Label("\(chat.entry.name) took over the conversation.", systemImage: "checkmark.circle")
-                .font(.callout)
-            copyButton("Copy Conversation ID", value: id)
-        case .failed(let reason):
-            Text("Couldn’t take over the conversation.").font(.callout)
-            TranscriptDetails { Text(reason) }
-        case .idle:
-            EmptyView()
+        if let id = chat.startedSessionID {
+            HStack(spacing: 10) {
+                Label("Work Session Started", systemImage: "arrow.up.right.square")
+                    .font(.callout.weight(.medium))
+                Spacer(minLength: 0)
+                Button("Open Session") { app.openProjectAgentSession(id, from: chat) }
+            }
+            .padding(12)
+            .background(.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
+        }
+        if case .loaded(let id) = chat.takeover {
+            HStack(spacing: 9) {
+                Image(systemName: "checkmark.circle").foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Conversation handed off").font(.callout.weight(.medium))
+                    if let takeoverTitle {
+                        Text(takeoverTitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 0)
+                Menu("Conversation Options", systemImage: "ellipsis.circle") {
+                    copyButton("Copy Conversation ID", value: id)
+                }
+                .labelStyle(.iconOnly)
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+            }
+            .padding(12)
+            .background(.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
         }
 
         if let assignment = chat.assignment {
             VStack(alignment: .leading, spacing: 12) {
-                Divider()
-                Label("Latest Assigned Work", systemImage: "arrow.up.right.square")
-                    .font(.headline)
-                    .accessibilityAddTraits(.isHeader)
-                Text("This session is separate from the dedicated chat.")
-                    .font(.caption).foregroundStyle(.secondary)
-                AgentChatTurn(saved: nil, live: assignment)
                 HStack {
-                    if let id = assignment.conversationID { copyButton("Copy Conversation ID", value: id) }
-                    if let id = assignment.runID { copyButton("Copy Run ID", value: id) }
+                    Label("Separate Work Session", systemImage: "arrow.up.right.square")
+                        .font(.callout.weight(.semibold))
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 0)
+                    if assignment.conversationID != nil || assignment.runID != nil {
+                        Menu("Session Options", systemImage: "ellipsis.circle") {
+                            if let id = assignment.conversationID { copyButton("Copy Conversation ID", value: id) }
+                            if let id = assignment.runID { copyButton("Copy Run ID", value: id) }
+                        }
+                        .labelStyle(.iconOnly)
+                        .menuStyle(.borderlessButton)
+                        .menuIndicator(.hidden)
+                        .fixedSize()
+                    }
                 }
+                Divider()
+                AgentChatTurn(saved: nil, live: assignment)
             }
+            .padding(14)
+            .background(.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 14))
         }
     }
 
     private var composer: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                TextField("Message \(chat.entry.name)", text: $chat.draft, axis: .vertical)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 15))
-                    .lineLimit(1...8)
-                    .focused($focused)
-                    .onKeyPress(.return, phases: .down) { key in
-                        guard key.modifiers.isEmpty else { return .ignored }
-                        chat.send()
-                        return .handled
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .frame(minHeight: 36)
-                    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 18))
-                if let active = [chat.reply, chat.assignment].compactMap({ $0 }).first(where: \.isRunning) {
-                    ComposerStopButton(stopping: active.stopRequested) { chat.stop() }
-                } else {
-                    Button { chat.send() } label: {
-                        Label("Send Message", systemImage: "arrow.up").labelStyle(.iconOnly)
-                    }
-                    .buttonStyle(.glassProminent)
-                    .disabled(!chat.canSend)
-                    .help("Send Message (Return)")
+        VStack(alignment: .leading, spacing: 6) {
+            if chat.needsModelSelection {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Choose a default model for \(chat.entry.name), then resend your draft.")
+                        .foregroundStyle(.secondary)
+                    Button("Open Assistant Settings") { app.showAssistants(chat.entry.name) }
+                        .buttonStyle(.link)
                 }
+                .font(.callout)
             }
-            HStack {
-                Button("Start Session…", systemImage: "plus.bubble") { action = .assign }
-                Button("Take Over…", systemImage: "person.badge.key") { action = .takeover }
-            }
-            .buttonStyle(.borderless)
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .disabled(chat.isBusy)
-            .padding(.horizontal, 8)
+            composerControls
         }
         .modifier(ConversationColumn())
         .padding(.top, 6)
-        .padding(.bottom, 14)
+        .padding(.bottom, 18)
     }
 
-    private func form(_ action: WorkAction) -> some View {
-        let isAssignment = action == .assign
-        let field = isAssignment ? $instructions : $takeoverID
-        return VStack(alignment: .leading, spacing: 14) {
-            Text(isAssignment ? "Start a Separate Session" : "Take Over a Conversation").font(.headline)
-            Text(isAssignment
-                 ? "Give \(chat.entry.name) instructions for independent work in a new conversation. Your dedicated chat stays here."
-                 : "Make \(chat.entry.name) responsible for an idle conversation in this workspace. This won’t start work or change your dedicated chat.")
+    private var composerControls: some View {
+        return HStack(alignment: .bottom, spacing: 8) {
+            Menu {
+                Button("Start Session…", systemImage: "plus.bubble") { action = .assign }
+                Button("Take Over…", systemImage: "person.badge.key") { action = .takeover }
+            } label: {
+                Image(systemName: "plus").font(.body.weight(.medium))
+                    .frame(width: 24, height: 24)
+            }
+            .menuIndicator(.hidden)
+            .menuStyle(.button)
+            .buttonStyle(.glass)
+            .buttonBorderShape(.circle)
+            .controlSize(.large)
+            .fixedSize()
+            .disabled(chat.isBusy)
+            .accessibilityLabel("Project actions")
+            .help("Start a session or take over a conversation")
+
+            MessageField(placeholder: "Message \(chat.entry.name)", draft: $chat.draft, focused: $focused) {
+                chat.send()
+            }
+
+            if let active = [chat.reply, chat.assignment].compactMap({ $0 }).first(where: \.isRunning) {
+                ComposerStopButton(stopping: active.stopRequested) { chat.stop() }
+            } else {
+                SendMessageButton(canSend: chat.canSend) { chat.send() }
+            }
+        }
+    }
+
+    private var assignmentForm: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Start a Separate Session").font(.headline)
+            Text("Give \(chat.entry.name) a task. They’ll work on it in a new conversation.")
                 .foregroundStyle(.secondary)
-            Text((chat.entry.workspace as NSString).abbreviatingWithTildeInPath)
-                .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
-            TextField(isAssignment ? "Instructions" : "Full conversation ID", text: field,
-                      axis: isAssignment ? .vertical : .horizontal)
-                .lineLimit(isAssignment ? 3...8 : 1...1)
+            TextField("What should \(chat.entry.name) work on?", text: $instructions, axis: .vertical)
+                .lineLimit(3...8)
             HStack {
                 Spacer()
-                Button("Cancel", role: .cancel) { self.action = nil }
-                Button(isAssignment ? "Start Session" : "Take Over") {
-                    if isAssignment { chat.assign(instructions) } else { chat.takeOver(takeoverID) }
-                    self.action = nil
+                Button("Cancel", role: .cancel) { action = nil }
+                Button("Start Session") {
+                    chat.assign(instructions)
+                    instructions = ""
+                    action = nil
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(chat.isBusy || field.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(chat.isBusy || instructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
         .padding(24)
@@ -162,14 +224,120 @@ struct ProjectAgentChatView: View {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(value, forType: .string)
         }
-        .buttonStyle(.borderless)
-        .font(.caption)
-        .help(value)
     }
 
     private enum WorkAction: String, Identifiable {
         case assign, takeover
         var id: String { rawValue }
+    }
+}
+
+private struct ProjectAgentTakeoverSheet: View {
+    let chat: ProjectAgentChatModel
+    let dedicatedChats: Set<String>
+    let didTakeOver: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var targets: Loadable<[ProjectThread]> = .idle
+    @State private var search = ""
+    @State private var selection: String?
+    @State private var reload = 0
+    @State private var submitted = false
+    @FocusState private var searchFocused: Bool
+
+    private var matches: [ProjectThread] {
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (targets.value ?? []).filter { query.isEmpty || $0.title.localizedStandardContains(query) }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Take Over a Conversation").font(.headline)
+            Text("Choose a conversation for \(chat.entry.name) to lead. This doesn’t start a new turn.")
+                .foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                TextField("Search conversations", text: $search)
+                    .textFieldStyle(.plain)
+                    .focused($searchFocused)
+            }
+            .padding(9)
+            .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+            results.frame(height: 220)
+            if submitted, case .failed(let reason) = chat.takeover {
+                Label(reason, systemImage: "exclamationmark.circle")
+                    .font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+            }
+            HStack {
+                Spacer()
+                Button("Cancel", role: .cancel) { dismiss() }
+                Button(chat.takeover == .loading ? "Taking Over…" : "Take Over") {
+                    guard let target = matches.first(where: { $0.id == selection }) else { return }
+                    submitted = true
+                    Task {
+                        await chat.takeOver(target.id).value
+                        if chat.takeover.value == target.id {
+                            didTakeOver(target.title)
+                            dismiss()
+                        }
+                    }
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(chat.isBusy || !matches.contains { $0.id == selection })
+            }
+        }
+        .padding(24)
+        .frame(width: 460)
+        .task(id: reload) {
+            targets = .loading
+            do {
+                let rows = try await chat.takeoverTargets(excluding: dedicatedChats)
+                guard !Task.isCancelled else { return }
+                targets = .loaded(rows)
+            } catch {
+                guard !Task.isCancelled else { return }
+                targets = .failed(error.localizedDescription)
+            }
+        }
+        .defaultFocus($searchFocused, true)
+        .onChange(of: search) { _, _ in
+            if !matches.contains(where: { $0.id == selection }) { selection = nil }
+        }
+    }
+
+    @ViewBuilder private var results: some View {
+        switch targets {
+        case .idle, .loading:
+            ProgressView("Loading conversations…")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        case .failed(let reason):
+            ContentUnavailableView {
+                Label("Couldn’t load conversations", systemImage: "exclamationmark.circle")
+            } description: {
+                Text(reason)
+            } actions: {
+                Button("Try Again") { reload += 1 }
+            }
+        case .loaded(let rows) where rows.isEmpty:
+            ContentUnavailableView("No conversations in this checkout", systemImage: "bubble")
+        case .loaded where matches.isEmpty:
+            ContentUnavailableView.search(text: search)
+        case .loaded:
+            List(matches, selection: $selection) { thread in
+                HStack(spacing: 10) {
+                    Image(systemName: "bubble.left").foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                    Text(thread.title).lineLimit(1)
+                    Spacer(minLength: 8)
+                    Text(thread.updated, style: .relative)
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                .frame(minHeight: 34)
+                .tag(thread.id)
+            }
+            .listStyle(.inset)
+            .accessibilityLabel("Conversations")
+        }
     }
 }
 
@@ -185,27 +353,33 @@ private struct AgentChatTurn: View {
                     SavedSteeringBubble(message: message)
                 }
             }
-            let reply = TranscriptAnswer(saved: saved, text: live?.answer ?? "", ends: live?.work.commentaryEnds,
-                                         tools: live?.work.tools ?? [], elapsedMS: live?.work.elapsedMS)
-            TranscriptReply(reply: reply, model: nil, runID: nil) {
-                if let live, live.isRunning {
-                    TranscriptWorking(title: live.stopRequested ? "Stopping…" : live.work.status(live.answer))
-                } else if let saved {
-                    TranscriptOutcome(outcome: saved.outcome, hasAnswer: !reply.final.isEmpty, linksToRun: false)
+            if let live, live.isRunning {
+                Text(live.stopRequested ? "Stopping…" : "Typing…")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            } else {
+                let message = TranscriptAnswer(saved: saved, text: live?.answer ?? "",
+                                               ends: live?.work.commentaryEnds).final
+                if !message.isEmpty {
+                    AssistantMarkdown(message)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contextMenu {
+                            Button("Copy Message", systemImage: "doc.on.doc") {
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(message, forType: .string)
+                            }
+                        }
+                }
+                if let saved {
+                    TranscriptOutcome(outcome: saved.outcome, hasAnswer: !message.isEmpty, linksToRun: false)
                 } else if let live {
                     if live.exitStatus != 0 {
-                        Text(live.exitStatus == 130 ? "Stopped." : "Couldn’t complete the request.")
+                        Text(live.exitStatus == 130 ? "Stopped." : "Couldn’t get a reply.")
                             .font(.callout).foregroundStyle(.secondary)
                     } else if live.conversationID == nil {
-                        Text("Callosum didn’t report a saved conversation.").font(.callout).foregroundStyle(.secondary)
-                    } else if reply.final.isEmpty {
-                        Text("No answer was recorded.").font(.callout).foregroundStyle(.secondary)
-                    }
-                }
-                if let live {
-                    let details = [live.launchError].compactMap { $0 } + live.messages
-                    if !details.isEmpty {
-                        TranscriptDetails { Text(details.joined(separator: "\n")) }
+                        Text("This conversation may not have been saved.").font(.callout).foregroundStyle(.secondary)
+                    } else if message.isEmpty {
+                        Text("No reply received.").font(.callout).foregroundStyle(.secondary)
                     }
                 }
             }

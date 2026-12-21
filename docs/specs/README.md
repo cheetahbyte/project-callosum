@@ -19,6 +19,9 @@
 
 ## M8 proposals
 
+- [Desktop Assistants page](0052-desktop-assistants-page.md): configure assistants and their project-chat model defaults.
+
+- [Start work from project chat](0051-project-chat-session-starts.md): request a separate assignment with the scoped `start_session` tool.
 - [Persistent project agent chats](0050-project-agent-chat.md): open an agent’s project chat independent of the selected checkout.
 - [Desktop Project Agents](0049-desktop-project-agents.md): discover the selected project’s current agents in a collapsible sidebar section.
 

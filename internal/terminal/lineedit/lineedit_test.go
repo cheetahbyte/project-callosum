@@ -482,3 +482,78 @@ func TestRememberAtTheDraftMakesUpRecallTheNewEntry(t *testing.T) {
 	expectEvents(t, feed(e, down))
 	expectText(t, e, "draft")
 }
+
+func TestAxonAdditionalEditingKeys(t *testing.T) {
+	for _, c := range []struct{ name, text, keys, want string }{
+		{"alt delete word forward", "foo bar-baz", "\x01\x1bd", "| bar-baz"},
+		{"alt backspace", "foo bar-baz", "\x1b\x7f", "foo bar-|"},
+		{"alt control-h", "foo bar", "\x1b\x08", "foo |"},
+		{"kill joins lines at end", "one\ntwo", "\x1b[A\x05\x0b", "one|two"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := New()
+			e.EnableAxonKeys()
+			feed(e, c.text, c.keys, "|")
+			expectText(t, e, c.want)
+		})
+	}
+}
+
+func TestFrameWrapsAndKeepsCursorVisible(t *testing.T) {
+	e := New()
+	e.Set("abcd\nefgh\nij")
+	lines, row, col := e.Frame(3, 2)
+	if strings.Join(lines, "|") != "h|ij" || row != 1 || col != 2 {
+		t.Fatalf("got %q (%d,%d)", lines, row, col)
+	}
+	e.Feed([]byte("\x01"))
+	lines, row, col = e.Frame(3, 2)
+	if strings.Join(lines, "|") != "h|ij" || row != 1 || col != 0 {
+		t.Fatalf("after home got %q (%d,%d)", lines, row, col)
+	}
+}
+
+func TestCombiningCharacterEditing(t *testing.T) {
+	e := New()
+	e.Set("a\u0301b")
+	e.Feed([]byte("\x1b[D\x7f"))
+	if got := e.Text(); got != "b" {
+		t.Fatalf("backspace split combining character: %q", got)
+	}
+	e.Set("a\u0301b")
+	e.Feed([]byte("\x01\x04"))
+	if got := e.Text(); got != "b" {
+		t.Fatalf("delete split combining character: %q", got)
+	}
+}
+
+func TestFrameUnicodeAndBounds(t *testing.T) {
+	for _, c := range []struct {
+		text          string
+		width, height int
+		want          string
+		row, col      int
+	}{
+		{"你a\nβ", 3, 5, "你a|β", 1, 1},
+		{"你x", 1, 3, " |x|", 2, 0},
+		{"abc", 3, 2, "abc|", 1, 0},
+		{"a\n", 4, 2, "a|", 1, 0},
+		{"hello", 0, 3, "", 0, 0},
+	} {
+		e := New()
+		e.Set(c.text)
+		lines, row, col := e.Frame(c.width, c.height)
+		if strings.Join(lines, "|") != c.want || row != c.row || col != c.col {
+			t.Errorf("%q width %d: %q (%d,%d), want %q (%d,%d)", c.text, c.width, lines, row, col, c.want, c.row, c.col)
+		}
+	}
+}
+
+func TestVerticalMovementUsesDisplayColumns(t *testing.T) {
+	e := New()
+	e.Set("你x\nabz")
+	e.Feed([]byte("\x01\x06\x06\x1b[A!"))
+	if got := e.Text(); got != "你!x\nabz" {
+		t.Fatalf("got %q", got)
+	}
+}

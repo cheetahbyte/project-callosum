@@ -42,8 +42,8 @@ struct ConversationDetail: View {
             switch model.turns {
             case .idle, .loading:
                 LoadingView(title: "Loading conversation…")
-            case .failed(let message):
-                transcript([], historyError: message).id(id)
+            case .failed:
+                transcript([], historyError: true).id(id)
             case .loaded(let turns):
                 transcript(turns).id(id)
             }
@@ -58,16 +58,15 @@ struct ConversationDetail: View {
         }
     }
 
-    private func transcript(_ turns: [Turn], historyError: String? = nil) -> some View {
+    private func transcript(_ turns: [Turn], historyError: Bool = false) -> some View {
         let rows = TranscriptRow.rows(turns, session: session, hosted: model.composerHostedRun)
-        return ScrollView {
+        return TranscriptScrollView {
             LazyVStack(alignment: .leading, spacing: 32) {
-                if let historyError, let id {
+                if historyError, let id {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Couldn’t load the saved messages.").foregroundStyle(.secondary)
                         Button("Try Again") { model.selectDetail(.conversation(id)) }
                             .buttonStyle(.link)
-                        TranscriptDetails { Text(historyError) }
                     }
                 } else if rows.isEmpty {
                     Text("No messages yet.").foregroundStyle(.secondary)
@@ -85,7 +84,6 @@ struct ConversationDetail: View {
             .padding(.vertical, 24)
             .modifier(ConversationColumn())
         }
-        .defaultScrollAnchor(.bottom)
         .clipped()
     }
 }
@@ -184,6 +182,31 @@ private struct TurnView: View {
     }
 }
 
+private struct CopyAnswerButton: View {
+    let text: String
+    @State private var copied: UUID?
+
+    var body: some View {
+        Button {
+            NSPasteboard.general.clearContents()
+            copied = NSPasteboard.general.setString(text, forType: .string) ? UUID() : nil
+        } label: {
+            Label(copied == nil ? "Copy answer" : "Copied", systemImage: copied == nil ? "doc.on.doc" : "checkmark")
+                .labelStyle(.iconOnly)
+                .frame(width: 40, height: 40)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .help(copied == nil ? "Copy original answer" : "Copied")
+        .task(id: copied) {
+            guard copied != nil else { return }
+            do { try await Task.sleep(for: .seconds(1.5)) } catch { return }
+            copied = nil
+        }
+        .onChange(of: text) { copied = nil }
+    }
+}
+
 /// The same unboxed reply, original-text copy, and run actions for every source.
 struct TranscriptReply<Status: View>: View {
     let reply: TranscriptAnswer
@@ -216,27 +239,21 @@ struct TranscriptReply<Status: View>: View {
             }
             status()
             if !text.isEmpty || hasRun || dismiss != nil {
-                HStack(spacing: 10) {
+                HStack(spacing: 0) {
                     if !text.isEmpty {
-                        Button {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(text, forType: .string)
-                        } label: {
-                            Label("Copy answer", systemImage: "doc.on.doc")
-                                .labelStyle(.iconOnly)
-                        }
-                        .buttonStyle(.borderless)
-                        .help("Copy original answer")
+                        CopyAnswerButton(text: text)
                     }
                     if hasRun || dismiss != nil {
                         Menu {
                             if let model, let runID, hasRun {
-                                Button("Open Run Details") { model.openRun(runID) }
+                                Button("Open Run") { model.openRun(runID) }
                             }
                             if let dismiss { Button("Dismiss", action: dismiss) }
                         } label: {
                             Label("Reply actions", systemImage: "ellipsis")
                                 .labelStyle(.iconOnly)
+                                .frame(width: 40, height: 40)
+                                .contentShape(Rectangle())
                         }
                         .menuStyle(.borderlessButton)
                         .menuIndicator(.hidden)
@@ -264,22 +281,6 @@ struct TranscriptWorking: View {
     }
 }
 
-struct TranscriptDetails<Details: View>: View {
-    var title = "Details"
-    @ViewBuilder let details: () -> Details
-
-    var body: some View {
-        DisclosureGroup(title) {
-            details()
-                .font(.caption.monospaced())
-                .textSelection(.enabled)
-                .padding(.top, 4)
-        }
-        .font(.caption)
-        .foregroundStyle(.secondary)
-    }
-}
-
 struct TranscriptOutcome: View {
     let outcome: String
     let hasAnswer: Bool
@@ -296,7 +297,7 @@ struct TranscriptOutcome: View {
         case "completed": hasAnswer ? nil : "No answer was recorded."
         case "cancelled", "stopped": "Stopped."
         case "interrupted", "incomplete": "The reply didn’t finish. Send a follow-up to continue."
-        case "failed": linksToRun ? "The reply failed. Open Run Details to check what happened." : "The reply failed."
+        case "failed": linksToRun ? "The reply failed. Check Activity for the cause." : "The reply failed."
         default: hasAnswer ? "This reply may be incomplete." : "No finished reply was recorded."
         }
     }
@@ -306,7 +307,6 @@ private struct Composer: View {
     @Bindable var model: AppModel
     let own: FollowUpSession?
     let conversationID: String?
-    @State private var selection: TextSelection?
     @FocusState private var focused: Bool
 
     private var isNew: Bool { conversationID == nil }
@@ -326,7 +326,6 @@ private struct Composer: View {
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 18)
         VStack(alignment: .leading, spacing: 6) {
             if let elsewhere {
                 HStack(spacing: 8) {
@@ -345,32 +344,7 @@ private struct Composer: View {
                     ComposerModelPicker(model: model, isNew: isNew)
                         .id(ComposerKey(checkout: checkout.path, conversation: conversationID))
                 }
-                TextField(placeholder, text: $model.draft, selection: $selection,
-                          prompt: Text(placeholder).foregroundStyle(.secondary), axis: .vertical)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 15))
-                    .lineLimit(1...10)
-                    .focused($focused)
-                    .onKeyPress(.return, phases: .down) { key in
-                        if key.modifiers == .shift {
-                            insertLineBreak()
-                            return .handled
-                        }
-                        guard key.modifiers.isEmpty else { return .ignored }
-                        send()
-                        return .handled
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .frame(minHeight: 36)
-                    .glassEffect(.regular, in: shape)
-                    .overlay {
-                        if focused {
-                            shape.strokeBorder(.primary.opacity(0.20))
-                                .allowsHitTesting(false)
-                        }
-                    }
-                    .layoutPriority(1)
+                MessageField(placeholder: placeholder, draft: $model.draft, focused: $focused, send: send)
                 HStack(spacing: 4) {
                     if let own, own.isRunning {
                         ComposerStopButton(stopping: own.stopRequested) { model.stopFollowUp() }
@@ -380,7 +354,7 @@ private struct Composer: View {
                                 model.stopHostedRun(hosted.id)
                             }
                         }
-                        sendButton
+                        SendMessageButton(canSend: canSend, steering: hosted?.isActive == true, send: send)
                     }
                 }
             }
@@ -398,40 +372,6 @@ private struct Composer: View {
     private var placeholder: String {
         if hosted?.canSteer == true { return "Steer this reply" }
         return "Message Callosum"
-    }
-
-    private var sendButton: some View {
-        let steering = hosted?.isActive == true
-        let button = Button(action: send) {
-            Image(systemName: "arrow.up").font(.body.weight(.semibold))
-                .frame(width: 24, height: 24)
-        }
-        return Group {
-            if canSend {
-                button.buttonStyle(.glassProminent)
-            } else {
-                button.buttonStyle(.glass).disabled(true)
-            }
-        }
-        .buttonBorderShape(.circle)
-        .controlSize(.large)
-        .accessibilityLabel(steering ? "Send steering message" : "Send message")
-        .help(steering ? "Send steering message (Return). Shift-Return inserts a new line."
-                       : "Send message (Return). Shift-Return inserts a new line.")
-    }
-
-    private func insertLineBreak() {
-        var text = model.draft
-        let range: Range<String.Index>
-        if case .selection(let selected) = selection?.indices {
-            range = selected
-        } else {
-            range = text.endIndex..<text.endIndex
-        }
-        let prefix = text.distance(from: text.startIndex, to: range.lowerBound)
-        text.replaceSubrange(range, with: "\n")
-        model.draft = text
-        selection = TextSelection(insertionPoint: text.index(text.startIndex, offsetBy: prefix + 1))
     }
 
     private func send() {
@@ -485,9 +425,6 @@ private struct FollowUpPanel: View {
                     } else if let saved {
                         TranscriptOutcome(outcome: saved.outcome, hasAnswer: !reply.final.isEmpty)
                     }
-                    if session.launchError != nil || (session.exitStatus ?? 0) != 0 {
-                        SessionDiagnostics(session: session)
-                    }
                 }
             }
         }
@@ -497,27 +434,11 @@ private struct FollowUpPanel: View {
         if session.exitStatus == 130 { return "Stopped." }
         if session.launchError != nil || (session.exitStatus ?? 0) != 0 {
             if session.runID == nil {
-                return "The message couldn’t start. Check the run details, then try sending it again."
+                return "The message couldn’t start. Check Settings and try again."
             }
-            return "The reply didn’t finish. Check the run details before continuing."
+            return "The reply didn’t finish. Check Activity before continuing."
         }
         if saved == nil && session.answer.isEmpty { return "No answer was recorded." }
         return nil
-    }
-}
-
-struct SessionDiagnostics: View {
-    let session: FollowUpSession
-
-    var body: some View {
-        TranscriptDetails(title: "Command Details") {
-            VStack(alignment: .leading, spacing: 4) {
-                if let error = session.launchError { Text(error) }
-                if let status = session.exitStatus { Text("Exit status: \(status)") }
-                ForEach(Array(session.lines.enumerated()), id: \.offset) { _, line in
-                    Text(line.text)
-                }
-            }
-        }
     }
 }

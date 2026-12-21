@@ -223,6 +223,13 @@ func (rt *Runtime) ReadConversation(ctx context.Context, id string) (Conversatio
 		for j, s := range t.Steering {
 			steering[j] = SteeringItem{State: s.State, Content: s.Content}
 		}
+		if t.ProjectChat {
+			t.Prompt = projectChatMessage(t.Prompt)
+		} else if i == 0 && t.ProjectWorkID != "" {
+			if task := assignmentInstruction(t.Prompt, t.ProjectWorkID); task != "" {
+				t.Prompt = task
+			}
+		}
 		view.Turns[i] = TurnItem{
 			RunID: t.RunID, Prompt: t.Prompt, Steering: steering, Outcome: t.Outcome,
 			Answer: t.Answer, CommentaryEnds: t.CommentaryEnds, ElapsedMS: t.ElapsedMS, Activity: t.Activity,
