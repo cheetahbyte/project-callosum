@@ -2,6 +2,7 @@
 
 ## Everyday use
 
+- [Mermaid in desktop answers](0060-mermaid.md): local diagram previews with original code.
 - [One assistant across projects](0059-assistants-across-projects.md) (accepted): one main conversation that starts work in assigned projects and reports back.
 - [Standalone assistant chats](0058-standalone-assistant-chats.md): one durable conversation per assistant without a project.
 - [Assistant profiles](0057-assistant-profiles.md): standing instructions and explicitly selected user skills.

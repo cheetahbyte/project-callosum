@@ -3,7 +3,6 @@ import SwiftUI
 
 /// Selectable, local-only rendering of an assistant's answer, including partial answers.
 struct AssistantMarkdown: View {
-    @Environment(\.colorSchemeContrast) private var contrast
     private let source: String
     let regions: [Region]
 
@@ -32,7 +31,7 @@ struct AssistantMarkdown: View {
 
     enum Region {
         case text(AttributedString)
-        case code(String?, String)
+        case code(String?, String, diagram: Bool)
         case table([AssistantMarkdownDocument.ColumnAlignment], [AttributedString], [[AttributedString]])
     }
 
@@ -69,7 +68,10 @@ struct AssistantMarkdown: View {
                 append(prefix + value)
             case let .code(language, contents):
                 flush()
-                regions.append(.code(language, contents))
+                regions.append(.code(language, contents, diagram: false))
+            case let .mermaid(contents):
+                flush()
+                regions.append(.code("mermaid", contents, diagram: true))
             case let .table(columns, header, rows):
                 flush()
                 regions.append(.table(columns, header, rows))
@@ -83,8 +85,8 @@ struct AssistantMarkdown: View {
         switch region {
         case let .text(text):
             richText(text)
-        case let .code(language, contents):
-            codeBlock(language: language, contents: contents)
+        case let .code(language, contents, diagram):
+            TranscriptCodeBlock(language: language, contents: contents, diagram: diagram)
                 .padding(.vertical, 5)
         case let .table(columns, header, rows):
             table(columns: columns, header: header, rows: rows)
@@ -98,38 +100,6 @@ struct AssistantMarkdown: View {
             styled[run.range].font = .system(size: 14, weight: .medium, design: .monospaced)
         }
         return Text(styled)
-    }
-
-    private func codeBlock(language: String?, contents: String) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 12) {
-                Text(verbatim: language ?? "Code")
-                    .font(.system(size: 11, weight: .medium, design: .monospaced))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-                TranscriptCopyButton(title: "Copy code", text: contents)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.leading, 12)
-            .padding(.trailing, 4)
-            Divider()
-            ScrollView(.horizontal) {
-                Text(verbatim: contents)
-                    .font(.system(size: 13, design: .monospaced))
-                    .lineSpacing(3)
-                    .fixedSize()
-                    .padding(12)
-            }
-        }
-        .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 8))
-        .overlay {
-            if contrast == .increased {
-                RoundedRectangle(cornerRadius: 8).strokeBorder(.secondary)
-                    .allowsHitTesting(false)
-            }
-        }
     }
 
     private func table(

@@ -73,6 +73,22 @@ import Testing
         #expect(AssistantMarkdownDocument(source).blocks == [.prose(AttributedString(source))])
     }
 
+    @Test func onlyClosedMermaidFencesBecomeDiagrams() {
+        let body = "flowchart TD\r\n    A --> B  \r\n"
+        let partial = "~~~Mermaid\r\n" + body
+        #expect(AssistantMarkdownDocument(partial).blocks == [.code(language: "Mermaid", contents: body)])
+        #expect(AssistantMarkdownDocument(partial + "~~~").blocks == [.mermaid(body)])
+    }
+
+    @Test func rendersFlowchartLocallyAndRejectsUnsupportedSyntax() async throws {
+        let source = "flowchart TD\n  A[Start] --> B[Finish]"
+        for dark in [false, true] {
+            let image = try #require(await DiagramRenderer.shared.render(source, dark: dark))
+            #expect(image.height > image.width)
+        }
+        #expect(await DiagramRenderer.shared.render("not a diagram", dark: false) == nil)
+    }
+
     @Test func fencedCodeKeepsIndentationBlankLinesAndOriginalLineEndings() {
         let source = "````swift\r\n\tlet x = 1  \r\n\r\n```\r\n`````\r\nAfter."
         #expect(AssistantMarkdownDocument(source).blocks == [

@@ -10,6 +10,7 @@ struct AssistantMarkdownDocument {
         case heading(level: Int, text: AttributedString)
         case listItem(indent: Int, marker: String, text: AttributedString)
         case gap(Int)
+        case mermaid(String)
         case code(language: String?, contents: String)
         case table(columns: [ColumnAlignment], header: [AttributedString], rows: [[AttributedString]])
     }
@@ -64,7 +65,12 @@ struct AssistantMarkdownDocument {
                 index += 1
                 while index < lines.count, !fence.closes(with: lines[index]) { index += 1 }
                 let end = index < lines.count ? lines[index].startIndex : source.endIndex
-                result.append(.code(language: fence.language, contents: String(source[start..<end])))
+                let contents = String(source[start..<end])
+                if index < lines.count, fence.language?.lowercased() == "mermaid" {
+                    result.append(.mermaid(contents))
+                } else {
+                    result.append(.code(language: fence.language, contents: contents))
+                }
             } else if indent <= 3, let heading = Self.heading(text) {
                 flushParagraph()
                 result.append(heading)
