@@ -1,0 +1,9 @@
+# 0043 — Start a work day on macOS
+
+Proposed M6/M8 · #9, #19. At d02335f the desktop needs three separate binaries and inherited environment; the user's Fish function only sets Soma variables inside a single process. Goal: one local build and one launch command. No global installation, GUI launch during tests, hidden host, live inference, network listener or credentials copied to disk.
+
+`scripts/build-desktop.sh` builds a self-contained macOS app under `apps/desktop/.build/Callosum.app`, with CallosumDesktop, callosum, callosum-review in Contents/MacOS. A Finder launch must discover these without PATH changes. Explicit helper configuration still wins. Do not overwrite unrelated output. `fish scripts/desktop.fish` launches the built executable directly with inherited settings; explicit `--axon` reads a local connection only when requested, validates URL and token, selects melious/deepseek-v4.1-flash-1214 and passes credentials only in the child environment. Never print secrets. Test with synthetic HOME and receiver only.
+
+`callosum read readiness` is an offline, versioned runtime read for this checkout, not a ping. Exact JSON keys: `version` (1), `configured` (bool), `missing` (array of strings; only SOMA_URL, SOMA_TOKEN, SOMA_UPSTREAM, SOMA_MODEL), `model` (string, empty if unknown), `upstream` (string, empty if unknown). Use runtime config precedence. No paths, endpoint, credential or raw config errors. Never open a database or start inference. Settings make explicit that configured does not mean reachable. No selected checkout means no read. Don't block offline inspection or editing drafts.
+
+Keyboard users can focus the composer and start a fresh conversation in their current checkout without losing another thread draft. Existing send and stop semantics stay intact. Validate through focused model tests; actual macOS visual and accessibility checks remain separate.
