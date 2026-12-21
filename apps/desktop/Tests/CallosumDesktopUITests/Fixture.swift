@@ -10,8 +10,9 @@ struct Fixture {
     let checkout: URL
 
     init() throws {
-        let base = FileManager.default.temporaryDirectory
-            .appendingPathComponent("callosum-desktop-\(UUID().uuidString)")
+        let temporaryDirectory = ProcessInfo.processInfo.environment["CALLOSUM_TEST_TMPDIR"]
+            .map { URL(fileURLWithPath: $0, isDirectory: true) } ?? FileManager.default.temporaryDirectory
+        let base = temporaryDirectory.appendingPathComponent("callosum-desktop-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
         root = URL(fileURLWithPath: realpath(base.path))
         checkout = root.appendingPathComponent("checkout")

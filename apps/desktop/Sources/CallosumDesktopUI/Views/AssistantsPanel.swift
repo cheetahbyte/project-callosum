@@ -108,6 +108,10 @@ struct AssistantsPanel: View {
                     set: { model.setAssistantModelChoice($0, for: value.assistant.id) }
                 ), isNew: true, discover: { try await assistants.discoverModels() }, assistantDefault: true)
             }
+            if let target = assistants.profileTarget {
+                Divider()
+                AssistantProfileSection(target: target).id(target)
+            }
             Divider()
             AssistantIntegrations(model: model, assistant: value.assistant)
             Divider()

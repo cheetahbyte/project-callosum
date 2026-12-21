@@ -86,6 +86,10 @@ extension Fixture {
 
         #expect(h.model.assistants.value?.map(\.name) == ["amy"])
         let detail = try #require(h.model.detail.value)
+        let profileTarget = try #require(h.model.profileTarget)
+        #expect(profileTarget.id == "a1")
+        #expect(profileTarget.executable == h.tool)
+        #expect(profileTarget.checkout.path == h.fixture.checkout.path)
         #expect(detail.memory.map(\.text) == ["be brief"])
         #expect(detail.responsibilities.map(\.id) == ["r-here", "r-away", "r-ended"])
         #expect(detail.responsibilities[0].memory.map(\.text) == ["only here"])

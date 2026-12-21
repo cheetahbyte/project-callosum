@@ -1594,6 +1594,25 @@ func (q *Queries) GetAssistant(ctx context.Context, id string) ([]Assistant, err
 	return items, nil
 }
 
+const getAssistantProfile = `-- name: GetAssistantProfile :one
+SELECT a.archived_at, p.instructions, p.skills
+FROM assistants a LEFT JOIN assistant_profiles p ON p.assistant_id = a.id
+WHERE a.id = ?
+`
+
+type GetAssistantProfileRow struct {
+	ArchivedAt   sql.NullInt64
+	Instructions sql.NullString
+	Skills       sql.NullString
+}
+
+func (q *Queries) GetAssistantProfile(ctx context.Context, id string) (GetAssistantProfileRow, error) {
+	row := q.db.QueryRowContext(ctx, getAssistantProfile, id)
+	var i GetAssistantProfileRow
+	err := row.Scan(&i.ArchivedAt, &i.Instructions, &i.Skills)
+	return i, err
+}
+
 const getAssistantWork = `-- name: GetAssistantWork :many
 SELECT id, assistant_id, responsibility_id, request_id, triggered_at, run_id, conversation_id, recurring FROM assistant_work WHERE id = ?
 `
@@ -5386,6 +5405,22 @@ func (q *Queries) UnsettledDescendants(ctx context.Context, runID string) ([]str
 		return nil, err
 	}
 	return items, nil
+}
+
+const upsertAssistantProfile = `-- name: UpsertAssistantProfile :exec
+INSERT INTO assistant_profiles (assistant_id, instructions, skills) VALUES (?, ?, ?)
+ON CONFLICT (assistant_id) DO UPDATE SET instructions = excluded.instructions, skills = excluded.skills
+`
+
+type UpsertAssistantProfileParams struct {
+	AssistantID  string
+	Instructions string
+	Skills       string
+}
+
+func (q *Queries) UpsertAssistantProfile(ctx context.Context, arg UpsertAssistantProfileParams) error {
+	_, err := q.db.ExecContext(ctx, upsertAssistantProfile, arg.AssistantID, arg.Instructions, arg.Skills)
+	return err
 }
 
 const workRunRequest = `-- name: WorkRunRequest :many

@@ -165,6 +165,11 @@ public final class AssistantsModel {
     var workCheckout: Checkout? { context().flatMap { $0.canWork ? $0.checkout : nil } }
     var canLoad: Bool { context() != nil }
 
+    var profileTarget: AssistantProfileTarget? {
+        guard let id = detail.value?.assistant.id, let now = context() else { return nil }
+        return AssistantProfileTarget(id: id, executable: now.executable, checkout: now.checkout.url)
+    }
+
     func discoverModels() async throws -> ModelCatalog {
         guard let now = context() else { throw CommandError.invalidRequest("Choose Callosum in Settings.") }
         return try await ModelCatalog.load(executable: now.executable, checkout: now.checkout.url, hosted: false)

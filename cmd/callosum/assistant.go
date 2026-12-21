@@ -17,6 +17,7 @@ import (
 
 const assistantUsage = `Usage: callosum assistant create NAME
        callosum assistant remove NAME
+       callosum assistant profile ID [--set]
        callosum assistant remember [--responsibility ID] NAME "text"
        callosum assistant memory-path MEMORY_ID
        callosum assistant migrate-memory
@@ -56,7 +57,8 @@ for one trigger at an RFC3339 time, within its start window, with no retry.
 The timeout bounds the run, not the wait. status shows the assistant,
 its scoped memory, responsibilities, triggers and outcomes without contacting
 a model. Results go to stdout as key=value lines; a triggered run streams
-like a prompt.
+like a prompt. profile reads by stable assistant ID and prints JSON;
+--set replaces the profile from JSON instructions and skills on stdin.
 
 on-commit watches local Git HEAD in the foreground. It starts from the
 current revision without replay, and dispatches saved investigations of
@@ -82,6 +84,8 @@ func assistantCommand(args []string, out, errOut io.Writer) int {
 	}
 	sub := args[0]
 	switch sub {
+	case "profile":
+		return assistantProfileCommand(args[1:], os.Stdin, out, errOut)
 	case "memory-path", "migrate-memory":
 		return memoryCommand(args, out, errOut)
 	case "ask":

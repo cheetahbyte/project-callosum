@@ -37,15 +37,19 @@ func CheckNames(names []string) error {
 type ActivationError struct {
 	Name string
 	// Skill is the skill that was found but is unusable (Unusable set), or
-	// the zero Skill when neither root has the name.
-	Skill Skill
+	// the zero Skill when no searched root has the name.
+	Skill    Skill
+	userOnly bool
 }
 
-// NotFound reports whether neither root has the skill.
+// NotFound reports whether no searched root has the skill.
 func (e *ActivationError) NotFound() bool { return e.Skill.Source == "" }
 
 func (e *ActivationError) Error() string {
 	if e.NotFound() {
+		if e.userOnly {
+			return fmt.Sprintf("skill %s is not in ~/%s", e.Name, Dir)
+		}
 		return fmt.Sprintf("skill %s is not in ~/%s or %s", e.Name, Dir, Dir)
 	}
 	return fmt.Sprintf("skill %s source=%s path=%s cannot be used: reason=%s", e.Name, e.Skill.Source, e.Skill.Path, e.Skill.Unusable)
@@ -57,14 +61,24 @@ func (e *ActivationError) Error() string {
 // *ActivationError, and returns no partial selection. Activation reads
 // files only: it runs nothing and grants nothing.
 func Activate(r Roots, names []string) ([]Skill, error) {
+	return activate(r, names, SourceUser, SourceProject)
+}
+
+// ActivateUser is Activate for a saved assistant profile. It searches only
+// the user root, irrespective of the presence of a workspace copy.
+func ActivateUser(home string, names []string) ([]Skill, error) {
+	return activate(Roots{Home: home}, names, SourceUser)
+}
+
+func activate(r Roots, names []string, sources ...string) ([]Skill, error) {
 	if err := CheckNames(names); err != nil {
 		return nil, err
 	}
 	out := make([]Skill, 0, len(names))
 	for _, name := range names {
-		s, err := Load(r, name)
+		s, err := load(r, name, sources...)
 		if errors.Is(err, ErrNotFound) {
-			return nil, &ActivationError{Name: name}
+			return nil, &ActivationError{Name: name, userOnly: len(sources) == 1}
 		}
 		if err != nil {
 			return nil, err

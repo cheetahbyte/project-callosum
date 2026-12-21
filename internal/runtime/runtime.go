@@ -311,6 +311,10 @@ type Request struct {
 	// inference.MaxContextBytes (default: that maximum).
 	MaxContextBytes int
 
+	// assistantProfileID selects turn-local profile context by stable ID.
+	// Only set it on an interactive durable turn routed to that assistant;
+	// it does not select the agent or authorize access to a conversation.
+	assistantProfileID      string
 	assistantRoute          *history.AssistantRoute
 	projectTurnWorkID       string
 	projectAssignmentWorkID string

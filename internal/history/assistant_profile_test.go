@@ -1,0 +1,38 @@
+package history
+
+import (
+	"errors"
+	"slices"
+	"testing"
+)
+
+func TestAssistantProfilesUpgradeExistingAssistantIdentities(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	old, err := openWith(ctx, dir, migrations[:23])
+	must(t, err)
+	a, err := old.CreateAssistant(ctx, "ada")
+	must(t, err)
+	b, err := old.CreateAssistant(ctx, "archived")
+	must(t, err)
+	_, err = old.RemoveAssistant(ctx, b.Name)
+	must(t, err)
+	closeStore(t, old)
+
+	s := open(t, dir)
+	got, err := s.AssistantProfile(ctx, a.ID)
+	must(t, err)
+	if got.Instructions != "" || len(got.Skills) != 0 {
+		t.Fatalf("upgraded assistant profile: %+v", got)
+	}
+	if _, err := s.AssistantProfile(ctx, b.ID); !errors.Is(err, ErrAssistantArchived) {
+		t.Fatalf("upgraded archived assistant profile: %v", err)
+	}
+	want := AssistantProfile{Instructions: "Profile text", Skills: []string{"tidy", "review"}}
+	must(t, s.SetAssistantProfile(ctx, a.ID, want))
+	got, err = s.AssistantProfile(ctx, a.ID)
+	must(t, err)
+	if got.Instructions != want.Instructions || !slices.Equal(got.Skills, want.Skills) {
+		t.Fatalf("profile = %+v, want %+v", got, want)
+	}
+}

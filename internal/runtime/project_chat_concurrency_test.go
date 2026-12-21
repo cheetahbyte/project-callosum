@@ -2,7 +2,9 @@ package runtime_test
 
 import (
 	"errors"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/cheetahbyte/project-callosum/internal/inference"
@@ -38,7 +40,12 @@ func TestProjectChatConvergesOnOneConversationWhileAssignmentHoldsWriter(t *test
 		t.Fatal(ctx.Err())
 	}
 
-	client := runtime.New(runtime.Options{DataDir: dataDir, Workspace: workspace})
+	home := t.TempDir()
+	settingsWrite(t, filepath.Join(home, ".agents", "skills", "review", "SKILL.md"), "---\nname: review\ndescription: Review\n---\nBUSY_SKILL")
+	client := runtime.New(runtime.Options{DataDir: dataDir, Workspace: workspace, UserHome: home})
+	if err := client.SetAssistantProfile(ctx, a.ID, runtime.AssistantProfile{Instructions: "BUSY_PROFILE", Skills: []string{"review"}}); err != nil {
+		t.Fatal(err)
+	}
 	chat := done(t)
 	var conversation string
 	for _, id := range []string{"first-chat", "second-chat"} {
@@ -64,8 +71,14 @@ func TestProjectChatConvergesOnOneConversationWhileAssignmentHoldsWriter(t *test
 	if _, err := client.Run(ctx, runtime.Request{Prompt: "a second writer", Model: chat.model()}, nil); !errors.Is(err, runtime.ErrWorkspaceBusy) {
 		t.Fatalf("second writer error = %v, want workspace busy", err)
 	}
-	if reqs := chat.requests(); len(reqs) != 2 || len(reqs[0].Tools) != 0 || len(reqs[1].Tools) != 0 {
-		t.Fatalf("want two model requests without tools; got %+v", reqs)
+	if reqs := chat.requests(); len(reqs) != 2 {
+		t.Fatalf("got %d requests, want two", len(reqs))
+	} else {
+		for _, req := range reqs {
+			if len(req.Tools) != 0 || !strings.Contains(req.System, "BUSY_PROFILE") || !strings.Contains(req.System, "BUSY_SKILL") {
+				t.Fatalf("busy chat should send the profile but no tools: %+v", req)
+			}
+		}
 	}
 
 	gate.openGate()

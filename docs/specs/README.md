@@ -2,6 +2,7 @@
 
 ## Everyday use
 
+- [Assistant profiles](0057-assistant-profiles.md): standing instructions and explicitly selected user skills.
 - [Assistant integrations](0056-assistant-integrations.md): register trusted MCP servers and assign them to project chat assistants.
 
 - [Remove a persistent assistant](0055-assistant-removal.md): archive the identity without deleting notes or history.

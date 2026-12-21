@@ -20,10 +20,11 @@ import (
 // session on a pseudo-terminal or a pipe run it: the re-executed test
 // binary hosts the one-shot command only.
 var built struct {
-	once sync.Once
-	dir  string
-	path string
-	err  error
+	once   sync.Once
+	dir    string
+	source string
+	path   string
+	err    error
 }
 
 // sessionBinary returns the path of the built callosum command, building
@@ -32,7 +33,8 @@ func sessionBinary(t *testing.T) string {
 	t.Helper()
 	built.once.Do(func() {
 		built.path = filepath.Join(built.dir, "callosum")
-		build := exec.Command("go", "build", "-o", built.path, "github.com/cheetahbyte/project-callosum/cmd/callosum") //nolint:gosec,noctx // Builds this module's command once, outside any one test's lifetime.
+		build := exec.Command("go", "build", "-o", built.path, ".") //nolint:gosec,noctx // Builds this module's command once, outside any one test's lifetime.
+		build.Dir = built.source
 		if out, err := build.CombinedOutput(); err != nil {
 			built.err = fmt.Errorf("build callosum: %w\n%s", err, out)
 		}
@@ -45,6 +47,12 @@ func sessionBinary(t *testing.T) string {
 
 // runWithSessionDir runs the tests with a directory for sessionBinary.
 func runWithSessionDir(m *testing.M) int {
+	// Tests can change into a temporary workspace before the first build.
+	source, err := os.Getwd()
+	if err != nil {
+		panic(err)
+	}
+	built.source = source
 	dir, err := os.MkdirTemp("", "callosum-test")
 	if err != nil {
 		panic(err)

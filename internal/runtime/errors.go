@@ -50,8 +50,8 @@ const (
 	// RefusedEffort: the reasoning effort is not supported by the model or
 	// could not be verified (Detail). It is never replaced or dropped.
 	RefusedEffort RefusalReason = "effort"
-	// RefusedSkill: Skill cannot be activated (Detail): neither root has
-	// it, or it is unusable. No part of the selection was sent.
+	// RefusedSkill: Skill cannot be activated (Detail): it was absent
+	// from the searched roots or unusable. No part of the selection was sent.
 	RefusedSkill RefusalReason = "skill"
 )
 

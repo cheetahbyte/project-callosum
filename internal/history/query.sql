@@ -526,6 +526,15 @@ SELECT * FROM assistants WHERE archived_at IS NULL ORDER BY name;
 -- name: ArchiveAssistant :exec
 UPDATE assistants SET archived_at = ? WHERE id = ?;
 
+-- name: GetAssistantProfile :one
+SELECT a.archived_at, p.instructions, p.skills
+FROM assistants a LEFT JOIN assistant_profiles p ON p.assistant_id = a.id
+WHERE a.id = ?;
+
+-- name: UpsertAssistantProfile :exec
+INSERT INTO assistant_profiles (assistant_id, instructions, skills) VALUES (?, ?, ?)
+ON CONFLICT (assistant_id) DO UPDATE SET instructions = excluded.instructions, skills = excluded.skills;
+
 -- name: AssistantOpenResponsibility :many
 SELECT id, workspace FROM assistant_responsibilities
 WHERE assistant_id = ? AND ended_at IS NULL ORDER BY created_at, id LIMIT 1;

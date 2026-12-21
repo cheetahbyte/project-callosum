@@ -1,0 +1,51 @@
+import Foundation
+
+/// Saved assistant instructions and the selected and available user skill names.
+public struct AssistantProfile: Sendable, Equatable, Decodable {
+    public let instructions: String
+    public let skills: [String]
+    public let available: [String]
+}
+
+extension Callosum {
+    /// Reads a profile by stable assistant ID without starting any work.
+    public func assistantProfile(id: String) async throws -> AssistantProfile {
+        try await profileCommand(id: id)
+    }
+
+    /// Replaces both fields and returns the saved profile and current skill catalog.
+    public func setAssistantProfile(id: String, instructions: String, skills: [String]) async throws -> AssistantProfile {
+        struct Replacement: Encodable {
+            let instructions: String
+            let skills: [String]
+        }
+        let input = try JSONEncoder().encode(Replacement(instructions: instructions, skills: skills))
+        return try await profileCommand(id: id, input: input)
+    }
+
+    private func profileCommand(id: String, input: Data? = nil) async throws -> AssistantProfile {
+        try Self.require(id, "assistant ID")
+        var arguments = ["assistant", "profile", id]
+        if input != nil { arguments.append("--set") }
+        let output = try await ProcessRunner.run(executable, arguments: arguments, in: checkout, input: input, timeout: timeout)
+        guard output.status == 0 else {
+            throw CommandError.failed(status: output.status, stderr: String(output.stderrText.prefix(16 << 10)))
+        }
+        guard !output.stdoutTruncated else { throw ProfileResponseError.tooLarge }
+        guard let profile = try? JSONDecoder().decode(AssistantProfile.self, from: output.stdout) else {
+            throw ProfileResponseError.invalidJSON
+        }
+        return profile
+    }
+}
+
+private enum ProfileResponseError: LocalizedError {
+    case tooLarge, invalidJSON
+
+    var errorDescription: String? {
+        switch self {
+        case .tooLarge: "The assistant profile response was too large to load."
+        case .invalidJSON: "callosum assistant profile did not return valid profile JSON."
+        }
+    }
+}

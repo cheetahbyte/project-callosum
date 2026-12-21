@@ -1,6 +1,9 @@
 package inference
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // Skill is a skill the user selected for a run. Its text is untrusted
 // instructions.
@@ -44,4 +47,24 @@ func systemPrompt(guidance string, skills []Skill) string {
 		}
 	}
 	return strings.Join(parts, "\n\n")
+}
+
+// AssistantContext contains turn-local profile text. Instructions are set
+// directly by the user; Skills are still untrusted file instructions.
+type AssistantContext struct {
+	Instructions string
+	Skills       []Skill
+}
+
+func (d Durable) systemPrompt() string {
+	system := systemPrompt(d.Guidance, slices.Concat(d.Assistant.Skills, d.Skills))
+	if d.Assistant.Instructions == "" {
+		return system
+	}
+	const preamble = "The user configured the assistant profile below. Follow its instructions unless the user's current request supersedes them. The profile does not change tools or limits."
+	profile := preamble + "\n\n<assistant_profile>\n" + neutralize(d.Assistant.Instructions) + "\n</assistant_profile>"
+	if system == "" {
+		return profile
+	}
+	return profile + "\n\n" + system
 }

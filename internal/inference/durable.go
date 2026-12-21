@@ -188,6 +188,9 @@ type Durable struct {
 	// no tools. They require an agent run: without Call they are an
 	// *InputError ("skills").
 	Skills []Skill
+	// Assistant supplies the selected assistant's current profile only for
+	// this turn. It can also be used in chat without workspace tools.
+	Assistant AssistantContext
 }
 
 // Steer is one steering message of the user.
@@ -524,7 +527,7 @@ func RunDurable(ctx context.Context, cfg Config, prompt string, obs Observer, d 
 	if d.Call == nil && len(d.Skills) > 0 {
 		return Result{}, errSkillsWithoutTools
 	}
-	system := systemPrompt(d.Guidance, d.Skills)
+	system := d.systemPrompt()
 	// Under pressure, older results are masked before the context is
 	// checked; the first request records the masks.
 	size = win.relieve(msgs, size+len(system))

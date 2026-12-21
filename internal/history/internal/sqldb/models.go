@@ -24,6 +24,12 @@ type AssistantMemory struct {
 	ForgottenAt      sql.NullInt64
 }
 
+type AssistantProfile struct {
+	AssistantID  string
+	Instructions string
+	Skills       string
+}
+
 type AssistantRepeat struct {
 	ResponsibilityID string
 	Generation       string

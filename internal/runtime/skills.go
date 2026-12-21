@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"context"
 	"errors"
 
 	"github.com/cheetahbyte/project-callosum/internal/inference"
@@ -57,11 +58,30 @@ func (rt *Runtime) activate(names []string, emit func(Event)) ([]inference.Skill
 		return nil, nil
 	}
 	active, err := skills.Activate(rt.skillRoots(), names)
+	return reportSkills(active, err, emit)
+}
+
+// activateAssistantProfile resolves the current profile once per interactive
+// turn. A profile skill never reads from a project, even when chat has tools.
+func (rt *Runtime) activateAssistantProfile(ctx context.Context, id string, emit func(Event)) (inference.AssistantContext, error) {
+	p, err := rt.AssistantProfile(ctx, id)
+	if err != nil {
+		return inference.AssistantContext{}, err
+	}
+	active, err := skills.ActivateUser(rt.opt.UserHome, p.Skills)
+	loaded, err := reportSkills(active, err, emit)
+	if err != nil {
+		return inference.AssistantContext{}, err
+	}
+	return inference.AssistantContext{Instructions: p.Instructions, Skills: loaded}, nil
+}
+
+func reportSkills(active []skills.Skill, err error, emit func(Event)) ([]inference.Skill, error) {
 	if refused, ok := errors.AsType[*skills.ActivationError](err); ok {
 		return nil, &RefusalError{Reason: RefusedSkill, Skill: refused.Name, Detail: refused.Error(), Err: err}
 	}
 	if err != nil {
-		return nil, checkSkillNames(names)
+		return nil, &inference.InputError{Field: "skills", Message: err.Error()}
 	}
 	for _, s := range active {
 		emit(Event{Kind: EventSkill, Skill: &ActiveSkill{Name: s.Name, Source: s.Source, Path: s.Path, Bytes: s.Size, SHA256: s.SHA256}})

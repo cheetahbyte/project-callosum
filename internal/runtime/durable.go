@@ -65,10 +65,9 @@ func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, as
 	if ws != nil {
 		defer func() { _ = ws.Close() }()
 		call = rt.wrap(ws.Call)
-		d.guidance = projectGuidance(ws, emit)
-		if d.skills, err = rt.activate(req.Skills, emit); err != nil {
-			return inference.Result{}, err
-		}
+	}
+	if prepareErr := rt.prepareTurnContext(ctx, &d, ws, emit); prepareErr != nil {
+		return inference.Result{}, prepareErr
 	}
 	client, err := rt.attachDurableMCP(ctx, req, ws != nil, emit)
 	if err != nil {
@@ -83,19 +82,21 @@ func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, as
 	}
 	emitSettings(kept.Effective, emit)
 	policy := rt.rootPolicy(ctx, d.workspaceTools())
-	pending, err := rt.accept(ctx, store, binding, d, policy, emit)
+	in := inference.Durable{
+		MaxContextBytes: req.MaxContextBytes, Call: call, StartSession: req.projectChatStartSession,
+		Remote: remote, Guidance: d.guidance, Skills: d.skills, Assistant: d.assistant,
+	}
+	if client != nil {
+		in.MCP = client
+	}
+	pending, err := rt.accept(ctx, store, binding, d, policy, in, emit)
 	if err != nil {
 		return inference.Result{}, err
 	}
 	defer func() { _ = pending.Close() }()
 	rec := rt.newRecorder(store, pending, ws)
-	in := inference.Durable{
-		RunID: pending.RunID, Prior: priorTurns(pending.Prior), MaxContextBytes: req.MaxContextBytes,
-		Call: call, StartSession: req.projectChatStartSession, Remote: remote, Recorder: rec, Snapshot: pending.ContextPrefix(), Inbox: rec, Guidance: d.guidance, Skills: d.skills,
-	}
-	if client != nil {
-		in.MCP = client
-	}
+	in.RunID, in.Prior, in.Snapshot = pending.RunID, priorTurns(pending.Prior), pending.ContextPrefix()
+	in.Recorder, in.Inbox = rec, rec
 	var tr *tree
 	var root *node
 	runCtx := ctx
@@ -141,10 +142,11 @@ func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, as
 // admission is a request with what the runtime derived for admitting it.
 type admission struct {
 	Request
-	limited  bool              // the client set a budget
-	effort   string            // actual reasoning effort, not the raw choice
-	guidance string            // project guidance the run sends; set only for an agent run
-	skills   []inference.Skill // the skills the run sends; set only for an agent run
+	limited   bool                       // the client set a budget
+	effort    string                     // actual reasoning effort, not the raw choice
+	guidance  string                     // project guidance the run sends; set only for an agent run
+	skills    []inference.Skill          // skills explicitly selected for this run
+	assistant inference.AssistantContext // current profile, never stored with the turn
 	// switchModel lets a handoff bind its new conversation to the model the
 	// request named.
 	switchModel        bool
@@ -153,6 +155,22 @@ type admission struct {
 	assistantTriggerID string
 	followUpOf         string // the conversation a follow-up was addressed to
 	workspaceBusy      bool   // a dedicated chat fell back to conversation only
+}
+
+// prepareTurnContext resolves the turn-local instruction sources. The
+// profile belongs to the interactive chat even if the workspace is busy.
+func (rt *Runtime) prepareTurnContext(ctx context.Context, d *admission, ws *localtools.Workspace, emit func(Event)) error {
+	var err error
+	if ws != nil {
+		d.guidance = projectGuidance(ws, emit)
+		if d.skills, err = rt.activate(d.Skills, emit); err != nil {
+			return err
+		}
+	}
+	if d.assistantProfileID != "" {
+		d.assistant, err = rt.activateAssistantProfile(ctx, d.assistantProfileID, emit)
+	}
+	return err
 }
 
 // workspaceTools reports whether the turn can use the checkout. Side runs
@@ -249,7 +267,7 @@ func (rt *Runtime) startTree(ctx context.Context, cancel context.CancelFunc, sto
 
 // accept recovers the store's dead runs, then accepts the turn d classify
 // returned and emits what it continues. Nothing is sent before it returns.
-func (rt *Runtime) accept(ctx context.Context, store *history.Store, b history.Binding, d admission, policy *history.Policy, emit func(Event)) (*history.Pending, error) {
+func (rt *Runtime) accept(ctx context.Context, store *history.Store, b history.Binding, d admission, policy *history.Policy, in inference.Durable, emit func(Event)) (*history.Pending, error) {
 	if err := recoverRuns(ctx, store, emit); err != nil {
 		return nil, err
 	}
@@ -257,7 +275,7 @@ func (rt *Runtime) accept(ctx context.Context, store *history.Store, b history.B
 	o := d.historyOptions()
 	o.Delegation = policy
 	o.Check = func(prior []history.Turn, snapshot string) error {
-		return inference.CheckRunContext(d.MaxContextBytes, priorTurns(prior), snapshot, d.guidance, d.skills, d.Prompt)
+		return in.CheckContext(priorTurns(prior), snapshot, d.Prompt)
 	}
 	pending, err := store.Begin(ctx, b, d.Conversation, d.historyPrompt(), o)
 	if err != nil {
@@ -363,7 +381,7 @@ func beginError(err error, d admission) error {
 		return &RefusalError{Reason: RefusedEarlierRun, Conversation: d.Conversation, RunID: re.RunID, Detail: re.Reason, Err: err}
 	}
 	if le, ok := errors.AsType[*inference.LimitError](err); ok {
-		return &RefusalError{Reason: RefusedContext, Conversation: d.Conversation, Limit: le, GuidanceBytes: len(d.guidance), SkillBytes: skillBytes(d.skills), Err: err}
+		return &RefusalError{Reason: RefusedContext, Conversation: d.Conversation, Limit: le, GuidanceBytes: len(d.guidance), SkillBytes: skillBytes(d.skills) + skillBytes(d.assistant.Skills), Err: err}
 	}
 	if ie, ok := errors.AsType[*inference.InputError](err); ok {
 		// Raised while rebuilding the context: a record problem, not user input.

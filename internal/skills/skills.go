@@ -90,7 +90,11 @@ func Load(r Roots, name string) (Skill, error) {
 	if !ValidName(name) {
 		return Skill{}, ErrNotFound
 	}
-	for _, src := range []string{SourceUser, SourceProject} {
+	return load(r, name, SourceUser, SourceProject)
+}
+
+func load(r Roots, name string, sources ...string) (Skill, error) {
+	for _, src := range sources {
 		s := read(r, src, name, true)
 		if s.Unusable != localtoolsAbsent {
 			return s, nil
