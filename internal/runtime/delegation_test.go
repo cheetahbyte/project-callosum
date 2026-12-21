@@ -289,6 +289,19 @@ func TestDelegatedChildResultReachesParent(t *testing.T) {
 	if !childRec.Tools || childRec.LegacyGrant != nil {
 		t.Errorf("child record: tools %v legacy grant %+v", childRec.Tools, childRec.LegacyGrant)
 	}
+	// Navigation lists the root only; ordinary reads still show the child.
+	threads, err := rt.ReadThreads(t.Context())
+	if err != nil || len(threads.Threads) != 1 || threads.Threads[0].ID != seen.accepted(t).ConversationID {
+		t.Errorf("threads: %+v, %v; want only the root conversation", threads, err)
+	}
+	ordinary, err := rt.ReadConversations(t.Context())
+	if err != nil || len(ordinary.Conversations) != 2 {
+		t.Fatalf("ordinary conversation list: %+v, %v; want both conversations", ordinary, err)
+	}
+	childTurns, err := rt.ReadConversation(t.Context(), childRec.ConversationID)
+	if err != nil || len(childTurns.Turns) != 1 || childTurns.Turns[0].Prompt != brief {
+		t.Errorf("child turns: %+v, %v; want its unchanged brief", childTurns, err)
+	}
 	rootRec := delegRecord(t, rt, rootRun)
 	if rootRec.Outcome != "completed" || len(rootRec.Children) != 1 {
 		t.Fatalf("root record: outcome %q children %+v", rootRec.Outcome, rootRec.Children)

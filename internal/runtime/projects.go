@@ -364,12 +364,35 @@ func agentIntro(p *strings.Builder, b history.AgentBrief) {
 	}
 }
 
+const assignmentPromptEnd = "\n\nDo it, then report what you did and what remains."
+
+func assignmentPromptHeader(workID string) string {
+	return "The user assigned you this work (assignment " + workID + ") in this workspace:\n"
+}
+
 // assignmentPrompt is the prompt of an assignment's run.
 func assignmentPrompt(b history.AgentBrief, instruction string) string {
 	var p strings.Builder
 	agentIntro(&p, b)
-	fmt.Fprintf(&p, "The user assigned you this work (assignment %s) in this workspace:\n%s\n\nDo it, then report what you did and what remains.", b.Work.ID, instruction)
+	p.WriteString(assignmentPromptHeader(b.Work.ID))
+	p.WriteString(instruction)
+	p.WriteString(assignmentPromptEnd)
 	return p.String()
+}
+
+// assignmentInstruction recovers a title source without quoting the
+// generated introduction or memory. Take the last header: any copies
+// inside memory necessarily precede the one the runtime appended.
+func assignmentInstruction(prompt, workID string) string {
+	body, ok := strings.CutSuffix(prompt, assignmentPromptEnd)
+	if !ok {
+		return ""
+	}
+	header := assignmentPromptHeader(workID)
+	if i := strings.LastIndex(body, header); i >= 0 {
+		return body[i+len(header):]
+	}
+	return ""
 }
 
 // agentTurnPrompt is the prompt of an agent's turn in a conversation it is

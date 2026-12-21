@@ -21,6 +21,22 @@ FROM conversations c
 WHERE c.workspace = ?
 ORDER BY c.activity DESC;
 
+-- name: ListThreadPrompts :many
+SELECT c.id, c.updated_at, latest.outcome, rec.disposition,
+       CAST(CASE WHEN EXISTS (SELECT 1 FROM assistant_work a WHERE a.run_id = initial.id)
+                 THEN '' ELSE coalesce(m.content, '') END AS TEXT) AS first_prompt,
+       CAST(coalesce(linked.work_id, pending.work_id, '') AS TEXT) AS assignment_id
+FROM conversations c
+LEFT JOIN runs initial ON initial.conversation_id = c.id AND initial.seq = 1
+LEFT JOIN messages m ON m.run_id = initial.id AND m.role = 'user'
+LEFT JOIN work_runs w ON w.run_id = initial.id
+LEFT JOIN project_agent_runs linked ON linked.run_id = initial.id
+LEFT JOIN project_agent_runs pending ON pending.request_id = w.client_request_id
+LEFT JOIN runs latest ON latest.id = (SELECT r.id FROM runs r WHERE r.conversation_id = c.id ORDER BY r.seq DESC LIMIT 1)
+LEFT JOIN recoveries rec ON rec.run_id = latest.id
+WHERE c.workspace = ?
+  AND NOT EXISTS (SELECT 1 FROM delegations d WHERE d.child_run_id = initial.id);
+
 -- name: NextActivity :one
 SELECT CAST(coalesce(max(activity), 0) + 1 AS INTEGER) FROM conversations;
 

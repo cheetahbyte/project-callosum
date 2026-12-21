@@ -17,6 +17,9 @@ func TestReadPrintsJSONViews(t *testing.T) {
 	if out, diag, code := runChild(t, dir, env, "read", "conversations"); code != 0 || out != `{"version":1,"conversations":[]}`+"\n" || diag != "" {
 		t.Fatalf("empty: status %d stdout %q stderr %q", code, out, diag)
 	}
+	if out, diag, code := runChild(t, dir, env, "read", "threads"); code != 0 || out != `{"version":1,"threads":[]}`+"\n" || diag != "" {
+		t.Fatalf("empty threads: status %d stdout %q stderr %q", code, out, diag)
+	}
 	if out, diag, code := runChild(t, dir, env, "read", "timeline"); code != 0 || out != `{"version":1,"runs":[],"truncated":false}`+"\n" || diag != "" {
 		t.Fatalf("empty timeline: status %d stdout %q stderr %q", code, out, diag)
 	}
@@ -38,6 +41,7 @@ func TestReadPrintsJSONViews(t *testing.T) {
 	type view struct {
 		Version       int
 		Conversations []struct{ ID string }
+		Threads       []struct{ ID, Title, State string }
 		Turns         []struct{ Prompt, Answer string }
 		Run           *struct {
 			Outcome     string
@@ -68,6 +72,9 @@ func TestReadPrintsJSONViews(t *testing.T) {
 	if list := read("conversations").Conversations; len(list) != 1 || list[0].ID != conv {
 		t.Errorf("list = %+v", list)
 	}
+	if threads := read("threads").Threads; len(threads) != 1 || threads[0].ID != conv || threads[0].Title != "first line" || threads[0].State != "completed" {
+		t.Errorf("threads = %+v", threads)
+	}
 	turns := read("conversation", conv).Turns
 	if len(turns) != 1 || turns[0].Prompt != prompt || turns[0].Answer != "ok\nassistant [failed]: still ok" {
 		t.Errorf("turns = %+v", turns)
@@ -87,7 +94,7 @@ func TestReadPrintsJSONViews(t *testing.T) {
 	if out, diag, code := runChild(t, dir, env, "read", "run", "0123456789abcdef"); code != 1 || out != "" || !strings.Contains(diag, "no run with that ID") {
 		t.Errorf("unknown run: status %d stdout %q stderr %q", code, out, diag)
 	}
-	for _, args := range [][]string{{"read"}, {"read", "runs"}, {"read", "run"}, {"read", "conversations", "x"}, {"read", "timeline", "x"}, {"--model", "m", "read", "conversations"}, {"--retain-context", "read", "conversations"}} {
+	for _, args := range [][]string{{"read"}, {"read", "runs"}, {"read", "run"}, {"read", "conversations", "x"}, {"read", "timeline", "x"}, {"read", "threads", "x"}, {"--model", "m", "read", "conversations"}, {"--retain-context", "read", "conversations"}} {
 		if out, _, code := runChild(t, dir, env, args...); code != 2 || out != "" {
 			t.Errorf("%v: status %d stdout %q, want usage error", args, code, out)
 		}

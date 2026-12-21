@@ -126,7 +126,7 @@ func git(ctx context.Context, dir string, args ...string) (string, error) {
 	if err := cmd.Run(); err != nil {
 		return "", fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
 	}
-	return strings.TrimRight(stdout.String(), "\n"), nil
+	return strings.TrimSuffix(stdout.String(), "\n"), nil
 }
 
 func gitEnvironment() []string {
