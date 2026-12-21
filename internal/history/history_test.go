@@ -16,6 +16,63 @@ import (
 	"time"
 )
 
+func TestAssistantAdmissionCommitsItsLink(t *testing.T) {
+	ctx := t.Context()
+	s := open(t, t.TempDir())
+	a, err := s.CreateAssistant(ctx, "ada")
+	must(t, err)
+	r, err := s.Assign(ctx, a.ID, "/ws", "triage issues")
+	must(t, err)
+	_, err = s.BeginAssistantWork(ctx, "/ws", r.ID, "triage", "assistant-trigger:triage")
+	must(t, err)
+	p, err := s.Begin(ctx, bind("/ws"), "", "triage issues", Options{
+		Tools: true, ClientRequest: "assistant-trigger:triage", AssistantTriggerID: "triage",
+	})
+	must(t, err)
+	t.Cleanup(func() { closePending(t, p) })
+	_, err = s.EndResponsibility(ctx, "/ws", r.ID)
+	must(t, err)
+	// No runtime observer or recovery has run. The acceptance transaction
+	// itself must have recorded the link, not inferred it from a request ID.
+	rows, err := s.q.GetAssistantWork(ctx, "triage")
+	must(t, err)
+	if len(rows) != 1 || rows[0].RunID.String != p.RunID || rows[0].ConversationID.String != p.ID {
+		t.Fatalf("durable link = %+v, want run %s, conversation %s", rows, p.RunID, p.ID)
+	}
+}
+
+func TestMatchingRequestIDDoesNotAttributeAnOrdinaryRunToAssistantWork(t *testing.T) {
+	ctx := t.Context()
+	s := open(t, t.TempDir())
+	a, err := s.CreateAssistant(ctx, "ada")
+	must(t, err)
+	r, err := s.Assign(ctx, a.ID, "/ws", "triage issues")
+	must(t, err)
+	const triggerID, requestID, prompt = "triage", "assistant-trigger:triage", "triage issues"
+	_, err = s.BeginAssistantWork(ctx, "/ws", r.ID, triggerID, requestID)
+	must(t, err)
+	// Same workspace, request ID, interaction kind and prompt, but not
+	// admitted as assistant work.
+	o := Options{Tools: true, ClientRequest: requestID}
+	p, err := s.Begin(ctx, bind("/ws"), "", prompt, o)
+	must(t, err)
+	t.Cleanup(func() { closePending(t, p) })
+	w, err := s.AssistantWork(ctx, triggerID)
+	must(t, err)
+	if w.RunID != "" || w.ConversationID != "" || w.Outcome != "" {
+		t.Errorf("work = %+v, want an unaccepted trigger", w)
+	}
+	_, err = s.BeginAssistantWork(ctx, "/ws", r.ID, triggerID, requestID)
+	if !errors.Is(err, ErrTriggerReused) {
+		t.Errorf("retry brief = %v, want ErrTriggerReused", err)
+	}
+	o.AssistantTriggerID = triggerID
+	_, err = s.Begin(ctx, bind("/ws"), "", prompt, o)
+	if !errors.Is(err, ErrTriggerReused) {
+		t.Errorf("retry admission = %v, want ErrTriggerReused, not a duplicate of the unrelated run", err)
+	}
+}
+
 // The test binary doubles as a separate process for cross-process cases.
 func TestMain(m *testing.M) {
 	if mode := os.Getenv("HISTORY_HELPER"); mode != "" {

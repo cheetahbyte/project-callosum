@@ -37,8 +37,8 @@ type (
 	ResponsibilityView = history.ResponsibilityView
 )
 
-// Errors about assistants. Nothing was recorded or sent when one of them
-// is returned.
+// Errors about assistants. A trigger recorded before admission can remain
+// visible without a run if its admission is refused.
 var (
 	ErrAssistantNotFound      = history.ErrAssistantNotFound
 	ErrAssistantExists        = history.ErrAssistantExists
@@ -51,7 +51,7 @@ var (
 	ErrResponsibilityElsewhere = history.ErrResponsibilityElsewhere
 	ErrMemoryNotFound          = history.ErrMemoryNotFound
 	// ErrTriggerReused refuses a trigger ID recorded for another
-	// responsibility.
+	// responsibility or a request ID already claimed by unrelated work.
 	ErrTriggerReused = history.ErrTriggerReused
 	// ErrForgetUnflushed: the entry is forgotten, but another reader kept
 	// its text in the write-ahead log. Forgetting it again retries.
@@ -122,8 +122,8 @@ func (rt *Runtime) Assign(ctx context.Context, assistantID, objective string) (R
 
 // EndResponsibility ends a responsibility of the workspace of rt. It
 // admits no new work or memory afterwards; its memory and earlier work
-// stay. Ending it again is ErrResponsibilityEnded. A trigger recorded
-// before the end may still start its run.
+// stay. Ending it again is ErrResponsibilityEnded. A trigger that has
+// not yet admitted its run cannot start it after the end.
 func (rt *Runtime) EndResponsibility(ctx context.Context, responsibilityID string) (Responsibility, error) {
 	var r Responsibility
 	err := rt.withHistory(ctx, func(s *history.Store, workspace string) (err error) {
@@ -198,7 +198,9 @@ type TriggerOptions struct {
 // prompt names the assistant and the objective and quotes the assistant's
 // own memory and that responsibility's, never another responsibility's or
 // forgotten text. The run's request ID is TriggerRequestPrefix and the
-// trigger ID, and the trigger is linked to the run once it is accepted.
+// trigger ID. The durable acceptance transaction checks the responsibility
+// again and commits the link alongside the run. If the responsibility was
+// ended in the meantime, the trigger remains recorded without a run.
 //
 // Sending a trigger ID again for which a run was accepted starts nothing:
 // it returns a *RefusalError of reason RefusedDuplicate naming that run.
@@ -228,26 +230,21 @@ func (rt *Runtime) Trigger(ctx context.Context, responsibilityID string, opt Tri
 		return rt.duplicateTrigger(ctx, store, triggerID)
 	}
 	work := brief.Work
-	var linkErr error
 	observe := func(e Event) {
 		if e.Kind == EventAccepted && e.ParentRunID == "" && work.RunID == "" {
 			work.RunID, work.ConversationID = e.Accepted.RunID, e.Accepted.ConversationID
-			link, cancel := rt.bounded(ctx)
-			linkErr = store.LinkAssistantWork(link, triggerID, work.RunID, work.ConversationID)
-			cancel()
 		}
 		if opt.Observe != nil {
 			opt.Observe(e)
 		}
 	}
 	req := Request{Prompt: assistantPrompt(brief), Model: opt.Model, RequestID: requestID}
-	result, err := rt.Run(ctx, req, observe)
+	result, err := rt.run(ctx, req, triggerID, observe)
 	read, cancel := rt.bounded(ctx)
 	defer cancel()
 	if refused, ok := errors.AsType[*RefusalError](err); ok && refused.Reason == RefusedDuplicate {
 		// Accepted by another call meanwhile.
 		work.RunID, work.ConversationID = refused.RunID, refused.ConversationID
-		linkErr = store.LinkAssistantWork(read, triggerID, work.RunID, work.ConversationID)
 	}
 	if work.RunID != "" {
 		// The outcome as the history recorded it.
@@ -255,11 +252,7 @@ func (rt *Runtime) Trigger(ctx context.Context, responsibilityID string, opt Tri
 			work = w
 		}
 	}
-	if linkErr != nil {
-		// The run is found by its request ID all the same.
-		linkErr = fmt.Errorf("the trigger's link to run %s was not saved; status still finds it by request ID: %w", work.RunID, linkErr)
-	}
-	return work, result, errors.Join(err, linkErr)
+	return work, result, err
 }
 
 // duplicateTrigger refuses a trigger whose run was already accepted.

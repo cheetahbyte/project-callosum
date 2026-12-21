@@ -2,7 +2,6 @@ package history
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"time"
@@ -54,8 +53,8 @@ type Memory struct {
 func (m Memory) Forgotten() bool { return !m.ForgottenAt.IsZero() }
 
 // AssistantWork is one trigger of a responsibility and the agent run it
-// started. RunID and ConversationID are empty while no run with RequestID
-// was accepted; Outcome is then empty too. Otherwise Outcome is the run's
+// started. RunID and ConversationID are empty until that trigger admits
+// its run; Outcome is then empty too. Otherwise Outcome is the run's
 // terminal outcome, its recovery disposition or OutcomeUnfinished, and
 // Live reports whether an unfinished run's process still works on it.
 type AssistantWork struct {
@@ -274,20 +273,15 @@ func (s *Store) BeginAssistantWork(ctx context.Context, workspace, id, triggerID
 	return b, err
 }
 
-// recordTrigger inserts the trigger, or returns the one recorded before,
-// linked to the run of its request ID if one was accepted.
+// recordTrigger inserts the trigger or returns the one recorded before.
 func recordTrigger(ctx context.Context, q *sqldb.Queries, r Responsibility, triggerID, requestID string, now int64) (AssistantWork, error) {
 	rows, err := q.GetAssistantWork(ctx, triggerID)
 	if err != nil {
 		return AssistantWork{}, err
 	}
-	runs, err := q.WorkRunRequest(ctx, sql.NullString{String: requestID, Valid: true})
-	if err != nil {
-		return AssistantWork{}, err
-	}
 	if len(rows) == 0 {
-		if len(runs) > 0 {
-			return AssistantWork{}, refuse(fmt.Errorf("history: %w", ErrTriggerReused))
+		if err := assistantRequestUnused(ctx, q, requestID); err != nil {
+			return AssistantWork{}, err
 		}
 		w := sqldb.AssistantWork{ID: triggerID, AssistantID: r.AssistantID, ResponsibilityID: r.ID, RequestID: requestID, TriggeredAt: now}
 		err := q.InsertAssistantWork(ctx, sqldb.InsertAssistantWorkParams{
@@ -299,30 +293,58 @@ func recordTrigger(ctx context.Context, q *sqldb.Queries, r Responsibility, trig
 	if w.ResponsibilityID != r.ID || w.RequestID != requestID {
 		return AssistantWork{}, refuse(fmt.Errorf("history: %w", ErrTriggerReused))
 	}
-	if !w.RunID.Valid && len(runs) > 0 {
-		// Accepted, but its process ended before linking it.
-		out, err := q.RunOutcome(ctx, runs[0])
-		if err != nil || len(out) == 0 {
-			return AssistantWork{}, errors.Join(err, errors.New("run without conversation"))
-		}
-		w.RunID, w.ConversationID = sql.NullString{String: runs[0], Valid: true}, sql.NullString{String: out[0].ConversationID, Valid: true}
-		if err := q.LinkAssistantWork(ctx, sqldb.LinkAssistantWorkParams{RunID: w.RunID, ConversationID: w.ConversationID, ID: w.ID}); err != nil {
+	if !w.RunID.Valid {
+		if err := assistantRequestUnused(ctx, q, requestID); err != nil {
 			return AssistantWork{}, err
 		}
 	}
 	return workOf(w), nil
 }
 
-// LinkAssistantWork links trigger triggerID to its accepted run. A trigger
-// keeps the first link.
-func (s *Store) LinkAssistantWork(ctx context.Context, triggerID, runID, conversationID string) error {
-	if triggerID == "" || runID == "" || conversationID == "" {
-		return fmt.Errorf("history: incomplete link: %w", ErrInvalid)
+// A client request ID is a dedupe key, not proof of attribution.
+func assistantRequestUnused(ctx context.Context, q *sqldb.Queries, requestID string) error {
+	runs, err := q.WorkRunRequest(ctx, nullString(requestID))
+	if err != nil {
+		return err
 	}
-	return s.writeTx(ctx, "link trigger", func(q *sqldb.Queries, _ int64) error {
-		return q.LinkAssistantWork(ctx, sqldb.LinkAssistantWorkParams{
-			RunID: nullString(runID), ConversationID: nullString(conversationID), ID: triggerID,
-		})
+	steering, err := q.SteeringRequest(ctx, requestID)
+	if err != nil {
+		return err
+	}
+	if len(runs) != 0 || len(steering) != 0 {
+		return refuse(fmt.Errorf("history: %w", ErrTriggerReused))
+	}
+	return nil
+}
+
+// assistantAdmission is checked again inside turn acceptance, which
+// serializes it with EndResponsibility. Only a durable link can name a
+// duplicate, even if an unrelated run matches the request ID and prompt.
+func assistantAdmission(ctx context.Context, q *sqldb.Queries, workspace, conversation string, o Options) error {
+	if conversation != "" || !o.Tools || o.SideOf != "" || o.HandoffOf != "" {
+		return refuse(fmt.Errorf("history: assistant work starts a new agent run: %w", ErrInvalid))
+	}
+	rows, err := q.GetAssistantWork(ctx, o.AssistantTriggerID)
+	if err != nil {
+		return err
+	}
+	if len(rows) == 0 || rows[0].RequestID != o.ClientRequest {
+		return refuse(fmt.Errorf("history: %w", ErrTriggerReused))
+	}
+	w := rows[0]
+	if _, err = activeResponsibility(ctx, q, workspace, w.ResponsibilityID); err != nil {
+		return err
+	}
+	if !w.RunID.Valid {
+		return assistantRequestUnused(ctx, q, o.ClientRequest)
+	}
+	out, err := q.RunOutcome(ctx, w.RunID.String)
+	if err != nil || len(out) == 0 {
+		return errors.Join(err, errors.New("linked run missing"))
+	}
+	return refuse(&DuplicateError{
+		RunID: w.RunID.String, ConversationID: w.ConversationID.String,
+		Outcome: turnOutcome(out[0].Outcome, out[0].Disposition),
 	})
 }
 
@@ -389,19 +411,12 @@ func (s *Store) AssistantWork(ctx context.Context, id string) (AssistantWork, er
 	return s.workOutcome(ctx, rows[0])
 }
 
-// workOutcome adds the run of a trigger and its outcome. A trigger whose
-// link was never saved finds its run by request ID.
+// workOutcome adds the outcome of the run linked by acceptance. A legacy
+// unlinked row cannot be distinguished from an unrelated matching request.
 func (s *Store) workOutcome(ctx context.Context, row sqldb.AssistantWork) (AssistantWork, error) {
 	w := workOf(row)
 	if w.RunID == "" {
-		runs, err := s.q.WorkRunRequest(ctx, sql.NullString{String: w.RequestID, Valid: true})
-		if err != nil {
-			return w, storageError("read assistant work", err)
-		}
-		if len(runs) == 0 {
-			return w, nil // never accepted
-		}
-		w.RunID = runs[0]
+		return w, nil
 	}
 	out, err := s.q.RunOutcome(ctx, w.RunID)
 	if err != nil || len(out) == 0 {

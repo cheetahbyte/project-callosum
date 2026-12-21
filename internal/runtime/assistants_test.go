@@ -326,6 +326,85 @@ func TestResentTriggerIDStartsNothingNew(t *testing.T) {
 	}
 }
 
+func TestEndResponsibilityRacesWithAssistantAdmission(t *testing.T) {
+	t.Run("end wins", func(t *testing.T) {
+		testEndAgainstAssistantAdmission(t, "before-input", false)
+	})
+	t.Run("admission wins", func(t *testing.T) {
+		testEndAgainstAssistantAdmission(t, "after-input", true)
+	})
+}
+
+func testEndAgainstAssistantAdmission(t *testing.T, barrier string, admitted bool) {
+	t.Helper()
+	ctx := deadline(t)
+	reached, resume := make(chan struct{}), make(chan struct{})
+	rt, workspace, dataDir := host(t, runtime.Seams{Barrier: func(name string) {
+		if name == barrier {
+			close(reached)
+			select {
+			case <-resume:
+			case <-ctx.Done():
+			}
+		}
+	}})
+	a := createAssistant(t, rt, "ada")
+	r := assign(t, rt, a.ID, "triage new issues")
+	gateway := done(t)
+	var seen events
+	type outcome struct {
+		work runtime.AssistantWork
+		err  error
+	}
+	finished := make(chan outcome, 1)
+	go func() {
+		work, _, err := rt.Trigger(ctx, r.ID, runtime.TriggerOptions{TriggerID: "racing-trigger", Model: gateway.model(), Observe: seen.observe})
+		finished <- outcome{work, err}
+	}()
+	select {
+	case <-reached:
+	case got := <-finished:
+		t.Fatalf("trigger returned before barrier: %+v", got)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	other := reopen(dataDir, workspace)
+	beforeEnd := inspectAssistant(t, other, a.ID).Responsibilities[0].Work
+	if len(beforeEnd) != 1 || beforeEnd[0].ID != "racing-trigger" || (beforeEnd[0].RunID != "") != admitted {
+		t.Errorf("before end: work = %+v, want one recorded trigger, admitted = %t", beforeEnd, admitted)
+	}
+	if requests := len(gateway.requests()); requests != 0 {
+		t.Errorf("provider requests at barrier = %d, want zero", requests)
+	}
+	_, endErr := other.EndResponsibility(ctx, r.ID)
+	close(resume)
+	got := <-finished
+	if endErr != nil {
+		t.Fatal(endErr)
+	}
+	afterEnd := inspectAssistant(t, other, a.ID).Responsibilities[0]
+	if !afterEnd.Ended() || len(afterEnd.Work) != 1 || afterEnd.Work[0].ID != "racing-trigger" {
+		t.Fatalf("after end: responsibility = %+v, want an ended responsibility with one recorded trigger", afterEnd)
+	}
+	saved := afterEnd.Work[0]
+	wantRuns := 0
+	if admitted {
+		wantRuns = 1
+		if got.err != nil || got.work.RunID == "" || got.work.RunID != saved.RunID || saved.Outcome != "completed" {
+			t.Errorf("trigger = %+v, %v; want the preserved completed run %+v", got.work, got.err, saved)
+		}
+	} else if !errors.Is(got.err, runtime.ErrResponsibilityEnded) || got.work.RunID != "" || saved.RunID != "" || saved.Outcome != "" {
+		t.Errorf("trigger = %+v, %v; saved %+v; want ErrResponsibilityEnded and no run", got.work, got.err, saved)
+	}
+	convs, err := other.Conversations(ctx)
+	if err != nil || len(convs) != wantRuns {
+		t.Errorf("conversations = %+v, %v; want %d", convs, err, wantRuns)
+	}
+	if accepted, requests := len(seen.of(runtime.EventAccepted)), len(gateway.requests()); accepted != wantRuns || requests != wantRuns {
+		t.Errorf("accepted events = %d, provider requests = %d; want %d of each", accepted, requests, wantRuns)
+	}
+}
+
 func TestResponsibilityIsUsedOnlyFromItsWorkspace(t *testing.T) {
 	rt, _, dataDir := host(t, runtime.Seams{})
 	a := createAssistant(t, rt, "ada")
