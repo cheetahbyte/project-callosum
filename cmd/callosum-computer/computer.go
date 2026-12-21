@@ -48,24 +48,20 @@ func computerPair(c command, args []string) error {
 func computerServe(c command, args []string) error {
 	fs := flags("computer serve")
 	state := fs.String("state", "", "")
-	workspaces, editable := map[string]string{}, map[string]string{}
-	add := func(dst map[string]string) func(string) error {
-		return func(value string) error {
-			name, path, ok := strings.Cut(value, "=")
-			if !ok || strings.TrimSpace(name) == "" || path == "" || workspaces[name] != "" || editable[name] != "" {
-				return errUsage
-			}
-			dst[name] = path
-			return nil
+	workspaces := map[string]string{}
+	fs.Func("workspace", "Expose a named workspace for all supported operations", func(value string) error {
+		name, path, ok := strings.Cut(value, "=")
+		if !ok || strings.TrimSpace(name) == "" || path == "" || workspaces[name] != "" {
+			return errUsage
 		}
-	}
-	fs.Func("workspace", "", add(workspaces))
-	fs.Func("edit-workspace", "", add(editable))
+		workspaces[name] = path
+		return nil
+	})
 	if err := parse(fs, args, 0, "--state is", state); err != nil {
 		return err
 	}
-	if len(workspaces)+len(editable) == 0 {
-		return fmt.Errorf("%w: --workspace or --edit-workspace NAME=PATH required", errUsage)
+	if len(workspaces) == 0 {
+		return fmt.Errorf("%w: --workspace NAME=PATH required", errUsage)
 	}
 	dir, err := privateState(*state, false)
 	if err != nil {
@@ -79,11 +75,8 @@ func computerServe(c command, args []string) error {
 	if err := resolveWorkspaces(dir, workspaces); err != nil {
 		return err
 	}
-	if err := resolveWorkspaces(dir, editable); err != nil {
-		return err
-	}
 	return computer.RunAgent(c.ctx, computer.AgentConfig{
-		StateDir: dir, Workspaces: workspaces, EditWorkspaces: editable,
+		StateDir: dir, Workspaces: workspaces,
 		Log: slog.New(slog.NewTextHandler(c.diag, nil)),
 	})
 }

@@ -87,16 +87,11 @@ func (h *computerHost) awaitConnected(t *testing.T, id string, want bool) {
 
 // startAgent runs the real Computer process logic over dir, exposed as the
 // workspace "docs", until the test ends.
-func (h *computerHost) startAgent(t *testing.T, id, stateDir, dir string, editable bool) {
+func (h *computerHost) startAgent(t *testing.T, id, stateDir, dir string) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
-	cfg := computer.AgentConfig{StateDir: stateDir, MinBackoff: 10 * time.Millisecond}
-	if editable {
-		cfg.EditWorkspaces = map[string]string{remoteWorkspace: dir}
-	} else {
-		cfg.Workspaces = map[string]string{remoteWorkspace: dir}
-	}
+	cfg := computer.AgentConfig{StateDir: stateDir, MinBackoff: 10 * time.Millisecond, Workspaces: map[string]string{remoteWorkspace: dir}}
 	go func() {
 		defer close(done)
 		_ = computer.RunAgent(ctx, cfg)
@@ -231,7 +226,7 @@ func TestRunReadsAPairedComputerWorkspaceAndTracesToTheRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	id, state := h.pair(t, "synthetic-box")
-	h.startAgent(t, id, state, dir, false)
+	h.startAgent(t, id, state, dir)
 	gateway := newScripted(t, func(n int, _ wire.Request) string {
 		if n == 0 {
 			return calls(callBlock("l1", "computer_list", `{"path":"."}`), callBlock("r1", "computer_read", `{"path":"notes.txt"}`))
@@ -459,6 +454,9 @@ func TestUnavailableComputerNeverFallsBackToAnotherOrTheLocalWorkspace(t *testin
 }
 
 func TestRunEditsAPairedComputerFileUsingItsReadRevision(t *testing.T) {
+	if !localtools.SupportsEdit() {
+		t.Skip("workspace edits are not supported on this platform")
+	}
 	h := newComputerHost(t)
 	dir := t.TempDir()
 	file := filepath.Join(dir, "notes.txt")
@@ -466,7 +464,7 @@ func TestRunEditsAPairedComputerFileUsingItsReadRevision(t *testing.T) {
 		t.Fatal(err)
 	}
 	id, state := h.pair(t, "editor")
-	h.startAgent(t, id, state, dir, true)
+	h.startAgent(t, id, state, dir)
 	writer, err := localtools.OpenWritable(dir)
 	if err != nil {
 		t.Fatalf("idle computer holds the workspace writer slot: %v", err)
@@ -533,7 +531,7 @@ func computerEditArgs(path, old, newText, revision string) string {
 	return string(b)
 }
 
-func TestComputerEditIsDeniedOnAReadOnlyComputer(t *testing.T) {
+func TestComputerEditIsDeniedWhenOlderPeerDoesNotAdvertiseIt(t *testing.T) {
 	h := newComputerHost(t)
 	p := h.newPeer(t, "reader", false)
 	p.connect()

@@ -2,7 +2,7 @@
 
 **Status:** Partially implemented · **Milestone:** M5.1 · Issue [#14](https://github.com/cheetahbyte/project-callosum/issues/14)
 
-A user explicitly pairs a remote Computer with a Runtime. The Computer dials out, advertises the Capabilities it actually provides. An agent run that selects it can list and read its exposed Workspaces and edit existing text files where the Computer advertises `fs.edit`. See the [README](../../README.md#computers-and-capabilities), [trusted agents](../adr/0011-trusted-agents.md) and [execution ownership](../adr/0003-execution-ownership.md).
+A user explicitly pairs a remote Computer with a Runtime. The Computer dials out and advertises the Capabilities it actually provides. An agent run that selects it can list and read its exposed Workspaces and edit existing text files where the Computer advertises `fs.edit`. See the [README](../../README.md#computers-and-capabilities), [trusted agents](../adr/0011-trusted-agents.md) and [execution ownership](../adr/0003-execution-ownership.md).
 
 ## Authority
 
@@ -22,7 +22,7 @@ The Runtime keeps no per-Computer, per-Workspace or per-Capability policy: no Gr
 
 ## Capabilities
 
-`fs.list` and `fs.read` on each exposed Workspace, and `fs.edit` on each Workspace configured with `--edit-workspace` on macOS and Linux. These reuse [local tools](0004-local-tools.md): paged reads, containment during access and no host paths in operation errors. An edit replaces one unique occurrence in an existing UTF-8 text file, takes the ordinary Workspace writer slot for the edit, and refuses a busy Workspace or stale revision. Files and resulting content are limited to 1 MiB; the complete protocol frame, including escaped JSON arguments, must also fit in 1 MiB. There is no file creation, shell, process or network Capability. The Runtime dispatches an operation only to a connected Computer that currently advertises that Capability on that Workspace; anything else is `denied` and nothing is sent. The Computer independently refuses an unexposed Workspace, a path escape and any other Capability.
+`--workspace NAME=PATH` explicitly exposes a directory with every operation supported by the Computer: `fs.list` and `fs.read`, plus `fs.edit` on macOS and Linux. Previously, `--workspace` only exposed list and read. There is no separate edit grant or prompt; the Computer process’s OS access still governs what it can write. These reuse [local tools](0004-local-tools.md): paged reads, containment during access and no host paths in operation errors. An edit replaces one unique occurrence in an existing UTF-8 text file, takes the ordinary Workspace writer slot for the edit, and refuses a busy Workspace or stale revision. Files and resulting content are limited to 1 MiB; the complete protocol frame, including escaped JSON arguments, must also fit in 1 MiB. There is no file creation, shell, process or network Capability. The Runtime dispatches an operation only to a connected Computer that currently advertises that Capability on that Workspace. Otherwise it is `denied` and nothing is sent, including edits to older Computers that do not advertise `fs.edit`. The Computer independently refuses an unexposed Workspace, a path escape and any other Capability.
 
 ## Execution
 
@@ -44,11 +44,8 @@ callosum-computer runtime serve --state "$HOME/.callosum-hub" --listen 127.0.0.1
 callosum-computer runtime pair --state "$HOME/.callosum-hub" --name sample-box |
   callosum-computer computer pair --state "$HOME/.callosum-box"
 
-# Computer side: advertise the named read-only Workspace and dial out.
+# Computer side: expose the named Workspace with all supported operations and dial out.
 callosum-computer computer serve --state "$HOME/.callosum-box" --workspace "docs=$HOME/sample-docs"
-
-# To expose editing instead, use --edit-workspace "docs=$HOME/sample-docs"
-# in place of --workspace when starting the Computer.
 
 # Hub machine: find the paired ID and confirm that docs is advertised.
 callosum-computer runtime computers --state "$HOME/.callosum-hub"
@@ -70,7 +67,7 @@ Proof is `internal/computer` (hub and agent against hand-written peers on loopba
 
 - [x] A run lists and reads a paired Computer's Workspace and the operations trace to the run.
 - [x] `TestPairedComputerWorkflowAcrossProcesses` in `cmd/callosum-computer` pairs and advertises a real loopback Computer, uses a scripted model to list and read the selected Workspace from a separate run process, and matches the result IDs to the durable operations and the operator trace. The fixture uses no external account or model.
-- [x] A selected run reads a revision, edits an opted-in Workspace, and records the confirmed effect under the run operation. The receiving Computer refuses stale revisions, path escapes and a busy writer slot.
+- [x] A selected run reads a revision, edits an exposed Workspace, and records the confirmed effect under the run operation. The receiving Computer refuses stale revisions, path escapes and a busy writer slot.
 - [x] A disconnect mid-operation is `interrupted` with unknown effect; the Computer sees one operation, even after it reconnects. A missing edit confirmation never counts as success.
 - [x] An unavailable Computer never falls back to another Computer or a local file.
 - [x] An unadvertised Workspace or Capability is `denied` without reaching the Computer; the Computer refuses escapes and unexposed Workspaces itself.

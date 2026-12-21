@@ -56,13 +56,12 @@ const (
 
 // AgentConfig configures RunAgent.
 type AgentConfig struct {
-	StateDir       string            // holds identity and runtime.json
-	Workspaces     map[string]string // read-only Workspace name -> local directory
-	EditWorkspaces map[string]string // editable Workspace name -> local directory
-	Log            *slog.Logger      // nil = discard
-	PingInterval   time.Duration     // default 15s
-	MinBackoff     time.Duration     // default 500ms
-	MaxBackoff     time.Duration     // default 30s
+	StateDir     string            // holds identity and runtime.json
+	Workspaces   map[string]string // exposed Workspace name -> local directory
+	Log          *slog.Logger      // nil = discard
+	PingInterval time.Duration     // default 15s
+	MinBackoff   time.Duration     // default 500ms
+	MaxBackoff   time.Duration     // default 30s
 
 	// beforeCall, if set, runs in an operation's goroutine just before the
 	// Workspace call. Tests use it to hold an operation in flight.
@@ -184,7 +183,7 @@ func agentOpen(cfg AgentConfig) (*agent, error) {
 	if err != nil {
 		return nil, err
 	}
-	ws, caps, err := agentOpenWorkspaces(cfg.Workspaces, cfg.EditWorkspaces)
+	ws, caps, err := agentOpenWorkspaces(cfg.Workspaces)
 	if err != nil {
 		return nil, err
 	}
@@ -200,15 +199,9 @@ func agentOpen(cfg AgentConfig) (*agent, error) {
 
 // agentOpenWorkspaces validates and opens each exposed Workspace and returns
 // the Capabilities they provide, in a deterministic order.
-func agentOpenWorkspaces(readOnly, editable map[string]string) (map[string]*localtools.Workspace, []Capability, error) {
-	names := make([]string, 0, len(readOnly)+len(editable))
-	for name := range readOnly {
-		names = append(names, name)
-	}
-	for name := range editable {
-		if _, ok := readOnly[name]; ok {
-			return nil, nil, fmt.Errorf("computer: workspace %q is exposed twice", name)
-		}
+func agentOpenWorkspaces(spec map[string]string) (map[string]*localtools.Workspace, []Capability, error) {
+	names := make([]string, 0, len(spec))
+	for name := range spec {
 		names = append(names, name)
 	}
 	slices.Sort(names)
@@ -219,16 +212,13 @@ func agentOpenWorkspaces(readOnly, editable map[string]string) (map[string]*loca
 		}
 		return nil, nil, err
 	}
-	caps := make([]Capability, 0, 2*len(names))
+	caps := make([]Capability, 0, 3*len(names))
+	canEdit := localtools.SupportsEdit()
 	for _, name := range names {
 		if name == "" || strings.ContainsFunc(name, unicode.IsSpace) {
 			return fail(fmt.Errorf("computer: invalid workspace name %q: it must be non-empty without spaces", name))
 		}
-		dir, canEdit := editable[name]
-		if !canEdit {
-			dir = readOnly[name]
-		}
-		w, err := agentOpenWorkspace(dir, canEdit)
+		w, err := agentOpenWorkspace(spec[name], canEdit)
 		if err != nil {
 			return fail(fmt.Errorf("computer: workspace %q: %w", name, err))
 		}

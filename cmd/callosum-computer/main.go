@@ -22,14 +22,15 @@ const usage = `Usage:
   callosum-computer runtime computers --state DIR
   callosum-computer runtime revoke --state DIR --computer ID
   callosum-computer computer pair --state DIR              (token on stdin)
-  callosum-computer computer serve --state DIR {--workspace NAME=PATH | --edit-workspace NAME=PATH} ...
+  callosum-computer computer serve --state DIR --workspace NAME=PATH [--workspace NAME=PATH ...]
   callosum-computer runtime run --state DIR --computer ID --computer-workspace NAME
                                [--cwd DIR] [--data DIR] [--timeout 5m] [--retain] PROMPT
 
 Use distinct, owner-only state directories. Only 'runtime serve --listen'
-opens a TCP listener. The Computer dials out and only provides read-only
-operations on its exposed Workspaces. The foreground run uses normal local
-agent tools as your OS user, in addition to the selected Computer tools.`
+opens a TCP listener. The Computer dials out. Each --workspace exposes all
+supported operations: list, read, and on macOS and Linux, revision-checked
+text edits under the Computer process's OS access. The foreground run uses
+normal local agent tools as your OS user, plus the selected Computer tools.`
 
 func main() { os.Exit(entry()) }
 

@@ -13,12 +13,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/cheetahbyte/project-callosum/internal/computer"
+	"github.com/cheetahbyte/project-callosum/internal/localtools"
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 	"github.com/cheetahbyte/soma/pkg/wire"
 )
@@ -148,7 +150,17 @@ func awaitComputer(t *testing.T, host, id string) {
 		if code != 0 || json.Unmarshal([]byte(out), &inventory) != nil {
 			t.Fatalf("inventory: %q %s", out, diag)
 		}
-		if len(inventory) == 1 && inventory[0].ID == id && inventory[0].Connected && len(inventory[0].Capabilities) == 2 {
+		if len(inventory) == 1 && inventory[0].ID == id && inventory[0].Connected {
+			want := []computer.Capability{
+				{Name: computer.CapList, Workspace: "docs", ReadOnly: true},
+				{Name: computer.CapRead, Workspace: "docs", ReadOnly: true},
+			}
+			if localtools.SupportsEdit() {
+				want = append(want, computer.Capability{Name: computer.CapEdit, Workspace: "docs"})
+			}
+			if got := inventory[0].Capabilities; !slices.Equal(got, want) {
+				t.Fatalf("advertised capabilities = %+v, want %+v", got, want)
+			}
 			return
 		}
 	}

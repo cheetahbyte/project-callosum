@@ -175,12 +175,16 @@ func OpenWritable(path string) (*Workspace, error) {
 	return w, nil
 }
 
+// SupportsEdit reports whether the platform can enforce the Workspace writer slot.
+// The OS still decides whether any given edit can write to its target.
+func SupportsEdit() bool { return writerSupported }
+
 // OpenEditable opens a pinned root for read and revision-checked edit. It
 // takes the same writer slot as OpenWritable, but only for the duration of
 // each edit, so serving reads does not exclude other Callosum writers. It
 // never offers file creation or shell.
 func OpenEditable(path string) (*Workspace, error) {
-	if !writerSupported {
+	if !SupportsEdit() {
 		return nil, errors.New("workspace writes are not supported on this platform")
 	}
 	w, err := Open(path)

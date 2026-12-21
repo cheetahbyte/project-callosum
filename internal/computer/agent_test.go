@@ -436,7 +436,7 @@ func TestRunAgentRejectsInvalidWorkspaces(t *testing.T) {
 	}
 }
 
-func TestHelloAdvertisesReadOnlyCapabilitiesPerWorkspace(t *testing.T) {
+func TestHelloAdvertisesSupportedCapabilitiesPerWorkspace(t *testing.T) {
 	r := fakeRuntimeStart(t)
 	dir := agentTestPair(t, r)
 	agentTestRun(t, AgentConfig{StateDir: dir, Workspaces: map[string]string{"web": t.TempDir(), "api": t.TempDir()}})
@@ -445,11 +445,12 @@ func TestHelloAdvertisesReadOnlyCapabilitiesPerWorkspace(t *testing.T) {
 	if hello.Protocol != ProtocolVersion {
 		t.Errorf("protocol = %d, want %d", hello.Protocol, ProtocolVersion)
 	}
-	want := []Capability{
-		{Name: CapList, Workspace: "api", ReadOnly: true},
-		{Name: CapRead, Workspace: "api", ReadOnly: true},
-		{Name: CapList, Workspace: "web", ReadOnly: true},
-		{Name: CapRead, Workspace: "web", ReadOnly: true},
+	var want []Capability
+	for _, name := range []string{"api", "web"} {
+		want = append(want, Capability{Name: CapList, Workspace: name, ReadOnly: true}, Capability{Name: CapRead, Workspace: name, ReadOnly: true})
+		if localtools.SupportsEdit() {
+			want = append(want, Capability{Name: CapEdit, Workspace: name})
+		}
 	}
 	if !slices.Equal(hello.Capabilities, want) {
 		t.Errorf("capabilities = %+v, want %+v", hello.Capabilities, want)
@@ -531,6 +532,9 @@ func TestUnexposedWorkspaceFails(t *testing.T) {
 }
 
 func TestAgentEditChecksContainmentRevisionAndWriterSlot(t *testing.T) {
+	if !localtools.SupportsEdit() {
+		t.Skip("workspace edits are not supported on this platform")
+	}
 	r := fakeRuntimeStart(t)
 	state := agentTestPair(t, r)
 	ws, outside := agentTestWorkspace(t), agentTestWorkspace(t)
@@ -540,7 +544,7 @@ func TestAgentEditChecksContainmentRevisionAndWriterSlot(t *testing.T) {
 	if err := os.Symlink("notes.txt", filepath.Join(ws, "alias.txt")); err != nil {
 		t.Fatal(err)
 	}
-	agentTestRun(t, AgentConfig{StateDir: state, EditWorkspaces: map[string]string{"proj": ws}})
+	agentTestRun(t, AgentConfig{StateDir: state, Workspaces: map[string]string{"proj": ws}})
 	c, hello := r.welcome(t)
 	if !slices.Contains(hello.Capabilities, Capability{Name: CapEdit, Workspace: "proj"}) {
 		t.Fatalf("edit capability not advertised: %+v", hello.Capabilities)
@@ -600,6 +604,9 @@ func TestAgentEditChecksContainmentRevisionAndWriterSlot(t *testing.T) {
 }
 
 func TestAgentEditRefusesNonTextAndOversizeChanges(t *testing.T) {
+	if !localtools.SupportsEdit() {
+		t.Skip("workspace edits are not supported on this platform")
+	}
 	r := fakeRuntimeStart(t)
 	state, ws := agentTestPair(t, r), t.TempDir()
 	fixtures := []struct{ file, content, newText, errorText string }{
@@ -611,7 +618,7 @@ func TestAgentEditRefusesNonTextAndOversizeChanges(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	agentTestRun(t, AgentConfig{StateDir: state, EditWorkspaces: map[string]string{"proj": ws}})
+	agentTestRun(t, AgentConfig{StateDir: state, Workspaces: map[string]string{"proj": ws}})
 	c, _ := r.welcome(t)
 	for _, tc := range fixtures {
 		t.Run(tc.file, func(t *testing.T) {
@@ -634,13 +641,12 @@ func TestAgentEditRefusesNonTextAndOversizeChanges(t *testing.T) {
 	}
 }
 
-func TestNonReadCapabilitiesFailAndChangeNothing(t *testing.T) {
+func TestUnsupportedCapabilitiesFailAndChangeNothing(t *testing.T) {
 	ws := agentTestWorkspace(t)
 	_, c := agentTestServe(t, ws, nil)
 	args := map[string]string{
 		"shell":    `{"command":"touch pwned.txt"}`,
 		"fs.write": `{"path":"pwned.txt","content":"x"}`,
-		CapEdit:    `{"path":"notes.txt","old":"hello","new":"changed","revision":"r"}`,
 		"write":    `{"path":"pwned.txt","content":"x"}`,
 		"edit":     `{"path":"notes.txt","old":"hello","new":"pwned","revision":"r"}`,
 		"list":     `{"path":"."}`,
@@ -702,15 +708,18 @@ func TestProtocolMismatchIsTerminal(t *testing.T) {
 }
 
 func TestReconnectsAfterDroppedConnection(t *testing.T) {
-	r, c := agentTestServe(t, agentTestWorkspace(t), nil)
+	r := fakeRuntimeStart(t)
+	state := agentTestPair(t, r)
+	agentTestRun(t, AgentConfig{StateDir: state, Workspaces: map[string]string{"proj": agentTestWorkspace(t)}})
+	c, initial := r.welcome(t)
 	if out := c.do(t, "op_1", CapList, "proj", `{"path":"."}`); out.Status != StatusOK {
 		t.Fatalf("before drop: %+v", out)
 	}
 	_ = c.Close()
 
 	c2, hello := r.welcome(t)
-	if len(hello.Capabilities) != 2 {
-		t.Errorf("reconnect hello capabilities = %+v", hello.Capabilities)
+	if !slices.Equal(hello.Capabilities, initial.Capabilities) {
+		t.Errorf("reconnect hello capabilities = %+v, want %+v", hello.Capabilities, initial.Capabilities)
 	}
 	if out := c2.do(t, "op_2", CapRead, "proj", `{"path":"notes.txt"}`); out.Status != StatusOK {
 		t.Fatalf("after reconnect: %+v", out)
