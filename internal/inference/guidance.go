@@ -59,6 +59,8 @@ type Tools struct {
 	Guidance string
 	// MCP is the optional attached server for this agent run only.
 	MCP MCPServer
+	// Remote adds computer_list and computer_read as Durable.Remote does.
+	Remote RemoteComputer
 	// Skills are sent as Durable.Skills; they need Call.
 	Skills []Skill
 }
@@ -83,6 +85,9 @@ func RunEphemeral(ctx context.Context, cfg Config, prompt string, obs Observer, 
 		if t.MCP != nil {
 			return Result{}, errMCPWithoutTools
 		}
+		if t.Remote != nil {
+			return Result{}, errRemoteWithoutTools
+		}
 		return runText(ctx, cfg, in, obs)
 	}
 	in.system = systemPrompt(t.Guidance, t.Skills)
@@ -90,6 +95,10 @@ func RunEphemeral(ctx context.Context, cfg Config, prompt string, obs Observer, 
 	if t.MCP != nil {
 		in.mcp = t.MCP
 		tools = withMCP(tools)
+	}
+	if t.Remote != nil {
+		in.remote = t.Remote
+		tools = withRemote(tools)
 	}
 	return runTools(ctx, cfg, in, obs, t.Call, tools)
 }

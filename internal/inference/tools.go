@@ -103,7 +103,9 @@ var toolFields = map[string][]field{
 		{name: "allow_delegation", boolean: true, desc: "Whether that agent may delegate one more level itself; defaults to false."}},
 	"delegation_result": {
 		{name: "child_run_id", required: true, nonEmpty: true, desc: "The child run ID that delegate returned."}},
-	mcp.ToolList: {},
+	"computer_list": {pathField, {name: "offset", number: true, desc: "Zero-based index of the first entry to return."}},
+	"computer_read": {pathField, {name: "offset", number: true, desc: "Zero-based byte offset to start reading from."}},
+	mcp.ToolList:    {},
 	mcp.ToolCall: {
 		{name: "tool", required: true, nonEmpty: true, desc: "The name of a tool of the server."},
 		{name: "arguments", object: true, max: maxMCPArguments, desc: "The tool arguments following its input schema; defaults to {}."}},
@@ -801,6 +803,12 @@ func (r *run) perform(ctx context.Context, s runInput, reqID string, c toolCall,
 	case isDelegation(c.name):
 		dispatched = true
 		text, isErr, outcome = delegationCall(ctx, s.del, DelegateCall{OperationID: info.OperationID, RequestID: reqID, CallID: c.id}, c)
+	case isRemote(c.name):
+		dispatched = true
+		stopProgress := r.reportRunning(info, begin)
+		res, err := s.remote.Handle(ctx, RemoteCall{OperationID: info.OperationID, Name: c.name, Args: c.args})
+		stopProgress()
+		text, isErr, outcome = remoteResult(ctx, res, err, &info)
 	case isMCP(c.name):
 		dispatched = true
 		stopProgress := r.reportRunning(info, begin)
@@ -833,8 +841,11 @@ func (r *run) perform(ctx context.Context, s runInput, reqID string, c toolCall,
 			ShellStatus: info.ShellStatus, ExitCode: info.ExitCode, ChangedPath: info.ChangedPath,
 			Result: text, IsError: isErr,
 		}
-		if dispatched && isMCP(c.name) {
+		switch {
+		case dispatched && isMCP(c.name):
 			end.Effect = mcpEffect(info.MCPStatus)
+		case dispatched && isRemote(c.name):
+			end.Effect = remoteEffect(info.RemoteStatus)
 		}
 		if c.parent != "" {
 			// The model is sent what the script prints, never this result.

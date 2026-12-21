@@ -1,6 +1,7 @@
 package computer
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
@@ -63,6 +64,9 @@ type Request struct {
 	Capability string
 	Workspace  string
 	Args       json.RawMessage
+	// OperationID names the operation so a caller can trace its outcome;
+	// empty generates one. It must be unique among operations.
+	OperationID string
 	// Wait bounds how long to wait for a disconnected Computer to connect;
 	// zero does not wait.
 	Wait time.Duration
@@ -607,7 +611,7 @@ func (s *hubSession) removeOp(id string) {
 // may be nil.
 func (h *Hub) Do(ctx context.Context, req Request, progress func(string)) Outcome {
 	out := Outcome{
-		OperationID: NewID("op_"),
+		OperationID: cmp.Or(req.OperationID, NewID("op_")),
 		Computer:    req.Computer,
 		Capability:  req.Capability,
 		Workspace:   req.Workspace,

@@ -175,6 +175,9 @@ type Durable struct {
 	Guidance string
 	// MCP is the optional attached server for this agent run only.
 	MCP MCPServer
+	// Remote, when set, adds computer_list and computer_read on the Computer
+	// and Workspace the request selected; it requires Call.
+	Remote RemoteComputer
 	// Skills, when set, are the skills the user selected for this run.
 	// Every request sends them in its system prompt after any guidance,
 	// labeled as untrusted instructions, and they count toward the context
@@ -520,7 +523,7 @@ func RunDurable(ctx context.Context, cfg Config, prompt string, obs Observer, d 
 	// Under pressure, older results are masked before the context is
 	// checked; the first request records the masks.
 	size = win.relieve(msgs, size+len(system))
-	in := runInput{runID: d.RunID, msgs: msgs, system: system, size: size, limit: limit, rec: d.Recorder, inbox: d.Inbox, win: win, mcp: d.MCP}
+	in := runInput{runID: d.RunID, msgs: msgs, system: system, size: size, limit: limit, rec: d.Recorder, inbox: d.Inbox, win: win, mcp: d.MCP, remote: d.Remote}
 	if del := d.Delegation; del != nil && del.CanDelegate {
 		if d.Call == nil {
 			return Result{}, &InputError{Field: "tools", Message: "delegation requires an agent run with workspace tools"}
@@ -533,8 +536,10 @@ func RunDurable(ctx context.Context, cfg Config, prompt string, obs Observer, d 
 		}
 		in.del = del
 	}
-	if d.Call == nil && d.MCP != nil {
-		return Result{}, errMCPWithoutTools
+	if d.Call == nil {
+		if err := attachmentsWithoutTools(d.MCP, d.Remote); err != nil {
+			return Result{}, err
+		}
 	}
 	if d.Call == nil && !win.active() {
 		return runText(ctx, cfg, in, obs)
@@ -542,6 +547,9 @@ func RunDurable(ctx context.Context, cfg Config, prompt string, obs Observer, d 
 	tools := agentTools
 	if d.MCP != nil {
 		tools = withMCP(tools)
+	}
+	if d.Remote != nil {
+		tools = withRemote(tools)
 	}
 	if d.Call == nil {
 		// A text-only run under pressure offers only context_recall, which
@@ -567,6 +575,7 @@ type runInput struct {
 	inbox  Inbox       // nil for runs without steering or children
 	del    *Delegation // set only when the run can delegate
 	mcp    MCPServer
+	remote RemoteComputer
 	win    *window // set for durable runs: masks results under pressure
 }
 

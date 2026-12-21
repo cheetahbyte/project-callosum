@@ -293,6 +293,9 @@ type ToolInfo struct {
 	// MCPTool is set only for a server-listed tool with a plain name.
 	MCPStatus string
 	MCPTool   string
+	// RemoteStatus is the status a dispatched computer operation settled
+	// with: ok, failed, denied, disconnected, interrupted or cancelled.
+	RemoteStatus string
 }
 
 // State is the live progress of a started run.
