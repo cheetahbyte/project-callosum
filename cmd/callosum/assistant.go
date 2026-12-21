@@ -57,6 +57,10 @@ func assistantCommand(args []string, out, errOut io.Writer) int {
 	if sub == "inbox" && len(args) == 1 {
 		return assistantInbox(hostRuntime(), out, errOut)
 	}
+	return assistantAction(sub, args[1:], out, errOut)
+}
+
+func assistantAction(sub string, args []string, out, errOut io.Writer) int {
 	flags := flag.NewFlagSet("callosum assistant", flag.ContinueOnError)
 	flags.SetOutput(io.Discard) // Parse errors may echo a private argument.
 	responsibility := flags.String("responsibility", "", "")
@@ -70,7 +74,7 @@ func assistantCommand(args []string, out, errOut io.Writer) int {
 	startWithin := flags.Duration("start-within", 0, "")
 	model := flags.String("model", "", "")
 	effort := flags.String("effort", "", "")
-	err := flags.Parse(args[1:])
+	err := flags.Parse(args)
 	set := map[string]bool{}
 	flags.Visit(func(f *flag.Flag) { set[f.Name] = true })
 	pos := flags.Args()
