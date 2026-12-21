@@ -229,7 +229,7 @@ A directory on a computer is enough to start a workspace. Tooling, environment s
 
 Support direct connections and outbound connections from remote computers to the runtime. When a computer disconnects, a run can wait, notify, fail or continue independent work. Never silently substitute another computer or assume an interrupted action had no effect. Human observation and takeover are desirable, not required.
 
-Allow concurrent readers but only one Callosum-controlled writer per mutable workspace. Use separate Git worktrees for parallel edits and detect changes made outside Callosum.
+Allow concurrent readers but only one Callosum-controlled writer per mutable workspace. Use separate Git worktrees for parallel edits and detect changes made outside Callosum. On a [paired Computer](docs/specs/0018-computers.md), `--workspace NAME=PATH` exposes all supported operations in that directory: list, read, and on macOS and Linux, revision-checked text edits under the Computer process’s OS access.
 
 Capabilities can come from computers, the runtime or external services. Agents can discover them on demand; discovery connects nothing. Choosing which computers and services to connect is explicit user configuration. Browser automation, screenshots, accessibility trees and graphical application control are first-class computer capabilities where available.
 

@@ -85,7 +85,7 @@ func showTrace(c command, rt *runtime.Runtime, runID string) error {
 		return fmt.Errorf("could not read operation trace for run %s: %w", runID, err)
 	}
 	for _, entry := range rec.Entries {
-		if op := entry.Operation; op != nil && (op.Tool == "computer_read" || op.Tool == "computer_list") {
+		if op := entry.Operation; op != nil && (op.Tool == "computer_read" || op.Tool == "computer_list" || op.Tool == "computer_edit") {
 			_, _ = fmt.Fprintf(c.diag, "run=%s operation=%s tool=%s outcome=%s effect=%s\n", runID, op.ID, op.Tool, op.Outcome, op.Effect)
 		}
 	}

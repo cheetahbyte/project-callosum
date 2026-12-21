@@ -112,7 +112,7 @@ type OperationEnd struct {
 	ShellStatus string
 	ExitCode    *int
 	ChangedPath string
-	// Effect is set for a dispatched MCP operation; otherwise the recorder derives it.
+	// Effect is set for a dispatched MCP or Computer operation; otherwise the recorder derives it.
 	Effect string
 	// Result and IsError are exactly the tool result the model was sent,
 	// after capping; empty for a call cancelled before dispatch and for a
@@ -175,7 +175,7 @@ type Durable struct {
 	Guidance string
 	// MCP is the optional attached server for this agent run only.
 	MCP MCPServer
-	// Remote, when set, adds computer_list and computer_read on the Computer
+	// Remote, when set, adds the paired Computer tools on the Computer
 	// and Workspace the request selected; it requires Call.
 	Remote RemoteComputer
 	// Skills, when set, are the skills the user selected for this run.

@@ -49,7 +49,7 @@ func computerServe(c command, args []string) error {
 	fs := flags("computer serve")
 	state := fs.String("state", "", "")
 	workspaces := map[string]string{}
-	fs.Func("workspace", "", func(value string) error {
+	fs.Func("workspace", "Expose a named workspace for all supported operations", func(value string) error {
 		name, path, ok := strings.Cut(value, "=")
 		if !ok || strings.TrimSpace(name) == "" || path == "" || workspaces[name] != "" {
 			return errUsage
@@ -75,7 +75,10 @@ func computerServe(c command, args []string) error {
 	if err := resolveWorkspaces(dir, workspaces); err != nil {
 		return err
 	}
-	return computer.RunAgent(c.ctx, computer.AgentConfig{StateDir: dir, Workspaces: workspaces, Log: slog.New(slog.NewTextHandler(c.diag, nil))})
+	return computer.RunAgent(c.ctx, computer.AgentConfig{
+		StateDir: dir, Workspaces: workspaces,
+		Log: slog.New(slog.NewTextHandler(c.diag, nil)),
+	})
 }
 
 func resolveWorkspaces(state string, workspaces map[string]string) error {

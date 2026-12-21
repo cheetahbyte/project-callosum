@@ -2,7 +2,7 @@ package computer
 
 // This file is the Computer side: Pair consumes a pairing token once, and
 // RunAgent keeps an outbound connection to the paired Runtime, performing
-// only the read-only operations on the Workspaces its operator exposes.
+// only the advertised operations on the Workspaces its operator exposes.
 
 import (
 	"context"
@@ -205,19 +205,20 @@ func agentOpenWorkspaces(spec map[string]string) (map[string]*localtools.Workspa
 		names = append(names, name)
 	}
 	slices.Sort(names)
-	open := make(map[string]*localtools.Workspace, len(spec))
+	open := make(map[string]*localtools.Workspace, len(names))
 	fail := func(err error) (map[string]*localtools.Workspace, []Capability, error) {
 		for _, w := range open {
 			agentClose(w)
 		}
 		return nil, nil, err
 	}
-	caps := make([]Capability, 0, 2*len(names))
+	caps := make([]Capability, 0, 3*len(names))
+	canEdit := localtools.SupportsEdit()
 	for _, name := range names {
 		if name == "" || strings.ContainsFunc(name, unicode.IsSpace) {
 			return fail(fmt.Errorf("computer: invalid workspace name %q: it must be non-empty without spaces", name))
 		}
-		w, err := agentOpenWorkspace(spec[name])
+		w, err := agentOpenWorkspace(spec[name], canEdit)
 		if err != nil {
 			return fail(fmt.Errorf("computer: workspace %q: %w", name, err))
 		}
@@ -225,11 +226,14 @@ func agentOpenWorkspaces(spec map[string]string) (map[string]*localtools.Workspa
 		caps = append(caps,
 			Capability{Name: CapList, Workspace: name, ReadOnly: true},
 			Capability{Name: CapRead, Workspace: name, ReadOnly: true})
+		if canEdit {
+			caps = append(caps, Capability{Name: CapEdit, Workspace: name})
+		}
 	}
 	return open, caps, nil
 }
 
-func agentOpenWorkspace(dir string) (*localtools.Workspace, error) {
+func agentOpenWorkspace(dir string, editable bool) (*localtools.Workspace, error) {
 	if dir == "" {
 		return nil, errors.New("empty path")
 	}
@@ -239,6 +243,9 @@ func agentOpenWorkspace(dir string) (*localtools.Workspace, error) {
 	}
 	if !fi.IsDir() {
 		return nil, errors.New("not a directory")
+	}
+	if editable {
+		return localtools.OpenEditable(dir)
 	}
 	return localtools.Open(dir)
 }
@@ -440,20 +447,23 @@ func (s *agentSession) cancel(id string) {
 // send writes an outcome and logs it, without arguments or results.
 func (s *agentSession) send(op, out Frame) {
 	err := s.c.Write(out)
-	if errors.Is(err, ErrFrameTooLarge) {
+	if errors.Is(err, ErrFrameTooLarge) && op.Capability != CapEdit {
 		out = Frame{Type: TypeOutcome, ID: op.ID, Status: StatusFailed, Error: agentErrTooLarge}
 		err = s.c.Write(out)
 	}
 	log := s.a.log.With("op", op.ID, "capability", op.Capability, "workspace", op.Workspace, "status", out.Status)
 	if err != nil {
 		log.Warn("operation outcome not sent", "err", err)
+		if op.Capability == CapEdit {
+			agentClose(s.c) // no confirmation: let the hub settle the edit as interrupted
+		}
 		return
 	}
 	log.Info("operation settled")
 }
 
 // perform enforces this Computer's authority and runs one operation. Only the
-// two read-only Capabilities on exposed Workspaces reach the filesystem; the
+// advertised Capabilities on exposed Workspaces reach the filesystem; the
 // Runtime's request is not trusted.
 func (a *agent) perform(ctx context.Context, op Frame) Frame {
 	out := Frame{Type: TypeOutcome, ID: op.ID}
@@ -463,6 +473,12 @@ func (a *agent) perform(ctx context.Context, op Frame) Frame {
 		tool = "list"
 	case CapRead:
 		tool = "read"
+	case CapEdit:
+		if !slices.Contains(a.caps, Capability{Name: CapEdit, Workspace: op.Workspace}) {
+			out.Status, out.Error = StatusFailed, agentErrCapability
+			return out
+		}
+		tool = "edit"
 	default:
 		out.Status, out.Error = StatusFailed, agentErrCapability
 		return out
@@ -565,5 +581,5 @@ func agentWriteState(dir string, st agentState) error {
 }
 
 // agentClose closes c where no caller can act on the error: the connection or
-// read-only Workspace is being abandoned.
+// Workspace is being abandoned.
 func agentClose(c interface{ Close() error }) { _ = c.Close() }

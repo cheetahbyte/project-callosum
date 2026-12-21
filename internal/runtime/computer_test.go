@@ -3,6 +3,7 @@ package runtime_test
 import (
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"net"
 	"os"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/cheetahbyte/project-callosum/internal/computer"
 	"github.com/cheetahbyte/project-callosum/internal/inference"
+	"github.com/cheetahbyte/project-callosum/internal/localtools"
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
@@ -89,9 +91,10 @@ func (h *computerHost) startAgent(t *testing.T, id, stateDir, dir string) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
+	cfg := computer.AgentConfig{StateDir: stateDir, MinBackoff: 10 * time.Millisecond, Workspaces: map[string]string{remoteWorkspace: dir}}
 	go func() {
 		defer close(done)
-		_ = computer.RunAgent(ctx, computer.AgentConfig{StateDir: stateDir, Workspaces: map[string]string{remoteWorkspace: dir}, MinBackoff: 10 * time.Millisecond})
+		_ = computer.RunAgent(ctx, cfg)
 	}()
 	t.Cleanup(func() { cancel(); <-done })
 	h.awaitConnected(t, id, true)
@@ -100,15 +103,17 @@ func (h *computerHost) startAgent(t *testing.T, id, stateDir, dir string) {
 // peer is a scripted Computer: it registers like a real one but answers
 // operations as the test says. It records every operation frame it receives.
 type peer struct {
-	t     *testing.T
-	h     *computerHost
-	id    string
-	state string
-	drop  bool // close the connection on receiving an operation
-	ops   chan computer.Frame
-	n     atomic.Int32
-	mu    sync.Mutex
-	conn  *computer.Conn
+	t         *testing.T
+	h         *computerHost
+	id        string
+	state     string
+	drop      bool // close the connection on receiving an operation
+	brokenAck bool // send ok without an edit result
+	edit      bool // advertise fs.edit
+	ops       chan computer.Frame
+	n         atomic.Int32
+	mu        sync.Mutex
+	conn      *computer.Conn
 }
 
 func (h *computerHost) newPeer(t *testing.T, name string, drop bool) *peer {
@@ -133,6 +138,9 @@ func (p *peer) connect() {
 		{Name: computer.CapList, Workspace: remoteWorkspace, ReadOnly: true},
 		{Name: computer.CapRead, Workspace: remoteWorkspace, ReadOnly: true},
 	}}
+	if p.edit {
+		hello.Capabilities = append(hello.Capabilities, computer.Capability{Name: computer.CapEdit, Workspace: remoteWorkspace})
+	}
 	if err = conn.Write(hello); err != nil {
 		p.t.Fatal(err)
 	}
@@ -142,12 +150,12 @@ func (p *peer) connect() {
 	p.mu.Lock()
 	p.conn = conn
 	p.mu.Unlock()
-	go p.serve(conn)
+	go p.serve(conn, p.drop)
 	p.t.Cleanup(func() { _ = conn.Close() })
 	p.h.awaitConnected(p.t, p.id, true)
 }
 
-func (p *peer) serve(conn *computer.Conn) {
+func (p *peer) serve(conn *computer.Conn, drop bool) {
 	for {
 		f, err := conn.Read(computer.MaxFrameBytes)
 		if err != nil {
@@ -159,9 +167,12 @@ func (p *peer) serve(conn *computer.Conn) {
 		case computer.TypeOp:
 			p.n.Add(1)
 			p.ops <- f
-			if p.drop {
+			if drop {
 				_ = conn.Close()
 				return
+			}
+			if p.brokenAck {
+				_ = conn.Write(computer.Frame{Type: computer.TypeOutcome, ID: f.ID, Status: computer.StatusOK})
 			}
 		}
 	}
@@ -274,7 +285,7 @@ func TestComputerToolsAreOnlyOfferedWhenSelected(t *testing.T) {
 	if _, err := h.rt.Run(deadline(t), runtime.Request{Prompt: "hi", Model: gateway.model()}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if names := toolNames(gateway.requests()[0]); slices.Contains(names, "computer_read") || slices.Contains(names, "computer_list") {
+	if names := toolNames(gateway.requests()[0]); slices.Contains(names, "computer_read") || slices.Contains(names, "computer_list") || slices.Contains(names, "computer_edit") {
 		t.Errorf("tools offered without a computer: %v", names)
 	}
 }
@@ -346,6 +357,56 @@ func TestDisconnectMidOperationIsInterruptedAndNeverReplayed(t *testing.T) {
 	}
 }
 
+func TestUnconfirmedComputerEditIsUnknownAndNeverReplayed(t *testing.T) {
+	for _, tc := range []struct {
+		name, notice string
+		drop         bool
+	}{
+		{"disconnect", "interrupted", true},
+		{"malformed confirmation", "do not repeat it without checking", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newComputerHost(t)
+			p := h.newPeer(t, "editor", tc.drop)
+			p.edit, p.brokenAck = true, !tc.drop
+			p.connect()
+			gateway := newScripted(t, func(n int, _ wire.Request) string {
+				if n == 0 {
+					return calls(callBlock("e1", "computer_edit", computerEditArgs("notes.txt", "before", "after", "rev")))
+				}
+				return answer("could not confirm")
+			})
+			_, acc, err := remoteRun(t, h, p.id, gateway)
+			if err != nil {
+				t.Fatal(err)
+			}
+			op := p.awaitOp(t)
+			rec, err := h.rt.RunRecord(deadline(t), acc.RunID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, want := operations(rec), []string{"computer_edit:allowed:error:unknown"}; !slices.Equal(got, want) {
+				t.Errorf("operations = %v, want %v", got, want)
+			}
+			if op.Capability != computer.CapEdit || !hasOperation(rec, op.ID) {
+				t.Errorf("unexpected operation frame: %+v", op)
+			}
+			if got := toolResults(gateway.requests()[1]); !strings.Contains(got, tc.notice) {
+				t.Errorf("tool result = %q, want %q", got, tc.notice)
+			}
+			if tc.drop {
+				p.drop = false
+				p.connect()
+			}
+			select {
+			case f := <-p.ops:
+				t.Errorf("unexpected replay: %+v", f)
+			case <-time.After(150 * time.Millisecond):
+			}
+		})
+	}
+}
+
 func hasOperation(rec runtime.RunRecord, id string) bool {
 	for _, e := range rec.Entries {
 		if e.Operation != nil && e.Operation.ID == id {
@@ -389,6 +450,113 @@ func TestUnavailableComputerNeverFallsBackToAnotherOrTheLocalWorkspace(t *testin
 	time.Sleep(100 * time.Millisecond)
 	if n := other.n.Load(); n != 0 {
 		t.Errorf("another computer received %d operations", n)
+	}
+}
+
+func TestRunEditsAPairedComputerFileUsingItsReadRevision(t *testing.T) {
+	if !localtools.SupportsEdit() {
+		t.Skip("workspace edits are not supported on this platform")
+	}
+	h := newComputerHost(t)
+	dir := t.TempDir()
+	file := filepath.Join(dir, "notes.txt")
+	if err := os.WriteFile(file, []byte("before\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	id, state := h.pair(t, "editor")
+	h.startAgent(t, id, state, dir)
+	writer, err := localtools.OpenWritable(dir)
+	if err != nil {
+		t.Fatalf("idle computer holds the workspace writer slot: %v", err)
+	}
+	if closeErr := writer.Close(); closeErr != nil {
+		t.Fatal(closeErr)
+	}
+	var rev string
+	gateway := newScripted(t, func(n int, req wire.Request) string {
+		switch n {
+		case 0:
+			return calls(callBlock("r1", "computer_read", `{"path":"notes.txt"}`))
+		case 1:
+			var report struct{ Result struct{ Revision string } }
+			if decodeErr := json.Unmarshal([]byte(toolResults(req)), &report); decodeErr != nil || report.Result.Revision == "" {
+				t.Errorf("computer read did not return a revision: %s (%v)", toolResults(req), decodeErr)
+				return answer("read failed")
+			}
+			rev = report.Result.Revision
+			return calls(callBlock("e1", "computer_edit", computerEditArgs("notes.txt", "before", "after", rev)))
+		}
+		return answer("finished")
+	})
+
+	res, acc, err := remoteRun(t, h, id, gateway)
+	if err != nil || res.Outcome != inference.OutcomeCompleted {
+		t.Fatalf("run: %+v, %v", res, err)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = root.Close() })
+	if got, readErr := root.ReadFile("notes.txt"); readErr != nil || string(got) != "after\n" {
+		t.Fatalf("remote file = %q, %v", got, readErr)
+	}
+	rec, err := h.rt.RunRecord(deadline(t), acc.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := operations(rec), []string{"computer_read:allowed:ok:none", "computer_edit:allowed:ok:confirmed"}; !slices.Equal(got, want) {
+		t.Errorf("operations = %v, want %v", got, want)
+	}
+	for _, entry := range rec.Entries {
+		if entry.Change != nil {
+			t.Errorf("remote edit was recorded as a local workspace change: %+v", entry.Change)
+		}
+	}
+	var report struct {
+		OperationID string `json:"operation_id"`
+		Status      string
+		Result      struct{ Path, Revision string }
+	}
+	results := strings.Split(strings.TrimSpace(toolResults(gateway.requests()[2])), "\n")
+	if got := results[len(results)-1]; json.Unmarshal([]byte(got), &report) != nil ||
+		report.Status != "ok" || report.Result.Path != "notes.txt" || report.Result.Revision == "" ||
+		report.Result.Revision == rev || !hasOperation(rec, report.OperationID) {
+		t.Errorf("expected confirmed result with new revision and run operation: %s", got)
+	}
+}
+
+func computerEditArgs(path, old, newText, revision string) string {
+	b, _ := json.Marshal(map[string]string{"path": path, "old": old, "new": newText, "revision": revision})
+	return string(b)
+}
+
+func TestComputerEditIsDeniedWhenOlderPeerDoesNotAdvertiseIt(t *testing.T) {
+	h := newComputerHost(t)
+	p := h.newPeer(t, "reader", false)
+	p.connect()
+	gateway := newScripted(t, func(n int, _ wire.Request) string {
+		if n == 0 {
+			return calls(callBlock("e1", "computer_edit", `{"path":"notes.txt","old":"before","new":"after","revision":"old"}`))
+		}
+		return answer("denied")
+	})
+	_, acc, err := remoteRun(t, h, p.id, gateway)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := toolResults(gateway.requests()[1]); !strings.Contains(got, `"status":"denied"`) {
+		t.Fatalf("tool result = %q, want denied", got)
+	}
+	rec, err := h.rt.RunRecord(deadline(t), acc.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := operations(rec), []string{"computer_edit:allowed:error:none"}; !slices.Equal(got, want) {
+		t.Errorf("operations = %v, want %v", got, want)
+	}
+	if n := p.n.Load(); n != 0 {
+		t.Errorf("computer received %d operations", n)
 	}
 }
 

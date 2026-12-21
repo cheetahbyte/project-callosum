@@ -131,8 +131,8 @@ type Workspace struct {
 
 	// Set only for writable Workspaces.
 	key  []byte        // signs revisions issued by this Workspace
-	lock *os.File      // root directory holding the writer flock
-	mu   chan struct{} // serializes mutations
+	lock *os.File      // lifetime writer slot; nil on an edit-only Workspace
+	mu   chan struct{} // serializes mutations sharing a lifetime writer slot
 
 	// Set only for native Workspaces.
 	dir    string             // absolute root path, for command cwd
@@ -164,22 +164,52 @@ func OpenWritable(path string) (*Workspace, error) {
 	if err != nil {
 		return nil, err
 	}
-	dir, err := w.root.Open(".")
-	if err == nil {
-		err = lockDir(dir)
-		if err != nil {
-			_ = dir.Close() // best effort: the lock error is the one to report
-		}
-	}
+	dir, err := w.takeWriter()
 	if err != nil {
 		_ = w.root.Close() // best effort: the open or lock error is the one to report
 		return nil, fmt.Errorf("open workspace: %w", err)
 	}
-	w.key = make([]byte, 32)
-	rand.Read(w.key)
+	w.enableEdits()
 	w.lock = dir
 	w.mu = make(chan struct{}, 1)
 	return w, nil
+}
+
+// SupportsEdit reports whether the platform can enforce the Workspace writer slot.
+// The OS still decides whether any given edit can write to its target.
+func SupportsEdit() bool { return writerSupported }
+
+// OpenEditable opens a pinned root for read and revision-checked edit. It
+// takes the same writer slot as OpenWritable, but only for the duration of
+// each edit, so serving reads does not exclude other Callosum writers. It
+// never offers file creation or shell.
+func OpenEditable(path string) (*Workspace, error) {
+	if !SupportsEdit() {
+		return nil, errors.New("workspace writes are not supported on this platform")
+	}
+	w, err := Open(path)
+	if err != nil {
+		return nil, err
+	}
+	w.enableEdits()
+	return w, nil
+}
+
+func (w *Workspace) enableEdits() {
+	w.key = make([]byte, 32)
+	rand.Read(w.key)
+}
+
+func (w *Workspace) takeWriter() (*os.File, error) {
+	dir, err := w.root.Open(".")
+	if err != nil {
+		return nil, accessError(err)
+	}
+	if err := lockDir(dir); err != nil {
+		closeReadOnly(dir)
+		return nil, err
+	}
+	return dir, nil
 }
 
 // Close releases the Workspace root and, if writable, its writer slot. Later
@@ -213,7 +243,7 @@ func (w *Workspace) Call(ctx context.Context, name string, args json.RawMessage)
 		run = w.find
 	case name == "grep":
 		run = w.grep
-	case name == "write" && w.key != nil:
+	case name == "write" && w.lock != nil:
 		run = w.write
 	case name == "edit" && w.key != nil:
 		run = w.edit
@@ -221,8 +251,10 @@ func (w *Workspace) Call(ctx context.Context, name string, args json.RawMessage)
 		run = w.shell
 	case w.stop != nil:
 		return "", errors.New("unknown tool: available tools are list, read, find, grep, write, edit and shell")
-	case w.key != nil:
+	case w.lock != nil:
 		return "", errors.New("unknown tool: available tools are list, read, find, grep, write and edit")
+	case w.key != nil:
+		return "", errors.New("unknown tool: available tools are list, read, find, grep and edit")
 	default:
 		return "", errors.New("unknown tool: available tools are list, read, find and grep")
 	}
@@ -585,6 +617,9 @@ func (w *Workspace) edit(ctx context.Context, raw json.RawMessage) (any, error) 
 	}
 	old, repl := []byte(*a.Old), []byte(*a.New)
 	return w.replace(ctx, *a.Path, *a.Revision, func(cur []byte) ([]byte, error) {
+		if !isText(cur) {
+			return nil, errText
+		}
 		i := bytes.Index(cur, old)
 		if i < 0 {
 			return nil, errors.New("old text was not found in the file; read it again")
@@ -620,12 +655,20 @@ func (w *Workspace) target(path string) (dir *os.Root, name, clean string, err e
 // locked runs fn while holding this Workspace's mutation slot, stopping if
 // ctx is cancelled while waiting.
 func (w *Workspace) locked(ctx context.Context, fn func() (any, error)) (any, error) {
-	select {
-	case w.mu <- struct{}{}:
-	case <-ctx.Done():
-		return nil, errCancelled
+	if w.lock == nil {
+		lock, err := w.takeWriter()
+		if err != nil {
+			return nil, err
+		}
+		defer closeReadOnly(lock)
+	} else {
+		select {
+		case w.mu <- struct{}{}:
+		case <-ctx.Done():
+			return nil, errCancelled
+		}
+		defer func() { <-w.mu }()
 	}
-	defer func() { <-w.mu }()
 	if ctx.Err() != nil {
 		return nil, errCancelled
 	}

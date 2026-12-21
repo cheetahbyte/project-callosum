@@ -132,15 +132,16 @@ type Change struct {
 	After   Digest
 }
 
-// Settlement settles a tool operation. Change is required exactly when
-// Effect is confirmed.
+// Settlement settles a tool operation. A confirmed local edit carries a
+// Change; a confirmed remote edit never populates local file history.
 type Settlement struct {
-	Outcome     string // ok, error, rejected or cancelled
-	Effect      string // none, confirmed, unknown or untracked
-	ShellStatus string // shell exit status category, or empty
-	ExitCode    *int
-	Change      *Change
-	Result      *Result // what the model was sent; stored only when the run retains context
+	Outcome             string // ok, error, rejected or cancelled
+	Effect              string // none, confirmed, unknown or untracked
+	ShellStatus         string // shell exit status category, or empty
+	ExitCode            *int
+	Change              *Change
+	ConfirmedRemoteEdit bool    // confirmed remotely, not a local workspace Change
+	Result              *Result // what the model was sent; stored only when the run retains context
 }
 
 // GrantRecord is a legacy grant, stored for a run recorded before ADR 0011
@@ -613,7 +614,9 @@ func (st Settlement) validate() error {
 		return invalid("unknown outcome or effect")
 	case !isLabel(st.ShellStatus):
 		return invalid("shell status")
-	case (st.Effect == "confirmed") != (st.Change != nil):
+	case st.ConfirmedRemoteEdit && (st.Effect != "confirmed" || st.Outcome != "ok" || st.Change != nil):
+		return invalid("a confirmed remote edit must succeed without a local change record")
+	case (st.Effect == "confirmed") != (st.Change != nil || st.ConfirmedRemoteEdit):
 		return invalid("a change is required exactly for a confirmed effect")
 	case st.Change == nil:
 		return nil

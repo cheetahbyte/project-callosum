@@ -8,6 +8,8 @@ import (
 	"syscall"
 )
 
+const writerSupported = true
+
 // lockDir takes a non-blocking exclusive flock on the open directory. The
 // lock belongs to this open file, so a second open of the same directory, in
 // any process, cannot take it until the first is closed or its process ends.

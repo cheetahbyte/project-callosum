@@ -564,7 +564,7 @@ func (s *hubSession) readLoop(idle time.Duration) {
 
 func (s *hubSession) advertises(capability, workspace string) bool {
 	return slices.ContainsFunc(s.caps, func(c Capability) bool {
-		return c.Name == capability && c.Workspace == workspace
+		return c.Name == capability && c.Workspace == workspace && (capability != CapEdit || !c.ReadOnly)
 	})
 }
 
@@ -634,13 +634,13 @@ func (h *Hub) Do(ctx context.Context, req Request, progress func(string)) Outcom
 }
 
 // dispatchable reports whether req names a paired Computer and one of the
-// protocol's read-only Capabilities. Which Workspaces and Capabilities a
+// protocol's Capabilities. Which Workspaces and Capabilities a
 // Computer provides is decided by its operator and learned from what it
 // advertises; the Runtime keeps no second policy (ADR 0011).
 func (h *Hub) dispatchable(req Request) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.computers[req.Computer] != nil && (req.Capability == CapList || req.Capability == CapRead)
+	return h.computers[req.Computer] != nil && (req.Capability == CapList || req.Capability == CapRead || req.Capability == CapEdit)
 }
 
 // awaitSession returns the Computer's session, waiting up to wait for one.
@@ -736,6 +736,9 @@ func (h *Hub) finish(out Outcome, f Frame) Outcome {
 		}
 		return h.settle(out, f.Status, msg)
 	default:
+		if out.Capability == CapEdit {
+			return h.settle(out, StatusInterrupted, "the computer did not confirm the edit; its effect is unknown and it was not replayed")
+		}
 		return h.settle(out, StatusFailed, hubErrBadStatus)
 	}
 }
