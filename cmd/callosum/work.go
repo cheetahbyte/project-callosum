@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"strconv"
@@ -54,6 +55,16 @@ func writeWork(ctx context.Context, rt *runtime.Runtime, run, path string, out, 
 
 func runLines(ctx context.Context, rt *runtime.Runtime, id string) ([]string, error) {
 	rec, err := rt.RunRecord(ctx, id)
+	if errors.Is(err, runtime.ErrRunNotFound) {
+		// Not a conversation run: perhaps a scheduled command run.
+		cmd, cmdErr := rt.CommandRun(ctx, id)
+		if cmdErr == nil {
+			return commandLines(cmd), nil
+		}
+		if !errors.Is(cmdErr, runtime.ErrRunNotFound) {
+			return nil, cmdErr
+		}
+	}
 	if err != nil {
 		return nil, err
 	}

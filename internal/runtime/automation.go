@@ -66,6 +66,13 @@ type CommandRequest struct {
 	Stdout, Stderr io.Writer
 }
 
+// CommandOutcomeName is the run outcome history records for o: completed
+// for exit zero, cancelled for stopped, incomplete for unknown, and failed
+// for every other disposition.
+func CommandOutcomeName(o CommandOutcome) string {
+	return history.AutomationOutcome(string(o.Disposition), o.ExitCode)
+}
+
 // CommandEventKind names what a CommandEvent reports.
 type CommandEventKind string
 

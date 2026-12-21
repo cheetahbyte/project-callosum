@@ -42,6 +42,7 @@ const usage = `Usage: callosum [--interactive] [LIMIT FLAGS] [--timeout 30m] [--
        callosum host cancel [--socket PATH] RUN_ID
        callosum host bridge < request.json
        callosum workspace create [--revision REV]
+       callosum automation run ... -- /path/to/executable [ARG...] (see callosum automation run --help)
 
 Work flags: [LIMIT FLAGS] [--retain-context] [--request-id ID]
             [--max-context-bytes N] [--timeout 30m]
@@ -344,6 +345,9 @@ func run(args []string, out, errOut io.Writer) int {
 	}
 	if len(args) > 0 && args[0] == "workspace" {
 		return workspaceCommand(args[1:], out, errOut)
+	}
+	if len(args) > 0 && args[0] == "automation" {
+		return automationCommand(args[1:], out, errOut)
 	}
 	c, help, ok := parse(args)
 	switch {

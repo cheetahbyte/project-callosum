@@ -56,6 +56,14 @@ func notice(errOut io.Writer, e runtime.Event) {
 		_, _ = fmt.Fprintln(&b, skillLine(*e.Skill))
 	case runtime.EventRecovered:
 		reportRecovery(&b, *e.Recovery)
+	case runtime.EventCommandRecovered:
+		r := e.CommandRecovery
+		what := "the command was not launched"
+		if r.Launch != "not_started" {
+			what = "the command may have run: its effects are unknown; verify them before scheduling it again with a new request ID"
+		}
+		_, _ = fmt.Fprintf(&b, "callosum: recovered earlier automation run %s (request ID %q) as %s, launch %s: %s; nothing was launched or retried\n",
+			r.RunID, r.RequestID, r.Disposition, r.Launch, what)
 	case runtime.EventRecoveryFailed:
 		_, _ = fmt.Fprintf(&b, "callosum: cannot recover earlier run %s: %s\n", e.RunID, e.Reason)
 	case runtime.EventAccepted:
