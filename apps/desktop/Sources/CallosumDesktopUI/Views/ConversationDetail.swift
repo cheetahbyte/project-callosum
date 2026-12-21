@@ -1,20 +1,22 @@
+import AppKit
 import CallosumKit
 import SwiftUI
 
-/// A conversation, or the composer of a new one, as a chat: the user's
-/// messages as bubbles on the right, answers unboxed, the composer at the
-/// bottom.
 struct ConversationDetail: View {
     @Bindable var model: AppModel
     /// The conversation shown, or nil for a new conversation.
     let id: String?
 
-    /// The follow-up of this conversation, or the start of a new one, in this
-    /// checkout, if any.
     private var session: FollowUpSession? {
         guard let session = model.followUp, session.checkout == model.selectedCheckout?.path else { return nil }
         if let id { return session.conversationID == id ? session : nil }
         return session.isStart ? session : nil
+    }
+
+    private var title: String {
+        guard let id else { return "New Conversation" }
+        let title = model.title(of: id)
+        return title == id ? "Conversation" : title
     }
 
     var body: some View {
@@ -23,99 +25,140 @@ struct ConversationDetail: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             Composer(model: model, own: session, conversationID: id)
         }
-        .navigationTitle(id.map { model.title(of: $0) } ?? "New Conversation")
+        .navigationTitle(title)
     }
 
     @ViewBuilder private var content: some View {
         if model.callosum == nil {
-            CallosumMissingView()
+            ContentUnavailableView {
+                Label("Callosum Not Found", systemImage: "exclamationmark.triangle")
+            } description: {
+                Text("Choose the location of Callosum in Settings to read or send messages.")
+            } actions: {
+                SettingsLink { Text("Open Settings") }
+            }
         } else if let id {
             switch model.turns {
             case .idle, .loading:
-                LoadingView(title: "Loading conversation\u{2026}")
+                LoadingView(title: "Loading conversation…")
             case .failed(let message):
-                FailureView(title: "Could Not Show Conversation", message: message) { model.selectDetail(.conversation(id)) }
+                transcript([], historyError: message).id(id)
             case .loaded(let turns):
-                transcript {
-                    if turns.isEmpty && session == nil && model.composerHostedRun == nil {
-                        Text("This conversation has no turns.").foregroundStyle(.secondary)
-                    }
-                    ForEach(Array(TranscriptRow.rows(turns, session: session).enumerated()), id: \.offset) { _, row in
-                        if let local = row.local {
-                            FollowUpPanel(model: model, session: local, saved: row.saved)
-                        } else if let turn = row.saved {
-                            TurnView(model: model, turn: turn)
-                        }
-                    }
-                    if let hosted = model.composerHostedRun, HostedRunPanel.shows(hosted, after: turns) {
-                        HostedRunPanel(model: model, run: hosted)
-                    }
-                }
-                .id(id)
+                transcript(turns).id(id)
             }
-        } else if let session {
-            transcript { FollowUpPanel(model: model, session: session) }
-        } else if let hosted = model.composerHostedRun {
-            transcript { HostedRunPanel(model: model, run: hosted) }
+        } else if session != nil || model.composerHostedRun != nil {
+            transcript([])
         } else {
             ContentUnavailableView {
                 Label("New Conversation", systemImage: "square.and.pencil")
             } description: {
-                Text("The first message starts a saved conversation in \(model.selectedCheckout?.path ?? "this checkout").")
+                Text("Send a message to get started.")
             }
         }
     }
 
-    private func transcript(@ViewBuilder _ rows: () -> some View) -> some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 28) {
-                rows()
+    private func transcript(_ turns: [Turn], historyError: String? = nil) -> some View {
+        let rows = TranscriptRow.rows(turns, session: session, hosted: model.composerHostedRun)
+        return ScrollView {
+            LazyVStack(alignment: .leading, spacing: 32) {
+                if let historyError, let id {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Couldn’t load the saved messages.").foregroundStyle(.secondary)
+                        Button("Try Again") { model.selectDetail(.conversation(id)) }
+                            .buttonStyle(.link)
+                        TranscriptDetails { Text(historyError) }
+                    }
+                } else if rows.isEmpty {
+                    Text("No messages yet.").foregroundStyle(.secondary)
+                }
+                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                    if let local = row.local {
+                        FollowUpPanel(model: model, session: local, saved: row.saved)
+                    } else if let hosted = row.hosted {
+                        HostedRunPanel(model: model, run: hosted, saved: row.saved)
+                    } else if let turn = row.saved {
+                        TurnView(model: model, turn: turn)
+                    }
+                }
             }
-            .padding(.horizontal, 24)
-            .padding(.vertical, 20)
-            .frame(maxWidth: 760, alignment: .leading)
-            .frame(maxWidth: .infinity)
+            .padding(.vertical, 24)
+            .modifier(ConversationColumn())
         }
         .defaultScrollAnchor(.bottom)
     }
 }
 
-/// A message the user sent: a subtle bubble on the right.
+private struct ConversationColumn: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .frame(maxWidth: 760, alignment: .leading)
+            .padding(.horizontal, 24)
+            .frame(maxWidth: .infinity)
+    }
+}
+
+/// The saved and live representations of a run share one transcript row.
+struct TranscriptRow {
+    let saved: Turn?
+    var local: FollowUpSession? = nil
+    var hosted: HostedRun? = nil
+
+    static func rows(_ turns: [Turn], session: FollowUpSession?, hosted: HostedRun? = nil) -> [Self] {
+        var rows = turns.map { Self(saved: $0) }
+        if let session {
+            if let id = session.runID, !id.isEmpty, let index = turns.firstIndex(where: { $0.runID == id }) {
+                rows[index].local = session
+            } else {
+                rows.append(Self(saved: nil, local: session))
+            }
+        }
+        if let hosted {
+            if let id = hosted.runID, !id.isEmpty, let index = turns.firstIndex(where: { $0.runID == id }) {
+                if rows[index].local == nil { rows[index].hosted = hosted }
+            } else {
+                rows.append(Self(saved: nil, hosted: hosted))
+            }
+        }
+        return rows
+    }
+}
+
 struct UserBubble: View {
     let text: String
     var label: String?
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 16)
         HStack {
-            Spacer(minLength: 80)
-            VStack(alignment: .trailing, spacing: 3) {
+            Spacer(minLength: 48)
+            VStack(alignment: .trailing, spacing: 5) {
                 if let label { Text(label).font(.caption).foregroundStyle(.secondary) }
                 Text(text)
                     .textSelection(.enabled)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(Color.accentColor.opacity(0.09), in: shape)
+                    .overlay { shape.strokeBorder(Color.accentColor.opacity(0.16)) }
             }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("You: \(text)")
+        .accessibilityLabel(label.map { "You, \($0): \(text)" } ?? "You: \(text)")
     }
 }
 
-struct TranscriptRow {
-    let saved: Turn?
-    let local: FollowUpSession?
+struct SavedSteeringBubble: View {
+    let message: Turn.Steering
 
-    static func rows(_ turns: [Turn], session: FollowUpSession?) -> [Self] {
-        var rows = turns.map { Self(saved: $0, local: nil) }
-        guard let session else { return rows }
-        // A refresh may have loaded this run while its process is still streaming.
-        if let id = session.runID, !id.isEmpty, let index = turns.firstIndex(where: { $0.runID == id }) {
-            rows[index] = Self(saved: turns[index], local: session)
-        } else {
-            rows.append(Self(saved: nil, local: session))
+    var body: some View {
+        UserBubble(text: message.content, label: label)
+    }
+
+    private var label: String {
+        switch message.state {
+        case "pending": "Steering · Pending"
+        case "undelivered": "Steering · Not delivered"
+        default: "Steering"
         }
-        return rows
     }
 }
 
@@ -124,221 +167,298 @@ private struct TurnView: View {
     let turn: Turn
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 16) {
             UserBubble(text: turn.prompt)
             ForEach(Array(turn.steering.enumerated()), id: \.offset) { _, message in
-                UserBubble(text: message.content, label: "Steering \u{00B7} \(message.state)")
+                SavedSteeringBubble(message: message)
             }
-            VStack(alignment: .leading, spacing: 6) {
-                if turn.answer.isEmpty {
-                    Text("No answer").foregroundStyle(.tertiary)
-                } else {
-                    Text(turn.answer).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
-                }
-                HStack(spacing: 8) {
-                    if !turn.runID.isEmpty {
-                        Button(turn.runID) { model.openRun(turn.runID) }
-                            .buttonStyle(.link).font(.caption.monospaced()).help("Open this run")
+            TranscriptReply(text: turn.answer, model: model, runID: turn.runID) {
+                TranscriptOutcome(outcome: turn.outcome, hasAnswer: !turn.answer.isEmpty)
+            }
+        }
+    }
+}
+
+/// The same unboxed reply, original-text copy, and run actions for every source.
+struct TranscriptReply<Status: View>: View {
+    let text: String
+    let model: AppModel
+    let runID: String?
+    var dismiss: (() -> Void)?
+    @ViewBuilder let status: () -> Status
+
+    private var hasRun: Bool { runID?.isEmpty == false }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if !text.isEmpty {
+                AssistantMarkdown(text)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            status()
+            if !text.isEmpty || hasRun || dismiss != nil {
+                HStack(spacing: 10) {
+                    if !text.isEmpty {
+                        Button {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(text, forType: .string)
+                        } label: {
+                            Label("Copy answer", systemImage: "doc.on.doc")
+                                .labelStyle(.iconOnly)
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Copy original answer")
                     }
-                    if turn.outcome != "completed" { Badge(text: turn.outcome.isEmpty ? "no outcome" : turn.outcome) }
+                    if hasRun || dismiss != nil {
+                        Menu {
+                            if let runID, hasRun {
+                                Button("Open Run Details") { model.openRun(runID) }
+                            }
+                            if let dismiss { Button("Dismiss", action: dismiss) }
+                        } label: {
+                            Label("Reply actions", systemImage: "ellipsis")
+                                .labelStyle(.iconOnly)
+                        }
+                        .menuStyle(.borderlessButton)
+                        .menuIndicator(.hidden)
+                        .fixedSize()
+                        .help("Reply actions")
+                    }
                 }
+                .font(.caption)
+                .foregroundStyle(.secondary)
             }
+        }
+    }
+}
+
+struct TranscriptWorking: View {
+    let title: String
+
+    var body: some View {
+        ProgressView(title)
+            .controlSize(.small)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+    }
+}
+
+struct TranscriptDetails<Details: View>: View {
+    var title = "Details"
+    @ViewBuilder let details: () -> Details
+
+    var body: some View {
+        DisclosureGroup(title) {
+            details()
+                .font(.caption.monospaced())
+                .textSelection(.enabled)
+                .padding(.top, 4)
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+    }
+}
+
+struct TranscriptOutcome: View {
+    let outcome: String
+    let hasAnswer: Bool
+
+    var body: some View {
+        if let message {
+            Text(message).font(.callout).foregroundStyle(.secondary)
+        }
+    }
+
+    private var message: String? {
+        switch outcome {
+        case "completed": hasAnswer ? nil : "No answer was recorded."
+        case "cancelled", "stopped": "Stopped."
+        case "interrupted", "incomplete": "The reply didn’t finish. Send a follow-up to continue."
+        case "failed": "The reply failed. Open Run Details to check what happened."
+        default: hasAnswer ? "This reply may be incomplete." : "No finished reply was recorded."
         }
     }
 }
 
 private struct Composer: View {
     @Bindable var model: AppModel
-    /// The run of this conversation, or the start of this new one.
     let own: FollowUpSession?
     let conversationID: String?
     @FocusState private var focused: Bool
 
     private var isNew: Bool { conversationID == nil }
+    private var hosted: HostedRun? { model.composerHostedRun }
 
-    /// A run of another conversation, which blocks sending here.
+    private var canSend: Bool {
+        if let hosted, case .uncertain = hosted.phase { return false }
+        if hosted?.isActive == true {
+            return model.composerSteersHostedRun && !model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        return model.canRequestFollowUp
+    }
+
     private var elsewhere: FollowUpSession? {
-        guard let session = model.followUp, session.isRunning, session != own else { return nil }
+        guard model.runMode == .local, let session = model.followUp, session.isRunning, session != own else { return nil }
         return session
     }
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 20)
         VStack(alignment: .leading, spacing: 6) {
-            VStack(alignment: .leading, spacing: 4) {
-                TextField(isNew ? "Message" : "Follow-up", text: $model.draft, axis: .vertical)
-                    .textFieldStyle(.plain)
-                    .lineLimit(1...10)
-                    .focused($focused)
-                    .onKeyPress(.return, phases: .down) { key in
-                        guard key.modifiers.isEmpty else { return .ignored }
-                        if model.composerHostedRun?.isActive == true {
-                            model.steerFromComposer()
-                        } else {
-                            model.requestFollowUp()
-                        }
-                        return .handled
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.top, 10)
+            if let elsewhere {
                 HStack(spacing: 8) {
-                    if let checkout = model.selectedCheckout {
-                        Label(checkout.branch ?? checkout.name, systemImage: "arrow.triangle.branch")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .help("Runs in \(checkout.path)")
-                        ComposerModelPicker(model: model, isNew: isNew)
-                            .id(ComposerKey(checkout: checkout.path, conversation: conversationID))
-                    }
-                    Spacer()
-                    if let own, own.isRunning {
-                        Button { model.stopFollowUp() } label: {
-                            Image(systemName: "stop.fill").frame(width: 18, height: 18)
-                        }
-                        .buttonStyle(.bordered)
-                        .buttonBorderShape(.circle)
-                        .disabled(own.stopRequested)
-                        .accessibilityLabel(own.stopRequested ? "Stopping" : "Stop")
-                        .help(own.stopRequested ? "Stopping\u{2026}" : "Stop the run")
-                    } else if let hosted = model.composerHostedRun, hosted.isActive {
-                        HostedComposerControls(model: model, run: hosted)
-                    } else {
-                        Button { model.requestFollowUp() } label: {
-                            Image(systemName: "arrow.up").fontWeight(.semibold).frame(width: 18, height: 18)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .buttonBorderShape(.circle)
-                        .disabled(!model.canRequestFollowUp)
-                        .accessibilityLabel("Send")
-                        .help("Send (Return). Shift-Return inserts a new line.")
-                    }
-                }
-                .padding(.horizontal, 10)
-                .padding(.bottom, 8)
-            }
-            .background(.background, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.separator))
-            .contentShape(Rectangle())
-            .onTapGesture { focused = true }
-            if model.callosum == nil {
-                Text("callosum was not found.").font(.caption).foregroundStyle(.secondary)
-            } else if let elsewhere {
-                HStack(spacing: 6) {
-                    Text("A run is in progress in \(elsewhere.conversationID.map { model.title(of: $0) } ?? "a new conversation") (\(elsewhere.checkout)).")
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    Button("Stop") { model.stopFollowUp() }
+                    Text(elsewhere.stopRequested ? "Stopping the other reply…" : "A reply is in progress in another conversation.")
+                    Spacer(minLength: 0)
+                    Button("Stop Other Reply") { model.stopFollowUp() }
                         .buttonStyle(.link)
                         .disabled(elsewhere.stopRequested)
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
+                .padding(.horizontal, 12)
             }
+            VStack(alignment: .leading, spacing: 8) {
+                TextField(placeholder, text: $model.draft, axis: .vertical)
+                    .textFieldStyle(.plain)
+                    .lineLimit(1...10)
+                    .focused($focused)
+                    .onKeyPress(.return, phases: .down) { key in
+                        // Leave Shift-Return to the native multiline field.
+                        guard key.modifiers.isEmpty else { return .ignored }
+                        send()
+                        return .handled
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 14)
+                HStack(spacing: 8) {
+                    if let checkout = model.selectedCheckout {
+                        ComposerModelPicker(model: model, isNew: isNew)
+                            .id(ComposerKey(checkout: checkout.path, conversation: conversationID))
+                    }
+                    Spacer(minLength: 4)
+                    if let own, own.isRunning {
+                        ComposerStopButton(stopping: own.stopRequested) { model.stopFollowUp() }
+                    } else {
+                        if let hosted, hosted.canStop {
+                            ComposerStopButton(stopping: hosted.stopRequested || hosted.status == .stopping) {
+                                model.stopHostedRun(hosted.id)
+                            }
+                        }
+                        sendButton
+                    }
+                }
+                .padding(.leading, 14)
+                .padding(.trailing, 10)
+                .padding(.bottom, 10)
+            }
+            .background(.regularMaterial, in: shape)
+            .overlay { shape.strokeBorder(.separator).allowsHitTesting(false) }
+            .shadow(color: .black.opacity(0.08), radius: 8, y: 3)
         }
-        .frame(maxWidth: 760)
-        .padding(.horizontal, 24)
-        .padding(.bottom, 16)
+        .modifier(ConversationColumn())
         .padding(.top, 6)
-        .frame(maxWidth: .infinity)
+        .padding(.bottom, 18)
         .onChange(of: model.wantsComposerFocus, initial: true) { _, wants in
             guard wants else { return }
             focused = true
             model.wantsComposerFocus = false
         }
     }
+
+    private var placeholder: String {
+        if hosted?.canSteer == true { return "Steer this reply" }
+        return isNew ? "Message" : "Follow-up"
+    }
+
+    private var sendButton: some View {
+        let steering = hosted?.isActive == true
+        return Button(action: send) {
+            Image(systemName: "arrow.up").fontWeight(.semibold).frame(width: 20, height: 20)
+        }
+        .buttonStyle(.borderedProminent)
+        .buttonBorderShape(.circle)
+        .tint(.blue)
+        .disabled(!canSend)
+        .accessibilityLabel(steering ? "Send steering message" : "Send message")
+        .help(steering ? "Send steering message (Return). Shift-Return inserts a new line."
+                       : "Send message (Return). Shift-Return inserts a new line.")
+    }
+
+    private func send() {
+        guard canSend, own?.isRunning != true else { return }
+        if hosted?.isActive == true {
+            model.steerFromComposer()
+        } else {
+            model.requestFollowUp()
+        }
+    }
 }
 
-/// The run this app started here: the message, the streaming answer, and
-/// what the command reported.
+private struct ComposerStopButton: View {
+    let stopping: Bool
+    let stop: () -> Void
+
+    var body: some View {
+        Button(action: stop) {
+            Image(systemName: "stop.fill").frame(width: 20, height: 20)
+        }
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.circle)
+        .disabled(stopping)
+        .accessibilityLabel(stopping ? "Stopping" : "Stop reply")
+        .help(stopping ? "Stopping…" : "Stop this reply")
+    }
+}
+
 private struct FollowUpPanel: View {
     let model: AppModel
     let session: FollowUpSession
-    var saved: Turn? = nil
+    let saved: Turn?
+
+    private var answer: String {
+        if let saved, !saved.answer.isEmpty, !session.isRunning || session.answer.isEmpty { return saved.answer }
+        return session.answer
+    }
 
     var body: some View {
-        let answer = session.isRunning ? session.answer : (saved?.answer ?? session.answer)
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 16) {
             UserBubble(text: saved?.prompt ?? session.text)
             ForEach(Array((saved?.steering ?? []).enumerated()), id: \.offset) { _, message in
-                UserBubble(text: message.content, label: "Steering \u{00B7} \(message.state)")
+                SavedSteeringBubble(message: message)
             }
-            VStack(alignment: .leading, spacing: 6) {
-                if answer.isEmpty {
-                    if session.isRunning { ProgressView().controlSize(.small) }
-                    else if saved != nil { Text("No answer").foregroundStyle(.tertiary) }
-                } else {
-                    Text(answer).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+            TranscriptReply(text: answer, model: model, runID: session.runID ?? saved?.runID,
+                            dismiss: session.isRunning ? nil : { model.dismissFollowUp() }) {
+                if session.isRunning {
+                    TranscriptWorking(title: session.stopRequested ? "Stopping…" : "Working…")
+                } else if let message {
+                    Text(message).font(.callout).foregroundStyle(.secondary)
+                } else if let saved {
+                    TranscriptOutcome(outcome: saved.outcome, hasAnswer: !answer.isEmpty)
                 }
-                footer
-                if let error = session.launchError {
-                    Label(error, systemImage: "xmark.octagon").foregroundStyle(.red).textSelection(.enabled)
-                } else if let status = session.exitStatus, status != 0 {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Label(status == 130 ? "Stopped (exit status 130)" : "callosum exited with status \(status)",
-                              systemImage: status == 130 ? "stop.circle" : "xmark.octagon")
-                            .foregroundStyle(status == 130 ? Color.secondary : Color.red)
-                        if session.runID == nil {
-                            Text("No run was accepted, so nothing was recorded.").font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                }
-                if !session.lines.isEmpty {
-                    DisclosureGroup("Progress") {
-                        VStack(alignment: .leading, spacing: 3) {
+                if !session.lines.isEmpty || session.launchError != nil || (session.exitStatus ?? 0) != 0 {
+                    TranscriptDetails(title: "Run Progress and Details") {
+                        VStack(alignment: .leading, spacing: 4) {
+                            if let error = session.launchError { Text(error) }
+                            if let status = session.exitStatus, status != 0 { Text("Exit status: \(status)") }
                             ForEach(Array(session.lines.enumerated()), id: \.offset) { _, line in
-                                ProgressLineView(line: line)
+                                Text(line.text)
                             }
                         }
-                        .padding(.top, 4)
                     }
-                    .font(.callout)
                 }
             }
         }
     }
 
-    private var footer: some View {
-        HStack(spacing: 8) {
-            if let run = session.runID {
-                Button(run) { model.openRun(run) }
-                    .buttonStyle(.link)
-                    .font(.caption.monospaced())
-                    .help("Open this run")
+    private var message: String? {
+        if session.exitStatus == 130 { return "Stopped." }
+        if session.launchError != nil || (session.exitStatus ?? 0) != 0 {
+            if session.runID == nil {
+                return "The message couldn’t start. Check the run details, then try sending it again."
             }
-            if let state = session.state, session.isRunning { Badge(text: state) }
-            if !session.isRunning, let outcome = saved?.outcome, !outcome.isEmpty, outcome != "completed" {
-                Badge(text: outcome)
-            }
-            if session.isRunning && session.stopRequested { Text("Stopping\u{2026}").font(.caption).foregroundStyle(.secondary) }
-            Spacer()
-            if !session.isRunning {
-                Button { model.dismissFollowUp() } label: { Image(systemName: "xmark") }
-                    .buttonStyle(.borderless)
-                    .controlSize(.small)
-                    .accessibilityLabel("Dismiss")
-                    .help("Dismiss")
-            }
+            return "The reply didn’t finish. Check the run details before continuing."
         }
-    }
-}
-
-private struct ProgressLineView: View {
-    let line: FollowUpSession.Line
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            switch line.style {
-            case .unknownEffect:
-                Image(systemName: "questionmark.diamond").foregroundStyle(.purple).accessibilityLabel("effect unknown")
-            case .notice:
-                Image(systemName: "info.circle").foregroundStyle(.secondary).accessibilityLabel("notice")
-            case .progress, .verbatim:
-                Image(systemName: "circle.fill").font(.system(size: 4)).foregroundStyle(.tertiary).accessibilityHidden(true)
-            }
-            Text(line.text)
-                .font(.caption.monospaced())
-                .foregroundStyle(line.style == .unknownEffect ? AnyShapeStyle(.purple) : AnyShapeStyle(.secondary))
-                .textSelection(.enabled)
-        }
+        if saved == nil && answer.isEmpty { return "No answer was recorded." }
+        return nil
     }
 }
