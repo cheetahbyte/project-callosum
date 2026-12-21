@@ -15,7 +15,7 @@ struct TranscriptCopyButton: View {
         } label: {
             Label(copied == nil ? title : "Copied", systemImage: copied == nil ? "doc.on.doc" : "checkmark")
                 .labelStyle(.iconOnly)
-                .frame(width: 40, height: 40)
+                .frame(width: 28, height: 28)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.borderless)

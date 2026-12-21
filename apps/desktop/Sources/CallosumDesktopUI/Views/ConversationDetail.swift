@@ -229,7 +229,7 @@ struct TranscriptReply<Status: View>: View {
                         } label: {
                             Label("Reply actions", systemImage: "ellipsis")
                                 .labelStyle(.iconOnly)
-                                .frame(width: 40, height: 40)
+                                .frame(width: 28, height: 28)
                                 .contentShape(Rectangle())
                         }
                         .menuStyle(.borderlessButton)
@@ -240,6 +240,7 @@ struct TranscriptReply<Status: View>: View {
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
+                .padding(.leading, -7) // aligns the first icon with the text
             }
         }
     }

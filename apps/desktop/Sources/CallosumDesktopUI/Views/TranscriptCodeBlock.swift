@@ -10,29 +10,27 @@ struct TranscriptCodeBlock: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 12) {
-                Text(verbatim: language ?? "Code")
-                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+            HStack(spacing: 8) {
+                Text(verbatim: language ?? "code")
+                    .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 Spacer(minLength: 0)
                 if diagram {
-                    Picker("Mermaid view", selection: $showCode) {
-                        Text("Diagram").tag(false)
-                        Text("Code").tag(true)
+                    HStack(spacing: 2) {
+                        mode("Diagram", code: false)
+                        mode("Code", code: true)
                     }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .fixedSize()
-                    .controlSize(.small)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel("Mermaid view")
                 }
                 TranscriptCopyButton(title: "Copy code", text: contents)
-                    .font(.caption)
+                    .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             }
             .padding(.leading, 12)
             .padding(.trailing, 4)
-            Divider()
+            .padding(.top, 2)
             if diagram && !showCode {
                 MermaidPreview(source: contents, fallback: source)
                     .id(contents)
@@ -40,23 +38,45 @@ struct TranscriptCodeBlock: View {
                 source
             }
         }
-        .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 8))
+        .background(.quaternary.opacity(0.4), in: shape)
         .overlay {
-            if contrast == .increased {
-                RoundedRectangle(cornerRadius: 8).strokeBorder(.secondary)
-                    .allowsHitTesting(false)
-            }
+            shape.strokeBorder(contrast == .increased ? AnyShapeStyle(.secondary) : AnyShapeStyle(.separator.opacity(0.6)))
+                .allowsHitTesting(false)
         }
+    }
+
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 10) }
+
+    private func mode(_ title: String, code: Bool) -> some View {
+        let selected = showCode == code
+        return Button { showCode = code } label: {
+            Text(title)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(selected ? .primary : .secondary)
+                .padding(.horizontal, 8)
+                .frame(height: 20)
+                .background(.quaternary.opacity(selected ? 1 : 0), in: .rect(cornerRadius: 5))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private var source: some View {
         ScrollView(.horizontal) {
-            Text(verbatim: contents)
+            Text(CodeHighlighter.highlight(displayed, language: language))
                 .font(.system(size: 13, design: .monospaced))
                 .lineSpacing(3)
                 .fixedSize()
-                .padding(12)
+                .padding(.horizontal, 12)
+                .padding(.top, 4)
+                .padding(.bottom, 12)
         }
+    }
+
+    /// The line break before the closing fence would show as an empty last line.
+    private var displayed: String {
+        contents.last?.isNewline == true ? String(contents.dropLast()) : contents
     }
 }
 
@@ -74,7 +94,9 @@ private struct MermaidPreview<Fallback: View>: View {
                     .resizable().scaledToFit()
                     .frame(maxWidth: CGFloat(image.width) / 2)
                     .frame(maxWidth: .infinity)
-                    .padding(8)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 12)
+                    .padding(.bottom, 20)
             } else if failed {
                 Label("Diagram unavailable. Showing code instead.", systemImage: "info.circle")
                     .font(.callout).foregroundStyle(.secondary).padding([.top, .horizontal], 12)
@@ -98,7 +120,8 @@ actor DiagramRenderer {
 
     func render(_ source: String, dark: Bool) -> CGImage? {
         guard !Task.isCancelled, source.utf8.count <= 16_384 else { return nil }
-        let renderer = MermaidImageRenderer(theme: (dark ? DiagramTheme.zincDark : .zincLight).withTransparent())
+        let renderer = MermaidImageRenderer(theme: (dark ? DiagramTheme.zincDark : .zincLight).withTransparent(),
+                                            config: LayoutConfig(padding: 8))
         guard let diagram = try? renderer.prepare(from: source), !Task.isCancelled else { return nil }
         let size = diagram.bounds.size
         guard size.width > 1, size.height > 1, size.width * size.height <= 3_000_000,
@@ -109,6 +132,20 @@ actor DiagramRenderer {
         context.translateBy(x: 0, y: CGFloat(context.height))
         context.scaleBy(x: 2, y: -2)
         diagram.render(context, diagram.bounds)
-        return context.makeImage()
+        guard let drawn = Self.drawnBounds(context) else { return nil }
+        return context.makeImage()?.cropping(to: drawn)
+    }
+
+    /// The library's margins are uneven, so the view supplies its own.
+    private static func drawnBounds(_ context: CGContext) -> CGRect? {
+        guard let data = context.data else { return nil }
+        let pixels = data.assumingMemoryBound(to: UInt8.self)
+        let (width, height, stride) = (context.width, context.height, context.bytesPerRow)
+        func isDrawn(_ x: Int, _ y: Int) -> Bool { pixels[y * stride + x * 4 + 3] > 0 }
+        func hasRow(_ y: Int) -> Bool { (0..<width).contains { isDrawn($0, y) } }
+        guard let top = (0..<height).first(where: hasRow), let bottom = (0..<height).last(where: hasRow) else { return nil }
+        func hasColumn(_ x: Int) -> Bool { (top...bottom).contains { isDrawn(x, $0) } }
+        guard let left = (0..<width).first(where: hasColumn), let right = (0..<width).last(where: hasColumn) else { return nil }
+        return CGRect(x: left, y: top, width: right - left + 1, height: bottom - top + 1)
     }
 }

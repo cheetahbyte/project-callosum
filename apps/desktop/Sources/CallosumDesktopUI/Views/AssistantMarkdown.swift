@@ -106,7 +106,7 @@ struct AssistantMarkdown: View {
             richText(text)
         case let .code(language, contents, diagram):
             TranscriptCodeBlock(language: language, contents: contents, diagram: diagram)
-                .padding(.vertical, 5)
+                .padding(.vertical, 8)
         case let .table(columns, header, rows):
             table(columns: columns, header: header, rows: rows)
                 .padding(.vertical, 5)

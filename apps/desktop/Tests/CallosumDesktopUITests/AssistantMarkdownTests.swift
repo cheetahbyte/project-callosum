@@ -89,6 +89,38 @@ import Testing
         #expect(await DiagramRenderer.shared.render("not a diagram", dark: false) == nil)
     }
 
+    @Test func diagramsHaveNoWideEmptyMargin() async throws {
+        let image = try #require(await DiagramRenderer.shared.render("flowchart LR\n  A[You] --> B[Tools]", dark: true))
+        #expect(image.height < 100) // 2x pixels; the library's default margin alone is 160
+    }
+
+    @Test(arguments: ["swift", "go", "ts", "python", "sh", "json", "yaml", "toml", "sql", "css", "html", "mermaid", "diff", "unknown", nil])
+    func highlightingNeverChangesTheCode(language: String?) {
+        for source in ["", "\"open\\", "/* open", "'", "a\r\n\t# é👩‍👩‍👧 \u{301}\n", "<a href='x'>don't</a>", "$", "${x", "\"\"\"a\\", "+a\n-b\n\n@@"] {
+            let tokens = CodeHighlighter.tokens(source, language: language)
+            #expect(tokens.map(\.text).joined() == source)
+        }
+    }
+
+    @Test func highlightsByLanguage() {
+        func kinds(_ source: String, _ language: String?) -> [String: CodeHighlighter.Kind] {
+            Dictionary(CodeHighlighter.tokens(source, language: language).map { ($0.text, $0.kind) }, uniquingKeysWith: { first, _ in first })
+        }
+        let swift = kinds("let x = Foo(42) // let\nrun(\"let\")", "Swift")
+        #expect(swift["let"] == .keyword)
+        #expect(swift["42"] == .number)
+        #expect(swift["// let"] == .comment)
+        #expect(swift["run"] == .function)
+        #expect(swift["\"let\""] == .string)
+        let json = kinds(#"{"key": "value"}"#, "json")
+        #expect(json["\"key\""] == .property)
+        #expect(json["\"value\""] == .string)
+        #expect(kinds("url: https://x.y # note", "yaml")["# note"] == .comment)
+        #expect(kinds("echo $HOME", "bash")["$HOME"] == .property)
+        #expect(kinds("+new", "diff")["+new"] == .added)
+        #expect(kinds("let x", nil) == ["let x": .plain])
+    }
+
     @Test func fencedCodeKeepsIndentationBlankLinesAndOriginalLineEndings() {
         let source = "````swift\r\n\tlet x = 1  \r\n\r\n```\r\n`````\r\nAfter."
         #expect(AssistantMarkdownDocument(source).blocks == [
