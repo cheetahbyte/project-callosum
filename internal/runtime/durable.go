@@ -62,6 +62,10 @@ func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, em
 	if client != nil {
 		defer client.Close()
 	}
+	remote, err := rt.attachComputer(req)
+	if err != nil {
+		return inference.Result{}, err
+	}
 	emitSettings(kept.Effective, emit)
 	policy := rt.rootPolicy(ctx, d.agent())
 	pending, err := rt.accept(ctx, store, binding, d, policy, emit)
@@ -72,7 +76,7 @@ func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, em
 	rec := rt.newRecorder(store, pending, ws)
 	in := inference.Durable{
 		RunID: pending.RunID, Prior: priorTurns(pending.Prior), MaxContextBytes: req.MaxContextBytes,
-		Call: call, Recorder: rec, Snapshot: pending.Snapshot, Inbox: rec, Guidance: d.guidance, Skills: d.skills,
+		Call: call, Remote: remote, Recorder: rec, Snapshot: pending.Snapshot, Inbox: rec, Guidance: d.guidance, Skills: d.skills,
 	}
 	if client != nil {
 		in.MCP = client
@@ -258,7 +262,7 @@ func followUpOfLiveRun(ctx context.Context, store *history.Store, b history.Bind
 		if d.NextTurn {
 			return d, &RefusalError{Reason: RefusedConversationLive, Conversation: conversation, RunID: live}
 		}
-		if d.Retain || d.limited || d.MCPServerFile != "" || len(d.Skills) > 0 {
+		if d.Retain || d.limited || d.MCPServerFile != "" || d.Computer != "" || len(d.Skills) > 0 {
 			return d, &RefusalError{Reason: RefusedFollowUpOptions, Conversation: conversation, RunID: live}
 		}
 		d.followUpOf, d.Conversation, d.sideOf, d.sideKind = conversation, "", live, history.SideFollowUp

@@ -110,6 +110,9 @@ type Options struct {
 	// A blank value is unset; nil supplies nothing. These are defaults
 	// below a request's own choice and are never saved as settings.
 	Environment func(key string) string
+	// Computers dispatches the operations of runs that select a paired
+	// computer. Nil means none is available.
+	Computers ComputerHub
 	// Seams are for tests of crash and fault behavior; zero in production.
 	Seams Seams
 }
@@ -257,6 +260,11 @@ type Request struct {
 	// not children or text-only interactions, and is never persisted. Only
 	// variables explicitly named by the definition are read from the host.
 	MCPServerFile string
+	// Computer and ComputerWorkspace select one paired computer and one of
+	// its advertised workspaces for this agent run only: the run is offered
+	// computer_list and computer_read on exactly that pair, never another,
+	// and nothing is persisted. Both or neither are set.
+	Computer, ComputerWorkspace string
 	// Skills names the skills to activate for this agent run only, in
 	// order, at most MaxSkills. They are sent labeled untrusted in the
 	// system prompt, count toward the context limit and are never saved:
@@ -312,6 +320,10 @@ func (r *Request) normalize() (limited bool, err error) {
 	switch {
 	case r.MCPServerFile != "" && (r.AskDuring != "" || r.FollowUpDuring != ""):
 		return false, &inference.InputError{Field: "mcp", Message: "MCP requires an ordinary agent run; nothing was started or sent"}
+	case (r.Computer == "") != (r.ComputerWorkspace == ""):
+		return false, &inference.InputError{Field: "computer", Message: "a computer and its workspace are chosen together; nothing was started or sent"}
+	case r.Computer != "" && (r.AskDuring != "" || r.FollowUpDuring != ""):
+		return false, &inference.InputError{Field: "computer", Message: "a computer requires an ordinary agent run; nothing was started or sent"}
 	case !ValidBudget(r.Model.Budget):
 		return false, &inference.InputError{Field: "budget", Message: "the run budget is outside the allowed limits"}
 	case r.RequestID != "" && !ValidRequestID(r.RequestID):
@@ -414,6 +426,9 @@ func (rt *Runtime) runEphemeral(ctx context.Context, req Request, emit func(Even
 	if client != nil {
 		defer client.Close()
 		tools.MCP = client
+	}
+	if tools.Remote, err = rt.attachComputer(req); err != nil {
+		return inference.Result{}, err
 	}
 	return inference.RunEphemeral(ctx, cfg, req.Prompt, progress, tools)
 }

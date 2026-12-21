@@ -22,6 +22,10 @@
 - [Persistent assistants](0021-assistants.md): a named assistant with explicit, scoped memory and responsibilities; each explicit trigger starts one ordinary agent run in shared work history.
 - [Project agency](0036-project-agency.md) (M7.1): explicit projects across checkouts with zero or more agents; assign independent work and take over saved conversations without moving attribution or active runs.
 
+## M5 proposals
+
+- [Computers](0018-computers.md) (M5.1): pair a Computer that dials out, then let an agent run list and read its exposed Workspace, traced to the run, with no replay or fallback after a disconnect.
+
 ## M6 proposals
 
 - [Interactive terminal](0020-terminal.md): a conversational client of the headless runtime, in process.

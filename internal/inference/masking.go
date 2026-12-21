@@ -252,7 +252,7 @@ func (w *window) take() []MaskedResult {
 // stage notes the settled result text of call c of the batch being
 // dispatched, so that place can register it once it has a message.
 func (w *window) stage(c toolCall, info ToolInfo, text string, isErr bool) {
-	if w == nil || c.parent != "" || mcpEffect(info.MCPStatus) == EffectUnknown || len(text) < maskMinBytes {
+	if w == nil || c.parent != "" || mcpEffect(info.MCPStatus) == EffectUnknown || remoteEffect(info.RemoteStatus) == EffectUnknown && info.RemoteStatus != "" || len(text) < maskMinBytes {
 		return
 	}
 	s := &maskSlot{handle: info.OperationID, tool: c.name, detail: toolDetail(info), original: text, isError: isErr,
