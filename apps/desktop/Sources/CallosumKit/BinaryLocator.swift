@@ -17,21 +17,31 @@ public enum Binary: String, Sendable, CaseIterable {
 }
 
 /// Finds `callosum` and `callosum-review`: a path set in the app, then the
-/// environment variable, then a sibling of the other binary, then `PATH`.
+/// environment variable, a sibling of the other explicitly located binary,
+/// the app bundle, then `PATH`.
 /// Only executable files count.
 public struct BinaryLocator: Sendable {
     /// Paths set in the app, by binary.
     public var configured: [Binary: String]
     public var environment: [String: String]
+    private let bundledExecutables: URL?
 
     public init(configured: [Binary: String] = [:], environment: [String: String] = ProcessInfo.processInfo.environment) {
+        self.init(configured: configured, environment: environment, bundle: .main)
+    }
+
+    init(configured: [Binary: String] = [:], environment: [String: String], bundle: Bundle) {
         self.configured = configured
         self.environment = environment
+        bundledExecutables = bundle.bundleURL.pathExtension == "app" ? bundle.executableURL?.deletingLastPathComponent() : nil
     }
 
     public func locate(_ binary: Binary) -> URL? {
         var candidates = explicit(binary)
         candidates += explicit(binary.other).map { URL(fileURLWithPath: $0).deletingLastPathComponent().appendingPathComponent(binary.rawValue).path }
+        if let bundledExecutables {
+            candidates.append(bundledExecutables.appendingPathComponent(binary.rawValue).path)
+        }
         candidates += (environment["PATH"] ?? "").split(separator: ":").map { "\($0)/\(binary.rawValue)" }
         return candidates.first(where: Self.isExecutableFile).map { URL(fileURLWithPath: $0) }
     }

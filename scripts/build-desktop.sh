@@ -1,0 +1,90 @@
+#!/bin/bash
+set -euo pipefail
+
+fail() { printf '%s\n' "$*" >&2; exit 1; }
+
+[[ $(uname -s) == Darwin ]] || fail "The desktop package requires macOS."
+cd -P -- "$(dirname -- "$0")/.."
+desktop="$PWD/apps/desktop"
+build="$desktop/.build"
+app="$build/Callosum.app"
+
+# Keep all build output in this checkout, including when a path has been symlinked.
+[[ $(cd -P -- "$desktop" && pwd -P) == "$desktop" && ! -L "$build" ]] || fail "Unsafe build directory: $build"
+mkdir -p -- "$build"
+
+# An exclusive staging directory also prevents two invocations replacing the same bundle.
+stage="$build/.callosum-package-stage"
+mkdir -- "$stage" || fail "Cannot stage the package; check for another build or a stale directory at $stage"
+trap 'rm -rf -- "$stage"' EXIT
+trap 'exit 1' HUP INT TERM
+
+shopt -s dotglob nullglob
+marker=Contents/Resources/callosum-local-package
+marker_text="project-callosum local desktop package v1"
+executables=(Contents/MacOS/CallosumDesktop Contents/MacOS/callosum Contents/MacOS/callosum-review)
+files=(Contents/Info.plist "$marker" Contents/_CodeSignature/CodeResources "${executables[@]}")
+dirs=(Contents Contents/MacOS Contents/Resources Contents/_CodeSignature)
+
+child_count_is() {
+    local entries=("$1"/*)
+    [[ ${#entries[@]} -eq $2 ]]
+}
+
+verified_bundle() {
+    local bundle=$1 path
+    [[ ! -L "$bundle" && -d "$bundle" ]] || return 1
+    for path in "${dirs[@]}"; do
+        [[ ! -L "$bundle/$path" && -d "$bundle/$path" ]] || return 1
+    done
+    child_count_is "$bundle" 1 && child_count_is "$bundle/Contents" 4 &&
+        child_count_is "$bundle/Contents/MacOS" 3 && child_count_is "$bundle/Contents/Resources" 1 &&
+        child_count_is "$bundle/Contents/_CodeSignature" 1 || return 1
+    for path in "${files[@]}"; do
+        [[ ! -L "$bundle/$path" && -f "$bundle/$path" ]] || return 1
+    done
+    for path in "${executables[@]}"; do
+        [[ -x "$bundle/$path" ]] || return 1
+    done
+    printf '%s\n' "$marker_text" | cmp -s - "$bundle/$marker" || return 1
+    /usr/bin/codesign --verify --deep --strict "$bundle"
+}
+
+check_output() {
+    if [[ -e "$app" || -L "$app" ]]; then
+        verified_bundle "$app" || fail "Refusing to replace unverified output at $app"
+    fi
+}
+
+check_output
+staged_app="$stage/Callosum.app"
+macos="$staged_app/Contents/MacOS"
+mkdir -p -- "$macos"
+
+swift_options=(--package-path "$desktop" --scratch-path "$stage/swift" -c release
+    --cache-path "$stage/cache" --config-path "$stage/config" --security-path "$stage/security"
+    --manifest-cache local -Xswiftc -warnings-as-errors)
+swift build "${swift_options[@]}" --product CallosumDesktop
+swift_bin=$(swift build "${swift_options[@]}" --show-bin-path)
+cp -- "$swift_bin/CallosumDesktop" "$macos/"
+go build -trimpath -o "$macos/callosum" ./cmd/callosum
+go build -trimpath -o "$macos/callosum-review" ./cmd/callosum-review
+/usr/bin/plutil -lint "$desktop/Info.plist"
+cp -- "$desktop/Info.plist" "$staged_app/Contents/"
+mkdir -- "$staged_app/Contents/Resources"
+printf '%s\n' "$marker_text" > "$staged_app/$marker"
+# Local-only signing binds the Info.plist and seals the embedded helpers.
+/usr/bin/codesign --force --sign - --timestamp=none "$macos/callosum" "$macos/callosum-review"
+/usr/bin/codesign --force --sign - --timestamp=none "$staged_app"
+verified_bundle "$staged_app" || fail "Staged package failed verification."
+
+# Recheck after the build and remove only the known files, not arbitrary contents.
+check_output
+if [[ -d "$app" ]]; then
+    for path in "${files[@]}"; do
+        rm -- "$app/$path"
+    done
+    rmdir -- "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/_CodeSignature" "$app/Contents" "$app"
+fi
+mv -h -- "$staged_app" "$app"
+printf '%s\n' "$app"
