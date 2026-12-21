@@ -10,19 +10,20 @@ Callosum supports both temporary assistance and ongoing work across computers.
 A distinct actor that pursues objectives by choosing and taking actions. It may be unnamed, idle or engaged in several concurrent **Executions**.
 _Avoid_: Bot, session
 
-**Project agent**:
-A persistent **Agent** associated with a **Project** across conversations and assignments. A project can have none, one or several.
-_Avoid_: Project owner, mandatory coordinator
+**Assistant**:
+A persistent, named **Agent** with its own **Memory**, **Responsibilities** and one main **Conversation**. It is assigned to zero or more **Projects**; that assignment, not a separate kind, makes it a personal assistant, a specialist or a coordinator.
+_Avoid_: Project agent, general assistant, bot
 
-**Project agent chat**:
-A persistent **Conversation** between the user and a **Project agent** in one **Project**. It is separate from conversations where the agent carries out assignments or takes over work.
+**Main conversation**:
+An **Assistant**'s one persistent **Conversation** with the user, outside any **Project**. From it the assistant starts work in its assigned projects and reports their outcomes back.
+_Avoid_: Project agent chat, session
 
 **Assignment**:
-Independent work a user gives a **Project agent**, carried out in a new **Conversation**.
+Independent work given to an **Assistant** in one of its **Projects**, carried out in a new **Conversation** of that project.
 _Avoid_: Task, trigger
 
 **Takeover**:
-A change of the **Project agent** responsible for the next step of a **Conversation**. Earlier **Executions** keep their responsible **Agent**, and an active one is never taken over.
+A change of the **Assistant** responsible for the next step of a **Conversation**. Earlier **Executions** keep their responsible **Agent**, and an active one is never taken over.
 _Avoid_: Transfer, adoption, handoff
 
 **Profile**:
@@ -96,7 +97,7 @@ Instructions about a **Workspace** read from that workspace, such as its root `A
 _Avoid_: Policy, system instructions
 
 **Skill**:
-Reusable, untrusted task instructions that a user explicitly selects for one **Run**, sourced from personal or **Workspace** files.
+Reusable, untrusted task instructions from personal or **Workspace** files. A user selects one explicitly for a **Run**; an **Assistant**'s runs can also load any available skill on demand.
 _Avoid_: Plugin, tool
 
 **Memory**:

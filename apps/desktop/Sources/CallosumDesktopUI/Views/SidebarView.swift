@@ -22,12 +22,6 @@ struct SidebarView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 3) {
                         sidebarAssistants
-                        SidebarProjectAgents(isActive: !model.showingSettings, chats: model.agentChats, onOpen: {
-                            model.settingsPage = nil
-                            model.closeStandaloneChat()
-                        }) {
-                            model.agentChats.reload(executable: model.callosum)
-                        }
                         HStack(spacing: 0) {
                             sectionHeader("Projects", expanded: $projectsExpanded)
                             Button { model.isAddingProject = true } label: {
@@ -134,8 +128,11 @@ struct SidebarView: View {
                 ForEach(assistants) { assistant in
                     let selected = !model.showingSettings && model.standaloneChat?.assistant.id == assistant.id
                     Button { model.openStandaloneChat(assistant.id) } label: {
-                        chatLabel(assistant.name, icon: selected ? "person.crop.circle.fill" : "person.crop.circle",
-                                  selected: selected)
+                        HStack(spacing: 9) {
+                            AssistantAvatarView(avatar: assistant.avatar)
+                                .frame(width: 18, height: 18)
+                            Text(assistant.name).lineLimit(1).truncationMode(.tail)
+                        }
                     }
                     .buttonStyle(NavigationRow(selected: selected))
                     .accessibilityAddTraits(selected ? .isSelected : [])

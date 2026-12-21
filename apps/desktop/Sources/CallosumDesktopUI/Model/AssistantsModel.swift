@@ -41,6 +41,8 @@ public final class AssistantsModel {
     public private(set) var assistants: Loadable<[Assistant]> = .idle
     public private(set) var selected: String?
     public private(set) var detail: Loadable<AssistantDetail> = .idle
+    /// Every project of the data directory, to offer in Add Project.
+    public private(set) var allProjects: Loadable<[ProjectSummary]> = .idle
     public var newName = ""
     public var objective = ""
     var memoryDraft = ""
@@ -111,9 +113,13 @@ public final class AssistantsModel {
         guard let name = selected, let now = context() else { return Task {} }
         if detail.value == nil { detail = .loading }
         let task = Task {
-            let result = await Self.attempt { try await Callosum(executable: now.executable, checkout: now.checkout.url).assistant(named: name) }
+            let tool = Callosum(executable: now.executable, checkout: now.checkout.url)
+            async let loaded = Self.attempt { try await tool.assistant(named: name) }
+            async let projects = Self.attempt { try await tool.projects() }
+            let (result, all) = await (loaded, projects)
             guard !Task.isCancelled, context() == now, selected == name else { return }
             detail = result
+            allProjects = all
         }
         detailTask = task
         return task
@@ -189,6 +195,28 @@ public final class AssistantsModel {
         return change(now) { try await $0.remember(assistant: name, text: text) } done: { [self] in
             if selected == name, memoryDraft.trimmingCharacters(in: .whitespacesAndNewlines) == text { memoryDraft = "" }
         }
+    }
+
+    /// Saves the selected assistant's look. Starts no work.
+    @discardableResult
+    func setAvatar(_ avatar: AssistantAvatar) -> Task<Void, Never> {
+        guard canChangeProjects, let now = context(), let id = detail.value?.assistant.id else { return Task {} }
+        return change(now) { try await $0.setAvatar(avatar, for: id) } done: {}
+    }
+
+    /// Projects the selected assistant isn't assigned to yet.
+    var unassignedProjects: [ProjectSummary] {
+        let assigned = Set(detail.value?.projects.map(\.id) ?? [])
+        return (allProjects.value ?? []).filter { !assigned.contains($0.id) }
+    }
+
+    var canChangeProjects: Bool { context() != nil && selected != nil && !isChanging }
+
+    /// Assigns the selected assistant to a project or removes it. Starts no work.
+    @discardableResult
+    func setProject(_ project: String, assigned: Bool) -> Task<Void, Never> {
+        guard canChangeProjects, let now = context(), let name = selected else { return Task {} }
+        return change(now) { try await $0.setProject(project, assigned: assigned, for: name) } done: {}
     }
 
     private func change(

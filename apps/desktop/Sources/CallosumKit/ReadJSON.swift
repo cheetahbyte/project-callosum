@@ -22,6 +22,23 @@ public struct SavedProjectSession: Sendable, Equatable, Decodable {
     }
 }
 
+/// An assignment a main assistant chat turn started in one of its projects.
+public struct SavedProjectWork: Sendable, Equatable, Decodable {
+    public let projectID: String
+    public let projectName: String
+    /// The checkout the work ran in.
+    public let workspace: String
+    public let conversationID: String
+    public let runID: String
+    /// completed, failed, cancelled, running or unknown.
+    public let outcome: String
+
+    private enum CodingKeys: String, CodingKey {
+        case projectID = "project_id", projectName = "project_name", workspace
+        case conversationID = "conversation_id", runID = "run_id", outcome
+    }
+}
+
 /// One turn, with the original prompt, steering messages and answer.
 public struct Turn: Sendable, Equatable, Decodable {
     public struct Steering: Sendable, Equatable, Decodable {
@@ -39,6 +56,8 @@ public struct Turn: Sendable, Equatable, Decodable {
     public let elapsedMS: Int64?
     public let activity: [String]?
     public let projectSession: SavedProjectSession?
+    /// Work this turn of an assistant's main chat started in its projects.
+    public let projectWork: [SavedProjectWork]?
     private let projectSessionReply: Bool?
 
     /// Session reports are assistant turns, not messages sent by the user.
@@ -51,6 +70,7 @@ public struct Turn: Sendable, Equatable, Decodable {
         case outcome
         case answer, activity
         case projectSession = "project_session"
+        case projectWork = "project_work"
         case projectSessionReply = "project_session_reply"
         case commentaryEnds = "commentary_ends", elapsedMS = "elapsed_ms"
     }

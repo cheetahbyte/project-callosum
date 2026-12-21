@@ -68,7 +68,18 @@ func (s *Store) prepareAssistantChat(ctx context.Context, q *sqldb.Queries, p *P
 		return err
 	}
 	var brief strings.Builder
-	fmt.Fprintf(&brief, "You are %q (assistant ID %s), in your standalone chat with the user, independent of any project.\n\n", a.Name, a.ID)
+	fmt.Fprintf(&brief, "You are %q (assistant ID %s), in your main chat with the user, outside any project checkout.\n\n", a.Name, a.ID)
+	projects, err := q.ListAssistantProjects(ctx, assistantID)
+	if err != nil {
+		return err
+	}
+	if len(projects) > 0 {
+		brief.WriteString("Your assigned projects (call start_work to request work in one; its outcome is reported back here):\n")
+		for _, project := range projects {
+			fmt.Fprintf(&brief, "- %q (project ID %s)\n", project.Name, project.ID)
+		}
+		brief.WriteString("\n")
+	}
 	if len(memory) > 0 {
 		brief.WriteString("The user asked you to remember:\n")
 		for _, m := range memory {

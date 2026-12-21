@@ -83,8 +83,11 @@ func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, as
 	emitSettings(kept.Effective, emit)
 	policy := rt.rootPolicy(ctx, d.workspaceTools())
 	in := inference.Durable{
-		MaxContextBytes: req.MaxContextBytes, Call: call, StartSession: req.projectChatStartSession,
+		MaxContextBytes: req.MaxContextBytes, Call: call, StartSession: req.projectChatStartSession, StartWork: req.assistantChatStartWork,
 		Remote: remote, Guidance: d.guidance, Skills: d.skills, Assistant: d.assistant,
+	}
+	if call != nil {
+		in.SkillLibrary = rt.skillLibrary(d, emit)
 	}
 	if client != nil {
 		in.MCP = client

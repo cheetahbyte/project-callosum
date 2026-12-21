@@ -38,7 +38,7 @@ func TestProjectAgentChatReloadsProfileWithoutReplayingIt(t *testing.T) {
 		conversation = run.ConversationID
 		reqs := h.gateway.requests()
 		req := reqs[len(reqs)-1]
-		if got := toolNames(req); !slices.Equal(got, append(slices.Clone(rootTools), "start_session")) {
+		if got := toolNames(req); !slices.Equal(got, append(slices.Clone(rootTools), "start_session", "load_skill")) {
 			t.Fatalf("profile changed chat tools: %v", got)
 		}
 		return seen, req

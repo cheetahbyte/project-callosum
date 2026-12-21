@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 	"github.com/cheetahbyte/project-callosum/internal/skills"
@@ -96,4 +97,38 @@ func skillBytes(active []inference.Skill) int {
 		n += len(s.Text)
 	}
 	return n
+}
+
+// skillLibrary offers every usable skill to an assistant's run on demand
+// (spec 0059). Its main chat sees user skills only; work in a project also
+// sees the project's. Nothing is read until the model loads a skill.
+func (rt *Runtime) skillLibrary(d admission, emit func(Event)) *inference.SkillLibrary {
+	assistant := d.assistantProfileID != "" || d.assistantChatID != "" || d.projectAssignmentWorkID != "" ||
+		d.projectTurnWorkID != "" || d.assistantTriggerID != ""
+	if !assistant {
+		return nil
+	}
+	roots := rt.skillRoots()
+	if d.assistantChatID != "" {
+		roots = skills.Roots{Home: rt.opt.UserHome}
+	}
+	listed, _ := skills.List(roots)
+	library := &inference.SkillLibrary{}
+	for _, s := range listed {
+		if s.Unusable == "" && s.ShadowedBy == "" {
+			library.Entries = append(library.Entries, inference.SkillEntry{Name: s.Name, Source: s.Source, Description: s.Description})
+		}
+	}
+	library.Load = func(name string) (string, error) {
+		s, err := skills.Load(roots, name)
+		if err != nil {
+			return "", fmt.Errorf("no skill named %q is available", name)
+		}
+		if s.Unusable != "" {
+			return "", fmt.Errorf("skill %q cannot be used (%s)", name, s.Unusable)
+		}
+		emit(Event{Kind: EventSkill, Skill: &ActiveSkill{Name: s.Name, Source: s.Source, Path: s.Path, Bytes: s.Size, SHA256: s.SHA256}})
+		return s.Body, nil
+	}
+	return library
 }

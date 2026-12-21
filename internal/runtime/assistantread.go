@@ -2,7 +2,10 @@ package runtime
 
 import (
 	"context"
+	"errors"
 	"time"
+
+	"github.com/cheetahbyte/project-callosum/internal/history"
 )
 
 // Client read views of persistent assistants (spec 0021), for a client
@@ -18,9 +21,17 @@ type (
 	}
 	// AssistantItem is one assistant.
 	AssistantItem struct {
-		ID      string    `json:"id"`
-		Name    string    `json:"name"`
-		Created time.Time `json:"created"`
+		ID      string     `json:"id"`
+		Name    string     `json:"name"`
+		Created time.Time  `json:"created"`
+		Avatar  AvatarItem `json:"avatar"`
+	}
+	// AvatarItem is the assistant's look. Chosen is false for the default derived from its ID.
+	AvatarItem struct {
+		Shape    string `json:"shape"`
+		Material string `json:"material"`
+		Color    string `json:"color"`
+		Chosen   bool   `json:"chosen"`
 	}
 
 	// AssistantDetailView is everything recorded about one assistant.
@@ -31,6 +42,15 @@ type (
 		Assistant        AssistantItem        `json:"assistant"`
 		Memory           []MemoryItem         `json:"memory"` // scoped to the assistant
 		Responsibilities []ResponsibilityItem `json:"responsibilities"`
+		// Projects are the assistant's current associations (spec 0059); empty once archived.
+		Projects []AssistantProjectItem `json:"projects"`
+	}
+	// AssistantProjectItem is a project the assistant is assigned to.
+	AssistantProjectItem struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+		// Workspace is the checkout that hosts the project's work.
+		Workspace string `json:"workspace"`
 	}
 	// ResponsibilityItem is a responsibility with the memory scoped to it
 	// and the work it started. Ended is null while it is active.
@@ -69,9 +89,13 @@ func (rt *Runtime) ReadAssistants(ctx context.Context) (AssistantsView, error) {
 	if err != nil {
 		return AssistantsView{}, err
 	}
+	avatars, err := rt.assistantAvatars(ctx)
+	if err != nil {
+		return AssistantsView{}, err
+	}
 	view := AssistantsView{Version: ReadVersion, Assistants: make([]AssistantItem, len(rows))}
 	for i, a := range rows {
-		view.Assistants[i] = AssistantItem{ID: a.ID, Name: a.Name, Created: a.CreatedAt.UTC()}
+		view.Assistants[i] = AssistantItem{ID: a.ID, Name: a.Name, Created: a.CreatedAt.UTC(), Avatar: avatarItem(a.ID, avatars)}
 	}
 	return view, nil
 }
@@ -87,11 +111,23 @@ func (rt *Runtime) ReadAssistant(ctx context.Context, name string) (AssistantDet
 	if err != nil {
 		return AssistantDetailView{}, err
 	}
+	avatars, err := rt.assistantAvatars(ctx)
+	if err != nil {
+		return AssistantDetailView{}, err
+	}
 	view := AssistantDetailView{
 		Version:          ReadVersion,
-		Assistant:        AssistantItem{ID: v.Assistant.ID, Name: v.Assistant.Name, Created: v.Assistant.CreatedAt.UTC()},
+		Assistant:        AssistantItem{ID: v.Assistant.ID, Name: v.Assistant.Name, Created: v.Assistant.CreatedAt.UTC(), Avatar: avatarItem(v.Assistant.ID, avatars)},
 		Memory:           memoryItems(v.Memory),
 		Responsibilities: make([]ResponsibilityItem, len(v.Responsibilities)),
+		Projects:         []AssistantProjectItem{},
+	}
+	projects, err := rt.assistantProjects(ctx, a.ID)
+	if err != nil && !errors.Is(err, ErrAssistantArchived) {
+		return AssistantDetailView{}, err
+	}
+	for _, p := range projects {
+		view.Projects = append(view.Projects, AssistantProjectItem{ID: p.ID, Name: p.Name, Workspace: p.Workspace})
 	}
 	for i, r := range v.Responsibilities {
 		item := ResponsibilityItem{
@@ -124,4 +160,13 @@ func memoryItems(entries []Memory) []MemoryItem {
 		}
 	}
 	return items
+}
+
+func (rt *Runtime) assistantProjects(ctx context.Context, assistantID string) ([]history.AssistantProject, error) {
+	store, err := rt.openStore(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = store.Close() }()
+	return store.AssistantProjects(ctx, assistantID)
 }

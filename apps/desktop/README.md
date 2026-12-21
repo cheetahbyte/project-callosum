@@ -6,6 +6,8 @@ The app is a client of the command. It loads saved conversations, runs and file 
 
 ## Start a work day
 
+Building the app needs Rust (rustup): assistant avatars use the [bot-mascot](https://github.com/orbiq-one/bot-mascot) renderer, which `scripts/build-bot-mascot.sh` (`mise run desktop:mascot`) fetches at a pinned revision into `apps/desktop/.vendor` and builds once. The dev tasks and the packaging script run it for you.
+
 For development, run `mise run dev` from the repository root, or `mise run dev:axon` to use the endpoint and token from `~/.axon/connection.json` (requires Fish and jq). It builds both Go helpers in `apps/desktop/.build/dev`, sets `CALLOSUM_BIN` and `CALLOSUM_REVIEW_BIN` for this launch and uses the incremental Swift debug build. Leave the paths in Settings blank to use these helpers. For Xcode, run `mise run desktop:helpers` after Go changes and set the two absolute helper paths in the Run scheme’s environment variables.
 
 For a packaged release build, launch with Fish:
@@ -18,7 +20,7 @@ The launcher rebuilds the app before every launch and stops if the selected Xcod
 
 Open Settings (Cmd-,) to check provider readiness for the open project agent chat or selected checkout. The agent chat uses its own checkout even if no project is selected. Readiness is an offline configuration check, not a connection test. You can inspect saved work and edit drafts offline.
 
-**Assistants:** In **Settings**, select a name under **Assistants** or choose **New Assistant**. The gear in an assistant chat opens that assistant directly. Choose **Remove Assistant…** and confirm to remove a name from the list without deleting saved history. The name stays reserved. End outstanding responsibilities and remove project memberships before archiving. The page lets you create assistants, set a desktop default for their project-chat model, add memory, and manage checkout-scoped responsibilities. Assistant chats always use the saved preference; their composers have no model picker. Opening the page starts no work.
+**Assistants:** In **Settings**, select a name under **Assistants** or choose **New Assistant**. The gear in an assistant chat opens that assistant directly. Choose **Remove Assistant…** and confirm to remove a name from the list without deleting saved history. The name stays reserved. End outstanding responsibilities and remove project memberships before archiving. The page lets you create assistants, choose an avatar (saved in the runtime, so every client shows it), set a desktop default for their chat model, assign projects the assistant can start work in from its chat, add memory, and manage checkout-scoped responsibilities. Assistant chats always use the saved preference; their composers have no model picker. Opening the page starts no work.
 
 **Local vs hosted:** Local runs are children of the app; closing it stops following them and they do not have the host's independent lifetime. To use hosted work, start `callosum host serve` separately in the checkout, then refresh or check Host Status in More Actions. The app does not start a host. Hosted runs belong to that host and can continue when the app quits; reconnect by selecting the checkout again. See [Hosted work](#hosted-work).
 

@@ -50,6 +50,45 @@ import Testing
         #expect(reopened.selectedCheckout == nil)
     }
 
+    @Test func delegatedWorkFreesTheComposerAndShowsTheSavedReport() async throws {
+        let h = try Harness()
+        defer { h.fixture.remove() }
+        await h.app.refresh().value
+        await h.app.openStandaloneChat("assistant-ada").value
+        let chat = try #require(h.app.standaloneChat)
+        chat.draft = "Delegate"
+        let sending = chat.send()
+        let deadline = ContinuousClock.now + .seconds(3)
+        while chat.work(for: "run-chat").first?.isRunning != true || chat.turns.value?.isEmpty != false {
+            if ContinuousClock.now >= deadline { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let running = try #require(chat.work(for: "run-chat").first)
+        #expect(running.project == "crumble")
+        #expect(running.isRunning)
+        #expect(running.workspace == "/checkouts/crumble")
+        #expect(chat.reply?.isRunning == false)
+        chat.draft = "While it runs"
+        #expect(chat.canSend)
+
+        try Data().write(to: h.fixture.root.appendingPathComponent("release"))
+        await sending.value
+        while chat.turns.value?.count != 2 {
+            if ContinuousClock.now >= deadline + .seconds(3) { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let done = try #require(chat.work(for: "run-chat").first)
+        #expect(done.outcome == .completed)
+        #expect(!done.isRunning)
+        #expect(chat.turns.value?.last?.userMessage == nil)
+        #expect(chat.turns.value?.last?.answer == "Crumble is fine.")
+        #expect(chat.workFailures.isEmpty)
+
+        await h.app.selectCheckout(Checkout(path: done.workspace ?? ""), detail: .conversation(done.conversationID)).value
+        #expect(h.app.standaloneChat == nil)
+        #expect(h.app.selectedCheckout?.path == "/checkouts/crumble")
+    }
+
     @Test func savedModelOverrideComesBeforeTheAssistantID() async throws {
         let h = try Harness()
         defer { h.fixture.remove() }
@@ -221,6 +260,16 @@ import Testing
                         printf 'Partial'
                         for i in 1 2 3 4 5; do /bin/sleep 1; done
                         exit 9
+                    elif [ "$2" = Delegate ]; then
+                        work='"project_work":[{"project_id":"p1","project_name":"crumble","workspace":"/checkouts/crumble","conversation_id":"conv-work","run_id":"run-work","outcome":"'
+                        printf '%s' '{"run_id":"run-chat","prompt":"Delegate","steering":[],"outcome":"completed","answer":"Starting.",'"$work"'running"}]}' > "$root/turn.json"
+                        printf 'conversation=conversation-ada run=run-chat\n' >&2
+                        printf 'Starting.'
+                        printf 'project_session=conv-work run=run-work source_run=run-chat project="crumble"\n' >&2
+                        for i in $(/usr/bin/seq 1 500); do [ -f "$root/release" ] && break; /bin/sleep 0.01; done
+                        printf '%s' '{"run_id":"run-chat","prompt":"Delegate","steering":[],"outcome":"completed","answer":"Starting.",'"$work"'completed"}]},{"run_id":"run-report","prompt":"","steering":[],"outcome":"completed","answer":"Crumble is fine.","project_session_reply":true}' > "$root/turn.json"
+                        printf 'project_session_end=completed run=run-work source_run=run-chat project="crumble"\n' >&2
+                        exit 0
                     elif [ "$2" = Fail ]; then
                         printf '%s' '{"run_id":"run-chat","prompt":"Fail","steering":[],"outcome":"failed","answer":""}' > "$root/turn.json"
                         printf 'conversation=conversation-ada run=run-chat\nrun=run-chat outcome=failed partial=false upstream_outcome=failed elapsed=1ms ttft=unknown tokens=unknown\ncallosum: fixture failed\n' >&2

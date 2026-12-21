@@ -1,3 +1,7 @@
+[tasks."desktop:mascot"]
+description = "Build the pinned bot-mascot framework for assistant avatars (needs Rust)"
+run = "scripts/build-bot-mascot.sh"
+
 [tasks."desktop:helpers"]
 description = "Build the two local helpers for desktop development"
 run = '''
@@ -8,7 +12,7 @@ go build -o apps/desktop/.build/dev/ ./cmd/callosum ./cmd/callosum-review
 
 [tasks.dev]
 description = "Run the incremental Swift debug build with local Go helpers"
-depends = ["desktop:helpers"]
+depends = ["desktop:helpers", "desktop:mascot"]
 run = '''
 export CALLOSUM_BIN="$PWD/apps/desktop/.build/dev/callosum"
 export CALLOSUM_REVIEW_BIN="$PWD/apps/desktop/.build/dev/callosum-review"
@@ -17,7 +21,7 @@ exec swift run --package-path apps/desktop -c debug CallosumDesktop
 
 [tasks."dev:axon"]
 description = "Run the debug desktop with Axon's local Soma connection"
-depends = ["desktop:helpers"]
+depends = ["desktop:helpers", "desktop:mascot"]
 run = '''
 set -eu
 swift build --package-path apps/desktop -c debug --product CallosumDesktop

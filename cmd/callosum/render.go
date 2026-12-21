@@ -69,9 +69,9 @@ func notice(errOut io.Writer, e runtime.Event) {
 	case runtime.EventAccepted:
 		accepted(&b, *e.Accepted)
 	case runtime.EventProjectSessionEnded:
-		_, _ = fmt.Fprintf(&b, "project_session_end=%s run=%s source_run=%s\n", e.SessionOutcome, e.Accepted.RunID, e.RunID)
+		_, _ = fmt.Fprintf(&b, "project_session_end=%s run=%s source_run=%s%s\n", e.SessionOutcome, e.Accepted.RunID, e.RunID, projectField(e.Project))
 	case runtime.EventProjectSessionStarted:
-		_, _ = fmt.Fprintf(&b, "project_session=%s run=%s source_run=%s\n", e.Accepted.ConversationID, e.Accepted.RunID, e.RunID)
+		_, _ = fmt.Fprintf(&b, "project_session=%s run=%s source_run=%s%s\n", e.Accepted.ConversationID, e.Accepted.RunID, e.RunID, projectField(e.Project))
 	case runtime.EventUnknownEffect:
 		o := e.Operation
 		_, _ = fmt.Fprintf(&b, "callosum: earlier run %s operation %s tool=%s effect=unknown; it may have taken effect, verify before retrying\n", o.RunID, o.OperationID, o.Tool)
@@ -353,4 +353,11 @@ func contextView(rt *runtime.Runtime, id string, limit int, out, errOut io.Write
 		return 1
 	}
 	return 0
+}
+
+func projectField(name string) string {
+	if name == "" {
+		return ""
+	}
+	return fmt.Sprintf(" project=%q", name)
 }

@@ -234,3 +234,26 @@ func TestProjectChatSessionProgress(t *testing.T) {
 		t.Fatal("expected a saved assistant-only reply after the chat turn")
 	}
 }
+
+func TestProjectAgentAddAndRemoveByProjectNameFromAnyDirectory(t *testing.T) {
+	t.Setenv("CALLOSUM_HOME", t.TempDir())
+	t.Chdir(t.TempDir())
+	ada := field(t, assistantOK(t, "create", "ada"), "assistant=")
+	var created runtime.ProjectReadView
+	projectJSON(t, &created, "create", "crumble")
+	t.Chdir(t.TempDir()) // not a checkout of any project
+
+	var added runtime.ProjectReadView
+	projectJSON(t, &added, "agent", "--", "add", "ada", "crumble") // as the desktop app sends it
+	if added.Project.ID != created.Project.ID || len(added.Agents) != 1 || added.Agents[0].AssistantID != ada || added.Agents[0].State != "associated" {
+		t.Fatalf("after add = %+v", added)
+	}
+	var removed runtime.ProjectReadView
+	projectJSON(t, &removed, "agent", "remove", "ada", "crumble")
+	if len(removed.Agents) != 1 || removed.Agents[0].State != "removed" {
+		t.Fatalf("after remove = %+v", removed.Agents)
+	}
+	if _, _, code := projectRun(t, "agent", "add", "ada", "nowhere"); code != 1 {
+		t.Fatalf("unknown project: status %d, want 1", code)
+	}
+}

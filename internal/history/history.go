@@ -154,7 +154,8 @@ type Options struct {
 	ProjectTurnWorkID string
 	// ProjectAssignmentWorkID requires active membership when admitting an assignment.
 	ProjectAssignmentWorkID string
-	// ProjectSessionReplyTo marks a tool-free next turn reporting this session.
+	// ProjectSessionReplyTo marks a tool-free next turn reporting this session
+	// in a project chat (ProjectTurnWorkID) or an assistant chat (AssistantChatID).
 	ProjectSessionReplyTo string
 	// ProjectChatWorkID binds a first accepted chat turn to its permanent identity.
 	ProjectChatWorkID string
@@ -595,8 +596,8 @@ func (s *Store) Begin(ctx context.Context, b Binding, id, prompt string, o Optio
 		return nil, fmt.Errorf("history: invalid request ID: %w", ErrInvalid)
 	case o.AssistantRoute != nil && (id == "" || o.AssistantTriggerID != "" || !o.Tools || o.SideOf != "" || o.HandoffOf != ""):
 		return nil, fmt.Errorf("history: assistant continuation must continue an agent conversation: %w", ErrInvalid)
-	case o.ProjectSessionReplyTo != "" && (id == "" || o.ProjectTurnWorkID == "" || o.Tools || o.SideOf != "" || o.HandoffOf != ""):
-		return nil, fmt.Errorf("history: session reporting requires a tool-free project chat continuation: %w", ErrInvalid)
+	case o.ProjectSessionReplyTo != "" && (id == "" || (o.ProjectTurnWorkID == "") == (o.AssistantChatID == "") || o.Tools || o.SideOf != "" || o.HandoffOf != ""):
+		return nil, fmt.Errorf("history: session reporting requires a tool-free project or assistant chat continuation: %w", ErrInvalid)
 	case o.Delegation != nil && (o.Delegation.Admit == nil || o.Delegation.Spend == nil):
 		return nil, fmt.Errorf("history: incomplete delegation policy: %w", ErrInvalid)
 	}
