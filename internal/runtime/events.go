@@ -31,6 +31,11 @@ const (
 	// EventRecoveryFailed reports an earlier run that cannot be read
 	// (RunID, Reason).
 	EventRecoveryFailed EventKind = "recovery_failed"
+	// EventCommandRecovered reports a scheduled command run whose owner
+	// ended before settlement, recorded as interrupted or stopped with a
+	// not-started or unknown launch (CommandRecovery). Nothing is re-armed,
+	// launched or retried.
+	EventCommandRecovered EventKind = "command_recovered"
 	// EventAccepted reports the admitted turn (Accepted). Nothing was sent
 	// before it.
 	EventAccepted EventKind = "accepted"
@@ -68,16 +73,18 @@ type Event struct {
 	// ParentRunID is set for events of a delegated run.
 	ParentRunID string
 
-	Progress  inference.Event
-	Guidance  *Guidance
-	MCP       *MCPAttachment
-	Settings  *Settings
-	Skill     *ActiveSkill
-	Recovery  *Recovery
-	Reason    string
-	Accepted  *Accepted
-	Operation *Operation
-	Child     *Child
+	Progress inference.Event
+	Guidance *Guidance
+	MCP      *MCPAttachment
+	Settings *Settings
+	Skill    *ActiveSkill
+	Recovery *Recovery
+	// CommandRecovery is set for EventCommandRecovered.
+	CommandRecovery *CommandRecovery
+	Reason          string
+	Accepted        *Accepted
+	Operation       *Operation
+	Child           *Child
 
 	Result      *inference.Result
 	Outstanding int

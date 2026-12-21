@@ -267,8 +267,8 @@ func followUpOfLiveRun(ctx context.Context, store *history.Store, b history.Bind
 }
 
 // recoverRuns records a recovery decision for every dead unfinished run in
-// the store and emits each one, and each run that cannot be read. It never
-// resumes anything.
+// the store, including scheduled command runs, and emits each one, and
+// each run that cannot be read. It never resumes anything.
 func recoverRuns(ctx context.Context, store *history.Store, emit func(Event)) error {
 	recovered, failed, err := store.Recover(ctx)
 	for _, r := range recovered {
@@ -277,7 +277,10 @@ func recoverRuns(ctx context.Context, store *history.Store, emit func(Event)) er
 	for _, f := range failed {
 		emit(Event{Kind: EventRecoveryFailed, RunID: f.RunID, Reason: f.Reason})
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	return recoverCommands(ctx, store, emit)
 }
 
 // busyError explains why agent run d did not get the workspace: a resent
