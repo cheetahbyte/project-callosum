@@ -8,7 +8,7 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 )
 
-// ComputerHub performs granted operations on paired Computers. *computer.Hub
+// ComputerHub performs operations on paired Computers. *computer.Hub
 // implements it: it settles every operation exactly once, never replays one
 // and never substitutes another Computer.
 type ComputerHub interface {

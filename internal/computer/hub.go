@@ -27,7 +27,7 @@ const (
 	hubDefaultTTL      = 10 * time.Minute
 	hubProgressBuffer  = 16
 	hubErrPairing      = "pairing refused"
-	hubErrNoGrant      = "no grant for this computer, workspace and capability"
+	hubErrNoCapability = "unknown computer or capability; nothing was sent"
 	hubErrNotAdvert    = "the computer does not currently offer this capability on this workspace"
 	hubErrDisconnected = "the computer is not connected; nothing was sent"
 	hubErrInterrupted  = "the connection to the computer was lost after the operation was sent; its effect is unknown and it was not replayed"
@@ -37,22 +37,14 @@ const (
 	hubErrTooLarge     = "the operation arguments are too large; nothing was sent"
 )
 
-// Grant authorizes the Runtime to request one Capability on one named
-// Workspace of a Computer.
-type Grant struct {
-	Workspace  string `json:"workspace"`
-	Capability string `json:"capability"`
-}
-
 // ComputerInfo describes a paired Computer.
 //
 //nolint:revive // exported: the name is fixed by the task contract; a bare Info would not say what it describes.
 type ComputerInfo struct {
-	ID          string  `json:"id"`
-	Name        string  `json:"name"`
-	Fingerprint string  `json:"fingerprint"`
-	Grants      []Grant `json:"grants"`
-	Connected   bool    `json:"connected"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Fingerprint string `json:"fingerprint"`
+	Connected   bool   `json:"connected"`
 	// Capabilities are those advertised by the current connection; empty
 	// when disconnected.
 	Capabilities []Capability `json:"capabilities"`
@@ -84,7 +76,7 @@ type Outcome struct {
 }
 
 // Hub is the Runtime side: it pairs Computers, accepts their outbound
-// connections and dispatches granted operations to them.
+// connections and dispatches operations the Computer advertises to them.
 type Hub struct {
 	// PingInterval is the keepalive period; a session silent for three
 	// intervals is closed. Zero means 15 seconds. Set it before Serve.
@@ -102,10 +94,9 @@ type Hub struct {
 }
 
 type hubComputer struct {
-	ID          string  `json:"id"`
-	Name        string  `json:"name"`
-	Fingerprint string  `json:"fingerprint"`
-	Grants      []Grant `json:"grants"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Fingerprint string `json:"fingerprint"`
 }
 
 type hubStateDoc struct {
@@ -114,7 +105,6 @@ type hubStateDoc struct {
 
 type hubPairing struct {
 	name       string
-	grants     []Grant
 	secretHash string // hex SHA-256 of the secret; the secret is not kept
 	expires    time.Time
 }
@@ -205,19 +195,14 @@ func hubWriteFile(path string, data []byte) error {
 }
 
 // NewPairing creates a single-use pairing for a Computer called name with
-// the given Grants, returning the token for the Computer operator. addr is
+// no Workspace policy of its own, returning the token for the Computer operator. addr is
 // the address the Computer should dial; ttl <= 0 means 10 minutes.
-func (h *Hub) NewPairing(name, addr string, grants []Grant, ttl time.Duration) (string, error) {
+func (h *Hub) NewPairing(name, addr string, ttl time.Duration) (string, error) {
 	if strings.TrimSpace(name) == "" {
 		return "", errors.New("computer: pairing needs a computer name")
 	}
 	if strings.TrimSpace(addr) == "" {
 		return "", errors.New("computer: pairing needs the address the computer dials")
-	}
-	for _, g := range grants {
-		if g.Workspace == "" || (g.Capability != CapList && g.Capability != CapRead) {
-			return "", fmt.Errorf("computer: invalid grant %q on workspace %q", g.Capability, g.Workspace)
-		}
 	}
 	if ttl <= 0 {
 		ttl = hubDefaultTTL
@@ -232,7 +217,6 @@ func (h *Hub) NewPairing(name, addr string, grants []Grant, ttl time.Duration) (
 	}
 	h.pairings[tok.PairingID] = hubPairing{
 		name:       name,
-		grants:     slices.Clone(grants),
 		secretHash: hubHashSecret(tok.Secret),
 		expires:    now.Add(ttl),
 	}
@@ -255,11 +239,7 @@ func (h *Hub) Computers() []ComputerInfo {
 			ID:           c.ID,
 			Name:         c.Name,
 			Fingerprint:  c.Fingerprint,
-			Grants:       slices.Clone(c.Grants),
 			Capabilities: []Capability{},
-		}
-		if info.Grants == nil {
-			info.Grants = []Grant{}
 		}
 		if s := h.sessions[c.ID]; s != nil {
 			info.Connected = true
@@ -402,7 +382,7 @@ func (h *Hub) redeemPairing(f Frame, fp string) (string, bool) {
 	if h.byFingerprintLocked(fp) != nil {
 		return "", false
 	}
-	c := &hubComputer{ID: NewID("cmp_"), Name: p.name, Fingerprint: fp, Grants: p.grants}
+	c := &hubComputer{ID: NewID("cmp_"), Name: p.name, Fingerprint: fp}
 	h.computers[c.ID] = c
 	if err := h.persistLocked(); err != nil {
 		delete(h.computers, c.ID)
@@ -616,8 +596,8 @@ func (h *Hub) Do(ctx context.Context, req Request, progress func(string)) Outcom
 		Capability:  req.Capability,
 		Workspace:   req.Workspace,
 	}
-	if !h.granted(req) {
-		return h.settle(out, StatusDenied, hubErrNoGrant)
+	if !h.dispatchable(req) {
+		return h.settle(out, StatusDenied, hubErrNoCapability)
 	}
 	s, status := h.awaitSession(ctx, req.Computer, req.Wait)
 	if s == nil {
@@ -653,14 +633,14 @@ func (h *Hub) Do(ctx context.Context, req Request, progress func(string)) Outcom
 	return h.awaitOutcome(ctx, s, op, out, progress)
 }
 
-func (h *Hub) granted(req Request) bool {
+// dispatchable reports whether req names a paired Computer and one of the
+// protocol's read-only Capabilities. Which Workspaces and Capabilities a
+// Computer provides is decided by its operator and learned from what it
+// advertises; the Runtime keeps no second policy (ADR 0011).
+func (h *Hub) dispatchable(req Request) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	c := h.computers[req.Computer]
-	if c == nil {
-		return false
-	}
-	return slices.Contains(c.Grants, Grant{Workspace: req.Workspace, Capability: req.Capability})
+	return h.computers[req.Computer] != nil && (req.Capability == CapList || req.Capability == CapRead)
 }
 
 // awaitSession returns the Computer's session, waiting up to wait for one.

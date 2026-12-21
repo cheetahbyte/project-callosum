@@ -59,9 +59,9 @@ func hubTestStart(t *testing.T, dir string) *hubTestEnv {
 	return env
 }
 
-func (e *hubTestEnv) token(t *testing.T, name string, grants []Grant, ttl time.Duration) PairingToken {
+func (e *hubTestEnv) token(t *testing.T, name string, ttl time.Duration) PairingToken {
 	t.Helper()
-	s, err := e.hub.NewPairing(name, e.addr, grants, ttl)
+	s, err := e.hub.NewPairing(name, e.addr, ttl)
 	if err != nil {
 		t.Fatalf("NewPairing: %v", err)
 	}
@@ -238,13 +238,11 @@ func hubTestCaps(names ...string) []Capability {
 	return caps
 }
 
-var hubTestGrants = []Grant{{Workspace: "docs", Capability: CapList}, {Workspace: "docs", Capability: CapRead}}
-
-// hubTestPaired pairs a fresh identity with the given grants.
-func hubTestPaired(t *testing.T, e *hubTestEnv, grants []Grant) (Identity, string) {
+// hubTestPaired pairs a fresh identity.
+func hubTestPaired(t *testing.T, e *hubTestEnv) (Identity, string) {
 	t.Helper()
 	id := testPeerIdentity(t)
-	reply := testPeerPair(t, e, id, e.token(t, "laptop", grants, time.Minute))
+	reply := testPeerPair(t, e, id, e.token(t, "laptop", time.Minute))
 	if reply.Type != TypePaired || !strings.HasPrefix(reply.ComputerID, "cmp_") {
 		t.Fatalf("pair reply = %+v, want paired", reply)
 	}
@@ -299,13 +297,13 @@ func hubTestRoundTrip(t *testing.T, e *hubTestEnv, p *testPeer, req Request) Fra
 
 func TestHubPairsAndListsConnectedComputer(t *testing.T) {
 	e := hubTestStart(t, t.TempDir())
-	id, cid := hubTestPaired(t, e, hubTestGrants)
+	id, cid := hubTestPaired(t, e)
 
 	c, ok := e.computer(t, cid)
 	if !ok {
 		t.Fatalf("paired computer %s not listed", cid)
 	}
-	if c.Name != "laptop" || c.Fingerprint != id.Fingerprint || len(c.Grants) != 2 || c.Connected || len(c.Capabilities) != 0 {
+	if c.Name != "laptop" || c.Fingerprint != id.Fingerprint || c.Connected || len(c.Capabilities) != 0 {
 		t.Fatalf("after pairing: %+v", c)
 	}
 
@@ -320,7 +318,7 @@ func TestHubPairsAndListsConnectedComputer(t *testing.T) {
 func TestHubComputersSortedByName(t *testing.T) {
 	e := hubTestStart(t, t.TempDir())
 	for _, name := range []string{"zeta", "alpha", "mid"} {
-		reply := testPeerPair(t, e, testPeerIdentity(t), e.token(t, name, nil, time.Minute))
+		reply := testPeerPair(t, e, testPeerIdentity(t), e.token(t, name, time.Minute))
 		if reply.Type != TypePaired {
 			t.Fatalf("pair %s: %+v", name, reply)
 		}
@@ -336,17 +334,14 @@ func TestHubComputersSortedByName(t *testing.T) {
 
 func TestHubRefusesInvalidPairingRequests(t *testing.T) {
 	e := hubTestStart(t, t.TempDir())
-	if _, err := e.hub.NewPairing("x", e.addr, []Grant{{Workspace: "docs", Capability: "shell"}}, 0); err == nil {
-		t.Fatalf("NewPairing accepted a shell grant")
-	}
-	if _, err := e.hub.NewPairing("", e.addr, nil, 0); err == nil {
+	if _, err := e.hub.NewPairing("", e.addr, 0); err == nil {
 		t.Fatalf("NewPairing accepted an empty name")
 	}
 }
 
 func TestHubWrongSecretConsumesPairing(t *testing.T) {
 	e := hubTestStart(t, t.TempDir())
-	tok := e.token(t, "laptop", hubTestGrants, time.Minute)
+	tok := e.token(t, "laptop", time.Minute)
 	id := testPeerIdentity(t)
 
 	wrong := tok
@@ -360,7 +355,7 @@ func TestHubWrongSecretConsumesPairing(t *testing.T) {
 
 func TestHubRefusesReusedToken(t *testing.T) {
 	e := hubTestStart(t, t.TempDir())
-	tok := e.token(t, "laptop", hubTestGrants, time.Minute)
+	tok := e.token(t, "laptop", time.Minute)
 	if reply := testPeerPair(t, e, testPeerIdentity(t), tok); reply.Type != TypePaired {
 		t.Fatalf("first use: %+v", reply)
 	}
@@ -372,7 +367,7 @@ func TestHubRefusesReusedToken(t *testing.T) {
 
 func TestHubRefusesExpiredToken(t *testing.T) {
 	e := hubTestStart(t, t.TempDir())
-	tok := e.token(t, "laptop", hubTestGrants, time.Millisecond)
+	tok := e.token(t, "laptop", time.Millisecond)
 	time.Sleep(10 * time.Millisecond)
 	testPeerExpectRefused(t, testPeerPair(t, e, testPeerIdentity(t), tok))
 	if n := len(e.hub.Computers()); n != 0 {
@@ -382,15 +377,15 @@ func TestHubRefusesExpiredToken(t *testing.T) {
 
 func TestHubRefusesUnknownPairingID(t *testing.T) {
 	e := hubTestStart(t, t.TempDir())
-	tok := e.token(t, "laptop", hubTestGrants, time.Minute)
+	tok := e.token(t, "laptop", time.Minute)
 	tok.PairingID = NewID("pair_")
 	testPeerExpectRefused(t, testPeerPair(t, e, testPeerIdentity(t), tok))
 }
 
 func TestHubRefusesPairingAnAlreadyPairedIdentity(t *testing.T) {
 	e := hubTestStart(t, t.TempDir())
-	id, _ := hubTestPaired(t, e, hubTestGrants)
-	testPeerExpectRefused(t, testPeerPair(t, e, id, e.token(t, "again", nil, time.Minute)))
+	id, _ := hubTestPaired(t, e)
+	testPeerExpectRefused(t, testPeerPair(t, e, id, e.token(t, "again", time.Minute)))
 	if n := len(e.hub.Computers()); n != 1 {
 		t.Fatalf("%d computers registered, want 1", n)
 	}
@@ -406,7 +401,7 @@ func TestHubRefusesHelloFromUnpairedIdentity(t *testing.T) {
 
 func TestHubRefusesProtocolMismatch(t *testing.T) {
 	e := hubTestStart(t, t.TempDir())
-	id, cid := hubTestPaired(t, e, hubTestGrants)
+	id, cid := hubTestPaired(t, e)
 	reply := testPeerExchange(t, e, id, Frame{Type: TypeHello, Protocol: ProtocolVersion + 1})
 	if reply.Type != TypeError || reply.Error == "" {
 		t.Fatalf("reply = %+v, want error", reply)
@@ -455,7 +450,7 @@ func TestHubClosesPlainTCPGarbage(t *testing.T) {
 
 func TestHubClosesOversizedFirstFrame(t *testing.T) {
 	e := hubTestStart(t, t.TempDir())
-	tok := e.token(t, "laptop", hubTestGrants, time.Minute)
+	tok := e.token(t, "laptop", time.Minute)
 	id := testPeerIdentity(t)
 	c := testPeerDial(t, e, id)
 	big := Frame{Type: TypePair, PairingID: tok.PairingID, Secret: tok.Secret, Message: strings.Repeat("x", PreAuthFrameBytes)}
@@ -475,7 +470,7 @@ func TestHubClosesOversizedFirstFrame(t *testing.T) {
 
 func TestHubClosesUnexpectedFirstFrame(t *testing.T) {
 	e := hubTestStart(t, t.TempDir())
-	id, cid := hubTestPaired(t, e, hubTestGrants)
+	id, cid := hubTestPaired(t, e)
 	c := testPeerDial(t, e, id)
 	if err := c.Write(Frame{Type: TypeOutcome, ID: "op_x", Status: StatusOK}); err != nil {
 		t.Fatal(err)
@@ -502,7 +497,7 @@ func TestHubSilentConnectionDoesNotBlockOthers(t *testing.T) {
 	testPeerDial(t, e, testPeerIdentity(t)) // handshake done, no frame
 
 	start := time.Now()
-	id, cid := hubTestPaired(t, e, hubTestGrants)
+	id, cid := hubTestPaired(t, e)
 	testPeerConnect(t, e, id, cid, hubTestCaps("fs.list@docs"))
 	if elapsed := time.Since(start); elapsed >= PreAuthTimeout/2 {
 		t.Fatalf("pairing took %v behind silent connections", elapsed)
@@ -511,7 +506,7 @@ func TestHubSilentConnectionDoesNotBlockOthers(t *testing.T) {
 
 func TestHubDoPassesResultAndProgress(t *testing.T) {
 	e := hubTestStart(t, t.TempDir())
-	id, cid := hubTestPaired(t, e, hubTestGrants)
+	id, cid := hubTestPaired(t, e)
 	p := testPeerConnect(t, e, id, cid, hubTestCaps("fs.list@docs", "fs.read@docs"))
 
 	req := hubTestReq(cid, CapRead)
@@ -538,7 +533,7 @@ func TestHubDoPassesResultAndProgress(t *testing.T) {
 
 func TestHubDoPassesFailureAndSanitizesStatus(t *testing.T) {
 	e := hubTestStart(t, t.TempDir())
-	id, cid := hubTestPaired(t, e, hubTestGrants)
+	id, cid := hubTestPaired(t, e)
 	p := testPeerConnect(t, e, id, cid, hubTestCaps("fs.list@docs"))
 
 	ch := hubTestDo(t.Context(), e, hubTestReq(cid, CapList))
@@ -556,18 +551,17 @@ func TestHubDoPassesFailureAndSanitizesStatus(t *testing.T) {
 	}
 }
 
-func TestHubDeniesWithoutSending(t *testing.T) {
+func TestHubDeniesUnadvertisedOrUnknownWithoutSending(t *testing.T) {
 	e := hubTestStart(t, t.TempDir())
-	id, cid := hubTestPaired(t, e, []Grant{{Workspace: "docs", Capability: CapList}, {Workspace: "docs", Capability: CapRead}})
-	p := testPeerConnect(t, e, id, cid, hubTestCaps("fs.list@docs", "fs.list@other", "fs.read@other"))
+	id, cid := hubTestPaired(t, e)
+	p := testPeerConnect(t, e, id, cid, hubTestCaps("fs.list@docs"))
 
 	denied := []Request{
-		{Computer: cid, Capability: CapList, Workspace: "other"},          // advertised, not granted
-		{Computer: cid, Capability: CapRead, Workspace: "other"},          // advertised, not granted
-		{Computer: cid, Capability: CapRead, Workspace: "docs"},           // granted, not advertised
-		{Computer: cid, Capability: "shell", Workspace: "docs"},           // never granted
+		{Computer: cid, Capability: CapList, Workspace: "other"},          // workspace not advertised
+		{Computer: cid, Capability: CapRead, Workspace: "docs"},           // capability not advertised
+		{Computer: cid, Capability: "shell", Workspace: "docs"},           // not a protocol capability
 		{Computer: "cmp_unknown", Capability: CapList, Workspace: "docs"}, // unknown computer
-		{Computer: cid, Capability: CapList, Workspace: "Docs"},           // grants match exactly
+		{Computer: cid, Capability: CapList, Workspace: "Docs"},           // workspace names match exactly
 		{Computer: cid, Capability: CapList, Workspace: "docs"},           // allowed, sent below
 	}
 	for _, req := range denied[:len(denied)-1] {
@@ -583,13 +577,13 @@ func TestHubDeniesWithoutSending(t *testing.T) {
 	// was sent for the denied ones.
 	op := hubTestRoundTrip(t, e, p, denied[len(denied)-1])
 	if op.Capability != CapList || op.Workspace != "docs" {
-		t.Fatalf("first op = %+v, want the granted fs.list", op)
+		t.Fatalf("first op = %+v, want the advertised fs.list", op)
 	}
 }
 
 func TestHubDisconnectedWithoutWaiting(t *testing.T) {
 	e := hubTestStart(t, t.TempDir())
-	_, cid := hubTestPaired(t, e, hubTestGrants)
+	_, cid := hubTestPaired(t, e)
 	out := e.hub.Do(t.Context(), hubTestReq(cid, CapList), nil)
 	if out.Status != StatusDisconnected {
 		t.Fatalf("outcome = %+v, want disconnected", out)
@@ -603,7 +597,7 @@ func TestHubDisconnectedWithoutWaiting(t *testing.T) {
 
 func TestHubWaitCancelled(t *testing.T) {
 	e := hubTestStart(t, t.TempDir())
-	_, cid := hubTestPaired(t, e, hubTestGrants)
+	_, cid := hubTestPaired(t, e)
 	ctx, cancel := context.WithCancel(t.Context())
 	req := hubTestReq(cid, CapList)
 	req.Wait = time.Minute
@@ -616,7 +610,7 @@ func TestHubWaitCancelled(t *testing.T) {
 
 func TestHubWaitsForComputerToConnect(t *testing.T) {
 	e := hubTestStart(t, t.TempDir())
-	id, cid := hubTestPaired(t, e, hubTestGrants)
+	id, cid := hubTestPaired(t, e)
 	req := hubTestReq(cid, CapList)
 	req.Wait = hubTestTimeout
 	ch := hubTestDo(t.Context(), e, req)
@@ -631,7 +625,7 @@ func TestHubWaitsForComputerToConnect(t *testing.T) {
 
 func TestHubInterruptedIsNotReplayed(t *testing.T) {
 	e := hubTestStart(t, t.TempDir())
-	id, cid := hubTestPaired(t, e, hubTestGrants)
+	id, cid := hubTestPaired(t, e)
 	caps := hubTestCaps("fs.list@docs")
 	p := testPeerConnect(t, e, id, cid, caps)
 
@@ -656,7 +650,7 @@ func TestHubInterruptedIsNotReplayed(t *testing.T) {
 
 func TestHubCancelTellsComputerAndDropsLateOutcome(t *testing.T) {
 	e := hubTestStart(t, t.TempDir())
-	id, cid := hubTestPaired(t, e, hubTestGrants)
+	id, cid := hubTestPaired(t, e)
 	p := testPeerConnect(t, e, id, cid, hubTestCaps("fs.list@docs"))
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -676,7 +670,7 @@ func TestHubCancelTellsComputerAndDropsLateOutcome(t *testing.T) {
 
 func TestHubNewerSessionReplacesOlder(t *testing.T) {
 	e := hubTestStart(t, t.TempDir())
-	id, cid := hubTestPaired(t, e, hubTestGrants)
+	id, cid := hubTestPaired(t, e)
 	old := testPeerConnect(t, e, id, cid, hubTestCaps("fs.list@docs"))
 
 	ch := hubTestDo(t.Context(), e, hubTestReq(cid, CapList))
@@ -695,7 +689,7 @@ func TestHubNewerSessionReplacesOlder(t *testing.T) {
 
 func TestHubClosesSessionThatStopsAnswering(t *testing.T) {
 	e := hubTestStart(t, t.TempDir())
-	id, cid := hubTestPaired(t, e, hubTestGrants)
+	id, cid := hubTestPaired(t, e)
 	c := testPeerDial(t, e, id)
 	if err := c.Write(Frame{Type: TypeHello, Protocol: ProtocolVersion}); err != nil {
 		t.Fatal(err)
@@ -709,7 +703,7 @@ func TestHubClosesSessionThatStopsAnswering(t *testing.T) {
 
 func TestHubAnswersPingAndKeepsActiveSession(t *testing.T) {
 	e := hubTestStart(t, t.TempDir())
-	id, cid := hubTestPaired(t, e, hubTestGrants)
+	id, cid := hubTestPaired(t, e)
 	p := testPeerConnect(t, e, id, cid, hubTestCaps("fs.list@docs"))
 	p.send(t, Frame{Type: TypePing})
 	if f := p.next(t); f.Type != TypePong {
@@ -722,7 +716,7 @@ func TestHubAnswersPingAndKeepsActiveSession(t *testing.T) {
 
 func TestHubRevokeDisconnectsAndRefuses(t *testing.T) {
 	e := hubTestStart(t, t.TempDir())
-	id, cid := hubTestPaired(t, e, hubTestGrants)
+	id, cid := hubTestPaired(t, e)
 	p := testPeerConnect(t, e, id, cid, hubTestCaps("fs.list@docs"))
 
 	ch := hubTestDo(t.Context(), e, hubTestReq(cid, CapList))
@@ -760,8 +754,8 @@ func TestHubRevokeDisconnectsAndRefuses(t *testing.T) {
 func TestHubReopenKeepsComputersAndIdentity(t *testing.T) {
 	dir := t.TempDir()
 	e := hubTestStart(t, dir)
-	id, cid := hubTestPaired(t, e, hubTestGrants)
-	pending := e.token(t, "pending", nil, time.Minute)
+	id, cid := hubTestPaired(t, e)
+	pending := e.token(t, "pending", time.Minute)
 	fp := e.hub.Fingerprint()
 	e.stop()
 
@@ -770,7 +764,7 @@ func TestHubReopenKeepsComputersAndIdentity(t *testing.T) {
 		t.Fatalf("fingerprint changed across reopen")
 	}
 	c, ok := e2.computer(t, cid)
-	if !ok || c.Name != "laptop" || c.Fingerprint != id.Fingerprint || len(c.Grants) != 2 || c.Grants[0] != hubTestGrants[0] || c.Grants[1] != hubTestGrants[1] {
+	if !ok || c.Name != "laptop" || c.Fingerprint != id.Fingerprint {
 		t.Fatalf("after reopen: %+v (found %v)", c, ok)
 	}
 	p := testPeerConnect(t, e2, id, cid, hubTestCaps("fs.list@docs"))
@@ -783,8 +777,8 @@ func TestHubReopenKeepsComputersAndIdentity(t *testing.T) {
 func TestHubStateIsOwnerOnlyAndHoldsNoSecrets(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "state")
 	e := hubTestStart(t, dir)
-	hubTestPaired(t, e, hubTestGrants)
-	pending := e.token(t, "pending", nil, time.Minute)
+	hubTestPaired(t, e)
+	pending := e.token(t, "pending", time.Minute)
 
 	info, err := os.Stat(dir)
 	if err != nil {

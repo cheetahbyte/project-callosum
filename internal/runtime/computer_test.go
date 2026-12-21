@@ -25,11 +25,6 @@ import (
 
 const remoteWorkspace = "docs"
 
-var remoteGrants = []computer.Grant{
-	{Workspace: remoteWorkspace, Capability: computer.CapList},
-	{Workspace: remoteWorkspace, Capability: computer.CapRead},
-}
-
 // computerHost is a runtime wired to a Computer hub on loopback.
 type computerHost struct {
 	rt        *runtime.Runtime
@@ -63,7 +58,7 @@ func newComputerHost(t *testing.T) *computerHost {
 // pair pairs a new Computer and returns its ID and state directory.
 func (h *computerHost) pair(t *testing.T, name string) (id, stateDir string) {
 	t.Helper()
-	token, err := h.hub.NewPairing(name, h.addr, remoteGrants, time.Minute)
+	token, err := h.hub.NewPairing(name, h.addr, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -379,7 +374,7 @@ func TestUnavailableComputerNeverFallsBackToAnotherOrTheLocalWorkspace(t *testin
 	}
 }
 
-func TestUngrantedWorkspaceIsDeniedWithoutReachingTheComputer(t *testing.T) {
+func TestUnadvertisedWorkspaceIsDeniedWithoutReachingTheComputer(t *testing.T) {
 	h := newComputerHost(t)
 	p := h.newPeer(t, "box", false)
 	p.connect()

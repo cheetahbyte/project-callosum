@@ -2,7 +2,7 @@
 //
 // A Computer is paired explicitly with a single-use token, then dials out to
 // the Runtime over mutually authenticated TLS 1.3, registers the Capabilities
-// it provides and performs the read-only operations the Runtime is granted.
+// it provides and performs the read-only operations on the Workspaces its operator exposes.
 // Peers are identified by the SHA-256 fingerprint of their public key. All
 // cryptography is the Go standard library.
 //
@@ -77,7 +77,7 @@ const (
 	StatusOK           = "ok"
 	StatusFailed       = "failed"
 	StatusCancelled    = "cancelled"
-	StatusDenied       = "denied"       // no Grant or not advertised; nothing sent
+	StatusDenied       = "denied"       // unknown Computer or Capability, or not advertised; nothing sent
 	StatusDisconnected = "disconnected" // Computer not connected; nothing sent
 	StatusInterrupted  = "interrupted"  // sent, connection lost; effect unknown
 )

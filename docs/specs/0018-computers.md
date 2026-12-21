@@ -1,0 +1,47 @@
+# 0018 — Computers
+
+**Status:** Partially implemented · **Milestone:** M5.1 · Issue [#14](https://github.com/cheetahbyte/project-callosum/issues/14)
+
+A user explicitly pairs a remote Computer with a Runtime. The Computer dials out, advertises the read-only Capabilities it actually provides, and an agent run that selects it can list and read the Workspaces its operator exposes. See the [README](../../README.md#computers-and-capabilities), [trusted agents](../adr/0011-trusted-agents.md) and [execution ownership](../adr/0003-execution-ownership.md).
+
+## Authority
+
+The Runtime keeps no per-Computer, per-Workspace or per-Capability policy: no Grants, tiers or approvals (ADR 0011). Choosing to pair a Computer is the explicit connection. What it can do is what its operator exposes (`name=path`) and it advertises; the Computer enforces that itself, so a mistaken or compromised Runtime cannot reach past the exposed Workspaces. What the Runtime does enforce is authentication, argument validation, bounds, cancellation and honest outcomes.
+
+## Pairing and identity
+
+- Each side has a long-lived key pair and self-signed certificate in its own owner-only state directory. A peer is identified by the SHA-256 fingerprint of its public key.
+- The Runtime creates a single-use, expiring pairing (default 10 minutes) naming the Computer. The token carries the Runtime address and fingerprint, a pairing ID and a random secret. The Computer connects over TLS 1.3, verifies the Runtime fingerprint before sending anything, presents its certificate and sends the secret. The Runtime compares it in constant time, consumes the pairing on the first attempt and records the Computer's fingerprint and name. Pending pairings and secrets are never stored.
+- Revoking a Computer closes its connection and refuses its identity. A revoked or unknown identity is a terminal error for the Computer process.
+- Standard library cryptography only: `crypto/tls` (mutual TLS 1.3), `crypto/x509`, `crypto/ed25519`, `crypto/sha256`, `crypto/subtle`.
+
+## Connection
+
+- The Computer always dials out. After a bounded pre-authentication read the Runtime accepts only a pairing attempt or a hello from a registered fingerprint. Frames are newline-delimited, size-bounded JSON: hello and registered capabilities, operation, progress, cancellation, outcome and keepalive.
+- The Computer reconnects with backoff and registers again. A newer connection of the same Computer replaces the older one.
+
+## Capabilities
+
+`fs.list` and `fs.read` on each exposed Workspace, reusing the [local tools](0004-local-tools.md) read-only contract: paged results, containment enforced during access, no host paths in errors. There is no shell, write, process or network Capability. The Runtime dispatches an operation only to a connected Computer that currently advertises that Capability on that Workspace; anything else is `denied` and nothing is sent. The Computer independently refuses an unexposed Workspace, a path escape and any other Capability.
+
+## Execution
+
+- **Selection.** `runtime.Request.Computer` and `ComputerWorkspace` name one paired Computer and one Workspace of it, together or not at all, for one ordinary agent run. `runtime.Options.Computers` supplies the hub; without it the request is refused before anything is recorded or sent. Side questions and follow-ups are refused. Nothing is persisted or restored, and delegated children do not receive it. Nothing in `cmd/callosum` or the desktop selects a Computer yet.
+- **Tools.** Only a run that selected a Computer is offered `computer_list(path, offset?)` and `computer_read(path, offset?)`, on exactly that pair. Paths are relative; one that leaves the workspace lexically is rejected before dispatch. The model cannot name another Computer or Workspace.
+- **Trace.** Each call is an ordinary operation of the run in work history, recorded before dispatch with its outcome and effect. Its operation ID is the Computer operation ID: the hub's diagnostics, the Computer's operation frame and the report returned to the model all carry it. The report (`status`, `operation_id`, `computer`, `workspace`, result or error) is stored like any tool result, only where the run retains context.
+- **Statuses.** `ok` is outcome `ok`. `failed`, `denied` and `disconnected` are outcome `error` with effect `none`; nothing was sent for the latter two. `interrupted` (sent, connection lost) and `cancelled` are effect `unknown`: the operation is never replayed and an interrupted result is never masked from the context. A later reconnect does not resume or repeat it. If the model asks again that is a new operation of its own.
+- **No fallback.** The Runtime never substitutes another Computer or the local workspace, and does not wait for a disconnected Computer.
+
+## Acceptance
+
+Proof is `internal/computer` (hub and agent against hand-written peers on loopback) and `internal/runtime/computer_test.go` (real runs against a real agent and scripted peers, all in temporary directories):
+
+- [x] A run lists and reads a paired Computer's Workspace and the operations trace to the run.
+- [x] A disconnect mid-operation is `interrupted` with unknown effect; the Computer sees one operation, even after it reconnects.
+- [x] An unavailable Computer never falls back to another Computer or a local file.
+- [x] An unadvertised Workspace or Capability is `denied` without reaching the Computer; the Computer refuses escapes and unexposed Workspaces itself.
+- [x] Unpaired keys, plain TCP, wrong, reused or expired secrets and a wrong Runtime fingerprint are refused; a revoked Computer cannot reconnect.
+
+## Not yet
+
+An operator interface and process (`cmd/callosum-computer`), a client flag or UI to select a Computer, durable pairing in the Runtime process of `cmd/callosum`, writes, shell, PTYs, browser or GUI Capabilities, large file streaming, provisioning, key rotation, multi-user access and NAT relays. Reading a remote Workspace is not recorded as a file change.
