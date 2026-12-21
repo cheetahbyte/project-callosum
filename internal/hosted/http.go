@@ -25,7 +25,13 @@ const (
 	frameBatch      = 128 // events taken from a log per lock
 )
 
-func (h *Host) routes() http.Handler { return h.mux() }
+func (h *Host) routes() http.Handler {
+	mux := h.mux()
+	if h.access != nil {
+		h.socketAdmin(mux)
+	}
+	return mux
+}
 
 // mux serves the host's routes, shared by the socket and remote clients.
 func (h *Host) mux() *http.ServeMux {

@@ -27,7 +27,8 @@
 // owned by the effective user and closed to group and others, and the socket
 // is created with mode 0600. Any process of that user can use the host.
 // Paired network clients are served only through ServeRemote, on a
-// listener the caller opens; they authenticate with a credential.
+// listener explicitly configured in Options.Remote or supplied by the
+// caller; they authenticate with a credential.
 //
 // Limitations:
 //   - Events and cursors are held in memory only. An in-memory host's
@@ -90,6 +91,8 @@ type Options struct {
 	// directory must be private to the effective user (see the package
 	// documentation); only a missing final directory is created.
 	SocketPath string
+	// Remote is optional. Nil keeps the host socket-only.
+	Remote *RemoteConfig
 	// Run performs each run of an in-memory host. Exactly one of Run and
 	// Runtime is required.
 	Run RunFunc
@@ -165,10 +168,11 @@ func orDefault[T int | time.Duration](v, def T) T {
 
 // Host owns runs and serves them on its socket. Create it with Listen.
 type Host struct {
-	opts Options
-	ln   net.Listener
-	lock *os.File
-	srv  *http.Server
+	opts   Options
+	ln     net.Listener
+	lock   *os.File
+	srv    *http.Server
+	access *remoteAccess // optional network listener and its socket-only administration
 
 	info wire.HostInfo // Workspace is set for a durable host
 
@@ -234,6 +238,12 @@ func Listen(opts Options) (*Host, error) {
 
 		listChanged: make(chan struct{}),
 	}
+	if opts.Remote != nil {
+		h.access, err = openRemoteAccess(opts.SocketPath, *opts.Remote)
+		if err != nil {
+			return nil, errors.Join(err, h.Close())
+		}
+	}
 	h.srv = &http.Server{
 		Handler:           h.routes(),
 		ReadHeaderTimeout: 10 * time.Second,
@@ -247,7 +257,8 @@ func Listen(opts Options) (*Host, error) {
 	return h, nil
 }
 
-// Serve serves the socket until ctx is done, then shuts down: it refuses
+// Serve serves the socket and any explicitly configured network listener
+// until ctx is done or a listener fails, then shuts down: it refuses
 // new runs, cancels active ones, waits for every run to end so connected
 // observers receive its outcome, closes the server and removes the socket.
 // It returns nil after a clean shutdown and may be called once.
@@ -258,12 +269,18 @@ func (h *Host) Serve(ctx context.Context) error {
 	errc := make(chan error, 1)
 	go func() { errc <- h.srv.Serve(h.ln) }()
 
-	var serveErr error
+	remoteCtx, stopRemote := context.WithCancel(ctx)
+	defer stopRemote()
+	remoteDone := h.serveAccess(remoteCtx)
+	var serveErr, remoteErr error
 	select {
 	case <-ctx.Done():
 	case serveErr = <-errc:
 		errc = nil
+	case remoteErr = <-remoteDone:
+		remoteDone = nil
 	}
+	stopRemote()
 	h.shutdown()
 	h.wg.Wait()
 
@@ -278,10 +295,14 @@ func (h *Host) Serve(ctx context.Context) error {
 	if errors.Is(serveErr, http.ErrServerClosed) {
 		serveErr = nil
 	}
-	return errors.Join(serveErr, h.Close())
+	if remoteDone != nil {
+		remoteErr = <-remoteDone
+	}
+	return errors.Join(serveErr, remoteErr, h.Close())
 }
 
-// Close removes the socket and releases its lock. It is for a Host that
+// Close removes the socket, closes any configured listener and releases
+// the socket lock. It is for a Host that
 // is not served; Serve calls it on return, and later calls do nothing.
 func (h *Host) Close() error {
 	h.closeOnce.Do(func() {
@@ -291,6 +312,11 @@ func (h *Host) Close() error {
 		}
 		if err := os.Remove(h.opts.SocketPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 			h.closeErr = errors.Join(h.closeErr, fmt.Errorf("hosted: cannot remove the socket: %w", err))
+		}
+		if h.access != nil {
+			if err := h.access.listener.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+				h.closeErr = errors.Join(h.closeErr, err)
+			}
 		}
 		h.closeErr = errors.Join(h.closeErr, h.lock.Close())
 	})
