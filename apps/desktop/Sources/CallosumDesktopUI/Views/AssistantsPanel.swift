@@ -5,16 +5,28 @@ import SwiftUI
 /// read their memory and responsibilities, assign one and trigger it. Opening
 /// it only reads; work starts only from the confirmation sheet.
 struct AssistantsPanel: View {
-    @Bindable var assistants: AssistantsModel
-    let checkoutName: String
+    let model: AppModel
+    private var assistants: AssistantsModel { model.assistants }
 
     var body: some View {
-        HSplitView {
-            sidebar.frame(minWidth: 200, idealWidth: 220, maxWidth: 280)
-            detail.frame(minWidth: 380, maxWidth: .infinity)
+        @Bindable var assistants = model.assistants
+        VStack(spacing: 0) {
+            HSplitView {
+                sidebar.frame(minWidth: 200, idealWidth: 220, maxWidth: 280)
+                detail.frame(minWidth: 380, maxWidth: .infinity)
+            }
+            if model.isOpeningAssistantResult {
+                Divider()
+                ProgressView("Opening saved conversation…").controlSize(.small).padding(8)
+            } else if let error = model.assistantResultError {
+                Divider()
+                Text(error).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(8)
+            }
         }
         .frame(minWidth: 720, minHeight: 460)
         .task { await assistants.reload().value }
+        .onChange(of: assistants.selected) { model.cancelAssistantResultOpen() }
         .sheet(item: $assistants.confirmation) { _ in
             ConfirmTriggerSheet(assistants: assistants)
         }
@@ -26,7 +38,8 @@ struct AssistantsPanel: View {
     }
 
     private var sidebar: some View {
-        VStack(spacing: 0) {
+        @Bindable var assistants = model.assistants
+        return VStack(spacing: 0) {
             switch assistants.assistants {
             case .idle, .loading:
                 LoadingView(title: "Loading assistants\u{2026}")
@@ -68,13 +81,14 @@ struct AssistantsPanel: View {
             FailureView(title: "Could Not Load Assistant", message: message) { assistants.reload() }
         case .loaded(let value):
             ScrollView {
+                @Bindable var assistants = model.assistants
                 VStack(alignment: .leading, spacing: 8) {
                     Text(value.assistant.name).font(.title2.bold())
                     SectionHeader(title: "Memory", count: value.memory.count)
                     MemoryList(entries: value.memory)
                     SectionHeader(title: "Responsibilities", count: value.responsibilities.count)
-                    ForEach(value.responsibilities) { ResponsibilityCard(assistants: assistants, responsibility: $0) }
-                    SectionHeader(title: "Assign in \(checkoutName)")
+                    ForEach(value.responsibilities) { ResponsibilityCard(model: model, responsibility: $0) }
+                    SectionHeader(title: "Assign in \(model.selectedCheckout?.name ?? "checkout")")
                     HStack(alignment: .top) {
                         TextField("Objective", text: $assistants.objective, axis: .vertical)
                             .lineLimit(1...4)
@@ -109,8 +123,9 @@ private struct MemoryList: View {
 }
 
 private struct ResponsibilityCard: View {
-    let assistants: AssistantsModel
+    let model: AppModel
     let responsibility: Responsibility
+    private var assistants: AssistantsModel { model.assistants }
 
     var body: some View {
         GroupBox {
@@ -123,13 +138,21 @@ private struct ResponsibilityCard: View {
                 Text(responsibility.workspace).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
                 MemoryList(entries: responsibility.memory)
                 ForEach(responsibility.work) { work in
+                    let unavailable = model.assistantResultUnavailable(work, in: responsibility)
                     HStack(spacing: 6) {
                         Image(systemName: "bolt").foregroundStyle(.secondary)
                         Text(work.triggered.formatted(date: .abbreviated, time: .shortened))
-                        Badge(text: work.live ? "live" : work.outcome)
+                        Badge(text: work.live ? "live" : work.outcome == "not_accepted" ? "not accepted" : work.outcome)
                         if let run = work.acceptedRun { Text(shortHash(run)).monospaced() }
+                        if unavailable == nil {
+                            Button("Open Conversation") { model.openAssistantResult(work, in: responsibility) }
+                                .disabled(model.isOpeningAssistantResult)
+                        }
                     }
                     .font(.caption)
+                    if let unavailable {
+                        Text(unavailable).font(.caption).foregroundStyle(.secondary)
+                    }
                 }
                 HStack {
                     Button("Trigger\u{2026}") { assistants.requestTrigger(responsibility) }

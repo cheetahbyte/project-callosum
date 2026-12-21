@@ -42,6 +42,7 @@ public enum ReadError: Error, Sendable, Equatable, LocalizedError {
     case unsupportedVersion(Int)
     case malformedJSON
     case truncatedOutput
+    case assistantResultMismatch
 
     public var errorDescription: String? {
         switch self {
@@ -51,6 +52,8 @@ public enum ReadError: Error, Sendable, Equatable, LocalizedError {
             "callosum read did not return valid JSON in the expected format."
         case .truncatedOutput:
             "The callosum read response was too large to load."
+        case .assistantResultMismatch:
+            "The conversation does not match the assistant’s recorded result."
         }
     }
 }

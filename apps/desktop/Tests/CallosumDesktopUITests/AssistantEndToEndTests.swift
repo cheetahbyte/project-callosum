@@ -93,5 +93,29 @@ struct AssistantEndToEndTests {
         #expect(await eventually { assistants.detail.value?.responsibilities.first?.work.count == 1 })
         let work = try #require(assistants.detail.value?.responsibilities.first?.work.first)
         #expect(work.outcome == "completed" && work.acceptedRun == session.runID && work.conversationID == session.conversationID)
+
+        // Recreate the model with no trigger session. Only the saved work link
+        // can take it to the result, even though another checkout is selected.
+        let reopened = AppModel(defaults: defaults, environment: environment, git: URL(fileURLWithPath: p.git))
+        await reopened.selectProject(p.project).value
+        await reopened.selectCheckout(main, detail: .newConversation).value
+        reopened.draft = "not sent"
+        reopened.assistants.isPresented = true
+        await reopened.assistants.reload().value
+        await reopened.assistants.select(p.assistant).value
+        #expect(reopened.assistants.session == nil)
+        let saved = try #require(reopened.assistants.detail.value?.responsibilities.first)
+        let result = try #require(saved.work.first)
+        #expect(result == work)
+
+        await reopened.openAssistantResult(result, in: saved).value
+
+        #expect(reopened.selectedCheckout?.path == worktree.path)
+        #expect(reopened.detail == .conversation(work.conversationID))
+        #expect(reopened.turns.value?.map(\.runID) == [work.runID])
+        #expect(reopened.turns.value?.first?.answer == p.triggerAnswer)
+        #expect(!reopened.assistants.isPresented)
+        await reopened.selectCheckout(main, detail: .newConversation).value
+        #expect(reopened.draft == "not sent")
     }
 }

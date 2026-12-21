@@ -77,6 +77,7 @@ public final class AppModel {
     @ObservationIgnored private var reviewTask: Task<Void, Never>?
     @ObservationIgnored private var timelineTask: Task<Void, Never>?
     @ObservationIgnored private var detailTask: Task<Void, Never>?
+    @ObservationIgnored private var assistantResultTask: Task<Void, Never>?
     @ObservationIgnored private var process: FollowUp?
     @ObservationIgnored var hostTasks: [String: Task<Void, Never>] = [:]
     /// Observations by hosted run ID; a token tells a stale one apart.
@@ -183,6 +184,10 @@ public final class AppModel {
     /// `detail` in it.
     @discardableResult
     public func selectCheckout(_ checkout: Checkout?, detail newDetail: Detail? = nil) -> Task<Void, Never> {
+        selectCheckout(checkout, detail: newDetail, savedTurns: nil)
+    }
+
+    private func selectCheckout(_ checkout: Checkout?, detail newDetail: Detail?, savedTurns: [Turn]?) -> Task<Void, Never> {
         if checkout?.path != selectedCheckout?.path {
             conversations = .idle
             review = .idle
@@ -190,7 +195,7 @@ public final class AppModel {
             returnDetail = nil
         }
         selectedCheckout = checkout
-        let detailLoad = selectDetail(newDetail)
+        let detailLoad = selectDetail(newDetail, savedTurns: savedTurns)
         guard checkout != nil else {
             conversationsTask?.cancel()
             reviewTask?.cancel()
@@ -348,10 +353,84 @@ public final class AppModel {
         knownRuns[checkout] = runs
     }
 
+    // MARK: Assistant results
+
+    public private(set) var assistantResultError: String?
+    public private(set) var isOpeningAssistantResult = false
+
+    public func assistantResultUnavailable(_ work: AssistantWork, in responsibility: Responsibility) -> String? {
+        if work.acceptedRun == nil || work.outcome == "not_accepted" { return "No run was accepted." }
+        if work.conversationID.isEmpty { return "No saved conversation is linked to this run." }
+        if callosum == nil { return "Set the callosum command path to open this conversation." }
+        if checkout(for: responsibility) == nil { return "Select the responsibility’s checkout to open its saved conversation." }
+        return nil
+    }
+
+    private func checkout(for responsibility: Responsibility) -> Checkout? {
+        let match: (Checkout) -> Bool = { checkout in
+            checkout.isUsable && Self.sameDirectory(checkout.path, responsibility.workspace)
+        }
+        if let selectedCheckout, match(selectedCheckout) { return selectedCheckout }
+        return checkouts.value?.first(where: match)
+    }
+
+    /// Reads the linked conversation, then opens it in the responsibility's checkout.
+    @discardableResult
+    public func openAssistantResult(_ work: AssistantWork, in responsibility: Responsibility) -> Task<Void, Never> {
+        cancelAssistantResultOpen()
+        if let reason = assistantResultUnavailable(work, in: responsibility) {
+            assistantResultError = reason
+            return Task {}
+        }
+        guard let executable = callosum, let checkout = checkout(for: responsibility),
+              let run = work.acceptedRun else { return Task {} }
+        let command = Callosum(executable: executable, checkout: checkout.url)
+        let assistant = assistants.selected
+        isOpeningAssistantResult = true
+        let task = Task {
+            let loaded: Result<[Turn], Error>
+            do {
+                loaded = .success(try await command.assistantResultTurns(conversation: work.conversationID, run: run))
+            } catch {
+                loaded = .failure(error)
+            }
+            guard !Task.isCancelled else { return }
+            assistantResultTask = nil
+            isOpeningAssistantResult = false
+            guard assistants.isPresented, assistants.selected == assistant else { return }
+            switch loaded {
+            case .success(let savedTurns):
+                assistants.isPresented = false
+                let result = Detail.conversation(work.conversationID)
+                if selectedCheckout?.path == checkout.path {
+                    await selectDetail(result, savedTurns: savedTurns).value
+                } else {
+                    await selectCheckout(checkout, detail: result, savedTurns: savedTurns).value
+                }
+            case .failure(let error):
+                assistantResultError = "Saved conversation unavailable: \(error.localizedDescription)"
+            }
+        }
+        assistantResultTask = task
+        return task
+    }
+
+    func cancelAssistantResultOpen() {
+        assistantResultTask?.cancel()
+        assistantResultTask = nil
+        isOpeningAssistantResult = false
+        assistantResultError = nil
+    }
+
     // MARK: Detail
 
     @discardableResult
     public func selectDetail(_ newDetail: Detail?) -> Task<Void, Never> {
+        selectDetail(newDetail, savedTurns: nil)
+    }
+
+    private func selectDetail(_ newDetail: Detail?, savedTurns: [Turn]?) -> Task<Void, Never> {
+        cancelAssistantResultOpen()
         switch newDetail {
         case .conversation, .newConversation: returnDetail = newDetail
         case nil: returnDetail = nil
@@ -363,6 +442,11 @@ public final class AppModel {
             fileRuns = .idle
         }
         detail = newDetail
+        if case .conversation(let id) = newDetail, let savedTurns {
+            detailTask?.cancel()
+            setTurns(.loaded(savedTurns), for: id)
+            return Task {}
+        }
         return reloadDetail()
     }
 
@@ -455,8 +539,7 @@ public final class AppModel {
         case .conversation(let id):
             if turns.value == nil { turns = .loading }
             task = load({ try await callosum.turns(of: id) }, isCurrent: isCurrent) { [weak self] result in
-                self?.turns = result
-                if let prompt = result.value?.first?.prompt { self?.remember(prompt, as: id) }
+                self?.setTurns(result, for: id)
             }
         case .run(let id):
             if run.value == nil { run = .loading }
@@ -472,6 +555,11 @@ public final class AppModel {
         }
         detailTask = task
         return task
+    }
+
+    private func setTurns(_ loaded: Loadable<[Turn]>, for id: String) {
+        turns = loaded
+        if let prompt = loaded.value?.first?.prompt { remember(prompt, as: id) }
     }
 
     /// Runs `work` and applies its result only if the selection it was
