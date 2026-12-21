@@ -1,0 +1,7 @@
+# Recurring responsibilities (#18, #11)
+
+[Spec 0038](../specs/0038-recurring-responsibilities.md). Base 7ceebe1. No new dependency.
+
+1. Recurrence worker owns internal/history (0014, SQLC) and internal/runtime/recurrence*.go plus any admission glue. TDD: persisted interval and workspace scope, no replay after owner loss, concurrent claim, trigger through real runtime. API: Runtime.Repeat(ctx, responsibilityID string, every, timeout time.Duration) (RepeatSchedule,error), Unrepeat(ctx,id) error, Repeats(ctx) ([]RepeatSchedule,error), ServeRepeats(ctx, observe func(RepeatEvent)) error. RepeatSchedule: ResponsibilityID string, Every and Timeout time.Duration, NextAt time.Time, LastTriggerID and LastStatus string. RepeatEvent: ResponsibilityID, TriggerID, RunID, Status string. Context parameters are context.Context. Default model as in Trigger. Run targeted race tests and sqlc diff.
+2. Inbox worker independently owns internal/runtime/inbox*.go and cmd/callosum/inbox*.go. Read existing work via runtime, direct tests for mixed scopes and unaccepted work. Provide assistantInbox(rt *runtime.Runtime, out, errOut io.Writer) int in package main. No scheduler dependency or assistant.go edits.
+3. Integration owns cmd/callosum/assistant.go, repeat*.go, docs and scripts. Wire inbox and repeat controls, verify CLI with fresh independent processes and scripted provider. Merge after Go, race, vet, lint and SQLC checks.
