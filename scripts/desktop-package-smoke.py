@@ -30,6 +30,9 @@ def main():
     args = parser.parse_args()
     app = args.app.resolve(strict=True)
     require(app.is_dir() and app.suffix == ".app", "expected an .app directory")
+    # Never attempt to execute a helper in a malformed or unsigned bundle.
+    run(["/usr/bin/codesign", "--verify", "--deep", "--strict", str(app)],
+        app.parent, {"PATH": os.defpath}, timeout=15)
     contents = app / "Contents"
     with (contents / "Info.plist").open("rb") as f:
         info = plistlib.load(f)
