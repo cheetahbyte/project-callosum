@@ -100,6 +100,37 @@ private func openConversation(_ model: AppModel, _ harness: Harness) async {
 
 @MainActor
 @Suite struct AppModelTests {
+    @Test func revisitingShowsSavedTurnsBeforeRevalidatingAndEvictsOnFailure() async throws {
+        let harness = try Harness()
+        defer { harness.remove() }
+        let model = try harness.modelWithCallosum()
+        await openConversation(model, harness)
+        await model.newConversation().value
+        let sent = harness.fixture.root.appendingPathComponent("sent")
+        try Data().write(to: sent)
+
+        let refresh = model.openConversation("conv-a")
+        #expect(model.turns.value?.map(\.answer) == ["one"])
+        await refresh.value
+        #expect(model.turns.value?.map(\.answer) == ["one", "two"])
+
+        await model.newConversation().value
+        try harness.fixture.script("callosum", "exit 1")
+        let failure = model.openConversation("conv-a")
+        #expect(model.turns.value?.count == 2)
+        await failure.value
+        guard case .failed = model.turns else {
+            Issue.record("a cached conversation hid a read error")
+            return
+        }
+        await model.newConversation().value
+        try harness.callosum()
+        let retry = model.openConversation("conv-a")
+        #expect(model.turns == .loading)
+        await retry.value
+        #expect(model.turns.value?.count == 2)
+    }
+
     @Test func selectingACheckoutLoadsItsConversationsInThatDirectory() async throws {
         let harness = try Harness()
         defer { harness.remove() }

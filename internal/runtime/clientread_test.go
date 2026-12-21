@@ -129,3 +129,29 @@ func encode(t *testing.T, v any) string {
 	}
 	return string(data)
 }
+
+func TestConversationSeparatesCommentaryWithoutRetainingTools(t *testing.T) {
+	rt, _, _ := host(t, runtime.Seams{})
+	const update = "Checking…"
+	const final = "**Done**\n"
+	gateway := newScripted(t, func(i int, _ wire.Request) string {
+		if i < 2 {
+			before, _, _ := strings.Cut(answer(update), `],"stopReason"`)
+			return before + "," + callBlock("list", "list", `{}`) + `],"stopReason":"tool_calls"}`
+		}
+		return answer(final)
+	})
+	var seen events
+	res, err := rt.Run(deadline(t), runtime.Request{Prompt: "check", Model: gateway.model()}, seen.observe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := rt.ReadConversation(t.Context(), seen.accepted(t).ConversationID)
+	if err != nil || len(view.Turns) != 1 {
+		t.Fatalf("read: %+v %v", view, err)
+	}
+	turn := view.Turns[0]
+	if turn.Answer != update+update+final || len(turn.CommentaryEnds) != 2 || turn.CommentaryEnds[0] != len(update) || turn.CommentaryEnds[1] != 2*len(update) || turn.ElapsedMS == nil || len(turn.Activity) != 1 || turn.Activity[0] != "list" || res.FinalReply != final {
+		t.Fatalf("got %+v, final %q", turn, res.FinalReply)
+	}
+}

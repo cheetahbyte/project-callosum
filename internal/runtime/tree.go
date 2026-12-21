@@ -237,7 +237,7 @@ func (t *tree) settle(n *node, res inference.Result, runErr error, requests int)
 	recorded := !t.store.Failed()
 	if recorded {
 		ctx, cancel := t.rt.bounded(context.Background())
-		recorded = n.pending.FinishNotice(ctx, res.Text, outcome, failure) == nil
+		recorded = n.pending.FinishTranscript(ctx, res.Text, outcome, failure, "", res.CommentaryEnds) == nil
 		cancel()
 	}
 	if recorded {

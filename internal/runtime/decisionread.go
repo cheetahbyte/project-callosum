@@ -15,10 +15,11 @@ const maxDecisionBytes = 4096
 // finish preserves the ordinary answer and records just enough extra text
 // to read an exact decision from completed assistant work later.
 func (d admission) finish(ctx context.Context, pending *history.Pending, result inference.Result, outcome string) error {
+	var candidate string
 	if (d.assistantTriggerID != "" || d.assistantRoute != nil) && len(result.FinalReply) <= maxDecisionBytes {
-		return pending.FinishAssistant(ctx, result.Text, outcome, result.FinalReply)
+		candidate = result.FinalReply
 	}
-	return pending.Finish(ctx, result.Text, outcome)
+	return pending.FinishTranscript(ctx, result.Text, outcome, "", candidate, result.CommentaryEnds)
 }
 
 // DecisionView is a versioned decision read for one exact run.

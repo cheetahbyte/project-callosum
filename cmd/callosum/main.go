@@ -514,6 +514,10 @@ func report(out io.Writer, r inference.Result) {
 	if r.Requests > 0 {
 		_, _ = fmt.Fprintf(&w, " requests=%d calls=%d usage_partial=%t%s", r.Requests, r.ToolCalls, r.UsagePartial, nestedReport(r))
 	}
+	if len(r.CommentaryEnds) > 0 {
+		data, _ := json.Marshal(r.CommentaryEnds)
+		_, _ = fmt.Fprintf(&w, " commentary_ends=%s", data)
+	}
 	if r.FinishReason != "" {
 		_, _ = fmt.Fprintf(&w, " finish=%q", r.FinishReason)
 	}

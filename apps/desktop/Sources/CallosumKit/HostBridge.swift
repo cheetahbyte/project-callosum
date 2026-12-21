@@ -86,11 +86,13 @@ public struct HostedResult: Sendable, Equatable, Decodable {
     /// "interrupted" or "stopped".
     public let outcome: String
     public let elapsedMS: Int64?
+    public let commentaryEnds: [Int]?
     public let usage: Usage?
     public let toolCalls: Int?
     public let failure: Failure?
 
     private enum CodingKeys: String, CodingKey {
+        case commentaryEnds = "commentary_ends"
         case outcome, elapsedMS = "elapsed_ms", usage, toolCalls = "tool_calls", failure
     }
 }

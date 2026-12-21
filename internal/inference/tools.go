@@ -377,6 +377,9 @@ func (r *run) settleReply(msg soma.Message) {
 		text = final
 	}
 	r.prior += text
+	if text != "" {
+		r.res.CommentaryEnds = append(r.res.CommentaryEnds, len(r.prior))
+	}
 	r.streamed.Reset()
 	r.addUsage(msg.Usage)
 	r.res.Upstream = UpstreamReported

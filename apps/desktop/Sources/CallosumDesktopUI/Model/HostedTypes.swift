@@ -94,6 +94,7 @@ public struct HostedRun: Identifiable, Equatable, Sendable {
     public var state: String?
     /// The answer so far, exact as of `cursor`.
     public var answer = ""
+    var work = ReplyWork()
     /// The cursor of the last frame applied.
     public var cursor: UInt64?
     public var result: HostedResult?

@@ -174,8 +174,9 @@ private struct TurnView: View {
             ForEach(Array(turn.steering.enumerated()), id: \.offset) { _, message in
                 SavedSteeringBubble(message: message)
             }
-            TranscriptReply(text: turn.answer, model: model, runID: turn.runID) {
-                TranscriptOutcome(outcome: turn.outcome, hasAnswer: !turn.answer.isEmpty)
+            let reply = TranscriptAnswer(saved: turn)
+            TranscriptReply(reply: reply, model: model, runID: turn.runID) {
+                TranscriptOutcome(outcome: turn.outcome, hasAnswer: !reply.final.isEmpty)
             }
         }
     }
@@ -183,7 +184,8 @@ private struct TurnView: View {
 
 /// The same unboxed reply, original-text copy, and run actions for every source.
 struct TranscriptReply<Status: View>: View {
-    let text: String
+    let reply: TranscriptAnswer
+    private var text: String { reply.final }
     let model: AppModel
     let runID: String?
     var dismiss: (() -> Void)?
@@ -193,6 +195,19 @@ struct TranscriptReply<Status: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if !reply.updates.isEmpty {
+                DisclosureGroup(reply.title) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(Array(reply.updates.enumerated()), id: \.offset) { _, update in
+                            Text(update).textSelection(.enabled)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 6)
+                }
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            }
             if !text.isEmpty {
                 AssistantMarkdown(text)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -238,12 +253,12 @@ struct TranscriptWorking: View {
     let title: String
 
     var body: some View {
-        HStack(spacing: 6) {
-            ProgressView().controlSize(.small)
+        HStack(spacing: 8) {
+            ProgressView().controlSize(.mini)
             Text(title).lineLimit(1)
         }
-            .font(.caption)
-            .foregroundStyle(.secondary)
+        .font(.caption)
+        .foregroundStyle(.secondary)
     }
 }
 
@@ -420,35 +435,26 @@ private struct FollowUpPanel: View {
     let session: FollowUpSession
     let saved: Turn?
 
-    private var answer: String {
-        if let saved, !saved.answer.isEmpty, !session.isRunning || session.answer.isEmpty { return saved.answer }
-        return session.answer
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             UserBubble(text: saved?.prompt ?? session.text)
             ForEach(Array((saved?.steering ?? []).enumerated()), id: \.offset) { _, message in
                 SavedSteeringBubble(message: message)
             }
-            TranscriptReply(text: answer, model: model, runID: session.isRunning ? nil : (session.runID ?? saved?.runID),
-                            dismiss: session.isRunning ? nil : { model.dismissFollowUp() }) {
-                if session.isRunning {
-                    TranscriptWorking(title: session.stopRequested ? "Stopping…" : "Working…")
-                } else if let message {
-                    Text(message).font(.callout).foregroundStyle(.secondary)
-                } else if let saved {
-                    TranscriptOutcome(outcome: saved.outcome, hasAnswer: !answer.isEmpty)
-                }
-                if !session.isRunning, session.launchError != nil || (session.exitStatus ?? 0) != 0 {
-                    TranscriptDetails(title: "Details") {
-                        VStack(alignment: .leading, spacing: 4) {
-                            if let error = session.launchError { Text(error) }
-                            if let status = session.exitStatus, status != 0 { Text("Exit status: \(status)") }
-                            ForEach(Array(session.lines.enumerated()), id: \.offset) { _, line in
-                                Text(line.text)
-                            }
-                        }
+            if session.isRunning {
+                TranscriptWorking(title: session.stopRequested ? "Stopping…" : session.work.status(session.answer))
+            } else {
+                let reply = TranscriptAnswer(saved: saved, text: session.answer, ends: session.work.commentaryEnds,
+                                             tools: session.work.tools, elapsedMS: session.work.elapsedMS)
+                TranscriptReply(reply: reply, model: model, runID: session.runID ?? saved?.runID,
+                                dismiss: { model.dismissFollowUp() }) {
+                    if let message {
+                        Text(message).font(.callout).foregroundStyle(.secondary)
+                    } else if let saved {
+                        TranscriptOutcome(outcome: saved.outcome, hasAnswer: !reply.final.isEmpty)
+                    }
+                    if session.launchError != nil || (session.exitStatus ?? 0) != 0 {
+                        SessionDiagnostics(session: session)
                     }
                 }
             }
@@ -463,7 +469,23 @@ private struct FollowUpPanel: View {
             }
             return "The reply didn’t finish. Check the run details before continuing."
         }
-        if saved == nil && answer.isEmpty { return "No answer was recorded." }
+        if saved == nil && session.answer.isEmpty { return "No answer was recorded." }
         return nil
+    }
+}
+
+struct SessionDiagnostics: View {
+    let session: FollowUpSession
+
+    var body: some View {
+        TranscriptDetails(title: "Command Details") {
+            VStack(alignment: .leading, spacing: 4) {
+                if let error = session.launchError { Text(error) }
+                if let status = session.exitStatus { Text("Exit status: \(status)") }
+                ForEach(Array(session.lines.enumerated()), id: \.offset) { _, line in
+                    Text(line.text)
+                }
+            }
+        }
     }
 }

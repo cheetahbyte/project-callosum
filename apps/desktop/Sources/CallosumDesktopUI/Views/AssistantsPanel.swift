@@ -96,7 +96,7 @@ struct AssistantsPanel: View {
                             .disabled(!assistants.canAssign)
                     }
                     Text("Assigning only records the responsibility. It starts no work.").font(.caption).foregroundStyle(.secondary)
-                    if let session = assistants.session { TriggerSessionView(assistants: assistants, session: session) }
+                    if let session = assistants.session { TriggerSessionView(model: model, session: session) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding()
@@ -143,7 +143,6 @@ private struct ResponsibilityCard: View {
                         Image(systemName: "bolt").foregroundStyle(.secondary)
                         Text(work.triggered.formatted(date: .abbreviated, time: .shortened))
                         Badge(text: work.live ? "live" : work.outcome == "not_accepted" ? "not accepted" : work.outcome)
-                        if let run = work.acceptedRun { Text(shortHash(run)).monospaced() }
                         if unavailable == nil {
                             Button("Open Conversation") { model.openAssistantResult(work, in: responsibility) }
                                 .disabled(model.isOpeningAssistantResult)
@@ -169,30 +168,29 @@ private struct ResponsibilityCard: View {
 }
 
 private struct TriggerSessionView: View {
-    let assistants: AssistantsModel
+    let model: AppModel
     let session: FollowUpSession
 
     var body: some View {
         GroupBox("Check") {
             VStack(alignment: .leading, spacing: 6) {
-                if let error = session.launchError {
-                    Text(error).foregroundStyle(.red)
-                } else {
+                if session.isRunning {
                     HStack {
-                        if session.isRunning { ProgressView().controlSize(.small) }
-                        Text(session.state ?? (session.isRunning ? "running" : "finished")).foregroundStyle(.secondary)
-                        if let status = session.exitStatus { Badge(text: "exit \(status)") }
+                        TranscriptWorking(title: session.work.status(session.answer))
                         Spacer()
-                        if session.isRunning {
-                            Button("Stop") { assistants.stopTrigger() }
+                        Button("Stop") { model.assistants.stopTrigger() }
+                    }
+                } else {
+                    let reply = TranscriptAnswer(session.answer, ends: session.work.commentaryEnds,
+                                                 tools: session.work.tools, elapsedMS: session.work.elapsedMS)
+                    TranscriptReply(reply: reply, model: model, runID: session.runID) {
+                        if session.exitStatus != 0 {
+                            Text(session.exitStatus == 130 ? "Stopped." : "The check didn’t finish.")
                         }
+                        SessionDiagnostics(session: session)
                     }
-                    ForEach(Array(session.messages.enumerated()), id: \.offset) { _, line in
-                        Text(line).font(.caption.monospaced()).textSelection(.enabled)
-                    }
-                    if !session.answer.isEmpty { Text(session.answer).textSelection(.enabled) }
+                    Button("Dismiss") { model.assistants.dismissSession() }
                 }
-                if !session.isRunning { Button("Dismiss") { assistants.dismissSession() } }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }

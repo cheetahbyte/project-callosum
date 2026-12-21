@@ -221,12 +221,14 @@ public final class AssistantsModel {
         switch event {
         case .answer(let chunk): session?.answer += chunk
         case .progress(let progress):
-            session?.lines.append(.progress(progress))
+            session?.record(progress)
             if session?.runID == nil, let run = progress.runID { session?.runID = run }
             if progress.kind == .accepted { session?.conversationID = progress.fields["conversation"] }
             if progress.kind == .state, let state = progress.fields["state"] { session?.state = state }
         case .stderr(let line): session?.lines.append(.verbatim(line))
-        case .exit(let status): session?.exitStatus = status
+        case .exit(let status):
+            session?.work.finish()
+            session?.exitStatus = status
         }
     }
 

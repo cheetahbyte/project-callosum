@@ -88,6 +88,9 @@ public final class AppModel {
     @ObservationIgnored private var timelineTask: Task<Void, Never>?
     @ObservationIgnored private var inboxTask: Task<Void, Never>?
     @ObservationIgnored private var inboxRequestID: UUID?
+    // A small session-only cache. Every visit still reads the command: another
+    // client may have continued the conversation since the last listing.
+    @ObservationIgnored private var recentTurns: [(key: ComposerKey, turns: [Turn])] = []
     @ObservationIgnored private var detailTask: Task<Void, Never>?
     @ObservationIgnored private var resultOpenTask: Task<Void, Never>?
     @ObservationIgnored private var process: FollowUp?
@@ -148,7 +151,12 @@ public final class AppModel {
         let locator = BinaryLocator(configured: binaryPaths, environment: environment)
         var found: [Binary: URL] = [:]
         for binary in Binary.allCases { found[binary] = locator.locate(binary) }
-        if found[.callosum] != callosum { resetInbox() }
+        if found[.callosum] != callosum {
+            resetInbox()
+            detailTask?.cancel()
+            recentTurns.removeAll()
+            turns = .idle
+        }
         resolved = found
     }
 
@@ -768,7 +776,14 @@ public final class AppModel {
         let task: Task<Void, Never>
         switch shown {
         case .conversation(let id):
-            if turns.value == nil { turns = .loading }
+            if turns.value == nil {
+                let key = ComposerKey(checkout: checkout.path, conversation: id)
+                if let cached = recentTurns.first(where: { $0.key == key }) {
+                    turns = .loaded(cached.turns)
+                } else {
+                    turns = .loading
+                }
+            }
             task = load({ try await callosum.turns(of: id) }, isCurrent: isCurrent) { [weak self] result in
                 self?.setTurns(result, for: id)
             }
@@ -789,8 +804,21 @@ public final class AppModel {
     }
 
     private func setTurns(_ loaded: Loadable<[Turn]>, for id: String) {
+        guard let checkout = selectedCheckout else { return }
+        let key = ComposerKey(checkout: checkout.path, conversation: id)
+        invalidateTurns(key)
+        if let saved = loaded.value {
+            recentTurns.insert((key, saved), at: 0)
+            if recentTurns.count > 4 { recentTurns.removeLast() }
+        }
+        // Revalidation shouldn't cause a second transcript render on a hit.
+        guard turns != loaded else { return }
         turns = loaded
         if let prompt = loaded.value?.first?.prompt { remember(prompt, as: id) }
+    }
+
+    func invalidateTurns(_ key: ComposerKey) {
+        recentTurns.removeAll { $0.key == key }
     }
 
     /// Runs `work` and applies its result only if the selection it was
@@ -880,7 +908,7 @@ public final class AppModel {
     }
 
     func remember(_ prompt: String, as conversation: String) {
-        let line = prompt.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
+        let line = prompt.split(maxSplits: 1, whereSeparator: \.isNewline).first.map(String.init) ?? ""
         let title = line.trimmingCharacters(in: .whitespaces)
         if !title.isEmpty { titles[conversation] = String(title.prefix(120)) }
     }
@@ -948,7 +976,7 @@ public final class AppModel {
         case .answer(let chunk):
             followUp?.answer += chunk
         case .progress(let progress):
-            followUp?.lines.append(.progress(progress))
+            followUp?.record(progress)
             if followUp?.runID == nil, let run = progress.runID { followUp?.runID = run }
             if progress.kind == .accepted, followUp?.isStart == true, followUp?.conversationID == nil {
                 followUp?.conversationID = progress.fields["conversation"]
@@ -958,6 +986,7 @@ public final class AppModel {
         case .stderr(let line):
             followUp?.lines.append(.verbatim(line))
         case .exit(let status):
+            followUp?.work.finish()
             followUp?.exitStatus = status
         }
     }
@@ -972,6 +1001,7 @@ public final class AppModel {
             // give the text back to its composer, wherever the user is now.
             drafts[key] = request.text
         }
+        invalidateTurns(key)
         guard selectedCheckout?.path == request.checkout else { return }
         let conversationsLoad = reloadConversations()
         let timelineLoad = reloadTimeline()

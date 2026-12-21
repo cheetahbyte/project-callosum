@@ -196,6 +196,7 @@ type Message struct {
 	Role           string
 	Content        string
 	CreatedAt      int64
+	CommentaryEnds sql.NullString
 }
 
 type ModelRequest struct {

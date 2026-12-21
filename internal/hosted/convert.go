@@ -61,6 +61,7 @@ func convertResult(res inference.Result) *wire.Result {
 		FinishReason:    res.FinishReason,
 		UpstreamOutcome: string(res.Upstream),
 		ElapsedMS:       res.Elapsed.Milliseconds(),
+		CommentaryEnds:  res.CommentaryEnds,
 		UsagePartial:    res.UsagePartial,
 		Requests:        res.Requests,
 		ToolCalls:       res.ToolCalls,

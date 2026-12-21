@@ -8,11 +8,6 @@ struct HostedRunPanel: View {
     let run: HostedRun
     let saved: Turn?
 
-    private var answer: String {
-        if let saved, !saved.answer.isEmpty, run.hasEnded || run.answer.isEmpty { return saved.answer }
-        return run.answer
-    }
-
     /// Saved steering has no message ID. Match one occurrence of each accepted
     /// live message against history, leaving unconfirmed sends visible for retry.
     private var liveSteering: [HostedRun.SteeringMessage] {
@@ -33,28 +28,25 @@ struct HostedRunPanel: View {
             ForEach(liveSteering) { message in
                 steeringBubble(message)
             }
-            TranscriptReply(text: answer, model: model, runID: run.hasEnded ? run.runID : nil,
-                            dismiss: canDismissFromMenu ? { model.dismissHostedRun(run.id) } : nil) {
-                status
-                if let error = run.stopError {
-                    if run.canStop {
-                        Text("Couldn’t stop the reply. Try the stop button again.")
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                    }
-                    TranscriptDetails(title: "Stop Error Details") { Text(error) }
-                }
-                if run.hasEnded, run.result?.failure != nil {
-                    TranscriptDetails(title: "Details") {
-                        VStack(alignment: .leading, spacing: 4) {
-                            if let failure = run.result?.failure { Text(failure.message) }
-                            ForEach(run.tools, id: \.operationID) { tool in
-                                Text([tool.name, tool.phase, tool.outcome, tool.changedPath]
-                                    .compactMap { $0 }.joined(separator: " · "))
-                            }
-                        }
+            if run.isActive {
+                activeStatus
+            } else {
+                let reply = TranscriptAnswer(saved: saved, text: run.answer, ends: run.result?.commentaryEnds,
+                                             tools: run.work.tools, elapsedMS: run.result?.elapsedMS)
+                TranscriptReply(reply: reply, model: model, runID: run.runID,
+                                dismiss: canDismissFromMenu ? { model.dismissHostedRun(run.id) } : nil) {
+                    status(hasAnswer: !reply.final.isEmpty)
+                    if let failure = run.result?.failure {
+                        TranscriptDetails { Text(failure.message) }
                     }
                 }
+            }
+            if let error = run.stopError {
+                if run.canStop {
+                    Text("Couldn’t stop the reply. Try the stop button again.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+                TranscriptDetails(title: "Stop Error Details") { Text(error) }
             }
         }
     }
@@ -82,7 +74,7 @@ struct HostedRunPanel: View {
         }
     }
 
-    @ViewBuilder private var status: some View {
+    @ViewBuilder private func status(hasAnswer: Bool) -> some View {
         switch run.phase {
         case .sending:
             TranscriptWorking(title: "Sending…")
@@ -107,10 +99,8 @@ struct HostedRunPanel: View {
                 .foregroundStyle(.secondary)
             TranscriptDetails { Text(message) }
         case .accepted:
-            if run.isActive {
-                activeStatus
-            } else if let outcome = saved?.outcome ?? run.result?.outcome {
-                TranscriptOutcome(outcome: outcome, hasAnswer: !answer.isEmpty)
+            if let outcome = saved?.outcome ?? run.result?.outcome {
+                TranscriptOutcome(outcome: outcome, hasAnswer: hasAnswer)
             }
         }
     }
@@ -130,7 +120,7 @@ struct HostedRunPanel: View {
             .foregroundStyle(.secondary)
             TranscriptDetails { Text(reason) }
         case .idle, .following:
-            TranscriptWorking(title: run.stopRequested || run.status == .stopping ? "Stopping…" : "Working…")
+            TranscriptWorking(title: run.stopRequested || run.status == .stopping ? "Stopping…" : run.work.status(run.answer))
         }
     }
 

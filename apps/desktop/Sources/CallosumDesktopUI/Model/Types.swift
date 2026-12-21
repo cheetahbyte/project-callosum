@@ -138,6 +138,7 @@ public struct FollowUpSession: Equatable, Sendable {
     public let checkout: String
     public let text: String
     public var answer = ""
+    var work = ReplyWork()
     public var lines: [Line] = []
     /// The first run ID the command reported.
     public var runID: String?

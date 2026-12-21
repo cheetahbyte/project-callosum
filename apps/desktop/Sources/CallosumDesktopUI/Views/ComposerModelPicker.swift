@@ -18,7 +18,7 @@ struct ComposerModelPicker: View {
         .accessibilityLabel("Model: \(title)")
         .help("Choose the upstream, model and reasoning effort for the next run")
         .popover(isPresented: $isPresented, arrowEdge: .top) {
-            ModelMenu(model: model, isNew: isNew, choice: model.composerModelChoice.trimmed)
+            ModelMenu(model: model, isNew: isNew, draft: .init(choice: model.composerModelChoice.trimmed))
                 .id(Source(checkout: model.selectedCheckout, tool: model.callosum,
                             host: model.hostAvailability.host?.instanceID, detail: model.detail))
         }
@@ -43,72 +43,85 @@ struct ComposerModelPicker: View {
 private struct ModelMenu: View {
     let model: AppModel
     let isNew: Bool
-    @State var choice: TurnModelChoice
-    @State private var catalog: ModelCatalog?
+    @State var draft: ModelPickerState
     @State private var failure: String?
-    @State private var query = ""
     @State private var refresh = 0
-    @State private var cursor: ModelCatalog.Model?
     @Environment(\.dismiss) private var dismiss
     @FocusState private var searching: Bool
-
-    private var selected: ModelCatalog.Model? {
-        catalog?.models.first { $0.upstream == choice.upstream && $0.id == choice.model }
-    }
-
-    private var incompatible: Bool {
-        guard let selected, let effort = choice.effort, effort != .default else { return false }
-        return !selected.efforts.contains(effort)
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("Model for Next Run").font(.headline)
                 Spacer()
-                Button { refresh += 1 } label: { Label("Refresh Models", systemImage: "arrow.clockwise") }
-                    .labelStyle(.iconOnly)
+                Button {
+                    draft.replaceCatalog(nil)
+                    failure = nil
+                    refresh += 1
+                } label: { Label("Refresh Models", systemImage: "arrow.clockwise") }
+                .labelStyle(.iconOnly)
+                .help("Refresh Models")
+                .disabled(loading)
             }
-            if let failure {
-                Text(failure).foregroundStyle(.secondary)
+            TextField("Search models or upstreams", text: $draft.query)
+                .textFieldStyle(.roundedBorder)
+                .focused($searching)
+                .onKeyPress(.downArrow) { draft.move(1); return .handled }
+                .onKeyPress(.upArrow) { draft.move(-1); return .handled }
+                .onSubmit { if let entry = draft.cursor { draft.choose(entry) } }
+            ZStack {
+                if let failure {
+                    VStack {
+                        Text(failure).foregroundStyle(.secondary)
+                        Button("Try Again") { refresh += 1 }
+                    }
+                } else if let catalog = draft.catalog {
+                    results(catalog)
+                } else {
+                    ProgressView("Loading models…").controlSize(.small)
+                }
             }
-            if let catalog {
-                results(catalog)
-            } else if failure == nil {
-                ProgressView("Loading models…").controlSize(.small)
-            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 220)
             Divider()
-            Text(target).lineLimit(2).truncationMode(.middle)
+            Text(target).lineLimit(2).truncationMode(.middle).help(target)
             effortPicker
-            if incompatible {
+            if draft.incompatible {
                 Text("This effort isn’t supported. Choose another effort to apply this model.")
+                    .font(.caption).foregroundStyle(.orange)
+            } else if draft.unavailable && !loading {
+                Text("This model is unavailable. Refresh, choose another model or reset.")
                     .font(.caption).foregroundStyle(.orange)
             }
             HStack {
-                Button("Reset") { choice = .init(); cursor = nil }
+                Button("Reset") { draft.reset(); searching = true }
+                    .help("Inherit upstream, model and effort")
                 Button("Remember Default") {
-                    model.composerModelChoice = choice
+                    model.composerModelChoice = draft.choice
                     model.rememberComposerModelChoice()
-                }.disabled(incompatible)
+                    dismiss()
+                }
+                .help("Apply and remember for future new conversations")
+                .disabled(!draft.canApply || loading)
                 Spacer()
                 Button("Done") {
-                    model.composerModelChoice = choice
+                    model.composerModelChoice = draft.choice
                     dismiss()
-                }.disabled(incompatible)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(!draft.canApply || loading)
             }
         }
         .padding(14)
-        .frame(width: 380)
+        .frame(width: 400)
         .onExitCommand { dismiss() }
         .task(id: refresh) {
             failure = nil
+            searching = true
             do {
                 let result = try await model.discoverModels()
                 guard !Task.isCancelled else { return }
-                catalog = result
-                let matches = result.matching(query)
-                cursor = selected.flatMap { matches.contains($0) ? $0 : nil } ?? matches.first
-                searching = true
+                draft.replaceCatalog(result)
             } catch {
                 guard !Task.isCancelled else { return }
                 failure = error.localizedDescription
@@ -116,84 +129,77 @@ private struct ModelMenu: View {
         }
     }
 
+    private var loading: Bool { draft.catalog == nil && failure == nil }
+
     private var target: String {
+        let choice = draft.choice
         let names = [choice.upstream, choice.model].filter { !$0.isEmpty }.joined(separator: "/")
         return names.isEmpty ? (isNew ? "Configured model" : "Saved model") : names
     }
 
     private var effortPicker: some View {
-        Picker("Reasoning effort", selection: $choice.effort) {
+        Picker("Reasoning effort", selection: $draft.effort) {
             Text("Inherit").tag(nil as TurnModelChoice.Effort?)
             Text("Upstream default").tag(Optional(TurnModelChoice.Effort.default))
-            ForEach(selected?.efforts ?? [], id: \.self) { effort in
+            ForEach(draft.selected?.efforts ?? [], id: \.self) { effort in
                 Text(effort.rawValue).tag(Optional(effort))
             }
-            if let effort = choice.effort, effort != .default, selected?.efforts.contains(effort) != true {
-                Text("\(effort.rawValue) (\(incompatible ? "unsupported" : "unverified"))")
+            if let effort = draft.effort, effort != .default, draft.selected?.efforts.contains(effort) != true {
+                Text("\(effort.rawValue) (\(draft.incompatible ? "unsupported" : "unverified"))")
                     .tag(Optional(effort)).disabled(true)
             }
         }.pickerStyle(.menu)
     }
 
     @ViewBuilder private func results(_ catalog: ModelCatalog) -> some View {
-        let matches = catalog.matching(query)
-        let groups = Dictionary(grouping: matches, by: \.upstream)
-        TextField("Search models or upstreams", text: $query)
-            .focused($searching)
-            .onChange(of: query) { cursor = catalog.matching(query).first }
-            .onKeyPress(.downArrow) { move(1, in: matches); return .handled }
-            .onKeyPress(.upArrow) { move(-1, in: matches); return .handled }
-            .onSubmit {
-                if let entry = cursor ?? matches.first { choose(entry) }
+        VStack(alignment: .leading, spacing: 6) {
+            if draft.matches.isEmpty {
+                Text(catalog.upstreams.isEmpty ? "No upstreams configured." :
+                        (catalog.models.isEmpty ? "No models available." : "No matching models."))
+                    .foregroundStyle(.secondary)
+            } else {
+                modelRows(catalog)
             }
-        if matches.isEmpty {
-            Text(catalog.upstreams.isEmpty ? "No upstreams configured." :
-                    (catalog.models.isEmpty ? "No models available." : "No matching models."))
-                .foregroundStyle(.secondary)
-        } else {
-            ScrollViewReader { reader in
+            if !catalog.failures.isEmpty {
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 3) {
-                        ForEach(catalog.upstreams, id: \.self) { name in
-                            if let entries = groups[name] {
-                                Text(name).font(.caption.bold()).foregroundStyle(.secondary)
-                                ForEach(entries, id: \.self) { entry in
-                                    Button { choose(entry) } label: {
-                                        HStack {
-                                            Text(entry.id).lineLimit(1).truncationMode(.middle)
-                                            Spacer()
-                                            if selected == entry { Image(systemName: "checkmark") }
-                                        }
-                                        .padding(5).contentShape(Rectangle())
-                                        .background(cursor == entry ? Color.accentColor.opacity(0.18) : .clear,
-                                                    in: RoundedRectangle(cornerRadius: 5))
-                                    }.buttonStyle(.plain).id(entry)
-                                }
+                    VStack(alignment: .leading) {
+                        ForEach(catalog.failures, id: \.upstream) { item in
+                            Text("\(item.upstream): \(item.message)").font(.caption)
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }.frame(maxHeight: 50)
+            }
+        }
+    }
+
+    private func modelRows(_ catalog: ModelCatalog) -> some View {
+        ScrollViewReader { reader in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 3) {
+                    ForEach(catalog.upstreams, id: \.self) { name in
+                        if let entries = draft.groups[name] {
+                            Text(name).font(.caption.bold()).foregroundStyle(.secondary)
+                            ForEach(entries, id: \.self) { entry in
+                                Button { draft.choose(entry) } label: {
+                                    HStack {
+                                        Text(entry.id).lineLimit(1).truncationMode(.middle)
+                                        Spacer()
+                                        if draft.selected == entry { Image(systemName: "checkmark") }
+                                    }
+                                    .padding(5).contentShape(Rectangle())
+                                    .background(draft.cursor == entry ? Color.accentColor.opacity(0.18) : .clear,
+                                                in: RoundedRectangle(cornerRadius: 5))
+                                }.buttonStyle(.plain)
+                                .help("\(entry.upstream)/\(entry.id)")
+                                .id(entry)
                             }
                         }
                     }
                 }
-                .onChange(of: cursor, initial: true) { if let cursor { reader.scrollTo(cursor) } }
-            }.frame(height: 206)
+            }
+            .onChange(of: draft.cursor, initial: true) {
+                if let cursor = draft.cursor { reader.scrollTo(cursor) }
+            }
         }
-        if !catalog.failures.isEmpty {
-            ScrollView {
-                ForEach(catalog.failures, id: \.upstream) { item in
-                    Text("\(item.upstream): \(item.message)").font(.caption)
-                }
-            }.frame(maxHeight: 50)
-        }
-    }
-
-    private func move(_ step: Int, in entries: [ModelCatalog.Model]) {
-        guard !entries.isEmpty else { return }
-        let index = cursor.flatMap { entries.firstIndex(of: $0) } ?? (step > 0 ? -1 : entries.count)
-        cursor = entries[min(max(0, index + step), entries.count - 1)]
-    }
-
-    private func choose(_ entry: ModelCatalog.Model) {
-        cursor = entry
-        choice.upstream = entry.upstream
-        choice.model = entry.id
     }
 }

@@ -17,6 +17,7 @@ import (
 	"database/sql"
 	"embed"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -1070,17 +1071,12 @@ func (p *Pending) Finish(ctx context.Context, answer, outcome string) error {
 // transaction: the answer capped at MaxNoticeBytes when completed, else a
 // line from outcome and failure, a safe message (never partial text).
 func (p *Pending) FinishNotice(ctx context.Context, answer, outcome, failure string) error {
-	return p.finish(ctx, answer, outcome, failure, "")
+	return p.FinishTranscript(ctx, answer, outcome, failure, "", nil)
 }
 
-// FinishAssistant settles the ordinary answer unchanged and, for completed
-// attributed work, saves the bounded exact final reply in the same transaction.
-// A blank finalReply does not record an extra reply.
-func (p *Pending) FinishAssistant(ctx context.Context, answer, outcome, finalReply string) error {
-	return p.finish(ctx, answer, outcome, "", finalReply)
-}
-
-func (p *Pending) finish(ctx context.Context, answer, outcome, failure, finalReply string) error {
+// FinishTranscript commits reply boundaries alongside the original text, notice
+// and (for attributed work only) bounded decision candidate.
+func (p *Pending) FinishTranscript(ctx context.Context, answer, outcome, failure, finalReply string, ends []int) error {
 	if !outcomes[outcome] {
 		return fmt.Errorf("history: unknown outcome: %w", ErrInvalid)
 	}
@@ -1104,6 +1100,10 @@ func (p *Pending) finish(ctx context.Context, answer, outcome, failure, finalRep
 		}
 		if err == nil && answer != "" {
 			_, err = insertMessage(ctx, q, p, "assistant", answer, now)
+		}
+		if err == nil && len(ends) > 0 {
+			data, _ := json.Marshal(ends) // only integers
+			err = q.SaveCommentary(ctx, sqldb.SaveCommentaryParams{RunID: p.RunID, CommentaryEnds: sql.NullString{String: string(data), Valid: true}})
 		}
 		if err == nil && outcome == "completed" && finalReply != "" {
 			err = q.SaveAssistantFinalReply(ctx, sqldb.SaveAssistantFinalReplyParams{RunID: p.RunID, ReplyText: finalReply})

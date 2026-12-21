@@ -83,16 +83,18 @@ func (h *Host) saved(ctx context.Context, id string) (*run, *refusal) {
 		return r, nil
 	}
 
-	turns, err := rt.Turns(ctx, rec.ConversationID)
+	view, err := rt.ReadConversation(ctx, rec.ConversationID)
 	if err != nil {
 		return nil, refusedHistory
 	}
-	for _, t := range turns {
+	res := &wire.Result{Outcome: rec.Outcome}
+	for _, t := range view.Turns {
 		if t.RunID == id {
 			l.text.WriteString(t.Answer)
+			res.CommentaryEnds = t.CommentaryEnds
+			break
 		}
 	}
-	res := &wire.Result{Outcome: rec.Outcome}
 	if rec.Outcome == "" {
 		res.Outcome = rec.Recovery.Disposition
 	}

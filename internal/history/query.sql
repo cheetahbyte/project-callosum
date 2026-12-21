@@ -75,6 +75,9 @@ UPDATE runs SET outcome = ?, finished_at = ? WHERE id = ? AND outcome IS NULL;
 INSERT INTO messages (conversation_id, seq, run_id, role, content, created_at)
 VALUES (?, ?, ?, ?, ?, ?);
 
+-- name: SaveCommentary :exec
+UPDATE messages SET commentary_ends = ? WHERE run_id = ? AND role = 'assistant';
+
 -- name: ListTurns :many
 SELECT r.id, r.outcome, u.content AS prompt, a.content AS answer,
        w.run_id AS work_run_id, w.format, w.retain_context, rec.disposition, snap.content AS snapshot
@@ -84,6 +87,24 @@ LEFT JOIN messages a ON a.run_id = r.id AND a.role = 'assistant'
 LEFT JOIN work_runs w ON w.run_id = r.id
 LEFT JOIN recoveries rec ON rec.run_id = r.id
 LEFT JOIN context_snapshots snap ON snap.run_id = r.id
+WHERE r.conversation_id = ?
+ORDER BY r.seq;
+
+-- name: TranscriptTurns :many
+SELECT r.id, r.outcome, r.started_at, r.finished_at, u.content AS prompt, a.content AS answer, a.commentary_ends,
+       CAST(COALESCE(CASE WHEN a.commentary_ends IS NULL AND r.outcome = 'completed' THEN
+         (SELECT length(CAST(cr.text AS BLOB)) FROM context_replies cr
+          WHERE cr.aborted = 0 AND cr.request_id =
+            (SELECT id FROM model_requests WHERE run_id = r.id ORDER BY number DESC LIMIT 1)
+            AND cr.text <> '' AND substr(a.content, -length(cr.text)) = cr.text)
+       END, 0) AS INTEGER) AS legacy_final_bytes,
+       CAST((SELECT json_group_array(DISTINCT tool) FROM operations WHERE run_id = r.id) AS TEXT) AS activity,
+       w.format, rec.disposition
+FROM runs r
+JOIN messages u ON u.run_id = r.id AND u.role = 'user'
+LEFT JOIN messages a ON a.run_id = r.id AND a.role = 'assistant'
+LEFT JOIN work_runs w ON w.run_id = r.id
+LEFT JOIN recoveries rec ON rec.run_id = r.id
 WHERE r.conversation_id = ?
 ORDER BY r.seq;
 

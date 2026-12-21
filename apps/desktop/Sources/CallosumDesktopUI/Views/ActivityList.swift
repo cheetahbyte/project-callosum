@@ -40,6 +40,17 @@ struct ActivityList: View {
                     ForEach(timeline.runs) { run in
                         TimelineRow(run: run) { model.openConversation(run.conversationID) }
                             .tag(Detail.run(run.runID))
+                        if let session = model.followUp, session.runID == run.runID {
+                            SessionDiagnostics(session: session)
+                        }
+                        if let hosted = model.hostedRuns.first(where: { $0.runID == run.runID }), !hosted.tools.isEmpty {
+                            TranscriptDetails(title: "Tool Details") {
+                                ForEach(hosted.tools, id: \.operationID) { tool in
+                                    Text([tool.name, tool.phase, tool.outcome, tool.changedPath]
+                                        .compactMap { $0 }.joined(separator: " · "))
+                                }
+                            }
+                        }
                     }
                     if timeline.truncated {
                         Text("Older runs are not listed.").font(.caption).foregroundStyle(.secondary)

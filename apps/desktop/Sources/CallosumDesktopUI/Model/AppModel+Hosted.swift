@@ -296,6 +296,7 @@ extension AppModel {
     private func finishHosted(_ id: String) async {
         guard let run = hostedRun(id), run.hasEnded else { return }
         if let runID = run.runID { addRun(runID, checkout: run.checkout) }
+        invalidateTurns(ComposerKey(checkout: run.checkout, conversation: run.conversationID))
         guard selectedCheckout?.path == run.checkout else { return }
         let conversationsLoad = reloadConversations()
         let timelineLoad = reloadTimeline()
@@ -433,6 +434,7 @@ extension HostedRun {
         cursor = snapshot.cursor
         status = snapshot.status
         state = snapshot.state
+        work.replaceSnapshot(snapshot.text)
         answer = snapshot.text
         result = snapshot.result
         saved = snapshot.saved
@@ -462,8 +464,11 @@ extension HostedRun {
             state = event.state
         case "text":
             answer += event.text ?? ""
+        case "request":
+            work.advance(after: answer)
         case "tool":
             guard let tool = event.tool else { break }
+            work.advance(after: answer, tool: tool.name)
             if let index = tools.firstIndex(where: { $0.operationID == tool.operationID }) {
                 tools[index] = tool
             } else {

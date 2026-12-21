@@ -39,11 +39,14 @@ type (
 	}
 	// TurnItem is one prompt with its steering and answer.
 	TurnItem struct {
-		RunID    string         `json:"run_id"`
-		Prompt   string         `json:"prompt"`
-		Steering []SteeringItem `json:"steering"`
-		Outcome  string         `json:"outcome"` // a run outcome, a recovery disposition or "unfinished"
-		Answer   string         `json:"answer"`
+		RunID          string         `json:"run_id"`
+		Prompt         string         `json:"prompt"`
+		Steering       []SteeringItem `json:"steering"`
+		Outcome        string         `json:"outcome"` // a run outcome, a recovery disposition or "unfinished"
+		Answer         string         `json:"answer"`
+		CommentaryEnds []int          `json:"commentary_ends,omitempty"`
+		ElapsedMS      *int64         `json:"elapsed_ms,omitempty"`
+		Activity       []string       `json:"activity,omitempty"`
 	}
 	// SteeringItem is one steering message of a turn.
 	SteeringItem struct {
@@ -210,11 +213,7 @@ func (rt *Runtime) ReadConversation(ctx context.Context, id string) (Conversatio
 		return ConversationView{}, err
 	}
 	defer func() { _ = store.Close() }()
-	id, err = store.Resolve(ctx, workspace, id)
-	var turns []Turn
-	if err == nil {
-		turns, err = store.Show(ctx, workspace, id)
-	}
+	id, turns, err := store.Transcript(ctx, workspace, id)
 	if err != nil {
 		return ConversationView{}, err
 	}
@@ -224,7 +223,10 @@ func (rt *Runtime) ReadConversation(ctx context.Context, id string) (Conversatio
 		for j, s := range t.Steering {
 			steering[j] = SteeringItem{State: s.State, Content: s.Content}
 		}
-		view.Turns[i] = TurnItem{RunID: t.RunID, Prompt: t.Prompt, Steering: steering, Outcome: t.Outcome, Answer: t.Answer}
+		view.Turns[i] = TurnItem{
+			RunID: t.RunID, Prompt: t.Prompt, Steering: steering, Outcome: t.Outcome,
+			Answer: t.Answer, CommentaryEnds: t.CommentaryEnds, ElapsedMS: t.ElapsedMS, Activity: t.Activity,
+		}
 	}
 	return view, nil
 }

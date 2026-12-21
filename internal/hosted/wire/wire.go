@@ -260,6 +260,7 @@ type Result struct {
 	FinishReason    string   `json:"finish_reason,omitempty"`
 	UpstreamOutcome string   `json:"upstream_outcome,omitempty"` // "not_dispatched", "reported" or "unknown"
 	ElapsedMS       int64    `json:"elapsed_ms"`
+	CommentaryEnds  []int    `json:"commentary_ends,omitempty"`
 	Usage           *Usage   `json:"usage,omitempty"` // nil when none was reported
 	UsagePartial    bool     `json:"usage_partial,omitempty"`
 	Requests        int      `json:"requests,omitempty"`

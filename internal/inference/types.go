@@ -360,6 +360,8 @@ type Result struct {
 	// unless Outcome is OutcomeCompleted. It omits a final reply that a
 	// pending delegated result made stale (DelegationSuperseded).
 	Text string
+	// CommentaryEnds indexes the ends of earlier visible replies in Text (UTF-8 bytes).
+	CommentaryEnds []int `json:"-"`
 	// FinalReply is the exact terminal reply of a completed run, without
 	// earlier streamed text or tool-use replies.
 	FinalReply string `json:"-"`

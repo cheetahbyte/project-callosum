@@ -19,13 +19,18 @@ public struct Turn: Sendable, Equatable, Decodable {
     public let steering: [Steering]
     public let outcome: String
     public let answer: String
+    /// UTF-8 byte offsets within the unmodified answer, absent in older records.
+    public let commentaryEnds: [Int]?
+    public let elapsedMS: Int64?
+    public let activity: [String]?
 
     private enum CodingKeys: String, CodingKey {
         case runID = "run_id"
         case prompt
         case steering
         case outcome
-        case answer
+        case answer, activity
+        case commentaryEnds = "commentary_ends", elapsedMS = "elapsed_ms"
     }
 }
 
