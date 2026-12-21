@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/cheetahbyte/project-callosum/internal/history/internal/sqldb"
+	"github.com/cheetahbyte/project-callosum/internal/requestid"
 )
 
 // Steering is an explicit correction of a live run, recorded in the
@@ -96,6 +97,7 @@ func (s *Store) Steer(ctx context.Context, workspace, runID, message, requestID 
 	case requestID == "" || !isLabel(requestID):
 		return SteerReceipt{}, fmt.Errorf("history: invalid request ID: %w", ErrInvalid)
 	}
+	requestID = requestid.Key(ctx, requestID)
 	if err := s.poisoned(); err != nil {
 		return SteerReceipt{}, err
 	}

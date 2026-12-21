@@ -14,6 +14,7 @@ import (
 	"unicode"
 
 	"github.com/cheetahbyte/project-callosum/internal/history/internal/sqldb"
+	"github.com/cheetahbyte/project-callosum/internal/requestid"
 )
 
 // Work history records what a run did: whether it was offered tools, each
@@ -661,7 +662,7 @@ func (s *Store) Inspect(ctx context.Context, runID string) (RunRecord, error) {
 		Initiator: r.Initiator, AgentID: r.AgentID, InstanceID: r.InstanceID, Computer: r.Computer,
 		Workspace: r.Workspace, Provider: r.Provider, Endpoint: r.Endpoint, Upstream: r.Upstream, Model: r.Model,
 		State: r.State, Outcome: r.Outcome.String, StartedAt: time.Unix(0, r.StartedAt), FinishedAt: timeOf(r.FinishedAt),
-		Format: int(r.Format), Retained: r.RetainContext == 1, ClientRequest: r.ClientRequestID.String,
+		Format: int(r.Format), Retained: r.RetainContext == 1, ClientRequest: requestid.Display(r.ClientRequestID.String),
 		FollowsRunID: r.FollowsRunID.String, SideOf: r.SideOfRunID.String, SideKind: r.SideKind.String,
 		CancelAccepted: r.CancelAcceptedAt.Valid, HandoffOf: r.HandoffOf.String,
 	}
