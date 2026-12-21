@@ -12,6 +12,16 @@ type ThreadPrompt struct {
 	AssignmentID string
 }
 
+// ListConversationWorkspaces returns the distinct workspace paths that have at
+// least one saved conversation.
+func (s *Store) ListConversationWorkspaces(ctx context.Context) ([]string, error) {
+	workspaces, err := s.q.ListConversationWorkspaces(ctx)
+	if err != nil {
+		return nil, storageError("list conversation workspaces", err)
+	}
+	return workspaces, nil
+}
+
 // ListThreadPrompts returns the title source and status of each thread in
 // workspace, without loading its turns or their context snapshots.
 func (s *Store) ListThreadPrompts(ctx context.Context, workspace string) ([]ThreadPrompt, error) {

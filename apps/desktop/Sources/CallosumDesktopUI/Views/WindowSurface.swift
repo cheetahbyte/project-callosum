@@ -3,7 +3,6 @@ import SwiftUI
 
 /// The reading surface uses desktop blur; Liquid Glass belongs to the controls.
 struct WindowSurface: View {
-    @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -13,12 +12,6 @@ struct WindowSurface: View {
                 Color(nsColor: .windowBackgroundColor)
             } else {
                 BehindWindowMaterial()
-                    .overlay {
-                        if scheme == .dark {
-                            LinearGradient(colors: [.indigo.opacity(0.13), .clear, .orange.opacity(0.09)],
-                                           startPoint: .topTrailing, endPoint: .bottomLeading)
-                        }
-                    }
             }
         }
         .accessibilityHidden(true)

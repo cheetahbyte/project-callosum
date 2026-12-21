@@ -21,6 +21,9 @@ FROM conversations c
 WHERE c.workspace = ?
 ORDER BY c.activity DESC;
 
+-- name: ListConversationWorkspaces :many
+SELECT DISTINCT workspace FROM conversations;
+
 -- name: ListThreadPrompts :many
 SELECT c.id, c.updated_at, latest.outcome, rec.disposition,
        CAST(CASE WHEN EXISTS (SELECT 1 FROM assistant_work a WHERE a.run_id = initial.id)

@@ -10,13 +10,16 @@ struct ComposerModelPicker: View {
 
     var body: some View {
         Button { isPresented.toggle() } label: {
-            Image(systemName: "slider.horizontal.3")
-                .frame(width: 32, height: 32)
-                .background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
+            Image(systemName: "plus")
+                .font(.system(size: 15, weight: .medium))
+                .frame(width: 24, height: 24)
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Model: \(title)")
-        .help("\(title) — Choose model and reasoning effort")
+        .buttonStyle(.glass)
+        .buttonBorderShape(.circle)
+        .controlSize(.large)
+        .accessibilityLabel("Choose Model")
+        .accessibilityValue(title)
+        .help("Choose model and reasoning effort · \(title)")
         .popover(isPresented: $isPresented, arrowEdge: .top) {
             ModelMenu(model: model, isNew: isNew, draft: .init(choice: model.composerModelChoice.trimmed))
                 .id(Source(checkout: model.selectedCheckout, tool: model.callosum,
@@ -50,9 +53,17 @@ private struct ModelMenu: View {
     @FocusState private var searching: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Model for Next Run").font(.headline)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                Image(systemName: "cpu")
+                    .font(.system(size: 16, weight: .medium))
+                    .frame(width: 34, height: 34)
+                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Choose Model").font(.headline)
+                    Text("For the next run").font(.caption).foregroundStyle(.secondary)
+                }
                 Spacer()
                 Button {
                     draft.replaceCatalog(nil)
@@ -60,21 +71,41 @@ private struct ModelMenu: View {
                     refresh += 1
                 } label: { Label("Refresh Models", systemImage: "arrow.clockwise") }
                 .labelStyle(.iconOnly)
+                .buttonStyle(.borderless)
                 .help("Refresh Models")
                 .disabled(loading)
             }
-            TextField("Search models or upstreams", text: $draft.query)
-                .textFieldStyle(.roundedBorder)
-                .focused($searching)
-                .onKeyPress(.downArrow) { draft.move(1); return .handled }
-                .onKeyPress(.upArrow) { draft.move(-1); return .handled }
-                .onSubmit { if let entry = draft.cursor { draft.choose(entry) } }
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                TextField("Search models or upstreams", text: $draft.query)
+                    .textFieldStyle(.plain)
+                    .focused($searching)
+                    .onKeyPress(.downArrow) { draft.move(1); return .handled }
+                    .onKeyPress(.upArrow) { draft.move(-1); return .handled }
+                    .onSubmit { if let entry = draft.cursor { draft.choose(entry) } }
+                if !draft.query.isEmpty {
+                    Button("Clear Search", systemImage: "xmark.circle.fill") { draft.query = "" }
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(9)
+            .background(.quaternary.opacity(0.65), in: .capsule)
             ZStack {
                 if let failure {
-                    VStack {
-                        Text(failure).foregroundStyle(.secondary)
+                    VStack(spacing: 8) {
+                        Image(systemName: "exclamationmark.circle").font(.title3)
+                            .accessibilityHidden(true)
+                        Text("Models Unavailable").font(.subheadline.weight(.semibold))
+                        Text(failure).font(.caption).foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .textSelection(.enabled)
                         Button("Try Again") { refresh += 1 }
+                            .buttonStyle(.glass)
                     }
+                    .padding(12)
                 } else if let catalog = draft.catalog {
                     results(catalog)
                 } else {
@@ -82,10 +113,16 @@ private struct ModelMenu: View {
                 }
             }
             .frame(maxWidth: .infinity)
-            .frame(height: 220)
-            Divider()
-            Text(target).lineLimit(2).truncationMode(.middle).help(target)
-            effortPicker
+            .frame(height: draft.catalog == nil ? 132 : 220)
+            .padding(6)
+            .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 12))
+            VStack(alignment: .leading, spacing: 8) {
+                LabeledContent("Model") {
+                    Text(target).lineLimit(1).truncationMode(.middle).help(target)
+                }
+                effortPicker
+            }
+            .padding(.horizontal, 4)
             if draft.incompatible {
                 Text("This effort isn’t supported. Choose another effort to apply this model.")
                     .font(.caption).foregroundStyle(.orange)
@@ -108,12 +145,12 @@ private struct ModelMenu: View {
                     model.composerModelChoice = draft.choice
                     dismiss()
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.glassProminent)
                 .disabled(!draft.canApply || loading)
             }
         }
-        .padding(14)
-        .frame(width: 400)
+        .padding(16)
+        .frame(width: 380)
         .onExitCommand { dismiss() }
         .task(id: refresh) {
             failure = nil
@@ -186,9 +223,9 @@ private struct ModelMenu: View {
                                         Spacer()
                                         if draft.selected == entry { Image(systemName: "checkmark") }
                                     }
-                                    .padding(5).contentShape(Rectangle())
+                                    .padding(.horizontal, 8).padding(.vertical, 6).contentShape(Rectangle())
                                     .background(draft.cursor == entry ? Color.accentColor.opacity(0.18) : .clear,
-                                                in: RoundedRectangle(cornerRadius: 5))
+                                                in: RoundedRectangle(cornerRadius: 7))
                                 }.buttonStyle(.plain)
                                 .help("\(entry.upstream)/\(entry.id)")
                                 .id(entry)
