@@ -143,6 +143,8 @@ type Options struct {
 	ClientRequest string
 	// AssistantTriggerID authorizes admission for this recorded trigger.
 	AssistantTriggerID string
+	// AssistantRoute pins an attributed continuation, never a new or side run.
+	AssistantRoute *AssistantRoute
 	// Check is called inside acceptance with the reconstructed earlier
 	// turns and a follow-up's snapshot or handoff record (else ""). An
 	// error aborts acceptance unchanged and is returned as is, wrapped in a
@@ -233,7 +235,8 @@ type Pending struct {
 	SideOf, SideKind string
 	// Snapshot is a follow-up's snapshot or a handoff record, to send
 	// before the prompt.
-	Snapshot string
+	Snapshot         string
+	assistantContext string // fresh responsibility context; never persisted
 	// Delegation position: Depth is 0 for a root or a run outside a tree;
 	// AllowsDelegation is true for a delegation root and for a child its
 	// parent enabled; ParentRunID is the delegating run of a child; Tools
@@ -537,6 +540,8 @@ func (s *Store) Begin(ctx context.Context, b Binding, id, prompt string, o Optio
 		return nil, fmt.Errorf("history: empty prompt: %w", ErrInvalid)
 	case o.ClientRequest == "" || !isLabel(o.ClientRequest):
 		return nil, fmt.Errorf("history: invalid request ID: %w", ErrInvalid)
+	case o.AssistantRoute != nil && (id == "" || o.AssistantTriggerID != "" || !o.Tools || o.SideOf != "" || o.HandoffOf != ""):
+		return nil, fmt.Errorf("history: assistant continuation must continue an agent conversation: %w", ErrInvalid)
 	case o.Delegation != nil && (o.Delegation.Admit == nil || o.Delegation.Spend == nil):
 		return nil, fmt.Errorf("history: incomplete delegation policy: %w", ErrInvalid)
 	}
@@ -722,6 +727,9 @@ func (s *Store) sideTarget(b Binding, t sqldb.SideTargetRow) (string, error) {
 // *DuplicateError for the same input, ErrInvalid for other input. sideConv
 // is the conversation of o.SideOf.
 func duplicate(ctx context.Context, q *sqldb.Queries, b Binding, id, prompt string, o Options, sideConv string) (refused, err error) {
+	if o.AssistantRoute != nil {
+		return assistantFollowUpDuplicate(ctx, q, b.Workspace, o.AssistantRoute.ResponsibilityID, o.ClientRequest, prompt)
+	}
 	if o.AssistantTriggerID != "" {
 		err = assistantAdmission(ctx, q, b.Workspace, id, o)
 		if r, ok := errors.AsType[*refusal](err); ok {
@@ -821,19 +829,32 @@ func (s *Store) accept(ctx context.Context, p *Pending, b Binding, isNew bool, p
 		if err != nil {
 			return err
 		}
+		workID, err := prepareAssistantWork(ctx, q, b.Workspace, p, o, now)
+		if err != nil {
+			return err
+		}
 		if err := p.checkContext(ctx, q, o); err != nil {
 			return err
 		}
 		if err := s.insertRun(ctx, q, p, b.Workspace, prompt, agent, o, now); err != nil {
 			return err
 		}
-		if o.AssistantTriggerID == "" {
+		if workID == "" {
 			return nil
 		}
 		return q.LinkAssistantWork(ctx, sqldb.LinkAssistantWorkParams{
-			RunID: nullString(p.RunID), ConversationID: nullString(p.ID), ID: o.AssistantTriggerID,
+			RunID: nullString(p.RunID), ConversationID: nullString(p.ID), ID: workID,
 		})
 	})
+}
+
+// ContextPrefix is the context accompanying this run's prompt: a saved
+// snapshot or, for an assistant continuation, the unsaved current brief.
+func (p *Pending) ContextPrefix() string {
+	if p.assistantContext != "" {
+		return p.assistantContext
+	}
+	return p.Snapshot
 }
 
 // checkContext builds a follow-up's snapshot from the rows committed now
@@ -849,7 +870,7 @@ func (p *Pending) checkContext(ctx context.Context, q *sqldb.Queries, o Options)
 	if o.Check == nil {
 		return nil
 	}
-	if err := o.Check(p.Prior, p.Snapshot); err != nil {
+	if err := o.Check(p.Prior, p.ContextPrefix()); err != nil {
 		if p.HandoffOf != "" {
 			err = &HandoffError{Sizes: p.handoff, Err: err}
 		}

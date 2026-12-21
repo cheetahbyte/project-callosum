@@ -42,6 +42,10 @@ func hostCommand(args []string, out, errOut io.Writer) int {
 		// answer, including a usage error, is a JSON line on stdout.
 		return hostBridge(args[1:], os.Stdin, out)
 	}
+	switch args[0] {
+	case "serve", "pair", "list", "revoke":
+		return hostAccessCommand(args[0], args[1:], out, errOut)
+	}
 	flags := flag.NewFlagSet("callosum host", flag.ContinueOnError)
 	flags.SetOutput(io.Discard) // Parse errors may echo a private argument.
 	socket := flags.String("socket", "", "")
@@ -51,12 +55,9 @@ func hostCommand(args []string, out, errOut io.Writer) int {
 		detach    *bool
 		after     *int64
 		minArgs   = 1
-		maxArgs   = 1
 	)
 	sub := args[0]
 	switch sub {
-	case "serve":
-		minArgs, maxArgs = 0, 0
 	case "start":
 		requestID = flags.String("request-id", "", "")
 		timeout = flags.Duration("timeout", 0, "")
@@ -76,7 +77,7 @@ func hostCommand(args []string, out, errOut io.Writer) int {
 	}
 	set := map[string]bool{}
 	flags.Visit(func(f *flag.Flag) { set[f.Name] = true })
-	bad := err != nil || flags.NArg() < minArgs || flags.NArg() > maxArgs ||
+	bad := err != nil || flags.NArg() < minArgs || flags.NArg() > 1 ||
 		set["socket"] && strings.TrimSpace(*socket) == "" ||
 		set["request-id"] && !runtime.ValidRequestID(*requestID) ||
 		set["timeout"] && *timeout <= 0 ||
@@ -94,9 +95,6 @@ func hostCommand(args []string, out, errOut io.Writer) int {
 	if err != nil {
 		_, _ = fmt.Fprintln(errOut, "callosum:", err)
 		return 1
-	}
-	if sub == "serve" {
-		return serveHost(rt, path, errOut)
 	}
 	h := hostClient{c: client.New(path), path: path, errOut: errOut}
 	switch sub {
@@ -154,12 +152,16 @@ func socketPath(rt *runtime.Runtime, flag string) (string, error) {
 
 // serveHost serves a durable host for this workspace in the foreground
 // until an interrupt or SIGTERM, then shuts it down.
-func serveHost(rt *runtime.Runtime, path string, errOut io.Writer) int {
+func serveHost(rt *runtime.Runtime, path string, remoteCfg *hosted.RemoteConfig, errOut io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	h, err := hosted.Listen(hosted.Options{SocketPath: path, Runtime: rt, DefaultTimeout: defaultTimeout})
+	h, err := hosted.Listen(hosted.Options{SocketPath: path, Runtime: rt, DefaultTimeout: defaultTimeout, Remote: remoteCfg})
 	if err != nil {
-		_, _ = fmt.Fprintf(errOut, "callosum: cannot serve %s: %s\n", path, errText(err))
+		if remoteCfg != nil {
+			_, _ = fmt.Fprintln(errOut, "callosum: cannot start remote-enabled host; check the socket, listen address, certificate/key and registry")
+		} else {
+			_, _ = fmt.Fprintf(errOut, "callosum: cannot serve %s: %s\n", path, errText(err))
+		}
 		return 1
 	}
 	served := make(chan error, 1)
@@ -174,6 +176,9 @@ func serveHost(rt *runtime.Runtime, path string, errOut io.Writer) int {
 	case err == nil:
 		_, _ = fmt.Fprintf(errOut, "host serving socket=%s workspace=%s pid=%d instance=%s started=%s\n",
 			path, info.Workspace, info.PID, info.InstanceID, info.StartedAt.Format(time.RFC3339))
+		if addr := h.RemoteAddr(); addr != "" {
+			_, _ = fmt.Fprintf(errOut, "host remote serving https://%s (paired clients have your OS user authority)\n", addr)
+		}
 		_, _ = fmt.Fprintln(errOut, "callosum: host runs are agent runs with tools as your OS user; any process of your OS user can use this socket; stop with Ctrl-C")
 	case ctx.Err() == nil:
 		_, _ = fmt.Fprintln(errOut, "callosum: the host does not answer on its own socket:", err)

@@ -37,6 +37,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/cheetahbyte/project-callosum/internal/computer"
 	"github.com/cheetahbyte/project-callosum/internal/delegation"
 	"github.com/cheetahbyte/project-callosum/internal/history"
 	"github.com/cheetahbyte/project-callosum/internal/inference"
@@ -113,6 +114,9 @@ type Options struct {
 	// Computers dispatches the operations of runs that select a paired
 	// computer. Nil means none is available.
 	Computers ComputerHub
+	// Disposable explicitly enables the managed container lifecycle. Nil
+	// leaves it disabled and never invokes an engine.
+	Disposable *computer.DockerDisposable
 	// Seams are for tests of crash and fault behavior; zero in production.
 	Seams Seams
 }
@@ -300,6 +304,8 @@ type Request struct {
 	// MaxContextBytes caps the context a continuation rebuilds, from 1 to
 	// inference.MaxContextBytes (default: that maximum).
 	MaxContextBytes int
+
+	assistantRoute *history.AssistantRoute
 }
 
 // ValidRequestID reports whether id can name a request.

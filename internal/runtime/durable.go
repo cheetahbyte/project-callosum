@@ -78,7 +78,7 @@ func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, as
 	rec := rt.newRecorder(store, pending, ws)
 	in := inference.Durable{
 		RunID: pending.RunID, Prior: priorTurns(pending.Prior), MaxContextBytes: req.MaxContextBytes,
-		Call: call, Remote: remote, Recorder: rec, Snapshot: pending.Snapshot, Inbox: rec, Guidance: d.guidance, Skills: d.skills,
+		Call: call, Remote: remote, Recorder: rec, Snapshot: pending.ContextPrefix(), Inbox: rec, Guidance: d.guidance, Skills: d.skills,
 	}
 	if client != nil {
 		in.MCP = client
@@ -217,6 +217,7 @@ func (rt *Runtime) accept(ctx context.Context, store *history.Store, b history.B
 			return inference.CheckRunContext(d.MaxContextBytes, priorTurns(prior), snapshot, d.guidance, d.skills, d.Prompt)
 		},
 		AssistantTriggerID: d.assistantTriggerID,
+		AssistantRoute:     d.assistantRoute,
 		SideOf:             d.sideOf,
 		SideKind:           d.sideKind,
 		Delegation:         policy,
@@ -302,7 +303,7 @@ func busyError(ctx context.Context, store *history.Store, b history.Binding, d a
 	}
 	dup := store.Duplicate(ctx, b, d.Conversation, d.Prompt, history.Options{
 		Tools: d.agent(), Retain: d.Retain, ClientRequest: d.RequestID, HandoffOf: d.HandoffOf, HandoffModel: d.switchModel,
-		AssistantTriggerID: d.assistantTriggerID,
+		AssistantTriggerID: d.assistantTriggerID, AssistantRoute: d.assistantRoute,
 	})
 	if _, ok := errors.AsType[*history.DuplicateError](dup); ok {
 		return beginError(dup, d)

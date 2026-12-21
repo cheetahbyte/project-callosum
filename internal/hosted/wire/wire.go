@@ -69,7 +69,8 @@
 // conversations (CodeInvalidRequest) and takes no steering
 // (CodeNotSteerable).
 //
-// The contract carries no credential, endpoint or prompt back to a client.
+// Run routes carry no credential, endpoint or prompt back to a client.
+// The socket-only operator API is documented separately in access.go.
 package wire
 
 import "time"
