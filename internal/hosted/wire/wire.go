@@ -109,6 +109,14 @@ type StartRequest struct {
 	ExpectedRunID string `json:"expected_run_id,omitempty"`
 }
 
+// AgentTurnRequest starts a turn as the selected project agent on the local
+// socket. The conversation must already be the agent's responsibility.
+type AgentTurnRequest struct {
+	StartRequest
+	ProjectID   string `json:"project_id"`
+	AssistantID string `json:"assistant_id"`
+}
+
 // RunsResponse lists the runs a host holds that have not ended: active or
 // stopping, oldest first. Runs live in another process are not listed.
 type RunsResponse struct {
@@ -305,6 +313,8 @@ const (
 	CodeWorkspaceMismatch ErrorCode = "workspace_mismatch"
 	// CodeConversationBusy is 409: the conversation's latest run is live.
 	CodeConversationBusy ErrorCode = "conversation_busy"
+	// CodeNotResponsible is 409: this agent does not hold the conversation.
+	CodeNotResponsible ErrorCode = "not_responsible"
 	// CodeStaleRevision is 409: the conversation has advanced; nothing was started.
 	CodeStaleRevision       ErrorCode = "stale_revision"
 	CodeUnknownConversation ErrorCode = "unknown_conversation" // 404

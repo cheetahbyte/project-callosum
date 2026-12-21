@@ -592,3 +592,35 @@ func TestCrashedAgentTurnIsShownInterruptedAndNotRerun(t *testing.T) {
 		t.Errorf("requests = %d, want 3", n)
 	}
 }
+
+func TestAgentTurnRefusesTakeoverBetweenPreparationAndAdmission(t *testing.T) {
+	var takeOver func()
+	rt, _, _ := host(t, runtime.Seams{Barrier: func(name string) {
+		if name == "after-agent-record" && takeOver != nil {
+			takeOver()
+		}
+	}})
+	p := createProject(t, rt)
+	ada, bob := createAssistant(t, rt, "ada"), createAssistant(t, rt, "bob")
+	addAgent(t, rt, p.ID, ada.ID)
+	addAgent(t, rt, p.ID, bob.ID)
+	gateway := newScripted(t, func(int, wire.Request) string { return answer("done") })
+	held := assignWork(t, rt, gateway, p.ID, ada.ID, "first pass", "a1")
+	takeOver = func() {
+		if _, err := rt.TakeOver(t.Context(), p.ID, bob.ID, held.ConversationID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	opt := runtime.AgentRunOptions{ID: "raced-turn", Model: gateway.model()}
+	if _, _, err := rt.AgentTurn(deadline(t), p.ID, ada.ID, held.ConversationID, "next pass", opt); !errors.Is(err, runtime.ErrNotResponsible) {
+		t.Fatalf("turn after takeover = %v, want ErrNotResponsible", err)
+	}
+	if n := len(gateway.requests()); n != 1 {
+		t.Fatalf("requests = %d, want only the initial assignment", n)
+	}
+	takeOver = nil
+	// The rejected attempt left no reservation and Bob can continue.
+	if run, _, err := rt.AgentTurn(deadline(t), p.ID, bob.ID, held.ConversationID, "next pass", opt); err != nil || run.RunID == "" {
+		t.Fatalf("new holder's turn = %+v, %v", run, err)
+	}
+}

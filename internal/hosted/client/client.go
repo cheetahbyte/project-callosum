@@ -131,12 +131,22 @@ func IsCode(err error, code wire.ErrorCode) bool {
 // existing run instead of starting another, but the decision is the
 // caller's. Pass a ctx with a deadline: none is imposed here.
 func (c *Client) Start(ctx context.Context, req wire.StartRequest) (wire.StartResponse, error) {
+	return c.start(ctx, "/v1/runs", req)
+}
+
+// AgentTurn asks the local host to continue a conversation as its current
+// project agent. Resend the same request to resolve uncertain acceptance.
+func (c *Client) AgentTurn(ctx context.Context, req wire.AgentTurnRequest) (wire.StartResponse, error) {
+	return c.start(ctx, "/v1/project-agent-turns", req)
+}
+
+func (c *Client) start(ctx context.Context, path string, req any) (wire.StartResponse, error) {
 	var resp wire.StartResponse
 	body, err := json.Marshal(req)
 	if err != nil {
 		return resp, fmt.Errorf("encode start request: %w", err)
 	}
-	err = c.call(ctx, http.MethodPost, "/v1/runs", body, &resp)
+	err = c.call(ctx, http.MethodPost, path, body, &resp)
 	return resp, err
 }
 

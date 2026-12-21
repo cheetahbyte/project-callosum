@@ -28,6 +28,7 @@ const (
 func (h *Host) routes() http.Handler {
 	mux := h.mux()
 	h.socketJobs(mux)
+	mux.HandleFunc("POST /v1/project-agent-turns", h.handleAgentTurn)
 	// Discovery uses host credentials and is available only on the local socket.
 	mux.HandleFunc("GET /v1/models", func(w http.ResponseWriter, r *http.Request) {
 		if h.opts.Runtime == nil {
@@ -69,6 +70,41 @@ func (h *Host) handleStart(w http.ResponseWriter, req *http.Request) {
 		h.writeError(w, http.StatusBadRequest, wire.CodeInvalidRequest, msg)
 		return
 	}
+	if strings.HasPrefix(start.RequestID, runtime.AgentTurnRequestPrefix) || strings.HasPrefix(start.RequestID, runtime.AssignmentRequestPrefix) {
+		h.writeError(w, http.StatusBadRequest, wire.CodeInvalidRequest, "request_id uses a reserved project prefix")
+		return
+	}
+	h.start(w, req, start, agentTarget{})
+}
+
+type agentTarget struct{ project, assistant string }
+
+func (h *Host) handleAgentTurn(w http.ResponseWriter, req *http.Request) {
+	var input wire.AgentTurnRequest
+	msg := decodeBody(w, req, &input, "project agent turn request")
+	if msg == "" {
+		msg = h.validateStart(input.StartRequest)
+	}
+	if msg == "" {
+		switch {
+		case h.opts.Runtime == nil:
+			msg = "project agent turns need a durable host"
+		case input.ProjectID == "" || input.AssistantID == "":
+			msg = "project_id and assistant_id are required"
+		case len(input.ConversationID) != 32 || strings.Trim(input.ConversationID, "0123456789abcdef") != "":
+			msg = "an exact conversation_id is required"
+		case len(input.RequestID) > runtime.MaxAgentRunID:
+			msg = "request_id is too long for a project agent turn"
+		}
+	}
+	if msg != "" {
+		h.writeError(w, http.StatusBadRequest, wire.CodeInvalidRequest, msg)
+		return
+	}
+	h.start(w, req, input.StartRequest, agentTarget{project: input.ProjectID, assistant: input.AssistantID})
+}
+
+func (h *Host) start(w http.ResponseWriter, req *http.Request, start wire.StartRequest, target agentTarget) {
 	if h.opts.Runtime == nil {
 		switch {
 		case start.ConversationID != "":
@@ -87,7 +123,12 @@ func (h *Host) handleStart(w http.ResponseWriter, req *http.Request) {
 	if start.TimeoutMS > 0 {
 		timeout = time.Duration(start.TimeoutMS) * time.Millisecond
 	}
-	sum := requestSum(start)
+	key, sum := start.RequestID, requestSum(start)
+	if target.project != "" {
+		key = runtime.AgentTurnRequestPrefix + key
+		// An agent turn ID names its target, not a revision of its instructions.
+		sum = requestSum(wire.StartRequest{ConversationID: start.ConversationID, Prompt: target.project, Model: target.assistant})
+	}
 
 	var (
 		r        *run
@@ -98,9 +139,9 @@ func (h *Host) handleStart(w http.ResponseWriter, req *http.Request) {
 		// The run's context derives from the host, never from req.
 		ctx, cancel := context.WithTimeout(h.base, timeout)
 		ctx = scopeCommand(ctx, req)
-		r, existing, ref = h.reserve(requestid.Key(ctx, start.RequestID), sum, cancel)
+		r, existing, ref = h.reserve(requestid.Key(ctx, key), sum, cancel)
 		if !existing && r != nil {
-			go h.execute(ctx, r, start)
+			go h.execute(ctx, r, start, target)
 		} else {
 			cancel()
 		}
@@ -179,21 +220,25 @@ func (h *Host) decodeStart(w http.ResponseWriter, req *http.Request) (start wire
 	if msg = decodeBody(w, req, &start, "start request"); msg != "" {
 		return start, msg
 	}
+	return start, h.validateStart(start)
+}
+
+func (h *Host) validateStart(start wire.StartRequest) string {
 	switch {
 	case !validRequestID(start.RequestID):
-		return start, "request_id is required: at most 128 bytes of printable ASCII without spaces"
+		return "request_id is required: at most 128 bytes of printable ASCII without spaces"
 	case strings.TrimSpace(start.Prompt) == "":
-		return start, "prompt is required"
+		return "prompt is required"
 	case start.ExpectedRunID != "" && (start.ConversationID == "" || !validRequestID(start.ExpectedRunID)):
-		return start, "expected_run_id requires an exact conversation_id and a run ID"
+		return "expected_run_id requires an exact conversation_id and a run ID"
 	case start.TimeoutMS < 0:
-		return start, "timeout_ms must not be negative"
+		return "timeout_ms must not be negative"
 	case start.TimeoutMS > h.opts.MaxTimeout.Milliseconds():
-		return start, "timeout_ms is over the host's maximum of " + strconv.FormatInt(h.opts.MaxTimeout.Milliseconds(), 10)
+		return "timeout_ms is over the host's maximum of " + strconv.FormatInt(h.opts.MaxTimeout.Milliseconds(), 10)
 	case start.Workspace != "" && !filepath.IsAbs(start.Workspace):
-		return start, "workspace must be an absolute path"
+		return "workspace must be an absolute path"
 	}
-	return start, ""
+	return ""
 }
 
 // serves reports whether workspace, an absolute path, names the host's

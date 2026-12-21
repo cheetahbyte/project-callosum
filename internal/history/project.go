@@ -413,6 +413,24 @@ func (s *Store) BeginAgentTurn(ctx context.Context, workspace, projectID, assist
 	return b, err
 }
 
+// checkProjectTurnHolder runs under the acceptance transaction and the
+// conversation lock. A takeover between preparing and admitting a turn
+// must not let the previous agent start.
+func checkProjectTurnHolder(ctx context.Context, q *sqldb.Queries, conversation, workID string) error {
+	if workID == "" {
+		return nil
+	}
+	held, err := q.ConversationHolder(ctx, nullString(conversation))
+	if err != nil {
+		return err
+	}
+	if len(held) == 0 || held[0].ID != workID {
+		return refuse(ErrNotResponsible)
+	}
+	_, err = activeAgent(ctx, q, held[0].ProjectID, held[0].AssistantID)
+	return err
+}
+
 // ForgetAgentRun removes the requested run requestID while no run was
 // accepted for it, so that an agent turn refused before acceptance leaves
 // no trace. A requested run with an accepted run is kept.
@@ -490,6 +508,27 @@ func linkAgentRun(ctx context.Context, q *sqldb.Queries, requestID, runID string
 		return err
 	}
 	return q.LinkProjectWork(ctx, sqldb.LinkProjectWorkParams{ConversationID: nullString(out[0].ConversationID), ID: rows[0].WorkID})
+}
+
+// AcceptedAgentTurn finds the original turn independently of the current
+// holder. A receipt belongs to one workspace, project, agent and conversation.
+func (s *Store) AcceptedAgentTurn(ctx context.Context, workspace, projectID, assistantID, conversation, requestID string) (AgentRun, error) {
+	rows, err := s.q.GetProjectAgentRun(ctx, requestID)
+	if err != nil {
+		return AgentRun{}, storageError("read agent turn receipt", err)
+	}
+	if len(rows) == 0 {
+		return AgentRun{}, nil
+	}
+	work, err := s.q.GetProjectWork(ctx, rows[0].WorkID)
+	if err != nil || len(work) == 0 {
+		return AgentRun{}, storageError("read agent turn work", errors.Join(err, errors.New("recorded work missing")))
+	}
+	w := agentWorkOf(work[0])
+	if w.Workspace != workspace || w.ProjectID != projectID || w.AssistantID != assistantID || w.ConversationID != conversation {
+		return AgentRun{}, ErrWorkReused
+	}
+	return s.agentRunOutcome(ctx, rows[0])
 }
 
 // AgentRun returns the requested run requestID with its outcome.

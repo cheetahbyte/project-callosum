@@ -311,7 +311,8 @@ type Request struct {
 	// inference.MaxContextBytes (default: that maximum).
 	MaxContextBytes int
 
-	assistantRoute *history.AssistantRoute
+	assistantRoute    *history.AssistantRoute
+	projectTurnWorkID string
 }
 
 // ValidRequestID reports whether id can name a request.

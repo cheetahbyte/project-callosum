@@ -71,7 +71,11 @@ func refusedStart(err error) *refusal {
 	switch {
 	case errors.Is(err, runtime.ErrStaleRevision):
 		return &refusal{status: http.StatusConflict, code: wire.CodeStaleRevision, message: "the conversation advanced; refresh before continuing; nothing was started"}
-	case errors.Is(err, runtime.ErrRequestReused):
+	case errors.Is(err, runtime.ErrConversationActive):
+		return &refusal{status: http.StatusConflict, code: wire.CodeConversationBusy, message: "the conversation is still working; steer it or retry after it ends"}
+	case errors.Is(err, runtime.ErrNotResponsible):
+		return &refusal{status: http.StatusConflict, code: wire.CodeNotResponsible, message: "take over the idle conversation before asking this agent to continue it"}
+	case errors.Is(err, runtime.ErrRequestReused), errors.Is(err, runtime.ErrWorkReused):
 		return refusedConflict
 	case errors.Is(err, runtime.ErrWorkspaceBusy):
 		return refusedBusy
@@ -157,12 +161,12 @@ func (h *Host) reserve(key string, sum [sha256.Size]byte, cancel context.CancelF
 }
 
 // execute performs r on its own goroutine. ctx is the run's context.
-func (h *Host) execute(ctx context.Context, r *run, start wire.StartRequest) {
+func (h *Host) execute(ctx context.Context, r *run, start wire.StartRequest, target agentTarget) {
 	defer h.wg.Done()
 	defer r.cancel()
 	fn := h.opts.Run
 	if h.opts.Runtime != nil {
-		fn = h.durable(r, start)
+		fn = h.durable(r, start, target)
 	}
 	res, panicked, err := callRun(ctx, fn, start.Prompt, func(ev inference.Event) { h.observe(r, ev) })
 	h.finish(r, res, panicked, err)
@@ -173,14 +177,14 @@ func (h *Host) execute(ctx context.Context, r *run, start wire.StartRequest) {
 // its next turn only. The runtime's started event carries the run ID it
 // records, so host and history name the run alike. Only the root run's
 // progress is forwarded; the accepted turn supplies its conversation.
-func (h *Host) durable(r *run, start wire.StartRequest) RunFunc {
+func (h *Host) durable(r *run, start wire.StartRequest, target agentTarget) RunFunc {
 	rt := h.opts.Runtime
 	req := runtime.Request{RequestID: start.RequestID, Conversation: start.ConversationID,
 		NextTurn: start.ConversationID != "", ExpectedRunID: start.ExpectedRunID,
 		Model: inference.Config{Upstream: start.Upstream, Model: start.Model, Effort: start.Effort}}
 	return func(ctx context.Context, prompt string, obs inference.Observer) (inference.Result, error) {
 		req.Prompt = prompt
-		return rt.Run(ctx, req, func(ev runtime.Event) {
+		observe := func(ev runtime.Event) {
 			switch {
 			case ev.Kind == runtime.EventAccepted && ev.Accepted != nil:
 				r.mu.Lock()
@@ -190,7 +194,14 @@ func (h *Host) durable(r *run, start wire.StartRequest) RunFunc {
 				obs(ev.Progress)
 			default: // delegated runs and runtime notices are not part of the contract
 			}
-		})
+		}
+		if target.project != "" {
+			_, result, err := rt.AgentTurn(ctx, target.project, target.assistant, req.Conversation, prompt, runtime.AgentRunOptions{
+				ID: req.RequestID, Model: req.Model, ExpectedRunID: req.ExpectedRunID, Observe: observe,
+			})
+			return result, err
+		}
+		return rt.Run(ctx, req, observe)
 	}
 }
 

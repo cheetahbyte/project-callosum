@@ -150,6 +150,8 @@ type Options struct {
 	ModelChoice *ModelTarget
 	// Effort is the run's actual effort. Blank sends none.
 	Effort string
+	// ProjectTurnWorkID requires this project work to still hold the conversation at admission.
+	ProjectTurnWorkID string
 	// AssistantTriggerID authorizes admission for this recorded trigger.
 	AssistantTriggerID string
 	// AssistantRoute pins an attributed continuation, never a new or side run.
@@ -889,6 +891,9 @@ func (s *Store) accept(ctx context.Context, p *Pending, b Binding, isNew bool, p
 		}
 		if refused != nil {
 			return refuse(refused)
+		}
+		if holderErr := checkProjectTurnHolder(ctx, q, target, o.ProjectTurnWorkID); holderErr != nil {
+			return holderErr
 		}
 		activity, err := q.NextActivity(ctx)
 		if err != nil {

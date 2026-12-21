@@ -164,7 +164,7 @@ func (d admission) historyOptions() history.Options {
 		ModelChoice: requestModelChoice(d.Model),
 		Effort:      d.effort, SideOf: sideOf, SideKind: d.sideKind,
 		HandoffOf: d.HandoffOf, HandoffModel: d.switchModel,
-		AssistantTriggerID: d.assistantTriggerID, AssistantRoute: d.assistantRoute,
+		AssistantTriggerID: d.assistantTriggerID, AssistantRoute: d.assistantRoute, ProjectTurnWorkID: d.projectTurnWorkID,
 	}
 }
 

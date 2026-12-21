@@ -92,6 +92,8 @@ type AgentRunOptions struct {
 	ID string
 	// Model chooses the model of the run, as Request.Model does.
 	Model inference.Config
+	// ExpectedRunID optionally pins an AgentTurn to the conversation revision.
+	ExpectedRunID string
 	// Observe, which may be nil, receives the events of the run.
 	Observe func(Event)
 }
@@ -250,6 +252,18 @@ func (rt *Runtime) AgentTurn(ctx context.Context, projectID, assistantID, conver
 	}
 	requestID := AgentTurnRequestPrefix + id
 	return rt.agentRun(ctx, opt, true, func(s *history.Store, workspace string) (history.AgentBrief, Request, error) {
+		// An exact target can recover an accepted run even if a different
+		// agent is now responsible or another turn is busy. Legacy CLI
+		// calls may use prefixes; BeginAgentTurn resolves those below.
+		if len(conversation) == 32 {
+			prior, readErr := s.AcceptedAgentTurn(ctx, workspace, projectID, assistantID, conversation, requestID)
+			if readErr != nil {
+				return history.AgentBrief{}, Request{}, readErr
+			}
+			if prior.RunID != "" {
+				return history.AgentBrief{Run: prior}, Request{}, nil
+			}
+		}
 		if live, err := s.LiveRun(ctx, workspace, conversation); err != nil || live != "" {
 			if err == nil {
 				err = conversationActive(conversation, live)
@@ -257,7 +271,8 @@ func (rt *Runtime) AgentTurn(ctx context.Context, projectID, assistantID, conver
 			return history.AgentBrief{}, Request{}, err
 		}
 		b, err := s.BeginAgentTurn(ctx, workspace, projectID, assistantID, conversation, requestID)
-		req := Request{Prompt: agentTurnPrompt(b, message), Model: opt.Model, RequestID: requestID, Conversation: b.Work.ConversationID, NextTurn: true}
+		req := Request{Prompt: agentTurnPrompt(b, message), Model: opt.Model, RequestID: requestID,
+			Conversation: b.Work.ConversationID, NextTurn: true, ExpectedRunID: opt.ExpectedRunID, projectTurnWorkID: b.Work.ID}
 		return b, req, err
 	})
 }
