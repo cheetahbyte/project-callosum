@@ -9,32 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/cheetahbyte/project-callosum/internal/computer"
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
-
-// remoteHub bridges runtime.ComputerHub to the live Hub without moving any
-// selection, tool admission, operation ID or outcome policy out of Runtime
-// and computer.Hub. This runtime does not own the Computer connection.
-type remoteHub struct{ client controlClient }
-
-func (h remoteHub) Do(ctx context.Context, req computer.Request, _ func(string)) computer.Outcome {
-	reply, sent, err := h.client.call(ctx, controlRequest{Op: "operation", Operation: &req})
-	if got := reply.Outcome; err == nil && got != nil && got.OperationID == req.OperationID &&
-		got.Computer == req.Computer && got.Workspace == req.Workspace && got.Capability == req.Capability {
-		return *got
-	}
-	out := computer.Outcome{OperationID: req.OperationID, Computer: req.Computer, Workspace: req.Workspace, Capability: req.Capability}
-	if sent {
-		out.Status = computer.StatusInterrupted
-		out.Error = "the Computer owner did not confirm the operation; its effect is unknown and it was not replayed"
-	} else {
-		out.Status = computer.StatusDisconnected
-		out.Error = "the Computer owner is unavailable; nothing was sent"
-	}
-	return out
-}
 
 func runtimeRun(c command, args []string) error {
 	fs := flags("runtime run")
@@ -58,17 +35,14 @@ func runtimeRun(c command, args []string) error {
 	}
 	// Check that an owner is serving before admitting a run. Being paired,
 	// connected and advertised are still checked by the hub on dispatch.
-	ping, cancel := context.WithTimeout(c.ctx, controlTimeout)
-	_, _, err = client.call(ping, controlRequest{Op: "computers"})
-	cancel()
-	if err != nil {
+	if _, err = client.Computers(c.ctx); err != nil {
 		return err
 	}
 	local, err := filepath.Abs(*cwd)
 	if err != nil {
 		return err
 	}
-	rt := runtime.New(runtime.Options{DataDir: *data, Workspace: local, UserHome: home, Environment: os.Getenv, Computers: remoteHub{client: client}})
+	rt := runtime.New(runtime.Options{DataDir: *data, Workspace: local, UserHome: home, Environment: os.Getenv, Computers: client})
 	ctx, stop := context.WithTimeout(c.ctx, *timeout)
 	defer stop()
 	return execute(ctx, c, rt, runtime.Request{Prompt: fs.Arg(0), Computer: *id, ComputerWorkspace: *workspace, Retain: *retain})
@@ -104,7 +78,7 @@ func execute(ctx context.Context, c command, rt *runtime.Runtime, req runtime.Re
 // showTrace reads the durable record, not hub logs or model messages. A
 // cancelled run still renders its recorded operations, without payloads.
 func showTrace(c command, rt *runtime.Runtime, runID string) error {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(c.ctx), controlTimeout)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(c.ctx), 10*time.Second)
 	defer cancel()
 	rec, err := rt.RunRecord(ctx, runID)
 	if err != nil {

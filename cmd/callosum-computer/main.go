@@ -12,6 +12,8 @@ import (
 	"os/signal"
 	"strings"
 	"syscall"
+
+	"github.com/cheetahbyte/project-callosum/internal/computer/control"
 )
 
 const usage = `Usage:
@@ -72,6 +74,9 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 				return 0
 			default:
 				_, _ = fmt.Fprintln(stderr, "callosum-computer:", err)
+				if errors.Is(err, control.ErrUnavailable) {
+					_, _ = fmt.Fprintln(stderr, "Start 'callosum-computer runtime serve' first.")
+				}
 				if errors.Is(err, errUsage) {
 					return 2
 				}
