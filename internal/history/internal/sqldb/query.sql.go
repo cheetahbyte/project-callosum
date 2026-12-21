@@ -206,6 +206,55 @@ func (q *Queries) AssistantConversationCandidates(ctx context.Context, arg Assis
 	return items, nil
 }
 
+const assistantFinalAnswer = `-- name: AssistantFinalAnswer :many
+SELECT c.id AS conversation_id,
+       CAST(CASE WHEN r.outcome = 'completed'
+                  AND length(CAST(answer.text AS BLOB)) <= CAST(?1 AS INTEGER)
+                 THEN answer.text ELSE '' END AS TEXT) AS final_answer
+FROM runs r
+JOIN conversations c ON c.id = r.conversation_id
+JOIN assistant_work w ON w.run_id = r.id AND w.conversation_id = c.id
+JOIN assistant_responsibilities resp ON resp.id = w.responsibility_id AND resp.assistant_id = w.assistant_id
+LEFT JOIN context_replies answer ON answer.run_id = r.id AND answer.aborted = 0
+    AND answer.request_id = (SELECT id FROM model_requests WHERE run_id = r.id ORDER BY number DESC LIMIT 1)
+WHERE r.id = ?2 AND c.workspace = ?3 AND resp.workspace = ?3
+LIMIT 2
+`
+
+type AssistantFinalAnswerParams struct {
+	MaxBytes  int64
+	RunID     string
+	Workspace string
+}
+
+type AssistantFinalAnswerRow struct {
+	ConversationID string
+	FinalAnswer    string
+}
+
+func (q *Queries) AssistantFinalAnswer(ctx context.Context, arg AssistantFinalAnswerParams) ([]AssistantFinalAnswerRow, error) {
+	rows, err := q.db.QueryContext(ctx, assistantFinalAnswer, arg.MaxBytes, arg.RunID, arg.Workspace)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AssistantFinalAnswerRow
+	for rows.Next() {
+		var i AssistantFinalAnswerRow
+		if err := rows.Scan(&i.ConversationID, &i.FinalAnswer); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const assistantMemory = `-- name: AssistantMemory :many
 SELECT id, assistant_id, responsibility_id, text, created_at, forgotten_at FROM assistant_memory WHERE assistant_id = ? ORDER BY created_at, id
 `
@@ -3912,6 +3961,28 @@ func (q *Queries) RunSteering(ctx context.Context, runID string) ([]RunSteeringR
 		return nil, err
 	}
 	return items, nil
+}
+
+const saveAssistantFinalReply = `-- name: SaveAssistantFinalReply :exec
+INSERT INTO context_replies (request_id, run_id, text, aborted, calls)
+SELECT mr.id, mr.run_id, ?1, 0, '[]'
+FROM model_requests mr
+WHERE mr.run_id = ?2
+  AND EXISTS (SELECT 1 FROM assistant_work w WHERE w.run_id = ?2)
+ORDER BY number DESC LIMIT 1
+ON CONFLICT(request_id) DO NOTHING
+`
+
+type SaveAssistantFinalReplyParams struct {
+	ReplyText string
+	RunID     string
+}
+
+// Keep just the terminal text of non-retained assistant work; no call payloads.
+// A retained reply already has a row for this request.
+func (q *Queries) SaveAssistantFinalReply(ctx context.Context, arg SaveAssistantFinalReplyParams) error {
+	_, err := q.db.ExecContext(ctx, saveAssistantFinalReply, arg.ReplyText, arg.RunID)
+	return err
 }
 
 const setOperationParent = `-- name: SetOperationParent :exec

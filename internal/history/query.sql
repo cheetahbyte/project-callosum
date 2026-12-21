@@ -178,6 +178,17 @@ SELECT * FROM reply_calls WHERE run_id = ? ORDER BY request_id, position;
 -- name: InsertContextReply :exec
 INSERT INTO context_replies (request_id, run_id, text, aborted, calls) VALUES (?, ?, ?, ?, ?);
 
+-- name: SaveAssistantFinalReply :exec
+-- Keep just the terminal text of non-retained assistant work; no call payloads.
+-- A retained reply already has a row for this request.
+INSERT INTO context_replies (request_id, run_id, text, aborted, calls)
+SELECT mr.id, mr.run_id, sqlc.arg(reply_text), 0, '[]'
+FROM model_requests mr
+WHERE mr.run_id = sqlc.arg(run_id)
+  AND EXISTS (SELECT 1 FROM assistant_work w WHERE w.run_id = sqlc.arg(run_id))
+ORDER BY number DESC LIMIT 1
+ON CONFLICT(request_id) DO NOTHING;
+
 -- name: ListContextReplies :many
 SELECT * FROM context_replies WHERE run_id = ?;
 
@@ -535,6 +546,20 @@ WITH candidates AS (
 )
 SELECT * FROM candidates WHERE objective_matched OR answer_matched
 ORDER BY started_at DESC, run_id DESC LIMIT sqlc.arg(result_limit);
+
+-- name: AssistantFinalAnswer :many
+SELECT c.id AS conversation_id,
+       CAST(CASE WHEN r.outcome = 'completed'
+                  AND length(CAST(answer.text AS BLOB)) <= CAST(sqlc.arg(max_bytes) AS INTEGER)
+                 THEN answer.text ELSE '' END AS TEXT) AS final_answer
+FROM runs r
+JOIN conversations c ON c.id = r.conversation_id
+JOIN assistant_work w ON w.run_id = r.id AND w.conversation_id = c.id
+JOIN assistant_responsibilities resp ON resp.id = w.responsibility_id AND resp.assistant_id = w.assistant_id
+LEFT JOIN context_replies answer ON answer.run_id = r.id AND answer.aborted = 0
+    AND answer.request_id = (SELECT id FROM model_requests WHERE run_id = r.id ORDER BY number DESC LIMIT 1)
+WHERE r.id = sqlc.arg(run_id) AND c.workspace = sqlc.arg(workspace) AND resp.workspace = sqlc.arg(workspace)
+LIMIT 2;
 
 -- name: WorkspaceAssistantWorkIDs :many
 SELECT w.id

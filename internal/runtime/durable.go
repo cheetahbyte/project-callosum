@@ -120,7 +120,7 @@ func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, as
 	// Even an interrupted turn needs a terminal record before release.
 	finish, cancel := rt.bounded(runCtx)
 	defer cancel()
-	if err := pending.Finish(finish, result.Text, outcome); err != nil {
+	if err := d.finish(finish, pending, result, outcome); err != nil {
 		tr.shutdown()
 		return result, fmt.Errorf("could not confirm saved response; inspect history before retrying: %w", err)
 	}

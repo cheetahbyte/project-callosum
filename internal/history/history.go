@@ -977,6 +977,17 @@ func (p *Pending) Finish(ctx context.Context, answer, outcome string) error {
 // transaction: the answer capped at MaxNoticeBytes when completed, else a
 // line from outcome and failure, a safe message (never partial text).
 func (p *Pending) FinishNotice(ctx context.Context, answer, outcome, failure string) error {
+	return p.finish(ctx, answer, outcome, failure, "")
+}
+
+// FinishAssistant settles the ordinary answer unchanged and, for completed
+// attributed work, saves the bounded exact final reply in the same transaction.
+// A blank finalReply does not record an extra reply.
+func (p *Pending) FinishAssistant(ctx context.Context, answer, outcome, finalReply string) error {
+	return p.finish(ctx, answer, outcome, "", finalReply)
+}
+
+func (p *Pending) finish(ctx context.Context, answer, outcome, failure, finalReply string) error {
 	if !outcomes[outcome] {
 		return fmt.Errorf("history: unknown outcome: %w", ErrInvalid)
 	}
@@ -1000,6 +1011,9 @@ func (p *Pending) FinishNotice(ctx context.Context, answer, outcome, failure str
 		}
 		if err == nil && answer != "" {
 			_, err = insertMessage(ctx, q, p, "assistant", answer, now)
+		}
+		if err == nil && outcome == "completed" && finalReply != "" {
+			err = q.SaveAssistantFinalReply(ctx, sqldb.SaveAssistantFinalReplyParams{RunID: p.RunID, ReplyText: finalReply})
 		}
 		var activity int64
 		if err == nil {
