@@ -21,7 +21,7 @@ struct ConversationDetail: View {
         VStack(spacing: 0) {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            Composer(model: model, own: session, isNew: id == nil)
+            Composer(model: model, own: session, conversationID: id)
         }
         .navigationTitle(id.map { model.title(of: $0) } ?? "New Conversation")
     }
@@ -131,8 +131,10 @@ private struct Composer: View {
     @Bindable var model: AppModel
     /// The run of this conversation, or the start of this new one.
     let own: FollowUpSession?
-    let isNew: Bool
+    let conversationID: String?
     @FocusState private var focused: Bool
+
+    private var isNew: Bool { conversationID == nil }
 
     /// A run of another conversation, which blocks sending here.
     private var elsewhere: FollowUpSession? {
@@ -156,6 +158,8 @@ private struct Composer: View {
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .help("Runs in \(checkout.path)")
+                        ComposerModelPicker(model: model, isNew: isNew)
+                            .id(ComposerKey(checkout: checkout.path, conversation: conversationID))
                     }
                     Spacer()
                     if let own, own.isRunning {
@@ -236,6 +240,26 @@ struct ConfirmFollowUpSheet: View {
                         Text("Checkout").foregroundStyle(.secondary)
                         Text(confirmation.checkout).monospaced().textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                     }
+                    let choice = confirmation.modelChoice
+                    let inherited = confirmation.conversationID == nil ? "Configured" : "Saved"
+                    GridRow {
+                        Text("Upstream").foregroundStyle(.secondary)
+                        Text(choice.upstream.isEmpty ? inherited : choice.upstream).textSelection(.enabled)
+                    }
+                    GridRow {
+                        Text("Model").foregroundStyle(.secondary)
+                        Text(choice.model.isEmpty ? inherited : choice.model).textSelection(.enabled)
+                    }
+                    GridRow {
+                        Text("Effort").foregroundStyle(.secondary)
+                        Text(choice.effort?.rawValue ?? "Inherited").textSelection(.enabled)
+                    }
+                }
+                if confirmation.conversationID != nil, !confirmation.modelChoice.upstream.isEmpty {
+                    Text("The selected upstream may receive earlier messages from this conversation.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Text("This message runs an agent that can edit files and run native shell commands in this checkout without approval prompts. The checkout is not a sandbox.")
                     .font(.callout)

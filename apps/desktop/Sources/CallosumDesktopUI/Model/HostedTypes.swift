@@ -82,6 +82,8 @@ public struct HostedRun: Identifiable, Equatable, Sendable {
     public let requestID: String?
     /// The message the app sent; nil for a run the app found. In memory only.
     public let text: String?
+    /// Immutable start options, also used if the user retries this request.
+    let modelChoice: TurnModelChoice
     /// Whether the app started it as a new conversation.
     public let isStart: Bool
     public var phase: Phase

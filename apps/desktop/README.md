@@ -63,6 +63,14 @@ One window: a sidebar, the conversation, and an optional inspector.
 
 Each conversation, and the new-conversation composer, keeps its own draft per checkout while you switch, in memory only. Shortcuts: Cmd-N new conversation, Option-Cmd-Up and Option-Cmd-Down previous and next conversation, Cmd-L focus the composer, Shift-Cmd-R review changes, Shift-Cmd-A activity, Cmd-R refresh, Cmd-O add project.
 
+## Choosing a model
+
+Open the model control next to the checkout name under the message field. Click **Use Sol** to fill in `chatgpt` as the upstream and `gpt-6.2-sol` as the model, or type your own upstream and model. Choose an effort or leave it at **Inherit**. The app does not fetch a catalog or accept an endpoint or credentials here.
+
+**Remember Default** saves the current choice for future new-conversation composers. Drafts in open composers keep their own choices. **Reset** clears this composer's overrides; with no upstream or model specified, a follow-up uses the conversation's saved target and a new conversation uses the runtime's configured target.
+
+The confirmation shows what will be requested. Starting the next turn on another upstream can send earlier conversation context to that upstream, but does not switch the endpoint or credentials. An active run keeps its model. Local starts pass the selected `--upstream`, `--model` and `--effort` flags before the prompt or `resume`. Hosted starts send the same fields through the bridge. **Send Again** for an unconfirmed hosted start resends the original choice with the same request ID.
+
 ## Follow-ups
 
 A follow-up runs only after you confirm a sheet that names the conversation and the checkout path. The app runs `callosum resume ID "text"` in that checkout. The agent can edit files and run native shell commands without approval prompts. There is no access choice; the checkout is not a sandbox. Stop sends SIGINT, so the command records the cancellation. When the command exits, the app reloads the conversation instead of assuming an outcome.
@@ -103,7 +111,7 @@ New Checkout (in the sidebar, below the selected project's checkouts) runs `call
 
 ## Privacy
 
-The app stores only the chosen project directories and the binary paths. It logs no prompts, answers, diffs or environment. Run IDs, drafts and conversation titles stay in memory for the session.
+The app stores only the chosen project directories, binary paths and any remembered upstream, model and effort. It logs no prompts, answers, diffs or environment. Run IDs, drafts and conversation titles stay in memory for the session.
 
 ## End-to-end check
 
@@ -122,4 +130,4 @@ The app stores only the chosen project directories and the binary paths. It logs
 - `callosum-review` is delivered separately (`cmd/callosum-review`). Without it, Review explains what is missing and the rest of the app still works.
 - Hosted work needs a `callosum` with `host bridge`. An older command refuses it and the app works locally. A host started after a checkout was selected is noticed on Refresh or a click on the label.
 - Activity lists a hosted run once it ends; while it runs it shows in its conversation.
-- One window. It cannot follow a local run started elsewhere, edit files, or remove worktrees. New Checkout always uses the selected checkout's commit. A new conversation takes no work flags (model, skills, limits): it uses the command's defaults.
+- One window. It cannot follow a local run started elsewhere, edit files, or remove worktrees. New Checkout always uses the selected checkout's commit. The composer can choose a model target and effort, but not other work flags such as skills or limits.

@@ -70,6 +70,9 @@ private struct RunRecordView: View {
             if !record.state.isEmpty && record.state != record.status {
                 fact("Last stored state") { Text(record.state).foregroundStyle(.secondary) }
             }
+            fact("Upstream") {
+                if record.upstream.isEmpty { notReported } else { Text(record.upstream).textSelection(.enabled) }
+            }
             fact("Model") {
                 if record.model.isEmpty { notReported } else { Text(record.model).textSelection(.enabled) }
             }

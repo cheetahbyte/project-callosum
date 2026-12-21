@@ -22,6 +22,22 @@ private func nonAnswer(_ events: [FollowUpEvent]) -> [FollowUpEvent] {
 }
 
 @Suite struct FollowUpTests {
+    @Test(arguments: [false, true])
+    func modelChoicesPrecedeThePromptOrResume(resume: Bool) async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let tool = try fixture.script("callosum", "")
+        let command = Callosum(executable: tool, checkout: fixture.checkout)
+        let choice = TurnModelChoice(upstream: " chatgpt ", model: "gpt-6.2-sol", effort: .high)
+        let events = await collect(try resume
+            ? command.followUp("conv-a", text: "-v", modelChoice: choice)
+            : command.start(text: "-v", modelChoice: choice))
+
+        let positional = resume ? ["resume", "conv-a", "-v"] : ["--", "-v"]
+        #expect(events == [.exit(0)])
+        #expect(try fixture.arguments(of: "callosum") == ["--upstream", "chatgpt", "--model", "gpt-6.2-sol", "--effort", "high"] + positional)
+    }
+
     @Test func sendsExactlyResumeIDTextWithoutToolFlags() async throws {
         let fixture = try Fixture()
         defer { fixture.remove() }
