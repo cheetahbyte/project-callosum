@@ -106,6 +106,19 @@ To correct the live work, steer it explicitly:
 
 `history RUN_ID` shows derived call states (`confirmed`, `unknown`, `not_started`, `refused`), `live=`, `follows=` (the previous run), and any recorded recovery decision. A run with neither a terminal outcome nor a recovery decision shows as an `"incomplete record"`. Inspection does not record recovery.
 
+### Schedule one command
+
+Run a [one-shot check](docs/specs/0015-automation.md) without a model. For example, in Fish on macOS, from a Git checkout:
+
+```fish
+set due (date -u -v+1M '+%Y-%m-%dT%H:%M:%SZ')
+./callosum automation run --request-id "check-$due" --at "$due" --start-within 30s --timeout 5m --cwd "$PWD" -- /usr/bin/git diff --check
+```
+
+Keep the foreground process alive. It launches the exact arguments as your OS user with an empty environment and closed stdin. The directory is not a sandbox. If the start window passes or the workspace is busy at dispatch, nothing runs. Repeating the same command with the same request ID and timestamp reports the original run without launching again.
+
+Use `./callosum history RUN_ID` to inspect the outcome offline. History keeps a command fingerprint, not arguments or output. If the owner dies after recording launch intent, check for possible effects before scheduling another run. Recovery never replays the command.
+
 ### Local tools
 
 Every prompt, `resume ID 'follow-up'` continuation, `handoff` and `--ephemeral` prompt is an agent run in the current directory with all local tools: `list`, `read`, `find`, `grep`, `code`, `write`, `edit` and `shell`. [Code Mode](docs/specs/0029-code-mode.md) runs bounded Starlark scripts over the read-only workspace tools and returns only what the script prints. No flag enables them and no prompt approves a call: Callosum trusts its agents ([trusted agents](docs/adr/0011-trusted-agents.md)). The former `--read-only`, `--allow-write` and `--allow-native` flags are unknown flags and a usage error. Run Callosum from the directory you want it to work in (adjust the path to the binary as needed):

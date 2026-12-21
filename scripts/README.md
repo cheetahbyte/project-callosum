@@ -1,5 +1,7 @@
 # Offline smoke tests
 
+`python3 -I scripts/automation-smoke.py ./callosum` schedules a fixed `/bin/sh` fixture in a temporary workspace with no Soma configuration. It checks literal arguments, environment isolation, one effect across a resend, refusal of conflicting input and offline history without command payloads. The foreground owner waits about three seconds. Use a trusted binary; the workspace is not a sandbox.
+
 ```sh
 go build -o ./callosum ./cmd/callosum   # or use an existing build
 python3 scripts/daily-smoke.py ./callosum

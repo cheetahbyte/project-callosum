@@ -262,7 +262,7 @@ func commandLines(a runtime.CommandRecord) []string {
 		lines = append(lines, "recovery none: the owner is live")
 		outcome = "unfinished: owned by a live process"
 	default:
-		lines = append(lines, "recovery none: not yet recorded; the next durable prompt in this data directory records it")
+		lines = append(lines, "recovery none: not yet recorded; runtime recovery records it without relaunching the command")
 		outcome = "ownerless incomplete"
 	}
 	return append(lines, "outcome "+outcome)

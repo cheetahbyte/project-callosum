@@ -1,6 +1,6 @@
 # 0015 — Run one scheduled command
 
-**Status:** Proposed · **Milestone:** M3.4
+**Status:** Foreground owner implemented ([#11](https://github.com/cheetahbyte/project-callosum/issues/11)); acceptance checklist incomplete · **Milestone:** M3.4
 
 Schedule a local check for a specific time, leave its Callosum process running, and inspect the exit status afterward. The runtime starts the exact command without asking a model to interpret it. A failure is an outcome to inspect, not a request for agent judgment. See the [agency roadmap](../roadmap.md#m3--agency-proposals) and [deterministic automation](../adr/0004-deterministic-automation.md).
 
