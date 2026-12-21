@@ -1,7 +1,7 @@
 import CallosumKit
 import SwiftUI
 
-/// The selected checkout's changes and saved runs beside the conversation.
+/// The selected checkout’s changes, activity and inbox beside the conversation.
 /// Choosing a file or run opens it in place of the conversation; Back
 /// returns to it.
 struct InspectorView: View {
@@ -21,6 +21,7 @@ struct InspectorView: View {
                     switch model.inspectorTab {
                     case .review: ReviewList(model: model)
                     case .activity: ActivityList(model: model)
+                    case .inbox: InboxList(model: model)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

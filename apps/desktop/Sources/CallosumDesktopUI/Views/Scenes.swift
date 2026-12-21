@@ -37,6 +37,12 @@ public struct CallosumScenes: Scene {
                 }
                 .keyboardShortcut("a", modifiers: [.command, .shift])
                 .disabled(model.selectedCheckout == nil)
+                Button("Show Inbox") {
+                    model.inspectorTab = .inbox
+                    model.isInspectorShown = true
+                }
+                .keyboardShortcut("i", modifiers: [.command, .shift])
+                .disabled(model.selectedCheckout == nil)
                 Divider()
                 Button("Refresh") { model.refresh() }
                     .keyboardShortcut("r")
@@ -103,7 +109,7 @@ struct RootView: View {
                 Button { model.isInspectorShown.toggle() } label: {
                     Label("Inspector", systemImage: "sidebar.trailing")
                 }
-                .help("Review and activity (\u{2325}\u{2318}I)")
+                .help("Review, activity and inbox (\u{2325}\u{2318}I)")
             }
         }
         .fileImporter(isPresented: $model.isAddingProject, allowedContentTypes: [.folder]) { result in
