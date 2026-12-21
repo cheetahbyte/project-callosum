@@ -50,6 +50,7 @@ func hostCommand(args []string, out, errOut io.Writer) int {
 	flags.SetOutput(io.Discard) // Parse errors may echo a private argument.
 	socket := flags.String("socket", "", "")
 	var (
+		start     wire.StartRequest
 		requestID *string
 		timeout   *time.Duration
 		detach    *bool
@@ -59,6 +60,9 @@ func hostCommand(args []string, out, errOut io.Writer) int {
 	sub := args[0]
 	switch sub {
 	case "start":
+		flags.StringVar(&start.Upstream, "upstream", "", "")
+		flags.StringVar(&start.Model, "model", "", "")
+		flags.StringVar(&start.Effort, "effort", "", "")
 		requestID = flags.String("request-id", "", "")
 		timeout = flags.Duration("timeout", 0, "")
 		detach = flags.Bool("detach", false, "")
@@ -76,9 +80,12 @@ func hostCommand(args []string, out, errOut io.Writer) int {
 		return printUsage(out)
 	}
 	set := map[string]bool{}
-	flags.Visit(func(f *flag.Flag) { set[f.Name] = true })
-	bad := err != nil || flags.NArg() < minArgs || flags.NArg() > 1 ||
-		set["socket"] && strings.TrimSpace(*socket) == "" ||
+	bad := err != nil || flags.NArg() < minArgs || flags.NArg() > 1
+	flags.Visit(func(f *flag.Flag) {
+		set[f.Name] = true
+		bad = bad || strings.TrimSpace(f.Value.String()) == ""
+	})
+	bad = bad ||
 		set["request-id"] && !runtime.ValidRequestID(*requestID) ||
 		set["timeout"] && *timeout <= 0 ||
 		set["after"] && *after < 0
@@ -103,7 +110,8 @@ func hostCommand(args []string, out, errOut io.Writer) int {
 		if id == "" {
 			id = rand.Text()
 		}
-		return h.start(wire.StartRequest{RequestID: id, Prompt: flags.Arg(0), TimeoutMS: timeout.Milliseconds()}, *detach, out)
+		start.RequestID, start.Prompt, start.TimeoutMS = id, flags.Arg(0), timeout.Milliseconds()
+		return h.start(start, *detach, out)
 	case "attach":
 		from := client.Latest()
 		if *after >= 0 {

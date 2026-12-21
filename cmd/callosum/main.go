@@ -36,7 +36,8 @@ const usage = `Usage: callosum [--interactive] [LIMIT FLAGS] [--timeout 30m] [--
        callosum --ephemeral [LIMIT FLAGS] [--timeout 30m]
                           [--model M] [--effort E] [--skill NAME]... [--mcp-server FILE] [--] "prompt"
        callosum host serve [--socket PATH]
-       callosum host start [--socket PATH] [--request-id ID] [--timeout 30m] [--detach] "prompt"
+       callosum host start [--socket PATH] [--request-id ID] [--timeout 30m] [--detach]
+                           [--upstream U] [--model M] [--effort E] "prompt"
        callosum host attach [--socket PATH] [--after N] RUN_ID
        callosum host status [--socket PATH] [RUN_ID]
        callosum host cancel [--socket PATH] RUN_ID

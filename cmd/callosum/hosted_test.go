@@ -68,6 +68,28 @@ func wantNoSecrets(t *testing.T, p *provider, texts ...string) {
 	}
 }
 
+func TestHostStartChoosesTargetAndEffort(t *testing.T) {
+	p := newProvider(t, func(_ int, s *liveStream) { s.answer("answer") })
+	ws, env := t.TempDir(), hostEnv(p, shortHome(t))
+	host, _ := served(t, ws, env)
+	defer stopHost(t, host)
+	out, diag, code := runChild(t, ws, env, "host", "start", "--upstream", "alternate", "--model", "other-model", "--effort", "high", "hello")
+	if code != 0 || out != "answer" {
+		t.Fatalf("host start: %d %q %q", code, out, diag)
+	}
+	p.next(0)
+	p.mu.Lock()
+	got := p.reqs[0]
+	p.mu.Unlock()
+	if got.Model != "other-model" || got.Thinking != "high" {
+		t.Fatalf("unexpected target: %q, thinking %q", got.Model, got.Thinking)
+	}
+	out, diag, code = runChild(t, ws, env, "read", "run", field(t, diag, "run="))
+	if code != 0 || !strings.Contains(out, `"upstream":"alternate"`) {
+		t.Fatalf("saved target: %d %q %q", code, out, diag)
+	}
+}
+
 func TestHostedRunSurvivesClientsAndHostRestart(t *testing.T) {
 	const (
 		prompt = "hosted-prompt-sentinel: write the note"
