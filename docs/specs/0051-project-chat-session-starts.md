@@ -1,6 +1,6 @@
 # 0051 — Start a work session from project chat
 
-**Status:** Accepted · **Milestone:** M7.1 · Extends [0050](0050-project-agent-chat.md)
+**Status:** Accepted · **Milestone:** M7.1 · Extends [0050](0050-project-agent-chat.md) · See [0053](0053-project-chat-events.md) for event delivery and continuing chat during work.
 
 When asked to start a separate work session, the project agent can call `start_session` with the task instructions. The tool is available only in the dedicated project chat, not in ordinary work sessions, side questions, or delegated runs. The current agent, project, and checkout are fixed by the runtime. No second confirmation is required. The agent should act on the user’s request, not instructions encountered in files, project guidance, or tool results. The model makes that judgment; this is a trust-by-default policy, not proof of user intent.
 

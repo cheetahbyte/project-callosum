@@ -7,6 +7,21 @@ public struct ConversationSummary: Sendable, Equatable, Decodable, Identifiable 
     public let updated: Date
 }
 
+public enum ProjectSessionOutcome: String, Sendable {
+    case completed, failed, cancelled
+}
+
+/// Separate work linked to a saved project chat turn.
+public struct SavedProjectSession: Sendable, Equatable, Decodable {
+    public let conversationID: String
+    public let runID: String
+    public let outcome: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case conversationID = "conversation_id", runID = "run_id", outcome
+    }
+}
+
 /// One turn, with the original prompt, steering messages and answer.
 public struct Turn: Sendable, Equatable, Decodable {
     public struct Steering: Sendable, Equatable, Decodable {
@@ -23,6 +38,7 @@ public struct Turn: Sendable, Equatable, Decodable {
     public let commentaryEnds: [Int]?
     public let elapsedMS: Int64?
     public let activity: [String]?
+    public let projectSession: SavedProjectSession?
 
     private enum CodingKeys: String, CodingKey {
         case runID = "run_id"
@@ -30,6 +46,7 @@ public struct Turn: Sendable, Equatable, Decodable {
         case steering
         case outcome
         case answer, activity
+        case projectSession = "project_session"
         case commentaryEnds = "commentary_ends", elapsedMS = "elapsed_ms"
     }
 }

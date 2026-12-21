@@ -53,12 +53,16 @@ func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, as
 	binding := history.Binding{Workspace: workspace, Endpoint: cfg.Endpoint, Upstream: cfg.Upstream, Model: cfg.Model}
 	var ws *localtools.Workspace
 	var call ToolCall
-	if d.agent() {
-		// Only an agent run takes the writer slot, and before anything is
-		// recorded: a refused run leaves no trace and its request ID unused.
-		if ws, err = rt.openWorkspace(); err != nil {
+	if d.workspaceTools() {
+		// Try to take the writer before accepting the turn. Only a dedicated
+		// project agent chat can continue as a saved turn without it.
+		ws, err = rt.openWorkspace()
+		d.workspaceBusy = d.projectChatStartSession != nil && errors.Is(err, ErrWorkspaceBusy)
+		if err != nil && !d.workspaceBusy {
 			return inference.Result{}, busyError(ctx, store, binding, d, err)
 		}
+	}
+	if ws != nil {
 		defer func() { _ = ws.Close() }()
 		call = rt.wrap(ws.Call)
 		d.guidance = projectGuidance(ws, emit)
@@ -78,7 +82,7 @@ func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, as
 		return inference.Result{}, err
 	}
 	emitSettings(kept.Effective, emit)
-	policy := rt.rootPolicy(ctx, d.agent())
+	policy := rt.rootPolicy(ctx, d.workspaceTools())
 	pending, err := rt.accept(ctx, store, binding, d, policy, emit)
 	if err != nil {
 		return inference.Result{}, err
@@ -148,11 +152,12 @@ type admission struct {
 	sideKind           string // history.SideQuestion or history.SideFollowUp with sideOf
 	assistantTriggerID string
 	followUpOf         string // the conversation a follow-up was addressed to
+	workspaceBusy      bool   // a dedicated chat fell back to conversation only
 }
 
-// agent reports whether the admission starts an agent run: anything but a
-// text-only side run.
-func (d admission) agent() bool { return d.sideOf == "" }
+// workspaceTools reports whether the turn can use the checkout. Side runs
+// and dedicated chat turns admitted while the writer is busy cannot.
+func (d admission) workspaceTools() bool { return d.sideOf == "" && !d.workspaceBusy }
 
 func (d admission) historyOptions() history.Options {
 	sideOf := d.sideOf
@@ -160,7 +165,7 @@ func (d admission) historyOptions() history.Options {
 		sideOf = d.AskDuring
 	}
 	return history.Options{
-		Tools: d.agent() && sideOf == "", Retain: d.Retain, ClientRequest: d.RequestID, ExpectedRunID: d.ExpectedRunID,
+		Tools: d.workspaceTools() && sideOf == "", Retain: d.Retain, ClientRequest: d.RequestID, ExpectedRunID: d.ExpectedRunID,
 		ModelChoice: requestModelChoice(d.Model),
 		Effort:      d.effort, SideOf: sideOf, SideKind: d.sideKind,
 		HandoffOf: d.HandoffOf, HandoffModel: d.switchModel,

@@ -65,8 +65,12 @@ func TestReadThreadsDoesNotTitleConversationsFromGeneratedAgentContext(t *testin
 		t.Errorf("trigger thread: %+v", got)
 	}
 	shown, err := rt.ReadConversation(t.Context(), work.ConversationID)
-	if err != nil || len(shown.Turns) != 1 || !strings.Contains(shown.Turns[0].Prompt, "PRIVATE_MEMORY") {
-		t.Errorf("assignment's raw prompt not preserved: %+v, %v", shown, err)
+	if err != nil || len(shown.Turns) != 1 || shown.Turns[0].Prompt != "Write release notes\nPRIVATE_SECOND_LINE" {
+		t.Errorf("expected only the full assignment text in the displayed transcript: %v", err)
+	}
+	raw, err := rt.Turns(t.Context(), work.ConversationID)
+	if err != nil || len(raw) != 1 || !strings.Contains(raw[0].Prompt, "PRIVATE_MEMORY") {
+		t.Errorf("assignment's raw prompt not preserved in history: %v", err)
 	}
 }
 

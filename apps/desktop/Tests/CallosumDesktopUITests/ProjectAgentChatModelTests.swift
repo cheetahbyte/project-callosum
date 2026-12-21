@@ -82,8 +82,111 @@ import Testing
         let chat = try #require(h.model.agentChats.selected)
         chat.draft = "Start a session"
         await chat.send().value
-        #expect(chat.startedSessionID == "assigned")
+        #expect(chat.workSession(for: "run-chat")?.conversationID == "assigned")
+        #expect(chat.workSession(for: "run-chat")?.outcome == nil)
+        #expect(chat.workSession(for: "run-chat")?.isMonitoring == false)
         #expect(chat.conversationID == "dedicated")
+        chat.draft = "Start another"
+        await chat.send().value
+        #expect(chat.workSession(for: "run-chat")?.conversationID == "assigned")
+        #expect(chat.workSession(for: "run-second")?.conversationID == "second")
+        #expect(chat.workSession(for: "run-second")?.outcome == .completed)
+    }
+
+    @Test func refusedWorkLaunchKeepsTheChatAnswerWithoutALink() async throws {
+        let h = try Harness()
+        defer { h.fixture.remove() }
+        await h.model.refresh().value
+        let entry = try #require(h.model.agentChats.entries.value?.first)
+        await h.model.agentChats.open(entry).value
+        let chat = try #require(h.model.agentChats.selected)
+        chat.draft = "Refuse launch"
+        await chat.send().value
+        #expect(chat.reply?.exitStatus == 1)
+        #expect(chat.turns.value?.first?.outcome == "completed")
+        #expect(chat.reply?.answer == "Answer")
+        #expect(chat.workSession(for: "run-chat") == nil)
+        #expect(chat.draft.isEmpty)
+        #expect(!chat.isBusy)
+    }
+
+    @Test(arguments: ["completed", "failed", "cancelled"])
+    func canSendWhileAcceptedWorkIsBlocked(outcome: String) async throws {
+        let h = try Harness()
+        let release = h.fixture.checkout.appendingPathComponent("release-work")
+        defer { h.fixture.remove() }
+        await h.model.refresh().value
+        let entry = try #require(h.model.agentChats.entries.value?.first)
+        await h.model.agentChats.open(entry).value
+        let chat = try #require(h.model.agentChats.selected)
+        chat.draft = "Hold work"
+        let work = chat.send()
+        defer { try? Data("completed".utf8).write(to: release) }
+        try await waitUntil {
+            chat.workSession(for: "run-chat")?.isMonitoring == true &&
+                chat.transcript.first?.saved?.answer == "Saved before exit"
+        }
+        chat.draft = "Keep talking"
+        #expect(chat.canSend)
+        await chat.send().value
+        #expect(chat.reply?.text == "Keep talking")
+        #expect(chat.workSession(for: "run-chat")?.isMonitoring == true)
+        chat.draft = "Unsent draft"
+        let otherEntry = try #require(h.model.agentChats.entries.value?.last)
+        await h.model.agentChats.open(otherEntry).value
+        let other = try #require(h.model.agentChats.selected)
+        if outcome == "cancelled" {
+            chat.stopWork(from: "run-chat")
+        } else {
+            try Data(outcome.utf8).write(to: release, options: .atomic)
+        }
+        await work.value
+        #expect(chat.workSession(for: "run-chat")?.outcome?.rawValue == outcome)
+        #expect(other.workSession(for: "run-chat") == nil)
+        #expect(chat.reply?.text == "Keep talking")
+        #expect(chat.draft == "Unsent draft")
+        #expect(try String(contentsOf: h.fixture.checkout.appendingPathComponent("work-starts"), encoding: .utf8) == "start\n")
+        await h.model.agentChats.open(entry).value
+        #expect(h.model.agentChats.selected === chat)
+        #expect(chat.workSession(for: "run-chat")?.outcome?.rawValue == outcome)
+        #expect(chat.transcript.filter { ($0.saved?.runID ?? $0.local?.runID) == "run-chat" }.count == 1)
+
+        let reopened = AppModel(defaults: h.defaults, environment: h.environment)
+        await reopened.refresh().value
+        await reopened.agentChats.open(entry).value
+        let reloaded = try #require(reopened.agentChats.selected)
+        #expect(reloaded.workSession(for: "run-chat")?.outcome?.rawValue == outcome)
+        #expect(reloaded.workSession(for: "run-chat")?.conversationID == "assigned")
+        #expect(reloaded.workSession(for: "run-chat")?.isMonitoring == false)
+    }
+
+    @Test func canSendWhileExplicitAssignmentIsBlocked() async throws {
+        let h = try Harness()
+        let release = h.fixture.checkout.appendingPathComponent("release-work")
+        defer { h.fixture.remove() }
+        await h.model.refresh().value
+        let entry = try #require(h.model.agentChats.entries.value?.first)
+        await h.model.agentChats.open(entry).value
+        let chat = try #require(h.model.agentChats.selected)
+        let work = chat.assign("Hold assignment")
+        defer { try? Data().write(to: release) }
+        try await waitUntil { chat.assignment?.conversationID == "assigned" }
+        chat.draft = "Keep talking"
+        #expect(chat.canSend)
+        await chat.send().value
+        #expect(chat.reply?.runID == "run-followup")
+        #expect(chat.assignment?.isRunning == true)
+        try Data().write(to: release)
+        await work.value
+        #expect(chat.assignment?.answer == "Work output")
+        #expect(chat.reply?.text == "Keep talking")
+    }
+
+    private func waitUntil(_ ready: () -> Bool) async throws {
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(3)
+        while !ready(), clock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        try #require(ready())
     }
 
     @Test func offersNamedTakeoverTargetsOnlyInTheAgentCheckout() async throws {
@@ -170,7 +273,9 @@ import Testing
             fixture = f
             let bin = try f.script("callosum", #"""
                 if [ "$1 $2" = 'read project-agent-chats' ]; then
-                    printf '%s\n' '{"version":1,"agents":[{"project_id":"one","project_name":"First","id":"ada","name":"Ada","workspace":"\#(f.checkout.path)"}]}'
+                    conversation=null
+                    [ -f '\#(f.checkout.path)/work-starts' ] && conversation='"dedicated"'
+                    printf '%s%s%s\n' '{"version":1,"agents":[{"project_id":"one","project_name":"First","id":"ada","name":"Ada","workspace":"\#(f.checkout.path)","conversation_id":' "$conversation" '},{"project_id":"one","project_name":"First","id":"bob","name":"Bob","workspace":"\#(f.checkout.path)"}]}'
                     exit 0
                 fi
                 [ "$(pwd -P)" = '\#(f.checkout.path)' ] || exit 9
@@ -190,14 +295,60 @@ import Testing
                     fi
                     [ "$3" = --id ] && [ -n "$4" ] && [ "$5" = Ada ] && [ $# -eq 6 ] || exit 8
                     if [ "$6" = busy ]; then echo 'callosum: workspace is busy' >&2; exit 1; fi
+                    if [ "$6" = 'Keep talking' ]; then
+                        printf 'conversation=dedicated run=run-followup\n' >&2
+                        printf 'Answer'
+                        exit 0
+                    fi
+                    if [ "$6" = 'Start another' ]; then
+                        printf 'conversation=dedicated run=run-second\n' >&2
+                        printf 'project_session=second run=run-work-two source_run=run-second\n' >&2
+                        printf 'project_session_end=completed run=run-work-two source_run=run-second\n' >&2
+                        printf 'Second answer'
+                        exit 0
+                    fi
                     printf 'conversation=dedicated run=run-chat\n' >&2
-                    printf 'Answer'
-                    if [ "$6" = 'Start a session' ]; then
+                    if [ "$6" = 'Refuse launch' ]; then
+                        printf 'Answer'
+                        printf 'callosum: workspace is busy\n' >&2
+                        exit 1
+                    fi
+                    if [ "$6" = 'Hold work' ]; then
+                        finish() {
+                            printf '%s' "$1" > work-outcome
+                            printf 'project_session_end=%s run=run-work source_run=run-chat\n' "$1" >&2
+                            printf 'Saved before exit'
+                        }
+                        trap 'finish cancelled; exit 130' INT
+                        printf 'start\n' >> work-starts
                         printf 'project_session=assigned run=run-work source_run=run-chat\n' >&2
+                        # Other runs cannot settle this work; stdout arrives only on return.
+                        printf 'project_session_end=failed run=unrelated source_run=run-chat\n' >&2
+                        printf 'project_session_end=failed run=run-work source_run=unrelated\n' >&2
+                        for ((i=0;i<250;i++)); do
+                            [ -f release-work ] && break
+                            /bin/sleep .02
+                        done
+                        [ -f release-work ] || exit 9
+                        outcome=$(/bin/cat release-work)
+                        finish "$outcome"
+                        [ "$outcome" = completed ] || exit 1
+                    else
+                        printf 'Answer'
+                        if [ "$6" = 'Start a session' ]; then
+                            printf 'project_session=assigned run=run-work source_run=run-chat\n' >&2
+                        fi
                     fi
                     ;;
                 'project assign')
                     printf 'conversation=assigned run=run-work\n' >&2
+                    if [ "$6" = 'Hold assignment' ]; then
+                        for ((i=0;i<250;i++)); do
+                            [ -f release-work ] && break
+                            /bin/sleep .02
+                        done
+                        [ -f release-work ] || exit 9
+                    fi
                     printf 'Work output'
                     ;;
                 'project takeover') printf '%s\n' '{"version":1}' ;;
@@ -208,7 +359,13 @@ import Testing
                     printf '%s\n' '{"version":1,"threads":[{"id":"assigned","workspace":"\#(f.checkout.path)","title":"Release notes","state":"completed","updated":"2026-07-12T10:00:00Z"},{"id":"dedicated","workspace":"\#(f.checkout.path)","title":"Agent chat","state":"completed","updated":"2026-07-12T10:00:00Z"},{"id":"other","workspace":"/different-checkout","title":"Outside work","state":"completed","updated":"2026-07-12T10:00:00Z"}]}'
                     ;;
                 'read conversation')
-                    if [ "$3" = dedicated ]; then
+                    if [ "$3" = dedicated ] && [ -f work-starts ]; then
+                        printf '%s' '{"version":1,"id":"dedicated","turns":[{"run_id":"run-chat","prompt":"Hold work","steering":[],"outcome":"completed","answer":"Saved before exit"'
+                        if [ -f work-outcome ]; then
+                            printf ',"project_session":{"conversation_id":"assigned","run_id":"run-work","outcome":"%s"}' "$(/bin/cat work-outcome)"
+                        fi
+                        printf '}]}\n'
+                    elif [ "$3" = dedicated ]; then
                         printf '%s\n' '{"version":1,"id":"dedicated","turns":[{"run_id":"run-chat","prompt":"Ask Ada","steering":[],"outcome":"completed","answer":"Answer"}]}'
                     else
                         printf '%s\n' '{"version":1,"id":"assigned","turns":[]}'

@@ -68,6 +68,8 @@ func notice(errOut io.Writer, e runtime.Event) {
 		_, _ = fmt.Fprintf(&b, "callosum: cannot recover earlier run %s: %s\n", e.RunID, e.Reason)
 	case runtime.EventAccepted:
 		accepted(&b, *e.Accepted)
+	case runtime.EventProjectSessionEnded:
+		_, _ = fmt.Fprintf(&b, "project_session_end=%s run=%s source_run=%s\n", e.SessionOutcome, e.Accepted.RunID, e.RunID)
 	case runtime.EventProjectSessionStarted:
 		_, _ = fmt.Fprintf(&b, "project_session=%s run=%s source_run=%s\n", e.Accepted.ConversationID, e.Accepted.RunID, e.RunID)
 	case runtime.EventUnknownEffect:

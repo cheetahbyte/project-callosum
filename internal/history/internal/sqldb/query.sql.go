@@ -4052,6 +4052,80 @@ func (q *Queries) ProjectChatHome(ctx context.Context, projectID string) (string
 	return workspace, err
 }
 
+const projectChatSessions = `-- name: ProjectChatSessions :many
+SELECT source.id AS source_run_id, session.id AS run_id, session.conversation_id, session.outcome, recovery.disposition
+FROM project_work chat_work
+JOIN project_agent_chats chat ON chat.work_id = chat_work.id
+    AND chat.project_id = chat_work.project_id AND chat.assistant_id = chat_work.assistant_id
+JOIN conversations source_conversation ON source_conversation.id = chat_work.conversation_id
+    AND source_conversation.workspace = chat_work.workspace
+JOIN project_workspaces checkout ON checkout.workspace = chat_work.workspace AND checkout.project_id = chat.project_id
+JOIN runs source ON source.conversation_id = source_conversation.id AND source.outcome = 'completed'
+JOIN work_runs source_run ON source_run.run_id = source.id
+JOIN project_agent_runs source_receipt ON source_receipt.request_id = source_run.client_request_id
+    AND source_receipt.work_id = chat.work_id
+    AND (source_receipt.run_id IS NULL OR source_receipt.run_id = source.id)
+JOIN project_work assignment ON assignment.id = 'chat-' || source.id AND assignment.kind = 'assignment'
+    AND assignment.project_id = chat.project_id AND assignment.assistant_id = chat.assistant_id
+    AND assignment.workspace = chat_work.workspace
+JOIN project_agent_runs receipt ON receipt.request_id = 'project-assignment:' || assignment.id AND receipt.work_id = assignment.id
+JOIN work_runs accepted ON accepted.client_request_id = receipt.request_id
+    AND (receipt.run_id IS NULL OR receipt.run_id = accepted.run_id)
+JOIN runs session ON session.id = accepted.run_id AND session.seq = 1
+    AND session.conversation_id <> source_conversation.id
+    AND (assignment.conversation_id IS NULL OR assignment.conversation_id = session.conversation_id)
+JOIN conversations session_conversation ON session_conversation.id = session.conversation_id
+    AND session_conversation.workspace = chat_work.workspace
+LEFT JOIN recoveries recovery ON recovery.run_id = session.id
+WHERE chat_work.conversation_id = ?1 AND chat_work.workspace = ?2
+ORDER BY source.seq DESC LIMIT ?3
+`
+
+type ProjectChatSessionsParams struct {
+	Conversation sql.NullString
+	Workspace    string
+	MaxSessions  int64
+}
+
+type ProjectChatSessionsRow struct {
+	SourceRunID    string
+	RunID          string
+	ConversationID string
+	Outcome        sql.NullString
+	Disposition    sql.NullString
+}
+
+// The runtime's assignment ID and its namespaced request receipt must agree.
+// The receipt also identifies the run if acceptance preceded LinkAgentRun.
+func (q *Queries) ProjectChatSessions(ctx context.Context, arg ProjectChatSessionsParams) ([]ProjectChatSessionsRow, error) {
+	rows, err := q.db.QueryContext(ctx, projectChatSessions, arg.Conversation, arg.Workspace, arg.MaxSessions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ProjectChatSessionsRow
+	for rows.Next() {
+		var i ProjectChatSessionsRow
+		if err := rows.Scan(
+			&i.SourceRunID,
+			&i.RunID,
+			&i.ConversationID,
+			&i.Outcome,
+			&i.Disposition,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const projectChatWork = `-- name: ProjectChatWork :one
 SELECT w.id, w.project_id, w.assistant_id, w.kind, w.workspace, w.conversation_id, w.from_run_id, w.created_at FROM project_agent_chats c JOIN project_work w ON w.id = c.work_id
 WHERE c.project_id = ? AND c.assistant_id = ?

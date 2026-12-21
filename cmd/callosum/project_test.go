@@ -166,3 +166,40 @@ func TestProjectChatUsesExplicitUpstreamWithoutShellDefault(t *testing.T) {
 		t.Fatalf("expected one request to the selected target, got %d requests", len(reqs))
 	}
 }
+
+func TestProjectChatSessionProgress(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("CALLOSUM_HOME", t.TempDir())
+	gateway := newScripted(t, func(n int, _ wire.Request) string {
+		switch n {
+		case 0:
+			return calls("", callBlock("one", "start_session", `{"instructions":"Review the release notes"}`))
+		case 1:
+			return answer("Starting the review.", "")
+		default:
+			return answer("Work result.", "")
+		}
+	})
+	gateway.setenv(t)
+	assistantOK(t, "create", "ada")
+	var project runtime.ProjectReadView
+	projectJSON(t, &project, "create", "callosum")
+	projectJSON(t, &project, "agent", "add", "ada")
+	out, diag, code := projectRun(t, "chat", "ada", "Start the review")
+	if code != 0 || out != "Starting the review." {
+		t.Fatalf("status %d, chat answer %q", code, out)
+	}
+	var progress []string
+	for line := range strings.SplitSeq(diag, "\n") {
+		if strings.HasPrefix(line, "project_session") {
+			progress = append(progress, line)
+		}
+	}
+	if len(progress) != 2 || !strings.HasPrefix(progress[0], "project_session=") {
+		t.Fatalf("session progress: %q", progress)
+	}
+	_, ids, _ := strings.Cut(progress[0], " ")
+	if !strings.HasPrefix(ids, "run=") || !strings.Contains(ids, " source_run=") || progress[1] != "project_session_end=completed "+ids {
+		t.Fatalf("session correlation: %q", progress)
+	}
+}

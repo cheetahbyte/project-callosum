@@ -74,6 +74,13 @@ func (rt *Runtime) ProjectAgentChat(ctx context.Context, projectID, assistantID,
 		}
 		var prompt strings.Builder
 		agentIntro(&prompt, b)
+		if b.Work.ConversationID != "" {
+			status, statusErr := projectChatStatus(ctx, s, workspace, b.Work.ConversationID)
+			if statusErr != nil {
+				return b, Request{}, statusErr
+			}
+			prompt.WriteString(status)
+		}
 		prompt.WriteString(projectChatHeader)
 		prompt.WriteString(message)
 		req := Request{Prompt: prompt.String(), Model: opt.Model, RequestID: requestID, Conversation: b.Work.ConversationID, NextTurn: b.Work.ConversationID != "", ExpectedRunID: opt.ExpectedRunID, projectChatStartSession: start.request}
@@ -113,14 +120,23 @@ func (rt *Runtime) launchChatSession(ctx context.Context, project, assistant, so
 	}
 	// The original writer has closed, and this ID ties the ordinary
 	// assignment to its source turn without creating a scheduler.
+	var accepted *Accepted
 	_, result, err := rt.AssignWork(ctx, project, assistant, instructions, AgentRunOptions{
 		ID: "chat-" + sourceRun, Model: opt.Model,
 		Observe: func(e Event) {
 			if opt.Observe != nil && e.Kind == EventAccepted && e.ParentRunID == "" {
+				accepted = e.Accepted
 				opt.Observe(Event{Kind: EventProjectSessionStarted, RunID: sourceRun, Accepted: e.Accepted})
 			}
 		},
 	})
+	if accepted != nil {
+		outcome := result.Outcome
+		if outcome != inference.OutcomeCancelled && (err != nil || outcome != inference.OutcomeCompleted) {
+			outcome = inference.OutcomeFailed
+		}
+		opt.Observe(Event{Kind: EventProjectSessionEnded, RunID: sourceRun, Accepted: accepted, SessionOutcome: outcome})
+	}
 	if err != nil {
 		return fmt.Errorf("separate session: %w", err)
 	}

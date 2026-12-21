@@ -809,3 +809,112 @@ func TestProjectAgentChatDoesNotLaunchAfterCancellation(t *testing.T) {
 		t.Fatalf("cancel after the chat turn = %v; requests = %d, want no assignment", err, len(gateway.requests()))
 	}
 }
+
+func TestProjectChatReportsSeparateSessionOutcome(t *testing.T) {
+	for _, outcome := range []string{"completed", "cancelled", "failed"} {
+		t.Run(outcome, func(t *testing.T) {
+			rt, _, _ := host(t, runtime.Seams{})
+			p := createProject(t, rt)
+			a := createAssistant(t, rt, "callo")
+			addAgent(t, rt, p.ID, a.ID)
+			gateway := newScripted(t, func(n int, _ wire.Request) string {
+				switch n {
+				case 0:
+					return calls(callBlock("one", "start_session", `{"instructions":"Draft the release notes"}`))
+				case 1:
+					return answer("I’ll start a separate session.")
+				default:
+					if outcome == "failed" {
+						return "invalid response"
+					}
+					return answer("Draft complete.")
+				}
+			})
+			ctx, cancel := context.WithCancel(deadline(t))
+			defer cancel()
+			var events []runtime.Event
+			opt := runtime.AgentRunOptions{ID: "launch", Model: gateway.model(), Observe: func(e runtime.Event) {
+				if e.Kind == runtime.EventProjectSessionStarted || e.Kind == runtime.EventProjectSessionEnded {
+					events = append(events, e)
+					if outcome == "cancelled" {
+						cancel()
+					}
+				}
+			}}
+			chat, result, err := rt.ProjectAgentChat(ctx, p.ID, a.ID, "Start a session", opt)
+			if result.Outcome != inference.OutcomeCompleted || (err == nil) != (outcome == "completed") {
+				t.Fatalf("chat outcome %s, error %v", result.Outcome, err)
+			}
+			if len(events) != 2 || events[0].Kind != runtime.EventProjectSessionStarted || events[1].Kind != runtime.EventProjectSessionEnded || events[0].RunID != chat.RunID || events[1].RunID != chat.RunID || events[0].Accepted.RunID != events[1].Accepted.RunID || string(events[1].SessionOutcome) != outcome {
+				t.Fatalf("session events: %+v", events)
+			}
+		})
+	}
+}
+
+func TestProjectChatLearnsSessionOutcomeOnNextMessage(t *testing.T) {
+	rt, workspace, data := host(t, runtime.Seams{})
+	p := createProject(t, rt)
+	a := createAssistant(t, rt, "callo")
+	addAgent(t, rt, p.ID, a.ID)
+	gate := lifeNewGate()
+	gateway := newScripted(t, func(n int, _ wire.Request) string {
+		switch n {
+		case 0:
+			return calls(callBlock("one", "start_session", `{"instructions":"Review notes"}`))
+		case 1:
+			return answer("Starting the review.")
+		case 2:
+			gate.hold()
+			return answer("Private assignment output.")
+		default:
+			return answer("Done.")
+		}
+	})
+	ctx := deadline(t)
+	defer gate.openGate()
+	ended := make(chan error, 1)
+	go func() {
+		_, _, err := rt.ProjectAgentChat(ctx, p.ID, a.ID, "Start a review", runtime.AgentRunOptions{ID: "launch", Model: gateway.model()})
+		ended <- err
+	}()
+	select {
+	case <-gate.entered:
+	case err := <-ended:
+		t.Fatalf("assignment did not start: %v", err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	client := runtime.New(runtime.Options{DataDir: data, Workspace: workspace})
+	opt := runtime.AgentRunOptions{ID: "during", Model: gateway.model()}
+	chat, _, chatErr := client.ProjectAgentChat(ctx, p.ID, a.ID, "Can we still chat?", opt)
+	if chatErr != nil {
+		t.Fatal(chatErr)
+	}
+	gate.openGate()
+	select {
+	case err := <-ended:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	opt.ID = "check"
+	const question = "Did it finish?"
+	if _, _, err := rt.ProjectAgentChat(deadline(t), p.ID, a.ID, question, opt); err != nil {
+		t.Fatal(err)
+	}
+	requests := gateway.requests()
+	if len(requests) != 5 {
+		t.Fatalf("got %d requests, want 5 (no automatic model calls)", len(requests))
+	}
+	prompt := lastText(requests[4])
+	if !strings.Contains(prompt, "completed") || strings.Contains(prompt, "Private assignment output.") {
+		t.Fatal("expected session outcome without assignment output in the next message")
+	}
+	transcript, err := rt.ReadConversation(t.Context(), chat.ConversationID)
+	if err != nil || len(transcript.Turns) != 3 || transcript.Turns[2].Prompt != question {
+		t.Fatalf("the session update should not alter the visible message: %v", err)
+	}
+}

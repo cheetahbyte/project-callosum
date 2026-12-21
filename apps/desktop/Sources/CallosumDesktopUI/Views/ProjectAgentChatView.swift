@@ -48,7 +48,7 @@ struct ProjectAgentChatView: View {
     }
 
     private var isEmptyChat: Bool {
-        chat.turns.value?.isEmpty == true && chat.reply == nil && chat.assignment == nil && chat.takeover == .idle
+        chat.turns.value != nil && chat.transcript.isEmpty && chat.assignmentCards.isEmpty && chat.takeover == .idle
     }
 
     private var welcome: some View {
@@ -82,22 +82,40 @@ struct ProjectAgentChatView: View {
         case .loaded:
             EmptyView()
         }
-        ForEach(Array(TranscriptRow.rows(chat.turns.value ?? [], session: chat.reply).enumerated()), id: \.offset) { _, row in
-            AgentChatTurn(saved: row.saved, live: row.local)
+        ForEach(Array(chat.transcript.enumerated()), id: \.offset) { _, row in
+            let source = row.saved?.runID ?? row.local?.runID
+            let session = source.flatMap { chat.workSession(for: $0) }
+            AgentChatTurn(saved: row.saved, live: row.local, hasWorkSession: session != nil)
+            if let source, let session {
+                workNotice(session, source: source)
+            }
         }
     }
 
-    @ViewBuilder private var work: some View {
-        if let id = chat.startedSessionID {
-            HStack(spacing: 10) {
-                Label("Work Session Started", systemImage: "arrow.up.right.square")
-                    .font(.callout.weight(.medium))
-                Spacer(minLength: 0)
-                Button("Open Session") { app.openProjectAgentSession(id, from: chat) }
-            }
-            .padding(12)
-            .background(.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
+    private func workNotice(_ session: ProjectAgentChatModel.WorkSession, source: String) -> some View {
+        let title: String = switch session.outcome {
+        case .completed: "Work session completed"
+        case .failed: "Work session failed"
+        case .cancelled: "Work session cancelled"
+        case nil where session.stopRequested && session.isMonitoring: "Stopping work session…"
+        case nil where session.isMonitoring: "Work session in progress"
+        case nil: "Work session status unavailable"
         }
+        return HStack(spacing: 10) {
+            Label(title, systemImage: "arrow.up.right.square")
+                .font(.callout.weight(.medium))
+            Spacer(minLength: 0)
+            Button("Open Session") { app.openProjectAgentSession(session.conversationID, from: chat) }
+            if session.isMonitoring {
+                Button("Stop Work") { chat.stopWork(from: source) }
+                    .disabled(session.stopRequested)
+            }
+        }
+        .padding(12)
+        .background(.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    @ViewBuilder private var work: some View {
         if case .loaded(let id) = chat.takeover {
             HStack(spacing: 9) {
                 Image(systemName: "checkmark.circle").foregroundStyle(.secondary)
@@ -121,13 +139,20 @@ struct ProjectAgentChatView: View {
             .background(.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
         }
 
-        if let assignment = chat.assignment {
+        ForEach(Array(chat.assignmentCards.enumerated()), id: \.offset) { index, assignment in
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     Label("Separate Work Session", systemImage: "arrow.up.right.square")
                         .font(.callout.weight(.semibold))
                         .accessibilityAddTraits(.isHeader)
                     Spacer(minLength: 0)
+                    if let id = assignment.conversationID, assignment.runID != nil {
+                        Button("Open Session") { app.openProjectAgentSession(id, from: chat) }
+                        if assignment.isRunning {
+                            Button("Stop Work") { chat.stopAssignment(at: index) }
+                                .disabled(assignment.stopRequested)
+                        }
+                    }
                     if assignment.conversationID != nil || assignment.runID != nil {
                         Menu("Session Options", systemImage: "ellipsis.circle") {
                             if let id = assignment.conversationID { copyButton("Copy Conversation ID", value: id) }
@@ -140,7 +165,7 @@ struct ProjectAgentChatView: View {
                     }
                 }
                 Divider()
-                AgentChatTurn(saved: nil, live: assignment)
+                AgentChatTurn(saved: nil, live: assignment, isAssignment: true)
             }
             .padding(14)
             .background(.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 14))
@@ -188,7 +213,7 @@ struct ProjectAgentChatView: View {
                 chat.send()
             }
 
-            if let active = [chat.reply, chat.assignment].compactMap({ $0 }).first(where: \.isRunning) {
+            if let active = chat.foregroundTurn {
                 ComposerStopButton(stopping: active.stopRequested) { chat.stop() }
             } else {
                 SendMessageButton(canSend: chat.canSend) { chat.send() }
@@ -344,6 +369,8 @@ private struct ProjectAgentTakeoverSheet: View {
 private struct AgentChatTurn: View {
     let saved: Turn?
     let live: FollowUpSession?
+    var hasWorkSession = false
+    var isAssignment = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -354,7 +381,7 @@ private struct AgentChatTurn: View {
                 }
             }
             if let live, live.isRunning {
-                Text(live.stopRequested ? "Stopping…" : "Typing…")
+                Text(live.stopRequested ? "Stopping…" : isAssignment ? "Working…" : "Typing…")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             } else {
@@ -372,14 +399,22 @@ private struct AgentChatTurn: View {
                 }
                 if let saved {
                     TranscriptOutcome(outcome: saved.outcome, hasAnswer: !message.isEmpty, linksToRun: false)
+                    if saved.outcome == "completed", !hasWorkSession,
+                       let status = live?.exitStatus, status != 0 {
+                        Text("Work session didn’t start. You can try again.")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
                 } else if let live {
                     if live.exitStatus != 0 {
-                        Text(live.exitStatus == 130 ? "Stopped." : "Couldn’t get a reply.")
+                        Text(live.exitStatus == 130 ? "Stopped." : isAssignment
+                             ? (live.runID == nil ? "Couldn’t start the work session. You can try again." : "Work session failed.")
+                             : "Couldn’t get a reply.")
                             .font(.callout).foregroundStyle(.secondary)
                     } else if live.conversationID == nil {
                         Text("This conversation may not have been saved.").font(.callout).foregroundStyle(.secondary)
-                    } else if message.isEmpty {
-                        Text("No reply received.").font(.callout).foregroundStyle(.secondary)
+                    } else if message.isEmpty && !hasWorkSession {
+                        Text(isAssignment ? "Work session completed." : "No reply received.")
+                            .font(.callout).foregroundStyle(.secondary)
                     }
                 }
             }

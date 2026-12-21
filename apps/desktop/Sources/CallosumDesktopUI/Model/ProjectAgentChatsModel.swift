@@ -73,7 +73,7 @@ final class ProjectAgentChatsModel {
     func close() { selected = nil }
 
     func stopAll() {
-        for chat in chats.values { chat.stop() }
+        for chat in chats.values { chat.stopAll() }
     }
 }
 
@@ -83,8 +83,46 @@ final class ProjectAgentChatModel {
     private(set) var conversationID: String?
     private(set) var turns: Loadable<[Turn]> = .idle
     private(set) var reply: FollowUpSession?
-    private(set) var assignment: FollowUpSession?
-    private(set) var startedSessionID: String?
+    private var pendingAssignment: FollowUpSession?
+    private(set) var assignments: [FollowUpSession] = []
+    var assignment: FollowUpSession? { pendingAssignment ?? assignments.last }
+    var assignmentCards: [FollowUpSession] { assignments + [pendingAssignment].compactMap { $0 } }
+    var foregroundTurn: FollowUpSession? {
+        [reply, pendingAssignment].compactMap { $0 }.first(where: \.isRunning)
+    }
+    private var settledReplies: [FollowUpSession] = []
+    private var workSessions: [String: WorkSession] = [:]
+
+    struct WorkSession {
+        let conversationID: String
+        let runID: String
+        var outcome: ProjectSessionOutcome?
+        var isMonitoring = false
+        var stopRequested = false
+    }
+
+    var transcript: [TranscriptRow] {
+        var rows = TranscriptRow.rows(turns.value ?? [], session: nil)
+        for local in settledReplies + [reply].compactMap({ $0 }) {
+            if let run = local.runID, let index = rows.firstIndex(where: { $0.saved?.runID == run }) {
+                rows[index].local = local
+            } else {
+                rows.append(TranscriptRow(saved: nil, local: local))
+            }
+        }
+        return rows
+    }
+
+    func workSession(for sourceRun: String) -> WorkSession? {
+        let live = workSessions[sourceRun]
+        if let saved = turns.value?.first(where: { $0.runID == sourceRun })?.projectSession {
+            if let raw = saved.outcome, let outcome = ProjectSessionOutcome(rawValue: raw) {
+                return WorkSession(conversationID: saved.conversationID, runID: saved.runID, outcome: outcome)
+            }
+            return live ?? WorkSession(conversationID: saved.conversationID, runID: saved.runID)
+        }
+        return live
+    }
     private(set) var takeover: Loadable<String> = .idle
     var draft = ""
     @ObservationIgnored private let defaultModel: (String) -> TurnModelChoice
@@ -102,6 +140,8 @@ final class ProjectAgentChatModel {
     private let tool: Callosum
     @ObservationIgnored private var reading: Task<Void, Never>?
     @ObservationIgnored private var process: FollowUp?
+    @ObservationIgnored private var assignmentProcesses: [Int: FollowUp] = [:]
+    @ObservationIgnored private var workProcesses: [String: FollowUp] = [:]
 
     init(entry: ProjectAgentChatEntry, executable: URL, defaultModel: @escaping (String) -> TurnModelChoice) {
         self.defaultModel = defaultModel
@@ -116,7 +156,7 @@ final class ProjectAgentChatModel {
         if conversationID == nil { conversationID = entry.conversationID }
     }
 
-    var isBusy: Bool { reply?.isRunning == true || assignment?.isRunning == true || takeover == .loading }
+    var isBusy: Bool { foregroundTurn != nil || takeover == .loading }
     var canSend: Bool { !isBusy && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     @discardableResult
@@ -186,12 +226,32 @@ final class ProjectAgentChatModel {
     func stop() {
         guard let process else { return }
         if reply?.isRunning == true { reply?.stopRequested = true }
-        if assignment?.isRunning == true { assignment?.stopRequested = true }
+        if pendingAssignment?.isRunning == true { pendingAssignment?.stopRequested = true }
         process.stop()
     }
 
+    func stopWork(from sourceRun: String) {
+        guard let child = workProcesses[sourceRun], var work = workSession(for: sourceRun),
+              work.isMonitoring, !work.stopRequested else { return }
+        work.stopRequested = true
+        workSessions[sourceRun] = work
+        child.stop()
+    }
+
+    func stopAssignment(at index: Int) {
+        guard let child = assignmentProcesses[index], !assignments[index].stopRequested else { return }
+        assignments[index].stopRequested = true
+        child.stop()
+    }
+
+    func stopAll() {
+        stop()
+        for index in Array(assignmentProcesses.keys) { stopAssignment(at: index) }
+        for sourceRun in Array(workProcesses.keys) { stopWork(from: sourceRun) }
+    }
+
     private func run(_ text: String, assignment isAssignment: Bool) -> Task<Void, Never> {
-        let key = isAssignment ? \ProjectAgentChatModel.assignment : \ProjectAgentChatModel.reply
+        let key = isAssignment ? \ProjectAgentChatModel.pendingAssignment : \ProjectAgentChatModel.reply
         var session = FollowUpSession(conversationID: nil, isStart: isAssignment || conversationID == nil,
                                       checkout: entry.workspace, text: text)
         let requestID = UUID().uuidString
@@ -202,14 +262,54 @@ final class ProjectAgentChatModel {
                 : tool.projectChat(id: requestID, agent: entry.name, message: text, modelChoice: modelChoice)
         } catch {
             session.launchError = error.localizedDescription
-            self[keyPath: key] = session
-            if !isAssignment { draft = text }
+            if isAssignment { assignments.append(session) }
+            else {
+                reply = session
+                draft = text
+            }
             return Task {}
         }
         self[keyPath: key] = session
         process = child
         return Task {
+            // After acceptance this command belongs to work, not the composer.
+            var settledIndex: Int?
+            var assignmentIndex: Int?
             for await event in child.events {
+                if let index = assignmentIndex {
+                    switch event {
+                    case .answer(let chunk): assignments[index].answer += chunk
+                    case .progress(let progress): assignments[index].record(progress)
+                    case .stderr(let line): assignments[index].lines.append(.verbatim(line))
+                    case .exit(let status):
+                        assignments[index].work.finish()
+                        assignments[index].exitStatus = status
+                        assignmentProcesses[index] = nil
+                    }
+                    continue
+                }
+                if let index = settledIndex, let sourceRun = settledReplies[index].runID {
+                    switch event {
+                    case .answer(let chunk):
+                        // The answer pipe may lag behind the acceptance on stderr.
+                        settledReplies[index].answer += chunk
+                    case .progress(let progress):
+                        if progress.kind == .projectSessionEnd, progress.fields["source_run"] == sourceRun,
+                           let raw = progress.fields["project_session_end"],
+                           let outcome = ProjectSessionOutcome(rawValue: raw),
+                           var work = workSessions[sourceRun], work.runID == progress.runID, work.isMonitoring {
+                            work.outcome = outcome
+                            work.isMonitoring = false
+                            workSessions[sourceRun] = work
+                        }
+                    case .exit:
+                        workSessions[sourceRun]?.isMonitoring = false
+                        workProcesses[sourceRun] = nil
+                    case .stderr:
+                        break
+                    }
+                    continue
+                }
                 // Stop can update the stored session while the stream is suspended.
                 guard var current = self[keyPath: key] else { continue }
                 switch event {
@@ -217,12 +317,34 @@ final class ProjectAgentChatModel {
                 case .progress(let progress):
                     current.record(progress)
                     if !isAssignment, progress.kind == .projectSession,
-                       progress.fields["source_run"] == current.runID {
-                        startedSessionID = progress.fields["project_session"]
+                       let sourceRun = current.runID, progress.fields["source_run"] == sourceRun,
+                       let id = progress.fields["project_session"], !id.isEmpty,
+                       let run = progress.runID, !run.isEmpty {
+                        current.work.finish()
+                        current.exitStatus = 0
+                        settledIndex = settledReplies.count
+                        settledReplies.append(current)
+                        workSessions[sourceRun] = WorkSession(conversationID: id, runID: run,
+                                                              isMonitoring: true, stopRequested: current.stopRequested)
+                        workProcesses[sourceRun] = child
+                        self[keyPath: key] = nil
+                        process = nil
+                        reloadTurns()
+                        continue
                     }
                     if progress.kind == .accepted {
                         current.runID = progress.runID
                         current.conversationID = progress.fields["conversation"]
+                        if isAssignment, let run = current.runID, !run.isEmpty,
+                           let id = current.conversationID, !id.isEmpty {
+                            let index = assignments.count
+                            assignmentIndex = index
+                            assignments.append(current)
+                            assignmentProcesses[index] = child
+                            pendingAssignment = nil
+                            process = nil
+                            continue
+                        }
                         if !isAssignment, let id = current.conversationID, id != conversationID {
                             conversationID = id
                             turns = .loaded([])
@@ -236,8 +358,14 @@ final class ProjectAgentChatModel {
                 self[keyPath: key] = current
                 if case .exit = event { break }
             }
+            guard settledIndex == nil, assignmentIndex == nil else { return }
             process = nil
-            if !isAssignment {
+            if isAssignment {
+                if let refused = pendingAssignment {
+                    assignments.append(refused)
+                    pendingAssignment = nil
+                }
+            } else {
                 if self[keyPath: key]?.runID == nil, self[keyPath: key]?.exitStatus != 0, draft.isEmpty {
                     draft = text
                 }

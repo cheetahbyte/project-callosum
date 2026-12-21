@@ -240,7 +240,7 @@ Use `GET /v1/jobs` to find jobs after reconnecting, even if you did not save an 
 
 Once you add an assistant to a project, open it under **Project Agents** in the desktop sidebar. Its dedicated chat is separate from project work sessions and is available without selecting a folder first. From the project's original checkout, you can also use `callosum project chat ASSISTANT "message"` and inspect the saved chat ID with `callosum read project-agent-chats`.
 
-Ask your project agent to start a separate work session in ordinary chat, for example “Start a session for the release notes.” The agent can call `start_session` without a confirmation step. Work starts after the chat turn finishes; the desktop offers **Open Session** when it is accepted. See [the launch contract](docs/specs/0051-project-chat-session-starts.md).
+Ask your project agent to start a separate work session in ordinary chat, for example “Start a session for the release notes.” The agent can call `start_session` without a confirmation step. Work starts after the chat turn finishes. Once accepted, the desktop offers **Open Session** and lets you keep chatting. While the checkout is busy, chat can answer without using workspace tools. The originating chat receives the session outcome without polling or making an extra model call; subsequent messages include the recent session status, not the work transcript. The local command stays alive to own the assignment and stream events, so quitting it can interrupt work. See [session launches](docs/specs/0051-project-chat-session-starts.md) and [session events](docs/specs/0053-project-chat-events.md).
 
 ### Hosted project agent turns
 
