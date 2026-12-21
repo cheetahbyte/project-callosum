@@ -170,7 +170,7 @@ func TestHostedRunSurvivesClientsAndHostRestart(t *testing.T) {
 	}
 	wantParts(t, dup, "run="+runID, "duplicate=true", "outcome=completed")
 	_, conflict, code := runChild(t, ws, env, "host", "start", "--detach", "--request-id", "req-1", "another prompt")
-	if code != 1 || !strings.Contains(conflict, "request ID req-1 was already used with a different prompt") {
+	if code != 1 || !strings.Contains(conflict, "request ID req-1 was already used with different run input") {
 		t.Errorf("conflicting resend exited %d:\n%s", code, conflict)
 	}
 	if n := p.count(); n != 2 {

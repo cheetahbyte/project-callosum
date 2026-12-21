@@ -377,7 +377,7 @@ func (h hostClient) refused(err error, runID, requestID string) int {
 	case wire.CodeWorkspaceMismatch:
 		msg = fmt.Sprintf("the host at %s serves another workspace, not this directory; run callosum host serve here, or pass this directory's --socket; nothing was started", h.path)
 	case wire.CodeRequestConflict:
-		msg = fmt.Sprintf("request ID %s was already used with a different prompt; choose another --request-id; nothing was started", requestID)
+		msg = fmt.Sprintf("request ID %s was already used with different run input; choose another --request-id; nothing was started", requestID)
 	case wire.CodeBusy:
 		msg = fmt.Sprintf("the host is busy: %s; nothing was started", e.Message)
 	case wire.CodeShuttingDown:

@@ -60,9 +60,15 @@ func (h *Host) handleStart(w http.ResponseWriter, req *http.Request) {
 		h.writeError(w, http.StatusBadRequest, wire.CodeInvalidRequest, msg)
 		return
 	}
-	if start.ConversationID != "" && h.opts.Runtime == nil {
-		h.writeError(w, http.StatusBadRequest, wire.CodeInvalidRequest, "this host keeps no conversations; conversation_id needs a durable host")
-		return
+	if h.opts.Runtime == nil {
+		switch {
+		case start.ConversationID != "":
+			h.writeError(w, http.StatusBadRequest, wire.CodeInvalidRequest, "this host keeps no conversations; conversation_id needs a durable host")
+			return
+		case start.Upstream != "" || start.Model != "" || start.Effort != "":
+			h.writeError(w, http.StatusBadRequest, wire.CodeInvalidRequest, "model selection needs a durable host")
+			return
+		}
 	}
 	if start.Workspace != "" && !h.serves(start.Workspace) {
 		h.writeError(w, http.StatusConflict, wire.CodeWorkspaceMismatch, "the host does not serve that workspace; see GET /v1/host")
@@ -72,7 +78,7 @@ func (h *Host) handleStart(w http.ResponseWriter, req *http.Request) {
 	if start.TimeoutMS > 0 {
 		timeout = time.Duration(start.TimeoutMS) * time.Millisecond
 	}
-	sum := requestSum(start.ConversationID, start.ExpectedRunID, start.Prompt)
+	sum := requestSum(start)
 
 	var (
 		r        *run
@@ -124,15 +130,15 @@ func (h *Host) handleStart(w http.ResponseWriter, req *http.Request) {
 	h.writeJSON(w, status, wire.StartResponse{Run: r.snapshot(), Duplicate: existing})
 }
 
-// requestSum identifies what a start's request ID names: the conversation
-// it continues, its pin and its prompt.
-func requestSum(conversation, expected, prompt string) [sha256.Size]byte {
+// requestSum identifies the conversation, pin, prompt and explicit model
+// selection without retaining the request payload. Lengths delimit arbitrary
+// field values and keep empty selections distinct from explicit values.
+func requestSum(start wire.StartRequest) [sha256.Size]byte {
 	h := sha256.New()
-	_, _ = io.WriteString(h, conversation) // a hash never fails
-	_, _ = h.Write([]byte{0})
-	_, _ = io.WriteString(h, expected)
-	_, _ = h.Write([]byte{0})
-	_, _ = io.WriteString(h, prompt)
+	for _, field := range []string{start.ConversationID, start.ExpectedRunID, start.Prompt, start.Upstream, start.Model, start.Effort} {
+		_, _ = io.WriteString(h, strconv.Itoa(len(field))+":") // a hash never fails
+		_, _ = io.WriteString(h, field)
+	}
 	return [sha256.Size]byte(h.Sum(nil))
 }
 
