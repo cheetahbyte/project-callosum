@@ -14,6 +14,8 @@
 
 ## M8 proposals
 
+- [Start a work day on macOS](0043-daily-desktop.md): package the app and its helpers, launch from Fish and check provider settings offline.
+
 - [Native desktop ADE](0022-ade.md): pick a checkout, review it, trace changes to runs and continue or start conversations there.
 - [ADE inbox](0039-ade-inbox.md): proposed JSON inbox and desktop navigation to an assistant result's linked conversation.
 - [Parallel checkouts](0035-parallel-checkouts.md): create a second clean checkout for a parallel assignment from the desktop, review it and move between checkouts.

@@ -4,6 +4,17 @@ One product, one repository, one roadmap. Callosum brings together the lessons o
 
 ## Getting started
 
+For the [native macOS app](apps/desktop/README.md), build and launch from the repository root:
+
+```fish
+./scripts/build-desktop.sh
+fish scripts/desktop.fish
+```
+
+The app includes the CLI and review helper. It inherits the launching shell's provider settings. If you already use Axon's local Soma connection, use `fish scripts/desktop.fish --axon` instead of the second command. Settings checks configuration locally; it does not verify connectivity or send a prompt.
+
+### Terminal
+
 With Go 1.27 or newer, run these from the repository root:
 
 ```sh

@@ -1,6 +1,6 @@
 # 0043 — Start a work day on macOS
 
-Proposed M6/M8 · #9, #19. At d02335f the desktop needs three separate binaries and inherited environment; the user's Fish function only sets Soma variables inside a single process. Goal: one local build and one launch command. No global installation, GUI launch during tests, hidden host, live inference, network listener or credentials copied to disk.
+Proposed M6/M8 · #9, #19. At d02335f the desktop needs three separate binaries and inherited environment; the user's Fish function only sets Soma variables inside a single process. Goal: one local build and one launch command. No global installation, GUI launch during tests, hidden host, live inference, startup listener or credentials copied to disk. Integration tests may use an isolated loopback provider.
 
 `scripts/build-desktop.sh` builds a self-contained macOS app under `apps/desktop/.build/Callosum.app`, with CallosumDesktop, callosum, callosum-review in Contents/MacOS. A Finder launch must discover these without PATH changes. Explicit helper configuration still wins. Do not overwrite unrelated output. `fish scripts/desktop.fish` launches the built executable directly with inherited settings; explicit `--axon` reads a local connection only when requested, validates URL and token, selects melious/deepseek-v4.1-flash-1214 and passes credentials only in the child environment. Never print secrets. Test with synthetic HOME and receiver only.
 
