@@ -7,9 +7,9 @@ struct WindowChrome: ViewModifier {
     func body(content: Content) -> some View {
         content
             .toolbar {
-                if model.assistants.isPresented {
+                if model.showingSettings {
                     ToolbarItem(placement: .navigation) {
-                        Button { model.assistants.isPresented = false } label: {
+                        Button { model.settingsPage = nil } label: {
                             Label("Back", systemImage: "chevron.backward")
                         }
                         .help("Back (⌘[)")
@@ -35,7 +35,7 @@ struct WindowChrome: ViewModifier {
                         .help("Back to Conversation (⌘[)")
                     }
                 }
-                if !model.assistants.isPresented && model.agentChats.selected == nil {
+                if !model.showingSettings && model.agentChats.selected == nil {
                     projectToolbar
                 }
             }
@@ -48,8 +48,12 @@ struct WindowChrome: ViewModifier {
     }
 
     @ToolbarContentBuilder private var projectToolbar: some ToolbarContent {
-        ToolbarItemGroup(placement: .primaryAction) {
-            CheckoutMenu(model: model)
+        if model.selectedProject != nil {
+            ToolbarItem(placement: .primaryAction) {
+                CheckoutMenu(model: model)
+            }
+        }
+        ToolbarItem(placement: .primaryAction) {
             Menu {
                 Button("Refresh Project", systemImage: "arrow.clockwise") { model.refresh() }
                     .disabled(model.selectedProject == nil)
@@ -60,6 +64,7 @@ struct WindowChrome: ViewModifier {
                 Label("More Actions", systemImage: "ellipsis.circle")
             }
             .menuIndicator(.hidden)
+            .accessibilityLabel("More Actions")
             .help("More Actions")
         }
         ToolbarSpacer(.fixed, placement: .primaryAction)

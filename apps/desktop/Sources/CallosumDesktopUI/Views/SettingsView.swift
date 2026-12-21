@@ -1,8 +1,81 @@
 import CallosumKit
 import SwiftUI
 
+enum WorkspaceAppearance: String, CaseIterable {
+    case system = "System", light = "Light", dark = "Dark"
+
+    var scheme: ColorScheme? {
+        switch self {
+        case .system: nil
+        case .light: .light
+        case .dark: .dark
+        }
+    }
+
+    static let initial: Self = UserDefaults.standard.object(forKey: "darkWorkspace") as? Bool == false ? .system : .dark
+}
+
+struct SettingsSidebar: View {
+    let model: AppModel
+
+    private enum Destination: Hashable {
+        case general, assistant(String), newAssistant
+    }
+
+    private var selection: Binding<Destination?> {
+        Binding {
+            guard model.settingsPage == .assistants else { return .general }
+            return model.assistants.selected.map(Destination.assistant) ?? .newAssistant
+        } set: { destination in
+            switch destination {
+            case .general: model.settingsPage = .general
+            case .assistant(let name): model.showAssistants(name)
+            case .newAssistant:
+                model.assistants.select(nil)
+                model.showAssistants()
+            case nil: break
+            }
+        }
+    }
+
+    var body: some View {
+        List(selection: selection) {
+            Label("General", systemImage: "gearshape").tag(Destination.general)
+            Section("Assistants") {
+                ForEach(model.assistants.assistants.value ?? []) { assistant in
+                    Label(assistant.name, systemImage: "person.crop.circle")
+                        .lineLimit(1).tag(Destination.assistant(assistant.name))
+                }
+                Label("New Assistant", systemImage: "plus").tag(Destination.newAssistant)
+            }
+        }
+        .listStyle(.sidebar)
+    }
+}
+
 struct SettingsView: View {
-    @AppStorage("darkWorkspace") private var darkWorkspace = true
+    let model: AppModel
+
+    var body: some View {
+        Group {
+            if model.settingsPage == .assistants {
+                AssistantsPanel(model: model)
+                    .navigationTitle("Assistants")
+            } else {
+                GeneralSettings(model: model)
+                    .formStyle(.grouped)
+                    .scrollContentBackground(.hidden)
+                    .frame(maxWidth: 680)
+                    .navigationTitle("General")
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .task(id: model.callosum) { await model.assistants.reload().value }
+    }
+}
+
+private struct GeneralSettings: View {
+    @AppStorage("workspaceAppearance") private var appearance = WorkspaceAppearance.initial
     let model: AppModel
     @State private var provider = ProviderSetupModel()
     @State private var readinessRevision = 0
@@ -11,42 +84,44 @@ struct SettingsView: View {
         let request = ProviderSetupModel.settingsRequest(for: model, revision: readinessRevision)
         Form {
             Section("Appearance") {
-                Toggle("Use dark workspace regardless of system appearance", isOn: $darkWorkspace)
+                Picker("Workspace", selection: $appearance) {
+                    ForEach(WorkspaceAppearance.allCases, id: \.self) { Text($0.rawValue) }
+                }
+                .pickerStyle(.menu)
             }
             Section {
                 providerStatus(provider.status(for: request))
-                Button("Refresh Status") { readinessRevision += 1 }
+                Button("Refresh Status", systemImage: "arrow.clockwise") { readinessRevision += 1 }
                     .help("Check local provider configuration again.")
                     .disabled(request.checkout == nil || request.executable == nil)
             } header: {
                 Text("Provider Setup")
             } footer: {
-                Text("Checks local settings for the open project agent chat or selected checkout. It doesn’t contact the provider.")
+                Text("Checks local settings only. No request is sent to the provider.")
                     .foregroundStyle(.secondary)
             }
-            ForEach(Binary.allCases, id: \.self) { binary in
-                Section(binary.rawValue) {
-                    TextField("Path", text: path(binary), prompt: Text("Found automatically"))
+            Section {
+                ForEach(Binary.allCases, id: \.self) { binary in
+                    TextField(binary.rawValue, text: path(binary), prompt: Text("Found automatically"))
                         .accessibilityLabel("\(binary.rawValue) path")
                         .help("Leave empty to find \(binary.rawValue) automatically.")
                         .font(.body.monospaced())
                     LabeledContent("Using") {
                         if let url = model.resolved[binary] {
-                            Text(url.path).monospaced().textSelection(.enabled).lineLimit(1).truncationMode(.middle)
+                            Text(url.path).monospaced().textSelection(.enabled).lineLimit(1).truncationMode(.middle).help(url.path)
                         } else {
                             Text("Not found").foregroundStyle(.secondary)
                         }
                     }
                 }
-            }
-            Section {
-                Text("A path set here takes priority over automatic lookup. To provide environment settings, start Callosum from your shell.")
+            } header: {
+                Text("Command Paths")
+            } footer: {
+                Text("Leave paths blank to find commands automatically.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
         }
-        .formStyle(.grouped)
-        .frame(minWidth: 380, idealWidth: 520, minHeight: 320, idealHeight: 560)
         .task(id: request) { await provider.load(request) }
     }
 

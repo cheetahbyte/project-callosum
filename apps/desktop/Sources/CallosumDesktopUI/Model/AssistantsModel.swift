@@ -38,15 +38,13 @@ public struct TriggerConfirmation: Identifiable, Equatable, Sendable {
 /// opening the panel only reads, and work starts only after `confirmTrigger`.
 @MainActor @Observable
 public final class AssistantsModel {
-    /// Whether the panel is shown.
-    public var isPresented = false
     public private(set) var assistants: Loadable<[Assistant]> = .idle
     public private(set) var selected: String?
     public private(set) var detail: Loadable<AssistantDetail> = .idle
     public var newName = ""
     public var objective = ""
     var memoryDraft = ""
-    /// The command's message about the last create or assign that failed.
+    /// The command's message about the last failed change.
     public private(set) var actionError: String?
     public private(set) var isChanging = false
     public var confirmation: TriggerConfirmation?
@@ -114,7 +112,26 @@ public final class AssistantsModel {
         return task
     }
 
-    // MARK: Creating and assigning
+    // MARK: Changing assistants
+
+    /// Whether removal can be requested for the selection. The command
+    /// checks for active work again, including work not visible here.
+    public var canRemove: Bool {
+        guard context() != nil, let selected, !selected.isBlank, !isChanging, !isTriggerRunning else { return false }
+        return detail.value?.responsibilities.contains { $0.work.contains(where: \.live) } != true
+    }
+
+    /// Removes the named assistant only if it is still selected and eligible.
+    /// Success clears its selection and reloads the list; refusal sets `actionError`.
+    @discardableResult
+    public func remove(_ name: String) -> Task<Void, Never> {
+        guard selected == name, canRemove, let now = context() else { return Task {} }
+        return change(now) { try await $0.removeAssistant(named: name) } done: { [self] in
+            guard context() == now else { return }
+            if confirmation?.assistant == name { confirmation = nil }
+            if selected == name { await select(nil).value }
+        }
+    }
 
     public var canCreate: Bool { context() != nil && !isChanging && !newName.isBlank }
 
@@ -189,7 +206,7 @@ public final class AssistantsModel {
     /// the selected checkout, and nothing else running. The command decides
     /// again and refuses otherwise.
     public func canTrigger(_ responsibility: Responsibility) -> Bool {
-        guard let now = context(), now.canWork, responsibility.isActive, !isTriggerRunning else { return false }
+        guard let now = context(), now.canWork, responsibility.isActive, !isChanging, !isTriggerRunning else { return false }
         return Self.sameDirectory(responsibility.workspace, now.checkout.path)
     }
 
@@ -208,7 +225,7 @@ public final class AssistantsModel {
     /// returned task ends after the command exits and the record is reloaded.
     @discardableResult
     public func confirmTrigger() -> Task<Void, Never>? {
-        guard let request = confirmation, let now = context(), now.canWork, now.checkout.path == request.checkout, !isTriggerRunning else {
+        guard let request = confirmation, let now = context(), now.canWork, now.checkout.path == request.checkout, !isChanging, !isTriggerRunning else {
             confirmation = nil
             return nil
         }

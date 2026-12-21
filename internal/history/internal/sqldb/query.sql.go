@@ -139,8 +139,50 @@ func (q *Queries) AdvanceRepeat(ctx context.Context, arg AdvanceRepeatParams) (i
 	return result.RowsAffected()
 }
 
+const archiveAssistant = `-- name: ArchiveAssistant :exec
+UPDATE assistants SET archived_at = ? WHERE id = ?
+`
+
+type ArchiveAssistantParams struct {
+	ArchivedAt sql.NullInt64
+	ID         string
+}
+
+func (q *Queries) ArchiveAssistant(ctx context.Context, arg ArchiveAssistantParams) error {
+	_, err := q.db.ExecContext(ctx, archiveAssistant, arg.ArchivedAt, arg.ID)
+	return err
+}
+
+const assistantActiveProject = `-- name: AssistantActiveProject :many
+SELECT p.name FROM project_agents pa JOIN projects p ON p.id = pa.project_id
+WHERE pa.assistant_id = ? AND pa.removed_at IS NULL ORDER BY p.name LIMIT 1
+`
+
+func (q *Queries) AssistantActiveProject(ctx context.Context, assistantID string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, assistantActiveProject, assistantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		items = append(items, name)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const assistantByName = `-- name: AssistantByName :many
-SELECT id, name, created_at FROM assistants WHERE name = ?
+SELECT id, name, created_at, archived_at FROM assistants WHERE name = ?
 `
 
 func (q *Queries) AssistantByName(ctx context.Context, name string) ([]Assistant, error) {
@@ -152,7 +194,12 @@ func (q *Queries) AssistantByName(ctx context.Context, name string) ([]Assistant
 	var items []Assistant
 	for rows.Next() {
 		var i Assistant
-		if err := rows.Scan(&i.ID, &i.Name, &i.CreatedAt); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.CreatedAt,
+			&i.ArchivedAt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -293,6 +340,39 @@ func (q *Queries) AssistantMemory(ctx context.Context, assistantID string) ([]As
 	return items, nil
 }
 
+const assistantOpenResponsibility = `-- name: AssistantOpenResponsibility :many
+SELECT id, workspace FROM assistant_responsibilities
+WHERE assistant_id = ? AND ended_at IS NULL ORDER BY created_at, id LIMIT 1
+`
+
+type AssistantOpenResponsibilityRow struct {
+	ID        string
+	Workspace string
+}
+
+func (q *Queries) AssistantOpenResponsibility(ctx context.Context, assistantID string) ([]AssistantOpenResponsibilityRow, error) {
+	rows, err := q.db.QueryContext(ctx, assistantOpenResponsibility, assistantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AssistantOpenResponsibilityRow
+	for rows.Next() {
+		var i AssistantOpenResponsibilityRow
+		if err := rows.Scan(&i.ID, &i.Workspace); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const assistantResponsibilities = `-- name: AssistantResponsibilities :many
 SELECT id, assistant_id, workspace, objective, created_at, ended_at FROM assistant_responsibilities WHERE assistant_id = ? ORDER BY created_at, id
 `
@@ -314,6 +394,57 @@ func (q *Queries) AssistantResponsibilities(ctx context.Context, assistantID str
 			&i.CreatedAt,
 			&i.EndedAt,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const assistantUnsettledRuns = `-- name: AssistantUnsettledRuns :many
+WITH attributed(run_id) AS (
+    SELECT aw.run_id FROM assistant_work aw WHERE aw.assistant_id = ?1
+    UNION
+    SELECT COALESCE(receipt.run_id, accepted.run_id)
+    FROM project_work w
+    JOIN project_agent_runs receipt ON receipt.work_id = w.id
+    LEFT JOIN work_runs accepted ON accepted.client_request_id = receipt.request_id
+    WHERE w.assistant_id = ?1
+    UNION
+    SELECT reply.run_id FROM project_session_replies reply
+    JOIN runs r ON r.id = reply.run_id
+    JOIN project_work w ON w.conversation_id = r.conversation_id
+    JOIN project_agent_chats chat ON chat.work_id = w.id
+    WHERE w.assistant_id = ?1
+)
+SELECT r.id, r.conversation_id FROM attributed a
+JOIN runs r ON r.id = a.run_id
+LEFT JOIN recoveries rec ON rec.run_id = r.id
+WHERE r.outcome IS NULL AND rec.run_id IS NULL ORDER BY r.started_at, r.id
+`
+
+type AssistantUnsettledRunsRow struct {
+	ID             string
+	ConversationID string
+}
+
+// Include runs accepted before their separate project receipt was linked.
+func (q *Queries) AssistantUnsettledRuns(ctx context.Context, assistantID string) ([]AssistantUnsettledRunsRow, error) {
+	rows, err := q.db.QueryContext(ctx, assistantUnsettledRuns, assistantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AssistantUnsettledRunsRow
+	for rows.Next() {
+		var i AssistantUnsettledRunsRow
+		if err := rows.Scan(&i.ID, &i.ConversationID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1374,7 +1505,7 @@ func (q *Queries) ForgetMemory(ctx context.Context, arg ForgetMemoryParams) erro
 }
 
 const getAssistant = `-- name: GetAssistant :many
-SELECT id, name, created_at FROM assistants WHERE id = ?
+SELECT id, name, created_at, archived_at FROM assistants WHERE id = ?
 `
 
 func (q *Queries) GetAssistant(ctx context.Context, id string) ([]Assistant, error) {
@@ -1386,7 +1517,12 @@ func (q *Queries) GetAssistant(ctx context.Context, id string) ([]Assistant, err
 	var items []Assistant
 	for rows.Next() {
 		var i Assistant
-		if err := rows.Scan(&i.ID, &i.Name, &i.CreatedAt); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.CreatedAt,
+			&i.ArchivedAt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -2974,7 +3110,7 @@ func (q *Queries) LinkProjectWork(ctx context.Context, arg LinkProjectWorkParams
 }
 
 const listAssistants = `-- name: ListAssistants :many
-SELECT id, name, created_at FROM assistants ORDER BY name
+SELECT id, name, created_at, archived_at FROM assistants WHERE archived_at IS NULL ORDER BY name
 `
 
 func (q *Queries) ListAssistants(ctx context.Context) ([]Assistant, error) {
@@ -2986,7 +3122,12 @@ func (q *Queries) ListAssistants(ctx context.Context) ([]Assistant, error) {
 	var items []Assistant
 	for rows.Next() {
 		var i Assistant
-		if err := rows.Scan(&i.ID, &i.Name, &i.CreatedAt); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.CreatedAt,
+			&i.ArchivedAt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

@@ -1,39 +1,40 @@
 import CallosumKit
 import SwiftUI
 
-/// A secondary toolbar control; the checkout list is not part of navigation.
+/// Selects the active checkout for the current project.
 struct CheckoutMenu: View {
     let model: AppModel
 
     var body: some View {
         Menu {
-            Menu("Switch Checkout") {
-                ForEach(usableCheckouts) { checkout in
-                    Button {
-                        if checkout.path != model.selectedCheckout?.path {
-                            model.selectCheckout(checkout)
-                        }
-                    } label: {
-                        if checkout.path == model.selectedCheckout?.path {
-                            Label(title(of: checkout), systemImage: "checkmark")
-                        } else {
-                            Text(title(of: checkout))
-                        }
+            if !usableCheckouts.isEmpty {
+                Picker("Switch Checkout", selection: checkoutSelection) {
+                    if !usableCheckouts.contains(where: { $0.path == model.selectedCheckout?.path }) {
+                        Text("No Checkout Selected").tag(nil as String?).disabled(true)
+                    }
+                    ForEach(usableCheckouts) { checkout in
+                        Text(menuTitle(of: checkout)).tag(Optional(checkout.path))
                     }
                 }
+                .pickerStyle(.inline)
+                Divider()
             }
-            .disabled(usableCheckouts.isEmpty)
-            Divider()
             NewWorkspaceButton(model: model)
         } label: {
             if model.workspaceCreation == .loading {
                 Label("Creating Checkout…", systemImage: "hourglass")
             } else {
-                Label("Checkouts", systemImage: "arrow.triangle.branch")
+                Label {
+                    Text(model.selectedCheckout.map { title(of: $0) } ?? "Checkouts")
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .frame(maxWidth: 120)
+                } icon: {
+                    Image(systemName: "arrow.triangle.branch")
+                }
             }
         }
-        .labelStyle(.iconOnly)
-        .accessibilityLabel("Checkouts")
+        .accessibilityLabel("Switch Checkout")
         .accessibilityValue(checkoutHelp)
         .help(checkoutHelp)
         .disabled(model.selectedProject == nil)
@@ -52,6 +53,24 @@ struct CheckoutMenu: View {
         model.checkouts.value?.filter(\.isUsable) ?? []
     }
 
+    private var checkoutSelection: Binding<String?> {
+        Binding {
+            usableCheckouts.first { $0.path == model.selectedCheckout?.path }?.path
+        } set: { path in
+            guard path != model.selectedCheckout?.path,
+                  let checkout = usableCheckouts.first(where: { $0.path == path }) else { return }
+            model.selectCheckout(checkout)
+        }
+    }
+
+    private func menuTitle(of checkout: Checkout) -> String {
+        let title = title(of: checkout)
+        if usableCheckouts.contains(where: { $0.path != checkout.path && self.title(of: $0) == title }) {
+            return "\(title) — \(checkout.path)"
+        }
+        return title
+    }
+
     private func title(of checkout: Checkout) -> String {
         if let branch = checkout.branch { return branch }
         return checkout.isDetached ? "\(checkout.name) (detached)" : checkout.name
@@ -59,7 +78,7 @@ struct CheckoutMenu: View {
 
     private var checkoutHelp: String {
         if model.workspaceCreation == .loading { return "Creating Checkout…" }
-        return model.selectedCheckout.map { "Current checkout: \(title(of: $0))" } ?? "Checkouts"
+        return model.selectedCheckout.map { "Current checkout: \(menuTitle(of: $0))" } ?? "No checkout selected"
     }
 
     private var creationFailure: String? {

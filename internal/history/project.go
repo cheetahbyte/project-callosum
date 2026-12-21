@@ -240,7 +240,7 @@ func (s *Store) AddProjectAgent(ctx context.Context, id, assistantID string) (Pr
 		if _, err := getProject(ctx, q, id); err != nil {
 			return err
 		}
-		assistant, err := getAssistant(ctx, q, assistantID)
+		assistant, err := getActiveAssistant(ctx, q, assistantID)
 		if err != nil {
 			return err
 		}
@@ -420,6 +420,30 @@ func (s *Store) BeginAgentTurn(ctx context.Context, workspace, projectID, assist
 		return err
 	})
 	return b, err
+}
+
+func checkProjectAdmission(ctx context.Context, q *sqldb.Queries, target string, o Options) error {
+	if err := checkProjectAssignment(ctx, q, o.ProjectAssignmentWorkID); err != nil {
+		return err
+	}
+	return checkProjectTurnHolder(ctx, q, target, o.ProjectTurnWorkID)
+}
+
+// checkProjectAssignment rechecks authorization for the first turn of an
+// assignment. Unlike turns and chats, it does not yet hold a conversation.
+func checkProjectAssignment(ctx context.Context, q *sqldb.Queries, workID string) error {
+	if workID == "" {
+		return nil
+	}
+	rows, err := q.GetProjectWork(ctx, workID)
+	if err != nil {
+		return err
+	}
+	if len(rows) != 1 || rows[0].Kind != WorkAssignment {
+		return refuse(ErrNotResponsible)
+	}
+	_, err = activeAgent(ctx, q, rows[0].ProjectID, rows[0].AssistantID)
+	return err
 }
 
 // checkProjectTurnHolder runs under the acceptance transaction and the

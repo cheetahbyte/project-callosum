@@ -13,16 +13,18 @@ func legacyMemory(t *testing.T, dir string) (string, [3]string) {
 	t.Helper()
 	s, err := openWith(t.Context(), dir, migrations[:14])
 	must(t, err)
-	a, err := s.CreateAssistant(t.Context(), "legacy")
+	// Seed the pre-archive schema without using current assistant queries.
+	assistantID := strings.Repeat("a", 32)
+	_, err = s.db.ExecContext(t.Context(), `INSERT INTO assistants (id, name, created_at) VALUES (?, 'legacy', 1)`, assistantID)
 	must(t, err)
 	closeStore(t, s)
 	ids := [3]string{strings.Repeat("1", 32), strings.Repeat("2", 32), strings.Repeat("3", 32)}
 	execClosed(t, dir,
-		stmt{"INSERT INTO assistant_memory (id,assistant_id,text,created_at) VALUES (?,?,?,?)", []any{ids[0], a.ID, "first original", 11}},
-		stmt{"INSERT INTO assistant_memory (id,assistant_id,text,created_at) VALUES (?,?,?,?)", []any{ids[1], a.ID, "second original", 12}},
-		stmt{"INSERT INTO assistant_memory (id,assistant_id,created_at,forgotten_at) VALUES (?,?,?,?)", []any{ids[2], a.ID, 13, 14}},
+		stmt{"INSERT INTO assistant_memory (id,assistant_id,text,created_at) VALUES (?,?,?,?)", []any{ids[0], assistantID, "first original", 11}},
+		stmt{"INSERT INTO assistant_memory (id,assistant_id,text,created_at) VALUES (?,?,?,?)", []any{ids[1], assistantID, "second original", 12}},
+		stmt{"INSERT INTO assistant_memory (id,assistant_id,created_at,forgotten_at) VALUES (?,?,?,?)", []any{ids[2], assistantID, 13, 14}},
 	)
-	return a.ID, ids
+	return assistantID, ids
 }
 
 func TestMigrateMemoryPreservesConflictsAndResumesAfterCommitFailure(t *testing.T) {

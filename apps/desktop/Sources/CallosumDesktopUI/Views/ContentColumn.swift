@@ -4,8 +4,8 @@ struct ContentColumn: View {
     let model: AppModel
 
     var body: some View {
-        if model.assistants.isPresented {
-            AssistantsPanel(model: model)
+        if model.showingSettings {
+            SettingsView(model: model)
         } else if let chat = model.agentChats.selected {
             ProjectAgentChatView(chat: chat, app: model).id(ObjectIdentifier(chat))
         } else {

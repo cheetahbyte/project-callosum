@@ -232,7 +232,7 @@ func (rt *Runtime) AssignWork(ctx context.Context, projectID, assistantID, instr
 	requestID := AssignmentRequestPrefix + id
 	return rt.agentRun(ctx, opt, false, func(s *history.Store, workspace string) (history.AgentBrief, Request, error) {
 		b, err := s.BeginAssignment(ctx, workspace, projectID, assistantID, id, requestID)
-		return b, Request{Prompt: assignmentPrompt(b, instruction), Model: opt.Model, RequestID: requestID}, err
+		return b, Request{Prompt: assignmentPrompt(b, instruction), Model: opt.Model, RequestID: requestID, projectAssignmentWorkID: b.Work.ID}, err
 	})
 }
 

@@ -7,7 +7,7 @@ struct SidebarView: View {
     @AppStorage("sidebarProjectsExpanded") private var projectsExpanded = true
 
     private var currentChat: String? {
-        guard !model.assistants.isPresented, model.agentChats.selected == nil else { return nil }
+        guard !model.showingSettings, model.agentChats.selected == nil else { return nil }
         return switch model.detail {
         case .conversation(let id): id
         case .run, .file:
@@ -21,13 +21,7 @@ struct SidebarView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 3) {
-                        Button { model.showAssistants() } label: {
-                            Label("Assistants", systemImage: "person.2")
-                        }
-                        .buttonStyle(NavigationRow(selected: model.assistants.isPresented))
-                        .accessibilityAddTraits(model.assistants.isPresented ? .isSelected : [])
-
-                        SidebarProjectAgents(isActive: !model.assistants.isPresented, chats: model.agentChats, onOpen: { model.assistants.isPresented = false }) {
+                        SidebarProjectAgents(isActive: !model.showingSettings, chats: model.agentChats, onOpen: { model.settingsPage = nil }) {
                             model.agentChats.reload(executable: model.callosum)
                         }
                         HStack(spacing: 0) {
@@ -55,7 +49,7 @@ struct SidebarView: View {
                             }
                             ForEach(model.projects, id: \.self) { path in
                                 let selected = path == model.selectedProject
-                                Button { model.assistants.isPresented = false; model.selectProject(path) } label: {
+                                Button { model.settingsPage = nil; model.selectProject(path) } label: {
                                     HStack(spacing: 9) {
                                         Image(systemName: selected ? "folder.fill" : "folder")
                                             .foregroundStyle(Color.accentColor).frame(width: 18)
@@ -86,11 +80,13 @@ struct SidebarView: View {
                     }
                 }
             }
-            SettingsLink { Label("Settings", systemImage: "gearshape") }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
-                .help("Settings (⌘,)")
-                .padding(.horizontal, 19).padding(.vertical, 16)
+            Button { model.settingsPage = .general } label: {
+                Label("Settings", systemImage: "gearshape")
+            }
+            .buttonStyle(NavigationRow(selected: model.showingSettings))
+            .accessibilityAddTraits(model.showingSettings ? .isSelected : [])
+            .help("Settings (⌘,)")
+            .padding(10)
         }
         .task(id: model.projects) {
             model.prefetchProjects()
@@ -121,7 +117,7 @@ struct SidebarView: View {
     private var chats: some View {
         LazyVStack(alignment: .leading, spacing: 3) {
             if model.selectedCheckout != nil {
-                let isNew = !model.assistants.isPresented && model.agentChats.selected == nil && model.detail == .newConversation
+                let isNew = !model.showingSettings && model.agentChats.selected == nil && model.detail == .newConversation
                 Button { model.newConversation() } label: {
                     chatLabel("New Chat", icon: "square.and.pencil", selected: isNew)
                 }

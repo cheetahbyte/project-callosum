@@ -1,5 +1,34 @@
+import AppKit
 import CallosumKit
 import SwiftUI
+
+/// Copies the original text, with brief, non-animated confirmation.
+struct TranscriptCopyButton: View {
+    let title: String
+    let text: String
+    @State private var copied: UUID?
+
+    var body: some View {
+        Button {
+            NSPasteboard.general.clearContents()
+            copied = NSPasteboard.general.setString(text, forType: .string) ? UUID() : nil
+        } label: {
+            Label(copied == nil ? title : "Copied", systemImage: copied == nil ? "doc.on.doc" : "checkmark")
+                .labelStyle(.iconOnly)
+                .frame(width: 40, height: 40)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .help(copied == nil ? title : "Copied")
+        .disabled(text.isEmpty)
+        .task(id: copied) {
+            guard copied != nil else { return }
+            do { try await Task.sleep(for: .seconds(1.5)) } catch { return }
+            copied = nil
+        }
+        .onChange(of: text) { copied = nil }
+    }
+}
 
 /// A small neutral capsule for a state or outcome.
 struct Badge: View {
@@ -51,13 +80,15 @@ struct FailureView: View {
 }
 
 struct CallosumMissingView: View {
+    let model: AppModel
+
     var body: some View {
         ContentUnavailableView {
             Label("callosum Not Found", systemImage: "terminal")
         } description: {
             Text("Set its path in Settings, set CALLOSUM_BIN in the environment the app starts from, or put it on PATH. An app opened from the Finder sees only a minimal PATH.")
         } actions: {
-            SettingsLink { Text("Open Settings\u{2026}") }
+            Button("Open Settings") { model.settingsPage = .general }
         }
     }
 }

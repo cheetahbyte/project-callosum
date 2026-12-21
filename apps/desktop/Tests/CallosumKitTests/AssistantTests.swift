@@ -91,6 +91,15 @@ import Testing
         #expect(try fixture.directory(of: "callosum") == fixture.checkout.path)
     }
 
+    @Test func removesAnAssistantByNameUsingOnlyTheExitStatus() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let tool = try fixture.script("callosum", "")
+        try await Callosum(executable: tool, checkout: fixture.checkout).removeAssistant(named: "-v")
+        #expect(try fixture.arguments(of: "callosum") == ["assistant", "remove", "--", "-v"])
+        #expect(try fixture.directory(of: "callosum") == fixture.checkout.path)
+    }
+
     @Test func assignsInTheCheckoutAndStartsNothingElse() async throws {
         let fixture = try Fixture()
         defer { fixture.remove() }
@@ -119,6 +128,7 @@ import Testing
         let tool = try fixture.script("callosum", "")
         let callosum = Callosum(executable: tool, checkout: fixture.checkout)
         await #expect(throws: CommandError.self) { try await callosum.createAssistant(named: text) }
+        await #expect(throws: CommandError.self) { try await callosum.removeAssistant(named: text) }
         await #expect(throws: CommandError.self) { try await callosum.assign(to: "tester", objective: text) }
         #expect(throws: CommandError.self) { _ = try callosum.trigger(text) }
         #expect(!FileManager.default.fileExists(atPath: fixture.root.appendingPathComponent("callosum.log.argv").path))

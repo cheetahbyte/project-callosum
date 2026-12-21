@@ -17,6 +17,10 @@ public struct CallosumScenes: Scene {
         .windowToolbarStyle(.unified)
         .commands {
             SidebarCommands()
+            CommandGroup(replacing: .appSettings) {
+                Button("Settings…") { model.settingsPage = .general }
+                    .keyboardShortcut(",")
+            }
             CommandGroup(after: .newItem) {
                 Button("New Conversation") { model.newConversation() }
                     .keyboardShortcut("n")
@@ -27,31 +31,32 @@ public struct CallosumScenes: Scene {
             CommandGroup(after: .sidebar) {
                 Button(model.isInspectorShown ? "Hide Inspector" : "Show Inspector") { model.isInspectorShown.toggle() }
                     .keyboardShortcut("i", modifiers: [.command, .option])
-                    .disabled(model.agentChats.selected != nil)
+                    .disabled(model.showingSettings || model.agentChats.selected != nil)
                 Button("Review Changes") {
                     model.inspectorTab = .review
                     model.isInspectorShown = true
                 }
                 .keyboardShortcut("r", modifiers: [.command, .shift])
-                .disabled(model.selectedCheckout == nil || model.agentChats.selected != nil)
+                .disabled(model.showingSettings || model.selectedCheckout == nil || model.agentChats.selected != nil)
                 Button("Show Activity") {
                     model.inspectorTab = .activity
                     model.isInspectorShown = true
                 }
                 .keyboardShortcut("a", modifiers: [.command, .shift])
-                .disabled(model.selectedCheckout == nil || model.agentChats.selected != nil)
+                .disabled(model.showingSettings || model.selectedCheckout == nil || model.agentChats.selected != nil)
                 Button("Show Inbox") {
                     model.inspectorTab = .inbox
                     model.isInspectorShown = true
                 }
                 .keyboardShortcut("i", modifiers: [.command, .shift])
-                .disabled(model.selectedCheckout == nil || model.agentChats.selected != nil)
+                .disabled(model.showingSettings || model.selectedCheckout == nil || model.agentChats.selected != nil)
                 Divider()
                 Button("Refresh") { model.refresh() }
                     .keyboardShortcut("r")
             }
             CommandMenu("Go") {
                 Button("Assistants") { model.showAssistants() }
+                    .keyboardShortcut("a", modifiers: [.command, .option])
                 Divider()
                 Button("Previous Conversation") { model.openAdjacentConversation(-1) }
                     .keyboardShortcut(.upArrow, modifiers: [.command, .option])
@@ -59,44 +64,47 @@ public struct CallosumScenes: Scene {
                 Button("Next Conversation") { model.openAdjacentConversation(1) }
                     .keyboardShortcut(.downArrow, modifiers: [.command, .option])
                     .disabled(model.projectThreads.value?.isEmpty != false)
-                Button(model.agentChats.selected == nil ? "Back to Conversation" : "Back to Projects") {
-                    if model.assistants.isPresented { model.assistants.isPresented = false }
+                Button(model.showingSettings ? "Back" : model.agentChats.selected == nil ? "Back to Conversation" : "Back to Projects") {
+                    if model.showingSettings { model.settingsPage = nil }
                     else if model.agentChats.selected != nil { model.agentChats.close() }
                     else { model.returnToConversation() }
                 }
                 .keyboardShortcut("[")
-                .disabled(!model.assistants.isPresented && model.agentChats.selected == nil && !model.canReturnToConversation)
+                .disabled(!model.showingSettings && model.agentChats.selected == nil && !model.canReturnToConversation)
                 Divider()
                 Button("Focus Composer") { model.focusComposer() }
                     .keyboardShortcut("l")
                     .disabled(!model.canFocusComposer)
             }
         }
-        Settings {
-            SettingsView(model: model)
-        }
     }
 }
 
 struct RootView: View {
-    @AppStorage("darkWorkspace") private var darkWorkspace = true
+    @AppStorage("workspaceAppearance") private var appearance = WorkspaceAppearance.initial
     @Bindable var model: AppModel
 
     var body: some View {
         NavigationSplitView {
-            SidebarView(model: model)
-                .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 320)
+            Group {
+                if model.showingSettings {
+                    SettingsSidebar(model: model)
+                } else {
+                    SidebarView(model: model)
+                }
+            }
+            .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 320)
         } detail: {
             ContentColumn(model: model)
                 .inspector(isPresented: Binding(
-                    get: { !model.assistants.isPresented && model.agentChats.selected == nil && model.isInspectorShown },
-                    set: { if model.agentChats.selected == nil { model.isInspectorShown = $0 } }
+                    get: { !model.showingSettings && model.agentChats.selected == nil && model.isInspectorShown },
+                    set: { if !model.showingSettings && model.agentChats.selected == nil { model.isInspectorShown = $0 } }
                 )) {
                     InspectorView(model: model)
                         .inspectorColumnWidth(min: 240, ideal: 300, max: 460)
                 }
         }
-        .preferredColorScheme(darkWorkspace ? .dark : nil)
+        .preferredColorScheme(appearance.scheme)
         .modifier(WindowChrome(model: model))
         .fileImporter(isPresented: $model.isAddingProject, allowedContentTypes: [.folder]) { result in
             if case .success(let url) = result { model.addProject(url) }

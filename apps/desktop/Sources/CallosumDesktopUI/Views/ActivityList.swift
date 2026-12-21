@@ -12,12 +12,15 @@ struct ActivityList: View {
             HStack(spacing: 6) {
                 TextField("Run ID", text: $entry)
                     .textFieldStyle(.roundedBorder)
-                    .font(.body.monospaced())
+                    .font(.callout.monospaced())
                     .onSubmit(open)
                 Button("Open", action: open)
-                    .disabled(entry.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .accessibilityLabel("Open Run")
+                    .disabled(enteredRunID.isEmpty)
             }
-            .padding(10)
+            .controlSize(.small)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
             Divider()
             timeline
         }
@@ -25,7 +28,7 @@ struct ActivityList: View {
 
     @ViewBuilder private var timeline: some View {
         if model.callosum == nil {
-            CallosumMissingView()
+            CallosumMissingView(model: model)
         } else {
             switch model.timeline {
             case .idle, .loading:
@@ -41,16 +44,28 @@ struct ActivityList: View {
                         TimelineRow(run: run) { model.openConversation(run.conversationID) }
                             .tag(Detail.run(run.runID))
                     }
-                    if timeline.truncated {
-                        Text("Older runs are not listed.").font(.caption).foregroundStyle(.secondary)
-                    }
+                }
+                .listStyle(.plain)
+                .accessibilityLabel("Saved Runs")
+                if timeline.truncated {
+                    Divider()
+                    Text("Older runs are not listed.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
                 }
             }
         }
     }
 
+    private var enteredRunID: String {
+        entry.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     private func open() {
-        let id = entry.trimmingCharacters(in: .whitespacesAndNewlines)
+        let id = enteredRunID
         guard !id.isEmpty else { return }
         model.openRun(id)
         entry = ""
@@ -64,28 +79,38 @@ private struct TimelineRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 6) {
-                Badge(text: status)
-                if run.unknown > 0 { EffectUnknownBadge() }
-                if !run.tools { Badge(text: "text-only") }
-                if !run.sideKind.isEmpty { Badge(text: run.sideKind.replacingOccurrences(of: "_", with: " ")) }
-                if !run.delegatedBy.isEmpty { Badge(text: "delegated") }
-                Spacer()
+                Text(status)
+                    .font(.caption.weight(.semibold))
+                Spacer(minLength: 0)
                 Text(run.startedAt, format: .relative(presentation: .named))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
+                    .lineLimit(1)
                     .help(run.startedAt.formatted(date: .abbreviated, time: .standard))
             }
             Text(run.runID)
-                .font(.body.monospaced())
+                .font(.callout.monospaced())
                 .lineLimit(1)
                 .truncationMode(.middle)
+                .help(run.runID)
+                .accessibilityLabel("Run \(run.runID)")
+            if run.unknown > 0 { EffectUnknownBadge() }
+            if !attributes.isEmpty {
+                Text(attributes.joined(separator: " · "))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             HStack(spacing: 6) {
                 Button(action: openConversation) {
                     Label(shortHash(run.conversationID), systemImage: "bubble.left")
                         .font(.caption.monospaced())
                 }
                 .buttonStyle(.link)
+                .fixedSize()
+                .accessibilityLabel("Open Conversation")
+                .accessibilityValue(run.conversationID)
                 .help("Open conversation \(run.conversationID)")
                 if run.changes > 0 {
                     Text(changes)
@@ -105,6 +130,14 @@ private struct TimelineRow: View {
     private var status: String {
         if run.isUnfinished { return run.live ? "live" : "unfinished" }
         return run.status
+    }
+
+    private var attributes: [String] {
+        var values: [String] = []
+        if !run.tools { values.append("Text-only") }
+        if !run.sideKind.isEmpty { values.append(run.sideKind.replacingOccurrences(of: "_", with: " ")) }
+        if !run.delegatedBy.isEmpty { values.append("Delegated") }
+        return values
     }
 
     private var changes: String {

@@ -8,7 +8,7 @@ struct RunDetail: View {
     var body: some View {
         Group {
             if model.callosum == nil {
-                CallosumMissingView()
+                CallosumMissingView(model: model)
             } else {
                 switch model.run {
                 case .idle, .loading:

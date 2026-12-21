@@ -14,7 +14,7 @@ private struct Harness {
 
     @MainActor final class ContextBox { var value: AssistantsContext? }
 
-    init(createFails: Bool = false) throws {
+    init(createFails: Bool = false, removeFails: Bool = false, liveWork: Bool = false) throws {
         fixture = try Fixture()
         let root = fixture.root.path
         let workspace = fixture.checkout.path
@@ -32,11 +32,15 @@ private struct Harness {
               [ -f "$root/created" ] || { echo 'callosum: no assistant' >&2; exit 1; }
               work='[]'
               [ -f "$root/triggered" ] && work='[{"id":"w1","triggered":"2026-12-20T12:00:00Z","run_id":"run-9","conversation_id":"conv-9","outcome":"completed","live":false}]'
+              \#(liveWork ? "work='[{\"id\":\"w-live\",\"triggered\":\"2026-12-20T12:00:00Z\",\"run_id\":\"run-live\",\"conversation_id\":\"conv-live\",\"outcome\":\"unfinished\",\"live\":true}]'" : "")
               mine=''
               [ -f "$root/assigned" ] && mine=',{"id":"r-new","workspace":"\#(workspace)","objective":"fresh","created":"2026-12-20T11:30:00Z","ended":null,"memory":[],"work":[]}'
               printf '%s\n' '{"version":1,"assistant":{"id":"a1","name":"amy","created":"2026-12-20T10:00:00Z"},"memory":[{"id":"m0","text":"be brief","created":"2026-12-20T10:01:00Z","forgotten":null}],"responsibilities":[{"id":"r-here","workspace":"\#(workspace)","objective":"run the checks","created":"2026-12-20T11:00:00Z","ended":null,"memory":[{"id":"m1","text":"only here","created":"2026-12-20T11:01:00Z","forgotten":null}],"work":'"$work"'},{"id":"r-away","workspace":"/elsewhere","objective":"other dir","created":"2026-12-20T11:10:00Z","ended":null,"memory":[],"work":[]},{"id":"r-ended","workspace":"\#(workspace)","objective":"old","created":"2026-12-20T11:20:00Z","ended":"2026-12-20T11:21:00Z","memory":[],"work":[]}'"$mine"']}' ;;
             "assistant create")
               \#(createFails ? "echo 'callosum: an assistant with that name exists' >&2; exit 1" : ": > \"$root/created\"") ;;
+            "assistant remove")
+              [ "$3|$4" = '--|amy' ] || exit 8
+              \#(removeFails ? "echo 'callosum: assistant has active work' >&2; exit 1" : "rm \"$root/created\"") ;;
             "assistant remember") [ "$3|$4|$5" = '--|amy|prefer concise notes' ] || exit 8 ;;
             "assistant assign") : > "$root/assigned" ;;
             "assistant trigger")
@@ -146,6 +150,56 @@ extension Fixture {
         #expect(h.calls.isEmpty)
     }
 
+    @Test func removingTheSelectedAssistantClearsItsDetailAndReloadsTheList() async throws {
+        let h = try Harness()
+        defer { h.fixture.remove() }
+        h.box.value = AssistantsContext(executable: h.tool, checkout: Checkout(path: h.fixture.checkout.path), canWork: false)
+        try await h.opened()
+        #expect(!h.model.canRemove)
+        await h.model.select("amy").value
+        #expect(h.model.canRemove)
+        await h.model.remove("somebody-else").value
+        #expect(h.nonReadCalls.isEmpty)
+
+        let removed = h.model.remove("amy")
+        #expect(!h.model.canRemove)
+        await h.model.remove("amy").value
+        await removed.value
+
+        #expect(h.nonReadCalls == ["assistant|remove|--|amy|"])
+        #expect(h.model.assistants.value == [])
+        #expect(h.model.selected == nil)
+        #expect(h.model.detail == .idle)
+        #expect(h.model.actionError == nil)
+    }
+
+    @Test func knownLiveWorkPreventsRemoval() async throws {
+        let h = try Harness(liveWork: true)
+        defer { h.fixture.remove() }
+        try await h.opened()
+        await h.model.select("amy").value
+        let work = try #require(h.model.detail.value?.responsibilities.first?.work.first)
+        #expect(work.live)
+        #expect(!h.model.canRemove)
+        await h.model.remove("amy").value
+        #expect(h.nonReadCalls.isEmpty)
+    }
+
+    @Test func refusedRemovalShowsTheCommandMessageAndKeepsTheSelection() async throws {
+        let h = try Harness(removeFails: true)
+        defer { h.fixture.remove() }
+        try await h.opened()
+        await h.model.select("amy").value
+
+        await h.model.remove("amy").value
+
+        #expect(h.model.actionError?.contains("active work") == true)
+        #expect(h.model.selected == "amy")
+        #expect(h.model.detail.value?.assistant.name == "amy")
+        #expect(h.model.assistants.value?.map(\.name) == ["amy"])
+        #expect(h.model.canRemove)
+    }
+
     @Test func assignDoesNotStartWork() async throws {
         let h = try Harness()
         defer { h.fixture.remove() }
@@ -242,7 +296,7 @@ extension Fixture {
         await h.model.select("amy").value
         let here = try #require(h.model.detail.value?.responsibilities.first { $0.id == "r-here" })
         let slow = try h.fixture.script("callosum", """
-            [ "$1" = read ] && exit 1
+            [ "$1 $2" = 'assistant trigger' ] || exit 1
             sleep 20 &
             child=$!
             trap 'kill $child; echo "callosum: interrupted" >&2; exit 130' INT
@@ -255,6 +309,9 @@ extension Fixture {
         while h.model.session?.runID == nil { try await Task.sleep(for: .milliseconds(20)) }
         #expect(h.model.isTriggerRunning)
         #expect(!h.model.canTrigger(here), "only one trigger runs at a time")
+        #expect(!h.model.canRemove)
+        await h.model.remove("amy").value
+        #expect(h.model.actionError == nil, "removal must not call the command during a trigger")
         h.model.stopTrigger()
         await finished.value
 

@@ -3,6 +3,7 @@ import SwiftUI
 
 /// Selectable, local-only rendering of an assistant's answer, including partial answers.
 struct AssistantMarkdown: View {
+    @Environment(\.colorSchemeContrast) private var contrast
     private let source: String
     let regions: [Region]
 
@@ -18,7 +19,7 @@ struct AssistantMarkdown: View {
             }
         }
         .font(.system(size: 15))
-        .lineSpacing(5)
+        .lineSpacing(4)
         .frame(maxWidth: .infinity, alignment: .leading)
         .textSelection(.enabled)
         .environment(\.openURL, OpenURLAction { url in
@@ -94,7 +95,7 @@ struct AssistantMarkdown: View {
     private func richText(_ value: AttributedString) -> Text {
         var styled = value
         for run in value.runs where run.inlinePresentationIntent?.contains(.code) == true {
-            styled[run.range].font = .system(size: 13, weight: .medium, design: .monospaced)
+            styled[run.range].font = .system(size: 14, weight: .medium, design: .monospaced)
         }
         return Text(styled)
     }
@@ -107,20 +108,12 @@ struct AssistantMarkdown: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 Spacer(minLength: 0)
-                Button {
-                    copy(contents)
-                } label: {
-                    Label("Copy", systemImage: "document.on.document")
-                        .font(.system(size: 11, weight: .medium))
-                }
-                .buttonStyle(.borderless)
-                .accessibilityLabel("Copy Code")
-                .help("Copy Code")
-                .disabled(contents.isEmpty)
+                TranscriptCopyButton(title: "Copy code", text: contents)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
-            .padding(.horizontal, 12)
-            .frame(minHeight: 32)
-            .background(.quaternary.opacity(0.5))
+            .padding(.leading, 12)
+            .padding(.trailing, 4)
             Divider()
             ScrollView(.horizontal) {
                 Text(verbatim: contents)
@@ -130,8 +123,13 @@ struct AssistantMarkdown: View {
                     .padding(12)
             }
         }
-        .background(.quaternary.opacity(0.4))
-        .modifier(MarkdownSurface())
+        .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 8))
+        .overlay {
+            if contrast == .increased {
+                RoundedRectangle(cornerRadius: 8).strokeBorder(.secondary)
+                    .allowsHitTesting(false)
+            }
+        }
     }
 
     private func table(
@@ -140,13 +138,13 @@ struct AssistantMarkdown: View {
         ScrollView(.horizontal) {
             Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
                 tableRow(header, columns: columns, header: true)
+                Divider().gridCellUnsizedAxes(.horizontal)
                 ForEach(rows.indices, id: \.self) { index in
-                    Divider().gridCellUnsizedAxes(.horizontal)
+                    if index > 0 { Divider().gridCellUnsizedAxes(.horizontal) }
                     tableRow(rows[index], columns: columns, header: false)
                 }
             }
         }
-        .modifier(MarkdownSurface())
     }
 
     private func tableRow(
@@ -180,14 +178,5 @@ struct AssistantMarkdown: View {
     private func copy(_ text: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
-    }
-}
-
-private struct MarkdownSurface: ViewModifier {
-    func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 8)
-        content
-            .clipShape(shape)
-            .overlay { shape.strokeBorder(.quaternary) }
     }
 }

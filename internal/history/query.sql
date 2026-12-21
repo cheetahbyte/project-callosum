@@ -521,7 +521,40 @@ SELECT * FROM assistants WHERE id = ?;
 SELECT * FROM assistants WHERE name = ?;
 
 -- name: ListAssistants :many
-SELECT * FROM assistants ORDER BY name;
+SELECT * FROM assistants WHERE archived_at IS NULL ORDER BY name;
+
+-- name: ArchiveAssistant :exec
+UPDATE assistants SET archived_at = ? WHERE id = ?;
+
+-- name: AssistantOpenResponsibility :many
+SELECT id, workspace FROM assistant_responsibilities
+WHERE assistant_id = ? AND ended_at IS NULL ORDER BY created_at, id LIMIT 1;
+
+-- name: AssistantActiveProject :many
+SELECT p.name FROM project_agents pa JOIN projects p ON p.id = pa.project_id
+WHERE pa.assistant_id = ? AND pa.removed_at IS NULL ORDER BY p.name LIMIT 1;
+
+-- Include runs accepted before their separate project receipt was linked.
+-- name: AssistantUnsettledRuns :many
+WITH attributed(run_id) AS (
+    SELECT aw.run_id FROM assistant_work aw WHERE aw.assistant_id = sqlc.arg(assistant_id)
+    UNION
+    SELECT COALESCE(receipt.run_id, accepted.run_id)
+    FROM project_work w
+    JOIN project_agent_runs receipt ON receipt.work_id = w.id
+    LEFT JOIN work_runs accepted ON accepted.client_request_id = receipt.request_id
+    WHERE w.assistant_id = sqlc.arg(assistant_id)
+    UNION
+    SELECT reply.run_id FROM project_session_replies reply
+    JOIN runs r ON r.id = reply.run_id
+    JOIN project_work w ON w.conversation_id = r.conversation_id
+    JOIN project_agent_chats chat ON chat.work_id = w.id
+    WHERE w.assistant_id = sqlc.arg(assistant_id)
+)
+SELECT r.id, r.conversation_id FROM attributed a
+JOIN runs r ON r.id = a.run_id
+LEFT JOIN recoveries rec ON rec.run_id = r.id
+WHERE r.outcome IS NULL AND rec.run_id IS NULL ORDER BY r.started_at, r.id;
 
 -- name: InsertResponsibility :exec
 INSERT INTO assistant_responsibilities (id, assistant_id, workspace, objective, created_at) VALUES (?, ?, ?, ?, ?);

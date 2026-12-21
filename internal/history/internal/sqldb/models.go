@@ -9,9 +9,10 @@ import (
 )
 
 type Assistant struct {
-	ID        string
-	Name      string
-	CreatedAt int64
+	ID         string
+	Name       string
+	CreatedAt  int64
+	ArchivedAt sql.NullInt64
 }
 
 type AssistantMemory struct {

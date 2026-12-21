@@ -8,65 +8,65 @@ struct AssistantsPanel: View {
     let model: AppModel
     private var assistants: AssistantsModel { model.assistants }
 
+    @State private var removal: Assistant?
+
     var body: some View {
         @Bindable var assistants = model.assistants
-        VStack(spacing: 0) {
-            HSplitView {
-                sidebar.frame(minWidth: 180, idealWidth: 220, maxWidth: 280)
-                detail.frame(minWidth: 300, maxWidth: .infinity)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                switch assistants.assistants {
+                case .idle where !assistants.canLoad:
+                    ContentUnavailableView {
+                        Label("Callosum Unavailable", systemImage: "terminal")
+                    } actions: {
+                        Button("Open General Settings") { model.settingsPage = .general }
+                    }
+                case .idle, .loading:
+                    LoadingView(title: "Loading assistants…")
+                case .failed(let message):
+                    FailureView(title: "Could Not Load Assistants", message: message) { assistants.reload() }
+                case .loaded:
+                    if assistants.selected == nil {
+                        Label("New Assistant", systemImage: "person.crop.circle.badge.plus")
+                            .font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                        HStack {
+                            TextField("Assistant name", text: $assistants.newName)
+                                .onSubmit { assistants.create() }
+                            Button("Create Assistant") { assistants.create() }
+                                .buttonStyle(.borderedProminent)
+                                .disabled(!assistants.canCreate)
+                        }
+                    } else {
+                        detail
+                    }
+                }
+                if model.isOpeningAssistantResult {
+                    ProgressView("Opening saved conversation…").controlSize(.small)
+                }
+                if let error = assistants.actionError ?? model.assistantResultError {
+                    Label(error, systemImage: "exclamationmark.triangle").textSelection(.enabled)
+                }
             }
-            if model.isOpeningAssistantResult {
-                Divider()
-                ProgressView("Opening saved conversation…").controlSize(.small).padding(8)
-            } else if let error = model.assistantResultError {
-                Divider()
-                Text(error).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(8)
-            }
+            .frame(maxWidth: 820, alignment: .leading)
+            .padding(32)
+            .frame(maxWidth: .infinity)
         }
-        .navigationTitle("Assistants")
-        .task(id: model.callosum) { await assistants.reload().value }
+        .id(assistants.selected)
+        .alert("Remove \(removal?.name ?? "assistant")?", isPresented: Binding(
+            get: { removal != nil }, set: { if !$0 { removal = nil } }
+        ), presenting: removal) { assistant in
+            Button("Remove Assistant", role: .destructive) {
+                guard assistants.detail.value?.assistant.id == assistant.id else { return }
+                Task { await assistants.remove(assistant.name).value }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("This archives the assistant. Saved history and memory are kept, and the name can’t be reused.")
+        }
         .onDisappear { model.cancelAssistantResultOpen() }
         .onChange(of: assistants.selected) { model.cancelAssistantResultOpen() }
         .sheet(item: $assistants.confirmation) { _ in
             ConfirmTriggerSheet(assistants: assistants)
-        }
-    }
-
-    private var sidebar: some View {
-        @Bindable var assistants = model.assistants
-        return VStack(spacing: 0) {
-            switch assistants.assistants {
-            case .idle where !assistants.canLoad:
-                ContentUnavailableView("Callosum Unavailable", systemImage: "exclamationmark.circle",
-                                       description: Text("Choose the Callosum executable in Settings."))
-            case .idle, .loading:
-                LoadingView(title: "Loading assistants\u{2026}")
-            case .failed(let message):
-                FailureView(title: "Could Not Load Assistants", message: message) { assistants.reload() }
-            case .loaded(let list):
-                List(selection: Binding(get: { assistants.selected }, set: { assistants.select($0) })) {
-                    ForEach(list) { Label($0.name, systemImage: "person.crop.circle").tag($0.name) }
-                }
-                .overlay {
-                    if list.isEmpty {
-                        ContentUnavailableView("No Assistants", systemImage: "person.crop.circle.badge.plus",
-                                               description: Text("An assistant is optional. Create one by name when you want one."))
-                    }
-                }
-            }
-            Divider()
-            HStack {
-                TextField("New assistant name", text: $assistants.newName)
-                    .accessibilityLabel("New assistant name")
-                    .onSubmit { assistants.create() }
-                Button("Create") { assistants.create() }
-                    .disabled(!assistants.canCreate)
-            }
-            .padding(8)
-            if let error = assistants.actionError {
-                Text(error).font(.caption).foregroundStyle(.red).textSelection(.enabled).padding([.horizontal, .bottom], 8)
-            }
         }
     }
 
@@ -80,60 +80,59 @@ struct AssistantsPanel: View {
         case .failed(let message):
             FailureView(title: "Could Not Load Assistant", message: message) { assistants.reload() }
         case .loaded(let value):
-            ScrollView {
-                @Bindable var assistants = model.assistants
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(value.assistant.name).font(.title2.bold())
-                        .accessibilityAddTraits(.isHeader)
-                    GroupBox("Default Model") {
-                        VStack(alignment: .leading, spacing: 8) {
-                            VStack(alignment: .leading, spacing: 4) {
-                                let choice = model.assistantModelChoice(value.assistant.id)
-                                let target = [choice.upstream, choice.model].filter { !$0.isEmpty }.joined(separator: "/")
-                                Text(target.isEmpty ? "Use runtime defaults" : target)
-                                    .font(.callout.weight(.medium))
-                                Text("Applies to this assistant’s project chats and assignments on this Mac.")
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
-                            TurnModelPicker(choice: Binding(
-                                get: { model.assistantModelChoice(value.assistant.id) },
-                                set: { model.setAssistantModelChoice($0, for: value.assistant.id) }
-                            ), isNew: true, discover: { try await assistants.discoverModels() }, assistantDefault: true)
-                            .id(value.assistant.id)
-                        }
-                        .padding(4)
-                    }
-                    SectionHeader(title: "Memory", count: value.memory.count)
-                    MemoryList(entries: value.memory)
-                    HStack(alignment: .top) {
-                        TextField("What should this assistant remember?", text: $assistants.memoryDraft, axis: .vertical)
-                            .lineLimit(1...4)
-                        Button("Remember") { assistants.remember() }
-                            .disabled(!assistants.canRemember)
-                    }
-                    Text("Memory applies to this assistant across projects.").font(.caption).foregroundStyle(.secondary)
-                    SectionHeader(title: "Responsibilities", count: value.responsibilities.count)
-                    if value.responsibilities.isEmpty {
-                        Text("No responsibilities assigned yet.").foregroundStyle(.secondary)
-                    }
-                    ForEach(value.responsibilities) { ResponsibilityCard(model: model, responsibility: $0) }
-                    if let checkout = assistants.workCheckout {
-                        SectionHeader(title: "Assign in \(checkout.name)")
-                        HStack(alignment: .top) {
-                            TextField("Objective", text: $assistants.objective, axis: .vertical)
-                                .lineLimit(1...4)
-                            Button("Assign") { assistants.assign() }
-                                .disabled(!assistants.canAssign)
-                        }
-                        Text("Assigning only records the responsibility. It starts no work.").font(.caption).foregroundStyle(.secondary)
-                    } else {
-                        Text("Select a checkout to assign or run a responsibility.").font(.caption).foregroundStyle(.secondary)
-                    }
-                    if let session = assistants.session { TriggerSessionView(model: model, session: session) }
+            @Bindable var assistants = model.assistants
+            let choice = model.assistantModelChoice(value.assistant.id)
+            let target = [choice.upstream, choice.model].filter { !$0.isEmpty }.joined(separator: "/")
+            HStack(spacing: 14) {
+                Image(systemName: "person.crop.circle").font(.system(size: 42, weight: .light))
+                    .foregroundStyle(.secondary).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(value.assistant.name).font(.title.bold()).accessibilityAddTraits(.isHeader)
+                    Text("Created \(value.assistant.created.formatted(date: .abbreviated, time: .omitted))")
+                        .foregroundStyle(.secondary)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding()
+                Spacer()
+                Button("Remove Assistant…", role: .destructive) { removal = value.assistant }
+                    .disabled(!assistants.canRemove)
             }
+            Divider()
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Default Model").font(.headline)
+                    Text(target.isEmpty ? "Runtime default" : target).foregroundStyle(.secondary)
+                }
+                Spacer()
+                TurnModelPicker(choice: Binding(
+                    get: { model.assistantModelChoice(value.assistant.id) },
+                    set: { model.setAssistantModelChoice($0, for: value.assistant.id) }
+                ), isNew: true, discover: { try await assistants.discoverModels() }, assistantDefault: true)
+            }
+            Divider()
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Memory").font(.headline).accessibilityAddTraits(.isHeader)
+                if !value.memory.isEmpty { MemoryList(entries: value.memory) }
+                HStack {
+                    TextField("Remember something across projects", text: $assistants.memoryDraft, axis: .vertical)
+                        .lineLimit(1...4)
+                    Button("Remember") { assistants.remember() }.disabled(!assistants.canRemember)
+                }
+            }
+            Divider()
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Responsibilities").font(.headline).accessibilityAddTraits(.isHeader)
+                ForEach(value.responsibilities) { ResponsibilityRow(model: model, responsibility: $0) }
+                if let checkout = assistants.workCheckout {
+                    HStack {
+                        TextField("Objective in \(checkout.name)", text: $assistants.objective, axis: .vertical)
+                            .lineLimit(1...4)
+                        Button("Assign") { assistants.assign() }.disabled(!assistants.canAssign)
+                    }
+                    Text("Assigning doesn’t start work.").font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Text("Select a checkout to assign or run a responsibility.").foregroundStyle(.secondary)
+                }
+            }
+            if let session = assistants.session { TriggerSessionView(model: model, session: session) }
         }
     }
 }
@@ -142,9 +141,6 @@ private struct MemoryList: View {
     let entries: [AssistantMemory]
 
     var body: some View {
-        if entries.isEmpty {
-            Text("Nothing remembered.").foregroundStyle(.secondary)
-        }
         ForEach(entries) { entry in
             if entry.isForgotten {
                 Label("Forgotten", systemImage: "eye.slash").foregroundStyle(.secondary)
@@ -155,13 +151,13 @@ private struct MemoryList: View {
     }
 }
 
-private struct ResponsibilityCard: View {
+private struct ResponsibilityRow: View {
     let model: AppModel
     let responsibility: Responsibility
     private var assistants: AssistantsModel { model.assistants }
 
     var body: some View {
-        GroupBox {
+        VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Text(responsibility.objective).textSelection(.enabled)
@@ -169,7 +165,7 @@ private struct ResponsibilityCard: View {
                     Badge(text: responsibility.isActive ? "active" : "ended")
                 }
                 Text(responsibility.workspace).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
-                MemoryList(entries: responsibility.memory)
+                if !responsibility.memory.isEmpty { MemoryList(entries: responsibility.memory) }
                 ForEach(responsibility.work) { work in
                     let unavailable = model.assistantResultUnavailable(work, in: responsibility)
                     VStack(alignment: .leading, spacing: 4) {
@@ -207,7 +203,9 @@ private struct TriggerSessionView: View {
     let session: FollowUpSession
 
     var body: some View {
-        GroupBox("Check") {
+        VStack(alignment: .leading, spacing: 10) {
+            Divider()
+            Text("Check").font(.headline).accessibilityAddTraits(.isHeader)
             VStack(alignment: .leading, spacing: 6) {
                 if session.isRunning {
                     HStack {

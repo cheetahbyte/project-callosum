@@ -109,7 +109,7 @@ struct AssistantEndToEndTests {
         await reopened.selectProject(p.project).value
         await reopened.selectCheckout(main, detail: .newConversation).value
         reopened.draft = "not sent"
-        reopened.assistants.isPresented = true
+        reopened.showAssistants()
         await reopened.assistants.reload().value
         await reopened.assistants.select(p.assistant).value
         #expect(reopened.assistants.session == nil)
@@ -123,7 +123,7 @@ struct AssistantEndToEndTests {
         #expect(reopened.detail == .conversation(work.conversationID))
         #expect(reopened.turns.value?.map(\.runID) == [work.runID])
         #expect(reopened.turns.value?.first?.answer == p.triggerAnswer)
-        #expect(!reopened.assistants.isPresented)
+        #expect(reopened.settingsPage == nil)
         await reopened.selectCheckout(main, detail: .newConversation).value
         #expect(reopened.draft == "not sent")
 

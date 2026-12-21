@@ -1,4 +1,4 @@
-import CallosumDesktopUI
+@testable import CallosumDesktopUI
 import CallosumKit
 import Foundation
 import Testing
@@ -12,7 +12,7 @@ import Testing
         h.model.draft = "result draft"
         await h.model.selectCheckout(h.sourceCheckout, detail: .newConversation).value
         h.model.draft = "unsent new conversation"
-        h.model.assistants.isPresented = true
+        h.model.showAssistants()
 
         await h.model.openAssistantResult(work, in: responsibility).value
 
@@ -21,7 +21,7 @@ import Testing
         #expect(h.model.turns.value?.map(\.runID) == ["attributed-run"])
         #expect(h.model.turns.value?.first?.answer == "The saved result")
         #expect(h.model.draft == "result draft")
-        #expect(!h.model.assistants.isPresented)
+        #expect(h.model.settingsPage == nil)
         await h.model.selectCheckout(h.sourceCheckout, detail: .newConversation).value
         #expect(h.model.draft == "unsent new conversation")
         #expect(h.calls.filter { !$0.hasPrefix("read ") && $0 != "host bridge" }.isEmpty)
@@ -34,7 +34,7 @@ import Testing
         let (responsibility, work) = try await h.open()
         await h.model.newConversation().value
         h.model.draft = "keep this"
-        h.model.assistants.isPresented = true
+        h.model.showAssistants()
 
         await h.model.openAssistantResult(work, in: responsibility).value
 
@@ -42,7 +42,7 @@ import Testing
         #expect(h.model.selectedCheckout?.path == h.sourceCheckout.path)
         #expect(h.model.detail == .newConversation)
         #expect(h.model.draft == "keep this")
-        #expect(h.model.assistants.isPresented)
+        #expect(h.model.settingsPage == .assistants)
     }
 
     @Test(arguments: ["not-accepted", "no-link", "unknown-checkout"])
@@ -50,7 +50,7 @@ import Testing
         let h = try Harness(response: kind)
         defer { h.remove() }
         let (responsibility, work) = try await h.open()
-        h.model.assistants.isPresented = true
+        h.model.showAssistants()
         let reason = switch kind {
         case "not-accepted": "No run was accepted."
         case "no-link": "No saved conversation is linked to this run."
@@ -61,7 +61,7 @@ import Testing
         await h.model.openAssistantResult(work, in: responsibility).value
         #expect(!h.calls.contains { $0.hasPrefix("read conversation ") })
         #expect(h.model.selectedCheckout?.path == h.sourceCheckout.path)
-        #expect(h.model.assistants.isPresented)
+        #expect(h.model.settingsPage == .assistants)
     }
 
     @MainActor private struct Harness {

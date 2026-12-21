@@ -2,6 +2,8 @@
 
 ## Everyday use
 
+- [Remove a persistent assistant](0055-assistant-removal.md): archive the identity without deleting notes or history.
+
 - [Discover and select available models](0045-model-discovery.md): searchable Soma catalog and supported efforts.
 
 - [Switch models between turns](0044-turn-models.md): change the upstream, model and effort without starting another conversation.

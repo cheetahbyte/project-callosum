@@ -103,6 +103,9 @@ func (s *Store) CreateAssistant(ctx context.Context, name string) (Assistant, er
 			return err
 		}
 		if len(rows) > 0 {
+			if rows[0].ArchivedAt.Valid {
+				return refuse(fmt.Errorf("%w: %w", ErrAssistantExists, ErrAssistantArchived))
+			}
 			return refuse(fmt.Errorf("history: %w", ErrAssistantExists))
 		}
 		a = Assistant{ID: s.newID(), Name: name, CreatedAt: time.Unix(0, now)}
@@ -133,6 +136,9 @@ func (s *Store) AssistantByName(ctx context.Context, name string) (Assistant, er
 	if len(rows) == 0 {
 		return Assistant{}, fmt.Errorf("history: %w", ErrAssistantNotFound)
 	}
+	if rows[0].ArchivedAt.Valid {
+		return Assistant{}, fmt.Errorf("%w: %w", ErrAssistantNotFound, ErrAssistantArchived)
+	}
 	return assistantOf(rows[0]), nil
 }
 
@@ -143,7 +149,7 @@ func (s *Store) Assign(ctx context.Context, assistantID, workspace, objective st
 	}
 	var r Responsibility
 	err := s.writeTx(ctx, "assign responsibility", func(q *sqldb.Queries, now int64) error {
-		if _, err := getAssistant(ctx, q, assistantID); err != nil {
+		if _, err := getActiveAssistant(ctx, q, assistantID); err != nil {
 			return err
 		}
 		r = Responsibility{ID: s.newID(), AssistantID: assistantID, Workspace: workspace, Objective: objective, CreatedAt: time.Unix(0, now)}
@@ -183,7 +189,7 @@ func (s *Store) Remember(ctx context.Context, workspace, assistantID, responsibi
 	}
 	var m Memory
 	err := s.writeTx(ctx, "remember", func(q *sqldb.Queries, now int64) error {
-		if _, err := getAssistant(ctx, q, assistantID); err != nil {
+		if _, err := getActiveAssistant(ctx, q, assistantID); err != nil {
 			return err
 		}
 		if responsibilityID != "" {

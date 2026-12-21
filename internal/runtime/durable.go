@@ -182,7 +182,7 @@ func (d admission) historyOptions() history.Options {
 		Effort:      d.effort, SideOf: sideOf, SideKind: d.sideKind,
 		HandoffOf: d.HandoffOf, HandoffModel: d.switchModel,
 		AssistantTriggerID: d.assistantTriggerID, AssistantRoute: d.assistantRoute, ProjectTurnWorkID: d.projectTurnWorkID, ProjectChatWorkID: d.projectChatWorkID,
-		ProjectSessionReplyTo: d.projectSessionReplyTo,
+		ProjectAssignmentWorkID: d.projectAssignmentWorkID, ProjectSessionReplyTo: d.projectSessionReplyTo,
 	}
 }
 

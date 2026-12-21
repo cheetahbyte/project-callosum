@@ -10,12 +10,14 @@ struct InspectorView: View {
     var body: some View {
         if model.selectedCheckout != nil {
             VStack(spacing: 0) {
-                Picker("Show", selection: $model.inspectorTab) {
+                Picker("Inspector Section", selection: $model.inspectorTab) {
                     ForEach(InspectorTab.allCases) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .padding(10)
+                .controlSize(.small)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
                 Divider()
                 Group {
                     switch model.inspectorTab {
@@ -59,7 +61,7 @@ private struct ReviewList: View {
                     Text("callosum-review was not found. Set its path in Settings, set CALLOSUM_REVIEW_BIN, or place it next to callosum. Conversations and activity still work.")
                 }
             } actions: {
-                SettingsLink { Text("Open Settings\u{2026}") }
+                Button("Open Settings") { model.settingsPage = .general }
             }
         case .loaded(.failed(let error)):
             FailureView(title: "Review Failed", message: error.localizedDescription) { model.reloadReview() }
@@ -69,15 +71,27 @@ private struct ReviewList: View {
         case .loaded(.ready(let snapshot)):
             VStack(spacing: 0) {
                 HStack(spacing: 6) {
-                    Image(systemName: "arrow.triangle.branch").foregroundStyle(.secondary)
-                    Text(snapshot.branch.isEmpty ? "detached" : snapshot.branch).lineLimit(1)
-                    Text(shortHash(snapshot.head)).monospaced().foregroundStyle(.secondary)
-                    Spacer()
-                    Text("^[\(snapshot.files.count) file](inflect: true)").foregroundStyle(.secondary).monospacedDigit()
+                    Label {
+                        Text(snapshot.branch.isEmpty ? "Detached HEAD" : snapshot.branch)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    } icon: {
+                        Image(systemName: "arrow.triangle.branch").foregroundStyle(.secondary)
+                    }
+                    Text(shortHash(snapshot.head))
+                        .monospaced()
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel("Commit \(snapshot.head)")
+                    Spacer(minLength: 0)
+                    Text("^[\(snapshot.files.count) file](inflect: true)")
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                        .fixedSize()
                 }
                 .font(.callout)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
+                .accessibilityElement(children: .combine)
                 .help(snapshot.root)
                 Divider()
                 if snapshot.files.isEmpty {
@@ -91,13 +105,24 @@ private struct ReviewList: View {
                                     .lineLimit(1)
                                     .truncationMode(.head)
                                     .help(file.path)
-                                Spacer()
-                                if file.truncated { Image(systemName: "scissors").foregroundStyle(.secondary).help("Diff truncated").accessibilityLabel("Diff truncated") }
-                                Badge(text: file.status)
+                                Spacer(minLength: 0)
+                                if file.truncated {
+                                    Image(systemName: "scissors")
+                                        .foregroundStyle(.secondary)
+                                        .help("Diff truncated")
+                                        .accessibilityLabel("Diff truncated")
+                                }
+                                Text(file.status)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize()
                             }
+                            .accessibilityElement(children: .combine)
                             .tag(Detail.file(file.path))
                         }
                     }
+                    .listStyle(.plain)
+                    .accessibilityLabel("Changed Files")
                 }
             }
         }

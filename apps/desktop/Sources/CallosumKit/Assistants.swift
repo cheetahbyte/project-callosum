@@ -91,6 +91,12 @@ extension Callosum {
         try await perform(["assistant", "create", "--", name])
     }
 
+    /// Removes the named assistant. The command decides whether removal is allowed.
+    public func removeAssistant(named name: String) async throws {
+        try Self.require(name, "assistant name")
+        try await perform(["assistant", "remove", "--", name])
+    }
+
     /// Records a user-provided assistant memory without starting a run.
     public func remember(assistant: String, text: String) async throws {
         try Self.require(assistant, "assistant name")

@@ -36,7 +36,7 @@ struct ConversationDetail: View {
             } description: {
                 Text("Choose the location of Callosum in Settings to read or send messages.")
             } actions: {
-                SettingsLink { Text("Open Settings") }
+                Button("Open Settings") { model.settingsPage = .general }
             }
         } else if let id {
             switch model.turns {
@@ -186,31 +186,6 @@ private struct TurnView: View {
     }
 }
 
-private struct CopyAnswerButton: View {
-    let text: String
-    @State private var copied: UUID?
-
-    var body: some View {
-        Button {
-            NSPasteboard.general.clearContents()
-            copied = NSPasteboard.general.setString(text, forType: .string) ? UUID() : nil
-        } label: {
-            Label(copied == nil ? "Copy answer" : "Copied", systemImage: copied == nil ? "doc.on.doc" : "checkmark")
-                .labelStyle(.iconOnly)
-                .frame(width: 40, height: 40)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.borderless)
-        .help(copied == nil ? "Copy original answer" : "Copied")
-        .task(id: copied) {
-            guard copied != nil else { return }
-            do { try await Task.sleep(for: .seconds(1.5)) } catch { return }
-            copied = nil
-        }
-        .onChange(of: text) { copied = nil }
-    }
-}
-
 /// The same unboxed reply, original-text copy, and run actions for every source.
 struct TranscriptReply<Status: View>: View {
     let reply: TranscriptAnswer
@@ -225,17 +200,23 @@ struct TranscriptReply<Status: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if !reply.updates.isEmpty {
-                DisclosureGroup(reply.title) {
+                DisclosureGroup {
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(Array(reply.updates.enumerated()), id: \.offset) { _, update in
                             Text(update).textSelection(.enabled)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, 6)
+                    .padding(.vertical, 8)
+                } label: {
+                    Label(reply.title, systemImage: "clock")
+                        .font(.callout.weight(.medium))
+                        .monospacedDigit()
+                        .accessibilityHint("Earlier updates and tool activity")
                 }
                 .font(.callout)
                 .foregroundStyle(.secondary)
+                .padding(.bottom, text.isEmpty ? 0 : 4)
             }
             if !text.isEmpty {
                 AssistantMarkdown(text)
@@ -245,7 +226,7 @@ struct TranscriptReply<Status: View>: View {
             if !text.isEmpty || hasRun || dismiss != nil {
                 HStack(spacing: 0) {
                     if !text.isEmpty {
-                        CopyAnswerButton(text: text)
+                        TranscriptCopyButton(title: "Copy original answer", text: text)
                     }
                     if hasRun || dismiss != nil {
                         Menu {
@@ -274,13 +255,22 @@ struct TranscriptReply<Status: View>: View {
 
 struct TranscriptWorking: View {
     let title: String
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: 8) {
-            ProgressView().controlSize(.mini)
-            Text(title).lineLimit(1)
+            Group {
+                if reduceMotion {
+                    Image(systemName: "ellipsis")
+                } else {
+                    ProgressView().controlSize(.mini)
+                }
+            }
+            .frame(width: 16, height: 16)
+            .accessibilityHidden(true)
+            Text(title).lineLimit(2)
         }
-        .font(.caption)
+        .font(.callout)
         .foregroundStyle(.secondary)
     }
 }

@@ -16,6 +16,7 @@ import (
 )
 
 const assistantUsage = `Usage: callosum assistant create NAME
+       callosum assistant remove NAME
        callosum assistant remember [--responsibility ID] NAME "text"
        callosum assistant memory-path MEMORY_ID
        callosum assistant migrate-memory
@@ -44,7 +45,9 @@ assistant and the objective and quotes the assistant's own memory and that
 responsibility's, never another responsibility's or forgotten text.
 A responsibility is assigned, triggered, ended and given memory only from
 the directory it was assigned in. End admits no new work; its memory and
-earlier work stay. memory-path prints a managed Markdown file path.
+earlier work stay. Remove archives the assistant without deleting notes or
+history; first end its responsibilities, detach it from projects, and let
+its active work finish. An archived name remains reserved. memory-path prints a managed Markdown file path.
 migrate-memory moves legacy entries to Markdown in CALLOSUM_HOME/memory
 or the dedicated absolute CALLOSUM_MEMORY_DIR. Forget removes the note
 and keeps a tombstone; a run already sent the text keeps its prompt. --trigger-id names the trigger: sending it again starts
@@ -123,7 +126,7 @@ func assistantAction(sub string, args []string, out, errOut io.Writer) int {
 		"trigger":  {"trigger-id", "timeout", "model", "effort"},
 		"schedule": {"trigger-id", "at", "start-within", "timeout", "model", "effort"},
 	}[sub]
-	arity := map[string]int{"create": 1, "remember": 2, "forget": 1, "assign": 2, "end": 1, "trigger": 1, "schedule": 1, "status": 1}[sub]
+	arity := map[string]int{"create": 1, "remove": 1, "remember": 2, "forget": 1, "assign": 2, "end": 1, "trigger": 1, "schedule": 1, "status": 1}[sub]
 	if err != nil || arity == 0 || len(pos) != arity || !onlyFlags(set, allowed) || blank(pos) ||
 		set["responsibility"] && strings.TrimSpace(*responsibility) == "" || sub == "trigger" && *timeout <= 0 ||
 		set["model"] && strings.TrimSpace(*model) == "" || set["effort"] && strings.TrimSpace(*effort) == "" {
@@ -151,6 +154,10 @@ func assistantAction(sub string, args []string, out, errOut io.Writer) int {
 	switch sub {
 	case "create":
 		lines, err = created(rt.CreateAssistant(ctx, pos[0]))
+	case "remove":
+		var a runtime.Assistant
+		a, err = rt.RemoveAssistant(ctx, pos[0])
+		lines = []string{fmt.Sprintf("archived=%s name=%q", a.ID, a.Name)}
 	case "remember":
 		lines, err = remembered(ctx, rt, pos[0], *responsibility, pos[1])
 	case "forget":

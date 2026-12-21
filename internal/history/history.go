@@ -152,6 +152,8 @@ type Options struct {
 	Effort string
 	// ProjectTurnWorkID requires this project work to still hold the conversation at admission.
 	ProjectTurnWorkID string
+	// ProjectAssignmentWorkID requires active membership when admitting an assignment.
+	ProjectAssignmentWorkID string
 	// ProjectSessionReplyTo marks a tool-free next turn reporting this session.
 	ProjectSessionReplyTo string
 	// ProjectChatWorkID binds a first accepted chat turn to its permanent identity.
@@ -898,8 +900,8 @@ func (s *Store) accept(ctx context.Context, p *Pending, b Binding, isNew bool, p
 		if refused != nil {
 			return refuse(refused)
 		}
-		if holderErr := checkProjectTurnHolder(ctx, q, target, o.ProjectTurnWorkID); holderErr != nil {
-			return holderErr
+		if err = checkProjectAdmission(ctx, q, target, o); err != nil {
+			return err
 		}
 		activity, err := q.NextActivity(ctx)
 		if err != nil {

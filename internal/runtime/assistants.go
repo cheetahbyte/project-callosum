@@ -43,6 +43,8 @@ type (
 var (
 	ErrAssistantNotFound      = history.ErrAssistantNotFound
 	ErrAssistantExists        = history.ErrAssistantExists
+	ErrAssistantArchived      = history.ErrAssistantArchived
+	ErrAssistantInUse         = history.ErrAssistantInUse
 	ErrResponsibilityNotFound = history.ErrResponsibilityNotFound
 	// ErrResponsibilityEnded refuses work and memory for an ended
 	// responsibility, and ending it again.
@@ -82,6 +84,20 @@ func (rt *Runtime) CreateAssistant(ctx context.Context, name string) (Assistant,
 	var a Assistant
 	err := rt.withHistory(ctx, func(s *history.Store, _ string) (err error) {
 		a, err = s.CreateAssistant(ctx, name)
+		return err
+	})
+	return a, err
+}
+
+// RemoveAssistant archives an idle assistant that has no active responsibilities
+// or project memberships. History and notes stay, and its name is reserved.
+func (rt *Runtime) RemoveAssistant(ctx context.Context, name string) (Assistant, error) {
+	if !validName(name) {
+		return Assistant{}, &inference.InputError{Field: "name", Message: fmt.Sprintf("an assistant name is 1 to %d printable bytes without surrounding space", MaxAssistantName)}
+	}
+	var a Assistant
+	err := rt.withHistory(ctx, func(s *history.Store, _ string) (err error) {
+		a, err = s.RemoveAssistant(ctx, name)
 		return err
 	})
 	return a, err

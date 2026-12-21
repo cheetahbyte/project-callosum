@@ -7,11 +7,13 @@ struct InboxList: View {
 
     var body: some View {
         if model.callosum == nil {
-            CallosumMissingView()
+            CallosumMissingView(model: model)
         } else {
             VStack(spacing: 0) {
                 HStack {
-                    Text("Latest Checks").font(.headline)
+                    Text("Latest Checks")
+                        .font(.headline)
+                        .accessibilityAddTraits(.isHeader)
                     Spacer()
                     if model.isOpeningInboxResult {
                         ProgressView().controlSize(.small).accessibilityLabel("Opening saved conversation")
@@ -20,6 +22,8 @@ struct InboxList: View {
                         Label("Refresh Inbox", systemImage: "arrow.clockwise")
                     }
                     .labelStyle(.iconOnly)
+                    .controlSize(.small)
+                    .accessibilityLabel("Refresh Inbox")
                     .help("Refresh Inbox")
                     .disabled(model.inbox == .loading)
                 }
@@ -59,9 +63,15 @@ struct InboxList: View {
             List(items) { item in
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(item.assistantName).font(.headline).foregroundStyle(.primary)
+                        Text(item.assistantName)
+                            .font(.headline)
+                            .foregroundStyle(.primary)
+                            .accessibilityAddTraits(.isHeader)
                         Spacer(minLength: 0)
-                        Badge(text: item.live ? "Running" : item.outcome.replacingOccurrences(of: "_", with: " ").capitalized)
+                        Text(item.live ? "Running" : item.outcome.replacingOccurrences(of: "_", with: " ").capitalized)
+                            .font(.caption)
+                            .multilineTextAlignment(.trailing)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     Text("Responsibility: \(item.responsibilityID)")
                         .lineLimit(1)
@@ -75,6 +85,7 @@ struct InboxList: View {
                         Button("Open Conversation") { model.openInboxResult(item) }
                             .buttonStyle(.bordered)
                             .controlSize(.small)
+                            .accessibilityHint("Opens the saved conversation for \(item.assistantName)")
                             .disabled(model.isOpeningInboxResult)
                     }
                     if model.canShowInboxDecision(item) {
@@ -83,8 +94,10 @@ struct InboxList: View {
                 }
                 .font(.callout)
                 .foregroundStyle(.secondary)
-                .padding(.vertical, 6)
+                .padding(.vertical, 4)
             }
+            .listStyle(.plain)
+            .accessibilityLabel("Latest Checks")
         }
     }
 }
@@ -96,10 +109,15 @@ private struct InboxDecisionSection: View {
     var body: some View {
         let state = model.inboxDecision(for: item)
         VStack(alignment: .leading, spacing: 8) {
-            if state == .idle {
-                Button("Show Decision Brief") { model.showInboxDecision(item) }
-            } else {
-                Button("Hide Decision Brief") { model.hideInboxDecision() }
+            Button(state == .idle ? "Show Decision Brief" : "Hide Decision Brief") {
+                if state == .idle {
+                    model.showInboxDecision(item)
+                } else {
+                    model.hideInboxDecision()
+                }
+            }
+            .accessibilityValue(state == .idle ? "Collapsed" : "Expanded")
+            if state != .idle {
                 Divider()
                 content(state)
             }

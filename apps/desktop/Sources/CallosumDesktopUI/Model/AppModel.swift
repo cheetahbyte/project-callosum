@@ -106,8 +106,12 @@ public final class AppModel {
         defaults.set(try? JSONEncoder().encode(assistantModelChoices), forKey: "assistantModelChoices")
     }
 
+    enum SettingsPage { case general, assistants }
+    var settingsPage: SettingsPage?
+    var showingSettings: Bool { settingsPage != nil }
+
     func showAssistants(_ name: String? = nil) {
-        assistants.isPresented = true
+        settingsPage = .assistants
         if let name { assistants.select(name) }
     }
 
@@ -345,7 +349,7 @@ public final class AppModel {
     /// `detail` in it.
     @discardableResult
     public func selectCheckout(_ checkout: Checkout?, detail newDetail: Detail? = nil) -> Task<Void, Never> {
-        assistants.isPresented = false
+        settingsPage = nil
         agentChats.close()
         return selectCheckout(checkout, detail: newDetail, savedTurns: nil, reloadThreads: true)
     }
@@ -739,12 +743,12 @@ public final class AppModel {
             isOpeningResult = false
             guard selectedCheckout?.path == originalCheckout, callosum == executable else { return }
             if source == .assistants {
-                guard assistants.isPresented, assistants.selected == assistant else { return }
+                guard settingsPage == .assistants, assistants.selected == assistant else { return }
             }
             switch loaded {
             case .success(let savedTurns):
                 if source == .assistants {
-                    assistants.isPresented = false
+                    settingsPage = nil
                     agentChats.close()
                 }
                 let result = Detail.conversation(conversation)
@@ -776,7 +780,7 @@ public final class AppModel {
 
     @discardableResult
     public func selectDetail(_ newDetail: Detail?) -> Task<Void, Never> {
-        assistants.isPresented = false
+        settingsPage = nil
         agentChats.close()
         return selectDetail(newDetail, savedTurns: nil)
     }
@@ -857,6 +861,7 @@ public final class AppModel {
     /// checkout as a fallback. A stale or unavailable thread is left alone.
     @discardableResult
     public func openThread(_ thread: ProjectThread) -> Task<Void, Never> {
+        settingsPage = nil
         guard projectThreads.value?.contains(where: { $0.id == thread.id && $0.workspace == thread.workspace }) == true,
               let checkout = checkout(for: thread) else { return Task {} }
         if selectedCheckout?.path == checkout.path { return openConversation(thread.id) }
@@ -1035,7 +1040,7 @@ public final class AppModel {
     }
 
     var canFocusComposer: Bool {
-        !assistants.isPresented && (agentChats.selected != nil || (selectedCheckout != nil && (composerTarget != nil || canReturnToConversation)))
+        !showingSettings && (agentChats.selected != nil || (selectedCheckout != nil && (composerTarget != nil || canReturnToConversation)))
     }
 
     /// Returns to the composer if needed and asks it to take keyboard focus.

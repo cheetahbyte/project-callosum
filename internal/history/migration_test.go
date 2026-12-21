@@ -29,7 +29,8 @@ const (
 // lookup index; 20 adds job receipts (spec 0047).
 // Version 21 adds persistent project agent chats (spec 0050).
 // Version 22 adds proactive project session replies (spec 0054).
-const latestVersion = 22
+// Version 23 adds assistant archival (spec 0055).
+const latestVersion = 23
 
 // savedHistory is a version 7 store's agent run: one request and two
 // settled operations, the rows that branch schemas refer to.
@@ -321,7 +322,9 @@ func TestVersionElevenStoreUpgradesToProjectAgencyWithHistoryIntact(t *testing.T
 	p := begin(t, s, "", "fix the test", agentRun)
 	must(t, p.Finish(ctx, "done", "completed"))
 	closePending(t, p)
-	a, err := s.CreateAssistant(ctx, "ada")
+	// Seed the old assistant row using its schema, not today's queries.
+	const assistantID = "old-assistant-id"
+	_, err = s.db.ExecContext(ctx, `INSERT INTO assistants (id, name, created_at) VALUES (?, 'ada', 1)`, assistantID)
 	must(t, err)
 	closeStore(t, s)
 	dump := columnDump(t, dir, tableNames(t, rawDB(t, dir))...)
@@ -340,9 +343,9 @@ func TestVersionElevenStoreUpgradesToProjectAgencyWithHistoryIntact(t *testing.T
 	// The earlier conversation and assistant join a project of the new schema.
 	pr, err := s.CreateProject(ctx, "/ws", "callosum")
 	must(t, err)
-	_, err = s.AddProjectAgent(ctx, pr.ID, a.ID)
+	_, err = s.AddProjectAgent(ctx, pr.ID, assistantID)
 	must(t, err)
-	w, err := s.TakeOver(ctx, "/ws", pr.ID, a.ID, p.ID)
+	w, err := s.TakeOver(ctx, "/ws", pr.ID, assistantID, p.ID)
 	must(t, err)
 	if w.ConversationID != p.ID || w.FromRunID != p.RunID {
 		t.Fatalf("takeover of the upgraded conversation = %+v", w)
