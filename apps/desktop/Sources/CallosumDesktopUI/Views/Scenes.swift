@@ -13,6 +13,8 @@ public struct CallosumScenes: Scene {
         Window("Callosum", id: "main") {
             RootView(model: model)
         }
+        .defaultSize(width: 1120, height: 740)
+        .windowToolbarStyle(.unifiedCompact)
         .commands {
             SidebarCommands()
             CommandGroup(after: .newItem) {
@@ -50,10 +52,10 @@ public struct CallosumScenes: Scene {
             CommandMenu("Go") {
                 Button("Previous Conversation") { model.openAdjacentConversation(-1) }
                     .keyboardShortcut(.upArrow, modifiers: [.command, .option])
-                    .disabled(model.conversations.value?.isEmpty != false)
+                    .disabled(model.projectThreads.value?.isEmpty != false)
                 Button("Next Conversation") { model.openAdjacentConversation(1) }
                     .keyboardShortcut(.downArrow, modifiers: [.command, .option])
-                    .disabled(model.conversations.value?.isEmpty != false)
+                    .disabled(model.projectThreads.value?.isEmpty != false)
                 Button("Back to Conversation") { model.returnToConversation() }
                     .keyboardShortcut("[")
                     .disabled(!model.canReturnToConversation)
@@ -75,44 +77,17 @@ struct RootView: View {
     var body: some View {
         NavigationSplitView {
             SidebarView(model: model)
-                .navigationSplitViewColumnWidth(min: 210, ideal: 245, max: 340)
+                .scrollContentBackground(.hidden)
+                .background { SidebarSurface().ignoresSafeArea(.container, edges: .vertical) }
+                .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 320)
         } detail: {
-            DetailColumn(model: model)
+            ContentColumn(model: model)
                 .inspector(isPresented: $model.isInspectorShown) {
                     InspectorView(model: model)
                         .inspectorColumnWidth(min: 240, ideal: 300, max: 460)
                 }
         }
-        .navigationSubtitle(model.selectedCheckout.map { $0.branch ?? $0.name } ?? "")
-        .toolbar {
-            if model.canReturnToConversation, let target = model.returnDetail {
-                ToolbarItem(placement: .navigation) {
-                    Button { model.returnToConversation() } label: {
-                        Label("Back to Conversation", systemImage: "chevron.backward")
-                    }
-                    .help("Back to \(Self.title(of: target, model)) (\u{2318}[)")
-                }
-            }
-            ToolbarItem(placement: .status) {
-                HostStatusLabel(model: model)
-            }
-            ToolbarItemGroup(placement: .primaryAction) {
-                Button { model.assistants.isPresented = true } label: {
-                    Label("Assistants", systemImage: "person.crop.circle")
-                }
-                .help("Assistants of this checkout")
-                .disabled(model.selectedCheckout == nil)
-                Button { model.refresh() } label: {
-                    Label("Refresh", systemImage: "arrow.clockwise")
-                }
-                .help("Refresh (\u{2318}R)")
-                .disabled(model.selectedProject == nil)
-                Button { model.isInspectorShown.toggle() } label: {
-                    Label("Inspector", systemImage: "sidebar.trailing")
-                }
-                .help("Review, activity and inbox (\u{2325}\u{2318}I)")
-            }
-        }
+        .modifier(WindowChrome(model: model))
         .fileImporter(isPresented: $model.isAddingProject, allowedContentTypes: [.folder]) { result in
             if case .success(let url) = result { model.addProject(url) }
         }
@@ -128,45 +103,5 @@ struct RootView: View {
             model.assistants.stopTrigger()
         }
         .frame(minWidth: 760, minHeight: 520)
-    }
-
-    static func title(of detail: Detail, _ model: AppModel) -> String {
-        switch detail {
-        case .conversation(let id): model.title(of: id)
-        case .newConversation: "New Conversation"
-        case .run(let id): id
-        case .file(let path): (path as NSString).lastPathComponent
-        }
-    }
-}
-
-struct DetailColumn: View {
-    let model: AppModel
-
-    var body: some View {
-        switch model.detail {
-        case nil:
-            if model.selectedCheckout == nil {
-                ContentUnavailableView("No Checkout Selected", systemImage: "arrow.triangle.branch",
-                                       description: Text("Choose a project and one of its checkouts in the sidebar."))
-            } else {
-                ContentUnavailableView {
-                    Label("No Conversation Open", systemImage: "bubble.left.and.bubble.right")
-                } description: {
-                    Text("Choose a conversation in the sidebar, or start a new one in this checkout.")
-                } actions: {
-                    Button("New Conversation") { model.newConversation() }
-                        .keyboardShortcut(.defaultAction)
-                }
-            }
-        case .conversation(let id):
-            ConversationDetail(model: model, id: id)
-        case .run(let id):
-            RunDetail(model: model, id: id)
-        case .file(let path):
-            FileDetail(model: model, path: path)
-        case .newConversation:
-            ConversationDetail(model: model, id: nil)
-        }
     }
 }
