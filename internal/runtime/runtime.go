@@ -100,6 +100,9 @@ type Options struct {
 	// DataDir is the absolute private directory of the durable history.
 	// Only ephemeral runs work without it.
 	DataDir string
+	// MemoryDir is the absolute directory for editable Markdown memory.
+	// Empty uses CALLOSUM_MEMORY_DIR from Environment, then DataDir/memory.
+	MemoryDir string
 	// Workspace is the absolute directory runs work in and conversations
 	// belong to. Every run needs it.
 	Workspace string
@@ -107,9 +110,9 @@ type Options struct {
 	// .agents/skills holds the user's skills, or "" for none.
 	UserHome string
 	// Environment looks up a default the client's environment supplies:
-	// SOMA_URL, SOMA_TOKEN, SOMA_UPSTREAM, SOMA_MODEL and CALLOSUM_EFFORT.
-	// A blank value is unset; nil supplies nothing. These are defaults
-	// below a request's own choice and are never saved as settings.
+	// SOMA_URL, SOMA_TOKEN, SOMA_UPSTREAM, SOMA_MODEL, CALLOSUM_EFFORT
+	// and CALLOSUM_MEMORY_DIR. A blank value is unset; nil supplies
+	// nothing. These are defaults below explicit choices.
 	Environment func(key string) string
 	// Computers dispatches the operations of runs that select a paired
 	// computer. Nil means none is available.
@@ -155,7 +158,12 @@ type Runtime struct {
 }
 
 // New returns a Runtime. Paths are validated when an operation needs them.
-func New(o Options) *Runtime { return &Runtime{opt: o} }
+func New(o Options) *Runtime {
+	if o.MemoryDir == "" && o.Environment != nil {
+		o.MemoryDir = o.Environment("CALLOSUM_MEMORY_DIR")
+	}
+	return &Runtime{opt: o}
+}
 
 func (rt *Runtime) hit(name string) {
 	if rt.opt.Seams.Barrier != nil {
@@ -200,8 +208,19 @@ func (rt *Runtime) openHistory(ctx context.Context) (*history.Store, string, err
 	if err != nil {
 		return nil, "", err
 	}
-	store, err := history.Open(ctx, rt.opt.DataDir)
+	store, err := rt.openStore(ctx)
 	return store, workspace, err
+}
+
+// openStore opens the configured history without requiring a workspace.
+func (rt *Runtime) openStore(ctx context.Context) (*history.Store, error) {
+	switch {
+	case rt.opt.DataDir == "":
+		return nil, ErrNoDataDir
+	case !filepath.IsAbs(rt.opt.DataDir):
+		return nil, ErrDataDirRelative
+	}
+	return history.OpenWithMemory(ctx, rt.opt.DataDir, rt.opt.MemoryDir)
 }
 
 // canonicalWorkspace is the absolute workspace path free of symlinks.
