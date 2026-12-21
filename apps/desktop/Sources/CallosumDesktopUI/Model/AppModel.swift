@@ -198,6 +198,7 @@ public final class AppModel {
 
     private func selectCheckout(_ checkout: Checkout?, detail newDetail: Detail?, savedTurns: [Turn]?) -> Task<Void, Never> {
         if checkout?.path != selectedCheckout?.path {
+            wantsComposerFocus = false
             conversations = .idle
             review = .idle
             timeline = .idle
@@ -583,6 +584,7 @@ public final class AppModel {
         case .run, .file: break
         }
         if newDetail != detail {
+            wantsComposerFocus = false
             turns = .idle
             run = .idle
             fileRuns = .idle
@@ -613,8 +615,9 @@ public final class AppModel {
     @discardableResult
     public func newConversation() -> Task<Void, Never> {
         guard selectedCheckout != nil else { return Task {} }
+        let load = selectDetail(.newConversation)
         wantsComposerFocus = true
-        return selectDetail(.newConversation)
+        return load
     }
 
     /// Whether a file or run is shown that was opened from a conversation.
@@ -756,9 +759,17 @@ public final class AppModel {
         }
     }
 
-    /// Asks the shown composer to take keyboard focus.
-    public func focusComposer() {
-        if composerKey != nil { wantsComposerFocus = true }
+    var canFocusComposer: Bool {
+        selectedCheckout != nil && (composerTarget != nil || canReturnToConversation)
+    }
+
+    /// Returns to the composer if needed and asks it to take keyboard focus.
+    @discardableResult
+    public func focusComposer() -> Task<Void, Never> {
+        guard canFocusComposer else { return Task {} }
+        let load = canReturnToConversation ? returnToConversation() : Task {}
+        wantsComposerFocus = true
+        return load
     }
 
     func remember(_ prompt: String, as conversation: String) {

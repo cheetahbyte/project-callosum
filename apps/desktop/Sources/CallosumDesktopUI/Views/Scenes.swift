@@ -60,6 +60,7 @@ public struct CallosumScenes: Scene {
                 Divider()
                 Button("Focus Composer") { model.focusComposer() }
                     .keyboardShortcut("l")
+                    .disabled(!model.canFocusComposer)
             }
         }
         Settings {

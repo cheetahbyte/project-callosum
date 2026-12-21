@@ -161,6 +161,42 @@ import Testing
         #expect(model.draft == "please")
     }
 
+    @Test func focusComposerReturnsFromReviewToTheComposerWithItsDraft() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let model = Self.model(fixture, try Self.callosum(fixture))
+        let checkout = Checkout(path: fixture.checkout.path)
+
+        await model.selectCheckout(checkout, detail: .conversation("conv-a")).value
+        model.draft = "half written"
+        await model.selectDetail(.file("a.txt")).value
+        await model.openRun("run-x").value
+        await model.focusComposer().value
+
+        #expect(model.selectedCheckout == checkout)
+        #expect(model.detail == .conversation("conv-a"))
+        #expect(model.draft == "half written")
+        #expect(model.wantsComposerFocus == true)
+    }
+
+    @Test func aPendingFocusRequestDoesNotFollowNavigationToAnotherComposer() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let model = Self.model(fixture, try Self.callosum(fixture))
+        let checkout = Checkout(path: fixture.checkout.path)
+
+        await model.selectCheckout(checkout).value
+        await model.newConversation().value
+        #expect(model.wantsComposerFocus == true)
+        await model.openConversation("conv-a").value
+        #expect(model.wantsComposerFocus == false)
+
+        model.focusComposer()
+        #expect(model.wantsComposerFocus == true)
+        await model.selectCheckout(Checkout(path: fixture.root.path), detail: .conversation("conv-a")).value
+        #expect(model.wantsComposerFocus == false, "the same conversation ID in a different checkout is another composer")
+    }
+
     @Test func newConversationAndFocusComposerAskTheComposerForFocus() async throws {
         let fixture = try Fixture()
         defer { fixture.remove() }
@@ -168,14 +204,24 @@ import Testing
         model.focusComposer()
         #expect(!model.wantsComposerFocus, "no composer is shown")
 
-        await model.selectCheckout(Checkout(path: fixture.checkout.path)).value
+        let checkout = Checkout(path: fixture.checkout.path)
+        await model.selectCheckout(checkout, detail: .conversation("conv-a")).value
+        model.draft = "unsent follow-up"
         await model.newConversation().value
+        #expect(model.selectedCheckout == checkout)
+        #expect(model.detail == .newConversation)
+        #expect(model.draft.isEmpty)
         #expect(model.wantsComposerFocus)
+        #expect(model.confirmation == nil && model.followUp == nil, "opening a composer does not send anything")
+        model.draft = "unsent first message"
         model.wantsComposerFocus = false
         await model.openConversation("conv-a").value
+        #expect(model.draft == "unsent follow-up")
         #expect(!model.wantsComposerFocus, "opening a conversation leaves focus where it is")
         model.focusComposer()
         #expect(model.wantsComposerFocus)
+        await model.newConversation().value
+        #expect(model.draft == "unsent first message")
     }
 }
 
