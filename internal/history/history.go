@@ -40,7 +40,7 @@ var (
 	ErrInvalid     = errors.New("invalid history request")
 	ErrNotFound    = errors.New("no conversation with that ID in this working directory")
 	ErrAmbiguous   = errors.New("conversation ID prefix matches more than one conversation; use more characters")
-	ErrMismatch    = errors.New("conversation was started with a different endpoint, upstream or model, and keeps them")
+	ErrMismatch    = errors.New("saved work has a different endpoint, upstream or model")
 	ErrConflict    = errors.New("conversation is in use by another callosum process; wait for it to finish and retry")
 	ErrBusy        = errors.New("history storage is busy; retry shortly")
 	ErrUnreadable  = errors.New("history database is unreadable or not a Callosum database; it was left unchanged")
@@ -97,8 +97,8 @@ var migrations = func() []string {
 	return out
 }()
 
-// Binding fixes what a conversation runs against. It is set by the first
-// turn and must match on every continuation.
+// Binding identifies a run's destination. Workspace and endpoint are
+// fixed for the conversation; a continuation can explicitly change its target.
 type Binding struct {
 	Workspace, Endpoint, Upstream, Model string
 }
@@ -144,6 +144,11 @@ type Options struct {
 	// ExpectedRunID, when set, requires an exact conversation ID and the
 	// latest accepted turn to match this run ID, under the turn lock.
 	ExpectedRunID string
+	// ModelChoice records the raw request choices (blank fields are omitted).
+	// On a continuation only named upstream/model fields may change.
+	ModelChoice *ModelTarget
+	// Effort is the run's actual effort. Blank sends none.
+	Effort string
 	// AssistantTriggerID authorizes admission for this recorded trigger.
 	AssistantTriggerID string
 	// AssistantRoute pins an attributed continuation, never a new or side run.
@@ -232,6 +237,8 @@ type Pending struct {
 	// HandoffOf is the full ID of the conversation a handoff started from;
 	// Snapshot then holds its handoff record.
 	HandoffOf string
+	// SwitchedFrom is the source model of a handoff that switched models.
+	SwitchedFrom string
 	// FollowsRunID is the conversation's previous run, or empty.
 	FollowsRunID string
 	// SideOf is the full ID of the run a side run was started during, and
@@ -541,17 +548,25 @@ func (s *Store) Resolve(ctx context.Context, workspace, id string) (string, erro
 	return s.resolve(ctx, workspace, id)
 }
 
-// BoundModel returns the full ID of conversation id (or a unique prefix of
-// at least four characters) in workspace and the model it is bound to.
+// BoundModel returns the full ID and latest model of a conversation or
+// unique prefix in the given workspace.
 func (s *Store) BoundModel(ctx context.Context, workspace, id string) (conversation, model string, err error) {
-	if conversation, err = s.resolve(ctx, workspace, id); err != nil {
-		return "", "", err
-	}
-	c, err := s.q.GetConversation(ctx, conversation)
+	conversation, b, _, err := s.BoundTarget(ctx, workspace, id)
+	return conversation, b.Model, err
+}
+
+// BoundTarget returns the full conversation ID and its latest target,
+// including the workspace and endpoint that remain fixed across turns.
+func (s *Store) BoundTarget(ctx context.Context, workspace, id string) (string, Binding, string, error) {
+	id, err := s.resolve(ctx, workspace, id)
 	if err != nil {
-		return "", "", storageError("read conversation", err)
+		return "", Binding{}, "", err
 	}
-	return conversation, c.Model, nil
+	c, err := s.q.LatestConversationTarget(ctx, id)
+	if err != nil {
+		return "", Binding{}, "", storageError("read conversation", err)
+	}
+	return id, Binding{Workspace: c.Workspace, Endpoint: c.Endpoint, Upstream: c.Upstream, Model: c.Model}, c.Effort, nil
 }
 
 // Begin accepts a turn. A blank id starts a new conversation; otherwise id
@@ -758,7 +773,7 @@ func (s *Store) sideTarget(b Binding, t sqldb.SideTargetRow) (string, error) {
 // is the conversation of o.SideOf.
 func duplicate(ctx context.Context, q *sqldb.Queries, b Binding, id, prompt string, o Options, sideConv string) (refused, err error) {
 	if o.AssistantRoute != nil {
-		return assistantFollowUpDuplicate(ctx, q, b.Workspace, o.AssistantRoute.ResponsibilityID, o.ClientRequest, prompt)
+		return assistantFollowUpDuplicate(ctx, q, b, o.AssistantRoute.ResponsibilityID, prompt, o)
 	}
 	if o.AssistantTriggerID != "" {
 		err = assistantAdmission(ctx, q, b.Workspace, id, o)
@@ -783,9 +798,41 @@ func duplicate(ctx context.Context, q *sqldb.Queries, b Binding, id, prompt stri
 	storedKind, storedRef := storedTarget(r)
 	if r.Workspace != b.Workspace || kind != storedKind || ref != storedRef || r.Prompt != prompt ||
 		(o.ExpectedRunID != "" && r.FollowsRunID.String != o.ExpectedRunID) {
-		return fmt.Errorf("history: %w: %w", ErrRequestReused, ErrInvalid), nil
+		return reused(), nil
+	}
+	if refused, err := checkRequestModelChoice(ctx, q, r.ID, b.Endpoint, o); err != nil || refused != nil {
+		return refused, err
 	}
 	return &DuplicateError{RunID: r.ID, ConversationID: r.ConversationID, Outcome: turnOutcome(r.Outcome, r.Disposition)}, nil
+}
+
+func checkRequestModelChoice(ctx context.Context, q *sqldb.Queries, run, endpoint string, o Options) (refused, err error) {
+	if o.ModelChoice == nil {
+		return nil, nil
+	}
+	original, err := q.RunRequestModelChoice(ctx, run)
+	if err != nil {
+		return nil, err
+	}
+	if !matchesRequestModelChoice(original, endpoint, o) {
+		return reused(), nil
+	}
+	return nil, nil
+}
+
+// A legacy receipt can only check explicit fields against its actual target.
+// A current receipt checks the choices themselves, including omissions.
+func matchesRequestModelChoice(r sqldb.RunRequestModelChoiceRow, endpoint string, o Options) bool {
+	if endpoint != "" && endpoint != r.Endpoint {
+		return false
+	}
+	choice := o.ModelChoice
+	if r.RequestedModel.Valid {
+		return choice.Upstream == r.RequestedUpstream.String && choice.Model == r.RequestedModel.String &&
+			choice.Effort == r.RequestedEffort.String && o.ExpectedRunID == r.ExpectedRunID.String
+	}
+	return (choice.Upstream == "" || choice.Upstream == r.Upstream) && (choice.Model == "" || choice.Model == r.Model) &&
+		(choice.Effort == "" || choice.Effort == "default" && r.Effort == "" || choice.Effort == r.Effort)
 }
 
 // Request targets, for deduplication: a new conversation; a message to a
@@ -852,7 +899,7 @@ func (s *Store) accept(ctx context.Context, p *Pending, b Binding, isNew bool, p
 				CreatedAt: now, UpdatedAt: now, Activity: activity, HandoffOf: nullString(p.HandoffOf),
 			})
 		} else {
-			err = s.prepareContinuation(ctx, q, p, b, now, activity, o.ExpectedRunID)
+			err = s.prepareContinuation(ctx, q, p, b, now, activity, o)
 		}
 		if err == nil && p.HandoffOf != "" {
 			err = s.prepareHandoff(ctx, q, p, b, o.HandoffModel, now)
@@ -870,12 +917,22 @@ func (s *Store) accept(ctx context.Context, p *Pending, b Binding, isNew bool, p
 		if err := s.insertRun(ctx, q, p, b.Workspace, prompt, agent, o, now); err != nil {
 			return err
 		}
-		if workID == "" {
-			return nil
+		return recordTurnMetadata(ctx, q, p, b, isNew, workID, o)
+	})
+}
+
+func recordTurnMetadata(ctx context.Context, q *sqldb.Queries, p *Pending, b Binding, isNew bool, workID string, o Options) error {
+	if !isNew || o.ModelChoice != nil || o.Effort != "" {
+		target := ModelTarget{Upstream: b.Upstream, Model: b.Model, Effort: o.Effort}
+		if err := recordModelTarget(ctx, q, p.RunID, target, o.ModelChoice, o.ExpectedRunID); err != nil {
+			return err
 		}
-		return q.LinkAssistantWork(ctx, sqldb.LinkAssistantWorkParams{
-			RunID: nullString(p.RunID), ConversationID: nullString(p.ID), ID: workID,
-		})
+	}
+	if workID == "" {
+		return nil
+	}
+	return q.LinkAssistantWork(ctx, sqldb.LinkAssistantWorkParams{
+		RunID: nullString(p.RunID), ConversationID: nullString(p.ID), ID: workID,
 	})
 }
 
@@ -932,14 +989,7 @@ func (s *Store) insertRun(ctx context.Context, q *sqldb.Queries, p *Pending, wor
 
 // prepareContinuation checks the binding, recovers the conversation's dead
 // runs (its lock is held, so none of them lives) and reconstructs Prior.
-func (s *Store) prepareContinuation(ctx context.Context, q *sqldb.Queries, p *Pending, b Binding, now, activity int64, expectedRunID string) error {
-	c, err := q.GetConversation(ctx, p.ID)
-	if err != nil {
-		return err
-	}
-	if c.Workspace != b.Workspace || c.Endpoint != b.Endpoint || c.Upstream != b.Upstream || c.Model != b.Model {
-		return refuse(fmt.Errorf("history: %w", ErrMismatch))
-	}
+func (s *Store) prepareContinuation(ctx context.Context, q *sqldb.Queries, p *Pending, b Binding, now, activity int64, o Options) error {
 	latest, err := q.LatestRun(ctx, p.ID)
 	if err != nil {
 		return err
@@ -947,8 +997,15 @@ func (s *Store) prepareContinuation(ctx context.Context, q *sqldb.Queries, p *Pe
 	if len(latest) == 1 {
 		p.FollowsRunID = latest[0]
 	}
-	if expectedRunID != "" && p.FollowsRunID != expectedRunID {
+	if o.ExpectedRunID != "" && p.FollowsRunID != o.ExpectedRunID {
 		return refuse(ErrStaleRevision)
+	}
+	c, err := q.LatestConversationTarget(ctx, p.ID)
+	if err != nil {
+		return err
+	}
+	if c.Workspace != b.Workspace || c.Endpoint != b.Endpoint || !continuationMatches(c, b, o) {
+		return refuse(fmt.Errorf("history: %w", ErrMismatch))
 	}
 	if p.Recovered, err = s.recoverDead(ctx, q, p.ID, now); err != nil {
 		return err
@@ -960,6 +1017,18 @@ func (s *Store) prepareContinuation(ctx context.Context, q *sqldb.Queries, p *Pe
 		return err
 	}
 	return q.TouchConversation(ctx, sqldb.TouchConversationParams{UpdatedAt: now, Activity: activity, ID: p.ID})
+}
+
+// Check inherited fields under the conversation lock. A concurrent turn
+// may have changed them since the caller resolved its target.
+func continuationMatches(c sqldb.LatestConversationTargetRow, b Binding, o Options) bool {
+	if o.ModelChoice == nil {
+		return c.Upstream == b.Upstream && c.Model == b.Model
+	}
+	choice := o.ModelChoice
+	return (choice.Upstream == b.Upstream || choice.Upstream == "" && c.Upstream == b.Upstream) &&
+		(choice.Model == b.Model || choice.Model == "" && c.Model == b.Model) &&
+		(choice.Effort != "" || c.Effort == o.Effort)
 }
 
 // recoverDead records the recovery decision of every unfinished,

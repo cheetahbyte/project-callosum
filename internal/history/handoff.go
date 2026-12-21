@@ -165,12 +165,15 @@ func handoffCall(c Call) string {
 // switchModel), recovers dead runs, refuses unsettled delegated runs and
 // builds the record as p.Snapshot.
 func (s *Store) prepareHandoff(ctx context.Context, q *sqldb.Queries, p *Pending, b Binding, switchModel bool, now int64) error {
-	c, err := q.GetConversation(ctx, p.HandoffOf)
+	c, err := q.LatestConversationTarget(ctx, p.HandoffOf)
 	if err != nil {
 		return err
 	}
 	if c.Workspace != b.Workspace || c.Endpoint != b.Endpoint || c.Upstream != b.Upstream || c.Model != b.Model && !switchModel {
 		return refuse(fmt.Errorf("history: %w", ErrMismatch))
+	}
+	if c.Model != b.Model {
+		p.SwitchedFrom = c.Model
 	}
 	if p.Recovered, err = s.recoverDead(ctx, q, p.HandoffOf, now); err != nil {
 		return err

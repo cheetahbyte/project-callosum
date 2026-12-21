@@ -1436,27 +1436,6 @@ func (q *Queries) GetAssistantWork(ctx context.Context, id string) ([]AssistantW
 	return items, nil
 }
 
-const getConversation = `-- name: GetConversation :one
-SELECT id, workspace, endpoint, upstream, model, created_at, updated_at, activity, handoff_of FROM conversations WHERE id = ?
-`
-
-func (q *Queries) GetConversation(ctx context.Context, id string) (Conversation, error) {
-	row := q.db.QueryRowContext(ctx, getConversation, id)
-	var i Conversation
-	err := row.Scan(
-		&i.ID,
-		&i.Workspace,
-		&i.Endpoint,
-		&i.Upstream,
-		&i.Model,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.Activity,
-		&i.HandoffOf,
-	)
-	return i, err
-}
-
 const getDelegation = `-- name: GetDelegation :many
 SELECT child_run_id, parent_run_id, root_run_id, depth, allow_delegation, request_id, call_id, operation_id, parent_grant_id, brief_sha256, objective_rev, accepted_at FROM delegations WHERE child_run_id = ?
 `
@@ -2672,14 +2651,19 @@ func (q *Queries) InsertRun(ctx context.Context, arg InsertRunParams) error {
 }
 
 const insertRunModelTarget = `-- name: InsertRunModelTarget :exec
-INSERT INTO run_model_targets (run_id, upstream, model, effort) VALUES (?, ?, ?, ?)
+INSERT INTO run_model_targets (run_id, upstream, model, effort, requested_upstream, requested_model, requested_effort, expected_run_id)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertRunModelTargetParams struct {
-	RunID    string
-	Upstream string
-	Model    string
-	Effort   string
+	RunID             string
+	Upstream          string
+	Model             string
+	Effort            string
+	RequestedUpstream sql.NullString
+	RequestedModel    sql.NullString
+	RequestedEffort   sql.NullString
+	ExpectedRunID     sql.NullString
 }
 
 func (q *Queries) InsertRunModelTarget(ctx context.Context, arg InsertRunModelTargetParams) error {
@@ -2688,6 +2672,10 @@ func (q *Queries) InsertRunModelTarget(ctx context.Context, arg InsertRunModelTa
 		arg.Upstream,
 		arg.Model,
 		arg.Effort,
+		arg.RequestedUpstream,
+		arg.RequestedModel,
+		arg.RequestedEffort,
+		arg.ExpectedRunID,
 	)
 	return err
 }
@@ -2762,6 +2750,36 @@ func (q *Queries) InsertWorkRun(ctx context.Context, arg InsertWorkRunParams) er
 		arg.SideKind,
 	)
 	return err
+}
+
+const latestConversationTarget = `-- name: LatestConversationTarget :one
+SELECT c.workspace, c.endpoint, CAST(coalesce(t.upstream, c.upstream) AS TEXT) AS upstream,
+       CAST(coalesce(t.model, c.model) AS TEXT) AS model, CAST(coalesce(t.effort, '') AS TEXT) AS effort
+FROM conversations c
+LEFT JOIN runs r ON r.conversation_id = c.id
+LEFT JOIN run_model_targets t ON t.run_id = r.id
+WHERE c.id = ? ORDER BY r.seq DESC LIMIT 1
+`
+
+type LatestConversationTargetRow struct {
+	Workspace string
+	Endpoint  string
+	Upstream  string
+	Model     string
+	Effort    string
+}
+
+func (q *Queries) LatestConversationTarget(ctx context.Context, id string) (LatestConversationTargetRow, error) {
+	row := q.db.QueryRowContext(ctx, latestConversationTarget, id)
+	var i LatestConversationTargetRow
+	err := row.Scan(
+		&i.Workspace,
+		&i.Endpoint,
+		&i.Upstream,
+		&i.Model,
+		&i.Effort,
+	)
+	return i, err
 }
 
 const latestRun = `-- name: LatestRun :many
@@ -4056,6 +4074,42 @@ func (q *Queries) RunOutcome(ctx context.Context, id string) ([]RunOutcomeRow, e
 	return items, nil
 }
 
+const runRequestModelChoice = `-- name: RunRequestModelChoice :one
+SELECT c.endpoint, CAST(coalesce(t.upstream, c.upstream) AS TEXT) AS upstream,
+       CAST(coalesce(t.model, c.model) AS TEXT) AS model, CAST(coalesce(t.effort, '') AS TEXT) AS effort,
+       t.requested_upstream, t.requested_model, t.requested_effort, t.expected_run_id
+FROM runs r JOIN conversations c ON c.id = r.conversation_id
+LEFT JOIN run_model_targets t ON t.run_id = r.id
+WHERE r.id = ?
+`
+
+type RunRequestModelChoiceRow struct {
+	Endpoint          string
+	Upstream          string
+	Model             string
+	Effort            string
+	RequestedUpstream sql.NullString
+	RequestedModel    sql.NullString
+	RequestedEffort   sql.NullString
+	ExpectedRunID     sql.NullString
+}
+
+func (q *Queries) RunRequestModelChoice(ctx context.Context, id string) (RunRequestModelChoiceRow, error) {
+	row := q.db.QueryRowContext(ctx, runRequestModelChoice, id)
+	var i RunRequestModelChoiceRow
+	err := row.Scan(
+		&i.Endpoint,
+		&i.Upstream,
+		&i.Model,
+		&i.Effort,
+		&i.RequestedUpstream,
+		&i.RequestedModel,
+		&i.RequestedEffort,
+		&i.ExpectedRunID,
+	)
+	return i, err
+}
+
 const runSteering = `-- name: RunSteering :many
 SELECT id, seq, delivered_request_id FROM steering WHERE run_id = ? ORDER BY seq
 `
@@ -4250,11 +4304,13 @@ func (q *Queries) SettleRepeat(ctx context.Context, arg SettleRepeatParams) erro
 }
 
 const sideTarget = `-- name: SideTarget :one
-SELECT r.conversation_id, r.outcome, c.workspace, c.endpoint, c.upstream, c.model, w.agent_id, w.closing_at,
+SELECT r.conversation_id, r.outcome, c.workspace, c.endpoint, CAST(coalesce(t.upstream, c.upstream) AS TEXT) AS upstream,
+       CAST(coalesce(t.model, c.model) AS TEXT) AS model, w.agent_id, w.closing_at,
        EXISTS (SELECT 1 FROM recoveries rec WHERE rec.run_id = r.id) AS decided
 FROM runs r
 JOIN conversations c ON c.id = r.conversation_id
 JOIN work_runs w ON w.run_id = r.id
+LEFT JOIN run_model_targets t ON t.run_id = r.id
 WHERE r.id = ?
 `
 

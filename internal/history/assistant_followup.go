@@ -75,24 +75,25 @@ func assistantFollowUpTarget(ctx context.Context, q *sqldb.Queries, workspace, i
 
 // AssistantFollowUpReplay checks for an earlier submission before routing to
 // the current conversation. A retry never moves to a newer conversation.
-func (s *Store) AssistantFollowUpReplay(ctx context.Context, workspace, id, requestID, prompt string) error {
-	refusal, err := assistantFollowUpDuplicate(ctx, s.q, workspace, id, requestid.Key(ctx, requestID), prompt)
+func (s *Store) AssistantFollowUpReplay(ctx context.Context, b Binding, id, prompt string, o Options) error {
+	o.ClientRequest = requestid.Key(ctx, o.ClientRequest)
+	refusal, err := assistantFollowUpDuplicate(ctx, s.q, b, id, prompt, o)
 	if err != nil {
 		return storageError("check responsibility follow-up request", err)
 	}
 	return refusal
 }
 
-func assistantFollowUpDuplicate(ctx context.Context, q *sqldb.Queries, workspace, id, requestID, prompt string) (refused, err error) {
-	work, err := q.AssistantWorkByRequest(ctx, requestID)
+func assistantFollowUpDuplicate(ctx context.Context, q *sqldb.Queries, b Binding, id, prompt string, o Options) (refused, err error) {
+	work, err := q.AssistantWorkByRequest(ctx, o.ClientRequest)
 	if err != nil {
 		return nil, err
 	}
-	runs, err := q.ClientRequest(ctx, nullString(requestID))
+	runs, err := q.ClientRequest(ctx, nullString(o.ClientRequest))
 	if err != nil {
 		return nil, err
 	}
-	steering, err := q.SteeringRequest(ctx, requestID)
+	steering, err := q.SteeringRequest(ctx, o.ClientRequest)
 	if err != nil {
 		return nil, err
 	}
@@ -101,7 +102,10 @@ func assistantFollowUpDuplicate(ctx context.Context, q *sqldb.Queries, workspace
 	}
 	if len(work) == 1 && len(runs) == 1 {
 		w, r := work[0], runs[0]
-		if w.ResponsibilityID == id && w.RunID.String == r.ID && r.Seq > 1 && r.Workspace == workspace && r.Prompt == prompt {
+		if w.ResponsibilityID == id && w.RunID.String == r.ID && r.Seq > 1 && r.Workspace == b.Workspace && r.Prompt == prompt {
+			if refused, err := checkRequestModelChoice(ctx, q, r.ID, b.Endpoint, o); err != nil || refused != nil {
+				return refused, err
+			}
 			return &DuplicateError{RunID: r.ID, ConversationID: r.ConversationID, Outcome: turnOutcome(r.Outcome, r.Disposition)}, nil
 		}
 	}

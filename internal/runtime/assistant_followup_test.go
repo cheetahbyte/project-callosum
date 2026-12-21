@@ -69,6 +69,26 @@ func TestAssistantFollowUpReplayDoesNotMoveToNewerConversation(t *testing.T) {
 	}
 }
 
+func TestAssistantFollowUpRefusesRetryWithDifferentTarget(t *testing.T) {
+	rt, _, _ := host(t, runtime.Seams{})
+	a := createAssistant(t, rt, "ada")
+	r := assign(t, rt, a.ID, "triage the build")
+	gateway := done(t)
+	trigger(t, rt, gateway, r.ID, "first")
+	opt := runtime.ResponsibilityFollowUpOptions{Model: gateway.model(), RequestID: "operator-target"}
+	opt.Model.Model = "chosen-model"
+	if _, res, err := rt.FollowUpResponsibility(deadline(t), r.ID, "Question", opt); err != nil || res.Model != "chosen-model" {
+		t.Fatalf("chosen target: %+v, %v", res, err)
+	}
+	opt.Model.Model = ""
+	if _, _, err := rt.FollowUpResponsibility(deadline(t), r.ID, "Question", opt); !errors.Is(err, runtime.ErrRequestReused) {
+		t.Errorf("different choice retry = %v, want ErrRequestReused", err)
+	}
+	if sent := len(gateway.requests()); sent != 2 {
+		t.Errorf("requests after retry = %d, want 2", sent)
+	}
+}
+
 func TestAssistantFollowUpRefusesMissingAndForeignTargetsWithoutFallback(t *testing.T) {
 	rt, _, data := host(t, runtime.Seams{})
 	a := createAssistant(t, rt, "ada")

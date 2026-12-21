@@ -16,7 +16,8 @@
 // chooses and a context, and renders the typed events and results it gets
 // back. The runtime resolves the model configuration of every run from the
 // request, those defaults and the settings files (Settings), keeps a saved
-// conversation on its model and activates the skills a request names
+// conversation on its latest model target unless the request changes it,
+// and activates the skills a request names
 // (Skills). Nothing here reads the process environment or current
 // directory, writes to a terminal, starts Callosum as a process or decides
 // an exit status.
@@ -272,11 +273,10 @@ type Request struct {
 	// Prompt is the user's message.
 	Prompt string
 	// Model is what the request itself chooses of the gateway, model and
-	// reasoning effort; the runtime resolves every blank field from the
-	// environment defaults and the settings files (see Settings). Effort
-	// may be EffortDefault to send none. A model named here is held
-	// against a saved conversation's model; one resolved from a default
-	// yields to it. A zero Budget field uses DefaultMaxRequests or
+	// reasoning effort. A continuation keeps its endpoint and takes blank
+	// upstream, model and effort fields from its latest saved run. Other
+	// blanks use the defaults (see Settings). Effort may be EffortDefault
+	// to send none. A zero Budget field uses DefaultMaxRequests or
 	// DefaultMaxCalls.
 	Model inference.Config
 	// MCPServerFile optionally names an absolute user-owned stdio server

@@ -3,21 +3,16 @@
 //
 // Precedence, highest first: the request (a flag, a session command or an
 // embedding caller's choice), environment, project file, user file,
-// built-in default. Environment values are defaults like the files: only a
-// model the request names is held against a saved conversation.
+// built-in default. For continuations, the last saved target takes
+// precedence over the environment and files, below explicit choices.
 //
 //	eff, err := config.Load(config.Input{
 //		Workspace: cwd, Home: home, Getenv: os.Getenv, Model: flagModel, Effort: flagEffort,
 //	})
 //
-// A run on a saved conversation then applies KeepModel, checks Require and
-// takes its Soma target from Inference; inference.CheckEffort verifies a
-// configured effort with Soma. None of this needs a command line:
-//
-//	kept, err := eff.KeepModel(savedModel, handoff)
-//	err = kept.Require()
-//	cfg := kept.Inference(token)
-//	err = inference.CheckEffort(ctx, cfg)
+// A continuation applies ResumeTarget to the resolved settings, then checks
+// Require and takes its Soma target from Inference. A side question or
+// handoff applies KeepModel instead.
 //
 // The user file is Home/config.toml and may set endpoint, upstream, model
 // and effort. The project file is Workspace/.callosum/config.toml (parent
@@ -49,7 +44,7 @@ import (
 type Source string
 
 // Sources, highest precedence first. SourceConversation is never returned by
-// Load: a caller uses it for a model taken from a saved conversation.
+// Load: it marks a setting taken from a saved conversation.
 const (
 	SourceRequest      Source = "request"
 	SourceEnv          Source = "env"
@@ -269,7 +264,25 @@ func printable(key string) string {
 	return strings.ToValidUTF8(key, "?")
 }
 
-// Kept is the configuration of a run on a saved conversation.
+// ResumeTarget overlays the last saved target beneath the request's own
+// choices. It never changes the endpoint or token.
+func (e Effective) ResumeTarget(upstream, model, effort string) Effective {
+	if e.Upstream.Source != SourceRequest {
+		e.Upstream = Setting{Value: upstream, Source: SourceConversation}
+	}
+	if e.Model.Source != SourceRequest {
+		e.Model = Setting{Value: model, Source: SourceConversation}
+	}
+	if e.Effort.Source != SourceRequest {
+		if effort == "" {
+			effort = EffortDefault
+		}
+		e.Effort = Setting{Value: effort, Source: SourceConversation}
+	}
+	return e
+}
+
+// Kept is the configuration of a run on saved work.
 type Kept struct {
 	Effective
 	// SwitchModel says that a handoff may start its new conversation on
@@ -286,13 +299,13 @@ type ModelMismatchError struct {
 }
 
 func (e *ModelMismatchError) Error() string {
-	return fmt.Sprintf("the conversation keeps its endpoint, upstream and model: it is bound to model %q and the requested model is %q", e.Saved, e.Chosen)
+	return fmt.Sprintf("this interaction is bound to model %q and the requested model is %q", e.Saved, e.Chosen)
 }
 
 // KeepModel applies the rule that a saved conversation keeps its model, so
 // that its saved text is never sent to another model implicitly. saved is
-// the model of the conversation a run continues, asks during or, with
-// handoff, hands off.
+// the model of the run a side question asks during or the conversation a
+// handoff starts from. Ordinary continuations use ResumeTarget instead.
 //
 // A model that the environment, a configuration file or nothing chose
 // yields to saved (SourceConversation): those are defaults, which pick

@@ -304,10 +304,14 @@ type Run struct {
 }
 
 type RunModelTarget struct {
-	RunID    string
-	Upstream string
-	Model    string
-	Effort   string
+	RunID             string
+	Upstream          string
+	Model             string
+	Effort            string
+	RequestedUpstream sql.NullString
+	RequestedModel    sql.NullString
+	RequestedEffort   sql.NullString
+	ExpectedRunID     sql.NullString
 }
 
 type Steering struct {
