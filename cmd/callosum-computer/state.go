@@ -4,11 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net"
 	"os"
 	"path/filepath"
 	"syscall"
+
+	"github.com/cheetahbyte/project-callosum/internal/computer/control"
 )
 
 // privateState checks privacy before reading or creating any credentials.
@@ -72,8 +75,10 @@ func lockState(dir string) (*os.File, error) {
 	return lock, nil
 }
 
+func closeIgnoring(c io.Closer) { _ = c.Close() }
+
 func listenControl(ctx context.Context, dir string) (net.Listener, error) {
-	sock := filepath.Join(dir, socketName)
+	sock := filepath.Join(dir, control.SocketName)
 	if len(sock) > 103 {
 		return nil, errors.New("control socket path is too long; use a shorter --state path")
 	}
