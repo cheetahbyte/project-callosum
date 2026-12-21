@@ -128,6 +128,7 @@ struct EndToEndTests {
 
         // A follow-up is launched only after confirmation, in the worktree.
         await model.openConversation(p.conversation).value
+        model.composerModelChoice = .init(upstream: "alternate", model: "second-model")
         model.draft = p.followUp
         model.requestFollowUp()
         let confirmation = try #require(model.confirmation)

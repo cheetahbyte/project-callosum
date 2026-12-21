@@ -91,6 +91,7 @@ struct HostedEndToEndTests {
         #expect(await eventually { second.turns.value?.map(\.prompt) == [p.start] })
 
         // The conversation continues in the host.
+        second.composerModelChoice = .init(upstream: "alternate", model: "second-model")
         second.draft = p.continue
         #expect(second.runMode == .hosted)
         second.requestFollowUp()
@@ -99,10 +100,11 @@ struct HostedEndToEndTests {
         let continued = try #require(second.composerHostedRun)
         #expect(continued.conversationID == conversation)
         #expect(continued.answer == p.continueAnswer)
-        #expect(continued.result?.outcome == "completed")
+        try #require(continued.result?.outcome == "completed")
         #expect(second.turns.value?.map(\.prompt) == [p.start, p.continue])
 
         // A third run waits in the provider until the user stops it.
+        second.composerModelChoice = .init() // Inherit the switched target.
         second.draft = p.cancel
         second.requestFollowUp()
         let stopping = try #require(second.confirmFollowUp())

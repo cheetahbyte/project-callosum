@@ -24,7 +24,7 @@ Highest first: the request (a flag, a session command or an embedding caller's `
 | Setting | Request | Environment | Project file | User file | Built-in |
 | --- | --- | --- | --- | --- | --- |
 | endpoint | – | `SOMA_URL` | never | `endpoint` | none (required) |
-| upstream | – | `SOMA_UPSTREAM` | never | `upstream` | none (required) |
+| upstream | `--upstream` | `SOMA_UPSTREAM` | never | `upstream` | none (required) |
 | model | `--model` | `SOMA_MODEL` | `model` | `model` | none (required) |
 | effort | `--effort` | `CALLOSUM_EFFORT` | `effort` | `effort` | `default` |
 | token | never | `SOMA_TOKEN` | never | never | none (required) |
@@ -71,27 +71,21 @@ Here `model_source` may also be `conversation` (below).
 - Before a run with an effort is accepted, Callosum asks Soma for the upstream's model catalog (one `GET /v1/info`, token as bearer header, no redirects, bounded to 10 s and 4 MiB; nothing is cached or written). The run is refused, with exit 1 and `nothing was sent`, when the model does not list that effort (the message lists what it supports), when the model does not reason and the effort is not `off`, when Soma would send no effort for that level, when the catalog does not list the model, or when the catalog cannot be read. The refusal names `--effort default`. Nothing is accepted, saved or sent to a model.
 - With `default` no catalog request is made, so a run without an effort contacts Soma exactly as before.
 
-### A saved conversation keeps its model
+### Model choices between turns
 
-A conversation stays bound to its workspace, endpoint, upstream and model ([0009](0009-context-resume.md)), so its saved text is never sent elsewhere implicitly. For `resume ID "msg"` (including a follow-up), `ask` and `handoff`:
-
-- A model that the environment or a configuration file chose, or that nothing chose, yields to the conversation's own model (`model_source=conversation`). Defaults pick the model of new conversations; changing them never strands or redirects an old one.
-- For resume and ask, a model the request names (`--model`) must equal the conversation's. Otherwise the run is refused with exit 1 and `nothing was sent`, naming both models and, for `resume`, the handoff below.
-- **Explicit switch:** `callosum --model M handoff ID "prompt"` starts the new conversation on model `M`. Only a model the request names does this; `SOMA_MODEL` and files do not. stderr shows `model_switch from="OLD"` after `handoff_of=`. The new conversation is bound to `M`; the source stays bound to its model and unchanged. The request holds the handoff record of [0025](0025-context-headroom-and-handoff.md): prompts, steering, the safe tool record and the latest answer, never tool arguments, results or file contents.
-- Endpoint and upstream cannot change, for `resume` or `handoff`. To use another one, start a new conversation.
-- Effort is not part of the binding: any run may use another effort.
+[0044](0044-turn-models.md) supersedes the original model lock. A continuation uses the same workspace and endpoint. Unless explicitly selected, upstream, model and reasoning effort come from the latest main turn, even when a file or environment default has changed. Explicit targets receive the conversation context. The accepted run keeps its target and earlier runs retain theirs. A handoff is a separate command, not the mechanism for switching models. Effort can be chosen independently.
 
 ### Interactive session
 
-The session takes `--model` and `--effort` and changes them with commands. It decides nothing: it passes its choice with each turn and shows what the runtime reports.
+The session passes its explicit upstream, model and effort choices to the runtime.
 
 - `/model` and `/effort` show the lines of `callosum config` for the session's choice, and say when the current conversation keeps its own model.
-- `/model NAME` on a new conversation makes the next prompt start on `NAME`. With a current conversation, the next prompt starts a new conversation on `NAME` from a handoff record of the current one, which keeps its model; `/resume ID` returns to it. `/handoff PROMPT` can send that next prompt explicitly; without a pending `/model NAME`, it keeps the source model. `/new` or `/cd` before the prompt drops the pending handoff.
+- `/model [UPSTREAM/]NAME` selects the next turn without leaving the conversation. Only `/handoff PROMPT` requests a handoff.
 - `/effort LEVEL` sets the effort of later turns. A choice the runtime refuses (an unknown effort, a refused file) changes nothing and gives the line back. Both commands wait until nothing is in flight.
 
 ### Runtime
 
-`internal/runtime` owns the contract. `Options.Environment` supplies the client's environment defaults; `Request.Model` carries what the request itself chooses, and every blank field is resolved. `Runtime.Settings` is the redacted view. `Run` emits `EventSettings`, refuses with `RefusedEffort` or `RefusedModel` before anything is recorded or sent, and reports `Accepted.SwitchedFrom` for a handoff that switched. It builds on `internal/config` (`Load`, `Effective.KeepModel`, `Require`), `inference.CheckEffort` and `history.Store.BoundModel` with `Options.HandoffModel`. `cmd/callosum` parses flags, passes the process environment as defaults and formats lines; `internal/terminal` collects the session's choice.
+`internal/runtime` owns resolution, validation and admission. `Options.Environment` supplies defaults, `Request.Model` carries explicit choices and `Runtime.Settings` returns the redacted view.
 
 ## Progress and failure
 
@@ -107,27 +101,27 @@ A scripted loopback Soma provider with a catalog, temporary homes and workspaces
 - [x] **No silent effort.** An unlisted level, a non-reasoning model, a level Soma maps to nothing, a model missing from the catalog and an unreadable, rejected or redirecting catalog are refused with zero inference requests and nothing saved, from the command line and from a file. The credential goes only to the endpoint as a bearer header and no server text is shown.
 - [x] **Project limits.** A project file setting an endpoint, upstream, token or unknown key is refused for durable and ephemeral runs and for `config`, with no request and no value shown.
 - [x] **Inspection.** `config` prints the exact lines above with sources; with nothing configured every value is `unset` or `default`; a token and an endpoint with embedded credentials never appear; an invalid file exits 2; nothing is contacted and nothing is written to the home directory.
-- [x] **Saved conversations.** After the project default or `SOMA_MODEL` changes, `resume` and `handoff` still use the conversation's model. `--model` naming another model is refused with zero requests. `--model M handoff` sends the handoff record to `M`, reports the switch, binds the new conversation to `M` and leaves the source continuing on its own model.
+- [x] **Saved conversations.** Switch upstream and model explicitly, resume after restart, preserve prior run targets and refuse changing endpoint.
 - [x] **Runtime.** The same precedence, file refusals, saved-model rule, required settings, effort refusal and redaction pass on `internal/runtime` without a command, a terminal or a child process.
-- [x] **Session.** `/model`, `/model NAME` and `/effort LEVEL` reach the provider through the session's transport, including the handoff of a current conversation.
+- [x] **Session.** `/model` and `/effort` reach the next turn without a handoff.
 
 ## Non-goals
 
 - Model lists or a catalog browser, login, and per-agent or per-role models.
 - Workspace switching (`/cd`) and a `--workspace` flag; skills.
 - Timeouts, context limits or retention in files. Writing a settings file from a client.
-- Storing the effort in history, switching the model inside a conversation, and changing endpoint or upstream of saved history.
+- Changing the endpoint of saved history.
 - Caching the catalog. Each run with an effort makes one catalog request.
 
 ## Decisions
 
-Resolved by the user's direction: real `--model` and `--effort`, TOML defaults with the engineering guide's precedence, redacted inspection with sources, no project-controlled credentials, endpoint or privilege, the same target on resume, switching only explicitly through a new conversation, no silently ignored effort, and policy in a reusable runtime rather than the command. Choices the direction left open:
+The original configuration choices below are subject to [0044](0044-turn-models.md).
 
 1. **Project keys are an allow-list of two.** Upstream is excluded with endpoint because it selects the provider that receives the data. An unknown key refuses the file rather than being skipped, so a typo or an attempted elevation is visible.
 2. **Project file location** is `.callosum/config.toml` in the working directory only, matching how history and guidance identify a workspace.
 3. **Fail closed on effort.** Soma accepts any level and adapts it, so the only way not to ignore an effort silently is to check the catalog first. An unlisted model is refused rather than assumed to support every level; `--effort default` is the way out.
-4. **Defaults yield to a saved conversation; a request does not.** A file or environment default is a standing preference for new work, so applying it to an old conversation would either strand it or redirect it. A model named for this request that differs is a conflict the user must resolve. The first version also held `SOMA_MODEL` against the conversation; the user's direction made the environment a default.
-5. **Only a requested model on a handoff switches.** An environment variable may be left over from another task; the flag or `/model NAME` is the user's act on the request that sends the record. This narrows decision 4 of [0025](0025-context-headroom-and-handoff.md), which refused every model change.
+4. **Defaults yield to saved targets.** Only explicit choices change the next turn of an existing conversation.
+5. **Superseded by [0044](0044-turn-models.md).** A handoff is no longer required to change models.
 6. **No catalog cache**, so that ephemeral runs and `config` write nothing.
 7. **TOML parser:** `github.com/BurntSushi/toml` v1.6.0, an established library, rather than a hand-written parser.
 

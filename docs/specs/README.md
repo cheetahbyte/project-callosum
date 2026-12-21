@@ -2,6 +2,8 @@
 
 ## Everyday use
 
+- [Switch models between turns](0044-turn-models.md): change the upstream, model and effort without starting another conversation.
+
 - [Project guidance](0024-project-guidance.md): agent runs send the workspace's root `AGENTS.md` as untrusted guidance.
 - [Code Mode](0029-code-mode.md): every agent run offers `code`, a Starlark script over the read-only tools in a bounded interpreter process.
 - [MCP stdio server](0030-mcp-stdio-server.md): explicitly attach one user-defined MCP server that decides its own permissions.

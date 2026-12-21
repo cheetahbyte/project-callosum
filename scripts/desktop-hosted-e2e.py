@@ -71,6 +71,9 @@ class Handler(BaseHTTPRequestHandler):
             require(self.headers.get("Authorization") == "Bearer " + TOKEN, "wrong token")
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             number, (prompt, answer, gated) = server.take()
+            expected = ("fixture", "fixture-model") if number == 1 else ("alternate", "second-model")
+            require((body["upstream"], body["request"]["model"]) == expected,
+                    f"request {number}: expected {expected}")
             last = body["request"]["messages"][-1]
             require(last["role"] == "user" and text(last) == prompt, f"request {number}: prompt {text(last)!r}")
             names = {t["name"] for t in body["request"].get("tools") or []}

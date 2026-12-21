@@ -76,6 +76,7 @@ class SomaServer(ThreadingHTTPServer):
     message is the side prompt (a concurrent text-only run)."""
 
     daemon_threads = True
+    target = ("fixture", "fixture-model")
 
     def reset(self, script=None, side=None):
         self.lock = Lock()
@@ -111,9 +112,9 @@ class SomaHandler(BaseHTTPRequestHandler):
             size = int(self.headers["Content-Length"])
             require(0 < size <= 1024 * 1024, "unexpected request size")
             body = json.loads(self.rfile.read(size))
-            require(body["upstream"] == "fixture", "wrong Soma upstream")
+            require(body["upstream"] == server.target[0], "wrong Soma upstream")
             request = body["request"]
-            require(request["model"] == "fixture-model", "wrong Soma model")
+            require(request["model"] == server.target[1], "wrong Soma model")
             last = request["messages"][-1]
             side = server.side_prompt is not None and last["role"] == "user" and text(last) == server.side_prompt
             name = "side" if side else "script"
@@ -270,6 +271,42 @@ def cross_process_resume(repo):
             "continuation did not start a new run in the same conversation")
     require("tool=" not in second.stderr, f"continuation ran a tool: {second.stderr}")
     require(not repo.git("status", "--porcelain"), "resume replayed an effect or otherwise changed the checkout")
+
+
+def switch_in_place(repo):
+    previous = []
+
+    def reply(message):
+        req = yield
+        require([text(m) for m in req["messages"]] == previous,
+                "switch lost a prior turn or inserted a handoff")
+        yield message
+
+    conv = None
+    saved = {}
+    for i, (target, flags) in enumerate([
+        (("fixture", "fixture-model"), []),
+        (("fixture", "second"), ["--model", "second"]),
+        (("other", "third"), ["--upstream", "other", "--model", "third"]),
+        (("other", "third"), []),
+    ]):
+        repo.server.target = target
+        prompt, answer = f"question {i}", f"answer {i}"
+        previous.append(prompt)
+        args = flags + (["resume", conv] if conv else [])
+        proc = repo.cli(*args, prompt, script=reply(answer), answer=answer)
+        previous.append(answer)
+        actual = identifier(proc.stderr, "conversation")
+        require(conv is None or actual == conv, "model change forked the conversation")
+        conv = actual
+        run = identifier(proc.stderr, "run")
+        require(run not in saved and repo.server.requests == 1, "unexpected replay")
+        saved[run] = target
+
+    for run, target in saved.items():
+        item = json.loads(repo.cli("read", "run", run).stdout)["run"]
+        require(item["conversation_id"] == conv and (item["upstream"], item["model"]) == target,
+                "past run target changed after model switch")
 
 
 def removed_grant_flags(repo):
@@ -479,7 +516,7 @@ def hosted_reconnect(repo):
         require(dup.returncode == 0 and f"run={run}" in dup.stderr and "duplicate=true" in dup.stderr,
                 f"resend was not reported as a duplicate: {dup.stderr}")
         conflict = client("start", "--detach", "--request-id", "smoke-1", "Another prompt.")
-        require(conflict.returncode == 1 and "different prompt" in conflict.stderr,
+        require(conflict.returncode == 1 and "request ID smoke-1 was already used with different run input" in conflict.stderr,
                 f"conflicting resend exited {conflict.returncode}: {conflict.stderr}")
         require(server.requests == 2, f"restart or resend sent a model request ({server.requests} in all)")
         stop(host)
@@ -638,7 +675,7 @@ def recurring_assistant(repo):
     require(rid not in repo.cli('assistant', 'repeats').stdout, 'interval survived unrepeat')
 
 
-CASES = (recurring_assistant, assistant_check_in, workspace_search, edit_test_retest, cross_process_resume, removed_grant_flags,
+CASES = (switch_in_place, recurring_assistant, assistant_check_in, workspace_search, edit_test_retest, cross_process_resume, removed_grant_flags,
          default_toolset, outside_path_rejected, ask_during_run, hosted_reconnect, hosted_bridge)
 
 

@@ -90,6 +90,11 @@ class Handler(BaseHTTPRequestHandler):
             require(self.path == "/v1/stream", f"unexpected path {self.path}")
             require(self.headers.get("Authorization") == "Bearer " + TOKEN, "wrong token")
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            turns = body["request"]["messages"]
+            follow_up = any(m["role"] == "user" and text(m) == FOLLOW_UP for m in turns)
+            target = ("alternate", "second-model") if follow_up else ("fixture", "fixture-model")
+            require((body["upstream"], body["request"]["model"]) == target,
+                    f"expected local desktop target {target}")
             blocks = server.take(body["request"])
         except (AssertionError, KeyError, ValueError, TypeError, IndexError) as exc:
             with server.lock:
