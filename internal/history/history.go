@@ -141,6 +141,8 @@ type Options struct {
 	// ClientRequest is the dedupe key of the request, unique per store.
 	// Callers pass a fresh random value by default.
 	ClientRequest string
+	// AssistantTriggerID authorizes admission for this recorded trigger.
+	AssistantTriggerID string
 	// Check is called inside acceptance with the reconstructed earlier
 	// turns and a follow-up's snapshot or handoff record (else ""). An
 	// error aborts acceptance unchanged and is returned as is, wrapped in a
@@ -720,6 +722,13 @@ func (s *Store) sideTarget(b Binding, t sqldb.SideTargetRow) (string, error) {
 // *DuplicateError for the same input, ErrInvalid for other input. sideConv
 // is the conversation of o.SideOf.
 func duplicate(ctx context.Context, q *sqldb.Queries, b Binding, id, prompt string, o Options, sideConv string) (refused, err error) {
+	if o.AssistantTriggerID != "" {
+		err = assistantAdmission(ctx, q, b.Workspace, id, o)
+		if r, ok := errors.AsType[*refusal](err); ok {
+			return r.err, nil
+		}
+		return nil, err
+	}
 	steering, err := q.SteeringRequest(ctx, o.ClientRequest)
 	if err != nil {
 		return nil, err
@@ -815,7 +824,15 @@ func (s *Store) accept(ctx context.Context, p *Pending, b Binding, isNew bool, p
 		if err := p.checkContext(ctx, q, o); err != nil {
 			return err
 		}
-		return s.insertRun(ctx, q, p, b.Workspace, prompt, agent, o, now)
+		if err := s.insertRun(ctx, q, p, b.Workspace, prompt, agent, o, now); err != nil {
+			return err
+		}
+		if o.AssistantTriggerID == "" {
+			return nil
+		}
+		return q.LinkAssistantWork(ctx, sqldb.LinkAssistantWorkParams{
+			RunID: nullString(p.RunID), ConversationID: nullString(p.ID), ID: o.AssistantTriggerID,
+		})
 	})
 }
 

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/cheetahbyte/soma/pkg/wire"
 )
@@ -104,6 +105,36 @@ func TestAssistantCommandRefusesTriggerAfterEnd(t *testing.T) {
 	}
 	if _, diag, code := assistantRun(t, "end", resp); code != 1 || !strings.Contains(diag, "has ended") {
 		t.Errorf("ending again: status %d, stderr %q", code, diag)
+	}
+}
+
+func TestAssistantScheduleShowsWindowAndStreamsAttributedRun(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("CALLOSUM_HOME", t.TempDir())
+	gateway := newScripted(t, func(int, wire.Request) string { return answer("checked in", "") })
+	gateway.setenv(t)
+	assistantOK(t, "create", "ada")
+	resp := field(t, assistantOK(t, "assign", "ada", "review the build"), "responsibility=")
+
+	due := time.Now().UTC().Add(2 * time.Second)
+	out, diag, code := assistantRun(t, "schedule", "--trigger-id", "build-check", "--at", due.Format(time.RFC3339Nano),
+		"--start-within", "30s", "--timeout", "5m", resp)
+	if code != 0 || out != "checked in" {
+		t.Fatalf("schedule: status %d, stdout %q, stderr %q", code, out, diag)
+	}
+	shown := lines(diag)
+	if len(shown) == 0 {
+		t.Fatal("missing schedule progress")
+	}
+	wantParts(t, shown[0], "state=waiting", "due="+due.Format(time.RFC3339Nano), "deadline="+due.Add(30*time.Second).Format(time.RFC3339Nano))
+	work := lineFor(t, shown, "trigger=build-check", "outcome=completed")
+	runID := field(t, work, " run=")
+	conversationID := field(t, work, " conversation=")
+	status := lines(assistantOK(t, "status", "ada"))
+	wantParts(t, lineFor(t, status, "work build-check", ""), "responsibility="+resp,
+		"run="+runID, "conversation="+conversationID, "outcome=completed")
+	if reqs := gateway.requests(); len(reqs) != 1 || !strings.Contains(lastText(reqs[0]), "review the build") {
+		t.Fatalf("requests = %+v, want one check-in on the build", reqs)
 	}
 }
 
