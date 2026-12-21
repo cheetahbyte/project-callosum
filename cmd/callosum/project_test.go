@@ -176,8 +176,10 @@ func TestProjectChatSessionProgress(t *testing.T) {
 			return calls("", callBlock("one", "start_session", `{"instructions":"Review the release notes"}`))
 		case 1:
 			return answer("Starting the review.", "")
+		case 2:
+			return answer("Committed abc123.", "")
 		default:
-			return answer("Work result.", "")
+			return answer("The review is done. Commit: abc123.", "")
 		}
 	})
 	gateway.setenv(t)
@@ -201,5 +203,34 @@ func TestProjectChatSessionProgress(t *testing.T) {
 	_, ids, _ := strings.Cut(progress[0], " ")
 	if !strings.HasPrefix(ids, "run=") || !strings.Contains(ids, " source_run=") || progress[1] != "project_session_end=completed "+ids {
 		t.Fatalf("session correlation: %q", progress)
+	}
+	requests := gateway.requests()
+	if len(requests) != 4 {
+		t.Fatalf("expected the assistant to report back automatically; got %d model requests, want 4", len(requests))
+	}
+	if len(requests[3].Tools) != 0 {
+		t.Fatal("result delivery must not allow a new work session or workspace tools")
+	}
+	read := func(target any, args ...string) {
+		t.Helper()
+		var stdout, stderr bytes.Buffer
+		if run(append([]string{"read"}, args...), &stdout, &stderr) != 0 || json.Unmarshal(stdout.Bytes(), target) != nil {
+			t.Fatalf("could not read %s", args[0])
+		}
+	}
+	var chats runtime.ProjectAgentChatsView
+	read(&chats, "project-agent-chats")
+	if len(chats.Agents) != 1 {
+		t.Fatal("expected one project chat")
+	}
+	var saved struct {
+		Turns []struct {
+			Prompt, Answer string
+			Report         bool `json:"project_session_reply"`
+		}
+	}
+	read(&saved, "conversation", chats.Agents[0].ConversationID)
+	if len(saved.Turns) != 2 || !saved.Turns[1].Report || saved.Turns[1].Prompt != "" || saved.Turns[1].Answer != "The review is done. Commit: abc123." {
+		t.Fatal("expected a saved assistant-only reply after the chat turn")
 	}
 }

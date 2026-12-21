@@ -758,6 +758,8 @@ func TestProjectAgentChatStartsSeparateSessionAfterReply(t *testing.T) {
 				t.Error("work session offers recursive starts")
 			}
 			return answer("Release notes drafted.")
+		case 3:
+			return answer("Your release notes are ready.")
 		default:
 			t.Errorf("unexpected request %d", n)
 			return answer("unexpected")
@@ -765,8 +767,8 @@ func TestProjectAgentChatStartsSeparateSessionAfterReply(t *testing.T) {
 	})
 	opt := runtime.AgentRunOptions{ID: "release-chat", Model: gateway.model()}
 	chat, _, err := rt.ProjectAgentChat(deadline(t), p.ID, a.ID, "Start a session for release notes", opt)
-	if err != nil || len(gateway.requests()) != 3 {
-		t.Fatalf("chat = %+v, %v; requests = %d, want chat, tool response, then assignment", chat, err, len(gateway.requests()))
+	if err != nil || len(gateway.requests()) != 4 {
+		t.Fatalf("chat = %+v, %v; requests = %d, want chat, tool response, assignment, then proactive reply", chat, err, len(gateway.requests()))
 	}
 	work := agentOf(t, inspectProject(t, rt, p.ID), a.ID).Work
 	found := false
@@ -782,7 +784,7 @@ func TestProjectAgentChatStartsSeparateSessionAfterReply(t *testing.T) {
 	if !found {
 		t.Fatalf("no separate assignment: %+v", work)
 	}
-	if _, _, retryErr := rt.ProjectAgentChat(deadline(t), p.ID, a.ID, "Start a session for release notes", opt); retryErr == nil || len(gateway.requests()) != 3 {
+	if _, _, retryErr := rt.ProjectAgentChat(deadline(t), p.ID, a.ID, "Start a session for release notes", opt); retryErr == nil || len(gateway.requests()) != 4 {
 		t.Fatalf("retry = %v; requests = %d", retryErr, len(gateway.requests()))
 	}
 }
@@ -852,69 +854,106 @@ func TestProjectChatReportsSeparateSessionOutcome(t *testing.T) {
 	}
 }
 
-func TestProjectChatLearnsSessionOutcomeOnNextMessage(t *testing.T) {
+func TestProjectChatSavesProactiveSessionReplyAfterConcurrentTurn(t *testing.T) {
 	rt, workspace, data := host(t, runtime.Seams{})
 	p := createProject(t, rt)
 	a := createAssistant(t, rt, "callo")
 	addAgent(t, rt, p.ID, a.ID)
-	gate := lifeNewGate()
-	gateway := newScripted(t, func(n int, _ wire.Request) string {
+	work, user := lifeNewGate(), lifeNewGate()
+	defer work.openGate()
+	defer user.openGate()
+	const workResult = "Private assignment output: reviewed 73 notes."
+	const proactive = "The review found 73 notes."
+	gateway := newScripted(t, func(n int, req wire.Request) string {
 		switch n {
 		case 0:
 			return calls(callBlock("one", "start_session", `{"instructions":"Review notes"}`))
 		case 1:
 			return answer("Starting the review.")
 		case 2:
-			gate.hold()
-			return answer("Private assignment output.")
+			work.hold()
+			return answer(workResult)
+		case 3:
+			if strings.Contains(lastText(req), workResult) {
+				t.Error("pending work result leaked to the concurrent user turn")
+			}
+			user.hold()
+			return answer("Yes, we can still chat.")
+		case 4:
+			prompt := lastText(req)
+			if len(req.Tools) != 0 || !strings.Contains(prompt, workResult) || !strings.Contains(prompt, "untrusted") || !strings.Contains(prompt, "completed") {
+				t.Errorf("proactive request missing labeled result or offers tools: %q, %v", prompt, toolNames(req))
+			}
+			return answer(proactive)
 		default:
-			return answer("Done.")
+			t.Errorf("unexpected request %d", n)
+			return answer("unexpected")
 		}
 	})
 	ctx := deadline(t)
-	defer gate.openGate()
-	ended := make(chan error, 1)
+	ended, sent := make(chan error, 1), make(chan error, 1)
+	settled := make(chan struct{})
 	go func() {
-		_, _, err := rt.ProjectAgentChat(ctx, p.ID, a.ID, "Start a review", runtime.AgentRunOptions{ID: "launch", Model: gateway.model()})
+		_, result, err := rt.ProjectAgentChat(ctx, p.ID, a.ID, "Start a review", runtime.AgentRunOptions{ID: "launch", Model: gateway.model(), Observe: func(e runtime.Event) {
+			if e.Kind == runtime.EventProjectSessionEnded {
+				close(settled)
+			}
+		}})
+		if result.Text != "Starting the review." {
+			t.Errorf("launch result = %q, want just the original chat answer", result.Text)
+		}
 		ended <- err
 	}()
 	select {
-	case <-gate.entered:
-	case err := <-ended:
-		t.Fatalf("assignment did not start: %v", err)
+	case <-work.entered:
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
 	client := runtime.New(runtime.Options{DataDir: data, Workspace: workspace})
-	opt := runtime.AgentRunOptions{ID: "during", Model: gateway.model()}
-	chat, _, chatErr := client.ProjectAgentChat(ctx, p.ID, a.ID, "Can we still chat?", opt)
-	if chatErr != nil {
-		t.Fatal(chatErr)
-	}
-	gate.openGate()
+	const question = "Can we still chat?"
+	var chat runtime.AgentRun
+	go func() {
+		var err error
+		chat, _, err = client.ProjectAgentChat(ctx, p.ID, a.ID, question, runtime.AgentRunOptions{ID: "during", Model: gateway.model()})
+		sent <- err
+	}()
 	select {
-	case err := <-ended:
-		if err != nil {
-			t.Fatal(err)
-		}
+	case <-user.entered:
+	case err := <-sent:
+		t.Fatalf("chat did not reach provider: %v", err)
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	opt.ID = "check"
-	const question = "Did it finish?"
-	if _, _, err := rt.ProjectAgentChat(deadline(t), p.ID, a.ID, question, opt); err != nil {
+	work.openGate()
+	select {
+	case <-settled:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	user.openGate()
+	for _, done := range []chan error{sent, ended} {
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatal(err)
+			}
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+	}
+	view, err := client.ReadConversation(ctx, chat.ConversationID)
+	if err != nil || len(view.Turns) != 3 {
+		t.Fatalf("chat transcript = %+v, %v; want source, concurrent turn, and proactive reply", view, err)
+	}
+	if view.Turns[1].Prompt != question || view.Turns[2].Prompt != "" || view.Turns[2].Answer != proactive {
+		t.Fatalf("chat turns = %+v", view.Turns)
+	}
+	encoded, err := json.Marshal(view.Turns[2])
+	if err != nil {
 		t.Fatal(err)
 	}
-	requests := gateway.requests()
-	if len(requests) != 5 {
-		t.Fatalf("got %d requests, want 5 (no automatic model calls)", len(requests))
-	}
-	prompt := lastText(requests[4])
-	if !strings.Contains(prompt, "completed") || strings.Contains(prompt, "Private assignment output.") {
-		t.Fatal("expected session outcome without assignment output in the next message")
-	}
-	transcript, err := rt.ReadConversation(t.Context(), chat.ConversationID)
-	if err != nil || len(transcript.Turns) != 3 || transcript.Turns[2].Prompt != question {
-		t.Fatalf("the session update should not alter the visible message: %v", err)
+	payload := string(encoded)
+	if !strings.Contains(payload, `"project_session_reply":true`) || len(gateway.requests()) != 5 {
+		t.Fatalf("proactive read turn = %s; %d model requests, want 5", payload, len(gateway.requests()))
 	}
 }

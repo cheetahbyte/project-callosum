@@ -273,6 +273,11 @@ type ProjectAgentRun struct {
 	RecordedAt int64
 }
 
+type ProjectSessionReply struct {
+	RunID        string
+	SessionRunID string
+}
+
 type ProjectWork struct {
 	ID             string
 	ProjectID      string

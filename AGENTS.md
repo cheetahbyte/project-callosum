@@ -4,6 +4,7 @@
 - Reference the issue in commits or PRs. At handoff, report the branch, verified behavior and blockers. A worktree commit is not done: close only after integration into `main` and verification against the acceptance criteria. Propose newly discovered gaps for tracking; ask before publishing or changing issues unless already authorized.
 
 - Backend behavior belongs in the headless Go runtime, never exclusively in a client. Require a direct, non-CLI test before merging. See [runtime ownership](docs/engineering.md#runtime-ownership).
+- For assistant automation, name the triggering event, the recipient and the observable result. Test that the assistant acts without another user message and that the result survives reload. A UI status or a flag in the next prompt is not proof of delivery. Ask before trading away requested behavior to save cost or complexity.
 - For a new capability, follow [the specification workflow](docs/specs/README.md). Check [the roadmap](docs/roadmap.md) for scope.
 - Before changing behavior, check the relevant section of [README.md](README.md) and its linked decisions. Use [GLOSSARY.md](GLOSSARY.md) when naming domain concepts.
 - For tooling, dependencies, configuration or benchmarks, see [the engineering guide](docs/engineering.md). For model-dependent experiments, see [experiments](experiments/README.md).

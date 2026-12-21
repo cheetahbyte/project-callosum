@@ -19,6 +19,7 @@
 
 ## M8 proposals
 
+- [Proactive session replies](0054-proactive-session-replies.md): the assistant receives the result and posts a saved reply without another user message.
 - [Event-driven project chat sessions](0053-project-chat-events.md): keep chatting during work and receive the outcome in the originating chat.
 - [Desktop Assistants page](0052-desktop-assistants-page.md): configure assistants and their project-chat model defaults.
 

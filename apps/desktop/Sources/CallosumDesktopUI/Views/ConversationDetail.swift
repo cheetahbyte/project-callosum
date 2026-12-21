@@ -170,13 +170,18 @@ private struct TurnView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            UserBubble(text: turn.prompt)
+            if let message = turn.userMessage { UserBubble(text: message) }
             ForEach(Array(turn.steering.enumerated()), id: \.offset) { _, message in
                 SavedSteeringBubble(message: message)
             }
-            let reply = TranscriptAnswer(saved: turn)
-            TranscriptReply(reply: reply, model: model, runID: turn.runID) {
-                TranscriptOutcome(outcome: turn.outcome, hasAnswer: !reply.final.isEmpty)
+            if turn.outcome == "unfinished", let checkout = model.selectedCheckout,
+               model.agentChats.isMonitoring(runID: turn.runID, checkout: checkout.path) {
+                TranscriptWorking(title: "Working…")
+            } else {
+                let reply = TranscriptAnswer(saved: turn)
+                TranscriptReply(reply: reply, model: model, runID: turn.runID) {
+                    TranscriptOutcome(outcome: turn.outcome, hasAnswer: !reply.final.isEmpty)
+                }
             }
         }
     }

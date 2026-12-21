@@ -10,6 +10,14 @@ final class ProjectAgentChatsModel {
 
     @ObservationIgnored private let defaultModel: (String) -> TurnModelChoice
 
+    @ObservationIgnored var onWorkEnded: ((String, String) -> Void)?
+
+    func isMonitoring(runID: String, checkout: String) -> Bool {
+        chats.contains { key, chat in
+            key.executable == executable && key.workspace == checkout && chat.isMonitoring(runID: runID)
+        }
+    }
+
     init(defaultModel: @escaping (String) -> TurnModelChoice = { _ in .init() }) {
         self.defaultModel = defaultModel
     }
@@ -64,6 +72,10 @@ final class ProjectAgentChatsModel {
         guard let executable, let entry = entries.value?.first(where: { $0.id == choice.id }) else { return Task {} }
         let key = Key(executable: executable, workspace: entry.workspace, membership: entry.id)
         let chat = chats[key] ?? ProjectAgentChatModel(entry: entry, executable: executable, defaultModel: defaultModel)
+        chat.onWorkEnded = { [weak self] id in
+            guard let self, self.executable == executable else { return }
+            self.onWorkEnded?(key.workspace, id)
+        }
         chats[key] = chat
         chat.update(entry)
         selected = chat
@@ -111,6 +123,13 @@ final class ProjectAgentChatModel {
             }
         }
         return rows
+    }
+
+    @ObservationIgnored var onWorkEnded: ((String) -> Void)?
+
+    func isMonitoring(runID: String) -> Bool {
+        workSessions.values.contains { $0.runID == runID && $0.isMonitoring } ||
+            assignments.contains { $0.runID == runID && $0.isRunning }
     }
 
     func workSession(for sourceRun: String) -> WorkSession? {
@@ -285,6 +304,7 @@ final class ProjectAgentChatModel {
                         assignments[index].work.finish()
                         assignments[index].exitStatus = status
                         assignmentProcesses[index] = nil
+                        if let id = assignments[index].conversationID { onWorkEnded?(id) }
                     }
                     continue
                 }
@@ -301,10 +321,17 @@ final class ProjectAgentChatModel {
                             work.outcome = outcome
                             work.isMonitoring = false
                             workSessions[sourceRun] = work
+                            onWorkEnded?(work.conversationID)
                         }
                     case .exit:
-                        workSessions[sourceRun]?.isMonitoring = false
+                        if let work = workSessions[sourceRun], work.isMonitoring {
+                            workSessions[sourceRun]?.isMonitoring = false
+                            onWorkEnded?(work.conversationID)
+                        }
                         workProcesses[sourceRun] = nil
+                        // The assignment settles before the assistant's report is saved.
+                        // Read the originating chat after the command finishes both.
+                        await reloadTurns().value
                     case .stderr:
                         break
                     }

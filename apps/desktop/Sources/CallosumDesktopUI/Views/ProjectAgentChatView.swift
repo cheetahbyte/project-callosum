@@ -374,7 +374,7 @@ private struct AgentChatTurn: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if let prompt = live?.text ?? saved?.prompt { UserBubble(text: prompt) }
+            if let prompt = live?.text ?? saved?.userMessage { UserBubble(text: prompt) }
             if let saved {
                 ForEach(Array(saved.steering.enumerated()), id: \.offset) { _, message in
                     SavedSteeringBubble(message: message)

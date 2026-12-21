@@ -152,6 +152,8 @@ type Options struct {
 	Effort string
 	// ProjectTurnWorkID requires this project work to still hold the conversation at admission.
 	ProjectTurnWorkID string
+	// ProjectSessionReplyTo marks a tool-free next turn reporting this session.
+	ProjectSessionReplyTo string
 	// ProjectChatWorkID binds a first accepted chat turn to its permanent identity.
 	ProjectChatWorkID string
 	// AssistantTriggerID authorizes admission for this recorded trigger.
@@ -589,6 +591,8 @@ func (s *Store) Begin(ctx context.Context, b Binding, id, prompt string, o Optio
 		return nil, fmt.Errorf("history: invalid request ID: %w", ErrInvalid)
 	case o.AssistantRoute != nil && (id == "" || o.AssistantTriggerID != "" || !o.Tools || o.SideOf != "" || o.HandoffOf != ""):
 		return nil, fmt.Errorf("history: assistant continuation must continue an agent conversation: %w", ErrInvalid)
+	case o.ProjectSessionReplyTo != "" && (id == "" || o.ProjectTurnWorkID == "" || o.Tools || o.SideOf != "" || o.HandoffOf != ""):
+		return nil, fmt.Errorf("history: session reporting requires a tool-free project chat continuation: %w", ErrInvalid)
 	case o.Delegation != nil && (o.Delegation.Admit == nil || o.Delegation.Spend == nil):
 		return nil, fmt.Errorf("history: incomplete delegation policy: %w", ErrInvalid)
 	}
@@ -802,7 +806,7 @@ func duplicate(ctx context.Context, q *sqldb.Queries, b Binding, id, prompt stri
 	kind, ref := requestTarget(id, o, sideConv)
 	storedKind, storedRef := storedTarget(r)
 	if r.Workspace != b.Workspace || kind != storedKind || ref != storedRef || r.Prompt != prompt ||
-		(o.ExpectedRunID != "" && r.FollowsRunID.String != o.ExpectedRunID) {
+		(o.ExpectedRunID != "" && r.FollowsRunID.String != o.ExpectedRunID && (o.ProjectTurnWorkID == "" || o.ModelChoice == nil)) {
 		return reused(), nil
 	}
 	if refused, err := checkRequestModelChoice(ctx, q, r.ID, b.Endpoint, o); err != nil || refused != nil {
@@ -939,6 +943,15 @@ func recordTurnMetadata(ctx context.Context, q *sqldb.Queries, p *Pending, b Bin
 			return err
 		}
 	}
+	if o.ProjectSessionReplyTo != "" {
+		n, err := q.InsertProjectSessionReply(ctx, sqldb.InsertProjectSessionReplyParams{RunID: p.RunID, SessionRunID: o.ProjectSessionReplyTo})
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return refuse(ErrProjectSessionAlreadyReported)
+		}
+	}
 	if workID == "" {
 		return nil
 	}
@@ -1009,7 +1022,15 @@ func (s *Store) prepareContinuation(ctx context.Context, q *sqldb.Queries, p *Pe
 		p.FollowsRunID = latest[0]
 	}
 	if o.ExpectedRunID != "" && p.FollowsRunID != o.ExpectedRunID {
-		return refuse(ErrStaleRevision)
+		current, revisionErr := q.ProjectChatRevisionCurrent(ctx, sqldb.ProjectChatRevisionCurrentParams{
+			WorkID: o.ProjectTurnWorkID, ExpectedRunID: o.ExpectedRunID,
+		})
+		if revisionErr != nil {
+			return revisionErr
+		}
+		if !current {
+			return refuse(ErrStaleRevision)
+		}
 	}
 	c, err := q.LatestConversationTarget(ctx, p.ID)
 	if err != nil {

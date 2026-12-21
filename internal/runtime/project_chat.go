@@ -94,7 +94,7 @@ func (rt *Runtime) ProjectAgentChat(ctx context.Context, projectID, assistantID,
 	if err != nil || result.Outcome != inference.OutcomeCompleted || start.instructions == "" {
 		return chat, result, err
 	}
-	return chat, result, rt.launchChatSession(ctx, projectID, assistantID, chat.RunID, start.instructions, opt)
+	return chat, result, rt.launchChatSession(ctx, projectID, assistantID, chat, start.instructions, opt)
 }
 
 type chatSessionStart struct{ instructions string }
@@ -111,10 +111,11 @@ func (s *chatSessionStart) request(instructions string) error {
 	return nil
 }
 
-func (rt *Runtime) launchChatSession(ctx context.Context, project, assistant, sourceRun, instructions string, opt AgentRunOptions) error {
+func (rt *Runtime) launchChatSession(ctx context.Context, project, assistant string, source AgentRun, instructions string, opt AgentRunOptions) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	sourceRun := source.RunID
 	if sourceRun == "" {
 		return errors.New("cannot start a session without an accepted source turn")
 	}
@@ -124,24 +125,32 @@ func (rt *Runtime) launchChatSession(ctx context.Context, project, assistant, so
 	_, result, err := rt.AssignWork(ctx, project, assistant, instructions, AgentRunOptions{
 		ID: "chat-" + sourceRun, Model: opt.Model,
 		Observe: func(e Event) {
-			if opt.Observe != nil && e.Kind == EventAccepted && e.ParentRunID == "" {
+			if e.Kind == EventAccepted && e.ParentRunID == "" {
 				accepted = e.Accepted
-				opt.Observe(Event{Kind: EventProjectSessionStarted, RunID: sourceRun, Accepted: e.Accepted})
+				if opt.Observe != nil {
+					opt.Observe(Event{Kind: EventProjectSessionStarted, RunID: sourceRun, Accepted: e.Accepted})
+				}
 			}
 		},
 	})
-	if accepted != nil {
-		outcome := result.Outcome
-		if outcome != inference.OutcomeCancelled && (err != nil || outcome != inference.OutcomeCompleted) {
-			outcome = inference.OutcomeFailed
-		}
+	outcome := result.Outcome
+	if outcome != inference.OutcomeCancelled && (err != nil || outcome != inference.OutcomeCompleted) {
+		outcome = inference.OutcomeFailed
+	}
+	if accepted != nil && opt.Observe != nil {
 		opt.Observe(Event{Kind: EventProjectSessionEnded, RunID: sourceRun, Accepted: accepted, SessionOutcome: outcome})
 	}
+	var workErr error
 	if err != nil {
-		return fmt.Errorf("separate session: %w", err)
+		workErr = fmt.Errorf("separate session: %w", err)
+	} else if result.Outcome != inference.OutcomeCompleted {
+		workErr = fmt.Errorf("separate session ended with outcome %s", result.Outcome)
 	}
-	if result.Outcome != inference.OutcomeCompleted {
-		return fmt.Errorf("separate session ended with outcome %s", result.Outcome)
+	if accepted == nil || outcome == inference.OutcomeCancelled {
+		return workErr
 	}
-	return nil
+	if reportErr := rt.reportChatSession(ctx, source, accepted.RunID, outcome, result.FinalReply, opt.Model); reportErr != nil {
+		return errors.Join(workErr, fmt.Errorf("could not report separate session in project chat: %w", reportErr))
+	}
+	return workErr
 }

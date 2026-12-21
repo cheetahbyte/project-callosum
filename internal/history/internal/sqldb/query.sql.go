@@ -2496,6 +2496,24 @@ func (q *Queries) InsertProjectChat(ctx context.Context, arg InsertProjectChatPa
 	return err
 }
 
+const insertProjectSessionReply = `-- name: InsertProjectSessionReply :execrows
+INSERT INTO project_session_replies (run_id, session_run_id) VALUES (?, ?)
+ON CONFLICT(session_run_id) DO NOTHING
+`
+
+type InsertProjectSessionReplyParams struct {
+	RunID        string
+	SessionRunID string
+}
+
+func (q *Queries) InsertProjectSessionReply(ctx context.Context, arg InsertProjectSessionReplyParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, insertProjectSessionReply, arg.RunID, arg.SessionRunID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const insertProjectWork = `-- name: InsertProjectWork :exec
 INSERT INTO project_work (id, project_id, assistant_id, kind, workspace, conversation_id, from_run_id, created_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -2825,6 +2843,7 @@ SELECT c.workspace, c.endpoint, CAST(coalesce(t.upstream, c.upstream) AS TEXT) A
        CAST(coalesce(t.model, c.model) AS TEXT) AS model, CAST(coalesce(t.effort, '') AS TEXT) AS effort
 FROM conversations c
 LEFT JOIN runs r ON r.conversation_id = c.id
+    AND NOT EXISTS (SELECT 1 FROM project_session_replies sr WHERE sr.run_id = r.id)
 LEFT JOIN run_model_targets t ON t.run_id = r.id
 WHERE c.id = ? ORDER BY r.seq DESC LIMIT 1
 `
@@ -4052,6 +4071,32 @@ func (q *Queries) ProjectChatHome(ctx context.Context, projectID string) (string
 	return workspace, err
 }
 
+const projectChatRevisionCurrent = `-- name: ProjectChatRevisionCurrent :one
+SELECT EXISTS (
+    SELECT 1 FROM runs expected
+    JOIN project_work work ON work.conversation_id = expected.conversation_id
+    JOIN project_agent_chats chat ON chat.work_id = work.id
+    WHERE work.id = ?1 AND expected.id = ?2
+    AND NOT EXISTS (
+        SELECT 1 FROM runs newer
+        WHERE newer.conversation_id = expected.conversation_id AND newer.seq > expected.seq
+        AND NOT EXISTS (SELECT 1 FROM project_session_replies reply WHERE reply.run_id = newer.id)
+    )
+)
+`
+
+type ProjectChatRevisionCurrentParams struct {
+	WorkID        string
+	ExpectedRunID string
+}
+
+func (q *Queries) ProjectChatRevisionCurrent(ctx context.Context, arg ProjectChatRevisionCurrentParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, projectChatRevisionCurrent, arg.WorkID, arg.ExpectedRunID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const projectChatSessions = `-- name: ProjectChatSessions :many
 SELECT source.id AS source_run_id, session.id AS run_id, session.conversation_id, session.outcome, recovery.disposition
 FROM project_work chat_work
@@ -4774,6 +4819,7 @@ func (q *Queries) TouchConversation(ctx context.Context, arg TouchConversationPa
 
 const transcriptTurns = `-- name: TranscriptTurns :many
 SELECT EXISTS(SELECT 1 FROM project_agent_chats c WHERE c.work_id = ar.work_id) AS project_chat,
+       EXISTS(SELECT 1 FROM project_session_replies sr WHERE sr.run_id = r.id) AS project_session_reply,
        CAST(coalesce(ar.work_id, '') AS TEXT) AS project_work_id,
        r.id, r.outcome, r.started_at, r.finished_at, u.content AS prompt, a.content AS answer, a.commentary_ends,
        CAST(COALESCE(CASE WHEN a.commentary_ends IS NULL AND r.outcome = 'completed' THEN
@@ -4795,19 +4841,20 @@ ORDER BY r.seq
 `
 
 type TranscriptTurnsRow struct {
-	ProjectChat      bool
-	ProjectWorkID    string
-	ID               string
-	Outcome          sql.NullString
-	StartedAt        int64
-	FinishedAt       sql.NullInt64
-	Prompt           string
-	Answer           sql.NullString
-	CommentaryEnds   sql.NullString
-	LegacyFinalBytes int64
-	Activity         string
-	Format           sql.NullInt64
-	Disposition      sql.NullString
+	ProjectChat         bool
+	ProjectSessionReply bool
+	ProjectWorkID       string
+	ID                  string
+	Outcome             sql.NullString
+	StartedAt           int64
+	FinishedAt          sql.NullInt64
+	Prompt              string
+	Answer              sql.NullString
+	CommentaryEnds      sql.NullString
+	LegacyFinalBytes    int64
+	Activity            string
+	Format              sql.NullInt64
+	Disposition         sql.NullString
 }
 
 func (q *Queries) TranscriptTurns(ctx context.Context, conversationID string) ([]TranscriptTurnsRow, error) {
@@ -4821,6 +4868,7 @@ func (q *Queries) TranscriptTurns(ctx context.Context, conversationID string) ([
 		var i TranscriptTurnsRow
 		if err := rows.Scan(
 			&i.ProjectChat,
+			&i.ProjectSessionReply,
 			&i.ProjectWorkID,
 			&i.ID,
 			&i.Outcome,

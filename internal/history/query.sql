@@ -9,6 +9,7 @@ SELECT c.workspace, c.endpoint, CAST(coalesce(t.upstream, c.upstream) AS TEXT) A
        CAST(coalesce(t.model, c.model) AS TEXT) AS model, CAST(coalesce(t.effort, '') AS TEXT) AS effort
 FROM conversations c
 LEFT JOIN runs r ON r.conversation_id = c.id
+    AND NOT EXISTS (SELECT 1 FROM project_session_replies sr WHERE sr.run_id = r.id)
 LEFT JOIN run_model_targets t ON t.run_id = r.id
 WHERE c.id = ? ORDER BY r.seq DESC LIMIT 1;
 
@@ -95,6 +96,7 @@ ORDER BY r.seq;
 
 -- name: TranscriptTurns :many
 SELECT EXISTS(SELECT 1 FROM project_agent_chats c WHERE c.work_id = ar.work_id) AS project_chat,
+       EXISTS(SELECT 1 FROM project_session_replies sr WHERE sr.run_id = r.id) AS project_session_reply,
        CAST(coalesce(ar.work_id, '') AS TEXT) AS project_work_id,
        r.id, r.outcome, r.started_at, r.finished_at, u.content AS prompt, a.content AS answer, a.commentary_ends,
        CAST(COALESCE(CASE WHEN a.commentary_ends IS NULL AND r.outcome = 'completed' THEN
@@ -866,3 +868,20 @@ JOIN conversations session_conversation ON session_conversation.id = session.con
 LEFT JOIN recoveries recovery ON recovery.run_id = session.id
 WHERE chat_work.conversation_id = sqlc.arg(conversation) AND chat_work.workspace = sqlc.arg(workspace)
 ORDER BY source.seq DESC LIMIT sqlc.arg(max_sessions);
+
+-- name: InsertProjectSessionReply :execrows
+INSERT INTO project_session_replies (run_id, session_run_id) VALUES (?, ?)
+ON CONFLICT(session_run_id) DO NOTHING;
+
+-- name: ProjectChatRevisionCurrent :one
+SELECT EXISTS (
+    SELECT 1 FROM runs expected
+    JOIN project_work work ON work.conversation_id = expected.conversation_id
+    JOIN project_agent_chats chat ON chat.work_id = work.id
+    WHERE work.id = sqlc.arg(work_id) AND expected.id = sqlc.arg(expected_run_id)
+    AND NOT EXISTS (
+        SELECT 1 FROM runs newer
+        WHERE newer.conversation_id = expected.conversation_id AND newer.seq > expected.seq
+        AND NOT EXISTS (SELECT 1 FROM project_session_replies reply WHERE reply.run_id = newer.id)
+    )
+);

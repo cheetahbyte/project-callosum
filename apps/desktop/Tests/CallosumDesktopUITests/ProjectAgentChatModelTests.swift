@@ -160,6 +160,49 @@ import Testing
         #expect(reloaded.workSession(for: "run-chat")?.isMonitoring == false)
     }
 
+    @Test func assistantReportsFinishedWorkWithoutAnotherSend() async throws {
+        let h = try Harness()
+        defer { h.fixture.remove() }
+        await h.model.refresh().value
+        let entry = try #require(h.model.agentChats.entries.value?.first)
+        await h.model.agentChats.open(entry).value
+        let chat = try #require(h.model.agentChats.selected)
+        chat.draft = "Hold work"
+        let work = chat.send()
+        let release = h.fixture.checkout.appendingPathComponent("release-work")
+        defer { try? Data("completed".utf8).write(to: release) }
+        try await waitUntil { chat.transcript.first?.saved?.answer == "Saved before exit" }
+        chat.draft = "Still drafting"
+        try Data("completed".utf8).write(to: release, options: .atomic)
+        await work.value
+        #expect(chat.transcript.map { $0.saved?.answer } == ["Saved before exit", "Committed abc123."])
+        #expect(chat.transcript.first?.saved?.userMessage == "Hold work")
+        #expect(chat.transcript.last?.saved?.userMessage == nil)
+        #expect(chat.draft == "Still drafting")
+        await chat.reloadTurns().value
+        #expect(chat.transcript.count == 2)
+    }
+
+    @Test func openWorkSessionRefreshesWhenTheAssignmentFinishes() async throws {
+        let h = try Harness()
+        defer { h.fixture.remove() }
+        await h.model.refresh().value
+        let entry = try #require(h.model.agentChats.entries.value?.first)
+        await h.model.agentChats.open(entry).value
+        let chat = try #require(h.model.agentChats.selected)
+        chat.draft = "Hold work"
+        let work = chat.send()
+        let release = h.fixture.checkout.appendingPathComponent("release-work")
+        defer { try? Data("completed".utf8).write(to: release) }
+        try await waitUntil { chat.workSession(for: "run-chat")?.isMonitoring == true }
+        h.model.openProjectAgentSession("assigned", from: chat)
+        try await waitUntil { h.model.turns.value?.first?.outcome == "unfinished" }
+        try Data("completed".utf8).write(to: release, options: .atomic)
+        await work.value
+        try await waitUntil { h.model.turns.value?.first?.answer == "Finished review" }
+        #expect(h.model.detail == .conversation("assigned"))
+    }
+
     @Test func canSendWhileExplicitAssignmentIsBlocked() async throws {
         let h = try Harness()
         let release = h.fixture.checkout.appendingPathComponent("release-work")
@@ -364,7 +407,15 @@ import Testing
                         if [ -f work-outcome ]; then
                             printf ',"project_session":{"conversation_id":"assigned","run_id":"run-work","outcome":"%s"}' "$(/bin/cat work-outcome)"
                         fi
+                        if [ -f work-outcome ] && [ "$(/bin/cat work-outcome)" = completed ]; then
+                            printf '%s' '},{"run_id":"report","project_session_reply":true,"prompt":"","steering":[],"outcome":"completed","answer":"Committed abc123."'
+                        fi
                         printf '}]}\n'
+                    elif [ "$3" = assigned ] && [ -f work-starts ]; then
+                        outcome=unfinished
+                        answer=""
+                        if [ -f work-outcome ]; then outcome=completed; answer="Finished review"; fi
+                        printf '%s\n' '{"version":1,"id":"assigned","turns":[{"run_id":"run-work","prompt":"Review","steering":[],"outcome":"'"$outcome"'","answer":"'"$answer"'"}]}'
                     elif [ "$3" = dedicated ]; then
                         printf '%s\n' '{"version":1,"id":"dedicated","turns":[{"run_id":"run-chat","prompt":"Ask Ada","steering":[],"outcome":"completed","answer":"Answer"}]}'
                     else

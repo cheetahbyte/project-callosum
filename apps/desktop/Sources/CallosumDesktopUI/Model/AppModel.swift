@@ -85,9 +85,16 @@ public final class AppModel {
                                  canWork: checkout != nil)
     }
 
-    @ObservationIgnored private(set) lazy var agentChats = ProjectAgentChatsModel { [unowned self] id in
-        assistantModelChoice(id)
-    }
+    @ObservationIgnored private(set) lazy var agentChats: ProjectAgentChatsModel = {
+        let chats = ProjectAgentChatsModel { [unowned self] id in assistantModelChoice(id) }
+        chats.onWorkEnded = { [weak self] checkout, id in
+            guard let self else { return }
+            invalidateTurns(ComposerKey(checkout: checkout, conversation: id))
+            guard selectedCheckout?.path == checkout, detail == .conversation(id) else { return }
+            _ = reloadDetail()
+        }
+        return chats
+    }()
 
     func assistantModelChoice(_ id: String) -> TurnModelChoice {
         assistantModelChoices[id] ?? .init()

@@ -28,7 +28,8 @@ const (
 // Version 18 adds message commentary offsets; 19 adds the assistant work
 // lookup index; 20 adds job receipts (spec 0047).
 // Version 21 adds persistent project agent chats (spec 0050).
-const latestVersion = 21
+// Version 22 adds proactive project session replies (spec 0054).
+const latestVersion = 22
 
 // savedHistory is a version 7 store's agent run: one request and two
 // settled operations, the rows that branch schemas refer to.

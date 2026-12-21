@@ -32,7 +32,7 @@ func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, as
 	// conversation as it looks today. Look them up before checking liveness
 	// or contacting the gateway. Begin checks again under its write lock.
 	err = store.Duplicate(ctx, history.Binding{Workspace: workspace, Endpoint: req.Model.Endpoint},
-		req.Conversation, req.Prompt, d.historyOptions())
+		req.Conversation, d.historyPrompt(), d.historyOptions())
 	if err != nil {
 		return inference.Result{}, beginError(err, d)
 	}
@@ -157,7 +157,19 @@ type admission struct {
 
 // workspaceTools reports whether the turn can use the checkout. Side runs
 // and dedicated chat turns admitted while the writer is busy cannot.
-func (d admission) workspaceTools() bool { return d.sideOf == "" && !d.workspaceBusy }
+func (d admission) workspaceTools() bool {
+	return d.sideOf == "" && !d.workspaceBusy && d.projectSessionReplyTo == ""
+}
+
+// Keep the raw cross-conversation result out of history and future turns.
+// This placeholder pairs the assistant answer with a non-user event in model
+// context; transcript readers omit it entirely.
+func (d admission) historyPrompt() string {
+	if d.projectSessionReplyTo != "" {
+		return "[Runtime notification, not user input: a separate project session ended.]"
+	}
+	return d.Prompt
+}
 
 func (d admission) historyOptions() history.Options {
 	sideOf := d.sideOf
@@ -170,6 +182,7 @@ func (d admission) historyOptions() history.Options {
 		Effort:      d.effort, SideOf: sideOf, SideKind: d.sideKind,
 		HandoffOf: d.HandoffOf, HandoffModel: d.switchModel,
 		AssistantTriggerID: d.assistantTriggerID, AssistantRoute: d.assistantRoute, ProjectTurnWorkID: d.projectTurnWorkID, ProjectChatWorkID: d.projectChatWorkID,
+		ProjectSessionReplyTo: d.projectSessionReplyTo,
 	}
 }
 
@@ -246,7 +259,7 @@ func (rt *Runtime) accept(ctx context.Context, store *history.Store, b history.B
 	o.Check = func(prior []history.Turn, snapshot string) error {
 		return inference.CheckRunContext(d.MaxContextBytes, priorTurns(prior), snapshot, d.guidance, d.skills, d.Prompt)
 	}
-	pending, err := store.Begin(ctx, b, d.Conversation, d.Prompt, o)
+	pending, err := store.Begin(ctx, b, d.Conversation, d.historyPrompt(), o)
 	if err != nil {
 		return nil, beginError(err, d)
 	}

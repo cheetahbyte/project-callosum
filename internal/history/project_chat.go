@@ -17,6 +17,9 @@ var ErrProjectChatBound = errors.New("the project agent chat is already establis
 // ErrProjectChatTakeover protects the permanent identity of a project agent chat.
 var ErrProjectChatTakeover = errors.New("a project agent chat cannot be taken over")
 
+// ErrProjectSessionAlreadyReported means a session reply turn was already accepted.
+var ErrProjectSessionAlreadyReported = errors.New("the project session already has a reply turn")
+
 // ProjectChat identifies one agent's permanent chat for a project.
 type ProjectChat struct {
 	ProjectID, ProjectName, ID, Name, Workspace, ConversationID string

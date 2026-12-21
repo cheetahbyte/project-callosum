@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"strings"
 	"time"
 )
 
@@ -39,15 +40,16 @@ type (
 	}
 	// TurnItem is one prompt with its steering and answer.
 	TurnItem struct {
-		RunID          string              `json:"run_id"`
-		Prompt         string              `json:"prompt"`
-		Steering       []SteeringItem      `json:"steering"`
-		Outcome        string              `json:"outcome"` // a run outcome, a recovery disposition or "unfinished"
-		Answer         string              `json:"answer"`
-		CommentaryEnds []int               `json:"commentary_ends,omitempty"`
-		ElapsedMS      *int64              `json:"elapsed_ms,omitempty"`
-		Activity       []string            `json:"activity,omitempty"`
-		ProjectSession *ProjectSessionItem `json:"project_session,omitempty"`
+		RunID               string              `json:"run_id"`
+		Prompt              string              `json:"prompt"`
+		Steering            []SteeringItem      `json:"steering"`
+		Outcome             string              `json:"outcome"` // a run outcome, a recovery disposition or "unfinished"
+		Answer              string              `json:"answer"`
+		CommentaryEnds      []int               `json:"commentary_ends,omitempty"`
+		ElapsedMS           *int64              `json:"elapsed_ms,omitempty"`
+		Activity            []string            `json:"activity,omitempty"`
+		ProjectSession      *ProjectSessionItem `json:"project_session,omitempty"`
+		ProjectSessionReply bool                `json:"project_session_reply,omitempty"`
 	}
 	// ProjectSessionItem is the separate work session started by a project chat turn.
 	ProjectSessionItem struct {
@@ -234,8 +236,11 @@ func (rt *Runtime) ReadConversation(ctx context.Context, id string) (Conversatio
 			ConversationID: session.ConversationID, RunID: session.RunID, Outcome: session.Outcome,
 		}
 	}
-	view := ConversationView{Version: ReadVersion, ID: id, Turns: make([]TurnItem, len(turns))}
+	view := ConversationView{Version: ReadVersion, ID: id, Turns: make([]TurnItem, 0, len(turns))}
 	for i, t := range turns {
+		if t.ProjectSessionReply && (t.Outcome != "completed" || strings.TrimSpace(t.Answer) == "") {
+			continue // a failed attempt is not an assistant reply
+		}
 		steering := make([]SteeringItem, len(t.Steering))
 		for j, s := range t.Steering {
 			steering[j] = SteeringItem{State: s.State, Content: s.Content}
@@ -247,11 +252,11 @@ func (rt *Runtime) ReadConversation(ctx context.Context, id string) (Conversatio
 				t.Prompt = task
 			}
 		}
-		view.Turns[i] = TurnItem{
+		view.Turns = append(view.Turns, TurnItem{
 			RunID: t.RunID, Prompt: t.Prompt, Steering: steering, Outcome: t.Outcome,
 			Answer: t.Answer, CommentaryEnds: t.CommentaryEnds, ElapsedMS: t.ElapsedMS, Activity: t.Activity,
-			ProjectSession: bySource[t.RunID],
-		}
+			ProjectSession: bySource[t.RunID], ProjectSessionReply: t.ProjectSessionReply,
+		})
 	}
 	return view, nil
 }

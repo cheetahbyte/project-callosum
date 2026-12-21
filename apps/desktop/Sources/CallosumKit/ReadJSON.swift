@@ -39,6 +39,10 @@ public struct Turn: Sendable, Equatable, Decodable {
     public let elapsedMS: Int64?
     public let activity: [String]?
     public let projectSession: SavedProjectSession?
+    private let projectSessionReply: Bool?
+
+    /// Session reports are assistant turns, not messages sent by the user.
+    public var userMessage: String? { projectSessionReply == true ? nil : prompt }
 
     private enum CodingKeys: String, CodingKey {
         case runID = "run_id"
@@ -47,6 +51,7 @@ public struct Turn: Sendable, Equatable, Decodable {
         case outcome
         case answer, activity
         case projectSession = "project_session"
+        case projectSessionReply = "project_session_reply"
         case commentaryEnds = "commentary_ends", elapsedMS = "elapsed_ms"
     }
 }
