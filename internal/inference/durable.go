@@ -224,12 +224,14 @@ type Inbox interface {
 	Close(ctx context.Context, force bool) (Closing, error)
 }
 
-// DelegateCall is one validated delegate call, with defaults applied. The
-// child is an agent run with the same tools as its parent.
+// DelegateCall is one structurally validated delegate call. The child is
+// an agent run with the same tools as its parent. Empty target fields
+// inherit from the parent; runtime resolves and checks the resulting target.
 type DelegateCall struct {
 	OperationID, RequestID, CallID string
 	Brief                          string
 	AllowDelegation                bool
+	Upstream, Model, Effort        string
 }
 
 // Delegation lets a durable run hand briefs to child runs. When

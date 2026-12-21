@@ -303,6 +303,13 @@ type Run struct {
 	Outcome        sql.NullString
 }
 
+type RunModelTarget struct {
+	RunID    string
+	Upstream string
+	Model    string
+	Effort   string
+}
+
 type Steering struct {
 	ID                 string
 	RunID              string

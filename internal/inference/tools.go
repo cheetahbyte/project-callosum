@@ -102,7 +102,10 @@ var toolFields = map[string][]field{
 		{name: "script", required: true, nonEmpty: true, maxBytes: maxScriptBytes, desc: "The Starlark source to run."}},
 	"delegate": {
 		{name: "brief", required: true, nonEmpty: true, desc: "The complete task for the separate agent. It receives only this text, nothing of this conversation."},
-		{name: "allow_delegation", boolean: true, desc: "Whether that agent may delegate one more level itself; defaults to false."}},
+		{name: "allow_delegation", boolean: true, desc: "Whether that agent may delegate one more level itself; defaults to false."},
+		{name: "upstream", nonEmpty: true, desc: "Soma upstream on the same endpoint; omit to inherit yours."},
+		{name: "model", nonEmpty: true, desc: "Model ID on the selected upstream; omit to inherit yours."},
+		{name: "effort", nonEmpty: true, desc: "Reasoning effort: default, off, minimal, low, medium, high or xhigh. Omit to inherit yours; default sends no effort override."}},
 	"delegation_result": {
 		{name: "child_run_id", required: true, nonEmpty: true, desc: "The child run ID that delegate returned."}},
 	"computer_list": {pathField, {name: "offset", number: true, desc: "Zero-based index of the first entry to return."}},
@@ -916,9 +919,13 @@ func delegationCall(ctx context.Context, del *Delegation, dc DelegateCall, c too
 		var a struct {
 			Brief           string `json:"brief"`
 			AllowDelegation bool   `json:"allow_delegation"`
+			Upstream        string `json:"upstream"`
+			Model           string `json:"model"`
+			Effort          string `json:"effort"`
 		}
 		_ = json.Unmarshal(c.args, &a)
 		dc.Brief, dc.AllowDelegation = a.Brief, a.AllowDelegation
+		dc.Upstream, dc.Model, dc.Effort = a.Upstream, a.Model, a.Effort
 		var id string
 		if id, err = del.Delegate(ctx, dc); err == nil {
 			res = acceptedResult(id)

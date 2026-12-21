@@ -118,6 +118,36 @@ func TestDelegateRecordsChildAtomically(t *testing.T) {
 	}
 }
 
+func TestDelegateRecordsAndDeduplicatesChosenTarget(t *testing.T) {
+	s := open(t, t.TempDir())
+	p := root(t, s, allowAll())
+	r := delegateCall(t, p, 1, briefMarker, true)
+	r.Target = &ModelTarget{Upstream: "second", Model: "m2", Effort: "low"}
+	c, err := p.Delegate(t.Context(), r)
+	must(t, err)
+	t.Cleanup(func() { closePending(t, c.Pending) })
+	if rec := inspect(t, s, c.RunID); rec.Endpoint != bind("/ws").Endpoint || rec.Upstream != "second" || rec.Model != "m2" || rec.Effort != "low" {
+		t.Errorf("child attribution = %s/%s/%s/%s", rec.Endpoint, rec.Upstream, rec.Model, rec.Effort)
+	}
+	inherited := admit(t, c.Pending, 1, false)
+	if rec := inspect(t, s, inherited.RunID); rec.Upstream != "second" || rec.Model != "m2" || rec.Effort != "low" {
+		t.Errorf("inherited target = %s/%s/%s", rec.Upstream, rec.Model, rec.Effort)
+	}
+	dup, err := p.Delegate(t.Context(), r)
+	if err != nil || !dup.Duplicate || dup.RunID != c.RunID || dup.Pending != nil {
+		t.Fatalf("same target replay = %+v, %v", dup, err)
+	}
+	for _, changed := range []*ModelTarget{nil, {Upstream: "another", Model: "m2", Effort: "low"}, {Upstream: "second", Model: "another", Effort: "low"}, {Upstream: "second", Model: "m2", Effort: "high"}} {
+		r.Target = changed
+		if got, err := p.Delegate(t.Context(), r); !errors.Is(err, ErrInvalid) || got != (Child{}) {
+			t.Errorf("changed target replay %+v = %+v, %v", changed, got, err)
+		}
+	}
+	if children := inspect(t, s, p.RunID).Children; len(children) != 1 || children[0].RunID != c.RunID {
+		t.Errorf("children after replays = %+v", children)
+	}
+}
+
 func TestPolicyRefusalRecordsNothing(t *testing.T) {
 	dir := t.TempDir()
 	s := open(t, dir)

@@ -501,13 +501,13 @@ func TestDelegationTreeLimitsRefuse(t *testing.T) {
 }
 
 // TestDelegationTreeSharesTheRequestLimit: the tree's shared request limit
-// counts the root's requests, so neither a child nor the root sends a
-// request past it; both fail without sending.
+// counts the root's requests, even if the child uses a different model.
+// Neither the child nor the root sends a request past the limit.
 func TestDelegationTreeSharesTheRequestLimit(t *testing.T) {
 	rt, _, _ := host(t, runtime.Seams{TreeRequests: 1})
 	gateway := newScripted(t, func(_ int, req wire.Request) string {
 		if delegFrom(req, delegRootTask) && delegReplies(req) == 0 {
-			return calls(delegBlock("d1", map[string]any{"brief": "CHILD-L"}))
+			return calls(delegBlock("d1", map[string]any{"brief": "CHILD-L", "model": "alternate"}))
 		}
 		return answer("over the limit")
 	})
@@ -522,6 +522,9 @@ func TestDelegationTreeSharesTheRequestLimit(t *testing.T) {
 	settled := delegOnly(t, &seen, runtime.EventChildSettled)
 	if settled.Child.Requests != 0 || settled.Child.Outcome == "completed" {
 		t.Errorf("child settled %+v, want it ended without a request", *settled.Child)
+	}
+	if rec := delegRecord(t, rt, settled.RunID); rec.Model != "alternate" {
+		t.Errorf("child model = %q, want alternate even though no request was sent", rec.Model)
 	}
 }
 

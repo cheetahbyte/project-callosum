@@ -35,6 +35,9 @@ SELECT CAST(coalesce(max(seq), 0) + 1 AS INTEGER) FROM messages WHERE conversati
 -- name: InsertRun :exec
 INSERT INTO runs (id, conversation_id, seq, started_at) VALUES (?, ?, ?, ?);
 
+-- name: InsertRunModelTarget :exec
+INSERT INTO run_model_targets (run_id, upstream, model, effort) VALUES (?, ?, ?, ?);
+
 -- name: FinishRun :execrows
 UPDATE runs SET outcome = ?, finished_at = ? WHERE id = ? AND outcome IS NULL;
 
@@ -138,12 +141,14 @@ SELECT id FROM runs WHERE id >= sqlc.arg(low) AND id < sqlc.arg(high) ORDER BY i
 
 -- name: GetRunRecord :one
 SELECT r.id, r.conversation_id, r.started_at, r.finished_at, r.outcome,
-       c.workspace, c.endpoint, c.upstream, c.model, c.handoff_of,
+       c.workspace, c.endpoint, CAST(coalesce(t.upstream, c.upstream) AS TEXT) AS upstream,
+       CAST(coalesce(t.model, c.model) AS TEXT) AS model, CAST(coalesce(t.effort, '') AS TEXT) AS effort, c.handoff_of,
        w.agent_id, w.instance_id, w.computer, w.initiator, w.instruction_seq, w.provider, w.state,
        w.format, w.retain_context, w.client_request_id, w.follows_run_id, w.cancel_accepted_at, w.side_of_run_id, w.side_kind
 FROM runs r
 JOIN conversations c ON c.id = r.conversation_id
 JOIN work_runs w ON w.run_id = r.id
+LEFT JOIN run_model_targets t ON t.run_id = r.id
 WHERE r.id = ?;
 
 -- name: GetGrant :one
@@ -291,20 +296,26 @@ SELECT CAST(length(CAST(content AS BLOB)) AS INTEGER) AS size FROM context_snaps
 SELECT r.conversation_id, r.outcome, w.closing_at, w.cancel_accepted_at,
        EXISTS (SELECT 1 FROM recoveries rec WHERE rec.run_id = r.id) AS decided,
        g.id AS grant_id,
-       c.workspace, c.endpoint, c.upstream, c.model
+       c.workspace, c.endpoint, CAST(coalesce(t.upstream, c.upstream) AS TEXT) AS upstream,
+       CAST(coalesce(t.model, c.model) AS TEXT) AS model, CAST(coalesce(t.effort, '') AS TEXT) AS effort
 FROM runs r
 JOIN work_runs w ON w.run_id = r.id
 JOIN grants g ON g.run_id = r.id
 JOIN conversations c ON c.id = r.conversation_id
+LEFT JOIN run_model_targets t ON t.run_id = r.id
 WHERE r.id = ?;
 
 -- name: GetDelegation :many
 SELECT * FROM delegations WHERE child_run_id = ?;
 
 -- name: DelegationByKey :many
-SELECT d.child_run_id, d.depth, d.allow_delegation, d.brief_sha256, r.conversation_id
+SELECT d.child_run_id, d.depth, d.allow_delegation, d.brief_sha256, r.conversation_id,
+       CAST(coalesce(t.upstream, c.upstream) AS TEXT) AS upstream,
+       CAST(coalesce(t.model, c.model) AS TEXT) AS model, CAST(coalesce(t.effort, '') AS TEXT) AS effort
 FROM delegations d
 JOIN runs r ON r.id = d.child_run_id
+JOIN conversations c ON c.id = r.conversation_id
+LEFT JOIN run_model_targets t ON t.run_id = r.id
 WHERE d.parent_run_id = ? AND d.request_id = ? AND d.call_id = ?;
 
 -- name: DelegateOperation :one

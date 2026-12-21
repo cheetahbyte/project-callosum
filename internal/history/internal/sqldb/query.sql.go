@@ -67,11 +67,13 @@ const admissionParent = `-- name: AdmissionParent :one
 SELECT r.conversation_id, r.outcome, w.closing_at, w.cancel_accepted_at,
        EXISTS (SELECT 1 FROM recoveries rec WHERE rec.run_id = r.id) AS decided,
        g.id AS grant_id,
-       c.workspace, c.endpoint, c.upstream, c.model
+       c.workspace, c.endpoint, CAST(coalesce(t.upstream, c.upstream) AS TEXT) AS upstream,
+       CAST(coalesce(t.model, c.model) AS TEXT) AS model, CAST(coalesce(t.effort, '') AS TEXT) AS effort
 FROM runs r
 JOIN work_runs w ON w.run_id = r.id
 JOIN grants g ON g.run_id = r.id
 JOIN conversations c ON c.id = r.conversation_id
+LEFT JOIN run_model_targets t ON t.run_id = r.id
 WHERE r.id = ?
 `
 
@@ -86,6 +88,7 @@ type AdmissionParentRow struct {
 	Endpoint         string
 	Upstream         string
 	Model            string
+	Effort           string
 }
 
 func (q *Queries) AdmissionParent(ctx context.Context, id string) (AdmissionParentRow, error) {
@@ -102,6 +105,7 @@ func (q *Queries) AdmissionParent(ctx context.Context, id string) (AdmissionPare
 		&i.Endpoint,
 		&i.Upstream,
 		&i.Model,
+		&i.Effort,
 	)
 	return i, err
 }
@@ -848,9 +852,13 @@ func (q *Queries) DelegateOperation(ctx context.Context, arg DelegateOperationPa
 }
 
 const delegationByKey = `-- name: DelegationByKey :many
-SELECT d.child_run_id, d.depth, d.allow_delegation, d.brief_sha256, r.conversation_id
+SELECT d.child_run_id, d.depth, d.allow_delegation, d.brief_sha256, r.conversation_id,
+       CAST(coalesce(t.upstream, c.upstream) AS TEXT) AS upstream,
+       CAST(coalesce(t.model, c.model) AS TEXT) AS model, CAST(coalesce(t.effort, '') AS TEXT) AS effort
 FROM delegations d
 JOIN runs r ON r.id = d.child_run_id
+JOIN conversations c ON c.id = r.conversation_id
+LEFT JOIN run_model_targets t ON t.run_id = r.id
 WHERE d.parent_run_id = ? AND d.request_id = ? AND d.call_id = ?
 `
 
@@ -866,6 +874,9 @@ type DelegationByKeyRow struct {
 	AllowDelegation int64
 	BriefSha256     string
 	ConversationID  string
+	Upstream        string
+	Model           string
+	Effort          string
 }
 
 func (q *Queries) DelegationByKey(ctx context.Context, arg DelegationByKeyParams) ([]DelegationByKeyRow, error) {
@@ -883,6 +894,9 @@ func (q *Queries) DelegationByKey(ctx context.Context, arg DelegationByKeyParams
 			&i.AllowDelegation,
 			&i.BriefSha256,
 			&i.ConversationID,
+			&i.Upstream,
+			&i.Model,
+			&i.Effort,
 		); err != nil {
 			return nil, err
 		}
@@ -1804,12 +1818,14 @@ func (q *Queries) GetResponsibility(ctx context.Context, id string) ([]Assistant
 
 const getRunRecord = `-- name: GetRunRecord :one
 SELECT r.id, r.conversation_id, r.started_at, r.finished_at, r.outcome,
-       c.workspace, c.endpoint, c.upstream, c.model, c.handoff_of,
+       c.workspace, c.endpoint, CAST(coalesce(t.upstream, c.upstream) AS TEXT) AS upstream,
+       CAST(coalesce(t.model, c.model) AS TEXT) AS model, CAST(coalesce(t.effort, '') AS TEXT) AS effort, c.handoff_of,
        w.agent_id, w.instance_id, w.computer, w.initiator, w.instruction_seq, w.provider, w.state,
        w.format, w.retain_context, w.client_request_id, w.follows_run_id, w.cancel_accepted_at, w.side_of_run_id, w.side_kind
 FROM runs r
 JOIN conversations c ON c.id = r.conversation_id
 JOIN work_runs w ON w.run_id = r.id
+LEFT JOIN run_model_targets t ON t.run_id = r.id
 WHERE r.id = ?
 `
 
@@ -1823,6 +1839,7 @@ type GetRunRecordRow struct {
 	Endpoint         string
 	Upstream         string
 	Model            string
+	Effort           string
 	HandoffOf        sql.NullString
 	AgentID          string
 	InstanceID       string
@@ -1853,6 +1870,7 @@ func (q *Queries) GetRunRecord(ctx context.Context, id string) (GetRunRecordRow,
 		&i.Endpoint,
 		&i.Upstream,
 		&i.Model,
+		&i.Effort,
 		&i.HandoffOf,
 		&i.AgentID,
 		&i.InstanceID,
@@ -2649,6 +2667,27 @@ func (q *Queries) InsertRun(ctx context.Context, arg InsertRunParams) error {
 		arg.ConversationID,
 		arg.Seq,
 		arg.StartedAt,
+	)
+	return err
+}
+
+const insertRunModelTarget = `-- name: InsertRunModelTarget :exec
+INSERT INTO run_model_targets (run_id, upstream, model, effort) VALUES (?, ?, ?, ?)
+`
+
+type InsertRunModelTargetParams struct {
+	RunID    string
+	Upstream string
+	Model    string
+	Effort   string
+}
+
+func (q *Queries) InsertRunModelTarget(ctx context.Context, arg InsertRunModelTargetParams) error {
+	_, err := q.db.ExecContext(ctx, insertRunModelTarget,
+		arg.RunID,
+		arg.Upstream,
+		arg.Model,
+		arg.Effort,
 	)
 	return err
 }

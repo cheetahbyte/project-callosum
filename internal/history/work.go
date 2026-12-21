@@ -199,13 +199,13 @@ type Entry struct {
 
 // RunRecord is the work history of one run.
 type RunRecord struct {
-	RunID, ConversationID                                                                    string
-	InstructionSeq                                                                           int64 // sequence of the user message in the conversation
-	Initiator, AgentID, InstanceID, Computer, Workspace, Provider, Endpoint, Upstream, Model string
-	State                                                                                    string // stored state
-	Outcome                                                                                  string // terminal outcome, or "" for an incomplete record
-	StartedAt                                                                                time.Time
-	FinishedAt                                                                               time.Time
+	RunID, ConversationID                                                                            string
+	InstructionSeq                                                                                   int64 // sequence of the user message in the conversation
+	Initiator, AgentID, InstanceID, Computer, Workspace, Provider, Endpoint, Upstream, Model, Effort string
+	State                                                                                            string // stored state
+	Outcome                                                                                          string // terminal outcome, or "" for an incomplete record
+	StartedAt                                                                                        time.Time
+	FinishedAt                                                                                       time.Time
 	// Tools reports an agent run, offered the workspace tools; false is a
 	// text-only run.
 	Tools bool
@@ -663,7 +663,7 @@ func (s *Store) Inspect(ctx context.Context, runID string) (RunRecord, error) {
 	rec := RunRecord{
 		RunID: r.ID, ConversationID: r.ConversationID, InstructionSeq: r.InstructionSeq,
 		Initiator: r.Initiator, AgentID: r.AgentID, InstanceID: r.InstanceID, Computer: r.Computer,
-		Workspace: r.Workspace, Provider: r.Provider, Endpoint: r.Endpoint, Upstream: r.Upstream, Model: r.Model,
+		Workspace: r.Workspace, Provider: r.Provider, Endpoint: r.Endpoint, Upstream: r.Upstream, Model: r.Model, Effort: r.Effort,
 		State: r.State, Outcome: r.Outcome.String, StartedAt: time.Unix(0, r.StartedAt), FinishedAt: timeOf(r.FinishedAt),
 		Format: int(r.Format), Retained: r.RetainContext == 1, ClientRequest: requestid.Display(r.ClientRequestID.String),
 		FollowsRunID: r.FollowsRunID.String, SideOf: r.SideOfRunID.String, SideKind: r.SideKind.String,

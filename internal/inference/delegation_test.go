@@ -375,7 +375,8 @@ func TestDelegateSchemaHasOnlyItsArguments(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := schema.Properties
-	if len(p) != 2 || p["brief"].Type != "string" || p["allow_delegation"].Type != "boolean" ||
+	if len(p) != 5 || p["brief"].Type != "string" || p["allow_delegation"].Type != "boolean" ||
+		p["upstream"].Type != "string" || p["model"].Type != "string" || p["effort"].Type != "string" ||
 		!slices.Equal(schema.Required, []string{"brief"}) || schema.AdditionalProperties {
 		t.Fatalf("delegate schema = %s", tools[i].Schema)
 	}
@@ -393,9 +394,12 @@ func TestDelegationArgumentsAreValidatedBeforeDelegating(t *testing.T) {
 		{"missing brief", "delegate", `{}`, `"brief" is required`},
 		{"empty brief", "delegate", `{"brief":""}`, `"brief" must not be empty`},
 		{"brief not a string", "delegate", `{"brief":7}`, `"brief" must be a string`},
-		{"tools argument", "delegate", `{"brief":"b","tools":"read_only"}`, `only the fields "brief", "allow_delegation" are allowed`},
+		{"endpoint forbidden", "delegate", `{"brief":"b","endpoint":"https://elsewhere.test"}`, `only the fields "brief", "allow_delegation", "upstream", "model", "effort" are allowed`},
 		{"flag not a boolean", "delegate", `{"brief":"b","allow_delegation":"yes"}`, `"allow_delegation" must be true or false`},
-		{"extra field", "delegate", `{"brief":"b","wait":true}`, `only the fields "brief", "allow_delegation" are allowed`},
+		{"token forbidden", "delegate", `{"brief":"b","token":"replacement"}`, `only the fields "brief", "allow_delegation", "upstream", "model", "effort" are allowed`},
+		{"upstream not a string", "delegate", `{"brief":"b","upstream":7}`, `"upstream" must be a string`},
+		{"empty model", "delegate", `{"brief":"b","model":""}`, `"model" must not be empty`},
+		{"effort not a string", "delegate", `{"brief":"b","effort":true}`, `"effort" must be a string`},
 		{"missing child ID", "delegation_result", `{}`, `"child_run_id" is required`},
 	}
 	for _, tc := range cases {
