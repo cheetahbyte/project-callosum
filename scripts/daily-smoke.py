@@ -92,6 +92,10 @@ class SomaServer(ThreadingHTTPServer):
                 self.issue = exc
 
 
+class YieldingReply(str):
+    """A final reply that can be superseded by a delegated result."""
+
+
 class SomaHandler(BaseHTTPRequestHandler):
     timeout = 3  # Bound reads even if a candidate sends an incomplete request.
 
@@ -122,7 +126,8 @@ class SomaHandler(BaseHTTPRequestHandler):
             require(script is not None, "unexpected Soma request (offline or already complete)")
             reply = script.send(request)
             if isinstance(reply, str):
-                setattr(server, name, None)
+                if not isinstance(reply, YieldingReply):
+                    setattr(server, name, None)
                 blocks, reason = [{"type": "text", "text": reply}], "stop"
             else:
                 blocks, reason = reply, "tool_calls"

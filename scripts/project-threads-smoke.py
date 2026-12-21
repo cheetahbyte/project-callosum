@@ -46,12 +46,19 @@ def run(binary):
                 req = yield [daily.tool("delegate", brief=child_prompt)]
                 accepted = daily.result(req, "delegate")
                 daily.require(accepted.get("child_run_id"), "delegation was not accepted")
+                # A child can settle before, during or after the second request.
+                # A final reply without the notice yields; the next request must carry it.
+                notice = "[Callosum delegated result: child run " + accepted["child_run_id"]
+                if not any(daily.text(m).startswith(notice) for m in req["messages"]):
+                    req = yield daily.YieldingReply("Waiting for the child.")
+                daily.require(any(daily.text(m).startswith(notice) for m in req["messages"]),
+                              "parent never received its delegated result")
                 yield "parent answer"
 
             parent_script, child_script = parent(), reply("child answer")
             server.reset(parent_script, side=(child_prompt, child_script))
             next(parent_script)
-            proc = repo.spawn([binary, "--timeout", "8s", "--max-requests", "2", "Root conversation"], repo.env | repo.soma)
+            proc = repo.spawn([binary, "--timeout", "8s", "Root conversation"], repo.env | repo.soma)
             if server.issue:
                 raise server.issue
             daily.require(proc.returncode == 0, f"delegated run failed: {proc.stderr}")
