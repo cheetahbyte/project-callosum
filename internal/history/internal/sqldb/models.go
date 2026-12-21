@@ -260,6 +260,12 @@ type ProjectAgent struct {
 	RemovedAt   sql.NullInt64
 }
 
+type ProjectAgentChat struct {
+	ProjectID   string
+	AssistantID string
+	WorkID      string
+}
+
 type ProjectAgentRun struct {
 	RequestID  string
 	WorkID     string

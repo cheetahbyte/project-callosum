@@ -70,7 +70,8 @@ func (h *Host) handleStart(w http.ResponseWriter, req *http.Request) {
 		h.writeError(w, http.StatusBadRequest, wire.CodeInvalidRequest, msg)
 		return
 	}
-	if strings.HasPrefix(start.RequestID, runtime.AgentTurnRequestPrefix) || strings.HasPrefix(start.RequestID, runtime.AssignmentRequestPrefix) {
+	if strings.HasPrefix(start.RequestID, runtime.AgentTurnRequestPrefix) || strings.HasPrefix(start.RequestID, runtime.AssignmentRequestPrefix) ||
+		strings.HasPrefix(start.RequestID, runtime.ProjectAgentChatRequestPrefix) {
 		h.writeError(w, http.StatusBadRequest, wire.CodeInvalidRequest, "request_id uses a reserved project prefix")
 		return
 	}

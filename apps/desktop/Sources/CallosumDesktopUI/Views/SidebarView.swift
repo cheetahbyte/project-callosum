@@ -4,11 +4,11 @@ import SwiftUI
 /// Projects own chats. A thread carries its checkout; Git never needs its own row.
 struct SidebarView: View {
     let model: AppModel
-    @AppStorage("sidebarProjectAgentsExpanded") private var agentsExpanded = true
     @AppStorage("sidebarProjectsExpanded") private var projectsExpanded = true
 
     private var currentChat: String? {
-        switch model.detail {
+        guard model.agentChats.selected == nil else { return nil }
+        return switch model.detail {
         case .conversation(let id): id
         case .run, .file:
             if case .conversation(let id) = model.returnDetail { id } else { nil }
@@ -21,10 +21,8 @@ struct SidebarView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 6) {
-                        sectionHeader("Project Agents", expanded: $agentsExpanded)
-                        if agentsExpanded {
-                            SidebarProjectAgents(directory: model.selectedProject, executable: model.callosum)
-                                .id(model.selectedProject)
+                        SidebarProjectAgents(chats: model.agentChats) {
+                            model.agentChats.reload(executable: model.callosum)
                         }
                         HStack(spacing: 0) {
                             sectionHeader("Projects", expanded: $projectsExpanded)
@@ -105,7 +103,7 @@ struct SidebarView: View {
                 Button { model.newConversation() } label: {
                     chatLabel("New Chat", icon: "square.and.pencil")
                 }
-                .buttonStyle(NavigationRow(selected: model.detail == .newConversation))
+                .buttonStyle(NavigationRow(selected: model.agentChats.selected == nil && model.detail == .newConversation))
                 .help("New Chat (⌘N)")
             }
             if model.callosum == nil {
@@ -150,7 +148,7 @@ struct SidebarView: View {
     }
 }
 
-private struct NavigationRow: ButtonStyle {
+struct NavigationRow: ButtonStyle {
     let selected: Bool
     @State private var hovered = false
 

@@ -19,6 +19,7 @@
 
 ## M8 proposals
 
+- [Persistent project agent chats](0050-project-agent-chat.md): open an agent’s project chat independent of the selected checkout.
 - [Desktop Project Agents](0049-desktop-project-agents.md): discover the selected project’s current agents in a collapsible sidebar section.
 
 - [Projects and conversations](0046-conversation-first.md): open a chat across linked checkouts without navigating Git branches or delegated runs.

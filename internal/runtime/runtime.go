@@ -313,6 +313,7 @@ type Request struct {
 
 	assistantRoute    *history.AssistantRoute
 	projectTurnWorkID string
+	projectChatWorkID string
 }
 
 // ValidRequestID reports whether id can name a request.

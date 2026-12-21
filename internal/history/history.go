@@ -152,6 +152,8 @@ type Options struct {
 	Effort string
 	// ProjectTurnWorkID requires this project work to still hold the conversation at admission.
 	ProjectTurnWorkID string
+	// ProjectChatWorkID binds a first accepted chat turn to its permanent identity.
+	ProjectChatWorkID string
 	// AssistantTriggerID authorizes admission for this recorded trigger.
 	AssistantTriggerID string
 	// AssistantRoute pins an attributed continuation, never a new or side run.
@@ -928,6 +930,9 @@ func (s *Store) accept(ctx context.Context, p *Pending, b Binding, isNew bool, p
 }
 
 func recordTurnMetadata(ctx context.Context, q *sqldb.Queries, p *Pending, b Binding, isNew bool, workID string, o Options) error {
+	if err := bindProjectChat(ctx, q, o.ProjectChatWorkID, p.ID); err != nil {
+		return err
+	}
 	if !isNew || o.ModelChoice != nil || o.Effort != "" {
 		target := ModelTarget{Upstream: b.Upstream, Model: b.Model, Effort: o.Effort}
 		if err := recordModelTarget(ctx, q, p.RunID, target, o.ModelChoice, o.ExpectedRunID); err != nil {

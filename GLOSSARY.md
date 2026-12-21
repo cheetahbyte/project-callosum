@@ -14,6 +14,9 @@ _Avoid_: Bot, session
 A persistent **Agent** associated with a **Project** across conversations and assignments. A project can have none, one or several.
 _Avoid_: Project owner, mandatory coordinator
 
+**Project agent chat**:
+A persistent **Conversation** between the user and a **Project agent** in one **Project**. It is separate from conversations where the agent carries out assignments or takes over work.
+
 **Assignment**:
 Independent work a user gives a **Project agent**, carried out in a new **Conversation**.
 _Avoid_: Task, trigger

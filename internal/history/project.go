@@ -355,6 +355,15 @@ func (s *Store) TakeOver(ctx context.Context, workspace, projectID, assistantID,
 			w = agentWorkOf(held[0])
 			return nil
 		}
+		if len(held) > 0 {
+			chat, readErr := q.IsProjectChat(ctx, held[0].ID)
+			if readErr != nil {
+				return readErr
+			}
+			if chat {
+				return refuse(ErrProjectChatTakeover)
+			}
+		}
 		latest, err := q.LatestRun(ctx, conv)
 		if err != nil {
 			return err

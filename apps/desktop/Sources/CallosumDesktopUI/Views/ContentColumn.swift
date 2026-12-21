@@ -4,6 +4,14 @@ struct ContentColumn: View {
     let model: AppModel
 
     var body: some View {
+        if let chat = model.agentChats.selected {
+            ProjectAgentChatView(chat: chat, app: model).id(ObjectIdentifier(chat))
+        } else {
+            projectDetail
+        }
+    }
+
+    @ViewBuilder private var projectDetail: some View {
         switch model.detail {
         case nil:
             emptyState

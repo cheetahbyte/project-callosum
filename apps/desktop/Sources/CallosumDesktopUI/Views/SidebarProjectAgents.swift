@@ -1,61 +1,53 @@
 import CallosumKit
 import SwiftUI
 
-/// The view is mounted only while expanded. A new request clears the old
-/// project's results, and cancellation prevents late results from applying.
 struct SidebarProjectAgents: View {
-    let directory: String?
-    let executable: URL?
-    @State private var agents: Loadable<[ProjectAgent]> = .idle
-
-    private struct Request: Equatable {
-        let directory: String
-        let executable: URL
-    }
-
-    private var request: Request? {
-        guard let directory, let executable else { return nil }
-        return Request(directory: directory, executable: executable)
-    }
+    let chats: ProjectAgentChatsModel
+    let reload: () -> Void
 
     var body: some View {
-        Group {
-            if directory == nil {
-                note("Select a project to see its agents.")
-            } else if executable == nil {
-                note("Project agents unavailable.").help("Choose Callosum in Settings.")
-            } else {
-                switch agents {
-                case .idle, .loading:
-                    note("Loading agents…")
-                case .failed(let reason):
-                    note("Couldn’t load project agents.").help(reason)
-                case .loaded(let members) where members.isEmpty:
-                    note("No project agents yet.")
-                case .loaded(let members):
-                    ForEach(members) { agent in
-                        Label(agent.name, systemImage: "person.crop.circle")
-                            .font(.subheadline)
-                            .lineLimit(1)
-                            .help(agent.name)
-                            .padding(.horizontal, 9)
-                            .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+        HStack {
+            Text("Project Agents").accessibilityAddTraits(.isHeader)
+            Spacer()
+            Button(action: reload) {
+                Image(systemName: "arrow.clockwise")
+                    .frame(width: 24, height: 24)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Refresh Project Agents")
+            .help("Refresh Project Agents")
+        }
+        .font(.system(size: 12, weight: .semibold))
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 9)
+        .frame(minHeight: 30)
+
+        switch chats.entries {
+        case .idle, .loading:
+            note("Loading agents…")
+        case .failed(let reason):
+            note("Couldn’t load project agents.").help(reason)
+        case .loaded(let entries) where entries.isEmpty:
+            note("No project agents yet.")
+        case .loaded(let entries):
+            ForEach(entries) { entry in
+                let selected = chats.selected?.entry.id == entry.id
+                Button { chats.open(entry) } label: {
+                    HStack(spacing: 9) {
+                        Image(systemName: selected ? "person.crop.circle.fill" : "person.crop.circle")
+                            .foregroundStyle(selected ? Color.accentColor : Color.secondary)
+                            .frame(width: 18)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(entry.name).font(.subheadline)
+                            Text(entry.projectName).font(.caption).foregroundStyle(.secondary)
+                        }
+                        .lineLimit(1)
                     }
                 }
-            }
-        }
-        .task(id: request) {
-            guard let request else { return }
-            agents = .loading
-            do {
-                let tool = Callosum(executable: request.executable,
-                                    checkout: URL(fileURLWithPath: request.directory, isDirectory: true))
-                let members = try await tool.projectAgents()
-                guard !Task.isCancelled else { return }
-                agents = .loaded(members)
-            } catch {
-                guard !Task.isCancelled else { return }
-                agents = .failed(error.localizedDescription)
+                .buttonStyle(NavigationRow(selected: selected))
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .help("Chat with \(entry.name) · \(entry.projectName)")
             }
         }
     }

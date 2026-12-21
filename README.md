@@ -236,6 +236,10 @@ curl --unix-socket "$socket" -H 'Content-Type: application/json' \
 
 Use `GET /v1/jobs` to find jobs after reconnecting, even if you did not save an ID. Use a job ID at `GET /v1/jobs/ID` for status, `GET /v1/jobs/ID/output?from=0` for retained output (base64 in JSON), or `POST /v1/jobs/ID/stop` to request cancellation. Resend the same request ID and arguments to recover an uncertain start without launching twice. The host must stay alive for the job to continue. A job uses the configured checkout's writer slot and runs as the host's OS user. Paired network and browser clients cannot use this API.
 
+### Project agent chats
+
+Once you add an assistant to a project, open it under **Project Agents** in the desktop sidebar. Its dedicated chat is separate from project work sessions and is available without selecting a folder first. From the project's original checkout, you can also use `callosum project chat ASSISTANT "message"` and inspect the saved chat ID with `callosum read project-agent-chats`.
+
 ### Hosted project agent turns
 
 After taking over an idle conversation with `callosum project takeover AGENT CONVERSATION`, use the [local hosted agent turn API](docs/specs/0048-hosted-project-agent-turns.md) to continue as that agent. Start `callosum host serve --socket PATH` in the same checkout. The `POST /v1/project-agent-turns` body includes `project_id`, `assistant_id`, the full `conversation_id`, `request_id`, and `prompt`. The returned run ID works with the ordinary hosted attach and cancel commands. Quitting the client does not stop the host or this turn.

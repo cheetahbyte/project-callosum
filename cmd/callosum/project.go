@@ -21,6 +21,7 @@ const projectUsage = `Usage: callosum project create NAME
        callosum project list
        callosum project status [NAME]
        callosum project agent add|remove ASSISTANT
+       callosum project chat [AGENT FLAGS] ASSISTANT "message"
        callosum project assign [AGENT FLAGS] ASSISTANT "instruction"
        callosum project takeover ASSISTANT CONVERSATION_ID
        callosum project turn [AGENT FLAGS] ASSISTANT CONVERSATION_ID "message"
@@ -48,12 +49,12 @@ to end. turn asks the responsible agent to take that next step as a new
 agent run; it never becomes a follow-up and is refused while a run is
 active. Direct resume still works in any conversation and stays direct.
 --id names an assignment or turn so that resending it starts nothing new.
-assign and turn stream like a prompt and end with an agent-run line on
+chat, assign and turn stream like a prompt and end with an agent-run line on
 stderr; with --json they print one JSON object {"version","run"} instead
 of the answer. Every other subcommand prints one JSON object with a
 version field: the project, the project list, {"version","work"} for
 takeover, or the attribution of each run of a conversation for who.
-None of these except assign and turn contacts a model.`
+None of these except chat, assign and turn contacts a model.`
 
 // projectCommand runs `callosum project ...`. Each subcommand is one call
 // into the runtime; this function only parses and renders.
@@ -77,7 +78,7 @@ func projectCommand(args []string, out, errOut io.Writer) int {
 	set := map[string]bool{}
 	flags.Visit(func(f *flag.Flag) { set[f.Name] = true })
 	pos := flags.Args()
-	agentRun := sub == "assign" || sub == "turn"
+	agentRun := sub == "assign" || sub == "turn" || sub == "chat"
 	var allowed []string
 	if agentRun {
 		allowed = []string{"json", "id", "timeout", "model", "effort"}
@@ -112,7 +113,7 @@ func projectArity(sub string, pos []string) bool {
 		return len(pos) <= 1
 	case "agent":
 		return len(pos) == 2 && (pos[0] == "add" || pos[0] == "remove")
-	case "assign", "takeover":
+	case "assign", "takeover", "chat":
 		return len(pos) == 2
 	case "turn":
 		return len(pos) == 3
@@ -227,9 +228,12 @@ func projectAgentRun(rt *runtime.Runtime, sub string, pos []string, opt runtime.
 		opt.Observe = observe
 		var result inference.Result
 		var err error
-		if sub == "assign" {
+		switch sub {
+		case "chat":
+			run, result, err = rt.ProjectAgentChat(ctx, p.ID, a.ID, pos[1], opt)
+		case "assign":
 			run, result, err = rt.AssignWork(ctx, p.ID, a.ID, pos[1], opt)
-		} else {
+		default:
 			run, result, err = rt.AgentTurn(ctx, p.ID, a.ID, pos[1], pos[2], opt)
 		}
 		return result, err

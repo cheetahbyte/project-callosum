@@ -31,7 +31,7 @@ public struct Callosum: Sendable {
         return saved.turns
     }
 
-    private func readConversation(_ id: String) async throws -> ConversationView {
+    func readConversation(_ id: String) async throws -> ConversationView {
         try Self.require(id, "conversation ID")
         return try await read(["conversation", id], as: ConversationView.self)
     }

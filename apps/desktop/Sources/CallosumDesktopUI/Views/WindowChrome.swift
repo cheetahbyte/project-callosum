@@ -7,7 +7,14 @@ struct WindowChrome: ViewModifier {
     func body(content: Content) -> some View {
         content
             .toolbar {
-                if model.canReturnToConversation {
+                if model.agentChats.selected != nil {
+                    ToolbarItem(placement: .navigation) {
+                        Button { model.agentChats.close() } label: {
+                            Label("Back to Projects", systemImage: "chevron.backward")
+                        }
+                        .help("Back to Projects (⌘[)")
+                    }
+                } else if model.canReturnToConversation {
                     ToolbarItem(placement: .navigation) {
                         Button { model.returnToConversation() } label: {
                             Label("Back to Conversation", systemImage: "chevron.backward")
@@ -15,28 +22,8 @@ struct WindowChrome: ViewModifier {
                         .help("Back to Conversation (⌘[)")
                     }
                 }
-                ToolbarItemGroup(placement: .primaryAction) {
-                    CheckoutMenu(model: model)
-                    Menu {
-                        Button("Refresh Project", systemImage: "arrow.clockwise") { model.refresh() }
-                            .disabled(model.selectedProject == nil)
-                        Button("Assistants…", systemImage: "person.crop.circle") { model.assistants.isPresented = true }
-                            .disabled(model.selectedCheckout == nil)
-                        Divider()
-                        Button("Host Status…", systemImage: "server.rack") { showsHostStatus = true }
-                            .disabled(model.selectedCheckout == nil)
-                    } label: {
-                        Label("More Actions", systemImage: "ellipsis.circle")
-                    }
-                    .menuIndicator(.hidden)
-                    .help("More Actions")
-                }
-                ToolbarSpacer(.fixed, placement: .primaryAction)
-                ToolbarItem(placement: .primaryAction) {
-                    Button { model.isInspectorShown.toggle() } label: {
-                        Label(model.isInspectorShown ? "Hide Inspector" : "Show Inspector", systemImage: "sidebar.trailing")
-                    }
-                    .help("Review, activity and inbox (⌥⌘I)")
+                if model.agentChats.selected == nil {
+                    projectToolbar
                 }
             }
             .alert("Host Status", isPresented: $showsHostStatus) {
@@ -45,6 +32,32 @@ struct WindowChrome: ViewModifier {
             } message: {
                 Text(hostStatus)
             }
+    }
+
+    @ToolbarContentBuilder private var projectToolbar: some ToolbarContent {
+        ToolbarItemGroup(placement: .primaryAction) {
+            CheckoutMenu(model: model)
+            Menu {
+                Button("Refresh Project", systemImage: "arrow.clockwise") { model.refresh() }
+                    .disabled(model.selectedProject == nil)
+                Button("Assistants…", systemImage: "person.crop.circle") { model.assistants.isPresented = true }
+                    .disabled(model.selectedCheckout == nil)
+                Divider()
+                Button("Host Status…", systemImage: "server.rack") { showsHostStatus = true }
+                    .disabled(model.selectedCheckout == nil)
+            } label: {
+                Label("More Actions", systemImage: "ellipsis.circle")
+            }
+            .menuIndicator(.hidden)
+            .help("More Actions")
+        }
+        ToolbarSpacer(.fixed, placement: .primaryAction)
+        ToolbarItem(placement: .primaryAction) {
+            Button { model.isInspectorShown.toggle() } label: {
+                Label(model.isInspectorShown ? "Hide Inspector" : "Show Inspector", systemImage: "sidebar.trailing")
+            }
+            .help("Review, activity and inbox (⌥⌘I)")
+        }
     }
 
     private var hostStatus: String {

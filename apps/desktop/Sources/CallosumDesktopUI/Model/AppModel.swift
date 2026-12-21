@@ -81,6 +81,8 @@ public final class AppModel {
         return AssistantsContext(executable: tool, checkout: checkout)
     }
 
+    let agentChats = ProjectAgentChatsModel()
+
     @ObservationIgnored private var checkoutsTask: Task<Void, Never>?
     @ObservationIgnored private var projectThreadsTask: Task<Void, Never>?
     @ObservationIgnored private var conversationsTask: Task<Void, Never>?
@@ -143,8 +145,12 @@ public final class AppModel {
         let before = resolved
         resolveBinaries()
         guard resolved != before else { return Task {} }
-        guard let checkout = selectedCheckout else { return reloadProjectThreads() }
-        return selectCheckout(checkout, detail: detail)
+        let agents = before[.callosum] != callosum ? agentChats.reload(executable: callosum) : nil
+        let checkout = selectedCheckout.map { selectCheckout($0, detail: detail, savedTurns: nil) } ?? reloadProjectThreads()
+        return Task {
+            await agents?.value
+            await checkout.value
+        }
     }
 
     private func resolveBinaries() {
@@ -221,8 +227,8 @@ public final class AppModel {
     }
 
     private func selectNewComposer(in checkout: Checkout) -> Task<Void, Never> {
-        let load = selectCheckout(checkout, detail: .newConversation)
-        wantsComposerFocus = true
+        let load = selectCheckout(checkout, detail: .newConversation, savedTurns: nil)
+        if agentChats.selected == nil { wantsComposerFocus = true }
         return load
     }
 
@@ -230,7 +236,8 @@ public final class AppModel {
     /// `detail` in it.
     @discardableResult
     public func selectCheckout(_ checkout: Checkout?, detail newDetail: Detail? = nil) -> Task<Void, Never> {
-        selectCheckout(checkout, detail: newDetail, savedTurns: nil)
+        agentChats.close()
+        return selectCheckout(checkout, detail: newDetail, savedTurns: nil)
     }
 
     private func selectCheckout(_ checkout: Checkout?, detail newDetail: Detail?, savedTurns: [Turn]?) -> Task<Void, Never> {
@@ -273,7 +280,8 @@ public final class AppModel {
     @discardableResult
     public func refresh() -> Task<Void, Never> {
         resolveBinaries()
-        guard let project = selectedProject else { return Task {} }
+        let agents = agentChats.reload(executable: callosum)
+        guard let project = selectedProject else { return agents }
         checkoutsTask?.cancel()
         let checkoutPath = selectedCheckout?.path
         let git = git
@@ -286,16 +294,19 @@ public final class AppModel {
                 return
             }
             if let same = list.first(where: { $0.path == checkoutPath && Self.canEnter($0) }) {
-                await selectCheckout(same, detail: detail).value
+                await selectCheckout(same, detail: detail, savedTurns: nil).value
             } else if let fallback = Self.defaultCheckout(for: project, in: list) {
                 await selectNewComposer(in: fallback).value
             } else {
-                selectCheckout(nil)
+                _ = selectCheckout(nil, detail: nil, savedTurns: nil)
                 await reloadProjectThreads().value
             }
         }
         checkoutsTask = task
-        return task
+        return Task {
+            await agents.value
+            await task.value
+        }
     }
 
     // MARK: New workspace
@@ -642,7 +653,8 @@ public final class AppModel {
 
     @discardableResult
     public func selectDetail(_ newDetail: Detail?) -> Task<Void, Never> {
-        selectDetail(newDetail, savedTurns: nil)
+        agentChats.close()
+        return selectDetail(newDetail, savedTurns: nil)
     }
 
     private func selectDetail(_ newDetail: Detail?, savedTurns: [Turn]?) -> Task<Void, Never> {
@@ -696,7 +708,8 @@ public final class AppModel {
 
     /// Whether a file or run is shown that was opened from a conversation.
     public var canReturnToConversation: Bool {
-        switch detail {
+        guard agentChats.selected == nil else { return false }
+        return switch detail {
         case .file, .run: returnDetail != nil
         default: false
         }
@@ -739,7 +752,7 @@ public final class AppModel {
             checkout(for: thread).map { (thread: thread, checkout: $0) }
         }
         guard let first = threads.first else { return Task {} }
-        guard let current = threads.firstIndex(where: {
+        guard agentChats.selected == nil, let current = threads.firstIndex(where: {
             detail == .conversation($0.thread.id) && selectedCheckout?.path == $0.checkout.path
         }) else { return openThread(first.thread) }
         let step = min(max(offset, -current), threads.count - 1 - current)
@@ -895,7 +908,7 @@ public final class AppModel {
     }
 
     var canFocusComposer: Bool {
-        selectedCheckout != nil && (composerTarget != nil || canReturnToConversation)
+        agentChats.selected != nil || (selectedCheckout != nil && (composerTarget != nil || canReturnToConversation))
     }
 
     /// Returns to the composer if needed and asks it to take keyboard focus.
@@ -1028,7 +1041,7 @@ public final class AppModel {
         if let typed = drafts.removeValue(forKey: key) {
             drafts[ComposerKey(checkout: request.checkout, conversation: id)] = typed
         }
-        await selectDetail(.conversation(id)).value
+        await selectDetail(.conversation(id), savedTurns: nil).value
     }
 }
 

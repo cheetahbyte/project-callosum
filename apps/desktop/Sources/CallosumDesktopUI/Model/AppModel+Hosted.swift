@@ -312,7 +312,7 @@ extension AppModel {
         await list.value
         // Open the new conversation once it is listed, if the user is still
         // on the composer in that checkout; typed text stays the draft.
-        guard run.isStart, let conversation = run.conversationID,
+        guard agentChats.selected == nil, run.isStart, let conversation = run.conversationID,
               conversations.value?.contains(where: { $0.id == conversation }) == true,
               selectedCheckout?.path == run.checkout, detail == .newConversation else { return }
         if let typed = drafts.removeValue(forKey: ComposerKey(checkout: run.checkout, conversation: nil)) {

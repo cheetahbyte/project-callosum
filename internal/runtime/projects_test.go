@@ -650,3 +650,82 @@ func TestReadProjectAgentsListsOnlyCurrentMembership(t *testing.T) {
 		t.Fatalf("members after rejoining = %+v, %v", view, err)
 	}
 }
+
+func TestProjectAgentChatPersistsSeparatelyFromWork(t *testing.T) {
+	rt, _, data := host(t, runtime.Seams{})
+	p := createProject(t, rt)
+	a := createAssistant(t, rt, "callo")
+	addAgent(t, rt, p.ID, a.ID)
+	gateway := newScripted(t, func(int, wire.Request) string { return answer("done") })
+	work := assignWork(t, rt, gateway, p.ID, a.ID, "independent assignment", "chat-test-assignment")
+	opt := runtime.AgentRunOptions{ID: "chat-test-first", Model: gateway.model()}
+	first, _, err := rt.ProjectAgentChat(deadline(t), p.ID, a.ID, "what is next?", opt)
+	if err != nil || first.RunID == "" || first.ConversationID == work.ConversationID {
+		t.Fatalf("first chat = %+v, %v; work = %+v", first, err, work)
+	}
+	other := runtime.New(runtime.Options{DataDir: data, Workspace: t.TempDir()})
+	view, err := other.ReadProjectAgentChats(t.Context())
+	if err != nil || len(view.Agents) != 1 || view.Agents[0].ConversationID != first.ConversationID || view.Agents[0].Name != a.Name {
+		t.Fatalf("discovery = %+v, %v", view, err)
+	}
+	prior, _, err := rt.ProjectAgentChat(deadline(t), p.ID, a.ID, "what is next?", opt)
+	if e, ok := errors.AsType[*runtime.RefusalError](err); prior.RunID != first.RunID || !ok || e.Reason != runtime.RefusedDuplicate {
+		t.Fatalf("retry = %+v, %v", prior, err)
+	}
+	opt.ID = "chat-test-next"
+	next, _, err := rt.ProjectAgentChat(deadline(t), p.ID, a.ID, "and after that?", opt)
+	if err != nil || next.RunID == first.RunID || next.ConversationID != first.ConversationID || len(gateway.requests()) != 3 {
+		t.Fatalf("next = %+v, %v; requests = %d", next, err, len(gateway.requests()))
+	}
+}
+
+func TestProjectAgentChatFirstSendCannotFork(t *testing.T) {
+	ctx := t.Context()
+	var race func()
+	rt, _, _ := host(t, runtime.Seams{Barrier: func(name string) {
+		if name == "after-agent-record" && race != nil {
+			goFirst := race
+			race = nil
+			goFirst()
+		}
+	}})
+	p := createProject(t, rt)
+	a := createAssistant(t, rt, "ada")
+	addAgent(t, rt, p.ID, a.ID)
+	gateway := newScripted(t, func(int, wire.Request) string { return answer("done") })
+	var winner runtime.AgentRun
+	race = func() {
+		var err error
+		winner, _, err = rt.ProjectAgentChat(deadline(t), p.ID, a.ID, "first to commit", runtime.AgentRunOptions{ID: "winner", Model: gateway.model()})
+		if err != nil || winner.ConversationID == "" {
+			t.Fatalf("concurrent first send = %+v, %v", winner, err)
+		}
+	}
+	opt := runtime.AgentRunOptions{ID: "retry", Model: gateway.model()}
+	if run, _, err := rt.ProjectAgentChat(deadline(t), p.ID, a.ID, "prepared first", opt); err == nil || run.RunID != "" || len(gateway.requests()) != 1 {
+		t.Fatalf("losing send = %+v, %v, requests = %d", run, err, len(gateway.requests()))
+	}
+	if run, _, err := rt.ProjectAgentChat(deadline(t), p.ID, a.ID, "prepared first", opt); err != nil || run.ConversationID != winner.ConversationID {
+		t.Fatalf("retry after losing = %+v, %v", run, err)
+	}
+	bob := createAssistant(t, rt, "bob")
+	addAgent(t, rt, p.ID, bob.ID)
+	if _, err := rt.TakeOver(ctx, p.ID, bob.ID, winner.ConversationID); err == nil {
+		t.Fatal("an agent took over another agent's permanent chat")
+	}
+	if _, err := rt.RemoveProjectAgent(ctx, p.ID, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	view, err := rt.ReadProjectAgentChats(ctx)
+	if err != nil || len(view.Agents) != 1 || view.Agents[0].ID != bob.ID {
+		t.Fatalf("list after removal = %+v, %v", view, err)
+	}
+	if _, _, removedErr := rt.ProjectAgentChat(deadline(t), p.ID, a.ID, "removed", runtime.AgentRunOptions{Model: gateway.model()}); !errors.Is(removedErr, runtime.ErrNotProjectAgent) {
+		t.Fatalf("removed agent chat = %v", removedErr)
+	}
+	addAgent(t, rt, p.ID, a.ID)
+	view, err = rt.ReadProjectAgentChats(ctx)
+	if err != nil || len(view.Agents) != 2 || view.Agents[0].ConversationID != winner.ConversationID {
+		t.Fatalf("rejoined chat = %+v, %v", view, err)
+	}
+}

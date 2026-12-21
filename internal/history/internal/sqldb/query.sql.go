@@ -2481,6 +2481,21 @@ func (q *Queries) InsertProjectAgentRun(ctx context.Context, arg InsertProjectAg
 	return err
 }
 
+const insertProjectChat = `-- name: InsertProjectChat :exec
+INSERT INTO project_agent_chats (project_id, assistant_id, work_id) VALUES (?, ?, ?)
+`
+
+type InsertProjectChatParams struct {
+	ProjectID   string
+	AssistantID string
+	WorkID      string
+}
+
+func (q *Queries) InsertProjectChat(ctx context.Context, arg InsertProjectChatParams) error {
+	_, err := q.db.ExecContext(ctx, insertProjectChat, arg.ProjectID, arg.AssistantID, arg.WorkID)
+	return err
+}
+
 const insertProjectWork = `-- name: InsertProjectWork :exec
 INSERT INTO project_work (id, project_id, assistant_id, kind, workspace, conversation_id, from_run_id, created_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -2792,6 +2807,17 @@ func (q *Queries) InsertWorkRun(ctx context.Context, arg InsertWorkRunParams) er
 		arg.SideKind,
 	)
 	return err
+}
+
+const isProjectChat = `-- name: IsProjectChat :one
+SELECT EXISTS(SELECT 1 FROM project_agent_chats WHERE work_id = ?)
+`
+
+func (q *Queries) IsProjectChat(ctx context.Context, workID string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, isProjectChat, workID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const latestConversationTarget = `-- name: LatestConversationTarget :one
@@ -3249,6 +3275,61 @@ func (q *Queries) ListOperations(ctx context.Context, runID string) ([]Operation
 			&i.ArgsSha256,
 			&i.Attempt,
 			&i.ParentID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listProjectAgentChats = `-- name: ListProjectAgentChats :many
+SELECT p.id AS project_id, p.name AS project_name, a.id, a.name,
+       ws.workspace, w.conversation_id
+FROM project_agents pa
+JOIN projects p ON p.id = pa.project_id
+JOIN assistants a ON a.id = pa.assistant_id
+JOIN project_workspaces ws ON ws.workspace = (
+    SELECT home.workspace FROM project_workspaces home
+    WHERE home.project_id = p.id ORDER BY home.attached_at, home.workspace LIMIT 1
+)
+LEFT JOIN project_agent_chats c ON c.project_id = p.id AND c.assistant_id = a.id
+LEFT JOIN project_work w ON w.id = c.work_id
+WHERE pa.removed_at IS NULL
+ORDER BY p.name, a.name, a.id
+`
+
+type ListProjectAgentChatsRow struct {
+	ProjectID      string
+	ProjectName    string
+	ID             string
+	Name           string
+	Workspace      string
+	ConversationID sql.NullString
+}
+
+func (q *Queries) ListProjectAgentChats(ctx context.Context) ([]ListProjectAgentChatsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listProjectAgentChats)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListProjectAgentChatsRow
+	for rows.Next() {
+		var i ListProjectAgentChatsRow
+		if err := rows.Scan(
+			&i.ProjectID,
+			&i.ProjectName,
+			&i.ID,
+			&i.Name,
+			&i.Workspace,
+			&i.ConversationID,
 		); err != nil {
 			return nil, err
 		}
@@ -3958,6 +4039,43 @@ func (q *Queries) ProjectByName(ctx context.Context, name string) ([]Project, er
 		return nil, err
 	}
 	return items, nil
+}
+
+const projectChatHome = `-- name: ProjectChatHome :one
+SELECT workspace FROM project_workspaces WHERE project_id = ? ORDER BY attached_at, workspace LIMIT 1
+`
+
+func (q *Queries) ProjectChatHome(ctx context.Context, projectID string) (string, error) {
+	row := q.db.QueryRowContext(ctx, projectChatHome, projectID)
+	var workspace string
+	err := row.Scan(&workspace)
+	return workspace, err
+}
+
+const projectChatWork = `-- name: ProjectChatWork :one
+SELECT w.id, w.project_id, w.assistant_id, w.kind, w.workspace, w.conversation_id, w.from_run_id, w.created_at FROM project_agent_chats c JOIN project_work w ON w.id = c.work_id
+WHERE c.project_id = ? AND c.assistant_id = ?
+`
+
+type ProjectChatWorkParams struct {
+	ProjectID   string
+	AssistantID string
+}
+
+func (q *Queries) ProjectChatWork(ctx context.Context, arg ProjectChatWorkParams) (ProjectWork, error) {
+	row := q.db.QueryRowContext(ctx, projectChatWork, arg.ProjectID, arg.AssistantID)
+	var i ProjectWork
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.AssistantID,
+		&i.Kind,
+		&i.Workspace,
+		&i.ConversationID,
+		&i.FromRunID,
+		&i.CreatedAt,
+	)
+	return i, err
 }
 
 const projectWorkList = `-- name: ProjectWorkList :many

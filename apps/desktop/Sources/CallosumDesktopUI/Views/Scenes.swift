@@ -27,24 +27,25 @@ public struct CallosumScenes: Scene {
             CommandGroup(after: .sidebar) {
                 Button(model.isInspectorShown ? "Hide Inspector" : "Show Inspector") { model.isInspectorShown.toggle() }
                     .keyboardShortcut("i", modifiers: [.command, .option])
+                    .disabled(model.agentChats.selected != nil)
                 Button("Review Changes") {
                     model.inspectorTab = .review
                     model.isInspectorShown = true
                 }
                 .keyboardShortcut("r", modifiers: [.command, .shift])
-                .disabled(model.selectedCheckout == nil)
+                .disabled(model.selectedCheckout == nil || model.agentChats.selected != nil)
                 Button("Show Activity") {
                     model.inspectorTab = .activity
                     model.isInspectorShown = true
                 }
                 .keyboardShortcut("a", modifiers: [.command, .shift])
-                .disabled(model.selectedCheckout == nil)
+                .disabled(model.selectedCheckout == nil || model.agentChats.selected != nil)
                 Button("Show Inbox") {
                     model.inspectorTab = .inbox
                     model.isInspectorShown = true
                 }
                 .keyboardShortcut("i", modifiers: [.command, .shift])
-                .disabled(model.selectedCheckout == nil)
+                .disabled(model.selectedCheckout == nil || model.agentChats.selected != nil)
                 Divider()
                 Button("Refresh") { model.refresh() }
                     .keyboardShortcut("r")
@@ -56,9 +57,12 @@ public struct CallosumScenes: Scene {
                 Button("Next Conversation") { model.openAdjacentConversation(1) }
                     .keyboardShortcut(.downArrow, modifiers: [.command, .option])
                     .disabled(model.projectThreads.value?.isEmpty != false)
-                Button("Back to Conversation") { model.returnToConversation() }
-                    .keyboardShortcut("[")
-                    .disabled(!model.canReturnToConversation)
+                Button(model.agentChats.selected == nil ? "Back to Conversation" : "Back to Projects") {
+                    if model.agentChats.selected != nil { model.agentChats.close() }
+                    else { model.returnToConversation() }
+                }
+                .keyboardShortcut("[")
+                .disabled(model.agentChats.selected == nil && !model.canReturnToConversation)
                 Divider()
                 Button("Focus Composer") { model.focusComposer() }
                     .keyboardShortcut("l")
@@ -82,7 +86,10 @@ struct RootView: View {
                 .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 320)
         } detail: {
             ContentColumn(model: model)
-                .inspector(isPresented: $model.isInspectorShown) {
+                .inspector(isPresented: Binding(
+                    get: { model.agentChats.selected == nil && model.isInspectorShown },
+                    set: { if model.agentChats.selected == nil { model.isInspectorShown = $0 } }
+                )) {
                     InspectorView(model: model)
                         .inspectorColumnWidth(min: 240, ideal: 300, max: 460)
                 }
@@ -98,6 +105,7 @@ struct RootView: View {
         .sheet(isPresented: Bindable(model.assistants).isPresented, onDismiss: model.cancelAssistantResultOpen) {
             AssistantsPanel(model: model)
         }
+        .task { await model.agentChats.reload(executable: model.callosum).value }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
             // Let the command record cancellation instead of orphaning it.
             // Only a local run, a child of this app, is stopped: hosted runs
@@ -105,6 +113,7 @@ struct RootView: View {
             model.stopFollowUp()
             model.detachHostedRuns()
             model.assistants.stopTrigger()
+            model.agentChats.stopAll()
         }
         .frame(minWidth: 760, minHeight: 520)
     }

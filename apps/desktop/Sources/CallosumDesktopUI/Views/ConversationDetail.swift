@@ -90,7 +90,7 @@ struct ConversationDetail: View {
     }
 }
 
-private struct ConversationColumn: ViewModifier {
+struct ConversationColumn: ViewModifier {
     func body(content: Content) -> some View {
         content
             .frame(maxWidth: 680, alignment: .leading)
@@ -188,12 +188,12 @@ private struct TurnView: View {
 struct TranscriptReply<Status: View>: View {
     let reply: TranscriptAnswer
     private var text: String { reply.final }
-    let model: AppModel
+    let model: AppModel?
     let runID: String?
     var dismiss: (() -> Void)?
     @ViewBuilder let status: () -> Status
 
-    private var hasRun: Bool { runID?.isEmpty == false }
+    private var hasRun: Bool { model != nil && runID?.isEmpty == false }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -230,7 +230,7 @@ struct TranscriptReply<Status: View>: View {
                     }
                     if hasRun || dismiss != nil {
                         Menu {
-                            if let runID, hasRun {
+                            if let model, let runID, hasRun {
                                 Button("Open Run Details") { model.openRun(runID) }
                             }
                             if let dismiss { Button("Dismiss", action: dismiss) }
@@ -283,6 +283,7 @@ struct TranscriptDetails<Details: View>: View {
 struct TranscriptOutcome: View {
     let outcome: String
     let hasAnswer: Bool
+    var linksToRun = true
 
     var body: some View {
         if let message {
@@ -295,7 +296,7 @@ struct TranscriptOutcome: View {
         case "completed": hasAnswer ? nil : "No answer was recorded."
         case "cancelled", "stopped": "Stopped."
         case "interrupted", "incomplete": "The reply didn’t finish. Send a follow-up to continue."
-        case "failed": "The reply failed. Open Run Details to check what happened."
+        case "failed": linksToRun ? "The reply failed. Open Run Details to check what happened." : "The reply failed."
         default: hasAnswer ? "This reply may be incomplete." : "No finished reply was recorded."
         }
     }
@@ -443,7 +444,7 @@ private struct Composer: View {
     }
 }
 
-private struct ComposerStopButton: View {
+struct ComposerStopButton: View {
     let stopping: Bool
     let stop: () -> Void
 
