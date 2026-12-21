@@ -126,6 +126,18 @@ struct AssistantEndToEndTests {
         await reopened.reloadInbox().value
         let item = try #require(reopened.inbox.value?.first)
         #expect(item.runID == work.runID && item.conversationID == work.conversationID)
+        #expect(reopened.inboxDecision(for: item) == .idle)
+        await reopened.showInboxDecision(item).value
+        guard case .loaded(let decision?) = reopened.inboxDecision(for: item) else {
+            Issue.record("Expected the saved decision brief")
+            return
+        }
+        #expect(decision.finding == "Added trigger.txt.")
+        #expect(decision.evidence == "The checkout contains the note.")
+        #expect(decision.recommendation == "Review the note.")
+        #expect(decision.alternative == "Keep the original file.")
+        #expect(reopened.draft == "keep this draft")
+        reopened.hideInboxDecision()
         await reopened.openInboxResult(item).value
         #expect(reopened.detail == .conversation(work.conversationID))
         #expect(reopened.turns.value?.first?.answer == p.triggerAnswer)

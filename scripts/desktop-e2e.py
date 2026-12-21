@@ -39,7 +39,8 @@ SECOND_ANSWER = "Added second.txt."
 SECOND_NOTE = "written by a second assignment\n"
 ASSISTANT = "ada"
 OBJECTIVE = "Run the check and leave a note."
-TRIGGER_ANSWER = "Added trigger.txt."
+TRIGGER_ANSWER = ("Finding: Added trigger.txt.\nEvidence: The checkout contains the note.\n"
+                  "Recommendation: Review the note.\nAlternative: Keep the original file.")
 TRIGGER_NOTE = "written by the assistant\n"
 
 
@@ -261,6 +262,14 @@ def main():
         require((checkout / "trigger.txt").read_text(encoding="utf-8") == TRIGGER_NOTE, "trigger.txt")
         require(not (project / "trigger.txt").exists(), "the trigger changed the main checkout")
         require(not (created[0] / "trigger.txt").exists(), "the trigger changed the created checkout")
+        offline = {k: v for k, v in env.items() if not k.startswith("SOMA_")}
+        inbox = run([str(callosum), "read", "inbox"], checkout, offline).stdout
+        require("Review the note." not in inbox, "decision content leaked into the inbox")
+        item, = json.loads(inbox)["items"]
+        brief = json.loads(run([str(callosum), "read", "decision", item["run_id"]], checkout, offline).stdout)
+        require(brief["available"] and brief["run_id"] == item["run_id"] and
+                brief["conversation_id"] == item["conversation_id"] and
+                brief["recommendation"] == "Review the note.", "decision lost after reopening")
         print(f"PASS desktop end-to-end: conversation {conversation}, {soma.count} provider requests, "
               f"follow-up run {view['turns'][1]['run_id']} in {checkout.name}, "
               f"new conversation {started_id} in {project.name}, second assignment in {created[0].name}")

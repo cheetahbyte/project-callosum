@@ -49,8 +49,8 @@ func printCommitEvent(out, errOut io.Writer, e runtime.CommitWatchEvent) error {
 		_, err := fmt.Fprintf(errOut, "status=watching head=%s\n", e.Head)
 		return err
 	}
-	if _, err := fmt.Fprintf(errOut, "status=%s head=%s trigger=%s run=%s conversation=%s outcome=%s\n",
-		e.Status, e.Head, orElse(e.Work.ID, "none"), orElse(e.Work.RunID, "none"),
+	if _, err := fmt.Fprintf(errOut, "status=%s head=%s responsibility=%s trigger=%s run=%s conversation=%s outcome=%s\n",
+		e.Status, e.Head, e.Work.ResponsibilityID, orElse(e.Work.ID, "none"), orElse(e.Work.RunID, "none"),
 		orElse(e.Work.ConversationID, "none"), orElse(e.Work.Outcome, "none")); err != nil {
 		return err
 	}

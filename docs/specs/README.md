@@ -20,6 +20,8 @@
 
 ## M7 proposals
 
+- [Investigate a change, return a decision](0041-investigate-changes.md): watch new local commits and reopen an attributed recommendation without another model request.
+
 - [Recurring responsibility checks](0038-recurring-responsibilities.md): save an interval, run an explicit owner and inspect recent work across assistants.
 
 - [Assistant check-ins](0037-assistant-check-ins.md): schedule one investigation and return to the result in its conversation.

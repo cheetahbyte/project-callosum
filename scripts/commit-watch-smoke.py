@@ -54,7 +54,8 @@ def prove(binary, root, server):
         revision.append(repo.git('rev-parse', 'HEAD').strip())
         committed.set()
         require(revision[0] != baseline, 'fixture commit did not change HEAD')
-        completed = owner.await_line('status=completed')
+        completed = owner.await_line('status=settled')
+        require('outcome=completed' in completed, f'investigation did not complete: {completed}')
         run = identifier(completed, 'run')
         require(run != 'none' and responsibility in completed, f'missing work attribution: {completed}')
         require(seen.is_set() and server.script is None and server.requests == 1,
@@ -62,7 +63,9 @@ def prove(binary, root, server):
         # Allow another polling interval with unchanged HEAD before stopping the owner.
         Event().wait(3)
         require(server.requests == 1 and server.issue is None, 'unchanged HEAD triggered duplicate work')
-        _, stderr, code = owner.finish(signal.SIGINT)
+        owner.proc.send_signal(signal.SIGINT)
+        owner.proc.wait(timeout=10)
+        _, stderr, code = owner.finish()
         require(code == 0, f'watcher exited {code}: {stderr}')
     finally:
         if owner.proc.poll() is None:
