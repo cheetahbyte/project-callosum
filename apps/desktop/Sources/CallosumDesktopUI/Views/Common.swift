@@ -2,16 +2,28 @@ import AppKit
 import CallosumKit
 import SwiftUI
 
-/// Copies the original text, with brief, non-animated confirmation.
+/// Copies the displayed image or original text, with brief, non-animated confirmation.
 struct TranscriptCopyButton: View {
     let title: String
     let text: String
+    var image: CGImage? = nil
     @State private var copied: UUID?
+
+    func copy(to board: NSPasteboard) -> Bool {
+        if let image {
+            guard let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
+                return false
+            }
+            board.clearContents()
+            return board.setData(png, forType: .png)
+        }
+        board.clearContents()
+        return board.setString(text, forType: .string)
+    }
 
     var body: some View {
         Button {
-            NSPasteboard.general.clearContents()
-            copied = NSPasteboard.general.setString(text, forType: .string) ? UUID() : nil
+            copied = copy(to: .general) ? UUID() : nil
         } label: {
             Label(copied == nil ? title : "Copied", systemImage: copied == nil ? "doc.on.doc" : "checkmark")
                 .labelStyle(.iconOnly)
@@ -27,6 +39,7 @@ struct TranscriptCopyButton: View {
             copied = nil
         }
         .onChange(of: text) { copied = nil }
+        .onChange(of: title) { copied = nil }
     }
 }
 

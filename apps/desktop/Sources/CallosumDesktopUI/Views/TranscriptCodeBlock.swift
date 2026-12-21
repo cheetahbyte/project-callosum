@@ -6,9 +6,13 @@ struct TranscriptCodeBlock: View {
     let contents: String
     let diagram: Bool
     @State private var showCode = false
+    @State private var image: CGImage?
+    @State private var failed = false
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
+        let previewing = diagram && !showCode && !failed
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 Text(verbatim: language ?? "code")
@@ -24,7 +28,9 @@ struct TranscriptCodeBlock: View {
                     .accessibilityElement(children: .contain)
                     .accessibilityLabel("Mermaid view")
                 }
-                TranscriptCopyButton(title: "Copy code", text: contents)
+                TranscriptCopyButton(title: previewing ? "Copy diagram" : "Copy code", text: contents,
+                                     image: previewing ? image : nil)
+                    .disabled(previewing && image == nil)
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             }
@@ -32,8 +38,7 @@ struct TranscriptCodeBlock: View {
             .padding(.trailing, 4)
             .padding(.top, 2)
             if diagram && !showCode {
-                MermaidPreview(source: contents, fallback: source)
-                    .id(contents)
+                preview
             } else {
                 source
             }
@@ -78,16 +83,8 @@ struct TranscriptCodeBlock: View {
     private var displayed: String {
         contents.last?.isNewline == true ? String(contents.dropLast()) : contents
     }
-}
 
-private struct MermaidPreview<Fallback: View>: View {
-    let source: String
-    let fallback: Fallback
-    @Environment(\.colorScheme) private var scheme
-    @State private var image: CGImage?
-    @State private var failed = false
-
-    var body: some View {
+    private var preview: some View {
         Group {
             if let image {
                 Image(image, scale: 2, label: Text("Mermaid diagram. Select Code to read the source."))
@@ -100,13 +97,13 @@ private struct MermaidPreview<Fallback: View>: View {
             } else if failed {
                 Label("Diagram unavailable. Showing code instead.", systemImage: "info.circle")
                     .font(.callout).foregroundStyle(.secondary).padding([.top, .horizontal], 12)
-                fallback
+                source
             } else {
                 ProgressView("Rendering diagram…").controlSize(.small).padding()
             }
         }
         .task(id: scheme) {
-            let rendered = await DiagramRenderer.shared.render(source, dark: scheme == .dark)
+            let rendered = await DiagramRenderer.shared.render(contents, dark: scheme == .dark)
             guard !Task.isCancelled else { return }
             image = rendered
             failed = rendered == nil

@@ -1,3 +1,4 @@
+import AppKit
 @testable import CallosumDesktopUI
 import Foundation
 import Testing
@@ -119,6 +120,23 @@ import Testing
         #expect(kinds("echo $HOME", "bash")["$HOME"] == .property)
         #expect(kinds("+new", "diff")["+new"] == .added)
         #expect(kinds("let x", nil) == ["let x": .plain])
+    }
+
+    @MainActor @Test func copyUsesTheDisplayedDiagramOrOriginalCode() async throws {
+        let source = "flowchart LR\n  A --> B  \n"
+        let image = try #require(await DiagramRenderer.shared.render(source, dark: false))
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let button = TranscriptCopyButton(title: "Copy diagram", text: source, image: image)
+        #expect(button.copy(to: board))
+        let data = try #require(board.data(forType: .png))
+        let bitmap = try #require(NSBitmapImageRep(data: data))
+        #expect(bitmap.pixelsWide == image.width)
+        #expect(bitmap.pixelsHigh == image.height)
+        #expect(board.string(forType: .string) == nil)
+        #expect(TranscriptCopyButton(title: "Copy code", text: source).copy(to: board))
+        #expect(board.string(forType: .string) == source)
+        #expect(board.data(forType: .png) == nil)
     }
 
     @Test func fencedCodeKeepsIndentationBlankLinesAndOriginalLineEndings() {

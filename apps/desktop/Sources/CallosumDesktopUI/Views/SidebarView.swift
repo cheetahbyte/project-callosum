@@ -5,6 +5,7 @@ import SwiftUI
 struct SidebarView: View {
     let model: AppModel
     @AppStorage("sidebarProjectsExpanded") private var projectsExpanded = true
+    @State private var folderCollapsed = false
 
     private var currentChat: String? {
         guard !model.showingSettings, !model.showingAssistantChat else { return nil }
@@ -46,20 +47,9 @@ struct SidebarView: View {
                                 .padding(.horizontal, 9).padding(.vertical, 8)
                             }
                             ForEach(model.projects, id: \.self) { path in
-                                let selected = path == model.selectedProject
-                                Button { model.settingsPage = nil; model.selectProject(path) } label: {
-                                    HStack(spacing: 9) {
-                                        Image(systemName: selected ? "folder.fill" : "folder")
-                                            .foregroundStyle(Color.accentColor).frame(width: 18)
-                                        Text((path as NSString).lastPathComponent)
-                                            .font(.body.weight(selected ? .semibold : .regular)).lineLimit(1)
-                                    }
-                                }
-                                .buttonStyle(NavigationRow(selected: false))
-                                .accessibilityAddTraits(selected ? .isSelected : [])
-                                .help(path)
-                                .contextMenu { Button("Remove Project") { model.removeProject(path) } }
-                                if selected { chats }
+                                let expanded = path == model.selectedProject && !folderCollapsed
+                                projectRow(path, expanded: expanded)
+                                if expanded { chats }
                             }
                         }
                     }
@@ -67,6 +57,7 @@ struct SidebarView: View {
                     .padding(.horizontal, 10)
                     .padding(.bottom, 12)
                 }
+                .onChange(of: model.selectedProject) { folderCollapsed = false }
                 .onChange(of: currentChat) { _, id in
                     if let id { proxy.scrollTo(id) }
                 }
@@ -166,17 +157,48 @@ struct SidebarView: View {
         .accessibilityHint(expanded.wrappedValue ? "Collapse projects" : "Expand projects")
     }
 
+    private func projectRow(_ path: String, expanded: Bool) -> some View {
+        let selected = path == model.selectedProject
+        let name = (path as NSString).lastPathComponent
+        return HStack(spacing: 0) {
+            Button {
+                if selected { folderCollapsed.toggle() } else { model.selectProject(path) }
+            } label: {
+                HStack(spacing: 9) {
+                    Image(systemName: selected ? "folder.fill" : "folder")
+                        .foregroundStyle(Color.accentColor).frame(width: 18)
+                    Text(name).font(.body.weight(selected ? .semibold : .regular)).lineLimit(1)
+                    Spacer(minLength: 0)
+                    Image(systemName: expanded ? "chevron.down" : "chevron.forward")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 16)
+                        .accessibilityHidden(true)
+                }
+            }
+            .buttonStyle(NavigationRow(selected: false))
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+            .help(path)
+            .contextMenu { Button("Remove Project") { model.removeProject(path) } }
+
+            Button {
+                folderCollapsed = false
+                if selected { model.newConversation() } else { model.selectProject(path) }
+            } label: {
+                Image(systemName: "plus").frame(width: 24, height: 24).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            .disabled(selected && model.selectedCheckout == nil)
+            .accessibilityLabel("New Chat in \(name)")
+            .help("New Chat in \(name)")
+            .padding(.trailing, 9)
+        }
+    }
+
     private var chats: some View {
         LazyVStack(alignment: .leading, spacing: 3) {
-            if model.selectedCheckout != nil {
-                let isNew = !model.showingSettings && !model.showingAssistantChat && model.detail == .newConversation
-                Button { model.newConversation() } label: {
-                    ChatLabel(title: "New Chat", icon: "square.and.pencil", selected: isNew)
-                }
-                .buttonStyle(NavigationRow(selected: isNew))
-                .accessibilityAddTraits(isNew ? .isSelected : [])
-                .help("New Chat (⌘N)")
-            }
             if model.callosum == nil {
                 note("Chat history unavailable.").help("Choose Callosum in Settings.")
             } else {
@@ -240,7 +262,6 @@ struct NavigationRow: ButtonStyle {
     let selected: Bool
     @Environment(\.appearsActive) private var active
     @Environment(\.colorSchemeContrast) private var contrast
-    @State private var hovered = false
 
     func makeBody(configuration: Configuration) -> some View {
         let tint = active ? Color.accentColor : Color.primary
@@ -250,9 +271,8 @@ struct NavigationRow: ButtonStyle {
             .padding(.horizontal, 9)
             .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
             .background(selected ? tint.opacity(configuration.isPressed || contrast == .increased ? 0.25 : 0.15) :
-                        Color.primary.opacity(configuration.isPressed ? 0.14 : hovered ? 0.06 : 0),
+                        Color.primary.opacity(configuration.isPressed ? 0.14 : 0),
                         in: RoundedRectangle(cornerRadius: 8))
             .contentShape(Rectangle())
-            .onHover { hovered = $0 }
     }
 }
