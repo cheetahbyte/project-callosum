@@ -106,6 +106,35 @@ func (q *Queries) AdmissionParent(ctx context.Context, id string) (AdmissionPare
 	return i, err
 }
 
+const advanceRepeat = `-- name: AdvanceRepeat :execrows
+UPDATE assistant_repeats SET next_at = ?1, last_trigger_id = ?2, last_status = ?3
+WHERE responsibility_id = ?4 AND generation = ?5 AND next_at = ?6
+`
+
+type AdvanceRepeatParams struct {
+	AdvancedAt       int64
+	LastTriggerID    string
+	LastStatus       string
+	ResponsibilityID string
+	Generation       string
+	ExpectedAt       int64
+}
+
+func (q *Queries) AdvanceRepeat(ctx context.Context, arg AdvanceRepeatParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, advanceRepeat,
+		arg.AdvancedAt,
+		arg.LastTriggerID,
+		arg.LastStatus,
+		arg.ResponsibilityID,
+		arg.Generation,
+		arg.ExpectedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const assistantByName = `-- name: AssistantByName :many
 SELECT id, name, created_at FROM assistants WHERE name = ?
 `
@@ -202,7 +231,7 @@ func (q *Queries) AssistantResponsibilities(ctx context.Context, assistantID str
 }
 
 const assistantWorkList = `-- name: AssistantWorkList :many
-SELECT id, assistant_id, responsibility_id, request_id, triggered_at, run_id, conversation_id FROM assistant_work WHERE assistant_id = ? ORDER BY triggered_at, id
+SELECT id, assistant_id, responsibility_id, request_id, triggered_at, run_id, conversation_id, recurring FROM assistant_work WHERE assistant_id = ? ORDER BY triggered_at, id
 `
 
 func (q *Queries) AssistantWorkList(ctx context.Context, assistantID string) ([]AssistantWork, error) {
@@ -222,6 +251,7 @@ func (q *Queries) AssistantWorkList(ctx context.Context, assistantID string) ([]
 			&i.TriggeredAt,
 			&i.RunID,
 			&i.ConversationID,
+			&i.Recurring,
 		); err != nil {
 			return nil, err
 		}
@@ -736,6 +766,15 @@ func (q *Queries) DelegationByKey(ctx context.Context, arg DelegationByKeyParams
 	return items, nil
 }
 
+const deleteRepeat = `-- name: DeleteRepeat :exec
+DELETE FROM assistant_repeats WHERE responsibility_id = ?
+`
+
+func (q *Queries) DeleteRepeat(ctx context.Context, responsibilityID string) error {
+	_, err := q.db.ExecContext(ctx, deleteRepeat, responsibilityID)
+	return err
+}
+
 const deleteUnlinkedProjectAgentRun = `-- name: DeleteUnlinkedProjectAgentRun :exec
 DELETE FROM project_agent_runs WHERE request_id = ? AND run_id IS NULL
 `
@@ -1136,7 +1175,7 @@ func (q *Queries) GetAssistant(ctx context.Context, id string) ([]Assistant, err
 }
 
 const getAssistantWork = `-- name: GetAssistantWork :many
-SELECT id, assistant_id, responsibility_id, request_id, triggered_at, run_id, conversation_id FROM assistant_work WHERE id = ?
+SELECT id, assistant_id, responsibility_id, request_id, triggered_at, run_id, conversation_id, recurring FROM assistant_work WHERE id = ?
 `
 
 func (q *Queries) GetAssistantWork(ctx context.Context, id string) ([]AssistantWork, error) {
@@ -1156,6 +1195,7 @@ func (q *Queries) GetAssistantWork(ctx context.Context, id string) ([]AssistantW
 			&i.TriggeredAt,
 			&i.RunID,
 			&i.ConversationID,
+			&i.Recurring,
 		); err != nil {
 			return nil, err
 		}
@@ -1435,6 +1475,41 @@ func (q *Queries) GetRecovery(ctx context.Context, runID string) ([]Recovery, er
 			&i.NotStarted,
 			&i.InstanceID,
 			&i.DecidedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getRepeat = `-- name: GetRepeat :many
+SELECT responsibility_id, generation, every_ns, timeout_ns, next_at, last_trigger_id, last_status FROM assistant_repeats WHERE responsibility_id = ?
+`
+
+func (q *Queries) GetRepeat(ctx context.Context, responsibilityID string) ([]AssistantRepeat, error) {
+	rows, err := q.db.QueryContext(ctx, getRepeat, responsibilityID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AssistantRepeat
+	for rows.Next() {
+		var i AssistantRepeat
+		if err := rows.Scan(
+			&i.ResponsibilityID,
+			&i.Generation,
+			&i.EveryNs,
+			&i.TimeoutNs,
+			&i.NextAt,
+			&i.LastTriggerID,
+			&i.LastStatus,
 		); err != nil {
 			return nil, err
 		}
@@ -2199,6 +2274,53 @@ func (q *Queries) InsertRecovery(ctx context.Context, arg InsertRecoveryParams) 
 	return err
 }
 
+const insertRepeat = `-- name: InsertRepeat :exec
+INSERT INTO assistant_repeats (responsibility_id, generation, every_ns, timeout_ns, next_at)
+VALUES (?, ?, ?, ?, ?)
+`
+
+type InsertRepeatParams struct {
+	ResponsibilityID string
+	Generation       string
+	EveryNs          int64
+	TimeoutNs        int64
+	NextAt           int64
+}
+
+func (q *Queries) InsertRepeat(ctx context.Context, arg InsertRepeatParams) error {
+	_, err := q.db.ExecContext(ctx, insertRepeat,
+		arg.ResponsibilityID,
+		arg.Generation,
+		arg.EveryNs,
+		arg.TimeoutNs,
+		arg.NextAt,
+	)
+	return err
+}
+
+const insertRepeatWork = `-- name: InsertRepeatWork :exec
+INSERT INTO assistant_work (id, assistant_id, responsibility_id, request_id, triggered_at, recurring)
+SELECT ?1, r.assistant_id, r.id, ?2, ?3, 1
+FROM assistant_responsibilities r WHERE r.id = ?4
+`
+
+type InsertRepeatWorkParams struct {
+	TriggerID        string
+	RequestID        string
+	TriggeredAt      int64
+	ResponsibilityID string
+}
+
+func (q *Queries) InsertRepeatWork(ctx context.Context, arg InsertRepeatWorkParams) error {
+	_, err := q.db.ExecContext(ctx, insertRepeatWork,
+		arg.TriggerID,
+		arg.RequestID,
+		arg.TriggeredAt,
+		arg.ResponsibilityID,
+	)
+	return err
+}
+
 const insertReplyCall = `-- name: InsertReplyCall :exec
 INSERT INTO reply_calls (request_id, run_id, position, call_id, tool) VALUES (?, ?, ?, ?, ?)
 `
@@ -2748,6 +2870,65 @@ func (q *Queries) ListProjects(ctx context.Context) ([]Project, error) {
 	for rows.Next() {
 		var i Project
 		if err := rows.Scan(&i.ID, &i.Name, &i.CreatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRepeats = `-- name: ListRepeats :many
+SELECT s.responsibility_id, s.generation, s.every_ns, s.timeout_ns, s.next_at, s.last_trigger_id,
+    CAST(COALESCE(run.outcome, rec.disposition, CASE WHEN work.run_id IS NOT NULL THEN 'started' END, s.last_status) AS TEXT) AS last_status
+FROM assistant_repeats s
+JOIN assistant_responsibilities r ON r.id = s.responsibility_id
+LEFT JOIN assistant_work work ON work.id = s.last_trigger_id
+LEFT JOIN runs run ON run.id = work.run_id
+LEFT JOIN recoveries rec ON rec.run_id = run.id
+WHERE r.workspace = ?1 AND r.ended_at IS NULL
+  AND (?2 = '' OR s.responsibility_id = ?2)
+ORDER BY s.next_at, s.responsibility_id
+`
+
+type ListRepeatsParams struct {
+	Workspace        string
+	ResponsibilityID interface{}
+}
+
+type ListRepeatsRow struct {
+	ResponsibilityID string
+	Generation       string
+	EveryNs          int64
+	TimeoutNs        int64
+	NextAt           int64
+	LastTriggerID    string
+	LastStatus       string
+}
+
+func (q *Queries) ListRepeats(ctx context.Context, arg ListRepeatsParams) ([]ListRepeatsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listRepeats, arg.Workspace, arg.ResponsibilityID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListRepeatsRow
+	for rows.Next() {
+		var i ListRepeatsRow
+		if err := rows.Scan(
+			&i.ResponsibilityID,
+			&i.Generation,
+			&i.EveryNs,
+			&i.TimeoutNs,
+			&i.NextAt,
+			&i.LastTriggerID,
+			&i.LastStatus,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -3691,6 +3872,21 @@ func (q *Queries) SettleOperation(ctx context.Context, arg SettleOperationParams
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const settleRepeat = `-- name: SettleRepeat :exec
+UPDATE assistant_repeats SET last_status = ? WHERE responsibility_id = ? AND last_trigger_id = ?
+`
+
+type SettleRepeatParams struct {
+	LastStatus       string
+	ResponsibilityID string
+	LastTriggerID    string
+}
+
+func (q *Queries) SettleRepeat(ctx context.Context, arg SettleRepeatParams) error {
+	_, err := q.db.ExecContext(ctx, settleRepeat, arg.LastStatus, arg.ResponsibilityID, arg.LastTriggerID)
+	return err
 }
 
 const sideTarget = `-- name: SideTarget :one
