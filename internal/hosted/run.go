@@ -236,6 +236,7 @@ func (h *Host) register(r *run, id string) bool {
 	_, taken := h.runs[id]
 	if id != "" && !taken {
 		h.runs[id] = r
+		h.notifyListLocked()
 	}
 	h.mu.Unlock()
 	if id == "" || taken {
@@ -313,6 +314,7 @@ func (h *Host) retire(r *run) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.active--
+	h.notifyListLocked()
 	h.ended = append(h.ended, r)
 	for len(h.ended) > h.opts.RetainRuns {
 		old := h.ended[0]

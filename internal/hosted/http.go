@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/cheetahbyte/project-callosum/internal/hosted/wire"
+	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
 const (
@@ -22,7 +23,10 @@ const (
 	frameBatch      = 128 // events taken from a log per lock
 )
 
-func (h *Host) routes() http.Handler {
+func (h *Host) routes() http.Handler { return h.mux() }
+
+// mux serves the host's routes, shared by the socket and remote clients.
+func (h *Host) mux() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/host", func(w http.ResponseWriter, _ *http.Request) {
 		h.writeJSON(w, http.StatusOK, h.info)
@@ -59,15 +63,26 @@ func (h *Host) handleStart(w http.ResponseWriter, req *http.Request) {
 	if start.TimeoutMS > 0 {
 		timeout = time.Duration(start.TimeoutMS) * time.Millisecond
 	}
+	start.RequestID = scopeRequestID(req, start.RequestID)
 	sum := requestSum(start.ConversationID, start.Prompt)
 
-	// The run's context derives from the host, never from req.
-	ctx, cancel := context.WithTimeout(h.base, timeout)
-	r, existing, ref := h.reserve(start, sum, cancel)
-	if !existing && r != nil {
-		go h.execute(ctx, r, start)
-	} else {
-		cancel()
+	var (
+		r        *run
+		existing bool
+		ref      *refusal
+	)
+	accepted := h.accept(w, req, func() {
+		// The run's context derives from the host, never from req.
+		ctx, cancel := context.WithTimeout(h.base, timeout)
+		r, existing, ref = h.reserve(start, sum, cancel)
+		if !existing && r != nil {
+			go h.execute(ctx, r, start)
+		} else {
+			cancel()
+		}
+	})
+	if !accepted {
+		return
 	}
 	if ref != nil {
 		h.writeError(w, ref.status, ref.code, ref.message)
@@ -227,7 +242,14 @@ func (h *Host) handleSteer(w http.ResponseWriter, req *http.Request) {
 		h.writeError(w, ref.status, ref.code, ref.message)
 		return
 	}
-	receipt, err := h.opts.Runtime.Steer(req.Context(), id, body.Message, body.RequestID)
+	var (
+		receipt runtime.SteerReceipt
+		err     error
+	)
+	requestID := scopeRequestID(req, body.RequestID)
+	if !h.accept(w, req, func() { receipt, err = h.opts.Runtime.Steer(req.Context(), id, body.Message, requestID) }) {
+		return
+	}
 	if err != nil {
 		ref = refusedSteer(err)
 		h.writeError(w, ref.status, ref.code, ref.message)
@@ -241,8 +263,13 @@ func (h *Host) handleCancel(w http.ResponseWriter, req *http.Request) {
 	if r == nil {
 		return
 	}
-	r.stop()
-	r.cancel()
+	if !h.accept(w, req, func() {
+		r.stop()
+		r.cancel()
+	}) {
+		return
+	}
+	h.notifyList()
 	h.writeJSON(w, http.StatusOK, r.snapshot())
 }
 

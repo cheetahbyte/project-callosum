@@ -76,3 +76,7 @@ func DialWebSocket(ctx context.Context, client *http.Client, url string) (*webso
 	}
 	return websocket.Dial(ctx, url, &websocket.DialOptions{HTTPClient: client})
 }
+
+// CloseIdleConnections closes the idle pinned connections, so that
+// http.Client.CloseIdleConnections reaches them.
+func (t *authTransport) CloseIdleConnections() { t.base.CloseIdleConnections() }
