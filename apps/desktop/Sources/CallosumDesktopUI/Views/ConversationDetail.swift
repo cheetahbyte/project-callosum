@@ -238,8 +238,10 @@ struct TranscriptWorking: View {
     let title: String
 
     var body: some View {
-        ProgressView(title)
-            .controlSize(.small)
+        HStack(spacing: 6) {
+            ProgressView().controlSize(.small)
+            Text(title).lineLimit(1)
+        }
             .font(.caption)
             .foregroundStyle(.secondary)
     }
@@ -429,7 +431,7 @@ private struct FollowUpPanel: View {
             ForEach(Array((saved?.steering ?? []).enumerated()), id: \.offset) { _, message in
                 SavedSteeringBubble(message: message)
             }
-            TranscriptReply(text: answer, model: model, runID: session.runID ?? saved?.runID,
+            TranscriptReply(text: answer, model: model, runID: session.isRunning ? nil : (session.runID ?? saved?.runID),
                             dismiss: session.isRunning ? nil : { model.dismissFollowUp() }) {
                 if session.isRunning {
                     TranscriptWorking(title: session.stopRequested ? "Stopping…" : "Working…")
@@ -438,7 +440,7 @@ private struct FollowUpPanel: View {
                 } else if let saved {
                     TranscriptOutcome(outcome: saved.outcome, hasAnswer: !answer.isEmpty)
                 }
-                if (session.isRunning && !session.lines.isEmpty) || session.launchError != nil || (session.exitStatus ?? 0) != 0 {
+                if !session.isRunning, session.launchError != nil || (session.exitStatus ?? 0) != 0 {
                     TranscriptDetails(title: "Details") {
                         VStack(alignment: .leading, spacing: 4) {
                             if let error = session.launchError { Text(error) }

@@ -33,7 +33,7 @@ struct HostedRunPanel: View {
             ForEach(liveSteering) { message in
                 steeringBubble(message)
             }
-            TranscriptReply(text: answer, model: model, runID: run.runID,
+            TranscriptReply(text: answer, model: model, runID: run.hasEnded ? run.runID : nil,
                             dismiss: canDismissFromMenu ? { model.dismissHostedRun(run.id) } : nil) {
                 status
                 if let error = run.stopError {
@@ -44,7 +44,7 @@ struct HostedRunPanel: View {
                     }
                     TranscriptDetails(title: "Stop Error Details") { Text(error) }
                 }
-                if run.result?.failure != nil || (run.isActive && !run.tools.isEmpty) {
+                if run.hasEnded, run.result?.failure != nil {
                     TranscriptDetails(title: "Details") {
                         VStack(alignment: .leading, spacing: 4) {
                             if let failure = run.result?.failure { Text(failure.message) }
