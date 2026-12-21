@@ -40,8 +40,25 @@ struct ContentColumn: View {
                     .keyboardShortcut(.defaultAction)
             }
         } else if model.selectedProject == nil {
-            ContentUnavailableView("Choose a Project", systemImage: "folder",
-                                   description: Text("Select a project in the sidebar to see its conversations."))
+            ContentUnavailableView {
+                Label("Choose a Project", systemImage: "folder")
+            } description: {
+                Text("Open a project to pick up a conversation or start a new one.")
+            } actions: {
+                if model.projects.count == 1, let path = model.projects.first {
+                    Button("Open \((path as NSString).lastPathComponent)") { model.selectProject(path) }
+                        .buttonStyle(.glassProminent)
+                        .help(path)
+                } else {
+                    Menu("Open Project") {
+                        ForEach(model.projects, id: \.self) { path in
+                            Button((path as NSString).abbreviatingWithTildeInPath) { model.selectProject(path) }
+                        }
+                    }
+                    .fixedSize()
+                }
+                Button("Add Project…") { model.isAddingProject = true }
+            }
         } else if model.selectedCheckout != nil {
             ContentUnavailableView {
                 Label("Start a Conversation", systemImage: "bubble.left.and.bubble.right")

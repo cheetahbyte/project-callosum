@@ -54,10 +54,8 @@ struct ProjectAgentChatView: View {
     private var welcome: some View {
         VStack(spacing: 12) {
             Image(systemName: "person.crop.circle")
-                .font(.system(size: 29, weight: .light))
-                .foregroundStyle(Color.accentColor)
-                .frame(width: 56, height: 56)
-                .background(Color.accentColor.opacity(0.10), in: Circle())
+                .font(.system(size: 42, weight: .light))
+                .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
             Text("Chat with \(chat.entry.name)")
                 .font(.title2.weight(.semibold))
@@ -66,6 +64,12 @@ struct ProjectAgentChatView: View {
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 350)
+            ViewThatFits(in: .horizontal) {
+                HStack { workActions }.fixedSize()
+                VStack { workActions }
+            }
+            .disabled(chat.isBusy)
+            .padding(.top, 4)
         }
         .frame(maxWidth: .infinity)
     }
@@ -111,8 +115,8 @@ struct ProjectAgentChatView: View {
                     .disabled(session.stopRequested)
             }
         }
-        .padding(12)
-        .background(.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
+        .controlSize(.small)
+        .padding(.vertical, 4)
     }
 
     @ViewBuilder private var work: some View {
@@ -135,12 +139,12 @@ struct ProjectAgentChatView: View {
                 .menuIndicator(.hidden)
                 .fixedSize()
             }
-            .padding(12)
-            .background(.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
+            .padding(.vertical, 4)
         }
 
         ForEach(Array(chat.assignmentCards.enumerated()), id: \.offset) { index, assignment in
             VStack(alignment: .leading, spacing: 12) {
+                Divider()
                 HStack {
                     Label("Separate Work Session", systemImage: "arrow.up.right.square")
                         .font(.callout.weight(.semibold))
@@ -164,11 +168,10 @@ struct ProjectAgentChatView: View {
                         .fixedSize()
                     }
                 }
-                Divider()
+                .controlSize(.small)
                 AgentChatTurn(saved: nil, live: assignment, isAssignment: true)
             }
-            .padding(14)
-            .background(.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 14))
+            .padding(.bottom, 12)
         }
     }
 
@@ -190,11 +193,15 @@ struct ProjectAgentChatView: View {
         .padding(.bottom, 18)
     }
 
+    @ViewBuilder private var workActions: some View {
+        Button("Start Session…", systemImage: "plus.bubble") { action = .assign }
+        Button("Take Over…", systemImage: "person.badge.key") { action = .takeover }
+    }
+
     private var composerControls: some View {
         return HStack(alignment: .bottom, spacing: 8) {
             Menu {
-                Button("Start Session…", systemImage: "plus.bubble") { action = .assign }
-                Button("Take Over…", systemImage: "person.badge.key") { action = .takeover }
+                workActions
             } label: {
                 Image(systemName: "plus").font(.body.weight(.medium))
                     .frame(width: 24, height: 24)

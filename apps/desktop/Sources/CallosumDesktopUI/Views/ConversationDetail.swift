@@ -61,7 +61,7 @@ struct ConversationDetail: View {
     private func transcript(_ turns: [Turn], historyError: Bool = false) -> some View {
         let rows = TranscriptRow.rows(turns, session: session, hosted: model.composerHostedRun)
         return TranscriptScrollView {
-            LazyVStack(alignment: .leading, spacing: 32) {
+            LazyVStack(alignment: .leading, spacing: 36) {
                 if historyError, let id {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Couldn’t load the saved messages.").foregroundStyle(.secondary)
@@ -91,7 +91,7 @@ struct ConversationDetail: View {
 struct ConversationColumn: ViewModifier {
     func body(content: Content) -> some View {
         content
-            .frame(maxWidth: 680, alignment: .leading)
+            .frame(maxWidth: 720, alignment: .leading)
             .padding(.horizontal, 24)
             .frame(maxWidth: .infinity)
     }
@@ -128,7 +128,7 @@ struct UserBubble: View {
     var label: String?
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 19)
+        let shape = RoundedRectangle(cornerRadius: 16)
         HStack {
             Spacer(minLength: 48)
             VStack(alignment: .trailing, spacing: 5) {
@@ -139,8 +139,7 @@ struct UserBubble: View {
                     .textSelection(.enabled)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
-                    .background(.primary.opacity(0.085), in: shape)
-                    .overlay { shape.strokeBorder(Color.primary.opacity(0.07)) }
+                    .background(.quaternary, in: shape)
             }
         }
         .accessibilityElement(children: .combine)

@@ -2,6 +2,7 @@ import CallosumKit
 import SwiftUI
 
 struct SidebarProjectAgents: View {
+    let isActive: Bool
     let chats: ProjectAgentChatsModel
     let onOpen: () -> Void
     let reload: () -> Void
@@ -19,10 +20,11 @@ struct SidebarProjectAgents: View {
             .accessibilityLabel("Refresh Project Agents")
             .help("Refresh Project Agents")
         }
-        .font(.system(size: 12, weight: .semibold))
+        .font(.subheadline.weight(.semibold))
         .foregroundStyle(.secondary)
         .padding(.horizontal, 9)
         .frame(minHeight: 30)
+        .padding(.top, 10)
 
         switch chats.entries {
         case .idle, .loading:
@@ -33,14 +35,14 @@ struct SidebarProjectAgents: View {
             note("No project agents yet. Configure an assistant to get started.")
         case .loaded(let entries):
             ForEach(entries) { entry in
-                let selected = chats.selected?.entry.id == entry.id
+                let selected = isActive && chats.selected?.entry.id == entry.id
                 Button { onOpen(); chats.open(entry) } label: {
                     HStack(spacing: 9) {
                         Image(systemName: selected ? "person.crop.circle.fill" : "person.crop.circle")
                             .foregroundStyle(selected ? Color.accentColor : Color.secondary)
                             .frame(width: 18)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(entry.name).font(.subheadline)
+                            Text(entry.name).font(.body)
                             Text(entry.projectName).font(.caption).foregroundStyle(.secondary)
                         }
                         .lineLimit(1)

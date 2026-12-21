@@ -20,14 +20,14 @@ struct SidebarView: View {
         VStack(alignment: .leading, spacing: 0) {
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 6) {
+                    LazyVStack(alignment: .leading, spacing: 3) {
                         Button { model.showAssistants() } label: {
                             Label("Assistants", systemImage: "person.2")
                         }
                         .buttonStyle(NavigationRow(selected: model.assistants.isPresented))
                         .accessibilityAddTraits(model.assistants.isPresented ? .isSelected : [])
 
-                        SidebarProjectAgents(chats: model.agentChats, onOpen: { model.assistants.isPresented = false }) {
+                        SidebarProjectAgents(isActive: !model.assistants.isPresented, chats: model.agentChats, onOpen: { model.assistants.isPresented = false }) {
                             model.agentChats.reload(executable: model.callosum)
                         }
                         HStack(spacing: 0) {
@@ -39,8 +39,9 @@ struct SidebarView: View {
                             .foregroundStyle(.secondary)
                             .accessibilityLabel("Add Project")
                             .help("Add Project (⌘O)")
-                            .padding(.trailing, 3)
+                            .padding(.trailing, 9)
                         }
+                    .padding(.top, 10)
                         if projectsExpanded {
                             if model.projects.isEmpty {
                                 VStack(alignment: .leading, spacing: 6) {
@@ -59,7 +60,7 @@ struct SidebarView: View {
                                         Image(systemName: selected ? "folder.fill" : "folder")
                                             .foregroundStyle(Color.accentColor).frame(width: 18)
                                         Text((path as NSString).lastPathComponent)
-                                            .font(.system(size: 14, weight: .medium)).lineLimit(1)
+                                            .font(.body.weight(selected ? .semibold : .regular)).lineLimit(1)
                                     }
                                 }
                                 .buttonStyle(NavigationRow(selected: false))
@@ -106,7 +107,7 @@ struct SidebarView: View {
                     .frame(width: 16)
                     .accessibilityHidden(true)
             }
-            .font(.system(size: 12, weight: .semibold))
+            .font(.subheadline.weight(.semibold))
             .foregroundStyle(.secondary)
             .padding(.horizontal, 9)
             .frame(minHeight: 30)
@@ -120,10 +121,12 @@ struct SidebarView: View {
     private var chats: some View {
         LazyVStack(alignment: .leading, spacing: 3) {
             if model.selectedCheckout != nil {
+                let isNew = !model.assistants.isPresented && model.agentChats.selected == nil && model.detail == .newConversation
                 Button { model.newConversation() } label: {
-                    chatLabel("New Chat", icon: "square.and.pencil")
+                    chatLabel("New Chat", icon: "square.and.pencil", selected: isNew)
                 }
-                .buttonStyle(NavigationRow(selected: model.agentChats.selected == nil && model.detail == .newConversation))
+                .buttonStyle(NavigationRow(selected: isNew))
+                .accessibilityAddTraits(isNew ? .isSelected : [])
                 .help("New Chat (⌘N)")
             }
             if model.callosum == nil {
@@ -150,10 +153,7 @@ struct SidebarView: View {
                 }
             }
         }
-        .padding(.leading, 23)
-        .overlay(alignment: .leading) {
-            Capsule().fill(.primary.opacity(0.10)).frame(width: 1.5).padding(.vertical, 9).padding(.leading, 17)
-        }
+        .padding(.leading, 18)
         .padding(.bottom, 5)
     }
 
@@ -173,14 +173,18 @@ struct SidebarView: View {
 
 struct NavigationRow: ButtonStyle {
     let selected: Bool
+    @Environment(\.appearsActive) private var active
+    @Environment(\.colorSchemeContrast) private var contrast
     @State private var hovered = false
 
     func makeBody(configuration: Configuration) -> some View {
+        let tint = active ? Color.accentColor : Color.primary
         configuration.label
+            .fontWeight(selected ? .semibold : nil)
             .foregroundStyle(.primary)
             .padding(.horizontal, 9)
-            .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
-            .background(selected ? Color.accentColor.opacity(configuration.isPressed ? 0.23 : 0.15) :
+            .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+            .background(selected ? tint.opacity(configuration.isPressed || contrast == .increased ? 0.25 : 0.15) :
                         Color.primary.opacity(configuration.isPressed ? 0.14 : hovered ? 0.06 : 0),
                         in: RoundedRectangle(cornerRadius: 8))
             .contentShape(Rectangle())

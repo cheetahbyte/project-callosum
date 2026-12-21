@@ -85,7 +85,6 @@ struct RootView: View {
     var body: some View {
         NavigationSplitView {
             SidebarView(model: model)
-                .scrollContentBackground(.hidden)
                 .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 320)
         } detail: {
             ContentColumn(model: model)
@@ -97,10 +96,7 @@ struct RootView: View {
                         .inspectorColumnWidth(min: 240, ideal: 300, max: 460)
                 }
         }
-        .containerBackground(.clear, for: .window)
-        .background { WindowSurface().ignoresSafeArea() }
         .preferredColorScheme(darkWorkspace ? .dark : nil)
-        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .modifier(WindowChrome(model: model))
         .fileImporter(isPresented: $model.isAddingProject, allowedContentTypes: [.folder]) { result in
             if case .success(let url) = result { model.addProject(url) }
