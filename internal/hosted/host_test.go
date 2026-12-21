@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/cheetahbyte/project-callosum/internal/hosted/wire"
@@ -307,13 +308,21 @@ func TestObservingAnEndedRunEnds(t *testing.T) {
 }
 
 func TestStalledObserverBlocksNeitherTheRunNorOthers(t *testing.T) {
+	synctest.Test(t, testStalledObserver)
+}
+
+func testStalledObserver(t *testing.T) {
 	const parts, size = 4000, 1024
 	release, returned := make(chan struct{}), make(chan struct{})
-	run := func(_ context.Context, _ string, obs inference.Observer) (inference.Result, error) {
+	run := func(ctx context.Context, _ string, obs inference.Observer) (inference.Result, error) {
 		defer close(returned)
 		info := inference.RunInfo{RunID: "big"}
 		obs(inference.Event{Kind: inference.EventStarted, Run: info})
-		<-release
+		select {
+		case <-release:
+		case <-ctx.Done():
+			return inference.Result{}, ctx.Err()
+		}
 		chunk := strings.Repeat("x", size)
 		for range parts {
 			obs(inference.Event{Kind: inference.EventText, Text: chunk})
@@ -321,11 +330,13 @@ func TestStalledObserverBlocksNeitherTheRunNorOthers(t *testing.T) {
 		return inference.Result{RunInfo: info, Outcome: inference.OutcomeCompleted}, nil
 	}
 	const writeTimeout = 100 * time.Millisecond
-	h := newHarness(t, Options{Run: run, WriteTimeout: writeTimeout})
+	// With virtual time, suite load cannot spend the write deadline.
+	// Both clients still exercise the real HTTP server and net.Conn deadlines.
+	h, listener := newPipeHarness(t, Options{Run: run, WriteTimeout: writeTimeout})
 	h.start("req-1", "hello", http.StatusCreated)
 
 	// A client that reads the response head and first frame, then stops.
-	stalled, err := (&net.Dialer{}).DialContext(t.Context(), "unix", h.path)
+	stalled, err := listener.dial(t.Context(), "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -354,14 +365,11 @@ func TestStalledObserverBlocksNeitherTheRunNorOthers(t *testing.T) {
 		t.Errorf("healthy observer got %d bytes, %+v; want %d", len(text), res, parts*size)
 	}
 
-	// The host dropped the stalled client once its write deadline passed:
-	// reading now ends well short of the answer instead of blocking. The
-	// behavior under test is a timeout, so wait well past it; reading
-	// earlier would let the pending write finish.
-	time.Sleep(10 * writeTimeout)
 	if err = stalled.SetReadDeadline(time.Now().Add(waitLimit)); err != nil {
 		t.Fatal(err)
 	}
+	// Let the blocked write reach its deadline before reading again.
+	synctest.Sleep(writeTimeout)
 	n, err := io.Copy(io.Discard, br)
 	if err != nil && !errors.Is(err, net.ErrClosed) && !isReset(err) {
 		t.Fatalf("stalled client read: %v", err)
