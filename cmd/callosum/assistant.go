@@ -22,6 +22,7 @@ const assistantUsage = `Usage: callosum assistant create NAME
        callosum assistant end RESPONSIBILITY_ID
        callosum assistant trigger [--trigger-id ID] [--timeout 30m] [--model M] [--effort E] RESPONSIBILITY_ID
        callosum assistant schedule --trigger-id ID --at TIME --start-within DURATION --timeout DURATION [--model M] [--effort E] RESPONSIBILITY_ID
+       callosum assistant on-commit [--timeout 5m] RESPONSIBILITY_ID
        callosum assistant repeat --every DURATION --timeout DURATION RESPONSIBILITY_ID
        callosum assistant unrepeat RESPONSIBILITY_ID
        callosum assistant repeats
@@ -51,6 +52,10 @@ its scoped memory, responsibilities, triggers and outcomes without contacting
 a model. Results go to stdout as key=value lines; a triggered run streams
 like a prompt.
 
+on-commit watches local Git HEAD in the foreground. It starts from the
+current revision without replay, and dispatches saved investigations of
+later changes. Ctrl-C stops the watcher and its current investigation.
+
 repeat saves an interval; keep assistant serve running in this checkout
 for checks to run. Each uses the owner's model settings and native tools
 and can incur model costs. Missed intervals are not replayed. Ctrl-C stops
@@ -77,6 +82,8 @@ func assistantCommand(args []string, out, errOut io.Writer) int {
 		return assistantFind(args[1:], out, errOut)
 	case "followup":
 		return assistantFollowUpCommand(args[1:], out, errOut)
+	case "on-commit":
+		return commitWatchCommand(args[1:], out, errOut)
 	case "repeat", "unrepeat", "repeats", "serve":
 		return repeatCommand(args, out, errOut)
 	case "watch":

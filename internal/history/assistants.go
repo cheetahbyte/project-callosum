@@ -238,6 +238,18 @@ func (s *Store) Forget(ctx context.Context, id string) (Memory, error) {
 	return m, nil
 }
 
+// CheckActiveResponsibility reads whether id is active in workspace without recording work.
+func (s *Store) CheckActiveResponsibility(ctx context.Context, workspace, id string) error {
+	_, err := activeResponsibility(ctx, s.q, workspace, id)
+	if r, ok := errors.AsType[*refusal](err); ok {
+		return r.err
+	}
+	if err != nil {
+		return storageError("read responsibility", err)
+	}
+	return nil
+}
+
 // BeginAssistantWork records trigger triggerID of responsibility id in
 // workspace, whose run will use requestID, and returns its brief, in one
 // transaction. It refuses an unknown responsibility, one of another
@@ -245,15 +257,32 @@ func (s *Store) Forget(ctx context.Context, id string) (Memory, error) {
 // recorded before for the same responsibility records nothing new: its
 // brief names the run already accepted for requestID, if any.
 func (s *Store) BeginAssistantWork(ctx context.Context, workspace, id, triggerID, requestID string) (WorkBrief, error) {
-	return s.beginAssistantWork(ctx, workspace, id, triggerID, requestID, false)
+	return s.beginAssistantWork(ctx, workspace, id, triggerID, requestID, manualWork)
 }
 
 // BeginRepeatWork reads fresh scoped memory for a previously claimed occurrence.
 func (s *Store) BeginRepeatWork(ctx context.Context, workspace, id, triggerID, requestID string) (WorkBrief, error) {
-	return s.beginAssistantWork(ctx, workspace, id, triggerID, requestID, true)
+	return s.beginAssistantWork(ctx, workspace, id, triggerID, requestID, repeatWork)
 }
 
-func (s *Store) beginAssistantWork(ctx context.Context, workspace, id, triggerID, requestID string, recurring bool) (WorkBrief, error) {
+// ErrCommitWorkClaimed means a watcher already attempted this occurrence.
+var ErrCommitWorkClaimed = errors.New("commit occurrence already claimed; not retried")
+
+// ClaimCommitWork records one occurrence before dispatch. An existing row
+// without a run is not retried; one with a run returns its usual receipt.
+func (s *Store) ClaimCommitWork(ctx context.Context, workspace, id, triggerID, requestID string) (WorkBrief, error) {
+	return s.beginAssistantWork(ctx, workspace, id, triggerID, requestID, commitWork)
+}
+
+type assistantWorkMode uint8
+
+const (
+	manualWork assistantWorkMode = iota
+	repeatWork
+	commitWork
+)
+
+func (s *Store) beginAssistantWork(ctx context.Context, workspace, id, triggerID, requestID string, mode assistantWorkMode) (WorkBrief, error) {
 	if triggerID == "" || requestID == "" {
 		return WorkBrief{}, fmt.Errorf("history: incomplete trigger: %w", ErrInvalid)
 	}
@@ -267,7 +296,7 @@ func (s *Store) beginAssistantWork(ctx context.Context, workspace, id, triggerID
 		if b.Assistant, err = getAssistant(ctx, q, r.AssistantID); err != nil {
 			return err
 		}
-		if b.Work, err = recordTrigger(ctx, q, r, triggerID, requestID, now, recurring); err != nil {
+		if b.Work, err = recordTrigger(ctx, q, r, triggerID, requestID, now, mode); err != nil {
 			return err
 		}
 		b.Memory, err = scopedAssistantMemory(ctx, q, r)
@@ -291,7 +320,8 @@ func scopedAssistantMemory(ctx context.Context, q *sqldb.Queries, r Responsibili
 }
 
 // recordTrigger inserts the trigger or returns the one recorded before.
-func recordTrigger(ctx context.Context, q *sqldb.Queries, r Responsibility, triggerID, requestID string, now int64, recurring bool) (AssistantWork, error) {
+func recordTrigger(ctx context.Context, q *sqldb.Queries, r Responsibility, triggerID, requestID string, now int64, mode assistantWorkMode) (AssistantWork, error) {
+	recurring := mode == repeatWork
 	rows, err := q.GetAssistantWork(ctx, triggerID)
 	if err != nil {
 		return AssistantWork{}, err
@@ -314,6 +344,9 @@ func recordTrigger(ctx context.Context, q *sqldb.Queries, r Responsibility, trig
 		return AssistantWork{}, refuse(fmt.Errorf("history: %w", ErrTriggerReused))
 	}
 	if !w.RunID.Valid {
+		if mode == commitWork {
+			return AssistantWork{}, refuse(ErrCommitWorkClaimed)
+		}
 		if recurring != (w.Recurring != 0) {
 			return AssistantWork{}, refuse(fmt.Errorf("history: %w", ErrTriggerReused))
 		}
