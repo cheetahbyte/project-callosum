@@ -4,6 +4,38 @@ A native macOS app (SwiftUI, macOS 14 or newer) for the local `callosum` command
 
 The app is a client of the command. It loads saved conversations, runs and file changes through the versioned JSON interface in `callosum read`. It also runs `callosum-review` and `git worktree list`. It never opens the database.
 
+## Start a work day
+
+From the repository root in Fish, build the local app and launch it:
+
+```fish
+scripts/build-desktop.sh
+fish scripts/desktop.fish
+```
+
+The bundle is `apps/desktop/.build/Callosum.app`; it contains both command helpers. The launcher inherits your environment. To explicitly use an existing local Axon connection instead, run `fish scripts/desktop.fish --axon`. Do not paste credentials into commands or issue reports. The launcher does not start a host.
+
+Select a project and checkout, then open Settings (Cmd-,) and refresh readiness. Readiness is an offline configuration check, not a connection test: configured does not mean reachable. With no checkout selected there is no readiness read. You can inspect saved work and edit drafts offline.
+
+**Local vs hosted:** Local runs are children of the app; closing it stops following them and they do not have the host's independent lifetime. To use hosted work, start `callosum host serve` separately in the checkout, then refresh or click the Local/Hosted label. The app does not start a host. Hosted runs belong to that host and can continue when the app quits; reconnect by selecting the checkout again. See [Hosted work](#hosted-work).
+
+### Troubleshooting
+
+- If the launcher cannot find the app, build it first from the repository root. If `--axon` fails, check that your local connection is available without printing its contents; plain launch does not read it.
+- If Settings reports missing configuration, supply it in the launch environment or supported configuration before starting the app again. A configured status alone cannot diagnose network or provider failures.
+- If a helper is missing or an unexpected helper is selected, check its resolved path in Settings and any explicit override. Explicit settings take priority over bundled helpers. Review needs `callosum-review`; other views can still work without it.
+- If a host is not detected, confirm it was started in the selected checkout and refresh. A host in another checkout does not serve this one.
+
+### Manual acceptance checklist
+
+Perform these in a suitable real macOS environment on an integrated build; these are checks to perform, not results from automated tests. Use a disposable checkout for agent work, review the confirmation before sending, and keep credentials and sensitive prompts out of notes.
+
+- [ ] Build and launch from Fish; select the intended project and checkout. Check Settings, offline readiness and helper paths, including a missing helper, without exposing credentials.
+- [ ] Review staged and unstaged changes in that checkout, trace a file to its run and conversation, and continue there. Inspect multiline transcripts, dark mode and keyboard navigation on screen (#19).
+- [ ] Use Cmd-N and Cmd-L, switch conversations and check that drafts remain in the right composers. Check send confirmation and Stop.
+- [ ] With an explicitly started host, check the Hosted label, start work, quit and reopen the app, then reconnect and inspect the run. Also check the Local path separately.
+- [ ] Over a real work day on the same revision, record edit-test-retest, long checks, steering, resumption and cancellation; note startup, idle usage, context costs and any fallback to Axon (#9). Report observations and failures without secrets.
+
 ## Build, test, run
 
 ```sh
@@ -17,14 +49,7 @@ No third-party packages, so all three work offline. `CallosumKit` is the UI-free
 
 ## Finding the binaries
 
-Each of `callosum` and `callosum-review` is looked up in this order:
-
-1. the path set in Settings (Cmd-,)
-2. `CALLOSUM_BIN` or `CALLOSUM_REVIEW_BIN`
-3. next to the other binary
-4. `PATH`
-
-An app opened from the Finder gets a minimal `PATH`. Set the path in Settings, or start the app from a shell. Settings shows which file each lookup found.
+Each of `callosum` and `callosum-review` can be set explicitly in Settings (Cmd-,) or via `CALLOSUM_BIN` or `CALLOSUM_REVIEW_BIN`. Settings takes priority over the environment. The packaged app can find its bundled helpers without relying on `PATH`; an app opened from Finder gets a minimal `PATH`. Settings shows which file each lookup found.
 
 Listing and showing conversations and runs needs no credentials. A follow-up does: the `SOMA_*` variables must be in the environment the app starts from. The app passes its own environment to `callosum` unchanged and never reads or shows it. If a variable is missing, `callosum` refuses the follow-up, nothing is recorded, and the app shows the command's message.
 
