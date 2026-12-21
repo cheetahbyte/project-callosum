@@ -56,9 +56,7 @@ struct HostedEndToEndTests {
         #expect(first!.hostAvailability.host?.durable == true)
         #expect(first!.runMode == .hosted)
         first!.draft = p.start
-        first!.requestFollowUp()
-        #expect(first!.confirmation?.mode == .hosted)
-        let starting = try #require(first!.confirmFollowUp())
+        let starting = try #require(first!.requestFollowUp())
         #expect(await eventually { arrived(1) })
         #expect(await eventually { first!.composerHostedRun?.connection == .following })
         let started = try #require(first!.composerHostedRun)
@@ -94,9 +92,7 @@ struct HostedEndToEndTests {
         second.composerModelChoice = .init(upstream: "alternate", model: "second-model")
         second.draft = p.continue
         #expect(second.runMode == .hosted)
-        second.requestFollowUp()
-        #expect(second.confirmation?.mode == .hosted)
-        await second.confirmFollowUp()?.value
+        await second.requestFollowUp()?.value
         let continued = try #require(second.composerHostedRun)
         #expect(continued.conversationID == conversation)
         #expect(continued.answer == p.continueAnswer)
@@ -106,8 +102,7 @@ struct HostedEndToEndTests {
         // A third run waits in the provider until the user stops it.
         second.composerModelChoice = .init() // Inherit the switched target.
         second.draft = p.cancel
-        second.requestFollowUp()
-        let stopping = try #require(second.confirmFollowUp())
+        let stopping = try #require(second.requestFollowUp())
         #expect(await eventually { arrived(3) })
         #expect(await eventually { second.composerHostedRun?.canStop == true })
         let third = try #require(second.composerHostedRun)

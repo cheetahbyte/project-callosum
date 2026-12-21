@@ -68,12 +68,11 @@ private func eventually(_ condition: () -> Bool) async -> Bool {
     return true
 }
 
-/// Requests and confirms the draft in the shown composer.
+/// Sends the draft in the shown composer.
 @MainActor
 private func send(_ model: AppModel, _ text: String) -> Task<Void, Never>? {
     model.draft = text
-    model.requestFollowUp()
-    return model.confirmFollowUp()
+    return model.requestFollowUp()
 }
 
 @MainActor
@@ -110,22 +109,22 @@ private func send(_ model: AppModel, _ text: String) -> Task<Void, Never>? {
         #expect(reopened.composerModelChoice == .init())
     }
 
-    @Test func localConfirmationSendsTheSnapshotWithoutClearingAnEditedDraft() async throws {
+    @Test func localSendCapturesTheSnapshotWithoutClearingAnEditedDraft() async throws {
         let harness = try HostedHarness(host: false)
         defer { harness.remove() }
         let model = harness.model()
         await model.selectCheckout(harness.checkout, detail: .conversation("conv-a")).value
-        model.draft = "confirmed message"
+        model.draft = "sent message"
         model.composerModelChoice = .init(upstream: "chatgpt", model: "gpt-6.2-sol", effort: .high)
-        model.requestFollowUp()
+        let started = try #require(model.requestFollowUp())
 
         let next = TurnModelChoice(upstream: "custom", model: "next", effort: .off)
         model.draft = "edited draft"
         model.composerModelChoice = next
-        await model.confirmFollowUp()?.value
+        await started.value
 
         #expect((try? harness.fixture.arguments(of: "model-turn")) == [
-            "--upstream", "chatgpt", "--model", "gpt-6.2-sol", "--effort", "high", "resume", "conv-a", "confirmed message",
+            "--upstream", "chatgpt", "--model", "gpt-6.2-sol", "--effort", "high", "resume", "conv-a", "sent message",
         ])
         #expect(model.draft == "edited draft")
         #expect(model.composerModelChoice == next)
@@ -140,9 +139,7 @@ private func send(_ model: AppModel, _ text: String) -> Task<Void, Never>? {
         #expect(model.hostAvailability == .unavailable("No host serves this checkout."))
         #expect(model.runMode == .local)
         model.draft = "again"
-        model.requestFollowUp()
-        #expect(model.confirmation?.mode == .local)
-        await model.confirmFollowUp()?.value
+        await model.requestFollowUp()?.value
         #expect(try harness.fixture.arguments(of: "followup") == ["resume", "conv-a", "again"])
         #expect(harness.requests("start").isEmpty)
         #expect(model.hostedRuns.isEmpty)
@@ -157,9 +154,7 @@ private func send(_ model: AppModel, _ text: String) -> Task<Void, Never>? {
         #expect(model.runMode == .hosted)
 
         model.draft = "build it"
-        model.requestFollowUp()
-        #expect(model.confirmation?.mode == .hosted)
-        let task = try #require(model.confirmFollowUp())
+        let task = try #require(model.requestFollowUp())
         #expect(model.draft.isEmpty)
         #expect(await eventually { model.composerHostedRun?.connection == .following })
         let run = try #require(model.composerHostedRun)
@@ -220,13 +215,13 @@ private func send(_ model: AppModel, _ text: String) -> Task<Void, Never>? {
 
         model.draft = "again"
         model.composerModelChoice = .init(upstream: " chatgpt ", model: "gpt-6.2-sol", effort: .high)
-        model.requestFollowUp()
+        let started = try #require(model.requestFollowUp())
         model.draft = "keep this draft"
         model.composerModelChoice = .init(upstream: "custom", model: "next", effort: .off)
-        await model.confirmFollowUp()?.value
+        await started.value
         let run = try #require(model.composerHostedRun)
         guard case .uncertain = run.phase else { Issue.record("expected uncertain, got \(run.phase)"); return }
-        #expect(model.draft == "keep this draft", "confirming the original message preserves newer draft text")
+        #expect(model.draft == "keep this draft", "sending the original message preserves newer draft text")
         try await Task.sleep(for: .milliseconds(200))
         #expect(harness.requests("start").count == 1)
         #expect(!harness.launchedLocally, "no fallback to local")
@@ -256,7 +251,7 @@ private func send(_ model: AppModel, _ text: String) -> Task<Void, Never>? {
         await send(model, "again")?.value
         #expect(model.composerHostedRun?.phase == .refused(code: .unavailable, message: "refused: unavailable"))
         #expect(model.draft == "again")
-        #expect(model.runMode == .local, "the next message runs locally, after a new confirmation")
+        #expect(model.runMode == .local, "the next message runs locally, on a new send")
         #expect(!harness.launchedLocally)
     }
 
@@ -488,8 +483,7 @@ private func send(_ model: AppModel, _ text: String) -> Task<Void, Never>? {
 
         model.draft = "use the fixture"
         #expect(!model.canRequestFollowUp)
-        model.requestFollowUp()
-        #expect(model.confirmation == nil, "no second start while the run is active")
+        #expect(model.requestFollowUp() == nil, "no second start while the run is active")
         await model.steerFromComposer().value
         #expect(model.draft.isEmpty)
         #expect(model.composerHostedRun?.steering.map(\.text) == ["use the fixture"])

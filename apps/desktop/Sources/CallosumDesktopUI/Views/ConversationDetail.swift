@@ -149,6 +149,15 @@ private struct Composer: View {
                     .textFieldStyle(.plain)
                     .lineLimit(1...10)
                     .focused($focused)
+                    .onKeyPress(.return, phases: .down) { key in
+                        guard key.modifiers.isEmpty else { return .ignored }
+                        if model.composerHostedRun?.isActive == true {
+                            model.steerFromComposer()
+                        } else {
+                            model.requestFollowUp()
+                        }
+                        return .handled
+                    }
                     .padding(.horizontal, 12)
                     .padding(.top, 10)
                 HStack(spacing: 8) {
@@ -179,10 +188,9 @@ private struct Composer: View {
                         }
                         .buttonStyle(.borderedProminent)
                         .buttonBorderShape(.circle)
-                        .keyboardShortcut(.return, modifiers: .command)
                         .disabled(!model.canRequestFollowUp)
-                        .accessibilityLabel("Send\u{2026}")
-                        .help("Review and confirm before anything runs (\u{2318}\u{21A9})")
+                        .accessibilityLabel("Send")
+                        .help("Send (Return). Shift-Return inserts a new line.")
                     }
                 }
                 .padding(.horizontal, 10)
@@ -219,75 +227,6 @@ private struct Composer: View {
         }
     }
 }
-
-struct ConfirmFollowUpSheet: View {
-    let model: AppModel
-
-    var body: some View {
-        if let confirmation = model.confirmation {
-            VStack(alignment: .leading, spacing: 16) {
-                Text(confirmation.conversationID == nil ? "Start Conversation" : "Send Follow-up").font(.title3.weight(.semibold))
-                Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 10) {
-                    GridRow {
-                        Text("Conversation").foregroundStyle(.secondary).gridColumnAlignment(.trailing)
-                        if let id = confirmation.conversationID {
-                            Text(id).monospaced().textSelection(.enabled)
-                        } else {
-                            Text("New")
-                        }
-                    }
-                    GridRow {
-                        Text("Checkout").foregroundStyle(.secondary)
-                        Text(confirmation.checkout).monospaced().textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                    }
-                    let choice = confirmation.modelChoice
-                    let inherited = confirmation.conversationID == nil ? "Configured" : "Saved"
-                    GridRow {
-                        Text("Upstream").foregroundStyle(.secondary)
-                        Text(choice.upstream.isEmpty ? inherited : choice.upstream).textSelection(.enabled)
-                    }
-                    GridRow {
-                        Text("Model").foregroundStyle(.secondary)
-                        Text(choice.model.isEmpty ? inherited : choice.model).textSelection(.enabled)
-                    }
-                    GridRow {
-                        Text("Effort").foregroundStyle(.secondary)
-                        Text(choice.effort?.rawValue ?? "Inherited").textSelection(.enabled)
-                    }
-                }
-                if confirmation.conversationID != nil, !confirmation.modelChoice.upstream.isEmpty {
-                    Text("The selected upstream may receive earlier messages from this conversation.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Text("This message runs an agent that can edit files and run native shell commands in this checkout without approval prompts. The checkout is not a sandbox.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                RunModeNote(mode: confirmation.mode)
-                GroupBox("Message") {
-                    ScrollView {
-                        Text(confirmation.text)
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .frame(maxHeight: 120)
-                }
-                HStack {
-                    Spacer()
-                    Button("Cancel", role: .cancel) { model.cancelFollowUp() }
-                        .keyboardShortcut(.cancelAction)
-                    Button("Send") { model.confirmFollowUp() }
-                        .keyboardShortcut(.defaultAction)
-                }
-            }
-            .padding(20)
-            .frame(width: 500)
-        }
-    }
-}
-
 
 /// The run this app started here: the message, the streaming answer, and
 /// what the command reported.

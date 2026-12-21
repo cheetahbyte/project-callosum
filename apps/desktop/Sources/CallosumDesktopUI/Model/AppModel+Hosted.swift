@@ -26,7 +26,7 @@ extension AppModel {
         selectedCheckout.flatMap { hostListFailures[$0.path] }
     }
 
-    /// Where a message confirmed now would run: in the host when the selected
+    /// Where a message sent now would run: in the host when the selected
     /// checkout has one, else locally.
     public var runMode: RunMode {
         hostAvailability.host != nil ? .hosted : .local
@@ -122,9 +122,7 @@ extension AppModel {
 
     // MARK: Start
 
-    func confirmHosted(_ request: FollowUpConfirmation) -> Task<Void, Never>? {
-        guard callosum != nil else { return nil }
-        confirmation = nil
+    func startHosted(_ request: ComposerMessage) -> Task<Void, Never> {
         let key = ComposerKey(checkout: request.checkout, conversation: request.conversationID)
         if drafts[key] == request.text { drafts[key] = nil }
         let requestID = HostBridge.newRequestID()
@@ -367,8 +365,7 @@ extension AppModel {
     }
 
     /// Sends the composer's text as steering to its active hosted run and
-    /// clears the draft. The run was confirmed when it started; steering
-    /// starts nothing new, so no confirmation opens.
+    /// clears the draft without starting another run.
     @discardableResult
     public func steerFromComposer() -> Task<Void, Never> {
         guard let run = composerHostedRun, run.canSteer,

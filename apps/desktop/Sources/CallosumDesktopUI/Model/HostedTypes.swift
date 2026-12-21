@@ -17,7 +17,7 @@ public enum HostAvailability: Equatable, Sendable {
     }
 }
 
-/// Where a confirmed message runs.
+/// Where a message runs.
 public enum RunMode: Sendable, Equatable {
     /// `callosum` as a child of the app; quitting the app stops it.
     case local

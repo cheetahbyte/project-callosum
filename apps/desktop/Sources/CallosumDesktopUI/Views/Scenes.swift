@@ -116,9 +116,6 @@ struct RootView: View {
         .fileImporter(isPresented: $model.isAddingProject, allowedContentTypes: [.folder]) { result in
             if case .success(let url) = result { model.addProject(url) }
         }
-        .sheet(item: $model.confirmation) { _ in
-            ConfirmFollowUpSheet(model: model)
-        }
         .sheet(isPresented: Bindable(model.assistants).isPresented, onDismiss: model.cancelAssistantResultOpen) {
             AssistantsPanel(model: model)
         }

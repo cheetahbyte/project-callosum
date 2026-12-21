@@ -174,10 +174,9 @@ struct HostedComposerControls: View {
             }
             .buttonStyle(.borderedProminent)
             .buttonBorderShape(.circle)
-            .keyboardShortcut(.return, modifiers: .command)
             .disabled(!model.composerSteersHostedRun || model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             .accessibilityLabel("Steer")
-            .help("Send as steering to the running agent (\u{2318}\u{21A9})")
+            .help("Steer the running agent (Return)")
         }
     }
 }
@@ -218,27 +217,6 @@ struct HostStatusLabel: View {
             "Checking for this checkout's host."
         case .unknown:
             "Work runs as a child of this app."
-        }
-    }
-}
-
-/// The confirmation's statement of where the message runs and how long.
-struct RunModeNote: View {
-    let mode: RunMode
-
-    var body: some View {
-        Label(text, systemImage: mode == .hosted ? "server.rack" : "laptopcomputer")
-            .font(.callout)
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private var text: String {
-        switch mode {
-        case .hosted:
-            "Runs in this checkout's host. It keeps running if you close the window or quit the app; stop it explicitly."
-        case .local:
-            "Runs locally as a child of this app: no host serves this checkout. Quitting the app stops it."
         }
     }
 }

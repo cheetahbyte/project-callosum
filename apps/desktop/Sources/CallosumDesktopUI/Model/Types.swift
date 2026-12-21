@@ -85,17 +85,13 @@ public enum Detail: Hashable, Sendable {
     case newConversation
 }
 
-/// A follow-up the user typed and must confirm before anything is launched.
-public struct FollowUpConfirmation: Identifiable, Equatable, Sendable {
-    public let id = UUID()
+/// Immutable snapshot of the message at send time.
+struct ComposerMessage: Sendable {
     /// The conversation to continue, or nil to start a new one.
     public let conversationID: String?
     /// The exact checkout path the command will run in.
     public let checkout: String
     public let text: String
-    /// Where it runs: decided when the confirmation opens, never changed
-    /// afterwards.
-    public let mode: RunMode
     /// What to request for this turn, captured with the message.
     public let modelChoice: TurnModelChoice
 }

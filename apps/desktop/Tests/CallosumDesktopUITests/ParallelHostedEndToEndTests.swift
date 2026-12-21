@@ -85,10 +85,7 @@ struct ParallelHostedEndToEndTests {
             #expect(first!.hostListFailure == nil)
             #expect(first!.runMode == .hosted)
             first!.draft = p.prompts[index]
-            first!.requestFollowUp()
-            #expect(first!.confirmation?.mode == .hosted)
-            #expect(first!.confirmation?.checkout == checkout.path)
-            #expect(first!.confirmFollowUp() != nil)
+            #expect(first!.requestFollowUp() != nil)
             #expect(await eventually { p.exists("arrived-\(index + 1)") })
             #expect(await eventually { first!.composerHostedRun?.connection == .following })
             let run = try #require(first!.composerHostedRun)

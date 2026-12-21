@@ -146,8 +146,7 @@ import Testing
         await model.selectCheckout(Checkout(path: fixture.checkout.path), detail: .conversation("conv-a")).value
 
         model.draft = "please"
-        model.requestFollowUp()
-        let task = try #require(model.confirmFollowUp())
+        let task = try #require(model.requestFollowUp())
         #expect(!model.hasDraft("conv-a"))
         await model.openConversation("conv-b").value
         model.draft = "unrelated"
@@ -212,7 +211,7 @@ import Testing
         #expect(model.detail == .newConversation)
         #expect(model.draft.isEmpty)
         #expect(model.wantsComposerFocus)
-        #expect(model.confirmation == nil && model.followUp == nil, "opening a composer does not send anything")
+        #expect(model.followUp == nil, "opening a composer does not send anything")
         model.draft = "unsent first message"
         model.wantsComposerFocus = false
         await model.openConversation("conv-a").value

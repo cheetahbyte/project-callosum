@@ -126,16 +126,12 @@ struct EndToEndTests {
         #expect(model.turns.value?.map(\.prompt) == [p.prompt])
         model.draft = ""
 
-        // A follow-up is launched only after confirmation, in the worktree.
+        // A follow-up is launched directly in the worktree.
         await model.openConversation(p.conversation).value
         model.composerModelChoice = .init(upstream: "alternate", model: "second-model")
         model.draft = p.followUp
-        model.requestFollowUp()
-        let confirmation = try #require(model.confirmation)
-        #expect(confirmation.checkout == p.checkout)
-        #expect(confirmation.conversationID == p.conversation)
         #expect(model.followUp == nil)
-        let sent = try #require(model.confirmFollowUp())
+        let sent = try #require(model.requestFollowUp())
         await sent.value
         let session = try #require(model.followUp)
         #expect(session.exitStatus == 0, "follow-up messages: \(session.messages)")
@@ -166,12 +162,8 @@ struct EndToEndTests {
         #expect(model.conversations == .loaded([]))
         await model.newConversation().value
         model.draft = p.start
-        model.requestFollowUp()
-        let startConfirmation = try #require(model.confirmation)
-        #expect(startConfirmation.conversationID == nil)
-        #expect(startConfirmation.checkout == p.project)
-        let starting = try #require(model.confirmFollowUp())
-        #expect(model.confirmFollowUp() == nil, "a second confirm starts nothing")
+        let starting = try #require(model.requestFollowUp())
+        #expect(model.requestFollowUp() == nil, "a second send starts nothing")
         await starting.value
         let started = try #require(model.followUp)
         #expect(started.exitStatus == 0, "start messages: \(started.messages)")
@@ -232,9 +224,7 @@ struct EndToEndTests {
 
         // The second assignment runs in the created checkout only.
         model.draft = p.second
-        model.requestFollowUp()
-        #expect(model.confirmation?.checkout == created.path)
-        let secondStart = try #require(model.confirmFollowUp())
+        let secondStart = try #require(model.requestFollowUp())
         await secondStart.value
         let second = try #require(model.followUp)
         #expect(second.exitStatus == 0, "second assignment messages: \(second.messages)")

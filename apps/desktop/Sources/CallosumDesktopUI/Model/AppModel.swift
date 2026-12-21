@@ -60,7 +60,6 @@ public final class AppModel {
     public private(set) var returnDetail: Detail?
     /// Set when the composer should take keyboard focus; the view clears it.
     public var wantsComposerFocus = false
-    public var confirmation: FollowUpConfirmation?
     public private(set) var followUp: FollowUpSession?
     /// Whether the open panel for a new project is shown.
     public var isAddingProject = false
@@ -818,25 +817,14 @@ public final class AppModel {
         }
     }
 
-    /// Opens the confirmation for the draft, in the selected checkout's
-    /// current `runMode`. Launches nothing.
-    public func requestFollowUp() {
-        guard canRequestFollowUp, let target = composerTarget, let checkout = selectedCheckout else { return }
-        confirmation = FollowUpConfirmation(conversationID: target, checkout: checkout.path, text: draft,
-                                            mode: runMode, modelChoice: composerModelChoice.trimmed)
-    }
-
-    public func cancelFollowUp() {
-        confirmation = nil
-    }
-
-    /// Launches the confirmed follow-up. The returned task ends after the
-    /// command exits and what it changed has been reloaded.
+    /// Snapshot the draft and its destination before starting any asynchronous work.
     @discardableResult
-    public func confirmFollowUp() -> Task<Void, Never>? {
-        if let request = confirmation, request.mode == .hosted { return confirmHosted(request) }
-        guard let request = confirmation, let tool = callosum, followUp?.isRunning != true else { return nil }
-        confirmation = nil
+    public func requestFollowUp() -> Task<Void, Never>? {
+        guard canRequestFollowUp, let target = composerTarget, let checkout = selectedCheckout,
+              let tool = callosum else { return nil }
+        let request = ComposerMessage(conversationID: target, checkout: checkout.path, text: draft,
+                                      modelChoice: composerModelChoice.trimmed)
+        if runMode == .hosted { return startHosted(request) }
         let key = ComposerKey(checkout: request.checkout, conversation: request.conversationID)
         if drafts[key] == request.text { drafts[key] = nil }
         var session = FollowUpSession(conversationID: request.conversationID, isStart: request.conversationID == nil,
@@ -893,7 +881,7 @@ public final class AppModel {
         }
     }
 
-    private func finish(_ request: FollowUpConfirmation) async {
+    private func finish(_ request: ComposerMessage) async {
         process = nil
         guard let session = followUp else { return }
         if let run = session.runID { addRun(run, checkout: request.checkout) }

@@ -155,8 +155,7 @@ private func openConversation(_ model: AppModel, _ harness: Harness) async {
         #expect(model.review == .loaded(.missing(path: nil)))
         model.draft = "hello"
         #expect(!model.canRequestFollowUp)
-        model.requestFollowUp()
-        #expect(model.confirmation == nil)
+        #expect(model.requestFollowUp() == nil)
 
         let tool = try harness.callosum()
         await model.setBinaryPath(.callosum, tool.path).value
@@ -230,28 +229,29 @@ private func openConversation(_ model: AppModel, _ harness: Harness) async {
         #expect(model.run.value?.status == "incomplete record")
     }
 
-    @Test func aFollowUpLaunchesOnlyWhenConfirmedAndNeverAddsAToolFlag() async throws {
+    @Test func oneSendStartsTheFollowUpAndClearsItsDraftImmediately() async throws {
+        let harness = try Harness()
+        defer { harness.remove() }
+        let model = try harness.modelWithCallosum()
+        await openConversation(model, harness)
+        model.draft = "first line\nsecond line"
+        let sent = try #require(model.requestFollowUp())
+        #expect(model.draft.isEmpty)
+        #expect(model.followUp?.isRunning == true)
+        #expect(!model.canRequestFollowUp)
+        await sent.value
+        #expect(model.followUp?.text == "first line\nsecond line")
+    }
+
+    @Test func aFollowUpSendsDirectlyAndNeverAddsAToolFlag() async throws {
         let harness = try Harness()
         defer { harness.remove() }
         let model = try harness.modelWithCallosum()
         await openConversation(model, harness)
 
         model.draft = "-v hello"
-        model.requestFollowUp()
-        let confirmation = try #require(model.confirmation)
-        #expect(confirmation.conversationID == "conv-a")
-        #expect(confirmation.checkout == harness.fixture.checkout.path)
-        #expect(confirmation.text == "-v hello")
-        #expect(model.followUp == nil)
         #expect(!harness.followUpLaunched)
-        model.cancelFollowUp()
-        #expect(model.confirmation == nil)
-        #expect(model.draft == "-v hello")
-        try await Task.sleep(for: .milliseconds(50))
-        #expect(!harness.followUpLaunched)
-
-        model.requestFollowUp()
-        await model.confirmFollowUp()?.value
+        await model.requestFollowUp()?.value
         #expect(try harness.followUpArguments() == ["resume", "conv-a", "-v hello"])
         #expect(try harness.fixture.directory(of: "followup") == harness.fixture.checkout.path)
     }
@@ -264,8 +264,7 @@ private func openConversation(_ model: AppModel, _ harness: Harness) async {
         #expect(model.turns.value?.count == 1)
 
         model.draft = "again"
-        model.requestFollowUp()
-        let task = try #require(model.confirmFollowUp())
+        let task = try #require(model.requestFollowUp())
         #expect(model.draft.isEmpty)
         #expect(model.followUp?.isRunning == true)
         #expect(!model.canRequestFollowUp)
@@ -321,8 +320,7 @@ private func openConversation(_ model: AppModel, _ harness: Harness) async {
         #expect(model.timeline.value?.runs.map(\.runID) == ["run-b1", "run-7"])
 
         model.draft = "again"
-        model.requestFollowUp()
-        await model.confirmFollowUp()?.value
+        await model.requestFollowUp()?.value
         #expect(model.timeline.value?.runs.map(\.runID) == ["run-9", "run-b1", "run-7"])
         #expect(model.timeline.value?.runs.first?.status == "cancelled")
     }
@@ -358,8 +356,7 @@ private func openConversation(_ model: AppModel, _ harness: Harness) async {
         await openConversation(model, harness)
 
         model.draft = "long task"
-        model.requestFollowUp()
-        let task = try #require(model.confirmFollowUp())
+        let task = try #require(model.requestFollowUp())
         #expect(await eventually { model.followUp?.answer == "partial" })
         let start = ContinuousClock.now
         model.stopFollowUp()
@@ -383,8 +380,7 @@ private func openConversation(_ model: AppModel, _ harness: Harness) async {
         await openConversation(model, harness)
 
         model.draft = "go"
-        model.requestFollowUp()
-        await model.confirmFollowUp()?.value
+        await model.requestFollowUp()?.value
 
         #expect(model.followUp?.exitStatus == 2)
         #expect(model.followUp?.messages == ["callosum: set SOMA_URL before running inference"])
@@ -394,7 +390,7 @@ private func openConversation(_ model: AppModel, _ harness: Harness) async {
         #expect(model.turns.value?.count == 1)
     }
 
-    @Test func aNewConversationStartsInAnEmptyCheckoutOnlyWhenConfirmedAndOpensWhenSaved() async throws {
+    @Test func aNewConversationStartsWithOneSendAndOpensWhenSaved() async throws {
         let harness = try Harness()
         defer { harness.remove() }
         let model = try harness.modelForStart()
@@ -405,18 +401,8 @@ private func openConversation(_ model: AppModel, _ harness: Harness) async {
         #expect(model.detail == .newConversation)
         #expect(!model.canRequestFollowUp)
         model.draft = "resume"
-        model.requestFollowUp()
-        let confirmation = try #require(model.confirmation)
-        #expect(confirmation.conversationID == nil)
-        #expect(confirmation.checkout == harness.fixture.checkout.path)
-        #expect(confirmation.text == "resume")
-        model.cancelFollowUp()
-        #expect(model.draft == "resume")
-        try await Task.sleep(for: .milliseconds(50))
         #expect(harness.starts == 0)
-
-        model.requestFollowUp()
-        let task = try #require(model.confirmFollowUp())
+        let task = try #require(model.requestFollowUp())
         #expect(model.draft.isEmpty)
         #expect(model.followUp?.isRunning == true)
         #expect(model.followUp?.conversationID == nil)
@@ -448,8 +434,7 @@ private func openConversation(_ model: AppModel, _ harness: Harness) async {
         await model.selectCheckout(harness.checkout).value
         await model.newConversation().value
         model.draft = "first line\nsecond line"
-        model.requestFollowUp()
-        await model.confirmFollowUp()?.value
+        await model.requestFollowUp()?.value
 
         #expect(harness.starts == 1)
         #expect(model.followUp?.exitStatus == 1)
@@ -474,8 +459,7 @@ private func openConversation(_ model: AppModel, _ harness: Harness) async {
         await model.selectCheckout(harness.checkout).value
         await model.newConversation().value
         model.draft = "long task"
-        model.requestFollowUp()
-        let task = try #require(model.confirmFollowUp())
+        let task = try #require(model.requestFollowUp())
         #expect(await eventually { model.followUp?.lines.isEmpty == false })
         model.stopFollowUp()
         await task.value
@@ -499,8 +483,7 @@ private func openConversation(_ model: AppModel, _ harness: Harness) async {
         await model.selectCheckout(harness.checkout).value
         await model.newConversation().value
         model.draft = "long task"
-        model.requestFollowUp()
-        let task = try #require(model.confirmFollowUp())
+        let task = try #require(model.requestFollowUp())
         #expect(await eventually { model.followUp?.answer == "partial" })
         model.draft = "typed while it ran"
         model.stopFollowUp()
@@ -525,15 +508,12 @@ private func openConversation(_ model: AppModel, _ harness: Harness) async {
         await model.selectCheckout(harness.checkout).value
         await model.newConversation().value
         model.draft = "go"
-        model.requestFollowUp()
-        let task = try #require(model.confirmFollowUp())
+        let task = try #require(model.requestFollowUp())
         await model.selectCheckout(Checkout(path: other.path)).value
         await model.newConversation().value
         model.draft = "other draft"
         #expect(!model.canRequestFollowUp, "one run at a time")
-        model.requestFollowUp()
-        #expect(model.confirmation == nil)
-        #expect(model.confirmFollowUp() == nil)
+        #expect(model.requestFollowUp() == nil)
         await task.value
 
         #expect(harness.starts == 1)
@@ -594,8 +574,7 @@ private func openConversation(_ model: AppModel, _ harness: Harness) async {
         await model.addProject(harness.fixture.checkout).value
         await model.selectDetail(.conversation("conv-a")).value
         model.draft = "a private prompt"
-        model.requestFollowUp()
-        await model.confirmFollowUp()?.value
+        await model.requestFollowUp()?.value
         #expect(model.followUp?.exitStatus == 0)
         model.addRun("run-1")
 

@@ -2,7 +2,7 @@ import CallosumKit
 import SwiftUI
 
 /// Choose what the next start requests. Editing this never affects a run
-/// that is already active or a start waiting for confirmation or retry.
+/// that is already active or a start waiting for retry.
 struct ComposerModelPicker: View {
     @Bindable var model: AppModel
     let isNew: Bool
