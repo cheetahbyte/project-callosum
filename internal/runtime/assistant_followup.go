@@ -20,7 +20,7 @@ var (
 // the new run using the same rules as Run.
 type ResponsibilityFollowUpOptions struct {
 	Model inference.Config
-	// RequestID deduplicates an explicit resend of the same responsibility and prompt.
+	// RequestID deduplicates a resend of the same responsibility, prompt and model choice.
 	RequestID string
 	Observe   func(Event)
 }
@@ -39,7 +39,9 @@ func (rt *Runtime) FollowUpResponsibility(ctx context.Context, id, prompt string
 	}
 	defer func() { _ = store.Close() }()
 	if opt.RequestID != "" {
-		if replayErr := store.AssistantFollowUpReplay(ctx, workspace, id, opt.RequestID, prompt); replayErr != nil {
+		b := history.Binding{Workspace: workspace, Endpoint: opt.Model.Endpoint}
+		o := history.Options{ClientRequest: opt.RequestID, ModelChoice: requestModelChoice(opt.Model)}
+		if replayErr := store.AssistantFollowUpReplay(ctx, b, id, prompt, o); replayErr != nil {
 			if dup, ok := errors.AsType[*history.DuplicateError](replayErr); ok {
 				return rt.duplicateTrigger(ctx, store, dup.RunID)
 			}

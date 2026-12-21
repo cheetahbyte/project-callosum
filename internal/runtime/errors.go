@@ -31,7 +31,7 @@ const (
 	// also when RunID was pinned and is not the conversation's live run.
 	RefusedFollowUp RefusalReason = "follow_up"
 	// RefusedConversationLive: Conversation is working in RunID and the
-	// request asked for its next turn only (NextTurn).
+	// request asked for its next turn only (NextTurn or a target change).
 	RefusedConversationLive RefusalReason = "conversation_live"
 	// RefusedAsk: the side question during RunID was not accepted (Err).
 	RefusedAsk RefusalReason = "ask"
@@ -44,9 +44,8 @@ const (
 	RefusedContext RefusalReason = "context"
 	// RefusedRecord: the context of Conversation cannot be rebuilt (Detail).
 	RefusedRecord RefusalReason = "record"
-	// RefusedModel: the request names a model other than the one the saved
-	// Conversation, or the conversation of RunID, is bound to (Detail). Only
-	// a handoff that names a model starts a new conversation on it.
+	// RefusedModel: a side question names a different model than RunID
+	// used (Detail).
 	RefusedModel RefusalReason = "model"
 	// RefusedEffort: the reasoning effort is not supported by the model or
 	// could not be verified (Detail). It is never replaced or dropped.

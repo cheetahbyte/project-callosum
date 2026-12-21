@@ -27,7 +27,21 @@ func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, as
 		return inference.Result{}, openError(req, err)
 	}
 	defer func() { _ = store.Close() }()
-	kept, err := keepSavedModel(ctx, store, workspace, eff, req)
+	d := admission{Request: req, limited: limited, assistantTriggerID: assistantTriggerID}
+	// Receipts match the submitted choices, not a resolution against the
+	// conversation as it looks today. Look them up before checking liveness
+	// or contacting the gateway. Begin checks again under its write lock.
+	err = store.Duplicate(ctx, history.Binding{Workspace: workspace, Endpoint: req.Model.Endpoint},
+		req.Conversation, req.Prompt, d.historyOptions())
+	if err != nil {
+		return inference.Result{}, beginError(err, d)
+	}
+	kept, changed, err := savedTarget(ctx, store, workspace, eff, d)
+	if err != nil {
+		return inference.Result{}, err
+	}
+	d.switchModel = kept.SwitchModel
+	d, err = classify(ctx, store, workspace, d, changed)
 	if err != nil {
 		return inference.Result{}, err
 	}
@@ -35,22 +49,8 @@ func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, as
 	if err != nil {
 		return inference.Result{}, err
 	}
+	d.effort = cfg.Effort
 	binding := history.Binding{Workspace: workspace, Endpoint: cfg.Endpoint, Upstream: cfg.Upstream, Model: cfg.Model}
-	if req.ExpectedRunID != "" {
-		// Return a durable receipt before checking liveness or the current pin.
-		err = store.Duplicate(ctx, binding, req.Conversation, req.Prompt, history.Options{
-			ClientRequest: req.RequestID, ExpectedRunID: req.ExpectedRunID,
-		})
-		if err != nil {
-			return inference.Result{}, beginError(err, admission{Request: req})
-		}
-	}
-	d, err := classify(ctx, store, binding, admission{
-		Request: req, limited: limited, switchModel: kept.SwitchModel, switchedFrom: kept.SwitchedFrom, assistantTriggerID: assistantTriggerID,
-	})
-	if err != nil {
-		return inference.Result{}, err
-	}
 	var ws *localtools.Workspace
 	var call ToolCall
 	if d.agent() {
@@ -138,12 +138,12 @@ func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, as
 type admission struct {
 	Request
 	limited  bool              // the client set a budget
+	effort   string            // actual reasoning effort, not the raw choice
 	guidance string            // project guidance the run sends; set only for an agent run
 	skills   []inference.Skill // the skills the run sends; set only for an agent run
 	// switchModel lets a handoff bind its new conversation to the model the
-	// request named; switchedFrom is the source's model when they differ.
+	// request named.
 	switchModel        bool
-	switchedFrom       string
 	sideOf             string // the live run a text-only side run is started during, or blank
 	sideKind           string // history.SideQuestion or history.SideFollowUp with sideOf
 	assistantTriggerID string
@@ -153,6 +153,24 @@ type admission struct {
 // agent reports whether the admission starts an agent run: anything but a
 // text-only side run.
 func (d admission) agent() bool { return d.sideOf == "" }
+
+func (d admission) historyOptions() history.Options {
+	sideOf := d.sideOf
+	if sideOf == "" {
+		sideOf = d.AskDuring
+	}
+	return history.Options{
+		Tools: d.agent() && sideOf == "", Retain: d.Retain, ClientRequest: d.RequestID, ExpectedRunID: d.ExpectedRunID,
+		ModelChoice: requestModelChoice(d.Model),
+		Effort:      d.effort, SideOf: sideOf, SideKind: d.sideKind,
+		HandoffOf: d.HandoffOf, HandoffModel: d.switchModel,
+		AssistantTriggerID: d.assistantTriggerID, AssistantRoute: d.assistantRoute,
+	}
+}
+
+func requestModelChoice(c inference.Config) *history.ModelTarget {
+	return &history.ModelTarget{Upstream: c.Upstream, Model: c.Model, Effort: c.Effort}
+}
 
 // openError explains why the history for req could not be opened.
 func openError(req Request, err error) error {
@@ -168,7 +186,7 @@ func openError(req Request, err error) error {
 // whose latest run is live, which becomes a follow-up. A handoff of a live
 // conversation is refused here for the same reason. Begin checks each of
 // these again under its locks.
-func classify(ctx context.Context, store *history.Store, b history.Binding, d admission) (admission, error) {
+func classify(ctx context.Context, store *history.Store, workspace string, d admission, changed bool) (admission, error) {
 	if d.AskDuring != "" {
 		d.sideOf, d.sideKind = d.AskDuring, history.SideQuestion
 		return d, nil
@@ -176,12 +194,12 @@ func classify(ctx context.Context, store *history.Store, b history.Binding, d ad
 	if d.HandoffOf != "" {
 		// Errors are reported by Begin, which resolves the conversation again
 		// and refuses a live one under its lock.
-		if live, err := store.LiveRun(ctx, b.Workspace, d.HandoffOf); err == nil && live != "" {
+		if live, err := store.LiveRun(ctx, workspace, d.HandoffOf); err == nil && live != "" {
 			return d, &RefusalError{Reason: RefusedHandoffLive, HandoffOf: d.HandoffOf, RunID: live}
 		}
 	}
 	if d.Conversation != "" {
-		return followUpOfLiveRun(ctx, store, b, d)
+		return followUpOfLiveRun(ctx, store, workspace, d, changed)
 	}
 	return d, nil
 }
@@ -218,23 +236,12 @@ func (rt *Runtime) accept(ctx context.Context, store *history.Store, b history.B
 		return nil, err
 	}
 	rt.hit("before-input")
-	pending, err := store.Begin(ctx, b, d.Conversation, d.Prompt, history.Options{
-		Tools:         d.agent(),
-		Retain:        d.Retain,
-		ClientRequest: d.RequestID,
-		ExpectedRunID: d.ExpectedRunID,
-		Check: func(prior []history.Turn, snapshot string) error {
-			return inference.CheckRunContext(d.MaxContextBytes, priorTurns(prior), snapshot, d.guidance, d.skills, d.Prompt)
-		},
-		AssistantTriggerID: d.assistantTriggerID,
-		AssistantRoute:     d.assistantRoute,
-		SideOf:             d.sideOf,
-		SideKind:           d.sideKind,
-		Delegation:         policy,
-		HandoffOf:          d.HandoffOf,
-		// Only a model the request named moves a handoff to another model.
-		HandoffModel: d.switchModel,
-	})
+	o := d.historyOptions()
+	o.Delegation = policy
+	o.Check = func(prior []history.Turn, snapshot string) error {
+		return inference.CheckRunContext(d.MaxContextBytes, priorTurns(prior), snapshot, d.guidance, d.skills, d.Prompt)
+	}
+	pending, err := store.Begin(ctx, b, d.Conversation, d.Prompt, o)
 	if err != nil {
 		return nil, beginError(err, d)
 	}
@@ -243,7 +250,7 @@ func (rt *Runtime) accept(ctx context.Context, store *history.Store, b history.B
 		FollowsRunID: pending.FollowsRunID,
 	}
 	if pending.HandoffOf != "" {
-		accepted.HandoffOf, accepted.RecordBytes, accepted.SwitchedFrom = pending.HandoffOf, len(pending.Snapshot), d.switchedFrom
+		accepted.HandoffOf, accepted.RecordBytes, accepted.SwitchedFrom = pending.HandoffOf, len(pending.Snapshot), pending.SwitchedFrom
 	}
 	if pending.SideKind == history.SideFollowUp {
 		accepted.FollowUpOf = d.followUpOf
@@ -262,10 +269,10 @@ func (rt *Runtime) accept(ctx context.Context, store *history.Store, b history.B
 // followUpOfLiveRun turns d into a contextual follow-up when the latest
 // run of its conversation is live, and refuses options a follow-up cannot
 // take. With FollowUpDuring, it refuses unless that run is the live one.
-func followUpOfLiveRun(ctx context.Context, store *history.Store, b history.Binding, d admission) (admission, error) {
+func followUpOfLiveRun(ctx context.Context, store *history.Store, workspace string, d admission, changed bool) (admission, error) {
 	conversation := d.Conversation
 	// Other errors are reported by Begin, which resolves the conversation again.
-	live, err := store.LiveRun(ctx, b.Workspace, conversation)
+	live, err := store.LiveRun(ctx, workspace, conversation)
 	if pinned := d.FollowUpDuring; pinned != "" && (err != nil || live != pinned) {
 		why := fmt.Errorf("it is no longer the active run of conversation %s", conversation)
 		if err != nil {
@@ -274,7 +281,7 @@ func followUpOfLiveRun(ctx context.Context, store *history.Store, b history.Bind
 		return d, &RefusalError{Reason: RefusedFollowUp, RunID: pinned, Err: why}
 	}
 	if err == nil && live != "" {
-		if d.NextTurn {
+		if d.NextTurn || changed && d.FollowUpDuring == "" {
 			return d, &RefusalError{Reason: RefusedConversationLive, Conversation: conversation, RunID: live}
 		}
 		if d.Retain || d.limited || d.MCPServerFile != "" || d.Computer != "" || len(d.Skills) > 0 {
@@ -311,12 +318,10 @@ func busyError(ctx context.Context, store *history.Store, b history.Binding, d a
 	if !errors.Is(err, ErrWorkspaceBusy) {
 		return err
 	}
-	dup := store.Duplicate(ctx, b, d.Conversation, d.Prompt, history.Options{
-		Tools: d.agent(), Retain: d.Retain, ClientRequest: d.RequestID, ExpectedRunID: d.ExpectedRunID,
-		HandoffOf: d.HandoffOf, HandoffModel: d.switchModel,
-		AssistantTriggerID: d.assistantTriggerID, AssistantRoute: d.assistantRoute,
-	})
-	if _, ok := errors.AsType[*history.DuplicateError](dup); ok {
+	// As with the first receipt check, compare only an explicit endpoint.
+	b.Endpoint = d.Model.Endpoint
+	dup := store.Duplicate(ctx, b, d.Conversation, d.Prompt, d.historyOptions())
+	if dup != nil {
 		return beginError(dup, d)
 	}
 	return jobBusy(ctx, store, b.Workspace)
@@ -333,8 +338,8 @@ func beginError(err error, d admission) error {
 	if d.sideKind == history.SideFollowUp {
 		return &RefusalError{Reason: RefusedFollowUp, RunID: d.sideOf, Err: err}
 	}
-	if d.sideOf != "" {
-		return &RefusalError{Reason: RefusedAsk, RunID: d.sideOf, Err: err}
+	if d.AskDuring != "" {
+		return &RefusalError{Reason: RefusedAsk, RunID: d.AskDuring, Err: err}
 	}
 	if re, ok := errors.AsType[*history.RunError](err); ok {
 		return &RefusalError{Reason: RefusedEarlierRun, Conversation: d.Conversation, RunID: re.RunID, Detail: re.Reason, Err: err}

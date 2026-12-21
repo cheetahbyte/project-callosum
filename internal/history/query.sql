@@ -4,8 +4,13 @@ WHERE workspace = sqlc.arg(workspace) AND id >= sqlc.arg(low) AND id < sqlc.arg(
 ORDER BY id
 LIMIT 2;
 
--- name: GetConversation :one
-SELECT * FROM conversations WHERE id = ?;
+-- name: LatestConversationTarget :one
+SELECT c.workspace, c.endpoint, CAST(coalesce(t.upstream, c.upstream) AS TEXT) AS upstream,
+       CAST(coalesce(t.model, c.model) AS TEXT) AS model, CAST(coalesce(t.effort, '') AS TEXT) AS effort
+FROM conversations c
+LEFT JOIN runs r ON r.conversation_id = c.id
+LEFT JOIN run_model_targets t ON t.run_id = r.id
+WHERE c.id = ? ORDER BY r.seq DESC LIMIT 1;
 
 -- name: ListConversations :many
 SELECT c.id, c.updated_at,
@@ -36,7 +41,16 @@ SELECT CAST(coalesce(max(seq), 0) + 1 AS INTEGER) FROM messages WHERE conversati
 INSERT INTO runs (id, conversation_id, seq, started_at) VALUES (?, ?, ?, ?);
 
 -- name: InsertRunModelTarget :exec
-INSERT INTO run_model_targets (run_id, upstream, model, effort) VALUES (?, ?, ?, ?);
+INSERT INTO run_model_targets (run_id, upstream, model, effort, requested_upstream, requested_model, requested_effort, expected_run_id)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+
+-- name: RunRequestModelChoice :one
+SELECT c.endpoint, CAST(coalesce(t.upstream, c.upstream) AS TEXT) AS upstream,
+       CAST(coalesce(t.model, c.model) AS TEXT) AS model, CAST(coalesce(t.effort, '') AS TEXT) AS effort,
+       t.requested_upstream, t.requested_model, t.requested_effort, t.expected_run_id
+FROM runs r JOIN conversations c ON c.id = r.conversation_id
+LEFT JOIN run_model_targets t ON t.run_id = r.id
+WHERE r.id = ?;
 
 -- name: FinishRun :execrows
 UPDATE runs SET outcome = ?, finished_at = ? WHERE id = ? AND outcome IS NULL;
@@ -220,11 +234,13 @@ FROM runs r JOIN work_runs w ON w.run_id = r.id
 WHERE r.id = ?;
 
 -- name: SideTarget :one
-SELECT r.conversation_id, r.outcome, c.workspace, c.endpoint, c.upstream, c.model, w.agent_id, w.closing_at,
+SELECT r.conversation_id, r.outcome, c.workspace, c.endpoint, CAST(coalesce(t.upstream, c.upstream) AS TEXT) AS upstream,
+       CAST(coalesce(t.model, c.model) AS TEXT) AS model, w.agent_id, w.closing_at,
        EXISTS (SELECT 1 FROM recoveries rec WHERE rec.run_id = r.id) AS decided
 FROM runs r
 JOIN conversations c ON c.id = r.conversation_id
 JOIN work_runs w ON w.run_id = r.id
+LEFT JOIN run_model_targets t ON t.run_id = r.id
 WHERE r.id = ?;
 
 -- name: UndecidedRuns :many

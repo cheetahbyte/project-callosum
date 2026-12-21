@@ -21,8 +21,7 @@ const EffortDefault = config.EffortDefault
 func Efforts() []string { return append([]string(nil), config.Efforts...) }
 
 // Setting is a resolved value and the layer that set it: "request",
-// "env", "project", "user", "default" or, for the model of a run on a
-// saved conversation, "conversation".
+// "env", "project", "user", "default" or "conversation".
 type Setting = config.Setting
 
 // SettingsFile is a settings file the runtime looked for, with status
@@ -130,39 +129,49 @@ func (rt *Runtime) target(ctx context.Context, eff config.Effective, req Request
 	return cfg, nil
 }
 
-// keepSavedModel applies the rule that a saved conversation keeps its
-// model to a request that continues, hands off or asks during saved work.
-// When the saved model cannot be read, the settings go on unchanged and
-// acceptance reports the problem with the conversation or run.
-func keepSavedModel(ctx context.Context, store *history.Store, workspace string, eff config.Effective, req Request) (config.Kept, error) {
-	var saved string
+// savedTarget resolves a run on saved work without contacting the gateway.
+// An endpoint mismatch is refused before a catalog lookup can send a token.
+func savedTarget(ctx context.Context, store *history.Store, workspace string, eff config.Effective, d admission) (config.Kept, bool, error) {
+	var saved history.Binding
+	var effort string
 	var err error
 	switch {
-	case req.AskDuring != "":
+	case d.AskDuring != "":
+		d.sideOf = d.AskDuring
 		var rec history.RunRecord
-		if rec, err = store.Inspect(ctx, req.AskDuring); err == nil && rec.Workspace != workspace {
+		if rec, err = store.Inspect(ctx, d.AskDuring); err == nil && rec.Workspace != workspace {
 			err = history.ErrRunWorkspace
 		}
-		saved = rec.Model
-	case req.Conversation != "" || req.HandoffOf != "":
-		_, saved, err = store.BoundModel(ctx, workspace, req.Conversation+req.HandoffOf)
+		saved = history.Binding{Endpoint: rec.Endpoint, Upstream: rec.Upstream, Model: rec.Model}
+	case d.Conversation != "" || d.HandoffOf != "":
+		_, saved, effort, err = store.BoundTarget(ctx, workspace, d.Conversation+d.HandoffOf)
 	default:
-		return config.Kept{Effective: eff}, nil
+		return config.Kept{Effective: eff}, false, nil
 	}
 	if err != nil {
-		if eff.Model.Value == "" {
-			// Acceptance needs a model to get as far as reporting the
-			// problem; none is sent anywhere.
-			eff.Model = Setting{Value: "unknown", Source: config.SourceDefault}
+		if d.FollowUpDuring != "" {
+			return config.Kept{}, false, &RefusalError{Reason: RefusedFollowUp, RunID: d.FollowUpDuring, Err: err}
 		}
-		return config.Kept{Effective: eff}, nil
+		return config.Kept{}, false, beginError(err, d)
 	}
-	kept, err := eff.KeepModel(saved, req.HandoffOf != "")
+	if eff.Endpoint.Value != "" && eff.Endpoint.Value != saved.Endpoint {
+		return config.Kept{}, false, beginError(history.ErrMismatch, d)
+	}
+	if d.Conversation != "" {
+		eff = eff.ResumeTarget(saved.Upstream, saved.Model, effort)
+		changed := eff.Upstream.Value != saved.Upstream || eff.Model.Value != saved.Model || eff.Inference("").Effort != effort
+		return config.Kept{Effective: eff}, changed, nil
+	}
+	// Side questions and handoffs retain their existing upstream checks.
+	if eff.Upstream.Value != "" && eff.Upstream.Value != saved.Upstream {
+		return config.Kept{}, false, beginError(history.ErrMismatch, d)
+	}
+	kept, err := eff.KeepModel(saved.Model, d.HandoffOf != "")
 	if mismatch, ok := errors.AsType[*config.ModelMismatchError](err); ok {
-		return kept, &RefusalError{
-			Reason: RefusedModel, Conversation: req.Conversation, RunID: req.AskDuring, Detail: mismatch.Error(),
+		return kept, false, &RefusalError{
+			Reason: RefusedModel, RunID: d.AskDuring, Detail: mismatch.Error(),
 			Err: fmt.Errorf("%w: %w", history.ErrMismatch, mismatch),
 		}
 	}
-	return kept, err
+	return kept, false, err
 }

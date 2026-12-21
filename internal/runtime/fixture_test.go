@@ -26,11 +26,12 @@ import (
 // step runs on the server's goroutines: it may block to gate a run, and
 // must report failures with t.Error, never t.Fatal.
 type scripted struct {
-	t    *testing.T
-	step func(n int, req wire.Request) string
-	mu   sync.Mutex
-	reqs []wire.Request
-	srv  *httptest.Server
+	t         *testing.T
+	step      func(n int, req wire.Request) string
+	mu        sync.Mutex
+	reqs      []wire.Request
+	upstreams []string
+	srv       *httptest.Server
 }
 
 func newScripted(t *testing.T, step func(n int, req wire.Request) string) *scripted {
@@ -57,6 +58,7 @@ func (s *scripted) serve(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	n := len(s.reqs)
 	s.reqs = append(s.reqs, body.Request)
+	s.upstreams = append(s.upstreams, body.Upstream)
 	s.mu.Unlock()
 	reply := s.step(n, body.Request)
 	w.Header().Set("Soma-Protocol", "2")
@@ -76,6 +78,12 @@ func (s *scripted) requests() []wire.Request {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([]wire.Request(nil), s.reqs...)
+}
+
+func (s *scripted) requestedUpstreams() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.upstreams...)
 }
 
 // model is the model configuration that reaches this gateway.

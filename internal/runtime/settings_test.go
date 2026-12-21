@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -296,10 +297,9 @@ func TestUnsupportedEffortIsRefusedBeforeAnythingIsSent(t *testing.T) {
 }
 
 // A saved conversation keeps its model: defaults from the files or the
-// environment that change later do not move it, a request naming another
-// model is refused, and only a handoff that names a model starts a new
-// conversation on it, leaving the source on its own model.
-func TestSavedConversationKeepsItsModelUnlessHandedOff(t *testing.T) {
+// environment that change later do not move it, and a handoff naming a
+// model starts a new conversation and leaves the source on its own model.
+func TestSavedConversationDefaultsAndHandoff(t *testing.T) {
 	env := map[string]string{}
 	h := newSettingsHost(t, nil, nil)
 	h.rt = runtime.New(runtime.Options{DataDir: h.dataDir, Workspace: h.workspace, Environment: func(key string) string {
@@ -327,18 +327,6 @@ func TestSavedConversationKeepsItsModelUnlessHandedOff(t *testing.T) {
 		t.Errorf("new conversation used %q", h.last().Model)
 	}
 
-	// Naming another model for the same conversation is refused.
-	sent := len(h.gateway.requests())
-	_, err = h.rt.Run(deadline(t), runtime.Request{Prompt: "switch", Conversation: first.ConversationID, Model: inference.Config{Model: "other-model"}}, nil)
-	refusal := lifeRefusal(t, err, runtime.RefusedModel)
-	if refusal.Conversation != first.ConversationID || !strings.Contains(refusal.Detail, "first-model") || !strings.Contains(refusal.Detail, "other-model") ||
-		!errors.Is(err, history.ErrMismatch) {
-		t.Errorf("refusal %+v", refusal)
-	}
-	if len(h.gateway.requests()) != sent {
-		t.Error("a refused switch sent a request")
-	}
-
 	// A handoff without a model stays on the source's model.
 	_, same := lifeComplete(t, h.rt, runtime.Request{Prompt: "carry on", HandoffOf: first.ConversationID})
 	if h.last().Model != "first-model" || same.SwitchedFrom != "" {
@@ -355,6 +343,148 @@ func TestSavedConversationKeepsItsModelUnlessHandedOff(t *testing.T) {
 	}
 	if lifeComplete(t, h.rt, runtime.Request{Prompt: "next", Conversation: first.ConversationID}); h.last().Model != "first-model" {
 		t.Errorf("source continued on %q", h.last().Model)
+	}
+}
+
+func TestSavedTurnSwitchesTargetsAndKeepsContextAndAttribution(t *testing.T) {
+	h := newSettingsHost(t, allEfforts("first-model", "second-model"), map[string]string{
+		"SOMA_MODEL": "env-model", "SOMA_UPSTREAM": "env-upstream", "CALLOSUM_EFFORT": "default",
+	})
+	_, first := lifeComplete(t, h.rt, runtime.Request{Prompt: "earlier prompt", Model: inference.Config{
+		Model: "first-model", Upstream: "first-upstream",
+	}})
+	_, modelOnly := lifeComplete(t, h.rt, runtime.Request{Prompt: "change just model", Conversation: first.ConversationID,
+		Model: inference.Config{Model: "second-model"}})
+	_, upstreamOnly := lifeComplete(t, h.rt, runtime.Request{Prompt: "change upstream and effort", Conversation: first.ConversationID,
+		Model: inference.Config{Upstream: "second-upstream", Effort: "low"}})
+	_, inherited := lifeComplete(t, h.rt, runtime.Request{Prompt: "inherit switched target", Conversation: first.ConversationID})
+	if req := h.last(); req.Model != "second-model" || req.Thinking != "low" {
+		t.Errorf("inherited target = %q effort %q", req.Model, req.Thinking)
+	}
+	_, both := lifeComplete(t, h.rt, runtime.Request{Prompt: "change both", Conversation: first.ConversationID,
+		Model: inference.Config{Upstream: "third-upstream", Model: "first-model", Effort: runtime.EffortDefault}})
+	var seen events
+	result, err := h.rt.Run(deadline(t), runtime.Request{Prompt: "resume latest", Conversation: first.ConversationID}, seen.observe)
+	if err != nil || result.Outcome != inference.OutcomeCompleted {
+		t.Fatalf("default continuation: %+v, %v", result, err)
+	}
+	latest := seen.accepted(t)
+	for _, tc := range []struct {
+		accepted                          runtime.Accepted
+		previous, upstream, model, effort string
+	}{
+		{first, "", "first-upstream", "first-model", ""},
+		{modelOnly, first.RunID, "first-upstream", "second-model", ""},
+		{upstreamOnly, modelOnly.RunID, "second-upstream", "second-model", "low"},
+		{inherited, upstreamOnly.RunID, "second-upstream", "second-model", "low"},
+		{both, inherited.RunID, "third-upstream", "first-model", ""},
+		{latest, both.RunID, "third-upstream", "first-model", ""},
+	} {
+		if tc.accepted.ConversationID != first.ConversationID || tc.accepted.HandoffOf != "" || tc.accepted.FollowsRunID != tc.previous {
+			t.Errorf("turn accepted as %+v, want conversation %s following %s", tc.accepted, first.ConversationID, tc.previous)
+		}
+		rec, err := h.rt.RunRecord(t.Context(), tc.accepted.RunID)
+		if err != nil || rec.Upstream != tc.upstream || rec.Model != tc.model || rec.Effort != tc.effort {
+			t.Errorf("run %s target = %s/%s/%s, %v", tc.accepted.RunID, rec.Upstream, rec.Model, rec.Effort, err)
+		}
+	}
+	if s := settingsOf(t, &seen); s.Upstream.Source != "conversation" || s.Model.Source != "conversation" || s.Effort.Source != "conversation" {
+		t.Errorf("default continuation settings: %+v", s)
+	}
+	if got := h.gateway.requestedUpstreams(); !slices.Equal(got, []string{"first-upstream", "first-upstream", "second-upstream", "second-upstream", "third-upstream", "third-upstream"}) {
+		t.Errorf("upstreams sent to Soma: %v", got)
+	}
+	if req := h.last(); req.Model != "first-model" || len(req.Messages) < 3 || req.Messages[0].Blocks[0].Text != "earlier prompt" ||
+		req.Messages[1].Blocks[0].Text != "ok" || lastText(req) != "resume latest" {
+		t.Errorf("continued request = %+v", req)
+	}
+}
+
+func TestSavedTurnReceiptChecksOriginalChoicesBeforeCatalogAndCurrentPin(t *testing.T) {
+	h := newSettingsHost(t, allEfforts("first-model", "second-model"), map[string]string{"SOMA_MODEL": "first-model"})
+	_, first := lifeComplete(t, h.rt, runtime.Request{Prompt: "first"})
+	choice := runtime.Request{Prompt: "switch", Conversation: first.ConversationID, NextTurn: true, ExpectedRunID: first.RunID,
+		RequestID: "chosen-target", Model: inference.Config{Upstream: "second-upstream", Model: "second-model", Effort: "low"}}
+	_, second := lifeComplete(t, h.rt, choice)
+	_, third := lifeComplete(t, h.rt, runtime.Request{Prompt: "again", Conversation: first.ConversationID,
+		Model: inference.Config{Upstream: "fixture", Model: "first-model", Effort: runtime.EffortDefault}})
+	sent, catalogs := len(h.gateway.requests()), h.catalog.Load()
+	_, err := h.rt.Run(deadline(t), choice, nil)
+	if dup := lifeRefusal(t, err, runtime.RefusedDuplicate); dup.RunID != second.RunID || dup.Outcome != "completed" {
+		t.Errorf("durable receipt = %+v, want %s", dup, second.RunID)
+	}
+	for name, changed := range map[string]func(*runtime.Request){
+		"upstream":      func(r *runtime.Request) { r.Model.Upstream = "another" },
+		"model":         func(r *runtime.Request) { r.Model.Model = "unknown-to-catalog" },
+		"effort":        func(r *runtime.Request) { r.Model.Effort = "high" },
+		"omit upstream": func(r *runtime.Request) { r.Model.Upstream = "" },
+		"omit model":    func(r *runtime.Request) { r.Model.Model = "" },
+		"omit effort":   func(r *runtime.Request) { r.Model.Effort = "" },
+		"change pin":    func(r *runtime.Request) { r.ExpectedRunID = third.RunID },
+		"omit pin":      func(r *runtime.Request) { r.ExpectedRunID = "" },
+	} {
+		retry := choice
+		changed(&retry)
+		if _, err := h.rt.Run(deadline(t), retry, nil); !errors.Is(err, runtime.ErrRequestReused) {
+			t.Errorf("%s: retry = %v, want ErrRequestReused", name, err)
+		}
+	}
+	if len(h.gateway.requests()) != sent || h.catalog.Load() != catalogs {
+		t.Errorf("retries contacted gateway: %d inference requests, %d catalog lookups", len(h.gateway.requests())-sent, h.catalog.Load()-catalogs)
+	}
+}
+
+func TestSavedTurnRefusesEndpointAndWorkspaceChangesBeforeCatalog(t *testing.T) {
+	h := newSettingsHost(t, allEfforts("first-model"), map[string]string{"SOMA_MODEL": "first-model"})
+	other := newSettingsHost(t, allEfforts("second-model"), nil)
+	_, first := lifeComplete(t, h.rt, runtime.Request{Prompt: "private prior prompt"})
+	change := runtime.Request{Prompt: "continue", Conversation: first.ConversationID, Model: inference.Config{
+		Endpoint: other.gateway.srv.URL, Upstream: "second", Model: "second-model", Effort: "low",
+	}}
+	if _, err := h.rt.Run(deadline(t), change, nil); !errors.Is(err, history.ErrMismatch) {
+		t.Errorf("endpoint change = %v, want mismatch", err)
+	}
+	foreign := runtime.New(runtime.Options{DataDir: h.dataDir, Workspace: other.workspace, Environment: func(key string) string {
+		return map[string]string{"SOMA_URL": h.gateway.srv.URL, "SOMA_TOKEN": "fixture-token"}[key]
+	}})
+	change.Model.Endpoint = ""
+	if _, err := foreign.Run(deadline(t), change, nil); !errors.Is(err, history.ErrNotFound) {
+		t.Errorf("workspace change = %v, want not found", err)
+	}
+	if other.catalog.Load() != 0 || h.catalog.Load() != 0 || len(other.gateway.requests()) != 0 || len(h.gateway.requests()) != 1 {
+		t.Error("refused turn contacted a gateway")
+	}
+	if turns, err := h.rt.Turns(t.Context(), first.ConversationID); err != nil || len(turns) != 1 {
+		t.Errorf("refused change recorded %d turns, %v", len(turns), err)
+	}
+}
+
+func TestSavedTurnTargetChangeWaitsForActiveRunToFinish(t *testing.T) {
+	h := newSettingsHost(t, allEfforts("first-model", "second-model"), map[string]string{"SOMA_MODEL": "first-model"})
+	gate := lifeNewGate()
+	h.gateway.step = lifeStep(gate)
+	req := runtime.Request{Prompt: lifeHold, RequestID: "active"}
+	working := lifeStart(t, h.rt, req, gate)
+	first := working.seen.accepted(t)
+	switchTarget := runtime.Request{Prompt: "switch", Conversation: first.ConversationID, RequestID: "later",
+		Model: inference.Config{Upstream: "second", Model: "second-model", Effort: "low"}}
+	_, err := h.rt.Run(deadline(t), switchTarget, nil)
+	if refusal := lifeRefusal(t, err, runtime.RefusedConversationLive); refusal.RunID != first.RunID {
+		t.Errorf("refusal = %+v, want %s", refusal, first.RunID)
+	}
+	_, err = h.rt.Run(deadline(t), req, nil)
+	if receipt := lifeRefusal(t, err, runtime.RefusedDuplicate); receipt.RunID != first.RunID {
+		t.Errorf("receipt = %+v, want %s", receipt, first.RunID)
+	}
+	if h.catalog.Load() != 0 || len(h.gateway.requests()) != 1 {
+		t.Fatal("switch or retry contacted a gateway while the original run was active")
+	}
+	if done, err := working.finish(t, gate); err != nil || done.Model != "first-model" {
+		t.Fatalf("original run was changed: %+v, %v", done, err)
+	}
+	_, second := lifeComplete(t, h.rt, switchTarget)
+	if second.ConversationID != first.ConversationID || second.FollowsRunID != first.RunID || second.SideOf != "" {
+		t.Errorf("switch did not continue the original conversation: %+v", second)
 	}
 }
 

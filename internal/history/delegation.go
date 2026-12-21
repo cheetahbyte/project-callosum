@@ -180,16 +180,16 @@ func (p *Pending) Delegate(ctx context.Context, r ChildRequest) (Child, error) {
 	child.lock = lock
 	var dup *Child
 	err = p.s.writeTx(ctx, "admit delegation", func(q *sqldb.Queries, now int64) error {
-		parent, err := q.AdmissionParent(ctx, p.RunID)
-		if err != nil {
-			return err
+		parent, readErr := q.AdmissionParent(ctx, p.RunID)
+		if readErr != nil {
+			return readErr
 		}
 		target := ModelTarget{Upstream: parent.Upstream, Model: parent.Model, Effort: parent.Effort}
 		if r.Target != nil {
 			target = *r.Target
 		}
-		if dup, err = replay(ctx, q, p.RunID, r, brief, target); err != nil || dup != nil {
-			return err
+		if dup, readErr = replay(ctx, q, p.RunID, r, brief, target); readErr != nil || dup != nil {
+			return readErr
 		}
 		return p.admit(ctx, q, child, r, brief, parent, target, now)
 	})
@@ -282,7 +282,7 @@ func (p *Pending) admit(ctx context.Context, q *sqldb.Queries, child *Pending, r
 	if err := p.s.insertRun(ctx, q, child, parent.Workspace, r.Brief, randomID(), o, now); err != nil {
 		return err
 	}
-	if err := recordModelTarget(ctx, q, child.RunID, target); err != nil {
+	if err := recordModelTarget(ctx, q, child.RunID, target, nil, ""); err != nil {
 		return err
 	}
 	return q.InsertDelegation(ctx, sqldb.InsertDelegationParams{
@@ -293,10 +293,15 @@ func (p *Pending) admit(ctx context.Context, q *sqldb.Queries, child *Pending, r
 	})
 }
 
-func recordModelTarget(ctx context.Context, q *sqldb.Queries, run string, target ModelTarget) error {
-	return q.InsertRunModelTarget(ctx, sqldb.InsertRunModelTargetParams{
-		RunID: run, Upstream: target.Upstream, Model: target.Model, Effort: target.Effort,
-	})
+func recordModelTarget(ctx context.Context, q *sqldb.Queries, run string, target ModelTarget, choice *ModelTarget, expectedRunID string) error {
+	row := sqldb.InsertRunModelTargetParams{RunID: run, Upstream: target.Upstream, Model: target.Model, Effort: target.Effort}
+	if choice != nil {
+		row.RequestedUpstream = sql.NullString{String: choice.Upstream, Valid: true}
+		row.RequestedModel = sql.NullString{String: choice.Model, Valid: true}
+		row.RequestedEffort = sql.NullString{String: choice.Effort, Valid: true}
+		row.ExpectedRunID = sql.NullString{String: expectedRunID, Valid: true}
+	}
+	return q.InsertRunModelTarget(ctx, row)
 }
 
 // spend asks the policy whether p may record one more model request.
