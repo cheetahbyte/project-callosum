@@ -39,7 +39,9 @@ func TestConversationRevisionAcrossClientsAndRestart(t *testing.T) {
 	_, err = a.Start(ctx, changed)
 	wantCode(t, "changed pin", err, wire.CodeRequestConflict)
 
-	h.stop()
+	if err = h.stop(); err != nil {
+		t.Fatalf("stop before restart: %v", err)
+	}
 	e.serve(e.runtime(runtime.Seams{}))
 	snap, err = b.Conversation(ctx, first.ConversationID)
 	if err != nil || snap.RunID != second.Run.RunID || !snap.Saved || snap.Text != "answer" {
