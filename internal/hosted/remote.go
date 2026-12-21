@@ -42,8 +42,8 @@ var (
 
 // ServeRemote serves paired network clients on ln until ctx is done or the
 // host shuts down; it may be called once per host. The caller must open ln
-// with remote.Listen, which requires TLS except on loopback. The host opens
-// no network listener by itself.
+// with remote.Listen, which requires TLS except on loopback. With
+// Options.Remote, Serve calls ServeRemote itself; do not call it separately.
 //
 // Remote clients reach the same routes and runs as socket clients. Their
 // request IDs are scoped by client (see wire), and their commands are

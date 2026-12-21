@@ -23,8 +23,12 @@ import (
 // tokenPrefix starts every bearer token: "cal1.<credential id>.<secret>".
 const tokenPrefix = "cal1."
 
-// ErrUnknownClient reports a client name with no credential.
-var ErrUnknownClient = errors.New("unknown client")
+// Credential administration errors.
+var (
+	ErrUnknownClient     = errors.New("unknown client")
+	ErrInvalidClientName = errors.New("client name must be 1 to 64 letters, digits, '.', '_' or '-', starting with a letter or digit")
+	ErrClientNameUsed    = errors.New("client name is already used")
+)
 
 var clientName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
@@ -101,7 +105,7 @@ func Open(path string) (*Registry, error) {
 // reused, even after revocation, so that an actor stays unambiguous.
 func (r *Registry) Pair(name string) (Enrollment, error) {
 	if !clientName.MatchString(name) {
-		return Enrollment{}, errors.New("client name must be 1 to 64 letters, digits, '.', '_' or '-', starting with a letter or digit")
+		return Enrollment{}, ErrInvalidClientName
 	}
 	var raw [8 + 32]byte
 	if _, err := rand.Read(raw[:]); err != nil {
@@ -114,7 +118,7 @@ func (r *Registry) Pair(name string) (Enrollment, error) {
 	defer r.mu.Unlock()
 	for _, rec := range r.records {
 		if strings.EqualFold(rec.Name, name) {
-			return Enrollment{}, fmt.Errorf("client name %q is already used", name)
+			return Enrollment{}, ErrClientNameUsed
 		}
 	}
 	next := append(slices.Clone(r.records), record{

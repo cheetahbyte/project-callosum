@@ -1,6 +1,6 @@
 # 0017 — Remote clients
 
-**Status:** Proposed, with the [decisions](#decisions) below recorded. The headless transport is [implemented](#implemented-so-far) on the M4.1 host; configuration, pairing commands and the OpenAPI contract are [still needed](#integration-still-needed). · **Issue:** [#13](https://github.com/cheetahbyte/project-callosum/issues/13) · **Milestone:** M4.2
+**Status:** Proposed, with the [decisions](#decisions) below recorded. Transport and [operator access](#operator-access) are implemented on the M4.1 host; the OpenAPI contract and full acceptance are [still needed](#integration-still-needed). · **Issue:** [#13](https://github.com/cheetahbyte/project-callosum/issues/13) · **Milestone:** M4.2
 
 From a second machine, start, observe, steer and stop a durable run hosted by a running Callosum runtime, while a local client watches the same run. A client can drop the connection, reconnect and catch up without duplicating work or silently missing outcomes. Builds on M4.1 hosted runs (a private Unix socket, specified separately). See the [roadmap](../roadmap.md), [execution ownership](../adr/0003-execution-ownership.md), [run lifecycle](../adr/0006-run-lifecycle.md), [trusted agents](../adr/0011-trusted-agents.md) and [Communication and synchronization](../../README.md#communication-and-synchronization).
 
@@ -61,10 +61,31 @@ These are out of scope: browser and messaging clients and CORS (M9), multiple us
 - `client.NewRemote` and `Client.Subscribe`: the typed client over pinned TLS, with the socket client's methods and reconnecting `Follow` (jittered backoff), and the subscription socket.
 - [Acceptance tests](../../internal/hosted/remote_test.go) run in one process over loopback TLS against a real host, registry and certificate, with a gated run function and, for restarts, a durable runtime with a scripted Soma.
 
+## Operator access
+
+`callosum host serve` remains socket-only. To serve both the socket and pinned TLS, explicitly pass a bind address on each start. Start on loopback unless you intend to expose the host on another interface:
+
+```sh
+callosum host serve --listen 127.0.0.1:8443
+```
+
+In another terminal on the host machine, in the same checkout (or using the same `--socket PATH`):
+
+```sh
+(umask 077; callosum host pair browser > browser-enrollment.json)
+callosum host list
+callosum host revoke browser
+```
+
+Use a new private enrollment file, outside the checkout. `pair` returns JSON with `name`, `token` and `fingerprint` exactly once. Transfer it securely to the client with the `https://` endpoint reported by the host. Do not copy the token into arguments, URLs or logs. If enrollment output is lost, list and revoke the credential, then pair under a fresh name. The remote connection never offers administration, even to a paired client. Revocation ends that client's streams without stopping accepted work or affecting another client.
+
+The host keeps `<socket>.tls.crt`, `<socket>.tls.key` and, on first pairing, `<socket>.clients.json` in the private socket directory. Use the same socket path to keep pins and revocations across restarts. To supply an existing certificate and key instead, give `--tls-cert /absolute/cert.pem --tls-key /absolute/key.pem` with `--listen`. Replacing the cert invalidates existing pins. Both transports stop with the foreground owner. Neither deployment configuration nor workspace files start a listener automatically. Treat paired clients as having your OS user's authority.
+
+[D-access tests](../../internal/hosted/access_test.go) verify optional loopback TLS beside the socket, socket-only administration, live individual revocation, and stable pins and revocations across restart. [CLI tests](../../cmd/callosum/hosted_access_test.go) exercise the local commands separately.
+
 ## Integration still needed
 
-- the listen address and certificate paths in configuration, and starting `ServeRemote` from `callosum host serve`;
-- commands on the runtime's machine to pair, list and revoke, routed to the running runtime, and a client command that takes an enrollment;
+- browser and messaging enrollment consumers (separate increments under [0040](0040-personal-workflows.md));
 - recording pairing, revocation and refusals of revoked credentials in work history (accepted commands are attributed through their request ID);
 - the OpenAPI contract and generated message schemas; the Go types in `internal/hosted/wire` are authoritative until then;
 - automatic resubscription with backoff for the subscription socket, and a client-side heartbeat;
