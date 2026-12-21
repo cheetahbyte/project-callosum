@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 )
 
 // CheckoutFamily lists the canonical working-tree roots in dir's local Git
@@ -23,22 +24,38 @@ func CheckoutFamily(ctx context.Context, dir string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Keep validating each checkout's current Git identity, but overlap
+	// independent Git subprocesses without launching one per worktree at once.
+	const maxProbes = 8
+	var probes sync.WaitGroup
+	slots := make(chan struct{}, maxProbes)
+	checked := make([]string, len(list))
+	for i, path := range list {
+		if ctx.Err() != nil {
+			break
+		}
+		slots <- struct{}{}
+		probes.Go(func() {
+			defer func() { <-slots }()
+			root, err := filepath.EvalSymlinks(path)
+			if err == nil && checkoutOf(ctx, root, identity) {
+				checked[i] = root
+			}
+		})
+	}
+	probes.Wait()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	var roots []string
 	seen := make(map[string]bool, len(list))
-	for _, path := range list {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		root, err := filepath.EvalSymlinks(path)
-		if err != nil || seen[root] {
-			continue
-		}
-		if checkoutOf(ctx, root, identity) {
+	for _, root := range checked {
+		if root != "" && !seen[root] {
 			roots = append(roots, root)
 			seen[root] = true
 		}
 	}
-	return roots, ctx.Err()
+	return roots, nil
 }
 
 func checkoutOf(ctx context.Context, root string, family os.FileInfo) bool {
