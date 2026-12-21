@@ -233,17 +233,29 @@ func (s *subscriber) write() {
 		case <-s.ctx.Done():
 			return // queued output is discarded
 		case msg := <-s.out:
-			// A write in progress is not aborted by the socket's end, so
-			// the close frame can follow it; WriteTimeout bounds it.
-			wctx, cancel := context.WithTimeout(context.WithoutCancel(s.ctx), s.h.opts.WriteTimeout)
-			err := wsjson.Write(wctx, s.conn, msg)
-			cancel()
-			if err != nil {
-				s.cancel(errOverloaded)
+			if !s.writeMessage(msg) {
 				return
 			}
 		}
 	}
+}
+
+// writeMessage writes a dequeued message, reporting whether to keep writing.
+func (s *subscriber) writeMessage(msg wire.ServerMessage) bool {
+	// A write in progress is not aborted by the socket's end, so
+	// the close frame can follow it; WriteTimeout bounds it.
+	wctx, cancel := context.WithTimeout(context.WithoutCancel(s.ctx), s.h.opts.WriteTimeout)
+	defer cancel()
+	// The queue and Done can both be ready. Recheck before starting a
+	// write so a message selected at revocation is still discarded.
+	if s.ctx.Err() != nil {
+		return false
+	}
+	if err := wsjson.Write(wctx, s.conn, msg); err != nil {
+		s.cancel(errOverloaded)
+		return false
+	}
+	return true
 }
 
 // close ends every subscription and closes the socket with the reason it
