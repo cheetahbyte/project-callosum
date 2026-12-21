@@ -19,7 +19,7 @@ extension Loadable: Sendable where Value: Sendable {}
 
 /// What the inspector beside the conversation lists for the selected checkout.
 public enum InspectorTab: String, CaseIterable, Identifiable, Sendable {
-    case review, activity
+    case review, activity, inbox
 
     public var id: String { rawValue }
 
@@ -27,6 +27,7 @@ public enum InspectorTab: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .review: "Review"
         case .activity: "Activity"
+        case .inbox: "Inbox"
         }
     }
 }

@@ -1,0 +1,84 @@
+import CallosumKit
+import SwiftUI
+
+/// Historical assistant results alongside, not in place of, the conversation.
+struct InboxList: View {
+    let model: AppModel
+
+    var body: some View {
+        if model.callosum == nil {
+            CallosumMissingView()
+        } else {
+            VStack(spacing: 0) {
+                HStack {
+                    Text("Latest Checks").font(.headline)
+                    Spacer()
+                    if model.isOpeningInboxResult {
+                        ProgressView().controlSize(.small).accessibilityLabel("Opening saved conversation")
+                    }
+                    Button { model.reloadInbox() } label: {
+                        Label("Refresh Inbox", systemImage: "arrow.clockwise")
+                    }
+                    .labelStyle(.iconOnly)
+                    .help("Refresh Inbox")
+                    .disabled(model.inbox == .loading)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                Divider()
+                if let message = model.inboxResultError {
+                    ScrollView {
+                        Label(message, systemImage: "exclamationmark.triangle")
+                            .font(.callout)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(12)
+                    }
+                    .frame(maxHeight: 100)
+                    Divider()
+                }
+                results
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+    }
+
+    @ViewBuilder private var results: some View {
+        switch model.inbox {
+        case .idle, .loading:
+            LoadingView(title: "Loading inbox…")
+        case .failed(let message):
+            FailureView(title: "Inbox Unavailable", message: message) { model.reloadInbox() }
+        case .loaded(let items) where items.isEmpty:
+            ContentUnavailableView("No Checks Yet", systemImage: "tray",
+                                   description: Text("No responsibility has a recorded check in this checkout."))
+        case .loaded(let items):
+            List(items) { item in
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(item.assistantName).font(.headline).foregroundStyle(.primary)
+                        Spacer(minLength: 0)
+                        Badge(text: item.live ? "Running" : item.outcome.replacingOccurrences(of: "_", with: " ").capitalized)
+                    }
+                    Text("Responsibility: \(item.responsibilityID)")
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .help(item.responsibilityID)
+                    Text(item.triggered.formatted(date: .abbreviated, time: .shortened))
+                        .monospacedDigit()
+                    if let reason = model.inboxResultUnavailable(item) {
+                        Text(reason)
+                    } else {
+                        Button("Open Conversation") { model.openInboxResult(item) }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .disabled(model.isOpeningInboxResult)
+                    }
+                }
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .padding(.vertical, 6)
+            }
+        }
+    }
+}

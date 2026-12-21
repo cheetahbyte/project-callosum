@@ -25,10 +25,16 @@ public final class AppModel {
     public private(set) var checkouts: Loadable<[Checkout]> = .idle
     public private(set) var selectedCheckout: Checkout?
     /// What the inspector beside the conversation shows.
-    public var inspectorTab: InspectorTab = .review
-    public var isInspectorShown = false
+    public var inspectorTab: InspectorTab = .review {
+        didSet { updateInboxVisibility(wasVisible: isInspectorShown && oldValue == .inbox) }
+    }
+    public var isInspectorShown = false {
+        didSet { updateInboxVisibility(wasVisible: oldValue && inspectorTab == .inbox) }
+    }
+    private var isInboxVisible: Bool { isInspectorShown && inspectorTab == .inbox }
     public private(set) var conversations: Loadable<[ConversationSummary]> = .idle
     public private(set) var review: Loadable<ReviewResult> = .idle
+    public private(set) var inbox: Loadable<[InboxItem]> = .idle
     /// The saved runs of the selected checkout across its conversations,
     /// read from the command's history.
     public private(set) var timeline: Loadable<Timeline> = .idle
@@ -76,8 +82,9 @@ public final class AppModel {
     @ObservationIgnored private var conversationsTask: Task<Void, Never>?
     @ObservationIgnored private var reviewTask: Task<Void, Never>?
     @ObservationIgnored private var timelineTask: Task<Void, Never>?
+    @ObservationIgnored private var inboxTask: Task<Void, Never>?
     @ObservationIgnored private var detailTask: Task<Void, Never>?
-    @ObservationIgnored private var assistantResultTask: Task<Void, Never>?
+    @ObservationIgnored private var resultOpenTask: Task<Void, Never>?
     @ObservationIgnored private var process: FollowUp?
     @ObservationIgnored var hostTasks: [String: Task<Void, Never>] = [:]
     /// Observations by hosted run ID; a token tells a stale one apart.
@@ -132,6 +139,7 @@ public final class AppModel {
         let locator = BinaryLocator(configured: binaryPaths, environment: environment)
         var found: [Binary: URL] = [:]
         for binary in Binary.allCases { found[binary] = locator.locate(binary) }
+        if found[.callosum] != callosum { resetInbox() }
         resolved = found
     }
 
@@ -192,6 +200,7 @@ public final class AppModel {
             conversations = .idle
             review = .idle
             timeline = .idle
+            resetInbox()
             returnDetail = nil
         }
         selectedCheckout = checkout
@@ -206,10 +215,12 @@ public final class AppModel {
         let reviewLoad = reloadReview()
         let hostLoad = refreshHost()
         let timelineLoad = reloadTimeline()
+        let inboxLoad = isInboxVisible ? reloadInbox() : nil
         return Task {
             await conversationsLoad.value
             await reviewLoad.value
             await timelineLoad.value
+            await inboxLoad?.value
             await detailLoad.value
             await hostLoad.value
         }
@@ -333,6 +344,31 @@ public final class AppModel {
         return task
     }
 
+    /// Reads the inbox for the selected checkout, without changing the open conversation.
+    @discardableResult
+    public func reloadInbox() -> Task<Void, Never> {
+        resetInbox()
+        guard let checkout = selectedCheckout, let tool = callosum else { return Task {} }
+        inbox = .loading
+        let task = load({ try await Callosum(executable: tool, checkout: checkout.url).inbox() },
+                        isCurrent: { [weak self] in self?.selectedCheckout?.path == checkout.path && self?.callosum == tool },
+                        apply: { [weak self] in self?.inbox = $0 })
+        inboxTask = task
+        return task
+    }
+
+    private func updateInboxVisibility(wasVisible: Bool) {
+        guard wasVisible != isInboxVisible else { return }
+        if isInboxVisible { reloadInbox() } else { resetInbox() }
+    }
+
+    private func resetInbox() {
+        inboxTask?.cancel()
+        inboxTask = nil
+        inbox = .idle
+        cancelResultOpen(from: .inbox)
+    }
+
     /// The run IDs known for the selected checkout, newest first.
     public var activity: [String] {
         selectedCheckout.flatMap { knownRuns[$0.path] } ?? []
@@ -355,12 +391,36 @@ public final class AppModel {
 
     // MARK: Assistant results
 
-    public private(set) var assistantResultError: String?
-    public private(set) var isOpeningAssistantResult = false
+    private enum ResultSource { case inbox, assistants }
+    private var resultSource: ResultSource?
+    private var resultError: String?
+    private var isOpeningResult = false
+
+    public var inboxResultError: String? { resultSource == .inbox ? resultError : nil }
+    public var isOpeningInboxResult: Bool { resultSource == .inbox && isOpeningResult }
+    public var assistantResultError: String? { resultSource == .assistants ? resultError : nil }
+    public var isOpeningAssistantResult: Bool { resultSource == .assistants && isOpeningResult }
+
+    public func inboxResultUnavailable(_ item: InboxItem) -> String? {
+        guard inbox.value?.contains(item) == true else { return "This result is no longer in the checkout’s inbox." }
+        return Self.unlinkedResult(run: item.runID, conversation: item.conversationID, outcome: item.outcome)
+    }
+
+    /// Opens only a result from the current checkout's loaded inbox.
+    @discardableResult
+    public func openInboxResult(_ item: InboxItem) -> Task<Void, Never> {
+        guard inboxResultUnavailable(item) == nil, let checkout = selectedCheckout else { return Task {} }
+        return openSavedAssistantResult(conversation: item.conversationID, run: item.runID, checkout: checkout, from: .inbox)
+    }
+
+    private static func unlinkedResult(run: String, conversation: String, outcome: String) -> String? {
+        if run.isEmpty || outcome == "not_accepted" { return "No run was accepted." }
+        if conversation.isEmpty { return "No saved conversation is linked to this run." }
+        return nil
+    }
 
     public func assistantResultUnavailable(_ work: AssistantWork, in responsibility: Responsibility) -> String? {
-        if work.acceptedRun == nil || work.outcome == "not_accepted" { return "No run was accepted." }
-        if work.conversationID.isEmpty { return "No saved conversation is linked to this run." }
+        if let reason = Self.unlinkedResult(run: work.runID, conversation: work.conversationID, outcome: work.outcome) { return reason }
         if callosum == nil { return "Set the callosum command path to open this conversation." }
         if checkout(for: responsibility) == nil { return "Select the responsibility’s checkout to open its saved conversation." }
         return nil
@@ -377,49 +437,66 @@ public final class AppModel {
     /// Reads the linked conversation, then opens it in the responsibility's checkout.
     @discardableResult
     public func openAssistantResult(_ work: AssistantWork, in responsibility: Responsibility) -> Task<Void, Never> {
-        cancelAssistantResultOpen()
         if let reason = assistantResultUnavailable(work, in: responsibility) {
-            assistantResultError = reason
+            cancelResultOpen()
+            resultSource = .assistants
+            resultError = reason
             return Task {}
         }
-        guard let executable = callosum, let checkout = checkout(for: responsibility),
-              let run = work.acceptedRun else { return Task {} }
+        guard let checkout = checkout(for: responsibility) else { return Task {} }
+        return openSavedAssistantResult(conversation: work.conversationID, run: work.runID, checkout: checkout, from: .assistants)
+    }
+
+    private func openSavedAssistantResult(
+        conversation: String, run: String, checkout: Checkout, from source: ResultSource
+    ) -> Task<Void, Never> {
+        cancelResultOpen()
+        guard let executable = callosum else { return Task {} }
         let command = Callosum(executable: executable, checkout: checkout.url)
-        let assistant = assistants.selected
-        isOpeningAssistantResult = true
+        let assistant = source == .assistants ? assistants.selected : nil
+        let originalCheckout = selectedCheckout?.path
+        resultSource = source
+        isOpeningResult = true
         let task = Task {
             let loaded: Result<[Turn], Error>
             do {
-                loaded = .success(try await command.assistantResultTurns(conversation: work.conversationID, run: run))
+                loaded = .success(try await command.assistantResultTurns(conversation: conversation, run: run))
             } catch {
                 loaded = .failure(error)
             }
             guard !Task.isCancelled else { return }
-            assistantResultTask = nil
-            isOpeningAssistantResult = false
-            guard assistants.isPresented, assistants.selected == assistant else { return }
+            resultOpenTask = nil
+            isOpeningResult = false
+            guard selectedCheckout?.path == originalCheckout, callosum == executable else { return }
+            if source == .assistants {
+                guard assistants.isPresented, assistants.selected == assistant else { return }
+            }
             switch loaded {
             case .success(let savedTurns):
-                assistants.isPresented = false
-                let result = Detail.conversation(work.conversationID)
+                if source == .assistants { assistants.isPresented = false }
+                let result = Detail.conversation(conversation)
                 if selectedCheckout?.path == checkout.path {
                     await selectDetail(result, savedTurns: savedTurns).value
                 } else {
                     await selectCheckout(checkout, detail: result, savedTurns: savedTurns).value
                 }
             case .failure(let error):
-                assistantResultError = "Saved conversation unavailable: \(error.localizedDescription)"
+                resultError = "Saved conversation unavailable: \(error.localizedDescription)"
             }
         }
-        assistantResultTask = task
+        resultOpenTask = task
         return task
     }
 
-    func cancelAssistantResultOpen() {
-        assistantResultTask?.cancel()
-        assistantResultTask = nil
-        isOpeningAssistantResult = false
-        assistantResultError = nil
+    func cancelAssistantResultOpen() { cancelResultOpen(from: .assistants) }
+
+    private func cancelResultOpen(from source: ResultSource? = nil) {
+        guard source == nil || source == resultSource else { return }
+        resultOpenTask?.cancel()
+        resultOpenTask = nil
+        isOpeningResult = false
+        resultSource = nil
+        resultError = nil
     }
 
     // MARK: Detail
@@ -430,7 +507,7 @@ public final class AppModel {
     }
 
     private func selectDetail(_ newDetail: Detail?, savedTurns: [Turn]?) -> Task<Void, Never> {
-        cancelAssistantResultOpen()
+        cancelResultOpen()
         switch newDetail {
         case .conversation, .newConversation: returnDetail = newDetail
         case nil: returnDetail = nil

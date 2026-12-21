@@ -34,7 +34,7 @@ One window: a sidebar, the conversation, and an optional inspector.
 
 - **Sidebar.** Projects, with the selected project's checkouts indented below it, then the selected checkout's conversations grouped by day (Today, Yesterday, Previous 7 Days, Previous 30 Days, Older), newest first. A conversation is listed by the first line of its first prompt once the app has read it this session, otherwise by its ID. A pencil marks an unsent draft, a spinner the running follow-up. Arrow keys move through the list.
 - **Conversation.** Your messages on the right, answers below them, the composer at the bottom. Send (Cmd-Return) opens the confirmation; while this conversation's run streams, the button becomes Stop.
-- **Inspector** (Option-Cmd-I, or the toolbar button). Review lists the checkout's changed files, Activity its saved runs. Choosing a file or run opens it in place of the conversation; Back (Cmd-[, or the toolbar arrow) returns to the conversation it was opened from.
+- **Inspector** (Option-Cmd-I, or the toolbar button). Review lists the checkout’s changed files, Activity its saved runs, and Inbox its latest responsibility checks. Choosing a file or run opens it in place of the conversation; Back (Cmd-[, or the toolbar arrow) returns to the conversation it was opened from.
 
 Each conversation, and the new-conversation composer, keeps its own draft per checkout while you switch, in memory only. Shortcuts: Cmd-N new conversation, Option-Cmd-Up and Option-Cmd-Down previous and next conversation, Cmd-L focus the composer, Shift-Cmd-R review changes, Shift-Cmd-A activity, Cmd-R refresh, Cmd-O add project.
 
@@ -63,6 +63,12 @@ The app talks to the host only through `callosum host bridge`: one JSON request 
 The Assistants toolbar button (enabled with a selected checkout) opens a panel for the persistent assistants of the data directory ([spec 0021](../../docs/specs/0021-assistants.md)). It lists them (`callosum read assistants`; an empty list is normal, no assistant is required), creates one by name (`callosum assistant create -- NAME`), and shows one assistant's memory by scope, its responsibilities with their directory and state, and each trigger with its run and outcome (`callosum read assistant NAME`). Assign gives the selected assistant a responsibility in the selected checkout (`callosum assistant assign -- NAME "objective"`) and starts nothing. Trigger is offered only for an active responsibility assigned in the selected checkout; it opens the same kind of confirmation sheet, naming the checkout and stating that an agent with file editing and native shell runs without approval prompts, and only Run Check runs `callosum assistant trigger RESPONSIBILITY_ID` there. Progress and Stop work as for a follow-up, and the record is reloaded when the command exits. Opening the panel only reads. The command decides what is valid; the app shows its message. Memory entries are read-only here.
 
 **Open Conversation** on accepted work reads the exact saved conversation and checks that it contains the recorded run. It opens in the responsibility’s checkout, switching to it if listed in the current project. Otherwise select that checkout first. Unaccepted work, missing links and unavailable conversations are shown as such. Opening a result never starts a run or sends a message, and each composer keeps its draft.
+
+## Inbox
+
+Open **Inbox** in the inspector (Shift-Cmd-I) to see the latest recorded trigger of each responsibility across assistants in the selected checkout. The conversation and its composer stay in place. The inbox uses `callosum read inbox` ([spec 0039](../../docs/specs/0039-ade-inbox.md)); it keeps the command’s order, shows when each check triggered and its recorded outcome, and shows when no run was accepted.
+
+**Open Conversation** verifies the exact saved conversation and run before opening them in this checkout. If the link is missing or the conversation cannot be read, the current conversation and drafts are left alone. Switching checkouts discards pending inbox reads. Refresh Inbox (or Cmd-R while the inbox is shown) reads the latest records on demand. The inbox does not poll, track unread items, or start work.
 
 ## New checkouts
 
