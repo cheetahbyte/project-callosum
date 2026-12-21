@@ -323,6 +323,9 @@ import Testing
                   [ "$mode" = wrong-run ] && run=unrelated
                   printf '{"version":1,"id":"%s","turns":[{"run_id":"%s","prompt":"Check the tests","steering":[],"outcome":"completed","answer":"Saved result"}]}\n' "$id" "$run" ;;
                 'read conversations') echo '{"version":1,"conversations":[{"id":"unrelated","state":"completed","updated":"2026-12-21T12:00:00Z"}]}' ;;
+                'read threads')
+                  [ "$(pwd -P)" = '\#(fixture.checkout.path)' ] || { : > "$root/unexpected"; exit 2; }
+                  echo '{"version":1,"threads":[{"id":"unrelated","workspace":"\#(fixture.checkout.path)","title":"Unrelated work","state":"completed","updated":"2026-12-21T12:00:00Z"}]}' ;;
                 'read timeline') echo '{"version":1,"runs":[],"truncated":false}' ;;
                 'host bridge') echo '{"version":1,"error":{"code":"unavailable","message":"No host serves this checkout."}}'; exit 1 ;;
                 *) printf '%s\n' "$*" >> "$root/unexpected"; exit 2 ;;
