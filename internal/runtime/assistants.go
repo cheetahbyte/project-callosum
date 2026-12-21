@@ -16,7 +16,7 @@ import (
 // Persistent assistants (spec 0021). An assistant is a named identity
 // with memory the user gives it explicitly and responsibilities in a
 // workspace. Work on a responsibility starts only when a client calls
-// Trigger, directly or via an explicitly submitted foreground check-in.
+// Trigger, directly or via an explicitly owned foreground check-in or repeat.
 // Each trigger starts one ordinary agent run in the shared work history
 // (ADR 0011): the assistant gains no tool, grant or approval, and runs
 // never write memory.
@@ -210,6 +210,10 @@ type TriggerOptions struct {
 // tries to start it. Otherwise the result and error are those of Run, and
 // the returned work names the trigger and its run.
 func (rt *Runtime) Trigger(ctx context.Context, responsibilityID string, opt TriggerOptions) (AssistantWork, inference.Result, error) {
+	return rt.trigger(ctx, responsibilityID, opt, false)
+}
+
+func (rt *Runtime) trigger(ctx context.Context, responsibilityID string, opt TriggerOptions, recurring bool) (AssistantWork, inference.Result, error) {
 	triggerID := opt.TriggerID
 	if triggerID == "" {
 		triggerID = rand.Text()
@@ -223,7 +227,11 @@ func (rt *Runtime) Trigger(ctx context.Context, responsibilityID string, opt Tri
 		return AssistantWork{}, inference.Result{}, err
 	}
 	defer func() { _ = store.Close() }()
-	brief, err := store.BeginAssistantWork(ctx, workspace, responsibilityID, triggerID, requestID)
+	begin := store.BeginAssistantWork
+	if recurring {
+		begin = store.BeginRepeatWork
+	}
+	brief, err := begin(ctx, workspace, responsibilityID, triggerID, requestID)
 	if err != nil {
 		return AssistantWork{}, inference.Result{}, err
 	}

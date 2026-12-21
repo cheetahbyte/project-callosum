@@ -23,6 +23,16 @@ type AssistantMemory struct {
 	ForgottenAt      sql.NullInt64
 }
 
+type AssistantRepeat struct {
+	ResponsibilityID string
+	Generation       string
+	EveryNs          int64
+	TimeoutNs        int64
+	NextAt           int64
+	LastTriggerID    string
+	LastStatus       string
+}
+
 type AssistantResponsibility struct {
 	ID          string
 	AssistantID string
@@ -40,6 +50,7 @@ type AssistantWork struct {
 	TriggeredAt      int64
 	RunID            sql.NullString
 	ConversationID   sql.NullString
+	Recurring        int64
 }
 
 type AutomationRun struct {

@@ -437,6 +437,40 @@ SELECT * FROM assistants ORDER BY name;
 -- name: InsertResponsibility :exec
 INSERT INTO assistant_responsibilities (id, assistant_id, workspace, objective, created_at) VALUES (?, ?, ?, ?, ?);
 
+-- name: InsertRepeat :exec
+INSERT INTO assistant_repeats (responsibility_id, generation, every_ns, timeout_ns, next_at)
+VALUES (?, ?, ?, ?, ?);
+
+-- name: GetRepeat :many
+SELECT * FROM assistant_repeats WHERE responsibility_id = ?;
+
+-- name: AdvanceRepeat :execrows
+UPDATE assistant_repeats SET next_at = sqlc.arg(advanced_at), last_trigger_id = sqlc.arg(last_trigger_id), last_status = sqlc.arg(last_status)
+WHERE responsibility_id = sqlc.arg(responsibility_id) AND generation = sqlc.arg(generation) AND next_at = sqlc.arg(expected_at);
+
+-- name: SettleRepeat :exec
+UPDATE assistant_repeats SET last_status = ? WHERE responsibility_id = ? AND last_trigger_id = ?;
+
+-- name: InsertRepeatWork :exec
+INSERT INTO assistant_work (id, assistant_id, responsibility_id, request_id, triggered_at, recurring)
+SELECT sqlc.arg(trigger_id), r.assistant_id, r.id, sqlc.arg(request_id), sqlc.arg(triggered_at), 1
+FROM assistant_responsibilities r WHERE r.id = sqlc.arg(responsibility_id);
+
+-- name: DeleteRepeat :exec
+DELETE FROM assistant_repeats WHERE responsibility_id = ?;
+
+-- name: ListRepeats :many
+SELECT s.responsibility_id, s.generation, s.every_ns, s.timeout_ns, s.next_at, s.last_trigger_id,
+    CAST(COALESCE(run.outcome, rec.disposition, CASE WHEN work.run_id IS NOT NULL THEN 'started' END, s.last_status) AS TEXT) AS last_status
+FROM assistant_repeats s
+JOIN assistant_responsibilities r ON r.id = s.responsibility_id
+LEFT JOIN assistant_work work ON work.id = s.last_trigger_id
+LEFT JOIN runs run ON run.id = work.run_id
+LEFT JOIN recoveries rec ON rec.run_id = run.id
+WHERE r.workspace = sqlc.arg(workspace) AND r.ended_at IS NULL
+  AND (sqlc.arg(responsibility_id) = '' OR s.responsibility_id = sqlc.arg(responsibility_id))
+ORDER BY s.next_at, s.responsibility_id;
+
 -- name: GetResponsibility :many
 SELECT * FROM assistant_responsibilities WHERE id = ?;
 

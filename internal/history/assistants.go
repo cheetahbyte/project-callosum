@@ -165,6 +165,9 @@ func (s *Store) EndResponsibility(ctx context.Context, workspace, id string) (Re
 		if _, err = q.EndResponsibility(ctx, sqldb.EndResponsibilityParams{EndedAt: nullInt(&now), ID: id}); err != nil {
 			return err
 		}
+		if err = q.DeleteRepeat(ctx, id); err != nil {
+			return err
+		}
 		r.EndedAt = time.Unix(0, now)
 		return nil
 	})
@@ -242,6 +245,15 @@ func (s *Store) Forget(ctx context.Context, id string) (Memory, error) {
 // recorded before for the same responsibility records nothing new: its
 // brief names the run already accepted for requestID, if any.
 func (s *Store) BeginAssistantWork(ctx context.Context, workspace, id, triggerID, requestID string) (WorkBrief, error) {
+	return s.beginAssistantWork(ctx, workspace, id, triggerID, requestID, false)
+}
+
+// BeginRepeatWork reads fresh scoped memory for a previously claimed occurrence.
+func (s *Store) BeginRepeatWork(ctx context.Context, workspace, id, triggerID, requestID string) (WorkBrief, error) {
+	return s.beginAssistantWork(ctx, workspace, id, triggerID, requestID, true)
+}
+
+func (s *Store) beginAssistantWork(ctx context.Context, workspace, id, triggerID, requestID string, recurring bool) (WorkBrief, error) {
 	if triggerID == "" || requestID == "" {
 		return WorkBrief{}, fmt.Errorf("history: incomplete trigger: %w", ErrInvalid)
 	}
@@ -255,7 +267,7 @@ func (s *Store) BeginAssistantWork(ctx context.Context, workspace, id, triggerID
 		if b.Assistant, err = getAssistant(ctx, q, r.AssistantID); err != nil {
 			return err
 		}
-		if b.Work, err = recordTrigger(ctx, q, r, triggerID, requestID, now); err != nil {
+		if b.Work, err = recordTrigger(ctx, q, r, triggerID, requestID, now, recurring); err != nil {
 			return err
 		}
 		memory, err := q.AssistantMemory(ctx, r.AssistantID)
@@ -274,12 +286,15 @@ func (s *Store) BeginAssistantWork(ctx context.Context, workspace, id, triggerID
 }
 
 // recordTrigger inserts the trigger or returns the one recorded before.
-func recordTrigger(ctx context.Context, q *sqldb.Queries, r Responsibility, triggerID, requestID string, now int64) (AssistantWork, error) {
+func recordTrigger(ctx context.Context, q *sqldb.Queries, r Responsibility, triggerID, requestID string, now int64, recurring bool) (AssistantWork, error) {
 	rows, err := q.GetAssistantWork(ctx, triggerID)
 	if err != nil {
 		return AssistantWork{}, err
 	}
 	if len(rows) == 0 {
+		if recurring {
+			return AssistantWork{}, refuse(ErrRepeatInactive)
+		}
 		if err := assistantRequestUnused(ctx, q, requestID); err != nil {
 			return AssistantWork{}, err
 		}
@@ -294,6 +309,14 @@ func recordTrigger(ctx context.Context, q *sqldb.Queries, r Responsibility, trig
 		return AssistantWork{}, refuse(fmt.Errorf("history: %w", ErrTriggerReused))
 	}
 	if !w.RunID.Valid {
+		if recurring != (w.Recurring != 0) {
+			return AssistantWork{}, refuse(fmt.Errorf("history: %w", ErrTriggerReused))
+		}
+		if recurring {
+			if err := repeatAdmission(ctx, q, w.ResponsibilityID, w.ID); err != nil {
+				return AssistantWork{}, err
+			}
+		}
 		if err := assistantRequestUnused(ctx, q, requestID); err != nil {
 			return AssistantWork{}, err
 		}
@@ -336,6 +359,11 @@ func assistantAdmission(ctx context.Context, q *sqldb.Queries, workspace, conver
 		return err
 	}
 	if !w.RunID.Valid {
+		if w.Recurring != 0 {
+			if err = repeatAdmission(ctx, q, w.ResponsibilityID, w.ID); err != nil {
+				return err
+			}
+		}
 		return assistantRequestUnused(ctx, q, o.ClientRequest)
 	}
 	out, err := q.RunOutcome(ctx, w.RunID.String)
