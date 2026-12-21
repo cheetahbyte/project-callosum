@@ -26,6 +26,11 @@ func TestAssistantFollowUpCommandUsesTheSameConversation(t *testing.T) {
 		t.Fatalf("follow-up: %d %q %q", code, out, diag)
 	}
 	wantParts(t, diag, "conversation="+conv, "responsibility="+id, "outcome=completed")
+	match := assistantOK(t, "find", "--assistant", "ada", "followed up")
+	wantParts(t, match, "conversation="+conv, "responsibility="+id, "answer_match=true")
+	if strings.Contains(match, "followed up") {
+		t.Fatal("search exposed the answer")
+	}
 	if reqs := gateway.requests(); len(reqs) != 2 || !strings.Contains(lastText(reqs[1]), "What changed?") {
 		t.Fatalf("follow-up requests = %d", len(reqs))
 	}
