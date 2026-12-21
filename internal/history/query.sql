@@ -918,3 +918,36 @@ SELECT EXISTS (
         AND NOT EXISTS (SELECT 1 FROM project_session_replies reply WHERE reply.run_id = newer.id)
     )
 );
+
+-- name: ListMCPIntegrations :many
+SELECT i.name, i.definition_path, i.definition_sha256, CAST(COALESCE(active.assistant_id, '') AS TEXT) AS assistant_id
+FROM mcp_integrations i
+LEFT JOIN (
+    SELECT ia.server_name, ia.assistant_id FROM mcp_integration_assignments ia
+    JOIN assistants a ON ia.assistant_id = a.id WHERE a.archived_at IS NULL
+) active ON active.server_name = i.name
+ORDER BY i.name, active.assistant_id;
+
+-- name: AssignedMCPIntegrations :many
+SELECT i.* FROM mcp_integrations i
+JOIN mcp_integration_assignments ia ON ia.server_name = i.name
+JOIN assistants a ON ia.assistant_id = a.id
+WHERE a.id = ? AND a.archived_at IS NULL
+ORDER BY i.name;
+
+-- name: InsertMCPIntegration :execrows
+INSERT INTO mcp_integrations (name, definition_path, definition_sha256) VALUES (?, ?, ?)
+ON CONFLICT(name) DO NOTHING;
+
+-- name: DeleteMCPIntegration :execrows
+DELETE FROM mcp_integrations WHERE name = ?;
+
+-- name: GetMCPIntegration :one
+SELECT * FROM mcp_integrations WHERE name = ?;
+
+-- name: AssignMCPIntegration :exec
+INSERT INTO mcp_integration_assignments (server_name, assistant_id) VALUES (?, ?)
+ON CONFLICT(server_name, assistant_id) DO NOTHING;
+
+-- name: UnassignMCPIntegration :exec
+DELETE FROM mcp_integration_assignments WHERE server_name = ? AND assistant_id = ?;

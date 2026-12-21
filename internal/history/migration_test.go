@@ -30,7 +30,8 @@ const (
 // Version 21 adds persistent project agent chats (spec 0050).
 // Version 22 adds proactive project session replies (spec 0054).
 // Version 23 adds assistant archival (spec 0055).
-const latestVersion = 23
+// Version 24 adds the MCP integration registry (spec 0056).
+const latestVersion = 24
 
 // savedHistory is a version 7 store's agent run: one request and two
 // settled operations, the rows that branch schemas refer to.

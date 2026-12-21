@@ -34,6 +34,7 @@ const usage = `Usage: callosum [--interactive] [LIMIT FLAGS] [--timeout 30m] [--
        callosum [--upstream U] [--model M] [--effort E] config
        callosum skills
        callosum assistant SUBCOMMAND ... (see callosum assistant --help)
+       callosum integration ACTION [VALUE [ASSISTANT_ID]] (see callosum integration --help)
        callosum project SUBCOMMAND ... (see callosum project --help)
        callosum --ephemeral [LIMIT FLAGS] [--timeout 30m]
                           [--upstream U] [--model M] [--effort E] [--skill NAME]... [--mcp-server FILE] [--] "prompt"
@@ -352,6 +353,8 @@ func run(args []string, out, errOut io.Writer) int {
 			return modelsCommand(args[1:], out, errOut)
 		case "assistant":
 			return assistantCommand(args[1:], out, errOut)
+		case "integration":
+			return integrationCommand(args[1:], out, errOut)
 		case "project":
 			return projectCommand(args[1:], out, errOut)
 		case "host":

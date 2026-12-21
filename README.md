@@ -200,6 +200,14 @@ On macOS and Linux, `shell` runs commands as your OS user, with a clean environm
 
 **This is not a sandbox.** Commands can access files and credentials outside the workspace, use the network, and make changes that persist after the run. The operating system and the services you use enforce access, not Callosum. Run Callosum only where you trust the model with your OS user's access. File names, file contents and shell output, including any secrets they contain, may be sent to Soma and the configured model provider even with `--ephemeral`.
 
+### Persistent assistant integrations
+
+In macOS **Settings → Integrations**, add a trusted JSON file in the format below. **Test** starts the program and lists its tools. In **Assistants**, select an assistant and enable one or more servers. Assignments follow that assistant across projects. Each tool-capable project chat message uses the current assignments, including after relaunch. Automatic replies and delegated work do not inherit them.
+
+Keep the file in place. Callosum stores its path, name and SHA-256, not its contents. A missing or changed definition can block chat; unassign it or review, remove, re-add and reassign it. The hash does not pin the executable. Trust the program and its arguments, use `pass_env` instead of embedding credentials, and remember that tool results can reach the model and history.
+
+CLI equivalent: `callosum integration add /absolute/server.json`, `integration list`, `integration test NAME`, `integration assign NAME ASSISTANT_ID`, `integration unassign NAME ASSISTANT_ID`, `integration remove NAME`. See [assistant integrations](docs/specs/0056-assistant-integrations.md).
+
 ### MCP stdio server
 
 Use `--mcp-server FILE` to attach one explicitly selected server to a prompt, continuation, handoff, ephemeral run or ordinary interactive turn. Nothing is attached by default. Keep the user-owned JSON definition outside the workspace (including after `/cd`); it must not be writable by group or others. For example:

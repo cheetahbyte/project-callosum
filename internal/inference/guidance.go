@@ -94,7 +94,7 @@ func RunEphemeral(ctx context.Context, cfg Config, prompt string, obs Observer, 
 	tools := agentTools
 	if t.MCP != nil {
 		in.mcp = t.MCP
-		tools = withMCP(tools)
+		tools = withMCP(tools, t.MCP)
 	}
 	if t.Remote != nil {
 		in.remote = t.Remote

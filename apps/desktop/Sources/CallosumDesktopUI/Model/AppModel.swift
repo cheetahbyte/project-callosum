@@ -77,9 +77,21 @@ public final class AppModel {
     /// oldest first.
     public internal(set) var hostedRuns: [HostedRun] = []
     /// Persistent assistants of the selected checkout (see `AssistantsModel`).
-    @ObservationIgnored public private(set) lazy var assistants = AssistantsModel { [unowned self] in
+    @ObservationIgnored public private(set) lazy var assistants = AssistantsModel { [unowned self] in assistantSettingsContext }
+    @ObservationIgnored private(set) lazy var integrations = IntegrationsModel { [weak self] in
+        guard let self, let tool = callosum else { return nil }
+        // Without a selected workspace, use macOS's empty system directory.
+        // Home and the temp root may contain the registry or picked definition.
+        return AssistantsContext(executable: tool, checkout: settingsCheckout ?? Checkout(path: "/var/empty"))
+    }
+
+    private var settingsCheckout: Checkout? {
+        agentChats.selected.map { Checkout(path: $0.entry.workspace) } ?? selectedCheckout
+    }
+
+    private var assistantSettingsContext: AssistantsContext? {
         guard let tool = callosum else { return nil }
-        let checkout = agentChats.selected.map { Checkout(path: $0.entry.workspace) } ?? selectedCheckout
+        let checkout = settingsCheckout
         return AssistantsContext(executable: tool,
                                  checkout: checkout ?? Checkout(path: FileManager.default.homeDirectoryForCurrentUser.path),
                                  canWork: checkout != nil)
@@ -106,9 +118,14 @@ public final class AppModel {
         defaults.set(try? JSONEncoder().encode(assistantModelChoices), forKey: "assistantModelChoices")
     }
 
-    enum SettingsPage { case general, assistants }
+    enum SettingsPage { case general, assistants, integrations }
     var settingsPage: SettingsPage?
     var showingSettings: Bool { settingsPage != nil }
+
+    func setIntegration(_ server: String, assigned: Bool, for assistant: Assistant) async {
+        guard assistants.selected == assistant.name, assistants.detail.value?.assistant.id == assistant.id else { return }
+        await integrations.setAssignment(server, assigned: assigned, assistantID: assistant.id)
+    }
 
     func showAssistants(_ name: String? = nil) {
         settingsPage = .assistants

@@ -176,7 +176,7 @@ type Durable struct {
 	// the conversation, or a delegated child, sends only its own. It
 	// requires an agent run: without Call it is an *InputError ("guidance").
 	Guidance string
-	// MCP is the optional attached server for this agent run only.
+	// MCP is the optional server or assigned server set for this agent run only.
 	MCP MCPServer
 	// Remote, when set, adds the paired Computer tools on the Computer
 	// and Workspace the request selected; it requires Call.
@@ -551,7 +551,7 @@ func RunDurable(ctx context.Context, cfg Config, prompt string, obs Observer, d 
 	}
 	tools := agentTools
 	if d.MCP != nil {
-		tools = withMCP(tools)
+		tools = withMCP(tools, d.MCP)
 	}
 	if d.Remote != nil {
 		tools = withRemote(tools)

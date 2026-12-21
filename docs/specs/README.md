@@ -2,6 +2,8 @@
 
 ## Everyday use
 
+- [Assistant integrations](0056-assistant-integrations.md): register trusted MCP servers and assign them to project chat assistants.
+
 - [Remove a persistent assistant](0055-assistant-removal.md): archive the identity without deleting notes or history.
 
 - [Discover and select available models](0045-model-discovery.md): searchable Soma catalog and supported efforts.

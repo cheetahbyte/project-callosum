@@ -70,7 +70,7 @@ func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, as
 			return inference.Result{}, err
 		}
 	}
-	client, err := rt.attachMCP(req.MCPServerFile, emit)
+	client, err := rt.attachDurableMCP(ctx, req, ws != nil, emit)
 	if err != nil {
 		return inference.Result{}, err
 	}

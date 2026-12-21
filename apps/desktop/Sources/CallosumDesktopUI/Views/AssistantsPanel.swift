@@ -65,6 +65,7 @@ struct AssistantsPanel: View {
         }
         .onDisappear { model.cancelAssistantResultOpen() }
         .onChange(of: assistants.selected) { model.cancelAssistantResultOpen() }
+        .task(id: model.integrations.context) { await model.integrations.reload() }
         .sheet(item: $assistants.confirmation) { _ in
             ConfirmTriggerSheet(assistants: assistants)
         }
@@ -108,6 +109,8 @@ struct AssistantsPanel: View {
                 ), isNew: true, discover: { try await assistants.discoverModels() }, assistantDefault: true)
             }
             Divider()
+            AssistantIntegrations(model: model, assistant: value.assistant)
+            Divider()
             VStack(alignment: .leading, spacing: 12) {
                 Text("Memory").font(.headline).accessibilityAddTraits(.isHeader)
                 if !value.memory.isEmpty { MemoryList(entries: value.memory) }
@@ -133,6 +136,55 @@ struct AssistantsPanel: View {
                 }
             }
             if let session = assistants.session { TriggerSessionView(model: model, session: session) }
+        }
+    }
+}
+
+private struct AssistantIntegrations: View {
+    let model: AppModel
+    let assistant: Assistant
+
+    var body: some View {
+        let integrations = model.integrations
+        let context = integrations.context
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Integrations").font(.headline).accessibilityAddTraits(.isHeader)
+            switch integrations.servers {
+            case .idle, .loading:
+                ProgressView("Loading servers…").controlSize(.small)
+            case .failed(let message):
+                Label(message, systemImage: "exclamationmark.triangle")
+                Button("Retry") { Task { await integrations.reload() } }
+                    .disabled(integrations.isBusy)
+            case .loaded(let servers):
+                if servers.isEmpty {
+                    Text("No servers registered.").foregroundStyle(.secondary)
+                } else {
+                    ForEach(servers) { server in
+                        Toggle(isOn: Binding {
+                            integrations.servers.value?.first { $0.name == server.name }?
+                                .assistantIDs.contains(assistant.id) == true
+                        } set: { assigned in
+                            Task {
+                                guard integrations.context == context else { return }
+                                await model.setIntegration(server.name, assigned: assigned, for: assistant)
+                            }
+                        }) {
+                            Text(verbatim: server.name)
+                        }
+                        .disabled(integrations.isBusy)
+                    }
+                    Text("Assigned servers are available in this assistant’s project chats. Changing assignments starts no work.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Button("Manage Servers…") { model.settingsPage = .integrations }
+            }
+            if integrations.isBusy, integrations.servers.value != nil {
+                ProgressView("Working…").controlSize(.small)
+            }
+            if let error = integrations.actionError {
+                Label(error, systemImage: "exclamationmark.triangle").textSelection(.enabled)
+            }
         }
     }
 }

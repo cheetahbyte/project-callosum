@@ -37,8 +37,9 @@ var truncationMarker = fmt.Sprintf("\n[truncated: the result exceeded %d bytes]"
 // toolset is the fixed set of tools one run offers. Calls to any other name
 // are rejected without reaching the handler.
 type toolset struct {
-	specs []soma.ToolSpec
-	names string // for the model, e.g. "list and read"
+	specs    []soma.ToolSpec
+	names    string // for the model, e.g. "list and read"
+	namedMCP bool
 }
 
 func (s toolset) offers(name string) bool {
@@ -130,9 +131,13 @@ var mutationResult = []field{{name: "path", required: true, nonEmpty: true}, {na
 func withDesc(f field, desc string) field { f.desc = desc; return f }
 
 func spec(name, description string) soma.ToolSpec {
+	return specFields(name, description, toolFields[name])
+}
+
+func specFields(name, description string, fields []field) soma.ToolSpec {
 	props := map[string]any{}
 	required := []string{}
-	for _, f := range toolFields[name] {
+	for _, f := range fields {
 		p := map[string]any{"type": "string", "description": f.desc}
 		switch {
 		case f.number:
@@ -206,10 +211,13 @@ func extend(tools toolset, more ...soma.ToolSpec) toolset {
 		names[i] = s.Name
 	}
 	last := len(names) - 1
+	tools.specs = specs
 	if last == 0 {
-		return toolset{specs: specs, names: names[0]}
+		tools.names = names[0]
+	} else {
+		tools.names = strings.Join(names[:last], ", ") + " and " + names[last]
 	}
-	return toolset{specs: specs, names: strings.Join(names[:last], ", ") + " and " + names[last]}
+	return tools
 }
 
 func isMutation(name string) bool { return name == "write" || name == "edit" }
@@ -509,7 +517,12 @@ func newCall(id, name string, position int, raw json.RawMessage, tools toolset) 
 		return c
 	}
 	var reason string
-	if c.args, reason = canonicalArgs(name, raw); reason != "" {
+	if tools.namedMCP && isMCP(name) {
+		c.args, reason = encodeArgs(raw, namedMCPFields[name])
+	} else {
+		c.args, reason = canonicalArgs(name, raw)
+	}
+	if reason != "" {
 		c.reject = "invalid arguments: " + reason
 		return c
 	}
@@ -527,7 +540,10 @@ func validCallID(id string) bool {
 // and re-encodes them in canonical field order, so the handler never sees
 // duplicate keys, extra or null fields, or odd numbers.
 func canonicalArgs(name string, raw json.RawMessage) (json.RawMessage, string) {
-	fields := toolFields[name]
+	return encodeArgs(raw, toolFields[name])
+}
+
+func encodeArgs(raw json.RawMessage, fields []field) (json.RawMessage, string) {
 	vals, reason := parseObject(raw, fields)
 	if reason != "" {
 		return nil, reason

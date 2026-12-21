@@ -153,6 +153,52 @@ func (q *Queries) ArchiveAssistant(ctx context.Context, arg ArchiveAssistantPara
 	return err
 }
 
+const assignMCPIntegration = `-- name: AssignMCPIntegration :exec
+INSERT INTO mcp_integration_assignments (server_name, assistant_id) VALUES (?, ?)
+ON CONFLICT(server_name, assistant_id) DO NOTHING
+`
+
+type AssignMCPIntegrationParams struct {
+	ServerName  string
+	AssistantID string
+}
+
+func (q *Queries) AssignMCPIntegration(ctx context.Context, arg AssignMCPIntegrationParams) error {
+	_, err := q.db.ExecContext(ctx, assignMCPIntegration, arg.ServerName, arg.AssistantID)
+	return err
+}
+
+const assignedMCPIntegrations = `-- name: AssignedMCPIntegrations :many
+SELECT i.name, i.definition_path, i.definition_sha256 FROM mcp_integrations i
+JOIN mcp_integration_assignments ia ON ia.server_name = i.name
+JOIN assistants a ON ia.assistant_id = a.id
+WHERE a.id = ? AND a.archived_at IS NULL
+ORDER BY i.name
+`
+
+func (q *Queries) AssignedMCPIntegrations(ctx context.Context, id string) ([]McpIntegration, error) {
+	rows, err := q.db.QueryContext(ctx, assignedMCPIntegrations, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []McpIntegration
+	for rows.Next() {
+		var i McpIntegration
+		if err := rows.Scan(&i.Name, &i.DefinitionPath, &i.DefinitionSha256); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const assistantActiveProject = `-- name: AssistantActiveProject :many
 SELECT p.name FROM project_agents pa JOIN projects p ON p.id = pa.project_id
 WHERE pa.assistant_id = ? AND pa.removed_at IS NULL ORDER BY p.name LIMIT 1
@@ -1042,6 +1088,18 @@ func (q *Queries) DelegationByKey(ctx context.Context, arg DelegationByKeyParams
 	return items, nil
 }
 
+const deleteMCPIntegration = `-- name: DeleteMCPIntegration :execrows
+DELETE FROM mcp_integrations WHERE name = ?
+`
+
+func (q *Queries) DeleteMCPIntegration(ctx context.Context, name string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteMCPIntegration, name)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteRepeat = `-- name: DeleteRepeat :exec
 DELETE FROM assistant_repeats WHERE responsibility_id = ?
 `
@@ -1684,6 +1742,17 @@ func (q *Queries) GetJobReceipt(ctx context.Context, arg GetJobReceiptParams) (G
 	row := q.db.QueryRowContext(ctx, getJobReceipt, arg.Workspace, arg.RequestID)
 	var i GetJobReceiptRow
 	err := row.Scan(&i.Fingerprint, &i.JobID)
+	return i, err
+}
+
+const getMCPIntegration = `-- name: GetMCPIntegration :one
+SELECT name, definition_path, definition_sha256 FROM mcp_integrations WHERE name = ?
+`
+
+func (q *Queries) GetMCPIntegration(ctx context.Context, name string) (McpIntegration, error) {
+	row := q.db.QueryRowContext(ctx, getMCPIntegration, name)
+	var i McpIntegration
+	err := row.Scan(&i.Name, &i.DefinitionPath, &i.DefinitionSha256)
 	return i, err
 }
 
@@ -2452,6 +2521,25 @@ func (q *Queries) InsertJobReceipt(ctx context.Context, arg InsertJobReceiptPara
 		arg.JobID,
 	)
 	return err
+}
+
+const insertMCPIntegration = `-- name: InsertMCPIntegration :execrows
+INSERT INTO mcp_integrations (name, definition_path, definition_sha256) VALUES (?, ?, ?)
+ON CONFLICT(name) DO NOTHING
+`
+
+type InsertMCPIntegrationParams struct {
+	Name             string
+	DefinitionPath   string
+	DefinitionSha256 string
+}
+
+func (q *Queries) InsertMCPIntegration(ctx context.Context, arg InsertMCPIntegrationParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, insertMCPIntegration, arg.Name, arg.DefinitionPath, arg.DefinitionSha256)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const insertMemory = `-- name: InsertMemory :exec
@@ -3387,6 +3475,51 @@ func (q *Queries) ListJobs(ctx context.Context, arg ListJobsParams) ([]Job, erro
 			&i.StartedAt,
 			&i.StopRequestedAt,
 			&i.EndedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMCPIntegrations = `-- name: ListMCPIntegrations :many
+SELECT i.name, i.definition_path, i.definition_sha256, CAST(COALESCE(active.assistant_id, '') AS TEXT) AS assistant_id
+FROM mcp_integrations i
+LEFT JOIN (
+    SELECT ia.server_name, ia.assistant_id FROM mcp_integration_assignments ia
+    JOIN assistants a ON ia.assistant_id = a.id WHERE a.archived_at IS NULL
+) active ON active.server_name = i.name
+ORDER BY i.name, active.assistant_id
+`
+
+type ListMCPIntegrationsRow struct {
+	Name             string
+	DefinitionPath   string
+	DefinitionSha256 string
+	AssistantID      string
+}
+
+func (q *Queries) ListMCPIntegrations(ctx context.Context) ([]ListMCPIntegrationsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listMCPIntegrations)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMCPIntegrationsRow
+	for rows.Next() {
+		var i ListMCPIntegrationsRow
+		if err := rows.Scan(
+			&i.Name,
+			&i.DefinitionPath,
+			&i.DefinitionSha256,
+			&i.AssistantID,
 		); err != nil {
 			return nil, err
 		}
@@ -5074,6 +5207,20 @@ func (q *Queries) TreeCounts(ctx context.Context, root string) (TreeCountsRow, e
 		&i.OutputTokens,
 	)
 	return i, err
+}
+
+const unassignMCPIntegration = `-- name: UnassignMCPIntegration :exec
+DELETE FROM mcp_integration_assignments WHERE server_name = ? AND assistant_id = ?
+`
+
+type UnassignMCPIntegrationParams struct {
+	ServerName  string
+	AssistantID string
+}
+
+func (q *Queries) UnassignMCPIntegration(ctx context.Context, arg UnassignMCPIntegrationParams) error {
+	_, err := q.db.ExecContext(ctx, unassignMCPIntegration, arg.ServerName, arg.AssistantID)
+	return err
 }
 
 const undecidedAutomations = `-- name: UndecidedAutomations :many

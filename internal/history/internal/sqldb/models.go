@@ -191,6 +191,17 @@ type JobReceipt struct {
 	JobID       string
 }
 
+type McpIntegration struct {
+	Name             string
+	DefinitionPath   string
+	DefinitionSha256 string
+}
+
+type McpIntegrationAssignment struct {
+	ServerName  string
+	AssistantID string
+}
+
 type MemoryRoot struct {
 	Singleton int64
 	Path      string

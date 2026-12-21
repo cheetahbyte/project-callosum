@@ -317,6 +317,7 @@ type Request struct {
 	projectChatWorkID       string
 	projectSessionReplyTo   string
 	projectChatStartSession func(string) error
+	chatMCPAssistantID      string // set only by a user-started dedicated assistant chat
 }
 
 // ValidRequestID reports whether id can name a request.

@@ -19,16 +19,20 @@ struct SettingsSidebar: View {
     let model: AppModel
 
     private enum Destination: Hashable {
-        case general, assistant(String), newAssistant
+        case general, integrations, assistant(String), newAssistant
     }
 
     private var selection: Binding<Destination?> {
         Binding {
-            guard model.settingsPage == .assistants else { return .general }
-            return model.assistants.selected.map(Destination.assistant) ?? .newAssistant
+            switch model.settingsPage {
+            case .integrations: return .integrations
+            case .assistants: return model.assistants.selected.map(Destination.assistant) ?? .newAssistant
+            case .general, nil: return .general
+            }
         } set: { destination in
             switch destination {
             case .general: model.settingsPage = .general
+            case .integrations: model.settingsPage = .integrations
             case .assistant(let name): model.showAssistants(name)
             case .newAssistant:
                 model.assistants.select(nil)
@@ -41,6 +45,7 @@ struct SettingsSidebar: View {
     var body: some View {
         List(selection: selection) {
             Label("General", systemImage: "gearshape").tag(Destination.general)
+            Label("Integrations", systemImage: "point.3.connected.trianglepath.dotted").tag(Destination.integrations)
             Section("Assistants") {
                 ForEach(model.assistants.assistants.value ?? []) { assistant in
                     Label(assistant.name, systemImage: "person.crop.circle")
@@ -58,10 +63,14 @@ struct SettingsView: View {
 
     var body: some View {
         Group {
-            if model.settingsPage == .assistants {
+            switch model.settingsPage {
+            case .assistants:
                 AssistantsPanel(model: model)
                     .navigationTitle("Assistants")
-            } else {
+            case .integrations:
+                IntegrationsPanel(model: model)
+                    .navigationTitle("Integrations")
+            case .general, nil:
                 GeneralSettings(model: model)
                     .formStyle(.grouped)
                     .scrollContentBackground(.hidden)
