@@ -20,6 +20,9 @@ func TestAssistantInboxRendersMetadataOnly(t *testing.T) {
 	if code := assistantInbox(hostRuntime(), &out, &diag); code != 0 || out.String() != "No assistant work in this checkout.\n" || diag.Len() != 0 {
 		t.Fatalf("empty inbox: status %d, stdout %q, stderr %q", code, &out, &diag)
 	}
+	if got := assistantOK(t, "inbox"); got != out.String() {
+		t.Fatalf("inbox command = %q, want %q", got, out.String())
+	}
 	out.Reset()
 
 	assistant := field(t, assistantOK(t, "create", "ada helper"), "assistant=")

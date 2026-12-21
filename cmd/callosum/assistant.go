@@ -22,6 +22,7 @@ const assistantUsage = `Usage: callosum assistant create NAME
        callosum assistant end RESPONSIBILITY_ID
        callosum assistant trigger [--trigger-id ID] [--timeout 30m] [--model M] [--effort E] RESPONSIBILITY_ID
        callosum assistant schedule --trigger-id ID --at TIME --start-within DURATION --timeout DURATION [--model M] [--effort E] RESPONSIBILITY_ID
+       callosum assistant inbox
        callosum assistant status NAME
 
 An assistant is a named identity in CALLOSUM_HOME with memory you give it
@@ -53,6 +54,9 @@ func assistantCommand(args []string, out, errOut io.Writer) int {
 		return printText(out, assistantUsage)
 	}
 	sub := args[0]
+	if sub == "inbox" && len(args) == 1 {
+		return assistantInbox(hostRuntime(), out, errOut)
+	}
 	flags := flag.NewFlagSet("callosum assistant", flag.ContinueOnError)
 	flags.SetOutput(io.Discard) // Parse errors may echo a private argument.
 	responsibility := flags.String("responsibility", "", "")
