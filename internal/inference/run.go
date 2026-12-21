@@ -343,11 +343,12 @@ func validate(ctx context.Context, cfg Config, prompt string) error {
 	if _, ok := ctx.Deadline(); !ok {
 		return &InputError{Field: "deadline", Message: "the request needs a deadline"}
 	}
-	return validateTarget(cfg)
+	return ValidateTarget(cfg)
 }
 
-// validateTarget checks the Soma target and effort of cfg.
-func validateTarget(cfg Config) error {
+// ValidateTarget checks the Soma target and effort locally. It does not
+// contact Soma or check whether the model supports the requested effort.
+func ValidateTarget(cfg Config) error {
 	if cfg.Endpoint == "" {
 		return &InputError{Field: "endpoint", Message: "no Soma endpoint is configured"}
 	}
