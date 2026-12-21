@@ -265,14 +265,17 @@ func TestVersionTenStoreUpgradesToAssistantsWithHistoryIntact(t *testing.T) {
 	if rec := inspect(t, s, p.RunID); rec.Outcome != "completed" {
 		t.Fatalf("upgraded run = %+v", rec)
 	}
-	// The earlier run can be linked to a trigger of the new schema.
+	// The upgraded store can admit and link new assistant work.
 	a, err := s.CreateAssistant(ctx, "ada")
 	must(t, err)
 	r, err := s.Assign(ctx, a.ID, "/ws", "keep tests green")
 	must(t, err)
 	_, err = s.BeginAssistantWork(ctx, "/ws", r.ID, "t1", "req-t1")
 	must(t, err)
-	must(t, s.LinkAssistantWork(ctx, "t1", p.RunID, p.ID))
+	p, err = s.Begin(ctx, bind("/ws"), "", "keep tests green", Options{Tools: true, ClientRequest: "req-t1", AssistantTriggerID: "t1"})
+	must(t, err)
+	must(t, p.Finish(ctx, "done", "completed"))
+	closePending(t, p)
 	v, err := s.ViewAssistant(ctx, a.ID)
 	must(t, err)
 	if w := v.Responsibilities[0].Work; len(w) != 1 || w[0].RunID != p.RunID || w[0].Outcome != "completed" {

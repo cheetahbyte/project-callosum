@@ -16,7 +16,7 @@ import (
 // are still working, runDurable emits EventDraining and waits for them.
 // Every return after the tree started waits for the whole tree to settle,
 // so the shared workspace is closed once, after the last run of the tree.
-func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, emit func(Event)) (inference.Result, error) {
+func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, assistantTriggerID string, emit func(Event)) (inference.Result, error) {
 	prompt := req.Prompt
 	eff, err := rt.loadSettings(req.Model)
 	if err != nil {
@@ -36,7 +36,9 @@ func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, em
 		return inference.Result{}, err
 	}
 	binding := history.Binding{Workspace: workspace, Endpoint: cfg.Endpoint, Upstream: cfg.Upstream, Model: cfg.Model}
-	d, err := classify(ctx, store, binding, admission{Request: req, limited: limited, switchModel: kept.SwitchModel, switchedFrom: kept.SwitchedFrom})
+	d, err := classify(ctx, store, binding, admission{
+		Request: req, limited: limited, switchModel: kept.SwitchModel, switchedFrom: kept.SwitchedFrom, assistantTriggerID: assistantTriggerID,
+	})
 	if err != nil {
 		return inference.Result{}, err
 	}
@@ -131,11 +133,12 @@ type admission struct {
 	skills   []inference.Skill // the skills the run sends; set only for an agent run
 	// switchModel lets a handoff bind its new conversation to the model the
 	// request named; switchedFrom is the source's model when they differ.
-	switchModel  bool
-	switchedFrom string
-	sideOf       string // the live run a text-only side run is started during, or blank
-	sideKind     string // history.SideQuestion or history.SideFollowUp with sideOf
-	followUpOf   string // the conversation a follow-up was addressed to
+	switchModel        bool
+	switchedFrom       string
+	sideOf             string // the live run a text-only side run is started during, or blank
+	sideKind           string // history.SideQuestion or history.SideFollowUp with sideOf
+	assistantTriggerID string
+	followUpOf         string // the conversation a follow-up was addressed to
 }
 
 // agent reports whether the admission starts an agent run: anything but a
@@ -213,10 +216,11 @@ func (rt *Runtime) accept(ctx context.Context, store *history.Store, b history.B
 		Check: func(prior []history.Turn, snapshot string) error {
 			return inference.CheckRunContext(d.MaxContextBytes, priorTurns(prior), snapshot, d.guidance, d.skills, d.Prompt)
 		},
-		SideOf:     d.sideOf,
-		SideKind:   d.sideKind,
-		Delegation: policy,
-		HandoffOf:  d.HandoffOf,
+		AssistantTriggerID: d.assistantTriggerID,
+		SideOf:             d.sideOf,
+		SideKind:           d.sideKind,
+		Delegation:         policy,
+		HandoffOf:          d.HandoffOf,
 		// Only a model the request named moves a handoff to another model.
 		HandoffModel: d.switchModel,
 	})
@@ -298,6 +302,7 @@ func busyError(ctx context.Context, store *history.Store, b history.Binding, d a
 	}
 	dup := store.Duplicate(ctx, b, d.Conversation, d.Prompt, history.Options{
 		Tools: d.agent(), Retain: d.Retain, ClientRequest: d.RequestID, HandoffOf: d.HandoffOf, HandoffModel: d.switchModel,
+		AssistantTriggerID: d.assistantTriggerID,
 	})
 	if _, ok := errors.AsType[*history.DuplicateError](dup); ok {
 		return beginError(dup, d)

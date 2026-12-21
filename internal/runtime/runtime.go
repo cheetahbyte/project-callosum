@@ -386,6 +386,10 @@ func exclusive(values ...string) int {
 // Otherwise the result holds the run's single terminal outcome, and err
 // reports that its record could not be saved.
 func (rt *Runtime) Run(ctx context.Context, req Request, observe func(Event)) (inference.Result, error) {
+	return rt.run(ctx, req, "", observe)
+}
+
+func (rt *Runtime) run(ctx context.Context, req Request, assistantTriggerID string, observe func(Event)) (inference.Result, error) {
 	emit := serialized(observe)
 	limited, err := req.normalize()
 	if err != nil {
@@ -394,7 +398,7 @@ func (rt *Runtime) Run(ctx context.Context, req Request, observe func(Event)) (i
 	if req.Ephemeral {
 		return rt.runEphemeral(ctx, req, emit)
 	}
-	return rt.runDurable(ctx, req, limited, emit)
+	return rt.runDurable(ctx, req, limited, assistantTriggerID, emit)
 }
 
 // runEphemeral runs req as an agent run without saving anything.
