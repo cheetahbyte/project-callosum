@@ -300,6 +300,8 @@ type Request struct {
 	// MaxContextBytes caps the context a continuation rebuilds, from 1 to
 	// inference.MaxContextBytes (default: that maximum).
 	MaxContextBytes int
+
+	assistantRoute *history.AssistantRoute
 }
 
 // ValidRequestID reports whether id can name a request.

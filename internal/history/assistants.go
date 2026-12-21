@@ -270,19 +270,24 @@ func (s *Store) beginAssistantWork(ctx context.Context, workspace, id, triggerID
 		if b.Work, err = recordTrigger(ctx, q, r, triggerID, requestID, now, recurring); err != nil {
 			return err
 		}
-		memory, err := q.AssistantMemory(ctx, r.AssistantID)
-		if err != nil {
-			return err
-		}
-		for _, row := range memory {
-			m := memoryOf(row)
-			if !m.Forgotten() && (m.ResponsibilityID == "" || m.ResponsibilityID == r.ID) {
-				b.Memory = append(b.Memory, m)
-			}
-		}
-		return nil
+		b.Memory, err = scopedAssistantMemory(ctx, q, r)
+		return err
 	})
 	return b, err
+}
+
+func scopedAssistantMemory(ctx context.Context, q *sqldb.Queries, r Responsibility) ([]Memory, error) {
+	rows, err := q.AssistantMemory(ctx, r.AssistantID)
+	if err != nil {
+		return nil, err
+	}
+	var memory []Memory
+	for _, row := range rows {
+		if m := memoryOf(row); !m.Forgotten() && (m.ResponsibilityID == "" || m.ResponsibilityID == r.ID) {
+			memory = append(memory, m)
+		}
+	}
+	return memory, nil
 }
 
 // recordTrigger inserts the trigger or returns the one recorded before.
