@@ -4,6 +4,8 @@ import SwiftUI
 /// Projects own chats. A thread carries its checkout; Git never needs its own row.
 struct SidebarView: View {
     let model: AppModel
+    @AppStorage("sidebarProjectAgentsExpanded") private var agentsExpanded = true
+    @AppStorage("sidebarProjectsExpanded") private var projectsExpanded = true
 
     private var currentChat: String? {
         switch model.detail {
@@ -16,42 +18,45 @@ struct SidebarView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text("Projects")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-                Button { model.isAddingProject = true } label: {
-                    Image(systemName: "plus").frame(width: 24, height: 24).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
-                .accessibilityLabel("Add Project")
-                .help("Add Project (⌘O)")
-            }
-            .padding(.leading, 19).padding(.trailing, 13).padding(.vertical, 10)
-
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 6) {
-                        ForEach(model.projects, id: \.self) { path in
-                            let selected = path == model.selectedProject
-                            Button { model.selectProject(path) } label: {
-                                HStack(spacing: 9) {
-                                    Image(systemName: selected ? "folder.fill" : "folder")
-                                        .foregroundStyle(Color.accentColor).frame(width: 18)
-                                    Text((path as NSString).lastPathComponent)
-                                        .font(.system(size: 14, weight: .medium)).lineLimit(1)
-                                }
+                        sectionHeader("Project Agents", expanded: $agentsExpanded)
+                        if agentsExpanded {
+                            SidebarProjectAgents(directory: model.selectedProject, executable: model.callosum)
+                                .id(model.selectedProject)
+                        }
+                        HStack(spacing: 0) {
+                            sectionHeader("Projects", expanded: $projectsExpanded)
+                            Button { model.isAddingProject = true } label: {
+                                Image(systemName: "plus").frame(width: 24, height: 24).contentShape(Rectangle())
                             }
-                            .buttonStyle(NavigationRow(selected: false))
-                            .accessibilityAddTraits(selected ? .isSelected : [])
-                            .help(path)
-                            .contextMenu { Button("Remove Project") { model.removeProject(path) } }
-                            if selected { chats }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel("Add Project")
+                            .help("Add Project (⌘O)")
+                            .padding(.trailing, 3)
+                        }
+                        if projectsExpanded {
+                            ForEach(model.projects, id: \.self) { path in
+                                let selected = path == model.selectedProject
+                                Button { model.selectProject(path) } label: {
+                                    HStack(spacing: 9) {
+                                        Image(systemName: selected ? "folder.fill" : "folder")
+                                            .foregroundStyle(Color.accentColor).frame(width: 18)
+                                        Text((path as NSString).lastPathComponent)
+                                            .font(.system(size: 14, weight: .medium)).lineLimit(1)
+                                    }
+                                }
+                                .buttonStyle(NavigationRow(selected: false))
+                                .accessibilityAddTraits(selected ? .isSelected : [])
+                                .help(path)
+                                .contextMenu { Button("Remove Project") { model.removeProject(path) } }
+                                if selected { chats }
+                            }
                         }
                     }
+                    .padding(.top, 5)
                     .padding(.horizontal, 10)
                     .padding(.bottom, 12)
                 }
@@ -72,6 +77,26 @@ struct SidebarView: View {
                 .help("Settings (⌘,)")
                 .padding(.horizontal, 19).padding(.vertical, 16)
         }
+    }
+
+    private func sectionHeader(_ title: String, expanded: Binding<Bool>) -> some View {
+        Button { expanded.wrappedValue.toggle() } label: {
+            HStack(spacing: 6) {
+                Text(title).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Image(systemName: expanded.wrappedValue ? "chevron.down" : "chevron.right")
+                    .font(.system(size: 9, weight: .semibold))
+                    .frame(width: 16)
+                    .accessibilityHidden(true)
+            }
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 9)
+            .frame(minHeight: 30)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(expanded.wrappedValue ? "Expanded" : "Collapsed")
     }
 
     private var chats: some View {

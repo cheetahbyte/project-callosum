@@ -19,6 +19,8 @@
 
 ## M8 proposals
 
+- [Desktop Project Agents](0049-desktop-project-agents.md): discover the selected project’s current agents in a collapsible sidebar section.
+
 - [Projects and conversations](0046-conversation-first.md): open a chat across linked checkouts without navigating Git branches or delegated runs.
 
 - [Start a work day on macOS](0043-daily-desktop.md): package the app and its helpers, launch from Fish and check provider settings offline.

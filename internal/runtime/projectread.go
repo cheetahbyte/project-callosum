@@ -2,7 +2,11 @@ package runtime
 
 import (
 	"context"
+	"slices"
+	"strings"
 	"time"
+
+	"github.com/cheetahbyte/project-callosum/internal/history"
 )
 
 // Client read views of project agency (spec 0036), versioned with
@@ -86,6 +90,35 @@ type (
 		WorkID      string `json:"work_id"`
 	}
 )
+
+// ProjectAgentsView contains only current membership in the workspace's project.
+type ProjectAgentsView struct {
+	Version int                    `json:"version"`
+	Agents  []ProjectAgentIdentity `json:"agents"`
+}
+
+// ProjectAgentIdentity identifies a current project agent without work history.
+type ProjectAgentIdentity struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// ReadProjectAgents returns the current workspace's project agents by name.
+func (rt *Runtime) ReadProjectAgents(ctx context.Context) (ProjectAgentsView, error) {
+	v := ProjectAgentsView{Version: ReadVersion, Agents: []ProjectAgentIdentity{}}
+	err := rt.withHistory(ctx, func(s *history.Store, workspace string) error {
+		members, err := s.ActiveProjectAssistants(ctx, workspace)
+		if err != nil {
+			return err
+		}
+		for _, a := range members {
+			v.Agents = append(v.Agents, ProjectAgentIdentity{ID: a.ID, Name: a.Name})
+		}
+		return nil
+	})
+	slices.SortFunc(v.Agents, func(a, b ProjectAgentIdentity) int { return strings.Compare(a.Name, b.Name) })
+	return v, err
+}
 
 // OutcomeNotAccepted is the outcome of an agent run that was never
 // admitted, in the read views.

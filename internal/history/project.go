@@ -543,6 +543,30 @@ func (s *Store) AgentRun(ctx context.Context, requestID string) (AgentRun, error
 	return s.agentRunOutcome(ctx, rows[0])
 }
 
+// ActiveProjectAssistants lists current members of the workspace's project,
+// without reading their work history or memory. An unattached workspace
+// has no project assistants.
+func (s *Store) ActiveProjectAssistants(ctx context.Context, workspace string) ([]Assistant, error) {
+	p, err := s.WorkspaceProject(ctx, workspace)
+	if errors.Is(err, ErrNoProject) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.q.ProjectAgents(ctx, p.ID)
+	if err != nil {
+		return nil, storageError("read project agents", err)
+	}
+	out := make([]Assistant, 0, len(rows))
+	for _, row := range rows {
+		if !row.RemovedAt.Valid {
+			out = append(out, Assistant{ID: row.AssistantID, Name: row.Name})
+		}
+	}
+	return out, nil
+}
+
 // ViewProject returns everything recorded about project id: its
 // workspaces, each agent ever associated (by latest association) with its
 // work and that work's runs and outcomes as the history records them. It

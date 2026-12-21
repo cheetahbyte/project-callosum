@@ -624,3 +624,29 @@ func TestAgentTurnRefusesTakeoverBetweenPreparationAndAdmission(t *testing.T) {
 		t.Fatalf("new holder's turn = %+v, %v", run, err)
 	}
 }
+
+func TestReadProjectAgentsListsOnlyCurrentMembership(t *testing.T) {
+	rt, _, _ := host(t, runtime.Seams{})
+	ctx := t.Context()
+	empty, err := rt.ReadProjectAgents(ctx)
+	if err != nil || empty.Agents == nil || len(empty.Agents) != 0 {
+		t.Fatalf("unattached directory = %+v, %v", empty, err)
+	}
+	p := createProject(t, rt)
+	ada, bob := createAssistant(t, rt, "ada"), createAssistant(t, rt, "bob")
+	createAssistant(t, rt, "not-a-member")
+	addAgent(t, rt, p.ID, ada.ID)
+	addAgent(t, rt, p.ID, bob.ID)
+	if _, removeErr := rt.RemoveProjectAgent(ctx, p.ID, ada.ID); removeErr != nil {
+		t.Fatal(removeErr)
+	}
+	view, err := rt.ReadProjectAgents(ctx)
+	if err != nil || view.Version != runtime.ReadVersion || len(view.Agents) != 1 || view.Agents[0].ID != bob.ID || view.Agents[0].Name != "bob" {
+		t.Fatalf("members = %+v, %v", view, err)
+	}
+	addAgent(t, rt, p.ID, ada.ID)
+	view, err = rt.ReadProjectAgents(ctx)
+	if err != nil || len(view.Agents) != 2 || view.Agents[0].ID != ada.ID || view.Agents[1].ID != bob.ID {
+		t.Fatalf("members after rejoining = %+v, %v", view, err)
+	}
+}
