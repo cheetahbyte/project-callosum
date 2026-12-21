@@ -1,6 +1,6 @@
 # 0037 — Check in on a responsibility
 
-**Status:** Proposed · M7 · #11, #18, #19
+**Status:** Implemented for foreground owners · M7 · #11, #18, #19
 
 Give an existing assistant one future time to investigate its responsibility. Return to the ADE, find the result under the assistant and open the attributed conversation. This extends [explicit triggers](0021-assistants.md); unlike [scheduled commands](0015-automation.md), this **does** start an agent and can incur model usage.
 

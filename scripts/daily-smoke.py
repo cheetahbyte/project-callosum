@@ -3,6 +3,7 @@
 
 import argparse
 import json
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
 from pathlib import Path
@@ -559,7 +560,43 @@ def hosted_bridge(repo):
         shutil.rmtree(home, ignore_errors=True)
 
 
-CASES = (workspace_search, edit_test_retest, cross_process_resume, removed_grant_flags,
+def assistant_check_in(repo):
+    repo.cli('assistant', 'create', 'Scout')
+    assigned = repo.cli('assistant', 'assign', 'Scout', 'Investigate the fixture failure')
+    responsibility = identifier(assigned.stdout, 'responsibility')
+    repo.cli('assistant', 'remember', '--responsibility', responsibility, 'Scout', 'Inspect src/answer.txt')
+    answer = 'The check expects fixed, but the file says broken.'
+
+    def script():
+        first = yield
+        prompt = text(first['messages'][-1])
+        require('Investigate the fixture failure' in prompt and 'Inspect src/answer.txt' in prompt,
+                'check-in lost the objective or its memory')
+        req = yield [tool('read', path=ANSWER)]
+        require('broken' in text(req['messages'][-1]), 'assistant did not inspect the fixture')
+        yield answer
+
+    turn = script()
+    next(turn)
+    repo.server.reset(turn)
+    due = datetime.now(timezone.utc) + timedelta(seconds=3)
+    args = ['assistant', 'schedule', '--trigger-id', 'morning', '--at', due.isoformat(),
+            '--start-within', '8s', '--timeout', '6s', responsibility]
+    proc = repo.spawn([repo.binary, *args], repo.env | repo.soma)
+    if repo.server.issue:
+        raise repo.server.issue
+    require(proc.returncode == 0 and answer in proc.stdout,
+            f'check-in failed: {proc.stderr[:500]}')
+    require(repo.server.requests == 2, 'expected exactly one read and one answer')
+    detail = json.loads(repo.cli('read', 'assistant', 'Scout').stdout)
+    work, = detail['responsibilities'][0]['work']
+    require(work['id'] == 'morning' and work['outcome'] == 'completed' and work['run_id'],
+            'missing attributable result after restart')
+    saved = repo.cli('read', 'conversation', work['conversation_id']).stdout
+    require(answer in saved and work['run_id'] in saved, 'linked conversation lost the result')
+
+
+CASES = (assistant_check_in, workspace_search, edit_test_retest, cross_process_resume, removed_grant_flags,
          default_toolset, outside_path_rejected, ask_during_run, hosted_reconnect, hosted_bridge)
 
 

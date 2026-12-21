@@ -25,8 +25,8 @@ const assistantUsage = `Usage: callosum assistant create NAME
        callosum assistant status NAME
 
 An assistant is a named identity in CALLOSUM_HOME with memory you give it
-and responsibilities in a directory. Nothing runs on its own: only trigger
-starts work, as one saved agent run in the current directory with the
+and responsibilities in a directory. Trigger starts work now; schedule
+waits for one due time. Both start one saved agent run with the
 tools and history of any prompt and no others. Its prompt names the
 assistant and the objective and quotes the assistant's own memory and that
 responsibility's, never another responsibility's or forgotten text.
