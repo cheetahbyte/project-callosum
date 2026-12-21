@@ -44,8 +44,8 @@ struct HostedRunPanel: View {
                     }
                     TranscriptDetails(title: "Stop Error Details") { Text(error) }
                 }
-                if !run.tools.isEmpty || run.result?.failure != nil {
-                    TranscriptDetails(title: "Run Progress and Details") {
+                if run.result?.failure != nil || (run.isActive && !run.tools.isEmpty) {
+                    TranscriptDetails(title: "Details") {
                         VStack(alignment: .leading, spacing: 4) {
                             if let failure = run.result?.failure { Text(failure.message) }
                             ForEach(run.tools, id: \.operationID) { tool in
@@ -140,42 +140,6 @@ struct HostedRunPanel: View {
         case .accepted: "Steering · Sent"
         case .refused: "Steering · Not sent"
         case .uncertain: "Steering · Unconfirmed"
-        }
-    }
-}
-
-/// Where new work in the selected checkout runs. Clicking checks again.
-struct HostStatusLabel: View {
-    let model: AppModel
-
-    var body: some View {
-        Button { model.refreshHost() } label: {
-            switch model.hostAvailability {
-            case .checking:
-                Label("Checking host", systemImage: "antenna.radiowaves.left.and.right")
-            case .available where model.hostListFailure != nil:
-                Label("Host run list unavailable", systemImage: "exclamationmark.triangle")
-            case .available:
-                Label("Hosted", systemImage: "server.rack")
-            case .unavailable, .failed, .unknown:
-                Label("Local", systemImage: "laptopcomputer")
-            }
-        }
-        .labelStyle(.iconOnly)
-        .disabled(model.selectedCheckout == nil)
-        .help(help)
-    }
-
-    private var help: String {
-        switch model.hostAvailability {
-        case .available where model.hostListFailure != nil:
-            "New replies are hosted, but active replies could not be listed. Click to check again."
-        case .available:
-            "Hosted replies continue after you close the app. Click to check again."
-        case .checking:
-            "Checking for a host…"
-        case .unavailable, .failed, .unknown:
-            "Local replies stop when you quit the app. Click to check for a host."
         }
     }
 }

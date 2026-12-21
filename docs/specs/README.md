@@ -16,6 +16,8 @@
 
 ## M8 proposals
 
+- [Projects and conversations](0046-conversation-first.md): open a chat across linked checkouts without navigating Git branches or delegated runs.
+
 - [Start a work day on macOS](0043-daily-desktop.md): package the app and its helpers, launch from Fish and check provider settings offline.
 
 - [Native desktop ADE](0022-ade.md): pick a checkout, review it, trace changes to runs and continue or start conversations there.

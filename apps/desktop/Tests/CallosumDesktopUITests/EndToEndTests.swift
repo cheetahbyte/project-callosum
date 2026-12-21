@@ -55,7 +55,7 @@ struct EndToEndTests {
         #expect(model.resolved[.callosum]?.path == p.callosum)
         #expect(model.resolved[.review]?.path == p.review)
 
-        // The project lists both checkouts; neither is chosen for the user.
+        // Opening a project lands on its own checkout, even with linked worktrees.
         await model.addProject(URL(fileURLWithPath: p.project, isDirectory: true)).value
         let checkouts = try #require(model.checkouts.value)
         #expect(Set(checkouts.map(\.path)) == [p.project, p.checkout])
@@ -64,7 +64,8 @@ struct EndToEndTests {
         #expect(worktree.branch == p.branch)
 
         // The main checkout has no conversation and only its own change.
-        await model.selectCheckout(main).value
+        #expect(model.selectedCheckout?.path == main.path)
+        #expect(model.detail == .newConversation)
         #expect(model.conversations == .loaded([]))
         #expect(model.timeline.value?.runs.isEmpty == true, "the main checkout has no saved runs")
         guard case .loaded(.ready(let mainReview)) = model.review else {
@@ -74,8 +75,15 @@ struct EndToEndTests {
         #expect(mainReview.root == p.project)
         #expect(mainReview.files.map(\.path) == [p.mainOnlyPath])
 
-        // The worktree has the saved conversation and its staged and unstaged changes.
-        await model.selectCheckout(worktree).value
+        // A project chat opens its own checkout without a branch-selection step.
+        let threads = try #require(model.projectThreads.value)
+        #expect(threads.map(\.id) == [p.conversation])
+        let thread = try #require(threads.first)
+        #expect(thread.workspace == p.checkout)
+        #expect(thread.title == "Add the feature note.")
+        await model.openThread(thread).value
+        #expect(model.selectedCheckout == worktree)
+        #expect(model.detail == .conversation(p.conversation))
         let listed = try #require(model.conversations.value)
         #expect(listed.map(\.id) == [p.conversation])
         #expect(listed.first?.state == "completed")
@@ -98,7 +106,6 @@ struct EndToEndTests {
         #expect(review.files.allSatisfy { !$0.truncated })
 
         // The transcript is exact, including lines that look like labels.
-        await model.openConversation(p.conversation).value
         let turns = try #require(model.turns.value)
         #expect(turns.map(\.prompt) == [p.prompt])
         #expect(turns.map(\.answer) == [p.answer])

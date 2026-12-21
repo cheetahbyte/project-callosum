@@ -134,11 +134,13 @@ struct UserBubble: View {
             VStack(alignment: .trailing, spacing: 5) {
                 if let label { Text(label).font(.caption).foregroundStyle(.secondary) }
                 Text(text)
+                    .font(.system(size: 15))
+                    .lineSpacing(3)
                     .textSelection(.enabled)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
-                    .background(Color.accentColor.opacity(0.09), in: shape)
-                    .overlay { shape.strokeBorder(Color.accentColor.opacity(0.16)) }
+                    .background(Color.primary.opacity(0.065), in: shape)
+                    .overlay { shape.strokeBorder(Color.primary.opacity(0.07)) }
             }
         }
         .accessibilityElement(children: .combine)
@@ -320,6 +322,7 @@ private struct Composer: View {
             VStack(alignment: .leading, spacing: 8) {
                 TextField(placeholder, text: $model.draft, axis: .vertical)
                     .textFieldStyle(.plain)
+                    .font(.system(size: 15))
                     .lineLimit(1...10)
                     .focused($focused)
                     .onKeyPress(.return, phases: .down) { key in
@@ -367,7 +370,7 @@ private struct Composer: View {
 
     private var placeholder: String {
         if hosted?.canSteer == true { return "Steer this reply" }
-        return isNew ? "Message" : "Follow-up"
+        return "Message Callosum"
     }
 
     private var sendButton: some View {
@@ -435,8 +438,8 @@ private struct FollowUpPanel: View {
                 } else if let saved {
                     TranscriptOutcome(outcome: saved.outcome, hasAnswer: !answer.isEmpty)
                 }
-                if !session.lines.isEmpty || session.launchError != nil || (session.exitStatus ?? 0) != 0 {
-                    TranscriptDetails(title: "Run Progress and Details") {
+                if (session.isRunning && !session.lines.isEmpty) || session.launchError != nil || (session.exitStatus ?? 0) != 0 {
+                    TranscriptDetails(title: "Details") {
                         VStack(alignment: .leading, spacing: 4) {
                             if let error = session.launchError { Text(error) }
                             if let status = session.exitStatus, status != 0 { Text("Exit status: \(status)") }

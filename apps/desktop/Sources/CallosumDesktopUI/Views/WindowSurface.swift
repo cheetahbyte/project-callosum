@@ -1,9 +1,9 @@
 import AppKit
 import SwiftUI
 
-/// The sidebar samples what is behind the window; the conversation stays on
-/// the default window background for reading and composing.
-struct SidebarSurface: View {
+/// System material follows the desktop, appearance and accessibility settings.
+struct WindowSurface: View {
+    let material: NSVisualEffectView.Material
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -12,7 +12,7 @@ struct SidebarSurface: View {
             if reduceTransparency || contrast == .increased {
                 Color(nsColor: .windowBackgroundColor)
             } else {
-                BehindWindowSidebarMaterial()
+                BehindWindowMaterial(material: material)
             }
         }
         .accessibilityHidden(true)
@@ -20,14 +20,18 @@ struct SidebarSurface: View {
     }
 }
 
-private struct BehindWindowSidebarMaterial: NSViewRepresentable {
+private struct BehindWindowMaterial: NSViewRepresentable {
+    let material: NSVisualEffectView.Material
+
     func makeNSView(context: Context) -> NSVisualEffectView {
         let view = NSVisualEffectView()
-        view.material = .sidebar
+        view.material = material
         view.blendingMode = .behindWindow
         view.state = .followsWindowActiveState
         return view
     }
 
-    func updateNSView(_ view: NSVisualEffectView, context: Context) {}
+    func updateNSView(_ view: NSVisualEffectView, context: Context) {
+        view.material = material
+    }
 }

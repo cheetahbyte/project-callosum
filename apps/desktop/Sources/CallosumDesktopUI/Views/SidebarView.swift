@@ -1,155 +1,139 @@
 import CallosumKit
 import SwiftUI
 
-private enum SidebarItem: Hashable {
-    case project(String)
-    case thread(workspace: String, id: String)
-    case newChat
-
-    init(_ thread: ProjectThread) {
-        self = .thread(workspace: thread.workspace, id: thread.id)
-    }
-}
-
-/// The selected project's chats sit under its folder, independent of which
-/// checkout is currently in use. The sidebar List owns keyboard navigation.
+/// Projects own chats. A thread carries its checkout; Git never needs its own row.
 struct SidebarView: View {
     let model: AppModel
 
-    private var selectedItem: SidebarItem? {
+    private var currentChat: String? {
         switch model.detail {
-        case .conversation(let id):
-            if let checkout = model.selectedCheckout {
-                let workspace = checkout.url.resolvingSymlinksInPath().path
-                let item = SidebarItem.thread(workspace: workspace, id: id)
-                if model.projectThreads.value?.contains(where: { SidebarItem($0) == item }) == true {
-                    return item
-                }
-            }
-        case .newConversation: return .newChat
-        default: break
-        }
-        return model.selectedProject.map(SidebarItem.project)
-    }
-
-    private var selection: Binding<SidebarItem?> {
-        Binding { selectedItem } set: { item in
-            guard let item, item != selectedItem else { return }
-            switch item {
-            case .project(let path):
-                model.selectProject(path)
-            case .thread:
-                if let thread = model.projectThreads.value?.first(where: { SidebarItem($0) == item }) {
-                    _ = model.openThread(thread)
-                }
-            case .newChat:
-                model.newConversation()
-            }
+        case .conversation(let id): id
+        case .run, .file:
+            if case .conversation(let id) = model.returnDetail { id } else { nil }
+        default: nil
         }
     }
 
     var body: some View {
-        List(selection: selection) {
-            Section {
-                ForEach(model.projects, id: \.self) { path in
-                    Label {
-                        Text((path as NSString).lastPathComponent)
-                            .fontWeight(.medium)
-                            .lineLimit(1)
-                    } icon: {
-                        Image(systemName: "folder.fill")
-                            .foregroundStyle(.blue)
-                    }
-                    .padding(.vertical, 4)
-                    .help(path)
-                    .tag(SidebarItem.project(path))
-                    .contextMenu {
-                        Button("Remove Project") { model.removeProject(path) }
-                    }
-                    if path == model.selectedProject {
-                        chats
-                    }
-                }
-                if model.projects.isEmpty {
-                    listNote("Add a project to get started.")
-                }
-            } header: {
-                HStack {
-                    Text("Projects")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .accessibilityAddTraits(.isHeader)
-                    Spacer(minLength: 4)
-                    Button { model.isAddingProject = true } label: {
-                        Image(systemName: "plus")
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 24, height: 24)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.borderless)
-                    .accessibilityLabel("Add Project")
-                    .help("Add Project (⌘O)")
-                }
-                .textCase(nil)
-            }
-        }
-        .listStyle(.sidebar)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            SettingsLink {
-                Label("Settings", systemImage: "gearshape")
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("Projects")
+                    .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.secondary)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button { model.isAddingProject = true } label: {
+                    Image(systemName: "plus").frame(width: 24, height: 24).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("Add Project")
+                .help("Add Project (⌘O)")
             }
-            .buttonStyle(.borderless)
-            .help("Settings (⌘,)")
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 18)
-            .padding(.vertical, 12)
+            .padding(.leading, 19).padding(.trailing, 13).padding(.vertical, 10)
+
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 6) {
+                        ForEach(model.projects, id: \.self) { path in
+                            let selected = path == model.selectedProject
+                            Button { model.selectProject(path) } label: {
+                                HStack(spacing: 9) {
+                                    Image(systemName: selected ? "folder.fill" : "folder")
+                                        .foregroundStyle(.blue).frame(width: 18)
+                                    Text((path as NSString).lastPathComponent)
+                                        .font(.system(size: 14, weight: .medium)).lineLimit(1)
+                                }
+                            }
+                            .buttonStyle(NavigationRow(selected: false))
+                            .help(path)
+                            .contextMenu { Button("Remove Project") { model.removeProject(path) } }
+                            if selected { chats }
+                        }
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.bottom, 12)
+                }
+                .onChange(of: currentChat) { _, id in
+                    if let id { proxy.scrollTo(id) }
+                }
+                .onMoveCommand { direction in
+                    switch direction {
+                    case .up: model.openAdjacentConversation(-1)
+                    case .down: model.openAdjacentConversation(1)
+                    default: break
+                    }
+                }
+            }
+            SettingsLink { Label("Settings", systemImage: "gearshape") }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .help("Settings (⌘,)")
+                .padding(.horizontal, 19).padding(.vertical, 16)
         }
     }
 
-    @ViewBuilder private var chats: some View {
-        if model.selectedCheckout != nil {
-            chatRow("New Chat", icon: "square.and.pencil")
+    private var chats: some View {
+        LazyVStack(alignment: .leading, spacing: 3) {
+            if model.selectedCheckout != nil {
+                Button { model.newConversation() } label: {
+                    chatLabel("New Chat", icon: "square.and.pencil")
+                }
+                .buttonStyle(NavigationRow(selected: model.detail == .newConversation))
                 .help("New Chat (⌘N)")
-                .tag(SidebarItem.newChat)
-        }
-        if model.callosum == nil {
-            listNote("Chat history unavailable.")
-                .help("Set the callosum command in Settings to see saved chats.")
-        } else {
-            switch model.projectThreads {
-            case .idle: EmptyView()
-            case .loading: listNote("Loading chats…")
-            case .failed(let message):
-                listNote("Couldn’t load chats.").help(message)
-            case .loaded(let threads):
-                ForEach(threads, id: \.id) { thread in
-                    chatRow(thread.title, icon: "bubble.left")
+            }
+            if model.callosum == nil {
+                note("Chat history unavailable.").help("Choose Callosum in Settings.")
+            } else {
+                switch model.projectThreads {
+                case .idle: EmptyView()
+                case .loading: note("Loading chats…")
+                case .failed(let reason): note("Couldn’t load chats.").help(reason)
+                case .loaded(let threads):
+                    ForEach(threads) { thread in
+                        let selected = currentChat == thread.id
+                        Button { _ = model.openThread(thread) } label: {
+                            chatLabel(thread.title, icon: selected ? "bubble.left.fill" : "bubble.left")
+                        }
+                        .buttonStyle(NavigationRow(selected: selected))
+                        .accessibilityAddTraits(selected ? .isSelected : [])
                         .help(thread.title)
-                        .tag(SidebarItem(thread))
+                        .id(thread.id)
+                    }
                 }
             }
         }
-    }
-
-    private func chatRow(_ title: String, icon: String) -> some View {
-        Label {
-            Text(title).lineLimit(1)
-        } icon: {
-            Image(systemName: icon)
-                .imageScale(.small)
-                .foregroundStyle(.secondary)
+        .padding(.leading, 23)
+        .overlay(alignment: .leading) {
+            Capsule().fill(.primary.opacity(0.10)).frame(width: 1.5).padding(.vertical, 9).padding(.leading, 17)
         }
-        .padding(.leading, 17)
-        .padding(.vertical, 3)
+        .padding(.bottom, 5)
     }
 
-    private func listNote(_ text: String) -> some View {
-        Text(text)
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .padding(.vertical, 4)
-            .selectionDisabled()
+    private func chatLabel(_ title: String, icon: String) -> some View {
+        HStack(spacing: 9) {
+            Image(systemName: icon).foregroundStyle(.secondary).frame(width: 15)
+            Text(title).lineLimit(1).truncationMode(.tail)
+        }
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text).font(.caption).foregroundStyle(.secondary).padding(8)
+    }
+}
+
+private struct NavigationRow: ButtonStyle {
+    let selected: Bool
+    @State private var hovered = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 9)
+            .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
+            .background(.primary.opacity(selected ? 0.095 : hovered || configuration.isPressed ? 0.05 : 0),
+                        in: RoundedRectangle(cornerRadius: 9))
+            .contentShape(Rectangle())
+            .onHover { hovered = $0 }
     }
 }

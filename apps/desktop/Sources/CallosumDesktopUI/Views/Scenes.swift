@@ -78,10 +78,11 @@ struct RootView: View {
         NavigationSplitView {
             SidebarView(model: model)
                 .scrollContentBackground(.hidden)
-                .background { SidebarSurface().ignoresSafeArea(.container, edges: .vertical) }
+                .background { WindowSurface(material: .sidebar).ignoresSafeArea(.container, edges: .vertical) }
                 .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 320)
         } detail: {
             ContentColumn(model: model)
+                .background { WindowSurface(material: .underWindowBackground).ignoresSafeArea() }
                 .inspector(isPresented: $model.isInspectorShown) {
                     InspectorView(model: model)
                         .inspectorColumnWidth(min: 240, ideal: 300, max: 460)
