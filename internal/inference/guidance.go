@@ -59,7 +59,7 @@ type Tools struct {
 	Guidance string
 	// MCP is the optional attached server for this agent run only.
 	MCP MCPServer
-	// Remote adds computer_list and computer_read as Durable.Remote does.
+	// Remote adds the paired Computer tools as Durable.Remote does.
 	Remote RemoteComputer
 	// Skills are sent as Durable.Skills; they need Call.
 	Skills []Skill

@@ -22,7 +22,9 @@ type remoteComputer struct {
 	computer, workspace string
 }
 
-var remoteCapabilities = map[string]string{"computer_list": computer.CapList, "computer_read": computer.CapRead}
+var remoteCapabilities = map[string]string{
+	"computer_list": computer.CapList, "computer_read": computer.CapRead, "computer_edit": computer.CapEdit,
+}
 
 // Handle dispatches one operation under the run's operation ID and reports
 // the hub's outcome as JSON: status, operation_id, computer, workspace and

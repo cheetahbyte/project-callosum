@@ -2,11 +2,11 @@
 
 **Status:** Partially implemented · **Milestone:** M5.1 · Issue [#14](https://github.com/cheetahbyte/project-callosum/issues/14)
 
-A user explicitly pairs a remote Computer with a Runtime. The Computer dials out, advertises the read-only Capabilities it actually provides, and an agent run that selects it can list and read the Workspaces its operator exposes. See the [README](../../README.md#computers-and-capabilities), [trusted agents](../adr/0011-trusted-agents.md) and [execution ownership](../adr/0003-execution-ownership.md).
+A user explicitly pairs a remote Computer with a Runtime. The Computer dials out, advertises the Capabilities it actually provides. An agent run that selects it can list and read its exposed Workspaces and edit existing text files where the Computer advertises `fs.edit`. See the [README](../../README.md#computers-and-capabilities), [trusted agents](../adr/0011-trusted-agents.md) and [execution ownership](../adr/0003-execution-ownership.md).
 
 ## Authority
 
-The Runtime keeps no per-Computer, per-Workspace or per-Capability policy: no Grants, tiers or approvals (ADR 0011). Choosing to pair a Computer is the explicit connection. What it can do is what its operator exposes (`name=path`) and it advertises; the Computer enforces that itself, so a mistaken or compromised Runtime cannot reach past the exposed Workspaces. What the Runtime does enforce is authentication, argument validation, bounds, cancellation and honest outcomes.
+The Runtime keeps no per-Computer, per-Workspace or per-Capability policy: no Grants, tiers or approvals (ADR 0011). Choosing to pair a Computer is the explicit connection. What it can do is what its operator exposes and it advertises; the Computer enforces that itself, so a mistaken or compromised Runtime cannot reach past the exposed Workspaces. What the Runtime does enforce is authentication, argument validation, bounds, cancellation and honest outcomes.
 
 ## Pairing and identity
 
@@ -22,14 +22,14 @@ The Runtime keeps no per-Computer, per-Workspace or per-Capability policy: no Gr
 
 ## Capabilities
 
-`fs.list` and `fs.read` on each exposed Workspace, reusing the [local tools](0004-local-tools.md) read-only contract: paged results, containment enforced during access, no host paths in errors. There is no shell, write, process or network Capability. The Runtime dispatches an operation only to a connected Computer that currently advertises that Capability on that Workspace; anything else is `denied` and nothing is sent. The Computer independently refuses an unexposed Workspace, a path escape and any other Capability.
+`fs.list` and `fs.read` on each exposed Workspace, and `fs.edit` on each Workspace configured with `--edit-workspace` on macOS and Linux. These reuse [local tools](0004-local-tools.md): paged reads, containment during access and no host paths in operation errors. An edit replaces one unique occurrence in an existing UTF-8 text file, takes the ordinary Workspace writer slot for the edit, and refuses a busy Workspace or stale revision. Files and resulting content are limited to 1 MiB; the complete protocol frame, including escaped JSON arguments, must also fit in 1 MiB. There is no file creation, shell, process or network Capability. The Runtime dispatches an operation only to a connected Computer that currently advertises that Capability on that Workspace; anything else is `denied` and nothing is sent. The Computer independently refuses an unexposed Workspace, a path escape and any other Capability.
 
 ## Execution
 
 - **Selection.** `runtime.Request.Computer` and `ComputerWorkspace` name one paired Computer and one Workspace of it, together or not at all, for one ordinary agent run. `runtime.Options.Computers` supplies the hub; without it the request is refused before anything is recorded or sent. Side questions and follow-ups are refused. Nothing is persisted or restored, and delegated children do not receive it. The dedicated `callosum-computer` adapter selects the pair for a foreground run; `cmd/callosum` and the desktop do not select a Computer yet.
-- **Tools.** Only a run that selected a Computer is offered `computer_list(path, offset?)` and `computer_read(path, offset?)`, on exactly that pair. Paths are relative; one that leaves the workspace lexically is rejected before dispatch. The model cannot name another Computer or Workspace.
+- **Tools.** Only a run that selected a Computer is offered `computer_list(path, offset?)`, `computer_read(path, offset?)` and `computer_edit(path, old, new, revision)`, on exactly that pair. For an edit, pass the revision from the current `computer_read` or a confirmed `computer_edit` of that file. A Computer process restart invalidates its old revisions. Paths are relative; one that leaves the workspace lexically is rejected before dispatch. The model cannot name another Computer or Workspace.
 - **Trace.** Each call is an ordinary operation of the run in work history, recorded before dispatch with its outcome and effect. Its operation ID is the Computer operation ID: the hub's diagnostics, the Computer's operation frame and the report returned to the model all carry it. The report (`status`, `operation_id`, `computer`, `workspace`, result or error) is stored like any tool result, only where the run retains context.
-- **Statuses.** `ok` is outcome `ok`. `failed`, `denied` and `disconnected` are outcome `error` with effect `none`; nothing was sent for the latter two. `interrupted` (sent, connection lost) and `cancelled` are effect `unknown`: the operation is never replayed and an interrupted result is never masked from the context. A later reconnect does not resume or repeat it. If the model asks again that is a new operation of its own.
+- **Statuses.** `ok` is outcome `ok`. A validated edit confirmation returns the changed path and new revision and records effect `confirmed`, without adding a change to the local Workspace file history. `failed`, `denied` and `disconnected` are outcome `error` with effect `none`; nothing was sent for the latter two. `interrupted` (sent, connection lost), an invalid confirmation, and `cancelled` are effect `unknown`: the operation is never replayed and an interrupted result is never masked from the context. A later reconnect does not resume or repeat it. If the model asks again that is a new operation of its own.
 - **No fallback.** The Runtime never substitutes another Computer or the local workspace, and does not wait for a disconnected Computer.
 
 ## Operator workflow
@@ -46,6 +46,9 @@ callosum-computer runtime pair --state "$HOME/.callosum-hub" --name sample-box |
 
 # Computer side: advertise the named read-only Workspace and dial out.
 callosum-computer computer serve --state "$HOME/.callosum-box" --workspace "docs=$HOME/sample-docs"
+
+# To expose editing instead, use --edit-workspace "docs=$HOME/sample-docs"
+# in place of --workspace when starting the Computer.
 
 # Hub machine: find the paired ID and confirm that docs is advertised.
 callosum-computer runtime computers --state "$HOME/.callosum-hub"
@@ -67,11 +70,12 @@ Proof is `internal/computer` (hub and agent against hand-written peers on loopba
 
 - [x] A run lists and reads a paired Computer's Workspace and the operations trace to the run.
 - [x] `TestPairedComputerWorkflowAcrossProcesses` in `cmd/callosum-computer` pairs and advertises a real loopback Computer, uses a scripted model to list and read the selected Workspace from a separate run process, and matches the result IDs to the durable operations and the operator trace. The fixture uses no external account or model.
-- [x] A disconnect mid-operation is `interrupted` with unknown effect; the Computer sees one operation, even after it reconnects.
+- [x] A selected run reads a revision, edits an opted-in Workspace, and records the confirmed effect under the run operation. The receiving Computer refuses stale revisions, path escapes and a busy writer slot.
+- [x] A disconnect mid-operation is `interrupted` with unknown effect; the Computer sees one operation, even after it reconnects. A missing edit confirmation never counts as success.
 - [x] An unavailable Computer never falls back to another Computer or a local file.
 - [x] An unadvertised Workspace or Capability is `denied` without reaching the Computer; the Computer refuses escapes and unexposed Workspaces itself.
 - [x] Unpaired keys, plain TCP, wrong, reused or expired secrets and a wrong Runtime fingerprint are refused; a revoked Computer cannot reconnect.
 
 ## Not yet
 
-Pairing and selection from `cmd/callosum` or the desktop, remote writes, shell, PTYs, browser or GUI Capabilities, large file streaming, provisioning, key rotation, multi-user access and NAT relays. Reading a remote Workspace is not recorded as a file change.
+Pairing and selection from `cmd/callosum` or the desktop, file creation on paired Computers, remote shell, PTYs, browser or GUI Capabilities, large file streaming, provisioning, key rotation, multi-user access and NAT relays. Reading a remote Workspace is not recorded as a file change.

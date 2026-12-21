@@ -267,7 +267,7 @@ type Request struct {
 	MCPServerFile string
 	// Computer and ComputerWorkspace select one paired computer and one of
 	// its advertised workspaces for this agent run only: the run is offered
-	// computer_list and computer_read on exactly that pair, never another,
+	// Computer tools on exactly that pair, never another,
 	// and nothing is persisted. Both or neither are set.
 	Computer, ComputerWorkspace string
 	// Skills names the skills to activate for this agent run only, in

@@ -2,7 +2,7 @@
 //
 // A Computer is paired explicitly with a single-use token, then dials out to
 // the Runtime over mutually authenticated TLS 1.3, registers the Capabilities
-// it provides and performs the read-only operations on the Workspaces its operator exposes.
+// it provides and performs bounded operations on the Workspaces its operator exposes.
 // Peers are identified by the SHA-256 fingerprint of their public key. All
 // cryptography is the Go standard library.
 //
@@ -65,10 +65,11 @@ const (
 	TypeError    = "error"    // either direction: Error; the sender then closes
 )
 
-// Capability names offered in this slice. Both are read-only.
+// Capability names understood by the Computer protocol.
 const (
 	CapList = "fs.list"
 	CapRead = "fs.read"
+	CapEdit = "fs.edit"
 )
 
 // Outcome statuses. A Computer reports only ok, failed and cancelled; the

@@ -217,6 +217,7 @@ func (r *recorder) settle(e inference.OperationEnd) history.Settlement {
 		st.Outcome, st.Result = string(inference.ToolCancelled), nil
 	case e.Effect != "":
 		st.Effect = e.Effect
+		st.ConfirmedRemoteEdit = e.Name == "computer_edit" && e.Effect == inference.EffectConfirmed
 	case e.Outcome == inference.ToolCancelled:
 		// Cancelled while running: it may have done anything up to then.
 		st.Effect = "unknown"

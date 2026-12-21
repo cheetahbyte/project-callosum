@@ -66,6 +66,11 @@ type field struct {
 }
 
 var (
+	editFields = []field{pathField,
+		{name: "old", required: true, nonEmpty: true, desc: "Exact text to replace; it must occur exactly once in the file."},
+		{name: "new", required: true, desc: "Replacement text."},
+		{name: "revision", required: true, nonEmpty: true, desc: revisionField.desc}}
+
 	pathField     = field{name: "path", required: true, nonEmpty: true, desc: `Path relative to the workspace root; use "." for the root.`}
 	revisionField = field{name: "revision", nonEmpty: true, desc: "The file revision returned by the latest read or change of this file."}
 
@@ -88,10 +93,7 @@ var toolFields = map[string][]field{
 	"write": {pathField,
 		{name: "content", required: true, desc: "The complete new UTF-8 text of the file."},
 		withDesc(revisionField, "Omit to create a file that must not exist yet. To replace a file, pass the revision returned by the latest read or change of it.")},
-	"edit": {pathField,
-		{name: "old", required: true, nonEmpty: true, desc: "Exact text to replace; it must occur exactly once in the file."},
-		{name: "new", required: true, desc: "Replacement text."},
-		{name: "revision", required: true, nonEmpty: true, desc: revisionField.desc}},
+	"edit": editFields,
 	"shell": {
 		{name: "command", required: true, nonEmpty: true, desc: "The command line, run by /bin/sh -c."},
 		{name: "cwd", nonEmpty: true, desc: "Working directory relative to the workspace root; defaults to the root."},
@@ -105,6 +107,7 @@ var toolFields = map[string][]field{
 		{name: "child_run_id", required: true, nonEmpty: true, desc: "The child run ID that delegate returned."}},
 	"computer_list": {pathField, {name: "offset", number: true, desc: "Zero-based index of the first entry to return."}},
 	"computer_read": {pathField, {name: "offset", number: true, desc: "Zero-based byte offset to start reading from."}},
+	"computer_edit": editFields,
 	mcp.ToolList:    {},
 	mcp.ToolCall: {
 		{name: "tool", required: true, nonEmpty: true, desc: "The name of a tool of the server."},
@@ -811,7 +814,7 @@ func (r *run) perform(ctx context.Context, s runInput, reqID string, c toolCall,
 		stopProgress := r.reportRunning(info, begin)
 		res, err := s.remote.Handle(ctx, RemoteCall{OperationID: info.OperationID, Name: c.name, Args: c.args})
 		stopProgress()
-		text, isErr, outcome = remoteResult(ctx, res, err, &info)
+		text, isErr, outcome = remoteResult(ctx, c, res, err, &info)
 	case isMCP(c.name):
 		dispatched = true
 		stopProgress := r.reportRunning(info, begin)
@@ -848,7 +851,7 @@ func (r *run) perform(ctx context.Context, s runInput, reqID string, c toolCall,
 		case dispatched && isMCP(c.name):
 			end.Effect = mcpEffect(info.MCPStatus)
 		case dispatched && isRemote(c.name):
-			end.Effect = remoteEffect(info.RemoteStatus)
+			end.Effect = remoteEffect(c.name, info.RemoteStatus)
 		}
 		if c.parent != "" {
 			// The model is sent what the script prints, never this result.

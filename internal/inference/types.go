@@ -281,7 +281,8 @@ type ToolInfo struct {
 	Truncated bool          // ToolFinished only: the model saw a capped result, or a search a budget stopped early
 	Elapsed   time.Duration // ToolRunning and ToolFinished: time since the operation started
 	// ChangedPath is set only on a ToolFinished event with ToolOK for write
-	// or edit: the cleaned, slash-separated workspace-relative path changed.
+	// or edit, and for a confirmed computer_edit: the cleaned, slash-separated
+	// path relative to the workspace of that tool.
 	ChangedPath string
 	// ShellStatus is set only on a ToolFinished event for shell whose
 	// handler reported a valid result: "exited", "timeout", "cancelled" or

@@ -67,9 +67,10 @@ func mcpResult(ctx context.Context, res string, err error, info *ToolInfo) (stri
 	return res, true, ToolError
 }
 
-// Effects of an MCP operation (OperationEnd.Effect).
+// Effects reported by attached capabilities (OperationEnd.Effect).
 const (
-	EffectNone      = "none"      // nothing was started or sent
+	EffectNone      = "none"      // no change took effect
+	EffectConfirmed = "confirmed" // the receiving Computer confirmed the edit
 	EffectUntracked = "untracked" // the server ran or answered; what it changed is not tracked
 	EffectUnknown   = "unknown"   // a request got no answer; it may have taken effect
 )

@@ -22,7 +22,7 @@ const usage = `Usage:
   callosum-computer runtime computers --state DIR
   callosum-computer runtime revoke --state DIR --computer ID
   callosum-computer computer pair --state DIR              (token on stdin)
-  callosum-computer computer serve --state DIR --workspace NAME=PATH [--workspace NAME=PATH ...]
+  callosum-computer computer serve --state DIR {--workspace NAME=PATH | --edit-workspace NAME=PATH} ...
   callosum-computer runtime run --state DIR --computer ID --computer-workspace NAME
                                [--cwd DIR] [--data DIR] [--timeout 5m] [--retain] PROMPT
 

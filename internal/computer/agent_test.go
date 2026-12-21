@@ -14,6 +14,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/cheetahbyte/project-callosum/internal/localtools"
 )
 
 const agentTestWait = 5 * time.Second
@@ -528,12 +530,117 @@ func TestUnexposedWorkspaceFails(t *testing.T) {
 	}
 }
 
+func TestAgentEditChecksContainmentRevisionAndWriterSlot(t *testing.T) {
+	r := fakeRuntimeStart(t)
+	state := agentTestPair(t, r)
+	ws, outside := agentTestWorkspace(t), agentTestWorkspace(t)
+	if err := os.Symlink(outside, filepath.Join(ws, "outside")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("notes.txt", filepath.Join(ws, "alias.txt")); err != nil {
+		t.Fatal(err)
+	}
+	agentTestRun(t, AgentConfig{StateDir: state, EditWorkspaces: map[string]string{"proj": ws}})
+	c, hello := r.welcome(t)
+	if !slices.Contains(hello.Capabilities, Capability{Name: CapEdit, Workspace: "proj"}) {
+		t.Fatalf("edit capability not advertised: %+v", hello.Capabilities)
+	}
+	out := c.do(t, "read", CapRead, "proj", `{"path":"notes.txt"}`)
+	var read struct{ Revision string }
+	if out.Status != StatusOK || json.Unmarshal(out.Result, &read) != nil || read.Revision == "" {
+		t.Fatalf("read did not return a revision: %+v", out)
+	}
+	args := func(path, newText string) string {
+		b, _ := json.Marshal(map[string]string{"path": path, "old": "hello", "new": newText, "revision": read.Revision})
+		return string(b)
+	}
+	for _, tc := range []struct{ name, path, workspace, failure string }{
+		{"parent escape", "../notes.txt", "proj", "outside the workspace"},
+		{"absolute escape", filepath.Join(outside, "notes.txt"), "proj", "outside the workspace"},
+		{"symlink escape", "outside/notes.txt", "proj", "outside the workspace"},
+		{"symlink target", "alias.txt", "proj", "path is a symlink"},
+		{"missing target", "missing.txt", "proj", "path not found"},
+		{"other workspace", "notes.txt", "other", agentErrCapability},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			refusal := c.do(t, tc.name, CapEdit, tc.workspace, args(tc.path, "hello again"))
+			if refusal.Status != StatusFailed || !strings.Contains(refusal.Error, tc.failure) || strings.Contains(refusal.Error, outside) || refusal.Result != nil {
+				t.Errorf("unexpected rejection: %+v", refusal)
+			}
+		})
+	}
+	if got, err := agentTestReadFile(filepath.Join(outside, "notes.txt")); err != nil || string(got) != "hello from the computer\n" {
+		t.Errorf("outside file was changed: %q, %v", got, err)
+	}
+	if _, err := os.Stat(filepath.Join(ws, "missing.txt")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("edit created a missing file: %v", err)
+	}
+
+	writer, err := localtools.OpenWritable(ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out = c.do(t, "busy", CapEdit, "proj", args("notes.txt", "hello again"))
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if out.Status != StatusFailed || !strings.Contains(out.Error, localtools.ErrBusy.Error()) {
+		t.Fatalf("edit was not refused while another writer held the workspace: %+v", out)
+	}
+	if out = c.do(t, "edit", CapEdit, "proj", args("notes.txt", "hello again")); out.Status != StatusOK {
+		t.Fatalf("revision from read was not usable after the writer released the slot: %+v", out)
+	}
+	out = c.do(t, "stale", CapEdit, "proj", args("notes.txt", "hello twice"))
+	if out.Status != StatusFailed || !strings.Contains(out.Error, "revision does not match") {
+		t.Errorf("stale edit was not refused: %+v", out)
+	}
+	if got, err := agentTestReadFile(filepath.Join(ws, "notes.txt")); err != nil || string(got) != "hello again from the computer\n" {
+		t.Errorf("file = %q, %v", got, err)
+	}
+}
+
+func TestAgentEditRefusesNonTextAndOversizeChanges(t *testing.T) {
+	r := fakeRuntimeStart(t)
+	state, ws := agentTestPair(t, r), t.TempDir()
+	fixtures := []struct{ file, content, newText, errorText string }{
+		{"binary.txt", strings.Repeat("a", localtools.ReadPageBytes) + "\x00", "", "UTF-8 text"},
+		{"limit.txt", strings.Repeat("a", localtools.MaxFileBytes-1) + "b", "bc", "larger than"},
+	}
+	for _, tc := range fixtures {
+		if err := os.WriteFile(filepath.Join(ws, tc.file), []byte(tc.content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	agentTestRun(t, AgentConfig{StateDir: state, EditWorkspaces: map[string]string{"proj": ws}})
+	c, _ := r.welcome(t)
+	for _, tc := range fixtures {
+		t.Run(tc.file, func(t *testing.T) {
+			path := filepath.Join(ws, tc.file)
+			read := c.do(t, "read", CapRead, "proj", `{"path":"`+tc.file+`"}`)
+			var page struct{ Revision string }
+			if read.Status != StatusOK || json.Unmarshal(read.Result, &page) != nil || page.Revision == "" {
+				t.Fatalf("read did not return a revision: %s %s", read.Status, read.Error)
+			}
+			old := tc.content[len(tc.content)-1:]
+			args, _ := json.Marshal(map[string]string{"path": tc.file, "old": old, "new": tc.newText, "revision": page.Revision})
+			out := c.do(t, "edit", CapEdit, "proj", string(args))
+			if out.Status != StatusFailed || !strings.Contains(out.Error, tc.errorText) {
+				t.Errorf("unexpected edit outcome: %+v", out)
+			}
+			if got, err := agentTestReadFile(path); err != nil || string(got) != tc.content {
+				t.Errorf("file changed or could not be read: %v", err)
+			}
+		})
+	}
+}
+
 func TestNonReadCapabilitiesFailAndChangeNothing(t *testing.T) {
 	ws := agentTestWorkspace(t)
 	_, c := agentTestServe(t, ws, nil)
 	args := map[string]string{
 		"shell":    `{"command":"touch pwned.txt"}`,
 		"fs.write": `{"path":"pwned.txt","content":"x"}`,
+		CapEdit:    `{"path":"notes.txt","old":"hello","new":"changed","revision":"r"}`,
 		"write":    `{"path":"pwned.txt","content":"x"}`,
 		"edit":     `{"path":"notes.txt","old":"hello","new":"pwned","revision":"r"}`,
 		"list":     `{"path":"."}`,
