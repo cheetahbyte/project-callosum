@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"modernc.org/sqlite"
+
 	"github.com/cheetahbyte/project-callosum/internal/history/internal/sqldb"
 )
 
@@ -116,6 +118,22 @@ func (a Automation) validate() error {
 }
 
 func reused() error { return fmt.Errorf("history: %w: %w", ErrRequestReused, ErrInvalid) }
+
+// reusedTrigger is the message of the triggers of migration 0013 that
+// refuse a turn or steering reusing an automation run's request ID.
+const reusedTrigger = "callosum: request ID reused by an automation run"
+
+// reusedByAutomation reports whether err is the abort of one of those
+// triggers: a refusal, not a storage failure. The statement was rolled
+// back and writeTx rolls back the rest.
+func reusedByAutomation(err error) bool {
+	var se *sqlite.Error
+	return errors.As(err, &se) && se.Code() == sqliteConstraintTrigger && strings.Contains(se.Error(), reusedTrigger)
+}
+
+// sqliteConstraintTrigger is SQLITE_CONSTRAINT_TRIGGER, the extended code
+// of RAISE(ABORT, ...).
+const sqliteConstraintTrigger = 1811
 
 // AcceptAutomation commits a new automation run and returns its journal
 // holding the owner lock. For an exact resend (see Matches) it returns the

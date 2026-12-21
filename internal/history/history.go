@@ -452,6 +452,8 @@ func (s *Store) writeTx(ctx context.Context, op string, fn func(q *sqldb.Queries
 			return r.err
 		case errors.Is(err, ErrInvalid):
 			return err
+		case reusedByAutomation(err):
+			return reused()
 		}
 		return s.fail(op, err)
 	}
