@@ -16,9 +16,10 @@ import (
 // Persistent assistants (spec 0021). An assistant is a named identity
 // with memory the user gives it explicitly and responsibilities in a
 // workspace. Work on a responsibility starts only when a client calls
-// Trigger: nothing here runs on a timer or by itself. Each trigger starts
-// one ordinary agent run in the shared work history (ADR 0011): the
-// assistant gains no tool, grant or approval, and runs never write memory.
+// Trigger, directly or via an explicitly submitted foreground check-in.
+// Each trigger starts one ordinary agent run in the shared work history
+// (ADR 0011): the assistant gains no tool, grant or approval, and runs
+// never write memory.
 type (
 	// Assistant is a persistent identity with a unique name.
 	Assistant = history.Assistant
@@ -213,7 +214,7 @@ func (rt *Runtime) Trigger(ctx context.Context, responsibilityID string, opt Tri
 	if triggerID == "" {
 		triggerID = rand.Text()
 	}
-	if !ValidRequestID(triggerID) || len(triggerID) > MaxTriggerID {
+	if !validTriggerID(triggerID) {
 		return AssistantWork{}, inference.Result{}, &inference.InputError{Field: "trigger", Message: "the trigger ID is invalid"}
 	}
 	requestID := TriggerRequestPrefix + triggerID
@@ -298,6 +299,8 @@ func (rt *Runtime) withHistory(ctx context.Context, fn func(s *history.Store, wo
 	defer func() { _ = store.Close() }()
 	return fn(store, workspace)
 }
+
+func validTriggerID(id string) bool { return ValidRequestID(id) && len(id) <= MaxTriggerID }
 
 func validName(name string) bool {
 	return name != "" && len(name) <= MaxAssistantName && strings.TrimSpace(name) == name && utf8.ValidString(name) &&

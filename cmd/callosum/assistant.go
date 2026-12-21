@@ -21,6 +21,7 @@ const assistantUsage = `Usage: callosum assistant create NAME
        callosum assistant assign NAME "objective"
        callosum assistant end RESPONSIBILITY_ID
        callosum assistant trigger [--trigger-id ID] [--timeout 30m] [--model M] [--effort E] RESPONSIBILITY_ID
+       callosum assistant schedule --trigger-id ID --at TIME --start-within DURATION --timeout DURATION [--model M] [--effort E] RESPONSIBILITY_ID
        callosum assistant status NAME
 
 An assistant is a named identity in CALLOSUM_HOME with memory you give it
@@ -34,9 +35,11 @@ the directory it was assigned in. End admits no new work; its memory and
 earlier work stay. Forget removes the text of an entry from the history
 database and keeps a tombstone; a run that was already sent it keeps it in
 its own prompt. --trigger-id names the trigger: sending it again starts
-nothing new. status shows the assistant, its memory by scope, each
-responsibility and each trigger with its run and outcome; it contacts no
-model. Results go to stdout as key=value lines; a triggered run streams
+nothing new after its run was accepted. schedule waits in the foreground
+for one trigger at an RFC3339 time, within its start window, with no retry.
+The timeout bounds the run, not the wait. status shows the assistant,
+its scoped memory, responsibilities, triggers and outcomes without contacting
+a model. Results go to stdout as key=value lines; a triggered run streams
 like a prompt.`
 
 // assistantCommand runs `callosum assistant ...`. Each subcommand is one
@@ -54,24 +57,45 @@ func assistantCommand(args []string, out, errOut io.Writer) int {
 	flags.SetOutput(io.Discard) // Parse errors may echo a private argument.
 	responsibility := flags.String("responsibility", "", "")
 	triggerID := flags.String("trigger-id", "", "")
-	timeout := flags.Duration("timeout", defaultTimeout, "")
+	defaultRunTimeout := defaultTimeout
+	if sub == "schedule" {
+		defaultRunTimeout = 0
+	}
+	timeout := flags.Duration("timeout", defaultRunTimeout, "")
+	atText := flags.String("at", "", "")
+	startWithin := flags.Duration("start-within", 0, "")
 	model := flags.String("model", "", "")
 	effort := flags.String("effort", "", "")
 	err := flags.Parse(args[1:])
 	set := map[string]bool{}
 	flags.Visit(func(f *flag.Flag) { set[f.Name] = true })
 	pos := flags.Args()
-	allowed := map[string][]string{"remember": {"responsibility"}, "trigger": {"trigger-id", "timeout", "model", "effort"}}[sub]
-	arity := map[string]int{"create": 1, "remember": 2, "forget": 1, "assign": 2, "end": 1, "trigger": 1, "status": 1}[sub]
+	allowed := map[string][]string{
+		"remember": {"responsibility"},
+		"trigger":  {"trigger-id", "timeout", "model", "effort"},
+		"schedule": {"trigger-id", "at", "start-within", "timeout", "model", "effort"},
+	}[sub]
+	arity := map[string]int{"create": 1, "remember": 2, "forget": 1, "assign": 2, "end": 1, "trigger": 1, "schedule": 1, "status": 1}[sub]
 	if err != nil || arity == 0 || len(pos) != arity || !onlyFlags(set, allowed) || blank(pos) ||
-		set["responsibility"] && strings.TrimSpace(*responsibility) == "" || *timeout <= 0 ||
+		set["responsibility"] && strings.TrimSpace(*responsibility) == "" || sub == "trigger" && *timeout <= 0 ||
 		set["model"] && strings.TrimSpace(*model) == "" || set["effort"] && strings.TrimSpace(*effort) == "" {
 		_, _ = fmt.Fprintln(errOut, assistantUsage)
 		return 2
 	}
 	rt := hostRuntime()
-	if sub == "trigger" {
-		return triggerWork(rt, pos[0], runtime.TriggerOptions{TriggerID: *triggerID, Model: choice{model: *model, effort: *effort}.request(inference.Budget{})}, *timeout, out, errOut)
+	if sub == "trigger" || sub == "schedule" {
+		opt := runtime.TriggerOptions{TriggerID: *triggerID, Model: choice{model: *model, effort: *effort}.request(inference.Budget{})}
+		if sub == "trigger" {
+			return runAssistantWork(func(ctx context.Context, observe func(runtime.Event)) (runtime.AssistantWork, inference.Result, error) {
+				opt.Observe = observe
+				ctx, cancel := context.WithTimeout(ctx, *timeout)
+				defer cancel()
+				return rt.Trigger(ctx, pos[0], opt)
+			}, out, errOut)
+		}
+		return scheduleAssistantWork(rt, pos[0], *atText, runtime.CheckInOptions{
+			TriggerOptions: opt, StartWithin: *startWithin, Timeout: *timeout,
+		}, out, errOut)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), inspectTimeout)
 	defer cancel()
@@ -161,16 +185,30 @@ func ended(r runtime.Responsibility, err error) ([]string, error) {
 	return []string{fmt.Sprintf("responsibility=%s assistant=%s state=ended ended=%s", r.ID, r.AssistantID, stamp(r.EndedAt))}, err
 }
 
-// triggerWork triggers a responsibility and streams its run as a prompt's.
-func triggerWork(rt *runtime.Runtime, responsibility string, opt runtime.TriggerOptions, timeout time.Duration, out, errOut io.Writer) int {
+func scheduleAssistantWork(rt *runtime.Runtime, responsibilityID, atText string, opt runtime.CheckInOptions, out, errOut io.Writer) int {
+	at, err := time.Parse(time.RFC3339, atText)
+	if err != nil {
+		_, _ = fmt.Fprintln(errOut, "callosum: --at requires an RFC3339 time")
+		return 2
+	}
+	opt.At = at
+	opt.Waiting = func(w runtime.CheckInWindow) {
+		_, _ = fmt.Fprintf(errOut, "check-in state=waiting due=%s deadline=%s\n", w.At.Format(time.RFC3339Nano), w.Deadline.Format(time.RFC3339Nano))
+	}
+	return runAssistantWork(func(ctx context.Context, observe func(runtime.Event)) (runtime.AssistantWork, inference.Result, error) {
+		opt.Observe = observe
+		return rt.ScheduleCheckIn(ctx, responsibilityID, opt)
+	}, out, errOut)
+}
+
+// runAssistantWork owns the foreground call and renders the ordinary run
+// stream followed by its work link, if the trigger reached history.
+func runAssistantWork(start func(context.Context, func(runtime.Event)) (runtime.AssistantWork, inference.Result, error), out, errOut io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
 	var work runtime.AssistantWork
 	code := streamRun(ctx, func(ctx context.Context, observe func(runtime.Event)) (inference.Result, error) {
-		opt.Observe = observe
-		w, result, err := rt.Trigger(ctx, responsibility, opt)
+		w, result, err := start(ctx, observe)
 		work = w
 		return result, err
 	}, out, errOut)
