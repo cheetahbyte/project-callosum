@@ -15,7 +15,8 @@ func TestAssistantProfilesUpgradeExistingAssistantIdentities(t *testing.T) {
 	must(t, err)
 	b, err := old.CreateAssistant(ctx, "archived")
 	must(t, err)
-	_, err = old.RemoveAssistant(ctx, b.Name)
+	// The current archive check also queries standalone chats, absent in v23.
+	_, err = old.db.ExecContext(ctx, `UPDATE assistants SET archived_at = created_at WHERE id = ?`, b.ID)
 	must(t, err)
 	closeStore(t, old)
 
@@ -25,7 +26,7 @@ func TestAssistantProfilesUpgradeExistingAssistantIdentities(t *testing.T) {
 	if got.Instructions != "" || len(got.Skills) != 0 {
 		t.Fatalf("upgraded assistant profile: %+v", got)
 	}
-	if _, err := s.AssistantProfile(ctx, b.ID); !errors.Is(err, ErrAssistantArchived) {
+	if _, err = s.AssistantProfile(ctx, b.ID); !errors.Is(err, ErrAssistantArchived) {
 		t.Fatalf("upgraded archived assistant profile: %v", err)
 	}
 	want := AssistantProfile{Instructions: "Profile text", Skills: []string{"tidy", "review"}}

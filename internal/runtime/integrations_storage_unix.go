@@ -38,29 +38,39 @@ func integrationDataDir(path string, workspace os.FileInfo) (string, error) {
 		base = filepath.Dir(base)
 	}
 	resolved, err := filepath.EvalSymlinks(base)
-	if err != nil {
+	if err != nil || !trustedIntegrationAncestors(resolved, workspace) {
 		return "", errIntegrationStorage
-	}
-	for dir := resolved; ; dir = filepath.Dir(dir) {
-		info, err := os.Stat(dir)
-		if err != nil || !info.IsDir() || os.SameFile(info, workspace) || !ownedIntegrationDir(info) {
-			return "", errIntegrationStorage
-		}
-		// A sticky ancestor such as /tmp cannot move somebody else's
-		// existing child, which is independently checked. The base itself
-		// must not permit others to add files or preempt creation though.
-		if info.Mode().Perm()&0o022 != 0 && (dir == resolved || info.Mode()&os.ModeSticky == 0) {
-			return "", errIntegrationStorage
-		}
-		if dir == filepath.Dir(dir) {
-			break
-		}
 	}
 	tail, err := filepath.Rel(base, path)
 	if err != nil {
 		return "", errIntegrationStorage
 	}
 	data := filepath.Join(resolved, tail)
+	if !trustedIntegrationFiles(data) {
+		return "", errIntegrationStorage
+	}
+	return data, nil
+}
+
+func trustedIntegrationAncestors(base string, workspace os.FileInfo) bool {
+	for dir := base; ; dir = filepath.Dir(dir) {
+		info, err := os.Stat(dir)
+		if err != nil || !info.IsDir() || os.SameFile(info, workspace) || !ownedIntegrationDir(info) {
+			return false
+		}
+		// A sticky ancestor such as /tmp cannot move somebody else's
+		// existing child, which is independently checked. The base itself
+		// must not permit others to add files or preempt creation though.
+		if info.Mode().Perm()&0o022 != 0 && (dir == base || info.Mode()&os.ModeSticky == 0) {
+			return false
+		}
+		if dir == filepath.Dir(dir) {
+			return true
+		}
+	}
+}
+
+func trustedIntegrationFiles(data string) bool {
 	// These files precede or participate in SQLite opening its database.
 	// Refuse indirect, externally writable or non-regular storage.
 	for _, name := range []string{"open.lock", "history.db", "history.db-shm", "history.db-wal", "history.db-journal"} {
@@ -69,17 +79,17 @@ func integrationDataDir(path string, workspace os.FileInfo) (string, error) {
 			continue
 		}
 		if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o022 != 0 {
-			return "", errIntegrationStorage
+			return false
 		}
 		st, ok := info.Sys().(*syscall.Stat_t)
-		if !ok || st.Uid != uint32(os.Geteuid()) || st.Nlink != 1 {
-			return "", errIntegrationStorage
+		if !ok || int(st.Uid) != os.Geteuid() || st.Nlink != 1 {
+			return false
 		}
 	}
-	return data, nil
+	return true
 }
 
 func ownedIntegrationDir(info os.FileInfo) bool {
 	st, ok := info.Sys().(*syscall.Stat_t)
-	return ok && (st.Uid == 0 || st.Uid == uint32(os.Geteuid()))
+	return ok && (st.Uid == 0 || int(st.Uid) == os.Geteuid())
 }

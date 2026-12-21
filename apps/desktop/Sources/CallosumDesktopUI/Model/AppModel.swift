@@ -108,6 +108,61 @@ public final class AppModel {
         return chats
     }()
 
+    private(set) var standaloneChat: StandaloneAssistantChat?
+    @ObservationIgnored private var standaloneChats: [String: StandaloneAssistantChat] = [:]
+    @ObservationIgnored private var standaloneExecutable: URL?
+
+    var showingAssistantChat: Bool { standaloneChat != nil || agentChats.selected != nil }
+
+    @discardableResult
+    func reloadAssistantChats() -> Task<Void, Never> {
+        if standaloneExecutable != callosum {
+            stopStandaloneChats()
+            standaloneChats.removeAll()
+            standaloneChat = nil
+            standaloneExecutable = callosum
+        }
+        let listing = assistants.reload()
+        let chat = standaloneChat
+        return Task {
+            await listing.value
+            guard let chat, standaloneChat === chat, chat.isActive == true else { return }
+            await chat.reload().value
+        }
+    }
+
+    @discardableResult
+    func openStandaloneChat(_ id: String) -> Task<Void, Never> {
+        guard let executable = callosum, executable == standaloneExecutable,
+              let assistant = assistants.assistants.value?.first(where: { $0.id == id }) else { return Task {} }
+        let tool = Callosum(executable: executable, checkout: FileManager.default.homeDirectoryForCurrentUser)
+        let chat = standaloneChats[id] ?? StandaloneAssistantChat(assistant: assistant, tool: tool) { [weak self] in
+            guard let self, self.callosum == executable else { return nil }
+            return self.assistants.assistants.value
+        } defaultModel: { [weak self] in
+            self?.assistantModelChoice(id).model ?? ""
+        }
+        standaloneChats[id] = chat
+        chat.update(assistant)
+        settingsPage = nil
+        cancelResultOpen()
+        agentChats.close()
+        standaloneChat = chat
+        wantsComposerFocus = true
+        return chat.reload()
+    }
+
+    func closeStandaloneChat() { standaloneChat = nil }
+
+    func closeAssistantChat() {
+        closeStandaloneChat()
+        agentChats.close()
+    }
+
+    func stopStandaloneChats() {
+        for chat in standaloneChats.values { chat.stop() }
+    }
+
     func assistantModelChoice(_ id: String) -> TurnModelChoice {
         assistantModelChoices[id] ?? .init()
     }
@@ -200,9 +255,11 @@ public final class AppModel {
         resolveBinaries()
         guard resolved != before else { return Task {} }
         let agents = before[.callosum] != callosum ? agentChats.reload(executable: callosum) : nil
+        let assistantList = before[.callosum] != callosum ? reloadAssistantChats() : nil
         let checkout = selectedCheckout.map { selectCheckout($0, detail: detail, savedTurns: nil) } ?? reloadProjectThreads()
         return Task {
             await agents?.value
+            await assistantList?.value
             await checkout.value
         }
     }
@@ -278,6 +335,7 @@ public final class AppModel {
     /// immediately while fresh reads run in parallel.
     @discardableResult
     public func selectProject(_ path: String?) -> Task<Void, Never> {
+        closeStandaloneChat()
         checkoutsTask?.cancel()
         projectThreadsTask?.cancel()
         guard let path else {
@@ -333,7 +391,8 @@ public final class AppModel {
                     await selectNewComposer(in: fallback, reloadThreads: needsThreadReload).value
                     if !needsThreadReload { await threadsLoad.value }
                 } else {
-                    selectCheckout(nil)
+                    // A background checkout result must not close a chat opened in the meantime.
+                    _ = selectCheckout(nil, detail: nil, savedTurns: nil)
                     await threadsLoad.value
                 }
             } else {
@@ -358,7 +417,7 @@ public final class AppModel {
 
     private func selectNewComposer(in checkout: Checkout, reloadThreads: Bool = true) -> Task<Void, Never> {
         let load = selectCheckout(checkout, detail: .newConversation, savedTurns: nil, reloadThreads: reloadThreads)
-        if agentChats.selected == nil { wantsComposerFocus = true }
+        if !showingAssistantChat { wantsComposerFocus = true }
         return load
     }
 
@@ -367,7 +426,7 @@ public final class AppModel {
     @discardableResult
     public func selectCheckout(_ checkout: Checkout?, detail newDetail: Detail? = nil) -> Task<Void, Never> {
         settingsPage = nil
-        agentChats.close()
+        closeAssistantChat()
         return selectCheckout(checkout, detail: newDetail, savedTurns: nil, reloadThreads: true)
     }
 
@@ -412,7 +471,10 @@ public final class AppModel {
     public func refresh() -> Task<Void, Never> {
         resolveBinaries()
         let agents = agentChats.reload(executable: callosum)
-        guard let project = selectedProject else { return agents }
+        let assistantList = reloadAssistantChats()
+        guard let project = selectedProject else {
+            return Task { await agents.value; await assistantList.value }
+        }
         checkoutsTask?.cancel()
         let checkoutPath = selectedCheckout?.path
         let git = git
@@ -436,6 +498,7 @@ public final class AppModel {
         checkoutsTask = task
         return Task {
             await agents.value
+            await assistantList.value
             await task.value
         }
     }
@@ -766,7 +829,7 @@ public final class AppModel {
             case .success(let savedTurns):
                 if source == .assistants {
                     settingsPage = nil
-                    agentChats.close()
+                    closeAssistantChat()
                 }
                 let result = Detail.conversation(conversation)
                 if selectedCheckout?.path == checkout.path {
@@ -798,7 +861,7 @@ public final class AppModel {
     @discardableResult
     public func selectDetail(_ newDetail: Detail?) -> Task<Void, Never> {
         settingsPage = nil
-        agentChats.close()
+        closeAssistantChat()
         return selectDetail(newDetail, savedTurns: nil)
     }
 
@@ -853,7 +916,7 @@ public final class AppModel {
 
     /// Whether a file or run is shown that was opened from a conversation.
     public var canReturnToConversation: Bool {
-        guard agentChats.selected == nil else { return false }
+        guard !showingAssistantChat else { return false }
         return switch detail {
         case .file, .run: returnDetail != nil
         default: false
@@ -898,7 +961,7 @@ public final class AppModel {
             checkout(for: thread).map { (thread: thread, checkout: $0) }
         }
         guard let first = threads.first else { return Task {} }
-        guard agentChats.selected == nil, let current = threads.firstIndex(where: {
+        guard !showingAssistantChat, let current = threads.firstIndex(where: {
             detail == .conversation($0.thread.id) && selectedCheckout?.path == $0.checkout.path
         }) else { return openThread(first.thread) }
         let step = min(max(offset, -current), threads.count - 1 - current)
@@ -1057,7 +1120,7 @@ public final class AppModel {
     }
 
     var canFocusComposer: Bool {
-        !showingSettings && (agentChats.selected != nil || (selectedCheckout != nil && (composerTarget != nil || canReturnToConversation)))
+        !showingSettings && (showingAssistantChat || (selectedCheckout != nil && (composerTarget != nil || canReturnToConversation)))
     }
 
     /// Returns to the composer if needed and asks it to take keyboard focus.

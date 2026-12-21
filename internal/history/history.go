@@ -158,6 +158,8 @@ type Options struct {
 	ProjectSessionReplyTo string
 	// ProjectChatWorkID binds a first accepted chat turn to its permanent identity.
 	ProjectChatWorkID string
+	// AssistantChatID pins a standalone chat turn to an active assistant.
+	AssistantChatID string
 	// AssistantTriggerID authorizes admission for this recorded trigger.
 	AssistantTriggerID string
 	// AssistantRoute pins an attributed continuation, never a new or side run.
@@ -256,7 +258,7 @@ type Pending struct {
 	// Snapshot is a follow-up's snapshot or a handoff record, to send
 	// before the prompt.
 	Snapshot         string
-	assistantContext string // fresh responsibility context; never persisted
+	assistantContext string // fresh assistant context; never persisted
 	// Delegation position: Depth is 0 for a root or a run outside a tree;
 	// AllowsDelegation is true for a delegation root and for a child its
 	// parent enabled; ParentRunID is the delegating run of a child; Tools
@@ -807,6 +809,10 @@ func duplicate(ctx context.Context, q *sqldb.Queries, b Binding, id, prompt stri
 	r := rows[0]
 	kind, ref := requestTarget(id, o, sideConv)
 	storedKind, storedRef := storedTarget(r)
+	// A resend of the first standalone chat turn now sees the accepted chat.
+	if o.AssistantChatID != "" && kind == targetResume && storedKind == targetNew && id == r.ConversationID {
+		storedKind, storedRef = kind, ref
+	}
 	if r.Workspace != b.Workspace || kind != storedKind || ref != storedRef || r.Prompt != prompt ||
 		(o.ExpectedRunID != "" && r.FollowsRunID.String != o.ExpectedRunID && (o.ProjectTurnWorkID == "" || o.ModelChoice == nil)) {
 		return reused(), nil
@@ -903,22 +909,10 @@ func (s *Store) accept(ctx context.Context, p *Pending, b Binding, isNew bool, p
 		if err = checkProjectAdmission(ctx, q, target, o); err != nil {
 			return err
 		}
-		activity, err := q.NextActivity(ctx)
-		if err != nil {
+		if err = s.prepareTurnConversation(ctx, q, p, b, now, isNew, o); err != nil {
 			return err
 		}
-		if isNew {
-			err = q.InsertConversation(ctx, sqldb.InsertConversationParams{
-				ID: p.ID, Workspace: b.Workspace, Endpoint: b.Endpoint, Upstream: b.Upstream, Model: b.Model,
-				CreatedAt: now, UpdatedAt: now, Activity: activity, HandoffOf: nullString(p.HandoffOf),
-			})
-		} else {
-			err = s.prepareContinuation(ctx, q, p, b, now, activity, o)
-		}
-		if err == nil && p.HandoffOf != "" {
-			err = s.prepareHandoff(ctx, q, p, b, o.HandoffModel, now)
-		}
-		if err != nil {
+		if err = s.prepareAssistantChat(ctx, q, p, target, o.AssistantChatID); err != nil {
 			return err
 		}
 		workID, err := s.prepareAssistantWork(ctx, q, b.Workspace, p, o, now)
@@ -933,6 +927,25 @@ func (s *Store) accept(ctx context.Context, p *Pending, b Binding, isNew bool, p
 		}
 		return recordTurnMetadata(ctx, q, p, b, isNew, workID, o)
 	})
+}
+
+func (s *Store) prepareTurnConversation(ctx context.Context, q *sqldb.Queries, p *Pending, b Binding, now int64, isNew bool, o Options) error {
+	activity, err := q.NextActivity(ctx)
+	if err != nil {
+		return err
+	}
+	if isNew {
+		err = q.InsertConversation(ctx, sqldb.InsertConversationParams{
+			ID: p.ID, Workspace: b.Workspace, Endpoint: b.Endpoint, Upstream: b.Upstream, Model: b.Model,
+			CreatedAt: now, UpdatedAt: now, Activity: activity, HandoffOf: nullString(p.HandoffOf),
+		})
+	} else {
+		err = s.prepareContinuation(ctx, q, p, b, now, activity, o)
+	}
+	if err == nil && p.HandoffOf != "" {
+		err = s.prepareHandoff(ctx, q, p, b, o.HandoffModel, now)
+	}
+	return err
 }
 
 func recordTurnMetadata(ctx context.Context, q *sqldb.Queries, p *Pending, b Binding, isNew bool, workID string, o Options) error {
@@ -963,7 +976,7 @@ func recordTurnMetadata(ctx context.Context, q *sqldb.Queries, p *Pending, b Bin
 }
 
 // ContextPrefix is the context accompanying this run's prompt: a saved
-// snapshot or, for an assistant continuation, the unsaved current brief.
+// snapshot or, for a standalone chat or assistant continuation, the unsaved current brief.
 func (p *Pending) ContextPrefix() string {
 	if p.assistantContext != "" {
 		return p.assistantContext

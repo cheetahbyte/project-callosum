@@ -1,0 +1,253 @@
+import CallosumKit
+@testable import CallosumDesktopUI
+import Foundation
+import Testing
+
+@Suite @MainActor struct StandaloneAssistantChatTests {
+    @Test func refreshListsActiveAssistantsWithoutOpeningAProjectOrChat() async throws {
+        let h = try Harness()
+        defer { h.fixture.remove() }
+        await h.app.refresh().value
+        #expect(h.app.assistants.assistants.value?.map(\.id) == ["assistant-ada", "assistant-bob"])
+        #expect(h.app.selectedProject == nil)
+        #expect(h.app.selectedCheckout == nil)
+    }
+
+    @Test func sendsByStableIDAndReadsSavedChatFromAFreshApp() async throws {
+        let h = try Harness()
+        defer { h.fixture.remove() }
+        await h.app.refresh().value
+        await h.app.openStandaloneChat("assistant-ada").value
+        let chat = try #require(h.app.standaloneChat)
+        #expect(chat.turns.value == [])
+        #expect(try h.fixture.arguments(of: "callosum") == ["assistant", "chat-show", "assistant-ada"])
+        #expect(h.app.selectedCheckout == nil)
+
+        chat.draft = "-Ask Ada\nOne more line"
+        await chat.send().value
+        #expect(chat.reply?.conversationID == "conversation-ada")
+        #expect(chat.reply?.answer == "Answer")
+        #expect(chat.transcript.count == 1)
+        #expect(chat.turns.value?.map(\.runID) == ["run-chat"])
+        #expect(try h.recordedChatArguments() == ["assistant-ada", "-Ask Ada\nOne more line"])
+
+        chat.draft = "Unsent draft"
+        await h.app.openStandaloneChat("assistant-bob").value
+        #expect(h.app.standaloneChat?.turns.value == [])
+        await h.app.openStandaloneChat("assistant-ada").value
+        #expect(h.app.standaloneChat?.draft == "Unsent draft")
+
+        let reopened = AppModel(defaults: h.defaults, environment: h.environment)
+        await reopened.refresh().value
+        await reopened.openStandaloneChat("assistant-ada").value
+        let resumed = try #require(reopened.standaloneChat)
+        #expect(resumed.turns.value?.map(\.answer) == ["Answer"])
+        resumed.draft = "Continue"
+        await resumed.send().value
+        #expect(try h.recordedChatArguments() == ["assistant-ada", "Continue"])
+        #expect(resumed.transcript.count == 2)
+        #expect(reopened.selectedProject == nil)
+        #expect(reopened.selectedCheckout == nil)
+    }
+
+    @Test func savedModelOverrideComesBeforeTheAssistantID() async throws {
+        let h = try Harness()
+        defer { h.fixture.remove() }
+        await h.app.refresh().value
+        await h.app.openStandaloneChat("assistant-bob").value
+        let chat = try #require(h.app.standaloneChat)
+        chat.draft = "Ask Bob"
+        await chat.send().value
+        #expect(try h.recordedChatArguments() == ["--model", "fixture model", "assistant-bob", "Ask Bob"])
+    }
+
+    @Test func staleArchiveRefusalRestoresDraftAndRefreshDisablesSending() async throws {
+        let h = try Harness()
+        defer { h.fixture.remove() }
+        await h.app.refresh().value
+        await h.app.openStandaloneChat("assistant-ada").value
+        let chat = try #require(h.app.standaloneChat)
+        try Data().write(to: h.fixture.root.appendingPathComponent("archived"))
+        chat.draft = "Hello?"
+        await chat.send().value
+        #expect(chat.reply?.messages == ["callosum: assistant is archived"])
+        #expect(chat.reply?.runID == nil)
+        #expect(chat.reply?.exitStatus == 1)
+        #expect(chat.draft == "Hello?")
+
+        await h.app.reloadAssistantChats().value
+        #expect(h.app.assistants.assistants.value?.map(\.id) == ["assistant-bob"])
+        #expect(chat.isActive == false)
+        #expect(!chat.canSend)
+        await chat.send().value
+        #expect(try h.fixture.arguments(of: "callosum") == ["read", "assistants"])
+        h.app.closeStandaloneChat()
+        await h.app.openStandaloneChat("assistant-ada").value
+        #expect(h.app.standaloneChat == nil)
+    }
+
+    @Test func stopInterruptsTheAcceptedTurnAndReadsItsSavedCancellation() async throws {
+        let h = try Harness()
+        defer { h.fixture.remove() }
+        await h.app.refresh().value
+        await h.app.openStandaloneChat("assistant-ada").value
+        let chat = try #require(h.app.standaloneChat)
+        chat.draft = "Wait"
+        let sending = chat.send()
+        let deadline = ContinuousClock.now + .seconds(3)
+        while chat.reply?.answer != "Partial" || chat.reply?.state != "streaming" {
+            if ContinuousClock.now >= deadline { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(chat.reply?.isRunning == true)
+        #expect(chat.reply?.runID == "run-chat")
+        #expect(chat.reply?.answer == "Partial")
+        #expect(chat.progressTitle == "Typing…")
+        chat.draft = "Next message"
+        #expect(!chat.canSend)
+        chat.stop()
+        #expect(chat.reply?.stopRequested == true)
+        #expect(chat.progressTitle == "Stopping…")
+        await sending.value
+        #expect(chat.reply?.exitStatus == 130)
+        #expect(chat.progressTitle == nil)
+        #expect(chat.failureDetail == nil)
+        #expect(chat.turns.value?.map(\.outcome) == ["cancelled"])
+        #expect(chat.transcript.count == 1)
+        #expect(chat.draft == "Next message")
+        #expect(chat.canSend)
+    }
+
+    @Test func acceptedFailureKeepsTheSavedTurnAndAllowsAFollowUp() async throws {
+        let h = try Harness()
+        defer { h.fixture.remove() }
+        await h.app.refresh().value
+        await h.app.openStandaloneChat("assistant-ada").value
+        let chat = try #require(h.app.standaloneChat)
+        chat.draft = "Fail"
+        await chat.send().value
+        #expect(chat.reply?.runID == "run-chat")
+        #expect(chat.reply?.exitStatus == 1)
+        #expect(chat.failureDetail == "callosum: fixture failed")
+        #expect(chat.transcript.count == 1)
+        #expect(chat.turns.value?.map(\.outcome) == ["failed"])
+        #expect(chat.draft.isEmpty)
+
+        chat.draft = "Continue"
+        await chat.send().value
+        #expect(chat.turns.value?.map(\.outcome) == ["failed", "completed"])
+    }
+
+    @Test func failedTranscriptLoadIsNotTreatedAsANewChat() async throws {
+        let h = try Harness()
+        defer { h.fixture.remove() }
+        await h.app.refresh().value
+        try Data().write(to: h.fixture.root.appendingPathComponent("unreadable"))
+        await h.app.openStandaloneChat("assistant-ada").value
+        let chat = try #require(h.app.standaloneChat)
+        guard case .failed(let reason) = chat.turns else {
+            Issue.record("Expected the chat read to fail")
+            return
+        }
+        #expect(reason.contains("unavailable"))
+        chat.draft = "Unsent message"
+        #expect(!chat.canSend)
+        try FileManager.default.removeItem(at: h.fixture.root.appendingPathComponent("unreadable"))
+        await chat.reload().value
+        #expect(chat.turns.value == [])
+        #expect(chat.canSend)
+    }
+
+    private struct Harness {
+        let fixture: Fixture
+        let app: AppModel
+        let defaults: UserDefaults
+        let environment: [String: String]
+
+        @MainActor init() throws {
+            let f = try Fixture()
+            fixture = f
+            let bin = try f.script("callosum", #"""
+                case "$1 $2" in
+                'read assistants')
+                    ada='{"id":"assistant-ada","name":"Ada","created":"2026-07-12T10:00:00Z"},'
+                    [ ! -f '\#(f.root.path)/archived' ] || ada=''
+                    printf '%s\n' '{"version":1,"assistants":['"$ada"'{"id":"assistant-bob","name":"Bob","created":"2026-07-12T10:00:00Z"}]}'
+                    ;;
+                'read project-agent-chats') printf '%s\n' '{"version":1,"agents":[]}' ;;
+                'assistant chat-show')
+                    [ $# -eq 3 ] || exit 8
+                    case "$3" in assistant-ada|assistant-bob) ;; *) exit 8;; esac
+                    root='\#(f.root.path)'
+                    if [ "$3" = assistant-ada ] && [ -f "$root/archived" ]; then
+                        echo 'callosum: assistant is archived' >&2
+                        exit 1
+                    fi
+                    if [ -f "$root/unreadable" ]; then
+                        echo 'callosum: transcript unavailable' >&2
+                        exit 1
+                    fi
+                    if [ "$3" = assistant-ada ] && [ -f "$root/turn.json" ]; then
+                        printf '%s' '{"version":1,"id":"conversation-ada","turns":['
+                        /bin/cat "$root/turn.json"
+                        printf ']}'
+                    else
+                        printf '%s\n' '{"version":1,"id":"","turns":[]}'
+                    fi
+                    ;;
+                'assistant chat')
+                    root='\#(f.root.path)'
+                    shift 2
+                    : > "$root/chat.argv"
+                    for arg in "$@"; do printf '%s\000' "$arg" >> "$root/chat.argv"; done
+                    if [ "$1" = --model ]; then
+                        [ "$2" = 'fixture model' ] && [ "$3" = assistant-bob ] || exit 8
+                        shift 2
+                    fi
+                    [ $# -eq 2 ] || exit 8
+                    if [ "$1" = assistant-bob ]; then
+                        printf 'conversation=conversation-bob run=run-bob\n' >&2
+                        printf 'Answer'
+                        exit 0
+                    fi
+                    [ "$1" = assistant-ada ] || exit 8
+                    if [ -f "$root/archived" ]; then
+                        echo 'callosum: assistant is archived' >&2
+                        exit 1
+                    fi
+                    if [ "$2" = Wait ]; then
+                        trap 'printf "%s" '\''{"run_id":"run-chat","prompt":"Wait","steering":[],"outcome":"cancelled","answer":"Partial"}'\'' > "$root/turn.json"; exit 130' INT
+                        printf 'conversation=conversation-ada run=run-chat\nstate=streaming\n' >&2
+                        printf 'Partial'
+                        for i in 1 2 3 4 5; do /bin/sleep 1; done
+                        exit 9
+                    elif [ "$2" = Fail ]; then
+                        printf '%s' '{"run_id":"run-chat","prompt":"Fail","steering":[],"outcome":"failed","answer":""}' > "$root/turn.json"
+                        printf 'conversation=conversation-ada run=run-chat\nrun=run-chat outcome=failed partial=false upstream_outcome=failed elapsed=1ms ttft=unknown tokens=unknown\ncallosum: fixture failed\n' >&2
+                        exit 1
+                    elif [ "$2" = Continue ]; then
+                        [ -f "$root/turn.json" ] || exit 8
+                        printf '%s' ',{"run_id":"run-next","prompt":"Continue","steering":[],"outcome":"completed","answer":"Answer"}' >> "$root/turn.json"
+                        printf 'conversation=conversation-ada run=run-next\n' >&2
+                    else
+                        printf '%s' '{"run_id":"run-chat","prompt":"-Ask Ada\nOne more line","steering":[],"outcome":"completed","answer":"Answer"}' > "$root/turn.json"
+                        printf 'conversation=conversation-ada run=run-chat\n' >&2
+                    fi
+                    printf 'Answer'
+                    ;;
+                *) exit 2 ;;
+                esac
+                """#)
+            environment = ["PATH": "", "CALLOSUM_BIN": bin.path]
+            defaults = UserDefaults(suiteName: "standalone-chat-\(UUID())")!
+            let models = ["assistant-bob": TurnModelChoice(upstream: "not a CLI flag", model: "fixture model", effort: .high)]
+            defaults.register(defaults: ["assistantModelChoices": try JSONEncoder().encode(models)])
+            app = AppModel(defaults: defaults, environment: environment)
+        }
+
+        func recordedChatArguments() throws -> [String] {
+            let data = try Data(contentsOf: fixture.root.appendingPathComponent("chat.argv"))
+            return data.split(separator: 0).map { String(decoding: $0, as: UTF8.self) }
+        }
+    }
+}

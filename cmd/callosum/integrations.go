@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"syscall"
 	"time"
 )
@@ -22,7 +23,7 @@ Manage the MCP server registry in CALLOSUM_HOME without a checkout.
 Prints one versioned JSON object. Only test starts a server, to list its tools.`
 
 func integrationCommand(args []string, out, errOut io.Writer) int {
-	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
+	if slices.Equal(args, []string{"--help"}) || slices.Equal(args, []string{"-h"}) {
 		return printText(out, integrationUsage)
 	}
 	arity := map[string]int{"list": 1, "add": 2, "test": 2, "remove": 2, "assign": 3, "unassign": 3}

@@ -6,6 +6,8 @@ struct ContentColumn: View {
     var body: some View {
         if model.showingSettings {
             SettingsView(model: model)
+        } else if let chat = model.standaloneChat {
+            StandaloneAssistantChatView(chat: chat, app: model).id(ObjectIdentifier(chat))
         } else if let chat = model.agentChats.selected {
             ProjectAgentChatView(chat: chat, app: model).id(ObjectIdentifier(chat))
         } else {

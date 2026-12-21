@@ -32,7 +32,8 @@ const (
 // Version 23 adds assistant archival (spec 0055).
 // Version 24 adds the MCP integration registry (spec 0056).
 // Version 25 adds assistant profiles (spec 0057).
-const latestVersion = 25
+// Version 26 adds standalone assistant chats (spec 0058).
+const latestVersion = 26
 
 // savedHistory is a version 7 store's agent run: one request and two
 // settled operations, the rows that branch schemas refer to.
@@ -375,5 +376,40 @@ func TestOlderBuildRefusesProjectStoreUnchanged(t *testing.T) {
 	must(t, err)
 	if !bytes.Equal(before, after) {
 		t.Fatal("refused store was modified")
+	}
+}
+
+func TestVersionTwentyThreeStoreAddsStandaloneAssistantChat(t *testing.T) {
+	dir := t.TempDir()
+	ctx := t.Context()
+	s, err := openWith(ctx, dir, migrations[:23])
+	must(t, err)
+	a, err := s.CreateAssistant(ctx, "ada")
+	must(t, err)
+	closeStore(t, s)
+
+	s = open(t, dir)
+	id, _, err := s.AssistantChatTarget(ctx, a.ID)
+	must(t, err)
+	if id != "" {
+		t.Fatalf("upgrade created a chat: %s", id)
+	}
+	b := bind("/private")
+	p, err := s.Begin(ctx, b, "", "first turn", Options{AssistantChatID: a.ID, ClientRequest: "chat-1"})
+	must(t, err)
+	must(t, p.Finish(ctx, "done", "completed"))
+	closePending(t, p)
+
+	// A second caller that prepared while the chat was still empty cannot
+	// commit a second conversation. The generic continuation path cannot
+	// bypass standalone identity and memory handling either.
+	if extra, err := s.Begin(ctx, b, "", "stale first turn", Options{AssistantChatID: a.ID, ClientRequest: "chat-2"}); !errors.Is(err, ErrAssistantChatTarget) {
+		t.Fatalf("second first turn: %v, %v", extra, err)
+	}
+	if extra, err := s.Begin(ctx, b, p.ID, "generic turn", Options{ClientRequest: "generic"}); !errors.Is(err, ErrAssistantChatTarget) {
+		t.Fatalf("generic continuation: %v, %v", extra, err)
+	}
+	if chats, err := s.List(ctx, b.Workspace); err != nil || len(chats) != 1 || chats[0].ID != p.ID {
+		t.Fatalf("saved chat: %+v, %v", chats, err)
 	}
 }

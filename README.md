@@ -202,7 +202,7 @@ On macOS and Linux, `shell` runs commands as your OS user, with a clean environm
 
 ### Persistent assistant integrations
 
-In macOS **Settings → Integrations**, add a trusted JSON file in the format below. **Test** starts the program and lists its tools. In **Assistants**, select an assistant and enable one or more servers. Assignments follow that assistant across projects. Each tool-capable project chat message uses the current assignments, including after relaunch. Automatic replies and delegated work do not inherit them.
+In macOS **Settings → Integrations**, add a trusted JSON file in the format below. **Test** starts the program and lists its tools. In **Assistants**, select an assistant and enable one or more servers. Assignments follow that assistant across projects. Each tool-capable project or standalone chat message uses the current assignments, including after relaunch. Automatic replies and delegated work do not inherit them.
 
 Keep the file in place. Callosum stores its path, name and SHA-256, not its contents. A missing or changed definition can block chat; unassign it or review, remove, re-add and reassign it. The hash does not pin the executable. Trust the program and its arguments, use `pass_env` instead of embedding credentials, and remember that tool results can reach the model and history.
 

@@ -1,0 +1,82 @@
+package history
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/cheetahbyte/project-callosum/internal/history/internal/sqldb"
+)
+
+// ErrAssistantChatTarget rejects stale or generic standalone chat continuations.
+var ErrAssistantChatTarget = errors.New("open or refresh the assistant chat before continuing it")
+
+// AssistantChatTarget looks up an active assistant's chat without starting one.
+func (s *Store) AssistantChatTarget(ctx context.Context, assistantID string) (id, workspace string, err error) {
+	if _, err = getActiveAssistant(ctx, s.q, assistantID); err != nil {
+		if r, ok := errors.AsType[*refusal](err); ok {
+			return "", "", r.err
+		}
+		return "", "", storageError("read assistant", err)
+	}
+	chat, err := s.q.GetAssistantChat(ctx, assistantID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", "", nil
+	}
+	if err != nil {
+		return "", "", storageError("read assistant chat", err)
+	}
+	return chat.ID, chat.Workspace, nil
+}
+
+// prepareAssistantChat validates and binds the chat in the same transaction
+// that accepts the turn. Use current memory as context, not transcript text.
+func (s *Store) prepareAssistantChat(ctx context.Context, q *sqldb.Queries, p *Pending, target, assistantID string) error {
+	if assistantID == "" {
+		if target == "" {
+			return nil
+		}
+		_, err := q.AssistantChatOwner(ctx, target)
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			return nil
+		case err != nil:
+			return err
+		default:
+			return refuse(ErrAssistantChatTarget)
+		}
+	}
+	a, err := getActiveAssistant(ctx, q, assistantID)
+	if err != nil {
+		return err
+	}
+	chat, err := q.GetAssistantChat(ctx, assistantID)
+	switch {
+	case errors.Is(err, sql.ErrNoRows) && target == "":
+		if err = q.InsertAssistantChat(ctx, sqldb.InsertAssistantChatParams{AssistantID: assistantID, ConversationID: p.ID}); err != nil {
+			return err
+		}
+	case err != nil && !errors.Is(err, sql.ErrNoRows):
+		return err
+	case target == "" || chat.ID != target:
+		return refuse(ErrAssistantChatTarget)
+	}
+	memory, err := s.activeMemory(ctx, q, assistantID, "")
+	if err != nil {
+		return err
+	}
+	var brief strings.Builder
+	fmt.Fprintf(&brief, "You are %q (assistant ID %s), in your standalone chat with the user, independent of any project.\n\n", a.Name, a.ID)
+	if len(memory) > 0 {
+		brief.WriteString("The user asked you to remember:\n")
+		for _, m := range memory {
+			fmt.Fprintf(&brief, "- (memory %s) %s\n", m.ID, m.Text)
+		}
+		brief.WriteString("\n")
+	}
+	brief.WriteString("User message:\n")
+	p.assistantContext = brief.String()
+	return nil
+}

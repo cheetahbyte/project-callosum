@@ -14,18 +14,21 @@ struct WindowChrome: ViewModifier {
                         }
                         .help("Back (⌘[)")
                     }
-                } else if let chat = model.agentChats.selected {
+                } else if model.showingAssistantChat {
                     ToolbarItem(placement: .navigation) {
-                        Button { model.agentChats.close() } label: {
+                        Button { model.closeAssistantChat() } label: {
                             Label("Back to Projects", systemImage: "chevron.backward")
                         }
                         .help("Back to Projects (⌘[)")
                     }
-                    ToolbarItem(placement: .primaryAction) {
-                        Button { model.showAssistants(chat.entry.name) } label: {
-                            Label("Configure Assistant", systemImage: "gearshape")
+                    if let name = model.standaloneChat.flatMap({ $0.isActive == true ? $0.assistant.name : nil })
+                        ?? model.agentChats.selected?.entry.name {
+                        ToolbarItem(placement: .primaryAction) {
+                            Button { model.showAssistants(name) } label: {
+                                Label("Configure Assistant", systemImage: "gearshape")
+                            }
+                            .help("Configure \(name)")
                         }
-                        .help("Configure \(chat.entry.name)")
                     }
                 } else if model.canReturnToConversation {
                     ToolbarItem(placement: .navigation) {
@@ -35,7 +38,7 @@ struct WindowChrome: ViewModifier {
                         .help("Back to Conversation (⌘[)")
                     }
                 }
-                if !model.showingSettings && model.agentChats.selected == nil {
+                if !model.showingSettings && !model.showingAssistantChat {
                     projectToolbar
                 }
             }

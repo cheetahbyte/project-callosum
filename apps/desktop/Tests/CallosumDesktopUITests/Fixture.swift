@@ -40,7 +40,8 @@ struct Fixture {
             \(body)
 
             """
-        try text.write(to: url, atomically: true, encoding: .utf8)
+        // Each script is created before any subprocess can read it.
+        try text.write(to: url, atomically: false, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
         return url
     }

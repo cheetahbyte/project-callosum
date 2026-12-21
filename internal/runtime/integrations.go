@@ -19,6 +19,7 @@ type IntegrationsView struct {
 	Tools   []string                `json:"tools"`
 }
 
+// IntegrationServerView identifies a registered server and its active assistant assignments.
 type IntegrationServerView struct {
 	Name         string   `json:"name"`
 	AssistantIDs []string `json:"assistant_ids"`
@@ -159,9 +160,13 @@ func (rt *Runtime) openIntegrationStore(ctx context.Context) (*history.Store, st
 	if err != nil {
 		return nil, "", err
 	}
-	// The registry shares the assistant store, but does not read notes. Use
-	// the configured directory to keep the history's normal invariants.
-	store, err := history.OpenWithMemory(ctx, dir, rt.opt.MemoryDir)
+	// History pins the configured memory path, including Darwin's /var alias.
+	// Resolve the database for trust checks without changing that identity.
+	memoryDir := rt.opt.MemoryDir
+	if memoryDir == "" {
+		memoryDir = filepath.Join(path, "memory")
+	}
+	store, err := history.OpenWithMemory(ctx, dir, memoryDir)
 	if err != nil {
 		if stopped := ctx.Err(); stopped != nil {
 			return nil, "", stopped

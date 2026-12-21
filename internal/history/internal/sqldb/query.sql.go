@@ -259,6 +259,17 @@ func (q *Queries) AssistantByName(ctx context.Context, name string) ([]Assistant
 	return items, nil
 }
 
+const assistantChatOwner = `-- name: AssistantChatOwner :one
+SELECT assistant_id FROM assistant_chats WHERE conversation_id = ?
+`
+
+func (q *Queries) AssistantChatOwner(ctx context.Context, conversationID string) (string, error) {
+	row := q.db.QueryRowContext(ctx, assistantChatOwner, conversationID)
+	var assistant_id string
+	err := row.Scan(&assistant_id)
+	return assistant_id, err
+}
+
 const assistantConversationCandidates = `-- name: AssistantConversationCandidates :many
 SELECT c.id AS conversation_id, r.id AS first_run_id, r.started_at
 FROM assistant_work w
@@ -468,6 +479,9 @@ WITH attributed(run_id) AS (
     JOIN project_work w ON w.conversation_id = r.conversation_id
     JOIN project_agent_chats chat ON chat.work_id = w.id
     WHERE w.assistant_id = ?1
+    UNION
+    SELECT r.id FROM assistant_chats chat JOIN runs r ON r.conversation_id = chat.conversation_id
+    WHERE chat.assistant_id = ?1
 )
 SELECT r.id, r.conversation_id FROM attributed a
 JOIN runs r ON r.id = a.run_id
@@ -1594,6 +1608,23 @@ func (q *Queries) GetAssistant(ctx context.Context, id string) ([]Assistant, err
 	return items, nil
 }
 
+const getAssistantChat = `-- name: GetAssistantChat :one
+SELECT c.id, c.workspace FROM assistant_chats chat
+JOIN conversations c ON c.id = chat.conversation_id WHERE chat.assistant_id = ?
+`
+
+type GetAssistantChatRow struct {
+	ID        string
+	Workspace string
+}
+
+func (q *Queries) GetAssistantChat(ctx context.Context, assistantID string) (GetAssistantChatRow, error) {
+	row := q.db.QueryRowContext(ctx, getAssistantChat, assistantID)
+	var i GetAssistantChatRow
+	err := row.Scan(&i.ID, &i.Workspace)
+	return i, err
+}
+
 const getAssistantProfile = `-- name: GetAssistantProfile :one
 SELECT a.archived_at, p.instructions, p.skills
 FROM assistants a LEFT JOIN assistant_profiles p ON p.assistant_id = a.id
@@ -2185,6 +2216,20 @@ type InsertAssistantParams struct {
 
 func (q *Queries) InsertAssistant(ctx context.Context, arg InsertAssistantParams) error {
 	_, err := q.db.ExecContext(ctx, insertAssistant, arg.ID, arg.Name, arg.CreatedAt)
+	return err
+}
+
+const insertAssistantChat = `-- name: InsertAssistantChat :exec
+INSERT INTO assistant_chats (assistant_id, conversation_id) VALUES (?, ?)
+`
+
+type InsertAssistantChatParams struct {
+	AssistantID    string
+	ConversationID string
+}
+
+func (q *Queries) InsertAssistantChat(ctx context.Context, arg InsertAssistantChatParams) error {
+	_, err := q.db.ExecContext(ctx, insertAssistantChat, arg.AssistantID, arg.ConversationID)
 	return err
 }
 

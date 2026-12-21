@@ -53,11 +53,11 @@ func TestIntegrationRegistryPersistsAndDiscoversOnlyOnTest(t *testing.T) {
 	first, log := integrationDefinition(t, "alpha", mcptest.ModeDefault, 5)
 	second, otherLog := integrationDefinition(t, "beta", mcptest.ModeDefault, 5)
 	for _, op := range [][3]string{{"add", second, ""}, {"add", first, ""}, {"assign", "alpha", a.ID}, {"assign", "alpha", a.ID}, {"assign", "alpha", b.ID}, {"assign", "beta", a.ID}, {"unassign", "alpha", b.ID}} {
-		if _, err := rt.Integrations(ctx, op[0], op[1], op[2]); err != nil {
-			t.Fatalf("%s: %v", op[0], err)
+		if _, opErr := rt.Integrations(ctx, op[0], op[1], op[2]); opErr != nil {
+			t.Fatalf("%s: %v", op[0], opErr)
 		}
 	}
-	if _, err := rt.Integrations(ctx, "add", first, ""); err == nil {
+	if _, duplicateErr := rt.Integrations(ctx, "add", first, ""); duplicateErr == nil {
 		t.Fatal("duplicate add accepted")
 	}
 	rt = reopen(data, t.TempDir())
@@ -72,8 +72,8 @@ func TestIntegrationRegistryPersistsAndDiscoversOnlyOnTest(t *testing.T) {
 	if err != nil || !slices.Equal(view.Tools, mcptest.Tools) || !strings.Contains(readMCPLog(t, log), "start pid=") || readMCPLog(t, otherLog) != "" {
 		t.Fatalf("test = %+v, %v", view, err)
 	}
-	if _, err := rt.Integrations(ctx, "remove", "alpha", ""); err != nil {
-		t.Fatal(err)
+	if _, removeErr := rt.Integrations(ctx, "remove", "alpha", ""); removeErr != nil {
+		t.Fatal(removeErr)
 	}
 	view, err = rt.Integrations(ctx, "add", first, "")
 	if err != nil || len(view.Servers) != 2 || len(view.Servers[0].AssistantIDs) != 0 {
@@ -85,12 +85,12 @@ func TestIntegrationRegistryRefusesUntrustedStorageAndDefinitions(t *testing.T) 
 	rt, ws, _ := host(t, runtime.Seams{})
 	ctx := t.Context()
 	def, log := integrationDefinition(t, "demo", mcptest.ModeDefault, 5)
-	raw, err := os.ReadFile(def)
+	raw, err := os.ReadFile(def) //nolint:gosec // G304: integrationDefinition created this fixture under t.TempDir.
 	if err != nil {
 		t.Fatal(err)
 	}
 	inside := filepath.Join(ws, "private-definition.json")
-	if err := os.WriteFile(inside, raw, 0o600); err != nil {
+	if err := os.WriteFile(inside, raw, 0o600); err != nil { //nolint:gosec // G703: host supplies a temporary workspace; the fixture filename is constant.
 		t.Fatal(err)
 	}
 	alias := filepath.Join(t.TempDir(), "alias.json")
@@ -103,7 +103,7 @@ func TestIntegrationRegistryRefusesUntrustedStorageAndDefinitions(t *testing.T) 
 			t.Fatalf("unsafe definition error = %v", err)
 		}
 	}
-	if err := os.Chmod(def, 0o666); err != nil {
+	if err := os.Chmod(def, 0o666); err != nil { //nolint:gosec // G302: deliberately make the temporary fixture writable to verify rejection.
 		t.Fatal(err)
 	}
 	if _, err := rt.Integrations(ctx, "add", def, ""); err == nil {
@@ -115,7 +115,7 @@ func TestIntegrationRegistryRefusesUntrustedStorageAndDefinitions(t *testing.T) 
 	if _, err := rt.Integrations(ctx, "add", def, ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(def, append(raw, '\n'), 0o600); err != nil {
+	if err := os.WriteFile(def, append(raw, '\n'), 0o600); err != nil { //nolint:gosec // G703: mutate the existing t.TempDir fixture to verify change detection.
 		t.Fatal(err)
 	}
 	if view, err := rt.Integrations(ctx, "list", "", ""); err != nil || len(view.Servers) != 1 {
@@ -152,9 +152,9 @@ func TestIntegrationRegistryRequiresActiveAssistantIDs(t *testing.T) {
 	if _, err := rt.Integrations(ctx, "add", def, ""); err != nil {
 		t.Fatal(err)
 	}
-	a, err := rt.CreateAssistant(ctx, "archivable")
-	if err != nil {
-		t.Fatal(err)
+	a, createErr := rt.CreateAssistant(ctx, "archivable")
+	if createErr != nil {
+		t.Fatal(createErr)
 	}
 	if _, err := rt.Integrations(ctx, "assign", "demo", a.ID); err != nil {
 		t.Fatal(err)
@@ -217,5 +217,15 @@ func TestIntegrationDiscoveryFailureAndCancellationAreSafe(t *testing.T) {
 		}
 	case <-wait.Done():
 		t.Fatal("discovery did not stop after cancellation")
+	}
+}
+
+func TestIntegrationRegistryPreservesPinnedMemoryPath(t *testing.T) {
+	// Keep the configured spelling of Darwin's /var or /tmp system alias.
+	rt := runtime.New(runtime.Options{DataDir: filepath.Join(t.TempDir(), "data"), Workspace: t.TempDir()})
+	a := createAssistant(t, rt, "ada")
+	remember(t, rt, a.ID, "", "remembered")
+	if _, err := rt.Integrations(t.Context(), "list", "", ""); err != nil {
+		t.Fatal(err)
 	}
 }

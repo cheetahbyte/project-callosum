@@ -318,6 +318,7 @@ type Request struct {
 	assistantRoute          *history.AssistantRoute
 	projectTurnWorkID       string
 	projectAssignmentWorkID string
+	assistantChatID         string
 	projectChatWorkID       string
 	projectSessionReplyTo   string
 	projectChatStartSession func(string) error

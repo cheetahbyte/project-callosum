@@ -23,14 +23,14 @@ func TestIntegrationAssignedMCPResolvesOnlyCurrentTrustedAssignments(t *testing.
 	}
 	def := filepath.Join(t.TempDir(), "server.json")
 	raw := []byte(`{"name":"demo","command":["/not-started-by-resolution"]}`)
-	if err := os.WriteFile(def, raw, 0o600); err != nil {
-		t.Fatal(err)
+	if writeErr := os.WriteFile(def, raw, 0o600); writeErr != nil {
+		t.Fatal(writeErr)
 	}
-	if _, err := rt.Integrations(ctx, "add", def, ""); err != nil {
-		t.Fatal(err)
+	if _, addErr := rt.Integrations(ctx, "add", def, ""); addErr != nil {
+		t.Fatal(addErr)
 	}
-	if _, err := rt.Integrations(ctx, "assign", "demo", a.ID); err != nil {
-		t.Fatal(err)
+	if _, assignErr := rt.Integrations(ctx, "assign", "demo", a.ID); assignErr != nil {
+		t.Fatal(assignErr)
 	}
 	rt = New(opt)
 	defs, err := rt.assignedMCP(ctx, a.ID)

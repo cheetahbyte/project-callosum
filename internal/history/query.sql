@@ -559,6 +559,9 @@ WITH attributed(run_id) AS (
     JOIN project_work w ON w.conversation_id = r.conversation_id
     JOIN project_agent_chats chat ON chat.work_id = w.id
     WHERE w.assistant_id = sqlc.arg(assistant_id)
+    UNION
+    SELECT r.id FROM assistant_chats chat JOIN runs r ON r.conversation_id = chat.conversation_id
+    WHERE chat.assistant_id = sqlc.arg(assistant_id)
 )
 SELECT r.id, r.conversation_id FROM attributed a
 JOIN runs r ON r.id = a.run_id
@@ -928,6 +931,7 @@ SELECT EXISTS (
     )
 );
 
+
 -- name: ListMCPIntegrations :many
 SELECT i.name, i.definition_path, i.definition_sha256, CAST(COALESCE(active.assistant_id, '') AS TEXT) AS assistant_id
 FROM mcp_integrations i
@@ -960,3 +964,13 @@ ON CONFLICT(server_name, assistant_id) DO NOTHING;
 
 -- name: UnassignMCPIntegration :exec
 DELETE FROM mcp_integration_assignments WHERE server_name = ? AND assistant_id = ?;
+
+-- name: GetAssistantChat :one
+SELECT c.id, c.workspace FROM assistant_chats chat
+JOIN conversations c ON c.id = chat.conversation_id WHERE chat.assistant_id = ?;
+
+-- name: AssistantChatOwner :one
+SELECT assistant_id FROM assistant_chats WHERE conversation_id = ?;
+
+-- name: InsertAssistantChat :exec
+INSERT INTO assistant_chats (assistant_id, conversation_id) VALUES (?, ?);

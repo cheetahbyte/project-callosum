@@ -31,25 +31,25 @@ public struct CallosumScenes: Scene {
             CommandGroup(after: .sidebar) {
                 Button(model.isInspectorShown ? "Hide Inspector" : "Show Inspector") { model.isInspectorShown.toggle() }
                     .keyboardShortcut("i", modifiers: [.command, .option])
-                    .disabled(model.showingSettings || model.agentChats.selected != nil)
+                    .disabled(model.showingSettings || model.showingAssistantChat)
                 Button("Review Changes") {
                     model.inspectorTab = .review
                     model.isInspectorShown = true
                 }
                 .keyboardShortcut("r", modifiers: [.command, .shift])
-                .disabled(model.showingSettings || model.selectedCheckout == nil || model.agentChats.selected != nil)
+                .disabled(model.showingSettings || model.selectedCheckout == nil || model.showingAssistantChat)
                 Button("Show Activity") {
                     model.inspectorTab = .activity
                     model.isInspectorShown = true
                 }
                 .keyboardShortcut("a", modifiers: [.command, .shift])
-                .disabled(model.showingSettings || model.selectedCheckout == nil || model.agentChats.selected != nil)
+                .disabled(model.showingSettings || model.selectedCheckout == nil || model.showingAssistantChat)
                 Button("Show Inbox") {
                     model.inspectorTab = .inbox
                     model.isInspectorShown = true
                 }
                 .keyboardShortcut("i", modifiers: [.command, .shift])
-                .disabled(model.showingSettings || model.selectedCheckout == nil || model.agentChats.selected != nil)
+                .disabled(model.showingSettings || model.selectedCheckout == nil || model.showingAssistantChat)
                 Divider()
                 Button("Refresh") { model.refresh() }
                     .keyboardShortcut("r")
@@ -64,13 +64,13 @@ public struct CallosumScenes: Scene {
                 Button("Next Conversation") { model.openAdjacentConversation(1) }
                     .keyboardShortcut(.downArrow, modifiers: [.command, .option])
                     .disabled(model.projectThreads.value?.isEmpty != false)
-                Button(model.showingSettings ? "Back" : model.agentChats.selected == nil ? "Back to Conversation" : "Back to Projects") {
+                Button(model.showingSettings ? "Back" : !model.showingAssistantChat ? "Back to Conversation" : "Back to Projects") {
                     if model.showingSettings { model.settingsPage = nil }
-                    else if model.agentChats.selected != nil { model.agentChats.close() }
+                    else if model.showingAssistantChat { model.closeAssistantChat() }
                     else { model.returnToConversation() }
                 }
                 .keyboardShortcut("[")
-                .disabled(!model.showingSettings && model.agentChats.selected == nil && !model.canReturnToConversation)
+                .disabled(!model.showingSettings && !model.showingAssistantChat && !model.canReturnToConversation)
                 Divider()
                 Button("Focus Composer") { model.focusComposer() }
                     .keyboardShortcut("l")
@@ -97,8 +97,8 @@ struct RootView: View {
         } detail: {
             ContentColumn(model: model)
                 .inspector(isPresented: Binding(
-                    get: { !model.showingSettings && model.agentChats.selected == nil && model.isInspectorShown },
-                    set: { if !model.showingSettings && model.agentChats.selected == nil { model.isInspectorShown = $0 } }
+                    get: { !model.showingSettings && !model.showingAssistantChat && model.isInspectorShown },
+                    set: { if !model.showingSettings && !model.showingAssistantChat { model.isInspectorShown = $0 } }
                 )) {
                     InspectorView(model: model)
                         .inspectorColumnWidth(min: 240, ideal: 300, max: 460)
@@ -110,6 +110,7 @@ struct RootView: View {
             if case .success(let url) = result { model.addProject(url) }
         }
         .task { await model.agentChats.reload(executable: model.callosum).value }
+        .task { await model.reloadAssistantChats().value }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
             // Let the command record cancellation instead of orphaning it.
             // Only a local run, a child of this app, is stopped: hosted runs
@@ -118,6 +119,7 @@ struct RootView: View {
             model.detachHostedRuns()
             model.assistants.stopTrigger()
             model.agentChats.stopAll()
+            model.stopStandaloneChats()
         }
         .frame(minWidth: 760, minHeight: 520)
     }

@@ -32,6 +32,8 @@ const assistantUsage = `Usage: callosum assistant create NAME
        callosum assistant repeats
        callosum assistant serve
        callosum assistant ask NAME "prompt"
+       callosum assistant chat [--model M] ID "message"
+       callosum assistant chat-show ID
        callosum assistant followup [--request-id ID] [--timeout 30m] [--model M] [--effort E] RESPONSIBILITY_ID "prompt"
        callosum assistant find [--assistant NAME] [--limit N] QUERY
        callosum assistant inbox
@@ -59,6 +61,11 @@ its scoped memory, responsibilities, triggers and outcomes without contacting
 a model. Results go to stdout as key=value lines; a triggered run streams
 like a prompt. profile reads by stable assistant ID and prints JSON;
 --set replaces the profile from JSON instructions and skills on stdin.
+
+chat streams a turn in the assistant's standalone conversation. Use the ID
+printed by assistant create. No checkout is needed. Ctrl-C cancels the turn.
+chat-show prints the saved transcript as JSON without contacting a model;
+a new chat has no conversation ID and an empty list of turns.
 
 on-commit watches local Git HEAD in the foreground. It starts from the
 current revision without replay, and dispatches saved investigations of
@@ -90,6 +97,8 @@ func assistantCommand(args []string, out, errOut io.Writer) int {
 		return memoryCommand(args, out, errOut)
 	case "ask":
 		return assistantAsk(args[1:], out, errOut)
+	case "chat", "chat-show":
+		return assistantChatCommand(sub, args[1:], out, errOut)
 	case "find":
 		return assistantFind(args[1:], out, errOut)
 	case "followup":

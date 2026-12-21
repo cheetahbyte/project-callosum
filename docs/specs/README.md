@@ -2,6 +2,7 @@
 
 ## Everyday use
 
+- [Standalone assistant chats](0058-standalone-assistant-chats.md): one durable conversation per assistant without a project.
 - [Assistant profiles](0057-assistant-profiles.md): standing instructions and explicitly selected user skills.
 - [Assistant integrations](0056-assistant-integrations.md): register trusted MCP servers and assign them to project chat assistants.
 

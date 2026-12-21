@@ -373,11 +373,13 @@ private struct ProjectAgentTakeoverSheet: View {
     }
 }
 
-private struct AgentChatTurn: View {
+struct AgentChatTurn: View {
     let saved: Turn?
     let live: FollowUpSession?
-    var hasWorkSession = false
+    // A standalone reply does not have a project work session to start.
+    var hasWorkSession: Bool?
     var isAssignment = false
+    var progressTitle: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -388,7 +390,7 @@ private struct AgentChatTurn: View {
                 }
             }
             if let live, live.isRunning {
-                Text(live.stopRequested ? "Stopping…" : isAssignment ? "Working…" : "Typing…")
+                Text(progressTitle ?? (live.stopRequested ? "Stopping…" : isAssignment ? "Working…" : "Typing…"))
                     .font(.callout)
                     .foregroundStyle(.secondary)
             } else {
@@ -406,7 +408,7 @@ private struct AgentChatTurn: View {
                 }
                 if let saved {
                     TranscriptOutcome(outcome: saved.outcome, hasAnswer: !message.isEmpty, linksToRun: false)
-                    if saved.outcome == "completed", !hasWorkSession,
+                    if saved.outcome == "completed", hasWorkSession == false,
                        let status = live?.exitStatus, status != 0 {
                         Text("Work session didn’t start. You can try again.")
                             .font(.callout).foregroundStyle(.secondary)
@@ -419,7 +421,7 @@ private struct AgentChatTurn: View {
                             .font(.callout).foregroundStyle(.secondary)
                     } else if live.conversationID == nil {
                         Text("This conversation may not have been saved.").font(.callout).foregroundStyle(.secondary)
-                    } else if message.isEmpty && !hasWorkSession {
+                    } else if message.isEmpty && hasWorkSession != true {
                         Text(isAssignment ? "Work session completed." : "No reply received.")
                             .font(.callout).foregroundStyle(.secondary)
                     }

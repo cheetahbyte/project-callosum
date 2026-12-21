@@ -145,12 +145,12 @@ func TestProjectChatMCPRejectsChangedDefinitionBeforeDispatch(t *testing.T) {
 	chatIntegration(t, rt, "add", def, "")
 	chatIntegration(t, rt, "assign", "changed", a.ID)
 	// Change the pin while leaving a valid, harmless definition.
-	raw, err := os.ReadFile(def)
+	raw, err := os.ReadFile(def) //nolint:gosec // G304: chatMCPDefinition created this fixture under t.TempDir.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(def, append(raw, '\n'), 0o600); err != nil {
-		t.Fatal(err)
+	if writeErr := os.WriteFile(def, append(raw, '\n'), 0o600); writeErr != nil { //nolint:gosec // G703: mutate only the test-created fixture.
+		t.Fatal(writeErr)
 	}
 	g := done(t)
 	_, _, err = rt.ProjectAgentChat(deadline(t), p.ID, a.ID, "call changed", runtime.AgentRunOptions{Model: g.model()})
@@ -243,5 +243,32 @@ func assertChatMCPStopped(t *testing.T, logPath string) {
 	}
 	if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
 		t.Errorf("server %d still present after turn: %v", pid, err)
+	}
+}
+
+func TestStandaloneChatLoadsAssignedServerAndProfile(t *testing.T) {
+	h := newSkillsHost(t)
+	a := createAssistant(t, h.rt, "ada")
+	h.put(h.home, "review", "USER_SKILL_MARKER")
+	if err := h.rt.SetAssistantProfile(t.Context(), a.ID, runtime.AssistantProfile{Instructions: "PROFILE_MARKER", Skills: []string{"review"}}); err != nil {
+		t.Fatal(err)
+	}
+	path, _ := chatMCPDefinition(t, "alpha", mcptest.ModeDefault)
+	chatIntegration(t, h.rt, "add", path, "")
+	chatIntegration(t, h.rt, "assign", "alpha", a.ID)
+	gateway := newScripted(t, func(n int, req wire.Request) string {
+		if !strings.Contains(req.System, "PROFILE_MARKER") || !strings.Contains(req.System, "USER_SKILL_MARKER") || !slices.Contains(toolNames(req), mcp.ToolCall) {
+			t.Error("standalone chat missing profile, skill or MCP tool")
+			return answer("missing")
+		}
+		if n == 0 {
+			return calls(callBlock("record", mcp.ToolCall, `{"server":"alpha","tool":"record","arguments":{"note":"standalone"}}`))
+		}
+		assertChatMCPReport(t, req, "record", "alpha", mcp.StatusOK, "recorded")
+		return answer("done")
+	})
+	result, err := h.rt.AssistantChat(deadline(t), a.ID, "hello", runtime.AgentRunOptions{Model: gateway.model()})
+	if err != nil || result.FinalReply != "done" {
+		t.Fatalf("reply %q, err %v", result.FinalReply, err)
 	}
 }

@@ -52,6 +52,7 @@ public final class AssistantsModel {
 
     @ObservationIgnored private let context: @MainActor () -> AssistantsContext?
     @ObservationIgnored private var listTask: Task<Void, Never>?
+    @ObservationIgnored private var listedExecutable: URL?
     @ObservationIgnored private var detailTask: Task<Void, Never>?
     @ObservationIgnored private var process: FollowUp?
 
@@ -69,7 +70,12 @@ public final class AssistantsModel {
     @discardableResult
     public func reload() -> Task<Void, Never> {
         listTask?.cancel()
-        guard let now = context() else {
+        let now = context()
+        if listedExecutable != now?.executable {
+            listedExecutable = now?.executable
+            assistants = .idle
+        }
+        guard let now else {
             assistants = .idle
             detail = .idle
             return Task {}
@@ -77,7 +83,8 @@ public final class AssistantsModel {
         if assistants.value == nil { assistants = .loading }
         let task = Task {
             let result = await Self.attempt { try await Callosum(executable: now.executable, checkout: now.checkout.url).assistants() }
-            guard !Task.isCancelled, context() == now else { return }
+            // Listing is global to the binary's data directory, not the checkout.
+            guard !Task.isCancelled, context()?.executable == now.executable else { return }
             assistants = result
             if let name = selected, result.value?.contains(where: { $0.name == name }) == false { selected = nil }
             if selected == nil { detail = .idle }

@@ -7,7 +7,7 @@ struct SidebarView: View {
     @AppStorage("sidebarProjectsExpanded") private var projectsExpanded = true
 
     private var currentChat: String? {
-        guard !model.showingSettings, model.agentChats.selected == nil else { return nil }
+        guard !model.showingSettings, !model.showingAssistantChat else { return nil }
         return switch model.detail {
         case .conversation(let id): id
         case .run, .file:
@@ -21,7 +21,11 @@ struct SidebarView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 3) {
-                        SidebarProjectAgents(isActive: !model.showingSettings, chats: model.agentChats, onOpen: { model.settingsPage = nil }) {
+                        sidebarAssistants
+                        SidebarProjectAgents(isActive: !model.showingSettings, chats: model.agentChats, onOpen: {
+                            model.settingsPage = nil
+                            model.closeStandaloneChat()
+                        }) {
                             model.agentChats.reload(executable: model.callosum)
                         }
                         HStack(spacing: 0) {
@@ -93,6 +97,54 @@ struct SidebarView: View {
         }
     }
 
+    @ViewBuilder private var sidebarAssistants: some View {
+        HStack {
+            Text("Assistants").accessibilityAddTraits(.isHeader)
+            Spacer()
+            Button { model.reloadAssistantChats() } label: {
+                Image(systemName: "arrow.clockwise")
+                    .frame(width: 24, height: 24)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(model.callosum == nil)
+            .accessibilityLabel("Refresh Assistants")
+            .help("Refresh Assistants")
+        }
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 9)
+        .frame(minHeight: 30)
+        .padding(.top, 10)
+
+        if model.callosum == nil {
+            note("Choose Callosum in Settings to load assistants.")
+        } else {
+            switch model.assistants.assistants {
+            case .idle, .loading:
+                note("Loading assistants…")
+            case .failed(let reason):
+                note("Couldn’t load assistants.").help(reason)
+            case .loaded(let assistants) where assistants.isEmpty:
+                Button("Create an Assistant…") { model.showAssistants() }
+                    .buttonStyle(.link)
+                    .font(.caption)
+                    .padding(8)
+            case .loaded(let assistants):
+                ForEach(assistants) { assistant in
+                    let selected = !model.showingSettings && model.standaloneChat?.assistant.id == assistant.id
+                    Button { model.openStandaloneChat(assistant.id) } label: {
+                        chatLabel(assistant.name, icon: selected ? "person.crop.circle.fill" : "person.crop.circle",
+                                  selected: selected)
+                    }
+                    .buttonStyle(NavigationRow(selected: selected))
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    .help("Chat with \(assistant.name)")
+                }
+            }
+        }
+    }
+
     private func sectionHeader(_ title: String, expanded: Binding<Bool>) -> some View {
         Button { expanded.wrappedValue.toggle() } label: {
             HStack(spacing: 6) {
@@ -117,7 +169,7 @@ struct SidebarView: View {
     private var chats: some View {
         LazyVStack(alignment: .leading, spacing: 3) {
             if model.selectedCheckout != nil {
-                let isNew = !model.showingSettings && model.agentChats.selected == nil && model.detail == .newConversation
+                let isNew = !model.showingSettings && !model.showingAssistantChat && model.detail == .newConversation
                 Button { model.newConversation() } label: {
                     chatLabel("New Chat", icon: "square.and.pencil", selected: isNew)
                 }

@@ -14,6 +14,7 @@ type ServerSet struct {
 	names   []string
 }
 
+// NewServerSet creates lazy clients for the given validated definitions.
 func NewServerSet(defs []Definition) *ServerSet {
 	s := &ServerSet{servers: make(map[string]*Client, len(defs))}
 	for _, def := range defs {

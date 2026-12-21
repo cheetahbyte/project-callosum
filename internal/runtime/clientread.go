@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"time"
+
+	"github.com/cheetahbyte/project-callosum/internal/history"
 )
 
 // ReadVersion is the version of the client read views below. A client
@@ -222,6 +224,10 @@ func (rt *Runtime) ReadConversation(ctx context.Context, id string) (Conversatio
 		return ConversationView{}, err
 	}
 	defer func() { _ = store.Close() }()
+	return readConversation(ctx, store, workspace, id)
+}
+
+func readConversation(ctx context.Context, store *history.Store, workspace, id string) (ConversationView, error) {
 	id, turns, err := store.Transcript(ctx, workspace, id)
 	if err != nil {
 		return ConversationView{}, err

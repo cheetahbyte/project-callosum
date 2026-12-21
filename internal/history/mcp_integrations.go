@@ -8,6 +8,7 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/history/internal/sqldb"
 )
 
+// Registry errors distinguish name conflicts from stale selections.
 var (
 	ErrMCPIntegrationExists   = errors.New("an integration with that name already exists; remove it before replacing it")
 	ErrMCPIntegrationNotFound = errors.New("no integration with that name is registered")
@@ -19,6 +20,7 @@ type MCPIntegration struct {
 	AssistantIDs       []string
 }
 
+// MCPIntegrations lists registered definitions and active assistant assignments.
 func (s *Store) MCPIntegrations(ctx context.Context) ([]MCPIntegration, error) {
 	rows, err := s.q.ListMCPIntegrations(ctx)
 	if err != nil {
@@ -37,6 +39,7 @@ func (s *Store) MCPIntegrations(ctx context.Context) ([]MCPIntegration, error) {
 	return out, nil
 }
 
+// AssignedMCPIntegrations returns definitions selected for an active assistant.
 func (s *Store) AssignedMCPIntegrations(ctx context.Context, id string) ([]MCPIntegration, error) {
 	if _, err := getActiveAssistant(ctx, s.q, id); err != nil {
 		if r, ok := errors.AsType[*refusal](err); ok {
@@ -55,6 +58,7 @@ func (s *Store) AssignedMCPIntegrations(ctx context.Context, id string) ([]MCPIn
 	return out, nil
 }
 
+// AddMCPIntegration registers a definition without replacing an existing name.
 func (s *Store) AddMCPIntegration(ctx context.Context, entry MCPIntegration) error {
 	return s.writeTx(ctx, "add integration", func(q *sqldb.Queries, _ int64) error {
 		n, err := q.InsertMCPIntegration(ctx, sqldb.InsertMCPIntegrationParams{
@@ -67,6 +71,7 @@ func (s *Store) AddMCPIntegration(ctx context.Context, entry MCPIntegration) err
 	})
 }
 
+// RemoveMCPIntegration forgets the registration and its assignments, not the file.
 func (s *Store) RemoveMCPIntegration(ctx context.Context, name string) error {
 	return s.writeTx(ctx, "remove integration", func(q *sqldb.Queries, _ int64) error {
 		n, err := q.DeleteMCPIntegration(ctx, name)
