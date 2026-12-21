@@ -3,6 +3,31 @@ import Foundation
 import Testing
 
 @Suite struct AssistantMarkdownTests {
+    @MainActor @Test func selectionContinuesThroughHeadingsAndLists() throws {
+        let source = "First.\n\nSecond.\n\n### The vision\n\n- **Agency**\n- Connectivity\n\n### Architecture\n\nLast."
+        let blocks = AssistantMarkdown(source).regions
+        try #require(blocks.count == 1)
+        guard case let .text(text) = blocks[0] else {
+            Issue.record("Expected one continuous selection")
+            return
+        }
+        #expect(String(text.characters) == "First.\n\nSecond.\n\nThe vision\n\n• Agency\n• Connectivity\n\nArchitecture\n\nLast.")
+        #expect(text.runs.contains { $0.inlinePresentationIntent?.contains(.stronglyEmphasized) == true })
+    }
+
+    @Test func oneSelectionSpansFormattedParagraphs() throws {
+        let source = "First **paragraph**.\n\nSecond [link](https://example.com).\n\nThird."
+        let blocks = AssistantMarkdownDocument(source).blocks
+        try #require(blocks.count == 1)
+        guard case let .prose(text) = blocks[0] else {
+            Issue.record("Expected selectable prose")
+            return
+        }
+        #expect(String(text.characters) == "First paragraph.\n\nSecond link.\n\nThird.")
+        #expect(text.runs.contains { $0.inlinePresentationIntent?.contains(.stronglyEmphasized) == true })
+        #expect(text.runs.compactMap(\.link) == [URL(string: "https://example.com")!])
+    }
+
     @Test func onlyWebLinksAreInteractiveAndImagesBecomeText() throws {
         let source = "[web](https://example.com) [file](file:///tmp/x) [app](callosum:open) "
             + "[relative](./note) [nohost](https:note) ![alt](https://example.com/remote.png)"

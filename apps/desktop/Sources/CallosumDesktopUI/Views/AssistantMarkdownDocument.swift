@@ -32,7 +32,18 @@ struct AssistantMarkdownDocument {
         func flushParagraph() {
             guard let start = paragraphStart else { return }
             let end = index == lines.count ? source.endIndex : lines[index - 1].endIndex
-            result.append(.prose(Self.inline(String(source[lines[start].startIndex..<end]))))
+            let paragraph = Self.inline(String(source[lines[start].startIndex..<end]))
+            // SwiftUI selection stops at a Text boundary. Parse Markdown separately
+            // so formatting can't leak across paragraphs, then render them together.
+            if result.count >= 2, case let .gap(lines) = result.last,
+               case var .prose(text) = result[result.count - 2] {
+                result.removeLast(2)
+                text.append(AttributedString(String(repeating: "\n", count: lines + 1)))
+                text.append(paragraph)
+                result.append(.prose(text))
+            } else {
+                result.append(.prose(paragraph))
+            }
             paragraphStart = nil
         }
 
