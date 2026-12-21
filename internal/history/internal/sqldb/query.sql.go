@@ -913,6 +913,87 @@ func (q *Queries) EndResponsibility(ctx context.Context, arg EndResponsibilityPa
 	return result.RowsAffected()
 }
 
+const findAssistantWork = `-- name: FindAssistantWork :many
+WITH candidates AS (
+    SELECT a.id AS assistant_id, a.name AS assistant_name, resp.id AS responsibility_id,
+           w.id AS work_id, r.id AS run_id, r.conversation_id, r.started_at,
+           CAST(coalesce(r.outcome, rec.disposition) AS TEXT) AS outcome,
+           instr(lower(resp.objective), lower(?2)) > 0 AS objective_matched,
+           instr(lower(coalesce(answer.content, '')), lower(?2)) > 0 AS answer_matched
+    FROM assistant_work w
+    JOIN assistants a ON a.id = w.assistant_id
+    JOIN assistant_responsibilities resp ON resp.id = w.responsibility_id AND resp.assistant_id = a.id
+    JOIN runs r ON r.id = w.run_id AND r.conversation_id = w.conversation_id
+    JOIN conversations c ON c.id = r.conversation_id
+    LEFT JOIN messages answer ON answer.run_id = r.id AND answer.conversation_id = c.id AND answer.role = 'assistant'
+    LEFT JOIN recoveries rec ON rec.run_id = r.id
+    WHERE c.workspace = ?3 AND resp.workspace = ?3
+      AND (?4 = '' OR a.name = ?4)
+      AND (r.outcome IS NOT NULL OR rec.disposition IS NOT NULL)
+)
+SELECT assistant_id, assistant_name, responsibility_id, work_id, run_id, conversation_id, started_at, outcome, objective_matched, answer_matched FROM candidates WHERE objective_matched OR answer_matched
+ORDER BY started_at DESC, run_id DESC LIMIT ?1
+`
+
+type FindAssistantWorkParams struct {
+	ResultLimit   int64
+	Query         string
+	Workspace     string
+	AssistantName interface{}
+}
+
+type FindAssistantWorkRow struct {
+	AssistantID      string
+	AssistantName    string
+	ResponsibilityID string
+	WorkID           string
+	RunID            string
+	ConversationID   string
+	StartedAt        int64
+	Outcome          string
+	ObjectiveMatched bool
+	AnswerMatched    bool
+}
+
+func (q *Queries) FindAssistantWork(ctx context.Context, arg FindAssistantWorkParams) ([]FindAssistantWorkRow, error) {
+	rows, err := q.db.QueryContext(ctx, findAssistantWork,
+		arg.ResultLimit,
+		arg.Query,
+		arg.Workspace,
+		arg.AssistantName,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FindAssistantWorkRow
+	for rows.Next() {
+		var i FindAssistantWorkRow
+		if err := rows.Scan(
+			&i.AssistantID,
+			&i.AssistantName,
+			&i.ResponsibilityID,
+			&i.WorkID,
+			&i.RunID,
+			&i.ConversationID,
+			&i.StartedAt,
+			&i.Outcome,
+			&i.ObjectiveMatched,
+			&i.AnswerMatched,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const findAutomationRun = `-- name: FindAutomationRun :many
 SELECT id, client_request_id, workspace, instance_id, computer, os_user, fingerprint, trigger_at, deadline, timeout_ns, state, started_at, intent_at, stopping_at, finished_at, outcome, disposition, reason, launched, exit_code, recovery_disposition, recovery_launch, recovery_decided_at, recovery_instance_id FROM automation_runs WHERE id >= ?1 AND id < ?2 ORDER BY id LIMIT 2
 `
