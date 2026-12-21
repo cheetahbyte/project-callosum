@@ -12,8 +12,8 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/history/internal/sqldb"
 )
 
-// Delegation hands a brief to a child run in a new conversation of the same
-// binding. Admission, the child's terminal record with its notice, notice
+// Delegation hands a brief to a child run in a new conversation in the same
+// workspace and endpoint. Admission, the child's terminal record with its notice, notice
 // delivery, the finalization verdict and a subtree stop are each one
 // immediate transaction, so they serialize against each other. Rules
 // (depth, the delegation setting, shared limits) are not decided here: they come from the caller's Policy, called inside those
@@ -85,11 +85,18 @@ type Policy struct {
 	Spend func(SpendFacts) error
 }
 
+// ModelTarget is the upstream, model and reasoning effort of one run.
+// An empty effort sends none.
+type ModelTarget struct{ Upstream, Model, Effort string }
+
 // ChildRequest is a parent's validated delegation call.
 type ChildRequest struct {
 	RequestID, CallID, OperationID string // the parent's request, call and operation that asked
 	Brief                          string
 	AllowDelegation                bool
+	// Target is the complete, validated choice, or nil to inherit the parent run's.
+	// The endpoint is always the parent run's.
+	Target *ModelTarget
 }
 
 // Child is an admitted child run.
@@ -145,7 +152,7 @@ type ChildLink struct {
 // is taken before the commit and held by the returned Pending.
 //
 // The same (request, call) again returns the original child with Duplicate
-// set when the brief and allow_delegation match, and fails with ErrInvalid
+// set when the brief, allow_delegation and target match, and fails with ErrInvalid
 // otherwise. A lifecycle or policy refusal wraps ErrRefused.
 func (p *Pending) Delegate(ctx context.Context, r ChildRequest) (Child, error) {
 	switch {
@@ -155,6 +162,8 @@ func (p *Pending) Delegate(ctx context.Context, r ChildRequest) (Child, error) {
 		return Child{}, fmt.Errorf("history: the run is not part of a delegation tree: %w", ErrInvalid)
 	case !isID(r.RequestID), !isID(r.OperationID), r.CallID == "", !isLabel(r.CallID):
 		return Child{}, fmt.Errorf("history: invalid delegation request: %w", ErrInvalid)
+	case r.Target != nil && (r.Target.Upstream == "" || r.Target.Model == ""):
+		return Child{}, fmt.Errorf("history: incomplete delegated target: %w", ErrInvalid)
 	}
 	sum := sha256.Sum256([]byte(r.Brief))
 	brief := hex.EncodeToString(sum[:])
@@ -171,11 +180,18 @@ func (p *Pending) Delegate(ctx context.Context, r ChildRequest) (Child, error) {
 	child.lock = lock
 	var dup *Child
 	err = p.s.writeTx(ctx, "admit delegation", func(q *sqldb.Queries, now int64) error {
-		var replayErr error
-		if dup, replayErr = replay(ctx, q, p.RunID, r, brief); replayErr != nil || dup != nil {
-			return replayErr
+		parent, err := q.AdmissionParent(ctx, p.RunID)
+		if err != nil {
+			return err
 		}
-		return p.admit(ctx, q, child, r, brief, now)
+		target := ModelTarget{Upstream: parent.Upstream, Model: parent.Model, Effort: parent.Effort}
+		if r.Target != nil {
+			target = *r.Target
+		}
+		if dup, err = replay(ctx, q, p.RunID, r, brief, target); err != nil || dup != nil {
+			return err
+		}
+		return p.admit(ctx, q, child, r, brief, parent, target, now)
 	})
 	if err != nil || dup != nil {
 		_ = lock.Close() // nothing of the new child was committed
@@ -189,24 +205,23 @@ func (p *Pending) Delegate(ctx context.Context, r ChildRequest) (Child, error) {
 
 // replay returns the original child of an admission with r's key, or
 // ErrInvalid when that key was admitted with other input.
-func replay(ctx context.Context, q *sqldb.Queries, parent string, r ChildRequest, brief string) (*Child, error) {
+func replay(ctx context.Context, q *sqldb.Queries, parent string, r ChildRequest, brief string, target ModelTarget) (*Child, error) {
 	rows, err := q.DelegationByKey(ctx, sqldb.DelegationByKeyParams{ParentRunID: parent, RequestID: r.RequestID, CallID: r.CallID})
 	if err != nil || len(rows) == 0 {
 		return nil, err
 	}
 	d := rows[0]
-	if d.BriefSha256 != brief || (d.AllowDelegation == 1) != r.AllowDelegation {
+	if d.BriefSha256 != brief || (d.AllowDelegation == 1) != r.AllowDelegation ||
+		target != (ModelTarget{Upstream: d.Upstream, Model: d.Model, Effort: d.Effort}) {
 		return nil, fmt.Errorf("history: that delegation was already admitted with other input: %w", ErrInvalid)
 	}
 	return &Child{RunID: d.ChildRunID, ConversationID: d.ConversationID, Depth: int(d.Depth), Duplicate: true}, nil
 }
 
 // admit checks the parent's lifecycle and the policy, then records child.
-func (p *Pending) admit(ctx context.Context, q *sqldb.Queries, child *Pending, r ChildRequest, brief string, now int64) error {
-	parent, err := q.AdmissionParent(ctx, p.RunID)
-	if err != nil {
-		return err
-	}
+func (p *Pending) admit(ctx context.Context, q *sqldb.Queries, child *Pending, r ChildRequest, brief string,
+	parent sqldb.AdmissionParentRow, target ModelTarget, now int64,
+) error {
 	switch {
 	case parent.Outcome.Valid || parent.Decided:
 		return refuse(fmt.Errorf("%w: the parent run has ended", ErrRefused))
@@ -257,7 +272,7 @@ func (p *Pending) admit(ctx context.Context, q *sqldb.Queries, child *Pending, r
 		return err
 	}
 	if err := q.InsertConversation(ctx, sqldb.InsertConversationParams{
-		ID: child.ID, Workspace: parent.Workspace, Endpoint: parent.Endpoint, Upstream: parent.Upstream, Model: parent.Model,
+		ID: child.ID, Workspace: parent.Workspace, Endpoint: parent.Endpoint, Upstream: target.Upstream, Model: target.Model,
 		CreatedAt: now, UpdatedAt: now, Activity: activity,
 	}); err != nil {
 		return err
@@ -267,11 +282,20 @@ func (p *Pending) admit(ctx context.Context, q *sqldb.Queries, child *Pending, r
 	if err := p.s.insertRun(ctx, q, child, parent.Workspace, r.Brief, randomID(), o, now); err != nil {
 		return err
 	}
+	if err := recordModelTarget(ctx, q, child.RunID, target); err != nil {
+		return err
+	}
 	return q.InsertDelegation(ctx, sqldb.InsertDelegationParams{
 		ChildRunID: child.RunID, ParentRunID: p.RunID, RootRunID: root, Depth: int64(child.Depth),
 		AllowDelegation: boolInt(r.AllowDelegation), RequestID: r.RequestID, CallID: r.CallID, OperationID: r.OperationID,
 		// The parent's storage row in grants, which the schema requires.
 		ParentGrantID: parent.GrantID, BriefSha256: brief, ObjectiveRev: rev, AcceptedAt: now,
+	})
+}
+
+func recordModelTarget(ctx context.Context, q *sqldb.Queries, run string, target ModelTarget) error {
+	return q.InsertRunModelTarget(ctx, sqldb.InsertRunModelTargetParams{
+		RunID: run, Upstream: target.Upstream, Model: target.Model, Effort: target.Effort,
 	})
 }
 
