@@ -305,6 +305,7 @@ private struct Composer: View {
     @Bindable var model: AppModel
     let own: FollowUpSession?
     let conversationID: String?
+    @State private var selection: TextSelection?
     @FocusState private var focused: Bool
 
     private var isNew: Bool { conversationID == nil }
@@ -324,7 +325,7 @@ private struct Composer: View {
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 20)
+        let shape = RoundedRectangle(cornerRadius: 18)
         VStack(alignment: .leading, spacing: 6) {
             if let elsewhere {
                 HStack(spacing: 8) {
@@ -338,26 +339,38 @@ private struct Composer: View {
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 12)
             }
-            HStack(alignment: .bottom, spacing: 10) {
-                TextField(placeholder, text: $model.draft, axis: .vertical)
+            HStack(alignment: .bottom, spacing: 8) {
+                if let checkout = model.selectedCheckout {
+                    ComposerModelPicker(model: model, isNew: isNew)
+                        .id(ComposerKey(checkout: checkout.path, conversation: conversationID))
+                }
+                TextField(placeholder, text: $model.draft, selection: $selection,
+                          prompt: Text(placeholder).foregroundStyle(.secondary), axis: .vertical)
                     .textFieldStyle(.plain)
                     .font(.system(size: 15))
                     .lineLimit(1...10)
                     .focused($focused)
                     .onKeyPress(.return, phases: .down) { key in
-                        // Leave Shift-Return to the native multiline field.
+                        if key.modifiers == .shift {
+                            insertLineBreak()
+                            return .handled
+                        }
                         guard key.modifiers.isEmpty else { return .ignored }
                         send()
                         return .handled
                     }
-                    .padding(.vertical, 7)
-                    .padding(.leading, 8)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .frame(minHeight: 36)
+                    .glassEffect(.regular, in: shape)
+                    .overlay {
+                        if focused {
+                            shape.strokeBorder(.primary.opacity(0.20))
+                                .allowsHitTesting(false)
+                        }
+                    }
                     .layoutPriority(1)
-                if let checkout = model.selectedCheckout {
-                    ComposerModelPicker(model: model, isNew: isNew)
-                        .id(ComposerKey(checkout: checkout.path, conversation: conversationID))
-                }
-                HStack(spacing: 8) {
+                HStack(spacing: 4) {
                     if let own, own.isRunning {
                         ComposerStopButton(stopping: own.stopRequested) { model.stopFollowUp() }
                     } else {
@@ -369,10 +382,7 @@ private struct Composer: View {
                         sendButton
                     }
                 }
-                .controlSize(.large)
             }
-            .padding(10)
-            .glassEffect(.regular, in: shape)
         }
         .modifier(ConversationColumn())
         .padding(.top, 6)
@@ -391,15 +401,36 @@ private struct Composer: View {
 
     private var sendButton: some View {
         let steering = hosted?.isActive == true
-        return Button(action: send) {
-            Image(systemName: "arrow.up").fontWeight(.semibold).frame(width: 20, height: 20)
+        let button = Button(action: send) {
+            Image(systemName: "arrow.up").font(.body.weight(.semibold))
+                .frame(width: 24, height: 24)
         }
-        .buttonStyle(.borderedProminent)
+        return Group {
+            if canSend {
+                button.buttonStyle(.glassProminent)
+            } else {
+                button.buttonStyle(.glass).disabled(true)
+            }
+        }
         .buttonBorderShape(.circle)
-        .disabled(!canSend)
+        .controlSize(.large)
         .accessibilityLabel(steering ? "Send steering message" : "Send message")
         .help(steering ? "Send steering message (Return). Shift-Return inserts a new line."
                        : "Send message (Return). Shift-Return inserts a new line.")
+    }
+
+    private func insertLineBreak() {
+        var text = model.draft
+        let range: Range<String.Index>
+        if case .selection(let selected) = selection?.indices {
+            range = selected
+        } else {
+            range = text.endIndex..<text.endIndex
+        }
+        let prefix = text.distance(from: text.startIndex, to: range.lowerBound)
+        text.replaceSubrange(range, with: "\n")
+        model.draft = text
+        selection = TextSelection(insertionPoint: text.index(text.startIndex, offsetBy: prefix + 1))
     }
 
     private func send() {
@@ -418,10 +449,12 @@ private struct ComposerStopButton: View {
 
     var body: some View {
         Button(action: stop) {
-            Image(systemName: "stop.fill").frame(width: 20, height: 20)
+            Image(systemName: "stop.fill").font(.body.weight(.semibold))
+                .frame(width: 24, height: 24)
         }
-        .buttonStyle(.bordered)
+        .buttonStyle(.glass)
         .buttonBorderShape(.circle)
+        .controlSize(.large)
         .disabled(stopping)
         .accessibilityLabel(stopping ? "Stopping" : "Stop reply")
         .help(stopping ? "Stopping…" : "Stop this reply")
