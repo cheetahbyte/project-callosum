@@ -25,9 +25,11 @@ func TestPinnedTurnCompetingWriters(t *testing.T) {
 	}
 	next.RequestID = "competing"
 	_, err = rt.Run(deadline(t), next, nil)
-	lifeRefusal(t, err, runtime.RefusedConversationLive)
-	if _, err := working.finish(t, g); err != nil {
-		t.Fatal(err)
+	if got := lifeRefusal(t, err, runtime.RefusedConversationLive); got.RunID != second.RunID {
+		t.Fatalf("busy refusal = %+v, want run %s", got, second.RunID)
+	}
+	if _, finishErr := working.finish(t, g); finishErr != nil {
+		t.Fatal(finishErr)
 	}
 	_, err = rt.Run(deadline(t), next, nil)
 	if !errors.Is(err, runtime.ErrStaleRevision) {
