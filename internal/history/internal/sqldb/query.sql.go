@@ -531,7 +531,7 @@ func (q *Queries) ChildLinks(ctx context.Context, parentRunID string) ([]ChildLi
 
 const clientRequest = `-- name: ClientRequest :many
 SELECT r.id, r.conversation_id, r.seq, r.outcome, c.workspace, u.content AS prompt, rec.disposition, w.side_of_run_id,
-       w.side_kind, so.conversation_id AS side_of_conversation, c.handoff_of
+       w.side_kind, so.conversation_id AS side_of_conversation, c.handoff_of, w.follows_run_id
 FROM work_runs w
 JOIN runs r ON r.id = w.run_id
 JOIN conversations c ON c.id = r.conversation_id
@@ -553,6 +553,7 @@ type ClientRequestRow struct {
 	SideKind           sql.NullString
 	SideOfConversation sql.NullString
 	HandoffOf          sql.NullString
+	FollowsRunID       sql.NullString
 }
 
 func (q *Queries) ClientRequest(ctx context.Context, clientRequestID sql.NullString) ([]ClientRequestRow, error) {
@@ -576,6 +577,7 @@ func (q *Queries) ClientRequest(ctx context.Context, clientRequestID sql.NullStr
 			&i.SideKind,
 			&i.SideOfConversation,
 			&i.HandoffOf,
+			&i.FollowsRunID,
 		); err != nil {
 			return nil, err
 		}
@@ -991,6 +993,87 @@ func (q *Queries) EndResponsibility(ctx context.Context, arg EndResponsibilityPa
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const findAssistantWork = `-- name: FindAssistantWork :many
+WITH candidates AS (
+    SELECT a.id AS assistant_id, a.name AS assistant_name, resp.id AS responsibility_id,
+           w.id AS work_id, r.id AS run_id, r.conversation_id, r.started_at,
+           CAST(coalesce(r.outcome, rec.disposition) AS TEXT) AS outcome,
+           instr(lower(resp.objective), lower(?2)) > 0 AS objective_matched,
+           instr(lower(coalesce(answer.content, '')), lower(?2)) > 0 AS answer_matched
+    FROM assistant_work w
+    JOIN assistants a ON a.id = w.assistant_id
+    JOIN assistant_responsibilities resp ON resp.id = w.responsibility_id AND resp.assistant_id = a.id
+    JOIN runs r ON r.id = w.run_id AND r.conversation_id = w.conversation_id
+    JOIN conversations c ON c.id = r.conversation_id
+    LEFT JOIN messages answer ON answer.run_id = r.id AND answer.conversation_id = c.id AND answer.role = 'assistant'
+    LEFT JOIN recoveries rec ON rec.run_id = r.id
+    WHERE c.workspace = ?3 AND resp.workspace = ?3
+      AND (?4 = '' OR a.name = ?4)
+      AND (r.outcome IS NOT NULL OR rec.disposition IS NOT NULL)
+)
+SELECT assistant_id, assistant_name, responsibility_id, work_id, run_id, conversation_id, started_at, outcome, objective_matched, answer_matched FROM candidates WHERE objective_matched OR answer_matched
+ORDER BY started_at DESC, run_id DESC LIMIT ?1
+`
+
+type FindAssistantWorkParams struct {
+	ResultLimit   int64
+	Query         string
+	Workspace     string
+	AssistantName interface{}
+}
+
+type FindAssistantWorkRow struct {
+	AssistantID      string
+	AssistantName    string
+	ResponsibilityID string
+	WorkID           string
+	RunID            string
+	ConversationID   string
+	StartedAt        int64
+	Outcome          string
+	ObjectiveMatched bool
+	AnswerMatched    bool
+}
+
+func (q *Queries) FindAssistantWork(ctx context.Context, arg FindAssistantWorkParams) ([]FindAssistantWorkRow, error) {
+	rows, err := q.db.QueryContext(ctx, findAssistantWork,
+		arg.ResultLimit,
+		arg.Query,
+		arg.Workspace,
+		arg.AssistantName,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FindAssistantWorkRow
+	for rows.Next() {
+		var i FindAssistantWorkRow
+		if err := rows.Scan(
+			&i.AssistantID,
+			&i.AssistantName,
+			&i.ResponsibilityID,
+			&i.WorkID,
+			&i.RunID,
+			&i.ConversationID,
+			&i.StartedAt,
+			&i.Outcome,
+			&i.ObjectiveMatched,
+			&i.AnswerMatched,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const findAutomationRun = `-- name: FindAutomationRun :many
@@ -4322,6 +4405,87 @@ func (q *Queries) WorkRunRequest(ctx context.Context, clientRequestID sql.NullSt
 			return nil, err
 		}
 		items = append(items, run_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const workspaceAssistantResults = `-- name: WorkspaceAssistantResults :many
+SELECT w.id AS trigger_id, w.assistant_id, w.responsibility_id, r.id AS run_id,
+       r.conversation_id, r.outcome, rec.disposition
+FROM assistant_responsibilities a
+JOIN assistant_work w ON w.responsibility_id = a.id
+JOIN runs r ON r.id = w.run_id
+LEFT JOIN recoveries rec ON rec.run_id = r.id
+WHERE a.workspace = ? AND (r.outcome IS NOT NULL OR rec.disposition IS NOT NULL)
+ORDER BY w.triggered_at, w.id
+`
+
+type WorkspaceAssistantResultsRow struct {
+	TriggerID        string
+	AssistantID      string
+	ResponsibilityID string
+	RunID            string
+	ConversationID   string
+	Outcome          sql.NullString
+	Disposition      sql.NullString
+}
+
+func (q *Queries) WorkspaceAssistantResults(ctx context.Context, workspace string) ([]WorkspaceAssistantResultsRow, error) {
+	rows, err := q.db.QueryContext(ctx, workspaceAssistantResults, workspace)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []WorkspaceAssistantResultsRow
+	for rows.Next() {
+		var i WorkspaceAssistantResultsRow
+		if err := rows.Scan(
+			&i.TriggerID,
+			&i.AssistantID,
+			&i.ResponsibilityID,
+			&i.RunID,
+			&i.ConversationID,
+			&i.Outcome,
+			&i.Disposition,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const workspaceAssistantWorkIDs = `-- name: WorkspaceAssistantWorkIDs :many
+SELECT w.id
+FROM assistant_responsibilities a JOIN assistant_work w ON w.responsibility_id = a.id
+WHERE a.workspace = ?
+`
+
+func (q *Queries) WorkspaceAssistantWorkIDs(ctx context.Context, workspace string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, workspaceAssistantWorkIDs, workspace)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

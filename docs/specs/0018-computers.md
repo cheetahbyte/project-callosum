@@ -26,17 +26,47 @@ The Runtime keeps no per-Computer, per-Workspace or per-Capability policy: no Gr
 
 ## Execution
 
-- **Selection.** `runtime.Request.Computer` and `ComputerWorkspace` name one paired Computer and one Workspace of it, together or not at all, for one ordinary agent run. `runtime.Options.Computers` supplies the hub; without it the request is refused before anything is recorded or sent. Side questions and follow-ups are refused. Nothing is persisted or restored, and delegated children do not receive it. Nothing in `cmd/callosum` or the desktop selects a Computer yet.
+- **Selection.** `runtime.Request.Computer` and `ComputerWorkspace` name one paired Computer and one Workspace of it, together or not at all, for one ordinary agent run. `runtime.Options.Computers` supplies the hub; without it the request is refused before anything is recorded or sent. Side questions and follow-ups are refused. Nothing is persisted or restored, and delegated children do not receive it. The dedicated `callosum-computer` adapter selects the pair for a foreground run; `cmd/callosum` and the desktop do not select a Computer yet.
 - **Tools.** Only a run that selected a Computer is offered `computer_list(path, offset?)` and `computer_read(path, offset?)`, on exactly that pair. Paths are relative; one that leaves the workspace lexically is rejected before dispatch. The model cannot name another Computer or Workspace.
 - **Trace.** Each call is an ordinary operation of the run in work history, recorded before dispatch with its outcome and effect. Its operation ID is the Computer operation ID: the hub's diagnostics, the Computer's operation frame and the report returned to the model all carry it. The report (`status`, `operation_id`, `computer`, `workspace`, result or error) is stored like any tool result, only where the run retains context.
 - **Statuses.** `ok` is outcome `ok`. `failed`, `denied` and `disconnected` are outcome `error` with effect `none`; nothing was sent for the latter two. `interrupted` (sent, connection lost) and `cancelled` are effect `unknown`: the operation is never replayed and an interrupted result is never masked from the context. A later reconnect does not resume or repeat it. If the model asks again that is a new operation of its own.
 - **No fallback.** The Runtime never substitutes another Computer or the local workspace, and does not wait for a disconnected Computer.
+
+## Operator workflow
+
+Build `./cmd/callosum-computer`. Keep the Computer hub and the Computer process running in separate foreground terminals. The following loopback example uses two disjoint owner-only state directories and two existing Workspace directories:
+
+```sh
+# Hub machine: explicitly open the Computer listener. No other command listens on TCP.
+callosum-computer runtime serve --state "$HOME/.callosum-hub" --listen 127.0.0.1:7777
+
+# Hub machine (another terminal): issue and redeem a one-time token over stdin.
+callosum-computer runtime pair --state "$HOME/.callosum-hub" --name sample-box |
+  callosum-computer computer pair --state "$HOME/.callosum-box"
+
+# Computer side: advertise the named read-only Workspace and dial out.
+callosum-computer computer serve --state "$HOME/.callosum-box" --workspace "docs=$HOME/sample-docs"
+
+# Hub machine: find the paired ID and confirm that docs is advertised.
+callosum-computer runtime computers --state "$HOME/.callosum-hub"
+
+# A foreground run on the hub machine, with the normal Callosum model settings.
+callosum-computer runtime run --state "$HOME/.callosum-hub" --cwd "$HOME/local-checkout" \
+  --computer CMP_ID --computer-workspace docs 'List the selected Computer Workspace and read notes.txt.'
+
+callosum-computer runtime revoke --state "$HOME/.callosum-hub" --computer CMP_ID
+```
+
+For a separate machine, explicitly bind the hub to an interface reachable by the outbound Computer. On a wildcard bind or when the dial address differs, pass `runtime pair --addr HOST:PORT`. Transfer the token privately and feed it to `computer pair` on stdin; never put it in argv, shared files or logs. `runtime pair` writes the credential only to stdout. Keep identity directories out of exposed Workspaces. The hub's local operator socket is owner-only and never exposed over TCP. Any process of the hub OS user can use it.
+
+The local checkout is still the run's ordinary Workspace: local agent tools run as your OS user. `--computer-workspace` names a separate advertised Workspace on the paired Computer, not a local path. Model credentials stay on the run machine. `runtime run` prints the answer on stdout; stderr shows the run ID, remote operation IDs and their recorded outcomes/effects, not tool payloads. Work history uses `CALLOSUM_HOME` (default `~/.callosum`), or `--data DIR` for this invocation. `--retain` opts in to saving model and tool context. Ctrl-C stops the process it is sent to. Stopping the hub or the Computer never replays an operation; if the run loses the hub's confirmation after dispatch, the trace records an unknown effect.
 
 ## Acceptance
 
 Proof is `internal/computer` (hub and agent against hand-written peers on loopback) and `internal/runtime/computer_test.go` (real runs against a real agent and scripted peers, all in temporary directories):
 
 - [x] A run lists and reads a paired Computer's Workspace and the operations trace to the run.
+- [x] `TestPairedComputerWorkflowAcrossProcesses` in `cmd/callosum-computer` pairs and advertises a real loopback Computer, uses a scripted model to list and read the selected Workspace from a separate run process, and matches the result IDs to the durable operations and the operator trace. The fixture uses no external account or model.
 - [x] A disconnect mid-operation is `interrupted` with unknown effect; the Computer sees one operation, even after it reconnects.
 - [x] An unavailable Computer never falls back to another Computer or a local file.
 - [x] An unadvertised Workspace or Capability is `denied` without reaching the Computer; the Computer refuses escapes and unexposed Workspaces itself.
@@ -44,4 +74,4 @@ Proof is `internal/computer` (hub and agent against hand-written peers on loopba
 
 ## Not yet
 
-An operator interface and process (`cmd/callosum-computer`), a client flag or UI to select a Computer, durable pairing in the Runtime process of `cmd/callosum`, writes, shell, PTYs, browser or GUI Capabilities, large file streaming, provisioning, key rotation, multi-user access and NAT relays. Reading a remote Workspace is not recorded as a file change.
+Pairing and selection from `cmd/callosum` or the desktop, remote writes, shell, PTYs, browser or GUI Capabilities, large file streaming, provisioning, key rotation, multi-user access and NAT relays. Reading a remote Workspace is not recorded as a file change.

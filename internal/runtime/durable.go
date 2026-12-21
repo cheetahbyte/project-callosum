@@ -36,6 +36,15 @@ func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, as
 		return inference.Result{}, err
 	}
 	binding := history.Binding{Workspace: workspace, Endpoint: cfg.Endpoint, Upstream: cfg.Upstream, Model: cfg.Model}
+	if req.ExpectedRunID != "" {
+		// Return a durable receipt before checking liveness or the current pin.
+		err = store.Duplicate(ctx, binding, req.Conversation, req.Prompt, history.Options{
+			ClientRequest: req.RequestID, ExpectedRunID: req.ExpectedRunID,
+		})
+		if err != nil {
+			return inference.Result{}, beginError(err, admission{Request: req})
+		}
+	}
 	d, err := classify(ctx, store, binding, admission{
 		Request: req, limited: limited, switchModel: kept.SwitchModel, switchedFrom: kept.SwitchedFrom, assistantTriggerID: assistantTriggerID,
 	})
@@ -213,6 +222,7 @@ func (rt *Runtime) accept(ctx context.Context, store *history.Store, b history.B
 		Tools:         d.agent(),
 		Retain:        d.Retain,
 		ClientRequest: d.RequestID,
+		ExpectedRunID: d.ExpectedRunID,
 		Check: func(prior []history.Turn, snapshot string) error {
 			return inference.CheckRunContext(d.MaxContextBytes, priorTurns(prior), snapshot, d.guidance, d.skills, d.Prompt)
 		},
@@ -302,7 +312,8 @@ func busyError(ctx context.Context, store *history.Store, b history.Binding, d a
 		return err
 	}
 	dup := store.Duplicate(ctx, b, d.Conversation, d.Prompt, history.Options{
-		Tools: d.agent(), Retain: d.Retain, ClientRequest: d.RequestID, HandoffOf: d.HandoffOf, HandoffModel: d.switchModel,
+		Tools: d.agent(), Retain: d.Retain, ClientRequest: d.RequestID, ExpectedRunID: d.ExpectedRunID,
+		HandoffOf: d.HandoffOf, HandoffModel: d.switchModel,
 		AssistantTriggerID: d.assistantTriggerID, AssistantRoute: d.assistantRoute,
 	})
 	if _, ok := errors.AsType[*history.DuplicateError](dup); ok {

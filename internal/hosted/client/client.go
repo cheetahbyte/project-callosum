@@ -160,6 +160,17 @@ func (c *Client) Snapshot(ctx context.Context, runID string) (wire.Snapshot, err
 	return snap, err
 }
 
+// Conversation returns the latest run snapshot of the exact conversation ID.
+// Pass a ctx with a deadline: none is imposed here.
+func (c *Client) Conversation(ctx context.Context, conversationID string) (wire.Snapshot, error) {
+	var snap wire.Snapshot
+	if conversationID == "" {
+		return snap, errors.New("empty conversation ID")
+	}
+	err := c.call(ctx, http.MethodGet, "/v1/conversations/"+url.PathEscape(conversationID), nil, &snap)
+	return snap, err
+}
+
 // Cancel asks the host to cancel a run and returns its state. It is
 // idempotent. Pass a ctx with a deadline: none is imposed here.
 func (c *Client) Cancel(ctx context.Context, runID string) (wire.Snapshot, error) {

@@ -27,7 +27,9 @@ const assistantUsage = `Usage: callosum assistant create NAME
        callosum assistant repeats
        callosum assistant serve
        callosum assistant followup [--request-id ID] [--timeout 30m] [--model M] [--effort E] RESPONSIBILITY_ID "prompt"
+       callosum assistant find [--assistant NAME] [--limit N] QUERY
        callosum assistant inbox
+       callosum assistant watch
        callosum assistant status NAME
 
 An assistant is a named identity in CALLOSUM_HOME with memory you give it
@@ -52,7 +54,9 @@ repeat saves an interval; keep assistant serve running in this checkout
 for checks to run. Each uses the owner's model settings and native tools
 and can incur model costs. Missed intervals are not replayed. Ctrl-C stops
 the owner and its current check. unrepeat stops future checks only.
-repeats and inbox inspect schedules and recent work without inference.`
+repeats and inbox inspect schedules and recent work without inference.
+watch prints new settled results from this checkout, without inference
+or replay. Ctrl-C stops only the watch.`
 
 // assistantCommand runs `callosum assistant ...`. Each subcommand is one
 // call into the runtime; this function only parses and renders.
@@ -66,10 +70,14 @@ func assistantCommand(args []string, out, errOut io.Writer) int {
 	}
 	sub := args[0]
 	switch sub {
+	case "find":
+		return assistantFind(args[1:], out, errOut)
 	case "followup":
 		return assistantFollowUpCommand(args[1:], out, errOut)
 	case "repeat", "unrepeat", "repeats", "serve":
 		return repeatCommand(args, out, errOut)
+	case "watch":
+		return watchCommand(args[1:], out, errOut)
 	}
 	if sub == "inbox" && len(args) == 1 {
 		return assistantInbox(hostRuntime(), out, errOut)
