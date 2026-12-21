@@ -27,7 +27,7 @@ const usage = `Usage: callosum [--interactive] [LIMIT FLAGS] [--timeout 30m] [--
        callosum [--max-context-bytes N] resume --context ID
        callosum history RUN_ID
        callosum history --path PATH
-       callosum read conversations | conversation ID | run RUN_ID | changes PATH | timeline
+       callosum read threads | conversations | conversation ID | run RUN_ID | changes PATH | timeline
                      | assistants | assistant NAME | inbox | decision RUN_ID | readiness
        callosum [--upstream U] [--model M] [--effort E] config
        callosum skills

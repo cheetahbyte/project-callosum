@@ -3350,6 +3350,62 @@ func (q *Queries) ListRequests(ctx context.Context, runID string) ([]ModelReques
 	return items, nil
 }
 
+const listThreadPrompts = `-- name: ListThreadPrompts :many
+SELECT c.id, c.updated_at, latest.outcome, rec.disposition,
+       CAST(CASE WHEN EXISTS (SELECT 1 FROM assistant_work a WHERE a.run_id = initial.id)
+                 THEN '' ELSE coalesce(m.content, '') END AS TEXT) AS first_prompt,
+       CAST(coalesce(linked.work_id, pending.work_id, '') AS TEXT) AS assignment_id
+FROM conversations c
+LEFT JOIN runs initial ON initial.conversation_id = c.id AND initial.seq = 1
+LEFT JOIN messages m ON m.run_id = initial.id AND m.role = 'user'
+LEFT JOIN work_runs w ON w.run_id = initial.id
+LEFT JOIN project_agent_runs linked ON linked.run_id = initial.id
+LEFT JOIN project_agent_runs pending ON pending.request_id = w.client_request_id
+LEFT JOIN runs latest ON latest.id = (SELECT r.id FROM runs r WHERE r.conversation_id = c.id ORDER BY r.seq DESC LIMIT 1)
+LEFT JOIN recoveries rec ON rec.run_id = latest.id
+WHERE c.workspace = ?
+  AND NOT EXISTS (SELECT 1 FROM delegations d WHERE d.child_run_id = initial.id)
+`
+
+type ListThreadPromptsRow struct {
+	ID           string
+	UpdatedAt    int64
+	Outcome      sql.NullString
+	Disposition  sql.NullString
+	FirstPrompt  string
+	AssignmentID string
+}
+
+func (q *Queries) ListThreadPrompts(ctx context.Context, workspace string) ([]ListThreadPromptsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listThreadPrompts, workspace)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListThreadPromptsRow
+	for rows.Next() {
+		var i ListThreadPromptsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.UpdatedAt,
+			&i.Outcome,
+			&i.Disposition,
+			&i.FirstPrompt,
+			&i.AssignmentID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTurns = `-- name: ListTurns :many
 SELECT r.id, r.outcome, u.content AS prompt, a.content AS answer,
        w.run_id AS work_run_id, w.format, w.retain_context, rec.disposition, snap.content AS snapshot
