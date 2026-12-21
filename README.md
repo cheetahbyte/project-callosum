@@ -106,6 +106,27 @@ To correct the live work, steer it explicitly:
 
 `history RUN_ID` shows derived call states (`confirmed`, `unknown`, `not_started`, `refused`), `live=`, `follows=` (the previous run), and any recorded recovery decision. A run with neither a terminal outcome nor a recovery decision shows as an `"incomplete record"`. Inspection does not record recovery.
 
+### Assistant check-ins and inbox
+
+Create a named assistant and assign it a responsibility in this workspace:
+
+```sh
+./callosum assistant create reviewer
+./callosum assistant assign reviewer 'Check the project for regressions'
+```
+
+Use the printed responsibility ID to start work now or schedule one check-in:
+
+```sh
+./callosum assistant trigger "$responsibility"
+./callosum assistant schedule --trigger-id "$trigger" --at "$due" --start-within 30s --timeout 5m "$responsibility"
+./callosum assistant inbox
+```
+
+Set `responsibility` to the printed ID, `trigger` to a unique trigger ID and `due` to an RFC3339 time. Scheduling waits in the foreground for one due time; keep the process alive. Losing or cancelling it before dispatch leaves no timer, and missed windows or busy workspaces are not retried. A check-in starts a saved agent run with local tools and may incur model usage; it needs the Soma settings above. The timeout bounds the run, not the wait. See [check-ins](docs/specs/0037-assistant-check-ins.md).
+
+The inbox is a checkout-scoped, offline view of the latest recorded trigger per responsibility. Use its run and conversation IDs with `history` and `resume` to inspect saved results without another model call; `assistant status reviewer` shows that assistant's responsibilities and triggers. The [ADE inbox](docs/specs/0039-ade-inbox.md) is proposed, including a JSON read interface and desktop navigation.
+
 ### Schedule one command
 
 Run a [one-shot check](docs/specs/0015-automation.md) without a model. For example, in Fish on macOS, from a Git checkout:
