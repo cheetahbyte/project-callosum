@@ -4,6 +4,9 @@ set -euo pipefail
 fail() { printf '%s\n' "$*" >&2; exit 1; }
 
 [[ $(uname -s) == Darwin ]] || fail "The desktop package requires macOS."
+sdk_version=$(/usr/bin/xcrun --sdk macosx --show-sdk-version) || fail "Select Xcode with a macOS 27 SDK."
+[[ "$sdk_version" =~ ^27(\.[0-9]+)*$ ]] || fail "The desktop build requires a macOS 27 SDK (found $sdk_version). Select the matching Xcode."
+sdk_path=$(/usr/bin/xcrun --sdk macosx --show-sdk-path) || fail "Cannot locate the macOS 27 SDK."
 cd -P -- "$(dirname -- "$0")/.."
 desktop="$PWD/apps/desktop"
 build="$desktop/.build"
@@ -61,15 +64,23 @@ staged_app="$stage/Callosum.app"
 macos="$staged_app/Contents/MacOS"
 mkdir -p -- "$macos"
 
-swift_options=(--package-path "$desktop" --scratch-path "$stage/swift" -c release
+swift_options=(--package-path "$desktop" --scratch-path "$stage/swift" --sdk "$sdk_path" -c release
     --cache-path "$stage/cache" --config-path "$stage/config" --security-path "$stage/security"
     --manifest-cache local -Xswiftc -warnings-as-errors)
-swift build "${swift_options[@]}" --product CallosumDesktop
-swift_bin=$(swift build "${swift_options[@]}" --show-bin-path)
+/usr/bin/xcrun --sdk macosx swift build "${swift_options[@]}" --product CallosumDesktop
+swift_bin=$(/usr/bin/xcrun --sdk macosx swift build "${swift_options[@]}" --show-bin-path)
 cp -- "$swift_bin/CallosumDesktop" "$macos/"
+# Check the linked executable before replacing the existing bundle.
+/usr/bin/xcrun vtool -show-build "$macos/CallosumDesktop" | awk '
+    $1 == "minos" { min++; if ($2 != "27.0") bad = 1 }
+    $1 == "sdk" { sdk++; if ($2 !~ /^27\.[0-9]+(\.[0-9]+)?$/) bad = 1 }
+    END { exit (bad || min == 0 || min != sdk) }
+' || fail "CallosumDesktop must target macOS 27.0 and link against a macOS 27 SDK."
 go build -trimpath -o "$macos/callosum" ./cmd/callosum
 go build -trimpath -o "$macos/callosum-review" ./cmd/callosum-review
 /usr/bin/plutil -lint "$desktop/Info.plist"
+[[ $(/usr/bin/plutil -extract LSMinimumSystemVersion raw "$desktop/Info.plist") == 27.0 ]] ||
+    fail "The desktop bundle must require macOS 27.0."
 cp -- "$desktop/Info.plist" "$staged_app/Contents/"
 mkdir -- "$staged_app/Contents/Resources"
 printf '%s\n' "$marker_text" > "$staged_app/$marker"

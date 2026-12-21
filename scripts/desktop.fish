@@ -8,9 +8,11 @@ if set -q argv[1]; and begin
 end
 
 set -l scripts_dir (status dirname)
+# Never fall back to a previously built app if the current build fails.
+"$scripts_dir/build-desktop.sh"; or exit $status
 set -l app "$scripts_dir/../apps/desktop/.build/Callosum.app/Contents/MacOS/CallosumDesktop"
 if not test -f "$app"; or not test -x "$app"
-    printf '%s\n' 'desktop.fish: app executable missing or not executable; run scripts/build-desktop.sh first.' >&2
+    printf '%s\n' 'desktop.fish: scripts/build-desktop.sh did not produce an executable app.' >&2
     exit 1
 end
 

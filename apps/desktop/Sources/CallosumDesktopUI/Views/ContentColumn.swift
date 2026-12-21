@@ -26,6 +26,7 @@ struct ContentColumn: View {
                 Text("Choose a folder to start or revisit conversations in that project.")
             } actions: {
                 Button("Add Project…") { model.isAddingProject = true }
+                    .buttonStyle(.glassProminent)
                     .keyboardShortcut(.defaultAction)
             }
         } else if model.selectedProject == nil {
@@ -38,6 +39,7 @@ struct ContentColumn: View {
                 Text("Ask a question, share an idea, or pick up a conversation from the sidebar.")
             } actions: {
                 Button("New Conversation") { model.newConversation() }
+                    .buttonStyle(.glassProminent)
                     .keyboardShortcut(.defaultAction)
             }
         } else {

@@ -40,12 +40,13 @@ struct SidebarView: View {
                             Button { model.selectProject(path) } label: {
                                 HStack(spacing: 9) {
                                     Image(systemName: selected ? "folder.fill" : "folder")
-                                        .foregroundStyle(.blue).frame(width: 18)
+                                        .foregroundStyle(Color.accentColor).frame(width: 18)
                                     Text((path as NSString).lastPathComponent)
                                         .font(.system(size: 14, weight: .medium)).lineLimit(1)
                                 }
                             }
                             .buttonStyle(NavigationRow(selected: false))
+                            .accessibilityAddTraits(selected ? .isSelected : [])
                             .help(path)
                             .contextMenu { Button("Remove Project") { model.removeProject(path) } }
                             if selected { chats }
@@ -93,7 +94,7 @@ struct SidebarView: View {
                     ForEach(threads) { thread in
                         let selected = currentChat == thread.id
                         Button { _ = model.openThread(thread) } label: {
-                            chatLabel(thread.title, icon: selected ? "bubble.left.fill" : "bubble.left")
+                            chatLabel(thread.title, icon: selected ? "bubble.left.fill" : "bubble.left", selected: selected)
                         }
                         .buttonStyle(NavigationRow(selected: selected))
                         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -110,9 +111,11 @@ struct SidebarView: View {
         .padding(.bottom, 5)
     }
 
-    private func chatLabel(_ title: String, icon: String) -> some View {
+    private func chatLabel(_ title: String, icon: String, selected: Bool = false) -> some View {
         HStack(spacing: 9) {
-            Image(systemName: icon).foregroundStyle(.secondary).frame(width: 15)
+            Image(systemName: icon)
+                .foregroundStyle(selected ? Color.accentColor : Color.secondary)
+                .frame(width: 16)
             Text(title).lineLimit(1).truncationMode(.tail)
         }
     }
@@ -130,9 +133,9 @@ private struct NavigationRow: ButtonStyle {
         configuration.label
             .foregroundStyle(.primary)
             .padding(.horizontal, 9)
-            .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
-            .background(.primary.opacity(selected ? 0.095 : hovered || configuration.isPressed ? 0.05 : 0),
-                        in: RoundedRectangle(cornerRadius: 9))
+            .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+            .background(.primary.opacity(configuration.isPressed ? 0.16 : selected ? 0.11 : hovered ? 0.055 : 0),
+                        in: RoundedRectangle(cornerRadius: 12))
             .contentShape(Rectangle())
             .onHover { hovered = $0 }
     }

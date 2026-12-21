@@ -14,7 +14,7 @@ public struct CallosumScenes: Scene {
             RootView(model: model)
         }
         .defaultSize(width: 1120, height: 740)
-        .windowToolbarStyle(.unifiedCompact)
+        .windowToolbarStyle(.unified)
         .commands {
             SidebarCommands()
             CommandGroup(after: .newItem) {
@@ -72,22 +72,25 @@ public struct CallosumScenes: Scene {
 }
 
 struct RootView: View {
+    @AppStorage("darkWorkspace") private var darkWorkspace = true
     @Bindable var model: AppModel
 
     var body: some View {
         NavigationSplitView {
             SidebarView(model: model)
                 .scrollContentBackground(.hidden)
-                .background { WindowSurface(material: .sidebar).ignoresSafeArea(.container, edges: .vertical) }
                 .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 320)
         } detail: {
             ContentColumn(model: model)
-                .background { WindowSurface(material: .underWindowBackground).ignoresSafeArea() }
                 .inspector(isPresented: $model.isInspectorShown) {
                     InspectorView(model: model)
                         .inspectorColumnWidth(min: 240, ideal: 300, max: 460)
                 }
         }
+        .containerBackground(.clear, for: .window)
+        .background { WindowSurface().ignoresSafeArea() }
+        .preferredColorScheme(darkWorkspace ? .dark : nil)
+        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .modifier(WindowChrome(model: model))
         .fileImporter(isPresented: $model.isAddingProject, allowedContentTypes: [.folder]) { result in
             if case .success(let url) = result { model.addProject(url) }

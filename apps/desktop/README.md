@@ -1,19 +1,18 @@
 # Callosum desktop
 
-A native macOS app (SwiftUI, macOS 14 or newer) for the local `callosum` command. Pick a project and one of its checkouts, review what changed there, trace a changed file to the run and conversation responsible, read the conversation, send an explicit follow-up, or start a new conversation, each running in exactly that checkout. See [the spec](../../docs/specs/0022-ade.md).
+A native macOS app (SwiftUI, macOS 27, built with the macOS 27 SDK) for the local `callosum` command. Pick a project and one of its checkouts, review what changed there, trace a changed file to the run and conversation responsible, read the conversation, send an explicit follow-up, or start a new conversation, each running in exactly that checkout. See [the spec](../../docs/specs/0022-ade.md).
 
 The app is a client of the command. It loads saved conversations, runs and file changes through the versioned JSON interface in `callosum read`. It also runs `callosum-review` and `git worktree list`. It never opens the database.
 
 ## Start a work day
 
-From the repository root in Fish, build the local app and launch it:
+From the repository root, build and launch with Fish:
 
 ```fish
-scripts/build-desktop.sh
 fish scripts/desktop.fish
 ```
 
-The bundle is `apps/desktop/.build/Callosum.app`; it contains both command helpers. The launcher inherits your environment. To explicitly use an existing local Axon connection instead, run `fish scripts/desktop.fish --axon`. Do not paste credentials into commands or issue reports. The launcher does not start a host.
+The launcher rebuilds the app before every launch and stops if the selected Xcode has no macOS 27 SDK or the build fails. To build without launching, run `scripts/build-desktop.sh`. The bundle is `apps/desktop/.build/Callosum.app`; it contains both command helpers. The launcher inherits your environment. To explicitly use an existing local Axon connection instead, run `fish scripts/desktop.fish --axon`. Do not paste credentials into commands or issue reports. The launcher does not start a host.
 
 Select a project and checkout, then open Settings (Cmd-,) and refresh readiness. Readiness is an offline configuration check, not a connection test: configured does not mean reachable. With no checkout selected there is no readiness read. You can inspect saved work and edit drafts offline.
 

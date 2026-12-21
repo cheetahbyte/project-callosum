@@ -2,6 +2,7 @@ import CallosumKit
 import SwiftUI
 
 struct SettingsView: View {
+    @AppStorage("darkWorkspace") private var darkWorkspace = true
     let model: AppModel
     @State private var provider = ProviderSetupModel()
     @State private var readinessRevision = 0
@@ -10,6 +11,9 @@ struct SettingsView: View {
         let request = ProviderSetupModel.Request(
             checkout: model.selectedCheckout?.url, executable: model.resolved[.callosum], revision: readinessRevision)
         Form {
+            Section("Appearance") {
+                Toggle("Use dark workspace regardless of system appearance", isOn: $darkWorkspace)
+            }
             Section {
                 providerStatus(provider.status(for: request))
                 Button("Refresh Status") { readinessRevision += 1 }

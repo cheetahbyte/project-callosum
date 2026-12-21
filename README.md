@@ -4,14 +4,13 @@ One product, one repository, one roadmap. Callosum brings together the lessons o
 
 ## Getting started
 
-For the [native macOS app](apps/desktop/README.md), build and launch from the repository root:
+For the [native macOS app](apps/desktop/README.md), build and launch from the repository root with a macOS 27 SDK selected in Xcode:
 
 ```fish
-./scripts/build-desktop.sh
 fish scripts/desktop.fish
 ```
 
-The app includes the CLI and review helper. It inherits the launching shell's provider settings. If you already use Axon's local Soma connection, use `fish scripts/desktop.fish --axon` instead of the second command. This supplies only the endpoint and token. Open the composer’s model picker to search Soma by upstream or model and choose a supported reasoning effort. You can also set defaults in configuration or the environment. Settings checks configuration locally; it does not verify connectivity or send a prompt.
+The app includes the CLI and review helper. It inherits the launching shell's provider settings. If you already use Axon's local Soma connection, use `fish scripts/desktop.fish --axon` instead. This supplies only the endpoint and token. Open the composer’s model picker to search Soma by upstream or model and choose a supported reasoning effort. You can also set defaults in configuration or the environment. Settings checks configuration locally; it does not verify connectivity or send a prompt.
 
 ### Terminal
 

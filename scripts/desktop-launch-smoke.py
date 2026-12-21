@@ -37,6 +37,8 @@ class DesktopLaunchTest(unittest.TestCase):
         self.launcher = checkout / "scripts" / LAUNCHER.name
         self.launcher.parent.mkdir(parents=True)
         shutil.copyfile(LAUNCHER, self.launcher)
+        self.builder = self.launcher.with_name("build-desktop.sh")
+        self.install_builder("exit 0")
         self.receiver = checkout / "apps/desktop/.build/Callosum.app/Contents/MacOS/CallosumDesktop"
         self.receiver.parent.mkdir(parents=True)
         self.started = root / "receiver-started"
@@ -49,6 +51,10 @@ class DesktopLaunchTest(unittest.TestCase):
             "SMOKE_STARTED": str(self.started),
             **INHERITED,
         }
+
+    def install_builder(self, script):
+        self.builder.write_text(f"#!/bin/sh\n{script}\n", encoding="utf-8")
+        self.builder.chmod(0o700)
 
     def install_receiver(self, expected):
         self.receiver.write_text(
@@ -127,6 +133,20 @@ class DesktopLaunchTest(unittest.TestCase):
                 self.assertEqual(result.returncode, 2)
                 self.assertIn(b"Usage:", result.stderr)
                 self.assertFalse(self.started.exists())
+
+    def test_launch_builds_a_missing_bundle(self):
+        self.install_receiver(INHERITED)
+        staged = self.receiver.with_name("staged")
+        self.receiver.rename(staged)
+        self.install_builder(f'/bin/mv "{staged}" "{self.receiver}"')
+        self.assertEqual(self.launch().returncode, 42)
+        self.assertTrue(self.started.is_file())
+
+    def test_failed_build_does_not_launch_an_existing_bundle(self):
+        self.install_receiver(INHERITED)
+        self.install_builder("exit 71")
+        self.assertEqual(self.launch().returncode, 71)
+        self.assertFalse(self.started.exists())
 
     def test_missing_bundle_points_to_the_builder(self):
         result = self.launch()

@@ -30,6 +30,9 @@ struct WindowChrome: ViewModifier {
                     }
                     .menuIndicator(.hidden)
                     .help("More Actions")
+                }
+                ToolbarSpacer(.fixed, placement: .primaryAction)
+                ToolbarItem(placement: .primaryAction) {
                     Button { model.isInspectorShown.toggle() } label: {
                         Label(model.isInspectorShown ? "Hide Inspector" : "Show Inspector", systemImage: "sidebar.trailing")
                     }

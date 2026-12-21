@@ -10,13 +10,13 @@ struct ComposerModelPicker: View {
 
     var body: some View {
         Button { isPresented.toggle() } label: {
-            Label(title, systemImage: "slider.horizontal.3")
-                .lineLimit(1)
-                .truncationMode(.middle)
+            Image(systemName: "slider.horizontal.3")
+                .frame(width: 32, height: 32)
+                .background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
         }
-        .controlSize(.small)
+        .buttonStyle(.plain)
         .accessibilityLabel("Model: \(title)")
-        .help("Choose the upstream, model and reasoning effort for the next run")
+        .help("\(title) — Choose model and reasoning effort")
         .popover(isPresented: $isPresented, arrowEdge: .top) {
             ModelMenu(model: model, isNew: isNew, draft: .init(choice: model.composerModelChoice.trimmed))
                 .id(Source(checkout: model.selectedCheckout, tool: model.callosum,

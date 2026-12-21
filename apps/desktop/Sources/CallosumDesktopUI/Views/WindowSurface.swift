@@ -1,9 +1,9 @@
 import AppKit
 import SwiftUI
 
-/// System material follows the desktop, appearance and accessibility settings.
+/// The reading surface uses desktop blur; Liquid Glass belongs to the controls.
 struct WindowSurface: View {
-    let material: NSVisualEffectView.Material
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -12,7 +12,13 @@ struct WindowSurface: View {
             if reduceTransparency || contrast == .increased {
                 Color(nsColor: .windowBackgroundColor)
             } else {
-                BehindWindowMaterial(material: material)
+                BehindWindowMaterial()
+                    .overlay {
+                        if scheme == .dark {
+                            LinearGradient(colors: [.indigo.opacity(0.13), .clear, .orange.opacity(0.09)],
+                                           startPoint: .topTrailing, endPoint: .bottomLeading)
+                        }
+                    }
             }
         }
         .accessibilityHidden(true)
@@ -21,17 +27,13 @@ struct WindowSurface: View {
 }
 
 private struct BehindWindowMaterial: NSViewRepresentable {
-    let material: NSVisualEffectView.Material
-
     func makeNSView(context: Context) -> NSVisualEffectView {
         let view = NSVisualEffectView()
-        view.material = material
+        view.material = .sidebar
         view.blendingMode = .behindWindow
-        view.state = .followsWindowActiveState
+        view.state = .active
         return view
     }
 
-    func updateNSView(_ view: NSVisualEffectView, context: Context) {
-        view.material = material
-    }
+    func updateNSView(_ view: NSVisualEffectView, context: Context) {}
 }

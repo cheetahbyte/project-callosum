@@ -20,12 +20,13 @@ struct ConversationDetail: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            content
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            Composer(model: model, own: session, conversationID: id)
-        }
-        .navigationTitle(title)
+        content
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .safeAreaBar(edge: .bottom) {
+                Composer(model: model, own: session, conversationID: id)
+            }
+            .navigationTitle(title)
+            .navigationSubtitle(model.selectedCheckout.map { ($0.path as NSString).abbreviatingWithTildeInPath } ?? "")
     }
 
     @ViewBuilder private var content: some View {
@@ -85,13 +86,14 @@ struct ConversationDetail: View {
             .modifier(ConversationColumn())
         }
         .defaultScrollAnchor(.bottom)
+        .clipped()
     }
 }
 
 private struct ConversationColumn: ViewModifier {
     func body(content: Content) -> some View {
         content
-            .frame(maxWidth: 760, alignment: .leading)
+            .frame(maxWidth: 680, alignment: .leading)
             .padding(.horizontal, 24)
             .frame(maxWidth: .infinity)
     }
@@ -128,7 +130,7 @@ struct UserBubble: View {
     var label: String?
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 16)
+        let shape = RoundedRectangle(cornerRadius: 19)
         HStack {
             Spacer(minLength: 48)
             VStack(alignment: .trailing, spacing: 5) {
@@ -139,7 +141,7 @@ struct UserBubble: View {
                     .textSelection(.enabled)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
-                    .background(Color.primary.opacity(0.065), in: shape)
+                    .background(.primary.opacity(0.085), in: shape)
                     .overlay { shape.strokeBorder(Color.primary.opacity(0.07)) }
             }
         }
@@ -336,7 +338,7 @@ private struct Composer: View {
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 12)
             }
-            VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .bottom, spacing: 10) {
                 TextField(placeholder, text: $model.draft, axis: .vertical)
                     .textFieldStyle(.plain)
                     .font(.system(size: 15))
@@ -348,14 +350,14 @@ private struct Composer: View {
                         send()
                         return .handled
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.top, 14)
+                    .padding(.vertical, 7)
+                    .padding(.leading, 8)
+                    .layoutPriority(1)
+                if let checkout = model.selectedCheckout {
+                    ComposerModelPicker(model: model, isNew: isNew)
+                        .id(ComposerKey(checkout: checkout.path, conversation: conversationID))
+                }
                 HStack(spacing: 8) {
-                    if let checkout = model.selectedCheckout {
-                        ComposerModelPicker(model: model, isNew: isNew)
-                            .id(ComposerKey(checkout: checkout.path, conversation: conversationID))
-                    }
-                    Spacer(minLength: 4)
                     if let own, own.isRunning {
                         ComposerStopButton(stopping: own.stopRequested) { model.stopFollowUp() }
                     } else {
@@ -367,13 +369,10 @@ private struct Composer: View {
                         sendButton
                     }
                 }
-                .padding(.leading, 14)
-                .padding(.trailing, 10)
-                .padding(.bottom, 10)
+                .controlSize(.large)
             }
-            .background(.regularMaterial, in: shape)
-            .overlay { shape.strokeBorder(.separator).allowsHitTesting(false) }
-            .shadow(color: .black.opacity(0.08), radius: 8, y: 3)
+            .padding(10)
+            .glassEffect(.regular, in: shape)
         }
         .modifier(ConversationColumn())
         .padding(.top, 6)
@@ -397,7 +396,6 @@ private struct Composer: View {
         }
         .buttonStyle(.borderedProminent)
         .buttonBorderShape(.circle)
-        .tint(.blue)
         .disabled(!canSend)
         .accessibilityLabel(steering ? "Send steering message" : "Send message")
         .help(steering ? "Send steering message (Return). Shift-Return inserts a new line."
