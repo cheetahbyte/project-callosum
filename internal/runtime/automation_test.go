@@ -34,11 +34,14 @@ import (
 
 var commandAt = time.Date(2027, 1, 15, 2, 0, 0, 0, time.UTC)
 
-// countScript appends one line per launch to the file count in its
+// countLaunch appends one line per launch to the file count in its
 // working directory and prints "counted PID". Its first argument is
 // written verbatim to argv, so shell metacharacters stay literal.
-const countScript = `printf '%s\n' "$1" >> argv; echo x >> count; pwd -P > cwd; ` +
-	`env > env; if read -r line; then exit 9; fi; echo "counted $$"; exit "${2:-0}"`
+const countLaunch = `printf '%s\n' "$1" >> argv; echo x >> count; pwd -P > cwd; ` +
+	`env > env; if read -r line; then exit 9; fi; echo "counted $$"`
+
+const countScript = countLaunch + `; exit "${2:-0}"`
+const holdScript = countLaunch + `; exec /bin/sleep 60`
 
 // literalArg must reach the command unexpanded.
 const literalArg = `$(echo expanded) * "q" ; | $HOME`
@@ -401,7 +404,7 @@ func TestCommandOwnerProcess(t *testing.T) {
 	req := runtime.CommandRequest{
 		RequestID: in.RequestID, At: commandAt, StartWithin: 30 * time.Second, Timeout: time.Minute, Cwd: in.Workspace,
 		// After counting, the command waits for its owner's death.
-		Argv:   []string{"/bin/sh", "-c", countScript + "; exec sleep 60", "fixture", literalArg},
+		Argv:   []string{"/bin/sh", "-c", holdScript, "fixture", literalArg},
 		Stdout: writerFunc(say),
 	}
 	res, err := rt.RunCommand(context.Background(), req, nil)
@@ -534,7 +537,7 @@ func TestOwnerDeathIsRecoveredWithoutReplay(t *testing.T) {
 func ownerRequest(h *commandHost, requestID string) runtime.CommandRequest {
 	return runtime.CommandRequest{
 		RequestID: requestID, At: commandAt, StartWithin: 30 * time.Second, Timeout: time.Minute, Cwd: h.workspace,
-		Argv: []string{"/bin/sh", "-c", countScript + "; exec sleep 60", "fixture", literalArg},
+		Argv: []string{"/bin/sh", "-c", holdScript, "fixture", literalArg},
 	}
 }
 
