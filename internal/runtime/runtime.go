@@ -257,7 +257,7 @@ type Request struct {
 	// variables explicitly named by the definition are read from the host.
 	MCPServerFile string
 	// Computer and ComputerWorkspace select one paired computer and one of
-	// its granted workspaces for this agent run only: the run is offered
+	// its advertised workspaces for this agent run only: the run is offered
 	// computer_list and computer_read on exactly that pair, never another,
 	// and nothing is persisted. Both or neither are set.
 	Computer, ComputerWorkspace string

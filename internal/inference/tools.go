@@ -437,6 +437,9 @@ func (c *toolCall) decide() {
 	clean := path.Clean(filepath.ToSlash(a.Path))
 	if clean != "." && (path.IsAbs(clean) || !filepath.IsLocal(filepath.FromSlash(clean))) {
 		c.decision, c.reject = DecisionRejected, outsideText
+		if isRemote(c.name) {
+			c.reject = "rejected: use a path relative to the selected remote workspace"
+		}
 		return
 	}
 	c.path = clean
