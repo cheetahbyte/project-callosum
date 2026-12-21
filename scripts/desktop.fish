@@ -47,8 +47,6 @@ if set -q argv[1]
         printf '%s\n' 'desktop.fish: expected a valid Soma URL and token in ~/.axon/connection.json.' >&2
         exit 1
     end
-    set -lx SOMA_UPSTREAM melious
-    set -lx SOMA_MODEL deepseek-v4.1-flash-1214
     exec "$app"
 end
 

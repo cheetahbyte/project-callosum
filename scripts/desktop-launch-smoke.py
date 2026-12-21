@@ -96,7 +96,7 @@ class DesktopLaunchTest(unittest.TestCase):
         self.assertEqual(self.launch().returncode, 42)
         self.assertTrue(self.started.is_file())
 
-    def test_axon_selects_the_model_and_only_overrides_soma_settings(self):
+    def test_axon_only_overrides_connection(self):
         self.enable_jq()
         self.env["fish_trace"] = "1"
         for url in (AXON["url"], "https://axon.invalid/soma/v2", "http://[::1]:12345"):
@@ -106,11 +106,18 @@ class DesktopLaunchTest(unittest.TestCase):
                     **INHERITED,
                     "SOMA_URL": url,
                     "SOMA_TOKEN": AXON["token"],
-                    "SOMA_UPSTREAM": "melious",
-                    "SOMA_MODEL": "deepseek-v4.1-flash-1214",
                 })
                 self.assertEqual(self.launch("--axon").returncode, 42)
                 self.assertTrue(self.started.is_file())
+
+    def test_axon_leaves_unset_targets_for_config_or_composer(self):
+        self.enable_jq()
+        self.write_connection(json.dumps(AXON))
+        self.env.pop("SOMA_MODEL")
+        self.env.pop("SOMA_UPSTREAM")
+        self.install_receiver({"SOMA_URL": AXON["url"], "SOMA_TOKEN": AXON["token"],
+                               "SOMA_MODEL": None, "SOMA_UPSTREAM": None})
+        self.assertEqual(self.launch("--axon").returncode, 42)
 
     def test_bad_arguments_do_not_start_the_app(self):
         self.install_receiver(INHERITED)

@@ -11,7 +11,7 @@ For the [native macOS app](apps/desktop/README.md), build and launch from the re
 fish scripts/desktop.fish
 ```
 
-The app includes the CLI and review helper. It inherits the launching shell's provider settings. If you already use Axon's local Soma connection, use `fish scripts/desktop.fish --axon` instead of the second command. Settings checks configuration locally; it does not verify connectivity or send a prompt.
+The app includes the CLI and review helper. It inherits the launching shell's provider settings. If you already use Axon's local Soma connection, use `fish scripts/desktop.fish --axon` instead of the second command. This supplies only the endpoint and token. Choose your upstream and model through configuration or the environment, e.g. `env SOMA_UPSTREAM=chatgpt SOMA_MODEL=gpt-6.2-sol fish scripts/desktop.fish --axon`. Settings checks configuration locally; it does not verify connectivity or send a prompt.
 
 ### Terminal
 
