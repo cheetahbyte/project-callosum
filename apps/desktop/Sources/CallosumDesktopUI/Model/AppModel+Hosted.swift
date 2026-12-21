@@ -113,7 +113,8 @@ extension AppModel {
             }
             return
         }
-        var run = HostedRun(id: snapshot.runID, checkout: checkout, requestID: nil, text: nil, isStart: false, phase: .accepted)
+        var run = HostedRun(id: snapshot.runID, checkout: checkout, requestID: nil, text: nil,
+                            modelChoice: .init(), isStart: false, phase: .accepted)
         run.apply(snapshot)
         hostedRuns.append(run)
         follow(run.id)
@@ -124,10 +125,11 @@ extension AppModel {
     func confirmHosted(_ request: FollowUpConfirmation) -> Task<Void, Never>? {
         guard callosum != nil else { return nil }
         confirmation = nil
-        drafts[ComposerKey(checkout: request.checkout, conversation: request.conversationID)] = nil
+        let key = ComposerKey(checkout: request.checkout, conversation: request.conversationID)
+        if drafts[key] == request.text { drafts[key] = nil }
         let requestID = HostBridge.newRequestID()
         var run = HostedRun(id: requestID, checkout: request.checkout, requestID: requestID, text: request.text,
-                            isStart: request.conversationID == nil, phase: .sending)
+                            modelChoice: request.modelChoice, isStart: request.conversationID == nil, phase: .sending)
         run.conversationID = request.conversationID
         hostedRuns.append(run)
         return sendStart(requestID)
@@ -152,7 +154,8 @@ extension AppModel {
         return Task {
             let started: HostedStart
             do {
-                started = try await bridge.start(requestID: requestID, prompt: text, conversationID: conversation)
+                started = try await bridge.start(requestID: requestID, prompt: text, conversationID: conversation,
+                                                 modelChoice: run.modelChoice)
             } catch let error as HostBridgeError {
                 if error.mayHaveStarted {
                     update(id) { $0.phase = .uncertain(error.localizedDescription) }

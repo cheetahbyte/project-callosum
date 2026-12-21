@@ -69,6 +69,12 @@ struct Fixture {
               for arg in "$@"; do printf '%s\000' "$arg" >> "$root/$name.log.argv.$$"; done
               mv "$root/$name.log.argv.$$" "$root/$name.log.argv"
             }
+            case "$1" in
+              --upstream|--model|--effort)
+                record model-turn "$@"
+                while [ "$1" = --upstream ] || [ "$1" = --model ] || [ "$1" = --effort ]; do shift 2; done
+                ;;
+            esac
             if [ "$1" = read ] && [ "$2" = conversations ] && [ $# -eq 2 ]; then
               record conversations "$@"
               if [ -f "$root/started" ] && [ "$(pwd -P)" = "$(cat "$root/started")" ]; then

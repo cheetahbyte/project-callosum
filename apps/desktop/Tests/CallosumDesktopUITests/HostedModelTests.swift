@@ -78,6 +78,59 @@ private func send(_ model: AppModel, _ text: String) -> Task<Void, Never>? {
 
 @MainActor
 @Suite struct HostedModelTests {
+    @Test func aRememberedModelSeedsNewComposersButDoesNotRetargetExistingOnes() async throws {
+        let harness = try HostedHarness(host: false)
+        defer { harness.remove() }
+        let model = harness.model()
+        let sol = TurnModelChoice(upstream: "chatgpt", model: "gpt-6.2-sol", effort: .high)
+        let custom = TurnModelChoice(upstream: "my-upstream", model: "my-model", effort: .default)
+        let otherCheckout = Checkout(path: harness.fixture.root.path)
+        await model.selectCheckout(otherCheckout, detail: .newConversation).value
+        model.draft = "other checkout draft"
+        await model.selectCheckout(harness.checkout, detail: .newConversation).value
+        #expect(model.composerModelChoice == .init())
+        model.composerModelChoice = sol
+        model.rememberComposerModelChoice()
+
+        await model.openConversation("conv-a").value
+        #expect(model.composerModelChoice == .init())
+        model.composerModelChoice = custom
+        await model.newConversation().value
+        #expect(model.composerModelChoice == sol)
+        await model.selectCheckout(otherCheckout, detail: .newConversation).value
+        #expect(model.composerModelChoice == .init())
+        #expect(model.draft == "other checkout draft")
+        await model.selectCheckout(harness.checkout, detail: .conversation("conv-a")).value
+        #expect(model.composerModelChoice == custom)
+
+        let reopened = harness.model()
+        await reopened.selectCheckout(harness.checkout, detail: .newConversation).value
+        #expect(reopened.composerModelChoice == sol)
+        await reopened.openConversation("conv-a").value
+        #expect(reopened.composerModelChoice == .init())
+    }
+
+    @Test func localConfirmationSendsTheSnapshotWithoutClearingAnEditedDraft() async throws {
+        let harness = try HostedHarness(host: false)
+        defer { harness.remove() }
+        let model = harness.model()
+        await model.selectCheckout(harness.checkout, detail: .conversation("conv-a")).value
+        model.draft = "confirmed message"
+        model.composerModelChoice = .init(upstream: "chatgpt", model: "gpt-6.2-sol", effort: .high)
+        model.requestFollowUp()
+
+        let next = TurnModelChoice(upstream: "custom", model: "next", effort: .off)
+        model.draft = "edited draft"
+        model.composerModelChoice = next
+        await model.confirmFollowUp()?.value
+
+        #expect((try? harness.fixture.arguments(of: "model-turn")) == [
+            "--upstream", "chatgpt", "--model", "gpt-6.2-sol", "--effort", "high", "resume", "conv-a", "confirmed message",
+        ])
+        #expect(model.draft == "edited draft")
+        #expect(model.composerModelChoice == next)
+    }
+
     @Test func withoutAHostWorkRunsLocallyAsBefore() async throws {
         let harness = try HostedHarness(host: false)
         defer { harness.remove() }
@@ -134,6 +187,7 @@ private func send(_ model: AppModel, _ text: String) -> Task<Void, Never>? {
         let start = try #require(harness.requests("start").first)
         #expect(start["prompt"] == AnyHashable("build it"))
         #expect(start["conversation_id"] == nil)
+        #expect(start["upstream"] == nil && start["model"] == nil && start["effort"] == nil)
         #expect(harness.requests("start").count == 1)
         #expect(harness.afters == ["0"])
         #expect(!harness.launchedLocally)
@@ -164,10 +218,15 @@ private func send(_ model: AppModel, _ text: String) -> Task<Void, Never>? {
         let model = harness.model()
         await model.selectCheckout(harness.checkout, detail: .conversation("conv-a")).value
 
-        await send(model, "again")?.value
+        model.draft = "again"
+        model.composerModelChoice = .init(upstream: " chatgpt ", model: "gpt-6.2-sol", effort: .high)
+        model.requestFollowUp()
+        model.draft = "keep this draft"
+        model.composerModelChoice = .init(upstream: "custom", model: "next", effort: .off)
+        await model.confirmFollowUp()?.value
         let run = try #require(model.composerHostedRun)
         guard case .uncertain = run.phase else { Issue.record("expected uncertain, got \(run.phase)"); return }
-        #expect(model.draft.isEmpty, "the run may exist: the text stays with it, not the composer")
+        #expect(model.draft == "keep this draft", "confirming the original message preserves newer draft text")
         try await Task.sleep(for: .milliseconds(200))
         #expect(harness.requests("start").count == 1)
         #expect(!harness.launchedLocally, "no fallback to local")
@@ -177,8 +236,12 @@ private func send(_ model: AppModel, _ text: String) -> Task<Void, Never>? {
         await model.retryHostedStart(run.id).value
         let starts = harness.requests("start")
         #expect(starts.count == 2)
-        #expect(starts[0]["request_id"] == starts[1]["request_id"])
-        #expect(starts[1]["request_id"] == AnyHashable(run.id))
+        let expected: [String: AnyHashable] = [
+            "version": 1, "op": "start", "request_id": run.id, "conversation_id": "conv-a", "prompt": "again",
+            "upstream": "chatgpt", "model": "gpt-6.2-sol", "effort": "high",
+        ]
+        #expect(starts == [expected, expected])
+        #expect(model.draft == "keep this draft")
         #expect(model.hostedRun(run.id)?.result?.outcome == "completed")
     }
 

@@ -262,7 +262,8 @@ public struct HostBridge: Sendable {
     /// Starts a run, in `conversationID` when set, else in a new conversation.
     /// Never resent automatically: on a failure that `mayHaveStarted`, resend
     /// with the same `requestID` only when the user asks.
-    public func start(requestID: String, prompt: String, conversationID: String? = nil) async throws -> HostedStart {
+    public func start(requestID: String, prompt: String, conversationID: String? = nil,
+                      modelChoice: TurnModelChoice = .init()) async throws -> HostedStart {
         try Self.require(requestID, "request ID")
         try Self.require(prompt, "message")
         if let conversationID { try Self.require(conversationID, "conversation ID") }
@@ -270,6 +271,10 @@ public struct HostBridge: Sendable {
         request.requestID = requestID
         request.prompt = prompt
         request.conversationID = conversationID
+        let choice = modelChoice.trimmed
+        request.upstream = choice.upstream.isEmpty ? nil : choice.upstream
+        request.model = choice.model.isEmpty ? nil : choice.model
+        request.effort = choice.effort?.rawValue
         let reply = try await call(request, type: "started", as: StartReply.self)
         return HostedStart(run: reply.run, duplicate: reply.duplicate ?? false)
     }
@@ -358,12 +363,15 @@ public struct HostBridge: Sendable {
         var runID: String?
         var after: UInt64?
         var message: String?
+        var upstream: String?
+        var model: String?
+        var effort: String?
 
         init(op: String) { self.op = op }
 
         private enum CodingKeys: String, CodingKey {
             case version, op, requestID = "request_id", prompt, conversationID = "conversation_id"
-            case runID = "run_id", after, message
+            case runID = "run_id", after, message, upstream, model, effort
         }
     }
 

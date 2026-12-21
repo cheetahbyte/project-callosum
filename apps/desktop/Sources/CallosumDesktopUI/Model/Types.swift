@@ -96,6 +96,8 @@ public struct FollowUpConfirmation: Identifiable, Equatable, Sendable {
     /// Where it runs: decided when the confirmation opens, never changed
     /// afterwards.
     public let mode: RunMode
+    /// What to request for this turn, captured with the message.
+    public let modelChoice: TurnModelChoice
 }
 
 /// A follow-up the app started, with what it streamed so far.

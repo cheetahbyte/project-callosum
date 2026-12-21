@@ -4,10 +4,11 @@ import Observation
 
 /// Selection and loaded state of the app. Everything it shows comes from the
 /// `callosum` command, `callosum-review` and `git`; it stores only the chosen
-/// directory and binary paths.
+/// directory and binary paths and the remembered model choice.
 @MainActor @Observable
 public final class AppModel {
     static let projectsKey = "projects"
+    private static let modelChoiceKey = "defaultTurnModelChoice"
     static func binaryKey(_ binary: Binary) -> String { "binary.\(binary.rawValue)" }
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -49,6 +50,8 @@ public final class AppModel {
     /// Unsent text by composer, kept in memory while the user switches
     /// between conversations and checkouts.
     public internal(set) var drafts: [ComposerKey: String] = [:]
+    private var composerModelChoices: [ComposerKey: TurnModelChoice] = [:]
+    private var defaultModelChoice: TurnModelChoice
     /// First lines of prompts seen this session, by conversation ID, in
     /// memory only: the conversation list carries no title.
     public private(set) var titles: [String: String] = [:]
@@ -106,6 +109,9 @@ public final class AppModel {
         self.environment = environment
         self.git = git
         projects = defaults.stringArray(forKey: Self.projectsKey) ?? []
+        defaultModelChoice = defaults.data(forKey: Self.modelChoiceKey).flatMap {
+            try? JSONDecoder().decode(TurnModelChoice.self, from: $0)
+        } ?? .init()
         var paths: [Binary: String] = [:]
         for binary in Binary.allCases {
             if let path = defaults.string(forKey: Self.binaryKey(binary)), !path.isEmpty { paths[binary] = path }
@@ -590,6 +596,11 @@ public final class AppModel {
             fileRuns = .idle
         }
         detail = newDetail
+        // Seed the checkout's new-conversation composer once. Never apply
+        // remembered defaults to an existing conversation implicitly.
+        if let key = composerKey, composerTarget == .some(nil), composerModelChoices[key] == nil {
+            composerModelChoices[key] = defaultModelChoice
+        }
         if case .conversation(let id) = newDetail, let savedTurns {
             detailTask?.cancel()
             setTurns(.loaded(savedTurns), for: id)
@@ -759,6 +770,22 @@ public final class AppModel {
         }
     }
 
+    /// The shown composer's overrides, independent of other open drafts.
+    public var composerModelChoice: TurnModelChoice {
+        get { composerKey.flatMap { composerModelChoices[$0] } ?? .init() }
+        set {
+            guard let key = composerKey else { return }
+            composerModelChoices[key] = newValue
+        }
+    }
+
+    /// Remembers only the three model fields, for future new composers.
+    public func rememberComposerModelChoice() {
+        guard composerKey != nil else { return }
+        defaultModelChoice = composerModelChoice.trimmed
+        defaults.set(try? JSONEncoder().encode(defaultModelChoice), forKey: Self.modelChoiceKey)
+    }
+
     var canFocusComposer: Bool {
         selectedCheckout != nil && (composerTarget != nil || canReturnToConversation)
     }
@@ -795,7 +822,8 @@ public final class AppModel {
     /// current `runMode`. Launches nothing.
     public func requestFollowUp() {
         guard canRequestFollowUp, let target = composerTarget, let checkout = selectedCheckout else { return }
-        confirmation = FollowUpConfirmation(conversationID: target, checkout: checkout.path, text: draft, mode: runMode)
+        confirmation = FollowUpConfirmation(conversationID: target, checkout: checkout.path, text: draft,
+                                            mode: runMode, modelChoice: composerModelChoice.trimmed)
     }
 
     public func cancelFollowUp() {
@@ -810,21 +838,21 @@ public final class AppModel {
         guard let request = confirmation, let tool = callosum, followUp?.isRunning != true else { return nil }
         confirmation = nil
         let key = ComposerKey(checkout: request.checkout, conversation: request.conversationID)
-        drafts[key] = nil
+        if drafts[key] == request.text { drafts[key] = nil }
         var session = FollowUpSession(conversationID: request.conversationID, isStart: request.conversationID == nil,
                                       checkout: request.checkout, text: request.text)
         let command = Callosum(executable: tool, checkout: URL(fileURLWithPath: request.checkout, isDirectory: true))
         let started: FollowUp
         do {
             if let id = request.conversationID {
-                started = try command.followUp(id, text: request.text)
+                started = try command.followUp(id, text: request.text, modelChoice: request.modelChoice)
             } else {
-                started = try command.start(text: request.text)
+                started = try command.start(text: request.text, modelChoice: request.modelChoice)
             }
         } catch {
             session.launchError = error.localizedDescription
             followUp = session
-            drafts[key] = request.text
+            if drafts[key] == nil { drafts[key] = request.text }
             return nil
         }
         followUp = session
