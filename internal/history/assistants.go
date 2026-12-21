@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/cheetahbyte/project-callosum/internal/history/internal/sqldb"
@@ -177,8 +178,8 @@ func (s *Store) EndResponsibility(ctx context.Context, workspace, id string) (Re
 // Remember records text for an assistant, scoped to the assistant or, with
 // responsibilityID, to one of its active responsibilities in workspace.
 func (s *Store) Remember(ctx context.Context, workspace, assistantID, responsibilityID, text string) (Memory, error) {
-	if text == "" {
-		return Memory{}, fmt.Errorf("history: empty memory: %w", ErrInvalid)
+	if strings.TrimSpace(text) == "" || !validMemoryMarkdown(text) {
+		return Memory{}, fmt.Errorf("history: memory requires non-blank UTF-8 text up to %d bytes: %w", maxMemoryText, ErrInvalid)
 	}
 	var m Memory
 	err := s.writeTx(ctx, "remember", func(q *sqldb.Queries, now int64) error {
@@ -195,15 +196,26 @@ func (s *Store) Remember(ctx context.Context, workspace, assistantID, responsibi
 			}
 		}
 		m = Memory{ID: s.newID(), AssistantID: assistantID, ResponsibilityID: responsibilityID, Text: text, CreatedAt: time.Unix(0, now)}
-		return q.InsertMemory(ctx, sqldb.InsertMemoryParams{
-			ID: m.ID, AssistantID: assistantID, ResponsibilityID: nullString(responsibilityID), Text: nullString(text), CreatedAt: now,
-		})
+		if err := q.InsertMemory(ctx, sqldb.InsertMemoryParams{
+			ID: m.ID, AssistantID: assistantID, ResponsibilityID: nullString(responsibilityID), CreatedAt: now,
+		}); err != nil {
+			return err
+		}
+		d, name, err := s.note(ctx, q, m, true)
+		if err != nil {
+			return refuse(memoryFileError(m, err))
+		}
+		defer d.close()
+		if err := d.publish(name, text); err != nil {
+			return refuse(memoryFileError(m, err))
+		}
+		return nil
 	})
 	return m, err
 }
 
-// Forget replaces the text of memory entry id with a tombstone. The store
-// overwrites deleted content (secure_delete), then the write-ahead log is
+// Forget removes the managed note (if any) and keeps a tombstone. For
+// legacy SQL text, the store overwrites deleted content (secure_delete), then the write-ahead log is
 // checkpointed, so the text is gone from the database files; when another
 // reader blocks the checkpoint, the tombstone stands and
 // ErrForgetUnflushed is returned. Forgetting a tombstone changes nothing
@@ -221,6 +233,11 @@ func (s *Store) Forget(ctx context.Context, id string) (Memory, error) {
 		m = memoryOf(rows[0])
 		if m.Forgotten() {
 			return nil
+		}
+		if !rows[0].Text.Valid {
+			if err := s.removeMemory(ctx, q, m); err != nil {
+				return refuse(err)
+			}
 		}
 		m.Text, m.ForgottenAt = "", time.Unix(0, now)
 		return q.ForgetMemory(ctx, sqldb.ForgetMemoryParams{ForgottenAt: nullInt(&now), ID: id})
@@ -299,22 +316,31 @@ func (s *Store) beginAssistantWork(ctx context.Context, workspace, id, triggerID
 		if b.Work, err = recordTrigger(ctx, q, r, triggerID, requestID, now, mode); err != nil {
 			return err
 		}
-		b.Memory, err = scopedAssistantMemory(ctx, q, r)
+		b.Memory, err = s.scopedAssistantMemory(ctx, q, r)
 		return err
 	})
 	return b, err
 }
 
-func scopedAssistantMemory(ctx context.Context, q *sqldb.Queries, r Responsibility) ([]Memory, error) {
-	rows, err := q.AssistantMemory(ctx, r.AssistantID)
+func (s *Store) scopedAssistantMemory(ctx context.Context, q *sqldb.Queries, r Responsibility) ([]Memory, error) {
+	return s.activeMemory(ctx, q, r.AssistantID, r.ID)
+}
+
+func (s *Store) activeMemory(ctx context.Context, q *sqldb.Queries, assistantID, responsibilityID string) ([]Memory, error) {
+	rows, err := q.AssistantMemory(ctx, assistantID)
 	if err != nil {
 		return nil, err
 	}
 	var memory []Memory
 	for _, row := range rows {
-		if m := memoryOf(row); !m.Forgotten() && (m.ResponsibilityID == "" || m.ResponsibilityID == r.ID) {
-			memory = append(memory, m)
+		if row.ForgottenAt.Valid || row.ResponsibilityID.Valid && row.ResponsibilityID.String != responsibilityID {
+			continue
 		}
+		m, err := s.readMemory(ctx, q, row)
+		if err != nil {
+			return nil, refuse(err)
+		}
+		memory = append(memory, m)
 	}
 	return memory, nil
 }
@@ -441,7 +467,10 @@ func (s *Store) ViewAssistant(ctx context.Context, id string) (AssistantView, er
 		return AssistantView{}, storageError("read memory", err)
 	}
 	for _, row := range memory {
-		m := memoryOf(row)
+		m, readErr := s.readMemory(ctx, s.q, row)
+		if readErr != nil {
+			return AssistantView{}, readErr
+		}
 		if m.ResponsibilityID == "" {
 			v.Memory = append(v.Memory, m)
 			continue

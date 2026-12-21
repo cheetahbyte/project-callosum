@@ -2,9 +2,41 @@ package history
 
 import (
 	"errors"
+	"os"
+	"strings"
 	"testing"
 	"time"
 )
+
+func TestAssistantFollowUpUsesFreshMarkdownWithoutRewritingHistory(t *testing.T) {
+	ctx := t.Context()
+	s := open(t, t.TempDir())
+	a, err := s.CreateAssistant(ctx, "ada")
+	must(t, err)
+	r, err := s.Assign(ctx, a.ID, "/ws", "triage issues")
+	must(t, err)
+	m, err := s.Remember(ctx, "/ws", a.ID, r.ID, "old memory")
+	must(t, err)
+	finishAssistantTrigger(t, s, r.ID, "trigger prompt containing old memory")
+	path, err := s.MemoryPath(ctx, m.ID)
+	must(t, err)
+	must(t, os.WriteFile(path, []byte("edited memory"), 0o600))
+	route, err := s.AssistantFollowUpTarget(ctx, "/ws", r.ID)
+	must(t, err)
+	pending, err := s.Begin(ctx, bind("/ws"), route.ConversationID, "next", Options{
+		Tools: true, ClientRequest: "follow-up", AssistantRoute: &route,
+	})
+	must(t, err)
+	if current := pending.ContextPrefix(); !strings.Contains(current, "edited memory") || strings.Contains(current, "old memory") || strings.Contains(pending.Prior[0].Prompt, "old memory") {
+		t.Fatalf("follow-up context = %q; prior prompt = %q", current, pending.Prior[0].Prompt)
+	}
+	closePending(t, pending)
+	turns, err := s.Show(ctx, "/ws", route.ConversationID)
+	must(t, err)
+	if turns[0].Prompt != "trigger prompt containing old memory" {
+		t.Fatalf("immutable prompt: %q", turns[0].Prompt)
+	}
+}
 
 func TestAssistantFollowUpTargetRefusesEquallyRecentConversations(t *testing.T) {
 	s := open(t, t.TempDir())

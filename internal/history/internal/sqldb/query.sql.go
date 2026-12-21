@@ -1571,6 +1571,38 @@ func (q *Queries) GetMemory(ctx context.Context, id string) ([]AssistantMemory, 
 	return items, nil
 }
 
+const getMemoryRoot = `-- name: GetMemoryRoot :many
+SELECT path, identity FROM memory_root WHERE singleton = 1
+`
+
+type GetMemoryRootRow struct {
+	Path     string
+	Identity string
+}
+
+func (q *Queries) GetMemoryRoot(ctx context.Context) ([]GetMemoryRootRow, error) {
+	rows, err := q.db.QueryContext(ctx, getMemoryRoot)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetMemoryRootRow
+	for rows.Next() {
+		var i GetMemoryRootRow
+		if err := rows.Scan(&i.Path, &i.Identity); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getProject = `-- name: GetProject :many
 SELECT id, name, created_at FROM projects WHERE id = ?
 `
@@ -2248,14 +2280,13 @@ func (q *Queries) InsertJob(ctx context.Context, arg InsertJobParams) error {
 }
 
 const insertMemory = `-- name: InsertMemory :exec
-INSERT INTO assistant_memory (id, assistant_id, responsibility_id, text, created_at) VALUES (?, ?, ?, ?, ?)
+INSERT INTO assistant_memory (id, assistant_id, responsibility_id, created_at) VALUES (?, ?, ?, ?)
 `
 
 type InsertMemoryParams struct {
 	ID               string
 	AssistantID      string
 	ResponsibilityID sql.NullString
-	Text             sql.NullString
 	CreatedAt        int64
 }
 
@@ -2264,7 +2295,6 @@ func (q *Queries) InsertMemory(ctx context.Context, arg InsertMemoryParams) erro
 		arg.ID,
 		arg.AssistantID,
 		arg.ResponsibilityID,
-		arg.Text,
 		arg.CreatedAt,
 	)
 	return err
@@ -2712,6 +2742,40 @@ func (q *Queries) LatestRun(ctx context.Context, conversationID string) ([]strin
 			return nil, err
 		}
 		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const legacyMemory = `-- name: LegacyMemory :many
+SELECT id, assistant_id, responsibility_id, text, created_at, forgotten_at FROM assistant_memory WHERE forgotten_at IS NULL AND text IS NOT NULL ORDER BY created_at, id
+`
+
+func (q *Queries) LegacyMemory(ctx context.Context) ([]AssistantMemory, error) {
+	rows, err := q.db.QueryContext(ctx, legacyMemory)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AssistantMemory
+	for rows.Next() {
+		var i AssistantMemory
+		if err := rows.Scan(
+			&i.ID,
+			&i.AssistantID,
+			&i.ResponsibilityID,
+			&i.Text,
+			&i.CreatedAt,
+			&i.ForgottenAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -3287,6 +3351,15 @@ func (q *Queries) ListTurns(ctx context.Context, conversationID string) ([]ListT
 	return items, nil
 }
 
+const markMemoryExported = `-- name: MarkMemoryExported :exec
+UPDATE assistant_memory SET text = NULL WHERE id = ? AND forgotten_at IS NULL
+`
+
+func (q *Queries) MarkMemoryExported(ctx context.Context, id string) error {
+	_, err := q.db.ExecContext(ctx, markMemoryExported, id)
+	return err
+}
+
 const nextActivity = `-- name: NextActivity :one
 SELECT CAST(coalesce(max(activity), 0) + 1 AS INTEGER) FROM conversations
 `
@@ -3577,6 +3650,20 @@ func (q *Queries) PendingSteering(ctx context.Context, runID string) ([]PendingS
 		return nil, err
 	}
 	return items, nil
+}
+
+const pinMemoryRoot = `-- name: PinMemoryRoot :exec
+INSERT INTO memory_root (singleton, path, identity) VALUES (1, ?, ?)
+`
+
+type PinMemoryRootParams struct {
+	Path     string
+	Identity string
+}
+
+func (q *Queries) PinMemoryRoot(ctx context.Context, arg PinMemoryRootParams) error {
+	_, err := q.db.ExecContext(ctx, pinMemoryRoot, arg.Path, arg.Identity)
+	return err
 }
 
 const projectAgentRuns = `-- name: ProjectAgentRuns :many
