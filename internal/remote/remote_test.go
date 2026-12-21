@@ -594,8 +594,8 @@ func TestOpenRejectsADamagedRegistry(t *testing.T) {
 
 func TestListenRefusesPlaintextBeyondLoopback(t *testing.T) {
 	r := newRuntime(t)
-	// The check precedes binding, so no non-loopback port is ever opened.
-	for _, address := range []string{"192.0.2.1:0", "10.0.0.1:0", "192.168.1.2:0", "0.0.0.0:0", "[::]:0", ":0", "localhost:0", "example.com:443"} {
+	// An invalid port ensures a regression cannot bind a non-loopback socket.
+	for _, address := range []string{"192.0.2.1:65536", "10.0.0.1:65536", "192.168.1.2:65536", "0.0.0.0:65536", "[::]:65536", ":65536", "localhost:65536", "example.com:65536"} {
 		listener, err := remote.Listen(t.Context(), address, nil)
 		if err == nil {
 			_ = listener.Close()

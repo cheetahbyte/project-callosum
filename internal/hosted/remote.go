@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"log"
-	"net"
 	"net/http"
 	"time"
 
@@ -41,16 +40,19 @@ var (
 )
 
 // ServeRemote serves paired network clients on ln until ctx is done or the
-// host shuts down; it may be called once per host. ln comes from the
-// caller, normally remote.Listen with the runtime's TLS configuration:
-// the host opens no network listener by itself.
+// host shuts down; it may be called once per host. The caller must open ln
+// with remote.Listen, which requires TLS except on loopback. The host opens
+// no network listener by itself.
 //
 // Remote clients reach the same routes and runs as socket clients. Their
 // request IDs are scoped by client (see wire), and their commands are
 // accepted under opts.Registry, so that once a revocation returns no
 // command of that credential is accepted, and its streams and subscription
 // sockets end. Runs accepted earlier continue.
-func (h *Host) ServeRemote(ctx context.Context, ln net.Listener, opts RemoteOptions) error {
+func (h *Host) ServeRemote(ctx context.Context, ln *remote.Listener, opts RemoteOptions) error {
+	if !ln.Valid() {
+		return errors.New("hosted: a listener from remote.Listen is required")
+	}
 	if opts.Registry == nil {
 		return errors.New("hosted: a client registry is required")
 	}

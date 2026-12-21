@@ -15,10 +15,12 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/http/httptrace"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -94,6 +96,70 @@ func (g *gated) wantCalls(t *testing.T, want int32) {
 	t.Helper()
 	if got := g.calls.Load(); got != want {
 		t.Errorf("the RunFunc was called %d times, want %d", got, want)
+	}
+}
+
+func TestServeRemoteDoesNotAcceptUncheckedTCPListener(t *testing.T) {
+	listenerParam := reflect.TypeOf((*hosted.Host).ServeRemote).In(2)
+	if reflect.TypeFor[*net.TCPListener]().AssignableTo(listenerParam) {
+		t.Fatal("ServeRemote accepts a raw TCP listener that has not passed the remote transport policy")
+	}
+}
+
+func TestServeRemoteRequiresListenerFromRemoteListen(t *testing.T) {
+	h, err := hosted.Listen(hosted.Options{SocketPath: filepath.Join(shortDir(t), "h.sock"), Run: newGated().run})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if closeErr := h.Close(); closeErr != nil {
+			t.Error(closeErr)
+		}
+	})
+	registry, err := remote.Open(filepath.Join(t.TempDir(), "clients.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts := hosted.RemoteOptions{Registry: registry}
+	for name, ln := range map[string]*remote.Listener{"nil": nil, "zero": {}} {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), testLimit)
+			defer cancel()
+			if serveErr := h.ServeRemote(ctx, ln, opts); serveErr == nil || !strings.Contains(serveErr.Error(), "remote.Listen") {
+				t.Fatalf("ServeRemote error = %v, want a refusal pointing to remote.Listen", serveErr)
+			}
+		})
+	}
+
+	// Rejected inputs must leave the host free to serve a valid listener.
+	ln, err := remote.Listen(t.Context(), "127.0.0.1:0", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), testLimit)
+	served := make(chan error, 1)
+	go func() { served <- h.ServeRemote(ctx, ln, opts) }()
+	t.Cleanup(func() {
+		cancel()
+		defer func() { _ = ln.Close() }()
+		wait, stop := context.WithTimeout(context.Background(), testLimit)
+		defer stop()
+		if serveErr := receive(wait, t, served); serveErr != nil {
+			t.Error(serveErr)
+		}
+	})
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+ln.Addr().String()+"/v1/runs", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hc := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
+	res, err := hc.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode != http.StatusUnauthorized {
+		t.Errorf("uncredentialed loopback request = %s, want 401", res.Status)
 	}
 }
 

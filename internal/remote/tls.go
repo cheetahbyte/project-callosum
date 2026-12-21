@@ -31,10 +31,29 @@ var ErrPlaintextRefused = errors.New("plaintext is allowed only on a loopback ad
 // ErrPinMismatch reports a server certificate other than the enrolled one.
 var ErrPinMismatch = errors.New("server certificate does not match the enrolled fingerprint")
 
+// Listener is a TCP listener opened by Listen under the remote transport policy.
+// Its zero value is not usable.
+type Listener struct {
+	listener net.Listener
+}
+
+// Valid reports whether l was opened by Listen. It does not check whether
+// the listener has since been closed.
+func (l *Listener) Valid() bool { return l != nil && l.listener != nil }
+
+// Accept waits for and returns the next connection.
+func (l *Listener) Accept() (net.Conn, error) { return l.listener.Accept() }
+
+// Close closes the listener and unblocks any waiting Accept.
+func (l *Listener) Close() error { return l.listener.Close() }
+
+// Addr returns the bound address.
+func (l *Listener) Addr() net.Addr { return l.listener.Addr() }
+
 // Listen opens the network listener. With a nil config it serves plaintext,
 // which it refuses unless address is a loopback IP address; a host name or
 // an empty host is not loopback. Otherwise the listener serves TLS.
-func Listen(ctx context.Context, address string, config *tls.Config) (net.Listener, error) {
+func Listen(ctx context.Context, address string, config *tls.Config) (*Listener, error) {
 	if config == nil {
 		host, _, err := net.SplitHostPort(address)
 		if err != nil {
@@ -49,10 +68,10 @@ func Listen(ctx context.Context, address string, config *tls.Config) (net.Listen
 	if err != nil {
 		return nil, err
 	}
-	if config == nil {
-		return listener, nil
+	if config != nil {
+		listener = tls.NewListener(listener, config)
 	}
-	return tls.NewListener(listener, config), nil
+	return &Listener{listener: listener}, nil
 }
 
 // ServerTLS returns the runtime's TLS configuration for a certificate.
