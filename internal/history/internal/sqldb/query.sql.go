@@ -236,6 +236,108 @@ func (q *Queries) AssistantWorkList(ctx context.Context, assistantID string) ([]
 	return items, nil
 }
 
+const automationByRequest = `-- name: AutomationByRequest :many
+SELECT id, client_request_id, workspace, instance_id, computer, os_user, fingerprint, trigger_at, deadline, timeout_ns, state, started_at, intent_at, stopping_at, finished_at, outcome, disposition, reason, launched, exit_code, recovery_disposition, recovery_launch, recovery_decided_at, recovery_instance_id FROM automation_runs WHERE client_request_id = ?
+`
+
+func (q *Queries) AutomationByRequest(ctx context.Context, clientRequestID string) ([]AutomationRun, error) {
+	rows, err := q.db.QueryContext(ctx, automationByRequest, clientRequestID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AutomationRun
+	for rows.Next() {
+		var i AutomationRun
+		if err := rows.Scan(
+			&i.ID,
+			&i.ClientRequestID,
+			&i.Workspace,
+			&i.InstanceID,
+			&i.Computer,
+			&i.OsUser,
+			&i.Fingerprint,
+			&i.TriggerAt,
+			&i.Deadline,
+			&i.TimeoutNs,
+			&i.State,
+			&i.StartedAt,
+			&i.IntentAt,
+			&i.StoppingAt,
+			&i.FinishedAt,
+			&i.Outcome,
+			&i.Disposition,
+			&i.Reason,
+			&i.Launched,
+			&i.ExitCode,
+			&i.RecoveryDisposition,
+			&i.RecoveryLaunch,
+			&i.RecoveryDecidedAt,
+			&i.RecoveryInstanceID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const automationIntent = `-- name: AutomationIntent :execrows
+UPDATE automation_runs SET intent_at = ?1, state = 'launching'
+WHERE id = ?2 AND intent_at IS NULL AND stopping_at IS NULL
+  AND outcome IS NULL AND recovery_disposition IS NULL AND fingerprint = ?3
+`
+
+type AutomationIntentParams struct {
+	Now         sql.NullInt64
+	ID          string
+	Fingerprint string
+}
+
+// The fingerprint is rechecked against the stored record.
+func (q *Queries) AutomationIntent(ctx context.Context, arg AutomationIntentParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, automationIntent, arg.Now, arg.ID, arg.Fingerprint)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const automationRequestUsed = `-- name: AutomationRequestUsed :one
+SELECT count(*) FROM automation_runs WHERE client_request_id = ?
+`
+
+func (q *Queries) AutomationRequestUsed(ctx context.Context, clientRequestID string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, automationRequestUsed, clientRequestID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const automationStopping = `-- name: AutomationStopping :execrows
+UPDATE automation_runs SET stopping_at = coalesce(stopping_at, ?1), state = 'stopping'
+WHERE id = ?2 AND outcome IS NULL AND recovery_disposition IS NULL
+`
+
+type AutomationStoppingParams struct {
+	Now sql.NullInt64
+	ID  string
+}
+
+func (q *Queries) AutomationStopping(ctx context.Context, arg AutomationStoppingParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, automationStopping, arg.Now, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const cancelledAncestors = `-- name: CancelledAncestors :one
 WITH RECURSIVE up (run_id) AS (
     SELECT d.parent_run_id FROM delegations d WHERE d.child_run_id = ?1
@@ -770,6 +872,63 @@ func (q *Queries) EndResponsibility(ctx context.Context, arg EndResponsibilityPa
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const findAutomationRun = `-- name: FindAutomationRun :many
+SELECT id, client_request_id, workspace, instance_id, computer, os_user, fingerprint, trigger_at, deadline, timeout_ns, state, started_at, intent_at, stopping_at, finished_at, outcome, disposition, reason, launched, exit_code, recovery_disposition, recovery_launch, recovery_decided_at, recovery_instance_id FROM automation_runs WHERE id >= ?1 AND id < ?2 ORDER BY id LIMIT 2
+`
+
+type FindAutomationRunParams struct {
+	Low  string
+	High string
+}
+
+func (q *Queries) FindAutomationRun(ctx context.Context, arg FindAutomationRunParams) ([]AutomationRun, error) {
+	rows, err := q.db.QueryContext(ctx, findAutomationRun, arg.Low, arg.High)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AutomationRun
+	for rows.Next() {
+		var i AutomationRun
+		if err := rows.Scan(
+			&i.ID,
+			&i.ClientRequestID,
+			&i.Workspace,
+			&i.InstanceID,
+			&i.Computer,
+			&i.OsUser,
+			&i.Fingerprint,
+			&i.TriggerAt,
+			&i.Deadline,
+			&i.TimeoutNs,
+			&i.State,
+			&i.StartedAt,
+			&i.IntentAt,
+			&i.StoppingAt,
+			&i.FinishedAt,
+			&i.Outcome,
+			&i.Disposition,
+			&i.Reason,
+			&i.Launched,
+			&i.ExitCode,
+			&i.RecoveryDisposition,
+			&i.RecoveryLaunch,
+			&i.RecoveryDecidedAt,
+			&i.RecoveryInstanceID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const findConversation = `-- name: FindConversation :many
@@ -1489,6 +1648,75 @@ func (q *Queries) InsertAssistantWork(ctx context.Context, arg InsertAssistantWo
 		arg.TriggeredAt,
 	)
 	return err
+}
+
+const insertAutomation = `-- name: InsertAutomation :one
+
+INSERT INTO automation_runs (id, client_request_id, workspace, instance_id, computer, os_user, fingerprint,
+                             trigger_at, deadline, timeout_ns, state, started_at)
+VALUES (?1, ?2, ?3, ?4, ?5,
+        ?6, ?7, ?8, ?9, ?10,
+        'waiting', ?11)
+RETURNING id, client_request_id, workspace, instance_id, computer, os_user, fingerprint, trigger_at, deadline, timeout_ns, state, started_at, intent_at, stopping_at, finished_at, outcome, disposition, reason, launched, exit_code, recovery_disposition, recovery_launch, recovery_decided_at, recovery_instance_id
+`
+
+type InsertAutomationParams struct {
+	ID              string
+	ClientRequestID string
+	Workspace       string
+	InstanceID      string
+	Computer        string
+	OsUser          string
+	Fingerprint     string
+	TriggerAt       int64
+	Deadline        int64
+	TimeoutNs       int64
+	Now             int64
+}
+
+// Automation runs (spec 0015).
+func (q *Queries) InsertAutomation(ctx context.Context, arg InsertAutomationParams) (AutomationRun, error) {
+	row := q.db.QueryRowContext(ctx, insertAutomation,
+		arg.ID,
+		arg.ClientRequestID,
+		arg.Workspace,
+		arg.InstanceID,
+		arg.Computer,
+		arg.OsUser,
+		arg.Fingerprint,
+		arg.TriggerAt,
+		arg.Deadline,
+		arg.TimeoutNs,
+		arg.Now,
+	)
+	var i AutomationRun
+	err := row.Scan(
+		&i.ID,
+		&i.ClientRequestID,
+		&i.Workspace,
+		&i.InstanceID,
+		&i.Computer,
+		&i.OsUser,
+		&i.Fingerprint,
+		&i.TriggerAt,
+		&i.Deadline,
+		&i.TimeoutNs,
+		&i.State,
+		&i.StartedAt,
+		&i.IntentAt,
+		&i.StoppingAt,
+		&i.FinishedAt,
+		&i.Outcome,
+		&i.Disposition,
+		&i.Reason,
+		&i.Launched,
+		&i.ExitCode,
+		&i.RecoveryDisposition,
+		&i.RecoveryLaunch,
+		&i.RecoveryDecidedAt,
+		&i.RecoveryInstanceID,
+	)
+	return i, err
 }
 
 const insertChange = `-- name: InsertChange :exec
@@ -3128,6 +3356,69 @@ func (q *Queries) ProjectWorkspaces(ctx context.Context, projectID string) ([]Pr
 	return items, nil
 }
 
+const recoverAutomation = `-- name: RecoverAutomation :many
+UPDATE automation_runs
+SET recovery_disposition = CASE WHEN stopping_at IS NULL THEN 'interrupted' ELSE 'stopped' END,
+    recovery_launch = CASE WHEN intent_at IS NULL THEN 'not_started' ELSE 'unknown' END,
+    recovery_decided_at = ?1, recovery_instance_id = ?2
+WHERE id = ?3 AND outcome IS NULL AND recovery_disposition IS NULL
+RETURNING id, client_request_id, workspace, instance_id, computer, os_user, fingerprint, trigger_at, deadline, timeout_ns, state, started_at, intent_at, stopping_at, finished_at, outcome, disposition, reason, launched, exit_code, recovery_disposition, recovery_launch, recovery_decided_at, recovery_instance_id
+`
+
+type RecoverAutomationParams struct {
+	Now        sql.NullInt64
+	InstanceID sql.NullString
+	ID         string
+}
+
+func (q *Queries) RecoverAutomation(ctx context.Context, arg RecoverAutomationParams) ([]AutomationRun, error) {
+	rows, err := q.db.QueryContext(ctx, recoverAutomation, arg.Now, arg.InstanceID, arg.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AutomationRun
+	for rows.Next() {
+		var i AutomationRun
+		if err := rows.Scan(
+			&i.ID,
+			&i.ClientRequestID,
+			&i.Workspace,
+			&i.InstanceID,
+			&i.Computer,
+			&i.OsUser,
+			&i.Fingerprint,
+			&i.TriggerAt,
+			&i.Deadline,
+			&i.TimeoutNs,
+			&i.State,
+			&i.StartedAt,
+			&i.IntentAt,
+			&i.StoppingAt,
+			&i.FinishedAt,
+			&i.Outcome,
+			&i.Disposition,
+			&i.Reason,
+			&i.Launched,
+			&i.ExitCode,
+			&i.RecoveryDisposition,
+			&i.RecoveryLaunch,
+			&i.RecoveryDecidedAt,
+			&i.RecoveryInstanceID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const removeProjectAgent = `-- name: RemoveProjectAgent :execrows
 UPDATE project_agents SET removed_at = ? WHERE id = ? AND removed_at IS NULL
 `
@@ -3306,6 +3597,40 @@ type SetWorkStateParams struct {
 func (q *Queries) SetWorkState(ctx context.Context, arg SetWorkStateParams) error {
 	_, err := q.db.ExecContext(ctx, setWorkState, arg.State, arg.RunID)
 	return err
+}
+
+const settleAutomation = `-- name: SettleAutomation :execrows
+UPDATE automation_runs
+SET disposition = ?1, reason = ?2, launched = ?3,
+    exit_code = ?4, outcome = ?5, state = ?5,
+    finished_at = ?6
+WHERE id = ?7 AND outcome IS NULL AND recovery_disposition IS NULL
+`
+
+type SettleAutomationParams struct {
+	Disposition sql.NullString
+	Reason      sql.NullString
+	Launched    sql.NullInt64
+	ExitCode    sql.NullInt64
+	Outcome     sql.NullString
+	Now         sql.NullInt64
+	ID          string
+}
+
+func (q *Queries) SettleAutomation(ctx context.Context, arg SettleAutomationParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, settleAutomation,
+		arg.Disposition,
+		arg.Reason,
+		arg.Launched,
+		arg.ExitCode,
+		arg.Outcome,
+		arg.Now,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const settleJob = `-- name: SettleJob :execrows
@@ -3537,6 +3862,35 @@ func (q *Queries) TreeCounts(ctx context.Context, root string) (TreeCountsRow, e
 		&i.OutputTokens,
 	)
 	return i, err
+}
+
+const undecidedAutomations = `-- name: UndecidedAutomations :many
+SELECT id FROM automation_runs
+WHERE outcome IS NULL AND recovery_disposition IS NULL
+ORDER BY started_at, id
+`
+
+func (q *Queries) UndecidedAutomations(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, undecidedAutomations)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const undecidedRuns = `-- name: UndecidedRuns :many

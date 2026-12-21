@@ -42,6 +42,33 @@ type AssistantWork struct {
 	ConversationID   sql.NullString
 }
 
+type AutomationRun struct {
+	ID                  string
+	ClientRequestID     string
+	Workspace           string
+	InstanceID          string
+	Computer            string
+	OsUser              string
+	Fingerprint         string
+	TriggerAt           int64
+	Deadline            int64
+	TimeoutNs           int64
+	State               string
+	StartedAt           int64
+	IntentAt            sql.NullInt64
+	StoppingAt          sql.NullInt64
+	FinishedAt          sql.NullInt64
+	Outcome             sql.NullString
+	Disposition         sql.NullString
+	Reason              sql.NullString
+	Launched            sql.NullInt64
+	ExitCode            sql.NullInt64
+	RecoveryDisposition sql.NullString
+	RecoveryLaunch      sql.NullString
+	RecoveryDecidedAt   sql.NullInt64
+	RecoveryInstanceID  sql.NullString
+}
+
 type ContextMask struct {
 	OperationID  string
 	RunID        string

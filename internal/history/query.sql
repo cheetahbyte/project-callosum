@@ -565,3 +565,52 @@ SELECT r.id, w.client_request_id
 FROM runs r LEFT JOIN work_runs w ON w.run_id = r.id
 WHERE r.conversation_id = ?
 ORDER BY r.seq;
+
+-- Automation runs (spec 0015).
+
+-- name: InsertAutomation :one
+INSERT INTO automation_runs (id, client_request_id, workspace, instance_id, computer, os_user, fingerprint,
+                             trigger_at, deadline, timeout_ns, state, started_at)
+VALUES (sqlc.arg(id), sqlc.arg(client_request_id), sqlc.arg(workspace), sqlc.arg(instance_id), sqlc.arg(computer),
+        sqlc.arg(os_user), sqlc.arg(fingerprint), sqlc.arg(trigger_at), sqlc.arg(deadline), sqlc.arg(timeout_ns),
+        'waiting', sqlc.arg(now))
+RETURNING *;
+
+-- name: AutomationByRequest :many
+SELECT * FROM automation_runs WHERE client_request_id = ?;
+
+-- name: AutomationRequestUsed :one
+SELECT count(*) FROM automation_runs WHERE client_request_id = ?;
+
+-- name: FindAutomationRun :many
+SELECT * FROM automation_runs WHERE id >= sqlc.arg(low) AND id < sqlc.arg(high) ORDER BY id LIMIT 2;
+
+-- The fingerprint is rechecked against the stored record.
+-- name: AutomationIntent :execrows
+UPDATE automation_runs SET intent_at = sqlc.arg(now), state = 'launching'
+WHERE id = sqlc.arg(id) AND intent_at IS NULL AND stopping_at IS NULL
+  AND outcome IS NULL AND recovery_disposition IS NULL AND fingerprint = sqlc.arg(fingerprint);
+
+-- name: AutomationStopping :execrows
+UPDATE automation_runs SET stopping_at = coalesce(stopping_at, sqlc.arg(now)), state = 'stopping'
+WHERE id = sqlc.arg(id) AND outcome IS NULL AND recovery_disposition IS NULL;
+
+-- name: SettleAutomation :execrows
+UPDATE automation_runs
+SET disposition = sqlc.arg(disposition), reason = sqlc.arg(reason), launched = sqlc.arg(launched),
+    exit_code = sqlc.arg(exit_code), outcome = sqlc.arg(outcome), state = sqlc.arg(outcome),
+    finished_at = sqlc.arg(now)
+WHERE id = sqlc.arg(id) AND outcome IS NULL AND recovery_disposition IS NULL;
+
+-- name: UndecidedAutomations :many
+SELECT id FROM automation_runs
+WHERE outcome IS NULL AND recovery_disposition IS NULL
+ORDER BY started_at, id;
+
+-- name: RecoverAutomation :many
+UPDATE automation_runs
+SET recovery_disposition = CASE WHEN stopping_at IS NULL THEN 'interrupted' ELSE 'stopped' END,
+    recovery_launch = CASE WHEN intent_at IS NULL THEN 'not_started' ELSE 'unknown' END,
+    recovery_decided_at = sqlc.arg(now), recovery_instance_id = sqlc.arg(instance_id)
+WHERE id = sqlc.arg(id) AND outcome IS NULL AND recovery_disposition IS NULL
+RETURNING *;
