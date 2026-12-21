@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -497,6 +498,41 @@ func TestDelegationTreeLimitsRefuse(t *testing.T) {
 	}
 	if m := delegToolResult(t, roots[2], "d5"); !m.IsError || !strings.HasPrefix(m.Text(), "delegation refused: ") || !strings.Contains(m.Text(), "the delegation tree limit is reached") {
 		t.Errorf("fifth delegate call: error %v %q", m.IsError, m.Text())
+	}
+}
+
+// Each run must be able to cross the previous request and tool-call caps,
+// including the shared 64-request ceiling, without any budget overrides.
+func TestDefaultAgentRunsHaveNoCountBudget(t *testing.T) {
+	rt, _, _ := host(t, runtime.Seams{})
+	gateway := newScripted(t, func(_ int, req wire.Request) string {
+		n := delegReplies(req)
+		if delegFrom(req, "LONG-CHILD") {
+			if n == 18 {
+				return answer("child finished")
+			}
+		} else {
+			if n == 0 {
+				return calls(delegBlock("delegate", map[string]any{"brief": "LONG-CHILD"}))
+			}
+			if n >= 66 {
+				return answer("parent finished")
+			}
+		}
+		return calls(callBlock(fmt.Sprintf("list-%d", n), "list", `{"path":"."}`))
+	})
+	var seen events
+	res, err := rt.Run(deadline(t), runtime.Request{Prompt: delegRootTask, Model: gateway.model()}, seen.observe)
+	if err != nil || res.Outcome != inference.OutcomeCompleted || res.Requests < 67 || res.ToolCalls != 66 {
+		t.Fatalf("root: outcome %s, requests %d, calls %d, failure %v, error %v", res.Outcome, res.Requests, res.ToolCalls, res.Failure, err)
+	}
+	child := delegOnly(t, &seen, runtime.EventChildSettled)
+	if child.Child.Outcome != "completed" || child.Child.Requests != 19 {
+		t.Fatalf("child: %+v", child.Child)
+	}
+	roots := delegRequests(gateway, delegRootTask)
+	if !delegHasNotice(roots[len(roots)-1], child.RunID) {
+		t.Fatal("parent did not receive child result")
 	}
 }
 

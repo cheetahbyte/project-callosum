@@ -95,12 +95,11 @@ type Config struct {
 	Effort string
 	// Budget bounds an agent run: RunEphemeral or RunDurable with a tool
 	// handler. It is not part of the Soma target, and
-	// text-only runs ignore it. The zero value uses the defaults.
+	// text-only runs ignore it. The zero value imposes no count limits.
 	Budget Budget
 }
 
-// Budget bounds one agent run. A zero field uses its default
-// (DefaultMaxRequests, DefaultMaxCalls); a negative field is an
+// Budget bounds one agent run. A zero field means no count limit; a negative field is an
 // *InputError ("budget") before the run starts.
 type Budget struct {
 	// MaxRequests bounds the logical model requests of the run.
@@ -109,23 +108,15 @@ type Budget struct {
 	MaxCalls int
 }
 
-// Default limits of an agent run, used for zero Budget fields.
-const (
-	DefaultMaxRequests = 8
-	DefaultMaxCalls    = 16
-)
+func (b Budget) requestsExhausted(n int) bool {
+	return b.MaxRequests > 0 && n >= b.MaxRequests
+}
 
 // resolve returns the effective budget, or an *InputError when a field is
 // negative.
 func (b Budget) resolve() (Budget, error) {
 	if b.MaxRequests < 0 || b.MaxCalls < 0 {
 		return Budget{}, &InputError{Field: "budget", Message: "the request and tool-call limits must not be negative"}
-	}
-	if b.MaxRequests == 0 {
-		b.MaxRequests = DefaultMaxRequests
-	}
-	if b.MaxCalls == 0 {
-		b.MaxCalls = DefaultMaxCalls
 	}
 	return b, nil
 }

@@ -543,7 +543,7 @@ func TestLifeEphemeralRunSavesNothing(t *testing.T) {
 	base := runtime.Request{Prompt: "p", Model: quiet.model(), Ephemeral: true}
 	handoff, budget, badID := base, base, base
 	handoff.HandoffOf = "anything"
-	budget.Model.Budget.MaxRequests = runtime.MaxRequests + 1
+	budget.Model.Budget.MaxRequests = -1
 	badID.RequestID = "bad\nid"
 	for _, c := range []struct {
 		req   runtime.Request

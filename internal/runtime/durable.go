@@ -212,7 +212,7 @@ func (rt *Runtime) rootPolicy(ctx context.Context, agent bool) *history.Policy {
 	if !agent || !ok {
 		return nil
 	}
-	return newPolicy(deadline, time.Now, rt.treeRequests())
+	return newPolicy(deadline, time.Now, rt.opt.Seams.TreeRequests)
 }
 
 // startTree makes the accepted run of rec the root of a delegation tree

@@ -692,6 +692,18 @@ func limitScript() func(s *session) {
 	return scripted(append(replies, reply("Final.", soma.StopEnd, nil))...)
 }
 
+func runAtLimit(t *testing.T, f *fixture, d Durable) Result {
+	t.Helper()
+	ctx, _ := deadlineCtx(t, 5*time.Second)
+	cfg := f.config()
+	cfg.Budget.MaxRequests = maxRequests
+	res, err := RunDurable(ctx, cfg, "do it", nil, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res
+}
+
 func TestRequestLimitForcesCompletionWithOutstandingChildren(t *testing.T) {
 	f := newFixture(t, limitScript())
 	tr := newFakeTree()
@@ -699,7 +711,7 @@ func TestRequestLimitForcesCompletionWithOutstandingChildren(t *testing.T) {
 	d := tr.durable(true)
 	idle := d.Delegation.Idle
 	d.Delegation.Idle = func(ctx context.Context) error { t.Error("the run idled at the request limit"); return idle(ctx) }
-	res := runDurable(t, f, d, nil)
+	res := runAtLimit(t, f, d)
 	if res.Outcome != OutcomeCompleted || res.Requests != maxRequests || res.Text != "Final." {
 		t.Fatalf("result = %+v", res)
 	}
@@ -715,7 +727,7 @@ func TestRequestLimitFailsWhileAResultIsPending(t *testing.T) {
 	tr.hooks[fmt.Sprintf("finish-request %d", maxRequests)] = func() {
 		tr.settle(Notice{ChildRunID: "child-1", CallID: "c", Outcome: "completed", Summary: "s"})
 	}
-	res := runDurable(t, f, tr.durable(true), nil)
+	res := runAtLimit(t, f, tr.durable(true))
 	if res.Outcome != OutcomeFailed || res.Failure.Category != FailLimit || res.Failure.Message != "the model did not finish within 8 requests" || res.Text != "" {
 		t.Fatalf("result = %+v failure = %+v", res, res.Failure)
 	}

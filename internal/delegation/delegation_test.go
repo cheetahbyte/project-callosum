@@ -164,13 +164,16 @@ func TestRejectionMessagesAreSafeToShowTheModel(t *testing.T) {
 }
 
 func TestTreeSharesOneRequestBudgetAndDeadline(t *testing.T) {
-	if err := delegation.Spend(delegation.MaxRequests-1, delegation.MaxRequests, deadline, now); err != nil {
+	if err := delegation.Spend(63, 64, deadline, now); err != nil {
 		t.Errorf("last request within the budget = %v", err)
 	}
-	if err := delegation.Spend(delegation.MaxRequests, delegation.MaxRequests, deadline, now); !errors.Is(err, delegation.ErrLimit) {
+	if err := delegation.Spend(64, 64, deadline, now); !errors.Is(err, delegation.ErrLimit) {
 		t.Errorf("request beyond the budget = %v, want ErrLimit", err)
 	}
-	if err := delegation.Spend(0, delegation.MaxRequests, deadline, deadline); !errors.Is(err, delegation.ErrDeadline) {
+	if err := delegation.Spend(10000, 0, deadline, now); err != nil {
+		t.Errorf("unlimited request = %v", err)
+	}
+	if err := delegation.Spend(0, 0, deadline, deadline); !errors.Is(err, delegation.ErrDeadline) {
 		t.Errorf("request at the deadline = %v, want ErrDeadline", err)
 	}
 }

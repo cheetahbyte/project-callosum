@@ -334,7 +334,9 @@ func TestRequestAndCallLimitsStopBeforeUnusableWork(t *testing.T) {
 		f := newFixture(t, scripted(replies...))
 		h := &handler{}
 		ctx, _ := deadlineCtx(t, 5*time.Second)
-		res, _ := runAgent(ctx, f.config(), "go", nil, h.call)
+		cfg := f.config()
+		cfg.Budget.MaxRequests = maxRequests
+		res, _ := runAgent(ctx, cfg, "go", nil, h.call)
 		if res.Outcome != OutcomeFailed || res.Failure.Category != FailLimit || res.Requests != maxRequests {
 			t.Fatalf("result = %+v failure=%+v", res, res.Failure)
 		}
@@ -353,7 +355,9 @@ func TestRequestAndCallLimitsStopBeforeUnusableWork(t *testing.T) {
 		f := newFixture(t, scripted(batch(0), batch(1), batch(2), batch(3), batch(4)))
 		h := &handler{}
 		ctx, _ := deadlineCtx(t, 5*time.Second)
-		res, _ := runAgent(ctx, f.config(), "go", nil, h.call)
+		cfg := f.config()
+		cfg.Budget.MaxCalls = maxCalls
+		res, _ := runAgent(ctx, cfg, "go", nil, h.call)
 		if res.Outcome != OutcomeFailed || res.Failure.Category != FailLimit || res.ToolCalls != maxCalls {
 			t.Fatalf("result = %+v failure=%+v", res, res.Failure)
 		}

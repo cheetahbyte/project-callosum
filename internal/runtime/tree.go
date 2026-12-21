@@ -68,8 +68,8 @@ type node struct {
 }
 
 // newTree returns the tree of a root run with cfg that works in ws through
-// call. Its children run with cfg but the library's default budget,
-// whatever the root's limits are.
+// call. Its children inherit the model target but not explicit root count limits,
+// and share the original deadline.
 func (rt *Runtime) newTree(store *history.Store, cfg inference.Config, emit func(Event), deadline time.Time, maxContext int,
 	ws *localtools.Workspace, call ToolCall,
 ) *tree {

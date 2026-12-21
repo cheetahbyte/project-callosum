@@ -317,9 +317,9 @@ func (r *run) admitBatch(msg soma.Message, tools toolset) []toolCall {
 		r.fail(FailToolCall, 0, problem)
 	case len(calls) > maxCallsPerReply:
 		r.fail(FailLimit, 0, fmt.Sprintf("the model asked for %d tool calls in one reply; at most %d are allowed", len(calls), maxCallsPerReply))
-	case r.res.Requests >= r.budget.MaxRequests:
+	case r.budget.requestsExhausted(r.res.Requests):
 		r.fail(FailLimit, 0, fmt.Sprintf("the model did not finish within %d requests", r.budget.MaxRequests))
-	case r.res.ToolCalls+len(calls) > r.budget.MaxCalls:
+	case r.budget.MaxCalls > 0 && r.res.ToolCalls+len(calls) > r.budget.MaxCalls:
 		r.fail(FailLimit, 0, fmt.Sprintf("the model asked for more than %d tool calls in total", r.budget.MaxCalls))
 	}
 	return calls

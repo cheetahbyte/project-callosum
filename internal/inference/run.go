@@ -42,8 +42,8 @@ func runText(ctx context.Context, cfg Config, s runInput, obs Observer) (Result,
 	}
 	rec := s.rec
 
-	// Text runs ignore Config.Budget: their request limit is the default.
-	r := &run{obs: obs, budget: Budget{MaxRequests: DefaultMaxRequests, MaxCalls: DefaultMaxCalls}}
+	// Text runs ignore Config.Budget.
+	r := &run{obs: obs}
 	r.res.RunInfo = RunInfo{RunID: s.runID, RequestID: newID(), Initiator: InitiatorUser, Upstream: cfg.Upstream, Model: cfg.Model}
 	r.emit(Event{Kind: EventStarted, Run: r.res.RunInfo})
 

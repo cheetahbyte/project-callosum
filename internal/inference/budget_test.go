@@ -12,10 +12,10 @@ import (
 	"github.com/cheetahbyte/soma/pkg/soma"
 )
 
-// The default budget, under the names the older tests use.
+// Explicit caps for the limit-boundary tests.
 const (
-	maxRequests = DefaultMaxRequests
-	maxCalls    = DefaultMaxCalls
+	maxRequests = 8
+	maxCalls    = 16
 )
 
 // listReplies returns n tool-use replies of one list call each, then a
@@ -46,19 +46,18 @@ func TestBudgetRaisesTheRequestLimit(t *testing.T) {
 	}
 }
 
-func TestDefaultBudgetStopsTheSameScript(t *testing.T) {
-	f := newFixture(t, scripted(listReplies(10)...))
+func TestDefaultBudgetDoesNotLimitRequestsOrCalls(t *testing.T) {
+	f := newFixture(t, scripted(listReplies(18)...))
 	h := &handler{}
 	ctx, _ := deadlineCtx(t, 5*time.Second)
 	res, err := runAgent(ctx, f.config(), "go", nil, h.call)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Outcome != OutcomeFailed || res.Failure.Category != FailLimit || res.Requests != DefaultMaxRequests ||
-		res.Failure.Message != "the model did not finish within 8 requests" {
+	if res.Outcome != OutcomeCompleted || res.Requests != 19 || res.ToolCalls != 18 || res.Text != "Done." {
 		t.Fatalf("result = %+v failure=%+v", res, res.Failure)
 	}
-	if n := len(h.invocations()); n != DefaultMaxRequests-1 {
+	if n := len(h.invocations()); n != 18 {
 		t.Fatalf("dispatched %d calls", n)
 	}
 }

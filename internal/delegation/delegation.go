@@ -28,7 +28,6 @@ const (
 	MaxActive     = 4       // unfinished descendants at once
 	MaxAdmitted   = 8       // descendants admitted over the tree's lifetime
 	MaxBriefBytes = 8 << 10 // UTF-8 bytes in one brief
-	MaxRequests   = 64      // model requests of all runs in the tree, the root included
 	maxDepth      = 2       // grandchildren cannot delegate
 )
 
@@ -95,13 +94,13 @@ func Admit(parent Level, req Request, tree Tree, now time.Time) (Level, error) {
 
 // Spend reports whether one more model request may be dispatched by any run
 // of a tree that has already recorded requests model requests, under limit
-// (MaxRequests unless the caller narrows it) and the tree's deadline. The
+// (zero means unlimited) and the tree's deadline. The
 // caller must serialize Spend with the commit that records the request.
 func Spend(requests, limit int, deadline, now time.Time) error {
 	if !now.Before(deadline) {
 		return ErrDeadline
 	}
-	if requests >= limit {
+	if limit != 0 && requests >= limit {
 		return ErrLimit
 	}
 	return nil

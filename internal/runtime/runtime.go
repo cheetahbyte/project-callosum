@@ -39,19 +39,12 @@ import (
 	"unicode"
 
 	"github.com/cheetahbyte/project-callosum/internal/computer"
-	"github.com/cheetahbyte/project-callosum/internal/delegation"
 	"github.com/cheetahbyte/project-callosum/internal/history"
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 	"github.com/cheetahbyte/project-callosum/internal/localtools"
 )
 
-// Limits of the run a client starts. A root can never spend more requests
-// than its delegation tree; delegated children keep the library defaults.
 const (
-	DefaultMaxRequests = 32
-	MaxRequests        = delegation.MaxRequests
-	DefaultMaxCalls    = 64
-	MaxCalls           = 256
 	// MaxRequestID is the longest request ID, in bytes.
 	MaxRequestID = 256
 	// GuidanceFile is the workspace file read as project guidance.
@@ -134,8 +127,7 @@ type Seams struct {
 	WrapCall func(ToolCall) ToolCall
 	// StoreWait bounds each work-history write (default 5s).
 	StoreWait time.Duration
-	// TreeRequests narrows the shared model request limit of a delegation
-	// tree (default MaxRequests).
+	// TreeRequests sets a shared model request limit for tests. Zero is unlimited.
 	TreeRequests int
 	// SteerCheck is how long an idle run waits before it reads steering
 	// another process may have recorded (default 250ms).
@@ -187,13 +179,6 @@ func (rt *Runtime) bounded(ctx context.Context) (context.Context, context.Cancel
 		wait = 5 * time.Second
 	}
 	return context.WithTimeout(context.WithoutCancel(ctx), wait)
-}
-
-func (rt *Runtime) treeRequests() int {
-	if n := rt.opt.Seams.TreeRequests; n > 0 {
-		return n
-	}
-	return MaxRequests
 }
 
 // openHistory opens the store and returns the canonical workspace path,
@@ -276,8 +261,7 @@ type Request struct {
 	// reasoning effort. A continuation keeps its endpoint and takes blank
 	// upstream, model and effort fields from its latest saved run. Other
 	// blanks use the defaults (see Settings). Effort may be EffortDefault
-	// to send none. A zero Budget field uses DefaultMaxRequests or
-	// DefaultMaxCalls.
+	// to send none. A zero Budget field imposes no count limit.
 	Model inference.Config
 	// MCPServerFile optionally names an absolute user-owned stdio server
 	// definition outside the workspace. It applies to this agent run only,
@@ -336,9 +320,9 @@ func ValidRequestID(id string) bool {
 }
 
 // ValidBudget reports whether b is within the limits of a root run. A zero
-// field selects its default.
+// field imposes no count limit.
 func ValidBudget(b inference.Budget) bool {
-	return b.MaxRequests >= 0 && b.MaxRequests <= MaxRequests && b.MaxCalls >= 0 && b.MaxCalls <= MaxCalls
+	return b.MaxRequests >= 0 && b.MaxCalls >= 0
 }
 
 // normalize validates what Validate of inference does not and fills the
@@ -373,12 +357,6 @@ func (r *Request) normalize() (limited bool, err error) {
 	}
 	if err := checkSkillNames(r.Skills); err != nil {
 		return false, err
-	}
-	if r.Model.Budget.MaxRequests == 0 {
-		r.Model.Budget.MaxRequests = DefaultMaxRequests
-	}
-	if r.Model.Budget.MaxCalls == 0 {
-		r.Model.Budget.MaxCalls = DefaultMaxCalls
 	}
 	if r.RequestID == "" {
 		r.RequestID = rand.Text()
