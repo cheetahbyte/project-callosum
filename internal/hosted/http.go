@@ -14,6 +14,7 @@ import (
 
 	"github.com/cheetahbyte/project-callosum/internal/hosted/wire"
 	"github.com/cheetahbyte/project-callosum/internal/remote"
+	"github.com/cheetahbyte/project-callosum/internal/requestid"
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
@@ -64,7 +65,6 @@ func (h *Host) handleStart(w http.ResponseWriter, req *http.Request) {
 	if start.TimeoutMS > 0 {
 		timeout = time.Duration(start.TimeoutMS) * time.Millisecond
 	}
-	start.RequestID = scopeRequestID(req, start.RequestID)
 	sum := requestSum(start.ConversationID, start.Prompt)
 
 	var (
@@ -75,7 +75,8 @@ func (h *Host) handleStart(w http.ResponseWriter, req *http.Request) {
 	accepted := h.accept(w, req, func() {
 		// The run's context derives from the host, never from req.
 		ctx, cancel := context.WithTimeout(h.base, timeout)
-		r, existing, ref = h.reserve(start, sum, cancel)
+		ctx = scopeCommand(ctx, req)
+		r, existing, ref = h.reserve(requestid.Key(ctx, start.RequestID), sum, cancel)
 		if !existing && r != nil {
 			go h.execute(ctx, r, start)
 		} else {
@@ -247,8 +248,8 @@ func (h *Host) handleSteer(w http.ResponseWriter, req *http.Request) {
 		receipt runtime.SteerReceipt
 		err     error
 	)
-	requestID := scopeRequestID(req, body.RequestID)
-	if !h.accept(w, req, func() { receipt, err = h.opts.Runtime.Steer(req.Context(), id, body.Message, requestID) }) {
+	ctx := scopeCommand(req.Context(), req)
+	if !h.accept(w, req, func() { receipt, err = h.opts.Runtime.Steer(ctx, id, body.Message, body.RequestID) }) {
 		return
 	}
 	if err != nil {

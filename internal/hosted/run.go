@@ -17,10 +17,10 @@ import (
 // run is one run the host owns, from the reservation of its request ID
 // until it is evicted.
 type run struct {
-	requestID string
-	promptSum [sha256.Size]byte
-	cancel    context.CancelFunc
-	began     time.Time
+	receiptKey string
+	promptSum  [sha256.Size]byte
+	cancel     context.CancelFunc
+	began      time.Time
 
 	// ready is closed once a start request for this run can be answered:
 	// the run started, or it was refused.
@@ -124,13 +124,13 @@ func (r *run) snapshot() wire.Snapshot {
 // reserve admits a new run for the request ID, or reports the existing
 // run for it. It returns a refusal when the host cannot admit one. cancel
 // cancels the new run's context.
-func (h *Host) reserve(req wire.StartRequest, sum [sha256.Size]byte, cancel context.CancelFunc) (r *run, existing bool, ref *refusal) {
+func (h *Host) reserve(key string, sum [sha256.Size]byte, cancel context.CancelFunc) (r *run, existing bool, ref *refusal) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.shutting {
 		return nil, false, &refusal{status: http.StatusServiceUnavailable, code: wire.CodeShuttingDown, message: "the host is shutting down"}
 	}
-	if r = h.requests[req.RequestID]; r != nil {
+	if r = h.requests[key]; r != nil {
 		if r.promptSum != sum {
 			return nil, false, refusedConflict
 		}
@@ -140,15 +140,15 @@ func (h *Host) reserve(req wire.StartRequest, sum [sha256.Size]byte, cancel cont
 		return nil, false, &refusal{status: http.StatusTooManyRequests, code: wire.CodeBusy, message: "too many active runs; retry later"}
 	}
 	r = &run{
-		requestID: req.RequestID,
-		promptSum: sum,
-		cancel:    cancel,
-		began:     time.Now(),
-		ready:     make(chan struct{}),
-		log:       newEventLog(h.opts.RetainEvents, h.opts.RetainBytes),
-		changed:   make(chan struct{}),
+		receiptKey: key,
+		promptSum:  sum,
+		cancel:     cancel,
+		began:      time.Now(),
+		ready:      make(chan struct{}),
+		log:        newEventLog(h.opts.RetainEvents, h.opts.RetainBytes),
+		changed:    make(chan struct{}),
 	}
-	h.requests[req.RequestID] = r
+	h.requests[key] = r
 	h.active++
 	h.wg.Add(1)
 	return r, false, nil
@@ -160,20 +160,20 @@ func (h *Host) execute(ctx context.Context, r *run, start wire.StartRequest) {
 	defer r.cancel()
 	fn := h.opts.Run
 	if h.opts.Runtime != nil {
-		fn = h.durable(r, start.ConversationID)
+		fn = h.durable(r, start)
 	}
 	res, panicked, err := callRun(ctx, fn, start.Prompt, func(ev inference.Event) { h.observe(r, ev) })
 	h.finish(r, res, panicked, err)
 }
 
 // durable returns the RunFunc of r on a durable host: an agent run of the
-// runtime under r's request ID, continuing conversation when it is set, as
+// runtime under the start's request ID, continuing the conversation, if set, as
 // its next turn only. The runtime's started event carries the run ID it
 // records, so host and history name the run alike. Only the root run's
 // progress is forwarded; the accepted turn supplies its conversation.
-func (h *Host) durable(r *run, conversation string) RunFunc {
+func (h *Host) durable(r *run, start wire.StartRequest) RunFunc {
 	rt := h.opts.Runtime
-	req := runtime.Request{RequestID: r.requestID, Conversation: conversation, NextTurn: conversation != ""}
+	req := runtime.Request{RequestID: start.RequestID, Conversation: start.ConversationID, NextTurn: start.ConversationID != ""}
 	return func(ctx context.Context, prompt string, obs inference.Observer) (inference.Result, error) {
 		req.Prompt = prompt
 		return rt.Run(ctx, req, func(ev runtime.Event) {
@@ -302,8 +302,8 @@ func (h *Host) finish(r *run, res inference.Result, panicked bool, err error) {
 func (h *Host) release(r *run) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.requests[r.requestID] == r {
-		delete(h.requests, r.requestID)
+	if h.requests[r.receiptKey] == r {
+		delete(h.requests, r.receiptKey)
 	}
 	h.active--
 }
@@ -324,8 +324,8 @@ func (h *Host) retire(r *run) {
 		if h.runs[id] == old {
 			delete(h.runs, id)
 		}
-		if h.requests[old.requestID] == old {
-			delete(h.requests, old.requestID)
+		if h.requests[old.receiptKey] == old {
+			delete(h.requests, old.receiptKey)
 		}
 	}
 }

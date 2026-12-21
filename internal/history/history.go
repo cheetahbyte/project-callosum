@@ -32,6 +32,7 @@ import (
 	"modernc.org/sqlite"
 
 	"github.com/cheetahbyte/project-callosum/internal/history/internal/sqldb"
+	"github.com/cheetahbyte/project-callosum/internal/requestid"
 )
 
 // Errors returned by this package. Callers match them with errors.Is.
@@ -537,6 +538,7 @@ func (s *Store) Begin(ctx context.Context, b Binding, id, prompt string, o Optio
 	case o.Delegation != nil && (o.Delegation.Admit == nil || o.Delegation.Spend == nil):
 		return nil, fmt.Errorf("history: incomplete delegation policy: %w", ErrInvalid)
 	}
+	o.ClientRequest = requestid.Key(ctx, o.ClientRequest)
 	if err := s.poisoned(); err != nil {
 		return nil, err
 	}
@@ -591,6 +593,10 @@ func (s *Store) Duplicate(ctx context.Context, b Binding, id, prompt string, o O
 	if o.ClientRequest == "" {
 		return nil
 	}
+	if !isLabel(o.ClientRequest) {
+		return fmt.Errorf("history: invalid request ID: %w", ErrInvalid)
+	}
+	o.ClientRequest = requestid.Key(ctx, o.ClientRequest)
 	_, _, err := s.unused(ctx, b, id, prompt, &o)
 	return err
 }

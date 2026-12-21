@@ -627,9 +627,9 @@ func TestRemoteRetriesAcrossTwoClientsDoNoDuplicateWorkAndDiscloseNothing(t *tes
 	if _, err := phone.Start(ctx, wire.StartRequest{RequestID: "req-1", Prompt: prompt}); err != nil {
 		t.Errorf("the phone's own resend: %v", err)
 	}
-	local := startGated(ctx, t, client.New(rh.sock), g, "req-1", prompt)
+	local := startGated(ctx, t, client.New(rh.sock), g, "client:laptop/req-1", prompt)
 	if local.Duplicate || local.Run.RunID == "run-1" || local.Run.RunID == other.Run.RunID {
-		t.Errorf("the socket client's req-1 = %s, want its own new run", dump(local))
+		t.Errorf("the socket client's actor-shaped request ID = %s, want its own new run", dump(local))
 	}
 	g.wantCalls(t, 4)
 }
@@ -758,9 +758,14 @@ func TestSlowSubscriberIsDisconnectedWithoutDelayingOthers(t *testing.T) {
 func TestDurableRemoteRequestIDsStayScopedAcrossARestart(t *testing.T) {
 	ctx := testCtx(t)
 	const answer = "Done."
-	e := newDurableEnv(t, func(_ int, s *somaSession) {
+	gate := make(chan struct{})
+	e := newDurableEnv(t, func(n int, s *somaSession) {
 		s.start()
-		s.answer(answer)
+		if n != 1 {
+			s.answer(answer)
+		} else if s.wait(gate) {
+			s.toolCall("w1", "write", `{"path":"note","content":"first\n"}`)
+		}
 	})
 	dataDir := filepath.Join(t.TempDir(), "remote")
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
@@ -826,42 +831,85 @@ func TestDurableRemoteRequestIDsStayScopedAcrossARestart(t *testing.T) {
 
 	base, stop := serve()
 	laptop := remoteClient(t, base, laptopEnrollment)
-	started, err := laptop.Start(ctx, wire.StartRequest{RequestID: "req-1", Prompt: "finish it"})
-	if err != nil {
-		t.Fatal(err)
+	socket := client.New(e.path)
+	const prompt = "finish it"
+	complete := func(c *client.Client, id string) {
+		t.Helper()
+		view, err := c.Follow(ctx, id, client.Latest(), func(wire.Frame) error { return nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantEnded(t, view, id, answer, "completed")
 	}
-	view, err := laptop.Follow(ctx, started.Run.RunID, client.Latest(), func(wire.Frame) error { return nil })
-	if err != nil {
-		t.Fatal(err)
+	// Local history may already contain an ID shaped like the old remote
+	// prefix. The raw local ID and its retry must still work unchanged.
+	local := start(ctx, t, socket, "client:laptop/legacy", prompt)
+	complete(socket, local.RunID)
+	started := start(ctx, t, laptop, "req-1", prompt)
+	steer := wire.SteerRequest{RequestID: "steer-1", Message: "change course"}
+	localSteer := steer
+	localSteer.RequestID = "client:laptop/steer-1"
+	steerWith := func(c *client.Client, req wire.SteerRequest, duplicate bool) string {
+		t.Helper()
+		receipt, err := c.Steer(ctx, started.RunID, req)
+		if err != nil || receipt.Duplicate != duplicate || receipt.SteeringID == "" {
+			t.Fatalf("steer = %s, %v; want a receipt (duplicate=%v)", dump(receipt), err, duplicate)
+		}
+		return receipt.SteeringID
 	}
-	wantEnded(t, view, started.Run.RunID, answer, "completed")
+	remoteSteering := steerWith(laptop, steer, false)
+	localSteering := steerWith(socket, localSteer, false)
+	if remoteSteering == localSteering {
+		t.Fatal("local and remote steering used the same receipt")
+	}
+	release(ctx, t, gate)
+	complete(laptop, started.RunID)
 	stop()
 
 	base, _ = serve()
 	laptop = remoteClient(t, base, laptopEnrollment)
-	dup, err := laptop.Start(ctx, wire.StartRequest{RequestID: "req-1", Prompt: "finish it"})
-	if err != nil || !dup.Duplicate || dup.Run.RunID != started.Run.RunID {
-		t.Fatalf("resend after a restart = %s, %v; want a duplicate of %s", dump(dup), err, started.Run.RunID)
-	}
-	phone := remoteClient(t, base, phoneEnrollment)
-	own, err := phone.Start(ctx, wire.StartRequest{RequestID: "req-1", Prompt: "finish it"})
-	if err != nil || own.Duplicate || own.Run.RunID == started.Run.RunID {
-		t.Fatalf("another client's req-1 after a restart = %s, %v; want its own run", dump(own), err)
-	}
-	if _, err := phone.Follow(ctx, own.Run.RunID, client.Latest(), func(wire.Frame) error { return nil }); err != nil {
+	rt := e.runtime(runtime.Seams{})
+	remoteRecord, err := rt.RunRecord(ctx, started.RunID)
+	if err != nil {
 		t.Fatal(err)
 	}
-	e.wantModelRequests(2)
+	dup, err := laptop.Start(ctx, wire.StartRequest{RequestID: "req-1", Prompt: prompt})
+	if err != nil || !dup.Duplicate || dup.Run.RunID != started.RunID {
+		t.Fatalf("resend after a restart = %s, %v; want a duplicate of %s", dump(dup), err, started.RunID)
+	}
+	if steerWith(laptop, steer, true) != remoteSteering || steerWith(socket, localSteer, true) != localSteering {
+		t.Fatal("a steering retry did not return its original receipt")
+	}
+	dup, err = socket.Start(ctx, wire.StartRequest{RequestID: "client:laptop/legacy", Prompt: prompt})
+	if err != nil || !dup.Duplicate || dup.Run.RunID != local.RunID {
+		t.Fatalf("local resend after a restart = %s, %v; want a duplicate of %s", dump(dup), err, local.RunID)
+	}
+	separate := start(ctx, t, laptop, "legacy", prompt)
+	if separate.RunID == local.RunID {
+		t.Fatal("remote start returned the local run")
+	}
+	complete(laptop, separate.RunID)
+	separate = start(ctx, t, socket, remoteRecord.ClientRequest, prompt)
+	if separate.RunID == started.RunID {
+		t.Fatal("local start returned the remote run")
+	}
+	complete(socket, separate.RunID)
+	phone := remoteClient(t, base, phoneEnrollment)
+	own, err := phone.Start(ctx, wire.StartRequest{RequestID: "req-1", Prompt: "finish it"})
+	if err != nil || own.Duplicate || own.Run.RunID == started.RunID {
+		t.Fatalf("another client's req-1 after a restart = %s, %v; want its own run", dump(own), err)
+	}
+	complete(phone, own.Run.RunID)
+	e.wantModelRequests(6)
 
 	// The work history attributes each run to the client that sent it.
-	rt := e.runtime(runtime.Seams{})
-	for runID, actor := range map[string]string{started.Run.RunID: "client:laptop/", own.Run.RunID: "client:phone/"} {
+	for runID, actor := range map[string]string{started.RunID: "client:laptop/", own.Run.RunID: "client:phone/"} {
 		rec, err := rt.RunRecord(ctx, runID)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if rec.ClientRequest != actor+"req-1" {
-			t.Errorf("run %s has request ID %q, want %q", runID, rec.ClientRequest, actor+"req-1")
+		if !strings.HasPrefix(rec.ClientRequest, actor) || !strings.HasSuffix(rec.ClientRequest, "/req-1") {
+			t.Errorf("run %s has request ID %q, want it attributed to %s", runID, rec.ClientRequest, actor)
 		}
 	}
 }

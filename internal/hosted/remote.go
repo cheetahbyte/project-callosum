@@ -13,6 +13,7 @@ import (
 
 	"github.com/cheetahbyte/project-callosum/internal/hosted/wire"
 	"github.com/cheetahbyte/project-callosum/internal/remote"
+	"github.com/cheetahbyte/project-callosum/internal/requestid"
 )
 
 // RemoteOptions configures ServeRemote. Zero values select the defaults.
@@ -125,15 +126,13 @@ func (h *Host) accept(w http.ResponseWriter, req *http.Request, commit func()) b
 	return true
 }
 
-// scopeRequestID returns the request ID the host and the work history know
-// a client's request ID by. A remote client's IDs are prefixed with its
-// actor, whose name cannot contain "/", so two clients never share one and
-// the history records which client sent a command.
-func scopeRequestID(req *http.Request, id string) string {
+// scopeCommand copies an authenticated client's receipt scope onto ctx.
+// A start uses the host's context, not the client's connection lifetime.
+func scopeCommand(ctx context.Context, req *http.Request) context.Context {
 	if p, ok := remote.PrincipalFrom(req.Context()); ok {
-		return p.Actor() + "/" + id
+		return requestid.WithScope(ctx, p.Actor()+"/"+p.ID)
 	}
-	return id
+	return ctx
 }
 
 // subscriber is one subscription socket.
