@@ -11,8 +11,8 @@ import (
 // readJSON writes one client read view of saved work as a JSON object
 // and a newline, for a program such as the desktop app (args: conversations,
 // conversation ID, run RUN_ID, changes PATH, timeline, assistants or
-// assistant NAME, or inbox). It reads the store only. A failure writes nothing to out
-// and is reported on errOut as for resume and history.
+// assistant NAME, inbox or decision RUN_ID). It reads the store only. A
+// failure writes nothing to out and is reported on errOut as for resume and history.
 func readJSON(rt *runtime.Runtime, args []string, out, errOut io.Writer) int {
 	ctx, cancel := context.WithTimeout(context.Background(), inspectTimeout)
 	defer cancel()
@@ -35,6 +35,8 @@ func readJSON(rt *runtime.Runtime, args []string, out, errOut io.Writer) int {
 		view, err = rt.ReadChanges(ctx, argument)
 	case "inbox":
 		view, err = rt.ReadInbox(ctx)
+	case "decision":
+		view, err = rt.ReadDecision(ctx, argument)
 	case "assistants":
 		view, err = rt.ReadAssistants(ctx)
 	case "assistant":
@@ -57,7 +59,7 @@ func validRead(args []string) bool {
 	case len(args) == 1:
 		return args[0] == "conversations" || args[0] == "timeline" || args[0] == "assistants" || args[0] == "inbox"
 	case len(args) == 2:
-		return args[0] == "conversation" || args[0] == "run" || args[0] == "changes" || args[0] == "assistant"
+		return args[0] == "conversation" || args[0] == "run" || args[0] == "changes" || args[0] == "assistant" || args[0] == "decision"
 	}
 	return false
 }

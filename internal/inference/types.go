@@ -368,6 +368,9 @@ type Result struct {
 	// unless Outcome is OutcomeCompleted. It omits a final reply that a
 	// pending delegated result made stale (DelegationSuperseded).
 	Text string
+	// FinalReply is the exact terminal reply of a completed run, without
+	// earlier streamed text or tool-use replies.
+	FinalReply string `json:"-"`
 	// Unstreamed is the suffix of Text that was not delivered as EventText
 	// (for example a final reply sent without text deltas). Show it to
 	// avoid printing streamed text twice.

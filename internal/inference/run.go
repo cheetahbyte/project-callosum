@@ -228,6 +228,7 @@ func (r *run) complete(ctx context.Context, msg soma.Message, err error) {
 		switch msg.StopReason {
 		case soma.StopEnd, "":
 			r.res.Outcome = OutcomeCompleted
+			r.res.FinalReply = msg.Text()
 		case soma.StopLength:
 			r.res.Outcome = OutcomeIncomplete
 		case soma.StopToolCalls:

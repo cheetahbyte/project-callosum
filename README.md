@@ -127,6 +127,8 @@ Set `responsibility` to the printed ID, `trigger` to a unique trigger ID and `du
 
 The inbox is a checkout-scoped, offline view of the latest recorded trigger per responsibility. Use its run and conversation IDs with `history` and `resume` to inspect saved results without another model call; `assistant status reviewer` shows that assistant's responsibilities and triggers. The [ADE inbox](docs/specs/0039-ade-inbox.md) is proposed, including a JSON read interface and desktop navigation.
 
+`callosum read decision RUN_ID` reads one completed, attributed assistant run by its full ID in this checkout. It returns versioned JSON with a decision only when the saved final answer is at most 4096 bytes and contains exactly four nonempty lines in order: `Finding: ...`, `Evidence: ...`, `Recommendation: ...`, `Alternative: ...`. Otherwise it reports `available: false`; use the conversation to read the ordinary reply. Older runs without a separately saved final reply also report unavailable. The read never starts work or acts on the recommendation. See [spec 0041](docs/specs/0041-investigate-changes.md).
+
 ### Schedule one command
 
 Run a [one-shot check](docs/specs/0015-automation.md) without a model. For example, in Fish on macOS, from a Git checkout:

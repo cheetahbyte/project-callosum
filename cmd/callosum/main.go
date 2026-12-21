@@ -28,7 +28,7 @@ const usage = `Usage: callosum [--interactive] [LIMIT FLAGS] [--timeout 30m] [--
        callosum history RUN_ID
        callosum history --path PATH
        callosum read conversations | conversation ID | run RUN_ID | changes PATH | timeline
-                     | assistants | assistant NAME | inbox
+                     | assistants | assistant NAME | inbox | decision RUN_ID
        callosum [--model M] [--effort E] config
        callosum skills
        callosum assistant SUBCOMMAND ... (see callosum assistant --help)
@@ -139,7 +139,9 @@ for programs: conversations, one conversation with its full turns, one run,
 the changes of a file, the timeline of the runs of this directory across
 its conversations, newest first, the persistent assistants, or one
 assistant with its memory, responsibilities and triggers, or the inbox of
-latest responsibility triggers in this checkout. It contacts no model and needs no settings.
+latest responsibility triggers in this checkout. read decision RUN_ID
+extracts a four-line decision from that exact completed assistant answer,
+or reports it as unavailable. read contacts no model and needs no settings.
 ask answers a question during a live run from this workspace, as a
 separate text-only run without tools, with only the question as context;
 the live run neither waits nor sees it.
