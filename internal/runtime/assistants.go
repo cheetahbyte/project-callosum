@@ -210,10 +210,12 @@ type TriggerOptions struct {
 // tries to start it. Otherwise the result and error are those of Run, and
 // the returned work names the trigger and its run.
 func (rt *Runtime) Trigger(ctx context.Context, responsibilityID string, opt TriggerOptions) (AssistantWork, inference.Result, error) {
-	return rt.trigger(ctx, responsibilityID, opt, false)
+	return rt.trigger(ctx, responsibilityID, opt, (*history.Store).BeginAssistantWork, "")
 }
 
-func (rt *Runtime) trigger(ctx context.Context, responsibilityID string, opt TriggerOptions, recurring bool) (AssistantWork, inference.Result, error) {
+type beginAssistantWork func(*history.Store, context.Context, string, string, string, string) (history.WorkBrief, error)
+
+func (rt *Runtime) trigger(ctx context.Context, responsibilityID string, opt TriggerOptions, begin beginAssistantWork, instruction string) (AssistantWork, inference.Result, error) {
 	triggerID := opt.TriggerID
 	if triggerID == "" {
 		triggerID = rand.Text()
@@ -227,11 +229,7 @@ func (rt *Runtime) trigger(ctx context.Context, responsibilityID string, opt Tri
 		return AssistantWork{}, inference.Result{}, err
 	}
 	defer func() { _ = store.Close() }()
-	begin := store.BeginAssistantWork
-	if recurring {
-		begin = store.BeginRepeatWork
-	}
-	brief, err := begin(ctx, workspace, responsibilityID, triggerID, requestID)
+	brief, err := begin(store, ctx, workspace, responsibilityID, triggerID, requestID)
 	if err != nil {
 		return AssistantWork{}, inference.Result{}, err
 	}
@@ -247,7 +245,7 @@ func (rt *Runtime) trigger(ctx context.Context, responsibilityID string, opt Tri
 			opt.Observe(e)
 		}
 	}
-	req := Request{Prompt: assistantPrompt(brief), Model: opt.Model, RequestID: requestID}
+	req := Request{Prompt: assistantPrompt(brief, instruction), Model: opt.Model, RequestID: requestID}
 	result, err := rt.run(ctx, req, triggerID, observe)
 	read, cancel := rt.bounded(ctx)
 	defer cancel()
@@ -276,7 +274,7 @@ func (rt *Runtime) duplicateTrigger(ctx context.Context, store *history.Store, t
 
 // assistantPrompt is the prompt of a triggered run. Memory is quoted as
 // what the user asked the assistant to remember.
-func assistantPrompt(b history.WorkBrief) string {
+func assistantPrompt(b history.WorkBrief, instruction string) string {
 	var p strings.Builder
 	fmt.Fprintf(&p, "You are the persistent assistant %q (assistant ID %s). The user triggered work on one of your responsibilities in this workspace.\n\n",
 		b.Assistant.Name, b.Assistant.ID)
@@ -294,7 +292,10 @@ func assistantPrompt(b history.WorkBrief) string {
 		}
 		p.WriteString("\n")
 	}
-	p.WriteString("Work on this responsibility now, then report what you did and what remains.")
+	if instruction == "" {
+		instruction = "Work on this responsibility now, then report what you did and what remains."
+	}
+	p.WriteString(instruction)
 	return p.String()
 }
 

@@ -164,7 +164,7 @@ func (rt *Runtime) serveRepeat(ctx context.Context, store *history.Store, row hi
 		if e.Kind == EventAccepted && e.ParentRunID == "" {
 			observe(RepeatEvent{ResponsibilityID: row.ResponsibilityID, TriggerID: id, RunID: e.RunID, Status: "started"})
 		}
-	}}, true)
+	}}, (*history.Store).BeginRepeatWork, "")
 	ev.RunID, ev.Status = work.RunID, work.Outcome
 	if ev.RunID == "" {
 		ev.Status = unacceptedRepeatStatus(run, err)
