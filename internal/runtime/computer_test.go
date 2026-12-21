@@ -255,6 +255,24 @@ func TestRunReadsAPairedComputerWorkspaceAndTracesToTheRun(t *testing.T) {
 	}
 }
 
+func TestOutsideComputerPathDoesNotSuggestLocalShell(t *testing.T) {
+	h := newComputerHost(t)
+	id, _ := h.pair(t, "fixture")
+	gateway := newScripted(t, func(n int, _ wire.Request) string {
+		if n == 0 {
+			return calls(callBlock("r1", "computer_read", `{"path":"../notes.txt"}`))
+		}
+		return answer("outside")
+	})
+	if _, _, err := remoteRun(t, h, id, gateway); err != nil {
+		t.Fatal(err)
+	}
+	got := toolResults(gateway.requests()[1])
+	if !strings.Contains(got, "remote workspace") || strings.Contains(got, "use shell") {
+		t.Errorf("expected remote path rejection without local fallback advice, got %q", got)
+	}
+}
+
 func TestComputerToolsAreOnlyOfferedWhenSelected(t *testing.T) {
 	h := newComputerHost(t)
 	gateway := newScripted(t, func(int, wire.Request) string { return answer("ok") })
