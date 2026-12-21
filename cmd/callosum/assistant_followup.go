@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -23,10 +24,10 @@ func assistantFollowUpCommand(args []string, out, errOut io.Writer) int {
 	timeout := flags.Duration("timeout", defaultTimeout, "")
 	model := flags.String("model", "", "")
 	effort := flags.String("effort", "", "")
-	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
+	err := flags.Parse(args)
+	if errors.Is(err, flag.ErrHelp) {
 		return printText(out, assistantFollowUpUsage)
 	}
-	err := flags.Parse(args)
 	pos := flags.Args()
 	invalid := false
 	flags.Visit(func(f *flag.Flag) { invalid = invalid || strings.TrimSpace(f.Value.String()) == "" })

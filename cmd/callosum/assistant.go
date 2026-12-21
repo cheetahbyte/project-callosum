@@ -26,6 +26,7 @@ const assistantUsage = `Usage: callosum assistant create NAME
        callosum assistant unrepeat RESPONSIBILITY_ID
        callosum assistant repeats
        callosum assistant serve
+       callosum assistant followup [--request-id ID] [--timeout 30m] [--model M] [--effort E] RESPONSIBILITY_ID "prompt"
        callosum assistant inbox
        callosum assistant status NAME
 
@@ -65,6 +66,8 @@ func assistantCommand(args []string, out, errOut io.Writer) int {
 	}
 	sub := args[0]
 	switch sub {
+	case "followup":
+		return assistantFollowUpCommand(args[1:], out, errOut)
 	case "repeat", "unrepeat", "repeats", "serve":
 		return repeatCommand(args, out, errOut)
 	}

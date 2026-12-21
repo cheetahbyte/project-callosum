@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"strings"
 	"testing"
 
@@ -22,12 +21,11 @@ func TestAssistantFollowUpCommandUsesTheSameConversation(t *testing.T) {
 		t.Fatalf("trigger: %d %q", code, triggerDiag)
 	}
 	conv := field(t, triggerDiag, "conversation=")
-	var out, diag bytes.Buffer
-	code = assistantFollowUpCommand([]string{"--request-id", "operator-1", id, "What changed?"}, &out, &diag)
-	if code != 0 || out.String() != "followed up" {
-		t.Fatalf("follow-up: %d %q %q", code, out.String(), diag.String())
+	out, diag, code := assistantRun(t, "followup", "--request-id", "operator-1", id, "What changed?")
+	if code != 0 || out != "followed up" {
+		t.Fatalf("follow-up: %d %q %q", code, out, diag)
 	}
-	wantParts(t, diag.String(), "conversation="+conv, "responsibility="+id, "outcome=completed")
+	wantParts(t, diag, "conversation="+conv, "responsibility="+id, "outcome=completed")
 	if reqs := gateway.requests(); len(reqs) != 2 || !strings.Contains(lastText(reqs[1]), "What changed?") {
 		t.Fatalf("follow-up requests = %d", len(reqs))
 	}
