@@ -106,6 +106,26 @@ To correct the live work, steer it explicitly:
 
 `history RUN_ID` shows derived call states (`confirmed`, `unknown`, `not_started`, `refused`), `live=`, `follows=` (the previous run), and any recorded recovery decision. A run with neither a terminal outcome nor a recovery decision shows as an `"incomplete record"`. Inspection does not record recovery.
 
+### Assistant memory
+
+New entries are individual [Markdown notes](docs/specs/0042-markdown-memory.md) under `$CALLOSUM_HOME/memory` (normally `~/.callosum/memory`). SQLite tracks identity, scope and history. Back up **both** the data directory and any external memory directory. Copying Markdown alone does not recreate assistants.
+
+To use Obsidian, choose a dedicated subfolder **before** creating or migrating notes. For example, in Fish:
+
+```fish
+set -gx CALLOSUM_MEMORY_DIR "$HOME/Documents/My Vault/Callosum"
+```
+
+Use the same absolute path for every client and host. A vault may sync or retain past versions of your notes. Callosum reads registered notes only, not the rest of the vault. Treat anyone who can edit these files as able to influence future assistant prompts.
+
+```fish
+./callosum assistant migrate-memory  # existing SQLite entries, if any
+./callosum assistant remember reviewer 'Prefer small, focused changes.'
+./callosum assistant memory-path $memory_id
+```
+
+Use an existing assistant name and set `memory_id` to the printed `memory=` ID. Edit the file in place, keeping it under 4096 bytes of UTF-8. Use `assistant forget` rather than deleting the file manually. Forgetting does not rewrite prior prompts, backups or sync history.
+
 ### Assistant check-ins and inbox
 
 Create a named assistant and assign it a responsibility in this workspace:

@@ -60,7 +60,16 @@ def memory_proof(repo, root):
             for value in absent:
                 require(value not in prompt, f"model context leaked {value}")
             yield "fixture complete"
-        repo.cli("assistant", "trigger", responsibility, script=script(), answer="fixture complete")
+        turn = script()
+        next(turn)
+        repo.server.reset(turn)
+        proc = repo.spawn([repo.binary, "assistant", "trigger", "--timeout", "8s", responsibility],
+                          repo.env | repo.soma)
+        if repo.server.issue:
+            raise repo.server.issue
+        require(proc.returncode == 0 and proc.stdout.strip() == "fixture complete",
+                f"trigger failed: exit {proc.returncode}")
+        require(repo.server.requests == 1 and repo.server.script is None, "expected one scripted turn")
 
     excluded = ["ORIGINAL_GENERAL", "ORIGINAL_SCOPED", "OTHER_RESPONSIBILITY_SECRET",
                 "OTHER_ASSISTANT_SECRET", "UNRELATED_FILE_SECRET"]

@@ -1,5 +1,9 @@
 # Offline smoke tests
 
+`python3 -I scripts/memory-smoke.py ./callosum` edits registered Markdown notes in a temporary vault and checks the next scripted model request, scope boundaries, forgetting and root pinning.
+
+`python3 -I scripts/memory-upgrade.py /path/to/old/callosum ./callosum` requires a trusted pre-Markdown binary (tested baseline: `d02335f`). It creates a disposable SQLite installation with that binary, then uses the new one to test migration conflicts, preservation of scope and IDs, forgotten entries and repeat upgrades. Neither test uses your installed data directory or vault.
+
 `python3 -I scripts/automation-smoke.py ./callosum` schedules a fixed `/bin/sh` fixture in a temporary workspace with no Soma configuration. It checks literal arguments, environment isolation, one effect across a resend, refusal of conflicting input and offline history without command payloads. The foreground owner waits about three seconds. Use a trusted binary; the workspace is not a sandbox.
 
 ```sh

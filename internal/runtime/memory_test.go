@@ -151,7 +151,7 @@ func TestMarkdownMemoryRootUsesInjectedEnvironmentUnlessOverridden(t *testing.T)
 // editNote changes an existing managed file, like an editor outside Callosum.
 func editNote(t *testing.T, path, before, after string) {
 	t.Helper()
-	got, err := os.ReadFile(path)
+	got, err := os.ReadFile(filepath.Clean(path))
 	if err != nil || string(got) != before {
 		t.Fatalf("managed Markdown = %q, %v; want %q", got, err, before)
 	}
