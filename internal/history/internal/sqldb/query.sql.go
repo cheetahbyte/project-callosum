@@ -4413,6 +4413,87 @@ func (q *Queries) WorkRunRequest(ctx context.Context, clientRequestID sql.NullSt
 	return items, nil
 }
 
+const workspaceAssistantResults = `-- name: WorkspaceAssistantResults :many
+SELECT w.id AS trigger_id, w.assistant_id, w.responsibility_id, r.id AS run_id,
+       r.conversation_id, r.outcome, rec.disposition
+FROM assistant_responsibilities a
+JOIN assistant_work w ON w.responsibility_id = a.id
+JOIN runs r ON r.id = w.run_id
+LEFT JOIN recoveries rec ON rec.run_id = r.id
+WHERE a.workspace = ? AND (r.outcome IS NOT NULL OR rec.disposition IS NOT NULL)
+ORDER BY w.triggered_at, w.id
+`
+
+type WorkspaceAssistantResultsRow struct {
+	TriggerID        string
+	AssistantID      string
+	ResponsibilityID string
+	RunID            string
+	ConversationID   string
+	Outcome          sql.NullString
+	Disposition      sql.NullString
+}
+
+func (q *Queries) WorkspaceAssistantResults(ctx context.Context, workspace string) ([]WorkspaceAssistantResultsRow, error) {
+	rows, err := q.db.QueryContext(ctx, workspaceAssistantResults, workspace)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []WorkspaceAssistantResultsRow
+	for rows.Next() {
+		var i WorkspaceAssistantResultsRow
+		if err := rows.Scan(
+			&i.TriggerID,
+			&i.AssistantID,
+			&i.ResponsibilityID,
+			&i.RunID,
+			&i.ConversationID,
+			&i.Outcome,
+			&i.Disposition,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const workspaceAssistantWorkIDs = `-- name: WorkspaceAssistantWorkIDs :many
+SELECT w.id
+FROM assistant_responsibilities a JOIN assistant_work w ON w.responsibility_id = a.id
+WHERE a.workspace = ?
+`
+
+func (q *Queries) WorkspaceAssistantWorkIDs(ctx context.Context, workspace string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, workspaceAssistantWorkIDs, workspace)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const workspaceProject = `-- name: WorkspaceProject :many
 SELECT workspace, project_id, attached_at FROM project_workspaces WHERE workspace = ?
 `
