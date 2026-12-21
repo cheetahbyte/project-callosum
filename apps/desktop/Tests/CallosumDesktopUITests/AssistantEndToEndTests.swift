@@ -117,5 +117,19 @@ struct AssistantEndToEndTests {
         #expect(!reopened.assistants.isPresented)
         await reopened.selectCheckout(main, detail: .newConversation).value
         #expect(reopened.draft == "not sent")
+
+        // Read the same result via the Go inbox adapter, without the assistant panel.
+        await reopened.reloadInbox().value
+        #expect(reopened.inbox.value == [])
+        await reopened.selectCheckout(worktree, detail: .newConversation).value
+        reopened.draft = "keep this draft"
+        await reopened.reloadInbox().value
+        let item = try #require(reopened.inbox.value?.first)
+        #expect(item.runID == work.runID && item.conversationID == work.conversationID)
+        await reopened.openInboxResult(item).value
+        #expect(reopened.detail == .conversation(work.conversationID))
+        #expect(reopened.turns.value?.first?.answer == p.triggerAnswer)
+        await reopened.selectCheckout(worktree, detail: .newConversation).value
+        #expect(reopened.draft == "keep this draft")
     }
 }
