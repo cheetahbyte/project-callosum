@@ -1,4 +1,4 @@
-import CallosumDesktopUI
+@testable import CallosumDesktopUI
 import CallosumKit
 import Foundation
 import Testing
@@ -285,6 +285,35 @@ private func openConversation(_ model: AppModel, _ harness: Harness) async {
 
         model.dismissFollowUp()
         #expect(model.followUp == nil)
+    }
+
+    @Test func aReloadedLocalRunAppearsOnceWithProgressEvenWhenItFailed() async throws {
+        let harness = try Harness()
+        defer { harness.remove() }
+        let model = try harness.modelWithCallosum()
+        await openConversation(model, harness)
+        let turns = try #require(model.turns.value)
+        let turn = try #require(turns.first)
+        var session = FollowUpSession(conversationID: "conv-a", isStart: false,
+                                      checkout: harness.fixture.checkout.path, text: turn.prompt)
+        session.answer = turn.answer
+        session.lines = [.verbatim("failure details")]
+        session.runID = turn.runID
+        for status: Int32? in [nil, 0, 1, 130] {
+            session.exitStatus = status
+            let rows = TranscriptRow.rows(turns, session: session)
+            #expect(rows.count == 1)
+            #expect(rows.first?.saved == turn)
+            #expect(rows.first?.local == session)
+        }
+        // Identical content isn't proof that an execution is the same one.
+        for id: String? in [nil, "another-run"] {
+            session.runID = id
+            let rows = TranscriptRow.rows(turns, session: session)
+            #expect(rows.count == 2)
+            #expect(rows.first?.local == nil)
+            #expect(rows.last?.local == session)
+        }
     }
 
     @Test func activityIsTheCheckoutsSavedRunsAcrossConversationsNotTheSessionsKnownRuns() async throws {

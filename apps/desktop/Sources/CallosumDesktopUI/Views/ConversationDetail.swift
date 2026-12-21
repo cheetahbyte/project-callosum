@@ -40,10 +40,13 @@ struct ConversationDetail: View {
                     if turns.isEmpty && session == nil && model.composerHostedRun == nil {
                         Text("This conversation has no turns.").foregroundStyle(.secondary)
                     }
-                    ForEach(Array(turns.enumerated()), id: \.offset) { _, turn in
-                        TurnView(model: model, turn: turn)
+                    ForEach(Array(TranscriptRow.rows(turns, session: session).enumerated()), id: \.offset) { _, row in
+                        if let local = row.local {
+                            FollowUpPanel(model: model, session: local, saved: row.saved)
+                        } else if let turn = row.saved {
+                            TurnView(model: model, turn: turn)
+                        }
                     }
-                    if let session { FollowUpPanel(model: model, session: session) }
                     if let hosted = model.composerHostedRun, HostedRunPanel.shows(hosted, after: turns) {
                         HostedRunPanel(model: model, run: hosted)
                     }
@@ -96,6 +99,23 @@ struct UserBubble: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("You: \(text)")
+    }
+}
+
+struct TranscriptRow {
+    let saved: Turn?
+    let local: FollowUpSession?
+
+    static func rows(_ turns: [Turn], session: FollowUpSession?) -> [Self] {
+        var rows = turns.map { Self(saved: $0, local: nil) }
+        guard let session else { return rows }
+        // A refresh may have loaded this run while its process is still streaming.
+        if let id = session.runID, !id.isEmpty, let index = turns.firstIndex(where: { $0.runID == id }) {
+            rows[index] = Self(saved: turns[index], local: session)
+        } else {
+            rows.append(Self(saved: nil, local: session))
+        }
+        return rows
     }
 }
 
@@ -233,15 +253,21 @@ private struct Composer: View {
 private struct FollowUpPanel: View {
     let model: AppModel
     let session: FollowUpSession
+    var saved: Turn? = nil
 
     var body: some View {
+        let answer = session.isRunning ? session.answer : (saved?.answer ?? session.answer)
         VStack(alignment: .leading, spacing: 14) {
-            UserBubble(text: session.text)
+            UserBubble(text: saved?.prompt ?? session.text)
+            ForEach(Array((saved?.steering ?? []).enumerated()), id: \.offset) { _, message in
+                UserBubble(text: message.content, label: "Steering \u{00B7} \(message.state)")
+            }
             VStack(alignment: .leading, spacing: 6) {
-                if session.answer.isEmpty {
+                if answer.isEmpty {
                     if session.isRunning { ProgressView().controlSize(.small) }
+                    else if saved != nil { Text("No answer").foregroundStyle(.tertiary) }
                 } else {
-                    Text(session.answer).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                    Text(answer).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                 }
                 footer
                 if let error = session.launchError {
@@ -280,6 +306,9 @@ private struct FollowUpPanel: View {
                     .help("Open this run")
             }
             if let state = session.state, session.isRunning { Badge(text: state) }
+            if !session.isRunning, let outcome = saved?.outcome, !outcome.isEmpty, outcome != "completed" {
+                Badge(text: outcome)
+            }
             if session.isRunning && session.stopRequested { Text("Stopping\u{2026}").font(.caption).foregroundStyle(.secondary) }
             Spacer()
             if !session.isRunning {
