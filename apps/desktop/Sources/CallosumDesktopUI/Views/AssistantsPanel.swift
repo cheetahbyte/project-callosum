@@ -85,8 +85,7 @@ struct AssistantsPanel: View {
             let choice = model.assistantModelChoice(value.assistant.id)
             let target = [choice.upstream, choice.model].filter { !$0.isEmpty }.joined(separator: "/")
             HStack(spacing: 14) {
-                Image(systemName: "person.crop.circle").font(.system(size: 42, weight: .light))
-                    .foregroundStyle(.secondary).accessibilityHidden(true)
+                AssistantAvatarView(avatar: value.assistant.avatar).frame(width: 56, height: 56)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(value.assistant.name).font(.title.bold()).accessibilityAddTraits(.isHeader)
                     Text("Created \(value.assistant.created.formatted(date: .abbreviated, time: .omitted))")
@@ -96,6 +95,8 @@ struct AssistantsPanel: View {
                 Button("Remove Assistant…", role: .destructive) { removal = value.assistant }
                     .disabled(!assistants.canRemove)
             }
+            Divider()
+            AvatarSettings(assistants: assistants, avatar: value.assistant.avatar)
             Divider()
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
@@ -112,6 +113,8 @@ struct AssistantsPanel: View {
                 Divider()
                 AssistantProfileSection(target: target).id(target)
             }
+            Divider()
+            AssistantProjects(assistants: assistants, projects: value.projects)
             Divider()
             AssistantIntegrations(model: model, assistant: value.assistant)
             Divider()
@@ -140,6 +143,134 @@ struct AssistantsPanel: View {
                 }
             }
             if let session = assistants.session { TriggerSessionView(model: model, session: session) }
+        }
+    }
+}
+
+/// Shape, material and color, saved in the runtime so every client shows the same avatar.
+private struct AvatarSettings: View {
+    let assistants: AssistantsModel
+    let avatar: AssistantAvatar?
+
+    var body: some View {
+        let current = avatar ?? AssistantAvatar(shape: "chat", material: "soft", color: AvatarPalette.colors[0].hex, chosen: false)
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Avatar").font(.headline).accessibilityAddTraits(.isHeader)
+            HStack(spacing: 16) {
+                Picker("Shape", selection: binding(current, \.shape)) {
+                    ForEach(AssistantAvatar.shapes, id: \.self) { Text(Self.title($0)).tag($0) }
+                }
+                Picker("Material", selection: binding(current, \.material)) {
+                    ForEach(AssistantAvatar.materials, id: \.self) { Text(Self.title($0)).tag($0) }
+                }
+                Picker("Color", selection: binding(current, \.color)) {
+                    ForEach(AvatarPalette.colors, id: \.hex) { color in
+                        Label { Text(color.name) } icon: {
+                            Image(systemName: "circle.fill").foregroundStyle(Color(hex: color.hex))
+                        }
+                        .tag(color.hex)
+                    }
+                    if !AvatarPalette.colors.contains(where: { $0.hex == current.color }) {
+                        Text("Custom").tag(current.color)
+                    }
+                }
+            }
+            .fixedSize()
+            .disabled(!assistants.canChangeProjects)
+            if !current.chosen {
+                Text("Derived from the assistant until you choose one.").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func binding(_ current: AssistantAvatar, _ key: WritableKeyPath<AssistantAvatar, String>) -> Binding<String> {
+        Binding {
+            current[keyPath: key]
+        } set: { value in
+            var next = current
+            next[keyPath: key] = value
+            next.chosen = true
+            if next != current { assistants.setAvatar(next) }
+        }
+    }
+
+    private static func title(_ id: String) -> String {
+        id.split(separator: "-").map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
+    }
+}
+
+extension Color {
+    /// `#rrggbb`; anything else is gray.
+    init(hex: String) {
+        let digits = hex.hasPrefix("#") ? String(hex.dropFirst()) : hex
+        guard digits.count == 6, let value = UInt32(digits, radix: 16) else {
+            self = .gray
+            return
+        }
+        self = Color(red: Double(value >> 16 & 0xff) / 255, green: Double(value >> 8 & 0xff) / 255, blue: Double(value & 0xff) / 255)
+    }
+}
+
+/// Where the assistant can start work from its main chat. Assigning starts nothing.
+private struct AssistantProjects: View {
+    let assistants: AssistantsModel
+    let projects: [AssistantProject]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Projects").font(.headline).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Menu {
+                    switch assistants.allProjects {
+                    case .failed(let message):
+                        Text("Couldn’t load projects: \(message)")
+                    case .loaded where assistants.unassignedProjects.isEmpty:
+                        Text("No other projects")
+                    case .loaded:
+                        ForEach(assistants.unassignedProjects) { project in
+                            Button(project.name) { assistants.setProject(project.name, assigned: true) }
+                        }
+                    case .idle, .loading:
+                        Text("Loading projects…")
+                    }
+                } label: {
+                    Image(systemName: "plus")
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .disabled(!assistants.canChangeProjects)
+                .accessibilityLabel("Add Project")
+                .help("Add Project")
+            }
+            if projects.isEmpty {
+                Text("No projects. This assistant works outside any checkout.").foregroundStyle(.secondary)
+            } else {
+                ForEach(projects) { project in
+                    HStack(alignment: .firstTextBaseline) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(verbatim: project.name)
+                            Text(verbatim: project.workspace)
+                                .font(.caption.monospaced()).foregroundStyle(.secondary)
+                                .lineLimit(1).truncationMode(.middle)
+                                .textSelection(.enabled)
+                        }
+                        Spacer()
+                        Button {
+                            assistants.setProject(project.name, assigned: false)
+                        } label: {
+                            Image(systemName: "minus")
+                        }
+                        .buttonStyle(.borderless)
+                        .disabled(!assistants.canChangeProjects)
+                        .accessibilityLabel("Remove \(project.name)")
+                        .help("Remove from \(project.name)")
+                    }
+                }
+            }
+            Text("The assistant can start work in these projects from its chat. Changing them starts no work, and removing one keeps its conversations.")
+                .font(.caption).foregroundStyle(.secondary)
         }
     }
 }
@@ -178,7 +309,7 @@ private struct AssistantIntegrations: View {
                         }
                         .disabled(integrations.isBusy)
                     }
-                    Text("Assigned servers are available in this assistant’s project chats. Changing assignments starts no work.")
+                    Text("Assigned servers are available in this assistant’s chats. Changing assignments starts no work.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Button("Manage Servers…") { model.settingsPage = .integrations }

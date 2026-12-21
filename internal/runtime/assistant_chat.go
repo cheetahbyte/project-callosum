@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/cheetahbyte/project-callosum/internal/history"
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 )
 
@@ -28,7 +29,24 @@ func (rt *Runtime) ReadAssistantChat(ctx context.Context, assistantID string) (C
 	if id == "" {
 		return ConversationView{Version: ReadVersion, Turns: []TurnItem{}}, nil
 	}
-	return readConversation(ctx, store, workspace, id)
+	view, err := readConversation(ctx, store, workspace, id)
+	if err != nil {
+		return view, err
+	}
+	works, err := store.AssistantChatWorks(ctx, assistantID)
+	if err != nil {
+		return ConversationView{}, err
+	}
+	bySource := make(map[string][]ProjectWorkItem, len(works))
+	for _, w := range works {
+		bySource[w.SourceRunID] = append(bySource[w.SourceRunID], ProjectWorkItem{
+			ProjectID: w.ProjectID, ProjectName: w.ProjectName, Workspace: w.Workspace, ConversationID: w.ConversationID, RunID: w.RunID, Outcome: w.Outcome,
+		})
+	}
+	for i := range view.Turns {
+		view.Turns[i].ProjectWork = bySource[view.Turns[i].RunID]
+	}
+	return view, nil
 }
 
 // AssistantChat sends a durable turn to an active assistant by stable ID.
@@ -36,6 +54,8 @@ func (rt *Runtime) ReadAssistantChat(ctx context.Context, assistantID string) (C
 // deadline and cancelling it stops the turn. Progress is sent to opt.Observe.
 // Workspace tools start in the assistant's private data directory, not the
 // caller's checkout or home. As with Run, native shell access is not sandboxed.
+// Work the turn requests with start_work runs after it completes, in each
+// project's checkout, and is reported back in this chat (see 0059).
 func (rt *Runtime) AssistantChat(ctx context.Context, assistantID, message string, opt AgentRunOptions) (inference.Result, error) {
 	requestID, err := agentRunID(opt.ID, message)
 	if err != nil {
@@ -46,6 +66,10 @@ func (rt *Runtime) AssistantChat(ctx context.Context, assistantID, message strin
 		return inference.Result{}, err
 	}
 	id, savedWorkspace, err := store.AssistantChatTarget(ctx, assistantID)
+	var projects []history.AssistantProject
+	if err == nil {
+		projects, err = store.AssistantProjects(ctx, assistantID)
+	}
 	_ = store.Close()
 	if err != nil {
 		return inference.Result{}, err
@@ -60,11 +84,26 @@ func (rt *Runtime) AssistantChat(ctx context.Context, assistantID, message strin
 	options := rt.opt
 	options.Workspace = workspace
 	chat := New(options)
-	return chat.Run(ctx, Request{
+	starts := &chatWorkStarts{projects: projects}
+	var source *Accepted
+	result, err := chat.Run(ctx, Request{
 		Prompt: message, Model: opt.Model, RequestID: "assistant-chat:" + requestID,
 		assistantProfileID: assistantID, chatMCPAssistantID: assistantID,
 		Conversation: id, NextTurn: id != "", ExpectedRunID: opt.ExpectedRunID, assistantChatID: assistantID,
-	}, opt.Observe)
+		assistantChatStartWork: starts.request,
+	}, func(e Event) {
+		if e.Kind == EventAccepted && e.ParentRunID == "" && source == nil {
+			source = e.Accepted
+		}
+		if opt.Observe != nil {
+			opt.Observe(e)
+		}
+	})
+	pending := starts.list()
+	if err != nil || result.Outcome != inference.OutcomeCompleted || len(pending) == 0 || source == nil {
+		return result, err
+	}
+	return result, chat.launchAssistantChatWork(ctx, assistantID, *source, pending, opt)
 }
 
 func assistantChatWorkspace(dataDir, assistantID string) (string, error) {

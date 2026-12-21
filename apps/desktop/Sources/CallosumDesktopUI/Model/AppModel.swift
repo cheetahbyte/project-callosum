@@ -160,7 +160,7 @@ public final class AppModel {
     }
 
     func stopStandaloneChats() {
-        for chat in standaloneChats.values { chat.stop() }
+        for chat in standaloneChats.values { chat.stopAll() }
     }
 
     func assistantModelChoice(_ id: String) -> TurnModelChoice {

@@ -974,3 +974,49 @@ SELECT assistant_id FROM assistant_chats WHERE conversation_id = ?;
 
 -- name: InsertAssistantChat :exec
 INSERT INTO assistant_chats (assistant_id, conversation_id) VALUES (?, ?);
+
+-- name: ListAssistantProjects :many
+SELECT p.id, p.name, ws.workspace
+FROM project_agents pa
+JOIN projects p ON p.id = pa.project_id
+JOIN project_workspaces ws ON ws.workspace = (
+    SELECT home.workspace FROM project_workspaces home
+    WHERE home.project_id = p.id ORDER BY home.attached_at, home.workspace LIMIT 1
+)
+WHERE pa.assistant_id = ? AND pa.removed_at IS NULL
+ORDER BY p.name;
+
+-- name: AssistantChatSourceRun :one
+SELECT EXISTS (
+    SELECT 1 FROM assistant_chats chat
+    JOIN runs source ON source.conversation_id = chat.conversation_id
+    WHERE chat.assistant_id = sqlc.arg(assistant_id) AND source.id = sqlc.arg(run_id) AND source.outcome = 'completed'
+);
+
+-- name: InsertAssistantChatWork :execrows
+INSERT INTO assistant_chat_work (work_id, source_run_id, assistant_id, project_id, workspace)
+VALUES (?, ?, ?, ?, ?)
+ON CONFLICT DO NOTHING;
+
+-- name: AssistantChatWork :many
+-- The receipt identifies the run even if acceptance preceded LinkAgentRun.
+SELECT link.source_run_id, link.project_id, p.name AS project_name, link.workspace,
+       session.id AS run_id, session.conversation_id, session.outcome, recovery.disposition
+FROM assistant_chats chat
+JOIN runs source ON source.conversation_id = chat.conversation_id
+JOIN assistant_chat_work link ON link.source_run_id = source.id AND link.assistant_id = chat.assistant_id
+JOIN projects p ON p.id = link.project_id
+JOIN project_agent_runs receipt ON receipt.request_id = 'project-assignment:' || link.work_id AND receipt.work_id = link.work_id
+JOIN work_runs accepted ON accepted.client_request_id = receipt.request_id
+    AND (receipt.run_id IS NULL OR receipt.run_id = accepted.run_id)
+JOIN runs session ON session.id = accepted.run_id AND session.seq = 1
+LEFT JOIN recoveries recovery ON recovery.run_id = session.id
+WHERE chat.assistant_id = ?
+ORDER BY source.seq, p.name;
+
+-- name: UpsertAssistantAvatar :exec
+INSERT INTO assistant_avatars (assistant_id, shape, material, color) VALUES (?, ?, ?, ?)
+ON CONFLICT (assistant_id) DO UPDATE SET shape = excluded.shape, material = excluded.material, color = excluded.color;
+
+-- name: ListAssistantAvatars :many
+SELECT * FROM assistant_avatars;

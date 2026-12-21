@@ -80,12 +80,15 @@ type Event struct {
 	ParentRunID string
 
 	SessionOutcome inference.Outcome
-	Progress       inference.Event
-	Guidance       *Guidance
-	MCP            *MCPAttachment
-	Settings       *Settings
-	Skill          *ActiveSkill
-	Recovery       *Recovery
+	// Project names the project of an EventProjectSession* that an
+	// assistant's main chat started; empty for a project chat.
+	Project  string
+	Progress inference.Event
+	Guidance *Guidance
+	MCP      *MCPAttachment
+	Settings *Settings
+	Skill    *ActiveSkill
+	Recovery *Recovery
 	// CommandRecovery is set for EventCommandRecovered.
 	CommandRecovery *CommandRecovery
 	Reason          string

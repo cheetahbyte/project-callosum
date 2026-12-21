@@ -94,7 +94,8 @@ func TestProjectChatConvergesOnOneConversationWhileAssignmentHoldsWriter(t *test
 	if err != nil || run.ConversationID != conversation {
 		t.Fatalf("idle chat: %+v, %v; want conversation %s", run, err, conversation)
 	}
-	if tools := toolNames(chat.requests()[2]); !slices.Equal(tools, append(slices.Clone(rootTools), "start_session")) {
-		t.Fatalf("idle chat tools = %v, want normal workspace and start tools", tools)
+	// The fixture has skills, so the assistant also gets load_skill (spec 0059).
+	if tools := toolNames(chat.requests()[2]); !slices.Equal(tools, append(slices.Clone(rootTools), "start_session", "load_skill")) {
+		t.Fatalf("idle chat tools = %v, want normal workspace, start and skill tools", tools)
 	}
 }

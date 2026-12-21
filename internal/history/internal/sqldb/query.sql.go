@@ -270,6 +270,86 @@ func (q *Queries) AssistantChatOwner(ctx context.Context, conversationID string)
 	return assistant_id, err
 }
 
+const assistantChatSourceRun = `-- name: AssistantChatSourceRun :one
+SELECT EXISTS (
+    SELECT 1 FROM assistant_chats chat
+    JOIN runs source ON source.conversation_id = chat.conversation_id
+    WHERE chat.assistant_id = ?1 AND source.id = ?2 AND source.outcome = 'completed'
+)
+`
+
+type AssistantChatSourceRunParams struct {
+	AssistantID string
+	RunID       string
+}
+
+func (q *Queries) AssistantChatSourceRun(ctx context.Context, arg AssistantChatSourceRunParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, assistantChatSourceRun, arg.AssistantID, arg.RunID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const assistantChatWork = `-- name: AssistantChatWork :many
+SELECT link.source_run_id, link.project_id, p.name AS project_name, link.workspace,
+       session.id AS run_id, session.conversation_id, session.outcome, recovery.disposition
+FROM assistant_chats chat
+JOIN runs source ON source.conversation_id = chat.conversation_id
+JOIN assistant_chat_work link ON link.source_run_id = source.id AND link.assistant_id = chat.assistant_id
+JOIN projects p ON p.id = link.project_id
+JOIN project_agent_runs receipt ON receipt.request_id = 'project-assignment:' || link.work_id AND receipt.work_id = link.work_id
+JOIN work_runs accepted ON accepted.client_request_id = receipt.request_id
+    AND (receipt.run_id IS NULL OR receipt.run_id = accepted.run_id)
+JOIN runs session ON session.id = accepted.run_id AND session.seq = 1
+LEFT JOIN recoveries recovery ON recovery.run_id = session.id
+WHERE chat.assistant_id = ?
+ORDER BY source.seq, p.name
+`
+
+type AssistantChatWorkRow struct {
+	SourceRunID    string
+	ProjectID      string
+	ProjectName    string
+	Workspace      string
+	RunID          string
+	ConversationID string
+	Outcome        sql.NullString
+	Disposition    sql.NullString
+}
+
+// The receipt identifies the run even if acceptance preceded LinkAgentRun.
+func (q *Queries) AssistantChatWork(ctx context.Context, assistantID string) ([]AssistantChatWorkRow, error) {
+	rows, err := q.db.QueryContext(ctx, assistantChatWork, assistantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AssistantChatWorkRow
+	for rows.Next() {
+		var i AssistantChatWorkRow
+		if err := rows.Scan(
+			&i.SourceRunID,
+			&i.ProjectID,
+			&i.ProjectName,
+			&i.Workspace,
+			&i.RunID,
+			&i.ConversationID,
+			&i.Outcome,
+			&i.Disposition,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const assistantConversationCandidates = `-- name: AssistantConversationCandidates :many
 SELECT c.id AS conversation_id, r.id AS first_run_id, r.started_at
 FROM assistant_work w
@@ -2233,6 +2313,34 @@ func (q *Queries) InsertAssistantChat(ctx context.Context, arg InsertAssistantCh
 	return err
 }
 
+const insertAssistantChatWork = `-- name: InsertAssistantChatWork :execrows
+INSERT INTO assistant_chat_work (work_id, source_run_id, assistant_id, project_id, workspace)
+VALUES (?, ?, ?, ?, ?)
+ON CONFLICT DO NOTHING
+`
+
+type InsertAssistantChatWorkParams struct {
+	WorkID      string
+	SourceRunID string
+	AssistantID string
+	ProjectID   string
+	Workspace   string
+}
+
+func (q *Queries) InsertAssistantChatWork(ctx context.Context, arg InsertAssistantChatWorkParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, insertAssistantChatWork,
+		arg.WorkID,
+		arg.SourceRunID,
+		arg.AssistantID,
+		arg.ProjectID,
+		arg.Workspace,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const insertAssistantWork = `-- name: InsertAssistantWork :exec
 INSERT INTO assistant_work (id, assistant_id, responsibility_id, request_id, triggered_at) VALUES (?, ?, ?, ?, ?)
 `
@@ -3259,6 +3367,79 @@ type LinkProjectWorkParams struct {
 func (q *Queries) LinkProjectWork(ctx context.Context, arg LinkProjectWorkParams) error {
 	_, err := q.db.ExecContext(ctx, linkProjectWork, arg.ConversationID, arg.ID)
 	return err
+}
+
+const listAssistantAvatars = `-- name: ListAssistantAvatars :many
+SELECT assistant_id, shape, material, color FROM assistant_avatars
+`
+
+func (q *Queries) ListAssistantAvatars(ctx context.Context) ([]AssistantAvatar, error) {
+	rows, err := q.db.QueryContext(ctx, listAssistantAvatars)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AssistantAvatar
+	for rows.Next() {
+		var i AssistantAvatar
+		if err := rows.Scan(
+			&i.AssistantID,
+			&i.Shape,
+			&i.Material,
+			&i.Color,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAssistantProjects = `-- name: ListAssistantProjects :many
+SELECT p.id, p.name, ws.workspace
+FROM project_agents pa
+JOIN projects p ON p.id = pa.project_id
+JOIN project_workspaces ws ON ws.workspace = (
+    SELECT home.workspace FROM project_workspaces home
+    WHERE home.project_id = p.id ORDER BY home.attached_at, home.workspace LIMIT 1
+)
+WHERE pa.assistant_id = ? AND pa.removed_at IS NULL
+ORDER BY p.name
+`
+
+type ListAssistantProjectsRow struct {
+	ID        string
+	Name      string
+	Workspace string
+}
+
+func (q *Queries) ListAssistantProjects(ctx context.Context, assistantID string) ([]ListAssistantProjectsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listAssistantProjects, assistantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAssistantProjectsRow
+	for rows.Next() {
+		var i ListAssistantProjectsRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.Workspace); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listAssistants = `-- name: ListAssistants :many
@@ -5450,6 +5631,28 @@ func (q *Queries) UnsettledDescendants(ctx context.Context, runID string) ([]str
 		return nil, err
 	}
 	return items, nil
+}
+
+const upsertAssistantAvatar = `-- name: UpsertAssistantAvatar :exec
+INSERT INTO assistant_avatars (assistant_id, shape, material, color) VALUES (?, ?, ?, ?)
+ON CONFLICT (assistant_id) DO UPDATE SET shape = excluded.shape, material = excluded.material, color = excluded.color
+`
+
+type UpsertAssistantAvatarParams struct {
+	AssistantID string
+	Shape       string
+	Material    string
+	Color       string
+}
+
+func (q *Queries) UpsertAssistantAvatar(ctx context.Context, arg UpsertAssistantAvatarParams) error {
+	_, err := q.db.ExecContext(ctx, upsertAssistantAvatar,
+		arg.AssistantID,
+		arg.Shape,
+		arg.Material,
+		arg.Color,
+	)
+	return err
 }
 
 const upsertAssistantProfile = `-- name: UpsertAssistantProfile :exec

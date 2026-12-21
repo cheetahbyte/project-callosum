@@ -246,9 +246,13 @@ curl --unix-socket "$socket" -H 'Content-Type: application/json' \
 
 Use `GET /v1/jobs` to find jobs after reconnecting, even if you did not save an ID. Use a job ID at `GET /v1/jobs/ID` for status, `GET /v1/jobs/ID/output?from=0` for retained output (base64 in JSON), or `POST /v1/jobs/ID/stop` to request cancellation. Resend the same request ID and arguments to recover an uncertain start without launching twice. The host must stay alive for the job to continue. A job uses the configured checkout's writer slot and runs as the host's OS user. Paired network and browser clients cannot use this API.
 
+### One assistant across projects
+
+An assistant has one main chat (under **Assistants** in the desktop sidebar, or `callosum assistant chat ID "message"`) and zero or more projects. Add projects in its settings or with `callosum project agent add ASSISTANT PROJECT`. When you ask it to work in a project, it calls `start_work`; the work runs after its turn in that project's first checkout, with that project's `AGENTS.md`, and the assistant reports the outcome back in its main chat without another message from you. You can keep chatting meanwhile. The main chat never receives project guidance or transcripts, only each outcome and a bounded result. See [spec 0059](docs/specs/0059-assistants-across-projects.md).
+
 ### Project agent chats
 
-Once you add an assistant to a project, open it under **Project Agents** in the desktop sidebar. Its dedicated chat is separate from project work sessions and is available without selecting a folder first. From the project's original checkout, you can also use `callosum project chat ASSISTANT "message"` and inspect the saved chat ID with `callosum read project-agent-chats`.
+The dedicated per-project chats below still work from the command line (`callosum project chat ASSISTANT "message"`, `callosum read project-agent-chats`); the desktop sidebar no longer lists them.
 
 Ask your project agent to start a separate work session in ordinary chat, for example “Start a session for the release notes.” The agent can call `start_session` without a confirmation step. Work starts after the chat turn finishes. Once accepted, the desktop offers **Open Session** and lets you keep chatting. While the checkout is busy, chat can answer without using workspace tools. When chat-launched work finishes, the originating chat receives its status immediately. The assistant then uses one additional tool-free model turn to report back with the result, without waiting for another message from you. This turn can incur inference costs. See [proactive replies](docs/specs/0054-proactive-session-replies.md). The local command stays alive to own the assignment and stream events, so quitting it can interrupt work. See [session launches](docs/specs/0051-project-chat-session-starts.md) and [session events](docs/specs/0053-project-chat-events.md).
 

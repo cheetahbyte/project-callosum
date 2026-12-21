@@ -6,12 +6,34 @@ public struct Assistant: Sendable, Equatable, Decodable, Identifiable {
     public let id: String
     public let name: String
     public let created: Date
+    /// The look the runtime chose or derived for it; nil from an older command.
+    public let avatar: AssistantAvatar?
 
-    public init(id: String, name: String, created: Date) {
+    public init(id: String, name: String, created: Date, avatar: AssistantAvatar? = nil) {
         self.id = id
         self.name = name
         self.created = created
+        self.avatar = avatar
     }
+}
+
+/// A bot-mascot look. `chosen` is false for the runtime's default.
+public struct AssistantAvatar: Sendable, Equatable, Hashable, Decodable {
+    public var shape: String
+    public var material: String
+    public var color: String
+    public var chosen: Bool
+
+    public init(shape: String, material: String, color: String, chosen: Bool = true) {
+        self.shape = shape
+        self.material = material
+        self.color = color
+        self.chosen = chosen
+    }
+
+    /// The shapes and materials `callosum assistant avatar` accepts.
+    public static let shapes = ["chat", "controller", "barbell", "lightbulb", "mug", "sprout", "watering-can"]
+    public static let materials = ["flat", "fluffy", "glass", "matte", "metal", "soft"]
 }
 
 /// A memory entry the user gave the assistant. A forgotten entry is a
@@ -68,7 +90,47 @@ public struct AssistantDetail: Sendable, Equatable, Decodable {
     /// Memory scoped to the assistant itself.
     public let memory: [AssistantMemory]
     public let responsibilities: [Responsibility]
+    /// The projects it can start work in from its main chat (spec 0059).
+    public let projects: [AssistantProject]
+
+    public init(assistant: Assistant, memory: [AssistantMemory], responsibilities: [Responsibility], projects: [AssistantProject] = []) {
+        self.assistant = assistant
+        self.memory = memory
+        self.responsibilities = responsibilities
+        self.projects = projects
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        assistant = try c.decode(Assistant.self, forKey: .assistant)
+        memory = try c.decode([AssistantMemory].self, forKey: .memory)
+        responsibilities = try c.decode([Responsibility].self, forKey: .responsibilities)
+        projects = try c.decodeIfPresent([AssistantProject].self, forKey: .projects) ?? []
+    }
+
+    private enum CodingKeys: String, CodingKey { case assistant, memory, responsibilities, projects }
 }
+
+/// A project an assistant is assigned to, with the checkout that hosts its work.
+public struct AssistantProject: Sendable, Equatable, Decodable, Identifiable {
+    public let id: String
+    public let name: String
+    public let workspace: String
+
+    public init(id: String, name: String, workspace: String) {
+        self.id = id
+        self.name = name
+        self.workspace = workspace
+    }
+}
+
+/// A project of the data directory, as `callosum read projects` prints it.
+public struct ProjectSummary: Sendable, Equatable, Decodable, Identifiable {
+    public let id: String
+    public let name: String
+}
+
+struct ProjectsView: Decodable { let projects: [ProjectSummary] }
 
 struct AssistantsView: Decodable { let assistants: [Assistant] }
 
@@ -97,6 +159,12 @@ extension Callosum {
         try await perform(["assistant", "remove", "--", name])
     }
 
+    /// Saves the assistant's look by stable ID. Starts no work.
+    public func setAvatar(_ avatar: AssistantAvatar, for assistantID: String) async throws {
+        try Self.require(assistantID, "assistant ID")
+        try await perform(["assistant", "avatar", "--", assistantID, avatar.shape, avatar.material, avatar.color])
+    }
+
     /// Records a user-provided assistant memory without starting a run.
     public func remember(assistant: String, text: String) async throws {
         try Self.require(assistant, "assistant name")
@@ -119,6 +187,20 @@ extension Callosum {
     public func trigger(_ responsibility: String) throws -> FollowUp {
         try Self.require(responsibility, "responsibility ID")
         return try ProcessRunner.stream(executable, arguments: ["assistant", "trigger", responsibility], in: checkout) { FollowUpEvent($0) }
+    }
+
+    /// The projects of the data directory. Contacts no model.
+    public func projects() async throws -> [ProjectSummary] {
+        try await read(["projects"], as: ProjectsView.self).projects
+    }
+
+    /// Assigns the named assistant to a project, or removes the assignment.
+    /// It starts no work; removing keeps the project's conversations.
+    public func setProject(_ project: String, assigned: Bool, for assistant: String) async throws {
+        try Self.require(assistant, "assistant name")
+        try Self.require(project, "project name")
+        // `--` first: the flag parser stops at the first positional.
+        try await perform(["project", "agent", "--", assigned ? "add" : "remove", assistant, project])
     }
 
     private func perform(_ arguments: [String]) async throws {

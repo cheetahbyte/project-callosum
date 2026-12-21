@@ -52,6 +52,17 @@ type (
 		Activity            []string            `json:"activity,omitempty"`
 		ProjectSession      *ProjectSessionItem `json:"project_session,omitempty"`
 		ProjectSessionReply bool                `json:"project_session_reply,omitempty"`
+		// ProjectWork lists the work an assistant's main chat turn started.
+		ProjectWork []ProjectWorkItem `json:"project_work,omitempty"`
+	}
+	// ProjectWorkItem is one assignment started from an assistant's main chat.
+	ProjectWorkItem struct {
+		ProjectID      string `json:"project_id"`
+		ProjectName    string `json:"project_name"`
+		Workspace      string `json:"workspace"` // the checkout the work ran in
+		ConversationID string `json:"conversation_id"`
+		RunID          string `json:"run_id"`
+		Outcome        string `json:"outcome"` // completed, failed, cancelled, running, or unknown
 	}
 	// ProjectSessionItem is the separate work session started by a project chat turn.
 	ProjectSessionItem struct {

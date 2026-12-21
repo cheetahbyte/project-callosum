@@ -12,13 +12,13 @@ Each milestone ends in a demonstration. Order can change as we use Callosum. Kee
 | M5 · Computers | Provision an isolated computer, perform remote actions on a paired computer and handle a disconnect. |
 | M6 · Everyday use | Use the [terminal](specs/0020-terminal.md) for routine Callosum development. Start using earlier slices as soon as practical. |
 | M7 · Persistent assistants | Assign an ongoing responsibility, leave, and inspect results and decisions on return. |
-| M7.1 · Project Agency | Work directly, then ask a project agent to pick up that work. Add another agent without replacing the first. |
+| M7.1 · Project Agency | Work directly, then ask an assistant assigned to the project to pick up that work. Add another agent without replacing the first. |
 | M8 · ADE | Review an agent’s work and continue in the exact checkout from the native desktop. |
 | M9 · Access | Use web and messaging clients with a self-hosted runtime. |
 
 ## M7.1 · Project Agency
 
-A [project agent](../GLOSSARY.md) is an optional way to work with Callosum. One per project is a convenient starting point, not a requirement or a maximum. Opening a project must not create an agent, invoke a coordinator or force a choice before direct work can start.
+An [assistant](../GLOSSARY.md) assigned to a project is an optional way to work with Callosum. One per project is a convenient starting point, not a requirement or a maximum. Opening a project must not create an agent, invoke a coordinator or force a choice before direct work can start.
 
 - **None:** start, inspect, steer and resume work directly. These paths remain available even after agents are added.
 - **One:** ask the agent to start independent assignments, report progress and pick up a conversation started directly. Return the next day and continue with the same agent.

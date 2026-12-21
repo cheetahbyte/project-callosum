@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cheetahbyte/project-callosum/internal/runtime"
 	"github.com/cheetahbyte/soma/pkg/wire"
 )
 
@@ -153,5 +154,18 @@ func TestReadPrintsAssistantViews(t *testing.T) {
 		if out, _, code := runChild(t, dir, env, args...); code != 2 || out != "" {
 			t.Errorf("%v: status %d stdout %q, want usage error", args, code, out)
 		}
+	}
+}
+
+func TestReadProjectsListsProjectsFromAnyDirectory(t *testing.T) {
+	dir, home := workspace(t)
+	env := []string{"CALLOSUM_HOME=" + home}
+	if _, diag, code := runChild(t, dir, env, "project", "create", "crumble"); code != 0 {
+		t.Fatalf("create: status %d stderr %q", code, diag)
+	}
+	out, diag, code := runChild(t, t.TempDir(), env, "read", "projects")
+	var view runtime.ProjectsView
+	if err := json.Unmarshal([]byte(out), &view); code != 0 || err != nil || view.Version != runtime.ReadVersion || len(view.Projects) != 1 || view.Projects[0].Name != "crumble" {
+		t.Fatalf("read projects: status %d stdout %q stderr %q: %v", code, out, diag, err)
 	}
 }

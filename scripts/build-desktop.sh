@@ -73,6 +73,7 @@ staged_app="$stage/Callosum.app"
 macos="$staged_app/Contents/MacOS"
 mkdir -p -- "$macos"
 
+scripts/build-bot-mascot.sh || fail "Cannot build the bot-mascot avatar framework."
 swift_options=(--package-path "$desktop" --scratch-path "$stage/swift" --sdk "$sdk_path" -c release
     --cache-path "$stage/cache" --config-path "$stage/config" --security-path "$stage/security"
     --manifest-cache local -Xswiftc -warnings-as-errors)

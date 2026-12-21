@@ -33,7 +33,9 @@ const (
 // Version 24 adds the MCP integration registry (spec 0056).
 // Version 25 adds assistant profiles (spec 0057).
 // Version 26 adds standalone assistant chats (spec 0058).
-const latestVersion = 26
+// Version 27 links assistant chat turns to the project work they start (spec 0059).
+// Version 28 saves assistant avatars (spec 0059).
+const latestVersion = 28
 
 // savedHistory is a version 7 store's agent run: one request and two
 // settled operations, the rows that branch schemas refer to.
@@ -411,5 +413,59 @@ func TestVersionTwentyThreeStoreAddsStandaloneAssistantChat(t *testing.T) {
 	}
 	if chats, err := s.List(ctx, b.Workspace); err != nil || len(chats) != 1 || chats[0].ID != p.ID {
 		t.Fatalf("saved chat: %+v, %v", chats, err)
+	}
+}
+
+func TestVersionTwentySixStoreLinksAssistantChatWorkToItsSourceTurn(t *testing.T) {
+	dir := t.TempDir()
+	ctx := t.Context()
+	s, err := openWith(ctx, dir, migrations[:26])
+	must(t, err)
+	a, err := s.CreateAssistant(ctx, "callo")
+	must(t, err)
+	project, err := s.CreateProject(ctx, "/crumble", "crumble")
+	must(t, err)
+	_, err = s.AddProjectAgent(ctx, project.ID, a.ID)
+	must(t, err)
+	b := bind("/private")
+	p, err := s.Begin(ctx, b, "", "start it", Options{AssistantChatID: a.ID, ClientRequest: "chat-1"})
+	must(t, err)
+	must(t, p.Finish(ctx, "starting", "completed"))
+	closePending(t, p)
+	closeStore(t, s)
+
+	s = open(t, dir)
+	projects, err := s.AssistantProjects(ctx, a.ID)
+	must(t, err)
+	if len(projects) != 1 || projects[0].Workspace != "/crumble" {
+		t.Fatalf("assigned projects: %+v", projects)
+	}
+	must(t, s.RecordAssistantChatWork(ctx, a.ID, p.RunID, project.ID, "/crumble", "w1"))
+	must(t, s.RecordAssistantChatWork(ctx, a.ID, p.RunID, project.ID, "/crumble", "w1"))
+
+	other := bind("/elsewhere")
+	q, err := s.Begin(ctx, other, "", "not a chat", Options{ClientRequest: "plain"})
+	must(t, err)
+	must(t, q.Finish(ctx, "done", "completed"))
+	closePending(t, q)
+	if foreignErr := s.RecordAssistantChatWork(ctx, a.ID, q.RunID, project.ID, "/crumble", "w2"); !errors.Is(foreignErr, ErrAssistantChatSource) {
+		t.Fatalf("foreign source turn: %v", foreignErr)
+	}
+	_, err = s.RemoveProjectAgent(ctx, project.ID, a.ID)
+	must(t, err)
+	if removedErr := s.RecordAssistantChatWork(ctx, a.ID, p.RunID, project.ID, "/crumble", "w3"); !errors.Is(removedErr, ErrNotProjectAgent) {
+		t.Fatalf("removed association: %v", removedErr)
+	}
+	if works, err := s.AssistantChatWorks(ctx, a.ID); err != nil || len(works) != 0 {
+		t.Fatalf("unadmitted work should not be listed: %+v, %v", works, err)
+	}
+
+	for _, o := range []Options{
+		{ClientRequest: "neither", ProjectSessionReplyTo: q.RunID},
+		{ClientRequest: "both", ProjectSessionReplyTo: q.RunID, AssistantChatID: a.ID, ProjectTurnWorkID: "w1"},
+	} {
+		if _, beginErr := s.Begin(ctx, b, p.ID, "report", o); !errors.Is(beginErr, ErrInvalid) {
+			t.Fatalf("%s: %v", o.ClientRequest, beginErr)
+		}
 	}
 }

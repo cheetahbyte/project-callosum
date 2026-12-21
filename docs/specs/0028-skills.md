@@ -1,6 +1,6 @@
 # 0028 — Skills
 
-**Status:** Accepted; implemented · **Issue:** [#4](https://github.com/cheetahbyte/project-callosum/issues/4) · **Milestone:** M6 · Everyday use (P1 "Make configuration, cwd and skills first-class")
+**Status:** Accepted; implemented; assistant runs also load skills on demand ([0059](0059-assistants-across-projects.md#skills)) · **Issue:** [#4](https://github.com/cheetahbyte/project-callosum/issues/4) · **Milestone:** M6 · Everyday use (P1 "Make configuration, cwd and skills first-class")
 
 A user keeps reusable task instructions as [Agent Skills](https://agentskills.io) (`NAME/SKILL.md` with `name` and `description` frontmatter), in a project or in their home directory, and wants a run to follow one when they ask for it. This spec adds an offline listing of the skills Callosum can see, with their source and collisions, and an explicit `--skill NAME` that sends the skill's instructions to that run. Unlike [project guidance](0024-project-guidance.md), nothing is sent unless the user names the skill. A skill is instructions only: it changes no tools and nothing in its directory runs. Agents are [trusted by default](../adr/0011-trusted-agents.md), so a skill adds no access. The headless runtime owns discovery and activation; the command and the interactive terminal only name skills. Evidence: [daily parity research](../research/axon-daily-parity.md) (P1 skills and acceptance scenario 3).
 

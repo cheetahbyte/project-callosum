@@ -33,9 +33,20 @@ private struct Harness {
               work='[]'
               [ -f "$root/triggered" ] && work='[{"id":"w1","triggered":"2026-12-20T12:00:00Z","run_id":"run-9","conversation_id":"conv-9","outcome":"completed","live":false}]'
               \#(liveWork ? "work='[{\"id\":\"w-live\",\"triggered\":\"2026-12-20T12:00:00Z\",\"run_id\":\"run-live\",\"conversation_id\":\"conv-live\",\"outcome\":\"unfinished\",\"live\":true}]'" : "")
+              projects='[]'
+              [ -f "$root/in-crumble" ] && projects='[{"id":"p1","name":"crumble","workspace":"/checkouts/crumble"}]'
               mine=''
               [ -f "$root/assigned" ] && mine=',{"id":"r-new","workspace":"\#(workspace)","objective":"fresh","created":"2026-12-20T11:30:00Z","ended":null,"memory":[],"work":[]}'
-              printf '%s\n' '{"version":1,"assistant":{"id":"a1","name":"amy","created":"2026-12-20T10:00:00Z"},"memory":[{"id":"m0","text":"be brief","created":"2026-12-20T10:01:00Z","forgotten":null}],"responsibilities":[{"id":"r-here","workspace":"\#(workspace)","objective":"run the checks","created":"2026-12-20T11:00:00Z","ended":null,"memory":[{"id":"m1","text":"only here","created":"2026-12-20T11:01:00Z","forgotten":null}],"work":'"$work"'},{"id":"r-away","workspace":"/elsewhere","objective":"other dir","created":"2026-12-20T11:10:00Z","ended":null,"memory":[],"work":[]},{"id":"r-ended","workspace":"\#(workspace)","objective":"old","created":"2026-12-20T11:20:00Z","ended":"2026-12-20T11:21:00Z","memory":[],"work":[]}'"$mine"']}' ;;
+              printf '%s\n' '{"version":1,"assistant":{"id":"a1","name":"amy","created":"2026-12-20T10:00:00Z"},"memory":[{"id":"m0","text":"be brief","created":"2026-12-20T10:01:00Z","forgotten":null}],"responsibilities":[{"id":"r-here","workspace":"\#(workspace)","objective":"run the checks","created":"2026-12-20T11:00:00Z","ended":null,"memory":[{"id":"m1","text":"only here","created":"2026-12-20T11:01:00Z","forgotten":null}],"work":'"$work"'},{"id":"r-away","workspace":"/elsewhere","objective":"other dir","created":"2026-12-20T11:10:00Z","ended":null,"memory":[],"work":[]},{"id":"r-ended","workspace":"\#(workspace)","objective":"old","created":"2026-12-20T11:20:00Z","ended":"2026-12-20T11:21:00Z","memory":[],"work":[]}'"$mine"'],"projects":'"$projects"'}' ;;
+            "read projects")
+              printf '%s\n' '{"version":1,"projects":[{"id":"p1","name":"crumble","created_at":"2026-12-20T10:00:00Z"},{"id":"p2","name":"cortex","created_at":"2026-12-20T10:00:00Z"}]}' ;;
+            "project agent")
+              case "$3|$4|$5|$6" in
+              '--|add|amy|crumble') : > "$root/in-crumble" ;;
+              '--|remove|amy|crumble') rm "$root/in-crumble" ;;
+              *) exit 8 ;;
+              esac ;;
+            "assistant avatar") [ "$3|$4|$5|$6|$7" = '--|a1|mug|fluffy|#3b82f6' ] || exit 8 ;;
             "assistant create")
               \#(createFails ? "echo 'callosum: an assistant with that name exists' >&2; exit 1" : ": > \"$root/created\"") ;;
             "assistant remove")
@@ -322,5 +333,37 @@ extension Fixture {
         let session = try #require(h.model.session)
         #expect(session.exitStatus == 130 && session.stopRequested && !session.isRunning)
         #expect(session.messages.contains { $0.contains("interrupted") })
+    }
+
+    @Test func assigningAndRemovingProjectsStartsNoWork() async throws {
+        let h = try Harness()
+        defer { h.fixture.remove() }
+        try Data().write(to: h.fixture.root.appendingPathComponent("created"))
+        await h.model.reload().value
+        await h.model.select("amy").value
+        #expect(h.model.detail.value?.projects == [])
+        #expect(h.model.unassignedProjects.map(\.name) == ["crumble", "cortex"])
+        #expect(h.nonReadCalls.isEmpty)
+
+        await h.model.setProject("crumble", assigned: true).value
+        #expect(h.nonReadCalls == ["project|agent|--|add|amy|crumble|"])
+        #expect(h.model.detail.value?.projects.map(\.workspace) == ["/checkouts/crumble"])
+        #expect(h.model.unassignedProjects.map(\.name) == ["cortex"])
+
+        await h.model.setProject("crumble", assigned: false).value
+        #expect(h.nonReadCalls == ["project|agent|--|add|amy|crumble|", "project|agent|--|remove|amy|crumble|"])
+        #expect(h.model.detail.value?.projects == [])
+        #expect(h.model.actionError == nil)
+    }
+
+    @Test func savingAnAvatarSendsTheStableIDAndStartsNoWork() async throws {
+        let h = try Harness()
+        defer { h.fixture.remove() }
+        try Data().write(to: h.fixture.root.appendingPathComponent("created"))
+        await h.model.reload().value
+        await h.model.select("amy").value
+        await h.model.setAvatar(AssistantAvatar(shape: "mug", material: "fluffy", color: "#3b82f6")).value
+        #expect(h.nonReadCalls == ["assistant|avatar|--|a1|mug|fluffy|#3b82f6|"])
+        #expect(h.model.actionError == nil)
     }
 }

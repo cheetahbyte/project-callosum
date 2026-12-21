@@ -15,9 +15,24 @@ type Assistant struct {
 	ArchivedAt sql.NullInt64
 }
 
+type AssistantAvatar struct {
+	AssistantID string
+	Shape       string
+	Material    string
+	Color       string
+}
+
 type AssistantChat struct {
 	AssistantID    string
 	ConversationID string
+}
+
+type AssistantChatWork struct {
+	WorkID      string
+	SourceRunID string
+	AssistantID string
+	ProjectID   string
+	Workspace   string
 }
 
 type AssistantMemory struct {

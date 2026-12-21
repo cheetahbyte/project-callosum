@@ -8,10 +8,14 @@ let package = Package(
         .executable(name: "CallosumDesktop", targets: ["CallosumDesktop"]),
         .library(name: "CallosumKit", targets: ["CallosumKit"]),
     ],
+    // Built from a pinned revision by scripts/build-bot-mascot.sh (mise run desktop:mascot).
+    dependencies: [.package(path: ".vendor/bot-mascot")],
     targets: [
         .target(name: "CallosumKit"),
         // The app model and views, as a library so the model is testable.
-        .target(name: "CallosumDesktopUI", dependencies: ["CallosumKit"]),
+        .target(name: "CallosumDesktopUI", dependencies: [
+            "CallosumKit", .product(name: "BotMascot", package: "bot-mascot"),
+        ]),
         .executableTarget(name: "CallosumDesktop", dependencies: ["CallosumDesktopUI"]),
         .testTarget(name: "CallosumKitTests", dependencies: ["CallosumKit"]),
         .testTarget(name: "CallosumDesktopUITests", dependencies: ["CallosumDesktopUI", "CallosumKit"]),

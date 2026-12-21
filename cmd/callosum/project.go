@@ -20,7 +20,7 @@ const projectUsage = `Usage: callosum project create NAME
        callosum project attach NAME
        callosum project list
        callosum project status [NAME]
-       callosum project agent add|remove ASSISTANT
+       callosum project agent add|remove ASSISTANT [PROJECT]
        callosum project chat [AGENT FLAGS] ASSISTANT "message"
        callosum project assign [AGENT FLAGS] ASSISTANT "instruction"
        callosum project takeover ASSISTANT CONVERSATION_ID
@@ -35,7 +35,7 @@ adds another one. A directory belongs to at most one project. Projects are
 optional: direct prompts work the same with or without one, and creating
 a project creates no agent.
 agent add makes an existing assistant (callosum assistant create) a project
-agent of the project of this directory; a project may have none, one or
+agent of PROJECT, by default the project of this directory; a project may have none, one or
 several, and each is addressed by name, without a coordinator. An agent
 keeps its memory to itself: its runs quote only its own assistant-scoped
 memory. agent remove ends the association; the project, the agent's work
@@ -113,7 +113,7 @@ func projectArity(sub string, pos []string) bool {
 	case "status":
 		return len(pos) <= 1
 	case "agent":
-		return len(pos) == 2 && (pos[0] == "add" || pos[0] == "remove")
+		return (len(pos) == 2 || len(pos) == 3) && (pos[0] == "add" || pos[0] == "remove")
 	case "assign", "takeover", "chat":
 		return len(pos) == 2
 	case "turn":
@@ -157,6 +157,12 @@ func projectView(ctx context.Context, rt *runtime.Runtime, sub string, pos []str
 		name = pos[0]
 	}
 	p, a, err := projectAndAgent(ctx, rt, name)
+	if sub == "agent" && len(pos) == 3 {
+		p, err = rt.ProjectByName(ctx, pos[2])
+		if err == nil {
+			a, err = rt.AssistantByName(ctx, name)
+		}
+	}
 	if err != nil {
 		return nil, err
 	}

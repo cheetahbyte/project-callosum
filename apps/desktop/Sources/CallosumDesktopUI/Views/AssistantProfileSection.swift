@@ -39,7 +39,7 @@ struct AssistantProfileSection: View {
         return VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Instructions").font(.subheadline.bold()).accessibilityAddTraits(.isHeader)
-                Text("Guide future turns in this assistant’s project chats.")
+                Text("Guide future turns in this assistant’s chats.")
                     .foregroundStyle(.secondary)
                 TextEditor(text: $editor.instructions)
                     .font(.body)
@@ -47,24 +47,16 @@ struct AssistantProfileSection: View {
                     .border(.separator)
                     .accessibilityLabel("Instructions")
             }
-            VStack(alignment: .leading, spacing: 6) {
-                Text("User Skills").font(.subheadline.bold()).accessibilityAddTraits(.isHeader)
-                if editor.skillNames.isEmpty {
-                    Text("No user skills are available.").foregroundStyle(.secondary)
-                }
-                if editor.skills.contains(where: { !editor.isAvailable($0) }) {
-                    Text("Deselect unavailable skills before saving.").foregroundStyle(.secondary)
-                }
-                ForEach(editor.skillNames, id: \.self) { name in
-                    let available = editor.isAvailable(name)
-                    Toggle(isOn: Binding(
-                        get: { editor.skills.contains(name) },
-                        set: { editor.setSkill(name, selected: $0) }
-                    )) {
-                        if available { Text(name) } else { Text("\(name) (Unavailable)") }
+            // Skills are no longer picked here; only show ones an older profile still loads.
+            if !editor.skills.isEmpty {
+                HStack {
+                    Text("Always loads \(editor.skills.joined(separator: ", "))")
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                    Button("Clear") {
+                        for name in editor.skills { editor.setSkill(name, selected: false) }
                     }
-                    .toggleStyle(.checkbox)
-                    .disabled(!available && !editor.skills.contains(name))
+                    .buttonStyle(.link)
                 }
             }
         }

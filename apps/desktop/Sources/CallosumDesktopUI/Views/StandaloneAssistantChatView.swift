@@ -1,3 +1,4 @@
+import CallosumKit
 import SwiftUI
 
 struct StandaloneAssistantChatView: View {
@@ -10,12 +11,26 @@ struct StandaloneAssistantChatView: View {
             TranscriptScrollView {
                 LazyVStack(alignment: .leading, spacing: 18) {
                     if chat.isActive == true, chat.turns.value != nil, chat.transcript.isEmpty {
-                        ContentUnavailableView("Chat with \(chat.assistant.name)", systemImage: "person.crop.circle")
-                            .frame(minHeight: max(0, viewport.size.height - 48))
+                        ContentUnavailableView {
+                            Label {
+                                Text("Chat with \(chat.assistant.name)")
+                            } icon: {
+                                AssistantAvatarView(avatar: avatar).frame(width: 96, height: 96)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, minHeight: max(0, viewport.size.height - 48))
                     } else {
                         status
                         ForEach(Array(chat.transcript.enumerated()), id: \.offset) { _, row in
-                            AgentChatTurn(saved: row.saved, live: row.local, progressTitle: chat.progressTitle)
+                            let source = row.saved?.runID ?? row.local?.runID
+                            let work = source.map { chat.work(for: $0) } ?? []
+                            AgentChatTurn(saved: row.saved, live: row.local, hasWorkSession: work.isEmpty ? nil : true,
+                                          progressTitle: chat.progressTitle)
+                            ForEach(work, id: \.runID) { workNotice($0) }
+                            if let source, let failure = chat.workFailures[source] {
+                                Label(failure, systemImage: "exclamationmark.triangle")
+                                    .font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+                            }
                             if row.local != nil, let reason = chat.failureDetail {
                                 Text(reason)
                                     .font(.callout)
@@ -30,6 +45,13 @@ struct StandaloneAssistantChatView: View {
             }
         }
         .safeAreaBar(edge: .bottom) { composer }
+        .toolbar {
+            ToolbarItem(placement: .navigation) {
+                AssistantAvatarView(avatar: avatar, state: chat.isBusy ? .working : .idle)
+                    .frame(width: 24, height: 24)
+                    .accessibilityLabel(chat.isBusy ? "\(chat.assistant.name) is working" : chat.assistant.name)
+            }
+        }
         .navigationTitle(chat.assistant.name)
         .navigationSubtitle("Assistant Chat")
         .onChange(of: app.wantsComposerFocus, initial: true) { _, wantsFocus in
@@ -38,6 +60,11 @@ struct StandaloneAssistantChatView: View {
                 app.wantsComposerFocus = false
             }
         }
+    }
+
+    /// The latest listing wins: a look saved in settings shows without reopening the chat.
+    private var avatar: AssistantAvatar? {
+        app.assistants.assistants.value?.first { $0.id == chat.assistant.id }?.avatar ?? chat.assistant.avatar
     }
 
     @ViewBuilder private var status: some View {
@@ -60,6 +87,36 @@ struct StandaloneAssistantChatView: View {
                 EmptyView()
             }
         }
+    }
+
+    private func workNotice(_ work: StandaloneAssistantChat.ProjectWorkItem) -> some View {
+        let state: String = switch work.outcome {
+        case .completed: "completed"
+        case .failed: "failed"
+        case .cancelled: "cancelled"
+        case nil: work.isRunning ? "in progress" : "status unavailable"
+        }
+        return HStack(spacing: 10) {
+            Label {
+                Text("Work in \(work.project) \(state)")
+            } icon: {
+                if work.isRunning {
+                    ProgressView().controlSize(.mini)
+                } else {
+                    Image(systemName: work.outcome == .completed ? "checkmark.circle" : "exclamationmark.circle")
+                }
+            }
+            .font(.callout.weight(.medium))
+            Spacer(minLength: 0)
+            if let workspace = work.workspace {
+                Button("Open Conversation") {
+                    app.selectCheckout(Checkout(path: workspace), detail: .conversation(work.conversationID))
+                }
+            }
+        }
+        .controlSize(.small)
+        .padding(.vertical, 2)
+        .accessibilityElement(children: .combine)
     }
 
     private var composer: some View {
