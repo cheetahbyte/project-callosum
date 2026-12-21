@@ -132,7 +132,7 @@ type Seams struct {
 	// SteerCheck is how long an idle run waits before it reads steering
 	// another process may have recorded (default 250ms).
 	SteerCheck time.Duration
-	// Now and Sleep replace the wall clock of scheduled commands. Sleep
+	// Now and Sleep replace the wall clock of scheduled dispatch. Sleep
 	// returns after d or when ctx is done.
 	Now   func() time.Time
 	Sleep func(ctx context.Context, d time.Duration)
