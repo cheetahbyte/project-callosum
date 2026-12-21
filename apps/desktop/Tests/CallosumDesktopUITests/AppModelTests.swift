@@ -1,6 +1,8 @@
 @testable import CallosumDesktopUI
 import CallosumKit
 import Foundation
+import Observation
+import Synchronization
 import Testing
 
 /// A fixture directory, a private defaults suite and fixture binaries.
@@ -860,6 +862,59 @@ private func openConversation(_ model: AppModel, _ harness: Harness) async {
         let lines = try String(contentsOf: countFile, encoding: .utf8)
             .split(whereSeparator: \.isNewline)
         #expect(lines.count == 1, "expected a single read threads invocation, got \(lines.count)")
+    }
+
+    @Test func aPrefetchedChatShowsItsTranscriptAtOnceAndStillRefreshes() async throws {
+        let harness = try Harness()
+        defer { harness.remove() }
+        let updated = harness.fixture.root.appendingPathComponent("updated")
+        let tool = try harness.fixture.script("callosum", #"""
+            case "$1:$2" in
+              read:threads) echo '{"version":1,"threads":[{"id":"t1","workspace":"\#(harness.fixture.checkout.path)","title":"First","state":"completed","updated":"2026-12-20T10:00:00Z"}]}' ;;
+              read:conversations) echo '{"version":1,"conversations":[]}' ;;
+              read:conversation)
+                answer=old; [ -f '\#(updated.path)' ] && answer=new
+                printf '{"version":1,"id":"t1","turns":[{"run_id":"r1","prompt":"p","steering":[],"outcome":"completed","answer":"%s"}]}\n' "$answer" ;;
+              *) exit 2 ;;
+            esac
+            """#)
+        let model = harness.model(["CALLOSUM_BIN": tool.path])
+        await model.addProject(harness.fixture.checkout).value
+        await model.prefetchTurns().value
+        #expect(model.detail == .newConversation)
+        #expect(model.turns == .idle)
+
+        FileManager.default.createFile(atPath: updated.path, contents: nil)
+        let thread = try #require(model.projectThreads.value?.first)
+        let refresh = model.openThread(thread)
+        #expect(model.turns.value?.map(\.answer) == ["old"])
+        await refresh.value
+        #expect(model.turns.value?.map(\.answer) == ["new"])
+    }
+
+    @Test func theWindowTitleNamesWhatIsShown() async throws {
+        let harness = try Harness()
+        defer { harness.remove() }
+        let model = harness.model([:])
+        #expect(model.detailTitle == "Callosum")
+        await model.addProject(harness.fixture.checkout).value
+        #expect(model.detailTitle == "New Conversation")
+        #expect(model.detailSubtitle == (harness.fixture.checkout.path as NSString).abbreviatingWithTildeInPath)
+        await model.selectDetail(.conversation("unknown")).value
+        #expect(model.detailTitle == "Conversation")
+        await model.selectDetail(.file("a/b.txt")).value
+        #expect(model.detailTitle == "b.txt")
+        #expect(model.detailSubtitle.isEmpty)
+    }
+
+    @Test func closingNoAssistantChatDoesNotInvalidateTheWindow() throws {
+        let harness = try Harness()
+        defer { harness.remove() }
+        let model = harness.model([:])
+        let invalidated = Mutex(false)
+        withObservationTracking { _ = model.showingAssistantChat } onChange: { invalidated.withLock { $0 = true } }
+        model.closeAssistantChat()
+        #expect(!invalidated.withLock { $0 })
     }
 
     @Test func missingTokenCountsAreNotZero() {

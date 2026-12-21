@@ -1,3 +1,4 @@
+import AppKit
 import CallosumKit
 import SwiftUI
 
@@ -6,20 +7,8 @@ struct CheckoutMenu: View {
     let model: AppModel
 
     var body: some View {
-        Menu {
-            if !usableCheckouts.isEmpty {
-                Picker("Switch Checkout", selection: checkoutSelection) {
-                    if !usableCheckouts.contains(where: { $0.path == model.selectedCheckout?.path }) {
-                        Text("No Checkout Selected").tag(nil as String?).disabled(true)
-                    }
-                    ForEach(usableCheckouts) { checkout in
-                        Text(menuTitle(of: checkout)).tag(Optional(checkout.path))
-                    }
-                }
-                .pickerStyle(.inline)
-                Divider()
-            }
-            NewWorkspaceButton(model: model)
+        LazyMenuButton {
+            menuItems
         } label: {
             if model.workspaceCreation == .loading {
                 Label("Creating Checkout…", systemImage: "hourglass")
@@ -30,7 +19,10 @@ struct CheckoutMenu: View {
                         .truncationMode(.middle)
                         .frame(maxWidth: 120)
                 } icon: {
-                    Image(systemName: "arrow.triangle.branch")
+                    HStack(spacing: 6) {
+                        Image(systemName: "arrow.triangle.branch")
+                        Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
+                    }
                 }
             }
         }
@@ -53,14 +45,24 @@ struct CheckoutMenu: View {
         model.checkouts.value?.filter(\.isUsable) ?? []
     }
 
-    private var checkoutSelection: Binding<String?> {
-        Binding {
-            usableCheckouts.first { $0.path == model.selectedCheckout?.path }?.path
-        } set: { path in
-            guard path != model.selectedCheckout?.path,
-                  let checkout = usableCheckouts.first(where: { $0.path == path }) else { return }
-            model.selectCheckout(checkout)
+    private var menuItems: [NSMenuItem] {
+        let checkouts = usableCheckouts
+        let selected = model.selectedCheckout?.path
+        var items: [NSMenuItem] = checkouts.map { checkout in
+            ActionMenuItem(menuTitle(of: checkout), selected: checkout.path == selected) {
+                if checkout.path != model.selectedCheckout?.path { model.selectCheckout(checkout) }
+            }
         }
+        if !items.isEmpty {
+            if !checkouts.contains(where: { $0.path == selected }) {
+                items.insert(ActionMenuItem("No Checkout Selected", selected: true, enabled: false) {}, at: 0)
+            }
+            items.append(.separator())
+        }
+        let creating = model.workspaceCreation == .loading
+        items.append(ActionMenuItem(creating ? "Creating Checkout…" : "New Checkout", image: "plus.square.on.square",
+                                    enabled: model.canCreateWorkspace) { model.createWorkspace() })
+        return items
     }
 
     private func menuTitle(of checkout: Checkout) -> String {

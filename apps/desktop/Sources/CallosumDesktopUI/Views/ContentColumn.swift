@@ -11,11 +11,43 @@ struct ContentColumn: View {
         } else if let chat = model.agentChats.selected {
             ProjectAgentChatView(chat: chat, app: model).id(ObjectIdentifier(chat))
         } else {
-            projectDetail
+            Settled(value: { WindowTitle(model) }) { title in
+                IsolatedView(content: ProjectDetail(model: model))
+                    .ignoresSafeArea(.container, edges: .top)
+                    .navigationTitle(title.title)
+                    .navigationSubtitle(title.subtitle)
+            }
+        }
+    }
+}
+
+private struct WindowTitle: Equatable {
+    let title: String
+    let subtitle: String
+
+    @MainActor init(_ model: AppModel) {
+        title = model.detailTitle
+        subtitle = model.detailSubtitle
+    }
+}
+
+private struct ProjectDetail: View {
+    let model: AppModel
+    @State private var isMounted = false
+
+    var body: some View {
+        if model.detail != nil, !isMounted {
+            // Let the first opened project's chats appear before building the composer.
+            Color.clear.task {
+                await nextFrame()
+                isMounted = true
+            }
+        } else {
+            detail
         }
     }
 
-    @ViewBuilder private var projectDetail: some View {
+    @ViewBuilder private var detail: some View {
         switch model.detail {
         case nil:
             emptyState

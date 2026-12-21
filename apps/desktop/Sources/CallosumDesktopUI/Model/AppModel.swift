@@ -152,7 +152,10 @@ public final class AppModel {
         return chat.reload()
     }
 
-    func closeStandaloneChat() { standaloneChat = nil }
+    func closeStandaloneChat() {
+        // Observation reports nil over nil as a change, which would re-render the window.
+        if standaloneChat != nil { standaloneChat = nil }
+    }
 
     func closeAssistantChat() {
         closeStandaloneChat()
@@ -198,6 +201,8 @@ public final class AppModel {
     @ObservationIgnored private var inboxRequestID: UUID?
     // A small session-only cache. Every visit still reads the command: another
     // client may have continued the conversation since the last listing.
+    private static let recentTurnsLimit = 16
+    @ObservationIgnored private var turnsPrefetch: Task<Void, Never>?
     @ObservationIgnored private var recentTurns: [(key: ComposerKey, turns: [Turn])] = []
     @ObservationIgnored private var detailTask: Task<Void, Never>?
     @ObservationIgnored private var resultOpenTask: Task<Void, Never>?
@@ -981,6 +986,26 @@ public final class AppModel {
         projectThreads.value?.first { $0.id == conversation }?.title ?? titles[conversation] ?? conversation
     }
 
+    var detailTitle: String {
+        switch detail {
+        case nil: return "Callosum"
+        case .newConversation: return "New Conversation"
+        case .run(let id): return id
+        case .file(let path): return (path as NSString).lastPathComponent
+        case .conversation(let id):
+            let title = title(of: id)
+            return title == id ? "Conversation" : title
+        }
+    }
+
+    var detailSubtitle: String {
+        switch detail {
+        case .conversation, .newConversation:
+            selectedCheckout.map { ($0.path as NSString).abbreviatingWithTildeInPath } ?? ""
+        default: ""
+        }
+    }
+
     /// The selected changed file, from the loaded review.
     public var selectedFile: ReviewFile? {
         guard case .file(let path) = detail, case .loaded(.ready(let snapshot)) = review else { return nil }
@@ -1031,12 +1056,34 @@ public final class AppModel {
         invalidateTurns(key)
         if let saved = loaded.value {
             recentTurns.insert((key, saved), at: 0)
-            if recentTurns.count > 4 { recentTurns.removeLast() }
+            if recentTurns.count > Self.recentTurnsLimit { recentTurns.removeLast() }
         }
         // Revalidation shouldn't cause a second transcript render on a hit.
         guard turns != loaded else { return }
         turns = loaded
         if let prompt = loaded.value?.first?.prompt { remember(prompt, as: id) }
+    }
+
+    /// Reads the newest listed conversations one at a time, so a first click
+    /// usually shows its transcript without waiting for the command.
+    @discardableResult
+    public func prefetchTurns() -> Task<Void, Never> {
+        turnsPrefetch?.cancel()
+        guard let tool = callosum, let project = selectedProject, let threads = projectThreads.value else { return Task {} }
+        let task = Task(priority: .utility) {
+            for thread in threads.prefix(8) {
+                guard let checkout = checkout(for: thread) else { continue }
+                let key = ComposerKey(checkout: checkout.path, conversation: thread.id)
+                if recentTurns.contains(where: { $0.key == key }) { continue }
+                let saved = try? await Callosum(executable: tool, checkout: checkout.url).turns(of: thread.id)
+                guard !Task.isCancelled, selectedProject == project, callosum == tool else { return }
+                if let saved, recentTurns.count < Self.recentTurnsLimit, !recentTurns.contains(where: { $0.key == key }) {
+                    recentTurns.append((key, saved))
+                }
+            }
+        }
+        turnsPrefetch = task
+        return task
     }
 
     func invalidateTurns(_ key: ComposerKey) {

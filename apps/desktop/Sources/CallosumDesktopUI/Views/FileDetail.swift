@@ -22,7 +22,6 @@ struct FileDetail: View {
                                        description: Text("\(path) is not among the checkout's current changes."))
             }
         }
-        .navigationTitle((path as NSString).lastPathComponent)
     }
 
     private func header(_ file: ReviewFile) -> some View {

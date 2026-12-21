@@ -82,7 +82,9 @@ final class ProjectAgentChatsModel {
         return chat.reloadTurns()
     }
 
-    func close() { selected = nil }
+    func close() {
+        if selected != nil { selected = nil } // nil over nil would still notify observers
+    }
 
     func stopAll() {
         for chat in chats.values { chat.stopAll() }

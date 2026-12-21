@@ -8,7 +8,26 @@ struct AssistantMarkdown: View {
 
     init(_ source: String) {
         self.source = source
-        regions = Self.selectionRegions(AssistantMarkdownDocument(source))
+        regions = Self.cachedRegions(source)
+    }
+
+    private final class CachedRegions {
+        let regions: [Region]
+        init(_ regions: [Region]) { self.regions = regions }
+    }
+
+    // SwiftUI recreates this view far more often than its answer changes.
+    @MainActor private static let cache: NSCache<NSString, CachedRegions> = {
+        let cache = NSCache<NSString, CachedRegions>()
+        cache.countLimit = 200
+        return cache
+    }()
+
+    @MainActor private static func cachedRegions(_ source: String) -> [Region] {
+        if let hit = cache.object(forKey: source as NSString) { return hit.regions }
+        let regions = selectionRegions(AssistantMarkdownDocument(source))
+        cache.setObject(CachedRegions(regions), forKey: source as NSString)
+        return regions
     }
 
     var body: some View {

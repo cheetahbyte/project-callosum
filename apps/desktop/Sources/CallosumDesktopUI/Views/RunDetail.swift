@@ -24,7 +24,6 @@ struct RunDetail: View {
                 }
             }
         }
-        .navigationTitle(id)
     }
 }
 

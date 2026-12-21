@@ -13,20 +13,12 @@ struct ConversationDetail: View {
         return session.isStart ? session : nil
     }
 
-    private var title: String {
-        guard let id else { return "New Conversation" }
-        let title = model.title(of: id)
-        return title == id ? "Conversation" : title
-    }
-
     var body: some View {
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .safeAreaBar(edge: .bottom) {
                 Composer(model: model, own: session, conversationID: id)
             }
-            .navigationTitle(title)
-            .navigationSubtitle(model.selectedCheckout.map { ($0.path as NSString).abbreviatingWithTildeInPath } ?? "")
     }
 
     @ViewBuilder private var content: some View {
@@ -334,9 +326,8 @@ private struct Composer: View {
                 .padding(.horizontal, 12)
             }
             HStack(alignment: .bottom, spacing: 8) {
-                if let checkout = model.selectedCheckout {
+                if model.selectedCheckout != nil {
                     ComposerModelPicker(model: model, isNew: isNew)
-                        .id(ComposerKey(checkout: checkout.path, conversation: conversationID))
                 }
                 MessageField(placeholder: placeholder, draft: $model.draft, focused: $focused, send: send)
                 HStack(spacing: 4) {

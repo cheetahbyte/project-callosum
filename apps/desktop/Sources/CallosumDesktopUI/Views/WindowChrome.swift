@@ -2,27 +2,55 @@ import SwiftUI
 
 struct WindowChrome: ViewModifier {
     let model: AppModel
+
+    func body(content: Content) -> some View {
+        Settled(value: { ToolbarState(model) }) { state in
+            content.modifier(WindowToolbar(model: model, state: state))
+        }
+    }
+}
+
+/// What decides which toolbar items exist, so that other navigation leaves the toolbar alone.
+private struct ToolbarState: Equatable {
+    let showsSettings: Bool
+    let showsAssistantChat: Bool
+    let assistant: String?
+    let canReturn: Bool
+    let hasProject: Bool
+
+    @MainActor init(_ model: AppModel) {
+        showsSettings = model.showingSettings
+        showsAssistantChat = model.showingAssistantChat
+        assistant = model.standaloneChat.flatMap { $0.isActive == true ? $0.assistant.name : nil }
+            ?? model.agentChats.selected?.entry.name
+        canReturn = model.canReturnToConversation
+        hasProject = model.selectedProject != nil
+    }
+}
+
+private struct WindowToolbar: ViewModifier {
+    let model: AppModel
+    let state: ToolbarState
     @State private var showsHostStatus = false
 
     func body(content: Content) -> some View {
         content
             .toolbar {
-                if model.showingSettings {
+                if state.showsSettings {
                     ToolbarItem(placement: .navigation) {
                         Button { model.settingsPage = nil } label: {
                             Label("Back", systemImage: "chevron.backward")
                         }
                         .help("Back (⌘[)")
                     }
-                } else if model.showingAssistantChat {
+                } else if state.showsAssistantChat {
                     ToolbarItem(placement: .navigation) {
                         Button { model.closeAssistantChat() } label: {
                             Label("Back to Projects", systemImage: "chevron.backward")
                         }
                         .help("Back to Projects (⌘[)")
                     }
-                    if let name = model.standaloneChat.flatMap({ $0.isActive == true ? $0.assistant.name : nil })
-                        ?? model.agentChats.selected?.entry.name {
+                    if let name = state.assistant {
                         ToolbarItem(placement: .primaryAction) {
                             Button { model.showAssistants(name) } label: {
                                 Label("Configure Assistant", systemImage: "gearshape")
@@ -30,7 +58,7 @@ struct WindowChrome: ViewModifier {
                             .help("Configure \(name)")
                         }
                     }
-                } else if model.canReturnToConversation {
+                } else if state.canReturn {
                     ToolbarItem(placement: .navigation) {
                         Button { model.returnToConversation() } label: {
                             Label("Back to Conversation", systemImage: "chevron.backward")
@@ -38,7 +66,7 @@ struct WindowChrome: ViewModifier {
                         .help("Back to Conversation (⌘[)")
                     }
                 }
-                if !model.showingSettings && !model.showingAssistantChat {
+                if !state.showsSettings && !state.showsAssistantChat {
                     projectToolbar
                 }
             }
@@ -51,15 +79,16 @@ struct WindowChrome: ViewModifier {
     }
 
     @ToolbarContentBuilder private var projectToolbar: some ToolbarContent {
-        if model.selectedProject != nil {
+        if state.hasProject {
             ToolbarItem(placement: .primaryAction) {
                 CheckoutMenu(model: model)
             }
+            ToolbarSpacer(.fixed, placement: .primaryAction)
         }
         ToolbarItem(placement: .primaryAction) {
             Menu {
                 Button("Refresh Project", systemImage: "arrow.clockwise") { model.refresh() }
-                    .disabled(model.selectedProject == nil)
+                    .disabled(!state.hasProject)
                 Divider()
                 Button("Host Status…", systemImage: "server.rack") { showsHostStatus = true }
                     .disabled(model.selectedCheckout == nil)

@@ -4,14 +4,17 @@ import SwiftUI
 /// The app's window, settings and menu commands.
 public struct CallosumScenes: Scene {
     let model: AppModel
+    @State private var state: MenuState
 
     public init(model: AppModel) {
         self.model = model
+        _state = State(initialValue: MenuState(model))
     }
 
     public var body: some Scene {
         Window("Callosum", id: "main") {
             RootView(model: model)
+                .task { await settle({ MenuState(model) }, into: $state) }
         }
         .defaultSize(width: 1120, height: 740)
         .windowToolbarStyle(.unified)
@@ -24,32 +27,32 @@ public struct CallosumScenes: Scene {
             CommandGroup(after: .newItem) {
                 Button("New Conversation") { model.newConversation() }
                     .keyboardShortcut("n")
-                    .disabled(model.selectedCheckout == nil)
+                    .disabled(!state.hasCheckout)
                 Button("Add Project\u{2026}") { model.isAddingProject = true }
                     .keyboardShortcut("o")
             }
             CommandGroup(after: .sidebar) {
-                Button(model.isInspectorShown ? "Hide Inspector" : "Show Inspector") { model.isInspectorShown.toggle() }
+                Button(state.inspectorShown ? "Hide Inspector" : "Show Inspector") { model.isInspectorShown.toggle() }
                     .keyboardShortcut("i", modifiers: [.command, .option])
-                    .disabled(model.showingSettings || model.showingAssistantChat)
+                    .disabled(state.showsSettings || state.showsAssistantChat)
                 Button("Review Changes") {
                     model.inspectorTab = .review
                     model.isInspectorShown = true
                 }
                 .keyboardShortcut("r", modifiers: [.command, .shift])
-                .disabled(model.showingSettings || model.selectedCheckout == nil || model.showingAssistantChat)
+                .disabled(!state.hasCheckoutPane)
                 Button("Show Activity") {
                     model.inspectorTab = .activity
                     model.isInspectorShown = true
                 }
                 .keyboardShortcut("a", modifiers: [.command, .shift])
-                .disabled(model.showingSettings || model.selectedCheckout == nil || model.showingAssistantChat)
+                .disabled(!state.hasCheckoutPane)
                 Button("Show Inbox") {
                     model.inspectorTab = .inbox
                     model.isInspectorShown = true
                 }
                 .keyboardShortcut("i", modifiers: [.command, .shift])
-                .disabled(model.showingSettings || model.selectedCheckout == nil || model.showingAssistantChat)
+                .disabled(!state.hasCheckoutPane)
                 Divider()
                 Button("Refresh") { model.refresh() }
                     .keyboardShortcut("r")
@@ -60,23 +63,48 @@ public struct CallosumScenes: Scene {
                 Divider()
                 Button("Previous Conversation") { model.openAdjacentConversation(-1) }
                     .keyboardShortcut(.upArrow, modifiers: [.command, .option])
-                    .disabled(model.projectThreads.value?.isEmpty != false)
+                    .disabled(!state.hasThreads)
                 Button("Next Conversation") { model.openAdjacentConversation(1) }
                     .keyboardShortcut(.downArrow, modifiers: [.command, .option])
-                    .disabled(model.projectThreads.value?.isEmpty != false)
-                Button(model.showingSettings ? "Back" : !model.showingAssistantChat ? "Back to Conversation" : "Back to Projects") {
+                    .disabled(!state.hasThreads)
+                Button(state.showsSettings ? "Back" : !state.showsAssistantChat ? "Back to Conversation" : "Back to Projects") {
                     if model.showingSettings { model.settingsPage = nil }
                     else if model.showingAssistantChat { model.closeAssistantChat() }
                     else { model.returnToConversation() }
                 }
                 .keyboardShortcut("[")
-                .disabled(!model.showingSettings && !model.showingAssistantChat && !model.canReturnToConversation)
+                .disabled(!state.canGoBack)
                 Divider()
                 Button("Focus Composer") { model.focusComposer() }
                     .keyboardShortcut("l")
-                    .disabled(!model.canFocusComposer)
+                    .disabled(!state.canFocusComposer)
             }
         }
+    }
+}
+
+/// What the menu commands show. Kept apart from the model because every value a
+/// command reads re-evaluates the whole scene and main menu.
+private struct MenuState: Equatable, Sendable {
+    let showsSettings: Bool
+    let showsAssistantChat: Bool
+    let inspectorShown: Bool
+    let hasCheckout: Bool
+    let hasThreads: Bool
+    let canReturn: Bool
+    let canFocusComposer: Bool
+
+    var hasCheckoutPane: Bool { hasCheckout && !showsSettings && !showsAssistantChat }
+    var canGoBack: Bool { showsSettings || showsAssistantChat || canReturn }
+
+    @MainActor init(_ model: AppModel) {
+        showsSettings = model.showingSettings
+        showsAssistantChat = model.showingAssistantChat
+        inspectorShown = model.isInspectorShown
+        hasCheckout = model.selectedCheckout != nil
+        hasThreads = model.projectThreads.value?.isEmpty == false
+        canReturn = model.canReturnToConversation
+        canFocusComposer = model.canFocusComposer
     }
 }
 
@@ -90,7 +118,8 @@ struct RootView: View {
                 if model.showingSettings {
                     SettingsSidebar(model: model)
                 } else {
-                    SidebarView(model: model)
+                    IsolatedView(content: SidebarView(model: model))
+                        .ignoresSafeArea(.container, edges: .top)
                 }
             }
             .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 320)

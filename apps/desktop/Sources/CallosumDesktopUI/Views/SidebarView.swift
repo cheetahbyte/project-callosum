@@ -89,6 +89,9 @@ struct SidebarView: View {
         .task(id: model.projects) {
             model.prefetchProjects()
         }
+        .task(id: model.projectThreads.value?.map(\.id)) {
+            model.prefetchTurns()
+        }
     }
 
     @ViewBuilder private var sidebarAssistants: some View {
@@ -168,7 +171,7 @@ struct SidebarView: View {
             if model.selectedCheckout != nil {
                 let isNew = !model.showingSettings && !model.showingAssistantChat && model.detail == .newConversation
                 Button { model.newConversation() } label: {
-                    chatLabel("New Chat", icon: "square.and.pencil", selected: isNew)
+                    ChatLabel(title: "New Chat", icon: "square.and.pencil", selected: isNew)
                 }
                 .buttonStyle(NavigationRow(selected: isNew))
                 .accessibilityAddTraits(isNew ? .isSelected : [])
@@ -187,13 +190,8 @@ struct SidebarView: View {
                     }
                     ForEach(threads) { thread in
                         let selected = currentChat == thread.id
-                        Button { _ = model.openThread(thread) } label: {
-                            chatLabel(thread.title, icon: selected ? "bubble.left.fill" : "bubble.left", selected: selected)
-                        }
-                        .buttonStyle(NavigationRow(selected: selected))
-                        .accessibilityAddTraits(selected ? .isSelected : [])
-                        .help(thread.title)
-                        .id(thread.id)
+                        ThreadRow(model: model, thread: thread, selected: selected)
+                            .id(thread.id)
                     }
                 }
             }
@@ -202,17 +200,39 @@ struct SidebarView: View {
         .padding(.bottom, 5)
     }
 
-    private func chatLabel(_ title: String, icon: String, selected: Bool = false) -> some View {
+    private func note(_ text: String) -> some View {
+        Text(text).font(.caption).foregroundStyle(.secondary).padding(8)
+    }
+}
+
+/// Holds only comparable values, so a new selection re-renders just the rows it changes.
+private struct ThreadRow: View {
+    let model: AppModel
+    let thread: ProjectThread
+    let selected: Bool
+
+    var body: some View {
+        Button { _ = model.openThread(thread) } label: {
+            ChatLabel(title: thread.title, icon: selected ? "bubble.left.fill" : "bubble.left", selected: selected)
+        }
+        .buttonStyle(NavigationRow(selected: selected))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .help(thread.title)
+    }
+}
+
+private struct ChatLabel: View {
+    let title: String
+    let icon: String
+    let selected: Bool
+
+    var body: some View {
         HStack(spacing: 9) {
             Image(systemName: icon)
                 .foregroundStyle(selected ? Color.accentColor : Color.secondary)
                 .frame(width: 16)
             Text(title).lineLimit(1).truncationMode(.tail)
         }
-    }
-
-    private func note(_ text: String) -> some View {
-        Text(text).font(.caption).foregroundStyle(.secondary).padding(8)
     }
 }
 

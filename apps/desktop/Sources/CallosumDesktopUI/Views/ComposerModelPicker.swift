@@ -8,9 +8,9 @@ struct ComposerModelPicker: View {
     let isNew: Bool
     var body: some View {
         TurnModelPicker(choice: $model.composerModelChoice, isNew: isNew,
-                        discover: { try await model.discoverModels() }, remember: { model.rememberComposerModelChoice() })
-            .id(Source(checkout: model.selectedCheckout, tool: model.callosum,
-                       host: model.hostAvailability.host?.instanceID, detail: model.detail))
+                        discover: { try await model.discoverModels() }, remember: { model.rememberComposerModelChoice() },
+                        source: Source(checkout: model.selectedCheckout, tool: model.callosum,
+                                       host: model.hostAvailability.host?.instanceID, detail: model.detail))
     }
 
     private struct Source: Hashable {
@@ -28,6 +28,8 @@ struct TurnModelPicker: View {
     let discover: () async throws -> ModelCatalog
     var remember: (() -> Void)?
     var assistantDefault = false
+    /// An open menu belongs to one source; it closes when that changes.
+    var source: AnyHashable?
     @State private var isPresented = false
 
     var body: some View {
@@ -46,6 +48,7 @@ struct TurnModelPicker: View {
         .accessibilityLabel("Choose Model")
         .accessibilityValue(title)
         .help("Choose model and reasoning effort · \(title)")
+        .onChange(of: source) { isPresented = false }
         .popover(isPresented: $isPresented, arrowEdge: .top) {
             ModelMenu(isNew: isNew, assistantDefault: assistantDefault, draft: .init(choice: choice.trimmed), discover: discover,
                       apply: { choice = $0 }, remember: remember)
