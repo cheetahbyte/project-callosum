@@ -43,3 +43,20 @@ CREATE TABLE automation_runs (
     CHECK ((recovery_disposition IS NULL) = (recovery_instance_id IS NULL)),
     CHECK (recovery_disposition IS NULL OR outcome IS NULL)
 ) STRICT;
+
+-- Request IDs are unique across turns, steering and automation runs.
+-- Acceptance of an automation run checks the other two in its transaction;
+-- these triggers make turns and steering refuse an automation run's ID,
+-- for every writer. The message is matched to a typed refusal.
+CREATE TRIGGER work_runs_request_not_automation BEFORE INSERT ON work_runs
+WHEN NEW.client_request_id IS NOT NULL
+ AND EXISTS (SELECT 1 FROM automation_runs WHERE client_request_id = NEW.client_request_id)
+BEGIN
+    SELECT RAISE(ABORT, 'callosum: request ID reused by an automation run');
+END;
+
+CREATE TRIGGER steering_request_not_automation BEFORE INSERT ON steering
+WHEN EXISTS (SELECT 1 FROM automation_runs WHERE client_request_id = NEW.client_request_id)
+BEGIN
+    SELECT RAISE(ABORT, 'callosum: request ID reused by an automation run');
+END;

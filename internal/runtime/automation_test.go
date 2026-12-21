@@ -22,6 +22,7 @@ import (
 
 	"github.com/cheetahbyte/project-callosum/internal/automation"
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
+	"github.com/cheetahbyte/soma/pkg/wire"
 )
 
 // These tests drive scheduled commands (spec 0015) through the Runtime API
@@ -546,4 +547,29 @@ func findCommand(t *testing.T, h *commandHost, requestID string) (runtime.Comman
 		t.Fatal(err)
 	}
 	return res.Record, res.Resent
+}
+
+// A turn whose request ID a scheduled command already uses is refused as
+// reused before anything is accepted or sent, and the runtime keeps
+// recording afterwards.
+func TestTurnReusingACommandRequestIDIsRefused(t *testing.T) {
+	h := commandHarness(t, nil)
+	if res, err := h.rt.RunCommand(deadline(t), h.request("shared-001", 0), nil); err != nil || !res.Success() {
+		t.Fatalf("RunCommand = %+v, %v", res, err)
+	}
+	gateway := newScripted(t, func(int, wire.Request) string { return answer("hi") })
+	var seen events
+	_, err := h.rt.Run(deadline(t), runtime.Request{Prompt: "say hi", Model: gateway.model(), RequestID: "shared-001"}, seen.observe)
+	if !errors.Is(err, runtime.ErrRequestReused) {
+		t.Fatalf("turn reusing a command request ID = %v, want %v", err, runtime.ErrRequestReused)
+	}
+	if got := len(gateway.requests()); got != 0 {
+		t.Errorf("model requests = %d, want 0", got)
+	}
+	if got := seen.of(runtime.EventAccepted); len(got) != 0 {
+		t.Errorf("a reused request ID was accepted: %+v", got)
+	}
+	if _, err := h.rt.Run(deadline(t), runtime.Request{Prompt: "say hi", Model: gateway.model(), RequestID: "fresh-001"}, nil); err != nil {
+		t.Fatalf("a fresh request after the refusal: %v", err)
+	}
 }
