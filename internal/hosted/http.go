@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/cheetahbyte/project-callosum/internal/hosted/wire"
+	"github.com/cheetahbyte/project-callosum/internal/remote"
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
@@ -277,6 +278,16 @@ func (h *Host) handleCancel(w http.ResponseWriter, req *http.Request) {
 // log at its own pace; when it falls outside the retained window it gets a
 // snapshot instead, so it never holds back the run or another observer.
 func (h *Host) handleEvents(w http.ResponseWriter, req *http.Request) {
+	ctx := req.Context()
+	defer func() {
+		if errors.Is(context.Cause(ctx), remote.ErrRevoked) {
+			// A normal return would let net/http flush buffered frames.
+			panic(http.ErrAbortHandler)
+		}
+	}()
+	if ctx.Err() != nil {
+		return
+	}
 	var pos uint64
 	hasPos := req.URL.Query().Has("after")
 	if hasPos {
@@ -287,7 +298,7 @@ func (h *Host) handleEvents(w http.ResponseWriter, req *http.Request) {
 		}
 	}
 	r := h.owned(w, req)
-	if r == nil {
+	if r == nil || ctx.Err() != nil {
 		return
 	}
 
@@ -296,11 +307,11 @@ func (h *Host) handleEvents(w http.ResponseWriter, req *http.Request) {
 	w.Header().Set("Content-Type", wire.ContentStream)
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
-	if h.flush(rc) != nil {
+	if h.flush(ctx, rc) != nil {
 		return
 	}
 	enc := json.NewEncoder(w)
-	for {
+	for ctx.Err() == nil {
 		r.mu.Lock()
 		frames, end := r.log.next(pos, hasPos, frameBatch)
 		changed := r.changed
@@ -309,24 +320,27 @@ func (h *Host) handleEvents(w http.ResponseWriter, req *http.Request) {
 			select {
 			case <-changed:
 				continue
-			case <-req.Context().Done():
+			case <-ctx.Done():
 				return
 			}
 		}
 		for i := range frames {
-			if rc.SetWriteDeadline(time.Now().Add(h.opts.WriteTimeout)) != nil || enc.Encode(&frames[i]) != nil {
+			if rc.SetWriteDeadline(time.Now().Add(h.opts.WriteTimeout)) != nil || ctx.Err() != nil || enc.Encode(&frames[i]) != nil {
 				return
 			}
 		}
-		if h.flush(rc) != nil || end {
+		if h.flush(ctx, rc) != nil || end {
 			return
 		}
 		pos, hasPos = frames[len(frames)-1].Cursor, true
 	}
 }
 
-func (h *Host) flush(rc *http.ResponseController) error {
+func (h *Host) flush(ctx context.Context, rc *http.ResponseController) error {
 	if err := rc.SetWriteDeadline(time.Now().Add(h.opts.WriteTimeout)); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	return rc.Flush()
