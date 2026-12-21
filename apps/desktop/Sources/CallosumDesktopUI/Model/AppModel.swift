@@ -83,6 +83,7 @@ public final class AppModel {
     @ObservationIgnored private var reviewTask: Task<Void, Never>?
     @ObservationIgnored private var timelineTask: Task<Void, Never>?
     @ObservationIgnored private var inboxTask: Task<Void, Never>?
+    @ObservationIgnored private var inboxRequestID: UUID?
     @ObservationIgnored private var detailTask: Task<Void, Never>?
     @ObservationIgnored private var resultOpenTask: Task<Void, Never>?
     @ObservationIgnored private var process: FollowUp?
@@ -347,12 +348,25 @@ public final class AppModel {
     /// Reads the inbox for the selected checkout, without changing the open conversation.
     @discardableResult
     public func reloadInbox() -> Task<Void, Never> {
+        let previous = inbox == .loading ? .idle : inbox
         resetInbox()
         guard let checkout = selectedCheckout, let tool = callosum else { return Task {} }
         inbox = .loading
-        let task = load({ try await Callosum(executable: tool, checkout: checkout.url).inbox() },
-                        isCurrent: { [weak self] in self?.selectedCheckout?.path == checkout.path && self?.callosum == tool },
-                        apply: { [weak self] in self?.inbox = $0 })
+        let requestID = UUID()
+        inboxRequestID = requestID
+        let task = Task {
+            let state: Loadable<[InboxItem]>
+            do {
+                state = .loaded(try await Callosum(executable: tool, checkout: checkout.url).inbox())
+            } catch {
+                state = .failed(error.localizedDescription)
+            }
+            // A superseded refresh must not restore rows from an old checkout.
+            guard inboxRequestID == requestID else { return }
+            inboxRequestID = nil
+            inboxTask = nil
+            inbox = Task.isCancelled ? previous : state
+        }
         inboxTask = task
         return task
     }
@@ -365,7 +379,9 @@ public final class AppModel {
     private func resetInbox() {
         inboxTask?.cancel()
         inboxTask = nil
+        inboxRequestID = nil
         inbox = .idle
+        hideInboxDecision()
         cancelResultOpen(from: .inbox)
     }
 
@@ -387,6 +403,59 @@ public final class AppModel {
         runs.removeAll { $0 == id }
         runs.insert(id, at: 0)
         knownRuns[checkout] = runs
+    }
+
+    private struct InboxDecision {
+        let id = UUID()
+        let item: InboxItem
+        var state: Loadable<DecisionBrief?> = .loading
+    }
+
+    private var shownInboxDecision: InboxDecision?
+    @ObservationIgnored private var inboxDecisionTask: Task<Void, Never>?
+
+    public func canShowInboxDecision(_ item: InboxItem) -> Bool {
+        inboxResultUnavailable(item) == nil && !item.live && item.outcome == "completed" && callosum != nil
+    }
+
+    public func inboxDecision(for item: InboxItem) -> Loadable<DecisionBrief?> {
+        guard shownInboxDecision?.item == item else { return .idle }
+        return shownInboxDecision?.state ?? .idle
+    }
+
+    /// Expands one inbox row by reading only the linked saved decision.
+    @discardableResult
+    public func showInboxDecision(_ item: InboxItem) -> Task<Void, Never> {
+        guard canShowInboxDecision(item),
+              let checkout = selectedCheckout, let tool = callosum else { return Task {} }
+        hideInboxDecision()
+        let request = InboxDecision(item: item)
+        shownInboxDecision = request
+        let task = Task {
+            let state: Loadable<DecisionBrief?>
+            do {
+                let brief = try await Callosum(executable: tool, checkout: checkout.url)
+                    .decision(runID: item.runID, conversationID: item.conversationID)
+                state = .loaded(brief)
+            } catch {
+                state = .failed(error.localizedDescription)
+            }
+            guard shownInboxDecision?.id == request.id else { return }
+            inboxDecisionTask = nil
+            if Task.isCancelled {
+                shownInboxDecision = nil
+            } else {
+                shownInboxDecision?.state = state
+            }
+        }
+        inboxDecisionTask = task
+        return task
+    }
+
+    public func hideInboxDecision() {
+        inboxDecisionTask?.cancel()
+        inboxDecisionTask = nil
+        shownInboxDecision = nil
     }
 
     // MARK: Assistant results

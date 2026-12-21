@@ -45,7 +45,10 @@ struct InboxList: View {
 
     @ViewBuilder private var results: some View {
         switch model.inbox {
-        case .idle, .loading:
+        case .idle:
+            ContentUnavailableView("Inbox Not Loaded", systemImage: "tray",
+                                   description: Text("Refresh Inbox to load the latest checks."))
+        case .loading:
             LoadingView(title: "Loading inbox…")
         case .failed(let message):
             FailureView(title: "Inbox Unavailable", message: message) { model.reloadInbox() }
@@ -74,11 +77,67 @@ struct InboxList: View {
                             .controlSize(.small)
                             .disabled(model.isOpeningInboxResult)
                     }
+                    if model.canShowInboxDecision(item) {
+                        InboxDecisionSection(model: model, item: item)
+                    }
                 }
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .padding(.vertical, 6)
             }
+        }
+    }
+}
+
+private struct InboxDecisionSection: View {
+    let model: AppModel
+    let item: InboxItem
+
+    var body: some View {
+        let state = model.inboxDecision(for: item)
+        VStack(alignment: .leading, spacing: 8) {
+            if state == .idle {
+                Button("Show Decision Brief") { model.showInboxDecision(item) }
+            } else {
+                Button("Hide Decision Brief") { model.hideInboxDecision() }
+                Divider()
+                content(state)
+            }
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+    }
+
+    @ViewBuilder private func content(_ state: Loadable<DecisionBrief?>) -> some View {
+        switch state {
+        case .idle:
+            EmptyView()
+        case .loading:
+            ProgressView("Loading decision brief…")
+        case .loaded(nil):
+            Text("No decision brief is available for this run.")
+        case .loaded(let brief?):
+            VStack(alignment: .leading, spacing: 8) {
+                field("Finding", brief.finding)
+                field("Evidence", brief.evidence)
+                field("Recommendation", brief.recommendation)
+                field("Alternative", brief.alternative)
+            }
+            .textSelection(.enabled)
+        case .failed(let reason):
+            Label {
+                Text("Could not load decision brief: \(reason)")
+                    .textSelection(.enabled)
+            } icon: {
+                Image(systemName: "exclamationmark.triangle")
+            }
+        }
+    }
+
+    private func field(_ title: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).fontWeight(.semibold).accessibilityAddTraits(.isHeader)
+            Text(verbatim: value).foregroundStyle(.primary)
         }
     }
 }

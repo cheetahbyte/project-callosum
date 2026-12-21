@@ -155,6 +155,116 @@ import Testing
         #expect(!h.hasFile("unexpected"))
     }
 
+    @Test func showsAndHidesASavedDecisionOnlyOnDemandWithoutLeavingTheComposer() async throws {
+        let h = try Harness()
+        defer { h.remove() }
+        await h.selectSource()
+        await h.model.newConversation().value
+        h.model.draft = "keep my draft"
+        await h.model.reloadInbox().value
+        let item = try #require(h.model.inbox.value?.first)
+        #expect(h.model.inboxDecision(for: item) == .idle)
+        #expect(!h.hasFile("reading-decision"))
+
+        let read = h.model.showInboxDecision(item)
+        #expect(h.model.inboxDecision(for: item) == .loading)
+        await read.value
+        guard case .loaded(let brief?) = h.model.inboxDecision(for: item) else {
+            Issue.record("Expected the saved brief")
+            return
+        }
+        #expect(brief.recommendation == "Keep the guard")
+        #expect(h.model.detail == .newConversation)
+        #expect(h.model.draft == "keep my draft")
+        h.model.hideInboxDecision()
+        #expect(h.model.inboxDecision(for: item) == .idle)
+        #expect(!h.hasFile("reading-result"))
+        #expect(!h.hasFile("unexpected"))
+    }
+
+    @Test(arguments: ["refresh", "checkout", "hide", "cancel"])
+    func abandoningAnInFlightDecisionDiscardsItWithoutChangingDrafts(action: String) async throws {
+        let h = try Harness()
+        defer { h.remove() }
+        await h.selectSource()
+        await h.model.newConversation().value
+        h.model.draft = "original draft"
+        await h.model.reloadInbox().value
+        let item = try #require(h.model.inbox.value?.first)
+        try h.fixture.write("", to: "hold-decision")
+        let read = h.model.showInboxDecision(item)
+        try await h.waitFor("reading-decision")
+
+        switch action {
+        case "refresh": await h.model.reloadInbox().value
+        case "checkout":
+            await h.model.selectCheckout(h.other, detail: .newConversation).value
+            h.model.draft = "other draft"
+            await h.model.reloadInbox().value
+            await h.model.showInboxDecision(item).value
+        case "hide": h.model.hideInboxDecision()
+        default: read.cancel()
+        }
+        try h.release("hold-decision")
+        await read.value
+        #expect(h.model.inboxDecision(for: item) == .idle)
+        #expect(h.model.detail == .newConversation)
+        #expect(h.model.draft == (action == "checkout" ? "other draft" : "original draft"))
+        if action == "checkout" {
+            #expect(h.model.selectedCheckout == h.other)
+            await h.model.selectCheckout(h.source, detail: .newConversation).value
+            #expect(h.model.draft == "original draft")
+        }
+        #expect(!h.hasFile("unexpected"))
+    }
+
+    @Test func cancellingTheCurrentInboxRefreshLeavesAUsableInboxWithTheBriefClosed() async throws {
+        let h = try Harness()
+        defer { h.remove() }
+        await h.selectSource()
+        await h.model.newConversation().value
+        h.model.draft = "keep my draft"
+        await h.model.reloadInbox().value
+        let item = try #require(h.model.inbox.value?.first)
+        try h.release("reading-inbox")
+        await h.model.showInboxDecision(item).value
+
+        try h.fixture.write("", to: "hold-inbox")
+        let refresh = h.model.reloadInbox()
+        try await h.waitFor("reading-inbox")
+        refresh.cancel()
+        try h.release("hold-inbox")
+        await refresh.value
+        #expect(h.model.inbox.value?.first == item)
+        #expect(h.model.inboxDecision(for: item) == .idle)
+        #expect(h.model.detail == .newConversation)
+        #expect(h.model.draft == "keep my draft")
+    }
+
+    @Test func anUnavailableDecisionDoesNotInterfereWithOpeningItsConversation() async throws {
+        let h = try Harness()
+        defer { h.remove() }
+        await h.selectSource()
+        await h.model.newConversation().value
+        h.model.draft = "keep my draft"
+        await h.model.reloadInbox().value
+        let item = try #require(h.model.inbox.value?.first)
+        let unaccepted = try #require(h.model.inbox.value?.last)
+        await h.model.showInboxDecision(unaccepted).value
+        #expect(h.model.inboxDecision(for: unaccepted) == .idle)
+        #expect(!h.hasFile("reading-decision"))
+
+        try h.fixture.write("", to: "decision-unavailable")
+        await h.model.showInboxDecision(item).value
+        #expect(h.model.inboxDecision(for: item) == .loaded(nil))
+        #expect(h.model.detail == .newConversation)
+        #expect(h.model.draft == "keep my draft")
+        await h.model.openInboxResult(item).value
+        #expect(h.model.turns.value?.map(\.runID) == ["run-check"])
+        await h.model.newConversation().value
+        #expect(h.model.draft == "keep my draft")
+    }
+
     @MainActor private struct Harness {
         let fixture: Fixture
         let model: AppModel
@@ -195,6 +305,14 @@ import Testing
                   pause inbox
                   if [ -f "$root/fail-inbox" ]; then echo 'inbox read refused' >&2; exit 1; fi
                   echo '{"version":1,"items":[{"assistant_id":"a1","assistant_name":"tests","responsibility_id":"r1","trigger_id":"trigger-a","triggered":"2026-12-20T12:00:00Z","run_id":"run-check","conversation_id":"saved","outcome":"completed","live":false},{"assistant_id":"a2","assistant_name":"builds","responsibility_id":"r2","trigger_id":"trigger-b","triggered":"2026-12-19T12:00:00Z","run_id":"","conversation_id":"","outcome":"not_accepted","live":false}]}' ;;
+                'read decision run-check')
+                  [ "$(pwd -P)" = '\#(fixture.checkout.path)' ] || { : > "$root/unexpected"; exit 2; }
+                  pause decision
+                  if [ -f "$root/decision-unavailable" ]; then
+                    echo '{"version":1,"run_id":"run-check","conversation_id":"saved","available":false,"finding":"","evidence":"","recommendation":"","alternative":""}'
+                    exit 0
+                  fi
+                  echo '{"version":1,"run_id":"run-check","conversation_id":"saved","available":true,"finding":"No regression","evidence":"Test suite passed","recommendation":"Keep the guard","alternative":"Revert the change"}' ;;
                 'read conversation saved')
                   [ "$(pwd -P)" = '\#(fixture.checkout.path)' ] || { : > "$root/unexpected"; exit 2; }
                   pause result
