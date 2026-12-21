@@ -1,4 +1,4 @@
-import CallosumDesktopUI
+@testable import CallosumDesktopUI
 import CallosumKit
 import Foundation
 import Testing
@@ -45,6 +45,15 @@ struct AssistantEndToEndTests {
 
         // An empty store is an empty list: no assistant is required.
         await model.selectCheckout(worktree).value
+        let setup = ProviderSetupModel()
+        let request = ProviderSetupModel.Request(checkout: worktree.url, executable: model.resolved[.callosum])
+        await setup.load(request)
+        guard case .loaded(let provider) = setup.status(for: request) else {
+            Issue.record("Settings could not read checkout readiness")
+            return
+        }
+        #expect(provider.configured && provider.missing.isEmpty)
+        #expect(provider.model == "fixture-model" && provider.upstream == "fixture")
         await assistants.reload().value
         #expect(assistants.assistants.value == [])
 
