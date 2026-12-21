@@ -643,3 +643,38 @@ func TestIntentIsRefusedWhenTheStoredFingerprintNoLongerMatches(t *testing.T) {
 	}
 	must(t, r.Settle(ctx, "not_started", "intent_not_committed", false, nil))
 }
+
+// Request IDs are unique across turns, steering and automation runs in
+// both directions: a turn or steering that reuses an automation run's
+// request ID is refused as reused, writes nothing and leaves the store
+// writable.
+func TestTurnAndSteeringRefuseARequestIDOfAnAutomationRun(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	s := open(t, dir)
+	accept(t, s, scheduled("auto-1"))
+	done := begin(t, s, "", "hello", agentRun)
+	must(t, done.Finish(ctx, "hi", "completed"))
+	closePending(t, done)
+	live := begin(t, s, "", "hello", agentRun)
+	before := dumpAll(t, dir)
+
+	o := opts(agentRun)
+	o.ClientRequest = "auto-1"
+	if p, err := s.Begin(ctx, bind("/ws"), "", "hello", o); !errors.Is(err, ErrRequestReused) || !errors.Is(err, ErrInvalid) || p != nil {
+		t.Fatalf("new turn reusing an automation request ID: %v, %v", p, err)
+	}
+	if p, err := s.Begin(ctx, bind("/ws"), done.ID, "again", o); !errors.Is(err, ErrRequestReused) || p != nil {
+		t.Fatalf("continuation reusing an automation request ID: %v, %v", p, err)
+	}
+	if _, err := s.Steer(ctx, "/ws", live.RunID, "more", "auto-1"); !errors.Is(err, ErrRequestReused) || !errors.Is(err, ErrInvalid) {
+		t.Fatalf("steering reusing an automation request ID: %v", err)
+	}
+	if dumpAll(t, dir) != before || s.Failed() {
+		t.Fatal("a refused request ID changed or failed the store")
+	}
+	// The refusals were not storage failures: the store still records.
+	_, err := s.Steer(ctx, "/ws", live.RunID, "more", "steer-2")
+	must(t, err)
+	closePending(t, live)
+}
