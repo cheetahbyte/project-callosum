@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cheetahbyte/project-callosum/internal/hosted"
 	"github.com/cheetahbyte/project-callosum/internal/hosted/client"
 	"github.com/cheetahbyte/project-callosum/internal/hosted/wire"
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
@@ -66,6 +67,51 @@ func TestBrowserContinuesHostedConversationAndReconnects(t *testing.T) {
 		t.Fatalf("old view = %+v", rejected)
 	}
 	e.wantModelRequests(2)
+}
+
+func TestBrowserAndSlackShareOneHostedConversation(t *testing.T) {
+	ctx := testCtx(t)
+	e := newDurableEnv(t, func(n int, s *somaSession) {
+		s.start()
+		s.answer([]string{"seed answer", "web answer", "Slack answer"}[n])
+	})
+	h := serveRemote(t, hosted.Options{Runtime: e.runtime(runtime.Seams{})}, hosted.RemoteOptions{})
+	wc, _ := h.pair("browser")
+	mc, enrollment := h.pair("messaging")
+	first := start(ctx, t, wc, "seed", "first turn")
+	collectAll(ctx, t, wc, first.RunID, client.Latest())
+	opts := slackOptions(t, e.workspace, first.ConversationID)
+	slack := slackAdapter(t, mc, opts)
+	b := browser(t, wc, strings.Repeat("ba", 32))
+	next := wire.StartRequest{ConversationID: first.ConversationID, ExpectedRunID: first.RunID, RequestID: "from-web", Prompt: "continue"}
+	second := browserCall[wire.StartResponse](t, b, http.MethodPost, "/api/continue", &next, http.StatusCreated).Run
+	collectAll(ctx, t, wc, second.RunID, client.Latest())
+	if got := slackReply(t, slack, "101.102.fixture", "status"); !strings.Contains(got, second.RunID) || !strings.Contains(got, "web answer") {
+		t.Fatalf("Slack did not see browser turn: %q", got)
+	}
+	command := "continue " + second.RunID + " last question"
+	reply := slackReply(t, slack, "103.104.fixture", command)
+	third, ok := strings.CutPrefix(reply, "Started run ")
+	if !ok || third == second.RunID {
+		t.Fatalf("Slack continuation: %q", reply)
+	}
+	collectAll(ctx, t, wc, third, client.Latest())
+	reopened := slackAdapter(t, mc, opts)
+	if got := slackReply(t, reopened, "103.104.fixture", command); !strings.Contains(got, "already handled") {
+		t.Fatalf("duplicate delivery after reconnect: %q", got)
+	}
+	if err := h.registry.Revoke(enrollment.Name); err != nil {
+		t.Fatal(err)
+	}
+	if got := slackReply(t, reopened, "105.106.fixture", "status"); got != "Hosted access refused." {
+		t.Fatalf("revoked Slack client: %q", got)
+	}
+	fresh := browser(t, wc, strings.Repeat("ab", 32))
+	snap := browserCall[wire.Snapshot](t, fresh, http.MethodGet, "/api/conversations/"+first.ConversationID, nil, http.StatusOK)
+	if snap.ConversationID != first.ConversationID || snap.RunID != third || snap.Text != "Slack answer" {
+		t.Fatalf("browser after reconnect: %+v", snap)
+	}
+	e.wantModelRequests(3)
 }
 
 type webClient struct {
