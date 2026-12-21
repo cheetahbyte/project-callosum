@@ -112,8 +112,8 @@ struct RootView: View {
         .sheet(item: $model.confirmation) { _ in
             ConfirmFollowUpSheet(model: model)
         }
-        .sheet(isPresented: Bindable(model.assistants).isPresented) {
-            AssistantsPanel(assistants: model.assistants, checkoutName: model.selectedCheckout?.name ?? "checkout")
+        .sheet(isPresented: Bindable(model.assistants).isPresented, onDismiss: model.cancelAssistantResultOpen) {
+            AssistantsPanel(model: model)
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
             // Let the command record cancellation instead of orphaning it.

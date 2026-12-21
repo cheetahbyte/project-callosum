@@ -19,8 +19,21 @@ public struct Callosum: Sendable {
     }
 
     public func turns(of conversation: String) async throws -> [Turn] {
-        try Self.require(conversation, "conversation ID")
-        return try await read(["conversation", conversation], as: ConversationView.self).turns
+        try await readConversation(conversation).turns
+    }
+
+    /// Assistant work links are exact IDs, not user-entered prefixes.
+    package func assistantResultTurns(conversation: String, run: String) async throws -> [Turn] {
+        let saved = try await readConversation(conversation)
+        guard saved.id == conversation, saved.turns.contains(where: { $0.runID == run }) else {
+            throw ReadError.assistantResultMismatch
+        }
+        return saved.turns
+    }
+
+    private func readConversation(_ id: String) async throws -> ConversationView {
+        try Self.require(id, "conversation ID")
+        return try await read(["conversation", id], as: ConversationView.self)
     }
 
     public func run(_ id: String) async throws -> RunRecord {
