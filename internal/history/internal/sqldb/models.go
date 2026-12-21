@@ -183,6 +183,12 @@ type Job struct {
 	EndedAt          sql.NullInt64
 }
 
+type MemoryRoot struct {
+	Singleton int64
+	Path      string
+	Identity  string
+}
+
 type Message struct {
 	ConversationID string
 	Seq            int64

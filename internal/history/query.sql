@@ -492,7 +492,19 @@ UPDATE assistant_responsibilities SET ended_at = ? WHERE id = ? AND ended_at IS 
 SELECT * FROM assistant_responsibilities WHERE assistant_id = ? ORDER BY created_at, id;
 
 -- name: InsertMemory :exec
-INSERT INTO assistant_memory (id, assistant_id, responsibility_id, text, created_at) VALUES (?, ?, ?, ?, ?);
+INSERT INTO assistant_memory (id, assistant_id, responsibility_id, created_at) VALUES (?, ?, ?, ?);
+
+-- name: LegacyMemory :many
+SELECT * FROM assistant_memory WHERE forgotten_at IS NULL AND text IS NOT NULL ORDER BY created_at, id;
+
+-- name: MarkMemoryExported :exec
+UPDATE assistant_memory SET text = NULL WHERE id = ? AND forgotten_at IS NULL;
+
+-- name: GetMemoryRoot :many
+SELECT path, identity FROM memory_root WHERE singleton = 1;
+
+-- name: PinMemoryRoot :exec
+INSERT INTO memory_root (singleton, path, identity) VALUES (1, ?, ?);
 
 -- name: GetMemory :many
 SELECT * FROM assistant_memory WHERE id = ?;
