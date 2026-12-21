@@ -18,7 +18,7 @@ import (
 // until it is evicted.
 type run struct {
 	receiptKey string
-	promptSum  [sha256.Size]byte
+	requestSum [sha256.Size]byte
 	cancel     context.CancelFunc
 	began      time.Time
 
@@ -48,7 +48,7 @@ type refusal struct {
 
 var (
 	refusedInternal = &refusal{status: http.StatusInternalServerError, code: wire.CodeInternal, message: "the host could not start the run"}
-	refusedConflict = &refusal{status: http.StatusConflict, code: wire.CodeRequestConflict, message: "the request ID was already used with a different prompt"}
+	refusedConflict = &refusal{status: http.StatusConflict, code: wire.CodeRequestConflict, message: "the request ID was already used with different run input"}
 	refusedBusy     = &refusal{status: http.StatusTooManyRequests, code: wire.CodeBusy, message: "another agent run or background job is using the workspace; retry later"}
 )
 
@@ -133,7 +133,7 @@ func (h *Host) reserve(key string, sum [sha256.Size]byte, cancel context.CancelF
 		return nil, false, &refusal{status: http.StatusServiceUnavailable, code: wire.CodeShuttingDown, message: "the host is shutting down"}
 	}
 	if r = h.requests[key]; r != nil {
-		if r.promptSum != sum {
+		if r.requestSum != sum {
 			return nil, false, refusedConflict
 		}
 		return r, true, nil
@@ -143,7 +143,7 @@ func (h *Host) reserve(key string, sum [sha256.Size]byte, cancel context.CancelF
 	}
 	r = &run{
 		receiptKey: key,
-		promptSum:  sum,
+		requestSum: sum,
 		cancel:     cancel,
 		began:      time.Now(),
 		ready:      make(chan struct{}),
@@ -176,7 +176,8 @@ func (h *Host) execute(ctx context.Context, r *run, start wire.StartRequest) {
 func (h *Host) durable(r *run, start wire.StartRequest) RunFunc {
 	rt := h.opts.Runtime
 	req := runtime.Request{RequestID: start.RequestID, Conversation: start.ConversationID,
-		NextTurn: start.ConversationID != "", ExpectedRunID: start.ExpectedRunID}
+		NextTurn: start.ConversationID != "", ExpectedRunID: start.ExpectedRunID,
+		Model: inference.Config{Upstream: start.Upstream, Model: start.Model, Effort: start.Effort}}
 	return func(ctx context.Context, prompt string, obs inference.Observer) (inference.Result, error) {
 		req.Prompt = prompt
 		return rt.Run(ctx, req, func(ev runtime.Event) {

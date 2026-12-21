@@ -45,8 +45,8 @@
 //     snapshot has cursor 0, and its events stream is that snapshot alone,
 //     whatever after was. Nothing is replayed and no model is contacted.
 //   - Resending a request ID the history accepted reports that run
-//     (Duplicate) and starts nothing; with another prompt it is
-//     CodeRequestConflict.
+//     (Duplicate) and starts nothing; changing the prompt, conversation,
+//     pin or model selection is CodeRequestConflict.
 //   - A run whose owner died before it ended is recorded as "interrupted",
 //     or "stopped" when its cancellation had been accepted, and reported
 //     ended with that outcome. It is never resumed or retried.
@@ -83,11 +83,16 @@ const (
 
 // StartRequest asks the host to start one run.
 type StartRequest struct {
-	// RequestID deduplicates a resend: the same ID with the same prompt
-	// reports the run already started, without new work. It is required,
-	// at most 128 bytes of printable ASCII without spaces.
+	// RequestID deduplicates a resend: the same ID, prompt, conversation,
+	// pin and model selection report the run already started. It is
+	// required: at most 128 bytes of printable ASCII without spaces.
 	RequestID string `json:"request_id"`
 	Prompt    string `json:"prompt"`
+	// Upstream, Model and Effort optionally select the model for this turn
+	// on a durable host. They never select an endpoint or credential.
+	Upstream string `json:"upstream,omitempty"`
+	Model    string `json:"model,omitempty"`
+	Effort   string `json:"effort,omitempty"`
 	// TimeoutMS bounds the run; 0 selects the host's default. Values over
 	// the host's maximum are rejected.
 	TimeoutMS int64 `json:"timeout_ms,omitempty"`

@@ -148,6 +148,10 @@ func TestInMemoryHostHasNoConversationsOrSteering(t *testing.T) {
 	c := client.New(path)
 	_, err := c.Start(ctx, wire.StartRequest{RequestID: "req-conv", Prompt: "p", ConversationID: "c1"})
 	wantCode(t, "a conversation on an in-memory host", err, wire.CodeInvalidRequest)
+	_, err = c.Start(ctx, wire.StartRequest{RequestID: "req-model", Prompt: "p", Model: "other-model"})
+	if !client.IsCode(err, wire.CodeInvalidRequest) {
+		t.Fatalf("a model selection on an in-memory host: error = %v, want %s", err, wire.CodeInvalidRequest)
+	}
 
 	run := start(ctx, t, c, "req-1", "p")
 	<-f.dispatched

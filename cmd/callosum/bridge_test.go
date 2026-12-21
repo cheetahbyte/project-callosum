@@ -348,26 +348,72 @@ func TestBridgeDrivesDurableWorkAcrossClosedClients(t *testing.T) {
 	}
 }
 
+func TestBridgeStartsWithExplicitModelSelection(t *testing.T) {
+	p := newProvider(t, func(_ int, s *liveStream) { s.answer("answer") })
+	ws, env := t.TempDir(), hostEnv(p, shortHome(t))
+	host, _ := served(t, ws, env)
+	l := bridgeOne(t, ws, env, `{"version":1,"op":"start","request_id":"custom","prompt":"hello","upstream":"alternate","model":"other-model","effort":"high"}`)
+	if l.Run == nil || l.Run.Upstream != "alternate" || l.Run.Model != "other-model" {
+		t.Fatalf("start = %s, want alternate/other-model", l.raw)
+	}
+	p.next(0)
+	p.mu.Lock()
+	got := p.reqs[0]
+	p.mu.Unlock()
+	if got.Model != "other-model" || got.Thinking != "high" {
+		t.Errorf("inference used %s effort %q, want other-model effort high", got.Model, got.Thinking)
+	}
+	stopHost(t, host)
+}
+
+func TestBridgeRetryConflictsWhenModelSelectionChanges(t *testing.T) {
+	p := newProvider(t, func(_ int, s *liveStream) { s.answer("answer") })
+	ws, env := t.TempDir(), hostEnv(p, shortHome(t))
+	host, _ := served(t, ws, env)
+	start := request(map[string]any{"op": "start", "request_id": "custom", "prompt": "hello", "upstream": "alternate", "model": "other-model", "effort": "high"})
+	first := bridgeOne(t, ws, env, start)
+	if dup := bridgeOne(t, ws, env, start); dup.Run == nil || dup.Run.RunID != first.Run.RunID || dup.Duplicate == nil || !*dup.Duplicate {
+		t.Fatalf("retry = %s, want the original run as a duplicate", dup.raw)
+	}
+	for _, changed := range []string{
+		strings.Replace(start, `"alternate"`, `"fixture"`, 1),
+		strings.Replace(start, `"other-model"`, `"test-model"`, 1),
+		strings.Replace(start, `"high"`, `"low"`, 1),
+	} {
+		bridgeRefused(t, ws, env, changed, wire.CodeRequestConflict)
+	}
+	p.next(0)
+	stopHost(t, host)
+	if n := p.count(); n != 1 {
+		t.Errorf("Soma saw %d model requests, want 1", n)
+	}
+}
+
 func TestBridgeRefusesInvalidRequests(t *testing.T) {
 	ws := t.TempDir()
 	env := []string{"CALLOSUM_HOME=" + shortHome(t)}
 	for name, in := range map[string]string{
-		"empty":           "",
-		"not json":        "start",
-		"no version":      `{"op":"status"}`,
-		"version 2":       `{"version":2,"op":"status"}`,
-		"unknown op":      `{"version":1,"op":"serve"}`,
-		"unknown field":   `{"version":1,"op":"status","socket":"/tmp/x"}`,
-		"trailing data":   `{"version":1,"op":"status"} {"version":1,"op":"list"}`,
-		"foreign field":   `{"version":1,"op":"list","run_id":"r"}`,
-		"start no id":     `{"version":1,"op":"start","prompt":"p"}`,
-		"start blank":     `{"version":1,"op":"start","request_id":"r","prompt":"  "}`,
-		"start bad id":    `{"version":1,"op":"start","request_id":"has space","prompt":"p"}`,
-		"observe no run":  `{"version":1,"op":"observe"}`,
-		"cancel no run":   `{"version":1,"op":"cancel"}`,
-		"steer no text":   `{"version":1,"op":"steer","run_id":"r","request_id":"s"}`,
-		"steer no id":     `{"version":1,"op":"steer","run_id":"r","message":"m"}`,
-		"negative cursor": `{"version":1,"op":"observe","run_id":"r","after":-1}`,
+		"empty":                 "",
+		"not json":              "start",
+		"no version":            `{"op":"status"}`,
+		"version 2":             `{"version":2,"op":"status"}`,
+		"unknown op":            `{"version":1,"op":"serve"}`,
+		"unknown field":         `{"version":1,"op":"status","socket":"/tmp/x"}`,
+		"trailing data":         `{"version":1,"op":"status"} {"version":1,"op":"list"}`,
+		"foreign field":         `{"version":1,"op":"list","run_id":"r"}`,
+		"start no id":           `{"version":1,"op":"start","prompt":"p"}`,
+		"start endpoint":        `{"version":1,"op":"start","request_id":"r","prompt":"p","endpoint":"http://localhost"}`,
+		"gateway auth override": `{"version":1,"op":"start","request_id":"r","prompt":"p","token":null}`,
+		"status upstream":       `{"version":1,"op":"status","upstream":"alternate"}`,
+		"status model":          `{"version":1,"op":"status","model":"other-model"}`,
+		"status effort":         `{"version":1,"op":"status","effort":"high"}`,
+		"start blank":           `{"version":1,"op":"start","request_id":"r","prompt":"  "}`,
+		"start bad id":          `{"version":1,"op":"start","request_id":"has space","prompt":"p"}`,
+		"observe no run":        `{"version":1,"op":"observe"}`,
+		"cancel no run":         `{"version":1,"op":"cancel"}`,
+		"steer no text":         `{"version":1,"op":"steer","run_id":"r","request_id":"s"}`,
+		"steer no id":           `{"version":1,"op":"steer","run_id":"r","message":"m"}`,
+		"negative cursor":       `{"version":1,"op":"observe","run_id":"r","after":-1}`,
 	} {
 		lines, code := bridge(t, ws, env, in)
 		if code != 1 || len(lines) != 1 || lines[0].Error == nil || lines[0].Error.Code != wire.CodeInvalidRequest || lines[0].Version != 1 {
