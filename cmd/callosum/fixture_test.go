@@ -212,11 +212,12 @@ func runChild(t *testing.T, dir string, env []string, args ...string) (stdout, s
 // scripted is a loopback Soma gateway that answers request n with step(n).
 // A reply starting with "error:" is a server error whose message is the rest.
 type scripted struct {
-	t    *testing.T
-	step func(n int, req wire.Request) string
-	mu   sync.Mutex
-	reqs []wire.Request
-	srv  *httptest.Server
+	t         *testing.T
+	step      func(n int, req wire.Request) string
+	mu        sync.Mutex
+	reqs      []wire.Request
+	upstreams []string
+	srv       *httptest.Server
 }
 
 func newScripted(t *testing.T, step func(n int, req wire.Request) string) *scripted {
@@ -241,6 +242,7 @@ func (s *scripted) serve(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	n := len(s.reqs)
 	s.reqs = append(s.reqs, body.Request)
+	s.upstreams = append(s.upstreams, body.Upstream)
 	s.mu.Unlock()
 	reply := s.step(n, body.Request)
 	w.Header().Set("Soma-Protocol", "2")
@@ -259,6 +261,15 @@ func (s *scripted) requests() []wire.Request {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([]wire.Request(nil), s.reqs...)
+}
+
+func (s *scripted) lastUpstream() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.upstreams) == 0 {
+		return ""
+	}
+	return s.upstreams[len(s.upstreams)-1]
 }
 
 func (s *scripted) env() []string {

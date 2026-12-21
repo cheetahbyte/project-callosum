@@ -155,6 +155,10 @@ func TestFollowUpDuringLiveWork(t *testing.T) {
 			t.Errorf("%v while live: status %d:\n%s", flags, code, diag)
 		}
 	}
+	_, refused, status := runChild(t, dir, env, "--upstream", "selected", "resume", conv, question)
+	if status != 1 || !strings.Contains(refused, "wait for it to finish") || !strings.Contains(refused, "nothing was sent") {
+		t.Errorf("selecting a target while live: status %d:\n%s", status, refused)
+	}
 	if n := len(requestsWith(p.requests(), question)); n != 0 {
 		t.Fatalf("refused follow-ups sent %d requests", n)
 	}

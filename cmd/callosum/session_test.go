@@ -94,6 +94,7 @@ func TestSessionUsageErrors(t *testing.T) {
 		{"--resume", "ID", "prompt"},
 		{"--resume", "ID"}, // not a terminal and no --interactive
 		{"--interactive", "--resume", " "},
+		{"--interactive", "--upstream", " "},
 		{"--interactive", "--read-only"}, // the session sets no permissions
 		{"--interactive", "--allow-write"},
 		{"--interactive", "--allow-native"},

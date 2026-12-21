@@ -171,6 +171,8 @@ func refusal(r *runtime.RefusalError) (msg string, code int) {
 			"wait for it to finish, or change its work with: callosum steer %s \"message\"", r.HandoffOf, r.RunID, r.RunID)
 	case runtime.RefusedHandoff:
 		msg = handoffRefusal(r)
+	case runtime.RefusedConversationLive:
+		msg = fmt.Sprintf("cannot start the next turn in conversation %s: it is working in run %s; wait for it to finish", r.Conversation, r.RunID)
 	case runtime.RefusedFollowUpOptions:
 		msg = fmt.Sprintf("conversation %s is working in run %s, so this message is a follow-up, which is text-only and retains nothing: "+
 			"drop the limit, --retain-context, --skill and --mcp-server flags, or change the work with: callosum steer %s \"message\"", r.Conversation, r.RunID, r.RunID)

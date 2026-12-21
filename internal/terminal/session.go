@@ -66,7 +66,7 @@ type Session struct {
 	reader       *lineReader
 	edit         editState
 	jobs         jobState
-	chosen       chosen // what /model and /skill arranged for the next turn
+	skill        string // skill for the next turn only
 }
 
 // Run reads prompts until EOF or /quit and returns nil. Cancelling ctx
@@ -179,7 +179,8 @@ func (s *Session) switchTo(name, path, text string) {
 		s.screen.line("already in "+s.where(), true)
 		return
 	}
-	s.scope, s.conversation = c.Scope, ""
+	s.scope = c.Scope
+	s.changeConversation("")
 	s.screen.line("workspace "+s.scope.Dir()+" · new conversation; the next prompt starts it", false)
 }
 
@@ -239,7 +240,7 @@ func (s *Session) command(ctx context.Context, text string) bool {
 	case name == "/help" && len(args) == 0:
 		s.screen.line(help+settingsHelp, false)
 	case name == "/new" && len(args) == 0:
-		s.conversation = ""
+		s.changeConversation("")
 		s.screen.line("new conversation; the next prompt starts it", true)
 	case name == "/resume" && len(args) == 0:
 		s.inspect(ctx, text, Inspection{})
@@ -322,9 +323,18 @@ func (s *Session) resume(ctx context.Context, id string) error {
 	if err := s.Transport.Inspect(ctx, s.scope.Dir(), Inspection{Conversation: id}, s.screen.writer(s.Out), s.screen.writer(s.Err)); err != nil {
 		return err
 	}
-	s.conversation = id
+	s.changeConversation(id)
 	s.screen.line("continuing conversation "+id, true)
 	return nil
+}
+
+// changeConversation handles explicit navigation, not a run being accepted.
+// A pending choice for one conversation cannot redirect another.
+func (s *Session) changeConversation(id string) {
+	if s.conversation != "" && s.conversation != id {
+		s.Choice.Upstream, s.Choice.Model = "", ""
+	}
+	s.conversation = id
 }
 
 // progress is what the status line shows about a working run.
@@ -480,6 +490,9 @@ func (s *Session) finish(r Result, err error) {
 	}
 	if r.Conversation != "" {
 		s.conversation = r.Conversation
+		// The runtime saved the accepted target. Do not send it again as
+		// an override, including after /resume or /new.
+		s.Choice.Upstream, s.Choice.Model = "", ""
 	}
 	// A run that did not complete is not dimmed: it needs attention.
 	s.screen.line(summary(r), r.Outcome == "completed")

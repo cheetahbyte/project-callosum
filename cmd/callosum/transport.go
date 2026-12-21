@@ -29,7 +29,8 @@ func (p *inProcess) Send(ctx context.Context, turn terminal.Turn, observe func(t
 	// inspection and steering contact no model.
 	req := runtime.Request{
 		Prompt: turn.Prompt, Conversation: turn.Conversation, FollowUpDuring: turn.FollowUpRun, HandoffOf: turn.HandoffOf,
-		Model: inference.Config{Model: turn.Model, Effort: turn.Effort},
+		Model:    inference.Config{Upstream: turn.Upstream, Model: turn.Model, Effort: turn.Effort},
+		NextTurn: turn.Conversation != "" && turn.FollowUpRun == "" && (turn.Upstream != "" || turn.Model != ""),
 	}
 	if turn.Skill != "" {
 		req.Skills = []string{turn.Skill}
@@ -110,6 +111,7 @@ type turnView struct {
 	observe   func(terminal.Event)
 	pinned    bool // the turn was sent as a question about a working run
 	res       terminal.Result
+	settings  *runtime.Settings
 	concluded bool // the root's result was shown
 }
 
@@ -125,8 +127,9 @@ func (v *turnView) event(e runtime.Event) {
 		// A workspace without optional instructions needs no terminal notice.
 		return
 	case e.Kind == runtime.EventSettings:
-		// /model shows the settings; a turn only says when they change.
-		return
+		if e.ParentRunID == "" {
+			v.settings = e.Settings
+		}
 	case e.Kind == runtime.EventAccepted:
 		v.accepted(*e.Accepted)
 	case e.Kind == runtime.EventProgress && e.ParentRunID == "" && v.progress(e.Progress):
@@ -146,6 +149,9 @@ func (v *turnView) event(e runtime.Event) {
 // accepted reports the admitted turn. A side run is saved apart from the
 // conversation it is about, so it never becomes the session's conversation.
 func (v *turnView) accepted(a runtime.Accepted) {
+	if s := v.settings; s != nil {
+		v.notice(fmt.Sprintf("model %q/%q · effort %s", s.Upstream.Value, s.Model.Value, s.Effort.Value))
+	}
 	v.res.Run = a.RunID
 	if a.SideOf != "" {
 		v.observe(terminal.Event{Kind: terminal.EventProgress, Run: a.RunID})
