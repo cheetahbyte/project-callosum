@@ -73,7 +73,7 @@ Each conversation, and the new-conversation composer, keeps its own draft per ch
 
 Open the model control next to the checkout name under the message field. Opening it queries Soma through the selected checkout’s runtime (the host when connected). Only an endpoint and token are needed. Search locally by model or upstream, then click a model or use the arrow keys and Return. **Refresh Models** repeats discovery. If one upstream fails, you can still choose from the others.
 
-For an assistant chat, open the gear, then **Default Model → Choose Model…** and click **Save Default**. Standalone chats pass the saved model name; project chats and assignments also use the saved upstream and reasoning effort. Return to the chat to resend a refused draft. **Reset** followed by **Save Default** restores runtime defaults.
+For an assistant chat, open the gear, then **Default Model → Choose Model…** and click **Save Default**. Assistant chats send the saved upstream, model and reasoning effort, even when the launching shell provides only the Soma endpoint and token. Return to the chat to resend a refused draft. **Reset** followed by **Save Default** restores runtime defaults.
 
 Choose a supported reasoning effort, **Inherit** to keep the saved or configured effort, or **Upstream default** to send no override to Soma. If an explicit effort is incompatible, choose again. The runtime verifies explicit efforts before starting. **Done** applies your changes; Escape discards unapplied edits.
 

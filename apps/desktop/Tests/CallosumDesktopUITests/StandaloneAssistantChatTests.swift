@@ -97,7 +97,7 @@ import Testing
         let chat = try #require(h.app.standaloneChat)
         chat.draft = "Ask Bob"
         await chat.send().value
-        #expect(try h.recordedChatArguments() == ["--model", "fixture model", "assistant-bob", "Ask Bob"])
+        #expect(try h.recordedChatArguments() == ["--upstream", "fixture-provider", "--model", "fixture model", "--effort", "high", "assistant-bob", "Ask Bob"])
     }
 
     @Test func staleArchiveRefusalRestoresDraftAndRefreshDisablesSending() async throws {
@@ -239,9 +239,10 @@ import Testing
                     shift 2
                     : > "$root/chat.argv"
                     for arg in "$@"; do printf '%s\000' "$arg" >> "$root/chat.argv"; done
-                    if [ "$1" = --model ]; then
-                        [ "$2" = 'fixture model' ] && [ "$3" = assistant-bob ] || exit 8
-                        shift 2
+                    if [ "$1" = --upstream ]; then
+                        [ "$2" = fixture-provider ] && [ "$3" = --model ] && [ "$4" = 'fixture model' ] || exit 8
+                        [ "$5" = --effort ] && [ "$6" = high ] && [ "$7" = assistant-bob ] || exit 8
+                        shift 6
                     fi
                     [ $# -eq 2 ] || exit 8
                     if [ "$1" = assistant-bob ]; then
@@ -289,7 +290,7 @@ import Testing
                 """#)
             environment = ["PATH": "", "CALLOSUM_BIN": bin.path]
             defaults = UserDefaults(suiteName: "standalone-chat-\(UUID())")!
-            let models = ["assistant-bob": TurnModelChoice(upstream: "not a CLI flag", model: "fixture model", effort: .high)]
+            let models = ["assistant-bob": TurnModelChoice(upstream: "fixture-provider", model: "fixture model", effort: .high)]
             defaults.register(defaults: ["assistantModelChoices": try JSONEncoder().encode(models)])
             app = AppModel(defaults: defaults, environment: environment)
         }

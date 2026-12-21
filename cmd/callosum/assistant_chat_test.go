@@ -30,6 +30,8 @@ func TestAssistantChatUsage(t *testing.T) {
 		{[]string{"chat", "--help"}, 0},
 		{[]string{"chat", "id"}, 2},
 		{[]string{"chat", "id", " "}, 2},
+		{[]string{"chat", "--upstream=", "id", "hello"}, 2},
+		{[]string{"chat", "--effort=", "id", "hello"}, 2},
 		{[]string{"chat", "--model=", "id", "hello"}, 2},
 		{[]string{"chat", "id", "--model", "m", "hello"}, 2},
 		{[]string{"chat", "--private-argument", "id", "hello"}, 2},
@@ -40,6 +42,20 @@ func TestAssistantChatUsage(t *testing.T) {
 			(code != 0 && (out != "" || !strings.Contains(diag, usage) || strings.Contains(diag, "private-argument"))) {
 			t.Errorf("assistant %q: status %d, stdout %q, stderr %q", tc.args, code, out, diag)
 		}
+	}
+}
+
+func TestAssistantChatUsesSelectedTargetWithoutProviderDefaults(t *testing.T) {
+	workspace(t)
+	gateway := newScripted(t, func(int, wire.Request) string { return answer("reply", "") })
+	gateway.setenv(t)
+	t.Setenv("SOMA_UPSTREAM", "")
+	t.Setenv("SOMA_MODEL", "")
+	id := field(t, assistantOK(t, "create", "ada"), "assistant=")
+	assistantOK(t, "chat", "--upstream", "alternate", "--model", "other-model", "--effort", "high", id, "hello")
+	reqs := gateway.requests()
+	if len(reqs) != 1 || reqs[0].Model != "other-model" || reqs[0].Thinking != "high" || gateway.lastUpstream() != "alternate" {
+		t.Fatal("chat did not reach the selected model and upstream")
 	}
 }
 

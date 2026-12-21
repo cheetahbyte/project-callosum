@@ -19,18 +19,22 @@ func assistantChatCommand(sub string, args []string, out, errOut io.Writer) int 
 	arity := 1
 	flags := flag.NewFlagSet("callosum assistant "+sub, flag.ContinueOnError)
 	flags.SetOutput(io.Discard) // Parse errors may echo a private argument.
-	var model string
+	var target choice
 	if sub == "chat" {
-		usage = `Usage: callosum assistant chat [--model M] ID "message"`
+		usage = `Usage: callosum assistant chat [--upstream U] [--model M] [--effort E] ID "message"`
 		arity = 2
-		flags.StringVar(&model, "model", "", "")
+		flags.StringVar(&target.upstream, "upstream", "", "")
+		flags.StringVar(&target.model, "model", "", "")
+		flags.StringVar(&target.effort, "effort", "", "")
 	}
 	err := flags.Parse(args)
 	if errors.Is(err, flag.ErrHelp) {
 		return printText(out, usage)
 	}
+	blankFlag := false
+	flags.Visit(func(f *flag.Flag) { blankFlag = blankFlag || strings.TrimSpace(f.Value.String()) == "" })
 	pos := flags.Args()
-	if err != nil || len(pos) != arity || blank(pos) || (flags.NFlag() != 0 && strings.TrimSpace(model) == "") {
+	if err != nil || len(pos) != arity || blank(pos) || blankFlag {
 		_, _ = fmt.Fprintln(errOut, usage)
 		return 2
 	}
@@ -52,7 +56,7 @@ func assistantChatCommand(sub string, args []string, out, errOut io.Writer) int 
 	defer cancel()
 	return streamRun(ctx, func(ctx context.Context, observe func(runtime.Event)) (inference.Result, error) {
 		return rt.AssistantChat(ctx, pos[0], pos[1], runtime.AgentRunOptions{
-			Model: choice{model: model}.request(inference.Budget{}), Observe: observe,
+			Model: target.request(inference.Budget{}), Observe: observe,
 		})
 	}, out, errOut)
 }

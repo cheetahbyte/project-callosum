@@ -12,12 +12,10 @@ extension Callosum {
         return try ReadJSON.decode(ConversationView.self, from: output).turns
     }
 
-    public func assistantChat(id: String, message: String, model: String = "") throws -> FollowUp {
+    public func assistantChat(id: String, message: String, choice: TurnModelChoice = .init()) throws -> FollowUp {
         try Self.require(id, "assistant ID")
         try Self.require(message, "message")
-        let model = model.trimmingCharacters(in: .whitespacesAndNewlines)
-        let flags = model.isEmpty ? [] : ["--model", model]
-        return try ProcessRunner.stream(executable, arguments: ["assistant", "chat"] + flags + [id, message],
+        return try ProcessRunner.stream(executable, arguments: ["assistant", "chat"] + choice.arguments + [id, message],
                                         in: checkout) { FollowUpEvent($0) }
     }
 }

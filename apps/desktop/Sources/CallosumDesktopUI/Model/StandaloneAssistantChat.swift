@@ -17,12 +17,12 @@ final class StandaloneAssistantChat {
     @ObservationIgnored private var workProcesses: [String: FollowUp] = [:]
     private let tool: Callosum
     @ObservationIgnored private let activeAssistants: () -> [Assistant]?
-    @ObservationIgnored private let defaultModel: () -> String
+    @ObservationIgnored private let defaultModel: () -> TurnModelChoice
     @ObservationIgnored private var reading: Task<Void, Never>?
     @ObservationIgnored private var process: FollowUp?
 
     init(assistant: Assistant, tool: Callosum, activeAssistants: @escaping () -> [Assistant]?,
-         defaultModel: @escaping () -> String) {
+         defaultModel: @escaping () -> TurnModelChoice) {
         self.assistant = assistant
         self.tool = tool
         self.activeAssistants = activeAssistants
@@ -108,7 +108,7 @@ final class StandaloneAssistantChat {
         var session = FollowUpSession(conversationID: nil, isStart: savedTurns.isEmpty, checkout: tool.checkout.path, text: text)
         let child: FollowUp
         do {
-            child = try tool.assistantChat(id: assistant.id, message: text, model: defaultModel())
+            child = try tool.assistantChat(id: assistant.id, message: text, choice: defaultModel())
         } catch {
             session.launchError = error.localizedDescription
             reply = session

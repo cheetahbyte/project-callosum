@@ -8,7 +8,6 @@ struct MessageField: View {
     @State private var selection: TextSelection?
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 20)
         TextField(placeholder, text: $draft, selection: $selection,
                   prompt: Text(placeholder).foregroundStyle(.secondary), axis: .vertical)
             .textFieldStyle(.plain)
@@ -25,15 +24,9 @@ struct MessageField: View {
                 return .handled
             }
             .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .frame(minHeight: 40)
-            .glassEffect(.regular, in: shape)
-            .overlay {
-                if focused.wrappedValue {
-                    shape.strokeBorder(Color.accentColor.opacity(0.75))
-                        .allowsHitTesting(false)
-                }
-            }
+            .padding(.vertical, 6)
+            .frame(minHeight: 36)
+            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 18))
             .accessibilityHint("Return sends. Shift-Return adds a line.")
             .layoutPriority(1)
     }

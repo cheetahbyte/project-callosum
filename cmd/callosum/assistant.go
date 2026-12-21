@@ -33,7 +33,7 @@ const assistantUsage = `Usage: callosum assistant create NAME
        callosum assistant repeats
        callosum assistant serve
        callosum assistant ask NAME "prompt"
-       callosum assistant chat [--model M] ID "message"
+       callosum assistant chat [--upstream U] [--model M] [--effort E] ID "message"
        callosum assistant chat-show ID
        callosum assistant followup [--request-id ID] [--timeout 30m] [--model M] [--effort E] RESPONSIBILITY_ID "prompt"
        callosum assistant find [--assistant NAME] [--limit N] QUERY

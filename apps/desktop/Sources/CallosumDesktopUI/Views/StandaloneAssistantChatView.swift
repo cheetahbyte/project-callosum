@@ -48,12 +48,13 @@ struct StandaloneAssistantChatView: View {
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 AssistantAvatarView(avatar: avatar, state: chat.isBusy ? .working : .idle)
-                    .frame(width: 24, height: 24)
-                    .accessibilityLabel(chat.isBusy ? "\(chat.assistant.name) is working" : chat.assistant.name)
+                    .frame(width: 34, height: 34)
+                    .allowsHitTesting(false)
             }
+            .sharedBackgroundVisibility(.hidden)
         }
         .navigationTitle(chat.assistant.name)
-        .navigationSubtitle("Assistant Chat")
+        .navigationSubtitle(chat.isBusy ? "Working…" : "")
         .onChange(of: app.wantsComposerFocus, initial: true) { _, wantsFocus in
             if wantsFocus {
                 focused = true

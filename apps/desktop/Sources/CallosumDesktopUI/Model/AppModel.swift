@@ -140,7 +140,7 @@ public final class AppModel {
             guard let self, self.callosum == executable else { return nil }
             return self.assistants.assistants.value
         } defaultModel: { [weak self] in
-            self?.assistantModelChoice(id).model ?? ""
+            self?.assistantModelChoice(id) ?? .init()
         }
         standaloneChats[id] = chat
         chat.update(assistant)
