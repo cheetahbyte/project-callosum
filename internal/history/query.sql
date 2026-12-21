@@ -504,6 +504,21 @@ UPDATE assistant_work SET run_id = ?, conversation_id = ? WHERE id = ? AND run_i
 -- name: AssistantWorkList :many
 SELECT * FROM assistant_work WHERE assistant_id = ? ORDER BY triggered_at, id;
 
+-- name: WorkspaceAssistantWorkIDs :many
+SELECT w.id
+FROM assistant_responsibilities a JOIN assistant_work w ON w.responsibility_id = a.id
+WHERE a.workspace = ?;
+
+-- name: WorkspaceAssistantResults :many
+SELECT w.id AS trigger_id, w.assistant_id, w.responsibility_id, r.id AS run_id,
+       r.conversation_id, r.outcome, rec.disposition
+FROM assistant_responsibilities a
+JOIN assistant_work w ON w.responsibility_id = a.id
+JOIN runs r ON r.id = w.run_id
+LEFT JOIN recoveries rec ON rec.run_id = r.id
+WHERE a.workspace = ? AND (r.outcome IS NOT NULL OR rec.disposition IS NOT NULL)
+ORDER BY w.triggered_at, w.id;
+
 -- name: RunOutcome :many
 SELECT r.conversation_id, r.outcome, rec.disposition
 FROM runs r LEFT JOIN recoveries rec ON rec.run_id = r.id
