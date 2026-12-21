@@ -69,6 +69,8 @@ func refusedStart(err error) *refusal {
 		return &refusal{status: http.StatusBadRequest, code: wire.CodeInvalidRequest, message: "the run was refused (" + string(re.Reason) + "); nothing was sent"}
 	}
 	switch {
+	case errors.Is(err, runtime.ErrStaleRevision):
+		return &refusal{status: http.StatusConflict, code: wire.CodeStaleRevision, message: "the conversation advanced; refresh before continuing; nothing was started"}
 	case errors.Is(err, runtime.ErrRequestReused):
 		return refusedConflict
 	case errors.Is(err, runtime.ErrWorkspaceBusy):
@@ -173,7 +175,8 @@ func (h *Host) execute(ctx context.Context, r *run, start wire.StartRequest) {
 // progress is forwarded; the accepted turn supplies its conversation.
 func (h *Host) durable(r *run, start wire.StartRequest) RunFunc {
 	rt := h.opts.Runtime
-	req := runtime.Request{RequestID: start.RequestID, Conversation: start.ConversationID, NextTurn: start.ConversationID != ""}
+	req := runtime.Request{RequestID: start.RequestID, Conversation: start.ConversationID,
+		NextTurn: start.ConversationID != "", ExpectedRunID: start.ExpectedRunID}
 	return func(ctx context.Context, prompt string, obs inference.Observer) (inference.Result, error) {
 		req.Prompt = prompt
 		return rt.Run(ctx, req, func(ev runtime.Event) {

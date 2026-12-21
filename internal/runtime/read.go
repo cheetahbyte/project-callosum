@@ -96,6 +96,23 @@ func (rt *Runtime) Recover(ctx context.Context, observe func(Event)) error {
 	return recoverRuns(ctx, store, serialized(observe))
 }
 
+// ErrStaleRevision refuses a pinned continuation: the latest run changed.
+var ErrStaleRevision = history.ErrStaleRevision
+
+// ConversationRevision returns the latest accepted run of an exact ID in
+// this runtime's workspace. It never contacts a model.
+func (rt *Runtime) ConversationRevision(ctx context.Context, id string) (string, error) {
+	store, workspace, err := rt.openHistory(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = store.Close() }()
+	return store.ConversationRevision(ctx, workspace, id)
+}
+
+// ErrConversationNotFound identifies an unknown exact workspace conversation.
+var ErrConversationNotFound = history.ErrNotFound
+
 // Conversations lists the saved conversations of the workspace.
 func (rt *Runtime) Conversations(ctx context.Context) ([]Conversation, error) {
 	store, workspace, err := rt.openHistory(ctx)

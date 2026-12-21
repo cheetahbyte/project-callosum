@@ -36,6 +36,7 @@ func (h *Host) mux() *http.ServeMux {
 	mux.HandleFunc("GET /v1/runs", func(w http.ResponseWriter, _ *http.Request) {
 		h.writeJSON(w, http.StatusOK, wire.RunsResponse{Runs: h.activeRuns()})
 	})
+	mux.HandleFunc("GET /v1/conversations/{id}", h.handleConversation)
 	mux.HandleFunc("POST /v1/runs", h.handleStart)
 	mux.HandleFunc("POST /v1/runs/{id}/steer", h.handleSteer)
 	mux.HandleFunc("GET /v1/runs/{id}", h.handleSnapshot)
@@ -65,7 +66,7 @@ func (h *Host) handleStart(w http.ResponseWriter, req *http.Request) {
 	if start.TimeoutMS > 0 {
 		timeout = time.Duration(start.TimeoutMS) * time.Millisecond
 	}
-	sum := requestSum(start.ConversationID, start.Prompt)
+	sum := requestSum(start.ConversationID, start.ExpectedRunID, start.Prompt)
 
 	var (
 		r        *run
@@ -118,10 +119,12 @@ func (h *Host) handleStart(w http.ResponseWriter, req *http.Request) {
 }
 
 // requestSum identifies what a start's request ID names: the conversation
-// it continues and its prompt.
-func requestSum(conversation, prompt string) [sha256.Size]byte {
+// it continues, its pin and its prompt.
+func requestSum(conversation, expected, prompt string) [sha256.Size]byte {
 	h := sha256.New()
 	_, _ = io.WriteString(h, conversation) // a hash never fails
+	_, _ = h.Write([]byte{0})
+	_, _ = io.WriteString(h, expected)
 	_, _ = h.Write([]byte{0})
 	_, _ = io.WriteString(h, prompt)
 	return [sha256.Size]byte(h.Sum(nil))
@@ -160,6 +163,8 @@ func (h *Host) decodeStart(w http.ResponseWriter, req *http.Request) (start wire
 		return start, "request_id is required: at most 128 bytes of printable ASCII without spaces"
 	case strings.TrimSpace(start.Prompt) == "":
 		return start, "prompt is required"
+	case start.ExpectedRunID != "" && (start.ConversationID == "" || !validRequestID(start.ExpectedRunID)):
+		return start, "expected_run_id requires an exact conversation_id and a run ID"
 	case start.TimeoutMS < 0:
 		return start, "timeout_ms must not be negative"
 	case start.TimeoutMS > h.opts.MaxTimeout.Milliseconds():

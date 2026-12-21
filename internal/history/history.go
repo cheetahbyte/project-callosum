@@ -141,6 +141,9 @@ type Options struct {
 	// ClientRequest is the dedupe key of the request, unique per store.
 	// Callers pass a fresh random value by default.
 	ClientRequest string
+	// ExpectedRunID, when set, requires an exact conversation ID and the
+	// latest accepted turn to match this run ID, under the turn lock.
+	ExpectedRunID string
 	// AssistantTriggerID authorizes admission for this recorded trigger.
 	AssistantTriggerID string
 	// Check is called inside acceptance with the reconstructed earlier
@@ -638,6 +641,9 @@ func (s *Store) targets(ctx context.Context, workspace, id string, o *Options) (
 		return "", fmt.Errorf("history: a handoff is not a side run: %w", ErrInvalid)
 	}
 	var err error
+	if o.ExpectedRunID != "" && len(id) != idLen {
+		return "", fmt.Errorf("history: a pinned turn needs an exact conversation ID: %w", ErrInvalid)
+	}
 	if id != "" {
 		if id, err = s.resolve(ctx, workspace, id); err != nil {
 			return "", err
@@ -743,7 +749,8 @@ func duplicate(ctx context.Context, q *sqldb.Queries, b Binding, id, prompt stri
 	r := rows[0]
 	kind, ref := requestTarget(id, o, sideConv)
 	storedKind, storedRef := storedTarget(r)
-	if r.Workspace != b.Workspace || kind != storedKind || ref != storedRef || r.Prompt != prompt {
+	if r.Workspace != b.Workspace || kind != storedKind || ref != storedRef || r.Prompt != prompt ||
+		(o.ExpectedRunID != "" && r.FollowsRunID.String != o.ExpectedRunID) {
 		return fmt.Errorf("history: %w: %w", ErrRequestReused, ErrInvalid), nil
 	}
 	return &DuplicateError{RunID: r.ID, ConversationID: r.ConversationID, Outcome: turnOutcome(r.Outcome, r.Disposition)}, nil
@@ -813,7 +820,7 @@ func (s *Store) accept(ctx context.Context, p *Pending, b Binding, isNew bool, p
 				CreatedAt: now, UpdatedAt: now, Activity: activity, HandoffOf: nullString(p.HandoffOf),
 			})
 		} else {
-			err = s.prepareContinuation(ctx, q, p, b, now, activity)
+			err = s.prepareContinuation(ctx, q, p, b, now, activity, o.ExpectedRunID)
 		}
 		if err == nil && p.HandoffOf != "" {
 			err = s.prepareHandoff(ctx, q, p, b, o.HandoffModel, now)
@@ -880,13 +887,23 @@ func (s *Store) insertRun(ctx context.Context, q *sqldb.Queries, p *Pending, wor
 
 // prepareContinuation checks the binding, recovers the conversation's dead
 // runs (its lock is held, so none of them lives) and reconstructs Prior.
-func (s *Store) prepareContinuation(ctx context.Context, q *sqldb.Queries, p *Pending, b Binding, now, activity int64) error {
+func (s *Store) prepareContinuation(ctx context.Context, q *sqldb.Queries, p *Pending, b Binding, now, activity int64, expectedRunID string) error {
 	c, err := q.GetConversation(ctx, p.ID)
 	if err != nil {
 		return err
 	}
 	if c.Workspace != b.Workspace || c.Endpoint != b.Endpoint || c.Upstream != b.Upstream || c.Model != b.Model {
 		return refuse(fmt.Errorf("history: %w", ErrMismatch))
+	}
+	latest, err := q.LatestRun(ctx, p.ID)
+	if err != nil {
+		return err
+	}
+	if len(latest) == 1 {
+		p.FollowsRunID = latest[0]
+	}
+	if expectedRunID != "" && p.FollowsRunID != expectedRunID {
+		return refuse(ErrStaleRevision)
 	}
 	if p.Recovered, err = s.recoverDead(ctx, q, p.ID, now); err != nil {
 		return err
@@ -896,13 +913,6 @@ func (s *Store) prepareContinuation(ctx context.Context, q *sqldb.Queries, p *Pe
 	}
 	if p.Unknown, err = unknownOperations(ctx, q, p.ID); err != nil {
 		return err
-	}
-	latest, err := q.LatestRun(ctx, p.ID)
-	if err != nil {
-		return err
-	}
-	if len(latest) == 1 {
-		p.FollowsRunID = latest[0]
 	}
 	return q.TouchConversation(ctx, sqldb.TouchConversationParams{UpdatedAt: now, Activity: activity, ID: p.ID})
 }
