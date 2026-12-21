@@ -55,6 +55,7 @@ type node struct {
 	depth   int
 	parent  *node // nil for the root
 	pending *history.Pending
+	cfg     inference.Config // fixed model target for this run, with the tree's connection and child budget
 	ctx     context.Context
 	cancel  context.CancelFunc
 	// wake holds at most one token: a child of this run settled, steering
@@ -78,7 +79,7 @@ func (rt *Runtime) newTree(store *history.Store, cfg inference.Config, emit func
 
 // root registers the root run, which runs under ctx until cancel.
 func (t *tree) root(p *history.Pending, ctx context.Context, cancel context.CancelFunc) *node { //nolint:revive // ctx follows the pending turn it belongs to.
-	n := &node{runID: p.RunID, pending: p, ctx: ctx, cancel: cancel, wake: make(chan struct{}, 1)}
+	n := &node{runID: p.RunID, pending: p, cfg: t.cfg, ctx: ctx, cancel: cancel, wake: make(chan struct{}, 1)}
 	t.top = n
 	t.mu.Lock()
 	t.nodes = append(t.nodes, n)
@@ -100,11 +101,32 @@ func (t *tree) delegation(n *node) *inference.Delegation {
 // delegate admits a child of n and starts it once the admission committed.
 // A replayed admission returns the original child and starts nothing.
 func (t *tree) delegate(ctx context.Context, n *node, c inference.DelegateCall) (string, error) {
+	cfg := n.cfg
+	if c.Upstream != "" {
+		cfg.Upstream = c.Upstream
+	}
+	if c.Model != "" {
+		cfg.Model = c.Model
+	}
+	switch c.Effort {
+	case "":
+		// Omission inherits; "default" explicitly clears a selected effort.
+	case EffortDefault:
+		cfg.Effort = ""
+	default:
+		cfg.Effort = c.Effort
+	}
+	if cfg != n.cfg {
+		if err := inference.CheckEffort(ctx, cfg); err != nil {
+			return "", errors.New("delegation refused: " + err.Error()) // CheckEffort returns safe input errors
+		}
+	}
 	t.rt.hit("before-admission-commit")
 	wctx, cancel := t.rt.bounded(ctx)
 	child, err := n.pending.Delegate(wctx, history.ChildRequest{
 		RequestID: c.RequestID, CallID: c.CallID, OperationID: c.OperationID,
 		Brief: c.Brief, AllowDelegation: c.AllowDelegation,
+		Target: &history.ModelTarget{Upstream: cfg.Upstream, Model: cfg.Model, Effort: cfg.Effort},
 	})
 	cancel()
 	switch {
@@ -119,16 +141,16 @@ func (t *tree) delegate(ctx context.Context, n *node, c inference.DelegateCall) 
 		return child.RunID, nil
 	}
 	t.rt.hit("after-admission")
-	t.launch(n, child, c.Brief)
+	t.launch(n, child, c.Brief, cfg)
 	return child.RunID, nil
 }
 
 // launch registers an admitted child and starts its run. A child admitted
 // just before its ancestor's stop was recorded is cancelled here.
-func (t *tree) launch(parent *node, c history.Child, brief string) {
+func (t *tree) launch(parent *node, c history.Child, brief string, cfg inference.Config) {
 	ctx, cancel := context.WithDeadline(context.WithoutCancel(parent.ctx), t.deadline)
 	n := &node{
-		runID: c.RunID, depth: c.Depth, parent: parent, pending: c.Pending,
+		runID: c.RunID, depth: c.Depth, parent: parent, pending: c.Pending, cfg: cfg,
 		ctx: ctx, cancel: cancel, wake: make(chan struct{}, 1),
 	}
 	t.rt.running.Store(n.runID, n)
@@ -171,7 +193,7 @@ func (t *tree) run(n *node, brief string, swept bool) {
 	}
 	rec := t.rt.newRecorder(t.store, n.pending, t.ws)
 	rec.tree, rec.node = t, n
-	res, err := inference.RunDurable(n.ctx, t.cfg, brief, rec.observe(t.observer(n)), inference.Durable{
+	res, err := inference.RunDurable(n.ctx, n.cfg, brief, rec.observe(t.observer(n)), inference.Durable{
 		RunID: n.runID, MaxContextBytes: t.maxContext, Call: t.call,
 		Recorder: rec, Inbox: rec, Delegation: t.delegation(n),
 	})
