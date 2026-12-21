@@ -3049,6 +3049,33 @@ func (q *Queries) ListContextResults(ctx context.Context, runID string) ([]Conte
 	return items, nil
 }
 
+const listConversationWorkspaces = `-- name: ListConversationWorkspaces :many
+SELECT DISTINCT workspace FROM conversations
+`
+
+func (q *Queries) ListConversationWorkspaces(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listConversationWorkspaces)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var workspace string
+		if err := rows.Scan(&workspace); err != nil {
+			return nil, err
+		}
+		items = append(items, workspace)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listConversations = `-- name: ListConversations :many
 SELECT c.id, c.updated_at,
        (SELECT r.outcome FROM runs r WHERE r.conversation_id = c.id ORDER BY r.seq DESC LIMIT 1) AS outcome,

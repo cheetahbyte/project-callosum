@@ -33,11 +33,24 @@ func (rt *Runtime) ReadThreads(ctx context.Context) (ThreadsView, error) {
 		return ThreadsView{}, err
 	}
 	defer func() { _ = store.Close() }()
-	roots, err := workspace.CheckoutFamily(ctx, dir)
+	view := ThreadsView{Version: ReadVersion, Threads: []ThreadItem{}}
+	workspaces, err := store.ListConversationWorkspaces(ctx)
 	if err != nil {
 		return ThreadsView{}, err
 	}
-	view := ThreadsView{Version: ReadVersion, Threads: []ThreadItem{}}
+	if len(workspaces) == 0 {
+		return view, nil
+	}
+	known := make(map[string]bool, len(workspaces))
+	for _, ws := range workspaces {
+		known[ws] = true
+	}
+	roots, err := workspace.CheckoutFamilyMatching(ctx, dir, func(root string) bool {
+		return known[root]
+	})
+	if err != nil {
+		return ThreadsView{}, err
+	}
 	for _, root := range roots {
 		rows, err := store.ListThreadPrompts(ctx, root)
 		if err != nil {

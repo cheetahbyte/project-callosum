@@ -26,7 +26,7 @@ const (
 // 0014_recurring_responsibilities.sql (spec 0038), 0015_markdown_memory.sql (spec 0042)
 // 0016_run_model_targets.sql and 0017_run_model_choices.sql (spec 0044).
 // Version 18 adds message commentary offsets.
-const latestVersion = 18
+const latestVersion = 19
 
 // savedHistory is a version 7 store's agent run: one request and two
 // settled operations, the rows that branch schemas refer to.
