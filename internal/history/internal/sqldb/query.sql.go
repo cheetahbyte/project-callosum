@@ -162,6 +162,50 @@ func (q *Queries) AssistantByName(ctx context.Context, name string) ([]Assistant
 	return items, nil
 }
 
+const assistantConversationCandidates = `-- name: AssistantConversationCandidates :many
+SELECT c.id AS conversation_id, r.id AS first_run_id, r.started_at
+FROM assistant_work w
+JOIN runs r ON r.id = w.run_id AND r.seq = 1
+JOIN conversations c ON c.id = r.conversation_id AND c.id = w.conversation_id
+WHERE w.responsibility_id = ? AND w.assistant_id = ? AND c.workspace = ?
+ORDER BY r.started_at DESC LIMIT 2
+`
+
+type AssistantConversationCandidatesParams struct {
+	ResponsibilityID string
+	AssistantID      string
+	Workspace        string
+}
+
+type AssistantConversationCandidatesRow struct {
+	ConversationID string
+	FirstRunID     string
+	StartedAt      int64
+}
+
+func (q *Queries) AssistantConversationCandidates(ctx context.Context, arg AssistantConversationCandidatesParams) ([]AssistantConversationCandidatesRow, error) {
+	rows, err := q.db.QueryContext(ctx, assistantConversationCandidates, arg.ResponsibilityID, arg.AssistantID, arg.Workspace)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AssistantConversationCandidatesRow
+	for rows.Next() {
+		var i AssistantConversationCandidatesRow
+		if err := rows.Scan(&i.ConversationID, &i.FirstRunID, &i.StartedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const assistantMemory = `-- name: AssistantMemory :many
 SELECT id, assistant_id, responsibility_id, text, created_at, forgotten_at FROM assistant_memory WHERE assistant_id = ? ORDER BY created_at, id
 `
@@ -216,6 +260,42 @@ func (q *Queries) AssistantResponsibilities(ctx context.Context, assistantID str
 			&i.Objective,
 			&i.CreatedAt,
 			&i.EndedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const assistantWorkByRequest = `-- name: AssistantWorkByRequest :many
+SELECT id, assistant_id, responsibility_id, request_id, triggered_at, run_id, conversation_id, recurring FROM assistant_work WHERE request_id = ?
+`
+
+func (q *Queries) AssistantWorkByRequest(ctx context.Context, requestID string) ([]AssistantWork, error) {
+	rows, err := q.db.QueryContext(ctx, assistantWorkByRequest, requestID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AssistantWork
+	for rows.Next() {
+		var i AssistantWork
+		if err := rows.Scan(
+			&i.ID,
+			&i.AssistantID,
+			&i.ResponsibilityID,
+			&i.RequestID,
+			&i.TriggeredAt,
+			&i.RunID,
+			&i.ConversationID,
+			&i.Recurring,
 		); err != nil {
 			return nil, err
 		}
