@@ -1,0 +1,97 @@
+@testable import CallosumDesktopUI
+import Foundation
+import Testing
+
+@Suite struct AssistantMarkdownTests {
+    @Test func onlyWebLinksAreInteractiveAndImagesBecomeText() throws {
+        let source = "[web](https://example.com) [file](file:///tmp/x) [app](callosum:open) "
+            + "[relative](./note) [nohost](https:note) ![alt](https://example.com/remote.png)"
+        guard case let .prose(text) = try #require(AssistantMarkdownDocument(source).blocks.first) else {
+            Issue.record("Expected prose with link labels")
+            return
+        }
+        #expect(String(text.characters) == "web file app relative nohost alt")
+        #expect(text.runs.compactMap(\.link) == [URL(string: "https://example.com")!])
+        #expect(text.runs.allSatisfy { $0.imageURL == nil })
+    }
+
+    @Test(arguments: [true, false])
+    func oversizedAnswersStaySelectableAsUnmodifiedLiteralText(byteLimitExceeded: Bool) {
+        let source = byteLimitExceeded
+            ? "# Title\n" + String(repeating: "字", count: 25_000)
+            : String(repeating: "- item\n", count: 600)
+        let blocks = AssistantMarkdownDocument(source).blocks
+        guard case let .literal(text) = blocks.first else {
+            Issue.record("Expected the literal fallback, not partial Markdown")
+            return
+        }
+        #expect(blocks.count == 1)
+        #expect(text == source)
+    }
+
+    @Test func pipeTablesKeepColumnAlignmentCellContentAndFollowingProse() {
+        let source = "| Key | Count | Status |\n| :--- | ---: | :---: |\n| a\\|b | 2 | **OK** |\nAfter."
+        let blocks = AssistantMarkdownDocument(source).blocks
+        guard case let .table(columns, header, rows) = blocks.first else {
+            Issue.record("Expected a pipe table")
+            return
+        }
+        #expect(columns == [.leading, .trailing, .center])
+        #expect(header == ["Key", "Count", "Status"])
+        #expect(rows.map { $0.map { String($0.characters) } } == [["a|b", "2", "OK"]])
+        #expect(rows.first?.last?.runs.first?.inlinePresentationIntent == .stronglyEmphasized)
+        #expect(blocks.dropFirst() == [.prose("After.")])
+    }
+
+    @Test func pipeTextWithoutAValidSeparatorRemainsProse() {
+        let source = "A | B\n:-- | not a divider\nLeft | Right"
+        #expect(AssistantMarkdownDocument(source).blocks == [.prose(AttributedString(source))])
+    }
+
+    @Test func fencedCodeKeepsIndentationBlankLinesAndOriginalLineEndings() {
+        let source = "````swift\r\n\tlet x = 1  \r\n\r\n```\r\n`````\r\nAfter."
+        #expect(AssistantMarkdownDocument(source).blocks == [
+            .code(language: "swift", contents: "\tlet x = 1  \r\n\r\n```\r\n"), .prose("After.")
+        ])
+    }
+
+    @Test func unfinishedFenceCanDisplayStreamingCodeWithoutDroppingText() {
+        let source = "~~~sh\n  printf x\n\n"
+        #expect(AssistantMarkdownDocument(source).blocks == [.code(language: "sh", contents: "  printf x\n\n")])
+        #expect(AssistantMarkdownDocument("```sw").blocks == [.prose("```sw")])
+    }
+
+    @Test func indentedListContinuationStaysInItsItem() {
+        let source = "1. First line\n   continuation  \n   - Child\n2. Next item"
+        #expect(AssistantMarkdownDocument(source).blocks == [
+            .listItem(indent: 0, marker: "1.", text: "First line\ncontinuation  "),
+            .listItem(indent: 3, marker: "•", text: "Child"),
+            .listItem(indent: 0, marker: "2.", text: "Next item")
+        ])
+    }
+
+    @Test func headingsAndListItemsKeepOrderAndNesting() {
+        let source = "## Summary\n\n3. First\n   - Nested\n4. Second\n\nThen prose."
+        #expect(AssistantMarkdownDocument(source).blocks == [
+            .heading(level: 2, text: "Summary"), .gap(1),
+            .listItem(indent: 0, marker: "3.", text: "First"),
+            .listItem(indent: 3, marker: "•", text: "Nested"),
+            .listItem(indent: 0, marker: "4.", text: "Second"), .gap(1),
+            .prose("Then prose.")
+        ])
+    }
+
+    @Test func proseKeepsWhitespaceAndRendersInlineStyles() throws {
+        let document = AssistantMarkdownDocument("  Hello **world** and *friends*.\nUse `x  +  y`.  ")
+        let block = try #require(document.blocks.first)
+        guard case let .prose(text) = block else {
+            Issue.record("Expected one prose block")
+            return
+        }
+        #expect(document.blocks.count == 1)
+        #expect(String(text.characters) == "  Hello world and friends.\nUse x  +  y.  ")
+        #expect(text.runs.contains { $0.inlinePresentationIntent == .stronglyEmphasized })
+        #expect(text.runs.contains { $0.inlinePresentationIntent == .emphasized })
+        #expect(text.runs.contains { $0.inlinePresentationIntent == .code })
+    }
+}
