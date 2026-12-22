@@ -243,6 +243,14 @@ func isDelegation(name string) bool { return name == "delegate" || name == "dele
 // toolHandler performs one validated tool call. See Tools.Call.
 type toolHandler = func(context.Context, string, json.RawMessage) (string, error)
 
+// Conversation-holding upstreams share one session across all tool requests.
+// A run stopped before its first request has no session to release.
+func (r *run) endToolSession(p soma.Provider) {
+	if ender, ok := p.(soma.RunEnder); ok && r.res.Requests > 0 {
+		ender.EndRun(r.res.RunID)
+	}
+}
+
 // runTools runs a validated agent run, looping until a reply asks for no
 // tools.
 func runTools(ctx context.Context, cfg Config, s runInput, obs Observer, call toolHandler, tools toolset) (Result, error) {
@@ -262,6 +270,7 @@ func runTools(ctx context.Context, cfg Config, s runInput, obs Observer, call to
 	r.mu.Unlock()
 	stopWatch := context.AfterFunc(ctx, func() { r.setState(StateStopping) })
 	defer stopWatch()
+	defer r.endToolSession(p)
 
 	messages := s.msgs
 	for {
@@ -280,7 +289,10 @@ func runTools(ctx context.Context, cfg Config, s runInput, obs Observer, call to
 		if !r.beginRequest(ctx, s, reqID, d) {
 			return r.stopped(ctx), nil
 		}
-		msg, err := r.stream(ctx, p, soma.Request{Model: cfg.Model, System: s.system, Messages: messages, Tools: tools.specs, Thinking: cfg.Effort, LoadBlob: loadBlob})
+		msg, err := r.stream(ctx, p, soma.Request{
+			SessionID: s.runID, Model: cfg.Model, System: s.system, Messages: messages,
+			Tools: tools.specs, Thinking: cfg.Effort, LoadBlob: loadBlob,
+		})
 		stored := r.closeRequest(ctx, s.rec, settledRequest(ctx, reqID, msg, err, tools))
 		if stored && completing(ctx, msg, err) {
 			switch r.finalReply(ctx, s, msg, r.res.Requests) {
