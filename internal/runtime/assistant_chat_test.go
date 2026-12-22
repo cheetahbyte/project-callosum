@@ -320,6 +320,36 @@ func TestAssistantChatPreflightsCustomAvatarBeforeProposing(t *testing.T) {
 	}
 }
 
+func TestAssistantChatPreflightsUnmodifiedV2Bear(t *testing.T) {
+	rt, _, _ := host(t, runtime.Seams{})
+	a := createAssistant(t, rt, "ada")
+	bear, err := os.ReadFile("../../testdata/avatar/bear.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	args, err := json.Marshal(map[string]string{"definition": string(bear)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gateway := newScripted(t, func(n int, req wire.Request) string {
+		if n == 0 {
+			return calls(callBlock("bear", "validate_avatar", string(args)))
+		}
+		if !strings.Contains(allText(req), "Avatar preflight passed") {
+			t.Error("the unchanged v2 bear did not pass validate_avatar")
+		}
+		return answer("```avatar\n" + string(bear) + "```")
+	})
+	result, err := rt.AssistantChat(deadline(t), a.ID, "Check this bear unchanged", runtime.AgentRunOptions{Model: gateway.model()})
+	if err != nil || len(gateway.requests()) != 2 || !strings.Contains(result.FinalReply, string(bear)) {
+		t.Fatalf("bear proposal: %v", err)
+	}
+	view, err := rt.ReadAssistant(t.Context(), "ada")
+	if err != nil || view.Assistant.Avatar.Chosen {
+		t.Fatalf("preflight must not apply the avatar: %v", err)
+	}
+}
+
 func TestAvatarToolsStayOutOfOrdinaryCodingTurns(t *testing.T) {
 	rt, _, _ := host(t, runtime.Seams{})
 	gateway := newScripted(t, func(_ int, req wire.Request) string {

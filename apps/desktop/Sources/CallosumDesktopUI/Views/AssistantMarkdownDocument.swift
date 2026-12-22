@@ -20,7 +20,8 @@ struct AssistantMarkdownDocument {
 
     private static func avatar(_ source: String) -> AssistantAvatar? {
         guard let look = AssistantAvatar.proposal(source) else { return nil }
-        if look.shape == "custom", !BotAvatar.isValidDefinition(look.mascotShape) { return nil }
+        // The native check knows only version 1. A v2 preview reports what the renderer refuses.
+        if look.shape == "custom", look.version == nil, !BotAvatar.isValidDefinition(look.mascotShape) { return nil }
         return look
     }
 

@@ -14,14 +14,39 @@ type AssistantAvatar struct {
 	Custom                 *CustomAvatar
 }
 
-// CustomAvatar holds original geometry; Name is descriptive, not an identity.
+// CustomAvatar holds original geometry. ID and Name describe the art, never the assistant.
 type CustomAvatar struct {
-	Name string     `json:"name"`
-	Body AvatarBody `json:"body"`
-	Eyes AvatarEyes `json:"eyes"`
+	Version        int        `json:"version,omitzero"` // 2 for Bot Mascot v2, absent for the original form
+	ID             string     `json:"id,omitzero"`      // version 2 only
+	Name           string     `json:"name"`
+	Body           AvatarBody `json:"body"`
+	Eyes           AvatarEyes `json:"eyes"`
+	*AvatarDetails            // version 2 only; nil without any of its fields
 }
 
-// AvatarBody is a closed path on a 100-square canvas.
+// AvatarDetails are the optional colors and markings of a version 2 avatar.
+type AvatarDetails struct {
+	Palette  map[string]string `json:"palette,omitzero"`
+	Features []AvatarFeature   `json:"features,omitzero"`
+	Mouth    *AvatarMouth      `json:"mouth,omitzero"`
+}
+
+// AvatarFeature is a shape painted on the body in a palette color, or "body".
+type AvatarFeature struct {
+	ID    string   `json:"id"`
+	Path  string   `json:"path"`
+	Fill  string   `json:"fill"`
+	Raise *float64 `json:"raise,omitzero"`
+}
+
+// AvatarMouth is placed by the midpoint between its corners.
+type AvatarMouth struct {
+	X     float64 `json:"x"`
+	Y     float64 `json:"y"`
+	Width float64 `json:"width"`
+}
+
+// AvatarBody is a silhouette on a 100-square canvas.
 type AvatarBody struct {
 	Path string `json:"path"`
 }

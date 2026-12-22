@@ -50,8 +50,9 @@ A responsibility is assigned, triggered and ended only from the directory
 it was assigned in. End admits no new work; earlier work stays. Remove archives the assistant without deleting notes or
 history; first end its responsibilities, detach it from projects, and let
 its active work finish. An archived name remains reserved. avatar saves the
-look clients show for assistant ID: a preset shape or a JSON proposal,
-with a bot-mascot material and #rrggbb color. Until then clients show a
+look clients show for assistant ID: a preset shape or a JSON proposal.
+Bot Mascot v2 JSON can include a palette, features and mouth; the art's id
+never selects the assistant. Until a look is chosen, clients show a
 default derived from the ID. Instructions and memory are SOUL.md and
 MEMORY.md in the assistant's directory; edit them with any editor. remember
 appends to MEMORY.md and memory-path prints its path. migrate-files moves

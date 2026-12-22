@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -76,6 +77,35 @@ func (m *managed) refused(ctx context.Context, req wire.ManageRequest, code wire
 	_, err := m.mac.ManageAssistants(ctx, req)
 	wantCode(m.t, string(req.Action), err, code)
 	return err.Error()
+}
+
+func TestManageAvatarV2PreservesArtNotIdentity(t *testing.T) {
+	ctx := testCtx(t)
+	m := newManaged(ctx, t)
+	target := m.create(ctx, "ada")
+	other := m.create(ctx, "bear")
+	art, err := os.ReadFile("../../testdata/avatar/bear.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.do(ctx, wire.ManageRequest{Action: wire.ManageAvatar, ID: target, Avatar: art})
+	if m.detail(ctx, other).Assistant.Avatar.Chosen {
+		t.Fatal("art ID selected an unrelated assistant")
+	}
+	look := m.detail(ctx, target).Assistant.Avatar
+	if !look.Chosen || look.Shape != "custom" || look.Material != "soft" || look.Color != "#a8693f" {
+		t.Fatalf("unexpected render settings: %+v", look)
+	}
+	var want, got map[string]any
+	if err := json.Unmarshal(art, &want); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(dump(look.CustomAvatar)), &got); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("paired Apply changed the design: %v", got)
+	}
 }
 
 func TestManageAssistantsWithoutStartingWork(t *testing.T) {

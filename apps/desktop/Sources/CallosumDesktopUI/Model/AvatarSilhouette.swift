@@ -8,6 +8,16 @@ struct AvatarSilhouette {
     let eyes: [CGRect]
 
     init(_ avatar: AssistantAvatar?) {
+        if let avatar, avatar.version != nil, let body = avatar.body, let at = avatar.eyes,
+           let path = MascotPath.parse(body.path) {
+            // Merged, so that stroking draws no lines where parts of the body overlap.
+            outline = path.normalized(using: .winding)
+            let size = CGSize(width: 4 * at.scale, height: 11 * at.scale)
+            eyes = [-0.5, 0.5].map {
+                CGRect(origin: CGPoint(x: at.x + $0 * at.spacing - size.width / 2, y: at.y - size.height / 2), size: size)
+            }
+            return
+        }
         let selected = avatar.flatMap { try? BotSilhouette(shape: $0.mascotShape) }
         if let silhouette = selected ?? (try? BotSilhouette(shape: "chat")) {
             outline = silhouette.outline

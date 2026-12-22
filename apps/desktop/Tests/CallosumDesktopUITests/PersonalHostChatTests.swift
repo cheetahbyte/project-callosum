@@ -109,6 +109,22 @@ import Testing
         #expect(!h.exists("local"), "the assistant of this Mac with the same ID keeps its look")
     }
 
+    @Test func aPastedDefinitionIsAppliedToTheChatsAssistantAndReadBack() async throws {
+        let h = try Harness()
+        defer { h.fixture.remove() }
+        let bear = try bearDefinition()
+        let look = try #require(AssistantAvatar.proposal(bear))
+        // What the runtime lists after saving it.
+        let listed = bear.replacing(#""version": 2,"#, with: ##""version": 2, "shape": "custom", "chosen": true, "material": "soft", "color": "#a8693f","##)
+        try Data(listed.utf8).write(to: h.fixture.root.appendingPathComponent("listed"))
+        let chat = try await h.chat()
+        let target = AvatarChat(chat: chat, app: h.app)
+        #expect(await target.apply(look) == nil)
+        #expect(target.current == look)
+        #expect(h.app.personalHosts.hosts.first?.assistants.value?.first?.avatar == look)
+        #expect(!h.exists("local"))
+    }
+
     @Test func aChatOfARemovedHostSendsNothingMore() async throws {
         let h = try Harness()
         defer { h.fixture.remove() }
@@ -181,9 +197,11 @@ import Testing
                 'assistant list')
                     look=''
                     [ ! -f "$root/avatar" ] || look=',"avatar":{"shape":"mug","material":"matte","color":"#112233","chosen":true}'
+                    [ ! -f "$root/avatar" ] || [ ! -f "$root/listed" ] || look=",\"avatar\":$(/bin/cat "$root/listed")"
                     printf '{"version":1,"assistants":[{"id":"assistant-1","name":"Ada","created":"2026-12-20T10:00:00Z"%s}]}' "$look" ;;
                 'assistant manage')
-                    case "$input" in *'"mug"'*) : > "$root/avatar"; echo '{}' ;; *) exit 8 ;; esac ;;
+                    case "$input" in *'"id":"assistant-1"'*) ;; *) exit 8 ;; esac
+                    case "$input" in *'"mug"'*|*'"version":2'*) : > "$root/avatar"; echo '{}' ;; *) exit 8 ;; esac ;;
                 'assistant skills') echo '{"version":1,"skills":[{"name":"review","source":"user","description":"Review"}]}' ;;
                 'assistant chat-show')
                     printf '{"version":1,"id":"c","turns":['

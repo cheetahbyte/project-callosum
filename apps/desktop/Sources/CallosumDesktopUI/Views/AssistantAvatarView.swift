@@ -3,22 +3,35 @@ import CallosumKit
 import SwiftUI
 
 extension AssistantAvatar {
-    // Use fixed identity metadata. A proposal only controls the art, never the chat target.
+    // The art's ID is metadata for the renderer, never the chat target.
     private struct Definition: Encodable {
-        let version = 1
-        let id = "custom"
-        let name: String
+        let version: Int
+        let id, name: String?
         let body: Body
         let eyes: Eyes
+        var palette: [String: String]?
+        var features: [Feature]?
+        var mouth: Mouth?
+
+        /// Sorted, so the same look always is the same drawing request.
+        var json: String? {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = .sortedKeys
+            return (try? encoder.encode(self)).map { String(decoding: $0, as: UTF8.self) }
+        }
     }
 
+    /// A preset's ID, or unversioned geometry as the version 1 definition the renderer takes in its place.
     var mascotShape: String {
         guard shape == "custom", let body, let eyes else { return shape }
-        let value = Definition(name: name ?? "Custom", body: body, eyes: eyes)
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = .sortedKeys
-        guard let data = try? encoder.encode(value) else { return "chat" }
-        return String(decoding: data, as: UTF8.self)
+        return Definition(version: 1, id: "custom", name: name ?? "Custom", body: body, eyes: eyes).json ?? "chat"
+    }
+
+    /// The art of a Bot Mascot v2 look, without the material and color it is drawn in.
+    var mascotDefinition: String? {
+        guard let version, let body, let eyes else { return nil }
+        return Definition(version: version, id: id, name: name, body: body, eyes: eyes,
+                          palette: palette, features: features, mouth: mouth).json
     }
 }
 
@@ -32,8 +45,16 @@ struct AssistantAvatarView: View {
 
     var body: some View {
         let look = avatar ?? AssistantAvatar(shape: "chat", material: "soft", color: "#8e8e93", chosen: false)
-        BotAvatar(shape: look.mascotShape, material: BotMaterial(rawValue: look.material) ?? .soft,
-                  color: look.color, state: state, mood: mood, onError: onError)
-            .accessibilityHidden(true)
+        let material = BotMaterial(rawValue: look.material) ?? .soft
+        Group {
+            if let definition = look.mascotDefinition {
+                BotAvatar(definition: definition, material: material, color: look.color,
+                          state: state, mood: mood, onError: onError)
+            } else {
+                BotAvatar(shape: look.mascotShape, material: material, color: look.color,
+                          state: state, mood: mood, onError: onError)
+            }
+        }
+        .accessibilityHidden(true)
     }
 }

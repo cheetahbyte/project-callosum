@@ -82,7 +82,7 @@ func TestAssistantAvatarCustomLookPersistsAndGuidesRevisions(t *testing.T) {
 		t.Fatalf("reopened avatar: %+v", look)
 	}
 	gateway := newScripted(t, func(_ int, req wire.Request) string {
-		for _, part := range []string{saved, "```avatar", "watering-can", "validate_avatar", "string argument `definition`"} {
+		for _, part := range []string{saved, "```avatar", "watering-can", "validate_avatar", "string argument `definition`", "Bot Mascot v2", "palette", "features", "mouth"} {
 			if !strings.Contains(req.System, part) {
 				t.Errorf("missing revision guidance %q", part)
 			}
