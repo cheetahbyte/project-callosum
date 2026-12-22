@@ -2,6 +2,7 @@
 
 ## Everyday use
 
+- [Menu bar assistant](0068-menu-bar-assistant.md): message an assistant and read its reply without the main window.
 - [Desktop Subagents](0067-desktop-subagents.md): see the displayed conversation’s changes, context usage and delegations in a persistent card.
 
 - [Provider usage in the desktop sidebar](0065-provider-usage.md) (accepted): pinned rows for fresh subscription windows, without inference.

@@ -1,0 +1,35 @@
+@testable import CallosumDesktopUI
+import CallosumKit
+import CoreGraphics
+import Testing
+
+@Test func menuBarSilhouetteFollowsACustomAvatar() throws {
+    let avatar = try #require(AssistantAvatar.proposal(#"""
+    {"body":{"path":"M20 30 L80 30 80 70 Q50 90 20 70 Z"},"eyes":{"x":50,"y":50,"spacing":30,"scale":1},"material":"soft","color":"#ff0000"}
+    """#))
+    let silhouette = AvatarSilhouette(avatar)
+    #expect(silhouette.outline.boundingBoxOfPath == CGRect(x: 20, y: 30, width: 60, height: 50))
+    #expect(silhouette.eyes.map(\.midX) == [35, 65])
+    #expect(silhouette.eyes.allSatisfy { silhouette.outline.contains(CGPoint(x: $0.midX, y: $0.midY)) })
+}
+
+@Test func menuBarSilhouetteHasADefault() {
+    let silhouette = AvatarSilhouette(nil)
+    #expect(silhouette.outline.boundingBoxOfPath.width == 80)
+    #expect(silhouette.eyes.count == 2)
+}
+
+@Test(arguments: ["", "L10 10Z", "M10 10 A4 4 0 0 1 16 45Z", "M10 10 C20 20 30 30Z", "M10Z"])
+func menuBarSilhouetteRejectsPathsItCannotDraw(source: String) {
+    #expect(AvatarSilhouette.path(source) == nil)
+}
+
+@Test func menuBarSilhouetteReadsExponents() throws {
+    let path = try #require(AvatarSilhouette.path("M1e1 10L2.5e+1,10L25 -.5Z"))
+    #expect(path.boundingBoxOfPath == CGRect(x: 10, y: -0.5, width: 15, height: 10.5))
+}
+
+@Test(arguments: [([1.0, 1, 1], true), ([0, 0, 0], false), ([0.96, 0.45, 0.71], true), ([0.1, 0.2, 0.6], false)])
+func menuBarBubbleTextContrastsWithTheAvatarColor(rgb: [Double], dark: Bool) {
+    #expect(BubbleTint.prefersDarkText(rgb) == dark)
+}

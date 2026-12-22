@@ -46,6 +46,7 @@ struct StandaloneAssistantChatView: View {
             }
         }
         .safeAreaBar(edge: .bottom) { composer }
+        .modifier(MarksRepliesRead(chat: chat, viewer: .window))
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 AssistantAvatarView(avatar: avatar, state: chat.toolbarMascotState)

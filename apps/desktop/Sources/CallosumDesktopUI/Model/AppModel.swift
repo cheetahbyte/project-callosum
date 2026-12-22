@@ -109,7 +109,7 @@ public final class AppModel {
     }()
 
     private(set) var standaloneChat: StandaloneAssistantChat?
-    @ObservationIgnored private var standaloneChats: [String: StandaloneAssistantChat] = [:]
+    private var standaloneChats: [String: StandaloneAssistantChat] = [:]
     @ObservationIgnored private var standaloneExecutable: URL?
 
     var showingAssistantChat: Bool { standaloneChat != nil || agentChats.selected != nil }
@@ -131,10 +131,14 @@ public final class AppModel {
         }
     }
 
-    @discardableResult
-    func openStandaloneChat(_ id: String) -> Task<Void, Never> {
+    /// Reopens the main window from outside SwiftUI's scenes. Set by that window.
+    @ObservationIgnored var openMainWindow: (() -> Void)?
+
+    /// The one chat of an active assistant, shared by the main window and the
+    /// menu bar. Getting it does not show it.
+    func standaloneChat(for id: String) -> StandaloneAssistantChat? {
         guard let executable = callosum, executable == standaloneExecutable,
-              let assistant = assistants.assistants.value?.first(where: { $0.id == id }) else { return Task {} }
+              let assistant = assistants.assistants.value?.first(where: { $0.id == id }) else { return nil }
         let tool = Callosum(executable: executable, checkout: FileManager.default.homeDirectoryForCurrentUser)
         let chat = standaloneChats[id] ?? StandaloneAssistantChat(assistant: assistant, tool: tool) { [weak self] in
             guard let self, self.callosum == executable else { return nil }
@@ -142,8 +146,23 @@ public final class AppModel {
         } defaultModel: { [weak self] in
             self?.assistantModelChoice(id) ?? .init()
         }
-        standaloneChats[id] = chat
+        if standaloneChats[id] == nil { standaloneChats[id] = chat }
         chat.update(assistant)
+        return chat
+    }
+
+    /// Replies of an assistant not seen yet, if its chat was used since launch.
+    func unreadReplies(for id: String) -> Int { standaloneChats[id]?.unread ?? 0 }
+
+    /// The assistant the menu bar item stands for: the chosen one, or the first.
+    func menuBarAssistant(_ chosen: String) -> Assistant? {
+        let active = assistants.assistants.value ?? []
+        return active.first { $0.id == chosen } ?? active.first
+    }
+
+    @discardableResult
+    func openStandaloneChat(_ id: String) -> Task<Void, Never> {
+        guard let chat = standaloneChat(for: id) else { return Task {} }
         settingsPage = nil
         cancelResultOpen()
         agentChats.close()
@@ -164,6 +183,17 @@ public final class AppModel {
 
     func stopStandaloneChats() {
         for chat in standaloneChats.values { chat.stopAll() }
+    }
+
+    /// Lets commands record cancellation instead of orphaning them. Only local
+    /// runs, children of this app, are stopped: hosted runs belong to their host
+    /// and continue; only following them ends.
+    public func prepareToQuit() {
+        stopFollowUp()
+        detachHostedRuns()
+        assistants.stopTrigger()
+        agentChats.stopAll()
+        stopStandaloneChats()
     }
 
     func assistantModelChoice(_ id: String) -> TurnModelChoice {

@@ -85,6 +85,8 @@ struct SettingsView: View {
 
 private struct GeneralSettings: View {
     @AppStorage("workspaceAppearance") private var appearance = WorkspaceAppearance.initial
+    @AppStorage(MenuBarItem.shownKey) private var showsMenuBarItem = true
+    @AppStorage(MenuBarItem.assistantKey) private var menuBarAssistant = ""
     let model: AppModel
     @State private var provider = ProviderSetupModel()
     @State private var readinessRevision = 0
@@ -97,6 +99,20 @@ private struct GeneralSettings: View {
                     ForEach(WorkspaceAppearance.allCases, id: \.self) { Text($0.rawValue) }
                 }
                 .pickerStyle(.menu)
+            }
+            Section {
+                Toggle("Show in Menu Bar", isOn: $showsMenuBarItem)
+                if let shown = model.menuBarAssistant(menuBarAssistant) {
+                    // Shows the assistant in use, also when the chosen one is gone.
+                    Picker("Assistant", selection: Binding(get: { shown.id }, set: { menuBarAssistant = $0 })) {
+                        ForEach(model.assistants.assistants.value ?? []) { Text($0.name).tag($0.id) }
+                    }
+                    .pickerStyle(.menu)
+                    .disabled(!showsMenuBarItem)
+                }
+            } footer: {
+                Text("Message your assistant from the menu bar. Callosum keeps running when you close its window.")
+                    .foregroundStyle(.secondary)
             }
             Section {
                 providerStatus(provider.status(for: request))

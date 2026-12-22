@@ -10,6 +10,13 @@ final class StandaloneAssistantChat {
     private(set) var reply: FollowUpSession?
     var draft = ""
 
+    /// Replies that settled while no window or panel was showing this chat.
+    private(set) var unread = 0
+    enum Viewer { case window, menuBar }
+    @ObservationIgnored private var viewers: Set<Viewer> = []
+    /// Settled turns already accounted for. Nil until the first load, whose history isn't news.
+    @ObservationIgnored private var knownRuns: Set<String>?
+
     private var savedTurns: [Turn] = []
     /// Work started from a settled turn while its command still runs, by source run.
     private var liveWork: [String: [ProjectWorkItem]] = [:]
@@ -102,7 +109,21 @@ final class StandaloneAssistantChat {
         return items.sorted { $0.project < $1.project }
     }
 
-    func update(_ assistant: Assistant) { self.assistant = assistant }
+    func setViewed(_ viewed: Bool, by viewer: Viewer) {
+        if viewed { viewers.insert(viewer) } else { viewers.remove(viewer) }
+        if viewed, unread != 0 { unread = 0 }
+    }
+
+    private func noteUnread(in turns: [Turn]) {
+        let settled = turns.filter { !$0.outcome.isEmpty && $0.outcome != "unfinished" }
+        if let knownRuns, viewers.isEmpty {
+            // The user stopped a cancelled turn, so it is no news.
+            unread += settled.count { !knownRuns.contains($0.runID) && $0.outcome != "cancelled" }
+        }
+        knownRuns = Set(settled.map(\.runID))
+    }
+
+    func update(_ assistant: Assistant) { if self.assistant != assistant { self.assistant = assistant } }
 
     var hasRunningWork: Bool {
         liveWork.values.contains { $0.contains(where: \.isRunning) }
@@ -117,6 +138,7 @@ final class StandaloneAssistantChat {
                 let turns = try await tool.assistantChatTurns(id: assistant.id)
                 guard !Task.isCancelled else { return }
                 savedTurns = turns
+                noteUnread(in: turns)
                 self.turns = .loaded(turns)
             } catch {
                 guard !Task.isCancelled else { return }

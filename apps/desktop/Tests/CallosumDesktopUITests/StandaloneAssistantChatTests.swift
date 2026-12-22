@@ -50,6 +50,100 @@ import Testing
         #expect(reopened.selectedCheckout == nil)
     }
 
+    @Test func menuBarSendsInTheSharedChatWithoutChangingTheWindow() async throws {
+        let h = try Harness()
+        defer { h.fixture.remove() }
+        await h.app.refresh().value
+        let chat = try #require(h.app.standaloneChat(for: "assistant-ada"))
+        await chat.reload().value
+        chat.draft = "From the menu bar"
+        await chat.send().value
+
+        #expect(try h.recordedChatArguments() == ["assistant-ada", "From the menu bar"])
+        #expect(chat.reply?.answer == "Answer")
+        #expect(h.app.standaloneChat == nil)
+        #expect(!h.app.showingAssistantChat)
+
+        await h.app.openStandaloneChat("assistant-ada").value
+        #expect(h.app.standaloneChat === chat)
+        #expect(chat.turns.value?.map(\.runID) == ["run-chat"])
+    }
+
+    @Test func menuBarFallsBackWhenTheChosenAssistantIsGone() async throws {
+        let h = try Harness()
+        defer { h.fixture.remove() }
+        #expect(h.app.menuBarAssistant("assistant-ada") == nil)
+        await h.app.refresh().value
+        #expect(h.app.menuBarAssistant("")?.id == "assistant-ada")
+        #expect(h.app.menuBarAssistant("assistant-bob")?.id == "assistant-bob")
+        try Data().write(to: h.fixture.root.appendingPathComponent("archived"))
+        await h.app.reloadAssistantChats().value
+        #expect(h.app.menuBarAssistant("assistant-ada")?.id == "assistant-bob")
+        #expect(h.app.standaloneChat(for: "assistant-ada") == nil)
+    }
+
+    @Test func menuBarBadgeCountsRepliesAndWorkReportsUntilTheChatIsViewed() async throws {
+        let h = try Harness()
+        defer { h.fixture.remove() }
+        await h.app.refresh().value
+        let chat = try #require(h.app.standaloneChat(for: "assistant-ada"))
+        await chat.reload().value
+        chat.setViewed(true, by: .menuBar)
+        chat.draft = "Delegate"
+        let sending = chat.send()
+        while chat.turns.value?.isEmpty != false, !Task.isCancelled { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(h.app.unreadReplies(for: "assistant-ada") == 0, "a reply on screen is read")
+
+        // The panel closes, then the assistant reports back on its own.
+        chat.setViewed(false, by: .menuBar)
+        try Data().write(to: h.fixture.root.appendingPathComponent("release"))
+        await sending.value
+        while chat.unread == 0, !Task.isCancelled { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(h.app.unreadReplies(for: "assistant-ada") == 1)
+        #expect(h.app.unreadReplies(for: "assistant-bob") == 0)
+        #expect(chat.transcript.last?.saved?.answer == "Crumble is fine.")
+        await chat.reload().value
+        #expect(chat.unread == 1, "reading the same history again adds nothing")
+
+        chat.setViewed(true, by: .window)
+        #expect(h.app.unreadReplies(for: "assistant-ada") == 0)
+    }
+
+    @Test func menuBarBadgeIgnoresHistoryFromBeforeLaunch() async throws {
+        let h = try Harness()
+        defer { h.fixture.remove() }
+        await h.app.refresh().value
+        let chat = try #require(h.app.standaloneChat(for: "assistant-ada"))
+        await chat.reload().value
+        chat.draft = "Hello"
+        await chat.send().value
+        #expect(chat.unread == 1)
+
+        let reopened = AppModel(defaults: h.defaults, environment: h.environment)
+        await reopened.refresh().value
+        let later = try #require(reopened.standaloneChat(for: "assistant-ada"))
+        await later.reload().value
+        #expect(later.turns.value?.count == 1)
+        #expect(later.unread == 0)
+    }
+
+    @Test func menuBarQuitStopsAReplyWithoutAWindow() async throws {
+        let h = try Harness()
+        defer { h.fixture.remove() }
+        await h.app.refresh().value
+        let chat = try #require(h.app.standaloneChat(for: "assistant-ada"))
+        await chat.reload().value
+        chat.draft = "Wait"
+        let sending = chat.send()
+        while chat.reply?.runID == nil, chat.reply?.isRunning == true { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(chat.reply?.isRunning == true)
+        h.app.prepareToQuit()
+        await sending.value
+        #expect(chat.reply?.stopRequested == true)
+        #expect(chat.reply?.isRunning == false)
+        #expect(chat.unread == 0, "a stopped reply is no news")
+    }
+
     @Test func delegatedWorkFreesTheComposerAndShowsTheSavedReport() async throws {
         let h = try Harness()
         defer { h.fixture.remove() }

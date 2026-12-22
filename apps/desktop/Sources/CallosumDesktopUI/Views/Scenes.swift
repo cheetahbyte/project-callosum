@@ -111,6 +111,7 @@ private struct MenuState: Equatable, Sendable {
 struct RootView: View {
     @AppStorage("workspaceAppearance") private var appearance = WorkspaceAppearance.initial
     @Bindable var model: AppModel
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         NavigationSplitView {
@@ -144,16 +145,7 @@ struct RootView: View {
         .task(id: model.projects + [model.callosum?.path ?? ""]) { model.prefetchProjects() }
         .task { await model.agentChats.reload(executable: model.callosum).value }
         .task { await model.reloadAssistantChats().value }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
-            // Let the command record cancellation instead of orphaning it.
-            // Only a local run, a child of this app, is stopped: hosted runs
-            // belong to their host and continue; only following them ends.
-            model.stopFollowUp()
-            model.detachHostedRuns()
-            model.assistants.stopTrigger()
-            model.agentChats.stopAll()
-            model.stopStandaloneChats()
-        }
+        .onAppear { model.openMainWindow = { [openWindow] in openWindow(id: "main") } }
         .frame(minWidth: 760, minHeight: 520)
     }
 }
