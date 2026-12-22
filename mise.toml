@@ -29,3 +29,27 @@ export CALLOSUM_BIN="$PWD/apps/desktop/.build/dev/callosum"
 export CALLOSUM_REVIEW_BIN="$PWD/apps/desktop/.build/dev/callosum-review"
 exec fish --no-config scripts/desktop.fish --debug --axon
 '''
+
+[tasks."cli:install"]
+description = "Build and install callosum in ~/.local/bin"
+run = "scripts/install-cli.sh"
+
+[tasks."server:install"]
+description = "Build and install the Linux service binary"
+run = "scripts/server.sh install"
+
+[tasks."server:update"]
+description = "Fast-forward, build and redeploy running personal runtimes"
+run = "scripts/server.sh update"
+
+[tasks."server:restart"]
+description = "Restart a named runtime or all running ones"
+run = "scripts/server.sh restart"
+
+[tasks."server:status"]
+description = "Show managed runtimes and listener readiness"
+run = "scripts/server.sh status"
+
+[tasks."server:logs"]
+description = "Follow logs for one named runtime"
+run = "scripts/server.sh logs"

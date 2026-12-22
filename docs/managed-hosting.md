@@ -5,7 +5,7 @@
 ## Before you start
 
 - Install Tailscale on the machine and on each client.
-- Install the binary as a root-owned file, for example `sudo install -o root -g root -m 0755 callosum /usr/local/bin/callosum`. `init` refuses a binary that another user could replace. Do not run it from `/root` or `/home`: the services cannot read those.
+- With Go 1.27+, Bash and sudo, run `./scripts/server.sh install` or `mise run server:install` from the repository. This builds as your user, then installs `/usr/local/bin/callosum` as root. It does not initialize or restart services. `init` refuses a binary that another user could replace. Do not run it from `/root` or `/home`: the services cannot read those.
 - `useradd`, `runuser` and `systemctl` must be available.
 
 ## Set up
@@ -91,7 +91,23 @@ To list or revoke devices, use the same `runuser ... env ...` prefix as above wi
 
 Stop, start and restart a service with `systemctl`. Stopping one does not affect the others or delete data. To limit resources, add for example `MemoryMax=` with `sudo systemctl edit callosum-ada`.
 
-Before an update, stop the services and back up `/etc/callosum` and `/var/lib/callosum`, including permissions. The Soma tokens, certificates and paired devices are in there, so protect the backup; without them every device must be paired again.
+## Updating and restarting
+
+For the standard `/usr/local/bin/callosum` installation, run these from a trusted checkout as your usual user, not under sudo. The script asks for privileges when needed. Wait for active work to finish: a restart interrupts it and invalidates pending invitations.
+
+| Bash | Optional mise task |
+| --- | --- |
+| `./scripts/server.sh status` | `mise run server:status` |
+| `./scripts/server.sh restart ada` | `mise run server:restart ada` |
+| `./scripts/server.sh restart` | `mise run server:restart` |
+| `./scripts/server.sh logs ada` | `mise run server:logs ada` |
+| `./scripts/server.sh update` | `mise run server:update` |
+
+A named restart can start a stopped service. Without a name, restart and update target only runtimes reported as ready, starting or retrying. Logs follow until Ctrl-C.
+
+Keep a protected backup of `/etc/callosum` and `/var/lib/callosum`, including permissions, certificates, device records and Soma tokens. For a consistent offline backup stop services before copying and start them again before updating.
+
+`update` requires a clean checkout. It runs `git pull --ff-only`, builds before changing the installation, saves the old binary as `/usr/local/bin/callosum.previous`, then replaces it atomically. If restarting fails or any targeted runtime fails to report `ready` within 30 seconds, it restores the previous executable, attempts to restart the same services and returns an error. Readiness checks the listener, not model access. Rollback does not undo a Git pull or changes to data. Update the Mac app separately.
 
 There is no command to remove a user or change the address yet.
 

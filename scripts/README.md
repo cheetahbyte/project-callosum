@@ -1,5 +1,7 @@
 # Offline smoke tests
 
+`./scripts/install-smoke.sh` checks local CLI installation, managed runtime selection and failed-update recovery in a temporary directory with stand-ins for Go, Git and system administration. It does not touch installed services.
+
 `python3 -I scripts/memory-smoke.py ./callosum` edits an assistant's `MEMORY.md` and checks the next scripted model request, isolation between assistants, and that a missing file stops a turn before any request.
 
 `python3 -I scripts/memory-upgrade.py /path/to/old/callosum ./callosum` requires a trusted binary from before assistant files (tested baseline: `c2217bf`). It creates a disposable installation with that binary, then uses the new one to test `migrate-files`: conflicts, merged notes, forgotten entries and repeat runs. Neither test uses your installed data directory or vault.

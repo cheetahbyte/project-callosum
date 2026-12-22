@@ -14,7 +14,9 @@ The app includes the CLI and review helper. It inherits the launching shell's pr
 
 ### Terminal
 
-With Go 1.27 or newer, run these from the repository root:
+With Go 1.27 or newer, run `mise run cli:install` or `./scripts/install-cli.sh` from the repository root to install `~/.local/bin/callosum` on macOS or Linux. No sudo required. Put `~/.local/bin` on your PATH (fish: `fish_add_path --prepend ~/.local/bin`) and run `callosum --help`. Repeat after pulling updates. This does not update the Mac app or [managed server](docs/managed-hosting.md).
+
+To build and test in the checkout instead:
 
 ```sh
 go build ./cmd/callosum
