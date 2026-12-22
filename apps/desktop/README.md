@@ -124,7 +124,9 @@ Its assistants appear in the main sidebar below this Mac’s, with the address b
 
 **Connect Soma.** Under the host in **Settings → Personal Hosts**, enter your Soma server and click **Connect Soma**. Click **Open Approval Page**, sign in and enter the code shown. The app follows the sign-in until it is approved, denied or expired; **Cancel** ends it. Then choose the host’s default model. The host performs the sign-in and keeps the token: the app never receives it. You can close the app while the host waits. If Soma revokes the connection, the host’s entry says so; click **Reconnect Soma**. This Mac stays paired. A host its operator configured by hand shows **Configured on the host** and keeps working until you connect it. The app uses `callosum host soma --credential-file -`.
 
-Hosted chats take text only: no attachments, skills, per-message model choice, avatar changes or links to project work. The menu bar and assistant settings cover this Mac’s assistants only.
+**Attachments.** Choose, paste or drop files as in a chat on this Mac. The command uploads them, and the host keeps its own copies. If a message is refused or unconfirmed, its files return to the composer with it. The app fetches a saved image when its tile appears and any other file when you click it (`callosum host assistant … attachment ID RUN_ID INDEX`). It never uses the host’s file paths. Fetched copies stay in a private temporary folder until you quit or remove the host. Both this Mac’s command and the host must support attachments; otherwise the message is refused, not sent without its files.
+
+Hosted chats have no skills, per-message model choice, avatar changes or links to project work. The menu bar and assistant settings cover this Mac’s assistants only.
 
 ## Assistants
 

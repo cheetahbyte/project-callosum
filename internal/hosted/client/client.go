@@ -274,7 +274,16 @@ func runPath(runID, suffix string) (string, error) {
 
 // call sends one non-stream request and decodes a 2xx response into out.
 func (c *Client) call(ctx context.Context, method, path string, body []byte, out any) error {
-	resp, err := c.send(ctx, method, path, body)
+	var reader io.Reader
+	if body != nil {
+		reader = bytes.NewReader(body)
+	}
+	return c.exchange(ctx, method, path, reader, wire.ContentJSON, out)
+}
+
+// exchange is call for a body of another content type.
+func (c *Client) exchange(ctx context.Context, method, path string, body io.Reader, contentType string, out any) error {
+	resp, err := c.send(ctx, method, path, body, contentType)
 	if err != nil {
 		return err
 	}
@@ -291,19 +300,15 @@ func (c *Client) call(ctx context.Context, method, path string, body []byte, out
 	return nil
 }
 
-// send performs a request. A body is sent as JSON. The caller closes the
-// response body.
-func (c *Client) send(ctx context.Context, method, path string, body []byte) (*http.Response, error) {
-	var reader io.Reader
-	if body != nil {
-		reader = bytes.NewReader(body)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, c.base+path, reader)
+// send performs a request. contentType describes body, which may be nil. The
+// caller closes the response body.
+func (c *Client) send(ctx context.Context, method, path string, body io.Reader, contentType string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, method, c.base+path, body)
 	if err != nil {
 		return nil, fmt.Errorf("build request: %w", err)
 	}
 	if body != nil {
-		req.Header.Set("Content-Type", wire.ContentJSON)
+		req.Header.Set("Content-Type", contentType)
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {

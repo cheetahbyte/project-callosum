@@ -203,9 +203,75 @@ func TestHostAssistantRefusesBadCredentialsWithoutEchoingThem(t *testing.T) {
 			t.Errorf("%s = %d %q %q", name, code, out, diag)
 		}
 	}
-	for _, args := range [][]string{{"list"}, {"--credential-file", "-"}, {"--credential-file", "-", "list", "x"}, {"--credential-file", "-", "chat", "id"}, {"--credential-file", "-", "stop"}} {
+	for _, args := range [][]string{{"list"}, {"--credential-file", "-"}, {"--credential-file", "-", "list", "x"}, {"--credential-file", "-", "chat", "id"}, {"--credential-file", "-", "stop"}, {"--credential-file", "-", "attachment", "id", "run"}, {"--credential-file", "-", "attachment", "id", "run", "-1"}, {"--credential-file", "-", "attachment", "id", "run", "x"}, {"--credential-file", "-", "chat", "--attach", " ", "id", "m"}, {"--credential-file", "-", "stop", "--attach", "/a", "id"}} {
 		if _, _, code := runPiped(t, dir, env, "", append([]string{"host", "assistant"}, args...)...); code != 2 {
 			t.Errorf("%v exited %d, want 2", args, code)
 		}
+	}
+}
+
+func TestHostAssistantSendsAndReturnsAttachments(t *testing.T) {
+	p := newProvider(t, func(_ int, s *liveStream) { s.answer("Seen.") })
+	dir, env, host, serving, ada := servePersonalHost(t, p)
+	defer stopHost(t, host)
+	mac := pairMac(t, dir, env, serving)
+	binary := "\x89PNG\r\n\x1a\n\x00\xff\r\n--raw"
+	shot, notes := filepath.Join(mac.dir, "my shot.png"), filepath.Join(mac.dir, "notes.txt")
+	writeFile(t, shot, binary)
+	writeFile(t, notes, "milk")
+
+	// As the Mac app invokes it, with the credential on stdin.
+	const requestID = "6F9619FF-8B86-D011-B42D-00C04FC964FF"
+	send := []string{"chat", "--request-id", requestID, "--attach", shot, "--attach", notes, ada, "Look"}
+	out, diag, code := mac.run(t, send...)
+	if code != 0 || out != "Seen." {
+		t.Fatalf("chat = %d %q %s", code, out, diag)
+	}
+	run := field(t, diag, "run=")
+	if out, diag, code = mac.run(t, send...); code != 0 || out != "Seen." || field(t, diag, "run=") != run {
+		t.Fatalf("resend = %d %q %s; want run %s again", code, out, diag, run)
+	}
+	writeFile(t, notes, "tea")
+	if _, diag, code = mac.run(t, send...); code != 1 || strings.Contains(diag, "run=") {
+		t.Fatalf("resend with a changed file = %d %s", code, diag)
+	}
+	for _, path := range []string{shot, notes} {
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, diag, code = mac.run(t, send...); code != 1 || !strings.Contains(diag, `cannot attach "my shot.png"`) || strings.Contains(diag, mac.dir) {
+		t.Fatalf("missing file = %d %s", code, diag)
+	}
+
+	shown, _, code := mac.run(t, "chat-show", ada)
+	if code != 0 || strings.Count(shown, `"run_id":"`+run) != 1 || !strings.Contains(shown, `{"name":"my shot.png","mime":"image/png","size":17,"path":"","image":true}`) {
+		t.Fatalf("chat-show = %d %s", code, shown)
+	}
+	for index, want := range map[string]string{"0": binary, "1": "milk"} {
+		if out, diag, code = mac.run(t, "attachment", ada, run, index); code != 0 || out != want || diag != "" {
+			t.Errorf("attachment %s = %d %q %q", index, code, out, diag)
+		}
+	}
+	empty, big := filepath.Join(mac.dir, "empty.txt"), filepath.Join(mac.dir, "big.bin")
+	writeFile(t, empty, "")
+	writeFile(t, big, strings.Repeat("x", 20<<20+1))
+	writeFile(t, notes, "milk")
+	for name, tc := range map[string]struct{ assistant, file, want string }{
+		"empty file":                  {ada, empty, "the file is empty"},
+		"oversized file":              {ada, big, "larger than 20 MB"},
+		"directory":                   {ada, mac.dir, "not a regular file"},
+		"upload the host turned down": {strings.Repeat("0", 32), notes, "no active assistant"},
+	} {
+		out, diag, code = mac.run(t, "chat", "--request-id", "refused", "--attach", tc.file, tc.assistant, "Look")
+		if code != 1 || out != "" || !strings.Contains(diag, tc.want) || strings.Contains(diag, "run=") {
+			t.Errorf("%s = %d %q %s; want a refusal with %q", name, code, out, diag, tc.want)
+		}
+	}
+	if after, _, showCode := mac.run(t, "chat-show", ada); showCode != 0 || after != shown {
+		t.Errorf("refused messages changed the chat: %s", after)
+	}
+	if out, diag, code = mac.run(t, "attachment", ada, run, "2"); code != 1 || out != "" || diag == "" {
+		t.Errorf("no such attachment = %d %q %q", code, out, diag)
 	}
 }

@@ -11,6 +11,11 @@ import (
 // AttachmentPath is where the store's data directory holds f.
 func (s *Store) AttachmentPath(f attachment.File) string { return f.Path(s.root.Name()) }
 
+// ReadAttachment returns the content of f from the store's data directory.
+func (s *Store) ReadAttachment(f attachment.File) ([]byte, error) {
+	return attachment.ReadSaved(s.root.Name(), f)
+}
+
 func storedAttachment(r sqldb.RunAttachment) attachment.File {
 	return attachment.File{SHA256: r.Sha256, Name: r.Name, MIME: r.Mime, Size: r.Size}
 }

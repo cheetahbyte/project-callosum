@@ -48,16 +48,22 @@ func (f File) Image() bool {
 	return false
 }
 
-// Path is where f is stored under dataDir.
-func (f File) Path(dataDir string) string { return filepath.Join(dataDir, f.rel()) }
-
-func (f File) rel() string { return filepath.Join(dirName, f.SHA256, f.Name) }
-
 // Item is a file read but not yet stored.
 type Item struct {
 	File
 	data []byte
 }
+
+// Data is the content of the file. The caller must not change it.
+func (i Item) Data() []byte { return i.data }
+
+// Path is where f is stored under dataDir.
+func (f File) Path(dataDir string) string { return filepath.Join(dataDir, f.rel()) }
+
+func (f File) rel() string { return filepath.Join(dirName, f.SHA256, f.Name) }
+
+// TooLarge is the reason a file over MaxBytes is refused.
+var TooLarge = fmt.Sprintf("it is larger than %d MB", MaxBytes>>20)
 
 // Error explains to the user why a file cannot be attached. It names the
 // file, never its directory.
@@ -82,7 +88,7 @@ func Read(paths []string) ([]Item, error) {
 }
 
 func read(path string) (Item, error) {
-	name := cleanName(filepath.Base(path))
+	name := CleanName(filepath.Base(path))
 	refuse := func(reason string) (Item, error) { return Item{}, &Error{Name: name, Reason: reason} }
 	if !filepath.IsAbs(path) {
 		return refuse("its path is not absolute")
@@ -109,7 +115,7 @@ func read(path string) (Item, error) {
 	case err != nil:
 		return refuse("the file cannot be read")
 	case len(data) > MaxBytes:
-		return refuse(fmt.Sprintf("it is larger than %d MB", MaxBytes>>20))
+		return refuse(TooLarge)
 	}
 	sum := sha256.Sum256(data)
 	return Item{File: File{SHA256: hex.EncodeToString(sum[:]), Name: name, MIME: mimeType(name, data), Size: int64(len(data))}, data: data}, nil
@@ -129,8 +135,8 @@ func mimeType(name string, data []byte) string {
 	return sniffed
 }
 
-// cleanName keeps a name readable in a prompt and valid as one path element.
-func cleanName(name string) string {
+// CleanName keeps a name readable in a prompt and valid as one path element.
+func CleanName(name string) string {
 	name = strings.Map(func(r rune) rune {
 		if r == '/' || r == '\\' || r == unicode.ReplacementChar || unicode.IsControl(r) {
 			return '_'
@@ -149,6 +155,31 @@ func cleanName(name string) string {
 	}
 	return name
 }
+
+// ReadSaved returns the content of f stored under dataDir. It fails unless
+// that is still exactly what was saved.
+func ReadSaved(dataDir string, f File) ([]byte, error) {
+	root, err := os.OpenRoot(dataDir)
+	if err != nil {
+		return nil, errNotIntact
+	}
+	defer func() { _ = root.Close() }()
+	// Checked before opening, like the original: opening a FIFO would block.
+	info, err := root.Lstat(f.rel())
+	if err != nil || !info.Mode().IsRegular() || info.Size() != f.Size || f.Size > MaxBytes {
+		return nil, errNotIntact
+	}
+	data, err := root.ReadFile(f.rel())
+	if err != nil {
+		return nil, errNotIntact
+	}
+	if sum := sha256.Sum256(data); hex.EncodeToString(sum[:]) != f.SHA256 {
+		return nil, errNotIntact
+	}
+	return data, nil
+}
+
+var errNotIntact = errors.New("the saved attachment is missing or changed")
 
 // Save stores the items under dataDir. Content already there is kept.
 func Save(dataDir string, items []Item) (err error) {

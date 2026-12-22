@@ -46,12 +46,15 @@ public struct Turn: Sendable, Equatable, Decodable {
         public let content: String
     }
 
-    /// A file sent with the prompt, as Callosum keeps it at `path`.
+    /// A file sent with the prompt, as Callosum keeps it at `path` on the
+    /// computer that owns the chat. Never open the path of a personal host's file.
     public struct Attachment: Sendable, Equatable, Decodable {
         public let name: String
         public let mime: String
         public let size: Int64
-        public let path: String
+        public let path: String?
+        /// Whether the model was sent the image itself.
+        public let image: Bool?
     }
 
     public let runID: String

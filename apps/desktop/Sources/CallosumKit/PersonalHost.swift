@@ -88,14 +88,29 @@ public struct PersonalHostCommand: Sendable {
         _ = try await perform(["stop", assistantID])
     }
 
-    /// Sends a message and follows the reply. The host runs a request ID at most
+    /// Sends a message with files of this Mac and follows the reply. The host runs a request ID at most
     /// once. Ending the returned process only stops following; use
     /// `stop(assistantID:)` to stop the turn.
-    public func chat(assistantID: String, message: String, requestID: String) throws -> FollowUp {
+    public func chat(assistantID: String, message: String, requestID: String, attachments: [URL] = []) throws -> FollowUp {
         try Callosum.require(assistantID, "assistant ID")
         try Callosum.require(message, "message")
-        return try ProcessRunner.stream(executable, arguments: Self.arguments(of: "assistant") + ["chat", "--request-id", requestID, assistantID, message],
+        return try ProcessRunner.stream(executable, arguments: Self.arguments(of: "assistant") + ["chat", "--request-id", requestID] + Callosum.attachArguments(attachments) + [assistantID, message],
                                         in: Self.directory, input: credential) { FollowUpEvent($0) }
+    }
+
+    /// The largest file a message takes.
+    private static let largestFile = 20 << 20
+
+    /// The bytes of a file sent with a turn of the assistant's chat, by its
+    /// position in `Turn.attachments`.
+    public func attachment(assistantID: String, runID: String, index: Int) async throws -> Data {
+        try Callosum.require(assistantID, "assistant ID")
+        try Callosum.require(runID, "run ID")
+        // A file takes longer than a listing on a slow connection.
+        let output = try await Self.output(executable, Self.arguments(of: "assistant") + ["attachment", assistantID, runID, String(index)],
+                                           input: credential, timeout: max(timeout, .seconds(300)), limit: Self.largestFile)
+        guard !output.stdoutTruncated else { throw CommandError.invalidRequest("The host sent more than the largest file a message takes.") }
+        return output.stdout
     }
 
     private static func arguments(of command: String) -> [String] { ["host", command, "--credential-file", "-"] }
@@ -104,8 +119,9 @@ public struct PersonalHostCommand: Sendable {
         try await Self.output(executable, Self.arguments(of: command) + arguments, input: credential, timeout: timeout)
     }
 
-    private static func output(_ executable: URL, _ arguments: [String], input: Data, timeout: Duration) async throws -> ProcessOutput {
-        let output = try await ProcessRunner.run(executable, arguments: arguments, in: directory, input: input, timeout: timeout)
+    private static func output(_ executable: URL, _ arguments: [String], input: Data, timeout: Duration,
+                               limit: Int = 8 << 20) async throws -> ProcessOutput {
+        let output = try await ProcessRunner.run(executable, arguments: arguments, in: directory, input: input, timeout: timeout, limit: limit)
         guard output.status == 0 else {
             throw CommandError.failed(status: output.status, stderr: String(output.stderrText.prefix(16 << 10)))
         }

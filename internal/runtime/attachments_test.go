@@ -167,3 +167,39 @@ func TestAssistantChatTakesAttachments(t *testing.T) {
 		t.Fatalf("chat = %+v, %v", view, err)
 	}
 }
+
+func TestSavedChatAttachmentIsReadByItsTurnAndPosition(t *testing.T) {
+	h := newSkillsHost(t)
+	ada, bob := createAssistant(t, h.rt, "ada"), createAssistant(t, h.rt, "bob")
+	if _, err := h.rt.ReadAssistantChatAttachment(t.Context(), ada.ID, "any", 0); !errors.Is(err, runtime.ErrAttachmentNotFound) {
+		t.Errorf("unused chat = %v", err)
+	}
+	send := func(name, content string) string {
+		result, err := h.rt.AssistantChat(deadline(t), ada.ID, "look", runtime.AgentRunOptions{Model: h.gateway.model(), Attachments: []string{attachFile(t, name, []byte(content))}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result.RunID
+	}
+	first, second := send("a.txt", "one"), send("a.txt", "two")
+	for run, want := range map[string]string{first: "one", second: "two"} {
+		if data, err := h.rt.ReadAssistantChatAttachment(t.Context(), ada.ID, run, 0); err != nil || string(data) != want {
+			t.Errorf("run %s = %q, %v; want %q", run, data, err, want)
+		}
+	}
+	for name, err := range map[string]error{
+		"past the end":      func() error { _, err := h.rt.ReadAssistantChatAttachment(t.Context(), ada.ID, first, 1); return err }(),
+		"negative":          func() error { _, err := h.rt.ReadAssistantChatAttachment(t.Context(), ada.ID, first, -1); return err }(),
+		"another assistant": func() error { _, err := h.rt.ReadAssistantChatAttachment(t.Context(), bob.ID, first, 0); return err }(),
+	} {
+		if !errors.Is(err, runtime.ErrAttachmentNotFound) {
+			t.Errorf("%s = %v", name, err)
+		}
+	}
+	if _, err := h.rt.RemoveAssistant(t.Context(), ada.Name); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.rt.ReadAssistantChatAttachment(t.Context(), ada.ID, first, 0); !errors.Is(err, runtime.ErrAssistantArchived) {
+		t.Errorf("removed assistant = %v", err)
+	}
+}

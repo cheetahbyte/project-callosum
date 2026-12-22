@@ -1,3 +1,4 @@
+import AppKit
 import CallosumKit
 @testable import CallosumDesktopUI
 import Foundation
@@ -66,17 +67,134 @@ import Testing
         #expect(SubagentsTarget.displayed(in: h.app) == nil, "a host’s chat must not show this Mac’s overview")
     }
 
-    @Test func hostedMessagesAreSentVerbatimWithoutFilesOrLocalModelDefaults() async throws {
+    @Test func hostedMessagesAreSentVerbatimWithTheirFilesButNoLocalModelDefaults() async throws {
         let h = try Harness(paired: ["box-a:1"])
         defer { h.fixture.remove() }
         h.app.setAssistantModelChoice(TurnModelChoice(upstream: "local-only", model: "local-model"), for: "assistant-1")
         await h.app.refresh().value
         let chat = try await h.open("box-a:1")
         #expect(chat.composerSkills == nil)
-        chat.attachments = [h.fixture.root.appendingPathComponent("local.txt")]
+        let file = try h.file("my notes.txt", "local bytes")
+        let board = NSPasteboard(name: .init("callosum-host-\(UUID().uuidString)"))
+        defer { board.releaseGlobally() }
+        board.clearContents()
+        board.setData(Data("pasted bytes".utf8), forType: .png)
+        AttachmentSource.add([file] + AttachmentSource.files(on: board), to: &chat.attachments)
+        let sent = chat.attachments
+        try #require(sent.count == 2)
+        defer { try? FileManager.default.removeItem(at: sent[1].deletingLastPathComponent()) }
         chat.draft = "/skill review this"
         await chat.send().value
         #expect(try h.lines("box-a/messages") == ["/skill review this"])
+        #expect(try h.lines("box-a/attached") == sent.map(\.path))
+        #expect(try h.lines("box-a/received") == ["local bytes", "pasted bytes"])
+        #expect(chat.attachments.isEmpty)
+        #expect(!h.exists("local/messages"))
+    }
+
+    @Test func aRefusedHostedMessageKeepsItsFilesAndItsRequest() async throws {
+        let h = try Harness(paired: ["box-a:1"])
+        defer { h.fixture.remove() }
+        await h.app.refresh().value
+        let chat = try await h.open("box-a:1")
+        let file = try h.file("a.txt", "a"), other = try h.file("b.txt", "b")
+        chat.attachments = [file]
+        chat.draft = "Refused"
+        await chat.send().value
+        #expect(chat.draft == "Refused")
+        #expect(chat.attachments == [file])
+        await chat.send().value
+        #expect(chat.attachments == [file])
+        chat.attachments = [file, other]
+        await chat.send().value
+        #expect(chat.attachments == [file, other])
+        #expect(try h.lines("box-a/attached") == [file, file, file, other].map(\.path), "every attempt carries its files")
+        let requests = try h.lines("box-a/requests")
+        try #require(requests.count == 3)
+        #expect(requests[0] == requests[1])
+        #expect(requests[1] != requests[2], "other files make another message")
+        #expect(!h.exists("local/messages"), "nothing falls back to this Mac")
+    }
+
+    @Test func filesThatArrivedUnconfirmedAreNotOfferedAgain() async throws {
+        let h = try Harness(paired: ["box-a:1"])
+        defer { h.fixture.remove() }
+        await h.app.refresh().value
+        let chat = try await h.open("box-a:1")
+        chat.attachments = [try h.file("a.txt", "a")]
+        chat.draft = "Unconfirmed"
+        await chat.send().value
+        #expect(chat.draft.isEmpty)
+        #expect(chat.attachments.isEmpty)
+        #expect(chat.transcript.map { $0.saved?.answer } == ["Arrived"])
+    }
+
+    @Test func aSavedMessageWithoutTheFilesIsNotTheUnconfirmedOne() async throws {
+        let h = try Harness(paired: ["box-a:1"])
+        defer { h.fixture.remove() }
+        await h.app.refresh().value
+        let chat = try await h.open("box-a:1")
+        let file = try h.file("a.txt", "a")
+        chat.attachments = [file]
+        chat.draft = "Refused"
+        await chat.send().value
+        // Another client sent the same words alone.
+        try h.save(#"{"run_id":"run-2","prompt":"Refused","steering":[],"outcome":"completed","answer":"Hm"}"#, on: "box-a")
+        await chat.reload().value
+        #expect(chat.draft == "Refused")
+        #expect(chat.attachments == [file])
+    }
+
+    @Test func aHostsFileIsFetchedByRunAndIndexNeverFromItsPath() async throws {
+        let h = try Harness(paired: ["box-a:1"])
+        defer { h.fixture.remove() }
+        let decoy = try h.file("decoy.txt", "this Mac's own file")
+        try h.saveFiles([("../../evil.txt", decoy.path, 11), ("shot.png", decoy.path, 5)], on: "box-a")
+        try h.fixture.write("first bytes", to: "box-a/file-0")
+        try h.fixture.write("image", to: "box-a/file-1")
+        await h.app.refresh().value
+        let chat = try await h.open("box-a:1")
+        let files = SentAttachment.of(saved: chat.turns.value?.first, hosted: chat.hostedFiles)
+        try #require(files.count == 2)
+        #expect(!h.exists("box-a/fetched"), "opening a chat downloads nothing by itself")
+        #expect(files.allSatisfy { $0.url != decoy })
+
+        async let one = files[0].local(), again = files[0].local()
+        let urls = try await [one, again]
+        #expect(try String(contentsOf: urls[0], encoding: .utf8) == "first bytes")
+        #expect(urls[0] == urls[1])
+        _ = try await files[0].local()
+        #expect(try h.lines("box-a/fetched") == ["assistant-1 run-1 0"], "a fetched file is reused")
+        #expect(try String(contentsOf: await files[1].local(), encoding: .utf8) == "image")
+        #expect(try h.lines("box-a/fetched").last == "assistant-1 run-1 1")
+
+        let folder = files[0].url.deletingLastPathComponent()
+        #expect(files[0].url.pathExtension == "txt")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == [files[0].url.lastPathComponent],
+                "a name from the host cannot leave its folder")
+        #expect(try h.permissions(folder) == 0o700)
+        #expect(try h.permissions(files[0].url) == 0o600)
+
+        h.app.prepareToQuit()
+        #expect(!FileManager.default.fileExists(atPath: files[0].url.path))
+        #expect(!FileManager.default.fileExists(atPath: files[1].url.path))
+    }
+
+    @Test func aFileThatCouldNotBeFetchedWholeIsReportedAndCanBeRetried() async throws {
+        let h = try Harness(paired: ["box-a:1"])
+        defer { h.fixture.remove() }
+        try h.saveFiles([("a.txt", "/remote/a.txt", 5)], on: "box-a")
+        await h.app.refresh().value
+        let chat = try await h.open("box-a:1")
+        defer { chat.stopAll() }
+        let files = SentAttachment.of(saved: chat.turns.value?.first, hosted: chat.hostedFiles)
+        let file = try #require(files.first)
+        await #expect(throws: CommandError.self) { try await file.local() }
+        try h.fixture.write("cut", to: "box-a/file-0")
+        await #expect(throws: CommandError.self) { try await file.local() }
+        #expect(!FileManager.default.fileExists(atPath: file.url.path))
+        try h.fixture.write("whole", to: "box-a/file-0")
+        #expect(try String(contentsOf: await file.local(), encoding: .utf8) == "whole")
     }
 
     @Test func aLostStreamRecoversTheReplyOnceWithoutResending() async throws {
@@ -334,10 +452,16 @@ import Testing
                 esac
                 home="$root/$dir"
                 turn() {
-                    printf '{"run_id":"run-1","prompt":"%s","steering":[],"outcome":"%s","answer":"%s"}' "$1" "$2" "$3" > "$home/turn.tmp"
+                    printf '{"run_id":"run-1","prompt":"%s","attachments":[%s],"steering":[],"outcome":"%s","answer":"%s"}' "$1" "$saved" "$2" "$3" > "$home/turn.tmp"
                     /bin/mv "$home/turn.tmp" "$home/turn"
                 }
+                saved=''
                 case "$op" in
+                attachment)
+                    [ $# -eq 3 ] || exit 8
+                    echo "$*" >> "$home/fetched"
+                    [ -f "$home/file-$3" ] || { echo 'callosum: file is missing' >&2; exit 1; }
+                    /bin/cat "$home/file-$3" ;;
                 list) echo '{"version":1,"assistants":[{"id":"assistant-1","name":"Ada","created":"2026-12-20T10:00:00Z"}]}' ;;
                 chat-show)
                     [ "$1" = assistant-1 ] || exit 8
@@ -350,6 +474,12 @@ import Testing
                     : > "$home/cancelled" ;;
                 chat)
                     if [ "$1" = --request-id ]; then echo "$2" >> "$home/requests"; shift 2; fi
+                    while [ "$1" = --attach ]; do
+                        echo "$2" >> "$home/attached"
+                        { /bin/cat "$2" || exit 1; echo; } >> "$home/received"
+                        saved="$saved${saved:+,}"'{"name":"f","mime":"text/plain","size":1,"path":"/remote/f","image":false}'
+                        shift 2
+                    done
                     if [ $dir = local ]; then while [ "$1" = --upstream ] || [ "$1" = --model ]; do shift 2; done; fi
                     [ $# -eq 2 ] && [ "$1" = assistant-1 ] || exit 8
                     printf '%s\n' "$2" >> "$home/messages"
@@ -409,6 +539,24 @@ import Testing
             try fixture.write(#"{"run_id":"run-1","prompt":"Long","steering":[],"outcome":"completed","answer":"\#(answer)"}"#,
                               to: "\(host)/turn")
             try touch("\(host)/finished")
+        }
+
+        /// The host's saved chat.
+        func save(_ turn: String, on host: String) throws { try fixture.write(turn, to: "\(host)/turn") }
+
+        func saveFiles(_ files: [(name: String, path: String, size: Int)], on host: String) throws {
+            let list = files.map { #"{"name":"\#($0.name)","mime":"text/plain","size":\#($0.size),"path":"\#($0.path)","image":false}"# }
+            try save(#"{"run_id":"run-1","prompt":"Look","attachments":[\#(list.joined(separator: ","))],"steering":[],"outcome":"completed","answer":"ok"}"#, on: host)
+        }
+
+        /// A file of this Mac.
+        func file(_ name: String, _ text: String) throws -> URL {
+            try fixture.write(text, to: name)
+            return fixture.root.appendingPathComponent(name)
+        }
+
+        func permissions(_ url: URL) throws -> Int? {
+            try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int
         }
 
         func touch(_ name: String) throws { try fixture.write("", to: name) }

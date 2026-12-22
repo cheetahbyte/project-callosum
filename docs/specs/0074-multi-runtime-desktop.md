@@ -12,4 +12,6 @@ Show disconnected items without declaring their runs stopped. Keep local work us
 
 **First slice:** [Mac pairing and main chats](../../apps/desktop/README.md#personal-hosts) cover hosted text conversations alongside local ones. The host owns the reply after disconnect; reopening reads the saved conversation. [CLI process checks](../../cmd/callosum/hosted_assistant_test.go) and [host checks](../../internal/hosted/assistants_test.go) exercise disconnect, retry, stop and restart. Hosted projects, assistant creation in the Mac UI, skills, attachments and per-message model selection remain outside this slice. Each host's [Soma connection](0072-managed-hosting.md) and default model are set in Settings.
 
+**Attachments:** [0069](0069-message-attachments.md) extends the first slice to files and images. On the Mac, attach an image and a document to a hosted assistant. After acceptance remove the originals and reopen the conversation. Verify both copies belong to that turn and are previewable without a local checkout. A refused upload must leave the message and attachments available for correction.
+
 **Open:** how much hosted history to retain for offline viewing. Unconfirmed request IDs currently last only for the app session.

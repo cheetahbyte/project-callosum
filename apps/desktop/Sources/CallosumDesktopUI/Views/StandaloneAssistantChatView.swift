@@ -26,7 +26,7 @@ struct StandaloneAssistantChatView: View {
                             let work = source.map { chat.work(for: $0) } ?? []
                             AgentChatTurn(saved: row.saved, live: row.local, hasWorkSession: work.isEmpty ? nil : true,
                                           replyIndicator: row.local == nil ? nil : replyIndicator,
-                                          filesAreLocal: chat.host == nil)
+                                          hostedFiles: chat.hostedFiles)
                                 // Applying a look changes an assistant of this Mac.
                                 .environment(\.avatarChat, chat.host == nil ? AvatarChat(chat: chat, app: app) : nil)
                             ForEach(work, id: \.runID) { workNotice($0) }
@@ -48,7 +48,7 @@ struct StandaloneAssistantChatView: View {
             }
         }
         .composerInset { composer }
-        .modifier(AcceptsAttachments(attachments: $chat.attachments, focused: focused, enabled: acceptsFiles))
+        .modifier(AcceptsAttachments(attachments: $chat.attachments, focused: focused, enabled: chat.isActive != false))
         .modifier(MarksRepliesRead(chat: chat, viewer: .window))
         .toolbar {
             ToolbarItem(placement: .navigation) {
@@ -74,9 +74,6 @@ struct StandaloneAssistantChatView: View {
         guard chat.host == nil else { return chat.assistant.avatar }
         return app.assistants.assistants.value?.first { $0.id == chat.assistant.id }?.avatar ?? chat.assistant.avatar
     }
-
-    /// A host’s chats take text only for now.
-    private var acceptsFiles: Bool { chat.host == nil && chat.isActive != false }
 
     private var replyIndicator: AssistantReplyIndicator? {
         chat.replyActivity.map { AssistantReplyIndicator(avatar: avatar, name: chat.assistant.name, activity: $0) }
@@ -152,9 +149,7 @@ struct StandaloneAssistantChatView: View {
 
     private var composerControls: some View {
         HStack(alignment: .bottom, spacing: 8) {
-            if chat.host == nil {
-                AttachButton(attachments: $chat.attachments).disabled(chat.isActive == false)
-            }
+            AttachButton(attachments: $chat.attachments).disabled(chat.isActive == false)
             MessageField(placeholder: "Message \(chat.assistant.name)", draft: $chat.draft, focused: $focused, skills: chat.composerSkills) {
                 chat.send()
             }

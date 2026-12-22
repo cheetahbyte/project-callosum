@@ -7,6 +7,7 @@ package wire
 //
 //	GET  /v1/assistants                                 -> runtime.AssistantsView
 //	GET  /v1/assistants/{id}/chat                       -> runtime.ConversationView
+//	GET  /v1/assistants/{id}/chat/{run}/attachments/{index} -> the bytes of that saved file
 //	POST /v1/assistants/{id}/chat AssistantChatRequest  -> StartResponse (201 new, 200 duplicate)
 //	POST /v1/assistants/{id}/stop                       -> RunsResponse: the turns it stopped
 //
@@ -15,11 +16,34 @@ package wire
 // follows that work. Stop cancels only the main chat's current turn, never
 // project work an earlier turn started, and is idempotent. A disconnect
 // stops nothing.
+//
+// # Attachments
+//
+// To send files, POST the chat request as ContentUpload: first a part named
+// UploadRequest holding the AssistantChatRequest, then one part named
+// UploadFile with a file name for each file, within the limits of package
+// attachment. The host keeps its own copies and stores nothing by the
+// client's name for a path. Files belong to the request a RequestID names: a
+// resend with other names, contents or order is CodeRequestConflict. Ask
+// HostInfo.Attachments first.
+//
+// A saved file is read by its turn and its zero-based index in
+// TurnItem.Attachments, whose Path is empty for a paired client.
+
+// Part names of an upload.
+const (
+	UploadRequest = "request"
+	UploadFile    = "file"
+)
+
+// CodeUnknownAttachment is 404: the turn has no file there, or the host no
+// longer has it as it was sent.
+const CodeUnknownAttachment ErrorCode = "unknown_attachment"
 
 // AssistantChatRequest sends one message to an assistant's main chat.
 type AssistantChatRequest struct {
 	// RequestID deduplicates a resend, as in StartRequest: the same ID,
-	// assistant, prompt and model selection report the turn already started.
+	// assistant, prompt, files and model selection report the turn already started.
 	RequestID string `json:"request_id"`
 	Prompt    string `json:"prompt"`
 	// Upstream, Model and Effort optionally select the model for this turn.

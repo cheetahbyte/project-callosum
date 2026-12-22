@@ -190,6 +190,9 @@ func (h *Host) durable(r *run, start wire.StartRequest, target agentTarget) RunF
 		req.Skills = []string{start.Skill}
 	}
 	req.Attachments = start.Attachments
+	if target.files != nil {
+		req.Attachments = target.files.paths
+	}
 	return func(ctx context.Context, prompt string, obs inference.Observer) (inference.Result, error) {
 		req.Prompt = prompt
 		observe := func(ev runtime.Event) {
@@ -212,7 +215,7 @@ func (h *Host) durable(r *run, start wire.StartRequest, target agentTarget) RunF
 			return result, err
 		}
 		if assistant := target.mainChat(); assistant != "" {
-			result, err := rt.AssistantChat(ctx, assistant, prompt, runtime.AgentRunOptions{ID: req.RequestID, Model: req.Model, Observe: observe})
+			result, err := rt.AssistantChat(ctx, assistant, prompt, runtime.AgentRunOptions{ID: req.RequestID, Model: req.Model, Attachments: req.Attachments, Observe: observe})
 			if _, ok := errors.AsType[*runtime.ChatWorkError](err); ok {
 				err = nil // the turn completed; its project session reported the failed work
 			}

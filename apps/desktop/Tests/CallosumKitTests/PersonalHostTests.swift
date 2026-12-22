@@ -82,6 +82,47 @@ import Testing
         #expect(try Data(contentsOf: f.root.appendingPathComponent("stdin")) == host.credential)
     }
 
+    @Test func chatNamesItsFilesBeforeTheAssistant() async throws {
+        let f = try Fixture()
+        defer { f.remove() }
+        let host = PersonalHostCommand(executable: try f.script("callosum", "/bin/cat > /dev/null"), credential: Data(Self.credential.utf8))
+        let files = ["shot one.png", "-notes.txt"].map { f.root.appendingPathComponent($0) }
+        for await _ in try host.chat(assistantID: "a-1", message: "-Hi", requestID: "req-1", attachments: files).events {}
+        #expect(try f.arguments(of: "callosum") == ["host", "assistant", "--credential-file", "-", "chat", "--request-id", "req-1",
+                                                    "--attach", files[0].path, "--attach", files[1].path, "a-1", "-Hi"])
+    }
+
+    @Test func readsAnAttachmentAsRawBytesUpToTheLargestFile() async throws {
+        let f = try Fixture()
+        defer { f.remove() }
+        let tool = try f.script("callosum", """
+            /bin/cat > '\(f.root.path)/stdin'
+            /bin/cat '\(f.root.path)/file'
+            """)
+        let host = PersonalHostCommand(executable: tool, credential: Data(Self.credential.utf8))
+        let file = f.root.appendingPathComponent("file")
+        let largest = Data([0x00, 0xFF, 0x0A, 0x0D]) + Data(repeating: 0xC3, count: 20 * 1024 * 1024 - 4)
+        try largest.write(to: file)
+        #expect(try await host.attachment(assistantID: "a-1", runID: "r-1", index: 2) == largest)
+        #expect(try f.arguments(of: "callosum") == ["host", "assistant", "--credential-file", "-", "attachment", "a-1", "r-1", "2"])
+        #expect(try Data(contentsOf: f.root.appendingPathComponent("stdin")) == host.credential)
+
+        try (largest + Data([1])).write(to: file)
+        await #expect(throws: CommandError.self, "a cut file is not the file") {
+            try await host.attachment(assistantID: "a-1", runID: "r-1", index: 2)
+        }
+    }
+
+    @Test func aRefusedAttachmentIsAnErrorNotAFile() async throws {
+        let f = try Fixture()
+        defer { f.remove() }
+        let tool = try f.script("callosum", "/bin/cat > /dev/null; printf 'part'; echo 'callosum: no such attachment' >&2; exit 1")
+        let host = PersonalHostCommand(executable: tool, credential: Data(Self.credential.utf8))
+        await #expect(throws: CommandError.failed(status: 1, stderr: "callosum: no such attachment\n")) {
+            try await host.attachment(assistantID: "a-1", runID: "r-1", index: 0)
+        }
+    }
+
     @Test func keychainKeepsOneCredentialPerAddress() throws {
         let f = try Fixture()
         defer { f.remove() }

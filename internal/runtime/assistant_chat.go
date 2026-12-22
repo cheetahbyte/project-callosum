@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/cheetahbyte/project-callosum/internal/history"
 	"github.com/cheetahbyte/project-callosum/internal/inference"
@@ -58,6 +59,41 @@ func (rt *Runtime) ReadAssistantChat(ctx context.Context, assistantID string) (C
 		view.Turns[i].ProjectWork = bySource[view.Turns[i].RunID]
 	}
 	return view, nil
+}
+
+// ErrAttachmentNotFound reports that a turn has no saved file at a position,
+// or no longer has it as it was sent.
+var ErrAttachmentNotFound = errors.New("no such saved attachment")
+
+// ReadAssistantChatAttachment returns the content of a file sent with one
+// turn of an active assistant's main chat: its exact run ID and the file's
+// zero-based position in that turn. Callers never name a path.
+func (rt *Runtime) ReadAssistantChatAttachment(ctx context.Context, assistantID, runID string, index int) ([]byte, error) {
+	store, err := rt.openStore(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = store.Close() }()
+	id, workspace, err := store.AssistantChatTarget(ctx, assistantID)
+	if err != nil {
+		return nil, err
+	}
+	if id == "" {
+		return nil, ErrAttachmentNotFound
+	}
+	_, turns, err := store.Transcript(ctx, workspace, id)
+	if err != nil {
+		return nil, err
+	}
+	i := slices.IndexFunc(turns, func(t history.TranscriptTurn) bool { return t.RunID == runID })
+	if i < 0 || index < 0 || index >= len(turns[i].Attachments) {
+		return nil, ErrAttachmentNotFound
+	}
+	data, err := store.ReadAttachment(turns[i].Attachments[index])
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrAttachmentNotFound, err)
+	}
+	return data, nil
 }
 
 // AssistantChatOwner returns the assistant whose main chat conversationID

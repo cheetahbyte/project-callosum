@@ -195,6 +195,8 @@ type Host struct {
 	// registry authenticates remote clients once ServeRemote was called.
 	registry atomic.Pointer[remote.Registry]
 
+	uploading chan struct{} // holds one value per upload being received
+
 	wg        sync.WaitGroup // run goroutines
 	served    atomic.Bool
 	closeOnce sync.Once
@@ -212,7 +214,7 @@ func Listen(opts Options) (*Host, error) {
 	if err != nil {
 		return nil, err
 	}
-	info := wire.HostInfo{InstanceID: rand.Text(), PID: os.Getpid(), StartedAt: time.Now().UTC(), Durable: opts.Runtime != nil}
+	info := wire.HostInfo{InstanceID: rand.Text(), PID: os.Getpid(), StartedAt: time.Now().UTC(), Durable: opts.Runtime != nil, Attachments: opts.Runtime != nil}
 	if rt := opts.Runtime; rt != nil {
 		if info.Workspace, err = rt.Workspace(); err != nil {
 			return nil, fmt.Errorf("hosted: %w", err)
@@ -240,6 +242,7 @@ func Listen(opts Options) (*Host, error) {
 		requests: map[string]*run{},
 
 		listChanged: make(chan struct{}),
+		uploading:   make(chan struct{}, maxUploading),
 	}
 	if opts.Runtime != nil {
 		h.soma = opts.Runtime.OpenSomaConnector()

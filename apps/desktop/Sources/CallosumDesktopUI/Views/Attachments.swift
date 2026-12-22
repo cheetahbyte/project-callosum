@@ -80,7 +80,7 @@ struct DraftAttachments: View {
             ScrollView(.horizontal) {
                 HStack(spacing: 8) {
                     ForEach(attachments, id: \.self) { url in
-                        AttachmentTile(name: url.lastPathComponent, url: url, height: 52)
+                        AttachmentTile(file: SentAttachment(name: url.lastPathComponent, url: url), height: 52)
                             .overlay(alignment: .topTrailing) {
                                 Button { attachments.removeAll { $0 == url } } label: {
                                     Image(systemName: "xmark.circle.fill")
@@ -110,7 +110,7 @@ struct SentAttachments: View {
     var body: some View {
         if !files.isEmpty {
             VStack(alignment: .trailing, spacing: 6) {
-                ForEach(files) { AttachmentTile(name: $0.name, url: $0.url, height: 140) }
+                ForEach(files) { AttachmentTile(file: $0, height: 140) }
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
         }
@@ -119,13 +119,31 @@ struct SentAttachments: View {
 
 struct SentAttachment: Identifiable, Equatable {
     let name: String
+    /// On this Mac. A host's file is there only once fetched; see `local()`.
     let url: URL
+    var hosted: HostedFiles.Reference?
     var id: URL { url }
 
-    /// Callosum's own copies once saved, else the files being sent.
-    static func of(saved: Turn?, sending: [URL] = []) -> [Self] {
+    /// The file on this Mac, fetched from its host first if needed.
+    @MainActor func local() async throws -> URL {
+        if let hosted { try await hosted.store.fetch(hosted, to: url) }
+        return url
+    }
+
+    /// Callosum's own copies once saved, else the files being sent. With
+    /// `hosted`, a host keeps the saved ones.
+    @MainActor
+    static func of(saved: Turn?, sending: [URL] = [], hosted: HostedFiles? = nil) -> [Self] {
+        if let saved, let hosted {
+            return (saved.attachments ?? []).enumerated().map { index, file in
+                Self(name: file.name, url: hosted.destination(runID: saved.runID, index: index, name: file.name),
+                     hosted: .init(store: hosted, runID: saved.runID, index: index, size: file.size, isImage: file.image == true))
+            }
+        }
         if let saved {
-            return (saved.attachments ?? []).map { Self(name: $0.name, url: URL(fileURLWithPath: $0.path)) }
+            return (saved.attachments ?? []).compactMap { file in
+                file.path.map { Self(name: file.name, url: URL(fileURLWithPath: $0)) }
+            }
         }
         return sending.map { Self(name: $0.lastPathComponent, url: $0) }
     }
@@ -133,15 +151,18 @@ struct SentAttachment: Identifiable, Equatable {
 
 /// An image as itself, any other file as its icon and name. Clicking previews it.
 private struct AttachmentTile: View {
-    let name: String
-    let url: URL
+    let file: SentAttachment
     let height: CGFloat
     @State private var image: CGImage?
+    @State private var opening = false
+    @State private var failure: String?
     @State private var preview: URL?
     @Environment(\.displayScale) private var scale
 
+    private var name: String { file.name }
+
     var body: some View {
-        Button { preview = url } label: {
+        Button(action: open) {
             if let image {
                 Image(decorative: image, scale: scale)
                     .resizable()
@@ -153,7 +174,7 @@ private struct AttachmentTile: View {
                     .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(.separator) }
             } else {
                 HStack(spacing: 8) {
-                    Image(nsImage: NSWorkspace.shared.icon(for: UTType(filenameExtension: url.pathExtension) ?? .data))
+                    Image(nsImage: NSWorkspace.shared.icon(for: UTType(filenameExtension: file.url.pathExtension) ?? .data))
                         .resizable()
                         .frame(width: 28, height: 28)
                     // Only a long name needs a limit; a frame would pad a short one.
@@ -163,6 +184,11 @@ private struct AttachmentTile: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .frame(width: name.count > 24 ? 170 : nil)
+                    if opening {
+                        ProgressView().controlSize(.mini)
+                    } else if failure != nil {
+                        Image(systemName: "exclamationmark.triangle").foregroundStyle(.secondary)
+                    }
                 }
                 .padding(.leading, 10)
                 .padding(.trailing, 20)
@@ -172,9 +198,36 @@ private struct AttachmentTile: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Attachment \(name)")
-        .help(name)
+        .accessibilityValue(failure ?? "")
+        .help(failure.map { "Couldn’t load \(name). Click to try again. \($0)" } ?? name)
         .quickLookPreview($preview)
-        .task(id: url) { image = await Self.thumbnail(url, pixels: height * 2 * scale) }
+        .task(id: file.id) {
+            // Of a host's files only images are fetched to be shown, once their tile appears.
+            guard file.hosted?.isImage != false else { return }
+            await load()
+        }
+    }
+
+    private func open() {
+        guard !opening else { return }
+        Task {
+            opening = true
+            if let url = await load() { preview = url }
+            opening = false
+        }
+    }
+
+    @discardableResult
+    private func load() async -> URL? {
+        do {
+            let url = try await file.local()
+            failure = nil
+            if image == nil { image = await Self.thumbnail(url, pixels: height * 2 * scale) }
+            return url
+        } catch {
+            failure = error.localizedDescription
+            return nil
+        }
     }
 
     private nonisolated static func thumbnail(_ url: URL, pixels: CGFloat) async -> CGImage? {

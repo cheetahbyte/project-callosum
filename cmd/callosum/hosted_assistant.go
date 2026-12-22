@@ -12,10 +12,12 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
+	"github.com/cheetahbyte/project-callosum/internal/attachment"
 	"github.com/cheetahbyte/project-callosum/internal/hosted/client"
 	"github.com/cheetahbyte/project-callosum/internal/hosted/wire"
 	"github.com/cheetahbyte/project-callosum/internal/inference"
@@ -25,13 +27,20 @@ import (
 
 const hostAssistantUsage = `Usage: callosum host assistant --credential-file FILE list
        callosum host assistant --credential-file FILE chat-show ID
-       callosum host assistant --credential-file FILE chat [--request-id ID] [--upstream U] [--model M] [--effort E] ID "message"
+       callosum host assistant --credential-file FILE chat [--request-id ID] [--upstream U] [--model M] [--effort E]
+                               [--attach FILE]... ID "message"
+       callosum host assistant --credential-file FILE attachment ID RUN_ID INDEX
        callosum host assistant --credential-file FILE stop ID
 
 Use the assistants of a paired personal host. FILE holds the enrollment as
 JSON, with its address, and must be private; "-" reads it from stdin. It is
 never printed. list and chat-show print the JSON of read assistants and
-assistant chat-show; chat streams like assistant chat.
+assistant chat-show, without the paths of attachments, which are on the host;
+chat streams like assistant chat.
+
+--attach FILE, up to ten times, uploads a copy of a local file with the
+message. attachment writes the bytes of a file sent with turn RUN_ID to
+stdout; INDEX is its position in that turn's attachments, from 0.
 
 The host owns the turn: Ctrl-C or a lost connection only stops following
 it. Without a "run=ID outcome=..." line the outcome is unknown; read it with
@@ -41,6 +50,9 @@ current turn, not project work it started.`
 
 // maxCredential bounds an enrollment file.
 const maxCredential = 64 << 10
+
+// hostTransferTimeout bounds sending or receiving attachments.
+const hostTransferTimeout = 10 * time.Minute
 
 // hostAssistantCommand runs `callosum host assistant ...` against a paired
 // host. It only translates the command line and renders what the host says.
@@ -60,14 +72,16 @@ func hostAssistantCommand(args []string, in io.Reader, out, errOut io.Writer) in
 		return usageError()
 	}
 	sub := flags.Arg(0)
-	arity, known := map[string]int{"list": 0, "chat-show": 1, "chat": 2, "stop": 1}[sub]
+	arity, known := map[string]int{"list": 0, "chat-show": 1, "chat": 2, "stop": 1, "attachment": 3}[sub]
 	if !known {
 		return usageError()
 	}
 	turn := flag.NewFlagSet("callosum host assistant "+sub, flag.ContinueOnError)
 	turn.SetOutput(io.Discard)
 	req := wire.AssistantChatRequest{RequestID: rand.Text()}
+	var paths attachFlags
 	if sub == "chat" {
+		turn.Var(&paths, "attach", "")
 		turn.StringVar(&req.RequestID, "request-id", req.RequestID, "")
 		turn.StringVar(&req.Upstream, "upstream", "", "")
 		turn.StringVar(&req.Model, "model", "", "")
@@ -80,8 +94,18 @@ func hostAssistantCommand(args []string, in io.Reader, out, errOut io.Writer) in
 	pos := turn.Args()
 	bad := err != nil || len(pos) != arity || blank(pos)
 	turn.Visit(func(f *flag.Flag) { bad = bad || strings.TrimSpace(f.Value.String()) == "" })
+	index := 0
+	if sub == "attachment" && !bad {
+		index, err = strconv.Atoi(pos[2])
+		bad = err != nil || index < 0
+	}
 	if bad {
 		return usageError()
+	}
+	files, err := attachment.Read(paths)
+	if err != nil {
+		_, _ = fmt.Fprintf(errOut, "callosum: %v; nothing was sent\n", err)
+		return 1
 	}
 
 	c, err := pairedClient(*file, in)
@@ -98,9 +122,11 @@ func hostAssistantCommand(args []string, in io.Reader, out, errOut io.Writer) in
 		return showHosted(h, func(ctx context.Context) (runtime.ConversationView, error) { return c.AssistantChat(ctx, pos[0]) })
 	case "stop":
 		return h.stop(pos[0])
+	case "attachment":
+		return h.attachment(pos[0], pos[1], index)
 	}
 	req.Prompt = pos[1]
-	return h.chat(pos[0], req)
+	return h.chat(pos[0], req, files)
 }
 
 // pairedClient reads the enrollment in file, or on in for "-". Errors never
@@ -167,14 +193,33 @@ func (h hostedAssistants) stop(assistant string) int {
 	return 0
 }
 
-func (h hostedAssistants) chat(assistant string, req wire.AssistantChatRequest) int {
+// attachment writes a saved file to out once it arrived whole.
+func (h hostedAssistants) attachment(assistant, runID string, index int) int {
+	ctx, cancel := context.WithTimeout(context.Background(), hostTransferTimeout)
+	defer cancel()
+	data, err := h.c.AssistantAttachment(ctx, assistant, runID, index)
+	if err != nil {
+		return h.failed(err)
+	}
+	if _, err = h.out.Write(data); err != nil {
+		_, _ = fmt.Fprintln(h.errOut, "callosum: could not write the attachment")
+		return 1
+	}
+	return 0
+}
+
+func (h hostedAssistants) chat(assistant string, req wire.AssistantChatRequest, files []attachment.Item) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	sctx, cancel := context.WithTimeout(ctx, hostCallTimeout)
-	started, err := h.c.SendAssistantChat(sctx, assistant, req)
+	timeout := hostCallTimeout
+	if len(files) > 0 {
+		timeout = hostTransferTimeout
+	}
+	sctx, cancel := context.WithTimeout(ctx, timeout)
+	started, err := h.c.SendAssistantChat(sctx, assistant, req, files...)
 	cancel()
 	if err != nil {
-		if refused := (*client.Error)(nil); errors.As(err, &refused) {
+		if refused := (*client.Error)(nil); errors.As(err, &refused) || errors.Is(err, client.ErrNoAttachments) {
 			return h.failed(err)
 		}
 		_, _ = fmt.Fprintf(h.errOut, "callosum: the host did not confirm the message; it may have started: send it again with --request-id %s to follow it without starting another\n", req.RequestID)
@@ -283,6 +328,8 @@ func (h hostedAssistants) failed(err error) int {
 		msg = "the host's certificate is not the one this device was paired with; nothing was sent"
 	case client.IsCode(err, wire.CodeUnauthenticated), client.IsCode(err, wire.CodeRevoked):
 		msg = "the host no longer accepts this device; pair it again"
+	case errors.Is(err, client.ErrNoAttachments):
+		msg = "the host's Callosum is too old for attachments; update it; nothing was sent"
 	case errors.As(err, &refused) && refused.Status == http.StatusNotFound && refused.Message == "no such endpoint":
 		msg = "the host's Callosum is too old for this; update it"
 	case errors.As(err, &refused):

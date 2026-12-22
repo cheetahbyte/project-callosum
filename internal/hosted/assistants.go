@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/cheetahbyte/project-callosum/internal/hosted/wire"
+	"github.com/cheetahbyte/project-callosum/internal/remote"
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
@@ -25,6 +26,7 @@ func (h *Host) assistantRoutes(mux *http.ServeMux) {
 	}
 	mux.HandleFunc("GET /v1/assistants", durable(h.handleAssistants))
 	mux.HandleFunc("GET /v1/assistants/{id}/chat", durable(h.handleAssistantChat))
+	mux.HandleFunc("GET /v1/assistants/{id}/chat/{run}/attachments/{index}", durable(h.handleAssistantAttachment))
 	mux.HandleFunc("POST /v1/assistants/{id}/chat", durable(h.handleAssistantSend))
 	mux.HandleFunc("POST /v1/assistants/{id}/stop", durable(h.handleAssistantStop))
 }
@@ -44,6 +46,14 @@ func (h *Host) handleAssistantChat(w http.ResponseWriter, req *http.Request) {
 		h.writeError(w, ref.status, ref.code, ref.message)
 		return
 	}
+	if _, isRemote := remote.PrincipalFrom(req.Context()); isRemote {
+		// A path of this machine could name another file on the client's.
+		for _, turn := range view.Turns {
+			for i := range turn.Attachments {
+				turn.Attachments[i].Path = ""
+			}
+		}
+	}
 	h.writeJSON(w, http.StatusOK, view)
 }
 
@@ -60,7 +70,19 @@ func (h *Host) readAssistantChat(ctx context.Context, assistant string) (runtime
 
 func (h *Host) handleAssistantSend(w http.ResponseWriter, req *http.Request) {
 	var input wire.AssistantChatRequest
-	msg := decodeBody(w, req, &input, "assistant chat request")
+	target := agentTarget{assistant: req.PathValue("id")}
+	var msg string
+	if boundary, ok := isUpload(req); ok {
+		files, ref := h.receive(w, req, boundary, &input)
+		if ref != nil {
+			h.writeError(w, ref.status, ref.code, ref.message)
+			return
+		}
+		defer files.discard()
+		target.files = files
+	} else {
+		msg = decodeBody(w, req, &input, "assistant chat request")
+	}
 	start := wire.StartRequest{
 		RequestID: input.RequestID, Prompt: input.Prompt,
 		Upstream: input.Upstream, Model: input.Model, Effort: input.Effort, TimeoutMS: input.TimeoutMS,
@@ -72,7 +94,9 @@ func (h *Host) handleAssistantSend(w http.ResponseWriter, req *http.Request) {
 		h.writeError(w, http.StatusBadRequest, wire.CodeInvalidRequest, msg)
 		return
 	}
-	h.start(w, req, start, agentTarget{assistant: req.PathValue("id")})
+	if r := h.start(w, req, start, target); r != nil && target.files != nil {
+		<-r.ready // the turn has read the files, even if the client left
+	}
 }
 
 // handleAssistantStop cancels the main chat's current turn. A host run

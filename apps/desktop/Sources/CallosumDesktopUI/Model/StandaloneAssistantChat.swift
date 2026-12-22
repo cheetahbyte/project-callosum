@@ -42,6 +42,7 @@ final class StandaloneAssistantChat {
     /// the host runs at most once.
     private struct Unconfirmed {
         let text: String
+        let files: [URL]
         let requestID: String
         /// The runs saved before it was sent.
         let earlier: Set<String>
@@ -54,6 +55,7 @@ final class StandaloneAssistantChat {
          activeAssistants: @escaping () -> [Assistant]?, defaultModel: @escaping () -> TurnModelChoice = { .init() }) {
         self.assistant = assistant
         self.owner = owner
+        hostedFiles = if case .host(_, let command) = owner { HostedFiles(command: command, assistantID: assistant.id) } else { nil }
         self.retryDelay = retryDelay
         self.activeAssistants = activeAssistants
         self.defaultModel = defaultModel
@@ -64,7 +66,10 @@ final class StandaloneAssistantChat {
         if case .host(let address, _) = owner { address } else { nil }
     }
 
-    /// This Mac's skills and files do not exist on a host, so its chats take text only.
+    /// The files a host keeps for this chat; nil for a chat of this Mac.
+    @ObservationIgnored let hostedFiles: HostedFiles?
+
+    /// This Mac's skills do not exist on a host.
     var composerSkills: ComposerSkills? {
         guard case .local(let tool) = owner else { return nil }
         return .init(executable: tool.executable, workspace: tool.checkout, userOnly: true)
@@ -198,10 +203,13 @@ final class StandaloneAssistantChat {
     /// Lets the host's record decide what became of a reply this app no longer streams.
     private func reconcile() {
         if let sent = unconfirmed,
-           savedTurns.contains(where: { $0.userMessage == sent.text && !sent.earlier.contains($0.runID) }) {
+           savedTurns.contains(where: {
+               // The host may rename a file, so only their number identifies the message.
+               $0.userMessage == sent.text && $0.attachments?.count ?? 0 == sent.files.count && !sent.earlier.contains($0.runID)
+           }) {
             unconfirmed = nil
             reply = nil
-            if draft == sent.text { draft = "" }
+            if draft == sent.text, attachments == sent.files { (draft, attachments) = ("", []) }
         }
         guard process == nil else { return }
         if let last = savedTurns.last, last.outcome == "unfinished" {
@@ -239,11 +247,11 @@ final class StandaloneAssistantChat {
     @discardableResult
     func send() -> Task<Void, Never> {
         guard canSend, let message else { return Task {} }
-        let original = draft, files = host == nil ? attachments : []
+        let original = draft, files = attachments
         let text = message.text
         var session = FollowUpSession(conversationID: nil, isStart: savedTurns.isEmpty, checkout: composerSkills?.workspace.path ?? "",
                                       text: text, attachments: files)
-        let requestID = unconfirmed?.text == text ? unconfirmed?.requestID ?? "" : UUID().uuidString
+        let requestID = if let unconfirmed, unconfirmed.text == text, unconfirmed.files == files { unconfirmed.requestID } else { UUID().uuidString }
         let earlier = Set(savedTurns.map(\.runID))
         let child: FollowUp
         do {
@@ -252,7 +260,7 @@ final class StandaloneAssistantChat {
                 child = try tool.assistantChat(id: assistant.id, message: text, choice: defaultModel(), skill: message.skill,
                                                attachments: files)
             case .host(_, let command):
-                child = try command.chat(assistantID: assistant.id, message: text, requestID: requestID)
+                child = try command.chat(assistantID: assistant.id, message: text, requestID: requestID, attachments: files)
             }
         } catch {
             session.launchError = error.localizedDescription
@@ -313,7 +321,7 @@ final class StandaloneAssistantChat {
                             await reload().value
                             break
                         }
-                        unconfirmed = Unconfirmed(text: text, requestID: requestID, earlier: earlier)
+                        unconfirmed = Unconfirmed(text: text, files: files, requestID: requestID, earlier: earlier)
                     }
                     reply?.work.finish()
                     reply?.exitStatus = status
@@ -376,6 +384,7 @@ final class StandaloneAssistantChat {
     /// work its commands still run. A host's work continues without this app.
     func stopAll() {
         guard host == nil else {
+            hostedFiles?.removeAll()
             // The command is left alone: it may still be delivering the message.
             following?.cancel()
             following = nil

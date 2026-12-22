@@ -82,7 +82,10 @@ func (h *Host) handleStart(w http.ResponseWriter, req *http.Request) {
 
 // agentTarget selects who takes a turn: a project agent, or, without a
 // project, an assistant in its main chat. The zero value is neither.
-type agentTarget struct{ project, assistant string }
+type agentTarget struct {
+	project, assistant string
+	files              *upload // sent with a main chat message, or nil
+}
 
 // mainChat is the assistant whose main chat the turn belongs to, or "".
 func (t agentTarget) mainChat() string {
@@ -142,15 +145,17 @@ func unsupportedStart(start wire.StartRequest, isRemote, durable bool) string {
 	return ""
 }
 
-func (h *Host) start(w http.ResponseWriter, req *http.Request, start wire.StartRequest, target agentTarget) {
+// start answers a start request. It returns the run holding the request ID,
+// if any, which may not have started yet when the client left.
+func (h *Host) start(w http.ResponseWriter, req *http.Request, start wire.StartRequest, target agentTarget) *run {
 	_, isRemote := remote.PrincipalFrom(req.Context())
 	if msg := unsupportedStart(start, isRemote, h.opts.Runtime != nil); msg != "" {
 		h.writeError(w, http.StatusBadRequest, wire.CodeInvalidRequest, msg)
-		return
+		return nil
 	}
 	if start.Workspace != "" && !h.serves(start.Workspace) {
 		h.writeError(w, http.StatusConflict, wire.CodeWorkspaceMismatch, "the host does not serve that workspace; see GET /v1/host")
-		return
+		return nil
 	}
 	timeout := h.opts.DefaultTimeout
 	if start.TimeoutMS > 0 {
@@ -161,6 +166,9 @@ func (h *Host) start(w http.ResponseWriter, req *http.Request, start wire.StartR
 		key = runtime.AssistantChatRequestPrefix + key
 		named := start
 		named.ConversationID = target.assistant // the ID names its assistant
+		if target.files != nil {
+			named.Attachments = target.files.ids
+		}
 		sum = requestSum(named)
 	}
 	if target.project != "" {
@@ -186,17 +194,18 @@ func (h *Host) start(w http.ResponseWriter, req *http.Request, start wire.StartR
 		}
 	})
 	if !accepted {
-		return
+		return nil
 	}
 	if ref != nil {
 		h.writeError(w, ref.status, ref.code, ref.message)
-		return
+		return nil
 	}
+	reserved := r
 
 	select {
 	case <-r.ready:
 	case <-req.Context().Done():
-		return // the client left; the run continues
+		return reserved // the client left; the run continues
 	}
 	r.mu.Lock()
 	ref = r.refusal
@@ -205,18 +214,19 @@ func (h *Host) start(w http.ResponseWriter, req *http.Request, start wire.StartR
 		// The work history accepted the request ID: report that run.
 		if r, ref = h.find(req.Context(), ref.duplicate); ref == nil {
 			h.writeJSON(w, http.StatusOK, wire.StartResponse{Run: r.snapshot(), Duplicate: true})
-			return
+			return reserved
 		}
 	}
 	if ref != nil {
 		h.writeError(w, ref.status, ref.code, ref.message)
-		return
+		return reserved
 	}
 	status := http.StatusCreated
 	if existing {
 		status = http.StatusOK
 	}
 	h.writeJSON(w, status, wire.StartResponse{Run: r.snapshot(), Duplicate: existing})
+	return reserved
 }
 
 // requestSum identifies the conversation, pin, prompt, and explicit model
@@ -240,7 +250,12 @@ func decodeBody(w http.ResponseWriter, req *http.Request, v any, what string) (m
 	_ = rc.SetReadDeadline(time.Now().Add(bodyReadTimeout))
 	defer func() { _ = rc.SetReadDeadline(time.Time{}) }()
 
-	dec := json.NewDecoder(http.MaxBytesReader(w, req.Body, maxBody))
+	return decodeObject(http.MaxBytesReader(w, req.Body, maxBody), v, what)
+}
+
+// decodeObject is decodeBody for a body already bounded to maxBody.
+func decodeObject(body io.Reader, v any, what string) (msg string) {
+	dec := json.NewDecoder(body)
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
 		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {

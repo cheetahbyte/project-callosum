@@ -234,6 +234,8 @@ Follow the [Linux setup guide](docs/managed-hosting.md) to provision separate ru
 
 For an existing `host serve --listen HOST:PORT`, use `callosum device invite mac` from the host checkout. Transfer its single-use output privately. It expires in ten minutes or on restart. The CLI equivalent of connecting a device is `callosum device redeem` with the invitation on stdin. Protect the JSON credential it emits. Use `callosum host assistant --credential-file - list` with that JSON on stdin to see the host's assistants, then replace `list` with `chat ID 'message'`, `chat-show ID` or `stop ID`. `callosum host soma --credential-file - connect https://soma.example` signs that host in to your Soma account with a code; the token stays on the host. Closing the client detaches without cancelling the turn.
 
+To send a file to a paired assistant, use the Mac paperclip or `callosum host assistant --credential-file - chat --attach "$PWD/notes.txt" ID 'Review these notes'`. The command uploads the bytes; the runtime keeps a copy with the message. Both the host and the client must be updated for [attachments](docs/specs/0069-message-attachments.md). Older hosts still accept text, but a message with files is refused rather than silently dropping the files.
+
 ### Host-owned checks
 
 Use the [local host's job API](docs/specs/0047-host-owned-jobs.md) to keep a long check running after its client disconnects. In the intended checkout, run `callosum host serve --socket PATH` with an absolute socket path in a private directory. In another terminal, set `socket` to the same path and submit an argument vector (no shell expansion):

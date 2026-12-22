@@ -80,6 +80,8 @@ import "time"
 const (
 	ContentJSON   = "application/json"
 	ContentStream = "application/x-ndjson"
+	ContentUpload = "multipart/form-data"
+	ContentBytes  = "application/octet-stream"
 )
 
 // StartRequest asks the host to start one run.
@@ -162,6 +164,9 @@ type HostInfo struct {
 	// Workspace is the canonical absolute workspace of a durable host: free
 	// of symlinks. It is empty for an in-memory host.
 	Workspace string `json:"workspace,omitempty"`
+	// Attachments reports a host that takes files with an assistant chat
+	// message. Without it, a client must not send a message that has some.
+	Attachments bool `json:"attachments,omitempty"`
 }
 
 // StartResponse reports the run a StartRequest refers to.
