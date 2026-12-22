@@ -139,6 +139,9 @@ func settingsText(s runtime.Settings) string {
 	token, source := "unset", "default"
 	if s.TokenSet {
 		token, source = "set", "env"
+		if s.Endpoint.Source == "connection" {
+			source = "connection"
+		}
 	}
 	_, _ = fmt.Fprintf(&b, "token=%s source=%s\n", token, source)
 	return b.String()

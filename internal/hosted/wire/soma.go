@@ -1,0 +1,33 @@
+package wire
+
+// # Soma
+//
+// A durable host lets its clients, on the socket and paired, connect its
+// runtime to Soma (spec 0072):
+//
+//	GET  /v1/soma                                  -> runtime.SomaStatus
+//	POST /v1/soma/sign-in SomaSignInRequest        -> runtime.SomaStatus, once there is a code to show or none can be had
+//	POST /v1/soma/sign-in/cancel SomaCancelRequest -> runtime.SomaStatus; idempotent
+//	POST /v1/soma/model SomaModelRequest           -> runtime.SomaStatus
+//	GET  /v1/models                                -> runtime.ModelCatalog
+//
+// The token stays with the runtime: no response carries it. A sign-in goes on
+// after a disconnect; read its progress with GET /v1/soma. It ends when the
+// client that began it is revoked, and is forgotten when the host stops.
+
+// SomaSignInRequest begins a sign-in and replaces an open one.
+type SomaSignInRequest struct {
+	// Endpoint is the Soma server; empty keeps the one in use.
+	Endpoint string `json:"endpoint,omitempty"`
+}
+
+// SomaCancelRequest names the sign-in to cancel.
+type SomaCancelRequest struct {
+	ID string `json:"id"`
+}
+
+// SomaModelRequest chooses the default model of the Soma connection.
+type SomaModelRequest struct {
+	Upstream string `json:"upstream"`
+	Model    string `json:"model"`
+}

@@ -19,6 +19,12 @@ final class PersonalHost: Identifiable {
     @ObservationIgnored private let store: any HostCredentialStore
     @ObservationIgnored private let retryDelay: Duration
     @ObservationIgnored private var reading: Task<Void, Never>?
+    @ObservationIgnored private var executable: URL?
+    /// The host's own Soma account. Needs no assistant on the host.
+    @ObservationIgnored private(set) lazy var soma = HostSoma(retryDelay: retryDelay * 2) { [weak self] in
+        guard let self else { throw CancellationError() }
+        return try await connection()
+    }
 
     init(address: String, store: any HostCredentialStore, retryDelay: Duration) {
         self.address = address
@@ -29,12 +35,12 @@ final class PersonalHost: Identifiable {
     @discardableResult
     func reload(executable: URL?) -> Task<Void, Never> {
         reading?.cancel()
+        self.executable = executable
         if command?.executable != executable { drop() }
         if assistants.value == nil { assistants = .loading }
         let task = Task {
             do {
-                guard let executable else { throw CommandError.invalidRequest("Choose Callosum in Settings.") }
-                let command = PersonalHostCommand(executable: executable, credential: try await readCredential())
+                let command = try await connection()
                 let listed = try await command.assistants()
                 guard !Task.isCancelled else { return }
                 self.command = command
@@ -65,6 +71,12 @@ final class PersonalHost: Identifiable {
     /// Stops following every chat. Work on the host continues.
     func detach() {
         for chat in chats.values { chat.stopAll() }
+        soma.stopFollowing()
+    }
+
+    private func connection() async throws -> PersonalHostCommand {
+        guard let executable else { throw CommandError.invalidRequest("Choose Callosum in Settings.") }
+        return PersonalHostCommand(executable: executable, credential: try await readCredential())
     }
 
     private func drop() {

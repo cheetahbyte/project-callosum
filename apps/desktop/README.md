@@ -122,7 +122,9 @@ Its assistants appear in the main sidebar below this Mac’s, with the address b
 - **Unreachable hosts** keep the assistants already listed in this session. Nothing runs on this Mac instead.
 - **Remove…** deletes the credential from this Mac only. Run `callosum host revoke NAME` on the host to end its access. If pairing fails partway, check `callosum host list` there; if this Mac is listed, revoke it and invite it under another name.
 
-Hosted chats take text only: no attachments, skills, model choice, avatar changes or links to project work. The menu bar and assistant settings cover this Mac’s assistants only.
+**Connect Soma.** Under the host in **Settings → Personal Hosts**, enter your Soma server and click **Connect Soma**. Click **Open Approval Page**, sign in and enter the code shown. The app follows the sign-in until it is approved, denied or expired; **Cancel** ends it. Then choose the host’s default model. The host performs the sign-in and keeps the token: the app never receives it. You can close the app while the host waits. If Soma revokes the connection, the host’s entry says so; click **Reconnect Soma**. This Mac stays paired. A host its operator configured by hand shows **Configured on the host** and keeps working until you connect it. The app uses `callosum host soma --credential-file -`.
+
+Hosted chats take text only: no attachments, skills, per-message model choice, avatar changes or links to project work. The menu bar and assistant settings cover this Mac’s assistants only.
 
 ## Assistants
 

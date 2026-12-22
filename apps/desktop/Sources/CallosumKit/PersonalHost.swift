@@ -52,6 +52,36 @@ public struct PersonalHostCommand: Sendable {
         return try ReadJSON.decode(ConversationView.self, from: await perform(["chat-show", assistantID])).turns
     }
 
+    /// The host's Soma configuration and the progress of a sign-in.
+    public func soma() async throws -> SomaStatus { try await soma(["status"]) }
+
+    /// Begins connecting the host to Soma, at the server it uses unless another
+    /// is named. The host waits for the approval, also without this app.
+    public func connectSoma(endpoint: String?) async throws -> SomaStatus {
+        try await soma(["connect"] + (endpoint.map { [$0] } ?? []))
+    }
+
+    public func cancelSomaSignIn(id: String) async throws -> SomaStatus {
+        try Callosum.require(id, "sign-in ID")
+        return try await soma(["cancel", id])
+    }
+
+    /// Sets the default model of the host's Soma connection.
+    public func chooseSomaModel(upstream: String, model: String) async throws -> SomaStatus {
+        try Callosum.require(upstream, "upstream")
+        try Callosum.require(model, "model")
+        return try await soma(["use", upstream, model])
+    }
+
+    /// The models the host's own Soma account offers.
+    public func models() async throws -> ModelCatalog {
+        try ModelCatalog(ReadJSON.decode(ModelCatalog.Response.self, from: await perform(["models"], of: "soma")))
+    }
+
+    private func soma(_ arguments: [String]) async throws -> SomaStatus {
+        try ReadJSON.decode(SomaStatus.self, from: await perform(arguments, of: "soma"))
+    }
+
     /// Stops the assistant's active turn on the host.
     public func stop(assistantID: String) async throws {
         try Callosum.require(assistantID, "assistant ID")
@@ -64,14 +94,14 @@ public struct PersonalHostCommand: Sendable {
     public func chat(assistantID: String, message: String, requestID: String) throws -> FollowUp {
         try Callosum.require(assistantID, "assistant ID")
         try Callosum.require(message, "message")
-        return try ProcessRunner.stream(executable, arguments: Self.arguments + ["chat", "--request-id", requestID, assistantID, message],
+        return try ProcessRunner.stream(executable, arguments: Self.arguments(of: "assistant") + ["chat", "--request-id", requestID, assistantID, message],
                                         in: Self.directory, input: credential) { FollowUpEvent($0) }
     }
 
-    private static let arguments = ["host", "assistant", "--credential-file", "-"]
+    private static func arguments(of command: String) -> [String] { ["host", command, "--credential-file", "-"] }
 
-    private func perform(_ arguments: [String]) async throws -> ProcessOutput {
-        try await Self.output(executable, Self.arguments + arguments, input: credential, timeout: timeout)
+    private func perform(_ arguments: [String], of command: String = "assistant") async throws -> ProcessOutput {
+        try await Self.output(executable, Self.arguments(of: command) + arguments, input: credential, timeout: timeout)
     }
 
     private static func output(_ executable: URL, _ arguments: [String], input: Data, timeout: Duration) async throws -> ProcessOutput {

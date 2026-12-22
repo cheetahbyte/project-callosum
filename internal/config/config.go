@@ -2,8 +2,8 @@
 // upstream, model and reasoning effort, each with the layer that set it.
 //
 // Precedence, highest first: the request (a flag, a session command or an
-// embedding caller's choice), environment, project file, user file,
-// built-in default. For continuations, the last saved target takes
+// embedding caller's choice), the runtime's own Soma connection, environment,
+// project file, user file, built-in default. For continuations, the last saved target takes
 // precedence over the environment and files, below explicit choices.
 //
 //	eff, err := config.Load(config.Input{
@@ -47,6 +47,7 @@ type Source string
 // Load: it marks a setting taken from a saved conversation.
 const (
 	SourceRequest      Source = "request"
+	SourceConnection   Source = "connection"
 	SourceEnv          Source = "env"
 	SourceProject      Source = "project"
 	SourceUser         Source = "user"
@@ -103,8 +104,9 @@ type Effective struct {
 	Model         Setting
 	// Effort is one of Efforts or EffortDefault.
 	Effort Setting
-	// TokenSet says whether the environment holds a token. Its value is
-	// never part of the configuration.
+	// TokenSet says whether a token is known: from the request, the Soma
+	// connection when Endpoint has SourceConnection, or the environment. Its
+	// value is never part of the configuration.
 	TokenSet bool
 }
 
@@ -120,6 +122,17 @@ type Input struct {
 	// or "". TokenSet says the request brought a token.
 	Endpoint, Upstream, Model, Effort string
 	TokenSet                          bool
+	// Connection is the Soma sign-in the runtime keeps, or nil. A request
+	// with an endpoint or token of its own does not use it.
+	Connection *Connection
+}
+
+// Connection is a Soma sign-in without its token. Its endpoint and token
+// belong together: neither combines with one from another layer.
+type Connection struct {
+	Endpoint string
+	// Upstream and Model are the target chosen for it, or "".
+	Upstream, Model string
 }
 
 // FileError reports a configuration file that was refused.
@@ -168,13 +181,17 @@ func Load(in Input) (Effective, error) {
 			return eff, fmt.Errorf("%s must not contain control characters", name.what)
 		}
 	}
-	eff.Endpoint = first(Setting{}, Setting{in.Endpoint, SourceRequest}, Setting{env(EnvEndpoint), SourceEnv}, Setting{user["endpoint"], SourceUser})
-	eff.Upstream = first(Setting{}, Setting{in.Upstream, SourceRequest}, Setting{env(EnvUpstream), SourceEnv}, Setting{user["upstream"], SourceUser})
-	eff.Model = first(Setting{}, Setting{in.Model, SourceRequest}, Setting{env(EnvModel), SourceEnv},
+	var conn Connection
+	if in.Connection != nil && in.Endpoint == "" && !in.TokenSet {
+		conn = *in.Connection
+	}
+	eff.Endpoint = first(Setting{}, Setting{in.Endpoint, SourceRequest}, Setting{conn.Endpoint, SourceConnection}, Setting{env(EnvEndpoint), SourceEnv}, Setting{user["endpoint"], SourceUser})
+	eff.Upstream = first(Setting{}, Setting{in.Upstream, SourceRequest}, Setting{conn.Upstream, SourceConnection}, Setting{env(EnvUpstream), SourceEnv}, Setting{user["upstream"], SourceUser})
+	eff.Model = first(Setting{}, Setting{in.Model, SourceRequest}, Setting{conn.Model, SourceConnection}, Setting{env(EnvModel), SourceEnv},
 		Setting{project["model"], SourceProject}, Setting{user["model"], SourceUser})
 	eff.Effort = first(Setting{Value: EffortDefault}, Setting{in.Effort, SourceRequest}, Setting{env(EnvEffort), SourceEnv},
 		Setting{project["effort"], SourceProject}, Setting{user["effort"], SourceUser})
-	eff.TokenSet = in.TokenSet || env(EnvToken) != ""
+	eff.TokenSet = in.TokenSet || conn.Endpoint != "" || env(EnvToken) != ""
 	return eff, nil
 }
 
@@ -338,11 +355,11 @@ type MissingError struct {
 func (e *MissingError) Error() string {
 	switch e.Setting {
 	case "endpoint":
-		return "set " + EnvEndpoint + " before running inference, or endpoint in the user configuration file"
+		return "set " + EnvEndpoint + " before running inference, or endpoint in the user configuration file; on a personal host, connect Soma from the paired Mac"
 	case "token":
-		return "set " + EnvToken + " before running inference; the token is read from the environment only"
+		return "set " + EnvToken + " before running inference; the token is read from the environment only; on a personal host, connect Soma from the paired Mac"
 	case "upstream":
-		return "set " + EnvUpstream + " before running inference, or upstream in the user configuration file"
+		return "set " + EnvUpstream + " before running inference, or upstream in the user configuration file; on a personal host, choose a model on the paired Mac"
 	}
 	return "set " + EnvModel + " before running inference, pass --model, or set model in a configuration file; see: callosum config"
 }

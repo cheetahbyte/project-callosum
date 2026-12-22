@@ -173,8 +173,9 @@ type Host struct {
 	ln     net.Listener
 	lock   *os.File
 	srv    *http.Server
-	jobs   *jobs.Manager // owned by this host, not by a client connection
-	access *remoteAccess // optional network listener and its socket-only administration
+	jobs   *jobs.Manager          // owned by this host, not by a client connection
+	soma   *runtime.SomaConnector // nil for an in-memory host
+	access *remoteAccess          // optional network listener and its socket-only administration
 
 	info wire.HostInfo // Workspace is set for a durable host
 
@@ -241,6 +242,7 @@ func Listen(opts Options) (*Host, error) {
 		listChanged: make(chan struct{}),
 	}
 	if opts.Runtime != nil {
+		h.soma = opts.Runtime.OpenSomaConnector()
 		ctx, cancel := context.WithTimeout(context.Background(), recoverWait)
 		h.jobs, err = opts.Runtime.OpenJobManager(ctx)
 		cancel()
@@ -328,6 +330,9 @@ func (h *Host) Close() error {
 				h.closeErr = errors.Join(h.closeErr, err)
 			}
 		}
+		if h.soma != nil {
+			h.soma.Close()
+		}
 		if h.jobs != nil {
 			h.closeErr = errors.Join(h.closeErr, h.jobs.Close())
 		}
@@ -346,6 +351,9 @@ func (h *Host) shutdown() {
 	h.notifyListLocked()
 	h.mu.Unlock()
 	h.stopRuns()
+	if h.soma != nil {
+		h.soma.Close() // answers the requests that wait for a code
+	}
 }
 
 // listChanges returns a channel that is closed at the next change of the

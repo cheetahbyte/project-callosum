@@ -31,7 +31,7 @@ type CatalogGroup struct {
 // Discover shares one deadline across the whole lookup. Keep results in
 // upstream order regardless of which request finishes first.
 func Discover(ctx context.Context, cfg Config) ([]CatalogGroup, string) {
-	if err := validateConnection(cfg); err != nil {
+	if err := ValidateConnection(cfg); err != nil {
 		return nil, err.Error()
 	}
 	ctx, cancel := context.WithTimeout(ctx, effortCheckTimeout)

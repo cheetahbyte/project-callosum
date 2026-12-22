@@ -44,6 +44,7 @@ const usage = `Usage: callosum [--interactive] [LIMIT FLAGS] [--timeout 30m] [--
        callosum device redeem < invitation
        callosum host serve [--socket PATH] [--listen HOST:PORT]
        callosum host assistant --credential-file - list|chat-show|chat|stop ...
+       callosum host soma --credential-file - status|connect|cancel|models|use ...
        callosum host start [--socket PATH] [--request-id ID] [--timeout 30m] [--detach]
                            [--upstream U] [--model M] [--effort E] "prompt"
        callosum host attach [--socket PATH] [--after N] RUN_ID
@@ -179,11 +180,11 @@ interrupting stops them.
 models --json queries Soma for available upstreams, models and efforts.
 usage --json reads reported provider usage from Soma without starting a turn.
 Settings resolve, highest first, from the command line (--upstream, --model,
---effort), the environment (SOMA_URL, SOMA_UPSTREAM, SOMA_MODEL,
+--effort), a Soma connection made with host soma, the environment (SOMA_URL, SOMA_UPSTREAM, SOMA_MODEL,
 CALLOSUM_EFFORT), the project file .callosum/config.toml (model and effort
 only), the user file config.toml in CALLOSUM_HOME (default ~/.callosum:
 endpoint, upstream, model, effort) and built-in defaults. SOMA_TOKEN is
-read from the environment only. config shows what is in effect and where
+read from the environment only and never used with a connection's endpoint. config shows what is in effect and where
 each value comes from, never the token; it contacts nothing. --effort is
 default (send none), off, minimal, low, medium, high or xhigh; one the
 model does not support is refused, never replaced. Resume uses the last

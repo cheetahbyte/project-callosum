@@ -29,14 +29,6 @@ func (h *Host) routes() http.Handler {
 	mux := h.mux()
 	h.socketJobs(mux)
 	mux.HandleFunc("POST /v1/project-agent-turns", h.handleAgentTurn)
-	// Discovery uses host credentials and is available only on the local socket.
-	mux.HandleFunc("GET /v1/models", func(w http.ResponseWriter, r *http.Request) {
-		if h.opts.Runtime == nil {
-			h.writeError(w, http.StatusBadRequest, wire.CodeInvalidRequest, "model discovery needs a durable host")
-			return
-		}
-		h.writeJSON(w, http.StatusOK, h.opts.Runtime.ModelCatalog(r.Context()))
-	})
 	mux.HandleFunc("GET /v1/usage", func(w http.ResponseWriter, r *http.Request) {
 		if h.opts.Runtime == nil {
 			h.writeError(w, http.StatusBadRequest, wire.CodeInvalidRequest, "provider usage needs a durable host")
@@ -62,6 +54,7 @@ func (h *Host) mux() *http.ServeMux {
 	})
 	mux.HandleFunc("GET /v1/conversations/{id}", h.handleConversation)
 	h.assistantRoutes(mux)
+	h.somaRoutes(mux)
 	mux.HandleFunc("POST /v1/runs", h.handleStart)
 	mux.HandleFunc("POST /v1/runs/{id}/steer", h.handleSteer)
 	mux.HandleFunc("GET /v1/runs/{id}", h.handleSnapshot)

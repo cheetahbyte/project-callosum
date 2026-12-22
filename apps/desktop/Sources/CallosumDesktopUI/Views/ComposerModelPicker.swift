@@ -28,13 +28,15 @@ struct TurnModelPicker: View {
     let discover: () async throws -> ModelCatalog
     var remember: (() -> Void)?
     var assistantDefault = false
+    /// The default of a personal host: a model without an effort.
+    var hostDefault = false
     /// An open menu belongs to one source; it closes when that changes.
     var source: AnyHashable?
     @State private var isPresented = false
 
     var body: some View {
         Button { isPresented.toggle() } label: {
-            if assistantDefault {
+            if assistantDefault || hostDefault {
                 Text("Choose Model…")
             } else {
                 Image(systemName: "cpu")
@@ -43,14 +45,14 @@ struct TurnModelPicker: View {
             }
         }
         .buttonStyle(.glass)
-        .buttonBorderShape(assistantDefault ? .capsule : .circle)
-        .controlSize(.large)
+        .buttonBorderShape(assistantDefault || hostDefault ? .capsule : .circle)
+        .controlSize(hostDefault ? .regular : .large)
         .accessibilityLabel("Choose Model")
         .accessibilityValue(title)
         .help("Choose model and reasoning effort · \(title)")
         .onChange(of: source) { isPresented = false }
         .popover(isPresented: $isPresented, arrowEdge: .top) {
-            ModelMenu(isNew: isNew, assistantDefault: assistantDefault, draft: .init(choice: choice.trimmed), discover: discover,
+            ModelMenu(isNew: isNew, assistantDefault: assistantDefault, hostDefault: hostDefault, draft: .init(choice: choice.trimmed), discover: discover,
                       apply: { choice = $0 }, remember: remember)
         }
     }
@@ -67,6 +69,7 @@ struct TurnModelPicker: View {
 private struct ModelMenu: View {
     let isNew: Bool
     let assistantDefault: Bool
+    let hostDefault: Bool
     @State var draft: ModelPickerState
     let discover: () async throws -> ModelCatalog
     let apply: (TurnModelChoice) -> Void
@@ -86,7 +89,7 @@ private struct ModelMenu: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Choose Model").font(.headline)
-                    Text(assistantDefault ? "Default for this assistant" : "For the next run").font(.caption).foregroundStyle(.secondary)
+                    Text(hostDefault ? "Default on this host" : assistantDefault ? "Default for this assistant" : "For the next run").font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Button {
@@ -144,7 +147,7 @@ private struct ModelMenu: View {
                 LabeledContent("Model") {
                     Text(target).lineLimit(1).truncationMode(.middle).help(target)
                 }
-                effortPicker
+                if !hostDefault { effortPicker }
             }
             .padding(.horizontal, 4)
             if draft.incompatible {
@@ -155,8 +158,10 @@ private struct ModelMenu: View {
                     .font(.caption).foregroundStyle(.orange)
             }
             HStack {
-                Button("Reset") { draft.reset(); searching = true }
-                    .help("Inherit upstream, model and effort")
+                if !hostDefault {
+                    Button("Reset") { draft.reset(); searching = true }
+                        .help("Inherit upstream, model and effort")
+                }
                 if let remember {
                     Button("Remember Default") {
                         apply(draft.choice)
@@ -167,7 +172,7 @@ private struct ModelMenu: View {
                     .disabled(!draft.canApply || loading)
                 }
                 Spacer()
-                Button(assistantDefault ? "Save Default" : "Done") {
+                Button(assistantDefault || hostDefault ? "Save Default" : "Done") {
                     apply(draft.choice)
                     dismiss()
                 }

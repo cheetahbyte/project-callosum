@@ -3,7 +3,6 @@ package runtime
 import (
 	"context"
 
-	"github.com/cheetahbyte/project-callosum/internal/config"
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 )
 
@@ -24,9 +23,10 @@ func (rt *Runtime) ProviderUsage(ctx context.Context) ProviderUsage {
 		out.Error = "could not read provider usage settings"
 		return out
 	}
-	var token string
-	if rt.opt.Environment != nil {
-		token = rt.opt.Environment(config.EnvToken)
+	token, err := rt.token(eff)
+	if err != nil {
+		out.Error = "could not read provider usage settings"
+		return out
 	}
 	windows, reason := inference.ReadUsage(ctx, eff.Inference(token))
 	if reason != "" {

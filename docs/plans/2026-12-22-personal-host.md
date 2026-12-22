@@ -22,6 +22,6 @@ Test-first per behavior. Use focused go test and targeted -race during developme
 ## Deviations
 
 - The registry handles redemption before authenticated routing; no additional listener is needed. The Mac stores credentials in Keychain and uses enrollment on stdin.
-- The first Mac slice covers main chat text only. It reloads history after launch, but unconfirmed sends retain their request ID only within the session. Assistant creation and Soma setup are host-side steps; see [operator guide](../managed-hosting.md).
+- The first Mac slice covers main chat text only. It reloads history after launch, but unconfirmed sends retain their request ID only within the session. Assistant creation is a host-side step. Soma device sign-in followed as a separate slice from the Mac; see [operator guide](../managed-hosting.md).
 - The two-host CLI check passed, including revocation with identical device names. The managed service test uses real processes under the test identity and substitutes systemd and user administration; it does not prove OS isolation.
 - Fixed a nondeterministic negative authentication fixture: changing the first character to `x` did not invalidate a credential already starting with `x`.

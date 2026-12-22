@@ -26,7 +26,16 @@ struct PersonalHostsPanel: View {
             }
             Section("Paired Hosts") {
                 if hosts.hosts.isEmpty { Text("No hosts paired.").foregroundStyle(.secondary) }
-                ForEach(hosts.hosts) { host in
+                if let error = hosts.storeError {
+                    Label(error, systemImage: "exclamationmark.triangle").textSelection(.enabled)
+                }
+                Button("Refresh", systemImage: "arrow.clockwise") {
+                    hosts.reload()
+                    for host in hosts.hosts { host.soma.reload() }
+                }
+            }
+            ForEach(hosts.hosts) { host in
+                Section {
                     LabeledContent {
                         Button("Remove…") { removal = host }
                             .accessibilityLabel("Remove \(host.address)")
@@ -34,16 +43,14 @@ struct PersonalHostsPanel: View {
                         Text(verbatim: host.address)
                         Text(status(of: host)).textSelection(.enabled)
                     }
+                    HostSomaRows(soma: host.soma, address: host.address)
                 }
-                if let error = hosts.storeError {
-                    Label(error, systemImage: "exclamationmark.triangle").textSelection(.enabled)
-                }
-                Button("Refresh", systemImage: "arrow.clockwise") { hosts.reload() }
             }
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
         .frame(maxWidth: 680)
+        .task(id: hosts.hosts.map(\.address)) { for host in hosts.hosts { host.soma.reload() } }
         .alert("Remove \(removal?.address ?? "host")?", isPresented: Binding(
             get: { removal != nil }, set: { if !$0 { removal = nil } }
         ), presenting: removal) { host in

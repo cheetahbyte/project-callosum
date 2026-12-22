@@ -104,6 +104,14 @@ func (rt *Runtime) AssistantChat(ctx context.Context, assistantID, message strin
 	if savedWorkspace != "" && savedWorkspace != workspace {
 		return inference.Result{}, fmt.Errorf("assistant chat workspace changed: %w", ErrWorkspace)
 	}
+	// The model chosen for the Soma connection applies from the next message
+	// on, not only to new chats. Resending a message after that choice changed
+	// is refused as a reused request ID; it never starts a second turn.
+	if opt.Model.Endpoint == "" && opt.Model.Token == "" && opt.Model.Upstream == "" && opt.Model.Model == "" {
+		if conn, connErr := readSomaConnection(rt.opt.DataDir); connErr == nil && conn != nil {
+			opt.Model.Upstream, opt.Model.Model = conn.Upstream, conn.Model
+		}
+	}
 	options := rt.opt
 	options.Workspace = workspace
 	chat := New(options)

@@ -21,6 +21,8 @@ callosum [--model M] [--effort E]                             # interactive sess
 
 Highest first: the request (a flag, a session command or an embedding caller's `Request.Model`), environment, project file, user file, built-in default. Each setting resolves on its own. The environment is a default like the files: the client passes its `SOMA_*` values to the runtime as defaults, and they are never written to a settings file or the history.
 
+A Soma connection made by [device sign-in](0072-managed-hosting.md) ranks between the request and the environment, with source `connection`. It supplies the endpoint and token together, and the upstream and model chosen for it. The runtime keeps it in `soma.json` in its data directory, private to the OS user; it is not a settings file and is not edited by hand.
+
 | Setting | Request | Environment | Project file | User file | Built-in |
 | --- | --- | --- | --- | --- | --- |
 | endpoint | – | `SOMA_URL` | never | `endpoint` | none (required) |
@@ -51,7 +53,7 @@ effort=high source=request
 token=set source=env
 ```
 
-- `source` is `request`, `env`, `project`, `user` or `default`. File `status` is `loaded`, `absent` or, without a usable data directory or workspace, `unavailable` with the path `none`.
+- `source` is `request`, `connection`, `env`, `project`, `user` or `default`. File `status` is `loaded`, `absent` or, without a usable data directory or workspace, `unavailable` with the path `none`.
 - Values are Go-quoted strings; an unset one is the bare word `unset` with `source=default`. `effort` is always a bare word.
 - The token is shown only as `set` or `unset`. An endpoint that does not parse, or carries user information, a query or a fragment, is shown as `endpoint=redacted`.
 - It accepts `--model` and `--effort` to preview them, and no other flag. It does not apply the saved-conversation rule below, which depends on the conversation.

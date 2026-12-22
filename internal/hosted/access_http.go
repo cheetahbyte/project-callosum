@@ -56,6 +56,10 @@ func (h *Host) handleRevokeClient(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	err := h.access.registry.Revoke(name)
+	if err == nil && h.soma != nil {
+		// The device can no longer choose whose Soma account this runtime uses.
+		h.soma.CancelOwned(name)
+	}
 	switch {
 	case errors.Is(err, remote.ErrUnknownClient):
 		h.writeError(w, http.StatusNotFound, wire.CodeInvalidRequest, "no client is paired under that name")

@@ -12,7 +12,12 @@ At `52b3228`, the [host](0016-hosted-connectivity.md) serves a checkout, not a p
 
 **Model access:** Use the existing Soma service. After pairing, each person selects **Connect Soma** on their Mac and approves their runtime's device code in Soma using the existing OIDC sign-in. Soma handles identity and provider credentials. The personal runtime obtains and privately stores its own revocable Soma token so it can work while the Mac is offline. The endpoint may be shared; credentials never fall back to a server-wide token. This is separate from Callosum client pairing.
 
-Axon (`b2a3713`, `docs/configuration.md`) and Crumble (`4b00d6f0`, `apps/docs/content/getting-started/providers.md`) document device sign-in. Callosum at `52b3228` accepts a supplied token; interactive enrollment is proposed.
+Axon (`b2a3713`, `docs/configuration.md`) and Crumble (`4b00d6f0`, `apps/docs/content/getting-started/providers.md`) document device sign-in. Callosum implements the same flow against the pinned Soma `d96eef20e169` (`pkg/server/oauth_device.go`).
+
+- **Ownership:** the runtime requests the code, polls and stores the token in its data directory. Paired clients get the code, approval page, expiry, state and account name, never the token or device code. A sign-in outlives the client's connection. Cancelling it, revoking the device that began it or stopping the host ends it without saving anything.
+- **Binding:** the token is sent only to the endpoint that issued it. Redirects are not followed, and an approval page on another host is refused.
+- **Precedence:** a connection replaces the endpoint and token of the environment and settings files as a pair. Manual configuration applies only while there is no connection. A revoked or damaged connection is reported, never bypassed.
+- **Model:** after connecting, the person chooses a default from their own account's catalog. It applies to new work and to the next message in assistants' main chats.
 
 **Check:** Cancel sign-in before approval and verify no connection is saved. Connect A and B to the same Soma endpoint as different users. Close both clients and restart both runtimes. Verify each can discover its own models. Revoke A's token in Soma: A must request reconnection, B must remain usable and both Macs must remain paired.
 
@@ -20,6 +25,6 @@ Axon (`b2a3713`, `docs/configuration.md`) and Crumble (`4b00d6f0`, `apps/docs/co
 
 **Check:** From a paired Mac on the tailnet, reconnect after a server reboot using the original endpoint. Verify an unpaired tailnet client is denied and neither listener accepts connections on the ordinary LAN address. If the Tailscale address is unavailable at boot, report the listener unavailable and retry without binding to all interfaces.
 
-**Initial implementation:** [Linux provisioning](../managed-hosting.md) uses dedicated system accounts, private homes and hardened systemd units. The [two-runtime test](../../cmd/callosum/server_test.go) uses real host processes but substitutes account administration and service supervision. OS isolation and reboot still need verification on Linux. For now the operator configures per-user Soma credentials manually; interactive sign-in is pending.
+**Initial implementation:** [Linux provisioning](../managed-hosting.md) uses dedicated system accounts, private homes and hardened systemd units. The [two-runtime test](../../cmd/callosum/server_test.go) uses real host processes but substitutes account administration and service supervision. OS isolation and reboot still need verification on Linux. Device sign-in is implemented: [runtime checks](../../internal/runtime/soma_signin_test.go), [paired-client checks](../../internal/hosted/soma_connection_test.go) and [process checks](../../cmd/callosum/hosted_soma_test.go) use a loopback Soma. A sign-in with a real Soma account through OIDC still needs a manual check.
 
 Reverse proxy deployment is deferred; terminating TLS at a proxy would change the pinned trust boundary. No shared projects or central account service in this proposal.

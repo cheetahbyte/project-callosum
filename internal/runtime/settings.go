@@ -21,7 +21,8 @@ const EffortDefault = config.EffortDefault
 func Efforts() []string { return append([]string(nil), config.Efforts...) }
 
 // Setting is a resolved value and the layer that set it: "request",
-// "env", "project", "user", "default" or "conversation".
+// "connection" (the runtime's Soma sign-in), "env", "project", "user",
+// "default" or "conversation".
 type Setting = config.Setting
 
 // SettingsFile is a settings file the runtime looked for, with status
@@ -29,7 +30,7 @@ type Setting = config.Setting
 type SettingsFile = config.File
 
 // Settings is the model configuration in effect, safe to show. Precedence,
-// highest first: the request, the environment defaults, the project file
+// highest first: the request, the runtime's Soma connection, the environment defaults, the project file
 // (Workspace/.callosum/config.toml, which may set only model and effort),
 // the user file (DataDir/config.toml), the built-in default.
 type Settings struct {
@@ -45,7 +46,8 @@ type Settings struct {
 	// Effort is one of Efforts or EffortDefault.
 	Effort Setting
 	// TokenSet says whether a token is known. Its value is never shown; it
-	// comes from the request or the environment default only, never a file.
+	// comes from the request, the Soma connection or the environment default,
+	// never a settings file.
 	TokenSet bool
 }
 
@@ -71,8 +73,17 @@ func (rt *Runtime) loadSettings(choice inference.Config) (config.Effective, erro
 	if !filepath.IsAbs(home) {
 		home = ""
 	}
+	conn, err := readSomaConnection(home)
+	if err != nil {
+		return config.Effective{}, &inference.InputError{Field: "settings", Message: err.Error()}
+	}
+	var connection *config.Connection
+	if conn != nil {
+		connection = &config.Connection{Endpoint: conn.Endpoint, Upstream: conn.Upstream, Model: conn.Model}
+	}
 	eff, err := config.Load(config.Input{
-		Workspace: workspace, Home: home, Getenv: rt.opt.Environment,
+		Connection: connection,
+		Workspace:  workspace, Home: home, Getenv: rt.opt.Environment,
 		Endpoint: choice.Endpoint, Upstream: choice.Upstream, Model: choice.Model, Effort: choice.Effort,
 		TokenSet: choice.Token != "",
 	})
@@ -80,6 +91,23 @@ func (rt *Runtime) loadSettings(choice inference.Config) (config.Effective, erro
 		return eff, &inference.InputError{Field: "settings", Message: err.Error()}
 	}
 	return eff, nil
+}
+
+// token returns the token that belongs to eff's endpoint. Only the endpoint
+// a connection was made with gets its token, even when it is replaced after
+// eff was resolved, and no other token ever stands in for it.
+func (rt *Runtime) token(eff config.Effective) (string, error) {
+	if eff.Endpoint.Source != config.SourceConnection {
+		if rt.opt.Environment == nil {
+			return "", nil
+		}
+		return rt.opt.Environment(config.EnvToken), nil
+	}
+	conn, err := readSomaConnection(rt.opt.DataDir)
+	if err != nil || conn == nil || conn.Endpoint != eff.Endpoint.Value {
+		return "", &inference.InputError{Field: "token", Message: "the Soma connection changed; try again"}
+	}
+	return conn.Token, nil
 }
 
 // emitSettings reports the settings of a run about to be accepted.
@@ -112,8 +140,11 @@ func (rt *Runtime) target(ctx context.Context, eff config.Effective, req Request
 		return inference.Config{}, err
 	}
 	token := req.Model.Token
-	if token == "" && rt.opt.Environment != nil {
-		token = rt.opt.Environment(config.EnvToken)
+	if token == "" {
+		var err error
+		if token, err = rt.token(eff); err != nil {
+			return inference.Config{}, err
+		}
 	}
 	cfg := eff.Inference(token)
 	cfg.Budget = req.Model.Budget

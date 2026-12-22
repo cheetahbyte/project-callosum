@@ -232,7 +232,7 @@ The sections below describe the target architecture, not shipped features.
 
 Follow the [Linux setup guide](docs/managed-hosting.md) to provision separate runtimes on one Tailscale machine, configure Soma and invite a Mac. Each runtime has its own Linux account and data directory. This is not a sandbox. Only pair devices you trust with that account's authority.
 
-For an existing `host serve --listen HOST:PORT`, use `callosum device invite mac` from the host checkout. Transfer its single-use output privately. It expires in ten minutes or on restart. The CLI equivalent of connecting a device is `callosum device redeem` with the invitation on stdin. Protect the JSON credential it emits. Use `callosum host assistant --credential-file - list` with that JSON on stdin to see the host's assistants, then replace `list` with `chat ID 'message'`, `chat-show ID` or `stop ID`. Closing the client detaches without cancelling the turn.
+For an existing `host serve --listen HOST:PORT`, use `callosum device invite mac` from the host checkout. Transfer its single-use output privately. It expires in ten minutes or on restart. The CLI equivalent of connecting a device is `callosum device redeem` with the invitation on stdin. Protect the JSON credential it emits. Use `callosum host assistant --credential-file - list` with that JSON on stdin to see the host's assistants, then replace `list` with `chat ID 'message'`, `chat-show ID` or `stop ID`. `callosum host soma --credential-file - connect https://soma.example` signs that host in to your Soma account with a code; the token stays on the host. Closing the client detaches without cancelling the turn.
 
 ### Host-owned checks
 

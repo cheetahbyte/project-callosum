@@ -16,8 +16,9 @@ import (
 )
 
 // environmentTemplate is a new user's environment file.
-const environmentTemplate = `# Soma settings of one Callosum user. Only root can read this file; systemd
-# passes the values to that user's service. Restart the service after a change.
+const environmentTemplate = `# Optional Soma settings of one Callosum user, who can connect Soma from a
+# paired Mac instead; that connection replaces these. Only root can read this
+# file; systemd passes the values to the service. Restart it after a change.
 # Use a token that belongs to this person, never a shared one.
 SOMA_URL=
 SOMA_UPSTREAM=

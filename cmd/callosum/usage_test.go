@@ -42,7 +42,7 @@ func TestProviderUsageCLILookupFailureIsAResult(t *testing.T) {
 	t.Cleanup(srv.Close)
 	env := []string{"CALLOSUM_HOME=" + t.TempDir(), "SOMA_URL=" + srv.URL, "SOMA_TOKEN=fixture-local-token"}
 	out, diag, code := runChild(t, t.TempDir(), env, "usage", "--json")
-	if code != 0 || diag != "" || out != `{"version":1,"windows":[],"error":"Soma rejected the credential; check the Soma token"}`+"\n" {
+	if code != 0 || diag != "" || out != `{"version":1,"windows":[],"error":"Soma rejected the credential; check the Soma token or connect Soma again"}`+"\n" {
 		t.Fatal("expected one sanitized failed-lookup result and exit zero")
 	}
 }

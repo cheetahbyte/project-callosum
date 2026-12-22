@@ -305,7 +305,7 @@ func isProtocolError(pe *soma.ProviderError) bool {
 func classify(pe *soma.ProviderError) (FailureCategory, string) {
 	switch pe.Kind {
 	case soma.ErrAuth:
-		return FailAuth, "Soma rejected the credential; check the Soma token"
+		return FailAuth, credentialRejected
 	case soma.ErrRateLimit:
 		return FailRateLimit, "the upstream is rate limiting requests; try again later"
 	case soma.ErrQuota:
@@ -349,7 +349,7 @@ func validate(ctx context.Context, cfg Config, prompt string) error {
 // ValidateTarget checks the Soma target and effort locally. It does not
 // contact Soma or check whether the model supports the requested effort.
 func ValidateTarget(cfg Config) error {
-	if err := validateConnection(cfg); err != nil {
+	if err := ValidateConnection(cfg); err != nil {
 		return err
 	}
 	if err := checkName("upstream", cfg.Upstream); err != nil {
@@ -364,7 +364,8 @@ func ValidateTarget(cfg Config) error {
 	return nil
 }
 
-func validateConnection(cfg Config) error {
+// ValidateConnection checks the Soma endpoint and token locally.
+func ValidateConnection(cfg Config) error {
 	if cfg.Endpoint == "" {
 		return &InputError{Field: "endpoint", Message: "no Soma endpoint is configured"}
 	}

@@ -160,7 +160,7 @@ func (c *Client) Host(ctx context.Context) (wire.HostInfo, error) {
 	return info, err
 }
 
-// Models discovers the local host's catalog without starting a run.
+// Models discovers the host's catalog without starting a run.
 func (c *Client) Models(ctx context.Context) (runtime.ModelCatalog, error) {
 	var catalog runtime.ModelCatalog
 	err := c.call(ctx, http.MethodGet, "/v1/models", nil, &catalog)

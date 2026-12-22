@@ -24,20 +24,36 @@ callosum server status
 | Path | Content | Access |
 | --- | --- | --- |
 | `/etc/callosum/managed.json` | address, ports and users, no secrets | written by root |
-| `/etc/callosum/credentials/NAME.env` | Soma settings | root only |
-| `/var/lib/callosum/NAME` | home, workspace, history, certificate and paired devices | `callosum-NAME` only |
+| `/etc/callosum/credentials/NAME.env` | optional manual Soma settings | root only |
+| `/var/lib/callosum/NAME` | home, workspace, history, Soma token, certificate and paired devices | `callosum-NAME` only |
 | `/etc/systemd/system/callosum-NAME.service` | service definition | written by root |
 
 ## Connect Soma
 
-Until device sign-in is available, put each person's own settings in their credentials file. Never share a token between users.
+Each person connects their own runtime from their Mac after [pairing it](#invite-a-device):
+
+1. Open **Settings → Personal Hosts**, enter the address of your Soma server under the host and click **Connect Soma**.
+2. Click **Open Approval Page**, sign in to Soma and enter the code shown on the Mac.
+3. Choose a model.
+
+The runtime, not the Mac, talks to Soma. Use an `https` address that both can reach. The runtime waits for the approval even if the Mac disconnects, but a restart ends an open sign-in. No restart is needed afterwards.
+
+The runtime keeps the token in `.callosum/soma.json` in that person's home, readable only by their account, and sends it only to the address it was issued for. The person's agents run as the same account, so treat the token as readable by them. Soma lists it as *Callosum on HOSTNAME*. After it is revoked there, the Mac asks to connect again; pairing and other people's runtimes are not affected. Connecting again does not revoke the earlier token.
+
+Saved chats are tied to the exact address they started with. Connecting to a different server leaves them readable, but new messages in them are refused.
+
+Without a Mac app, use `callosum host soma --credential-file FILE connect https://soma.example`, then `status`, `models` and `use UPSTREAM MODEL`.
+
+### Configure it by hand
+
+Existing settings in the credentials file keep working. A connection made from the Mac replaces them completely, also after its token is revoked: the runtime never falls back to the operator's token. To return to them, stop the service, delete `soma.json` and start it again.
 
 ```sh
 sudoedit /etc/callosum/credentials/ada.env
 sudo systemctl restart callosum-ada
 ```
 
-Restarting cancels that person's active work. systemd reads the file as root and passes the values to the service. The person's agents run as the same account as the service, so treat the token as readable by them.
+Never share a token between users. Restarting cancels that person's active work. systemd reads the file as root and passes the values to the service.
 
 ## Create an assistant
 
@@ -75,7 +91,7 @@ To list or revoke devices, use the same `runuser ... env ...` prefix as above wi
 
 Stop, start and restart a service with `systemctl`. Stopping one does not affect the others or delete data. To limit resources, add for example `MemoryMax=` with `sudo systemctl edit callosum-ada`.
 
-Before an update, stop the services and back up `/etc/callosum` and `/var/lib/callosum`, including permissions. The certificates and paired devices are in there; without them every device must be paired again.
+Before an update, stop the services and back up `/etc/callosum` and `/var/lib/callosum`, including permissions. The Soma tokens, certificates and paired devices are in there, so protect the backup; without them every device must be paired again.
 
 There is no command to remove a user or change the address yet.
 

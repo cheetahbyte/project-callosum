@@ -45,6 +45,8 @@ func hostCommand(args []string, out, errOut io.Writer) int {
 	switch args[0] {
 	case "assistant":
 		return hostAssistantCommand(args[1:], os.Stdin, out, errOut)
+	case "soma":
+		return hostSomaCommand(args[1:], os.Stdin, out, errOut)
 	case "serve", "pair", "list", "revoke":
 		return hostAccessCommand(args[0], args[1:], out, errOut)
 	}

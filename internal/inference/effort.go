@@ -24,6 +24,8 @@ const (
 	effortCheckTimeout = 10 * time.Second
 	// maxCatalogBytes bounds the catalog CheckEffort reads.
 	maxCatalogBytes = 4 << 20
+
+	credentialRejected = "Soma rejected the credential; check the Soma token or connect Soma again" //nolint:gosec // G101: a message about a credential, not one.
 )
 
 // CheckEffort verifies, before a run, that the model of cfg supports
@@ -100,11 +102,9 @@ func fetchCatalog(ctx context.Context, cfg Config, path string, dest any) string
 	if err != nil {
 		return "the Soma endpoint is not a usable URL"
 	}
-	req.Header.Set("Authorization", "Bearer "+cfg.Token)
-	req.Header.Set(wire.HeaderProtocol, strconv.Itoa(wire.Version))
+	setSomaHeaders(req, cfg.Token)
 	// The credential is never sent to a redirect target.
-	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	res, err := client.Do(req)
+	res, err := noRedirects().Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
 			return "the catalog request was cancelled or timed out"
@@ -114,8 +114,8 @@ func fetchCatalog(ctx context.Context, cfg Config, path string, dest any) string
 	defer func() { _ = res.Body.Close() }()
 	switch {
 	case res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden:
-		return "Soma rejected the credential; check the Soma token"
-	case res.StatusCode == http.StatusNotFound && path != "/v1/upstreams":
+		return credentialRejected
+	case res.StatusCode == http.StatusNotFound && strings.HasPrefix(path, "/v1/info?"):
 		return fmt.Sprintf("Soma has no model catalog for upstream %q (HTTP 404); check the endpoint and upstream", cfg.Upstream)
 	case res.StatusCode != http.StatusOK:
 		return fmt.Sprintf("Soma did not return the model catalog (HTTP %d)", res.StatusCode)
@@ -130,4 +130,9 @@ func fetchCatalog(ctx context.Context, cfg Config, path string, dest any) string
 		return "Soma returned an unreadable model catalog"
 	}
 	return ""
+}
+
+func setSomaHeaders(req *http.Request, token string) {
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set(wire.HeaderProtocol, strconv.Itoa(wire.Version))
 }

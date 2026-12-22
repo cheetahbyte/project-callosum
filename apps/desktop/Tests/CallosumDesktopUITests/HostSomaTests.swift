@@ -1,0 +1,139 @@
+import CallosumKit
+@testable import CallosumDesktopUI
+import Foundation
+import Testing
+
+@Suite(.timeLimit(.minutes(1))) @MainActor struct HostSomaTests {
+    @Test func showsTheCodeAndFollowsTheApproval() async throws {
+        let h = try Harness()
+        defer { h.fixture.remove() }
+        await h.soma.reload().value
+        #expect(h.soma.summary == "Not connected")
+        h.soma.endpoint = " https://soma.example "
+        await h.soma.connect()
+        #expect(try h.calls().last == "connect https://soma.example")
+        #expect(h.soma.openSignIn?.userCode == "BCDF-2345")
+        #expect(!h.soma.canChooseModel)
+
+        try h.answer(#""source":"connection","state":"ready","endpoint":"https://soma.example","user":"ada","# + h.signIn("connected"))
+        await until { h.soma.openSignIn == nil }
+        #expect(h.soma.summary == "Connected as ada")
+        #expect(h.soma.outcome == nil)
+        #expect(h.soma.canChooseModel)
+        await h.soma.choose(TurnModelChoice(upstream: "u", model: "m"))
+        #expect(try h.calls().last == "use u m")
+
+        let settled = try h.calls().count
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(try h.calls().count == settled, "nothing is polled without an open sign-in")
+    }
+
+    @Test func cancelsTheSignInItShows() async throws {
+        let h = try Harness()
+        defer { h.fixture.remove() }
+        await h.soma.connect()
+        try h.answer(#""source":"none","state":"missing","# + h.signIn("cancelled"))
+        await h.soma.cancel()
+        #expect(try h.calls().contains("cancel s-1"))
+        #expect(h.soma.openSignIn == nil)
+        #expect(h.soma.outcome == "Sign-in cancelled.")
+    }
+
+    @Test(arguments: [("expired", "expired"), ("denied", "denied"), ("failed", "Sign-in failed")])
+    func saysHowASignInEnded(state: String, words: String) async throws {
+        let h = try Harness()
+        defer { h.fixture.remove() }
+        await h.soma.connect()
+        try h.answer(#""source":"none","state":"missing","# + h.signIn(state))
+        await until { h.soma.openSignIn == nil }
+        #expect(h.soma.outcome?.contains(words) == true)
+    }
+
+    @Test func aHostThatRestartedDuringTheSignInAsksToConnectAgain() async throws {
+        let h = try Harness()
+        defer { h.fixture.remove() }
+        await h.soma.connect()
+        try h.answer(#""source":"none","state":"missing""#)
+        await until { h.soma.openSignIn == nil }
+        #expect(h.soma.outcome?.contains("restarted") == true)
+    }
+
+    @Test func aRevokedConnectionAsksToReconnectAtTheSameServer() async throws {
+        let h = try Harness()
+        defer { h.fixture.remove() }
+        try h.answer(#""source":"connection","state":"rejected","endpoint":"https://soma.example","# + h.signIn("connected"))
+        await h.soma.reload().value
+        #expect(h.soma.summary.contains("Connect again"))
+        #expect(!h.soma.canChooseModel)
+        await h.soma.connect()
+        #expect(try h.calls().last == "connect https://soma.example")
+        #expect(h.soma.openSignIn != nil)
+    }
+
+    @Test func aLostHostKeepsTheCodeAndRecovers() async throws {
+        let h = try Harness()
+        defer { h.fixture.remove() }
+        await h.soma.connect()
+        try h.fixture.write("", to: "offline")
+        await until { h.soma.failure != nil }
+        #expect(h.soma.failure?.contains("cannot reach the host") == true)
+        #expect(h.soma.openSignIn?.userCode == "BCDF-2345")
+        try h.answer(#""source":"connection","state":"ready","user":"ada","# + h.signIn("connected"))
+        try FileManager.default.removeItem(at: h.fixture.root.appendingPathComponent("offline"))
+        await until { h.soma.openSignIn == nil }
+        #expect(h.soma.failure == nil)
+        #expect(h.soma.summary == "Connected as ada")
+    }
+
+    @Test func aRefusedServerIsReportedAndCanBeCorrected() async throws {
+        let h = try Harness()
+        defer { h.fixture.remove() }
+        h.soma.endpoint = "refused"
+        await h.soma.connect()
+        #expect(h.soma.failure?.contains("must be an https URL") == true)
+        #expect(h.soma.endpoint == "refused")
+        #expect(!h.soma.isChanging)
+        #expect(h.soma.openSignIn == nil)
+    }
+
+    private func until(_ condition: @MainActor () -> Bool) async {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !condition(), ContinuousClock.now < deadline { try? await Task.sleep(for: .milliseconds(10)) }
+    }
+
+    @MainActor private struct Harness {
+        let fixture: Fixture
+        let soma: HostSoma
+
+        /// The host answers with the file `status`; connect opens a sign-in.
+        init() throws {
+            let f = try Fixture()
+            fixture = f
+            let tool = try f.script("callosum", #"""
+                root='\#(f.root.path)'
+                [ "$1 $2 $3 $4" = 'host soma --credential-file -' ] && [ "$(/bin/cat)" = credential ] || exit 8
+                shift 4
+                if [ -f "$root/offline" ]; then echo 'callosum: cannot reach the host' >&2; exit 1; fi
+                echo "$*" >> "$root/calls"
+                case "$*" in
+                'connect refused') echo 'callosum: the Soma endpoint must be an https URL' >&2; exit 1 ;;
+                connect*) /bin/cp "$root/pending" "$root/status" ;;
+                esac
+                /bin/cat "$root/status"
+                """#)
+            soma = HostSoma(retryDelay: .milliseconds(20)) { PersonalHostCommand(executable: tool, credential: Data("credential".utf8)) }
+            try answer(#""source":"none","state":"missing""#)
+            try f.write(#"{"version":1,"source":"none","state":"missing",\#(signIn("pending", more: #","user_code":"BCDF-2345","verification_url":"https://soma.example/oauth/device""#))}"#, to: "pending")
+        }
+
+        func signIn(_ state: String, more: String = "") -> String {
+            #""sign_in":{"id":"s-1","state":"\#(state)","endpoint":"https://soma.example"\#(more)}"#
+        }
+
+        func answer(_ fields: String) throws { try fixture.write(#"{"version":1,\#(fields)}"#, to: "status") }
+
+        func calls() throws -> [String] {
+            try String(contentsOf: fixture.root.appendingPathComponent("calls"), encoding: .utf8).split(separator: "\n").map(String.init)
+        }
+    }
+}

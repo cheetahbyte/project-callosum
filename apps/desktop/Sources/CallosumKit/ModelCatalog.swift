@@ -56,6 +56,10 @@ public struct ModelCatalog: Sendable, Equatable {
             }
             response = decoded
         }
+        return try Self(response)
+    }
+
+    init(_ response: Response) throws {
         guard response.version == 1 else {
             throw LoadError(message: "Unsupported model catalog version \(response.version). Use matching versions of callosum and the desktop app.")
         }
@@ -65,6 +69,6 @@ public struct ModelCatalog: Sendable, Equatable {
         guard let upstreams = response.upstreams, let models = response.models, let failures = response.failures else {
             throw LoadError(message: "The model catalog was incomplete.")
         }
-        return Self(upstreams: upstreams, models: models, failures: failures)
+        (self.upstreams, self.models, self.failures) = (upstreams, models, failures)
     }
 }

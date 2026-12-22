@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"strings"
@@ -282,6 +283,8 @@ func (h hostedAssistants) failed(err error) int {
 		msg = "the host's certificate is not the one this device was paired with; nothing was sent"
 	case client.IsCode(err, wire.CodeUnauthenticated), client.IsCode(err, wire.CodeRevoked):
 		msg = "the host no longer accepts this device; pair it again"
+	case errors.As(err, &refused) && refused.Status == http.StatusNotFound && refused.Message == "no such endpoint":
+		msg = "the host's Callosum is too old for this; update it"
 	case errors.As(err, &refused):
 		msg = refused.Message
 	}

@@ -3,7 +3,6 @@ package runtime
 import (
 	"context"
 
-	"github.com/cheetahbyte/project-callosum/internal/config"
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 )
 
@@ -32,9 +31,10 @@ func (rt *Runtime) ModelCatalog(ctx context.Context) ModelCatalog {
 		out.Error = err.Error()
 		return out
 	}
-	var token string
-	if rt.opt.Environment != nil {
-		token = rt.opt.Environment(config.EnvToken)
+	token, err := rt.token(eff)
+	if err != nil {
+		out.Error = err.Error()
+		return out
 	}
 	groups, reason := inference.Discover(ctx, eff.Inference(token))
 	out.Error = reason

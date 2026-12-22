@@ -51,8 +51,8 @@ type somaUsageWindow struct {
 // ReadUsage fetches only Soma limits. Failure returns no windows and a reason
 // safe for public output; success can return an empty array.
 func ReadUsage(ctx context.Context, cfg Config) ([]UsageWindow, string) {
-	if err := validateConnection(cfg); err != nil {
-		return nil, err.Error() // validateConnection uses fixed messages
+	if err := ValidateConnection(cfg); err != nil {
+		return nil, err.Error() // ValidateConnection uses fixed messages
 	}
 	ctx, cancel := context.WithTimeout(ctx, usageTimeout)
 	defer cancel()
@@ -95,7 +95,7 @@ func fetchUsage(ctx context.Context, cfg Config) ([]byte, string) {
 	protocol := res.Header.Values(wire.HeaderProtocol)
 	switch res.StatusCode {
 	case http.StatusUnauthorized, http.StatusForbidden:
-		return nil, "Soma rejected the credential; check the Soma token"
+		return nil, credentialRejected
 	case http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusNotImplemented:
 		return nil, "the Soma server does not support provider usage"
 	case http.StatusOK:
