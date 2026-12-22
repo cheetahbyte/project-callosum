@@ -80,6 +80,17 @@ import Testing
         #expect(wrapped >= oneLine + 13) // At least one more line of 13 pt text.
     }
 
+    @MainActor @Test func paragraphGapIsSmallerThanABlankLine() {
+        func height(_ source: String) -> CGFloat {
+            NSHostingController(rootView: AssistantMarkdown(source))
+                .sizeThatFits(in: CGSize(width: 700, height: 2_000)).height
+        }
+        let line = height("One\nTwo") - height("One")
+        let gap = height("One\n\nTwo") - height("One\nTwo")
+        #expect(gap > 0)
+        #expect(gap < line * 0.8)
+    }
+
     @Test func pipeTextWithoutAValidSeparatorRemainsProse() {
         let source = "A | B\n:-- | not a divider\nLeft | Right"
         #expect(AssistantMarkdownDocument(source).blocks == [.prose(AttributedString(source))])

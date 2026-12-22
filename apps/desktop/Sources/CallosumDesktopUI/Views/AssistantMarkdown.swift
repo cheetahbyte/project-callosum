@@ -63,7 +63,7 @@ struct AssistantMarkdown: View {
         var text = AttributedString()
         var gap = 0
         func flush() {
-            if !text.characters.isEmpty { regions.append(.text(text)) }
+            if !text.characters.isEmpty { regions.append(.text(tightenBlankLines(text))) }
             text = AttributedString()
             gap = 0
         }
@@ -104,6 +104,21 @@ struct AssistantMarkdown: View {
         }
         flush()
         return regions
+    }
+
+    /// Shrinks empty lines so paragraphs sit closer than a full blank line, without
+    /// splitting the text selection or changing the copied characters.
+    private static func tightenBlankLines(_ text: AttributedString) -> AttributedString {
+        var result = text
+        var afterNewline = false
+        for index in text.characters.indices {
+            let isNewline = text.characters[index].isNewline
+            if isNewline, afterNewline {
+                result[index..<text.characters.index(after: index)].font = Font.system(size: 6)
+            }
+            afterNewline = isNewline
+        }
+        return result
     }
 
     @ViewBuilder private func block(_ region: Region) -> some View {

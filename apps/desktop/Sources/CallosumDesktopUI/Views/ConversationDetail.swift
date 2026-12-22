@@ -205,11 +205,9 @@ struct TranscriptReply<Status: View>: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.vertical, 8)
                 } label: {
-                    Label(reply.title, systemImage: "clock")
-                        .font(.callout.weight(.medium))
-                        .monospacedDigit()
-                        .accessibilityHint("Earlier updates and tool activity")
+                    Text(reply.title).monospacedDigit()
                 }
+                .disclosureGroupStyle(ReplyWorkDisclosure())
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .padding(.bottom, text.isEmpty ? 0 : 4)
@@ -246,6 +244,29 @@ struct TranscriptReply<Status: View>: View {
                 .foregroundStyle(.secondary)
                 .padding(.leading, -7) // aligns the first icon with the text
             }
+        }
+    }
+}
+
+/// A quiet text row whose small trailing chevron keeps the title aligned with the answer.
+struct ReplyWorkDisclosure: DisclosureGroupStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button { configuration.isExpanded.toggle() } label: {
+                HStack(spacing: 5) {
+                    configuration.label
+                    Image(systemName: configuration.isExpanded ? "chevron.down" : "chevron.forward")
+                        .font(.system(size: 9, weight: .semibold))
+                        .frame(width: 10)
+                        .accessibilityHidden(true)
+                }
+                .frame(minHeight: 24)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(configuration.isExpanded ? "Expanded" : "Collapsed")
+            .accessibilityHint("Earlier updates and tool activity")
+            if configuration.isExpanded { configuration.content }
         }
     }
 }
