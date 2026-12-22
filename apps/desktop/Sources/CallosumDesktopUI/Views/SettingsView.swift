@@ -87,6 +87,7 @@ private struct GeneralSettings: View {
     @AppStorage("workspaceAppearance") private var appearance = WorkspaceAppearance.initial
     @AppStorage(MenuBarItem.shownKey) private var showsMenuBarItem = true
     @AppStorage(MenuBarItem.assistantKey) private var menuBarAssistant = ""
+    @AppStorage(MenuBarItem.startsHereKey) private var startsInMenuBar = false
     let model: AppModel
     @State private var provider = ProviderSetupModel()
     @State private var readinessRevision = 0
@@ -110,6 +111,8 @@ private struct GeneralSettings: View {
                     .pickerStyle(.menu)
                     .disabled(!showsMenuBarItem)
                 }
+                Toggle("Start Without Opening the Window", isOn: $startsInMenuBar)
+                    .disabled(!showsMenuBarItem)
             } footer: {
                 Text("Message your assistant from the menu bar. Callosum keeps running when you close its window.")
                     .foregroundStyle(.secondary)

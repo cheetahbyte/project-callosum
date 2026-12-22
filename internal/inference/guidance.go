@@ -123,7 +123,7 @@ func (d Durable) CheckContext(prior []Turn, snapshot, prompt string) error {
 		return err
 	}
 	win := newWindow(limit)
-	msgs, size, err := buildContext(prior, snapshot, prompt, win)
+	msgs, size, err := buildContext(prior, snapshot, prompt, d.Attachments, win)
 	if err != nil {
 		return err
 	}

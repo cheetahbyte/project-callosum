@@ -147,6 +147,7 @@ private struct MenuBarChat: View {
             chat.setViewed(open, by: .menuBar)
         }
         .onDisappear { chat.setViewed(false, by: .menuBar) }
+        .modifier(AcceptsAttachments(attachments: $chat.attachments, focused: focused && open))
         .task { if chat.turns.value == nil { await chat.reload().value } }
     }
 
@@ -189,7 +190,17 @@ private struct MenuBarChat: View {
     }
 
     private var composer: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            DraftAttachments(attachments: $chat.attachments)
+            controls
+        }
+        .padding(.horizontal, 12)
+        .padding(.bottom, 12)
+    }
+
+    private var controls: some View {
         HStack(alignment: .bottom, spacing: 8) {
+            AttachButton(attachments: $chat.attachments)
             // The panel is too small for the skill picker; a typed /skill still works.
             MessageField(placeholder: "Message \(chat.assistant.name)", draft: $chat.draft, focused: $focused,
                          skills: nil) { chat.send() }
@@ -199,8 +210,6 @@ private struct MenuBarChat: View {
                 SendMessageButton(canSend: chat.canSend) { chat.send() }
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.bottom, 12)
     }
 
     private var name: some View {
@@ -246,6 +255,7 @@ private struct MenuBarTurn: View {
     var body: some View {
         let source = row.saved?.runID ?? row.local?.runID
         VStack(alignment: .leading, spacing: 8) {
+            SentAttachments(files: SentAttachment.of(saved: row.saved, sending: row.local?.attachments ?? []))
             if let message, !message.isEmpty {
                 Text(message)
                     .font(.system(size: 15))

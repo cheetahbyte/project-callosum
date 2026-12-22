@@ -278,6 +278,11 @@ type Request struct {
 	// system prompt, count toward the context limit and are never saved:
 	// a later turn sends none unless it names them again.
 	Skills []string
+	// Attachments are absolute paths of files to send with the prompt. They
+	// are copied into the data directory before the run is accepted, so a
+	// saved conversation keeps them. Images are sent to the model, also on
+	// later turns; other files are named for its tools.
+	Attachments []string
 	// Ephemeral runs without saving anything. It excludes every field
 	// below.
 	Ephemeral bool
@@ -366,6 +371,9 @@ func (r *Request) normalize() (limited bool, err error) {
 		return false, &inference.InputError{Field: "next_turn", Message: "a next turn names its conversation and is not a follow-up"}
 	case len(r.Skills) > 0 && (r.AskDuring != "" || r.FollowUpDuring != ""):
 		return false, &inference.InputError{Field: "skills", Message: "a side question or follow-up is text-only and takes no skills"}
+	}
+	if len(r.Attachments) > 0 && (r.Ephemeral || r.AskDuring != "" || r.FollowUpDuring != "") {
+		return false, &inference.InputError{Field: "attachments", Message: "attachments need an ordinary saved turn; nothing was started or sent"}
 	}
 	if err := checkSkillNames(r.Skills); err != nil {
 		return false, err

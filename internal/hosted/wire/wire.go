@@ -95,6 +95,9 @@ type StartRequest struct {
 	Effort   string `json:"effort,omitempty"`
 	// Skill optionally names one skill for a local durable start.
 	Skill string `json:"skill,omitempty"`
+	// Attachments are absolute paths on the host of files to send with the
+	// prompt, for a local durable start.
+	Attachments []string `json:"attachments,omitempty"`
 	// TimeoutMS bounds the run; 0 selects the host's default. Values over
 	// the host's maximum are rejected.
 	TimeoutMS int64 `json:"timeout_ms,omitempty"`

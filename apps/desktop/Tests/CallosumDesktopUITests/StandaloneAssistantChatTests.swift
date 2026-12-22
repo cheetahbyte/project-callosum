@@ -50,6 +50,29 @@ import Testing
         #expect(reopened.selectedCheckout == nil)
     }
 
+    @Test func attachmentsAreSentOnceAndReturnWithARefusedMessage() async throws {
+        let h = try Harness()
+        defer { h.fixture.remove() }
+        await h.app.refresh().value
+        await h.app.openStandaloneChat("assistant-ada").value
+        let chat = try #require(h.app.standaloneChat)
+        let file = h.fixture.root.appendingPathComponent("shot one.png")
+        chat.attachments = [file]
+        #expect(!chat.canSend, "a file still needs a message")
+        chat.draft = "What is this?"
+        await chat.send().value
+        #expect(try h.recordedChatArguments() == ["--attach", file.path, "assistant-ada", "What is this?"])
+        #expect(chat.reply?.attachments == [file])
+        #expect(chat.attachments.isEmpty)
+
+        chat.attachments = [file]
+        chat.draft = "Again"
+        try Data().write(to: h.fixture.root.appendingPathComponent("archived"))
+        await chat.send().value
+        #expect(chat.draft == "Again")
+        #expect(chat.attachments == [file], "nothing was accepted, so nothing may be lost")
+    }
+
     @Test func menuBarSendsInTheSharedChatWithoutChangingTheWindow() async throws {
         let h = try Harness()
         defer { h.fixture.remove() }
@@ -352,6 +375,7 @@ import Testing
                         [ "$5" = --effort ] && [ "$6" = high ] && [ "$7" = assistant-bob ] || exit 8
                         shift 6
                     fi
+                    while [ "$1" = --attach ]; do shift 2; done
                     [ $# -eq 2 ] || exit 8
                     if [ "$1" = assistant-bob ]; then
                         printf 'conversation=conversation-bob run=run-bob\n' >&2

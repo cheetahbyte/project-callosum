@@ -329,6 +329,10 @@ func TestRemoteAndSocketClientsShareOneRun(t *testing.T) {
 		t.Fatalf("first run list = %s, want an empty one", dump(msg))
 	}
 
+	// A remote path names a file of the wrong machine.
+	_, err := laptop.Start(ctx, wire.StartRequest{RequestID: "req-file", Prompt: "p", Attachments: []string{"/etc/hosts"}})
+	wantCode(t, "remote attachment", err, wire.CodeInvalidRequest)
+
 	run := startGated(ctx, t, laptop, g, "req-1", "the prompt").Run
 	if msg := next(ctx, t, sub); msg.Type != wire.MessageRuns || len(msg.Runs) != 1 || msg.Runs[0].RunID != run.RunID {
 		t.Fatalf("run list after the start = %s, want the run", dump(msg))

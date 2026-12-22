@@ -96,6 +96,9 @@ type AgentRunOptions struct {
 	ExpectedRunID string
 	// Skill optionally names one skill for AssistantChat or ProjectAgentChat.
 	Skill string
+	// Attachments are files for AssistantChat or ProjectAgentChat, as in
+	// Request.Attachments.
+	Attachments []string
 	// Observe, which may be nil, receives the events of the run.
 	Observe func(Event)
 }
@@ -237,6 +240,9 @@ func (rt *Runtime) AssignWork(ctx context.Context, projectID, assistantID, instr
 	if opt.Skill != "" {
 		return AgentRun{}, inference.Result{}, &inference.InputError{Field: "skills", Message: "explicit skill selection is not supported on an assignment"}
 	}
+	if len(opt.Attachments) > 0 {
+		return AgentRun{}, inference.Result{}, &inference.InputError{Field: "attachments", Message: "attachments are not supported on an assignment"}
+	}
 	id, err := agentRunID(opt.ID, instruction)
 	if err != nil {
 		return AgentRun{}, inference.Result{}, err
@@ -260,6 +266,9 @@ func (rt *Runtime) AssignWork(ctx context.Context, projectID, assistantID, instr
 func (rt *Runtime) AgentTurn(ctx context.Context, projectID, assistantID, conversation, message string, opt AgentRunOptions) (AgentRun, inference.Result, error) {
 	if opt.Skill != "" {
 		return AgentRun{}, inference.Result{}, &inference.InputError{Field: "skills", Message: "explicit skill selection is not supported on a project agent turn"}
+	}
+	if len(opt.Attachments) > 0 {
+		return AgentRun{}, inference.Result{}, &inference.InputError{Field: "attachments", Message: "attachments are not supported on a project agent turn"}
 	}
 	id, err := agentRunID(opt.ID, message)
 	if err != nil {

@@ -5,6 +5,7 @@ import SwiftUI
 public struct CallosumScenes: Scene {
     let model: AppModel
     @State private var state: MenuState
+    @Environment(\.openWindow) private var openWindow
 
     public init(model: AppModel) {
         self.model = model
@@ -12,12 +13,16 @@ public struct CallosumScenes: Scene {
     }
 
     public var body: some Scene {
+        // Not in the window's view: it may never have been opened. Not observed, so this is no update.
+        let _ = model.openMainWindow = { [openWindow] in openWindow(id: "main") }
         Window("Callosum", id: "main") {
             RootView(model: model)
                 .task { await settle({ MenuState(model) }, into: $state) }
         }
         .defaultSize(width: 1120, height: 740)
         .windowToolbarStyle(.unified)
+        .defaultLaunchBehavior(MenuBarItem.startsHere ? .suppressed : .presented)
+        .restorationBehavior(MenuBarItem.startsHere ? .disabled : .automatic)
         .commands {
             SidebarCommands()
             CommandGroup(replacing: .appSettings) {
@@ -111,7 +116,6 @@ private struct MenuState: Equatable, Sendable {
 struct RootView: View {
     @AppStorage("workspaceAppearance") private var appearance = WorkspaceAppearance.initial
     @Bindable var model: AppModel
-    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         NavigationSplitView {
@@ -145,7 +149,6 @@ struct RootView: View {
         .task(id: model.projects + [model.callosum?.path ?? ""]) { model.prefetchProjects() }
         .task { await model.agentChats.reload(executable: model.callosum).value }
         .task { await model.reloadAssistantChats().value }
-        .onAppear { model.openMainWindow = { [openWindow] in openWindow(id: "main") } }
         .frame(minWidth: 760, minHeight: 520)
     }
 }

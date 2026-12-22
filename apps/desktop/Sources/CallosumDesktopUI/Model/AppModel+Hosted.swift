@@ -124,12 +124,13 @@ extension AppModel {
 
     func startHosted(_ request: ComposerMessage) -> Task<Void, Never> {
         let key = ComposerKey(checkout: request.checkout, conversation: request.conversationID)
-        if request.message.skill == nil { drafts[key] = nil }
+        if request.message.skill == nil { clearDraft(key) }
         let requestID = HostBridge.newRequestID()
         var run = HostedRun(id: requestID, checkout: request.checkout, requestID: requestID, text: request.text,
                             modelChoice: request.modelChoice, isStart: request.conversationID == nil, phase: .sending)
         run.conversationID = request.conversationID
         run.skill = request.message.skill
+        run.attachments = request.attachments
         if run.skill != nil { run.skillDraft = request.draft }
         hostedRuns.append(run)
         return sendStart(requestID)
@@ -155,7 +156,8 @@ extension AppModel {
             let started: HostedStart
             do {
                 started = try await bridge.start(requestID: requestID, prompt: text, conversationID: conversation,
-                                                 modelChoice: run.modelChoice, skill: run.skill)
+                                                 modelChoice: run.modelChoice, skill: run.skill,
+                                                 attachments: run.attachments)
             } catch let error as HostBridgeError {
                 if error.mayHaveStarted {
                     update(id) { $0.phase = .uncertain(error.localizedDescription) }
@@ -175,7 +177,7 @@ extension AppModel {
                 return
             }
             let key = ComposerKey(checkout: run.checkout, conversation: conversation)
-            if let original = run.skillDraft, drafts[key] == original { drafts[key] = nil }
+            if let original = run.skillDraft, drafts[key] == original { clearDraft(key) }
             update(id) {
                 $0.skillDraft = nil
                 $0.phase = .accepted
@@ -196,7 +198,7 @@ extension AppModel {
     private func refused(_ id: String) async {
         guard let run = hostedRun(id) else { return }
         let key = ComposerKey(checkout: run.checkout, conversation: run.isStart ? nil : run.conversationID)
-        if run.skill == nil, drafts[key] == nil, let text = run.text { drafts[key] = text }
+        if run.skill == nil, let text = run.text { restoreDraft(text, run.attachments, to: key) }
         update(id) { $0.skillDraft = nil }
         guard selectedCheckout?.path == run.checkout else { return }
         if case .refused(.conversationBusy, _) = run.phase { await refreshHost().value }

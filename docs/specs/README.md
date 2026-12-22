@@ -2,6 +2,7 @@
 
 ## Everyday use
 
+- [Message attachments](0069-message-attachments.md): send files and images with a message; the model sees images, and the conversation keeps its own copies.
 - [Menu bar assistant](0068-menu-bar-assistant.md): message an assistant and read its reply without the main window.
 - [Desktop Subagents](0067-desktop-subagents.md): see the displayed conversation’s changes, context usage and delegations in a persistent card.
 

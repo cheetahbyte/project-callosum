@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/cheetahbyte/project-callosum/internal/attachment"
 	"github.com/cheetahbyte/project-callosum/internal/history"
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 	"github.com/cheetahbyte/project-callosum/internal/localtools"
@@ -28,6 +29,10 @@ func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, as
 	}
 	defer func() { _ = store.Close() }()
 	d := admission{Request: req, limited: limited, assistantTriggerID: assistantTriggerID}
+	files, err := d.readAttachments()
+	if err != nil {
+		return inference.Result{}, err
+	}
 	// Receipts match the submitted choices, not a resolution against the
 	// conversation as it looks today. Look them up before checking liveness
 	// or contacting the gateway. Begin checks again under its write lock.
@@ -82,23 +87,15 @@ func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, as
 	}
 	emitSettings(kept.Effective, emit)
 	policy := rt.rootPolicy(ctx, d.workspaceTools())
-	in := inference.Durable{
-		MaxContextBytes: req.MaxContextBytes, Call: call, StartSession: req.projectChatStartSession, StartWork: req.assistantChatStartWork,
-		Remote: remote, Guidance: d.guidance, Skills: d.skills, Assistant: d.assistant,
-	}
-	if call != nil {
-		in.SkillLibrary = rt.skillLibrary(d, emit)
-	}
-	if client != nil {
-		in.MCP = client
-	}
-	pending, err := rt.accept(ctx, store, binding, d, policy, in, emit)
+	in := rt.turnInput(d, call, client, remote, emit)
+	in.Attachments = sentAttachments(store, d.attachments)
+	pending, err := rt.accept(ctx, store, binding, d, files, policy, in, emit)
 	if err != nil {
 		return inference.Result{}, err
 	}
 	defer func() { _ = pending.Close() }()
 	rec := rt.newRecorder(store, pending, ws)
-	in.RunID, in.Prior, in.Snapshot = pending.RunID, priorTurns(pending.Prior), pending.ContextPrefix()
+	in.RunID, in.Prior, in.Snapshot = pending.RunID, priorTurns(store, pending.Prior), pending.ContextPrefix()
 	in.Recorder, in.Inbox = rec, rec
 	var tr *tree
 	var root *node
@@ -158,6 +155,35 @@ type admission struct {
 	assistantTriggerID string
 	followUpOf         string // the conversation a follow-up was addressed to
 	workspaceBusy      bool   // a dedicated chat fell back to conversation only
+	attachments        []attachment.File
+}
+
+// turnInput is what the run offers and sends besides its conversation.
+func (rt *Runtime) turnInput(d admission, call ToolCall, client turnMCP, remote inference.RemoteComputer, emit func(Event)) inference.Durable {
+	in := inference.Durable{
+		MaxContextBytes: d.MaxContextBytes, Call: call, StartSession: d.projectChatStartSession, StartWork: d.assistantChatStartWork,
+		Remote: remote, Guidance: d.guidance, Skills: d.skills, Assistant: d.assistant,
+	}
+	if call != nil {
+		in.SkillLibrary = rt.skillLibrary(d, emit)
+	}
+	if client != nil {
+		in.MCP = client
+	}
+	return in
+}
+
+// readAttachments reads the files the request names, before anything is
+// recorded, and notes what the turn sends.
+func (d *admission) readAttachments() ([]attachment.Item, error) {
+	files, err := attachment.Read(d.Attachments)
+	if err != nil {
+		return nil, &inference.InputError{Field: "attachments", Message: err.Error() + "; nothing was started or sent"}
+	}
+	for _, f := range files {
+		d.attachments = append(d.attachments, f.File)
+	}
+	return files, nil
 }
 
 // prepareTurnContext resolves the turn-local instruction sources. The
@@ -212,6 +238,7 @@ func (d admission) historyOptions() history.Options {
 	}
 	return history.Options{
 		Tools: d.workspaceTools() && sideOf == "", Retain: d.Retain, ClientRequest: d.RequestID, ExpectedRunID: d.ExpectedRunID,
+		Attachments: d.attachments,
 		ModelChoice: requestModelChoice(d.Model),
 		Effort:      d.effort, SideOf: sideOf, SideKind: d.sideKind,
 		HandoffOf: d.HandoffOf, HandoffModel: d.switchModel,
@@ -283,15 +310,20 @@ func (rt *Runtime) startTree(ctx context.Context, cancel context.CancelFunc, sto
 
 // accept recovers the store's dead runs, then accepts the turn d classify
 // returned and emits what it continues. Nothing is sent before it returns.
-func (rt *Runtime) accept(ctx context.Context, store *history.Store, b history.Binding, d admission, policy *history.Policy, in inference.Durable, emit func(Event)) (*history.Pending, error) {
+func (rt *Runtime) accept(ctx context.Context, store *history.Store, b history.Binding, d admission, files []attachment.Item, policy *history.Policy, in inference.Durable, emit func(Event)) (*history.Pending, error) {
 	if err := recoverRuns(ctx, store, emit); err != nil {
+		return nil, err
+	}
+	// Stored first: an accepted turn never names a file that is missing. A
+	// turn refused after this leaves only unnamed content behind.
+	if err := attachment.Save(rt.opt.DataDir, files); err != nil {
 		return nil, err
 	}
 	rt.hit("before-input")
 	o := d.historyOptions()
 	o.Delegation = policy
 	o.Check = func(prior []history.Turn, snapshot string) error {
-		return in.CheckContext(priorTurns(prior), snapshot, d.Prompt)
+		return in.CheckContext(priorTurns(store, prior), snapshot, d.Prompt)
 	}
 	pending, err := store.Begin(ctx, b, d.Conversation, d.historyPrompt(), o)
 	if err != nil {
@@ -336,7 +368,7 @@ func followUpOfLiveRun(ctx context.Context, store *history.Store, workspace stri
 		if d.NextTurn || changed && d.FollowUpDuring == "" {
 			return d, &RefusalError{Reason: RefusedConversationLive, Conversation: conversation, RunID: live}
 		}
-		if d.Retain || d.limited || d.MCPServerFile != "" || d.Computer != "" || len(d.Skills) > 0 {
+		if d.Retain || d.limited || d.MCPServerFile != "" || d.Computer != "" || len(d.Skills) > 0 || len(d.Attachments) > 0 {
 			return d, &RefusalError{Reason: RefusedFollowUpOptions, Conversation: conversation, RunID: live}
 		}
 		d.followUpOf, d.Conversation, d.sideOf, d.sideKind = conversation, "", live, history.SideFollowUp
@@ -453,11 +485,20 @@ func priorNotices(notices []history.TurnNotice, reply map[string]int, replies in
 	return out
 }
 
+// sentAttachments are stored files as a run sends them.
+func sentAttachments(store *history.Store, files []attachment.File) []inference.Attachment {
+	var out []inference.Attachment
+	for _, f := range files {
+		out = append(out, inference.Attachment{Name: f.Name, MIME: f.MIME, Path: store.AttachmentPath(f), Size: f.Size, Image: f.Image()})
+	}
+	return out
+}
+
 // priorTurns converts recorded turns to the earlier turns of a run.
-func priorTurns(turns []history.Turn) []inference.Turn {
+func priorTurns(store *history.Store, turns []history.Turn) []inference.Turn {
 	out := make([]inference.Turn, len(turns))
 	for i, t := range turns {
-		turn := inference.Turn{Prompt: t.Prompt, Answer: t.Answer, Outcome: t.Outcome, Retained: t.Retained, Snapshot: t.Snapshot}
+		turn := inference.Turn{Prompt: t.Prompt, Answer: t.Answer, Outcome: t.Outcome, Retained: t.Retained, Snapshot: t.Snapshot, Attachments: sentAttachments(store, t.Attachments)}
 		reply := map[string]int{}
 		for j, r := range t.Replies {
 			reply[r.RequestID] = j

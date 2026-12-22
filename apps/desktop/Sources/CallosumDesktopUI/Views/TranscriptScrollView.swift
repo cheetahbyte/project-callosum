@@ -35,3 +35,21 @@ struct TranscriptScrollView<Content: View>: View {
             }
     }
 }
+
+extension View {
+    /// Places a composer below a transcript, which fades out just above it.
+    /// `safeAreaBar` would do this, but draws a hard line once the composer grows
+    /// tall, as with attachments, whatever the scroll edge style. A backdrop would
+    /// not match the window, which the desktop picture tints.
+    func composerInset(@ViewBuilder _ composer: () -> some View) -> some View {
+        mask {
+            VStack(spacing: 0) {
+                Color.black
+                LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 10)
+            }
+            // Down to the composer, but still under the toolbar.
+            .ignoresSafeArea(.container, edges: [.top, .horizontal])
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0, content: composer)
+    }
+}

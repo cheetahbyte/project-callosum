@@ -409,6 +409,7 @@ func TestDesktopSkillBridgeActivatesOnlyTheSelectedTurn(t *testing.T) {
 		t.Fatalf("start response = %s", first.raw)
 	}
 	bridgeRefused(t, ws, env, strings.Replace(start, `"release"`, `"missing"`, 1), wire.CodeRequestConflict)
+	bridgeRefused(t, ws, env, strings.Replace(start, `"release"`, `"release","attachments":["/tmp/a"]`, 1), wire.CodeRequestConflict)
 	p.next(0)
 	if _, code := bridge(t, ws, env, request(map[string]any{"op": "observe", "run_id": first.Run.RunID})); code != 0 {
 		t.Fatalf("observe exited %d", code)
@@ -448,6 +449,7 @@ func TestBridgeRefusesInvalidRequests(t *testing.T) {
 		"cancel no run":         `{"version":1,"op":"cancel"}`,
 		"steer no text":         `{"version":1,"op":"steer","run_id":"r","request_id":"s"}`,
 		"steer with skill":      `{"version":1,"op":"steer","run_id":"r","request_id":"s","message":"m","skill":"release"}`,
+		"steer with file":       `{"version":1,"op":"steer","run_id":"r","request_id":"s","message":"m","attachments":["/tmp/a"]}`,
 		"start null skill":      `{"version":1,"op":"start","request_id":"s","prompt":"p","skill":null}`,
 		"start empty skill":     `{"version":1,"op":"start","request_id":"s","prompt":"p","skill":""}`,
 		"steer no id":           `{"version":1,"op":"steer","run_id":"r","message":"m"}`,

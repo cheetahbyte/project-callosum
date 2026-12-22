@@ -46,8 +46,17 @@ public struct Turn: Sendable, Equatable, Decodable {
         public let content: String
     }
 
+    /// A file sent with the prompt, as Callosum keeps it at `path`.
+    public struct Attachment: Sendable, Equatable, Decodable {
+        public let name: String
+        public let mime: String
+        public let size: Int64
+        public let path: String
+    }
+
     public let runID: String
     public let prompt: String
+    public let attachments: [Attachment]?
     public let steering: [Steering]
     public let outcome: String
     public let answer: String
@@ -66,6 +75,7 @@ public struct Turn: Sendable, Equatable, Decodable {
     private enum CodingKeys: String, CodingKey {
         case runID = "run_id"
         case prompt
+        case attachments
         case steering
         case outcome
         case answer, activity

@@ -32,6 +32,7 @@ import (
 
 	"modernc.org/sqlite"
 
+	"github.com/cheetahbyte/project-callosum/internal/attachment"
 	"github.com/cheetahbyte/project-callosum/internal/history/internal/sqldb"
 	"github.com/cheetahbyte/project-callosum/internal/requestid"
 )
@@ -117,6 +118,8 @@ type Summary struct {
 type Turn struct {
 	RunID          string
 	Prompt, Answer string
+	// Attachments were sent with Prompt.
+	Attachments []attachment.File
 	// Outcome is a Finish outcome, a recovery disposition (interrupted or
 	// stopped) once one is recorded, or OutcomeUnfinished.
 	Outcome  string
@@ -142,6 +145,9 @@ type Options struct {
 	// ClientRequest is the dedupe key of the request, unique per store.
 	// Callers pass a fresh random value by default.
 	ClientRequest string
+	// Attachments are the stored files sent with the prompt. A resend must
+	// name the same ones.
+	Attachments []attachment.File
 	// ExpectedRunID, when set, requires an exact conversation ID and the
 	// latest accepted turn to match this run ID, under the turn lock.
 	ExpectedRunID string
@@ -821,6 +827,9 @@ func duplicate(ctx context.Context, q *sqldb.Queries, b Binding, id, prompt stri
 	if refused, err := checkRequestModelChoice(ctx, q, r.ID, b.Endpoint, o); err != nil || refused != nil {
 		return refused, err
 	}
+	if same, err := sameAttachments(ctx, q, r.ID, o.Attachments); err != nil || !same {
+		return reused(), err
+	}
 	return &DuplicateError{RunID: r.ID, ConversationID: r.ConversationID, Outcome: turnOutcome(r.Outcome, r.Disposition)}, nil
 }
 
@@ -1019,6 +1028,9 @@ func (s *Store) insertRun(ctx context.Context, q *sqldb.Queries, p *Pending, wor
 	}
 	msgSeq, err := insertMessage(ctx, q, p, "user", prompt, now)
 	if err != nil {
+		return err
+	}
+	if err = insertAttachments(ctx, q, p.RunID, o.Attachments); err != nil {
 		return err
 	}
 	if err = s.insertWork(ctx, q, p, workspace, agent, msgSeq, o, now); err != nil || p.Snapshot == "" {

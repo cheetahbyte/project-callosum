@@ -43,6 +43,7 @@ type bridgeRequest struct {
 	Model          string      `json:"model,omitempty"`
 	Effort         string      `json:"effort,omitempty"`
 	Skill          bridgeSkill `json:"skill,omitempty"`
+	Attachments    []string    `json:"attachments,omitempty"`
 	ConversationID string      `json:"conversation_id,omitempty"`
 	RunID          string      `json:"run_id,omitempty"`
 	After          *uint64     `json:"after,omitempty"`
@@ -163,7 +164,7 @@ func hostBridge(args []string, in io.Reader, out io.Writer) int {
 		workspace, _ := os.Getwd()
 		started, err := c.Start(cctx, wire.StartRequest{
 			RequestID: req.RequestID, Prompt: req.Prompt, ConversationID: req.ConversationID, Workspace: workspace,
-			Upstream: req.Upstream, Model: req.Model, Effort: req.Effort, Skill: string(req.Skill),
+			Upstream: req.Upstream, Model: req.Model, Effort: req.Effort, Skill: string(req.Skill), Attachments: req.Attachments,
 		})
 		if err != nil {
 			return b.refused(err, true)
@@ -211,13 +212,13 @@ func (r bridgeRequest) validate() string {
 	if r.Version != bridgeVersion {
 		return "version must be 1"
 	}
-	type fields struct{ requestID, prompt, conversation, modelSelection, skill, runID, after, message bool }
+	type fields struct{ requestID, prompt, conversation, modelSelection, skill, attachments, runID, after, message bool }
 	allowed := map[string]fields{
 		"status":  {},
 		"models":  {},
 		"usage":   {},
 		"list":    {},
-		"start":   {requestID: true, prompt: true, conversation: true, modelSelection: true, skill: true},
+		"start":   {requestID: true, prompt: true, conversation: true, modelSelection: true, skill: true, attachments: true},
 		"observe": {runID: true, after: true},
 		"cancel":  {runID: true},
 		"steer":   {runID: true, requestID: true, message: true},
@@ -228,7 +229,7 @@ func (r bridgeRequest) validate() string {
 		return "op must be status, list, models, usage, start, observe, cancel or steer"
 	case !f.requestID && r.RequestID != "", !f.prompt && r.Prompt != "", !f.conversation && r.ConversationID != "",
 		!f.modelSelection && (r.Upstream != "" || r.Model != "" || r.Effort != ""),
-		!f.skill && r.Skill != "", !f.runID && r.RunID != "", !f.after && r.After != nil, !f.message && r.Message != "":
+		!f.skill && r.Skill != "", !f.attachments && len(r.Attachments) > 0, !f.runID && r.RunID != "", !f.after && r.After != nil, !f.message && r.Message != "":
 		return "the request sets a field op " + r.Op + " does not take"
 	case f.requestID && !bridgeRequestID(r.RequestID):
 		return "request_id is required: at most 128 bytes of printable ASCII without spaces"

@@ -26,8 +26,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // `swift run` starts a bare executable, not a bundled app: make it a
         // regular app so the window appears in front and takes keyboard focus.
-        NSApplication.shared.setActivationPolicy(.regular)
-        NSApplication.shared.activate()
+        // Started into the menu bar, it stays out of the Dock and the way until its window opens.
+        NSApplication.shared.setActivationPolicy(MenuBarItem.startsHere ? .accessory : .regular)
+        if !MenuBarItem.startsHere { NSApplication.shared.activate() }
         menuBar = model.map(MenuBarController.init)
     }
 

@@ -56,6 +56,7 @@ type (
 	TurnItem struct {
 		RunID               string              `json:"run_id"`
 		Prompt              string              `json:"prompt"`
+		Attachments         []AttachmentItem    `json:"attachments,omitempty"`
 		Steering            []SteeringItem      `json:"steering"`
 		Outcome             string              `json:"outcome"` // a run outcome, a recovery disposition or "unfinished"
 		Answer              string              `json:"answer"`
@@ -66,6 +67,14 @@ type (
 		ProjectSessionReply bool                `json:"project_session_reply,omitempty"`
 		// ProjectWork lists the work an assistant's main chat turn started.
 		ProjectWork []ProjectWorkItem `json:"project_work,omitempty"`
+	}
+	// AttachmentItem is a file sent with a prompt, as stored at Path.
+	AttachmentItem struct {
+		Name  string `json:"name"`
+		MIME  string `json:"mime"`
+		Size  int64  `json:"size"`
+		Path  string `json:"path"`
+		Image bool   `json:"image"` // the model was sent the image itself
 	}
 	// ProjectWorkItem is one assignment started from an assistant's main chat.
 	ProjectWorkItem struct {
@@ -289,8 +298,12 @@ func readConversation(ctx context.Context, store *history.Store, workspace, id s
 				t.Prompt = task
 			}
 		}
+		var files []AttachmentItem
+		for _, f := range t.Attachments {
+			files = append(files, AttachmentItem{Name: f.Name, MIME: f.MIME, Size: f.Size, Path: store.AttachmentPath(f), Image: f.Image()})
+		}
 		view.Turns = append(view.Turns, TurnItem{
-			RunID: t.RunID, Prompt: t.Prompt, Steering: steering, Outcome: t.Outcome,
+			RunID: t.RunID, Prompt: t.Prompt, Attachments: files, Steering: steering, Outcome: t.Outcome,
 			Answer: t.Answer, CommentaryEnds: t.CommentaryEnds, ElapsedMS: t.ElapsedMS, Activity: t.Activity,
 			ProjectSession: bySource[t.RunID], ProjectSessionReply: t.ProjectSessionReply,
 		})
@@ -305,7 +318,7 @@ func contextUsage(ctx context.Context, store *history.Store, workspace, id strin
 	if err != nil {
 		return nil, err
 	}
-	sizes, err := inference.MeasureContext(priorTurns(turns))
+	sizes, err := inference.MeasureContext(priorTurns(store, turns))
 	if _, ok := errors.AsType[*inference.InputError](err); ok {
 		return nil, nil
 	}

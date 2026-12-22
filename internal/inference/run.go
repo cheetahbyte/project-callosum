@@ -75,7 +75,7 @@ func runText(ctx context.Context, cfg Config, s runInput, obs Observer) (Result,
 		r.setState(StateRequesting)
 
 		stopWatch := context.AfterFunc(ctx, func() { r.setState(StateStopping) })
-		msg, streamErr := r.stream(ctx, p, soma.Request{Model: cfg.Model, System: s.system, Messages: messages, Thinking: cfg.Effort})
+		msg, streamErr := r.stream(ctx, p, soma.Request{Model: cfg.Model, System: s.system, Messages: messages, Thinking: cfg.Effort, LoadBlob: loadBlob})
 		stopWatch()
 		stored := r.closeRequest(ctx, rec, settledRequest(ctx, reqID, msg, streamErr, toolset{}))
 		if stored && completing(ctx, msg, streamErr) {

@@ -185,6 +185,7 @@ func (h *Host) durable(r *run, start wire.StartRequest, target agentTarget) RunF
 	if start.Skill != "" {
 		req.Skills = []string{start.Skill}
 	}
+	req.Attachments = start.Attachments
 	return func(ctx context.Context, prompt string, obs inference.Observer) (inference.Result, error) {
 		req.Prompt = prompt
 		observe := func(ev runtime.Event) {

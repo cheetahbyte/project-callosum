@@ -155,6 +155,8 @@ func TestInMemoryHostHasNoConversationsOrSteering(t *testing.T) {
 
 	_, err = c.Start(ctx, wire.StartRequest{RequestID: "req-skill", Prompt: "p", Skill: "release"})
 	wantCode(t, "skill selection on an in-memory host", err, wire.CodeInvalidRequest)
+	_, err = c.Start(ctx, wire.StartRequest{RequestID: "req-attach", Prompt: "p", Attachments: []string{"/etc/hosts"}})
+	wantCode(t, "attachments on an in-memory host", err, wire.CodeInvalidRequest)
 
 	run := start(ctx, t, c, "req-1", "p")
 	<-f.dispatched

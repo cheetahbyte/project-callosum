@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/cheetahbyte/project-callosum/internal/inference"
@@ -25,6 +26,7 @@ const maxShownDescription = 200
 type choice struct {
 	upstream, model, effort string
 	skills                  []string
+	attachments             []string
 }
 
 // skillFlags collects repeated --skill flags.
@@ -35,6 +37,20 @@ func (s *skillFlags) String() string { return strings.Join(*s, ",") }
 func (s *skillFlags) Set(name string) error {
 	*s = append(*s, name)
 	return nil
+}
+
+// attachFlags collects repeated --attach flags as absolute paths.
+type attachFlags []string
+
+func (a *attachFlags) String() string { return strings.Join(*a, ",") }
+
+func (a *attachFlags) Set(path string) error {
+	if strings.TrimSpace(path) == "" {
+		return errors.New("blank path")
+	}
+	path, err := filepath.Abs(path)
+	*a = append(*a, path)
+	return err
 }
 
 // single returns the one selection of a chat command, or no selection.
@@ -53,7 +69,7 @@ func misusedChoice(c command, set map[string]bool, agent bool) bool {
 	switch {
 	case set["upstream"] && strings.TrimSpace(c.upstream) == "", set["model"] && strings.TrimSpace(c.model) == "", set["effort"] && strings.TrimSpace(c.effort) == "":
 		return true
-	case set["skill"] && !agent:
+	case (set["skill"] || set["attach"]) && !agent:
 		return true
 	case c.sub == "config":
 		// The view takes only the settings a command line can choose.

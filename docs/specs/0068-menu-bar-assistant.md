@@ -9,6 +9,7 @@ An assistant should be reachable without bringing its window forward. Callosum a
 - **Settings → General** chooses the one assistant the item stands for. The panel has no switcher. The choice is remembered on this Mac. If that assistant is gone, the first one is used.
 - Closing the main window keeps Callosum, and any work it runs, going while the menu bar item is shown. Quit still ends local runs and stops following hosted ones, whether or not a window is open.
 - A blue badge counts that assistant's replies that finished while its chat was not in front, in the panel or an active main window. That includes reports on work the assistant started. Replies the user stopped don't count. Looking at the chat clears its count. Counts are kept in memory, so they start at zero after a relaunch; the replies themselves are saved.
+- **Settings → General → Start Without Opening the Window** launches Callosum into the menu bar only, without a Dock icon or taking focus. Opening the window brings the Dock icon back. Right-clicking the item offers **Open Callosum**, **Settings…** and **Quit Callosum**.
 - **Settings → General → Show in Menu Bar** removes the item. Closing the window then quits, as before.
 
 Built-in avatar shapes use the default chat silhouette; custom ones use their own outline. Not included: voice, attachments, a global shortcut, launch at login and system notifications. Closing the panel does not stop a reply.

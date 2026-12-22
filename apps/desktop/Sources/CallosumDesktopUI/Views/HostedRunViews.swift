@@ -21,7 +21,9 @@ struct HostedRunPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            if let text = saved?.prompt ?? run.text { UserBubble(text: text) }
+            if let text = saved?.prompt ?? run.text {
+                UserBubble(text: text, attachments: SentAttachment.of(saved: saved, sending: run.attachments))
+            }
             ForEach(Array((saved?.steering ?? []).enumerated()), id: \.offset) { _, message in
                 SavedSteeringBubble(message: message)
             }

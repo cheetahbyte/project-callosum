@@ -100,6 +100,8 @@ func (h *Host) handleAgentTurn(w http.ResponseWriter, req *http.Request) {
 			msg = "project agent turns need a durable host"
 		case input.Skill != "":
 			msg = "skill selection is not supported on a project agent turn"
+		case len(input.Attachments) > 0:
+			msg = "attachments are not supported on a project agent turn"
 		case input.ProjectID == "" || input.AssistantID == "":
 			msg = "project_id and assistant_id are required"
 		case len(input.ConversationID) != 32 || strings.Trim(input.ConversationID, "0123456789abcdef") != "":
@@ -115,23 +117,32 @@ func (h *Host) handleAgentTurn(w http.ResponseWriter, req *http.Request) {
 	h.start(w, req, input.StartRequest, agentTarget{project: input.ProjectID, assistant: input.AssistantID})
 }
 
-func (h *Host) start(w http.ResponseWriter, req *http.Request, start wire.StartRequest, target agentTarget) {
-	if _, isRemote := remote.PrincipalFrom(req.Context()); start.Skill != "" && isRemote {
-		h.writeError(w, http.StatusBadRequest, wire.CodeInvalidRequest, "skill selection needs a local start")
-		return
+// unsupportedStart says why this kind of host or client cannot use an
+// option of start, or returns "".
+func unsupportedStart(start wire.StartRequest, isRemote, durable bool) string {
+	switch {
+	case start.Skill != "" && isRemote:
+		return "skill selection needs a local start"
+	case len(start.Attachments) > 0 && (isRemote || !durable):
+		// Paths of another machine mean nothing here, and must not read this one.
+		return "attachments need a local start on a durable host"
+	case durable:
+		return ""
+	case start.Skill != "":
+		return "skill selection needs a durable host"
+	case start.ConversationID != "":
+		return "this host keeps no conversations; conversation_id needs a durable host"
+	case start.Upstream != "" || start.Model != "" || start.Effort != "":
+		return "model selection needs a durable host"
 	}
-	if h.opts.Runtime == nil {
-		switch {
-		case start.Skill != "":
-			h.writeError(w, http.StatusBadRequest, wire.CodeInvalidRequest, "skill selection needs a durable host")
-			return
-		case start.ConversationID != "":
-			h.writeError(w, http.StatusBadRequest, wire.CodeInvalidRequest, "this host keeps no conversations; conversation_id needs a durable host")
-			return
-		case start.Upstream != "" || start.Model != "" || start.Effort != "":
-			h.writeError(w, http.StatusBadRequest, wire.CodeInvalidRequest, "model selection needs a durable host")
-			return
-		}
+	return ""
+}
+
+func (h *Host) start(w http.ResponseWriter, req *http.Request, start wire.StartRequest, target agentTarget) {
+	_, isRemote := remote.PrincipalFrom(req.Context())
+	if msg := unsupportedStart(start, isRemote, h.opts.Runtime != nil); msg != "" {
+		h.writeError(w, http.StatusBadRequest, wire.CodeInvalidRequest, msg)
+		return
 	}
 	if start.Workspace != "" && !h.serves(start.Workspace) {
 		h.writeError(w, http.StatusConflict, wire.CodeWorkspaceMismatch, "the host does not serve that workspace; see GET /v1/host")
@@ -203,7 +214,8 @@ func (h *Host) start(w http.ResponseWriter, req *http.Request, start wire.StartR
 // arbitrary field values and keep empty choices distinct from explicit ones.
 func requestSum(start wire.StartRequest) [sha256.Size]byte {
 	h := sha256.New()
-	for _, field := range []string{start.ConversationID, start.ExpectedRunID, start.Prompt, start.Upstream, start.Model, start.Effort, start.Skill} {
+	fields := append([]string{start.ConversationID, start.ExpectedRunID, start.Prompt, start.Upstream, start.Model, start.Effort, start.Skill}, start.Attachments...)
+	for _, field := range fields {
 		_, _ = io.WriteString(h, strconv.Itoa(len(field))+":") // a hash never fails
 		_, _ = io.WriteString(h, field)
 	}

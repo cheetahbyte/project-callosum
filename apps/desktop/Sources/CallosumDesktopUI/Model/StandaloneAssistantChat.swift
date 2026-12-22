@@ -9,6 +9,8 @@ final class StandaloneAssistantChat {
     private(set) var turns: Loadable<[Turn]> = .idle
     private(set) var reply: FollowUpSession?
     var draft = ""
+    /// Files to send with the draft.
+    var attachments: [URL] = []
 
     /// Replies that settled while no window or panel was showing this chat.
     private(set) var unread = 0
@@ -152,18 +154,20 @@ final class StandaloneAssistantChat {
     @discardableResult
     func send() -> Task<Void, Never> {
         guard canSend, let message = SkillCommand(draft: draft).message else { return Task {} }
-        let original = draft
+        let original = draft, files = attachments
         let text = message.text
-        var session = FollowUpSession(conversationID: nil, isStart: savedTurns.isEmpty, checkout: tool.checkout.path, text: text)
+        var session = FollowUpSession(conversationID: nil, isStart: savedTurns.isEmpty, checkout: tool.checkout.path, text: text,
+                                      attachments: files)
         let child: FollowUp
         do {
-            child = try tool.assistantChat(id: assistant.id, message: text, choice: defaultModel(), skill: message.skill)
+            child = try tool.assistantChat(id: assistant.id, message: text, choice: defaultModel(), skill: message.skill,
+                                           attachments: files)
         } catch {
             session.launchError = error.localizedDescription
             reply = session
             return Task {}
         }
-        if message.skill == nil { draft = "" }
+        if message.skill == nil { (draft, attachments) = ("", []) }
         reply = session
         process = child
         return Task {
@@ -189,7 +193,7 @@ final class StandaloneAssistantChat {
                 case .progress(let progress):
                     reply?.record(progress)
                     if progress.kind == .accepted {
-                        if message.skill != nil, draft == original { draft = "" }
+                        if message.skill != nil, draft == original { (draft, attachments) = ("", []) }
                         reply?.runID = progress.runID
                         reply?.conversationID = progress.fields["conversation"]
                     } else if progress.kind == .state {
@@ -209,7 +213,9 @@ final class StandaloneAssistantChat {
                 case .exit(let status):
                     reply?.work.finish()
                     reply?.exitStatus = status
-                    if message.skill == nil, reply?.runID == nil, status != 0, draft.isEmpty { draft = original }
+                    if message.skill == nil, reply?.runID == nil, status != 0, draft.isEmpty, attachments.isEmpty {
+                        (draft, attachments) = (original, files)
+                    }
                     process = nil
                     // Only the CLI knows what it saved, including after an interrupt.
                     turns = .loading

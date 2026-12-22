@@ -183,10 +183,10 @@ func (rt *Runtime) Context(ctx context.Context, id string, limit int) (ContextVi
 	var sizes []inference.TurnSize
 	var relief inference.Relief
 	if err == nil {
-		sizes, err = inference.MeasureContext(priorTurns(turns))
+		sizes, err = inference.MeasureContext(priorTurns(store, turns))
 	}
 	if err == nil {
-		relief, err = inference.PlanRelief(limit, priorTurns(turns), "")
+		relief, err = inference.PlanRelief(limit, priorTurns(store, turns), "")
 	}
 	if err != nil {
 		if ie, ok := errors.AsType[*inference.InputError](err); ok {

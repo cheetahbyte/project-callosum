@@ -361,6 +361,15 @@ type Run struct {
 	Outcome        sql.NullString
 }
 
+type RunAttachment struct {
+	RunID    string
+	Position int64
+	Sha256   string
+	Name     string
+	Mime     string
+	Size     int64
+}
+
 type RunModelTarget struct {
 	RunID             string
 	Upstream          string

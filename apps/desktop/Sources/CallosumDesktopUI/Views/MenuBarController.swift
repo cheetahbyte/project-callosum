@@ -6,8 +6,11 @@ import SwiftUI
 public enum MenuBarItem {
     static let shownKey = "showsMenuBarItem"
     static let assistantKey = "menuBarAssistant"
+    static let startsHereKey = "startsInMenuBar"
 
     public static var isShown: Bool { UserDefaults.standard.object(forKey: shownKey) as? Bool ?? true }
+    /// Whether to launch without the main window. Never without the item, which would leave no way in.
+    public static var startsHere: Bool { isShown && UserDefaults.standard.bool(forKey: startsHereKey) }
     static var chosenAssistant: String { UserDefaults.standard.string(forKey: assistantKey) ?? "" }
 }
 
@@ -45,6 +48,8 @@ public final class MenuBarController: NSObject, NSWindowDelegate {
         NotificationCenter.default.addObserver(self, selector: #selector(settingsChanged),
                                                name: UserDefaults.didChangeNotification, object: nil)
         refresh()
+        // Otherwise the main window loads them.
+        if MenuBarItem.startsHere { model.reloadAssistantChats() }
         Task { [weak self, model] in
             let changes = Observations {
                 let assistants = model.assistants.assistants.value ?? []
@@ -69,7 +74,7 @@ public final class MenuBarController: NSObject, NSWindowDelegate {
             item.autosaveName = "assistant"
             item.button?.target = self
             item.button?.action = #selector(toggle)
-            item.button?.sendAction(on: .leftMouseDown)
+            item.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
             self.item = item
         }
         let scheme = UserDefaults.standard.string(forKey: "workspaceAppearance")
@@ -117,7 +122,34 @@ public final class MenuBarController: NSObject, NSWindowDelegate {
     }
 
     @objc private func toggle() {
+        if let event = NSApp.currentEvent, event.type == .rightMouseDown || event.modifierFlags.contains(.control) {
+            showMenu()
+            return
+        }
         if presentation.isOpen { close() } else { open() }
+    }
+
+    /// Without the main window there is no Dock icon or app menu to do these from.
+    private func showMenu() {
+        close()
+        guard let button = item?.button else { return }
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        menu.addItem(ActionMenuItem("Open Callosum") { [weak self] in self?.showMainWindow() })
+        menu.addItem(ActionMenuItem("Settings…") { [weak self] in
+            self?.showMainWindow()
+            self?.model.settingsPage = .general
+        })
+        menu.addItem(.separator())
+        menu.addItem(ActionMenuItem("Quit Callosum") { NSApp.terminate(nil) })
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.isFlipped ? button.bounds.maxY + 6 : -6), in: button)
+    }
+
+    private func showMainWindow() {
+        // Launched into the menu bar, the app has no Dock icon until it has a window.
+        NSApp.setActivationPolicy(.regular)
+        model.openMainWindow?()
+        NSApp.activate()
     }
 
     /// Pressing the icon also counts as a click outside the panel and takes its
@@ -127,7 +159,10 @@ public final class MenuBarController: NSObject, NSWindowDelegate {
         return frame.insetBy(dx: 0, dy: -4).contains(NSEvent.mouseLocation)
     }
 
-    private func dismiss() { if !isPressingIcon { close() } }
+    /// The open panel for attachments takes focus and clicks, and returns to the chat.
+    private var isChoosingFiles: Bool { NSApp.windows.contains { $0 is NSOpenPanel && $0.isVisible } }
+
+    private func dismiss() { if !isPressingIcon && !isChoosingFiles { close() } }
 
     private func open() {
         guard let button = item?.button, let bar = button.window, let screen = bar.screen else { return }
@@ -185,8 +220,7 @@ public final class MenuBarController: NSObject, NSWindowDelegate {
         panel.isInMenuBar = { [presentation] in $0 < presentation.cardTop }
         let view = NSHostingView(rootView: MenuBarPanel(model: model, presentation: presentation) { [weak self] in
             self?.close()
-            self?.model.openMainWindow?()
-            NSApplication.shared.activate()
+            self?.showMainWindow()
         })
         view.sizingOptions = []
         view.safeAreaRegions = []

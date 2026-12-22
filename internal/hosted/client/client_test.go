@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -94,7 +95,7 @@ func TestStartSendsRequestAndDecodesResponse(t *testing.T) {
 	if err := json.Unmarshal([]byte(r.body), &sent); err != nil {
 		t.Fatal(err)
 	}
-	if sent != (wire.StartRequest{RequestID: "req-1", Prompt: "hi", TimeoutMS: 5}) {
+	if want := (wire.StartRequest{RequestID: "req-1", Prompt: "hi", TimeoutMS: 5}); !reflect.DeepEqual(sent, want) {
 		t.Errorf("body = %+v", sent)
 	}
 }

@@ -146,6 +146,8 @@ final class ProjectAgentChatModel {
     }
     private(set) var takeover: Loadable<String> = .idle
     var draft = ""
+    /// Files to send with the draft.
+    var attachments: [URL] = []
     @ObservationIgnored private let defaultModel: (String) -> TurnModelChoice
     var modelChoice: TurnModelChoice { defaultModel(entry.agentID) }
 
@@ -207,8 +209,9 @@ final class ProjectAgentChatModel {
     @discardableResult
     func send() -> Task<Void, Never> {
         guard canSend, let message = SkillCommand(draft: draft).message else { return Task {} }
-        if message.skill == nil { draft = "" }
-        return run(message.text, assignment: false, skill: message.skill)
+        let files = attachments
+        if message.skill == nil { (draft, attachments) = ("", []) }
+        return run(message.text, assignment: false, skill: message.skill, files: files)
     }
 
     @discardableResult
@@ -272,23 +275,24 @@ final class ProjectAgentChatModel {
         for sourceRun in Array(workProcesses.keys) { stopWork(from: sourceRun) }
     }
 
-    private func run(_ text: String, assignment isAssignment: Bool, skill: String? = nil) -> Task<Void, Never> {
+    private func run(_ text: String, assignment isAssignment: Bool, skill: String? = nil, files: [URL] = []) -> Task<Void, Never> {
         let original = draft
         let key = isAssignment ? \ProjectAgentChatModel.pendingAssignment : \ProjectAgentChatModel.reply
         var session = FollowUpSession(conversationID: nil, isStart: isAssignment || conversationID == nil,
-                                      checkout: entry.workspace, text: text)
+                                      checkout: entry.workspace, text: text, attachments: files)
         let requestID = UUID().uuidString
         let child: FollowUp
         do {
             child = try isAssignment
                 ? tool.assignProjectWork(id: requestID, agent: entry.name, instructions: text, modelChoice: modelChoice)
-                : tool.projectChat(id: requestID, agent: entry.name, message: text, modelChoice: modelChoice, skill: skill)
+                : tool.projectChat(id: requestID, agent: entry.name, message: text, modelChoice: modelChoice, skill: skill,
+                                   attachments: files)
         } catch {
             session.launchError = error.localizedDescription
             if isAssignment { assignments.append(session) }
             else {
                 reply = session
-                if skill == nil { draft = text }
+                if skill == nil { (draft, attachments) = (text, files) }
             }
             return Task {}
         }
@@ -364,7 +368,7 @@ final class ProjectAgentChatModel {
                         continue
                     }
                     if progress.kind == .accepted {
-                        if skill != nil, draft == original { draft = "" }
+                        if skill != nil, draft == original { (draft, attachments) = ("", []) }
                         current.runID = progress.runID
                         current.conversationID = progress.fields["conversation"]
                         if isAssignment, let run = current.runID, !run.isEmpty,
@@ -398,8 +402,9 @@ final class ProjectAgentChatModel {
                     pendingAssignment = nil
                 }
             } else {
-                if skill == nil, self[keyPath: key]?.runID == nil, self[keyPath: key]?.exitStatus != 0, draft.isEmpty {
-                    draft = text
+                if skill == nil, self[keyPath: key]?.runID == nil, self[keyPath: key]?.exitStatus != 0,
+                   draft.isEmpty, attachments.isEmpty {
+                    (draft, attachments) = (text, files)
                 }
                 await reloadTurns().value
             }

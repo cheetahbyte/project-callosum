@@ -51,6 +51,7 @@ public final class AppModel {
     /// Unsent text by composer, kept in memory while the user switches
     /// between conversations and checkouts.
     public internal(set) var drafts: [ComposerKey: String] = [:]
+    var draftAttachments: [ComposerKey: [URL]] = [:]
     private var composerModelChoices: [ComposerKey: TurnModelChoice] = [:]
     private var defaultModelChoice: TurnModelChoice
     private var assistantModelChoices: [String: TurnModelChoice]
@@ -131,7 +132,7 @@ public final class AppModel {
         }
     }
 
-    /// Reopens the main window from outside SwiftUI's scenes. Set by that window.
+    /// Reopens the main window from outside SwiftUI's scenes, which set it.
     @ObservationIgnored var openMainWindow: (() -> Void)?
 
     /// The one chat of an active assistant, shared by the main window and the
@@ -1204,6 +1205,28 @@ public final class AppModel {
         }
     }
 
+    /// Files to send with the shown composer's text.
+    var attachments: [URL] {
+        get { composerKey.flatMap { draftAttachments[$0] } ?? [] }
+        set {
+            guard let key = composerKey else { return }
+            draftAttachments[key] = newValue.isEmpty ? nil : newValue
+        }
+    }
+
+    /// Empties a composer whose message was taken.
+    func clearDraft(_ key: ComposerKey) {
+        drafts[key] = nil
+        draftAttachments[key] = nil
+    }
+
+    /// Returns a refused message to its composer, unless something was written there since.
+    func restoreDraft(_ text: String, _ files: [URL], to key: ComposerKey) {
+        guard drafts[key] == nil, draftAttachments[key] == nil else { return }
+        drafts[key] = text
+        draftAttachments[key] = files.isEmpty ? nil : files
+    }
+
     var composerSkills: ComposerSkills? {
         guard let tool = callosum, let checkout = selectedCheckout, checkout.isUsable else { return nil }
         return ComposerSkills(executable: tool, workspace: checkout.url)
@@ -1281,26 +1304,28 @@ public final class AppModel {
     public func requestFollowUp() -> Task<Void, Never>? {
         guard canRequestFollowUp, let target = composerTarget, let checkout = selectedCheckout,
               let tool = callosum, let message = SkillCommand(draft: draft).message else { return nil }
-        let request = ComposerMessage(conversationID: target, checkout: checkout.path, draft: draft, message: message,
+        let request = ComposerMessage(conversationID: target, checkout: checkout.path, draft: draft, message: message, attachments: attachments,
                                       modelChoice: composerModelChoice.trimmed)
         if runMode == .hosted { return startHosted(request) }
         let key = ComposerKey(checkout: request.checkout, conversation: request.conversationID)
         // Keep a skill command editable until the runtime admits it.
-        if request.message.skill == nil { drafts[key] = nil }
+        if request.message.skill == nil { clearDraft(key) }
         var session = FollowUpSession(conversationID: request.conversationID, isStart: request.conversationID == nil,
-                                      checkout: request.checkout, text: request.text)
+                                      checkout: request.checkout, text: request.text, attachments: request.attachments)
         let command = Callosum(executable: tool, checkout: URL(fileURLWithPath: request.checkout, isDirectory: true))
         let started: FollowUp
         do {
             if let id = request.conversationID {
-                started = try command.followUp(id, text: request.text, modelChoice: request.modelChoice, skill: request.message.skill)
+                started = try command.followUp(id, text: request.text, modelChoice: request.modelChoice, skill: request.message.skill,
+                                               attachments: request.attachments)
             } else {
-                started = try command.start(text: request.text, modelChoice: request.modelChoice, skill: request.message.skill)
+                started = try command.start(text: request.text, modelChoice: request.modelChoice, skill: request.message.skill,
+                                               attachments: request.attachments)
             }
         } catch {
             session.launchError = error.localizedDescription
             followUp = session
-            if request.message.skill == nil, drafts[key] == nil { drafts[key] = request.draft }
+            if request.message.skill == nil { restoreDraft(request.draft, request.attachments, to: key) }
             return nil
         }
         followUp = session
@@ -1309,7 +1334,7 @@ public final class AppModel {
             for await event in started.events {
                 if case .progress(let progress) = event, progress.kind == .accepted,
                    request.message.skill != nil, drafts[key] == request.draft {
-                    drafts[key] = nil
+                    clearDraft(key)
                 }
                 receive(event)
             }
@@ -1353,10 +1378,10 @@ public final class AppModel {
         guard let session = followUp else { return }
         if let run = session.runID { addRun(run, checkout: request.checkout) }
         let key = ComposerKey(checkout: request.checkout, conversation: request.conversationID)
-        if request.message.skill == nil, session.runID == nil, session.exitStatus != 0, drafts[key] == nil {
+        if request.message.skill == nil, session.runID == nil, session.exitStatus != 0 {
             // Refused before a run was accepted, so nothing was recorded:
             // give the text back to its composer, wherever the user is now.
-            drafts[key] = request.draft
+            restoreDraft(request.draft, request.attachments, to: key)
         }
         invalidateTurns(key)
         guard selectedCheckout?.path == request.checkout else { return }

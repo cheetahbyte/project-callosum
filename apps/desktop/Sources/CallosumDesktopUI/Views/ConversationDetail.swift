@@ -16,7 +16,7 @@ struct ConversationDetail: View {
     var body: some View {
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .safeAreaBar(edge: .bottom) {
+            .composerInset {
                 Composer(model: model, own: session, conversationID: id)
             }
     }
@@ -121,6 +121,7 @@ struct TranscriptRow {
 struct UserBubble: View {
     let text: String
     var label: String?
+    var attachments: [SentAttachment] = []
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 16)
@@ -128,6 +129,7 @@ struct UserBubble: View {
             Spacer(minLength: 48)
             VStack(alignment: .trailing, spacing: 5) {
                 if let label { Text(label).font(.caption).foregroundStyle(.secondary) }
+                SentAttachments(files: attachments)
                 Text(text)
                     .font(.system(size: 15))
                     .lineSpacing(3)
@@ -135,10 +137,9 @@ struct UserBubble: View {
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
                     .background(.quaternary, in: shape)
+                    .accessibilityLabel(label.map { "You, \($0): \(text)" } ?? "You: \(text)")
             }
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(label.map { "You, \($0): \(text)" } ?? "You: \(text)")
     }
 }
 
@@ -164,7 +165,7 @@ private struct TurnView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            if let message = turn.userMessage { UserBubble(text: message) }
+            if let message = turn.userMessage { UserBubble(text: message, attachments: SentAttachment.of(saved: turn)) }
             ForEach(Array(turn.steering.enumerated()), id: \.offset) { _, message in
                 SavedSteeringBubble(message: message)
             }
@@ -329,7 +330,10 @@ private struct Composer: View {
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 12)
             }
+            // Steering is text only.
+            if hosted?.isActive != true { DraftAttachments(attachments: $model.attachments) }
             HStack(alignment: .bottom, spacing: 8) {
+                if hosted?.isActive != true { AttachButton(attachments: $model.attachments) }
                 if model.selectedCheckout != nil {
                     ComposerModelPicker(model: model, isNew: isNew)
                 }
@@ -353,6 +357,7 @@ private struct Composer: View {
         .modifier(ConversationColumn())
         .padding(.top, 6)
         .padding(.bottom, 18)
+        .modifier(AcceptsAttachments(attachments: $model.attachments, focused: focused, enabled: hosted?.isActive != true))
         .onChange(of: model.wantsComposerFocus, initial: true) { _, wants in
             guard wants else { return }
             focused = true
@@ -400,7 +405,8 @@ private struct FollowUpPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            UserBubble(text: saved?.prompt ?? session.text)
+            UserBubble(text: saved?.prompt ?? session.text,
+                       attachments: SentAttachment.of(saved: saved, sending: session.attachments))
             ForEach(Array((saved?.steering ?? []).enumerated()), id: \.offset) { _, message in
                 SavedSteeringBubble(message: message)
             }

@@ -21,13 +21,15 @@ func assistantChatCommand(sub string, args []string, out, errOut io.Writer) int 
 	flags.SetOutput(io.Discard) // Parse errors may echo a private argument.
 	var target choice
 	var skills skillFlags
+	var attachments attachFlags
 	if sub == "chat" {
-		usage = `Usage: callosum assistant chat [--upstream U] [--model M] [--effort E] [--skill NAME] ID "message"`
+		usage = `Usage: callosum assistant chat [--upstream U] [--model M] [--effort E] [--skill NAME] [--attach FILE]... ID "message"`
 		arity = 2
 		flags.StringVar(&target.upstream, "upstream", "", "")
 		flags.StringVar(&target.model, "model", "", "")
 		flags.StringVar(&target.effort, "effort", "", "")
 		flags.Var(&skills, "skill", "")
+		flags.Var(&attachments, "attach", "")
 	}
 	err := flags.Parse(args)
 	if errors.Is(err, flag.ErrHelp) {
@@ -58,7 +60,7 @@ func assistantChatCommand(sub string, args []string, out, errOut io.Writer) int 
 	defer cancel()
 	return streamRun(ctx, func(ctx context.Context, observe func(runtime.Event)) (inference.Result, error) {
 		return rt.AssistantChat(ctx, pos[0], pos[1], runtime.AgentRunOptions{
-			Model: target.request(inference.Budget{}), Skill: skills.single(), Observe: observe,
+			Model: target.request(inference.Budget{}), Skill: skills.single(), Attachments: attachments, Observe: observe,
 		})
 	}, out, errOut)
 }

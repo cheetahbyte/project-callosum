@@ -273,7 +273,7 @@ public struct HostBridge: Sendable {
     /// Never resent automatically: on a failure that `mayHaveStarted`, resend
     /// with the same `requestID` only when the user asks.
     public func start(requestID: String, prompt: String, conversationID: String? = nil,
-                      modelChoice: TurnModelChoice = .init(), skill: String? = nil) async throws -> HostedStart {
+                      modelChoice: TurnModelChoice = .init(), skill: String? = nil, attachments: [URL] = []) async throws -> HostedStart {
         try Self.require(requestID, "request ID")
         try Self.require(prompt, "message")
         if let conversationID { try Self.require(conversationID, "conversation ID") }
@@ -281,6 +281,7 @@ public struct HostBridge: Sendable {
         request.requestID = requestID
         request.prompt = prompt
         request.skill = skill
+        request.attachments = attachments.isEmpty ? nil : attachments.map(\.path)
         request.conversationID = conversationID
         let choice = modelChoice.trimmed
         request.upstream = choice.upstream.isEmpty ? nil : choice.upstream
@@ -378,12 +379,13 @@ public struct HostBridge: Sendable {
         var model: String?
         var effort: String?
         var skill: String?
+        var attachments: [String]?
 
         init(op: String) { self.op = op }
 
         private enum CodingKeys: String, CodingKey {
             case version, op, requestID = "request_id", prompt, conversationID = "conversation_id"
-            case runID = "run_id", after, message, upstream, model, effort, skill
+            case runID = "run_id", after, message, upstream, model, effort, skill, attachments
         }
     }
 

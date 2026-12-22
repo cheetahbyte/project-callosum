@@ -98,7 +98,7 @@ func TestContextWithinItsLimitIsSentUnmaskedWithoutRecall(t *testing.T) {
 	f := newFixture(t, answering("ok"))
 	s, rec := newFakeStore(), &recorder{}
 	// One byte more than the context: no pressure.
-	_, size, err := buildContext(prior, "", "do it", nil)
+	_, size, err := buildContext(prior, "", "do it", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

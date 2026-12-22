@@ -22,6 +22,8 @@ const maxRunIDLen = 128
 // caller.
 type Turn struct {
 	Prompt, Answer string
+	// Attachments were sent with Prompt.
+	Attachments []Attachment
 	// Outcome is the recorded outcome: "completed", "incomplete",
 	// "cancelled" or "failed"; "interrupted" or "stopped" once recovered;
 	// otherwise "unfinished".
@@ -221,7 +223,7 @@ func PlanRelief(limit int, prior []Turn, prompt string) (Relief, error) {
 		return Relief{}, err
 	}
 	win := newWindow(limit)
-	msgs, size, err := buildContext(prior, "", prompt, win)
+	msgs, size, err := buildContext(prior, "", prompt, nil, win)
 	if err != nil {
 		return Relief{}, err
 	}
@@ -256,7 +258,7 @@ func contextLimit(limit int) (int, error) {
 // as a turn without a prompt, a completed turn without an answer or an
 // unknown outcome or call state. Otherwise it behaves like Run.
 func RunConversation(ctx context.Context, cfg Config, runID string, prior []Turn, prompt string, obs Observer) (Result, error) {
-	msgs, size, err := conversationInput(ctx, cfg, runID, prior, "", prompt, nil)
+	msgs, size, err := conversationInput(ctx, cfg, runID, prior, "", prompt, nil, nil)
 	if err != nil {
 		return Result{}, err
 	}
@@ -266,14 +268,14 @@ func RunConversation(ctx context.Context, cfg Config, runID string, prior []Turn
 // conversationInput validates the input of RunConversation and RunDurable
 // and returns the messages to send and their context size. Maskable
 // results are registered in win, and those already masked are sent masked.
-func conversationInput(ctx context.Context, cfg Config, runID string, prior []Turn, snapshot, prompt string, win *window) ([]soma.Message, int, error) {
+func conversationInput(ctx context.Context, cfg Config, runID string, prior []Turn, snapshot, prompt string, files []Attachment, win *window) ([]soma.Message, int, error) {
 	if err := Validate(ctx, cfg, prompt); err != nil {
 		return nil, 0, err
 	}
 	if runID == "" || len(runID) > maxRunIDLen || strings.IndexFunc(runID, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0 {
 		return nil, 0, &InputError{Field: "run", Message: "the run ID is missing or malformed"}
 	}
-	return buildContext(prior, snapshot, prompt, win)
+	return buildContext(prior, snapshot, prompt, files, win)
 }
 
 func historyError(msg string) error { return &InputError{Field: "history", Message: msg} }
@@ -281,7 +283,7 @@ func historyError(msg string) error { return &InputError{Field: "history", Messa
 // buildContext returns the messages for prior and prompt, preceded by
 // snapshot when set, and their size: the bytes of every text and argument
 // sent. win, which may be nil, is told of every maskable result.
-func buildContext(prior []Turn, snapshot, prompt string, win *window) ([]soma.Message, int, error) {
+func buildContext(prior []Turn, snapshot, prompt string, files []Attachment, win *window) ([]soma.Message, int, error) {
 	var msgs []soma.Message
 	for _, t := range prior {
 		var err error
@@ -289,7 +291,7 @@ func buildContext(prior []Turn, snapshot, prompt string, win *window) ([]soma.Me
 			return nil, 0, err
 		}
 	}
-	msgs = appendPrompt(msgs, promptMessage(snapshot, prompt))
+	msgs = appendPrompt(msgs, promptMessage(snapshot, prompt, files))
 	return msgs, messageBytes(msgs), nil
 }
 
@@ -316,7 +318,7 @@ func appendTurn(msgs []soma.Message, t Turn, win *window) ([]soma.Message, error
 	if strings.TrimSpace(t.Prompt) == "" || (t.Outcome == string(OutcomeCompleted) && strings.TrimSpace(t.Answer) == "") {
 		return nil, historyError("a completed earlier turn has no prompt or answer")
 	}
-	msgs = appendPrompt(msgs, promptMessage(t.Snapshot, t.Prompt))
+	msgs = appendPrompt(msgs, promptMessage(t.Snapshot, t.Prompt, t.Attachments))
 	var err error
 	if retainedTurn(t) {
 		msgs, err = appendRetained(msgs, t.Replies, t.Steering, t.Notices, win)
@@ -354,12 +356,15 @@ func appendNotices(msgs []soma.Message, notices []PriorNotice, match func(before
 func retainedTurn(t Turn) bool { return t.Retained && len(t.Replies) > 0 }
 
 // messageBytes is the size the context limit counts: the bytes of every
-// text and argument sent.
+// text and argument sent, and a fixed amount for each image.
 func messageBytes(msgs []soma.Message) int {
 	size := 0
 	for _, m := range msgs {
 		for _, b := range m.Blocks {
 			size += len(b.Text) + len(b.Args)
+			if b.Type == soma.BlockImage {
+				size += imageContextBytes
+			}
 		}
 	}
 	return size
@@ -375,9 +380,10 @@ func sentCalls(rp PriorReply) []PriorCall {
 }
 
 // promptMessage is a turn's user message: the snapshot, if any, then the
-// prompt.
-func promptMessage(snapshot, prompt string) soma.Message {
+// prompt and its attachments.
+func promptMessage(snapshot, prompt string, files []Attachment) soma.Message {
 	m := userMessage(prompt)
+	m.Blocks = append(m.Blocks, attachmentBlocks(files)...)
 	if snapshot != "" {
 		m.Blocks = append([]soma.Block{{Type: soma.BlockText, Text: snapshot}}, m.Blocks...)
 	}

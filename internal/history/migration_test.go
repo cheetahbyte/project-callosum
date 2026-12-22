@@ -36,7 +36,8 @@ const (
 // Version 27 links assistant chat turns to the project work they start (spec 0059).
 // Version 28 saves assistant avatars (spec 0059).
 // Version 29 saves custom avatar definitions (spec 0062).
-const latestVersion = 29
+// Version 30 records message attachments (spec 0069).
+const latestVersion = 30
 
 // savedHistory is a version 7 store's agent run: one request and two
 // settled operations, the rows that branch schemas refer to.

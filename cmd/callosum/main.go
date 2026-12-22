@@ -51,7 +51,7 @@ const usage = `Usage: callosum [--interactive] [LIMIT FLAGS] [--timeout 30m] [--
 
 Work flags: [LIMIT FLAGS] [--retain-context] [--request-id ID]
             [--max-context-bytes N] [--timeout 30m]
-            [--upstream U] [--model M] [--effort E] [--skill NAME]... [--mcp-server FILE]
+            [--upstream U] [--model M] [--effort E] [--skill NAME]... [--attach FILE]... [--mcp-server FILE]
 Limit flags: [--max-requests N] [--max-calls N]
 
 A prompt, resume ID "follow-up", handoff and an --ephemeral prompt each
@@ -194,6 +194,11 @@ times, sends that skill's instructions, labeled untrusted, with the agent
 run it starts and no later one. It counts toward --max-context-bytes and
 is never saved. Use --timeout with a positive duration.
 
+--attach FILE, up to ten times, sends a file with the message. Callosum keeps
+its own copy with the conversation. The model sees PNG, JPEG, GIF and WebP
+images up to 5 MB, also on later turns; it opens other files, up to 20 MB,
+with its tools.
+
 host serve runs a host for this directory in the foreground until
 Ctrl-C or SIGTERM, which cancel its active runs; nothing starts it for
 you. Its socket defaults to host/<digest of this directory>.sock in
@@ -258,6 +263,8 @@ func parse(args []string) (c command, help, ok bool) {
 	effort := flags.String("effort", "", "")
 	var skills skillFlags
 	flags.Var(&skills, "skill", "")
+	var attachments attachFlags
+	flags.Var(&attachments, "attach", "")
 	err := flags.Parse(args)
 	if len(args) == 0 || errors.Is(err, flag.ErrHelp) {
 		return c, true, false
@@ -266,7 +273,7 @@ func parse(args []string) (c command, help, ok bool) {
 		args: flags.Args(), ephemeral: *ephemeral, timeout: *timeout,
 		budget: inference.Budget{MaxRequests: *maxRequests, MaxCalls: *maxCalls},
 		retain: *retain, requestID: *requestID, maxContext: *maxContext, mcpFile: *mcpFile,
-		choice: choice{upstream: *upstream, model: *model, effort: *effort, skills: skills},
+		choice: choice{upstream: *upstream, model: *model, effort: *effort, skills: skills, attachments: attachments},
 	}
 	c.sub = subcommand(flags.Arg(0), *ephemeral, args[0] == "--")
 	// Work flags apply to a new durable run only: a prompt, resume with a
@@ -381,7 +388,7 @@ func run(args []string, out, errOut io.Writer) int {
 	req := runtime.Request{
 		Prompt: c.args[len(c.args)-1], Ephemeral: c.ephemeral,
 		Retain: c.retain, RequestID: c.requestID, MaxContextBytes: c.maxContext,
-		Model: c.request(c.budget), Skills: c.skills,
+		Model: c.request(c.budget), Skills: c.skills, Attachments: c.attachments,
 	}
 	switch {
 	case c.sub == "config":

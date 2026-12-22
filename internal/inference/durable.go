@@ -165,6 +165,8 @@ type Durable struct {
 	// Snapshot, when set, is sent before prompt in the same user message:
 	// the context of a contextual follow-up, or a handoff record.
 	Snapshot string
+	// Attachments are sent after the prompt in the same user message.
+	Attachments []Attachment
 	// Inbox, when set, supplies the user's steering of this run and the
 	// results of its delegated children.
 	Inbox Inbox
@@ -519,7 +521,7 @@ func RunDurable(ctx context.Context, cfg Config, prompt string, obs Observer, d 
 		return Result{}, err
 	}
 	win := newWindow(limit)
-	msgs, size, err := conversationInput(ctx, cfg, d.RunID, d.Prior, d.Snapshot, prompt, win)
+	msgs, size, err := conversationInput(ctx, cfg, d.RunID, d.Prior, d.Snapshot, prompt, d.Attachments, win)
 	if err != nil {
 		return Result{}, err
 	}

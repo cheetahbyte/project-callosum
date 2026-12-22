@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"time"
+
+	"github.com/cheetahbyte/project-callosum/internal/attachment"
 )
 
 // TranscriptTurn is the visible part of a turn, not context for resuming it.
@@ -16,6 +18,7 @@ type TranscriptTurn struct {
 	Activity                       []string
 	RunID, Prompt, Answer, Outcome string
 	Steering                       []Steering
+	Attachments                    []attachment.File
 }
 
 // Transcript resolves a conversation or unique prefix in workspace and reads
@@ -41,12 +44,16 @@ func (s *Store) Transcript(ctx context.Context, workspace, id string) (string, [
 	if err != nil {
 		return "", nil, storageError("read steering", err)
 	}
+	files, err := conversationAttachments(ctx, s.q, id)
+	if err != nil {
+		return "", nil, err
+	}
 	out := make([]TranscriptTurn, len(rows))
 	for i, r := range rows {
 		out[i] = TranscriptTurn{
 			ProjectChat: r.ProjectChat, ProjectWorkID: r.ProjectWorkID, ProjectSessionReply: r.ProjectSessionReply,
 			RunID: r.ID, Prompt: r.Prompt, Answer: r.Answer.String,
-			Outcome: turnOutcome(r.Outcome, r.Disposition), Steering: steering[r.ID],
+			Outcome: turnOutcome(r.Outcome, r.Disposition), Steering: steering[r.ID], Attachments: files[r.ID],
 		}
 		t := &out[i]
 		if t.ProjectSessionReply {

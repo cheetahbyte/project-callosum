@@ -25,7 +25,8 @@ struct ProjectAgentChatView: View {
                 .modifier(ConversationColumn())
             }
         }
-        .safeAreaBar(edge: .bottom) { composer }
+        .composerInset { composer }
+        .modifier(AcceptsAttachments(attachments: $chat.attachments, focused: focused))
         .navigationTitle(chat.entry.name)
         .navigationSubtitle(chat.entry.projectName)
         .sheet(item: $action) { action in
@@ -186,6 +187,7 @@ struct ProjectAgentChatView: View {
                 }
                 .font(.callout)
             }
+            DraftAttachments(attachments: $chat.attachments)
             composerControls
         }
         .modifier(ConversationColumn())
@@ -216,6 +218,7 @@ struct ProjectAgentChatView: View {
             .accessibilityLabel("Project actions")
             .help("Start a session or take over a conversation")
 
+            AttachButton(attachments: $chat.attachments)
             MessageField(placeholder: "Message \(chat.entry.name)", draft: $chat.draft, focused: $focused, skills: chat.composerSkills) {
                 chat.send()
             }
@@ -383,7 +386,9 @@ struct AgentChatTurn: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if let prompt = live?.text ?? saved?.userMessage { UserBubble(text: prompt) }
+            if let prompt = live?.text ?? saved?.userMessage {
+                UserBubble(text: prompt, attachments: SentAttachment.of(saved: saved, sending: live?.attachments ?? []))
+            }
             if let saved {
                 ForEach(Array(saved.steering.enumerated()), id: \.offset) { _, message in
                     SavedSteeringBubble(message: message)

@@ -45,7 +45,8 @@ struct StandaloneAssistantChatView: View {
                 .modifier(ConversationColumn())
             }
         }
-        .safeAreaBar(edge: .bottom) { composer }
+        .composerInset { composer }
+        .modifier(AcceptsAttachments(attachments: $chat.attachments, focused: focused, enabled: chat.isActive != false))
         .modifier(MarksRepliesRead(chat: chat, viewer: .window))
         .toolbar {
             ToolbarItem(placement: .navigation) {
@@ -127,7 +128,18 @@ struct StandaloneAssistantChatView: View {
     }
 
     private var composer: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            DraftAttachments(attachments: $chat.attachments)
+            composerControls
+        }
+        .modifier(ConversationColumn())
+        .padding(.top, 6)
+        .padding(.bottom, 18)
+    }
+
+    private var composerControls: some View {
         HStack(alignment: .bottom, spacing: 8) {
+            AttachButton(attachments: $chat.attachments).disabled(chat.isActive == false)
             MessageField(placeholder: "Message \(chat.assistant.name)", draft: $chat.draft, focused: $focused, skills: chat.composerSkills) {
                 chat.send()
             }
@@ -138,9 +150,6 @@ struct StandaloneAssistantChatView: View {
                 SendMessageButton(canSend: chat.canSend) { chat.send() }
             }
         }
-        .modifier(ConversationColumn())
-        .padding(.top, 6)
-        .padding(.bottom, 18)
     }
 }
 

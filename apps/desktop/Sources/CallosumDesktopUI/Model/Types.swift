@@ -94,6 +94,7 @@ struct ComposerMessage: Sendable {
     let draft: String
     let message: SkillCommand.Message
     var text: String { message.text }
+    var attachments: [URL] = []
     /// What to request for this turn, captured with the message.
     public let modelChoice: TurnModelChoice
 }
@@ -139,6 +140,8 @@ public struct FollowUpSession: Equatable, Sendable {
     public let isStart: Bool
     public let checkout: String
     public let text: String
+    /// Files sent with the text, from where the user attached them.
+    var attachments: [URL] = []
     public var answer = ""
     var work = ReplyWork()
     public var lines: [Line] = []
