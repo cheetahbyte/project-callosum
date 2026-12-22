@@ -143,6 +143,7 @@ public final class AppModel {
         self?.callosum
     } onDrop: { [weak self] address in
         if self?.standaloneChat?.host == address { self?.closeStandaloneChat() }
+        if case .hostedAssistant(address, _) = self?.settingsPage { self?.settingsPage = .hosts }
     }
 
     /// Reopens the main window from outside SwiftUI's scenes, which set it.
@@ -168,10 +169,47 @@ public final class AppModel {
     /// Replies of an assistant not seen yet, if its chat was used since launch.
     func unreadReplies(for id: String) -> Int { standaloneChats[id]?.unread ?? 0 }
 
-    /// The assistant the menu bar item stands for: the chosen one, or the first.
-    func menuBarAssistant(_ chosen: String) -> Assistant? {
-        let active = assistants.assistants.value ?? []
-        return active.first { $0.id == chosen } ?? active.first
+    struct MenuBarTarget: Identifiable, Equatable {
+        let assistant: Assistant
+        let host: String?
+        // Preserve the saved IDs of local choices across upgrades.
+        var id: String { host.map { "host:\($0)/\(assistant.id)" } ?? assistant.id }
+        var label: String { host.map { "\(assistant.name) — \($0)" } ?? assistant.name }
+    }
+
+    var menuBarTargets: [MenuBarTarget] {
+        let local = (assistants.assistants.value ?? []).map { MenuBarTarget(assistant: $0, host: nil) }
+        return local + personalHosts.hosts.flatMap { host in
+            (host.assistants.value ?? []).map { MenuBarTarget(assistant: $0, host: host.address) }
+        }
+    }
+
+    func menuBarTarget(_ chosen: String) -> MenuBarTarget? {
+        let targets = menuBarTargets
+        if let match = targets.first(where: { $0.id == chosen }) { return match }
+        // Never reinterpret a missing selection as a different runtime.
+        if chosen.hasPrefix("host:") { return nil }
+        return targets.first { $0.host == nil }
+    }
+
+    func menuBarAssistant(_ chosen: String) -> Assistant? { menuBarTarget(chosen)?.assistant }
+
+    func menuBarChat(_ target: MenuBarTarget) -> StandaloneAssistantChat? {
+        if let address = target.host {
+            return personalHosts.hosts.first { $0.address == address }?.chat(for: target.assistant.id)
+        }
+        return standaloneChat(for: target.assistant.id)
+    }
+
+    func menuBarUnread(_ target: MenuBarTarget) -> Int {
+        if let address = target.host {
+            return personalHosts.hosts.first { $0.address == address }?.unreadReplies(for: target.assistant.id) ?? 0
+        }
+        return unreadReplies(for: target.assistant.id)
+    }
+
+    func openMenuBarChat(_ target: MenuBarTarget) {
+        if let chat = menuBarChat(target) { _ = show(chat) }
     }
 
     @discardableResult
@@ -230,13 +268,50 @@ public final class AppModel {
         defaults.set(try? JSONEncoder().encode(assistantModelChoices), forKey: "assistantModelChoices")
     }
 
-    enum SettingsPage { case general, assistants, integrations, hosts }
+    enum SettingsPage: Equatable {
+        case general, assistants, integrations, hosts
+        /// An assistant of a personal host. Its ID means nothing without the host.
+        case hostedAssistant(host: String, id: String)
+    }
     var settingsPage: SettingsPage?
     var showingSettings: Bool { settingsPage != nil }
 
     func setIntegration(_ server: String, assigned: Bool, for assistant: Assistant) async {
         guard assistants.selected == assistant.name, assistants.detail.value?.assistant.id == assistant.id else { return }
         await integrations.setAssignment(server, assigned: assigned, assistantID: assistant.id)
+    }
+
+    /// Where a new assistant is created: the address of a personal host, or nil for this Mac.
+    var newAssistantHost: String?
+
+    var canCreateAssistant: Bool {
+        guard let address = newAssistantHost else { return assistants.canCreate }
+        return callosum != nil && personalHosts.host(address)?.isCreating == false
+            && !assistants.newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// Creates the assistant at the chosen destination and shows its settings.
+    /// A host that is gone or refuses never makes it one of this Mac.
+    func createAssistant() async {
+        guard canCreateAssistant else { return }
+        guard let address = newAssistantHost else { return await assistants.create().value }
+        guard let host = personalHosts.host(address) else { return }
+        let draft = assistants.newName
+        let name = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard await host.create(named: name) else { return }
+        if assistants.newName == draft { assistants.newName = "" }
+        // The user may have moved on, or removed the host.
+        guard settingsPage == .assistants, assistants.selected == nil, newAssistantHost == address,
+              personalHosts.host(address) === host,
+              let id = host.assistants.value?.first(where: { $0.name == name })?.id else { return }
+        settingsPage = .hostedAssistant(host: address, id: id)
+    }
+
+    func removeHostedAssistant(_ editor: HostedAssistantEditor) async {
+        guard let host = personalHosts.host(editor.host), await host.remove(editor) else { return }
+        guard settingsPage == .hostedAssistant(host: editor.host, id: editor.id) else { return }
+        assistants.select(nil)
+        settingsPage = .assistants
     }
 
     func showAssistants(_ name: String? = nil) {

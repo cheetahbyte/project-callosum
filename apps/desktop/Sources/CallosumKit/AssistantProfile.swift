@@ -9,6 +9,17 @@ public struct AssistantProfile: Sendable, Equatable, Decodable {
     public let revision: String
 }
 
+extension AssistantProfile {
+    /// The profile a successful command printed.
+    init(output: ProcessOutput) throws {
+        guard !output.stdoutTruncated else { throw ProfileResponseError.tooLarge }
+        guard let profile = try? JSONDecoder().decode(Self.self, from: output.stdout) else {
+            throw ProfileResponseError.invalidJSON
+        }
+        self = profile
+    }
+}
+
 extension Callosum {
     /// Reads a profile by stable assistant ID without starting any work.
     public func assistantProfile(id: String) async throws -> AssistantProfile {
@@ -34,11 +45,7 @@ extension Callosum {
         guard output.status == 0 else {
             throw CommandError.failed(status: output.status, stderr: String(output.stderrText.prefix(16 << 10)))
         }
-        guard !output.stdoutTruncated else { throw ProfileResponseError.tooLarge }
-        guard let profile = try? JSONDecoder().decode(AssistantProfile.self, from: output.stdout) else {
-            throw ProfileResponseError.invalidJSON
-        }
-        return profile
+        return try AssistantProfile(output: output)
     }
 }
 

@@ -50,11 +50,28 @@ func TestPersonalHostPairingIsolation(t *testing.T) {
 	}
 	list(a, "alpine", "lagoon")
 	list(b, "lagoon", "alpine")
+	create := func(h installation, name string) int {
+		input := `{"credential":` + h.credential + `,"request":{"action":"create","name":"` + name + `"}}`
+		_, _, code := runPiped(t, client, local, input, "host", "assistant", "--credential-file", "-", "manage")
+		return code
+	}
+	if code := create(a, "ridge"); code != 0 {
+		t.Fatalf("create on first host: status %d", code)
+	}
+	list(a, "ridge", "lagoon")
+	list(b, "lagoon", "ridge")
 	if _, _, code := runChild(t, a.dir, a.env, "host", "revoke", "mac"); code != 0 {
 		t.Fatal("revoke first device")
 	}
 	if out, _, code := runPiped(t, client, local, a.credential, "host", "assistant", "--credential-file", "-", "list"); code == 0 || strings.Contains(out, "alpine") {
 		t.Fatal("revoked device retained access")
 	}
-	list(b, "lagoon", "alpine")
+	if create(a, "summit") == 0 || create(b, "summit") != 0 {
+		t.Fatal("revocation must disable management on the revoked host only")
+	}
+	list(b, "summit", "alpine")
+	out, _, code := runChild(t, client, local, "read", "assistants")
+	if code != 0 || strings.Contains(out, "ridge") || strings.Contains(out, "summit") {
+		t.Fatal("paired management must leave local assistants unchanged")
+	}
 }

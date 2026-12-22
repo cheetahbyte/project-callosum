@@ -11,6 +11,19 @@ final class StandaloneAssistantChat {
     var draft = ""
     /// Files to send with the draft.
     var attachments: [URL] = []
+    /// What the next messages to a host request. A chat of this Mac uses its assistant's default.
+    var modelChoice = TurnModelChoice()
+
+    /// The project work of a host shown over the chat.
+    struct ProjectResult: Identifiable {
+        let work: ProjectWorkItem
+        var turns: Loadable<[Turn]> = .loading
+        var id: String { work.runID }
+    }
+    private(set) var projectResult: ProjectResult?
+    @ObservationIgnored private var readingProject: Task<Void, Never>?
+    /// The host was removed or its connection replaced. The chat sends it nothing more.
+    private var detached = false
 
     /// Replies that settled while no window or panel was showing this chat.
     private(set) var unread = 0
@@ -41,7 +54,9 @@ final class StandaloneAssistantChat {
     /// A message no host confirmed. Sending it again repeats its request, which
     /// the host runs at most once.
     private struct Unconfirmed {
-        let text: String
+        let draft: String
+        let message: SkillCommand.Message
+        let choice: TurnModelChoice
         let files: [URL]
         let requestID: String
         /// The runs saved before it was sent.
@@ -69,18 +84,63 @@ final class StandaloneAssistantChat {
     /// The files a host keeps for this chat; nil for a chat of this Mac.
     @ObservationIgnored let hostedFiles: HostedFiles?
 
-    /// This Mac's skills do not exist on a host.
+    /// The skills of the computer that owns the chat.
     var composerSkills: ComposerSkills? {
-        guard case .local(let tool) = owner else { return nil }
-        return .init(executable: tool.executable, workspace: tool.checkout, userOnly: true)
+        switch owner {
+        case .local(let tool): .init(executable: tool.executable, workspace: tool.checkout, userOnly: true)
+        case .host(_, let command): detached ? nil : .init(host: command)
+        }
     }
 
-    private var message: SkillCommand.Message? {
-        guard host != nil else { return SkillCommand(draft: draft).message }
-        return draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : .init(text: draft)
+    private var message: SkillCommand.Message? { SkillCommand(draft: draft).message }
+
+    /// The command of the host that owns the chat, while the chat is still its.
+    private func hostCommand() throws -> PersonalHostCommand {
+        guard case .host(_, let command) = owner, !detached else {
+            throw CommandError.invalidRequest("This chat is no longer connected to its host.")
+        }
+        return command
     }
 
-    var isActive: Bool? { activeAssistants()?.contains { $0.id == assistant.id } }
+    /// The models of the host's own account.
+    func models() async throws -> ModelCatalog { try await hostCommand().models() }
+
+    /// Saves the look on the host that owns the assistant. Starts no work.
+    func applyAvatar(_ avatar: AssistantAvatar) async throws {
+        let command = try hostCommand()
+        guard isActive == true else { throw CommandError.invalidRequest("This assistant is no longer available.") }
+        try await command.setAvatar(avatar, for: assistant.id)
+        guard !detached else { return }
+        update(Assistant(id: assistant.id, name: assistant.name, created: assistant.created, avatar: avatar))
+    }
+
+    /// Reads work the assistant did in a project of its host, again if it is already shown.
+    @discardableResult
+    func openProjectWork(_ work: ProjectWorkItem) -> Task<Void, Never> {
+        guard let command = try? hostCommand() else { return Task {} }
+        readingProject?.cancel()
+        projectResult = ProjectResult(work: work)
+        let task = Task {
+            let turns: Loadable<[Turn]>
+            do {
+                turns = .loaded(try await command.projectTurns(assistantID: assistant.id, runID: work.runID))
+            } catch {
+                turns = .failed(error.localizedDescription)
+            }
+            guard !Task.isCancelled else { return }
+            projectResult?.turns = turns
+        }
+        readingProject = task
+        return task
+    }
+
+    func closeProjectWork() {
+        readingProject?.cancel()
+        readingProject = nil
+        if projectResult != nil { projectResult = nil }
+    }
+
+    var isActive: Bool? { detached ? nil : activeAssistants()?.contains { $0.id == assistant.id } }
     var canSend: Bool {
         isActive == true && turns.value != nil && reply?.isRunning != true &&
             message != nil
@@ -177,6 +237,7 @@ final class StandaloneAssistantChat {
 
     @discardableResult
     func reload() -> Task<Void, Never> {
+        guard !detached else { return Task {} }
         reading?.cancel()
         if turns.value == nil, following == nil { turns = .loading }
         let task = Task {
@@ -205,11 +266,11 @@ final class StandaloneAssistantChat {
         if let sent = unconfirmed,
            savedTurns.contains(where: {
                // The host may rename a file, so only their number identifies the message.
-               $0.userMessage == sent.text && $0.attachments?.count ?? 0 == sent.files.count && !sent.earlier.contains($0.runID)
+               $0.userMessage == sent.message.text && $0.attachments?.count ?? 0 == sent.files.count && !sent.earlier.contains($0.runID)
            }) {
             unconfirmed = nil
             reply = nil
-            if draft == sent.text, attachments == sent.files { (draft, attachments) = ("", []) }
+            if draft == sent.draft, attachments == sent.files { (draft, attachments) = ("", []) }
         }
         guard process == nil else { return }
         if let last = savedTurns.last, last.outcome == "unfinished" {
@@ -224,7 +285,7 @@ final class StandaloneAssistantChat {
     }
 
     private var needsFollowing: Bool {
-        guard host != nil, process == nil else { return false }
+        guard host != nil, !detached, process == nil else { return false }
         return reply?.isRunning == true || (workProcesses.isEmpty && savedTurns.contains { turn in
             turn.projectWork?.contains { $0.outcome == "running" } == true
         })
@@ -247,11 +308,16 @@ final class StandaloneAssistantChat {
     @discardableResult
     func send() -> Task<Void, Never> {
         guard canSend, let message else { return Task {} }
-        let original = draft, files = attachments
+        let original = draft, files = attachments, choice = modelChoice.trimmed
         let text = message.text
-        var session = FollowUpSession(conversationID: nil, isStart: savedTurns.isEmpty, checkout: composerSkills?.workspace.path ?? "",
+        let checkout = if case .local(let tool) = owner { tool.checkout.path } else { "" }
+        var session = FollowUpSession(conversationID: nil, isStart: savedTurns.isEmpty, checkout: checkout,
                                       text: text, attachments: files)
-        let requestID = if let unconfirmed, unconfirmed.text == text, unconfirmed.files == files { unconfirmed.requestID } else { UUID().uuidString }
+        let requestID = if let unconfirmed, unconfirmed.message == message, unconfirmed.choice == choice, unconfirmed.files == files {
+            unconfirmed.requestID
+        } else {
+            UUID().uuidString
+        }
         let earlier = Set(savedTurns.map(\.runID))
         let child: FollowUp
         do {
@@ -260,7 +326,8 @@ final class StandaloneAssistantChat {
                 child = try tool.assistantChat(id: assistant.id, message: text, choice: defaultModel(), skill: message.skill,
                                                attachments: files)
             case .host(_, let command):
-                child = try command.chat(assistantID: assistant.id, message: text, requestID: requestID, attachments: files)
+                child = try command.chat(assistantID: assistant.id, message: text, requestID: requestID, choice: choice,
+                                               skill: message.skill, attachments: files)
             }
         } catch {
             session.launchError = error.localizedDescription
@@ -321,7 +388,8 @@ final class StandaloneAssistantChat {
                             await reload().value
                             break
                         }
-                        unconfirmed = Unconfirmed(text: text, files: files, requestID: requestID, earlier: earlier)
+                        unconfirmed = Unconfirmed(draft: original, message: message, choice: choice, files: files, requestID: requestID,
+                                                  earlier: earlier)
                     }
                     reply?.work.finish()
                     reply?.exitStatus = status
@@ -384,6 +452,9 @@ final class StandaloneAssistantChat {
     /// work its commands still run. A host's work continues without this app.
     func stopAll() {
         guard host == nil else {
+            detached = true
+            reading?.cancel()
+            closeProjectWork()
             hostedFiles?.removeAll()
             // The command is left alone: it may still be delivering the message.
             following?.cancel()

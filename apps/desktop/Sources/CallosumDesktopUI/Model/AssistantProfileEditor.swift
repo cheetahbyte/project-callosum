@@ -12,25 +12,36 @@ struct AssistantProfileTarget: Hashable {
 /// The draft belongs to this editor's fixed target, never to the current sidebar selection.
 @MainActor @Observable
 final class AssistantProfileEditor {
-    private let target: AssistantProfileTarget
+    typealias Save = (_ instructions: String, _ skills: [String], _ revision: String) async throws -> AssistantProfile
+    @ObservationIgnored private let read: () async throws -> AssistantProfile
+    @ObservationIgnored private let write: Save
     private(set) var profile: Loadable<AssistantProfile> = .idle
     var instructions = ""
     private(set) var skills: [String] = []
     private(set) var isSaving = false
     private(set) var saveError: String?
 
-    init(target: AssistantProfileTarget) {
-        self.target = target
+    /// `read` and `write` must always address the same assistant of the same runtime.
+    init(read: @escaping () async throws -> AssistantProfile, write: @escaping Save) {
+        self.read = read
+        self.write = write
     }
 
-    private var command: Callosum { Callosum(executable: target.executable, checkout: target.checkout) }
+    convenience init(target: AssistantProfileTarget) {
+        let command = Callosum(executable: target.executable, checkout: target.checkout)
+        self.init {
+            try await command.assistantProfile(id: target.id)
+        } write: { instructions, skills, revision in
+            try await command.setAssistantProfile(id: target.id, instructions: instructions, skills: skills, revision: revision)
+        }
+    }
 
     func load() async {
         guard profile.value == nil else { return }
         if case .loading = profile { return }
         profile = .loading
         do {
-            let saved = try await command.assistantProfile(id: target.id)
+            let saved = try await read()
             try Task.checkCancellation()
             apply(saved)
         } catch is CancellationError {
@@ -38,6 +49,15 @@ final class AssistantProfileEditor {
         } catch {
             profile = .failed(error.localizedDescription)
         }
+    }
+
+    /// Shows an outside edit, but never replaces a draft: saving one based on an
+    /// older revision is refused instead.
+    func refresh() async {
+        guard let shown = profile.value else { return await load() }
+        guard !canSave, !isSaving, let saved = try? await read() else { return }
+        guard !Task.isCancelled, !canSave, !isSaving, profile.value == shown else { return }
+        apply(saved)
     }
 
     /// Discards the draft and reads the profile again, for example after an outside edit.
@@ -81,7 +101,7 @@ final class AssistantProfileEditor {
         saveError = nil
         defer { isSaving = false }
         do {
-            let saved = try await command.setAssistantProfile(id: target.id, instructions: instructions, skills: skills, revision: loaded.revision)
+            let saved = try await write(instructions, skills, loaded.revision)
             apply(saved)
         } catch {
             saveError = error.localizedDescription

@@ -20,7 +20,7 @@ public struct HostEnrollment: Sendable, Equatable {
 
 /// The assistants of one personal host, through `callosum host assistant`.
 /// The credential travels on stdin only. Nothing here falls back to local work.
-public struct PersonalHostCommand: Sendable {
+public struct PersonalHostCommand: Sendable, Hashable {
     public let executable: URL
     public let credential: Data
     /// The limit for everything but a chat turn.
@@ -50,6 +50,18 @@ public struct PersonalHostCommand: Sendable {
     public func turns(assistantID: String) async throws -> [Turn] {
         try Callosum.require(assistantID, "assistant ID")
         return try ReadJSON.decode(ConversationView.self, from: await perform(["chat-show", assistantID])).turns
+    }
+
+    /// The skills the host's assistants can use in their main chats.
+    public func skills() async throws -> [SkillSummary] {
+        try ReadJSON.decode(SkillsView.self, from: await perform(["skills"])).skills
+    }
+
+    /// The saved transcript of project work the assistant started, by the run of that work.
+    public func projectTurns(assistantID: String, runID: String) async throws -> [Turn] {
+        try Callosum.require(assistantID, "assistant ID")
+        try Callosum.require(runID, "run ID")
+        return try ReadJSON.decode(ConversationView.self, from: await perform(["project-turns", assistantID, runID])).turns
     }
 
     /// The host's Soma configuration and the progress of a sign-in.
@@ -88,13 +100,15 @@ public struct PersonalHostCommand: Sendable {
         _ = try await perform(["stop", assistantID])
     }
 
-    /// Sends a message with files of this Mac and follows the reply. The host runs a request ID at most
-    /// once. Ending the returned process only stops following; use
+    /// Sends a message with files of this Mac and follows the reply. The model
+    /// and skill are the host's. The host runs a request ID at most once. Ending the returned process only stops following; use
     /// `stop(assistantID:)` to stop the turn.
-    public func chat(assistantID: String, message: String, requestID: String, attachments: [URL] = []) throws -> FollowUp {
+    public func chat(assistantID: String, message: String, requestID: String, choice: TurnModelChoice = .init(),
+                     skill: String? = nil, attachments: [URL] = []) throws -> FollowUp {
         try Callosum.require(assistantID, "assistant ID")
         try Callosum.require(message, "message")
-        return try ProcessRunner.stream(executable, arguments: Self.arguments(of: "assistant") + ["chat", "--request-id", requestID] + Callosum.attachArguments(attachments) + [assistantID, message],
+        return try ProcessRunner.stream(executable, arguments: Self.arguments(of: "assistant") + ["chat", "--request-id", requestID] + choice.arguments
+                                            + Callosum.skillArguments(skill) + Callosum.attachArguments(attachments) + [assistantID, message],
                                         in: Self.directory, input: credential) { FollowUpEvent($0) }
     }
 

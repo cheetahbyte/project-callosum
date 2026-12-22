@@ -5,6 +5,30 @@ import SwiftUI
 struct AvatarChat {
     let chat: StandaloneAssistantChat
     let app: AppModel
+
+    /// The latest listing of this Mac wins; a host's chat follows its own host's.
+    @MainActor var current: AssistantAvatar? {
+        guard chat.host == nil else { return chat.assistant.avatar }
+        return app.assistants.assistants.value?.first { $0.id == chat.assistant.id }?.avatar
+    }
+
+    /// Saves the look where the assistant lives. Returns why it could not.
+    @MainActor func apply(_ look: AssistantAvatar) async -> String? {
+        guard app.standaloneChat === chat, chat.isActive == true else {
+            return "This chat is no longer available. Open it again."
+        }
+        var failure: String?
+        if let address = chat.host {
+            do { try await chat.applyAvatar(look) } catch { failure = error.localizedDescription }
+            // Also after a failure: the host may have saved it before the connection ended.
+            if chat.isActive == true, let host = app.personalHosts.hosts.first(where: { $0.address == address }) {
+                await host.reload(executable: app.callosum).value
+            }
+        } else {
+            await app.assistants.setAvatar(look, for: chat.assistant.id) { failure = $0 }.value
+        }
+        return failure
+    }
 }
 
 extension EnvironmentValues {
@@ -21,9 +45,7 @@ struct AvatarProposal: View {
     var body: some View {
         let chat = target.chat
         let app = target.app
-        let assistants = app.assistants
-        let current = assistants.assistants.value?.first { $0.id == chat.assistant.id }?.avatar
-        let applied = current == look
+        let applied = target.current == look
         let title = look.name ?? look.shape.capitalized
         VStack(spacing: 12) {
             AssistantAvatarView(avatar: look, onError: { _ in previewFailed = true })
@@ -44,18 +66,16 @@ struct AvatarProposal: View {
                     Label("Current avatar", systemImage: "checkmark")
                 } else {
                     Button(saving ? "Applying…" : "Apply") {
-                        guard app.standaloneChat === chat, chat.isActive == true else { return }
                         saving = true
                         error = nil
-                        let save = assistants.setAvatar(look, for: chat.assistant.id) { error = $0 }
                         Task {
-                            await save.value
+                            error = await target.apply(look)
                             saving = false
                         }
                     }
                     .accessibilityLabel("Apply avatar to \(chat.assistant.name)")
                     .buttonStyle(.borderedProminent)
-                    .disabled(assistants.isChanging || saving || previewFailed)
+                    .disabled((chat.host == nil && app.assistants.isChanging) || saving || previewFailed)
                 }
             }
             .disabled(chat.isActive != true || app.standaloneChat !== chat)

@@ -33,19 +33,19 @@ struct MenuBarPanel: View {
     @State private var chat: StandaloneAssistantChat?
 
     private struct Route: Equatable {
-        let assistant: Assistant?
+        let target: AppModel.MenuBarTarget?
         let executable: URL?
     }
 
     var body: some View {
-        let assistant = model.menuBarAssistant(chosen)
+        let target = model.menuBarTarget(chosen)
         let open = presentation.isOpen
         let inset = (Self.windowWidth - Self.cardWidth) / 2
         let shape = RoundedRectangle(cornerRadius: 28)
         // With Reduce Motion the panel only fades.
         let small = !open && !reduceMotion
         ZStack(alignment: .topLeading) {
-            card(assistant)
+            card(target)
                 .frame(width: Self.cardWidth)
                 // Glass alone takes on whatever is behind it, which can make text unreadable.
                 .background(Color(nsColor: .windowBackgroundColor).opacity(0.9), in: shape)
@@ -72,24 +72,30 @@ struct MenuBarPanel: View {
         .environment(\.scenePhase, presentation.isVisible ? .active : .background)
         .task { if model.assistants.assistants.value == nil { await model.reloadAssistantChats().value } }
         // Not in body: getting a chat creates it on first use.
-        .task(id: Route(assistant: assistant, executable: model.callosum)) {
-            chat = assistant.flatMap { model.standaloneChat(for: $0.id) }
+        .task(id: Route(target: target, executable: model.callosum)) {
+            chat = target.flatMap { model.menuBarChat($0) }
         }
     }
 
-    @ViewBuilder private func card(_ assistant: Assistant?) -> some View {
-        if let assistant, let chat, chat.assistant.id == assistant.id {
+    @ViewBuilder private func card(_ target: AppModel.MenuBarTarget?) -> some View {
+        if let target, let chat, chat.assistant.id == target.assistant.id, chat.host == target.host {
             MenuBarChat(chat: chat, open: presentation.isOpen) {
                 openMainWindow()
-                model.openStandaloneChat(assistant.id)
+                model.openMenuBarChat(target)
             }
             .id(ObjectIdentifier(chat))
         } else {
             VStack(spacing: 10) {
-                switch model.assistants.assistants {
-                case .loading: ProgressView("Loading assistants…").controlSize(.small)
-                case .failed(let reason): Text("Couldn’t load assistants.").help(reason)
-                case .idle, .loaded: Text(model.callosum == nil ? "Callosum was not found." : "No assistant yet.")
+                if chosen.hasPrefix("host:") {
+                    Text("Hosted assistant unavailable. Check Personal Hosts in Settings.")
+                } else if !model.menuBarTargets.isEmpty {
+                    Text("Choose a menu bar assistant in General Settings.")
+                } else {
+                    switch model.assistants.assistants {
+                    case .loading: ProgressView("Loading assistants…").controlSize(.small)
+                    case .failed(let reason): Text("Couldn’t load assistants.").help(reason)
+                    case .idle, .loaded: Text(model.callosum == nil ? "Callosum was not found." : "No assistant yet.")
+                    }
                 }
                 Button("Open Callosum", action: openMainWindow)
             }
@@ -204,6 +210,7 @@ private struct MenuBarChat: View {
             // The panel is too small for the skill picker; a typed /skill still works.
             MessageField(placeholder: "Message \(chat.assistant.name)", draft: $chat.draft, focused: $focused,
                          skills: nil) { chat.send() }
+                .modifier(RealignsTextAtFullSize())
             if let reply = chat.reply, reply.isRunning {
                 ComposerStopButton(stopping: reply.stopRequested) { chat.stop() }
             } else {
@@ -255,7 +262,7 @@ private struct MenuBarTurn: View {
     var body: some View {
         let source = row.saved?.runID ?? row.local?.runID
         VStack(alignment: .leading, spacing: 8) {
-            SentAttachments(files: SentAttachment.of(saved: row.saved, sending: row.local?.attachments ?? []))
+            SentAttachments(files: SentAttachment.of(saved: row.saved, sending: row.local?.attachments ?? [], hosted: chat.hostedFiles))
             if let message, !message.isEmpty {
                 Text(message)
                     .font(.system(size: 15))

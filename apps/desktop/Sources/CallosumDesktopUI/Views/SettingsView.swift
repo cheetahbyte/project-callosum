@@ -18,8 +18,25 @@ enum WorkspaceAppearance: String, CaseIterable {
 struct SettingsSidebar: View {
     let model: AppModel
 
-    private enum Destination: Hashable {
-        case general, integrations, hosts, assistant(String), newAssistant
+    enum Destination: Hashable {
+        case general, integrations, hosts, assistant(String), hostedAssistant(host: String, id: String), newAssistant
+    }
+
+    /// The list merges rows that share an identity, so an assistant ID alone,
+    /// which two runtimes may both use, cannot identify one.
+    struct AssistantRow: Identifiable {
+        let id: Destination
+        let name: String
+        var host: String?
+    }
+
+    var assistants: [AssistantRow] {
+        (model.assistants.assistants.value ?? []).map { AssistantRow(id: .assistant($0.name), name: $0.name) }
+            + model.personalHosts.hosts.flatMap { host in
+                (host.assistants.value ?? []).map {
+                    AssistantRow(id: .hostedAssistant(host: host.address, id: $0.id), name: $0.name, host: host.address)
+                }
+            }
     }
 
     private var selection: Binding<Destination?> {
@@ -28,6 +45,7 @@ struct SettingsSidebar: View {
             case .integrations: return .integrations
             case .hosts: return .hosts
             case .assistants: return model.assistants.selected.map(Destination.assistant) ?? .newAssistant
+            case .hostedAssistant(let host, let id): return .hostedAssistant(host: host, id: id)
             case .general, nil: return .general
             }
         } set: { destination in
@@ -36,6 +54,7 @@ struct SettingsSidebar: View {
             case .integrations: model.settingsPage = .integrations
             case .hosts: model.settingsPage = .hosts
             case .assistant(let name): model.showAssistants(name)
+            case .hostedAssistant(let host, let id): model.settingsPage = .hostedAssistant(host: host, id: id)
             case .newAssistant:
                 model.assistants.select(nil)
                 model.showAssistants()
@@ -52,9 +71,19 @@ struct SettingsSidebar: View {
                 Label("Personal Hosts", systemImage: "server.rack").tag(Destination.hosts)
             }
             Section("Assistants") {
-                ForEach(model.assistants.assistants.value ?? []) { assistant in
-                    Label(assistant.name, systemImage: "person.crop.circle")
-                        .lineLimit(1).tag(Destination.assistant(assistant.name))
+                ForEach(assistants) { row in
+                    Label {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(row.name).lineLimit(1)
+                            if let host = row.host {
+                                Text(verbatim: host).font(.caption).foregroundStyle(.secondary)
+                                    .lineLimit(1).truncationMode(.middle)
+                            }
+                        }
+                    } icon: {
+                        Image(systemName: "person.crop.circle")
+                    }
+                    .tag(row.id)
                 }
                 Label("New Assistant", systemImage: "plus").tag(Destination.newAssistant)
             }
@@ -72,6 +101,9 @@ struct SettingsView: View {
             case .assistants:
                 AssistantsPanel(model: model)
                     .navigationTitle("Assistants")
+            case .hostedAssistant(let address, let id):
+                HostedAssistantPanel(model: model, address: address, id: id)
+                    .navigationTitle("Assistants")
             case .integrations:
                 IntegrationsPanel(model: model)
                     .navigationTitle("Integrations")
@@ -87,7 +119,11 @@ struct SettingsView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .task(id: model.callosum) { await model.assistants.reload().value }
+        .task(id: model.callosum) {
+            let hosts = model.personalHosts.reload()
+            await model.assistants.reload().value
+            await hosts.value
+        }
     }
 }
 
@@ -111,10 +147,13 @@ private struct GeneralSettings: View {
             }
             Section {
                 Toggle("Show in Menu Bar", isOn: $showsMenuBarItem)
-                if let shown = model.menuBarAssistant(menuBarAssistant) {
-                    // Shows the assistant in use, also when the chosen one is gone.
-                    Picker("Assistant", selection: Binding(get: { shown.id }, set: { menuBarAssistant = $0 })) {
-                        ForEach(model.assistants.assistants.value ?? []) { Text($0.name).tag($0.id) }
+                if !model.menuBarTargets.isEmpty || menuBarAssistant.hasPrefix("host:") {
+                    let shown = model.menuBarTarget(menuBarAssistant)
+                    Picker("Assistant", selection: Binding(get: { shown?.id ?? menuBarAssistant }, set: { menuBarAssistant = $0 })) {
+                        if shown == nil {
+                            Text(menuBarAssistant.isEmpty ? "Choose Assistant" : "Assistant unavailable").tag(menuBarAssistant)
+                        }
+                        ForEach(model.menuBarTargets) { Text($0.label).tag($0.id) }
                     }
                     .pickerStyle(.menu)
                     .disabled(!showsMenuBarItem)

@@ -6,7 +6,6 @@ import (
 	"net/http"
 
 	"github.com/cheetahbyte/project-callosum/internal/hosted/wire"
-	"github.com/cheetahbyte/project-callosum/internal/remote"
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
@@ -25,10 +24,13 @@ func (h *Host) assistantRoutes(mux *http.ServeMux) {
 		}
 	}
 	mux.HandleFunc("GET /v1/assistants", durable(h.handleAssistants))
+	mux.HandleFunc("GET /v1/skills", durable(h.handleSkills))
+	mux.HandleFunc("GET /v1/assistants/{id}/work/{run}", durable(h.handleAssistantWork))
 	mux.HandleFunc("GET /v1/assistants/{id}/chat", durable(h.handleAssistantChat))
 	mux.HandleFunc("GET /v1/assistants/{id}/chat/{run}/attachments/{index}", durable(h.handleAssistantAttachment))
 	mux.HandleFunc("POST /v1/assistants/{id}/chat", durable(h.handleAssistantSend))
 	mux.HandleFunc("POST /v1/assistants/{id}/stop", durable(h.handleAssistantStop))
+	mux.HandleFunc("POST /v1/assistants/manage", durable(h.handleManage))
 }
 
 func (h *Host) handleAssistants(w http.ResponseWriter, req *http.Request) {
@@ -46,14 +48,7 @@ func (h *Host) handleAssistantChat(w http.ResponseWriter, req *http.Request) {
 		h.writeError(w, ref.status, ref.code, ref.message)
 		return
 	}
-	if _, isRemote := remote.PrincipalFrom(req.Context()); isRemote {
-		// A path of this machine could name another file on the client's.
-		for _, turn := range view.Turns {
-			for i := range turn.Attachments {
-				turn.Attachments[i].Path = ""
-			}
-		}
-	}
+	hidePaths(req, view)
 	h.writeJSON(w, http.StatusOK, view)
 }
 
@@ -85,7 +80,7 @@ func (h *Host) handleAssistantSend(w http.ResponseWriter, req *http.Request) {
 	}
 	start := wire.StartRequest{
 		RequestID: input.RequestID, Prompt: input.Prompt,
-		Upstream: input.Upstream, Model: input.Model, Effort: input.Effort, TimeoutMS: input.TimeoutMS,
+		Upstream: input.Upstream, Model: input.Model, Effort: input.Effort, Skill: input.Skill, TimeoutMS: input.TimeoutMS,
 	}
 	if msg == "" {
 		msg = h.validateStart(start)

@@ -6,7 +6,9 @@ package wire
 // (spec 0058), on the socket and to paired clients:
 //
 //	GET  /v1/assistants                                 -> runtime.AssistantsView
+//	GET  /v1/skills                                     -> runtime.SkillsView: the host user's skills
 //	GET  /v1/assistants/{id}/chat                       -> runtime.ConversationView
+//	GET  /v1/assistants/{id}/work/{run}                 -> runtime.ConversationView of project work the chat started
 //	GET  /v1/assistants/{id}/chat/{run}/attachments/{index} -> the bytes of that saved file
 //	POST /v1/assistants/{id}/chat AssistantChatRequest  -> StartResponse (201 new, 200 duplicate)
 //	POST /v1/assistants/{id}/stop                       -> RunsResponse: the turns it stopped
@@ -43,13 +45,17 @@ const CodeUnknownAttachment ErrorCode = "unknown_attachment"
 // AssistantChatRequest sends one message to an assistant's main chat.
 type AssistantChatRequest struct {
 	// RequestID deduplicates a resend, as in StartRequest: the same ID,
-	// assistant, prompt, files and model selection report the turn already started.
+	// assistant, prompt, files, model and skill selection report the turn
+	// already started.
 	RequestID string `json:"request_id"`
 	Prompt    string `json:"prompt"`
 	// Upstream, Model and Effort optionally select the model for this turn.
 	Upstream string `json:"upstream,omitempty"`
 	Model    string `json:"model,omitempty"`
 	Effort   string `json:"effort,omitempty"`
+	// Skill optionally names one skill of the host's user for this turn. Ask
+	// HostInfo.Skills first.
+	Skill string `json:"skill,omitempty"`
 	// TimeoutMS bounds the turn; 0 selects the host's default.
 	TimeoutMS int64 `json:"timeout_ms,omitempty"`
 }

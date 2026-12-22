@@ -52,8 +52,8 @@ public final class MenuBarController: NSObject, NSWindowDelegate {
         if MenuBarItem.startsHere { model.reloadAssistantChats() }
         Task { [weak self, model] in
             let changes = Observations {
-                let assistants = model.assistants.assistants.value ?? []
-                return (assistants, assistants.map { model.unreadReplies(for: $0.id) })
+                let targets = model.menuBarTargets
+                return (targets, targets.map { model.menuBarUnread($0) })
             }
             for await _ in changes { self?.refresh() }
         }
@@ -86,8 +86,9 @@ public final class MenuBarController: NSObject, NSWindowDelegate {
 
     private func refreshIcon() {
         guard let button = item?.button else { return }
-        let assistant = model.menuBarAssistant(MenuBarItem.chosenAssistant)
-        let state = IconState(assistant: assistant, unread: assistant.map { model.unreadReplies(for: $0.id) } ?? 0,
+        let target = model.menuBarTarget(MenuBarItem.chosenAssistant)
+        let assistant = target?.assistant
+        let state = IconState(assistant: assistant, unread: target.map { model.menuBarUnread($0) } ?? 0,
                               open: presentation.isOpen)
         guard state != icon else { return }
         if icon?.open != state.open, icon != nil {

@@ -125,10 +125,11 @@ func (h *Host) handleAgentTurn(w http.ResponseWriter, req *http.Request) {
 }
 
 // unsupportedStart says why this kind of host or client cannot use an
-// option of start, or returns "".
-func unsupportedStart(start wire.StartRequest, isRemote, durable bool) string {
+// option of start, or returns "". A main chat takes a skill from any client:
+// it uses the skills of the host's user, never those of a workspace.
+func unsupportedStart(start wire.StartRequest, mainChat, isRemote, durable bool) string {
 	switch {
-	case start.Skill != "" && isRemote:
+	case start.Skill != "" && isRemote && !mainChat:
 		return "skill selection needs a local start"
 	case len(start.Attachments) > 0 && (isRemote || !durable):
 		// Paths of another machine mean nothing here, and must not read this one.
@@ -149,7 +150,7 @@ func unsupportedStart(start wire.StartRequest, isRemote, durable bool) string {
 // if any, which may not have started yet when the client left.
 func (h *Host) start(w http.ResponseWriter, req *http.Request, start wire.StartRequest, target agentTarget) *run {
 	_, isRemote := remote.PrincipalFrom(req.Context())
-	if msg := unsupportedStart(start, isRemote, h.opts.Runtime != nil); msg != "" {
+	if msg := unsupportedStart(start, target.mainChat() != "", isRemote, h.opts.Runtime != nil); msg != "" {
 		h.writeError(w, http.StatusBadRequest, wire.CodeInvalidRequest, msg)
 		return nil
 	}

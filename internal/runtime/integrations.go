@@ -91,7 +91,7 @@ func (rt *Runtime) integrationEntries(ctx context.Context, action, value, id str
 			err = store.AddMCPIntegration(ctx, history.MCPIntegration{Name: def.Name, Path: value, SHA256: def.SHA256})
 		}
 	case "remove":
-		err = store.RemoveMCPIntegration(ctx, value)
+		err = rt.removeIntegration(ctx, store, value)
 	case "assign", "unassign":
 		err = store.SetMCPAssignment(ctx, value, id, action == "assign")
 	}

@@ -167,6 +167,9 @@ type HostInfo struct {
 	// Attachments reports a host that takes files with an assistant chat
 	// message. Without it, a client must not send a message that has some.
 	Attachments bool `json:"attachments,omitempty"`
+	// Skills reports a host that takes a skill with an assistant chat
+	// message. Without it, a client must not send a message that names one.
+	Skills bool `json:"skills,omitempty"`
 }
 
 // StartResponse reports the run a StartRequest refers to.

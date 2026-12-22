@@ -27,8 +27,7 @@ struct StandaloneAssistantChatView: View {
                             AgentChatTurn(saved: row.saved, live: row.local, hasWorkSession: work.isEmpty ? nil : true,
                                           replyIndicator: row.local == nil ? nil : replyIndicator,
                                           hostedFiles: chat.hostedFiles)
-                                // Applying a look changes an assistant of this Mac.
-                                .environment(\.avatarChat, chat.host == nil ? AvatarChat(chat: chat, app: app) : nil)
+                                .environment(\.avatarChat, AvatarChat(chat: chat, app: app))
                             ForEach(work, id: \.runID) { workNotice($0) }
                             if let source, let failure = chat.workFailures[source] {
                                 Label(failure, systemImage: "exclamationmark.triangle")
@@ -50,6 +49,10 @@ struct StandaloneAssistantChatView: View {
         .composerInset { composer }
         .modifier(AcceptsAttachments(attachments: $chat.attachments, focused: focused, enabled: chat.isActive != false))
         .modifier(MarksRepliesRead(chat: chat, viewer: .window))
+        .sheet(item: Binding(get: { chat.projectResult }, set: { if $0 == nil { chat.closeProjectWork() } })) {
+            HostedProjectWorkView(chat: chat, result: $0)
+        }
+        .onDisappear { chat.closeProjectWork() }
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 AssistantAvatarView(avatar: avatar, state: chat.toolbarMascotState)
@@ -122,7 +125,9 @@ struct StandaloneAssistantChatView: View {
             .font(.callout.weight(.medium))
             Spacer(minLength: 0)
             // A host’s checkout path means nothing on this Mac.
-            if chat.host == nil, let workspace = work.workspace {
+            if chat.host != nil {
+                Button("Open Conversation") { chat.openProjectWork(work) }.disabled(chat.isActive != true)
+            } else if let workspace = work.workspace {
                 Button("Open Conversation") {
                     app.selectCheckout(Checkout(path: workspace), detail: .conversation(work.conversationID))
                 }
@@ -154,6 +159,10 @@ struct StandaloneAssistantChatView: View {
                 chat.send()
             }
             .disabled(chat.isActive == false)
+            if chat.host != nil {
+                TurnModelPicker(choice: $chat.modelChoice, isNew: true, discover: { try await chat.models() })
+                    .disabled(chat.isActive != true)
+            }
             if let reply = chat.reply, reply.isRunning {
                 ComposerStopButton(stopping: reply.stopRequested) { chat.stop() }
                     .disabled(!chat.canStop)

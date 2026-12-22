@@ -214,7 +214,7 @@ func Listen(opts Options) (*Host, error) {
 	if err != nil {
 		return nil, err
 	}
-	info := wire.HostInfo{InstanceID: rand.Text(), PID: os.Getpid(), StartedAt: time.Now().UTC(), Durable: opts.Runtime != nil, Attachments: opts.Runtime != nil}
+	info := wire.HostInfo{InstanceID: rand.Text(), PID: os.Getpid(), StartedAt: time.Now().UTC(), Durable: opts.Runtime != nil, Attachments: opts.Runtime != nil, Skills: opts.Runtime != nil}
 	if rt := opts.Runtime; rt != nil {
 		if info.Workspace, err = rt.Workspace(); err != nil {
 			return nil, fmt.Errorf("hosted: %w", err)

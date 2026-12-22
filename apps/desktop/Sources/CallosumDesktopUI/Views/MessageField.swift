@@ -153,6 +153,21 @@ struct MessageField: View {
     }
 }
 
+/// Keeps a focused message field's text in place in a panel that scales open.
+/// AppKit rounds a new text editor's frame to screen pixels. At a scale of 0.12 that puts the
+/// text and caret up to 4 points off, and they stay there until the field changes size.
+/// So the field is a point narrower until the panel is at full size.
+struct RealignsTextAtFullSize: ViewModifier {
+    @State private var isFullSize = false
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.trailing, isFullSize ? 0 : 1)
+            .onGeometryChange(for: Bool.self) { abs($0.frame(in: .global).width - $0.size.width) < 1e-6 }
+                action: { isFullSize = $0 }
+    }
+}
+
 private struct SkillPickerRows: View {
     let matches: [SkillSummary]
     let selection: String?

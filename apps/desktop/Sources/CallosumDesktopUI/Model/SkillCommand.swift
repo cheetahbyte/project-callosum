@@ -49,13 +49,26 @@ struct SkillCommand {
     }
 }
 
-/// Both local and hosted coding use the owning checkout's offline catalog.
+/// Both local and hosted coding use the owning checkout's offline catalog. A
+/// personal host's chat uses the catalog of that host.
 struct ComposerSkills: Hashable {
-    let executable: URL
-    let workspace: URL
-    var userOnly = false
+    private enum Source: Hashable {
+        case checkout(executable: URL, workspace: URL, userOnly: Bool)
+        case host(PersonalHostCommand)
+    }
+    private let source: Source
+
+    init(executable: URL, workspace: URL, userOnly: Bool = false) {
+        source = .checkout(executable: executable, workspace: workspace, userOnly: userOnly)
+    }
+
+    init(host: PersonalHostCommand) { source = .host(host) }
 
     func load() async throws -> [SkillSummary] {
-        try await Callosum(executable: executable, checkout: workspace).skills(userOnly: userOnly)
+        switch source {
+        case .checkout(let executable, let workspace, let userOnly):
+            try await Callosum(executable: executable, checkout: workspace).skills(userOnly: userOnly)
+        case .host(let command): try await command.skills()
+        }
     }
 }

@@ -26,17 +26,11 @@ struct AssistantsPanel: View {
                     LoadingView(title: "Loading assistants…")
                 case .failed(let message):
                     FailureView(title: "Could Not Load Assistants", message: message) { assistants.reload() }
+                    // This Mac's trouble does not keep a host from taking a new assistant.
+                    if assistants.selected == nil, !model.personalHosts.hosts.isEmpty { NewAssistantForm(model: model) }
                 case .loaded:
                     if assistants.selected == nil {
-                        Label("New Assistant", systemImage: "person.crop.circle.badge.plus")
-                            .font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                        HStack {
-                            TextField("Assistant name", text: $assistants.newName)
-                                .onSubmit { assistants.create() }
-                            Button("Create Assistant") { assistants.create() }
-                                .buttonStyle(.borderedProminent)
-                                .disabled(!assistants.canCreate)
-                        }
+                        NewAssistantForm(model: model)
                     } else {
                         detail
                     }
@@ -113,9 +107,16 @@ struct AssistantsPanel: View {
                 AssistantProfileSection(target: target).id(target)
             }
             Divider()
-            AssistantProjects(assistants: assistants, projects: value.projects)
+            AssistantProjects(projects: value.projects, all: assistants.allProjects, unassigned: assistants.unassignedProjects,
+                              canChange: assistants.canChangeProjects) { project in
+                assistants.setProject(project.name, assigned: true)
+            } remove: { project in
+                assistants.setProject(project.name, assigned: false)
+            }
             Divider()
-            AssistantIntegrations(model: model, assistant: value.assistant)
+            AssistantIntegrations(integrations: model.integrations, assistantID: value.assistant.id) { server, assigned in
+                await model.setIntegration(server, assigned: assigned, for: value.assistant)
+            } manage: { model.settingsPage = .integrations }
             Divider()
             VStack(alignment: .leading, spacing: 12) {
                 Text("Memory").font(.headline).accessibilityAddTraits(.isHeader)
@@ -146,10 +147,51 @@ struct AssistantsPanel: View {
     }
 }
 
+/// Names a new assistant and chooses the runtime that will own it.
+private struct NewAssistantForm: View {
+    @Bindable var model: AppModel
+
+    var body: some View {
+        @Bindable var assistants = model.assistants
+        let hosts = model.personalHosts.hosts
+        let host = model.newAssistantHost.flatMap { model.personalHosts.host($0) }
+        Label("New Assistant", systemImage: "person.crop.circle.badge.plus")
+            .font(.title2.bold()).accessibilityAddTraits(.isHeader)
+        if !hosts.isEmpty || model.newAssistantHost != nil {
+            Picker("Create on", selection: $model.newAssistantHost) {
+                Text("This Mac").tag(String?.none)
+                ForEach(hosts) { Text(verbatim: $0.address).tag(Optional($0.address)) }
+                if let gone = model.newAssistantHost, host == nil {
+                    Text("\(gone) (not paired)").tag(Optional(gone))
+                }
+            }
+            .pickerStyle(.menu)
+            .fixedSize()
+            .disabled(host?.isCreating == true)
+        }
+        HStack {
+            TextField("Assistant name", text: $assistants.newName).onSubmit(create)
+            Button("Create Assistant", action: create)
+                .buttonStyle(.borderedProminent)
+                .disabled(!model.canCreateAssistant)
+            if host?.isCreating == true { ProgressView().controlSize(.small) }
+        }
+        if let error = host?.creationError {
+            Label(error, systemImage: "exclamationmark.triangle").textSelection(.enabled)
+        }
+    }
+
+    private func create() { Task { await model.createAssistant() } }
+}
+
 /// Where the assistant can start work from its main chat. Assigning starts nothing.
-private struct AssistantProjects: View {
-    let assistants: AssistantsModel
+struct AssistantProjects: View {
     let projects: [AssistantProject]
+    let all: Loadable<[ProjectSummary]>
+    let unassigned: [ProjectSummary]
+    let canChange: Bool
+    let add: (ProjectSummary) -> Void
+    let remove: (AssistantProject) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -157,14 +199,14 @@ private struct AssistantProjects: View {
                 Text("Projects").font(.headline).accessibilityAddTraits(.isHeader)
                 Spacer()
                 Menu {
-                    switch assistants.allProjects {
+                    switch all {
                     case .failed(let message):
                         Text("Couldn’t load projects: \(message)")
-                    case .loaded where assistants.unassignedProjects.isEmpty:
+                    case .loaded where unassigned.isEmpty:
                         Text("No other projects")
                     case .loaded:
-                        ForEach(assistants.unassignedProjects) { project in
-                            Button(project.name) { assistants.setProject(project.name, assigned: true) }
+                        ForEach(unassigned) { project in
+                            Button(project.name) { add(project) }
                         }
                     case .idle, .loading:
                         Text("Loading projects…")
@@ -175,7 +217,7 @@ private struct AssistantProjects: View {
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
                 .fixedSize()
-                .disabled(!assistants.canChangeProjects)
+                .disabled(!canChange)
                 .accessibilityLabel("Add Project")
                 .help("Add Project")
             }
@@ -193,12 +235,12 @@ private struct AssistantProjects: View {
                         }
                         Spacer()
                         Button {
-                            assistants.setProject(project.name, assigned: false)
+                            remove(project)
                         } label: {
                             Image(systemName: "minus")
                         }
                         .buttonStyle(.borderless)
-                        .disabled(!assistants.canChangeProjects)
+                        .disabled(!canChange)
                         .accessibilityLabel("Remove \(project.name)")
                         .help("Remove from \(project.name)")
                     }
@@ -210,12 +252,13 @@ private struct AssistantProjects: View {
     }
 }
 
-private struct AssistantIntegrations: View {
-    let model: AppModel
-    let assistant: Assistant
+struct AssistantIntegrations: View {
+    let integrations: IntegrationsModel
+    let assistantID: String
+    let set: (_ server: String, _ assigned: Bool) async -> Void
+    let manage: () -> Void
 
     var body: some View {
-        let integrations = model.integrations
         let context = integrations.context
         VStack(alignment: .leading, spacing: 8) {
             Text("Integrations").font(.headline).accessibilityAddTraits(.isHeader)
@@ -233,11 +276,11 @@ private struct AssistantIntegrations: View {
                     ForEach(servers) { server in
                         Toggle(isOn: Binding {
                             integrations.servers.value?.first { $0.name == server.name }?
-                                .assistantIDs.contains(assistant.id) == true
+                                .assistantIDs.contains(assistantID) == true
                         } set: { assigned in
                             Task {
                                 guard integrations.context == context else { return }
-                                await model.setIntegration(server.name, assigned: assigned, for: assistant)
+                                await set(server.name, assigned)
                             }
                         }) {
                             Text(verbatim: server.name)
@@ -247,7 +290,7 @@ private struct AssistantIntegrations: View {
                     Text("Assigned servers are available in this assistant’s chats. Changing assignments starts no work.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
-                Button("Manage Servers…") { model.settingsPage = .integrations }
+                Button("Manage Servers…", action: manage)
             }
             if integrations.isBusy, integrations.servers.value != nil {
                 ProgressView("Working…").controlSize(.small)
@@ -259,8 +302,10 @@ private struct AssistantIntegrations: View {
     }
 }
 
-private struct MemoryText: View {
+struct MemoryText: View {
     let memory: AssistantMemory
+    /// A path of another computer could name an unrelated file here.
+    var isOnThisMac = true
 
     var body: some View {
         if !memory.problem.isEmpty {
@@ -268,7 +313,7 @@ private struct MemoryText: View {
         } else if !memory.text.isEmpty {
             Text(memory.text).textSelection(.enabled)
         }
-        if FileManager.default.fileExists(atPath: memory.path) {
+        if isOnThisMac, FileManager.default.fileExists(atPath: memory.path) {
             Button("Open MEMORY.md") { NSWorkspace.shared.open(URL(fileURLWithPath: memory.path)) }
                 .buttonStyle(.link)
         }

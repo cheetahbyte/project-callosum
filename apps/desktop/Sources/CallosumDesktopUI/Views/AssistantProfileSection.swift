@@ -7,6 +7,11 @@ struct AssistantProfileSection: View {
         _editor = State(initialValue: AssistantProfileEditor(target: target))
     }
 
+    /// Shows an editor that outlives this view. Give the view its identity.
+    init(editor: AssistantProfileEditor) {
+        _editor = State(initialValue: editor)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Profile").font(.headline).accessibilityAddTraits(.isHeader)
@@ -32,7 +37,7 @@ struct AssistantProfileSection: View {
                 }
             }
         }
-        .task { await editor.load() }
+        .task { await editor.refresh() }
     }
 
     private var fields: some View {

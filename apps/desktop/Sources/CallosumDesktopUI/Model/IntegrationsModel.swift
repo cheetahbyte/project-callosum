@@ -2,8 +2,15 @@ import CallosumKit
 import Foundation
 import Observation
 
-/// Settings reads the registry from the local command. Only an explicit Test
-/// starts a server; assignments and tool discovery are never saved in Swift.
+/// The runtime whose servers a registry lists.
+enum IntegrationsSource: Equatable {
+    case local(AssistantsContext)
+    case host(address: String, executable: URL)
+}
+
+/// Settings reads the registry from the command of the runtime that owns it.
+/// Only an explicit Test starts a server; assignments and tool discovery are
+/// never saved in Swift.
 @MainActor @Observable
 final class IntegrationsModel {
     struct TestResult {
@@ -11,21 +18,40 @@ final class IntegrationsModel {
         let tools: [String]
     }
 
-    @ObservationIgnored private let currentContext: @MainActor () -> AssistantsContext?
-    private var loadedContext: AssistantsContext?
+    @ObservationIgnored private let currentContext: @MainActor () -> IntegrationsSource?
+    /// Reaches the personal host that owns the registry; nil for this Mac's.
+    @ObservationIgnored private let connection: (@MainActor () async throws -> PersonalHostCommand)?
+    private var loadedContext: IntegrationsSource?
     private var registry: Loadable<[IntegrationServer]> = .idle
     private var discovery: TestResult?
     private var failure: String?
     private var active: Task<Void, Never>?
 
-    var context: AssistantsContext? { currentContext() }
+    var context: IntegrationsSource? { currentContext() }
     var servers: Loadable<[IntegrationServer]> { loadedContext == context ? registry : .idle }
     var testResult: TestResult? { loadedContext == context ? discovery : nil }
     var actionError: String? { loadedContext == context ? failure : nil }
     var isBusy: Bool { active != nil }
 
     init(context: @escaping @MainActor () -> AssistantsContext?) {
-        currentContext = context
+        currentContext = { context().map(IntegrationsSource.local) }
+        connection = nil
+    }
+
+    init(host address: String, executable: @escaping @MainActor () -> URL?,
+         connection: @escaping @MainActor () async throws -> PersonalHostCommand) {
+        currentContext = { executable().map { .host(address: address, executable: $0) } }
+        self.connection = connection
+    }
+
+    private func perform(_ action: IntegrationAction, in context: IntegrationsSource) async throws -> IntegrationsView {
+        switch context {
+        case .local(let place):
+            return try await Callosum(executable: place.executable, checkout: place.checkout.url).integration(action)
+        case .host:
+            guard let connection else { throw CancellationError() }
+            return try await connection().integration(action)
+        }
     }
 
     func reload() async {
@@ -68,9 +94,8 @@ final class IntegrationsModel {
         if case .list = action, registry.value == nil { registry = .loading }
         let task = Task {
             defer { active = nil }
-            let tool = Callosum(executable: context.executable, checkout: context.checkout.url)
             do {
-                let response = try await tool.integration(action)
+                let response = try await perform(action, in: context)
                 guard self.context == context else { return }
                 if case .test(let server) = action {
                     discovery = TestResult(server: server, tools: response.tools)
@@ -83,6 +108,10 @@ final class IntegrationsModel {
                     registry = .failed(error.localizedDescription)
                 } else {
                     failure = error.localizedDescription
+                    // A host may have done it although its answer was lost.
+                    if case .host = context, let now = try? await perform(.list, in: context), self.context == context {
+                        registry = .loaded(now.servers)
+                    }
                 }
             }
         }

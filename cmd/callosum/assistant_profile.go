@@ -46,27 +46,11 @@ func assistantProfileCommand(args []string, in io.Reader, out, errOut io.Writer)
 			return assistantProfileError(err, errOut)
 		}
 	}
-	profile, err := rt.AssistantProfile(ctx, id)
+	profile, err := rt.ReadAssistantProfile(ctx, id)
 	if err != nil {
 		return assistantProfileError(err, errOut)
 	}
-	if profile.Skills == nil {
-		profile.Skills = []string{}
-	}
-	available := []string{}
-	skills, _ := rt.Skills()
-	for _, s := range skills {
-		if s.Source == "user" && s.Unusable == "" {
-			available = append(available, s.Name)
-		}
-	}
-	if err := json.NewEncoder(out).Encode(struct {
-		runtime.AssistantProfile
-		Available []string `json:"available"`
-	}{profile, available}); err != nil {
-		return 1
-	}
-	return 0
+	return writeJSON(profile, out, errOut)
 }
 
 func readAssistantProfile(in io.Reader) (runtime.AssistantProfile, error) {

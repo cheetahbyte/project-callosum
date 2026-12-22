@@ -19,7 +19,19 @@ final class PersonalHost: Identifiable {
     @ObservationIgnored private let store: any HostCredentialStore
     @ObservationIgnored private let retryDelay: Duration
     @ObservationIgnored private var reading: Task<Void, Never>?
-    @ObservationIgnored private var executable: URL?
+    private var executable: URL?
+    /// Why the latest assistant could not be created here.
+    private(set) var creationError: String?
+    private(set) var isCreating = false
+    /// Settings editors by assistant ID. They keep unsaved drafts while the user looks elsewhere.
+    @ObservationIgnored private var editors: [String: HostedAssistantEditor] = [:]
+    /// The host's own MCP servers.
+    @ObservationIgnored private(set) lazy var integrations = IntegrationsModel(host: address) { [weak self] in
+        self?.executable
+    } connection: { [weak self] in
+        guard let self else { throw CancellationError() }
+        return try await connection()
+    }
     /// The host's own Soma account. Needs no assistant on the host.
     @ObservationIgnored private(set) lazy var soma = HostSoma(retryDelay: retryDelay * 2) { [weak self] in
         guard let self else { throw CancellationError() }
@@ -35,7 +47,7 @@ final class PersonalHost: Identifiable {
     @discardableResult
     func reload(executable: URL?) -> Task<Void, Never> {
         reading?.cancel()
-        self.executable = executable
+        if self.executable != executable { self.executable = executable }
         if command?.executable != executable { drop() }
         if assistants.value == nil { assistants = .loading }
         let task = Task {
@@ -57,6 +69,8 @@ final class PersonalHost: Identifiable {
         return task
     }
 
+    func unreadReplies(for id: String) -> Int { chats[id]?.unread ?? 0 }
+
     /// The one chat of a listed assistant.
     func chat(for id: String) -> StandaloneAssistantChat? {
         guard let command, let assistant = assistants.value?.first(where: { $0.id == id }) else { return nil }
@@ -66,6 +80,56 @@ final class PersonalHost: Identifiable {
         }
         chats[id] = chat
         return chat
+    }
+
+    // MARK: Settings
+
+    /// The one editor of a listed assistant. Getting it reads nothing.
+    func editor(for id: String) -> HostedAssistantEditor? {
+        guard assistants.value?.contains(where: { $0.id == id }) == true else { return nil }
+        if let editor = editors[id] { return editor }
+        let editor = HostedAssistantEditor(host: address, id: id) { [weak self] in
+            guard let self else { throw CancellationError() }
+            return try await connection()
+        }
+        editors[id] = editor
+        return editor
+    }
+
+    /// Creates an assistant on this host. Returns whether the host confirmed it.
+    func create(named name: String) async -> Bool {
+        guard !isCreating else { return false }
+        isCreating = true
+        creationError = nil
+        defer { isCreating = false }
+        var created = false
+        do {
+            try await connection().createAssistant(named: name)
+            created = true
+        } catch {
+            creationError = error.localizedDescription
+        }
+        // After an error the host may have created it anyway.
+        await relist()
+        return created
+    }
+
+    /// Archives the assistant on this host. A refusal shows in its editor.
+    func remove(_ editor: HostedAssistantEditor) async -> Bool {
+        guard editors[editor.id] === editor, await editor.remove() else { return false }
+        editors[editor.id] = nil
+        await relist()
+        return true
+    }
+
+    /// Lists again and waits for the newest listing, also one requested meanwhile.
+    private func relist() async {
+        reload(executable: executable)
+        var awaited: Task<Void, Never>?
+        while let latest = reading, latest != awaited {
+            await latest.value
+            awaited = latest
+        }
     }
 
     /// Stops following every chat. Work on the host continues.
@@ -120,6 +184,9 @@ final class PersonalHostsModel {
         self.executable = executable
         self.onDrop = onDrop
     }
+
+    /// The host paired under `address`; never another one.
+    func host(_ address: String) -> PersonalHost? { hosts.first { $0.address == address } }
 
     /// Lists every host's assistants again. A host that does not answer delays no other.
     @discardableResult

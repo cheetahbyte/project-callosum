@@ -19,6 +19,6 @@ extension Callosum {
     }
 }
 
-private struct SkillsView: Decodable {
+struct SkillsView: Decodable {
     let skills: [SkillSummary]
 }

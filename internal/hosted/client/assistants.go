@@ -41,22 +41,27 @@ func (c *Client) AssistantChat(ctx context.Context, assistantID string) (runtime
 // SendAssistantChat starts a turn in an assistant's main chat. Like Start it
 // never retries; resending the same request resolves uncertain acceptance.
 // Follow the returned run. Files are sent along with the message; a host that
-// does not take any is ErrNoAttachments, and is sent nothing.
+// does not take any is ErrNoAttachments, one that takes no skill ErrNoSkills;
+// neither is sent the message.
 func (c *Client) SendAssistantChat(ctx context.Context, assistantID string, req wire.AssistantChatRequest, files ...attachment.Item) (wire.StartResponse, error) {
 	path, err := assistantPath(assistantID, "/chat")
 	if err != nil {
 		return wire.StartResponse{}, err
 	}
+	var resp wire.StartResponse
+	if req.Skill != "" || len(files) > 0 {
+		info, hostErr := c.Host(ctx)
+		switch {
+		case hostErr != nil:
+			return resp, hostErr
+		case req.Skill != "" && !info.Skills:
+			return resp, ErrNoSkills
+		case len(files) > 0 && !info.Attachments:
+			return resp, ErrNoAttachments
+		}
+	}
 	if len(files) == 0 {
 		return c.start(ctx, path, req)
-	}
-	var resp wire.StartResponse
-	info, err := c.Host(ctx)
-	if err != nil {
-		return resp, err
-	}
-	if !info.Attachments {
-		return resp, ErrNoAttachments
 	}
 	body, contentType, err := uploadBody(req, files)
 	if err != nil {

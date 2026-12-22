@@ -1,7 +1,17 @@
 @testable import CallosumDesktopUI
+import BotMascot
 import CallosumKit
 import CoreGraphics
 import Testing
+
+@Test(arguments: AssistantAvatar.shapes)
+func menuBarSilhouetteUsesTheSelectedPreset(shape: String) throws {
+    let avatar = AssistantAvatar(shape: shape, material: "soft", color: "#ff0000")
+    let icon = AvatarSilhouette(avatar)
+    let expected = try BotSilhouette(shape: shape)
+    #expect(icon.outline == expected.outline)
+    #expect(icon.eyes == expected.eyes)
+}
 
 @Test func menuBarSilhouetteFollowsACustomAvatar() throws {
     let avatar = try #require(AssistantAvatar.proposal(#"""
@@ -13,20 +23,13 @@ import Testing
     #expect(silhouette.eyes.allSatisfy { silhouette.outline.contains(CGPoint(x: $0.midX, y: $0.midY)) })
 }
 
-@Test func menuBarSilhouetteHasADefault() {
-    let silhouette = AvatarSilhouette(nil)
-    #expect(silhouette.outline.boundingBoxOfPath.width == 80)
-    #expect(silhouette.eyes.count == 2)
-}
-
-@Test(arguments: ["", "L10 10Z", "M10 10 A4 4 0 0 1 16 45Z", "M10 10 C20 20 30 30Z", "M10Z"])
-func menuBarSilhouetteRejectsPathsItCannotDraw(source: String) {
-    #expect(AvatarSilhouette.path(source) == nil)
-}
-
-@Test func menuBarSilhouetteReadsExponents() throws {
-    let path = try #require(AvatarSilhouette.path("M1e1 10L2.5e+1,10L25 -.5Z"))
-    #expect(path.boundingBoxOfPath == CGRect(x: 10, y: -0.5, width: 15, height: 10.5))
+@Test func menuBarSilhouetteFallsBackToChatForMissingOrInvalidAvatars() throws {
+    let expected = try BotSilhouette(shape: "chat")
+    let unknown = AssistantAvatar(shape: "unknown", material: "soft", color: "#ff0000")
+    for icon in [AvatarSilhouette(nil), AvatarSilhouette(unknown)] {
+        #expect(icon.outline == expected.outline)
+        #expect(icon.eyes == expected.eyes)
+    }
 }
 
 @Test(arguments: ["#f472b6", "#ffffff", "#ffe600"])

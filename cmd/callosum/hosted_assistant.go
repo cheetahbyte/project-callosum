@@ -26,17 +26,25 @@ import (
 )
 
 const hostAssistantUsage = `Usage: callosum host assistant --credential-file FILE list
+       callosum host assistant --credential-file - manage
+       callosum host assistant --credential-file FILE skills
        callosum host assistant --credential-file FILE chat-show ID
        callosum host assistant --credential-file FILE chat [--request-id ID] [--upstream U] [--model M] [--effort E]
-                               [--attach FILE]... ID "message"
+                               [--skill NAME] [--attach FILE]... ID "message"
+       callosum host assistant --credential-file FILE project-turns ID RUN_ID
        callosum host assistant --credential-file FILE attachment ID RUN_ID INDEX
        callosum host assistant --credential-file FILE stop ID
 
 Use the assistants of a paired personal host. FILE holds the enrollment as
 JSON, with its address, and must be private; "-" reads it from stdin. It is
-never printed. list and chat-show print the JSON of read assistants and
+never printed. For manage, stdin combines credential and request in one
+object; see manage --help. list and chat-show print the JSON of read assistants and
 assistant chat-show, without the paths of attachments, which are on the host;
-chat streams like assistant chat.
+chat streams like assistant chat. skills prints the JSON of read skills
+--user-only for the host's user; --skill NAME uses one of those for this
+message, never a skill of this computer. project-turns prints the JSON of
+read conversation for project work that the assistant's chat started; RUN_ID
+is the run_id in that turn's project_work.
 
 --attach FILE, up to ten times, uploads a copy of a local file with the
 message. attachment writes the bytes of a file sent with turn RUN_ID to
@@ -72,7 +80,10 @@ func hostAssistantCommand(args []string, in io.Reader, out, errOut io.Writer) in
 		return usageError()
 	}
 	sub := flags.Arg(0)
-	arity, known := map[string]int{"list": 0, "chat-show": 1, "chat": 2, "stop": 1, "attachment": 3}[sub]
+	if sub == "manage" {
+		return hostManageCommand(flags.Args()[1:], *file, in, out, errOut)
+	}
+	arity, known := map[string]int{"list": 0, "skills": 0, "chat-show": 1, "project-turns": 2, "chat": 2, "stop": 1, "attachment": 3}[sub]
 	if !known {
 		return usageError()
 	}
@@ -80,8 +91,10 @@ func hostAssistantCommand(args []string, in io.Reader, out, errOut io.Writer) in
 	turn.SetOutput(io.Discard)
 	req := wire.AssistantChatRequest{RequestID: rand.Text()}
 	var paths attachFlags
+	var skills skillFlags
 	if sub == "chat" {
 		turn.Var(&paths, "attach", "")
+		turn.Var(&skills, "skill", "")
 		turn.StringVar(&req.RequestID, "request-id", req.RequestID, "")
 		turn.StringVar(&req.Upstream, "upstream", "", "")
 		turn.StringVar(&req.Model, "model", "", "")
@@ -92,7 +105,7 @@ func hostAssistantCommand(args []string, in io.Reader, out, errOut io.Writer) in
 		return printText(out, hostAssistantUsage)
 	}
 	pos := turn.Args()
-	bad := err != nil || len(pos) != arity || blank(pos)
+	bad := err != nil || len(pos) != arity || blank(pos) || len(skills) > 1
 	turn.Visit(func(f *flag.Flag) { bad = bad || strings.TrimSpace(f.Value.String()) == "" })
 	index := 0
 	if sub == "attachment" && !bad {
@@ -118,6 +131,12 @@ func hostAssistantCommand(args []string, in io.Reader, out, errOut io.Writer) in
 	switch sub {
 	case "list":
 		return showHosted(h, c.Assistants)
+	case "skills":
+		return showHosted(h, c.Skills)
+	case "project-turns":
+		return showHosted(h, func(ctx context.Context) (runtime.ConversationView, error) {
+			return c.AssistantProjectTurns(ctx, pos[0], pos[1])
+		})
 	case "chat-show":
 		return showHosted(h, func(ctx context.Context) (runtime.ConversationView, error) { return c.AssistantChat(ctx, pos[0]) })
 	case "stop":
@@ -125,7 +144,7 @@ func hostAssistantCommand(args []string, in io.Reader, out, errOut io.Writer) in
 	case "attachment":
 		return h.attachment(pos[0], pos[1], index)
 	}
-	req.Prompt = pos[1]
+	req.Prompt, req.Skill = pos[1], skills.single()
 	return h.chat(pos[0], req, files)
 }
 
@@ -219,7 +238,7 @@ func (h hostedAssistants) chat(assistant string, req wire.AssistantChatRequest, 
 	started, err := h.c.SendAssistantChat(sctx, assistant, req, files...)
 	cancel()
 	if err != nil {
-		if refused := (*client.Error)(nil); errors.As(err, &refused) || errors.Is(err, client.ErrNoAttachments) {
+		if refused := (*client.Error)(nil); errors.As(err, &refused) || errors.Is(err, client.ErrNoAttachments) || errors.Is(err, client.ErrNoSkills) {
 			return h.failed(err)
 		}
 		_, _ = fmt.Fprintf(h.errOut, "callosum: the host did not confirm the message; it may have started: send it again with --request-id %s to follow it without starting another\n", req.RequestID)
@@ -328,6 +347,8 @@ func (h hostedAssistants) failed(err error) int {
 		msg = "the host's certificate is not the one this device was paired with; nothing was sent"
 	case client.IsCode(err, wire.CodeUnauthenticated), client.IsCode(err, wire.CodeRevoked):
 		msg = "the host no longer accepts this device; pair it again"
+	case errors.Is(err, client.ErrNoSkills):
+		msg = "the host's Callosum is too old for skills in a message; update it; nothing was sent"
 	case errors.Is(err, client.ErrNoAttachments):
 		msg = "the host's Callosum is too old for attachments; update it; nothing was sent"
 	case errors.As(err, &refused) && refused.Status == http.StatusNotFound && refused.Message == "no such endpoint":

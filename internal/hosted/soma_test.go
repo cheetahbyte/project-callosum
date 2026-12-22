@@ -26,6 +26,8 @@ type somaFixture struct {
 	t      *testing.T
 	srv    *httptest.Server
 	stream func(s *somaSession) // runs for each authorized POST /v1/stream
+	// request, when set before the first stream, sees each model request.
+	request func(somawire.Request)
 
 	// dispatched receives one value per stream that sent its stream ID.
 	dispatched chan struct{}
@@ -81,6 +83,9 @@ func (f *somaFixture) serve(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		f.streamPosts++
 		f.mu.Unlock()
+		if f.request != nil {
+			f.request(body.Request)
+		}
 		f.stream(&somaSession{f: f, w: w, r: r, quit: f.t.Context().Done()})
 	default:
 		http.NotFound(w, r)

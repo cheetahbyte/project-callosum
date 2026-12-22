@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strconv"
 	"sync"
 	"time"
 
@@ -66,6 +67,11 @@ func refusedStart(err error) *refusal {
 		case re.Reason == runtime.RefusedConversationLive:
 			return &refusal{status: http.StatusConflict, code: wire.CodeConversationBusy,
 				message: "the conversation is still working in run " + re.RunID + "; steer that run or start again once it ended; nothing was started"}
+		}
+		if re.Reason == runtime.RefusedSkill {
+			// Its detail can hold a path of this machine.
+			return &refusal{status: http.StatusBadRequest, code: wire.CodeInvalidRequest,
+				message: "the host has no usable skill " + strconv.Quote(re.Skill) + "; nothing was started or sent"}
 		}
 		return &refusal{status: http.StatusBadRequest, code: wire.CodeInvalidRequest, message: "the run was refused (" + string(re.Reason) + "); nothing was sent"}
 	}
@@ -215,7 +221,7 @@ func (h *Host) durable(r *run, start wire.StartRequest, target agentTarget) RunF
 			return result, err
 		}
 		if assistant := target.mainChat(); assistant != "" {
-			result, err := rt.AssistantChat(ctx, assistant, prompt, runtime.AgentRunOptions{ID: req.RequestID, Model: req.Model, Attachments: req.Attachments, Observe: observe})
+			result, err := rt.AssistantChat(ctx, assistant, prompt, runtime.AgentRunOptions{ID: req.RequestID, Model: req.Model, Skill: start.Skill, Attachments: req.Attachments, Observe: observe})
 			if _, ok := errors.AsType[*runtime.ChatWorkError](err); ok {
 				err = nil // the turn completed; its project session reported the failed work
 			}

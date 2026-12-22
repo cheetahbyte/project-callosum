@@ -41,6 +41,22 @@ import Testing
         #expect(h.app.personalHosts.hosts.isEmpty)
     }
 
+    @Test func menuBarKeepsItsHostWhenAssistantIDsCollide() async throws {
+        let h = try Harness(paired: ["box-a:1", "box-b:1"])
+        defer { h.fixture.remove() }
+        await h.app.refresh().value
+        let chosen = "host:box-b:1/assistant-1"
+        let target = try #require(h.app.menuBarTarget(chosen))
+        let expected = try await h.open("box-b:1")
+        #expect(h.app.menuBarChat(target) === expected)
+        _ = try await h.openLocal()
+        h.app.openMenuBarChat(target)
+        #expect(h.app.standaloneChat === expected)
+        await h.app.personalHosts.remove("box-b:1")
+        #expect(h.app.menuBarAssistant(chosen) == nil, "Removing a host must not redirect the menu bar to this Mac")
+        #expect(h.app.menuBarChat(target) == nil)
+    }
+
     @Test func assistantsWithTheSameIDStayWithTheirOwner() async throws {
         let h = try Harness(paired: ["box-a:1", "box-b:1"])
         defer { h.fixture.remove() }
@@ -73,7 +89,6 @@ import Testing
         h.app.setAssistantModelChoice(TurnModelChoice(upstream: "local-only", model: "local-model"), for: "assistant-1")
         await h.app.refresh().value
         let chat = try await h.open("box-a:1")
-        #expect(chat.composerSkills == nil)
         let file = try h.file("my notes.txt", "local bytes")
         let board = NSPasteboard(name: .init("callosum-host-\(UUID().uuidString)"))
         defer { board.releaseGlobally() }
@@ -83,9 +98,9 @@ import Testing
         let sent = chat.attachments
         try #require(sent.count == 2)
         defer { try? FileManager.default.removeItem(at: sent[1].deletingLastPathComponent()) }
-        chat.draft = "/skill review this"
+        chat.draft = "  review this"
         await chat.send().value
-        #expect(try h.lines("box-a/messages") == ["/skill review this"])
+        #expect(try h.lines("box-a/messages") == ["  review this"])
         #expect(try h.lines("box-a/attached") == sent.map(\.path))
         #expect(try h.lines("box-a/received") == ["local bytes", "pasted bytes"])
         #expect(chat.attachments.isEmpty)
