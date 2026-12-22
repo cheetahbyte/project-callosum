@@ -1,5 +1,7 @@
 # Offline smoke tests
 
+On macOS, run `scripts/desktop-install-smoke.sh` after `scripts/build-desktop.sh`. It uses the signed build in a temporary directory to test initial installation, replacement, failed builds, damaged copies and unrelated destinations without touching `/Applications`.
+
 `./scripts/install-smoke.sh` checks local CLI installation, managed runtime selection and failed-update recovery in a temporary directory with stand-ins for Go, Git and system administration. It does not touch installed services.
 
 `python3 -I scripts/memory-smoke.py ./callosum` edits an assistant's `MEMORY.md` and checks the next scripted model request, isolation between assistants, and that a missing file stops a turn before any request.

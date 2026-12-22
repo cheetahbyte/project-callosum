@@ -4,7 +4,9 @@ One product, one repository, one roadmap. Callosum brings together the lessons o
 
 ## Getting started
 
-For the [native macOS app](apps/desktop/README.md), build and launch from the repository root with a macOS 27 SDK selected in Xcode:
+To install or update the [native macOS app](apps/desktop/README.md), quit Callosum and run `mise run desktop:install` or `./scripts/install-desktop.sh` from the repository root. Open `/Applications/Callosum.app` afterward. Building requires Xcode with the macOS 27 SDK, Go 1.27+ and Rust via rustup.
+
+To build and launch without installing:
 
 ```fish
 fish scripts/desktop.fish

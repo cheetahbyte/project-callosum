@@ -30,6 +30,10 @@ export CALLOSUM_REVIEW_BIN="$PWD/apps/desktop/.build/dev/callosum-review"
 exec fish --no-config scripts/desktop.fish --debug --axon
 '''
 
+[tasks."desktop:install"]
+description = "Build, verify and install Callosum.app on macOS"
+run = "scripts/install-desktop.sh"
+
 [tasks."cli:install"]
 description = "Build and install callosum in ~/.local/bin"
 run = "scripts/install-cli.sh"

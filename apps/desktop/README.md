@@ -10,7 +10,9 @@ Building the app needs Rust (rustup): assistant avatars use the [bot-mascot](htt
 
 For development, run `mise run dev` from the repository root, or `mise run dev:axon` to use the endpoint and token from `~/.axon/connection.json` (requires Fish and jq). It builds both Go helpers in `apps/desktop/.build/dev`, sets `CALLOSUM_BIN` and `CALLOSUM_REVIEW_BIN` for this launch and uses the incremental Swift debug build. Leave the paths in Settings blank to use these helpers. For Xcode, run `mise run desktop:helpers` after Go changes and set the two absolute helper paths in the Run scheme’s environment variables.
 
-For a packaged release build, launch with Fish:
+To install a release build, quit Callosum, then run `mise run desktop:install` or `./scripts/install-desktop.sh` from the repository root. Open `/Applications/Callosum.app` afterward. For a user-only installation, create `~/Applications` first and run `mise run desktop:install "$HOME/Applications"`. Neither command requires Fish. The installer verifies the staged copy and swaps it with an existing verified local build. It refuses to overwrite a symlink or an unrecognized app. Repeat after pulling updates.
+
+To launch a packaged release without installing, use Fish:
 
 ```fish
 fish scripts/desktop.fish
