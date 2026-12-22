@@ -383,11 +383,14 @@ struct AgentChatTurn: View {
     var hasWorkSession: Bool?
     var isAssignment = false
     var replyIndicator: AssistantReplyIndicator?
+    /// Saved file paths of a host must not be looked up on this Mac.
+    var filesAreLocal = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let prompt = live?.text ?? saved?.userMessage {
-                UserBubble(text: prompt, attachments: SentAttachment.of(saved: saved, sending: live?.attachments ?? []))
+                UserBubble(text: prompt, attachments: filesAreLocal
+                    ? SentAttachment.of(saved: saved, sending: live?.attachments ?? []) : [])
             }
             if let saved {
                 ForEach(Array(saved.steering.enumerated()), id: \.offset) { _, message in

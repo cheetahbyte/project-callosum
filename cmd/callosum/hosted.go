@@ -43,6 +43,8 @@ func hostCommand(args []string, out, errOut io.Writer) int {
 		return hostBridge(args[1:], os.Stdin, out)
 	}
 	switch args[0] {
+	case "assistant":
+		return hostAssistantCommand(args[1:], os.Stdin, out, errOut)
 	case "serve", "pair", "list", "revoke":
 		return hostAccessCommand(args[0], args[1:], out, errOut)
 	}

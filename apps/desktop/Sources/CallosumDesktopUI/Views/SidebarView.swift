@@ -31,6 +31,7 @@ struct SidebarView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 3) {
                         sidebarAssistants
+                        ForEach(model.personalHosts.hosts) { hostedAssistants($0) }
                         HStack(spacing: 0) {
                             sectionHeader("Projects", expanded: $projectsExpanded)
                             Button { model.isAddingProject = true } label: {
@@ -115,20 +116,46 @@ struct SidebarView: View {
                     .padding(8)
             case .loaded(let assistants):
                 ForEach(assistants) { assistant in
-                    let selected = !model.showingSettings && model.standaloneChat?.assistant.id == assistant.id
-                    Button { model.openStandaloneChat(assistant.id) } label: {
-                        HStack(spacing: 9) {
-                            AssistantAvatarView(avatar: assistant.avatar)
-                                .frame(width: 18, height: 18)
-                            Text(assistant.name).lineLimit(1).truncationMode(.tail)
-                        }
-                    }
-                    .buttonStyle(NavigationRow(selected: selected))
-                    .accessibilityAddTraits(selected ? .isSelected : [])
-                    .help("Chat with \(assistant.name)")
+                    assistantRow(assistant, host: nil) { model.openStandaloneChat(assistant.id) }
                 }
             }
         }
+    }
+
+    @ViewBuilder private func hostedAssistants(_ host: PersonalHost) -> some View {
+        ForEach(host.assistants.value ?? []) { assistant in
+            assistantRow(assistant, host: host.address) { model.openHostedChat(assistant.id, on: host) }
+        }
+        if let failure = host.failure {
+            HStack(spacing: 6) {
+                Text("Couldn’t reach \(host.address)").lineLimit(1).truncationMode(.middle).help(failure)
+                Button("Try Again") { host.reload(executable: model.callosum) }.buttonStyle(.link)
+            }
+            .font(.caption).foregroundStyle(.secondary).padding(8)
+        } else if host.assistants == .loading {
+            note("Connecting to \(host.address)…")
+        }
+    }
+
+    /// The host tells apart assistants that share a name or even an ID.
+    private func assistantRow(_ assistant: Assistant, host: String?, open: @escaping () -> Void) -> some View {
+        let shown = model.standaloneChat
+        let selected = !model.showingSettings && shown?.assistant.id == assistant.id && shown?.host == host
+        return Button(action: open) {
+            HStack(spacing: 9) {
+                AssistantAvatarView(avatar: assistant.avatar)
+                    .frame(width: 18, height: 18)
+                Text(assistant.name).lineLimit(1).truncationMode(.tail)
+                if let host {
+                    Spacer(minLength: 0)
+                    Text(host).font(.caption).fontWeight(.regular).foregroundStyle(.secondary)
+                        .lineLimit(1).truncationMode(.middle)
+                }
+            }
+        }
+        .buttonStyle(NavigationRow(selected: selected))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .help(host.map { "Chat with \(assistant.name) on \($0)" } ?? "Chat with \(assistant.name)")
     }
 
     private func sectionHeader(_ title: String, expanded: Binding<Bool>) -> some View {

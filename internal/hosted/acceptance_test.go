@@ -54,6 +54,7 @@ func shortDir(t *testing.T) string {
 
 // testHost is a served hosted.Host.
 type testHost struct {
+	host     *hosted.Host
 	cancel   context.CancelFunc
 	served   chan error
 	stopOnce sync.Once
@@ -69,7 +70,7 @@ func serveHost(t *testing.T, path string, opts hosted.Options) *testHost {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	th := &testHost{cancel: cancel, served: make(chan error, 1)}
+	th := &testHost{host: h, cancel: cancel, served: make(chan error, 1)}
 	go func() { th.served <- h.Serve(ctx) }()
 	t.Cleanup(func() {
 		if err := th.stop(); err != nil {

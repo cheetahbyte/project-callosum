@@ -414,12 +414,17 @@ func TestRemoteClientSendsNoSecretToAnotherCertificateAndNeedsACredential(t *tes
 	bare := &http.Client{Transport: &http.Transport{TLSClientConfig: trustOnly(t, rh.cert)}}
 	t.Cleanup(bare.CloseIdleConnections)
 	_, secret, _ := strings.Cut(strings.TrimPrefix(enrollment.Token, "cal1."), ".")
+	// Always change the secret: a real one can already start with x.
+	first := "x"
+	if strings.HasPrefix(secret, first) {
+		first = "y"
+	}
 	for name, tc := range map[string]struct {
 		path, authorization string
 		code                wire.ErrorCode
 	}{
 		"no credential":       {path: "/v1/runs", code: wire.CodeUnauthenticated},
-		"wrong secret":        {path: "/v1/runs", authorization: "Bearer " + strings.TrimSuffix(enrollment.Token, secret) + "x" + secret[1:], code: wire.CodeUnauthenticated},
+		"wrong secret":        {path: "/v1/runs", authorization: "Bearer " + strings.TrimSuffix(enrollment.Token, secret) + first + secret[1:], code: wire.CodeUnauthenticated},
 		"secret in the query": {path: "/v1/runs?token=" + enrollment.Token, code: wire.CodeUnauthenticated},
 		"subscribe without":   {path: "/v1/subscribe", code: wire.CodeUnauthenticated},
 	} {

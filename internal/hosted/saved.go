@@ -48,7 +48,7 @@ func (h *Host) find(ctx context.Context, id string) (*run, *refusal) {
 
 // saved reads run id from the work history into an ended run, or, while
 // another process owns it, an active run marked not owned. Only top-level
-// runs of the host's workspace are served. A dead unfinished run is first
+// runs of the host's workspace and of assistants' main chats are served. A dead unfinished run is first
 // recovered through the runtime, which records it as interrupted or
 // stopped; it is never resumed. Nothing contacts a model.
 func (h *Host) saved(ctx context.Context, id string) (*run, *refusal) {
@@ -64,8 +64,20 @@ func (h *Host) saved(ctx context.Context, id string) (*run, *refusal) {
 		return nil, refusedUnknown
 	case err != nil:
 		return nil, refusedHistory
-	case rec.RunID != id || rec.Workspace != h.info.Workspace || rec.SideOf != "" || rec.DelegatedBy != "":
-		return nil, refusedUnknown // a prefix, another workspace's run, a side or delegated run
+	case rec.RunID != id || rec.SideOf != "" || rec.DelegatedBy != "":
+		return nil, refusedUnknown // a prefix, a side or delegated run
+	}
+	read := func() (runtime.ConversationView, error) { return rt.ReadConversation(ctx, rec.ConversationID) }
+	if rec.Workspace != h.info.Workspace {
+		// Main chats work in the assistant's own directory.
+		assistant, ownerErr := rt.AssistantChatOwner(ctx, rec.ConversationID)
+		switch {
+		case ownerErr != nil:
+			return nil, refusedHistory
+		case assistant == "":
+			return nil, refusedUnknown // another workspace's run
+		}
+		read = func() (runtime.ConversationView, error) { return rt.ReadAssistantChat(ctx, assistant) }
 	}
 
 	l := newEventLog(0, 0)
@@ -83,7 +95,7 @@ func (h *Host) saved(ctx context.Context, id string) (*run, *refusal) {
 		return r, nil
 	}
 
-	view, err := rt.ReadConversation(ctx, rec.ConversationID)
+	view, err := read()
 	if err != nil {
 		return nil, refusedHistory
 	}

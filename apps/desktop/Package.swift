@@ -20,7 +20,7 @@ let package = Package(
             .product(name: "BeautifulMermaid", package: "beautiful-mermaid-swift"),
             "CallosumKit", .product(name: "BotMascot", package: "bot-mascot"),
         ]),
-        .executableTarget(name: "CallosumDesktop", dependencies: ["CallosumDesktopUI"]),
+        .executableTarget(name: "CallosumDesktop", dependencies: ["CallosumDesktopUI", "CallosumKit"]),
         .testTarget(name: "CallosumKitTests", dependencies: ["CallosumKit"]),
         .testTarget(name: "CallosumDesktopUITests", dependencies: ["CallosumDesktopUI", "CallosumKit"]),
     ]

@@ -24,10 +24,10 @@ import Testing
         let original = "/skill review   Check this"
         if standalone {
             let assistant = Assistant(id: "ada", name: "Ada", created: Date())
-            let chat = StandaloneAssistantChat(assistant: assistant, tool: Callosum(executable: tool, checkout: fixture.root),
+            let chat = StandaloneAssistantChat(assistant: assistant, owner: .local(Callosum(executable: tool, checkout: fixture.root)),
                                                activeAssistants: { [assistant] }, defaultModel: { .init(model: "chosen") })
             await chat.reload().value
-            let skills = try await chat.composerSkills.load()
+            let skills = try await #require(chat.composerSkills).load()
             #expect(try fixture.arguments(of: "callosum") == ["read", "skills", "--user-only"])
             let fragment = SkillCommand(draft: "/skill rev")
             let match = try #require(fragment.matches(in: skills).first)

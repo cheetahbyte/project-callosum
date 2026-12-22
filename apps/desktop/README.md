@@ -110,6 +110,20 @@ The app talks to the host only through `callosum host bridge`: one JSON request 
 - **Uncertain sends.** If the bridge does not confirm a start or steering message (it reports `uncertain`, times out or exits without a reply), the app shows it as unconfirmed and does not resend it. **Send Again** resends it with the same request ID, so the host never runs it twice.
 - **Refusals.** A refused start returns the text to its composer. `conversation_busy` means the conversation has an active run: the app finds it, and the composer steers it. If the host has gone, the next message runs locally, on the next explicit send; nothing falls back on its own.
 
+## Personal hosts
+
+Pair this Mac with an assistant host that runs on another computer: open **Settings → Personal Hosts**, paste the single-use invitation and click **Pair This Mac**. The app runs `callosum device redeem` with the invitation on stdin and keeps the returned credential in your Keychain. The host’s address identifies it in the app.
+
+Its assistants appear in the main sidebar below this Mac’s, with the address beside the name. Each chat stays with the host that owns it, even if names or IDs match. The app uses `callosum host assistant --credential-file -` with the credential on stdin, never as an argument.
+
+- **Lifetime.** A reply belongs to the host. Quitting or losing the connection does not stop it. The app reads the chat until the host reports the result; after a restart, open the chat to see it.
+- **Stop** asks that host to stop that assistant’s reply. If the request fails, the reply is shown as still running.
+- **Unconfirmed messages** return to the composer unless the host’s chat already contains them. Sending the same text again repeats its request ID, so the host runs it at most once. This does not survive quitting the app.
+- **Unreachable hosts** keep the assistants already listed in this session. Nothing runs on this Mac instead.
+- **Remove…** deletes the credential from this Mac only. Run `callosum host revoke NAME` on the host to end its access. If pairing fails partway, check `callosum host list` there; if this Mac is listed, revoke it and invite it under another name.
+
+Hosted chats take text only: no attachments, skills, model choice, avatar changes or links to project work. The menu bar and assistant settings cover this Mac’s assistants only.
+
 ## Assistants
 
 Settings lists the persistent assistants of the data directory ([spec 0021](../../docs/specs/0021-assistants.md)). It lists them (`callosum read assistants`; an empty list is normal, no assistant is required), creates one by name (`callosum assistant create -- NAME`), and shows one assistant's `MEMORY.md` ([spec 0070](../../docs/specs/0070-assistant-files.md)), its responsibilities with their directory and state, and each trigger with its run and outcome (`callosum read assistant NAME`). Assign gives the selected assistant a responsibility in the selected checkout (`callosum assistant assign -- NAME "objective"`) and starts nothing. Trigger is offered only for an active responsibility assigned in the selected checkout; it opens a confirmation sheet, naming the checkout and stating that an agent with file editing and native shell runs without approval prompts, and only Run Check runs `callosum assistant trigger RESPONSIBILITY_ID` there. Progress and Stop work as for a follow-up, and the record is reloaded when the command exits. Opening the panel only reads. The command decides what is valid; the app shows its message. Remember appends to `MEMORY.md`; **Open MEMORY.md** edits it. A profile save is refused, keeping the draft, when `SOUL.md` changed since it was loaded.
@@ -132,7 +146,7 @@ New Checkout (in the sidebar, below the selected project's checkouts) runs `call
 
 ## Privacy
 
-The app stores only the chosen project directories, binary paths and any remembered upstream, model and effort. It logs no prompts, answers, diffs or environment. Run IDs, drafts and conversation titles stay in memory for the session.
+The app stores only the chosen project directories, binary paths and any remembered upstream, model and effort, plus the credentials of paired personal hosts in your Keychain. It logs no prompts, answers, diffs or environment. Run IDs, drafts and conversation titles stay in memory for the session.
 
 ## End-to-end check
 

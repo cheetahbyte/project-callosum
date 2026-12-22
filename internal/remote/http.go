@@ -23,7 +23,8 @@ type refusal struct {
 	} `json:"error"`
 }
 
-// Handler authenticates every request before next sees it. A request
+// Handler authenticates every request before next sees it. It answers the
+// redemption of an invitation itself; that request never reaches next. A request
 // without a valid "Authorization: Bearer" token, with a revoked one, or
 // with a token anywhere in its URL is refused and never reaches next.
 //
@@ -38,6 +39,10 @@ func (r *Registry) Handler(next http.Handler) http.Handler {
 			// leaks its token into logs and proxies does not appear to work.
 			writeRefusal(w, http.StatusBadRequest, CodeUnauthenticated,
 				"send the credential in the Authorization header, never in the URL")
+			return
+		}
+		if req.Method == http.MethodPost && req.URL.Path == redeemPath {
+			r.handleRedeem(w, req)
 			return
 		}
 		token, ok := bearer(req.Header.Get("Authorization"))

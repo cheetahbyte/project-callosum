@@ -228,6 +228,12 @@ The sections below describe the target architecture, not shipped features.
 
 [Roadmap](docs/roadmap.md) · [Specifications](docs/specs/README.md) · [Engineering guide](docs/engineering.md)
 
+### Personal hosting
+
+Follow the [Linux setup guide](docs/managed-hosting.md) to provision separate runtimes on one Tailscale machine, configure Soma and invite a Mac. Each runtime has its own Linux account and data directory. This is not a sandbox. Only pair devices you trust with that account's authority.
+
+For an existing `host serve --listen HOST:PORT`, use `callosum device invite mac` from the host checkout. Transfer its single-use output privately. It expires in ten minutes or on restart. The CLI equivalent of connecting a device is `callosum device redeem` with the invitation on stdin. Protect the JSON credential it emits. Use `callosum host assistant --credential-file - list` with that JSON on stdin to see the host's assistants, then replace `list` with `chat ID 'message'`, `chat-show ID` or `stop ID`. Closing the client detaches without cancelling the turn.
+
 ### Host-owned checks
 
 Use the [local host's job API](docs/specs/0047-host-owned-jobs.md) to keep a long check running after its client disconnects. In the intended checkout, run `callosum host serve --socket PATH` with an absolute socket path in a private directory. In another terminal, set `socket` to the same path and submit an argument vector (no shell expansion):

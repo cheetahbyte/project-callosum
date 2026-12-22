@@ -54,7 +54,8 @@
 //     Snapshot.NotOwned set; the host never takes it over, and refuses to
 //     stream or cancel it (CodeNotOwner).
 //
-// Only top-level runs of the host's workspace are served; side questions,
+// Only top-level runs of the host's workspace and of its assistants' main
+// chats (see assistants.go) are served; side questions,
 // follow-ups and delegated runs are CodeUnknownRun.
 //
 // # Conversations and steering
@@ -230,6 +231,8 @@ type Event struct {
 	Tool     *Tool     `json:"tool,omitempty"`     // EventTool
 	Steering *Steering `json:"steering,omitempty"` // EventSteering
 	Result   *Result   `json:"result,omitempty"`   // EventOutcome
+
+	ProjectSession *ProjectSession `json:"project_session,omitempty"` // EventProjectSession
 }
 
 // Request identifies one logical model request of a run.

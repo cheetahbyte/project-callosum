@@ -19,6 +19,7 @@ import (
 type run struct {
 	receiptKey string
 	requestSum [sha256.Size]byte
+	assistant  string // whose main chat turn it is, or ""
 	cancel     context.CancelFunc
 	began      time.Time
 
@@ -75,6 +76,8 @@ func refusedStart(err error) *refusal {
 		return &refusal{status: http.StatusConflict, code: wire.CodeConversationBusy, message: "the conversation is still working; steer it or retry after it ends"}
 	case errors.Is(err, runtime.ErrNotResponsible):
 		return &refusal{status: http.StatusConflict, code: wire.CodeNotResponsible, message: "take over the idle conversation before asking this agent to continue it"}
+	case errors.Is(err, runtime.ErrAssistantNotFound), errors.Is(err, runtime.ErrAssistantArchived):
+		return refusedAssistant
 	case errors.Is(err, runtime.ErrRequestReused), errors.Is(err, runtime.ErrWorkReused):
 		return refusedConflict
 	case errors.Is(err, runtime.ErrWorkspaceBusy):
@@ -128,9 +131,9 @@ func (r *run) snapshot() wire.Snapshot {
 }
 
 // reserve admits a new run for the request ID, or reports the existing
-// run for it. It returns a refusal when the host cannot admit one. cancel
+// run for it. assistant is whose main chat the run is a turn of, if any. It returns a refusal when the host cannot admit one. cancel
 // cancels the new run's context.
-func (h *Host) reserve(key string, sum [sha256.Size]byte, cancel context.CancelFunc) (r *run, existing bool, ref *refusal) {
+func (h *Host) reserve(key string, sum [sha256.Size]byte, assistant string, cancel context.CancelFunc) (r *run, existing bool, ref *refusal) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.shutting {
@@ -148,6 +151,7 @@ func (h *Host) reserve(key string, sum [sha256.Size]byte, cancel context.CancelF
 	r = &run{
 		receiptKey: key,
 		requestSum: sum,
+		assistant:  assistant,
 		cancel:     cancel,
 		began:      time.Now(),
 		ready:      make(chan struct{}),
@@ -196,6 +200,8 @@ func (h *Host) durable(r *run, start wire.StartRequest, target agentTarget) RunF
 				r.mu.Unlock()
 			case ev.Kind == runtime.EventProgress && ev.ParentRunID == "":
 				obs(ev.Progress)
+			case target.mainChat() != "" && (ev.Kind == runtime.EventProjectSessionStarted || ev.Kind == runtime.EventProjectSessionEnded):
+				r.projectSession(ev)
 			default: // delegated runs and runtime notices are not part of the contract
 			}
 		}
@@ -203,6 +209,13 @@ func (h *Host) durable(r *run, start wire.StartRequest, target agentTarget) RunF
 			_, result, err := rt.AgentTurn(ctx, target.project, target.assistant, req.Conversation, prompt, runtime.AgentRunOptions{
 				ID: req.RequestID, Model: req.Model, ExpectedRunID: req.ExpectedRunID, Observe: observe,
 			})
+			return result, err
+		}
+		if assistant := target.mainChat(); assistant != "" {
+			result, err := rt.AssistantChat(ctx, assistant, prompt, runtime.AgentRunOptions{ID: req.RequestID, Model: req.Model, Observe: observe})
+			if _, ok := errors.AsType[*runtime.ChatWorkError](err); ok {
+				err = nil // the turn completed; its project session reported the failed work
+			}
 			return result, err
 		}
 		return rt.Run(ctx, req, observe)

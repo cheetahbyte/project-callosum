@@ -39,7 +39,11 @@ const usage = `Usage: callosum [--interactive] [LIMIT FLAGS] [--timeout 30m] [--
        callosum project SUBCOMMAND ... (see callosum project --help)
        callosum --ephemeral [LIMIT FLAGS] [--timeout 30m]
                           [--upstream U] [--model M] [--effort E] [--skill NAME]... [--mcp-server FILE] [--] "prompt"
-       callosum host serve [--socket PATH]
+       callosum server init|user|status|invite ...
+       callosum device invite [--socket PATH] NAME
+       callosum device redeem < invitation
+       callosum host serve [--socket PATH] [--listen HOST:PORT]
+       callosum host assistant --credential-file - list|chat-show|chat|stop ...
        callosum host start [--socket PATH] [--request-id ID] [--timeout 30m] [--detach]
                            [--upstream U] [--model M] [--effort E] "prompt"
        callosum host attach [--socket PATH] [--after N] RUN_ID
@@ -368,6 +372,10 @@ func run(args []string, out, errOut io.Writer) int {
 			return integrationCommand(args[1:], out, errOut)
 		case "project":
 			return projectCommand(args[1:], out, errOut)
+		case "device":
+			return deviceCommand(args[1:], out, errOut)
+		case "server":
+			return serverCommand(args[1:], out, errOut)
 		case "host":
 			return hostCommand(args[1:], out, errOut)
 		case "workspace":

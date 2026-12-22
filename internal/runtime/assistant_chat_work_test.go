@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/cheetahbyte/project-callosum/internal/inference"
+	"github.com/cheetahbyte/project-callosum/internal/requestid"
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 	"github.com/cheetahbyte/soma/pkg/wire"
 )
@@ -474,5 +475,43 @@ func TestAssistantRunsOfferEverySkillOnDemand(t *testing.T) {
 	direct := gateway.requests()[before]
 	if strings.Contains(direct.System, "available_skills") || slices.Contains(toolNames(direct), "load_skill") {
 		t.Fatal("direct work without an assistant should not get the skill library")
+	}
+}
+
+func TestAssistantChatFromAPairedClientReloadsItsProjectWork(t *testing.T) {
+	s := setupTwoProjects(t)
+	gateway := workGateway(t, func(last string, _ wire.Request) string {
+		if strings.Contains(last, "Check crumble") {
+			return calls(startWork("a", "crumble", "check memory"))
+		}
+		return answer("Started.")
+	})
+	ctx := requestid.WithScope(deadline(t), "client:mac/credential")
+	if _, err := s.chat.AssistantChat(ctx, s.assistant.ID, "Check crumble", runtime.AgentRunOptions{ID: "one", Model: gateway.model()}); err != nil {
+		t.Fatal(err)
+	}
+	view, err := s.chat.ReadAssistantChat(t.Context(), s.assistant.ID)
+	if err != nil || len(view.Turns) != 2 || view.Turns[1].Answer != "REPORT-CRUMBLE" {
+		t.Fatalf("reloaded chat: %+v, %v", view, err)
+	}
+	if work := view.Turns[0].ProjectWork; len(work) != 1 || work[0].ProjectName != "crumble" || work[0].Outcome != "completed" {
+		t.Fatalf("project work = %+v, want the completed crumble work", work)
+	}
+}
+
+func TestAssistantChatWorkFailureKeepsTheCompletedTurn(t *testing.T) {
+	s := setupTwoProjects(t)
+	gateway := newScripted(t, func(_ int, req wire.Request) string {
+		switch last := lastText(req); {
+		case strings.Contains(last, "Check crumble"):
+			return calls(startWork("a", "crumble", "check memory"))
+		case strings.Contains(req.System, "CRUMBLE-GUIDE"):
+			return "error:broken"
+		}
+		return answer("Started.")
+	})
+	result, err := s.chat.AssistantChat(deadline(t), s.assistant.ID, "Check crumble", runtime.AgentRunOptions{Model: gateway.model()})
+	if _, ok := errors.AsType[*runtime.ChatWorkError](err); !ok || result.Outcome != inference.OutcomeCompleted || result.FinalReply != "Started." {
+		t.Fatalf("chat = %+v, %v; want the completed turn with a separate work error", result, err)
 	}
 }

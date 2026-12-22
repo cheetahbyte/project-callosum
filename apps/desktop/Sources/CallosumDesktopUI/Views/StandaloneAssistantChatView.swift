@@ -25,8 +25,10 @@ struct StandaloneAssistantChatView: View {
                             let source = row.saved?.runID ?? row.local?.runID
                             let work = source.map { chat.work(for: $0) } ?? []
                             AgentChatTurn(saved: row.saved, live: row.local, hasWorkSession: work.isEmpty ? nil : true,
-                                          replyIndicator: row.local == nil ? nil : replyIndicator)
-                                .environment(\.avatarChat, AvatarChat(chat: chat, app: app))
+                                          replyIndicator: row.local == nil ? nil : replyIndicator,
+                                          filesAreLocal: chat.host == nil)
+                                // Applying a look changes an assistant of this Mac.
+                                .environment(\.avatarChat, chat.host == nil ? AvatarChat(chat: chat, app: app) : nil)
                             ForEach(work, id: \.runID) { workNotice($0) }
                             if let source, let failure = chat.workFailures[source] {
                                 Label(failure, systemImage: "exclamationmark.triangle")
@@ -46,7 +48,7 @@ struct StandaloneAssistantChatView: View {
             }
         }
         .composerInset { composer }
-        .modifier(AcceptsAttachments(attachments: $chat.attachments, focused: focused, enabled: chat.isActive != false))
+        .modifier(AcceptsAttachments(attachments: $chat.attachments, focused: focused, enabled: acceptsFiles))
         .modifier(MarksRepliesRead(chat: chat, viewer: .window))
         .toolbar {
             ToolbarItem(placement: .navigation) {
@@ -57,7 +59,8 @@ struct StandaloneAssistantChatView: View {
             .sharedBackgroundVisibility(.hidden)
         }
         .navigationTitle(chat.assistant.name)
-        .navigationSubtitle(chat.replyActivity == nil && chat.hasRunningWork ? "Working…" : "")
+        .navigationSubtitle([chat.host, chat.replyActivity == nil && chat.hasRunningWork ? "Working…" : nil]
+            .compactMap(\.self).joined(separator: " · "))
         .onChange(of: app.wantsComposerFocus, initial: true) { _, wantsFocus in
             if wantsFocus {
                 focused = true
@@ -68,8 +71,12 @@ struct StandaloneAssistantChatView: View {
 
     /// The latest listing wins: a look applied in chat shows without reopening the chat.
     private var avatar: AssistantAvatar? {
-        app.assistants.assistants.value?.first { $0.id == chat.assistant.id }?.avatar ?? chat.assistant.avatar
+        guard chat.host == nil else { return chat.assistant.avatar }
+        return app.assistants.assistants.value?.first { $0.id == chat.assistant.id }?.avatar ?? chat.assistant.avatar
     }
+
+    /// A host’s chats take text only for now.
+    private var acceptsFiles: Bool { chat.host == nil && chat.isActive != false }
 
     private var replyIndicator: AssistantReplyIndicator? {
         chat.replyActivity.map { AssistantReplyIndicator(avatar: avatar, name: chat.assistant.name, activity: $0) }
@@ -88,7 +95,8 @@ struct StandaloneAssistantChatView: View {
             case .idle, .loading:
                 ProgressView("Loading chat…").controlSize(.small)
             case .failed(let reason):
-                Text("Couldn’t load the saved messages.").foregroundStyle(.secondary)
+                Text(chat.host.map { "Couldn’t reach \($0). A reply in progress may still be running there." }
+                     ?? "Couldn’t load the saved messages.").foregroundStyle(.secondary)
                 Text(reason).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
                 Button("Try Again") { chat.reload() }.buttonStyle(.link)
             case .loaded:
@@ -116,7 +124,8 @@ struct StandaloneAssistantChatView: View {
             }
             .font(.callout.weight(.medium))
             Spacer(minLength: 0)
-            if let workspace = work.workspace {
+            // A host’s checkout path means nothing on this Mac.
+            if chat.host == nil, let workspace = work.workspace {
                 Button("Open Conversation") {
                     app.selectCheckout(Checkout(path: workspace), detail: .conversation(work.conversationID))
                 }
@@ -129,6 +138,10 @@ struct StandaloneAssistantChatView: View {
 
     private var composer: some View {
         VStack(alignment: .leading, spacing: 6) {
+            if let failure = chat.stopFailure {
+                Label("Couldn’t stop the reply. \(failure)", systemImage: "exclamationmark.triangle")
+                    .font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+            }
             DraftAttachments(attachments: $chat.attachments)
             composerControls
         }
@@ -139,13 +152,16 @@ struct StandaloneAssistantChatView: View {
 
     private var composerControls: some View {
         HStack(alignment: .bottom, spacing: 8) {
-            AttachButton(attachments: $chat.attachments).disabled(chat.isActive == false)
+            if chat.host == nil {
+                AttachButton(attachments: $chat.attachments).disabled(chat.isActive == false)
+            }
             MessageField(placeholder: "Message \(chat.assistant.name)", draft: $chat.draft, focused: $focused, skills: chat.composerSkills) {
                 chat.send()
             }
             .disabled(chat.isActive == false)
             if let reply = chat.reply, reply.isRunning {
                 ComposerStopButton(stopping: reply.stopRequested) { chat.stop() }
+                    .disabled(!chat.canStop)
             } else {
                 SendMessageButton(canSend: chat.canSend) { chat.send() }
             }

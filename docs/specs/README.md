@@ -1,5 +1,16 @@
 # Capability specifications
 
+## Personal runtimes and Computers
+
+Decisions: [personal runtimes](../adr/0012-personal-runtimes.md), [managed hosting](../adr/0013-managed-hosting.md), [Computer roles](../adr/0014-computer-roles.md) and [unified navigation](../adr/0015-unified-client.md).
+
+These proposals replace the [retired home server draft](0071-home-server.md):
+
+- [Managed hosting](0072-managed-hosting.md) (proposed): provision independent personal runtimes on one machine.
+- [Client onboarding](0073-client-onboarding.md) (proposed): invite a device and revoke its access.
+- [Multi-runtime desktop](0074-multi-runtime-desktop.md) (proposed): use local and hosted assistants together on Mac.
+- [Computer integration](0075-computer-integration.md) (proposed): contribute resources without importing personal files.
+
 ## Everyday use
 
 - [Assistant files](0070-assistant-files.md) (accepted): instructions and memory as two editable Markdown files, and one-way import of Crumble bots.

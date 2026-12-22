@@ -61,6 +61,7 @@ func (h *Host) mux() *http.ServeMux {
 		h.writeJSON(w, http.StatusOK, wire.RunsResponse{Runs: h.activeRuns()})
 	})
 	mux.HandleFunc("GET /v1/conversations/{id}", h.handleConversation)
+	h.assistantRoutes(mux)
 	mux.HandleFunc("POST /v1/runs", h.handleStart)
 	mux.HandleFunc("POST /v1/runs/{id}/steer", h.handleSteer)
 	mux.HandleFunc("GET /v1/runs/{id}", h.handleSnapshot)
@@ -79,14 +80,24 @@ func (h *Host) handleStart(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	if strings.HasPrefix(start.RequestID, runtime.AgentTurnRequestPrefix) || strings.HasPrefix(start.RequestID, runtime.AssignmentRequestPrefix) ||
-		strings.HasPrefix(start.RequestID, runtime.ProjectAgentChatRequestPrefix) {
-		h.writeError(w, http.StatusBadRequest, wire.CodeInvalidRequest, "request_id uses a reserved project prefix")
+		strings.HasPrefix(start.RequestID, runtime.ProjectAgentChatRequestPrefix) || strings.HasPrefix(start.RequestID, runtime.AssistantChatRequestPrefix) {
+		h.writeError(w, http.StatusBadRequest, wire.CodeInvalidRequest, "request_id uses a reserved prefix")
 		return
 	}
 	h.start(w, req, start, agentTarget{})
 }
 
+// agentTarget selects who takes a turn: a project agent, or, without a
+// project, an assistant in its main chat. The zero value is neither.
 type agentTarget struct{ project, assistant string }
+
+// mainChat is the assistant whose main chat the turn belongs to, or "".
+func (t agentTarget) mainChat() string {
+	if t.project != "" {
+		return ""
+	}
+	return t.assistant
+}
 
 func (h *Host) handleAgentTurn(w http.ResponseWriter, req *http.Request) {
 	var input wire.AgentTurnRequest
@@ -153,6 +164,12 @@ func (h *Host) start(w http.ResponseWriter, req *http.Request, start wire.StartR
 		timeout = time.Duration(start.TimeoutMS) * time.Millisecond
 	}
 	key, sum := start.RequestID, requestSum(start)
+	if target.mainChat() != "" {
+		key = runtime.AssistantChatRequestPrefix + key
+		named := start
+		named.ConversationID = target.assistant // the ID names its assistant
+		sum = requestSum(named)
+	}
 	if target.project != "" {
 		key = runtime.AgentTurnRequestPrefix + key
 		// An agent turn ID names its target, not a revision of its instructions.
@@ -168,7 +185,7 @@ func (h *Host) start(w http.ResponseWriter, req *http.Request, start wire.StartR
 		// The run's context derives from the host, never from req.
 		ctx, cancel := context.WithTimeout(h.base, timeout)
 		ctx = scopeCommand(ctx, req)
-		r, existing, ref = h.reserve(requestid.Key(ctx, key), sum, cancel)
+		r, existing, ref = h.reserve(requestid.Key(ctx, key), sum, target.mainChat(), cancel)
 		if !existing && r != nil {
 			go h.execute(ctx, r, start, target)
 		} else {

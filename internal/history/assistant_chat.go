@@ -31,6 +31,19 @@ func (s *Store) AssistantChatTarget(ctx context.Context, assistantID string) (id
 	return chat.ID, chat.Workspace, nil
 }
 
+// AssistantChatOwner returns the assistant whose chat conversationID is, or
+// "" when it is no assistant's chat.
+func (s *Store) AssistantChatOwner(ctx context.Context, conversationID string) (string, error) {
+	id, err := s.q.AssistantChatOwner(ctx, conversationID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", storageError("read assistant chat", err)
+	}
+	return id, nil
+}
+
 // prepareAssistantChat validates and binds the chat in the same transaction
 // that accepts the turn. Use current memory as context, not transcript text.
 func (s *Store) prepareAssistantChat(ctx context.Context, q *sqldb.Queries, p *Pending, target, assistantID string) error {

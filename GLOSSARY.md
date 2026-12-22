@@ -135,7 +135,7 @@ A concrete working environment on a particular **Computer**, such as one checkou
 _Avoid_: Project, repository
 
 **Computer**:
-A physical or virtual machine on which actions can be performed. It may be shared or dedicated.
+A physical or virtual machine that provides capabilities and can host **Workspaces**. It need not run a **Runtime** or act as a **Client**.
 _Avoid_: Agent, workspace
 
 **Client**:
@@ -143,5 +143,5 @@ A means of interacting with one or more **Runtimes** to observe and direct work.
 _Avoid_: Runtime
 
 **Runtime**:
-The owner and coordinator of active **Runs**, including deterministic work that requires no **Agent**.
+The owner and coordinator of active **Runs**, including deterministic work that requires no **Agent**. Each **Runtime** serves one person; a person can use several **Runtimes**.
 _Avoid_: Client, computer

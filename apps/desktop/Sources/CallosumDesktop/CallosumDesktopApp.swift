@@ -1,5 +1,6 @@
 import AppKit
 import CallosumDesktopUI
+import CallosumKit
 import SwiftUI
 
 @main
@@ -8,7 +9,7 @@ struct CallosumDesktopApp: App {
     @State private var model: AppModel
 
     init() {
-        let model = AppModel()
+        let model = AppModel(hostCredentials: KeychainHostCredentials())
         _model = State(initialValue: model)
         delegate.model = model
     }

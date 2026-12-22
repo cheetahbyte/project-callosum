@@ -1,0 +1,84 @@
+import Foundation
+
+/// The credential one personal host issued to this Mac. `data` is secret and
+/// is passed back to the command unchanged.
+public struct HostEnrollment: Sendable, Equatable {
+    public let data: Data
+    /// The host's HOST:PORT. It identifies the host in the app.
+    public let address: String
+
+    public init(data: Data) throws {
+        struct Destination: Decodable { let address: String }
+        // The decoding error could quote the credential, so it is not passed on.
+        guard let address = (try? JSONDecoder().decode(Destination.self, from: data))?.address, !address.isEmpty else {
+            throw CommandError.invalidRequest("The host’s credential has no address. Check that the host and this app are from the same version.")
+        }
+        self.data = data
+        self.address = address
+    }
+}
+
+/// The assistants of one personal host, through `callosum host assistant`.
+/// The credential travels on stdin only. Nothing here falls back to local work.
+public struct PersonalHostCommand: Sendable {
+    public let executable: URL
+    public let credential: Data
+    /// The limit for everything but a chat turn.
+    public var timeout: Duration
+
+    /// No operation depends on a checkout.
+    private static let directory = FileManager.default.homeDirectoryForCurrentUser
+
+    public init(executable: URL, credential: Data, timeout: Duration = .seconds(30)) {
+        self.executable = executable
+        self.credential = credential
+        self.timeout = timeout
+    }
+
+    /// Uses up a single-use invitation. After an error, the host may still have
+    /// enrolled this Mac.
+    public static func redeem(_ invitation: String, executable: URL, timeout: Duration = .seconds(60)) async throws -> HostEnrollment {
+        try Callosum.require(invitation, "invitation")
+        let input = Data(invitation.trimmingCharacters(in: .whitespacesAndNewlines).utf8)
+        return try HostEnrollment(data: await output(executable, ["device", "redeem"], input: input, timeout: timeout).stdout)
+    }
+
+    public func assistants() async throws -> [Assistant] {
+        try ReadJSON.decode(AssistantsView.self, from: await perform(["list"])).assistants
+    }
+
+    public func turns(assistantID: String) async throws -> [Turn] {
+        try Callosum.require(assistantID, "assistant ID")
+        return try ReadJSON.decode(ConversationView.self, from: await perform(["chat-show", assistantID])).turns
+    }
+
+    /// Stops the assistant's active turn on the host.
+    public func stop(assistantID: String) async throws {
+        try Callosum.require(assistantID, "assistant ID")
+        _ = try await perform(["stop", assistantID])
+    }
+
+    /// Sends a message and follows the reply. The host runs a request ID at most
+    /// once. Ending the returned process only stops following; use
+    /// `stop(assistantID:)` to stop the turn.
+    public func chat(assistantID: String, message: String, requestID: String) throws -> FollowUp {
+        try Callosum.require(assistantID, "assistant ID")
+        try Callosum.require(message, "message")
+        return try ProcessRunner.stream(executable, arguments: Self.arguments + ["chat", "--request-id", requestID, assistantID, message],
+                                        in: Self.directory, input: credential) { FollowUpEvent($0) }
+    }
+
+    private static let arguments = ["host", "assistant", "--credential-file", "-"]
+
+    private func perform(_ arguments: [String]) async throws -> ProcessOutput {
+        try await Self.output(executable, Self.arguments + arguments, input: credential, timeout: timeout)
+    }
+
+    private static func output(_ executable: URL, _ arguments: [String], input: Data, timeout: Duration) async throws -> ProcessOutput {
+        let output = try await ProcessRunner.run(executable, arguments: arguments, in: directory, input: input, timeout: timeout)
+        guard output.status == 0 else {
+            throw CommandError.failed(status: output.status, stderr: String(output.stderrText.prefix(16 << 10)))
+        }
+        return output
+    }
+}

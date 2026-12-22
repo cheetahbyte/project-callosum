@@ -18,6 +18,7 @@ func (h *Host) socketAdmin(mux *http.ServeMux) {
 		h.writeJSON(w, http.StatusOK, h.access.registry.List())
 	})
 	mux.HandleFunc("POST /v1/clients", h.handlePairClient)
+	mux.HandleFunc("POST /v1/clients/invite", h.handleInviteClient)
 	mux.HandleFunc("POST /v1/clients/revoke", h.handleRevokeClient)
 }
 
@@ -29,16 +30,23 @@ func (h *Host) handlePairClient(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	enrollment, err := h.access.registry.Pair(name)
+	if err != nil {
+		h.refuseNewClient(w, err)
+		return
+	}
+	enrollment.Fingerprint = h.access.fingerprint
+	h.writeJSON(w, http.StatusCreated, enrollment)
+}
+
+// refuseNewClient reports why a client name was not paired or invited.
+func (h *Host) refuseNewClient(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, remote.ErrInvalidClientName):
 		h.writeError(w, http.StatusBadRequest, wire.CodeInvalidRequest, remote.ErrInvalidClientName.Error())
 	case errors.Is(err, remote.ErrClientNameUsed):
 		h.writeError(w, http.StatusConflict, wire.CodeInvalidRequest, "the client name is already used")
-	case err != nil:
-		h.writeError(w, http.StatusInternalServerError, wire.CodeInternal, "cannot store the new client credential")
 	default:
-		enrollment.Fingerprint = h.access.fingerprint
-		h.writeJSON(w, http.StatusCreated, enrollment)
+		h.writeError(w, http.StatusInternalServerError, wire.CodeInternal, "cannot store the new client credential")
 	}
 }
 

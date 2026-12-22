@@ -18,6 +18,9 @@ type Enrollment struct {
 	Name        string `json:"name"`
 	Token       string `json:"token"`
 	Fingerprint string `json:"fingerprint"` // see Fingerprint
+	// Address is the runtime's HOST:PORT, without a scheme. Redeeming an
+	// invitation sets it; Registry.Pair does not know it.
+	Address string `json:"address,omitempty"`
 }
 
 // HTTPClient returns a client that reaches only the enrolled runtime. It

@@ -156,6 +156,11 @@ public struct FollowUpSession: Equatable, Sendable {
 
     public var isRunning: Bool { exitStatus == nil && launchError == nil }
 
+    /// Whether the command reported how the run ended, rather than just exiting.
+    var hasOutcome: Bool {
+        lines.contains { if case .progress(let progress) = $0 { progress.kind == .summary } else { false } }
+    }
+
     /// The command's own messages: notices and unrecognized lines.
     public var messages: [String] {
         lines.filter { $0.style != .progress }.map(\.text)

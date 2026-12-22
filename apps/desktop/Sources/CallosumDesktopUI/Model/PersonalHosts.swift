@@ -1,0 +1,183 @@
+import CallosumKit
+import Foundation
+import Observation
+
+/// A personal host this Mac is paired with. Its assistants and chats belong to
+/// it, even when an ID also exists on this Mac or on another host.
+@MainActor @Observable
+final class PersonalHost: Identifiable {
+    nonisolated let address: String
+    nonisolated var id: String { address }
+    /// The last listing that succeeded stays while the host is unreachable.
+    private(set) var assistants: Loadable<[Assistant]> = .idle
+    /// Why the latest listing failed.
+    private(set) var failure: String?
+
+    private var chats: [String: StandaloneAssistantChat] = [:]
+    @ObservationIgnored private var command: PersonalHostCommand?
+    @ObservationIgnored private var credential: Data?
+    @ObservationIgnored private let store: any HostCredentialStore
+    @ObservationIgnored private let retryDelay: Duration
+    @ObservationIgnored private var reading: Task<Void, Never>?
+
+    init(address: String, store: any HostCredentialStore, retryDelay: Duration) {
+        self.address = address
+        self.store = store
+        self.retryDelay = retryDelay
+    }
+
+    @discardableResult
+    func reload(executable: URL?) -> Task<Void, Never> {
+        reading?.cancel()
+        if command?.executable != executable { drop() }
+        if assistants.value == nil { assistants = .loading }
+        let task = Task {
+            do {
+                guard let executable else { throw CommandError.invalidRequest("Choose Callosum in Settings.") }
+                let command = PersonalHostCommand(executable: executable, credential: try await readCredential())
+                let listed = try await command.assistants()
+                guard !Task.isCancelled else { return }
+                self.command = command
+                assistants = .loaded(listed)
+                failure = nil
+                for assistant in listed { chats[assistant.id]?.update(assistant) }
+            } catch {
+                guard !Task.isCancelled else { return }
+                failure = error.localizedDescription
+                if assistants.value == nil { assistants = .failed(error.localizedDescription) }
+            }
+        }
+        reading = task
+        return task
+    }
+
+    /// The one chat of a listed assistant.
+    func chat(for id: String) -> StandaloneAssistantChat? {
+        guard let command, let assistant = assistants.value?.first(where: { $0.id == id }) else { return nil }
+        if let chat = chats[id] { return chat }
+        let chat = StandaloneAssistantChat(assistant: assistant, owner: .host(address, command), retryDelay: retryDelay) { [weak self] in
+            self?.assistants.value
+        }
+        chats[id] = chat
+        return chat
+    }
+
+    /// Stops following every chat. Work on the host continues.
+    func detach() {
+        for chat in chats.values { chat.stopAll() }
+    }
+
+    private func drop() {
+        detach()
+        chats.removeAll()
+        command = nil
+    }
+
+    /// Reading the Keychain can wait for the user, so it stays off the main
+    /// actor and happens once per launch.
+    private func readCredential() async throws -> Data {
+        if let credential { return credential }
+        let store = store, address = address
+        let read = try await Task.detached { try store.credential(for: address) }.value
+        credential = read
+        return read
+    }
+}
+
+/// The personal hosts this Mac is paired with.
+@MainActor @Observable
+final class PersonalHostsModel {
+    private(set) var hosts: [PersonalHost] = []
+    /// Why the saved pairings could not be read or changed.
+    private(set) var storeError: String?
+    private(set) var pairingError: String?
+    private(set) var isPairing = false
+    /// Without a credential store the app has no personal hosts.
+    var isAvailable: Bool { store != nil }
+
+    @ObservationIgnored private let store: (any HostCredentialStore)?
+    @ObservationIgnored private let retryDelay: Duration
+    @ObservationIgnored private let executable: @MainActor () -> URL?
+    /// Called with a host whose chats are no longer valid.
+    @ObservationIgnored private let onDrop: @MainActor (String) -> Void
+
+    init(store: (any HostCredentialStore)?, retryDelay: Duration, executable: @escaping @MainActor () -> URL?,
+         onDrop: @escaping @MainActor (String) -> Void) {
+        self.store = store
+        self.retryDelay = retryDelay
+        self.executable = executable
+        self.onDrop = onDrop
+    }
+
+    /// Lists every host's assistants again. A host that does not answer delays no other.
+    @discardableResult
+    func reload() -> Task<Void, Never> {
+        guard let store else { return Task {} }
+        return Task {
+            do {
+                let saved = try await Task.detached { try store.addresses() }.value
+                storeError = nil
+                let known = Dictionary(uniqueKeysWithValues: hosts.map { ($0.address, $0) })
+                hosts = saved.map { known[$0] ?? PersonalHost(address: $0, store: store, retryDelay: retryDelay) }
+            } catch {
+                storeError = error.localizedDescription
+            }
+            let listings = hosts.map { $0.reload(executable: executable()) }
+            for listing in listings { await listing.value }
+        }
+    }
+
+    /// Redeems a single-use invitation and keeps the credential. Returns
+    /// whether this Mac is now paired.
+    func pair(_ invitation: String) async -> Bool {
+        guard let store, !isPairing else { return false }
+        guard let executable = executable() else {
+            pairingError = "Choose Callosum in Settings."
+            return false
+        }
+        isPairing = true
+        pairingError = nil
+        defer { isPairing = false }
+        let enrollment: HostEnrollment
+        do {
+            enrollment = try await PersonalHostCommand.redeem(invitation, executable: executable)
+        } catch {
+            pairingError = error.localizedDescription
+            // A command that failed says itself whether the host may have enrolled this Mac.
+            if case .failed? = error as? CommandError { return false }
+            pairingError? += " If callosum host list on the host shows this Mac, revoke it there and pair again under another name."
+            return false
+        }
+        do {
+            try await Task.detached { try store.save(enrollment) }.value
+        } catch {
+            pairingError = "\(enrollment.address) enrolled this Mac, but its credential couldn’t be saved. On the host, revoke this Mac, then pair again under another name. \(error.localizedDescription)"
+            return false
+        }
+        forget(enrollment.address)
+        await reload().value
+        return true
+    }
+
+    /// Forgets the credential on this Mac. The host still lists the device.
+    func remove(_ address: String) async {
+        guard let store else { return }
+        do {
+            try await Task.detached { try store.remove(address) }.value
+            storeError = nil
+            forget(address)
+        } catch {
+            storeError = error.localizedDescription
+        }
+    }
+
+    func detach() {
+        for host in hosts { host.detach() }
+    }
+
+    private func forget(_ address: String) {
+        guard let index = hosts.firstIndex(where: { $0.address == address }) else { return }
+        hosts.remove(at: index).detach()
+        onDrop(address)
+    }
+}

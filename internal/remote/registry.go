@@ -65,6 +65,7 @@ type Registry struct {
 	// a command commits, Revoke holds it exclusively.
 	mu      sync.RWMutex
 	records []record
+	pending []pendingInvitation
 
 	// open maps a credential ID to the cancel functions of its requests.
 	openMu sync.Mutex
@@ -102,10 +103,18 @@ func Open(path string) (*Registry, error) {
 
 // Pair creates a credential for a new client name and returns its
 // enrollment. The token in it cannot be recovered later. A name is never
-// reused, even after revocation, so that an actor stays unambiguous.
+// reused, even after revocation, so that an actor stays unambiguous. A
+// pending invitation for the name ends.
 func (r *Registry) Pair(name string) (Enrollment, error) {
-	if !clientName.MatchString(name) {
-		return Enrollment{}, ErrInvalidClientName
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.pair(name)
+}
+
+// pair is Pair with r.mu held exclusively.
+func (r *Registry) pair(name string) (Enrollment, error) {
+	if err := r.checkNewName(name); err != nil {
+		return Enrollment{}, err
 	}
 	var raw [8 + 32]byte
 	if _, err := rand.Read(raw[:]); err != nil {
@@ -114,13 +123,6 @@ func (r *Registry) Pair(name string) (Enrollment, error) {
 	id := hex.EncodeToString(raw[:8])
 	secret := base64.RawURLEncoding.EncodeToString(raw[8:])
 
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	for _, rec := range r.records {
-		if strings.EqualFold(rec.Name, name) {
-			return Enrollment{}, ErrClientNameUsed
-		}
-	}
 	next := append(slices.Clone(r.records), record{
 		ID:        id,
 		Name:      name,
@@ -131,7 +133,21 @@ func (r *Registry) Pair(name string) (Enrollment, error) {
 		return Enrollment{}, err
 	}
 	r.records = next
+	r.pending = slices.DeleteFunc(r.pending, func(p pendingInvitation) bool { return strings.EqualFold(p.name, name) })
 	return Enrollment{Name: name, Token: tokenPrefix + id + "." + secret}, nil
+}
+
+// checkNewName reports why no client can be created under name. r.mu is held.
+func (r *Registry) checkNewName(name string) error {
+	if !clientName.MatchString(name) {
+		return ErrInvalidClientName
+	}
+	for _, rec := range r.records {
+		if strings.EqualFold(rec.Name, name) {
+			return ErrClientNameUsed
+		}
+	}
+	return nil
 }
 
 // List returns every credential, revoked ones included, in pairing order.

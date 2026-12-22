@@ -24,27 +24,61 @@ final class StandaloneAssistantChat {
     private var liveWork: [String: [ProjectWorkItem]] = [:]
     /// Why a turn's work couldn't all be started or reported, by source run.
     private(set) var workFailures: [String: String] = [:]
+    /// Why the host could not be asked to stop the reply.
+    private(set) var stopFailure: String?
     @ObservationIgnored private var workProcesses: [String: FollowUp] = [:]
-    private let tool: Callosum
+    /// The runtime that owns the chat. Everything goes to it and never to another.
+    enum Owner {
+        case local(Callosum)
+        case host(String, PersonalHostCommand)
+    }
+    private let owner: Owner
+    @ObservationIgnored private let retryDelay: Duration
     @ObservationIgnored private let activeAssistants: () -> [Assistant]?
     @ObservationIgnored private let defaultModel: () -> TurnModelChoice
     @ObservationIgnored private var reading: Task<Void, Never>?
     @ObservationIgnored private var process: FollowUp?
+    /// A message no host confirmed. Sending it again repeats its request, which
+    /// the host runs at most once.
+    private struct Unconfirmed {
+        let text: String
+        let requestID: String
+        /// The runs saved before it was sent.
+        let earlier: Set<String>
+    }
+    @ObservationIgnored private var unconfirmed: Unconfirmed?
+    /// Reads the chat until its host reports how an unfollowed reply ended.
+    @ObservationIgnored private var following: Task<Void, Never>?
 
-    init(assistant: Assistant, tool: Callosum, activeAssistants: @escaping () -> [Assistant]?,
-         defaultModel: @escaping () -> TurnModelChoice) {
+    init(assistant: Assistant, owner: Owner, retryDelay: Duration = .seconds(1),
+         activeAssistants: @escaping () -> [Assistant]?, defaultModel: @escaping () -> TurnModelChoice = { .init() }) {
         self.assistant = assistant
-        self.tool = tool
+        self.owner = owner
+        self.retryDelay = retryDelay
         self.activeAssistants = activeAssistants
         self.defaultModel = defaultModel
     }
 
-    var composerSkills: ComposerSkills { .init(executable: tool.executable, workspace: tool.checkout, userOnly: true) }
+    /// The address of the personal host that owns the chat; nil for this Mac.
+    var host: String? {
+        if case .host(let address, _) = owner { address } else { nil }
+    }
+
+    /// This Mac's skills and files do not exist on a host, so its chats take text only.
+    var composerSkills: ComposerSkills? {
+        guard case .local(let tool) = owner else { return nil }
+        return .init(executable: tool.executable, workspace: tool.checkout, userOnly: true)
+    }
+
+    private var message: SkillCommand.Message? {
+        guard host != nil else { return SkillCommand(draft: draft).message }
+        return draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : .init(text: draft)
+    }
 
     var isActive: Bool? { activeAssistants()?.contains { $0.id == assistant.id } }
     var canSend: Bool {
         isActive == true && turns.value != nil && reply?.isRunning != true &&
-            SkillCommand(draft: draft).message != nil
+            message != nil
     }
     var transcript: [TranscriptRow] { TranscriptRow.rows(savedTurns, session: reply) }
 
@@ -54,13 +88,14 @@ final class StandaloneAssistantChat {
         case typing = "Typing…"
         case working = "Working…"
         case waitingForWork = "Waiting for work…"
+        case waitingForHost = "Waiting for the host…"
         case stopping = "Stopping…"
 
         var mascotState: BotState {
             switch self {
             case .thinking: .thinking
             case .typing, .working: .working
-            case .waitingForProvider, .waitingForWork, .stopping: .waiting
+            case .waitingForProvider, .waitingForWork, .waitingForHost, .stopping: .waiting
             }
         }
     }
@@ -68,6 +103,10 @@ final class StandaloneAssistantChat {
     var replyActivity: ReplyActivity? {
         guard let reply, reply.isRunning else { return nil }
         if reply.stopRequested { return .stopping }
+        if host != nil, process == nil {
+            if case .failed = turns { return .waitingForHost }
+            return .working
+        }
         return switch reply.state {
         case nil, "requesting": .thinking
         case "waiting": .waitingForProvider
@@ -134,34 +173,87 @@ final class StandaloneAssistantChat {
     @discardableResult
     func reload() -> Task<Void, Never> {
         reading?.cancel()
-        if turns.value == nil { turns = .loading }
+        if turns.value == nil, following == nil { turns = .loading }
         let task = Task {
             do {
-                let turns = try await tool.assistantChatTurns(id: assistant.id)
+                let turns = switch owner {
+                case .local(let tool): try await tool.assistantChatTurns(id: assistant.id)
+                case .host(_, let command): try await command.turns(assistantID: assistant.id)
+                }
                 guard !Task.isCancelled else { return }
                 savedTurns = turns
                 noteUnread(in: turns)
                 self.turns = .loaded(turns)
+                if host != nil { reconcile() }
             } catch {
                 guard !Task.isCancelled else { return }
                 turns = .failed(error.localizedDescription)
             }
+            follow()
         }
         reading = task
         return task
     }
 
+    /// Lets the host's record decide what became of a reply this app no longer streams.
+    private func reconcile() {
+        if let sent = unconfirmed,
+           savedTurns.contains(where: { $0.userMessage == sent.text && !sent.earlier.contains($0.runID) }) {
+            unconfirmed = nil
+            reply = nil
+            if draft == sent.text { draft = "" }
+        }
+        guard process == nil else { return }
+        if let last = savedTurns.last, last.outcome == "unfinished" {
+            if reply?.runID == last.runID, reply?.isRunning == true { return }
+            var session = FollowUpSession(conversationID: nil, isStart: false, checkout: "", text: last.userMessage ?? "")
+            session.runID = last.runID
+            session.answer = last.answer
+            reply = session
+        } else if reply?.isRunning == true {
+            reply = nil
+        }
+    }
+
+    private var needsFollowing: Bool {
+        guard host != nil, process == nil else { return false }
+        return reply?.isRunning == true || (workProcesses.isEmpty && savedTurns.contains { turn in
+            turn.projectWork?.contains { $0.outcome == "running" } == true
+        })
+    }
+
+    private func follow() {
+        guard needsFollowing, following == nil else { return }
+        following = Task { [weak self, retryDelay] in
+            var delay = retryDelay
+            while true {
+                do { try await Task.sleep(for: delay) } catch { return }
+                guard let self, needsFollowing else { break }
+                await reload().value
+                if case .failed = turns { delay = min(delay * 2, retryDelay * 30) } else { delay = retryDelay }
+            }
+            self?.following = nil
+        }
+    }
+
     @discardableResult
     func send() -> Task<Void, Never> {
-        guard canSend, let message = SkillCommand(draft: draft).message else { return Task {} }
-        let original = draft, files = attachments
+        guard canSend, let message else { return Task {} }
+        let original = draft, files = host == nil ? attachments : []
         let text = message.text
-        var session = FollowUpSession(conversationID: nil, isStart: savedTurns.isEmpty, checkout: tool.checkout.path, text: text,
-                                      attachments: files)
+        var session = FollowUpSession(conversationID: nil, isStart: savedTurns.isEmpty, checkout: composerSkills?.workspace.path ?? "",
+                                      text: text, attachments: files)
+        let requestID = unconfirmed?.text == text ? unconfirmed?.requestID ?? "" : UUID().uuidString
+        let earlier = Set(savedTurns.map(\.runID))
         let child: FollowUp
         do {
-            child = try tool.assistantChat(id: assistant.id, message: text, choice: defaultModel(), skill: message.skill,
-                                           attachments: files)
+            switch owner {
+            case .local(let tool):
+                child = try tool.assistantChat(id: assistant.id, message: text, choice: defaultModel(), skill: message.skill,
+                                               attachments: files)
+            case .host(_, let command):
+                child = try command.chat(assistantID: assistant.id, message: text, requestID: requestID)
+            }
         } catch {
             session.launchError = error.localizedDescription
             reply = session
@@ -170,6 +262,8 @@ final class StandaloneAssistantChat {
         if message.skill == nil { (draft, attachments) = ("", []) }
         reply = session
         process = child
+        stopFailure = nil
+        unconfirmed = nil
         return Task {
             var settled: String?
             var lastNotice: String?
@@ -182,7 +276,8 @@ final class StandaloneAssistantChat {
                     case .exit(let status):
                         workProcesses[source] = nil
                         for index in liveWork[source]?.indices ?? 0..<0 { liveWork[source]?[index].isRunning = false }
-                        if status != 0 { workFailures[source] = lastNotice ?? "Some work couldn’t be started or reported." }
+                        // A host continues the work; its record tells how it ends.
+                        if status != 0, host == nil { workFailures[source] = lastNotice ?? "Some work couldn’t be started or reported." }
                         await reload().value
                     case .answer: break
                     }
@@ -211,12 +306,20 @@ final class StandaloneAssistantChat {
                     }
                 case .stderr(let line): reply?.lines.append(.verbatim(line))
                 case .exit(let status):
+                    process = nil
+                    if host != nil, status != 0, status != 130, reply?.hasOutcome != true {
+                        // Only the connection is known to have ended.
+                        if reply?.runID != nil {
+                            await reload().value
+                            break
+                        }
+                        unconfirmed = Unconfirmed(text: text, requestID: requestID, earlier: earlier)
+                    }
                     reply?.work.finish()
                     reply?.exitStatus = status
                     if message.skill == nil, reply?.runID == nil, status != 0, draft.isEmpty, attachments.isEmpty {
                         (draft, attachments) = (original, files)
                     }
-                    process = nil
                     // Only the CLI knows what it saved, including after an interrupt.
                     turns = .loading
                     await reload().value
@@ -242,14 +345,42 @@ final class StandaloneAssistantChat {
         }
     }
 
-    func stop() {
-        guard let process, reply?.stopRequested == false else { return }
-        reply?.stopRequested = true
-        process.stop()
+    /// A host can stop only a reply it accepted.
+    var canStop: Bool {
+        guard let reply, reply.isRunning, !reply.stopRequested else { return false }
+        return host == nil || reply.runID != nil
     }
 
-    /// Stops the turn and any project work its commands still run, as on quit.
+    func stop() {
+        guard canStop, let reply else { return }
+        guard case .host(_, let command) = owner else {
+            guard let process else { return }
+            self.reply?.stopRequested = true
+            process.stop()
+            return
+        }
+        self.reply?.stopRequested = true
+        stopFailure = nil
+        Task {
+            do {
+                try await command.stop(assistantID: assistant.id)
+            } catch {
+                guard self.reply?.runID == reply.runID, self.reply?.isRunning == true else { return }
+                self.reply?.stopRequested = false
+                stopFailure = error.localizedDescription
+            }
+        }
+    }
+
+    /// Before the app quits or drops the chat: stops the turn and any project
+    /// work its commands still run. A host's work continues without this app.
     func stopAll() {
+        guard host == nil else {
+            // The command is left alone: it may still be delivering the message.
+            following?.cancel()
+            following = nil
+            return
+        }
         stop()
         for work in workProcesses.values { work.stop() }
     }

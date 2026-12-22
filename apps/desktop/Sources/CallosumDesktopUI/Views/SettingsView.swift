@@ -19,13 +19,14 @@ struct SettingsSidebar: View {
     let model: AppModel
 
     private enum Destination: Hashable {
-        case general, integrations, assistant(String), newAssistant
+        case general, integrations, hosts, assistant(String), newAssistant
     }
 
     private var selection: Binding<Destination?> {
         Binding {
             switch model.settingsPage {
             case .integrations: return .integrations
+            case .hosts: return .hosts
             case .assistants: return model.assistants.selected.map(Destination.assistant) ?? .newAssistant
             case .general, nil: return .general
             }
@@ -33,6 +34,7 @@ struct SettingsSidebar: View {
             switch destination {
             case .general: model.settingsPage = .general
             case .integrations: model.settingsPage = .integrations
+            case .hosts: model.settingsPage = .hosts
             case .assistant(let name): model.showAssistants(name)
             case .newAssistant:
                 model.assistants.select(nil)
@@ -46,6 +48,9 @@ struct SettingsSidebar: View {
         List(selection: selection) {
             Label("General", systemImage: "gearshape").tag(Destination.general)
             Label("Integrations", systemImage: "point.3.connected.trianglepath.dotted").tag(Destination.integrations)
+            if model.personalHosts.isAvailable {
+                Label("Personal Hosts", systemImage: "server.rack").tag(Destination.hosts)
+            }
             Section("Assistants") {
                 ForEach(model.assistants.assistants.value ?? []) { assistant in
                     Label(assistant.name, systemImage: "person.crop.circle")
@@ -70,6 +75,9 @@ struct SettingsView: View {
             case .integrations:
                 IntegrationsPanel(model: model)
                     .navigationTitle("Integrations")
+            case .hosts:
+                PersonalHostsPanel(hosts: model.personalHosts)
+                    .navigationTitle("Personal Hosts")
             case .general, nil:
                 GeneralSettings(model: model)
                     .formStyle(.grouped)

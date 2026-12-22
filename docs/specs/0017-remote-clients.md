@@ -69,7 +69,9 @@ These are out of scope: browser and messaging clients and CORS (M9), multiple us
 callosum host serve --listen 127.0.0.1:8443
 ```
 
-In another terminal on the host machine, in the same checkout (or using the same `--socket PATH`):
+To invite a Mac, run `callosum device invite mac` on the host in the same checkout (or pass `--socket PATH` before the name). Use a specific listener address reachable from the Mac, not loopback for another machine. Transfer the invitation privately. It works once for ten minutes, ends on host restart and is replaced by inviting the same name again. `callosum device redeem` reads it on stdin and returns the secret enrollment including `address` on stdout. The client pins the certificate before sending the invitation secret. Only `POST /v1/enroll` accepts that secret instead of a paired credential.
+
+Alternatively, for manual credential transfer, in another terminal on the host machine, in the same checkout (or using the same `--socket PATH`):
 
 ```sh
 (umask 077; callosum host pair browser > browser-enrollment.json)

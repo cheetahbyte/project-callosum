@@ -12,6 +12,11 @@
 // enrollment to the client over a channel they already trust. There is no
 // trust on first use: a client without a fingerprint cannot connect.
 //
+// Registry.Invite avoids carrying a lasting credential: the user carries an
+// Invitation, whose secret works once and for InvitationLifetime, and
+// Invitation.Redeem gives the device its own credential over pinned TLS.
+// Pending invitations live in the serving process only.
+//
 // # Transport
 //
 // Listen refuses plaintext on anything but a loopback address. The runtime
@@ -35,7 +40,8 @@
 // not yet accepted. Work accepted earlier is not cancelled: a host must
 // not tie accepted work to the request context.
 //
-// The package defines no routes and carries no events: package hosted
+// The package carries no events and defines one route, the redemption of an
+// invitation, which Registry.Handler answers itself. Package hosted
 // serves the runtime's contract through Registry.Handler, scopes request
 // IDs by Principal.Actor and closes a client's WebSocket with a revoked
 // reason when its request context ends with ErrRevoked.

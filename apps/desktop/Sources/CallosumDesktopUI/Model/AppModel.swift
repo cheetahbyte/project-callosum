@@ -14,6 +14,7 @@ public final class AppModel {
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let environment: [String: String]
     @ObservationIgnored private let git: URL
+    @ObservationIgnored private let hostCredentials: (any HostCredentialStore)?
 
     /// Chosen project directories, in the order they were added.
     public private(set) var projects: [String]
@@ -124,12 +125,24 @@ public final class AppModel {
             standaloneExecutable = callosum
         }
         let listing = assistants.reload()
+        let hostListings = personalHosts.reload()
         let chat = standaloneChat
         return Task {
+            // An unreachable host must not delay a local chat.
+            await (chat?.host == nil ? listing : hostListings).value
+            if let chat, standaloneChat === chat, chat.isActive == true { await chat.reload().value }
             await listing.value
-            guard let chat, standaloneChat === chat, chat.isActive == true else { return }
-            await chat.reload().value
+            await hostListings.value
         }
+    }
+
+    /// The runtimes on other computers this Mac is paired with.
+    @ObservationIgnored private(set) lazy var personalHosts = PersonalHostsModel(
+        store: hostCredentials, retryDelay: hostReconnectDelay
+    ) { [weak self] in
+        self?.callosum
+    } onDrop: { [weak self] address in
+        if self?.standaloneChat?.host == address { self?.closeStandaloneChat() }
     }
 
     /// Reopens the main window from outside SwiftUI's scenes, which set it.
@@ -141,7 +154,7 @@ public final class AppModel {
         guard let executable = callosum, executable == standaloneExecutable,
               let assistant = assistants.assistants.value?.first(where: { $0.id == id }) else { return nil }
         let tool = Callosum(executable: executable, checkout: FileManager.default.homeDirectoryForCurrentUser)
-        let chat = standaloneChats[id] ?? StandaloneAssistantChat(assistant: assistant, tool: tool) { [weak self] in
+        let chat = standaloneChats[id] ?? StandaloneAssistantChat(assistant: assistant, owner: .local(tool)) { [weak self] in
             guard let self, self.callosum == executable else { return nil }
             return self.assistants.assistants.value
         } defaultModel: { [weak self] in
@@ -163,7 +176,16 @@ public final class AppModel {
 
     @discardableResult
     func openStandaloneChat(_ id: String) -> Task<Void, Never> {
-        guard let chat = standaloneChat(for: id) else { return Task {} }
+        standaloneChat(for: id).map(show) ?? Task {}
+    }
+
+    /// Opens the chat of an assistant that lives on a personal host.
+    @discardableResult
+    func openHostedChat(_ id: String, on host: PersonalHost) -> Task<Void, Never> {
+        host.chat(for: id).map(show) ?? Task {}
+    }
+
+    private func show(_ chat: StandaloneAssistantChat) -> Task<Void, Never> {
         settingsPage = nil
         cancelResultOpen()
         agentChats.close()
@@ -195,6 +217,7 @@ public final class AppModel {
         assistants.stopTrigger()
         agentChats.stopAll()
         stopStandaloneChats()
+        personalHosts.detach()
     }
 
     func assistantModelChoice(_ id: String) -> TurnModelChoice {
@@ -207,7 +230,7 @@ public final class AppModel {
         defaults.set(try? JSONEncoder().encode(assistantModelChoices), forKey: "assistantModelChoices")
     }
 
-    enum SettingsPage { case general, assistants, integrations }
+    enum SettingsPage { case general, assistants, integrations, hosts }
     var settingsPage: SettingsPage?
     var showingSettings: Bool { settingsPage != nil }
 
@@ -249,8 +272,10 @@ public final class AppModel {
         environment: [String: String] = ProcessInfo.processInfo.environment,
         git: URL = URL(fileURLWithPath: "/usr/bin/git"),
         hostReconnectDelay: Duration = .seconds(1),
-        hostReconnectAttempts: Int = 5
+        hostReconnectAttempts: Int = 5,
+        hostCredentials: (any HostCredentialStore)? = nil
     ) {
+        self.hostCredentials = hostCredentials
         self.hostReconnectDelay = hostReconnectDelay
         self.hostReconnectAttempts = hostReconnectAttempts
         self.defaults = defaults

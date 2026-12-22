@@ -21,7 +21,7 @@ private struct ToolbarState: Equatable {
     @MainActor init(_ model: AppModel) {
         showsSettings = model.showingSettings
         showsAssistantChat = model.showingAssistantChat
-        assistant = model.standaloneChat.flatMap { $0.isActive == true ? $0.assistant.name : nil }
+        assistant = model.standaloneChat.flatMap { $0.host == nil && $0.isActive == true ? $0.assistant.name : nil }
             ?? model.agentChats.selected?.entry.name
         canReturn = model.canReturnToConversation
         hasProject = model.selectedProject != nil

@@ -25,6 +25,8 @@ enum SubagentsTarget: Hashable, Sendable {
     @MainActor static func displayed(in app: AppModel) -> Self? {
         guard !app.showingSettings else { return nil }
         if let chat = app.standaloneChat {
+            // This Mac has no record of a host's chat, only perhaps one with the same ID.
+            guard chat.host == nil else { return nil }
             guard let executable = app.callosum else { return .commandUnavailable }
             return .standalone(executable: executable, assistantID: chat.assistant.id)
         }
