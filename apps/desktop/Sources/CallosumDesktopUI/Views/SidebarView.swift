@@ -146,11 +146,12 @@ struct SidebarView: View {
                 AssistantAvatarView(avatar: assistant.avatar)
                     .frame(width: 18, height: 18)
                 Text(assistant.name).lineLimit(1).truncationMode(.tail)
+                Spacer(minLength: 0)
                 if let host {
-                    Spacer(minLength: 0)
                     Text(host).font(.caption).fontWeight(.regular).foregroundStyle(.secondary)
                         .lineLimit(1).truncationMode(.middle)
                 }
+                AssistantWorkingIndicator(model: model, id: assistant.id, host: host)
             }
         }
         .buttonStyle(NavigationRow(selected: selected))
@@ -191,6 +192,8 @@ struct SidebarView: View {
                         .foregroundStyle(Color.accentColor).frame(width: 18)
                     Text(name).font(.body.weight(selected ? .semibold : .regular)).lineLimit(1)
                     Spacer(minLength: 0)
+                    // Open, the working chat itself shows it.
+                    if !expanded, model.isWorking(project: path) { WorkingIndicator() }
                     Image(systemName: expanded ? "chevron.down" : "chevron.forward")
                         .font(.system(size: 9, weight: .semibold))
                         .foregroundStyle(.secondary)
@@ -257,7 +260,8 @@ private struct ThreadRow: View {
 
     var body: some View {
         Button { _ = model.openThread(thread) } label: {
-            ChatLabel(title: thread.title, icon: selected ? "bubble.left.fill" : "bubble.left", selected: selected)
+            ChatLabel(title: thread.title, icon: selected ? "bubble.left.fill" : "bubble.left", selected: selected,
+                      working: model.isWorking(conversation: thread.id))
         }
         .buttonStyle(NavigationRow(selected: selected))
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -269,12 +273,17 @@ private struct ChatLabel: View {
     let title: String
     let icon: String
     let selected: Bool
+    let working: Bool
 
     var body: some View {
         HStack(spacing: 9) {
-            Image(systemName: icon)
-                .foregroundStyle(selected ? Color.accentColor : Color.secondary)
-                .frame(width: 16)
+            if working {
+                WorkingIndicator()
+            } else {
+                Image(systemName: icon)
+                    .foregroundStyle(selected ? Color.accentColor : Color.secondary)
+                    .frame(width: 16)
+            }
             Text(title).lineLimit(1).truncationMode(.tail)
         }
     }

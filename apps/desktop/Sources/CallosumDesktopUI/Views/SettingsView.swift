@@ -132,6 +132,7 @@ private struct GeneralSettings: View {
     @AppStorage(MenuBarItem.shownKey) private var showsMenuBarItem = true
     @AppStorage(MenuBarItem.assistantKey) private var menuBarAssistant = ""
     @AppStorage(MenuBarItem.startsHereKey) private var startsInMenuBar = false
+    @AppStorage(WorkNotifier.enabledKey) private var notifies = true
     let model: AppModel
 
     var body: some View {
@@ -141,6 +142,11 @@ private struct GeneralSettings: View {
                     ForEach(WorkspaceAppearance.allCases, id: \.self) { Text($0.rawValue) }
                 }
                 .pickerStyle(.menu)
+            }
+            Section {
+                Toggle("Notify When Work Finishes", isOn: $notifies)
+            } footer: {
+                Text("Only for chats you aren’t looking at.").foregroundStyle(.secondary)
             }
             Section {
                 Toggle("Show in Menu Bar", isOn: $showsMenuBarItem)

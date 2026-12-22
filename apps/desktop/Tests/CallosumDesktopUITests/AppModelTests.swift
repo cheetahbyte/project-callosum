@@ -569,6 +569,50 @@ private func openConversation(_ model: AppModel, _ harness: Harness) async {
         #expect(model.activity == ["run-n"])
     }
 
+    @Test func aRunMarksItsConversationAndNotifiesOnlyWhenNobodyWatches() async throws {
+        let harness = try Harness()
+        defer { harness.remove() }
+        let model = try harness.modelWithCallosum()
+        var notices: [WorkNotice] = []
+        model.onWorkFinished = { notices.append($0) }
+        await openConversation(model, harness)
+
+        model.isWindowActive = true
+        model.draft = "again"
+        let watched = try #require(model.requestFollowUp())
+        #expect(model.isWorking(conversation: "conv-a"))
+        await watched.value
+        #expect(!model.isWorking(conversation: "conv-a"))
+        #expect(notices.isEmpty, "the user saw it finish")
+
+        model.isWindowActive = false
+        model.draft = "again"
+        await model.requestFollowUp()?.value
+        #expect(notices.map(\.destination) == [.conversation(id: "conv-a", checkout: harness.fixture.checkout.path)])
+        #expect(notices.first?.body.hasPrefix("Finished in") == true)
+    }
+
+    @Test func aFailedRunSaysSoAndItsNoticeOpensTheConversation() async throws {
+        let harness = try Harness()
+        defer { harness.remove() }
+        let model = try harness.modelWithCallosum(followUp: """
+            echo 'conversation=conv-a run=run-9' >&2
+            exit 1
+            """)
+        var notices: [WorkNotice] = []
+        model.onWorkFinished = { notices.append($0) }
+        await openConversation(model, harness)
+        model.draft = "again"
+        await model.requestFollowUp()?.value
+
+        let notice = try #require(notices.first)
+        #expect(notices.count == 1)
+        #expect(notice.body.hasPrefix("Couldn\u{2019}t finish"))
+        await model.newConversation().value
+        await model.open(notice.destination).value
+        #expect(model.detail == .conversation("conv-a"))
+    }
+
     @Test func aRefusedStartKeepsTheDraftAndStaysOnTheNewConversation() async throws {
         let harness = try Harness()
         defer { harness.remove() }

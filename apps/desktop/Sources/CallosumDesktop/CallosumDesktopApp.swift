@@ -23,6 +23,7 @@ struct CallosumDesktopApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     var model: AppModel?
     private var menuBar: MenuBarController?
+    private var notifier: WorkNotifier?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // `swift run` starts a bare executable, not a bundled app: make it a
@@ -31,6 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApplication.shared.setActivationPolicy(MenuBarItem.startsHere ? .accessory : .regular)
         if !MenuBarItem.startsHere { NSApplication.shared.activate() }
         menuBar = model.map(MenuBarController.init)
+        notifier = model.flatMap(WorkNotifier.init)
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

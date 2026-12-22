@@ -73,6 +73,8 @@ final class PersonalHost: Identifiable {
     }
 
     func unreadReplies(for id: String) -> Int { chats[id]?.unread ?? 0 }
+    func isWorking(_ id: String) -> Bool { chats[id]?.isWorking == true }
+    @ObservationIgnored var onUnreadReply: ((StandaloneAssistantChat, Bool) -> Void)?
 
     /// The one chat of a listed assistant.
     func chat(for id: String) -> StandaloneAssistantChat? {
@@ -81,6 +83,7 @@ final class PersonalHost: Identifiable {
         let chat = StandaloneAssistantChat(assistant: assistant, owner: .host(address, command), retryDelay: retryDelay) { [weak self] in
             self?.assistants.value
         }
+        chat.onUnreadReply = { [weak self] in self?.onUnreadReply?($0, $1) }
         chats[id] = chat
         return chat
     }
@@ -177,6 +180,8 @@ final class PersonalHostsModel {
     @ObservationIgnored private let store: (any HostCredentialStore)?
     @ObservationIgnored private let retryDelay: Duration
     @ObservationIgnored private let executable: @MainActor () -> URL?
+    /// Called with a chat whose reply settled unseen, and whether it failed.
+    @ObservationIgnored var onUnreadReply: ((StandaloneAssistantChat, Bool) -> Void)?
     /// Called with a host whose chats are no longer valid.
     @ObservationIgnored private let onDrop: @MainActor (String) -> Void
 
@@ -204,6 +209,7 @@ final class PersonalHostsModel {
                 storeError = nil
                 let known = Dictionary(uniqueKeysWithValues: hosts.map { ($0.address, $0) })
                 hosts = saved.map { known[$0] ?? PersonalHost(address: $0, store: store, retryDelay: retryDelay, suggestion: suggestion) }
+                for host in hosts { host.onUnreadReply = onUnreadReply }
             } catch {
                 storeError = error.localizedDescription
             }

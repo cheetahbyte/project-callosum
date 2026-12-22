@@ -132,6 +132,32 @@ import Testing
         #expect(h.app.unreadReplies(for: "assistant-ada") == 0)
     }
 
+    @Test func anAssistantIsMarkedWhileItsProjectWorkRunsAndNotifiesOnceItReports() async throws {
+        let h = try Harness()
+        defer { h.fixture.remove() }
+        var notices: [WorkNotice] = []
+        h.app.onWorkFinished = { notices.append($0) }
+        await h.app.refresh().value
+        let chat = try #require(h.app.standaloneChat(for: "assistant-ada"))
+        await chat.reload().value
+        chat.setViewed(true, by: .window)
+        chat.draft = "Delegate"
+        let sending = chat.send()
+        while !chat.hasRunningWork || chat.turns.value?.isEmpty != false, !Task.isCancelled { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(h.app.isAssistantWorking("assistant-ada", host: nil))
+        #expect(!h.app.isAssistantWorking("assistant-bob", host: nil))
+        #expect(h.app.isWorking(conversation: "conv-work"))
+        #expect(notices.isEmpty)
+
+        chat.setViewed(false, by: .window)
+        try Data().write(to: h.fixture.root.appendingPathComponent("release"))
+        await sending.value
+        while chat.unread == 0, !Task.isCancelled { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(!h.app.isAssistantWorking("assistant-ada", host: nil))
+        #expect(!h.app.isWorking(conversation: "conv-work"))
+        #expect(notices == [WorkNotice(title: "Ada", body: "Sent you a reply.", destination: .assistant(id: "assistant-ada", host: nil))])
+    }
+
     @Test func menuBarBadgeIgnoresHistoryFromBeforeLaunch() async throws {
         let h = try Harness()
         defer { h.fixture.remove() }

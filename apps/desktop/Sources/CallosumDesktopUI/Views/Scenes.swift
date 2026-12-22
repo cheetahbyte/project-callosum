@@ -142,6 +142,7 @@ struct RootView: View {
         }
         .preferredColorScheme(appearance.scheme)
         .modifier(WindowChrome(model: model))
+        .modifier(TracksActiveWindow(model: model))
         .fileImporter(isPresented: $model.isAddingProject, allowedContentTypes: [.folder]) { result in
             if case .success(let url) = result { model.addProject(url) }
         }

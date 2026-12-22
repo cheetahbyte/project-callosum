@@ -64,7 +64,7 @@ public final class AppModel {
     public private(set) var returnDetail: Detail?
     /// Set when the composer should take keyboard focus; the view clears it.
     public var wantsComposerFocus = false
-    public private(set) var followUp: FollowUpSession?
+    public private(set) var followUp: FollowUpSession? { didSet { updateWorkingConversations() } }
     /// Whether the open panel for a new project is shown.
     public var isAddingProject = false
     /// The latest second checkout the user asked for, from creation to result.
@@ -77,7 +77,13 @@ public final class AppModel {
     public internal(set) var hostListFailures: [String: String] = [:]
     /// Hosted runs the app started or found this session, in every checkout,
     /// oldest first.
-    public internal(set) var hostedRuns: [HostedRun] = []
+    public internal(set) var hostedRuns: [HostedRun] = [] { didSet { updateWorkingConversations() } }
+    /// Conversations with a run in progress that this app started or follows.
+    var workingConversations: Set<String> = []
+    /// Whether the main window is the active one; its view sets it.
+    @ObservationIgnored var isWindowActive = false
+    /// Called when work ends that the user was not watching.
+    @ObservationIgnored var onWorkFinished: ((WorkNotice) -> Void)?
     /// Persistent assistants of the selected checkout (see `AssistantsModel`).
     @ObservationIgnored public private(set) lazy var assistants = AssistantsModel { [unowned self] in assistantSettingsContext }
     @ObservationIgnored private(set) lazy var integrations = IntegrationsModel { [weak self] in
@@ -151,14 +157,18 @@ public final class AppModel {
     }
 
     /// The runtimes on other computers this Mac is paired with.
-    @ObservationIgnored private(set) lazy var personalHosts = PersonalHostsModel(
-        store: hostCredentials, retryDelay: hostReconnectDelay, suggestion: somaServer
-    ) { [weak self] in
-        self?.callosum
-    } onDrop: { [weak self] address in
-        if self?.standaloneChat?.host == address { self?.closeStandaloneChat() }
-        if case .hostedAssistant(address, _) = self?.settingsPage { self?.settingsPage = .hosts }
-    }
+    @ObservationIgnored private(set) lazy var personalHosts: PersonalHostsModel = {
+        let hosts = PersonalHostsModel(
+            store: hostCredentials, retryDelay: hostReconnectDelay, suggestion: somaServer
+        ) { [weak self] in
+            self?.callosum
+        } onDrop: { [weak self] address in
+            if self?.standaloneChat?.host == address { self?.closeStandaloneChat() }
+            if case .hostedAssistant(address, _) = self?.settingsPage { self?.settingsPage = .hosts }
+        }
+        hosts.onUnreadReply = { [weak self] in self?.noteReply(in: $0, failed: $1) }
+        return hosts
+    }()
 
     /// Reopens the main window from outside SwiftUI's scenes, which set it.
     @ObservationIgnored var openMainWindow: (() -> Void)?
@@ -175,13 +185,27 @@ public final class AppModel {
         } defaultModel: { [weak self] in
             self?.assistantModelChoice(id) ?? .init()
         }
-        if standaloneChats[id] == nil { standaloneChats[id] = chat }
+        if standaloneChats[id] == nil {
+            chat.onUnreadReply = { [weak self] in self?.noteReply(in: $0, failed: $1) }
+            standaloneChats[id] = chat
+        }
         chat.update(assistant)
         return chat
     }
 
     /// Replies of an assistant not seen yet, if its chat was used since launch.
     func unreadReplies(for id: String) -> Int { standaloneChats[id]?.unread ?? 0 }
+
+    /// Whether an assistant is replying or has project work running. `host` is nil for this Mac.
+    func isAssistantWorking(_ id: String, host: String?) -> Bool {
+        guard let host else { return standaloneChats[id]?.isWorking == true }
+        return personalHosts.host(host)?.isWorking(id) == true
+    }
+
+    /// Whether a conversation has work in progress, started here or by an assistant on this Mac.
+    func isWorking(conversation id: String) -> Bool {
+        workingConversations.contains(id) || standaloneChats.values.contains { $0.hasRunningWork(in: id) }
+    }
 
     struct MenuBarTarget: Identifiable, Equatable {
         let assistant: Assistant
@@ -706,7 +730,7 @@ public final class AppModel {
 
     // MARK: Saved work
 
-    private func reloadProjectThreads(in directory: URL? = nil, for targetProject: String? = nil) -> Task<Void, Never> {
+    func reloadProjectThreads(in directory: URL? = nil, for targetProject: String? = nil) -> Task<Void, Never> {
         projectThreadsTask?.cancel()
         guard let project = targetProject ?? selectedProject, let tool = callosum,
               let checkoutURL = directory ?? Self.defaultCheckout(for: project, in: checkouts.value ?? [])?.url else {
@@ -1107,6 +1131,8 @@ public final class AppModel {
         var id: String { thread.id }
     }
 
+    func threads(of project: String) -> [ProjectThread] { projectThreadsCache[project] ?? [] }
+
     /// The newest threads across all projects, as far as they have been loaded.
     /// Two projects can be checkouts of one repository and list the same threads.
     func recentThreads(limit: Int) -> [RecentThread] {
@@ -1500,6 +1526,11 @@ public final class AppModel {
             restoreDraft(request.draft, request.attachments, to: key)
         }
         invalidateTurns(key)
+        // Work the user stopped is no news.
+        if !session.stopRequested, session.exitStatus != 130 {
+            noteFinished(conversation: session.conversationID, isStart: session.isStart, checkout: request.checkout,
+                         prompt: session.text, failed: session.exitStatus != 0)
+        }
         guard selectedCheckout?.path == request.checkout else { return }
         let conversationsLoad = reloadConversations()
         let timelineLoad = reloadTimeline()

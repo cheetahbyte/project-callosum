@@ -1,4 +1,4 @@
-import CallosumDesktopUI
+@testable import CallosumDesktopUI
 import CallosumKit
 import Foundation
 import Testing
@@ -628,5 +628,24 @@ private func send(_ model: AppModel, _ text: String) -> Task<Void, Never>? {
         try harness.fixture.append([text(1, "done"), outcome(2)], to: harness.frames)
         #expect(await eventually { model.hostedRun(id)?.hasEnded == true })
         #expect(model.hostedRuns.count == 1)
+    }
+
+    @Test func aHostedRunMarksItsConversationAndNotifiesWhenItEndsUnseen() async throws {
+        let harness = try HostedHarness()
+        defer { harness.remove() }
+        let model = harness.model()
+        var notices: [WorkNotice] = []
+        model.onWorkFinished = { notices.append($0) }
+        await model.selectCheckout(harness.checkout, detail: .conversation("conv-a")).value
+        _ = send(model, "go")
+        #expect(await eventually { model.composerHostedRun?.connection == .following })
+        #expect(model.isWorking(conversation: "conv-a"))
+        #expect(notices.isEmpty)
+
+        try harness.fixture.append([text(1, "done"), outcome(2)], to: harness.frames)
+        #expect(await eventually { !notices.isEmpty })
+        #expect(!model.isWorking(conversation: "conv-a"))
+        #expect(notices.map(\.destination) == [.conversation(id: "conv-a", checkout: harness.fixture.checkout.path)])
+        #expect(notices.first?.body.hasPrefix("Finished in") == true)
     }
 }

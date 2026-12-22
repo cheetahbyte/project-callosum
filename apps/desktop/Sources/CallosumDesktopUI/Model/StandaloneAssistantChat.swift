@@ -29,6 +29,8 @@ final class StandaloneAssistantChat {
     private(set) var unread = 0
     enum Viewer { case window, menuBar }
     @ObservationIgnored private var viewers: Set<Viewer> = []
+    /// Called when replies settle unseen, with whether the latest failed.
+    @ObservationIgnored var onUnreadReply: ((StandaloneAssistantChat, Bool) -> Void)?
     /// Settled turns already accounted for. Nil until the first load, whose history isn't news.
     @ObservationIgnored private var knownRuns: Set<String>?
 
@@ -224,12 +226,20 @@ final class StandaloneAssistantChat {
         let settled = turns.filter { !$0.outcome.isEmpty && $0.outcome != "unfinished" }
         if let knownRuns, viewers.isEmpty {
             // The user stopped a cancelled turn, so it is no news.
-            unread += settled.count { !knownRuns.contains($0.runID) && $0.outcome != "cancelled" }
+            let news = settled.filter { !knownRuns.contains($0.runID) && $0.outcome != "cancelled" }
+            unread += news.count
+            if let last = news.last { onUnreadReply?(self, last.outcome != "completed") }
         }
         knownRuns = Set(settled.map(\.runID))
     }
 
     func update(_ assistant: Assistant) { if self.assistant != assistant { self.assistant = assistant } }
+
+    var isWorking: Bool { replyActivity != nil || hasRunningWork }
+
+    func hasRunningWork(in conversation: String) -> Bool {
+        liveWork.values.contains { $0.contains { $0.isRunning && $0.conversationID == conversation } }
+    }
 
     var hasRunningWork: Bool {
         liveWork.values.contains { $0.contains(where: \.isRunning) }

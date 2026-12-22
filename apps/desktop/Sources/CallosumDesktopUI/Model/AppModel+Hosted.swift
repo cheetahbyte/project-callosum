@@ -305,6 +305,11 @@ extension AppModel {
         guard let run = hostedRun(id), run.hasEnded else { return }
         if let runID = run.runID { addRun(runID, checkout: run.checkout) }
         invalidateTurns(ComposerKey(checkout: run.checkout, conversation: run.conversationID))
+        // Work the user stopped is no news.
+        if !run.stopRequested, run.result?.outcome != "cancelled" {
+            noteFinished(conversation: run.conversationID, isStart: run.isStart, checkout: run.checkout,
+                         prompt: run.text, failed: run.result.map { $0.outcome != "completed" } ?? false)
+        }
         guard selectedCheckout?.path == run.checkout else { return }
         let conversationsLoad = reloadConversations()
         let timelineLoad = reloadTimeline()
