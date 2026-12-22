@@ -138,17 +138,7 @@ private struct MenuBarChat: View {
             }
             .scrollIndicators(.never)
             .frame(height: min(Self.maximumHeight, max(Self.headerHeight, contentHeight)))
-            // Messages fade out under the avatar.
-            .mask {
-                LinearGradient(stops: [
-                    .init(color: .clear, location: 0.55),
-                    .init(color: .black.opacity(0.1), location: 0.85),
-                    .init(color: .black, location: 1),
-                ], startPoint: .top, endPoint: .bottom)
-                .frame(height: Self.headerHeight)
-                .frame(maxHeight: .infinity, alignment: .top)
-                .background(alignment: .bottom) { Color.black.padding(.top, Self.headerHeight) }
-            }
+            .overlay(alignment: .top) { edgeBlur }
             .overlay(alignment: .top) { header }
             composer
         }
@@ -158,6 +148,23 @@ private struct MenuBarChat: View {
         }
         .onDisappear { chat.setViewed(false, by: .menuBar) }
         .task { if chat.turns.value == nil { await chat.reload().value } }
+    }
+
+    /// Blurs messages only as they leave at the top; beside the avatar they stay readable.
+    private var edgeBlur: some View {
+        Rectangle()
+            .fill(.ultraThinMaterial)
+            .overlay(Color(nsColor: .windowBackgroundColor).opacity(0.4))
+            .mask {
+                LinearGradient(stops: [
+                    .init(color: .black, location: 0),
+                    .init(color: .black.opacity(0.7), location: 0.45),
+                    .init(color: .clear, location: 1),
+                ], startPoint: .top, endPoint: .bottom)
+            }
+            .frame(height: 64)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 
     private var header: some View {
@@ -201,6 +208,8 @@ private struct MenuBarChat: View {
             .font(.callout.weight(.semibold))
             .padding(.horizontal, 12)
             .padding(.vertical, 5)
+            // Messages pass behind it, and glass alone lets their text through.
+            .background(Color(nsColor: .windowBackgroundColor).opacity(0.75), in: .capsule)
             .glassEffect(.regular, in: .capsule)
             .accessibilityAddTraits(.isHeader)
     }
@@ -238,14 +247,13 @@ private struct MenuBarTurn: View {
         let source = row.saved?.runID ?? row.local?.runID
         VStack(alignment: .leading, spacing: 8) {
             if let message, !message.isEmpty {
-                let tint = BubbleTint(hex: chat.assistant.avatar?.color)
                 Text(message)
                     .font(.system(size: 15))
                     .textSelection(.enabled)
-                    .foregroundStyle(tint.text)
+                    .foregroundStyle(.white)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 9)
-                    .background(tint.fill, in: .rect(cornerRadius: 18))
+                    .background(BubbleTint(hex: chat.assistant.avatar?.color).color, in: .rect(cornerRadius: 18))
                     .frame(maxWidth: .infinity, alignment: .trailing)
                     .padding(.leading, 40)
                     .accessibilityLabel("You: \(message)")
@@ -275,25 +283,30 @@ private struct MenuBarTurn: View {
     }
 }
 
-/// The user's bubbles take the avatar's color, with whichever text color reads better on it.
+/// The fill of the user's bubbles: the avatar's color, darkened as far as white text needs.
 struct BubbleTint {
-    let fill: Color
-    let text: Color
+    static let minimumContrast = 3.5
+    let color: Color
 
     init(hex: String?) {
-        guard let hex, hex.count == 7, hex.first == "#", let value = UInt32(hex.dropFirst(), radix: 16) else {
-            (fill, text) = (.accentColor, .white)
+        guard let hex, let rgb = Self.fill(hex: hex) else {
+            color = .accentColor
             return
         }
-        let rgb = [16, 8, 0].map { Double(value >> $0 & 0xFF) / 255 }
-        fill = Color(.sRGB, red: rgb[0], green: rgb[1], blue: rgb[2])
-        text = Self.prefersDarkText(rgb) ? .black : .white
+        color = Color(.sRGB, red: rgb[0], green: rgb[1], blue: rgb[2])
     }
 
-    /// Compares WCAG contrast of black and white text.
-    static func prefersDarkText(_ rgb: [Double]) -> Bool {
+    static func fill(hex: String) -> [Double]? {
+        guard hex.count == 7, hex.first == "#", let value = UInt32(hex.dropFirst(), radix: 16) else { return nil }
+        var rgb = [16, 8, 0].map { Double(value >> $0 & 0xFF) / 255 }
+        // Scaling every channel keeps the hue.
+        while whiteContrast(rgb) < minimumContrast { rgb = rgb.map { $0 * 0.98 } }
+        return rgb
+    }
+
+    /// WCAG contrast of white text on the color.
+    static func whiteContrast(_ rgb: [Double]) -> Double {
         let linear = rgb.map { $0 <= 0.04045 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) }
-        let luminance = 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
-        return (luminance + 0.05) / 0.05 > 1.05 / (luminance + 0.05)
+        return 1.05 / (0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2] + 0.05)
     }
 }

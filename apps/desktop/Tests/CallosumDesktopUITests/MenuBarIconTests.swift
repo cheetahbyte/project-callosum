@@ -29,7 +29,14 @@ func menuBarSilhouetteRejectsPathsItCannotDraw(source: String) {
     #expect(path.boundingBoxOfPath == CGRect(x: 10, y: -0.5, width: 15, height: 10.5))
 }
 
-@Test(arguments: [([1.0, 1, 1], true), ([0, 0, 0], false), ([0.96, 0.45, 0.71], true), ([0.1, 0.2, 0.6], false)])
-func menuBarBubbleTextContrastsWithTheAvatarColor(rgb: [Double], dark: Bool) {
-    #expect(BubbleTint.prefersDarkText(rgb) == dark)
+@Test(arguments: ["#f472b6", "#ffffff", "#ffe600"])
+func menuBarBubblesDarkenLightAvatarColorsForWhiteText(hex: String) throws {
+    let contrast = BubbleTint.whiteContrast(try #require(BubbleTint.fill(hex: hex)))
+    #expect(contrast >= BubbleTint.minimumContrast)
+    #expect(contrast < BubbleTint.minimumContrast + 0.3, "no darker than needed")
+}
+
+@Test func menuBarBubblesKeepAvatarColorsThatAlreadyWork() {
+    #expect(BubbleTint.fill(hex: "#1a3399") == [26.0 / 255, 51.0 / 255, 153.0 / 255])
+    #expect(BubbleTint.fill(hex: "pink") == nil)
 }
