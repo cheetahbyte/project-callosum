@@ -1,0 +1,40 @@
+name: Homebrew desktop release
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    if: vars.HOMEBREW_RELEASE_ENABLED == 'true' && github.event.repository.private
+    runs-on: xcode-27
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build and verify the desktop bundle
+        run: |
+          xcodebuild -version
+          scripts/build-desktop.sh
+          scripts/homebrew-release-test.sh apps/desktop/.build/Callosum.app
+          mkdir dist
+          scripts/homebrew-release.sh package "$GITHUB_REF_NAME" apps/desktop/.build/Callosum.app dist
+      - name: Prepare private release and matching cask
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$GITHUB_REF_NAME
+          archive="dist/Callosum-${tag#v}-arm64.zip"
+          gh release create "$tag" "$archive" --draft --verify-tag --generate-notes
+          id=$(gh release view "$tag" --json assets --jq '.assets[0].apiUrl | split("/") | last')
+          scripts/homebrew-release.sh cask "$tag" "$id" "$archive" > dist/callosum.rb
+          ruby -c dist/callosum.rb
+          gh release upload "$tag" dist/callosum.rb
