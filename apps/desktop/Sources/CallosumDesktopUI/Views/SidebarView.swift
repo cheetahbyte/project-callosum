@@ -94,9 +94,6 @@ struct SidebarView: View {
             usage.setRoute(route)
         }
         .onDisappear { usage.setRoute(nil) }
-        .task(id: model.projects) {
-            model.prefetchProjects()
-        }
         .task(id: model.projectThreads.value?.map(\.id)) {
             model.prefetchTurns()
         }

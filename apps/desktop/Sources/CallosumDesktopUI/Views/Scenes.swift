@@ -140,6 +140,8 @@ struct RootView: View {
         .fileImporter(isPresented: $model.isAddingProject, allowedContentTypes: [.folder]) { result in
             if case .success(let url) = result { model.addProject(url) }
         }
+        // Here rather than in the sidebar, which can be hidden: the welcome page shows the result.
+        .task(id: model.projects + [model.callosum?.path ?? ""]) { model.prefetchProjects() }
         .task { await model.agentChats.reload(executable: model.callosum).value }
         .task { await model.reloadAssistantChats().value }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in

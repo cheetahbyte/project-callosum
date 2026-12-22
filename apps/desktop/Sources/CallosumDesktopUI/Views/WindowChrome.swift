@@ -111,7 +111,8 @@ struct InspectorToggle: ViewModifier {
 
     func body(content: Content) -> some View {
         content.toolbar {
-            if !model.showingSettings && !model.showingAssistantChat {
+            if !model.showingSettings && !model.showingAssistantChat,
+               model.selectedProject != nil || model.isInspectorShown {
                 ToolbarItem(placement: .primaryAction) {
                     Button { model.isInspectorShown.toggle() } label: {
                         Label(model.isInspectorShown ? "Hide Inspector" : "Show Inspector", systemImage: "sidebar.trailing")

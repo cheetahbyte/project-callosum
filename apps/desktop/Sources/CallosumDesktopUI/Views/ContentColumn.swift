@@ -16,7 +16,10 @@ struct ContentColumn: View {
                 .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         } else {
             Settled(value: { WindowTitle(model) }) { title in
-                IsolatedView(content: ProjectDetail(model: model).overlay(alignment: .top) { ToolbarBlur() })
+                IsolatedView(content: ProjectDetail(model: model)
+                    // Fill the column, or the blur lands on a small centered placeholder.
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .overlay(alignment: .top) { ToolbarBlur() })
                     .ignoresSafeArea(.container, edges: .top)
                     .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
                     .navigationTitle(title.title)
@@ -90,36 +93,8 @@ private struct ProjectDetail: View {
     }
 
     @ViewBuilder private var emptyState: some View {
-        if model.projects.isEmpty {
-            ContentUnavailableView {
-                Label("Add a Project", systemImage: "folder.badge.plus")
-            } description: {
-                Text("Choose a folder to start or revisit conversations in that project.")
-            } actions: {
-                Button("Add Project…") { model.isAddingProject = true }
-                    .buttonStyle(.glassProminent)
-                    .keyboardShortcut(.defaultAction)
-            }
-        } else if model.selectedProject == nil {
-            ContentUnavailableView {
-                Label("Choose a Project", systemImage: "folder")
-            } description: {
-                Text("Open a project to pick up a conversation or start a new one.")
-            } actions: {
-                if model.projects.count == 1, let path = model.projects.first {
-                    Button("Open \((path as NSString).lastPathComponent)") { model.selectProject(path) }
-                        .buttonStyle(.glassProminent)
-                        .help(path)
-                } else {
-                    Menu("Open Project") {
-                        ForEach(model.projects, id: \.self) { path in
-                            Button((path as NSString).abbreviatingWithTildeInPath) { model.selectProject(path) }
-                        }
-                    }
-                    .fixedSize()
-                }
-                Button("Add Project…") { model.isAddingProject = true }
-            }
+        if model.selectedProject == nil {
+            WelcomeView(model: model)
         } else if model.selectedCheckout != nil {
             ContentUnavailableView {
                 Label("Start a Conversation", systemImage: "bubble.left.and.bubble.right")

@@ -192,7 +192,7 @@ public final class AppModel {
 
     @ObservationIgnored private var checkoutsTask: Task<Void, Never>?
     @ObservationIgnored private var projectThreadsTask: Task<Void, Never>?
-    @ObservationIgnored private var projectThreadsCache: [String: [ProjectThread]] = [:]
+    private var projectThreadsCache: [String: [ProjectThread]] = [:]
     @ObservationIgnored private var checkoutsCache: [String: [Checkout]] = [:]
     @ObservationIgnored private var conversationsTask: Task<Void, Never>?
     @ObservationIgnored private var reviewTask: Task<Void, Never>?
@@ -951,6 +951,39 @@ public final class AppModel {
               let checkout = checkout(for: thread) else { return Task {} }
         if selectedCheckout?.path == checkout.path { return openConversation(thread.id) }
         return selectCheckout(checkout, detail: .conversation(thread.id))
+    }
+
+    /// A saved thread with the project it was listed under.
+    struct RecentThread: Identifiable, Equatable {
+        let project: String
+        let thread: ProjectThread
+        var id: String { thread.id }
+    }
+
+    /// The newest threads across all projects, as far as they have been loaded.
+    /// Two projects can be checkouts of one repository and list the same threads.
+    func recentThreads(limit: Int) -> [RecentThread] {
+        var seen: Set<String> = []
+        return projects
+            .flatMap { project in (projectThreadsCache[project] ?? []).map { RecentThread(project: project, thread: $0) } }
+            .filter { seen.insert($0.id).inserted }
+            .sorted { $0.thread.updated > $1.thread.updated }
+            .prefix(limit).map(\.self)
+    }
+
+    /// Selects the thread's project and opens the thread in its checkout. If that
+    /// checkout is gone, the project stays open on a new conversation.
+    @discardableResult
+    func openRecentThread(_ recent: RecentThread) -> Task<Void, Never> {
+        let project = selectProject(recent.project)
+        if checkouts.value != nil { return openThread(recent.thread) }
+        return Task {
+            await project.value
+            // The user may have moved on while the checkouts loaded.
+            guard selectedProject == recent.project, detail == .newConversation,
+                  !showingAssistantChat, !showingSettings else { return }
+            await openThread(recent.thread).value
+        }
     }
 
     private func checkout(for thread: ProjectThread) -> Checkout? {
