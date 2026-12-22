@@ -68,6 +68,8 @@ import Testing
         #expect(running.isRunning)
         #expect(running.workspace == "/checkouts/crumble")
         #expect(chat.reply?.isRunning == false)
+        #expect(chat.replyActivity == nil)
+        #expect(chat.toolbarMascotState == .working)
         chat.draft = "While it runs"
         #expect(chat.canSend)
 
@@ -83,6 +85,8 @@ import Testing
         #expect(chat.turns.value?.last?.userMessage == nil)
         #expect(chat.turns.value?.last?.answer == "Crumble is fine.")
         #expect(chat.workFailures.isEmpty)
+        #expect(chat.replyActivity == nil)
+        #expect(chat.toolbarMascotState == .idle)
 
         await h.app.selectCheckout(Checkout(path: done.workspace ?? ""), detail: .conversation(done.conversationID)).value
         #expect(h.app.standaloneChat == nil)
@@ -133,6 +137,9 @@ import Testing
         let chat = try #require(h.app.standaloneChat)
         chat.draft = "Wait"
         let sending = chat.send()
+        #expect(chat.replyActivity?.rawValue == "Thinking…")
+        #expect(chat.replyActivity?.mascotState == .thinking)
+        #expect(chat.toolbarMascotState == .thinking)
         let deadline = ContinuousClock.now + .seconds(3)
         while chat.reply?.answer != "Partial" || chat.reply?.state != "streaming" {
             if ContinuousClock.now >= deadline { break }
@@ -141,15 +148,20 @@ import Testing
         #expect(chat.reply?.isRunning == true)
         #expect(chat.reply?.runID == "run-chat")
         #expect(chat.reply?.answer == "Partial")
-        #expect(chat.progressTitle == "Typing…")
+        #expect(chat.replyActivity?.rawValue == "Typing…")
+        #expect(chat.replyActivity?.mascotState == .working)
+        #expect(chat.toolbarMascotState == .working)
         chat.draft = "Next message"
         #expect(!chat.canSend)
         chat.stop()
         #expect(chat.reply?.stopRequested == true)
-        #expect(chat.progressTitle == "Stopping…")
+        #expect(chat.replyActivity?.rawValue == "Stopping…")
+        #expect(chat.replyActivity?.mascotState == .waiting)
+        #expect(chat.toolbarMascotState == .waiting)
         await sending.value
         #expect(chat.reply?.exitStatus == 130)
-        #expect(chat.progressTitle == nil)
+        #expect(chat.replyActivity == nil)
+        #expect(chat.toolbarMascotState == .idle)
         #expect(chat.failureDetail == nil)
         #expect(chat.turns.value?.map(\.outcome) == ["cancelled"])
         #expect(chat.transcript.count == 1)
@@ -168,6 +180,8 @@ import Testing
         #expect(chat.reply?.runID == "run-chat")
         #expect(chat.reply?.exitStatus == 1)
         #expect(chat.failureDetail == "callosum: fixture failed")
+        #expect(chat.replyActivity == nil)
+        #expect(chat.toolbarMascotState == .idle)
         #expect(chat.transcript.count == 1)
         #expect(chat.turns.value?.map(\.outcome) == ["failed"])
         #expect(chat.draft.isEmpty)

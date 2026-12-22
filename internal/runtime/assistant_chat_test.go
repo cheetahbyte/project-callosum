@@ -2,9 +2,11 @@ package runtime_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -254,5 +256,83 @@ func TestAssistantChatRefusesArchiveBetweenPreparationAndAcceptance(t *testing.T
 	var seen events
 	if _, err := rt.AssistantChat(deadline(t), a.ID, "prepared turn", runtime.AgentRunOptions{Model: gateway.model(), Observe: seen.observe}); !errors.Is(err, runtime.ErrAssistantArchived) || len(seen.of(runtime.EventAccepted)) != 0 || len(gateway.requests()) != 0 {
 		t.Fatalf("admission after archive: %v, requests=%d", err, len(gateway.requests()))
+	}
+}
+
+func TestAssistantChatProposesAvatarWithoutChangingIt(t *testing.T) {
+	rt, checkout, data := host(t, runtime.Seams{})
+	a := createAssistant(t, rt, "ada")
+	proposal := "```avatar\n{\"shape\":\"mug\",\"material\":\"glass\",\"color\":\"#123abc\"}\n```"
+	gateway := newScripted(t, func(_ int, req wire.Request) string {
+		if !strings.Contains(req.System, "```avatar") || !strings.Contains(req.System, "watering-can") {
+			t.Error("missing avatar proposal guidance")
+		}
+		return answer(proposal)
+	})
+	_, err := rt.AssistantChat(deadline(t), a.ID, "Design your avatar", runtime.AgentRunOptions{Model: gateway.model()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reopened := runtime.New(runtime.Options{DataDir: data, Workspace: checkout})
+	view, err := reopened.ReadAssistantChat(t.Context(), a.ID)
+	if err != nil || len(view.Turns) != 1 || view.Turns[0].Answer != proposal {
+		t.Fatalf("read proposal: %+v, %v", view, err)
+	}
+	list, err := reopened.ReadAssistants(t.Context())
+	if err != nil || len(list.Assistants) != 1 || list.Assistants[0].Avatar.Chosen {
+		t.Fatalf("proposal changed assistant: %+v, %v", list, err)
+	}
+}
+
+func TestAssistantChatPreflightsCustomAvatarBeforeProposing(t *testing.T) {
+	rt, _, _ := host(t, runtime.Seams{})
+	a := createAssistant(t, rt, "ada")
+	const definition = `{"name":"Nimbus","body":{"path":"M20 60 Q6 30 35 25 Q50 8 70 25 Q94 25 90 60 Q85 90 50 85 Q15 90 20 60 Z"},"eyes":{"x":50,"y":45,"spacing":18,"scale":1.1},"material":"fluffy","color":"#8b5cf6"}`
+	args, err := json.Marshal(map[string]string{"definition": definition})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gateway := newScripted(t, func(n int, req wire.Request) string {
+		if n == 0 {
+			if !slices.Contains(toolNames(req), "validate_avatar") {
+				t.Error("main chat doesn't offer avatar preflight")
+				return answer("unavailable")
+			}
+			return calls(callBlock("bad", "validate_avatar", `{"definition":"{}"}`))
+		}
+		if n == 1 {
+			if strings.Contains(allText(req), "Avatar preflight passed") {
+				t.Error("empty proposal passed preflight")
+			}
+			return calls(callBlock("check", "validate_avatar", string(args)))
+		}
+		if !strings.Contains(allText(req), "Avatar preflight passed") {
+			t.Error("missing preflight confirmation")
+		}
+		return answer("```avatar\n" + definition + "\n```")
+	})
+	result, err := rt.AssistantChat(deadline(t), a.ID, "Design a cloud", runtime.AgentRunOptions{Model: gateway.model()})
+	if err != nil || !strings.Contains(result.FinalReply, definition) {
+		t.Fatalf("reply: %q, %v", result.FinalReply, err)
+	}
+	if len(gateway.requests()) != 3 {
+		t.Error("expected refusal, correction, and final proposal")
+	}
+	list, err := rt.ReadAssistants(t.Context())
+	if err != nil || len(list.Assistants) != 1 || list.Assistants[0].Avatar.Chosen {
+		t.Fatal("preflight must not apply an avatar")
+	}
+}
+
+func TestAvatarToolsStayOutOfOrdinaryCodingTurns(t *testing.T) {
+	rt, _, _ := host(t, runtime.Seams{})
+	gateway := newScripted(t, func(_ int, req wire.Request) string {
+		if slices.Contains(toolNames(req), "validate_avatar") || strings.Contains(req.System, "```avatar") {
+			t.Error("avatar design leaked into a coding turn")
+		}
+		return answer("done")
+	})
+	if _, err := rt.Run(deadline(t), runtime.Request{Prompt: "ordinary turn", Model: gateway.model()}, nil); err != nil {
+		t.Fatal(err)
 	}
 }

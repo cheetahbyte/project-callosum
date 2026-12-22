@@ -77,6 +77,66 @@ private func send(_ model: AppModel, _ text: String) -> Task<Void, Never>? {
 
 @MainActor
 @Suite struct HostedModelTests {
+    @Test func hostedSkillRefusalKeepsCommandButOnlyTransportsItsMessageAndName() async throws {
+        let h = try HostedHarness()
+        defer { h.remove() }
+        try h.fixture.write("invalid_request", to: "start.mode")
+        let model = h.model()
+        await model.selectCheckout(h.checkout, detail: .conversation("conv-a")).value
+        let original = "/skill review  Check this\nSecond line"
+        model.draft = original
+        await (try #require(model.requestFollowUp())).value
+
+        let request = try #require(h.requests("start").first)
+        #expect(request["prompt"] as? String == "Check this\nSecond line")
+        #expect(request["skill"] as? String == "review")
+        #expect(request["conversation_id"] as? String == "conv-a")
+        #expect(model.draft == original)
+    }
+
+    @Test func hostedSkillRetryReusesTheSamePayloadAndClearsTheDraftOnlyOnAcceptance() async throws {
+        let h = try HostedHarness()
+        defer { h.remove() }
+        try h.fixture.write("silent", to: "start.mode")
+        let model = h.model()
+        await model.selectCheckout(h.checkout, detail: .conversation("conv-a")).value
+        let original = "/skill review Check this"
+        model.draft = original
+        await (try #require(model.requestFollowUp())).value
+        let run = try #require(model.composerHostedRun)
+        guard case .uncertain = run.phase else { Issue.record("Expected an uncertain start"); return }
+        #expect(model.draft == original)
+
+        try h.fixture.write("ok", to: "start.mode")
+        try h.fixture.append([outcome(1)], to: h.frames)
+        await model.retryHostedStart(run.id).value
+        let requests = h.requests("start")
+        #expect(requests.count == 2)
+        #expect(requests.first == requests.last)
+        #expect(requests.last?["skill"] as? String == "review")
+        #expect(model.draft.isEmpty)
+    }
+
+    @Test func aHostedSkillCommandCannotBecomeTextOnlySteering() async throws {
+        let h = try HostedHarness()
+        defer { h.remove() }
+        try h.fixture.write(#"[{"run_id":"run-checkout","conversation_id":"conv-a","cursor":0,"status":"active"}]"#, to: "runs.json")
+        let model = h.model()
+        await model.selectCheckout(h.checkout, detail: .conversation("conv-a")).value
+        try #require(model.composerSteersHostedRun)
+        let original = "/skill review Check this"
+        model.draft = original
+        await model.steerFromComposer().value
+        #expect(model.draft == original)
+        #expect(h.requests("steer").isEmpty)
+
+        model.draft = "Keep working"
+        await model.steerFromComposer().value
+        #expect(h.requests("steer").first?["message"] as? String == "Keep working")
+        #expect(model.draft.isEmpty)
+        try h.fixture.append([outcome(1)], to: h.frames)
+    }
+
     @Test func aRememberedModelSeedsNewComposersButDoesNotRetargetExistingOnes() async throws {
         let harness = try HostedHarness(host: false)
         defer { harness.remove() }

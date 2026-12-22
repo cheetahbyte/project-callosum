@@ -17,25 +17,6 @@ public struct Assistant: Sendable, Equatable, Decodable, Identifiable {
     }
 }
 
-/// A bot-mascot look. `chosen` is false for the runtime's default.
-public struct AssistantAvatar: Sendable, Equatable, Hashable, Decodable {
-    public var shape: String
-    public var material: String
-    public var color: String
-    public var chosen: Bool
-
-    public init(shape: String, material: String, color: String, chosen: Bool = true) {
-        self.shape = shape
-        self.material = material
-        self.color = color
-        self.chosen = chosen
-    }
-
-    /// The shapes and materials `callosum assistant avatar` accepts.
-    public static let shapes = ["chat", "controller", "barbell", "lightbulb", "mug", "sprout", "watering-can"]
-    public static let materials = ["flat", "fluffy", "glass", "matte", "metal", "soft"]
-}
-
 /// A memory entry the user gave the assistant. A forgotten entry is a
 /// tombstone: its text is gone.
 public struct AssistantMemory: Sendable, Equatable, Decodable, Identifiable {
@@ -162,7 +143,12 @@ extension Callosum {
     /// Saves the assistant's look by stable ID. Starts no work.
     public func setAvatar(_ avatar: AssistantAvatar, for assistantID: String) async throws {
         try Self.require(assistantID, "assistant ID")
-        try await perform(["assistant", "avatar", "--", assistantID, avatar.shape, avatar.material, avatar.color])
+        let args = ["assistant", "avatar", "--", assistantID]
+        if avatar.shape == "custom" {
+            try await perform(args + [try avatar.proposalJSON()])
+        } else {
+            try await perform(args + [avatar.shape, avatar.material, avatar.color])
+        }
     }
 
     /// Records a user-provided assistant memory without starting a run.

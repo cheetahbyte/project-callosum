@@ -394,6 +394,36 @@ func TestBridgeRetryConflictsWhenModelSelectionChanges(t *testing.T) {
 	}
 }
 
+func TestDesktopSkillBridgeActivatesOnlyTheSelectedTurn(t *testing.T) {
+	p := newProvider(t, func(_ int, s *liveStream) { s.answer("answer") })
+	ws, env := t.TempDir(), hostEnv(p, shortHome(t))
+	putDesktopSkill(t, ws, "release", "---\nname: release\ndescription: Release\n---\nHOSTED_RELEASE_BODY\n")
+	host, _ := served(t, ws, append(env, "HOME="+t.TempDir()))
+	bridgeRefused(t, ws, env, `{"version":1,"op":"start","request_id":"pick","prompt":"hello","skill":"missing"}`, wire.CodeInvalidRequest)
+	if n := p.count(); n != 0 {
+		t.Fatalf("refusal sent %d model requests", n)
+	}
+	start := `{"version":1,"op":"start","request_id":"pick","prompt":"hello","skill":"release"}`
+	first := bridgeOne(t, ws, env, start)
+	if first.Run == nil || first.Run.ConversationID == "" {
+		t.Fatalf("start response = %s", first.raw)
+	}
+	bridgeRefused(t, ws, env, strings.Replace(start, `"release"`, `"missing"`, 1), wire.CodeRequestConflict)
+	p.next(0)
+	if _, code := bridge(t, ws, env, request(map[string]any{"op": "observe", "run_id": first.Run.RunID})); code != 0 {
+		t.Fatalf("observe exited %d", code)
+	}
+	bridgeOne(t, ws, env, request(map[string]any{"op": "start", "request_id": "next", "conversation_id": first.Run.ConversationID, "prompt": "continue"}))
+	p.next(1)
+	p.mu.Lock()
+	initial, continuation := p.reqs[0], p.reqs[1]
+	p.mu.Unlock()
+	if !strings.Contains(initial.System, "<skill name=\"release\" source=\"project\">\nHOSTED_RELEASE_BODY\n</skill>") || strings.Contains(continuation.System, "HOSTED_RELEASE_BODY") {
+		t.Fatalf("hosted system prompts did not isolate the selected skill: %q, %q", initial.System, continuation.System)
+	}
+	stopHost(t, host)
+}
+
 func TestBridgeRefusesInvalidRequests(t *testing.T) {
 	ws := t.TempDir()
 	env := []string{"CALLOSUM_HOME=" + shortHome(t)}
@@ -417,6 +447,9 @@ func TestBridgeRefusesInvalidRequests(t *testing.T) {
 		"observe no run":        `{"version":1,"op":"observe"}`,
 		"cancel no run":         `{"version":1,"op":"cancel"}`,
 		"steer no text":         `{"version":1,"op":"steer","run_id":"r","request_id":"s"}`,
+		"steer with skill":      `{"version":1,"op":"steer","run_id":"r","request_id":"s","message":"m","skill":"release"}`,
+		"start null skill":      `{"version":1,"op":"start","request_id":"s","prompt":"p","skill":null}`,
+		"start empty skill":     `{"version":1,"op":"start","request_id":"s","prompt":"p","skill":""}`,
 		"steer no id":           `{"version":1,"op":"steer","run_id":"r","message":"m"}`,
 		"negative cursor":       `{"version":1,"op":"observe","run_id":"r","after":-1}`,
 	} {

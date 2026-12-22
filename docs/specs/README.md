@@ -2,6 +2,11 @@
 
 ## Everyday use
 
+- [Desktop Subagents](0067-desktop-subagents.md): see the displayed conversation’s changes, context usage and delegations in a persistent card.
+
+- [Provider usage in the desktop sidebar](0065-provider-usage.md) (accepted): pinned rows for fresh subscription windows, without inference.
+- [Custom mascots](0062-custom-mascots.md): original silhouettes with native materials and animation.
+- [Avatar proposals](0061-avatar-proposals.md): preview and apply an assistant’s design in chat.
 - [Mermaid in desktop answers](0060-mermaid.md): local diagram previews with original code.
 - [One assistant across projects](0059-assistants-across-projects.md) (accepted): one main conversation that starts work in assigned projects and reports back.
 - [Standalone assistant chats](0058-standalone-assistant-chats.md): one durable conversation per assistant without a project.
@@ -21,6 +26,7 @@
 - [Background jobs](0031-background-jobs.md): the runtime owns a user-started command while the session keeps its prompt; a job and a coding turn never share a workspace.
 - [Configuration, model and reasoning effort](0027-configuration-and-model-selection.md): settings from the request, environment and TOML files, resolved by the runtime for every client.
 - [Skills](0028-skills.md): list skills offline and activate one explicitly for a single agent run.
+- [Desktop skill invocation](0066-desktop-skill-invocation.md): choose a skill in the composer for one send.
 - [Storage integration](0034-storage-integration.md): one migration sequence for jobs, Code Mode and context masks, and how stores written by their branches upgrade.
 - [Context headroom and handoff](0025-context-headroom-and-handoff.md): see how close a conversation is to its cap and start a new one from its record.
 - [Context masking and recall](0032-context-masking-and-recall.md): at the cap, older large tool results are masked and the model can recall them.

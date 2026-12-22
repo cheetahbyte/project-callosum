@@ -52,8 +52,10 @@ func systemPrompt(guidance string, skills []Skill) string {
 // AssistantContext contains turn-local profile text. Instructions are set
 // directly by the user; Skills are still untrusted file instructions.
 type AssistantContext struct {
-	Instructions string
-	Skills       []Skill
+	ValidateAvatar func(string) error // Preflight only. No write permission.
+	AvatarGuidance string             // Main chat only; never saved in the user profile.
+	Instructions   string
+	Skills         []Skill
 }
 
 func (d Durable) systemPrompt() string {
@@ -62,6 +64,9 @@ func (d Durable) systemPrompt() string {
 		if library := librarySystem(d.SkillLibrary); library != "" {
 			system = strings.TrimPrefix(system+"\n\n"+library, "\n\n")
 		}
+	}
+	if d.Assistant.AvatarGuidance != "" {
+		system = strings.TrimPrefix(system+"\n\n"+d.Assistant.AvatarGuidance, "\n\n")
 	}
 	if d.Assistant.Instructions == "" {
 		return system

@@ -21,7 +21,7 @@ const projectUsage = `Usage: callosum project create NAME
        callosum project list
        callosum project status [NAME]
        callosum project agent add|remove ASSISTANT [PROJECT]
-       callosum project chat [AGENT FLAGS] ASSISTANT "message"
+       callosum project chat [AGENT FLAGS] [--skill NAME] ASSISTANT "message"
        callosum project assign [AGENT FLAGS] ASSISTANT "instruction"
        callosum project takeover ASSISTANT CONVERSATION_ID
        callosum project turn [AGENT FLAGS] ASSISTANT CONVERSATION_ID "message"
@@ -75,6 +75,10 @@ func projectCommand(args []string, out, errOut io.Writer) int {
 	upstream := flags.String("upstream", "", "")
 	model := flags.String("model", "", "")
 	effort := flags.String("effort", "", "")
+	var skills skillFlags
+	if sub == "chat" {
+		flags.Var(&skills, "skill", "")
+	}
 	err := flags.Parse(args[1:])
 	set := map[string]bool{}
 	flags.Visit(func(f *flag.Flag) { set[f.Name] = true })
@@ -84,14 +88,17 @@ func projectCommand(args []string, out, errOut io.Writer) int {
 	if agentRun {
 		allowed = []string{"json", "id", "timeout", "upstream", "model", "effort"}
 	}
-	if err != nil || !projectArity(sub, pos) || !onlyFlags(set, allowed) || blank(pos) || *timeout <= 0 ||
+	if sub == "chat" {
+		allowed = append(allowed, "skill")
+	}
+	if err != nil || len(skills) > 1 || set["skill"] && strings.TrimSpace(skills.single()) == "" || !projectArity(sub, pos) || !onlyFlags(set, allowed) || blank(pos) || *timeout <= 0 ||
 		set["id"] && strings.TrimSpace(*id) == "" || set["upstream"] && strings.TrimSpace(*upstream) == "" || set["model"] && strings.TrimSpace(*model) == "" || set["effort"] && strings.TrimSpace(*effort) == "" {
 		_, _ = fmt.Fprintln(errOut, projectUsage)
 		return 2
 	}
 	rt := hostRuntime()
 	if agentRun {
-		opt := runtime.AgentRunOptions{ID: *id, Model: choice{upstream: *upstream, model: *model, effort: *effort}.request(inference.Budget{})}
+		opt := runtime.AgentRunOptions{ID: *id, Skill: skills.single(), Model: choice{upstream: *upstream, model: *model, effort: *effort}.request(inference.Budget{})}
 		return projectAgentRun(rt, sub, pos, opt, *timeout, *asJSON, out, errOut)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), inspectTimeout)

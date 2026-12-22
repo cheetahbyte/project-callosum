@@ -50,10 +50,10 @@ public struct Callosum: Sendable {
     /// with `-` stays a positional argument. Call `stop()` to interrupt it.
     /// - Throws: `CommandError.invalidRequest` for blank text or ID, before
     ///   launching anything, or `.launchFailed`.
-    public func followUp(_ conversation: String, text: String, modelChoice: TurnModelChoice = .init()) throws -> FollowUp {
+    public func followUp(_ conversation: String, text: String, modelChoice: TurnModelChoice = .init(), skill: String? = nil) throws -> FollowUp {
         try Self.require(conversation, "conversation ID")
         try Self.require(text, "follow-up")
-        return try ProcessRunner.stream(executable, arguments: modelChoice.arguments + ["resume", conversation, text], in: checkout) { FollowUpEvent($0) }
+        return try ProcessRunner.stream(executable, arguments: modelChoice.arguments + Self.skillArguments(skill) + ["resume", conversation, text], in: checkout) { FollowUpEvent($0) }
     }
 
     /// Starts `callosum -- "text"`: an agent run in a new saved conversation.
@@ -62,9 +62,13 @@ public struct Callosum: Sendable {
     /// names the new conversation. Call `stop()` to interrupt it.
     /// - Throws: `CommandError.invalidRequest` for blank text, before
     ///   launching anything, or `.launchFailed`.
-    public func start(text: String, modelChoice: TurnModelChoice = .init()) throws -> FollowUp {
+    public func start(text: String, modelChoice: TurnModelChoice = .init(), skill: String? = nil) throws -> FollowUp {
         try Self.require(text, "message")
-        return try ProcessRunner.stream(executable, arguments: modelChoice.arguments + ["--", text], in: checkout) { FollowUpEvent($0) }
+        return try ProcessRunner.stream(executable, arguments: modelChoice.arguments + Self.skillArguments(skill) + ["--", text], in: checkout) { FollowUpEvent($0) }
+    }
+
+    static func skillArguments(_ name: String?) -> [String] {
+        name.map { ["--skill", $0] } ?? []
     }
 
     func read<View: Decodable>(_ arguments: [String], as type: View.Type) async throws -> View {

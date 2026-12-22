@@ -5,6 +5,7 @@ struct TranscriptCodeBlock: View {
     let language: String?
     let contents: String
     let diagram: Bool
+    var proposal: AvatarProposal? = nil
     @State private var showCode = false
     @State private var image: CGImage?
     @State private var failed = false
@@ -20,13 +21,13 @@ struct TranscriptCodeBlock: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 Spacer(minLength: 0)
-                if diagram {
+                if diagram || proposal != nil {
                     HStack(spacing: 2) {
-                        mode("Diagram", code: false)
+                        mode(diagram ? "Diagram" : "Preview", code: false)
                         mode("Code", code: true)
                     }
                     .accessibilityElement(children: .contain)
-                    .accessibilityLabel("Mermaid view")
+                    .accessibilityLabel(diagram ? "Mermaid view" : "Avatar view")
                 }
                 TranscriptCopyButton(title: previewing ? "Copy diagram" : "Copy code", text: contents,
                                      image: previewing ? image : nil)
@@ -37,7 +38,9 @@ struct TranscriptCodeBlock: View {
             .padding(.leading, 12)
             .padding(.trailing, 4)
             .padding(.top, 2)
-            if diagram && !showCode {
+            if let proposal, !showCode {
+                proposal
+            } else if diagram && !showCode {
                 preview
             } else {
                 source

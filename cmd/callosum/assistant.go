@@ -18,6 +18,7 @@ import (
 const assistantUsage = `Usage: callosum assistant create NAME
        callosum assistant remove NAME
        callosum assistant avatar ID SHAPE MATERIAL COLOR
+       callosum assistant avatar -- ID JSON
        callosum assistant profile ID [--set]
        callosum assistant remember [--responsibility ID] NAME "text"
        callosum assistant memory-path MEMORY_ID
@@ -33,7 +34,7 @@ const assistantUsage = `Usage: callosum assistant create NAME
        callosum assistant repeats
        callosum assistant serve
        callosum assistant ask NAME "prompt"
-       callosum assistant chat [--upstream U] [--model M] [--effort E] ID "message"
+       callosum assistant chat [--upstream U] [--model M] [--effort E] [--skill NAME] ID "message"
        callosum assistant chat-show ID
        callosum assistant followup [--request-id ID] [--timeout 30m] [--model M] [--effort E] RESPONSIBILITY_ID "prompt"
        callosum assistant find [--assistant NAME] [--limit N] QUERY
@@ -52,8 +53,9 @@ the directory it was assigned in. End admits no new work; its memory and
 earlier work stay. Remove archives the assistant without deleting notes or
 history; first end its responsibilities, detach it from projects, and let
 its active work finish. An archived name remains reserved. avatar saves the
-look clients show for assistant ID: a bot-mascot shape, material and
-#rrggbb color; until then clients show a default derived from the ID. memory-path prints a managed Markdown file path.
+look clients show for assistant ID: a preset shape or a JSON proposal,
+with a bot-mascot material and #rrggbb color. Until then clients show a
+default derived from the ID. memory-path prints a managed Markdown file path.
 migrate-memory moves legacy entries to Markdown in CALLOSUM_HOME/memory
 or the dedicated absolute CALLOSUM_MEMORY_DIR. Forget removes the note
 and keeps a tombstone; a run already sent the text keeps its prompt. --trigger-id names the trigger: sending it again starts
@@ -143,6 +145,9 @@ func assistantAction(sub string, args []string, out, errOut io.Writer) int {
 		"schedule": {"trigger-id", "at", "start-within", "timeout", "model", "effort"},
 	}[sub]
 	arity := map[string]int{"create": 1, "remove": 1, "avatar": 4, "remember": 2, "forget": 1, "assign": 2, "end": 1, "trigger": 1, "schedule": 1, "status": 1}[sub]
+	if sub == "avatar" && len(args) > 0 && args[0] == "--" && len(pos) == 2 {
+		arity = 2
+	}
 	if err != nil || arity == 0 || len(pos) != arity || !onlyFlags(set, allowed) || blank(pos) ||
 		set["responsibility"] && strings.TrimSpace(*responsibility) == "" || sub == "trigger" && *timeout <= 0 ||
 		set["model"] && strings.TrimSpace(*model) == "" || set["effort"] && strings.TrimSpace(*effort) == "" {
@@ -175,10 +180,7 @@ func assistantAction(sub string, args []string, out, errOut io.Writer) int {
 		a, err = rt.RemoveAssistant(ctx, pos[0])
 		lines = []string{fmt.Sprintf("archived=%s name=%q", a.ID, a.Name)}
 	case "avatar":
-		a := runtime.AssistantAvatar{Shape: pos[1], Material: pos[2], Color: strings.ToLower(pos[3])}
-		if err = rt.SetAssistantAvatar(ctx, pos[0], a); err == nil {
-			lines = []string{fmt.Sprintf("avatar=%s shape=%s material=%s color=%s", pos[0], a.Shape, a.Material, a.Color)}
-		}
+		lines, err = assistantAvatar(ctx, rt, pos)
 	case "remember":
 		lines, err = remembered(ctx, rt, pos[0], *responsibility, pos[1])
 	case "forget":
@@ -203,6 +205,14 @@ func assistantAction(sub string, args []string, out, errOut io.Writer) int {
 		}
 	}
 	return 0
+}
+
+func assistantAvatar(ctx context.Context, rt *runtime.Runtime, pos []string) ([]string, error) {
+	if len(pos) == 2 {
+		return []string{"avatar=" + pos[0]}, rt.SetAssistantAvatarJSON(ctx, pos[0], pos[1])
+	}
+	a := runtime.AssistantAvatar{Shape: pos[1], Material: pos[2], Color: strings.ToLower(pos[3])}
+	return []string{fmt.Sprintf("avatar=%s shape=%s material=%s color=%s", pos[0], a.Shape, a.Material, a.Color)}, rt.SetAssistantAvatar(ctx, pos[0], a)
 }
 
 func onlyFlags(set map[string]bool, allowed []string) bool {

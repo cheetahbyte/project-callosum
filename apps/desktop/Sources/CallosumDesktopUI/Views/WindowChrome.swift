@@ -80,32 +80,12 @@ private struct WindowToolbar: ViewModifier {
 
     @ToolbarContentBuilder private var projectToolbar: some ToolbarContent {
         if state.hasProject {
+            // Its own glass: the system merges it with the icon buttons, even across a ToolbarSpacer.
             ToolbarItem(placement: .primaryAction) {
-                CheckoutMenu(model: model)
+                CheckoutMenu(model: model) { showsHostStatus = true }
+                    .buttonStyle(.glass)
             }
-            ToolbarSpacer(.fixed, placement: .primaryAction)
-        }
-        ToolbarItem(placement: .primaryAction) {
-            Menu {
-                Button("Refresh Project", systemImage: "arrow.clockwise") { model.refresh() }
-                    .disabled(!state.hasProject)
-                Divider()
-                Button("Host Status…", systemImage: "server.rack") { showsHostStatus = true }
-                    .disabled(model.selectedCheckout == nil)
-            } label: {
-                Label("More Actions", systemImage: "ellipsis.circle")
-            }
-            .menuIndicator(.hidden)
-            .accessibilityLabel("More Actions")
-            .help("More Actions")
-        }
-        ToolbarSpacer(.fixed, placement: .primaryAction)
-        ToolbarItem(placement: .primaryAction) {
-            Button { model.isInspectorShown.toggle() } label: {
-                Label(model.isInspectorShown ? "Hide Inspector" : "Show Inspector", systemImage: "sidebar.trailing")
-            }
-            .accessibilityValue(model.isInspectorShown ? "Shown" : "Hidden")
-            .help("Review, activity and inbox (⌥⌘I)")
+            .sharedBackgroundVisibility(.hidden)
         }
     }
 
@@ -121,6 +101,25 @@ private struct WindowToolbar: ViewModifier {
             "Could not reach the host. New work runs locally.\n\n\(message)"
         case .unavailable, .unknown:
             "New work runs locally and ends when you quit Callosum."
+        }
+    }
+}
+
+/// Attached inside the detail column so that it follows the other items, above its pane.
+struct InspectorToggle: ViewModifier {
+    let model: AppModel
+
+    func body(content: Content) -> some View {
+        content.toolbar {
+            if !model.showingSettings && !model.showingAssistantChat {
+                ToolbarItem(placement: .primaryAction) {
+                    Button { model.isInspectorShown.toggle() } label: {
+                        Label(model.isInspectorShown ? "Hide Inspector" : "Show Inspector", systemImage: "sidebar.trailing")
+                    }
+                    .accessibilityValue(model.isInspectorShown ? "Shown" : "Hidden")
+                    .help("Review, activity and inbox (⌥⌘I)")
+                }
+            }
         }
     }
 }

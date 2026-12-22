@@ -16,10 +16,11 @@ type Assistant struct {
 }
 
 type AssistantAvatar struct {
-	AssistantID string
-	Shape       string
-	Material    string
-	Color       string
+	AssistantID      string
+	Shape            string
+	Material         string
+	Color            string
+	CustomDefinition sql.NullString
 }
 
 type AssistantChat struct {

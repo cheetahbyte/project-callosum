@@ -575,6 +575,7 @@ func RunDurable(ctx context.Context, cfg Config, prompt string, obs Observer, d 
 	tools, call := withStartSession(tools, d.Call, d.StartSession)
 	tools, call = withStartWork(tools, call, d.StartWork)
 	tools, call = withSkillLibrary(tools, call, d.SkillLibrary)
+	tools, call = withAvatarValidation(tools, call, d.Assistant.ValidateAvatar)
 	return runTools(ctx, cfg, in, obs, call, tools)
 }
 
@@ -618,6 +619,27 @@ func withStartWork(tools toolset, call toolHandler, start func(string, string) e
 			return "", err
 		}
 		return "Work requested. It will be attempted after this turn completes; nothing has started yet. Its outcome will be reported in this conversation.", nil
+	}
+}
+
+func withAvatarValidation(tools toolset, call toolHandler, validate func(string) error) (toolset, toolHandler) {
+	if call == nil || validate == nil {
+		return tools, call
+	}
+	return extend(tools, validateAvatarSpec), func(ctx context.Context, name string, args json.RawMessage) (string, error) {
+		if name != validateAvatarName {
+			return call(ctx, name, args)
+		}
+		var input struct {
+			Definition string `json:"definition"`
+		}
+		if err := json.Unmarshal(args, &input); err != nil {
+			return "", err
+		}
+		if err := validate(input.Definition); err != nil {
+			return "", err
+		}
+		return "Avatar preflight passed. Show the proposal in an avatar block for user approval. Nothing has been saved.", nil
 	}
 }
 

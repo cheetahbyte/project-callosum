@@ -37,6 +37,14 @@ func (h *Host) routes() http.Handler {
 		}
 		h.writeJSON(w, http.StatusOK, h.opts.Runtime.ModelCatalog(r.Context()))
 	})
+	mux.HandleFunc("GET /v1/usage", func(w http.ResponseWriter, r *http.Request) {
+		if h.opts.Runtime == nil {
+			h.writeError(w, http.StatusBadRequest, wire.CodeInvalidRequest, "provider usage needs a durable host")
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		h.writeJSON(w, http.StatusOK, h.opts.Runtime.ProviderUsage(r.Context()))
+	})
 	if h.access != nil {
 		h.socketAdmin(mux)
 	}
@@ -90,6 +98,8 @@ func (h *Host) handleAgentTurn(w http.ResponseWriter, req *http.Request) {
 		switch {
 		case h.opts.Runtime == nil:
 			msg = "project agent turns need a durable host"
+		case input.Skill != "":
+			msg = "skill selection is not supported on a project agent turn"
 		case input.ProjectID == "" || input.AssistantID == "":
 			msg = "project_id and assistant_id are required"
 		case len(input.ConversationID) != 32 || strings.Trim(input.ConversationID, "0123456789abcdef") != "":
@@ -106,8 +116,15 @@ func (h *Host) handleAgentTurn(w http.ResponseWriter, req *http.Request) {
 }
 
 func (h *Host) start(w http.ResponseWriter, req *http.Request, start wire.StartRequest, target agentTarget) {
+	if _, isRemote := remote.PrincipalFrom(req.Context()); start.Skill != "" && isRemote {
+		h.writeError(w, http.StatusBadRequest, wire.CodeInvalidRequest, "skill selection needs a local start")
+		return
+	}
 	if h.opts.Runtime == nil {
 		switch {
+		case start.Skill != "":
+			h.writeError(w, http.StatusBadRequest, wire.CodeInvalidRequest, "skill selection needs a durable host")
+			return
 		case start.ConversationID != "":
 			h.writeError(w, http.StatusBadRequest, wire.CodeInvalidRequest, "this host keeps no conversations; conversation_id needs a durable host")
 			return
@@ -181,12 +198,12 @@ func (h *Host) start(w http.ResponseWriter, req *http.Request, start wire.StartR
 	h.writeJSON(w, status, wire.StartResponse{Run: r.snapshot(), Duplicate: existing})
 }
 
-// requestSum identifies the conversation, pin, prompt and explicit model
-// selection without retaining the request payload. Lengths delimit arbitrary
-// field values and keep empty selections distinct from explicit values.
+// requestSum identifies the conversation, pin, prompt, and explicit model
+// and skill choices without retaining the request payload. Lengths delimit
+// arbitrary field values and keep empty choices distinct from explicit ones.
 func requestSum(start wire.StartRequest) [sha256.Size]byte {
 	h := sha256.New()
-	for _, field := range []string{start.ConversationID, start.ExpectedRunID, start.Prompt, start.Upstream, start.Model, start.Effort} {
+	for _, field := range []string{start.ConversationID, start.ExpectedRunID, start.Prompt, start.Upstream, start.Model, start.Effort, start.Skill} {
 		_, _ = io.WriteString(h, strconv.Itoa(len(field))+":") // a hash never fails
 		_, _ = io.WriteString(h, field)
 	}

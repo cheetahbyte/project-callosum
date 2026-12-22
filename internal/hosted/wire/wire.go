@@ -84,8 +84,8 @@ const (
 // StartRequest asks the host to start one run.
 type StartRequest struct {
 	// RequestID deduplicates a resend: the same ID, prompt, conversation,
-	// pin and model selection report the run already started. It is
-	// required: at most 128 bytes of printable ASCII without spaces.
+	// pin, model and skill selection report the run already started. It
+	// is required: at most 128 bytes of printable ASCII without spaces.
 	RequestID string `json:"request_id"`
 	Prompt    string `json:"prompt"`
 	// Upstream, Model and Effort optionally select the model for this turn
@@ -93,6 +93,8 @@ type StartRequest struct {
 	Upstream string `json:"upstream,omitempty"`
 	Model    string `json:"model,omitempty"`
 	Effort   string `json:"effort,omitempty"`
+	// Skill optionally names one skill for a local durable start.
+	Skill string `json:"skill,omitempty"`
 	// TimeoutMS bounds the run; 0 selects the host's default. Values over
 	// the host's maximum are rejected.
 	TimeoutMS int64 `json:"timeout_ms,omitempty"`

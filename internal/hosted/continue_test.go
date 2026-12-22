@@ -153,6 +153,9 @@ func TestInMemoryHostHasNoConversationsOrSteering(t *testing.T) {
 		t.Fatalf("a model selection on an in-memory host: error = %v, want %s", err, wire.CodeInvalidRequest)
 	}
 
+	_, err = c.Start(ctx, wire.StartRequest{RequestID: "req-skill", Prompt: "p", Skill: "release"})
+	wantCode(t, "skill selection on an in-memory host", err, wire.CodeInvalidRequest)
+
 	run := start(ctx, t, c, "req-1", "p")
 	<-f.dispatched
 	if ids := listed(ctx, t, c); len(ids) != 1 || ids[0] != run.RunID {

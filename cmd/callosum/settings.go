@@ -37,6 +37,14 @@ func (s *skillFlags) Set(name string) error {
 	return nil
 }
 
+// single returns the one selection of a chat command, or no selection.
+func (s skillFlags) single() string {
+	if len(s) == 1 {
+		return s[0]
+	}
+	return ""
+}
+
 // misusedChoice rejects target and effort flags where no model request is
 // sent, a blank one anywhere, and --skill where no agent run starts: agent
 // is a prompt, a continuation or a handoff, saved or ephemeral.

@@ -91,7 +91,9 @@ struct ComposerMessage: Sendable {
     public let conversationID: String?
     /// The exact checkout path the command will run in.
     public let checkout: String
-    public let text: String
+    let draft: String
+    let message: SkillCommand.Message
+    var text: String { message.text }
     /// What to request for this turn, captured with the message.
     public let modelChoice: TurnModelChoice
 }

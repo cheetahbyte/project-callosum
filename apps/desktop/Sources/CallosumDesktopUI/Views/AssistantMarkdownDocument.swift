@@ -1,3 +1,5 @@
+import BotMascot
+import CallosumKit
 import Foundation
 
 /// The renderer's content seam, independent of layout and the pasteboard.
@@ -11,8 +13,15 @@ struct AssistantMarkdownDocument {
         case listItem(indent: Int, marker: String, text: AttributedString)
         case gap(Int)
         case mermaid(String)
+        case avatar(AssistantAvatar, String)
         case code(language: String?, contents: String)
         case table(columns: [ColumnAlignment], header: [AttributedString], rows: [[AttributedString]])
+    }
+
+    private static func avatar(_ source: String) -> AssistantAvatar? {
+        guard let look = AssistantAvatar.proposal(source) else { return nil }
+        if look.shape == "custom", !BotAvatar.isValidDefinition(look.mascotShape) { return nil }
+        return look
     }
 
     let blocks: [Block]
@@ -68,6 +77,9 @@ struct AssistantMarkdownDocument {
                 let contents = String(source[start..<end])
                 if index < lines.count, fence.language?.lowercased() == "mermaid" {
                     result.append(.mermaid(contents))
+                } else if index < lines.count, fence.language?.lowercased() == "avatar",
+                          let avatar = Self.avatar(contents) {
+                    result.append(.avatar(avatar, contents))
                 } else {
                     result.append(.code(language: fence.language, contents: contents))
                 }

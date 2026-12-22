@@ -260,6 +260,10 @@ public struct HostBridge: Sendable {
         try await call(Request(op: "models"), type: "models", as: ModelsReply.self).catalog
     }
 
+    func usage() async throws -> ProviderUsage.Response {
+        try await call(Request(op: "usage"), type: "usage", as: UsageReply.self).usage
+    }
+
     /// The host's active runs.
     public func activeRuns() async throws -> [HostedSnapshot] {
         try await call(Request(op: "list"), type: "runs", as: RunsReply.self).runs
@@ -269,13 +273,14 @@ public struct HostBridge: Sendable {
     /// Never resent automatically: on a failure that `mayHaveStarted`, resend
     /// with the same `requestID` only when the user asks.
     public func start(requestID: String, prompt: String, conversationID: String? = nil,
-                      modelChoice: TurnModelChoice = .init()) async throws -> HostedStart {
+                      modelChoice: TurnModelChoice = .init(), skill: String? = nil) async throws -> HostedStart {
         try Self.require(requestID, "request ID")
         try Self.require(prompt, "message")
         if let conversationID { try Self.require(conversationID, "conversation ID") }
         var request = Request(op: "start")
         request.requestID = requestID
         request.prompt = prompt
+        request.skill = skill
         request.conversationID = conversationID
         let choice = modelChoice.trimmed
         request.upstream = choice.upstream.isEmpty ? nil : choice.upstream
@@ -372,12 +377,13 @@ public struct HostBridge: Sendable {
         var upstream: String?
         var model: String?
         var effort: String?
+        var skill: String?
 
         init(op: String) { self.op = op }
 
         private enum CodingKeys: String, CodingKey {
             case version, op, requestID = "request_id", prompt, conversationID = "conversation_id"
-            case runID = "run_id", after, message, upstream, model, effort
+            case runID = "run_id", after, message, upstream, model, effort, skill
         }
     }
 
@@ -394,6 +400,7 @@ public struct HostBridge: Sendable {
 
     private struct StatusReply: Decodable { let host: HostInfo }
     private struct ModelsReply: Decodable { let catalog: ModelCatalog.Response }
+    private struct UsageReply: Decodable { let usage: ProviderUsage.Response }
     private struct RunsReply: Decodable { let runs: [HostedSnapshot] }
     private struct StartReply: Decodable {
         let run: HostedSnapshot

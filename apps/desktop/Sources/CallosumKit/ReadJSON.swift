@@ -80,6 +80,8 @@ struct ConversationsView: Decodable { let conversations: [ConversationSummary] }
 struct ConversationView: Decodable {
     let id: String
     let turns: [Turn]
+    let subagents: [SavedSubagent]?
+    let context: ContextUsage?
 }
 struct RunView: Decodable { let run: RunRecord }
 struct ChangesView: Decodable { let changes: [PathChange] }

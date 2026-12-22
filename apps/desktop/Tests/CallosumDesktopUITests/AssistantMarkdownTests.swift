@@ -74,6 +74,44 @@ import Testing
         #expect(AssistantMarkdownDocument(source).blocks == [.prose(AttributedString(source))])
     }
 
+    @Test func originalMascotUsesCustomPathAndEyes() {
+        let source = ##"{"name":"Nimbus","body":{"path":"M20 60 Q6 30 35 25 Q50 8 70 25 Q94 25 90 60 Q85 90 50 85 Q15 90 20 60 Z"},"eyes":{"x":50,"y":45,"spacing":18,"scale":1.1},"material":"fluffy","color":"#8b5cf6"}"##
+        let block = AssistantMarkdownDocument("```avatar\n" + source + "\n```").blocks.first
+        guard case let .avatar(look, text) = block else {
+            Issue.record("Expected an original mascot preview")
+            return
+        }
+        #expect(look.shape == "custom")
+        #expect(look.name == "Nimbus")
+        #expect(look.eyes?.spacing == 18)
+        #expect(look.eyes?.scale == 1.1)
+        #expect(look.body?.path.hasPrefix("M20 60 Q6") == true)
+        #expect(text == source + "\n")
+        for invalid in [source.replacing("50,", with: "1,"), source.replacing("1.1", with: "0.01"),
+                        source.replacing("M20", with: "<svg>M20"), source.replacing(" Z", with: ""),
+                        source.replacing("Nimbus", with: "<script>"), source.replacing("fluffy", with: "shader")] {
+            let answer = "```avatar\n" + invalid + "\n```"
+            #expect(AssistantMarkdownDocument(answer).blocks == [.code(language: "avatar", contents: invalid + "\n")])
+        }
+    }
+
+    @Test func onlyCompleteValidAvatarProposalsGetPreviews() throws {
+        let json = ##"{"shape":"sprout","material":"glass","color":"#02AABB"}"##
+        let partial = "```avatar\n" + json + "\n"
+        #expect(AssistantMarkdownDocument(partial).blocks == [.code(language: "avatar", contents: json + "\n")])
+        guard case let .avatar(look, source) = AssistantMarkdownDocument(partial + "```").blocks.first else {
+            Issue.record("Expected avatar preview")
+            return
+        }
+        #expect(look.shape == "sprout" && look.material == "glass" && look.color == "#02aabb")
+        #expect(source == json + "\n")
+        for invalid in ["{}", json.replacing("glass", with: "paper"), json.replacing("sprout", with: "other"),
+                        json.replacing("#02AABB", with: "#zz0011"), json.replacing("{", with: #"{"id":"other","#)] {
+            let answer = "```avatar\n" + invalid + "\n```"
+            #expect(AssistantMarkdownDocument(answer).blocks == [.code(language: "avatar", contents: invalid + "\n")])
+        }
+    }
+
     @Test func onlyClosedMermaidFencesBecomeDiagrams() {
         let body = "flowchart TD\r\n    A --> B  \r\n"
         let partial = "~~~Mermaid\r\n" + body

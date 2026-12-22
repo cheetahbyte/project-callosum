@@ -10,18 +10,16 @@ struct ActivityList: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
-                TextField("Run ID", text: $entry)
+                TextField("Open Run by ID", text: $entry)
                     .textFieldStyle(.roundedBorder)
                     .font(.callout.monospaced())
                     .onSubmit(open)
-                Button("Open", action: open)
-                    .accessibilityLabel("Open Run")
-                    .disabled(enteredRunID.isEmpty)
+                if !enteredRunID.isEmpty {
+                    Button("Open", action: open).accessibilityLabel("Open Run")
+                }
             }
-            .controlSize(.small)
             .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            Divider()
+            .padding(.bottom, 4)
             timeline
         }
     }
@@ -45,10 +43,9 @@ struct ActivityList: View {
                             .tag(Detail.run(run.runID))
                     }
                 }
-                .listStyle(.plain)
+                .listStyle(.sidebar)
                 .accessibilityLabel("Saved Runs")
                 if timeline.truncated {
-                    Divider()
                     Text("Older runs are not listed.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -128,8 +125,8 @@ private struct TimelineRow: View {
     /// What the run's record says. A run without an outcome is shown as
     /// such, neither as a failure nor as a success.
     private var status: String {
-        if run.isUnfinished { return run.live ? "live" : "unfinished" }
-        return run.status
+        if run.isUnfinished { return run.live ? "Live" : "Unfinished" }
+        return run.status.replacingOccurrences(of: "_", with: " ").capitalized
     }
 
     private var attributes: [String] {

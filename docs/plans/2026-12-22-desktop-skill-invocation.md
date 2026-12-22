@@ -1,0 +1,9 @@
+# Desktop skill invocation — ownership
+
+Contract: [0066](../specs/0066-desktop-skill-invocation.md), on `main`. No issue writes, commits, pushes, live inference, outside changes, or dependencies. Preserve all pre-existing edits (especially provider usage, avatar, and typing).
+
+- **Sol Medium Go worker**: own `cmd/callosum`, `internal/runtime`, `internal/hosted` skill-specific edits and new focused tests. Reuse typed skill admission; `callosum read skills [--user-only]` emits `{"version":1,"skills":[{"name":"…","source":"user|project","description":"…"}]}`; standalone/project chat accepts optional `--skill NAME` with model flags; existing coding CLI keeps its current flag. Hosted bridge `start` sends optional `skill` string through to runtime admission; refuse, never strip, on unsupported or invalid paths. Prove real activation with a scripted provider; no network inference.
+- **Sol Medium Swift worker**: own skill-specific changes and focused tests within `apps/desktop/Sources` and `apps/desktop/Tests`. Consume the Go contracts above and preserve the original draft for refusals; transport only the message and chosen name. Existing keyboard action for Send must select rather than send while a choice is open; selection cannot launch work. Standalone user-only, project chat scoped to its actual entry workspace, coding local/hosted to owning checkout. No new composer layout, no changes to avatar, usage or typing.
+- **Sol Medium lead**: own docs, integration review, additional focused fixture as needed, and one combined Go build, tests, race, vet, lint and Swift tests once workers settle. Workers can proceed independently from the fixed interface above.
+
+Rejected: inject `/skill` text into prompts (no guarantee of loading, leaks syntax into the transcript); separate chip/draft database (wider change and no benefit for one invocation). Use the existing terminal spelling and store the unsent command exactly as typed in the existing draft.

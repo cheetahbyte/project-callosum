@@ -25,7 +25,8 @@ struct StandaloneAssistantChatView: View {
                             let source = row.saved?.runID ?? row.local?.runID
                             let work = source.map { chat.work(for: $0) } ?? []
                             AgentChatTurn(saved: row.saved, live: row.local, hasWorkSession: work.isEmpty ? nil : true,
-                                          progressTitle: chat.progressTitle)
+                                          replyIndicator: row.local == nil ? nil : replyIndicator)
+                                .environment(\.avatarChat, AvatarChat(chat: chat, app: app))
                             ForEach(work, id: \.runID) { workNotice($0) }
                             if let source, let failure = chat.workFailures[source] {
                                 Label(failure, systemImage: "exclamationmark.triangle")
@@ -47,14 +48,14 @@ struct StandaloneAssistantChatView: View {
         .safeAreaBar(edge: .bottom) { composer }
         .toolbar {
             ToolbarItem(placement: .navigation) {
-                AssistantAvatarView(avatar: avatar, state: chat.isBusy ? .working : .idle)
+                AssistantAvatarView(avatar: avatar, state: chat.toolbarMascotState)
                     .frame(width: 34, height: 34)
                     .allowsHitTesting(false)
             }
             .sharedBackgroundVisibility(.hidden)
         }
         .navigationTitle(chat.assistant.name)
-        .navigationSubtitle(chat.isBusy ? "Working…" : "")
+        .navigationSubtitle(chat.replyActivity == nil && chat.hasRunningWork ? "Working…" : "")
         .onChange(of: app.wantsComposerFocus, initial: true) { _, wantsFocus in
             if wantsFocus {
                 focused = true
@@ -63,9 +64,13 @@ struct StandaloneAssistantChatView: View {
         }
     }
 
-    /// The latest listing wins: a look saved in settings shows without reopening the chat.
+    /// The latest listing wins: a look applied in chat shows without reopening the chat.
     private var avatar: AssistantAvatar? {
         app.assistants.assistants.value?.first { $0.id == chat.assistant.id }?.avatar ?? chat.assistant.avatar
+    }
+
+    private var replyIndicator: AssistantReplyIndicator? {
+        chat.replyActivity.map { AssistantReplyIndicator(avatar: avatar, name: chat.assistant.name, activity: $0) }
     }
 
     @ViewBuilder private var status: some View {
@@ -122,7 +127,7 @@ struct StandaloneAssistantChatView: View {
 
     private var composer: some View {
         HStack(alignment: .bottom, spacing: 8) {
-            MessageField(placeholder: "Message \(chat.assistant.name)", draft: $chat.draft, focused: $focused) {
+            MessageField(placeholder: "Message \(chat.assistant.name)", draft: $chat.draft, focused: $focused, skills: chat.composerSkills) {
                 chat.send()
             }
             .disabled(chat.isActive == false)
@@ -135,5 +140,18 @@ struct StandaloneAssistantChatView: View {
         .modifier(ConversationColumn())
         .padding(.top, 6)
         .padding(.bottom, 18)
+    }
+}
+
+struct AssistantReplyIndicator: View {
+    let avatar: AssistantAvatar?
+    let name: String
+    let activity: StandaloneAssistantChat.ReplyActivity
+
+    var body: some View {
+        AssistantAvatarView(avatar: avatar, state: activity.mascotState)
+            .frame(width: 32, height: 32)
+            .accessibilityRepresentation { Text("\(name): \(activity.rawValue)") }
+            .help(activity.rawValue)
     }
 }

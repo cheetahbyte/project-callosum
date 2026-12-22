@@ -76,15 +76,18 @@ struct ConversationDetail: View {
             .padding(.vertical, 24)
             .modifier(ConversationColumn())
         }
-        .clipped()
     }
 }
 
 struct ConversationColumn: ViewModifier {
+    private static let textWidth: CGFloat = 720
+    private static let inset: CGFloat = 24
+    static let maximumWidth = textWidth + 2 * inset
+
     func body(content: Content) -> some View {
         content
-            .frame(maxWidth: 720, alignment: .leading)
-            .padding(.horizontal, 24)
+            .frame(maxWidth: Self.textWidth, alignment: .leading)
+            .padding(.horizontal, Self.inset)
             .frame(maxWidth: .infinity)
     }
 }
@@ -302,7 +305,7 @@ private struct Composer: View {
     private var canSend: Bool {
         if let hosted, case .uncertain = hosted.phase { return false }
         if hosted?.isActive == true {
-            return model.composerSteersHostedRun && !model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            return model.composerSteersHostedRun && SkillCommand(draft: model.draft).steeringText != nil
         }
         return model.canRequestFollowUp
     }
@@ -330,7 +333,9 @@ private struct Composer: View {
                 if model.selectedCheckout != nil {
                     ComposerModelPicker(model: model, isNew: isNew)
                 }
-                MessageField(placeholder: placeholder, draft: $model.draft, focused: $focused, send: send)
+                MessageField(placeholder: placeholder, draft: $model.draft, focused: $focused,
+                             skills: model.composerSkills, steering: hosted?.isActive == true,
+                             pickerScope: model.composerKey, send: send)
                 HStack(spacing: 4) {
                     if let own, own.isRunning {
                         ComposerStopButton(stopping: own.stopRequested) { model.stopFollowUp() }

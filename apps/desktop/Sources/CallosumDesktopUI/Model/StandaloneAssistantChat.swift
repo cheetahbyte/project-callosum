@@ -1,3 +1,4 @@
+import BotMascot
 import CallosumKit
 import Foundation
 import Observation
@@ -29,21 +30,47 @@ final class StandaloneAssistantChat {
         self.defaultModel = defaultModel
     }
 
+    var composerSkills: ComposerSkills { .init(executable: tool.executable, workspace: tool.checkout, userOnly: true) }
+
     var isActive: Bool? { activeAssistants()?.contains { $0.id == assistant.id } }
     var canSend: Bool {
         isActive == true && turns.value != nil && reply?.isRunning != true &&
-            !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            SkillCommand(draft: draft).message != nil
     }
     var transcript: [TranscriptRow] { TranscriptRow.rows(savedTurns, session: reply) }
 
-    var progressTitle: String? {
-        guard let reply, reply.isRunning else { return nil }
-        if reply.stopRequested || reply.state == "stopping" { return "Stopping…" }
-        return switch reply.state {
-        case "waiting": "Waiting for the provider…"
-        case "streaming": "Typing…"
-        default: "Working…"
+    enum ReplyActivity: String {
+        case thinking = "Thinking…"
+        case waitingForProvider = "Waiting for the provider…"
+        case typing = "Typing…"
+        case working = "Working…"
+        case waitingForWork = "Waiting for work…"
+        case stopping = "Stopping…"
+
+        var mascotState: BotState {
+            switch self {
+            case .thinking: .thinking
+            case .typing, .working: .working
+            case .waitingForProvider, .waitingForWork, .stopping: .waiting
+            }
         }
+    }
+
+    var replyActivity: ReplyActivity? {
+        guard let reply, reply.isRunning else { return nil }
+        if reply.stopRequested { return .stopping }
+        return switch reply.state {
+        case nil, "requesting": .thinking
+        case "waiting": .waitingForProvider
+        case "streaming": .typing
+        case "idle": .waitingForWork
+        case "stopping": .stopping
+        default: .working // Running a tool, or a phase a newer command introduced.
+        }
+    }
+
+    var toolbarMascotState: BotState {
+        replyActivity?.mascotState ?? (hasRunningWork ? .working : .idle)
     }
 
     var failureDetail: String? {
@@ -77,9 +104,8 @@ final class StandaloneAssistantChat {
 
     func update(_ assistant: Assistant) { self.assistant = assistant }
 
-    /// The assistant is busy while it replies or any work it started still runs.
-    var isBusy: Bool {
-        reply?.isRunning == true || liveWork.values.contains { $0.contains(where: \.isRunning) }
+    var hasRunningWork: Bool {
+        liveWork.values.contains { $0.contains(where: \.isRunning) }
     }
 
     @discardableResult
@@ -103,18 +129,19 @@ final class StandaloneAssistantChat {
 
     @discardableResult
     func send() -> Task<Void, Never> {
-        guard canSend else { return Task {} }
-        let text = draft
+        guard canSend, let message = SkillCommand(draft: draft).message else { return Task {} }
+        let original = draft
+        let text = message.text
         var session = FollowUpSession(conversationID: nil, isStart: savedTurns.isEmpty, checkout: tool.checkout.path, text: text)
         let child: FollowUp
         do {
-            child = try tool.assistantChat(id: assistant.id, message: text, choice: defaultModel())
+            child = try tool.assistantChat(id: assistant.id, message: text, choice: defaultModel(), skill: message.skill)
         } catch {
             session.launchError = error.localizedDescription
             reply = session
             return Task {}
         }
-        draft = ""
+        if message.skill == nil { draft = "" }
         reply = session
         process = child
         return Task {
@@ -140,6 +167,7 @@ final class StandaloneAssistantChat {
                 case .progress(let progress):
                     reply?.record(progress)
                     if progress.kind == .accepted {
+                        if message.skill != nil, draft == original { draft = "" }
                         reply?.runID = progress.runID
                         reply?.conversationID = progress.fields["conversation"]
                     } else if progress.kind == .state {
@@ -159,7 +187,7 @@ final class StandaloneAssistantChat {
                 case .exit(let status):
                     reply?.work.finish()
                     reply?.exitStatus = status
-                    if reply?.runID == nil, status != 0, draft.isEmpty { draft = text }
+                    if message.skill == nil, reply?.runID == nil, status != 0, draft.isEmpty { draft = original }
                     process = nil
                     // Only the CLI knows what it saved, including after an interrupt.
                     turns = .loading

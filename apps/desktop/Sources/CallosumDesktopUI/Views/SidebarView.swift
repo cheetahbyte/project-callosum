@@ -6,6 +6,7 @@ struct SidebarView: View {
     let model: AppModel
     @AppStorage("sidebarProjectsExpanded") private var projectsExpanded = true
     @State private var folderCollapsed = false
+    @State private var usage = SidebarUsage()
 
     private var currentChat: String? {
         guard !model.showingSettings, !model.showingAssistantChat else { return nil }
@@ -19,6 +20,13 @@ struct SidebarView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            Text("Callosum")
+                .font(.system(size: 19, weight: .bold))
+                .accessibilityAddTraits(.isHeader)
+                .padding(.leading, 19)
+                .padding(.top, 10)
+                .padding(.bottom, 8)
+
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 3) {
@@ -69,6 +77,10 @@ struct SidebarView: View {
                     }
                 }
             }
+            let usageRows = usage.rows(for: model.sidebarUsageRoute)
+            if !usageRows.isEmpty {
+                SidebarUsageView(rows: usageRows)
+            }
             Button { model.settingsPage = .general } label: {
                 Label("Settings", systemImage: "gearshape")
             }
@@ -77,6 +89,11 @@ struct SidebarView: View {
             .help("Settings (⌘,)")
             .padding(10)
         }
+        .onAppear { usage.setRoute(model.sidebarUsageRoute) }
+        .onChange(of: model.sidebarUsageRoute) { _, route in
+            usage.setRoute(route)
+        }
+        .onDisappear { usage.setRoute(nil) }
         .task(id: model.projects) {
             model.prefetchProjects()
         }
@@ -86,25 +103,6 @@ struct SidebarView: View {
     }
 
     @ViewBuilder private var sidebarAssistants: some View {
-        HStack {
-            Text("Assistants").accessibilityAddTraits(.isHeader)
-            Spacer()
-            Button { model.reloadAssistantChats() } label: {
-                Image(systemName: "arrow.clockwise")
-                    .frame(width: 24, height: 24)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(model.callosum == nil)
-            .accessibilityLabel("Refresh Assistants")
-            .help("Refresh Assistants")
-        }
-        .font(.subheadline.weight(.semibold))
-        .foregroundStyle(.secondary)
-        .padding(.horizontal, 9)
-        .frame(minHeight: 30)
-        .padding(.top, 10)
-
         if model.callosum == nil {
             note("Choose Callosum in Settings to load assistants.")
         } else {

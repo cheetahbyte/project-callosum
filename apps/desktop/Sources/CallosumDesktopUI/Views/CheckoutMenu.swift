@@ -2,9 +2,10 @@ import AppKit
 import CallosumKit
 import SwiftUI
 
-/// Selects the active checkout for the current project.
+/// Selects the active checkout for the current project, and holds its less frequent actions.
 struct CheckoutMenu: View {
     let model: AppModel
+    let showHostStatus: () -> Void
 
     var body: some View {
         LazyMenuButton {
@@ -13,17 +14,18 @@ struct CheckoutMenu: View {
             if model.workspaceCreation == .loading {
                 Label("Creating Checkout…", systemImage: "hourglass")
             } else {
-                Label {
+                HStack(spacing: 5) {
+                    Image(systemName: "arrow.triangle.branch")
                     Text(model.selectedCheckout.map { title(of: $0) } ?? "Checkouts")
                         .lineLimit(1)
                         .truncationMode(.middle)
-                        .frame(maxWidth: 120)
-                } icon: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "arrow.triangle.branch")
-                        Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
-                    }
+                        .frame(maxWidth: 140)
+                        .fixedSize()
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(.secondary)
                 }
+                .padding(.horizontal, 4)
             }
         }
         .accessibilityLabel("Switch Checkout")
@@ -62,6 +64,10 @@ struct CheckoutMenu: View {
         let creating = model.workspaceCreation == .loading
         items.append(ActionMenuItem(creating ? "Creating Checkout…" : "New Checkout", image: "plus.square.on.square",
                                     enabled: model.canCreateWorkspace) { model.createWorkspace() })
+        items.append(.separator())
+        items.append(ActionMenuItem("Refresh Project", image: "arrow.clockwise") { model.refresh() })
+        items.append(ActionMenuItem("Host Status…", image: "server.rack",
+                                    enabled: model.selectedCheckout != nil, handler: showHostStatus))
         return items
     }
 

@@ -2,7 +2,9 @@ version: "2"
 sql:
   - engine: sqlite
     schema: internal/history/migrations
-    queries: internal/history/query.sql
+    queries:
+      - internal/history/query.sql
+      - internal/history/delegation_read.sql
     gen:
       go:
         package: sqldb

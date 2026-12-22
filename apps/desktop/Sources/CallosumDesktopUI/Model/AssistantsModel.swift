@@ -197,11 +197,17 @@ public final class AssistantsModel {
         }
     }
 
-    /// Saves the selected assistant's look. Starts no work.
+    /// Saves the chat assistant’s look independently of the Settings selection. Starts no work.
     @discardableResult
-    func setAvatar(_ avatar: AssistantAvatar) -> Task<Void, Never> {
-        guard canChangeProjects, let now = context(), let id = detail.value?.assistant.id else { return Task {} }
-        return change(now) { try await $0.setAvatar(avatar, for: id) } done: {}
+    func setAvatar(
+        _ avatar: AssistantAvatar, for id: String, onFailure: @escaping @MainActor (String) -> Void
+    ) -> Task<Void, Never> {
+        guard !isChanging, let now = context(), listedExecutable == now.executable,
+              assistants.value?.contains(where: { $0.id == id }) == true else {
+            onFailure("Couldn’t apply the avatar. Refresh and try again.")
+            return Task {}
+        }
+        return change(now, onFailure: onFailure) { try await $0.setAvatar(avatar, for: id) } done: {}
     }
 
     /// Projects the selected assistant isn't assigned to yet.
@@ -220,17 +226,19 @@ public final class AssistantsModel {
     }
 
     private func change(
-        _ now: AssistantsContext, _ work: @escaping @Sendable (Callosum) async throws -> Void,
+        _ now: AssistantsContext, onFailure: (@MainActor (String) -> Void)? = nil,
+        _ work: @escaping @Sendable (Callosum) async throws -> Void,
         done: @escaping @MainActor () async -> Void
     ) -> Task<Void, Never> {
         isChanging = true
-        actionError = nil
+        if onFailure == nil { actionError = nil }
         return Task {
             defer { isChanging = false }
             do {
                 try await work(Callosum(executable: now.executable, checkout: now.checkout.url))
             } catch {
-                actionError = error.localizedDescription
+                if let onFailure { onFailure(error.localizedDescription) }
+                else { actionError = error.localizedDescription }
                 return
             }
             // The record is saved whichever checkout is selected now; show it

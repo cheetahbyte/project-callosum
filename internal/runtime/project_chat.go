@@ -84,7 +84,7 @@ func (rt *Runtime) ProjectAgentChat(ctx context.Context, projectID, assistantID,
 		prompt.WriteString(projectChatHeader)
 		prompt.WriteString(message)
 		req := Request{
-			Prompt: prompt.String(), Model: opt.Model, RequestID: requestID, Conversation: b.Work.ConversationID,
+			Prompt: prompt.String(), Model: opt.Model, RequestID: requestID, Conversation: b.Work.ConversationID, Skills: opt.chatSkills(),
 			NextTurn: b.Work.ConversationID != "", ExpectedRunID: opt.ExpectedRunID,
 			assistantProfileID: b.Assistant.ID, chatMCPAssistantID: b.Assistant.ID, projectChatStartSession: start.request,
 		}

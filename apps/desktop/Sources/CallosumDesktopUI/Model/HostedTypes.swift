@@ -84,6 +84,9 @@ public struct HostedRun: Identifiable, Equatable, Sendable {
     public let text: String?
     /// Immutable start options, also used if the user retries this request.
     let modelChoice: TurnModelChoice
+    var skill: String?
+    /// A pending skill command stays in its original draft until admission.
+    var skillDraft: String?
     /// Whether the app started it as a new conversation.
     public let isStart: Bool
     public var phase: Phase

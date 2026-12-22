@@ -1015,8 +1015,8 @@ WHERE chat.assistant_id = ?
 ORDER BY source.seq, p.name;
 
 -- name: UpsertAssistantAvatar :exec
-INSERT INTO assistant_avatars (assistant_id, shape, material, color) VALUES (?, ?, ?, ?)
-ON CONFLICT (assistant_id) DO UPDATE SET shape = excluded.shape, material = excluded.material, color = excluded.color;
+INSERT INTO assistant_avatars (assistant_id, shape, material, color, custom_definition) VALUES (?, ?, ?, ?, ?)
+ON CONFLICT (assistant_id) DO UPDATE SET shape = excluded.shape, material = excluded.material, color = excluded.color, custom_definition = excluded.custom_definition;
 
 -- name: ListAssistantAvatars :many
 SELECT * FROM assistant_avatars;

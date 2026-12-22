@@ -43,6 +43,8 @@ func readJSON(rt *runtime.Runtime, args []string, out, errOut io.Writer) int {
 		view, err = rt.ReadInbox(ctx)
 	case "decision":
 		view, err = rt.ReadDecision(ctx, argument)
+	case "skills":
+		view = rt.ReadSkills(argument == "--user-only")
 	case "readiness":
 		view = rt.ReadReadiness()
 	case "assistants":
@@ -66,10 +68,13 @@ func validRead(args []string) bool {
 	switch {
 	case len(args) == 1:
 		switch args[0] {
-		case "project-agent-chats", "project-agents", "projects", "threads", "conversations", "timeline", "assistants", "inbox", "readiness":
+		case "project-agent-chats", "project-agents", "projects", "threads", "conversations", "timeline", "assistants", "inbox", "readiness", "skills":
 			return true
 		}
 	case len(args) == 2:
+		if args[0] == "skills" {
+			return args[1] == "--user-only"
+		}
 		return args[0] == "conversation" || args[0] == "run" || args[0] == "changes" || args[0] == "assistant" || args[0] == "decision"
 	}
 	return false

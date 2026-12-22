@@ -94,8 +94,17 @@ type AgentRunOptions struct {
 	Model inference.Config
 	// ExpectedRunID optionally pins an AgentTurn to the conversation revision.
 	ExpectedRunID string
+	// Skill optionally names one skill for AssistantChat or ProjectAgentChat.
+	Skill string
 	// Observe, which may be nil, receives the events of the run.
 	Observe func(Event)
+}
+
+func (opt AgentRunOptions) chatSkills() []string {
+	if opt.Skill == "" {
+		return nil
+	}
+	return []string{opt.Skill}
 }
 
 // CreateProject records a project called name, which must be unique, and
@@ -225,6 +234,9 @@ func (rt *Runtime) TakeOver(ctx context.Context, projectID, assistantID, convers
 // Resending an assignment ID whose run was accepted starts nothing and is
 // a *RefusalError of reason RefusedDuplicate naming that run.
 func (rt *Runtime) AssignWork(ctx context.Context, projectID, assistantID, instruction string, opt AgentRunOptions) (AgentRun, inference.Result, error) {
+	if opt.Skill != "" {
+		return AgentRun{}, inference.Result{}, &inference.InputError{Field: "skills", Message: "explicit skill selection is not supported on an assignment"}
+	}
 	id, err := agentRunID(opt.ID, instruction)
 	if err != nil {
 		return AgentRun{}, inference.Result{}, err
@@ -246,6 +258,9 @@ func (rt *Runtime) AssignWork(ctx context.Context, projectID, assistantID, instr
 // started meanwhile, leaves no record. The run's request ID is
 // AgentTurnRequestPrefix and opt.ID; resending it starts nothing new.
 func (rt *Runtime) AgentTurn(ctx context.Context, projectID, assistantID, conversation, message string, opt AgentRunOptions) (AgentRun, inference.Result, error) {
+	if opt.Skill != "" {
+		return AgentRun{}, inference.Result{}, &inference.InputError{Field: "skills", Message: "explicit skill selection is not supported on a project agent turn"}
+	}
 	id, err := agentRunID(opt.ID, message)
 	if err != nil {
 		return AgentRun{}, inference.Result{}, err

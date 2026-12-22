@@ -1,11 +1,26 @@
+import CallosumKit
 import SwiftUI
 
 struct MessageField: View {
     let placeholder: String
     @Binding var draft: String
     var focused: FocusState<Bool>.Binding
+    let skills: ComposerSkills?
+    var steering = false
+    var pickerScope: ComposerKey?
     let send: () -> Void
     @State private var selection: TextSelection?
+    @State private var dismissedDraft: String?
+    @State private var catalog: Loadable<[SkillSummary]> = .idle
+    @State private var cursor = 0
+
+    private var command: SkillCommand { SkillCommand(draft: draft) }
+    private var pickerRoute: ComposerSkills? {
+        guard focused.wrappedValue, command.query != nil, draft != dismissedDraft else { return nil }
+        return skills
+    }
+    private var matches: [SkillSummary] { command.matches(in: catalog.value ?? []) }
+    private var selectedSkill: SkillSummary? { matches.indices.contains(cursor) ? matches[cursor] : matches.first }
 
     var body: some View {
         TextField(placeholder, text: $draft, selection: $selection,
@@ -20,15 +35,107 @@ struct MessageField: View {
                     return .handled
                 }
                 guard key.modifiers.isEmpty else { return .ignored }
-                send()
+                if pickerRoute != nil {
+                    if let selectedSkill { choose(selectedSkill) }
+                } else {
+                    send()
+                }
+                return .handled
+            }
+            .onKeyPress(.upArrow, phases: [.down, .repeat]) { key in move(-1, key: key) }
+            .onKeyPress(.downArrow, phases: [.down, .repeat]) { key in move(1, key: key) }
+            .onKeyPress(.escape) {
+                guard pickerRoute != nil else { return .ignored }
+                dismissedDraft = draft
                 return .handled
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 6)
             .frame(minHeight: 36)
             .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 18))
-            .accessibilityHint("Return sends. Shift-Return adds a line.")
+            .help(composerHint)
+            .accessibilityHint(pickerRoute == nil ? composerHint
+                               : "Use the arrow keys to browse skills, Return to choose, or Escape to dismiss.")
+            .overlay(alignment: .topLeading) {
+                // Suggestions must not steal focus: the existing editor still owns typing and Return.
+                if pickerRoute != nil {
+                    picker.fixedSize().alignmentGuide(.top) { $0[.bottom] + 6 }
+                }
+            }
             .layoutPriority(1)
+            .onChange(of: draft) { _, value in
+                cursor = 0
+                if value != dismissedDraft { dismissedDraft = nil }
+            }
+            .onChange(of: pickerScope) {
+                dismissedDraft = draft
+                cursor = 0
+            }
+            .onChange(of: skills) { catalog = .idle }
+            .task(id: pickerRoute) {
+                catalog = .idle
+                guard let route = pickerRoute else { return }
+                catalog = .loading
+                do {
+                    let skills = try await route.load()
+                    guard !Task.isCancelled else { return }
+                    catalog = .loaded(skills)
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    catalog = .failed(error.localizedDescription)
+                }
+            }
+    }
+
+    private var composerHint: String {
+        if skills != nil, !steering {
+            return "Type /skill to choose a skill. Return sends. Shift-Return adds a line."
+        }
+        return "Return sends. Shift-Return adds a line."
+    }
+
+    private var picker: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Skills").font(.headline).accessibilityAddTraits(.isHeader)
+            if steering {
+                Text("Send after the current reply ends. Skills aren’t available for steering.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            switch catalog {
+            case .idle, .loading:
+                ProgressView("Loading skills…").controlSize(.small)
+            case .failed(let reason):
+                Text("Couldn’t load skills").font(.subheadline)
+                Text(reason).foregroundStyle(.secondary).font(.caption).lineLimit(4)
+            case .loaded(let skills):
+                if matches.isEmpty {
+                    Text(skills.isEmpty ? "No available skills" : "No matching skills")
+                        .foregroundStyle(.secondary)
+                } else {
+                    SkillPickerRows(matches: matches, selection: selectedSkill?.id, choose: choose)
+                }
+            }
+        }
+        .padding(10)
+        .frame(width: 290, alignment: .leading)
+        .background(.regularMaterial, in: .rect(cornerRadius: 12))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Skill picker")
+    }
+
+    private func move(_ step: Int, key: KeyPress) -> KeyPress.Result {
+        guard pickerRoute != nil, key.modifiers.isEmpty else { return .ignored }
+        guard !matches.isEmpty else { return .handled }
+        cursor = min(max(cursor + step, 0), matches.count - 1)
+        return .handled
+    }
+
+    private func choose(_ skill: SkillSummary) {
+        guard draft != dismissedDraft, let completed = command.completing(with: skill) else { return }
+        dismissedDraft = completed
+        draft = completed
+        focused.wrappedValue = true
+        selection = TextSelection(insertionPoint: completed.endIndex)
     }
 
     private func insertLineBreak() {
@@ -43,6 +150,50 @@ struct MessageField: View {
         text.replaceSubrange(range, with: "\n")
         draft = text
         selection = TextSelection(insertionPoint: text.index(text.startIndex, offsetBy: prefix + 1))
+    }
+}
+
+private struct SkillPickerRows: View {
+    let matches: [SkillSummary]
+    let selection: String?
+    let choose: (SkillSummary) -> Void
+
+    var body: some View {
+        ScrollViewReader { scroll in
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    ForEach(matches) { skill in
+                        Button { choose(skill) } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack {
+                                    Text(skill.name).fontWeight(.medium)
+                                    Spacer()
+                                    Text(skill.source == .user ? "User" : "Project")
+                                        .foregroundStyle(.secondary)
+                                }
+                                Text(skill.description)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .font(.caption)
+                            .lineLimit(1)
+                            .padding(.horizontal, 8)
+                            .frame(height: 40)
+                            .contentShape(Rectangle())
+                            .background(selection == skill.id ? Color.accentColor.opacity(0.18) : .clear,
+                                        in: .rect(cornerRadius: 6))
+                        }
+                        .buttonStyle(.plain)
+                        .help(skill.description)
+                        .accessibilityAddTraits(selection == skill.id ? .isSelected : [])
+                        .id(skill.id)
+                    }
+                }
+            }
+            .frame(height: CGFloat(min(matches.count, 5) * 40))
+            .onChange(of: selection) { _, selected in
+                if let selected { scroll.scrollTo(selected) }
+            }
+        }
     }
 }
 

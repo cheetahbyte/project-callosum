@@ -35,12 +35,45 @@ func ValidSkillName(name string) bool { return skills.ValidName(name) }
 // and the directories that could not be listed. It reads files only:
 // nothing is contacted, run or recorded.
 func (rt *Runtime) Skills() ([]Skill, []SkillProblem) {
-	return skills.List(rt.skillRoots())
+	return skills.List(rt.skillRoots(false))
 }
 
-func (rt *Runtime) skillRoots() skills.Roots {
-	workspace, _ := rt.canonicalWorkspace()
-	return skills.Roots{Workspace: workspace, Home: rt.opt.UserHome}
+// SkillsView lists the usable skill choices without paths or instructions.
+type SkillsView struct {
+	Version int         `json:"version"`
+	Skills  []SkillItem `json:"skills"`
+}
+
+// SkillItem is a usable, unshadowed skill in the requested scope.
+type SkillItem struct {
+	Name        string `json:"name"`
+	Source      string `json:"source"`
+	Description string `json:"description"`
+}
+
+// ReadSkills lists selectable skills offline. User-only listings do not
+// read the workspace at all.
+func (rt *Runtime) ReadSkills(userOnly bool) SkillsView {
+	return SkillsView{Version: ReadVersion, Skills: usableSkills(rt.skillRoots(userOnly))}
+}
+
+func usableSkills(roots skills.Roots) []SkillItem {
+	listed, _ := skills.List(roots)
+	items := []SkillItem{}
+	for _, s := range listed {
+		if s.Unusable == "" && s.ShadowedBy == "" {
+			items = append(items, SkillItem{Name: s.Name, Source: s.Source, Description: s.Description})
+		}
+	}
+	return items
+}
+
+func (rt *Runtime) skillRoots(userOnly bool) skills.Roots {
+	roots := skills.Roots{Home: rt.opt.UserHome}
+	if !userOnly {
+		roots.Workspace, _ = rt.canonicalWorkspace()
+	}
+	return roots
 }
 
 // checkSkillNames refuses a selection no run accepts, reading nothing.
@@ -54,11 +87,15 @@ func checkSkillNames(names []string) error {
 // activate loads the skills an agent run names, in order, and emits each
 // one without its text. The whole selection is refused when one skill is
 // unknown or unusable: sending the rest would silently change the task.
-func (rt *Runtime) activate(names []string, emit func(Event)) ([]inference.Skill, error) {
+func (rt *Runtime) activate(names []string, userOnly bool, emit func(Event)) ([]inference.Skill, error) {
 	if len(names) == 0 {
 		return nil, nil
 	}
-	active, err := skills.Activate(rt.skillRoots(), names)
+	if userOnly {
+		active, err := skills.ActivateUser(rt.opt.UserHome, names)
+		return reportSkills(active, err, emit)
+	}
+	active, err := skills.Activate(rt.skillRoots(false), names)
 	return reportSkills(active, err, emit)
 }
 
@@ -108,16 +145,10 @@ func (rt *Runtime) skillLibrary(d admission, emit func(Event)) *inference.SkillL
 	if !assistant {
 		return nil
 	}
-	roots := rt.skillRoots()
-	if d.assistantChatID != "" {
-		roots = skills.Roots{Home: rt.opt.UserHome}
-	}
-	listed, _ := skills.List(roots)
+	roots := rt.skillRoots(d.assistantChatID != "")
 	library := &inference.SkillLibrary{}
-	for _, s := range listed {
-		if s.Unusable == "" && s.ShadowedBy == "" {
-			library.Entries = append(library.Entries, inference.SkillEntry{Name: s.Name, Source: s.Source, Description: s.Description})
-		}
+	for _, s := range usableSkills(roots) {
+		library.Entries = append(library.Entries, inference.SkillEntry(s))
 	}
 	library.Load = func(name string) (string, error) {
 		s, err := skills.Load(roots, name)

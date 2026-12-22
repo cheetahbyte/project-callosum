@@ -28,10 +28,11 @@ type (
 	}
 	// AvatarItem is the assistant's look. Chosen is false for the default derived from its ID.
 	AvatarItem struct {
-		Shape    string `json:"shape"`
-		Material string `json:"material"`
-		Color    string `json:"color"`
-		Chosen   bool   `json:"chosen"`
+		Shape                 string `json:"shape"`
+		Material              string `json:"material"`
+		Color                 string `json:"color"`
+		Chosen                bool   `json:"chosen"`
+		*history.CustomAvatar        // present only for shape "custom"
 	}
 
 	// AssistantDetailView is everything recorded about one assistant.

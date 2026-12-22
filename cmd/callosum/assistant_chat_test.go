@@ -33,6 +33,8 @@ func TestAssistantChatUsage(t *testing.T) {
 		{[]string{"chat", "--upstream=", "id", "hello"}, 2},
 		{[]string{"chat", "--effort=", "id", "hello"}, 2},
 		{[]string{"chat", "--model=", "id", "hello"}, 2},
+		{[]string{"chat", "--skill=", "id", "hello"}, 2},
+		{[]string{"chat", "--skill", "one", "--skill", "two", "id", "hello"}, 2},
 		{[]string{"chat", "id", "--model", "m", "hello"}, 2},
 		{[]string{"chat", "--private-argument", "id", "hello"}, 2},
 	} {
@@ -52,10 +54,16 @@ func TestAssistantChatUsesSelectedTargetWithoutProviderDefaults(t *testing.T) {
 	t.Setenv("SOMA_UPSTREAM", "")
 	t.Setenv("SOMA_MODEL", "")
 	id := field(t, assistantOK(t, "create", "ada"), "assistant=")
-	assistantOK(t, "chat", "--upstream", "alternate", "--model", "other-model", "--effort", "high", id, "hello")
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	putDesktopSkill(t, home, "review", "---\nname: review\ndescription: Review\n---\nUSER_REVIEW_BODY\n")
+	assistantOK(t, "chat", "--upstream", "alternate", "--model", "other-model", "--effort", "high", "--skill", "review", id, "hello")
 	reqs := gateway.requests()
 	if len(reqs) != 1 || reqs[0].Model != "other-model" || reqs[0].Thinking != "high" || gateway.lastUpstream() != "alternate" {
 		t.Fatal("chat did not reach the selected model and upstream")
+	}
+	if !strings.Contains(reqs[0].System, "USER_REVIEW_BODY") {
+		t.Fatal("standalone CLI dropped the selected skill")
 	}
 }
 

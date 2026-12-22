@@ -182,6 +182,9 @@ func (h *Host) durable(r *run, start wire.StartRequest, target agentTarget) RunF
 	req := runtime.Request{RequestID: start.RequestID, Conversation: start.ConversationID,
 		NextTurn: start.ConversationID != "", ExpectedRunID: start.ExpectedRunID,
 		Model: inference.Config{Upstream: start.Upstream, Model: start.Model, Effort: start.Effort}}
+	if start.Skill != "" {
+		req.Skills = []string{start.Skill}
+	}
 	return func(ctx context.Context, prompt string, obs inference.Observer) (inference.Result, error) {
 		req.Prompt = prompt
 		observe := func(ev runtime.Event) {

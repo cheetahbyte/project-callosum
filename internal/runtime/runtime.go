@@ -438,7 +438,7 @@ func (rt *Runtime) runEphemeral(ctx context.Context, req Request, emit func(Even
 	}
 	defer func() { _ = workspace.Close() }()
 	emitSettings(eff, emit)
-	active, err := rt.activate(req.Skills, emit)
+	active, err := rt.activate(req.Skills, false, emit)
 	if err != nil {
 		return inference.Result{}, err
 	}

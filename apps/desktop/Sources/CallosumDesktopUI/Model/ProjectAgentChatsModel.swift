@@ -177,8 +177,10 @@ final class ProjectAgentChatModel {
         if conversationID == nil { conversationID = entry.conversationID }
     }
 
+    var composerSkills: ComposerSkills { .init(executable: tool.executable, workspace: tool.checkout) }
+
     var isBusy: Bool { foregroundTurn != nil || takeover == .loading }
-    var canSend: Bool { !isBusy && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    var canSend: Bool { !isBusy && SkillCommand(draft: draft).message != nil }
 
     @discardableResult
     func reloadTurns() -> Task<Void, Never> {
@@ -204,10 +206,9 @@ final class ProjectAgentChatModel {
 
     @discardableResult
     func send() -> Task<Void, Never> {
-        guard canSend else { return Task {} }
-        let text = draft
-        draft = ""
-        return run(text, assignment: false)
+        guard canSend, let message = SkillCommand(draft: draft).message else { return Task {} }
+        if message.skill == nil { draft = "" }
+        return run(message.text, assignment: false, skill: message.skill)
     }
 
     @discardableResult
@@ -271,7 +272,8 @@ final class ProjectAgentChatModel {
         for sourceRun in Array(workProcesses.keys) { stopWork(from: sourceRun) }
     }
 
-    private func run(_ text: String, assignment isAssignment: Bool) -> Task<Void, Never> {
+    private func run(_ text: String, assignment isAssignment: Bool, skill: String? = nil) -> Task<Void, Never> {
+        let original = draft
         let key = isAssignment ? \ProjectAgentChatModel.pendingAssignment : \ProjectAgentChatModel.reply
         var session = FollowUpSession(conversationID: nil, isStart: isAssignment || conversationID == nil,
                                       checkout: entry.workspace, text: text)
@@ -280,13 +282,13 @@ final class ProjectAgentChatModel {
         do {
             child = try isAssignment
                 ? tool.assignProjectWork(id: requestID, agent: entry.name, instructions: text, modelChoice: modelChoice)
-                : tool.projectChat(id: requestID, agent: entry.name, message: text, modelChoice: modelChoice)
+                : tool.projectChat(id: requestID, agent: entry.name, message: text, modelChoice: modelChoice, skill: skill)
         } catch {
             session.launchError = error.localizedDescription
             if isAssignment { assignments.append(session) }
             else {
                 reply = session
-                draft = text
+                if skill == nil { draft = text }
             }
             return Task {}
         }
@@ -362,6 +364,7 @@ final class ProjectAgentChatModel {
                         continue
                     }
                     if progress.kind == .accepted {
+                        if skill != nil, draft == original { draft = "" }
                         current.runID = progress.runID
                         current.conversationID = progress.fields["conversation"]
                         if isAssignment, let run = current.runID, !run.isEmpty,
@@ -395,7 +398,7 @@ final class ProjectAgentChatModel {
                     pendingAssignment = nil
                 }
             } else {
-                if self[keyPath: key]?.runID == nil, self[keyPath: key]?.exitStatus != 0, draft.isEmpty {
+                if skill == nil, self[keyPath: key]?.runID == nil, self[keyPath: key]?.exitStatus != 0, draft.isEmpty {
                     draft = text
                 }
                 await reloadTurns().value

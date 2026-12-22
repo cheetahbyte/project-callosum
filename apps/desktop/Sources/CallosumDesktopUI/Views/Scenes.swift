@@ -124,14 +124,16 @@ struct RootView: View {
             }
             .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 320)
         } detail: {
-            ContentColumn(model: model)
-                .inspector(isPresented: Binding(
-                    get: { !model.showingSettings && !model.showingAssistantChat && model.isInspectorShown },
-                    set: { if !model.showingSettings && !model.showingAssistantChat { model.isInspectorShown = $0 } }
-                )) {
-                    InspectorView(model: model)
-                        .inspectorColumnWidth(min: 240, ideal: 300, max: 460)
-                }
+            ConversationOverviewScope(model: model) {
+                ContentColumn(model: model).modifier(InspectorToggle(model: model))
+            }
+            .inspector(isPresented: Binding(
+                get: { !model.showingSettings && !model.showingAssistantChat && model.isInspectorShown },
+                set: { if !model.showingSettings && !model.showingAssistantChat { model.isInspectorShown = $0 } }
+            )) {
+                InspectorView(model: model)
+                    .inspectorColumnWidth(min: 240, ideal: 300, max: 460)
+            }
         }
         .preferredColorScheme(appearance.scheme)
         .modifier(WindowChrome(model: model))

@@ -447,8 +447,19 @@ func TestAssistantRunsOfferEverySkillOnDemand(t *testing.T) {
 		t.Fatalf("loaded skill = %q, skill events %d", loaded, len(seen.of(runtime.EventSkill)))
 	}
 
-	if _, err = chat.AssistantChat(deadline(t), a.ID, "Ship it", runtime.AgentRunOptions{Model: gateway.model()}); err != nil {
+	writeSkill(t, home, "review", "Review a change for bugs.", "EXPLICIT_REVIEW_BODY")
+	beforeShip := len(gateway.requests())
+	if _, err = chat.AssistantChat(deadline(t), a.ID, "Ship it", runtime.AgentRunOptions{Model: gateway.model(), Skill: "review"}); err != nil {
 		t.Fatal(err)
+	}
+	ship := gateway.requests()[beforeShip:]
+	if !strings.Contains(ship[0].System, "EXPLICIT_REVIEW_BODY") {
+		t.Fatalf("source turn did not load the updated selection: %q", ship[0].System)
+	}
+	for _, req := range ship {
+		if strings.Contains(req.System, "release (project)") && strings.Contains(allText(req), "EXPLICIT_REVIEW_BODY") {
+			t.Fatal("started assignment inherited the main chat's explicit skill body")
+		}
 	}
 	if !slices.ContainsFunc(loaded, func(text string) bool {
 		return strings.Contains(text, "release (project)") && strings.Contains(text, "PROJECT-SKILL-BODY")

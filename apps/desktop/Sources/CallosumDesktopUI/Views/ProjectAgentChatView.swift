@@ -216,7 +216,7 @@ struct ProjectAgentChatView: View {
             .accessibilityLabel("Project actions")
             .help("Start a session or take over a conversation")
 
-            MessageField(placeholder: "Message \(chat.entry.name)", draft: $chat.draft, focused: $focused) {
+            MessageField(placeholder: "Message \(chat.entry.name)", draft: $chat.draft, focused: $focused, skills: chat.composerSkills) {
                 chat.send()
             }
 
@@ -379,7 +379,7 @@ struct AgentChatTurn: View {
     // A standalone reply does not have a project work session to start.
     var hasWorkSession: Bool?
     var isAssignment = false
-    var progressTitle: String?
+    var replyIndicator: AssistantReplyIndicator?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -390,9 +390,13 @@ struct AgentChatTurn: View {
                 }
             }
             if let live, live.isRunning {
-                Text(progressTitle ?? (live.stopRequested ? "Stopping…" : isAssignment ? "Working…" : "Typing…"))
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+                if let replyIndicator {
+                    replyIndicator
+                } else {
+                    Text(live.stopRequested ? "Stopping…" : isAssignment ? "Working…" : "Typing…")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
             } else {
                 let message = TranscriptAnswer(saved: saved, text: live?.answer ?? "",
                                                ends: live?.work.commentaryEnds).final

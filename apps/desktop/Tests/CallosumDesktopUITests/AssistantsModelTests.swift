@@ -356,13 +356,31 @@ extension Fixture {
         #expect(h.model.actionError == nil)
     }
 
+    @Test func aRefusedAvatarDoesNotSetAnErrorInSettings() async throws {
+        let h = try Harness()
+        defer { h.fixture.remove() }
+        try await h.opened()
+        await h.model.select("amy").value
+        let look = AssistantAvatar(shape: "sprout", material: "glass", color: "#3b82f6")
+        var failure: String?
+        await h.model.setAvatar(look, for: "a1") { failure = $0 }.value
+        #expect(h.nonReadCalls == ["assistant|avatar|--|a1|sprout|glass|#3b82f6|"])
+        #expect(failure == "Exited with status 8")
+        #expect(h.model.actionError == nil)
+    }
+
     @Test func savingAnAvatarSendsTheStableIDAndStartsNoWork() async throws {
         let h = try Harness()
         defer { h.fixture.remove() }
         try Data().write(to: h.fixture.root.appendingPathComponent("created"))
         await h.model.reload().value
-        await h.model.select("amy").value
-        await h.model.setAvatar(AssistantAvatar(shape: "mug", material: "fluffy", color: "#3b82f6")).value
+        let look = AssistantAvatar(shape: "mug", material: "fluffy", color: "#3b82f6")
+        #expect(h.model.selected == nil)
+        var failure: String?
+        await h.model.setAvatar(look, for: "missing") { failure = $0 }.value
+        #expect(failure?.contains("Couldn’t apply the avatar") == true)
+        #expect(h.nonReadCalls.isEmpty)
+        await h.model.setAvatar(look, for: "a1") { Issue.record("Unexpected avatar failure: \($0)") }.value
         #expect(h.nonReadCalls == ["assistant|avatar|--|a1|mug|fluffy|#3b82f6|"])
         #expect(h.model.actionError == nil)
     }

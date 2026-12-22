@@ -2,10 +2,12 @@ package runtime
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
 	"github.com/cheetahbyte/project-callosum/internal/history"
+	"github.com/cheetahbyte/project-callosum/internal/inference"
 )
 
 // ReadVersion is the version of the client read views below. A client
@@ -36,9 +38,19 @@ type (
 	// ConversationView is one conversation with its turns in order. Each
 	// field holds its text exactly, newlines included.
 	ConversationView struct {
-		Version int        `json:"version"`
-		ID      string     `json:"id"`
-		Turns   []TurnItem `json:"turns"`
+		Version   int            `json:"version"`
+		ID        string         `json:"id"`
+		Turns     []TurnItem     `json:"turns"`
+		Subagents []SubagentItem `json:"subagents,omitzero"` // nil if unavailable; otherwise parent-first
+		// Context is nil when the saved turns cannot be measured.
+		Context *ContextUsage `json:"context,omitempty"`
+	}
+	// ContextUsage is how much of the context limit the earlier turns take
+	// up in the next continuation. Past the limit a continuation is refused
+	// unless masking old tool results relieves it.
+	ContextUsage struct {
+		Bytes int `json:"bytes"`
+		Limit int `json:"limit"`
 	}
 	// TurnItem is one prompt with its steering and answer.
 	TurnItem struct {
@@ -253,7 +265,15 @@ func readConversation(ctx context.Context, store *history.Store, workspace, id s
 			ConversationID: session.ConversationID, RunID: session.RunID, Outcome: session.Outcome,
 		}
 	}
-	view := ConversationView{Version: ReadVersion, ID: id, Turns: make([]TurnItem, 0, len(turns))}
+	subagents, err := readSubagents(ctx, store, id)
+	if err != nil {
+		return ConversationView{}, err
+	}
+	usage, err := contextUsage(ctx, store, workspace, id)
+	if err != nil {
+		return ConversationView{}, err
+	}
+	view := ConversationView{Version: ReadVersion, ID: id, Turns: make([]TurnItem, 0, len(turns)), Subagents: subagents, Context: usage}
 	for i, t := range turns {
 		if t.ProjectSessionReply && (t.Outcome != "completed" || strings.TrimSpace(t.Answer) == "") {
 			continue // a failed attempt is not an assistant reply
@@ -276,6 +296,27 @@ func readConversation(ctx context.Context, store *history.Store, workspace, id s
 		})
 	}
 	return view, nil
+}
+
+// contextUsage measures the saved turns of conversation id as Context does.
+// A record that cannot be continued has no usage; it can still be read.
+func contextUsage(ctx context.Context, store *history.Store, workspace, id string) (*ContextUsage, error) {
+	turns, err := store.Show(ctx, workspace, id)
+	if err != nil {
+		return nil, err
+	}
+	sizes, err := inference.MeasureContext(priorTurns(turns))
+	if _, ok := errors.AsType[*inference.InputError](err); ok {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	usage := &ContextUsage{Limit: inference.MaxContextBytes}
+	for _, s := range sizes {
+		usage.Bytes += s.Bytes
+	}
+	return usage, nil
 }
 
 // ReadRun is RunRecord as a client read view.

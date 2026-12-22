@@ -90,7 +90,7 @@ func (rt *Runtime) AssistantChat(ctx context.Context, assistantID, message strin
 		Prompt: message, Model: opt.Model, RequestID: "assistant-chat:" + requestID,
 		assistantProfileID: assistantID, chatMCPAssistantID: assistantID,
 		Conversation: id, NextTurn: id != "", ExpectedRunID: opt.ExpectedRunID, assistantChatID: assistantID,
-		assistantChatStartWork: starts.request,
+		assistantChatStartWork: starts.request, Skills: opt.chatSkills(),
 	}, func(e Event) {
 		if e.Kind == EventAccepted && e.ParentRunID == "" && source == nil {
 			source = e.Accepted

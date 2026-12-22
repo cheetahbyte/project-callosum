@@ -34,6 +34,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -164,6 +165,43 @@ func (c *Client) Models(ctx context.Context) (runtime.ModelCatalog, error) {
 	var catalog runtime.ModelCatalog
 	err := c.call(ctx, http.MethodGet, "/v1/models", nil, &catalog)
 	return catalog, err
+}
+
+// Usage reads reported provider usage from the local socket host. Lookup
+// failures are carried in the result; a refusal or transport failure is an error.
+func (c *Client) Usage(ctx context.Context) (runtime.ProviderUsage, error) {
+	if c.socketPath == "" {
+		return runtime.ProviderUsage{}, errors.New("provider usage needs a local host socket")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/v1/usage", nil)
+	if err != nil {
+		return runtime.ProviderUsage{}, errors.New("cannot build the host usage request")
+	}
+	// Do not follow a redirect or relay untrusted socket response diagnostics.
+	resp, err := c.http.Transport.RoundTrip(req)
+	if err != nil {
+		switch {
+		case ctx.Err() != nil:
+			return runtime.ProviderUsage{}, ctx.Err()
+		case errors.Is(err, ErrUnavailable):
+			return runtime.ProviderUsage{}, ErrUnavailable
+		default:
+			return runtime.ProviderUsage{}, errors.New("the connection to the host failed")
+		}
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return runtime.ProviderUsage{}, &Error{Status: resp.StatusCode, Message: "the host refused the provider usage request"}
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
+	if ctx.Err() != nil {
+		return runtime.ProviderUsage{}, ctx.Err()
+	}
+	var usage runtime.ProviderUsage
+	if err != nil || len(data) > maxBody || jsonv2.Unmarshal(data, &usage) != nil || usage.Version != 1 || usage.Windows == nil || (usage.Error != "" && len(usage.Windows) != 0) {
+		return runtime.ProviderUsage{}, &Error{Status: resp.StatusCode, Message: "the host returned unreadable provider usage"}
+	}
+	return usage, nil
 }
 
 // Snapshot returns the current state of a run. Pass a ctx with a

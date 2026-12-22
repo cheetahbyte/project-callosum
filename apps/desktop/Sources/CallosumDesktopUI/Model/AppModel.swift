@@ -1127,7 +1127,7 @@ public final class AppModel {
     }
 
     /// The selected composer's draft key, if a composer is shown.
-    private var composerKey: ComposerKey? {
+    var composerKey: ComposerKey? {
         guard let checkout = selectedCheckout, let target = composerTarget else { return nil }
         return ComposerKey(checkout: checkout.path, conversation: target)
     }
@@ -1139,6 +1139,11 @@ public final class AppModel {
             guard let key = composerKey else { return }
             drafts[key] = newValue.isEmpty ? nil : newValue
         }
+    }
+
+    var composerSkills: ComposerSkills? {
+        guard let tool = callosum, let checkout = selectedCheckout, checkout.isUsable else { return nil }
+        return ComposerSkills(executable: tool, workspace: checkout.url)
     }
 
     /// The shown composer's overrides, independent of other open drafts.
@@ -1157,6 +1162,16 @@ public final class AppModel {
             throw CommandError.invalidRequest("Choose a usable checkout and configure callosum first.")
         }
         return try await ModelCatalog.load(executable: tool, checkout: checkout.url, hosted: runMode == .hosted)
+    }
+
+    /// A selected host owns its usage; local limits are not scoped to a checkout.
+    var sidebarUsageRoute: SidebarUsage.Route? {
+        guard let tool = callosum else { return nil }
+        if let checkout = selectedCheckout, checkout.isUsable, runMode == .hosted {
+            return .init(executable: tool, checkout: checkout.url, hosted: true)
+        }
+        // Read only user and environment settings, not a project's model configuration.
+        return .init(executable: tool, checkout: URL(fileURLWithPath: "/var/empty", isDirectory: true), hosted: false)
     }
 
     /// Remembers only the three model fields, for future new composers.
@@ -1191,7 +1206,7 @@ public final class AppModel {
     /// steering instead (`steerHostedRun`).
     public var canRequestFollowUp: Bool {
         guard composerTarget != nil, selectedCheckout != nil, callosum != nil else { return false }
-        guard !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        guard SkillCommand(draft: draft).message != nil else { return false }
         switch runMode {
         case .local: return followUp?.isRunning != true
         case .hosted: return composerHostedRun.map { !$0.isActive && $0.phase != .sending } ?? true
@@ -1202,32 +1217,39 @@ public final class AppModel {
     @discardableResult
     public func requestFollowUp() -> Task<Void, Never>? {
         guard canRequestFollowUp, let target = composerTarget, let checkout = selectedCheckout,
-              let tool = callosum else { return nil }
-        let request = ComposerMessage(conversationID: target, checkout: checkout.path, text: draft,
+              let tool = callosum, let message = SkillCommand(draft: draft).message else { return nil }
+        let request = ComposerMessage(conversationID: target, checkout: checkout.path, draft: draft, message: message,
                                       modelChoice: composerModelChoice.trimmed)
         if runMode == .hosted { return startHosted(request) }
         let key = ComposerKey(checkout: request.checkout, conversation: request.conversationID)
-        if drafts[key] == request.text { drafts[key] = nil }
+        // Keep a skill command editable until the runtime admits it.
+        if request.message.skill == nil { drafts[key] = nil }
         var session = FollowUpSession(conversationID: request.conversationID, isStart: request.conversationID == nil,
                                       checkout: request.checkout, text: request.text)
         let command = Callosum(executable: tool, checkout: URL(fileURLWithPath: request.checkout, isDirectory: true))
         let started: FollowUp
         do {
             if let id = request.conversationID {
-                started = try command.followUp(id, text: request.text, modelChoice: request.modelChoice)
+                started = try command.followUp(id, text: request.text, modelChoice: request.modelChoice, skill: request.message.skill)
             } else {
-                started = try command.start(text: request.text, modelChoice: request.modelChoice)
+                started = try command.start(text: request.text, modelChoice: request.modelChoice, skill: request.message.skill)
             }
         } catch {
             session.launchError = error.localizedDescription
             followUp = session
-            if drafts[key] == nil { drafts[key] = request.text }
+            if request.message.skill == nil, drafts[key] == nil { drafts[key] = request.draft }
             return nil
         }
         followUp = session
         process = started
         return Task {
-            for await event in started.events { receive(event) }
+            for await event in started.events {
+                if case .progress(let progress) = event, progress.kind == .accepted,
+                   request.message.skill != nil, drafts[key] == request.draft {
+                    drafts[key] = nil
+                }
+                receive(event)
+            }
             await finish(request)
         }
     }
@@ -1268,10 +1290,10 @@ public final class AppModel {
         guard let session = followUp else { return }
         if let run = session.runID { addRun(run, checkout: request.checkout) }
         let key = ComposerKey(checkout: request.checkout, conversation: request.conversationID)
-        if session.runID == nil, session.exitStatus != 0, drafts[key] == nil {
+        if request.message.skill == nil, session.runID == nil, session.exitStatus != 0, drafts[key] == nil {
             // Refused before a run was accepted, so nothing was recorded:
             // give the text back to its composer, wherever the user is now.
-            drafts[key] = request.text
+            drafts[key] = request.draft
         }
         invalidateTurns(key)
         guard selectedCheckout?.path == request.checkout else { return }

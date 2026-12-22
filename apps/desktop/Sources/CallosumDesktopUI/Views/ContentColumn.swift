@@ -8,16 +8,43 @@ struct ContentColumn: View {
             SettingsView(model: model)
         } else if let chat = model.standaloneChat {
             StandaloneAssistantChatView(chat: chat, app: model).id(ObjectIdentifier(chat))
+                .overlay(alignment: .top) { ToolbarBlur() }
+                .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         } else if let chat = model.agentChats.selected {
             ProjectAgentChatView(chat: chat, app: model).id(ObjectIdentifier(chat))
+                .overlay(alignment: .top) { ToolbarBlur() }
+                .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         } else {
             Settled(value: { WindowTitle(model) }) { title in
-                IsolatedView(content: ProjectDetail(model: model))
+                IsolatedView(content: ProjectDetail(model: model).overlay(alignment: .top) { ToolbarBlur() })
                     .ignoresSafeArea(.container, edges: .top)
+                    .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
                     .navigationTitle(title.title)
                     .navigationSubtitle(title.subtitle)
             }
         }
+    }
+}
+
+/// Progressively blurs content scrolling under the toolbar, in place of the window's
+/// own bar: that one has a hard edge and ignores the soft scroll edge style here.
+private struct ToolbarBlur: View {
+    var body: some View {
+        Rectangle()
+            .fill(.ultraThinMaterial)
+            .overlay(Color(nsColor: .windowBackgroundColor).opacity(0.55))
+            .mask {
+                LinearGradient(stops: [
+                    .init(color: .black, location: 0),
+                    .init(color: .black, location: 0.45),
+                    .init(color: .black.opacity(0.5), location: 0.75),
+                    .init(color: .clear, location: 1),
+                ], startPoint: .top, endPoint: .bottom)
+            }
+            .frame(height: 84)
+            .ignoresSafeArea(.container, edges: .top)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 

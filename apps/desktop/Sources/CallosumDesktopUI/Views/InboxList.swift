@@ -12,7 +12,8 @@ struct InboxList: View {
             VStack(spacing: 0) {
                 HStack {
                     Text("Latest Checks")
-                        .font(.headline)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.secondary)
                         .accessibilityAddTraits(.isHeader)
                     Spacer()
                     if model.isOpeningInboxResult {
@@ -22,14 +23,13 @@ struct InboxList: View {
                         Label("Refresh Inbox", systemImage: "arrow.clockwise")
                     }
                     .labelStyle(.iconOnly)
-                    .controlSize(.small)
+                    .buttonStyle(.borderless)
                     .accessibilityLabel("Refresh Inbox")
                     .help("Refresh Inbox")
                     .disabled(model.inbox == .loading)
                 }
                 .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                Divider()
+                .padding(.vertical, 4)
                 if let message = model.inboxResultError {
                     ScrollView {
                         Label(message, systemImage: "exclamationmark.triangle")
@@ -39,7 +39,6 @@ struct InboxList: View {
                             .padding(12)
                     }
                     .frame(maxHeight: 100)
-                    Divider()
                 }
                 results
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -96,7 +95,7 @@ struct InboxList: View {
                 .foregroundStyle(.secondary)
                 .padding(.vertical, 4)
             }
-            .listStyle(.plain)
+            .listStyle(.sidebar)
             .accessibilityLabel("Latest Checks")
         }
     }

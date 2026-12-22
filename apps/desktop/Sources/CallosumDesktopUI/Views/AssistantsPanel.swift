@@ -96,8 +96,6 @@ struct AssistantsPanel: View {
                     .disabled(!assistants.canRemove)
             }
             Divider()
-            AvatarSettings(assistants: assistants, avatar: value.assistant.avatar)
-            Divider()
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Default Model").font(.headline)
@@ -144,70 +142,6 @@ struct AssistantsPanel: View {
             }
             if let session = assistants.session { TriggerSessionView(model: model, session: session) }
         }
-    }
-}
-
-/// Shape, material and color, saved in the runtime so every client shows the same avatar.
-private struct AvatarSettings: View {
-    let assistants: AssistantsModel
-    let avatar: AssistantAvatar?
-
-    var body: some View {
-        let current = avatar ?? AssistantAvatar(shape: "chat", material: "soft", color: AvatarPalette.colors[0].hex, chosen: false)
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Avatar").font(.headline).accessibilityAddTraits(.isHeader)
-            HStack(spacing: 16) {
-                Picker("Shape", selection: binding(current, \.shape)) {
-                    ForEach(AssistantAvatar.shapes, id: \.self) { Text(Self.title($0)).tag($0) }
-                }
-                Picker("Material", selection: binding(current, \.material)) {
-                    ForEach(AssistantAvatar.materials, id: \.self) { Text(Self.title($0)).tag($0) }
-                }
-                Picker("Color", selection: binding(current, \.color)) {
-                    ForEach(AvatarPalette.colors, id: \.hex) { color in
-                        Label { Text(color.name) } icon: {
-                            Image(systemName: "circle.fill").foregroundStyle(Color(hex: color.hex))
-                        }
-                        .tag(color.hex)
-                    }
-                    if !AvatarPalette.colors.contains(where: { $0.hex == current.color }) {
-                        Text("Custom").tag(current.color)
-                    }
-                }
-            }
-            .fixedSize()
-            .disabled(!assistants.canChangeProjects)
-            if !current.chosen {
-                Text("Derived from the assistant until you choose one.").font(.caption).foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    private func binding(_ current: AssistantAvatar, _ key: WritableKeyPath<AssistantAvatar, String>) -> Binding<String> {
-        Binding {
-            current[keyPath: key]
-        } set: { value in
-            var next = current
-            next[keyPath: key] = value
-            next.chosen = true
-            if next != current { assistants.setAvatar(next) }
-        }
-    }
-
-    private static func title(_ id: String) -> String {
-        id.split(separator: "-").map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
-    }
-}
-
-extension Color {
-    /// `#rrggbb`; anything else is gray.
-    init(hex: String) {
-        let digits = hex.hasPrefix("#") ? String(hex.dropFirst()) : hex
-        guard digits.count == 6, let value = UInt32(digits, radix: 16) else {
-            self = .gray
-            return
-        }
-        self = Color(red: Double(value >> 16 & 0xff) / 255, green: Double(value >> 8 & 0xff) / 255, blue: Double(value & 0xff) / 255)
     }
 }
 

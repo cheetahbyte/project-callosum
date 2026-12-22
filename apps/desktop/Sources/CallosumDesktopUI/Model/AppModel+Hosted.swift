@@ -124,11 +124,13 @@ extension AppModel {
 
     func startHosted(_ request: ComposerMessage) -> Task<Void, Never> {
         let key = ComposerKey(checkout: request.checkout, conversation: request.conversationID)
-        if drafts[key] == request.text { drafts[key] = nil }
+        if request.message.skill == nil { drafts[key] = nil }
         let requestID = HostBridge.newRequestID()
         var run = HostedRun(id: requestID, checkout: request.checkout, requestID: requestID, text: request.text,
                             modelChoice: request.modelChoice, isStart: request.conversationID == nil, phase: .sending)
         run.conversationID = request.conversationID
+        run.skill = request.message.skill
+        if run.skill != nil { run.skillDraft = request.draft }
         hostedRuns.append(run)
         return sendStart(requestID)
     }
@@ -153,7 +155,7 @@ extension AppModel {
             let started: HostedStart
             do {
                 started = try await bridge.start(requestID: requestID, prompt: text, conversationID: conversation,
-                                                 modelChoice: run.modelChoice)
+                                                 modelChoice: run.modelChoice, skill: run.skill)
             } catch let error as HostBridgeError {
                 if error.mayHaveStarted {
                     update(id) { $0.phase = .uncertain(error.localizedDescription) }
@@ -172,7 +174,10 @@ extension AppModel {
                 await refused(id)
                 return
             }
+            let key = ComposerKey(checkout: run.checkout, conversation: conversation)
+            if let original = run.skillDraft, drafts[key] == original { drafts[key] = nil }
             update(id) {
+                $0.skillDraft = nil
                 $0.phase = .accepted
                 $0.apply(started.run)
             }
@@ -191,7 +196,8 @@ extension AppModel {
     private func refused(_ id: String) async {
         guard let run = hostedRun(id) else { return }
         let key = ComposerKey(checkout: run.checkout, conversation: run.isStart ? nil : run.conversationID)
-        if drafts[key] == nil, let text = run.text { drafts[key] = text }
+        if run.skill == nil, drafts[key] == nil, let text = run.text { drafts[key] = text }
+        update(id) { $0.skillDraft = nil }
         guard selectedCheckout?.path == run.checkout else { return }
         if case .refused(.conversationBusy, _) = run.phase { await refreshHost().value }
     }
@@ -370,8 +376,7 @@ extension AppModel {
     @discardableResult
     public func steerFromComposer() -> Task<Void, Never> {
         guard let run = composerHostedRun, run.canSteer,
-              !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return Task {} }
-        let text = draft
+              let text = SkillCommand(draft: draft).steeringText else { return Task {} }
         draft = ""
         return steerHostedRun(run.id, text: text)
     }

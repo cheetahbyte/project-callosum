@@ -3,6 +3,22 @@ import Foundation
 import Testing
 
 @Suite struct AssistantTests {
+    @Test func savingAnOriginalAvatarKeepsGeometryAndOmitsIdentityFields() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let tool = try fixture.script("callosum", "exit 0")
+        let json = ##"{"shape":"custom","chosen":true,"name":"Nimbus","body":{"path":"M10 10 L90 10 L90 90 L10 90 Z"},"eyes":{"x":48,"y":45,"spacing":18,"scale":1.1},"material":"glass","color":"#8b5cf6"}"##
+        let look = try JSONDecoder().decode(AssistantAvatar.self, from: Data(json.utf8))
+        try await Callosum(executable: tool, checkout: fixture.checkout).setAvatar(look, for: "ada-id")
+        let args = try fixture.arguments(of: "callosum")
+        #expect(Array(args.prefix(4)) == ["assistant", "avatar", "--", "ada-id"])
+        try #require(args.count == 5)
+        let proposal = try JSONSerialization.jsonObject(with: Data(args[4].utf8)) as? NSDictionary
+        let expected = json.replacing(#""shape":"custom","chosen":true,"#, with: "")
+        let fields = try JSONSerialization.jsonObject(with: Data(expected.utf8)) as? NSDictionary
+        #expect(proposal == fields)
+    }
+
     @Test func listsAssistantsInTheCheckoutWithoutAnyArgumentsBeyondRead() async throws {
         let fixture = try Fixture()
         defer { fixture.remove() }

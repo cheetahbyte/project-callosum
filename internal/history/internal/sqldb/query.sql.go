@@ -3370,7 +3370,7 @@ func (q *Queries) LinkProjectWork(ctx context.Context, arg LinkProjectWorkParams
 }
 
 const listAssistantAvatars = `-- name: ListAssistantAvatars :many
-SELECT assistant_id, shape, material, color FROM assistant_avatars
+SELECT assistant_id, shape, material, color, custom_definition FROM assistant_avatars
 `
 
 func (q *Queries) ListAssistantAvatars(ctx context.Context) ([]AssistantAvatar, error) {
@@ -3387,6 +3387,7 @@ func (q *Queries) ListAssistantAvatars(ctx context.Context) ([]AssistantAvatar, 
 			&i.Shape,
 			&i.Material,
 			&i.Color,
+			&i.CustomDefinition,
 		); err != nil {
 			return nil, err
 		}
@@ -5634,15 +5635,16 @@ func (q *Queries) UnsettledDescendants(ctx context.Context, runID string) ([]str
 }
 
 const upsertAssistantAvatar = `-- name: UpsertAssistantAvatar :exec
-INSERT INTO assistant_avatars (assistant_id, shape, material, color) VALUES (?, ?, ?, ?)
-ON CONFLICT (assistant_id) DO UPDATE SET shape = excluded.shape, material = excluded.material, color = excluded.color
+INSERT INTO assistant_avatars (assistant_id, shape, material, color, custom_definition) VALUES (?, ?, ?, ?, ?)
+ON CONFLICT (assistant_id) DO UPDATE SET shape = excluded.shape, material = excluded.material, color = excluded.color, custom_definition = excluded.custom_definition
 `
 
 type UpsertAssistantAvatarParams struct {
-	AssistantID string
-	Shape       string
-	Material    string
-	Color       string
+	AssistantID      string
+	Shape            string
+	Material         string
+	Color            string
+	CustomDefinition sql.NullString
 }
 
 func (q *Queries) UpsertAssistantAvatar(ctx context.Context, arg UpsertAssistantAvatarParams) error {
@@ -5651,6 +5653,7 @@ func (q *Queries) UpsertAssistantAvatar(ctx context.Context, arg UpsertAssistant
 		arg.Shape,
 		arg.Material,
 		arg.Color,
+		arg.CustomDefinition,
 	)
 	return err
 }

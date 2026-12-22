@@ -35,17 +35,30 @@ const (
 // bridgeRequest is the one JSON object a bridge reads from stdin. Which
 // fields an operation takes is checked by validate.
 type bridgeRequest struct {
-	Version        int     `json:"version"`
-	Op             string  `json:"op"`
-	RequestID      string  `json:"request_id,omitempty"`
-	Prompt         string  `json:"prompt,omitempty"`
-	Upstream       string  `json:"upstream,omitempty"`
-	Model          string  `json:"model,omitempty"`
-	Effort         string  `json:"effort,omitempty"`
-	ConversationID string  `json:"conversation_id,omitempty"`
-	RunID          string  `json:"run_id,omitempty"`
-	After          *uint64 `json:"after,omitempty"`
-	Message        string  `json:"message,omitempty"`
+	Version        int         `json:"version"`
+	Op             string      `json:"op"`
+	RequestID      string      `json:"request_id,omitempty"`
+	Prompt         string      `json:"prompt,omitempty"`
+	Upstream       string      `json:"upstream,omitempty"`
+	Model          string      `json:"model,omitempty"`
+	Effort         string      `json:"effort,omitempty"`
+	Skill          bridgeSkill `json:"skill,omitempty"`
+	ConversationID string      `json:"conversation_id,omitempty"`
+	RunID          string      `json:"run_id,omitempty"`
+	After          *uint64     `json:"after,omitempty"`
+	Message        string      `json:"message,omitempty"`
+}
+
+// An omitted skill is different from an invalid explicit selection.
+type bridgeSkill string
+
+func (s *bridgeSkill) UnmarshalJSON(data []byte) error {
+	var name string
+	if err := json.Unmarshal(data, &name); err != nil || name == "" {
+		return errors.New("skill must be a non-empty string")
+	}
+	*s = bridgeSkill(name)
+	return nil
 }
 
 // Output lines. Each carries the version and the field of its operation.
@@ -53,6 +66,10 @@ type (
 	bridgeModels struct {
 		Version int                  `json:"version"`
 		Catalog runtime.ModelCatalog `json:"catalog"`
+	}
+	bridgeUsage struct {
+		Version int                   `json:"version"`
+		Usage   runtime.ProviderUsage `json:"usage"`
 	}
 	bridgeHost struct {
 		Version int           `json:"version"`
@@ -103,6 +120,9 @@ func hostBridge(args []string, in io.Reader, out io.Writer) int {
 	rt := hostRuntime()
 	path, err := socketPath(rt, "")
 	if err != nil {
+		if req.Op == "usage" {
+			return b.fail(wire.CodeInvalidRequest, "cannot resolve the local host socket")
+		}
 		return b.fail(wire.CodeInvalidRequest, err.Error())
 	}
 	c := client.New(path)
@@ -119,6 +139,13 @@ func hostBridge(args []string, in io.Reader, out io.Writer) int {
 			return b.refused(err, false)
 		}
 		return b.write(bridgeModels{Version: bridgeVersion, Catalog: catalog})
+	case "usage":
+		defer c.CloseIdleConnections()
+		usage, err := c.Usage(cctx)
+		if err != nil {
+			return b.refused(err, false)
+		}
+		return b.write(bridgeUsage{Version: bridgeVersion, Usage: usage})
 	case "status":
 		info, err := c.Host(cctx)
 		if err != nil {
@@ -136,7 +163,7 @@ func hostBridge(args []string, in io.Reader, out io.Writer) int {
 		workspace, _ := os.Getwd()
 		started, err := c.Start(cctx, wire.StartRequest{
 			RequestID: req.RequestID, Prompt: req.Prompt, ConversationID: req.ConversationID, Workspace: workspace,
-			Upstream: req.Upstream, Model: req.Model, Effort: req.Effort,
+			Upstream: req.Upstream, Model: req.Model, Effort: req.Effort, Skill: string(req.Skill),
 		})
 		if err != nil {
 			return b.refused(err, true)
@@ -184,12 +211,13 @@ func (r bridgeRequest) validate() string {
 	if r.Version != bridgeVersion {
 		return "version must be 1"
 	}
-	type fields struct{ requestID, prompt, conversation, modelSelection, runID, after, message bool }
+	type fields struct{ requestID, prompt, conversation, modelSelection, skill, runID, after, message bool }
 	allowed := map[string]fields{
 		"status":  {},
 		"models":  {},
+		"usage":   {},
 		"list":    {},
-		"start":   {requestID: true, prompt: true, conversation: true, modelSelection: true},
+		"start":   {requestID: true, prompt: true, conversation: true, modelSelection: true, skill: true},
 		"observe": {runID: true, after: true},
 		"cancel":  {runID: true},
 		"steer":   {runID: true, requestID: true, message: true},
@@ -197,10 +225,10 @@ func (r bridgeRequest) validate() string {
 	f, ok := allowed[r.Op]
 	switch {
 	case !ok:
-		return "op must be status, list, models, start, observe, cancel or steer"
+		return "op must be status, list, models, usage, start, observe, cancel or steer"
 	case !f.requestID && r.RequestID != "", !f.prompt && r.Prompt != "", !f.conversation && r.ConversationID != "",
 		!f.modelSelection && (r.Upstream != "" || r.Model != "" || r.Effort != ""),
-		!f.runID && r.RunID != "", !f.after && r.After != nil, !f.message && r.Message != "":
+		!f.skill && r.Skill != "", !f.runID && r.RunID != "", !f.after && r.After != nil, !f.message && r.Message != "":
 		return "the request sets a field op " + r.Op + " does not take"
 	case f.requestID && !bridgeRequestID(r.RequestID):
 		return "request_id is required: at most 128 bytes of printable ASCII without spaces"

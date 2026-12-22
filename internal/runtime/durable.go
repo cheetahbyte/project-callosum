@@ -166,12 +166,25 @@ func (rt *Runtime) prepareTurnContext(ctx context.Context, d *admission, ws *loc
 	var err error
 	if ws != nil {
 		d.guidance = projectGuidance(ws, emit)
-		if d.skills, err = rt.activate(d.Skills, emit); err != nil {
+	}
+	// A dedicated project chat still has a checkout when its writer is busy.
+	if ws != nil || d.workspaceBusy {
+		if d.skills, err = rt.activate(d.Skills, d.assistantChatID != "", emit); err != nil {
 			return err
 		}
 	}
 	if d.assistantProfileID != "" {
 		d.assistant, err = rt.activateAssistantProfile(ctx, d.assistantProfileID, emit)
+		if err == nil && d.assistantChatID != "" {
+			d.assistant.AvatarGuidance, err = rt.avatarGuidance(ctx, d.assistantChatID)
+			d.assistant.ValidateAvatar = ValidateAvatarJSON
+		}
+	}
+	if d.workspaceBusy {
+		// The tool-less inference path accepts turn-local assistant context,
+		// not agent tool context. The selected skill uses the same labeling.
+		d.assistant.Skills = append(d.assistant.Skills, d.skills...)
+		d.skills = nil
 	}
 	return err
 }

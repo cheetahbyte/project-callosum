@@ -13,8 +13,16 @@ struct IsolatedView<Content: View>: NSViewRepresentable {
         return view
     }
 
-    // The content observes the model itself.
-    func updateNSView(_ view: NSHostingView<Content>, context: Context) {}
+    // The content observes the model itself. Only the inset crosses the boundary.
+    func updateNSView(_ view: NSHostingView<Content>, context: Context) {
+        let inset = context.environment.isolatedTopInset
+        if view.additionalSafeAreaInsets.top != inset { view.additionalSafeAreaInsets.top = inset }
+    }
+}
+
+extension EnvironmentValues {
+    /// Extra top safe area for isolated content, which SwiftUI's own insets do not reach.
+    @Entry var isolatedTopInset: CGFloat = 0
 }
 
 /// Applies a changed value one frame late, so slow window chrome never delays

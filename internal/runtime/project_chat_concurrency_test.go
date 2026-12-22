@@ -42,14 +42,22 @@ func TestProjectChatConvergesOnOneConversationWhileAssignmentHoldsWriter(t *test
 
 	home := t.TempDir()
 	settingsWrite(t, filepath.Join(home, ".agents", "skills", "review", "SKILL.md"), "---\nname: review\ndescription: Review\n---\nBUSY_SKILL")
+	writeSkill(t, workspace, "release", "Check release notes", "BUSY_SELECTED_SKILL")
 	client := runtime.New(runtime.Options{DataDir: dataDir, Workspace: workspace, UserHome: home})
 	if err := client.SetAssistantProfile(ctx, a.ID, runtime.AssistantProfile{Instructions: "BUSY_PROFILE", Skills: []string{"review"}}); err != nil {
 		t.Fatal(err)
 	}
 	chat := done(t)
+	_, _, refusalErr := client.ProjectAgentChat(ctx, p.ID, a.ID, "do not send", runtime.AgentRunOptions{Model: chat.model(), Skill: "missing"})
+	if ref := lifeRefusal(t, refusalErr, runtime.RefusedSkill); ref.Skill != "missing" || len(chat.requests()) != 0 {
+		t.Fatalf("busy chat did not refuse missing selection: %+v", ref)
+	}
 	var conversation string
 	for _, id := range []string{"first-chat", "second-chat"} {
 		opt := runtime.AgentRunOptions{Model: chat.model(), ID: id}
+		if id == "first-chat" {
+			opt.Skill = "release"
+		}
 		message := "let's talk about the release"
 		run, result, err := client.ProjectAgentChat(ctx, p.ID, a.ID, message, opt)
 		if err != nil || result.Outcome != inference.OutcomeCompleted || run.ConversationID == "" {
@@ -78,6 +86,10 @@ func TestProjectChatConvergesOnOneConversationWhileAssignmentHoldsWriter(t *test
 			if len(req.Tools) != 0 || !strings.Contains(req.System, "BUSY_PROFILE") || !strings.Contains(req.System, "BUSY_SKILL") {
 				t.Fatalf("busy chat should send the profile but no tools: %+v", req)
 			}
+		}
+		if !strings.Contains(reqs[0].System, "<skill name=\"release\" source=\"project\">\nBUSY_SELECTED_SKILL\n</skill>") ||
+			strings.Contains(reqs[1].System, "BUSY_SELECTED_SKILL") {
+			t.Fatalf("busy chat should send the selected skill only on the naming turn: %q, %q", reqs[0].System, reqs[1].System)
 		}
 	}
 

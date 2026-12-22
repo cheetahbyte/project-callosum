@@ -1,8 +1,10 @@
+import CallosumKit
 import AppKit
 import SwiftUI
 
 /// Selectable, local-only rendering of an assistant's answer, including partial answers.
 struct AssistantMarkdown: View {
+    @Environment(\.avatarChat) private var avatarChat
     private let source: String
     let regions: [Region]
 
@@ -51,6 +53,7 @@ struct AssistantMarkdown: View {
     enum Region {
         case text(AttributedString)
         case code(String?, String, diagram: Bool)
+        case avatar(AssistantAvatar, String)
         case table([AssistantMarkdownDocument.ColumnAlignment], [AttributedString], [[AttributedString]])
     }
 
@@ -88,6 +91,9 @@ struct AssistantMarkdown: View {
             case let .code(language, contents):
                 flush()
                 regions.append(.code(language, contents, diagram: false))
+            case let .avatar(look, contents):
+                flush()
+                regions.append(.avatar(look, contents))
             case let .mermaid(contents):
                 flush()
                 regions.append(.code("mermaid", contents, diagram: true))
@@ -104,6 +110,11 @@ struct AssistantMarkdown: View {
         switch region {
         case let .text(text):
             richText(text)
+        case let .avatar(look, contents):
+            TranscriptCodeBlock(language: "avatar", contents: contents, diagram: false,
+                                proposal: avatarChat.map { AvatarProposal(look: look, target: $0) })
+                .id(contents)
+                .padding(.vertical, 8)
         case let .code(language, contents, diagram):
             TranscriptCodeBlock(language: language, contents: contents, diagram: diagram)
                 .id(diagram ? contents : nil)
