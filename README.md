@@ -14,6 +14,8 @@ fish scripts/desktop.fish
 
 The app includes the CLI and review helper. It inherits the launching shell's provider settings. If you already use Axon's local Soma connection, use `fish scripts/desktop.fish --axon` instead. This supplies only the endpoint and token. Open the composer’s model picker to search Soma by upstream or model and choose a supported reasoning effort. You can also set defaults in configuration or the environment. Settings checks configuration locally; it does not verify connectivity or send a prompt.
 
+The [website](apps/website/README.md) is a separate static page; run it with `mise run website:dev`.
+
 ### Terminal
 
 With Go 1.27 or newer, run `mise run cli:install` or `./scripts/install-cli.sh` from the repository root to install `~/.local/bin/callosum` on macOS or Linux. No sudo required. Put `~/.local/bin` on your PATH (fish: `fish_add_path --prepend ~/.local/bin`) and run `callosum --help`. Repeat after pulling updates. This does not update the Mac app or [managed server](docs/managed-hosting.md).

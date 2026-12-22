@@ -1,0 +1,72 @@
+@import 'tailwindcss' source('./');
+@import '@fontsource-variable/host-grotesk/wght.css';
+@import '@fontsource-variable/spline-sans-mono/wght.css';
+
+/* Colour is direction, as in a tractography scan:
+   across = between you and the agent, along = the run, back = what is kept. */
+@theme {
+  --font-sans: 'Host Grotesk Variable', system-ui, sans-serif;
+  --font-mono: 'Spline Sans Mono Variable', ui-monospace, monospace;
+  --color-ground: #eef0f3;
+  --color-raised: #fafbfc;
+  --color-ink: #14161b;
+  --color-soft: #565d6a;
+  --color-line: #d0d5dd;
+  --color-across: #d92b2b;
+  --color-along: #2350dc;
+  --color-back: #08784b;
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+}
+
+@layer base {
+  html { background: var(--color-ground); color: var(--color-ink); -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; scroll-behavior: smooth; }
+  body { font-size: 17px; line-height: 1.55; overflow-x: clip; }
+  h1, h2, h3 { text-wrap: balance; font-weight: 500; }
+  p, li, dd { text-wrap: pretty; }
+  .grid > * { min-width: 0; }
+  section { scroll-margin-top: 24px; }
+  button { cursor: pointer; }
+  button:disabled { cursor: default; }
+  :focus-visible { outline: 2px solid var(--color-along); outline-offset: 3px; }
+  .dark :focus-visible { outline-color: #fff; }
+  ::selection { background: var(--color-across); color: #fff; }
+}
+
+@layer components {
+  .wrap { width: min(1240px, 100% - 48px); margin-inline: auto; }
+  .display { font-size: clamp(2.75rem, 6vw, 5.5rem); line-height: 1; letter-spacing: -0.038em; }
+  .skip { position: absolute; left: 16px; top: -60px; z-index: 50; background: var(--color-ink); color: #fff; padding: 10px 16px; border-radius: 10px; }
+  .skip:focus { top: 16px; }
+
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 9px 18px; border-radius: 22px; font-weight: 550; font-size: 15.5px; line-height: 1.25; text-align: left;
+    transition: scale .15s var(--ease-out), background-color .15s, color .15s, opacity .15s; }
+  .btn:active:not(:disabled) { scale: .96; }
+  .btn:disabled { opacity: .4; }
+  .btn-ink { background: var(--color-ink); color: #fff; }
+  .btn-ink:hover:not(:disabled) { background: #333845; }
+  .btn-across { background: var(--color-across); color: #fff; }
+  .btn-across:hover:not(:disabled) { background: #b81f1f; }
+  .btn-line { box-shadow: inset 0 0 0 1.5px var(--color-line); }
+  .btn-line:hover:not(:disabled) { background: #fff; }
+
+  .enter { animation: enter .35s var(--ease-out) both; }
+  @keyframes enter { from { opacity: 0; transform: translateY(8px); } }
+  .cross { offset-rotate: 0deg; animation: cross .75s cubic-bezier(.5, 0, .3, 1) both; }
+  .cross-back { animation-direction: reverse; }
+  @keyframes cross { from { offset-distance: 0%; } to { offset-distance: 100%; } }
+  .spin { animation: spin 1s linear infinite; transform-origin: center; }
+  @keyframes spin { to { rotate: 360deg; } }
+
+  /* The cut: a native range input laid over the timeline. */
+  .cut { appearance: none; position: absolute; inset: 0; width: 100%; height: 100%; background: none; cursor: ew-resize; touch-action: pan-y; }
+  .cut::-webkit-slider-runnable-track { height: 100%; }
+  .cut::-moz-range-track { height: 100%; }
+  .cut::-webkit-slider-thumb { appearance: none; width: 44px; height: 100%; background: linear-gradient(90deg, transparent 20.5px, #ff5247 20.5px 23.5px, transparent 23.5px); }
+  .cut::-moz-range-thumb { border: 0; border-radius: 0; width: 44px; height: 100%; background: linear-gradient(90deg, transparent 20.5px, #ff5247 20.5px 23.5px, transparent 23.5px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .enter, .cross, .spin { animation: none; }
+  .cross { opacity: 0; }
+}

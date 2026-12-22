@@ -1,0 +1,9 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "callosum",
+  "compatibility_date": "2026-12-22",
+  // Otherwise every earlier version could stay reachable at its own address.
+  "preview_urls": false,
+  // Static files only: there is no Worker script to run.
+  "assets": { "directory": "dist/client" }
+}

@@ -57,3 +57,24 @@ run = "scripts/server.sh status"
 [tasks."server:logs"]
 description = "Follow logs for one named runtime"
 run = "scripts/server.sh logs"
+
+[tasks."website:dev"]
+description = "Serve the website on localhost:4317 (needs Bun)"
+dir = "apps/website"
+run = "bun install --frozen-lockfile && exec bun run dev"
+
+[tasks."website:build"]
+description = "Typecheck and build the static website"
+dir = "apps/website"
+run = "bun install --frozen-lockfile && bun run typecheck && bun run build"
+
+[tasks."website:test"]
+description = "Test the production website in Chromium and WebKit"
+dir = "apps/website"
+run = "bun install --frozen-lockfile && bun run test"
+
+[tasks."website:deploy"]
+description = "Test the website, then publish it to Cloudflare Workers"
+depends = ["website:test"]
+dir = "apps/website"
+run = "bunx wrangler deploy"
