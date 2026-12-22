@@ -3,6 +3,7 @@ package runtime_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -100,7 +101,7 @@ func (p *personal) connect(soma *somatest.Server, endpoint, user string) runtime
 
 func (p *personal) choose(upstream, model string) {
 	p.t.Helper()
-	save, err := p.soma.ChooseModel(p.t.Context(), upstream, model)
+	save, err := p.soma.ChooseModel(p.t.Context(), upstream, model, "")
 	if err == nil {
 		err = save()
 	}
@@ -114,6 +115,52 @@ func (p *personal) ask() (inference.Result, error) {
 }
 
 func (p *personal) file() string { return filepath.Join(p.dataDir, "soma.json") }
+
+func (p *personal) disconnect() string {
+	p.t.Helper()
+	revoke, err := p.soma.Disconnect()
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	return revoke(p.t.Context())
+}
+
+// files names every file of the data directory with its time of change.
+func (p *personal) files() string {
+	p.t.Helper()
+	var b strings.Builder
+	err := filepath.WalkDir(p.dataDir, func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		info, err := d.Info()
+		if err == nil {
+			_, _ = fmt.Fprintln(&b, path, info.Size(), info.ModTime())
+		}
+		return err
+	})
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	return b.String()
+}
+
+// rewrite edits the saved connection, as another version would have left it.
+func (p *personal) rewrite(edit func(map[string]any)) {
+	p.t.Helper()
+	data, err := os.ReadFile(p.file())
+	saved := map[string]any{}
+	if err == nil {
+		err = json.Unmarshal(data, &saved)
+	}
+	edit(saved)
+	if data, _ = json.Marshal(saved); err == nil {
+		err = os.WriteFile(p.file(), data, 0o600)
+	}
+	if err != nil {
+		p.t.Fatal(err)
+	}
+}
 
 func (p *personal) wantNoConnection() {
 	p.t.Helper()
@@ -304,7 +351,7 @@ func TestManualSomaConfigurationStaysUntilASignInIsApproved(t *testing.T) {
 	reply("manual")
 	p.soma.Cancel(s.ID)
 	reply("manual")
-	if _, err := p.soma.ChooseModel(t.Context(), "fixture", "test-model"); err == nil {
+	if _, err := p.soma.ChooseModel(t.Context(), "fixture", "test-model", ""); err == nil {
 		t.Error("a manual configuration's model was changed")
 	}
 
@@ -362,7 +409,7 @@ func TestChosenSomaModelAppliesToAnExistingAssistantChat(t *testing.T) {
 			t.Errorf("turn used %+v, want %s", got, model)
 		}
 	}
-	if _, err := p.soma.ChooseModel(t.Context(), "ben-upstream", "ben-model"); err == nil {
+	if _, err := p.soma.ChooseModel(t.Context(), "ben-upstream", "ben-model", ""); err == nil {
 		t.Error("a model Soma does not list was accepted")
 	}
 	// The slash is spelling, not another server: saved chats stay usable.

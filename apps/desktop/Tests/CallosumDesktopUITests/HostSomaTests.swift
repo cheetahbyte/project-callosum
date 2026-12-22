@@ -96,6 +96,48 @@ import Testing
         #expect(h.soma.openSignIn == nil)
     }
 
+    @Test func followsTheAccountOrAnOverrideAndDisconnects() async throws {
+        let h = try Harness()
+        defer { h.fixture.remove() }
+        try h.answer(#""source":"connection","state":"ready","endpoint":"https://soma.example","access":"inference","upstream":"u","model":"m","effort":"high","model_source":"account","effort_source":"account""#)
+        await h.soma.reload().value
+        #expect(h.soma.modelName == "u/m · high (Soma account default)")
+        #expect(h.soma.status?.ownChoice == .init())
+        #expect(h.soma.status?.accountPage?.absoluteString == "https://soma.example/dashboard/settings")
+        await h.soma.choose(.init(upstream: "u", model: "n", effort: .low))
+        #expect(try h.calls().last == "use --effort low u n")
+        await h.soma.choose(.init())
+        #expect(try h.calls().last == "use --account-default")
+        try h.answer(#""source":"none","state":"missing","message":"revoke it in Soma""#)
+        await h.soma.disconnect()
+        #expect(try h.calls().last == "disconnect")
+        #expect(h.soma.notice == "revoke it in Soma")
+        #expect(h.soma.summary == "Not connected")
+    }
+
+    @Test func offersTheServerOfAnotherRuntimeWithoutConnecting() async throws {
+        let name = "callosum-soma-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let first = try Harness(suggestion: .init(defaults: defaults)), second = try Harness(suggestion: .init(defaults: defaults))
+        defer { first.fixture.remove(); second.fixture.remove() }
+        try first.answer(#""source":"connection","state":"ready","endpoint":"https://soma.example""#)
+        await first.soma.reload().value
+        await second.soma.reload().value
+        #expect(second.soma.endpoint == "https://soma.example")
+        #expect(try second.calls() == ["status"])
+    }
+
+    @Test func neverPassesACredentialInTheAddressToACommand() async throws {
+        let h = try Harness()
+        defer { h.fixture.remove() }
+        await h.soma.reload().value
+        h.soma.endpoint = "https://ada:secret@soma.example"
+        await h.soma.connect()
+        #expect(h.soma.failure?.contains("only the server’s address") == true)
+        #expect(try h.calls() == ["status"])
+    }
+
     private func until(_ condition: @MainActor () -> Bool) async {
         let deadline = ContinuousClock.now + .seconds(5)
         while !condition(), ContinuousClock.now < deadline { try? await Task.sleep(for: .milliseconds(10)) }
@@ -106,7 +148,7 @@ import Testing
         let soma: HostSoma
 
         /// The host answers with the file `status`; connect opens a sign-in.
-        init() throws {
+        init(suggestion: SomaServerSuggestion? = nil) throws {
             let f = try Fixture()
             fixture = f
             let tool = try f.script("callosum", #"""
@@ -121,7 +163,7 @@ import Testing
                 esac
                 /bin/cat "$root/status"
                 """#)
-            soma = HostSoma(retryDelay: .milliseconds(20)) { PersonalHostCommand(executable: tool, credential: Data("credential".utf8)) }
+            soma = HostSoma(retryDelay: .milliseconds(20), suggestion: suggestion) { PersonalHostCommand(executable: tool, credential: Data("credential".utf8)) }
             try answer(#""source":"none","state":"missing""#)
             try f.write(#"{"version":1,"source":"none","state":"missing",\#(signIn("pending", more: #","user_code":"BCDF-2345","verification_url":"https://soma.example/oauth/device""#))}"#, to: "pending")
         }

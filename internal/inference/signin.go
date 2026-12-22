@@ -18,7 +18,11 @@ const (
 	signInClientID  = "callosum"
 	deviceGrantType = "urn:ietf:params:oauth:grant-type:device_code"
 	maxSignInBytes  = 64 << 10
-	maxLabelBytes   = 256 // Soma's limit
+
+	// ScopeInference limits a token to finding and running models, reading
+	// the account's preferences and revoking itself.
+	ScopeInference = "inference"
+	maxLabelBytes  = 256 // Soma's limit
 
 	defaultSignInLifetime = 10 * time.Minute
 	maxSignInLifetime     = 30 * time.Minute
@@ -38,6 +42,9 @@ var (
 	ErrSignInExpired = errors.New("the code expired")
 	// ErrSignInDenied means the sign-in was refused by the user.
 	ErrSignInDenied = errors.New("the sign-in was denied")
+	// ErrSignInUnscoped means Soma issued a token that is not limited to
+	// inference, as versions without scopes do. It must not be used.
+	ErrSignInUnscoped = errors.New("the token is not limited to inference")
 	// ErrSignInRefused means that this sign-in cannot complete.
 	ErrSignInRefused = errors.New("the sign-in could not be completed")
 )
@@ -45,12 +52,15 @@ var (
 var userCode = regexp.MustCompile(`^[A-Za-z0-9-]{4,32}$`)
 
 // DeviceSignIn is one device authorization a Soma server issued (RFC 8628,
-// as served by Soma d96eef20e169, pkg/server/oauth_device.go).
+// as described in Soma's docs/server.md).
 type DeviceSignIn struct {
 	// UserCode is what the user enters at VerificationURL, a page of the
 	// same server.
 	UserCode, VerificationURL string
-	Lifetime, Interval        time.Duration
+	// VerificationURLComplete is that page with the code filled in, or "".
+	// Opening it approves nothing.
+	VerificationURLComplete string
+	Lifetime, Interval      time.Duration
 
 	endpoint, deviceCode string
 }
@@ -66,8 +76,8 @@ type DeviceToken struct {
 // address, without credentials, query or fragment.
 func CheckEndpoint(endpoint string) error { return checkEndpoint(endpoint) }
 
-// StartDeviceSignIn asks the Soma server at endpoint for a code. label names
-// the token in Soma. Errors are safe to show and quote nothing Soma sent.
+// StartDeviceSignIn asks the Soma server at endpoint for a code to approve a
+// token limited to inference. label names the token in Soma. Errors are safe to show and quote nothing Soma sent.
 func StartDeviceSignIn(ctx context.Context, endpoint, label string) (DeviceSignIn, error) {
 	if err := checkEndpoint(endpoint); err != nil {
 		return DeviceSignIn{}, err
@@ -79,10 +89,13 @@ func StartDeviceSignIn(ctx context.Context, endpoint, label string) (DeviceSignI
 		DeviceCode      string `json:"device_code"`
 		UserCode        string `json:"user_code"`
 		VerificationURI string `json:"verification_uri"`
+		CompleteURI     string `json:"verification_uri_complete"`
 		ExpiresIn       int    `json:"expires_in"`
 		Interval        int    `json:"interval"`
 	}
-	status, err := postSignIn(ctx, endpoint, "/oauth/device", map[string]string{"client_id": signInClientID, "label": label}, &reply)
+	status, err := postSignIn(ctx, endpoint, "/oauth/device", map[string]string{
+		"client_id": signInClientID, "label": label, "scope": ScopeInference,
+	}, &reply)
 	switch {
 	case status == 0:
 		return DeviceSignIn{}, errors.New("the connection to Soma failed; check the endpoint")
@@ -95,8 +108,12 @@ func StartDeviceSignIn(ctx context.Context, endpoint, label string) (DeviceSignI
 	case !samePlace(endpoint, reply.VerificationURI):
 		return DeviceSignIn{}, errors.New("Soma named an approval page outside its own address; check the endpoint and the proxy in front of it") //nolint:staticcheck // ST1005: Soma is a name.
 	}
+	complete := reply.CompleteURI
+	if complete != reply.VerificationURI+"?user_code="+url.QueryEscape(reply.UserCode) {
+		complete = "" // the user types the code instead
+	}
 	return DeviceSignIn{
-		UserCode: reply.UserCode, VerificationURL: reply.VerificationURI,
+		UserCode: reply.UserCode, VerificationURL: reply.VerificationURI, VerificationURLComplete: complete,
 		Lifetime: seconds(reply.ExpiresIn, defaultSignInLifetime, maxSignInLifetime),
 		Interval: seconds(reply.Interval, defaultPollInterval, maxPollInterval),
 		endpoint: endpoint, deviceCode: reply.DeviceCode,
@@ -104,12 +121,14 @@ func StartDeviceSignIn(ctx context.Context, endpoint, label string) (DeviceSignI
 }
 
 // Poll asks once whether the sign-in was approved. Soma issues the token
-// with the first answer after the approval and forgets the sign-in.
+// with the first answer after the approval and forgets the sign-in. With
+// ErrSignInUnscoped it returns the token too, only for Discard.
 func (d DeviceSignIn) Poll(ctx context.Context) (DeviceToken, error) {
 	var reply struct {
 		AccessToken string `json:"access_token"`
 		TokenID     string `json:"token_id"`
 		User        string `json:"user"`
+		Scope       string `json:"scope"`
 		Error       string `json:"error"`
 	}
 	status, err := postSignIn(ctx, d.endpoint, "/oauth/token",
@@ -122,7 +141,11 @@ func (d DeviceSignIn) Poll(ctx context.Context) (DeviceToken, error) {
 		if err != nil || ValidateConnection(Config{Endpoint: d.endpoint, Token: token}) != nil {
 			return DeviceToken{}, ErrSignInRefused
 		}
-		return DeviceToken{Token: token, ID: reply.TokenID, User: shownUser(reply.User, token)}, nil
+		issued := DeviceToken{Token: token, ID: reply.TokenID, User: shownUser(reply.User, token)}
+		if reply.Scope != ScopeInference {
+			return issued, ErrSignInUnscoped
+		}
+		return issued, nil
 	}
 	switch reply.Error {
 	case "authorization_pending":
@@ -137,17 +160,37 @@ func (d DeviceSignIn) Poll(ctx context.Context) (DeviceToken, error) {
 	return DeviceToken{}, ErrSignInRefused
 }
 
-// Discard revokes a token this sign-in issued but nobody will use. It is
-// best effort: otherwise the token stays listed in Soma.
-func (d DeviceSignIn) Discard(ctx context.Context, t DeviceToken) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, strings.TrimRight(d.endpoint, "/")+"/v1/tokens/"+url.PathEscape(t.ID), nil)
-	if err != nil || t.ID == "" {
-		return
+// Discard revokes a token this sign-in issued but nobody will use. It reports
+// whether Soma confirmed that; otherwise the token stays listed in Soma.
+func (d DeviceSignIn) Discard(ctx context.Context, t DeviceToken) bool {
+	return RevokeToken(ctx, Config{Endpoint: d.endpoint, Token: t.Token}, t.ID)
+}
+
+// RevokeToken lets the token of cfg revoke itself, and no other token. id
+// names it at Soma; when empty, Soma is asked for it. It reports whether the
+// token no longer works.
+func RevokeToken(ctx context.Context, cfg Config, id string) bool {
+	if id == "" {
+		var who struct {
+			TokenID string `json:"token_id"`
+		}
+		reason := fetchCatalog(ctx, cfg, "/v1/whoami", &who)
+		if reason != "" || who.TokenID == "" {
+			return reason == credentialRejected
+		}
+		id = who.TokenID
 	}
-	setSomaHeaders(req, t.Token)
-	if res, err := noRedirects().Do(req); err == nil {
-		_ = res.Body.Close()
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, strings.TrimRight(cfg.Endpoint, "/")+"/v1/tokens/"+url.PathEscape(id), nil)
+	if err != nil {
+		return false
 	}
+	setSomaHeaders(req, cfg.Token)
+	res, err := noRedirects().Do(req)
+	if err != nil {
+		return false
+	}
+	_ = res.Body.Close()
+	return res.StatusCode/100 == 2 || res.StatusCode == http.StatusUnauthorized
 }
 
 // CheckCredential asks Soma whom the token of cfg belongs to, without an

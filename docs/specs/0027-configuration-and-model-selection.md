@@ -19,9 +19,13 @@ callosum [--model M] [--effort E]                             # interactive sess
 
 ### Settings and precedence
 
-Highest first: the request (a flag, a session command or an embedding caller's `Request.Model`), environment, project file, user file, built-in default. Each setting resolves on its own. The environment is a default like the files: the client passes its `SOMA_*` values to the runtime as defaults, and they are never written to a settings file or the history.
+Highest first: the request (a flag, a session command or an embedding caller's `Request.Model`), environment, project file, user file, the Soma account of a connection, built-in default. Each setting resolves on its own. The environment is a default like the files: the client passes its `SOMA_*` values to the runtime as defaults, and they are never written to a settings file or the history.
 
-A Soma connection made by [device sign-in](0072-managed-hosting.md) ranks between the request and the environment, with source `connection`. It supplies the endpoint and token together, and the upstream and model chosen for it. The runtime keeps it in `soma.json` in its data directory, private to the OS user; it is not a settings file and is not edited by hand.
+A Soma connection made by [device sign-in](0072-managed-hosting.md) ranks between the request and the environment, with source `connection`. It supplies the endpoint and token together, and the upstream, model and effort chosen for it.
+
+The preferences of that connection's Soma account (`GET /v1/preferences`) rank just above the built-in default, with source `account`. The account's model applies only with its upstream, and its effort only with its model, unless it names no model. New work reads them, waiting at most three seconds, and otherwise uses the last known ones, kept in `soma-account.json`. Offline views such as `config` use that copy; an ephemeral run does not write it. Continuations, side questions and handoffs keep their saved target. A manually configured token does not use account preferences.
+
+ The runtime keeps it in `soma.json` in its data directory, private to the OS user; it is not a settings file and is not edited by hand.
 
 | Setting | Request | Environment | Project file | User file | Built-in |
 | --- | --- | --- | --- | --- | --- |
@@ -53,7 +57,7 @@ effort=high source=request
 token=set source=env
 ```
 
-- `source` is `request`, `connection`, `env`, `project`, `user` or `default`. File `status` is `loaded`, `absent` or, without a usable data directory or workspace, `unavailable` with the path `none`.
+- `source` is `request`, `connection`, `env`, `project`, `user`, `account` or `default`. File `status` is `loaded`, `absent` or, without a usable data directory or workspace, `unavailable` with the path `none`.
 - Values are Go-quoted strings; an unset one is the bare word `unset` with `source=default`. `effort` is always a bare word.
 - The token is shown only as `set` or `unset`. An endpoint that does not parse, or carries user information, a query or a fragment, is shown as `endpoint=redacted`.
 - It accepts `--model` and `--effort` to preview them, and no other flag. It does not apply the saved-conversation rule below, which depends on the conversation.
@@ -71,7 +75,7 @@ Here `model_source` may also be `conversation` (below).
 
 - A configured effort is sent as `thinking` with every model request of the run, including the requests of its delegated children. With `default` no effort is sent.
 - Before a run with an effort is accepted, Callosum asks Soma for the upstream's model catalog (one `GET /v1/info`, token as bearer header, no redirects, bounded to 10 s and 4 MiB; nothing is cached or written). The run is refused, with exit 1 and `nothing was sent`, when the model does not list that effort (the message lists what it supports), when the model does not reason and the effort is not `off`, when Soma would send no effort for that level, when the catalog does not list the model, or when the catalog cannot be read. The refusal names `--effort default`. Nothing is accepted, saved or sent to a model.
-- With `default` no catalog request is made, so a run without an effort contacts Soma exactly as before.
+- With `default` no catalog request is made, so a run without an effort contacts Soma exactly as before, except that new work on a connection reads the account preferences.
 
 ### Model choices between turns
 

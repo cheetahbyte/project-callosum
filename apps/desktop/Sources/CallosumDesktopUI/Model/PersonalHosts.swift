@@ -33,12 +33,15 @@ final class PersonalHost: Identifiable {
         return try await connection()
     }
     /// The host's own Soma account. Needs no assistant on the host.
-    @ObservationIgnored private(set) lazy var soma = HostSoma(retryDelay: retryDelay * 2) { [weak self] in
+    @ObservationIgnored private(set) lazy var soma = HostSoma(retryDelay: retryDelay * 2, suggestion: suggestion) { [weak self] in
         guard let self else { throw CancellationError() }
         return try await connection()
     }
 
-    init(address: String, store: any HostCredentialStore, retryDelay: Duration) {
+    @ObservationIgnored private let suggestion: SomaServerSuggestion?
+
+    init(address: String, store: any HostCredentialStore, retryDelay: Duration, suggestion: SomaServerSuggestion? = nil) {
+        self.suggestion = suggestion
         self.address = address
         self.store = store
         self.retryDelay = retryDelay
@@ -177,11 +180,14 @@ final class PersonalHostsModel {
     /// Called with a host whose chats are no longer valid.
     @ObservationIgnored private let onDrop: @MainActor (String) -> Void
 
-    init(store: (any HostCredentialStore)?, retryDelay: Duration, executable: @escaping @MainActor () -> URL?,
+    @ObservationIgnored private let suggestion: SomaServerSuggestion?
+
+    init(store: (any HostCredentialStore)?, retryDelay: Duration, suggestion: SomaServerSuggestion? = nil, executable: @escaping @MainActor () -> URL?,
          onDrop: @escaping @MainActor (String) -> Void) {
         self.store = store
         self.retryDelay = retryDelay
         self.executable = executable
+        self.suggestion = suggestion
         self.onDrop = onDrop
     }
 
@@ -197,7 +203,7 @@ final class PersonalHostsModel {
                 let saved = try await Task.detached { try store.addresses() }.value
                 storeError = nil
                 let known = Dictionary(uniqueKeysWithValues: hosts.map { ($0.address, $0) })
-                hosts = saved.map { known[$0] ?? PersonalHost(address: $0, store: store, retryDelay: retryDelay) }
+                hosts = saved.map { known[$0] ?? PersonalHost(address: $0, store: store, retryDelay: retryDelay, suggestion: suggestion) }
             } catch {
                 storeError = error.localizedDescription
             }

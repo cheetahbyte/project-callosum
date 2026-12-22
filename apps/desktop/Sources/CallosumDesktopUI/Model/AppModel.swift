@@ -136,9 +136,23 @@ public final class AppModel {
         }
     }
 
+    @ObservationIgnored private lazy var somaServer = SomaServerSuggestion(defaults: defaults)
+    @ObservationIgnored private var localSoma: LocalSoma?
+    /// The Soma account of this Mac's own runtime. Paired hosts have theirs.
+    @ObservationIgnored private(set) lazy var soma = HostSoma(
+        retryDelay: hostReconnectDelay, isThisMac: true, suggestion: somaServer
+    ) { [weak self] in
+        guard let self, let tool = callosum else { throw CommandError.invalidRequest("Choose Callosum in Settings.") }
+        if let localSoma, localSoma.executable == tool { return localSoma }
+        localSoma?.stop()
+        let command = LocalSoma(executable: tool)
+        localSoma = command
+        return command
+    }
+
     /// The runtimes on other computers this Mac is paired with.
     @ObservationIgnored private(set) lazy var personalHosts = PersonalHostsModel(
-        store: hostCredentials, retryDelay: hostReconnectDelay
+        store: hostCredentials, retryDelay: hostReconnectDelay, suggestion: somaServer
     ) { [weak self] in
         self?.callosum
     } onDrop: { [weak self] address in
@@ -256,6 +270,8 @@ public final class AppModel {
         agentChats.stopAll()
         stopStandaloneChats()
         personalHosts.detach()
+        soma.stopFollowing()
+        localSoma?.stop()
     }
 
     func assistantModelChoice(_ id: String) -> TurnModelChoice {

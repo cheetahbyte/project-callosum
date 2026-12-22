@@ -33,20 +33,24 @@ callosum server status
 Each person connects their own runtime from their Mac after [pairing it](#invite-a-device):
 
 1. Open **Settings → Personal Hosts**, enter the address of your Soma server under the host and click **Connect Soma**.
-2. Click **Open Approval Page**, sign in to Soma and enter the code shown on the Mac.
-3. Choose a model.
+2. Click **Open Approval Page**, sign in to Soma, check that the page shows the code on the Mac and select **Approve**. Older Soma versions ask you to type the code.
+3. The runtime uses the default model and effort of your Soma account. To use others on this runtime, choose a model.
+
+The Mac suggests the address you used before. Each runtime still needs its own approval.
+
+The token can only run models and read your preferences. This needs a Soma server that supports limited tokens. With an older one, the runtime revokes the token, saves nothing and says so. Connections made before this keep their full access until you reconnect.
 
 The runtime, not the Mac, talks to Soma. Use an `https` address that both can reach. The runtime waits for the approval even if the Mac disconnects, but a restart ends an open sign-in. No restart is needed afterwards.
 
-The runtime keeps the token in `.callosum/soma.json` in that person's home, readable only by their account, and sends it only to the address it was issued for. The person's agents run as the same account, so treat the token as readable by them. Soma lists it as *Callosum on HOSTNAME*. After it is revoked there, the Mac asks to connect again; pairing and other people's runtimes are not affected. Connecting again does not revoke the earlier token.
+The runtime keeps the token in `.callosum/soma.json` in that person's home, readable only by their account, and sends it only to the address it was issued for. The person's agents run as the same account, so treat the token as readable by them. Soma lists it as *Callosum on HOSTNAME*. After it is revoked there, the Mac asks to connect again; pairing and other people's runtimes are not affected. Connecting again does not revoke the earlier token. **Disconnect…** revokes this runtime's token and no other. If Soma does not confirm that, revoke it there under connected applications.
 
 Saved chats are tied to the exact address they started with. Connecting to a different server leaves them readable, but new messages in them are refused.
 
-Without a Mac app, use `callosum host soma --credential-file FILE connect https://soma.example`, then `status`, `models` and `use UPSTREAM MODEL`.
+Without a Mac app, use `callosum host soma --credential-file FILE connect https://soma.example`, then `status`, `models`, `use [--effort E] UPSTREAM MODEL`, `use --account-default` and `disconnect`.
 
 ### Configure it by hand
 
-Existing settings in the credentials file keep working. A connection made from the Mac replaces them completely, also after its token is revoked: the runtime never falls back to the operator's token. To return to them, stop the service, delete `soma.json` and start it again.
+Existing settings in the credentials file keep working. A connection made from the Mac replaces them completely, also after its token is revoked: the runtime never falls back to the operator's token. To return to them, disconnect the runtime. An upstream, model or effort set there also overrides the Soma account's default while the runtime is connected.
 
 ```sh
 sudoedit /etc/callosum/credentials/ada.env

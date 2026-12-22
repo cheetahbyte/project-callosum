@@ -1,6 +1,7 @@
 package hosted
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
@@ -30,6 +31,7 @@ func (h *Host) somaRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/soma/sign-in", durable(refusal, h.handleSomaSignIn))
 	mux.HandleFunc("POST /v1/soma/sign-in/cancel", durable(refusal, h.handleSomaCancel))
 	mux.HandleFunc("POST /v1/soma/model", durable(refusal, h.handleSomaModel))
+	mux.HandleFunc("POST /v1/soma/disconnect", durable(refusal, h.handleSomaDisconnect))
 }
 
 func (h *Host) writeSoma(w http.ResponseWriter, req *http.Request) {
@@ -83,14 +85,14 @@ func (h *Host) handleSomaCancel(w http.ResponseWriter, req *http.Request) {
 func (h *Host) handleSomaModel(w http.ResponseWriter, req *http.Request) {
 	var input wire.SomaModelRequest
 	msg := decodeBody(w, req, &input, "Soma model request")
-	if msg == "" && (input.Upstream == "" || input.Model == "") {
-		msg = "upstream and model are required"
+	if msg == "" && input != (wire.SomaModelRequest{}) && (input.Upstream == "" || input.Model == "") {
+		msg = "upstream and model are required together"
 	}
 	if msg != "" {
 		h.writeError(w, http.StatusBadRequest, wire.CodeInvalidRequest, msg)
 		return
 	}
-	save, err := h.soma.ChooseModel(req.Context(), input.Upstream, input.Model)
+	save, err := h.soma.ChooseModel(req.Context(), input.Upstream, input.Model, input.Effort)
 	if err == nil && !h.accept(w, req, func() { err = save() }) {
 		return
 	}
@@ -99,6 +101,24 @@ func (h *Host) handleSomaModel(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	h.writeSoma(w, req)
+}
+
+func (h *Host) handleSomaDisconnect(w http.ResponseWriter, req *http.Request) {
+	var revoke func(context.Context) string
+	var err error
+	if !h.accept(w, req, func() { revoke, err = h.soma.Disconnect() }) {
+		return
+	}
+	if err != nil {
+		h.refuseSoma(w, err)
+		return
+	}
+	message := revoke(req.Context())
+	status := h.soma.Status(req.Context())
+	if message != "" {
+		status.Message = message
+	}
+	h.writeJSON(w, http.StatusOK, status)
 }
 
 func (h *Host) refuseSoma(w http.ResponseWriter, err error) {

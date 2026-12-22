@@ -43,7 +43,7 @@ struct PersonalHostsPanel: View {
                         Text(verbatim: host.address)
                         Text(status(of: host)).textSelection(.enabled)
                     }
-                    HostSomaRows(soma: host.soma, address: host.address)
+                    HostSomaRows(soma: host.soma, place: host.address)
                 }
             }
         }

@@ -429,6 +429,7 @@ func (rt *Runtime) runEphemeral(ctx context.Context, req Request, emit func(Even
 	if err != nil {
 		return inference.Result{}, err
 	}
+	eff = rt.withAccount(ctx, eff, req)
 	cfg, err := rt.target(ctx, eff, req)
 	if err != nil {
 		return inference.Result{}, err

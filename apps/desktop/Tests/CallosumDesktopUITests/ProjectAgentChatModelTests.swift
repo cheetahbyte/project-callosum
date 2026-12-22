@@ -27,27 +27,6 @@ import Testing
         #expect(h.model.agentChats.selected?.turns.value?.map(\.runID) == ["run-chat"])
     }
 
-    @Test func providerSettingsCheckTheOpenAgentChatWithoutSelectingAProject() async throws {
-        let h = try Harness()
-        defer { h.fixture.remove() }
-        await h.model.refresh().value
-        let entry = try #require(h.model.agentChats.entries.value?.first)
-        let provider = ProviderSetupModel()
-        #expect(provider.status(for: ProviderSetupModel.settingsRequest(for: h.model)) == .noCheckout)
-
-        await h.model.agentChats.open(entry).value
-        let request = ProviderSetupModel.settingsRequest(for: h.model)
-        await provider.load(request)
-        guard case .loaded(let setup) = provider.status(for: request) else {
-            Issue.record("Provider Setup did not load for the open agent chat")
-            return
-        }
-        #expect(setup.missing == [.upstream])
-        #expect(try h.fixture.directory(of: "callosum") == h.fixture.checkout.path)
-        #expect(h.model.selectedCheckout == nil)
-        #expect(h.model.agentChats.selected?.entry.id == entry.id)
-    }
-
     @Test func assignmentAndTakeoverDoNotReplaceTheDedicatedChat() async throws {
         let h = try Harness()
         defer { h.fixture.remove() }

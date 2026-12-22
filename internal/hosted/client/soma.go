@@ -28,9 +28,16 @@ func (c *Client) CancelSomaSignIn(ctx context.Context, id string) (runtime.SomaS
 	return c.changeSoma(ctx, "/v1/soma/sign-in/cancel", wire.SomaCancelRequest{ID: id})
 }
 
-// ChooseSomaModel sets the default model of the host's Soma connection.
-func (c *Client) ChooseSomaModel(ctx context.Context, upstream, model string) (runtime.SomaStatus, error) {
-	return c.changeSoma(ctx, "/v1/soma/model", wire.SomaModelRequest{Upstream: upstream, Model: model})
+// ChooseSomaModel sets the default model of the host's Soma connection. With
+// only empty values the host follows the Soma account's preferences.
+func (c *Client) ChooseSomaModel(ctx context.Context, upstream, model, effort string) (runtime.SomaStatus, error) {
+	return c.changeSoma(ctx, "/v1/soma/model", wire.SomaModelRequest{Upstream: upstream, Model: model, Effort: effort})
+}
+
+// DisconnectSoma makes the host forget its Soma connection and revoke that
+// connection's token.
+func (c *Client) DisconnectSoma(ctx context.Context) (runtime.SomaStatus, error) {
+	return c.changeSoma(ctx, "/v1/soma/disconnect", struct{}{})
 }
 
 func (c *Client) changeSoma(ctx context.Context, path string, req any) (runtime.SomaStatus, error) {

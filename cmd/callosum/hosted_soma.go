@@ -15,13 +15,17 @@ const hostSomaUsage = `Usage: callosum host soma --credential-file FILE status
        callosum host soma --credential-file FILE connect [ENDPOINT]
        callosum host soma --credential-file FILE cancel SIGN_IN_ID
        callosum host soma --credential-file FILE models
-       callosum host soma --credential-file FILE use UPSTREAM MODEL
+       callosum host soma --credential-file FILE use [--effort E] UPSTREAM MODEL
+       callosum host soma --credential-file FILE use --account-default
+       callosum host soma --credential-file FILE disconnect
 
 Connect a paired personal host to Soma. FILE is as for host assistant.
 connect prints a code and the page to approve it on, as JSON, and returns;
 the host waits for the approval. status shows how it went. Without ENDPOINT
-the host keeps the one it uses. The Soma token stays on the host and is
-never printed. use sets the default model, which models lists.`
+the host keeps the one it uses. The Soma token is limited to inference,
+stays on the host and is never printed. The host uses the default model of
+your Soma account unless use sets another, which models lists. disconnect
+revokes only this host's token. For this computer, see: callosum soma --help.`
 
 // hostSomaCommand runs `callosum host soma ...` against a paired host. The
 // sign-in belongs to the host; this prints what the host reports.
@@ -33,9 +37,8 @@ func hostSomaCommand(args []string, in io.Reader, out, errOut io.Writer) int {
 	if errors.Is(err, flag.ErrHelp) {
 		return printText(out, hostSomaUsage)
 	}
-	pos := flags.Args()
-	arity, known := map[string][2]int{"status": {1, 1}, "connect": {1, 2}, "cancel": {2, 2}, "models": {1, 1}, "use": {3, 3}}[flags.Arg(0)]
-	if err != nil || strings.TrimSpace(*file) == "" || !known || len(pos) < arity[0] || len(pos) > arity[1] || blank(pos) {
+	r, ok := parseSoma(flags.Args(), map[string][2]int{"status": {0, 0}, "connect": {0, 1}, "cancel": {1, 1}, "models": {0, 0}, "disconnect": {0, 0}})
+	if err != nil || strings.TrimSpace(*file) == "" || !ok {
 		_, _ = fmt.Fprintln(errOut, hostSomaUsage)
 		return 2
 	}
@@ -46,15 +49,21 @@ func hostSomaCommand(args []string, in io.Reader, out, errOut io.Writer) int {
 	}
 	defer c.CloseIdleConnections()
 	h := hostedAssistants{c: c, out: out, errOut: errOut}
-	switch pos[0] {
+	switch r.sub {
 	case "models":
 		return showHosted(h, c.Models)
 	case "connect":
-		return showHosted(h, func(ctx context.Context) (runtime.SomaStatus, error) { return c.SignInSoma(ctx, flags.Arg(1)) })
+		return showHosted(h, func(ctx context.Context) (runtime.SomaStatus, error) {
+			return c.SignInSoma(ctx, strings.Join(r.args, ""))
+		})
 	case "cancel":
-		return showHosted(h, func(ctx context.Context) (runtime.SomaStatus, error) { return c.CancelSomaSignIn(ctx, pos[1]) })
+		return showHosted(h, func(ctx context.Context) (runtime.SomaStatus, error) { return c.CancelSomaSignIn(ctx, r.args[0]) })
 	case "use":
-		return showHosted(h, func(ctx context.Context) (runtime.SomaStatus, error) { return c.ChooseSomaModel(ctx, pos[1], pos[2]) })
+		return showHosted(h, func(ctx context.Context) (runtime.SomaStatus, error) {
+			return c.ChooseSomaModel(ctx, r.upstream, r.model, r.effort)
+		})
+	case "disconnect":
+		return showHosted(h, c.DisconnectSoma)
 	}
 	return showHosted(h, c.Soma)
 }

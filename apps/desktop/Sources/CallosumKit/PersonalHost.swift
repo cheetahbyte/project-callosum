@@ -20,7 +20,7 @@ public struct HostEnrollment: Sendable, Equatable {
 
 /// The assistants of one personal host, through `callosum host assistant`.
 /// The credential travels on stdin only. Nothing here falls back to local work.
-public struct PersonalHostCommand: Sendable, Hashable {
+public struct PersonalHostCommand: SomaCommand, Hashable {
     public let executable: URL
     public let credential: Data
     /// The limit for everything but a chat turn.
@@ -78,12 +78,11 @@ public struct PersonalHostCommand: Sendable, Hashable {
         return try await soma(["cancel", id])
     }
 
-    /// Sets the default model of the host's Soma connection.
-    public func chooseSomaModel(upstream: String, model: String) async throws -> SomaStatus {
-        try Callosum.require(upstream, "upstream")
-        try Callosum.require(model, "model")
-        return try await soma(["use", upstream, model])
+    public func chooseSomaModel(_ choice: TurnModelChoice) async throws -> SomaStatus {
+        try await soma(Self.useArguments(choice))
     }
+
+    public func disconnectSoma() async throws -> SomaStatus { try await soma(["disconnect"]) }
 
     /// The models the host's own Soma account offers.
     public func models() async throws -> ModelCatalog {

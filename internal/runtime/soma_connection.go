@@ -6,9 +6,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode"
 
+	"github.com/cheetahbyte/project-callosum/internal/config"
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 )
 
@@ -29,10 +31,16 @@ type somaConnection struct {
 	Version  int    `json:"version"`
 	Endpoint string `json:"endpoint"`
 	Token    string `json:"token"`
-	User     string `json:"user,omitempty"`
-	// Upstream and Model are the target chosen for new work, or "".
+	// TokenID names the token at Soma, to revoke it. Scope is what the token
+	// is limited to; it is "" for one with full access, from before scopes.
+	TokenID string `json:"token_id,omitempty"`
+	Scope   string `json:"scope,omitempty"`
+	User    string `json:"user,omitempty"`
+	// Upstream and Model are the target chosen for new work, or "" to follow
+	// the account's preferences. Effort is chosen with them, or "".
 	Upstream string `json:"upstream,omitempty"`
 	Model    string `json:"model,omitempty"`
+	Effort   string `json:"effort,omitempty"`
 }
 
 // readSomaConnection returns the connection of dataDir, or nil when there is
@@ -53,7 +61,8 @@ func readSomaConnection(dataDir string) (*somaConnection, error) {
 	var c somaConnection
 	if err != nil || json.Unmarshal(data, &c) != nil || c.Version != 1 ||
 		inference.ValidateConnection(inference.Config{Endpoint: c.Endpoint, Token: c.Token}) != nil ||
-		(c.Upstream == "") != (c.Model == "") || strings.IndexFunc(c.Upstream+c.Model, unicode.IsControl) >= 0 {
+		(c.Upstream == "") != (c.Model == "") || strings.IndexFunc(c.Upstream+c.Model, unicode.IsControl) >= 0 ||
+		c.Effort != "" && (c.Model == "" || c.Effort != EffortDefault && !slices.Contains(config.Efforts, c.Effort)) {
 		return nil, errSomaConnection
 	}
 	return &c, nil
@@ -66,7 +75,12 @@ func writeSomaConnection(dataDir string, c somaConnection) error {
 		return ErrNoDataDir
 	}
 	c.Version = 1
-	data, err := json.Marshal(c)
+	return writePrivate(dataDir, somaConnectionFile, c)
+}
+
+// writePrivate replaces the file name in dataDir with v as JSON.
+func writePrivate(dataDir, name string, v any) error {
+	data, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}
@@ -85,5 +99,5 @@ func writeSomaConnection(dataDir string, c somaConnection) error {
 	if err = errors.Join(err, f.Close()); err != nil {
 		return err
 	}
-	return os.Rename(f.Name(), filepath.Join(dataDir, somaConnectionFile))
+	return os.Rename(f.Name(), filepath.Join(dataDir, name))
 }

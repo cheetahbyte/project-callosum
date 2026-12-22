@@ -2,11 +2,13 @@ import AppKit
 import CallosumKit
 import SwiftUI
 
-/// The rows of a personal host that connect it to its user's Soma account.
+/// The rows that connect one runtime to its user's Soma account.
 struct HostSomaRows: View {
     @Bindable var soma: HostSoma
-    let address: String
+    /// The runtime's name, such as a host's address.
+    let place: String
     @Environment(\.openURL) private var openURL
+    @State private var isDisconnecting = false
 
     var body: some View {
         if let signIn = soma.openSignIn {
@@ -38,7 +40,9 @@ struct HostSomaRows: View {
             }
         } label: {
             Text("Soma code")
-            Text("Sign in to \(signIn.endpoint) and enter this code to connect \(address).")
+            Text(signIn.needsCodeTyped
+                 ? "Sign in to \(signIn.endpoint) and enter this code to connect \(place)."
+                 : "Sign in to \(signIn.endpoint), check that it shows this code, then approve \(place).")
         }
         if let expires = signIn.expiresAt, expires > .now {
             LabeledContent("Expires in") { Text(timerInterval: .now...expires).monospacedDigit() }
@@ -63,36 +67,59 @@ struct HostSomaRows: View {
             Text("Soma")
             Text(soma.summary).textSelection(.enabled)
             if let outcome = soma.outcome { Text(outcome).textSelection(.enabled) }
+            if let notice = soma.notice { Text(notice).textSelection(.enabled) }
+            if soma.isThisMac, soma.status?.state == .missing {
+                Text("Only needed to run assistants and agents on this Mac. Paired hosts use their own connections.")
+            }
+            if soma.status?.hasFullAccess == true {
+                Text("This connection has full account access. Reconnect to limit it to inference, then revoke the old one in Soma.")
+            }
         }
         TextField("Soma server", text: $soma.endpoint, prompt: Text(verbatim: "https://soma.example"))
             .autocorrectionDisabled()
             .onSubmit(connect)
             .disabled(soma.isChanging)
             .help("Chats stay tied to the server they started with. Another server needs new chats.")
-        Button(soma.status?.source == .connection ? "Reconnect Soma" : "Connect Soma", action: connect)
-            .disabled(soma.isChanging)
+        HStack {
+            Button(soma.isConnected ? "Reconnect Soma" : "Connect Soma", action: connect)
+            if soma.isConnected {
+                Button("Disconnect…") { isDisconnecting = true }
+                    .accessibilityLabel("Disconnect \(place) from Soma")
+                if let page = soma.status?.accountPage {
+                    Button("Manage in Soma") { openURL(page) }
+                        .help("Set your account’s default model and review connected applications.")
+                }
+            }
+        }
+        .disabled(soma.isChanging)
+        .alert("Disconnect \(place) from Soma?", isPresented: $isDisconnecting) {
+            Button("Disconnect", role: .destructive) { Task { await soma.disconnect() } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Work that needs a model stops here. Other computers stay connected, and chats are kept.")
+        }
         if soma.canChooseModel {
             LabeledContent {
-                TurnModelPicker(choice: model, isNew: true, discover: { try await soma.models() }, hostDefault: true, source: address)
+                SomaModelPicker(soma: soma, source: place)
             } label: {
                 Text("Model")
-                Text(verbatim: modelName)
+                Text(verbatim: soma.modelName)
             }
         }
     }
 
-    private var model: Binding<TurnModelChoice> {
-        Binding {
-            TurnModelChoice(upstream: soma.status?.upstream ?? "", model: soma.status?.model ?? "")
-        } set: { choice in
-            Task { await soma.choose(choice) }
-        }
-    }
-
-    private var modelName: String {
-        let names = [soma.status?.upstream, soma.status?.model].compactMap { $0 }.filter { !$0.isEmpty }
-        return names.isEmpty ? "Choose a model before chatting." : names.joined(separator: "/")
-    }
-
     private func connect() { Task { await soma.connect() } }
+}
+
+/// Chooses the default model of one runtime, or follows the Soma account.
+struct SomaModelPicker: View {
+    let soma: HostSoma
+    let source: String
+
+    var body: some View {
+        TurnModelPicker(choice: Binding { soma.status?.ownChoice ?? .init() } set: { choice in
+            Task { await soma.choose(choice) }
+        }, isNew: true, discover: { try await soma.models() }, hostDefault: true,
+                        accountDefault: soma.status?.knowsAccountDefault == true, source: source)
+    }
 }

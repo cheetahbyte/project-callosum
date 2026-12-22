@@ -5,9 +5,14 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/cheetahbyte/soma/pkg/wire"
 )
+
+// preferencesTimeout is short: new work waits for the answer and can go on
+// without it.
+const preferencesTimeout = 3 * time.Second
 
 // CatalogModel identifies a target and its supported explicit efforts.
 type CatalogModel struct {
@@ -26,6 +31,32 @@ type CatalogFailure struct {
 type CatalogGroup struct {
 	CatalogFailure
 	Models []CatalogModel
+}
+
+// Preferences are the defaults of a Soma account, each "" without one.
+type Preferences struct {
+	Upstream string `json:"upstream"`
+	Model    string `json:"model"`
+	Effort   string `json:"reasoningEffort"`
+}
+
+// ReadPreferences returns the preferences of the account the token of cfg
+// belongs to. ok is false when Soma did not answer with usable ones, as
+// versions without preferences do.
+func ReadPreferences(ctx context.Context, cfg Config) (p Preferences, ok bool) {
+	if ValidateConnection(cfg) != nil {
+		return Preferences{}, false
+	}
+	ctx, cancel := context.WithTimeout(ctx, preferencesTimeout)
+	defer cancel()
+	if reason := fetchCatalog(ctx, cfg, "/v1/preferences", &p); reason != "" {
+		return Preferences{}, false
+	}
+	named := p.Upstream != "" || p.Model != ""
+	if named && (!catalogName(p.Upstream, cfg.Token) || !catalogName(p.Model, cfg.Token)) || p.Effort != "" && !slices.Contains(Efforts, p.Effort) {
+		return Preferences{}, false
+	}
+	return p, true
 }
 
 // Discover shares one deadline across the whole lookup. Keep results in

@@ -133,11 +133,8 @@ private struct GeneralSettings: View {
     @AppStorage(MenuBarItem.assistantKey) private var menuBarAssistant = ""
     @AppStorage(MenuBarItem.startsHereKey) private var startsInMenuBar = false
     let model: AppModel
-    @State private var provider = ProviderSetupModel()
-    @State private var readinessRevision = 0
 
     var body: some View {
-        let request = ProviderSetupModel.settingsRequest(for: model, revision: readinessRevision)
         Form {
             Section("Appearance") {
                 Picker("Workspace", selection: $appearance) {
@@ -165,14 +162,11 @@ private struct GeneralSettings: View {
                     .foregroundStyle(.secondary)
             }
             Section {
-                providerStatus(provider.status(for: request))
-                Button("Refresh Status", systemImage: "arrow.clockwise") { readinessRevision += 1 }
-                    .help("Check local provider configuration again.")
-                    .disabled(request.checkout == nil || request.executable == nil)
+                HostSomaRows(soma: model.soma, place: "this Mac")
             } header: {
-                Text("Provider Setup")
+                Text("Soma on This Mac")
             } footer: {
-                Text("Checks local settings only. No request is sent to the provider.")
+                Text("Each computer gets its own access, limited to inference. Callosum keeps it on that computer.")
                     .foregroundStyle(.secondary)
             }
             Section {
@@ -197,33 +191,7 @@ private struct GeneralSettings: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .task(id: request) { await provider.load(request) }
-    }
-
-    @ViewBuilder private func providerStatus(_ status: ProviderSetupModel.Status) -> some View {
-        switch status {
-        case .noCheckout:
-            Text("Open a project agent chat or select a checkout to check provider setup.").foregroundStyle(.secondary)
-        case .noExecutable:
-            Text("Set a path to callosum below to check provider setup.").foregroundStyle(.secondary)
-        case .checking:
-            ProgressView("Checking provider setup…").controlSize(.small)
-        case .unavailable:
-            LabeledContent("Status", value: "Unavailable")
-            Text("Check that the callosum command and desktop app are from the same build, then refresh.")
-                .foregroundStyle(.secondary)
-        case .loaded(let setup):
-            LabeledContent("Status", value: setup.configured ? "Configured" : "Setup needed")
-            if !setup.missing.isEmpty {
-                LabeledContent("Missing") {
-                    Text(setup.missing.map(\.rawValue).joined(separator: ", "))
-                }
-                Text("Set the missing variables in your shell and relaunch Callosum. Binary paths below don’t change provider settings.")
-                    .foregroundStyle(.secondary)
-            }
-            if !setup.model.isEmpty { LabeledContent("Model", value: setup.model) }
-            if !setup.upstream.isEmpty { LabeledContent("Upstream", value: setup.upstream) }
-        }
+        .task(id: model.callosum) { await model.soma.reload().value }
     }
 
     private func path(_ binary: Binary) -> Binding<String> {

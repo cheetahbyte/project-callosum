@@ -87,7 +87,7 @@ func TestPairedDevicesConnectTheirOwnRuntimeToSoma(t *testing.T) {
 		if err != nil || len(catalog.Models) != 2 || catalog.Models[0].Upstream != name+"-upstream" {
 			t.Fatalf("%s's models = %s, %v", name, dump(catalog), err)
 		}
-		if s, err := p.mac.ChooseSomaModel(ctx, name+"-upstream", name+"-model"); err != nil || s.Model != name+"-model" {
+		if s, err := p.mac.ChooseSomaModel(ctx, name+"-upstream", name+"-model", ""); err != nil || s.Model != name+"-model" {
 			t.Fatalf("choose = %s, %v", dump(s), err)
 		}
 		if err := p.host.stop(); err != nil {
@@ -118,6 +118,50 @@ func TestPairedDevicesConnectTheirOwnRuntimeToSoma(t *testing.T) {
 	endHostedTurn(ctx, t, ada.mac, say(ctx, t, ada.mac, ada.chat, "three", "Hi").RunID, "Hello ada.")
 }
 
+func TestHostsFollowOneAccountAndDisconnectAlone(t *testing.T) {
+	ctx := testCtx(t)
+	soma := somatest.New(t)
+	soma.Prefer("ada", somatest.Preferences{Upstream: "ada-upstream", Model: "ada-model", ReasoningEffort: "high"})
+	var macs [2]*client.Client
+	var chats [2]string
+	for i := range macs {
+		e := unusedSoma(t)
+		h := e.serveUnconfigured()
+		macs[i] = remoteClient(t, h.base, e.pairDevice(ctx, "mac"))
+		s := signIn(ctx, t, macs[i], soma.URL)
+		if s.VerificationURLComplete == "" {
+			t.Errorf("no approval page with the code: %s", dump(s))
+		}
+		soma.Approve(s.UserCode, "ada")
+		if s := signInEnded(ctx, t, macs[i], runtime.SignInConnected); s.Model != "ada-model" || s.ModelSource != "account" || s.Access != runtime.SomaAccessInference {
+			t.Fatalf("host %d = %s", i, dump(s))
+		}
+		chats[i] = createHosted(ctx, t, h.rt, "helper").ID
+	}
+	first, second := macs[0], macs[1]
+	if s, err := first.ChooseSomaModel(ctx, "ada-upstream", "ada-other", "low"); err != nil || s.Model != "ada-other" || s.Effort != "low" || s.ModelSource != "connection" {
+		t.Fatalf("choose = %s, %v", dump(s), err)
+	}
+	if s, err := second.Soma(ctx); err != nil || s.Model != "ada-model" {
+		t.Errorf("the other host = %s, %v", dump(s), err)
+	}
+	endHostedTurn(ctx, t, first, say(ctx, t, first, chats[0], "one", "Hi").RunID, "Hello ada.")
+	if turns := soma.Turns(); turns[len(turns)-1] != (somatest.Turn{User: "ada", Upstream: "ada-upstream", Model: "ada-other", Effort: "low"}) {
+		t.Errorf("turns = %+v", turns)
+	}
+	_, err := first.ChooseSomaModel(ctx, "ada-upstream", "", "")
+	wantCode(t, "half a target", err, wire.CodeInvalidRequest)
+	if s, err := first.ChooseSomaModel(ctx, "", "", ""); err != nil || s.Model != "ada-model" || s.ModelSource != "account" {
+		t.Errorf("following the account again = %s, %v", dump(s), err)
+	}
+
+	soma.RefuseRevocation()
+	if s, err := first.DisconnectSoma(ctx); err != nil || s.State != runtime.SomaMissing || !strings.Contains(s.Message, "revoke it in Soma") {
+		t.Errorf("disconnect = %s, %v", dump(s), err)
+	}
+	endHostedTurn(ctx, t, second, say(ctx, t, second, chats[1], "one", "Hi").RunID, "Hello ada.")
+}
+
 func TestSomaSignInEndsWithACancelOrTheDevicesRevocation(t *testing.T) {
 	ctx := testCtx(t)
 	soma := somatest.New(t)
@@ -144,7 +188,7 @@ func TestSomaSignInEndsWithACancelOrTheDevicesRevocation(t *testing.T) {
 	wantCode(t, "revoked device", err, wire.CodeRevoked)
 	_, err = mac.SignInSoma(ctx, "http://soma.example")
 	wantCode(t, "plain http", err, wire.CodeInvalidRequest)
-	_, err = mac.ChooseSomaModel(ctx, "ada-upstream", "ada-model")
+	_, err = mac.ChooseSomaModel(ctx, "ada-upstream", "ada-model", "")
 	wantCode(t, "model without a connection", err, wire.CodeInvalidRequest)
 	if _, err := os.Lstat(filepath.Join(e.dataDir, "soma.json")); !os.IsNotExist(err) || soma.Live() != 0 {
 		t.Errorf("connection file: %v, live tokens %d", err, soma.Live())

@@ -367,3 +367,57 @@ func TestWithoutAWorkspaceThereIsNoProjectFile(t *testing.T) {
 		t.Fatalf("got %+v model %+v, %v", got.Project, got.Model, err)
 	}
 }
+
+func TestAccountPreferencesAreTheLowestLayer(t *testing.T) {
+	account := config.Account{Upstream: "account-up", Model: "account-model", Effort: "high"}
+	setting := func(value string, source config.Source) config.Setting {
+		return config.Setting{Value: value, Source: source}
+	}
+	type want struct{ upstream, model, effort config.Setting }
+	follows := want{setting("account-up", config.SourceAccount), setting("account-model", config.SourceAccount), setting("high", config.SourceAccount)}
+	none := setting(config.EffortDefault, config.SourceDefault)
+	for _, tc := range []struct {
+		name string
+		edit func(*config.Input)
+		user string
+		want want
+	}{
+		{name: "nothing else is set", want: follows},
+		{name: "a chosen effort keeps the model", edit: func(in *config.Input) { in.Effort = "low" },
+			want: want{follows.upstream, follows.model, setting("low", config.SourceRequest)}},
+		{name: "a chosen model drops the effort meant for another", edit: func(in *config.Input) { in.Model = "mine" },
+			want: want{follows.upstream, setting("mine", config.SourceRequest), none}},
+		{name: "a chosen upstream drops the model of another", edit: func(in *config.Input) { in.Upstream = "mine" },
+			want: want{setting("mine", config.SourceRequest), setting("", config.SourceDefault), none}},
+		{name: "a settings file is an override", user: "upstream = \"user-up\"\nmodel = \"user-model\"\n",
+			want: want{setting("user-up", config.SourceUser), setting("user-model", config.SourceUser), none}},
+		{name: "the runtime's own choice is an override", edit: func(in *config.Input) {
+			in.Connection.Upstream, in.Connection.Model, in.Connection.Effort = "own-up", "own-model", "low"
+		}, want: want{setting("own-up", config.SourceConnection), setting("own-model", config.SourceConnection), setting("low", config.SourceConnection)}},
+		{name: "an effort without a model applies to any", edit: func(in *config.Input) {
+			in.Connection.Account = config.Account{Effort: "high"}
+			in.Upstream, in.Model = "up", "m"
+		}, want: want{setting("up", config.SourceRequest), setting("m", config.SourceRequest), follows.effort}},
+		{name: "another endpoint has no such account", edit: func(in *config.Input) { in.Endpoint = "https://other.example" },
+			want: want{setting("", config.SourceDefault), setting("", config.SourceDefault), none}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := newLayout(t)
+			if tc.user != "" {
+				l.user(t, tc.user)
+			}
+			in := l.input(nil)
+			in.Connection = &config.Connection{Endpoint: "https://soma.example", Account: account}
+			if tc.edit != nil {
+				tc.edit(&in)
+			}
+			got, err := config.Load(in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (want{got.Upstream, got.Model, got.Effort}) != tc.want {
+				t.Errorf("got %+v %+v %+v, want %+v", got.Upstream, got.Model, got.Effort, tc.want)
+			}
+		})
+	}
+}

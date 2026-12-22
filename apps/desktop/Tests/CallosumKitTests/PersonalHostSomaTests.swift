@@ -33,13 +33,34 @@ import Testing
         #expect(try f.arguments(of: "callosum") == prefix + ["connect"])
         _ = try await host.cancelSomaSignIn(id: "s-1")
         #expect(try f.arguments(of: "callosum") == prefix + ["cancel", "s-1"])
-        _ = try await host.chooseSomaModel(upstream: "u", model: "m")
+        _ = try await host.chooseSomaModel(.init(upstream: "u", model: "m"))
         #expect(try f.arguments(of: "callosum") == prefix + ["use", "u", "m"])
+        _ = try await host.chooseSomaModel(.init(upstream: "u", model: "m", effort: .high))
+        #expect(try f.arguments(of: "callosum") == prefix + ["use", "--effort", "high", "u", "m"])
+        _ = try await host.chooseSomaModel(.init())
+        #expect(try f.arguments(of: "callosum") == prefix + ["use", "--account-default"])
+        _ = try await host.disconnectSoma()
+        #expect(try f.arguments(of: "callosum") == prefix + ["disconnect"])
         #expect(try await host.models().models.map(\.id) == ["m"])
         #expect(try f.arguments(of: "callosum") == prefix + ["models"])
     }
 
-    @Test(arguments: ["file:///Applications/Calculator.app", "http://soma.example/oauth/device", "https://user@soma.example/", "callosum://x", ""])
+    @Test(arguments: [
+        ("https://soma.example/oauth/device?user_code=BCDF-2345", true),
+        ("https://evil.example/oauth/device?user_code=BCDF-2345", false),
+        ("https://soma.example/oauth/device?user_code=EVIL-2345", false),
+    ])
+    func fillsInTheCodeOnlyOnTheServersOwnPage(complete: String, trusted: Bool) async throws {
+        let f = try Fixture()
+        defer { f.remove() }
+        let json = Self.pending.replacingOccurrences(of: #""expires_at""#, with: #""verification_url_complete":"\#(complete)","expires_at""#)
+        let tool = try f.script("callosum", "echo '\(json)'")
+        let signIn = try #require(try await PersonalHostCommand(executable: tool, credential: Data("x".utf8)).soma().signIn)
+        #expect(signIn.approvalPage?.absoluteString == (trusted ? complete : "https://soma.example/oauth/device"))
+        #expect(signIn.needsCodeTyped == !trusted)
+    }
+
+    @Test(arguments: ["file:///Applications/Calculator.app", "http://soma.example/oauth/device", "https://user@soma.example/", "https://evil.example/oauth/device", "callosum://x", ""])
     func opensOnlyWebPagesForApproval(page: String) async throws {
         let f = try Fixture()
         defer { f.remove() }

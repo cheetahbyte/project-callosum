@@ -12,7 +12,7 @@ To build and launch without installing:
 fish scripts/desktop.fish
 ```
 
-The app includes the CLI and review helper. It inherits the launching shell's provider settings. If you already use Axon's local Soma connection, use `fish scripts/desktop.fish --axon` instead. This supplies only the endpoint and token. Open the composer’s model picker to search Soma by upstream or model and choose a supported reasoning effort. You can also set defaults in configuration or the environment. Settings checks configuration locally; it does not verify connectivity or send a prompt.
+The app includes the CLI and review helper. Connect Soma in **Settings → General**, or let it inherit the launching shell's provider settings. If you already use Axon's local Soma connection, use `fish scripts/desktop.fish --axon` instead. This supplies only the endpoint and token. Open the composer’s model picker to search Soma by upstream or model and choose a supported reasoning effort. You can also set defaults in configuration or the environment. Settings checks the connection with Soma without sending a prompt.
 
 The [website](apps/website/README.md) is a separate static page; run it with `mise run website:dev`.
 
@@ -28,11 +28,19 @@ go build ./cmd/callosum
 go test ./...
 ```
 
-To send a prompt, set `SOMA_URL` to your Soma endpoint (HTTPS except on loopback), `SOMA_UPSTREAM` and `SOMA_MODEL` to your target, and provide your existing credential through the `SOMA_TOKEN` environment variable, not a command-line flag.
+Connect this computer to your Soma account once:
 
-With just the endpoint and token, `./callosum models --json` queries Soma without sending a prompt. The [version 1 catalog](docs/specs/0045-model-discovery.md) lists upstreams, model IDs and supported efforts. Check `error` for a failed lookup and `failures` for unavailable upstreams, even on exit status zero.
+```sh
+./callosum soma connect https://soma.example
+```
 
-Those environment values are defaults; set `CALLOSUM_EFFORT` to supply the default reasoning effort. Defaults can also live in files: `endpoint`, `upstream`, `model` and `effort` in `$CALLOSUM_HOME/config.toml` (default `~/.callosum/config.toml`), and `model` and `effort` only in a workspace's `.callosum/config.toml`. `--model` and `--effort` (`default`, `off`, `minimal`, `low`, `medium`, `high`, `xhigh`) choose for one run or session; the order is command line, environment, project file, user file. A project file cannot set the endpoint, upstream or token. An effort the model does not support is refused, never replaced. `./callosum config` shows what is in effect and where each value comes from, without the token. In the terminal, `/model` and `/effort` show the current settings. Use `/model chatgpt/gpt-6.2-sol` or `/model NAME` for the next turn in the **same conversation**, and `/effort LEVEL` for reasoning effort. Changing models does not interrupt an active run. A handoff is a separate, explicit action. See [configuration](docs/specs/0027-configuration-and-model-selection.md).
+Open the printed page, check the code and approve. The token is limited to inference and stays in `CALLOSUM_HOME`. New work uses your Soma account's default model and effort; `./callosum soma use --effort high UPSTREAM MODEL` chooses others for this computer and `use --account-default` returns to them. `soma status` shows the connection and `soma disconnect` revokes it. A limited token cannot read provider usage. This needs a Soma server that supports limited tokens.
+
+To configure Soma by hand instead, set `SOMA_URL` to your Soma endpoint (HTTPS except on loopback), `SOMA_UPSTREAM` and `SOMA_MODEL` to your target, and provide your existing credential through the `SOMA_TOKEN` environment variable, not a command-line flag.
+
+With just a connection, or the endpoint and token, `./callosum models --json` queries Soma without sending a prompt. The [version 1 catalog](docs/specs/0045-model-discovery.md) lists upstreams, model IDs and supported efforts. Check `error` for a failed lookup and `failures` for unavailable upstreams, even on exit status zero.
+
+Those environment values are defaults; set `CALLOSUM_EFFORT` to supply the default reasoning effort. Defaults can also live in files: `endpoint`, `upstream`, `model` and `effort` in `$CALLOSUM_HOME/config.toml` (default `~/.callosum/config.toml`), and `model` and `effort` only in a workspace's `.callosum/config.toml`. `--model` and `--effort` (`default`, `off`, `minimal`, `low`, `medium`, `high`, `xhigh`) choose for one run or session; the order is command line, a model chosen with `soma use`, environment, project file, user file, Soma account default. A project file cannot set the endpoint, upstream or token. An effort the model does not support is refused, never replaced. `./callosum config` shows what is in effect and where each value comes from, without the token. In the terminal, `/model` and `/effort` show the current settings. Use `/model chatgpt/gpt-6.2-sol` or `/model NAME` for the next turn in the **same conversation**, and `/effort LEVEL` for reasoning effort. Changing models does not interrupt an active run. A handoff is a separate, explicit action. See [configuration](docs/specs/0027-configuration-and-model-selection.md).
 
 Skills are reusable instructions in `NAME/SKILL.md` files (with `name` and `description` frontmatter) in `.agents/skills` of the current directory or in `~/.agents/skills`. `./callosum skills`, or `/skills` in a session, lists them offline; when both directories have a skill of the same name, yours is used and the project copy is shown as `shadowed_by=user`. A skill is sent only when you name it: `--skill NAME` (up to four times) or `/skill NAME PROMPT` adds it to that one agent run's system prompt as labeled, untrusted instructions. It changes no tools, nothing else in its directory is read or run, it counts toward `--max-context-bytes`, is never saved and is not sent again unless named again. An unknown or unusable skill refuses the run before anything is sent ([spec 0028](docs/specs/0028-skills.md)).
 

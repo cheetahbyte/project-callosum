@@ -4,7 +4,10 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"io/fs"
 	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -13,8 +16,15 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 )
 
-// somaRequestTimeout bounds each request of a sign-in.
-const somaRequestTimeout = 15 * time.Second
+const (
+	// somaRequestTimeout bounds each request of a sign-in.
+	somaRequestTimeout = 15 * time.Second
+	// somaCloseGrace is how long Close waits for a request that may just
+	// have been answered with a token, to discard that token.
+	somaCloseGrace = 3 * time.Second
+
+	revokeByHand = "Soma did not confirm that the unused token was revoked; revoke it in Soma under connected applications"
+)
 
 // SomaState says whether the runtime can use Soma.
 type SomaState string
@@ -33,6 +43,12 @@ const (
 	SomaSourceNone       = "none"
 	SomaSourceConnection = "connection" // a sign-in this runtime keeps
 	SomaSourceManual     = "manual"     // the environment or settings files
+)
+
+// Values of SomaStatus.Access.
+const (
+	SomaAccessInference = "inference"
+	SomaAccessFull      = "full" // a connection from before Soma limited tokens
 )
 
 // SomaSignInState is the progress of a sign-in.
@@ -56,10 +72,13 @@ type SomaSignIn struct {
 	State    SomaSignInState `json:"state"`
 	Endpoint string          `json:"endpoint"`
 	// UserCode, VerificationURL and ExpiresAt are set while pending.
-	UserCode        string     `json:"user_code,omitempty"`
-	VerificationURL string     `json:"verification_url,omitempty"`
-	ExpiresAt       *time.Time `json:"expires_at,omitempty"`
-	Message         string     `json:"message,omitempty"`
+	UserCode        string `json:"user_code,omitempty"`
+	VerificationURL string `json:"verification_url,omitempty"`
+	// VerificationURLComplete is the page with the code filled in. Without
+	// it, the user types the code.
+	VerificationURLComplete string     `json:"verification_url_complete,omitempty"`
+	ExpiresAt               *time.Time `json:"expires_at,omitempty"`
+	Message                 string     `json:"message,omitempty"`
 }
 
 func (s SomaSignIn) open() bool { return s.State == SignInStarting || s.State == SignInPending }
@@ -71,11 +90,27 @@ type SomaStatus struct {
 	State    SomaState `json:"state"`
 	Endpoint string    `json:"endpoint,omitempty"`
 	User     string    `json:"user,omitempty"`
-	// Upstream and Model are the defaults of new work, or "".
-	Upstream string      `json:"upstream,omitempty"`
-	Model    string      `json:"model,omitempty"`
-	Message  string      `json:"message,omitempty"`
-	SignIn   *SomaSignIn `json:"sign_in,omitempty"`
+	// Access is what the token of a connection allows.
+	Access string `json:"access,omitempty"`
+	// Upstream, Model and Effort are the defaults of new work, or "". Their
+	// sources are those of Settings: "connection" was chosen for this
+	// runtime, "account" follows the Soma account.
+	Upstream     string `json:"upstream,omitempty"`
+	Model        string `json:"model,omitempty"`
+	Effort       string `json:"effort,omitempty"`
+	ModelSource  string `json:"model_source,omitempty"`
+	EffortSource string `json:"effort_source,omitempty"`
+	// Account holds the last known preferences of a connection's account.
+	Account *SomaAccount `json:"account,omitempty"`
+	Message string       `json:"message,omitempty"`
+	SignIn  *SomaSignIn  `json:"sign_in,omitempty"`
+}
+
+// SomaAccount is what a Soma account prefers, each "" without a preference.
+type SomaAccount struct {
+	Upstream string `json:"upstream,omitempty"`
+	Model    string `json:"model,omitempty"`
+	Effort   string `json:"effort,omitempty"`
 }
 
 // SomaConnector signs a runtime in to Soma. Its owner, such as a host, keeps
@@ -97,6 +132,7 @@ type signInFlow struct {
 	owner  string
 	cancel context.CancelFunc
 	ready  chan struct{} // closed once the flow left SignInStarting
+	ended  chan struct{} // closed once the flow ended
 }
 
 // OpenSomaConnector returns the connector of this runtime's data directory.
@@ -111,8 +147,14 @@ func (c *SomaConnector) Close() {
 	c.closed = true
 	c.settle(c.flow, SignInFailed, "the host stopped")
 	c.mu.Unlock()
+	ended := make(chan struct{})
+	go func() { c.wg.Wait(); close(ended) }()
+	select {
+	case <-ended:
+	case <-time.After(somaCloseGrace):
+	}
 	c.stop()
-	c.wg.Wait()
+	<-ended
 }
 
 // SignIn begins a sign-in at endpoint, or at the endpoint in use when it is
@@ -143,11 +185,25 @@ func (c *SomaConnector) SignIn(endpoint, owner string) (ready <-chan struct{}, e
 	ctx, cancel := context.WithCancel(c.base)
 	f := &signInFlow{
 		view:  SomaSignIn{ID: rand.Text(), State: SignInStarting, Endpoint: endpoint},
-		owner: owner, cancel: cancel, ready: make(chan struct{}),
+		owner: owner, cancel: cancel, ready: make(chan struct{}), ended: make(chan struct{}),
 	}
 	c.flow = f
 	c.wg.Go(func() { c.run(ctx, f, endpoint) })
 	return f.ready, nil
+}
+
+// Await waits until the latest sign-in ended or ctx is done.
+func (c *SomaConnector) Await(ctx context.Context) {
+	c.mu.Lock()
+	f := c.flow
+	c.mu.Unlock()
+	if f == nil {
+		return
+	}
+	select {
+	case <-f.ended:
+	case <-ctx.Done():
+	}
 }
 
 // Cancel ends the sign-in id if it is still open. Once it returns, that
@@ -177,6 +233,7 @@ func (c *SomaConnector) settle(f *signInFlow, state SomaSignInState, message str
 	if f.view.State == SignInStarting {
 		close(f.ready)
 	}
+	close(f.ended)
 	f.view = SomaSignIn{ID: f.view.ID, State: state, Endpoint: f.view.Endpoint, Message: message}
 	f.cancel()
 }
@@ -205,7 +262,8 @@ func (c *SomaConnector) run(ctx context.Context, f *signInFlow, endpoint string)
 		c.mu.Unlock()
 		return
 	}
-	f.view.State, f.view.UserCode, f.view.VerificationURL, f.view.ExpiresAt = SignInPending, d.UserCode, d.VerificationURL, &shown
+	f.view.State, f.view.UserCode, f.view.ExpiresAt = SignInPending, d.UserCode, &shown
+	f.view.VerificationURL, f.view.VerificationURLComplete = d.VerificationURL, d.VerificationURLComplete
 	close(f.ready)
 	c.mu.Unlock()
 
@@ -213,6 +271,8 @@ func (c *SomaConnector) run(ctx context.Context, f *signInFlow, endpoint string)
 	switch {
 	case err == nil:
 		c.connect(f, d, token)
+	case errors.Is(err, inference.ErrSignInUnscoped):
+		c.discard(f, d, token, "this Soma server cannot issue a token limited to inference, so nothing was saved; update Soma and connect again")
 	case errors.Is(err, inference.ErrSignInExpired), errors.Is(err, context.DeadlineExceeded):
 		c.end(f, SignInExpired, "the code expired before it was approved")
 	case errors.Is(err, inference.ErrSignInDenied):
@@ -250,31 +310,82 @@ func (c *SomaConnector) await(ctx context.Context, d inference.DeviceSignIn) (in
 
 // connect saves the token of an approved sign-in, unless it was cancelled.
 func (c *SomaConnector) connect(f *signInFlow, d inference.DeviceSignIn, token inference.DeviceToken) {
-	c.mu.Lock()
-	saved := false
-	if f.view.open() {
-		next := somaConnection{Endpoint: f.view.Endpoint, Token: token.Token, User: token.User}
-		// A target belongs to its endpoint. A damaged connection has none.
-		if old, err := readSomaConnection(c.rt.opt.DataDir); err == nil && old != nil && old.Endpoint == next.Endpoint {
-			next.Upstream, next.Model = old.Upstream, old.Model
-		}
-		if err := writeSomaConnection(c.rt.opt.DataDir, next); err != nil {
-			c.settle(f, SignInFailed, "Soma approved the sign-in, but the host could not save it; check its data directory and start again")
-		} else {
-			saved = true
-			c.settle(f, SignInConnected, "")
-		}
-	}
-	c.mu.Unlock()
-	if !saved {
-		ctx, cancel := context.WithTimeout(c.base, somaRequestTimeout)
-		defer cancel()
-		d.Discard(ctx, token)
+	if !c.save(f, token) {
+		c.discard(f, d, token, "Soma approved the sign-in, but the runtime could not save it; check its data directory and start again")
 	}
 }
 
+func (c *SomaConnector) save(f *signInFlow, token inference.DeviceToken) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !f.view.open() {
+		return false
+	}
+	next := somaConnection{Endpoint: f.view.Endpoint, Token: token.Token, TokenID: token.ID, Scope: inference.ScopeInference, User: token.User}
+	// A choice belongs to its endpoint and account. A damaged connection has none.
+	if old, err := readSomaConnection(c.rt.opt.DataDir); err == nil && old != nil && old.Endpoint == next.Endpoint && old.User == next.User {
+		next.Upstream, next.Model, next.Effort = old.Upstream, old.Model, old.Effort
+	}
+	if writeSomaConnection(c.rt.opt.DataDir, next) != nil {
+		return false
+	}
+	c.settle(f, SignInConnected, "")
+	return true
+}
+
+// discard revokes a token that will not be used, then fails f with message
+// unless f already ended. It never leaves a token valid without saying so.
+func (c *SomaConnector) discard(f *signInFlow, d inference.DeviceSignIn, token inference.DeviceToken, message string) {
+	ctx, cancel := context.WithTimeout(c.base, somaRequestTimeout)
+	defer cancel()
+	revoked := d.Discard(ctx, token)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	switch {
+	case f.view.open() && !revoked:
+		c.settle(f, SignInFailed, message+"; "+revokeByHand)
+	case f.view.open():
+		c.settle(f, SignInFailed, message)
+	case !revoked:
+		f.view.Message = revokeByHand
+	}
+}
+
+// Disconnect forgets the saved connection, ends an open sign-in and applies
+// to new work at once; a manual configuration takes effect again. revoke then
+// asks Soma to revoke that connection's token, and no other. It returns ""
+// or what the user has to do. Without a connection both do nothing.
+func (c *SomaConnector) Disconnect() (revoke func(context.Context) string, err error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return nil, &inference.InputError{Field: "soma", Message: "the host is stopping"}
+	}
+	c.settle(c.flow, SignInCancelled, "")
+	conn, readErr := readSomaConnection(c.rt.opt.DataDir)
+	if conn == nil && readErr == nil {
+		return func(context.Context) string { return "" }, nil
+	}
+	if err := os.Remove(filepath.Join(c.rt.opt.DataDir, somaConnectionFile)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, &inference.InputError{Field: "soma", Message: "the Soma connection could not be removed from the data directory; nothing was changed"}
+	}
+	_ = os.Remove(filepath.Join(c.rt.opt.DataDir, somaAccountFile)) // only a copy, unusable without the connection
+	return func(ctx context.Context) string {
+		if conn != nil {
+			// The connection is gone already: finish without the client too.
+			rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), somaRequestTimeout)
+			defer cancel()
+			if inference.RevokeToken(rctx, inference.Config{Endpoint: conn.Endpoint, Token: conn.Token}, conn.TokenID) {
+				return ""
+			}
+		}
+		return "disconnected, but Soma did not confirm that the token was revoked; revoke it in Soma under connected applications"
+	}, nil
+}
+
 // Status reports the Soma configuration in effect. It asks Soma whether the
-// token is still accepted, except while a sign-in is open.
+// token is still accepted and for the account's preferences, except while a
+// sign-in is open.
 func (c *SomaConnector) Status(ctx context.Context) SomaStatus {
 	out := SomaStatus{Version: 1, Source: SomaSourceNone, State: SomaMissing}
 	c.mu.Lock()
@@ -289,13 +400,14 @@ func (c *SomaConnector) Status(ctx context.Context) SomaStatus {
 		return out
 	}
 	out.Endpoint, _ = eff.ShownEndpoint()
-	out.Upstream, out.Model = eff.Upstream.Value, eff.Model.Value
+	out.showTarget(eff)
 	if eff.Endpoint.Value == "" || !eff.TokenSet {
 		return out
 	}
 	out.Source = SomaSourceManual
 	if eff.Endpoint.Source == config.SourceConnection {
 		out.Source = SomaSourceConnection
+		c.showConnection(&out)
 	}
 	if out.SignIn != nil && out.SignIn.open() {
 		out.State = SomaUnchecked
@@ -313,32 +425,63 @@ func (c *SomaConnector) Status(ctx context.Context) SomaStatus {
 		out.State = SomaRejected
 	case reason != "":
 		out.State = SomaUnavailable
+	case out.Source == SomaSourceConnection:
+		if conn, connErr := readSomaConnection(c.rt.opt.DataDir); connErr == nil && conn != nil {
+			c.rt.fetchAccount(ctx, *conn, true)
+		}
+		if eff, err = c.rt.loadSettings(inference.Config{}); err == nil {
+			out.showTarget(eff)
+			c.showConnection(&out)
+		}
 	}
 	return out
 }
 
-// ChooseModel checks that Soma lists a model for the saved connection. save
-// makes it the default for new work and assistants' main chats. Manual
-// configuration is not changed: without a connection it is refused.
-func (c *SomaConnector) ChooseModel(ctx context.Context, upstream, model string) (save func() error, err error) {
+func (s *SomaStatus) showTarget(eff config.Effective) {
+	s.Upstream, s.Model, s.Effort = eff.Upstream.Value, eff.Model.Value, eff.Effort.Value
+	s.ModelSource, s.EffortSource = string(eff.Model.Source), string(eff.Effort.Source)
+}
+
+// showConnection adds what only a saved connection has.
+func (c *SomaConnector) showConnection(out *SomaStatus) {
+	conn, err := readSomaConnection(c.rt.opt.DataDir)
+	if err != nil || conn == nil {
+		return
+	}
+	out.Access = SomaAccessFull
+	if conn.Scope == inference.ScopeInference {
+		out.Access = SomaAccessInference
+	}
+	account := SomaAccount(*readSomaAccount(c.rt.opt.DataDir, *conn))
+	out.Account = &account
+}
+
+// ChooseModel checks that Soma lists a model for the saved connection and
+// that it supports effort, which may be "" or EffortDefault. save makes them
+// the default for new work and assistants' main chats. Without all three, new
+// work follows the Soma account's preferences again. Manual configuration is
+// not changed: without a connection it is refused.
+func (c *SomaConnector) ChooseModel(ctx context.Context, upstream, model, effort string) (save func() error, err error) {
 	refuse := func(message string) error { return &inference.InputError{Field: "model", Message: message} }
 	before, err := readSomaConnection(c.rt.opt.DataDir)
 	switch {
 	case err != nil:
 		return nil, refuse(err.Error())
 	case before == nil:
-		return nil, refuse("connect Soma first; a manually configured model is changed on the host")
+		return nil, refuse("connect Soma first; a manually configured model is changed where it is configured")
 	}
-	catalog := c.rt.ModelCatalog(ctx)
-	if catalog.Error != "" {
-		return nil, refuse(catalog.Error)
-	}
-	listed := false
-	for _, m := range catalog.Models {
-		listed = listed || m.Upstream == upstream && m.ID == model
-	}
-	if !listed {
-		return nil, refuse("Soma does not list that model for this account")
+	if upstream != "" || model != "" || effort != "" {
+		catalog := c.rt.ModelCatalog(ctx)
+		if catalog.Error != "" {
+			return nil, refuse(catalog.Error)
+		}
+		i := slices.IndexFunc(catalog.Models, func(m CatalogModel) bool { return m.Upstream == upstream && m.ID == model })
+		switch {
+		case i < 0:
+			return nil, refuse("Soma does not list that model for this account")
+		case effort != "" && effort != EffortDefault && !slices.Contains(catalog.Models[i].Efforts, effort):
+			return nil, refuse("that model does not support this reasoning effort")
+		}
 	}
 	return func() error {
 		c.mu.Lock()
@@ -347,9 +490,9 @@ func (c *SomaConnector) ChooseModel(ctx context.Context, upstream, model string)
 		if err != nil || now == nil || now.Endpoint != before.Endpoint || now.Token != before.Token {
 			return refuse("the Soma connection changed; try again")
 		}
-		now.Upstream, now.Model = upstream, model
+		now.Upstream, now.Model, now.Effort = upstream, model, effort
 		if err := writeSomaConnection(c.rt.opt.DataDir, *now); err != nil {
-			return refuse("the host could not save the model")
+			return refuse("the model could not be saved; check the data directory")
 		}
 		return nil
 	}, nil

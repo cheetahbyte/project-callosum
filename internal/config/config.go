@@ -3,7 +3,8 @@
 //
 // Precedence, highest first: the request (a flag, a session command or an
 // embedding caller's choice), the runtime's own Soma connection, environment,
-// project file, user file, built-in default. For continuations, the last saved target takes
+// project file, user file, the preferences of the connection's Soma account,
+// built-in default. For continuations, the last saved target takes
 // precedence over the environment and files, below explicit choices.
 //
 //	eff, err := config.Load(config.Input{
@@ -51,6 +52,7 @@ const (
 	SourceEnv          Source = "env"
 	SourceProject      Source = "project"
 	SourceUser         Source = "user"
+	SourceAccount      Source = "account"
 	SourceDefault      Source = "default"
 	SourceConversation Source = "conversation"
 )
@@ -131,9 +133,17 @@ type Input struct {
 // belong together: neither combines with one from another layer.
 type Connection struct {
 	Endpoint string
-	// Upstream and Model are the target chosen for it, or "".
-	Upstream, Model string
+	// Upstream, Model and Effort were chosen for this runtime, or are "".
+	Upstream, Model, Effort string
+	// Account holds what its Soma account prefers.
+	Account Account
 }
+
+// Account is a Soma account's preferences, each "" without one. They are the
+// lowest layer. Model applies only with the account's Upstream, and Effort
+// only with the account's target, unless the account names none: neither was
+// meant for a target chosen elsewhere.
+type Account struct{ Upstream, Model, Effort string }
 
 // FileError reports a configuration file that was refused.
 type FileError struct {
@@ -186,11 +196,19 @@ func Load(in Input) (Effective, error) {
 		conn = *in.Connection
 	}
 	eff.Endpoint = first(Setting{}, Setting{in.Endpoint, SourceRequest}, Setting{conn.Endpoint, SourceConnection}, Setting{env(EnvEndpoint), SourceEnv}, Setting{user["endpoint"], SourceUser})
-	eff.Upstream = first(Setting{}, Setting{in.Upstream, SourceRequest}, Setting{conn.Upstream, SourceConnection}, Setting{env(EnvUpstream), SourceEnv}, Setting{user["upstream"], SourceUser})
+	eff.Upstream = first(Setting{}, Setting{in.Upstream, SourceRequest}, Setting{conn.Upstream, SourceConnection}, Setting{env(EnvUpstream), SourceEnv}, Setting{user["upstream"], SourceUser},
+		Setting{conn.Account.Upstream, SourceAccount})
+	account := conn.Account
+	if eff.Upstream.Value != account.Upstream {
+		account.Model = ""
+	}
 	eff.Model = first(Setting{}, Setting{in.Model, SourceRequest}, Setting{conn.Model, SourceConnection}, Setting{env(EnvModel), SourceEnv},
-		Setting{project["model"], SourceProject}, Setting{user["model"], SourceUser})
-	eff.Effort = first(Setting{Value: EffortDefault}, Setting{in.Effort, SourceRequest}, Setting{env(EnvEffort), SourceEnv},
-		Setting{project["effort"], SourceProject}, Setting{user["effort"], SourceUser})
+		Setting{project["model"], SourceProject}, Setting{user["model"], SourceUser}, Setting{account.Model, SourceAccount})
+	if conn.Account.Upstream != "" && (eff.Upstream.Value != conn.Account.Upstream || eff.Model.Value != conn.Account.Model) {
+		account.Effort = ""
+	}
+	eff.Effort = first(Setting{Value: EffortDefault}, Setting{in.Effort, SourceRequest}, Setting{conn.Effort, SourceConnection}, Setting{env(EnvEffort), SourceEnv},
+		Setting{project["effort"], SourceProject}, Setting{user["effort"], SourceUser}, Setting{account.Effort, SourceAccount})
 	eff.TokenSet = in.TokenSet || conn.Endpoint != "" || env(EnvToken) != ""
 	return eff, nil
 }
@@ -299,6 +317,19 @@ func (e Effective) ResumeTarget(upstream, model, effort string) Effective {
 	return e
 }
 
+// KeepUpstream replaces account preferences for a side question or handoff on
+// work saved with upstream and model: a preference picks targets for new
+// conversations and must not get in the way of saved ones.
+func (e Effective) KeepUpstream(upstream, model string) Effective {
+	if e.Effort.Source == SourceAccount && (e.Upstream.Value != upstream || e.Model.Value != model) {
+		e.Effort = Setting{Value: EffortDefault, Source: SourceDefault}
+	}
+	if e.Upstream.Source == SourceAccount {
+		e.Upstream = Setting{Value: upstream, Source: SourceConversation}
+	}
+	return e
+}
+
 // Kept is the configuration of a run on saved work.
 type Kept struct {
 	Effective
@@ -355,13 +386,13 @@ type MissingError struct {
 func (e *MissingError) Error() string {
 	switch e.Setting {
 	case "endpoint":
-		return "set " + EnvEndpoint + " before running inference, or endpoint in the user configuration file; on a personal host, connect Soma from the paired Mac"
+		return "set " + EnvEndpoint + " before running inference, or endpoint in the user configuration file, or run: callosum soma connect; on a personal host, connect Soma from the paired Mac"
 	case "token":
-		return "set " + EnvToken + " before running inference; the token is read from the environment only; on a personal host, connect Soma from the paired Mac"
+		return "set " + EnvToken + " before running inference; the token is read from the environment only; or run: callosum soma connect; on a personal host, connect Soma from the paired Mac"
 	case "upstream":
-		return "set " + EnvUpstream + " before running inference, or upstream in the user configuration file; on a personal host, choose a model on the paired Mac"
+		return "set " + EnvUpstream + " before running inference, or upstream in the user configuration file, or choose a default model in your Soma account or with: callosum soma use; on a personal host, choose a model on the paired Mac"
 	}
-	return "set " + EnvModel + " before running inference, pass --model, or set model in a configuration file; see: callosum config"
+	return "set " + EnvModel + " before running inference, pass --model, set model in a configuration file, or choose a default model in your Soma account or with: callosum soma use; see: callosum config"
 }
 
 // Require returns a *MissingError for the first of endpoint, token,

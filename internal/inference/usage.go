@@ -94,8 +94,10 @@ func fetchUsage(ctx context.Context, cfg Config) ([]byte, string) {
 	defer func() { _ = res.Body.Close() }()
 	protocol := res.Header.Values(wire.HeaderProtocol)
 	switch res.StatusCode {
-	case http.StatusUnauthorized, http.StatusForbidden:
+	case http.StatusUnauthorized:
 		return nil, credentialRejected
+	case http.StatusForbidden:
+		return nil, "this Soma connection is limited to inference and cannot read provider usage"
 	case http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusNotImplemented:
 		return nil, "the Soma server does not support provider usage"
 	case http.StatusOK:

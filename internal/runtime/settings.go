@@ -22,7 +22,8 @@ func Efforts() []string { return append([]string(nil), config.Efforts...) }
 
 // Setting is a resolved value and the layer that set it: "request",
 // "connection" (the runtime's Soma sign-in), "env", "project", "user",
-// "default" or "conversation".
+// "account" (the preferences of that sign-in's account), "default" or
+// "conversation".
 type Setting = config.Setting
 
 // SettingsFile is a settings file the runtime looked for, with status
@@ -32,7 +33,8 @@ type SettingsFile = config.File
 // Settings is the model configuration in effect, safe to show. Precedence,
 // highest first: the request, the runtime's Soma connection, the environment defaults, the project file
 // (Workspace/.callosum/config.toml, which may set only model and effort),
-// the user file (DataDir/config.toml), the built-in default.
+// the user file (DataDir/config.toml), the last known preferences of the
+// connection's Soma account, the built-in default.
 type Settings struct {
 	Workspace   string
 	UserFile    SettingsFile
@@ -68,6 +70,12 @@ func (rt *Runtime) Settings(choice inference.Config) (Settings, error) {
 // Without a usable workspace or data directory their file is not read; the
 // operation that needs the path reports it.
 func (rt *Runtime) loadSettings(choice inference.Config) (config.Effective, error) {
+	return rt.resolveSettings(choice, nil)
+}
+
+// resolveSettings is loadSettings with the account preferences just read, or
+// with the last known ones when account is nil.
+func (rt *Runtime) resolveSettings(choice inference.Config, account *config.Account) (config.Effective, error) {
 	workspace, _ := rt.canonicalWorkspace()
 	home := rt.opt.DataDir
 	if !filepath.IsAbs(home) {
@@ -79,7 +87,10 @@ func (rt *Runtime) loadSettings(choice inference.Config) (config.Effective, erro
 	}
 	var connection *config.Connection
 	if conn != nil {
-		connection = &config.Connection{Endpoint: conn.Endpoint, Upstream: conn.Upstream, Model: conn.Model}
+		if account == nil {
+			account = readSomaAccount(home, *conn)
+		}
+		connection = &config.Connection{Endpoint: conn.Endpoint, Upstream: conn.Upstream, Model: conn.Model, Effort: conn.Effort, Account: *account}
 	}
 	eff, err := config.Load(config.Input{
 		Connection: connection,
@@ -194,6 +205,7 @@ func savedTarget(ctx context.Context, store *history.Store, workspace string, ef
 		return config.Kept{Effective: eff}, changed, nil
 	}
 	// Side questions and handoffs retain their existing upstream checks.
+	eff = eff.KeepUpstream(saved.Upstream, saved.Model)
 	if eff.Upstream.Value != "" && eff.Upstream.Value != saved.Upstream {
 		return config.Kept{}, false, beginError(history.ErrMismatch, d)
 	}

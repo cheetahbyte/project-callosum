@@ -9,6 +9,8 @@ package wire
 //	POST /v1/soma/sign-in SomaSignInRequest        -> runtime.SomaStatus, once there is a code to show or none can be had
 //	POST /v1/soma/sign-in/cancel SomaCancelRequest -> runtime.SomaStatus; idempotent
 //	POST /v1/soma/model SomaModelRequest           -> runtime.SomaStatus
+//	POST /v1/soma/disconnect                       -> runtime.SomaStatus; idempotent. Its message says when
+//	                                                  the user has to revoke the token in Soma
 //	GET  /v1/models                                -> runtime.ModelCatalog
 //
 // The token stays with the runtime: no response carries it. A sign-in goes on
@@ -26,8 +28,12 @@ type SomaCancelRequest struct {
 	ID string `json:"id"`
 }
 
-// SomaModelRequest chooses the default model of the Soma connection.
+// SomaModelRequest chooses the default model of the Soma connection. An empty
+// request follows the preferences of the Soma account again.
 type SomaModelRequest struct {
 	Upstream string `json:"upstream"`
 	Model    string `json:"model"`
+	// Effort is a reasoning effort the model supports, "default" to send
+	// none, or empty to leave it to the host's settings.
+	Effort string `json:"effort,omitempty"`
 }

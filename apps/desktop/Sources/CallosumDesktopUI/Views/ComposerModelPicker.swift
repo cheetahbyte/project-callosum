@@ -28,8 +28,11 @@ struct TurnModelPicker: View {
     let discover: () async throws -> ModelCatalog
     var remember: (() -> Void)?
     var assistantDefault = false
-    /// The default of a personal host: a model without an effort.
+    /// The default of a runtime's Soma connection.
     var hostDefault = false
+    /// Whether that runtime can also follow the Soma account's default and
+    /// keep an effort. Older hosts keep only a model.
+    var accountDefault = false
     /// An open menu belongs to one source; it closes when that changes.
     var source: AnyHashable?
     @State private var isPresented = false
@@ -52,7 +55,7 @@ struct TurnModelPicker: View {
         .help("Choose model and reasoning effort · \(title)")
         .onChange(of: source) { isPresented = false }
         .popover(isPresented: $isPresented, arrowEdge: .top) {
-            ModelMenu(isNew: isNew, assistantDefault: assistantDefault, hostDefault: hostDefault, draft: .init(choice: choice.trimmed), discover: discover,
+            ModelMenu(isNew: isNew, assistantDefault: assistantDefault, hostDefault: hostDefault, accountDefault: accountDefault, draft: .init(choice: choice.trimmed), discover: discover,
                       apply: { choice = $0 }, remember: remember)
         }
     }
@@ -60,7 +63,7 @@ struct TurnModelPicker: View {
     private var title: String {
         let choice = choice.trimmed
         let names = [choice.upstream, choice.model].filter { !$0.isEmpty }.joined(separator: "/")
-        let target = names.isEmpty ? (isNew ? "Configured model" : "Saved model") : names
+        let target = names.isEmpty ? accountDefault ? "Account default" : (isNew ? "Configured model" : "Saved model") : names
         return choice.effort.map { "\(target) · \($0.rawValue)" } ?? target
     }
 }
@@ -70,6 +73,7 @@ private struct ModelMenu: View {
     let isNew: Bool
     let assistantDefault: Bool
     let hostDefault: Bool
+    let accountDefault: Bool
     @State var draft: ModelPickerState
     let discover: () async throws -> ModelCatalog
     let apply: (TurnModelChoice) -> Void
@@ -89,7 +93,7 @@ private struct ModelMenu: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Choose Model").font(.headline)
-                    Text(hostDefault ? "Default on this host" : assistantDefault ? "Default for this assistant" : "For the next run").font(.caption).foregroundStyle(.secondary)
+                    Text(hostDefault ? "Default for this runtime" : assistantDefault ? "Default for this assistant" : "For the next run").font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Button {
@@ -147,7 +151,7 @@ private struct ModelMenu: View {
                 LabeledContent("Model") {
                     Text(target).lineLimit(1).truncationMode(.middle).help(target)
                 }
-                if !hostDefault { effortPicker }
+                if !hostDefault || accountDefault { effortPicker.disabled(hostDefault && draft.choice.model.isEmpty) }
             }
             .padding(.horizontal, 4)
             if draft.incompatible {
@@ -158,9 +162,9 @@ private struct ModelMenu: View {
                     .font(.caption).foregroundStyle(.orange)
             }
             HStack {
-                if !hostDefault {
-                    Button("Reset") { draft.reset(); searching = true }
-                        .help("Inherit upstream, model and effort")
+                if !hostDefault || accountDefault {
+                    Button(accountDefault ? "Use Account Default" : "Reset") { draft.reset(); searching = true }
+                        .help(accountDefault ? "Follow the default model of your Soma account" : "Inherit upstream, model and effort")
                 }
                 if let remember {
                     Button("Remember Default") {
@@ -202,7 +206,7 @@ private struct ModelMenu: View {
     private var target: String {
         let choice = draft.choice
         let names = [choice.upstream, choice.model].filter { !$0.isEmpty }.joined(separator: "/")
-        return names.isEmpty ? (isNew ? "Configured model" : "Saved model") : names
+        return names.isEmpty ? accountDefault ? "Account default" : (isNew ? "Configured model" : "Saved model") : names
     }
 
     private var effortPicker: some View {

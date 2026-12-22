@@ -41,7 +41,7 @@ func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, as
 	if err != nil {
 		return inference.Result{}, beginError(err, d)
 	}
-	kept, changed, err := savedTarget(ctx, store, workspace, eff, d)
+	kept, changed, err := savedTarget(ctx, store, workspace, rt.withAccount(ctx, eff, req), d)
 	if err != nil {
 		return inference.Result{}, err
 	}

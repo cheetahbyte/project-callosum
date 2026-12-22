@@ -66,11 +66,20 @@ func TestHostSomaConnectsAPersonalHost(t *testing.T) {
 	if s, diag, code = mac.soma(t, "use", "ada-upstream", "ada-model"); code != 0 || s.Model != "ada-model" {
 		t.Fatalf("use = %+v %s", s, diag)
 	}
-	if out, diag, code := mac.run(t, "chat", field(t, created, "assistant="), "Hi"); code != 0 || out != "Hello ada." {
+	if s, diag, code = mac.soma(t, "use", "--account-default"); code != 0 || s.Model != "" {
+		t.Fatalf("use --account-default = %+v %s", s, diag)
+	}
+	if s, diag, code = mac.soma(t, "use", "--effort", "low", "ada-upstream", "ada-model"); code != 0 || s.Effort != "low" {
+		t.Fatalf("use --effort = %+v %s", s, diag)
+	}
+	if out, diag, code = mac.run(t, "chat", field(t, created, "assistant="), "Hi"); code != 0 || out != "Hello ada." {
 		t.Fatalf("chat = %d %q %s", code, out, diag)
 	}
-	if out, _, code := runChild(t, dir, env, "config"); code != 0 || !strings.Contains(out, "token=set source=connection") || strings.Contains(out, somatest.TokenPrefix) {
+	if out, _, code = runChild(t, dir, env, "config"); code != 0 || !strings.Contains(out, "token=set source=connection") || strings.Contains(out, somatest.TokenPrefix) {
 		t.Errorf("config = %s", out)
+	}
+	if s, diag, code = mac.soma(t, "disconnect"); code != 0 || s.State != runtime.SomaMissing || soma.Live() != 0 {
+		t.Errorf("disconnect = %+v %s, live tokens = %d", s, diag, soma.Live())
 	}
 	if log := stopHost(t, host); strings.Contains(log, somatest.TokenPrefix) || strings.Contains(log, started.SignIn.UserCode) {
 		t.Errorf("the host logged the sign-in:\n%s", log)

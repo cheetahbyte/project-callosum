@@ -127,7 +127,7 @@ private struct HostedAssistantSettings: View {
         return HStack {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Default Model").font(.headline)
-                Text(names.isEmpty ? soma.summary : names.joined(separator: "/")).foregroundStyle(.secondary)
+                Text(names.isEmpty ? soma.summary : soma.modelName).foregroundStyle(.secondary)
                 Text("Shared by every assistant on \(editor.host).").font(.caption).foregroundStyle(.secondary)
                 if let failure = soma.failure {
                     Label(failure, systemImage: "exclamationmark.triangle").textSelection(.enabled)
@@ -135,11 +135,7 @@ private struct HostedAssistantSettings: View {
             }
             Spacer()
             if soma.canChooseModel {
-                TurnModelPicker(choice: Binding {
-                    TurnModelChoice(upstream: soma.status?.upstream ?? "", model: soma.status?.model ?? "")
-                } set: { choice in
-                    Task { await soma.choose(choice) }
-                }, isNew: true, discover: { try await soma.models() }, hostDefault: true, source: editor.host)
+                SomaModelPicker(soma: soma, source: editor.host)
             }
         }
     }
