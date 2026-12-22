@@ -158,14 +158,16 @@ struct AssistantMarkdown: View {
                 case .center: (.center, .center)
                 case .trailing: (.trailing, .trailing)
                 }
-                let cell = richText(cells[index])
-                    .font(.system(size: 13, weight: header ? .semibold : .regular))
-                    .multilineTextAlignment(textAlignment)
-                    .lineSpacing(3)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .frame(minWidth: 80, maxWidth: 280, alignment: alignment)
+                let cell = WidthCap(maxWidth: 280) {
+                    richText(cells[index])
+                        .font(.system(size: 13, weight: header ? .semibold : .regular))
+                        .multilineTextAlignment(textAlignment)
+                        .lineSpacing(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                }
+                .frame(minWidth: 80, alignment: alignment)
                 if header {
                     cell.gridColumnAlignment(alignment.horizontal)
                         .accessibilityAddTraits(.isHeader)
@@ -179,5 +181,20 @@ struct AssistantMarkdown: View {
     private func copy(_ text: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
+    }
+}
+
+/// Caps the width before measuring height. In a horizontal scroll view, `frame(maxWidth:)` caps the
+/// width but keeps the unwrapped one-line height, so wrapped cells overflow their row.
+private struct WidthCap: Layout {
+    let maxWidth: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = min(proposal.width ?? maxWidth, maxWidth)
+        return subviews.first?.sizeThatFits(ProposedViewSize(width: width, height: nil)) ?? .zero
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: nil))
     }
 }

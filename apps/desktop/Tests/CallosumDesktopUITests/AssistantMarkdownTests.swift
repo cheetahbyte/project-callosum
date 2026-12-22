@@ -1,6 +1,7 @@
 import AppKit
 @testable import CallosumDesktopUI
 import Foundation
+import SwiftUI
 import Testing
 
 @Suite struct AssistantMarkdownTests {
@@ -67,6 +68,16 @@ import Testing
         #expect(rows.map { $0.map { String($0.characters) } } == [["a|b", "2", "OK"]])
         #expect(rows.first?.last?.runs.first?.inlinePresentationIntent == .stronglyEmphasized)
         #expect(blocks.dropFirst() == [.prose("After.")])
+    }
+
+    @MainActor @Test func tableRowsGrowToFitWrappedCells() {
+        func height(_ cell: String) -> CGFloat {
+            let answer = AssistantMarkdown("| Finding | Implication |\n| --- | --- |\n| \(cell) | Short |")
+            return NSHostingController(rootView: answer).sizeThatFits(in: CGSize(width: 700, height: 2_000)).height
+        }
+        let oneLine = height("Weak assertions")
+        let wrapped = height("Weak assertions miss significant numbers of bugs in applications")
+        #expect(wrapped >= oneLine + 13) // At least one more line of 13 pt text.
     }
 
     @Test func pipeTextWithoutAValidSeparatorRemainsProse() {
