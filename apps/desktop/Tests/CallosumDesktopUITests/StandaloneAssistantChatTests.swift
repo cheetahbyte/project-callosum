@@ -210,6 +210,22 @@ import Testing
         #expect(h.app.selectedCheckout?.path == "/checkouts/crumble")
     }
 
+    @Test func failedReportShowsTheCLIErrorWithoutChangingTheCompletedWork() async throws {
+        let h = try Harness()
+        defer { h.fixture.remove() }
+        await h.app.refresh().value
+        await h.app.openStandaloneChat("assistant-ada").value
+        let chat = try #require(h.app.standaloneChat)
+        chat.draft = "Delegate"
+        try Data().write(to: h.fixture.root.appendingPathComponent("fail-report"))
+        try Data().write(to: h.fixture.root.appendingPathComponent("release"))
+        await chat.send().value
+
+        #expect(chat.work(for: "run-chat").first?.outcome == .completed)
+        #expect(chat.turns.value?.count == 1)
+        #expect(chat.workFailures["run-chat"] == #"callosum: work in "crumble": could not report it in the assistant chat: fixture failed"#)
+    }
+
     @Test func savedModelOverrideComesBeforeTheAssistantID() async throws {
         let h = try Harness()
         defer { h.fixture.remove() }
@@ -400,6 +416,12 @@ import Testing
                         printf 'Starting.'
                         printf 'project_session=conv-work run=run-work source_run=run-chat project="crumble"\n' >&2
                         for i in $(/usr/bin/seq 1 500); do [ -f "$root/release" ] && break; /bin/sleep 0.01; done
+                        if [ -f "$root/fail-report" ]; then
+                            printf '%s' '{"run_id":"run-chat","prompt":"Delegate","steering":[],"outcome":"completed","answer":"Starting.",'"$work"'completed"}]}' > "$root/turn.json"
+                            printf 'project_session_end=completed run=run-work source_run=run-chat project="crumble"\n' >&2
+                            printf 'callosum: work in "crumble": could not report it in the assistant chat: fixture failed\n' >&2
+                            exit 1
+                        fi
                         printf '%s' '{"run_id":"run-chat","prompt":"Delegate","steering":[],"outcome":"completed","answer":"Starting.",'"$work"'completed"}]},{"run_id":"run-report","prompt":"","steering":[],"outcome":"completed","answer":"Crumble is fine.","project_session_reply":true}' > "$root/turn.json"
                         printf 'project_session_end=completed run=run-work source_run=run-chat project="crumble"\n' >&2
                         exit 0

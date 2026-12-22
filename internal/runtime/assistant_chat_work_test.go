@@ -3,6 +3,7 @@ package runtime_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -496,6 +497,32 @@ func TestAssistantChatFromAPairedClientReloadsItsProjectWork(t *testing.T) {
 	}
 	if work := view.Turns[0].ProjectWork; len(work) != 1 || work[0].ProjectName != "crumble" || work[0].Outcome != "completed" {
 		t.Fatalf("project work = %+v, want the completed crumble work", work)
+	}
+}
+
+func TestAssistantChatReportsProjectWorkWithSavedSomaConnection(t *testing.T) {
+	s := setupTwoProjects(t)
+	gateway := workGateway(t, func(last string, _ wire.Request) string {
+		if strings.Contains(last, "Check crumble") {
+			return calls(startWork("a", "crumble", "check memory"))
+		}
+		return answer("Started.")
+	})
+	// Model and credentials come from the runtime's saved sign-in, not from
+	// the message or the environment.
+	model := gateway.model()
+	connection := fmt.Sprintf(`{"version":1,"endpoint":%q,"token":%q,"upstream":%q,"model":%q,"effort":"default"}`,
+		model.Endpoint, model.Token, model.Upstream, model.Model)
+	if err := os.WriteFile(filepath.Join(s.data, "soma.json"), []byte(connection), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	result, err := s.chat.AssistantChat(deadline(t), s.assistant.ID, "Check crumble", runtime.AgentRunOptions{})
+	if err != nil || result.FinalReply != "Started." {
+		t.Fatalf("chat reply = %q, err = %v", result.FinalReply, err)
+	}
+	view, err := runtime.New(runtime.Options{DataDir: s.data}).ReadAssistantChat(t.Context(), s.assistant.ID)
+	if err != nil || len(view.Turns) != 2 || !view.Turns[1].ProjectSessionReply || view.Turns[1].Answer != "REPORT-CRUMBLE" {
+		t.Fatalf("reloaded chat = %+v, %v; want a saved automatic report", view, err)
 	}
 }
 

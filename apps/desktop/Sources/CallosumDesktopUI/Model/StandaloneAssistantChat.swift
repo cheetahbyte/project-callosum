@@ -346,15 +346,16 @@ final class StandaloneAssistantChat {
                 if let source = settled {
                     // The turn is saved; this command now only reports its project work.
                     switch event {
-                    case .progress(let progress): recordWork(progress, source: source)
-                    case .stderr(let line): if line.hasPrefix("callosum:") { lastNotice = line }
+                    case .progress(let progress):
+                        if progress.kind == .notice, progress.line.hasPrefix("callosum:") { lastNotice = progress.line }
+                        recordWork(progress, source: source)
                     case .exit(let status):
                         workProcesses[source] = nil
                         for index in liveWork[source]?.indices ?? 0..<0 { liveWork[source]?[index].isRunning = false }
                         // A host continues the work; its record tells how it ends.
                         if status != 0, host == nil { workFailures[source] = lastNotice ?? "Some work couldn’t be started or reported." }
                         await reload().value
-                    case .answer: break
+                    case .answer, .stderr: break
                     }
                     continue
                 }

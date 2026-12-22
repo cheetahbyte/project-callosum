@@ -35,7 +35,10 @@ func (rt *Runtime) reportSession(ctx context.Context, sourceRun string, model in
 	if err != nil {
 		return err
 	}
-	model.Endpoint, model.Upstream, model.Model, model.Effort = record.Endpoint, record.Upstream, record.Model, record.Effort
+	// Keep the caller's endpoint choice. Making an implicit endpoint explicit
+	// would bypass the saved Soma sign-in and its token. The conversation
+	// already pins the endpoint and refuses a mismatch before dispatch.
+	model.Upstream, model.Model, model.Effort = record.Upstream, record.Model, record.Effort
 	if model.Effort == "" {
 		model.Effort = config.EffortDefault
 	}
