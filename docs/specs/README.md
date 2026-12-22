@@ -2,6 +2,7 @@
 
 ## Everyday use
 
+- [Assistant files](0070-assistant-files.md) (accepted): instructions and memory as two editable Markdown files, and one-way import of Crumble bots.
 - [Message attachments](0069-message-attachments.md): send files and images with a message; the model sees images, and the conversation keeps its own copies.
 - [Menu bar assistant](0068-menu-bar-assistant.md): message an assistant and read its reply without the main window.
 - [Desktop Subagents](0067-desktop-subagents.md): see the displayed conversation’s changes, context usage and delegations in a persistent card.
@@ -53,7 +54,7 @@
 
 ## M7 proposals
 
-- [Markdown memory](0042-markdown-memory.md): edit a registered assistant note privately or in a dedicated vault directory.
+- [Markdown memory](0042-markdown-memory.md) (superseded by 0070): edit a registered assistant note privately or in a dedicated vault directory.
 
 - [Investigate a change, return a decision](0041-investigate-changes.md): watch new local commits and reopen an attributed recommendation without another model request.
 

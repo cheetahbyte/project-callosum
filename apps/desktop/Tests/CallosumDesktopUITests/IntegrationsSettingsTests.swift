@@ -91,7 +91,7 @@ import Testing
               'read assistants') printf '{"version":1,"assistants":[%s,%s]}\n' "$amy" "$sol"; exit ;;
               'read assistant')
                 case "$3" in Amy) person=$amy ;; Sol) person=$sol ;; *) exit 2 ;; esac
-                printf '{"version":1,"assistant":%s,"memory":[],"responsibilities":[]}\n' "$person"; exit ;;
+                printf '{"version":1,"assistant":%s,"memory":{"text":"","path":"","problem":""},"responsibilities":[]}\n' "$person"; exit ;;
               'integration list') [ "$#" -eq 2 ] || exit 2 ;;
               'integration assign'|'integration unassign')
                 [ "$#" -eq 4 ] && [ "$3" = demo ] || exit 2

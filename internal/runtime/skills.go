@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 	"github.com/cheetahbyte/project-callosum/internal/skills"
@@ -111,7 +112,14 @@ func (rt *Runtime) activateAssistantProfile(ctx context.Context, id string, emit
 	if err != nil {
 		return inference.AssistantContext{}, err
 	}
-	return inference.AssistantContext{Instructions: p.Instructions, Skills: loaded}, nil
+	instructions := p.Instructions
+	if p.Description != "" {
+		instructions = "Description: " + p.Description + "\n\n" + instructions
+	}
+	if strings.TrimSpace(instructions) == "" {
+		instructions = ""
+	}
+	return inference.AssistantContext{Instructions: instructions, Skills: loaded}, nil
 }
 
 func reportSkills(active []skills.Skill, err error, emit func(Event)) ([]inference.Skill, error) {

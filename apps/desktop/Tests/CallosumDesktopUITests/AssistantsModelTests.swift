@@ -36,8 +36,8 @@ private struct Harness {
               projects='[]'
               [ -f "$root/in-crumble" ] && projects='[{"id":"p1","name":"crumble","workspace":"/checkouts/crumble"}]'
               mine=''
-              [ -f "$root/assigned" ] && mine=',{"id":"r-new","workspace":"\#(workspace)","objective":"fresh","created":"2026-12-20T11:30:00Z","ended":null,"memory":[],"work":[]}'
-              printf '%s\n' '{"version":1,"assistant":{"id":"a1","name":"amy","created":"2026-12-20T10:00:00Z"},"memory":[{"id":"m0","text":"be brief","created":"2026-12-20T10:01:00Z","forgotten":null}],"responsibilities":[{"id":"r-here","workspace":"\#(workspace)","objective":"run the checks","created":"2026-12-20T11:00:00Z","ended":null,"memory":[{"id":"m1","text":"only here","created":"2026-12-20T11:01:00Z","forgotten":null}],"work":'"$work"'},{"id":"r-away","workspace":"/elsewhere","objective":"other dir","created":"2026-12-20T11:10:00Z","ended":null,"memory":[],"work":[]},{"id":"r-ended","workspace":"\#(workspace)","objective":"old","created":"2026-12-20T11:20:00Z","ended":"2026-12-20T11:21:00Z","memory":[],"work":[]}'"$mine"'],"projects":'"$projects"'}' ;;
+              [ -f "$root/assigned" ] && mine=',{"id":"r-new","workspace":"\#(workspace)","objective":"fresh","created":"2026-12-20T11:30:00Z","ended":null,"work":[]}'
+              printf '%s\n' '{"version":1,"assistant":{"id":"a1","name":"amy","created":"2026-12-20T10:00:00Z"},"memory":{"text":"be brief","path":"/data/MEMORY.md","problem":""},"responsibilities":[{"id":"r-here","workspace":"\#(workspace)","objective":"run the checks","created":"2026-12-20T11:00:00Z","ended":null,"work":'"$work"'},{"id":"r-away","workspace":"/elsewhere","objective":"other dir","created":"2026-12-20T11:10:00Z","ended":null,"work":[]},{"id":"r-ended","workspace":"\#(workspace)","objective":"old","created":"2026-12-20T11:20:00Z","ended":"2026-12-20T11:21:00Z","work":[]}'"$mine"'],"projects":'"$projects"'}' ;;
             "read projects")
               printf '%s\n' '{"version":1,"projects":[{"id":"p1","name":"crumble","created_at":"2026-12-20T10:00:00Z"},{"id":"p2","name":"cortex","created_at":"2026-12-20T10:00:00Z"}]}' ;;
             "project agent")
@@ -89,7 +89,7 @@ extension Fixture {
 }
 
 @MainActor @Suite struct AssistantsModelTests {
-    @Test func openingOnlyReadsAndShowsScopedMemoryAndResponsibilities() async throws {
+    @Test func openingOnlyReadsAndShowsMemoryAndResponsibilities() async throws {
         let h = try Harness()
         defer { h.fixture.remove() }
         try await h.opened()
@@ -101,9 +101,8 @@ extension Fixture {
         #expect(profileTarget.id == "a1")
         #expect(profileTarget.executable == h.tool)
         #expect(profileTarget.checkout.path == h.fixture.checkout.path)
-        #expect(detail.memory.map(\.text) == ["be brief"])
+        #expect(detail.memory == AssistantMemory(text: "be brief", path: "/data/MEMORY.md"))
         #expect(detail.responsibilities.map(\.id) == ["r-here", "r-away", "r-ended"])
-        #expect(detail.responsibilities[0].memory.map(\.text) == ["only here"])
         #expect(h.nonReadCalls.isEmpty)
         #expect(h.model.session == nil)
     }

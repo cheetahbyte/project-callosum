@@ -35,14 +35,14 @@ func onlyRepeat(t *testing.T, rt *runtime.Runtime) runtime.RepeatSchedule {
 	return rows[0]
 }
 
-func TestServeRepeatsUsesRealRuntimeTwiceWithFreshScopedMemoryAndAttribution(t *testing.T) {
+func TestServeRepeatsUsesRealRuntimeTwiceWithFreshMemoryAndAttribution(t *testing.T) {
 	clock := &vclock{now: commandAt}
 	rt, workspace, dataDir := host(t, runtime.Seams{Now: clock.Now})
 	a := createAssistant(t, rt, "ada")
 	r := assign(t, rt, a.ID, "inspect the synthetic build")
-	sibling := assign(t, rt, a.ID, "unrelated responsibility")
-	remember(t, rt, a.ID, sibling.ID, "do not share sibling memory")
-	remember(t, rt, a.ID, "", "assistant memory")
+	assign(t, rt, a.ID, "unrelated responsibility")
+	remember(t, rt, createAssistant(t, rt, "bob").ID, "do not share sibling memory")
+	remember(t, rt, a.ID, "assistant memory")
 	gateway := done(t)
 	mustRepeat(t, rt, r.ID)
 	ctx, cancel := context.WithCancel(deadline(t))
@@ -62,7 +62,7 @@ func TestServeRepeatsUsesRealRuntimeTwiceWithFreshScopedMemoryAndAttribution(t *
 		case "completed":
 			completed = append(completed, ev)
 			if len(completed) == 1 {
-				remember(t, rt, a.ID, r.ID, "fresh scoped memory")
+				remember(t, rt, a.ID, "fresh scoped memory")
 			} else {
 				cancel()
 			}

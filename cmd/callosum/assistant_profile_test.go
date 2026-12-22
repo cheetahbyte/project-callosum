@@ -19,6 +19,7 @@ func TestAssistantProfileCLI(t *testing.T) {
 	}
 	id := field(t, created, "assistant=")
 
+	var revision string
 	profile := func(stdin, want string, args ...string) {
 		t.Helper()
 		out, diag, code := runPiped(t, dir, env, stdin, append([]string{"assistant", "profile", id}, args...)...)
@@ -29,6 +30,12 @@ func TestAssistantProfileCLI(t *testing.T) {
 		if err := json.Unmarshal([]byte(out), &got); err != nil {
 			t.Fatalf("profile response is not a JSON object: %q: %v", out, err)
 		}
+		revision, _ = got["revision"].(string)
+		if revision == "" || got["description"] != "" {
+			t.Fatalf("profile %v: got %s, want a revision and an empty description", args, out)
+		}
+		delete(got, "revision")
+		delete(got, "description")
 		if err := json.Unmarshal([]byte(want), &expected); err != nil {
 			t.Fatal(err)
 		}
@@ -54,6 +61,13 @@ func TestAssistantProfileCLI(t *testing.T) {
 	const saved = `{"instructions":"Review carefully.\nBe concise.","skills":["review"],"available":["review","tidy"]}`
 	profile(`{"instructions":"Review carefully.\nBe concise.","skills":["review"]}`, saved, "--set")
 	profile("", saved)
+	stale := revision
+	profile(`{"instructions":"Review carefully.\nBe concise.","skills":["review"],"revision":"`+stale+`"}`, saved, "--set")
+	profile(`{"instructions":"Newer.","skills":[]}`, `{"instructions":"Newer.","skills":[],"available":["review","tidy"]}`, "--set")
+	if out, diag, code := runPiped(t, dir, env, `{"instructions":"Older.","skills":[],"revision":"`+stale+`"}`, "assistant", "profile", id, "--set"); code != 1 || out != "" || !strings.Contains(diag, "changed since") {
+		t.Fatalf("stale save: status %d, stdout %q, stderr %q", code, out, diag)
+	}
+	profile(`{"instructions":"Review carefully.\nBe concise.","skills":["review"]}`, saved, "--set")
 
 	nameOut, nameDiag, nameCode := runPiped(t, dir, env, "", "assistant", "profile", "reviewer")
 	if nameCode == 0 || nameOut != "" || nameDiag == "" {

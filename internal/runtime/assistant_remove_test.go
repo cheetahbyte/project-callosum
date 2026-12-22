@@ -15,7 +15,7 @@ func TestRemoveAssistantPreservesNotesAndWorkAcrossRestart(t *testing.T) {
 	ctx := t.Context()
 	a := createAssistant(t, rt, "ada")
 	b := createAssistant(t, rt, "bert")
-	note := remember(t, rt, a.ID, "", "Keep this note")
+	remember(t, rt, a.ID, "Keep this note")
 	r := assign(t, other, a.ID, "Check changes")
 	p, err := other.CreateProject(ctx, "other-project")
 	if err != nil {
@@ -64,14 +64,14 @@ func TestRemoveAssistantPreservesNotesAndWorkAcrossRestart(t *testing.T) {
 	if _, err := restarted.Assign(ctx, a.ID, "new work"); !errors.Is(err, runtime.ErrAssistantArchived) {
 		t.Fatalf("assign by stale ID: %v", err)
 	}
-	if _, err := restarted.Remember(ctx, a.ID, "", "new note"); !errors.Is(err, runtime.ErrAssistantArchived) {
+	if err := restarted.Remember(ctx, a.ID, "new note"); !errors.Is(err, runtime.ErrAssistantArchived) {
 		t.Fatalf("remember by stale ID: %v", err)
 	}
 	if _, err := restarted.AddProjectAgent(ctx, p.ID, a.ID); !errors.Is(err, runtime.ErrAssistantArchived) {
 		t.Fatalf("project add by stale ID: %v", err)
 	}
 	v := inspectAssistant(t, restarted, a.ID)
-	if len(v.Memory) != 1 || v.Memory[0].ID != note.ID || v.Memory[0].Text != note.Text || len(v.Responsibilities) != 1 {
+	if v.Memory != "Keep this note\n" || len(v.Responsibilities) != 1 {
 		t.Fatalf("archived view: %+v", v)
 	}
 	saved := v.Responsibilities[0]

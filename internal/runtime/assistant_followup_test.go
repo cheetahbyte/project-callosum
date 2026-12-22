@@ -137,20 +137,15 @@ func TestAssistantFollowUpRefusesLiveTargetWithoutAnsweringOrSteering(t *testing
 	}
 }
 
-func TestAssistantFollowUpRefreshesScopedMemoryWithoutChangingHistory(t *testing.T) {
+func TestAssistantFollowUpRefreshesMemoryWithoutChangingHistory(t *testing.T) {
 	rt, _, _ := host(t, runtime.Seams{})
 	a := createAssistant(t, rt, "ada")
 	r := assign(t, rt, a.ID, "triage the build")
-	other := assign(t, rt, a.ID, "triage releases")
-	old := remember(t, rt, a.ID, r.ID, "OLD_MEMORY")
-	remember(t, rt, a.ID, other.ID, "UNRELATED_MEMORY")
+	remember(t, rt, a.ID, "OLD_MEMORY")
+	remember(t, rt, createAssistant(t, rt, "bob").ID, "UNRELATED_MEMORY")
 	gateway := done(t)
 	target := trigger(t, rt, gateway, r.ID, "target")
-	if _, err := rt.Forget(t.Context(), old.ID); err != nil {
-		t.Fatal(err)
-	}
-	current := remember(t, rt, a.ID, "", "CURRENT_ASSISTANT_MEMORY")
-	remember(t, rt, a.ID, r.ID, "CURRENT_SCOPED_MEMORY")
+	setMemory(t, rt, a.ID, "CURRENT_ASSISTANT_MEMORY")
 	follow := func(prompt string) string {
 		t.Helper()
 		_, result, err := rt.FollowUpResponsibility(deadline(t), r.ID, prompt, runtime.ResponsibilityFollowUpOptions{Model: gateway.model()})
@@ -161,7 +156,7 @@ func TestAssistantFollowUpRefreshesScopedMemoryWithoutChangingHistory(t *testing
 		return assistantFollowUpMessages(requests[len(requests)-1])
 	}
 	first := follow("What changed?")
-	for _, want := range []string{"CURRENT_ASSISTANT_MEMORY", "CURRENT_SCOPED_MEMORY", r.Objective, a.ID, r.ID} {
+	for _, want := range []string{"CURRENT_ASSISTANT_MEMORY", r.Objective, a.ID, r.ID} {
 		if !strings.Contains(first, want) {
 			t.Errorf("model input missing %q", want)
 		}
@@ -171,9 +166,7 @@ func TestAssistantFollowUpRefreshesScopedMemoryWithoutChangingHistory(t *testing
 			t.Errorf("model input contains %q", unwanted)
 		}
 	}
-	if _, err := rt.Forget(t.Context(), current.ID); err != nil {
-		t.Fatal(err)
-	}
+	setMemory(t, rt, a.ID, "")
 	second := follow("And now?")
 	if strings.Contains(second, "CURRENT_ASSISTANT_MEMORY") || !strings.Contains(second, "What changed?") {
 		t.Errorf("second follow-up context = %q", second)
@@ -182,8 +175,7 @@ func TestAssistantFollowUpRefreshesScopedMemoryWithoutChangingHistory(t *testing
 	if err != nil || len(turns) != 3 || !strings.Contains(turns[0].Prompt, "OLD_MEMORY") || turns[1].Prompt != "What changed?" || turns[1].Snapshot != "" || turns[2].Prompt != "And now?" || turns[2].Snapshot != "" {
 		t.Fatalf("durable turns = %+v, %v", turns, err)
 	}
-	view := inspectAssistant(t, rt, a.ID)
-	if len(view.Memory) != 1 || len(view.Responsibilities[0].Memory) != 2 || len(view.Responsibilities[1].Memory) != 1 {
+	if view := inspectAssistant(t, rt, a.ID); view.Memory != "" {
 		t.Fatalf("follow-up wrote memory: %+v", view)
 	}
 }

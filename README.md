@@ -118,25 +118,19 @@ To correct the live work, steer it explicitly:
 
 `history RUN_ID` shows derived call states (`confirmed`, `unknown`, `not_started`, `refused`), `live=`, `follows=` (the previous run), and any recorded recovery decision. A run with neither a terminal outcome nor a recovery decision shows as an `"incomplete record"`. Inspection does not record recovery.
 
-### Assistant memory
+### Assistant instructions and memory
 
-New entries are individual [Markdown notes](docs/specs/0042-markdown-memory.md) under `$CALLOSUM_HOME/memory` (normally `~/.callosum/memory`). SQLite tracks identity, scope and history. Back up **both** the data directory and any external memory directory. Copying Markdown alone does not recreate assistants.
-
-To use Obsidian, choose a dedicated subfolder **before** creating or migrating notes. For example, in Fish:
+Each assistant has two [Markdown files](docs/specs/0070-assistant-files.md) in `$CALLOSUM_HOME/assistant-chats/ASSISTANT_ID/` (normally under `~/.callosum`): `SOUL.md` holds its description and standing instructions, `MEMORY.md` what it should remember, up to 32,000 characters. Edit them with any editor; the next turn uses the new text. To forget something, delete it from the file. Earlier prompts and backups may still contain it. Anyone who can edit these files can influence the assistant.
 
 ```fish
-set -gx CALLOSUM_MEMORY_DIR "$HOME/Documents/My Vault/Callosum"
+./callosum assistant remember reviewer 'Prefer small, focused changes.'  # appends
+./callosum assistant memory-path reviewer
+./callosum assistant migrate-files  # once, for assistants from an earlier version
 ```
 
-Use the same absolute path for every client and host. A vault may sync or retain past versions of your notes. Callosum reads registered notes only, not the rest of the vault. Treat anyone who can edit these files as able to influence future assistant prompts.
+Keep the `SOUL.md` header with `version: 1`, `name` and `description`. Changing `name` there does not rename the assistant. A missing or invalid file refuses the turn and names the file to repair.
 
-```fish
-./callosum assistant migrate-memory  # existing SQLite entries, if any
-./callosum assistant remember reviewer 'Prefer small, focused changes.'
-./callosum assistant memory-path $memory_id
-```
-
-Use an existing assistant name and set `memory_id` to the printed `memory=` ID. Edit the file in place, keeping it under 4096 bytes of UTF-8. Use `assistant forget` rather than deleting the file manually. Forgetting does not rewrite prior prompts, backups or sync history.
+An assistant from before these files cannot take turns until `migrate-files` has run. It merges the assistant's notes, including those of single responsibilities, into `MEMORY.md`. It never overwrites a different file and leaves old note files in place. `CALLOSUM_MEMORY_DIR` is no longer used afterwards.
 
 ### Assistant check-ins and inbox
 

@@ -102,10 +102,8 @@ func TestFollowUpByNameContinuesOnlyTheExactActiveResponsibilityInThisCheckout(t
 	otherLocal := assign(t, rt, other.ID, "different assistant")
 	foreign := reopen(data, t.TempDir())
 	foreignResp := assign(t, foreign, a.ID, "different checkout")
-	remember(t, rt, a.ID, target.ID, "TARGET_MEMORY")
-	remember(t, rt, a.ID, ended.ID, "ENDED_MEMORY")
-	remember(t, rt, other.ID, otherLocal.ID, "OTHER_ASSISTANT_MEMORY")
-	remember(t, foreign, a.ID, foreignResp.ID, "FOREIGN_MEMORY")
+	remember(t, rt, a.ID, "TARGET_MEMORY")
+	remember(t, rt, other.ID, "OTHER_ASSISTANT_MEMORY")
 	gateway := newScripted(t, func(i int, _ wire.Request) string {
 		return answer([]string{"TARGET_ANSWER", "ENDED_ANSWER", "OTHER_ANSWER", "FOREIGN_ANSWER", "FOLLOW_UP_ANSWER"}[i])
 	})
@@ -137,7 +135,7 @@ func TestFollowUpByNameContinuesOnlyTheExactActiveResponsibilityInThisCheckout(t
 			t.Errorf("model input missing %q", want)
 		}
 	}
-	for _, unwanted := range []string{"ENDED_ANSWER", "ENDED_MEMORY", "OTHER_ANSWER", "OTHER_ASSISTANT_MEMORY", "FOREIGN_ANSWER", "FOREIGN_MEMORY"} {
+	for _, unwanted := range []string{"ENDED_ANSWER", "OTHER_ANSWER", "OTHER_ASSISTANT_MEMORY", "FOREIGN_ANSWER"} {
 		if strings.Contains(messages, unwanted) {
 			t.Errorf("model input contains %q", unwanted)
 		}

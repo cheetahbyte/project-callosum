@@ -26,14 +26,13 @@ func TestAssistantChatNewTranscriptIsEmptyWithoutWorkspace(t *testing.T) {
 	}
 }
 
-func TestAssistantChatPersistsScopedMemoryAndPrivateWorkspace(t *testing.T) {
+func TestAssistantChatPersistsMemoryAndPrivateWorkspace(t *testing.T) {
 	rt, checkout, data := host(t, runtime.Seams{})
 	a := createAssistant(t, rt, "ada")
 	b := createAssistant(t, rt, "bert")
-	note := remember(t, rt, a.ID, "", "old-ada-memory")
-	remember(t, rt, b.ID, "", "bert-only-memory")
-	r := assign(t, rt, a.ID, "responsibility outside chat")
-	remember(t, rt, a.ID, r.ID, "responsibility-only-memory")
+	remember(t, rt, a.ID, "old-ada-memory")
+	remember(t, rt, b.ID, "bert-only-memory")
+	assign(t, rt, a.ID, "responsibility-outside-chat")
 	home := t.TempDir()
 	for _, dir := range []string{checkout, home} {
 		if err := os.WriteFile(filepath.Join(dir, "AGENTS.md"), []byte("not-chat-guidance"), 0o600); err != nil {
@@ -71,10 +70,7 @@ func TestAssistantChatPersistsScopedMemoryAndPrivateWorkspace(t *testing.T) {
 			t.Fatalf("artifact in %q: %v", dir, err)
 		}
 	}
-	if _, err := rt.Forget(t.Context(), note.ID); err != nil {
-		t.Fatal(err)
-	}
-	remember(t, rt, a.ID, "", "new-ada-memory")
+	setMemory(t, rt, a.ID, "new-ada-memory")
 	restarted := runtime.New(runtime.Options{DataDir: data})
 	if _, err := restarted.AssistantChat(deadline(t), a.ID, "first message", first); err == nil {
 		t.Fatal("a retry of the first turn was accepted")
@@ -101,8 +97,8 @@ func TestAssistantChatPersistsScopedMemoryAndPrivateWorkspace(t *testing.T) {
 		req            wire.Request
 		want, excluded []string
 	}{
-		{reqs[0], []string{a.ID, "old-ada-memory", "first message"}, []string{"bert-only-memory", "responsibility-only-memory"}},
-		{reqs[2], []string{"first message", "reply 1", "new-ada-memory", "second message"}, []string{"old-ada-memory", "bert-only-memory", "responsibility-only-memory"}},
+		{reqs[0], []string{a.ID, "old-ada-memory", "first message"}, []string{"bert-only-memory", "responsibility-outside-chat"}},
+		{reqs[2], []string{"first message", "reply 1", "new-ada-memory", "second message"}, []string{"old-ada-memory", "bert-only-memory", "responsibility-outside-chat"}},
 		{reqs[3], []string{b.ID, "bert-only-memory", "bert message"}, []string{"first message", "new-ada-memory"}},
 	} {
 		payload := encode(t, tc.req)
@@ -224,7 +220,7 @@ func TestAssistantChatRefusesSymlinkedWorkspace(t *testing.T) {
 	rt, checkout, data := host(t, runtime.Seams{})
 	a := createAssistant(t, rt, "ada")
 	chats := filepath.Join(data, "assistant-chats")
-	if err := os.Mkdir(chats, 0o700); err != nil {
+	if err := os.RemoveAll(filepath.Join(chats, a.ID)); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(checkout, filepath.Join(chats, a.ID)); err != nil {

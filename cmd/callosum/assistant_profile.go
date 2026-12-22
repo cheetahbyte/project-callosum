@@ -73,16 +73,17 @@ func readAssistantProfile(in io.Reader) (runtime.AssistantProfile, error) {
 	var input struct {
 		Instructions *string  `json:"instructions"`
 		Skills       []string `json:"skills"`
+		Revision     string   `json:"revision"`
 	}
 	dec := json.NewDecoder(in)
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&input); err != nil || input.Instructions == nil || input.Skills == nil {
-		return runtime.AssistantProfile{}, &inference.InputError{Field: "stdin", Message: "expected a JSON object with instructions (string) and skills (array of names)"}
+		return runtime.AssistantProfile{}, &inference.InputError{Field: "stdin", Message: "expected a JSON object with instructions (string), skills (array of names) and optionally the loaded revision"}
 	}
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		return runtime.AssistantProfile{}, &inference.InputError{Field: "stdin", Message: "expected exactly one JSON object"}
 	}
-	return runtime.AssistantProfile{Instructions: *input.Instructions, Skills: input.Skills}, nil
+	return runtime.AssistantProfile{Instructions: *input.Instructions, Skills: input.Skills, Revision: input.Revision}, nil
 }
 
 func assistantProfileError(err error, errOut io.Writer) int {

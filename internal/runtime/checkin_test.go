@@ -13,15 +13,15 @@ import (
 	"github.com/cheetahbyte/soma/pkg/wire"
 )
 
-func TestCheckInWaitsThenUsesFreshScopedMemoryAndSavesOneOutcome(t *testing.T) {
+func TestCheckInWaitsThenUsesFreshMemoryAndSavesOneOutcome(t *testing.T) {
 	clock := &vclock{now: commandAt.Add(-time.Second)}
 	rt, workspace, dataDir := host(t, runtime.Seams{Now: clock.Now, Sleep: clock.Sleep})
 	other := reopen(dataDir, workspace)
 	a := createAssistant(t, rt, "ada")
 	r := assign(t, rt, a.ID, "review the build")
-	sibling := assign(t, rt, a.ID, "unrelated responsibility")
-	remember(t, rt, a.ID, sibling.ID, "unrelated memory")
-	stale := remember(t, rt, a.ID, r.ID, "stale memory")
+	assign(t, rt, a.ID, "unrelated responsibility")
+	remember(t, rt, createAssistant(t, rt, "bob").ID, "unrelated memory")
+	remember(t, rt, a.ID, "stale memory")
 	gateway := done(t)
 	var waiting bool
 	opt := runtime.CheckInOptions{
@@ -39,11 +39,7 @@ func TestCheckInWaitsThenUsesFreshScopedMemoryAndSavesOneOutcome(t *testing.T) {
 			t.Fatal("expected waiting progress and zero model requests before due")
 		}
 		assertNoCheckInWork(t, other, a.ID)
-		remember(t, other, a.ID, "", "fresh assistant memory")
-		remember(t, other, a.ID, r.ID, "fresh scoped memory")
-		if _, err := other.Forget(t.Context(), stale.ID); err != nil {
-			t.Fatal(err)
-		}
+		setMemory(t, other, a.ID, "fresh memory")
 	}
 	w, result, err := rt.ScheduleCheckIn(t.Context(), r.ID, opt)
 	if err != nil || result.Outcome != inference.OutcomeCompleted || !waiting {
@@ -54,7 +50,7 @@ func TestCheckInWaitsThenUsesFreshScopedMemoryAndSavesOneOutcome(t *testing.T) {
 		t.Fatalf("model got %d requests, want one", len(reqs))
 	}
 	prompt := promptOf(reqs[0])
-	for _, want := range []string{"review the build", "fresh assistant memory", "fresh scoped memory"} {
+	for _, want := range []string{"review the build", "fresh memory"} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("prompt %q missing %q", prompt, want)
 		}

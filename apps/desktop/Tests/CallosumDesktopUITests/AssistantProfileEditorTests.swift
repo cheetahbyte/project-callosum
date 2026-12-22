@@ -9,10 +9,10 @@ import Testing
         let tool = try fixture.script("callosum", #"""
             case "$1|$2|$3|$4" in
               'assistant|profile|assistant-9|')
-                printf '%s\n' '{"instructions":"old","skills":["gone","review"],"available":["notes","review"]}' ;;
+                printf '%s\n' '{"instructions":"old","skills":["gone","review"],"available":["notes","review"],"revision":"r1"}' ;;
               'assistant|profile|assistant-9|--set')
                 cat > '\#(fixture.root.path)/replacement'
-                printf '%s\n' '{"instructions":"new\nline","skills":["review","notes"],"available":["notes","review"]}' ;;
+                printf '%s\n' '{"instructions":"new\nline","skills":["review","notes"],"available":["notes","review"],"revision":"r1"}' ;;
               *) exit 2 ;;
             esac
             """#)
@@ -47,7 +47,7 @@ import Testing
         let tool = try fixture.script("callosum", #"""
             case "$1|$2|$3|$4" in
               'assistant|profile|assistant-5|')
-                printf '%s\n' '{"instructions":"before","skills":["notes"],"available":["notes"]}' ;;
+                printf '%s\n' '{"instructions":"before","skills":["notes"],"available":["notes"],"revision":"r1"}' ;;
               'assistant|profile|assistant-5|--set')
                 cat >/dev/null
                 echo 'callosum: profile could not be saved' >&2
@@ -70,5 +70,36 @@ import Testing
         #expect(editor.skills == ["notes"])
         #expect(editor.saveError == nil)
         #expect(!editor.canSave)
+    }
+
+    @Test func staleSaveKeepsTheDraftUntilReloadReadsTheOutsideEdit() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let tool = try fixture.script("callosum", #"""
+            root='\#(fixture.root.path)'
+            if [ "$4" = --set ]; then
+              cat > "$root/sent"
+              : > "$root/edited"
+              echo 'callosum: the profile changed since it was loaded' >&2
+              exit 1
+            fi
+            if [ -f "$root/edited" ]; then
+              echo '{"instructions":"outside","skills":[],"available":[],"revision":"r2"}'
+            else
+              echo '{"instructions":"before","skills":[],"available":[],"revision":"r1"}'
+            fi
+            """#)
+        let editor = AssistantProfileEditor(target: .init(id: "a", executable: tool, checkout: fixture.checkout))
+        await editor.load()
+        editor.instructions = "draft"
+        await editor.save()
+        let sent = try String(contentsOf: fixture.root.appendingPathComponent("sent"), encoding: .utf8)
+        #expect(sent.contains(#""revision":"r1""#))
+        #expect(editor.instructions == "draft")
+        #expect(editor.saveError?.contains("changed since") == true)
+
+        await editor.reload()
+        #expect(editor.instructions == "outside")
+        #expect(editor.saveError == nil)
     }
 }

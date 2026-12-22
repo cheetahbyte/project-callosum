@@ -10,8 +10,8 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/skills"
 )
 
-// AssistantProfile is the assistant's saved instructions and ordered selection
-// of user-home skill names. It does not contain skill file contents.
+// AssistantProfile is the assistant's description and instructions from its
+// SOUL.md and the ordered selection of user-home skill names. It does not contain skill file contents.
 type AssistantProfile = history.AssistantProfile
 
 // AssistantProfile reads saved settings for an active assistant by stable ID.
@@ -26,8 +26,9 @@ func (rt *Runtime) AssistantProfile(ctx context.Context, id string) (AssistantPr
 	return s.AssistantProfile(ctx, id)
 }
 
-// SetAssistantProfile replaces both fields for the active assistant with this
-// stable ID. A zero profile clears the settings. Every selected skill must be
+// SetAssistantProfile replaces instructions and skills of the active assistant
+// with this stable ID. A zero profile clears both. The description is edited in
+// SOUL.md only. A Revision that is no longer current refuses the save. Every selected skill must be
 // usable in the user home when saved; the workspace is never searched.
 func (rt *Runtime) SetAssistantProfile(ctx context.Context, id string, p AssistantProfile) error {
 	if !utf8.ValidString(p.Instructions) || strings.ContainsRune(p.Instructions, 0) {

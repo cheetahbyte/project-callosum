@@ -96,7 +96,7 @@ import Testing
                 'read assistants')
                   echo '{"version":1,"assistants":[{"id":"a1","name":"amy","created":"2026-12-20T10:00:00Z"}]}' ;;
                 'read assistant')
-                  echo '{"version":1,"assistant":{"id":"a1","name":"amy","created":"2026-12-20T10:00:00Z"},"memory":[],"responsibilities":[{"id":"r1","workspace":"\#(workDirectory)","objective":"Check the tests","created":"2026-12-20T10:00:00Z","ended":"2026-12-21T10:00:00Z","memory":[],"work":[{"id":"w1","triggered":"2026-12-20T12:00:00Z","run_id":"\#(runID)","conversation_id":"\#(conversationID)","outcome":"\#(outcome)","live":false}]}]}' ;;
+                  echo '{"version":1,"assistant":{"id":"a1","name":"amy","created":"2026-12-20T10:00:00Z"},"memory":{"text":"","path":"","problem":""},"responsibilities":[{"id":"r1","workspace":"\#(workDirectory)","objective":"Check the tests","created":"2026-12-20T10:00:00Z","ended":"2026-12-21T10:00:00Z","work":[{"id":"w1","triggered":"2026-12-20T12:00:00Z","run_id":"\#(runID)","conversation_id":"\#(conversationID)","outcome":"\#(outcome)","live":false}]}]}' ;;
                 'read conversations')
                   echo '{"version":1,"conversations":[{"id":"newest-unrelated","state":"completed","updated":"2026-12-21T12:00:00Z"}]}' ;;
                 'read conversation')

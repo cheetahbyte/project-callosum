@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise an explicit Markdown upgrade against an actual pre-0042 CLI."""
+"""Exercise migrate-files against a CLI from before assistant files (spec 0070)."""
 
 import argparse
 from pathlib import Path
@@ -34,30 +34,28 @@ def check(old, new, root):
 
     aid = identifier(cli(old, 'create', 'scout'), 'assistant')
     rid = identifier(cli(old, 'assign', 'scout', 'Review the checkout'), 'responsibility')
-    general = identifier(cli(old, 'remember', 'scout', 'Use **Fish**'), 'memory')
-    scoped = identifier(cli(old, 'remember', '--responsibility', rid, 'scout', 'Run tests'), 'memory')
+    cli(old, 'remember', 'scout', 'Use **Fish**')
+    cli(old, 'remember', '--responsibility', rid, 'scout', 'Run tests')
     forgotten = identifier(cli(old, 'remember', 'scout', 'Do not restore this'), 'memory')
     cli(old, 'forget', forgotten)
-    require(not vault.exists(), 'legacy binary already created a vault')
-    require('Use **Fish**' in cli(new, 'status', 'scout'), 'legacy entry unavailable before upgrade')
-    note = vault / aid / (general + '.md')
-    other = vault / aid / 'responsibilities' / rid / (scoped + '.md')
-    note.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    note.write_text('Unrelated user content', encoding='utf-8')
-    cli(new, 'migrate-memory', refused=True)
-    require(note.read_text() == 'Unrelated user content', 'overwrote a conflicting note')
-    note.rename(root / 'original.md')
-    require(cli(new, 'migrate-memory') == 'migrated=2\n', 'unexpected migration count')
-    for key, path, body in [(general, note, 'Use **Fish**'), (scoped, other, 'Run tests')]:
-        require(cli(new, 'memory-path', key) == str(path) + '\n', 'entry ID or scope changed')
-        require(path.read_text() == body, 'entry text changed')
-    require(not list(vault.rglob(forgotten + '.md')), 'forgotten entry resurrected')
-    note.write_text('Edited after migration', encoding='utf-8')
-    require(cli(new, 'migrate-memory') == 'migrated=0\n', 'migration was not idempotent')
+    originals = {p: p.read_bytes() for p in vault.rglob('*.md')}
+    require(len(originals) == 2, 'the old binary did not write two notes')
+    del env['CALLOSUM_MEMORY_DIR']  # the store remembers its notes directory
+    require('migrate-files' in cli(new, 'status', 'scout'), 'status does not name the migration')
+    memory = root / 'data' / 'assistant-chats' / aid / 'MEMORY.md'
+    memory.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    memory.write_text('Unrelated user content', encoding='utf-8')
+    cli(new, 'migrate-files', refused=True)
+    require(memory.read_text() == 'Unrelated user content', 'overwrote a conflicting file')
+    memory.rename(root / 'original.md')
+    require(cli(new, 'migrate-files') == 'migrated=1\n', 'unexpected migration count')
+    require(memory.read_text() == f'Use **Fish**\n\n## Review the checkout ({root})\n\nRun tests\n', 'memory text differs: ' + memory.read_text())
+    memory.write_text('Edited after migration', encoding='utf-8')
+    require(cli(new, 'migrate-files') == 'migrated=0\n', 'migration was not idempotent')
     status = cli(new, 'status', 'scout')
-    require('Edited after migration' in status and 'Use **Fish**' not in status and
-            'Do not restore this' not in status, 'stale memory after reopening')
-    print('PASS memory upgrade: conflict, scope, edit, tombstone, idempotency')
+    require('Edited after migration' in status and 'Fish' not in status, 'stale memory after reopening')
+    require(originals == {p: p.read_bytes() for p in vault.rglob('*.md')}, 'original notes changed')
+    print('PASS memory upgrade: conflict, merge, edit, forgotten note, idempotency')
 
 
 if __name__ == '__main__':

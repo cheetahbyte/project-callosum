@@ -15,7 +15,7 @@ func TestAssistantWatchEmitsEveryNewResultOnceInThisCheckout(t *testing.T) {
 	rt, workspace, dataDir := host(t, runtime.Seams{})
 	a := createAssistant(t, rt, "ada")
 	r := assign(t, rt, a.ID, "private-objective")
-	remember(t, rt, a.ID, "", "private-memory")
+	remember(t, rt, a.ID, "private-memory")
 	other := reopen(dataDir, t.TempDir())
 	foreign := assign(t, other, a.ID, "foreign-objective")
 	gateway := done(t)

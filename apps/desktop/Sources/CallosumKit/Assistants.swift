@@ -17,15 +17,18 @@ public struct Assistant: Sendable, Equatable, Decodable, Identifiable {
     }
 }
 
-/// A memory entry the user gave the assistant. A forgotten entry is a
-/// tombstone: its text is gone.
-public struct AssistantMemory: Sendable, Equatable, Decodable, Identifiable {
-    public let id: String
+/// The assistant's MEMORY.md. `problem` says why the text could not be read
+/// and is empty otherwise; the path is given either way.
+public struct AssistantMemory: Sendable, Equatable, Decodable {
     public let text: String
-    public let created: Date
-    public let forgotten: Date?
+    public let path: String
+    public let problem: String
 
-    public var isForgotten: Bool { forgotten != nil }
+    public init(text: String = "", path: String = "", problem: String = "") {
+        self.text = text
+        self.path = path
+        self.problem = problem
+    }
 }
 
 /// One trigger of a responsibility and the run it started.
@@ -58,7 +61,6 @@ public struct Responsibility: Sendable, Equatable, Decodable, Identifiable {
     public let created: Date
     /// When it was ended; nil while active. An ended one admits no new work.
     public let ended: Date?
-    public let memory: [AssistantMemory]
     public let work: [AssistantWork]
 
     public var isActive: Bool { ended == nil }
@@ -68,13 +70,12 @@ public struct Responsibility: Sendable, Equatable, Decodable, Identifiable {
 /// workspace are listed.
 public struct AssistantDetail: Sendable, Equatable, Decodable {
     public let assistant: Assistant
-    /// Memory scoped to the assistant itself.
-    public let memory: [AssistantMemory]
+    public let memory: AssistantMemory
     public let responsibilities: [Responsibility]
     /// The projects it can start work in from its main chat (spec 0059).
     public let projects: [AssistantProject]
 
-    public init(assistant: Assistant, memory: [AssistantMemory], responsibilities: [Responsibility], projects: [AssistantProject] = []) {
+    public init(assistant: Assistant, memory: AssistantMemory, responsibilities: [Responsibility], projects: [AssistantProject] = []) {
         self.assistant = assistant
         self.memory = memory
         self.responsibilities = responsibilities
@@ -84,7 +85,7 @@ public struct AssistantDetail: Sendable, Equatable, Decodable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         assistant = try c.decode(Assistant.self, forKey: .assistant)
-        memory = try c.decode([AssistantMemory].self, forKey: .memory)
+        memory = try c.decode(AssistantMemory.self, forKey: .memory)
         responsibilities = try c.decode([Responsibility].self, forKey: .responsibilities)
         projects = try c.decodeIfPresent([AssistantProject].self, forKey: .projects) ?? []
     }
@@ -151,7 +152,7 @@ extension Callosum {
         }
     }
 
-    /// Records a user-provided assistant memory without starting a run.
+    /// Appends to the assistant’s MEMORY.md without starting a run.
     public func remember(assistant: String, text: String) async throws {
         try Self.require(assistant, "assistant name")
         try Self.require(text, "memory text")

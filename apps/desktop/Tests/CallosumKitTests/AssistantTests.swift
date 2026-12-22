@@ -44,31 +44,27 @@ import Testing
         #expect(list.isEmpty)
     }
 
-    @Test func decodesScopedMemoryResponsibilitiesAndWork() async throws {
+    @Test func decodesMemoryResponsibilitiesAndWork() async throws {
         let fixture = try Fixture()
         defer { fixture.remove() }
         let tool = try fixture.readCommand(["assistant", "tester"], json: #"""
             {"version":1,"assistant":{"id":"a2","name":"tester","created":"2026-12-19T07:00:00Z"},
-             "memory":[{"id":"m1","text":"likes short\nreports","created":"2026-12-19T07:01:00Z","forgotten":null}],
+             "memory":{"text":"likes short\nreports","path":"/data/MEMORY.md","problem":""},
              "responsibilities":[
                {"id":"r1","workspace":"/work/a","objective":"run the checks","created":"2026-12-19T08:00:00Z","ended":null,
-                "memory":[{"id":"m2","text":"","created":"2026-12-19T08:01:00Z","forgotten":"2026-12-19T09:00:00Z"},
-                          {"id":"m3","text":"use -race","created":"2026-12-19T08:02:00Z","forgotten":null}],
                 "work":[{"id":"w1","triggered":"2026-12-19T10:00:00Z","run_id":"run-1","conversation_id":"conv-1","outcome":"completed","live":false},
                         {"id":"w2","triggered":"2026-12-19T11:00:00Z","run_id":"","conversation_id":"","outcome":"not_accepted","live":false}]},
                {"id":"r2","workspace":"/work/b","objective":"old","created":"2026-12-18T08:00:00Z","ended":"2026-12-18T09:00:00Z",
-                "memory":[],"work":[]}
+                "work":[]}
              ]}
             """#)
         let detail = try await Callosum(executable: tool, checkout: fixture.checkout).assistant(named: "tester")
 
         #expect(try fixture.arguments(of: "callosum") == ["read", "assistant", "tester"])
         #expect(detail.assistant.id == "a2")
-        #expect(detail.memory.map(\.text) == ["likes short\nreports"])
+        #expect(detail.memory == AssistantMemory(text: "likes short\nreports", path: "/data/MEMORY.md"))
         let first = try #require(detail.responsibilities.first)
         #expect(first.isActive && first.workspace == "/work/a")
-        #expect(first.memory.map(\.isForgotten) == [true, false])
-        #expect(first.memory[0].text.isEmpty)
         #expect(first.work.map(\.acceptedRun) == ["run-1", nil])
         #expect(first.work.map(\.outcome) == ["completed", "not_accepted"])
         #expect(first.work[0].conversationID == "conv-1")

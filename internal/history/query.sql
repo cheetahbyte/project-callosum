@@ -512,7 +512,7 @@ LIMIT 2;
 SELECT * FROM jobs WHERE workspace = sqlc.arg(workspace) ORDER BY accepted_at DESC, id LIMIT sqlc.arg(row_limit);
 
 -- name: InsertAssistant :exec
-INSERT INTO assistants (id, name, created_at) VALUES (?, ?, ?);
+INSERT INTO assistants (id, name, created_at, files_ready) VALUES (?, ?, ?, 1);
 
 -- name: GetAssistant :many
 SELECT * FROM assistants WHERE id = ?;
@@ -527,13 +527,13 @@ SELECT * FROM assistants WHERE archived_at IS NULL ORDER BY name;
 UPDATE assistants SET archived_at = ? WHERE id = ?;
 
 -- name: GetAssistantProfile :one
-SELECT a.archived_at, p.instructions, p.skills
+SELECT a.name, a.archived_at, a.files_ready, p.instructions, p.skills
 FROM assistants a LEFT JOIN assistant_profiles p ON p.assistant_id = a.id
 WHERE a.id = ?;
 
 -- name: UpsertAssistantProfile :exec
-INSERT INTO assistant_profiles (assistant_id, instructions, skills) VALUES (?, ?, ?)
-ON CONFLICT (assistant_id) DO UPDATE SET instructions = excluded.instructions, skills = excluded.skills;
+INSERT INTO assistant_profiles (assistant_id, instructions, skills) VALUES (?, '', ?)
+ON CONFLICT (assistant_id) DO UPDATE SET skills = excluded.skills;
 
 -- name: AssistantOpenResponsibility :many
 SELECT id, workspace FROM assistant_responsibilities
@@ -614,26 +614,20 @@ UPDATE assistant_responsibilities SET ended_at = ? WHERE id = ? AND ended_at IS 
 -- name: AssistantResponsibilities :many
 SELECT * FROM assistant_responsibilities WHERE assistant_id = ? ORDER BY created_at, id;
 
--- name: InsertMemory :exec
-INSERT INTO assistant_memory (id, assistant_id, responsibility_id, created_at) VALUES (?, ?, ?, ?);
+-- name: LegacyAssistants :many
+SELECT * FROM assistants WHERE files_ready = 0 ORDER BY created_at, id;
 
--- name: LegacyMemory :many
-SELECT * FROM assistant_memory WHERE forgotten_at IS NULL AND text IS NOT NULL ORDER BY created_at, id;
+-- name: MarkAssistantFilesReady :exec
+UPDATE assistants SET files_ready = 1 WHERE id = ?;
 
--- name: MarkMemoryExported :exec
-UPDATE assistant_memory SET text = NULL WHERE id = ? AND forgotten_at IS NULL;
+-- name: ClearLegacyInstructions :exec
+UPDATE assistant_profiles SET instructions = '' WHERE assistant_id = ?;
+
+-- name: ClearLegacyMemory :exec
+UPDATE assistant_memory SET text = NULL WHERE assistant_id = ?;
 
 -- name: GetMemoryRoot :many
 SELECT path, identity FROM memory_root WHERE singleton = 1;
-
--- name: PinMemoryRoot :exec
-INSERT INTO memory_root (singleton, path, identity) VALUES (1, ?, ?);
-
--- name: GetMemory :many
-SELECT * FROM assistant_memory WHERE id = ?;
-
--- name: ForgetMemory :exec
-UPDATE assistant_memory SET text = NULL, forgotten_at = ? WHERE id = ? AND forgotten_at IS NULL;
 
 -- name: AssistantMemory :many
 SELECT * FROM assistant_memory WHERE assistant_id = ? ORDER BY created_at, id;

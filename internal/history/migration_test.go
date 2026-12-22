@@ -37,7 +37,7 @@ const (
 // Version 28 saves assistant avatars (spec 0059).
 // Version 29 saves custom avatar definitions (spec 0062).
 // Version 30 records message attachments (spec 0069).
-const latestVersion = 30
+const latestVersion = 31
 
 // savedHistory is a version 7 store's agent run: one request and two
 // settled operations, the rows that branch schemas refer to.
@@ -330,7 +330,7 @@ func TestVersionElevenStoreUpgradesToProjectAgencyWithHistoryIntact(t *testing.T
 	must(t, p.Finish(ctx, "done", "completed"))
 	closePending(t, p)
 	// Seed the old assistant row using its schema, not today's queries.
-	const assistantID = "old-assistant-id"
+	const assistantID = "0123456789abcdef0123456789abcdef"
 	_, err = s.db.ExecContext(ctx, `INSERT INTO assistants (id, name, created_at) VALUES (?, 'ada', 1)`, assistantID)
 	must(t, err)
 	closeStore(t, s)
@@ -348,6 +348,9 @@ func TestVersionElevenStoreUpgradesToProjectAgencyWithHistoryIntact(t *testing.T
 		t.Fatalf("upgrade changed saved history:\nbefore %s\nafter  %s", before, after)
 	}
 	// The earlier conversation and assistant join a project of the new schema.
+	if _, err = s.MigrateAssistantFiles(ctx); err != nil {
+		t.Fatal(err)
+	}
 	pr, err := s.CreateProject(ctx, "/ws", "callosum")
 	must(t, err)
 	_, err = s.AddProjectAgent(ctx, pr.ID, assistantID)
@@ -388,11 +391,13 @@ func TestVersionTwentyThreeStoreAddsStandaloneAssistantChat(t *testing.T) {
 	ctx := t.Context()
 	s, err := openWith(ctx, dir, migrations[:23])
 	must(t, err)
-	a, err := s.CreateAssistant(ctx, "ada")
-	must(t, err)
+	a := oldAssistant(t, s, "ada")
 	closeStore(t, s)
 
 	s = open(t, dir)
+	if _, err = s.MigrateAssistantFiles(ctx); err != nil {
+		t.Fatal(err)
+	}
 	id, _, err := s.AssistantChatTarget(ctx, a.ID)
 	must(t, err)
 	if id != "" {
@@ -423,6 +428,9 @@ func TestVersionTwentySixStoreLinksAssistantChatWorkToItsSourceTurn(t *testing.T
 	ctx := t.Context()
 	s, err := openWith(ctx, dir, migrations[:26])
 	must(t, err)
+	// Today's queries need the column of version 31 to seed this store.
+	_, err = s.db.ExecContext(ctx, `ALTER TABLE assistants ADD COLUMN files_ready INTEGER NOT NULL DEFAULT 0`)
+	must(t, err)
 	a, err := s.CreateAssistant(ctx, "callo")
 	must(t, err)
 	project, err := s.CreateProject(ctx, "/crumble", "crumble")
@@ -434,9 +442,14 @@ func TestVersionTwentySixStoreLinksAssistantChatWorkToItsSourceTurn(t *testing.T
 	must(t, err)
 	must(t, p.Finish(ctx, "starting", "completed"))
 	closePending(t, p)
+	_, err = s.db.ExecContext(ctx, `ALTER TABLE assistants DROP COLUMN files_ready`)
+	must(t, err)
 	closeStore(t, s)
 
 	s = open(t, dir)
+	if _, err = s.MigrateAssistantFiles(ctx); err != nil {
+		t.Fatal(err)
+	}
 	projects, err := s.AssistantProjects(ctx, a.ID)
 	must(t, err)
 	if len(projects) != 1 || projects[0].Workspace != "/crumble" {

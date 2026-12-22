@@ -2,7 +2,7 @@ package runtime_test
 
 import (
 	"errors"
-	"strings"
+	"path/filepath"
 	"testing"
 
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
@@ -30,12 +30,7 @@ func TestClientReadAssistants(t *testing.T) {
 	if _, err = rt.EndResponsibility(ctx, ended.ID); err != nil {
 		t.Fatal(err)
 	}
-	remember(t, rt, a.ID, "", "prefers short reports")
-	scoped := remember(t, rt, a.ID, active.ID, "use go test -race")
-	gone := remember(t, rt, a.ID, active.ID, "secret to forget")
-	if _, err = rt.Forget(ctx, gone.ID); err != nil {
-		t.Fatal(err)
-	}
+	remember(t, rt, a.ID, "prefers short reports")
 
 	list, err = rt.ReadAssistants(ctx)
 	if err != nil || len(list.Assistants) != 2 || list.Assistants[0].Name != "amy" || list.Assistants[1].ID != a.ID {
@@ -45,7 +40,7 @@ func TestClientReadAssistants(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if view.Assistant.ID != a.ID || len(view.Memory) != 1 || view.Memory[0].Text != "prefers short reports" || view.Memory[0].Forgotten != nil {
+	if view.Assistant.ID != a.ID || view.Memory.Text != "prefers short reports\n" || !filepath.IsAbs(view.Memory.Path) || view.Memory.Problem != "" {
 		t.Errorf("assistant memory = %+v", view)
 	}
 	if len(view.Responsibilities) != 2 {
@@ -69,27 +64,6 @@ func TestClientReadAssistants(t *testing.T) {
 	if old.Ended == nil {
 		t.Errorf("ended responsibility has no end time: %+v", *old)
 	}
-	if len(shown.Memory) != 2 {
-		t.Fatalf("scoped memory = %+v", shown.Memory)
-	}
-	for _, m := range shown.Memory {
-		switch m.ID {
-		case scoped.ID:
-			if m.Text != "use go test -race" || m.Forgotten != nil {
-				t.Errorf("scoped memory = %+v", m)
-			}
-		case gone.ID:
-			if m.Text != "" || m.Forgotten == nil {
-				t.Errorf("tombstone = %+v", m)
-			}
-		default:
-			t.Errorf("unexpected memory %+v", m)
-		}
-	}
-	if encoded := encode(t, view); strings.Contains(encoded, "secret to forget") {
-		t.Errorf("a forgotten text is still in the view: %s", encoded)
-	}
-
 	w := trigger(t, rt, done(t), active.ID, "t1")
 	view, err = rt.ReadAssistant(ctx, "tester")
 	if err != nil {

@@ -228,7 +228,7 @@ func (q *Queries) AssistantActiveProject(ctx context.Context, assistantID string
 }
 
 const assistantByName = `-- name: AssistantByName :many
-SELECT id, name, created_at, archived_at FROM assistants WHERE name = ?
+SELECT id, name, created_at, archived_at, files_ready FROM assistants WHERE name = ?
 `
 
 func (q *Queries) AssistantByName(ctx context.Context, name string) ([]Assistant, error) {
@@ -245,6 +245,7 @@ func (q *Queries) AssistantByName(ctx context.Context, name string) ([]Assistant
 			&i.Name,
 			&i.CreatedAt,
 			&i.ArchivedAt,
+			&i.FilesReady,
 		); err != nil {
 			return nil, err
 		}
@@ -851,6 +852,24 @@ func (q *Queries) ChildLinks(ctx context.Context, parentRunID string) ([]ChildLi
 		return nil, err
 	}
 	return items, nil
+}
+
+const clearLegacyInstructions = `-- name: ClearLegacyInstructions :exec
+UPDATE assistant_profiles SET instructions = '' WHERE assistant_id = ?
+`
+
+func (q *Queries) ClearLegacyInstructions(ctx context.Context, assistantID string) error {
+	_, err := q.db.ExecContext(ctx, clearLegacyInstructions, assistantID)
+	return err
+}
+
+const clearLegacyMemory = `-- name: ClearLegacyMemory :exec
+UPDATE assistant_memory SET text = NULL WHERE assistant_id = ?
+`
+
+func (q *Queries) ClearLegacyMemory(ctx context.Context, assistantID string) error {
+	_, err := q.db.ExecContext(ctx, clearLegacyMemory, assistantID)
+	return err
 }
 
 const clientRequest = `-- name: ClientRequest :many
@@ -1642,22 +1661,8 @@ func (q *Queries) FinishRun(ctx context.Context, arg FinishRunParams) (int64, er
 	return result.RowsAffected()
 }
 
-const forgetMemory = `-- name: ForgetMemory :exec
-UPDATE assistant_memory SET text = NULL, forgotten_at = ? WHERE id = ? AND forgotten_at IS NULL
-`
-
-type ForgetMemoryParams struct {
-	ForgottenAt sql.NullInt64
-	ID          string
-}
-
-func (q *Queries) ForgetMemory(ctx context.Context, arg ForgetMemoryParams) error {
-	_, err := q.db.ExecContext(ctx, forgetMemory, arg.ForgottenAt, arg.ID)
-	return err
-}
-
 const getAssistant = `-- name: GetAssistant :many
-SELECT id, name, created_at, archived_at FROM assistants WHERE id = ?
+SELECT id, name, created_at, archived_at, files_ready FROM assistants WHERE id = ?
 `
 
 func (q *Queries) GetAssistant(ctx context.Context, id string) ([]Assistant, error) {
@@ -1674,6 +1679,7 @@ func (q *Queries) GetAssistant(ctx context.Context, id string) ([]Assistant, err
 			&i.Name,
 			&i.CreatedAt,
 			&i.ArchivedAt,
+			&i.FilesReady,
 		); err != nil {
 			return nil, err
 		}
@@ -1706,13 +1712,15 @@ func (q *Queries) GetAssistantChat(ctx context.Context, assistantID string) (Get
 }
 
 const getAssistantProfile = `-- name: GetAssistantProfile :one
-SELECT a.archived_at, p.instructions, p.skills
+SELECT a.name, a.archived_at, a.files_ready, p.instructions, p.skills
 FROM assistants a LEFT JOIN assistant_profiles p ON p.assistant_id = a.id
 WHERE a.id = ?
 `
 
 type GetAssistantProfileRow struct {
+	Name         string
 	ArchivedAt   sql.NullInt64
+	FilesReady   int64
 	Instructions sql.NullString
 	Skills       sql.NullString
 }
@@ -1720,7 +1728,13 @@ type GetAssistantProfileRow struct {
 func (q *Queries) GetAssistantProfile(ctx context.Context, id string) (GetAssistantProfileRow, error) {
 	row := q.db.QueryRowContext(ctx, getAssistantProfile, id)
 	var i GetAssistantProfileRow
-	err := row.Scan(&i.ArchivedAt, &i.Instructions, &i.Skills)
+	err := row.Scan(
+		&i.Name,
+		&i.ArchivedAt,
+		&i.FilesReady,
+		&i.Instructions,
+		&i.Skills,
+	)
 	return i, err
 }
 
@@ -1884,40 +1898,6 @@ func (q *Queries) GetMCPIntegration(ctx context.Context, name string) (McpIntegr
 	var i McpIntegration
 	err := row.Scan(&i.Name, &i.DefinitionPath, &i.DefinitionSha256)
 	return i, err
-}
-
-const getMemory = `-- name: GetMemory :many
-SELECT id, assistant_id, responsibility_id, text, created_at, forgotten_at FROM assistant_memory WHERE id = ?
-`
-
-func (q *Queries) GetMemory(ctx context.Context, id string) ([]AssistantMemory, error) {
-	rows, err := q.db.QueryContext(ctx, getMemory, id)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []AssistantMemory
-	for rows.Next() {
-		var i AssistantMemory
-		if err := rows.Scan(
-			&i.ID,
-			&i.AssistantID,
-			&i.ResponsibilityID,
-			&i.Text,
-			&i.CreatedAt,
-			&i.ForgottenAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const getMemoryRoot = `-- name: GetMemoryRoot :many
@@ -2285,7 +2265,7 @@ func (q *Queries) GetWorkRun(ctx context.Context, id string) (GetWorkRunRow, err
 }
 
 const insertAssistant = `-- name: InsertAssistant :exec
-INSERT INTO assistants (id, name, created_at) VALUES (?, ?, ?)
+INSERT INTO assistants (id, name, created_at, files_ready) VALUES (?, ?, ?, 1)
 `
 
 type InsertAssistantParams struct {
@@ -2712,27 +2692,6 @@ func (q *Queries) InsertMCPIntegration(ctx context.Context, arg InsertMCPIntegra
 		return 0, err
 	}
 	return result.RowsAffected()
-}
-
-const insertMemory = `-- name: InsertMemory :exec
-INSERT INTO assistant_memory (id, assistant_id, responsibility_id, created_at) VALUES (?, ?, ?, ?)
-`
-
-type InsertMemoryParams struct {
-	ID               string
-	AssistantID      string
-	ResponsibilityID sql.NullString
-	CreatedAt        int64
-}
-
-func (q *Queries) InsertMemory(ctx context.Context, arg InsertMemoryParams) error {
-	_, err := q.db.ExecContext(ctx, insertMemory,
-		arg.ID,
-		arg.AssistantID,
-		arg.ResponsibilityID,
-		arg.CreatedAt,
-	)
-	return err
 }
 
 const insertMessage = `-- name: InsertMessage :exec
@@ -3292,26 +3251,25 @@ func (q *Queries) LatestRun(ctx context.Context, conversationID string) ([]strin
 	return items, nil
 }
 
-const legacyMemory = `-- name: LegacyMemory :many
-SELECT id, assistant_id, responsibility_id, text, created_at, forgotten_at FROM assistant_memory WHERE forgotten_at IS NULL AND text IS NOT NULL ORDER BY created_at, id
+const legacyAssistants = `-- name: LegacyAssistants :many
+SELECT id, name, created_at, archived_at, files_ready FROM assistants WHERE files_ready = 0 ORDER BY created_at, id
 `
 
-func (q *Queries) LegacyMemory(ctx context.Context) ([]AssistantMemory, error) {
-	rows, err := q.db.QueryContext(ctx, legacyMemory)
+func (q *Queries) LegacyAssistants(ctx context.Context) ([]Assistant, error) {
+	rows, err := q.db.QueryContext(ctx, legacyAssistants)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []AssistantMemory
+	var items []Assistant
 	for rows.Next() {
-		var i AssistantMemory
+		var i Assistant
 		if err := rows.Scan(
 			&i.ID,
-			&i.AssistantID,
-			&i.ResponsibilityID,
-			&i.Text,
+			&i.Name,
 			&i.CreatedAt,
-			&i.ForgottenAt,
+			&i.ArchivedAt,
+			&i.FilesReady,
 		); err != nil {
 			return nil, err
 		}
@@ -3444,7 +3402,7 @@ func (q *Queries) ListAssistantProjects(ctx context.Context, assistantID string)
 }
 
 const listAssistants = `-- name: ListAssistants :many
-SELECT id, name, created_at, archived_at FROM assistants WHERE archived_at IS NULL ORDER BY name
+SELECT id, name, created_at, archived_at, files_ready FROM assistants WHERE archived_at IS NULL ORDER BY name
 `
 
 func (q *Queries) ListAssistants(ctx context.Context) ([]Assistant, error) {
@@ -3461,6 +3419,7 @@ func (q *Queries) ListAssistants(ctx context.Context) ([]Assistant, error) {
 			&i.Name,
 			&i.CreatedAt,
 			&i.ArchivedAt,
+			&i.FilesReady,
 		); err != nil {
 			return nil, err
 		}
@@ -4158,12 +4117,12 @@ func (q *Queries) ListTurns(ctx context.Context, conversationID string) ([]ListT
 	return items, nil
 }
 
-const markMemoryExported = `-- name: MarkMemoryExported :exec
-UPDATE assistant_memory SET text = NULL WHERE id = ? AND forgotten_at IS NULL
+const markAssistantFilesReady = `-- name: MarkAssistantFilesReady :exec
+UPDATE assistants SET files_ready = 1 WHERE id = ?
 `
 
-func (q *Queries) MarkMemoryExported(ctx context.Context, id string) error {
-	_, err := q.db.ExecContext(ctx, markMemoryExported, id)
+func (q *Queries) MarkAssistantFilesReady(ctx context.Context, id string) error {
+	_, err := q.db.ExecContext(ctx, markAssistantFilesReady, id)
 	return err
 }
 
@@ -4457,20 +4416,6 @@ func (q *Queries) PendingSteering(ctx context.Context, runID string) ([]PendingS
 		return nil, err
 	}
 	return items, nil
-}
-
-const pinMemoryRoot = `-- name: PinMemoryRoot :exec
-INSERT INTO memory_root (singleton, path, identity) VALUES (1, ?, ?)
-`
-
-type PinMemoryRootParams struct {
-	Path     string
-	Identity string
-}
-
-func (q *Queries) PinMemoryRoot(ctx context.Context, arg PinMemoryRootParams) error {
-	_, err := q.db.ExecContext(ctx, pinMemoryRoot, arg.Path, arg.Identity)
-	return err
 }
 
 const projectAgentRuns = `-- name: ProjectAgentRuns :many
@@ -5659,18 +5604,17 @@ func (q *Queries) UpsertAssistantAvatar(ctx context.Context, arg UpsertAssistant
 }
 
 const upsertAssistantProfile = `-- name: UpsertAssistantProfile :exec
-INSERT INTO assistant_profiles (assistant_id, instructions, skills) VALUES (?, ?, ?)
-ON CONFLICT (assistant_id) DO UPDATE SET instructions = excluded.instructions, skills = excluded.skills
+INSERT INTO assistant_profiles (assistant_id, instructions, skills) VALUES (?, '', ?)
+ON CONFLICT (assistant_id) DO UPDATE SET skills = excluded.skills
 `
 
 type UpsertAssistantProfileParams struct {
-	AssistantID  string
-	Instructions string
-	Skills       string
+	AssistantID string
+	Skills      string
 }
 
 func (q *Queries) UpsertAssistantProfile(ctx context.Context, arg UpsertAssistantProfileParams) error {
-	_, err := q.db.ExecContext(ctx, upsertAssistantProfile, arg.AssistantID, arg.Instructions, arg.Skills)
+	_, err := q.db.ExecContext(ctx, upsertAssistantProfile, arg.AssistantID, arg.Skills)
 	return err
 }
 

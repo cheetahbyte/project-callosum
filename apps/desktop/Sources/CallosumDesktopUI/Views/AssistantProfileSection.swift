@@ -28,6 +28,7 @@ struct AssistantProfileSection: View {
                 }
                 if let error = editor.saveError {
                     Label(error, systemImage: "exclamationmark.triangle").textSelection(.enabled)
+                    Button("Discard Draft and Reload") { Task { await editor.reload() } }
                 }
             }
         }

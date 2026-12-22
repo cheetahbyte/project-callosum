@@ -103,8 +103,8 @@ func TestFindAssistantWorkDoesNotSearchPrivateOrUnattributedHistory(t *testing.T
 	rt, workspace, dataDir := host(t, runtime.Seams{})
 	a := createAssistant(t, rt, "ada")
 	r := assign(t, rt, a.ID, "Inspect the fixture")
-	remember(t, rt, a.ID, "", "memory-only-marker")
-	remember(t, rt, a.ID, r.ID, "scoped-memory-only-marker")
+	remember(t, rt, a.ID, "memory-only-marker")
+	remember(t, rt, a.ID, "scoped-memory-only-marker")
 	if err := os.WriteFile(filepath.Join(workspace, "tool-argument-marker.txt"), []byte("tool-result-only-marker"), 0o600); err != nil {
 		t.Fatal(err)
 	}

@@ -110,7 +110,7 @@ type ProjectView struct {
 type AgentBrief struct {
 	Project   Project
 	Assistant Assistant
-	Memory    []Memory
+	Memory    string
 	Work      AgentWork
 	Run       AgentRun
 	Recorded  bool
@@ -775,10 +775,10 @@ func (s *Store) agentBrief(ctx context.Context, q *sqldb.Queries, workspace, id,
 	if _, err = activeAgent(ctx, q, id, assistantID); err != nil {
 		return b, err
 	}
-	// Only the agent's own entries: responsibility-scoped memory stays
-	// with its responsibility.
-	b.Memory, err = s.activeMemory(ctx, q, assistantID, "")
-	return b, err
+	if b.Memory, err = s.readMemory(b.Assistant); err != nil {
+		return b, refuse(err)
+	}
+	return b, nil
 }
 
 func activeAgent(ctx context.Context, q *sqldb.Queries, id, assistantID string) (sqldb.ProjectAgent, error) {

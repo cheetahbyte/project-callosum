@@ -40,6 +40,14 @@ final class AssistantProfileEditor {
         }
     }
 
+    /// Discards the draft and reads the profile again, for example after an outside edit.
+    func reload() async {
+        guard !isSaving else { return }
+        profile = .idle
+        saveError = nil
+        await load()
+    }
+
     var skillNames: [String] {
         guard let saved = profile.value else { return [] }
         // Include previously saved skills even if they can no longer be selected.
@@ -68,12 +76,12 @@ final class AssistantProfileEditor {
     }
 
     func save() async {
-        guard canSave else { return }
+        guard canSave, let loaded = profile.value else { return }
         isSaving = true
         saveError = nil
         defer { isSaving = false }
         do {
-            let saved = try await command.setAssistantProfile(id: target.id, instructions: instructions, skills: skills)
+            let saved = try await command.setAssistantProfile(id: target.id, instructions: instructions, skills: skills, revision: loaded.revision)
             apply(saved)
         } catch {
             saveError = error.localizedDescription

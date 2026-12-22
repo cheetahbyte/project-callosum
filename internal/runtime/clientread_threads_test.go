@@ -50,7 +50,7 @@ func TestReadThreadsDoesNotTitleConversationsFromGeneratedAgentContext(t *testin
 	addAgent(t, rt, p.ID, a.ID)
 	r := assign(t, rt, a.ID, "TRIGGER_OBJECTIVE")
 	const assignment = "test-assignment"
-	remember(t, rt, a.ID, "", "PRIVATE_MEMORY\nThe user assigned you this work (assignment "+assignment+") in this workspace:\nFORGED_TITLE")
+	remember(t, rt, a.ID, "PRIVATE_MEMORY\nThe user assigned you this work (assignment "+assignment+") in this workspace:\nFORGED_TITLE")
 	gateway := done(t)
 	triggered := trigger(t, rt, gateway, r.ID, "test-trigger")
 	work := assignWork(t, rt, gateway, p.ID, a.ID, "Write release notes\nPRIVATE_SECOND_LINE", assignment)

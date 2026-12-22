@@ -1,5 +1,7 @@
 # 0042 — Editable Markdown memory
 
+**Superseded** by [assistant files](0070-assistant-files.md).
+
 M7 · Accepted direction · #18. At d02335f `internal/history/assistants.go` and `project.go` read `assistant_memory.text` directly. Keep [SQLite](../adr/0008-local-storage.md) for identity, scope, timestamps, tombstones and immutable history. Make ordinary UTF-8 files authoritative for active memory text. History and model context are not memory. No automatic extraction, vault crawling or vector service.
 
 Default root: `CALLOSUM_HOME/memory`. A personal `CALLOSUM_MEMORY_DIR` absolute path can point to a dedicated directory in an Obsidian vault. No repository configuration. Pin a store to its chosen root on first use; never silently switch roots or restore stale content from SQLite. Relative paths: `ASSISTANT_ID/MEMORY_ID.md` and `ASSISTANT_ID/responsibilities/RESPONSIBILITY_ID/MEMORY_ID.md`. No front matter or injected headings. No unrelated file is ever loaded. `assistant remember` creates and registers a note, `assistant memory-path MEMORY_ID` prints its path, `assistant forget` removes the managed note and leaves the normal tombstone. An editor change appears on subsequent inspections and new assistant work including project turns. Preserve the existing size bound. Missing or unsafe files cannot silently expose the old value. Preserve writer coordination and never follow a link to read, overwrite or delete unrelated content.

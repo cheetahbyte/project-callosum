@@ -606,7 +606,7 @@ def assistant_check_in(repo):
     repo.cli('assistant', 'create', 'Scout')
     assigned = repo.cli('assistant', 'assign', 'Scout', 'Investigate the fixture failure')
     responsibility = identifier(assigned.stdout, 'responsibility')
-    repo.cli('assistant', 'remember', '--responsibility', responsibility, 'Scout', 'Inspect src/answer.txt')
+    repo.cli('assistant', 'remember', 'Scout', 'Inspect src/answer.txt')
     answer = 'The check expects fixed, but the file says broken.'
 
     def script():

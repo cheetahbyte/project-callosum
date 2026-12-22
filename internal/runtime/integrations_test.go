@@ -219,13 +219,3 @@ func TestIntegrationDiscoveryFailureAndCancellationAreSafe(t *testing.T) {
 		t.Fatal("discovery did not stop after cancellation")
 	}
 }
-
-func TestIntegrationRegistryPreservesPinnedMemoryPath(t *testing.T) {
-	// Keep the configured spelling of Darwin's /var or /tmp system alias.
-	rt := runtime.New(runtime.Options{DataDir: filepath.Join(t.TempDir(), "data"), Workspace: t.TempDir()})
-	a := createAssistant(t, rt, "ada")
-	remember(t, rt, a.ID, "", "remembered")
-	if _, err := rt.Integrations(t.Context(), "list", "", ""); err != nil {
-		t.Fatal(err)
-	}
-}

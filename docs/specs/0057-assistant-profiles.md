@@ -1,6 +1,6 @@
 # Assistant profiles
 
-**Status: Accepted** · Crumble phase 2 #4, #18, #19
+**Status: Accepted** · Crumble phase 2 #4, #18, #19. [Assistant files](0070-assistant-files.md) moved the instructions from SQLite to `SOUL.md` and added `description` and `revision` to the JSON; a save with an outdated revision is refused.
 
 An assistant has one profile across its project chats: instructions and an ordered selection of up to four distinct user skills. It belongs to the stable assistant ID in `CALLOSUM_HOME`, not a project, checkout, or conversation. New and existing assistants start with empty settings. Unknown or archived IDs cannot read or save a profile.
 

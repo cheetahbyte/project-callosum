@@ -139,9 +139,7 @@ func TestAssignedWorkIsOneAttributableRunOfTheAgentAcrossRestart(t *testing.T) {
 	first, workspace, dataDir := host(t, runtime.Seams{})
 	p := createProject(t, first)
 	a := createAssistant(t, first, "ada")
-	own := remember(t, first, a.ID, "", "prefers small commits")
-	r := assign(t, first, a.ID, "keep the docs current")
-	remember(t, first, a.ID, r.ID, "responsibility-only note")
+	remember(t, first, a.ID, "prefers small commits")
 	addAgent(t, first, p.ID, a.ID)
 
 	gateway := done(t)
@@ -155,13 +153,10 @@ func TestAssignedWorkIsOneAttributableRunOfTheAgentAcrossRestart(t *testing.T) {
 		t.Fatalf("assigned run = %+v, accepted %+v", run, accepted)
 	}
 	prompt := promptOf(gateway.requests()[0])
-	for _, want := range []string{"update the changelog", `"ada"`, a.ID, `"callosum"`, own.Text} {
+	for _, want := range []string{"update the changelog", `"ada"`, a.ID, `"callosum"`, "prefers small commits"} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("assignment prompt lacks %q:\n%s", want, prompt)
 		}
-	}
-	if strings.Contains(prompt, "responsibility-only note") {
-		t.Errorf("assignment prompt shares responsibility-scoped memory:\n%s", prompt)
 	}
 
 	second := reopen(dataDir, workspace)
@@ -245,8 +240,8 @@ func TestSecondAgentIsAddressedDirectlyAndSharesNoMemory(t *testing.T) {
 	p := createProject(t, rt)
 	ada := createAssistant(t, rt, "ada")
 	bob := createAssistant(t, rt, "bob")
-	remember(t, rt, ada.ID, "", "ada's private note")
-	remember(t, rt, bob.ID, "", "bob's private note")
+	remember(t, rt, ada.ID, "ada's private note")
+	remember(t, rt, bob.ID, "bob's private note")
 	addAgent(t, rt, p.ID, ada.ID)
 	addAgent(t, rt, p.ID, bob.ID)
 	if _, err := rt.AddProjectAgent(t.Context(), p.ID, ada.ID); !errors.Is(err, runtime.ErrAlreadyProjectAgent) {

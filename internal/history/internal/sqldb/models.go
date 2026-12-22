@@ -13,6 +13,7 @@ type Assistant struct {
 	Name       string
 	CreatedAt  int64
 	ArchivedAt sql.NullInt64
+	FilesReady int64
 }
 
 type AssistantAvatar struct {

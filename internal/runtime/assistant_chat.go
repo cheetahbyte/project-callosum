@@ -12,8 +12,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 )
 
-const assistantChatDir = "assistant-chats"
-
 // ReadAssistantChat returns the active assistant's transcript without opening
 // a workspace or contacting a model. An unused chat has no ID and no turns.
 func (rt *Runtime) ReadAssistantChat(ctx context.Context, assistantID string) (ConversationView, error) {
@@ -121,8 +119,8 @@ func assistantChatWorkspace(dataDir, assistantID string) (string, error) {
 		return "", fmt.Errorf("cannot open assistant chat data directory: %w", ErrWorkspace)
 	}
 	defer func() { _ = root.Close() }()
-	rel := filepath.Join(assistantChatDir, assistantID)
-	for _, dir := range []string{assistantChatDir, rel} {
+	rel := filepath.Join(history.AssistantDir, assistantID)
+	for _, dir := range []string{history.AssistantDir, rel} {
 		if err := root.Mkdir(dir, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
 			return "", fmt.Errorf("cannot create private assistant chat workspace: %w", ErrWorkspace)
 		}

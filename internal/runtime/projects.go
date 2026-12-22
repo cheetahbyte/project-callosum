@@ -389,18 +389,12 @@ func agentRunID(id, text string) (string, error) {
 	return id, nil
 }
 
-// agentIntro names the agent and the project and quotes the agent's own
+// agentIntro names the agent and the project and quotes the agent's
 // memory.
 func agentIntro(p *strings.Builder, b history.AgentBrief) {
 	fmt.Fprintf(p, "You are %q (assistant ID %s), a project agent of project %q (project ID %s).\n\n",
 		b.Assistant.Name, b.Assistant.ID, b.Project.Name, b.Project.ID)
-	if len(b.Memory) > 0 {
-		p.WriteString("The user asked you to remember:\n")
-		for _, m := range b.Memory {
-			fmt.Fprintf(p, "- (memory %s) %s\n", m.ID, m.Text)
-		}
-		p.WriteString("\n")
-	}
+	p.WriteString(history.MemoryContext(b.Memory))
 }
 
 const assignmentPromptEnd = "\n\nDo it, then report what you did and what remains."

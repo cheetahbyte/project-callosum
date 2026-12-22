@@ -37,7 +37,7 @@ a project creates no agent.
 agent add makes an existing assistant (callosum assistant create) a project
 agent of PROJECT, by default the project of this directory; a project may have none, one or
 several, and each is addressed by name, without a coordinator. An agent
-keeps its memory to itself: its runs quote only its own assistant-scoped
+keeps its memory to itself: its runs quote only its own
 memory. agent remove ends the association; the project, the agent's work
 and every conversation stay, also for direct work.
 assign starts independent work: one saved agent run of that agent in a new

@@ -36,10 +36,7 @@ func TestAssistantCommandTriggersARunAndShowsItsOutcome(t *testing.T) {
 
 	id := field(t, assistantOK(t, "create", "ada"), "assistant=")
 	resp := field(t, assistantOK(t, "assign", "ada", "keep the tests green"), "responsibility=")
-	general := field(t, assistantOK(t, "remember", "ada", "prefers small commits"), "memory=")
-	scoped := assistantOK(t, "remember", "--responsibility", resp, "ada", "the flaky one is TestClock")
-	wantParts(t, scoped, "scope=responsibility:"+resp)
-	wantParts(t, assistantOK(t, "forget", general), "memory="+general, "scope=assistant", "forgotten=")
+	assistantOK(t, "remember", "ada", "the flaky one is TestClock")
 
 	out, diag, code := assistantRun(t, "trigger", "--trigger-id", "t1", "--timeout", "30s", resp)
 	if code != 0 || out != "done" {
@@ -48,19 +45,14 @@ func TestAssistantCommandTriggersARunAndShowsItsOutcome(t *testing.T) {
 	runID := field(t, lineFor(t, lines(diag), "conversation=", ""), " run=")
 	wantParts(t, lineFor(t, lines(diag), "trigger=t1", ""), "responsibility="+resp, "run="+runID, "outcome=completed")
 	reqs := gateway.requests()
-	if len(reqs) != 1 || !strings.Contains(lastText(reqs[0]), "keep the tests green") || !strings.Contains(lastText(reqs[0]), "TestClock") ||
-		strings.Contains(lastText(reqs[0]), "prefers small commits") {
+	if len(reqs) != 1 || !strings.Contains(lastText(reqs[0]), "keep the tests green") || !strings.Contains(lastText(reqs[0]), "TestClock") {
 		t.Fatalf("requests = %d, prompt %q", len(reqs), lastText(reqs[0]))
 	}
 
 	status := lines(assistantOK(t, "status", "ada"))
 	wantParts(t, lineFor(t, status, "assistant "+id, ""), `name="ada"`)
 	wantParts(t, lineFor(t, status, "responsibility "+resp, ""), "state=active", `objective="keep the tests green"`)
-	wantParts(t, lineFor(t, status, "memory "+general, ""), "scope=assistant", "forgotten=")
-	if strings.Contains(strings.Join(status, "\n"), "prefers small commits") {
-		t.Error("status shows forgotten text")
-	}
-	wantParts(t, lineFor(t, status, "memory ", "TestClock"), "scope=responsibility:"+resp)
+	wantParts(t, lineFor(t, status, "memory ", "TestClock"), "MEMORY.md")
 	wantParts(t, lineFor(t, status, "work t1", ""), "run="+runID, "outcome=completed", "live=false")
 
 	// The linked run is ordinary saved work.

@@ -132,7 +132,7 @@ func TestReadPrintsAssistantViews(t *testing.T) {
 	var detail struct {
 		Version          int
 		Assistant        item
-		Memory           []struct{ Text string }
+		Memory           struct{ Text, Path, Problem string }
 		Responsibilities []struct {
 			ID, Workspace, Objective string
 			Ended                    *string
@@ -143,7 +143,7 @@ func TestReadPrintsAssistantViews(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &detail); code != 0 || err != nil || diag != "" {
 		t.Fatalf("detail: status %d stdout %q stderr %q: %v", code, out, diag, err)
 	}
-	if detail.Assistant.ID != list.Assistants[0].ID || len(detail.Memory) != 1 || detail.Memory[0].Text != "likes short reports" ||
+	if detail.Assistant.ID != list.Assistants[0].ID || detail.Memory.Text != "likes short reports\n" || detail.Memory.Path == "" || detail.Memory.Problem != "" ||
 		len(detail.Responsibilities) != 1 || detail.Responsibilities[0].Objective != "run the checks" || detail.Responsibilities[0].Ended != nil || len(detail.Responsibilities[0].Work) != 0 {
 		t.Errorf("detail = %+v", detail)
 	}

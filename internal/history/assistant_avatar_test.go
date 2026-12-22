@@ -7,10 +7,7 @@ func TestAssistantAvatarUpgradeAndReplacement(t *testing.T) {
 	dir := t.TempDir()
 	s, err := openWith(ctx, dir, migrations[:28])
 	must(t, err)
-	ada, err := s.CreateAssistant(ctx, "ada")
-	must(t, err)
-	other, err := s.CreateAssistant(ctx, "other")
-	must(t, err)
+	ada, other := oldAssistant(t, s, "ada"), oldAssistant(t, s, "other")
 	preset := AssistantAvatar{Shape: "chat", Material: "glass", Color: "#123456"}
 	// Seed a preset in the last released schema, without using the new upsert.
 	_, err = s.db.ExecContext(ctx, `INSERT INTO assistant_avatars (assistant_id, shape, material, color) VALUES (?, ?, ?, ?)`, other.ID, preset.Shape, preset.Material, preset.Color)

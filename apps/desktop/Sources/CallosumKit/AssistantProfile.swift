@@ -5,6 +5,8 @@ public struct AssistantProfile: Sendable, Equatable, Decodable {
     public let instructions: String
     public let skills: [String]
     public let available: [String]
+    /// Identifies the loaded state; a save based on an older one is refused.
+    public let revision: String
 }
 
 extension Callosum {
@@ -13,13 +15,14 @@ extension Callosum {
         try await profileCommand(id: id)
     }
 
-    /// Replaces both fields and returns the saved profile and current skill catalog.
-    public func setAssistantProfile(id: String, instructions: String, skills: [String]) async throws -> AssistantProfile {
+    /// Replaces both fields, unless the profile changed since `revision`, and returns the saved profile and current skill catalog.
+    public func setAssistantProfile(id: String, instructions: String, skills: [String], revision: String) async throws -> AssistantProfile {
         struct Replacement: Encodable {
             let instructions: String
             let skills: [String]
+            let revision: String
         }
-        let input = try JSONEncoder().encode(Replacement(instructions: instructions, skills: skills))
+        let input = try JSONEncoder().encode(Replacement(instructions: instructions, skills: skills, revision: revision))
         return try await profileCommand(id: id, input: input)
     }
 

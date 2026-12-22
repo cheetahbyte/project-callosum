@@ -14,27 +14,22 @@ import (
 )
 
 // Persistent assistants (spec 0021). An assistant is a named identity
-// with memory the user gives it explicitly and responsibilities in a
-// workspace. Work on a responsibility starts only when a client calls
+// with one memory file (spec 0070) and responsibilities in a workspace. Work on a responsibility starts only when a client calls
 // Trigger, directly or via an explicitly owned foreground check-in or repeat.
 // Each trigger starts one ordinary agent run in the shared work history
-// (ADR 0011): the assistant gains no tool, grant or approval, and runs
-// never write memory.
+// (ADR 0011): the assistant gains no tool, grant or approval.
 type (
 	// Assistant is a persistent identity with a unique name.
 	Assistant = history.Assistant
 	// Responsibility is an objective of an assistant in one workspace.
 	Responsibility = history.Responsibility
-	// Memory is an entry an assistant was told to remember, scoped to it
-	// or to one of its responsibilities; a forgotten one is a tombstone.
-	Memory = history.Memory
 	// AssistantWork is one trigger and the run it started, with the run's
 	// outcome as the history records it. RunID is empty while no run was
 	// accepted for the trigger.
 	AssistantWork = history.AssistantWork
 	// AssistantView is everything recorded about an assistant.
 	AssistantView = history.AssistantView
-	// ResponsibilityView is a responsibility with its memory and work.
+	// ResponsibilityView is a responsibility with its work.
 	ResponsibilityView = history.ResponsibilityView
 )
 
@@ -52,20 +47,21 @@ var (
 	// ErrResponsibilityElsewhere refuses using a responsibility from a
 	// workspace other than the one it was assigned in.
 	ErrResponsibilityElsewhere = history.ErrResponsibilityElsewhere
-	ErrMemoryNotFound          = history.ErrMemoryNotFound
 	// ErrTriggerReused refuses a trigger ID recorded for another
 	// responsibility or a request ID already claimed by unrelated work.
 	ErrTriggerReused = history.ErrTriggerReused
-	// ErrForgetUnflushed: the entry is forgotten, but another reader kept
-	// its text in the write-ahead log. Forgetting it again retries.
-	ErrForgetUnflushed = history.ErrForgetUnflushed
+	// ErrAssistantFile reports a SOUL.md or MEMORY.md that needs repair.
+	ErrAssistantFile = history.ErrAssistantFile
+	// ErrAssistantFilesLegacy asks for MigrateAssistantFiles first.
+	ErrAssistantFilesLegacy = history.ErrAssistantFilesLegacy
+	// ErrAssistantProfileChanged refuses a save based on an outdated profile.
+	ErrAssistantProfileChanged = history.ErrAssistantProfileChanged
 )
 
 // Limits of what a client gives an assistant, in bytes.
 const (
 	MaxAssistantName = 64
 	MaxObjective     = 4096
-	MaxMemoryText    = 4096
 	// MaxTriggerID is the longest trigger ID: its run's request ID is
 	// TriggerRequestPrefix followed by it.
 	MaxTriggerID = MaxRequestID - len(TriggerRequestPrefix)
@@ -150,57 +146,45 @@ func (rt *Runtime) EndResponsibility(ctx context.Context, responsibilityID strin
 	return r, err
 }
 
-// Remember records text for an assistant: scoped to the assistant when
-// responsibilityID is empty, else to that active responsibility of the
-// assistant in the workspace of rt. It registers a managed Markdown note.
-func (rt *Runtime) Remember(ctx context.Context, assistantID, responsibilityID, text string) (Memory, error) {
-	if !validText(text, MaxMemoryText) {
-		return Memory{}, &inference.InputError{Field: "memory", Message: fmt.Sprintf("a memory entry is 1 to %d bytes of text", MaxMemoryText)}
+// Remember appends text to the MEMORY.md of an active assistant. Like the
+// other file operations it needs no workspace.
+func (rt *Runtime) Remember(ctx context.Context, assistantID, text string) error {
+	if strings.TrimSpace(text) == "" || !utf8.ValidString(text) || strings.ContainsRune(text, 0) {
+		return &inference.InputError{Field: "memory", Message: "memory must be non-blank UTF-8 text"}
 	}
-	var m Memory
-	err := rt.withHistory(ctx, func(s *history.Store, workspace string) (err error) {
-		m, err = s.Remember(ctx, workspace, assistantID, responsibilityID, text)
-		return err
-	})
-	return m, err
-}
-
-// Forget removes the managed note (or its legacy SQL text) and leaves a
-// tombstone. New work no longer reads it as memory. Earlier conversation
-// history is unchanged. For legacy text, see ErrForgetUnflushed.
-func (rt *Runtime) Forget(ctx context.Context, memoryID string) (Memory, error) {
-	var m Memory
-	err := rt.withHistory(ctx, func(s *history.Store, _ string) (err error) {
-		m, err = s.Forget(ctx, memoryID)
-		return err
-	})
-	return m, err
-}
-
-// MigrateMemory exports active legacy memory to Markdown and returns the
-// number of notes newly migrated. It does not require a workspace.
-func (rt *Runtime) MigrateMemory(ctx context.Context) (int, error) {
 	store, err := rt.openStore(ctx)
 	if err != nil {
-		return 0, err
+		return err
 	}
 	defer func() { _ = store.Close() }()
-	return store.MigrateMemory(ctx)
+	return store.Remember(ctx, assistantID, text)
 }
 
-// MemoryPath returns the absolute path of an active Markdown note by ID.
-// It does not require a workspace.
-func (rt *Runtime) MemoryPath(ctx context.Context, id string) (string, error) {
+// MemoryPath returns the path of an assistant's MEMORY.md, also when the file
+// needs repair.
+func (rt *Runtime) MemoryPath(ctx context.Context, assistantID string) (string, error) {
 	store, err := rt.openStore(ctx)
 	if err != nil {
 		return "", err
 	}
 	defer func() { _ = store.Close() }()
-	return store.MemoryPath(ctx, id)
+	return store.MemoryPath(ctx, assistantID)
 }
 
-// InspectAssistant returns the identity, responsibilities, memory by scope
-// (tombstones without text) and work of an assistant, each trigger with
+// MigrateAssistantFiles moves instructions and notes saved before spec 0070
+// into each assistant's files and returns how many assistants moved. It can
+// be repeated; an assistant that fails keeps its old storage.
+func (rt *Runtime) MigrateAssistantFiles(ctx context.Context) (int, error) {
+	store, err := rt.openStore(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = store.Close() }()
+	return store.MigrateAssistantFiles(ctx)
+}
+
+// InspectAssistant returns the identity, responsibilities, memory and
+// work of an assistant, each trigger with
 // its run and that run's outcome as the shared history records it. It
 // records nothing and starts nothing: an unfinished run whose process died
 // reads as unfinished and not live until a durable run recovers it.
@@ -309,26 +293,13 @@ func (rt *Runtime) duplicateTrigger(ctx context.Context, store *history.Store, t
 	return w, inference.Result{}, &RefusalError{Reason: RefusedDuplicate, RunID: w.RunID, ConversationID: w.ConversationID, Outcome: w.Outcome, Err: dup}
 }
 
-// assistantPrompt is the prompt of a triggered run. Memory is quoted as
-// what the user asked the assistant to remember.
+// assistantPrompt is the prompt of a triggered run.
 func assistantPrompt(b history.WorkBrief, instruction string) string {
 	var p strings.Builder
 	fmt.Fprintf(&p, "You are the persistent assistant %q (assistant ID %s). The user triggered work on one of your responsibilities in this workspace.\n\n",
 		b.Assistant.Name, b.Assistant.ID)
 	fmt.Fprintf(&p, "Responsibility %s:\n%s\n\n", b.Responsibility.ID, b.Responsibility.Objective)
-	if len(b.Memory) == 0 {
-		p.WriteString("You have no memory entries for this responsibility.\n\n")
-	} else {
-		p.WriteString("The user asked you to remember:\n")
-		for _, m := range b.Memory {
-			scope := "assistant"
-			if m.ResponsibilityID != "" {
-				scope = "this responsibility"
-			}
-			fmt.Fprintf(&p, "- (%s, memory %s) %s\n", scope, m.ID, m.Text)
-		}
-		p.WriteString("\n")
-	}
+	p.WriteString(history.MemoryContext(b.Memory))
 	if instruction == "" {
 		instruction = "Work on this responsibility now, then report what you did and what remains."
 	}

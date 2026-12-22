@@ -20,10 +20,9 @@ const assistantUsage = `Usage: callosum assistant create NAME
        callosum assistant avatar ID SHAPE MATERIAL COLOR
        callosum assistant avatar -- ID JSON
        callosum assistant profile ID [--set]
-       callosum assistant remember [--responsibility ID] NAME "text"
-       callosum assistant memory-path MEMORY_ID
-       callosum assistant migrate-memory
-       callosum assistant forget MEMORY_ID
+       callosum assistant remember NAME "text"
+       callosum assistant memory-path NAME
+       callosum assistant migrate-files
        callosum assistant assign NAME "objective"
        callosum assistant end RESPONSIBILITY_ID
        callosum assistant trigger [--trigger-id ID] [--timeout 30m] [--model M] [--effort E] RESPONSIBILITY_ID
@@ -46,23 +45,23 @@ An assistant is a named identity in CALLOSUM_HOME with memory you give it
 and responsibilities in a directory. Trigger starts work now; schedule
 waits for one due time. Both start one saved agent run with the
 tools and history of any prompt and no others. Its prompt names the
-assistant and the objective and quotes the assistant's own memory and that
-responsibility's, never another responsibility's or forgotten text.
-A responsibility is assigned, triggered, ended and given memory only from
-the directory it was assigned in. End admits no new work; its memory and
-earlier work stay. Remove archives the assistant without deleting notes or
+assistant and the objective and quotes the assistant's memory.
+A responsibility is assigned, triggered and ended only from the directory
+it was assigned in. End admits no new work; earlier work stays. Remove archives the assistant without deleting notes or
 history; first end its responsibilities, detach it from projects, and let
 its active work finish. An archived name remains reserved. avatar saves the
 look clients show for assistant ID: a preset shape or a JSON proposal,
 with a bot-mascot material and #rrggbb color. Until then clients show a
-default derived from the ID. memory-path prints a managed Markdown file path.
-migrate-memory moves legacy entries to Markdown in CALLOSUM_HOME/memory
-or the dedicated absolute CALLOSUM_MEMORY_DIR. Forget removes the note
-and keeps a tombstone; a run already sent the text keeps its prompt. --trigger-id names the trigger: sending it again starts
+default derived from the ID. Instructions and memory are SOUL.md and
+MEMORY.md in the assistant's directory; edit them with any editor. remember
+appends to MEMORY.md and memory-path prints its path. migrate-files moves
+instructions and notes from an earlier version into those files; it never
+overwrites one and can be repeated.
+--trigger-id names the trigger: sending it again starts
 nothing new after its run was accepted. schedule waits in the foreground
 for one trigger at an RFC3339 time, within its start window, with no retry.
 The timeout bounds the run, not the wait. status shows the assistant,
-its scoped memory, responsibilities, triggers and outcomes without contacting
+its memory, responsibilities, triggers and outcomes without contacting
 a model. Results go to stdout as key=value lines; a triggered run streams
 like a prompt. profile reads by stable assistant ID and prints JSON;
 --set replaces the profile from JSON instructions and skills on stdin.
@@ -98,7 +97,7 @@ func assistantCommand(args []string, out, errOut io.Writer) int {
 	switch sub {
 	case "profile":
 		return assistantProfileCommand(args[1:], os.Stdin, out, errOut)
-	case "memory-path", "migrate-memory":
+	case "memory-path", "migrate-files":
 		return memoryCommand(args, out, errOut)
 	case "ask":
 		return assistantAsk(args[1:], out, errOut)
@@ -124,7 +123,6 @@ func assistantCommand(args []string, out, errOut io.Writer) int {
 func assistantAction(sub string, args []string, out, errOut io.Writer) int {
 	flags := flag.NewFlagSet("callosum assistant", flag.ContinueOnError)
 	flags.SetOutput(io.Discard) // Parse errors may echo a private argument.
-	responsibility := flags.String("responsibility", "", "")
 	triggerID := flags.String("trigger-id", "", "")
 	defaultRunTimeout := defaultTimeout
 	if sub == "schedule" {
@@ -140,16 +138,15 @@ func assistantAction(sub string, args []string, out, errOut io.Writer) int {
 	flags.Visit(func(f *flag.Flag) { set[f.Name] = true })
 	pos := flags.Args()
 	allowed := map[string][]string{
-		"remember": {"responsibility"},
 		"trigger":  {"trigger-id", "timeout", "model", "effort"},
 		"schedule": {"trigger-id", "at", "start-within", "timeout", "model", "effort"},
 	}[sub]
-	arity := map[string]int{"create": 1, "remove": 1, "avatar": 4, "remember": 2, "forget": 1, "assign": 2, "end": 1, "trigger": 1, "schedule": 1, "status": 1}[sub]
+	arity := map[string]int{"create": 1, "remove": 1, "avatar": 4, "remember": 2, "assign": 2, "end": 1, "trigger": 1, "schedule": 1, "status": 1}[sub]
 	if sub == "avatar" && len(args) > 0 && args[0] == "--" && len(pos) == 2 {
 		arity = 2
 	}
 	if err != nil || arity == 0 || len(pos) != arity || !onlyFlags(set, allowed) || blank(pos) ||
-		set["responsibility"] && strings.TrimSpace(*responsibility) == "" || sub == "trigger" && *timeout <= 0 ||
+		sub == "trigger" && *timeout <= 0 ||
 		set["model"] && strings.TrimSpace(*model) == "" || set["effort"] && strings.TrimSpace(*effort) == "" {
 		_, _ = fmt.Fprintln(errOut, assistantUsage)
 		return 2
@@ -182,9 +179,7 @@ func assistantAction(sub string, args []string, out, errOut io.Writer) int {
 	case "avatar":
 		lines, err = assistantAvatar(ctx, rt, pos)
 	case "remember":
-		lines, err = remembered(ctx, rt, pos[0], *responsibility, pos[1])
-	case "forget":
-		lines, err = forgotten(rt.Forget(ctx, pos[0]))
+		lines, err = remembered(ctx, rt, pos[0], pos[1])
 	case "assign":
 		lines, err = assigned(ctx, rt, pos[0], pos[1])
 	case "end":
@@ -245,17 +240,16 @@ func created(a runtime.Assistant, err error) ([]string, error) {
 	return []string{fmt.Sprintf("assistant=%s name=%q", a.ID, a.Name)}, err
 }
 
-func remembered(ctx context.Context, rt *runtime.Runtime, name, responsibility, text string) ([]string, error) {
+func remembered(ctx context.Context, rt *runtime.Runtime, name, text string) ([]string, error) {
 	a, err := rt.AssistantByName(ctx, name)
 	if err != nil {
 		return nil, err
 	}
-	m, err := rt.Remember(ctx, a.ID, responsibility, text)
-	return []string{fmt.Sprintf("memory=%s assistant=%s scope=%s", m.ID, m.AssistantID, scope(m))}, err
-}
-
-func forgotten(m runtime.Memory, err error) ([]string, error) {
-	return []string{fmt.Sprintf("memory=%s assistant=%s scope=%s forgotten=%s", m.ID, m.AssistantID, scope(m), stamp(m.ForgottenAt))}, err
+	if err = rt.Remember(ctx, a.ID, text); err != nil {
+		return nil, err
+	}
+	path, err := rt.MemoryPath(ctx, a.ID)
+	return []string{fmt.Sprintf("remembered assistant=%s path=%q", a.ID, path)}, err
 }
 
 func assigned(ctx context.Context, rt *runtime.Runtime, name, objective string) ([]string, error) {
@@ -316,8 +310,10 @@ func assistantStatus(ctx context.Context, rt *runtime.Runtime, name string) ([]s
 		return nil, err
 	}
 	lines := []string{fmt.Sprintf("assistant %s name=%q created=%s", v.Assistant.ID, v.Assistant.Name, stamp(v.Assistant.CreatedAt))}
-	for _, m := range v.Memory {
-		lines = append(lines, memoryLine(m))
+	if v.MemoryProblem != "" {
+		lines = append(lines, fmt.Sprintf("memory path=%q problem=%q", v.MemoryPath, v.MemoryProblem))
+	} else {
+		lines = append(lines, fmt.Sprintf("memory path=%q text=%q", v.MemoryPath, v.Memory))
 	}
 	for _, r := range v.Responsibilities {
 		state := "active"
@@ -325,21 +321,11 @@ func assistantStatus(ctx context.Context, rt *runtime.Runtime, name string) ([]s
 			state = "ended ended=" + stamp(r.EndedAt)
 		}
 		lines = append(lines, fmt.Sprintf("responsibility %s state=%s workspace=%q created=%s objective=%q", r.ID, state, r.Workspace, stamp(r.CreatedAt), r.Objective))
-		for _, m := range r.Memory {
-			lines = append(lines, memoryLine(m))
-		}
 		for _, w := range r.Work {
 			lines = append(lines, workLine("work "+w.ID, w))
 		}
 	}
 	return lines, nil
-}
-
-func memoryLine(m runtime.Memory) string {
-	if m.Forgotten() {
-		return fmt.Sprintf("memory %s scope=%s created=%s forgotten=%s", m.ID, scope(m), stamp(m.CreatedAt), stamp(m.ForgottenAt))
-	}
-	return fmt.Sprintf("memory %s scope=%s created=%s text=%q", m.ID, scope(m), stamp(m.CreatedAt), m.Text)
 }
 
 // workLine shows a trigger with its run and the run's outcome; a trigger
@@ -350,13 +336,6 @@ func workLine(head string, w runtime.AssistantWork) string {
 	}
 	return fmt.Sprintf("%s responsibility=%s triggered=%s run=%s conversation=%s outcome=%s live=%t",
 		head, w.ResponsibilityID, stamp(w.TriggeredAt), w.RunID, w.ConversationID, w.Outcome, w.Live)
-}
-
-func scope(m runtime.Memory) string {
-	if m.ResponsibilityID == "" {
-		return "assistant"
-	}
-	return "responsibility:" + m.ResponsibilityID
 }
 
 func stamp(t time.Time) string { return t.Format(time.RFC3339) }

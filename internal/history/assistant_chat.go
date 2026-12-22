@@ -63,9 +63,9 @@ func (s *Store) prepareAssistantChat(ctx context.Context, q *sqldb.Queries, p *P
 	case target == "" || chat.ID != target:
 		return refuse(ErrAssistantChatTarget)
 	}
-	memory, err := s.activeMemory(ctx, q, assistantID, "")
+	memory, err := s.readMemory(a)
 	if err != nil {
-		return err
+		return refuse(err)
 	}
 	var brief strings.Builder
 	fmt.Fprintf(&brief, "You are %q (assistant ID %s), in your main chat with the user, outside any project checkout.\n\n", a.Name, a.ID)
@@ -80,13 +80,7 @@ func (s *Store) prepareAssistantChat(ctx context.Context, q *sqldb.Queries, p *P
 		}
 		brief.WriteString("\n")
 	}
-	if len(memory) > 0 {
-		brief.WriteString("The user asked you to remember:\n")
-		for _, m := range memory {
-			fmt.Fprintf(&brief, "- (memory %s) %s\n", m.ID, m.Text)
-		}
-		brief.WriteString("\n")
-	}
+	brief.WriteString(MemoryContext(memory))
 	brief.WriteString("User message:\n")
 	p.assistantContext = brief.String()
 	return nil

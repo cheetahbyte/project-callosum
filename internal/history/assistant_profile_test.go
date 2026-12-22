@@ -11,16 +11,16 @@ func TestAssistantProfilesUpgradeExistingAssistantIdentities(t *testing.T) {
 	dir := t.TempDir()
 	old, err := openWith(ctx, dir, migrations[:23])
 	must(t, err)
-	a, err := old.CreateAssistant(ctx, "ada")
-	must(t, err)
-	b, err := old.CreateAssistant(ctx, "archived")
-	must(t, err)
+	a, b := oldAssistant(t, old, "ada"), oldAssistant(t, old, "archived")
 	// The current archive check also queries standalone chats, absent in v23.
 	_, err = old.db.ExecContext(ctx, `UPDATE assistants SET archived_at = created_at WHERE id = ?`, b.ID)
 	must(t, err)
 	closeStore(t, old)
 
 	s := open(t, dir)
+	if _, err = s.MigrateAssistantFiles(ctx); err != nil {
+		t.Fatal(err)
+	}
 	got, err := s.AssistantProfile(ctx, a.ID)
 	must(t, err)
 	if got.Instructions != "" || len(got.Skills) != 0 {

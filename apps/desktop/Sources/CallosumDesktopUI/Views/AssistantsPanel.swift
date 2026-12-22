@@ -1,3 +1,4 @@
+import AppKit
 import CallosumKit
 import SwiftUI
 
@@ -118,7 +119,7 @@ struct AssistantsPanel: View {
             Divider()
             VStack(alignment: .leading, spacing: 12) {
                 Text("Memory").font(.headline).accessibilityAddTraits(.isHeader)
-                if !value.memory.isEmpty { MemoryList(entries: value.memory) }
+                MemoryText(memory: value.memory)
                 HStack {
                     TextField("Remember something across projects", text: $assistants.memoryDraft, axis: .vertical)
                         .lineLimit(1...4)
@@ -258,16 +259,18 @@ private struct AssistantIntegrations: View {
     }
 }
 
-private struct MemoryList: View {
-    let entries: [AssistantMemory]
+private struct MemoryText: View {
+    let memory: AssistantMemory
 
     var body: some View {
-        ForEach(entries) { entry in
-            if entry.isForgotten {
-                Label("Forgotten", systemImage: "eye.slash").foregroundStyle(.secondary)
-            } else {
-                Text(entry.text).textSelection(.enabled)
-            }
+        if !memory.problem.isEmpty {
+            Label(memory.problem, systemImage: "exclamationmark.triangle").textSelection(.enabled)
+        } else if !memory.text.isEmpty {
+            Text(memory.text).textSelection(.enabled)
+        }
+        if FileManager.default.fileExists(atPath: memory.path) {
+            Button("Open MEMORY.md") { NSWorkspace.shared.open(URL(fileURLWithPath: memory.path)) }
+                .buttonStyle(.link)
         }
     }
 }
@@ -286,7 +289,6 @@ private struct ResponsibilityRow: View {
                     Badge(text: responsibility.isActive ? "active" : "ended")
                 }
                 Text(responsibility.workspace).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
-                if !responsibility.memory.isEmpty { MemoryList(entries: responsibility.memory) }
                 ForEach(responsibility.work) { work in
                     let unavailable = model.assistantResultUnavailable(work, in: responsibility)
                     VStack(alignment: .leading, spacing: 4) {

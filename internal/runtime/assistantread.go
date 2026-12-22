@@ -11,8 +11,7 @@ import (
 // Client read views of persistent assistants (spec 0021), for a client
 // that is not written in Go. Like the views of saved work they are built
 // from the records InspectAssistant and Assistants return and add no
-// policy; they start nothing and contact no model. Memory text is what the
-// user told the assistant to remember; a forgotten entry has no text.
+// policy; they start nothing and contact no model.
 type (
 	// AssistantsView lists the assistants of the data directory by name.
 	AssistantsView struct {
@@ -41,7 +40,7 @@ type (
 	AssistantDetailView struct {
 		Version          int                  `json:"version"`
 		Assistant        AssistantItem        `json:"assistant"`
-		Memory           []MemoryItem         `json:"memory"` // scoped to the assistant
+		Memory           MemoryItem           `json:"memory"`
 		Responsibilities []ResponsibilityItem `json:"responsibilities"`
 		// Projects are the assistant's current associations (spec 0059); empty once archived.
 		Projects []AssistantProjectItem `json:"projects"`
@@ -53,24 +52,22 @@ type (
 		// Workspace is the checkout that hosts the project's work.
 		Workspace string `json:"workspace"`
 	}
-	// ResponsibilityItem is a responsibility with the memory scoped to it
-	// and the work it started. Ended is null while it is active.
+	// ResponsibilityItem is a responsibility with the work it
+	// started. Ended is null while it is active.
 	ResponsibilityItem struct {
 		ID        string        `json:"id"`
 		Workspace string        `json:"workspace"`
 		Objective string        `json:"objective"`
 		Created   time.Time     `json:"created"`
 		Ended     *time.Time    `json:"ended"`
-		Memory    []MemoryItem  `json:"memory"`
 		Work      []TriggerItem `json:"work"`
 	}
-	// MemoryItem is a memory entry. Text is empty and Forgotten set for a
-	// tombstone.
+	// MemoryItem is the assistant's MEMORY.md. Problem says why Text could
+	// not be read; it is empty otherwise.
 	MemoryItem struct {
-		ID        string     `json:"id"`
-		Text      string     `json:"text"`
-		Created   time.Time  `json:"created"`
-		Forgotten *time.Time `json:"forgotten"`
+		Text    string `json:"text"`
+		Path    string `json:"path"`
+		Problem string `json:"problem"`
 	}
 	// TriggerItem is one trigger. RunID and ConversationID are empty and
 	// Outcome is "not_accepted" while no run was accepted for the trigger.
@@ -119,7 +116,7 @@ func (rt *Runtime) ReadAssistant(ctx context.Context, name string) (AssistantDet
 	view := AssistantDetailView{
 		Version:          ReadVersion,
 		Assistant:        AssistantItem{ID: v.Assistant.ID, Name: v.Assistant.Name, Created: v.Assistant.CreatedAt.UTC(), Avatar: avatarItem(v.Assistant.ID, avatars)},
-		Memory:           memoryItems(v.Memory),
+		Memory:           MemoryItem{Text: v.Memory, Path: v.MemoryPath, Problem: v.MemoryProblem},
 		Responsibilities: make([]ResponsibilityItem, len(v.Responsibilities)),
 		Projects:         []AssistantProjectItem{},
 	}
@@ -133,7 +130,7 @@ func (rt *Runtime) ReadAssistant(ctx context.Context, name string) (AssistantDet
 	for i, r := range v.Responsibilities {
 		item := ResponsibilityItem{
 			ID: r.ID, Workspace: r.Workspace, Objective: r.Objective, Created: r.CreatedAt.UTC(),
-			Memory: memoryItems(r.Memory), Work: make([]TriggerItem, len(r.Work)),
+			Work: make([]TriggerItem, len(r.Work)),
 		}
 		if r.Ended() {
 			at := r.EndedAt.UTC()
@@ -149,18 +146,6 @@ func (rt *Runtime) ReadAssistant(ctx context.Context, name string) (AssistantDet
 		view.Responsibilities[i] = item
 	}
 	return view, nil
-}
-
-func memoryItems(entries []Memory) []MemoryItem {
-	items := make([]MemoryItem, len(entries))
-	for i, m := range entries {
-		items[i] = MemoryItem{ID: m.ID, Text: m.Text, Created: m.CreatedAt.UTC()}
-		if m.Forgotten() {
-			at := m.ForgottenAt.UTC()
-			items[i].Forgotten = &at
-		}
-	}
-	return items
 }
 
 func (rt *Runtime) assistantProjects(ctx context.Context, assistantID string) ([]history.AssistantProject, error) {

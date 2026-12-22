@@ -1,7 +1,6 @@
 package runtime_test
 
 import (
-	"bytes"
 	"errors"
 	"os"
 	"path/filepath"
@@ -53,13 +52,23 @@ func assign(t *testing.T, rt *runtime.Runtime, assistantID, objective string) ru
 	return r
 }
 
-func remember(t *testing.T, rt *runtime.Runtime, assistantID, responsibilityID, text string) runtime.Memory {
+func remember(t *testing.T, rt *runtime.Runtime, assistantID, text string) {
 	t.Helper()
-	m, err := rt.Remember(t.Context(), assistantID, responsibilityID, text)
+	if err := rt.Remember(t.Context(), assistantID, text); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// setMemory replaces MEMORY.md like an editor outside Callosum.
+func setMemory(t *testing.T, rt *runtime.Runtime, assistantID, text string) {
+	t.Helper()
+	path, err := rt.MemoryPath(t.Context(), assistantID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return m
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func inspectAssistant(t *testing.T, rt *runtime.Runtime, id string) runtime.AssistantView {
@@ -81,21 +90,13 @@ func trigger(t *testing.T, rt *runtime.Runtime, gateway *scripted, responsibilit
 	return w
 }
 
-func memoryTexts(ms []runtime.Memory) []string {
-	out := make([]string, len(ms))
-	for i, m := range ms {
-		out[i] = m.ID + "=" + m.Text
-	}
-	return out
-}
-
 // Acceptance: Restart.
 func TestAssistantSurvivesRestartAndItsTriggerIsOneAttributableRun(t *testing.T) {
 	first, workspace, dataDir := host(t, runtime.Seams{})
 	a := createAssistant(t, first, "ada")
-	general := remember(t, first, a.ID, "", "prefers small commits")
+	remember(t, first, a.ID, "prefers small commits")
 	r := assign(t, first, a.ID, "keep the test suite green")
-	scoped := remember(t, first, a.ID, r.ID, "the flaky test is TestClock")
+	remember(t, first, a.ID, "the flaky test is TestClock")
 
 	second := reopen(dataDir, workspace)
 	got, err := second.AssistantByName(t.Context(), "ada")
@@ -106,11 +107,8 @@ func TestAssistantSurvivesRestartAndItsTriggerIsOneAttributableRun(t *testing.T)
 	if len(v.Responsibilities) != 1 || v.Responsibilities[0].ID != r.ID || v.Responsibilities[0].Objective != r.Objective || v.Responsibilities[0].Ended() {
 		t.Fatalf("responsibilities after restart = %+v", v.Responsibilities)
 	}
-	if got, want := memoryTexts(v.Memory), memoryTexts([]runtime.Memory{general}); !slices.Equal(got, want) {
-		t.Fatalf("assistant memory = %q, want %q", got, want)
-	}
-	if got, want := memoryTexts(v.Responsibilities[0].Memory), memoryTexts([]runtime.Memory{scoped}); !slices.Equal(got, want) {
-		t.Fatalf("responsibility memory = %q, want %q", got, want)
+	if want := "prefers small commits\n\nthe flaky test is TestClock\n"; v.Memory != want {
+		t.Fatalf("memory = %q, want %q", v.Memory, want)
 	}
 
 	gateway := done(t)
@@ -149,8 +147,8 @@ func TestTriggeredRunIsAnOrdinaryAgentRunInSharedHistory(t *testing.T) {
 	rt, _, _ := host(t, runtime.Seams{})
 	a := createAssistant(t, rt, "ada")
 	r := assign(t, rt, a.ID, "triage new issues")
-	remember(t, rt, a.ID, "", "label bugs with kind/bug")
-	remember(t, rt, a.ID, r.ID, "issues older than a week are stale")
+	remember(t, rt, a.ID, "label bugs with kind/bug")
+	remember(t, rt, a.ID, "issues older than a week are stale")
 	gateway := done(t)
 	w := trigger(t, rt, gateway, r.ID, "")
 	if w.ID == "" || w.RunID == "" {
@@ -181,107 +179,11 @@ func TestTriggeredRunIsAnOrdinaryAgentRunInSharedHistory(t *testing.T) {
 	}
 }
 
-// filesContain reports whether a database file in dataDir holds needle.
-func filesContain(t *testing.T, dataDir, needle string) bool {
-	t.Helper()
-	for _, name := range []string{"history.db", "history.db-wal", "history.db-shm"} {
-		b, err := os.ReadFile(filepath.Join(dataDir, name)) //nolint:gosec // G304: a fixed file name in the test's data directory
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		if bytes.Contains(b, []byte(needle)) {
-			return true
-		}
-	}
-	return false
-}
-
-// Acceptance: Scoped memory.
-func TestTriggerSendsOnlyInScopeMemoryAndForgottenTextLeavesTheFile(t *testing.T) {
-	rt, _, dataDir := host(t, runtime.Seams{})
-	a := createAssistant(t, rt, "ada")
-	alpha := assign(t, rt, a.ID, "objective alpha")
-	bravo := assign(t, rt, a.ID, "objective bravo")
-	remember(t, rt, a.ID, "", "global-note-3141")
-	remember(t, rt, a.ID, alpha.ID, "alpha-note-2718")
-	remaining := remember(t, rt, a.ID, bravo.ID, "bravo-secret-1618")
-	small := "zebra-quartz-7731"
-	large := strings.Repeat("okapi-marble-4410 ", 200)
-	forgotten := []runtime.Memory{remember(t, rt, a.ID, alpha.ID, small), remember(t, rt, a.ID, "", large)}
-	if filesContain(t, dataDir, small) || filesContain(t, dataDir, "okapi-marble-4410") {
-		t.Fatal("new Markdown note text was copied into SQLite")
-	}
-	for _, m := range forgotten {
-		path, err := rt.MemoryPath(t.Context(), m.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if b, readErr := os.ReadFile(filepath.Clean(path)); readErr != nil || string(b) != m.Text {
-			t.Fatalf("expected the complete note before forget: %v", readErr)
-		}
-		got, err := rt.Forget(t.Context(), m.ID)
-		if _, statErr := os.Lstat(path); !errors.Is(statErr, os.ErrNotExist) {
-			t.Fatalf("forgotten note still on disk: %v", statErr)
-		}
-		if err != nil || !got.Forgotten() || got.Text != "" {
-			t.Fatalf("forget %s = %+v, %v", m.ID, got, err)
-		}
-	}
-	for _, needle := range []string{small, "okapi-marble-4410"} {
-		if filesContain(t, dataDir, needle) {
-			t.Errorf("forgotten text %q is still in the database files", needle)
-		}
-	}
-	path, err := rt.MemoryPath(t.Context(), remaining.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if b, readErr := os.ReadFile(filepath.Clean(path)); readErr != nil || string(b) != remaining.Text {
-		t.Errorf("unrelated Markdown memory changed: %v", readErr)
-	}
-
-	gateway := done(t)
-	trigger(t, rt, gateway, alpha.ID, "")
-	prompt := promptOf(gateway.requests()[0])
-	for _, want := range []string{"objective alpha", "global-note-3141", "alpha-note-2718"} {
-		if !strings.Contains(prompt, want) {
-			t.Errorf("prompt lacks %q", want)
-		}
-	}
-	for _, never := range []string{"objective bravo", "bravo-secret-1618", small, "okapi-marble-4410"} {
-		if strings.Contains(prompt, never) {
-			t.Errorf("prompt holds out-of-scope or forgotten %q", never)
-		}
-	}
-
-	v := inspectAssistant(t, rt, a.ID)
-	tombstones := 0
-	for _, m := range append(append(v.Memory, v.Responsibilities[0].Memory...), v.Responsibilities[1].Memory...) {
-		if m.Forgotten() {
-			tombstones++
-			if m.Text != "" {
-				t.Errorf("tombstone %s holds text", m.ID)
-			}
-		}
-	}
-	if tombstones != 2 || len(v.Memory) != 2 || len(v.Responsibilities[0].Memory) != 2 || len(v.Responsibilities[1].Memory) != 1 {
-		t.Errorf("memory by scope = %+v, want two tombstones among 2 assistant, 2 alpha and 1 bravo entries", v)
-	}
-	again, err := rt.Forget(t.Context(), forgotten[0].ID)
-	if err != nil || !again.ForgottenAt.Equal(v.Responsibilities[0].Memory[1].ForgottenAt) {
-		t.Errorf("forgetting a tombstone = %+v, %v; want it unchanged", again, err)
-	}
-}
-
 // Acceptance: Ending.
 func TestEndedResponsibilityRefusesTriggerBeforeAnythingIsRecordedOrSent(t *testing.T) {
 	rt, _, _ := host(t, runtime.Seams{})
 	a := createAssistant(t, rt, "ada")
 	r := assign(t, rt, a.ID, "water the plants")
-	remember(t, rt, a.ID, r.ID, "the fern needs less")
 	gateway := done(t)
 	before := trigger(t, rt, gateway, r.ID, "t1")
 
@@ -304,14 +206,11 @@ func TestEndedResponsibilityRefusesTriggerBeforeAnythingIsRecordedOrSent(t *test
 	}
 	v := inspectAssistant(t, rt, a.ID)
 	got := v.Responsibilities[0]
-	if !got.Ended() || len(got.Work) != 1 || got.Work[0].RunID != before.RunID || got.Work[0].Outcome != "completed" || len(got.Memory) != 1 {
+	if !got.Ended() || len(got.Work) != 1 || got.Work[0].RunID != before.RunID || got.Work[0].Outcome != "completed" {
 		t.Errorf("after end = %+v", got)
 	}
 	if _, err := rt.EndResponsibility(t.Context(), r.ID); !errors.Is(err, runtime.ErrResponsibilityEnded) {
 		t.Errorf("ending again = %v, want ErrResponsibilityEnded", err)
-	}
-	if _, err := rt.Remember(t.Context(), a.ID, r.ID, "more"); !errors.Is(err, runtime.ErrResponsibilityEnded) {
-		t.Errorf("remember for an ended responsibility = %v, want ErrResponsibilityEnded", err)
 	}
 }
 
@@ -435,15 +334,12 @@ func TestResponsibilityIsUsedOnlyFromItsWorkspace(t *testing.T) {
 	if _, err := other.EndResponsibility(t.Context(), r.ID); !errors.Is(err, runtime.ErrResponsibilityElsewhere) {
 		t.Errorf("end from another workspace = %v, want ErrResponsibilityElsewhere", err)
 	}
-	if _, err := other.Remember(t.Context(), a.ID, r.ID, "note"); !errors.Is(err, runtime.ErrResponsibilityElsewhere) {
-		t.Errorf("remember from another workspace = %v, want ErrResponsibilityElsewhere", err)
-	}
 	if n := len(gateway.requests()); n != 0 {
 		t.Errorf("requests = %d, want 0", n)
 	}
 	// The assistant itself is not bound to a workspace.
 	v := inspectAssistant(t, other, a.ID)
-	if got := v.Responsibilities[0]; got.Ended() || len(got.Work) != 0 || len(got.Memory) != 0 {
+	if got := v.Responsibilities[0]; got.Ended() || len(got.Work) != 0 {
 		t.Errorf("responsibility = %+v, want unchanged", got)
 	}
 }
@@ -464,10 +360,7 @@ func TestUnknownIDsAndInvalidInputAreClearErrors(t *testing.T) {
 		{"lookup", second(rt.AssistantByName(ctx, "carol")), runtime.ErrAssistantNotFound},
 		{"inspect", second(rt.InspectAssistant(ctx, "nope")), runtime.ErrAssistantNotFound},
 		{"assign", second(rt.Assign(ctx, "nope", "x")), runtime.ErrAssistantNotFound},
-		{"remember", second(rt.Remember(ctx, "nope", "", "x")), runtime.ErrAssistantNotFound},
-		{"remember for another's responsibility", second(rt.Remember(ctx, a.ID, rb.ID, "x")), runtime.ErrResponsibilityNotFound},
-		{"remember for an unknown responsibility", second(rt.Remember(ctx, a.ID, "nope", "x")), runtime.ErrResponsibilityNotFound},
-		{"forget", second(rt.Forget(ctx, "nope")), runtime.ErrMemoryNotFound},
+		{"remember", rt.Remember(ctx, "nope", "x"), runtime.ErrAssistantNotFound},
 		{"end", second(rt.EndResponsibility(ctx, "nope")), runtime.ErrResponsibilityNotFound},
 		{"trigger", third(rt.Trigger(deadline(t), "nope", runtime.TriggerOptions{Model: gateway.model()})), runtime.ErrResponsibilityNotFound},
 	}
@@ -479,7 +372,7 @@ func TestUnknownIDsAndInvalidInputAreClearErrors(t *testing.T) {
 	for name, err := range map[string]error{
 		"blank name":      second(rt.CreateAssistant(ctx, " ")),
 		"long name":       second(rt.CreateAssistant(ctx, strings.Repeat("a", runtime.MaxAssistantName+1))),
-		"blank memory":    second(rt.Remember(ctx, a.ID, "", "  ")),
+		"blank memory":    rt.Remember(ctx, a.ID, "  "),
 		"blank objective": second(rt.Assign(ctx, a.ID, "")),
 		"bad trigger ID":  third(rt.Trigger(deadline(t), rb.ID, runtime.TriggerOptions{TriggerID: "a\nb", Model: gateway.model()})),
 	} {

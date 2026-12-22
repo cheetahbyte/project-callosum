@@ -20,8 +20,8 @@ func TestAssistantInboxShowsLatestWorkAcrossAssistantsInThisCheckout(t *testing.
 	alpha := assign(t, rt, ada.ID, "private-objective")
 	bravo := assign(t, rt, bob.ID, "other-objective")
 	assign(t, rt, bob.ID, "never triggered")
-	remember(t, rt, ada.ID, "", "private-memory")
-	remember(t, rt, ada.ID, alpha.ID, "private-scoped-memory")
+	remember(t, rt, ada.ID, "private-memory")
+	remember(t, rt, ada.ID, "private-scoped-memory")
 	if err := os.WriteFile(filepath.Join(workspace, "fixture.txt"), []byte("private-tool-result"), 0o600); err != nil {
 		t.Fatal(err)
 	}

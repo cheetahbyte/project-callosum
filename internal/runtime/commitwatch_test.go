@@ -265,9 +265,9 @@ func TestWatchCommitsBaselinesSelectedWorktreeWithoutReplay(t *testing.T) {
 	}})
 	a := createAssistant(t, rt, "ada")
 	r := assign(t, rt, a.ID, "investigate synthetic regressions")
-	sibling := assign(t, rt, a.ID, "other work")
-	remember(t, rt, a.ID, r.ID, "scoped memory")
-	remember(t, rt, a.ID, sibling.ID, "sibling secret")
+	remember(t, rt, a.ID, "scoped memory")
+	other := createAssistant(t, rt, "bob")
+	remember(t, rt, other.ID, "sibling secret")
 	var seen []runtime.CommitWatchEvent
 	err := rt.WatchCommits(ctx, r.ID, runtime.CommitWatchOptions{Timeout: time.Minute}, func(e runtime.CommitWatchEvent) {
 		seen = append(seen, e)
@@ -295,6 +295,6 @@ func TestWatchCommitsBaselinesSelectedWorktreeWithoutReplay(t *testing.T) {
 		}
 	}
 	if strings.Contains(prompt, "sibling secret") {
-		t.Errorf("prompt leaked sibling memory: %s", prompt)
+		t.Errorf("prompt leaked another assistant's memory: %s", prompt)
 	}
 }

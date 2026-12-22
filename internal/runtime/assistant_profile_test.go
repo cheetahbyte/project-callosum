@@ -39,7 +39,8 @@ func TestAssistantProfilePersistsByStableIDAndClears(t *testing.T) {
 	rt = runtime.New(opt)
 	p := assertProfile(t, rt, a.ID, want)
 	assertProfile(t, rt, b.ID, empty)
-	if out, err := json.Marshal(p); err != nil || string(out) != `{"instructions":" Preserve whitespace.\n\nPrefer smaller changes.\n","skills":["tidy","review"]}` {
+	p.Revision = ""
+	if out, err := json.Marshal(p); err != nil || string(out) != `{"description":"","instructions":" Preserve whitespace.\n\nPrefer smaller changes.\n","skills":["tidy","review"],"revision":""}` {
 		t.Fatalf("profile JSON = %s, %v", out, err)
 	}
 	if err := rt.SetAssistantProfile(ctx, a.ID, empty); err != nil {
