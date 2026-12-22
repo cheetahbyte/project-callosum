@@ -53,7 +53,7 @@ public struct Callosum: Sendable {
     public func followUp(_ conversation: String, text: String, modelChoice: TurnModelChoice = .init(), skill: String? = nil, attachments: [URL] = []) throws -> FollowUp {
         try Self.require(conversation, "conversation ID")
         try Self.require(text, "follow-up")
-        return try ProcessRunner.stream(executable, arguments: modelChoice.arguments + Self.skillArguments(skill) + Self.attachArguments(attachments) + ["resume", conversation, text], in: checkout) { FollowUpEvent($0) }
+        return try ProcessRunner.stream(executable, arguments: modelChoice.arguments + Self.skillArguments(skill) + Self.attachArguments(attachments) + ["resume", conversation, text], in: checkout, environment: RunActivity.environment) { FollowUpEvent($0) }
     }
 
     /// Starts `callosum -- "text"`: an agent run in a new saved conversation.
@@ -64,7 +64,7 @@ public struct Callosum: Sendable {
     ///   launching anything, or `.launchFailed`.
     public func start(text: String, modelChoice: TurnModelChoice = .init(), skill: String? = nil, attachments: [URL] = []) throws -> FollowUp {
         try Self.require(text, "message")
-        return try ProcessRunner.stream(executable, arguments: modelChoice.arguments + Self.skillArguments(skill) + Self.attachArguments(attachments) + ["--", text], in: checkout) { FollowUpEvent($0) }
+        return try ProcessRunner.stream(executable, arguments: modelChoice.arguments + Self.skillArguments(skill) + Self.attachArguments(attachments) + ["--", text], in: checkout, environment: RunActivity.environment) { FollowUpEvent($0) }
     }
 
     static func attachArguments(_ files: [URL]) -> [String] {
@@ -76,11 +76,15 @@ public struct Callosum: Sendable {
     }
 
     func read<View: Decodable>(_ arguments: [String], as type: View.Type) async throws -> View {
-        let output = try await ProcessRunner.run(executable, arguments: ["read"] + arguments, in: checkout, timeout: timeout)
+        try ReadJSON.decode(type, from: await readOutput(arguments))
+    }
+
+    func readOutput(_ arguments: [String], limit: Int = 8 << 20) async throws -> ProcessOutput {
+        let output = try await ProcessRunner.run(executable, arguments: ["read"] + arguments, in: checkout, timeout: timeout, limit: limit)
         guard output.status == 0 else {
             throw CommandError.failed(status: output.status, stderr: String(output.stderrText.prefix(16 << 10)))
         }
-        return try ReadJSON.decode(type, from: output)
+        return output
     }
 
     /// The command refuses blank arguments; refuse them before launching.

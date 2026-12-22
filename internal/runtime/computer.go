@@ -2,7 +2,6 @@ package runtime
 
 import (
 	"context"
-	"encoding/json"
 
 	"github.com/cheetahbyte/project-callosum/internal/computer"
 	"github.com/cheetahbyte/project-callosum/internal/inference"
@@ -22,26 +21,50 @@ type remoteComputer struct {
 	computer, workspace string
 }
 
+// remoteCapabilities maps each tool to what the Computer must advertise.
 var remoteCapabilities = map[string]string{
 	"computer_list": computer.CapList, "computer_read": computer.CapRead, "computer_edit": computer.CapEdit,
+	"computer_shell": computer.CapShell, "computer_transfer": computer.CapTransfer, "computer_desktop": computer.CapDesktop,
 }
+
+// runComputers is what one run can use of the paired Computers. Close ends
+// that use; it is safe to call more than once.
+type runComputers interface {
+	inference.RemoteComputer
+	Close()
+}
+
+// closeComputers closes c unless the run has none.
+func closeComputers(c runComputers) {
+	if c != nil {
+		c.Close()
+	}
+}
+
+// Preselected is true: no call can name a target.
+func (r remoteComputer) Preselected() bool { return true }
+
+// Close does nothing: file operations leave nothing held.
+func (r remoteComputer) Close() {}
 
 // Handle dispatches one operation under the run's operation ID and reports
 // the hub's outcome as JSON: status, operation_id, computer, workspace and
 // the result or error.
-func (r remoteComputer) Handle(ctx context.Context, call inference.RemoteCall) (string, error) {
-	out := r.hub.Do(ctx, computer.Request{
+func (r remoteComputer) Handle(ctx context.Context, call inference.RemoteCall) (inference.RemoteResult, error) {
+	return remoteReport(r.hub.Do(ctx, computer.Request{
 		Computer: r.computer, Capability: remoteCapabilities[call.Name], Workspace: r.workspace,
 		Args: call.Args, OperationID: call.OperationID,
-	}, nil)
-	b, err := json.Marshal(out)
-	return string(b), err
+	}, nil))
 }
 
-// attachComputer validates the computer a request selected. It returns nil
-// when none was selected.
-func (rt *Runtime) attachComputer(req Request) (inference.RemoteComputer, error) {
+// attachComputers returns the computer a request selected or, for a run with
+// workspace tools that selected none, every Computer paired with this
+// runtime. It returns nil when there is none.
+func (rt *Runtime) attachComputers(req Request, withTools bool) (runComputers, error) {
 	if req.Computer == "" {
+		if p := rt.pairedComputers(req.Ephemeral); withTools && p != nil {
+			return p, nil
+		}
 		return nil, nil
 	}
 	if rt.opt.Computers == nil {

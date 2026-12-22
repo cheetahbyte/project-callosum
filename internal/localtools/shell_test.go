@@ -296,7 +296,9 @@ func TestShellCancellation(t *testing.T) {
 		cancel()
 	}()
 	start := time.Now()
-	r, _ := shellCtx(ctx, t, ws, map[string]any{"command": "sleep 60 & echo $! > child; wait"})
+	// Publish the PID atomically: cancelling as soon as the shell creates
+	// the redirection target can kill it before echo writes the PID.
+	r, _ := shellCtx(ctx, t, ws, map[string]any{"command": "sleep 60 & echo $! > child.tmp && mv child.tmp child; wait"})
 	if r.Status != "cancelled" || r.ExitCode != nil {
 		t.Fatalf("result = %+v, want cancelled without exit code", r)
 	}

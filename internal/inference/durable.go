@@ -564,7 +564,7 @@ func RunDurable(ctx context.Context, cfg Config, prompt string, obs Observer, d 
 		tools = withMCP(tools, d.MCP)
 	}
 	if d.Remote != nil {
-		tools = withRemote(tools)
+		tools = withRemote(tools, d.Remote)
 	}
 	if d.Call == nil {
 		// A text-only run under pressure offers only context_recall, which

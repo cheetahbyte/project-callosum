@@ -21,7 +21,9 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/cheetahbyte/project-callosum/internal/desktop"
 	"github.com/cheetahbyte/project-callosum/internal/localtools"
+	"github.com/cheetahbyte/project-callosum/internal/transfer"
 )
 
 var (
@@ -54,8 +56,17 @@ const (
 	agentErrCancelled  = "cancelled"
 )
 
+// Desktop serves a connected desktop. Owner identifies one
+// authenticated connection, not a caller-supplied run or computer ID.
+type Desktop interface {
+	Handle(context.Context, string, desktop.Request) (desktop.Response, error)
+	Disconnect(owner string)
+}
+
 // AgentConfig configures RunAgent.
 type AgentConfig struct {
+	Native       bool              // connect as the OS user; legacy file-only agents leave this unset
+	Desktop      Desktop           // nil for ordinary file sharing
 	StateDir     string            // holds identity and runtime.json
 	Workspaces   map[string]string // exposed Workspace name -> local directory
 	Log          *slog.Logger      // nil = discard
@@ -154,6 +165,8 @@ type agent struct {
 	tls        *tls.Config
 	workspaces map[string]*localtools.Workspace
 	caps       []Capability
+	owner      string
+	receivers  map[string]*transfer.Receiver
 }
 
 func agentOpen(cfg AgentConfig) (*agent, error) {
@@ -183,23 +196,43 @@ func agentOpen(cfg AgentConfig) (*agent, error) {
 	if err != nil {
 		return nil, err
 	}
-	ws, caps, err := agentOpenWorkspaces(cfg.Workspaces)
+	ws, caps, err := agentOpenWorkspaces(cfg.Workspaces, cfg.Native)
 	if err != nil {
 		return nil, err
 	}
-	return &agent{
+	if cfg.Desktop != nil {
+		caps = append(caps, Capability{Name: CapDesktop, Workspace: desktop.Workspace})
+	}
+	a := &agent{
 		cfg:        cfg,
 		log:        log.With("computer_id", st.ComputerID),
 		state:      st,
 		tls:        ClientTLS(id, st.Fingerprint),
 		workspaces: ws,
 		caps:       caps,
-	}, nil
+	}
+	if cfg.Native {
+		a.receivers = make(map[string]*transfer.Receiver)
+		for name, dir := range cfg.Workspaces {
+			root, absErr := filepath.Abs(dir)
+			if absErr != nil {
+				a.close()
+				return nil, absErr
+			}
+			recv, openErr := transfer.NewReceiver(root)
+			if openErr != nil {
+				a.close()
+				return nil, openErr
+			}
+			a.receivers[name] = recv
+		}
+	}
+	return a, nil
 }
 
 // agentOpenWorkspaces validates and opens each exposed Workspace and returns
 // the Capabilities they provide, in a deterministic order.
-func agentOpenWorkspaces(spec map[string]string) (map[string]*localtools.Workspace, []Capability, error) {
+func agentOpenWorkspaces(spec map[string]string, native bool) (map[string]*localtools.Workspace, []Capability, error) {
 	names := make([]string, 0, len(spec))
 	for name := range spec {
 		names = append(names, name)
@@ -218,7 +251,7 @@ func agentOpenWorkspaces(spec map[string]string) (map[string]*localtools.Workspa
 		if name == "" || strings.ContainsFunc(name, unicode.IsSpace) {
 			return fail(fmt.Errorf("computer: invalid workspace name %q: it must be non-empty without spaces", name))
 		}
-		w, err := agentOpenWorkspace(spec[name], canEdit)
+		w, err := agentOpenWorkspace(spec[name], canEdit, native)
 		if err != nil {
 			return fail(fmt.Errorf("computer: workspace %q: %w", name, err))
 		}
@@ -226,6 +259,9 @@ func agentOpenWorkspaces(spec map[string]string) (map[string]*localtools.Workspa
 		caps = append(caps,
 			Capability{Name: CapList, Workspace: name, ReadOnly: true},
 			Capability{Name: CapRead, Workspace: name, ReadOnly: true})
+		if native {
+			caps = append(caps, Capability{Name: CapShell, Workspace: name}, Capability{Name: CapTransfer, Workspace: name})
+		}
 		if canEdit {
 			caps = append(caps, Capability{Name: CapEdit, Workspace: name})
 		}
@@ -233,7 +269,7 @@ func agentOpenWorkspaces(spec map[string]string) (map[string]*localtools.Workspa
 	return open, caps, nil
 }
 
-func agentOpenWorkspace(dir string, editable bool) (*localtools.Workspace, error) {
+func agentOpenWorkspace(dir string, editable, native bool) (*localtools.Workspace, error) {
 	if dir == "" {
 		return nil, errors.New("empty path")
 	}
@@ -244,6 +280,9 @@ func agentOpenWorkspace(dir string, editable bool) (*localtools.Workspace, error
 	if !fi.IsDir() {
 		return nil, errors.New("not a directory")
 	}
+	if native {
+		return localtools.OpenConnected(dir)
+	}
 	if editable {
 		return localtools.OpenEditable(dir)
 	}
@@ -251,6 +290,9 @@ func agentOpenWorkspace(dir string, editable bool) (*localtools.Workspace, error
 }
 
 func (a *agent) close() {
+	for _, recv := range a.receivers {
+		agentClose(recv)
+	}
 	for _, w := range a.workspaces {
 		agentClose(w)
 	}
@@ -321,6 +363,13 @@ func (a *agent) session(ctx context.Context) (welcomed bool, err error) {
 		return false, fmt.Errorf("runtime error: %s", f.Error)
 	default:
 		return false, fmt.Errorf("unexpected %q frame before welcome", f.Type)
+	}
+	a.owner = NewID("connection_")
+	for _, recv := range a.receivers {
+		defer recv.Disconnect(a.owner)
+	}
+	if a.cfg.Desktop != nil {
+		defer a.cfg.Desktop.Disconnect(a.owner)
 	}
 	a.log.Info("connected to runtime", "capabilities", len(a.caps))
 	return true, a.serve(ctx, c)
@@ -447,15 +496,16 @@ func (s *agentSession) cancel(id string) {
 // send writes an outcome and logs it, without arguments or results.
 func (s *agentSession) send(op, out Frame) {
 	err := s.c.Write(out)
-	if errors.Is(err, ErrFrameTooLarge) && op.Capability != CapEdit {
+	needsConfirmation := requiresConfirmation(op.Capability)
+	if errors.Is(err, ErrFrameTooLarge) && !needsConfirmation {
 		out = Frame{Type: TypeOutcome, ID: op.ID, Status: StatusFailed, Error: agentErrTooLarge}
 		err = s.c.Write(out)
 	}
 	log := s.a.log.With("op", op.ID, "capability", op.Capability, "workspace", op.Workspace, "status", out.Status)
 	if err != nil {
 		log.Warn("operation outcome not sent", "err", err)
-		if op.Capability == CapEdit {
-			agentClose(s.c) // no confirmation: let the hub settle the edit as interrupted
+		if needsConfirmation {
+			agentClose(s.c) // no confirmation: let the hub settle the operation as interrupted
 		}
 		return
 	}
@@ -469,16 +519,23 @@ func (a *agent) perform(ctx context.Context, op Frame) Frame {
 	out := Frame{Type: TypeOutcome, ID: op.ID}
 	var tool string
 	switch op.Capability {
+	case CapDesktop:
+		return a.performDesktop(ctx, op)
+	case CapTransfer:
+		return a.performTransfer(ctx, op)
 	case CapList:
 		tool = "list"
 	case CapRead:
 		tool = "read"
-	case CapEdit:
-		if !slices.Contains(a.caps, Capability{Name: CapEdit, Workspace: op.Workspace}) {
+	case CapShell, CapEdit:
+		if !slices.Contains(a.caps, Capability{Name: op.Capability, Workspace: op.Workspace}) {
 			out.Status, out.Error = StatusFailed, agentErrCapability
 			return out
 		}
 		tool = "edit"
+		if op.Capability == CapShell {
+			tool = "shell"
+		}
 	default:
 		out.Status, out.Error = StatusFailed, agentErrCapability
 		return out

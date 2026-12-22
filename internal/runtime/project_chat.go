@@ -134,6 +134,8 @@ func (rt *Runtime) launchChatSession(ctx context.Context, project, assistant str
 				if opt.Observe != nil {
 					opt.Observe(Event{Kind: EventProjectSessionStarted, RunID: sourceRun, Accepted: e.Accepted})
 				}
+			} else if e.isActivity() && opt.Observe != nil {
+				opt.Observe(e)
 			}
 		},
 	})

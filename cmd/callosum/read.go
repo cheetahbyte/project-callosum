@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 
+	"github.com/cheetahbyte/project-callosum/internal/desktop"
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
@@ -12,6 +13,9 @@ import (
 // read failure writes nothing to out and is reported on errOut as for
 // resume and history.
 func readJSON(rt *runtime.Runtime, args []string, out, errOut io.Writer) int {
+	if args[0] == "screenshot" {
+		return readScreenshot(args[1], args[2], out, errOut) //nolint:gosec // G602: validRead admits screenshot only with two IDs
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), inspectTimeout)
 	defer cancel()
 	var view any
@@ -47,6 +51,8 @@ func readJSON(rt *runtime.Runtime, args []string, out, errOut io.Writer) int {
 		view = rt.ReadSkills(argument == "--user-only")
 	case "readiness":
 		view = rt.ReadReadiness()
+	case "screenshots":
+		view, err = desktop.ListEvidence(dataDir(), argument)
 	case "assistants":
 		view, err = rt.ReadAssistants(ctx)
 	case "assistant":
@@ -75,7 +81,9 @@ func validRead(args []string) bool {
 		if args[0] == "skills" {
 			return args[1] == "--user-only"
 		}
-		return args[0] == "conversation" || args[0] == "run" || args[0] == "changes" || args[0] == "assistant" || args[0] == "decision"
+		return args[0] == "conversation" || args[0] == "run" || args[0] == "changes" || args[0] == "assistant" || args[0] == "decision" || args[0] == "screenshots"
+	case len(args) == 3:
+		return args[0] == "screenshot"
 	}
 	return false
 }

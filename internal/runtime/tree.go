@@ -40,6 +40,7 @@ type tree struct {
 	maxContext int
 	ws         *localtools.Workspace // the root's workspace, shared by every run
 	call       ToolCall              // the root's tool call, shared by every run
+	computers  bool                  // children can use the paired Computers; not when the root selected one
 	wg         sync.WaitGroup        // one per child goroutine
 
 	top *node // the root run, set before any child exists
@@ -193,10 +194,21 @@ func (t *tree) run(n *node, brief string, swept bool) {
 	}
 	rec := t.rt.newRecorder(t.store, n.pending, t.ws)
 	rec.tree, rec.node = t, n
-	res, err := inference.RunDurable(n.ctx, n.cfg, brief, rec.observe(t.observer(n)), inference.Durable{
+	in := inference.Durable{
 		RunID: n.runID, MaxContextBytes: t.maxContext, Call: t.call,
 		Recorder: rec, Inbox: rec, Delegation: t.delegation(n),
-	})
+	}
+	var remote *pairedComputers
+	if t.computers {
+		remote = t.rt.pairedComputers(false)
+	}
+	if remote != nil {
+		in.Remote = remote
+	}
+	res, err := inference.RunDurable(n.ctx, n.cfg, brief, rec.observe(t.observer(n)), in)
+	if remote != nil {
+		remote.Close()
+	}
 	t.settle(n, res, err, rec.requests)
 }
 

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +13,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/cheetahbyte/project-callosum/internal/activity"
 )
 
 const (
@@ -43,11 +46,22 @@ var shellEnvKeys = []string{"HOME", "USER", "LOGNAME", "TMPDIR", "LANG"}
 // shell, which runs commands as the OS user. This is not a sandbox;
 // commands can reach anything the user can, regardless of the Workspace.
 func OpenNative(path string) (*Workspace, error) {
+	return openShellWorkspace(path, OpenWritable)
+}
+
+// OpenConnected opens a long-lived Computer workspace with native shell
+// execution. Only hold the writer slot during each operation so an idle
+// pairing does not prevent other runtimes from using the same directory.
+func OpenConnected(path string) (*Workspace, error) {
+	return openShellWorkspace(path, OpenEditable)
+}
+
+func openShellWorkspace(path string, open func(string) (*Workspace, error)) (*Workspace, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return nil, errors.New("open workspace: invalid path")
 	}
-	w, err := OpenWritable(path)
+	w, err := open(path)
 	if err != nil {
 		return nil, err
 	}
@@ -127,6 +141,9 @@ func runShell(ctx context.Context, command, dir string, timeout time.Duration) s
 	cmd.Dir = dir
 	cmd.Env = shellEnv()
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr // stdin is /dev/null
+	if live := activity.OutputOf(ctx); live != nil {
+		cmd.Stdout, cmd.Stderr = io.MultiWriter(&stdout, live.Stdout()), io.MultiWriter(&stderr, live.Stderr())
+	}
 	cmd.WaitDelay = waitDelay
 
 	res := shellResult{Status: "launch_failed"}

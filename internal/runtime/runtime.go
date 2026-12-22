@@ -106,7 +106,9 @@ type Options struct {
 	// nothing. These are defaults below explicit choices.
 	Environment func(key string) string
 	// Computers dispatches the operations of runs that select a paired
-	// computer. Nil means none is available.
+	// computer. Nil means none can be selected. Runs that select none use
+	// every Computer of the hub whose control socket is in
+	// DataDir/computers, if there is one.
 	Computers ComputerHub
 	// Disposable explicitly enables the managed container lifecycle. Nil
 	// leaves it disabled and never invokes an engine.
@@ -265,7 +267,8 @@ type Request struct {
 	// Computer and ComputerWorkspace select one paired computer and one of
 	// its advertised workspaces for this agent run only: the run is offered
 	// Computer tools on exactly that pair, never another,
-	// and nothing is persisted. Both or neither are set.
+	// and nothing is persisted. Both or neither are set. Without them the
+	// run can discover and use every Computer paired with this runtime.
 	Computer, ComputerWorkspace string
 	// Skills names the skills to activate for this agent run only, in
 	// order, at most MaxSkills. They are sent labeled untrusted in the
@@ -454,8 +457,13 @@ func (rt *Runtime) runEphemeral(ctx context.Context, req Request, emit func(Even
 		defer client.Close()
 		tools.MCP = client
 	}
-	if tools.Remote, err = rt.attachComputer(req); err != nil {
+	remote, err := rt.attachComputers(req, true)
+	if err != nil {
 		return inference.Result{}, err
+	}
+	if remote != nil {
+		defer remote.Close()
+		tools.Remote = remote
 	}
 	return inference.RunEphemeral(ctx, cfg, req.Prompt, progress, tools)
 }

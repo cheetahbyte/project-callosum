@@ -86,6 +86,14 @@ final class StandaloneAssistantChat {
     /// The files a host keeps for this chat; nil for a chat of this Mac.
     @ObservationIgnored let hostedFiles: HostedFiles?
 
+    /// Where the screenshots of this chat's turns are; nil once its host was removed.
+    var evidence: EvidenceSource? {
+        switch owner {
+        case .local(let tool): .local(tool)
+        case .host(_, let command): detached ? nil : .host(command, assistantID: assistant.id)
+        }
+    }
+
     /// The skills of the computer that owns the chat.
     var composerSkills: ComposerSkills? {
         switch owner {
@@ -201,6 +209,7 @@ final class StandaloneAssistantChat {
         var workspace: String?
         var outcome: ProjectSessionOutcome?
         var isRunning: Bool
+        var activity = ReplyWork()
     }
 
     /// The work `sourceRun` started. A live outcome wins until a reload records it.
@@ -211,7 +220,8 @@ final class StandaloneAssistantChat {
             let outcome = ProjectSessionOutcome(rawValue: saved.outcome) ?? current?.outcome
             return ProjectWorkItem(project: saved.projectName, conversationID: saved.conversationID, runID: saved.runID,
                                    workspace: saved.workspace, outcome: outcome,
-                                   isRunning: outcome == nil && (saved.outcome == "running" || current?.isRunning == true))
+                                   isRunning: outcome == nil && (saved.outcome == "running" || current?.isRunning == true),
+                                   activity: current?.activity ?? ReplyWork())
         }
         for item in live where !items.contains(where: { $0.runID == item.runID }) { items.append(item) }
         return items.sorted { $0.project < $1.project }
@@ -361,10 +371,18 @@ final class StandaloneAssistantChat {
                         recordWork(progress, source: source)
                     case .exit(let status):
                         workProcesses[source] = nil
-                        for index in liveWork[source]?.indices ?? 0..<0 { liveWork[source]?[index].isRunning = false }
+                        for index in liveWork[source]?.indices ?? 0..<0 {
+                            liveWork[source]?[index].isRunning = false
+                            liveWork[source]?[index].activity.finish()
+                        }
                         // A host continues the work; its record tells how it ends.
                         if status != 0, host == nil { workFailures[source] = lastNotice ?? "Some work couldn’t be started or reported." }
                         await reload().value
+                    case .activity(let activity):
+                        for index in liveWork[source]?.indices ?? 0..<0 where liveWork[source]?[index].isRunning == true {
+                            let run = liveWork[source]?[index].runID
+                            liveWork[source]?[index].activity.apply(activity, root: run)
+                        }
                     case .answer, .stderr: break
                     }
                     continue
@@ -390,6 +408,7 @@ final class StandaloneAssistantChat {
                         recordWork(progress, source: source)
                         reload()
                     }
+                case .activity(let activity): reply?.record(activity)
                 case .stderr(let line): reply?.lines.append(.verbatim(line))
                 case .exit(let status):
                     process = nil
@@ -427,6 +446,7 @@ final class StandaloneAssistantChat {
             guard let index = liveWork[source]?.firstIndex(where: { $0.runID == run }) else { return }
             liveWork[source]?[index].outcome = progress.fields["project_session_end"].flatMap(ProjectSessionOutcome.init(rawValue:))
             liveWork[source]?[index].isRunning = false
+            liveWork[source]?[index].activity.finish()
             reload()
         default: break
         }

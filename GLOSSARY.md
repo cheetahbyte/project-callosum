@@ -135,7 +135,7 @@ A concrete working environment on a particular **Computer**, such as one checkou
 _Avoid_: Project, repository
 
 **Computer**:
-A physical or virtual machine that provides capabilities and can host **Workspaces**. It need not run a **Runtime** or act as a **Client**.
+A physical or virtual machine that advertises **Capabilities** and can host **Workspaces**. It can be paired with several **Runtimes** independently. It need not run a **Runtime** or act as a **Client**.
 _Avoid_: Agent, workspace
 
 **Client**:

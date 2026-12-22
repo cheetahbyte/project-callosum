@@ -91,7 +91,7 @@ func misusedChoice(c command, set map[string]bool, agent bool) bool {
 
 // request is c's choice as the request's part of the model configuration.
 func (c choice) request(budget inference.Budget) inference.Config {
-	return inference.Config{Upstream: c.upstream, Model: c.model, Effort: c.effort, Budget: budget}
+	return inference.Config{Upstream: c.upstream, Model: c.model, Effort: c.effort, Budget: budget, Activity: os.Getenv(activityEnv) == "stderr"}
 }
 
 // environment supplies the Soma settings of this process's environment to

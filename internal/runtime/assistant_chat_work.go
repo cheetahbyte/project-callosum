@@ -117,6 +117,8 @@ func (rt *Runtime) runAssistantChatWork(ctx context.Context, assistantID string,
 			if e.Kind == EventAccepted && e.ParentRunID == "" && accepted == nil {
 				accepted = e.Accepted
 				observe(Event{Kind: EventProjectSessionStarted, RunID: source.RunID, Accepted: e.Accepted, Project: st.project.Name})
+			} else if e.isActivity() {
+				observe(e)
 			}
 		},
 	})

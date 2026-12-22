@@ -25,7 +25,7 @@ type personalHost struct {
 func (e *durableEnv) servePersonal() *personalHost {
 	e.t.Helper()
 	rt := e.runtime(runtime.Seams{})
-	th := serveHost(e.t, e.path, hosted.Options{Runtime: rt, Remote: &hosted.RemoteConfig{Address: "127.0.0.1:0"}})
+	th := serveHost(e.t, e.path, hosted.Options{Runtime: rt, DataDir: e.dataDir, Remote: &hosted.RemoteConfig{Address: "127.0.0.1:0"}})
 	return &personalHost{testHost: th, rt: rt, base: "https://" + th.host.RemoteAddr()}
 }
 

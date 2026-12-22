@@ -9,6 +9,7 @@ import (
 	"io"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -23,9 +24,8 @@ import (
 // Fixed limits of every agent run; Config.Budget sets the request and
 // total call limits.
 const (
-	maxCallsPerReply = 4 // tool calls in one reply
-	maxResultBytes   = 64 << 10
-	maxCallIDBytes   = 256
+	maxResultBytes = 64 << 10
+	maxCallIDBytes = 256
 )
 
 // toolProgressInterval is how often a running handler call reports
@@ -40,6 +40,8 @@ type toolset struct {
 	specs    []soma.ToolSpec
 	names    string // for the model, e.g. "list and read"
 	namedMCP bool
+	// anyComputer means computer calls name their Computer and Workspace.
+	anyComputer bool
 }
 
 func (s toolset) offers(name string) bool {
@@ -52,7 +54,7 @@ func (s toolset) offers(name string) bool {
 }
 
 // field describes one tool argument. Strings may be required to be
-// non-empty or at most maxBytes long; numbers are integers of at least min
+// non-empty, at most maxBytes long or one of enum; numbers are integers of at least min
 // and, when max is set, at most max; booleans are true or false.
 type field struct {
 	name     string
@@ -63,6 +65,7 @@ type field struct {
 	required bool
 	nonEmpty bool
 	maxBytes int
+	enum     []string
 	desc     string
 }
 
@@ -125,7 +128,22 @@ var toolFields = map[string][]field{
 	"computer_list": {pathField, {name: "offset", number: true, desc: "Zero-based index of the first entry to return."}},
 	"computer_read": {pathField, {name: "offset", number: true, desc: "Zero-based byte offset to start reading from."}},
 	"computer_edit": editFields,
-	mcp.ToolList:    {},
+	discoverName:    {},
+	remoteShellName: {
+		{name: "command", required: true, nonEmpty: true, desc: "The command line, run by /bin/sh -c on that computer."},
+		{name: "cwd", nonEmpty: true, desc: "Working directory relative to the remote workspace root; defaults to the root."},
+		{name: "timeout_seconds", number: true, min: 1, max: 1800, desc: "Seconds before the command is stopped; defaults to 30."}},
+	transferName: {
+		{name: "source", required: true, nonEmpty: true, desc: "Regular file or directory, such as an .app, on the machine this run works on: absolute, or relative to the local workspace."},
+		{name: "destination", required: true, nonEmpty: true, desc: "New path relative to the remote workspace root. It must not exist yet."}},
+	desktopName: {
+		{name: "action", required: true, enum: desktopActions, desc: "What to do."},
+		{name: "app", nonEmpty: true, desc: "Application name, bundle ID or absolute path on that computer."},
+		{name: "pid", number: true, desc: "Process ID of a running application."},
+		{name: "window", number: true, desc: "Window ID from an earlier result."},
+		{name: "element", nonEmpty: true, desc: "Element reference from the latest inspect of that window."},
+		{name: "text", desc: "Text to type."}},
+	mcp.ToolList: {},
 	mcp.ToolCall: {
 		{name: "tool", required: true, nonEmpty: true, desc: "The name of a tool of the server."},
 		{name: "arguments", object: true, max: maxMCPArguments, desc: "The tool arguments following its input schema; defaults to {}."}},
@@ -164,6 +182,9 @@ func specFields(name, description string, fields []field) soma.ToolSpec {
 		}
 		if f.maxBytes > 0 {
 			p["maxLength"] = f.maxBytes
+		}
+		if len(f.enum) > 0 {
+			p["enum"] = f.enum
 		}
 		props[f.name] = p
 		if f.required {
@@ -259,7 +280,7 @@ func runTools(ctx context.Context, cfg Config, s runInput, obs Observer, call to
 		return Result{}, err
 	}
 
-	r := &run{obs: obs, budget: budget}
+	r := &run{obs: obs, budget: budget, watch: newWatcher(cfg)}
 	r.res.RunInfo = RunInfo{RunID: s.runID, RequestID: newID(), Initiator: InitiatorUser, Upstream: cfg.Upstream, Model: cfg.Model}
 	r.emit(Event{Kind: EventStarted, Run: r.res.RunInfo})
 	r.start = time.Now()
@@ -291,7 +312,7 @@ func runTools(ctx context.Context, cfg Config, s runInput, obs Observer, call to
 		}
 		msg, err := r.stream(ctx, p, soma.Request{
 			SessionID: s.runID, Model: cfg.Model, System: s.system, Messages: messages,
-			Tools: tools.specs, Thinking: cfg.Effort, LoadBlob: loadBlob,
+			Tools: tools.specs, Thinking: cfg.Effort, LoadBlob: r.shots.load,
 		})
 		stored := r.closeRequest(ctx, s.rec, settledRequest(ctx, reqID, msg, err, tools))
 		if stored && completing(ctx, msg, err) {
@@ -334,6 +355,7 @@ func runTools(ctx context.Context, cfg Config, s runInput, obs Observer, call to
 		messages = append(messages, msg)
 		batch := len(messages)
 		messages = append(messages, results...)
+		r.shots.trim(messages)
 		s.win.place(messages, batch)
 	}
 }
@@ -356,8 +378,6 @@ func (r *run) admitBatch(msg soma.Message, tools toolset) []toolCall {
 	switch {
 	case problem != "":
 		r.fail(FailToolCall, 0, problem)
-	case len(calls) > maxCallsPerReply:
-		r.fail(FailLimit, 0, fmt.Sprintf("the model asked for %d tool calls in one reply; at most %d are allowed", len(calls), maxCallsPerReply))
 	case r.budget.requestsExhausted(r.res.Requests):
 		r.fail(FailLimit, 0, fmt.Sprintf("the model did not finish within %d requests", r.budget.MaxRequests))
 	case r.budget.MaxCalls > 0 && r.res.ToolCalls+len(calls) > r.budget.MaxCalls:
@@ -384,6 +404,7 @@ func (r *run) beginRequest(ctx context.Context, s runInput, reqID string, d deli
 	defer r.mu.Unlock()
 	r.res.Requests++
 	r.emit(Event{Kind: EventRequest, Request: RequestInfo{RequestID: reqID, Number: r.res.Requests}})
+	r.totals(r.res.Requests)
 	if len(d.masked) > 0 {
 		info := ContextInfo{RequestID: reqID, Masked: len(d.masked), ContextBytes: d.contextBytes, Limit: s.limit}
 		for _, m := range d.masked {
@@ -479,7 +500,7 @@ const outsideText = "rejected: file tools take a path relative to the workspace;
 // argument. "." stays allowed; write and edit handlers refuse it themselves.
 func (c *toolCall) decide() {
 	c.decision = DecisionAllowed
-	if _, ok := toolFields[c.name]; !ok || c.name == "shell" || c.name == codeTool || isDelegation(c.name) || c.name == recallName || isMCP(c.name) {
+	if _, ok := toolFields[c.name]; !ok || c.name == "shell" || c.name == codeTool || isDelegation(c.name) || c.name == recallName || isMCP(c.name) || isRemote(c.name) && !isRemoteFile(c.name) {
 		return
 	}
 	var a struct{ Path string }
@@ -545,9 +566,12 @@ func newCall(id, name string, position int, raw json.RawMessage, tools toolset) 
 		return c
 	}
 	var reason string
-	if tools.namedMCP && isMCP(name) {
+	switch {
+	case tools.namedMCP && isMCP(name):
 		c.args, reason = encodeArgs(raw, namedMCPFields[name])
-	} else {
+	case tools.anyComputer && isRemote(name):
+		c.args, reason = encodeArgs(raw, targetFields(name))
+	default:
 		c.args, reason = canonicalArgs(name, raw)
 	}
 	if reason != "" {
@@ -697,6 +721,9 @@ func checkValue(f field, v json.RawMessage) (json.RawMessage, string) {
 		}
 		return nil, q + " must not be empty"
 	}
+	if len(f.enum) > 0 && !slices.Contains(f.enum, s) {
+		return nil, q + " must be one of " + strings.Join(f.enum, ", ")
+	}
 	if f.maxBytes > 0 && len(s) > f.maxBytes {
 		return nil, fmt.Sprintf("%s must be at most %d bytes", q, f.maxBytes)
 	}
@@ -808,22 +835,33 @@ const (
 	opStopped                 // work history could not be saved
 )
 
+// performed is the settled result of one call, as the model is sent it.
+type performed struct {
+	text    string
+	isErr   bool
+	outcome ToolOutcome
+	png     []byte // a screenshot sent with text, or nil
+}
+
 // operate performs one call of a reply and returns its tool result for the
 // model.
 func (r *run) operate(ctx context.Context, s runInput, reqID string, c toolCall, call toolHandler) (soma.Message, opStatus) {
-	text, isErr, _, status := r.perform(ctx, s, reqID, c, call)
+	res, status := r.perform(ctx, s, reqID, c, call)
 	if status != opSettled {
 		return soma.Message{}, status
 	}
-	return soma.Message{Role: soma.RoleTool, CallID: c.id, ToolName: c.name, IsError: isErr, Blocks: []soma.Block{{Type: soma.BlockText, Text: text}}}, opSettled
+	blocks := []soma.Block{{Type: soma.BlockText, Text: res.text}}
+	if len(res.png) > 0 {
+		blocks = append(blocks, r.shots.add(res.png))
+	}
+	return soma.Message{Role: soma.RoleTool, CallID: c.id, ToolName: c.name, IsError: res.isErr, Blocks: blocks}, opSettled
 }
 
 // perform records the intent of one call, dispatches or refuses it, and
-// records how it settled. It returns the result text, whether it is an
-// error, and the outcome. Delegation calls go to s.del and code calls to
+// records how it settled. Delegation calls go to s.del and code calls to
 // the script evaluator, never to call. A call with a parent is one a code
 // script made: it is recorded and reported under that operation.
-func (r *run) perform(ctx context.Context, s runInput, reqID string, c toolCall, call toolHandler) (string, bool, ToolOutcome, opStatus) {
+func (r *run) perform(ctx context.Context, s runInput, reqID string, c toolCall, call toolHandler) (performed, opStatus) {
 	rec := s.rec
 	info := ToolInfo{OperationID: newID(), ParentID: c.parent, RequestID: reqID, Name: c.toolName(), Phase: ToolStarted}
 	if rec != nil {
@@ -836,16 +874,19 @@ func (r *run) perform(ctx context.Context, s runInput, reqID string, c toolCall,
 		}
 		if err := rec.BeginOperation(context.WithoutCancel(ctx), intent); err != nil {
 			if errors.Is(err, ErrSteered) {
-				return "", false, "", opSteered
+				return performed{}, opSteered
 			}
 			r.setStoreFailure(storeToolNotRun)
-			return "", false, "", opStopped
+			return performed{}, opStopped
 		}
 	}
 	r.toolEvent(info)
 	begin := time.Now()
+	ctx, live := r.watchOperation(ctx, info, c, begin)
+	defer live.halt()
 
 	text, isErr, outcome, dispatched := c.reject, true, ToolRejected, false
+	var png []byte
 	// A refused call is never dispatched, so a cancellation after its
 	// intent does not change how it settles.
 	switch {
@@ -859,7 +900,7 @@ func (r *run) perform(ctx context.Context, s runInput, reqID string, c toolCall,
 		if text, isErr, outcome, stopped = r.runScript(ctx, s, reqID, c, &info, call); stopped {
 			// Work history could not be saved for a nested call: the code
 			// operation stays unsettled, like any call the run did not finish.
-			return "", false, "", opStopped
+			return performed{}, opStopped
 		}
 	case isDelegation(c.name):
 		dispatched = true
@@ -867,9 +908,10 @@ func (r *run) perform(ctx context.Context, s runInput, reqID string, c toolCall,
 	case isRemote(c.name):
 		dispatched = true
 		stopProgress := r.reportRunning(info, begin)
-		res, err := s.remote.Handle(ctx, RemoteCall{OperationID: info.OperationID, Name: c.name, Args: c.args})
+		res, err := s.remote.Handle(ctx, RemoteCall{RunID: r.res.RunID, OperationID: info.OperationID, Name: c.name, Args: c.args})
 		stopProgress()
-		text, isErr, outcome = remoteResult(ctx, c, res, err, &info)
+		text, isErr, outcome = remoteResult(ctx, c, res.Report, err, &info)
+		png = res.PNG
 	case isMCP(c.name):
 		dispatched = true
 		stopProgress := r.reportRunning(info, begin)
@@ -894,6 +936,7 @@ func (r *run) perform(ctx context.Context, s runInput, reqID string, c toolCall,
 	text, capped = capResult(text)
 	info.Truncated = info.Truncated || capped
 	r.toolEvent(info)
+	live.finish(info)
 	s.win.stage(c, info, text, isErr)
 
 	if rec != nil {
@@ -906,7 +949,7 @@ func (r *run) perform(ctx context.Context, s runInput, reqID string, c toolCall,
 		case dispatched && isMCP(c.name):
 			end.Effect = mcpEffect(info.MCPStatus)
 		case dispatched && isRemote(c.name):
-			end.Effect = remoteEffect(c.name, info.RemoteStatus)
+			end.Effect = remoteEffect(c, info.RemoteStatus)
 		}
 		if c.parent != "" {
 			// The model is sent what the script prints, never this result.
@@ -914,10 +957,10 @@ func (r *run) perform(ctx context.Context, s runInput, reqID string, c toolCall,
 		}
 		if err := rec.FinishOperation(context.WithoutCancel(ctx), end); err != nil {
 			r.setStoreFailure(storeStopped)
-			return "", false, "", opStopped
+			return performed{}, opStopped
 		}
 	}
-	return text, isErr, outcome, opSettled
+	return performed{text: text, isErr: isErr, outcome: outcome, png: png}, opSettled
 }
 
 // interpretResult turns a dispatched call's handler result into the text the

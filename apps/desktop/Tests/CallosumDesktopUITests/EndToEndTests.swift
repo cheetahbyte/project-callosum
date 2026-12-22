@@ -1,4 +1,4 @@
-import CallosumDesktopUI
+@testable import CallosumDesktopUI
 import CallosumKit
 import Foundation
 import Testing
@@ -178,6 +178,10 @@ struct EndToEndTests {
         let started = try #require(model.followUp)
         #expect(started.exitStatus == 0, "start messages: \(started.messages)")
         #expect(started.answer == p.startAnswer)
+        // The real command previewed its work to this app while it ran.
+        let written = try #require(started.work.operations.first { $0.tool == "write" })
+        #expect(written.path == p.startedPath && written.state == .succeeded)
+        #expect(started.work.requests == 2)
         let newConversation = try #require(started.conversationID)
         let startRun = try #require(started.runID)
         #expect(newConversation != p.conversation)

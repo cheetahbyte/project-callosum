@@ -128,8 +128,8 @@ public struct PersonalHostCommand: SomaCommand, Hashable {
 
     private static func arguments(of command: String) -> [String] { ["host", command, "--credential-file", "-"] }
 
-    private func perform(_ arguments: [String], of command: String = "assistant") async throws -> ProcessOutput {
-        try await Self.output(executable, Self.arguments(of: command) + arguments, input: credential, timeout: timeout)
+    func perform(_ arguments: [String], of command: String = "assistant", limit: Int = 8 << 20) async throws -> ProcessOutput {
+        try await Self.output(executable, Self.arguments(of: command) + arguments, input: credential, timeout: timeout, limit: limit)
     }
 
     private static func output(_ executable: URL, _ arguments: [String], input: Data, timeout: Duration,

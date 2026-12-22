@@ -28,6 +28,8 @@ func (h *Host) assistantRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/assistants/{id}/work/{run}", durable(h.handleAssistantWork))
 	mux.HandleFunc("GET /v1/assistants/{id}/chat", durable(h.handleAssistantChat))
 	mux.HandleFunc("GET /v1/assistants/{id}/chat/{run}/attachments/{index}", durable(h.handleAssistantAttachment))
+	mux.HandleFunc("GET /v1/assistants/{id}/runs/{run}/screenshots", durable(h.handleScreenshots))
+	mux.HandleFunc("GET /v1/assistants/{id}/runs/{run}/screenshots/{operation}", durable(h.handleScreenshot))
 	mux.HandleFunc("POST /v1/assistants/{id}/chat", durable(h.handleAssistantSend))
 	mux.HandleFunc("POST /v1/assistants/{id}/stop", durable(h.handleAssistantStop))
 	mux.HandleFunc("POST /v1/assistants/manage", durable(h.handleManage))

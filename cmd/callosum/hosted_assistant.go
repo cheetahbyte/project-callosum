@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/cheetahbyte/project-callosum/internal/attachment"
+	"github.com/cheetahbyte/project-callosum/internal/desktop"
 	"github.com/cheetahbyte/project-callosum/internal/hosted/client"
 	"github.com/cheetahbyte/project-callosum/internal/hosted/wire"
 	"github.com/cheetahbyte/project-callosum/internal/inference"
@@ -33,6 +34,8 @@ const hostAssistantUsage = `Usage: callosum host assistant --credential-file FIL
                                [--skill NAME] [--attach FILE]... ID "message"
        callosum host assistant --credential-file FILE project-turns ID RUN_ID
        callosum host assistant --credential-file FILE attachment ID RUN_ID INDEX
+       callosum host assistant --credential-file FILE screenshots ID RUN_ID
+       callosum host assistant --credential-file FILE screenshot ID RUN_ID OPERATION_ID
        callosum host assistant --credential-file FILE stop ID
 
 Use the assistants of a paired personal host. FILE holds the enrollment as
@@ -49,6 +52,8 @@ is the run_id in that turn's project_work.
 --attach FILE, up to ten times, uploads a copy of a local file with the
 message. attachment writes the bytes of a file sent with turn RUN_ID to
 stdout; INDEX is its position in that turn's attachments, from 0.
+screenshots prints the JSON of read screenshots for a turn of the chat or of
+project work it started; screenshot writes one of them to stdout as PNG.
 
 The host owns the turn: Ctrl-C or a lost connection only stops following
 it. Without a "run=ID outcome=..." line the outcome is unknown; read it with
@@ -83,7 +88,7 @@ func hostAssistantCommand(args []string, in io.Reader, out, errOut io.Writer) in
 	if sub == "manage" {
 		return hostManageCommand(flags.Args()[1:], *file, in, out, errOut)
 	}
-	arity, known := map[string]int{"list": 0, "skills": 0, "chat-show": 1, "project-turns": 2, "chat": 2, "stop": 1, "attachment": 3}[sub]
+	arity, known := map[string]int{"list": 0, "skills": 0, "chat-show": 1, "project-turns": 2, "chat": 2, "stop": 1, "attachment": 3, "screenshots": 2, "screenshot": 3}[sub]
 	if !known {
 		return usageError()
 	}
@@ -139,6 +144,12 @@ func hostAssistantCommand(args []string, in io.Reader, out, errOut io.Writer) in
 		})
 	case "chat-show":
 		return showHosted(h, func(ctx context.Context) (runtime.ConversationView, error) { return c.AssistantChat(ctx, pos[0]) })
+	case "screenshots":
+		return showHosted(h, func(ctx context.Context) (desktop.EvidenceView, error) {
+			return c.AssistantScreenshots(ctx, pos[0], pos[1])
+		})
+	case "screenshot":
+		return h.screenshot(pos[0], pos[1], pos[2])
 	case "stop":
 		return h.stop(pos[0])
 	case "attachment":

@@ -59,6 +59,11 @@ func runWithSessionDir(m *testing.M) int {
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 	built.dir = dir
+	// In-process CLI tests must not use a developer's saved Soma connection,
+	// which takes precedence over the fixtures' loopback SOMA_URL.
+	if err := os.Setenv("CALLOSUM_HOME", filepath.Join(dir, "data")); err != nil {
+		panic(err)
+	}
 	return m.Run()
 }
 

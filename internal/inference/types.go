@@ -97,6 +97,10 @@ type Config struct {
 	// handler. It is not part of the Soma target, and
 	// text-only runs ignore it. The zero value imposes no count limits.
 	Budget Budget
+	// Activity opts the run's observer in to EventActivity: private, redacted
+	// previews of commands, paths and live output. Set it only for the client
+	// that started the run. It is not part of the Soma target.
+	Activity bool
 }
 
 // Budget bounds one agent run. A zero field means no count limit; a negative field is an
@@ -155,6 +159,9 @@ const (
 	// EventContext is sent by durable runs when a request is the first to
 	// send tool results masked, with Event.Context set.
 	EventContext EventKind = "context"
+	// EventActivity is sent only with Config.Activity, with Event.Activity
+	// set. Never log or store it.
+	EventActivity EventKind = "activity"
 )
 
 // Event is one progress observation.
@@ -170,6 +177,8 @@ type Event struct {
 	Delegation DelegationInfo
 	// Context is set for EventContext.
 	Context ContextInfo
+	// Activity is set for EventActivity.
+	Activity *Activity
 }
 
 // DelegationPhase says what happened with delegated work.
@@ -275,7 +284,7 @@ type ToolInfo struct {
 	// or edit, and for a confirmed computer_edit: the cleaned, slash-separated
 	// path relative to the workspace of that tool.
 	ChangedPath string
-	// ShellStatus is set only on a ToolFinished event for shell whose
+	// ShellStatus is set only on a ToolFinished event for shell or computer_shell whose
 	// handler reported a valid result: "exited", "timeout", "cancelled" or
 	// "launch_failed". ExitCode is set only when it is "exited". Commands
 	// and their output never appear here.

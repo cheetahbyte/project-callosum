@@ -1,0 +1,31 @@
+# General Computer capabilities (#14)
+
+**Goal:** [0077](../specs/0077-paired-computers.md), approved after rejecting a QA-specific prototype. A desktop test is one use of general tools, not a workflow in the product. **Architecture:** reuse the authenticated Computer hub, control socket and runtime remote tools; never issue SSH commands or require per-agent grants. Local Mac and Linux hosted runs discover their own paired Computers. A Computer can connect to both. The old `computer serve` file-only invocation stays compatible. New `computer connect` runs native tools, warns at startup and discovers installed Cua Driver automatically. No QA-specific commands, bindings, config, schemas or names.
+
+## Constraints and interfaces
+
+No VM access, touching real desktops or accounts, paid inference, upgrades, deployments or commits. Preserve preexisting uncommitted changes including live activity and budget fixes. No new dependencies. The parent owns shared contracts and full checks. Each worker uses TDD and focused tests, no changes to other workers' files. No schema changes to existing file-only calls. Same TLS and 1MiB frame size. Go runtime owns capability execution. Only explicitly named paired IDs; session loss after dispatch means unknown. The Mac app is just one client.
+
+- Hub state at `<runtime data>/computers`, operator socket `control.sock`; normal CLI/host runtimes attach when configured via that directory. Use control.NewClient and its Computers(ctx) and Do(ctx,req,nil) methods. New wire constants computer.CapShell=`process.shell`, computer.CapTransfer=`fs.transfer`, computer.CapDesktop=`desktop.control`. Shell takes existing shell arguments. Desktop uses workspace `desktop`, JSON `desktop.Request` → `desktop.Response` (internal/desktop/protocol.go); run ID supplied by runtime, never the model. Release on run exit. Other applications and windows are supported, no arbitrary global focus assumptions. Failed driver confirmations are unknown via computer.StatusInterrupted. Native workspace names apply to shell and transfer, not desktop.
+- Transfer: internal/transfer implements `Send(ctx context.Context,source,destination string,exchange func(context.Context,json.RawMessage)(json.RawMessage,error)) error` to send a regular file or directory (including .app) to a new relative destination path under the chosen remote workspace. `NewReceiver(root string) (*Receiver,error)`; `(*Receiver).Handle(ctx context.Context,owner string,raw json.RawMessage)(json.RawMessage,error)` and `(*Receiver).Disconnect(owner string)`. No internal/computer import. Never retry a chunk. Caller sends raw JSON via computer.CapTransfer and checks returned status. Use fresh per-frame IDs, use run operation ID as correlation prefix. Both runtimes can refer to an app placed in one shared guest directory.
+- Screenshots: `internal/desktop.SaveEvidence(dataDir,runID,operationID string,png []byte) error` exists. Driver has `Act(context.Context,Request)(Response,error)` and `Release(context.Context) error`, no Launch method (launch is just another Act). Non-darwin builds must compile. `desktop.NewDriver(path string) (Driver,error)` accepts resolved Cua executable. Parent implements desktop owner coordination via `desktop.NewController(driver Driver)`.
+
+## Tasks and acceptance
+
+1–4 independent after these signatures. Coordinator handles task 5. Manual verification on actual Tart stays with user.
+
+1. Desktop: internal/desktop/driver*.go and tests. Implement Cua Driver app/window discovery, launch, inspect, click, type and screenshot. Generalize the test-only prototype, use fake process, verify targets, cancellation, stale input and bounded PNG. No QA or app allowlist. Run `go test -race ./internal/desktop -run Driver`.
+2. Transfer: internal/transfer only. Generalize prototype tests to arbitrary file or directory. Validate sizes, archive paths and digest, preserve executable bits, secure staging and no partial overwrite. No codesign policy. Test `go test -race ./internal/transfer`.
+3. Runtime and inference: own internal/runtime and internal/inference. Extend ordinary local and hosted agent runs with discovery, operation targeting, filesystem, shell, transfer and desktop control. Preserve preselected runs. Screenshot to model as image, not base64 text; persist via SaveEvidence unless ephemeral. Test target isolation, no fallback on failure, and release on cancellation. Run `go test -race ./internal/inference ./internal/runtime -run Computer`.
+4. Screenshots: own internal/desktop/evidence*.go, cmd/callosum only, internal/hosted and apps/desktop. Generalize the prototype screenshot routes and CLI, render on demand for the originating turn, even after reopening. Run `swift test --package-path apps/desktop --filter Evidence` and focused Go tests.
+5. Coordinator: own internal/computer, cmd/callosum-computer, internal/desktop/{protocol,controller}*.go, user docs and setup. Test dual pairing with real hub, busy, shell, upload, hello registration and revocation. Run focused `go test -race ./internal/computer/... ./cmd/callosum-computer` and integrated checks per AGENTS.
+
+## Review focus
+
+No silent widening of legacy file-only commands. No loss of original tool IDs. Busy versus interrupted, no secret logs, no credential transfer, exact chosen computer identity. A prior unmerged draft left uncompilable tests. Adapt its test fixtures for general capabilities rather than shipping a QA subsystem.
+
+## Deviations
+
+- The existing file-only `computer serve` command remains unchanged. `computer connect` accepts multiple `--state` directories and coordinates them in one process. It locates the driver on PATH, without an extra approval or binding file. `runtime send` also supports operator-initiated transfer without inference.
+- A separate `OpenConnected` workspace takes the writer slot per operation: the initial test with two real hubs showed the second connection failed if the first kept an exclusive writer for its lifetime.
+- Guest app setup, real OS permission dialogs and GUI operation with Cua Driver remain manual. Tests use an isolated driver stand-in and temporary directories. The desktop app does not yet include pairing controls. Screenshots from child runs are not rolled up into a parent turn.

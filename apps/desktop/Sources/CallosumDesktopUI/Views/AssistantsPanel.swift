@@ -377,16 +377,18 @@ private struct TriggerSessionView: View {
             VStack(alignment: .leading, spacing: 6) {
                 if session.isRunning {
                     HStack {
-                        TranscriptWorking(title: session.work.status(session.answer))
-                        Spacer()
-                        Button("Stop") { model.assistants.stopTrigger() }
+                        LiveReplyWork(work: session.work, answer: session.answer, stopping: session.stopRequested) {
+                            model.assistants.stopTrigger()
+                        }
                     }
                 } else {
                     let reply = TranscriptAnswer(session.answer, ends: session.work.commentaryEnds,
                                                  tools: session.work.tools, elapsedMS: session.work.elapsedMS)
-                    TranscriptReply(reply: reply, model: model, runID: session.runID) {
+                    TranscriptReply(reply: reply, model: model, runID: session.runID, work: session.work) {
                         if session.exitStatus != 0 {
-                            Text(session.exitStatus == 130 ? "Stopped." : "The check didn’t finish.")
+                            Text(session.exitStatus == 130 ? "Stopped."
+                                 : "The check didn’t finish" + (session.failureCause.map { ": \($0)" } ?? "."))
+                                .textSelection(.enabled)
                         }
                     }
                     Button("Dismiss") { model.assistants.dismissSession() }

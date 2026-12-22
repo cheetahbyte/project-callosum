@@ -81,10 +81,11 @@ func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, as
 	if client != nil {
 		defer client.Close()
 	}
-	remote, err := rt.attachComputer(req)
+	remote, err := rt.attachComputers(req, ws != nil)
 	if err != nil {
 		return inference.Result{}, err
 	}
+	defer closeComputers(remote)
 	emitSettings(kept.Effective, emit)
 	policy := rt.rootPolicy(ctx, d.workspaceTools())
 	in := rt.turnInput(d, call, client, remote, emit)
@@ -105,12 +106,14 @@ func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, as
 		runCtx, cancelRun = context.WithCancel(ctx)
 		defer cancelRun()
 		tr, root = rt.startTree(runCtx, cancelRun, store, cfg, emit, req.MaxContextBytes, ws, call, rec, &in)
+		tr.computers = req.Computer == ""
 	}
 	progress := func(e inference.Event) { emit(Event{Kind: EventProgress, RunID: pending.RunID, Progress: e}) }
 	result, runErr := inference.RunDurable(runCtx, cfg, prompt, rec.observe(progress), in)
 	if client != nil {
 		client.Close() // the root is done even if its delegation tree drains
 	}
+	closeComputers(remote)
 	if store.Failed() {
 		// The store refuses every later write: leave every run unfinished.
 		tr.shutdown()

@@ -12,10 +12,11 @@ final class ProjectAgentChatsModel {
 
     @ObservationIgnored var onWorkEnded: ((String, String) -> Void)?
 
-    func isMonitoring(runID: String, checkout: String) -> Bool {
-        chats.contains { key, chat in
+    /// The chat that follows the session's run, for its live work and Stop.
+    func monitor(runID: String, checkout: String) -> ProjectAgentChatModel? {
+        chats.first { key, chat in
             key.executable == executable && key.workspace == checkout && chat.isMonitoring(runID: runID)
-        }
+        }?.value
     }
 
     init(defaultModel: @escaping (String) -> TurnModelChoice = { _ in .init() }) {
@@ -113,6 +114,7 @@ final class ProjectAgentChatModel {
         var outcome: ProjectSessionOutcome?
         var isMonitoring = false
         var stopRequested = false
+        var work = ReplyWork()
     }
 
     var transcript: [TranscriptRow] {
@@ -128,6 +130,19 @@ final class ProjectAgentChatModel {
     }
 
     @ObservationIgnored var onWorkEnded: ((String) -> Void)?
+
+    /// The live work of a separate session this chat follows.
+    func monitoredWork(runID: String) -> (work: ReplyWork, answer: String, stopRequested: Bool)? {
+        if let session = workSessions.values.first(where: { $0.runID == runID && $0.isMonitoring }) {
+            return (session.work, "", session.stopRequested)
+        }
+        return assignments.first { $0.runID == runID && $0.isRunning }.map { ($0.work, $0.answer, $0.stopRequested) }
+    }
+
+    func stopMonitoredWork(runID: String) {
+        if let source = workSessions.first(where: { $0.value.runID == runID && $0.value.isMonitoring })?.key { stopWork(from: source) }
+        if let index = assignments.firstIndex(where: { $0.runID == runID && $0.isRunning }) { stopAssignment(at: index) }
+    }
 
     func isMonitoring(runID: String) -> Bool {
         workSessions.values.contains { $0.runID == runID && $0.isMonitoring } ||
@@ -307,6 +322,7 @@ final class ProjectAgentChatModel {
                     switch event {
                     case .answer(let chunk): assignments[index].answer += chunk
                     case .progress(let progress): assignments[index].record(progress)
+                    case .activity(let activity): assignments[index].record(activity)
                     case .stderr(let line): assignments[index].lines.append(.verbatim(line))
                     case .exit(let status):
                         assignments[index].work.finish()
@@ -328,18 +344,23 @@ final class ProjectAgentChatModel {
                            var work = workSessions[sourceRun], work.runID == progress.runID, work.isMonitoring {
                             work.outcome = outcome
                             work.isMonitoring = false
+                            work.work.finish()
                             workSessions[sourceRun] = work
                             onWorkEnded?(work.conversationID)
                         }
                     case .exit:
                         if let work = workSessions[sourceRun], work.isMonitoring {
                             workSessions[sourceRun]?.isMonitoring = false
+                            workSessions[sourceRun]?.work.finish()
                             onWorkEnded?(work.conversationID)
                         }
                         workProcesses[sourceRun] = nil
                         // The assignment settles before the assistant's report is saved.
                         // Read the originating chat after the command finishes both.
                         await reloadTurns().value
+                    case .activity(let activity):
+                        let run = workSessions[sourceRun]?.runID
+                        workSessions[sourceRun]?.work.apply(activity, root: run)
                     case .stderr:
                         break
                     }
@@ -386,6 +407,7 @@ final class ProjectAgentChatModel {
                             turns = .loaded([])
                         }
                     }
+                case .activity(let activity): current.record(activity)
                 case .stderr(let line): current.lines.append(.verbatim(line))
                 case .exit(let status):
                     current.work.finish()

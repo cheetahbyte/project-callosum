@@ -2,6 +2,8 @@
 
 ## Personal runtimes and Computers
 
+- [Paired Computers](0077-paired-computers.md): discover and use files, shell and desktop capabilities from ordinary runs.
+
 Decisions: [personal runtimes](../adr/0012-personal-runtimes.md), [managed hosting](../adr/0013-managed-hosting.md), [Computer roles](../adr/0014-computer-roles.md) and [unified navigation](../adr/0015-unified-client.md).
 
 These proposals replace the [retired home server draft](0071-home-server.md):
@@ -12,6 +14,8 @@ These proposals replace the [retired home server draft](0071-home-server.md):
 - [Computer integration](0075-computer-integration.md) (proposed): contribute resources without importing personal files.
 
 ## Everyday use
+
+- [Live reply activity](0076-live-activity.md): inspect progress and failures without leaving the conversation.
 
 - [Assistant files](0070-assistant-files.md) (accepted): instructions and memory as two editable Markdown files, and one-way import of Crumble bots.
 - [Message attachments](0069-message-attachments.md): send files and images with a message; the model sees images, and the conversation keeps its own copies.

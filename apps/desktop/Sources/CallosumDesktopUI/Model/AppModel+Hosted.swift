@@ -474,13 +474,17 @@ extension HostedRun {
             if status == nil { status = .active }
         case "state":
             state = event.state
+            work.phase = event.state
         case "text":
             answer += event.text ?? ""
         case "request":
             work.advance(after: answer)
+            work.noteRequest(number: event.request?.number)
         case "tool":
             guard let tool = event.tool else { break }
             work.advance(after: answer, tool: tool.name)
+            work.apply(operation: tool.operationID, tool: tool.name, phase: tool.phase, outcome: tool.outcome, path: tool.changedPath,
+                       elapsedMS: tool.elapsedMS, shellStatus: tool.shellStatus, exitCode: tool.exitCode)
             if let index = tools.firstIndex(where: { $0.operationID == tool.operationID }) {
                 tools[index] = tool
             } else {
@@ -490,6 +494,7 @@ extension HostedRun {
             result = event.result
             status = .ended
             state = nil
+            work.finish()
         default:
             break
         }

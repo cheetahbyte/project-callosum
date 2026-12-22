@@ -103,6 +103,9 @@ type Options struct {
 	// set. Configure Runtime with the model defaults (Environment) the
 	// runs use; the credential stays in the host process.
 	Runtime *runtime.Runtime
+	// DataDir is Runtime's data directory, where the screenshots of its runs
+	// are read. Without it they cannot be read through the host.
+	DataDir string
 	// MaxActive is the number of active runs admitted at once; default 8.
 	MaxActive int
 	// RetainEvents is the number of events kept per run for cursor replay;

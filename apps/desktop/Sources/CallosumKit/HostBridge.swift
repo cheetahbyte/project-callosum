@@ -106,9 +106,13 @@ public struct HostedEvent: Sendable, Equatable, Decodable {
         public let phase: String
         public let outcome: String?
         public let changedPath: String?
+        public let elapsedMS: Int64?
+        public let shellStatus: String?
+        public let exitCode: Int?
 
         private enum CodingKeys: String, CodingKey {
             case operationID = "operation_id", name, phase, outcome, changedPath = "changed_path"
+            case elapsedMS = "elapsed_ms", shellStatus = "shell_status", exitCode = "exit_code"
         }
     }
 
@@ -124,6 +128,11 @@ public struct HostedEvent: Sendable, Equatable, Decodable {
     public let tool: Tool?
     public let steering: Steering?
     public let result: HostedResult?
+    public let request: Request?
+
+    public struct Request: Sendable, Equatable, Decodable {
+        public let number: Int
+    }
 }
 
 /// One frame of an observation: exactly one of `event` and `snapshot`.

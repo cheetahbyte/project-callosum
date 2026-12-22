@@ -70,7 +70,7 @@ func (r *run) runScript(ctx context.Context, s runInput, reqID string, c toolCal
 		nc := newCall(codeTool+"/"+info.OperationID+"/"+strconv.Itoa(n), name, n, raw, nestedTools)
 		nc.parent = info.OperationID
 		n++
-		result, failed, outcome, status := r.perform(ctx, s, reqID, nc, call)
+		res, status := r.perform(ctx, s, reqID, nc, call)
 		switch {
 		case status == opSteered:
 			r.notStarted(nc)
@@ -78,12 +78,12 @@ func (r *run) runScript(ctx context.Context, s runInput, reqID string, c toolCal
 		case status == opStopped:
 			stopped = true
 			return "", false, errNestedStore
-		case outcome == ToolCancelled || ctx.Err() != nil:
+		case res.outcome == ToolCancelled || ctx.Err() != nil:
 			return "", false, context.Cause(ctx)
-		case strings.HasSuffix(result, truncationMarker):
+		case strings.HasSuffix(res.text, truncationMarker):
 			return fmt.Sprintf("the result exceeded %d bytes; ask for less", maxResultBytes), true, nil
 		}
-		return result, failed, nil
+		return res.text, res.isErr, nil
 	}
 	res, err := codemode.Run(ctx, a.Script, scriptTools, nested, codemode.Limits{Steps: maxScriptSteps, OutputBytes: maxScriptOutput, MemoryBytes: maxScriptMemory, Compute: maxScriptCompute})
 	text = res.Output

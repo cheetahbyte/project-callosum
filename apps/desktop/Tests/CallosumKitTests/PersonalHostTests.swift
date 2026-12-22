@@ -71,6 +71,7 @@ import Testing
             switch event {
             case .answer(let chunk): answer += chunk
             case .progress(let progress): run = progress.runID
+            case .activity: break
             case .exit(let code): status = code
             case .stderr: break
             }

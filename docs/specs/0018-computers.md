@@ -2,6 +2,8 @@
 
 **Status:** Partially implemented · **Milestone:** M5.1 · Issue [#14](https://github.com/cheetahbyte/project-callosum/issues/14)
 
+This document describes the original `computer serve` and `runtime run` file-only workflow. [0077](0077-paired-computers.md) extends it with discovery, shell, transfer and desktop control through `computer connect`, without changing existing file-only invocations.
+
 A user explicitly pairs a remote Computer with a Runtime. The Computer dials out and advertises the Capabilities it actually provides. An agent run that selects it can list and read its exposed Workspaces and edit existing text files where the Computer advertises `fs.edit`. See the [README](../../README.md#computers-and-capabilities), [trusted agents](../adr/0011-trusted-agents.md) and [execution ownership](../adr/0003-execution-ownership.md).
 
 ## Authority
@@ -75,4 +77,4 @@ Proof is `internal/computer` (hub and agent against hand-written peers on loopba
 
 ## Not yet
 
-Pairing and selection from `cmd/callosum` or the desktop, file creation on paired Computers, remote shell, PTYs, browser or GUI Capabilities, large file streaming, provisioning, key rotation, multi-user access and NAT relays. Reading a remote Workspace is not recorded as a file change.
+Native pairing UI, PTYs, provisioning, key rotation, isolated multi-user access and NAT relays. Reading a remote Workspace is not recorded as a file change.

@@ -95,7 +95,7 @@ Prompts and answers are stored locally as plaintext in a SQLite database until e
 ./callosum --ephemeral --timeout 5m 'prompt'
 ```
 
-Agent runs, including delegated work, have no default cap on total model requests or tool calls. To cap the root run, set `--max-requests N` or `--max-calls N` to a positive integer. Without caps, a loop can incur costs until stopped or timed out. A run that needs to exceed either limit fails with the limit named, before starting the batch. `--timeout` bounds the run and everything it delegates. A shell command runs in the foreground for up to its `timeout_seconds` (default 30, at most 1800) and never past `--timeout`; while it runs, stderr shows `phase=running elapsed=...` every 30 s, then the actual exit status. Long output keeps its start and end. Interrupting stops the command but does not undo its effects. The `shell` tool does not run commands in the background; the interactive session offers separate, user-started jobs. See [run budgets and long checks](docs/specs/0026-run-budgets-and-long-checks.md) for every limit.
+Agent runs, including delegated work, have no default cap on total model requests or tool calls. There is no separate limit on the number of calls in one reply. To cap the root run, set `--max-requests N` or `--max-calls N` to a positive integer. Without caps, a loop can incur costs until stopped or timed out. A run that needs to exceed either limit fails with the limit named, before starting the batch. `--timeout` bounds the run and everything it delegates. A shell command runs in the foreground for up to its `timeout_seconds` (default 30, at most 1800) and never past `--timeout`; while it runs, stderr shows `phase=running elapsed=...` every 30 s, then the actual exit status. A program that starts a run can ask for [live previews](docs/specs/0076-live-activity.md#client-interface) of its commands and output. Long output keeps its start and end. Interrupting stops the command but does not undo its effects. The `shell` tool does not run commands in the background; the interactive session offers separate, user-started jobs. See [run budgets and long checks](docs/specs/0026-run-budgets-and-long-checks.md) for every limit.
 
 An agent run can delegate a check with the `delegate` tool. The child is a full agent with the default coding tools in the same workspace; it receives the brief but not the parent’s skills or MCP attachment. It may delegate one more level only if its parent allowed it. The whole tree shares the limits in [delegation](docs/specs/0014-delegation.md).
 
@@ -242,6 +242,10 @@ The sections below describe the target architecture, not shipped features.
 
 [Roadmap](docs/roadmap.md) · [Specifications](docs/specs/README.md) · [Engineering guide](docs/engineering.md)
 
+### Connect a Computer
+
+[Pair a Computer](docs/computers.md) to use it from local or hosted agent runs. A single `callosum-computer computer connect` process can serve multiple runtimes and detects Cua Driver on PATH for desktop interaction. This gives the paired runtimes native shell access as the connecting OS user, not just access to the named workspace. Existing `computer serve` file-only commands are unchanged.
+
 ### Personal hosting
 
 Follow the [Linux setup guide](docs/managed-hosting.md) to provision separate runtimes on one Tailscale machine, configure Soma and invite a Mac. Each runtime has its own Linux account and data directory. This is not a sandbox. Only pair devices you trust with that account's authority.
@@ -313,7 +317,7 @@ A directory on a computer is enough to start a workspace. Tooling, environment s
 
 Support direct connections and outbound connections from remote computers to the runtime. When a computer disconnects, a run can wait, notify, fail or continue independent work. Never silently substitute another computer or assume an interrupted action had no effect. Human observation and takeover are desirable, not required.
 
-Allow concurrent readers but only one Callosum-controlled writer per mutable workspace. Use separate Git worktrees for parallel edits and detect changes made outside Callosum. On a [paired Computer](docs/specs/0018-computers.md), `--workspace NAME=PATH` exposes all supported operations in that directory: list, read, and on macOS and Linux, revision-checked text edits under the Computer process’s OS access.
+Allow concurrent readers but only one Callosum-controlled writer per mutable workspace. Use separate Git worktrees for parallel edits and detect changes made outside Callosum. A [paired Computer](docs/specs/0077-paired-computers.md) reports its own capabilities. Each agent operation specifies a Computer ID and, for files and commands, a named workspace.
 
 Capabilities can come from computers, the runtime or external services. Agents can discover them on demand; discovery connects nothing. Choosing which computers and services to connect is explicit user configuration. Browser automation, screenshots, accessibility trees and graphical application control are first-class computer capabilities where available.
 

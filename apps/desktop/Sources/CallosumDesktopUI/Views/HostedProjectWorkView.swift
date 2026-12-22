@@ -47,7 +47,7 @@ struct HostedProjectWorkView: View {
                     LazyVStack(alignment: .leading, spacing: 18) {
                         ForEach(turns, id: \.runID) {
                             // Its files are on the host, never at their path on this Mac.
-                            AgentChatTurn(saved: $0, live: nil, hostedFiles: chat.hostedFiles)
+                            AgentChatTurn(saved: $0, live: nil, hostedFiles: chat.hostedFiles, evidence: chat.evidence)
                         }
                     }
                     .padding(.vertical, 24)

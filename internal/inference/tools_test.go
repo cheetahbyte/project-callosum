@@ -237,7 +237,9 @@ func TestInvalidBatchesDispatchNothing(t *testing.T) {
 			f := newFixture(t, scripted(tc.reply))
 			h := &handler{}
 			ctx, _ := deadlineCtx(t, 5*time.Second)
-			res, err := runAgent(ctx, f.config(), "go", nil, h.call)
+			cfg := f.config()
+			cfg.Budget.MaxCalls = 4
+			res, err := runAgent(ctx, cfg, "go", nil, h.call)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -347,7 +349,7 @@ func TestRequestAndCallLimitsStopBeforeUnusableWork(t *testing.T) {
 	t.Run("calls", func(t *testing.T) {
 		batch := func(r int) soma.Message {
 			var b []soma.Block
-			for i := range maxCallsPerReply {
+			for i := range 4 {
 				b = append(b, callBlock(fmt.Sprintf("call-%d-%d", r, i), "list", `{"path":"."}`))
 			}
 			return toolReply("", b...)

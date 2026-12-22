@@ -70,7 +70,7 @@ public final class RunningProcess<Event: Sendable>: Sendable {
 }
 
 /// Launches executables directly, never through a shell, with the inherited
-/// environment unchanged. Stdin is /dev/null unless `input` is given, which
+/// environment, plus any variables given. Stdin is /dev/null unless `input` is given, which
 /// is written to stdin and then closed.
 public enum ProcessRunner {
     /// Runs a process to completion and captures up to `limit` bytes of each
@@ -116,9 +116,10 @@ public enum ProcessRunner {
     /// its newline instead of an arbitrary chunk.
     static func stream<Event: Sendable>(
         _ executable: URL, arguments: [String], in directory: URL, input: Data? = nil, stdoutLines: Bool = false,
+        environment: [String: String] = [:],
         transform: @escaping @Sendable (ProcessEvent) -> Event
     ) throws -> RunningProcess<Event> {
-        let child = Child(executable: executable, arguments: arguments, directory: directory, input: input)
+        let child = Child(executable: executable, arguments: arguments, directory: directory, input: input, environment: environment)
         let (events, continuation) = AsyncStream<Event>.makeStream()
         let text = TextDecoder()
         let outLines = LineSplitter()
@@ -159,13 +160,16 @@ final class Child: @unchecked Sendable {
     private var finished: (@Sendable (Int32) -> Void)?
     private let input: Data?
 
-    init(executable: URL, arguments: [String], directory: URL, input: Data? = nil) {
+    init(executable: URL, arguments: [String], directory: URL, input: Data? = nil, environment: [String: String] = [:]) {
         path = executable.path
         self.input = input
         process.executableURL = executable
         process.arguments = arguments
         process.currentDirectoryURL = directory
         process.standardInput = FileHandle.nullDevice
+        if !environment.isEmpty {
+            process.environment = ProcessInfo.processInfo.environment.merging(environment) { $1 }
+        }
     }
 
     func start(

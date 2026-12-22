@@ -54,7 +54,7 @@ extension Callosum {
         try Self.require(agent, "project agent")
         try Self.require(text, action == "chat" ? "message" : "instructions")
         return try ProcessRunner.stream(executable, arguments: ["project", action, "--id", id] + modelChoice.arguments + Self.skillArguments(skill) + Self.attachArguments(attachments) + [agent, text],
-                                        in: checkout) { FollowUpEvent($0) }
+                                        in: checkout, environment: RunActivity.environment) { FollowUpEvent($0) }
     }
 }
 

@@ -315,6 +315,7 @@ public final class AssistantsModel {
             if session?.runID == nil, let run = progress.runID { session?.runID = run }
             if progress.kind == .accepted { session?.conversationID = progress.fields["conversation"] }
             if progress.kind == .state, let state = progress.fields["state"] { session?.state = state }
+        case .activity(let activity): session?.record(activity)
         case .stderr(let line): session?.lines.append(.verbatim(line))
         case .exit(let status):
             session?.work.finish()

@@ -18,6 +18,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/cheetahbyte/project-callosum/internal/desktop"
 )
 
 const (
@@ -564,7 +566,7 @@ func (s *hubSession) readLoop(idle time.Duration) {
 
 func (s *hubSession) advertises(capability, workspace string) bool {
 	return slices.ContainsFunc(s.caps, func(c Capability) bool {
-		return c.Name == capability && c.Workspace == workspace && (capability != CapEdit || !c.ReadOnly)
+		return c.Name == capability && c.Workspace == workspace && (!requiresConfirmation(capability) || !c.ReadOnly)
 	})
 }
 
@@ -640,7 +642,8 @@ func (h *Hub) Do(ctx context.Context, req Request, progress func(string)) Outcom
 func (h *Hub) dispatchable(req Request) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.computers[req.Computer] != nil && (req.Capability == CapList || req.Capability == CapRead || req.Capability == CapEdit)
+	return h.computers[req.Computer] != nil && (req.Capability == CapList || req.Capability == CapRead || req.Capability == CapEdit || req.Capability == CapShell || req.Capability == CapTransfer ||
+		(req.Capability == CapDesktop && req.Workspace == desktop.Workspace))
 }
 
 // awaitSession returns the Computer's session, waiting up to wait for one.
@@ -736,6 +739,9 @@ func (h *Hub) finish(out Outcome, f Frame) Outcome {
 		}
 		return h.settle(out, f.Status, msg)
 	default:
+		if out.Capability == CapDesktop || out.Capability == CapTransfer || out.Capability == CapShell {
+			return h.settle(out, StatusInterrupted, hubErrInterrupted)
+		}
 		if out.Capability == CapEdit {
 			return h.settle(out, StatusInterrupted, "the computer did not confirm the edit; its effect is unknown and it was not replayed")
 		}

@@ -30,6 +30,7 @@ const usage = `Usage: callosum [--interactive] [LIMIT FLAGS] [--timeout 30m] [--
        callosum history --path PATH
        callosum read project-agent-chats | project-agents | projects | threads | conversations | conversation ID | run RUN_ID | changes PATH | timeline
                      | assistants | assistant NAME | inbox | decision RUN_ID | readiness | skills [--user-only]
+                     | screenshots RUN_ID | screenshot RUN_ID OPERATION_ID
        callosum models --json
        callosum usage --json
        callosum [--upstream U] [--model M] [--effort E] config
@@ -156,6 +157,9 @@ extracts a four-line decision from that exact completed assistant answer,
 or reports it as unavailable. read readiness checks the local model
 configuration for this checkout, without opening history or contacting
 Soma. Configured does not mean reachable. Other reads need no settings.
+read screenshots lists the saved screenshots a run took on paired Computers,
+by its exact ID and from any directory; read screenshot writes one of them to
+stdout as PNG.
 ask answers a question during a live run from this workspace, as a
 separate text-only run without tools, with only the question as context;
 the live run neither waits nor sees it.
@@ -516,7 +520,7 @@ func streamRun(ctx context.Context, start func(context.Context, func(runtime.Eve
 			code, concluded = conclude(*e.Result, nil), true
 			_, _ = fmt.Fprintf(errOut, "drain outstanding=%d\n", e.Outstanding)
 		default:
-			notice(errOut, e)
+			streamNotice(errOut, e)
 		}
 	}
 	result, err := start(ctx, observe)
@@ -650,6 +654,8 @@ func line(errOut *strings.Builder, event inference.Event) {
 			c.RequestID, c.Masked, c.MaskedBytes, c.ContextBytes, c.Limit, max(c.Limit-c.ContextBytes, 0))
 	case inference.EventText:
 		return // streamed directly to stdout
+	case inference.EventActivity:
+		return // private: only streamNotice writes it, on request
 	}
 }
 

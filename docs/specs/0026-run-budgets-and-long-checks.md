@@ -12,7 +12,8 @@ An ordinary edit–test–repair turn finishes within its budget, and a test sui
 - **Long foreground checks.** `shell.timeout_seconds` is 1–1800 (default 30). The command stays a supervised foreground child of the run: it holds the workspace writer slot, is killed with its process group on timeout, cancellation or the run deadline, and is reaped before the call settles. Nothing is detached, queued or retried. A stopped command may have changed state; nothing is rolled back.
 - **Status without polling.** While a dispatched tool call is running, the runtime reports `phase=running elapsed=…` for its operation every 30 s on stderr. A timer drives it: it makes no model request, is not a tool call, is not recorded and never follows the operation's `finished` line. The finished line carries the actual `shell_status` and `exit_code`.
 - **The end of the log survives.** A stdout or stderr stream over its share of the 64 KiB result keeps its start and its end around one line `[... N bytes omitted ...]`, with `truncated` true. Capture memory is bounded however much the command writes. The omitted part is not retained anywhere.
-- **Unchanged.** At most 4 calls per reply, 64 KiB per result, resume restoring nothing from earlier runs, recovery without replay, and the delegation concurrency limits.
+- **Batch size.** A reply may use the remaining run budget. There is no separate four-call ceiling. Calls still dispatch in order, checking for cancellation between operations.
+- **Unchanged.** 64 KiB per result, resume restoring nothing from earlier runs, recovery without replay, and the delegation concurrency limits.
 
 ## Limits
 
@@ -23,7 +24,7 @@ An ordinary edit–test–repair turn finishes within its budget, and a test sui
 | Model requests, delegated child | unlimited | — | — |
 | Tool calls, delegated child | unlimited | — | — |
 | Model requests, whole tree | unlimited | — | — |
-| Tool calls in one reply | 4 | fixed | — |
+| Tool calls in one reply | no separate limit | remaining run budget | `--max-calls` |
 | Tool result | 64 KiB | fixed | — |
 | Shell command | 30 s | 1–1800 s | `timeout_seconds` |
 | Run and its tree | 30m | positive | `--timeout` |

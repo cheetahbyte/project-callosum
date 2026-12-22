@@ -170,8 +170,11 @@ private struct TurnView: View {
                 SavedSteeringBubble(message: message)
             }
             if turn.outcome == "unfinished", let checkout = model.selectedCheckout,
-               model.agentChats.isMonitoring(runID: turn.runID, checkout: checkout.path) {
-                TranscriptWorking(title: "Working…")
+               let chat = model.agentChats.monitor(runID: turn.runID, checkout: checkout.path),
+               let live = chat.monitoredWork(runID: turn.runID) {
+                LiveReplyWork(work: live.work, answer: live.answer, stopping: live.stopRequested) {
+                    chat.stopMonitoredWork(runID: turn.runID)
+                }
             } else {
                 let reply = TranscriptAnswer(saved: turn)
                 TranscriptReply(reply: reply, model: model, runID: turn.runID) {
@@ -189,6 +192,8 @@ struct TranscriptReply<Status: View>: View {
     let model: AppModel?
     let runID: String?
     var dismiss: (() -> Void)?
+    /// What the run did, while this app still holds it.
+    var work: ReplyWork?
     @ViewBuilder let status: () -> Status
 
     private var hasRun: Bool { model != nil && runID?.isEmpty == false }
@@ -201,6 +206,7 @@ struct TranscriptReply<Status: View>: View {
                         ForEach(Array(reply.updates.enumerated()), id: \.offset) { _, update in
                             Text(update).textSelection(.enabled)
                         }
+                        if let work, !work.operations.isEmpty { ReplyWorkDetails(work: work) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.vertical, 8)
@@ -217,6 +223,7 @@ struct TranscriptReply<Status: View>: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             status()
+            TurnScreenshots(runID: runID, tools: reply.tools, source: model?.evidence)
             if !text.isEmpty || hasRun || dismiss != nil {
                 HStack(spacing: 0) {
                     if !text.isEmpty {
@@ -250,6 +257,8 @@ struct TranscriptReply<Status: View>: View {
 
 /// A quiet text row whose small trailing chevron keeps the title aligned with the answer.
 struct ReplyWorkDisclosure: DisclosureGroupStyle {
+    var hint = "Earlier updates and tool activity"
+
     func makeBody(configuration: Configuration) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Button { configuration.isExpanded.toggle() } label: {
@@ -265,7 +274,7 @@ struct ReplyWorkDisclosure: DisclosureGroupStyle {
             }
             .buttonStyle(.plain)
             .accessibilityValue(configuration.isExpanded ? "Expanded" : "Collapsed")
-            .accessibilityHint("Earlier updates and tool activity")
+            .accessibilityHint(hint)
             if configuration.isExpanded { configuration.content }
         }
     }
@@ -419,7 +428,7 @@ struct ComposerStopButton: View {
     }
 }
 
-private struct FollowUpPanel: View {
+struct FollowUpPanel: View {
     let model: AppModel
     let session: FollowUpSession
     let saved: Turn?
@@ -432,14 +441,14 @@ private struct FollowUpPanel: View {
                 SavedSteeringBubble(message: message)
             }
             if session.isRunning {
-                TranscriptWorking(title: session.stopRequested ? "Stopping…" : session.work.status(session.answer))
+                LiveReplyWork(work: session.work, answer: session.answer, stopping: session.stopRequested)
             } else {
                 let reply = TranscriptAnswer(saved: saved, text: session.answer, ends: session.work.commentaryEnds,
                                              tools: session.work.tools, elapsedMS: session.work.elapsedMS)
                 TranscriptReply(reply: reply, model: model, runID: session.runID ?? saved?.runID,
-                                dismiss: { model.dismissFollowUp() }) {
+                                dismiss: { model.dismissFollowUp() }, work: session.work) {
                     if let message {
-                        Text(message).font(.callout).foregroundStyle(.secondary)
+                        Text(message).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
                     } else if let saved {
                         TranscriptOutcome(outcome: saved.outcome, hasAnswer: !reply.final.isEmpty)
                     }
@@ -451,6 +460,9 @@ private struct FollowUpPanel: View {
     private var message: String? {
         if session.exitStatus == 130 { return "Stopped." }
         if session.launchError != nil || (session.exitStatus ?? 0) != 0 {
+            if let cause = session.failureCause {
+                return "\(session.runID == nil ? "The message couldn’t start" : "The reply didn’t finish"): \(cause)"
+            }
             if session.runID == nil {
                 return "The message couldn’t start. Check Settings and try again."
             }

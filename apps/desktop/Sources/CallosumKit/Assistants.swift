@@ -173,7 +173,7 @@ extension Callosum {
     /// recording anything. Call `stop()` to interrupt it.
     public func trigger(_ responsibility: String) throws -> FollowUp {
         try Self.require(responsibility, "responsibility ID")
-        return try ProcessRunner.stream(executable, arguments: ["assistant", "trigger", responsibility], in: checkout) { FollowUpEvent($0) }
+        return try ProcessRunner.stream(executable, arguments: ["assistant", "trigger", responsibility], in: checkout, environment: RunActivity.environment) { FollowUpEvent($0) }
     }
 
     /// The projects of the data directory. Contacts no model.

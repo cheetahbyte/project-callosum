@@ -10,6 +10,8 @@ package wire
 //	GET  /v1/assistants/{id}/chat                       -> runtime.ConversationView
 //	GET  /v1/assistants/{id}/work/{run}                 -> runtime.ConversationView of project work the chat started
 //	GET  /v1/assistants/{id}/chat/{run}/attachments/{index} -> the bytes of that saved file
+//	GET  /v1/assistants/{id}/runs/{run}/screenshots     -> desktop.EvidenceView of a chat turn or project work it started
+//	GET  /v1/assistants/{id}/runs/{run}/screenshots/{operation} -> the PNG that operation took
 //	POST /v1/assistants/{id}/chat AssistantChatRequest  -> StartResponse (201 new, 200 duplicate)
 //	POST /v1/assistants/{id}/stop                       -> RunsResponse: the turns it stopped
 //

@@ -67,9 +67,12 @@ const (
 
 // Capability names understood by the Computer protocol.
 const (
-	CapList = "fs.list"
-	CapRead = "fs.read"
-	CapEdit = "fs.edit"
+	CapList     = "fs.list"
+	CapRead     = "fs.read"
+	CapEdit     = "fs.edit"
+	CapShell    = "process.shell"
+	CapTransfer = "fs.transfer"
+	CapDesktop  = "desktop.control"
 )
 
 // Outcome statuses. A Computer reports only ok, failed and cancelled; the
@@ -367,4 +370,8 @@ func NewID(prefix string) string {
 		panic(err) // crypto/rand does not fail on supported platforms
 	}
 	return prefix + hex.EncodeToString(b)
+}
+
+func requiresConfirmation(name string) bool {
+	return name == CapEdit || name == CapShell || name == CapTransfer || name == CapDesktop
 }

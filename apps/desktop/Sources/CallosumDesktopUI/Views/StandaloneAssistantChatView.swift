@@ -26,9 +26,13 @@ struct StandaloneAssistantChatView: View {
                             let work = source.map { chat.work(for: $0) } ?? []
                             AgentChatTurn(saved: row.saved, live: row.local, hasWorkSession: work.isEmpty ? nil : true,
                                           replyIndicator: row.local == nil ? nil : replyIndicator,
-                                          hostedFiles: chat.hostedFiles)
+                                          hostedFiles: chat.hostedFiles, evidence: chat.evidence)
                                 .environment(\.avatarChat, AvatarChat(chat: chat, app: app))
-                            ForEach(work, id: \.runID) { workNotice($0) }
+                            ForEach(work, id: \.runID) { item in
+                                workNotice(item)
+                                // A host reports no details of the work it runs.
+                                if item.isRunning, !item.activity.operations.isEmpty { LiveReplyWork(work: item.activity) }
+                            }
                             if let source, let failure = chat.workFailures[source] {
                                 Label(failure, systemImage: "exclamationmark.triangle")
                                     .font(.callout).foregroundStyle(.secondary).textSelection(.enabled)

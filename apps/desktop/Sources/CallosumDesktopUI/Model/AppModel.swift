@@ -415,6 +415,12 @@ public final class AppModel {
 
     public var callosum: URL? { resolved[.callosum] }
 
+    /// This Mac's own runs, also those its host runs in a checkout.
+    var evidence: EvidenceSource? {
+        callosum.map { .local(Callosum(executable: $0, checkout: selectedCheckout.map { URL(fileURLWithPath: $0.path) }
+            ?? FileManager.default.homeDirectoryForCurrentUser)) }
+    }
+
     /// Sets a binary path; what is shown is reloaded if that changes which
     /// binary is used.
     @discardableResult
@@ -1507,6 +1513,7 @@ public final class AppModel {
                 if let session = followUp, let id = session.conversationID { remember(session.text, as: id) }
             }
             if progress.kind == .state, let state = progress.fields["state"] { followUp?.state = state }
+        case .activity(let activity): followUp?.record(activity)
         case .stderr(let line):
             followUp?.lines.append(.verbatim(line))
         case .exit(let status):

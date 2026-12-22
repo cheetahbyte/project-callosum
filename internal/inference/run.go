@@ -43,7 +43,7 @@ func runText(ctx context.Context, cfg Config, s runInput, obs Observer) (Result,
 	rec := s.rec
 
 	// Text runs ignore Config.Budget.
-	r := &run{obs: obs}
+	r := &run{obs: obs, watch: newWatcher(cfg)}
 	r.res.RunInfo = RunInfo{RunID: s.runID, RequestID: newID(), Initiator: InitiatorUser, Upstream: cfg.Upstream, Model: cfg.Model}
 	r.emit(Event{Kind: EventStarted, Run: r.res.RunInfo})
 
@@ -144,6 +144,8 @@ type run struct {
 	obs    Observer
 	start  time.Time
 	budget Budget // effective limits, resolved once per run
+	watch  *watcher
+	shots  screenshots // used only by the goroutine running the run
 
 	mu       sync.Mutex
 	res      Result
@@ -247,6 +249,8 @@ func (r *run) complete(ctx context.Context, msg soma.Message, err error) {
 
 // addUsage counts one reply's reported usage once.
 func (r *run) addUsage(u *soma.Usage) {
+	// Text-only runs count their requests only from the second one.
+	defer func() { r.totals(max(r.res.Requests, 1)) }()
 	if u == nil {
 		if r.res.Usage != nil {
 			r.res.UsagePartial = true

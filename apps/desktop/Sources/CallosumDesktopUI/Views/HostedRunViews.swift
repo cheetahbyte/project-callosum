@@ -36,7 +36,8 @@ struct HostedRunPanel: View {
                 let reply = TranscriptAnswer(saved: saved, text: run.answer, ends: run.result?.commentaryEnds,
                                              tools: run.work.tools, elapsedMS: run.result?.elapsedMS)
                 TranscriptReply(reply: reply, model: model, runID: run.runID,
-                                dismiss: canDismissFromMenu ? { model.dismissHostedRun(run.id) } : nil) {
+                                dismiss: canDismissFromMenu ? { model.dismissHostedRun(run.id) } : nil,
+                                work: run.work) {
                     status(hasAnswer: !reply.final.isEmpty)
                 }
             }
@@ -90,7 +91,10 @@ struct HostedRunPanel: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
         case .accepted:
-            if let outcome = saved?.outcome ?? run.result?.outcome {
+            if let failure = run.result?.failure {
+                Text("The reply failed: \(failure.message)")
+                    .font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+            } else if let outcome = saved?.outcome ?? run.result?.outcome {
                 TranscriptOutcome(outcome: outcome, hasAnswer: hasAnswer)
             }
         }
@@ -110,7 +114,7 @@ struct HostedRunPanel: View {
             .font(.callout)
             .foregroundStyle(.secondary)
         case .idle, .following:
-            TranscriptWorking(title: run.stopRequested || run.status == .stopping ? "Stopping…" : run.work.status(run.answer))
+            LiveReplyWork(work: run.work, answer: run.answer, stopping: run.stopRequested || run.status == .stopping)
         }
     }
 

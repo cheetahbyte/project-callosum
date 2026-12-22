@@ -98,7 +98,7 @@ func RunEphemeral(ctx context.Context, cfg Config, prompt string, obs Observer, 
 	}
 	if t.Remote != nil {
 		in.remote = t.Remote
-		tools = withRemote(tools)
+		tools = withRemote(tools, t.Remote)
 	}
 	return runTools(ctx, cfg, in, obs, t.Call, tools)
 }

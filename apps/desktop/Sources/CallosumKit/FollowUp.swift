@@ -15,6 +15,8 @@ public enum FollowUpEvent: Sendable, Equatable {
     case answer(String)
     /// A recognized stderr line.
     case progress(Progress)
+    /// A private live preview; never keep it with the lines or log it.
+    case activity(RunActivity)
     /// A stderr line that was not recognized, verbatim.
     case stderr(String)
     /// The exit status: 0 completed, 130 cancelled, otherwise failed; 128
@@ -24,6 +26,9 @@ public enum FollowUpEvent: Sendable, Equatable {
     init(_ event: ProcessEvent) {
         switch event {
         case .stdout(let text): self = .answer(text)
+        case .stderr(let line) where line.hasPrefix(RunActivity.prefix):
+            // A preview this version cannot read is still private.
+            self = RunActivity(line: line).map(Self.activity) ?? .stderr("A live activity update could not be read.")
         case .stderr(let line): self = Progress(line).map(Self.progress) ?? .stderr(line)
         case .exit(let status): self = .exit(status)
         }

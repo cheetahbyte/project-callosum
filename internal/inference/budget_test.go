@@ -28,6 +28,38 @@ func listReplies(n int) []soma.Message {
 	return append(replies, reply("Done.", soma.StopEnd, nil))
 }
 
+func TestBatchUsesRemainingRunBudget(t *testing.T) {
+	batch := func(n, count int) soma.Message {
+		var calls []soma.Block
+		for i := range count {
+			calls = append(calls, callBlock(fmt.Sprintf("call-%d-%d", n, i), "shell", `{"command":"pwd"}`))
+		}
+		return toolReply("", calls...)
+	}
+	for _, limit := range []int{0, 13, 12} {
+		t.Run(fmt.Sprintf("max-calls-%d", limit), func(t *testing.T) {
+			f := newFixture(t, scripted(batch(1, 4), batch(2, 4), batch(3, 5), reply("Done.", soma.StopEnd, nil)))
+			cfg := f.config()
+			cfg.Budget.MaxCalls = limit
+			h := &handler{}
+			ctx, _ := deadlineCtx(t, 5*time.Second)
+			res, err := runAgent(ctx, cfg, "inspect", nil, h.call)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if limit == 12 {
+				if res.Outcome != OutcomeFailed || res.Failure == nil || res.Failure.Category != FailLimit || len(h.invocations()) != 8 {
+					t.Fatalf("expected refusal before starting the five-call batch: %+v", res)
+				}
+				return
+			}
+			if res.Outcome != OutcomeCompleted || res.Text != "Done." || len(h.invocations()) != 13 {
+				t.Fatalf("expected 13 calls and final answer, got %d calls: %+v", len(h.invocations()), res)
+			}
+		})
+	}
+}
+
 func TestBudgetRaisesTheRequestLimit(t *testing.T) {
 	f := newFixture(t, scripted(listReplies(10)...))
 	cfg := f.config()

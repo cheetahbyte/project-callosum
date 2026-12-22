@@ -158,7 +158,7 @@ func (rt *Runtime) target(ctx context.Context, eff config.Effective, req Request
 		}
 	}
 	cfg := eff.Inference(token)
-	cfg.Budget = req.Model.Budget
+	cfg.Budget, cfg.Activity = req.Model.Budget, req.Model.Activity
 	if err := inference.Validate(ctx, cfg, req.Prompt); err != nil {
 		return inference.Config{}, err
 	}

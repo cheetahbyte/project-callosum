@@ -90,7 +90,7 @@ struct ProjectAgentChatView: View {
         ForEach(Array(chat.transcript.enumerated()), id: \.offset) { _, row in
             let source = row.saved?.runID ?? row.local?.runID
             let session = source.flatMap { chat.workSession(for: $0) }
-            AgentChatTurn(saved: row.saved, live: row.local, hasWorkSession: session != nil)
+            AgentChatTurn(saved: row.saved, live: row.local, hasWorkSession: session != nil, evidence: app.evidence)
             if let source, let session {
                 workNotice(session, source: source)
             }
@@ -106,15 +106,18 @@ struct ProjectAgentChatView: View {
         case nil where session.isMonitoring: "Work session in progress"
         case nil: "Work session status unavailable"
         }
-        return HStack(spacing: 10) {
-            Label(title, systemImage: "arrow.up.right.square")
-                .font(.callout.weight(.medium))
-            Spacer(minLength: 0)
-            Button("Open Session") { app.openProjectAgentSession(session.conversationID, from: chat) }
-            if session.isMonitoring {
-                Button("Stop Work") { chat.stopWork(from: source) }
-                    .disabled(session.stopRequested)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                Label(title, systemImage: "arrow.up.right.square")
+                    .font(.callout.weight(.medium))
+                Spacer(minLength: 0)
+                Button("Open Session") { app.openProjectAgentSession(session.conversationID, from: chat) }
+                if session.isMonitoring {
+                    Button("Stop Work") { chat.stopWork(from: source) }
+                        .disabled(session.stopRequested)
+                }
             }
+            if session.isMonitoring { LiveReplyWork(work: session.work, stopping: session.stopRequested) }
         }
         .controlSize(.small)
         .padding(.vertical, 4)
@@ -170,7 +173,7 @@ struct ProjectAgentChatView: View {
                     }
                 }
                 .controlSize(.small)
-                AgentChatTurn(saved: nil, live: assignment, isAssignment: true)
+                AgentChatTurn(saved: nil, live: assignment, isAssignment: true, evidence: app.evidence)
             }
             .padding(.bottom, 12)
         }
@@ -385,6 +388,8 @@ struct AgentChatTurn: View {
     var replyIndicator: AssistantReplyIndicator?
     /// Set when a host keeps the saved files.
     var hostedFiles: HostedFiles?
+    /// The runtime that keeps the turn's screenshots.
+    var evidence: EvidenceSource?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -398,16 +403,12 @@ struct AgentChatTurn: View {
                 }
             }
             if let live, live.isRunning {
-                if let replyIndicator {
-                    replyIndicator
-                } else {
-                    Text(live.stopRequested ? "Stopping…" : isAssignment ? "Working…" : "Typing…")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                }
+                if let replyIndicator { replyIndicator }
+                LiveReplyWork(work: live.work, answer: live.answer, stopping: live.stopRequested)
             } else {
-                let message = TranscriptAnswer(saved: saved, text: live?.answer ?? "",
-                                               ends: live?.work.commentaryEnds).final
+                let answer = TranscriptAnswer(saved: saved, text: live?.answer ?? "",
+                                              ends: live?.work.commentaryEnds, tools: live?.work.tools ?? [])
+                let message = answer.final
                 if !message.isEmpty {
                     AssistantMarkdown(message)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -418,6 +419,7 @@ struct AgentChatTurn: View {
                             }
                         }
                 }
+                TurnScreenshots(runID: saved?.runID ?? live?.runID, tools: answer.tools, source: evidence)
                 if let saved {
                     TranscriptOutcome(outcome: saved.outcome, hasAnswer: !message.isEmpty, linksToRun: false)
                     if saved.outcome == "completed", hasWorkSession == false,
@@ -427,10 +429,10 @@ struct AgentChatTurn: View {
                     }
                 } else if let live {
                     if live.exitStatus != 0 {
-                        Text(live.exitStatus == 130 ? "Stopped." : isAssignment
-                             ? (live.runID == nil ? "Couldn’t start the work session. You can try again." : "Work session failed.")
-                             : "Couldn’t get a reply.")
-                            .font(.callout).foregroundStyle(.secondary)
+                        Text(live.exitStatus == 130 ? "Stopped." : (isAssignment
+                             ? (live.runID == nil ? "Couldn’t start the work session" : "Work session failed")
+                             : "Couldn’t get a reply") + (live.failureCause.map { ": \($0)" } ?? "."))
+                            .font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
                     } else if live.conversationID == nil {
                         Text("This conversation may not have been saved.").font(.callout).foregroundStyle(.secondary)
                     } else if message.isEmpty && hasWorkSession != true {

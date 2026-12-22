@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"log/slog"
@@ -45,9 +46,7 @@ func computerPair(c command, args []string) error {
 	return err
 }
 
-func computerServe(c command, args []string) error {
-	fs := flags("computer serve")
-	state := fs.String("state", "", "")
+func workspaceFlags(fs *flag.FlagSet) map[string]string {
 	workspaces := map[string]string{}
 	fs.Func("workspace", "Expose a named workspace for all supported operations", func(value string) error {
 		name, path, ok := strings.Cut(value, "=")
@@ -57,6 +56,13 @@ func computerServe(c command, args []string) error {
 		workspaces[name] = path
 		return nil
 	})
+	return workspaces
+}
+
+func computerServe(c command, args []string) error {
+	fs := flags("computer serve")
+	state := fs.String("state", "", "")
+	workspaces := workspaceFlags(fs)
 	if err := parse(fs, args, 0, "--state is", state); err != nil {
 		return err
 	}

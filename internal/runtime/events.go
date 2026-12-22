@@ -70,7 +70,8 @@ const (
 )
 
 // Event is one typed notice of a Run. Only the fields its Kind names are
-// set. No event holds tool arguments, results, file contents or guidance.
+// set. No event holds tool arguments, results, file contents or guidance,
+// except the previews a request opts in to (inference.Config.Activity).
 type Event struct {
 	Kind EventKind
 	// RunID is the run the event concerns: empty for an ephemeral run's
@@ -100,6 +101,12 @@ type Event struct {
 	Outstanding int
 	Stopped     int
 	Interrupted bool
+}
+
+// isActivity reports whether e is a preview the client opted in to. Work a
+// chat started passes on only these besides its start and end.
+func (e Event) isActivity() bool {
+	return e.Kind == EventProgress && e.Progress.Kind == inference.EventActivity
 }
 
 // Guidance describes the project guidance of an agent run without its text.
