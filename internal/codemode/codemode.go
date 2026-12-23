@@ -23,6 +23,7 @@
 package codemode
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -144,9 +145,10 @@ func Run(ctx context.Context, script string, tools []Tool, call Call, limits Lim
 
 // worker is the interpreter process of one Run.
 type worker struct {
-	cmd *exec.Cmd
-	in  *os.File // the worker's standard input
-	out *os.File // the worker's standard output
+	stderr fatalPrefix
+	cmd    *exec.Cmd
+	in     *os.File // the worker's standard input
+	out    *os.File // the worker's standard output
 }
 
 // startWorker starts this executable as an interpreter that ctx kills.
@@ -167,14 +169,15 @@ func startWorker(ctx context.Context) (*worker, error) {
 	cmd := exec.CommandContext(ctx, exe) //nolint:gosec // the running executable itself, with no arguments
 	cmd.Args = []string{workerName}
 	cmd.Env = []string{workerEnv + "=" + workerToken}
-	cmd.Stdin, cmd.Stdout = inR, outW
+	w := &worker{cmd: cmd, in: inW, out: outR}
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = inR, outW, &w.stderr
 	err = cmd.Start()
 	_, _ = inR.Close(), outW.Close() // the worker holds its own copies
 	if err != nil {
 		_, _ = inW.Close(), outR.Close()
 		return nil, err
 	}
-	return &worker{cmd: cmd, in: inW, out: outR}, nil
+	return w, nil
 }
 
 // reaped, when set by a test, sees every worker after it ended.
@@ -198,6 +201,11 @@ func (w *worker) ended(ctx context.Context) error {
 		return ctx.Err()
 	}
 	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
+		// A kernel allocation refusal can stop the runtime before it
+		// finishes writing its fatal report or sets a normal exit code.
+		if w.stderr.allocationFailed() {
+			return ErrMemory
+		}
 		switch exit.ExitCode() {
 		case exitMemory:
 			return ErrMemory
@@ -206,4 +214,24 @@ func (w *worker) ended(ctx context.Context) error {
 		}
 	}
 	return ErrWorker
+}
+
+// Only the runtime can write worker stderr. Keep a bounded prefix for
+// classification; never return a runtime dump to the caller.
+type fatalPrefix []byte
+
+func (p *fatalPrefix) Write(b []byte) (int, error) {
+	*p = append(*p, b[:min(len(b), 1024-len(*p))]...)
+	return len(b), nil
+}
+
+func (p fatalPrefix) allocationFailed() bool {
+	// Race instrumentation and translated processes can exhaust the mapping
+	// allowance before the Go allocator does. Other failures remain ErrWorker.
+	for _, msg := range []string{"runtime: out of memory", "runtime: cannot allocate memory", "ThreadSanitizer failed to allocate ", "rosetta error: mmap_anonymous_rw mmap failed"} {
+		if bytes.Contains(p, []byte(msg)) {
+			return true
+		}
+	}
+	return false
 }

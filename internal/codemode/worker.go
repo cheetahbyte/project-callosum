@@ -111,7 +111,10 @@ func serve(in io.Reader, out io.Writer) int {
 	if limits.MemoryBytes <= 0 || limits.Compute <= 0 || limits.OutputBytes <= 0 || limits.Steps == 0 {
 		return exitProtocol
 	}
-	// No runtime memory limit is set: a collection it forces can pause the
+	if err := boundAllocation(limits.MemoryBytes); err != nil {
+		return exitProtocol
+	}
+	// No Go runtime memory limit is set: a collection it forces can pause the
 	// watch below while a script fills a large value. The default pacing
 	// keeps garbage within about twice what the script holds.
 	clock := &computeClock{start: time.Now()}
