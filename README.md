@@ -48,6 +48,18 @@ Skills are reusable instructions in `NAME/SKILL.md` files (with `name` and `desc
 ./callosum 'prompt'
 ```
 
+A **coding session** is a normal project chat. You can start one directly without assigning work to an assistant. From a registered Git project, run these in separate terminals to work in parallel:
+
+```sh
+./callosum --name Notes --worktree --branch release/notes -- 'Draft release notes'
+./callosum --name Build --worktree --branch release/build -- 'Check the build'
+./callosum read threads
+```
+
+Open either chat in the project sidebar, including a chat started by your assistant. From the CLI, use the `workspace` and `id` returned by `read threads` to resume inside the right checkout. Stopping a reply does not delete the conversation. `--revision` chooses the starting commit for a new worktree; omit `--branch` for a detached checkout.
+
+For an existing paired workspace, save a role with `callosum project machine testing COMPUTER/WORKSPACE`, then start with `callosum --machine testing 'Test the build'`. A saved chat keeps the resolved target, not a moving role. A disconnected target is refused rather than replaced with local tools. Do not combine a paired target with local worktree creation.
+
 An ordinary prompt is an agent run in the current directory, its workspace, with all local tools (see [local tools](#local-tools) below). It streams the answer and saves the conversation. Copy the ID printed to stderr as `conversation=...` (use only the value after `=`). From the same workspace directory, list saved conversations or show one without contacting Soma or providing credentials:
 
 ```sh

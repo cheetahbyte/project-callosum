@@ -86,7 +86,10 @@ _Avoid_: Capability
 
 **Conversation**:
 An exchange of messages among participants that can span multiple **Executions**.
-_Avoid_: Execution, session
+_Avoid_: Execution, run
+
+**Coding session**:
+A project **Conversation** that the user or an **Assistant** can start and continue in its original checkout. Stopping an active **Run** does not end the conversation. An **Assignment** can start one, but is not required.
 
 **Conversation history**:
 The record of messages exchanged in a **Conversation**.

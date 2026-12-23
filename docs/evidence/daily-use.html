@@ -168,20 +168,20 @@ footer #reset { background: none; }
     <div class="wrap plain" style="padding-block:28px">
       <p>The simulations need JavaScript. If this viewer blocks it, download the file and open it in a browser. Here is what each one shows.</p>
       <section><h2>1. Streaming</h2><p>Read a reply while Ada writes it. Stop it and keep the partial text. When a hosted chat reconnects, the saved snapshot replaces the preview, so you see one reply.</p></section>
-      <section><h2>2. Sessions</h2><p>Run two assignments at once. Each gets its own Git worktree and branch, and your checkout stays as it is.</p><pre>callosum project assign \
+      <section><h2>2. Sessions</h2><p>Open two coding chats at once. Continue either from the project sidebar. Each gets its own Git worktree and branch, and your checkout stays as it is.</p><pre>callosum \
   --name Notes --worktree \
   --branch release/notes \
-  ada 'Draft notes'
+  -- 'Draft notes'
 
-callosum project assign \
+callosum \
   --name Build --worktree \
   --branch release/build \
-  ada 'Check build'</pre></section>
-      <section><h2>3. Machines</h2><p>Save a Computer for the testing role, then select that role for an assignment. If the Computer is offline, the start is refused. Work never falls back to local tools.</p><pre>callosum project machine testing mini/work
+  -- 'Check build'</pre></section>
+      <section><h2>3. Machines</h2><p>Save a Computer for the testing role, then select that role for a coding chat. If the Computer is offline, the start is refused. Work never falls back to local tools.</p><pre>callosum project machine testing mini/work
 
-callosum project assign \
+callosum \
   --machine testing \
-  ada 'Test release'</pre></section>
+  -- 'Test release'</pre></section>
       <section><h2>4. Questions</h2><p>Ada asks which headline to use. Compare two previews, pick one or write your own. The answer returns to the waiting run.</p></section>
       <section><h2>5. Computer CLI</h2><p>One executable replaces two. Use the first command on the guest and the second on the runtime machine.</p><pre>callosum computer setup
 
@@ -198,11 +198,11 @@ const moves = [
     copy: 'Ask what’s left before release. Each line above is one word on its way to you. Stop the reply, or reconnect and let the saved snapshot replace it.',
     limit: 'Stop works in local chats. Reconnect shows a hosted chat. The menu bar shows the same reply.' },
   { name: 'Sessions', title: 'Split the work.', run: sessions,
-    copy: 'One assignment drafts the notes while another checks the build. Each has its own Git worktree, so neither touches your checkout.',
-    limit: 'You can also ask for two isolated sessions in a project chat. Main chat starts one assignment per project per turn.' },
+    copy: 'Start two coding chats in Atlas. Each has its own branch and transcript. Stop the build, then send another message in the same chat.',
+    limit: 'You and your assistant can start the same kind of chat. Open either in the project sidebar. Stopping a reply keeps the conversation.' },
   { name: 'Machines', title: 'Choose where to test.', run: machines,
     copy: 'Develop here and test on a paired Mac. Save a machine for each role, then disconnect the Mac to see what happens to a start.',
-    limit: 'Roles are saved on the runtime and apply only when an assignment selects one. Remote Git worktrees aren’t provisioned.' },
+    limit: 'Choose a saved role when you start a chat. Later turns keep the selected Computer. Remote Git worktrees aren’t provisioned.' },
   { name: 'Questions', title: 'Decide in context.', run: questions,
     copy: 'Ada needs a headline and waits for you. Compare the previews, then pick one or write your own. The same run continues with your answer.',
     limit: 'Local chats only. A question stays with the chat it came from and accepts one answer.' },
@@ -318,7 +318,7 @@ function stream() {
 
 /* ---------- 2 Sessions ---------- */
 function sessions() {
-  sim.innerHTML = `<div class="bar"><h3>Project Atlas</h3><span class="meta">Two terminals, one project</span></div>
+  sim.innerHTML = `<div class="bar"><h3>Project Atlas</h3><span class="meta">Two chats, one project</span></div>
     <div class="setup two"><label class="field">Session name<input value="Notes" maxlength="24" autocomplete="off" spellcheck="false"></label>
       <label class="field">New branch<input value="release/notes" maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false"></label></div>
     <details class="setup"><summary>Provider, model and effort</summary><div class="two">
@@ -348,8 +348,8 @@ function sessions() {
     else say('Edit the names, then start.')
     if (!start.disabled) {
       const [notes, build] = sim.querySelectorAll('.commands pre')
-      notes.textContent = `# Terminal 1\ncallosum project assign \\\n  --name '${value(0)}' --worktree \\\n  --branch ${branch} \\\n  --upstream '${value(2)}' \\\n  --model '${value(3)}' \\\n  --effort ${value(4)} \\\n  ada 'Draft notes'`
-      build.textContent = "# Terminal 2\ncallosum project assign \\\n  --name 'Build' --worktree \\\n  --branch release/build \\\n  ada 'Check build'"
+      notes.textContent = `# Terminal 1\ncallosum \\\n  --name '${value(0)}' --worktree \\\n  --branch ${branch} \\\n  --upstream '${value(2)}' \\\n  --model '${value(3)}' \\\n  --effort ${value(4)} \\\n  -- 'Draft notes'`
+      build.textContent = "# Terminal 2\ncallosum \\\n  --name 'Build' --worktree \\\n  --branch release/build \\\n  -- 'Check build'"
     }
   }
   const start = button('Start both', () => {
@@ -379,8 +379,26 @@ function sessions() {
         clearTimeout(timer)
         build.textContent = 'Cancelled'; picture(true, 'off')
         command.textContent = '# Terminal 2\n^C'
-        say('Build stopped. Notes continues.')
-        swap(actions, () => {})
+        say('Build stopped. Notes continues. The Build chat stays in Atlas.')
+        swap(actions, () => button('Reopen Build', () => {
+          command.textContent = 'Atlas / Build · release/build\n\nYou: Check build\nAssistant: Checking the build… (stopped)'
+          const field = document.createElement('label')
+          field.className = 'field'; field.textContent = 'Next message in Build'
+          const message = document.createElement('input')
+          message.value = 'Run the desktop tests first'; message.maxLength = 100
+          field.append(message); command.after(field)
+          swap(actions, () => {
+            const send = button('Send follow-up', () => {
+              command.textContent += `\nYou: ${message.value.trim()}\nAssistant: Continuing in release/build…`
+              field.remove(); build.textContent = 'Working'; picture(true)
+              say('Same branch, same chat. Notes is still running.')
+              swap(actions, () => {})
+            }, actions, true)
+            message.oninput = () => { send.disabled = !message.value.trim() }
+          })
+          message.focus({preventScroll:true})
+          say('The previous turn is still here.')
+        }, actions, true))
       }, actions)
     })
     say('Both sessions are running.'); picture(true)
@@ -403,7 +421,7 @@ function machines() {
       p.classList.toggle('bad', remote[i] && !online)
     })
     $('.meta', sim).textContent = online ? 'mini is online' : 'mini is offline'
-    $('pre', sim).textContent = `callosum project machine development ${roles[0]}\ncallosum project machine testing ${roles[1]}\n\ncallosum project assign \\\n  --machine testing ada 'Test release'`
+    $('pre', sim).textContent = `callosum project machine development ${roles[0]}\ncallosum project machine testing ${roles[1]}\n\ncallosum \\\n  --machine testing -- 'Test release'`
     if (!remote[1]) say('Testing runs here because you chose local.')
     else if (online) say('Testing runs on mini. History stays on this Mac.')
     else say('Start refused: mini is offline. Nothing falls back to this Mac.', true)

@@ -12,3 +12,10 @@ Use `callosum computer setup [--stdin]`, `callosum computer <connector verb>` an
 - Lead: cmd/callosum dispatch, move cmd/callosum-computer handlers to internal/computercli, Go service argv in internal/background and internal/computer, public CLI docs. Verify setup/connect/hub workflow, service lifecycle, combined tests.
 - Desktop owner: apps/desktop, scripts/desktop-*, scripts/build-desktop.sh and mise.toml. Use unified argv and one executable, retain old bundle upgrade path. Swift tests/packaging checks.
 - Server owner: internal/managed, cmd/callosum/server*, scripts/server.sh, scripts/install*.sh and docs/managed-hosting.md. Use unified argv, preserve legacy service upgrades with basename compatibility. Verify hub workflow, installer smoke.
+
+## Correction: coding sessions (d02ebc8, #19)
+
+- Runtime owner: ordinary conversation creation and persistence in internal/runtime and internal/history, plus sqlc.yaml. Own migration 0034. Support both direct and assistant-created conversations; ordinary resume inherits settings and stays on target. Verify direct reload and refusal tests. Coordinate interface with assistant owner.
+- Assistant owner: internal/runtime/assistant_chat_work*, internal/runtime/project_chat*, internal/inference session tools and assistant-only history queries. Same-project parallel starts, links and proactive reports, assistant monitoring, steering, continuation and cancellation for the same conversations. Use runtime owner's shared settings seam. Verify direct tests and races.
+- Desktop owner: apps/desktop only. Normal new chat composer and sidebar, concurrent sessions and controls; test Swift command contract and behavior. CLI owner: cmd/callosum only, expose session creation as ordinary prompt with --name --worktree --revision --branch --machine alongside standard model flags. Verify real CLI.
+- Lead: glossary, spec, documentation, tour, integration tests and PR. No other owner commits. All collaborate in feat/daily-use; do not overwrite concurrent changes.
