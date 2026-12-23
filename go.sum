@@ -1,5 +1,11 @@
 github.com/BurntSushi/toml v1.6.0 h1:dRaEfpa2VI55EwlIW72hMRHdWouJeRF7TPYhI+AUQjk=
 github.com/BurntSushi/toml v1.6.0/go.mod h1:ukJfTF/6rtPPRCnwkur4qwRxa8vTRFBF0uk2lLoLwho=
+github.com/cheetahbyte/proof v0.0.0-20261223163542-72b22c096341 h1:sk8nQ/UcR8yfVFYK9RRPcNS2PzXZ5SvILpEbBDBQn/k=
+github.com/cheetahbyte/proof v0.0.0-20261223163542-72b22c096341/go.mod h1:HduRmpAPuY54cLxrE2mHtNqQKPtzbYgGZ0ULF+eMQpg=
+github.com/cheetahbyte/proof v0.0.0-20261223164625-b7092741d084 h1:lEPu5pjoVXC1iPoXezPCkA3qn8vOty//U2q+tW/USYk=
+github.com/cheetahbyte/proof v0.0.0-20261223164625-b7092741d084/go.mod h1:HduRmpAPuY54cLxrE2mHtNqQKPtzbYgGZ0ULF+eMQpg=
+github.com/cheetahbyte/proof v0.0.0-20261223165430-de577773e620 h1:vcZI7dZosUvmwjdAZ2QiWxqo+J3uDP0UjD6NBimauQU=
+github.com/cheetahbyte/proof v0.0.0-20261223165430-de577773e620/go.mod h1:HduRmpAPuY54cLxrE2mHtNqQKPtzbYgGZ0ULF+eMQpg=
 github.com/cheetahbyte/soma v0.1.4-0.20261223131804-b6629cc30440 h1:7k2XXNSorieFbf2PHXHthmgJsm66QE0GZUglqRI1ht4=
 github.com/cheetahbyte/soma v0.1.4-0.20261223131804-b6629cc30440/go.mod h1:a8v6A7FsYuLkqVo3bcNRjBm4SG724Ug6c9VLWMvE94M=
 github.com/chzyer/readline v1.5.1/go.mod h1:Eh+b79XXUwfKfcPLepksvw2tcLE/Ct21YObkaSkeBlk=

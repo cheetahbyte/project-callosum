@@ -4,6 +4,7 @@ go 1.27.0
 
 require (
 	github.com/BurntSushi/toml v1.6.0
+	github.com/cheetahbyte/proof v0.0.0-20261223165430-de577773e620
 	github.com/cheetahbyte/soma v0.1.4-0.20261223131804-b6629cc30440
 	github.com/coder/websocket v1.8.17
 	go.starlark.net v0.0.0-20261021141710-4f4267fb140d
