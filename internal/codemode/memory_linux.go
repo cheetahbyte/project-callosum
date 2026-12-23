@@ -8,14 +8,11 @@ import (
 )
 
 // The interpreter can fill a giant allocation while its Go watchdog is
-// unscheduled. Linux charges writable anonymous mappings to RLIMIT_DATA
-// before touching pages. Exclude startup mappings (including race runtime
-// metadata), and leave one budget of slack for Go's heap growth and GC.
+// unscheduled. Bound both address reservations and writable data: the
+// Go heap reserves address space before remapping it writable.
+// Exclude startup mappings, including race metadata, and leave one
+// budget of slack for heap growth and garbage collection.
 func boundAllocation(budget int64) error {
-	var limit syscall.Rlimit
-	if err := syscall.Getrlimit(syscall.RLIMIT_DATA, &limit); err != nil {
-		return err
-	}
 	stat, err := os.ReadFile("/proc/self/statm")
 	if err != nil {
 		return err
@@ -24,7 +21,18 @@ func boundAllocation(budget int64) error {
 	if len(fields) < 6 {
 		return ErrWorker
 	}
-	pages, err := strconv.ParseUint(fields[5], 10, 64)
+	if err := capGrowth(syscall.RLIMIT_AS, fields[0], budget); err != nil {
+		return err
+	}
+	return capGrowth(syscall.RLIMIT_DATA, fields[5], budget)
+}
+
+func capGrowth(resource int, count string, budget int64) error {
+	var limit syscall.Rlimit
+	if err := syscall.Getrlimit(resource, &limit); err != nil {
+		return err
+	}
+	pages, err := strconv.ParseUint(count, 10, 64)
 	if err != nil {
 		return err
 	}
@@ -37,5 +45,5 @@ func boundAllocation(budget int64) error {
 		return nil
 	}
 	limit.Cur = baseline + 2*uint64(budget)
-	return syscall.Setrlimit(syscall.RLIMIT_DATA, &limit)
+	return syscall.Setrlimit(resource, &limit)
 }

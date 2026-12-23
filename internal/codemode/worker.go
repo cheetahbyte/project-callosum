@@ -12,7 +12,7 @@ import (
 )
 
 // A process is an interpreter worker when workerEnv holds workerToken.
-// Only startWorker sets it, in an environment that holds nothing else.
+// Only startWorker sets it, alongside the worker scheduler setting.
 const (
 	workerName  = "callosum-code-worker"
 	workerEnv   = "CALLOSUM_CODE_WORKER"

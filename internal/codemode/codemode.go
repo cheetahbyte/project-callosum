@@ -10,8 +10,8 @@
 // on the goroutine that called Run.
 //
 // The interpreter runs in a worker process of its own, never in the
-// caller's: a copy of the running executable, started with an empty
-// environment and talking only over its standard input and output. The
+// caller's: a copy of the running executable, started without inheriting
+// the caller’s environment and talking only over its standard input and output. The
 // worker ends itself when its memory or computing time passes Limits, and
 // the host kills it when ctx ends, so a script cannot exhaust or stall the
 // process that owns the run, even inside a single built-in operation. Any
@@ -29,6 +29,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"runtime"
 	"time"
 )
 
@@ -168,7 +169,12 @@ func startWorker(ctx context.Context) (*worker, error) {
 	}
 	cmd := exec.CommandContext(ctx, exe) //nolint:gosec // the running executable itself, with no arguments
 	cmd.Args = []string{workerName}
+	// The script interpreter is serial. Scaling GC threads with the host
+	// CPU count can exhaust the worker's address space on thread stacks.
 	cmd.Env = []string{workerEnv + "=" + workerToken}
+	if runtime.GOOS == "linux" {
+		cmd.Env = append(cmd.Env, "GOMAXPROCS=1")
+	}
 	w := &worker{cmd: cmd, in: inW, out: outR}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = inR, outW, &w.stderr
 	err = cmd.Start()
@@ -228,7 +234,15 @@ func (p *fatalPrefix) Write(b []byte) (int, error) {
 func (p fatalPrefix) allocationFailed() bool {
 	// Race instrumentation and translated processes can exhaust the mapping
 	// allowance before the Go allocator does. Other failures remain ErrWorker.
-	for _, msg := range []string{"runtime: out of memory", "runtime: cannot allocate memory", "ThreadSanitizer failed to allocate ", "rosetta error: mmap_anonymous_rw mmap failed"} {
+	for _, msg := range []string{
+		"runtime: out of memory",
+		"runtime: cannot allocate memory",
+		// In race builds Go cannot fall back to another heap region when
+		// the kernel rejects all reservation hints (runtime/malloc.go).
+		"fatal error: too many address space collisions for -race mode",
+		"ThreadSanitizer failed to allocate ",
+		"rosetta error: mmap_anonymous_rw mmap failed",
+	} {
 		if bytes.Contains(p, []byte(msg)) {
 			return true
 		}
