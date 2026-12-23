@@ -102,7 +102,8 @@ cp -- "$swift_bin/CallosumDesktop" "$macos/"
 ' || fail "CallosumDesktop must target macOS 27.0 and link against a macOS 27 SDK."
 CGO_ENABLED=1 go build -trimpath -o "$macos/callosum" ./cmd/callosum
 go build -trimpath -o "$macos/callosum-review" ./cmd/callosum-review
-go build -trimpath -o "$macos/callosum-computer" ./cmd/callosum-computer
+# Existing launch agents use this path and select legacy argv by basename.
+ln -s callosum "$macos/callosum-computer"
 /usr/bin/plutil -lint "$desktop/Info.plist"
 [[ $(/usr/bin/plutil -extract LSMinimumSystemVersion raw "$desktop/Info.plist") == 27.0 ]] ||
     fail "The desktop bundle must require macOS 27.0."
@@ -135,16 +136,15 @@ if $protected; then
     signing_requirement="anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = \"$CALLOSUM_TEAM_ID\""
     signing=(--force --sign "$CALLOSUM_SIGN_IDENTITY" --options runtime --timestamp)
     /usr/bin/codesign "${signing[@]}" --entitlements "$stage/runtime.entitlements" "$macos/callosum"
-    /usr/bin/codesign "${signing[@]}" "$macos/callosum-review" "$macos/callosum-computer"
+    /usr/bin/codesign "${signing[@]}" "$macos/callosum-review"
     /usr/bin/codesign "${signing[@]}" --entitlements "$stage/authority.entitlements" "$staged_app"
     /usr/bin/plutil -create xml1 "$stage/empty.entitlements"
     check_protected_signature "$staged_app" "$stage/authority.entitlements"
     check_protected_signature "$macos/callosum" "$stage/runtime.entitlements"
     check_protected_signature "$macos/callosum-review" "$stage/empty.entitlements"
-    check_protected_signature "$macos/callosum-computer" "$stage/empty.entitlements"
 else
     # Local-only signing binds the Info.plist and seals the embedded helpers.
-    /usr/bin/codesign --force --sign - --timestamp=none "$macos/callosum" "$macos/callosum-review" "$macos/callosum-computer"
+    /usr/bin/codesign --force --sign - --timestamp=none "$macos/callosum" "$macos/callosum-review"
     /usr/bin/codesign --force --sign - --timestamp=none "$staged_app"
 fi
 verified_bundle "$staged_app" "$package_marker" || fail "Staged package failed verification."

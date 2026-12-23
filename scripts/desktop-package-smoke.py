@@ -38,9 +38,12 @@ def main():
         info = plistlib.load(f)
     require(info.get("CFBundleExecutable") == "CallosumDesktop", "incorrect bundle executable")
     binaries = contents / "MacOS"
-    for name in ("CallosumDesktop", "callosum", "callosum-review", "callosum-computer"):
+    for name in ("CallosumDesktop", "callosum", "callosum-review"):
         path = binaries / name
-        require(path.is_file() and os.access(path, os.X_OK), f"missing executable: {path}")
+        require(not path.is_symlink() and path.is_file() and os.access(path, os.X_OK), f"missing executable: {path}")
+    alias = binaries / "callosum-computer"
+    require(alias.is_symlink() and os.readlink(alias) == "callosum",
+            "legacy Computer path must be a relative symlink to callosum")
     callosum, review = binaries / "callosum", binaries / "callosum-review"
     repo = Path(__file__).resolve().parent.parent
 
@@ -65,6 +68,11 @@ def main():
         run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
              "commit", "-qm", "Seed"], checkout, env)
         tracked.write_text("after\n", encoding="utf-8")
+
+        help_text = run([str(callosum), "computer", "hub", "--help"], checkout, env)
+        require("callosum computer hub serve" in help_text, "missing unified Computer CLI")
+        require(run([str(alias), "runtime", "--help"], checkout, env) == help_text,
+                "legacy Computer path did not dispatch legacy hub arguments")
 
         missing = json.loads(run([str(callosum), "read", "readiness"], checkout, env, timeout=10))
         require(missing == {"version": 1, "configured": False,

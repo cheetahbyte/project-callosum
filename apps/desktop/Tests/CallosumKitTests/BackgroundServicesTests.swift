@@ -23,48 +23,48 @@ import Testing
     @Test func onlyInstallingTheHubNamesItsStateAndAddress() async throws {
         let f = try Fixture()
         defer { f.remove() }
-        let tool = try f.script("callosum-computer", Self.running)
+        let tool = try f.script("callosum", Self.running)
         let hub = BackgroundCommand(executable: tool, target: .hub(state: "/data dir/computers"))
         _ = try await hub.perform(.install, listen: ListenAddress("192.168.1.10:7777"))
-        #expect(try f.arguments(of: "callosum-computer")
-            == ["runtime", "install", "--state", "/data dir/computers", "--listen", "192.168.1.10:7777"])
+        #expect(try f.arguments(of: "callosum")
+            == ["computer", "hub", "install", "--state", "/data dir/computers", "--listen", "192.168.1.10:7777"])
         for action in ServiceAction.allCases where action != .install {
             _ = try await hub.perform(action)
-            #expect(try f.arguments(of: "callosum-computer") == ["runtime", action.rawValue])
+            #expect(try f.arguments(of: "callosum") == ["computer", "hub", action.rawValue])
         }
     }
 
     @Test func theHubIsNeverInstalledWithoutAnAddress() async throws {
         let f = try Fixture()
         defer { f.remove() }
-        let tool = try f.script("callosum-computer", Self.running)
+        let tool = try f.script("callosum", Self.running)
         await #expect(throws: CommandError.self) {
             try await BackgroundCommand(executable: tool, target: .hub(state: "/s")).perform(.install)
         }
-        #expect(throws: (any Error).self) { try f.arguments(of: "callosum-computer") }
+        #expect(throws: (any Error).self) { try f.arguments(of: "callosum") }
     }
 
     @Test func theConnectorIsControlledButNotInstalledHere() async throws {
         let f = try Fixture()
         defer { f.remove() }
-        let tool = try f.script("callosum-computer", Self.running)
+        let tool = try f.script("callosum", Self.running)
         let connector = BackgroundCommand(executable: tool, target: .connector)
         await #expect(throws: CommandError.self) { try await connector.perform(.install) }
-        #expect(throws: (any Error).self) { try f.arguments(of: "callosum-computer") }
+        #expect(throws: (any Error).self) { try f.arguments(of: "callosum") }
         for action in ServiceAction.allCases where action != .install {
             _ = try await connector.perform(action)
-            #expect(try f.arguments(of: "callosum-computer") == ["computer", action.rawValue])
+            #expect(try f.arguments(of: "callosum") == ["computer", action.rawValue])
         }
     }
 
     @Test func invitationsReachSetupOnStdinOnly() async throws {
         let f = try Fixture()
         defer { f.remove() }
-        let tool = try f.script("callosum-computer", "cat > '\(f.root.path)/stdin'\n" + Self.running)
+        let tool = try f.script("callosum", "cat > '\(f.root.path)/stdin'\n" + Self.running)
         let invitations = try #require(HubInvitations("  callosum-pair-1.one\r\n\n callosum-pair-1.two "))
         let status = try await BackgroundCommand(executable: tool, target: .connector).connect(invitations)
         #expect(status == ServiceStatus(installed: true, running: true, label: "dev.callosum.test"))
-        #expect(try f.arguments(of: "callosum-computer") == ["setup", "--stdin"])
+        #expect(try f.arguments(of: "callosum") == ["computer", "setup", "--stdin"])
         #expect(try String(contentsOf: f.root.appendingPathComponent("stdin"), encoding: .utf8)
             == "callosum-pair-1.one\ncallosum-pair-1.two\n")
     }
@@ -72,7 +72,7 @@ import Testing
     @Test func aRefusedSetupKeepsTheReasonWithoutTheInvitation() async throws {
         let f = try Fixture()
         defer { f.remove() }
-        let tool = try f.script("callosum-computer", "read -r token; echo \"pairing failed for $token: no route\" >&2; exit 1")
+        let tool = try f.script("callosum", "read -r token; echo \"pairing failed for $token: no route\" >&2; exit 1")
         let invitations = try #require(HubInvitations("callosum-pair-1.secret"))
         await #expect(throws: CommandError.failed(status: 1, stderr: "pairing failed for [invitation]: no route\n")) {
             try await BackgroundCommand(executable: tool, target: .connector).connect(invitations)
@@ -82,9 +82,9 @@ import Testing
     @Test func aHelperWithoutSetupAsksForAnUpdate() async throws {
         let f = try Fixture()
         defer { f.remove() }
-        let tool = try f.script("callosum-computer", "echo 'Usage: a very long text' >&2; exit 2")
+        let tool = try f.script("callosum", "echo 'Usage: a very long text' >&2; exit 2")
         let invitations = try #require(HubInvitations("callosum-pair-1.secret"))
-        await #expect(throws: BackgroundError.unsupported("callosum-computer")) {
+        await #expect(throws: BackgroundError.unsupported("callosum")) {
             try await BackgroundCommand(executable: tool, target: .connector).connect(invitations)
         }
     }
@@ -145,7 +145,7 @@ import Testing
     @Test func listsPairedComputers() async throws {
         let f = try Fixture()
         defer { f.remove() }
-        let tool = try f.script("callosum-computer", """
+        let tool = try f.script("callosum", """
             echo '[{"id":"c-1","name":"mini","fingerprint":"ab","connected":true,"capabilities":[{"name":"process.shell","workspace":"work","read_only":false}]},{"id":"c-2","name":"old","fingerprint":"cd","connected":false,"capabilities":null}]'
             """)
         let computers = try await ComputerHubCommand(executable: tool, state: "/s").computers()
@@ -153,16 +153,16 @@ import Testing
             PairedComputer(id: "c-1", name: "mini", connected: true, capabilities: [.init(name: "process.shell", workspace: "work")]),
             PairedComputer(id: "c-2", name: "old", connected: false, capabilities: nil),
         ])
-        #expect(try f.arguments(of: "callosum-computer") == ["runtime", "computers", "--state", "/s"])
+        #expect(try f.arguments(of: "callosum") == ["computer", "hub", "computers", "--state", "/s"])
     }
 
     @Test func anInvitationIsNotPartOfAnyDescription() async throws {
         let f = try Fixture()
         defer { f.remove() }
-        let tool = try f.script("callosum-computer", "echo secret-token")
+        let tool = try f.script("callosum", "echo secret-token")
         let invitation = try await ComputerHubCommand(executable: tool, state: "/s").invite("-mini")
         #expect(invitation.token == "secret-token")
-        #expect(try f.arguments(of: "callosum-computer") == ["runtime", "pair", "--state", "/s", "--name", "-mini"])
+        #expect(try f.arguments(of: "callosum") == ["computer", "hub", "pair", "--state", "/s", "--name", "-mini"])
         var dumped = ""
         dump(invitation, to: &dumped)
         for text in ["\(invitation)", String(reflecting: invitation), dumped] { #expect(!text.contains("secret")) }
@@ -171,7 +171,7 @@ import Testing
     @Test func anUnusableInvitationIsNotQuoted() async throws {
         let f = try Fixture()
         defer { f.remove() }
-        let tool = try f.script("callosum-computer", "echo secret one; echo secret two")
+        let tool = try f.script("callosum", "echo secret one; echo secret two")
         await #expect(throws: BackgroundError.unreadable) {
             try await ComputerHubCommand(executable: tool, state: "/s").invite("mini")
         }
@@ -180,17 +180,9 @@ import Testing
     @Test func revokesExactlyOneComputer() async throws {
         let f = try Fixture()
         defer { f.remove() }
-        let tool = try f.script("callosum-computer", "echo 'revoked c-1'")
+        let tool = try f.script("callosum", "echo 'revoked c-1'")
         try await ComputerHubCommand(executable: tool, state: "/s").revoke("c-1")
-        #expect(try f.arguments(of: "callosum-computer") == ["runtime", "revoke", "--state", "/s", "--computer", "c-1"])
+        #expect(try f.arguments(of: "callosum") == ["computer", "hub", "revoke", "--state", "/s", "--computer", "c-1"])
     }
 
-    @Test func theComputerHelperIsOnlyFoundNextToCallosum() throws {
-        let f = try Fixture()
-        defer { f.remove() }
-        let callosum = try f.script("callosum", in: "bin", "")
-        #expect(BinaryLocator.computerTool(nextTo: callosum) == nil)
-        let helper = try f.script("callosum-computer", in: "bin", "")
-        #expect(BinaryLocator.computerTool(nextTo: callosum)?.path == helper.path)
-    }
 }

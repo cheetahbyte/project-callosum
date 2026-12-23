@@ -112,6 +112,7 @@ public struct BackgroundCommand: Sendable, Hashable {
         case .checkout(let path):
             directory = URL(fileURLWithPath: path, isDirectory: true)
         case .hub(let state):
+            arguments = ["computer", "hub", action.rawValue]
             if action == .install {
                 guard let listen else { throw CommandError.invalidRequest("Enter the IP address and port the hub should listen on.") }
                 arguments += ["--state", state, "--listen", listen.text]
@@ -133,7 +134,7 @@ public struct BackgroundCommand: Sendable, Hashable {
     /// connector. The caller has confirmed the access this gives them.
     public func connect(_ invitations: HubInvitations, timeout: Duration = .seconds(180)) async throws -> ServiceStatus {
         guard target == .connector else { throw CommandError.invalidRequest("Only the connector takes invitations.") }
-        var output = try await ProcessRunner.run(executable, arguments: ["setup", "--stdin"],
+        var output = try await ProcessRunner.run(executable, arguments: ["computer", "setup", "--stdin"],
                                                  in: FileManager.default.homeDirectoryForCurrentUser,
                                                  input: invitations.input, timeout: timeout, limit: 64 << 10)
         if output.status == 2 { throw BackgroundError.unsupported(executable.lastPathComponent) }
@@ -199,7 +200,7 @@ public struct ComputerHubCommand: Sendable, Hashable {
     }
 
     private func run(_ action: String, _ arguments: [String] = []) async throws -> ProcessOutput {
-        let output = try await ProcessRunner.run(executable, arguments: ["runtime", action, "--state", state] + arguments,
+        let output = try await ProcessRunner.run(executable, arguments: ["computer", "hub", action, "--state", state] + arguments,
                                                  in: FileManager.default.homeDirectoryForCurrentUser, timeout: .seconds(15), limit: 1 << 20)
         try output.requireSuccess()
         return output

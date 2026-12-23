@@ -7,7 +7,7 @@ description = "Build local helpers for desktop development"
 run = '''
 set -eu
 mkdir -p apps/desktop/.build/dev
-go build -o apps/desktop/.build/dev/ ./cmd/callosum ./cmd/callosum-review ./cmd/callosum-computer
+go build -o apps/desktop/.build/dev/ ./cmd/callosum ./cmd/callosum-review
 '''
 
 [tasks.dev]
