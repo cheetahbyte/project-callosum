@@ -1,8 +1,7 @@
 import CallosumKit
 import Foundation
 
-/// Whether a checkout has a host to run work in. Without one, follow-ups and
-/// starts run locally as before.
+/// Whether a checkout has a reachable host.
 public enum HostAvailability: Equatable, Sendable {
     case unknown
     case checking
@@ -15,15 +14,6 @@ public enum HostAvailability: Equatable, Sendable {
     public var host: HostInfo? {
         if case .available(let host) = self { host } else { nil }
     }
-}
-
-/// Where a message runs.
-public enum RunMode: Sendable, Equatable {
-    /// `callosum` as a child of the app; quitting the app stops it.
-    case local
-    /// The checkout's host; closing the window or quitting the app does not
-    /// stop it.
-    case hosted
 }
 
 /// A run in a checkout's host that the app started or found. The app keeps
@@ -76,8 +66,14 @@ public struct HostedRun: Identifiable, Equatable, Sendable {
     /// Stable for the session: the start's request ID, or for a run the app
     /// found in the host, its run ID.
     public let id: String
-    /// The exact checkout path whose host owns the run.
-    public let checkout: String
+    /// The directory from which to contact the host that owns the run.
+    var hostCheckout: String
+    /// The actual workspace of the run, which can differ from its host's checkout.
+    public var checkout: String { workspace ?? hostCheckout }
+    var workspace: String?
+    var originCheckout: String?
+    var originProject: String?
+    var options = ConversationStartOptions()
     /// The start's request ID; nil for a run the app found.
     public let requestID: String?
     /// The message the app sent; nil for a run the app found. In memory only.
@@ -113,6 +109,7 @@ public struct HostedRun: Identifiable, Equatable, Sendable {
     public var notOwned = false
     /// Why the last stop request failed.
     public var stopError: String?
+    var diagnostics: [HostedDiagnostic] = []
 
     /// The host reported the run and it has not ended.
     public var isActive: Bool { phase == .accepted && status != .ended }

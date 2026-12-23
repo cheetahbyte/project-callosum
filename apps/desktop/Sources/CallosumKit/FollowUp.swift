@@ -7,6 +7,9 @@ extension RunningProcess where Event == FollowUpEvent {
     /// Interrupts the follow-up with SIGINT so the command records
     /// cancellation; it is terminated only if it has not exited after 10 s.
     public func stop() { interrupt() }
+
+    /// Ends a host-backed command’s observation without an interrupt.
+    public func detach() { terminate() }
 }
 
 /// An event of a follow-up.

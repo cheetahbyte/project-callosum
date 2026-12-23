@@ -17,7 +17,7 @@ import (
 
 func TestDurableFailureRemainsVisible(t *testing.T) {
 	t.Chdir(t.TempDir())
-	home := t.TempDir()
+	home := shortHome(t)
 	t.Setenv("CALLOSUM_HOME", home)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Soma-Protocol", "2")
@@ -30,6 +30,7 @@ func TestDurableFailureRemainsVisible(t *testing.T) {
 	t.Setenv("SOMA_MODEL", "test-model")
 	t.Setenv("SOMA_UPSTREAM", "fixture")
 	t.Setenv("SOMA_TOKEN", "fixture-token")
+	startCurrentWorkspaceHost(t)
 	var out, diag bytes.Buffer
 	if code := run([]string{"test failure"}, &out, &diag); code != 1 || out.String() != "partial" {
 		t.Fatalf("status=%d stdout=%q diag=%q", code, out.String(), diag.String())
@@ -50,7 +51,7 @@ func TestDurableFailureRemainsVisible(t *testing.T) {
 // command in the child.
 func TestConversationProcess(t *testing.T) {
 	dir := t.TempDir()
-	home := filepath.Join(dir, "data")
+	home := filepath.Join(shortHome(t), "data")
 	var requests = make(chan wire.StreamRequest, 8)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req wire.StreamRequest
@@ -90,6 +91,7 @@ func TestConversationProcess(t *testing.T) {
 	if _, err := os.Stat(home); !os.IsNotExist(err) {
 		t.Fatal("ephemeral accessed history")
 	}
+	startSessionHost(t, dir, []string{"CALLOSUM_HOME=" + home, "SOMA_URL=" + srv.URL, "SOMA_TOKEN=fixture-token", "SOMA_UPSTREAM=fixture", "SOMA_MODEL=test-model"})
 	out, diag := cli(true, "remember café")
 	_, rest, ok := strings.Cut(diag, "conversation=")
 	if !ok || out != "ack" {

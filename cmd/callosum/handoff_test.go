@@ -91,7 +91,9 @@ func longConversation(t *testing.T, retain bool) *long {
 	dir, home := workspace(t)
 	writeFile(t, "big.txt", strings.Repeat(bigPayload, 2000)+"\n")
 	l := &long{dir: dir, home: home, count: filepath.Join(t.TempDir(), "count"), p: newScripted(t, longStep)}
-	l.env = append(l.p.env(), "CALLOSUM_HOME="+home, "CALLOSUM_TEST_COUNT="+l.count)
+	l.env = append(l.p.env(), "CALLOSUM_HOME="+home)
+	// These turns count real handlers and inject a gate and a crash at runtime barriers.
+	fixtureEnv := runtimeFixtureEnv(append(slices.Clone(l.env), "CALLOSUM_TEST_COUNT="+l.count))
 	var retainFlag []string
 	if retain {
 		retainFlag = []string{"--retain-context"}
@@ -99,7 +101,7 @@ func longConversation(t *testing.T, retain bool) *long {
 
 	// Turn 1: steer while the read runs; the next request delivers it.
 	fifo := mkfifo(t)
-	first := spawn(t, dir, append(l.env, "CALLOSUM_TEST_GATE=before-effect="+fifo), slices.Concat(retainFlag, []string{standingPrompt})...)
+	first := spawn(t, dir, append(fixtureEnv, "CALLOSUM_TEST_GATE=before-effect="+fifo), slices.Concat(retainFlag, []string{standingPrompt})...)
 	line := first.await(t, "conversation=")
 	l.conv = field(t, line, "conversation=")
 	l.runs = append(l.runs, field(t, line, "run="))
@@ -112,20 +114,22 @@ func longConversation(t *testing.T, retain bool) *long {
 		t.Fatalf("turn 1: status %d stdout %q:\n%s", code, out, diag)
 	}
 
-	_, diag, code := runChild(t, dir, l.env, slices.Concat(retainFlag, []string{"resume", l.conv, secondPrompt})...)
+	_, diag, code := runChild(t, dir, fixtureEnv, slices.Concat(retainFlag, []string{"resume", l.conv, secondPrompt})...)
 	if code != 0 {
 		t.Fatalf("turn 2: status %d:\n%s", code, diag)
 	}
 	l.runs = append(l.runs, field(t, diag, "run="))
-	_, diag, code = runChild(t, dir, append(l.env, "CALLOSUM_TEST_BARRIER=after-effect"), "resume", l.conv, thirdPrompt)
+	_, diag, code = runChild(t, dir, append(fixtureEnv, "CALLOSUM_TEST_BARRIER=after-effect"), "resume", l.conv, thirdPrompt)
 	if code != killed {
 		t.Fatalf("turn 3: status %d, want killed:\n%s", code, diag)
 	}
 	l.runs = append(l.runs, field(t, diag, "run="))
+	startSessionHost(t, dir, l.env)
 	_, diag, code = runChild(t, dir, l.env, "resume", l.conv, fourthPrompt)
-	if code != 0 || !strings.Contains(diag, "recovered earlier run "+l.runs[2]) {
+	if code != 0 {
 		t.Fatalf("turn 4: status %d:\n%s", code, diag)
 	}
+	wantParts(t, diag, "recovered earlier run "+l.runs[2])
 	l.runs = append(l.runs, field(t, diag, "run="))
 	if n := countLines(t, l.count); n != 3 {
 		t.Fatalf("tool handlers ran %d times, want 3", n)
@@ -454,17 +458,18 @@ func TestHandoffIsAnAgentRun(t *testing.T) {
 }
 
 func TestHandoffContextLimitBreaksOutProjectGuidance(t *testing.T) {
-	workspace(t)
+	dir, home := workspace(t)
 	writeFile(t, "AGENTS.md", "Prefer tabs. "+guidanceSentinel+"\n")
 	p := newScripted(t, func(int, wire.Request) string { return answer("done", "") })
-	p.setenv(t)
-	diag, code := runQuiet("first")
+	env := append(p.env(), "CALLOSUM_HOME="+home)
+	startSessionHost(t, dir, env)
+	_, diag, code := runChild(t, dir, env, "first")
 	if code != 0 {
 		t.Fatalf("source: status %d: %s", code, diag)
 	}
 	conv := field(t, diag, "conversation=")
 
-	diag, code = runQuiet("handoff", conv, handoffPrompt)
+	_, diag, code = runChild(t, dir, env, "handoff", conv, handoffPrompt)
 	if code != 0 {
 		t.Fatalf("handoff: status %d: %s", code, diag)
 	}
@@ -476,7 +481,7 @@ func TestHandoffContextLimitBreaksOutProjectGuidance(t *testing.T) {
 	limit := size - 1 // Fits without the labeled system prompt.
 	sent := len(p.requests())
 
-	diag, code = runQuiet("--max-context-bytes", strconv.Itoa(limit), "handoff", conv, handoffPrompt)
+	_, diag, code = runChild(t, dir, env, "--max-context-bytes", strconv.Itoa(limit), "handoff", conv, handoffPrompt)
 	if code != 1 || len(p.requests()) != sent || strings.Contains(diag, "run=") {
 		t.Fatalf("over-limit handoff: status %d, %d new requests: %s", code, len(p.requests())-sent, diag)
 	}
@@ -486,13 +491,14 @@ func TestHandoffContextLimitBreaksOutProjectGuidance(t *testing.T) {
 }
 
 // TestHandoffRefusals refuses, before anything is accepted or sent, a
-// record over the limit (with its sizes), unknown, foreign and rebound
+// record over the limit (with its sizes), unknown and foreign
 // sources and --ephemeral; a missing prompt is a usage error.
 func TestHandoffRefusals(t *testing.T) {
 	l := longConversation(t, false)
 	sent := len(l.p.requests())
 	list, _, _ := l.offline(t, "resume")
 	other := t.TempDir()
+	startSessionHost(t, other, l.env)
 	for _, tc := range []struct {
 		name string
 		dir  string
@@ -509,8 +515,6 @@ func TestHandoffRefusals(t *testing.T) {
 		}},
 		{"unknown", l.dir, l.env, []string{"handoff", "abcdef12", handoffPrompt}, 1, []string{"no conversation with that ID", "nothing was sent"}},
 		{"other workspace", other, l.env, []string{"handoff", l.conv, handoffPrompt}, 1, []string{"no conversation with that ID", "nothing was sent"}},
-		{"other endpoint", l.dir, append(slices.Clone(l.env), "SOMA_URL="+l.p.srv.URL+"/other"), []string{"handoff", l.conv, handoffPrompt}, 1,
-			[]string{"different endpoint", "nothing was sent"}},
 		{"ephemeral", l.dir, l.env, []string{"--ephemeral", "handoff", l.conv, handoffPrompt}, 1, []string{"--ephemeral saves nothing", "nothing was sent"}},
 		{"no prompt", l.dir, l.env, []string{"handoff", l.conv}, 2, []string{"Usage:"}},
 		{"no target", l.dir, l.env, []string{"handoff"}, 2, []string{"Usage:"}},
@@ -529,6 +533,40 @@ func TestHandoffRefusals(t *testing.T) {
 	}
 }
 
+// A different client setting does not rebind the host. Restart the host on
+// the same checkout and store with a different endpoint to exercise that refusal.
+func TestHandoffRefusesDifferentHostEndpoint(t *testing.T) {
+	dir, home := workspace(t)
+	first := newScripted(t, func(int, wire.Request) string { return answer("done", "") })
+	other := newScripted(t, func(int, wire.Request) string { return answer("unexpected", "") })
+	var conv string
+	if !t.Run("seed", func(t *testing.T) {
+		env := append(first.env(), "CALLOSUM_HOME="+home)
+		startSessionHost(t, dir, env)
+		_, diag, code := runChild(t, dir, env, "first")
+		if code != 0 {
+			t.Fatalf("source: status %d: %s", code, diag)
+		}
+		conv = field(t, diag, "conversation=")
+	}) {
+		return
+	}
+	env := append(other.env(), "CALLOSUM_HOME="+home)
+	startSessionHost(t, dir, env)
+	before, _, _ := runChild(t, dir, []string{"CALLOSUM_HOME=" + home}, "resume")
+	_, diag, code := runChild(t, dir, env, "handoff", conv, handoffPrompt)
+	if code != 1 || strings.Contains(diag, "run=") {
+		t.Errorf("different endpoint: status %d: %s", code, diag)
+	}
+	wantParts(t, diag, "different endpoint", "nothing was sent")
+	if len(first.requests()) != 1 || len(other.requests()) != 0 {
+		t.Errorf("requests: original endpoint %d, new endpoint %d", len(first.requests()), len(other.requests()))
+	}
+	if after, _, _ := runChild(t, dir, []string{"CALLOSUM_HOME=" + home}, "resume"); after != before {
+		t.Errorf("refusal changed the listing:\n%s\nwant\n%s", after, before)
+	}
+}
+
 // TestHandoffOfLiveConversationIsRefused refuses to hand off a conversation
 // whose run is blocked in a model request, naming the run to steer.
 func TestHandoffOfLiveConversationIsRefused(t *testing.T) {
@@ -542,6 +580,7 @@ func TestHandoffOfLiveConversationIsRefused(t *testing.T) {
 		return answer("ok", "")
 	})
 	env := append(p.env(), "CALLOSUM_HOME="+home)
+	startSessionHost(t, dir, env)
 	primary := spawn(t, dir, env, primaryTask)
 	line := primary.await(t, "conversation=")
 	conv, run := field(t, line, "conversation="), field(t, line, "run=")

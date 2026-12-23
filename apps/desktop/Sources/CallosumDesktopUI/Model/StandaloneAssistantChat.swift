@@ -479,20 +479,17 @@ final class StandaloneAssistantChat {
         }
     }
 
-    /// Before the app quits or drops the chat: stops the turn and any project
-    /// work its commands still run. A host's work continues without this app.
-    func stopAll() {
-        guard host == nil else {
-            detached = true
-            reading?.cancel()
-            closeProjectWork()
-            hostedFiles?.removeAll()
-            // The command is left alone: it may still be delivering the message.
-            following?.cancel()
-            following = nil
-            return
-        }
-        stop()
-        for work in workProcesses.values { work.stop() }
+    /// No client-side Stop: an admitted reply or project run belongs to its host.
+    func detach() {
+        detached = true
+        reading?.cancel()
+        closeProjectWork()
+        hostedFiles?.removeAll()
+        following?.cancel()
+        following = nil
+        // For paired hosts, leave an in-flight command alone to finish delivery.
+        guard host == nil else { return }
+        process?.detach()
+        for work in workProcesses.values { work.detach() }
     }
 }

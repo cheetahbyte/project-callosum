@@ -44,9 +44,13 @@ Those environment values are defaults; set `CALLOSUM_EFFORT` to supply the defau
 
 Skills are reusable instructions in `NAME/SKILL.md` files (with `name` and `description` frontmatter) in `.agents/skills` of the current directory or in `~/.agents/skills`. `./callosum skills`, or `/skills` in a session, lists them offline; when both directories have a skill of the same name, yours is used and the project copy is shown as `shadowed_by=user`. A skill is sent only when you name it: `--skill NAME` (up to four times) or `/skill NAME PROMPT` adds it to that one agent run's system prompt as labeled, untrusted instructions. It changes no tools, nothing else in its directory is read or run, it counts toward `--max-context-bytes`, is never saved and is not sent again unless named again. An unknown or unusable skill refuses the run before anything is sent ([spec 0028](docs/specs/0028-skills.md)).
 
+Saved chats use the running runtime for the checkout. The runtime reads the Soma settings. For a terminal-only setup, run `./callosum host serve` in the checkout in a separate terminal, or use the [background service](docs/background-services.md). Then send a message:
+
 ```sh
 ./callosum 'prompt'
 ```
+
+Closing a client detaches from the reply. Use `./callosum host attach RUN_ID` to follow it again. Stop in the app, Ctrl-C during a chat reply or `./callosum host cancel RUN_ID` explicitly cancels the turn. Stopping the runtime interrupts its work.
 
 A **coding session** is a normal project chat. You can start one directly without assigning work to an assistant. From a registered Git project, run these in separate terminals to work in parallel:
 
@@ -244,7 +248,7 @@ The runtime starts the program as your OS user only when the model uses `mcp_lis
 
 ### Interactive terminal
 
-Without a prompt on a terminal, `callosum` starts an interactive conversation (macOS and Linux). Start it in the workspace with the `SOMA_*` settings:
+Without a prompt on a terminal, `callosum` starts an interactive conversation (macOS and Linux). Start it in the workspace served by the runtime:
 
 ```sh
 go build ./cmd/callosum

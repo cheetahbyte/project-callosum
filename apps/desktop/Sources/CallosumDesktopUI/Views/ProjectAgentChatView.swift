@@ -226,7 +226,7 @@ struct ProjectAgentChatView: View {
                 chat.send()
             }
 
-            if let active = chat.foregroundTurn {
+            if let active = chat.activeTurn {
                 ComposerStopButton(stopping: active.stopRequested) { chat.stop() }
             } else {
                 SendMessageButton(canSend: chat.canSend) { chat.send() }

@@ -87,7 +87,7 @@ import Testing
         #expect(try calls(f, "screenshot") == ["\(own) screenshot run-1 op1"], "the other owner is never asked")
 
         if onHost {
-            chat.stopAll() // its host was removed
+            chat.detach() // its host was removed
             #expect(chat.evidence == nil)
         }
     }

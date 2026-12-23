@@ -31,7 +31,7 @@ func workspace(t *testing.T) (dir, home string) {
 	t.Helper()
 	dir = t.TempDir()
 	t.Chdir(dir)
-	home = filepath.Join(t.TempDir(), "data")
+	home = filepath.Join(shortHome(t), "data")
 	t.Setenv("CALLOSUM_HOME", home)
 	return dir, home
 }
@@ -52,6 +52,7 @@ func TestWorkHistoryRoundTrip(t *testing.T) {
 		return answer("repaired", usagePresent)
 	})
 	p.setenv(t)
+	startCurrentWorkspaceHost(t)
 	var out, diag bytes.Buffer
 	if code := run([]string{"--timeout", "5s", "fix the check"}, &out, &diag); code != 0 || out.String() != "repaired" {
 		t.Fatalf("status %d stdout %q stderr %q", code, out.String(), diag.String())
@@ -148,6 +149,7 @@ func TestWorkHistoryRecordsDecisions(t *testing.T) {
 		return answer("ok", "")
 	})
 	p.setenv(t)
+	startCurrentWorkspaceHost(t)
 	var out, diag bytes.Buffer
 	if code := run([]string{"--timeout", "5s", "overreach"}, &out, &diag); code != 0 || out.String() != "ok" {
 		t.Fatalf("status %d stdout %q stderr %q", code, out.String(), diag.String())
@@ -195,7 +197,7 @@ func TestWorkHistoryUnknownAfterCrash(t *testing.T) {
 		t.Error("unexpected request")
 		return answer("no", "")
 	})
-	env := append(p.env(), "CALLOSUM_HOME="+home)
+	env := runtimeFixtureEnv(append(p.env(), "CALLOSUM_HOME="+home))
 	_, diag, code := runChild(t, dir, append(env, "CALLOSUM_TEST_BARRIER=after-effect#2"), "--timeout", "5s", "edit the note")
 	if code != killed {
 		t.Fatalf("crashing child exited %d: %s", code, diag)
@@ -263,7 +265,8 @@ func TestWorkHistoryCancelAfterEdit(t *testing.T) {
 	})
 	p.setenv(t)
 	var out, diag bytes.Buffer
-	if code := run([]string{"--timeout", "5s", "change color"}, &out, &diag); code != 130 {
+	// The interrupt seam must run in the process that owns the tool.
+	if code := runWithSavedChat([]string{"--timeout", "5s", "change color"}, &out, &diag, standaloneChatCommand); code != 130 {
 		t.Fatalf("status %d stderr %q", code, diag.String())
 	}
 	lines := workLines(t, dir, home, field(t, diag.String(), "run="))
@@ -286,6 +289,7 @@ func TestFailedEditThatLeftTheFileUnchangedHasNoEffect(t *testing.T) {
 		return answer("gave up", "")
 	})
 	p.setenv(t)
+	startCurrentWorkspaceHost(t)
 	var out, diag bytes.Buffer
 	if code := run([]string{"--timeout", "5s", "change color"}, &out, &diag); code != 0 {
 		t.Fatalf("status %d stderr %q", code, diag.String())
@@ -347,6 +351,7 @@ func TestWorkHistoryStoresNoPayloads(t *testing.T) {
 		return "error:" + failure
 	})
 	p.setenv(t)
+	startCurrentWorkspaceHost(t)
 	var out, diag bytes.Buffer
 	if code := run([]string{"--timeout", "5s", "please " + prompt}, &out, &diag); code != 0 || out.String() != "done" {
 		t.Fatalf("status %d stdout %q stderr %q", code, out.String(), diag.String())
@@ -358,7 +363,7 @@ func TestWorkHistoryStoresNoPayloads(t *testing.T) {
 
 	var all []byte
 	err := filepath.WalkDir(home, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
+		if err != nil || d.IsDir() || d.Type()&fs.ModeSocket != 0 {
 			return err
 		}
 		b, err := os.ReadFile(path) //nolint:gosec // Reads files under the test's own temporary data directory.
@@ -535,6 +540,7 @@ func TestHistoryShowsLegacyGrants(t *testing.T) {
 		}
 		return answer("waiting", "")
 	})
+	startSessionHost(t, dir, append(p.env(), "CALLOSUM_HOME="+home))
 	_, diag, code := runChild(t, dir, append(p.env(), "CALLOSUM_HOME="+home), rootTask)
 	if code != 0 {
 		t.Fatalf("root: status %d:\n%s", code, diag)

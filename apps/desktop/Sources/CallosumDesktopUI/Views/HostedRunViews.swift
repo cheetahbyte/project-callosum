@@ -30,6 +30,9 @@ struct HostedRunPanel: View {
             ForEach(liveSteering) { message in
                 steeringBubble(message)
             }
+            ForEach(Array(run.diagnostics.compactMap(Self.diagnosticMessage).enumerated()), id: \.offset) { _, message in
+                Text(verbatim: message).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+            }
             if run.isActive {
                 activeStatus
             } else {
@@ -45,6 +48,21 @@ struct HostedRunPanel: View {
                 Text("Couldn’t stop the reply. Try the stop button again.")
                     .font(.callout).foregroundStyle(.secondary)
             }
+        }
+    }
+
+    private static func diagnosticMessage(_ notice: HostedDiagnostic) -> String? {
+        if let message = notice.message, !message.isEmpty { return message }
+        switch notice.kind {
+        case "unknown_effect", "unconfirmed":
+            let operation = notice.operationID.map { " (\($0))" } ?? ""
+            return "The \(notice.tool ?? "tool") operation\(operation) may have taken effect. Verify before retrying."
+        case "recovery_failed":
+            return notice.reason.map { "Couldn’t recover earlier work: \($0)" } ?? "Couldn’t recover earlier work."
+        case "guidance" where notice.loaded != true && notice.reason != "absent":
+            return notice.reason.map { "Couldn’t load project guidance: \($0)" }
+        default:
+            return nil
         }
     }
 
@@ -84,10 +102,10 @@ struct HostedRunPanel: View {
                 }
                 .controlSize(.small)
             }
-        case .refused(let code, _):
+        case .refused(let code, let message):
             Text(code == .conversationBusy
                  ? "This conversation is already working. Use the composer to steer the active reply."
-                 : "The message couldn’t start. Try sending it again.")
+                 : "The message couldn’t start: \(message)")
                 .font(.callout)
                 .foregroundStyle(.secondary)
         case .accepted:

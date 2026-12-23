@@ -72,8 +72,7 @@ func safeOutput(f *os.File) io.Writer {
 	return f
 }
 
-// session runs the interactive session. Its turns, inspections and
-// steering are performed by the runtime in this process.
+// session sends saved turns to the running host. Inspections and user jobs remain local.
 func session(budget terminal.Budget, chosen terminal.Choice, resume, mcpFile string, in, out, errOut *os.File) int {
 	workspace, err := os.Getwd()
 	if err != nil {
@@ -82,7 +81,7 @@ func session(budget terminal.Budget, chosen terminal.Choice, resume, mcpFile str
 	}
 	// A missing or refused setting is reported by the turn that needs it:
 	// inspection and steering contact no model.
-	transport := &inProcess{dataDir: dataDir(), home: userHome(), env: environment, mcpFile: mcpFile}
+	transport := &hostedTerminal{&inProcess{dataDir: dataDir(), home: userHome(), env: environment, mcpFile: mcpFile}}
 
 	input := terminal.OpenTerminal(int(in.Fd()))
 	defer input.Restore()

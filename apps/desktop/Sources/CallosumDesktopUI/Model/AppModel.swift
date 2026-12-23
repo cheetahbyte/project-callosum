@@ -64,38 +64,7 @@ public final class AppModel {
     public private(set) var returnDetail: Detail?
     /// Set when the composer should take keyboard focus; the view clears it.
     public var wantsComposerFocus = false
-    private struct ForegroundChat {
-        let origin: ComposerKey
-        let order: Int
-        var session: FollowUpSession
-        var awaitingWorktree: Bool
-        var showsInOrigin = true
-    }
-
-    private var foregroundChats: [UUID: ForegroundChat] = [:] { didSet { updateWorkingConversations() } }
-    private var foregroundOrder = 0
-    private var startOptions: [ComposerKey: ConversationStartOptions] = [:]
-    public var followUp: FollowUpSession? { foregroundChatID.flatMap { foregroundChats[$0]?.session } }
-
-    private var foregroundChatID: UUID? {
-        guard let key = composerKey else { return nil }
-        return foregroundChats.filter { _, chat in
-            if let id = key.conversation {
-                return !chat.awaitingWorktree && chat.session.conversationID == id && Self.sameDirectory(chat.session.checkout, key.checkout)
-            }
-            return chat.origin == key && chat.showsInOrigin
-        }.max { $0.value.order < $1.value.order }?.key
-    }
-
-    var workingForegroundConversations: [String] {
-        foregroundChats.values.filter { $0.session.isRunning && !$0.awaitingWorktree }.compactMap { $0.session.conversationID }
-    }
-
-    func ownsForegroundRun(_ run: String, checkout: String) -> Bool {
-        foregroundChats.values.contains {
-            $0.session.runID == run && !$0.awaitingWorktree && Self.sameDirectory($0.session.checkout, checkout)
-        }
-    }
+    var startOptions: [ComposerKey: ConversationStartOptions] = [:]
 
     var composerStartOptions: ConversationStartOptions {
         get { composerKey.flatMap { startOptions[$0] } ?? .init() }
@@ -161,7 +130,7 @@ public final class AppModel {
     @discardableResult
     func reloadAssistantChats() -> Task<Void, Never> {
         if standaloneExecutable != callosum {
-            stopStandaloneChats()
+            detachStandaloneChats()
             standaloneChats.removeAll()
             standaloneChat = nil
             standaloneExecutable = callosum
@@ -334,19 +303,19 @@ public final class AppModel {
         agentChats.close()
     }
 
-    func stopStandaloneChats() {
-        for chat in standaloneChats.values { chat.stopAll() }
+    func detachStandaloneChats() {
+        for chat in standaloneChats.values { chat.detach() }
     }
 
-    /// Lets commands record cancellation instead of orphaning them. Only local
-    /// runs, children of this app, are stopped: hosted runs belong to their host
-    /// and continue; only following them ends.
+    @ObservationIgnored var isQuitting = false
+
+    /// Quitting detaches observers. Only explicit Stop cancels a chat.
     public func prepareToQuit() {
-        for id in Array(processes.keys) { stopFollowUp(id) }
+        isQuitting = true
         detachHostedRuns()
         assistants.stopTrigger()
-        agentChats.stopAll()
-        stopStandaloneChats()
+        agentChats.detach()
+        detachStandaloneChats()
         personalHosts.detach()
         soma.stopFollowing()
         localSoma?.stop()
@@ -430,7 +399,6 @@ public final class AppModel {
     @ObservationIgnored private var recentTurns: [(key: ComposerKey, turns: [Turn])] = []
     @ObservationIgnored private var detailTask: Task<Void, Never>?
     @ObservationIgnored private var resultOpenTask: Task<Void, Never>?
-    @ObservationIgnored private var processes: [UUID: FollowUp] = [:]
     @ObservationIgnored var hostTasks: [String: Task<Void, Never>] = [:]
     /// Observations by hosted run ID; a token tells a stale one apart.
     @ObservationIgnored var observers: [String: HostedObserver] = [:]
@@ -646,7 +614,7 @@ public final class AppModel {
         return usable.first { sameDirectory($0.path, project) } ?? usable.first
     }
 
-    nonisolated private static func canEnter(_ checkout: Checkout) -> Bool {
+    nonisolated static func canEnter(_ checkout: Checkout) -> Bool {
         var isDirectory: ObjCBool = false
         return checkout.isUsable && FileManager.default.fileExists(atPath: checkout.path, isDirectory: &isDirectory)
             && isDirectory.boolValue
@@ -785,7 +753,7 @@ public final class AppModel {
         if workspaceCreation != .loading { workspaceCreation = .idle }
     }
 
-    private static func sameDirectory(_ a: String, _ b: String) -> Bool {
+    static func sameDirectory(_ a: String, _ b: String) -> Bool {
         a == b || URL(fileURLWithPath: a).resolvingSymlinksInPath().path == URL(fileURLWithPath: b).resolvingSymlinksInPath().path
     }
 
@@ -812,7 +780,7 @@ public final class AppModel {
         return task
     }
 
-    /// Updates both saved-work lists, including after local or hosted sends.
+    /// Updates both saved-work lists, including after a hosted send.
     @discardableResult
     public func reloadConversations() -> Task<Void, Never> {
         reloadConversations(reloadThreads: true)
@@ -1146,10 +1114,6 @@ public final class AppModel {
     @discardableResult
     public func newConversation() -> Task<Void, Never> {
         guard selectedCheckout != nil else { return Task {} }
-        if detail == .newConversation, let id = foregroundChatID,
-           let chat = foregroundChats[id], chat.session.conversationID != nil, !chat.awaitingWorktree {
-            foregroundChats[id]?.showsInOrigin = false
-        }
         let load = selectDetail(.newConversation)
         wantsComposerFocus = true
         return load
@@ -1468,13 +1432,13 @@ public final class AppModel {
         guard let tool = callosum, let checkout = selectedCheckout, checkout.isUsable else {
             throw CommandError.invalidRequest("Choose a usable checkout and configure callosum first.")
         }
-        return try await ModelCatalog.load(executable: tool, checkout: checkout.url, hosted: runMode == .hosted)
+        return try await ModelCatalog.load(executable: tool, checkout: checkout.url, hosted: true)
     }
 
     /// A selected host owns its usage; local limits are not scoped to a checkout.
     var sidebarUsageRoute: SidebarUsage.Route? {
         guard let tool = callosum else { return nil }
-        if let checkout = selectedCheckout, checkout.isUsable, runMode == .hosted {
+        if let checkout = selectedCheckout, checkout.isUsable, hostAvailability.host != nil {
             return .init(executable: tool, checkout: checkout.url, hosted: true)
         }
         // Read only user and environment settings, not a project's model configuration.
@@ -1509,25 +1473,18 @@ public final class AppModel {
 
     /// Whether the composer can ask to send its text: a follow-up in a
     /// conversation, or the first message of a new one.
-    /// In hosted mode, a conversation with an active hosted run takes
+    /// A conversation with an active run takes
     /// steering instead (`steerHostedRun`).
     public var canRequestFollowUp: Bool {
         guard composerTarget != nil, selectedCheckout != nil, callosum != nil else { return false }
         guard SkillCommand(draft: draft).message != nil else { return false }
         guard let key = composerKey, let checkout = selectedCheckout, Self.canEnter(checkout) else { return false }
-        guard followUp?.isRunning != true else { return false }
         let options = key.conversation == nil ? composerStartOptions : .init()
         guard options.isValid else { return false }
-        let localBusy = foregroundChats.values.contains { chat in
-            chat.session.isRunning && (chat.awaitingWorktree
-                ? Self.sameDirectory(chat.origin.checkout, key.checkout)
-                : Self.sameDirectory(chat.session.checkout, key.checkout))
-        }
         let hostBusy = hostedRuns.contains { run in
-            (run.isActive || run.phase == .sending) && Self.sameDirectory(run.checkout, key.checkout)
+            (run.isActive || (run.phase == .sending && !run.options.worktree)) && Self.sameDirectory(run.checkout, key.checkout)
         }
-        // Provisioning an isolated checkout does not take the source checkout's writer.
-        guard options.worktree || !(localBusy || hostBusy) else { return false }
+        guard options.worktree || !hostBusy else { return false }
         if let run = composerHostedRun {
             if run.isActive || run.phase == .sending { return false }
             if case .uncertain = run.phase { return false }
@@ -1538,65 +1495,11 @@ public final class AppModel {
     /// Snapshot the draft and its destination before starting any asynchronous work.
     @discardableResult
     public func requestFollowUp() -> Task<Void, Never>? {
-        guard canRequestFollowUp, let key = composerKey, let tool = callosum,
+        guard canRequestFollowUp, let key = composerKey,
               let message = SkillCommand(draft: draft).message else { return nil }
         let request = ComposerMessage(conversationID: key.conversation, checkout: key.checkout, draft: draft,
                                       message: message, attachments: attachments, modelChoice: composerModelChoice.trimmed)
-        let options = key.conversation == nil ? composerStartOptions : .init()
-        if runMode == .hosted, options.isDefault { return startHosted(request) }
-        // Keep a skill command editable until the runtime admits it.
-        if request.message.skill == nil { clearDraft(key) }
-        if let previous = foregroundChatID { foregroundChats[previous] = nil }
-        // Saved history owns old replies; retain only a small number of settled live overlays.
-        let settled = foregroundChats.filter { !$0.value.session.isRunning && processes[$0.key] == nil }
-        for (old, _) in settled.sorted(by: { $0.value.order > $1.value.order }).dropFirst(Self.recentTurnsLimit - 1) {
-            foregroundChats[old] = nil
-        }
-        let id = UUID()
-        foregroundOrder += 1
-        foregroundChats[id] = ForegroundChat(origin: key, order: foregroundOrder,
-            session: FollowUpSession(conversationID: key.conversation, isStart: key.conversation == nil,
-                                     checkout: key.checkout, text: request.text, attachments: request.attachments),
-            awaitingWorktree: options.worktree)
-        let command = Callosum(executable: tool, checkout: URL(fileURLWithPath: key.checkout, isDirectory: true))
-        let started: FollowUp
-        do {
-            if let conversation = key.conversation {
-                started = try command.followUp(conversation, text: request.text, modelChoice: request.modelChoice,
-                                               skill: request.message.skill, attachments: request.attachments)
-            } else {
-                started = try command.start(text: request.text, modelChoice: request.modelChoice, skill: request.message.skill,
-                                            attachments: request.attachments, options: options)
-            }
-        } catch {
-            foregroundChats[id]?.session.launchError = error.localizedDescription
-            if request.message.skill == nil { restoreDraft(request.draft, request.attachments, to: key) }
-            return nil
-        }
-        processes[id] = started
-        let project = selectedProject
-        return Task {
-            for await event in started.events {
-                if case .progress(let progress) = event, progress.kind == .accepted,
-                   request.message.skill != nil, drafts[key] == request.draft {
-                    clearDraft(key)
-                }
-                receive(event, in: id, project: project, options: options)
-            }
-            await finish(id, request: request, project: project)
-        }
-    }
-
-    /// Interrupts only the reply in the shown composer.
-    public func stopFollowUp() {
-        if let id = foregroundChatID { stopFollowUp(id) }
-    }
-
-    private func foregroundRun(for thread: ProjectThread) -> UUID? {
-        foregroundChats.first { _, chat in
-            chat.session.conversationID == thread.id && chat.session.isRunning && !chat.session.stopRequested &&
-                !chat.awaitingWorktree && Self.sameDirectory(chat.session.checkout, thread.workspace)
-        }?.key
+        return startHosted(request, options: key.conversation == nil ? composerStartOptions : .init())
     }
 
     private func stoppableHostedRun(for thread: ProjectThread) -> HostedRun? {
@@ -1606,137 +1509,16 @@ public final class AppModel {
     }
 
     func canStopReply(in thread: ProjectThread) -> Bool {
-        foregroundRun(for: thread) != nil || stoppableHostedRun(for: thread) != nil
+        stoppableHostedRun(for: thread) != nil
     }
 
     func stopReply(in thread: ProjectThread) {
-        if let id = foregroundRun(for: thread) { stopFollowUp(id) }
-        else if let run = stoppableHostedRun(for: thread) { stopHostedRun(run.id) }
+        if let run = stoppableHostedRun(for: thread) { stopHostedRun(run.id) }
     }
 
-    private func stopFollowUp(_ id: UUID) {
-        guard foregroundChats[id]?.session.isRunning == true, let process = processes[id] else { return }
-        foregroundChats[id]?.session.stopRequested = true
-        process.stop()
-    }
-
-    public func dismissFollowUp() {
-        if let id = foregroundChatID, foregroundChats[id]?.session.isRunning == false { foregroundChats[id] = nil }
-    }
-
-    private func receive(_ event: FollowUpEvent, in id: UUID, project: String?, options: ConversationStartOptions) {
-        guard var chat = foregroundChats[id] else { return }
-        var session = chat.session
-        switch event {
-        case .answer(let chunk): session.answer += chunk
-        case .progress(let progress):
-            session.record(progress)
-            if session.runID == nil { session.runID = progress.runID }
-            if progress.kind == .accepted, session.isStart, session.conversationID == nil {
-                session.conversationID = progress.fields["conversation"]
-                if chat.awaitingWorktree, let path = progress.checkout {
-                    session.checkout = path
-                    chat.awaitingWorktree = false
-                }
-                if let conversation = session.conversationID, !chat.awaitingWorktree {
-                    remember(options.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? session.text : options.name,
-                             as: conversation)
-                    startOptions[chat.origin] = nil
-                }
-            }
-            if progress.kind == .state { session.state = progress.fields["state"] }
-        case .activity(let activity): session.record(activity)
-        case .stderr(let line): session.lines.append(.verbatim(line))
-        case .exit(let status):
-            session.work.finish()
-            session.exitStatus = status
-            if chat.awaitingWorktree, session.conversationID != nil {
-                session.launchError = "Callosum didn’t report the new worktree. Open the saved chat from its project to continue."
-            }
-        }
-        let placed = foregroundChats[id]?.awaitingWorktree == true && !chat.awaitingWorktree
-        chat.session = session
-        foregroundChats[id] = chat
-        if placed, let conversation = session.conversationID, selectedProject == project, composerKey == chat.origin,
-           !showingAssistantChat, !showingSettings {
-            let checkout = Checkout(path: session.checkout)
-            guard Self.canEnter(checkout) else { return }
-            foregroundChats[id]?.showsInOrigin = false
-            moveDraft(from: chat.origin, to: ComposerKey(checkout: checkout.path, conversation: conversation))
-            _ = selectCheckout(checkout, detail: .conversation(conversation))
-        }
-    }
-
-    var composerSteersForeground: Bool {
-        guard let id = foregroundChatID, let chat = foregroundChats[id] else { return false }
-        return chat.session.isRunning && !chat.session.stopRequested && chat.session.runID != nil &&
-            !chat.awaitingWorktree && !chat.session.sendingSteering && attachments.isEmpty
-    }
-
-    @discardableResult
-    func steerForeground() -> Task<Void, Never>? {
-        guard composerSteersForeground, let id = foregroundChatID, let chat = foregroundChats[id],
-              let run = chat.session.runID, let tool = callosum, let key = composerKey,
-              let text = SkillCommand(draft: draft).steeringText else { return nil }
-        let original = draft
-        clearDraft(key)
-        foregroundChats[id]?.session.sendingSteering = true
-        foregroundChats[id]?.session.steeringError = nil
-        let command = Callosum(executable: tool, checkout: URL(fileURLWithPath: chat.session.checkout, isDirectory: true))
-        return Task {
-            defer { foregroundChats[id]?.session.sendingSteering = false }
-            do {
-                try await command.steer(run, text: text)
-                foregroundChats[id]?.session.steering.append(text)
-            } catch {
-                restoreDraft(original, [], to: key)
-                foregroundChats[id]?.session.steeringError = error.localizedDescription
-            }
-        }
-    }
-
-    private func moveDraft(from origin: ComposerKey, to target: ComposerKey) {
+    func moveDraft(from origin: ComposerKey, to target: ComposerKey) {
         if let text = drafts.removeValue(forKey: origin) { drafts[target] = text }
         if let files = draftAttachments.removeValue(forKey: origin) { draftAttachments[target] = files }
-    }
-
-    private func finish(_ id: UUID, request: ComposerMessage, project: String?) async {
-        processes[id] = nil
-        guard let chat = foregroundChats[id] else { return }
-        let session = chat.session
-        let key = chat.origin
-        if request.message.skill == nil, session.runID == nil, session.exitStatus != 0 {
-            restoreDraft(request.draft, request.attachments, to: key)
-        }
-        guard !chat.awaitingWorktree else {
-            if let project, project == selectedProject { await reloadProjectThreads().value }
-            return
-        }
-        if let run = session.runID {
-            addRun(run, checkout: session.checkout)
-            // A bridge probe can have seen this run before its acceptance reached the app.
-            hostedRuns.removeAll { $0.notOwned && $0.runID == run && Self.sameDirectory($0.checkout, session.checkout) }
-        }
-        let target = ComposerKey(checkout: session.checkout, conversation: session.conversationID)
-        invalidateTurns(target)
-        if !session.stopRequested, session.exitStatus != 130 {
-            noteFinished(conversation: session.conversationID, isStart: session.isStart && key.checkout == session.checkout,
-                         checkout: session.checkout, prompt: session.text, failed: session.exitStatus != 0)
-        }
-        guard selectedCheckout?.path == session.checkout else {
-            if let project, project == selectedProject { await reloadProjectThreads().value }
-            return
-        }
-        let conversationsLoad = reloadConversations()
-        let timelineLoad = reloadTimeline()
-        if detail == session.conversationID.map(Detail.conversation) { await reloadDetail().value }
-        await conversationsLoad.value
-        await timelineLoad.value
-        guard session.isStart, let conversation = session.conversationID,
-              conversations.value?.contains(where: { $0.id == conversation }) == true,
-              composerKey == key, foregroundChatID == id, !showingAssistantChat, !showingSettings else { return }
-        moveDraft(from: key, to: target)
-        await selectDetail(.conversation(conversation), savedTurns: nil).value
     }
 
 }

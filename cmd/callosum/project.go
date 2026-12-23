@@ -267,20 +267,23 @@ func projectAgentRun(rt *runtime.Runtime, sub string, pos []string, opt runtime.
 		stream = io.Discard
 	}
 	var run runtime.AgentRun
-	code := streamRun(ctx, func(ctx context.Context, observe func(runtime.Event)) (inference.Result, error) {
-		opt.Observe = observe
-		var result inference.Result
-		var err error
-		switch sub {
-		case "chat":
-			run, result, err = rt.ProjectAgentChat(ctx, p.ID, a.ID, pos[1], opt)
-		case "assign":
-			run, result, err = rt.AssignWork(ctx, p.ID, a.ID, pos[1], opt)
-		default:
-			run, result, err = rt.AgentTurn(ctx, p.ID, a.ID, pos[1], pos[2], opt)
-		}
-		return result, err
-	}, stream, errOut)
+	var code int
+	if sub == "chat" {
+		run, code = localAgentChat(rt, p.ID, a.ID, pos[1], opt, timeout, stream, errOut)
+	} else {
+		code = streamRun(ctx, func(ctx context.Context, observe func(runtime.Event)) (inference.Result, error) {
+			opt.Observe = observe
+			var result inference.Result
+			var err error
+			switch sub {
+			case "assign":
+				run, result, err = rt.AssignWork(ctx, p.ID, a.ID, pos[1], opt)
+			default:
+				run, result, err = rt.AgentTurn(ctx, p.ID, a.ID, pos[1], pos[2], opt)
+			}
+			return result, err
+		}, stream, errOut)
+	}
 	if run.RequestID == "" {
 		return code
 	}

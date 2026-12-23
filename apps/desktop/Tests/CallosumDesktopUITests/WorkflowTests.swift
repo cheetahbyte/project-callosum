@@ -25,10 +25,14 @@ import Testing
                 echo '{"version":1,"changes":[]}' ;;
               read:run)
                 echo 'no such run' >&2; exit 1 ;;
-              resume:*)
-                sleep \#(delay)
-                echo 'callosum: set SOMA_URL before running inference' >&2
-                exit 2 ;;
+              host:bridge)
+                req=$(cat)
+                case "$req" in
+                  *'"op":"status"'*) echo '{"version":1,"host":{"instance_id":"workflow","pid":1,"durable":true,"workspace":"/w"}}' ;;
+                  *'"op":"list"'*) echo '{"version":1,"runs":[]}' ;;
+                  *'"op":"start"'*) sleep \#(delay); echo '{"version":1,"error":{"code":"invalid_request","message":"set SOMA_URL before running inference"}}'; exit 1 ;;
+                  *) exit 2 ;;
+                esac ;;
               *) exit 2 ;;
             esac
             """#)
@@ -185,12 +189,11 @@ import Testing
         await task.value
 
         #expect(model.detail == .conversation("conv-b"))
-        #expect(model.followUp == nil, "the unrelated chat must not show the refusal")
+        #expect(model.composerHostedRun == nil, "the unrelated chat must not show the refusal")
         #expect(model.draft == "unrelated")
         #expect(model.hasDraft("conv-a"))
         await model.openConversation("conv-a").value
-        #expect(model.followUp?.exitStatus == 2)
-        #expect(model.followUp?.messages.contains("callosum: set SOMA_URL before running inference") == true)
+        #expect(model.composerHostedRun?.phase == .refused(code: .invalidRequest, message: "set SOMA_URL before running inference"))
         #expect(model.draft == "please")
     }
 
@@ -245,7 +248,7 @@ import Testing
         #expect(model.detail == .newConversation)
         #expect(model.draft.isEmpty)
         #expect(model.wantsComposerFocus)
-        #expect(model.followUp == nil, "opening a composer does not send anything")
+        #expect(model.composerHostedRun == nil, "opening a composer does not send anything")
         model.draft = "unsent first message"
         model.wantsComposerFocus = false
         await model.openConversation("conv-a").value

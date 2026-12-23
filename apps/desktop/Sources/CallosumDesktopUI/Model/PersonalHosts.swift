@@ -140,7 +140,7 @@ final class PersonalHost: Identifiable {
 
     /// Stops following every chat. Work on the host continues.
     func detach() {
-        for chat in chats.values { chat.stopAll() }
+        for chat in chats.values { chat.detach() }
         soma.stopFollowing()
     }
 

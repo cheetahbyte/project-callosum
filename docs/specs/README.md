@@ -21,6 +21,8 @@ These proposals replace the [retired home server draft](0071-home-server.md):
 
 ## Everyday use
 
+- [Background chats](0085-background-chats.md): closing a client detaches it; the runtime owns the turn. See [the decision](../adr/0019-background-chats.md).
+
 - [Session authority](0084-session-authority.md): assistants start coding chats; leads delegate to workers.
 
 - [Coding sessions](0083-coding-sessions.md): start, reopen and continue ordinary project chats from the app, CLI or an assistant.

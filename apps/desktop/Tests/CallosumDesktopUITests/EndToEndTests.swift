@@ -55,6 +55,28 @@ struct EndToEndTests {
         #expect(model.resolved[.callosum]?.path == p.callosum)
         #expect(model.resolved[.review]?.path == p.review)
 
+        var hosts: [Process] = []
+        defer { for host in hosts where host.isRunning { host.terminate(); host.waitUntilExit() } }
+        func serve(_ path: String) async throws {
+            let checkout = URL(fileURLWithPath: path, isDirectory: true)
+            let executable = URL(fileURLWithPath: p.callosum)
+            let process = Process()
+            process.executableURL = executable
+            process.currentDirectoryURL = checkout
+            process.arguments = ["host", "serve"]
+            process.standardOutput = FileHandle.nullDevice
+            try process.run()
+            hosts.append(process)
+            let deadline = ContinuousClock.now + .seconds(10)
+            let bridge = HostBridge(executable: executable, checkout: checkout, timeout: .seconds(1))
+            while (try? await bridge.status()) == nil {
+                try #require(process.isRunning && ContinuousClock.now < deadline, "host for \(path) did not answer")
+                try await Task.sleep(for: .milliseconds(50))
+            }
+        }
+        try await serve(p.checkout)
+        try await serve(p.project)
+
         // Opening a project lands on its own checkout, even with linked worktrees.
         await model.addProject(URL(fileURLWithPath: p.project, isDirectory: true)).value
         let checkouts = try #require(model.checkouts.value)
@@ -133,18 +155,18 @@ struct EndToEndTests {
         #expect(model.turns.value?.map(\.prompt) == [p.prompt])
         model.draft = ""
 
-        // A follow-up is launched directly in the worktree.
+        // The running worktree host owns the follow-up.
         await model.openConversation(p.conversation).value
         let catalog = try await model.discoverModels()
         let entry = try #require(catalog.matching("SECOND").first)
         #expect(entry.efforts == [.high])
         model.composerModelChoice = .init(upstream: entry.upstream, model: entry.id, effort: entry.efforts.first)
         model.draft = p.followUp
-        #expect(model.followUp == nil)
+        #expect(model.composerHostedRun == nil)
         let sent = try #require(model.requestFollowUp())
         await sent.value
-        let session = try #require(model.followUp)
-        #expect(session.exitStatus == 0, "follow-up messages: \(session.messages)")
+        let session = try #require(model.composerHostedRun)
+        #expect(session.result?.outcome == "completed", "follow-up phase: \(session.phase)")
         #expect(session.answer == p.followUpAnswer)
         let followRun = try #require(session.runID)
         #expect(followRun != firstRun)
@@ -175,8 +197,8 @@ struct EndToEndTests {
         let starting = try #require(model.requestFollowUp())
         #expect(model.requestFollowUp() == nil, "a second send starts nothing")
         await starting.value
-        let started = try #require(model.followUp)
-        #expect(started.exitStatus == 0, "start messages: \(started.messages)")
+        let started = try #require(model.composerHostedRun)
+        #expect(started.result?.outcome == "completed", "start phase: \(started.phase)")
         #expect(started.answer == p.startAnswer)
         // The real command previewed its work to this app while it ran.
         let written = try #require(started.work.operations.first { $0.tool == "write" })
@@ -237,11 +259,12 @@ struct EndToEndTests {
         #expect(createdReview.files.isEmpty)
 
         // The second assignment runs in the created checkout only.
+        try await serve(created.path)
         model.draft = p.second
         let secondStart = try #require(model.requestFollowUp())
         await secondStart.value
-        let second = try #require(model.followUp)
-        #expect(second.exitStatus == 0, "second assignment messages: \(second.messages)")
+        let second = try #require(model.composerHostedRun)
+        #expect(second.result?.outcome == "completed", "second assignment phase: \(second.phase)")
         #expect(second.answer == p.secondAnswer)
         let secondConversation = try #require(second.conversationID)
         #expect(model.detail == .conversation(secondConversation))

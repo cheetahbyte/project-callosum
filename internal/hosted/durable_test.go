@@ -378,7 +378,11 @@ func TestDeadRunsAreReportedInterruptedAndNeverResumed(t *testing.T) {
 	ctx := testCtx(t)
 	e := newDurableEnv(t, func(n int, s *somaSession) {
 		s.start()
-		s.toolCall(fmt.Sprintf("l%d", n), "list", `{"path":"."}`)
+		if n < 2 {
+			s.toolCall(fmt.Sprintf("l%d", n), "list", `{"path":"."}`)
+		} else {
+			s.answer("handoff complete")
+		}
 	})
 	// crash runs an agent run in another Runtime that dies once it recorded
 	// its tool call's intent, as a killed process would.
@@ -437,6 +441,36 @@ func TestDeadRunsAreReportedInterruptedAndNeverResumed(t *testing.T) {
 		t.Errorf("run dead while serving after the host reported it: recovery %+v, outcome %q, %v", rec.Recovery, rec.Outcome, err)
 	}
 	e.wantModelRequests(2) // one per dead run; neither was resumed or retried
+
+	src, err := c.Snapshot(ctx, beforeStart)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := wire.StartRequest{RequestID: "handoff", HandoffOf: src.ConversationID, Prompt: "continue elsewhere"}
+	first, err := c.Start(ctx, start)
+	if err != nil || first.Duplicate || first.Run.HandoffOf != src.ConversationID {
+		t.Fatalf("handoff = %s, %v", dump(first), err)
+	}
+	collectAll(ctx, t, c, first.Run.RunID, client.After(0))
+	snapshot, err := c.Snapshot(ctx, first.Run.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var recovered []string
+	for _, d := range snapshot.Diagnostics {
+		if d.Kind == string(runtime.EventRecovered) {
+			recovered = append(recovered, d.RunID)
+		}
+	}
+	if len(recovered) != 1 || recovered[0] != beforeStart {
+		t.Errorf("startup recovery notices = %v, want [%s]", recovered, beforeStart)
+	}
+	start.HandoffOf = start.HandoffOf[:8]
+	retry, err := c.Start(ctx, start)
+	if err != nil || !retry.Duplicate || retry.Run.RunID != first.Run.RunID {
+		t.Errorf("handoff retry = %s, %v; want duplicate of %s", dump(retry), err, first.Run.RunID)
+	}
+	e.wantModelRequests(3)
 }
 
 func TestRunLiveInAnotherProcessIsNotTakenOver(t *testing.T) {

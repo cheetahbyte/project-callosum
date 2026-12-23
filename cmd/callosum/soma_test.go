@@ -28,7 +28,7 @@ type localMac struct {
 
 func newLocalMac(t *testing.T, env ...string) localMac {
 	t.Helper()
-	home := t.TempDir()
+	home := shortHome(t)
 	return localMac{t: t, home: filepath.Join(home, "data"), dir: t.TempDir(), env: append([]string{"HOME=" + home, "CALLOSUM_HOME=" + filepath.Join(home, "data")}, env...)}
 }
 
@@ -100,6 +100,7 @@ func TestSomaConnectsThisComputerWithoutAHost(t *testing.T) {
 	if code != 0 || !strings.Contains(rest, "as ada") || !strings.Contains(rest, "ada-upstream/ada-model (your Soma account's default)") {
 		t.Fatalf("connect = %d %s", code, rest)
 	}
+	startSessionHost(t, m.dir, m.env)
 	if out, diag, code := m.run("Hi"); code != 0 || out != "Hello ada." || !strings.Contains(diag, "model_source=account effort=high effort_source=account") {
 		t.Fatalf("prompt = %d %q %s", code, out, diag)
 	}
@@ -160,6 +161,7 @@ func TestSomaKeepsAndReturnsToAManualConfiguration(t *testing.T) {
 	}); code != 1 {
 		t.Errorf("denied = %d", code)
 	}
+	startSessionHost(t, m.dir, m.env)
 	if out, diag, code := m.run("Hi"); code != 0 || out != "Hello operator." {
 		t.Errorf("after a denied sign-in = %d %q %s", code, out, diag)
 	}

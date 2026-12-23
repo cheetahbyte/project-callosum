@@ -110,6 +110,17 @@ func (rt *Runtime) ConversationRevision(ctx context.Context, id string) (string,
 	return store.ConversationRevision(ctx, workspace, id)
 }
 
+// ResolveConversation returns the full ID of an exact or uniquely abbreviated
+// conversation in this workspace, without loading its transcript.
+func (rt *Runtime) ResolveConversation(ctx context.Context, id string) (string, error) {
+	store, workspace, err := rt.openHistory(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = store.Close() }()
+	return store.Resolve(ctx, workspace, id)
+}
+
 // ErrConversationNotFound identifies an unknown exact workspace conversation.
 var ErrConversationNotFound = history.ErrNotFound
 

@@ -109,10 +109,16 @@ and /effort change; --resume ID, which shows a saved conversation and
 continues it; --mcp-server FILE for ordinary turns; and --interactive,
 which also reads prompts one per line from a pipe.
 Ordinary turns include file editing and native shell execution. Every
-turn is a saved run, performed in this process. While work is active,
+turn is a saved run on the already running local host. While work is active,
 Enter asks a separate contextual question without tools or limit flags;
 /steer changes the work and never changes its limits.
 Type /help for commands.
+
+Saved prompts, continuations, handoffs and side questions require the
+running local host for this checkout. Ctrl-C requests a stop; losing
+the connection or closing the client does not stop work. The CLI never
+starts a host, resubmits a prompt, or falls back to local execution.
+--ephemeral remains a standalone, unsaved run.
 
 Ordinary prompts save local history: the conversation text and a work
 history of model requests, tool operations and their decisions, changed
@@ -433,6 +439,12 @@ func runtimeOptions(dataDir, workspace string) runtime.Options {
 }
 
 func run(args []string, out, errOut io.Writer) int {
+	return runWithSavedChat(args, out, errOut, hostedChatCommand)
+}
+
+type savedChatRunner func(*runtime.Runtime, runtime.Request, time.Duration, io.Writer, io.Writer) int
+
+func runWithSavedChat(args []string, out, errOut io.Writer, savedChat savedChatRunner) int {
 	if len(args) != 0 {
 		switch args[0] {
 		case "models":
@@ -519,11 +531,18 @@ func run(args []string, out, errOut io.Writer) int {
 			return 2
 		}
 	}
+	if !req.Ephemeral {
+		return savedChat(rt, req, c.timeout, out, errOut)
+	}
+	return standaloneChatCommand(rt, req, c.timeout, out, errOut)
+}
+
+func standaloneChatCommand(rt *runtime.Runtime, req runtime.Request, timeout time.Duration, out, errOut io.Writer) int {
 	// An interrupt is the request to stop; the timeout bounds the run and
 	// every run it delegates to.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	return stream(ctx, rt, req, out, errOut)
 }

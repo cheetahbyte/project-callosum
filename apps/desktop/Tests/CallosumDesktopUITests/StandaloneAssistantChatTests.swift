@@ -197,7 +197,7 @@ import Testing
         #expect(later.unread == 0)
     }
 
-    @Test func menuBarQuitStopsAReplyWithoutAWindow() async throws {
+    @Test func menuBarQuitDetachesAReplyWithoutAWindow() async throws {
         let h = try Harness()
         defer { h.fixture.remove() }
         await h.app.refresh().value
@@ -209,9 +209,16 @@ import Testing
         #expect(chat.reply?.isRunning == true)
         h.app.prepareToQuit()
         await sending.value
-        #expect(chat.reply?.stopRequested == true)
-        #expect(chat.reply?.isRunning == false)
-        #expect(chat.unread == 0, "a stopped reply is no news")
+        #expect(chat.reply?.stopRequested == false)
+        #expect(FileManager.default.fileExists(atPath: h.fixture.root.appendingPathComponent("detached").path))
+        #expect(!FileManager.default.fileExists(atPath: h.fixture.root.appendingPathComponent("turn.json").path),
+                "detaching did not publish the saved cancellation produced by Stop")
+        #expect(chat.unread == 0)
+        try h.fixture.write(#"{"run_id":"run-chat","prompt":"Wait","steering":[],"outcome":"completed","answer":"Finished"}"#, to: "turn.json")
+        let reopened = AppModel(defaults: h.defaults, environment: h.environment)
+        await reopened.refresh().value
+        await reopened.openStandaloneChat("assistant-ada").value
+        #expect(reopened.standaloneChat?.turns.value?.last?.answer == "Finished")
     }
 
     @Test func delegatedWorkFreesTheComposerAndShowsTheSavedReport() async throws {
@@ -461,6 +468,7 @@ import Testing
                         exit 0
                     elif [ "$2" = Wait ]; then
                         trap 'printf "%s" '\''{"run_id":"run-chat","prompt":"Wait","steering":[],"outcome":"cancelled","answer":"Partial"}'\'' > "$root/turn.json"; exit 130' INT
+                        trap 'touch "$root/detached"; exit 143' TERM
                         printf 'conversation=conversation-ada run=run-chat\nstate=streaming\n' >&2
                         printf 'Partial'
                         for i in 1 2 3 4 5; do /bin/sleep 1; done

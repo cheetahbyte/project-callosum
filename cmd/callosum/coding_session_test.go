@@ -14,7 +14,8 @@ import (
 )
 
 func TestCodingSessionCLIStartsNamedChatsAndResumesOnTheirCheckout(t *testing.T) {
-	dir, home := workspace(t)
+	dir, _ := workspace(t)
+	home := shortHome(t)
 	head := fixtureRepo(t, dir)
 	readEnv := []string{"CALLOSUM_HOME=" + home, "PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir()}
 	if _, diag, code := runChild(t, dir, readEnv, "project", "create", "sample"); code != 0 {
@@ -27,6 +28,7 @@ func TestCodingSessionCLIStartsNamedChatsAndResumesOnTheirCheckout(t *testing.T)
 		return answer("done", "")
 	})
 	env := append(append([]string(nil), readEnv...), model.env()...)
+	startSessionHost(t, dir, env)
 	ids := map[string]string{}
 	acceptedPaths := map[string]string{}
 	for _, tc := range []struct{ branch, prompt string }{{"one", "resume"}, {"two", "Start two"}} {
@@ -92,9 +94,11 @@ func TestCodingSessionCLIStartsNamedChatsAndResumesOnTheirCheckout(t *testing.T)
 }
 
 func TestCodingSessionCLIRefusesUnavailableMachine(t *testing.T) {
-	dir, home := workspace(t)
+	dir, _ := workspace(t)
+	home := shortHome(t)
 	model := newScripted(t, func(_ int, _ wire.Request) string { return answer("unexpected local fallback", "") })
 	env := append(model.env(), "CALLOSUM_HOME="+home, "HOME="+t.TempDir())
+	startSessionHost(t, dir, env)
 	out, diag, code := runChild(t, dir, env, "--machine", "testing", "--", "Start remote work")
 	if code == 0 || out != "" || !strings.Contains(diag, "no testing machine preference is set") || strings.Contains(diag, "conversation=") || len(model.requests()) != 0 {
 		t.Fatalf("unavailable machine: status %d stdout %q stderr %q requests %d", code, out, diag, len(model.requests()))

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/signal"
 	"strings"
 
 	"github.com/cheetahbyte/project-callosum/internal/inference"
@@ -45,7 +44,7 @@ func assistantChatCommand(sub string, args []string, out, errOut io.Writer) int 
 		return 2
 	}
 
-	rt := runtimeIn(dataDir(), "")
+	rt := hostRuntime()
 	if sub == "chat-show" {
 		ctx, cancel := context.WithTimeout(context.Background(), inspectTimeout)
 		defer cancel()
@@ -56,13 +55,8 @@ func assistantChatCommand(sub string, args []string, out, errOut io.Writer) int 
 		return writeJSON(view, out, errOut)
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer stop()
-	ctx, cancel := context.WithTimeout(ctx, defaultTimeout)
-	defer cancel()
-	return streamRun(ctx, func(ctx context.Context, observe func(runtime.Event)) (inference.Result, error) {
-		return rt.AssistantChat(ctx, pos[0], pos[1], runtime.AgentRunOptions{
-			Model: target.request(inference.Budget{}), Skill: skills.single(), Attachments: attachments, Observe: observe, Questions: questions || os.Getenv("CALLOSUM_INTERACTIVE_QUESTIONS") == "1",
-		})
-	}, out, errOut)
+	_, code := localAgentChat(rt, "", pos[0], pos[1], runtime.AgentRunOptions{
+		Model: target.request(inference.Budget{}), Skill: skills.single(), Attachments: attachments, Questions: questions || os.Getenv("CALLOSUM_INTERACTIVE_QUESTIONS") == "1",
+	}, defaultTimeout, out, errOut)
+	return code
 }

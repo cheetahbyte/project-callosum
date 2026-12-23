@@ -89,3 +89,19 @@ func saveConversationSettings(ctx context.Context, q *sqldb.Queries, p *Pending,
 	}
 	return nil
 }
+
+// ConversationPlacement reads the exact conversation's checkout and launch choice.
+func (s *Store) ConversationPlacement(ctx context.Context, id string) (checkout, choice string, err error) {
+	row, err := s.q.LatestConversationTarget(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", "", ErrNotFound
+	}
+	if err != nil {
+		return "", "", storageError("read conversation checkout", err)
+	}
+	settings, err := readConversationSettings(ctx, s.q, id)
+	if err != nil {
+		return "", "", storageError("read conversation settings", err)
+	}
+	return row.Workspace, settings.LaunchChoice, nil
+}

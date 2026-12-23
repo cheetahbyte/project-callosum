@@ -72,20 +72,20 @@ import Testing
     }
 
     @Test(arguments: [Detail.newConversation, .conversation("conv-a")])
-    func localRefusalLeavesExactDraftAndSendsOnlyMessageAndSkill(destination: Detail) async throws {
+    func ordinaryRefusalLeavesExactDraftAndSendsOnlyMessageAndSkill(destination: Detail) async throws {
         let fixture = try Fixture()
         defer { fixture.remove() }
+        try fixture.write("", to: "host")
+        try fixture.write("invalid_request", to: "start.mode")
+        try fixture.bridge(refusal: "skill review is unavailable; nothing was sent")
         let tool = try fixture.script("callosum", #"""
             case "$1 $2" in
-              'host bridge') cat >/dev/null; echo '{"version":1,"error":{"code":"unavailable"}}'; exit 1 ;;
+              'host bridge') exec '\#(fixture.root.path)/bridge' ;;
               'read conversations') echo '{"version":1,"conversations":[]}' ;;
               'read timeline') echo '{"version":1,"runs":[],"truncated":false}' ;;
               'read skills') echo '{"version":1,"skills":[{"name":"review","source":"project","description":"Review here"}]}' ;;
               'read conversation') echo '{"version":1,"id":"conv-a","turns":[]}' ;;
-              '--model chosen')
-                cp '\#(fixture.root.path)/callosum.log.argv' '\#(fixture.root.path)/turn.log.argv'
-                echo 'callosum: skill review is unavailable; nothing was sent' >&2
-                exit 1 ;;
+              *) exit 2 ;;
             esac
             """#)
         let defaults = UserDefaults(suiteName: "skills-\(UUID())")!
@@ -103,9 +103,11 @@ import Testing
         let original = "/skill review   Check this\nSecond line"
         model.draft = original
         await model.requestFollowUp()?.value
-        let tail = destination == .newConversation ? ["--"] : ["resume", "conv-a"]
-        #expect(try fixture.arguments(of: "turn") == ["--model", "chosen", "--skill", "review"] + tail + ["Check this\nSecond line"])
-        #expect(model.followUp?.text == "Check this\nSecond line")
+        let request = try #require(fixture.bridgeRequests().first { $0["op"] == AnyHashable("start") })
+        #expect(request["model"] == AnyHashable("chosen") && request["skill"] == AnyHashable("review"))
+        #expect(request["conversation_id"] == (destination == .newConversation ? nil : AnyHashable("conv-a")))
+        #expect(request["prompt"] == AnyHashable("Check this\nSecond line"))
+        #expect(model.composerHostedRun?.text == "Check this\nSecond line")
         #expect(model.draft == original)
     }
 }

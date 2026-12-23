@@ -37,7 +37,7 @@ func projectJSON(t *testing.T, v any, args ...string) {
 
 func TestProjectCommandTakesOverDirectWorkAndReportsJSON(t *testing.T) {
 	t.Chdir(t.TempDir())
-	t.Setenv("CALLOSUM_HOME", t.TempDir())
+	t.Setenv("CALLOSUM_HOME", shortHome(t))
 	gateway := newScripted(t, func(int, wire.Request) string { return answer("done", "") })
 	gateway.setenv(t)
 	ada := field(t, assistantOK(t, "create", "ada"), "assistant=")
@@ -49,6 +49,7 @@ func TestProjectCommandTakesOverDirectWorkAndReportsJSON(t *testing.T) {
 	}
 
 	// Direct work first, unchanged by the project.
+	startCurrentWorkspaceHost(t)
 	var out, diag bytes.Buffer
 	if code := run([]string{"start the refactor"}, &out, &diag); code != 0 || out.String() != "done" {
 		t.Fatalf("direct prompt: status %d, stdout %q, stderr %q", code, out.String(), diag.String())
@@ -149,7 +150,7 @@ func TestProjectCommandRejectsMisuse(t *testing.T) {
 
 func TestProjectChatUsesExplicitUpstreamWithoutShellDefault(t *testing.T) {
 	t.Chdir(t.TempDir())
-	t.Setenv("CALLOSUM_HOME", t.TempDir())
+	t.Setenv("CALLOSUM_HOME", shortHome(t))
 	t.Setenv("HOME", t.TempDir())
 	gateway := newScripted(t, func(int, wire.Request) string { return answer("done", "") })
 	gateway.setenv(t)
@@ -158,6 +159,7 @@ func TestProjectChatUsesExplicitUpstreamWithoutShellDefault(t *testing.T) {
 	var project runtime.ProjectReadView
 	projectJSON(t, &project, "create", "callosum")
 	projectJSON(t, &project, "agent", "add", "ada")
+	chatFixtureHost(t)
 	if _, diag, code := projectRun(t, "chat", "ada", "hello"); code == 0 || !strings.Contains(diag, "SOMA_UPSTREAM") {
 		t.Fatalf("missing default: status %d, stderr %q", code, diag)
 	}
@@ -172,7 +174,7 @@ func TestProjectChatUsesExplicitUpstreamWithoutShellDefault(t *testing.T) {
 
 func TestProjectChatSessionProgress(t *testing.T) {
 	t.Chdir(t.TempDir())
-	t.Setenv("CALLOSUM_HOME", t.TempDir())
+	t.Setenv("CALLOSUM_HOME", shortHome(t))
 	gateway := newScripted(t, func(n int, _ wire.Request) string {
 		switch n {
 		case 0:
@@ -190,6 +192,7 @@ func TestProjectChatSessionProgress(t *testing.T) {
 	var project runtime.ProjectReadView
 	projectJSON(t, &project, "create", "callosum")
 	projectJSON(t, &project, "agent", "add", "ada")
+	chatFixtureHost(t)
 	out, diag, code := projectRun(t, "chat", "ada", "Start the review")
 	if code != 0 || out != "Starting the review." {
 		t.Fatalf("status %d, chat answer %q", code, out)

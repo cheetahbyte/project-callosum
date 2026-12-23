@@ -17,12 +17,13 @@ import (
 	"github.com/cheetahbyte/soma/pkg/wire"
 )
 
-// Delegation process tests. One process owns the whole tree, so the
+// Delegation process tests. The host owns the whole tree, so the
 // scripted provider serves the root's and the children's requests
 // concurrently: a request is the root's when its first message is the root
 // prompt and a child's when it is that child's brief, which carries a
 // unique marker. Gates hold requests inside the provider; tests synchronize
-// on stderr lines, gates and FIFO barriers, never on time.
+// on stderr lines, gates and FIFO barriers, never on time. Crash and
+// fault-injection tests embed the runtime in the fixture process.
 
 const (
 	rootTask     = "ROOT-TASK"
@@ -224,7 +225,7 @@ func requestNumber(t *testing.T, lines []string, n int) string {
 // reopen runs a plain durable prompt, which recovers dead runs first.
 func reopen(t *testing.T, dir string, env []string) string {
 	t.Helper()
-	_, diag, code := runChild(t, dir, env, reopenTask)
+	_, diag, code := runChild(t, dir, runtimeFixtureEnv(env), reopenTask)
 	if code != 0 {
 		t.Fatalf("reopen: status %d:\n%s", code, diag)
 	}
@@ -275,6 +276,7 @@ func runAutomatic(t *testing.T) automatic {
 		return answer("waiting", "")
 	})
 	env := append(a.p.env(), "CALLOSUM_HOME="+a.home)
+	startSessionHost(t, a.dir, env)
 	root := spawn(t, a.dir, env, rootTask)
 	w := watch(root)
 	a.rootRun = field(t, w.await(t, "conversation=", ""), "run=")
@@ -397,7 +399,9 @@ func TestDelegatedFailureNotice(t *testing.T) {
 		}
 		return answer("waiting", "")
 	})
-	out, diag, code := runChild(t, dir, append(p.env(), "CALLOSUM_HOME="+home), rootTask)
+	env := append(p.env(), "CALLOSUM_HOME="+home)
+	startSessionHost(t, dir, env)
+	out, diag, code := runChild(t, dir, env, rootTask)
 	if code != 0 || !strings.HasSuffix(out, "done") {
 		t.Fatalf("root: status %d stdout %q:\n%s", code, out, diag)
 	}
@@ -453,6 +457,7 @@ func TestDelegationResultRejectsUnrelatedIDs(t *testing.T) {
 		return answer("waiting", "")
 	})
 	env := append(p.env(), "CALLOSUM_HOME="+home)
+	startSessionHost(t, dir, env)
 	_, diag, code := runChild(t, dir, env, "OTHER-ROOT")
 	if code != 0 {
 		t.Fatalf("other root: status %d:\n%s", code, diag)
@@ -520,6 +525,7 @@ func TestSteeringSupersedesDelegatedResult(t *testing.T) {
 	})
 	t.Cleanup(rootGate.open)
 	env := append(p.env(), "CALLOSUM_HOME="+home)
+	startSessionHost(t, dir, env)
 	root := spawn(t, dir, env, rootTask)
 	w := watch(root)
 	rootRun := field(t, w.await(t, "conversation=", ""), "run=")
@@ -568,7 +574,9 @@ func TestSteeringWakesIdleParent(t *testing.T) {
 		}
 		return answer("waiting", "")
 	})
-	root := spawn(t, dir, append(p.env(), "CALLOSUM_HOME="+home), rootTask)
+	env := append(p.env(), "CALLOSUM_HOME="+home)
+	startSessionHost(t, dir, env)
+	root := spawn(t, dir, env, rootTask)
 	w := watch(root)
 	rootRun := field(t, w.await(t, "conversation=", ""), "run=")
 	childRun := field(t, w.await(t, "delegation child=", "state=accepted"), "child=")
@@ -623,7 +631,7 @@ func TestResumeAfterKillCarriesResultOnce(t *testing.T) {
 		}
 		return answer("waiting", "")
 	})
-	env := append(p.env(), "CALLOSUM_HOME="+home)
+	env := runtimeFixtureEnv(append(p.env(), "CALLOSUM_HOME="+home))
 	// The delegate call is the first intent, the list call after the result
 	// the second; the child calls no tool.
 	_, diag, code := runChild(t, dir, append(env, "CALLOSUM_TEST_BARRIER=after-intent#2"), rootTask)
@@ -663,7 +671,7 @@ func TestResumeAfterKillCarriesResultOnce(t *testing.T) {
 // counted; nothing of the tree runs again.
 func TestResumeAfterKillWhileIdleCarriesRecoveredResult(t *testing.T) {
 	dir, home := workspace(t)
-	root, _, p, rootRun, childRun := startIdleTree(t, dir, home, "CHECK-U")
+	root, _, p, rootRun, childRun := startIdleTree(t, dir, home, "CHECK-U", true)
 	conv := field(t, root.stderr(), "conversation=")
 	if err := root.cmd.Process.Kill(); err != nil {
 		t.Fatal(err)
@@ -672,7 +680,7 @@ func TestResumeAfterKillWhileIdleCarriesRecoveredResult(t *testing.T) {
 		t.Fatalf("root: status %d:\n%s", code, diag)
 	}
 	sent := len(requestsFrom(p, "CHECK-U"))
-	_, diag, code := runChild(t, dir, append(p.env(), "CALLOSUM_HOME="+home), "resume", conv, "NEXT-TURN")
+	_, diag, code := runChild(t, dir, runtimeFixtureEnv(append(p.env(), "CALLOSUM_HOME="+home)), "resume", conv, "NEXT-TURN")
 	if code != 0 {
 		t.Fatalf("resume: status %d:\n%s", code, diag)
 	}
@@ -709,6 +717,7 @@ func TestNoticeBeforeFinalAnswerIsDelivered(t *testing.T) {
 		return answer("stale", "")
 	})
 	env := append(p.env(), "CALLOSUM_HOME="+home)
+	startSessionHost(t, dir, env)
 	root := spawn(t, dir, env, rootTask)
 	w := watch(root)
 	rootRun := field(t, w.await(t, "conversation=", ""), "run=")
@@ -742,6 +751,7 @@ func TestSteeringBeforeDelegateStartsNoChild(t *testing.T) {
 		return answer("done", "")
 	})
 	env := append(p.env(), "CALLOSUM_HOME="+home)
+	startSessionHost(t, dir, env)
 	root := spawn(t, dir, env, rootTask)
 	rootRun := field(t, root.await(t, "conversation="), "run=")
 	root.until(t, g.arrived)
@@ -794,7 +804,9 @@ func TestDelegationSettingBoundsNesting(t *testing.T) {
 		}
 		return answer("root done", "")
 	})
-	_, diag, code := runChild(t, dir, append(p.env(), "CALLOSUM_HOME="+home), rootTask)
+	env := append(p.env(), "CALLOSUM_HOME="+home)
+	startSessionHost(t, dir, env)
+	_, diag, code := runChild(t, dir, env, rootTask)
 	if code != 0 {
 		t.Fatalf("root: status %d:\n%s", code, diag)
 	}
@@ -867,7 +879,9 @@ func TestNestedDelegationNotifiesEachParent(t *testing.T) {
 		}
 		return answer("root done", "")
 	})
-	_, diag, code := runChild(t, dir, append(p.env(), "CALLOSUM_HOME="+home), rootTask)
+	env := append(p.env(), "CALLOSUM_HOME="+home)
+	startSessionHost(t, dir, env)
+	_, diag, code := runChild(t, dir, env, rootTask)
 	if code != 0 {
 		t.Fatalf("root: status %d:\n%s", code, diag)
 	}
@@ -919,7 +933,9 @@ func TestChildIsAFullAgent(t *testing.T) {
 		}
 		return answer("waiting", "")
 	})
-	out, diag, code := runChild(t, dir, append(p.env(), "CALLOSUM_HOME="+home), rootTask)
+	env := append(p.env(), "CALLOSUM_HOME="+home)
+	startSessionHost(t, dir, env)
+	out, diag, code := runChild(t, dir, env, rootTask)
 	if code != 0 || !strings.HasSuffix(out, "root done") {
 		t.Fatalf("root: status %d stdout %q:\n%s", code, out, diag)
 	}
@@ -979,7 +995,8 @@ func TestTreeSharesLimitsAndDeadline(t *testing.T) {
 			rootGate.hold()
 			return answer("root final", "")
 		})
-		env := append(p.env(), "CALLOSUM_HOME="+home, "CALLOSUM_TEST_TREE_REQUESTS=3")
+		// Inject a tiny shared limit to exercise exhaustion deterministically.
+		env := runtimeFixtureEnv(append(p.env(), "CALLOSUM_HOME="+home, "CALLOSUM_TEST_TREE_REQUESTS=3"))
 		root := spawn(t, dir, env, rootTask)
 		w := watch(root)
 		rootRun := field(t, w.await(t, "conversation=", ""), "run=")
@@ -1016,7 +1033,9 @@ func TestTreeSharesLimitsAndDeadline(t *testing.T) {
 			}
 			return answer("waiting", "")
 		})
-		root := spawn(t, dir, append(p.env(), "CALLOSUM_HOME="+home), "--timeout", "3s", rootTask)
+		env := append(p.env(), "CALLOSUM_HOME="+home)
+		startSessionHost(t, dir, env)
+		root := spawn(t, dir, env, "--timeout", "3s", rootTask)
 		w := watch(root)
 		rootRun := field(t, w.await(t, "conversation=", ""), "run=")
 		childRun := field(t, w.await(t, "delegation child=", "state=accepted"), "child=")
@@ -1049,7 +1068,7 @@ func TestAdmissionCommitFailureDispatchesNothing(t *testing.T) {
 		}
 		return answer("ok", "")
 	})
-	env := append(p.env(), "CALLOSUM_HOME="+home)
+	env := runtimeFixtureEnv(append(p.env(), "CALLOSUM_HOME="+home))
 	_, diag, code := runChild(t, dir, append(env, "CALLOSUM_TEST_FAULT=lock-before-admission", "CALLOSUM_TEST_STORE_WAIT=300ms"), rootTask)
 	if code != 1 || !strings.Contains(diag, runtime.ErrStoreFailed.Error()) {
 		t.Fatalf("root: status %d:\n%s", code, diag)
@@ -1077,15 +1096,32 @@ func TestResentRequestDoesNotRelaunchTree(t *testing.T) {
 		return answer("ok", "")
 	})
 	env := append(p.env(), "CALLOSUM_HOME="+home)
-	if _, diag, code := runChild(t, dir, env, "--request-id", "tree-1", rootTask); code != 0 {
-		t.Fatalf("root: status %d:\n%s", code, diag)
+	startSessionHost(t, dir, env)
+	_, first, code := runChild(t, dir, env, "--request-id", "tree-1", rootTask)
+	if code != 0 {
+		t.Fatalf("root: status %d:\n%s", code, first)
 	}
+	rootRun, childRun := field(t, first, "run="), field(t, first, "delegation child=")
 	sent, rows := len(p.requests()), delegationRows(t, home)
 	_, diag, code := runChild(t, dir, env, "--request-id", "tree-1", rootTask)
 	if code != 0 || !strings.Contains(diag, "request ID was already accepted") {
 		t.Fatalf("resend: status %d:\n%s", code, diag)
 	}
-	if n := len(p.requests()); n != sent || delegationRows(t, home) != rows || rows != 1 || strings.Contains(diag, "delegation child=") {
+	wantParts(t, lineFor(t, strings.Split(diag, "\n"), "conversation=", "duplicate=true"), "run="+rootRun)
+	childLines := func(diag string) []string {
+		var lines []string
+		for _, line := range strings.Split(diag, "\n") {
+			if strings.Contains(line, "delegation child=") {
+				lines = append(lines, line)
+			}
+		}
+		return lines
+	}
+	// The duplicate observes the original log, not a second tree.
+	if got := field(t, diag, "delegation child="); got != childRun || !slices.Equal(childLines(diag), childLines(first)) {
+		t.Errorf("resend did not replay the original child diagnostics:\n%s", diag)
+	}
+	if n := len(p.requests()); n != sent || delegationRows(t, home) != rows || rows != 1 {
 		t.Errorf("resend sent %d requests, %d delegations:\n%s", n-sent, delegationRows(t, home), diag)
 	}
 }
@@ -1093,7 +1129,7 @@ func TestResentRequestDoesNotRelaunchTree(t *testing.T) {
 // startIdleTree starts a root agent run that delegates one held child
 // with brief (and args) and then yields. It returns once the root is idle
 // and the child's request is held.
-func startIdleTree(t *testing.T, dir, home, marker string) (root *child, w *watcher, p *scripted, rootRun, childRun string) {
+func startIdleTree(t *testing.T, dir, home, marker string, killOwner bool) (root *child, w *watcher, p *scripted, rootRun, childRun string) {
 	t.Helper()
 	g := newGate()
 	p = gatedScripted(t, g, func(_ int, req wire.Request) string {
@@ -1108,7 +1144,13 @@ func startIdleTree(t *testing.T, dir, home, marker string) (root *child, w *watc
 		}
 		return answer("waiting", "")
 	})
-	root = spawn(t, dir, append(p.env(), "CALLOSUM_HOME="+home), rootTask)
+	env := append(p.env(), "CALLOSUM_HOME="+home)
+	if killOwner {
+		env = runtimeFixtureEnv(env)
+	} else {
+		startSessionHost(t, dir, env)
+	}
+	root = spawn(t, dir, env, rootTask)
 	w = watch(root)
 	rootRun = field(t, w.await(t, "conversation=", ""), "run=")
 	childRun = field(t, w.await(t, "delegation child=", "state=accepted"), "child=")
@@ -1122,7 +1164,7 @@ func startIdleTree(t *testing.T, dir, home, marker string) (root *child, w *watc
 // recorded after the root ended, and the root is never reactivated.
 func TestCancelStopsSubtreeBeforeSignal(t *testing.T) {
 	dir, home := workspace(t)
-	root, w, p, rootRun, childRun := startIdleTree(t, dir, home, "CHECK-K")
+	root, w, p, rootRun, childRun := startIdleTree(t, dir, home, "CHECK-K", false)
 	if err := root.cmd.Process.Signal(syscall.SIGINT); err != nil {
 		t.Fatal(err)
 	}
@@ -1178,7 +1220,7 @@ func TestCancelRacesNestedAdmission(t *testing.T) {
 				}
 				return answer("waiting", "")
 			})
-			env := append(p.env(), "CALLOSUM_HOME="+home, "CALLOSUM_TEST_GATE="+tc.barrier+"="+fifo)
+			env := runtimeFixtureEnv(append(p.env(), "CALLOSUM_HOME="+home, "CALLOSUM_TEST_GATE="+tc.barrier+"="+fifo))
 			root := spawn(t, dir, env, rootTask)
 			w := watch(root)
 			rootRun := field(t, w.await(t, "conversation=", ""), "run=")
@@ -1233,7 +1275,9 @@ func TestParentFailureStopsDescendants(t *testing.T) {
 		<-g.arrived
 		return "error:x"
 	})
-	_, diag, code := runChild(t, dir, append(p.env(), "CALLOSUM_HOME="+home), rootTask)
+	env := append(p.env(), "CALLOSUM_HOME="+home)
+	startSessionHost(t, dir, env)
+	_, diag, code := runChild(t, dir, env, rootTask)
 	if code != 1 {
 		t.Fatalf("root: status %d:\n%s", code, diag)
 	}
@@ -1276,7 +1320,9 @@ func TestForcedCompletionDrains(t *testing.T) {
 	dir, home := workspace(t)
 	g := newGate()
 	p := forcedRoot(t, g)
-	root := spawn(t, dir, append(p.env(), "CALLOSUM_HOME="+home), "--max-requests", "8", rootTask)
+	env := append(p.env(), "CALLOSUM_HOME="+home)
+	startSessionHost(t, dir, env)
+	root := spawn(t, dir, env, "--max-requests", "8", rootTask)
 	w := watch(root)
 	rootRun := field(t, w.await(t, "conversation=", ""), "run=")
 	childRun := field(t, w.await(t, "delegation child=", "state=accepted"), "child=")
@@ -1306,7 +1352,9 @@ func TestDrainInterruptKeepsParentOutcome(t *testing.T) {
 	dir, home := workspace(t)
 	g := newGate()
 	p := forcedRoot(t, g)
-	root := spawn(t, dir, append(p.env(), "CALLOSUM_HOME="+home), "--max-requests", "8", rootTask)
+	env := append(p.env(), "CALLOSUM_HOME="+home)
+	startSessionHost(t, dir, env)
+	root := spawn(t, dir, env, "--max-requests", "8", rootTask)
 	w := watch(root)
 	rootRun := field(t, w.await(t, "conversation=", ""), "run=")
 	childRun := field(t, w.await(t, "delegation child=", "state=accepted"), "child=")
@@ -1387,7 +1435,7 @@ func TestRecoveryRecordsChildNoticesWithoutReplay(t *testing.T) {
 		return answer("root answer", "")
 	})
 	t.Cleanup(rootGate.open)
-	env := append(p.env(), "CALLOSUM_HOME="+home)
+	env := runtimeFixtureEnv(append(p.env(), "CALLOSUM_HOME="+home))
 	root := spawn(t, dir, env, rootTask)
 	w := watch(root)
 	rootRun := field(t, w.await(t, "conversation=", ""), "run=")
@@ -1407,7 +1455,7 @@ func TestRecoveryRecordsChildNoticesWithoutReplay(t *testing.T) {
 // its child's request is held.
 func TestKillWhileIdleRecoversTree(t *testing.T) {
 	dir, home := workspace(t)
-	root, _, p, rootRun, childRun := startIdleTree(t, dir, home, "CHECK-I")
+	root, _, p, rootRun, childRun := startIdleTree(t, dir, home, "CHECK-I", true)
 	if err := root.cmd.Process.Kill(); err != nil {
 		t.Fatal(err)
 	}
@@ -1433,7 +1481,7 @@ func TestRestartAfterChildOutcome(t *testing.T) {
 		}
 		return answer("waiting", "")
 	})
-	env := append(p.env(), "CALLOSUM_HOME="+home)
+	env := runtimeFixtureEnv(append(p.env(), "CALLOSUM_HOME="+home))
 	_, diag, code := runChild(t, dir, append(env, "CALLOSUM_TEST_BARRIER=after-notice"), rootTask)
 	if code != killed {
 		t.Fatalf("root: status %d:\n%s", code, diag)
@@ -1494,7 +1542,7 @@ func TestKillAroundAdmission(t *testing.T) {
 	t.Run("before-admission-commit", func(t *testing.T) {
 		dir, home := workspace(t)
 		p := newScripted(t, step(nil))
-		env := append(p.env(), "CALLOSUM_HOME="+home)
+		env := runtimeFixtureEnv(append(p.env(), "CALLOSUM_HOME="+home))
 		_, diag, code := runChild(t, dir, append(env, "CALLOSUM_TEST_BARRIER=before-admission-commit"), rootTask)
 		if code != killed {
 			t.Fatalf("root: status %d:\n%s", code, diag)
@@ -1509,7 +1557,7 @@ func TestKillAroundAdmission(t *testing.T) {
 	t.Run("after-admission", func(t *testing.T) {
 		dir, home := workspace(t)
 		p := newScripted(t, step(nil))
-		env := append(p.env(), "CALLOSUM_HOME="+home)
+		env := runtimeFixtureEnv(append(p.env(), "CALLOSUM_HOME="+home))
 		_, diag, code := runChild(t, dir, append(env, "CALLOSUM_TEST_BARRIER=after-admission"), rootTask)
 		if code != killed {
 			t.Fatalf("root: status %d:\n%s", code, diag)
@@ -1535,7 +1583,7 @@ func TestKillAroundAdmission(t *testing.T) {
 		dir, home := workspace(t)
 		g := newGate()
 		p := gatedScripted(t, g, step(g))
-		env := append(p.env(), "CALLOSUM_HOME="+home)
+		env := runtimeFixtureEnv(append(p.env(), "CALLOSUM_HOME="+home))
 		root := spawn(t, dir, env, rootTask)
 		w := watch(root)
 		rootRun := field(t, w.await(t, "conversation=", ""), "run=")
@@ -1576,7 +1624,7 @@ func TestStoreFailureInChildStopsTree(t *testing.T) {
 		rootGate.hold() // the root's second reply commits after the child's
 		return answer("root answer", "")
 	})
-	env := append(p.env(), "CALLOSUM_HOME="+home)
+	env := runtimeFixtureEnv(append(p.env(), "CALLOSUM_HOME="+home))
 	_, diag, code := runChild(t, dir, append(env, "CALLOSUM_TEST_FAULT=lock-at=after-reply#2", "CALLOSUM_TEST_STORE_WAIT=300ms"), rootTask)
 	if code != 1 {
 		t.Fatalf("root: status %d:\n%s", code, diag)

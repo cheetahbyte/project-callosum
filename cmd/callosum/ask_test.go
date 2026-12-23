@@ -167,10 +167,12 @@ func requestsWith(reqs []wire.Request, text string) []wire.Request {
 // completes first, in a separate run with only the question as context and
 // no tools, and the primary then completes unaware of it.
 func TestSideQuestionDuringActiveRun(t *testing.T) {
-	dir, home := workspace(t)
+	dir, _ := workspace(t)
+	home := shortHome(t)
 	writeFile(t, "notes.txt", "hello\n")
 	g, p := gatedProvider(t, false)
 	env := append(p.env(), "CALLOSUM_HOME="+home)
+	startSessionHost(t, dir, env)
 
 	primary := spawn(t, dir, env, "--request-id", "primary-1", primaryTask)
 	line := primary.await(t, "conversation=")
@@ -256,19 +258,24 @@ func TestSideQuestionDuringActiveRun(t *testing.T) {
 // TestSideQuestionRefusals refuses to ask anything but a live run in this
 // workspace with the same provider binding, and sends nothing.
 func TestSideQuestionRefusals(t *testing.T) {
-	dir, home := workspace(t)
+	dir, _ := workspace(t)
+	home := shortHome(t)
 	g, p := gatedProvider(t, false)
 	env := append(p.env(), "CALLOSUM_HOME="+home)
+	startSessionHost(t, dir, env)
 	other := filepath.Join(t.TempDir(), "other")
 	if err := os.Mkdir(other, 0o700); err != nil {
 		t.Fatal(err)
 	}
 
+	startSessionHost(t, other, env)
 	primary := spawn(t, dir, env, "--request-id", "primary-2", primaryTask)
 	primaryRun := field(t, primary.await(t, "conversation="), "run=")
 	primary.until(t, g.arrived)
 
-	otherUpstream := slices.Concat(env, []string{"SOMA_UPSTREAM=other-upstream"})
+	// A hosted client does not override its host's environment. Test the
+	// bound-provider refusal at the runtime seam with different defaults.
+	otherUpstream := runtimeFixtureEnv(slices.Concat(env, []string{"SOMA_UPSTREAM=other-upstream"}))
 	for _, tc := range []struct {
 		name, dir string
 		env       []string
@@ -314,9 +321,11 @@ func TestSideQuestionRefusals(t *testing.T) {
 // TestSideQuestionCancellation interrupts a blocked ask: only the side run
 // stops, and the primary then completes.
 func TestSideQuestionCancellation(t *testing.T) {
-	dir, home := workspace(t)
+	dir, _ := workspace(t)
+	home := shortHome(t)
 	g, p := gatedProvider(t, true)
 	env := append(p.env(), "CALLOSUM_HOME="+home)
+	startSessionHost(t, dir, env)
 
 	primary := spawn(t, dir, env, primaryTask)
 	primaryRun := field(t, primary.await(t, "conversation="), "run=")
@@ -350,9 +359,11 @@ func TestSideQuestionCancellation(t *testing.T) {
 // conversation and a handoff there are refused before anything is sent or
 // recorded, while ask still works; once the run ends a prompt works again.
 func TestSecondAgentRunInDirectoryIsRefused(t *testing.T) {
-	dir, home := workspace(t)
+	dir, _ := workspace(t)
+	home := shortHome(t)
 	g, p := gatedProvider(t, false)
 	env := append(p.env(), "CALLOSUM_HOME="+home)
+	startSessionHost(t, dir, env)
 	_, diag, code := runChild(t, dir, env, "earlier")
 	if code != 0 {
 		t.Fatalf("earlier: status %d:\n%s", code, diag)

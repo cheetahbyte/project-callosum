@@ -21,9 +21,8 @@ import (
 // sees EOF once every one of them is gone; the child blocks opening the
 // release fifo until cleanup releases it.
 //
-// The interactive session runs its turns in its own process, so it owns
-// their shells exactly as this one-shot command does and is covered by the
-// same guard.
+// Embed the runtime so SIGKILL targets the shell owner, not a client
+// observing a saved chat.
 func TestKilledCommandLeavesNoShellRunning(t *testing.T) {
 	dir := t.TempDir()
 	alive, release := filepath.Join(dir, "alive"), filepath.Join(dir, "release")
@@ -66,8 +65,9 @@ func TestKilledCommandLeavesNoShellRunning(t *testing.T) {
 		_, _ = io.Copy(io.Discard, f)
 	}()
 
-	cmd := exec.CommandContext(t.Context(), sessionBinary(t), "--", "run it") //nolint:gosec // Runs the binary this package built.
-	cmd.Dir, cmd.Env = dir, p.env(t)
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^$", "--", "run it") //nolint:gosec // Re-executes the test binary with fixture arguments only.
+	cmd.Dir = dir
+	cmd.Env = runtimeFixtureEnv(append(p.env(t), "CALLOSUM_TEST_CHILD=1"))
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}

@@ -22,8 +22,8 @@ const interruptGrace = 2 * time.Second
 // editState is the state of a session in editor mode.
 type editState struct {
 	editor     *lineedit.Editor
-	work       *work                      // the working run, or nil
-	asked      map[int]context.CancelFunc // questions in flight
+	work       *work                           // the working run, or nil
+	asked      map[int]context.CancelCauseFunc // questions in flight
 	answers    chan answer
 	next       int  // the next question's key in asked
 	stopping   bool // an interrupt is stopping what is in flight
@@ -78,7 +78,7 @@ func (s *Session) busy() bool { return s.edit.work != nil || len(s.edit.asked) >
 // runEditor is the session loop in editor mode: it reads and edits input
 // all the time, also while a run and questions about it are in flight.
 func (s *Session) runEditor(ctx context.Context) error {
-	s.edit = editState{editor: lineedit.New(), asked: map[int]context.CancelFunc{}, answers: make(chan answer)}
+	s.edit = editState{editor: lineedit.New(), asked: map[int]context.CancelCauseFunc{}, answers: make(chan answer)}
 	s.edit.editor.EnableAxonKeys()
 	s.edit.editor.SetCompletion(func(text string) bool {
 		p := commandCompletion(text)
@@ -115,7 +115,7 @@ func (s *Session) runEditor(ctx context.Context) error {
 			}
 			if quit || k.err != nil {
 				input, ending = nil, true
-				s.cancelAll()
+				s.cancelAll(nil)
 			}
 			if k.err != nil && !errors.Is(k.err, io.EOF) {
 				result = k.err
@@ -134,7 +134,7 @@ func (s *Session) runEditor(ctx context.Context) error {
 			// A job of the session ended; the loop shows it.
 		case <-stopped:
 			stopped, input, ending, result = nil, nil, true, ctx.Err()
-			s.cancelAll()
+			s.cancelAll(nil)
 		case <-ticker.C:
 		}
 		if !s.busy() {
@@ -328,7 +328,7 @@ func (s *Session) ask(ctx context.Context, text string) {
 		s.unsent(text, fmt.Sprintf("%d questions are already being answered", maxQuestions))
 		return
 	}
-	qctx, cancel := context.WithCancel(ctx)
+	qctx, cancel := context.WithCancelCause(ctx)
 	key := s.edit.next
 	s.edit.next++
 	s.edit.asked[key] = cancel
@@ -357,7 +357,7 @@ func (s *Session) ask(ctx context.Context, text string) {
 
 // answered shows a question's answer as one block.
 func (s *Session) answered(a answer) {
-	s.edit.asked[a.key]()
+	s.edit.asked[a.key](nil)
 	delete(s.edit.asked, a.key)
 	question := []rune(strings.ReplaceAll(a.question, "\n", " "))
 	if len(question) > 40 {
@@ -428,7 +428,7 @@ func (s *Session) interrupt() bool {
 	case s.busy():
 		s.edit.stopping = true
 		s.edit.stopAt = time.Now()
-		s.cancelAll()
+		s.cancelAll(ErrInterruptRun)
 		if s.edit.work != nil {
 			s.screen.line("interrupting the run", true)
 		} else {
@@ -445,12 +445,12 @@ func (s *Session) interrupt() bool {
 }
 
 // cancelAll interrupts the working run and cancels the questions.
-func (s *Session) cancelAll() {
+func (s *Session) cancelAll(cause error) {
 	if w := s.edit.work; w != nil {
 		w.p.stopping = true
-		w.cancel()
+		w.cancel(cause)
 	}
 	for _, cancel := range s.edit.asked {
-		cancel()
+		cancel(cause)
 	}
 }

@@ -69,11 +69,14 @@ import Testing
     @Test func eachComposerKeepsItsOwnFilesAndSendsThem() async throws {
         let fixture = try Fixture()
         defer { fixture.remove() }
+        try fixture.write("", to: "host")
+        try fixture.write("invalid_request", to: "start.mode")
+        try fixture.bridge()
         let model = AppModel(defaults: UserDefaults(suiteName: "callosum-attach-\(UUID().uuidString)")!,
                              environment: ["PATH": "", "CALLOSUM_BIN": try fixture.script("callosum", #"""
             case "$1" in
               read) echo '{"version":1,"conversations":[],"threads":[],"runs":[],"truncated":false}'; exit 0 ;;
-              host) exit 1 ;;
+              host) exec '\#(fixture.root.path)/bridge' ;;
             esac
             for arg in "$@"; do printf '%s\n' "$arg"; done > '\#(fixture.root.path)/sent'
             echo 'callosum: refused' >&2
@@ -87,8 +90,9 @@ import Testing
         model.attachments = [file]
         model.draft = "Look"
         await model.requestFollowUp()?.value
-        let sent = try String(contentsOf: fixture.root.appendingPathComponent("sent"), encoding: .utf8)
-        #expect(sent == "--attach\n\(file.path)\n--\nLook\n")
+        let request = try #require(fixture.bridgeRequests().first { $0["op"] == AnyHashable("start") })
+        #expect(request["attachments"] == AnyHashable([file.path]))
+        #expect(request["prompt"] == AnyHashable("Look") && request["conversation_id"] == nil)
         #expect(model.attachments == [file], "a refused message returns whole")
         #expect(model.draft == "Look")
     }

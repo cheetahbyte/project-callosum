@@ -160,11 +160,12 @@ struct Fixture {
     ///
     /// `cancel` appends a `cancelled` outcome to the checkout's frames. Every
     /// request is appended to `requests.ndjson`.
-    func bridge() throws {
+    func bridge(onStart: String = "", refusal: String? = nil) throws {
         try script("bridge", #"""
             root='\#(root.path)'
             req=$(cat)
             printf '%s\n' "$req" >> "$root/requests.ndjson"
+            printf '%s\n' "$(pwd -P)" >> "$root/$(printf '%s' "$req" | sed -n 's/.*"op":"\([^" ]*\)".*/\1/p').cwd"
             field() { printf '%s' "$req" | sed -n "s/.*\"$1\":\"\([^\"]*\)\".*/\1/p"; }
             name=$(basename "$(pwd -P)")
             frames="$root/frames-$name"
@@ -187,15 +188,20 @@ struct Fixture {
             start)
               while [ -f "$root/start.hold" ] && [ -d "$root" ]; do sleep 0.02; done
               mode=ok
+              [ -f "$root/host" ] || mode=unavailable
               [ -f "$root/start.mode" ] && mode=$(cat "$root/start.mode")
               case "$mode" in
               ok)
                 conv=$(field conversation_id)
-                [ -n "$conv" ] || conv=conv-new
-                printf '{"version":1,"run":{"run_id":"run-%s","conversation_id":"%s","cursor":0,"status":"active"},"duplicate":false}\n' "$name" "$conv" ;;
+                run="run-$name"
+                if [ -z "$conv" ]; then first=true; conv=conv-new; else first=false; fi
+                workspace=$(pwd -P)
+                status=active
+                \#(onStart)
+                printf '{"version":1,"run":{"run_id":"%s","conversation_id":"%s","workspace":"%s","cursor":0,"status":"%s"},"duplicate":false}\n' "$run" "$conv" "$workspace" "$status" ;;
               silent) exit 1 ;;
               *)
-                printf '{"version":1,"error":{"code":"%s","message":"refused: %s"}}\n' "$mode" "$mode"
+                printf '{"version":1,"error":{"code":"%s","message":"%s"}}\n' "$mode" "\#(refusal ?? "refused: $mode")"
                 exit 1 ;;
               esac ;;
             observe)

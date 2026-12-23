@@ -23,15 +23,15 @@ import Testing
     @Test func installingTheCheckoutHostMakesTheAppUseIt() async throws {
         let h = try await Harness()
         defer { h.remove() }
-        #expect(h.app.runMode == .local)
+        #expect(h.app.hostAvailability.host == nil)
         try h.fixture.bridge()
         try h.fixture.write("", to: "host-follows-service")
         await h.perform(.install, on: h.services.runtime)
         #expect(h.services.runtime?.status.value?.running == true)
-        #expect(h.app.runMode == .hosted)
+        #expect(h.app.hostAvailability.host != nil)
         await h.perform(.stop, on: h.services.runtime)
         #expect(h.services.runtime?.status.value == ServiceStatus(installed: true, running: false, label: "test.checkout"))
-        #expect(h.app.runMode == .local)
+        #expect(h.app.hostAvailability.host == nil)
     }
 
     @Test func aRunningServiceIsNotTakenForAnAnsweringHost() async throws {
@@ -39,7 +39,7 @@ import Testing
         defer { h.remove() }
         await h.perform(.install, on: h.services.runtime)
         #expect(h.services.runtime?.status.value?.running == true)
-        #expect(h.app.hostAvailability.host == nil && h.app.runMode == .local)
+        #expect(h.app.hostAvailability.host == nil)
         await h.perform(.install, on: h.services.hub, listen: "10.0.0.2:7777")
         #expect(h.services.hub?.status.value?.running == true)
         #expect(h.services.computers?.isAnswering == false)

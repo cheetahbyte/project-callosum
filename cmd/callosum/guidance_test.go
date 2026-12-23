@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -20,6 +21,9 @@ func guidanceRequests(t *testing.T, args ...string) (reqs []wire.Request, diag s
 	t.Helper()
 	p := newScripted(t, func(int, wire.Request) string { return answer("done", "") })
 	p.setenv(t)
+	if !slices.Contains(args, "--ephemeral") {
+		startCurrentWorkspaceHost(t)
+	}
 	diag, code = runQuiet(args...)
 	return p.requests(), diag, code
 }
@@ -36,7 +40,7 @@ func filesContaining(t *testing.T, dir, s string) []string {
 	t.Helper()
 	var found []string
 	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
+		if err != nil || d.IsDir() || d.Type()&fs.ModeSocket != 0 {
 			return err
 		}
 		b, err := os.ReadFile(path) //nolint:gosec // Scans the test's own data directory.
@@ -102,6 +106,7 @@ func TestAskAndFollowUpSendNoGuidance(t *testing.T) {
 	writeFile(t, "AGENTS.md", guidanceSentinel+"\n")
 	g, p := gatedProvider(t, false)
 	env := append(p.env(), "CALLOSUM_HOME="+home)
+	startSessionHost(t, dir, env)
 	primary := spawn(t, dir, env, primaryTask)
 	line := primary.await(t, "conversation=")
 	conv, runID := field(t, line, "conversation="), field(t, line, "run=")
@@ -179,6 +184,7 @@ func TestContinuationSendsCurrentGuidanceOnce(t *testing.T) {
 	writeFile(t, "AGENTS.md", "old "+guidanceSentinel+"\n")
 	p := newScripted(t, func(int, wire.Request) string { return answer("done", "") })
 	p.setenv(t)
+	startCurrentWorkspaceHost(t)
 	diag, code := runQuiet("--retain-context", "first")
 	if code != 0 {
 		t.Fatalf("status %d: %s", code, diag)
@@ -249,7 +255,9 @@ func TestDelegatedChildrenReceiveNoGuidance(t *testing.T) {
 		}
 		return answer("waiting", "")
 	})
-	_, diag, code := runChild(t, dir, append(p.env(), "CALLOSUM_HOME="+home), rootTask)
+	env := append(p.env(), "CALLOSUM_HOME="+home)
+	startSessionHost(t, dir, env)
+	_, diag, code := runChild(t, dir, env, rootTask)
 	if code != 0 {
 		t.Fatalf("root: status %d:\n%s", code, diag)
 	}

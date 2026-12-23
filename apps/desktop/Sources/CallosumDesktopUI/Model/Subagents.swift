@@ -40,9 +40,8 @@ enum SubagentsTarget: Hashable, Sendable {
         case .conversation(let id):
             return target(executable: app.callosum, checkout: checkout.url, id: id)
         case .newConversation:
-            let local = app.followUp.flatMap { $0.checkout == checkout.path && $0.isStart ? $0.conversationID : nil }
             return target(executable: app.callosum, checkout: checkout.url,
-                          id: local ?? app.composerHostedRun?.conversationID)
+                          id: app.composerHostedRun?.conversationID)
         default:
             return nil
         }
@@ -50,7 +49,7 @@ enum SubagentsTarget: Hashable, Sendable {
 
     @MainActor static func hasActiveTurn(in app: AppModel) -> Bool {
         if let chat = app.standaloneChat { return chat.reply?.isRunning == true }
-        if let chat = app.agentChats.selected { return chat.foregroundTurn != nil }
+        if let chat = app.agentChats.selected { return chat.activeTurn != nil }
         if let run = app.composerHostedRun, run.isActive {
             // A lost stream may never deliver an end. The roster can still
             // keep refreshing if its durable read reports a running child.
@@ -59,12 +58,7 @@ enum SubagentsTarget: Hashable, Sendable {
             default: return true
             }
         }
-        guard let local = app.followUp, local.isRunning, local.checkout == app.selectedCheckout?.path else { return false }
-        switch app.detail {
-        case .conversation(let id): return local.conversationID == id
-        case .newConversation: return local.isStart
-        default: return false
-        }
+        return false
     }
 
     func read() async throws -> (subagents: SubagentsRead, context: ContextUsage?) {

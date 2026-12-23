@@ -1,6 +1,7 @@
 package hosted
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/cheetahbyte/project-callosum/internal/hosted/wire"
@@ -22,7 +23,12 @@ type eventLog struct {
 	bytes  int    // text bytes in the window
 	last   uint64 // cursor of the latest event; 0 before the first
 
+	diagnostics                                 []wire.Diagnostic
+	handoffOf, switchedFrom, followsRunID       string
+	recordBytes                                 int
 	runID, conversation, upstream, model, state string
+	workspace, ownerWorkspace, sideOf, sideKind string
+	localOnly                                   bool
 	saved, notOwned                             bool // see wire.Snapshot
 	status                                      wire.Status
 	text                                        strings.Builder // all text, not only the window
@@ -44,8 +50,13 @@ func newEventLog(maxEvents, maxBytes int) eventLog {
 func (l *eventLog) append(ev wire.Event) {
 	l.last++
 	l.events = append(l.events, entry{cursor: l.last, event: ev})
-	l.bytes += len(ev.Text)
+	l.bytes += eventBytes(ev)
 	switch ev.Kind {
+	case wire.EventDiagnostic:
+		l.diagnostics = append(l.diagnostics, *ev.Diagnostic)
+		if len(l.diagnostics) > 64 {
+			l.diagnostics = l.diagnostics[1:]
+		}
 	case wire.EventText:
 		l.text.WriteString(ev.Text)
 	case wire.EventState:
@@ -56,7 +67,7 @@ func (l *eventLog) append(ev wire.Event) {
 	default:
 	}
 	for l.retained() > 1 && (l.retained() > l.maxEvents || l.bytes > l.maxBytes) {
-		l.bytes -= len(l.events[l.head].event.Text)
+		l.bytes -= eventBytes(l.events[l.head].event)
 		l.events[l.head] = entry{}
 		l.head++
 	}
@@ -82,17 +93,20 @@ func (l *eventLog) oldest() uint64 {
 
 func (l *eventLog) snapshot() wire.Snapshot {
 	return wire.Snapshot{
-		RunID:          l.runID,
+		RunID:       l.runID,
+		Diagnostics: slices.Clone(l.diagnostics),
+		Workspace:   l.workspace, OwnerWorkspace: l.ownerWorkspace, SideOf: l.sideOf, SideKind: l.sideKind,
 		ConversationID: l.conversation,
-		Saved:          l.saved,
-		NotOwned:       l.notOwned,
-		Cursor:         l.last,
-		Status:         l.status,
-		Upstream:       l.upstream,
-		Model:          l.model,
-		State:          l.state,
-		Text:           l.text.String(), // shares the builder's bytes, which later appends never modify
-		Result:         l.result,
+		HandoffOf:      l.handoffOf, RecordBytes: l.recordBytes, SwitchedFrom: l.switchedFrom, FollowsRunID: l.followsRunID,
+		Saved:    l.saved,
+		NotOwned: l.notOwned,
+		Cursor:   l.last,
+		Status:   l.status,
+		Upstream: l.upstream,
+		Model:    l.model,
+		State:    l.state,
+		Text:     l.text.String(), // shares the builder's bytes, which later appends never modify
+		Result:   l.result,
 	}
 }
 

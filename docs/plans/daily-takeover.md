@@ -25,3 +25,10 @@ Use `callosum computer setup [--stdin]`, `callosum computer <connector verb>` an
 - Delegation owner: internal/inference, internal/delegation, internal/runtime/tree.go and delegation tests. Explicit worker/lead roles on existing delegate tool; maintain compatible validation and durable results. Focused race tests.
 - Authority owner: local shell OS protections for runtime data and control, in internal/localtools and its workspace constructors, internal/runtime/runtime.go. No broad build or network ban. Document limitations; verify commands directly.
 - Lead: nested launch refusal in CLI and shell environment contract, integrated assistant→coding→lead→worker proof, docs and full checks. No schema change. Collaborate on same tree; no agent commits.
+
+## Background chats (#19, 2efc835)
+
+- Hosted coding owner: internal/hosted and cmd/callosum/bridge.go, private local start fields name, worktree, revision, branch, machine; snapshot workspace, dedup and resume from original host. Direct tests for disconnect, refusal and observation. No new remote authority.
+- Swift coding owner: apps/desktop only. Route ordinary and configured sends over host bridge, remove foreground UI and client ownership. Keep navigation, observation and Stop. Verify Swift tests.
+- CLI owner: cmd/callosum ordinary prompt/resume and interactive clients, transport to running host. Keep supported options and explicit cancel, no fallback after errors. Verify with a real host.
+- Lead: local assistant and project chat lifetime, docs, combined verification. All shared root, no branch changes or agent commits.

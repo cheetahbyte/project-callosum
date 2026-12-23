@@ -25,33 +25,23 @@ private struct Harness {
                  git: fixture.root.appendingPathComponent("git"))
     }
 
-    /// A model whose `callosum` is the fixture script.
-    func modelWithCallosum(followUp: String = defaultFollowUp) throws -> AppModel {
-        let tool = try callosum(followUp: followUp)
+    func modelWithCallosum(onStart: String = defaultFollowUp, refusal: String? = nil) throws -> AppModel {
+        let tool = try callosum(onStart: onStart, refusal: refusal)
         return model(["CALLOSUM_BIN": tool.path])
     }
 
-    /// A model whose checkouts have no conversations until a start saves one.
-    func modelForStart(_ start: String = defaultStart) throws -> AppModel {
-        let tool = try fixture.callosum(followUp: defaultFollowUp, start: start, empty: true)
+    func modelForStart(_ onStart: String = defaultStart, refusal: String? = nil) throws -> AppModel {
+        let tool = try callosum(onStart: onStart, refusal: refusal, empty: true)
         return model(["CALLOSUM_BIN": tool.path])
     }
 
-    /// How many times a start was launched.
-    var starts: Int {
-        let log = try? String(contentsOf: fixture.root.appendingPathComponent("start.count"), encoding: .utf8)
-        return log?.split(separator: "\n").count ?? 0
-    }
+    var starts: Int { fixture.bridgeRequests().filter { $0["op"] == AnyHashable("start") }.count }
 
     @discardableResult
-    func callosum(followUp: String = defaultFollowUp) throws -> URL {
-        try fixture.callosum(followUp: followUp)
-    }
-
-    func followUpArguments() throws -> [String] { try fixture.arguments(of: "followup") }
-
-    var followUpLaunched: Bool {
-        FileManager.default.fileExists(atPath: fixture.root.appendingPathComponent("followup.log.argv").path)
+    func callosum(onStart: String = defaultFollowUp, refusal: String? = nil, empty: Bool = false) throws -> URL {
+        try fixture.write("", to: "host")
+        try fixture.bridge(onStart: onStart, refusal: refusal)
+        return try fixture.callosum(followUp: "exit 2", empty: empty)
     }
 
     func remove() {
@@ -60,31 +50,28 @@ private struct Harness {
     }
 }
 
-private let defaultFollowUp = """
-    echo 'conversation=conv-a run=run-9' >&2
-    echo 'callosum: earlier run run-2 operation op-2 tool=shell effect=unknown; it may have taken effect, verify before retrying' >&2
-    echo 'state=streaming' >&2
-    printf 'Hel'
-    sleep 0.05
-    printf 'lo'
-    : > "$root/sent"
-    echo 'an unparsed line' >&2
-    echo 'run=run-9 outcome=completed partial=false' >&2
-    """
+private let defaultFollowUp = #"""
+    run=run-9
+    touch "$root/sent"
+    cat > "$frames" <<'JSON'
+    {"cursor":1,"event":{"kind":"state","state":"streaming"}}
+    {"cursor":2,"event":{"kind":"text","text":"Hel"}}
+    {"cursor":3,"event":{"kind":"text","text":"lo"}}
+    {"cursor":4,"event":{"kind":"outcome","result":{"outcome":"completed"}}}
+    JSON
+    """#
 
-/// Accepted as conv-new, streams, then is saved in the directory it ran in.
-private let defaultStart = """
-    echo 'conversation=conv-new run=run-n' >&2
-    echo 'state=streaming' >&2
-    printf 'H'
-    for i in $(/usr/bin/seq 1 500); do
-        [ -f "$root/release-preview" ] && break
-        sleep 0.02
-    done
-    printf 'i'
-    pwd -P > "$root/started"
-    echo 'run=run-n outcome=completed partial=false' >&2
-    """
+private let defaultStart = #"""
+    run=run-n
+    echo '{"cursor":1,"event":{"kind":"text","text":"H"}}' > "$frames"
+    """#
+
+private let partialRun = #"""
+    run=run-5
+    echo '{"cursor":1,"event":{"kind":"text","text":"partial"}}' > "$frames"
+    """#
+
+private let refusalMessage = "set SOMA_URL before running inference"
 
 /// Waits until `condition` holds, for at most five seconds.
 @MainActor
@@ -217,7 +204,7 @@ private func openConversation(_ model: AppModel, _ harness: Harness) async {
         await model.openAdjacentConversation(1).value
         #expect(model.detail == .newConversation)
         #expect(model.draft == "don't send yet")
-        #expect(model.followUp == nil)
+        #expect(model.composerHostedRun == nil)
     }
 
     @Test func aRemovedCheckoutNeverOpensItsThreadInAnotherDirectory() async throws {
@@ -356,45 +343,59 @@ private func openConversation(_ model: AppModel, _ harness: Harness) async {
         model.draft = "first line\nsecond line"
         let sent = try #require(model.requestFollowUp())
         #expect(model.draft.isEmpty)
-        #expect(model.followUp?.isRunning == true)
+        #expect(model.composerHostedRun?.phase == .sending)
         #expect(!model.canRequestFollowUp)
         await sent.value
-        #expect(model.followUp?.text == "first line\nsecond line")
+        #expect(model.composerHostedRun?.text == "first line\nsecond line")
     }
 
-    @Test func aFollowUpSendsDirectlyAndNeverAddsAToolFlag() async throws {
+    @Test func aFollowUpUsesTheBridgeAndNeverAddsAToolOverride() async throws {
         let harness = try Harness()
         defer { harness.remove() }
         let model = try harness.modelWithCallosum()
         await openConversation(model, harness)
 
         model.draft = "-v hello"
-        #expect(!harness.followUpLaunched)
+        #expect(harness.starts == 0)
         await model.requestFollowUp()?.value
-        #expect(try harness.followUpArguments() == ["resume", "conv-a", "-v hello"])
-        #expect(try harness.fixture.directory(of: "followup") == harness.fixture.checkout.path)
+        let request = try #require(harness.fixture.bridgeRequests().first { $0["op"] == AnyHashable("start") })
+        #expect(request["conversation_id"] == AnyHashable("conv-a") && request["prompt"] == AnyHashable("-v hello"))
+        #expect(request["tool"] == nil && request["tools"] == nil)
+        #expect(try String(contentsOf: harness.fixture.root.appendingPathComponent("start.cwd"), encoding: .utf8) == harness.fixture.checkout.path + "\n")
     }
 
     @Test func theAnswerAndRunStreamIntoTheModelAndTheConversationIsReloaded() async throws {
         let harness = try Harness()
         defer { harness.remove() }
-        let model = try harness.modelWithCallosum()
+        let model = try harness.modelWithCallosum(onStart: #"""
+            run=run-9
+            touch "$root/sent"
+            cat > "$frames" <<'JSON'
+            {"cursor":1,"event":{"kind":"diagnostic","diagnostic":{"kind":"unknown_effect","run_id":"run-2","operation_id":"op-2","tool":"shell"}}}
+            {"cursor":2,"event":{"kind":"state","state":"streaming"}}
+            {"cursor":3,"event":{"kind":"text","text":"Hel"}}
+            JSON
+            """#)
         await openConversation(model, harness)
         #expect(model.turns.value?.count == 1)
 
         model.draft = "again"
         let task = try #require(model.requestFollowUp())
         #expect(model.draft.isEmpty)
-        #expect(model.followUp?.isRunning == true)
+        #expect(model.composerHostedRun?.phase == .sending)
         #expect(!model.canRequestFollowUp)
+        try #require(await eventually { model.composerHostedRun?.answer == "Hel" })
+        #expect(model.composerHostedRun?.state == "streaming")
+        try harness.fixture.append([#"{"cursor":4,"event":{"kind":"text","text":"lo"}}"#,
+                                    #"{"cursor":5,"event":{"kind":"outcome","result":{"outcome":"completed"}}}"#], to: "frames-checkout")
         await task.value
 
-        let session = try #require(model.followUp)
+        let session = try #require(model.composerHostedRun)
         #expect(session.answer == "Hello")
         #expect(session.runID == "run-9")
-        #expect(session.state == "streaming")
-        #expect(session.exitStatus == 0)
-        #expect(session.lines.map(\.style) == [.progress, .unknownEffect, .progress, .verbatim, .progress])
+        #expect(session.state == nil)
+        #expect(session.diagnostics.first?.kind == "unknown_effect" && session.diagnostics.first?.operationID == "op-2")
+        #expect(session.result?.outcome == "completed")
         #expect(model.activity == ["run-9"])
         #expect(model.turns.value?.map(\.runID) == ["run-7", "run-9"])
         #expect(model.turns.value?.map(\.prompt) == ["first", "again"])
@@ -402,8 +403,8 @@ private func openConversation(_ model: AppModel, _ harness: Harness) async {
         #expect(model.turns.value?.map(\.answer) == ["one", "two"])
         #expect(model.conversations.value?.map(\.id) == ["conv-a", "conv-b"])
 
-        model.dismissFollowUp()
-        #expect(model.followUp == nil)
+        model.dismissHostedRun(session.id)
+        #expect(model.composerHostedRun == nil)
     }
 
     @Test func aReloadedLocalRunAppearsOnceWithProgressEvenWhenItFailed() async throws {
@@ -493,27 +494,20 @@ private func openConversation(_ model: AppModel, _ harness: Harness) async {
     @Test func stopInterruptsTheFollowUp() async throws {
         let harness = try Harness()
         defer { harness.remove() }
-        let model = try harness.modelWithCallosum(followUp: """
-            sleep 20 &
-            child=$!
-            trap 'kill $child; echo state=stopping >&2; echo "run=run-5 outcome=cancelled partial=true" >&2; exit 130' INT
-            echo 'conversation=conv-a run=run-5' >&2
-            printf 'partial'
-            wait $child
-            """)
+        let model = try harness.modelWithCallosum(onStart: partialRun)
         await openConversation(model, harness)
 
         model.draft = "long task"
         let task = try #require(model.requestFollowUp())
-        #expect(await eventually { model.followUp?.answer == "partial" })
+        #expect(await eventually { model.composerHostedRun?.answer == "partial" })
         let start = ContinuousClock.now
-        model.stopFollowUp()
+        await model.stopHostedRun(try #require(model.composerHostedRun?.id)).value
         await task.value
 
         #expect(ContinuousClock.now - start < .seconds(5))
-        #expect(model.followUp?.exitStatus == 130)
-        #expect(model.followUp?.stopRequested == true)
-        #expect(model.followUp?.state == "stopping")
+        #expect(model.composerHostedRun?.result?.outcome == "cancelled")
+        #expect(model.composerHostedRun?.stopRequested == true)
+        #expect(harness.fixture.bridgeRequests().contains { $0["op"] == AnyHashable("cancel") && $0["run_id"] == AnyHashable("run-5") })
         #expect(model.activity == ["run-5"])
         #expect(model.draft.isEmpty, "a run was accepted, so the text is in the conversation")
     }
@@ -521,18 +515,15 @@ private func openConversation(_ model: AppModel, _ harness: Harness) async {
     @Test func aRefusedFollowUpSurfacesItsStatusAndMessageAndReturnsTheText() async throws {
         let harness = try Harness()
         defer { harness.remove() }
-        let model = try harness.modelWithCallosum(followUp: """
-            echo 'callosum: set SOMA_URL before running inference' >&2
-            exit 2
-            """)
+        try harness.fixture.write("invalid_request", to: "start.mode")
+        let model = try harness.modelWithCallosum(refusal: refusalMessage)
         await openConversation(model, harness)
 
         model.draft = "go"
         await model.requestFollowUp()?.value
 
-        #expect(model.followUp?.exitStatus == 2)
-        #expect(model.followUp?.messages == ["callosum: set SOMA_URL before running inference"])
-        #expect(model.followUp?.runID == nil)
+        #expect(model.composerHostedRun?.phase == .refused(code: .invalidRequest, message: refusalMessage))
+        #expect(model.composerHostedRun?.runID == nil)
         #expect(model.activity.isEmpty)
         #expect(model.draft == "go")
         #expect(model.turns.value?.count == 1)
@@ -552,21 +543,23 @@ private func openConversation(_ model: AppModel, _ harness: Harness) async {
         #expect(harness.starts == 0)
         let task = try #require(model.requestFollowUp())
         #expect(model.draft.isEmpty)
-        #expect(model.followUp?.isRunning == true)
-        #expect(model.followUp?.conversationID == nil)
+        #expect(model.composerHostedRun?.phase == .sending)
+        #expect(model.composerHostedRun?.conversationID == nil)
         // The stream is shown while the start is still on the new-conversation page.
-        #expect(await eventually { model.followUp?.answer == "H" })
+        #expect(await eventually { model.composerHostedRun?.answer == "H" })
         #expect(model.detail == .newConversation)
-        #expect(model.followUp?.conversationID == "conv-new")
-        #expect(model.followUp?.runID == "run-n")
-        try Data().write(to: harness.fixture.root.appendingPathComponent("release-preview"))
+        #expect(model.composerHostedRun?.conversationID == "conv-new")
+        #expect(model.composerHostedRun?.runID == "run-n")
+        try harness.fixture.write(harness.checkout.path, to: "started")
+        try harness.fixture.append([#"{"cursor":2,"event":{"kind":"text","text":"i"}}"#,
+                                    #"{"cursor":3,"event":{"kind":"outcome","result":{"outcome":"completed"}}}"#], to: "frames-checkout")
         await task.value
 
-        #expect(try harness.fixture.arguments(of: "start") == ["--", "resume"])
-        #expect(try harness.fixture.directory(of: "start") == harness.fixture.checkout.path)
+        #expect(harness.fixture.bridgeRequests().first { $0["op"] == AnyHashable("start") }?["prompt"] == AnyHashable("resume"))
+        #expect(try String(contentsOf: harness.fixture.root.appendingPathComponent("start.cwd"), encoding: .utf8) == harness.checkout.path + "\n")
         #expect(harness.starts == 1)
-        #expect(model.followUp?.answer == "Hi")
-        #expect(model.followUp?.exitStatus == 0)
+        #expect(model.composerHostedRun?.answer == "Hi")
+        #expect(model.composerHostedRun?.result?.outcome == "completed")
         #expect(model.conversations.value?.map(\.id) == ["conv-new"])
         #expect(model.detail == .conversation("conv-new"))
         #expect(model.turns.value?.map(\.runID) == ["run-n"])
@@ -599,10 +592,10 @@ private func openConversation(_ model: AppModel, _ harness: Harness) async {
     @Test func aFailedRunSaysSoAndItsNoticeOpensTheConversation() async throws {
         let harness = try Harness()
         defer { harness.remove() }
-        let model = try harness.modelWithCallosum(followUp: """
-            echo 'conversation=conv-a run=run-9' >&2
-            exit 1
-            """)
+        let model = try harness.modelWithCallosum(onStart: #"""
+            run=run-9
+            echo '{"cursor":1,"event":{"kind":"outcome","result":{"outcome":"failed"}}}' > "$frames"
+            """#)
         var notices: [WorkNotice] = []
         model.onWorkFinished = { notices.append($0) }
         await openConversation(model, harness)
@@ -620,44 +613,37 @@ private func openConversation(_ model: AppModel, _ harness: Harness) async {
     @Test func aRefusedStartKeepsTheDraftAndStaysOnTheNewConversation() async throws {
         let harness = try Harness()
         defer { harness.remove() }
-        let model = try harness.modelForStart("""
-            echo 'callosum: set SOMA_URL before running inference' >&2
-            exit 1
-            """)
+        try harness.fixture.write("invalid_request", to: "start.mode")
+        let model = try harness.modelForStart(refusal: refusalMessage)
         await model.selectCheckout(harness.checkout).value
         await model.newConversation().value
         model.draft = "first line\nsecond line"
         await model.requestFollowUp()?.value
 
         #expect(harness.starts == 1)
-        #expect(model.followUp?.exitStatus == 1)
-        #expect(model.followUp?.messages == ["callosum: set SOMA_URL before running inference"])
-        #expect(model.followUp?.conversationID == nil)
+        #expect(model.composerHostedRun?.phase == .refused(code: .invalidRequest, message: refusalMessage))
+        #expect(model.composerHostedRun?.conversationID == nil)
         #expect(model.draft == "first line\nsecond line")
         #expect(model.detail == .newConversation)
         #expect(model.conversations == .loaded([]))
         #expect(model.activity.isEmpty)
     }
 
-    @Test func stoppingAStartBeforeItIsAcceptedKeepsTheDraft() async throws {
+    @Test func quittingBeforeAdmissionDoesNotSendCancel() async throws {
         let harness = try Harness()
         defer { harness.remove() }
-        let model = try harness.modelForStart("""
-            sleep 20 &
-            child=$!
-            trap 'kill $child; exit 130' INT
-            echo 'callosum: project_guidance=skipped' >&2
-            wait $child
-            """)
-        await model.selectCheckout(harness.checkout).value
-        await model.newConversation().value
+        try harness.fixture.write("invalid_request", to: "start.mode")
+        try harness.fixture.write("", to: "start.hold")
+        let model = try harness.modelForStart(refusal: refusalMessage)
+        await model.selectCheckout(harness.checkout, detail: .newConversation).value
         model.draft = "long task"
         let task = try #require(model.requestFollowUp())
-        #expect(await eventually { model.followUp?.lines.isEmpty == false })
-        model.stopFollowUp()
+        try #require(await eventually { harness.starts == 1 })
+        #expect(model.composerHostedRun?.canStop == false)
+        model.prepareToQuit()
+        try FileManager.default.removeItem(at: harness.fixture.root.appendingPathComponent("start.hold"))
         await task.value
-
-        #expect(model.followUp?.exitStatus == 130)
+        #expect(!harness.fixture.bridgeRequests().contains { $0["op"] == AnyHashable("cancel") })
         #expect(model.draft == "long task")
         #expect(model.detail == .newConversation)
     }
@@ -665,24 +651,21 @@ private func openConversation(_ model: AppModel, _ harness: Harness) async {
     @Test func stoppingAnAcceptedStartOpensTheSavedConversation() async throws {
         let harness = try Harness()
         defer { harness.remove() }
-        let model = try harness.modelForStart("""
-            sleep 20 &
-            child=$!
-            trap 'kill $child; pwd -P > "$root/started"; echo "run=run-n outcome=cancelled partial=true" >&2; exit 130' INT
-            echo 'conversation=conv-new run=run-n' >&2
-            printf 'partial'
-            wait $child
-            """)
+        let model = try harness.modelForStart(#"""
+            run=run-n
+            echo '{"cursor":1,"event":{"kind":"text","text":"partial"}}' > "$frames"
+            """#)
         await model.selectCheckout(harness.checkout).value
         await model.newConversation().value
         model.draft = "long task"
         let task = try #require(model.requestFollowUp())
-        #expect(await eventually { model.followUp?.answer == "partial" })
+        #expect(await eventually { model.composerHostedRun?.answer == "partial" })
+        try harness.fixture.write(harness.checkout.path, to: "started")
         model.draft = "typed while it ran"
-        model.stopFollowUp()
+        await model.stopHostedRun(try #require(model.composerHostedRun?.id)).value
         await task.value
 
-        #expect(model.followUp?.exitStatus == 130)
+        #expect(model.composerHostedRun?.result?.outcome == "cancelled")
         #expect(model.detail == .conversation("conv-new"))
         #expect(model.draft == "typed while it ran", "text typed during the run moves with the conversation")
     }
@@ -698,8 +681,45 @@ private func openConversation(_ model: AppModel, _ harness: Harness) async {
             alpha='\#(alpha.path)'; beta='\#(beta.path)'
             case "$1 $2" in
               'host bridge')
-                cat >/dev/null
-                echo '{"version":1,"error":{"code":"unavailable","message":"no host"}}'; exit 1 ;;
+                req=$(cat)
+                field() { printf '%s' "$req" | sed -n "s/.*\"$1\":\"\([^\"]*\)\".*/\1/p"; }
+                case "$(field op)" in
+                  status) echo '{"version":1,"host":{"instance_id":"coding","pid":1,"durable":true,"workspace":"/w"}}' ;;
+                  list) echo '{"version":1,"runs":[]}' ;;
+                  start)
+                    conv=$(field conversation_id)
+                    if [ -n "$conv" ]; then
+                      [ "$conv" = alpha ] || exit 2
+                      [ "$(pwd -P)" = "$root/$conv worktree" ] || exit 2
+                      cd '\#(source)' || exit 2 # bridge resolves the saved conversation's owner
+                      pwd -P > "$root/resume-$conv"
+                      printf '{"version":1,"run":{"run_id":"next-%s","conversation_id":"%s","workspace":"%s","owner_workspace":"%s","cursor":0,"status":"ended","result":{"outcome":"completed"}}}\n' "$conv" "$conv" "$root/$conv worktree" '\#(source)'
+                      exit 0
+                    fi
+                    name=$(field name)
+                    [ "$(pwd -P)" = '\#(source)' ] && [ "$(field branch)" = "$name" ] || exit 2
+                    [ "$(field revision)" = HEAD ] && [ "$(field machine)" = local ] || exit 2
+                    case "$req" in *'"worktree":true'*) ;; *) exit 2 ;; esac
+                    mkdir "$root/$name worktree" || exit 2
+                    printf '{"version":1,"run":{"run_id":"run-%s","conversation_id":"%s","workspace":"%s","owner_workspace":"%s","cursor":0,"status":"active"}}\n' "$name" "$name" "$root/$name worktree" '\#(source)' ;;
+                  observe)
+                    name=$(field run_id); name=${name#run-}
+                    [ "$(pwd -P)" = '\#(source)' ] || exit 2
+                    printf '{"version":1,"frame":{"cursor":1,"event":{"kind":"text","text":"streaming %s"}}}\n' "$name"
+                    while [ -d "$root" ] && [ ! -f "$root/release-$name" ]; do sleep 0.02; done
+                    [ -f "$root/release-$name" ] || exit 1
+                    printf '{"version":1,"frame":{"cursor":2,"event":{"kind":"outcome","result":{"outcome":"%s"}}}}\n' "$(cat "$root/release-$name")" ;;
+                  steer)
+                    pwd -P > "$root/steer-$(field run_id)"
+                    printf '%s' "$(field message)" > "$root/steering-text"
+                    echo '{"version":1,"steering_id":"steer-1"}' ;;
+                  cancel)
+                    name=$(field run_id); name=${name#run-}
+                    [ "$(pwd -P)" = '\#(source)' ] || exit 2
+                    echo cancelled > "$root/release-$name"
+                    printf '{"version":1,"run":{"run_id":"run-%s","cursor":0,"status":"stopping"}}\n' "$name" ;;
+                  *) exit 2 ;;
+                esac; exit 0 ;;
               'read threads')
                 printf '{"version":1,"threads":['
                 separator=''
@@ -712,29 +732,7 @@ private func openConversation(_ model: AppModel, _ harness: Harness) async {
               'read conversations') echo '{"version":1,"conversations":[]}'; exit 0 ;;
               'read conversation') printf '{"version":1,"id":"%s","turns":[]}\n' "$3"; exit 0 ;;
             esac
-            case "$1" in
-              --name)
-                name=$2
-                [ "$3" = --worktree ] && [ "$4" = --branch ] && [ "$5" = "$name" ] && [ "$6" = -- ] || exit 2
-                mkdir "$root/$name worktree" || exit 2
-                path="$root/$name worktree"
-                encoded=$(printf '%s' "$path" | /usr/bin/base64)
-                trap 'echo "run=run-$name outcome=cancelled" >&2; exit 130' INT
-                printf 'conversation=%s run=run-%s checkout_b64=%s\n' "$name" "$name" "$encoded" >&2
-                printf 'streaming %s' "$name"
-                for i in $(/usr/bin/seq 1 400); do
-                  [ -e "$root/release-$name" ] && exit 0
-                  sleep 0.02
-                done
-                exit 2 ;;
-              steer)
-                pwd -P > "$root/steer-$2"
-                printf '%s' "$3" > "$root/steering-text" ;;
-              resume)
-                pwd -P > "$root/resume-$2"
-                echo "conversation=$2 run=next-$2" >&2 ;;
-              *) exit 2 ;;
-            esac
+            exit 2
             """#)
         try harness.fixture.script("git", #"""
             printf 'worktree %s\nHEAD 1234\nbranch refs/heads/main\n\n' '\#(source)'
@@ -744,22 +742,22 @@ private func openConversation(_ model: AppModel, _ harness: Harness) async {
             """#)
         let model = harness.model(["CALLOSUM_BIN": tool.path])
         await model.selectProject(source).value
-        model.composerStartOptions = .init(name: "alpha", worktree: true, branch: "alpha")
+        model.composerStartOptions = .init(name: "alpha", worktree: true, branch: "alpha", revision: "HEAD", machine: "local")
         model.draft = "first prompt"
         let first = try #require(model.requestFollowUp())
-        try #require(await eventually { model.followUp?.answer == "streaming alpha" && model.detail == .conversation("alpha") })
+        try #require(await eventually { model.composerHostedRun?.answer == "streaming alpha" && model.detail == .conversation("alpha") })
         #expect(model.selectedCheckout?.path == alpha.path)
         await model.newConversation().value
         model.draft = "do not start in the busy checkout"
         #expect(model.requestFollowUp() == nil)
 
         await model.selectCheckout(harness.checkout, detail: .newConversation).value
-        model.composerStartOptions = .init(name: "beta", worktree: true, branch: "beta")
+        model.composerStartOptions = .init(name: "beta", worktree: true, branch: "beta", revision: "HEAD", machine: "local")
         model.draft = "second prompt"
         let second = try #require(model.requestFollowUp())
         defer { try? Data().write(to: harness.fixture.root.appendingPathComponent("release-beta")) }
         try #require(await eventually {
-            model.followUp?.answer == "streaming beta" && model.projectThreads.value?.count == 2
+            model.composerHostedRun?.answer == "streaming beta" && model.projectThreads.value?.count == 2
         })
         #expect(model.selectedCheckout?.path == beta.path)
         #expect(model.isWorking(conversation: "alpha"))
@@ -767,15 +765,16 @@ private func openConversation(_ model: AppModel, _ harness: Harness) async {
         let alphaThread = try #require(model.projectThreads.value?.first { $0.title == "alpha" })
         await model.openThread(alphaThread).value
         #expect(model.detail == .conversation("alpha"))
-        #expect(model.followUp?.answer == "streaming alpha")
+        #expect(model.composerHostedRun?.answer == "streaming alpha")
         model.draft = "steer alpha only"
-        await model.steerForeground()?.value
+        await model.steerFromComposer().value
         #expect(try String(contentsOf: harness.fixture.root.appendingPathComponent("steer-run-alpha"), encoding: .utf8)
-            .trimmingCharacters(in: .whitespacesAndNewlines) == alpha.path)
+            .trimmingCharacters(in: .whitespacesAndNewlines) == source)
+        #expect(try String(contentsOf: harness.fixture.root.appendingPathComponent("steering-text"), encoding: .utf8) == "steer alpha only")
         #expect(model.canStopReply(in: alphaThread))
         model.stopReply(in: alphaThread)
         await first.value
-        #expect(model.followUp?.exitStatus == 130)
+        #expect(model.composerHostedRun?.result?.outcome == "cancelled")
         #expect(!model.isWorking(conversation: "alpha"))
         #expect(model.isWorking(conversation: "beta"))
 
@@ -786,8 +785,9 @@ private func openConversation(_ model: AppModel, _ harness: Harness) async {
         fresh.draft = "continue alpha"
         await (try #require(fresh.requestFollowUp())).value
         #expect(try String(contentsOf: harness.fixture.root.appendingPathComponent("resume-alpha"), encoding: .utf8)
-            .trimmingCharacters(in: .whitespacesAndNewlines) == alpha.path)
-        try Data().write(to: harness.fixture.root.appendingPathComponent("release-beta"))
+            .trimmingCharacters(in: .whitespacesAndNewlines) == source)
+        #expect(fresh.composerHostedRun?.checkout == alpha.path)
+        try harness.fixture.write("completed", to: "release-beta")
         await second.value
     }
 
@@ -796,16 +796,7 @@ private func openConversation(_ model: AppModel, _ harness: Harness) async {
         defer { harness.remove() }
         let other = harness.fixture.root.appendingPathComponent("other")
         try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
-        let model = try harness.modelForStart("""
-            echo 'conversation=conv-new run=run-n' >&2
-            # Keep the first run active until the checkout switch has been checked.
-            for i in $(/usr/bin/seq 1 500); do
-                [ -f "$root/release-start" ] && break
-                sleep 0.02
-            done
-            pwd -P > "$root/started"
-            printf 'done'
-            """)
+        let model = try harness.modelForStart()
         await model.selectCheckout(harness.checkout).value
         await model.newConversation().value
         model.draft = "go"
@@ -814,11 +805,12 @@ private func openConversation(_ model: AppModel, _ harness: Harness) async {
         await model.newConversation().value
         model.draft = "other draft"
         #expect(model.canRequestFollowUp, "an independent checkout can start its own chat")
-        try Data().write(to: harness.fixture.root.appendingPathComponent("release-start"))
+        try harness.fixture.write(harness.checkout.path, to: "started")
+        try harness.fixture.append([#"{"cursor":2,"event":{"kind":"outcome","result":{"outcome":"completed"}}}"#], to: "frames-checkout")
         await task.value
 
         #expect(harness.starts == 1)
-        #expect(try harness.fixture.directory(of: "start") == harness.fixture.checkout.path)
+        #expect(try String(contentsOf: harness.fixture.root.appendingPathComponent("start.cwd"), encoding: .utf8) == harness.checkout.path + "\n")
         #expect(model.selectedCheckout?.path == other.path)
         #expect(model.detail == .newConversation)
         #expect(model.draft == "other draft")
@@ -876,7 +868,7 @@ private func openConversation(_ model: AppModel, _ harness: Harness) async {
         await model.selectDetail(.conversation("conv-a")).value
         model.draft = "a private prompt"
         await model.requestFollowUp()?.value
-        #expect(model.followUp?.exitStatus == 0)
+        #expect(model.composerHostedRun?.result?.outcome == "completed")
         model.addRun("run-1")
 
         let stored = try #require(harness.defaults.persistentDomain(forName: harness.suite))

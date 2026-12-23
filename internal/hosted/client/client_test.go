@@ -121,7 +121,7 @@ func TestSnapshotAndCancelEscapeRunID(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if res != snap {
+			if !reflect.DeepEqual(res, snap) {
 				t.Errorf("snapshot = %+v", res)
 			}
 			r := <-got

@@ -43,6 +43,11 @@ type bridgeRequest struct {
 	Model          string      `json:"model,omitempty"`
 	Effort         string      `json:"effort,omitempty"`
 	Skill          bridgeSkill `json:"skill,omitempty"`
+	Name           string      `json:"name,omitempty"`
+	Worktree       bool        `json:"worktree,omitempty"`
+	Revision       string      `json:"revision,omitempty"`
+	Branch         string      `json:"branch,omitempty"`
+	Machine        string      `json:"machine,omitempty"`
 	Attachments    []string    `json:"attachments,omitempty"`
 	ConversationID string      `json:"conversation_id,omitempty"`
 	RunID          string      `json:"run_id,omitempty"`
@@ -118,7 +123,10 @@ func hostBridge(args []string, in io.Reader, out io.Writer) int {
 	if msg != "" {
 		return b.fail(wire.CodeInvalidRequest, msg)
 	}
-	rt := hostRuntime()
+	rt, workspace, resolved := bridgeWorkspace(req.ConversationID)
+	if !resolved {
+		return b.fail(wire.CodeInternal, "cannot resolve the conversation's local host; nothing was sent")
+	}
 	path, err := socketPath(rt, "")
 	if err != nil {
 		if req.Op == "usage" {
@@ -160,11 +168,11 @@ func hostBridge(args []string, in io.Reader, out io.Writer) int {
 		}
 		return b.write(bridgeRuns{Version: bridgeVersion, Runs: runs})
 	case "start":
-		// The host checks the workspace it serves against this directory.
-		workspace, _ := os.Getwd()
+		// The host checks the asserted owner workspace before starting.
 		started, err := c.Start(cctx, wire.StartRequest{
 			RequestID: req.RequestID, Prompt: req.Prompt, ConversationID: req.ConversationID, Workspace: workspace,
 			Upstream: req.Upstream, Model: req.Model, Effort: req.Effort, Skill: string(req.Skill), Attachments: req.Attachments,
+			Name: req.Name, Worktree: req.Worktree, Revision: req.Revision, Branch: req.Branch, Machine: req.Machine,
 		})
 		if err != nil {
 			return b.refused(err, true)
@@ -183,6 +191,25 @@ func hostBridge(args []string, in io.Reader, out io.Writer) int {
 		}
 		return b.write(bridgeSteered{Version: bridgeVersion, SteeringID: steered.SteeringID})
 	}
+}
+
+// bridgeWorkspace resolves the socket owner when the caller is in a placed checkout.
+func bridgeWorkspace(conversation string) (*runtime.Runtime, string, bool) {
+	rt := hostRuntime()
+	workspace, _ := os.Getwd()
+	if conversation != "" {
+		call, stop := context.WithTimeout(context.Background(), hostCallTimeout)
+		origin, err := rt.PlacedConversationOrigin(call, conversation)
+		stop()
+		if err != nil && !errors.Is(err, runtime.ErrConversationNotFound) {
+			return nil, "", false
+		}
+		if origin != "" {
+			workspace = origin
+			rt = runtimeIn(dataDir(), origin)
+		}
+	}
+	return rt, workspace, true
 }
 
 // readBridgeRequest reads and validates the one request on in. msg is a
@@ -219,9 +246,9 @@ func (r bridgeRequest) validate() string {
 		"usage":   {},
 		"list":    {},
 		"start":   {requestID: true, prompt: true, conversation: true, modelSelection: true, skill: true, attachments: true},
-		"observe": {runID: true, after: true},
-		"cancel":  {runID: true},
-		"steer":   {runID: true, requestID: true, message: true},
+		"observe": {conversation: true, runID: true, after: true},
+		"cancel":  {conversation: true, runID: true},
+		"steer":   {conversation: true, runID: true, requestID: true, message: true},
 	}
 	f, ok := allowed[r.Op]
 	switch {

@@ -61,6 +61,9 @@ import (
 func TestMain(m *testing.M) {
 	if os.Getenv("CALLOSUM_TEST_CHILD") == "1" {
 		installChildSeams()
+		if os.Getenv("CALLOSUM_TEST_LOCAL_RUNTIME") == "1" {
+			os.Exit(runWithSavedChat(os.Args[3:], os.Stdout, os.Stderr, standaloneChatCommand))
+		}
 		os.Exit(run(os.Args[3:], os.Stdout, os.Stderr))
 	}
 	os.Exit(runWithSessionDir(m))
@@ -188,6 +191,12 @@ func holdWriteLock() *sql.Tx {
 		panic(err)
 	}
 	return tx
+}
+
+// runtimeFixtureEnv embeds the runtime in the fixture process so a crash,
+// interrupt or injected storage fault targets the owner, not a CLI client.
+func runtimeFixtureEnv(env []string) []string {
+	return append(append([]string(nil), env...), "CALLOSUM_TEST_LOCAL_RUNTIME=1")
 }
 
 // runChild runs the command in a new process in dir with only env set and
