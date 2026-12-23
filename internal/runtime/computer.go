@@ -67,6 +67,12 @@ func (rt *Runtime) attachComputers(req Request, withTools bool) (runComputers, e
 		}
 		return nil, nil
 	}
+	if req.sessionRemoteOnly {
+		if p := rt.pairedComputers(false); p != nil {
+			return remoteComputer{hub: p.client, computer: req.Computer, workspace: req.ComputerWorkspace}, nil
+		}
+		return nil, machineInput("the selected Computer owner is unavailable; no work started")
+	}
 	if rt.opt.Computers == nil {
 		return nil, &inference.InputError{Field: "computer", Message: "this runtime has no paired computers; nothing was started or sent"}
 	}

@@ -273,6 +273,7 @@ type Request struct {
 	// and nothing is persisted. Both or neither are set. Without them the
 	// run can discover and use every Computer paired with this runtime.
 	Computer, ComputerWorkspace string
+	sessionRemoteOnly           bool
 	// Skills names the skills to activate for this agent run only, in
 	// order, at most MaxSkills. They are sent labeled untrusted in the
 	// system prompt, count toward the context limit and are never saved:
@@ -326,8 +327,8 @@ type Request struct {
 	assistantChatID         string
 	projectChatWorkID       string
 	projectSessionReplyTo   string
-	projectChatStartSession func(string) error
-	assistantChatStartWork  func(project, instructions string) error
+	projectChatStartSession func(inference.SessionStart) error
+	assistantChatStartWork  func(inference.SessionStart) error
 	chatMCPAssistantID      string // set only by a user-started dedicated assistant chat
 }
 

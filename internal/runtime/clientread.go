@@ -54,18 +54,19 @@ type (
 	}
 	// TurnItem is one prompt with its steering and answer.
 	TurnItem struct {
-		RunID               string              `json:"run_id"`
-		Prompt              string              `json:"prompt"`
-		Attachments         []AttachmentItem    `json:"attachments,omitempty"`
-		Steering            []SteeringItem      `json:"steering"`
-		Outcome             string              `json:"outcome"` // a run outcome, a recovery disposition or "unfinished"
-		Answer              string              `json:"answer"`
-		CommentaryEnds      []int               `json:"commentary_ends,omitempty"`
-		ElapsedMS           *int64              `json:"elapsed_ms,omitempty"`
-		Activity            []string            `json:"activity,omitempty"` // the distinct tools of ActivitySummary
-		ActivitySummary     []ActivityItem      `json:"activity_summary,omitempty"`
-		ProjectSession      *ProjectSessionItem `json:"project_session,omitempty"`
-		ProjectSessionReply bool                `json:"project_session_reply,omitempty"`
+		RunID               string               `json:"run_id"`
+		Prompt              string               `json:"prompt"`
+		Attachments         []AttachmentItem     `json:"attachments,omitempty"`
+		Steering            []SteeringItem       `json:"steering"`
+		Outcome             string               `json:"outcome"` // a run outcome, a recovery disposition or "unfinished"
+		Answer              string               `json:"answer"`
+		CommentaryEnds      []int                `json:"commentary_ends,omitempty"`
+		ElapsedMS           *int64               `json:"elapsed_ms,omitempty"`
+		Activity            []string             `json:"activity,omitempty"` // the distinct tools of ActivitySummary
+		ActivitySummary     []ActivityItem       `json:"activity_summary,omitempty"`
+		ProjectSession      *ProjectSessionItem  `json:"project_session,omitempty"`
+		ProjectSessions     []ProjectSessionItem `json:"project_sessions,omitempty"`
+		ProjectSessionReply bool                 `json:"project_session_reply,omitempty"`
 		// ProjectWork lists the work an assistant's main chat turn started.
 		ProjectWork []ProjectWorkItem `json:"project_work,omitempty"`
 	}
@@ -280,11 +281,11 @@ func readConversation(ctx context.Context, store *history.Store, workspace, id s
 	if err != nil {
 		return ConversationView{}, err
 	}
-	bySource := make(map[string]*ProjectSessionItem, len(sessions))
+	bySource := make(map[string][]ProjectSessionItem, len(sessions))
 	for _, session := range sessions {
-		bySource[session.SourceRunID] = &ProjectSessionItem{
+		bySource[session.SourceRunID] = append(bySource[session.SourceRunID], ProjectSessionItem{
 			ConversationID: session.ConversationID, RunID: session.RunID, Outcome: session.Outcome,
-		}
+		})
 	}
 	subagents, err := readSubagents(ctx, store, id)
 	if err != nil {
@@ -321,7 +322,7 @@ func readConversation(ctx context.Context, store *history.Store, workspace, id s
 		view.Turns = append(view.Turns, TurnItem{
 			RunID: t.RunID, Prompt: t.Prompt, Attachments: files, Steering: steering, Outcome: t.Outcome,
 			Answer: t.Answer, CommentaryEnds: t.CommentaryEnds, ElapsedMS: t.ElapsedMS, Activity: t.Activity, ActivitySummary: summary,
-			ProjectSession: bySource[t.RunID], ProjectSessionReply: t.ProjectSessionReply,
+			ProjectSession: firstProjectSession(bySource[t.RunID]), ProjectSessions: parallelProjectSessions(bySource[t.RunID]), ProjectSessionReply: t.ProjectSessionReply,
 		})
 	}
 	return view, nil
@@ -427,4 +428,18 @@ func digestItem(d *Digest) *DigestItem {
 		return nil
 	}
 	return &DigestItem{SHA256: d.SHA256, Size: d.Size}
+}
+
+func firstProjectSession(items []ProjectSessionItem) *ProjectSessionItem {
+	if len(items) == 0 {
+		return nil
+	}
+	return &items[0]
+}
+
+func parallelProjectSessions(items []ProjectSessionItem) []ProjectSessionItem {
+	if len(items) < 2 {
+		return nil
+	}
+	return items
 }

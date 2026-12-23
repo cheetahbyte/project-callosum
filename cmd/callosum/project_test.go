@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 	"github.com/cheetahbyte/soma/pkg/wire"
@@ -257,5 +258,76 @@ func TestProjectAgentAddAndRemoveByProjectNameFromAnyDirectory(t *testing.T) {
 	}
 	if _, _, code := projectRun(t, "agent", "add", "ada", "nowhere"); code != 1 {
 		t.Fatalf("unknown project: status %d, want 1", code)
+	}
+}
+
+func TestProjectAssignmentAcceptsWorktreeOptions(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("CALLOSUM_HOME", t.TempDir())
+	if _, diag, code := projectRun(t, "assign", "--worktree", "--branch", "feature", "ada", "task"); code != 1 || !strings.Contains(diag, "not attached") {
+		t.Fatalf("expected the assignment to resolve the project: status=%d, %s", code, diag)
+	}
+}
+
+func TestProjectAssignmentCLIIsolatesWorkAndRefusesBusySource(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("CALLOSUM_HOME", t.TempDir())
+	head := fixtureRepo(t, dir)
+	started, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	gateway := newScripted(t, func(n int, _ wire.Request) string {
+		if n == 0 {
+			close(started)
+			<-release
+		}
+		return answer("done", "")
+	})
+	gateway.setenv(t)
+	assistantOK(t, "create", "ada")
+	var p runtime.ProjectReadView
+	projectJSON(t, &p, "create", "callosum")
+	projectJSON(t, &p, "agent", "add", "ada")
+	go func() {
+		defer close(done)
+		var out, diag bytes.Buffer
+		if code := run([]string{"project", "assign", "ada", "hold source"}, &out, &diag); code != 0 {
+			t.Errorf("hold assignment: %d %s", code, diag.String())
+		}
+	}()
+	defer func() { close(release); <-done }()
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("source did not start")
+	}
+	if _, diag, code := projectRun(t, "assign", "ada", "busy"); code == 0 || !strings.Contains(diag, "using this directory") {
+		t.Fatalf("busy assignment: %d %s", code, diag)
+	}
+	var work agentRunView
+	projectJSON(t, &work, "assign", "--json", "--id", "isolated", "--name", "Second session", "--worktree", "--revision", head, "--branch", "cli-assignment", "ada", "separate task")
+	if work.Run.Outcome != "completed" || len(gateway.requests()) != 2 {
+		t.Fatalf("assignment = %+v, requests = %d", work, len(gateway.requests()))
+	}
+	projectJSON(t, &p, "status")
+	if len(p.Workspaces) != 2 {
+		t.Fatalf("project checkouts: %+v", p.Workspaces)
+	}
+}
+
+func TestProjectMachinePreferencesSaveReadAndClear(t *testing.T) {
+	t.Setenv("CALLOSUM_HOME", t.TempDir())
+	var view struct{ Role, Target string }
+	projectJSON(t, &view, "machine", "testing", "paired-id/docs")
+	if view.Role != "testing" || view.Target != "paired-id/docs" {
+		t.Fatalf("saved preference: %+v", view)
+	}
+	projectJSON(t, &view, "machine", "development", "local")
+	projectJSON(t, &view, "machine", "testing")
+	if view.Target != "paired-id/docs" {
+		t.Fatalf("reloaded preference: %+v", view)
+	}
+	projectJSON(t, &view, "machine", "testing", "--clear")
+	if view.Target != "" {
+		t.Fatalf("cleared preference: %+v", view)
 	}
 }

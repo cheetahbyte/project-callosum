@@ -92,6 +92,14 @@ type AgentRunOptions struct {
 	ID string
 	// Model chooses the model of the run, as Request.Model does.
 	Model inference.Config
+	// Placement applies only to a new assignment.
+	Placement SessionPlacement
+	// Name is the optional display title of a new assignment.
+	Name string
+	// Machine selects local, a saved role, or an exact paired Computer/workspace.
+	Machine                                   string
+	beforeAssignment                          func(context.Context, string) error
+	sessionComputer, sessionComputerWorkspace string
 	// ExpectedRunID optionally pins an AgentTurn to the conversation revision.
 	ExpectedRunID string
 	// Skill optionally names one skill for AssistantChat or ProjectAgentChat.
@@ -237,6 +245,9 @@ func (rt *Runtime) TakeOver(ctx context.Context, projectID, assistantID, convers
 // Resending an assignment ID whose run was accepted starts nothing and is
 // a *RefusalError of reason RefusedDuplicate naming that run.
 func (rt *Runtime) AssignWork(ctx context.Context, projectID, assistantID, instruction string, opt AgentRunOptions) (AgentRun, inference.Result, error) {
+	if opt.Name != "" && !validName(opt.Name) {
+		return AgentRun{}, inference.Result{}, &inference.InputError{Field: "name", Message: "use a printable session name without surrounding space"}
+	}
 	if opt.Skill != "" {
 		return AgentRun{}, inference.Result{}, &inference.InputError{Field: "skills", Message: "explicit skill selection is not supported on an assignment"}
 	}
@@ -247,10 +258,32 @@ func (rt *Runtime) AssignWork(ctx context.Context, projectID, assistantID, instr
 	if err != nil {
 		return AgentRun{}, inference.Result{}, err
 	}
+	if opt.Machine != "" {
+		computer, workspace, err := rt.selectSessionMachine(ctx, opt.Machine)
+		if err != nil {
+			return AgentRun{}, inference.Result{}, err
+		}
+		if computer != "" && opt.Placement != (SessionPlacement{}) {
+			return AgentRun{}, inference.Result{}, machineInput("paired Computer sessions cannot provision a local worktree")
+		}
+		opt.Machine, opt.sessionComputer, opt.sessionComputerWorkspace = "", computer, workspace
+	}
+	if opt.Placement != (SessionPlacement{}) {
+		return rt.assignPlaced(ctx, projectID, assistantID, instruction, id, opt)
+	}
 	requestID := AssignmentRequestPrefix + id
+	if opt.beforeAssignment != nil {
+		checkout, err := rt.canonicalWorkspace()
+		if err != nil {
+			return AgentRun{}, inference.Result{}, err
+		}
+		if err := opt.beforeAssignment(ctx, checkout); err != nil {
+			return AgentRun{}, inference.Result{}, err
+		}
+	}
 	return rt.agentRun(ctx, opt, false, func(s *history.Store, workspace string) (history.AgentBrief, Request, error) {
 		b, err := s.BeginAssignment(ctx, workspace, projectID, assistantID, id, requestID)
-		return b, Request{Prompt: assignmentPrompt(b, instruction), Model: opt.Model, RequestID: requestID, projectAssignmentWorkID: b.Work.ID}, err
+		return b, Request{Prompt: assignmentPrompt(b, instruction, opt.Name), Model: opt.Model, RequestID: requestID, projectAssignmentWorkID: b.Work.ID, Computer: opt.sessionComputer, ComputerWorkspace: opt.sessionComputerWorkspace, sessionRemoteOnly: opt.sessionComputer != ""}, err
 	})
 }
 
@@ -404,9 +437,12 @@ func assignmentPromptHeader(workID string) string {
 }
 
 // assignmentPrompt is the prompt of an assignment's run.
-func assignmentPrompt(b history.AgentBrief, instruction string) string {
+func assignmentPrompt(b history.AgentBrief, instruction, name string) string {
 	var p strings.Builder
 	agentIntro(&p, b)
+	if name != "" {
+		fmt.Fprintf(&p, "Session name: %s\n", name)
+	}
 	p.WriteString(assignmentPromptHeader(b.Work.ID))
 	p.WriteString(instruction)
 	p.WriteString(assignmentPromptEnd)
@@ -436,4 +472,18 @@ func agentTurnPrompt(b history.AgentBrief, message string) string {
 	agentIntro(&p, b)
 	fmt.Fprintf(&p, "You are now responsible for the next step of this conversation (work %s). Earlier turns may have been done directly by the user or by another agent; they remain theirs.\n\nThe user's message:\n%s", b.Work.ID, message)
 	return p.String()
+}
+
+// assignmentTitle uses a generated title, when present, without changing the saved task.
+func assignmentTitle(prompt, workID string) string {
+	body, _ := strings.CutSuffix(prompt, assignmentPromptEnd)
+	if i := strings.LastIndex(body, assignmentPromptHeader(workID)); i >= 0 {
+		before := strings.TrimSuffix(body[:i], "\n")
+		if j := strings.LastIndexByte(before, '\n'); j >= 0 {
+			if name, ok := strings.CutPrefix(before[j+1:], "Session name: "); ok && validName(name) {
+				return name
+			}
+		}
+	}
+	return assignmentInstruction(prompt, workID)
 }

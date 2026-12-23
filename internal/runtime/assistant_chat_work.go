@@ -15,8 +15,8 @@ import (
 const MaxChatWorkStarts = 4
 
 type chatWorkStart struct {
-	project      history.AssistantProject
-	instructions string
+	project history.AssistantProject
+	start   inference.SessionStart
 }
 
 // chatWorkStarts collects start_work calls of one turn. Tool calls may run
@@ -27,14 +27,13 @@ type chatWorkStarts struct {
 	starts   []chatWorkStart
 }
 
-func (s *chatWorkStarts) request(project, instructions string) error {
+func (s *chatWorkStarts) request(start inference.SessionStart) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	project, instructions = strings.TrimSpace(project), strings.TrimSpace(instructions)
-	if instructions == "" || len(instructions) > MaxInstruction {
-		return errors.New("provide non-empty task instructions within the length limit")
+	if err := validateSessionStart(&start); err != nil {
+		return err
 	}
-	target, ok := s.resolve(project)
+	target, ok := s.resolve(strings.TrimSpace(start.Project))
 	if !ok {
 		if len(s.projects) == 0 {
 			return errors.New("you have no assigned projects")
@@ -49,7 +48,7 @@ func (s *chatWorkStarts) request(project, instructions string) error {
 	if len(s.starts) >= MaxChatWorkStarts {
 		return fmt.Errorf("this turn has already requested work in %d projects, the maximum", MaxChatWorkStarts)
 	}
-	s.starts = append(s.starts, chatWorkStart{project: target, instructions: instructions})
+	s.starts = append(s.starts, chatWorkStart{project: target, start: start})
 	return nil
 }
 
@@ -99,29 +98,28 @@ func (rt *Runtime) runAssistantChatWork(ctx context.Context, assistantID string,
 		return err
 	}
 	workID := "chat-" + source.RunID + "-" + st.project.ID
-	store, err := rt.openStore(ctx)
-	if err != nil {
-		return err
-	}
-	err = store.RecordAssistantChatWork(ctx, assistantID, source.RunID, st.project.ID, st.project.Workspace, workID)
-	_ = store.Close()
-	if err != nil {
-		return err
-	}
 	options := rt.opt
 	options.Workspace = st.project.Workspace
 	var accepted *Accepted
-	_, result, err := New(options).AssignWork(ctx, st.project.ID, assistantID, st.instructions, AgentRunOptions{
-		ID: workID, Model: model,
-		Observe: func(e Event) {
-			if e.Kind == EventAccepted && e.ParentRunID == "" && accepted == nil {
-				accepted = e.Accepted
-				observe(Event{Kind: EventProjectSessionStarted, RunID: source.RunID, Accepted: e.Accepted, Project: st.project.Name})
-			} else if e.isActivity() {
-				observe(e)
-			}
-		},
-	})
+	opt := sessionRunOptions(st.start, model)
+	opt.ID = workID
+	opt.beforeAssignment = func(ctx context.Context, workspace string) error {
+		store, err := rt.openStore(ctx)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = store.Close() }()
+		return store.RecordAssistantChatWork(ctx, assistantID, source.RunID, st.project.ID, workspace, workID)
+	}
+	opt.Observe = func(e Event) {
+		if e.Kind == EventAccepted && e.ParentRunID == "" && accepted == nil {
+			accepted = e.Accepted
+			observe(Event{Kind: EventProjectSessionStarted, RunID: source.RunID, Accepted: e.Accepted, Project: st.project.Name})
+		} else if e.isActivity() {
+			observe(e)
+		}
+	}
+	_, result, err := New(options).AssignWork(ctx, st.project.ID, assistantID, st.start.Instructions, opt)
 	outcome := result.Outcome
 	if outcome != inference.OutcomeCancelled && (err != nil || outcome != inference.OutcomeCompleted) {
 		outcome = inference.OutcomeFailed

@@ -87,7 +87,7 @@ func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, as
 	}
 	defer closeComputers(remote)
 	emitSettings(kept.Effective, emit)
-	policy := rt.rootPolicy(ctx, d.workspaceTools())
+	policy := rt.rootPolicy(ctx, d.workspaceTools() && !req.sessionRemoteOnly)
 	in := rt.turnInput(d, call, client, remote, emit)
 	in.Attachments = sentAttachments(store, d.attachments)
 	pending, err := rt.accept(ctx, store, binding, d, files, policy, in, emit)
@@ -165,9 +165,9 @@ type admission struct {
 func (rt *Runtime) turnInput(d admission, call ToolCall, client turnMCP, remote inference.RemoteComputer, emit func(Event)) inference.Durable {
 	in := inference.Durable{
 		MaxContextBytes: d.MaxContextBytes, Call: call, StartSession: d.projectChatStartSession, StartWork: d.assistantChatStartWork,
-		Remote: remote, Guidance: d.guidance, Skills: d.skills, Assistant: d.assistant,
+		Remote: remote, RemoteOnly: d.sessionRemoteOnly, Guidance: d.guidance, Skills: d.skills, Assistant: d.assistant,
 	}
-	if call != nil {
+	if call != nil && !d.sessionRemoteOnly {
 		in.SkillLibrary = rt.skillLibrary(d, emit)
 	}
 	if client != nil {
@@ -192,6 +192,9 @@ func (d *admission) readAttachments() ([]attachment.Item, error) {
 // prepareTurnContext resolves the turn-local instruction sources. The
 // profile belongs to the interactive chat even if the workspace is busy.
 func (rt *Runtime) prepareTurnContext(ctx context.Context, d *admission, ws *localtools.Workspace, emit func(Event)) error {
+	if d.sessionRemoteOnly {
+		ws = nil
+	}
 	var err error
 	if ws != nil {
 		d.guidance = projectGuidance(ws, emit)

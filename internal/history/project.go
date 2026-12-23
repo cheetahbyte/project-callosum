@@ -818,3 +818,13 @@ func agentWorkOf(r sqldb.ProjectWork) AgentWork {
 func agentRunOf(r sqldb.ProjectAgentRun) AgentRun {
 	return AgentRun{RequestID: r.RequestID, WorkID: r.WorkID, RunID: r.RunID.String, RecordedAt: time.Unix(0, r.RecordedAt)}
 }
+
+// LockAssignmentPlacement serializes detached checkout provisioning for a
+// request across local owners. The caller releases it at run admission.
+func (s *Store) LockAssignmentPlacement(ctx context.Context, key string) (func(), error) {
+	lock, err := lockWait(ctx, s.root, "turns/placement-"+key+".lock", turnWait, ErrConflict)
+	if err != nil {
+		return nil, err
+	}
+	return func() { _ = lock.Close() }, nil
+}

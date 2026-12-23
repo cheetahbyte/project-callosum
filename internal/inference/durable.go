@@ -158,10 +158,10 @@ type Durable struct {
 	Call func(context.Context, string, json.RawMessage) (string, error)
 	// StartSession requests one ordinary assignment after this chat completes.
 	// It is only offered to an agent with workspace tools.
-	StartSession func(string) error
+	StartSession func(SessionStart) error
 	// StartWork requests one assignment in a named project after this
 	// assistant chat turn completes. It is only offered with workspace tools.
-	StartWork func(project, instructions string) error
+	StartWork func(SessionStart) error
 	// Recorder is required.
 	Recorder Recorder
 	// Snapshot, when set, is sent before prompt in the same user message:
@@ -187,7 +187,9 @@ type Durable struct {
 	MCP MCPServer
 	// Remote, when set, adds the paired Computer tools on the Computer
 	// and Workspace the request selected; it requires Call.
-	Remote RemoteComputer
+	// RemoteOnly excludes all local tools for an explicitly placed assignment.
+	RemoteOnly bool
+	Remote     RemoteComputer
 	// Skills, when set, are the skills the user selected for this run.
 	// Every request sends them in its system prompt after any guidance,
 	// labeled as untrusted instructions, and they count toward the context
@@ -561,18 +563,7 @@ func RunDurable(ctx context.Context, cfg Config, prompt string, obs Observer, d 
 	if d.Call == nil && !win.active() {
 		return runText(ctx, cfg, in, obs)
 	}
-	tools := agentTools
-	if d.MCP != nil {
-		tools = withMCP(tools, d.MCP)
-	}
-	if d.Remote != nil {
-		tools = withRemote(tools, d.Remote)
-	}
-	if d.Call == nil {
-		// A text-only run under pressure offers only context_recall, which
-		// never reaches a handler.
-		tools = toolset{}
-	}
+	tools := durableTools(d)
 	if in.del != nil {
 		tools = withDelegation(tools)
 	}
@@ -583,7 +574,29 @@ func RunDurable(ctx context.Context, cfg Config, prompt string, obs Observer, d 
 	return runTools(ctx, cfg, in, obs, call, tools)
 }
 
-func withStartSession(tools toolset, call toolHandler, start func(string) error) (toolset, toolHandler) {
+func durableTools(d Durable) toolset {
+	tools := agentTools
+	if d.RemoteOnly {
+		tools = toolset{}
+	}
+	if d.MCP != nil {
+		tools = withMCP(tools, d.MCP)
+	}
+	if d.Remote != nil {
+		tools = withRemote(tools, d.Remote)
+		if d.RemoteOnly {
+			tools = extend(tools, spec(remoteShellName, "Run a foreground command on the selected paired Computer in its workspace. No local fallback."))
+		}
+	}
+	if d.Call == nil {
+		// A text-only run under pressure offers only context_recall, which
+		// never reaches a handler.
+		tools = toolset{}
+	}
+	return tools
+}
+
+func withStartSession(tools toolset, call toolHandler, start func(SessionStart) error) (toolset, toolHandler) {
 	if call == nil || start == nil {
 		return tools, call
 	}
@@ -591,20 +604,18 @@ func withStartSession(tools toolset, call toolHandler, start func(string) error)
 		if name != startSessionName {
 			return call(ctx, name, args)
 		}
-		var input struct {
-			Instructions string `json:"instructions"`
-		}
+		var input SessionStart
 		if err := json.Unmarshal(args, &input); err != nil {
 			return "", err
 		}
-		if err := start(input.Instructions); err != nil {
+		if err := start(input); err != nil {
 			return "", err
 		}
 		return "Session requested. It will be attempted after this chat turn completes; no session has started yet.", nil
 	}
 }
 
-func withStartWork(tools toolset, call toolHandler, start func(string, string) error) (toolset, toolHandler) {
+func withStartWork(tools toolset, call toolHandler, start func(SessionStart) error) (toolset, toolHandler) {
 	if call == nil || start == nil {
 		return tools, call
 	}
@@ -612,14 +623,11 @@ func withStartWork(tools toolset, call toolHandler, start func(string, string) e
 		if name != startWorkName {
 			return call(ctx, name, args)
 		}
-		var input struct {
-			Project      string `json:"project"`
-			Instructions string `json:"instructions"`
-		}
+		var input SessionStart
 		if err := json.Unmarshal(args, &input); err != nil {
 			return "", err
 		}
-		if err := start(input.Project, input.Instructions); err != nil {
+		if err := start(input); err != nil {
 			return "", err
 		}
 		return "Work requested. It will be attempted after this turn completes; nothing has started yet. Its outcome will be reported in this conversation.", nil
