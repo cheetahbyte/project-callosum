@@ -69,6 +69,13 @@ public struct Progress: Sendable, Equatable {
 
     public var runID: String? { fields["run"] }
 
+    /// The registered checkout of a worktree start. An unreadable path is never used.
+    public var checkout: String? {
+        guard kind == .accepted, let encoded = fields["checkout_b64"], let bytes = Data(base64Encoded: encoded),
+              let path = String(data: bytes, encoding: .utf8), path.hasPrefix("/"), !path.contains("\0") else { return nil }
+        return path
+    }
+
     init?(_ line: String) {
         self.line = line
         if line.hasPrefix("callosum:") {

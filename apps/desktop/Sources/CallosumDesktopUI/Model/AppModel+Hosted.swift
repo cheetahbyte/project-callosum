@@ -121,6 +121,7 @@ extension AppModel {
 
     /// Tracks an active run the host reported and follows it.
     private func adopt(_ snapshot: HostedSnapshot, checkout: String) {
+        if snapshot.notOwned, ownsForegroundRun(snapshot.runID, checkout: checkout) { return }
         if let existing = hostedRuns.first(where: { $0.checkout == checkout && $0.runID == snapshot.runID }) {
             if observers[existing.id] == nil, !existing.hasEnded {
                 update(existing.id) { $0.apply(snapshot) }

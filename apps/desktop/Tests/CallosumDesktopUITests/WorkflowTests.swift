@@ -184,11 +184,13 @@ import Testing
         model.draft = "unrelated"
         await task.value
 
-        #expect(model.followUp?.exitStatus == 2)
         #expect(model.detail == .conversation("conv-b"))
+        #expect(model.followUp == nil, "the unrelated chat must not show the refusal")
         #expect(model.draft == "unrelated")
         #expect(model.hasDraft("conv-a"))
         await model.openConversation("conv-a").value
+        #expect(model.followUp?.exitStatus == 2)
+        #expect(model.followUp?.messages.contains("callosum: set SOMA_URL before running inference") == true)
         #expect(model.draft == "please")
     }
 

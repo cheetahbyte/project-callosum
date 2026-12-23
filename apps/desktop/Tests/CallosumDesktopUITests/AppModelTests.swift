@@ -687,6 +687,110 @@ private func openConversation(_ model: AppModel, _ harness: Harness) async {
         #expect(model.draft == "typed while it ran", "text typed during the run moves with the conversation")
     }
 
+    @Test func twoNamedWorktreesStayIndependentInTheSidebar() async throws {
+        let harness = try Harness()
+        defer { harness.remove() }
+        let source = harness.checkout.path
+        let alpha = harness.fixture.root.appendingPathComponent("alpha worktree")
+        let beta = harness.fixture.root.appendingPathComponent("beta worktree")
+        let tool = try harness.fixture.script("coding-cli", #"""
+            root='\#(harness.fixture.root.path)'
+            alpha='\#(alpha.path)'; beta='\#(beta.path)'
+            case "$1 $2" in
+              'host bridge')
+                cat >/dev/null
+                echo '{"version":1,"error":{"code":"unavailable","message":"no host"}}'; exit 1 ;;
+              'read threads')
+                printf '{"version":1,"threads":['
+                separator=''
+                for name in alpha beta; do
+                  [ -d "$root/$name worktree" ] || continue
+                  printf '%s{"id":"%s","workspace":"%s/%s worktree","title":"%s","state":"streaming","updated":"2026-12-20T12:00:00Z"}' "$separator" "$name" "$root" "$name" "$name"
+                  separator=','
+                done
+                printf ']}\n'; exit 0 ;;
+              'read conversations') echo '{"version":1,"conversations":[]}'; exit 0 ;;
+              'read conversation') printf '{"version":1,"id":"%s","turns":[]}\n' "$3"; exit 0 ;;
+            esac
+            case "$1" in
+              --name)
+                name=$2
+                [ "$3" = --worktree ] && [ "$4" = --branch ] && [ "$5" = "$name" ] && [ "$6" = -- ] || exit 2
+                mkdir "$root/$name worktree" || exit 2
+                path="$root/$name worktree"
+                encoded=$(printf '%s' "$path" | /usr/bin/base64)
+                trap 'echo "run=run-$name outcome=cancelled" >&2; exit 130' INT
+                printf 'conversation=%s run=run-%s checkout_b64=%s\n' "$name" "$name" "$encoded" >&2
+                printf 'streaming %s' "$name"
+                for i in $(/usr/bin/seq 1 400); do
+                  [ -e "$root/release-$name" ] && exit 0
+                  sleep 0.02
+                done
+                exit 2 ;;
+              steer)
+                pwd -P > "$root/steer-$2"
+                printf '%s' "$3" > "$root/steering-text" ;;
+              resume)
+                pwd -P > "$root/resume-$2"
+                echo "conversation=$2 run=next-$2" >&2 ;;
+              *) exit 2 ;;
+            esac
+            """#)
+        try harness.fixture.script("git", #"""
+            printf 'worktree %s\nHEAD 1234\nbranch refs/heads/main\n\n' '\#(source)'
+            for path in '\#(alpha.path)' '\#(beta.path)'; do
+              [ ! -d "$path" ] || printf 'worktree %s\nHEAD 1234\ndetached\n\n' "$path"
+            done
+            """#)
+        let model = harness.model(["CALLOSUM_BIN": tool.path])
+        await model.selectProject(source).value
+        model.composerStartOptions = .init(name: "alpha", worktree: true, branch: "alpha")
+        model.draft = "first prompt"
+        let first = try #require(model.requestFollowUp())
+        try #require(await eventually { model.followUp?.answer == "streaming alpha" && model.detail == .conversation("alpha") })
+        #expect(model.selectedCheckout?.path == alpha.path)
+        await model.newConversation().value
+        model.draft = "do not start in the busy checkout"
+        #expect(model.requestFollowUp() == nil)
+
+        await model.selectCheckout(harness.checkout, detail: .newConversation).value
+        model.composerStartOptions = .init(name: "beta", worktree: true, branch: "beta")
+        model.draft = "second prompt"
+        let second = try #require(model.requestFollowUp())
+        defer { try? Data().write(to: harness.fixture.root.appendingPathComponent("release-beta")) }
+        try #require(await eventually {
+            model.followUp?.answer == "streaming beta" && model.projectThreads.value?.count == 2
+        })
+        #expect(model.selectedCheckout?.path == beta.path)
+        #expect(model.isWorking(conversation: "alpha"))
+        #expect(model.isWorking(conversation: "beta"))
+        let alphaThread = try #require(model.projectThreads.value?.first { $0.title == "alpha" })
+        await model.openThread(alphaThread).value
+        #expect(model.detail == .conversation("alpha"))
+        #expect(model.followUp?.answer == "streaming alpha")
+        model.draft = "steer alpha only"
+        await model.steerForeground()?.value
+        #expect(try String(contentsOf: harness.fixture.root.appendingPathComponent("steer-run-alpha"), encoding: .utf8)
+            .trimmingCharacters(in: .whitespacesAndNewlines) == alpha.path)
+        #expect(model.canStopReply(in: alphaThread))
+        model.stopReply(in: alphaThread)
+        await first.value
+        #expect(model.followUp?.exitStatus == 130)
+        #expect(!model.isWorking(conversation: "alpha"))
+        #expect(model.isWorking(conversation: "beta"))
+
+        let fresh = harness.model(["CALLOSUM_BIN": tool.path])
+        await fresh.selectProject(source).value
+        let savedAlpha = try #require(fresh.projectThreads.value?.first { $0.id == "alpha" })
+        await fresh.openThread(savedAlpha).value
+        fresh.draft = "continue alpha"
+        await (try #require(fresh.requestFollowUp())).value
+        #expect(try String(contentsOf: harness.fixture.root.appendingPathComponent("resume-alpha"), encoding: .utf8)
+            .trimmingCharacters(in: .whitespacesAndNewlines) == alpha.path)
+        try Data().write(to: harness.fixture.root.appendingPathComponent("release-beta"))
+        await second.value
+    }
+
     @Test func aStartStaysInItsCheckoutWhenTheSelectionChanges() async throws {
         let harness = try Harness()
         defer { harness.remove() }
@@ -709,8 +813,7 @@ private func openConversation(_ model: AppModel, _ harness: Harness) async {
         await model.selectCheckout(Checkout(path: other.path)).value
         await model.newConversation().value
         model.draft = "other draft"
-        #expect(!model.canRequestFollowUp, "one run at a time")
-        #expect(model.requestFollowUp() == nil)
+        #expect(model.canRequestFollowUp, "an independent checkout can start its own chat")
         try Data().write(to: harness.fixture.root.appendingPathComponent("release-start"))
         await task.value
 

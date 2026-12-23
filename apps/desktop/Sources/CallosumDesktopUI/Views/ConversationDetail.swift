@@ -7,11 +7,7 @@ struct ConversationDetail: View {
     /// The conversation shown, or nil for a new conversation.
     let id: String?
 
-    private var session: FollowUpSession? {
-        guard let session = model.followUp, session.checkout == model.selectedCheckout?.path else { return nil }
-        if let id { return session.conversationID == id ? session : nil }
-        return session.isStart ? session : nil
-    }
+    private var session: FollowUpSession? { model.followUp }
 
     var body: some View {
         content
@@ -33,7 +29,8 @@ struct ConversationDetail: View {
         } else if let id {
             switch model.turns {
             case .idle, .loading:
-                LoadingView(title: "Loading conversation…")
+                if session != nil { transcript([]).id(id) }
+                else { LoadingView(title: "Loading conversation…") }
             case .failed:
                 transcript([], historyError: true).id(id)
             case .loaded(let turns):
@@ -353,6 +350,9 @@ private struct Composer: View {
     private var hosted: HostedRun? { model.composerHostedRun }
 
     private var canSend: Bool {
+        if own?.isRunning == true {
+            return model.composerSteersForeground && SkillCommand(draft: model.draft).steeringText != nil
+        }
         if let hosted, case .uncertain = hosted.phase { return false }
         if hosted?.isActive == true {
             return model.composerSteersHostedRun && SkillCommand(draft: model.draft).steeringText != nil
@@ -360,53 +360,42 @@ private struct Composer: View {
         return model.canRequestFollowUp
     }
 
-    private var elsewhere: FollowUpSession? {
-        guard model.runMode == .local, let session = model.followUp, session.isRunning, session != own else { return nil }
-        return session
-    }
+    private var steering: Bool { hosted?.isActive == true || own?.isRunning == true }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if let elsewhere {
-                HStack(spacing: 8) {
-                    Text(elsewhere.stopRequested ? "Stopping the other reply…" : "A reply is in progress in another conversation.")
-                    Spacer(minLength: 0)
-                    Button("Stop Other Reply") { model.stopFollowUp() }
-                        .buttonStyle(.link)
-                        .disabled(elsewhere.stopRequested)
-                }
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 12)
+            if isNew && !steering && hosted?.phase != .sending {
+                ConversationStartPicker(options: $model.composerStartOptions)
+                    .padding(.leading, 8)
             }
-            // Steering is text only.
-            if hosted?.isActive != true { DraftAttachments(attachments: $model.attachments) }
+            if let error = own?.steeringError {
+                Text(error).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+            }
+            if !steering { DraftAttachments(attachments: $model.attachments) }
             HStack(alignment: .bottom, spacing: 8) {
-                if hosted?.isActive != true { AttachButton(attachments: $model.attachments) }
+                if !steering { AttachButton(attachments: $model.attachments) }
                 if model.selectedCheckout != nil {
                     ComposerModelPicker(model: model, isNew: isNew)
                 }
                 MessageField(placeholder: placeholder, draft: $model.draft, focused: $focused,
-                             skills: model.composerSkills, steering: hosted?.isActive == true,
+                             skills: model.composerSkills, steering: steering,
                              pickerScope: model.composerKey, send: send)
                 HStack(spacing: 4) {
                     if let own, own.isRunning {
                         ComposerStopButton(stopping: own.stopRequested) { model.stopFollowUp() }
-                    } else {
-                        if let hosted, hosted.canStop {
-                            ComposerStopButton(stopping: hosted.stopRequested || hosted.status == .stopping) {
-                                model.stopHostedRun(hosted.id)
-                            }
+                    } else if let hosted, hosted.canStop {
+                        ComposerStopButton(stopping: hosted.stopRequested || hosted.status == .stopping) {
+                            model.stopHostedRun(hosted.id)
                         }
-                        SendMessageButton(canSend: canSend, steering: hosted?.isActive == true, send: send)
                     }
+                    SendMessageButton(canSend: canSend, steering: steering, send: send)
                 }
             }
         }
         .modifier(ConversationColumn())
         .padding(.top, 6)
         .padding(.bottom, 18)
-        .modifier(AcceptsAttachments(attachments: $model.attachments, focused: focused, enabled: hosted?.isActive != true))
+        .modifier(AcceptsAttachments(attachments: $model.attachments, focused: focused, enabled: !steering))
         .onChange(of: model.wantsComposerFocus, initial: true) { _, wants in
             guard wants else { return }
             focused = true
@@ -415,13 +404,15 @@ private struct Composer: View {
     }
 
     private var placeholder: String {
-        if hosted?.canSteer == true { return "Steer this reply" }
+        if hosted?.canSteer == true || own?.isRunning == true { return "Steer this reply" }
         return "Message Callosum"
     }
 
     private func send() {
-        guard canSend, own?.isRunning != true else { return }
-        if hosted?.isActive == true {
+        guard canSend else { return }
+        if own?.isRunning == true {
+            model.steerForeground()
+        } else if hosted?.isActive == true {
             model.steerFromComposer()
         } else {
             model.requestFollowUp()
@@ -458,6 +449,11 @@ struct FollowUpPanel: View {
                        attachments: SentAttachment.of(saved: saved, sending: session.attachments))
             ForEach(Array((saved?.steering ?? []).enumerated()), id: \.offset) { _, message in
                 SavedSteeringBubble(message: message)
+            }
+            if saved?.steering.isEmpty != false {
+                ForEach(Array(session.steering.enumerated()), id: \.offset) { _, message in
+                    UserBubble(text: message, label: "Steering")
+                }
             }
             if session.isRunning {
                 LiveReplyWork(work: session.work, answer: session.answer, stopping: session.stopRequested)

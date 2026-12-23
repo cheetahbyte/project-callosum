@@ -138,7 +138,7 @@ public struct FollowUpSession: Equatable, Sendable {
     public var conversationID: String?
     /// Whether this session starts a new conversation.
     public let isStart: Bool
-    public let checkout: String
+    public internal(set) var checkout: String
     public let text: String
     /// Files sent with the text, from where the user attached them.
     var attachments: [URL] = []
@@ -153,6 +153,9 @@ public struct FollowUpSession: Equatable, Sendable {
     /// Why the command could not be started.
     public var launchError: String?
     public var stopRequested = false
+    var steering: [String] = []
+    var sendingSteering = false
+    var steeringError: String?
 
     public var isRunning: Bool { exitStatus == nil && launchError == nil }
 
