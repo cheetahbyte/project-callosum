@@ -47,7 +47,7 @@ const usage = `Usage: callosum [--interactive] [LIMIT FLAGS] [--timeout 30m] [--
        callosum device redeem < invitation
        callosum computer setup|pair|connect|serve|install|status|start|stop|restart|uninstall
        callosum computer hub --help
-       callosum runtime install|status|stop|start|restart|uninstall
+       callosum runtime ensure|install|status|stop|start|restart|uninstall
        callosum host serve [--socket PATH] [--listen HOST:PORT] [--soma-issuer URL --soma-account USER [--soma-request-signing]]
        callosum host assistant --credential-file - list|manage|skills|chat-show|chat|stop|attachment|project-turns ...
        callosum host soma --credential-file - status|connect|enroll|cancel|models|use|disconnect ...

@@ -21,6 +21,8 @@ These proposals replace the [retired home server draft](0071-home-server.md):
 
 ## Everyday use
 
+- [Desktop runtime readiness](0086-desktop-runtime.md): reuse or start the private host before sending.
+
 - [Background chats](0085-background-chats.md): closing a client detaches it; the runtime owns the turn. See [the decision](../adr/0019-background-chats.md).
 
 - [Session authority](0084-session-authority.md): assistants start coding chats; leads delegate to workers.

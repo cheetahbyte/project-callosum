@@ -4,7 +4,7 @@ import Foundation
 // operation is one bridge process that reads one JSON request from stdin and
 // writes NDJSON envelopes to stdout, told apart by their keys; it exits 0 on
 // success and 1 after an error envelope. The bridge finds the host of the
-// checkout and never starts one. Its stderr is not interpreted.
+// checkout. Only a start may bring up a missing local runtime. Its stderr is not interpreted.
 //
 // The types below mirror `internal/hosted/wire`; unknown fields are ignored.
 
@@ -471,7 +471,9 @@ public struct HostBridge: Sendable {
         let output: ProcessOutput
         do {
             output = try await ProcessRunner.run(executable, arguments: Self.arguments, in: checkout,
-                                                 input: try Self.encode(request), timeout: timeout, limit: 16 << 20)
+                                                 input: try Self.encode(request),
+                                                 environment: request.op == "start" ? ["CALLOSUM_DESKTOP_RUNTIME": "1"] : [:],
+                                                 timeout: timeout, limit: 16 << 20)
         } catch let error as CommandError {
             switch error {
             case .timedOut: throw HostBridgeError.timedOut

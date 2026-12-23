@@ -115,7 +115,7 @@ New Conversation (Cmd-N, or New Chat under your project) opens a composer for th
 
 ## Hosted work
 
-The selected checkout needs a running `callosum host serve` for new chats. A chat created in a new worktree stays on the host that provisioned it. Check **Host Status** in the toolbar’s checkout menu. Refresh also checks. The app starts a host only when you ask for it in [Background Services](#background-services).
+Opening the app prepares the home-directory runtime for local assistants. Sending a local chat checks the owning checkout’s runtime first and starts a missing private host without installing a login service. No prompt is retried. A chat created in a new worktree stays on the host that provisioned it. Check **Host Status** in the toolbar’s checkout menu. Refresh also checks. The app starts a host only when you ask for it in [Background Services](#background-services).
 
 The app talks to the host only through `callosum host bridge`: one JSON request on stdin, NDJSON on stdout, one process per operation, run in the checkout. It never interprets the bridge's stderr. Quitting ends the bridge processes that follow runs; ending a bridge never cancels a run.
 

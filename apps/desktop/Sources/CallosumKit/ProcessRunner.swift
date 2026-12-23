@@ -78,9 +78,9 @@ public enum ProcessRunner {
     /// - Throws: `CommandError.launchFailed`, `.timedOut`, or `CancellationError`.
     public static func run(
         _ executable: URL, arguments: [String], in directory: URL, input: Data? = nil,
-        timeout: Duration = .seconds(30), limit: Int = 8 << 20
+        environment: [String: String] = [:], timeout: Duration = .seconds(30), limit: Int = 8 << 20
     ) async throws -> ProcessOutput {
-        let child = Child(executable: executable, arguments: arguments, directory: directory, input: input)
+        let child = Child(executable: executable, arguments: arguments, directory: directory, input: input, environment: environment)
         let capture = Capture(limit: limit)
         let completion = Completion<ProcessOutput>()
         return try await withTaskCancellationHandler {

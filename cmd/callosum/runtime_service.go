@@ -18,7 +18,7 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-const runtimeServiceUsage = `Usage: callosum runtime install|status|stop|start|restart|uninstall
+const runtimeServiceUsage = `Usage: callosum runtime ensure|install|status|stop|start|restart|uninstall
 
 Keep this checkout's host running without a terminal, as a service of your
 OS user: a LaunchAgent on macOS, a systemd user service on Linux. It runs
@@ -29,7 +29,8 @@ while a host you started yourself serves this checkout, and return once the
 service's host answers. stop and restart cancel the host's active runs.
 uninstall keeps history, settings and files.
 
-Every action writes {"installed":BOOL,"running":BOOL,"label":TEXT} to
+ensure reuses a responding host or starts a private host without installing a login service.
+All other actions write {"installed":BOOL,"running":BOOL,"label":TEXT} to
 stdout. The service does not see this shell's environment: connect with
 callosum soma connect instead of SOMA_* variables.`
 
@@ -54,6 +55,16 @@ func runtimeServiceCommand(args []string, out, errOut io.Writer) int {
 	}
 	action, serves := flags.Arg(0), false
 	switch action {
+	case "ensure":
+		c, workspace, lookupErr := chatHost(hostRuntime(), dataDir())
+		if lookupErr != nil {
+			return shown(lookupErr, errOut)
+		}
+		defer c.CloseIdleConnections()
+		if err = ensureRuntime(context.Background(), c, workspace); err != nil {
+			return shown(err, errOut)
+		}
+		return 0
 	case "install", "start", "restart":
 		serves = true
 	case "status", "stop", "uninstall":

@@ -69,6 +69,7 @@ private let runningSnapshot = #"{"run_id":"run-1","conversation_id":"conv-1","cu
         let fixture = try Fixture()
         defer { fixture.remove() }
         let tool = try bridge(fixture, """
+            [ "$CALLOSUM_DESKTOP_RUNTIME" = 1 ] || exit 1
             echo '{"version":1,"run":\(runningSnapshot)}'
             """)
         let started = try await HostBridge(executable: tool, checkout: fixture.checkout).start(requestID: "req-1", prompt: "hi")

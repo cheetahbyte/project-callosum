@@ -1,7 +1,8 @@
 import Foundation
 
 public struct UserQuestion: Decodable, Equatable, Identifiable, Sendable {
-    static let interactiveEnvironment = ["CALLOSUM_ACTIVITY": "stderr", "CALLOSUM_INTERACTIVE_QUESTIONS": "1"]
+    static let interactiveEnvironment = ["CALLOSUM_ACTIVITY": "stderr", "CALLOSUM_INTERACTIVE_QUESTIONS": "1",
+                                         "CALLOSUM_DESKTOP_RUNTIME": "1"]
 
     public struct Option: Decodable, Equatable, Identifiable, Sendable {
         public let id: String

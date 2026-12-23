@@ -31,6 +31,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Started into the menu bar, it stays out of the Dock and the way until its window opens.
         NSApplication.shared.setActivationPolicy(MenuBarItem.startsHere ? .accessory : .regular)
         if !MenuBarItem.startsHere { NSApplication.shared.activate() }
+        // Warm the same home-directory host used by local assistant chats.
+        // A send also checks readiness, including after a failed warm-up.
+        if let executable = model?.callosum {
+            Task {
+                _ = try? await ProcessRunner.run(executable, arguments: ["runtime", "ensure"],
+                                                 in: FileManager.default.homeDirectoryForCurrentUser)
+            }
+        }
         menuBar = model.map(MenuBarController.init)
         notifier = model.flatMap(WorkNotifier.init)
     }

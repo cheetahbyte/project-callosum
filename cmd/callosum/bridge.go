@@ -168,6 +168,9 @@ func hostBridge(args []string, in io.Reader, out io.Writer) int {
 		}
 		return b.write(bridgeRuns{Version: bridgeVersion, Runs: runs})
 	case "start":
+		if err := prepareDesktopRuntime(cctx, c, workspace); err != nil {
+			return b.fail(codeUnavailable, "The local runtime could not start. Nothing was sent.")
+		}
 		// The host checks the asserted owner workspace before starting.
 		started, err := c.Start(cctx, wire.StartRequest{
 			RequestID: req.RequestID, Prompt: req.Prompt, ConversationID: req.ConversationID, Workspace: workspace,

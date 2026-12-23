@@ -39,6 +39,10 @@ func localAgentChat(rt *runtime.Runtime, project, assistant, prompt string, opt 
 		case <-ctx.Done():
 		}
 	}()
+	if err = prepareDesktopRuntime(ctx, c, workspace); err != nil {
+		_, _ = fmt.Fprintln(diag, "callosum: local runtime unavailable; nothing was sent:", err)
+		return result, 1
+	}
 	h := hostedAssistants{c: c, out: out, errOut: diag}
 	err = hostedTurnWithStart(ctx, c, id, func(ctx context.Context) (wire.StartResponse, error) { return c.LocalChat(ctx, req) }, func(start wire.StartResponse) {
 		result = runtime.AgentRun{RequestID: id, RunID: start.Run.RunID, ConversationID: start.Run.ConversationID, Live: true}
