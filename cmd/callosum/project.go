@@ -22,7 +22,7 @@ const projectUsage = `Usage: callosum project create NAME
        callosum project status [NAME]
        callosum project agent add|remove ASSISTANT [PROJECT]
        callosum project chat [AGENT FLAGS] [--skill NAME] [--attach FILE]... ASSISTANT "message"
-       callosum project assign [AGENT FLAGS] ASSISTANT "instruction"
+       callosum project assign [AGENT FLAGS] [--name NAME] [--worktree [--revision REV] [--branch NEW]] ASSISTANT "instruction"
        callosum project takeover ASSISTANT CONVERSATION_ID
        callosum project turn [AGENT FLAGS] ASSISTANT CONVERSATION_ID "message"
        callosum project who CONVERSATION_ID
@@ -41,7 +41,11 @@ keeps its memory to itself: its runs quote only its own
 memory. agent remove ends the association; the project, the agent's work
 and every conversation stay, also for direct work.
 assign starts independent work: one saved agent run of that agent in a new
-conversation in this directory. takeover makes the agent responsible for
+conversation in this directory unless --worktree provisions and attaches a
+clean linked checkout, optionally at a revision or on a new branch.
+--name sets the thread title. Find the checkout in project status; use
+steer there to redirect the live run, or Ctrl-C here to cancel it.
+takeover makes the agent responsible for
 the next step of a saved conversation of this directory, started directly
 or by another agent; it starts nothing and earlier runs keep who did them.
 It is refused while the conversation has an active run: wait for that run
@@ -75,6 +79,10 @@ func projectCommand(args []string, out, errOut io.Writer) int {
 	upstream := flags.String("upstream", "", "")
 	model := flags.String("model", "", "")
 	effort := flags.String("effort", "", "")
+	worktree := flags.Bool("worktree", false, "")
+	revision := flags.String("revision", "", "")
+	name := flags.String("name", "", "")
+	branch := flags.String("branch", "", "")
 	var skills skillFlags
 	var attachments attachFlags
 	if sub == "chat" {
@@ -93,14 +101,17 @@ func projectCommand(args []string, out, errOut io.Writer) int {
 	if sub == "chat" {
 		allowed = append(allowed, "skill", "attach")
 	}
-	if err != nil || len(skills) > 1 || set["skill"] && strings.TrimSpace(skills.single()) == "" || !projectArity(sub, pos) || !onlyFlags(set, allowed) || blank(pos) || *timeout <= 0 ||
+	if sub == "assign" {
+		allowed = append(allowed, "worktree", "revision", "branch", "name")
+	}
+	if err != nil || !validPlacementFlags(set, *worktree, *revision, *branch, *name) || len(skills) > 1 || set["skill"] && strings.TrimSpace(skills.single()) == "" || !projectArity(sub, pos) || !onlyFlags(set, allowed) || blank(pos) || *timeout <= 0 ||
 		set["id"] && strings.TrimSpace(*id) == "" || set["upstream"] && strings.TrimSpace(*upstream) == "" || set["model"] && strings.TrimSpace(*model) == "" || set["effort"] && strings.TrimSpace(*effort) == "" {
 		_, _ = fmt.Fprintln(errOut, projectUsage)
 		return 2
 	}
 	rt := hostRuntime()
 	if agentRun {
-		opt := runtime.AgentRunOptions{ID: *id, Skill: skills.single(), Attachments: attachments, Model: choice{upstream: *upstream, model: *model, effort: *effort}.request(inference.Budget{})}
+		opt := runtime.AgentRunOptions{ID: *id, Name: *name, Placement: runtime.SessionPlacement{Worktree: *worktree, Revision: *revision, Branch: *branch}, Skill: skills.single(), Attachments: attachments, Model: choice{upstream: *upstream, model: *model, effort: *effort}.request(inference.Budget{})}
 		return projectAgentRun(rt, sub, pos, opt, *timeout, *asJSON, out, errOut)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), inspectTimeout)
@@ -110,6 +121,13 @@ func projectCommand(args []string, out, errOut io.Writer) int {
 		return projectFailed(err, errOut)
 	}
 	return writeJSON(view, out, errOut)
+}
+
+func validPlacementFlags(set map[string]bool, worktree bool, revision, branch, name string) bool {
+	return (worktree || !set["revision"] && !set["branch"]) &&
+		(!set["revision"] || strings.TrimSpace(revision) != "") &&
+		(!set["branch"] || strings.TrimSpace(branch) != "") &&
+		(!set["name"] || strings.TrimSpace(name) != "")
 }
 
 // projectArity reports whether pos fits subcommand sub.

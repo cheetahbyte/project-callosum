@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -138,5 +139,63 @@ func TestCreateWorkspaceRefusesWithoutRepositoryOrDataDir(t *testing.T) {
 	}
 	if list := fixtureGit(t, source, "worktree", "list", "--porcelain"); strings.Count(list, "worktree ") != 1 {
 		t.Fatalf("refusals registered worktrees:\n%s", list)
+	}
+}
+
+func TestProjectAssignmentPlacementWorksWhileSourceIsBusy(t *testing.T) {
+	rt, source, data := host(t, runtime.Seams{})
+	commitFixture(t, source)
+	p := createProject(t, rt)
+	a := createAssistant(t, rt, "ada")
+	addAgent(t, rt, p.ID, a.ID)
+	g := lifeNewGate()
+	gateway := newScripted(t, func(_ int, req wire.Request) string {
+		switch {
+		case lastText(req) == lifeHold:
+			g.hold()
+		case strings.Contains(lastText(req), "write isolated"):
+			return calls(callBlock("w1", "write", `{"path":"work.txt","content":"isolated"}`))
+		}
+		return answer("done")
+	})
+	live := lifeStart(t, rt, runtime.Request{Prompt: lifeHold, Model: gateway.model()}, g)
+	live.seen.accepted(t)
+	opt := runtime.AgentRunOptions{ID: "refused", Model: gateway.model()}
+	if _, _, err := rt.AssignWork(deadline(t), p.ID, a.ID, "refuse shared writer", opt); !errors.Is(err, runtime.ErrWorkspaceBusy) {
+		t.Fatalf("same checkout error = %v", err)
+	}
+	opt.ID, opt.Name = "isolated", "Isolated assignment"
+	opt.Placement = runtime.SessionPlacement{Worktree: true, Branch: "assignment"}
+	work, _, err := rt.AssignWork(deadline(t), p.ID, a.ID, "write isolated", opt)
+	if err != nil || work.Outcome != "completed" {
+		t.Fatalf("assignment = %+v, %v", work, err)
+	}
+	threads, err := runtime.New(runtime.Options{DataDir: data, Workspace: source}).ReadThreads(t.Context())
+	if err != nil || !slices.ContainsFunc(threads.Threads, func(thread runtime.ThreadItem) bool {
+		return thread.ID == work.ConversationID && thread.Title == opt.Name
+	}) {
+		t.Fatalf("reloaded threads = %+v, %v", threads, err)
+	}
+	project := inspectProject(t, rt, p.ID)
+	found := false
+	for _, w := range agentOf(t, project, a.ID).Work {
+		if w.ID == opt.ID {
+			found = true
+			if b, err := os.ReadFile(filepath.Join(w.Workspace, "work.txt")); err != nil || string(b) != "isolated" {
+				t.Fatalf("isolated file = %q, %v", b, err)
+			}
+			if branch := fixtureGit(t, w.Workspace, "branch", "--show-current"); branch != "assignment" {
+				t.Fatalf("branch = %q", branch)
+			}
+		}
+	}
+	if _, err := os.Stat(filepath.Join(source, "work.txt")); !found || !errors.Is(err, os.ErrNotExist) || len(project.Workspaces) != 2 || len(gateway.requests()) != 3 {
+		t.Fatalf("source stat=%v, checkouts=%v, requests=%d", err, project.Workspaces, len(gateway.requests()))
+	}
+	if run, _, err := rt.AssignWork(deadline(t), p.ID, a.ID, "write isolated", opt); err == nil || run.RunID != work.RunID || len(inspectProject(t, rt, p.ID).Workspaces) != 2 || len(gateway.requests()) != 3 {
+		t.Fatalf("repeat = %+v, %v", run, err)
+	}
+	if _, err := live.finish(t, g); err != nil {
+		t.Fatal(err)
 	}
 }
