@@ -1,142 +1,528 @@
 <!doctype html>
 <html lang="en">
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Callosum · A release in five moves</title>
+<meta name="color-scheme" content="light">
+<title>One release. Five moves. · Callosum</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#f6f5ee;color:#192725;font:16px/1.5 system-ui,sans-serif;--accent:#fa613b;--rule:#d3d5ca}main{max-width:1110px;margin:auto;padding:24px clamp(16px,4vw,48px)}header,footer,.row,nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header,footer{justify-content:space-between}header{border-bottom:1px solid var(--rule);padding-bottom:18px}strong{font-size:21px;letter-spacing:-.7px}header svg{width:34px;vertical-align:middle;margin-right:8px}small,code,pre,.number,output{font:13px/1.55 ui-monospace,Menlo,monospace}small,.number{letter-spacing:.08em;text-transform:uppercase}small{color:#53645c;font-size:11px}.hero{position:relative;padding:38px 0 32px;isolation:isolate}h1,h2,h3,p{margin:0}h1{font-size:clamp(44px,6.6vw,82px);letter-spacing:-.068em;line-height:.99;font-weight:620}em{font:italic 1.07em Georgia;color:#b83816;letter-spacing:-.055em}.hero svg{position:absolute;width:43%;height:100%;right:0;top:0;z-index:-1}nav{gap:4px;padding-bottom:18px}button,input,select{font:inherit;border:1px solid var(--rule);border-radius:8px;background:#fffefa;color:inherit;padding:10px 15px;max-width:100%}button{cursor:pointer;font-size:14px;font-weight:600;transition:background .16s,transform .16s}button:hover{background:#e8e8dd}button:active{transform:scale(.97)}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #15866c;outline-offset:3px}nav button{flex:auto;text-align:left;background:transparent;border:0;white-space:nowrap}nav button:before{content:attr(data-index);font:11px monospace;opacity:.72;margin-right:10px}button[aria-pressed=true]{background:#192725;color:white}.stage{display:grid;grid-template-columns:34% 1fr;border:1px solid var(--rule);border-radius:18px;overflow:hidden;background:#fffefa;box-shadow:0 12px 25px #20281d08}aside,article{padding:clamp(20px,3vw,36px);min-width:0}aside{background:#192c2a;color:#fffefa;display:flex;flex-direction:column;gap:18px}.number{color:#ff936f}h2{font-size:clamp(28px,3.3vw,41px);line-height:1.04;letter-spacing:-.05em}aside p{color:#d1ded8;font-size:15px}aside small{color:#adcec0;margin-top:auto;padding-top:22px;border-top:1px solid #ffffff36;text-transform:none;letter-spacing:0;font-size:13px}article{display:grid;gap:18px;align-content:start;min-height:388px}article>.row:first-child{justify-content:space-between}h3{font-size:18px;letter-spacing:-.03em}.bubble{justify-self:end;background:#e8eee8;padding:12px 18px;border-radius:18px 18px 4px 18px}.reply{min-height:86px}.primary{background:var(--accent);border-color:transparent;color:#211912}.primary:hover{background:#ff825f}output{color:#28644d;overflow-wrap:anywhere;display:block}pre{background:#192c2a;color:#cafccf;padding:16px;white-space:pre-wrap;overflow-wrap:anywhere;border-radius:10px;margin:0}.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}.choice{white-space:pre-line;text-align:left;font-weight:450}label{display:grid;gap:6px;min-width:0;font-size:14px}input,select{width:100%;min-width:0}footer{margin-top:20px}footer button{border:none;background:none}details{font-size:14px}summary{cursor:pointer;padding:7px 0}article p{overflow-wrap:anywhere}.dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--accent);margin-right:8px}button:disabled{opacity:.5;cursor:default}
-@media(max-width:750px){.hero svg{width:33%}.stage{grid-template-columns:1fr}aside{gap:10px}aside small{padding-top:10px}article{min-height:0}nav button{padding:9px}.hero{padding:26px 0}header small{font-size:10px}.pair{gap:8px}button,input,select{padding:10px}}
-@media(max-width:480px){.hero svg{display:none}header{gap:3px}nav button{font-size:13px}footer{gap:4px}}
-@media(prefers-reduced-motion:reduce){button{transition:none}}
+:root {
+  --ground: #eef0f3; --panel: #fbfcfd; --ink: #14161b; --soft: #565d6a; --rule: #cfd4db; --well: #e6e9ee;
+  --across: #d92b2b; --across-text: #b41e1e;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --pad: clamp(16px, 4vw, 40px);
+}
+* { box-sizing: border-box; }
+html { background: var(--ground); -webkit-text-size-adjust: 100%; -webkit-font-smoothing: antialiased; }
+body { margin: 0; color: var(--ink); font: 16px/1.5 "Host Grotesk Variable", "Host Grotesk", system-ui, sans-serif; }
+h1, h2, h3, p, pre, fieldset, dl, dd { margin: 0; }
+h1, h2, h3 { text-wrap: balance; }
+p { text-wrap: pretty; }
+[hidden] { display: none !important; }
+.wrap { max-width: 1200px; margin: auto; padding-inline: var(--pad); }
+
+header { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding-block: 20px; color: var(--soft); font-size: 14px; }
+.brand { display: flex; align-items: center; gap: 10px; color: var(--ink); font-size: 18px; font-weight: 650; letter-spacing: -.02em; }
+.brand svg { width: 30px; display: block; }
+h1 { padding-top: clamp(12px, 2vw, 24px); font-size: clamp(50px, 9vw, 112px); font-weight: 660; line-height: .98; letter-spacing: -.055em; }
+h1 span { display: inline-block; }
+
+/* The crossing: your side on the left, the work on the right. Red lines are the ones crossing. */
+.crossing { position: relative; height: 190px; margin-block: 14px 18px; overflow: hidden; }
+.crossing svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.crossing path { fill: none; stroke: var(--ink); stroke-width: 1.4; transition: stroke .3s ease-out, opacity .3s ease-out, stroke-width .3s ease-out; }
+.crossing path.red { stroke: var(--across); stroke-width: 1.9; }
+.crossing path.bold { stroke-width: 4; }
+.tags { position: absolute; inset: 0; left: max(var(--pad), calc(50% - 600px + var(--pad))); right: max(var(--pad), calc(50% - 600px + var(--pad))); }
+.tag { position: absolute; transform: translateY(-50%); padding: 3px 10px; border-radius: 7px; background: var(--ink); color: #fff; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.tag.off { background: var(--ground); color: var(--soft); box-shadow: inset 0 0 0 1px var(--soft); }
+
+[role=tablist] { display: grid; grid-template-columns: repeat(5, 1fr); }
+[role=tab] { display: flex; align-items: flex-start; min-height: 56px; padding: 12px 4px 10px 0; border: 0; border-top: 1px solid var(--rule); border-radius: 0; background: none; color: var(--soft); text-align: left; font-weight: 550; line-height: 1.2; box-shadow: none; transition: color .15s; }
+[role=tab] i { width: 1.4em; font-style: normal; font-weight: 450; font-variant-numeric: tabular-nums; }
+[role=tab]:enabled:hover { color: var(--ink); background: none; }
+[role=tab]:active { transform: none; }
+[role=tab][aria-selected=true] { color: var(--ink); border-top-color: var(--ink); box-shadow: inset 0 3px var(--ink); font-weight: 680; }
+
+.stage { display: grid; grid-template-columns: minmax(250px, 320px) minmax(0, 1fr); gap: clamp(28px, 5vw, 72px); padding-block: 20px 0; outline: none; }
+.story { padding-top: 12px; }
+.story h2 { font-size: clamp(30px, 3.4vw, 42px); font-weight: 640; letter-spacing: -.045em; line-height: 1.04; outline: none; }
+.story p { margin-top: 14px; }
+.story .limit { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--rule); color: var(--soft); font-size: 14px; }
+.sim { display: flex; flex-direction: column; gap: 18px; min-width: 0; min-height: 432px; padding: clamp(18px, 2.6vw, 30px); border-radius: 20px; background: var(--panel); box-shadow: 0 0 0 1px #14161b0f, 0 1px 2px #14161b0d, 0 14px 34px -14px #14161b2e; }
+.sim > .foot { margin-top: auto; }
+.bar { display: flex; align-items: baseline; justify-content: space-between; gap: 6px 14px; flex-wrap: wrap; }
+.bar h3 { font-size: 17px; font-weight: 650; letter-spacing: -.02em; }
+.meta { color: var(--soft); font-size: 14px; font-variant-numeric: tabular-nums; }
+.foot { display: flex; align-items: center; gap: 10px 16px; flex-wrap: wrap; }
+.actions { display: flex; gap: 8px; }
+.actions:empty { display: none; }
+output { flex: 1 1 230px; min-width: 0; font-size: 14px; line-height: 1.4; font-weight: 550; overflow-wrap: anywhere; }
+output.bad { color: var(--across-text); }
+
+button, input, select { font: inherit; color: inherit; }
+button { min-height: 44px; padding: 9px 17px; border: 0; border-radius: 10px; background: var(--well); font-size: 15px; font-weight: 600; cursor: pointer; transition: background-color .15s, transform .15s; touch-action: manipulation; }
+button:active { transform: scale(.96); }
+button.primary { background: var(--ink); color: #fff; }
+button:disabled { opacity: .45; cursor: not-allowed; transform: none; }
+@media (hover: hover) { button:enabled:hover { background: #d9dde4; } button.primary:enabled:hover { background: #343842; } }
+:focus-visible, .seg label:has(:focus-visible), .option:has(:focus-visible) { outline: 2px solid var(--ink); outline-offset: 3px; }
+.field { display: grid; gap: 5px; min-width: 0; font-size: 14px; font-weight: 550; }
+.field input, .field select { width: 100%; min-width: 0; height: 44px; padding: 0 12px; border: 1px solid #868e9b; border-radius: 9px; background: #fff; font-size: 16px; font-weight: 400; }
+.field input[aria-invalid=true] { border-color: var(--across); box-shadow: 0 0 0 1px var(--across); }
+.two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+pre, code { font: 13px/1.6 var(--mono); }
+pre { padding: 14px 16px; border-radius: 11px; background: var(--ink); color: #eef0f3; white-space: pre-wrap; overflow-wrap: anywhere; }
+.nowrap { white-space: nowrap; }
+.commands { gap: 10px; }
+details { font-size: 14px; }
+summary { display: list-item; width: fit-content; padding: 10px 0; cursor: pointer; font-weight: 550; }
+
+fieldset { min-width: 0; padding: 0; border: 0; }
+legend { padding: 0; margin-bottom: 6px; font-size: 14px; font-weight: 550; }
+.seg { display: flex; width: fit-content; max-width: 100%; padding: 3px; border-radius: 12px; background: var(--well); }
+.seg label, .option { position: relative; cursor: pointer; }
+.seg input, .option input { position: absolute; inset: 0; opacity: 0; margin: 0; width: 100%; height: 100%; pointer-events: none; }
+.seg label { display: grid; place-items: center; min-height: 40px; padding: 6px 16px; border-radius: 9px; color: var(--soft); font-size: 14px; font-weight: 600; transition: background-color .15s, color .15s; }
+.seg label:has(:checked) { background: #fff; color: var(--ink); box-shadow: 0 0 0 1px #14161b14, 0 1px 3px #14161b26; }
+
+.bubble { align-self: flex-end; max-width: 85%; padding: 10px 16px; border-radius: 18px 18px 5px 18px; background: var(--ink); color: #fff; }
+.reply { min-height: 6em; font-size: 19px; line-height: 1.5; letter-spacing: -.01em; }
+.reply.empty { color: var(--soft); }
+.reply .new { animation: arrive .3s ease-out; }
+@keyframes arrive { from { opacity: 0; } }
+
+.lanes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.lanes > section { display: grid; align-content: start; gap: 12px; min-width: 0; }
+.lanes > section + section { padding-left: 22px; margin-left: 22px; border-left: 1px solid var(--rule); }
+.lanes h4 { margin: 0; font-size: 20px; letter-spacing: -.025em; overflow-wrap: anywhere; }
+.facts { display: grid; gap: 8px; font-size: 14px; }
+.facts dt { color: var(--soft); } .facts dd { font-weight: 550; overflow-wrap: anywhere; }
+
+.role { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 8px 20px; padding-bottom: 16px; border-bottom: 1px solid var(--rule); }
+.role p { font-size: 14px; text-align: right; font-weight: 550; padding-bottom: 12px; } .role p.bad { color: var(--across-text); }
+
+.options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.option { display: grid; align-content: start; gap: 8px; padding: 14px 16px 16px; border-radius: 13px; background: #fff; box-shadow: inset 0 0 0 1px #868e9b; transition: box-shadow .15s; }
+.option:has(:checked) { box-shadow: inset 0 0 0 2.5px var(--ink); }
+.option:has(:disabled) { opacity: .6; } .option:has(:disabled) { cursor: default; } .option:has(:checked:disabled) { opacity: 1; }
+.option b { font-size: 15px; } .option small { font-size: 13px; font-weight: 450; color: var(--soft); }
+.option span { font-size: 18px; line-height: 1.25; letter-spacing: -.02em; font-weight: 600; text-wrap: balance; }
+
+.change { display: grid; gap: 4px; }
+.change + .change { margin-top: -4px; }
+.change > span { font-size: 14px; color: var(--soft); }
+.change code { font-size: clamp(14px, 1.55vw, 18px); line-height: 1.45; overflow-wrap: anywhere; }
+.change del { color: var(--across-text); text-decoration-thickness: 1.5px; }
+.change ins { text-decoration: none; font-weight: 700; }
+
+footer { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding-block: 22px 36px; }
+footer .actions { margin-left: auto; }
+footer #reset { background: none; }
+.plain section { padding-block: 20px; border-top: 1px solid var(--rule); } .plain h2 { letter-spacing: -.03em; } .plain p { max-width: 68ch; margin-block: 6px 12px; }
+
+@media (max-width: 860px) {
+  .stage { grid-template-columns: minmax(0, 1fr); gap: 22px; }
+  .story { display: contents; }
+  .story p { max-width: 62ch; margin-top: -10px; }
+  .story .limit { order: 1; margin-top: 0; }
+  .sim { min-height: 0; }
+  .crossing { height: 150px; }
+}
+@media (max-width: 560px) {
+  .crossing { height: 128px; margin-block: 10px 12px; }
+  h1 { font-size: clamp(50px, 16.5vw, 80px); }
+  h1 span { display: block; }
+  [role=tab] { font-size: 12.5px; letter-spacing: -.015em; flex-direction: column; gap: 2px; padding-right: 2px; }
+  .commands { grid-template-columns: minmax(0, 1fr); }
+  pre { font-size: 12px; padding: 12px 14px; }
+  .sim { margin-inline: -6px; border-radius: 18px; }
+  .role { grid-template-columns: 1fr; } .role p { text-align: left; padding: 0; }
+  .lanes > section + section { padding-left: 14px; margin-left: 14px; }
+  .option { padding: 12px; } .option span { font-size: 16px; }
+  output { flex-basis: 100%; }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before { transition: none !important; animation: none !important; } }
+@media (forced-colors: active) { .seg label:has(:checked), .option:has(:checked), [role=tab][aria-selected=true] { outline: 2px solid Highlight; } }
 </style>
+</head>
+<body>
+<header class="wrap">
+  <div class="brand"><svg viewBox="0 0 48 48" aria-hidden="true"><rect width="48" height="48" rx="11" fill="#14161b"/><g transform="translate(6 6) scale(.75)" fill="#fff"><path d="M21 9.85V13.8C18.52 16.48 17 20.06 17 24C17 27.94 18.52 31.52 21 34.2V38.15C19.44 38.7 17.75 39 16 39C7.72 39 1 32.28 1 24C1 15.72 7.72 9 16 9C17.75 9 19.44 9.3 21 9.85Z"/><path d="M31 24C31 20.06 29.48 16.48 27 13.8V9.85C28.56 9.3 30.25 9 32 9C40.28 9 47 15.72 47 24C47 32.28 40.28 39 32 39C30.25 39 28.56 38.7 27 38.15V34.2C29.48 31.52 31 27.94 31 24Z"/></g></svg>Callosum</div>
+  <span>Sample data. Nothing runs.</span>
+</header>
 <main>
-<header><strong><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect width="48" height="48" rx="11" fill="#14161b"/><g transform="translate(6 6) scale(.75)" fill="#fff"><path d="M21 9.85V13.8C18.52 16.48 17 20.06 17 24C17 27.94 18.52 31.52 21 34.2V38.15C19.44 38.7 17.75 39 16 39C7.72 39 1 32.28 1 24C1 15.72 7.72 9 16 9C17.75 9 19.44 9.3 21 9.85Z"/><path d="M31 24C31 20.06 29.48 16.48 27 13.8V9.85C28.56 9.3 30.25 9 32 9C40.28 9 47 15.72 47 24C47 32.28 40.28 39 32 39C30.25 39 28.56 38.7 27 38.15V34.2C29.48 31.52 31 27.94 31 24Z"/></g></svg> Callosum</strong><small>Interactive tour / offline</small></header>
-<div class="hero"><h1>One release.<br><em>Five moves.</em></h1>
-<svg viewBox="0 0 400 180" aria-hidden="true"><defs><pattern id="grid" width="13" height="13" patternUnits="userSpaceOnUse"><circle cx="6" cy="6" r="1" fill="#bec6ba"/></pattern></defs><rect width="400" height="180" fill="url(#grid)"/><g id="waves" fill="none" stroke-width="1.7"></g><circle cx="200" cy="90" r="9" fill="#fa613b" stroke="#f6f5ee" stroke-width="3"/></svg></div>
-<nav aria-label="Feature demos"></nav>
-<div class="stage"><aside><div class="number"></div><h2></h2><p></p><small></small></aside>
-<article aria-label="Simulation"></article></div>
-<footer><small>Sample data · No commands run</small><div><button id="reset">↺ Reset</button><button id="next">Next →</button></div></footer>
-<noscript><style>.stage,footer{display:none}</style>
-<h2>Release walkthrough</h2><p>Open this HTML file in a browser to run the simulations. Expand each feature for a preview.</p>
-<details><summary>01 · Streaming</summary>Read partial replies, interrupt a turn, and see the saved answer replace its preview.</details>
-<details><summary>02 · Sessions</summary>Start two isolated assignments with different branches. Steer live work from its checkout.</details>
-<details><summary>03 · Machines</summary>Save a testing target with <code>callosum project machine testing mini/work</code>. An offline target refuses the assignment.</details>
-<details><summary>04 · Questions</summary>Compare two release notes and send one choice or your own answer to the waiting agent.</details>
-<details><summary>05 · Computer CLI</summary>Run <code>callosum computer setup</code> on the guest. Use <code>callosum computer hub --help</code> on the host.</details>
-</noscript></main>
+  <h1 class="wrap"><span>One release.</span> <span>Five moves.</span></h1>
+  <div id="app" hidden>
+    <div class="crossing" aria-hidden="true"><svg></svg><div class="tags"></div></div>
+    <div class="wrap">
+      <div role="tablist" aria-label="Five moves"></div>
+      <div class="stage" role="tabpanel" id="panel">
+        <div class="story"><h2 tabindex="-1"></h2><p class="copy"></p><p class="limit"></p></div>
+        <div class="sim" role="group" aria-label="Simulation"></div>
+      </div>
+      <footer><div class="actions"><button id="reset">Reset</button><button id="next"></button></div></footer>
+    </div>
+  </div>
+  <noscript>
+    <div class="wrap plain" style="padding-block:28px">
+      <p>The simulations need JavaScript. If this viewer blocks it, download the file and open it in a browser. Here is what each one shows.</p>
+      <section><h2>1. Streaming</h2><p>Read a reply while Ada writes it. Stop it and keep the partial text. When a hosted chat reconnects, the saved snapshot replaces the preview, so you see one reply.</p></section>
+      <section><h2>2. Sessions</h2><p>Run two assignments at once. Each gets its own Git worktree and branch, and your checkout stays as it is.</p><pre>callosum project assign \
+  --name Notes --worktree \
+  --branch release/notes \
+  ada 'Draft notes'
+
+callosum project assign \
+  --name Build --worktree \
+  --branch release/build \
+  ada 'Check build'</pre></section>
+      <section><h2>3. Machines</h2><p>Save a Computer for the testing role, then select that role for an assignment. If the Computer is offline, the start is refused. Work never falls back to local tools.</p><pre>callosum project machine testing mini/work
+
+callosum project assign \
+  --machine testing \
+  ada 'Test release'</pre></section>
+      <section><h2>4. Questions</h2><p>Ada asks which headline to use. Compare two previews, pick one or write your own. The answer returns to the waiting run.</p></section>
+      <section><h2>5. Computer CLI</h2><p>One executable replaces two. Use the first command on the guest and the second on the runtime machine.</p><pre>callosum computer setup
+
+callosum computer hub computers \
+  --state "$HOME/.callosum/computers"</pre></section>
+    </div>
+  </noscript>
+</main>
 <script>
-const $ = selector => document.querySelector(selector)
-const pane = $('article')
-const features = [
- ['Streaming','Read as Ada writes.','Ask what’s left before release. Watch the preview grow, stop the reply, or reconnect to see a saved snapshot replace it.','In the app: open an assistant chat. The menu bar shares the same reply. Hosted reconnect is shown separately from local Stop.'],
- ['Sessions','Split the work.','Prepare the release notes while another assignment checks the build. Each has a separate Git worktree, so neither changes your checkout.','In a project chat, ask for two isolated sessions. Main chat starts one assignment per project per turn.'],
- ['Machines','Choose where to test.','Use a development checkout here and run checks on a paired Mac. Try disconnecting the Mac before starting work.','Role preferences persist on the runtime. Select a role explicitly for each assignment. Remote Git provisioning is not included.'],
- ['Questions','Decide in context.','The release agent needs a headline. Compare text previews, choose one or write your own. The answer returns to the waiting run.','Local chats only. The question stays tied to its source chat. A second answer cannot replace the first.'],
- ['Computer CLI','One less binary.','Use the same callosum executable on both machines. Switch between the connector and hub to see which commands run where.','Only pair trusted runtimes. A connector grants shell access as the signed-in user, beyond the named workspace.']
+const $ = (selector, root = document) => root.querySelector(selector)
+const sim = $('.sim'), tablist = $('[role=tablist]')
+const moves = [
+  { name: 'Streaming', title: 'Read as Ada writes.', run: stream,
+    copy: 'Ask what’s left before release. Each line above is one word on its way to you. Stop the reply, or reconnect and let the saved snapshot replace it.',
+    limit: 'Stop works in local chats. Reconnect shows a hosted chat. The menu bar shows the same reply.' },
+  { name: 'Sessions', title: 'Split the work.', run: sessions,
+    copy: 'One assignment drafts the notes while another checks the build. Each has its own Git worktree, so neither touches your checkout.',
+    limit: 'You can also ask for two isolated sessions in a project chat. Main chat starts one assignment per project per turn.' },
+  { name: 'Machines', title: 'Choose where to test.', run: machines,
+    copy: 'Develop here and test on a paired Mac. Save a machine for each role, then disconnect the Mac to see what happens to a start.',
+    limit: 'Roles are saved on the runtime and apply only when an assignment selects one. Remote Git worktrees aren’t provisioned.' },
+  { name: 'Questions', title: 'Decide in context.', run: questions,
+    copy: 'Ada needs a headline and waits for you. Compare the previews, then pick one or write your own. The same run continues with your answer.',
+    limit: 'Local chats only. A question stays with the chat it came from and accepts one answer.' },
+  { name: 'Computer CLI', title: 'One less binary.', run: computer,
+    copy: 'The connector and the hub now live in the callosum executable. Pick a machine and a task to translate the old command.',
+    limit: 'Pair only with runtimes you trust. A connector gives them shell access as your user, beyond the named workspace.' }
 ]
 let current = 0, timer
-for(let i=0;i<30;i++){
- const y=15+i*5
- $('#waves').insertAdjacentHTML('beforeend',`<path stroke="${i<15?'#1f5a4b':'#eb5935'}" d="M4 ${y} C100 ${y} 100 ${180-y} 200 90 S300 ${180-y} 396 ${180-y}"/>`)
+
+/* ---------- The crossing: 29 lines, one per word of Ada's reply ---------- */
+const reply = 'The code is ready. The desktop tests passed. I can check the build on the paired Mac and draft the release notes in parallel. Which headline should we use?'.split(' ')
+const COUNT = reply.length
+const still = matchMedia('(prefers-reduced-motion: reduce)')
+const svg = $('.crossing svg')
+const lines = reply.map(() => {
+  const pair = [0, 1].map(() => svg.appendChild(document.createElementNS('http://www.w3.org/2000/svg', 'path')))
+  return { pair, now: null, from: null, to: null }
+})
+let frame
+const fan = (i, center, height, first = 0, count = COUNT) => center + ((i - first) / (count - 1) - .5) * height
+
+// shape(i) gives each line its heights (left, middle, right), the gap at the middle and its look.
+function cross(shape, tags) {
+  lines.forEach((line, i) => {
+    const s = { l: .5, m: fan(i, .5, .13), r: .5, gap: 0, la: 1, ra: 1, ...shape(i) }
+    line.to = [s.l, s.m, s.r, s.gap]
+    line.from = line.now || line.to
+    line.pair.forEach((path, side) => {
+      path.classList.toggle('red', !!s.red)
+      path.classList.toggle('bold', !!s.bold)
+      path.style.opacity = side ? s.ra : s.la
+    })
+  })
+  $('.tags').replaceChildren(...tags.map(([side, y, text, off]) => {
+    const tag = document.createElement('span')
+    tag.className = off ? 'tag off' : 'tag'
+    tag.textContent = text
+    tag.style.cssText = `${side}:0;top:${y * 100}%`
+    return tag
+  }))
+  cancelAnimationFrame(frame)
+  const start = performance.now()
+  const step = time => {
+    const t = still.matches ? 1 : Math.min(1, Math.max(0, time - start) / 620), eased = 1 - (1 - t) ** 4
+    lines.forEach(line => { line.now = line.to.map((v, k) => line.from[k] + (v - line.from[k]) * eased) })
+    draw()
+    if (t < 1) frame = requestAnimationFrame(step)
+  }
+  step(start)
 }
-function button(text,run,primary=false,parent=pane){
- const b=document.createElement('button'); b.textContent=text; b.onclick=run
- if(primary)b.className='primary'
- parent.append(b); return b
+function draw() {
+  const w = svg.clientWidth, h = svg.clientHeight
+  for (const { pair, now } of lines) {
+    const [l, m, r, gap] = now, y = v => (v * h).toFixed(1), x = v => (v * w).toFixed(1)
+    pair[0].setAttribute('d', `M0 ${y(l)}C${x(.24)} ${y(l)} ${x(.25)} ${y(m)} ${x(.47 - gap)} ${y(m)}H${x(.5 - gap)}`)
+    pair[1].setAttribute('d', `M${x(1)} ${y(r)}C${x(.76)} ${y(r)} ${x(.75)} ${y(m)} ${x(.53 + gap)} ${y(m)}H${x(.5 + gap)}`)
+  }
 }
-features.forEach(([name],i)=>button(name,()=>show(i),false,$('nav')).dataset.index='0'+(i+1))
-function show(i){
- clearInterval(timer); current=i
- const [name,title,copy,note]=features[i]
- document.querySelectorAll('nav button').forEach((b,j)=>b.setAttribute('aria-pressed',j===i))
- $('.number').textContent=`0${i+1} / 05   ·   ${name}`
- $('h2').textContent=title; $('aside p').textContent=copy; $('aside small').textContent=note
- $('#next').textContent=i===4?'Start over ↺':`Next: ${features[i+1][0]} →`
- ;[stream,sessions,machines,questions,computer][i]()
+new ResizeObserver(() => lines[0].now && draw()).observe(svg)
+
+/* ---------- Helpers ---------- */
+function button(text, run, parent, primary) {
+  const b = document.createElement('button')
+  b.type = 'button'; b.textContent = text; b.onclick = run
+  if (primary) b.className = 'primary'
+  parent.append(b)
+  return b
 }
-$('#next').onclick=()=>show((current+1)%5)
-$('#reset').onclick=()=>show(current)
-function stream(){
- pane.innerHTML=`<div class="row"><h3><span class="dot"></span>Ada</h3><small>Release / 1.4</small></div>
- <p class="bubble">What’s left before we ship?</p><p class="reply">The code is ready.</p>
- <details><summary>Activity · 2 checks</summary><pre>git status    clean\nswift test    passed</pre></details><div class="row" id="actions"></div><output>Ready to stream</output>`
- const words='The code is ready. The desktop tests passed. I can check the build on the paired Mac and draft the release notes in parallel. Which headline should we use?'.split(' ')
- const actions=$('#actions')
- function finish(message){
-  clearInterval(timer); $('output').textContent=message; actions.replaceChildren(); button('Replay',play,true,actions)
- }
- function play(){
-  let n=1; actions.replaceChildren(); $('.reply').textContent=words[0]; $('output').textContent='Streaming…'
-  button('Stop',()=>finish('Stopped · partial reply kept'),true,actions)
-  button('Reconnect',()=>{$('.reply').textContent=words.join(' ');finish('Hosted snapshot restored · one reply')},false,actions)
-  timer=setInterval(()=>{
-   $('.reply').textContent=words.slice(0,++n).join(' ')
-   if(n===words.length)finish('Saved · preview replaced')
-  },170)
- }
- button('Play reply',play,true,actions)
+function say(text, bad = false) { const o = $('output', sim); o.textContent = text; o.classList.toggle('bad', bad) }
+const foot = '<div class="foot"><div class="actions"></div><output></output></div>'
+const segment = (name, legend, options) => `<fieldset><legend>${legend}</legend><div class="seg">${options.map((o, i) =>
+  `<label><input type="radio" name="${name}" value="${o}"${i ? '' : ' checked'}><span>${o}</span></label>`).join('')}</div></fieldset>`
+const chosen = name => $(`input[name=${name}]:checked`, sim)?.value
+// Replacing a pressed button would drop keyboard focus to the page.
+function swap(actions, build) {
+  const held = actions.contains(document.activeElement)
+  actions.replaceChildren(); build()
+  if (held) (actions.querySelector('button') || $('#next')).focus({ preventScroll: true })
 }
-function sessions(){
- pane.innerHTML=`<h3>Project chat / Atlas</h3><div class="pair"><label>Session name<input value="Notes" maxlength="32"></label><label>New branch<input value="release/notes" maxlength="40"></label><label>Provider<input value="example"></label><label>Model<input value="example-model"></label></div>
- <label>Reasoning effort<select><option>medium</option><option>high</option></select></label><pre></pre><div id="actions" class="row"></div><output>Preview only · replace the sample provider and model.</output>`
- const fields=[...pane.querySelectorAll('input,select')]
- function preview(){
-  const [name,branch,provider,model,effort]=fields.map(f=>f.value.trim())
-  const valid=fields.every(f=>/^[\w][\w ./-]*$/.test(f.value.trim())) && !branch.includes(' ') && branch!=='release/build'
-  $('pre').textContent=valid?`callosum project assign --name '${name}' --worktree --branch '${branch}' --upstream '${provider}' --model '${model}' --effort ${effort} ada 'Draft notes'\n\ncallosum project assign --name Build --worktree --branch release/build ada 'Check build'`:'Use simple names and a distinct branch without spaces.'
-  start.disabled=!valid
- }
- const actions=$('#actions')
- const start=button('Start both',()=>{
-  fields.forEach(f=>f.disabled=true); actions.replaceChildren()
-  const notes=`${fields[0].value} · ${fields[1].value} · drafting`
-  $('output').textContent='Two active sessions'
-  function update(status){$('pre').textContent=notes+'\nBuild · release/build · '+status}
-  update('testing')
-  button('Steer',()=>{update('correction queued');$('output').textContent='From the build checkout: callosum steer RUN_ID "Check macOS first"'},false,actions)
-  button('Stop build',()=>{update('cancelled');actions.replaceChildren();$('output').textContent='Ctrl-C stopped the foreground build. Notes continue.'},false,actions)
- },true,actions)
- fields.forEach(f=>f.oninput=preview); preview()
+
+/* ---------- 1 Streaming ---------- */
+function stream() {
+  sim.innerHTML = `<div class="bar"><h3>Ada</h3><span class="meta"></span></div>
+    <p class="bubble">What’s left before we ship?</p><p class="reply"></p>
+    <details><summary>Activity: 2 checks</summary><pre>git status    clean\nswift test    passed</pre></details>${foot}`
+  const text = $('.reply', sim), actions = $('.actions', sim)
+  let n = 0
+  const show = () => {
+    $('.meta', sim).textContent = `${n} of ${COUNT} words`
+    cross(i => ({ l: fan(i, .5, .94), r: fan(i, .5, .94), red: i < n, la: i < n ? 1 : .13, ra: i < n ? 1 : .6 }),
+      [['left', .5, 'You'], ['right', .5, 'Ada']])
+  }
+  const finish = message => {
+    clearInterval(timer); show(); say(message)
+    swap(actions, () => button('Replay', play, actions, true))
+  }
+  const add = () => {
+    const word = document.createElement('span')
+    word.className = 'new'; word.textContent = (n ? ' ' : '') + reply[n++]
+    text.append(word); show()
+  }
+  function play() {
+    clearInterval(timer); n = 0; text.textContent = ''; text.classList.remove('empty'); add(); say('Ada is writing')
+    swap(actions, () => {
+      button('Stop', () => finish('Stopped. The partial reply stays.'), actions, true)
+      button('Reconnect', () => { n = COUNT; text.textContent = reply.join(' '); finish('Reconnected. The saved snapshot replaced the preview.') }, actions)
+    })
+    timer = setInterval(() => { add(); if (n === COUNT) finish('Saved. The final reply replaced the preview.') }, 150)
+  }
+  text.textContent = 'No reply yet.'; text.classList.add('empty')
+  button('Play reply', play, actions, true); say('Ready'); show()
 }
-function machines(){
- pane.innerHTML=`<h3>Runtime / Atlas</h3><div class="pair"><label>Development<select><option>local</option><option>mini/work</option></select></label><label>Testing<select><option>mini/work</option><option>local</option></select></label></div><pre></pre><div class="row" id="actions"></div><output></output>`
- const [dev,test]=pane.querySelectorAll('select'); let online=true
- function route(){
-  $('pre').textContent=`callosum project machine development ${dev.value}\ncallosum project machine testing ${test.value}\n\ncallosum project assign --machine testing ada 'Test release'`
-  $('output').textContent=test.value==='local'?'Tools run locally by explicit choice.':online?'Ada → mini/work · history stays here':'Start refused · mini offline. No local fallback.'
- }
- dev.onchange=test.onchange=route
- const toggle=button('Disconnect',()=>{online=!online; toggle.textContent=online?'Disconnect':'Reconnect';route()},true,$('#actions'))
- route()
+
+/* ---------- 2 Sessions ---------- */
+function sessions() {
+  sim.innerHTML = `<div class="bar"><h3>Project Atlas</h3><span class="meta">Two terminals, one project</span></div>
+    <div class="setup two"><label class="field">Session name<input value="Notes" maxlength="24" autocomplete="off" spellcheck="false"></label>
+      <label class="field">New branch<input value="release/notes" maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false"></label></div>
+    <details class="setup"><summary>Provider, model and effort</summary><div class="two">
+      <label class="field">Provider<input value="example" maxlength="32" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+      <label class="field">Model<input value="example-model" maxlength="48" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+      <label class="field">Reasoning effort<select><option>low</option><option selected>medium</option><option>high</option></select></label></div></details>
+    <div class="setup two commands"><pre></pre><pre></pre></div><div class="lanes" hidden></div>${foot}`
+  const fields = [...sim.querySelectorAll('input,select')], actions = $('.actions', sim), lanes = $('.lanes', sim)
+  const value = i => fields[i].value.trim()
+  const picture = (split, build = 'on') => cross(i => {
+    const isBuild = i >= 15
+    if (!split) return { l: fan(i, .5, .62), r: fan(i, .5, .3) }
+    return { l: fan(i, .5, .62), m: isBuild ? fan(i, .6, .1, 15, 14) : fan(i, .4, .1, 0, 15),
+      r: isBuild ? fan(i, .8, .26, 15, 14) : fan(i, .2, .26, 0, 15), red: true,
+      ...(isBuild && build === 'off' ? { gap: .09, la: .3, ra: .15, red: false } : {}), bold: isBuild && build === 'steer' && i === 21 }
+  }, split ? [['left', .5, 'You'], ['right', .2, value(0)], ['right', .8, 'Build', build === 'off']] : [['left', .5, 'You'], ['right', .5, 'Project Atlas']])
+
+  function preview() {
+    const branch = value(1)
+    const bad = fields.map((f, i) => i === 1
+      ? !/^\w[\w./-]*$/.test(branch) || /\.\.|\/\/|\/\.|\.lock(\/|$)|[./]$/.test(branch) || branch === 'release/build'
+      : !/^\w[\w ./-]*$/.test(f.value.trim()))
+    fields.forEach((f, i) => f.setAttribute('aria-invalid', bad[i]))
+    start.disabled = bad.includes(true)
+    if (bad[1]) say(branch === 'release/build' ? 'The build session uses release/build. Choose another branch.' : 'Enter a valid branch name, such as release/notes.', true)
+    else if (start.disabled) say('Use letters, numbers, spaces, dots, slashes and dashes.', true)
+    else say('Edit the names, then start.')
+    if (!start.disabled) {
+      const [notes, build] = sim.querySelectorAll('.commands pre')
+      notes.textContent = `# Terminal 1\ncallosum project assign \\\n  --name '${value(0)}' --worktree \\\n  --branch ${branch} \\\n  --upstream '${value(2)}' \\\n  --model '${value(3)}' \\\n  --effort ${value(4)} \\\n  ada 'Draft notes'`
+      build.textContent = "# Terminal 2\ncallosum project assign \\\n  --name 'Build' --worktree \\\n  --branch release/build \\\n  ada 'Check build'"
+    }
+  }
+  const start = button('Start both', () => {
+    sim.querySelectorAll('.setup').forEach(el => { el.hidden = true })
+    lanes.hidden = false
+    const lane = (name, branch, status) => {
+      const section = document.createElement('section')
+      section.innerHTML = '<h4></h4><dl class="facts"><div><dt>Status</dt><dd class="status"></dd></div><div><dt>Branch</dt><dd class="branch"></dd></div><div><dt>Checkout</dt><dd>Its own worktree</dd></div></dl>'
+      $('h4', section).textContent = name; $('.branch', section).textContent = branch; $('.status', section).textContent = status
+      lanes.append(section)
+      return $('.status', section)
+    }
+    lane(value(0), value(1), 'Drafting notes')
+    const build = lane('Build', 'release/build', 'Checking the build')
+    const command = document.createElement('pre')
+    command.textContent = '# Your checkout\ngit status    clean'
+    lanes.after(command)
+    swap(actions, () => {
+      const steer = button('Steer', () => {
+        steer.disabled = true; stop.focus({ preventScroll: true })
+        build.textContent = 'Correction queued'; picture(true, 'steer')
+        command.textContent = '# From the build checkout\ncallosum steer RUN_ID \'Check macOS first\''
+        say('Queued for Build. Notes is unaffected.')
+        timer = setTimeout(() => { build.textContent = 'Checking macOS first'; say('Delivered with the next model request.') }, 1500)
+      }, actions, true)
+      const stop = button('Stop build', () => {
+        clearTimeout(timer)
+        build.textContent = 'Cancelled'; picture(true, 'off')
+        command.textContent = '# Terminal 2\n^C'
+        say('Build stopped. Notes continues.')
+        swap(actions, () => {})
+      }, actions)
+    })
+    say('Both sessions are running.'); picture(true)
+  }, actions, true)
+  fields.forEach(f => { f.oninput = preview })
+  preview(); picture(false)
 }
-function questions(){
- pane.innerHTML=`<small>Atlas → Ada → You</small><h3>Which headline should open the release notes?</h3><div class="pair" id="choices"></div><p>Recommended: A. It names the benefit before the implementation.</p><label>Or write your own<input id="custom" maxlength="120" placeholder="A different headline…"></label><div class="row" id="actions"></div><output>Waiting for your decision</output>`
- let picked=''; const custom=$('#custom')
- const send=button('Send answer',()=>{
-  $('output').textContent=`Returned to Atlas · ${custom.value.trim()||picked} · original run continues`
-  pane.querySelectorAll('button,input').forEach(el=>el.disabled=true)
- },true,$('#actions'));send.disabled=true
- function select(value){
-  picked=value;send.disabled=!(picked||custom.value.trim())
-  pane.querySelectorAll('.choice').forEach(b=>b.setAttribute('aria-pressed',b.textContent===picked))
- }
- for(const option of ['A · Benefit\n\nTest on another Mac without leaving chat.','B · Technical\n\nAssign work to a paired Computer.']){
-  button(option,()=>{custom.value='';select(option)},false,$('#choices')).className='choice'
- }
- custom.oninput=()=>select('')
+
+/* ---------- 3 Machines ---------- */
+function machines() {
+  sim.innerHTML = `<div class="bar"><h3>Machine roles</h3><span class="meta"></span></div>
+    <div class="role">${segment('development', 'Development', ['local', 'mini/work'])}<p></p></div>
+    <div class="role">${segment('testing', 'Testing', ['mini/work', 'local'])}<p></p></div><pre></pre>${foot}`
+  let online = true
+  const results = sim.querySelectorAll('.role p')
+  function route() {
+    const roles = [chosen('development'), chosen('testing')], remote = roles.map(r => r !== 'local')
+    results.forEach((p, i) => {
+      p.textContent = !remote[i] ? 'Tools run on this Mac' : online ? 'Tools run on mini' : 'Start refused'
+      p.classList.toggle('bad', remote[i] && !online)
+    })
+    $('.meta', sim).textContent = online ? 'mini is online' : 'mini is offline'
+    $('pre', sim).textContent = `callosum project machine development ${roles[0]}\ncallosum project machine testing ${roles[1]}\n\ncallosum project assign \\\n  --machine testing ada 'Test release'`
+    if (!remote[1]) say('Testing runs here because you chose local.')
+    else if (online) say('Testing runs on mini. History stays on this Mac.')
+    else say('Start refused: mini is offline. Nothing falls back to this Mac.', true)
+    cross(i => {
+      const testing = i >= 14, there = remote[+testing]
+      const base = { l: testing ? fan(i, .76, .36, 14, 15) : fan(i, .24, .36, 0, 14), r: fan(i, .5, .7) }
+      if (!there) return { ...base, gap: .1, ra: .1 }
+      return online ? { ...base, red: true } : { ...base, gap: .05 + (i * 7 % 5) * .011, ra: .28 }
+    }, [['left', .24, 'Development'], ['left', .76, 'Testing'], ['right', .5, online ? 'mini/work' : 'mini offline', !online]])
+  }
+  sim.querySelectorAll('input').forEach(input => { input.onchange = route })
+  const toggle = button('Disconnect', () => { online = !online; toggle.textContent = online ? 'Disconnect' : 'Reconnect'; route() }, $('.actions', sim), true)
+  route()
 }
-function computer(){
- pane.innerHTML=`<h3>Command translator</h3><div class="row" id="actions"></div><small>Before</small><code></code><small>Now</small><pre></pre><p></p>`
- function choose(hub){
-  const command=hub?'computers --state "$HOME/.callosum/computers"':'setup'
-  $('code').textContent='callosum-computer '+(hub?'runtime ':'')+command
-  $('pre').textContent='callosum computer '+(hub?'hub ':'')+command
-  $('article p').textContent=hub?'List paired Computers on the runtime machine. The separate callosum runtime command still manages a checkout host.':'On the guest, paste the invitation into the guided setup prompt. Never put it in a shell command.'
-  connector.setAttribute('aria-pressed',!hub); host.setAttribute('aria-pressed',hub)
- }
- const connector=button('Connector',()=>choose(false),false,$('#actions'))
- const host=button('Hub',()=>choose(true),false,$('#actions'));choose(false)
+
+/* ---------- 4 Questions ---------- */
+function questions() {
+  const options = [
+    ['A', 'Benefit (Recommended)', 'Test on another Mac without leaving chat.'],
+    ['B', 'Technical', 'Assign work to a paired Computer.']
+  ]
+  sim.innerHTML = `<div class="bar"><h3>Which headline should open the release notes?</h3><span class="meta">Ada, project Atlas</span></div>
+    <fieldset><legend class="meta">Ada recommends A: it leads with what people can do.</legend><div class="options">${options.map(([id, label, preview]) =>
+      `<label class="option"><input type="radio" name="headline" value="${id}"><b>${id}. ${label}</b><span>${preview}</span></label>`).join('')}</div></fieldset>
+    <label class="field">Or write your own<input id="custom" maxlength="120" autocomplete="off" placeholder="Your headline"></label>${foot}`
+  const custom = $('#custom'), radios = [...sim.querySelectorAll('[type=radio]')]
+  let sent = false
+  function picture() {
+    const own = !!custom.value.trim(), pick = chosen('headline')
+    cross(i => {
+      const isB = i >= 15, mine = own || pick === (isB ? 'B' : 'A')
+      return { l: own ? fan(i, .5, .3) : isB ? fan(i, .8, .28, 15, 14) : fan(i, .2, .28, 0, 15), r: fan(i, .5, .6),
+        red: mine, la: mine ? 1 : sent ? .12 : .4, ra: sent && !mine ? .2 : 1, gap: sent && mine ? 0 : .06 }
+    }, [...(own ? [['left', .5, 'Your headline']] : [['left', .2, 'A', pick !== 'A'], ['left', .8, 'B', pick !== 'B']]),
+      ['right', .5, sent ? 'Ada continues' : 'Ada waits']])
+  }
+  function update() {
+    send.disabled = !chosen('headline') && !custom.value.trim()
+    say(send.disabled ? 'Waiting for your decision' : 'Ready to send'); picture()
+  }
+  const send = button('Send answer', () => {
+    const answer = custom.value.trim() || options.find(o => o[0] === chosen('headline'))[2]
+    sent = true
+    radios.concat(custom, send).forEach(el => { el.disabled = true })
+    $('.meta', sim).textContent = 'The same run continues'
+    say(`Sent to Ada: “${answer}”`); picture()
+    $('#next').focus({ preventScroll: true })
+  }, $('.actions', sim), true)
+  radios.forEach(r => { r.onchange = () => { custom.value = ''; update() } })
+  custom.oninput = () => { if (custom.value.trim()) radios.forEach(r => { r.checked = false }); update() }
+  update()
 }
+
+/* ---------- 5 Computer CLI ---------- */
+function computer() {
+  const state = '--state "$HOME/.callosum/computers"'
+  const roles = {
+    Connector: { where: 'Run on the guest, the machine you’re lending.', tasks: {
+      'Set up': ['setup', 'setup', 'Paste the invitation at the prompt, never into the command itself.'],
+      Status: ['computer status', 'status', 'Reports the connector service, not network connectivity.'] } },
+    Hub: { where: 'Run on the runtime machine.', tasks: {
+      'List Computers': [`runtime computers ${state}`, `hub computers ${state}`, 'Lists the Computers paired with this runtime.'],
+      Status: ['runtime status', 'hub status', 'Reports the hub service. callosum runtime still manages a checkout host.'] } }
+  }
+  sim.innerHTML = `<div class="bar"><h3>Command translator</h3><span class="meta"></span></div>
+    ${segment('role', 'Machine', Object.keys(roles))}<div class="tasks"></div>
+    <div class="change"><span>Before</span><code><del>callosum-computer</del> <span class="old"></span></code></div>
+    <div class="change"><span>Now</span><code><ins>callosum computer</ins> <span class="fresh"></span></code></div>${foot}`
+  function translate() {
+    const [old, fresh, note] = roles[chosen('role')].tasks[chosen('task')]
+    for (const [target, command] of [['.old', old], ['.fresh', fresh]]) {
+      // Keep flags whole when a command wraps.
+      $(target, sim).innerHTML = command.split(' ').map(word => `<span class="nowrap">${word}</span>`).join(' ')
+    }
+    say(note)
+  }
+  function choose() {
+    const role = chosen('role'), hub = role === 'Hub'
+    $('.meta', sim).textContent = roles[role].where
+    $('.tasks', sim).innerHTML = segment('task', 'Task', Object.keys(roles[role].tasks))
+    sim.querySelectorAll('[name=task]').forEach(input => { input.onchange = translate })
+    translate()
+    cross(i => ({ l: i < 13 ? fan(i, .2, .26, 0, 13) : fan(i, .8, .28, 13, 16), r: fan(i, .5, .34), red: i >= 13 && (i >= 21) === hub }),
+      [['left', .2, 'callosum'], ['left', .8, 'callosum-computer', true], ['right', .5, 'callosum']])
+  }
+  sim.querySelectorAll('[name=role]').forEach(input => { input.onchange = choose })
+  choose()
+}
+
+/* ---------- Navigation ---------- */
+const tabs = moves.map((move, i) => {
+  const tab = button('', () => show(i), tablist)
+  tab.innerHTML = `<i>${i + 1}</i><span>${move.name}</span>`
+  tab.id = 'tab-' + i
+  tab.setAttribute('role', 'tab'); tab.setAttribute('aria-controls', 'panel')
+  return tab
+})
+tablist.onkeydown = event => {
+  const to = { ArrowRight: current + 1, ArrowLeft: current + 4, Home: 0, End: 4 }[event.key]
+  if (to === undefined || event.metaKey || event.ctrlKey || event.altKey) return
+  event.preventDefault(); show(to % 5); tabs[current].focus()
+}
+function show(i) {
+  clearTimeout(timer); current = i
+  const move = moves[i]
+  tabs.forEach((tab, j) => { tab.setAttribute('aria-selected', i === j); tab.tabIndex = i === j ? 0 : -1 })
+  $('#panel').setAttribute('aria-labelledby', 'tab-' + i)
+  $('.story h2').textContent = move.title; $('.copy').textContent = move.copy; $('.limit').textContent = move.limit
+  $('#next').textContent = i === 4 ? 'Back to Streaming' : `Next: ${moves[i + 1].name}`
+  move.run()
+}
+$('#next').onclick = () => {
+  show((current + 1) % 5)
+  $('.story h2').focus({ preventScroll: true })
+  if (tablist.getBoundingClientRect().top < 0) $('.crossing').scrollIntoView({ behavior: still.matches ? 'auto' : 'smooth' })
+}
+$('#reset').onclick = () => show(current)
+$('#app').hidden = false
 show(0)
-</script></html>
+</script>
+</body>
+</html>
