@@ -89,6 +89,7 @@ var (
 const (
 	startSessionName   = "start_session"
 	startWorkName      = "start_work"
+	discoverModelsName = "discover_models"
 	sessionControlName = "coding_chat"
 	validateAvatarName = "validate_avatar"
 	loadSkillName      = "load_skill"
@@ -105,6 +106,7 @@ var toolFields = map[string][]field{
 		{name: "run_id", maxBytes: 32, desc: "Exact running turn ID from status; required for steer or interrupt."},
 		{name: "message", maxBytes: 16384, desc: "User-requested instructions for steer or continue."},
 	},
+	discoverModelsName: {{name: "offset", number: true, desc: "Use next_offset from the previous result to see more models."}},
 	startWorkName: sessionFields(
 		field{name: "project", required: true, nonEmpty: true, maxBytes: 256, desc: "The name or ID of one of your assigned projects."},
 		field{name: "instructions", required: true, nonEmpty: true, maxBytes: 16384, desc: "The task to perform in that project."}),

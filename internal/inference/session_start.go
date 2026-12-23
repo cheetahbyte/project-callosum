@@ -14,11 +14,13 @@ type SessionStart struct {
 	Machine      string `json:"machine"`
 }
 
+const sessionTargetMaxBytes = 256
+
 func sessionFields(fields ...field) []field {
 	return append(fields,
 		field{name: "name", maxBytes: 64, desc: "Optional session title."},
-		field{name: "upstream", maxBytes: 256, desc: "Explicit provider/upstream for this assignment only."},
-		field{name: "model", maxBytes: 256, desc: "Explicit model for this assignment only."},
+		field{name: "upstream", maxBytes: sessionTargetMaxBytes, desc: "Explicit provider/upstream for this assignment only."},
+		field{name: "model", maxBytes: sessionTargetMaxBytes, desc: "Explicit model for this assignment only."},
 		field{name: "effort", maxBytes: 32, desc: "Explicit reasoning effort for this assignment only."},
 		field{name: "worktree", boolean: true, desc: "Provision a separate local Git worktree. Set true for parallel assignments in the same project."},
 		field{name: "revision", maxBytes: 256, desc: "Base revision of the new worktree (default HEAD)."},

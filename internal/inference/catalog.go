@@ -110,6 +110,10 @@ func discoverGroup(ctx context.Context, cfg Config) CatalogGroup {
 		g.Message = reason
 		return g
 	}
+	if models == nil {
+		g.Message = "Soma returned an invalid model list"
+		return g
+	}
 	if len(models) > 4096 {
 		g.Message = "Soma returned too many models"
 		return g

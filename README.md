@@ -294,6 +294,8 @@ Use `GET /v1/jobs` to find jobs after reconnecting, even if you did not save an 
 
 An assistant has one main chat (at the top of the desktop sidebar, or `callosum assistant chat ID "message"`) and zero or more projects. Add projects in its settings or with `callosum project agent add ASSISTANT PROJECT`. When you ask it to work in a project, it calls `start_work`; the work runs after its turn in that project's first checkout, with that project's `AGENTS.md`, and the assistant reports the outcome back in its main chat without another message from you. You can keep chatting meanwhile. The main chat never receives project guidance or transcripts, only each outcome and a bounded result. See [spec 0059](docs/specs/0059-assistants-across-projects.md).
 
+Ask the main assistant which models are available before choosing one for an assignment. Its read-only [`discover_models` tool](docs/specs/0045-model-discovery.md#main-assistant-tool) lists exact provider and model IDs, supported reasoning efforts, and the Soma account default when available.
+
 ### Project agent chats
 
 The dedicated per-project chats below still work from the command line (`callosum project chat ASSISTANT "message"`, `callosum read project-agent-chats`); the desktop sidebar no longer lists them.

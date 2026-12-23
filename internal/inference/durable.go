@@ -577,6 +577,9 @@ func RunDurable(ctx context.Context, cfg Config, prompt string, obs Observer, d 
 	}
 	tools, call := withStartSession(tools, d.Call, d.StartSession)
 	tools, call = withStartWork(tools, call, d.StartWork)
+	if d.StartWork != nil {
+		tools, call = withModelDiscovery(tools, call, cfg)
+	}
 	tools, call = withSessionControl(tools, call, d.ControlSession)
 	tools, call = withSkillLibrary(tools, call, d.SkillLibrary)
 	tools, call = withAvatarValidation(tools, call, d.Assistant.ValidateAvatar)
