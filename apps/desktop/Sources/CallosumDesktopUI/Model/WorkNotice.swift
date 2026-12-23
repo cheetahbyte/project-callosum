@@ -66,7 +66,7 @@ extension AppModel {
 
     /// Kept apart from the streaming sessions, so that only starting and ending updates the sidebar.
     func updateWorkingConversations() {
-        var working = Set(hostedRuns.filter(\.isWorking).compactMap(\.conversationID))
+        let working = Set(hostedRuns.filter(\.isWorking).compactMap(\.conversationID))
         guard working != workingConversations else { return }
         let started = working.subtracting(workingConversations)
         workingConversations = working
