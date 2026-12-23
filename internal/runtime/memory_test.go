@@ -1,6 +1,7 @@
 package runtime_test
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
+	"github.com/cheetahbyte/soma/pkg/wire"
 )
 
 func soulPath(t *testing.T, rt *runtime.Runtime, id string) string {
@@ -193,4 +195,46 @@ func checkMemoryInput(t *testing.T, input string, want, unwanted []string) {
 			t.Errorf("model input unexpectedly contains %q", text)
 		}
 	}
+}
+
+func TestMainChatEditsOwnFiles(t *testing.T) {
+	rt, workspace, data := host(t, runtime.Seams{})
+	a := createAssistant(t, rt, "ada")
+	gateway := newScripted(t, func(n int, req wire.Request) string {
+		switch n {
+		case 0:
+			return calls(callBlock("r1", "read", `{"path":"MEMORY.md"}`))
+		case 2:
+			return calls(callBlock("r2", "read", `{"path":"SOUL.md"}`))
+		case 1, 3:
+			var file struct{ Revision, Content string }
+			if err := json.Unmarshal([]byte(lastText(req)), &file); err != nil {
+				t.Error(err)
+			}
+			path, text, id := "MEMORY.md", "SAVED_FACT", "w1"
+			if n == 3 {
+				path, text, id = "SOUL.md", file.Content+"\nSAVED_RULE\n", "w2"
+			}
+			args, _ := json.Marshal(map[string]string{"path": path, "content": text, "revision": file.Revision})
+			return calls(callBlock(id, "write", string(args)))
+		default:
+			return answer("done")
+		}
+	})
+	for _, msg := range []string{"Remember my preference and update your standing instructions", "check"} {
+		if _, err := reopen(data, workspace).AssistantChat(deadline(t), a.ID, msg, runtime.AgentRunOptions{Model: gateway.model()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	profile, err := rt.AssistantProfile(t.Context(), a.ID)
+	if err != nil || !strings.Contains(profile.Instructions, "SAVED_RULE") {
+		t.Fatalf("standing instructions not saved: %v", err)
+	}
+	memory, err := os.ReadFile(filepath.Join(filepath.Dir(soulPath(t, rt, a.ID)), "MEMORY.md"))
+	if err != nil || string(memory) != "SAVED_FACT" {
+		t.Fatalf("memory not saved: %v", err)
+	}
+	reqs := gateway.requests()
+	checkMemoryInput(t, encode(t, reqs[0]), []string{"MEMORY.md", "SOUL.md"}, nil)
+	checkMemoryInput(t, encode(t, reqs[len(reqs)-1]), []string{"SAVED_FACT", "SAVED_RULE"}, nil)
 }

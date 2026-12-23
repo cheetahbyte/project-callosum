@@ -134,7 +134,7 @@ To correct the live work, steer it explicitly:
 
 ### Assistant instructions and memory
 
-Each assistant has two [Markdown files](docs/specs/0070-assistant-files.md) in `$CALLOSUM_HOME/assistant-chats/ASSISTANT_ID/` (normally under `~/.callosum`): `SOUL.md` holds its description and standing instructions, `MEMORY.md` what it should remember, up to 32,000 characters. Edit them with any editor; the next turn uses the new text. To forget something, delete it from the file. Earlier prompts and backups may still contain it. Anyone who can edit these files can influence the assistant.
+Each assistant has two [Markdown files](docs/specs/0070-assistant-files.md) in `$CALLOSUM_HOME/assistant-chats/ASSISTANT_ID/` (normally under `~/.callosum`): `SOUL.md` holds its description and standing instructions, `MEMORY.md` what it should remember, up to 32,000 characters. Ask the assistant in its main chat to remember or forget a fact, or to change its standing instructions. It can edit these files with its ordinary workspace tools. You can also edit them with any editor; the next turn uses the new text. To forget something, delete it from the file. Earlier prompts and backups may still contain it. Anyone who can edit these files can influence the assistant.
 
 ```fish
 ./callosum assistant remember reviewer 'Prefer small, focused changes.'  # appends

@@ -206,6 +206,7 @@ func (rt *Runtime) prepareTurnContext(ctx context.Context, d *admission, ws *loc
 		d.assistant, err = rt.activateAssistantProfile(ctx, d.assistantProfileID, emit)
 		if err == nil && d.assistantChatID != "" {
 			d.assistant.AvatarGuidance, err = rt.avatarGuidance(ctx, d.assistantChatID)
+			d.assistant.MainChat = true
 			d.assistant.ValidateAvatar = ValidateAvatarJSON
 		}
 	}
