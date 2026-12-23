@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -356,11 +357,15 @@ func TestShellHoldsWriterSlot(t *testing.T) {
 	}
 	wantExit(t, <-done, 0)
 
-	// Close stops a running command and releases the slot only after it is
-	// reaped. With job control the child leaves the process group, survives
-	// and keeps the output pipes open, so the reap gives up on them later.
+	// Keep the output pipes open outside the group killed by Close. Publish
+	// the PID only after leaving the group, so Close cannot race the child.
+	command := `set -m; sh -c 'echo $$ > child; exec sleep 60' & wait`
+	if runtime.GOOS == "linux" {
+		// Debian's noninteractive dash disables job control without a TTY.
+		command = `setsid sh -c 'echo $$ > child; exec sleep 60' & wait`
+	}
 	go func() {
-		done <- shell(t, ws, map[string]any{"command": "set -m; sleep 60 & echo $! > child; wait"})
+		done <- shell(t, ws, map[string]any{"command": command})
 	}()
 	child := filepath.Join(dir, "child")
 	waitFile(t, child)
