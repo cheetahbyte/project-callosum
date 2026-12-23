@@ -45,7 +45,7 @@ func TestAssistantCodingSessionCanDelegateToLeadAndWorker(t *testing.T) {
 		return answer("Waiting")
 	})
 	main := runtime.New(runtime.Options{DataDir: data})
-	if _, err := main.AssistantChat(deadline(t), a.ID, "Start review", runtime.AgentRunOptions{Model: gateway.model()}); err != nil {
+	if _, err := main.AssistantChat(t.Context(), a.ID, "Start review", runtime.AgentRunOptions{Model: gateway.model()}); err != nil {
 		t.Fatal(err)
 	}
 	reloaded, err := runtime.New(runtime.Options{DataDir: data}).ReadAssistantChat(t.Context(), a.ID)

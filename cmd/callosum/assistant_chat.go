@@ -57,6 +57,6 @@ func assistantChatCommand(sub string, args []string, out, errOut io.Writer) int 
 
 	_, code := localAgentChat(rt, "", pos[0], pos[1], runtime.AgentRunOptions{
 		Model: target.request(inference.Budget{}), Skill: skills.single(), Attachments: attachments, Questions: questions || os.Getenv("CALLOSUM_INTERACTIVE_QUESTIONS") == "1",
-	}, defaultTimeout, out, errOut)
+	}, 0, out, errOut)
 	return code
 }

@@ -24,7 +24,7 @@
 //
 // Cancelling the context of Run is the request to stop: the runtime records
 // the accepted cancellation before it stops the run and its delegated
-// subtree. Its deadline bounds the whole delegation tree.
+// subtree. An explicit deadline bounds the whole delegation tree.
 package runtime
 
 import (
@@ -442,11 +442,20 @@ func exclusive(values ...string) int {
 	return n
 }
 
+// RunContext gives the owner a cancellable execution. A zero timeout adds
+// no deadline; an existing parent deadline still applies.
+func RunContext(parent context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
+	if timeout == 0 {
+		return context.WithCancel(parent)
+	}
+	return context.WithTimeout(parent, timeout)
+}
+
 // Run performs req and returns the root run's result once the run and
 // every run it delegated to have settled. observe, which may be nil,
 // receives every event; calls are serialized, also across delegated runs.
 //
-// ctx must have a deadline: it bounds the run and its delegation tree.
+// An optional context deadline bounds the run and its delegation tree.
 // Cancelling ctx stops them after the accepted cancellation is recorded.
 // When a completed root has descendants still working, Run emits
 // EventDraining with the root's final result and keeps waiting for them;

@@ -581,3 +581,16 @@ func TestRunFuncThatFailsBeforeStarting(t *testing.T) {
 		t.Errorf("frames = %+v", frames)
 	}
 }
+
+func TestHostDefaultRunHasNoDeadline(t *testing.T) {
+	f := newFake()
+	h := newHarness(t, Options{Run: func(ctx context.Context, prompt string, obs inference.Observer) (inference.Result, error) {
+		if _, ok := ctx.Deadline(); ok {
+			t.Error("host supplied an unrequested deadline")
+		}
+		return f.run(ctx, prompt, obs)
+	}})
+	h.start("req-1", "hello", http.StatusCreated)
+	f.complete()
+	h.collect("run-1", "?after=0")
+}

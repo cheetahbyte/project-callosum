@@ -133,12 +133,12 @@ var turnOutcomes = map[string]bool{
 	"interrupted": true, "stopped": true, "unfinished": true,
 }
 
-// Validate checks cfg, prompt and the context deadline as RunConversation
+// Validate checks cfg and prompt as RunConversation
 // does before it knows the earlier turns, without contacting Soma. Use it to
 // reject a request before admitting it to durable history. Errors are
 // *InputError values.
-func Validate(ctx context.Context, cfg Config, prompt string) error {
-	if err := validate(ctx, cfg, prompt); err != nil {
+func Validate(_ context.Context, cfg Config, prompt string) error {
+	if err := validate(cfg, prompt); err != nil {
 		return err
 	}
 	if len(prompt) > MaxContextBytes {

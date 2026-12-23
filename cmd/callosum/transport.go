@@ -35,17 +35,16 @@ func (p *inProcess) Send(ctx context.Context, turn terminal.Turn, observe func(t
 	if turn.Skill != "" {
 		req.Skills = []string{turn.Skill}
 	}
-	timeout := defaultTimeout
+	timeout := turn.Budget.Timeout
 	if turn.FollowUpRun == "" { // a follow-up takes no limits or server
 		req.MCPServerFile = p.mcpFile
 		req.Model.Budget = inference.Budget{MaxRequests: turn.Budget.MaxRequests, MaxCalls: turn.Budget.MaxCalls}
-		if turn.Budget.Timeout > 0 {
-			timeout = turn.Budget.Timeout
-		}
+	} else {
+		timeout = 0
 	}
 	// Cancelling ctx is the request to stop; the timeout bounds the run
 	// and every run it delegates to.
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	ctx, cancel := runtime.RunContext(ctx, timeout)
 	defer cancel()
 	v := &turnView{observe: observe, pinned: turn.FollowUpRun != ""}
 	result, err := p.runtime(turn.Workspace).Run(ctx, req, v.event)

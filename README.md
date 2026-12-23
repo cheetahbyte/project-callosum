@@ -107,7 +107,7 @@ Prompts and answers are stored locally as plaintext in a SQLite database until e
 
 ```sh
 ./callosum --ephemeral 'prompt'
-# The timeout defaults to 30m; set it explicitly with --timeout:
+# Agent turns have no time limit by default. To set one explicitly:
 ./callosum --ephemeral --timeout 5m 'prompt'
 ```
 

@@ -28,7 +28,7 @@ const projectUsage = `Usage: callosum project create NAME
        callosum project who CONVERSATION_ID
        callosum project machine development|testing [local|COMPUTER/WORKSPACE|--clear]
 
-Agent flags: [--json] [--id ID] [--timeout 30m] [--upstream U] [--model M] [--effort E]
+Agent flags: [--json] [--id ID] [--timeout DURATION] [--upstream U] [--model M] [--effort E]
 
 A project is a named identity in CALLOSUM_HOME that spans the directories
 (checkouts) attached to it: create attaches the current directory, attach
@@ -82,7 +82,7 @@ func projectCommand(args []string, out, errOut io.Writer) int {
 	questions := flags.Bool("questions", false, "")
 	asJSON := flags.Bool("json", false, "")
 	id := flags.String("id", "", "")
-	timeout := flags.Duration("timeout", defaultTimeout, "")
+	timeout := flags.Duration("timeout", 0, "")
 	upstream := flags.String("upstream", "", "")
 	model := flags.String("model", "", "")
 	effort := flags.String("effort", "", "")
@@ -112,7 +112,7 @@ func projectCommand(args []string, out, errOut io.Writer) int {
 	if sub == "assign" {
 		allowed = append(allowed, "worktree", "revision", "branch", "name", "machine")
 	}
-	if err != nil || !validPlacementFlags(set, *worktree, *revision, *branch, *name, *machine) || len(skills) > 1 || set["skill"] && strings.TrimSpace(skills.single()) == "" || !projectArity(sub, pos) || !onlyFlags(set, allowed) || blank(pos) || *timeout <= 0 ||
+	if err != nil || !validPlacementFlags(set, *worktree, *revision, *branch, *name, *machine) || len(skills) > 1 || set["skill"] && strings.TrimSpace(skills.single()) == "" || !projectArity(sub, pos) || !onlyFlags(set, allowed) || blank(pos) || invalidRunTimeout(set, *timeout) ||
 		set["id"] && strings.TrimSpace(*id) == "" || set["upstream"] && strings.TrimSpace(*upstream) == "" || set["model"] && strings.TrimSpace(*model) == "" || set["effort"] && strings.TrimSpace(*effort) == "" {
 		_, _ = fmt.Fprintln(errOut, projectUsage)
 		return 2
@@ -254,7 +254,7 @@ func projectAndAgent(ctx context.Context, rt *runtime.Runtime, name string) (run
 func projectAgentRun(rt *runtime.Runtime, sub string, pos []string, opt runtime.AgentRunOptions, timeout time.Duration, asJSON bool, out, errOut io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	ctx, cancel := runtime.RunContext(ctx, timeout)
 	defer cancel()
 	inspect, cancelInspect := context.WithTimeout(ctx, inspectTimeout)
 	p, a, err := projectAndAgent(inspect, rt, pos[0])

@@ -167,7 +167,6 @@ func TestConversationRejectsInvalidInputBeforeStart(t *testing.T) {
 	}{
 		{"blank prompt", "prompt", "r", " ", ok, ctx},
 		{"prompt over limit", "prompt", "r", strings.Repeat("p", MaxContextBytes+1), nil, ctx},
-		{"no deadline", "deadline", "r", "p", ok, t.Context()},
 		{"no run id", "run", "", "p", ok, ctx},
 		{"run id with space", "run", "a b", "p", ok, ctx},
 		{"run id with control", "run", "a\nb", "p", ok, ctx},
@@ -225,7 +224,6 @@ func TestValidateChecksInputWithoutContactingSoma(t *testing.T) {
 	}{
 		{"blank prompt", "prompt", "\n", f.config(), ctx},
 		{"prompt over limit", "prompt", strings.Repeat("p", MaxContextBytes+1), f.config(), ctx},
-		{"no deadline", "deadline", "p", f.config(), t.Context()},
 		{"env token", "token", "p", bad, ctx},
 	}
 	for _, tc := range cases {

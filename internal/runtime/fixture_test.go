@@ -138,7 +138,7 @@ func host(t *testing.T, seams runtime.Seams) (rt *runtime.Runtime, workspace, da
 	return runtime.New(runtime.Options{DataDir: dataDir, Workspace: workspace, Seams: seams}), workspace, dataDir
 }
 
-// deadline returns a context that bounds a run, as Run requires.
+// deadline returns a context that bounds a run in tests.
 func deadline(t *testing.T) context.Context {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)

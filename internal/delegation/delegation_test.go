@@ -109,9 +109,18 @@ func TestDeadlineIsInheritedAndNotReset(t *testing.T) {
 	}
 }
 
-func TestRootRequiresADeadlineAndMayDelegate(t *testing.T) {
-	if _, err := delegation.Root(time.Time{}); !errors.Is(err, delegation.ErrInvalid) {
-		t.Errorf("zero deadline: err = %v, want ErrInvalid", err)
+func TestRootMayDelegateWithoutDeadline(t *testing.T) {
+	unlimited, err := delegation.Root(time.Time{})
+	if err != nil || !unlimited.MayDelegate || !unlimited.Deadline.IsZero() {
+		t.Fatalf("root: %+v %v", unlimited, err)
+	}
+	later := now.Add(24 * time.Hour)
+	child, err := delegation.Admit(unlimited, delegation.Request{Brief: "check"}, idle, later)
+	if err != nil || !child.Deadline.IsZero() {
+		t.Fatalf("child: %+v %v", child, err)
+	}
+	if err = delegation.Spend(100, 0, child.Deadline, later); err != nil {
+		t.Fatal(err)
 	}
 	l := root(t)
 	if l.Depth != 0 || !l.MayDelegate || !l.Deadline.Equal(deadline) {

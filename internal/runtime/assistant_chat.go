@@ -108,8 +108,8 @@ func (rt *Runtime) AssistantChatOwner(ctx context.Context, conversationID string
 }
 
 // AssistantChat sends a durable turn to an active assistant by stable ID.
-// First acceptance creates its conversation. Like Run, ctx must have a
-// deadline and cancelling it stops the turn. Progress is sent to opt.Observe.
+// First acceptance creates its conversation. Cancelling ctx stops the turn.
+// A deadline is optional. Progress is sent to opt.Observe.
 // Workspace tools start in the assistant's private data directory, not the
 // caller's checkout or home. As with Run, native shell access is not sandboxed.
 // Work the turn requests with start_work runs after it completes, in each

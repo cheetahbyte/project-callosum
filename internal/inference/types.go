@@ -64,7 +64,7 @@
 // other invalid arguments are rejected without reaching the handler.
 //
 // err is non-nil only when the request was rejected before a run started
-// (empty prompt, incomplete or invalid configuration, no context deadline);
+// (empty prompt, incomplete or invalid configuration);
 // it is an *InputError whose message is safe to show. Otherwise the run
 // started and res.Outcome holds its single terminal outcome. Failure messages
 // are written by this package; raw provider errors, credentials and prompts
@@ -490,7 +490,7 @@ func (e *LimitError) Error() string {
 
 // InputError reports a request rejected before a run started. Field names
 // the offending input ("prompt", "endpoint", "token", "upstream", "model",
-// "deadline", "tools", "run", "history", "context", "budget", "guidance"); Message is
+// "tools", "run", "history", "context", "budget", "guidance"); Message is
 // safe to show.
 type InputError struct {
 	Field   string

@@ -173,7 +173,7 @@ func defaultSocket(dir, workspace string) (string, error) {
 func serveHost(rt *runtime.Runtime, path string, remoteCfg *hosted.RemoteConfig, errOut io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	h, err := hosted.Listen(hosted.Options{SocketPath: path, Runtime: rt.WithControlSocket(path), DataDir: dataDir(), DefaultTimeout: defaultTimeout, Remote: remoteCfg})
+	h, err := hosted.Listen(hosted.Options{SocketPath: path, Runtime: rt.WithControlSocket(path), DataDir: dataDir(), Remote: remoteCfg})
 	if err != nil {
 		if remoteCfg != nil {
 			_, _ = fmt.Fprintln(errOut, "callosum: cannot start remote-enabled host; check the socket, listen address, certificate/key and registry")

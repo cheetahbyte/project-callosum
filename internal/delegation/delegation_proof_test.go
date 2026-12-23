@@ -15,7 +15,7 @@ func ProofSpend(requests, limit int, deadline, now time.Time) {
 	proof.Requires(requests >= 0 && limit >= 0)
 
 	err := delegation.Spend(requests, limit, deadline, now)
-	expired := !now.Before(deadline)
+	expired := !deadline.IsZero() && !now.Before(deadline)
 	hasBudget := limit == 0 || requests < limit
 
 	proof.Assert((err == nil) == (!expired && hasBudget))
@@ -34,7 +34,7 @@ func ProofAdmit(parent delegation.Level, req delegation.Request, tree delegation
 		(!req.AllowDelegation || parent.Depth+1 < delegation.MaxDepth)
 	validBrief := strings.TrimSpace(req.Brief) != "" && utf8.ValidString(req.Brief) &&
 		len(req.Brief) <= delegation.MaxBriefBytes
-	inTime := now.Before(parent.Deadline)
+	inTime := parent.Deadline.IsZero() || now.Before(parent.Deadline)
 	hasRoom := tree.Active < delegation.MaxActive && tree.Admitted < delegation.MaxAdmitted
 
 	switch {
@@ -51,7 +51,7 @@ func ProofAdmit(parent delegation.Level, req delegation.Request, tree delegation
 		proof.Assert(child.Depth == parent.Depth+1 && child.Depth <= delegation.MaxDepth)
 		proof.Assert(child.MayDelegate == req.AllowDelegation)
 		proof.Assert(!child.MayDelegate || child.Depth < delegation.MaxDepth)
-		proof.Assert(child.Deadline.Equal(parent.Deadline) && now.Before(child.Deadline))
+		proof.Assert(child.Deadline.Equal(parent.Deadline) && (child.Deadline.IsZero() || now.Before(child.Deadline)))
 		proof.Assert(delegation.CheckBrief(req.Brief) == nil)
 		return
 	}
@@ -61,12 +61,6 @@ func ProofAdmit(parent delegation.Level, req delegation.Request, tree delegation
 
 func ProofRoot(deadline time.Time) {
 	root, err := delegation.Root(deadline)
-
-	if deadline.IsZero() {
-		proof.Assert(errors.Is(err, delegation.ErrInvalid))
-		proof.Assert(root.Depth == 0 && !root.MayDelegate && root.Deadline.IsZero())
-		return
-	}
 
 	proof.Assert(err == nil)
 	proof.Assert(root.Depth == 0)

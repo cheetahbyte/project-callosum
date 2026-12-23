@@ -7,7 +7,7 @@ An ordinary edit–test–repair turn finishes within its budget, and a test sui
 ## Contract
 
 - **Optional budgets.** The root run accepts `--max-requests N` and `--max-calls N`. Each is independently unlimited when omitted and takes a positive integer when specified. They apply to a new prompt, `resume ID "message"` as a new run, `--ephemeral`, and each ordinary turn of an [interactive session](0020-terminal.md) started with them, never its contextual questions or steering. A value out of range, or either flag on `ask`, `steer`, `history` or a listing `resume`, is a usage error before anything is contacted. A message that becomes a follow-up of a working run refuses them like `--retain-context`. The limits are fixed when the run starts; steering, model output and resume never change them.
-- **Delegation.** Neither descendants nor the tree as a whole have an automatic cumulative request or tool-call cap. All runs share the original deadline (`--timeout`, default 30m).
+- **Delegation.** Neither descendants nor the tree as a whole have an automatic cumulative request or tool-call cap. Runs have no automatic deadline. An explicit `--timeout` is shared by the tree.
 - **Admission before dispatch.** A batch is refused before any call starts if the run has no request left to use its results or the batch would exceed the run’s call limit. A limit refusal ends the run as `failed` with the limit named; operations already recorded stay settled.
 - **Long foreground checks.** `shell.timeout_seconds` is 1–1800 (default 30). The command stays a supervised foreground child of the run: it holds the workspace writer slot, is killed with its process group on timeout, cancellation or the run deadline, and is reaped before the call settles. Nothing is detached, queued or retried. A stopped command may have changed state; nothing is rolled back.
 - **Status without polling.** While a dispatched tool call is running, the runtime reports `phase=running elapsed=…` for its operation every 30 s on stderr. A timer drives it: it makes no model request, is not a tool call, is not recorded and never follows the operation's `finished` line. The finished line carries the actual `shell_status` and `exit_code`.
@@ -27,7 +27,7 @@ An ordinary edit–test–repair turn finishes within its budget, and a test sui
 | Tool calls in one reply | no separate limit | remaining run budget | `--max-calls` |
 | Tool result | 64 KiB | fixed | — |
 | Shell command | 30 s | 1–1800 s | `timeout_seconds` |
-| Run and its tree | 30m | positive | `--timeout` |
+| Run and its tree | none | positive | `--timeout` |
 | Running status interval | 30 s | fixed | — |
 
 ## Non-goals

@@ -25,9 +25,9 @@ const assistantUsage = `Usage: callosum assistant create NAME
        callosum assistant migrate-files
        callosum assistant assign NAME "objective"
        callosum assistant end RESPONSIBILITY_ID
-       callosum assistant trigger [--trigger-id ID] [--timeout 30m] [--model M] [--effort E] RESPONSIBILITY_ID
+       callosum assistant trigger [--trigger-id ID] [--timeout DURATION] [--model M] [--effort E] RESPONSIBILITY_ID
        callosum assistant schedule --trigger-id ID --at TIME --start-within DURATION --timeout DURATION [--model M] [--effort E] RESPONSIBILITY_ID
-       callosum assistant on-commit [--timeout 5m] RESPONSIBILITY_ID
+       callosum assistant on-commit [--timeout DURATION] RESPONSIBILITY_ID
        callosum assistant repeat --every DURATION --timeout DURATION RESPONSIBILITY_ID
        callosum assistant unrepeat RESPONSIBILITY_ID
        callosum assistant repeats
@@ -35,7 +35,7 @@ const assistantUsage = `Usage: callosum assistant create NAME
        callosum assistant ask NAME "prompt"
        callosum assistant chat [--upstream U] [--model M] [--effort E] [--skill NAME] [--attach FILE]... ID "message"
        callosum assistant chat-show ID
-       callosum assistant followup [--request-id ID] [--timeout 30m] [--model M] [--effort E] RESPONSIBILITY_ID "prompt"
+       callosum assistant followup [--request-id ID] [--timeout DURATION] [--model M] [--effort E] RESPONSIBILITY_ID "prompt"
        callosum assistant find [--assistant NAME] [--limit N] QUERY
        callosum assistant inbox
        callosum assistant watch
@@ -125,11 +125,7 @@ func assistantAction(sub string, args []string, out, errOut io.Writer) int {
 	flags := flag.NewFlagSet("callosum assistant", flag.ContinueOnError)
 	flags.SetOutput(io.Discard) // Parse errors may echo a private argument.
 	triggerID := flags.String("trigger-id", "", "")
-	defaultRunTimeout := defaultTimeout
-	if sub == "schedule" {
-		defaultRunTimeout = 0
-	}
-	timeout := flags.Duration("timeout", defaultRunTimeout, "")
+	timeout := flags.Duration("timeout", 0, "")
 	atText := flags.String("at", "", "")
 	startWithin := flags.Duration("start-within", 0, "")
 	model := flags.String("model", "", "")
@@ -147,7 +143,7 @@ func assistantAction(sub string, args []string, out, errOut io.Writer) int {
 		arity = 2
 	}
 	if err != nil || arity == 0 || len(pos) != arity || !onlyFlags(set, allowed) || blank(pos) ||
-		sub == "trigger" && *timeout <= 0 ||
+		sub == "trigger" && invalidRunTimeout(set, *timeout) ||
 		set["model"] && strings.TrimSpace(*model) == "" || set["effort"] && strings.TrimSpace(*effort) == "" {
 		_, _ = fmt.Fprintln(errOut, assistantUsage)
 		return 2
@@ -158,7 +154,7 @@ func assistantAction(sub string, args []string, out, errOut io.Writer) int {
 		if sub == "trigger" {
 			return runAssistantWork(func(ctx context.Context, observe func(runtime.Event)) (runtime.AssistantWork, inference.Result, error) {
 				opt.Observe = observe
-				ctx, cancel := context.WithTimeout(ctx, *timeout)
+				ctx, cancel := runtime.RunContext(ctx, *timeout)
 				defer cancel()
 				return rt.Trigger(ctx, pos[0], opt)
 			}, out, errOut)

@@ -33,8 +33,8 @@ type CommitWatchEvent struct {
 // ctx stops the watcher and any run it owns. The observer is optional, called
 // synchronously and must return promptly.
 func (rt *Runtime) WatchCommits(ctx context.Context, id string, opt CommitWatchOptions, observe func(CommitWatchEvent)) error {
-	if opt.Timeout <= 0 {
-		return &inference.InputError{Field: "timeout", Message: "must be positive"}
+	if opt.Timeout < 0 {
+		return &inference.InputError{Field: "timeout", Message: "must not be negative"}
 	}
 	if observe == nil {
 		observe = func(CommitWatchEvent) {}
@@ -93,7 +93,7 @@ func (rt *Runtime) WatchCommits(ctx context.Context, id string, opt CommitWatchO
 func (rt *Runtime) investigateCommit(ctx context.Context, responsibilityID, head string, opt CommitWatchOptions, observe func(CommitWatchEvent)) (CommitWatchEvent, bool) {
 	// Fixed-width key for the responsibility and full object ID, independent of the owner or clock.
 	id := fmt.Sprintf("commit-%x", sha256.Sum256([]byte(responsibilityID+"\x00"+head)))
-	run, cancel := context.WithTimeout(ctx, opt.Timeout)
+	run, cancel := RunContext(ctx, opt.Timeout)
 	defer cancel()
 	started := false
 	work, result, err := rt.trigger(run, responsibilityID, TriggerOptions{

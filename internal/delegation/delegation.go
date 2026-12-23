@@ -80,11 +80,8 @@ type Tree struct {
 }
 
 // Root returns the level of a root execution that must finish by deadline.
-// A root may delegate.
+// A root may delegate. A zero deadline means no time limit.
 func Root(deadline time.Time) (Level, error) {
-	if deadline.IsZero() {
-		return Level{}, fmt.Errorf("%w: a deadline is required", ErrInvalid)
-	}
 	return Level{MayDelegate: true, Deadline: deadline}, nil
 }
 
@@ -100,7 +97,7 @@ func Admit(parent Level, req Request, tree Tree, now time.Time) (Level, error) {
 	if err := CheckBrief(req.Brief); err != nil {
 		return Level{}, err
 	}
-	if !now.Before(parent.Deadline) {
+	if !parent.Deadline.IsZero() && !now.Before(parent.Deadline) {
 		return Level{}, ErrDeadline
 	}
 	if tree.Active >= MaxActive || tree.Admitted >= MaxAdmitted {
@@ -114,7 +111,7 @@ func Admit(parent Level, req Request, tree Tree, now time.Time) (Level, error) {
 // (zero means unlimited) and the tree's deadline. The
 // caller must serialize Spend with the commit that records the request.
 func Spend(requests, limit int, deadline, now time.Time) error {
-	if !now.Before(deadline) {
+	if !deadline.IsZero() && !now.Before(deadline) {
 		return ErrDeadline
 	}
 	if limit != 0 && requests >= limit {

@@ -24,7 +24,7 @@ import (
 // Run sends prompt as one inference request through Soma and reports progress
 // to obs. See the package documentation for the contract.
 func Run(ctx context.Context, cfg Config, prompt string, obs Observer) (Result, error) {
-	if err := validate(ctx, cfg, prompt); err != nil {
+	if err := validate(cfg, prompt); err != nil {
 		return Result{}, err
 	}
 	return runText(ctx, cfg, runInput{runID: newID(), msgs: []soma.Message{userMessage(prompt)}}, obs)
@@ -352,12 +352,9 @@ func classify(pe *soma.ProviderError) (FailureCategory, string) {
 	return FailProvider, "the provider reported an error"
 }
 
-func validate(ctx context.Context, cfg Config, prompt string) error {
+func validate(cfg Config, prompt string) error {
 	if strings.TrimSpace(prompt) == "" {
 		return &InputError{Field: "prompt", Message: "the prompt is empty"}
-	}
-	if _, ok := ctx.Deadline(); !ok {
-		return &InputError{Field: "deadline", Message: "the request needs a deadline"}
 	}
 	return ValidateTarget(cfg)
 }

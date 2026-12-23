@@ -242,7 +242,7 @@ func (rt *Runtime) TakeOver(ctx context.Context, projectID, assistantID, convers
 
 // AssignWork gives project agent assistantID independent work: one agent
 // run through Run in a new conversation of the workspace of rt, which must
-// be attached to the project. ctx must have a deadline, as for Run. Its
+// be attached to the project. Its
 // prompt names the project and the agent and quotes the agent's own
 // memory (never another agent's or a responsibility's) and instruction.
 // The run's request ID is AssignmentRequestPrefix and the assignment ID.
@@ -305,7 +305,7 @@ func (rt *Runtime) AssignWork(ctx context.Context, projectID, assistantID, instr
 // AgentTurn asks project agent assistantID to take the next step of a
 // conversation it is responsible for (see TakeOver; an assignment's
 // conversation is its agent's): one agent run that continues it through
-// Run. ctx must have a deadline. It refuses a conversation another agent,
+// Run. It refuses a conversation another agent,
 // or none, is responsible for (ErrNotResponsible) and one with an active
 // run (ErrConversationActive): never a follow-up, never a second run.
 // A turn refused before its run was accepted, such as by a run that

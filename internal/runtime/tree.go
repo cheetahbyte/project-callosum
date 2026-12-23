@@ -152,10 +152,19 @@ func (t *tree) delegate(ctx context.Context, n *node, c inference.DelegateCall) 
 	return child.RunID, nil
 }
 
+// Child cancellation is recorded by the tree before it reaches the child.
+func (t *tree) childContext(parent context.Context) (context.Context, context.CancelFunc) {
+	base := context.WithoutCancel(parent)
+	if t.deadline.IsZero() {
+		return context.WithCancel(base)
+	}
+	return context.WithDeadline(base, t.deadline)
+}
+
 // launch registers an admitted child and starts its run. A child admitted
 // just before its ancestor's stop was recorded is cancelled here.
 func (t *tree) launch(parent *node, c history.Child, brief string, cfg inference.Config) {
-	ctx, cancel := context.WithDeadline(context.WithoutCancel(parent.ctx), t.deadline)
+	ctx, cancel := t.childContext(parent.ctx)
 	n := &node{
 		runID: c.RunID, depth: c.Depth, parent: parent, pending: c.Pending, cfg: cfg,
 		ctx: ctx, cancel: cancel, wake: make(chan struct{}, 1),
@@ -320,7 +329,7 @@ func (t *tree) stop(n *node) int {
 	again := n.stopped
 	n.stopped = true
 	var below []*node
-	expired := !time.Now().Before(t.deadline)
+	expired := !t.deadline.IsZero() && !time.Now().Before(t.deadline)
 	for _, d := range t.nodes {
 		if !expired && d != n && descends(d, n) {
 			below = append(below, d)

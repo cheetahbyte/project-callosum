@@ -477,3 +477,16 @@ func TestInterruptStopsRunningCheck(t *testing.T) {
 	lines := workLines(t, dir, home, field(t, diag, "run="))
 	wantParts(t, lineFor(t, lines, "operation ", "tool=shell"), "outcome=cancelled", "effect=unknown")
 }
+
+func TestRunTimeoutIsOptIn(t *testing.T) {
+	for _, args := range [][]string{{"prompt"}, {"resume", "abc12345", "follow-up"}, {"--ephemeral", "hi"}} {
+		c, _, ok := parse(args)
+		if !ok || c.timeout != 0 {
+			t.Errorf("%v: ok=%t timeout=%v", args, ok, c.timeout)
+		}
+	}
+	c, _, ok := parse([]string{"--timeout", "2h", "prompt"})
+	if !ok || c.timeout != 2*time.Hour {
+		t.Fatalf("explicit timeout: ok=%t timeout=%v", ok, c.timeout)
+	}
+}

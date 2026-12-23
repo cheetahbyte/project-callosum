@@ -44,7 +44,7 @@ func start(args []string, in, out, errOut *os.File) int {
 	set := map[string]bool{}
 	flags.Visit(func(f *flag.Flag) { set[f.Name] = true })
 	budget := terminal.Budget{Timeout: *timeout, MaxRequests: *maxRequests, MaxCalls: *maxCalls}
-	badLimit := set["timeout"] && *timeout <= 0 || invalidCountLimits(set, *maxRequests, *maxCalls)
+	badLimit := invalidRunTimeout(set, *timeout) || invalidCountLimits(set, *maxRequests, *maxCalls)
 	chosen := terminal.Choice{Upstream: *upstream, Model: *model, Effort: *effort}
 	blank := set["resume"] && strings.TrimSpace(*resume) == "" || set["model"] && strings.TrimSpace(*model) == "" || set["effort"] && strings.TrimSpace(*effort) == "" ||
 		set["upstream"] && strings.TrimSpace(*upstream) == "" || set["mcp-server"] && strings.TrimSpace(*mcpFile) == ""

@@ -188,7 +188,7 @@ func (h *Host) start(w http.ResponseWriter, req *http.Request, start wire.StartR
 	)
 	accepted := h.accept(w, req, func() {
 		// The run's context derives from the host, never from req.
-		ctx, cancel := context.WithTimeout(h.base, timeout)
+		ctx, cancel := runtime.RunContext(h.base, timeout)
 		ctx = scopeCommand(ctx, req)
 		r, existing, ref = h.reserve(requestid.Key(ctx, key), sum, target.mainChat(), cancel)
 		if !existing && r != nil {
@@ -296,7 +296,9 @@ func (h *Host) validateStart(start wire.StartRequest) string {
 		return "expected_run_id requires an exact conversation_id and a run ID"
 	case start.TimeoutMS < 0:
 		return "timeout_ms must not be negative"
-	case start.TimeoutMS > h.opts.MaxTimeout.Milliseconds():
+	case start.TimeoutMS > (time.Duration(1<<63 - 1)).Milliseconds():
+		return "timeout_ms is too large"
+	case h.opts.MaxTimeout > 0 && start.TimeoutMS > h.opts.MaxTimeout.Milliseconds():
 		return "timeout_ms is over the host's maximum of " + strconv.FormatInt(h.opts.MaxTimeout.Milliseconds(), 10)
 	case start.Workspace != "" && !filepath.IsAbs(start.Workspace):
 		return "workspace must be an absolute path"

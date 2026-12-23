@@ -209,8 +209,7 @@ type TriggerOptions struct {
 }
 
 // Trigger starts work on responsibility responsibilityID now: the one
-// explicit entry point of assistant work. ctx must have a deadline, as for
-// Run.
+// explicit entry point of assistant work.
 //
 // In one store transaction it refuses an unknown responsibility
 // (ErrResponsibilityNotFound), one of another workspace

@@ -28,7 +28,6 @@ type ResponsibilityFollowUpOptions struct {
 // FollowUpResponsibility continues the latest accepted conversation started
 // for the exact responsibility ID in this workspace. It never starts a
 // different conversation or converts the message to a side question or steering.
-// As with Run, ctx must have a deadline.
 func (rt *Runtime) FollowUpResponsibility(ctx context.Context, id, prompt string, opt ResponsibilityFollowUpOptions) (AssistantWork, inference.Result, error) {
 	if opt.RequestID != "" && !ValidRequestID(opt.RequestID) {
 		return AssistantWork{}, inference.Result{}, &inference.InputError{Field: "request", Message: "the request ID is invalid"}

@@ -71,7 +71,7 @@ type Tools struct {
 // guidance in the system prompt of every request. Without t.Call it is a
 // text-only run like Run, and Guidance is an *InputError ("guidance").
 func RunEphemeral(ctx context.Context, cfg Config, prompt string, obs Observer, t Tools) (Result, error) {
-	if err := validate(ctx, cfg, prompt); err != nil {
+	if err := validate(cfg, prompt); err != nil {
 		return Result{}, err
 	}
 	if t.Call == nil && t.Guidance != "" {

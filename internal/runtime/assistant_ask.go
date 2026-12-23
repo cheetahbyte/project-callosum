@@ -26,8 +26,7 @@ func (e *AmbiguousResponsibilitiesError) Unwrap() error { return ErrResponsibili
 
 // FollowUpByName resolves the exact assistant name and requires a single
 // active responsibility in this workspace. It continues that responsibility
-// under the same rules as FollowUpResponsibility. As with Run, ctx must have
-// a deadline.
+// under the same rules as FollowUpResponsibility.
 func (rt *Runtime) FollowUpByName(ctx context.Context, name, prompt string, opt ResponsibilityFollowUpOptions) (AssistantWork, inference.Result, error) {
 	var choices []Responsibility
 	err := rt.withHistory(ctx, func(s *history.Store, workspace string) error {

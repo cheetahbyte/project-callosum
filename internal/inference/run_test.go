@@ -137,7 +137,6 @@ func TestInvalidInputIsRejectedBeforeDispatch(t *testing.T) {
 	}{
 		{"empty prompt", "prompt", "", good, ctx},
 		{"blank prompt", "prompt", " \n\t", good, ctx},
-		{"no deadline", "deadline", "p", good, t.Context()},
 		{"no endpoint", "endpoint", "p", with(func(c *Config) { c.Endpoint = "" }), ctx},
 		{"remote http", "endpoint", "p", with(func(c *Config) { c.Endpoint = "http://soma.example.com" }), ctx},
 		{"other scheme", "endpoint", "p", with(func(c *Config) { c.Endpoint = "ftp://127.0.0.1" }), ctx},

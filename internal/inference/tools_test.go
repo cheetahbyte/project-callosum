@@ -412,13 +412,11 @@ func TestCancelDuringToolStartsNoFurtherWork(t *testing.T) {
 	}
 }
 
-func TestAgentRunWithoutDeadlineIsRejectedBeforeAnyRequest(t *testing.T) {
-	f := newFixture(t, scripted())
-	if _, err := runAgent(t.Context(), f.config(), "go", nil, (&handler{}).call); err == nil {
-		t.Fatal("missing deadline accepted")
-	}
-	if n, _, _ := f.counts(); n != 0 {
-		t.Fatalf("requests = %d", n)
+func TestAgentRunWithoutDeadlineCompletes(t *testing.T) {
+	f := newFixture(t, scripted(reply("Hi.", soma.StopEnd, &soma.Usage{Output: 1})))
+	res, err := runAgent(t.Context(), f.config(), "go", nil, (&handler{}).call)
+	if err != nil || res.Outcome != OutcomeCompleted || res.Text != "Hi." {
+		t.Fatalf("result = %+v, %v", res, err)
 	}
 }
 

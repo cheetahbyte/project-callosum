@@ -14,14 +14,14 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-const assistantFollowUpUsage = `Usage: callosum assistant followup [--request-id ID] [--timeout 30m] [--model M] [--effort E] RESPONSIBILITY_ID "prompt"`
+const assistantFollowUpUsage = `Usage: callosum assistant followup [--request-id ID] [--timeout DURATION] [--model M] [--effort E] RESPONSIBILITY_ID "prompt"`
 
 // assistantFollowUpCommand takes only the arguments after "assistant followup".
 func assistantFollowUpCommand(args []string, out, errOut io.Writer) int {
 	flags := flag.NewFlagSet("callosum assistant followup", flag.ContinueOnError)
 	flags.SetOutput(io.Discard) // Do not echo private arguments on parse errors.
 	requestID := flags.String("request-id", "", "")
-	timeout := flags.Duration("timeout", defaultTimeout, "")
+	timeout := flags.Duration("timeout", 0, "")
 	model := flags.String("model", "", "")
 	effort := flags.String("effort", "", "")
 	err := flags.Parse(args)
@@ -30,14 +30,16 @@ func assistantFollowUpCommand(args []string, out, errOut io.Writer) int {
 	}
 	pos := flags.Args()
 	invalid := false
-	flags.Visit(func(f *flag.Flag) { invalid = invalid || strings.TrimSpace(f.Value.String()) == "" })
-	if err != nil || invalid || len(pos) != 2 || blank(pos) || *timeout <= 0 {
+	flags.Visit(func(f *flag.Flag) {
+		invalid = invalid || strings.TrimSpace(f.Value.String()) == "" || f.Name == "timeout" && *timeout <= 0
+	})
+	if err != nil || invalid || len(pos) != 2 || blank(pos) {
 		_, _ = fmt.Fprintln(errOut, assistantFollowUpUsage)
 		return 2
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	ctx, cancel := context.WithTimeout(ctx, *timeout)
+	ctx, cancel := runtime.RunContext(ctx, *timeout)
 	defer cancel()
 	rt := hostRuntime()
 	var work runtime.AssistantWork

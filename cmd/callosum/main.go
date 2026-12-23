@@ -18,12 +18,12 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-const usage = `Usage: callosum [--interactive] [LIMIT FLAGS] [--timeout 30m] [--resume ID]
+const usage = `Usage: callosum [--interactive] [LIMIT FLAGS] [--timeout DURATION] [--resume ID]
                 [--upstream U] [--model M] [--effort E] [--mcp-server FILE]
        callosum [WORK FLAGS] [NEW CHAT FLAGS] [--] "prompt"
        callosum [WORK FLAGS] resume ID "follow-up"
        callosum [WORK FLAGS] handoff ID "prompt"
-       callosum [--request-id ID] [--timeout 30m] [--model M] [--effort E] ask RUN_ID "question"
+       callosum [--request-id ID] [--timeout DURATION] [--model M] [--effort E] ask RUN_ID "question"
        callosum [--request-id ID] steer RUN_ID "message"
        callosum resume [ID]
        callosum [--max-context-bytes N] resume --context ID
@@ -40,7 +40,7 @@ const usage = `Usage: callosum [--interactive] [LIMIT FLAGS] [--timeout 30m] [--
        callosum assistant SUBCOMMAND ... (see callosum assistant --help)
        callosum integration ACTION [VALUE [ASSISTANT_ID]] (see callosum integration --help)
        callosum project SUBCOMMAND ... (see callosum project --help)
-       callosum --ephemeral [LIMIT FLAGS] [--timeout 30m]
+       callosum --ephemeral [LIMIT FLAGS] [--timeout DURATION]
                           [--upstream U] [--model M] [--effort E] [--skill NAME]... [--mcp-server FILE] [--] "prompt"
        callosum server init|user|status|invite ...
        callosum device invite [--socket PATH] NAME
@@ -51,7 +51,7 @@ const usage = `Usage: callosum [--interactive] [LIMIT FLAGS] [--timeout 30m] [--
        callosum host serve [--socket PATH] [--listen HOST:PORT] [--soma-issuer URL --soma-account USER [--soma-request-signing]]
        callosum host assistant --credential-file - list|manage|skills|chat-show|chat|stop|attachment|project-turns ...
        callosum host soma --credential-file - status|connect|enroll|cancel|models|use|disconnect ...
-       callosum host start [--socket PATH] [--request-id ID] [--timeout 30m] [--detach]
+       callosum host start [--socket PATH] [--request-id ID] [--timeout DURATION] [--detach]
                            [--upstream U] [--model M] [--effort E] "prompt"
        callosum host attach [--socket PATH] [--after N] RUN_ID
        callosum host status [--socket PATH] [RUN_ID]
@@ -61,7 +61,7 @@ const usage = `Usage: callosum [--interactive] [LIMIT FLAGS] [--timeout 30m] [--
        callosum automation run ... -- /path/to/executable [ARG...] (see callosum automation run --help)
 
 Work flags: [LIMIT FLAGS] [--retain-context] [--request-id ID]
-            [--max-context-bytes N] [--timeout 30m]
+            [--max-context-bytes N] [--timeout DURATION]
             [--upstream U] [--model M] [--effort E] [--skill NAME]... [--attach FILE]... [--mcp-server FILE]
 Limit flags: [--max-requests N] [--max-calls N]
 New chat flags: [--name NAME] [--worktree [--branch BRANCH] [--revision REV]] [--machine TARGET]
@@ -155,7 +155,7 @@ settled.
 --max-requests N and --max-calls N each take a positive integer and
 bound requests and calls in the agent run you start. A run that needs
 more fails. Omit either flag for no limit on that count. These limits do
-not apply to delegated children. --timeout (default 30m) bounds the whole
+not apply to delegated children. --timeout, when supplied, bounds the whole
 run and its children. shell runs in the foreground:
 timeout_seconds may be up to 1800 but never outlasts --timeout, and a
 running command shows a status line on stderr every 30s. Interrupting
@@ -237,7 +237,7 @@ CALLOSUM_HOME, so host commands in this directory find it without
 run is an agent run with the tools above, as your OS user. host start
 sends a prompt to the host as a saved run in this directory (a host for
 another directory refuses it) and follows it unless --detach; --timeout
-defaults to 30m. Its --request-id (default: random, printed) makes a
+is optional. Its --request-id (default: random, printed) makes a
 resend report the same run, also after a host restart, and starts
 nothing new. attach follows a run from any client, from the latest
 snapshot or after cursor N; a run from before a host restart is shown
@@ -295,7 +295,7 @@ func parse(args []string) (c command, help, ok bool) {
 	flags := flag.NewFlagSet("callosum", flag.ContinueOnError)
 	flags.SetOutput(io.Discard) // Parse errors may echo a private argument.
 	ephemeral := flags.Bool("ephemeral", false, "")
-	timeout := flags.Duration("timeout", defaultTimeout, "")
+	timeout := flags.Duration("timeout", 0, "")
 	maxRequests := flags.Int("max-requests", 0, "")
 	maxCalls := flags.Int("max-calls", 0, "")
 	retain := flags.Bool("retain-context", false, "")
@@ -340,7 +340,7 @@ func parse(args []string) (c command, help, ok bool) {
 	newChatFlags := set["name"] || set["worktree"] || set["branch"] || set["revision"] || set["machine"]
 	misused := misusedFlags(c, set, work, contextView) || misusedChoice(c, set, agent) ||
 		newChatFlags && (*ephemeral || c.sub != "" || !validPlacementFlags(set, *worktree, *revision, *branch, *name, *machine))
-	badValue := set["mcp-server"] && strings.TrimSpace(c.mcpFile) == "" || *timeout <= 0 || *maxContext < 1 || *maxContext > inference.MaxContextBytes || set["request-id"] && !runtime.ValidRequestID(*requestID) ||
+	badValue := set["mcp-server"] && strings.TrimSpace(c.mcpFile) == "" || invalidRunTimeout(set, *timeout) || *maxContext < 1 || *maxContext > inference.MaxContextBytes || set["request-id"] && !runtime.ValidRequestID(*requestID) ||
 		invalidCountLimits(set, *maxRequests, *maxCalls)
 	if err != nil || misused || badValue || !validArguments(c.args, c.sub) {
 		return c, false, false
@@ -367,6 +367,11 @@ func promptSeparator(flags *flag.FlagSet, args []string) bool {
 		}
 	}
 	return false
+}
+
+// An omitted timeout is unlimited; an explicit value must be positive.
+func invalidRunTimeout(set map[string]bool, timeout time.Duration) bool {
+	return set["timeout"] && timeout <= 0
 }
 
 // invalidCountLimits distinguishes an omitted flag from an explicit zero.
@@ -401,9 +406,6 @@ func subcommand(name string, ephemeral, prompt bool) string {
 	}
 	return ""
 }
-
-// defaultTimeout bounds a run and its children unless --timeout is given.
-const defaultTimeout = 30 * time.Minute
 
 // seams is set only by tests, to intercept the runtime this command hosts.
 var seams runtime.Seams
@@ -542,7 +544,7 @@ func standaloneChatCommand(rt *runtime.Runtime, req runtime.Request, timeout tim
 	// every run it delegates to.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	ctx, cancel := runtime.RunContext(ctx, timeout)
 	defer cancel()
 	return stream(ctx, rt, req, out, errOut)
 }

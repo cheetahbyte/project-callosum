@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
-	"time"
 
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
@@ -17,8 +16,8 @@ import (
 func commitWatchCommand(args []string, out, errOut io.Writer) int {
 	flags := flag.NewFlagSet("on-commit", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	timeout := flags.Duration("timeout", 5*time.Minute, "")
-	if flags.Parse(args) != nil || flags.NArg() != 1 || blank(flags.Args()) || *timeout <= 0 {
+	timeout := flags.Duration("timeout", 0, "")
+	if flags.Parse(args) != nil || flags.NArg() != 1 || blank(flags.Args()) || flags.NFlag() != 0 && *timeout <= 0 {
 		_, _ = fmt.Fprintln(errOut, assistantUsage)
 		return 2
 	}

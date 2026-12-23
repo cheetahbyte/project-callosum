@@ -25,8 +25,6 @@ func assistantAsk(args []string, out, errOut io.Writer) int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	ctx, cancel := context.WithTimeout(ctx, defaultTimeout)
-	defer cancel()
 	rt := hostRuntime()
 	var work runtime.AssistantWork
 	var ambiguous *runtime.AmbiguousResponsibilitiesError

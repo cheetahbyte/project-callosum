@@ -317,8 +317,8 @@ func classify(ctx context.Context, store *history.Store, workspace string, d adm
 // agent run is a delegation root (nothing else enables or approves
 // delegation); a text-only run is not.
 func (rt *Runtime) rootPolicy(ctx context.Context, agent bool) *history.Policy {
-	deadline, ok := ctx.Deadline()
-	if !agent || !ok {
+	deadline, _ := ctx.Deadline()
+	if !agent {
 		return nil
 	}
 	return newPolicy(deadline, time.Now, rt.opt.Seams.TreeRequests)

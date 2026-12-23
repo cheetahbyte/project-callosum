@@ -71,7 +71,7 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-// RunFunc performs one run. It follows inference.Run's contract: ctx has a
+// RunFunc performs one run. It follows inference.Run's contract: ctx may have a
 // deadline; a non-nil error means the input was rejected before the run
 // started (an *inference.InputError has a message safe to show); otherwise
 // the run started, obs received EventStarted first, and Result holds its
@@ -117,8 +117,8 @@ type Options struct {
 	// RetainRuns is the number of ended runs kept for late observers and
 	// request-ID deduplication; default 32.
 	RetainRuns int
-	// DefaultTimeout and MaxTimeout bound a run's deadline; defaults 5m and
-	// 1h.
+	// DefaultTimeout and MaxTimeout are optional operator policies. Zero
+	// means no default deadline or maximum, respectively.
 	DefaultTimeout, MaxTimeout time.Duration
 	// WriteTimeout bounds the write of each frame to an observer; a client
 	// that does not read for that long is dropped. Default 10s.
@@ -154,10 +154,8 @@ func (o Options) withDefaults() (Options, error) {
 	o.RetainEvents = orDefault(o.RetainEvents, 512)
 	o.RetainBytes = orDefault(o.RetainBytes, 256<<10)
 	o.RetainRuns = orDefault(o.RetainRuns, 32)
-	o.DefaultTimeout = orDefault(o.DefaultTimeout, 5*time.Minute)
-	o.MaxTimeout = orDefault(o.MaxTimeout, time.Hour)
 	o.WriteTimeout = orDefault(o.WriteTimeout, 10*time.Second)
-	if o.DefaultTimeout > o.MaxTimeout {
+	if o.MaxTimeout > 0 && o.DefaultTimeout > o.MaxTimeout {
 		return o, errors.New("hosted: the default timeout exceeds the maximum timeout")
 	}
 	return o, nil
