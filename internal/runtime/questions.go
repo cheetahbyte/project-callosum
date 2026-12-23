@@ -101,6 +101,15 @@ func (rt *Runtime) AnswerUserQuestion(ctx context.Context, id string, answer Use
 	})
 }
 
+func (rt *Runtime) questionHandler(store *history.Store, pending *history.Pending, route questionRoute) func(context.Context, json.RawMessage) (string, error) {
+	if !route.enabled {
+		return nil
+	}
+	return func(ctx context.Context, args json.RawMessage) (string, error) {
+		return rt.askUser(ctx, store, pending, route, args)
+	}
+}
+
 func (rt *Runtime) askUser(ctx context.Context, s *history.Store, pending *history.Pending, route questionRoute, args json.RawMessage) (string, error) {
 	q, err := parseUserQuestion(args)
 	if err != nil {

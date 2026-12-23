@@ -2,7 +2,6 @@ package runtime
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -99,11 +98,7 @@ func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, as
 	rec := rt.newRecorder(store, pending, ws)
 	in.RunID, in.Prior, in.Snapshot = pending.RunID, priorTurns(store, pending.Prior), pending.ContextPrefix()
 	in.Recorder, in.Inbox = rec, rec
-	if req.questionRoute.enabled {
-		in.AskUser = func(ctx context.Context, args json.RawMessage) (string, error) {
-			return rt.askUser(ctx, store, pending, req.questionRoute, args)
-		}
-	}
+	in.AskUser = rt.questionHandler(store, pending, req.questionRoute)
 	var tr *tree
 	var root *node
 	runCtx := ctx

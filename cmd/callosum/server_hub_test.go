@@ -149,7 +149,7 @@ func TestServerHubPairsAComputerThatOutlivesReinstallation(t *testing.T) {
 	// Emulate an existing unit after the installer replaces its old helper
 	// with a hard link. Restart must still execute the legacy argv unchanged.
 	legacy := filepath.Join(m.in.UnitDir, "callosum-computer")
-	if err := os.Link(m.in.Executable, legacy); err != nil {
+	if err = os.Link(m.in.Executable, legacy); err != nil {
 		t.Fatal(err)
 	}
 	unit := filepath.Join(m.in.UnitDir, "callosum-computer@ada.service")
@@ -161,7 +161,7 @@ func TestServerHubPairsAComputerThatOutlivesReinstallation(t *testing.T) {
 	if legacyUnit == string(data) {
 		t.Fatal("new hub did not use the unified CLI")
 	}
-	if err := os.WriteFile(unit, []byte(legacyUnit), 0o644); err != nil { //nolint:gosec // Service definitions are world-readable.
+	if err = os.WriteFile(unit, []byte(legacyUnit), 0o644); err != nil { //nolint:gosec // Service definitions are world-readable.
 		t.Fatal(err)
 	}
 	if out := step("hub", "restart", "ada"); out != ready {

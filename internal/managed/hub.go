@@ -164,15 +164,18 @@ func (h *hub) read() error {
 		return nil
 	}
 	endpoint, err := hubEndpoint(string(found[1]))
-	if err != nil {
-		return nil
+	if err == nil {
+		h.recognizeUnit(endpoint, strings.TrimSpace(string(content)))
 	}
-	definition := strings.TrimSpace(string(content))
+	return nil
+}
+
+// Invalid endpoints and edited services stay unmanaged.
+func (h *hub) recognizeUnit(endpoint, definition string) {
 	h.legacy = definition == strings.TrimSpace(h.unit(endpoint, true))
 	if h.legacy || definition == strings.TrimSpace(h.unit(endpoint, false)) {
 		h.Endpoint, h.State, h.Detail = endpoint, "", ""
 	}
-	return nil
 }
 
 // hubEndpoint accepts one specific interface address. Unlike a runtime's it
