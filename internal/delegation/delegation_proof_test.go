@@ -19,8 +19,8 @@ func ProofSpend(requests, limit int, deadline, now time.Time) {
 	hasBudget := limit == 0 || requests < limit
 
 	proof.Assert((err == nil) == (!expired && hasBudget))
-	proof.Assert((err == delegation.ErrDeadline) == expired) // deadline wins over limit
-	proof.Assert((err == delegation.ErrLimit) == (!expired && !hasBudget))
+	proof.Assert(errors.Is(err, delegation.ErrDeadline) == expired) // deadline wins over limit
+	proof.Assert(errors.Is(err, delegation.ErrLimit) == (!expired && !hasBudget))
 }
 
 func ProofAdmit(parent delegation.Level, req delegation.Request, tree delegation.Tree, now time.Time) {
