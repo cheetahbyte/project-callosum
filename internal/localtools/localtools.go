@@ -135,9 +135,11 @@ type Workspace struct {
 	mu   chan struct{} // serializes mutations sharing a lifetime writer slot
 
 	// Set only for native Workspaces.
-	dir    string             // absolute root path, for command cwd
-	stop   context.Context    // cancelled by Close to stop commands
-	cancel context.CancelFunc // cancels stop
+	dir       string             // absolute root path, for command cwd
+	shellExec string             // executable used to launch the shell
+	shellArgs []string           // trusted launcher arguments before -c
+	stop      context.Context    // cancelled by Close to stop commands
+	cancel    context.CancelFunc // cancels stop
 }
 
 // Open opens the directory at path as a read-only Workspace root.

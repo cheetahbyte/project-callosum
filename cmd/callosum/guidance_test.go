@@ -264,8 +264,14 @@ func TestDelegatedChildrenReceiveNoGuidance(t *testing.T) {
 			t.Fatalf("%s sent no request", marker)
 		}
 		for _, r := range reqs {
+			// The runtime supplies the role, not the workspace's AGENTS.md.
+			const role = "Your delegation role is worker. You cannot delegate."
+			if r.System != role {
+				t.Errorf("%s system %q, want only the worker role", marker, r.System)
+			}
+			r.System = ""
 			if !noGuidance(r) {
-				t.Errorf("%s received guidance: system %q", marker, r.System)
+				t.Errorf("%s received project guidance in its messages", marker)
 			}
 		}
 	}

@@ -361,7 +361,8 @@ func TestDelegateSchemaHasOnlyItsArguments(t *testing.T) {
 	runDurable(t, f, tr.durable(true), nil)
 	var schema struct {
 		Properties map[string]struct {
-			Type string `json:"type"`
+			Type string   `json:"type"`
+			Enum []string `json:"enum"`
 		} `json:"properties"`
 		Required             []string `json:"required"`
 		AdditionalProperties bool     `json:"additionalProperties"`
@@ -375,17 +376,41 @@ func TestDelegateSchemaHasOnlyItsArguments(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := schema.Properties
-	if len(p) != 5 || p["brief"].Type != "string" || p["allow_delegation"].Type != "boolean" ||
+	if len(p) != 6 || p["role"].Type != "string" || !slices.Equal(p["role"].Enum, []string{"worker", "lead"}) || p["brief"].Type != "string" || p["allow_delegation"].Type != "boolean" ||
 		p["upstream"].Type != "string" || p["model"].Type != "string" || p["effort"].Type != "string" ||
 		!slices.Equal(schema.Required, []string{"brief"}) || schema.AdditionalProperties {
 		t.Fatalf("delegate schema = %s", tools[i].Schema)
 	}
 	desc := tools[i].Description
-	for _, phrase := range []string{"receives only the brief", "none of this conversation", "full agent with the same tools as you, in the same workspace",
+	for _, phrase := range []string{"receives only the brief", "none of this conversation", "full agent with coding tools in the same workspace",
 		"child run ID at once", "arrives automatically", "no way to wait for it or check on it", "allow_delegation"} {
 		if !strings.Contains(desc, phrase) {
 			t.Fatalf("delegate description lacks %q: %s", phrase, desc)
 		}
+	}
+}
+
+func TestDelegateRoleAndLegacyFlagResolveToSameAuthority(t *testing.T) {
+	for _, tc := range []struct {
+		name, args string
+		lead       bool
+	}{
+		{"default", `{"brief":"b"}`, false},
+		{"worker", `{"brief":"b","role":"worker"}`, false},
+		{"lead", `{"brief":"b","role":"lead"}`, true},
+		{"legacy worker", `{"brief":"b","allow_delegation":false}`, false},
+		{"legacy lead", `{"brief":"b","allow_delegation":true}`, true},
+		{"matching worker", `{"brief":"b","role":"worker","allow_delegation":false}`, false},
+		{"matching lead", `{"brief":"b","role":"lead","allow_delegation":true}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t, scripted(toolReply("", callBlock("call-1", "delegate", tc.args)), reply("Done.", soma.StopEnd, nil)))
+			tr := newFakeTree()
+			runDurable(t, f, tr.durable(true), nil)
+			if dispatched := tr.delegateCalls(); len(dispatched) != 1 || dispatched[0].AllowDelegation != tc.lead {
+				t.Fatalf("delegate calls = %+v, want one with allow_delegation=%v", dispatched, tc.lead)
+			}
+		})
 	}
 }
 
@@ -394,9 +419,13 @@ func TestDelegationArgumentsAreValidatedBeforeDelegating(t *testing.T) {
 		{"missing brief", "delegate", `{}`, `"brief" is required`},
 		{"empty brief", "delegate", `{"brief":""}`, `"brief" must not be empty`},
 		{"brief not a string", "delegate", `{"brief":7}`, `"brief" must be a string`},
-		{"endpoint forbidden", "delegate", `{"brief":"b","endpoint":"https://elsewhere.test"}`, `only the fields "brief", "allow_delegation", "upstream", "model", "effort" are allowed`},
+		{"endpoint forbidden", "delegate", `{"brief":"b","endpoint":"https://elsewhere.test"}`, `only the fields "brief", "role", "allow_delegation", "upstream", "model", "effort" are allowed`},
+		{"invalid role", "delegate", `{"brief":"b","role":"root"}`, `"role" must be one of worker, lead`},
+		{"null role", "delegate", `{"brief":"b","role":null}`, `"role" must be a string`},
+		{"conflicting lead", "delegate", `{"brief":"b","role":"lead","allow_delegation":false}`, `"role" and "allow_delegation" must agree`},
+		{"conflicting worker", "delegate", `{"brief":"b","role":"worker","allow_delegation":true}`, `"role" and "allow_delegation" must agree`},
 		{"flag not a boolean", "delegate", `{"brief":"b","allow_delegation":"yes"}`, `"allow_delegation" must be true or false`},
-		{"token forbidden", "delegate", `{"brief":"b","token":"replacement"}`, `only the fields "brief", "allow_delegation", "upstream", "model", "effort" are allowed`},
+		{"token forbidden", "delegate", `{"brief":"b","token":"replacement"}`, `only the fields "brief", "role", "allow_delegation", "upstream", "model", "effort" are allowed`},
 		{"upstream not a string", "delegate", `{"brief":"b","upstream":7}`, `"upstream" must be a string`},
 		{"empty model", "delegate", `{"brief":"b","model":""}`, `"model" must not be empty`},
 		{"effort not a string", "delegate", `{"brief":"b","effort":true}`, `"effort" must be a string`},

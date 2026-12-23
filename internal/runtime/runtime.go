@@ -94,6 +94,9 @@ type Options struct {
 	// DataDir is the absolute private directory of the durable history.
 	// Only ephemeral runs work without it.
 	DataDir string
+	// ControlSocket is an optional absolute path to the host's Unix control
+	// socket, for macOS shell protection when it is outside DataDir.
+	ControlSocket string
 	// Workspace is the absolute directory runs work in and conversations
 	// belong to. Every run needs it.
 	Workspace string
@@ -155,6 +158,15 @@ type Runtime struct {
 // New returns a Runtime. Paths are validated when an operation needs them.
 func New(o Options) *Runtime {
 	return &Runtime{opt: o}
+}
+
+// WithControlSocket returns a fresh Runtime with the same configuration and
+// the given Unix control socket. Use it before starting a host, not to change
+// the control socket of a running host.
+func (rt *Runtime) WithControlSocket(path string) *Runtime {
+	opt := rt.opt
+	opt.ControlSocket = path
+	return New(opt)
 }
 
 func (rt *Runtime) hit(name string) {
@@ -228,7 +240,9 @@ func (rt *Runtime) openWorkspace() (*localtools.Workspace, error) {
 	if !filepath.IsAbs(rt.opt.Workspace) {
 		return nil, ErrWorkspace
 	}
-	ws, err := localtools.OpenNative(rt.opt.Workspace)
+	ws, err := localtools.OpenRuntime(rt.opt.Workspace, localtools.ShellProtection{
+		DataDir: rt.opt.DataDir, ControlSocket: rt.opt.ControlSocket,
+	})
 	switch {
 	case errors.Is(err, localtools.ErrBusy):
 		return nil, ErrWorkspaceBusy

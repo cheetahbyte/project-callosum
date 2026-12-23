@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/cheetahbyte/project-callosum/internal/delegation"
 	"github.com/cheetahbyte/project-callosum/internal/history"
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 	"github.com/cheetahbyte/project-callosum/internal/localtools"
@@ -91,7 +92,12 @@ func (t *tree) root(p *history.Pending, ctx context.Context, cancel context.Canc
 
 // delegation returns the delegation handlers of run n.
 func (t *tree) delegation(n *node) *inference.Delegation {
+	var role delegation.Role
+	if n.parent != nil {
+		role = delegation.ChildRole(n.pending.AllowsDelegation)
+	}
 	return &inference.Delegation{
+		Role:        role,
 		CanDelegate: n.pending.AllowsDelegation,
 		Delegate:    func(ctx context.Context, c inference.DelegateCall) (string, error) { return t.delegate(ctx, n, c) },
 		Result:      func(ctx context.Context, id string) (string, error) { return t.result(ctx, n, id) },
@@ -182,8 +188,8 @@ func stoppedAbove(n *node) bool {
 }
 
 // run runs child n as an agent run in the shared workspace with the brief
-// as its only input and no project guidance, then settles it. It may
-// delegate only if its parent allowed it.
+// as its only task input and no project guidance, then settles it. Its
+// delegation role comes from its committed admission.
 func (t *tree) run(n *node, brief string, swept bool) {
 	defer t.wg.Done()
 	defer n.cancel()

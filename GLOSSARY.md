@@ -54,6 +54,12 @@ _Avoid_: Steering, interruption
 A **Side question** sent to a conversation whose **Execution** is active, answered with a bounded, payload-free snapshot of that work.
 _Avoid_: Steering, continuation
 
+**Lead**:
+A delegated **Execution** permitted to delegate to **Workers** in its coding session.
+
+**Worker**:
+A delegated **Execution** that cannot delegate further. A worker reports its result to its direct parent.
+
 **Delegation**:
 Assignment of work to another **Agent** in a separate **Execution** linked to its parent.
 _Avoid_: Concurrency

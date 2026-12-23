@@ -1,9 +1,8 @@
 // Package delegation decides whether a parent execution may delegate a brief
 // to a child execution now, and at which level (spec 0014).
 //
-// Delegation does not narrow what a child may do: every agent run, a child
-// included, is offered the same tools (ADR 0011). This package only bounds
-// nesting depth and the resources a delegation tree shares.
+// Delegation does not narrow a child's workspace tools (ADR 0011). This
+// package bounds delegation authority and the resources a tree shares.
 //
 // It is a pure policy: it holds no state, starts nothing and stores nothing.
 // The caller supplies the parent's level, the shared tree counts from its
@@ -42,6 +41,24 @@ var (
 	// ErrLimit rejects admission beyond the tree's shared limits.
 	ErrLimit = errors.New("the delegation tree limit is reached")
 )
+
+// Role is a delegated execution's authority within its tree.
+type Role string
+
+const (
+	// Worker cannot delegate.
+	Worker Role = "worker"
+	// Lead can delegate to workers only.
+	Lead Role = "lead"
+)
+
+// ChildRole decodes the recorded delegation setting. Roots have no child role.
+func ChildRole(allowsDelegation bool) Role {
+	if allowsDelegation {
+		return Lead
+	}
+	return Worker
+}
 
 // Level is the position of one execution in its delegation tree.
 type Level struct {

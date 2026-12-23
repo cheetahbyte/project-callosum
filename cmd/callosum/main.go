@@ -253,6 +253,12 @@ own writer slot and saved conversations. Nothing removes it yet: delete
 it with git worktree remove once nothing in it is needed.`
 
 func main() {
+	// Prevent accidental recursion before opening any runtime or reading
+	// credentials. An inherited marker is not an authentication boundary.
+	if os.Getenv("CALLOSUM_AGENT_SHELL") == "1" {
+		_, _ = fmt.Fprintln(os.Stderr, "callosum: cannot launch the CLI from an agent shell; use the available session or delegation tools")
+		os.Exit(2)
+	}
 	if filepath.Base(os.Args[0]) == "callosum-computer" {
 		os.Exit(computercli.Legacy(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 	}

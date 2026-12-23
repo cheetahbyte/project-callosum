@@ -9,6 +9,8 @@ import (
 	"fmt"
 
 	"github.com/cheetahbyte/soma/pkg/soma"
+
+	"github.com/cheetahbyte/project-callosum/internal/delegation"
 )
 
 // Decision is the dispatch decision for one tool call. It is not a
@@ -246,18 +248,20 @@ type Inbox interface {
 }
 
 // DelegateCall is one structurally validated delegate call. The child is
-// an agent run with the same tools as its parent. Empty target fields
+// an agent run with coding tools in the same workspace. Empty target fields
 // inherit from the parent; runtime resolves and checks the resulting target.
 type DelegateCall struct {
 	OperationID, RequestID, CallID string
 	Brief                          string
-	AllowDelegation                bool
+	AllowDelegation                bool // normalized child role: true for lead, false for worker
 	Upstream, Model, Effort        string
 }
 
 // Delegation lets a durable run hand briefs to child runs. When
 // CanDelegate is set, Delegate, Result and Idle are required.
 type Delegation struct {
+	// Role tells a delegated run its own authority. It is empty for the root.
+	Role delegation.Role
 	// CanDelegate offers delegate and delegation_result; otherwise a call
 	// to either is rejected as an unknown tool.
 	CanDelegate bool

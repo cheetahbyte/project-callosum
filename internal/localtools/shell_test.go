@@ -107,9 +107,13 @@ func TestShellRunsCommandInWorkspace(t *testing.T) {
 
 func TestShellEnvironmentIsMinimal(t *testing.T) {
 	t.Setenv("CALLOSUM_TEST_SECRET", "hunter2")
+	t.Setenv("CALLOSUM_AGENT_SHELL", "0")
 	ws := openN(t, t.TempDir())
 	r := shell(t, ws, map[string]any{"command": "env; command -v ls"})
 	wantExit(t, r, 0)
+	if !strings.Contains(r.Stdout, "CALLOSUM_AGENT_SHELL=1\n") {
+		t.Errorf("the shell environment is not marked: %q", r.Stdout)
+	}
 	if strings.Contains(r.Stdout, "hunter2") || strings.Contains(r.Stdout, "CALLOSUM_TEST_SECRET") {
 		t.Errorf("environment leaks host variables:\n%s", r.Stdout)
 	}
