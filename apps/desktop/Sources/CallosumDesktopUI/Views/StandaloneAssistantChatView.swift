@@ -9,7 +9,9 @@ struct StandaloneAssistantChatView: View {
     var body: some View {
         GeometryReader { viewport in
             TranscriptScrollView {
-                LazyVStack(alignment: .leading, spacing: 18) {
+                // The bottom anchor needs measured heights. Lazy estimates can leave
+                // the viewport past the last row when a tall reply changes.
+                VStack(alignment: .leading, spacing: 18) {
                     if chat.isActive == true, chat.turns.value != nil, chat.transcript.isEmpty {
                         ContentUnavailableView {
                             Label {
