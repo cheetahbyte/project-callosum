@@ -221,6 +221,44 @@ import Testing
         #expect(reopened.standaloneChat?.turns.value?.last?.answer == "Finished")
     }
 
+    @Test(arguments: [true, false])
+    func newProjectWorkAppearsInTheSidebarWithoutChangingSelection(targetSelected: Bool) async throws {
+        let h = try Harness()
+        defer { h.fixture.remove() }
+        let target = h.fixture.checkout
+        let other = h.fixture.root.appendingPathComponent("other", isDirectory: true)
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        await h.app.addProject(targetSelected ? other : target).value
+        await h.app.addProject(targetSelected ? target : other).value
+        await h.app.refresh().value
+        await h.app.openStandaloneChat("assistant-ada").value
+        let chat = try #require(h.app.standaloneChat)
+        let checkout = h.app.selectedCheckout
+        let project = h.app.selectedProject
+        let detail = h.app.detail
+        #expect(h.app.projectThreads.value == [])
+        #expect(h.app.threads(of: target.path).isEmpty)
+
+        chat.draft = "Delegate"
+        let sending = chat.send()
+        let deadline = ContinuousClock.now + .seconds(2)
+        while h.app.threads(of: target.path).isEmpty, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(chat.work(for: "run-chat").first?.isRunning == true)
+        #expect(h.app.threads(of: target.path).map(\.id) == ["conv-work"])
+        #expect(h.app.threads(of: other.path).isEmpty)
+        #expect(h.app.isWorking(project: target.path))
+        #expect(h.app.projectThreads.value?.map(\.id) == (targetSelected ? ["conv-work"] : []))
+        #expect(h.app.standaloneChat === chat)
+        #expect(h.app.selectedProject == project && h.app.selectedCheckout == checkout && h.app.detail == detail)
+
+        try h.fixture.write("", to: "release")
+        await sending.value
+        #expect(h.app.threads(of: target.path).map(\.id) == ["conv-work"])
+        #expect(h.app.standaloneChat === chat)
+    }
+
     @Test func delegatedWorkFreesTheComposerAndShowsTheSavedReport() async throws {
         let h = try Harness()
         defer { h.fixture.remove() }
@@ -414,6 +452,13 @@ import Testing
                     [ ! -f '\#(f.root.path)/archived' ] || ada=''
                     printf '%s\n' '{"version":1,"assistants":['"$ada"'{"id":"assistant-bob","name":"Bob","created":"2026-07-12T10:00:00Z"}]}'
                     ;;
+                'read conversations') printf '%s\n' '{"version":1,"conversations":[]}' ;;
+                'read threads')
+                    if [ "$(pwd -P)" = '\#(f.checkout.path)' ] && [ -f '\#(f.root.path)/project-work' ]; then
+                        printf '%s\n' '{"version":1,"threads":[{"id":"conv-work","workspace":"\#(f.checkout.path)","title":"Project work","state":"running","updated":"2026-07-12T10:00:00Z"}]}'
+                    else
+                        printf '%s\n' '{"version":1,"threads":[]}'
+                    fi ;;
                 'read project-agent-chats') printf '%s\n' '{"version":1,"agents":[]}' ;;
                 'assistant chat-show')
                     [ $# -eq 3 ] || exit 8
@@ -478,6 +523,7 @@ import Testing
                         printf '%s' '{"run_id":"run-chat","prompt":"Delegate","steering":[],"outcome":"completed","answer":"Starting.",'"$work"'running"}]}' > "$root/turn.json"
                         printf 'conversation=conversation-ada run=run-chat\n' >&2
                         printf 'Starting.'
+                        : > "$root/project-work"
                         printf 'project_session=conv-work run=run-work source_run=run-chat project="crumble"\n' >&2
                         for i in $(/usr/bin/seq 1 500); do [ -f "$root/release" ] && break; /bin/sleep 0.01; done
                         if [ -f "$root/fail-report" ]; then
