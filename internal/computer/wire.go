@@ -210,6 +210,10 @@ func LoadOrCreateIdentity(dir, name string) (Identity, error) {
 			return Identity{}, err
 		}
 	}
+	return loadIdentity(certPath, keyPath)
+}
+
+func loadIdentity(certPath, keyPath string) (Identity, error) {
 	cert, err := tls.LoadX509KeyPair(certPath, keyPath)
 	if err != nil {
 		return Identity{}, fmt.Errorf("computer: load identity: %w", err)

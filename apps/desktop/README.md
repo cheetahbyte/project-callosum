@@ -30,7 +30,7 @@ Fresh Soma usage appears above Settings in the main sidebar, even before you cho
 
 **Skills:** Type `/skill` at the start of the composer. After a space, type part of a name to filter. Use ↑/↓ and Return, or click a skill, to fill in its name without sending. Escape closes the list and keeps the draft. Add your message, then press Return or click Send. You can also type `/skill NAME MESSAGE` directly. This loads one skill for that send only; the conversation stores only your message. Main assistant chats list user skills only; project assistant and coding chats also list the skills in their own checkout. Your copy wins a name collision. An unavailable skill refuses the send and leaves the draft. Skills do not apply to steering. Use a matching Callosum helper and, for hosted coding, a matching host. See [desktop skill invocation](../../docs/specs/0066-desktop-skill-invocation.md).
 
-**Local vs hosted:** Local runs are children of the app; closing it stops following them and they do not have the host's independent lifetime. To use hosted work, start `callosum host serve` separately in the checkout, then refresh or check **Host Status** in the checkout menu. The app does not start a host. Hosted runs belong to that host and can continue when the app quits; reconnect by selecting the checkout again. See [Hosted work](#hosted-work).
+**Local vs hosted:** Local runs are children of the app; closing it stops following them and they do not have the host's independent lifetime. To use hosted work, install the checkout’s host in [Background Services](#background-services), or start `callosum host serve` separately in the checkout, then refresh or check **Host Status** in the checkout menu. The app never installs or starts a host on its own. Hosted runs belong to that host and can continue when the app quits; reconnect by selecting the checkout again. See [Hosted work](#hosted-work).
 
 ### Troubleshooting
 
@@ -113,7 +113,7 @@ New Conversation (Cmd-N, or New Chat under your project, also when the checkout 
 
 ## Hosted work
 
-When `callosum host serve` runs in the selected checkout, messages run there instead of as a child of the app. Check **Host Status** in the toolbar’s checkout menu for the current mode. Refresh also checks. The app never starts a host.
+When `callosum host serve` runs in the selected checkout, messages run there instead of as a child of the app. Check **Host Status** in the toolbar’s checkout menu for the current mode. Refresh also checks. The app starts a host only when you ask for it in [Background Services](#background-services).
 
 The app talks to the host only through `callosum host bridge`: one JSON request on stdin, NDJSON on stdout, one process per operation, run in the checkout. It never interprets the bridge's stderr. Quitting ends the bridge processes that follow runs; ending a bridge never cancels a run.
 
@@ -122,6 +122,23 @@ The app talks to the host only through `callosum host bridge`: one JSON request 
 - **Stop and steer.** Stop asks the host to cancel the run; the outcome arrives as the run's end. While the conversation's run is active, the composer's send button steers it without starting another run.
 - **Uncertain sends.** If the bridge does not confirm a start or steering message (it reports `uncertain`, times out or exits without a reply), the app shows it as unconfirmed and does not resend it. **Send Again** resends it with the same request ID, so the host never runs it twice.
 - **Refusals.** A refused start returns the text to its composer. `conversation_busy` means the conversation has an active run: the app finds it, and the composer steers it. If the host has gone, the next message runs locally, on the next explicit send; nothing falls back on its own.
+
+## Background services
+
+Open **Settings → Background Services** to keep work running without the app. Everything here is opt-in: opening the page only reads. Changing a service or revoking a computer asks first and says what it affects. Installed services run as your user and start when you log in.
+
+- **Checkout Host** runs `callosum host serve` for the selected checkout only. It uses a private socket and opens no network port. The path on the page is the checkout that will be changed. Once the host answers, new messages in that checkout run in it. It doesn’t see `SOMA_*` variables the app was started with; connect Soma in **Settings → General** first.
+- **Computer Hub** lets agents on this Mac use other computers. Enter one of this Mac’s IP addresses and a port, for example `192.168.1.10:7777`. Installing or starting it opens that port. `0.0.0.0` and `[::]` are refused because computers can’t be invited to them. There is one hub per user, with its pairings in `computers` of `CALLOSUM_HOME`. To change the address, uninstall it and install it again; pairings are kept.
+- **Computers** lists what the hub reports as paired and connected. **Create Invitation** makes a single-use invitation, valid for ten minutes. Copy it and paste it into `callosum-computer computer pair --state DIR` on the other computer. **Revoke…** ends one computer’s access. See [the Computer guide](../../docs/computers.md).
+- **Computer Connector** appears only if one is installed on this Mac. You can start, stop, restart or uninstall it here. Install it with `callosum-computer`, which needs its pairings and workspaces.
+
+**Process** is what the operating system reports. **Connection** is whether the host or hub answers. A running process may not answer yet, and a host or hub started in a terminal answers without being installed. Stop that one before installing. For a connector, the app can show only the process.
+
+**Stop**, **Restart** and **Uninstall** interrupt work in that host, or on the computers connected through that hub or connector. After **Stop**, a service stays installed and can start again when you log in. **Uninstall** keeps pairings, history and files. A change you confirmed continues if you leave the page. If its command fails or times out, the page reads the status again and shows both.
+
+The app keeps an invitation in memory only and never displays it. It is forgotten when you choose **Done**, leave the page, change the hub or after ten minutes. Forgetting it does not cancel it on the hub. The copy is limited to this Mac’s clipboard and marked for clipboard managers to skip, but stays there until you copy something else.
+
+The app uses `callosum runtime ACTION` in the checkout and `callosum-computer` from the same folder as `callosum`. Without that helper, only the checkout host can be managed.
 
 ## Personal hosts
 
@@ -167,7 +184,7 @@ New Checkout (in the sidebar, below the selected project's checkouts) runs `call
 
 ## Privacy
 
-The app stores only the chosen project directories, binary paths and any remembered upstream, model and effort, plus the credentials of paired personal hosts in your Keychain. It logs no prompts, answers, diffs or environment. Run IDs, drafts and conversation titles stay in memory for the session.
+The app stores only the chosen project directories, binary paths and any remembered upstream, model and effort, plus the credentials of paired personal hosts in your Keychain. It logs no prompts, answers, diffs or environment. Run IDs, drafts and conversation titles stay in memory for the session. Invitations for computers stay in memory until you leave their page.
 
 ## End-to-end check
 

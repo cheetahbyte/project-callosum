@@ -15,8 +15,8 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/desktop"
 )
 
-func computerConnect(c command, args []string) error {
-	fs := flags("computer connect")
+func connectionFlags(name string, args []string) ([]string, map[string]string, error) {
+	fs := flags(name)
 	var states []string
 	fs.Func("state", "paired state directory (repeat for each runtime)", func(path string) error {
 		if strings.TrimSpace(path) == "" {
@@ -27,10 +27,18 @@ func computerConnect(c command, args []string) error {
 	})
 	workspaces := workspaceFlags(fs)
 	if err := parse(fs, args, 0, ""); err != nil {
-		return err
+		return nil, nil, err
 	}
 	if len(states) == 0 || len(workspaces) == 0 {
-		return fmt.Errorf("%w: --state DIR and --workspace NAME=PATH required", errUsage)
+		return nil, nil, fmt.Errorf("%w: --state DIR and --workspace NAME=PATH required", errUsage)
+	}
+	return states, workspaces, nil
+}
+
+func computerConnect(c command, args []string) error {
+	states, workspaces, err := connectionFlags("computer connect", args)
+	if err != nil {
+		return err
 	}
 	for i, path := range states {
 		dir, err := privateState(path, false)

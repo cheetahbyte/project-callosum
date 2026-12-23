@@ -111,12 +111,12 @@ func resolveWorkspaces(state string, workspaces map[string]string) error {
 
 func checkDisjoint(a, b string) error {
 	for _, pair := range [][2]string{{a, b}, {b, a}} {
-		ancestor, err := os.Stat(pair[0])
+		ancestor, err := os.Stat(pair[0]) //nolint:gosec // G703: compare two operator-selected roots by identity.
 		if err != nil {
 			return err
 		}
 		for path := pair[1]; ; path = filepath.Dir(path) {
-			info, err := os.Stat(path)
+			info, err := os.Stat(path) //nolint:gosec // G703: inspect ancestors of the resolved root for overlap.
 			if err != nil {
 				return err
 			}

@@ -100,6 +100,20 @@ extension AppModel {
         return task
     }
 
+    /// Finds out again whether a host answers after its service was changed.
+    /// What was known before the change is dropped.
+    func hostServiceChanged(in path: String, running: Bool) async {
+        hostTasks[path]?.cancel()
+        hosts[path] = .unknown
+        // A service that just started may need a moment to answer.
+        for _ in 0..<5 {
+            guard selectedCheckout?.path == path else { return }
+            await refreshHost().value
+            if !running || hosts[path]?.host != nil { return }
+            try? await Task.sleep(for: hostReconnectDelay)
+        }
+    }
+
     private static func isUnavailable(_ error: HostBridgeError) -> Bool {
         if case .refused(.unavailable, _) = error { true } else { false }
     }

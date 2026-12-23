@@ -242,6 +242,10 @@ The sections below describe the target architecture, not shipped features.
 
 [Roadmap](docs/roadmap.md) · [Specifications](docs/specs/README.md) · [Engineering guide](docs/engineering.md)
 
+### Background services
+
+Use **Settings → Background Services** on Mac or `callosum runtime install` from a checkout to keep that checkout’s hosted conversations running after quitting the app. A Computer hub and connector can start at login independently. See [setup, status and removal](docs/background-services.md). No service is required for standalone use.
+
 ### Connect a Computer
 
 [Pair a Computer](docs/computers.md) to use it from local or hosted agent runs. A single `callosum-computer computer connect` process can serve multiple runtimes and detects Cua Driver on PATH for desktop interaction. This gives the paired runtimes native shell access as the connecting OS user, not just access to the named workspace. Existing `computer serve` file-only commands are unchanged.

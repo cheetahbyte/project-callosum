@@ -118,3 +118,41 @@ There is no command to remove a user or change the address yet.
 ## What the separation covers
 
 The services have no privileges and cannot write outside their own directory and private temporary files. Different accounts keep one person's files and credentials from the other. This is not a sandbox for hostile code: agents can use the network, including services on this machine and the tailnet, read world-readable files and use up shared resources. Use a virtual machine per person if you need more.
+
+## Computer hub at boot
+
+For a managed system account without a login session, run the hub as that same unprivileged user under the system manager. This is separate from the existing personal host. Install the root-owned `callosum-computer` binary as described in [Computer setup](computers.md#2-start-a-hub-beside-each-runtime), stop any foreground hub, then create `/etc/systemd/system/callosum-hub-ada.service` with `sudoedit`. Replace `ada` and the example LAN address. Use the same state directory and endpoint if already paired, and a distinct port for each user's hub.
+
+```ini
+[Unit]
+Description=Callosum Computer hub for ada
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+User=callosum-ada
+Group=callosum-ada
+WorkingDirectory=/var/lib/callosum/ada
+ExecStart=/usr/local/bin/callosum-computer runtime serve --state /var/lib/callosum/ada/.callosum/computers --listen 192.168.1.20:7777
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/callosum/ada/.callosum
+ProtectHome=yes
+PrivateTmp=yes
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl enable --now callosum-hub-ada.service
+sudo systemctl status callosum-hub-ada.service
+```
+
+Use `sudo systemctl disable --now callosum-hub-ada.service` to stop it and disable startup. The hub is separate from `server:update`: update its binary and restart its unit separately. [Pair the Computer](computers.md#3-pair-twice-connect-once) as the same service user. Do not also install a user service for that hub.

@@ -2,6 +2,8 @@
 
 ## Personal runtimes and Computers
 
+- [Background services](0078-background-services.md) (proposed): supervise Computer connections and local checkout hosts without terminal windows.
+
 - [Paired Computers](0077-paired-computers.md): discover and use files, shell and desktop capabilities from ordinary runs.
 
 Decisions: [personal runtimes](../adr/0012-personal-runtimes.md), [managed hosting](../adr/0013-managed-hosting.md), [Computer roles](../adr/0014-computer-roles.md) and [unified navigation](../adr/0015-unified-client.md).

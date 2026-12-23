@@ -46,6 +46,13 @@ public struct BinaryLocator: Sendable {
         return candidates.first(where: Self.isExecutableFile).map { URL(fileURLWithPath: $0) }
     }
 
+    /// The `callosum-computer` packaged next to `callosum`. It is not looked up
+    /// elsewhere, so that both helpers come from the same build.
+    public static func computerTool(nextTo callosum: URL) -> URL? {
+        let url = callosum.deletingLastPathComponent().appendingPathComponent("callosum-computer")
+        return isExecutableFile(url.path) ? url : nil
+    }
+
     /// The configured path and the environment variable, in that order.
     private func explicit(_ binary: Binary) -> [String] {
         [configured[binary], environment[binary.environmentKey]].compactMap { $0 }.filter { !$0.isEmpty }

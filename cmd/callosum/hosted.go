@@ -154,6 +154,11 @@ func socketPath(rt *runtime.Runtime, flag string) (string, error) {
 	if err != nil {
 		return "", errors.New("cannot resolve this directory as a workspace")
 	}
+	return defaultSocket(dir, workspace)
+}
+
+// defaultSocket is the default socket of the host of a canonical workspace.
+func defaultSocket(dir, workspace string) (string, error) {
 	sum := sha256.Sum256([]byte(workspace))
 	path := filepath.Join(dir, "host", hex.EncodeToString(sum[:8])+".sock")
 	if len(path) > maxSocketPath {

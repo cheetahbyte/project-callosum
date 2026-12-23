@@ -12,7 +12,7 @@ Use a matching checkout and Go 1.27 or newer on the MacBook and Linux server. Fr
 go build -o ./callosum-computer ./cmd/callosum-computer
 ```
 
-On the MacBook install the updated desktop app with `mise run desktop:install`. On Linux update the managed service following the [hosting guide](managed-hosting.md). The Computer hub is a separate foreground process. The VM only needs the `callosum-computer` executable (copy the Mac build to the guest with the same architecture, or build it there). It needs no model configuration or Xcode for running an already-built app.
+On the MacBook install the updated desktop app with `mise run desktop:install`. On Linux update the managed service following the [hosting guide](managed-hosting.md). The steps below run the Computer hub in the foreground. Once connected, use [background services](background-services.md) to start the same hub and connector at login without re-pairing. The VM only needs the `callosum-computer` executable (copy the Mac build to the guest with the same architecture, or build it there). It needs no model configuration or Xcode for running an already-built app.
 
 For desktop interaction, install [Cua Driver](https://cua.ai/docs/cua-driver) **inside the guest**. In the logged-in guest GUI session run `cua-driver permissions grant`, approve Accessibility and Screen Recording yourself, and check `cua-driver doctor`. Keep the desktop logged in and unlocked. Start Cua Driver in that session (`cua-driver serve` in a separate terminal if not already running). `computer connect` detects `cua-driver` on PATH when started. If not installed, file and shell operations still work. Restart the connector after installing it.
 

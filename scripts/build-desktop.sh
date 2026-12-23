@@ -26,7 +26,7 @@ source scripts/desktop-bundle.sh
 
 check_output() {
     if [[ -e "$app" || -L "$app" ]]; then
-        verified_bundle "$app" "$marker_text" || verified_bundle "$app" "$legacy_marker_text" ||
+        replaceable_bundle "$app" ||
             fail "Refusing to replace unverified output at $app"
     fi
 }
@@ -51,6 +51,7 @@ cp -- "$swift_bin/CallosumDesktop" "$macos/"
 ' || fail "CallosumDesktop must target macOS 27.0 and link against a macOS 27 SDK."
 go build -trimpath -o "$macos/callosum" ./cmd/callosum
 go build -trimpath -o "$macos/callosum-review" ./cmd/callosum-review
+go build -trimpath -o "$macos/callosum-computer" ./cmd/callosum-computer
 /usr/bin/plutil -lint "$desktop/Info.plist"
 [[ $(/usr/bin/plutil -extract LSMinimumSystemVersion raw "$desktop/Info.plist") == 27.0 ]] ||
     fail "The desktop bundle must require macOS 27.0."
@@ -63,7 +64,7 @@ mkdir -- "$staged_app/Contents/Resources"
 /usr/libexec/PlistBuddy -c "Merge '$stage/IconInfo.plist'" "$staged_app/Contents/Info.plist"
 printf '%s\n' "$marker_text" > "$staged_app/$marker"
 # Local-only signing binds the Info.plist and seals the embedded helpers.
-/usr/bin/codesign --force --sign - --timestamp=none "$macos/callosum" "$macos/callosum-review"
+/usr/bin/codesign --force --sign - --timestamp=none "$macos/callosum" "$macos/callosum-review" "$macos/callosum-computer"
 /usr/bin/codesign --force --sign - --timestamp=none "$staged_app"
 verified_bundle "$staged_app" "$marker_text" || fail "Staged package failed verification."
 

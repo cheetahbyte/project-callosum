@@ -38,7 +38,7 @@ def main():
         info = plistlib.load(f)
     require(info.get("CFBundleExecutable") == "CallosumDesktop", "incorrect bundle executable")
     binaries = contents / "MacOS"
-    for name in ("CallosumDesktop", "callosum", "callosum-review"):
+    for name in ("CallosumDesktop", "callosum", "callosum-review", "callosum-computer"):
         path = binaries / name
         require(path.is_file() and os.access(path, os.X_OK), f"missing executable: {path}")
     callosum, review = binaries / "callosum", binaries / "callosum-review"

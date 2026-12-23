@@ -170,6 +170,22 @@ public final class AppModel {
         return hosts
     }()
 
+    /// The services of this Mac that run without the app, all opt-in.
+    @ObservationIgnored private(set) lazy var background = BackgroundServicesModel(retryDelay: hostReconnectDelay) { [weak self] in
+        guard let self, let callosum else { return nil }
+        return .init(callosum: callosum, checkout: selectedCheckout.flatMap { $0.isUsable ? $0.path : nil }, hubState: hubState)
+    } hostChanged: { [weak self] path, running in
+        await self?.hostServiceChanged(in: path, running: running)
+    }
+
+    /// Where runs of this Mac look for a Computer hub: `computers` in the
+    /// data directory. The command refuses a relative data directory.
+    private var hubState: String? {
+        let home = environment["CALLOSUM_HOME"].flatMap { $0.isEmpty ? nil : $0 }
+            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".callosum").path
+        return home.hasPrefix("/") ? URL(fileURLWithPath: home).appendingPathComponent("computers").path : nil
+    }
+
     /// Reopens the main window from outside SwiftUI's scenes, which set it.
     @ObservationIgnored var openMainWindow: (() -> Void)?
 
@@ -296,6 +312,7 @@ public final class AppModel {
         personalHosts.detach()
         soma.stopFollowing()
         localSoma?.stop()
+        background.leave()
     }
 
     func assistantModelChoice(_ id: String) -> TurnModelChoice {
@@ -309,7 +326,7 @@ public final class AppModel {
     }
 
     enum SettingsPage: Equatable {
-        case general, assistants, integrations, hosts
+        case general, assistants, integrations, hosts, background
         /// An assistant of a personal host. Its ID means nothing without the host.
         case hostedAssistant(host: String, id: String)
     }

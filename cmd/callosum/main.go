@@ -44,6 +44,7 @@ const usage = `Usage: callosum [--interactive] [LIMIT FLAGS] [--timeout 30m] [--
        callosum server init|user|status|invite ...
        callosum device invite [--socket PATH] NAME
        callosum device redeem < invitation
+       callosum runtime install|status|stop|start|restart|uninstall
        callosum host serve [--socket PATH] [--listen HOST:PORT]
        callosum host assistant --credential-file - list|manage|skills|chat-show|chat|stop|attachment|project-turns ...
        callosum host soma --credential-file - status|connect|cancel|models|use|disconnect ...
@@ -212,7 +213,7 @@ with its tools.
 
 host serve runs a host for this directory in the foreground until
 Ctrl-C or SIGTERM, which cancel its active runs; nothing starts it for
-you. Its socket defaults to host/<digest of this directory>.sock in
+you unless you install it with callosum runtime install. Its socket defaults to host/<digest of this directory>.sock in
 CALLOSUM_HOME, so host commands in this directory find it without
 --socket. Any process of your OS user can use the socket, and every host
 run is an agent run with the tools above, as your OS user. host start
@@ -387,6 +388,8 @@ func run(args []string, out, errOut io.Writer) int {
 			return somaCommand(args[1:], out, errOut)
 		case "host":
 			return hostCommand(args[1:], out, errOut)
+		case "runtime":
+			return runtimeServiceCommand(args[1:], out, errOut)
 		case "workspace":
 			return workspaceCommand(args[1:], out, errOut)
 		case "automation":

@@ -17,6 +17,9 @@ import (
 )
 
 const usage = `Usage:
+  callosum-computer runtime install --state DIR --listen IP:PORT
+  callosum-computer computer install --state DIR [--state DIR ...] --workspace NAME=PATH [--workspace NAME=PATH ...]
+  callosum-computer runtime|computer status|start|stop|restart|uninstall
   callosum-computer runtime serve --state DIR --listen HOST:PORT
   callosum-computer runtime pair --state DIR --name NAME [--addr HOST:PORT] [--ttl 10m]
   callosum-computer runtime computers --state DIR
@@ -27,6 +30,10 @@ const usage = `Usage:
   callosum-computer computer serve --state DIR --workspace NAME=PATH [--workspace NAME=PATH ...]
   callosum-computer runtime run --state DIR --computer ID --computer-workspace NAME
                                [--cwd DIR] [--data DIR] [--timeout 5m] [--retain] PROMPT
+
+Install starts a user service at login: runtime for the Computer hub,
+computer for the connector. Stop the foreground command first. Uninstall
+keeps pairing keys. Status reports the service, not network connectivity.
 
 Use distinct, owner-only state directories. Only 'runtime serve --listen'
 opens a TCP listener. The Computer dials out. 'computer connect' trusts

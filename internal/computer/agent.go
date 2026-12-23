@@ -595,6 +595,16 @@ func agentCtxErr(ctx context.Context, err error) error {
 	return err
 }
 
+// CheckPairing verifies the saved target and key pair without creating keys
+// or contacting the hub. Only the hub can tell whether access was revoked.
+func CheckPairing(dir string) error {
+	if _, err := agentLoadState(dir); err != nil {
+		return err
+	}
+	_, err := loadIdentity(filepath.Join(dir, certFile), filepath.Join(dir, keyFile))
+	return err
+}
+
 func agentLoadState(dir string) (agentState, error) {
 	b, err := os.ReadFile(filepath.Join(dir, agentStateFile)) //nolint:gosec // G304: the operator names their own state directory.
 	if errors.Is(err, fs.ErrNotExist) {

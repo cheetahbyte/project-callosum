@@ -9,7 +9,7 @@ mkdir -p "$HOME" "$scratch/bin"
 cat > "$scratch/bin/go" <<'BUILD'
 #!/bin/bash
 set -eu
-[[ $1 == build && $2 == -o && $4 == ./cmd/callosum ]]
+[[ $1 == build && $2 == -o && $4 == "./cmd/${3##*/}" ]]
 [[ ${FAIL_BUILD:-} != yes ]] || exit 1
 printf '#!/bin/bash\necho %s\n' "${VERSION:-one}" > "$3"
 chmod +x "$3"
@@ -21,6 +21,10 @@ scripts/install-cli.sh
 VERSION=two scripts/install-cli.sh
 if FAIL_BUILD=yes scripts/install-cli.sh; then exit 1; fi
 [[ $("$cli") == two ]]
+VERSION=computer scripts/install-cli.sh --computer
+[[ $("$cli-computer") == computer && $("$cli") == two ]]
+if FAIL_BUILD=yes scripts/install-cli.sh --computer; then exit 1; fi
+[[ $("$cli-computer") == computer ]]
 
 # Isolate absolute install paths and stand in for the Linux administrator.
 mkdir "$scratch/scripts"

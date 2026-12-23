@@ -271,6 +271,24 @@ func agentTestServe(t *testing.T, ws string, beforeCall func(context.Context)) (
 	return r, c
 }
 
+func TestCheckPairingDoesNotReplaceMissingKeys(t *testing.T) {
+	r := fakeRuntimeStart(t)
+	dir := agentTestPair(t, r)
+	if err := CheckPairing(dir); err != nil {
+		t.Fatal(err)
+	}
+	key := filepath.Join(dir, keyFile)
+	if err := os.Remove(key); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckPairing(dir); err == nil {
+		t.Fatal("accepted missing pairing key")
+	}
+	if _, err := os.Stat(key); !os.IsNotExist(err) {
+		t.Fatal("replaced missing pairing key")
+	}
+}
+
 func TestPairRecordsRuntimeAndReturnsComputerID(t *testing.T) {
 	r := fakeRuntimeStart(t)
 	dir := filepath.Join(t.TempDir(), "state")

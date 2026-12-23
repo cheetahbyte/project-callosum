@@ -3,11 +3,11 @@ description = "Build the pinned bot-mascot framework for assistant avatars (need
 run = "scripts/build-bot-mascot.sh"
 
 [tasks."desktop:helpers"]
-description = "Build the two local helpers for desktop development"
+description = "Build local helpers for desktop development"
 run = '''
 set -eu
 mkdir -p apps/desktop/.build/dev
-go build -o apps/desktop/.build/dev/ ./cmd/callosum ./cmd/callosum-review
+go build -o apps/desktop/.build/dev/ ./cmd/callosum ./cmd/callosum-review ./cmd/callosum-computer
 '''
 
 [tasks.dev]
@@ -33,6 +33,10 @@ exec fish --no-config scripts/desktop.fish --debug --axon
 [tasks."desktop:install"]
 description = "Build, verify and install Callosum.app on macOS"
 run = "scripts/install-desktop.sh"
+
+[tasks."computer:install"]
+description = "Install the Computer CLI in ~/.local/bin without starting a service"
+run = "scripts/install-cli.sh --computer"
 
 [tasks."cli:install"]
 description = "Build and install callosum in ~/.local/bin"

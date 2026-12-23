@@ -22,7 +22,7 @@ func privateState(dir string, create bool) (string, error) {
 		return "", err
 	}
 	if create {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
+		if err := os.MkdirAll(dir, 0o700); err != nil { //nolint:gosec // G703: the operator names the state root, never a peer.
 			return "", err
 		}
 	}
@@ -38,7 +38,7 @@ func privateState(dir string, create bool) (string, error) {
 }
 
 func checkPrivate(path string, directory bool) error {
-	info, err := os.Lstat(path)
+	info, err := os.Lstat(path) //nolint:gosec // G703: inspect the operator's state path without following the final symlink.
 	if err != nil {
 		return err
 	}

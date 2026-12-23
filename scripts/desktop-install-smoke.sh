@@ -20,9 +20,14 @@ app="$scratch/Test Applications/Callosum.app"
 install_app() { scripts/install-desktop.sh "$scratch/Test Applications"; }
 install_app
 /usr/bin/codesign --verify --strict --deep "$app"
+# A signed v2 bundle (before the Computer helper) is safe to upgrade.
+rm "$app/Contents/MacOS/callosum-computer"
+printf '%s\n' 'project-callosum local desktop package v2' > "$app/Contents/Resources/callosum-local-package"
+/usr/bin/codesign --force --sign - --timestamp=none "$app"
 first=$(stat -f %i "$app")
 install_app
-[[ $(stat -f %i "$app") != "$first" ]]
+[[ $(stat -f %i "$app") != "$first" && -x "$app/Contents/MacOS/callosum-computer" ]]
+install_app
 /usr/bin/codesign --verify --strict --deep "$app"
 current=$(stat -f %i "$app")
 if FAIL_BUILD=yes install_app; then exit 1; fi

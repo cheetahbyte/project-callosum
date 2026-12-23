@@ -12,7 +12,7 @@ app="$destination/Callosum.app"
 
 check_destination() {
     if [[ -e $app || -L $app ]]; then
-        verified_bundle "$app" "$marker_text" || verified_bundle "$app" "$legacy_marker_text" ||
+        replaceable_bundle "$app" ||
             fail "Refusing to replace an unrecognized app at $app"
         mode=swap
     else

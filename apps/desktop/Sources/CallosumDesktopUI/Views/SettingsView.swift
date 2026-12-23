@@ -19,7 +19,7 @@ struct SettingsSidebar: View {
     let model: AppModel
 
     enum Destination: Hashable {
-        case general, integrations, hosts, assistant(String), hostedAssistant(host: String, id: String), newAssistant
+        case general, integrations, hosts, background, assistant(String), hostedAssistant(host: String, id: String), newAssistant
     }
 
     /// The list merges rows that share an identity, so an assistant ID alone,
@@ -44,6 +44,7 @@ struct SettingsSidebar: View {
             switch model.settingsPage {
             case .integrations: return .integrations
             case .hosts: return .hosts
+            case .background: return .background
             case .assistants: return model.assistants.selected.map(Destination.assistant) ?? .newAssistant
             case .hostedAssistant(let host, let id): return .hostedAssistant(host: host, id: id)
             case .general, nil: return .general
@@ -53,6 +54,7 @@ struct SettingsSidebar: View {
             case .general: model.settingsPage = .general
             case .integrations: model.settingsPage = .integrations
             case .hosts: model.settingsPage = .hosts
+            case .background: model.settingsPage = .background
             case .assistant(let name): model.showAssistants(name)
             case .hostedAssistant(let host, let id): model.settingsPage = .hostedAssistant(host: host, id: id)
             case .newAssistant:
@@ -70,6 +72,7 @@ struct SettingsSidebar: View {
             if model.personalHosts.isAvailable {
                 Label("Personal Hosts", systemImage: "server.rack").tag(Destination.hosts)
             }
+            Label("Background Services", systemImage: "gearshape.2").tag(Destination.background)
             Section("Assistants") {
                 ForEach(assistants) { row in
                     Label {
@@ -110,6 +113,9 @@ struct SettingsView: View {
             case .hosts:
                 PersonalHostsPanel(hosts: model.personalHosts)
                     .navigationTitle("Personal Hosts")
+            case .background:
+                BackgroundServicesPanel(model: model)
+                    .navigationTitle("Background Services")
             case .general, nil:
                 GeneralSettings(model: model)
                     .formStyle(.grouped)
