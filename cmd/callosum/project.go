@@ -79,6 +79,7 @@ func projectCommand(args []string, out, errOut io.Writer) int {
 	}
 	flags := flag.NewFlagSet("callosum project", flag.ContinueOnError)
 	flags.SetOutput(io.Discard) // Parse errors may echo a private argument.
+	questions := flags.Bool("questions", false, "")
 	asJSON := flags.Bool("json", false, "")
 	id := flags.String("id", "", "")
 	timeout := flags.Duration("timeout", defaultTimeout, "")
@@ -106,7 +107,7 @@ func projectCommand(args []string, out, errOut io.Writer) int {
 		allowed = []string{"json", "id", "timeout", "upstream", "model", "effort"}
 	}
 	if sub == "chat" {
-		allowed = append(allowed, "skill", "attach")
+		allowed = append(allowed, "skill", "attach", "questions")
 	}
 	if sub == "assign" {
 		allowed = append(allowed, "worktree", "revision", "branch", "name", "machine")
@@ -118,7 +119,7 @@ func projectCommand(args []string, out, errOut io.Writer) int {
 	}
 	rt := hostRuntime()
 	if agentRun {
-		opt := runtime.AgentRunOptions{ID: *id, Name: *name, Machine: *machine, Placement: runtime.SessionPlacement{Worktree: *worktree, Revision: *revision, Branch: *branch}, Skill: skills.single(), Attachments: attachments, Model: choice{upstream: *upstream, model: *model, effort: *effort}.request(inference.Budget{})}
+		opt := runtime.AgentRunOptions{Questions: sub == "chat" && (*questions || os.Getenv("CALLOSUM_INTERACTIVE_QUESTIONS") == "1"), ID: *id, Name: *name, Machine: *machine, Placement: runtime.SessionPlacement{Worktree: *worktree, Revision: *revision, Branch: *branch}, Skill: skills.single(), Attachments: attachments, Model: choice{upstream: *upstream, model: *model, effort: *effort}.request(inference.Budget{})}
 		return projectAgentRun(rt, sub, pos, opt, *timeout, *asJSON, out, errOut)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), inspectTimeout)

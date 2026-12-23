@@ -156,6 +156,8 @@ type Durable struct {
 	// is an agent run offering the workspace tools; when nil it is
 	// text-only and offers no tools.
 	Call func(context.Context, string, json.RawMessage) (string, error)
+	// AskUser waits for a response to a local interactive question.
+	AskUser func(context.Context, json.RawMessage) (string, error)
 	// StartSession requests one ordinary assignment after this chat completes.
 	// It is only offered to an agent with workspace tools.
 	StartSession func(SessionStart) error
@@ -560,7 +562,7 @@ func RunDurable(ctx context.Context, cfg Config, prompt string, obs Observer, d 
 			return Result{}, err
 		}
 	}
-	if d.Call == nil && !win.active() {
+	if d.Call == nil && !win.active() && d.AskUser == nil {
 		return runText(ctx, cfg, in, obs)
 	}
 	tools := durableTools(d)
@@ -571,6 +573,7 @@ func RunDurable(ctx context.Context, cfg Config, prompt string, obs Observer, d 
 	tools, call = withStartWork(tools, call, d.StartWork)
 	tools, call = withSkillLibrary(tools, call, d.SkillLibrary)
 	tools, call = withAvatarValidation(tools, call, d.Assistant.ValidateAvatar)
+	tools, call = withAskUser(tools, call, d.AskUser)
 	return runTools(ctx, cfg, in, obs, call, tools)
 }
 
