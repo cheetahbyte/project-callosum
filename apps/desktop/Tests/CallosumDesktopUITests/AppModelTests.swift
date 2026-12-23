@@ -690,7 +690,11 @@ private func openConversation(_ model: AppModel, _ harness: Harness) async {
         try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
         let model = try harness.modelForStart("""
             echo 'conversation=conv-new run=run-n' >&2
-            sleep 0.3
+            # Keep the first run active until the checkout switch has been checked.
+            for i in $(/usr/bin/seq 1 500); do
+                [ -f "$root/release-start" ] && break
+                sleep 0.02
+            done
             pwd -P > "$root/started"
             printf 'done'
             """)
@@ -703,6 +707,7 @@ private func openConversation(_ model: AppModel, _ harness: Harness) async {
         model.draft = "other draft"
         #expect(!model.canRequestFollowUp, "one run at a time")
         #expect(model.requestFollowUp() == nil)
+        try Data().write(to: harness.fixture.root.appendingPathComponent("release-start"))
         await task.value
 
         #expect(harness.starts == 1)
