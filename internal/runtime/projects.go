@@ -99,6 +99,9 @@ type AgentRunOptions struct {
 	// Attachments are files for AssistantChat or ProjectAgentChat, as in
 	// Request.Attachments.
 	Attachments []string
+	// Questions enables interactive local user questions for chat and its work.
+	Questions      bool
+	questionOrigin string
 	// Observe, which may be nil, receives the events of the run.
 	Observe func(Event)
 }
@@ -250,7 +253,7 @@ func (rt *Runtime) AssignWork(ctx context.Context, projectID, assistantID, instr
 	requestID := AssignmentRequestPrefix + id
 	return rt.agentRun(ctx, opt, false, func(s *history.Store, workspace string) (history.AgentBrief, Request, error) {
 		b, err := s.BeginAssignment(ctx, workspace, projectID, assistantID, id, requestID)
-		return b, Request{Prompt: assignmentPrompt(b, instruction), Model: opt.Model, RequestID: requestID, projectAssignmentWorkID: b.Work.ID}, err
+		return b, Request{Prompt: assignmentPrompt(b, instruction), Model: opt.Model, RequestID: requestID, projectAssignmentWorkID: b.Work.ID, questionRoute: questionRoute{opt.Questions, opt.questionOrigin, b.Assistant.Name, b.Project.Name}}, err
 	})
 }
 

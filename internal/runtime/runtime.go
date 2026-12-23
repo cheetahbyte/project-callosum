@@ -328,6 +328,7 @@ type Request struct {
 	projectSessionReplyTo   string
 	projectChatStartSession func(string) error
 	assistantChatStartWork  func(project, instructions string) error
+	questionRoute           questionRoute
 	chatMCPAssistantID      string // set only by a user-started dedicated assistant chat
 }
 

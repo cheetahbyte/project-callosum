@@ -22,6 +22,7 @@ func assistantChatCommand(sub string, args []string, out, errOut io.Writer) int 
 	var target choice
 	var skills skillFlags
 	var attachments attachFlags
+	var questions bool
 	if sub == "chat" {
 		usage = `Usage: callosum assistant chat [--upstream U] [--model M] [--effort E] [--skill NAME] [--attach FILE]... ID "message"`
 		arity = 2
@@ -30,6 +31,7 @@ func assistantChatCommand(sub string, args []string, out, errOut io.Writer) int 
 		flags.StringVar(&target.effort, "effort", "", "")
 		flags.Var(&skills, "skill", "")
 		flags.Var(&attachments, "attach", "")
+		flags.BoolVar(&questions, "questions", false, "")
 	}
 	err := flags.Parse(args)
 	if errors.Is(err, flag.ErrHelp) {
@@ -60,7 +62,7 @@ func assistantChatCommand(sub string, args []string, out, errOut io.Writer) int 
 	defer cancel()
 	return streamRun(ctx, func(ctx context.Context, observe func(runtime.Event)) (inference.Result, error) {
 		return rt.AssistantChat(ctx, pos[0], pos[1], runtime.AgentRunOptions{
-			Model: target.request(inference.Budget{}), Skill: skills.single(), Attachments: attachments, Observe: observe,
+			Model: target.request(inference.Budget{}), Skill: skills.single(), Attachments: attachments, Observe: observe, Questions: questions || os.Getenv("CALLOSUM_INTERACTIVE_QUESTIONS") == "1",
 		})
 	}, out, errOut)
 }

@@ -402,6 +402,8 @@ func run(args []string, out, errOut io.Writer) int {
 			return runtimeServiceCommand(args[1:], out, errOut)
 		case "workspace":
 			return workspaceCommand(args[1:], out, errOut)
+		case "question":
+			return questionCommand(args[1:], out, errOut)
 		case "automation":
 			return automationCommand(args[1:], out, errOut)
 		}

@@ -58,16 +58,17 @@ func (s toolset) offers(name string) bool {
 // non-empty, at most maxBytes long or one of enum; numbers are integers of at least min
 // and, when max is set, at most max; booleans are true or false.
 type field struct {
-	name     string
-	number   bool
-	boolean  bool
-	object   bool
-	min, max int64
-	required bool
-	nonEmpty bool
-	maxBytes int
-	enum     []string
-	desc     string
+	name       string
+	number     bool
+	boolean    bool
+	object     bool
+	arrayItems map[string]any
+	min, max   int64
+	required   bool
+	nonEmpty   bool
+	maxBytes   int
+	enum       []string
+	desc       string
 }
 
 var (
@@ -92,6 +93,7 @@ const (
 )
 
 var toolFields = map[string][]field{
+	askUserName:        userQuestionFields,
 	validateAvatarName: {{name: "definition", required: true, nonEmpty: true, maxBytes: 8192, desc: "The proposed avatar JSON object as a string, without Markdown fences."}},
 	startSessionName:   {{name: "instructions", required: true, nonEmpty: true, maxBytes: 16384, desc: "The task to perform in the separate work session."}},
 	loadSkillName:      {{name: "name", required: true, nonEmpty: true, maxBytes: 64, desc: "The name of a skill from the available skills list."}},
@@ -176,6 +178,8 @@ func specFields(name, description string, fields []field) soma.ToolSpec {
 			}
 		case f.boolean:
 			p["type"] = "boolean"
+		case f.arrayItems != nil:
+			p["type"], p["items"], p["minItems"], p["maxItems"] = "array", f.arrayItems, 2, 6
 		case f.object:
 			p["type"] = "object"
 		case f.nonEmpty:
@@ -710,6 +714,9 @@ func checkValue(f field, v json.RawMessage) (json.RawMessage, string) {
 		}
 		return nil, q + " must be true or false"
 	}
+	if f.arrayItems != nil {
+		return checkArray(f, v)
+	}
 	if f.object {
 		return checkObject(f, v)
 	}
@@ -1122,4 +1129,13 @@ func capResult(s string) (string, bool) {
 		cut--
 	}
 	return s[:cut] + truncationMarker, true
+}
+
+func checkArray(f field, v json.RawMessage) (json.RawMessage, string) {
+	q := strconv.Quote(f.name)
+	var compact bytes.Buffer
+	if len(v) == 0 || v[0] != '[' || len(v) > int(f.max) || json.Compact(&compact, v) != nil {
+		return nil, q + " must be a bounded JSON array"
+	}
+	return compact.Bytes(), ""
 }

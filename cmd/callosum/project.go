@@ -69,6 +69,7 @@ func projectCommand(args []string, out, errOut io.Writer) int {
 	sub := args[0]
 	flags := flag.NewFlagSet("callosum project", flag.ContinueOnError)
 	flags.SetOutput(io.Discard) // Parse errors may echo a private argument.
+	questions := flags.Bool("questions", false, "")
 	asJSON := flags.Bool("json", false, "")
 	id := flags.String("id", "", "")
 	timeout := flags.Duration("timeout", defaultTimeout, "")
@@ -91,7 +92,7 @@ func projectCommand(args []string, out, errOut io.Writer) int {
 		allowed = []string{"json", "id", "timeout", "upstream", "model", "effort"}
 	}
 	if sub == "chat" {
-		allowed = append(allowed, "skill", "attach")
+		allowed = append(allowed, "skill", "attach", "questions")
 	}
 	if err != nil || len(skills) > 1 || set["skill"] && strings.TrimSpace(skills.single()) == "" || !projectArity(sub, pos) || !onlyFlags(set, allowed) || blank(pos) || *timeout <= 0 ||
 		set["id"] && strings.TrimSpace(*id) == "" || set["upstream"] && strings.TrimSpace(*upstream) == "" || set["model"] && strings.TrimSpace(*model) == "" || set["effort"] && strings.TrimSpace(*effort) == "" {
@@ -100,7 +101,7 @@ func projectCommand(args []string, out, errOut io.Writer) int {
 	}
 	rt := hostRuntime()
 	if agentRun {
-		opt := runtime.AgentRunOptions{ID: *id, Skill: skills.single(), Attachments: attachments, Model: choice{upstream: *upstream, model: *model, effort: *effort}.request(inference.Budget{})}
+		opt := runtime.AgentRunOptions{Questions: sub == "chat" && (*questions || os.Getenv("CALLOSUM_INTERACTIVE_QUESTIONS") == "1"), ID: *id, Skill: skills.single(), Attachments: attachments, Model: choice{upstream: *upstream, model: *model, effort: *effort}.request(inference.Budget{})}
 		return projectAgentRun(rt, sub, pos, opt, *timeout, *asJSON, out, errOut)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), inspectTimeout)

@@ -86,6 +86,7 @@ func (rt *Runtime) ProjectAgentChat(ctx context.Context, projectID, assistantID,
 		req := Request{
 			Prompt: prompt.String(), Model: opt.Model, RequestID: requestID, Conversation: b.Work.ConversationID, Skills: opt.chatSkills(), Attachments: opt.Attachments,
 			NextTurn: b.Work.ConversationID != "", ExpectedRunID: opt.ExpectedRunID,
+			questionRoute:      questionRoute{opt.Questions, "", b.Assistant.Name, b.Project.Name},
 			assistantProfileID: b.Assistant.ID, chatMCPAssistantID: b.Assistant.ID, projectChatStartSession: start.request,
 		}
 		if req.NextTurn {
@@ -127,7 +128,7 @@ func (rt *Runtime) launchChatSession(ctx context.Context, project, assistant str
 	// assignment to its source turn without creating a scheduler.
 	var accepted *Accepted
 	_, result, err := rt.AssignWork(ctx, project, assistant, instructions, AgentRunOptions{
-		ID: "chat-" + sourceRun, Model: opt.Model,
+		ID: "chat-" + sourceRun, Model: opt.Model, Questions: opt.Questions, questionOrigin: source.ConversationID,
 		Observe: func(e Event) {
 			if e.Kind == EventAccepted && e.ParentRunID == "" {
 				accepted = e.Accepted
