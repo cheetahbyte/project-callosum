@@ -36,8 +36,19 @@ type scripted struct {
 
 func newScripted(t *testing.T, step func(n int, req wire.Request) string) *scripted {
 	t.Helper()
+	return newScriptedWithCatalog(t, step, nil)
+}
+
+func newScriptedWithCatalog(t *testing.T, step func(n int, req wire.Request) string, get http.HandlerFunc) *scripted {
+	t.Helper()
 	s := &scripted{t: t, step: step}
-	s.srv = httptest.NewServer(http.HandlerFunc(s.serve))
+	s.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if get != nil && r.URL.Path != "/v1/stream" && r.URL.Path != "/v1/abort" {
+			get(w, r)
+			return
+		}
+		s.serve(w, r)
+	}))
 	t.Cleanup(s.srv.Close)
 	return s
 }
