@@ -26,3 +26,11 @@ func sessionFields(fields ...field) []field {
 		field{name: "machine", maxBytes: 385, desc: "Explicit local, development, testing, or paired COMPUTER/WORKSPACE. Do not select one unless the user requested it."},
 	)
 }
+
+// SessionControl addresses one previously linked coding conversation.
+type SessionControl struct {
+	Action       string `json:"action"`
+	Conversation string `json:"conversation_id"`
+	Run          string `json:"run_id"`
+	Message      string `json:"message"`
+}

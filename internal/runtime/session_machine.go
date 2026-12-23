@@ -10,6 +10,7 @@ import (
 	"unicode"
 
 	"github.com/cheetahbyte/project-callosum/internal/computer"
+	"github.com/cheetahbyte/project-callosum/internal/history"
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 )
 
@@ -133,4 +134,43 @@ func (rt *Runtime) checkSessionComputer(ctx context.Context, id, ws string) erro
 		}
 	}
 	return machineInput("the selected Computer/workspace is unavailable; no work started")
+}
+
+// applySessionMachine runs after receipt and liveness checks. Text-only
+// follow-ups never acquire the pinned workspace or any of its tools.
+func (rt *Runtime) applySessionMachine(ctx context.Context, store *history.Store, workspace string, d *admission) error {
+	if !d.workspaceTools() {
+		return nil
+	}
+	if d.Conversation != "" {
+		prior, err := store.ConversationMachine(ctx, workspace, d.Conversation)
+		if err != nil {
+			return beginError(err, *d)
+		}
+		d.previousMachine, d.checkMachine = prior, true
+	}
+	selector := d.Machine
+	if selector == "" {
+		selector = d.previousMachine
+	}
+	if selector == "" {
+		return nil
+	}
+	if d.Computer != "" {
+		return machineInput("change the saved machine instead of overriding its Computer for one turn")
+	}
+	id, ws, err := rt.selectSessionMachine(ctx, selector)
+	if err != nil {
+		return err
+	}
+	d.machine = "local"
+	d.sessionLocalOnly = id == ""
+	if id != "" {
+		if d.placedSession {
+			return machineInput("paired Computer sessions cannot provision a local worktree")
+		}
+		d.machine = id + "/" + ws
+		d.Computer, d.ComputerWorkspace, d.sessionRemoteOnly = id, ws, true
+	}
+	return nil
 }

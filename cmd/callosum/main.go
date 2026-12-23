@@ -20,7 +20,7 @@ import (
 
 const usage = `Usage: callosum [--interactive] [LIMIT FLAGS] [--timeout 30m] [--resume ID]
                 [--upstream U] [--model M] [--effort E] [--mcp-server FILE]
-       callosum [WORK FLAGS] [--] "prompt"
+       callosum [WORK FLAGS] [NEW CHAT FLAGS] [--] "prompt"
        callosum [WORK FLAGS] resume ID "follow-up"
        callosum [WORK FLAGS] handoff ID "prompt"
        callosum [--request-id ID] [--timeout 30m] [--model M] [--effort E] ask RUN_ID "question"
@@ -64,9 +64,18 @@ Work flags: [LIMIT FLAGS] [--retain-context] [--request-id ID]
             [--max-context-bytes N] [--timeout 30m]
             [--upstream U] [--model M] [--effort E] [--skill NAME]... [--attach FILE]... [--mcp-server FILE]
 Limit flags: [--max-requests N] [--max-calls N]
+New chat flags: [--name NAME] [--worktree [--branch BRANCH] [--revision REV]] [--machine TARGET]
+
+For a new saved prompt, --name sets the conversation title. --worktree
+starts in a new local checkout at HEAD or REV, optionally on a new branch.
+--machine selects local, development, testing or COMPUTER/WORKSPACE. An
+unavailable target is refused, not replaced with local. For a worktree the
+acceptance line includes checkout_b64 (standard base64 of the checkout
+path). In a Git checkout, read threads also lists conversation IDs and
+paths for the checkout family.
 
 A prompt, resume ID "follow-up", handoff and an --ephemeral prompt each
-start an agent run in the current directory with list, read, find, grep,
+start an agent run, by default in the current directory, with list, read, find, grep,
 code, write, edit and shell. No flag enables this and no prompt approves it.
 shell runs commands as your OS user, including outside this directory; it
 is not a sandbox. File names, contents and command output may reach the
@@ -262,6 +271,9 @@ type command struct {
 	requestID  string // blank unless given: the runtime names the request
 	maxContext int
 	mcpFile    string
+	name       string
+	placement  runtime.SessionPlacement
+	machine    string
 	choice     // the settings and skills the command line names
 }
 
@@ -281,6 +293,11 @@ func parse(args []string) (c command, help, ok bool) {
 	upstream := flags.String("upstream", "", "")
 	model := flags.String("model", "", "")
 	effort := flags.String("effort", "", "")
+	name := flags.String("name", "", "")
+	worktree := flags.Bool("worktree", false, "")
+	branch := flags.String("branch", "", "")
+	revision := flags.String("revision", "", "")
+	machine := flags.String("machine", "", "")
 	var skills skillFlags
 	flags.Var(&skills, "skill", "")
 	var attachments attachFlags
@@ -293,9 +310,10 @@ func parse(args []string) (c command, help, ok bool) {
 		args: flags.Args(), ephemeral: *ephemeral, timeout: *timeout,
 		budget: inference.Budget{MaxRequests: *maxRequests, MaxCalls: *maxCalls},
 		retain: *retain, requestID: *requestID, maxContext: *maxContext, mcpFile: *mcpFile,
+		name: *name, placement: runtime.SessionPlacement{Worktree: *worktree, Branch: *branch, Revision: *revision}, machine: *machine,
 		choice: choice{upstream: *upstream, model: *model, effort: *effort, skills: skills, attachments: attachments},
 	}
-	c.sub = subcommand(flags.Arg(0), *ephemeral, args[0] == "--")
+	c.sub = subcommand(flags.Arg(0), *ephemeral, err == nil && promptSeparator(flags, args))
 	// Work flags apply to a new durable run only: a prompt, resume with a
 	// follow-up, or a handoff. Listing, inspection and history take none of
 	// them. The context view takes only the limit it reports against. A
@@ -307,13 +325,36 @@ func parse(args []string) (c command, help, ok bool) {
 	set := map[string]bool{}
 	flags.Visit(func(f *flag.Flag) { set[f.Name] = true })
 	agent := work || *ephemeral && c.sub == ""
-	misused := misusedFlags(c, set, work, contextView) || misusedChoice(c, set, agent)
+	newChatFlags := set["name"] || set["worktree"] || set["branch"] || set["revision"] || set["machine"]
+	misused := misusedFlags(c, set, work, contextView) || misusedChoice(c, set, agent) ||
+		newChatFlags && (*ephemeral || c.sub != "" || !validPlacementFlags(set, *worktree, *revision, *branch, *name, *machine))
 	badValue := set["mcp-server"] && strings.TrimSpace(c.mcpFile) == "" || *timeout <= 0 || *maxContext < 1 || *maxContext > inference.MaxContextBytes || set["request-id"] && !runtime.ValidRequestID(*requestID) ||
 		invalidCountLimits(set, *maxRequests, *maxCalls)
 	if err != nil || misused || badValue || !validArguments(c.args, c.sub) {
 		return c, false, false
 	}
 	return c, false, true
+}
+
+// promptSeparator reports whether flag parsing stopped at an explicit --
+// rather than at the first positional argument. A flag value can itself be --.
+func promptSeparator(flags *flag.FlagSet, args []string) bool {
+	prefix := args[:len(args)-flags.NArg()]
+	if len(prefix) == 0 || prefix[len(prefix)-1] != "--" {
+		return false
+	}
+	for i := 0; i < len(prefix); i++ {
+		if prefix[i] == "--" {
+			return true
+		}
+		name, _, inline := strings.Cut(strings.TrimLeft(prefix[i], "-"), "=")
+		if !inline {
+			if b, ok := flags.Lookup(name).Value.(interface{ IsBoolFlag() bool }); !ok || !b.IsBoolFlag() {
+				i++
+			}
+		}
+	}
+	return false
 }
 
 // invalidCountLimits distinguishes an omitted flag from an explicit zero.
@@ -431,6 +472,7 @@ func run(args []string, out, errOut io.Writer) int {
 		Prompt: c.args[len(c.args)-1], Ephemeral: c.ephemeral,
 		Retain: c.retain, RequestID: c.requestID, MaxContextBytes: c.maxContext,
 		Model: c.request(c.budget), Skills: c.skills, Attachments: c.attachments,
+		Name: c.name, Placement: c.placement, Machine: c.machine,
 	}
 	switch {
 	case c.sub == "config":
@@ -484,7 +526,15 @@ func run(args []string, out, errOut io.Writer) int {
 // every other event on errOut. The exit status is the root run's.
 func stream(ctx context.Context, rt *runtime.Runtime, req runtime.Request, out, errOut io.Writer) int {
 	return streamRun(ctx, func(ctx context.Context, observe func(runtime.Event)) (inference.Result, error) {
-		return rt.Run(ctx, req, observe)
+		return rt.Run(ctx, req, func(e runtime.Event) {
+			if req.Placement.Worktree && e.Kind == runtime.EventAccepted && e.ParentRunID == "" {
+				var b strings.Builder
+				accepted(&b, *e.Accepted, e.Accepted.Workspace)
+				_, _ = io.WriteString(errOut, b.String())
+				return
+			}
+			observe(e)
+		})
 	}, out, errOut)
 }
 

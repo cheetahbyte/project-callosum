@@ -17,15 +17,16 @@ var ErrQuestionUnavailable = history.ErrQuestionUnavailable
 
 // UserQuestion belongs to a requesting run and is presented at its originating chat.
 type UserQuestion struct {
-	ID             string           `json:"id"`
-	ConversationID string           `json:"conversation_id"`
-	RunID          string           `json:"run_id"`
-	Assistant      string           `json:"assistant"`
-	Project        string           `json:"project,omitempty"`
-	Question       string           `json:"question"`
-	Options        []QuestionOption `json:"options"`
-	Recommended    string           `json:"recommended,omitempty"`
-	Reason         string           `json:"reason,omitempty"`
+	ID                   string           `json:"id"`
+	ConversationID       string           `json:"conversation_id"`
+	CodingConversationID string           `json:"coding_conversation_id,omitempty"`
+	RunID                string           `json:"run_id"`
+	Assistant            string           `json:"assistant"`
+	Project              string           `json:"project,omitempty"`
+	Question             string           `json:"question"`
+	Options              []QuestionOption `json:"options"`
+	Recommended          string           `json:"recommended,omitempty"`
+	Reason               string           `json:"reason,omitempty"`
 }
 
 // QuestionOption is a selectable reply with an optional comparison preview.
@@ -118,6 +119,8 @@ func (rt *Runtime) askUser(ctx context.Context, s *history.Store, pending *histo
 	q.RunID, q.ConversationID, q.Assistant, q.Project = pending.RunID, route.origin, route.assistant, route.project
 	if q.ConversationID == "" {
 		q.ConversationID = pending.ID
+	} else if q.ConversationID != pending.ID {
+		q.CodingConversationID = pending.ID
 	}
 	payload, err := json.Marshal(q)
 	if err != nil {

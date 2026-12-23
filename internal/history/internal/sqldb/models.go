@@ -150,6 +150,13 @@ type Conversation struct {
 	HandoffOf sql.NullString
 }
 
+type ConversationSetting struct {
+	ConversationID string
+	Name           string
+	Machine        string
+	LaunchChoice   string
+}
+
 type Delegation struct {
 	ChildRunID      string
 	ParentRunID     string
@@ -370,6 +377,11 @@ type RunAttachment struct {
 	Name     string
 	Mime     string
 	Size     int64
+}
+
+type RunMachineChoice struct {
+	RunID    string
+	Selector string
 }
 
 type RunModelTarget struct {

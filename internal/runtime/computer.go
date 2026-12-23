@@ -61,6 +61,9 @@ func (r remoteComputer) Handle(ctx context.Context, call inference.RemoteCall) (
 // workspace tools that selected none, every Computer paired with this
 // runtime. It returns nil when there is none.
 func (rt *Runtime) attachComputers(req Request, withTools bool) (runComputers, error) {
+	if req.sessionLocalOnly {
+		return nil, nil
+	}
 	if req.Computer == "" {
 		if p := rt.pairedComputers(req.Ephemeral); withTools && p != nil {
 			return p, nil

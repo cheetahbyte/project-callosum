@@ -256,6 +256,15 @@ func projectGuidance(ws *localtools.Workspace, emit func(Event)) string {
 type Request struct {
 	// Prompt is the user's message.
 	Prompt string
+	// Name is the optional title of a new saved conversation.
+	Name string
+	// Placement optionally creates an isolated checkout for a new conversation.
+	Placement SessionPlacement
+	// Machine selects local, a saved role, or an exact Computer/workspace.
+	// A continuation inherits the resolved machine unless this is set.
+	Machine       string
+	launchChoice  string
+	placedSession bool
 	// Model is what the request itself chooses of the gateway, model and
 	// reasoning effort. A continuation keeps its endpoint and takes blank
 	// upstream, model and effort fields from its latest saved run. Other
@@ -274,6 +283,7 @@ type Request struct {
 	// run can discover and use every Computer paired with this runtime.
 	Computer, ComputerWorkspace string
 	sessionRemoteOnly           bool
+	sessionLocalOnly            bool
 	// Skills names the skills to activate for this agent run only, in
 	// order, at most MaxSkills. They are sent labeled untrusted in the
 	// system prompt, count toward the context limit and are never saved:
@@ -324,11 +334,13 @@ type Request struct {
 	assistantRoute          *history.AssistantRoute
 	projectTurnWorkID       string
 	projectAssignmentWorkID string
+	assignmentGuidance      string
 	assistantChatID         string
 	projectChatWorkID       string
 	projectSessionReplyTo   string
 	projectChatStartSession func(inference.SessionStart) error
 	assistantChatStartWork  func(inference.SessionStart) error
+	assistantChatControl    func(context.Context, inference.SessionControl) (string, error)
 	questionRoute           questionRoute
 	chatMCPAssistantID      string // set only by a user-started dedicated assistant chat
 }
@@ -347,6 +359,9 @@ func ValidBudget(b inference.Budget) bool {
 // normalize validates what Validate of inference does not and fills the
 // defaults. limited reports whether the client set a budget.
 func (r *Request) normalize() (limited bool, err error) {
+	if err := r.validateSessionSettings(); err != nil {
+		return false, err
+	}
 	limited = r.Model.Budget != (inference.Budget{})
 	switch {
 	case r.MCPServerFile != "" && (r.AskDuring != "" || r.FollowUpDuring != ""):
@@ -389,6 +404,20 @@ func (r *Request) normalize() (limited bool, err error) {
 	return limited, nil
 }
 
+func (r Request) validateSessionSettings() error {
+	switch {
+	case r.Name != "" && !validName(r.Name):
+		return &inference.InputError{Field: "name", Message: "use a printable conversation name without surrounding space"}
+	case (r.Name != "" || r.Placement != (SessionPlacement{})) && (r.Ephemeral || r.Conversation != "" || r.HandoffOf != "" || r.AskDuring != ""):
+		return &inference.InputError{Field: "placement", Message: "name and checkout placement require a new saved conversation"}
+	case !r.Placement.Worktree && (r.Placement.Revision != "" || r.Placement.Branch != ""):
+		return &inference.InputError{Field: "placement", Message: "branch and revision require a new worktree"}
+	case r.Machine != "" && (r.Ephemeral || r.AskDuring != "" || r.FollowUpDuring != "" || r.HandoffOf != "" || r.Computer != ""):
+		return machineInput("machine requires an ordinary saved turn and cannot be combined with a per-turn Computer")
+	}
+	return nil
+}
+
 func exclusive(values ...string) int {
 	n := 0
 	for _, v := range values {
@@ -427,6 +456,9 @@ func (rt *Runtime) run(ctx context.Context, req Request, assistantTriggerID stri
 	}
 	if req.Ephemeral {
 		return rt.runEphemeral(ctx, req, emit)
+	}
+	if req.Placement.Worktree {
+		return rt.runPlaced(ctx, req, limited, assistantTriggerID, emit)
 	}
 	return rt.runDurable(ctx, req, limited, assistantTriggerID, emit)
 }

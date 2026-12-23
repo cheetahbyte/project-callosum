@@ -46,27 +46,22 @@ func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, as
 		return inference.Result{}, err
 	}
 	d.switchModel = kept.SwitchModel
-	d, err = classify(ctx, store, workspace, d, changed)
+	d, err = rt.classifyAndPlace(ctx, store, workspace, d, changed)
 	if err != nil {
 		return inference.Result{}, err
 	}
+	req = d.Request
 	cfg, err := rt.target(ctx, kept.Effective, req)
 	if err != nil {
 		return inference.Result{}, err
 	}
 	d.effort = cfg.Effort
 	binding := history.Binding{Workspace: workspace, Endpoint: cfg.Endpoint, Upstream: cfg.Upstream, Model: cfg.Model}
-	var ws *localtools.Workspace
-	var call ToolCall
-	if d.workspaceTools() {
-		// Try to take the writer before accepting the turn. Only a dedicated
-		// project agent chat can continue as a saved turn without it.
-		ws, err = rt.openWorkspace()
-		d.workspaceBusy = d.projectChatStartSession != nil && errors.Is(err, ErrWorkspaceBusy)
-		if err != nil && !d.workspaceBusy {
-			return inference.Result{}, busyError(ctx, store, binding, d, err)
-		}
+	ws, err := rt.openTurnWorkspace(ctx, store, binding, &d)
+	if err != nil {
+		return inference.Result{}, err
 	}
+	var call ToolCall
 	if ws != nil {
 		defer func() { _ = ws.Close() }()
 		call = rt.wrap(ws.Call)
@@ -107,7 +102,7 @@ func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, as
 		runCtx, cancelRun = context.WithCancel(ctx)
 		defer cancelRun()
 		tr, root = rt.startTree(runCtx, cancelRun, store, cfg, emit, req.MaxContextBytes, ws, call, rec, &in)
-		tr.computers = req.Computer == ""
+		tr.computers = req.Computer == "" && !req.sessionLocalOnly
 	}
 	progress := func(e inference.Event) { emit(Event{Kind: EventProgress, RunID: pending.RunID, Progress: e}) }
 	result, runErr := inference.RunDurable(runCtx, cfg, prompt, rec.observe(progress), in)
@@ -143,6 +138,20 @@ func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, as
 	return result, runErr
 }
 
+func (rt *Runtime) openTurnWorkspace(ctx context.Context, store *history.Store, binding history.Binding, d *admission) (*localtools.Workspace, error) {
+	if !d.workspaceTools() {
+		return nil, nil
+	}
+	// Try to take the writer before accepting the turn. Only a dedicated
+	// project agent chat can continue as a saved turn without it.
+	ws, err := rt.openWorkspace()
+	d.workspaceBusy = d.projectChatStartSession != nil && errors.Is(err, ErrWorkspaceBusy)
+	if err != nil && !d.workspaceBusy {
+		return nil, busyError(ctx, store, binding, *d, err)
+	}
+	return ws, nil
+}
+
 // admission is a request with what the runtime derived for admitting it.
 type admission struct {
 	Request
@@ -153,19 +162,21 @@ type admission struct {
 	assistant inference.AssistantContext // current profile, never stored with the turn
 	// switchModel lets a handoff bind its new conversation to the model the
 	// request named.
-	switchModel        bool
-	sideOf             string // the live run a text-only side run is started during, or blank
-	sideKind           string // history.SideQuestion or history.SideFollowUp with sideOf
-	assistantTriggerID string
-	followUpOf         string // the conversation a follow-up was addressed to
-	workspaceBusy      bool   // a dedicated chat fell back to conversation only
-	attachments        []attachment.File
+	switchModel              bool
+	sideOf                   string // the live run a text-only side run is started during, or blank
+	sideKind                 string // history.SideQuestion or history.SideFollowUp with sideOf
+	assistantTriggerID       string
+	followUpOf               string // the conversation a follow-up was addressed to
+	workspaceBusy            bool   // a dedicated chat fell back to conversation only
+	attachments              []attachment.File
+	machine, previousMachine string
+	checkMachine             bool
 }
 
 // turnInput is what the run offers and sends besides its conversation.
 func (rt *Runtime) turnInput(d admission, call ToolCall, client turnMCP, remote inference.RemoteComputer, emit func(Event)) inference.Durable {
 	in := inference.Durable{
-		MaxContextBytes: d.MaxContextBytes, Call: call, StartSession: d.projectChatStartSession, StartWork: d.assistantChatStartWork,
+		MaxContextBytes: d.MaxContextBytes, Call: call, StartSession: d.projectChatStartSession, StartWork: d.assistantChatStartWork, ControlSession: d.assistantChatControl,
 		Remote: remote, RemoteOnly: d.sessionRemoteOnly, Guidance: d.guidance, Skills: d.skills, Assistant: d.assistant,
 	}
 	if call != nil && !d.sessionRemoteOnly {
@@ -197,8 +208,9 @@ func (rt *Runtime) prepareTurnContext(ctx context.Context, d *admission, ws *loc
 		ws = nil
 	}
 	var err error
+	d.guidance = d.assignmentGuidance
 	if ws != nil {
-		d.guidance = projectGuidance(ws, emit)
+		d.guidance += projectGuidance(ws, emit)
 	}
 	// A dedicated project chat still has a checkout when its writer is busy.
 	if ws != nil || d.workspaceBusy {
@@ -245,6 +257,7 @@ func (d admission) historyOptions() history.Options {
 		sideOf = d.AskDuring
 	}
 	return history.Options{
+		Name: d.Name, LaunchChoice: d.launchChoice, Machine: d.machine, MachineChoice: d.Machine, PreviousMachine: d.previousMachine, CheckMachine: d.checkMachine,
 		Tools: d.workspaceTools() && sideOf == "", Retain: d.Retain, ClientRequest: d.RequestID, ExpectedRunID: d.ExpectedRunID,
 		Attachments: d.attachments,
 		ModelChoice: requestModelChoice(d.Model),
@@ -265,6 +278,15 @@ func openError(req Request, err error) error {
 		return &RefusalError{Reason: RefusedUnavailable, Conversation: req.Conversation, HandoffOf: req.HandoffOf, Err: err}
 	}
 	return err
+}
+
+func (rt *Runtime) classifyAndPlace(ctx context.Context, store *history.Store, workspace string, d admission, changed bool) (admission, error) {
+	d, err := classify(ctx, store, workspace, d, changed)
+	if err != nil {
+		return d, err
+	}
+	err = rt.applySessionMachine(ctx, store, workspace, &d)
+	return d, err
 }
 
 // classify tells the text-only interactions from agent runs by reading the
@@ -338,7 +360,7 @@ func (rt *Runtime) accept(ctx context.Context, store *history.Store, b history.B
 		return nil, beginError(err, d)
 	}
 	accepted := &Accepted{
-		ConversationID: pending.ID, RunID: pending.RunID, SideOf: pending.SideOf, SideKind: pending.SideKind,
+		Workspace: b.Workspace, ConversationID: pending.ID, RunID: pending.RunID, SideOf: pending.SideOf, SideKind: pending.SideKind,
 		FollowsRunID: pending.FollowsRunID,
 	}
 	if pending.HandoffOf != "" {
@@ -376,7 +398,7 @@ func followUpOfLiveRun(ctx context.Context, store *history.Store, workspace stri
 		if d.NextTurn || changed && d.FollowUpDuring == "" {
 			return d, &RefusalError{Reason: RefusedConversationLive, Conversation: conversation, RunID: live}
 		}
-		if d.Retain || d.limited || d.MCPServerFile != "" || d.Computer != "" || len(d.Skills) > 0 || len(d.Attachments) > 0 {
+		if d.Retain || d.Machine != "" || d.limited || d.MCPServerFile != "" || d.Computer != "" || len(d.Skills) > 0 || len(d.Attachments) > 0 {
 			return d, &RefusalError{Reason: RefusedFollowUpOptions, Conversation: conversation, RunID: live}
 		}
 		d.followUpOf, d.Conversation, d.sideOf, d.sideKind = conversation, "", live, history.SideFollowUp

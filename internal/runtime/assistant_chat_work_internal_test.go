@@ -32,3 +32,15 @@ func TestChatWorkStartsLimitsProjectsPerTurn(t *testing.T) {
 		t.Fatalf("starts = %d", got)
 	}
 }
+
+func TestChatWorkStartsAllowsTwoWorktreesInTheSameProject(t *testing.T) {
+	s := &chatWorkStarts{projects: []history.AssistantProject{{ID: "p", Name: "project"}}}
+	for _, branch := range []string{"first", "second"} {
+		if err := s.request(inference.SessionStart{Project: "project", Instructions: "task", Worktree: true, Branch: branch}); err != nil {
+			t.Fatalf("worktree %s: %v", branch, err)
+		}
+	}
+	if err := s.request(inference.SessionStart{Project: "p", Instructions: "task"}); err == nil {
+		t.Fatal("parallel start accepted without isolation")
+	}
+}

@@ -1826,6 +1826,23 @@ func (q *Queries) GetAssistantWork(ctx context.Context, id string) ([]AssistantW
 	return items, nil
 }
 
+const getConversationSettings = `-- name: GetConversationSettings :one
+SELECT name, machine, launch_choice FROM conversation_settings WHERE conversation_id = ?
+`
+
+type GetConversationSettingsRow struct {
+	Name         string
+	Machine      string
+	LaunchChoice string
+}
+
+func (q *Queries) GetConversationSettings(ctx context.Context, conversationID string) (GetConversationSettingsRow, error) {
+	row := q.db.QueryRowContext(ctx, getConversationSettings, conversationID)
+	var i GetConversationSettingsRow
+	err := row.Scan(&i.Name, &i.Machine, &i.LaunchChoice)
+	return i, err
+}
+
 const getDelegation = `-- name: GetDelegation :many
 SELECT child_run_id, parent_run_id, root_run_id, depth, allow_delegation, request_id, call_id, operation_id, parent_grant_id, brief_sha256, objective_rev, accepted_at FROM delegations WHERE child_run_id = ?
 `
@@ -2181,6 +2198,17 @@ func (q *Queries) GetResponsibility(ctx context.Context, id string) ([]Assistant
 		return nil, err
 	}
 	return items, nil
+}
+
+const getRunMachineChoice = `-- name: GetRunMachineChoice :one
+SELECT selector FROM run_machine_choices WHERE run_id = ?
+`
+
+func (q *Queries) GetRunMachineChoice(ctx context.Context, runID string) (string, error) {
+	row := q.db.QueryRowContext(ctx, getRunMachineChoice, runID)
+	var selector string
+	err := row.Scan(&selector)
+	return selector, err
 }
 
 const getRunRecord = `-- name: GetRunRecord :one
@@ -2602,6 +2630,27 @@ func (q *Queries) InsertConversation(ctx context.Context, arg InsertConversation
 		arg.UpdatedAt,
 		arg.Activity,
 		arg.HandoffOf,
+	)
+	return err
+}
+
+const insertConversationSettings = `-- name: InsertConversationSettings :exec
+INSERT INTO conversation_settings (conversation_id, name, machine, launch_choice) VALUES (?, ?, ?, ?)
+`
+
+type InsertConversationSettingsParams struct {
+	ConversationID string
+	Name           string
+	Machine        string
+	LaunchChoice   string
+}
+
+func (q *Queries) InsertConversationSettings(ctx context.Context, arg InsertConversationSettingsParams) error {
+	_, err := q.db.ExecContext(ctx, insertConversationSettings,
+		arg.ConversationID,
+		arg.Name,
+		arg.Machine,
+		arg.LaunchChoice,
 	)
 	return err
 }
@@ -3129,6 +3178,20 @@ func (q *Queries) InsertRun(ctx context.Context, arg InsertRunParams) error {
 		arg.Seq,
 		arg.StartedAt,
 	)
+	return err
+}
+
+const insertRunMachineChoice = `-- name: InsertRunMachineChoice :exec
+INSERT INTO run_machine_choices (run_id, selector) VALUES (?, ?)
+`
+
+type InsertRunMachineChoiceParams struct {
+	RunID    string
+	Selector string
+}
+
+func (q *Queries) InsertRunMachineChoice(ctx context.Context, arg InsertRunMachineChoiceParams) error {
+	_, err := q.db.ExecContext(ctx, insertRunMachineChoice, arg.RunID, arg.Selector)
 	return err
 }
 
@@ -4060,8 +4123,11 @@ const listThreadPrompts = `-- name: ListThreadPrompts :many
 SELECT c.id, c.updated_at, latest.outcome, rec.disposition,
        CAST(CASE WHEN EXISTS (SELECT 1 FROM assistant_work a WHERE a.run_id = initial.id)
                  THEN '' ELSE coalesce(m.content, '') END AS TEXT) AS first_prompt,
-       CAST(coalesce(linked.work_id, pending.work_id, '') AS TEXT) AS assignment_id
+       CAST(CASE WHEN settings.launch_choice = 'assistant conversation' THEN ''
+                 ELSE coalesce(linked.work_id, pending.work_id, '') END AS TEXT) AS assignment_id,
+       CAST(coalesce(settings.name, '') AS TEXT) AS name
 FROM conversations c
+LEFT JOIN conversation_settings settings ON settings.conversation_id = c.id
 LEFT JOIN runs initial ON initial.conversation_id = c.id AND initial.seq = 1
 LEFT JOIN messages m ON m.run_id = initial.id AND m.role = 'user'
 LEFT JOIN work_runs w ON w.run_id = initial.id
@@ -4080,6 +4146,7 @@ type ListThreadPromptsRow struct {
 	Disposition  sql.NullString
 	FirstPrompt  string
 	AssignmentID string
+	Name         string
 }
 
 func (q *Queries) ListThreadPrompts(ctx context.Context, workspace string) ([]ListThreadPromptsRow, error) {
@@ -4098,6 +4165,7 @@ func (q *Queries) ListThreadPrompts(ctx context.Context, workspace string) ([]Li
 			&i.Disposition,
 			&i.FirstPrompt,
 			&i.AssignmentID,
+			&i.Name,
 		); err != nil {
 			return nil, err
 		}
@@ -5064,6 +5132,21 @@ type SaveCommentaryParams struct {
 
 func (q *Queries) SaveCommentary(ctx context.Context, arg SaveCommentaryParams) error {
 	_, err := q.db.ExecContext(ctx, saveCommentary, arg.CommentaryEnds, arg.RunID)
+	return err
+}
+
+const setConversationMachine = `-- name: SetConversationMachine :exec
+INSERT INTO conversation_settings (conversation_id, name, machine, launch_choice) VALUES (?, '', ?, '')
+ON CONFLICT(conversation_id) DO UPDATE SET machine = excluded.machine
+`
+
+type SetConversationMachineParams struct {
+	ConversationID string
+	Machine        string
+}
+
+func (q *Queries) SetConversationMachine(ctx context.Context, arg SetConversationMachineParams) error {
+	_, err := q.db.ExecContext(ctx, setConversationMachine, arg.ConversationID, arg.Machine)
 	return err
 }
 

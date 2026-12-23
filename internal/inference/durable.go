@@ -164,6 +164,8 @@ type Durable struct {
 	// StartWork requests one assignment in a named project after this
 	// assistant chat turn completes. It is only offered with workspace tools.
 	StartWork func(SessionStart) error
+	// ControlSession is scoped to the main chat that started the linked coding chat.
+	ControlSession func(context.Context, SessionControl) (string, error)
 	// Recorder is required.
 	Recorder Recorder
 	// Snapshot, when set, is sent before prompt in the same user message:
@@ -571,6 +573,7 @@ func RunDurable(ctx context.Context, cfg Config, prompt string, obs Observer, d 
 	}
 	tools, call := withStartSession(tools, d.Call, d.StartSession)
 	tools, call = withStartWork(tools, call, d.StartWork)
+	tools, call = withSessionControl(tools, call, d.ControlSession)
 	tools, call = withSkillLibrary(tools, call, d.SkillLibrary)
 	tools, call = withAvatarValidation(tools, call, d.Assistant.ValidateAvatar)
 	tools, call = withAskUser(tools, call, d.AskUser)
@@ -847,4 +850,20 @@ func toUsage(u *soma.Usage) *Usage {
 		return nil
 	}
 	return &Usage{Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite}
+}
+
+func withSessionControl(tools toolset, call toolHandler, control func(context.Context, SessionControl) (string, error)) (toolset, toolHandler) {
+	if call == nil || control == nil {
+		return tools, call
+	}
+	return extend(tools, sessionControlSpec), func(ctx context.Context, name string, args json.RawMessage) (string, error) {
+		if name != sessionControlName {
+			return call(ctx, name, args)
+		}
+		var input SessionControl
+		if err := json.Unmarshal(args, &input); err != nil {
+			return "", err
+		}
+		return control(ctx, input)
+	}
 }

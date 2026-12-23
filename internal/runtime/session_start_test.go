@@ -4,6 +4,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
@@ -18,15 +19,18 @@ func TestProjectChatStartsParallelIsolatedSessionsAndReloadsBoth(t *testing.T) {
 	addAgent(t, rt, p.ID, a.ID)
 	gate := make(chan struct{}, 2)
 	both := make(chan struct{})
-	go func() { <-gate; <-gate; close(both) }()
+	var ready sync.Once
 	ctx := deadline(t)
 	gateway := newScripted(t, func(n int, req wire.Request) string {
 		last := lastText(req)
 		switch {
 		case n == 0:
 			return calls(callBlock("one", "start_session", `{"instructions":"isolated-one","worktree":true,"branch":"one","name":"First session"}`), callBlock("two", "start_session", `{"instructions":"isolated-two","worktree":true,"branch":"two","name":"Second session"}`))
-		case strings.Contains(last, "The user assigned"):
+		case last == "isolated-one" || last == "isolated-two":
 			gate <- struct{}{}
+			if len(gate) == 2 {
+				ready.Do(func() { close(both) })
+			}
 			select {
 			case <-both:
 			case <-ctx.Done():
@@ -41,6 +45,9 @@ func TestProjectChatStartsParallelIsolatedSessionsAndReloadsBoth(t *testing.T) {
 	chat, _, err := rt.ProjectAgentChat(ctx, p.ID, a.ID, "start both", runtime.AgentRunOptions{Model: gateway.model()})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if len(gate) != 2 {
+		t.Fatalf("expected two ordinary coding prompts, saw %d", len(gate))
 	}
 	fresh := runtime.New(runtime.Options{DataDir: data, Workspace: dir})
 	view, err := fresh.ReadConversation(t.Context(), chat.ConversationID)

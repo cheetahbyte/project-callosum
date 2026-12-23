@@ -31,5 +31,5 @@ func sessionRunOptions(s inference.SessionStart, model inference.Config) AgentRu
 	if s.Effort != "" {
 		model.Effort = s.Effort
 	}
-	return AgentRunOptions{Model: model, Name: s.Name, Machine: s.Machine, Placement: SessionPlacement{Worktree: s.Worktree, Revision: s.Revision, Branch: s.Branch}}
+	return AgentRunOptions{codingConversation: true, Model: model, Name: s.Name, Machine: s.Machine, Placement: SessionPlacement{Worktree: s.Worktree, Revision: s.Revision, Branch: s.Branch}}
 }

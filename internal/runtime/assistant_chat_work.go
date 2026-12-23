@@ -11,7 +11,7 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 )
 
-// MaxChatWorkStarts bounds the projects one main-chat turn can start work in.
+// MaxChatWorkStarts bounds the conversations a coordination turn can start.
 const MaxChatWorkStarts = 4
 
 type chatWorkStart struct {
@@ -41,12 +41,12 @@ func (s *chatWorkStarts) request(start inference.SessionStart) error {
 		return errors.New("that is not one of your assigned projects; use a name or ID from your project list")
 	}
 	for _, st := range s.starts {
-		if st.project.ID == target.ID {
-			return fmt.Errorf("this turn has already requested work in %q", target.Name)
+		if st.project.ID == target.ID && (!st.start.Worktree || !start.Worktree) {
+			return fmt.Errorf("this turn has already requested work in %q; all parallel chats in one project need separate worktrees", target.Name)
 		}
 	}
 	if len(s.starts) >= MaxChatWorkStarts {
-		return fmt.Errorf("this turn has already requested work in %d projects, the maximum", MaxChatWorkStarts)
+		return fmt.Errorf("this turn has already requested %d project chats, the maximum", MaxChatWorkStarts)
 	}
 	s.starts = append(s.starts, chatWorkStart{project: target, start: start})
 	return nil
@@ -69,8 +69,8 @@ func (s *chatWorkStarts) list() []chatWorkStart {
 
 // launchAssistantChatWork starts each requested assignment after the chat
 // turn released its writer: an in-process handoff, as for project chats.
-// Projects have distinct checkouts, so their assignments run concurrently.
-func (rt *Runtime) launchAssistantChatWork(ctx context.Context, assistantID string, source Accepted, starts []chatWorkStart, opt AgentRunOptions) error {
+// Starts on distinct checkouts run concurrently.
+func (rt *Runtime) launchAssistantChatWork(ctx context.Context, assistantID string, source Accepted, starts []chatWorkStart, control *codingChatControl, opt AgentRunOptions) error {
 	var mu sync.Mutex
 	observe := func(e Event) {
 		if opt.Observe == nil {
@@ -80,32 +80,39 @@ func (rt *Runtime) launchAssistantChatWork(ctx context.Context, assistantID stri
 		defer mu.Unlock()
 		opt.Observe(e)
 	}
-	errs := make([]error, len(starts))
+	errs := make([]error, len(starts)+len(control.pending))
 	var wg sync.WaitGroup
 	for i, st := range starts {
 		wg.Go(func() {
-			if err := rt.runAssistantChatWork(ctx, assistantID, source, st, opt, observe); err != nil {
+			if err := rt.runAssistantChatWork(ctx, assistantID, source, st, i, opt, observe); err != nil {
 				errs[i] = fmt.Errorf("work in %q: %w", st.project.Name, err)
 			}
 		})
+	}
+	for i, next := range control.pending {
+		wg.Go(func() { errs[len(starts)+i] = control.continueWork(ctx, source, next, opt, observe) })
 	}
 	wg.Wait()
 	return errors.Join(errs...)
 }
 
-func (rt *Runtime) runAssistantChatWork(ctx context.Context, assistantID string, source Accepted, st chatWorkStart, opt AgentRunOptions, observe func(Event)) error {
+func (rt *Runtime) runAssistantChatWork(ctx context.Context, assistantID string, source Accepted, st chatWorkStart, index int, opt AgentRunOptions, observe func(Event)) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	workID := "chat-" + source.RunID + "-" + st.project.ID
+	if st.start.Worktree {
+		workID = fmt.Sprintf("%s-w%d", workID, index)
+	}
 	options := rt.opt
 	options.Workspace = st.project.Workspace
+	workCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	var accepted *Accepted
 	work := sessionRunOptions(st.start, opt.Model)
 	work.Questions, work.questionOrigin = opt.Questions, source.ConversationID
-	opt = work
-	opt.ID = workID
-	opt.beforeAssignment = func(ctx context.Context, workspace string) error {
+	work.ID = workID
+	work.beforeAssignment = func(ctx context.Context, workspace string) error {
 		store, err := rt.openStore(ctx)
 		if err != nil {
 			return err
@@ -113,20 +120,19 @@ func (rt *Runtime) runAssistantChatWork(ctx context.Context, assistantID string,
 		defer func() { _ = store.Close() }()
 		return store.RecordAssistantChatWork(ctx, assistantID, source.RunID, st.project.ID, workspace, workID)
 	}
-	opt.Observe = func(e Event) {
+	work.Observe = func(e Event) {
 		if e.Kind == EventAccepted && e.ParentRunID == "" && accepted == nil {
 			accepted = e.Accepted
+			assistantCodingOwners.Store(codingOwnerKey{rt.opt.DataDir, accepted.RunID}, cancel)
 			observe(Event{Kind: EventProjectSessionStarted, RunID: source.RunID, Accepted: e.Accepted, Project: st.project.Name})
 		} else if e.isActivity() {
 			observe(e)
 		}
 	}
-	_, result, err := New(options).AssignWork(ctx, st.project.ID, assistantID, st.start.Instructions, opt)
-	outcome := result.Outcome
-	if outcome != inference.OutcomeCancelled && (err != nil || outcome != inference.OutcomeCompleted) {
-		outcome = inference.OutcomeFailed
-	}
+	_, result, err := New(options).AssignWork(workCtx, st.project.ID, assistantID, st.start.Instructions, work)
+	outcome := codingOutcome(result, err)
 	if accepted != nil {
+		assistantCodingOwners.Delete(codingOwnerKey{rt.opt.DataDir, accepted.RunID})
 		observe(Event{Kind: EventProjectSessionEnded, RunID: source.RunID, Accepted: accepted, SessionOutcome: outcome, Project: st.project.Name})
 	}
 	var workErr error
@@ -135,15 +141,8 @@ func (rt *Runtime) runAssistantChatWork(ctx context.Context, assistantID string,
 	} else if result.Outcome != inference.OutcomeCompleted {
 		workErr = fmt.Errorf("ended with outcome %s", result.Outcome)
 	}
-	if accepted == nil || outcome == inference.OutcomeCancelled {
+	if accepted == nil || ctx.Err() != nil {
 		return workErr
 	}
-	reportErr := rt.reportSession(ctx, source.RunID, opt.Model, Request{
-		Conversation: source.ConversationID, NextTurn: true, assistantChatID: assistantID, projectSessionReplyTo: accepted.RunID,
-		Prompt: sessionReplyPrompt(assistantChatReplyIntro, st.project.Name, outcome, result.FinalReply),
-	})
-	if reportErr != nil {
-		return errors.Join(workErr, fmt.Errorf("could not report it in the assistant chat: %w", reportErr))
-	}
-	return workErr
+	return errors.Join(workErr, rt.reportAssistantCodingChat(ctx, assistantID, source, *accepted, st.project.Name, st.start.Name, outcome, result.FinalReply, opt.Model))
 }

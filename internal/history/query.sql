@@ -29,8 +29,11 @@ SELECT DISTINCT workspace FROM conversations;
 SELECT c.id, c.updated_at, latest.outcome, rec.disposition,
        CAST(CASE WHEN EXISTS (SELECT 1 FROM assistant_work a WHERE a.run_id = initial.id)
                  THEN '' ELSE coalesce(m.content, '') END AS TEXT) AS first_prompt,
-       CAST(coalesce(linked.work_id, pending.work_id, '') AS TEXT) AS assignment_id
+       CAST(CASE WHEN settings.launch_choice = 'assistant conversation' THEN ''
+                 ELSE coalesce(linked.work_id, pending.work_id, '') END AS TEXT) AS assignment_id,
+       CAST(coalesce(settings.name, '') AS TEXT) AS name
 FROM conversations c
+LEFT JOIN conversation_settings settings ON settings.conversation_id = c.id
 LEFT JOIN runs initial ON initial.conversation_id = c.id AND initial.seq = 1
 LEFT JOIN messages m ON m.run_id = initial.id AND m.role = 'user'
 LEFT JOIN work_runs w ON w.run_id = initial.id
@@ -1032,3 +1035,19 @@ ON CONFLICT (assistant_id) DO UPDATE SET shape = excluded.shape, material = excl
 
 -- name: ListAssistantAvatars :many
 SELECT * FROM assistant_avatars;
+
+-- name: GetConversationSettings :one
+SELECT name, machine, launch_choice FROM conversation_settings WHERE conversation_id = ?;
+
+-- name: InsertConversationSettings :exec
+INSERT INTO conversation_settings (conversation_id, name, machine, launch_choice) VALUES (?, ?, ?, ?);
+
+-- name: SetConversationMachine :exec
+INSERT INTO conversation_settings (conversation_id, name, machine, launch_choice) VALUES (?, '', ?, '')
+ON CONFLICT(conversation_id) DO UPDATE SET machine = excluded.machine;
+
+-- name: InsertRunMachineChoice :exec
+INSERT INTO run_machine_choices (run_id, selector) VALUES (?, ?);
+
+-- name: GetRunMachineChoice :one
+SELECT selector FROM run_machine_choices WHERE run_id = ?;

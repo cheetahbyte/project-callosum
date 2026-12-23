@@ -120,6 +120,8 @@ type Guidance struct {
 
 // Accepted describes an admitted turn.
 type Accepted struct {
+	// Workspace is the canonical checkout that owns the conversation.
+	Workspace      string
 	ConversationID string
 	RunID          string
 	// HandoffOf and RecordBytes are set for a handoff. SwitchedFrom is the

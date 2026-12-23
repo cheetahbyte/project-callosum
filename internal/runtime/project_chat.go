@@ -181,7 +181,7 @@ func (rt *Runtime) launchChatSession(ctx context.Context, project, assistant str
 	if accepted == nil || outcome == inference.OutcomeCancelled {
 		return workErr
 	}
-	if reportErr := rt.reportChatSession(ctx, source, accepted.RunID, outcome, result.FinalReply, opt.Model); reportErr != nil {
+	if reportErr := rt.reportChatSession(ctx, source, *accepted, start.Name, outcome, result.FinalReply, opt.Model); reportErr != nil {
 		return errors.Join(workErr, fmt.Errorf("could not report separate session in project chat: %w", reportErr))
 	}
 	return workErr

@@ -7,9 +7,10 @@ import (
 
 	"github.com/cheetahbyte/project-callosum/internal/history"
 	"github.com/cheetahbyte/project-callosum/internal/inference"
+	"github.com/cheetahbyte/project-callosum/internal/requestid"
 )
 
-// SessionPlacement selects a new local checkout for an assignment.
+// SessionPlacement selects a new local checkout for a new conversation.
 type SessionPlacement struct {
 	Worktree bool
 	Revision string
@@ -17,10 +18,6 @@ type SessionPlacement struct {
 }
 
 func (rt *Runtime) assignPlaced(ctx context.Context, project, assistant, instruction, id string, opt AgentRunOptions) (AgentRun, inference.Result, error) {
-	placement := opt.Placement
-	if !placement.Worktree {
-		return AgentRun{}, inference.Result{}, &inference.InputError{Field: "placement", Message: "branch and revision require a new worktree"}
-	}
 	here, err := rt.ProjectHere(ctx)
 	if err != nil {
 		return AgentRun{}, inference.Result{}, err
@@ -48,14 +45,11 @@ func (rt *Runtime) assignPlaced(ctx context.Context, project, assistant, instruc
 	}
 	options := rt.opt
 	if target == "" {
-		created, createErr := rt.createWorkspace(ctx, placement.Revision, placement.Branch)
+		created, createErr := rt.provisionSessionCheckout(ctx, project, opt.Machine, opt.Placement)
 		if createErr != nil {
 			return AgentRun{}, inference.Result{}, createErr
 		}
-		options.Workspace = created.Path
-		if _, err := New(options).AttachToProject(ctx, project); err != nil {
-			return AgentRun{}, inference.Result{}, fmt.Errorf("attach created checkout %s: %w", created.Path, err)
-		}
+		options.Workspace = created
 	} else {
 		options.Workspace = target
 	}
@@ -69,7 +63,7 @@ func (rt *Runtime) assignPlaced(ctx context.Context, project, assistant, instruc
 			observe(e)
 		}
 	}
-	opt.Placement, opt.ID = SessionPlacement{}, id
+	opt.Placement, opt.ID, opt.placedSession = SessionPlacement{}, id, true
 	return New(options).AssignWork(ctx, project, assistant, instruction, opt)
 }
 
@@ -94,4 +88,78 @@ func assignmentCheckout(view ProjectView, assistant, id string) (string, error) 
 		return "", ErrNotProjectAgent
 	}
 	return target, nil
+}
+
+func validatePlacement(p SessionPlacement) error {
+	if !p.Worktree && (p.Branch != "" || p.Revision != "") {
+		return &inference.InputError{Field: "placement", Message: "branch and revision require a new worktree"}
+	}
+	return nil
+}
+
+func (rt *Runtime) provisionSessionCheckout(ctx context.Context, project, machine string, placement SessionPlacement) (string, error) {
+	id, _, err := rt.selectSessionMachine(ctx, machine)
+	if err != nil {
+		return "", err
+	}
+	if id != "" {
+		return "", machineInput("paired Computer sessions cannot provision a local worktree")
+	}
+	created, err := rt.createWorkspace(ctx, placement.Revision, placement.Branch)
+	if err != nil {
+		return "", err
+	}
+	options := rt.opt
+	options.Workspace = created.Path
+	if _, err := New(options).AttachToProject(ctx, project); err != nil {
+		return "", fmt.Errorf("attach created checkout %s: %w", created.Path, err)
+	}
+	return created.Path, nil
+}
+
+func (rt *Runtime) runPlaced(ctx context.Context, req Request, limited bool, trigger string, emit func(Event)) (inference.Result, error) {
+	store, origin, err := rt.openHistory(ctx)
+	if err != nil {
+		return inference.Result{}, err
+	}
+	defer func() { _ = store.Close() }()
+	release, err := store.LockAssignmentPlacement(ctx, fmt.Sprintf("%x", sha256.Sum256([]byte(requestid.Key(ctx, req.RequestID)))))
+	if err != nil {
+		return inference.Result{}, err
+	}
+	defer func() { release() }()
+	req.launchChoice = fmt.Sprintf("worktree %q %q %q", origin, req.Placement.Revision, req.Placement.Branch)
+	req.placedSession = true
+	checkout, err := store.RequestedWorkspace(ctx, req.RequestID)
+	if err != nil {
+		return inference.Result{}, err
+	}
+	if checkout != "" {
+		d := admission{Request: req, limited: limited, assistantTriggerID: trigger}
+		if _, readErr := d.readAttachments(); readErr != nil {
+			return inference.Result{}, readErr
+		}
+		err = store.Duplicate(ctx, history.Binding{Workspace: checkout, Endpoint: req.Model.Endpoint}, "", req.Prompt, d.historyOptions())
+		if err != nil {
+			return inference.Result{}, beginError(err, d)
+		}
+		return inference.Result{}, history.ErrConflict
+	}
+	project, err := store.WorkspaceProject(ctx, origin)
+	if err != nil {
+		return inference.Result{}, err
+	}
+	checkout, err = rt.provisionSessionCheckout(ctx, project.ID, req.Machine, req.Placement)
+	if err != nil {
+		return inference.Result{}, err
+	}
+	options := rt.opt
+	options.Workspace = checkout
+	return New(options).runDurable(ctx, req, limited, trigger, func(e Event) {
+		if e.Kind == EventAccepted && e.ParentRunID == "" {
+			release()
+			release = func() {}
+		}
+		emit(e)
+	})
 }

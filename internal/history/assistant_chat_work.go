@@ -93,3 +93,13 @@ func (s *Store) AssistantChatWorks(ctx context.Context, assistantID string) ([]A
 	}
 	return out, nil
 }
+
+// AssistantCodingChatName returns the saved display name of an already resolved
+// assistant coding chat. Legacy assignments may have no saved name.
+func (s *Store) AssistantCodingChatName(ctx context.Context, work AssistantChatWork) (string, error) {
+	settings, err := readConversationSettings(ctx, s.q, work.ConversationID)
+	if err != nil {
+		return "", storageError("read assistant coding chat name", err)
+	}
+	return settings.Name, nil
+}

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 	"github.com/cheetahbyte/project-callosum/internal/requestid"
@@ -540,5 +541,168 @@ func TestAssistantChatWorkFailureKeepsTheCompletedTurn(t *testing.T) {
 	result, err := s.chat.AssistantChat(deadline(t), s.assistant.ID, "Check crumble", runtime.AgentRunOptions{Model: gateway.model()})
 	if _, ok := errors.AsType[*runtime.ChatWorkError](err); !ok || result.Outcome != inference.OutcomeCompleted || result.FinalReply != "Started." {
 		t.Fatalf("chat = %+v, %v; want the completed turn with a separate work error", result, err)
+	}
+}
+
+func TestAssistantChatStartsAndReportsTwoIsolatedChatsInOneProject(t *testing.T) {
+	s := setupTwoProjects(t)
+	p := inspectProject(t, s.crumbleRT, s.crumble.ID)
+	commitFixture(t, p.Workspaces[0].Workspace)
+	fixtureGit(t, p.Workspaces[0].Workspace, "add", "AGENTS.md")
+	fixtureGit(t, p.Workspaces[0].Workspace, "commit", "-qm", "guide")
+	gateway := newScripted(t, func(n int, req wire.Request) string {
+		switch {
+		case n == 0:
+			return calls(
+				callBlock("one", "start_work", `{"project":"crumble","instructions":"First task","worktree":true,"branch":"first","name":"First"}`),
+				callBlock("two", "start_work", `{"project":"crumble","instructions":"Second task","worktree":true,"branch":"second","name":"Second"}`))
+		case strings.Contains(lastText(req), "Runtime notification"):
+			if strings.Contains(lastText(req), `"name":"First"`) {
+				return answer("Reported first")
+			}
+			if strings.Contains(lastText(req), `"name":"Second"`) {
+				return answer("Reported second")
+			}
+			t.Error("report did not identify its coding chat")
+		case strings.Contains(req.System, "CRUMBLE-GUIDE"):
+			return answer("Coding chat finished")
+		}
+		return answer("Requested both")
+	})
+	if _, chatErr := s.chat.AssistantChat(deadline(t), s.assistant.ID, "Start two chats", runtime.AgentRunOptions{Model: gateway.model()}); chatErr != nil {
+		t.Fatal(chatErr)
+	}
+	fresh := runtime.New(runtime.Options{DataDir: s.data})
+	view, err := fresh.ReadAssistantChat(t.Context(), s.assistant.ID)
+	if err != nil || len(view.Turns) != 3 || len(view.Turns[0].ProjectWork) != 2 {
+		t.Fatalf("reloaded chat = %+v, %v", view, err)
+	}
+	a, b := view.Turns[0].ProjectWork[0], view.Turns[0].ProjectWork[1]
+	if a.ConversationID == b.ConversationID || a.RunID == b.RunID || a.Workspace == b.Workspace || a.Outcome != "completed" || b.Outcome != "completed" {
+		t.Fatalf("chats were not isolated: %+v %+v", a, b)
+	}
+	for _, linked := range []runtime.ProjectWorkItem{a, b} {
+		chat := runtime.New(runtime.Options{DataDir: s.data, Workspace: linked.Workspace})
+		transcript, readErr := chat.ReadConversation(t.Context(), linked.ConversationID)
+		if readErr != nil || len(transcript.Turns) != 1 || transcript.Turns[0].Answer != "Coding chat finished" {
+			t.Fatalf("reloaded coding chat = %+v, %v", transcript, readErr)
+		}
+	}
+	got := []string{view.Turns[1].Answer, view.Turns[2].Answer}
+	slices.Sort(got)
+	if !view.Turns[1].ProjectSessionReply || !view.Turns[2].ProjectSessionReply || !slices.Equal(got, []string{"Reported first", "Reported second"}) {
+		t.Fatalf("reports = %+v", view.Turns[1:])
+	}
+}
+
+func TestAssistantCoordinatesOnlyItsLinkedCodingChat(t *testing.T) {
+	s := setupTwoProjects(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	var work runtime.ProjectWorkItem
+	var follow func(int, wire.Request) string
+	ready := make(chan struct{})
+	blocked := make(chan error, 1)
+	original := func(n int, req wire.Request) string {
+		switch {
+		case n == 0:
+			return calls(startWork("work", s.crumble.ID, "Draft release"))
+		case strings.Contains(req.System, "CRUMBLE-GUIDE"):
+			return calls(callBlock("decision", "ask_user", `{"question":"Which window?","options":[{"id":"a","label":"A"},{"id":"b","label":"B"}]}`))
+		case strings.Contains(lastText(req), "Runtime notification"):
+			return answer("Work stopped")
+		default:
+			return answer("Requested")
+		}
+	}
+	starter := newScripted(t, func(n int, req wire.Request) string {
+		select {
+		case <-ready:
+			return follow(n, req)
+		default:
+			return original(n, req)
+		}
+	})
+	go func() {
+		_, err := s.chat.AssistantChat(ctx, s.assistant.ID, "Draft release", runtime.AgentRunOptions{Model: starter.model(), Questions: true})
+		blocked <- err
+	}()
+	q := waitUserQuestion(ctx, t, s.chat, blocked)
+	view, err := s.chat.ReadAssistantChat(ctx, s.assistant.ID)
+	if err != nil || len(view.Turns) == 0 || len(view.Turns[0].ProjectWork) != 1 {
+		t.Fatalf("linked work = %+v, %v", view, err)
+	}
+	work = view.Turns[0].ProjectWork[0]
+	if q.CodingConversationID != work.ConversationID || q.RunID != work.RunID || q.ConversationID != view.ID {
+		t.Fatalf("question routing: %+v vs %+v", q, work)
+	}
+	controlArgs := func(action, run, message string) string {
+		return fmt.Sprintf(`{"action":%q,"conversation_id":%q,"run_id":%q,"message":%q}`, action, work.ConversationID, run, message)
+	}
+	// Use one gateway connection for all turns; Soma's endpoint is pinned in the main chat.
+	follow = func(n int, req wire.Request) string {
+		last := lastText(req)
+		switch {
+		case strings.HasSuffix(last, "User message:\nControl work"):
+			return calls(
+				callBlock("links", "coding_chat", `{"action":"list"}`),
+				callBlock("status", "coding_chat", controlArgs("status", "", "")),
+				callBlock("steer", "coding_chat", controlArgs("steer", work.RunID, "Use the Tuesday window")),
+				callBlock("wrong", "coding_chat", controlArgs("interrupt", view.Turns[0].RunID, "")),
+				callBlock("interrupt", "coding_chat", controlArgs("interrupt", work.RunID, "")))
+		case strings.HasSuffix(last, "User message:\nContinue work"):
+			return calls(callBlock("next", "coding_chat", controlArgs("continue", "", "Finish the changelog")))
+		case last == "Finish the changelog":
+			return answer("Changelog finished")
+		case strings.HasSuffix(last, "User message:\nForeign control"):
+			return calls(callBlock("foreign", "coding_chat", controlArgs("status", "", "")))
+		}
+		if resultOf(req, "status") != "" {
+			for id, want := range map[string]string{"links": work.ConversationID, "status": `"outcome":"running"`, "steer": "Steering saved", "wrong": "not the coding chat's live turn", "interrupt": "Interrupt requested"} {
+				if !strings.Contains(resultOf(req, id), want) {
+					t.Errorf("%s = %q", id, resultOf(req, id))
+				}
+			}
+			return answer("Controls applied")
+		}
+		if got := resultOf(req, "foreign"); got != "" {
+			if !strings.Contains(got, "not a linked coding chat") {
+				t.Errorf("foreign status = %q", got)
+			}
+			return answer("Not linked")
+		}
+		if got := resultOf(req, "next"); got != "" {
+			return answer("Continuation requested")
+		}
+		if strings.Contains(lastText(req), "Changelog finished") {
+			return answer("Reported continuation")
+		}
+		return original(n, req)
+	}
+	close(ready)
+	other := createAssistant(t, s.crumbleRT, "other")
+	addAgent(t, s.crumbleRT, s.crumble.ID, other.ID)
+	if _, chatErr := s.chat.AssistantChat(ctx, other.ID, "Foreign control", runtime.AgentRunOptions{Model: starter.model()}); chatErr != nil {
+		t.Fatal(chatErr)
+	}
+	if _, chatErr := s.chat.AssistantChat(ctx, s.assistant.ID, "Control work", runtime.AgentRunOptions{Model: starter.model()}); chatErr != nil {
+		t.Fatal(chatErr)
+	}
+	if workErr := <-blocked; workErr == nil || !strings.Contains(workErr.Error(), "cancelled") {
+		t.Fatalf("interrupted launch = %v", workErr)
+	}
+	if _, chatErr := s.chat.AssistantChat(ctx, s.assistant.ID, "Continue work", runtime.AgentRunOptions{Model: starter.model()}); chatErr != nil {
+		t.Fatal(chatErr)
+	}
+	transcript, err := s.crumbleRT.ReadConversation(ctx, work.ConversationID)
+	if err != nil || len(transcript.Turns) != 2 || transcript.Turns[0].Outcome != "cancelled" || transcript.Turns[1].Answer != "Changelog finished" {
+		t.Fatalf("coding transcript = %+v, %v", transcript, err)
+	}
+	if got := transcript.Turns[0].Steering; len(got) != 1 || got[0].Content != "Use the Tuesday window" {
+		t.Fatalf("recorded steering: %+v", got)
+	}
+	view, err = s.chat.ReadAssistantChat(ctx, s.assistant.ID)
+	if err != nil || view.Turns[len(view.Turns)-1].Answer != "Reported continuation" {
+		t.Fatalf("continuation report = %+v, %v", view, err)
 	}
 }

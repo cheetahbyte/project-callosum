@@ -97,9 +97,10 @@ type AgentRunOptions struct {
 	// Name is the optional display title of a new assignment.
 	Name string
 	// Machine selects local, a saved role, or an exact paired Computer/workspace.
-	Machine                                   string
-	beforeAssignment                          func(context.Context, string) error
-	sessionComputer, sessionComputerWorkspace string
+	Machine            string
+	beforeAssignment   func(context.Context, string) error
+	codingConversation bool
+	placedSession      bool
 	// ExpectedRunID optionally pins an AgentTurn to the conversation revision.
 	ExpectedRunID string
 	// Skill optionally names one skill for AssistantChat or ProjectAgentChat.
@@ -261,18 +262,20 @@ func (rt *Runtime) AssignWork(ctx context.Context, projectID, assistantID, instr
 	if err != nil {
 		return AgentRun{}, inference.Result{}, err
 	}
+	if err := validatePlacement(opt.Placement); err != nil {
+		return AgentRun{}, inference.Result{}, err
+	}
+	if opt.Name != "" || opt.Machine != "" || opt.Placement.Worktree || opt.beforeAssignment != nil || opt.questionOrigin != "" {
+		opt.codingConversation = true
+	}
+	if opt.Placement.Worktree {
+		return rt.assignPlaced(ctx, projectID, assistantID, instruction, id, opt)
+	}
+	// Refuse before creating a coordination link for an unavailable target.
 	if opt.Machine != "" {
-		computer, workspace, err := rt.selectSessionMachine(ctx, opt.Machine)
-		if err != nil {
+		if _, _, err := rt.selectSessionMachine(ctx, opt.Machine); err != nil {
 			return AgentRun{}, inference.Result{}, err
 		}
-		if computer != "" && opt.Placement != (SessionPlacement{}) {
-			return AgentRun{}, inference.Result{}, machineInput("paired Computer sessions cannot provision a local worktree")
-		}
-		opt.Machine, opt.sessionComputer, opt.sessionComputerWorkspace = "", computer, workspace
-	}
-	if opt.Placement != (SessionPlacement{}) {
-		return rt.assignPlaced(ctx, projectID, assistantID, instruction, id, opt)
 	}
 	requestID := AssignmentRequestPrefix + id
 	if opt.beforeAssignment != nil {
@@ -286,7 +289,16 @@ func (rt *Runtime) AssignWork(ctx context.Context, projectID, assistantID, instr
 	}
 	return rt.agentRun(ctx, opt, false, func(s *history.Store, workspace string) (history.AgentBrief, Request, error) {
 		b, err := s.BeginAssignment(ctx, workspace, projectID, assistantID, id, requestID)
-		return b, Request{Prompt: assignmentPrompt(b, instruction, opt.Name), Model: opt.Model, RequestID: requestID, projectAssignmentWorkID: b.Work.ID, Computer: opt.sessionComputer, ComputerWorkspace: opt.sessionComputerWorkspace, sessionRemoteOnly: opt.sessionComputer != "", questionRoute: questionRoute{opt.Questions, opt.questionOrigin, b.Assistant.Name, b.Project.Name}}, err
+		req := Request{Prompt: assignmentPrompt(b, instruction, ""), Model: opt.Model, RequestID: requestID,
+			projectAssignmentWorkID: b.Work.ID, questionRoute: questionRoute{opt.Questions, opt.questionOrigin, b.Assistant.Name, b.Project.Name}}
+		if opt.codingConversation {
+			var guidance strings.Builder
+			agentIntro(&guidance, b)
+			req.Prompt, req.assignmentGuidance = instruction, guidance.String()
+			req.Name, req.Machine, req.placedSession = opt.Name, opt.Machine, opt.placedSession
+			req.launchChoice = "assistant conversation"
+		}
+		return b, req, err
 	})
 }
 
