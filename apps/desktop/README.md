@@ -125,13 +125,19 @@ The app talks to the host only through `callosum host bridge`: one JSON request 
 - **Uncertain sends.** If the bridge does not confirm a start or steering message (it reports `uncertain`, times out or exits without a reply), the app shows it as unconfirmed and does not resend it. **Send Again** resends it with the same request ID, so the host never runs it twice.
 - **Refusals.** A refused start returns the text to its composer. `conversation_busy` means the conversation has an active run: the app finds it, and the composer steers it. If the host has gone, the next message runs locally, on the next explicit send; nothing falls back on its own.
 
+## Connections
+
+**Settings → Connections** maps this Mac, itself both a runtime and a computer, with the other runtimes it uses on the left (personal hosts, and the selected checkout's host once it is installed or running) and the other Computers its agents can use on the right. Select one to change its settings below the map. **Pair a Host…** and **Add a Computer…** are on the map too. Opening the page only reads.
+
+A dashed line leads to something that isn't connected. A moving dot is work the app is following; open an assistant's chat once after launch to follow it. Computers paired with a personal host are not shown. See [the spec](../../docs/specs/0079-topology.md).
+
 ## Background services
 
-Open **Settings → Background Services** to keep work running without the app. Everything here is opt-in: opening the page only reads. Changing a service or revoking a computer asks first and says what it affects. Installed services run as your user and start when you log in.
+Select **This Mac** in **Settings → Connections** to keep work running without the app. Everything here is opt-in: opening the page only reads. Changing a service or revoking a computer asks first and says what it affects. Installed services run as your user and start when you log in.
 
 - **Checkout Host** runs `callosum host serve` for the selected checkout only. It uses a private socket and opens no network port. The path on the page is the checkout that will be changed. Once the host answers, new messages in that checkout run in it. It doesn’t see `SOMA_*` variables the app was started with; connect Soma in **Settings → General** first.
 - **Computer Hub** lets agents on this Mac use other computers. Enter one of this Mac’s IP addresses and a port, for example `192.168.1.10:7777`. Installing or starting it opens that port. `0.0.0.0` and `[::]` are refused because computers can’t be invited to them. There is one hub per user, with its pairings in `computers` of `CALLOSUM_HOME`. To change the address, uninstall it and install it again; pairings are kept.
-- **Computers** lists what the hub reports as paired and connected. **Create Invitation** makes a single-use invitation, valid for ten minutes. Copy it and paste it into **Connect This Mac** on the other Mac, or into `callosum-computer setup` in a terminal there. **Revoke…** ends one computer’s access. See [the Computer guide](../../docs/computers.md).
+- **Computers** the hub reports as paired appear on the map. Click **Add a Computer…** and **Create Invitation**, which makes a single-use invitation, valid for ten minutes. Copy it and paste it into **Connect This Mac** on the other Mac, or into `callosum-computer setup` in a terminal there. Select a computer and **Revoke…** to end its access. See [the Computer guide](../../docs/computers.md).
 - **Connect This Mac** shares this Mac with a hub on another computer. See [below](#connect-this-mac). Once a connector is installed, you can also start, stop, restart or uninstall it here.
 
 **Process** is what the operating system reports. **Connection** is whether the host or hub answers. A running process may not answer yet, and a host or hub started in a terminal answers without being installed. Stop that one before installing. For a connector, the app can show only the process.
@@ -145,7 +151,7 @@ The app uses `callosum runtime ACTION` in the checkout and `callosum-computer` f
 ### Connect This Mac
 
 1. Get an invitation from the hub’s owner. It works once, for ten minutes.
-2. On the Mac you want to share, open **Settings → Background Services → Connect This Mac** and paste it.
+2. On the Mac you want to share, open **Settings → Connections → Connect This Mac** and paste it.
 3. Click **Connect This Mac…**, read what access it gives, and confirm once.
 
 Agents of the hub’s runtime can then run commands, transfer files and use the desktop as your user, also outside the workspace folder. Connect only runtimes you trust with everything your account can access. A new connector uses `~/Work`. To add another hub, paste its invitation and click **Connect to Another Hub…**; existing pairings and workspaces are kept.
@@ -158,7 +164,7 @@ This is not the same as pairing with a [Personal Host](#personal-hosts), which l
 
 ## Personal hosts
 
-Pair this Mac with an assistant host that runs on another computer: open **Settings → Personal Hosts**, paste the single-use invitation and click **Pair This Mac**. The app runs `callosum device redeem` with the invitation on stdin and keeps the returned credential in your Keychain. The host’s address identifies it in the app.
+Pair this Mac with an assistant host that runs on another computer: open **Settings → Connections**, click **Pair a Host…**, paste the single-use invitation and click **Pair This Mac**. The app runs `callosum device redeem` with the invitation on stdin and keeps the returned credential in your Keychain. The host’s address identifies it in the app.
 
 Its assistants appear in the main sidebar below this Mac’s, with the address beside the name. Each chat stays with the host that owns it, even if names or IDs match. The app uses `callosum host assistant --credential-file -` with the credential on stdin, never as an argument.
 
@@ -168,7 +174,7 @@ Its assistants appear in the main sidebar below this Mac’s, with the address b
 - **Unreachable hosts** keep the assistants already listed in this session. Nothing runs on this Mac instead.
 - **Remove…** deletes the credential from this Mac only. Run `callosum host revoke NAME` on the host to end its access. If pairing fails partway, check `callosum host list` there; if this Mac is listed, revoke it and invite it under another name.
 
-**Connect Soma.** Under the host in **Settings → Personal Hosts**, enter your Soma server and click **Connect Soma**. Click **Open Approval Page**, sign in, check the code and approve; older Soma versions ask you to type it. The app follows the sign-in until it is approved, denied or expired; **Cancel** ends it. The host then uses your Soma account’s default model; choose another for this host, or **Use Account Default** to return. **Disconnect…** revokes only this host’s access and **Manage in Soma** opens your account settings. The app suggests the server you used last. The host performs the sign-in and keeps the token: the app never receives it. You can close the app while the host waits. If Soma revokes the connection, the host’s entry says so; click **Reconnect Soma**. This Mac stays paired. A host its operator configured by hand shows **Configured on the host** and keeps working until you connect it. The app uses `callosum host soma --credential-file -`.
+**Connect Soma.** Select the host in **Settings → Connections**, enter your Soma server and click **Connect Soma**. Click **Open Approval Page**, sign in, check the code and approve; older Soma versions ask you to type it. The app follows the sign-in until it is approved, denied or expired; **Cancel** ends it. The host then uses your Soma account’s default model; choose another for this host, or **Use Account Default** to return. **Disconnect…** revokes only this host’s access and **Manage in Soma** opens your account settings. The app suggests the server you used last. The host performs the sign-in and keeps the token: the app never receives it. You can close the app while the host waits. If Soma revokes the connection, the host’s entry says so; click **Reconnect Soma**. This Mac stays paired. A host its operator configured by hand shows **Configured on the host** and keeps working until you connect it. The app uses `callosum host soma --credential-file -`.
 
 **Attachments.** Choose, paste or drop files as in a chat on this Mac. The command uploads them, and the host keeps its own copies. If a message is refused or unconfirmed, its files return to the composer with it. The app fetches a saved image when its tile appears and any other file when you click it (`callosum host assistant … attachment ID RUN_ID INDEX`). It never uses the host’s file paths. Fetched copies stay in a private temporary folder until you quit or remove the host. Both this Mac’s command and the host must support attachments; otherwise the message is refused, not sent without its files.
 

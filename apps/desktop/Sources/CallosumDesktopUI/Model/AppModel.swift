@@ -164,7 +164,7 @@ public final class AppModel {
             self?.callosum
         } onDrop: { [weak self] address in
             if self?.standaloneChat?.host == address { self?.closeStandaloneChat() }
-            if case .hostedAssistant(address, _) = self?.settingsPage { self?.settingsPage = .hosts }
+            if case .hostedAssistant(address, _) = self?.settingsPage { self?.settingsPage = .connections }
         }
         hosts.onUnreadReply = { [weak self] in self?.noteReply(in: $0, failed: $1) }
         return hosts
@@ -326,7 +326,7 @@ public final class AppModel {
     }
 
     enum SettingsPage: Equatable {
-        case general, assistants, integrations, hosts, background
+        case general, connections, assistants, integrations
         /// An assistant of a personal host. Its ID means nothing without the host.
         case hostedAssistant(host: String, id: String)
     }

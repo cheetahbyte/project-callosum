@@ -196,7 +196,7 @@ import Testing
         await h.app.personalHosts.remove("box-b:1")
         #expect(h.app.settingsPage == .hostedAssistant(host: "box-a:1", id: "assistant-1"))
         await h.app.personalHosts.remove("box-a:1")
-        #expect(h.app.settingsPage == .hosts)
+        #expect(h.app.settingsPage == .connections)
     }
 
     @Test func testingAHostsServerRunsThere() async throws {

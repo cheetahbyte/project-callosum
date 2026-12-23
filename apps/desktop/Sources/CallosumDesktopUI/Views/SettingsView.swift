@@ -19,7 +19,7 @@ struct SettingsSidebar: View {
     let model: AppModel
 
     enum Destination: Hashable {
-        case general, integrations, hosts, background, assistant(String), hostedAssistant(host: String, id: String), newAssistant
+        case general, connections, integrations, assistant(String), hostedAssistant(host: String, id: String), newAssistant
     }
 
     /// The list merges rows that share an identity, so an assistant ID alone,
@@ -42,9 +42,8 @@ struct SettingsSidebar: View {
     private var selection: Binding<Destination?> {
         Binding {
             switch model.settingsPage {
+            case .connections: return .connections
             case .integrations: return .integrations
-            case .hosts: return .hosts
-            case .background: return .background
             case .assistants: return model.assistants.selected.map(Destination.assistant) ?? .newAssistant
             case .hostedAssistant(let host, let id): return .hostedAssistant(host: host, id: id)
             case .general, nil: return .general
@@ -52,9 +51,8 @@ struct SettingsSidebar: View {
         } set: { destination in
             switch destination {
             case .general: model.settingsPage = .general
+            case .connections: model.settingsPage = .connections
             case .integrations: model.settingsPage = .integrations
-            case .hosts: model.settingsPage = .hosts
-            case .background: model.settingsPage = .background
             case .assistant(let name): model.showAssistants(name)
             case .hostedAssistant(let host, let id): model.settingsPage = .hostedAssistant(host: host, id: id)
             case .newAssistant:
@@ -68,11 +66,8 @@ struct SettingsSidebar: View {
     var body: some View {
         List(selection: selection) {
             Label("General", systemImage: "gearshape").tag(Destination.general)
+            Label("Connections", systemImage: "network").tag(Destination.connections)
             Label("Integrations", systemImage: "point.3.connected.trianglepath.dotted").tag(Destination.integrations)
-            if model.personalHosts.isAvailable {
-                Label("Personal Hosts", systemImage: "server.rack").tag(Destination.hosts)
-            }
-            Label("Background Services", systemImage: "gearshape.2").tag(Destination.background)
             Section("Assistants") {
                 ForEach(assistants) { row in
                     Label {
@@ -107,15 +102,12 @@ struct SettingsView: View {
             case .hostedAssistant(let address, let id):
                 HostedAssistantPanel(model: model, address: address, id: id)
                     .navigationTitle("Assistants")
+            case .connections:
+                ConnectionsPanel(model: model)
+                    .navigationTitle("Connections")
             case .integrations:
                 IntegrationsPanel(model: model)
                     .navigationTitle("Integrations")
-            case .hosts:
-                PersonalHostsPanel(hosts: model.personalHosts)
-                    .navigationTitle("Personal Hosts")
-            case .background:
-                BackgroundServicesPanel(model: model)
-                    .navigationTitle("Background Services")
             case .general, nil:
                 GeneralSettings(model: model)
                     .formStyle(.grouped)

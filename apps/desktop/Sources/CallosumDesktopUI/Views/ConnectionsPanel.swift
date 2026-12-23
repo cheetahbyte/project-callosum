@@ -2,14 +2,18 @@ import AppKit
 import CallosumKit
 import SwiftUI
 
-/// Installs and controls the services of this Mac that run without the app.
-struct BackgroundServicesPanel: View {
+/// Everything this Mac is connected to: a map that chooses, and the settings of
+/// what is chosen. Opening it only reads.
+struct ConnectionsPanel: View {
     let model: AppModel
+    @State private var selection = Topology.Selection.node(.thisMac)
+    @State private var hostInvitation = ""
+    @State private var removal: PersonalHost?
     @State private var address = ""
     @State private var computerName = ""
     @State private var change: ServiceChange?
     @State private var revocation: Revocation?
-    /// The pasted invitation, in memory only.
+    /// The pasted invitation of a hub, in memory only.
     @State private var invitation = ""
     @State private var sharing: SharingRequest?
 
@@ -20,50 +24,60 @@ struct BackgroundServicesPanel: View {
     }
 
     private var services: BackgroundServicesModel { model.background }
+    private var hosts: PersonalHostsModel { model.personalHosts }
 
     var body: some View {
-        Form {
-            Section {
-                Text("Services run as your user without Callosum being open, and start when you log in. Nothing is installed until you choose it.")
-                    .foregroundStyle(.secondary)
-                Button("Refresh", systemImage: "arrow.clockwise") { refresh() }
+        let topology = Topology(model)
+        GeometryReader { area in
+            VStack(spacing: 0) {
+                let limit = area.size.height * 0.6
+                ScrollView([.horizontal, .vertical]) {
+                    TopologyMap(topology: topology, width: area.size.width - 48, height: limit - 40,
+                                selection: Binding { shown(in: topology) } set: { selection = $0 })
+                        .padding(.horizontal, 24)
+                        .padding(.vertical, 20)
+                        .frame(minWidth: area.size.width)
+                }
+                .scrollBounceBehavior(.basedOnSize, axes: [.horizontal, .vertical])
+                // Too many to fit start around this Mac.
+                .defaultScrollAnchor(.center)
+                .frame(maxHeight: limit)
+                .fixedSize(horizontal: false, vertical: true)
+                Form { settings(topology) }
+                    .formStyle(.grouped)
+                    .scrollContentBackground(.hidden)
+                    .frame(maxWidth: 680)
             }
-            checkoutSection
-            if services.context?.computerTool == nil {
-                Section("Computer Hub") {
-                    Text("callosum-computer was not found next to callosum. Install matching versions of both to connect computers.")
-                        .foregroundStyle(.secondary)
-                }
-            } else {
-                connectorSection
-                if services.hub == nil {
-                    Section("Computer Hub") {
-                        Text("CALLOSUM_HOME must be an absolute path.").foregroundStyle(.secondary)
-                    }
-                } else {
-                    hubSection
-                    computersSection
-                }
+            .frame(maxWidth: .infinity)
+        }
+        // Services, hosts and connections also change outside the app.
+        .task(id: services.context) {
+            var isFirst = true
+            while !Task.isCancelled {
+                await model.refreshLocalTopology(discardingOld: isFirst)
+                isFirst = false
+                do { try await Task.sleep(for: .seconds(5)) } catch { return }
             }
         }
-        .formStyle(.grouped)
-        .scrollContentBackground(.hidden)
-        .frame(maxWidth: 680)
-        .task(id: services.context) {
-            model.refreshHost()
-            await services.refresh(discardingOld: true).value
-            // Services and connections also change outside the app.
-            while true {
-                do { try await Task.sleep(for: .seconds(5)) } catch { return }
-                await services.refresh().value
-                let isRunning = services.runtime?.status.value?.running == true
-                if isRunning != (model.hostAvailability.host != nil) { model.refreshHost() }
+        .task(id: model.callosum) {
+            while !Task.isCancelled {
+                await model.refreshRemoteTopology()
+                do { try await Task.sleep(for: .seconds(15)) } catch { return }
             }
         }
         .onDisappear {
             invitation = ""
+            hostInvitation = ""
             sharing = nil
             services.leave()
+        }
+        .alert("Remove \(removal?.address ?? "host")?", isPresented: Binding(
+            get: { removal != nil }, set: { if !$0 { removal = nil } }
+        ), presenting: removal) { host in
+            Button("Remove", role: .destructive) { Task { await hosts.remove(host.address) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("This deletes the credential from your Keychain. Work and chats stay on the host. To end this Mac’s access, also revoke it there.")
         }
         .alert(sharing?.title ?? "", isPresented: Binding(
             get: { sharing != nil }, set: { if !$0 { sharing = nil } }
@@ -87,9 +101,108 @@ struct BackgroundServicesPanel: View {
         }
     }
 
-    private func refresh() {
-        model.refreshHost()
-        services.refresh()
+    // MARK: Selection
+
+    /// The choice. A node that is gone, such as a removed host, gives way to this Mac.
+    private func shown(in topology: Topology) -> Topology.Selection {
+        if case .node(let id) = selection, topology.node(id) == nil { return .node(.thisMac) }
+        return selection
+    }
+
+    @ViewBuilder private func settings(_ topology: Topology) -> some View {
+        if let error = hosts.storeError {
+            Section { Label(error, systemImage: "exclamationmark.triangle").textSelection(.enabled) }
+        }
+        switch shown(in: topology) {
+        case .addHost: pairSection
+        case .addComputer:
+            if services.computers?.isAnswering != true { hubSection }
+            inviteSection
+        case .node(let id):
+            let node = topology.node(id) ?? topology.nodes[0]
+            switch node.id {
+            case .thisMac:
+                aboutSection(node)
+                checkoutSection
+                if services.context?.computerTool == nil {
+                    Section("Computer Hub") {
+                        Text("callosum-computer was not found next to callosum. Install matching versions of both to connect computers.")
+                            .foregroundStyle(.secondary)
+                    }
+                } else {
+                    connectorSection
+                    if services.hub == nil {
+                        Section("Computer Hub") {
+                            Text("CALLOSUM_HOME must be an absolute path.").foregroundStyle(.secondary)
+                        }
+                    } else {
+                        hubSection
+                    }
+                }
+            case .checkout: checkoutSection
+            case .host(let address):
+                if let host = hosts.host(address) { hostSections(node, host) }
+            case .computer(let id):
+                if let computers = services.computers, let computer = computers.list.value?.first(where: { $0.id == id }) {
+                    computerSection(node, computer, of: computers)
+                }
+            }
+        }
+    }
+
+    private func aboutSection(_ node: Topology.Node) -> some View {
+        Section(node.title) { AboutRows(node: node) }
+    }
+
+    // MARK: Personal hosts
+
+    private var pairSection: some View {
+        Section {
+            SecureField("Invitation", text: $hostInvitation, prompt: Text("Paste the invitation"))
+                .onSubmit(pair)
+                .disabled(hosts.isPairing)
+            Button("Pair This Mac", action: pair)
+                .disabled(hosts.isPairing || hostInvitation.allSatisfy(\.isWhitespace))
+            if hosts.isPairing { ProgressView("Pairing…").controlSize(.small) }
+            if let error = hosts.pairingError {
+                Label(error, systemImage: "exclamationmark.triangle").textSelection(.enabled)
+            }
+        } header: {
+            Text("Pair a Personal Host")
+        } footer: {
+            Text("Lets you chat with assistants that run on another computer. Use an invitation only from someone you trust. It works once. The credential is kept in your Keychain. Pairing gives the host no access to this Mac.")
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder private func hostSections(_ node: Topology.Node, _ host: PersonalHost) -> some View {
+        Section {
+            AboutRows(node: node)
+            HStack {
+                Button("Check Again") {
+                    host.reload(executable: model.callosum)
+                    host.soma.reload()
+                }
+                Button("Remove…") { removal = host }
+                    .accessibilityLabel("Remove \(host.address)")
+            }
+        } header: {
+            Text(verbatim: host.address)
+        }
+        Section("Soma on This Host") {
+            HostSomaRows(soma: host.soma, place: host.address)
+        }
+        .task(id: host.address) { host.soma.reload() }
+    }
+
+    private func pair() {
+        guard !hostInvitation.allSatisfy(\.isWhitespace) else { return }
+        let known = Set(hosts.hosts.map(\.address))
+        Task {
+            guard await hosts.pair(hostInvitation) else { return }
+            hostInvitation = ""
+            if selection == .addHost, let new = hosts.hosts.first(where: { !known.contains($0.address) }) { selection = .node(.host(new.address)) }
+        }
     }
 
     // MARK: Checkout host
@@ -165,28 +278,35 @@ struct BackgroundServicesPanel: View {
         }
     }
 
-    @ViewBuilder private var computersSection: some View {
-        if let computers = services.computers, let list = computers.list.value {
+    private func computerSection(_ node: Topology.Node, _ computer: PairedComputer, of computers: PairedComputersModel) -> some View {
+        Section {
+            AboutRows(node: node)
+            LabeledContent("ID") { Text(verbatim: computer.id).textSelection(.enabled) }
+            HStack {
+                Button("Revoke…") { revocation = Revocation(computers: computers, computer: computer) }
+                    .accessibilityLabel("Revoke \(computer.name)")
+                    .disabled(computers.revoking != nil)
+                if computers.revoking == computer.id { ProgressView().controlSize(.small) }
+            }
+            if let failure = computers.failure {
+                Label(failure, systemImage: "exclamationmark.triangle").textSelection(.enabled)
+            }
+        } header: {
+            Text(verbatim: computer.name)
+        }
+    }
+
+    /// Only a hub that answers can invite.
+    @ViewBuilder private var inviteSection: some View {
+        if let computers = services.computers, computers.isAnswering {
             Section {
-                ForEach(list) { computer in
-                    LabeledContent {
-                        if computers.revoking == computer.id { ProgressView().controlSize(.small) }
-                        Button("Revoke…") { revocation = Revocation(computers: computers, computer: computer) }
-                            .accessibilityLabel("Revoke \(computer.name)")
-                            .disabled(computers.revoking != nil)
-                    } label: {
-                        Text(verbatim: computer.name)
-                        Text(verbatim: "\(computer.connected ? "Connected" : "Not connected") · \(computer.id)").textSelection(.enabled)
-                        if let workspaces = workspaces(of: computer) { Text(verbatim: workspaces) }
-                    }
-                }
                 if let invitation = computers.invitation {
                     LabeledContent {
                         Button("Copy Invitation") { invitation.copy(to: .general) }
                         Button("Done") { computers.forgetInvitation() }
                     } label: {
                         Text(verbatim: "Invitation for \(invitation.name)")
-                        Text("On that Mac, paste it in Settings → Background Services → Connect This Mac. Without the app, run callosum-computer setup there. It works once.")
+                        Text("On that Mac, paste it in Settings → Connections → Connect This Mac. Without the app, run callosum-computer setup there. It works once.")
                         if invitation.expires > .now {
                             Text("Expires in \(Text(timerInterval: .now...invitation.expires))").monospacedDigit()
                         }
@@ -202,9 +322,9 @@ struct BackgroundServicesPanel: View {
                     Label(failure, systemImage: "exclamationmark.triangle").textSelection(.enabled)
                 }
             } header: {
-                Text("Computers")
+                Text("Add a Computer")
             } footer: {
-                Text("Anyone with an invitation can pair one computer. Send it privately. Callosum keeps it in memory only and forgets it when you leave this page.")
+                Text("Agents on this Mac can use it once it is paired. Anyone with an invitation can pair one computer. Send it privately. Callosum keeps it in memory only and forgets it when you leave this page.")
                     .foregroundStyle(.secondary)
             }
         }
@@ -217,11 +337,6 @@ struct BackgroundServicesPanel: View {
             await computers.invite(name).value
             if computers.invitation != nil, computerName == name { computerName = "" }
         }
-    }
-
-    private func workspaces(of computer: PairedComputer) -> String? {
-        let names = Set((computer.capabilities ?? []).map(\.workspace)).sorted()
-        return names.isEmpty ? nil : "Workspaces: \(names.joined(separator: ", "))"
     }
 
     // MARK: Connector
@@ -237,7 +352,7 @@ struct BackgroundServicesPanel: View {
                     .onSubmit { review(connector) }
                     .disabled(connector.action != nil)
                 if !invitation.allSatisfy(\.isWhitespace), HubInvitations(invitation) == nil {
-                    Text("This isn’t an invitation from a Computer hub. Paste an invitation to a Personal Host in Settings → Personal Hosts.")
+                    Text("This isn’t an invitation from a Computer hub. To use an invitation to a personal host, click Pair a Host above.")
                         .font(.callout).foregroundStyle(.secondary)
                 }
                 Button(isInstalled ? "Connect to Another Hub…" : "Connect This Mac…") { review(connector) }
@@ -250,7 +365,7 @@ struct BackgroundServicesPanel: View {
             } header: {
                 Text("Connect This Mac")
             } footer: {
-                Text("Shares this Mac with agents of a runtime you trust. You confirm that once for each invitation. macOS controls Local Network, Accessibility and Screen Recording access separately. Process shows only that the connector runs; each hub’s list of computers shows whether it is connected. To chat with assistants on another computer without sharing this Mac, use Personal Hosts.")
+                Text("Shares this Mac with agents of a runtime you trust. You confirm that once for each invitation. macOS controls Local Network, Accessibility and Screen Recording access separately. Process shows only that the connector runs; each hub’s list of computers shows whether it is connected. To chat with assistants on another computer without sharing this Mac, click Pair a Host instead.")
                     .foregroundStyle(.secondary)
             }
         }
@@ -271,6 +386,25 @@ struct BackgroundServicesPanel: View {
         Task {
             // After a failure it stays, so that setup can be tried again.
             if await request.connector.connect(request.invitations).value, invitation == pasted { invitation = "" }
+        }
+    }
+}
+
+/// What the map says about a node, in full.
+private struct AboutRows: View {
+    let node: Topology.Node
+
+    var body: some View {
+        if node.id != .thisMac {
+            LabeledContent {
+                Text(verbatim: node.state == .connected ? "Connected" : node.summary)
+            } label: {
+                Text("Status")
+                if let problem = node.problem { Text(verbatim: problem).textSelection(.enabled) }
+            }
+        }
+        ForEach(node.facts, id: \.name) { fact in
+            LabeledContent(fact.name) { Text(verbatim: fact.value).textSelection(.enabled) }
         }
     }
 }

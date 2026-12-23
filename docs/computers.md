@@ -8,7 +8,7 @@ Use one Computer from both a MacBook runtime and a Linux personal runtime. The e
 
 Start with the runtime you want to use. For two runtimes, repeat this step for each. You need a stable listener address on the **runtime machine**, not the guest. The example uses TCP 7777 on the LAN, separate from the personal host's client port. Use the actual interface IP and let the guest reach it through the firewall. Do not expose it on the public internet.
 
-- **MacBook:** Open **Settings → Background Services** in the installed app. Install the Computer hub if needed, then select **Create Invitation** and name the Computer, for example `mini`.
+- **MacBook:** Open **Settings → Connections** in the installed app and click **Add a Computer…**. Install the Computer hub if needed, then name the Computer, for example `mini`, and select **Create Invitation**.
 - **Managed Linux runtime:** [Install its hub](managed-hosting.md#computer-hub-at-boot) once, then run `sudo callosum server hub invite ada mini`. Replace `ada` with the managed user.
 
 Transfer each single-use invitation privately. They expire after ten minutes. Do not paste them into shell commands, chat messages or logs. Existing pairings don't need a new invitation to keep working.
@@ -17,7 +17,7 @@ Transfer each single-use invitation privately. They expire after ten minutes. Do
 
 For desktop interaction, install [Cua Driver](https://cua.ai/docs/cua-driver) **inside the guest** and follow its instructions for Accessibility and Screen Recording. Keep that GUI session logged in and unlocked with Cua Driver running. No Xcode or Soma account is required to run an already-built app.
 
-On the guest itself, open the installed Mac app's **Settings → Background Services → Connect This Mac**. Paste the invitation, review which runtime you trust and confirm. To add a second runtime use its own invitation. This connects the guest's files, shell and desktop; **Personal Hosts** instead gives a client access to conversations.
+On the guest itself, open the installed Mac app's **Settings → Connections → Connect This Mac**. Paste the invitation, review which runtime you trust and confirm. To add a second runtime use its own invitation. This connects the guest's files, shell and desktop; **Pair a Host…** instead gives a client access to conversations.
 
 For a guest without the app, put the matching `callosum-computer` executable at a stable path such as `~/.local/bin/callosum-computer` and run it without sudo:
 
@@ -31,7 +31,7 @@ Paste one invitation per line, press Enter on a blank line and review the access
 
 ## 3. Check connectivity
 
-On the MacBook, look in **Settings → Background Services → Computers** for `mini` and its workspaces. On Linux, run `sudo callosum server hub computers ada`. The two hubs assign different IDs. Each should report its own connection and available capabilities. The desktop can be controlled by only one run at a time.
+On the MacBook, look in **Settings → Connections** for `mini` and its workspaces. On Linux, run `sudo callosum server hub computers ada`. The two hubs assign different IDs. Each should report its own connection and available capabilities. The desktop can be controlled by only one run at a time.
 
 ## 4. Try it from chat
 

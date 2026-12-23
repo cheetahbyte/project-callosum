@@ -32,7 +32,7 @@ callosum server status
 
 Each person connects their own runtime from their Mac after [pairing it](#invite-a-device):
 
-1. Open **Settings → Personal Hosts**, enter the address of your Soma server under the host and click **Connect Soma**.
+1. Open **Settings → Connections**, select the host, enter the address of your Soma server under the host and click **Connect Soma**.
 2. Click **Open Approval Page**, sign in to Soma, check that the page shows the code on the Mac and select **Approve**. Older Soma versions ask you to type the code.
 3. The runtime uses the default model and effort of your Soma account. To use others on this runtime, choose a model.
 

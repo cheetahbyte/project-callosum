@@ -58,13 +58,14 @@ extension AppModel {
     }
 
     /// Asks the selected checkout's host for its status and active runs, and
-    /// follows any active run not yet followed. Starts no host.
+    /// follows any active run not yet followed. Starts no host. A repeated check
+    /// is `quiet`: the last answer stays until there is a new one.
     @discardableResult
-    public func refreshHost() -> Task<Void, Never> {
+    public func refreshHost(quiet: Bool = false) -> Task<Void, Never> {
         guard let checkout = selectedCheckout, checkout.isUsable, let tool = callosum else { return Task {} }
         let path = checkout.path
         hostTasks[path]?.cancel()
-        if hosts[path]?.host == nil { hosts[path] = .checking }
+        if hosts[path] == nil || !quiet && hosts[path]?.host == nil { hosts[path] = .checking }
         let bridge = HostBridge(executable: tool, checkout: checkout.url)
         let task = Task {
             do {

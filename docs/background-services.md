@@ -18,7 +18,7 @@ Use a stable executable path. The current Mac app includes both helpers in `/App
 
 ### On the MacBook
 
-In **Settings → Background Services**, install the Computer hub with the same LAN address as before. Or use the CLI, substituting your MacBook's address (not the VM's):
+In **Settings → Connections**, select **This Mac** and install the Computer hub with the same LAN address as before. Or use the CLI, substituting your MacBook's address (not the VM's):
 
 ```sh
 callosum-computer runtime install --state "$HOME/.callosum/computers" --listen 192.168.1.10:7777
@@ -53,12 +53,12 @@ Look for `connected: true` and the capabilities you need. The hub and connector 
 The connector needs **Local Network** access on the Mac that dials out (inside the VM for Tart). This is separate from Cua Driver’s Accessibility and Screen Recording access. If the connector is running but a hub shows `connected: false`:
 
 1. On the connecting Mac, open **System Settings → Privacy & Security → Local Network**. Allow **callosum-computer** or the associated Callosum app if listed. Accept the system prompt if it appears.
-2. Give the connector up to 30 seconds to retry. Check **Settings → Background Services → Computers** on the hub Mac. Don’t delete the pairing keys or generate a new invitation just to fix network access.
+2. Give the connector up to 30 seconds to retry. Check **Settings → Connections** on the hub Mac. Don’t delete the pairing keys or generate a new invitation just to fix network access.
 3. If still disconnected, check `~/Library/Logs/Callosum/dev.callosum.connector.log` on the connecting Mac. Compare the destination with the hub’s listener address. `no route to host` can mean a network or firewall problem, but a successful Terminal test does not rule out a privacy denial: [Apple exempts commands launched in Terminal, not LaunchAgents](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy#macOS-considerations). If the connector is not listed, check whether you are signed in as the same user and running the expected installed executable.
 
 ## Keep a checkout running after quitting the Mac app
 
-Select the checkout, open **Settings → Background Services**, and install its checkout host. Or run the following in the checkout, using the `callosum` binary from the same release:
+Select the checkout, open **Settings → Connections**, and install its checkout host. Or run the following in the checkout, using the `callosum` binary from the same release:
 
 ```sh
 callosum runtime install

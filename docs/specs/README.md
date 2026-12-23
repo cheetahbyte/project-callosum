@@ -2,6 +2,8 @@
 
 ## Personal runtimes and Computers
 
+- [Topology](0079-topology.md): see and manage how this Mac, runtimes and Computers connect.
+
 - [Background services](0078-background-services.md) (proposed): supervise Computer connections and local checkout hosts without terminal windows.
 
 - [Paired Computers](0077-paired-computers.md): discover and use files, shell and desktop capabilities from ordinary runs.

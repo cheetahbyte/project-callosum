@@ -87,7 +87,7 @@ struct MenuBarPanel: View {
         } else {
             VStack(spacing: 10) {
                 if chosen.hasPrefix("host:") {
-                    Text("Hosted assistant unavailable. Check Personal Hosts in Settings.")
+                    Text("Hosted assistant unavailable. Check Connections in Settings.")
                 } else if !model.menuBarTargets.isEmpty {
                     Text("Choose a menu bar assistant in General Settings.")
                 } else {
