@@ -52,6 +52,7 @@ linters:
         clients:
           files:
             - "**/cmd/**/*.go"
+            - "**/apps/desktop/*.go"
             - "**/internal/terminal/*.go"
             - "**/internal/terminal/**/*.go"
             - "!$test"

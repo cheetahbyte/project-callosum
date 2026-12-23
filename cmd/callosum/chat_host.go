@@ -9,7 +9,6 @@ import (
 	"io"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -26,32 +25,9 @@ func chatHost(rt *runtime.Runtime, dir string) (*client.Client, string, error) {
 }
 
 func conversationHost(ctx context.Context, rt *runtime.Runtime, dir, conversation string) (*client.Client, string, error) {
-	workspace, err := rt.Workspace()
-	if err != nil {
-		return nil, "", err
-	}
-	switch {
-	case dir == "":
-		return nil, "", runtime.ErrNoDataDir
-	case !filepath.IsAbs(dir):
-		return nil, "", runtime.ErrDataDirRelative
-	}
-	if conversation != "" {
-		call, stop := context.WithTimeout(ctx, inspectTimeout)
-		defer stop()
-		origin, placementErr := rt.PlacedConversationOrigin(call, conversation)
-		if placementErr != nil && !errors.Is(placementErr, runtime.ErrConversationNotFound) {
-			return nil, "", fmt.Errorf("cannot continue conversation %s: %w; nothing was sent", conversation, placementErr)
-		}
-		if origin != "" {
-			workspace = origin
-		}
-	}
-	path, err := defaultSocket(dir, workspace)
-	if err != nil {
-		return nil, "", err
-	}
-	return client.New(path), workspace, nil
+	call, stop := context.WithTimeout(ctx, inspectTimeout)
+	defer stop()
+	return client.ForConversation(call, rt, dir, conversation)
 }
 
 func chatRequest(req runtime.Request, workspace string, timeout time.Duration) wire.StartRequest {

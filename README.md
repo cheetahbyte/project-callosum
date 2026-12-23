@@ -4,7 +4,9 @@ One product, one repository, one roadmap. Callosum brings together the lessons o
 
 ## Getting started
 
-To install or update the [native macOS app](apps/desktop/README.md), quit Callosum and run `mise run desktop:install` or `./scripts/install-desktop.sh` from the repository root. Open `/Applications/Callosum.app` afterward. Building requires Xcode with the macOS 27 SDK, Go 1.27+ and Rust via rustup.
+The [new desktop](apps/desktop/README.md) is a Go app in progress: `mise run dev` builds and opens it. The SwiftUI app remains the installable release.
+
+To install or update the [SwiftUI macOS app](apps/desktop-old/README.md), quit Callosum and run `mise run desktop:install` or `./scripts/install-desktop.sh` from the repository root. Open `/Applications/Callosum.app` afterward. Building requires Xcode with the macOS 27 SDK, Go 1.27+ and Rust via rustup.
 
 To build and launch without installing:
 
@@ -124,7 +126,7 @@ Without `--ephemeral`, a run also saves a work history: model requests with repo
 ./callosum history --path README.md
 ```
 
-Programs such as the [desktop app](apps/desktop/README.md) read the same saved work as one JSON object with a `version` field: `callosum read conversations`, `read conversation ID` (full turns, newlines intact), `read run RUN_ID`, `read changes PATH` or `read timeline` (the runs of this directory across its conversations, newest first). A failure prints to stderr only and exits non-zero. See [the ADE spec](docs/specs/0022-ade.md).
+Programs such as the [desktop app](apps/desktop-old/README.md) read the same saved work as one JSON object with a `version` field: `callosum read conversations`, `read conversation ID` (full turns, newlines intact), `read run RUN_ID`, `read changes PATH` or `read timeline` (the runs of this directory across its conversations, newest first). A failure prints to stderr only and exits non-zero. See [the ADE spec](docs/specs/0022-ade.md).
 
 To give a second assignment its own checkout while an agent works in this one, run `callosum workspace create [--revision REV]` in a Git repository. It adds a clean, detached linked worktree at that commit in `workspaces/` of `CALLOSUM_HOME` and prints `{"version":1,"path":…,"base":…,"source":…}`. It creates no branch or commit, runs no repository hooks and leaves this checkout unchanged. Run agents in the new checkout. Callosum never removes it; use `git worktree remove PATH`. The desktop app's New Checkout button does the same and opens the new checkout. See [spec 0035](docs/specs/0035-parallel-checkouts.md).
 

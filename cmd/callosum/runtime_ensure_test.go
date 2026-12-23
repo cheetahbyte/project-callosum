@@ -67,7 +67,7 @@ func TestFirstDesktopAssistantMessageStartsMissingHost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	path, err := defaultSocket(m.home, ws)
+	path, err := client.SocketPath(m.home, ws)
 	if err != nil {
 		t.Fatal(err)
 	}

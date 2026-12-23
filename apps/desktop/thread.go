@@ -1,0 +1,152 @@
+package main
+
+import (
+	"path/filepath"
+	"strings"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
+)
+
+func (a *app) view() {
+	c := ui.Current()
+	a.ui = c
+	c.SetTheme(appTheme())
+	c.Root().Style(s.Background(colCanvas))
+	ui.Shortcut(ui.Cmd, ui.KeyN, a.newChat)
+	ui.Shortcut(ui.Cmd, ui.KeyR, a.refresh)
+	ui.Shortcut(ui.Cmd, ui.KeyB, func() { a.sidebarOpen.Set(!a.sidebarOpen.Peek()) })
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyR, a.toggleReview)
+	ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch), s.TextColor(colText)).Children(func() {
+		ui.Show(a.sidebarOpen, a.sidebarView)
+		a.mainView()
+		ui.Show(a.reviewOpen, a.reviewView)
+	})
+	a.refresh()
+}
+
+func (a *app) mainView() {
+	bar := ui.Current().TitleBar()
+	ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill)).Children(func() {
+		ui.Row().DragWindow().Style(s.Width(s.Fill), s.Height(topBarHeight), s.NoShrink(true), s.Align(s.Center), s.Gap(8), s.Dynamic(func() s.Attr {
+			left := float32(14)
+			if !a.sidebarOpen.Get() {
+				left = max(bar.Get().Left, 14) + 8
+			}
+			return s.Padding(0, 10, 0, left)
+		})).Children(func() {
+			ui.Show(func() bool { return !a.sidebarOpen.Get() }, func() {
+				iconButton(iconSidebar, "Show sidebar", 16, func() { a.sidebarOpen.Set(true) })
+			})
+			ui.Text(func() string { return a.current.Get().title.Get() }).Style(s.FontSize(14), s.FontWeight(s.Medium), s.SingleLine(true), s.MinWidth(0))
+			ui.Box().Style(s.Grow(1))
+			ui.Show(func() bool { return !a.reviewOpen.Get() }, func() {
+				iconButton(iconPanel, "Show review", 16, a.toggleReview)
+			})
+		})
+		ui.Show(func() bool { return a.notice.Get() != "" }, func() {
+			ui.Row().Style(s.Margin(0, 16, 8, 16), s.Padding(8, 8, 8, 14), s.Radius(10), s.Background(colStrip), s.Align(s.Center), s.Gap(8)).Children(func() {
+				ui.Text(a.notice).Selectable().Style(s.Grow(1), s.MinWidth(0), s.FontSize(13), s.TextColor(colSecondary))
+				iconButton(iconClose, "Dismiss", 14, func() { a.notice.Set("") })
+			})
+		})
+		ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+			ui.Dynamic(func() {
+				c := a.current.Get()
+				ui.Show(func() bool { return len(c.turns.Get()) > 0 }, func() { a.conversation(c) }, func() { a.empty(c) })
+				a.composerView(c)
+			})
+		})
+	})
+}
+
+func (a *app) empty(c *chat) {
+	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(24)).Children(func() {
+		if c.id.Peek() != "" {
+			ui.Show(c.loading, func() { ui.Spinner().Style(square(18)) })
+			return
+		}
+		ui.Icon(iconMark.get()).Style(square(48), s.TextColor(colFaint))
+		ui.Text("What should we build?").Style(s.FontSize(28), s.LetterSpacing(-0.2))
+	})
+}
+
+func (a *app) conversation(c *chat) {
+	a.list = ui.List(c.turns, func(t *turn) int { return t.id }, func(t *turn, _ ui.ListRow) {
+		ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(16, 24, 24, 24)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.MaxWidth(contentWidth), s.Gap(14)).Children(func() { a.turnView(t) })
+		})
+	}).FollowEnd()
+	a.list.Label("Conversation").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
+}
+
+func bubble(text string) {
+	ui.Row().Style(s.Width(s.Fill), s.Justify(s.End)).Children(func() {
+		ui.Text(text).Selectable().Style(s.MaxWidth(bubbleWidth), s.Padding(10, 16), s.Radius(20), s.Background(colBubble), s.FontSize(14), s.LineHeight(1.62))
+	})
+}
+
+func (a *app) turnView(t *turn) {
+	bubble(t.prompt)
+	if len(t.files) > 0 {
+		ui.Text(strings.Join(t.files, ", ")).Style(s.AlignSelf(s.End), s.FontSize(12), s.TextColor(colMuted))
+	}
+	ui.For(t.steering, func(m string) string { return m }, bubble)
+	ui.Row().Label("Work details").Style(s.Margin(18, 0, 0, 0), s.Align(s.Center), s.AlignSelf(s.Start), s.Gap(5), s.MaxWidth(contentWidth),
+		s.TextColor(colMuted), s.Cursor(s.CursorPointer), s.Hover(s.TextColor(colSecondary))).OnClick(func() {
+		if a.list != nil && a.list.Valid() {
+			a.list.HoldPlace()
+		}
+		t.expanded.Set(!t.expanded.Peek())
+	}).Children(func() {
+		ui.Show(func() bool { return !t.done.Get() }, func() { ui.Spinner().Style(square(13)) })
+		ui.Text(func() string { return t.heading(a.now.Get()) }).Style(s.FontSize(14), s.NoShrink(true))
+		ui.Show(func() bool { return !t.done.Get() && len(t.steps.Get()) > 0 }, func() {
+			ui.Text(func() string {
+				steps := t.steps.Get()
+				if len(steps) == 0 {
+					return ""
+				}
+				return "· " + steps[len(steps)-1].label
+			}).Style(s.FontSize(14), s.TextColor(colFaint), s.SingleLine(true), s.MinWidth(0))
+		})
+		ui.Icon(iconForward.get()).Style(square(14), s.When(t.expanded, s.Rotate(90)))
+	})
+	ui.Show(t.expanded, func() { a.workView(t) })
+	markdown.Stream(t.answer, t.done, a.md)
+	ui.Show(func() bool { return t.failure.Get() != "" }, func() {
+		ui.Text(t.failure).Selectable().Style(s.FontSize(14), s.TextColor(colRed))
+	})
+	ui.Show(func() bool { return t.done.Get() && t.text.Get() != "" }, func() {
+		ui.Row().Style(s.Margin(0, 0, 0, -6)).Children(func() {
+			iconButton(iconCopy, "Copy answer", 16, func() {
+				_, answer := split(t.text.Peek(), t.ends.Peek())
+				a.ui.Clipboard().SetText(answer)
+			})
+		})
+	})
+}
+
+func (a *app) workView(t *turn) {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(8), s.Padding(2, 0, 6, 14), s.BorderWidth(0, 0, 0, 1), s.BorderColor(colBorder)).Children(func() {
+		ui.Show(func() bool { return t.updates() != "" }, func() { markdown.View(t.updates, a.md) })
+		ui.For(t.steps, func(x step) string { return x.id }, func(x step) {
+			color := colMuted
+			if x.state == "failed" {
+				color = colRed
+			}
+			ui.Text(x.label).Selectable().Style(s.FontSize(13), s.TextColor(color))
+		})
+		ui.Show(func() bool { return len(t.steps.Get()) == 0 && t.updates() == "" }, func() {
+			ui.Text("No tools used").Style(s.FontSize(13), s.TextColor(colFaint))
+		})
+	})
+}
+
+func projectName(dir string) string {
+	if dir == "" {
+		return "Choose project"
+	}
+	return filepath.Base(dir)
+}

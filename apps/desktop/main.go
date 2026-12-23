@@ -1,0 +1,68 @@
+// Command desktop is the native Callosum desktop client.
+package main
+
+import (
+	"context"
+	"log"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+)
+
+func main() {
+	back := newBackend()
+	path, err := configPath()
+	if err != nil {
+		log.Fatal(err)
+	}
+	cfg, err := loadConfig(path)
+	if err != nil {
+		log.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	a := newApp(ctx, back, cfg)
+
+	mygo.App.WhenReady(func() {
+		win := mygo.NewWindow(mygo.WindowOptions{
+			Title:          "Callosum",
+			Width:          1320,
+			Height:         860,
+			MinWidth:       820,
+			MinHeight:      520,
+			TitleBarStyle:  mygo.TitleBarHiddenInset,
+			TitleBarHeight: topBarHeight,
+			StateKey:       "main",
+			Content:        ui.View(a.view),
+		})
+		a.chooseFolder = func(done func(string)) {
+			go func() {
+				paths, openErr := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: win, Directory: true, ButtonLabel: "Add Project"})
+				win.Update(func() {
+					switch {
+					case openErr != nil:
+						a.notice.Set(openErr.Error())
+					case len(paths) > 0:
+						done(paths[0])
+					}
+				})
+			}()
+		}
+		a.chooseFiles = func(done func([]string)) {
+			go func() {
+				paths, openErr := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: win, Multiple: true, ButtonLabel: "Attach"})
+				win.Update(func() {
+					if openErr != nil {
+						a.notice.Set(openErr.Error())
+						return
+					}
+					done(paths)
+				})
+			}()
+		}
+		win.OnFocus(a.refresh)
+	})
+	if err = mygo.App.Run(); err != nil {
+		log.Print(err)
+	}
+}
