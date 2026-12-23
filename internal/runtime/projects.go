@@ -96,6 +96,10 @@ type AgentRunOptions struct {
 	Placement SessionPlacement
 	// Name is the optional display title of a new assignment.
 	Name string
+	// Machine selects local, a saved role, or an exact paired Computer/workspace.
+	Machine                                   string
+	beforeAssignment                          func(context.Context, string) error
+	sessionComputer, sessionComputerWorkspace string
 	// ExpectedRunID optionally pins an AgentTurn to the conversation revision.
 	ExpectedRunID string
 	// Skill optionally names one skill for AssistantChat or ProjectAgentChat.
@@ -254,13 +258,32 @@ func (rt *Runtime) AssignWork(ctx context.Context, projectID, assistantID, instr
 	if err != nil {
 		return AgentRun{}, inference.Result{}, err
 	}
+	if opt.Machine != "" {
+		computer, workspace, err := rt.selectSessionMachine(ctx, opt.Machine)
+		if err != nil {
+			return AgentRun{}, inference.Result{}, err
+		}
+		if computer != "" && opt.Placement != (SessionPlacement{}) {
+			return AgentRun{}, inference.Result{}, machineInput("paired Computer sessions cannot provision a local worktree")
+		}
+		opt.Machine, opt.sessionComputer, opt.sessionComputerWorkspace = "", computer, workspace
+	}
 	if opt.Placement != (SessionPlacement{}) {
 		return rt.assignPlaced(ctx, projectID, assistantID, instruction, id, opt)
 	}
 	requestID := AssignmentRequestPrefix + id
+	if opt.beforeAssignment != nil {
+		checkout, err := rt.canonicalWorkspace()
+		if err != nil {
+			return AgentRun{}, inference.Result{}, err
+		}
+		if err := opt.beforeAssignment(ctx, checkout); err != nil {
+			return AgentRun{}, inference.Result{}, err
+		}
+	}
 	return rt.agentRun(ctx, opt, false, func(s *history.Store, workspace string) (history.AgentBrief, Request, error) {
 		b, err := s.BeginAssignment(ctx, workspace, projectID, assistantID, id, requestID)
-		return b, Request{Prompt: assignmentPrompt(b, instruction, opt.Name), Model: opt.Model, RequestID: requestID, projectAssignmentWorkID: b.Work.ID}, err
+		return b, Request{Prompt: assignmentPrompt(b, instruction, opt.Name), Model: opt.Model, RequestID: requestID, projectAssignmentWorkID: b.Work.ID, Computer: opt.sessionComputer, ComputerWorkspace: opt.sessionComputerWorkspace, sessionRemoteOnly: opt.sessionComputer != ""}, err
 	})
 }
 

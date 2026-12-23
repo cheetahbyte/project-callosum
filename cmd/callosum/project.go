@@ -22,10 +22,11 @@ const projectUsage = `Usage: callosum project create NAME
        callosum project status [NAME]
        callosum project agent add|remove ASSISTANT [PROJECT]
        callosum project chat [AGENT FLAGS] [--skill NAME] [--attach FILE]... ASSISTANT "message"
-       callosum project assign [AGENT FLAGS] [--name NAME] [--worktree [--revision REV] [--branch NEW]] ASSISTANT "instruction"
+       callosum project assign [AGENT FLAGS] [--name NAME] [--machine TARGET] [--worktree [--revision REV] [--branch NEW]] ASSISTANT "instruction"
        callosum project takeover ASSISTANT CONVERSATION_ID
        callosum project turn [AGENT FLAGS] ASSISTANT CONVERSATION_ID "message"
        callosum project who CONVERSATION_ID
+       callosum project machine development|testing [local|COMPUTER/WORKSPACE|--clear]
 
 Agent flags: [--json] [--id ID] [--timeout 30m] [--upstream U] [--model M] [--effort E]
 
@@ -43,7 +44,9 @@ and every conversation stay, also for direct work.
 assign starts independent work: one saved agent run of that agent in a new
 conversation in this directory unless --worktree provisions and attaches a
 clean linked checkout, optionally at a revision or on a new branch.
---name sets the thread title. Find the checkout in project status; use
+--name sets the thread title. --machine selects local, development, testing,
+or an exact paired COMPUTER/WORKSPACE. Roles are saved with project machine
+and used only when explicitly selected. Find the checkout in project status; use
 steer there to redirect the live run, or Ctrl-C here to cancel it.
 takeover makes the agent responsible for
 the next step of a saved conversation of this directory, started directly
@@ -71,6 +74,9 @@ func projectCommand(args []string, out, errOut io.Writer) int {
 		return printText(out, projectUsage)
 	}
 	sub := args[0]
+	if sub == "machine" {
+		return projectMachine(args[1:], out, errOut)
+	}
 	flags := flag.NewFlagSet("callosum project", flag.ContinueOnError)
 	flags.SetOutput(io.Discard) // Parse errors may echo a private argument.
 	asJSON := flags.Bool("json", false, "")
@@ -81,6 +87,7 @@ func projectCommand(args []string, out, errOut io.Writer) int {
 	effort := flags.String("effort", "", "")
 	worktree := flags.Bool("worktree", false, "")
 	revision := flags.String("revision", "", "")
+	machine := flags.String("machine", "", "")
 	name := flags.String("name", "", "")
 	branch := flags.String("branch", "", "")
 	var skills skillFlags
@@ -102,16 +109,16 @@ func projectCommand(args []string, out, errOut io.Writer) int {
 		allowed = append(allowed, "skill", "attach")
 	}
 	if sub == "assign" {
-		allowed = append(allowed, "worktree", "revision", "branch", "name")
+		allowed = append(allowed, "worktree", "revision", "branch", "name", "machine")
 	}
-	if err != nil || !validPlacementFlags(set, *worktree, *revision, *branch, *name) || len(skills) > 1 || set["skill"] && strings.TrimSpace(skills.single()) == "" || !projectArity(sub, pos) || !onlyFlags(set, allowed) || blank(pos) || *timeout <= 0 ||
+	if err != nil || !validPlacementFlags(set, *worktree, *revision, *branch, *name, *machine) || len(skills) > 1 || set["skill"] && strings.TrimSpace(skills.single()) == "" || !projectArity(sub, pos) || !onlyFlags(set, allowed) || blank(pos) || *timeout <= 0 ||
 		set["id"] && strings.TrimSpace(*id) == "" || set["upstream"] && strings.TrimSpace(*upstream) == "" || set["model"] && strings.TrimSpace(*model) == "" || set["effort"] && strings.TrimSpace(*effort) == "" {
 		_, _ = fmt.Fprintln(errOut, projectUsage)
 		return 2
 	}
 	rt := hostRuntime()
 	if agentRun {
-		opt := runtime.AgentRunOptions{ID: *id, Name: *name, Placement: runtime.SessionPlacement{Worktree: *worktree, Revision: *revision, Branch: *branch}, Skill: skills.single(), Attachments: attachments, Model: choice{upstream: *upstream, model: *model, effort: *effort}.request(inference.Budget{})}
+		opt := runtime.AgentRunOptions{ID: *id, Name: *name, Machine: *machine, Placement: runtime.SessionPlacement{Worktree: *worktree, Revision: *revision, Branch: *branch}, Skill: skills.single(), Attachments: attachments, Model: choice{upstream: *upstream, model: *model, effort: *effort}.request(inference.Budget{})}
 		return projectAgentRun(rt, sub, pos, opt, *timeout, *asJSON, out, errOut)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), inspectTimeout)
@@ -123,11 +130,12 @@ func projectCommand(args []string, out, errOut io.Writer) int {
 	return writeJSON(view, out, errOut)
 }
 
-func validPlacementFlags(set map[string]bool, worktree bool, revision, branch, name string) bool {
+func validPlacementFlags(set map[string]bool, worktree bool, revision, branch, name, machine string) bool {
 	return (worktree || !set["revision"] && !set["branch"]) &&
 		(!set["revision"] || strings.TrimSpace(revision) != "") &&
 		(!set["branch"] || strings.TrimSpace(branch) != "") &&
-		(!set["name"] || strings.TrimSpace(name) != "")
+		(!set["name"] || strings.TrimSpace(name) != "") &&
+		(!set["machine"] || strings.TrimSpace(machine) != "")
 }
 
 // projectArity reports whether pos fits subcommand sub.
@@ -314,4 +322,30 @@ func writeJSON(v any, out, errOut io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+func projectMachine(args []string, out, errOut io.Writer) int {
+	if len(args) < 1 || len(args) > 2 || blank(args) {
+		_, _ = fmt.Fprintln(errOut, projectUsage)
+		return 2
+	}
+	rt := hostRuntime()
+	if len(args) == 2 {
+		target := args[1]
+		if target == "--clear" {
+			target = ""
+		}
+		if err := rt.SetMachinePreference(args[0], target); err != nil {
+			return projectFailed(err, errOut)
+		}
+	}
+	target, err := rt.MachinePreference(args[0])
+	if err != nil {
+		return projectFailed(err, errOut)
+	}
+	return writeJSON(struct {
+		Version int    `json:"version"`
+		Role    string `json:"role"`
+		Target  string `json:"target"`
+	}{runtime.ReadVersion, args[0], target}, out, errOut)
 }

@@ -36,7 +36,31 @@ assignment seam using real Git and history with a scripted model. The direct
 test also verifies a named branch, file isolation, the reloaded title and
 request deduplication.
 
-Still open: placement choices for assistant-initiated work; project-session
-attach/cancel by run ID across client disconnects; paired Computer placement
-and persistent development/testing preferences. The existing remote Computer
-tool target is not a replacement for placing the session's local checkout.
+Still open: project-session attach/cancel by run ID across client
+disconnects.
+
+### Assistant launch and placement decisions
+
+`start_session` and `start_work` accept optional name, upstream, model,
+effort, worktree, revision, branch and machine selection. Choices apply to
+work only, not the originating chat or its report. Multiple starts from
+one project chat must all request isolated worktrees; a shared-checkout
+start remains exclusive. Main chat may start one assignment per project
+per turn; isolated assignments from different turns may overlap.
+
+Machine selectors are `local`, `development`, `testing`, or an exact
+`COMPUTER/WORKSPACE` pair. Roles are persistent, runtime-wide user
+preferences, only used when explicitly selected. A paired target supplies
+work tools for its advertised workspace; history remains on the owning
+runtime. A missing preference or target refuses the start; never switch to
+local tools. Remote Git provisioning is not supported. Machine selection applies to the
+initial assignment only; later turns do not inherit it.
+
+CLI: `callosum project machine testing COMPUTER/WORKSPACE` saves a role;
+`callosum project machine testing` reads it; append `--clear` to remove it.
+Select it with `callosum project assign --machine testing ASSISTANT TASK`
+or ask the assistant to use `testing` when it starts work.
+
+Direct tests verify overlapping isolated assignments, durable replies for
+both after reload, and execution on a genuinely paired Computer from a
+saved role. An unavailable target refuses before assignment inference.

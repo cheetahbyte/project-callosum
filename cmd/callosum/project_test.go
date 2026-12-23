@@ -313,3 +313,21 @@ func TestProjectAssignmentCLIIsolatesWorkAndRefusesBusySource(t *testing.T) {
 		t.Fatalf("project checkouts: %+v", p.Workspaces)
 	}
 }
+
+func TestProjectMachinePreferencesSaveReadAndClear(t *testing.T) {
+	t.Setenv("CALLOSUM_HOME", t.TempDir())
+	var view struct{ Role, Target string }
+	projectJSON(t, &view, "machine", "testing", "paired-id/docs")
+	if view.Role != "testing" || view.Target != "paired-id/docs" {
+		t.Fatalf("saved preference: %+v", view)
+	}
+	projectJSON(t, &view, "machine", "development", "local")
+	projectJSON(t, &view, "machine", "testing")
+	if view.Target != "paired-id/docs" {
+		t.Fatalf("reloaded preference: %+v", view)
+	}
+	projectJSON(t, &view, "machine", "testing", "--clear")
+	if view.Target != "" {
+		t.Fatalf("cleared preference: %+v", view)
+	}
+}
