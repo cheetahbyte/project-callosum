@@ -118,12 +118,15 @@ func newProvider(cfg Config) (soma.Provider, error) {
 	entry := config.ProviderConfig{Name: "callosum", API: "soma", Upstream: cfg.Upstream, BaseURL: cfg.Endpoint, APIKey: cfg.Token}
 	var p soma.Provider
 	var err error
-	if cfg.Identity != nil {
+	switch {
+	case cfg.Identity != nil && cfg.Identity.RequestSigning:
+		p, err = somaclient.NewSigned(&config.Config{}, entry, cfg.Identity.Signer, cfg.Identity.Roots)
+	case cfg.Identity != nil:
 		var cert tls.Certificate
 		if cert, err = cfg.Identity.certificate(); err == nil {
 			p, err = somaclient.NewTLS(&config.Config{}, entry, cert, cfg.Identity.Roots)
 		}
-	} else {
+	default:
 		p, err = provider.New(&config.Config{}, entry)
 	}
 	if err != nil {
@@ -388,6 +391,9 @@ func ValidateConnection(cfg Config) error {
 		}
 		if cfg.Identity.Signer == nil {
 			return &InputError{Field: "token", Message: "the registered Soma key is unavailable"}
+		}
+		if cfg.Identity.RequestSigning {
+			return CheckRequestSigningEndpoint(cfg.Endpoint)
 		}
 		return checkIdentityEndpoint(cfg.Endpoint)
 	}

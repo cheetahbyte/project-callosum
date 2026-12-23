@@ -7,14 +7,20 @@ struct HostSomaRows: View {
     @Bindable var soma: HostSoma
     /// The runtime's name, such as a host's address.
     let place: String
+    var browserTarget: String? = nil
     @Environment(\.openURL) private var openURL
     @State private var isDisconnecting = false
+    @State private var browserBase = ""
+    @State private var browserAccount = ""
 
     var body: some View {
         if let signIn = soma.openSignIn {
             approval(signIn)
         } else {
             connection
+            if browserTarget != nil, soma.status != nil, soma.status?.state != .ready {
+                browserOption
+            }
         }
         if let failure = soma.failure {
             Label(failure, systemImage: "exclamationmark.triangle").textSelection(.enabled)
@@ -22,8 +28,11 @@ struct HostSomaRows: View {
     }
 
     @ViewBuilder private func approval(_ signIn: SomaStatus.SignIn) -> some View {
+        let page = soma.approvalPage(requireLocalIntent: browserTarget != nil)
+        let account = soma.browserAccount
+        let isUnattributed = browserTarget != nil && account == nil && !soma.hasOrdinaryApprovalIntent
         LabeledContent {
-            if let code = signIn.userCode {
+            if let code = signIn.userCode, !isUnattributed, account == nil || page != nil {
                 Text(verbatim: code)
                     .font(.title2.monospaced())
                     .textSelection(.enabled)
@@ -35,21 +44,34 @@ struct HostSomaRows: View {
                 .labelStyle(.iconOnly)
                 .buttonStyle(.borderless)
                 .help("Copy Code")
-            } else {
+            } else if signIn.state == .starting {
                 ProgressView().controlSize(.small)
             }
         } label: {
             Text("Soma code")
-            Text(signIn.needsCodeTyped
-                 ? "Sign in to \(signIn.endpoint) and enter this code to connect \(place)."
-                 : "Sign in to \(signIn.endpoint), check that it shows this code, then approve \(place).")
+            if let account {
+                if page != nil, let server = soma.browserServer {
+                    Text("In your signed-in browser at \(server.absoluteString), verify the account is \(account) and the code matches before approving inference access for \(targetLabel).")
+                } else if signIn.state == .pending {
+                    Text("No valid approval page for this attempt. Cancel and try again.")
+                }
+                Text("This is ordinary device sign-in, not approval authority or a key-bound connection.")
+            } else if isUnattributed {
+                Text("This sign-in wasn’t started in this session. Cancel it and request a new code to continue.")
+            } else {
+                Text(signIn.needsCodeTyped
+                     ? "Sign in to \(signIn.endpoint) and enter this code to connect \(place)."
+                     : "Sign in to \(signIn.endpoint), check that it shows this code, then approve \(place).")
+            }
         }
         if let expires = signIn.expiresAt, expires > .now {
             LabeledContent("Expires in") { Text(timerInterval: .now...expires).monospacedDigit() }
         }
         HStack {
-            if let page = signIn.approvalPage {
-                Button("Open Approval Page") { openURL(page) }
+            if let page {
+                Button("Open Approval Page") {
+                    if let current = soma.approvalPage(requireLocalIntent: browserTarget != nil), current == page { openURL(current) }
+                }
                     .buttonStyle(.borderedProminent)
                     .help(page.absoluteString)
             }
@@ -106,6 +128,29 @@ struct HostSomaRows: View {
                 Text(verbatim: soma.modelName)
             }
         }
+    }
+
+    private var targetLabel: String {
+        guard let browserTarget, browserTarget != place else { return place }
+        return "\(place) (\(browserTarget))"
+    }
+
+    private var browserOption: some View {
+        DisclosureGroup("Approve in a signed-in Soma browser") {
+            Text("Use ordinary device sign-in to give \(targetLabel) inference access. This does not grant approval authority or bind the connection to a key.")
+                .foregroundStyle(.secondary)
+            TextField("Trusted Soma HTTPS base", text: $browserBase, prompt: Text(verbatim: "https://soma.example"))
+                .autocorrectionDisabled()
+                .help("Enter the base address you already use in your browser, not an address suggested by the host.")
+            TextField("Expected Soma account", text: $browserAccount)
+                .autocorrectionDisabled()
+            Button("Request Sign-In Code") {
+                let base = browserBase, account = browserAccount
+                Task { await soma.connectInBrowser(base: base, account: account) }
+            }
+            .disabled(browserBase.isEmpty || browserAccount.isEmpty)
+        }
+        .disabled(soma.isChanging)
     }
 
     private func connect() { Task { await soma.connect() } }

@@ -200,19 +200,23 @@ struct ConnectionsPanel: View {
         }
         Section("Soma on This Host") {
             HostSomaApprovalButton(hosts: hosts, host: host)
-            HostSomaRows(soma: host.soma, place: node.title)
+            HostSomaRows(soma: host.soma, place: node.title,
+                         browserTarget: hosts.authority.unavailableReason == nil ? nil : host.address)
+                .id(ObjectIdentifier(host))
         }
         .task(id: host.address) { host.soma.reload() }
     }
 
     private func pair() {
         guard !hostInvitation.allSatisfy(\.isWhitespace) else { return }
-        let known = Set(hosts.hosts.map(\.address))
+        let known = hosts.hosts
         Task {
             guard await hosts.pair(hostInvitation, named: hostName) else { return }
             hostInvitation = ""
             hostName = ""
-            if selection == .addHost, let new = hosts.hosts.first(where: { !known.contains($0.address) }) { selection = .node(.host(new.address)) }
+            if selection == .addHost, let new = hosts.hosts.first(where: { host in !known.contains { $0 === host } }) {
+                selection = .node(.host(new.address))
+            }
         }
     }
 

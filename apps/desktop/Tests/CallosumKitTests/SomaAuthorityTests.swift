@@ -5,6 +5,18 @@ import Security
 import Testing
 
 struct SomaAuthorityTests {
+    @Test func oldRegistrationsStayDirectAndProxyOptInPersists() throws {
+        let old = Data(#"{"issuer":"https://soma.example","browser":"https://soma.example","user":"person","registrationID":"abc"}"#.utf8)
+        let direct = try JSONDecoder().decode(SomaAuthoritySettings.self, from: old)
+        #expect(!direct.proxyMode)
+        let proxy = SomaAuthoritySettings(issuer: direct.issuer, browser: direct.browser, user: direct.user,
+                                          registrationID: direct.registrationID, proxyMode: true)
+        let restored = try JSONDecoder().decode(SomaAuthoritySettings.self, from: JSONEncoder().encode(proxy))
+        #expect(restored.proxyMode)
+        #expect(restored == proxy)
+        #expect(restored != direct)
+    }
+
     @Test func certificateContainsTheExpectedP256PublicKeyAndSignature() throws {
         let key = try P256.Signing.PrivateKey(rawRepresentation: Data(repeating: 0, count: 31) + Data([1]))
         let spki = SomaCertificate.subjectPublicKeyInfo(key.publicKey.x963Representation)

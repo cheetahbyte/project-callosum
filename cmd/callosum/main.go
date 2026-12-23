@@ -45,7 +45,7 @@ const usage = `Usage: callosum [--interactive] [LIMIT FLAGS] [--timeout 30m] [--
        callosum device invite [--socket PATH] NAME
        callosum device redeem < invitation
        callosum runtime install|status|stop|start|restart|uninstall
-       callosum host serve [--socket PATH] [--listen HOST:PORT] [--soma-issuer URL --soma-account USER]
+       callosum host serve [--socket PATH] [--listen HOST:PORT] [--soma-issuer URL --soma-account USER [--soma-request-signing]]
        callosum host assistant --credential-file - list|manage|skills|chat-show|chat|stop|attachment|project-turns ...
        callosum host soma --credential-file - status|connect|enroll|cancel|models|use|disconnect ...
        callosum host start [--socket PATH] [--request-id ID] [--timeout 30m] [--detach]

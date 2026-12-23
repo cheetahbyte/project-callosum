@@ -31,6 +31,17 @@ final class HostSoma {
     /// The Soma server to connect to. Blank keeps the one the host uses.
     var endpoint = ""
 
+    private struct BrowserSignIn {
+        let base: URL
+        let account: String
+        var id: String?
+    }
+
+    private var browserSignIn: BrowserSignIn?
+    private var ordinarySignInID: String?
+    var browserAccount: String? { browserSignIn?.account }
+    var browserServer: URL? { browserSignIn?.base }
+
     /// The sign-in followed in this session, to report how it ended.
     private var followed: String?
     @ObservationIgnored private var reading: Task<Void, Never>?
@@ -121,7 +132,67 @@ final class HostSoma {
             failure = "Enter only the server’s address, without a name, password or query."
             return
         }
-        await change { try await $0.connectSoma(endpoint: server.isEmpty ? nil : server) }
+        guard !isChanging, browserSignIn == nil || openSignIn == nil else { return }
+        browserSignIn = nil
+        ordinarySignInID = nil
+        await change { command in
+            let reply = try await command.connectSoma(endpoint: server.isEmpty ? nil : server)
+            self.ordinarySignInID = reply.signIn?.id
+            return reply
+        }
+    }
+
+    /// On Macs without authority, an unattributed pending sign-in might be a
+    /// browser fallback from a previous app session. Don't turn it into a peer link.
+    var hasOrdinaryApprovalIntent: Bool {
+        openSignIn.map { $0.id == ordinarySignInID } ?? false
+    }
+
+    func approvalPage(requireLocalIntent: Bool = false) -> URL? {
+        guard let signIn = openSignIn else { return nil }
+        guard let browserSignIn else {
+            return !requireLocalIntent || hasOrdinaryApprovalIntent ? signIn.approvalPage : nil
+        }
+        // Never consult either of the host's verification URLs in this flow.
+        guard !isChanging, signIn.state == .pending, signIn.mode == nil,
+              signIn.id == browserSignIn.id, signIn.expiresAt.map({ $0 > .now }) == true,
+              Self.browserBase(signIn.endpoint) == browserSignIn.base,
+              let code = signIn.userCode, code.wholeMatch(of: /[A-Za-z0-9-]{4,32}/) != nil else { return nil }
+        return browserSignIn.base.appending(path: "oauth/device")
+            .appending(queryItems: [URLQueryItem(name: "user_code", value: code)])
+    }
+
+    func connectInBrowser(base: String, account: String) async {
+        guard !isThisMac, !isChanging, status != nil, status?.state != .ready, openSignIn == nil else { return }
+        let account = account.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let base = Self.browserBase(base), !account.isEmpty else {
+            failure = "Enter your trusted Soma HTTPS base address and the account to check in your browser."
+            return
+        }
+        ordinarySignInID = nil
+        browserSignIn = BrowserSignIn(base: base, account: account)
+        await change { command in
+            let reply = try await command.connectSoma(endpoint: base.absoluteString)
+            if let signIn = reply.signIn, !signIn.id.isEmpty, signIn.isOpen, signIn.mode == nil {
+                self.browserSignIn?.id = signIn.id
+            }
+            return reply
+        }
+    }
+
+    private static func browserBase(_ value: String) -> URL? {
+        guard var parts = URLComponents(string: value.trimmingCharacters(in: .whitespacesAndNewlines),
+                                        encodingInvalidCharacters: false),
+              parts.scheme?.lowercased() == "https", let host = parts.percentEncodedHost, !host.isEmpty,
+              !host.contains("%"), parts.user == nil, parts.password == nil, parts.query == nil, parts.fragment == nil,
+              parts.port.map({ (1...65535).contains($0) }) ?? true,
+              parts.percentEncodedPath.wholeMatch(of: /[A-Za-z0-9._~\/-]*/) != nil,
+              !parts.percentEncodedPath.split(separator: "/").contains(where: { $0 == "." || $0 == ".." }) else { return nil }
+        parts.scheme = "https"
+        parts.percentEncodedHost = host.lowercased()
+        if parts.port == 443 { parts.port = nil }
+        while parts.percentEncodedPath.hasSuffix("/") { parts.percentEncodedPath.removeLast() }
+        return parts.url
     }
 
     func cancel() async {

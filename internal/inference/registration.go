@@ -52,7 +52,7 @@ type Registered struct {
 	CredentialExpiresAt time.Time
 }
 
-// StartRegistration asks Soma's direct TLS listener at endpoint to register
+// StartRegistration asks Soma at endpoint to register
 // id's key for inference, ending at credentialExpires (zero for durable).
 // Errors are safe to show and quote nothing Soma sent.
 func StartRegistration(ctx context.Context, endpoint string, id *Identity, label string, credentialExpires time.Time) (Registration, error) {
@@ -79,7 +79,7 @@ func StartRegistration(ctx context.Context, endpoint string, id *Identity, label
 	}, &reply)
 	switch {
 	case status == 0:
-		return Registration{}, errors.New("the connection to Soma's direct TLS address failed; check the trusted Soma settings")
+		return Registration{}, errors.New("the connection to Soma failed; check the trusted Soma settings")
 	case status == http.StatusNotFound || status == http.StatusMethodNotAllowed:
 		return Registration{}, ErrRegistrationUnsupported
 	case status != http.StatusOK:
@@ -158,7 +158,7 @@ func postRegistration(ctx context.Context, endpoint string, id *Identity, path s
 		return 0, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	hc, err := httpClient(Config{Identity: id})
+	hc, err := httpClient(Config{Endpoint: endpoint, Identity: id})
 	if err != nil {
 		return 0, err
 	}

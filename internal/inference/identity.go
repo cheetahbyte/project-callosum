@@ -14,17 +14,21 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	somaclient "github.com/cheetahbyte/soma/pkg/client"
 )
 
-// Identity authenticates to Soma's direct TLS listener with a registered
-// signing key instead of a bearer token (ADR 0016). Signer must be a
-// protected, non-exportable platform key a trusted embedder supplies; this
+// Identity authenticates to Soma with a registered key instead of a bearer
+// token (ADR 0016). Signer must be a protected, non-exportable platform
+// key a trusted embedder supplies; this
 // package never reads or writes key material. Requests with an Identity
-// carry no Authorization header and follow no redirect.
+// carry no bearer token and follow no redirect.
 type Identity struct {
 	Signer crypto.Signer
 	// Roots verify Soma's server certificate; nil uses the system roots.
 	Roots *x509.CertPool
+	// RequestSigning opts into HTTPS message signatures instead of mTLS.
+	RequestSigning bool
 
 	once sync.Once
 	cert tls.Certificate
@@ -73,9 +77,20 @@ func (id *Identity) certificate() (tls.Certificate, error) {
 	return id.cert, id.err
 }
 
-// transport is a fresh pool for this identity alone: TLS 1.3, no session
-// resumption, no proxy and no other credential.
-func (id *Identity) transport() (*http.Transport, error) {
+// transport uses only the chosen proof. Direct mTLS stays on its own
+// fresh TLS 1.3 connection, with no proxy or session resumption.
+func (id *Identity) transport(endpoint string) (http.RoundTripper, error) {
+	if id.RequestSigning {
+		if err := CheckRequestSigningEndpoint(endpoint); err != nil {
+			return nil, err
+		}
+		return somaclient.NewSigningTransport(&http.Transport{
+			TLSClientConfig: &tls.Config{
+				MinVersion: tls.VersionTLS13, RootCAs: id.Roots, SessionTicketsDisabled: true,
+			},
+			ForceAttemptHTTP2: true, TLSHandshakeTimeout: 10 * time.Second, DisableKeepAlives: true,
+		}, strings.TrimRight(endpoint, "/"), id.Signer)
+	}
 	cert, err := id.certificate()
 	if err != nil {
 		return nil, err
@@ -96,7 +111,7 @@ func (id *Identity) transport() (*http.Transport, error) {
 func httpClient(cfg Config) (*http.Client, error) {
 	c := noRedirects()
 	if cfg.Identity != nil {
-		t, err := cfg.Identity.transport()
+		t, err := cfg.Identity.transport(cfg.Endpoint)
 		if err != nil {
 			return nil, err
 		}
@@ -105,14 +120,25 @@ func httpClient(cfg Config) (*http.Client, error) {
 	return c, nil
 }
 
-// checkIdentityEndpoint requires https: a registered key only works on
-// Soma's direct TLS listener.
+// checkIdentityEndpoint requires HTTPS for both kinds of key authentication.
 func checkIdentityEndpoint(raw string) error {
 	if err := checkEndpoint(raw); err != nil {
 		return err
 	}
 	if u, _ := url.Parse(raw); !strings.EqualFold(u.Scheme, "https") {
 		return &InputError{Field: "endpoint", Message: "a registered Soma key needs an https endpoint"}
+	}
+	return nil
+}
+
+// CheckRequestSigningEndpoint requires the public HTTPS origin configured in Soma.
+func CheckRequestSigningEndpoint(endpoint string) error {
+	if err := checkIdentityEndpoint(endpoint); err != nil {
+		return err
+	}
+	u, _ := url.Parse(endpoint)
+	if strings.Contains(endpoint, "#") || (u.EscapedPath() != "" && u.EscapedPath() != "/") {
+		return &InputError{Field: "endpoint", Message: "Soma request signing needs an https origin without a path"}
 	}
 	return nil
 }

@@ -6,6 +6,7 @@ struct SomaApprovalsSettings: View {
     let hosts: PersonalHostsModel
     @State private var issuer = ""
     @State private var browser = ""
+    @State private var proxyMode = false
     @State private var enabling: Task<Void, Never>?
     @State private var failure: String?
 
@@ -15,11 +16,13 @@ struct SomaApprovalsSettings: View {
                 Text(reason).foregroundStyle(.secondary)
             } else if let settings = hosts.approvalSettings {
                 LabeledContent("Enabled as", value: settings.user)
-                LabeledContent("Direct HTTPS listener", value: settings.issuer.absoluteString)
+                LabeledContent(settings.proxyMode ? "Proxy HTTPS origin" : "Direct HTTPS listener", value: settings.issuer.absoluteString)
                 LabeledContent("Browser listener", value: settings.browser.absoluteString)
             } else {
-                TextField("Direct HTTPS listener", text: $issuer)
+                TextField(proxyMode ? "Proxy HTTPS origin" : "Direct HTTPS listener", text: $issuer)
                 TextField("Browser listener", text: $browser)
+                Toggle("Use a TLS-terminating proxy", isOn: $proxyMode)
+                    .disabled(enabling != nil)
                 if let enabling {
                     HStack {
                         ProgressView().controlSize(.small)
@@ -40,10 +43,10 @@ struct SomaApprovalsSettings: View {
     private func enable() {
         guard enabling == nil, let window = NSApp.keyWindow else { return }
         failure = nil
-        let issuer = issuer, browser = browser
+        let issuer = issuer, browser = browser, proxyMode = proxyMode
         enabling = Task {
             defer { enabling = nil; hosts.refreshApprovalSettings() }
-            do { try await hosts.authority.enable(issuer: issuer, browser: browser, anchor: window) }
+            do { try await hosts.authority.enable(issuer: issuer, browser: browser, proxyMode: proxyMode, anchor: window) }
             catch is CancellationError { }
             catch { failure = error.localizedDescription }
         }

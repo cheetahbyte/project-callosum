@@ -10,12 +10,15 @@ public struct SomaAuthoritySettings: Codable, Equatable, Sendable {
     public let browser: URL
     public let user: String
     public let registrationID: String
+    private let requestProof: Bool?
+    public var proxyMode: Bool { requestProof == true }
 
-    public init(issuer: URL, browser: URL, user: String, registrationID: String) {
+    public init(issuer: URL, browser: URL, user: String, registrationID: String, proxyMode: Bool = false) {
         self.issuer = issuer
         self.browser = browser
         self.user = user
         self.registrationID = registrationID
+        self.requestProof = proxyMode ? true : nil
     }
 }
 
@@ -95,7 +98,7 @@ public struct SomaAuthoritySettings: Codable, Equatable, Sendable {
         return value.thumbprint
     }
 
-    public func enable(issuer: String, browser: String, anchor: ASPresentationAnchor) async throws {
+    public func enable(issuer: String, browser: String, proxyMode: Bool = false, anchor: ASPresentationAnchor) async throws {
         guard unavailableReason == nil, !bootstrapping, registration == nil else { throw Failure.unavailable }
         guard let issuer = Self.base(issuer), issuer.scheme == "https", let browser = Self.base(browser) else { throw Failure.address }
         bootstrapping = true
@@ -111,8 +114,11 @@ public struct SomaAuthoritySettings: Codable, Equatable, Sendable {
                 SecItemDelete(certificateQuery(label) as CFDictionary)
             }
         }
-        let thumbprint = try createIdentity(label, context: context)
-        let (body, status) = try await post(label, context: context, issuer, "oauth/device/register", [
+        let key = try createKey(label, context: context)
+        let spki = try SomaRequestSigner(key: key).spki
+        if !proxyMode { try saveCertificate(label, key: key, spki: spki) }
+        let thumbprint = SomaCertificate.thumbprint(spki)
+        let (body, status) = try await post(label, context: context, proxyMode: proxyMode, issuer, "oauth/device/register", [
             "role": "enroll", "client_id": "callosum", "label": "Callosum for Mac", "credential_expires_at": 0,
         ])
         guard status == 200, let start = try? JSONDecoder().decode(DeviceGrant.self, from: body),
@@ -128,12 +134,12 @@ public struct SomaAuthoritySettings: Codable, Equatable, Sendable {
             try Task.checkCancellation()
             guard !login.closed else { throw CancellationError() }
             guard ContinuousClock.now < deadline else { break }
-            let (body, status) = try await post(label, context: context, issuer, "oauth/device/complete", ["device_code": start.deviceCode])
+            let (body, status) = try await post(label, context: context, proxyMode: proxyMode, issuer, "oauth/device/complete", ["device_code": start.deviceCode])
             try Task.checkCancellation()
             if status == 200 {
                 guard let done = try? JSONDecoder().decode(Registered.self, from: body), done.role == "enroll",
                       done.thumbprint == thumbprint, !done.user.isEmpty, !done.registrationID.isEmpty else { throw Failure.bootstrap }
-                let settings = SomaAuthoritySettings(issuer: issuer, browser: browser, user: done.user, registrationID: done.registrationID)
+                let settings = SomaAuthoritySettings(issuer: issuer, browser: browser, user: done.user, registrationID: done.registrationID, proxyMode: proxyMode)
                 try save(try JSONEncoder().encode(Registration(settings: settings, label: label)), query: item("registration"))
                 saved = true
                 return
@@ -154,15 +160,15 @@ public struct SomaAuthoritySettings: Codable, Equatable, Sendable {
         defer { context.invalidate() }
         try await presence(context, reason: "Allow \(settings.user) to grant inference access to \(hostTitle) (\(address)), key \(enrollment.thumbprint)")
         guard self.settings == settings, Date.now < enrollment.expiresAt else { throw Failure.expired }
-        let transport = try transport(registration.label, context: context)
-        defer { transport.invalidateAndCancel() }
+        let (session, request) = try preparePost(registration.label, context: context, proxyMode: settings.proxyMode,
+                                                 settings.issuer, "oauth/enroll", [
+            "approval_id": enrollment.approvalID, "thumbprint": enrollment.thumbprint,
+            "credential_expires_at": enrollment.credentialExpiresAt,
+        ])
+        defer { session.invalidateAndCancel() }
         let status: Int
-        do {
-            (_, status) = try await post(transport, settings.issuer, "oauth/enroll", [
-                "approval_id": enrollment.approvalID, "thumbprint": enrollment.thumbprint,
-                "credential_expires_at": enrollment.credentialExpiresAt,
-            ])
-        } catch { throw Failure.uncertain }
+        do { (_, status) = try await send(request, over: session) }
+        catch { throw Failure.uncertain }
         guard status == 204 else { throw status >= 500 ? Failure.uncertain : Failure.refused }
     }
 
@@ -223,7 +229,7 @@ public struct SomaAuthoritySettings: Codable, Equatable, Sendable {
               SecItemAdd(query.merging(attributes) { _, value in value } as CFDictionary, nil) == errSecSuccess else { throw Failure.storage }
     }
 
-    private func createIdentity(_ label: String, context: LAContext) throws -> String {
+    private func createKey(_ label: String, context: LAContext) throws -> SecKey {
         guard let group, let access = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
                                                                       [.privateKeyUsage, .userPresence], nil) else { throw Failure.storage }
         let attributes: [String: Any] = [
@@ -235,9 +241,11 @@ public struct SomaAuthoritySettings: Codable, Equatable, Sendable {
                 kSecAttrAccessGroup as String: group, kSecAttrAccessControl as String: access,
             ],
         ]
-        guard let key = SecKeyCreateRandomKey(attributes as CFDictionary, nil), let publicKey = SecKeyCopyPublicKey(key),
-              let point = SecKeyCopyExternalRepresentation(publicKey, nil) as Data? else { throw Failure.storage }
-        let spki = SomaCertificate.subjectPublicKeyInfo(point)
+        guard let key = SecKeyCreateRandomKey(attributes as CFDictionary, nil) else { throw Failure.storage }
+        return key
+    }
+
+    private func saveCertificate(_ label: String, key: SecKey, spki: Data) throws {
         let der = try SomaCertificate.encode(spki: spki, now: .now) { tbs in
             guard let signature = SecKeyCreateSignature(key, .ecdsaSignatureMessageX962SHA256, tbs as CFData, nil) else { throw Failure.storage }
             return signature as Data
@@ -247,17 +255,32 @@ public struct SomaAuthoritySettings: Codable, Equatable, Sendable {
         item[kSecValueRef as String] = certificate
         item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         guard SecItemAdd(item as CFDictionary, nil) == errSecSuccess else { throw Failure.storage }
-        return SomaCertificate.thumbprint(spki)
     }
 
-    private func transport(_ label: String, context: LAContext) throws -> URLSession {
+    private func preparePost(_ label: String, context: LAContext, proxyMode: Bool,
+                             _ issuer: URL, _ path: String, _ body: [String: Any]) throws -> (URLSession, URLRequest) {
         var query = keyQuery(label)
         query[kSecUseAuthenticationContext as String] = context
-        let key = try read(query, reference: true)
-        let certificate = try read(certificateQuery(label), reference: true)
-        guard CFGetTypeID(key) == SecKeyGetTypeID(), CFGetTypeID(certificate) == SecCertificateGetTypeID() else { throw Failure.storage }
-        // The keychain result types were checked above.
-        guard let identity = SecIdentityCreate(nil, certificate as! SecCertificate, key as! SecKey) else { throw Failure.storage }
+        let value = try read(query, reference: true)
+        guard CFGetTypeID(value) == SecKeyGetTypeID() else { throw Failure.storage }
+        let key = value as! SecKey
+        let payload = try JSONSerialization.data(withJSONObject: body)
+        let identity: SecIdentity?
+        let request: URLRequest
+        if proxyMode {
+            identity = nil
+            request = try SomaRequestSigner(key: key).request(issuer: issuer, path: path, body: payload)
+        } else {
+            let certificate = try read(certificateQuery(label), reference: true)
+            guard CFGetTypeID(certificate) == SecCertificateGetTypeID(),
+                  let directIdentity = SecIdentityCreate(nil, certificate as! SecCertificate, key) else { throw Failure.storage }
+            identity = directIdentity
+            var direct = URLRequest(url: issuer.appending(path: path))
+            direct.httpMethod = "POST"
+            direct.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            direct.httpBody = payload
+            request = direct
+        }
         let config = URLSessionConfiguration.ephemeral
         config.tlsMinimumSupportedProtocolVersion = .TLSv13
         config.httpShouldSetCookies = false
@@ -266,20 +289,17 @@ public struct SomaAuthoritySettings: Codable, Equatable, Sendable {
         config.urlCredentialStorage = nil
         config.timeoutIntervalForRequest = 15
         config.timeoutIntervalForResource = 20
-        return URLSession(configuration: config, delegate: MutualTLS(identity), delegateQueue: nil)
+        return (URLSession(configuration: config, delegate: AuthoritySession(identity), delegateQueue: nil), request)
     }
 
-    private func post(_ label: String, context: LAContext, _ issuer: URL, _ path: String, _ body: [String: Any]) async throws -> (Data, Int) {
-        let session = try transport(label, context: context)
+    private func post(_ label: String, context: LAContext, proxyMode: Bool,
+                      _ issuer: URL, _ path: String, _ body: [String: Any]) async throws -> (Data, Int) {
+        let (session, request) = try preparePost(label, context: context, proxyMode: proxyMode, issuer, path, body)
         defer { session.invalidateAndCancel() }
-        return try await post(session, issuer, path, body)
+        return try await send(request, over: session)
     }
 
-    private func post(_ session: URLSession, _ issuer: URL, _ path: String, _ body: [String: Any]) async throws -> (Data, Int) {
-        var request = URLRequest(url: issuer.appending(path: path))
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+    private func send(_ request: URLRequest, over session: URLSession) async throws -> (Data, Int) {
         do {
             let (data, response) = try await session.data(for: request)
             guard let response = response as? HTTPURLResponse else { throw Failure.network }
@@ -327,13 +347,23 @@ public struct SomaAuthoritySettings: Codable, Equatable, Sendable {
 
     private struct OAuthError: Decodable { let error: String }
 
-    private final class MutualTLS: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
-        let identity: SecIdentity
-        init(_ identity: SecIdentity) { self.identity = identity }
+    private final class AuthoritySession: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+        let identity: SecIdentity?
+        init(_ identity: SecIdentity?) { self.identity = identity }
 
         func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
                         completionHandler: @escaping @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
-            if challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodClientCertificate,
+            authenticate(challenge, completionHandler: completionHandler)
+        }
+
+        func urlSession(_ session: URLSession, task: URLSessionTask, didReceive challenge: URLAuthenticationChallenge,
+                        completionHandler: @escaping @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+            authenticate(challenge, completionHandler: completionHandler)
+        }
+
+        private func authenticate(_ challenge: URLAuthenticationChallenge,
+                                  completionHandler: (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+            if let identity, challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodClientCertificate,
                challenge.previousFailureCount == 0 {
                 completionHandler(.useCredential, URLCredential(identity: identity, certificates: nil, persistence: .none))
             } else if challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust {

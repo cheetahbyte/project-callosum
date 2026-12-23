@@ -22,7 +22,7 @@ import (
 // Nil, or any field missing, leaves it disabled: the runtime then offers only
 // device sign-in.
 type SomaDelegation struct {
-	// Issuer is the canonical https base of Soma's direct TLS listener,
+	// Issuer is the canonical HTTPS base of Soma,
 	// from trusted configuration only, never from a peer or a redirect.
 	Issuer string
 	// Account is the expected Soma user from trusted provisioning, never a peer.
@@ -31,6 +31,8 @@ type SomaDelegation struct {
 	Roots *x509.CertPool
 	// Keys holds the runtime's signing keys.
 	Keys SomaKeys
+	// RequestSigning uses signed HTTPS requests instead of direct mTLS.
+	RequestSigning bool
 }
 
 // SomaKeys is a custody of non-exportable signing keys, such as a platform
@@ -82,6 +84,9 @@ func (rt *Runtime) delegation() *SomaDelegation {
 	if d == nil || strings.TrimSpace(d.Account) == "" || d.Keys == nil || inference.CheckEndpoint(d.Issuer) != nil || !strings.HasPrefix(d.Issuer, "https://") || !filepath.IsAbs(rt.opt.DataDir) {
 		return nil
 	}
+	if d.RequestSigning && inference.CheckRequestSigningEndpoint(d.Issuer) != nil {
+		return nil
+	}
 	return d
 }
 
@@ -94,7 +99,7 @@ func openKey(d *SomaDelegation, ref, thumbprint string) (*inference.Identity, er
 	if got, err := inference.Thumbprint(signer); err != nil || got != thumbprint {
 		return nil, &inference.InputError{Field: "token", Message: "the registered Soma key on this host does not match its connection; connect Soma again"}
 	}
-	return &inference.Identity{Signer: signer, Roots: d.Roots}, nil
+	return &inference.Identity{Signer: signer, Roots: d.Roots, RequestSigning: d.RequestSigning}, nil
 }
 
 // connectionConfig returns the endpoint and credential of conn. A keyed

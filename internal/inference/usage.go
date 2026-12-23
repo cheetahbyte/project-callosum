@@ -79,16 +79,12 @@ func fetchUsage(ctx context.Context, cfg Config) ([]byte, string) {
 	setSomaHeaders(req, cfg)
 	// Use a fresh connection so a stale pooled connection cannot trigger
 	// a retry. No redirect may select another destination or operation.
-	client := &http.Client{
-		Transport:     &http.Transport{Proxy: http.ProxyFromEnvironment, DisableKeepAlives: true},
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	client, err := httpClient(cfg)
+	if err != nil {
+		return nil, "the registered Soma key is unavailable"
 	}
-	if cfg.Identity != nil {
-		t, transportErr := cfg.Identity.transport() // never pooled: keep-alives are off
-		if transportErr != nil {
-			return nil, "the registered Soma key is unavailable"
-		}
-		client.Transport = t
+	if cfg.Identity == nil {
+		client.Transport = &http.Transport{Proxy: http.ProxyFromEnvironment, DisableKeepAlives: true}
 	}
 	res, err := client.Do(req)
 	if err != nil {
