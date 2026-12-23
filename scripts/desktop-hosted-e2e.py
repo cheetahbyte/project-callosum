@@ -3,7 +3,7 @@
 
 Serves a durable host (`callosum host serve`) in a temporary checkout with a
 loopback Soma v2 provider whose requests wait for gate files, then runs the
-gated HostedEndToEndTests suite of apps/desktop. It starts a conversation
+gated HostedEndToEndTests suite of apps/desktop-old. It starts a conversation
 through the host, stops following as a quitting app does, checks that a
 resent start is a duplicate, finds and follows the run from a new app
 session, continues the conversation, and stops a third run explicitly. No
@@ -161,7 +161,7 @@ def main():
         spec.write_text(json.dumps(prepared), encoding="utf-8")
         # The app model never needs the provider's credentials: only the host has them.
         test_env = {k: v for k, v in env.items() if not k.startswith("SOMA_")} | {"CALLOSUM_DESKTOP_HOSTED_E2E": str(spec)}
-        proc = subprocess.run(["swift", "test", "--filter", "HostedEndToEndTests"], cwd=repo / "apps/desktop",
+        proc = subprocess.run(["swift", "test", "--filter", "HostedEndToEndTests"], cwd=repo / "apps/desktop-old",
                               env=test_env, stdin=subprocess.DEVNULL, capture_output=True,
                               encoding="utf-8", errors="replace", timeout=900)
         print("\n".join(l for l in proc.stdout.splitlines() if "HostedEndToEnd" in l or "Test run" in l or "error" in l.lower()))

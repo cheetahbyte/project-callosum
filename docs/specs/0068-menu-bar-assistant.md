@@ -16,4 +16,4 @@ Built-in and custom avatars use the outline and eyes from Bot Mascot’s `BotSil
 
 ## Proof
 
-- `swift test --package-path apps/desktop --filter MenuBar` covers sending without changing the main window, sharing the conversation with it, the fallback when the chosen assistant is gone, ending work on quit, unread counts, and matching silhouette geometry for presets and custom avatars.
+- `swift test --package-path apps/desktop-old --filter MenuBar` covers sending without changing the main window, sharing the conversation with it, the fallback when the chosen assistant is gone, ending work on quit, unread counts, and matching silhouette geometry for presets and custom avatars.

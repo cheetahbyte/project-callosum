@@ -3,7 +3,7 @@
 
 Prepares a temporary Git project and a loopback Soma v2 provider whose
 requests wait for gate files, then runs the gated ParallelHostedEndToEndTests
-suite of apps/desktop. The app model creates two checkouts with `callosum
+suite of apps/desktop-old. The app model creates two checkouts with `callosum
 workspace create`; this script serves `callosum host serve` in each. The
 model starts one conversation in each host, both held in the provider at
 once, stops following as a quitting app does, and a new app session finds
@@ -157,7 +157,7 @@ def main():
         spec.write_text(json.dumps(prepared), encoding="utf-8")
         # The app model never needs the provider's credentials: only the hosts have them.
         test_env = {k: v for k, v in env.items() if not k.startswith("SOMA_")} | {"CALLOSUM_DESKTOP_PARALLEL_E2E": str(spec)}
-        swift = subprocess.Popen(["swift", "test", "--filter", "ParallelHostedEndToEndTests"], cwd=repo / "apps/desktop",
+        swift = subprocess.Popen(["swift", "test", "--filter", "ParallelHostedEndToEndTests"], cwd=repo / "apps/desktop-old",
                                  env=test_env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                  stderr=subprocess.STDOUT, encoding="utf-8", errors="replace")
         output = []

@@ -3,7 +3,7 @@
 
 Creates a temporary Git project with a linked worktree, saves a real
 conversation there through the callosum command and a loopback Soma v2
-provider, then runs the gated EndToEndTests suite of apps/desktop, which
+provider, then runs the gated EndToEndTests suite of apps/desktop-old, which
 inspects the conversation, reviews the exact checkout, sends a follow-up,
 starts a new conversation in the empty main checkout, then creates a second
 clean checkout of the main one and starts a second assignment there, through
@@ -228,7 +228,7 @@ def main():
                     + agent_turn(SECOND, "second.txt", SECOND_NOTE, SECOND_ANSWER))
         before = soma.count
         test_env = env | {"CALLOSUM_DESKTOP_E2E": str(spec)}
-        proc = subprocess.run(["swift", "test", "--filter", "EndToEndTests"], cwd=repo / "apps/desktop",
+        proc = subprocess.run(["swift", "test", "--filter", "EndToEndTests"], cwd=repo / "apps/desktop-old",
                               env=test_env, stdin=subprocess.DEVNULL, capture_output=True,
                               encoding="utf-8", errors="replace", timeout=900)
         lines = [l for l in proc.stdout.splitlines() if "EndToEnd" in l or "Test run" in l or "error" in l.lower()]
@@ -271,7 +271,7 @@ def main():
         soma.expect(agent_turn(f'You are the persistent assistant "{ASSISTANT}"', "trigger.txt", TRIGGER_NOTE, TRIGGER_ANSWER,
                                contains=(OBJECTIVE,)))
         before = soma.count
-        proc = subprocess.run(["swift", "test", "--filter", "AssistantEndToEndTests"], cwd=repo / "apps/desktop",
+        proc = subprocess.run(["swift", "test", "--filter", "AssistantEndToEndTests"], cwd=repo / "apps/desktop-old",
                               env=env | {"CALLOSUM_DESKTOP_E2E_ASSISTANT": str(assistant_spec)}, stdin=subprocess.DEVNULL,
                               capture_output=True, encoding="utf-8", errors="replace", timeout=900)
         print("\n".join(l for l in proc.stdout.splitlines() if "AssistantEndToEnd" in l or "Test run" in l or "error" in l.lower()))

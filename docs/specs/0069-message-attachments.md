@@ -17,5 +17,5 @@ Limits: the model must accept images; Callosum does not check, and an upstream t
 - [Paired upload tests](../../internal/hosted/uploads_test.go) cover disconnect, retries, revocation and integrity. `TestHostAssistantSendsAndReturnsAttachments` in the [CLI tests](../../cmd/callosum/hosted_assistant_test.go) sends two files to a loopback TLS host with a scripted provider, deletes the originals and fetches both saved copies by run ID and index.
 
 - `go test ./internal/inference ./internal/runtime ./internal/hosted ./cmd/callosum -run 'Attach|Resend|Remote|Bridge'` covers upload by hash, sending, copies outliving the originals, replay on a later turn, refusals that save and send nothing, request conflicts, remote refusal, and the command and host paths. Providers are scripted; no live model was used.
-- `swift test --package-path apps/desktop` covers sending, per-composer files, return after a refusal, pasted files and images, limits, and showing the kept copy.
+- `swift test --package-path apps/desktop-old` covers sending, per-composer files, return after a refusal, pasted files and images, limits, and showing the kept copy.
 - The running desktop app was checked with a scripted helper: transcript previews, the pending row, and the file chooser leaving the menu bar panel open.

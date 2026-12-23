@@ -25,7 +25,7 @@ scripts/build-desktop.sh
 stage=$(mktemp -d "$destination/.callosum-install.XXXXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 new="$stage/Callosum.app"
-/usr/bin/ditto apps/desktop/.build/Callosum.app "$new"
+/usr/bin/ditto apps/desktop-old/.build/Callosum.app "$new"
 package_marker=$marker_text
 if [[ -n ${CALLOSUM_SIGN_IDENTITY:-} ]]; then
     package_marker=$protected_marker_text
