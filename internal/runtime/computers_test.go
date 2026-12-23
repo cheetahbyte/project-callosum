@@ -406,3 +406,59 @@ func TestTransferToADisconnectedComputerSendsNothing(t *testing.T) {
 		t.Errorf("operations = %v, want %v", got, want)
 	}
 }
+
+// A reopened conversation says what the run did on a desktop, without what
+// it typed, where, or the invalid arguments of a refused call.
+func TestReopenedTurnSummarizesDesktopActionsWithoutArguments(t *testing.T) {
+	h, dataDir := newPairedHost(t)
+	id := h.connectNative(t, "guest", t.TempDir(), &fakeDriver{png: fixturePNG(t)})
+	args := []string{
+		`"action":"launch","app":"private-app"`, `"action":"type","window":7,"text":"private-text"`, `"action":"screenshot","window":7`,
+		`"action":"type","window":7,"text":"private-more"`, `"action":"private-action"`,
+	}
+	gateway := newScripted(t, func(n int, _ wire.Request) string {
+		if n < len(args) {
+			return calls(callBlock(fmt.Sprintf("c%d", n), "computer_desktop", fmt.Sprintf(`{"computer":%q,%s}`, id, args[n])))
+		}
+		return answer("done")
+	})
+	var seen events
+	if _, err := h.rt.Run(deadline(t), runtime.Request{Prompt: "calculate", Model: gateway.model()}, seen.observe); err != nil {
+		t.Fatal(err)
+	}
+	fresh := runtime.New(runtime.Options{DataDir: dataDir, Workspace: h.workspace})
+	view, err := fresh.ReadConversation(deadline(t), seen.accepted(t).ConversationID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := encode(t, view)
+	want := `"activity":["computer_desktop"],"activity_summary":[` +
+		`{"tool":"computer_desktop","action":"launch","count":1,"failed":0,"unknown":0},` +
+		`{"tool":"computer_desktop","action":"type","count":2,"failed":0,"unknown":0},` +
+		`{"tool":"computer_desktop","action":"screenshot","count":1,"failed":0,"unknown":0},` +
+		`{"tool":"computer_desktop","count":1,"failed":1,"unknown":0}]`
+	if !strings.Contains(raw, want) {
+		t.Errorf("turn = %s\nwant %s", raw, want)
+	}
+	files, err := filepath.Glob(filepath.Join(dataDir, "*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := 0
+	for _, name := range files {
+		if info, statErr := os.Stat(name); statErr != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		data, readErr := os.ReadFile(name) //nolint:gosec // G304: a file of this test's data directory
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
+		read++
+		if bytes.Contains(data, []byte("private-")) {
+			t.Errorf("%s holds desktop arguments", filepath.Base(name))
+		}
+	}
+	if read == 0 {
+		t.Error("no saved file was checked")
+	}
+}

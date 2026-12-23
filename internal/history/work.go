@@ -8,11 +8,13 @@ import (
 	"fmt"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 	"unicode"
 
+	"github.com/cheetahbyte/project-callosum/internal/desktop"
 	"github.com/cheetahbyte/project-callosum/internal/history/internal/sqldb"
 	"github.com/cheetahbyte/project-callosum/internal/requestid"
 )
@@ -20,7 +22,8 @@ import (
 // Work history records what a run did: whether it was offered tools, each
 // model request and each tool operation with its decision, outcome, effect
 // and workspace change. It holds no payloads: no prompt or answer text, tool
-// arguments, file contents, commands or output. A run that retains context
+// arguments, file contents, commands or output; only the fixed name of a
+// desktop action is kept. A run that retains context
 // also stores reply text, tool arguments and tool results, in separate
 // transcript-side tables only. Every write method commits one transaction
 // before it returns.
@@ -117,6 +120,7 @@ type Intent struct {
 	Parent     string
 	CallID     string // the model's call ID
 	Tool       string
+	Action     string  // one of desktop.Actions for desktop.Tool, or empty
 	Decision   string  // allowed or rejected (invalid arguments)
 	Before     *Digest // expected content before a write, when known
 	Position   int     // the call's position in its reply
@@ -487,13 +491,8 @@ func (p *Pending) insertReply(ctx context.Context, q *sqldb.Queries, requestID s
 // steering is pending for the run it records nothing and returns an error
 // wrapping ErrSteered: the call must not start.
 func (p *Pending) BeginOperation(ctx context.Context, op Intent) error {
-	switch {
-	case !isID(op.ID), !isID(op.RequestID), !isLabel(op.CallID), op.Tool == "", !isLabel(op.Tool), !decisions[op.Decision]:
-		return fmt.Errorf("history: invalid operation: %w", ErrInvalid)
-	case op.Before != nil && !op.Before.valid():
-		return fmt.Errorf("history: invalid digest: %w", ErrInvalid)
-	case op.Position < 0, op.ArgsSHA256 != "" && !(Digest{SHA256: op.ArgsSHA256}).valid(), op.Parent != "" && !isID(op.Parent):
-		return fmt.Errorf("history: invalid operation: %w", ErrInvalid)
+	if err := op.validate(); err != nil {
+		return err
 	}
 	return p.write(ctx, "record operation", func(q *sqldb.Queries, now int64) error {
 		pending, err := q.PendingSteering(ctx, p.RunID)
@@ -519,22 +518,49 @@ func (p *Pending) BeginOperation(ctx context.Context, op Intent) error {
 				return fmt.Errorf("history: no open code operation with that ID in this request: %w", ErrInvalid)
 			}
 		}
-		seq, err := q.NextRecordSeq(ctx, p.RunID)
-		if err != nil {
-			return err
-		}
-		sha, size := nullDigest(op.Before)
-		err = q.InsertOperation(ctx, sqldb.InsertOperationParams{
-			ID: op.ID, RunID: p.RunID, Seq: seq, RequestID: op.RequestID, CallID: op.CallID, Tool: op.Tool,
-			Decision: op.Decision, GrantID: p.storageRow, BeforeSha256: sha, BeforeSize: size, StartedAt: now,
-			Position: sql.NullInt64{Int64: int64(op.Position), Valid: true}, ArgsSha256: nullString(op.ArgsSHA256),
-		})
-		if err != nil || op.Parent == "" {
-			return err
-		}
-		// Only a nested call names its parent, in the same transaction.
-		return q.SetOperationParent(ctx, sqldb.SetOperationParentParams{ParentID: nullString(op.Parent), ID: op.ID, RunID: p.RunID})
+		return p.insertOperation(ctx, q, op, now)
 	})
+}
+
+// insertOperation records op, with its action and parent when it has them.
+func (p *Pending) insertOperation(ctx context.Context, q *sqldb.Queries, op Intent, now int64) error {
+	seq, err := q.NextRecordSeq(ctx, p.RunID)
+	if err != nil {
+		return err
+	}
+	sha, size := nullDigest(op.Before)
+	err = q.InsertOperation(ctx, sqldb.InsertOperationParams{
+		ID: op.ID, RunID: p.RunID, Seq: seq, RequestID: op.RequestID, CallID: op.CallID, Tool: op.Tool,
+		Decision: op.Decision, GrantID: p.storageRow, BeforeSha256: sha, BeforeSize: size, StartedAt: now,
+		Position: sql.NullInt64{Int64: int64(op.Position), Valid: true}, ArgsSha256: nullString(op.ArgsSHA256),
+	})
+	if err != nil {
+		return err
+	}
+	if op.Action != "" {
+		if err = q.SetOperationAction(ctx, sqldb.SetOperationActionParams{Action: nullString(op.Action), ID: op.ID, RunID: p.RunID}); err != nil {
+			return err
+		}
+	}
+	if op.Parent == "" {
+		return nil
+	}
+	// Only a nested call names its parent, in the same transaction.
+	return q.SetOperationParent(ctx, sqldb.SetOperationParentParams{ParentID: nullString(op.Parent), ID: op.ID, RunID: p.RunID})
+}
+
+func (op Intent) validate() error {
+	switch {
+	case !isID(op.ID), !isID(op.RequestID), !isLabel(op.CallID), op.Tool == "", !isLabel(op.Tool), !decisions[op.Decision]:
+		return fmt.Errorf("history: invalid operation: %w", ErrInvalid)
+	case op.Action != "" && (op.Tool != desktop.Tool || !slices.Contains(desktop.Actions, op.Action)):
+		return fmt.Errorf("history: invalid operation action: %w", ErrInvalid)
+	case op.Before != nil && !op.Before.valid():
+		return fmt.Errorf("history: invalid digest: %w", ErrInvalid)
+	case op.Position < 0, op.ArgsSHA256 != "" && !(Digest{SHA256: op.ArgsSHA256}).valid(), op.Parent != "" && !isID(op.Parent):
+		return fmt.Errorf("history: invalid operation: %w", ErrInvalid)
+	}
+	return nil
 }
 
 // FinishOperation settles an unsettled operation of this run and records

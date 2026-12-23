@@ -116,6 +116,18 @@ LEFT JOIN recoveries rec ON rec.run_id = r.id
 WHERE r.conversation_id = ?
 ORDER BY r.seq;
 
+-- name: ConversationActivity :many
+-- An unknown effect is never a failure. A cancelled operation without an
+-- effect never ran, so it did not succeed either.
+SELECT o.run_id, o.tool, o.action, count(*) AS operations,
+       CAST(sum(o.effect IS NOT NULL AND o.effect <> 'unknown'
+                AND (o.outcome <> 'ok' OR coalesce(o.exit_code, 0) <> 0)) AS INTEGER) AS failed,
+       CAST(sum(o.effect IS NULL OR o.effect = 'unknown') AS INTEGER) AS unknown
+FROM operations o JOIN runs r ON r.id = o.run_id
+WHERE r.conversation_id = ?
+GROUP BY o.run_id, o.tool, o.action
+ORDER BY o.run_id, min(o.seq);
+
 -- name: LatestRun :many
 SELECT id FROM runs WHERE conversation_id = ? ORDER BY seq DESC LIMIT 1;
 
@@ -169,6 +181,9 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: SetOperationParent :exec
 UPDATE operations SET parent_id = ? WHERE id = ? AND run_id = ?;
+
+-- name: SetOperationAction :exec
+UPDATE operations SET action = ? WHERE id = ? AND run_id = ?;
 
 -- name: OpenCodeOperation :one
 SELECT count(*) FROM operations

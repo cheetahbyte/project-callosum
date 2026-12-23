@@ -36,6 +36,7 @@ type activityOperation struct {
 	ID          string `json:"id"`
 	Parent      string `json:"parent,omitempty"`
 	Tool        string `json:"tool"`
+	Action      string `json:"action,omitempty"`
 	Phase       string `json:"phase"`
 	Outcome     string `json:"outcome,omitempty"`
 	ElapsedMS   int64  `json:"elapsed_ms"`
@@ -67,7 +68,7 @@ func writeActivity(errOut io.Writer, e runtime.Event) {
 	}
 	if op := a.Operation; op != nil {
 		view.Operation = &activityOperation{
-			ID: op.OperationID, Parent: op.ParentID, Tool: op.Name, Phase: string(op.Phase), Outcome: string(op.Outcome),
+			ID: op.OperationID, Parent: op.ParentID, Tool: op.Name, Action: op.Action, Phase: string(op.Phase), Outcome: string(op.Outcome),
 			ElapsedMS: op.Elapsed.Milliseconds(), ShellStatus: op.ShellStatus, ExitCode: op.ExitCode,
 			Command: op.Command, Cwd: op.Cwd, Path: op.Path, Stdout: op.Stdout, Stderr: op.Stderr, Truncated: op.PreviewTruncated,
 		}

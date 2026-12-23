@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/cheetahbyte/project-callosum/internal/attachment"
+	"github.com/cheetahbyte/project-callosum/internal/history/internal/sqldb"
 )
 
 // TranscriptTurn is the visible part of a turn, not context for resuming it.
@@ -16,9 +17,34 @@ type TranscriptTurn struct {
 	CommentaryEnds                 []int
 	ElapsedMS                      *int64
 	Activity                       []string
+	ActivitySummary                []ToolActivity
 	RunID, Prompt, Answer, Outcome string
 	Steering                       []Steering
 	Attachments                    []attachment.File
+}
+
+// ToolActivity counts the operations of a turn with one tool and action.
+// Those neither failed nor unknown succeeded; none is both. Action is empty
+// except for desktop operations recorded since schema version 32.
+type ToolActivity struct {
+	Tool, Action           string
+	Count, Failed, Unknown int
+}
+
+// conversationActivity maps each run of a conversation to its operation
+// counts, in order of first use.
+func conversationActivity(ctx context.Context, q *sqldb.Queries, conversation string) (map[string][]ToolActivity, error) {
+	rows, err := q.ConversationActivity(ctx, conversation)
+	if err != nil {
+		return nil, storageError("read activity", err)
+	}
+	out := map[string][]ToolActivity{}
+	for _, r := range rows {
+		out[r.RunID] = append(out[r.RunID], ToolActivity{
+			Tool: r.Tool, Action: r.Action.String, Count: int(r.Operations), Failed: int(r.Failed), Unknown: int(r.Unknown),
+		})
+	}
+	return out, nil
 }
 
 // Transcript resolves a conversation or unique prefix in workspace and reads
@@ -48,12 +74,17 @@ func (s *Store) Transcript(ctx context.Context, workspace, id string) (string, [
 	if err != nil {
 		return "", nil, err
 	}
+	activity, err := conversationActivity(ctx, s.q, id)
+	if err != nil {
+		return "", nil, err
+	}
 	out := make([]TranscriptTurn, len(rows))
 	for i, r := range rows {
 		out[i] = TranscriptTurn{
 			ProjectChat: r.ProjectChat, ProjectWorkID: r.ProjectWorkID, ProjectSessionReply: r.ProjectSessionReply,
 			RunID: r.ID, Prompt: r.Prompt, Answer: r.Answer.String,
 			Outcome: turnOutcome(r.Outcome, r.Disposition), Steering: steering[r.ID], Attachments: files[r.ID],
+			ActivitySummary: activity[r.ID],
 		}
 		t := &out[i]
 		if t.ProjectSessionReply {

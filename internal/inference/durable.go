@@ -93,7 +93,9 @@ type OperationIntent struct {
 	CallID    string // the model's call ID, to pair with the transcript
 	Position  int    // the call's ReplyCall.Position in that reply
 	Name      string // the offered tool name, or "unknown"
-	Decision  Decision
+	// Action is one of desktop.Actions for an allowed desktop call, or empty.
+	Action   string
+	Decision Decision
 	// ArgsSHA256 is the hex SHA-256 of the raw arguments the model sent.
 	ArgsSHA256 string
 	// Path is set only for an allowed write or edit: the cleaned,

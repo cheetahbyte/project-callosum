@@ -27,7 +27,7 @@ enum EvidenceSource {
 @MainActor @Observable
 final class TurnEvidence {
     /// The tool that takes them, as a turn's activity names it.
-    static let tool = "computer_desktop"
+    nonisolated static let tool = "computer_desktop"
     /// How many images one step fetches, latest first.
     static let step = 4
 

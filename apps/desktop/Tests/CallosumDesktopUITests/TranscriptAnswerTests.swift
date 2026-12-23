@@ -14,6 +14,26 @@ import Testing
         #expect(saved.answer == "👋Checking**Done**\n")
     }
 
+    @Test func savedComputerActivityCountsOlderCallsWithoutGuessingActions() throws {
+        let data = Data(#"{"run_id":"r","prompt":"Ask","outcome":"completed","steering":[],"answer":"714","activity":["computer_discover","computer_desktop"],"activity_summary":[{"tool":"computer_discover","count":1,"failed":0,"unknown":0},{"tool":"computer_desktop","count":11,"failed":1,"unknown":0}]}"#.utf8)
+        let reply = TranscriptAnswer(saved: try JSONDecoder().decode(Turn.self, from: data))
+        #expect(reply.updates == ["1 computer lookup", "11 desktop actions · 1 failed"])
+        #expect(reply.tools.contains("computer_desktop"))
+    }
+
+    @Test func savedActivityDescribesEachDesktopActionAndUncertainOutcomes() throws {
+        let data = Data(#"{"run_id":"r","prompt":"Ask","outcome":"completed","steering":[],"answer":"714","activity":["computer_desktop"],"activity_summary":[{"tool":"computer_desktop","action":"launch","count":1},{"tool":"computer_desktop","action":"click","count":7,"unknown":1},{"tool":"computer_desktop","action":"screenshot","count":1}]}"#.utf8)
+        let reply = TranscriptAnswer(saved: try JSONDecoder().decode(Turn.self, from: data))
+        #expect(reply.updates == ["1 app launch", "7 clicks · 1 outcome unknown", "1 screenshot"])
+    }
+
+    @Test func liveDesktopActivityNamesTheAction() throws {
+        let data = Data(#"{"run":"r","operation":{"id":"a","tool":"computer_desktop","phase":"started","action":"screenshot"}}"#.utf8)
+        var work = ReplyWork()
+        work.apply(try JSONDecoder().decode(RunActivity.self, from: data), root: "r")
+        #expect(work.status("") == "Taking a screenshot")
+    }
+
     @Test func noGuessingWhenBoundariesAreMissingOrInvalid() {
         for ends in [[], [2], [4, 3], [999]] {
             let answer = TranscriptAnswer("👋Hi", ends: ends, tools: [], elapsedMS: nil)

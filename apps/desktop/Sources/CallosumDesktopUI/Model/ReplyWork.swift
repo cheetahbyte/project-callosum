@@ -52,6 +52,7 @@ struct ReplyWork: Equatable, Sendable {
         }
         update(operation.id, tool: operation.tool, now: now) {
             $0.isDelegated = activity.parentRun != nil
+            $0.action = operation.action ?? $0.action
             $0.command = operation.command ?? $0.command
             $0.cwd = operation.cwd ?? $0.cwd
             $0.path = operation.path ?? $0.path
@@ -125,7 +126,7 @@ struct ReplyWork: Equatable, Sendable {
                   update.range(of: #"(?i)(\b(run|request|operation|conversation|state|phase|calls|tools?|tool_calls|outcome)(?:_id)?=|\b[\da-f]{16,}\b|\b[\da-f]{8}-[\da-f]{4}-|^(callosum:|debug:|trace:|error:|info:|warning:|fatal:)|\b(call|run|req|op)_[a-z0-9_-]+|\b\d+ tool calls?\b)"#, options: .regularExpression) == nil else { continue }
             return update
         }
-        if let running = runningOperation { return Self.label(running.tool) }
+        if let running = runningOperation { return running.label }
         switch phase {
         case "requesting" where !operations.isEmpty: return "Waiting for the model…"
         case "waiting": return "Waiting for Soma to restart…"
@@ -142,7 +143,13 @@ struct ReplyWork: Equatable, Sendable {
         case "write", "edit": "Editing files"
         case "shell", "code": "Running commands"
         case "delegate": "Coordinating work"
-        case TurnEvidence.tool: "Using a computer"
+        case "computer_discover": "Finding paired computers"
+        case "computer_list": "Listing remote files"
+        case "computer_read": "Reading remote files"
+        case "computer_edit": "Editing remote files"
+        case "computer_shell": "Running a remote command"
+        case "computer_transfer": "Transferring files"
+        case TurnEvidence.tool: "Interacting with the remote desktop"
         default: "Using tools"
         }
     }
@@ -162,6 +169,21 @@ struct WorkOperation: Identifiable, Equatable, Sendable {
     var state = State.running
     var elapsed: TimeInterval?
     var isDelegated = false
+    var action: String?
+
+    var label: String {
+        guard tool == TurnEvidence.tool else { return ReplyWork.label(tool) }
+        return switch action {
+        case "apps": "Listing apps"
+        case "launch": "Launching an app"
+        case "windows": "Listing windows"
+        case "inspect": "Inspecting a window"
+        case "click": "Clicking a control"
+        case "type": "Typing text"
+        case "screenshot": "Taking a screenshot"
+        default: ReplyWork.label(tool)
+        }
+    }
     var command: String?
     var cwd: String?
     var path: String?
@@ -246,20 +268,69 @@ extension FollowUpSession {
     }
 }
 
+private extension Turn.ActivitySummary {
+    var descriptionForReply: String {
+        let noun = switch (tool, action) {
+        case ("computer_discover", _): "computer lookup"
+        case ("computer_desktop", "apps"): "app lookup"
+        case ("computer_desktop", "launch"): "app launch"
+        case ("computer_desktop", "windows"): "window lookup"
+        case ("computer_desktop", "inspect"): "window inspection"
+        case ("computer_desktop", "click"): "click"
+        case ("computer_desktop", "type"): "text entry"
+        case ("computer_desktop", "screenshot"): "screenshot"
+        case ("computer_desktop", _): "desktop action"
+        case ("computer_list", _): "remote directory listing"
+        case ("computer_read", _): "remote file read"
+        case ("computer_edit", _): "remote file edit"
+        case ("computer_shell", _): "remote command"
+        case ("computer_transfer", _): "file transfer"
+        case ("shell", _): "command"
+        case ("read", _): "file read"
+        case ("write", _): "file write"
+        case ("edit", _): "file edit"
+        case ("list", _): "directory listing"
+        case ("find", _): "file search"
+        case ("grep", _): "text search"
+        case ("code", _): "script"
+        case ("delegate", _): "delegation"
+        case ("mcp_call", _): "integration call"
+        default: "tool call"
+        }
+        var line = "\(count) \(noun)"
+        if count != 1 {
+            switch noun {
+            case "text entry": line = "\(count) text entries"
+            case "app launch", "file search", "text search": line += "es"
+            default: line += "s"
+            }
+        }
+        if let failed, failed > 0 { line += " · \(failed) failed" }
+        if let unknown, unknown > 0 { line += " · \(unknown) \(unknown == 1 ? "outcome" : "outcomes") unknown" }
+        return line
+    }
+}
+
 struct TranscriptAnswer {
     let final: String
     let updates: [String]
+    let commentary: [String]
     let title: String
     /// The tools the reply used.
     let tools: [String]
 
-    init(_ text: String, ends: [Int]?, tools: [String], elapsedMS: Int64?) {
+    init(_ text: String, ends: [Int]?, tools: [String], elapsedMS: Int64?, summary: [Turn.ActivitySummary]? = nil) {
         self.tools = tools
         let parts = Self.split(text, ends: ends ?? [])
         final = parts.final
-        var items = parts.commentary
-        for label in tools.map(ReplyWork.label) where !items.contains(label) { items.append(label) }
-        updates = items
+        commentary = parts.commentary
+        if let summary, !summary.isEmpty {
+            updates = commentary + summary.map(\.descriptionForReply)
+        } else {
+            var items = commentary
+            for label in tools.map(ReplyWork.label) where !items.contains(label) { items.append(label) }
+            updates = items
+        }
         if let ms = elapsedMS, ms >= 0 {
             let seconds = ms / 1000
             let duration = seconds < 1 ? "<1s" : seconds < 60 ? "\(seconds)s" : "\(seconds / 60)m \(seconds % 60)s"
@@ -272,7 +343,7 @@ struct TranscriptAnswer {
     init(saved: Turn?, text: String = "", ends: [Int]? = nil, tools: [String] = [], elapsedMS: Int64? = nil) {
         let recorded = saved.flatMap { $0.answer.isEmpty ? nil : $0 }
         self.init(recorded?.answer ?? text, ends: recorded?.commentaryEnds ?? ends,
-                  tools: saved?.activity ?? tools, elapsedMS: saved?.elapsedMS ?? elapsedMS)
+                  tools: saved?.activity ?? tools, elapsedMS: saved?.elapsedMS ?? elapsedMS, summary: saved?.activitySummary)
     }
 
     // Invalid metadata must never hide or corrupt an answer.

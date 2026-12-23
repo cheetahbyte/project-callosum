@@ -14,6 +14,9 @@ import (
 	"testing"
 
 	"github.com/cheetahbyte/soma/pkg/wire"
+
+	"github.com/cheetahbyte/project-callosum/internal/inference"
+	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
 // liveRun starts a prompt whose shell command prints a line and waits for the
@@ -141,5 +144,19 @@ func TestActivityIsAbsentFromOrdinaryDiagnostics(t *testing.T) {
 	}
 	if err := cmd.Wait(); err != nil {
 		t.Error(err)
+	}
+}
+
+func TestActivityLineNamesTheActionOnlyWhenKnown(t *testing.T) {
+	for action, want := range map[string]string{
+		"click": `"tool":"computer_desktop","action":"click","phase":"started"`,
+		"":      `"tool":"computer_desktop","phase":"started"`,
+	} {
+		var out strings.Builder
+		op := &inference.OperationActivity{ToolInfo: inference.ToolInfo{Name: "computer_desktop", Phase: inference.ToolStarted}, Action: action}
+		writeActivity(&out, runtime.Event{Progress: inference.Event{Kind: inference.EventActivity, Activity: &inference.Activity{Operation: op}}})
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("action %q: %s", action, out.String())
+		}
 	}
 }

@@ -949,6 +949,58 @@ func (q *Queries) CloseAcceptance(ctx context.Context, arg CloseAcceptanceParams
 	return err
 }
 
+const conversationActivity = `-- name: ConversationActivity :many
+SELECT o.run_id, o.tool, o.action, count(*) AS operations,
+       CAST(sum(o.effect IS NOT NULL AND o.effect <> 'unknown'
+                AND (o.outcome <> 'ok' OR coalesce(o.exit_code, 0) <> 0)) AS INTEGER) AS failed,
+       CAST(sum(o.effect IS NULL OR o.effect = 'unknown') AS INTEGER) AS unknown
+FROM operations o JOIN runs r ON r.id = o.run_id
+WHERE r.conversation_id = ?
+GROUP BY o.run_id, o.tool, o.action
+ORDER BY o.run_id, min(o.seq)
+`
+
+type ConversationActivityRow struct {
+	RunID      string
+	Tool       string
+	Action     sql.NullString
+	Operations int64
+	Failed     int64
+	Unknown    int64
+}
+
+// An unknown effect is never a failure. A cancelled operation without an
+// effect never ran, so it did not succeed either.
+func (q *Queries) ConversationActivity(ctx context.Context, conversationID string) ([]ConversationActivityRow, error) {
+	rows, err := q.db.QueryContext(ctx, conversationActivity, conversationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ConversationActivityRow
+	for rows.Next() {
+		var i ConversationActivityRow
+		if err := rows.Scan(
+			&i.RunID,
+			&i.Tool,
+			&i.Action,
+			&i.Operations,
+			&i.Failed,
+			&i.Unknown,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const conversationHolder = `-- name: ConversationHolder :many
 SELECT id, project_id, assistant_id, kind, workspace, conversation_id, from_run_id, created_at FROM project_work WHERE conversation_id = ? ORDER BY created_at DESC, id DESC LIMIT 1
 `
@@ -3740,7 +3792,7 @@ func (q *Queries) ListMCPIntegrations(ctx context.Context) ([]ListMCPIntegration
 }
 
 const listOperations = `-- name: ListOperations :many
-SELECT id, run_id, seq, request_id, call_id, tool, decision, grant_id, before_sha256, before_size, started_at, settled_at, outcome, effect, shell_status, exit_code, position, args_sha256, attempt, parent_id FROM operations WHERE run_id = ? ORDER BY seq
+SELECT id, run_id, seq, request_id, call_id, tool, decision, grant_id, before_sha256, before_size, started_at, settled_at, outcome, effect, shell_status, exit_code, position, args_sha256, attempt, parent_id, "action" FROM operations WHERE run_id = ? ORDER BY seq
 `
 
 func (q *Queries) ListOperations(ctx context.Context, runID string) ([]Operation, error) {
@@ -3773,6 +3825,7 @@ func (q *Queries) ListOperations(ctx context.Context, runID string) ([]Operation
 			&i.ArgsSha256,
 			&i.Attempt,
 			&i.ParentID,
+			&i.Action,
 		); err != nil {
 			return nil, err
 		}
@@ -5008,6 +5061,21 @@ type SaveCommentaryParams struct {
 
 func (q *Queries) SaveCommentary(ctx context.Context, arg SaveCommentaryParams) error {
 	_, err := q.db.ExecContext(ctx, saveCommentary, arg.CommentaryEnds, arg.RunID)
+	return err
+}
+
+const setOperationAction = `-- name: SetOperationAction :exec
+UPDATE operations SET action = ? WHERE id = ? AND run_id = ?
+`
+
+type SetOperationActionParams struct {
+	Action sql.NullString
+	ID     string
+	RunID  string
+}
+
+func (q *Queries) SetOperationAction(ctx context.Context, arg SetOperationActionParams) error {
+	_, err := q.db.ExecContext(ctx, setOperationAction, arg.Action, arg.ID, arg.RunID)
 	return err
 }
 

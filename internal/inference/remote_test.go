@@ -267,7 +267,7 @@ func TestCancelledComputerCallIsSentOnce(t *testing.T) {
 	}
 }
 
-func TestDesktopActivityNamesTheToolButNotTypedText(t *testing.T) {
+func TestDesktopActivityNamesTheActionButNotTypedText(t *testing.T) {
 	remote := &remoteFixture{fn: func(_ context.Context, c RemoteCall) RemoteResult { return remoteReport(c, "ok", `{}`) }}
 	f := newFixture(t, scripted(
 		toolReply("", callBlock("c", "computer_desktop", `{"computer":"cmp_a","action":"type","window":7,"text":"typed-private"}`)),
@@ -282,13 +282,16 @@ func TestDesktopActivityNamesTheToolButNotTypedText(t *testing.T) {
 	named := false
 	for _, e := range rec.all() {
 		if e.Kind == EventActivity && e.Activity.Operation != nil {
-			named = named || e.Activity.Operation.Name == "computer_desktop"
+			named = true
+			if op := e.Activity.Operation; op.Name != "computer_desktop" || op.Action != "type" {
+				t.Errorf("activity names %s %q", op.Name, op.Action)
+			}
 			if strings.Contains(fmt.Sprintf("%+v", *e.Activity.Operation), "typed-private") {
 				t.Error("typed text appears in activity")
 			}
 		}
 	}
 	if !named {
-		t.Error("no activity names computer_desktop")
+		t.Error("no activity was reported")
 	}
 }

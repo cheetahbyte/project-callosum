@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 
 	"github.com/cheetahbyte/soma/pkg/soma"
+
+	"github.com/cheetahbyte/project-callosum/internal/desktop"
 )
 
 // RemoteCall is one operation of a run on a paired Computer. OperationID is
@@ -64,12 +66,8 @@ const (
 	discoverName    = "computer_discover"
 	remoteShellName = "computer_shell"
 	transferName    = "computer_transfer"
-	desktopName     = "computer_desktop"
+	desktopName     = desktop.Tool
 )
-
-// desktopActions are the actions a model may ask for. The runtime alone
-// releases a desktop.
-var desktopActions = []string{"apps", "launch", "windows", "inspect", "click", "type", "screenshot"}
 
 const remoteTargetNote = " Pass the computer ID and a workspace that computer_discover returned. " +
 	"The call runs only on that computer and is never retried or redirected. " +
@@ -191,9 +189,8 @@ func remoteEffect(c toolCall, status string) string {
 		case remoteShellName, transferName:
 			return EffectUntracked
 		case desktopName:
-			var a struct{ Action string }
-			_ = json.Unmarshal(c.args, &a)
-			if a.Action == "launch" || a.Action == "click" || a.Action == "type" {
+			switch c.action() {
+			case "launch", "click", "type":
 				return EffectUntracked
 			}
 		}

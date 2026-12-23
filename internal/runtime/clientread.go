@@ -62,11 +62,23 @@ type (
 		Answer              string              `json:"answer"`
 		CommentaryEnds      []int               `json:"commentary_ends,omitempty"`
 		ElapsedMS           *int64              `json:"elapsed_ms,omitempty"`
-		Activity            []string            `json:"activity,omitempty"`
+		Activity            []string            `json:"activity,omitempty"` // the distinct tools of ActivitySummary
+		ActivitySummary     []ActivityItem      `json:"activity_summary,omitempty"`
 		ProjectSession      *ProjectSessionItem `json:"project_session,omitempty"`
 		ProjectSessionReply bool                `json:"project_session_reply,omitempty"`
 		// ProjectWork lists the work an assistant's main chat turn started.
 		ProjectWork []ProjectWorkItem `json:"project_work,omitempty"`
+	}
+	// ActivityItem counts a turn's operations with one tool and action, in
+	// order of first use. An unknown one never settled or may have taken
+	// effect; it is not among the failed. The rest succeeded. Action is a
+	// fixed name, set only for desktop operations of newer runs.
+	ActivityItem struct {
+		Tool    string `json:"tool"`
+		Action  string `json:"action,omitempty"`
+		Count   int    `json:"count"`
+		Failed  int    `json:"failed"`
+		Unknown int    `json:"unknown"`
 	}
 	// AttachmentItem is a file sent with a prompt, as stored at Path.
 	AttachmentItem struct {
@@ -302,9 +314,13 @@ func readConversation(ctx context.Context, store *history.Store, workspace, id s
 		for _, f := range t.Attachments {
 			files = append(files, AttachmentItem{Name: f.Name, MIME: f.MIME, Size: f.Size, Path: store.AttachmentPath(f), Image: f.Image()})
 		}
+		var summary []ActivityItem
+		for _, a := range t.ActivitySummary {
+			summary = append(summary, ActivityItem(a))
+		}
 		view.Turns = append(view.Turns, TurnItem{
 			RunID: t.RunID, Prompt: t.Prompt, Attachments: files, Steering: steering, Outcome: t.Outcome,
-			Answer: t.Answer, CommentaryEnds: t.CommentaryEnds, ElapsedMS: t.ElapsedMS, Activity: t.Activity,
+			Answer: t.Answer, CommentaryEnds: t.CommentaryEnds, ElapsedMS: t.ElapsedMS, Activity: t.Activity, ActivitySummary: summary,
 			ProjectSession: bySource[t.RunID], ProjectSessionReply: t.ProjectSessionReply,
 		})
 	}

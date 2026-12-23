@@ -200,24 +200,8 @@ struct TranscriptReply<Status: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if !reply.updates.isEmpty {
-                DisclosureGroup {
-                    VStack(alignment: .leading, spacing: 8) {
-                        ForEach(Array(reply.updates.enumerated()), id: \.offset) { _, update in
-                            Text(update).textSelection(.enabled)
-                        }
-                        if let work, !work.operations.isEmpty { ReplyWorkDetails(work: work) }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, 8)
-                } label: {
-                    Text(reply.title).monospacedDigit()
-                }
-                .disclosureGroupStyle(ReplyWorkDisclosure())
-                .font(.callout)
-                .foregroundStyle(.secondary)
+            CompletedReplyWork(reply: reply, work: work)
                 .padding(.bottom, text.isEmpty ? 0 : 4)
-            }
             if !text.isEmpty {
                 AssistantMarkdown(text)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -251,6 +235,34 @@ struct TranscriptReply<Status: View>: View {
                 .foregroundStyle(.secondary)
                 .padding(.leading, -7) // aligns the first icon with the text
             }
+        }
+    }
+}
+
+/// Preserve the live detail when available. Reopened turns use the safe summary.
+struct CompletedReplyWork: View {
+    let reply: TranscriptAnswer
+    let work: ReplyWork?
+
+    var body: some View {
+        let hasDetails = work?.operations.isEmpty == false
+        let updates = hasDetails ? reply.commentary : reply.updates
+        if hasDetails || !updates.isEmpty {
+            DisclosureGroup {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(Array(updates.enumerated()), id: \.offset) { _, update in
+                        Text(update).textSelection(.enabled)
+                    }
+                    if let work, !work.operations.isEmpty { ReplyWorkDetails(work: work) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 8)
+            } label: {
+                Text(reply.title).monospacedDigit()
+            }
+            .disclosureGroupStyle(ReplyWorkDisclosure())
+            .font(.callout)
+            .foregroundStyle(.secondary)
         }
     }
 }

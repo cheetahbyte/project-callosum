@@ -407,7 +407,9 @@ struct AgentChatTurn: View {
                 LiveReplyWork(work: live.work, answer: live.answer, stopping: live.stopRequested)
             } else {
                 let answer = TranscriptAnswer(saved: saved, text: live?.answer ?? "",
-                                              ends: live?.work.commentaryEnds, tools: live?.work.tools ?? [])
+                                              ends: live?.work.commentaryEnds, tools: live?.work.tools ?? [],
+                                             elapsedMS: live?.work.elapsedMS)
+                CompletedReplyWork(reply: answer, work: live?.work)
                 let message = answer.final
                 if !message.isEmpty {
                     AssistantMarkdown(message)

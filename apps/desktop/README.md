@@ -87,6 +87,8 @@ While a reply runs, click its status row to see the current command, the end of 
 
 Commands and output are shown only for work this app started on this Mac. They stay in memory, are never saved with the conversation, and are cut to the latest 8 KiB per stream. Obvious secrets such as passwords, tokens and keys are replaced with `[redacted]`. This is best effort, so check the screen before sharing it. Hosted runs and older `callosum` helpers show operations without commands or output.
 
+After reopening a chat, expand **Worked for…** to see how many times each kind of tool ran, including failed or unconfirmed operations. New desktop actions distinguish app launches, window inspections, clicks, typing and screenshots. Older runs show a combined desktop count because the individual actions were not recorded. No keystrokes or window titles are saved in that summary.
+
 When a reply used the desktop of a paired Computer, expand **Screenshots** below it to see what it captured, also after you reopen the chat. Images are read only then, from this Mac or the host that ran the reply, and this app keeps them in memory only. Ephemeral runs save none.
 
 If a reply fails, its cause appears in the chat. **Outcome unknown** means that contact ended before the operation reported a result; it may have taken effect.

@@ -29,6 +29,7 @@ type Activity struct {
 // one with the same operation ID.
 type OperationActivity struct {
 	ToolInfo
+	Action             string // one of desktop.Actions for a desktop operation, or empty
 	Command, Cwd, Path string
 	Stdout, Stderr     string // the latest output
 	// PreviewTruncated is set when the command or output is longer than its preview.
@@ -75,7 +76,7 @@ func (r *run) watchOperation(ctx context.Context, info ToolInfo, c toolCall, beg
 	if r.watch == nil {
 		return ctx, nil
 	}
-	w := &watched{r: r, op: OperationActivity{ToolInfo: info}, begin: begin, done: make(chan struct{}), idle: make(chan struct{})}
+	w := &watched{r: r, op: OperationActivity{ToolInfo: info, Action: c.action()}, begin: begin, done: make(chan struct{}), idle: make(chan struct{})}
 	w.stop = sync.OnceFunc(func() { close(w.done); <-w.idle })
 	var a struct{ Command, Cwd, Path string }
 	if _, known := toolFields[c.name]; known && c.args != nil {

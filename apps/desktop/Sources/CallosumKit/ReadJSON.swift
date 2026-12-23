@@ -67,6 +67,15 @@ public struct Turn: Sendable, Equatable, Decodable {
     public let commentaryEnds: [Int]?
     public let elapsedMS: Int64?
     public let activity: [String]?
+    /// Outcome counts by tool and desktop action, ordered by first use.
+    public struct ActivitySummary: Sendable, Equatable, Decodable {
+        public let tool: String
+        public let action: String?
+        public let count: Int
+        public let failed: Int?
+        public let unknown: Int?
+    }
+    public let activitySummary: [ActivitySummary]?
     public let projectSession: SavedProjectSession?
     /// Work this turn of an assistant's main chat started in its projects.
     public let projectWork: [SavedProjectWork]?
@@ -82,6 +91,7 @@ public struct Turn: Sendable, Equatable, Decodable {
         case steering
         case outcome
         case answer, activity
+        case activitySummary = "activity_summary"
         case projectSession = "project_session"
         case projectWork = "project_work"
         case projectSessionReply = "project_session_reply"

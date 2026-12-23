@@ -284,6 +284,7 @@ type Operation struct {
 	ArgsSha256   sql.NullString
 	Attempt      int64
 	ParentID     sql.NullString
+	Action       sql.NullString
 }
 
 type Project struct {

@@ -37,7 +37,8 @@ const (
 // Version 28 saves assistant avatars (spec 0059).
 // Version 29 saves custom avatar definitions (spec 0062).
 // Version 30 records message attachments (spec 0069).
-const latestVersion = 31
+// Version 32 records the action of a desktop operation (spec 0076).
+const latestVersion = 32
 
 // savedHistory is a version 7 store's agent run: one request and two
 // settled operations, the rows that branch schemas refer to.
@@ -113,8 +114,8 @@ func TestFreshStoreHasJobsCodeModeAndContextMasks(t *testing.T) {
 			t.Errorf("schema object %s present %d times", name, n)
 		}
 	}
-	if cols := strings.Join(columnsOf(t, db, "operations"), ","); !strings.HasSuffix(cols, `"parent_id"`) {
-		t.Errorf("operations columns = %s, want parent_id last", cols)
+	if cols := strings.Join(columnsOf(t, db, "operations"), ","); !strings.HasSuffix(cols, `"parent_id","action"`) {
+		t.Errorf("operations columns = %s, want parent_id and action last", cols)
 	}
 }
 

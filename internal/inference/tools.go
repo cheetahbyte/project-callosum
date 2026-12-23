@@ -18,6 +18,7 @@ import (
 
 	"github.com/cheetahbyte/soma/pkg/soma"
 
+	"github.com/cheetahbyte/project-callosum/internal/desktop"
 	"github.com/cheetahbyte/project-callosum/internal/mcp"
 )
 
@@ -137,7 +138,7 @@ var toolFields = map[string][]field{
 		{name: "source", required: true, nonEmpty: true, desc: "Regular file or directory, such as an .app, on the machine this run works on: absolute, or relative to the local workspace."},
 		{name: "destination", required: true, nonEmpty: true, desc: "New path relative to the remote workspace root. It must not exist yet."}},
 	desktopName: {
-		{name: "action", required: true, enum: desktopActions, desc: "What to do."},
+		{name: "action", required: true, enum: desktop.Actions, desc: "What to do."},
 		{name: "app", nonEmpty: true, desc: "Application name, bundle ID or absolute path on that computer."},
 		{name: "pid", number: true, desc: "Process ID of a running application."},
 		{name: "window", number: true, desc: "Window ID from an earlier result."},
@@ -524,6 +525,17 @@ func (c toolCall) toolName() string {
 	return "unknown"
 }
 
+// action is what a valid desktop call does, one of desktop.Actions, or empty.
+// It is the only argument that work history and activity name.
+func (c toolCall) action() string {
+	if c.name != desktopName || c.args == nil {
+		return ""
+	}
+	var a struct{ Action string }
+	_ = json.Unmarshal(c.args, &a)
+	return a.Action
+}
+
 func hasCalls(msg soma.Message) bool {
 	for _, b := range msg.Blocks {
 		if b.Type == soma.BlockToolCall {
@@ -867,7 +879,7 @@ func (r *run) perform(ctx context.Context, s runInput, reqID string, c toolCall,
 	if rec != nil {
 		intent := OperationIntent{
 			OperationID: info.OperationID, Parent: c.parent, RequestID: reqID, CallID: c.id, Position: c.position, Name: info.Name,
-			Decision: c.decision, ArgsSHA256: argsDigest(c.rawArgs),
+			Action: c.action(), Decision: c.decision, ArgsSHA256: argsDigest(c.rawArgs),
 		}
 		if c.decision == DecisionAllowed && isMutation(c.name) {
 			intent.Path = c.path

@@ -8,6 +8,10 @@ Command and output previews are private, bounded and transient, not ordinary dia
 
 Check with a scripted model running a blocked command: inspect output before exit, close and reopen the disclosure without restarting work, cancel and confirm the status. Verify a failing run reports a cause and no preview enters ordinary logs or saved history. Unrelated features such as notifications, process management and arbitrary terminal input are out of scope.
 
+## Reopened replies
+
+The transcript keeps `activity` for existing readers. Its optional `activity_summary` groups operations by tool and, when known, desktop action in first-use order. Counts show failures and uncertain effects. Older desktop operations do not record a verb, so show the combined count rather than guessing which were clicks or inspections. Live previews can name the action but never show typed text. Keep the **Screenshots** row independent of the summary.
+
 ## Client interface
 
 The runtime sends `inference.EventActivity` to a run's observer only when the request sets `Config.Activity`. Delegated children and sessions a chat starts inherit it; each event names its own run. Other clients, hosted event logs and the interactive terminal never receive one.

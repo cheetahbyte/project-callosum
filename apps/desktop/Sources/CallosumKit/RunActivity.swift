@@ -21,6 +21,7 @@ public struct RunActivity: Sendable, Equatable, Decodable {
     public struct Operation: Sendable, Equatable, Decodable {
         public var id: String
         public var tool: String
+        public var action: String?
         /// "started", "running" or "finished".
         public var phase: String
         public var outcome: String?
@@ -36,7 +37,7 @@ public struct RunActivity: Sendable, Equatable, Decodable {
         public var truncated: Bool?
 
         private enum CodingKeys: String, CodingKey {
-            case id, tool, phase, outcome, elapsedMS = "elapsed_ms", shellStatus = "shell_status", exitCode = "exit_code"
+            case id, tool, action, phase, outcome, elapsedMS = "elapsed_ms", shellStatus = "shell_status", exitCode = "exit_code"
             case command, cwd, path, stdout, stderr, truncated
         }
     }

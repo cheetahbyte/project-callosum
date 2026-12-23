@@ -119,7 +119,7 @@ private struct WorkOperationRow: View {
     }
 
     private var title: String {
-        let label = operation.tool == "code" ? "Running a script" : ReplyWork.label(operation.tool)
+        let label = operation.tool == "code" ? "Running a script" : operation.label
         let target = operation.path.map { $0 == "." ? "" : " · \($0)" } ?? ""
         return (operation.isDelegated ? "Delegated · " : "") + label + target
     }
