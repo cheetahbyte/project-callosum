@@ -25,7 +25,7 @@ struct StandaloneAssistantChatView: View {
                             let source = row.saved?.runID ?? row.local?.runID
                             let work = source.map { chat.work(for: $0) } ?? []
                             AgentChatTurn(saved: row.saved, live: row.local, hasWorkSession: work.isEmpty ? nil : true,
-                                          replyIndicator: row.local == nil ? nil : replyIndicator,
+                                          isAssistantChat: true, replyIndicator: row.local == nil ? nil : replyIndicator,
                                           hostedFiles: chat.hostedFiles, evidence: chat.evidence)
                                 .environment(\.avatarChat, AvatarChat(chat: chat, app: app))
                             ForEach(work, id: \.runID) { item in

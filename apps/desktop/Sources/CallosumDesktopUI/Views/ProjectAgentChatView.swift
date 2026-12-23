@@ -380,17 +380,13 @@ private struct ProjectAgentTakeoverSheet: View {
 }
 
 struct AgentChatTurn: View {
-    // The assistant avatar already conveys activity. Keep the disclosure for
-    // inspectable operations, including completed and failed ones.
-    static func showsLiveWork(_ work: ReplyWork, hasReplyIndicator: Bool) -> Bool {
-        !hasReplyIndicator || !work.operations.isEmpty
-    }
-
     let saved: Turn?
     let live: FollowUpSession?
     // A standalone reply does not have a project work session to start.
     var hasWorkSession: Bool?
     var isAssignment = false
+    var isAssistantChat = false
+    var showsWorkDetails: Bool { !isAssistantChat }
     var replyIndicator: AssistantReplyIndicator?
     /// Set when a host keeps the saved files.
     var hostedFiles: HostedFiles?
@@ -409,14 +405,8 @@ struct AgentChatTurn: View {
                 }
             }
             if let live, live.isRunning {
-                if let replyIndicator {
+                if !showsWorkDetails {
                     replyIndicator
-                    if Self.showsLiveWork(live.work, hasReplyIndicator: true) {
-                        DisclosureGroup("Activity") {
-                            ReplyWorkDetails(work: live.work).padding(.top, 8)
-                        }
-                        .disclosureGroupStyle(ReplyWorkDisclosure(hint: "Shows the current command, its output and recent activity"))
-                    }
                     let message = TranscriptRow(saved: saved, local: live).assistantAnswer
                     if !message.isEmpty {
                         AssistantMarkdown(message)
@@ -429,7 +419,9 @@ struct AgentChatTurn: View {
                 let answer = TranscriptAnswer(saved: saved, text: live?.answer ?? "",
                                               ends: live?.work.commentaryEnds, tools: live?.work.tools ?? [],
                                              elapsedMS: live?.work.elapsedMS)
-                CompletedReplyWork(reply: answer, work: live?.work)
+                if showsWorkDetails {
+                    CompletedReplyWork(reply: answer, work: live?.work)
+                }
                 let message = answer.final
                 if !message.isEmpty {
                     AssistantMarkdown(message)

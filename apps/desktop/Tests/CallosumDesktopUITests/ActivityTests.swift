@@ -21,21 +21,11 @@ private let runningFrames = [
 
 @MainActor
 @Suite struct ActivityTests {
-    @Test func assistantAvatarReplacesGenericWorkOnly() {
-        var work = ReplyWork()
-        #expect(!AgentChatTurn.showsLiveWork(work, hasReplyIndicator: true))
-        work.noteRequest(number: 1)
-        work.phase = "waiting"
-        #expect(!AgentChatTurn.showsLiveWork(work, hasReplyIndicator: true))
-        #expect(AgentChatTurn.showsLiveWork(work, hasReplyIndicator: false))
-    }
-
-    @Test func assistantKeepsRunningAndFailedOperationDetails() {
-        var work = ReplyWork()
-        work.apply(operation: "op", tool: "shell", phase: "started", outcome: nil)
-        #expect(AgentChatTurn.showsLiveWork(work, hasReplyIndicator: true))
-        work.apply(operation: "op", tool: "shell", phase: "finished", outcome: "failed")
-        #expect(AgentChatTurn.showsLiveWork(work, hasReplyIndicator: true))
+    @Test func workDetailsAreProjectOnly() {
+        let assistant = AgentChatTurn(saved: nil, live: nil, isAssistantChat: true)
+        let project = AgentChatTurn(saved: nil, live: nil)
+        #expect(!assistant.showsWorkDetails)
+        #expect(project.showsWorkDetails)
     }
 
     private func model(_ fixture: Fixture) async throws -> AppModel {
