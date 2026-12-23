@@ -238,12 +238,7 @@ private struct MenuBarTurn: View {
 
     private var message: String? { row.saved.map(\.userMessage) ?? row.local?.text }
 
-    private var answer: String {
-        if let local = row.local, local.isRunning || row.saved?.answer.isEmpty != false {
-            return TranscriptAnswer(local.answer, ends: local.work.commentaryEnds, tools: [], elapsedMS: nil).final
-        }
-        return TranscriptAnswer(saved: row.saved).final
-    }
+    private var answer: String { row.assistantAnswer }
 
     /// What is worth saying below the messages.
     private var note: String? {

@@ -34,6 +34,23 @@ private let working = #"""
 
 @MainActor
 @Suite struct ActivityTests {
+    @Test func assistantAvatarReplacesGenericWorkOnly() {
+        var work = ReplyWork()
+        #expect(!AgentChatTurn.showsLiveWork(work, hasReplyIndicator: true))
+        work.noteRequest(number: 1)
+        work.phase = "waiting"
+        #expect(!AgentChatTurn.showsLiveWork(work, hasReplyIndicator: true))
+        #expect(AgentChatTurn.showsLiveWork(work, hasReplyIndicator: false))
+    }
+
+    @Test func assistantKeepsRunningAndFailedOperationDetails() {
+        var work = ReplyWork()
+        work.apply(operation: "op", tool: "shell", phase: "started", outcome: nil)
+        #expect(AgentChatTurn.showsLiveWork(work, hasReplyIndicator: true))
+        work.apply(operation: "op", tool: "shell", phase: "finished", outcome: "failed")
+        #expect(AgentChatTurn.showsLiveWork(work, hasReplyIndicator: true))
+    }
+
     private func model(_ fixture: Fixture, followUp: String) async throws -> AppModel {
         let tool = try fixture.callosum(followUp: followUp)
         let defaults = try #require(UserDefaults(suiteName: "callosum-activity-\(UUID().uuidString)"))
