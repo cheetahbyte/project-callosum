@@ -77,7 +77,10 @@ private let defaultStart = """
     echo 'conversation=conv-new run=run-n' >&2
     echo 'state=streaming' >&2
     printf 'H'
-    sleep 0.05
+    for i in $(/usr/bin/seq 1 500); do
+        [ -f "$root/release-preview" ] && break
+        sleep 0.02
+    done
     printf 'i'
     pwd -P > "$root/started"
     echo 'run=run-n outcome=completed partial=false' >&2
@@ -556,6 +559,7 @@ private func openConversation(_ model: AppModel, _ harness: Harness) async {
         #expect(model.detail == .newConversation)
         #expect(model.followUp?.conversationID == "conv-new")
         #expect(model.followUp?.runID == "run-n")
+        try Data().write(to: harness.fixture.root.appendingPathComponent("release-preview"))
         await task.value
 
         #expect(try harness.fixture.arguments(of: "start") == ["--", "resume"])
