@@ -32,6 +32,7 @@ func TestReadPrintsJSONViews(t *testing.T) {
 		return answer("ok\nassistant [failed]: still ok", usagePresent)
 	})
 	p.setenv(t)
+	startCurrentWorkspaceHost(t)
 	var out, diag bytes.Buffer
 	if code := run([]string{"--timeout", "5s", prompt}, &out, &diag); code != 0 {
 		t.Fatalf("status %d stderr %q", code, diag.String())

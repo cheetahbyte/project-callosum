@@ -267,6 +267,12 @@ private struct ThreadRow: View {
         .buttonStyle(NavigationRow(selected: selected))
         .accessibilityAddTraits(selected ? .isSelected : [])
         .help(thread.title)
+        .contextMenu {
+            Button("Open Chat") { model.openThread(thread) }
+            if model.canStopReply(in: thread) {
+                Button("Stop Reply") { model.stopReply(in: thread) }
+            }
+        }
     }
 }
 

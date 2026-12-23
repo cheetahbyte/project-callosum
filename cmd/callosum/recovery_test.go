@@ -85,7 +85,7 @@ func dataContains(t *testing.T, home, s string) bool {
 	t.Helper()
 	found := false
 	err := filepath.WalkDir(home, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
+		if err != nil || d.IsDir() || d.Type()&fs.ModeSocket != 0 {
 			return err
 		}
 		b, err := os.ReadFile(path) //nolint:gosec // Reads files under the test's own temporary data directory.
@@ -181,7 +181,7 @@ func TestBarrierSweep(t *testing.T) {
 			dir, home := workspace(t)
 			count := filepath.Join(t.TempDir(), "count")
 			p := newScripted(t, writer(write))
-			env := append(p.env(), "CALLOSUM_HOME="+home, "CALLOSUM_TEST_COUNT="+count)
+			env := runtimeFixtureEnv(append(p.env(), "CALLOSUM_HOME="+home, "CALLOSUM_TEST_COUNT="+count))
 			first := slices.Concat(env, []string{"CALLOSUM_TEST_BARRIER=" + tc.barrier})
 			if tc.barrier == "stopping" {
 				first = append(first, "CALLOSUM_TEST_INTERRUPT=1")
@@ -264,7 +264,7 @@ func TestBarrierSweep(t *testing.T) {
 func TestBarrierBeforeInputLeavesNoRun(t *testing.T) {
 	dir, home := workspace(t)
 	p := newScripted(t, func(int, wire.Request) string { return answer("ok", "") })
-	env := append(p.env(), "CALLOSUM_HOME="+home)
+	env := runtimeFixtureEnv(append(p.env(), "CALLOSUM_HOME="+home))
 	_, diag, code := runChild(t, dir, append(env, "CALLOSUM_TEST_BARRIER=before-input"), "--timeout", "5s", "PROMPT-1")
 	if code != killed || strings.Contains(diag, "conversation=") {
 		t.Fatalf("status %d stderr %q", code, diag)
@@ -298,7 +298,7 @@ func TestRetainedIncompleteBatch(t *testing.T) {
 	wb := callBlock("w2", "write", `{"path":"b.txt","content":"`+argB+`"}`)
 	wc := callBlock("w3", "write", `{"path":"c.txt","content":"`+argC+`"}`)
 	p := newScripted(t, writer(read, wb, wc))
-	env := append(p.env(), "CALLOSUM_HOME="+home, "CALLOSUM_TEST_COUNT="+count)
+	env := runtimeFixtureEnv(append(p.env(), "CALLOSUM_HOME="+home, "CALLOSUM_TEST_COUNT="+count))
 	_, diag, code := runChild(t, dir, append(env, "CALLOSUM_TEST_BARRIER=after-confirmation"), "--retain-context", "--timeout", "5s", "PROMPT-2")
 	if code != killed {
 		t.Fatalf("status %d: %s", code, diag)
@@ -371,6 +371,7 @@ func TestRetainedContinuationMatchesBaseline(t *testing.T) {
 		return answer("ok", "")
 	})
 	env := append(p.env(), "CALLOSUM_HOME="+home)
+	startSessionHost(t, dir, env)
 	_, diag, code := runChild(t, dir, env, "--retain-context", "--timeout", "5s", "PROMPT-3")
 	if code != 0 {
 		t.Fatalf("status %d: %s", code, diag)
@@ -394,7 +395,7 @@ func TestStoppedMidBatch(t *testing.T) {
 		callBlock("x", "write", `{"path":"x.txt","content":"x"}`),
 		callBlock("y", "write", `{"path":"y.txt","content":"y"}`),
 		callBlock("z", "write", `{"path":"z.txt","content":"z"}`)))
-	env := append(p.env(), "CALLOSUM_HOME="+home, "CALLOSUM_TEST_COUNT="+count)
+	env := runtimeFixtureEnv(append(p.env(), "CALLOSUM_HOME="+home, "CALLOSUM_TEST_COUNT="+count))
 	_, diag, code := runChild(t, dir, append(env, "CALLOSUM_TEST_INTERRUPT=2"), "--retain-context", "--timeout", "5s", "PROMPT-4")
 	if code != 130 {
 		t.Fatalf("status %d: %s", code, diag)
@@ -475,7 +476,7 @@ func TestLiveRunIsNotRecovered(t *testing.T) {
 		}
 		return answer("ok", "")
 	})
-	env := append(p.env(), "CALLOSUM_HOME="+home)
+	env := runtimeFixtureEnv(append(p.env(), "CALLOSUM_HOME="+home))
 	cmd, lines := startChild(t, dir, env, "--timeout", "1m", "PROMPT-5")
 	var conv, runID string
 	for line := range lines {
@@ -523,7 +524,7 @@ func TestConfirmationCommitFailureStopsTheRun(t *testing.T) {
 	p := newScripted(t, writer(
 		callBlock("w1", "write", `{"path":"one.txt","content":"1"}`),
 		callBlock("w2", "write", `{"path":"two.txt","content":"2"}`)))
-	env := append(p.env(), "CALLOSUM_HOME="+home, "CALLOSUM_TEST_COUNT="+count)
+	env := runtimeFixtureEnv(append(p.env(), "CALLOSUM_HOME="+home, "CALLOSUM_TEST_COUNT="+count))
 	_, diag, code := runChild(t, dir, append(env, "CALLOSUM_TEST_FAULT=lock-after-effect", "CALLOSUM_TEST_STORE_WAIT=300ms"),
 		"--timeout", "1m", "PROMPT-6")
 	if code != 1 {
@@ -558,7 +559,7 @@ func TestConfirmationCommitFailureStopsTheRun(t *testing.T) {
 func TestRequestIDDeduplicates(t *testing.T) {
 	dir, home := workspace(t)
 	p := newScripted(t, func(int, wire.Request) string { return answer("ok", "") })
-	env := append(p.env(), "CALLOSUM_HOME="+home)
+	env := runtimeFixtureEnv(append(p.env(), "CALLOSUM_HOME="+home))
 	_, diag, code := runChild(t, dir, env, "--request-id", "req-1", "PROMPT-7")
 	if code != 0 {
 		t.Fatalf("status %d: %s", code, diag)
@@ -595,6 +596,7 @@ func TestContinuationRefusals(t *testing.T) {
 	dir, home := workspace(t)
 	p := newScripted(t, func(int, wire.Request) string { return answer("ok", "") })
 	env := append(p.env(), "CALLOSUM_HOME="+home)
+	startSessionHost(t, dir, env)
 	_, diag, code := runChild(t, dir, env, strings.Repeat("long prompt ", 10))
 	if code != 0 {
 		t.Fatalf("status %d: %s", code, diag)
@@ -616,7 +618,7 @@ func TestContinuationRefusals(t *testing.T) {
 			"over the context limit of 50 bytes; start a new conversation, or raise --max-context-bytes (at most 262144); " +
 				"see what each turn takes with: callosum resume --context " + conv + "; or carry its prompts, tool record and latest answer " +
 				"into a new conversation with: callosum handoff " + conv + ` "prompt"; nothing was sent`},
-		{"other endpoint", append(slices.Clone(env), "SOMA_URL="+p.srv.URL+"/other"), []string{"resume", conv, "next"}, "different endpoint"},
+		{"other endpoint", runtimeFixtureEnv(append(slices.Clone(env), "SOMA_URL="+p.srv.URL+"/other")), []string{"resume", conv, "next"}, "different endpoint"},
 		{"unknown conversation", env, []string{"resume", "abcdef12", "next"}, "no conversation with that ID"},
 	} {
 		_, refused, status := runChild(t, dir, tc.env, tc.args...)
@@ -664,7 +666,7 @@ func setFormat(t *testing.T, home, runID string, format int) {
 func TestRecoveryReportsUnreadableRun(t *testing.T) {
 	dir, home := workspace(t)
 	p := newScripted(t, func(int, wire.Request) string { return answer("ok", "") })
-	env := append(p.env(), "CALLOSUM_HOME="+home)
+	env := runtimeFixtureEnv(append(p.env(), "CALLOSUM_HOME="+home))
 	_, diag, code := runChild(t, dir, append(env, "CALLOSUM_TEST_BARRIER=after-input"), "PROMPT-8")
 	if code != killed {
 		t.Fatalf("status %d: %s", code, diag)
@@ -693,6 +695,7 @@ func TestContinuationIsAnAgentRun(t *testing.T) {
 		return answer("ok", "")
 	})
 	env := append(p.env(), "CALLOSUM_HOME="+home)
+	startSessionHost(t, dir, env)
 	_, diag, code := runChild(t, dir, env, "PROMPT-9")
 	if code != 0 {
 		t.Fatalf("status %d: %s", code, diag)

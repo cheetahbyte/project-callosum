@@ -31,11 +31,31 @@ public enum HostedStatus: String, Sendable, Equatable, Decodable {
     case ended
 }
 
+/// A private, payload-free notice about the local runtime and its work history.
+public struct HostedDiagnostic: Sendable, Equatable, Decodable {
+    public let kind: String
+    public let message: String?
+    public let runID: String?
+    public let operationID: String?
+    public let tool: String?
+    public let reason: String?
+    public let outcome: String?
+    public let path: String?
+    public let loaded: Bool?
+
+    private enum CodingKeys: String, CodingKey {
+        case kind, message, runID = "run_id", operationID = "operation_id", tool, reason, outcome, path, loaded
+    }
+}
+
 /// A hosted run's state, complete up to `cursor`. It replaces everything a
 /// client knew about the run up to that cursor, including the text.
 public struct HostedSnapshot: Sendable, Equatable, Decodable {
     public let runID: String
     public let conversationID: String?
+    public let workspace: String?
+    public let ownerWorkspace: String?
+    public let diagnostics: [HostedDiagnostic]
     /// Read from the work history: nothing will be replayed.
     public let saved: Bool
     /// Live in another process; this host cannot stream or cancel it.
@@ -51,13 +71,16 @@ public struct HostedSnapshot: Sendable, Equatable, Decodable {
 
     private enum CodingKeys: String, CodingKey {
         case runID = "run_id", conversationID = "conversation_id", saved, notOwned = "not_owned"
-        case cursor, status, model, state, text, result
+        case cursor, status, model, state, text, result, workspace, ownerWorkspace = "owner_workspace", diagnostics
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         runID = try c.decode(String.self, forKey: .runID)
         conversationID = try c.decodeIfPresent(String.self, forKey: .conversationID).flatMap { $0.isEmpty ? nil : $0 }
+        workspace = try c.decodeIfPresent(String.self, forKey: .workspace).flatMap { $0.isEmpty ? nil : $0 }
+        ownerWorkspace = try c.decodeIfPresent(String.self, forKey: .ownerWorkspace).flatMap { $0.isEmpty ? nil : $0 }
+        diagnostics = try c.decodeIfPresent([HostedDiagnostic].self, forKey: .diagnostics) ?? []
         saved = try c.decodeIfPresent(Bool.self, forKey: .saved) ?? false
         notOwned = try c.decodeIfPresent(Bool.self, forKey: .notOwned) ?? false
         cursor = try c.decode(UInt64.self, forKey: .cursor)
@@ -128,6 +151,7 @@ public struct HostedEvent: Sendable, Equatable, Decodable {
     public let tool: Tool?
     public let steering: Steering?
     public let result: HostedResult?
+    public let diagnostic: HostedDiagnostic?
     public let request: Request?
 
     public struct Request: Sendable, Equatable, Decodable {
@@ -282,7 +306,8 @@ public struct HostBridge: Sendable {
     /// Never resent automatically: on a failure that `mayHaveStarted`, resend
     /// with the same `requestID` only when the user asks.
     public func start(requestID: String, prompt: String, conversationID: String? = nil,
-                      modelChoice: TurnModelChoice = .init(), skill: String? = nil, attachments: [URL] = []) async throws -> HostedStart {
+                      modelChoice: TurnModelChoice = .init(), skill: String? = nil, attachments: [URL] = [],
+                      options: ConversationStartOptions = .init()) async throws -> HostedStart {
         try Self.require(requestID, "request ID")
         try Self.require(prompt, "message")
         if let conversationID { try Self.require(conversationID, "conversation ID") }
@@ -296,6 +321,17 @@ public struct HostBridge: Sendable {
         request.upstream = choice.upstream.isEmpty ? nil : choice.upstream
         request.model = choice.model.isEmpty ? nil : choice.model
         request.effort = choice.effort?.rawValue
+        func field(_ value: String) -> String? {
+            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed
+        }
+        request.name = field(options.name)
+        request.machine = field(options.machine)
+        if options.worktree {
+            request.worktree = true
+            request.revision = field(options.revision)
+            request.branch = field(options.branch)
+        }
         let reply = try await call(request, type: "started", as: StartReply.self)
         return HostedStart(run: reply.run, duplicate: reply.duplicate ?? false)
     }
@@ -390,11 +426,18 @@ public struct HostBridge: Sendable {
         var skill: String?
         var attachments: [String]?
 
+        var name: String?
+        var worktree: Bool?
+        var revision: String?
+        var branch: String?
+        var machine: String?
+
         init(op: String) { self.op = op }
 
         private enum CodingKeys: String, CodingKey {
             case version, op, requestID = "request_id", prompt, conversationID = "conversation_id"
             case runID = "run_id", after, message, upstream, model, effort, skill, attachments
+            case name, worktree, revision, branch, machine
         }
     }
 

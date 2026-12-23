@@ -29,8 +29,11 @@ SELECT DISTINCT workspace FROM conversations;
 SELECT c.id, c.updated_at, latest.outcome, rec.disposition,
        CAST(CASE WHEN EXISTS (SELECT 1 FROM assistant_work a WHERE a.run_id = initial.id)
                  THEN '' ELSE coalesce(m.content, '') END AS TEXT) AS first_prompt,
-       CAST(coalesce(linked.work_id, pending.work_id, '') AS TEXT) AS assignment_id
+       CAST(CASE WHEN settings.launch_choice = 'assistant conversation' THEN ''
+                 ELSE coalesce(linked.work_id, pending.work_id, '') END AS TEXT) AS assignment_id,
+       CAST(coalesce(settings.name, '') AS TEXT) AS name
 FROM conversations c
+LEFT JOIN conversation_settings settings ON settings.conversation_id = c.id
 LEFT JOIN runs initial ON initial.conversation_id = c.id AND initial.seq = 1
 LEFT JOIN messages m ON m.run_id = initial.id AND m.role = 'user'
 LEFT JOIN work_runs w ON w.run_id = initial.id
@@ -908,9 +911,12 @@ JOIN work_runs source_run ON source_run.run_id = source.id
 JOIN project_agent_runs source_receipt ON source_receipt.request_id = source_run.client_request_id
     AND source_receipt.work_id = chat.work_id
     AND (source_receipt.run_id IS NULL OR source_receipt.run_id = source.id)
-JOIN project_work assignment ON assignment.id = 'chat-' || source.id AND assignment.kind = 'assignment'
+JOIN project_work assignment ON assignment.kind = 'assignment'
+    AND ((assignment.id = 'chat-' || source.id AND assignment.workspace = chat_work.workspace)
+         OR assignment.id GLOB 'chat-' || source.id || '-w[0-3]')
     AND assignment.project_id = chat.project_id AND assignment.assistant_id = chat.assistant_id
-    AND assignment.workspace = chat_work.workspace
+JOIN project_workspaces assignment_checkout ON assignment_checkout.workspace = assignment.workspace
+    AND assignment_checkout.project_id = chat.project_id
 JOIN project_agent_runs receipt ON receipt.request_id = 'project-assignment:' || assignment.id AND receipt.work_id = assignment.id
 JOIN work_runs accepted ON accepted.client_request_id = receipt.request_id
     AND (receipt.run_id IS NULL OR receipt.run_id = accepted.run_id)
@@ -918,10 +924,10 @@ JOIN runs session ON session.id = accepted.run_id AND session.seq = 1
     AND session.conversation_id <> source_conversation.id
     AND (assignment.conversation_id IS NULL OR assignment.conversation_id = session.conversation_id)
 JOIN conversations session_conversation ON session_conversation.id = session.conversation_id
-    AND session_conversation.workspace = chat_work.workspace
+    AND session_conversation.workspace = assignment.workspace
 LEFT JOIN recoveries recovery ON recovery.run_id = session.id
 WHERE chat_work.conversation_id = sqlc.arg(conversation) AND chat_work.workspace = sqlc.arg(workspace)
-ORDER BY source.seq DESC LIMIT sqlc.arg(max_sessions);
+ORDER BY source.seq DESC, assignment.id LIMIT sqlc.arg(max_sessions);
 
 -- name: InsertProjectSessionReply :execrows
 INSERT INTO project_session_replies (run_id, session_run_id) VALUES (?, ?)
@@ -1029,3 +1035,19 @@ ON CONFLICT (assistant_id) DO UPDATE SET shape = excluded.shape, material = excl
 
 -- name: ListAssistantAvatars :many
 SELECT * FROM assistant_avatars;
+
+-- name: GetConversationSettings :one
+SELECT name, machine, launch_choice FROM conversation_settings WHERE conversation_id = ?;
+
+-- name: InsertConversationSettings :exec
+INSERT INTO conversation_settings (conversation_id, name, machine, launch_choice) VALUES (?, ?, ?, ?);
+
+-- name: SetConversationMachine :exec
+INSERT INTO conversation_settings (conversation_id, name, machine, launch_choice) VALUES (?, '', ?, '')
+ON CONFLICT(conversation_id) DO UPDATE SET machine = excluded.machine;
+
+-- name: InsertRunMachineChoice :exec
+INSERT INTO run_machine_choices (run_id, selector) VALUES (?, ?);
+
+-- name: GetRunMachineChoice :one
+SELECT selector FROM run_machine_choices WHERE run_id = ?;

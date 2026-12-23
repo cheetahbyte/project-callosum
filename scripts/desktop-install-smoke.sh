@@ -20,13 +20,19 @@ app="$scratch/Test Applications/Callosum.app"
 install_app() { scripts/install-desktop.sh "$scratch/Test Applications"; }
 install_app
 /usr/bin/codesign --verify --strict --deep "$app"
-# A signed v2 bundle (before the Computer helper) is safe to upgrade.
-rm "$app/Contents/MacOS/callosum-computer"
-printf '%s\n' 'project-callosum local desktop package v2' > "$app/Contents/Resources/callosum-local-package"
-/usr/bin/codesign --force --sign - --timestamp=none "$app"
-first=$(stat -f %i "$app")
-install_app
-[[ $(stat -f %i "$app") != "$first" && -x "$app/Contents/MacOS/callosum-computer" ]]
+# Both older signed layouts are safe to upgrade.
+legacy="$app/Contents/MacOS/callosum-computer"
+for version in 2 3; do
+    rm "$legacy"
+    if [[ $version == 3 ]]; then
+        cp "$app/Contents/MacOS/callosum" "$legacy"
+    fi
+    printf '%s\n' "project-callosum local desktop package v$version" > "$app/Contents/Resources/callosum-local-package"
+    /usr/bin/codesign --force --sign - --timestamp=none "$app"
+    first=$(stat -f %i "$app")
+    install_app
+    [[ $(stat -f %i "$app") != "$first" && -L "$legacy" && $(readlink "$legacy") == callosum ]]
+done
 install_app
 /usr/bin/codesign --verify --strict --deep "$app"
 current=$(stat -f %i "$app")

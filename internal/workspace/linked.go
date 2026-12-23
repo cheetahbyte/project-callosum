@@ -32,6 +32,11 @@ type Linked struct {
 // Provision deletes nothing it did not just create empty. Nothing removes a
 // provisioned workspace: see spec 0035.
 func Provision(ctx context.Context, source, revision, root string) (Linked, error) {
+	return ProvisionBranch(ctx, source, revision, root, "")
+}
+
+// ProvisionBranch provisions a worktree and optionally creates a new branch.
+func ProvisionBranch(ctx context.Context, source, revision, root, branch string) (Linked, error) {
 	if revision == "" {
 		revision = "HEAD"
 	}
@@ -44,6 +49,14 @@ func Provision(ctx context.Context, source, revision, root string) (Linked, erro
 	source, err := filepath.EvalSymlinks(source)
 	if err != nil {
 		return Linked{}, fmt.Errorf("%s: %s: %w", source, reason(err), ErrInvalid)
+	}
+	if branch != "" {
+		if strings.HasPrefix(branch, "-") || branch == "HEAD" {
+			return Linked{}, fmt.Errorf("invalid branch %q: %w", branch, ErrInvalid)
+		}
+		if _, refErr := git(ctx, source, "check-ref-format", "refs/heads/"+branch); refErr != nil {
+			return Linked{}, fmt.Errorf("invalid branch %q: %w", branch, refErr)
+		}
 	}
 	repository, err := git(ctx, source, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	if err != nil {
@@ -74,7 +87,13 @@ func Provision(ctx context.Context, source, revision, root string) (Linked, erro
 	if err := os.Mkdir(path, 0o700); err != nil {
 		return Linked{}, err
 	}
-	if _, err := git(ctx, source, "worktree", "add", "--detach", "--quiet", "--", path, base); err != nil {
+	args := []string{"worktree", "add", "--quiet"}
+	if branch == "" {
+		args = append(args, "--detach")
+	} else {
+		args = append(args, "-b", branch)
+	}
+	if _, err := git(ctx, source, append(args, "--", path, base)...); err != nil {
 		_ = os.Remove(path) // Succeeds only while the directory is still empty.
 		return Linked{}, err
 	}

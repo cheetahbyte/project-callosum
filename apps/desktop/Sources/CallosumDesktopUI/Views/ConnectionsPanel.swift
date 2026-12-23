@@ -126,20 +126,13 @@ struct ConnectionsPanel: View {
             case .thisMac:
                 aboutSection(node)
                 checkoutSection
-                if services.context?.computerTool == nil {
+                connectorSection
+                if services.hub == nil {
                     Section("Computer Hub") {
-                        Text("callosum-computer was not found next to callosum. Install matching versions of both to connect computers.")
-                            .foregroundStyle(.secondary)
+                        Text("CALLOSUM_HOME must be an absolute path.").foregroundStyle(.secondary)
                     }
                 } else {
-                    connectorSection
-                    if services.hub == nil {
-                        Section("Computer Hub") {
-                            Text("CALLOSUM_HOME must be an absolute path.").foregroundStyle(.secondary)
-                        }
-                    } else {
-                        hubSection
-                    }
+                    hubSection
                 }
             case .checkout: checkoutSection
             case .host(let address):
@@ -321,7 +314,7 @@ struct ConnectionsPanel: View {
                         Button("Done") { computers.forgetInvitation() }
                     } label: {
                         Text(verbatim: "Invitation for \(invitation.name)")
-                        Text("On that Mac, paste it in Settings → Connections → Connect This Mac. Without the app, run callosum-computer setup there. It works once.")
+                        Text("On that Mac, paste it in Settings → Connections → Connect This Mac. Without the app, run callosum computer setup there. It works once.")
                         if invitation.expires > .now {
                             Text("Expires in \(Text(timerInterval: .now...invitation.expires))").monospacedDigit()
                         }

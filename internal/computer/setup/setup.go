@@ -27,7 +27,7 @@ import (
 // LocalNetworkHelp explains a macOS permission that nothing here can check or
 // grant.
 const LocalNetworkHelp = `On a Mac, open System Settings > Privacy & Security > Local Network on this
-computer (in a VM: inside the guest) and allow callosum-computer or Callosum.
+computer (in a VM: inside the guest) and allow callosum or Callosum.
 Without it the connector gets "no route to host", even when the same address
 works in Terminal: macOS exempts commands run in Terminal, not background
 services. It is separate from Accessibility and Screen Recording.`

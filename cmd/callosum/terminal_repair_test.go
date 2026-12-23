@@ -62,7 +62,9 @@ func TestInteractiveRepairWithoutFlags(t *testing.T) {
 		}
 		return answer("done checking", "")
 	})
-	term := startTTY(t, dir, append(provider.env(), "CALLOSUM_HOME="+t.TempDir(), "TERM=xterm-256color", "NO_COLOR=1"))
+	env := append(provider.env(), "CALLOSUM_HOME="+shortHome(t), "TERM=xterm-256color", "NO_COLOR=1")
+	startSessionHost(t, dir, env)
+	term := startTTY(t, dir, env)
 	term.expect("new > ")
 	term.write("fix and test\r")
 	term.expect("done checking")

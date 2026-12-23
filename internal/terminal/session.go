@@ -370,7 +370,7 @@ func (p progress) parts() []string {
 // work is a turn being sent.
 type work struct {
 	prompt string
-	cancel context.CancelFunc
+	cancel context.CancelCauseFunc
 	events chan Event
 	done   chan sent
 	p      progress
@@ -388,7 +388,7 @@ func (s *Session) start(ctx context.Context, prompt string) *work {
 
 // startTurn sends turn.
 func (s *Session) startTurn(ctx context.Context, turn Turn) *work {
-	run, cancel := context.WithCancel(ctx)
+	run, cancel := context.WithCancelCause(ctx)
 	turn = s.choose(turn)
 	w := &work{prompt: turn.Prompt, cancel: cancel, events: make(chan Event), done: make(chan sent, 1), p: progress{start: time.Now()}}
 	done := s.edit.done
@@ -411,7 +411,7 @@ func (s *Session) send(ctx context.Context, prompt string) {
 
 // follow renders work until it ends.
 func (s *Session) follow(ctx context.Context, w *work) {
-	defer w.cancel()
+	defer w.cancel(nil)
 	var tick <-chan time.Time
 	if s.Styled {
 		ticker := time.NewTicker(250 * time.Millisecond)
@@ -433,12 +433,12 @@ func (s *Session) follow(ctx context.Context, w *work) {
 				break
 			}
 			w.p.stopping = true
-			w.cancel()
+			w.cancel(ErrInterruptRun)
 			s.screen.line("interrupting the run", true)
 		case <-stopped:
 			stopped = nil
 			w.p.stopping = true
-			w.cancel()
+			w.cancel(nil)
 		case <-tick:
 		}
 		s.screen.showStatus(w.p.parts()...)

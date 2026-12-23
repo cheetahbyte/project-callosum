@@ -7,6 +7,9 @@ extension RunningProcess where Event == FollowUpEvent {
     /// Interrupts the follow-up with SIGINT so the command records
     /// cancellation; it is terminated only if it has not exited after 10 s.
     public func stop() { interrupt() }
+
+    /// Ends a host-backed command’s observation without an interrupt.
+    public func detach() { terminate() }
 }
 
 /// An event of a follow-up.
@@ -68,6 +71,13 @@ public struct Progress: Sendable, Equatable {
     public var line: String
 
     public var runID: String? { fields["run"] }
+
+    /// The registered checkout of a worktree start. An unreadable path is never used.
+    public var checkout: String? {
+        guard kind == .accepted, let encoded = fields["checkout_b64"], let bytes = Data(base64Encoded: encoded),
+              let path = String(data: bytes, encoding: .utf8), path.hasPrefix("/"), !path.contains("\0") else { return nil }
+        return path
+    }
 
     init?(_ line: String) {
         self.line = line

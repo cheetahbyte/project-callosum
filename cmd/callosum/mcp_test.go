@@ -47,6 +47,7 @@ func TestMCPFlagIsRefusedBeforeAnythingIsSent(t *testing.T) {
 	writeFile(t, legacy, `{"name":"fake","command":["/usr/bin/true"],"tools":["echo"]}`)
 	p := newScripted(t, func(int, wire.Request) string { return answer("unexpected", "") })
 	p.setenv(t)
+	startCurrentWorkspaceHost(t)
 	for _, tc := range []struct {
 		args []string
 		want string
@@ -123,6 +124,7 @@ func TestInteractiveFlagAttachesMCPToOrdinaryTurns(t *testing.T) {
 		return answer("done", "")
 	})
 	p.setenv(t)
+	startCurrentWorkspaceHost(t)
 	dir := t.TempDir()
 	inPath := filepath.Join(dir, "in")
 	writeFile(t, inPath, "use the server\n")
@@ -165,6 +167,7 @@ func TestDurableRunSavesMCPEffects(t *testing.T) {
 		return answer("finished", "")
 	})
 	p.setenv(t)
+	startCurrentWorkspaceHost(t)
 	var out, diag bytes.Buffer
 	if code := run([]string{"--timeout", "20s", "--mcp-server", def, "use the server"}, &out, &diag); code != 0 || out.String() != "finished" {
 		t.Fatalf("status %d stdout %q stderr %q", code, out.String(), diag.String())

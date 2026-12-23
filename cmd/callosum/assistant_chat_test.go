@@ -48,7 +48,9 @@ func TestAssistantChatUsage(t *testing.T) {
 }
 
 func TestAssistantChatUsesSelectedTargetWithoutProviderDefaults(t *testing.T) {
+	_ = sessionBinary(t) // Build before the skill fixture replaces HOME.
 	workspace(t)
+	t.Setenv("CALLOSUM_HOME", shortHome(t))
 	gateway := newScripted(t, func(int, wire.Request) string { return answer("reply", "") })
 	gateway.setenv(t)
 	t.Setenv("SOMA_UPSTREAM", "")
@@ -57,6 +59,7 @@ func TestAssistantChatUsesSelectedTargetWithoutProviderDefaults(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	putDesktopSkill(t, home, "review", "---\nname: review\ndescription: Review\n---\nUSER_REVIEW_BODY\n")
+	chatFixtureHost(t)
 	assistantOK(t, "chat", "--upstream", "alternate", "--model", "other-model", "--effort", "high", "--skill", "review", id, "hello")
 	reqs := gateway.requests()
 	if len(reqs) != 1 || reqs[0].Model != "other-model" || reqs[0].Thinking != "high" || gateway.lastUpstream() != "alternate" {
@@ -69,7 +72,7 @@ func TestAssistantChatUsesSelectedTargetWithoutProviderDefaults(t *testing.T) {
 
 func TestAssistantChatShowsPersistentTranscriptAcrossDirectories(t *testing.T) {
 	t.Chdir(t.TempDir())
-	home := t.TempDir()
+	home := shortHome(t)
 	t.Setenv("CALLOSUM_HOME", home)
 	gateway := newScripted(t, func(i int, _ wire.Request) string {
 		if i == 0 {
@@ -83,6 +86,7 @@ func TestAssistantChatShowsPersistentTranscriptAcrossDirectories(t *testing.T) {
 		t.Fatalf("new transcript: %q", empty)
 	}
 
+	chatFixtureHost(t)
 	out, diag, code := assistantRun(t, "chat", "--model", "fixture-model", id, "hello")
 	if code != 0 || out != "first reply" {
 		t.Fatalf("chat: status %d, stdout %q, stderr %q", code, out, diag)
@@ -92,6 +96,7 @@ func TestAssistantChatShowsPersistentTranscriptAcrossDirectories(t *testing.T) {
 	wantParts(t, diag, "outcome=completed")
 	env := append(gateway.env(), "CALLOSUM_HOME="+home)
 	dir := t.TempDir()
+	startSessionHost(t, dir, env)
 	out, diag, code = runChild(t, dir, env, "assistant", "chat", id, "-second message")
 	if code != 0 || out != "second reply" {
 		t.Fatalf("second chat: status %d, stdout %q, stderr %q", code, out, diag)
@@ -126,10 +131,11 @@ func TestAssistantChatShowsPersistentTranscriptAcrossDirectories(t *testing.T) {
 
 func TestAssistantChatFailureReportsOutcome(t *testing.T) {
 	t.Chdir(t.TempDir())
-	t.Setenv("CALLOSUM_HOME", t.TempDir())
+	t.Setenv("CALLOSUM_HOME", shortHome(t))
 	gateway := newScripted(t, func(int, wire.Request) string { return "error:fixture failed" })
 	gateway.setenv(t)
 	id := field(t, assistantOK(t, "create", "ada"), "assistant=")
+	chatFixtureHost(t)
 	out, diag, code := assistantRun(t, "chat", id, "hello")
 	if code != 1 || out != "" {
 		t.Fatalf("failed chat: status %d, stdout %q, stderr %q", code, out, diag)
@@ -142,7 +148,7 @@ func TestAssistantChatFailureReportsOutcome(t *testing.T) {
 }
 
 func TestAssistantChatStreamsBeforeInterrupt(t *testing.T) {
-	dir, home := t.TempDir(), t.TempDir()
+	dir, home := t.TempDir(), shortHome(t)
 	t.Setenv("CALLOSUM_HOME", home)
 	id := field(t, assistantOK(t, "create", "ada"), "assistant=")
 	gateway := newAbortingGateway(t)
@@ -152,6 +158,7 @@ func TestAssistantChatStreamsBeforeInterrupt(t *testing.T) {
 	cmd.Dir = dir
 	cmd.Env = append(gateway.env(), "CALLOSUM_TEST_CHILD=1", "CALLOSUM_HOME="+home)
 	var diag bytes.Buffer
+	startSessionHost(t, dir, cmd.Env)
 	cmd.Stderr = &diag
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -178,4 +185,13 @@ func TestAssistantChatStreamsBeforeInterrupt(t *testing.T) {
 		t.Fatalf("cancelled chat: %v, stderr %q", err, &diag)
 	}
 	wantParts(t, diag.String(), "conversation=", "run=", "outcome=cancelled")
+}
+
+func chatFixtureHost(t *testing.T) {
+	t.Helper()
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	startSessionHost(t, dir, os.Environ())
 }

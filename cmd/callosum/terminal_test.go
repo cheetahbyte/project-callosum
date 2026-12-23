@@ -152,7 +152,9 @@ func (p *tty) echo() bool {
 
 func TestNoArgumentsOnTerminalStartsSession(t *testing.T) {
 	p := newProvider(t, func(_ int, s *liveStream) { s.answer("hello back") })
-	term := startTTY(t, t.TempDir(), p.env(t, "NO_COLOR=1"))
+	dir, env := t.TempDir(), p.env(t, "NO_COLOR=1")
+	startSessionHost(t, dir, env)
+	term := startTTY(t, dir, env)
 	term.expect("callosum · ")
 	term.expect(" · /help lists commands")
 	term.expect("new > ")
@@ -234,7 +236,9 @@ func TestCtrlCInterruptsRunAndConversationContinues(t *testing.T) {
 		}
 		s.answer("resumed")
 	})
-	term := startTTY(t, t.TempDir(), p.env(t, "NO_COLOR=1"))
+	dir, env := t.TempDir(), p.env(t, "NO_COLOR=1")
+	startSessionHost(t, dir, env)
+	term := startTTY(t, dir, env)
 	term.expect("new > ")
 	term.write("first question\n")
 	p.next(0)
@@ -284,7 +288,9 @@ func TestDraftTypedDuringRunSurvivesCompletion(t *testing.T) {
 		}
 		s.answer(" done")
 	})
-	term := startTTY(t, t.TempDir(), p.env(t, "NO_COLOR=1"))
+	dir, env := t.TempDir(), p.env(t, "NO_COLOR=1")
+	startSessionHost(t, dir, env)
+	term := startTTY(t, dir, env)
 	term.expect(" > ")
 	term.write("first\n")
 	p.next(0)
@@ -347,7 +353,9 @@ func followUpAndSteering(t *testing.T, args ...string) {
 			s.answer("revised answer")
 		}
 	})
-	term := startTTY(t, t.TempDir(), p.env(t, "NO_COLOR=1"), args...)
+	dir, env := t.TempDir(), p.env(t, "NO_COLOR=1")
+	startSessionHost(t, dir, env)
+	term := startTTY(t, dir, env, args...)
 	term.expect("new > ")
 	term.write(prompt + "\r")
 	p.next(0)
@@ -407,7 +415,9 @@ func TestTerminationDuringRunRestoresTerminal(t *testing.T) {
 		s.text("partial")
 		s.block()
 	})
-	term := startTTY(t, t.TempDir(), p.env(t, "NO_COLOR=1"))
+	dir, env := t.TempDir(), p.env(t, "NO_COLOR=1")
+	startSessionHost(t, dir, env)
+	term := startTTY(t, dir, env)
 	term.expect(" > ")
 	term.write("work\n")
 	p.next(0)
@@ -429,6 +439,7 @@ func TestTerminationDuringRunRestoresTerminal(t *testing.T) {
 func TestResumeInTerminal(t *testing.T) {
 	p := newProvider(t, func(n int, s *liveStream) { s.answer([]string{"noted", "again"}[n]) })
 	dir, env := t.TempDir(), p.env(t, "NO_COLOR=1")
+	startSessionHost(t, dir, env)
 	id, run := saved(t, dir, env, "remember me")
 	p.next(0)
 
@@ -475,7 +486,9 @@ func TestResumeInTerminal(t *testing.T) {
 // ends each whose model does not answer.
 func TestTerminalLimitsBoundEveryOrdinaryTurn(t *testing.T) {
 	p := newProvider(t, func(_ int, s *liveStream) { s.block() })
-	term := startTTY(t, t.TempDir(), p.env(t, "NO_COLOR=1"), "--max-requests", "1", "--max-calls", "1", "--timeout", "2s")
+	dir, env := t.TempDir(), p.env(t, "NO_COLOR=1")
+	startSessionHost(t, dir, env)
+	term := startTTY(t, dir, env, "--max-requests", "1", "--max-calls", "1", "--timeout", "2s")
 	term.expect(" · --timeout 2s --max-requests 1 --max-calls 1 · /help lists commands")
 	for i, prompt := range []string{"first", "second"} {
 		term.expect(" > ")
@@ -504,7 +517,9 @@ func TestTerminalTimeoutBoundsOrdinaryTurn(t *testing.T) {
 		}
 		s.answer("in time")
 	})
-	term := startTTY(t, t.TempDir(), p.env(t, "NO_COLOR=1"), "--timeout", "2s")
+	dir, env := t.TempDir(), p.env(t, "NO_COLOR=1")
+	startSessionHost(t, dir, env)
+	term := startTTY(t, dir, env, "--timeout", "2s")
 	term.expect(" · --timeout 2s · /help lists commands")
 	term.expect(" > ")
 	start := time.Now()
@@ -533,6 +548,7 @@ func TestTerminalTimeoutBoundsOrdinaryTurn(t *testing.T) {
 func TestContextAndHandoffInTerminal(t *testing.T) {
 	p := newProvider(t, func(n int, s *liveStream) { s.answer([]string{"noted", "handed"}[n]) })
 	dir, env := t.TempDir(), p.env(t, "NO_COLOR=1")
+	startSessionHost(t, dir, env)
 	id, _ := saved(t, dir, env, "remember me")
 	p.next(0)
 
@@ -569,7 +585,7 @@ func TestModelTextCannotControlTheTerminal(t *testing.T) {
 	const shown = "before ^[]0;owned^G^[]52;c;ZXZpbA==^G^[[2J after"
 	p := newProvider(t, func(_ int, s *liveStream) { s.answer(takeover) })
 	dir, env := t.TempDir(), p.env(t, "NO_COLOR=1")
-
+	startSessionHost(t, dir, env)
 	term := startTTY(t, dir, env)
 	term.expect(" > ")
 	term.write("hi\r")
@@ -599,7 +615,9 @@ func TestModelTextCannotControlTheTerminal(t *testing.T) {
 // the answer reaches it byte for byte.
 func TestPipedPromptKeepsModelTextAsSent(t *testing.T) {
 	p := newProvider(t, func(_ int, s *liveStream) { s.answer(takeover) })
-	out, diag, code := runPiped(t, t.TempDir(), p.env(t), "", "--", "hi")
+	dir, env := t.TempDir(), p.env(t)
+	startSessionHost(t, dir, env)
+	out, diag, code := runPiped(t, dir, env, "", "--", "hi")
 	if code != 0 || out != takeover {
 		t.Fatalf("exit %d, stdout %q, stderr %q", code, out, diag)
 	}
@@ -622,7 +640,9 @@ func TestTerminalShowsHowShellCommandsEnded(t *testing.T) {
 			s.answer("checked")
 		}
 	})
-	term := startTTY(t, t.TempDir(), p.env(t, "NO_COLOR=1"))
+	dir, env := t.TempDir(), p.env(t, "NO_COLOR=1")
+	startSessionHost(t, dir, env)
+	term := startTTY(t, dir, env)
 	term.expect(" > ")
 	term.write("check it\r")
 	term.expect("· tool shell exit 1\r\n")
@@ -651,7 +671,9 @@ func TestCtrlCKeepsDraftWhileCancellingPendingQuestion(t *testing.T) {
 		}
 		s.answer("continued")
 	})
-	term := startTTY(t, t.TempDir(), p.env(t, "NO_COLOR=1"))
+	dir, env := t.TempDir(), p.env(t, "NO_COLOR=1")
+	startSessionHost(t, dir, env)
+	term := startTTY(t, dir, env)
 	term.expect("new > ")
 	term.write("primary\r")
 	p.next(0)
@@ -686,7 +708,9 @@ func TestCtrlCKeepsDraftWhileCancellingPendingQuestion(t *testing.T) {
 
 func TestTerminalSlashCompletionFillsWithoutDispatch(t *testing.T) {
 	p := newProvider(t, func(_ int, s *liveStream) { s.answer("unexpected") })
-	term := startTTY(t, t.TempDir(), p.env(t, "NO_COLOR=1"))
+	dir, env := t.TempDir(), p.env(t, "NO_COLOR=1")
+	startSessionHost(t, dir, env)
+	term := startTTY(t, dir, env)
 	term.expect("new > ")
 	term.write("/pw")
 	term.expect("> /pwd")
@@ -704,6 +728,7 @@ func TestTerminalSlashCompletionFillsWithoutDispatch(t *testing.T) {
 func TestTerminalResumePickerAndSearchPreserveDraft(t *testing.T) {
 	p := newProvider(t, func(_ int, s *liveStream) { s.answer("answer marker") })
 	dir, env := t.TempDir(), p.env(t, "NO_COLOR=1")
+	startSessionHost(t, dir, env)
 	id, _ := saved(t, dir, env, "saved prompt")
 	term := startTTY(t, dir, env)
 	term.expect("new > ")

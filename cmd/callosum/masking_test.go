@@ -101,6 +101,7 @@ func TestShrinkingHeadroomMasksOlderResultsAndRecallReadsThemBack(t *testing.T) 
 	}
 	p := newScripted(t, maskStep)
 	env := append(p.env(), "CALLOSUM_HOME="+home)
+	startSessionHost(t, dir, env)
 	offline := []string{"CALLOSUM_HOME=" + home}
 	view := func(conv string) (headroom, string) {
 		t.Helper()

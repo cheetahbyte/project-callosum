@@ -154,7 +154,7 @@ func (f *fixture) hubJob(listen string) Job {
 	f.Helper()
 	return Job{
 		Role: RoleHub, Executable: f.write("callosum-computer", "#!/bin/sh\n", 0o700), Directory: f.home,
-		Args: []string{"runtime", "serve", "--state", f.mkdir("hub"), "--listen", listen},
+		Args: []string{"computer", "hub", "serve", "--state", f.mkdir("hub"), "--listen", listen},
 	}
 }
 

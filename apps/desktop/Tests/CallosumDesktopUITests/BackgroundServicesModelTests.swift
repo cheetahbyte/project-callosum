@@ -14,21 +14,24 @@ import Testing
         #expect(h.services.runtime?.status.value?.installed == false)
         #expect(h.services.hub?.status.value?.installed == false)
         #expect(h.services.connector?.status.value?.installed == false)
-        #expect(Set(h.calls().map { $0.split(separator: " ").dropFirst().first ?? "" }) == ["status", "computers"])
+        #expect(Set(h.calls()) == [
+            "runtime status @checkout", "computer status @", "computer hub status @",
+            "computer hub computers --state \(h.fixture.root.path)/data/computers @",
+        ])
     }
 
     @Test func installingTheCheckoutHostMakesTheAppUseIt() async throws {
         let h = try await Harness()
         defer { h.remove() }
-        #expect(h.app.runMode == .local)
+        #expect(h.app.hostAvailability.host == nil)
         try h.fixture.bridge()
         try h.fixture.write("", to: "host-follows-service")
         await h.perform(.install, on: h.services.runtime)
         #expect(h.services.runtime?.status.value?.running == true)
-        #expect(h.app.runMode == .hosted)
+        #expect(h.app.hostAvailability.host != nil)
         await h.perform(.stop, on: h.services.runtime)
         #expect(h.services.runtime?.status.value == ServiceStatus(installed: true, running: false, label: "test.checkout"))
-        #expect(h.app.runMode == .local)
+        #expect(h.app.hostAvailability.host == nil)
     }
 
     @Test func aRunningServiceIsNotTakenForAnAnsweringHost() async throws {
@@ -36,7 +39,7 @@ import Testing
         defer { h.remove() }
         await h.perform(.install, on: h.services.runtime)
         #expect(h.services.runtime?.status.value?.running == true)
-        #expect(h.app.hostAvailability.host == nil && h.app.runMode == .local)
+        #expect(h.app.hostAvailability.host == nil)
         await h.perform(.install, on: h.services.hub, listen: "10.0.0.2:7777")
         #expect(h.services.hub?.status.value?.running == true)
         #expect(h.services.computers?.isAnswering == false)
@@ -126,7 +129,7 @@ import Testing
         let h = try await Harness()
         defer { h.remove() }
         await h.perform(.install, on: h.services.hub, listen: "10.0.0.2:7777")
-        #expect(h.calls().contains("runtime install --state \(h.fixture.root.path)/data/computers --listen 10.0.0.2:7777 @"))
+        #expect(h.calls().contains("computer hub install --state \(h.fixture.root.path)/data/computers --listen 10.0.0.2:7777 @"))
     }
 
     @Test func openingAPortAndInterruptingWorkAreExplained() throws {
@@ -159,7 +162,7 @@ import Testing
         #expect(await connector.connect(try h.invitations("two")).value)
         #expect(connector.failure == nil && connector.action == nil)
         #expect(h.received() == ["callosum-pair-1.one", "callosum-pair-1.two"])
-        #expect(h.calls().filter { $0.hasPrefix("setup") } == ["setup --stdin @", "setup --stdin @"])
+        #expect(h.calls().filter { $0.hasPrefix("computer setup") } == ["computer setup --stdin @", "computer setup --stdin @"])
     }
 
     @Test func aFailedSetupKeepsTheConnectorThatRuns() async throws {
@@ -190,7 +193,7 @@ import Testing
         try h.fixture.write("", to: "setup.hold")
         let connector = try #require(h.services.connector)
         let work = connector.connect(try h.invitations("one"))
-        await until { h.calls().contains("setup --stdin @") }
+        await until { h.calls().contains("computer setup --stdin @") }
         #expect(await connector.connect(try h.invitations("two")).value == false)
         h.services.leave()
         try FileManager.default.removeItem(at: h.fixture.root.appendingPathComponent("setup.hold"))
@@ -224,7 +227,7 @@ import Testing
         #expect(h.calls().allSatisfy { !$0.contains("secret-token") })
         let mini = try #require(computers.list.value?.first)
         await computers.revoke(mini).value
-        #expect(h.calls().contains("runtime revoke --state \(h.fixture.root.path)/data/computers --computer c-1 @"))
+        #expect(h.calls().contains("computer hub revoke --state \(h.fixture.root.path)/data/computers --computer c-1 @"))
         #expect(computers.list.value?.map(\.id) == ["c-2"])
     }
 
@@ -287,14 +290,6 @@ import Testing
         #expect(board.types?.contains(.init("org.nspasteboard.ConcealedType")) == true)
     }
 
-    @Test func withoutTheComputerHelperOnlyTheCheckoutCanBeManaged() async throws {
-        let h = try await Harness(computerTool: false)
-        defer { h.remove() }
-        await h.services.refresh().value
-        #expect(h.services.runtime?.status.value?.installed == false)
-        #expect(h.services.hub == nil && h.services.connector == nil && h.services.computers == nil)
-    }
-
     private func until(_ condition: @MainActor () -> Bool) async {
         let deadline = ContinuousClock.now + .seconds(5)
         while !condition(), ContinuousClock.now < deadline { try? await Task.sleep(for: .milliseconds(10)) }
@@ -306,7 +301,7 @@ import Testing
         private let suite: String
         var services: BackgroundServicesModel { app.background }
 
-        init(computerTool: Bool = true) async throws {
+        init() async throws {
             let f = try Fixture()
             fixture = f
             // Services keep `<role>.installed` and `<role>.running`. Calls are
@@ -336,44 +331,36 @@ import Testing
                 """#
             let tool = try f.script("callosum", service + #"""
 
-                case "$1 $2" in
+                list="$root/computers.json"
+                case "$1 $2 $3" in
+                'computer hub computers') log "$@"
+                  [ -f "$list" ] || { echo "Start 'callosum computer hub serve' first." >&2; exit 1; }
+                  cat "$list" ;;
+                'computer hub pair') log "$@"; hold pair; echo secret-token ;;
+                'computer hub revoke') log "$@"
+                  if [ -f "$root/revoke.refused" ]; then echo 'cannot save computers' >&2; exit 1; fi
+                  echo '[{"id":"c-2","name":"old","fingerprint":"cd","connected":false,"capabilities":null}]' > "$list"
+                  echo "revoked $7" ;;
+                'computer hub '*) log "$@"; manage hub "$3" ;;
+                'computer setup --stdin') log "$@"
+                  cat >> "$root/received"
+                  hold setup
+                  if [ -f "$root/setup.refused" ]; then echo 'cannot reach the hub' >&2; exit 1; fi
+                  if [ -f "$root/setup.garbled" ]; then echo paired; exit 0; fi
+                  manage connector install ;;
+                'computer '*) log "$@"; manage connector "$2" ;;
                 'runtime '*) log "$@"; manage "$here" "$2" ;;
-                'host bridge')
+                'host bridge '*)
                   if [ -f "$root/host-follows-service" ]; then
                     if [ -f "$root/$here.running" ]; then : > "$root/host"; else rm -f "$root/host"; fi
                     exec "$root/bridge"
                   fi
                   cat > /dev/null
                   echo '{"version":1,"error":{"code":"unavailable","message":"No host serves this checkout."}}'; exit 1 ;;
-                'read conversations') echo '{"version":1,"conversations":[]}' ;;
+                'read conversations '*) echo '{"version":1,"conversations":[]}' ;;
                 *) exit 2 ;;
                 esac
                 """#)
-            if computerTool {
-                try f.script("callosum-computer", service + #"""
-
-                    log "$@"
-                    list="$root/computers.json"
-                    case "$1 $2" in
-                    'runtime computers')
-                      [ -f "$list" ] || { echo "Start 'callosum-computer runtime serve' first." >&2; exit 1; }
-                      cat "$list" ;;
-                    'runtime pair') hold pair; echo secret-token ;;
-                    'runtime revoke')
-                      if [ -f "$root/revoke.refused" ]; then echo 'cannot save computers' >&2; exit 1; fi
-                      echo '[{"id":"c-2","name":"old","fingerprint":"cd","connected":false,"capabilities":null}]' > "$list"
-                      echo "revoked $6" ;;
-                    'runtime '*) manage hub "$2" ;;
-                    'computer '*) manage connector "$2" ;;
-                    'setup --stdin')
-                      cat >> "$root/received"
-                      hold setup
-                      if [ -f "$root/setup.refused" ]; then echo 'cannot reach the hub' >&2; exit 1; fi
-                      if [ -f "$root/setup.garbled" ]; then echo paired; exit 0; fi
-                      manage connector install ;;
-                    esac
-                    """#)
-            }
             suite = "callosum-background-\(UUID().uuidString)"
             let defaults = UserDefaults(suiteName: suite)!
             app = AppModel(defaults: defaults, environment: [

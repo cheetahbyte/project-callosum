@@ -19,7 +19,7 @@ import (
 )
 
 // hubMachine stands in for accounts and systemd. It runs hubs as their
-// definitions say, with the real callosum-computer, as the test's own user.
+// definitions say, with the real callosum CLI, as the test's own user.
 type hubMachine struct {
 	t    *testing.T
 	in   *managed.Installation
@@ -32,13 +32,10 @@ func newHubMachine(t *testing.T) *hubMachine {
 	if err != nil {
 		t.Fatal(err)
 	}
-	build := exec.CommandContext(t.Context(), "go", "build", "-o", filepath.Join(root, "callosum-computer"), "../callosum-computer") //nolint:gosec // Builds this repository's command into the test's directory.
+	exe := filepath.Join(root, "callosum")
+	build := exec.CommandContext(t.Context(), "go", "build", "-o", exe, ".") //nolint:gosec // Builds this repository's command into the test's directory.
 	if out, buildErr := build.CombinedOutput(); buildErr != nil {
 		t.Fatalf("build: %v\n%s", buildErr, out)
-	}
-	exe := filepath.Join(root, "callosum")
-	if err = os.WriteFile(exe, []byte("#!/bin/sh\n"), 0o700); err != nil { //nolint:gosec // The fixture executable must be executable.
-		t.Fatal(err)
 	}
 	m := &hubMachine{t: t, hubs: map[string]*exec.Cmd{}}
 	accounts := map[string]bool{}
@@ -149,6 +146,24 @@ func TestServerHubPairsAComputerThatOutlivesReinstallation(t *testing.T) {
 	}
 
 	stale := step("hub", "invite", "ada", "late")
+	// Emulate an existing unit after the installer replaces its old helper
+	// with a hard link. Restart must still execute the legacy argv unchanged.
+	legacy := filepath.Join(m.in.UnitDir, "callosum-computer")
+	if err = os.Link(m.in.Executable, legacy); err != nil {
+		t.Fatal(err)
+	}
+	unit := filepath.Join(m.in.UnitDir, "callosum-computer@ada.service")
+	data, err := os.ReadFile(unit) //nolint:gosec // The generated unit in the test's directory.
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacyUnit := strings.Replace(string(data), m.in.Executable+" computer hub serve", legacy+" runtime serve", 1)
+	if legacyUnit == string(data) {
+		t.Fatal("new hub did not use the unified CLI")
+	}
+	if err = os.WriteFile(unit, []byte(legacyUnit), 0o644); err != nil { //nolint:gosec // Service definitions are world-readable.
+		t.Fatal(err)
+	}
 	if out := step("hub", "restart", "ada"); out != ready {
 		t.Errorf("restart: %s", out)
 	}
@@ -172,7 +187,7 @@ func TestServerHubPairsAComputerThatOutlivesReinstallation(t *testing.T) {
 		t.Fatalf("expected paired but offline guest after reinstall: %+v %v", inventory, err)
 	}
 	state := filepath.Join(m.in.StateDir, "ada", ".callosum", "computers")
-	listed, err := exec.CommandContext(t.Context(), filepath.Join(m.in.UnitDir, "callosum-computer"), "runtime", "computers", "--state", state).Output() //nolint:gosec // The command under test, in the test's directory.
+	listed, err := exec.CommandContext(t.Context(), m.in.Executable, "computer", "hub", "computers", "--state", state).Output() //nolint:gosec // The command under test, in the test's directory.
 	var computers []computer.ComputerInfo
 	if err != nil || json.Unmarshal(listed, &computers) != nil || len(computers) != 1 || computers[0].Name != "mini" {
 		t.Errorf("pairings after reinstalling: %s, %v", listed, err)

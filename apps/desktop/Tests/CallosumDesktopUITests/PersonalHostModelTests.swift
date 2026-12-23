@@ -243,7 +243,7 @@ import Testing
         try h.saveFiles([("a.txt", "/remote/a.txt", 5)], on: "box-a")
         await h.app.refresh().value
         let chat = try await h.open("box-a:1")
-        defer { chat.stopAll() }
+        defer { chat.detach() }
         let files = SentAttachment.of(saved: chat.turns.value?.first, hosted: chat.hostedFiles)
         let file = try #require(files.first)
         await #expect(throws: CommandError.self) { try await file.local() }

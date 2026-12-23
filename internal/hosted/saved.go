@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/cheetahbyte/project-callosum/internal/hosted/wire"
+	"github.com/cheetahbyte/project-callosum/internal/remote"
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
@@ -38,6 +39,10 @@ func refusedSteer(err error) *refusal {
 // host, one read from the work history (see saved).
 func (h *Host) find(ctx context.Context, id string) (*run, *refusal) {
 	if r := h.lookup(id); r != nil {
+		_, isRemote := remote.PrincipalFrom(ctx)
+		if _, ok := r.visibleSnapshot(isRemote); !ok {
+			return nil, refusedUnknown
+		}
 		return r, nil
 	}
 	if h.opts.Runtime == nil {
@@ -48,40 +53,41 @@ func (h *Host) find(ctx context.Context, id string) (*run, *refusal) {
 
 // saved reads run id from the work history into an ended run, or, while
 // another process owns it, an active run marked not owned. Only top-level
-// runs of the host's workspace and of assistants' main chats are served. A dead unfinished run is first
+// runs of the host's workspace, its locally placed checkouts and assistants'
+// main chats are served. A dead unfinished run is first
 // recovered through the runtime, which records it as interrupted or
 // stopped; it is never resumed. Nothing contacts a model.
 func (h *Host) saved(ctx context.Context, id string) (*run, *refusal) {
 	rt := h.opts.Runtime
 	rec, err := rt.RunRecord(ctx, id)
-	if err == nil && unfinished(rec) && !rec.Live {
-		if err = rt.Recover(ctx, nil); err == nil {
-			rec, err = rt.RunRecord(ctx, id)
-		}
-	}
 	switch {
 	case errors.Is(err, runtime.ErrRunNotFound), errors.Is(err, runtime.ErrRunAmbiguous), errors.Is(err, runtime.ErrNoWorkHistory):
 		return nil, refusedUnknown
 	case err != nil:
 		return nil, refusedHistory
-	case rec.RunID != id || rec.SideOf != "" || rec.DelegatedBy != "":
-		return nil, refusedUnknown // a prefix, a side or delegated run
+	case rec.RunID != id || rec.DelegatedBy != "":
+		return nil, refusedUnknown // a prefix or a delegated run
 	}
-	read := func() (runtime.ConversationView, error) { return rt.ReadConversation(ctx, rec.ConversationID) }
-	if rec.Workspace != h.info.Workspace {
-		// Main chats work in the assistant's own directory.
-		assistant, ownerErr := rt.AssistantChatOwner(ctx, rec.ConversationID)
-		switch {
-		case ownerErr != nil:
-			return nil, refusedHistory
-		case assistant == "":
-			return nil, refusedUnknown // another workspace's run
+	_, isRemote := remote.PrincipalFrom(ctx)
+	read, ref := h.savedTranscript(ctx, rec, isRemote)
+	if ref != nil {
+		return nil, ref
+	}
+
+	if unfinished(rec) && !rec.Live {
+		if err = rt.Recover(ctx, nil); err == nil {
+			rec, err = rt.RunRecord(ctx, id)
 		}
-		read = func() (runtime.ConversationView, error) { return rt.ReadAssistantChat(ctx, assistant) }
+	}
+	if err != nil {
+		return nil, refusedHistory
 	}
 
 	l := newEventLog(0, 0)
 	l.runID, l.conversation, l.upstream, l.model, l.saved = rec.RunID, rec.ConversationID, rec.Upstream, rec.Model, true
+	if !isRemote {
+		l.workspace, l.ownerWorkspace, l.sideOf, l.sideKind = rec.Workspace, h.info.Workspace, rec.SideOf, rec.SideKind
+	}
 	r := &run{cancel: func() {}, changed: make(chan struct{}), started: true}
 	if unfinished(rec) {
 		if !rec.Live {
@@ -116,6 +122,59 @@ func (h *Host) saved(ctx context.Context, id string) (*run, *refusal) {
 	l.result, l.status = res, wire.StatusEnded
 	r.log = l
 	return r, nil
+}
+
+// savedTranscript authorizes the run before the host recovers or reads it.
+func (h *Host) savedTranscript(ctx context.Context, rec runtime.RunRecord, isRemote bool) (func() (runtime.ConversationView, error), *refusal) {
+	if isRemote && rec.SideOf != "" {
+		return nil, refusedUnknown
+	}
+	rt := h.opts.Runtime
+	if rec.Workspace == h.info.Workspace {
+		return func() (runtime.ConversationView, error) { return rt.ReadConversation(ctx, rec.ConversationID) }, nil
+	}
+	if !isRemote {
+		placed, ref := h.savedPlacement(ctx, rec)
+		if ref != nil {
+			return nil, ref
+		}
+		if placed != nil {
+			return func() (runtime.ConversationView, error) { return placed.ReadConversation(ctx, rec.ConversationID) }, nil
+		}
+	}
+	// Main chats work in the assistant's own directory.
+	assistant, err := rt.AssistantChatOwner(ctx, rec.ConversationID)
+	switch {
+	case err != nil:
+		return nil, refusedHistory
+	case assistant == "":
+		return nil, refusedUnknown
+	default:
+		return func() (runtime.ConversationView, error) { return rt.ReadAssistantChat(ctx, assistant) }, nil
+	}
+}
+
+func (h *Host) savedPlacement(ctx context.Context, rec runtime.RunRecord) (*runtime.Runtime, *refusal) {
+	rt := h.opts.Runtime
+	conversation := rec.ConversationID
+	if rec.SideOf != "" {
+		parent, err := rt.RunRecord(ctx, rec.SideOf)
+		if err != nil {
+			return nil, refusedHistory
+		}
+		conversation = parent.ConversationID
+	}
+	placed, err := rt.PlacedConversation(ctx, conversation)
+	if errors.Is(err, runtime.ErrConversationNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, refusedHistory
+	}
+	if workspace, workspaceErr := placed.Workspace(); workspaceErr != nil || workspace != rec.Workspace {
+		return nil, refusedUnknown
+	}
+	return placed, nil
 }
 
 // unfinished reports a run without a terminal record or recovery decision.

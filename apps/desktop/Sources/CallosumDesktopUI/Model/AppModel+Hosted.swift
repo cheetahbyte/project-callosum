@@ -26,12 +26,6 @@ extension AppModel {
         selectedCheckout.flatMap { hostListFailures[$0.path] }
     }
 
-    /// Where a message sent now would run: in the host when the selected
-    /// checkout has one, else locally.
-    public var runMode: RunMode {
-        hostAvailability.host != nil ? .hosted : .local
-    }
-
     /// The selected checkout's hosted runs, newest first.
     public var checkoutHostedRuns: [HostedRun] {
         guard let path = selectedCheckout?.path else { return [] }
@@ -49,9 +43,9 @@ extension AppModel {
         guard let path = selectedCheckout?.path else { return nil }
         switch detail {
         case .conversation(let id):
-            return hostedRuns.last { $0.checkout == path && $0.conversationID == id }
+            return hostedRuns.last { Self.sameDirectory($0.checkout, path) && $0.conversationID == id }
         case .newConversation:
-            return hostedRuns.last { $0.checkout == path && $0.isStart && !$0.hasEnded }
+            return hostedRuns.last { $0.originCheckout == path && $0.isStart && !$0.hasEnded && Self.sameDirectory($0.checkout, path) }
         default:
             return nil
         }
@@ -62,7 +56,7 @@ extension AppModel {
     /// is `quiet`: the last answer stays until there is a new one.
     @discardableResult
     public func refreshHost(quiet: Bool = false) -> Task<Void, Never> {
-        guard let checkout = selectedCheckout, checkout.isUsable, let tool = callosum else { return Task {} }
+        guard !isQuitting, let checkout = selectedCheckout, checkout.isUsable, let tool = callosum else { return Task {} }
         let path = checkout.path
         hostTasks[path]?.cancel()
         if hosts[path] == nil || !quiet && hosts[path]?.host == nil { hosts[path] = .checking }
@@ -121,14 +115,15 @@ extension AppModel {
 
     /// Tracks an active run the host reported and follows it.
     private func adopt(_ snapshot: HostedSnapshot, checkout: String) {
-        if let existing = hostedRuns.first(where: { $0.checkout == checkout && $0.runID == snapshot.runID }) {
-            if observers[existing.id] == nil, !existing.hasEnded {
+        if let existing = hostedRuns.first(where: { $0.runID == snapshot.runID }) {
+            if observers[existing.id] == nil, !existing.hasEnded, !snapshot.notOwned {
+                if existing.notOwned { update(existing.id) { $0.hostCheckout = checkout } }
                 update(existing.id) { $0.apply(snapshot) }
                 follow(existing.id)
             }
             return
         }
-        var run = HostedRun(id: snapshot.runID, checkout: checkout, requestID: nil, text: nil,
+        var run = HostedRun(id: snapshot.runID, hostCheckout: checkout, requestID: nil, text: nil,
                             modelChoice: .init(), isStart: false, phase: .accepted)
         run.apply(snapshot)
         hostedRuns.append(run)
@@ -137,12 +132,16 @@ extension AppModel {
 
     // MARK: Start
 
-    func startHosted(_ request: ComposerMessage) -> Task<Void, Never> {
+    func startHosted(_ request: ComposerMessage, options: ConversationStartOptions) -> Task<Void, Never> {
         let key = ComposerKey(checkout: request.checkout, conversation: request.conversationID)
         if request.message.skill == nil { clearDraft(key) }
         let requestID = HostBridge.newRequestID()
-        var run = HostedRun(id: requestID, checkout: request.checkout, requestID: requestID, text: request.text,
+        var run = HostedRun(id: requestID, hostCheckout: request.checkout, requestID: requestID, text: request.text,
                             modelChoice: request.modelChoice, isStart: request.conversationID == nil, phase: .sending)
+        run.originCheckout = request.checkout
+        run.originProject = selectedProject
+        run.workspace = request.checkout
+        run.options = options
         run.conversationID = request.conversationID
         run.skill = request.message.skill
         run.attachments = request.attachments
@@ -165,14 +164,14 @@ extension AppModel {
             return Task {}
         }
         update(id) { $0.phase = .sending }
-        let bridge = HostBridge(executable: tool, checkout: URL(fileURLWithPath: run.checkout, isDirectory: true))
+        let bridge = HostBridge(executable: tool, checkout: URL(fileURLWithPath: run.hostCheckout, isDirectory: true))
         let conversation = run.isStart ? nil : run.conversationID
         return Task {
             let started: HostedStart
             do {
                 started = try await bridge.start(requestID: requestID, prompt: text, conversationID: conversation,
                                                  modelChoice: run.modelChoice, skill: run.skill,
-                                                 attachments: run.attachments)
+                                                 attachments: run.attachments, options: run.options)
             } catch let error as HostBridgeError {
                 if error.mayHaveStarted {
                     update(id) { $0.phase = .uncertain(error.localizedDescription) }
@@ -180,7 +179,7 @@ extension AppModel {
                 }
                 if case .refused(let code, _) = error {
                     update(id) { $0.phase = .refused(code: code, message: error.localizedDescription) }
-                    if code == .unavailable { hosts[run.checkout] = .unavailable(error.localizedDescription) }
+                    if code == .unavailable { hosts[run.hostCheckout] = .unavailable(error.localizedDescription) }
                 } else {
                     update(id) { $0.phase = .refused(code: nil, message: error.localizedDescription) }
                 }
@@ -191,14 +190,32 @@ extension AppModel {
                 await refused(id)
                 return
             }
-            let key = ComposerKey(checkout: run.checkout, conversation: conversation)
+            // A concurrent list may have found this run before the start replied.
+            if let discovered = hostedRuns.first(where: { $0.id != id && $0.runID == started.run.runID }) {
+                detach(discovered.id)
+                hostedRuns.removeAll { $0.id == discovered.id }
+            }
+            let key = ComposerKey(checkout: run.originCheckout ?? run.checkout, conversation: conversation)
             if let original = run.skillDraft, drafts[key] == original { clearDraft(key) }
             update(id) {
                 $0.skillDraft = nil
                 $0.phase = .accepted
                 $0.apply(started.run)
             }
-            if run.isStart, let conversation = hostedRun(id)?.conversationID { remember(text, as: conversation) }
+            if run.isStart, let accepted = hostedRun(id), let conversation = accepted.conversationID {
+                let name = run.options.name.trimmingCharacters(in: .whitespacesAndNewlines)
+                remember(name.isEmpty ? text : name, as: conversation)
+                if startOptions[key] == run.options { startOptions[key] = nil }
+                if !Self.sameDirectory(accepted.checkout, key.checkout),
+                   latestStart(from: key.checkout)?.id == id,
+                   selectedProject == run.originProject, composerKey == key, !showingAssistantChat, !showingSettings {
+                    let checkout = Checkout(path: accepted.checkout)
+                    if Self.canEnter(checkout) {
+                        moveDraft(from: key, to: ComposerKey(checkout: checkout.path, conversation: conversation))
+                        _ = selectCheckout(checkout, detail: .conversation(conversation))
+                    }
+                }
+            }
             if started.run.status == .ended {
                 await finishHosted(id)
             } else {
@@ -212,7 +229,7 @@ extension AppModel {
     /// active run to steer.
     private func refused(_ id: String) async {
         guard let run = hostedRun(id) else { return }
-        let key = ComposerKey(checkout: run.checkout, conversation: run.isStart ? nil : run.conversationID)
+        let key = ComposerKey(checkout: run.originCheckout ?? run.checkout, conversation: run.isStart ? nil : run.conversationID)
         if run.skill == nil, let text = run.text { restoreDraft(text, run.attachments, to: key) }
         update(id) { $0.skillDraft = nil }
         guard selectedCheckout?.path == run.checkout else { return }
@@ -226,14 +243,14 @@ extension AppModel {
     /// in a row; following never sends a start or a cancel.
     @discardableResult
     func follow(_ id: String, attempt: Int = 0) -> Task<Void, Never> {
-        guard let run = hostedRun(id), let runID = run.runID, !run.hasEnded, let tool = callosum else { return Task {} }
+        guard !isQuitting, let run = hostedRun(id), let runID = run.runID, !run.hasEnded, let tool = callosum else { return Task {} }
         if run.notOwned {
             update(id) { $0.connection = .lost("The run is live in another process; this host cannot follow it.") }
             return Task {}
         }
         detach(id)
         update(id) { $0.connection = attempt == 0 ? .following : .reconnecting(attempt: attempt) }
-        let bridge = HostBridge(executable: tool, checkout: URL(fileURLWithPath: run.checkout, isDirectory: true))
+        let bridge = HostBridge(executable: tool, checkout: URL(fileURLWithPath: run.hostCheckout, isDirectory: true))
         let observation: HostObservation
         do {
             observation = try bridge.observe(runID, after: run.cursor)
@@ -269,7 +286,7 @@ extension AppModel {
                 }
                 update(id) { $0.connection = .reconnecting(attempt: next) }
                 try? await Task.sleep(for: delay)
-                guard !Task.isCancelled, hostedRun(id)?.connection == .reconnecting(attempt: next) else { return }
+                guard !Task.isCancelled, !isQuitting, hostedRun(id)?.connection == .reconnecting(attempt: next) else { return }
                 await follow(id, attempt: next).value
                 return
             }
@@ -315,6 +332,10 @@ extension AppModel {
         }
     }
 
+    private func latestStart(from checkout: String) -> HostedRun? {
+        hostedRuns.last { $0.isStart && $0.originCheckout == checkout }
+    }
+
     /// A run ended: record it and reload what shows it.
     private func finishHosted(_ id: String) async {
         guard let run = hostedRun(id), run.hasEnded else { return }
@@ -325,14 +346,17 @@ extension AppModel {
             noteFinished(conversation: run.conversationID, isStart: run.isStart, checkout: run.checkout,
                          prompt: run.text, failed: run.result.map { $0.outcome != "completed" } ?? false)
         }
-        guard selectedCheckout?.path == run.checkout else { return }
+        guard let selected = selectedCheckout?.path, Self.sameDirectory(selected, run.checkout) else {
+            if run.originProject == selectedProject { await reloadProjectThreads().value }
+            return
+        }
         let conversationsLoad = reloadConversations()
         let timelineLoad = reloadTimeline()
         let list = Task {
             await conversationsLoad.value
             await timelineLoad.value
         }
-        if !run.isStart, let conversation = run.conversationID, detail == .conversation(conversation) {
+        if let conversation = run.conversationID, detail == .conversation(conversation) {
             await reloadDetail().value
             await list.value
             return
@@ -340,12 +364,12 @@ extension AppModel {
         await list.value
         // Open the new conversation once it is listed, if the user is still
         // on the composer in that checkout; typed text stays the draft.
-        guard agentChats.selected == nil, run.isStart, let conversation = run.conversationID,
+        guard !showingAssistantChat, !showingSettings, run.isStart, latestStart(from: selected)?.id == id,
+              let conversation = run.conversationID,
               conversations.value?.contains(where: { $0.id == conversation }) == true,
               selectedCheckout?.path == run.checkout, detail == .newConversation else { return }
-        if let typed = drafts.removeValue(forKey: ComposerKey(checkout: run.checkout, conversation: nil)) {
-            drafts[ComposerKey(checkout: run.checkout, conversation: conversation)] = typed
-        }
+        moveDraft(from: ComposerKey(checkout: selected, conversation: nil),
+                  to: ComposerKey(checkout: selected, conversation: conversation))
         await selectDetail(.conversation(conversation)).value
     }
 
@@ -361,7 +385,7 @@ extension AppModel {
             $0.stopRequested = true
             $0.stopError = nil
         }
-        let bridge = HostBridge(executable: tool, checkout: URL(fileURLWithPath: run.checkout, isDirectory: true))
+        let bridge = HostBridge(executable: tool, checkout: URL(fileURLWithPath: run.hostCheckout, isDirectory: true))
         return Task {
             do {
                 let snapshot = try await bridge.cancel(runID)
@@ -414,7 +438,7 @@ extension AppModel {
         guard let run = hostedRun(id), let runID = run.runID, let tool = callosum,
               let message = run.steering.first(where: { $0.id == requestID }) else { return Task {} }
         setSteering(id, requestID, .sending)
-        let bridge = HostBridge(executable: tool, checkout: URL(fileURLWithPath: run.checkout, isDirectory: true))
+        let bridge = HostBridge(executable: tool, checkout: URL(fileURLWithPath: run.hostCheckout, isDirectory: true))
         return Task {
             do {
                 let steeringID = try await bridge.steer(runID, requestID: requestID, message: message.text)
@@ -457,6 +481,9 @@ extension HostedRun {
     /// Adopts a snapshot: it replaces everything known up to its cursor.
     mutating func apply(_ snapshot: HostedSnapshot) {
         runID = snapshot.runID
+        if let workspace = snapshot.workspace { self.workspace = workspace }
+        if let owner = snapshot.ownerWorkspace { hostCheckout = owner }
+        diagnostics = snapshot.diagnostics
         if let conversation = snapshot.conversationID { conversationID = conversation }
         cursor = snapshot.cursor
         status = snapshot.status
@@ -504,6 +531,11 @@ extension HostedRun {
                 tools[index] = tool
             } else {
                 tools.append(tool)
+            }
+        case "diagnostic":
+            if let diagnostic = event.diagnostic {
+                diagnostics.append(diagnostic)
+                if diagnostics.count > 64 { diagnostics.removeFirst() }
             }
         case "outcome":
             result = event.result

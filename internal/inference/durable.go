@@ -9,6 +9,8 @@ import (
 	"fmt"
 
 	"github.com/cheetahbyte/soma/pkg/soma"
+
+	"github.com/cheetahbyte/project-callosum/internal/delegation"
 )
 
 // Decision is the dispatch decision for one tool call. It is not a
@@ -156,12 +158,16 @@ type Durable struct {
 	// is an agent run offering the workspace tools; when nil it is
 	// text-only and offers no tools.
 	Call func(context.Context, string, json.RawMessage) (string, error)
+	// AskUser waits for a response to a local interactive question.
+	AskUser func(context.Context, json.RawMessage) (string, error)
 	// StartSession requests one ordinary assignment after this chat completes.
 	// It is only offered to an agent with workspace tools.
-	StartSession func(string) error
+	StartSession func(SessionStart) error
 	// StartWork requests one assignment in a named project after this
 	// assistant chat turn completes. It is only offered with workspace tools.
-	StartWork func(project, instructions string) error
+	StartWork func(SessionStart) error
+	// ControlSession is scoped to the main chat that started the linked coding chat.
+	ControlSession func(context.Context, SessionControl) (string, error)
 	// Recorder is required.
 	Recorder Recorder
 	// Snapshot, when set, is sent before prompt in the same user message:
@@ -187,7 +193,9 @@ type Durable struct {
 	MCP MCPServer
 	// Remote, when set, adds the paired Computer tools on the Computer
 	// and Workspace the request selected; it requires Call.
-	Remote RemoteComputer
+	// RemoteOnly excludes all local tools for an explicitly placed assignment.
+	RemoteOnly bool
+	Remote     RemoteComputer
 	// Skills, when set, are the skills the user selected for this run.
 	// Every request sends them in its system prompt after any guidance,
 	// labeled as untrusted instructions, and they count toward the context
@@ -240,18 +248,20 @@ type Inbox interface {
 }
 
 // DelegateCall is one structurally validated delegate call. The child is
-// an agent run with the same tools as its parent. Empty target fields
+// an agent run with coding tools in the same workspace. Empty target fields
 // inherit from the parent; runtime resolves and checks the resulting target.
 type DelegateCall struct {
 	OperationID, RequestID, CallID string
 	Brief                          string
-	AllowDelegation                bool
+	AllowDelegation                bool // normalized child role: true for lead, false for worker
 	Upstream, Model, Effort        string
 }
 
 // Delegation lets a durable run hand briefs to child runs. When
 // CanDelegate is set, Delegate, Result and Idle are required.
 type Delegation struct {
+	// Role tells a delegated run its own authority. It is empty for the root.
+	Role delegation.Role
 	// CanDelegate offers delegate and delegation_result; otherwise a call
 	// to either is rejected as an unknown tool.
 	CanDelegate bool
@@ -558,32 +568,45 @@ func RunDurable(ctx context.Context, cfg Config, prompt string, obs Observer, d 
 			return Result{}, err
 		}
 	}
-	if d.Call == nil && !win.active() {
+	if d.Call == nil && !win.active() && d.AskUser == nil {
 		return runText(ctx, cfg, in, obs)
 	}
+	tools := durableTools(d)
+	if in.del != nil {
+		tools = withDelegation(tools)
+	}
+	tools, call := withStartSession(tools, d.Call, d.StartSession)
+	tools, call = withStartWork(tools, call, d.StartWork)
+	tools, call = withSessionControl(tools, call, d.ControlSession)
+	tools, call = withSkillLibrary(tools, call, d.SkillLibrary)
+	tools, call = withAvatarValidation(tools, call, d.Assistant.ValidateAvatar)
+	tools, call = withAskUser(tools, call, d.AskUser)
+	return runTools(ctx, cfg, in, obs, call, tools)
+}
+
+func durableTools(d Durable) toolset {
 	tools := agentTools
+	if d.RemoteOnly {
+		tools = toolset{}
+	}
 	if d.MCP != nil {
 		tools = withMCP(tools, d.MCP)
 	}
 	if d.Remote != nil {
 		tools = withRemote(tools, d.Remote)
+		if d.RemoteOnly {
+			tools = extend(tools, spec(remoteShellName, "Run a foreground command on the selected paired Computer in its workspace. No local fallback."))
+		}
 	}
 	if d.Call == nil {
 		// A text-only run under pressure offers only context_recall, which
 		// never reaches a handler.
 		tools = toolset{}
 	}
-	if in.del != nil {
-		tools = withDelegation(tools)
-	}
-	tools, call := withStartSession(tools, d.Call, d.StartSession)
-	tools, call = withStartWork(tools, call, d.StartWork)
-	tools, call = withSkillLibrary(tools, call, d.SkillLibrary)
-	tools, call = withAvatarValidation(tools, call, d.Assistant.ValidateAvatar)
-	return runTools(ctx, cfg, in, obs, call, tools)
+	return tools
 }
 
-func withStartSession(tools toolset, call toolHandler, start func(string) error) (toolset, toolHandler) {
+func withStartSession(tools toolset, call toolHandler, start func(SessionStart) error) (toolset, toolHandler) {
 	if call == nil || start == nil {
 		return tools, call
 	}
@@ -591,20 +614,18 @@ func withStartSession(tools toolset, call toolHandler, start func(string) error)
 		if name != startSessionName {
 			return call(ctx, name, args)
 		}
-		var input struct {
-			Instructions string `json:"instructions"`
-		}
+		var input SessionStart
 		if err := json.Unmarshal(args, &input); err != nil {
 			return "", err
 		}
-		if err := start(input.Instructions); err != nil {
+		if err := start(input); err != nil {
 			return "", err
 		}
 		return "Session requested. It will be attempted after this chat turn completes; no session has started yet.", nil
 	}
 }
 
-func withStartWork(tools toolset, call toolHandler, start func(string, string) error) (toolset, toolHandler) {
+func withStartWork(tools toolset, call toolHandler, start func(SessionStart) error) (toolset, toolHandler) {
 	if call == nil || start == nil {
 		return tools, call
 	}
@@ -612,14 +633,11 @@ func withStartWork(tools toolset, call toolHandler, start func(string, string) e
 		if name != startWorkName {
 			return call(ctx, name, args)
 		}
-		var input struct {
-			Project      string `json:"project"`
-			Instructions string `json:"instructions"`
-		}
+		var input SessionStart
 		if err := json.Unmarshal(args, &input); err != nil {
 			return "", err
 		}
-		if err := start(input.Project, input.Instructions); err != nil {
+		if err := start(input); err != nil {
 			return "", err
 		}
 		return "Work requested. It will be attempted after this turn completes; nothing has started yet. Its outcome will be reported in this conversation.", nil
@@ -836,4 +854,20 @@ func toUsage(u *soma.Usage) *Usage {
 		return nil
 	}
 	return &Usage{Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite}
+}
+
+func withSessionControl(tools toolset, call toolHandler, control func(context.Context, SessionControl) (string, error)) (toolset, toolHandler) {
+	if call == nil || control == nil {
+		return tools, call
+	}
+	return extend(tools, sessionControlSpec), func(ctx context.Context, name string, args json.RawMessage) (string, error) {
+		if name != sessionControlName {
+			return call(ctx, name, args)
+		}
+		var input SessionControl
+		if err := json.Unmarshal(args, &input); err != nil {
+			return "", err
+		}
+		return control(ctx, input)
+	}
 }

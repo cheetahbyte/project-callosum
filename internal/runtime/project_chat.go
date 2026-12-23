@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 
 	"github.com/cheetahbyte/project-callosum/internal/history"
 	"github.com/cheetahbyte/project-callosum/internal/inference"
@@ -86,6 +87,7 @@ func (rt *Runtime) ProjectAgentChat(ctx context.Context, projectID, assistantID,
 		req := Request{
 			Prompt: prompt.String(), Model: opt.Model, RequestID: requestID, Conversation: b.Work.ConversationID, Skills: opt.chatSkills(), Attachments: opt.Attachments,
 			NextTurn: b.Work.ConversationID != "", ExpectedRunID: opt.ExpectedRunID,
+			questionRoute:      questionRoute{opt.Questions, "", b.Assistant.Name, b.Project.Name},
 			assistantProfileID: b.Assistant.ID, chatMCPAssistantID: b.Assistant.ID, projectChatStartSession: start.request,
 		}
 		if req.NextTurn {
@@ -95,27 +97,49 @@ func (rt *Runtime) ProjectAgentChat(ctx context.Context, projectID, assistantID,
 		}
 		return b, req, nil
 	})
-	if err != nil || result.Outcome != inference.OutcomeCompleted || start.instructions == "" {
+	if err != nil || result.Outcome != inference.OutcomeCompleted || len(start.starts) == 0 {
 		return chat, result, err
 	}
-	return chat, result, rt.launchChatSession(ctx, projectID, assistantID, chat, start.instructions, opt)
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	observe := opt.Observe
+	opt.Observe = func(e Event) {
+		mu.Lock()
+		defer mu.Unlock()
+		if observe != nil {
+			observe(e)
+		}
+	}
+	errs := make([]error, len(start.starts))
+	for i, choice := range start.starts {
+		wg.Go(func() { errs[i] = rt.launchChatSession(ctx, projectID, assistantID, chat, choice, i, opt) })
+	}
+	wg.Wait()
+	return chat, result, errors.Join(errs...)
 }
 
-type chatSessionStart struct{ instructions string }
+type chatSessionStart struct {
+	mu     sync.Mutex
+	starts []inference.SessionStart
+}
 
-func (s *chatSessionStart) request(instructions string) error {
-	if s.instructions != "" {
-		return errors.New("this chat turn has already requested a session")
+func (s *chatSessionStart) request(start inference.SessionStart) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := validateSessionStart(&start); err != nil {
+		return err
 	}
-	instructions = strings.TrimSpace(instructions)
-	if instructions == "" || len(instructions) > MaxInstruction {
-		return errors.New("provide non-empty task instructions within the length limit")
+	if len(s.starts) >= MaxChatWorkStarts {
+		return errors.New("this chat turn has reached the session limit")
 	}
-	s.instructions = instructions
+	if len(s.starts) > 0 && (!s.starts[0].Worktree || !start.Worktree) {
+		return errors.New("this chat turn has already requested a session; all parallel sessions need separate worktrees")
+	}
+	s.starts = append(s.starts, start)
 	return nil
 }
 
-func (rt *Runtime) launchChatSession(ctx context.Context, project, assistant string, source AgentRun, instructions string, opt AgentRunOptions) error {
+func (rt *Runtime) launchChatSession(ctx context.Context, project, assistant string, source AgentRun, start inference.SessionStart, index int, opt AgentRunOptions) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -126,19 +150,21 @@ func (rt *Runtime) launchChatSession(ctx context.Context, project, assistant str
 	// The original writer has closed, and this ID ties the ordinary
 	// assignment to its source turn without creating a scheduler.
 	var accepted *Accepted
-	_, result, err := rt.AssignWork(ctx, project, assistant, instructions, AgentRunOptions{
-		ID: "chat-" + sourceRun, Model: opt.Model,
-		Observe: func(e Event) {
-			if e.Kind == EventAccepted && e.ParentRunID == "" {
-				accepted = e.Accepted
-				if opt.Observe != nil {
-					opt.Observe(Event{Kind: EventProjectSessionStarted, RunID: sourceRun, Accepted: e.Accepted})
-				}
-			} else if e.isActivity() && opt.Observe != nil {
-				opt.Observe(e)
-			}
-		},
-	})
+	work := sessionRunOptions(start, opt.Model)
+	work.Questions, work.questionOrigin = opt.Questions, source.ConversationID
+	work.ID = "chat-" + sourceRun
+	if start.Worktree {
+		work.ID = fmt.Sprintf("%s-w%d", work.ID, index)
+	}
+	work.Observe = func(e Event) {
+		if e.Kind == EventAccepted && e.ParentRunID == "" {
+			accepted = e.Accepted
+			opt.Observe(Event{Kind: EventProjectSessionStarted, RunID: sourceRun, Accepted: accepted})
+		} else if e.isActivity() {
+			opt.Observe(e)
+		}
+	}
+	_, result, err := rt.AssignWork(ctx, project, assistant, start.Instructions, work)
 	outcome := result.Outcome
 	if outcome != inference.OutcomeCancelled && (err != nil || outcome != inference.OutcomeCompleted) {
 		outcome = inference.OutcomeFailed
@@ -155,7 +181,7 @@ func (rt *Runtime) launchChatSession(ctx context.Context, project, assistant str
 	if accepted == nil || outcome == inference.OutcomeCancelled {
 		return workErr
 	}
-	if reportErr := rt.reportChatSession(ctx, source, accepted.RunID, outcome, result.FinalReply, opt.Model); reportErr != nil {
+	if reportErr := rt.reportChatSession(ctx, source, *accepted, start.Name, outcome, result.FinalReply, opt.Model); reportErr != nil {
 		return errors.Join(workErr, fmt.Errorf("could not report separate session in project chat: %w", reportErr))
 	}
 	return workErr

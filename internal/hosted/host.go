@@ -193,7 +193,8 @@ type Host struct {
 	ended    []*run          // retained ended runs, oldest first
 	active   int             // reserved runs that have not ended
 	// listChanged is closed and replaced when a run starts, stops or ends.
-	listChanged chan struct{}
+	listChanged     chan struct{}
+	startupRecovery []*wire.Diagnostic // local workspace notices for the next accepted local turn
 
 	// registry authenticates remote clients once ServeRemote was called.
 	registry atomic.Pointer[remote.Registry]
@@ -218,12 +219,22 @@ func Listen(opts Options) (*Host, error) {
 		return nil, err
 	}
 	info := wire.HostInfo{InstanceID: rand.Text(), PID: os.Getpid(), StartedAt: time.Now().UTC(), Durable: opts.Runtime != nil, Attachments: opts.Runtime != nil, Skills: opts.Runtime != nil}
+	var startupRecovery []*wire.Diagnostic
 	if rt := opts.Runtime; rt != nil {
 		if info.Workspace, err = rt.Workspace(); err != nil {
 			return nil, fmt.Errorf("hosted: %w", err)
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), recoverWait)
-		err = rt.Recover(ctx, nil)
+		err = rt.Recover(ctx, func(ev runtime.Event) {
+			// Recovery sweeps the shared store. Retain only notices for this
+			// workspace, and keep the same bound as pre-start diagnostics.
+			if ev.Kind != runtime.EventRecovered || len(startupRecovery) >= 64 {
+				return
+			}
+			if _, resolveErr := rt.ResolveConversation(ctx, ev.Recovery.ConversationID); resolveErr == nil {
+				startupRecovery = append(startupRecovery, diagnostic(ev))
+			}
+		})
 		cancel()
 		if err != nil {
 			return nil, fmt.Errorf("hosted: cannot recover the work history: %w", err)
@@ -244,8 +255,9 @@ func Listen(opts Options) (*Host, error) {
 		runs:     map[string]*run{},
 		requests: map[string]*run{},
 
-		listChanged: make(chan struct{}),
-		uploading:   make(chan struct{}, maxUploading),
+		listChanged:     make(chan struct{}),
+		startupRecovery: startupRecovery,
+		uploading:       make(chan struct{}, maxUploading),
 	}
 	if opts.Runtime != nil {
 		h.soma = opts.Runtime.OpenSomaConnector()

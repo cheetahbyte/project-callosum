@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/cheetahbyte/project-callosum/internal/hosted/wire"
+	"github.com/cheetahbyte/project-callosum/internal/remote"
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
@@ -13,7 +14,15 @@ func (h *Host) handleConversation(w http.ResponseWriter, req *http.Request) {
 		h.writeError(w, http.StatusNotFound, wire.CodeUnknownConversation, "no such conversation")
 		return
 	}
-	id, err := h.opts.Runtime.ConversationRevision(req.Context(), req.PathValue("id"))
+	ctx, conversation := req.Context(), req.PathValue("id")
+	rt := h.opts.Runtime
+	id, err := rt.ConversationRevision(ctx, conversation)
+	if _, isRemote := remote.PrincipalFrom(ctx); !isRemote && errors.Is(err, runtime.ErrConversationNotFound) {
+		var placed *runtime.Runtime
+		if placed, err = rt.PlacedConversation(ctx, conversation); err == nil {
+			id, err = placed.ConversationRevision(ctx, conversation)
+		}
+	}
 	switch {
 	case errors.Is(err, runtime.ErrConversationNotFound):
 		h.writeError(w, http.StatusNotFound, wire.CodeUnknownConversation, "no such conversation")
@@ -25,6 +34,6 @@ func (h *Host) handleConversation(w http.ResponseWriter, req *http.Request) {
 			h.writeError(w, ref.status, ref.code, ref.message)
 			return
 		}
-		h.writeJSON(w, http.StatusOK, r.snapshot())
+		h.writeJSON(w, http.StatusOK, r.snapshotFor(ctx))
 	}
 }

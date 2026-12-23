@@ -12,3 +12,4 @@
 - During development, including delegated work, run focused tests for the behavior you change. Use targeted race tests for concurrency changes. For documentation-only edits, check the diff and relevant links or commands.
 - Before integration, one agent runs the full checks once on the combined code change: `go build ./cmd/callosum`, `go test ./...`, `go test -race ./...`, `go vet ./...` and `golangci-lint run ./...`. Reuse passing results for unchanged code. Report failures and skipped checks.
 - Fix lint findings at the source; keep any exception specific and explain it inline. Keep live-model evaluations separate. Use DeepSeek for live inference tests without fallback.
+- Keep the codebase comment free wherever possible.

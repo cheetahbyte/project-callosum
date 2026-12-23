@@ -93,10 +93,14 @@ type Inspection struct {
 // ErrUnsendable means the turn was refused before anything was sent.
 var ErrUnsendable = errors.New("the message could not be sent")
 
+// ErrInterruptRun is the context cancellation cause for an explicit Stop.
+// Other cancellation means the session detached, not that the host should stop.
+var ErrInterruptRun = errors.New("interrupt the run")
+
 // Transport reaches Callosum.
 type Transport interface {
 	// Send runs one turn, calling observe one event at a time. Cancelling
-	// ctx interrupts the run and Send still returns its Result. The error
+	// ctx with ErrInterruptRun requests a stop and Send still returns its Result. The error
 	// is for a turn that did not start; it is ErrUnsendable for a
 	// follow-up refused before anything was sent.
 	Send(ctx context.Context, turn Turn, observe func(Event)) (Result, error)

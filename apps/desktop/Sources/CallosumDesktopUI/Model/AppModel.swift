@@ -64,7 +64,12 @@ public final class AppModel {
     public private(set) var returnDetail: Detail?
     /// Set when the composer should take keyboard focus; the view clears it.
     public var wantsComposerFocus = false
-    public private(set) var followUp: FollowUpSession? { didSet { updateWorkingConversations() } }
+    var startOptions: [ComposerKey: ConversationStartOptions] = [:]
+
+    var composerStartOptions: ConversationStartOptions {
+        get { composerKey.flatMap { startOptions[$0] } ?? .init() }
+        set { if let key = composerKey, key.conversation == nil { startOptions[key] = newValue } }
+    }
     /// Whether the open panel for a new project is shown.
     public var isAddingProject = false
     /// The latest second checkout the user asked for, from creation to result.
@@ -125,7 +130,7 @@ public final class AppModel {
     @discardableResult
     func reloadAssistantChats() -> Task<Void, Never> {
         if standaloneExecutable != callosum {
-            stopStandaloneChats()
+            detachStandaloneChats()
             standaloneChats.removeAll()
             standaloneChat = nil
             standaloneExecutable = callosum
@@ -298,19 +303,19 @@ public final class AppModel {
         agentChats.close()
     }
 
-    func stopStandaloneChats() {
-        for chat in standaloneChats.values { chat.stopAll() }
+    func detachStandaloneChats() {
+        for chat in standaloneChats.values { chat.detach() }
     }
 
-    /// Lets commands record cancellation instead of orphaning them. Only local
-    /// runs, children of this app, are stopped: hosted runs belong to their host
-    /// and continue; only following them ends.
+    @ObservationIgnored var isQuitting = false
+
+    /// Quitting detaches observers. Only explicit Stop cancels a chat.
     public func prepareToQuit() {
-        stopFollowUp()
+        isQuitting = true
         detachHostedRuns()
         assistants.stopTrigger()
-        agentChats.stopAll()
-        stopStandaloneChats()
+        agentChats.detach()
+        detachStandaloneChats()
         personalHosts.detach()
         soma.stopFollowing()
         localSoma?.stop()
@@ -394,7 +399,6 @@ public final class AppModel {
     @ObservationIgnored private var recentTurns: [(key: ComposerKey, turns: [Turn])] = []
     @ObservationIgnored private var detailTask: Task<Void, Never>?
     @ObservationIgnored private var resultOpenTask: Task<Void, Never>?
-    @ObservationIgnored private var process: FollowUp?
     @ObservationIgnored var hostTasks: [String: Task<Void, Never>] = [:]
     /// Observations by hosted run ID; a token tells a stale one apart.
     @ObservationIgnored var observers: [String: HostedObserver] = [:]
@@ -610,7 +614,7 @@ public final class AppModel {
         return usable.first { sameDirectory($0.path, project) } ?? usable.first
     }
 
-    nonisolated private static func canEnter(_ checkout: Checkout) -> Bool {
+    nonisolated static func canEnter(_ checkout: Checkout) -> Bool {
         var isDirectory: ObjCBool = false
         return checkout.isUsable && FileManager.default.fileExists(atPath: checkout.path, isDirectory: &isDirectory)
             && isDirectory.boolValue
@@ -749,7 +753,7 @@ public final class AppModel {
         if workspaceCreation != .loading { workspaceCreation = .idle }
     }
 
-    private static func sameDirectory(_ a: String, _ b: String) -> Bool {
+    static func sameDirectory(_ a: String, _ b: String) -> Bool {
         a == b || URL(fileURLWithPath: a).resolvingSymlinksInPath().path == URL(fileURLWithPath: b).resolvingSymlinksInPath().path
     }
 
@@ -776,7 +780,7 @@ public final class AppModel {
         return task
     }
 
-    /// Updates both saved-work lists, including after local or hosted sends.
+    /// Updates both saved-work lists, including after a hosted send.
     @discardableResult
     public func reloadConversations() -> Task<Void, Never> {
         reloadConversations(reloadThreads: true)
@@ -1143,10 +1147,24 @@ public final class AppModel {
     @discardableResult
     public func openThread(_ thread: ProjectThread) -> Task<Void, Never> {
         settingsPage = nil
-        guard projectThreads.value?.contains(where: { $0.id == thread.id && $0.workspace == thread.workspace }) == true,
-              let checkout = checkout(for: thread) else { return Task {} }
-        if selectedCheckout?.path == checkout.path { return openConversation(thread.id) }
-        return selectCheckout(checkout, detail: .conversation(thread.id))
+        guard projectThreads.value?.contains(where: { $0.id == thread.id && $0.workspace == thread.workspace }) == true else { return Task {} }
+        if let checkout = checkout(for: thread) {
+            if selectedCheckout?.path == checkout.path { return openConversation(thread.id) }
+            return selectCheckout(checkout, detail: .conversation(thread.id))
+        }
+        guard let project = selectedProject else { return Task {} }
+        let source = URL(fileURLWithPath: project, isDirectory: true)
+        let selection = composerKey
+        let priorDetail = detail
+        return Task {
+            let list = await Checkouts.list(in: source, git: git)
+            guard selectedProject == project, composerKey == selection, detail == priorDetail,
+                  !showingAssistantChat, !showingSettings,
+                  let checkout = list.first(where: { Self.sameDirectory($0.path, thread.workspace) && Self.canEnter($0) }) else { return }
+            checkouts = .loaded(list)
+            checkoutsCache[project] = list
+            await selectCheckout(checkout, detail: .conversation(thread.id)).value
+        }
     }
 
     /// A saved thread with the project it was listed under.
@@ -1414,13 +1432,13 @@ public final class AppModel {
         guard let tool = callosum, let checkout = selectedCheckout, checkout.isUsable else {
             throw CommandError.invalidRequest("Choose a usable checkout and configure callosum first.")
         }
-        return try await ModelCatalog.load(executable: tool, checkout: checkout.url, hosted: runMode == .hosted)
+        return try await ModelCatalog.load(executable: tool, checkout: checkout.url, hosted: true)
     }
 
     /// A selected host owns its usage; local limits are not scoped to a checkout.
     var sidebarUsageRoute: SidebarUsage.Route? {
         guard let tool = callosum else { return nil }
-        if let checkout = selectedCheckout, checkout.isUsable, runMode == .hosted {
+        if let checkout = selectedCheckout, checkout.isUsable, hostAvailability.host != nil {
             return .init(executable: tool, checkout: checkout.url, hosted: true)
         }
         // Read only user and environment settings, not a project's model configuration.
@@ -1455,136 +1473,54 @@ public final class AppModel {
 
     /// Whether the composer can ask to send its text: a follow-up in a
     /// conversation, or the first message of a new one.
-    /// In hosted mode, a conversation with an active hosted run takes
+    /// A conversation with an active run takes
     /// steering instead (`steerHostedRun`).
     public var canRequestFollowUp: Bool {
         guard composerTarget != nil, selectedCheckout != nil, callosum != nil else { return false }
         guard SkillCommand(draft: draft).message != nil else { return false }
-        switch runMode {
-        case .local: return followUp?.isRunning != true
-        case .hosted: return composerHostedRun.map { !$0.isActive && $0.phase != .sending } ?? true
+        guard let key = composerKey, let checkout = selectedCheckout, Self.canEnter(checkout) else { return false }
+        let options = key.conversation == nil ? composerStartOptions : .init()
+        guard options.isValid else { return false }
+        let hostBusy = hostedRuns.contains { run in
+            (run.isActive || (run.phase == .sending && !run.options.worktree)) && Self.sameDirectory(run.checkout, key.checkout)
         }
+        guard options.worktree || !hostBusy else { return false }
+        if let run = composerHostedRun {
+            if run.isActive || run.phase == .sending { return false }
+            if case .uncertain = run.phase { return false }
+        }
+        return true
     }
 
     /// Snapshot the draft and its destination before starting any asynchronous work.
     @discardableResult
     public func requestFollowUp() -> Task<Void, Never>? {
-        guard canRequestFollowUp, let target = composerTarget, let checkout = selectedCheckout,
-              let tool = callosum, let message = SkillCommand(draft: draft).message else { return nil }
-        let request = ComposerMessage(conversationID: target, checkout: checkout.path, draft: draft, message: message, attachments: attachments,
-                                      modelChoice: composerModelChoice.trimmed)
-        if runMode == .hosted { return startHosted(request) }
-        let key = ComposerKey(checkout: request.checkout, conversation: request.conversationID)
-        // Keep a skill command editable until the runtime admits it.
-        if request.message.skill == nil { clearDraft(key) }
-        var session = FollowUpSession(conversationID: request.conversationID, isStart: request.conversationID == nil,
-                                      checkout: request.checkout, text: request.text, attachments: request.attachments)
-        let command = Callosum(executable: tool, checkout: URL(fileURLWithPath: request.checkout, isDirectory: true))
-        let started: FollowUp
-        do {
-            if let id = request.conversationID {
-                started = try command.followUp(id, text: request.text, modelChoice: request.modelChoice, skill: request.message.skill,
-                                               attachments: request.attachments)
-            } else {
-                started = try command.start(text: request.text, modelChoice: request.modelChoice, skill: request.message.skill,
-                                               attachments: request.attachments)
-            }
-        } catch {
-            session.launchError = error.localizedDescription
-            followUp = session
-            if request.message.skill == nil { restoreDraft(request.draft, request.attachments, to: key) }
-            return nil
-        }
-        followUp = session
-        process = started
-        return Task {
-            for await event in started.events {
-                if case .progress(let progress) = event, progress.kind == .accepted,
-                   request.message.skill != nil, drafts[key] == request.draft {
-                    clearDraft(key)
-                }
-                receive(event)
-            }
-            await finish(request)
+        guard canRequestFollowUp, let key = composerKey,
+              let message = SkillCommand(draft: draft).message else { return nil }
+        let request = ComposerMessage(conversationID: key.conversation, checkout: key.checkout, draft: draft,
+                                      message: message, attachments: attachments, modelChoice: composerModelChoice.trimmed)
+        return startHosted(request, options: key.conversation == nil ? composerStartOptions : .init())
+    }
+
+    private func stoppableHostedRun(for thread: ProjectThread) -> HostedRun? {
+        hostedRuns.last {
+            $0.conversationID == thread.id && $0.canStop && !$0.stopRequested && Self.sameDirectory($0.checkout, thread.workspace)
         }
     }
 
-    /// Interrupts the running follow-up; the command records cancellation.
-    public func stopFollowUp() {
-        guard let process, followUp?.isRunning == true else { return }
-        followUp?.stopRequested = true
-        process.stop()
+    func canStopReply(in thread: ProjectThread) -> Bool {
+        stoppableHostedRun(for: thread) != nil
     }
 
-    public func dismissFollowUp() {
-        if followUp?.isRunning == false { followUp = nil }
+    func stopReply(in thread: ProjectThread) {
+        if let run = stoppableHostedRun(for: thread) { stopHostedRun(run.id) }
     }
 
-    private func receive(_ event: FollowUpEvent) {
-        switch event {
-        case .answer(let chunk):
-            followUp?.answer += chunk
-        case .progress(let progress):
-            followUp?.record(progress)
-            if followUp?.runID == nil, let run = progress.runID { followUp?.runID = run }
-            if progress.kind == .accepted, followUp?.isStart == true, followUp?.conversationID == nil {
-                followUp?.conversationID = progress.fields["conversation"]
-                if let session = followUp, let id = session.conversationID { remember(session.text, as: id) }
-            }
-            if progress.kind == .state, let state = progress.fields["state"] { followUp?.state = state }
-        case .activity(let activity): followUp?.record(activity)
-        case .stderr(let line):
-            followUp?.lines.append(.verbatim(line))
-        case .exit(let status):
-            followUp?.work.finish()
-            followUp?.exitStatus = status
-        }
+    func moveDraft(from origin: ComposerKey, to target: ComposerKey) {
+        if let text = drafts.removeValue(forKey: origin) { drafts[target] = text }
+        if let files = draftAttachments.removeValue(forKey: origin) { draftAttachments[target] = files }
     }
 
-    private func finish(_ request: ComposerMessage) async {
-        process = nil
-        guard let session = followUp else { return }
-        if let run = session.runID { addRun(run, checkout: request.checkout) }
-        let key = ComposerKey(checkout: request.checkout, conversation: request.conversationID)
-        if request.message.skill == nil, session.runID == nil, session.exitStatus != 0 {
-            // Refused before a run was accepted, so nothing was recorded:
-            // give the text back to its composer, wherever the user is now.
-            restoreDraft(request.draft, request.attachments, to: key)
-        }
-        invalidateTurns(key)
-        // Work the user stopped is no news.
-        if !session.stopRequested, session.exitStatus != 130 {
-            noteFinished(conversation: session.conversationID, isStart: session.isStart, checkout: request.checkout,
-                         prompt: session.text, failed: session.exitStatus != 0)
-        }
-        guard selectedCheckout?.path == request.checkout else { return }
-        let conversationsLoad = reloadConversations()
-        let timelineLoad = reloadTimeline()
-        let list = Task {
-            await conversationsLoad.value
-            await timelineLoad.value
-        }
-        let composer: Detail = request.conversationID.map(Detail.conversation) ?? .newConversation
-        guard detail == composer else {
-            await list.value
-            return
-        }
-        if request.conversationID != nil {
-            await reloadDetail().value
-            await list.value
-            return
-        }
-        await list.value
-        // Open the new conversation once the command lists it as saved, in
-        // the same checkout, if the user is still on the composer.
-        guard let id = session.conversationID, conversations.value?.contains(where: { $0.id == id }) == true,
-              selectedCheckout?.path == request.checkout, detail == .newConversation else { return }
-        // Text typed during the run becomes the follow-up draft.
-        if let typed = drafts.removeValue(forKey: key) {
-            drafts[ComposerKey(checkout: request.checkout, conversation: id)] = typed
-        }
-        await selectDetail(.conversation(id), savedTurns: nil).value
-    }
 }
 
 extension Checkout {

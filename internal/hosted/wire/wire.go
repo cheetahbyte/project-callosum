@@ -98,6 +98,24 @@ type StartRequest struct {
 	Effort   string `json:"effort,omitempty"`
 	// Skill optionally names one skill for a local durable start.
 	Skill string `json:"skill,omitempty"`
+	// The following options are only available for ordinary local durable runs.
+	Name            string   `json:"name,omitempty"`
+	Worktree        bool     `json:"worktree,omitempty"`
+	Revision        string   `json:"revision,omitempty"`
+	Branch          string   `json:"branch,omitempty"`
+	Machine         string   `json:"machine,omitempty"`
+	Skills          []string `json:"skills,omitempty"`
+	MaxRequests     int      `json:"max_requests,omitempty"`
+	MaxCalls        int      `json:"max_calls,omitempty"`
+	Retain          bool     `json:"retain,omitempty"`
+	MaxContextBytes int      `json:"max_context_bytes,omitempty"`
+	MCPServerFile   string   `json:"mcp_server_file,omitempty"`
+	AskDuring       string   `json:"ask_during,omitempty"`
+	FollowUpDuring  string   `json:"follow_up_during,omitempty"`
+	HandoffOf       string   `json:"handoff_of,omitempty"`
+	// An omitted NextTurn preserves hosted continuation's next-turn-only behavior.
+	NextTurn *bool `json:"next_turn,omitempty"`
+
 	// Attachments are absolute paths on the host of files to send with the
 	// prompt, for a local durable start.
 	Attachments []string `json:"attachments,omitempty"`
@@ -191,7 +209,20 @@ const (
 
 // Snapshot is the current state of a run, complete up to Cursor.
 type Snapshot struct {
-	RunID string `json:"run_id"`
+	// Diagnostics are recent local-only runtime notices.
+	Diagnostics []Diagnostic `json:"diagnostics,omitempty"`
+	RunID       string       `json:"run_id"`
+	// Workspace is the actual checkout for an ordinary local durable run.
+	Workspace string `json:"workspace,omitempty"`
+	// OwnerWorkspace names the checkout whose socket serves this run.
+	OwnerWorkspace string `json:"owner_workspace,omitempty"`
+	SideOf         string `json:"side_of,omitempty"`
+	SideKind       string `json:"side_kind,omitempty"`
+	// Accepted-turn metadata is available on the local socket only.
+	HandoffOf    string `json:"handoff_of,omitempty"`
+	RecordBytes  int    `json:"record_bytes,omitempty"`
+	SwitchedFrom string `json:"switched_from,omitempty"`
+	FollowsRunID string `json:"follows_run_id,omitempty"`
 	// ConversationID is the saved conversation of a durable host's run.
 	ConversationID string `json:"conversation_id,omitempty"`
 	// Saved reports a snapshot read from the work history rather than the
@@ -220,27 +251,126 @@ type EventKind string
 
 // Event kinds. Their meaning follows the inference package's events.
 const (
-	EventStarted  EventKind = "started"
-	EventState    EventKind = "state"
-	EventText     EventKind = "text"
-	EventRequest  EventKind = "request"
-	EventTool     EventKind = "tool"
-	EventSteering EventKind = "steering"
+	EventDiagnostic EventKind = "diagnostic"
+	EventStarted    EventKind = "started"
+	EventState      EventKind = "state"
+	EventText       EventKind = "text"
+	EventRequest    EventKind = "request"
+	EventTool       EventKind = "tool"
+	EventSteering   EventKind = "steering"
 	// EventOutcome is the last event of a run, with Result set.
 	EventOutcome EventKind = "outcome"
 )
 
 // Event is one observation of a run. Only the field for its Kind is set.
 type Event struct {
-	Kind     EventKind `json:"kind"`
-	State    string    `json:"state,omitempty"`    // EventState
-	Text     string    `json:"text,omitempty"`     // EventText: one answer fragment
-	Request  *Request  `json:"request,omitempty"`  // EventRequest
-	Tool     *Tool     `json:"tool,omitempty"`     // EventTool
-	Steering *Steering `json:"steering,omitempty"` // EventSteering
-	Result   *Result   `json:"result,omitempty"`   // EventOutcome
+	Diagnostic *Diagnostic `json:"diagnostic,omitempty"`
+	Kind       EventKind   `json:"kind"`
+	State      string      `json:"state,omitempty"`    // EventState
+	Text       string      `json:"text,omitempty"`     // EventText: one answer fragment
+	Request    *Request    `json:"request,omitempty"`  // EventRequest
+	Tool       *Tool       `json:"tool,omitempty"`     // EventTool
+	Steering   *Steering   `json:"steering,omitempty"` // EventSteering
+	Result     *Result     `json:"result,omitempty"`   // EventOutcome
 
 	ProjectSession *ProjectSession `json:"project_session,omitempty"` // EventProjectSession
+}
+
+// DelegationProgress reports delivery or waiting without exposing a child transcript.
+type DelegationProgress struct {
+	Phase       string `json:"phase"`
+	ChildRunID  string `json:"child_run_id,omitempty"`
+	RequestID   string `json:"request_id,omitempty"`
+	Superseded  bool   `json:"superseded,omitempty"`
+	Outstanding int    `json:"outstanding,omitempty"`
+}
+
+// Diagnostic is a local-only runtime notice, never sent to paired clients.
+type Diagnostic struct {
+	ChildRequest    string              `json:"child_request,omitempty"`
+	Delegation      *DelegationProgress `json:"delegation,omitempty"`
+	ChildTool       *Tool               `json:"child_tool,omitempty"`
+	Settings        *RunSettings        `json:"settings,omitempty"`
+	Skill           *ActiveSkill        `json:"skill,omitempty"`
+	Context         *ContextMask        `json:"context,omitempty"`
+	Result          *Result             `json:"result,omitempty"`
+	Activity        *RunActivity        `json:"activity,omitempty"`
+	Kind            string              `json:"kind"`
+	Message         string              `json:"message,omitempty"`
+	RunID           string              `json:"run_id,omitempty"`
+	ParentRunID     string              `json:"parent_run_id,omitempty"`
+	ConversationID  string              `json:"conversation_id,omitempty"`
+	Path            string              `json:"path,omitempty"`
+	Name            string              `json:"name,omitempty"`
+	Loaded          bool                `json:"loaded,omitempty"`
+	Bytes           int64               `json:"bytes,omitempty"`
+	SHA256          string              `json:"sha256,omitempty"`
+	Reason          string              `json:"reason,omitempty"`
+	Outcome         string              `json:"outcome,omitempty"`
+	Confirmed       int                 `json:"confirmed,omitempty"`
+	Unknown         int                 `json:"unknown,omitempty"`
+	NotStarted      int                 `json:"not_started,omitempty"`
+	Depth           int                 `json:"depth,omitempty"`
+	Requests        int                 `json:"requests,omitempty"`
+	AllowDelegation bool                `json:"allow_delegation,omitempty"`
+	ParentTerminal  bool                `json:"parent_terminal,omitempty"`
+	OperationID     string              `json:"operation_id,omitempty"`
+	Tool            string              `json:"tool,omitempty"`
+	Outstanding     int                 `json:"outstanding,omitempty"`
+	Stopped         int                 `json:"stopped,omitempty"`
+	Interrupted     bool                `json:"interrupted,omitempty"`
+}
+
+// RunSettings deliberately excludes credentials, endpoints and config paths.
+type RunSettings struct {
+	EndpointSource string  `json:"endpoint_source,omitempty"`
+	Upstream       Setting `json:"upstream"`
+	Model          Setting `json:"model"`
+	Effort         Setting `json:"effort"`
+}
+
+// Setting reports an effective value and its source.
+type Setting struct {
+	Value  string `json:"value"`
+	Source string `json:"source"`
+}
+
+// ActiveSkill reports the selected skill without its contents.
+type ActiveSkill struct {
+	Name   string `json:"name"`
+	Source string `json:"source"`
+	Path   string `json:"path"`
+	Bytes  int64  `json:"bytes"`
+	SHA256 string `json:"sha256"`
+}
+
+// ContextMask counts tool results newly masked in a model request.
+type ContextMask struct {
+	RequestID    string `json:"request_id"`
+	Masked       int    `json:"masked"`
+	MaskedBytes  int    `json:"masked_bytes"`
+	ContextBytes int    `json:"context_bytes"`
+	Limit        int    `json:"limit"`
+}
+
+// RunActivity is an in-memory local preview, never saved to work history.
+type RunActivity struct {
+	Requests     int                `json:"requests"`
+	Usage        *Usage             `json:"usage,omitempty"`
+	UsagePartial bool               `json:"usage_partial,omitempty"`
+	Operation    *OperationActivity `json:"operation,omitempty"`
+}
+
+// OperationActivity previews one operation with the runtime’s redaction and bounds.
+type OperationActivity struct {
+	Tool
+	Action           string `json:"action,omitempty"`
+	Command          string `json:"command,omitempty"`
+	Cwd              string `json:"cwd,omitempty"`
+	Path             string `json:"path,omitempty"`
+	Stdout           string `json:"stdout,omitempty"`
+	Stderr           string `json:"stderr,omitempty"`
+	PreviewTruncated bool   `json:"preview_truncated,omitempty"`
 }
 
 // Request identifies one logical model request of a run.
@@ -261,6 +391,8 @@ type Tool struct {
 	ElapsedMS   int64  `json:"elapsed_ms,omitempty"`
 	ChangedPath string `json:"changed_path,omitempty"`
 	ShellStatus string `json:"shell_status,omitempty"`
+	MCPStatus   string `json:"mcp_status,omitempty"` // local only
+	MCPTool     string `json:"mcp_tool,omitempty"`   // local only
 	ExitCode    *int   `json:"exit_code,omitempty"`
 }
 
@@ -320,10 +452,11 @@ type ErrorCode string
 
 // Error codes with their HTTP status.
 const (
-	CodeInvalidRequest  ErrorCode = "invalid_request"  // 400; 404 for an unknown path or method
-	CodeUnknownRun      ErrorCode = "unknown_run"      // 404: never existed, evicted, or from before an in-memory host's restart
-	CodeRequestConflict ErrorCode = "request_conflict" // 409: request ID reused with a different prompt
-	CodeNotOwner        ErrorCode = "not_owner"        // 409: the run is live in another process
+	CodeInvalidConfiguration ErrorCode = "invalid_configuration" // Local CLI configuration error, not a run failure.
+	CodeInvalidRequest       ErrorCode = "invalid_request"       // 400; 404 for an unknown path or method
+	CodeUnknownRun           ErrorCode = "unknown_run"           // 404: never existed, evicted, or from before an in-memory host's restart
+	CodeRequestConflict      ErrorCode = "request_conflict"      // 409: request ID reused with a different prompt
+	CodeNotOwner             ErrorCode = "not_owner"             // 409: the run is live in another process
 	// CodeWorkspaceMismatch is 409: StartRequest.Workspace is not the
 	// host's workspace.
 	CodeWorkspaceMismatch ErrorCode = "workspace_mismatch"

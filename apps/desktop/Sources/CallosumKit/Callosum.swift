@@ -62,9 +62,22 @@ public struct Callosum: Sendable {
     /// names the new conversation. Call `stop()` to interrupt it.
     /// - Throws: `CommandError.invalidRequest` for blank text, before
     ///   launching anything, or `.launchFailed`.
-    public func start(text: String, modelChoice: TurnModelChoice = .init(), skill: String? = nil, attachments: [URL] = []) throws -> FollowUp {
+    public func start(text: String, modelChoice: TurnModelChoice = .init(), skill: String? = nil, attachments: [URL] = [],
+                      options: ConversationStartOptions = .init()) throws -> FollowUp {
         try Self.require(text, "message")
-        return try ProcessRunner.stream(executable, arguments: modelChoice.arguments + Self.skillArguments(skill) + Self.attachArguments(attachments) + ["--", text], in: checkout, environment: RunActivity.environment) { FollowUpEvent($0) }
+        guard options.isValid else { throw CommandError.invalidRequest("Enter a computer and workspace as COMPUTER/WORKSPACE.") }
+        return try ProcessRunner.stream(executable, arguments: modelChoice.arguments + Self.skillArguments(skill) + Self.attachArguments(attachments) + options.arguments + ["--", text], in: checkout, environment: RunActivity.environment) { FollowUpEvent($0) }
+    }
+
+    /// Delivers steering to a live run in this exact checkout, without starting a turn.
+    public func steer(_ run: String, text: String) async throws {
+        try Self.require(run, "run ID")
+        try Self.require(text, "steering message")
+        let output = try await ProcessRunner.run(executable, arguments: ["steer", run, text],
+                                                 in: checkout, timeout: timeout, limit: 16 << 10)
+        guard output.status == 0 else {
+            throw CommandError.failed(status: output.status, stderr: output.stderrText)
+        }
     }
 
     static func attachArguments(_ files: [URL]) -> [String] {

@@ -58,7 +58,7 @@ struct ParallelHostedEndToEndTests {
         var created: [Checkout] = []
         for _ in 0..<2 {
             await first!.selectCheckout(main).value
-            #expect(first!.runMode == .local)
+            #expect(first!.hostAvailability.host == nil)
             await first!.createWorkspace()?.value
             let made = try #require(first!.workspaceCreation.value, "creation: \(first!.workspaceCreation)")
             #expect(made.source == p.project)
@@ -83,7 +83,7 @@ struct ParallelHostedEndToEndTests {
             await first!.selectCheckout(checkout, detail: .newConversation).value
             #expect(first!.hostAvailability.host?.durable == true, "host of \(checkout.path)")
             #expect(first!.hostListFailure == nil)
-            #expect(first!.runMode == .hosted)
+            #expect(first!.hostAvailability.host != nil)
             first!.draft = p.prompts[index]
             #expect(first!.requestFollowUp() != nil)
             #expect(await eventually { p.exists("arrived-\(index + 1)") })
@@ -96,9 +96,9 @@ struct ParallelHostedEndToEndTests {
         #expect(p.exists("arrived-1") && p.exists("arrived-2"))
         #expect(Set(runIDs).count == 2)
         #expect(first!.hostedRuns.filter(\.isActive).count == 2)
-        // The main checkout has no host: work there would run locally.
+        // The main checkout has no host: it cannot accept work.
         await first!.selectCheckout(main).value
-        #expect(first!.runMode == .local)
+        #expect(first!.hostAvailability.host == nil)
 
         // Quitting stops only the following; each host keeps its own run.
         first!.detachHostedRuns()

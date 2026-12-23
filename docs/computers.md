@@ -4,6 +4,8 @@ Use one Computer from both a MacBook runtime and a Linux personal runtime. The e
 
 **Pair only runtimes you trust as the logged-in user.** Any agent on a connected runtime can use the Computer. A workspace sets a starting directory, not a sandbox. Commands can access anything the OS account can, including outside that directory. The same guest user shares files, processes and a screen across pairings. Use a disposable VM without private files, personal logins or host folder mounts. Keep the existing `computer serve` command for legacy file-only use; upgrading alone does not turn it into `computer connect`.
 
+Run `callosum computer --help` for connector and hub commands. When upgrading scripts, replace `callosum-computer setup` with `callosum computer setup`, `callosum-computer computer` with `callosum computer`, and `callosum-computer runtime` with `callosum computer hub`. The separate `callosum runtime` command still manages a checkout host.
+
 ## 1. Create a Computer invitation
 
 Start with the runtime you want to use. For two runtimes, repeat this step for each. You need a stable listener address on the **runtime machine**, not the guest. The example uses TCP 7777 on the LAN, separate from the personal host's client port. Use the actual interface IP and let the guest reach it through the firewall. Do not expose it on the public internet.
@@ -19,10 +21,10 @@ For desktop interaction, install [Cua Driver](https://cua.ai/docs/cua-driver) **
 
 On the guest itself, open the installed Mac app's **Settings → Connections → Connect This Mac**. Paste the invitation, review which runtime you trust and confirm. To add a second runtime use its own invitation. This connects the guest's files, shell and desktop; **Pair a Host…** instead gives a client access to conversations.
 
-For a guest without the app, put the matching `callosum-computer` executable at a stable path such as `~/.local/bin/callosum-computer` and run it without sudo:
+For a guest without the app, put the matching `callosum` executable at a stable path such as `~/.local/bin/callosum` and run it without sudo:
 
 ```sh
-~/.local/bin/callosum-computer setup
+~/.local/bin/callosum computer setup
 ```
 
 Paste one invitation per line, press Enter on a blank line and review the access before typing `yes`. A new setup uses `~/Work` as the `work` workspace. To add a hub, use **Connect to Another Hub** or run setup again with only the new invitation. It keeps existing service pairings and workspace paths, but reconfiguring restarts the connector, so let work finish first. If setup reports a pairing succeeded but installation failed, retry the same invitation on this Computer. For a foreground-only setup, see [background services](background-services.md) before changing any paths. The connector runs at login and reconnects after network outages. It finds Cua Driver on PATH at startup. Cua Driver has its own lifecycle and permissions.
@@ -46,7 +48,7 @@ To test the working copy from the Mac, build it first with `./scripts/build-desk
 Or, with the [Computer CLI](background-services.md) installed, send any file or directory from the Mac yourself. Replace `COMPUTER_ID` with the Mac hub’s ID:
 
 ```sh
-callosum-computer runtime send --state "$HOME/.callosum/computers" \
+callosum computer hub send --state "$HOME/.callosum/computers" \
   --computer COMPUTER_ID --workspace work \
   --source apps/desktop/.build/Callosum.app --destination Callosum-1.app
 ```

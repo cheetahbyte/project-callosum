@@ -33,6 +33,7 @@ func liveRun(t *testing.T, dir, home string, extra ...string) (*exec.Cmd, <-chan
 	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^$", "--", "build it") //nolint:gosec // Re-executes this test binary with fixture arguments only.
 	cmd.Dir = dir
 	cmd.Env = append(append(p.env(), "CALLOSUM_TEST_CHILD=1", "GORACE=atexit_sleep_ms=0", "CALLOSUM_HOME="+home), extra...)
+	startSessionHost(t, dir, cmd.Env)
 	diag, err := cmd.StderrPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -63,7 +64,7 @@ func wantNoneSaved(t *testing.T, home string, texts ...string) {
 	t.Helper()
 	files := 0
 	err := filepath.WalkDir(home, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
+		if err != nil || d.IsDir() || d.Type()&fs.ModeSocket != 0 {
 			return err
 		}
 		files++

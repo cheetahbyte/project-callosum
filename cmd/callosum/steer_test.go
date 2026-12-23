@@ -142,6 +142,7 @@ func TestFollowUpDuringLiveWork(t *testing.T) {
 		return answer("other", "")
 	})
 	env := append(p.env(), "CALLOSUM_HOME="+home)
+	startSessionHost(t, dir, env)
 
 	primary := spawn(t, dir, env, "--retain-context", "--request-id", "primary-1", primaryTask)
 	line := primary.await(t, "conversation=")
@@ -253,6 +254,7 @@ func TestSteeringSupersedesFinalReply(t *testing.T) {
 		return answer("ok", "")
 	})
 	env := append(p.env(), "CALLOSUM_HOME="+home)
+	startSessionHost(t, dir, env)
 	primary := spawn(t, dir, env, "--retain-context", primaryTask)
 	line := primary.await(t, "conversation=")
 	conv, run := field(t, line, "conversation="), field(t, line, "run=")
@@ -268,7 +270,7 @@ func TestSteeringSupersedesFinalReply(t *testing.T) {
 	}
 	lines := workLines(t, dir, home, run)
 	req2 := secondRequest(t, lines)
-	wantParts(t, pdiag, "steering pending: reply superseded before completion", "steering="+id+" delivered request="+req2, "requests=2")
+	wantParts(t, pdiag, "steering phase=superseded", "steering phase=delivered id="+id+" request="+req2, "requests=2")
 	if lines[len(lines)-1] != "outcome completed" {
 		t.Errorf("outcome %q", lines[len(lines)-1])
 	}
@@ -302,7 +304,7 @@ func TestSteeringStopsStaleToolCall(t *testing.T) {
 		}
 		return answer("revised", "")
 	})
-	env := append(p.env(), "CALLOSUM_HOME="+home, "CALLOSUM_TEST_COUNT="+count)
+	env := runtimeFixtureEnv(append(p.env(), "CALLOSUM_HOME="+home, "CALLOSUM_TEST_COUNT="+count))
 	primary := spawn(t, dir, env, primaryTask)
 	run := field(t, primary.await(t, "conversation="), "run=")
 	primary.until(t, g.arrived)
@@ -350,7 +352,7 @@ func TestSteeringDuringTool(t *testing.T) {
 		}
 		return answer("done", "")
 	})
-	env := append(p.env(), "CALLOSUM_HOME="+home, "CALLOSUM_TEST_GATE=before-effect="+fifo)
+	env := runtimeFixtureEnv(append(p.env(), "CALLOSUM_HOME="+home, "CALLOSUM_TEST_GATE=before-effect="+fifo))
 	primary := spawn(t, dir, env, primaryTask)
 	run := field(t, primary.await(t, "conversation="), "run=")
 	held := openGate(t, primary, fifo) // the read handler is about to run
@@ -390,6 +392,7 @@ func TestSteeringOrderAndDedupe(t *testing.T) {
 		return answer("final", "")
 	})
 	env := append(p.env(), "CALLOSUM_HOME="+home)
+	startSessionHost(t, dir, env)
 	primary := spawn(t, dir, env, "--request-id", "primary-1", primaryTask)
 	run := field(t, primary.await(t, "conversation="), "run=")
 	primary.until(t, g.arrived)
@@ -446,6 +449,7 @@ func TestSteeringNeverChangesTools(t *testing.T) {
 		return answer("wrote anyway", "")
 	})
 	env := append(p.env(), "CALLOSUM_HOME="+home)
+	startSessionHost(t, dir, env)
 	primary := spawn(t, dir, env, primaryTask)
 	run := field(t, primary.await(t, "conversation="), "run=")
 	primary.until(t, g.arrived)
@@ -478,7 +482,7 @@ func TestSteeringRefusals(t *testing.T) {
 		t.Fatal(err)
 	}
 	quick := newScripted(t, func(int, wire.Request) string { return answer("quick", "") })
-	quickEnv := append(quick.env(), "CALLOSUM_HOME="+home)
+	quickEnv := runtimeFixtureEnv(append(quick.env(), "CALLOSUM_HOME="+home))
 	// The killed run ends before the live run starts: one agent run at a
 	// time works in a directory.
 	_, diag, code := runChild(t, dir, append(quickEnv, "CALLOSUM_TEST_BARRIER=after-input"), "killed task")
@@ -492,7 +496,9 @@ func TestSteeringRefusals(t *testing.T) {
 		g.hold()
 		return answer("done", "")
 	})
-	primary := spawn(t, dir, append(live.env(), "CALLOSUM_HOME="+home), primaryTask)
+	liveEnv := append(live.env(), "CALLOSUM_HOME="+home)
+	startSessionHost(t, dir, liveEnv)
+	primary := spawn(t, dir, liveEnv, primaryTask)
 	liveRun := field(t, primary.await(t, "conversation="), "run=")
 	primary.until(t, g.arrived)
 
@@ -566,6 +572,7 @@ func TestSteeringCancelledStaysUndelivered(t *testing.T) {
 		return answer("ok", "")
 	})
 	env := append(p.env(), "CALLOSUM_HOME="+home)
+	startSessionHost(t, dir, env)
 	primary := spawn(t, dir, env, primaryTask)
 	line := primary.await(t, "conversation=")
 	conv, run := field(t, line, "conversation="), field(t, line, "run=")
@@ -605,6 +612,7 @@ func TestSummarizedContinuationCarriesSteering(t *testing.T) {
 		return answer("ok", "")
 	})
 	env := append(p.env(), "CALLOSUM_HOME="+home)
+	startSessionHost(t, dir, env)
 	primary := spawn(t, dir, env, primaryTask)
 	line := primary.await(t, "conversation=")
 	conv, run := field(t, line, "conversation="), field(t, line, "run=")
@@ -618,7 +626,7 @@ func TestSummarizedContinuationCarriesSteering(t *testing.T) {
 	}
 	lines := workLines(t, dir, home, run)
 	req2 := secondRequest(t, lines)
-	wantParts(t, pdiag, "steering pending: reply superseded before completion", "steering="+id+" delivered request="+req2, "requests=2")
+	wantParts(t, pdiag, "steering phase=superseded", "steering phase=delivered id="+id+" request="+req2, "requests=2")
 	reqs := p.requests()
 	steer := steeringText(id, "be brief")
 	wantMessages(t, reqs[1].Messages, []string{"user: " + primaryTask, "assistant: draft", "user: " + steer})

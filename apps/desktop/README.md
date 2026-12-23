@@ -30,7 +30,7 @@ Fresh Soma usage appears above Settings in the main sidebar, even before you cho
 
 **Skills:** Type `/skill` at the start of the composer. After a space, type part of a name to filter. Use ↑/↓ and Return, or click a skill, to fill in its name without sending. Escape closes the list and keeps the draft. Add your message, then press Return or click Send. You can also type `/skill NAME MESSAGE` directly. This loads one skill for that send only; the conversation stores only your message. Main assistant chats list user skills only; project assistant and coding chats also list the skills in their own checkout. Your copy wins a name collision. An unavailable skill refuses the send and leaves the draft. Skills do not apply to steering. Use a matching Callosum helper and, for hosted coding, a matching host. See [desktop skill invocation](../../docs/specs/0066-desktop-skill-invocation.md).
 
-**Local vs hosted:** Local runs are children of the app; closing it stops following them and they do not have the host's independent lifetime. To use hosted work, install the checkout’s host in [Background Services](#background-services), or start `callosum host serve` separately in the checkout, then refresh or check **Host Status** in the checkout menu. The app never installs or starts a host on its own. Hosted runs belong to that host and can continue when the app quits; reconnect by selecting the checkout again. See [Hosted work](#hosted-work).
+**Background chats:** Coding chats run on the checkout’s running host and can continue when you quit Callosum. The app does not start a host automatically. Check **Host Status** in the checkout menu. Reopen the project to follow active runs and read saved replies. See [Hosted work](#hosted-work).
 
 ### Troubleshooting
 
@@ -103,19 +103,19 @@ Choose a supported reasoning effort, **Inherit** to keep the saved or configured
 
 **Remember Default** saves the current choice for future new-conversation composers. Drafts in open composers keep their own choices. **Reset** clears this composer's overrides; with no upstream or model specified, a follow-up uses the conversation's saved target and a new conversation uses the runtime's configured target.
 
-The composer shows the selected target before you send. Starting the next turn on another upstream can send earlier conversation context to that upstream, but does not switch the endpoint or credentials. An active run keeps its model. Local starts pass the selected `--upstream`, `--model` and `--effort` flags before the prompt or `resume`. Hosted starts send the same fields through the bridge. **Send Again** for an unconfirmed hosted start resends the original choice with the same request ID.
+The composer shows the selected target before you send. Starting the next turn on another upstream can send earlier conversation context to that upstream, but does not switch the endpoint or credentials. An active run keeps its model. The app sends model choices through the bridge. **Send Again** for an unconfirmed start resends the original choice with the same request ID.
 
 ## Follow-ups
 
-Click Send or press Return in the composer to send directly to the displayed conversation and checkout. The app runs `callosum resume ID "text"` in that checkout. The agent can edit files and run native shell commands without approval prompts. There is no access choice; the checkout is not a sandbox. Stop sends SIGINT, so the command records the cancellation. When the command exits, the app reloads the conversation instead of assuming an outcome.
+Click Send or press Return to continue the displayed conversation on its original host. The agent can edit files and run native shell commands without approval prompts. There is no access choice; the checkout is not a sandbox. Stop asks the host to cancel only that run. Callosum reloads the conversation when the host reports the outcome.
 
 ## New conversations
 
-New Conversation (Cmd-N, or New Chat under your project, also when the checkout has none) opens an empty composer for the selected checkout. The first message runs `callosum -- "text"` there: `--` keeps text such as `resume` or `-v` a prompt. The answer and progress stream as for a follow-up, and Stop works the same way. Once the command exits, the app reloads the checkout's conversations and, if the one the command reported (`conversation=ID run=ID`) is listed and you are still on that composer in that checkout, opens it; text typed meanwhile stays in the composer. If no run was accepted (missing `SOMA_*`, refused, stopped early), nothing was saved and the text goes back into the composer it was sent from, even if you have moved on. Only one follow-up or start runs at a time.
+New Conversation (Cmd-N, or New Chat under your project) opens a composer for the selected checkout. The first message is sent as text to its host. The composer can name the chat, select a machine, or start in a new worktree at a chosen revision and branch. The host reports the actual checkout; if you are still on the composer, the app opens the new chat there. A refusal restores the draft. Runs in separate checkouts can continue at the same time.
 
 ## Hosted work
 
-When `callosum host serve` runs in the selected checkout, messages run there instead of as a child of the app. Check **Host Status** in the toolbar’s checkout menu for the current mode. Refresh also checks. The app starts a host only when you ask for it in [Background Services](#background-services).
+The selected checkout needs a running `callosum host serve` for new chats. A chat created in a new worktree stays on the host that provisioned it. Check **Host Status** in the toolbar’s checkout menu. Refresh also checks. The app starts a host only when you ask for it in [Background Services](#background-services).
 
 The app talks to the host only through `callosum host bridge`: one JSON request on stdin, NDJSON on stdout, one process per operation, run in the checkout. It never interprets the bridge's stderr. Quitting ends the bridge processes that follow runs; ending a bridge never cancels a run.
 
@@ -123,7 +123,7 @@ The app talks to the host only through `callosum host bridge`: one JSON request 
 - **Following.** The answer streams by cursor. After a broken stream or the bridge's `disconnected` the app follows again from the last cursor, up to five times in a row; then it shows **Not following** with Reconnect.
 - **Stop and steer.** Stop asks the host to cancel the run; the outcome arrives as the run's end. While the conversation's run is active, the composer's send button steers it without starting another run.
 - **Uncertain sends.** If the bridge does not confirm a start or steering message (it reports `uncertain`, times out or exits without a reply), the app shows it as unconfirmed and does not resend it. **Send Again** resends it with the same request ID, so the host never runs it twice.
-- **Refusals.** A refused start returns the text to its composer. `conversation_busy` means the conversation has an active run: the app finds it, and the composer steers it. If the host has gone, the next message runs locally, on the next explicit send; nothing falls back on its own.
+- **Refusals.** A refused start returns the text to its composer. `conversation_busy` means the conversation has an active run: the app finds it, and the composer steers it. If the host has gone, a new send is refused rather than running in the app.
 
 ## Connections
 
@@ -137,7 +137,7 @@ Select **This Mac** in **Settings → Connections** to keep work running without
 
 - **Checkout Host** runs `callosum host serve` for the selected checkout only. It uses a private socket and opens no network port. The path on the page is the checkout that will be changed. Once the host answers, new messages in that checkout run in it. It doesn’t see `SOMA_*` variables the app was started with; connect Soma in **Settings → General** first.
 - **Computer Hub** lets agents on this Mac use other computers. Enter one of this Mac’s IP addresses and a port, for example `192.168.1.10:7777`. Installing or starting it opens that port. `0.0.0.0` and `[::]` are refused because computers can’t be invited to them. There is one hub per user, with its pairings in `computers` of `CALLOSUM_HOME`. To change the address, uninstall it and install it again; pairings are kept.
-- **Computers** the hub reports as paired appear on the map. Click **Add a Computer…** and **Create Invitation**, which makes a single-use invitation, valid for ten minutes. Copy it and paste it into **Connect This Mac** on the other Mac, or into `callosum-computer setup` in a terminal there. Select a computer and **Revoke…** to end its access. See [the Computer guide](../../docs/computers.md).
+- **Computers** the hub reports as paired appear on the map. Click **Add a Computer…** and **Create Invitation**, which makes a single-use invitation, valid for ten minutes. Copy it and paste it into **Connect This Mac** on the other Mac, or into `callosum computer setup` in a terminal there. Select a computer and **Revoke…** to end its access. See [the Computer guide](../../docs/computers.md).
 - **Connect This Mac** shares this Mac with a hub on another computer. See [below](#connect-this-mac). Once a connector is installed, you can also start, stop, restart or uninstall it here.
 
 **Process** is what the operating system reports. **Connection** is whether the host or hub answers. A running process may not answer yet, and a host or hub started in a terminal answers without being installed. Stop that one before installing. For a connector, the app can show only the process.
@@ -146,7 +146,7 @@ Select **This Mac** in **Settings → Connections** to keep work running without
 
 The app keeps an invitation in memory only and never displays it. It is forgotten when you choose **Done**, leave the page, change the hub or after ten minutes. Forgetting it does not cancel it on the hub. The copy is limited to this Mac’s clipboard and marked for clipboard managers to skip, but stays there until you copy something else.
 
-The app uses `callosum runtime ACTION` in the checkout and `callosum-computer` from the same folder as `callosum`. Without that helper, only the checkout host can be managed.
+The app uses `callosum runtime ACTION` in the checkout to manage its host, `callosum computer ACTION` for the connector, and `callosum computer hub ACTION` for the hub. The app bundle keeps the old `callosum-computer` path as a link for already installed services.
 
 ### Connect This Mac
 
@@ -156,7 +156,7 @@ The app uses `callosum runtime ACTION` in the checkout and `callosum-computer` f
 
 Agents of the hub’s runtime can then run commands, transfer files and use the desktop as your user, also outside the workspace folder. Connect only runtimes you trust with everything your account can access. A new connector uses `~/Work`. To add another hub, paste its invitation and click **Connect to Another Hub…**; existing pairings and workspaces are kept.
 
-The app passes the invitation to `callosum-computer setup --stdin` on stdin, never as an argument. The field hides it, the app keeps it in memory only, and messages from the command are shown without it. After a failure it stays in the field so you can try again. If the message says a hub may already have accepted it, check that hub’s list of computers first.
+The app passes the invitation to `callosum computer setup --stdin` on stdin, never as an argument. The field hides it, the app keeps it in memory only, and messages from the command are shown without it. After a failure it stays in the field so you can try again. If the message says a hub may already have accepted it, check that hub’s list of computers first.
 
 macOS decides separately about Local Network, Accessibility and Screen Recording. If the connector runs but the hub doesn’t list this Mac as connected, open **System Settings → Privacy & Security → Local Network** on the shared Mac and allow **Callosum** or **callosum-computer**, whichever is listed. A connection test in Terminal doesn’t show whether the connector has access, because [macOS always allows commands run from Terminal](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy).
 
@@ -210,7 +210,7 @@ For a completed check, **Show Decision Brief** reads the decision for that exact
 
 ## New checkouts
 
-New Checkout (in the sidebar, below the selected project's checkouts) runs `callosum workspace create` in the selected checkout. It adds a clean, detached Git worktree of that checkout's commit in `workspaces/` of `CALLOSUM_HOME`. Your checkout's files, index and branches do not change, and it works while an agent is busy there. The app then lists the new checkout with the others, selects it and opens a new conversation, so a second assignment can run in parallel. Review shows only that checkout's changes. Select the other checkout to go back. A refusal (for example, a directory outside a Git repository) shows the command's message. Nothing in the app removes a checkout: run `git worktree remove PATH` when you no longer need it. See [spec 0035](../../docs/specs/0035-parallel-checkouts.md). Each checkout has its own host: a new checkout runs locally until `callosum host serve` runs in it.
+New Checkout (in the sidebar, below the selected project's checkouts) runs `callosum workspace create` in the selected checkout. It adds a clean, detached Git worktree of that checkout's commit in `workspaces/` of `CALLOSUM_HOME`. Your checkout's files, index and branches do not change, and it works while an agent is busy there. The app then lists the new checkout with the others, selects it and opens a new conversation, so a second assignment can run in parallel. Review shows only that checkout's changes. Select the other checkout to go back. A refusal (for example, a directory outside a Git repository) shows the command's message. Nothing in the app removes a checkout: run `git worktree remove PATH` when you no longer need it. See [spec 0035](../../docs/specs/0035-parallel-checkouts.md). Starting a new chat in a checkout made with New Checkout requires a running host there.
 
 ## Privacy
 
@@ -226,11 +226,11 @@ The app stores only the chosen project directories, binary paths and any remembe
 
 ## Known limits
 
-- Follow-up progress (run ID, state, notices) is read from the command's stderr lines while it streams. Saved work is read as typed JSON.
+- Coding progress and saved work are read as typed JSON. Live host activity shows tool names, phases, attributable paths and outcomes; the bridge does not carry shell commands or output previews.
 
 - Activity lists the checkout's saved runs across all its conversations, newest first, up to 200, read from the command's history. A run still working is marked live, and one with no recorded outcome is shown as unfinished, not as failed. You can still enter a run ID.
 - Conversation titles come only from conversations opened this session: `read conversations` has no title.
 - `callosum-review` is delivered separately (`cmd/callosum-review`). Without it, Review explains what is missing and the rest of the app still works.
-- Hosted work needs a `callosum` with `host bridge`. An older command refuses it and the app works locally. A host started after a checkout was selected is noticed on Refresh or a click on the label.
+- Hosted work needs a `callosum` with `host bridge`. An older command cannot start coding chats. A host started after a checkout was selected is noticed on Refresh or a click on the label.
 - Activity lists a hosted run once it ends; while it runs it shows in its conversation.
-- One window. It cannot follow a local run started elsewhere, edit files, or remove worktrees. New Checkout always uses the selected checkout's commit. The composer can choose a model target and effort and invoke a skill, but cannot set run limits.
+- One window. It cannot edit files or remove worktrees. New Checkout always uses the selected checkout's commit. The composer can choose a model target and effort and invoke a skill, but cannot set run limits.

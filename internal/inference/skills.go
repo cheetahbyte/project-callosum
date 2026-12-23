@@ -3,6 +3,8 @@ package inference
 import (
 	"slices"
 	"strings"
+
+	"github.com/cheetahbyte/project-callosum/internal/delegation"
 )
 
 // Skill is a skill the user selected for a run. Its text is untrusted
@@ -61,6 +63,15 @@ type AssistantContext struct {
 
 func (d Durable) systemPrompt() string {
 	system := systemPrompt(d.Guidance, slices.Concat(d.Assistant.Skills, d.Skills))
+	if d.Delegation != nil {
+		switch d.Delegation.Role {
+		case delegation.Lead:
+			system = strings.TrimPrefix(system+"\n\nYour delegation role is lead. You may delegate only to workers.", "\n\n")
+		case delegation.Worker:
+			system = strings.TrimPrefix(system+"\n\nYour delegation role is worker. You cannot delegate.", "\n\n")
+		default:
+		}
+	}
 	if d.Call != nil && d.SkillLibrary != nil {
 		if library := librarySystem(d.SkillLibrary); library != "" {
 			system = strings.TrimPrefix(system+"\n\n"+library, "\n\n")

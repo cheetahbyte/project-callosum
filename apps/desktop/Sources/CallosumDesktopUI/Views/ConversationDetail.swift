@@ -7,17 +7,11 @@ struct ConversationDetail: View {
     /// The conversation shown, or nil for a new conversation.
     let id: String?
 
-    private var session: FollowUpSession? {
-        guard let session = model.followUp, session.checkout == model.selectedCheckout?.path else { return nil }
-        if let id { return session.conversationID == id ? session : nil }
-        return session.isStart ? session : nil
-    }
-
     var body: some View {
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .composerInset {
-                Composer(model: model, own: session, conversationID: id)
+                Composer(model: model, conversationID: id)
             }
     }
 
@@ -33,13 +27,14 @@ struct ConversationDetail: View {
         } else if let id {
             switch model.turns {
             case .idle, .loading:
-                LoadingView(title: "Loading conversation…")
+                if model.composerHostedRun != nil { transcript([]).id(id) }
+                else { LoadingView(title: "Loading conversation…") }
             case .failed:
                 transcript([], historyError: true).id(id)
             case .loaded(let turns):
                 transcript(turns).id(id)
             }
-        } else if session != nil || model.composerHostedRun != nil {
+        } else if model.composerHostedRun != nil {
             transcript([])
         } else {
             ContentUnavailableView {
@@ -51,7 +46,7 @@ struct ConversationDetail: View {
     }
 
     private func transcript(_ turns: [Turn], historyError: Bool = false) -> some View {
-        let rows = TranscriptRow.rows(turns, session: session, hosted: model.composerHostedRun)
+        let rows = TranscriptRow.rows(turns, session: nil, hosted: model.composerHostedRun)
         return TranscriptScrollView {
             LazyVStack(alignment: .leading, spacing: 36) {
                 if historyError, let id {
@@ -64,9 +59,7 @@ struct ConversationDetail: View {
                     Text("No messages yet.").foregroundStyle(.secondary)
                 }
                 ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                    if let local = row.local {
-                        FollowUpPanel(model: model, session: local, saved: row.saved)
-                    } else if let hosted = row.hosted {
+                    if let hosted = row.hosted {
                         HostedRunPanel(model: model, run: hosted, saved: row.saved)
                     } else if let turn = row.saved {
                         TurnView(model: model, turn: turn)
@@ -97,6 +90,13 @@ struct TranscriptRow {
     let saved: Turn?
     var local: FollowUpSession? = nil
     var hosted: HostedRun? = nil
+
+    var assistantAnswer: String {
+        if let local, local.isRunning || saved?.answer.isEmpty != false {
+            return TranscriptAnswer(local.answer, ends: local.work.commentaryEnds, tools: [], elapsedMS: nil).final
+        }
+        return TranscriptAnswer(saved: saved).final
+    }
 
     static func rows(_ turns: [Turn], session: FollowUpSession?, hosted: HostedRun? = nil) -> [Self] {
         var rows = turns.map { Self(saved: $0) }
@@ -338,7 +338,6 @@ struct TranscriptOutcome: View {
 
 private struct Composer: View {
     @Bindable var model: AppModel
-    let own: FollowUpSession?
     let conversationID: String?
     @FocusState private var focused: Bool
 
@@ -353,53 +352,37 @@ private struct Composer: View {
         return model.canRequestFollowUp
     }
 
-    private var elsewhere: FollowUpSession? {
-        guard model.runMode == .local, let session = model.followUp, session.isRunning, session != own else { return nil }
-        return session
-    }
+    private var steering: Bool { hosted?.isActive == true }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if let elsewhere {
-                HStack(spacing: 8) {
-                    Text(elsewhere.stopRequested ? "Stopping the other reply…" : "A reply is in progress in another conversation.")
-                    Spacer(minLength: 0)
-                    Button("Stop Other Reply") { model.stopFollowUp() }
-                        .buttonStyle(.link)
-                        .disabled(elsewhere.stopRequested)
-                }
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 12)
+            if isNew && !steering && hosted?.phase != .sending {
+                ConversationStartPicker(options: $model.composerStartOptions)
+                    .padding(.leading, 8)
             }
-            // Steering is text only.
-            if hosted?.isActive != true { DraftAttachments(attachments: $model.attachments) }
+            if !steering { DraftAttachments(attachments: $model.attachments) }
             HStack(alignment: .bottom, spacing: 8) {
-                if hosted?.isActive != true { AttachButton(attachments: $model.attachments) }
+                if !steering { AttachButton(attachments: $model.attachments) }
                 if model.selectedCheckout != nil {
                     ComposerModelPicker(model: model, isNew: isNew)
                 }
                 MessageField(placeholder: placeholder, draft: $model.draft, focused: $focused,
-                             skills: model.composerSkills, steering: hosted?.isActive == true,
+                             skills: model.composerSkills, steering: steering,
                              pickerScope: model.composerKey, send: send)
                 HStack(spacing: 4) {
-                    if let own, own.isRunning {
-                        ComposerStopButton(stopping: own.stopRequested) { model.stopFollowUp() }
-                    } else {
-                        if let hosted, hosted.canStop {
-                            ComposerStopButton(stopping: hosted.stopRequested || hosted.status == .stopping) {
-                                model.stopHostedRun(hosted.id)
-                            }
+                    if let hosted, hosted.canStop {
+                        ComposerStopButton(stopping: hosted.stopRequested || hosted.status == .stopping) {
+                            model.stopHostedRun(hosted.id)
                         }
-                        SendMessageButton(canSend: canSend, steering: hosted?.isActive == true, send: send)
                     }
+                    SendMessageButton(canSend: canSend, steering: steering, send: send)
                 }
             }
         }
         .modifier(ConversationColumn())
         .padding(.top, 6)
         .padding(.bottom, 18)
-        .modifier(AcceptsAttachments(attachments: $model.attachments, focused: focused, enabled: hosted?.isActive != true))
+        .modifier(AcceptsAttachments(attachments: $model.attachments, focused: focused, enabled: !steering))
         .onChange(of: model.wantsComposerFocus, initial: true) { _, wants in
             guard wants else { return }
             focused = true
@@ -413,7 +396,7 @@ private struct Composer: View {
     }
 
     private func send() {
-        guard canSend, own?.isRunning != true else { return }
+        guard canSend else { return }
         if hosted?.isActive == true {
             model.steerFromComposer()
         } else {
@@ -437,50 +420,5 @@ struct ComposerStopButton: View {
         .disabled(stopping)
         .accessibilityLabel(stopping ? "Stopping" : "Stop reply")
         .help(stopping ? "Stopping…" : "Stop this reply")
-    }
-}
-
-struct FollowUpPanel: View {
-    let model: AppModel
-    let session: FollowUpSession
-    let saved: Turn?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            UserBubble(text: saved?.prompt ?? session.text,
-                       attachments: SentAttachment.of(saved: saved, sending: session.attachments))
-            ForEach(Array((saved?.steering ?? []).enumerated()), id: \.offset) { _, message in
-                SavedSteeringBubble(message: message)
-            }
-            if session.isRunning {
-                LiveReplyWork(work: session.work, answer: session.answer, stopping: session.stopRequested)
-            } else {
-                let reply = TranscriptAnswer(saved: saved, text: session.answer, ends: session.work.commentaryEnds,
-                                             tools: session.work.tools, elapsedMS: session.work.elapsedMS)
-                TranscriptReply(reply: reply, model: model, runID: session.runID ?? saved?.runID,
-                                dismiss: { model.dismissFollowUp() }, work: session.work) {
-                    if let message {
-                        Text(message).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
-                    } else if let saved {
-                        TranscriptOutcome(outcome: saved.outcome, hasAnswer: !reply.final.isEmpty)
-                    }
-                }
-            }
-        }
-    }
-
-    private var message: String? {
-        if session.exitStatus == 130 { return "Stopped." }
-        if session.launchError != nil || (session.exitStatus ?? 0) != 0 {
-            if let cause = session.failureCause {
-                return "\(session.runID == nil ? "The message couldn’t start" : "The reply didn’t finish"): \(cause)"
-            }
-            if session.runID == nil {
-                return "The message couldn’t start. Check Settings and try again."
-            }
-            return "The reply didn’t finish. Check Activity before continuing."
-        }
-        if saved == nil && session.answer.isEmpty { return "No answer was recorded." }
-        return nil
     }
 }

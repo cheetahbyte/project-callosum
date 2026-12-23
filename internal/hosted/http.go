@@ -28,6 +28,7 @@ const (
 func (h *Host) routes() http.Handler {
 	mux := h.mux()
 	h.socketJobs(mux)
+	mux.HandleFunc("POST /v1/local-chats", h.handleLocalChat)
 	mux.HandleFunc("POST /v1/project-agent-turns", h.handleAgentTurn)
 	mux.HandleFunc("GET /v1/usage", func(w http.ResponseWriter, r *http.Request) {
 		if h.opts.Runtime == nil {
@@ -49,8 +50,8 @@ func (h *Host) mux() *http.ServeMux {
 	mux.HandleFunc("GET /v1/host", func(w http.ResponseWriter, _ *http.Request) {
 		h.writeJSON(w, http.StatusOK, h.info)
 	})
-	mux.HandleFunc("GET /v1/runs", func(w http.ResponseWriter, _ *http.Request) {
-		h.writeJSON(w, http.StatusOK, wire.RunsResponse{Runs: h.activeRuns()})
+	mux.HandleFunc("GET /v1/runs", func(w http.ResponseWriter, req *http.Request) {
+		h.writeJSON(w, http.StatusOK, wire.RunsResponse{Runs: h.activeRuns(req.Context())})
 	})
 	mux.HandleFunc("GET /v1/conversations/{id}", h.handleConversation)
 	h.assistantRoutes(mux)
@@ -83,8 +84,9 @@ func (h *Host) handleStart(w http.ResponseWriter, req *http.Request) {
 // agentTarget selects who takes a turn: a project agent, or, without a
 // project, an assistant in its main chat. The zero value is neither.
 type agentTarget struct {
-	project, assistant string
-	files              *upload // sent with a main chat message, or nil
+	project, assistant     string
+	projectChat, questions bool
+	files                  *upload // sent with a main chat message, or nil
 }
 
 // mainChat is the assistant whose main chat the turn belongs to, or "".
@@ -150,6 +152,10 @@ func unsupportedStart(start wire.StartRequest, mainChat, isRemote, durable bool)
 // if any, which may not have started yet when the client left.
 func (h *Host) start(w http.ResponseWriter, req *http.Request, start wire.StartRequest, target agentTarget) *run {
 	_, isRemote := remote.PrincipalFrom(req.Context())
+	if localCodingOptions(start) && (isRemote || h.opts.Runtime == nil || target.assistant != "" || target.project != "") {
+		h.writeError(w, http.StatusBadRequest, wire.CodeInvalidRequest, "coding options need an ordinary local start on a durable host")
+		return nil
+	}
 	if msg := unsupportedStart(start, target.mainChat() != "", isRemote, h.opts.Runtime != nil); msg != "" {
 		h.writeError(w, http.StatusBadRequest, wire.CodeInvalidRequest, msg)
 		return nil
@@ -162,21 +168,18 @@ func (h *Host) start(w http.ResponseWriter, req *http.Request, start wire.StartR
 	if start.TimeoutMS > 0 {
 		timeout = time.Duration(start.TimeoutMS) * time.Millisecond
 	}
-	key, sum := start.RequestID, requestSum(start)
-	if target.mainChat() != "" {
-		key = runtime.AssistantChatRequestPrefix + key
-		named := start
-		named.ConversationID = target.assistant // the ID names its assistant
-		if target.files != nil {
-			named.Attachments = target.files.ids
+	if start.HandoffOf != "" {
+		// A unique prefix and the exact source identify the same request.
+		id, err := h.opts.Runtime.ResolveConversation(req.Context(), start.HandoffOf)
+		if err != nil {
+			h.writeStartRefusal(w, refusedStart(&runtime.RefusalError{
+				Reason: runtime.RefusedHandoff, Err: err,
+			}), isRemote)
+			return nil
 		}
-		sum = requestSum(named)
+		start.HandoffOf = id
 	}
-	if target.project != "" {
-		key = runtime.AgentTurnRequestPrefix + key
-		// An agent turn ID names its target, not a revision of its instructions.
-		sum = requestSum(wire.StartRequest{ConversationID: start.ConversationID, Prompt: target.project, Model: target.assistant})
-	}
+	key, sum := target.submission(start)
 
 	var (
 		r        *run
@@ -214,33 +217,35 @@ func (h *Host) start(w http.ResponseWriter, req *http.Request, start wire.StartR
 	if ref != nil && ref.duplicate != "" {
 		// The work history accepted the request ID: report that run.
 		if r, ref = h.find(req.Context(), ref.duplicate); ref == nil {
-			h.writeJSON(w, http.StatusOK, wire.StartResponse{Run: r.snapshot(), Duplicate: true})
+			h.writeJSON(w, http.StatusOK, wire.StartResponse{Run: r.snapshotFor(req.Context()), Duplicate: true})
 			return reserved
 		}
 	}
 	if ref != nil {
-		h.writeError(w, ref.status, ref.code, ref.message)
+		h.writeStartRefusal(w, ref, isRemote)
 		return reserved
 	}
 	status := http.StatusCreated
 	if existing {
 		status = http.StatusOK
 	}
-	h.writeJSON(w, status, wire.StartResponse{Run: r.snapshot(), Duplicate: existing})
+	h.writeJSON(w, status, wire.StartResponse{Run: r.snapshotFor(req.Context()), Duplicate: existing})
 	return reserved
 }
 
-// requestSum identifies the conversation, pin, prompt, and explicit model
-// and skill choices without retaining the request payload. Lengths delimit
-// arbitrary field values and keep empty choices distinct from explicit ones.
+// localCodingOptions reports options unavailable to paired clients and named targets.
+func localCodingOptions(s wire.StartRequest) bool {
+	return s.Name != "" || s.Worktree || s.Revision != "" || s.Branch != "" || s.Machine != "" || len(s.Skills) > 0 ||
+		s.MaxRequests != 0 || s.MaxCalls != 0 || s.Retain || s.MaxContextBytes != 0 || s.MCPServerFile != "" ||
+		s.AskDuring != "" || s.FollowUpDuring != "" || s.HandoffOf != "" || s.NextTurn != nil
+}
+
+// requestSum identifies the start input without retaining it. Host workspace
+// assertions are checked separately and are not part of the execution choices.
 func requestSum(start wire.StartRequest) [sha256.Size]byte {
-	h := sha256.New()
-	fields := append([]string{start.ConversationID, start.ExpectedRunID, start.Prompt, start.Upstream, start.Model, start.Effort, start.Skill}, start.Attachments...)
-	for _, field := range fields {
-		_, _ = io.WriteString(h, strconv.Itoa(len(field))+":") // a hash never fails
-		_, _ = io.WriteString(h, field)
-	}
-	return [sha256.Size]byte(h.Sum(nil))
+	start.RequestID, start.Workspace = "", ""
+	data, _ := json.Marshal(start) // StartRequest holds only JSON primitives.
+	return sha256.Sum256(data)
 }
 
 // decodeBody reads one JSON object of a request into v, refusing unknown
@@ -285,6 +290,8 @@ func (h *Host) validateStart(start wire.StartRequest) string {
 		return "request_id is required: at most 128 bytes of printable ASCII without spaces"
 	case strings.TrimSpace(start.Prompt) == "":
 		return "prompt is required"
+	case start.Skill != "" && len(start.Skills) > 0:
+		return "select skill or skills, not both"
 	case start.ExpectedRunID != "" && (start.ConversationID == "" || !validRequestID(start.ExpectedRunID)):
 		return "expected_run_id requires an exact conversation_id and a run ID"
 	case start.TimeoutMS < 0:
@@ -325,7 +332,7 @@ func (h *Host) handleSnapshot(w http.ResponseWriter, req *http.Request) {
 		h.writeError(w, ref.status, ref.code, ref.message)
 		return
 	}
-	h.writeJSON(w, http.StatusOK, r.snapshot())
+	h.writeJSON(w, http.StatusOK, r.snapshotFor(req.Context()))
 }
 
 // owned returns the run named by req that this host can stream or cancel,
@@ -399,7 +406,7 @@ func (h *Host) handleCancel(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	h.notifyList()
-	h.writeJSON(w, http.StatusOK, r.snapshot())
+	h.writeJSON(w, http.StatusOK, r.snapshotFor(req.Context()))
 }
 
 // handleEvents streams a run's frames. The observer pulls from the run's
@@ -438,12 +445,19 @@ func (h *Host) handleEvents(w http.ResponseWriter, req *http.Request) {
 	if h.flush(ctx, rc) != nil {
 		return
 	}
-	enc := json.NewEncoder(w)
+	h.streamEvents(ctx, rc, json.NewEncoder(w), r, pos, hasPos)
+}
+
+func (h *Host) streamEvents(ctx context.Context, rc *http.ResponseController, enc *json.Encoder, r *run, pos uint64, hasPos bool) {
+	_, paired := remote.PrincipalFrom(ctx)
 	for ctx.Err() == nil {
 		r.mu.Lock()
 		frames, end := r.log.next(pos, hasPos, frameBatch)
 		changed := r.changed
 		r.mu.Unlock()
+		if paired {
+			publicFrames(frames)
+		}
 		if len(frames) == 0 {
 			select {
 			case <-changed:
@@ -485,4 +499,38 @@ func (h *Host) writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", wire.ContentJSON)
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v) // the client went away; nothing else to report
+}
+
+func (h *Host) writeStartRefusal(w http.ResponseWriter, ref *refusal, isRemote bool) {
+	code := ref.code
+	if !isRemote && ref.localCode != "" {
+		code = ref.localCode
+	}
+	h.writeError(w, ref.status, code, ref.startMessage(isRemote))
+}
+
+func (t agentTarget) submission(start wire.StartRequest) (string, [sha256.Size]byte) {
+	key, sum := start.RequestID, requestSum(start)
+	if t.mainChat() != "" {
+		key = runtime.AssistantChatRequestPrefix + key
+		named := start
+		named.ConversationID = t.assistant // the ID names its assistant
+		if t.files != nil {
+			named.Attachments = t.files.ids
+		}
+		sum = requestSum(named)
+	}
+	if t.projectChat {
+		key = runtime.ProjectAgentChatRequestPrefix + key
+		named := start
+		named.ConversationID = t.assistant
+		named.ExpectedRunID = t.project
+		sum = requestSum(named)
+	} else if t.project != "" {
+		key = runtime.AgentTurnRequestPrefix + key
+		// An agent turn ID names its target, not a revision of its instructions.
+		sum = requestSum(wire.StartRequest{ConversationID: start.ConversationID, Prompt: t.project, Model: t.assistant})
+	}
+
+	return key, sum
 }

@@ -4,6 +4,27 @@ import Foundation
 import Testing
 
 @Suite @MainActor struct StandaloneAssistantChatTests {
+    @Test func streamsBeforeExitAndReplacesThePreviewWithSavedText() async throws {
+        let h = try Harness()
+        defer { h.fixture.remove() }
+        await h.app.refresh().value
+        await h.app.openStandaloneChat("assistant-ada").value
+        let chat = try #require(h.app.standaloneChat)
+        chat.draft = "Stream"
+        let sending = chat.send()
+        for (prefix, gate) in [("An", "next"), ("Answer", "release")] {
+            let deadline = ContinuousClock.now + .seconds(3)
+            while chat.transcript.last?.assistantAnswer != prefix, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            #expect(chat.reply?.isRunning == true)
+            #expect(chat.transcript.map(\.assistantAnswer) == [prefix])
+            try Data().write(to: h.fixture.root.appendingPathComponent(gate))
+        }
+        await sending.value
+        #expect(chat.transcript.map(\.assistantAnswer) == ["Answer!"])
+    }
+
     @Test func refreshListsActiveAssistantsWithoutOpeningAProjectOrChat() async throws {
         let h = try Harness()
         defer { h.fixture.remove() }
@@ -176,7 +197,7 @@ import Testing
         #expect(later.unread == 0)
     }
 
-    @Test func menuBarQuitStopsAReplyWithoutAWindow() async throws {
+    @Test func menuBarQuitDetachesAReplyWithoutAWindow() async throws {
         let h = try Harness()
         defer { h.fixture.remove() }
         await h.app.refresh().value
@@ -188,9 +209,16 @@ import Testing
         #expect(chat.reply?.isRunning == true)
         h.app.prepareToQuit()
         await sending.value
-        #expect(chat.reply?.stopRequested == true)
-        #expect(chat.reply?.isRunning == false)
-        #expect(chat.unread == 0, "a stopped reply is no news")
+        #expect(chat.reply?.stopRequested == false)
+        #expect(FileManager.default.fileExists(atPath: h.fixture.root.appendingPathComponent("detached").path))
+        #expect(!FileManager.default.fileExists(atPath: h.fixture.root.appendingPathComponent("turn.json").path),
+                "detaching did not publish the saved cancellation produced by Stop")
+        #expect(chat.unread == 0)
+        try h.fixture.write(#"{"run_id":"run-chat","prompt":"Wait","steering":[],"outcome":"completed","answer":"Finished"}"#, to: "turn.json")
+        let reopened = AppModel(defaults: h.defaults, environment: h.environment)
+        await reopened.refresh().value
+        await reopened.openStandaloneChat("assistant-ada").value
+        #expect(reopened.standaloneChat?.turns.value?.last?.answer == "Finished")
     }
 
     @Test func delegatedWorkFreesTheComposerAndShowsTheSavedReport() async throws {
@@ -429,8 +457,18 @@ import Testing
                         echo 'callosum: assistant is archived' >&2
                         exit 1
                     fi
-                    if [ "$2" = Wait ]; then
+                    if [ "$2" = Stream ]; then
+                        printf 'conversation=conversation-ada run=run-chat\nstate=streaming\n' >&2
+                        printf 'An'
+                        for gate in next release; do
+                            for i in $(/usr/bin/seq 1 500); do [ -f "$root/$gate" ] && break; /bin/sleep 0.01; done
+                            if [ "$gate" = next ]; then printf 'swer'; fi
+                        done
+                        printf '%s' '{"run_id":"run-chat","prompt":"Stream","steering":[],"outcome":"completed","answer":"Answer!"}' > "$root/turn.json"
+                        exit 0
+                    elif [ "$2" = Wait ]; then
                         trap 'printf "%s" '\''{"run_id":"run-chat","prompt":"Wait","steering":[],"outcome":"cancelled","answer":"Partial"}'\'' > "$root/turn.json"; exit 130' INT
+                        trap 'touch "$root/detached"; exit 143' TERM
                         printf 'conversation=conversation-ada run=run-chat\nstate=streaming\n' >&2
                         printf 'Partial'
                         for i in 1 2 3 4 5; do /bin/sleep 1; done

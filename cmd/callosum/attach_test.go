@@ -25,6 +25,7 @@ func TestAttachmentsThroughTheHostAndTheCommand(t *testing.T) {
 		t.Fatalf("observe exited %d", code)
 	}
 	stopHost(t, host)
+	startSessionHost(t, ws, env)
 
 	// A relative path is resolved where the command runs.
 	if _, diag, code := runChild(t, ws, env, "--attach", "notes with space.txt", "resume", first.Run.ConversationID, "again"); code != 0 {

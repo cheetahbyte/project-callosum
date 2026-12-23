@@ -28,6 +28,10 @@ const workspacesDir = "workspaces"
 // agent run holds the workspace. It runs no agent and contacts no model.
 // Nothing removes a created workspace yet (spec 0035).
 func (rt *Runtime) CreateWorkspace(ctx context.Context, revision string) (CreatedWorkspaceView, error) {
+	return rt.createWorkspace(ctx, revision, "")
+}
+
+func (rt *Runtime) createWorkspace(ctx context.Context, revision, branch string) (CreatedWorkspaceView, error) {
 	switch {
 	case rt.opt.DataDir == "":
 		return CreatedWorkspaceView{}, ErrNoDataDir
@@ -38,7 +42,7 @@ func (rt *Runtime) CreateWorkspace(ctx context.Context, revision string) (Create
 	if err != nil {
 		return CreatedWorkspaceView{}, err
 	}
-	linked, err := workspace.Provision(ctx, source, revision, filepath.Join(rt.opt.DataDir, workspacesDir))
+	linked, err := workspace.ProvisionBranch(ctx, source, revision, filepath.Join(rt.opt.DataDir, workspacesDir), branch)
 	if err != nil {
 		return CreatedWorkspaceView{}, err
 	}

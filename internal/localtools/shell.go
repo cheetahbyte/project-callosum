@@ -42,30 +42,49 @@ const (
 // is expected to hold a secret.
 var shellEnvKeys = []string{"HOME", "USER", "LOGNAME", "TMPDIR", "LANG"}
 
+// ShellProtection names private runtime locations beyond the default data
+// directory. On macOS, the shell and its descendants cannot read or modify
+// private data here or connect to its Unix control socket. Managed worktrees
+// in DataDir/workspaces remain usable. This is not isolation from hostile
+// software running elsewhere as the same user.
+type ShellProtection struct {
+	DataDir       string
+	ControlSocket string
+}
+
 // OpenNative opens the directory at path like OpenWritable and also offers
-// shell, which runs commands as the OS user. This is not a sandbox;
-// commands can reach anything the user can, regardless of the Workspace.
+// shell, which runs commands as the OS user, with default path protections
+// on macOS. The workspace is not an access boundary.
 func OpenNative(path string) (*Workspace, error) {
-	return openShellWorkspace(path, OpenWritable)
+	return OpenRuntime(path, ShellProtection{})
+}
+
+// OpenRuntime opens a native workspace with the runtime's private paths.
+func OpenRuntime(path string, protection ShellProtection) (*Workspace, error) {
+	return openShellWorkspace(path, OpenWritable, protection)
 }
 
 // OpenConnected opens a long-lived Computer workspace with native shell
 // execution. Only hold the writer slot during each operation so an idle
 // pairing does not prevent other runtimes from using the same directory.
 func OpenConnected(path string) (*Workspace, error) {
-	return openShellWorkspace(path, OpenEditable)
+	return openShellWorkspace(path, OpenEditable, ShellProtection{})
 }
 
-func openShellWorkspace(path string, open func(string) (*Workspace, error)) (*Workspace, error) {
+func openShellWorkspace(path string, open func(string) (*Workspace, error), protection ShellProtection) (*Workspace, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return nil, errors.New("open workspace: invalid path")
+	}
+	launcher, args, err := protectedShell(abs, protection)
+	if err != nil {
+		return nil, err
 	}
 	w, err := open(path)
 	if err != nil {
 		return nil, err
 	}
-	w.dir = abs
+	w.dir, w.shellExec, w.shellArgs = abs, launcher, args
 	w.stop, w.cancel = context.WithCancel(context.Background())
 	return w, nil
 }
@@ -124,7 +143,7 @@ func (w *Workspace) shell(ctx context.Context, raw json.RawMessage) (any, error)
 	defer cancel()
 	defer context.AfterFunc(w.stop, cancel)()
 	return w.locked(ctx, func() (any, error) {
-		return runShell(ctx, *a.Command, dir, timeout), nil
+		return w.runShell(ctx, *a.Command, dir, timeout), nil
 	})
 }
 
@@ -132,12 +151,13 @@ func (w *Workspace) shell(ctx context.Context, raw json.RawMessage) (any, error)
 // killed on timeout or cancellation, after the shell exits, and when this
 // process dies, so that no command outlives its settlement or its owner;
 // descendants that left the group may survive.
-func runShell(ctx context.Context, command, dir string, timeout time.Duration) shellResult {
+func (w *Workspace) runShell(ctx context.Context, command, dir string, timeout time.Duration) shellResult {
 	tctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var stdout, stderr capture
 	// Running the model's command is the purpose of the shell tool.
-	cmd := exec.CommandContext(tctx, shellPath, "-c", command) //nolint:gosec // G204: intentional unrestricted execution, see OpenNative
+	args := append(slices.Clone(w.shellArgs), "-c", command)
+	cmd := exec.CommandContext(tctx, w.shellExec, args...) //nolint:gosec // G204: intentional execution via the trusted workspace launcher
 	cmd.Dir = dir
 	cmd.Env = shellEnv()
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr // stdin is /dev/null
@@ -175,7 +195,7 @@ func runShell(ctx context.Context, command, dir string, timeout time.Duration) s
 }
 
 func shellEnv() []string {
-	env := []string{"PATH=" + shellPATH, "TERM=dumb"}
+	env := []string{"PATH=" + shellPATH, "TERM=dumb", "CALLOSUM_AGENT_SHELL=1"}
 	for _, k := range shellEnvKeys {
 		if v, ok := os.LookupEnv(k); ok {
 			env = append(env, k+"="+v)

@@ -74,6 +74,7 @@ func TestDurableRunRecordsNestedCallsAndResumesWithTheScriptResultOnly(t *testin
 	searchWorkspace(t, dir)
 	p := codeModel(t)
 	p.setenv(t)
+	startCurrentWorkspaceHost(t)
 	var out, diag bytes.Buffer
 	if code := run([]string{"--retain-context", "--timeout", "20s", "count the fixmes"}, &out, &diag); code != 0 || out.String() != "counted" {
 		t.Fatalf("status %d stdout %q stderr %q", code, out.String(), diag.String())
@@ -102,7 +103,7 @@ func TestDurableRunRecordsNestedCallsAndResumesWithTheScriptResultOnly(t *testin
 	var saved strings.Builder
 	data := os.DirFS(home)
 	err := fs.WalkDir(data, ".", func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
+		if err != nil || d.IsDir() || d.Type()&fs.ModeSocket != 0 {
 			return err
 		}
 		b, err := fs.ReadFile(data, path)

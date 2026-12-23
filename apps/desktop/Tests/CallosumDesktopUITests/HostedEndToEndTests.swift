@@ -54,7 +54,7 @@ struct HostedEndToEndTests {
         var first: AppModel? = session()
         await first!.selectCheckout(checkout, detail: .newConversation).value
         #expect(first!.hostAvailability.host?.durable == true)
-        #expect(first!.runMode == .hosted)
+        #expect(first!.hostAvailability.host != nil)
         first!.draft = p.start
         let starting = try #require(first!.requestFollowUp())
         #expect(await eventually { arrived(1) })
@@ -94,7 +94,7 @@ struct HostedEndToEndTests {
         #expect(entry.efforts == [.high])
         second.composerModelChoice = .init(upstream: entry.upstream, model: entry.id, effort: entry.efforts.first)
         second.draft = p.continue
-        #expect(second.runMode == .hosted)
+        #expect(second.hostAvailability.host != nil)
         await second.requestFollowUp()?.value
         let continued = try #require(second.composerHostedRun)
         #expect(continued.conversationID == conversation)

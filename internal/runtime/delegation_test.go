@@ -333,8 +333,8 @@ func TestChildDelegatesOnlyWhenAllowed(t *testing.T) {
 			switch {
 			case delegReplies(req) == 0:
 				return calls(
-					delegBlock("y1", map[string]any{"brief": "GRAND-DEEP", "allow_delegation": true}),
-					delegBlock("y2", map[string]any{"brief": "GRAND-OK"}))
+					delegBlock("y1", map[string]any{"brief": "GRAND-DEEP", "role": "lead"}),
+					delegBlock("y2", map[string]any{"brief": "GRAND-OK", "role": "worker"}))
 			case delegHasNotice(req, ""):
 				return answer("yes done")
 			}
@@ -342,7 +342,7 @@ func TestChildDelegatesOnlyWhenAllowed(t *testing.T) {
 		case delegReplies(req) == 0:
 			return calls(
 				delegBlock("d1", map[string]any{"brief": "CHILD-N"}),
-				delegBlock("d2", map[string]any{"brief": "CHILD-Y", "allow_delegation": true}))
+				delegBlock("d2", map[string]any{"brief": "CHILD-Y", "role": "lead"}))
 		case delegHasNotice(req, ""):
 			return answer("root done")
 		}
@@ -382,6 +382,16 @@ func TestChildDelegatesOnlyWhenAllowed(t *testing.T) {
 	grand := delegRequests(gateway, "GRAND-OK")
 	if len(grand) != 1 || !slices.Equal(delegToolNames(grand[0]), agentTools) {
 		t.Fatalf("grandchild requests %d, want 1 offering %v", len(grand), agentTools)
+	}
+
+	for _, tc := range []struct{ system, want string }{
+		{nones[0].System, "delegation role is worker"},
+		{yes[0].System, "delegation role is lead"},
+		{grand[0].System, "delegation role is worker"},
+	} {
+		if !strings.Contains(tc.system, tc.want) {
+			t.Errorf("system prompt %q lacks %q", tc.system, tc.want)
+		}
 	}
 
 	byDepth := map[int]int{}

@@ -87,8 +87,8 @@ final class ProjectAgentChatsModel {
         if selected != nil { selected = nil } // nil over nil would still notify observers
     }
 
-    func stopAll() {
-        for chat in chats.values { chat.stopAll() }
+    func detach() {
+        for chat in chats.values { chat.detach() }
     }
 }
 
@@ -102,7 +102,7 @@ final class ProjectAgentChatModel {
     private(set) var assignments: [FollowUpSession] = []
     var assignment: FollowUpSession? { pendingAssignment ?? assignments.last }
     var assignmentCards: [FollowUpSession] { assignments + [pendingAssignment].compactMap { $0 } }
-    var foregroundTurn: FollowUpSession? {
+    var activeTurn: FollowUpSession? {
         [reply, pendingAssignment].compactMap { $0 }.first(where: \.isRunning)
     }
     private var settledReplies: [FollowUpSession] = []
@@ -196,7 +196,7 @@ final class ProjectAgentChatModel {
 
     var composerSkills: ComposerSkills { .init(executable: tool.executable, workspace: tool.checkout) }
 
-    var isBusy: Bool { foregroundTurn != nil || takeover == .loading }
+    var isBusy: Bool { activeTurn != nil || takeover == .loading }
     var canSend: Bool { !isBusy && SkillCommand(draft: draft).message != nil }
 
     @discardableResult
@@ -284,10 +284,10 @@ final class ProjectAgentChatModel {
         child.stop()
     }
 
-    func stopAll() {
-        stop()
-        for index in Array(assignmentProcesses.keys) { stopAssignment(at: index) }
-        for sourceRun in Array(workProcesses.keys) { stopWork(from: sourceRun) }
+    func detach() {
+        process?.detach()
+        for child in assignmentProcesses.values { child.detach() }
+        for child in workProcesses.values { child.detach() }
     }
 
     private func run(_ text: String, assignment isAssignment: Bool, skill: String? = nil, files: [URL] = []) -> Task<Void, Never> {

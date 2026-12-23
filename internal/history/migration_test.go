@@ -38,7 +38,9 @@ const (
 // Version 29 saves custom avatar definitions (spec 0062).
 // Version 30 records message attachments (spec 0069).
 // Version 32 records the action of a desktop operation (spec 0076).
-const latestVersion = 32
+// Version 33 stores user questions and answers (spec 0082).
+// Version 34 stores conversation settings and permits multiple assistant chat work links per project.
+const latestVersion = 34
 
 // savedHistory is a version 7 store's agent run: one request and two
 // settled operations, the rows that branch schemas refer to.
@@ -483,5 +485,41 @@ func TestVersionTwentySixStoreLinksAssistantChatWorkToItsSourceTurn(t *testing.T
 		if _, beginErr := s.Begin(ctx, b, p.ID, "report", o); !errors.Is(beginErr, ErrInvalid) {
 			t.Fatalf("%s: %v", o.ClientRequest, beginErr)
 		}
+	}
+}
+
+func TestConversationSettingsMigrationPreservesAssistantChatWork(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	s, err := openWith(ctx, dir, migrations[:33])
+	must(t, err)
+	p := begin(t, s, "", "old prompt", agentRun)
+	must(t, p.Finish(ctx, "old reply", "completed"))
+	closePending(t, p)
+	execAll(t, s.db,
+		stmt{`INSERT INTO assistants (id, name, created_at) VALUES ('a', 'Ada', 1)`, nil},
+		stmt{`INSERT INTO projects (id, name, created_at) VALUES ('p', 'Project', 1)`, nil},
+		stmt{`INSERT INTO assistant_chat_work VALUES ('w1', ?, 'a', 'p', '/first')`, []any{p.RunID}},
+	)
+	closeStore(t, s)
+	s = open(t, dir)
+	defer closeStore(t, s)
+	var workspace string
+	must(t, s.db.QueryRowContext(ctx, `SELECT workspace FROM assistant_chat_work WHERE work_id = 'w1' AND source_run_id = ? AND assistant_id = 'a' AND project_id = 'p'`, p.RunID).Scan(&workspace))
+	if workspace != "/first" {
+		t.Fatalf("migrated workspace = %q", workspace)
+	}
+	if _, insertErr := s.db.ExecContext(ctx, `INSERT INTO assistant_chat_work VALUES ('w2', ?, 'a', 'p', '/second')`, p.RunID); insertErr != nil {
+		t.Fatalf("second link: %v", insertErr)
+	}
+	if _, insertErr := s.db.ExecContext(ctx, `INSERT INTO assistant_chat_work VALUES ('w1', ?, 'a', 'p', '/duplicate')`, p.RunID); insertErr == nil {
+		t.Fatal("duplicate primary key accepted")
+	}
+	if _, insertErr := s.db.ExecContext(ctx, `INSERT INTO assistant_chat_work VALUES ('w3', 'missing', 'a', 'p', '/bad')`); insertErr == nil {
+		t.Fatal("missing source run accepted")
+	}
+	machine, err := s.ConversationMachine(ctx, "/ws", p.ID)
+	if err != nil || machine != "" {
+		t.Fatalf("legacy machine = %q (%v)", machine, err)
 	}
 }

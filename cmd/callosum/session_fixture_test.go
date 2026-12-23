@@ -162,7 +162,7 @@ func (p *provider) env(t *testing.T, extra ...string) []string {
 	t.Helper()
 	return append([]string{
 		"SOMA_URL=" + p.srv.URL, "SOMA_TOKEN=fixture-token", "SOMA_UPSTREAM=fixture", "SOMA_MODEL=test-model",
-		"CALLOSUM_HOME=" + t.TempDir(), "TERM=xterm-256color",
+		"CALLOSUM_HOME=" + shortHome(t), "TERM=xterm-256color",
 	}, extra...)
 }
 

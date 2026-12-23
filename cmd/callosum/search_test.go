@@ -113,6 +113,7 @@ func TestDurableRunRecordsSearchesAndResumesWithThem(t *testing.T) {
 	searchWorkspace(t, dir)
 	p := searchModel(t)
 	p.setenv(t)
+	startCurrentWorkspaceHost(t)
 	var out, diag bytes.Buffer
 	if code := run([]string{"--retain-context", "--timeout", "5s", "find the fixme"}, &out, &diag); code != 0 || out.String() != "found" {
 		t.Fatalf("status %d stdout %q stderr %q", code, out.String(), diag.String())

@@ -19,6 +19,7 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/hosted"
 	"github.com/cheetahbyte/project-callosum/internal/hosted/client"
 	"github.com/cheetahbyte/project-callosum/internal/hosted/wire"
+	"github.com/cheetahbyte/project-callosum/internal/inference"
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
@@ -172,7 +173,7 @@ func defaultSocket(dir, workspace string) (string, error) {
 func serveHost(rt *runtime.Runtime, path string, remoteCfg *hosted.RemoteConfig, errOut io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	h, err := hosted.Listen(hosted.Options{SocketPath: path, Runtime: rt, DataDir: dataDir(), DefaultTimeout: defaultTimeout, Remote: remoteCfg})
+	h, err := hosted.Listen(hosted.Options{SocketPath: path, Runtime: rt.WithControlSocket(path), DataDir: dataDir(), DefaultTimeout: defaultTimeout, Remote: remoteCfg})
 	if err != nil {
 		if remoteCfg != nil {
 			_, _ = fmt.Fprintln(errOut, "callosum: cannot start remote-enabled host; check the socket, listen address, certificate/key and registry")
@@ -282,6 +283,7 @@ func (h hostClient) follow(ctx context.Context, runID string, from client.Positi
 		if s := f.Snapshot; s != nil {
 			_, _ = fmt.Fprintf(h.errOut, "snapshot run=%s conversation=%s status=%s state=%s cursor=%d saved=%t\n",
 				s.RunID, s.ConversationID, s.Status, s.State, s.Cursor, s.Saved)
+			snapshotDiagnosticLines(h.errOut, s)
 			if s.Saved {
 				_, _ = fmt.Fprintf(h.errOut, "callosum: run %s is reported from the work history; its events are not replayed\n", s.RunID)
 			}
@@ -432,10 +434,13 @@ func eventLine(errOut io.Writer, e wire.Event) {
 		if t.ExitCode != nil {
 			_, _ = fmt.Fprintf(&b, " exit_code=%d", *t.ExitCode)
 		}
+		b.WriteString(toolDetail(inference.ToolInfo{MCPStatus: t.MCPStatus, MCPTool: t.MCPTool}))
 		if t.ChangedPath != "" {
 			_, _ = fmt.Fprintf(&b, " changed=%q", t.ChangedPath)
 		}
 		b.WriteString("\n")
+	case wire.EventDiagnostic:
+		diagnosticLine(&b, e.Diagnostic)
 	case wire.EventSteering:
 		s := e.Steering
 		_, _ = fmt.Fprintf(&b, "steering phase=%s id=%s request=%s\n", s.Phase, s.ID, s.RequestID)

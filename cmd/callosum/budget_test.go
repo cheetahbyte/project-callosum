@@ -90,6 +90,7 @@ func TestLongRepairTurn(t *testing.T) {
 		return answer("no", "")
 	})
 	p.setenv(t)
+	startCurrentWorkspaceHost(t)
 	var out, diag bytes.Buffer
 	code := run([]string{"fix the failing check"}, &out, &diag)
 	d := diag.String()
@@ -144,6 +145,7 @@ func TestRunLimitsStopBeforeDispatch(t *testing.T) {
 				return answer("no", "")
 			})
 			p.setenv(t)
+			startCurrentWorkspaceHost(t)
 			var out, diag bytes.Buffer
 			code := run(append(tc.flags, "fix it"), &out, &diag)
 			d := diag.String()
@@ -238,6 +240,7 @@ func TestHandoffRunHonorsLimitFlags(t *testing.T) {
 		return answer("no", "")
 	})
 	p.setenv(t)
+	startCurrentWorkspaceHost(t)
 	var out, diag bytes.Buffer
 	if code := run([]string{"first prompt"}, &out, &diag); code != 0 {
 		t.Fatalf("first: status %d:\n%s", code, diag.String())
@@ -299,6 +302,7 @@ func TestChildrenRunWithoutCountLimits(t *testing.T) {
 				}
 				return answer("waiting", "")
 			})
+			startSessionHost(t, dir, append(p.env(), "CALLOSUM_HOME="+home))
 			out, diag, code := runChild(t, dir, append(p.env(), "CALLOSUM_HOME="+home), "--max-requests", "5", "--max-calls", "1", rootTask)
 			if code != 0 || !strings.HasSuffix(out, "root done") {
 				t.Fatalf("root: status %d stdout %q:\n%s", code, out, diag)
@@ -339,6 +343,7 @@ func TestRootRunWithoutCountLimits(t *testing.T) {
 		}
 		return calls("", callBlock(fmt.Sprintf("l%d", n), "list", `{"path":"."}`))
 	})
+	startSessionHost(t, dir, append(p.env(), "CALLOSUM_HOME="+home))
 	out, diag, code := runChild(t, dir, append(p.env(), "CALLOSUM_HOME="+home), rootTask)
 	if code != 0 || out != "all checks completed" {
 		t.Fatalf("root: status %d stdout %q:\n%s", code, out, diag)
@@ -436,6 +441,7 @@ func TestInterruptStopsRunningCheck(t *testing.T) {
 		t.Errorf("request %d after the interrupt", n)
 		return answer("no", "")
 	})
+	startSessionHost(t, dir, append(p.env(), "CALLOSUM_HOME="+home))
 	start := time.Now()
 	c := spawn(t, dir, append(p.env(), "CALLOSUM_HOME="+home), "--timeout", "45s", "run the long check")
 	starts := filepath.Join(dir, "starts")

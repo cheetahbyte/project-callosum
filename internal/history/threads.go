@@ -9,6 +9,7 @@ import (
 type ThreadPrompt struct {
 	Summary
 	FirstPrompt  string
+	Name         string
 	AssignmentID string
 }
 
@@ -34,6 +35,7 @@ func (s *Store) ListThreadPrompts(ctx context.Context, workspace string) ([]Thre
 		out[i] = ThreadPrompt{
 			Summary:      Summary{ID: r.ID, State: turnOutcome(r.Outcome, r.Disposition), Updated: time.Unix(0, r.UpdatedAt)},
 			FirstPrompt:  r.FirstPrompt,
+			Name:         r.Name,
 			AssignmentID: r.AssignmentID,
 		}
 	}

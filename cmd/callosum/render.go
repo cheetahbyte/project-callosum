@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -67,7 +68,7 @@ func notice(errOut io.Writer, e runtime.Event) {
 	case runtime.EventRecoveryFailed:
 		_, _ = fmt.Fprintf(&b, "callosum: cannot recover earlier run %s: %s\n", e.RunID, e.Reason)
 	case runtime.EventAccepted:
-		accepted(&b, *e.Accepted)
+		accepted(&b, *e.Accepted, "")
 	case runtime.EventProjectSessionEnded:
 		_, _ = fmt.Fprintf(&b, "project_session_end=%s run=%s source_run=%s%s\n", e.SessionOutcome, e.Accepted.RunID, e.RunID, projectField(e.Project))
 	case runtime.EventProjectSessionStarted:
@@ -108,8 +109,12 @@ func notice(errOut io.Writer, e runtime.Event) {
 }
 
 // accepted shows what an admitted turn is and continues.
-func accepted(b *strings.Builder, a runtime.Accepted) {
-	_, _ = fmt.Fprintf(b, "conversation=%s run=%s\n", a.ConversationID, a.RunID)
+func accepted(b *strings.Builder, a runtime.Accepted, checkout string) {
+	_, _ = fmt.Fprintf(b, "conversation=%s run=%s", a.ConversationID, a.RunID)
+	if checkout != "" {
+		_, _ = fmt.Fprintf(b, " checkout_b64=%s", base64.StdEncoding.EncodeToString([]byte(checkout)))
+	}
+	_ = b.WriteByte('\n')
 	if a.HandoffOf != "" {
 		_, _ = fmt.Fprintf(b, "handoff_of=%s record_bytes=%d\n", a.HandoffOf, a.RecordBytes)
 	}

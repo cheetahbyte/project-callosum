@@ -21,6 +21,14 @@ These proposals replace the [retired home server draft](0071-home-server.md):
 
 ## Everyday use
 
+- [Background chats](0085-background-chats.md): closing a client detaches it; the runtime owns the turn. See [the decision](../adr/0019-background-chats.md).
+
+- [Session authority](0084-session-authority.md): assistants start coding chats; leads delegate to workers.
+
+- [Coding sessions](0083-coding-sessions.md): start, reopen and continue ordinary project chats from the app, CLI or an assistant.
+- [Project assignment options](0081-project-session-options.md): the earlier assignment-specific interface.
+- [Interactive questions](0082-ask-user.md): answer a local assistant or its project work with a choice or custom reply.
+
 - [Live reply activity](0076-live-activity.md): inspect progress and failures without leaving the conversation.
 
 - [Assistant files](0070-assistant-files.md) (accepted): instructions and memory as two editable Markdown files, and one-way import of Crumble bots.

@@ -312,8 +312,6 @@ final class BackgroundServicesModel {
         let checkout: String?
         /// The hub state directory runs of this Mac use, if the data directory is usable.
         let hubState: String?
-
-        var computerTool: URL? { BinaryLocator.computerTool(nextTo: callosum) }
     }
 
     @ObservationIgnored private let read: @MainActor () -> Context?
@@ -336,18 +334,18 @@ final class BackgroundServicesModel {
     }
 
     var hub: BackgroundService? {
-        guard let context, let tool = context.computerTool, let state = context.hubState else { return nil }
-        return service(.init(executable: tool, target: .hub(state: state)))
+        guard let context, let state = context.hubState else { return nil }
+        return service(.init(executable: context.callosum, target: .hub(state: state)))
     }
 
     var connector: BackgroundService? {
-        context?.computerTool.map { service(.init(executable: $0, target: .connector)) }
+        context.map { service(.init(executable: $0.callosum, target: .connector)) }
     }
 
     /// The hub's inventory. It also answers for a hub started in a terminal.
     var computers: PairedComputersModel? {
-        guard let context, let tool = context.computerTool, let state = context.hubState else { return nil }
-        return computers(.init(executable: tool, state: state))
+        guard let context, let state = context.hubState else { return nil }
+        return computers(.init(executable: context.callosum, state: state))
     }
 
     private func service(_ command: BackgroundCommand) -> BackgroundService {

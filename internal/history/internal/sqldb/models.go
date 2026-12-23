@@ -150,6 +150,13 @@ type Conversation struct {
 	HandoffOf sql.NullString
 }
 
+type ConversationSetting struct {
+	ConversationID string
+	Name           string
+	Machine        string
+	LaunchChoice   string
+}
+
 type Delegation struct {
 	ChildRunID      string
 	ParentRunID     string
@@ -372,6 +379,11 @@ type RunAttachment struct {
 	Size     int64
 }
 
+type RunMachineChoice struct {
+	RunID    string
+	Selector string
+}
+
 type RunModelTarget struct {
 	RunID             string
 	Upstream          string
@@ -392,6 +404,15 @@ type Steering struct {
 	AcceptedAt         int64
 	DeliveredRequestID sql.NullString
 	DeliveredAt        sql.NullInt64
+}
+
+type UserQuestion struct {
+	ID      string
+	RunID   string
+	Origin  string
+	Payload string
+	Answer  sql.NullString
+	Closed  int64
 }
 
 type WorkRun struct {

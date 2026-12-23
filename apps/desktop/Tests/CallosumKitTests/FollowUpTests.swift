@@ -38,6 +38,32 @@ private func nonAnswer(_ events: [FollowUpEvent]) -> [FollowUpEvent] {
         #expect(try fixture.arguments(of: "callosum") == ["--upstream", "chatgpt", "--model", "gpt-6.2-sol", "--effort", "high"] + positional)
     }
 
+    @Test func configuredStartUsesOrdinaryPromptAndReportsItsCheckout() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let path = fixture.root.appendingPathComponent("work tree").path
+        let tool = try fixture.script("callosum", "echo 'conversation=conv-a run=run-a checkout_b64=\(Data(path.utf8).base64EncodedString())' >&2")
+        let events = await collect(try Callosum(executable: tool, checkout: fixture.checkout).start(text: "--help",
+            modelChoice: .init(upstream: "up", model: "m", effort: .high),
+            options: .init(name: " Feature A ", worktree: true, branch: "topic", revision: "HEAD~1", machine: "local")))
+        #expect(try fixture.arguments(of: "callosum") == ["--upstream", "up", "--model", "m", "--effort", "high",
+            "--name", "Feature A", "--worktree", "--branch", "topic", "--revision", "HEAD~1", "--machine", "local", "--", "--help"])
+        #expect(try fixture.directory(of: "callosum") == fixture.checkout.path)
+        guard case .progress(let progress) = events.first else { Issue.record("Missing acceptance"); return }
+        #expect(progress.checkout == path)
+    }
+
+    @Test func incompleteExplicitMachineDoesNotLaunchInTheDefaultWorkspace() throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let tool = try fixture.script("callosum", "")
+        let command = Callosum(executable: tool, checkout: fixture.checkout)
+        #expect(throws: CommandError.self) {
+            _ = try command.start(text: "start", options: .init(requiresExplicitMachine: true))
+        }
+        #expect(!FileManager.default.fileExists(atPath: fixture.root.appendingPathComponent("callosum.log.argv").path))
+    }
+
     @Test func sendsExactlyResumeIDTextWithoutToolFlags() async throws {
         let fixture = try Fixture()
         defer { fixture.remove() }

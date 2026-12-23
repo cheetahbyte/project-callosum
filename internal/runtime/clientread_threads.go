@@ -59,10 +59,14 @@ func (rt *Runtime) ReadThreads(ctx context.Context) (ThreadsView, error) {
 		for _, row := range rows {
 			prompt := row.FirstPrompt
 			if row.AssignmentID != "" {
-				prompt = assignmentInstruction(prompt, row.AssignmentID)
+				prompt = assignmentTitle(prompt, row.AssignmentID)
+			}
+			title := row.Name
+			if title == "" {
+				title = threadTitle(prompt)
 			}
 			view.Threads = append(view.Threads, ThreadItem{
-				ID: row.ID, Workspace: root, Title: threadTitle(prompt), State: row.State, Updated: row.Updated.UTC(),
+				ID: row.ID, Workspace: root, Title: title, State: row.State, Updated: row.Updated.UTC(),
 			})
 		}
 	}

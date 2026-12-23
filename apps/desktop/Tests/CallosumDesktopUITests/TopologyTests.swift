@@ -106,8 +106,8 @@ import Testing
         try h.fixture.write(Harness.computers, to: "computers.json")
         await h.refresh()
         let calls = Set(h.calls())
-        #expect(calls.contains("host assistant list") && calls.contains("runtime computers"))
-        #expect(calls.isSubset(of: ["host assistant list", "host bridge", "runtime status", "runtime computers", "computer status"]), "\(calls)")
+        #expect(calls.contains("host assistant list") && calls.contains("computer hub computers"))
+        #expect(calls.isSubset(of: ["host assistant list", "host bridge", "runtime status", "computer hub status", "computer hub computers", "computer status"]), "\(calls)")
     }
 
     @Test func noTwoNodesShareAPlace() async throws {
@@ -179,20 +179,19 @@ import Testing
                   [ ! -x "$root/bridge" ] || exec "$root/bridge"
                   /bin/cat > /dev/null
                   echo '{"version":1,"error":{"code":"unavailable","message":"No host serves this checkout."}}'; exit 1 ;;
+                'computer hub')
+                  echo "$1 $2 $3" >> "$root/calls"
+                  if [ "$3" = computers ]; then
+                      [ -f "$root/computers.json" ] || { echo 'hub not answering' >&2; exit 1; }
+                      /bin/cat "$root/computers.json"
+                  else
+                      status
+                  fi ;;
+                'computer '*) echo "$1 $2" >> "$root/calls"; status ;;
                 'runtime '*) echo "$1 $2" >> "$root/calls"; status ;;
                 'read conversations') echo '{"version":1,"conversations":[]}' ;;
                 'read '*) exit 2 ;;
                 *) echo "$1" >> "$root/calls"; exit 2 ;;
-                esac
-                """#)
-            try f.script("callosum-computer", service + #"""
-
-                echo "$1 $2" >> "$root/calls"
-                case "$1 $2" in
-                'runtime computers')
-                  [ -f "$root/computers.json" ] || { echo 'hub not answering' >&2; exit 1; }
-                  /bin/cat "$root/computers.json" ;;
-                *) status ;;
                 esac
                 """#)
             app = AppModel(defaults: UserDefaults(suiteName: suite)!, environment: [

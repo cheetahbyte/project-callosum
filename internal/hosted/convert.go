@@ -66,11 +66,16 @@ func convertResult(res inference.Result) *wire.Result {
 		Requests:        res.Requests,
 		ToolCalls:       res.ToolCalls,
 	}
-	if u := res.Usage; u != nil {
-		out.Usage = &wire.Usage{Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite}
-	}
+	out.Usage = convertUsage(res.Usage)
 	if f := res.Failure; f != nil {
 		out.Failure = &wire.Failure{Category: string(f.Category), Status: f.Status, Message: f.Message}
 	}
 	return out
+}
+
+func convertUsage(u *inference.Usage) *wire.Usage {
+	if u == nil {
+		return nil
+	}
+	return &wire.Usage{Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite}
 }

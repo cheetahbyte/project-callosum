@@ -54,6 +54,12 @@ _Avoid_: Steering, interruption
 A **Side question** sent to a conversation whose **Execution** is active, answered with a bounded, payload-free snapshot of that work.
 _Avoid_: Steering, continuation
 
+**Lead**:
+A delegated **Execution** permitted to delegate to **Workers** in its coding session.
+
+**Worker**:
+A delegated **Execution** that cannot delegate further. A worker reports its result to its direct parent.
+
 **Delegation**:
 Assignment of work to another **Agent** in a separate **Execution** linked to its parent.
 _Avoid_: Concurrency
@@ -86,7 +92,10 @@ _Avoid_: Capability
 
 **Conversation**:
 An exchange of messages among participants that can span multiple **Executions**.
-_Avoid_: Execution, session
+_Avoid_: Execution, run
+
+**Coding session**:
+A project **Conversation** that the user or an **Assistant** can start and continue in its original checkout. Stopping an active **Run** does not end the conversation. An **Assignment** can start one, but is not required.
 
 **Conversation history**:
 The record of messages exchanged in a **Conversation**.

@@ -367,6 +367,7 @@ func (s *subscriber) followRun(ctx context.Context, runID string, r *run, pos ui
 		frames, end := r.log.next(pos, hasPos, frameBatch)
 		changed := r.changed
 		r.mu.Unlock()
+		publicFrames(frames)
 		if len(frames) == 0 {
 			select {
 			case <-changed:
@@ -399,7 +400,7 @@ func (s *subscriber) followRun(ctx context.Context, runID string, r *run, pos ui
 func (s *subscriber) followList(ctx context.Context) {
 	for {
 		changed := s.h.listChanges()
-		if !s.enqueue(wire.ServerMessage{Type: wire.MessageRuns, Runs: s.h.activeRuns()}) {
+		if !s.enqueue(wire.ServerMessage{Type: wire.MessageRuns, Runs: s.h.activeRuns(s.ctx)}) {
 			return
 		}
 		select {

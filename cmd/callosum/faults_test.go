@@ -95,7 +95,7 @@ func TestStoppedStreamingReplyContinues(t *testing.T) {
 	dir, home := workspace(t)
 	count := filepath.Join(t.TempDir(), "count")
 	g := newAbortingGateway(t)
-	env := append(g.env(), "CALLOSUM_HOME="+home, "CALLOSUM_TEST_COUNT="+count)
+	env := runtimeFixtureEnv(append(g.env(), "CALLOSUM_HOME="+home, "CALLOSUM_TEST_COUNT="+count))
 
 	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^$", "--", "--retain-context", "--timeout", "1m", "PROMPT-S") //nolint:gosec // Re-executes this test binary with fixture arguments only.
 	cmd.Dir = dir
@@ -161,6 +161,7 @@ func TestContinuationTargetsWithoutARecord(t *testing.T) {
 		t.Fatalf("ephemeral: status %d stderr %q", code, diag)
 	}
 	ephemeralRun := field(t, diag, "run=")
+	startSessionHost(t, dir, env)
 	_, diag, code = runChild(t, dir, env, "resume", ephemeralRun, "next")
 	if code != 1 || !strings.Contains(diag, "no conversation with that ID") || strings.Contains(diag, "run=") {
 		t.Errorf("resume of an ephemeral run: status %d stderr %q", code, diag)
@@ -203,7 +204,7 @@ func TestIntentCommitFailureBlocksDispatch(t *testing.T) {
 	dir, home := workspace(t)
 	count := filepath.Join(t.TempDir(), "count")
 	p := newScripted(t, writer(callBlock("w1", "write", `{"path":"out.txt","content":"x"}`)))
-	env := append(p.env(), "CALLOSUM_HOME="+home, "CALLOSUM_TEST_COUNT="+count)
+	env := runtimeFixtureEnv(append(p.env(), "CALLOSUM_HOME="+home, "CALLOSUM_TEST_COUNT="+count))
 	_, diag, code := runChild(t, dir, append(env, "CALLOSUM_TEST_FAULT=lock-after-reply", "CALLOSUM_TEST_STORE_WAIT=300ms"),
 		"--timeout", "1m", "PROMPT-I")
 	if code != 1 {
@@ -248,7 +249,7 @@ func TestCorruptRetainedReplyFailsClosed(t *testing.T) {
 		}
 		return answer("ok", "")
 	})
-	env := append(p.env(), "CALLOSUM_HOME="+home)
+	env := runtimeFixtureEnv(append(p.env(), "CALLOSUM_HOME="+home))
 	_, diag, code := runChild(t, dir, env, "--retain-context", "PROMPT-J")
 	if code != 0 {
 		t.Fatalf("status %d: %s", code, diag)

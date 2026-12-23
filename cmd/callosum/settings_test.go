@@ -27,7 +27,7 @@ type settingsFixture struct {
 
 func newSettingsFixture(t *testing.T) *settingsFixture {
 	t.Helper()
-	f := &settingsFixture{t: t, dir: t.TempDir(), data: t.TempDir(), hom: t.TempDir()}
+	f := &settingsFixture{t: t, dir: t.TempDir(), data: shortHome(t), hom: t.TempDir()}
 	f.p = newScripted(t, func(int, wire.Request) string { return answer("ok", "") })
 	f.env = []string{"SOMA_URL=" + f.p.srv.URL, "SOMA_TOKEN=fixture-token-value", "SOMA_UPSTREAM=fixture", "CALLOSUM_HOME=" + f.data, "HOME=" + f.hom}
 	return f
@@ -65,6 +65,7 @@ func (f *settingsFixture) last() wire.Request {
 
 func TestConfigShowsSourcesWithoutTheToken(t *testing.T) {
 	f := newSettingsFixture(t)
+	startSessionHost(t, f.dir, f.env)
 	f.put("model = \"user-model\"\neffort = \"low\"\n", f.data, "config.toml")
 	f.put("effort = \"medium\"\n", f.dir, ".callosum", "config.toml")
 	out, diag, code := f.run("--upstream", "selected", "--model", "flag-model", "config")
@@ -98,6 +99,7 @@ func TestConfigShowsSourcesWithoutTheToken(t *testing.T) {
 
 func TestModelAndEffortFlagsReachTheProvider(t *testing.T) {
 	f := newSettingsFixture(t)
+	startSessionHost(t, f.dir, f.env)
 	f.put("model = \"test-model\"\n", f.data, "config.toml")
 	_, diag, code := f.run("--effort", "high", "prompt")
 	if code != 0 || f.last().Model != "test-model" || f.last().Thinking != "high" {
@@ -131,6 +133,7 @@ func TestModelAndEffortFlagsReachTheProvider(t *testing.T) {
 func TestSessionModelShowsSavedTargetInsteadOfDefaults(t *testing.T) {
 	f := newSettingsFixture(t)
 	f.env = append(f.env, "SOMA_MODEL=test-model")
+	startSessionHost(t, f.dir, f.env)
 	_, diag, code := f.run("original")
 	if code != 0 {
 		t.Fatalf("initial prompt: status %d: %s", code, diag)
@@ -149,6 +152,7 @@ func TestSessionModelShowsSavedTargetInsteadOfDefaults(t *testing.T) {
 
 func TestUpstreamFlagReachesProvider(t *testing.T) {
 	f := newSettingsFixture(t)
+	startSessionHost(t, f.dir, f.env)
 	for _, interactive := range []bool{false, true} {
 		var out, diag string
 		var code int
@@ -172,6 +176,7 @@ func TestUpstreamFlagReachesProvider(t *testing.T) {
 func TestResumeWithNewTargetKeepsConversation(t *testing.T) {
 	f := newSettingsFixture(t)
 	f.env = append(f.env, "SOMA_MODEL=test-model")
+	startSessionHost(t, f.dir, f.env)
 	_, diag, code := f.run("original")
 	if code != 0 {
 		t.Fatalf("initial prompt: status %d: %s", code, diag)
@@ -201,6 +206,7 @@ func TestResumeWithNewTargetKeepsConversation(t *testing.T) {
 func TestSkillsListingAndSkillFlag(t *testing.T) {
 	f := newSettingsFixture(t)
 	f.env = append(f.env, "SOMA_MODEL=test-model")
+	startSessionHost(t, f.dir, f.env)
 	f.skill(f.hom, "review", "USER-REVIEW-RULE")
 	f.skill(f.dir, "review", "PROJECT-REVIEW-RULE")
 	f.skill(f.dir, "tidy", "TIDY-RULE")

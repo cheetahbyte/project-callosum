@@ -137,6 +137,12 @@ type Turn struct {
 
 // Options are the per-run choices of Begin.
 type Options struct {
+	// Name and LaunchChoice describe a new conversation. Machine is resolved;
+	// MachineChoice is the raw request selector used for duplicate detection.
+	Name, LaunchChoice, Machine, MachineChoice string
+	// CheckMachine confirms the pin the runtime used before accepting a continuation.
+	CheckMachine    bool
+	PreviousMachine string
 	// Tools marks an agent run, offered the workspace tools; false is a
 	// text-only run (such as a side question) offered none. This is the
 	// kind of interaction, not a permission (ADR 0011).
@@ -800,6 +806,9 @@ func duplicate(ctx context.Context, q *sqldb.Queries, b Binding, id, prompt stri
 		(o.ExpectedRunID != "" && r.FollowsRunID.String != o.ExpectedRunID && (o.ProjectTurnWorkID == "" || o.ModelChoice == nil)) {
 		return reused(), nil
 	}
+	if refused, err := checkSessionReceipt(ctx, q, r, o); err != nil || refused != nil {
+		return refused, err
+	}
 	if refused, err := checkRequestModelChoice(ctx, q, r.ID, b.Endpoint, o); err != nil || refused != nil {
 		return refused, err
 	}
@@ -935,6 +944,9 @@ func (s *Store) prepareTurnConversation(ctx context.Context, q *sqldb.Queries, p
 }
 
 func recordTurnMetadata(ctx context.Context, q *sqldb.Queries, p *Pending, b Binding, isNew bool, workID string, o Options) error {
+	if err := saveConversationSettings(ctx, q, p, isNew, o); err != nil {
+		return err
+	}
 	if err := bindProjectChat(ctx, q, o.ProjectChatWorkID, p.ID); err != nil {
 		return err
 	}

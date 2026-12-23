@@ -5,7 +5,7 @@
 ## Before you start
 
 - Install Tailscale on the machine and on each client.
-- With Go 1.27+, Bash and sudo, run `./scripts/server.sh install` or `mise run server:install` from the repository. This builds as your user, then installs both `callosum` and `callosum-computer` in `/usr/local/bin` as root. It does not initialize or restart services. `init` refuses a binary that another user could replace. Do not run it from `/root` or `/home`: the services cannot read those.
+- With Go 1.27+, Bash and sudo, run `./scripts/server.sh install` or `mise run server:install` from the repository. This builds as your user, then installs `callosum` in `/usr/local/bin` as root. It does not initialize or restart services. `init` refuses a binary that another user could replace. Do not run it from `/root` or `/home`: the services cannot read those.
 - `useradd`, `runuser` and `systemctl` must be available.
 
 ## Set up
@@ -111,7 +111,7 @@ A named restart can start a stopped service. Without a name, restart and update 
 
 Keep a protected backup of `/etc/callosum` and `/var/lib/callosum`, including permissions, certificates, device records and Soma tokens. For a consistent offline backup stop services before copying and start them again before updating.
 
-When upgrading from a version that only installed `callosum`, run `git pull --ff-only` once before `mise run server:update` so you use the new two-binary installer. Updates also ask systemd to restart active, recognized Computer hubs; stopped and unmanaged hubs are left alone.
+When upgrading from a version that built `callosum-computer` separately, run `git pull --ff-only` once before `mise run server:update` to use the unified installer. If `/usr/local/bin/callosum-computer` exists, the installer replaces it with a hard link to the new `callosum`. Existing units keep their old command line and pairing data. Updates ask systemd to restart active, recognized Computer hubs; stopped and unmanaged hubs are left alone.
 
 `update` requires a clean checkout. It runs `git pull --ff-only`, builds before changing the installation, saves previous executables with the `.previous` suffix, then replaces each atomically. If restarting fails or any targeted runtime fails to report `ready` within 30 seconds, it restores the previous executables, attempts to restart the same services and returns an error. Readiness checks the listener, not model access. Rollback does not undo a Git pull or changes to data. Update the Mac app separately.
 
@@ -130,7 +130,7 @@ sudo callosum server hub install ada --listen 192.168.1.20:7777
 sudo callosum server hub invite ada mini
 ```
 
-The first command sets up the hub to run at boot under `callosum-ada`. The second prints a private single-use **Computer invitation**, not a client invitation. [Accept on the guest](computers.md#2-connect-the-guest), then check `sudo callosum server hub computers ada` for the actual connections. An installed service is not proof the guest is online.
+The first command sets up `callosum computer hub serve` to run at boot under `callosum-ada`. The second prints a private single-use **Computer invitation**, not a client invitation. [Accept on the guest](computers.md#2-connect-the-guest), then check `sudo callosum server hub computers ada` for the actual connections. An installed service is not proof the guest is online.
 
 For existing installations, use `callosum server hub list` before changing anything. A service that matches the previous guide exactly is recognized in place, including the old unit name. There is no need to re-pair. A modified unit shows as `unmanaged`: you can still invite and list Computers on a running hub but Callosum will not replace, restart or uninstall that unit. Use a specific interface IP and a port from 1024 through 65535. Changing the endpoint requires updating the pairing, so the installer refuses to change it in place.
 

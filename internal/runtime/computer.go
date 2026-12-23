@@ -61,11 +61,20 @@ func (r remoteComputer) Handle(ctx context.Context, call inference.RemoteCall) (
 // workspace tools that selected none, every Computer paired with this
 // runtime. It returns nil when there is none.
 func (rt *Runtime) attachComputers(req Request, withTools bool) (runComputers, error) {
+	if req.sessionLocalOnly {
+		return nil, nil
+	}
 	if req.Computer == "" {
 		if p := rt.pairedComputers(req.Ephemeral); withTools && p != nil {
 			return p, nil
 		}
 		return nil, nil
+	}
+	if req.sessionRemoteOnly {
+		if p := rt.pairedComputers(false); p != nil {
+			return remoteComputer{hub: p.client, computer: req.Computer, workspace: req.ComputerWorkspace}, nil
+		}
+		return nil, machineInput("the selected Computer owner is unavailable; no work started")
 	}
 	if rt.opt.Computers == nil {
 		return nil, &inference.InputError{Field: "computer", Message: "this runtime has no paired computers; nothing was started or sent"}

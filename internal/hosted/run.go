@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
@@ -12,6 +13,8 @@ import (
 
 	"github.com/cheetahbyte/project-callosum/internal/hosted/wire"
 	"github.com/cheetahbyte/project-callosum/internal/inference"
+	"github.com/cheetahbyte/project-callosum/internal/remote"
+	"github.com/cheetahbyte/project-callosum/internal/requestid"
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
@@ -29,20 +32,23 @@ type run struct {
 	ready     chan struct{}
 	readyOnce sync.Once
 
-	mu       sync.Mutex
-	log      eventLog
-	changed  chan struct{} // closed and replaced whenever log changes
-	stopping bool          // cancellation was accepted
-	started  bool          // a started event was accepted
-	finished bool          // RunFunc returned; later observer calls are dropped
-	refusal  *refusal      // set when no run started; the start request's answer
+	pendingDiagnostics []*wire.Diagnostic // pre-start notices, guarded by mu
+	mu                 sync.Mutex
+	log                eventLog
+	changed            chan struct{} // closed and replaced whenever log changes
+	stopping           bool          // cancellation was accepted
+	started            bool          // a started event was accepted
+	finished           bool          // RunFunc returned; later observer calls are dropped
+	refusal            *refusal      // set when no run started; the start request's answer
 }
 
 // refusal is the error response for a start request whose run never started.
 type refusal struct {
-	status  int
-	code    wire.ErrorCode
-	message string
+	status       int
+	code         wire.ErrorCode
+	message      string
+	localCode    wire.ErrorCode
+	localMessage string
 	// duplicate, when set, is the run the work history accepted the
 	// request ID for; the start request is answered with that run.
 	duplicate string
@@ -60,22 +66,30 @@ var genericFailure = wire.Failure{Category: string(inference.FailProvider), Mess
 // refusedStart is the answer to a start whose RunFunc returned err before
 // the run started. Only safe text reaches a client.
 func refusedStart(err error) *refusal {
+	if errors.Is(err, runtime.ErrRequestReused) {
+		return refusedConflict
+	}
 	if re, ok := errors.AsType[*runtime.RefusalError](err); ok {
 		switch {
 		case re.Reason == runtime.RefusedDuplicate && re.RunID != "":
 			return &refusal{duplicate: re.RunID}
+		case re.Reason == runtime.RefusedFollowUpOptions:
+			return &refusal{status: http.StatusBadRequest, code: wire.CodeInvalidRequest, message: "incompatible follow-up options", localMessage: fmt.Sprintf(`conversation %s is working in run %s, so this message is a follow-up, which is text-only and retains nothing: drop the limit, --retain-context, --skill and --mcp-server flags, or change the work with: callosum steer %s "message"; nothing was sent`, re.Conversation, re.RunID, re.RunID)}
 		case re.Reason == runtime.RefusedConversationLive:
-			return &refusal{status: http.StatusConflict, code: wire.CodeConversationBusy,
+			return &refusal{status: http.StatusConflict, code: wire.CodeConversationBusy, localMessage: "the conversation is still working in run " + re.RunID + "; wait for it to finish; nothing was sent",
 				message: "the conversation is still working in run " + re.RunID + "; steer that run or start again once it ended; nothing was started"}
 		}
 		if re.Reason == runtime.RefusedSkill {
 			// Its detail can hold a path of this machine.
 			return &refusal{status: http.StatusBadRequest, code: wire.CodeInvalidRequest,
-				message: "the host has no usable skill " + strconv.Quote(re.Skill) + "; nothing was started or sent"}
+				localMessage: "the host has no usable skill " + strconv.Quote(re.Skill) + "; use: callosum skills; nothing was sent",
+				message:      "the host has no usable skill " + strconv.Quote(re.Skill) + "; nothing was started or sent"}
 		}
-		return &refusal{status: http.StatusBadRequest, code: wire.CodeInvalidRequest, message: "the run was refused (" + string(re.Reason) + "); nothing was sent"}
+		return &refusal{status: http.StatusBadRequest, code: wire.CodeInvalidRequest, message: "the run was refused (" + string(re.Reason) + "); nothing was sent", localMessage: localRefusalMessage(re)}
 	}
 	switch {
+	case errors.Is(err, runtime.ErrConversationNotFound):
+		return &refusal{status: http.StatusBadRequest, code: wire.CodeInvalidRequest, message: "the run could not be started", localMessage: "no conversation with that ID; nothing was sent"}
 	case errors.Is(err, runtime.ErrStaleRevision):
 		return &refusal{status: http.StatusConflict, code: wire.CodeStaleRevision, message: "the conversation advanced; refresh before continuing; nothing was started"}
 	case errors.Is(err, runtime.ErrConversationActive):
@@ -95,6 +109,12 @@ func refusedStart(err error) *refusal {
 func refusedInput(err error) *refusal {
 	msg := "the run could not be started"
 	if ie, ok := errors.AsType[*inference.InputError](err); ok && ie.Message != "" {
+		if ie.Field == "mcp" {
+			return &refusal{status: http.StatusBadRequest, code: wire.CodeInvalidRequest, localCode: wire.CodeInvalidConfiguration, message: "invalid MCP configuration", localMessage: ie.Message}
+		}
+		if ie.Field == "settings" {
+			return &refusal{status: http.StatusBadRequest, code: wire.CodeInvalidRequest, localCode: wire.CodeInvalidConfiguration, message: "the host configuration is invalid", localMessage: "invalid configuration file or saved Soma connection; check config.toml and .callosum/config.toml or reconnect Soma; nothing was sent"}
+		}
 		msg = ie.Message
 	}
 	return &refusal{status: http.StatusBadRequest, code: wire.CodeInvalidRequest, message: msg}
@@ -127,6 +147,10 @@ func (r *run) beginLocked(info inference.RunInfo) {
 		r.log.status = wire.StatusStopping
 	}
 	r.log.append(wire.Event{Kind: wire.EventStarted})
+	for _, d := range r.pendingDiagnostics {
+		r.log.append(wire.Event{Kind: wire.EventDiagnostic, Diagnostic: d})
+	}
+	r.pendingDiagnostics = nil
 	r.notifyLocked()
 }
 
@@ -191,7 +215,13 @@ func (h *Host) durable(r *run, start wire.StartRequest, target agentTarget) RunF
 	rt := h.opts.Runtime
 	req := runtime.Request{RequestID: start.RequestID, Conversation: start.ConversationID,
 		NextTurn: start.ConversationID != "", ExpectedRunID: start.ExpectedRunID,
-		Model: inference.Config{Upstream: start.Upstream, Model: start.Model, Effort: start.Effort}}
+		Name: start.Name, Machine: start.Machine, Placement: runtime.SessionPlacement{Worktree: start.Worktree, Revision: start.Revision, Branch: start.Branch},
+		Skills: start.Skills, Retain: start.Retain, MaxContextBytes: start.MaxContextBytes, MCPServerFile: start.MCPServerFile,
+		AskDuring: start.AskDuring, FollowUpDuring: start.FollowUpDuring, HandoffOf: start.HandoffOf,
+		Model: inference.Config{Upstream: start.Upstream, Model: start.Model, Effort: start.Effort, Budget: inference.Budget{MaxRequests: start.MaxRequests, MaxCalls: start.MaxCalls}}}
+	if start.NextTurn != nil {
+		req.NextTurn = *start.NextTurn
+	}
 	if start.Skill != "" {
 		req.Skills = []string{start.Skill}
 	}
@@ -201,18 +231,12 @@ func (h *Host) durable(r *run, start wire.StartRequest, target agentTarget) RunF
 	}
 	return func(ctx context.Context, prompt string, obs inference.Observer) (inference.Result, error) {
 		req.Prompt = prompt
-		observe := func(ev runtime.Event) {
-			switch {
-			case ev.Kind == runtime.EventAccepted && ev.Accepted != nil:
-				r.mu.Lock()
-				r.log.conversation = ev.Accepted.ConversationID
-				r.mu.Unlock()
-			case ev.Kind == runtime.EventProgress && ev.ParentRunID == "":
-				obs(ev.Progress)
-			case target.mainChat() != "" && (ev.Kind == runtime.EventProjectSessionStarted || ev.Kind == runtime.EventProjectSessionEnded):
-				r.projectSession(ev)
-			default: // delegated runs and runtime notices are not part of the contract
-			}
+		ordinaryLocal := requestid.Key(ctx, start.RequestID) == start.RequestID && target.project == "" && target.assistant == ""
+		req.Model.Activity = ordinaryLocal
+		observe := h.durableObserver(r, target, ordinaryLocal, obs)
+		if target.projectChat {
+			_, result, err := rt.ProjectAgentChat(ctx, target.project, target.assistant, prompt, runtime.AgentRunOptions{ID: start.RequestID, Model: req.Model, Skill: start.Skill, Attachments: req.Attachments, Questions: target.questions, Observe: observe})
+			return result, err
 		}
 		if target.project != "" {
 			_, result, err := rt.AgentTurn(ctx, target.project, target.assistant, req.Conversation, prompt, runtime.AgentRunOptions{
@@ -221,14 +245,77 @@ func (h *Host) durable(r *run, start wire.StartRequest, target agentTarget) RunF
 			return result, err
 		}
 		if assistant := target.mainChat(); assistant != "" {
-			result, err := rt.AssistantChat(ctx, assistant, prompt, runtime.AgentRunOptions{ID: req.RequestID, Model: req.Model, Skill: start.Skill, Attachments: req.Attachments, Observe: observe})
+			result, err := rt.AssistantChat(ctx, assistant, prompt, runtime.AgentRunOptions{ID: req.RequestID, Model: req.Model, Skill: start.Skill, Attachments: req.Attachments, Questions: target.questions, Observe: observe})
 			if _, ok := errors.AsType[*runtime.ChatWorkError](err); ok {
 				err = nil // the turn completed; its project session reported the failed work
 			}
 			return result, err
 		}
-		return rt.Run(ctx, req, observe)
+		runner, err := h.ordinaryRunner(ctx, req, ordinaryLocal)
+		if err != nil {
+			return inference.Result{}, err
+		}
+		return runner.Run(ctx, req, observe)
 	}
+}
+
+func (h *Host) durableObserver(r *run, target agentTarget, ordinaryLocal bool, obs inference.Observer) func(runtime.Event) {
+	return func(ev runtime.Event) {
+		if ordinaryLocal {
+			if d := diagnostic(ev); d != nil {
+				r.note(d)
+			}
+		}
+		switch {
+		case ev.Kind == runtime.EventAccepted && ev.Accepted != nil && ev.ParentRunID == "":
+			if ordinaryLocal && ev.Accepted.Workspace == h.info.Workspace && ev.Accepted.SideOf == "" {
+				h.mu.Lock()
+				notices := h.startupRecovery
+				h.startupRecovery = nil
+				h.mu.Unlock()
+				for _, d := range notices {
+					r.note(d)
+				}
+			}
+			r.mu.Lock()
+			r.log.conversation = ev.Accepted.ConversationID
+			if ordinaryLocal {
+				r.log.workspace, r.log.ownerWorkspace, r.log.sideOf, r.log.sideKind = ev.Accepted.Workspace, h.info.Workspace, ev.Accepted.SideOf, ev.Accepted.SideKind
+				r.log.handoffOf, r.log.recordBytes = ev.Accepted.HandoffOf, ev.Accepted.RecordBytes
+				r.log.switchedFrom, r.log.followsRunID = ev.Accepted.SwitchedFrom, ev.Accepted.FollowsRunID
+				r.log.localOnly = ev.Accepted.Workspace != h.info.Workspace || ev.Accepted.SideOf != ""
+			}
+			r.mu.Unlock()
+		case ev.Kind == runtime.EventProgress && ev.ParentRunID == "":
+			obs(ev.Progress)
+		case (target.mainChat() != "" || target.projectChat) && (ev.Kind == runtime.EventProjectSessionStarted || ev.Kind == runtime.EventProjectSessionEnded):
+			r.projectSession(ev)
+		default: // delegated runs and runtime notices are not part of the contract
+		}
+	}
+}
+
+// ordinaryRunner follows a local conversation only into a checkout that this
+// host's workspace originally provisioned. The runtime validates the turn.
+func (h *Host) ordinaryRunner(ctx context.Context, req runtime.Request, ordinaryLocal bool) (*runtime.Runtime, error) {
+	rt := h.opts.Runtime
+	if !ordinaryLocal {
+		return rt, nil
+	}
+	conversation := req.Conversation
+	if req.AskDuring != "" {
+		if rec, err := rt.RunRecord(ctx, req.AskDuring); err == nil && rec.DelegatedBy == "" && rec.SideOf == "" {
+			conversation = rec.ConversationID
+		}
+	}
+	if conversation == "" {
+		return rt, nil
+	}
+	placed, err := rt.PlacedConversation(ctx, conversation)
+	if errors.Is(err, runtime.ErrConversationNotFound) {
+		return rt, nil
+	}
+	return placed, err
 }
 
 // callRun calls fn and recovers a panic, so that a broken RunFunc cannot
@@ -264,6 +351,9 @@ func (h *Host) observe(r *run, ev inference.Event) {
 		return
 	}
 	if wev, ok := convertEvent(ev); ok && r.started {
+		if wev.Tool != nil && r.log.ownerWorkspace != "" {
+			wev.Tool.MCPStatus, wev.Tool.MCPTool = ev.Tool.MCPStatus, ev.Tool.MCPTool
+		}
 		r.log.append(wev)
 		r.notifyLocked()
 	}
@@ -327,6 +417,9 @@ func (h *Host) finish(r *run, res inference.Result, panicked bool, err error) {
 			ElapsedMS:       time.Since(r.began).Milliseconds(),
 			Failure:         &genericFailure,
 		}
+		if r.log.workspace != "" && errors.Is(err, runtime.ErrStoreFailed) {
+			r.log.append(wire.Event{Kind: wire.EventDiagnostic, Diagnostic: &wire.Diagnostic{Kind: "failure", Message: "the work history could not be saved; inspect history before retrying"}})
+		}
 	} else if res.Unstreamed != "" {
 		r.log.append(wire.Event{Kind: wire.EventText, Text: res.Unstreamed})
 	}
@@ -373,7 +466,8 @@ func (h *Host) retire(r *run) {
 
 // activeRuns returns the snapshots of the started runs that have not
 // ended, oldest first.
-func (h *Host) activeRuns() []wire.Snapshot {
+func (h *Host) activeRuns(ctx context.Context) []wire.Snapshot {
+	_, isRemote := remote.PrincipalFrom(ctx)
 	h.mu.Lock()
 	runs := make([]*run, 0, len(h.runs))
 	for _, r := range h.runs {
@@ -383,11 +477,24 @@ func (h *Host) activeRuns() []wire.Snapshot {
 	slices.SortFunc(runs, func(a, b *run) int { return a.began.Compare(b.began) })
 	out := []wire.Snapshot{}
 	for _, r := range runs {
-		if s := r.snapshot(); s.Status != wire.StatusEnded {
+		if s, ok := r.visibleSnapshot(isRemote); ok && s.Status != wire.StatusEnded {
 			out = append(out, s)
 		}
 	}
 	return out
+}
+
+func (r *run) visibleSnapshot(isRemote bool) (wire.Snapshot, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if isRemote && r.log.localOnly {
+		return wire.Snapshot{}, false
+	}
+	s := r.log.snapshot()
+	if isRemote {
+		s = publicSnapshot(s)
+	}
+	return s, true
 }
 
 func (h *Host) lookup(id string) *run {

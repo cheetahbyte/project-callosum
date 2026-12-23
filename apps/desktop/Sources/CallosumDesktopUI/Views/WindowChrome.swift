@@ -98,9 +98,9 @@ private struct WindowToolbar: ViewModifier {
         case .checking:
             "Checking for this checkout’s host…"
         case .failed(let message):
-            "Could not reach the host. New work runs locally.\n\n\(message)"
+            "Could not reach the host.\n\n\(message)"
         case .unavailable, .unknown:
-            "New work runs locally and ends when you quit Callosum."
+            "New messages require a running host."
         }
     }
 }

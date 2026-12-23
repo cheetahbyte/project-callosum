@@ -44,9 +44,25 @@ Those environment values are defaults; set `CALLOSUM_EFFORT` to supply the defau
 
 Skills are reusable instructions in `NAME/SKILL.md` files (with `name` and `description` frontmatter) in `.agents/skills` of the current directory or in `~/.agents/skills`. `./callosum skills`, or `/skills` in a session, lists them offline; when both directories have a skill of the same name, yours is used and the project copy is shown as `shadowed_by=user`. A skill is sent only when you name it: `--skill NAME` (up to four times) or `/skill NAME PROMPT` adds it to that one agent run's system prompt as labeled, untrusted instructions. It changes no tools, nothing else in its directory is read or run, it counts toward `--max-context-bytes`, is never saved and is not sent again unless named again. An unknown or unusable skill refuses the run before anything is sent ([spec 0028](docs/specs/0028-skills.md)).
 
+Saved chats use the running runtime for the checkout. The runtime reads the Soma settings. For a terminal-only setup, run `./callosum host serve` in the checkout in a separate terminal, or use the [background service](docs/background-services.md). Then send a message:
+
 ```sh
 ./callosum 'prompt'
 ```
+
+Closing a client detaches from the reply. Use `./callosum host attach RUN_ID` to follow it again. Stop in the app, Ctrl-C during a chat reply or `./callosum host cancel RUN_ID` explicitly cancels the turn. Stopping the runtime interrupts its work.
+
+A **coding session** is a normal project chat. You can start one directly without assigning work to an assistant. From a registered Git project, run these in separate terminals to work in parallel:
+
+```sh
+./callosum --name Notes --worktree --branch release/notes -- 'Draft release notes'
+./callosum --name Build --worktree --branch release/build -- 'Check the build'
+./callosum read threads
+```
+
+Open either chat in the project sidebar, including a chat started by your assistant. From the CLI, use the `workspace` and `id` returned by `read threads` to resume inside the right checkout. Stopping a reply does not delete the conversation. `--revision` chooses the starting commit for a new worktree; omit `--branch` for a detached checkout.
+
+For an existing paired workspace, save a role with `callosum project machine testing COMPUTER/WORKSPACE`, then start with `callosum --machine testing 'Test the build'`. A saved chat keeps the resolved target, not a moving role. A disconnected target is refused rather than replaced with local tools. Do not combine a paired target with local worktree creation.
 
 An ordinary prompt is an agent run in the current directory, its workspace, with all local tools (see [local tools](#local-tools) below). It streams the answer and saves the conversation. Copy the ID printed to stderr as `conversation=...` (use only the value after `=`). From the same workspace directory, list saved conversations or show one without contacting Soma or providing credentials:
 
@@ -97,7 +113,9 @@ Prompts and answers are stored locally as plaintext in a SQLite database until e
 
 Agent runs, including delegated work, have no default cap on total model requests or tool calls. There is no separate limit on the number of calls in one reply. To cap the root run, set `--max-requests N` or `--max-calls N` to a positive integer. Without caps, a loop can incur costs until stopped or timed out. A run that needs to exceed either limit fails with the limit named, before starting the batch. `--timeout` bounds the run and everything it delegates. A shell command runs in the foreground for up to its `timeout_seconds` (default 30, at most 1800) and never past `--timeout`; while it runs, stderr shows `phase=running elapsed=...` every 30 s, then the actual exit status. A program that starts a run can ask for [live previews](docs/specs/0076-live-activity.md#client-interface) of its commands and output. Long output keeps its start and end. Interrupting stops the command but does not undo its effects. The `shell` tool does not run commands in the background; the interactive session offers separate, user-started jobs. See [run budgets and long checks](docs/specs/0026-run-budgets-and-long-checks.md) for every limit.
 
-An agent run can delegate a check with the `delegate` tool. The child is a full agent with the default coding tools in the same workspace; it receives the brief but not the parent’s skills or MCP attachment. It may delegate one more level only if its parent allowed it. The whole tree shares the limits in [delegation](docs/specs/0014-delegation.md).
+In your assistant chat, try: “Start a coding chat in Atlas to review this release. Have the coding agent delegate packaging to a lead, and have the lead assign a worker to check the installer.” The assistant can start work in assigned projects. The lead and worker belong to the same coding chat, not separate top-level sessions. Results return to each direct parent and the completed chat reports back to your assistant.
+
+A local durable coding run can delegate a check with the `delegate` tool. Use `role: "lead"` for a child that may delegate to workers, or `role: "worker"` (the default) for a leaf. The older `allow_delegation` boolean remains compatible; conflicting role choices are refused. The child is a full agent with the default coding tools in the same workspace; it receives the brief but not the parent’s skills or MCP attachment. It may delegate one more level only if its parent allowed it. The whole tree shares the limits in [delegation](docs/specs/0014-delegation.md).
 
 Without `--ephemeral`, a run also saves a work history: model requests with reported usage, tool operations with their dispatch decision and outcome, changed paths, and SHA-256 digests and sizes of changed files. It stores no tool arguments, file contents, shell commands or output. New runs record no grant. Runs saved before [trusted agents](docs/adr/0011-trusted-agents.md) keep their stored grant and per-operation decisions, including `denied`, and `history` shows them as legacy records (a `legacy_grant ID mode=...` line, and `legacy_grant=` on its operations and child links). The run line shows `tools=agent` for an agent run and `tools=none` for a text-only run. Each run prints `run=...` on stderr. Inspect a run, or the runs that changed a file in this workspace, without contacting Soma:
 
@@ -206,7 +224,9 @@ Writes currently support macOS and Linux, existing parent directories and UTF-8 
 
 On macOS and Linux, `shell` runs commands as your OS user, with a clean environment that does not carry your Soma token.
 
-**This is not a sandbox.** Commands can access files and credentials outside the workspace, use the network, and make changes that persist after the run. The operating system and the services you use enforce access, not Callosum. Run Callosum only where you trust the model with your OS user's access. File names, file contents and shell output, including any secrets they contain, may be sent to Soma and the configured model provider even with `--ephemeral`.
+**Use the runtime tools for coordination.** Agent shell commands inherit `CALLOSUM_AGENT_SHELL=1`. The CLI refuses that environment before opening the runtime, including through the legacy Computer alias. This prevents accidental recursion, not a program deliberately dropping the marker. On macOS, agent shell processes also run under a profile that protects private runtime data and the configured host control socket. Managed worktrees remain accessible. Other platforms do not apply this profile. See [session authority](docs/adr/0018-session-authority.md).
+
+**This is not a general sandbox.** Commands can access files and credentials outside the workspace, use the network, and make changes that persist after the run. The operating system and the services you use enforce access, not Callosum. Run Callosum only where you trust the model with your OS user's access. File names, file contents and shell output, including any secrets they contain, may be sent to Soma and the configured model provider even with `--ephemeral`.
 
 ### Persistent assistant integrations
 
@@ -228,7 +248,7 @@ The runtime starts the program as your OS user only when the model uses `mcp_lis
 
 ### Interactive terminal
 
-Without a prompt on a terminal, `callosum` starts an interactive conversation (macOS and Linux). Start it in the workspace with the `SOMA_*` settings:
+Without a prompt on a terminal, `callosum` starts an interactive conversation (macOS and Linux). Start it in the workspace served by the runtime:
 
 ```sh
 go build ./cmd/callosum
@@ -248,7 +268,7 @@ Use **Settings → Connections** on Mac or `callosum runtime install` from a che
 
 ### Connect a Computer
 
-[Pair a Computer](docs/computers.md) to use it from local or hosted agent runs. On the Mac you want agents to control, open **Settings → Connections → Connect This Mac** or run `callosum-computer setup`. Paste the Computer invitation there. A single connector serves multiple runtimes and detects Cua Driver on PATH for desktop interaction. On macOS, allow **Local Network** for the connector in **Privacy & Security**. This gives the paired runtimes native shell access as the connecting OS user, not just access to the named workspace. Existing `computer serve` file-only commands are unchanged.
+[Pair a Computer](docs/computers.md) to use it from local or hosted agent runs. On the Mac you want agents to control, open **Settings → Connections → Connect This Mac** or run `callosum computer setup`. Paste the Computer invitation there. A single connector serves multiple runtimes and detects Cua Driver on PATH for desktop interaction. On macOS, allow **Local Network** for the connector in **Privacy & Security**. This gives the paired runtimes native shell access as the connecting OS user, not just access to the named workspace. Existing `computer serve` file-only commands are unchanged.
 
 ### Personal hosting
 
