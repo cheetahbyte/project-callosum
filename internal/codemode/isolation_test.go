@@ -26,6 +26,7 @@ func peakOf(t *testing.T, script string, limits Limits) (int64, error) {
 	t.Helper()
 	var peak int64
 	reaped = func(st *os.ProcessState) {
+		t.Logf("worker status: %s", st)
 		if ru, ok := st.SysUsage().(*syscall.Rusage); ok {
 			peak = ru.Maxrss
 			if runtime.GOOS != "darwin" {
@@ -57,7 +58,7 @@ func TestMemoryHeavyScriptEndsAtItsLimitWithoutExhaustingTheHost(t *testing.T) {
 			peak, err := peakOf(t, script, limits)
 			runtime.ReadMemStats(&after)
 			if !errors.Is(err, ErrMemory) {
-				t.Fatalf("err = %v, want ErrMemory", err)
+				t.Fatalf("err = %v, want ErrMemory (peak %d MiB)", err, peak>>20)
 			}
 			// The overshoot is what a script fills in one watch interval.
 			if peak == 0 || peak > 4*testMemory {
