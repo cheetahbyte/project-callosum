@@ -126,6 +126,10 @@ func (rt *Runtime) AssistantChat(ctx context.Context, assistantID, message strin
 	}
 	id, savedWorkspace, err := store.AssistantChatTarget(ctx, assistantID)
 	var projects []history.AssistantProject
+	var assistant history.AssistantView
+	if err == nil && opt.Questions {
+		assistant, err = store.ViewAssistant(ctx, assistantID)
+	}
 	if err == nil {
 		projects, err = store.AssistantProjects(ctx, assistantID)
 	}
@@ -154,6 +158,7 @@ func (rt *Runtime) AssistantChat(ctx context.Context, assistantID, message strin
 		Prompt: message, Model: opt.Model, RequestID: AssistantChatRequestPrefix + requestID,
 		assistantProfileID: assistantID, chatMCPAssistantID: assistantID,
 		Conversation: id, NextTurn: id != "", ExpectedRunID: opt.ExpectedRunID, assistantChatID: assistantID,
+		questionRoute:          questionRoute{opt.Questions, "", assistant.Assistant.Name, ""},
 		assistantChatStartWork: starts.request, Skills: opt.chatSkills(), Attachments: opt.Attachments,
 	}, func(e Event) {
 		if e.Kind == EventAccepted && e.ParentRunID == "" && source == nil {

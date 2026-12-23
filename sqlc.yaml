@@ -6,6 +6,7 @@ sql:
       - internal/history/query.sql
       - internal/history/delegation_read.sql
       - internal/history/attachments.sql
+      - internal/history/questions.sql
     gen:
       go:
         package: sqldb

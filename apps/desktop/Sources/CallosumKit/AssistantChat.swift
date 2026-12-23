@@ -16,6 +16,6 @@ extension Callosum {
         try Self.require(id, "assistant ID")
         try Self.require(message, "message")
         return try ProcessRunner.stream(executable, arguments: ["assistant", "chat"] + choice.arguments + Self.skillArguments(skill) + Self.attachArguments(attachments) + [id, message],
-                                        in: checkout, environment: RunActivity.environment) { FollowUpEvent($0) }
+                                        in: checkout, environment: UserQuestion.interactiveEnvironment) { FollowUpEvent($0) }
     }
 }

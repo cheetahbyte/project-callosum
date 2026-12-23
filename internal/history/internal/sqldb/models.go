@@ -394,6 +394,15 @@ type Steering struct {
 	DeliveredAt        sql.NullInt64
 }
 
+type UserQuestion struct {
+	ID      string
+	RunID   string
+	Origin  string
+	Payload string
+	Answer  sql.NullString
+	Closed  int64
+}
+
 type WorkRun struct {
 	RunID            string
 	AgentID          string

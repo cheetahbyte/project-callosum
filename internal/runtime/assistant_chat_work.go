@@ -84,7 +84,7 @@ func (rt *Runtime) launchAssistantChatWork(ctx context.Context, assistantID stri
 	var wg sync.WaitGroup
 	for i, st := range starts {
 		wg.Go(func() {
-			if err := rt.runAssistantChatWork(ctx, assistantID, source, st, opt.Model, observe); err != nil {
+			if err := rt.runAssistantChatWork(ctx, assistantID, source, st, opt, observe); err != nil {
 				errs[i] = fmt.Errorf("work in %q: %w", st.project.Name, err)
 			}
 		})
@@ -93,7 +93,7 @@ func (rt *Runtime) launchAssistantChatWork(ctx context.Context, assistantID stri
 	return errors.Join(errs...)
 }
 
-func (rt *Runtime) runAssistantChatWork(ctx context.Context, assistantID string, source Accepted, st chatWorkStart, model inference.Config, observe func(Event)) error {
+func (rt *Runtime) runAssistantChatWork(ctx context.Context, assistantID string, source Accepted, st chatWorkStart, opt AgentRunOptions, observe func(Event)) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -101,7 +101,9 @@ func (rt *Runtime) runAssistantChatWork(ctx context.Context, assistantID string,
 	options := rt.opt
 	options.Workspace = st.project.Workspace
 	var accepted *Accepted
-	opt := sessionRunOptions(st.start, model)
+	work := sessionRunOptions(st.start, opt.Model)
+	work.Questions, work.questionOrigin = opt.Questions, source.ConversationID
+	opt = work
 	opt.ID = workID
 	opt.beforeAssignment = func(ctx context.Context, workspace string) error {
 		store, err := rt.openStore(ctx)
@@ -136,7 +138,7 @@ func (rt *Runtime) runAssistantChatWork(ctx context.Context, assistantID string,
 	if accepted == nil || outcome == inference.OutcomeCancelled {
 		return workErr
 	}
-	reportErr := rt.reportSession(ctx, source.RunID, model, Request{
+	reportErr := rt.reportSession(ctx, source.RunID, opt.Model, Request{
 		Conversation: source.ConversationID, NextTurn: true, assistantChatID: assistantID, projectSessionReplyTo: accepted.RunID,
 		Prompt: sessionReplyPrompt(assistantChatReplyIntro, st.project.Name, outcome, result.FinalReply),
 	})

@@ -38,7 +38,8 @@ const (
 // Version 29 saves custom avatar definitions (spec 0062).
 // Version 30 records message attachments (spec 0069).
 // Version 32 records the action of a desktop operation (spec 0076).
-const latestVersion = 32
+// Version 33 stores user questions and answers (spec 0082).
+const latestVersion = 33
 
 // savedHistory is a version 7 store's agent run: one request and two
 // settled operations, the rows that branch schemas refer to.
