@@ -380,6 +380,12 @@ private struct ProjectAgentTakeoverSheet: View {
 }
 
 struct AgentChatTurn: View {
+    // The assistant avatar already conveys activity. Keep the disclosure for
+    // inspectable operations, including completed and failed ones.
+    static func showsLiveWork(_ work: ReplyWork, hasReplyIndicator: Bool) -> Bool {
+        !hasReplyIndicator || !work.operations.isEmpty
+    }
+
     let saved: Turn?
     let live: FollowUpSession?
     // A standalone reply does not have a project work session to start.
@@ -403,8 +409,22 @@ struct AgentChatTurn: View {
                 }
             }
             if let live, live.isRunning {
-                if let replyIndicator { replyIndicator }
-                LiveReplyWork(work: live.work, answer: live.answer, stopping: live.stopRequested)
+                if let replyIndicator {
+                    replyIndicator
+                    if Self.showsLiveWork(live.work, hasReplyIndicator: true) {
+                        DisclosureGroup("Activity") {
+                            ReplyWorkDetails(work: live.work).padding(.top, 8)
+                        }
+                        .disclosureGroupStyle(ReplyWorkDisclosure(hint: "Shows the current command, its output and recent activity"))
+                    }
+                    let message = TranscriptRow(saved: saved, local: live).assistantAnswer
+                    if !message.isEmpty {
+                        AssistantMarkdown(message)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                } else {
+                    LiveReplyWork(work: live.work, answer: live.answer, stopping: live.stopRequested)
+                }
             } else {
                 let answer = TranscriptAnswer(saved: saved, text: live?.answer ?? "",
                                               ends: live?.work.commentaryEnds, tools: live?.work.tools ?? [],

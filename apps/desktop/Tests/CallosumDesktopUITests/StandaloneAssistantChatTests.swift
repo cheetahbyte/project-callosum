@@ -4,6 +4,27 @@ import Foundation
 import Testing
 
 @Suite @MainActor struct StandaloneAssistantChatTests {
+    @Test func streamsBeforeExitAndReplacesThePreviewWithSavedText() async throws {
+        let h = try Harness()
+        defer { h.fixture.remove() }
+        await h.app.refresh().value
+        await h.app.openStandaloneChat("assistant-ada").value
+        let chat = try #require(h.app.standaloneChat)
+        chat.draft = "Stream"
+        let sending = chat.send()
+        for (prefix, gate) in [("An", "next"), ("Answer", "release")] {
+            let deadline = ContinuousClock.now + .seconds(3)
+            while chat.transcript.last?.assistantAnswer != prefix, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            #expect(chat.reply?.isRunning == true)
+            #expect(chat.transcript.map(\.assistantAnswer) == [prefix])
+            try Data().write(to: h.fixture.root.appendingPathComponent(gate))
+        }
+        await sending.value
+        #expect(chat.transcript.map(\.assistantAnswer) == ["Answer!"])
+    }
+
     @Test func refreshListsActiveAssistantsWithoutOpeningAProjectOrChat() async throws {
         let h = try Harness()
         defer { h.fixture.remove() }
@@ -429,7 +450,16 @@ import Testing
                         echo 'callosum: assistant is archived' >&2
                         exit 1
                     fi
-                    if [ "$2" = Wait ]; then
+                    if [ "$2" = Stream ]; then
+                        printf 'conversation=conversation-ada run=run-chat\nstate=streaming\n' >&2
+                        printf 'An'
+                        for gate in next release; do
+                            for i in $(/usr/bin/seq 1 500); do [ -f "$root/$gate" ] && break; /bin/sleep 0.01; done
+                            if [ "$gate" = next ]; then printf 'swer'; fi
+                        done
+                        printf '%s' '{"run_id":"run-chat","prompt":"Stream","steering":[],"outcome":"completed","answer":"Answer!"}' > "$root/turn.json"
+                        exit 0
+                    elif [ "$2" = Wait ]; then
                         trap 'printf "%s" '\''{"run_id":"run-chat","prompt":"Wait","steering":[],"outcome":"cancelled","answer":"Partial"}'\'' > "$root/turn.json"; exit 130' INT
                         printf 'conversation=conversation-ada run=run-chat\nstate=streaming\n' >&2
                         printf 'Partial'

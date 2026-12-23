@@ -98,6 +98,13 @@ struct TranscriptRow {
     var local: FollowUpSession? = nil
     var hosted: HostedRun? = nil
 
+    var assistantAnswer: String {
+        if let local, local.isRunning || saved?.answer.isEmpty != false {
+            return TranscriptAnswer(local.answer, ends: local.work.commentaryEnds, tools: [], elapsedMS: nil).final
+        }
+        return TranscriptAnswer(saved: saved).final
+    }
+
     static func rows(_ turns: [Turn], session: FollowUpSession?, hosted: HostedRun? = nil) -> [Self] {
         var rows = turns.map { Self(saved: $0) }
         if let session {
