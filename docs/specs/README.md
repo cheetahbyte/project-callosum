@@ -21,6 +21,9 @@ These proposals replace the [retired home server draft](0071-home-server.md):
 
 ## Everyday use
 
+- [Project session options](0081-project-session-options.md): name assignments, isolate parallel work and select a paired Computer.
+- [Interactive questions](0082-ask-user.md): answer a local assistant or its project work with a choice or custom reply.
+
 - [Live reply activity](0076-live-activity.md): inspect progress and failures without leaving the conversation.
 
 - [Assistant files](0070-assistant-files.md) (accepted): instructions and memory as two editable Markdown files, and one-way import of Crumble bots.
