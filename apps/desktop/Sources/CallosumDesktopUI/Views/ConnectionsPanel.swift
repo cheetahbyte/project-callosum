@@ -65,6 +65,7 @@ struct ConnectionsPanel: View {
                 do { try await Task.sleep(for: .seconds(15)) } catch { return }
             }
         }
+        .modifier(HostSomaApprovalPresentation(hosts: hosts))
         .onDisappear {
             invitation = ""
             hostInvitation = ""
@@ -190,6 +191,7 @@ struct ConnectionsPanel: View {
             Text(verbatim: host.address)
         }
         Section("Soma on This Host") {
+            HostSomaApprovalButton(hosts: hosts, host: host)
             HostSomaRows(soma: host.soma, place: host.address)
         }
         .task(id: host.address) { host.soma.reload() }

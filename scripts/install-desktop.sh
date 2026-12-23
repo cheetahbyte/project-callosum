@@ -26,7 +26,11 @@ stage=$(mktemp -d "$destination/.callosum-install.XXXXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 new="$stage/Callosum.app"
 /usr/bin/ditto apps/desktop/.build/Callosum.app "$new"
-verified_bundle "$new" "$marker_text" || fail 'Installed copy failed verification.'
+package_marker=$marker_text
+if [[ -n ${CALLOSUM_SIGN_IDENTITY:-} ]]; then
+    package_marker=$protected_marker_text
+fi
+verified_bundle "$new" "$package_marker" || fail 'Installed copy failed verification.'
 check_destination
 # Both entries are on the same volume. Never remove the installed app first.
 /usr/bin/xcrun swift - "$new" "$app" "$mode" <<'SWIFT'

@@ -7,6 +7,7 @@ package wire
 //
 //	GET  /v1/soma                                  -> runtime.SomaStatus
 //	POST /v1/soma/sign-in SomaSignInRequest        -> runtime.SomaStatus, once there is a code to show or none can be had
+//	POST /v1/soma/enroll SomaEnrollRequest         -> runtime.SomaEnrollment; paired clients only
 //	POST /v1/soma/sign-in/cancel SomaCancelRequest -> runtime.SomaStatus; idempotent
 //	POST /v1/soma/model SomaModelRequest           -> runtime.SomaStatus
 //	POST /v1/soma/disconnect                       -> runtime.SomaStatus; idempotent. Its message says when
@@ -16,6 +17,16 @@ package wire
 // The token stays with the runtime: no response carries it. A sign-in goes on
 // after a disconnect; read its progress with GET /v1/soma. It ends when the
 // client that began it is revoked, and is forgotten when the host stops.
+// Delegated enrollment returns the approval ID only in the start response,
+// never in status. Verify its key against the invitation commitment before
+// offering approval. A host or issuer without delegation returns 409 with
+// CodeSomaEnrollmentUnavailable.
+
+// SomaEnrollRequest begins delegated enrollment at the host's trusted issuer.
+type SomaEnrollRequest struct {
+	// CredentialExpiresAt is an absolute Unix time in seconds, or zero for durable access.
+	CredentialExpiresAt int64 `json:"credential_expires_at"`
+}
 
 // SomaSignInRequest begins a sign-in and replaces an open one.
 type SomaSignInRequest struct {

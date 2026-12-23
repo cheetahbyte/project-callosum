@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -51,6 +52,7 @@ type Invitation struct {
 	Address     string `json:"address"`     // the runtime's HOST:PORT
 	Fingerprint string `json:"fingerprint"` // see Fingerprint
 	Secret      string `json:"secret"`
+	SomaKey     string `json:"soma_key,omitempty"` // committed Soma key thumbprint
 }
 
 // pendingInvitation is an unredeemed invitation. It lives in memory only:
@@ -129,9 +131,11 @@ func (r *Registry) handleRedeem(w http.ResponseWriter, req *http.Request) {
 
 // Encode returns the invitation as one opaque word. It contains the secret.
 func (i Invitation) Encode() string {
-	data, _ := json.Marshal(i) //nolint:gosec // G117: the invitation exists to carry its secret; three strings always marshal.
+	data, _ := json.Marshal(i) //nolint:gosec // G117: the invitation exists to carry its secret; the string fields always marshal.
 	return invitationPrefix + base64.RawURLEncoding.EncodeToString(data)
 }
+
+var somaThumbprint = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 
 // ParseInvitation reads the text Encode returned, ignoring surrounding
 // space. Its error never quotes the text.
@@ -145,8 +149,15 @@ func ParseInvitation(text string) (Invitation, error) {
 	if err != nil {
 		return Invitation{}, invalid
 	}
-	var i Invitation
-	if json.Unmarshal(data, &i) != nil || i.Secret == "" {
+	var decoded struct {
+		Invitation
+		SomaKey json.RawMessage `json:"soma_key"`
+	}
+	if json.Unmarshal(data, &decoded) != nil || decoded.Secret == "" {
+		return Invitation{}, invalid
+	}
+	i := decoded.Invitation
+	if decoded.SomaKey != nil && (json.Unmarshal(decoded.SomaKey, &i.SomaKey) != nil || !somaThumbprint.MatchString(i.SomaKey)) {
 		return Invitation{}, invalid
 	}
 	if _, err = pinnedTLS(i.Fingerprint); err != nil {

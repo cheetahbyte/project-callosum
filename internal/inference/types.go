@@ -84,6 +84,9 @@ type Config struct {
 	Endpoint string
 	// Token is the Soma bearer token. It is sent only to Endpoint.
 	Token string
+	// Identity replaces Token with a key registered at Soma's direct TLS
+	// listener. Exactly one of Token and Identity is set.
+	Identity *Identity
 	// Upstream names the upstream configured on the Soma server.
 	Upstream string
 	// Model is the upstream model ID.

@@ -30,7 +30,7 @@ var errSomaConnection = errors.New("the saved Soma connection (soma.json in the 
 type somaConnection struct {
 	Version  int    `json:"version"`
 	Endpoint string `json:"endpoint"`
-	Token    string `json:"token"`
+	Token    string `json:"token,omitempty"`
 	// TokenID names the token at Soma, to revoke it. Scope is what the token
 	// is limited to; it is "" for one with full access, from before scopes.
 	TokenID string `json:"token_id,omitempty"`
@@ -41,6 +41,42 @@ type somaConnection struct {
 	Upstream string `json:"upstream,omitempty"`
 	Model    string `json:"model,omitempty"`
 	Effort   string `json:"effort,omitempty"`
+	// A connection by delegated enrollment (version 2) has no token. KeyRef
+	// names the protected key in the embedder's custody; Thumbprint pins it.
+	// RegistrationID names the registration at Soma, to revoke it, and
+	// CredentialExpiresAt ends it (Unix seconds, zero for durable). Readers
+	// of version 1 refuse such a file rather than use another credential.
+	KeyRef              string `json:"key_ref,omitempty"`
+	Thumbprint          string `json:"thumbprint,omitempty"`
+	RegistrationID      string `json:"registration_id,omitempty"`
+	CredentialExpiresAt int64  `json:"credential_expires_at,omitempty"`
+}
+
+// keyed reports whether c authenticates with a registered key.
+func (c somaConnection) keyed() bool { return c.KeyRef != "" }
+
+// valid checks the credential fields of a version.
+func (c somaConnection) valid() bool {
+	switch c.Version {
+	case 1:
+		return c.KeyRef == "" && c.Thumbprint == "" && c.RegistrationID == "" &&
+			inference.ValidateConnection(inference.Config{Endpoint: c.Endpoint, Token: c.Token}) == nil
+	case 2:
+		return c.Token == "" && c.TokenID == "" && c.Scope == inference.ScopeInference && keyRef(c.KeyRef) && safeRef(c.RegistrationID) &&
+			inference.CheckThumbprint(c.Thumbprint) && c.CredentialExpiresAt >= 0 &&
+			inference.CheckEndpoint(c.Endpoint) == nil && strings.HasPrefix(c.Endpoint, "https://")
+	}
+	return false
+}
+
+// keyRef checks an embedder's key reference: opaque, printable, bounded.
+func keyRef(s string) bool {
+	return s != "" && len(s) <= 512 && strings.IndexFunc(s, unicode.IsControl) < 0
+}
+
+// safeRef checks a Soma ID that becomes a path segment.
+func safeRef(s string) bool {
+	return s != "" && len(s) <= 512 && strings.IndexFunc(s, func(r rune) bool { return r <= ' ' || r == '/' || unicode.IsControl(r) }) < 0
 }
 
 // readSomaConnection returns the connection of dataDir, or nil when there is
@@ -59,8 +95,7 @@ func readSomaConnection(dataDir string) (*somaConnection, error) {
 	}
 	data, err := os.ReadFile(path) //nolint:gosec // The path is the fixed connection file of the data directory.
 	var c somaConnection
-	if err != nil || json.Unmarshal(data, &c) != nil || c.Version != 1 ||
-		inference.ValidateConnection(inference.Config{Endpoint: c.Endpoint, Token: c.Token}) != nil ||
+	if err != nil || json.Unmarshal(data, &c) != nil || !c.valid() ||
 		(c.Upstream == "") != (c.Model == "") || strings.IndexFunc(c.Upstream+c.Model, unicode.IsControl) >= 0 ||
 		c.Effort != "" && (c.Model == "" || c.Effort != EffortDefault && !slices.Contains(config.Efforts, c.Effort)) {
 		return nil, errSomaConnection
@@ -75,6 +110,9 @@ func writeSomaConnection(dataDir string, c somaConnection) error {
 		return ErrNoDataDir
 	}
 	c.Version = 1
+	if c.keyed() {
+		c.Version = 2
+	}
 	return writePrivate(dataDir, somaConnectionFile, c)
 }
 

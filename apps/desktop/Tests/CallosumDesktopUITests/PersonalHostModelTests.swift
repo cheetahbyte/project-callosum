@@ -582,3 +582,154 @@ import Testing
         }
     }
 }
+
+extension PersonalHostModelTests {
+    @Test func skippingSomaMakesNoRequests() throws {
+        let authority = ApprovalAuthority(), command = ApprovalCommand()
+        let flow = try #require(approval(authority, command))
+        flow.skip()
+        #expect(flow.phase == .dismissed)
+        #expect(command.calls.isEmpty)
+        #expect(authority.approvals.isEmpty)
+    }
+
+    @Test func explicitSomaApprovalSendsTheVerifiedGrantOnce() async throws {
+        let authority = ApprovalAuthority(), command = ApprovalCommand()
+        let flow = try #require(approval(authority, command))
+        await flow.start()
+        #expect(flow.phase == .confirm)
+        #expect(authority.approvals.isEmpty)
+        await flow.approve()
+        await flow.approve()
+        #expect(flow.phase == .connected)
+        #expect(authority.approvals == [try command.grant()])
+        #expect(authority.approvedSettings == authority.settings)
+        #expect(authority.approvedHost == "box-a:1")
+        #expect(command.calls == ["enroll \(ApprovalAuthority.key) 0", "status", "status"])
+    }
+
+    @Test func refusesMismatchedSomaKey() async throws {
+        let authority = ApprovalAuthority(), command = ApprovalCommand()
+        command.returnedKey = "sha256:" + String(repeating: "b", count: 64)
+        let flow = try #require(approval(authority, command))
+        await flow.start()
+        #expect(flow.phase == .failed("The host’s Soma key does not match the invitation."))
+        await flow.approve()
+        #expect(authority.approvals.isEmpty)
+        #expect(command.calls.last == "cancel attempt")
+    }
+
+    @Test func refusesAnIssuerSuggestedByTheHost() async throws {
+        let authority = ApprovalAuthority(), command = ApprovalCommand()
+        command.issuer = "https://different.example/soma"
+        let flow = try #require(approval(authority, command))
+        await flow.start()
+        #expect(flow.phase == .failed("The host’s pending enrollment does not match the trusted Soma issuer and key."))
+        #expect(authority.approvals.isEmpty)
+    }
+
+    @Test func reportsSomaAccountMismatch() async throws {
+        let authority = ApprovalAuthority(), command = ApprovalCommand()
+        command.user = "another-account"
+        let flow = try #require(approval(authority, command))
+        await flow.start()
+        await flow.approve()
+        #expect(flow.phase == .failed("Soma account mismatch: this host is not connected as trusted. Check Connected Apps."))
+    }
+
+    @Test func cancellingSomaCancelsTheAttemptWithoutApproving() async throws {
+        let authority = ApprovalAuthority(), command = ApprovalCommand()
+        let flow = try #require(approval(authority, command))
+        await flow.start()
+        await flow.cancel()
+        await flow.approve()
+        #expect(flow.phase == .dismissed)
+        #expect(command.calls.last == "cancel attempt")
+        #expect(authority.approvals.isEmpty)
+    }
+
+    @Test func oldPeersAndUnavailableAuthoritiesUseOrdinarySoma() async throws {
+        let authority = ApprovalAuthority(), command = ApprovalCommand()
+        authority.savedKey = nil
+        #expect(approval(authority, command) == nil)
+        authority.savedKey = ApprovalAuthority.key
+        authority.unavailableReason = "Not signed"
+        #expect(approval(authority, command) == nil)
+        #expect(command.calls.isEmpty)
+        authority.unavailableReason = nil
+        command.exitStatus = 3
+        let flow = try #require(approval(authority, command))
+        await flow.start()
+        #expect(flow.phase == .ordinary)
+        #expect(command.calls == ["enroll \(ApprovalAuthority.key) 0"])
+        #expect(authority.approvals.isEmpty)
+    }
+
+    private func approval(_ authority: ApprovalAuthority, _ command: ApprovalCommand) -> HostSomaApproval? {
+        HostSomaApproval.offer(authority: authority, command: command, title: "Editable name", address: "box-a:1",
+                               credential: Data("pinned".utf8), retryDelay: .zero)
+    }
+}
+
+@MainActor private final class ApprovalAuthority: SomaAuthority {
+    static let key = "sha256:" + String(repeating: "a", count: 64)
+    var unavailableReason: String?
+    var savedKey: String? = key
+    var approvals: [SomaEnrollment] = []
+    var approvedSettings: SomaAuthoritySettings?
+    var approvedHost: String?
+    let settings: SomaAuthoritySettings? = .init(issuer: URL(string: "https://direct.example/soma")!,
+                                                 browser: URL(string: "https://browser.example")!, user: "trusted", registrationID: "authority")
+
+    func saveCommitment(_ thumbprint: String?, address: String, credential: Data) throws { savedKey = thumbprint }
+    func commitment(address: String, credential: Data) -> String? {
+        address == "box-a:1" && credential == Data("pinned".utf8) ? savedKey : nil
+    }
+    func approve(_ enrollment: SomaEnrollment, for settings: SomaAuthoritySettings, hostTitle: String, address: String) async throws {
+        approvals.append(enrollment)
+        approvedSettings = settings
+        approvedHost = address
+    }
+}
+
+@MainActor private final class ApprovalCommand: HostSomaEnrollmentCommand {
+    var calls: [String] = []
+    var exitStatus: Int32?
+    var returnedKey = ApprovalAuthority.key
+    var user = "trusted"
+    var issuer = "https://direct.example/soma"
+    let expiry = Date().addingTimeInterval(60).ISO8601Format()
+
+    func grant() throws -> SomaEnrollment {
+        let data = Data("""
+        {"id":"attempt","approval_id":"approval","thumbprint":"\(returnedKey)","expires_at":"\(expiry)","credential_expires_at":0}
+        """.utf8)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try decoder.decode(SomaEnrollment.self, from: data)
+    }
+
+    func enrollSoma(thumbprint: String, expiresAt: Int64) async throws -> SomaEnrollment {
+        calls.append("enroll \(thumbprint) \(expiresAt)")
+        if let exitStatus { throw CommandError.failed(status: exitStatus, stderr: "unsupported") }
+        return try grant()
+    }
+
+    func soma() async throws -> SomaStatus {
+        let completed = calls.contains("status")
+        calls.append("status")
+        return try status(state: completed ? "ready" : "missing", flow: completed ? "connected" : "pending")
+    }
+
+    func cancelSomaSignIn(id: String) async throws -> SomaStatus {
+        calls.append("cancel \(id)")
+        return try status(state: "missing", flow: "cancelled")
+    }
+
+    private func status(state: String, flow: String) throws -> SomaStatus {
+        try JSONDecoder().decode(SomaStatus.self, from: Data("""
+        {"source":"connection","state":"\(state)","endpoint":"\(issuer)","user":"\(user)",
+        "sign_in":{"id":"attempt","mode":"delegated","thumbprint":"\(returnedKey)","state":"\(flow)","endpoint":"\(issuer)"}}
+        """.utf8))
+    }
+}

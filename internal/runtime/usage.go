@@ -23,12 +23,12 @@ func (rt *Runtime) ProviderUsage(ctx context.Context) ProviderUsage {
 		out.Error = "could not read provider usage settings"
 		return out
 	}
-	token, err := rt.token(eff)
+	cfg, err := rt.somaConfig(eff)
 	if err != nil {
 		out.Error = "could not read provider usage settings"
 		return out
 	}
-	windows, reason := inference.ReadUsage(ctx, eff.Inference(token))
+	windows, reason := inference.ReadUsage(ctx, cfg)
 	if reason != "" {
 		out.Error = reason
 		return out

@@ -100,7 +100,11 @@ func redeemInvitation(in io.Reader, out, errOut io.Writer) int {
 		_, _ = fmt.Fprintln(errOut, "callosum:", err)
 		return 1
 	}
-	if err := json.NewEncoder(out).Encode(enrollment); err != nil {
+	result := struct {
+		remote.Enrollment
+		SomaKey string `json:"soma_key,omitempty"`
+	}{enrollment, invitation.SomaKey}
+	if err := json.NewEncoder(out).Encode(result); err != nil {
 		_, _ = fmt.Fprintf(errOut, "callosum: cannot write the credential; on the host, revoke %s and invite this device under another name\n", enrollment.Name)
 		return 1
 	}

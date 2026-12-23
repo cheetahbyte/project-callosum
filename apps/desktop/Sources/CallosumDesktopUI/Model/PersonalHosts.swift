@@ -15,7 +15,7 @@ final class PersonalHost: Identifiable {
 
     private var chats: [String: StandaloneAssistantChat] = [:]
     @ObservationIgnored private var command: PersonalHostCommand?
-    @ObservationIgnored private var credential: Data?
+    private(set) var credential: Data?
     @ObservationIgnored private let store: any HostCredentialStore
     @ObservationIgnored private let retryDelay: Duration
     @ObservationIgnored private var reading: Task<Void, Never>?
@@ -144,7 +144,7 @@ final class PersonalHost: Identifiable {
         soma.stopFollowing()
     }
 
-    private func connection() async throws -> PersonalHostCommand {
+    fileprivate func connection() async throws -> PersonalHostCommand {
         guard let executable else { throw CommandError.invalidRequest("Choose Callosum in Settings.") }
         return PersonalHostCommand(executable: executable, credential: try await readCredential())
     }
@@ -174,6 +174,32 @@ final class PersonalHostsModel {
     private(set) var storeError: String?
     private(set) var pairingError: String?
     private(set) var isPairing = false
+    private(set) var approval: HostSomaApproval?
+    private var ordinarySomaHosts: Set<String> = []
+    let authority = ProtectedSomaAuthority()
+    private(set) var approvalSettings: SomaAuthoritySettings?
+
+    func refreshApprovalSettings() { approvalSettings = authority.settings }
+
+    func closeApproval() {
+        if let approval {
+            if approval.phase == .ordinary { ordinarySomaHosts.insert(approval.address) }
+            if approval.enrollment != nil { host(approval.address)?.soma.reload() }
+        }
+        approval = nil
+    }
+
+    func canOfferApproval(for host: PersonalHost) -> Bool {
+        guard approvalSettings != nil, !ordinarySomaHosts.contains(host.address), let credential = host.credential else { return false }
+        return authority.commitment(address: host.address, credential: credential) != nil
+    }
+
+    func offerApproval(for host: PersonalHost) async {
+        guard approval == nil, canOfferApproval(for: host), let command = try? await host.connection(),
+              self.host(host.address) === host, approval == nil else { return }
+        approval = HostSomaApproval.offer(authority: authority, command: command, title: host.address,
+                                          address: host.address, credential: command.credential, retryDelay: retryDelay)
+    }
     /// Without a credential store the app has no personal hosts.
     var isAvailable: Bool { store != nil }
 
@@ -245,8 +271,16 @@ final class PersonalHostsModel {
             pairingError = "\(enrollment.address) enrolled this Mac, but its credential couldn’t be saved. On the host, revoke this Mac, then pair again under another name. \(error.localizedDescription)"
             return false
         }
+        do {
+            try authority.saveCommitment(enrollment.somaKey, address: enrollment.address, credential: enrollment.data)
+        } catch {
+            pairingError = "Paired, but the Soma key couldn’t be saved. You can still use Connect Soma."
+        }
+        ordinarySomaHosts.remove(enrollment.address)
         forget(enrollment.address)
         await reload().value
+        refreshApprovalSettings()
+        if let host = host(enrollment.address) { await offerApproval(for: host) }
         return true
     }
 
@@ -256,6 +290,7 @@ final class PersonalHostsModel {
         do {
             try await Task.detached { try store.remove(address) }.value
             storeError = nil
+            try? authority.saveCommitment(nil, address: address, credential: Data())
             forget(address)
         } catch {
             storeError = error.localizedDescription

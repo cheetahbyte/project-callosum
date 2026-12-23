@@ -1,6 +1,7 @@
 package remote_test
 
 import (
+	"encoding/base64"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -221,5 +222,24 @@ func TestPairingANameDirectlyEndsItsInvitation(t *testing.T) {
 	r.pair(t, "laptop")
 	if _, err := invitation.Redeem(t.Context()); !errors.Is(err, remote.ErrInvitationRefused) {
 		t.Fatalf("invitation for a paired name: %v", err)
+	}
+}
+
+func TestInvitationSomaCommitment(t *testing.T) {
+	const prefix = "callosum-invite."
+	const legacy = `{"address":"host.example:8443","fingerprint":"sha256:abababababababababababababababababababababababababababababababab","secret":"synthetic-secret"}`
+	encode := func(body string) string { return prefix + base64.RawURLEncoding.EncodeToString([]byte(body)) }
+	i, err := remote.ParseInvitation(encode(legacy))
+	if err != nil || i.SomaKey != "" || i.Encode() != encode(legacy) {
+		t.Fatalf("legacy invitation did not round-trip unchanged: %v", err)
+	}
+	i.SomaKey = "sha256:" + strings.Repeat("12", 32)
+	if got, err := remote.ParseInvitation(i.Encode()); err != nil || got != i {
+		t.Fatalf("committed invitation did not round-trip: %v", err)
+	}
+	for _, key := range []string{`""`, `null`, `42`, `"sha256:bad"`} {
+		if _, err := remote.ParseInvitation(encode(strings.TrimSuffix(legacy, "}") + `,"soma_key":` + key + "}")); err == nil {
+			t.Errorf("accepted malformed commitment %s", key)
+		}
 	}
 }

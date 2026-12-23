@@ -8,6 +8,7 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/hosted/wire"
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 	"github.com/cheetahbyte/project-callosum/internal/remote"
+	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
 // somaRoutes lets socket and paired clients sign the runtime in to Soma and
@@ -29,6 +30,7 @@ func (h *Host) somaRoutes(mux *http.ServeMux) {
 	}))
 	mux.HandleFunc("GET /v1/soma", durable(refusal, h.writeSoma))
 	mux.HandleFunc("POST /v1/soma/sign-in", durable(refusal, h.handleSomaSignIn))
+	mux.HandleFunc("POST /v1/soma/enroll", h.handleSomaEnroll)
 	mux.HandleFunc("POST /v1/soma/sign-in/cancel", durable(refusal, h.handleSomaCancel))
 	mux.HandleFunc("POST /v1/soma/model", durable(refusal, h.handleSomaModel))
 	mux.HandleFunc("POST /v1/soma/disconnect", durable(refusal, h.handleSomaDisconnect))
@@ -65,6 +67,43 @@ func (h *Host) handleSomaSignIn(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	h.writeSoma(w, req)
+}
+
+func (h *Host) handleSomaEnroll(w http.ResponseWriter, req *http.Request) {
+	w.Header().Set("Cache-Control", "no-store") // the start result carries an approval ID
+	p, ok := remote.PrincipalFrom(req.Context())
+	if !ok {
+		h.writeError(w, http.StatusForbidden, wire.CodeSomaEnrollmentRequiresPairing, "a delegated Soma enrollment must be started by a paired client")
+		return
+	}
+	var input wire.SomaEnrollRequest
+	if msg := decodeBody(w, req, &input, "Soma enrollment request"); msg != "" {
+		h.writeError(w, http.StatusBadRequest, wire.CodeInvalidRequest, msg)
+		return
+	}
+	var wait func(context.Context) (runtime.SomaEnrollment, error)
+	err := runtime.ErrSomaEnrollmentUnavailable
+	// Admission only begins the attempt; waiting for Soma happens outside
+	// it, so that a slow issuer never delays revoking a client.
+	if !h.accept(w, req, func() {
+		if h.soma != nil {
+			wait, err = h.soma.StartEnroll(p.Name, input.CredentialExpiresAt)
+		}
+	}) {
+		return
+	}
+	var result runtime.SomaEnrollment
+	if err == nil {
+		result, err = wait(req.Context())
+	}
+	switch {
+	case errors.Is(err, runtime.ErrSomaEnrollmentUnavailable):
+		h.writeError(w, http.StatusConflict, wire.CodeSomaEnrollmentUnavailable, runtime.ErrSomaEnrollmentUnavailable.Error())
+	case err != nil:
+		h.refuseSoma(w, err)
+	default:
+		h.writeJSON(w, http.StatusOK, result)
+	}
 }
 
 func (h *Host) handleSomaCancel(w http.ResponseWriter, req *http.Request) {

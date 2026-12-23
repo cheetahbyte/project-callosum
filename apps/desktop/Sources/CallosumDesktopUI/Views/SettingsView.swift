@@ -173,6 +173,7 @@ private struct GeneralSettings: View {
                 Text("Each computer gets its own access, limited to inference. Callosum keeps it on that computer.")
                     .foregroundStyle(.secondary)
             }
+            SomaApprovalsSettings(hosts: model.personalHosts)
             Section {
                 ForEach(Binary.allCases, id: \.self) { binary in
                     TextField(binary.rawValue, text: path(binary), prompt: Text("Found automatically"))

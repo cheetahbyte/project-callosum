@@ -3,13 +3,23 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/cheetahbyte/project-callosum/internal/hosted"
+	"github.com/cheetahbyte/project-callosum/internal/hosted/client"
 	"github.com/cheetahbyte/project-callosum/internal/inference/somatest"
+	"github.com/cheetahbyte/project-callosum/internal/remote"
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
@@ -93,5 +103,137 @@ func TestHostSomaRefusesWrongUsage(t *testing.T) {
 		if _, _, code := runPiped(t, dir, env, "", append([]string{"host", "soma"}, args...)...); code != 2 {
 			t.Errorf("%v exited %d, want 2", args, code)
 		}
+	}
+}
+
+const sampleSomaKey = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+func TestHostSomaEnrollWrongUsage(t *testing.T) {
+	for _, args := range [][]string{{}, {"invalid"}, {sampleSomaKey, "tomorrow"}, {sampleSomaKey, "-1"}, {sampleSomaKey, "1", "extra"}} {
+		var out, diag bytes.Buffer
+		code := hostSomaCommand(append([]string{"--credential-file", "-", "enroll"}, args...), strings.NewReader(""), &out, &diag)
+		if code != 2 || out.Len() != 0 || !strings.Contains(diag.String(), "enroll KEY") {
+			t.Errorf("enroll %v: exit %d, want usage error", args, code)
+		}
+	}
+}
+
+func TestHostServeSomaFlags(t *testing.T) {
+	for _, tc := range []struct {
+		args    []string
+		code    int
+		message string
+	}{
+		{[]string{"--soma-issuer", "https://soma.example"}, 2, "--soma-account"},
+		{[]string{"--soma-account", "ada"}, 2, "--soma-issuer"},
+		{[]string{"--soma-issuer", "http://127.0.0.1", "--soma-account", "ada"}, 2, "https URL"},
+		{[]string{"--soma-issuer", "https://soma.example", "--soma-account", " "}, 2, "protected Soma key custody"},
+		{[]string{"--soma-issuer", "https://soma.example", "--soma-account", "ada"}, 1, "protected Soma key custody is unavailable"},
+	} {
+		var out, diag bytes.Buffer
+		if code := hostAccessCommand("serve", tc.args, &out, &diag); code != tc.code || !strings.Contains(diag.String(), tc.message) || out.Len() != 0 {
+			t.Errorf("serve %v: exit %d, diagnostic %q", tc.args, code, diag.String())
+		}
+	}
+}
+
+func redeemFromSomaHost(t *testing.T, delegation *runtime.SomaDelegation, env func(string) string) (string, string, bool) {
+	t.Helper()
+	home := shortHome(t)
+	socket := filepath.Join(home, "host", "s.sock")
+	rt := runtime.New(runtime.Options{DataDir: home, Workspace: t.TempDir(), Environment: env, SomaDelegation: delegation})
+	h, err := hosted.Listen(hosted.Options{SocketPath: socket, DataDir: home, Runtime: rt, Remote: &hosted.RemoteConfig{Address: "127.0.0.1:0"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	serving, stop := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- h.Serve(serving) }()
+	t.Cleanup(func() {
+		stop()
+		if serveErr := <-done; serveErr != nil && !errors.Is(serveErr, context.Canceled) {
+			t.Error(serveErr)
+		}
+	})
+	local := client.New(socket)
+	defer local.CloseIdleConnections()
+	ctx, cancel := context.WithTimeout(t.Context(), hostCallTimeout)
+	defer cancel()
+	invited, err := local.InviteClient(ctx, "laptop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	invitation, err := remote.ParseInvitation(invited.Invitation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out, diag bytes.Buffer
+	if code := redeemInvitation(strings.NewReader(invited.Invitation), &out, &diag); code != 0 {
+		t.Fatalf("redeem exited %d: %s", code, &diag)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(out.Bytes(), &fields); err != nil {
+		t.Fatal("redeem did not write JSON")
+	}
+	raw, present := fields["soma_key"]
+	if present {
+		var key string
+		if err := json.Unmarshal(raw, &key); err != nil || key != invitation.SomaKey || key == "" {
+			t.Fatal("redeem did not write the committed key")
+		}
+	}
+	return out.String(), invitation.SomaKey, present
+}
+
+func TestHostSomaEnrollUnavailableAndRedeemOmitsKey(t *testing.T) {
+	var requests atomic.Int64
+	soma := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	defer soma.Close()
+	credential, key, present := redeemFromSomaHost(t, nil, func(name string) string {
+		if name == "SOMA_URL" {
+			return soma.URL
+		}
+		return ""
+	})
+	if present || key != "" {
+		t.Fatal("redeem unexpectedly committed a key")
+	}
+	var out, diag bytes.Buffer
+	code := hostSomaCommand([]string{"--credential-file", "-", "enroll", sampleSomaKey}, strings.NewReader(credential), &out, &diag)
+	if code != 3 || out.Len() != 0 || !strings.Contains(diag.String(), "not available") || requests.Load() != 0 {
+		t.Fatalf("enroll: exit %d, %d Soma requests; want exit 3 and no Soma requests", code, requests.Load())
+	}
+}
+
+func TestHostSomaEnrollPrintsPublicFieldsWithRedeemedKey(t *testing.T) {
+	soma := somatest.NewDirect(t, "ada")
+	credential, key, present := redeemFromSomaHost(t, &runtime.SomaDelegation{Issuer: soma.Issuer, Account: "ada", Roots: soma.Roots, Keys: &somatest.Keys{}}, func(string) string { return "" })
+	if !present {
+		t.Fatal("redeem omitted the invitation's Soma key")
+	}
+	var out, diag bytes.Buffer
+	if code := hostSomaCommand([]string{"--credential-file", "-", "enroll", sampleSomaKey}, strings.NewReader(credential), &out, &diag); code != 4 || out.Len() != 0 {
+		t.Fatalf("mismatched enrollment exited %d; want 4 and no output", code)
+	}
+	diag.Reset()
+	expiry := time.Now().Add(time.Hour).Unix()
+	if code := hostSomaCommand([]string{"--credential-file", "-", "enroll", key, strconv.FormatInt(expiry, 10)}, strings.NewReader(credential), &out, &diag); code != 0 || diag.Len() != 0 {
+		t.Fatalf("enroll exited %d or wrote a diagnostic", code)
+	}
+	var fields map[string]json.RawMessage
+	var enrollment runtime.SomaEnrollment
+	if json.Unmarshal(out.Bytes(), &fields) != nil || json.Unmarshal(out.Bytes(), &enrollment) != nil || len(fields) != 5 {
+		t.Fatal("enrollment did not return exactly the public fields")
+	}
+	for _, name := range []string{"id", "approval_id", "thumbprint", "expires_at", "credential_expires_at"} {
+		if _, ok := fields[name]; !ok {
+			t.Fatalf("enrollment omitted %s", name)
+		}
+	}
+	if enrollment.ID == "" || len(enrollment.ApprovalID) != 64 || enrollment.Thumbprint != key || !enrollment.ExpiresAt.After(time.Now()) || enrollment.CredentialExpiresAt != expiry {
+		t.Fatal("unexpected public enrollment data")
 	}
 }

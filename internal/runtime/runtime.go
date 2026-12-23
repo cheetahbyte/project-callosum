@@ -113,6 +113,9 @@ type Options struct {
 	// Disposable explicitly enables the managed container lifecycle. Nil
 	// leaves it disabled and never invokes an engine.
 	Disposable *computer.DockerDisposable
+	// SomaDelegation enables delegated Soma enrollment with protected keys a
+	// trusted embedder holds. Nil disables it.
+	SomaDelegation *SomaDelegation
 	// Seams are for tests of crash and fault behavior; zero in production.
 	Seams Seams
 }

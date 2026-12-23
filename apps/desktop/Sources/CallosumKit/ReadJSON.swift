@@ -137,7 +137,7 @@ enum ReadJSON {
     static let version = 1
     private struct Header: Decodable { let version: Int }
 
-    static func decode<View: Decodable>(_ type: View.Type, from output: ProcessOutput) throws -> View {
+    static func decode<View: Decodable>(_ type: View.Type, from output: ProcessOutput, versioned: Bool = true) throws -> View {
         guard !output.stdoutTruncated else { throw ReadError.truncatedOutput }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .custom { decoder in
@@ -149,8 +149,10 @@ enum ReadJSON {
             return date
         }
         // Check the version before decoding fields that a newer schema may change.
-        guard let header = try? decoder.decode(Header.self, from: output.stdout) else { throw ReadError.malformedJSON }
-        guard header.version == version else { throw ReadError.unsupportedVersion(header.version) }
+        if versioned {
+            guard let header = try? decoder.decode(Header.self, from: output.stdout) else { throw ReadError.malformedJSON }
+            guard header.version == version else { throw ReadError.unsupportedVersion(header.version) }
+        }
         do {
             return try decoder.decode(type, from: output.stdout)
         } catch {

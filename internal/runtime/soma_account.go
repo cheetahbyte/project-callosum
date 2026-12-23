@@ -27,7 +27,11 @@ type somaAccount struct {
 }
 
 func (c somaConnection) digest() string {
-	sum := sha256.Sum256([]byte(c.Endpoint + "\n" + c.Token))
+	text := c.Endpoint + "\n" + c.Token
+	if c.Thumbprint != "" {
+		text += "\n" + c.Thumbprint
+	}
+	sum := sha256.Sum256([]byte(text))
 	return hex.EncodeToString(sum[:])
 }
 
@@ -71,7 +75,11 @@ func (rt *Runtime) withAccount(ctx context.Context, eff config.Effective, req Re
 }
 
 func (rt *Runtime) fetchAccount(ctx context.Context, conn somaConnection, save bool) (config.Account, bool) {
-	p, ok := inference.ReadPreferences(ctx, inference.Config{Endpoint: conn.Endpoint, Token: conn.Token})
+	cfg, err := rt.connectionConfig(conn)
+	if err != nil {
+		return config.Account{}, false
+	}
+	p, ok := inference.ReadPreferences(ctx, cfg)
 	if !ok {
 		return config.Account{}, false
 	}

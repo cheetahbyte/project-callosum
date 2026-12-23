@@ -39,8 +39,8 @@ func (rt *Runtime) ReadReadiness() ReadinessView {
 	view.Model, view.Upstream = eff.Model.Value, eff.Upstream.Value
 	if len(view.Missing) == 0 {
 		// Like a run, validate the original token, not its trimmed presence check.
-		token, err := rt.token(eff)
-		view.Configured = err == nil && inference.ValidateTarget(eff.Inference(token)) == nil
+		cfg, err := rt.somaConfig(eff)
+		view.Configured = err == nil && inference.ValidateTarget(cfg) == nil
 	}
 	return view
 }

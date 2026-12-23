@@ -79,6 +79,11 @@ type SomaSignIn struct {
 	VerificationURLComplete string     `json:"verification_url_complete,omitempty"`
 	ExpiresAt               *time.Time `json:"expires_at,omitempty"`
 	Message                 string     `json:"message,omitempty"`
+	// Mode is SignInDelegated for a delegated enrollment, which has no code:
+	// an authority approves the key Thumbprint. Its approval ID goes only to
+	// the client that began it.
+	Mode       string `json:"mode,omitempty"`
+	Thumbprint string `json:"thumbprint,omitempty"`
 }
 
 func (s SomaSignIn) open() bool { return s.State == SignInStarting || s.State == SignInPending }
@@ -102,8 +107,12 @@ type SomaStatus struct {
 	EffortSource string `json:"effort_source,omitempty"`
 	// Account holds the last known preferences of a connection's account.
 	Account *SomaAccount `json:"account,omitempty"`
-	Message string       `json:"message,omitempty"`
-	SignIn  *SomaSignIn  `json:"sign_in,omitempty"`
+	// Key is the thumbprint of the registered key of a delegated
+	// connection, which has no token. CredentialExpiresAt ends it, if ever.
+	Key                 string      `json:"key,omitempty"`
+	CredentialExpiresAt *time.Time  `json:"credential_expires_at,omitempty"`
+	Message             string      `json:"message,omitempty"`
+	SignIn              *SomaSignIn `json:"sign_in,omitempty"`
 }
 
 // SomaAccount is what a Soma account prefers, each "" without a preference.
@@ -133,6 +142,11 @@ type signInFlow struct {
 	cancel context.CancelFunc
 	ready  chan struct{} // closed once the flow left SignInStarting
 	ended  chan struct{} // closed once the flow ended
+
+	// start is what the owner of a pending delegated enrollment receives;
+	// unsupported says that Soma offers none.
+	start       *SomaEnrollment
+	unsupported bool
 }
 
 // OpenSomaConnector returns the connector of this runtime's data directory.
@@ -211,7 +225,7 @@ func (c *SomaConnector) Await(ctx context.Context) {
 func (c *SomaConnector) Cancel(id string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.flow != nil && c.flow.view.ID == id {
+	if c.flow != nil && c.flow.view.ID == id && id != "" {
 		c.settle(c.flow, SignInCancelled, "")
 	}
 }
@@ -234,7 +248,7 @@ func (c *SomaConnector) settle(f *signInFlow, state SomaSignInState, message str
 		close(f.ready)
 	}
 	close(f.ended)
-	f.view = SomaSignIn{ID: f.view.ID, State: state, Endpoint: f.view.Endpoint, Message: message}
+	f.view = SomaSignIn{ID: f.view.ID, State: state, Endpoint: f.view.Endpoint, Message: message, Mode: f.view.Mode, Thumbprint: f.view.Thumbprint}
 	f.cancel()
 }
 
@@ -284,28 +298,7 @@ func (c *SomaConnector) run(ctx context.Context, f *signInFlow, endpoint string)
 
 // await polls until Soma decides or ctx ends.
 func (c *SomaConnector) await(ctx context.Context, d inference.DeviceSignIn) (inference.DeviceToken, error) {
-	sleep := c.rt.opt.Seams.Sleep
-	if sleep == nil {
-		sleep = sleepCheckIn
-	}
-	for interval := d.Interval; ; {
-		sleep(ctx, interval)
-		if err := ctx.Err(); err != nil {
-			return inference.DeviceToken{}, err
-		}
-		// A cancelled sign-in still hears the answer to a request it sent:
-		// it may carry a token that has to be discarded.
-		pctx, cancel := context.WithTimeout(c.base, somaRequestTimeout)
-		token, err := d.Poll(pctx)
-		cancel()
-		switch {
-		case errors.Is(err, inference.ErrSignInSlowDown):
-			interval += 5 * time.Second
-		case errors.Is(err, inference.ErrSignInPending), errors.Is(err, inference.ErrSignInUnavailable):
-		default:
-			return token, err
-		}
-	}
+	return poll(ctx, c, d.Interval, d.Poll)
 }
 
 // connect saves the token of an approved sign-in, unless it was cancelled.
@@ -375,7 +368,15 @@ func (c *SomaConnector) Disconnect() (revoke func(context.Context) string, err e
 			// The connection is gone already: finish without the client too.
 			rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), somaRequestTimeout)
 			defer cancel()
-			if inference.RevokeToken(rctx, inference.Config{Endpoint: conn.Endpoint, Token: conn.Token}, conn.TokenID) {
+			id := conn.TokenID
+			if conn.keyed() {
+				id = conn.RegistrationID
+			}
+			if cfg, err := c.rt.connectionConfig(*conn); err == nil && inference.RevokeToken(rctx, cfg, id) {
+				if conn.keyed() {
+					// Only once Soma confirmed: the key is needed to revoke.
+					_ = c.rt.delegation().Keys.Delete(conn.KeyRef)
+				}
 				return ""
 			}
 		}
@@ -413,12 +414,12 @@ func (c *SomaConnector) Status(ctx context.Context) SomaStatus {
 		out.State = SomaUnchecked
 		return out
 	}
-	token, err := c.rt.token(eff)
+	cfg, err := c.rt.somaConfig(eff)
 	if err != nil {
 		out.State, out.Message = SomaUnavailable, err.Error()
 		return out
 	}
-	user, rejected, reason := inference.CheckCredential(ctx, eff.Inference(token))
+	user, rejected, reason := inference.CheckCredential(ctx, cfg)
 	out.State, out.User, out.Message = SomaReady, user, reason
 	switch {
 	case rejected:
@@ -451,6 +452,11 @@ func (c *SomaConnector) showConnection(out *SomaStatus) {
 	out.Access = SomaAccessFull
 	if conn.Scope == inference.ScopeInference {
 		out.Access = SomaAccessInference
+	}
+	out.Key = conn.Thumbprint
+	if conn.CredentialExpiresAt != 0 {
+		expires := time.Unix(conn.CredentialExpiresAt, 0).UTC()
+		out.CredentialExpiresAt = &expires
 	}
 	account := SomaAccount(*readSomaAccount(c.rt.opt.DataDir, *conn))
 	out.Account = &account
@@ -487,7 +493,7 @@ func (c *SomaConnector) ChooseModel(ctx context.Context, upstream, model, effort
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		now, err := readSomaConnection(c.rt.opt.DataDir)
-		if err != nil || now == nil || now.Endpoint != before.Endpoint || now.Token != before.Token {
+		if err != nil || now == nil || now.Endpoint != before.Endpoint || now.Token != before.Token || now.KeyRef != before.KeyRef {
 			return refuse("the Soma connection changed; try again")
 		}
 		now.Upstream, now.Model, now.Effort = upstream, model, effort

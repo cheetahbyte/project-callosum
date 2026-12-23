@@ -2,6 +2,8 @@
 
 ## Personal runtimes and Computers
 
+- [Delegated Soma enrollment](0080-soma-enrollment.md) (proposed): approve a personal runtime without sharing tokens.
+
 - [Topology](0079-topology.md): see and manage how this Mac, runtimes and Computers connect.
 
 - [Background services](0078-background-services.md) (proposed): supervise Computer connections and local checkout hosts without terminal windows.

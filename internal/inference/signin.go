@@ -184,8 +184,12 @@ func RevokeToken(ctx context.Context, cfg Config, id string) bool {
 	if err != nil {
 		return false
 	}
-	setSomaHeaders(req, cfg.Token)
-	res, err := noRedirects().Do(req)
+	setSomaHeaders(req, cfg)
+	hc, err := httpClient(cfg)
+	if err != nil {
+		return false
+	}
+	res, err := hc.Do(req)
 	if err != nil {
 		return false
 	}
@@ -261,7 +265,7 @@ func seconds(n int, fallback, limit time.Duration) time.Duration {
 }
 
 func shownUser(user, token string) string {
-	if len(user) > 128 || strings.Contains(user, token) || strings.IndexFunc(user, unicode.IsControl) >= 0 {
+	if len(user) > 128 || token != "" && strings.Contains(user, token) || strings.IndexFunc(user, unicode.IsControl) >= 0 {
 		return ""
 	}
 	return user

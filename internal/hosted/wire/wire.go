@@ -339,9 +339,11 @@ const (
 	CodeNotSteerable ErrorCode = "not_steerable"
 	// CodeBusy is 429: too many active runs, or another agent run or
 	// background job is using a durable host's workspace.
-	CodeBusy         ErrorCode = "busy"
-	CodeShuttingDown ErrorCode = "shutting_down" // 503
-	CodeInternal     ErrorCode = "internal"      // 500
+	CodeBusy                          ErrorCode = "busy"
+	CodeSomaEnrollmentRequiresPairing ErrorCode = "soma_enrollment_requires_pairing" // 403
+	CodeSomaEnrollmentUnavailable     ErrorCode = "soma_enrollment_unavailable"      // 409
+	CodeShuttingDown                  ErrorCode = "shutting_down"                    // 503
+	CodeInternal                      ErrorCode = "internal"                         // 500
 )
 
 // Error is a refused request. Message is safe to show.

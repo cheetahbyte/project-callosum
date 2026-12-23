@@ -45,6 +45,23 @@ import Testing
         #expect(try f.arguments(of: "callosum") == prefix + ["models"])
     }
 
+    @Test func enrollsWithTheInvitationKeyAndDecodesTheUnversionedGrant() async throws {
+        let f = try Fixture()
+        defer { f.remove() }
+        let key = "sha256:" + String(repeating: "a", count: 64)
+        let tool = try f.script("callosum", """
+            /bin/cat > '\(f.root.path)/stdin'
+            echo '{"id":"attempt","approval_id":"approval","thumbprint":"\(key)","expires_at":"2026-12-22T15:28:21.628605Z","credential_expires_at":0}'
+            """)
+        let host = PersonalHostCommand(executable: tool, credential: Data("secret-credential".utf8))
+        let grant = try await host.enrollSoma(thumbprint: key)
+        #expect(try f.arguments(of: "callosum") == ["host", "soma", "--credential-file", "-", "enroll", key])
+        #expect(try Data(contentsOf: f.root.appendingPathComponent("stdin")) == host.credential)
+        #expect(grant.thumbprint == key)
+        #expect(grant.approvalID == "approval")
+        #expect(grant.credentialExpiresAt == 0)
+    }
+
     @Test(arguments: [
         ("https://soma.example/oauth/device?user_code=BCDF-2345", true),
         ("https://evil.example/oauth/device?user_code=BCDF-2345", false),

@@ -23,6 +23,8 @@ public struct SomaStatus: Sendable, Equatable, Decodable {
         public let state: State
         public let endpoint: String
         public let userCode: String?
+        public let mode: String?
+        public let thumbprint: String?
         public let expiresAt: Date?
         public let message: String?
         private let verificationURL: String?
@@ -33,7 +35,7 @@ public struct SomaStatus: Sendable, Equatable, Decodable {
         /// Where the user approves the sign-in, with the code filled in if Soma
         /// offers that. The runtime names it, so only a page of the Soma server
         /// being connected is accepted.
-        public var approvalPage: URL? { codePage ?? typingPage }
+        public var approvalPage: URL? { mode == "delegated" ? nil : (codePage ?? typingPage) }
 
         /// Whether the user has to type the code on the approval page.
         public var needsCodeTyped: Bool { codePage == nil }
@@ -51,7 +53,7 @@ public struct SomaStatus: Sendable, Equatable, Decodable {
         }
 
         private enum CodingKeys: String, CodingKey {
-            case id, state, endpoint, message
+            case id, state, endpoint, message, mode, thumbprint
             case userCode = "user_code", verificationURL = "verification_url", completeURL = "verification_url_complete", expiresAt = "expires_at"
         }
     }

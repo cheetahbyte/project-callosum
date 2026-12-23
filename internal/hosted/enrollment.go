@@ -30,5 +30,12 @@ func (h *Host) handleInviteClient(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	invitation := remote.Invitation{Address: address, Fingerprint: h.access.fingerprint, Secret: secret}
+	if h.soma != nil {
+		// Pairing must work even when Soma key custody fails. Without a
+		// commitment the client falls back to Connect Soma.
+		if key, err := h.soma.Commitment(req.Context()); err == nil {
+			invitation.SomaKey = key
+		}
+	}
 	h.writeJSON(w, http.StatusCreated, wire.InvitationResponse{Invitation: invitation.Encode(), ExpiresAt: expires})
 }

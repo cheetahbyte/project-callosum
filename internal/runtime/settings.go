@@ -104,21 +104,30 @@ func (rt *Runtime) resolveSettings(choice inference.Config, account *config.Acco
 	return eff, nil
 }
 
-// token returns the token that belongs to eff's endpoint. Only the endpoint
-// a connection was made with gets its token, even when it is replaced after
-// eff was resolved, and no other token ever stands in for it.
-func (rt *Runtime) token(eff config.Effective) (string, error) {
+// somaConfig returns the Soma target of eff with the credential that belongs
+// to its endpoint. Only the endpoint a connection was made with gets its
+// token or registered key, even when it is replaced after eff was resolved,
+// and no other credential ever stands in for it: a manual token is never
+// combined with a stored key.
+func (rt *Runtime) somaConfig(eff config.Effective) (inference.Config, error) {
 	if eff.Endpoint.Source != config.SourceConnection {
-		if rt.opt.Environment == nil {
-			return "", nil
+		token := ""
+		if rt.opt.Environment != nil {
+			token = rt.opt.Environment(config.EnvToken)
 		}
-		return rt.opt.Environment(config.EnvToken), nil
+		return eff.Inference(token), nil
 	}
 	conn, err := readSomaConnection(rt.opt.DataDir)
 	if err != nil || conn == nil || conn.Endpoint != eff.Endpoint.Value {
-		return "", &inference.InputError{Field: "token", Message: "the Soma connection changed; try again"}
+		return inference.Config{}, &inference.InputError{Field: "token", Message: "the Soma connection changed; try again"}
 	}
-	return conn.Token, nil
+	cred, err := rt.connectionConfig(*conn)
+	if err != nil {
+		return inference.Config{}, err
+	}
+	cfg := eff.Inference(cred.Token)
+	cfg.Identity = cred.Identity
+	return cfg, nil
 }
 
 // emitSettings reports the settings of a run about to be accepted.
@@ -150,14 +159,13 @@ func (rt *Runtime) target(ctx context.Context, eff config.Effective, req Request
 		}
 		return inference.Config{}, err
 	}
-	token := req.Model.Token
-	if token == "" {
+	cfg := eff.Inference(req.Model.Token)
+	if req.Model.Token == "" {
 		var err error
-		if token, err = rt.token(eff); err != nil {
+		if cfg, err = rt.somaConfig(eff); err != nil {
 			return inference.Config{}, err
 		}
 	}
-	cfg := eff.Inference(token)
 	cfg.Budget, cfg.Activity = req.Model.Budget, req.Model.Activity
 	if err := inference.Validate(ctx, cfg, req.Prompt); err != nil {
 		return inference.Config{}, err

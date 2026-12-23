@@ -31,12 +31,12 @@ func (rt *Runtime) ModelCatalog(ctx context.Context) ModelCatalog {
 		out.Error = err.Error()
 		return out
 	}
-	token, err := rt.token(eff)
+	cfg, err := rt.somaConfig(eff)
 	if err != nil {
 		out.Error = err.Error()
 		return out
 	}
-	groups, reason := inference.Discover(ctx, eff.Inference(token))
+	groups, reason := inference.Discover(ctx, cfg)
 	out.Error = reason
 	for _, group := range groups {
 		out.Upstreams = append(out.Upstreams, group.Upstream)

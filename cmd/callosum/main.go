@@ -45,9 +45,9 @@ const usage = `Usage: callosum [--interactive] [LIMIT FLAGS] [--timeout 30m] [--
        callosum device invite [--socket PATH] NAME
        callosum device redeem < invitation
        callosum runtime install|status|stop|start|restart|uninstall
-       callosum host serve [--socket PATH] [--listen HOST:PORT]
+       callosum host serve [--socket PATH] [--listen HOST:PORT] [--soma-issuer URL --soma-account USER]
        callosum host assistant --credential-file - list|manage|skills|chat-show|chat|stop|attachment|project-turns ...
-       callosum host soma --credential-file - status|connect|cancel|models|use|disconnect ...
+       callosum host soma --credential-file - status|connect|enroll|cancel|models|use|disconnect ...
        callosum host start [--socket PATH] [--request-id ID] [--timeout 30m] [--detach]
                            [--upstream U] [--model M] [--effort E] "prompt"
        callosum host attach [--socket PATH] [--after N] RUN_ID
@@ -351,8 +351,14 @@ var seams runtime.Seams
 // CALLOSUM_HOME or the user's home, and the current directory as workspace.
 // The runtime reports a path it cannot use when an operation needs it.
 func hostRuntime() *runtime.Runtime {
+	return hostRuntimeWithDelegation(nil)
+}
+
+func hostRuntimeWithDelegation(delegation *runtime.SomaDelegation) *runtime.Runtime {
 	cwd, _ := os.Getwd()
-	return runtimeIn(dataDir(), cwd)
+	opts := runtimeOptions(dataDir(), cwd)
+	opts.SomaDelegation = delegation
+	return runtime.New(opts)
 }
 
 // dataDir is the data directory of this process, or "" if unknown.
@@ -364,7 +370,11 @@ func dataDir() string {
 // runtimeIn returns the runtime for a data directory and a workspace, with
 // this process's environment as its defaults and the user's home for skills.
 func runtimeIn(dataDir, workspace string) *runtime.Runtime {
-	return runtime.New(runtime.Options{DataDir: dataDir, Workspace: workspace, UserHome: userHome(), Environment: environment, Seams: seams})
+	return runtime.New(runtimeOptions(dataDir, workspace))
+}
+
+func runtimeOptions(dataDir, workspace string) runtime.Options {
+	return runtime.Options{DataDir: dataDir, Workspace: workspace, UserHome: userHome(), Environment: environment, Seams: seams}
 }
 
 func run(args []string, out, errOut io.Writer) int {

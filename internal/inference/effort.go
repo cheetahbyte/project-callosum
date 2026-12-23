@@ -102,9 +102,13 @@ func fetchCatalog(ctx context.Context, cfg Config, path string, dest any) string
 	if err != nil {
 		return "the Soma endpoint is not a usable URL"
 	}
-	setSomaHeaders(req, cfg.Token)
+	setSomaHeaders(req, cfg)
 	// The credential is never sent to a redirect target.
-	res, err := noRedirects().Do(req)
+	hc, err := httpClient(cfg)
+	if err != nil {
+		return "the registered Soma key is unavailable"
+	}
+	res, err := hc.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
 			return "the catalog request was cancelled or timed out"
@@ -132,7 +136,10 @@ func fetchCatalog(ctx context.Context, cfg Config, path string, dest any) string
 	return ""
 }
 
-func setSomaHeaders(req *http.Request, token string) {
-	req.Header.Set("Authorization", "Bearer "+token)
+// setSomaHeaders sends the bearer token of cfg, or none with an Identity.
+func setSomaHeaders(req *http.Request, cfg Config) {
+	if cfg.Identity == nil {
+		req.Header.Set("Authorization", "Bearer "+cfg.Token)
+	}
 	req.Header.Set(wire.HeaderProtocol, strconv.Itoa(wire.Version))
 }

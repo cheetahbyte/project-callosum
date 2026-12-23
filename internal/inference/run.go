@@ -3,6 +3,7 @@ package inference
 import (
 	"context"
 	"crypto/rand"
+	"crypto/tls"
 	"encoding/hex"
 	"errors"
 	"net"
@@ -114,9 +115,17 @@ func (r *run) notSubmitted(ctx context.Context) bool {
 // configured name can turn the token into a "$ENV" lookup or a file read;
 // validate rejects "$" tokens.
 func newProvider(cfg Config) (soma.Provider, error) {
-	p, err := provider.New(&config.Config{}, config.ProviderConfig{
-		Name: "callosum", API: "soma", Upstream: cfg.Upstream, BaseURL: cfg.Endpoint, APIKey: cfg.Token,
-	})
+	entry := config.ProviderConfig{Name: "callosum", API: "soma", Upstream: cfg.Upstream, BaseURL: cfg.Endpoint, APIKey: cfg.Token}
+	var p soma.Provider
+	var err error
+	if cfg.Identity != nil {
+		var cert tls.Certificate
+		if cert, err = cfg.Identity.certificate(); err == nil {
+			p, err = somaclient.NewTLS(&config.Config{}, entry, cert, cfg.Identity.Roots)
+		}
+	} else {
+		p, err = provider.New(&config.Config{}, entry)
+	}
 	if err != nil {
 		return nil, &InputError{Field: "endpoint", Message: "the Soma endpoint must be an http(s) server URL without credentials, query or fragment"}
 	}
@@ -372,6 +381,15 @@ func ValidateTarget(cfg Config) error {
 func ValidateConnection(cfg Config) error {
 	if cfg.Endpoint == "" {
 		return &InputError{Field: "endpoint", Message: "no Soma endpoint is configured"}
+	}
+	if cfg.Identity != nil {
+		if cfg.Token != "" {
+			return &InputError{Field: "token", Message: "a Soma token cannot be combined with a registered key"}
+		}
+		if cfg.Identity.Signer == nil {
+			return &InputError{Field: "token", Message: "the registered Soma key is unavailable"}
+		}
+		return checkIdentityEndpoint(cfg.Endpoint)
 	}
 	if err := checkEndpoint(cfg.Endpoint); err != nil {
 		return err

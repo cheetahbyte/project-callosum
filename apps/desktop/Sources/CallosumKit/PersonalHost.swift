@@ -6,15 +6,20 @@ public struct HostEnrollment: Sendable, Equatable {
     public let data: Data
     /// The host's HOST:PORT. It identifies the host in the app.
     public let address: String
+    public let somaKey: String?
 
     public init(data: Data) throws {
-        struct Destination: Decodable { let address: String }
+        struct Destination: Decodable {
+            let address: String
+            let soma_key: String?
+        }
         // The decoding error could quote the credential, so it is not passed on.
-        guard let address = (try? JSONDecoder().decode(Destination.self, from: data))?.address, !address.isEmpty else {
+        guard let destination = try? JSONDecoder().decode(Destination.self, from: data), !destination.address.isEmpty else {
             throw CommandError.invalidRequest("The host’s credential has no address. Check that the host and this app are from the same version.")
         }
         self.data = data
-        self.address = address
+        self.address = destination.address
+        self.somaKey = destination.soma_key
     }
 }
 
@@ -71,6 +76,11 @@ public struct PersonalHostCommand: SomaCommand, Hashable {
     /// is named. The host waits for the approval, also without this app.
     public func connectSoma(endpoint: String?) async throws -> SomaStatus {
         try await soma(["connect"] + (endpoint.map { [$0] } ?? []))
+    }
+
+    public func enrollSoma(thumbprint: String, expiresAt: Int64 = 0) async throws -> SomaEnrollment {
+        try ReadJSON.decode(SomaEnrollment.self, from: await perform(
+            ["enroll", thumbprint] + (expiresAt == 0 ? [] : [String(expiresAt)]), of: "soma"), versioned: false)
     }
 
     public func cancelSomaSignIn(id: String) async throws -> SomaStatus {
