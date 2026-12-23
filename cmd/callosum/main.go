@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cheetahbyte/project-callosum/internal/computercli"
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
@@ -44,6 +45,8 @@ const usage = `Usage: callosum [--interactive] [LIMIT FLAGS] [--timeout 30m] [--
        callosum server init|user|status|invite ...
        callosum device invite [--socket PATH] NAME
        callosum device redeem < invitation
+       callosum computer setup|pair|connect|serve|install|status|start|stop|restart|uninstall
+       callosum computer hub --help
        callosum runtime install|status|stop|start|restart|uninstall
        callosum host serve [--socket PATH] [--listen HOST:PORT] [--soma-issuer URL --soma-account USER [--soma-request-signing]]
        callosum host assistant --credential-file - list|manage|skills|chat-show|chat|stop|attachment|project-turns ...
@@ -240,7 +243,12 @@ agent run uses this directory. An agent run in the new checkout has its
 own writer slot and saved conversations. Nothing removes it yet: delete
 it with git worktree remove once nothing in it is needed.`
 
-func main() { os.Exit(start(os.Args[1:], os.Stdin, os.Stdout, os.Stderr)) }
+func main() {
+	if filepath.Base(os.Args[0]) == "callosum-computer" {
+		os.Exit(computercli.Legacy(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+	}
+	os.Exit(start(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+}
 
 // command is a parsed command line. The runtime validates and runs what
 // it asks for; this package only translates it.
@@ -398,6 +406,8 @@ func run(args []string, out, errOut io.Writer) int {
 			return somaCommand(args[1:], out, errOut)
 		case "host":
 			return hostCommand(args[1:], out, errOut)
+		case "computer":
+			return computercli.Run(args[1:], os.Stdin, out, errOut)
 		case "runtime":
 			return runtimeServiceCommand(args[1:], out, errOut)
 		case "workspace":

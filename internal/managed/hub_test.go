@@ -22,10 +22,6 @@ const retrying = "LoadState=loaded\nActiveState=activating\nSubState=auto-restar
 func withHubs(t *testing.T) (*managed.Installation, *machine) {
 	t.Helper()
 	in, m := initialized(t)
-	exe := filepath.Join(filepath.Dir(in.Executable), "callosum-computer")
-	if err := os.WriteFile(exe, []byte("#!/bin/sh\n"), 0o700); err != nil { //nolint:gosec // The fixture executable must be executable.
-		t.Fatal(err)
-	}
 	add(t, in, "ada")
 	m.invite = func([]string) ([]byte, error) { return nil, errors.New("no hub") }
 	m.started = func(service string) {
@@ -33,7 +29,7 @@ func withHubs(t *testing.T) (*managed.Installation, *machine) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, after, ok := strings.Cut(string(data), "runtime serve --state "); ok {
+		if _, after, ok := strings.Cut(string(data), "computer hub serve --state "); ok {
 			_, endpoint, _ := strings.Cut(strings.SplitN(after, "\n", 2)[0], " --listen ")
 			listen(t, managed.User{Endpoint: endpoint})
 		}
@@ -105,7 +101,7 @@ func TestHubLifecycleKeepsPairings(t *testing.T) {
 	if err != nil || h.State != managed.StateReady || h.Endpoint != endpoint {
 		t.Fatalf("install: %+v, %v", h, err)
 	}
-	if data, err := os.ReadFile(hubUnit(in)); err != nil || string(data) != documentedHub(in, endpoint) {
+	if data, err := os.ReadFile(hubUnit(in)); err != nil || string(data) != strings.Replace(documentedHub(in, endpoint), filepath.Join(filepath.Dir(in.Executable), "callosum-computer")+" runtime serve", in.Executable+" computer hub serve", 1) {
 		t.Fatalf("definition: %v\n%s", err, data)
 	}
 	if all, err := in.Hubs(t.Context()); err != nil || !slices.Equal(all, []managed.Hub{h}) {
@@ -139,6 +135,9 @@ func TestHubFromTheGuideIsRecognizedWithoutARestart(t *testing.T) {
 	in, m := withHubs(t)
 	endpoint := freeEndpoint(t)
 	writeUnit(t, in, documentedHub(in, endpoint)+"\n")
+	if err := os.Link(in.Executable, filepath.Join(filepath.Dir(in.Executable), "callosum-computer")); err != nil {
+		t.Fatal(err)
+	}
 	listen(t, managed.User{Endpoint: endpoint})
 	m.services["callosum-hub-ada.service"] = "LoadState=loaded\nActiveState=active\nSubState=running\n"
 	m.started = nil
@@ -248,7 +247,7 @@ func TestHubInstallRefusesConflictsAndChangesNothing(t *testing.T) {
 		},
 		"replaceable executable": func(t *testing.T, in *managed.Installation, _ *machine) (string, string) {
 			t.Helper()
-			if err := os.Chmod(filepath.Join(filepath.Dir(in.Executable), "callosum-computer"), 0o777); err != nil { //nolint:gosec // The unsafe mode is what the test refuses.
+			if err := os.Chmod(in.Executable, 0o777); err != nil { //nolint:gosec // The unsafe mode is what the test refuses.
 				t.Fatal(err)
 			}
 			return "ada", freeEndpoint(t)
@@ -331,7 +330,7 @@ func TestHubInvitationIsRequestedAsTheServiceAccount(t *testing.T) {
 	}
 	home := filepath.Join(in.StateDir, "ada")
 	want := []string{"-u", "callosum-ada", "--", "env", "HOME=" + home, "CALLOSUM_HOME=" + home + "/.callosum",
-		filepath.Join(filepath.Dir(in.Executable), "callosum-computer"), "runtime", "pair", "--state", home + "/.callosum/computers", "--name", "mini"}
+		in.Executable, "computer", "hub", "pair", "--state", home + "/.callosum/computers", "--name", "mini"}
 	if !slices.Equal(asked, want) {
 		t.Errorf("asked %q, want %q", asked, want)
 	}
@@ -344,7 +343,7 @@ func TestHubInvitationIsRequestedAsTheServiceAccount(t *testing.T) {
 func TestHubInventoryUsesOwnersAccount(t *testing.T) {
 	in, m := withHubs(t)
 	m.invite = func(args []string) ([]byte, error) {
-		if args[0] != "-u" || args[1] != "callosum-ada" || !slices.Equal(args[len(args)-4:], []string{"runtime", "computers", "--state", filepath.Join(in.StateDir, "ada", ".callosum", "computers")}) {
+		if args[0] != "-u" || args[1] != "callosum-ada" || !slices.Equal(args[len(args)-5:], []string{"computer", "hub", "computers", "--state", filepath.Join(in.StateDir, "ada", ".callosum", "computers")}) {
 			t.Fatalf("unexpected inventory command %q", args)
 		}
 		return []byte(`[{"name":"guest","connected":true,"unknown_field":"not echoed"}]`), nil

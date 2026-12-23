@@ -1,6 +1,6 @@
 //go:build darwin || linux
 
-package main
+package computercli
 
 import (
 	"context"
@@ -31,7 +31,7 @@ func TestServiceRoutesLifecycleWithoutLeakingSetup(t *testing.T) {
 	}
 	state := filepath.Join(shortTempDir(t), "my hub")
 	out, diag, code := call(t, "", "runtime", "install", "--listen", "127.0.0.1:7777", "--state", state)
-	if code != 0 || diag != "" || calls != 1 || action != "install" || got.Role != "hub" || !slices.Equal(got.Args, []string{"runtime", "serve", "--state", state, "--listen", "127.0.0.1:7777"}) || strings.Contains(out, state) {
+	if code != 0 || diag != "" || calls != 1 || action != "install" || got.Role != "hub" || !slices.Equal(got.Args, []string{"computer", "hub", "serve", "--state", state, "--listen", "127.0.0.1:7777"}) || strings.Contains(out, state) {
 		t.Fatalf("install: %+v %s %s", got, out, diag)
 	}
 	for _, role := range []string{"runtime", "computer"} {

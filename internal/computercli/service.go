@@ -1,6 +1,6 @@
 //go:build darwin || linux
 
-package main
+package computercli
 
 import (
 	"encoding/json"
@@ -103,7 +103,7 @@ func hubArgs(args []string) ([]string, error) {
 		return nil, err
 	}
 	closeIgnoring(lock)
-	return []string{"runtime", "serve", "--state", dir, "--listen", endpoint.String()}, nil
+	return []string{"computer", "hub", "serve", "--state", dir, "--listen", endpoint.String()}, nil
 }
 
 // Services outlive the invoking shell; never bind a relative state path to

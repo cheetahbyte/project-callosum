@@ -19,4 +19,4 @@ See the [setup guide](../computers.md). Each runtime has a separate owner-only C
 
 ## Proof
 
-[Two runtime owners](../../cmd/callosum-computer/connect_test.go), [paired CLI transfer](../../cmd/callosum-computer/send_test.go), [runtime discovery and tool results](../../internal/runtime/computers_test.go), [desktop driver with scripted responses](../../internal/desktop/driver_test.go), [host screenshot reads](../../internal/hosted/evidence_test.go). A live Tart and Cua Driver walkthrough remains manual.
+[Two runtime owners](../../internal/computercli/connect_test.go), [paired CLI transfer](../../internal/computercli/send_test.go), [runtime discovery and tool results](../../internal/runtime/computers_test.go), [desktop driver with scripted responses](../../internal/desktop/driver_test.go), [host screenshot reads](../../internal/hosted/evidence_test.go). A live Tart and Cua Driver walkthrough remains manual.

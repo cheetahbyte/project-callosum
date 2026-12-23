@@ -248,7 +248,7 @@ Use **Settings → Connections** on Mac or `callosum runtime install` from a che
 
 ### Connect a Computer
 
-[Pair a Computer](docs/computers.md) to use it from local or hosted agent runs. On the Mac you want agents to control, open **Settings → Connections → Connect This Mac** or run `callosum-computer setup`. Paste the Computer invitation there. A single connector serves multiple runtimes and detects Cua Driver on PATH for desktop interaction. On macOS, allow **Local Network** for the connector in **Privacy & Security**. This gives the paired runtimes native shell access as the connecting OS user, not just access to the named workspace. Existing `computer serve` file-only commands are unchanged.
+[Pair a Computer](docs/computers.md) to use it from local or hosted agent runs. On the Mac you want agents to control, open **Settings → Connections → Connect This Mac** or run `callosum computer setup`. Paste the Computer invitation there. A single connector serves multiple runtimes and detects Cua Driver on PATH for desktop interaction. On macOS, allow **Local Network** for the connector in **Privacy & Security**. This gives the paired runtimes native shell access as the connecting OS user, not just access to the named workspace. Existing `computer serve` file-only commands are unchanged.
 
 ### Personal hosting
 

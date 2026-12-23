@@ -1,4 +1,4 @@
-package main
+package computercli
 
 import "golang.org/x/sys/unix"
 

@@ -1,4 +1,4 @@
-package main
+package computercli
 
 import (
 	"bufio"
@@ -28,7 +28,7 @@ import (
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == "--computer-test-child" {
 		os.Args = os.Args[1:]
-		os.Exit(entry())
+		os.Exit(Legacy(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 	}
 	os.Exit(m.Run())
 }

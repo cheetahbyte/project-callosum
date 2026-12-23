@@ -33,8 +33,8 @@ missing or incomplete. invite writes one secret, single-use invitation for a
 ready runtime to stdout.
 
 hub manages the Computer hub of an existing user: a second service, run by
-the same account, that the person's Computers connect to. It needs
-callosum-computer installed next to callosum. install starts the hub now and
+the same account, that the person's Computers connect to. The hub runs
+from callosum. install starts it now and
 at boot; repeat it to finish an interrupted attempt. invite writes one
 secret, single-use pairing token for a Computer to stdout. restart
 invalidates unused tokens. uninstall keeps the pairings. A service

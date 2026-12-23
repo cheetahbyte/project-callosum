@@ -73,15 +73,14 @@ restart_hubs() {
     if (( ${#hubs[@]} )); then sudo systemctl try-restart "${hubs[@]}"; fi
 }
 
-# Stage both executables before touching either live path. The helper is
-# published first so the new CLI can always find its sibling.
+# Stage one binary. On upgrades, preserve the old executable path so units
+# with legacy arguments continue to start via basename dispatch.
 install_binaries() {
-    local name file
+    local file
     work=$(mktemp -d)
     trap 'rm -rf "$work"' EXIT
-    for name in callosum callosum-computer; do
-        go build -o "$work/$name" "./cmd/$name"
-        file=$bin/$name
+    go build -o "$work/callosum" ./cmd/callosum
+    for file in "$cli" "$helper"; do
         if [[ -L $file || ( -e $file && ! -f $file ) || -d $file.previous ]]; then
             echo "Expected a regular executable at $file" >&2
             exit 1
@@ -94,30 +93,30 @@ install_binaries() {
     sudo mkdir -p "$bin"
     stage=$(sudo mktemp -d "$bin/.callosum.XXXXXXXX")
     trap 'rm -rf "$work"; sudo rm -rf "$stage"' EXIT
-    for name in callosum callosum-computer; do
-        sudo install -o root -g root -m 0755 "$work/$name" "$stage/$name"
-        file=$bin/$name
+    sudo install -o root -g root -m 0755 "$work/callosum" "$stage/callosum"
+    for file in "$cli" "$helper"; do
         if [[ -f $file ]]; then
             sudo cp -p "$file" "$stage/previous"
             sudo mv -f "$stage/previous" "$file.previous"
         fi
     done
     had_helper=no
-    if [[ -f $helper ]]; then had_helper=yes; fi
-    sudo mv -f "$stage/callosum-computer" "$helper"
+    if [[ -f $helper ]]; then
+        sudo ln "$stage/callosum" "$stage/callosum-computer"
+        sudo mv -f "$stage/callosum-computer" "$helper"
+        had_helper=yes
+    fi
     if ! sudo mv -f "$stage/callosum" "$cli"; then
         restore_helper
         exit 1
     fi
-    echo "Installed $cli and $helper"
+    echo "Installed $cli"
 }
 
 restore_helper() {
     if [[ $had_helper == yes ]]; then
         sudo cp -p "$helper.previous" "$stage/restore"
         sudo mv -f "$stage/restore" "$helper"
-    else
-        sudo rm -f "$helper"
     fi
 }
 

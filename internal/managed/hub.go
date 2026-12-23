@@ -27,9 +27,8 @@ const (
 // hubStartWait bounds the wait for a started hub to accept connections.
 const hubStartWait = 10 * time.Second
 
-// hubTemplate is byte for byte the unit that docs/managed-hosting.md told
-// administrators to write by hand, so that such a hub is recognized as it
-// is. After a change here, still recognize the old text.
+// hubTemplate also renders the old unit, with its original command, so
+// previously installed and documented units are recognized in place.
 const hubTemplate = `[Unit]
 Description=Callosum Computer hub for {name}
 After=network-online.target
@@ -41,7 +40,7 @@ Type=exec
 User={account}
 Group={account}
 WorkingDirectory={home}
-ExecStart={exe} runtime serve --state {state} --listen {endpoint}
+ExecStart={command} --state {state} --listen {endpoint}
 UMask=0077
 NoNewPrivileges=yes
 ProtectSystem=strict
@@ -73,7 +72,8 @@ type Hub struct {
 type hub struct {
 	Hub
 	owner      User
-	executable string // callosum-computer
+	executable string // unified callosum CLI
+	legacy     bool   // existing unit runs under the old basename
 	stateDir   string // the hub's identity, pairings and control socket
 	unitPath   string
 }
@@ -86,7 +86,7 @@ func (in *Installation) hubOf(m manifest, r record) (hub, error) {
 	u := in.describe(m, r)
 	h := hub{
 		Hub: Hub{User: u.Name, Service: "callosum-computer@" + u.Name + ".service"}, owner: u,
-		executable: filepath.Join(filepath.Dir(m.Executable), "callosum-computer"),
+		executable: m.Executable,
 		stateDir:   filepath.Join(u.DataDir, "computers"),
 	}
 	h.unitPath = filepath.Join(in.UnitDir, h.Service)
@@ -125,10 +125,18 @@ func (in *Installation) findHub(name string) (manifest, hub, error) {
 	return m, h, err
 }
 
-func (h *hub) unit(endpoint string) string {
+func (h *hub) legacyExecutable() string {
+	return filepath.Join(filepath.Dir(h.executable), "callosum-computer")
+}
+
+func (h *hub) unit(endpoint string, legacy bool) string {
+	command := h.executable + " computer hub serve"
+	if legacy {
+		command = h.legacyExecutable() + " runtime serve"
+	}
 	return strings.NewReplacer(
 		"{name}", h.User, "{account}", h.owner.Account, "{home}", h.owner.Home, "{data}", h.owner.DataDir,
-		"{exe}", h.executable, "{state}", h.stateDir, "{endpoint}", endpoint,
+		"{command}", command, "{state}", h.stateDir, "{endpoint}", endpoint,
 	).Replace(hubTemplate)
 }
 
@@ -156,7 +164,12 @@ func (h *hub) read() error {
 		return nil
 	}
 	endpoint, err := hubEndpoint(string(found[1]))
-	if err == nil && strings.TrimSpace(string(content)) == strings.TrimSpace(h.unit(endpoint)) {
+	if err != nil {
+		return nil
+	}
+	definition := strings.TrimSpace(string(content))
+	h.legacy = definition == strings.TrimSpace(h.unit(endpoint, true))
+	if h.legacy || definition == strings.TrimSpace(h.unit(endpoint, false)) {
 		h.Endpoint, h.State, h.Detail = endpoint, "", ""
 	}
 	return nil
@@ -251,7 +264,7 @@ func (in *Installation) InstallHub(ctx context.Context, name, listen string) (Hu
 	case h.State != StateAbsent && h.Endpoint != endpoint:
 		return h.Hub, fmt.Errorf("the hub of %s is installed on %s, which paired Computers dial; to move it, uninstall it first; nothing was changed", name, h.Endpoint)
 	}
-	if err = h.trusted(); err != nil {
+	if err = h.trustService(); err != nil {
 		return h.Hub, err
 	}
 	if _, err = in.Run(ctx, "systemctl", "daemon-reload"); err != nil {
@@ -277,7 +290,7 @@ func (in *Installation) startHub(ctx context.Context, h hub, endpoint string) (H
 		return h.Hub, err
 	}
 	if h.State == StateAbsent {
-		if err := createFile(h.unitPath, []byte(h.unit(endpoint)), 0o644); err != nil {
+		if err := createFile(h.unitPath, []byte(h.unit(endpoint, false)), 0o644); err != nil {
 			return h.Hub, err
 		}
 		h.Endpoint, h.State, h.Detail = endpoint, "", ""
@@ -333,9 +346,14 @@ func (in *Installation) hubConflict(ctx context.Context, m manifest, h hub, endp
 	return ctx.Err()
 }
 
-func (h *hub) trusted() error {
+func (h *hub) trustService() error {
 	if err := trustedExecutable(h.executable); err != nil {
-		return fmt.Errorf("the hub needs callosum-computer next to callosum: %w", err)
+		return err
+	}
+	if h.legacy {
+		if err := trustedExecutable(h.legacyExecutable()); err != nil {
+			return fmt.Errorf("legacy hub service needs %s; rerun the server installer: %w", h.legacyExecutable(), err)
+		}
 	}
 	return nil
 }
@@ -345,7 +363,7 @@ func (h *hub) trusted() error {
 func (in *Installation) runHub(ctx context.Context, h hub, verb string, args ...string) ([]byte, error) {
 	return in.Run(ctx, "runuser", append([]string{"-u", h.owner.Account, "--",
 		"env", "HOME=" + h.owner.Home, "CALLOSUM_HOME=" + h.owner.DataDir,
-		h.executable, "runtime", verb, "--state", h.stateDir}, args...)...)
+		h.executable, "computer", "hub", verb, "--state", h.stateDir}, args...)...)
 }
 
 // InviteComputer asks name's running hub for a pairing token for a Computer
@@ -357,7 +375,7 @@ func (in *Installation) InviteComputer(ctx context.Context, name, device string)
 	}
 	_, h, err := in.findHub(name)
 	if err == nil {
-		err = h.trusted()
+		err = trustedExecutable(h.executable)
 	}
 	if err != nil {
 		return nil, err
@@ -388,7 +406,7 @@ func (in *Installation) RestartHub(ctx context.Context, name string) (Hub, error
 	defer unlock()
 	h, err := in.managedHub(name)
 	if err == nil {
-		err = h.trusted()
+		err = h.trustService()
 	}
 	if err != nil {
 		return h.Hub, err
@@ -430,7 +448,7 @@ func (in *Installation) HubComputers(ctx context.Context, name string) ([]comput
 	if err != nil {
 		return nil, err
 	}
-	if err = h.trusted(); err != nil {
+	if err = trustedExecutable(h.executable); err != nil {
 		return nil, err
 	}
 	data, err := in.runHub(ctx, h, "computers")

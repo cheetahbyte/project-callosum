@@ -109,11 +109,15 @@ func checkArgs(job Job) error {
 	if job.Role == RoleConnector {
 		command, second = []string{"computer", "connect"}, "--workspace"
 	}
-	if len(job.Args) < 2 || len(job.Args)%2 != 0 || !slices.Equal(job.Args[:2], command) {
+	// Existing hub registrations still use the old executable and argv.
+	if job.Role == RoleHub && len(job.Args) >= 3 && slices.Equal(job.Args[:3], []string{"computer", "hub", "serve"}) {
+		command = job.Args[:3]
+	}
+	if len(job.Args) < len(command) || !slices.Equal(job.Args[:len(command)], command) || (len(job.Args)-len(command))%2 != 0 {
 		return refused
 	}
 	count := map[string]int{}
-	for pair := range slices.Chunk(job.Args[2:], 2) {
+	for pair := range slices.Chunk(job.Args[len(command):], 2) {
 		flag, value := pair[0], pair[1]
 		count[flag]++
 		ok := false
@@ -132,7 +136,7 @@ func checkArgs(job Job) error {
 			return refused
 		}
 	}
-	if count["--state"] == 0 || count[second] == 0 || job.Role == RoleHub && len(job.Args) != 6 {
+	if count["--state"] == 0 || count[second] == 0 || job.Role == RoleHub && len(job.Args) != len(command)+4 {
 		return refused
 	}
 	return nil

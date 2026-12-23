@@ -9,7 +9,7 @@ mkdir -p "$HOME" "$scratch/bin"
 cat > "$scratch/bin/go" <<'BUILD'
 #!/bin/bash
 set -eu
-[[ $1 == build && $2 == -o && $4 == "./cmd/${3##*/}" ]]
+[[ $1 == build && $2 == -o && $4 == ./cmd/callosum ]]
 [[ ${FAIL_BUILD:-} != yes ]] || exit 1
 printf '#!/bin/bash\necho %s\n' "${VERSION:-one}" > "$3"
 chmod +x "$3"
@@ -17,14 +17,16 @@ BUILD
 chmod +x "$scratch/bin/go"
 cli="$HOME/.local/bin/callosum"
 scripts/install-cli.sh
-[[ $("$cli") == one ]]
+[[ $("$cli") == one && ! -e $cli-computer ]]
 VERSION=two scripts/install-cli.sh
 if FAIL_BUILD=yes scripts/install-cli.sh; then exit 1; fi
 [[ $("$cli") == two ]]
 VERSION=computer scripts/install-cli.sh --computer
-[[ $("$cli-computer") == computer && $("$cli") == two ]]
+[[ $("$cli-computer") == computer && $("$cli") == computer && $cli -ef $cli-computer ]]
 if FAIL_BUILD=yes scripts/install-cli.sh --computer; then exit 1; fi
 [[ $("$cli-computer") == computer ]]
+VERSION=three scripts/install-cli.sh
+[[ $("$cli-computer") == three && $cli -ef $cli-computer ]]
 
 # Isolate absolute install paths and stand in for the Linux administrator.
 mkdir "$scratch/scripts"
@@ -41,7 +43,7 @@ case $1 in
     mv)
         if [[ ${FAIL_PUBLISH:-} == yes && $3 == */callosum && $4 == "$TEST_ROOT/system/callosum" ]]; then exit 1; fi
         "$@" ;;
-    mkdir|mktemp|rm|cp) "$@" ;;
+    mkdir|mktemp|rm|cp|ln) "$@" ;;
     *) exit 2 ;;
 esac
 ADMIN
@@ -57,7 +59,7 @@ cat > "$scratch/bin/go" <<'BUILD'
 #!/bin/bash
 set -eu
 [[ ${FAIL_BUILD:-} != yes ]] || exit 1
-if [[ $4 == ./cmd/callosum-computer && ${FAIL_HELPER:-} == yes ]]; then exit 1; fi
+[[ $# == 4 && $1 == build && $2 == -o && $4 == ./cmd/callosum ]]
 cat > "$3" <<'HOST'
 #!/bin/bash
 case "$*" in
@@ -87,7 +89,10 @@ server() { bash "$scratch/scripts/server.sh" "$@"; }
 server install
 binary="$scratch/system/callosum"
 helper="$binary-computer"
-[[ -x $helper ]] || { echo 'Missing Computer helper after server install' >&2; exit 1; }
+[[ ! -e $helper ]] || { echo 'Fresh install should not have a compatibility path' >&2; exit 1; }
+# Emulate the separate executable present on an older installation.
+cp "$binary" "$helper"
+[[ ! $binary -ef $helper ]]
 status=$(server status)
 [[ $status == *'user=ada state=ready '* ]]
 server restart ada
@@ -97,6 +102,7 @@ if server restart unknown; then exit 1; fi
 
 : > "$scratch/actions"
 VERSION=two server update
+[[ $binary -ef $helper ]]
 grep -q '^# two$' "$helper"
 grep -q '^# one$' "$helper.previous"
 grep -q '^# two$' "$binary"
@@ -110,12 +116,7 @@ grep -q '^# one$' "$binary.previous"
 if FAIL_BUILD=yes server update; then exit 1; fi
 [[ $(cat "$scratch/actions") == pull ]]
 : > "$scratch/actions"
-if FAIL_HELPER=yes VERSION=three server update; then exit 1; fi
-grep -q '^# two$' "$helper"
-[[ $(cat "$scratch/actions") == pull ]]
-grep -q '^# two$' "$binary"
-: > "$scratch/actions"
-# If switching the second binary fails, the first must not be left updated.
+# If switching the CLI fails, the legacy path must not be left updated.
 if FAIL_PUBLISH=yes VERSION=three server update; then exit 1; fi
 grep -q '^# two$' "$binary"
 grep -q '^# two$' "$helper"
