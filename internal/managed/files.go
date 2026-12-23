@@ -48,10 +48,10 @@ func owner(info fs.FileInfo) (int, bool) {
 // trustedExecutable refuses a binary that someone other than the
 // administrator could replace: root runs it, and so does every service.
 func trustedExecutable(path string) error {
-	refused := fmt.Errorf("%s could be replaced by another user; install callosum as a root-owned file such as /usr/local/bin/callosum", path)
+	refused := fmt.Errorf("%s could be replaced by another user; install it as a root-owned file in a root-owned directory such as /usr/local/bin", path)
 	info, err := os.Lstat(path)
 	if err != nil {
-		return fmt.Errorf("cannot inspect the callosum executable: %w", err)
+		return fmt.Errorf("cannot inspect the executable: %w", err)
 	}
 	if !info.Mode().IsRegular() || info.Mode().Perm()&0o100 == 0 || !administrative(info) {
 		return refused
@@ -59,7 +59,7 @@ func trustedExecutable(path string) error {
 	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
 		info, err := os.Stat(dir)
 		if err != nil {
-			return fmt.Errorf("cannot inspect the callosum executable: %w", err)
+			return fmt.Errorf("cannot inspect the executable: %w", err)
 		}
 		// In a sticky directory such as /tmp others cannot replace our entry.
 		uid, ok := owner(info)

@@ -43,7 +43,7 @@ description = "Build and install callosum in ~/.local/bin"
 run = "scripts/install-cli.sh"
 
 [tasks."server:install"]
-description = "Build and install the Linux service binary"
+description = "Build and install the Linux runtime and Computer helper"
 run = "scripts/server.sh install"
 
 [tasks."server:update"]

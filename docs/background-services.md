@@ -10,7 +10,7 @@ The three services do different jobs. Install only the ones you need. **Nothing 
 
 Linux [managed personal runtimes](managed-hosting.md) already have system services. Do not install a second checkout host to supervise them.
 
-## Move an existing Computer connection into the background
+**New setup:** [Create a Computer invitation and connect the Mac](computers.md) instead of entering state directories. The following instructions cover existing foreground setups and custom paths.
 
 Use the **same state paths and listener address** you used for [pairing](computers.md). Don't pair again. First let active work finish and stop the corresponding foreground processes with Ctrl-C. A new process cannot adopt an in-flight operation; a disconnected action may already have happened. Do not delete the lock files or keys.
 
@@ -36,7 +36,7 @@ callosum-computer computer install --state "$HOME/.callosum/from-mac" --workspac
 callosum-computer computer status
 ```
 
-For two pairings, stop the connector first, then use a **single** `computer install` with both `--state` arguments as in [the pairing guide](computers.md#3-pair-twice-connect-once). Each directory must already be paired. Use absolute state paths. All named runtimes share the same OS account and can run native commands outside the named workspace. This is not a sandbox. The old file-only `computer serve` is not converted automatically.
+For two pairings, stop the connector first, then use a **single** `computer install` with both `--state` arguments, for example `--state "$HOME/.callosum/from-mac" --state "$HOME/.callosum/from-linux"`. Each directory must already be paired. Use absolute state paths. All named runtimes share the same OS account and can run native commands outside the named workspace. This is not a sandbox. The old file-only `computer serve` is not converted automatically.
 
 The connector runs independently of the terminal. It reconnects when the network returns, and stops trying a revoked identity. Desktop interaction still needs a logged-in, unlocked GUI session and Cua Driver running with its own OS permissions. The connector does not install, grant permissions to, or supervise Cua Driver. Check `cua-driver autostart status` for the driver's platform-specific instructions. A VM reboot still requires signing in.
 
@@ -47,6 +47,14 @@ callosum-computer runtime computers --state "$HOME/.callosum/computers"
 ```
 
 Look for `connected: true` and the capabilities you need. The hub and connector have separate `status`, `start`, `stop`, `restart` and `uninstall` commands. For example, `callosum-computer computer uninstall` on the guest removes its startup entry, not its pairings.
+
+### On macOS: running but disconnected
+
+The connector needs **Local Network** access on the Mac that dials out (inside the VM for Tart). This is separate from Cua Driver’s Accessibility and Screen Recording access. If the connector is running but a hub shows `connected: false`:
+
+1. On the connecting Mac, open **System Settings → Privacy & Security → Local Network**. Allow **callosum-computer** or the associated Callosum app if listed. Accept the system prompt if it appears.
+2. Give the connector up to 30 seconds to retry. Check **Settings → Background Services → Computers** on the hub Mac. Don’t delete the pairing keys or generate a new invitation just to fix network access.
+3. If still disconnected, check `~/Library/Logs/Callosum/dev.callosum.connector.log` on the connecting Mac. Compare the destination with the hub’s listener address. `no route to host` can mean a network or firewall problem, but a successful Terminal test does not rule out a privacy denial: [Apple exempts commands launched in Terminal, not LaunchAgents](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy#macOS-considerations). If the connector is not listed, check whether you are signed in as the same user and running the expected installed executable.
 
 ## Keep a checkout running after quitting the Mac app
 
@@ -63,7 +71,7 @@ The host uses the checkout's canonical path and `CALLOSUM_HOME`, not a shell pro
 
 ## Lifecycle and logs
 
-Install starts the job now and at login. On macOS these are user LaunchAgents, not boot daemons. Linux uses the logged-in user's systemd manager; boot without login requires an administrator to enable lingering for that account. Run user service commands without sudo. For a managed Linux account without a user manager use the [system unit example](managed-hosting.md#computer-hub-at-boot).
+Install starts the job now and at login. On macOS these are user LaunchAgents, not boot daemons. Linux uses the logged-in user's systemd manager; boot without login requires an administrator to enable lingering for that account. Run user service commands without sudo. For a managed Linux account without a user manager use the [managed hub command](managed-hosting.md#computer-hub-at-boot).
 
 Stop is temporary. Uninstall removes startup registration and leaves files, keys and history. Stopping, restarting or uninstalling a checkout host cancels active runs. A restart of a hub invalidates pending pairing invitations. After a binary update, restart services to use the new code. If an install fails, check status before trying again. A running process is not proof of network connectivity, Soma access or a usable GUI.
 

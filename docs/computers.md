@@ -4,71 +4,38 @@ Use one Computer from both a MacBook runtime and a Linux personal runtime. The e
 
 **Pair only runtimes you trust as the logged-in user.** Any agent on a connected runtime can use the Computer. A workspace sets a starting directory, not a sandbox. Commands can access anything the OS account can, including outside that directory. The same guest user shares files, processes and a screen across pairings. Use a disposable VM without private files, personal logins or host folder mounts. Keep the existing `computer serve` command for legacy file-only use; upgrading alone does not turn it into `computer connect`.
 
-## 1. Prepare the executables
+## 1. Create a Computer invitation
 
-Use a matching checkout and Go 1.27 or newer on the MacBook and Linux server. From each repository root:
+Start with the runtime you want to use. For two runtimes, repeat this step for each. You need a stable listener address on the **runtime machine**, not the guest. The example uses TCP 7777 on the LAN, separate from the personal host's client port. Use the actual interface IP and let the guest reach it through the firewall. Do not expose it on the public internet.
 
-```sh
-go build -o ./callosum-computer ./cmd/callosum-computer
-```
+- **MacBook:** Open **Settings → Background Services** in the installed app. Install the Computer hub if needed, then select **Create Invitation** and name the Computer, for example `mini`.
+- **Managed Linux runtime:** [Install its hub](managed-hosting.md#computer-hub-at-boot) once, then run `sudo callosum server hub invite ada mini`. Replace `ada` with the managed user.
 
-On the MacBook install the updated desktop app with `mise run desktop:install`. On Linux update the managed service following the [hosting guide](managed-hosting.md). The steps below run the Computer hub in the foreground. Once connected, use [background services](background-services.md) to start the same hub and connector at login without re-pairing. The VM only needs the `callosum-computer` executable (copy the Mac build to the guest with the same architecture, or build it there). It needs no model configuration or Xcode for running an already-built app.
+Transfer each single-use invitation privately. They expire after ten minutes. Do not paste them into shell commands, chat messages or logs. Existing pairings don't need a new invitation to keep working.
 
-For desktop interaction, install [Cua Driver](https://cua.ai/docs/cua-driver) **inside the guest**. In the logged-in guest GUI session run `cua-driver permissions grant`, approve Accessibility and Screen Recording yourself, and check `cua-driver doctor`. Keep the desktop logged in and unlocked. Start Cua Driver in that session (`cua-driver serve` in a separate terminal if not already running). `computer connect` detects `cua-driver` on PATH when started. If not installed, file and shell operations still work. Restart the connector after installing it.
+## 2. Connect the guest
 
-## 2. Start a hub beside each runtime
+For desktop interaction, install [Cua Driver](https://cua.ai/docs/cua-driver) **inside the guest** and follow its instructions for Accessibility and Screen Recording. Keep that GUI session logged in and unlocked with Cua Driver running. No Xcode or Soma account is required to run an already-built app.
 
-Use the runtime's actual data directory: Callosum looks for `computers/control.sock` inside it. Give the VM a route to each listener; allow TCP 7777 from the guest on each computer's LAN firewall. Use stable addresses. The examples below use example LAN addresses; substitute your own. Keep the hubs running in separate terminals.
+On the guest itself, open the installed Mac app's **Settings → Background Services → Connect This Mac**. Paste the invitation, review which runtime you trust and confirm. To add a second runtime use its own invitation. This connects the guest's files, shell and desktop; **Personal Hosts** instead gives a client access to conversations.
 
-MacBook (assuming the default data directory):
-
-```sh
-./callosum-computer runtime serve --state "$HOME/.callosum/computers" --listen 192.168.1.10:7777
-```
-
-Linux host (replace `ada` with the managed user; do not run the hub as root):
+For a guest without the app, put the matching `callosum-computer` executable at a stable path such as `~/.local/bin/callosum-computer` and run it without sudo:
 
 ```sh
-sudo install -o root -g root -m 0755 ./callosum-computer /usr/local/bin/callosum-computer
-cd /
-sudo runuser -u callosum-ada -- /usr/local/bin/callosum-computer runtime serve \
-  --state /var/lib/callosum/ada/.callosum/computers --listen 192.168.1.20:7777
+~/.local/bin/callosum-computer setup
 ```
 
-The existing host client port is separate. Only the chosen user's runtime sees its hub. A LAN connection does not require adding the guest to the tailnet. If your Tart network cannot reach either listener, fix guest routing before pairing.
+Paste one invitation per line, press Enter on a blank line and review the access before typing `yes`. A new setup uses `~/Work` as the `work` workspace. To add a hub, use **Connect to Another Hub** or run setup again with only the new invitation. It keeps existing service pairings and workspace paths, but reconfiguring restarts the connector, so let work finish first. If setup reports a pairing succeeded but installation failed, retry the same invitation on this Computer. For a foreground-only setup, see [background services](background-services.md) before changing any paths. The connector runs at login and reconnects after network outages. It finds Cua Driver on PATH at startup. Cua Driver has its own lifecycle and permissions.
 
-## 3. Pair twice, connect once
+**Allow Local Network on the guest Mac.** This is separate from Accessibility and Screen Recording. If the service runs but the hub stays disconnected, see [Local Network troubleshooting](background-services.md#on-macos-running-but-disconnected). A successful connection from Terminal doesn't rule out a denied background connection.
 
-On the MacBook, in a second terminal at the repo root:
+## 3. Check connectivity
 
-```sh
-./callosum-computer runtime pair --state "$HOME/.callosum/computers" --name mini
-```
-
-On the Linux host, in a second terminal:
-
-```sh
-cd /
-sudo runuser -u callosum-ada -- /usr/local/bin/callosum-computer runtime pair \
-  --state /var/lib/callosum/ada/.callosum/computers --name mini
-```
-
-These are different single-use tokens, valid for ten minutes. Transfer each privately. In a terminal inside the VM, run each pairing command and paste only its matching token on stdin. Keep the state directories outside the workspace. Do not send tokens through chat, arguments or logs.
-
-```sh
-./callosum-computer computer pair --state "$HOME/.callosum/from-mac"
-./callosum-computer computer pair --state "$HOME/.callosum/from-linux"
-mkdir -p "$HOME/Work"
-./callosum-computer computer connect \
-  --state "$HOME/.callosum/from-mac" --state "$HOME/.callosum/from-linux" \
-  --workspace "work=$HOME/Work"
-```
-
-Use a single connector with both state directories so both pairings coordinate desktop actions. The connector reconnects after network outages. To use one runtime only, omit the other pairing and its `--state`. After a restart, repeat `runtime serve` and `computer connect`, not pairing. To stop sharing, interrupt the connector. To revoke just one pairing run `runtime revoke --state DIR --computer ID` on its hub.
+On the MacBook, look in **Settings → Background Services → Computers** for `mini` and its workspaces. On Linux, run `sudo callosum server hub computers ada`. The two hubs assign different IDs. Each should report its own connection and available capabilities. The desktop can be controlled by only one run at a time.
 
 ## 4. Try it from chat
 
-On the MacBook, `./callosum-computer runtime computers --state "$HOME/.callosum/computers"` should show `mini`, its ID, `connected: true`, and the advertised capabilities. Check the Linux hub under its service account the same way. IDs are local to the respective hub. Start a **new turn** after the hub is up. Try this first from each runtime:
+Start a **new turn** after the hub is up. Try this first from each runtime:
 
 > Discover my Computers. On mini, run `sw_vers` and `pwd` in work. List the running applications using the desktop tool. Don't fall back to another computer.
 
@@ -76,10 +43,10 @@ To test the working copy from the Mac, build it first with `./scripts/build-desk
 
 > Transfer `apps/desktop/.build/Callosum.app` to mini's work workspace as `Callosum-1.app`. Check its signature on mini with `codesign --verify --deep --strict Callosum-1.app`. Launch the transferred app by absolute path, inspect its window and take a screenshot. Report what you observed.
 
-Or send any file or directory from the Mac yourself, replacing `COMPUTER_ID` with the Mac hub's ID:
+Or, with the [Computer CLI](background-services.md) installed, send any file or directory from the Mac yourself. Replace `COMPUTER_ID` with the Mac hub’s ID:
 
 ```sh
-./callosum-computer runtime send --state "$HOME/.callosum/computers" \
+callosum-computer runtime send --state "$HOME/.callosum/computers" \
   --computer COMPUTER_ID --workspace work \
   --source apps/desktop/.build/Callosum.app --destination Callosum-1.app
 ```

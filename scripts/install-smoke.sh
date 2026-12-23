@@ -38,7 +38,10 @@ set -eu
 case $1 in
     systemctl|journalctl) echo "$*" >> "$TEST_ROOT/actions" ;;
     install) install -m 755 "$8" "$9" ;;
-    mkdir|mktemp|mv|rm|cp) "$@" ;;
+    mv)
+        if [[ ${FAIL_PUBLISH:-} == yes && $3 == */callosum && $4 == "$TEST_ROOT/system/callosum" ]]; then exit 1; fi
+        "$@" ;;
+    mkdir|mktemp|rm|cp) "$@" ;;
     *) exit 2 ;;
 esac
 ADMIN
@@ -54,9 +57,16 @@ cat > "$scratch/bin/go" <<'BUILD'
 #!/bin/bash
 set -eu
 [[ ${FAIL_BUILD:-} != yes ]] || exit 1
+if [[ $4 == ./cmd/callosum-computer && ${FAIL_HELPER:-} == yes ]]; then exit 1; fi
 cat > "$3" <<'HOST'
 #!/bin/bash
 case "$*" in
+    'server hub list')
+        echo 'user=ada state=ready service=callosum-computer@ada.service endpoint=localhost:7777'
+        echo 'user=cam state=starting service=callosum-hub-cam.service endpoint=localhost:7788'
+        echo 'user=ben state=stopped service=callosum-computer@ben.service endpoint=localhost:7778'
+        echo 'user=other state=unmanaged service=callosum-hub-other.service'
+        ;;
     'server status')
         if grep -q '^# broken$' "$0"; then
             echo 'user=ada state=ready service=callosum-ada.service endpoint=localhost:8443'
@@ -75,6 +85,9 @@ BUILD
 chmod +x "$scratch/bin/"*
 server() { bash "$scratch/scripts/server.sh" "$@"; }
 server install
+binary="$scratch/system/callosum"
+helper="$binary-computer"
+[[ -x $helper ]] || { echo 'Missing Computer helper after server install' >&2; exit 1; }
 status=$(server status)
 [[ $status == *'user=ada state=ready '* ]]
 server restart ada
@@ -84,19 +97,40 @@ if server restart unknown; then exit 1; fi
 
 : > "$scratch/actions"
 VERSION=two server update
-binary="$scratch/system/callosum"
+grep -q '^# two$' "$helper"
+grep -q '^# one$' "$helper.previous"
 grep -q '^# two$' "$binary"
 grep -q '^# one$' "$binary.previous"
-[[ $(cat "$scratch/actions") == $'pull\nsystemctl restart callosum-ada.service callosum-cam.service' ]]
+[[ $(cat "$scratch/actions") == $'pull\nsystemctl restart callosum-ada.service callosum-cam.service\nsystemctl try-restart callosum-computer@ada.service callosum-hub-cam.service' ]] || {
+    echo 'Unexpected service restarts:' >&2
+    cat "$scratch/actions" >&2
+    exit 1
+}
 : > "$scratch/actions"
 if FAIL_BUILD=yes server update; then exit 1; fi
 [[ $(cat "$scratch/actions") == pull ]]
+: > "$scratch/actions"
+if FAIL_HELPER=yes VERSION=three server update; then exit 1; fi
+grep -q '^# two$' "$helper"
+[[ $(cat "$scratch/actions") == pull ]]
 grep -q '^# two$' "$binary"
+: > "$scratch/actions"
+# If switching the second binary fails, the first must not be left updated.
+if FAIL_PUBLISH=yes VERSION=three server update; then exit 1; fi
+grep -q '^# two$' "$binary"
+grep -q '^# two$' "$helper"
+[[ $(cat "$scratch/actions") == pull ]]
 : > "$scratch/actions"
 if DIRTY=modified server update; then exit 1; fi
 # Use a single readiness check instead of waiting 30s for the unhealthy host.
 sed 's/SECONDS+30/SECONDS+0/' "$scratch/scripts/server.sh" > "$scratch/scripts/quick.sh"
 if VERSION=broken bash "$scratch/scripts/quick.sh" update; then exit 1; fi
+grep -q '^# two$' "$helper"
 grep -q '^# two$' "$binary"
 [[ $(grep -c '^systemctl restart callosum-ada.service callosum-cam.service$' "$scratch/actions") == 2 ]]
+# Upgrade from before the helper was installed, even with a stale backup.
+rm "$helper"
+if VERSION=broken bash "$scratch/scripts/quick.sh" update; then exit 1; fi
+[[ ! -e $helper ]]
+grep -q '^# two$' "$binary"
 echo 'Install and service checks passed.'

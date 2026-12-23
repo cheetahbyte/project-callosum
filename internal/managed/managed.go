@@ -6,8 +6,8 @@
 // Each person gets a dedicated system account, a private directory, a
 // credentials file only root can read, a stable port and one service. The
 // package runs only while an administrator uses it: there is no management
-// daemon, and it never reads conversations. It never replaces or deletes
-// anything it finds.
+// daemon, and it never reads conversations. It never replaces anything it
+// finds, and deletes only a Computer hub's service definition, on request.
 package managed
 
 import (

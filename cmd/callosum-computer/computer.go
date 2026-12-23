@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -20,7 +19,7 @@ func computerPair(c command, args []string) error {
 	if err := parse(fs, args, 0, "--state is", state); err != nil {
 		return err
 	}
-	dir, err := privateState(*state, true)
+	dir, err := computer.PrivateState(*state, true)
 	if err != nil {
 		return err
 	}
@@ -31,7 +30,7 @@ func computerPair(c command, args []string) error {
 	if (err != nil && !errors.Is(err, io.EOF)) || len(token) > 8192 || strings.TrimSpace(token) == "" {
 		return errors.New("give a valid pairing token on stdin (one line)")
 	}
-	lock, err := lockState(dir)
+	lock, err := computer.LockState(dir)
 	if err != nil {
 		return err
 	}
@@ -69,11 +68,11 @@ func computerServe(c command, args []string) error {
 	if len(workspaces) == 0 {
 		return fmt.Errorf("%w: --workspace NAME=PATH required", errUsage)
 	}
-	dir, err := privateState(*state, false)
+	dir, err := computer.PrivateState(*state, false)
 	if err != nil {
 		return err
 	}
-	lock, err := lockState(dir)
+	lock, err := computer.LockState(dir)
 	if err != nil {
 		return err
 	}
@@ -111,23 +110,12 @@ func resolveWorkspaces(state string, workspaces map[string]string) error {
 
 func checkDisjoint(a, b string) error {
 	for _, pair := range [][2]string{{a, b}, {b, a}} {
-		ancestor, err := os.Stat(pair[0]) //nolint:gosec // G703: compare two operator-selected roots by identity.
+		overlap, err := computer.Contains(pair[0], pair[1])
 		if err != nil {
 			return err
 		}
-		for path := pair[1]; ; path = filepath.Dir(path) {
-			info, err := os.Stat(path) //nolint:gosec // G703: inspect ancestors of the resolved root for overlap.
-			if err != nil {
-				return err
-			}
-			// Compare directories by identity, not spelling (e.g. case aliases
-			// on macOS after symlinks have been resolved).
-			if os.SameFile(ancestor, info) {
-				return errors.New("the exposed Workspace and Computer state directory must not overlap")
-			}
-			if filepath.Dir(path) == path {
-				break
-			}
+		if overlap {
+			return errors.New("the exposed Workspace and Computer state directory must not overlap")
 		}
 	}
 	return nil

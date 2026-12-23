@@ -58,7 +58,7 @@ const agentTemplate = `<?xml version="1.0" encoding="UTF-8"?>
 	<key>ProgramArguments</key>
 	<array>
 {args}	</array>
-	<key>WorkingDirectory</key>
+{app}	<key>WorkingDirectory</key>
 	<string>{directory}</string>
 	<key>EnvironmentVariables</key>
 	<dict>
@@ -94,10 +94,73 @@ func (l *launchd) render(label string, job Job) []byte {
 	if restartsOnError(job) {
 		restart = "\t\t<key>SuccessfulExit</key>\n\t\t<false/>\n"
 	}
+	app := ""
+	if job.Role == RoleConnector && inDesktopApp(job.Executable) {
+		app = "\t<key>AssociatedBundleIdentifiers</key>\n\t<array>\n\t\t<string>" + desktopBundleID + "</string>\n\t</array>\n"
+	}
 	return []byte(strings.NewReplacer(
-		"{mark}", mark+string(noDigest), "{label}", label, "{args}", args.String(), "{env}", env.String(), "{restart}", restart,
+		"{app}", app, "{mark}", mark+string(noDigest), "{label}", label, "{args}", args.String(), "{env}", env.String(), "{restart}", restart,
 		"{directory}", escapeXML(job.Directory), "{log}", escapeXML(l.logs(label)),
 	).Replace(agentTemplate))
+}
+
+// desktopBundleID is the CFBundleIdentifier of the Mac app.
+const desktopBundleID = "CallosumDesktop"
+
+// inDesktopApp reports whether executable is a helper inside the Mac app. The
+// connector then names the app, so that macOS shows its Local Network access
+// and login item as the app's (TN3179). Any other program must not claim it.
+func inDesktopApp(executable string) bool {
+	macOS := filepath.Dir(executable)
+	contents := filepath.Dir(macOS)
+	if filepath.Base(macOS) != "MacOS" || filepath.Base(contents) != "Contents" || filepath.Ext(filepath.Dir(contents)) != ".app" {
+		return false
+	}
+	info, err := os.ReadFile(filepath.Join(contents, "Info.plist")) //nolint:gosec // The bundle of the program being installed.
+	if err != nil {
+		return false
+	}
+	var plist plistNode
+	return xml.Unmarshal(info, &plist) == nil && len(plist.Children) == 1 &&
+		plist.Children[0].value("CFBundleIdentifier").Text == desktopBundleID
+}
+
+type plistNode struct {
+	XMLName  xml.Name
+	Text     string      `xml:",chardata"`
+	Children []plistNode `xml:",any"`
+}
+
+// value returns what follows key in a dictionary.
+func (n plistNode) value(key string) plistNode {
+	for i, child := range n.Children {
+		if child.XMLName.Local == "key" && child.Text == key && i+1 < len(n.Children) {
+			return n.Children[i+1]
+		}
+	}
+	return plistNode{}
+}
+
+func (l *launchd) parse(definition []byte) (Job, error) {
+	var plist plistNode
+	if err := xml.Unmarshal(definition, &plist); err != nil {
+		return Job{}, err
+	}
+	if len(plist.Children) != 1 {
+		return Job{}, errors.New("it is not a LaunchAgent")
+	}
+	agent := plist.Children[0]
+	command := agent.value("ProgramArguments").Children
+	if len(command) == 0 {
+		return Job{}, errors.New("it has no command")
+	}
+	job := Job{Executable: command[0].Text, Directory: agent.value("WorkingDirectory").Text}
+	for _, arg := range command[1:] {
+		job.Args = append(job.Args, arg.Text)
+	}
+	var err error
+	job.DriverDir, err = driverDir(agent.value("EnvironmentVariables").value("PATH").Text)
+	return job, err
 }
 
 func escapeXML(text string) string {

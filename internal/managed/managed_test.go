@@ -43,7 +43,9 @@ type machine struct {
 	accounts map[string]bool
 	services map[string]string // unit name to its `systemctl show` properties
 	invite   func(args []string) ([]byte, error)
-	fail     string // the command that fails, such as "systemctl enable"
+	fail     string               // the command that fails, such as "systemctl enable"
+	started  func(service string) // when set, called as a service starts
+	ran      []string             // commands so far, queries left out
 }
 
 func (m *machine) lookup(account string) (managed.Account, bool, error) {
@@ -59,12 +61,22 @@ func (m *machine) run(_ context.Context, name string, args ...string) ([]byte, e
 	if command == m.fail {
 		return nil, errors.New(command + " failed")
 	}
+	if command != "systemctl show" {
+		m.ran = append(m.ran, command)
+	}
 	switch command {
 	case "useradd":
 		m.accounts[args[len(args)-1]] = true
 	case "systemctl daemon-reload":
-	case "systemctl enable":
-		m.services[args[len(args)-1]] = "LoadState=loaded\nActiveState=active\nSubState=running\n"
+	case "systemctl enable", "systemctl restart":
+		service := args[len(args)-1]
+		was := m.services[service]
+		m.services[service] = "LoadState=loaded\nActiveState=active\nSubState=running\n"
+		if m.started != nil && was != m.services[service] {
+			m.started(service)
+		}
+	case "systemctl disable":
+		delete(m.services, args[len(args)-1])
 	case "systemctl show":
 		if shown, ok := m.services[args[len(args)-1]]; ok {
 			return []byte(shown), nil

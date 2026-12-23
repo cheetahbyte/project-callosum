@@ -32,6 +32,12 @@ var (
 	// ErrRejected reports that the Runtime refused this Computer: its identity
 	// is unknown or revoked, or the protocol does not match. It is terminal.
 	ErrRejected = errors.New("computer: the runtime refused this computer")
+	// ErrUnreachable reports that Pair failed before it sent the secret, so
+	// the token is unused.
+	ErrUnreachable = errors.New("computer: pair: connect to runtime")
+	// ErrPairingRefused reports that the Runtime did not accept the token,
+	// such as an expired or used one.
+	ErrPairingRefused = errors.New("computer: pair: runtime refused")
 )
 
 const (
@@ -115,7 +121,7 @@ func Pair(ctx context.Context, stateDir, token string) (string, error) {
 	// before any frame, so the secret never reaches an impostor.
 	c, err := agentDial(ctx, tok.Addr, ClientTLS(id, tok.Fingerprint))
 	if err != nil {
-		return "", fmt.Errorf("computer: pair: connect to runtime: %w", err)
+		return "", fmt.Errorf("%w: %w", ErrUnreachable, err)
 	}
 	defer agentClose(c)
 	stop := context.AfterFunc(ctx, func() { agentClose(c) })
@@ -139,7 +145,7 @@ func Pair(ctx context.Context, stateDir, token string) (string, error) {
 		}
 		return f.ComputerID, nil
 	case TypeError:
-		return "", fmt.Errorf("computer: pair: runtime refused: %s", f.Error)
+		return "", fmt.Errorf("%w: %s", ErrPairingRefused, f.Error)
 	default:
 		return "", fmt.Errorf("computer: pair: unexpected %q frame from runtime", f.Type)
 	}
@@ -603,6 +609,12 @@ func CheckPairing(dir string) error {
 	}
 	_, err := loadIdentity(filepath.Join(dir, certFile), filepath.Join(dir, keyFile))
 	return err
+}
+
+// PairedAddr returns the address of the Runtime that dir is paired with.
+func PairedAddr(dir string) (string, error) {
+	st, err := agentLoadState(dir)
+	return st.Addr, err
 }
 
 func agentLoadState(dir string) (agentState, error) {

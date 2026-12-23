@@ -17,6 +17,8 @@ import (
 )
 
 const usage = `Usage:
+  callosum-computer setup            (guided: paste invitations, then confirm)
+  callosum-computer setup --stdin    (invitations on stdin, one per line; access already confirmed)
   callosum-computer runtime install --state DIR --listen IP:PORT
   callosum-computer computer install --state DIR [--state DIR ...] --workspace NAME=PATH [--workspace NAME=PATH ...]
   callosum-computer runtime|computer status|start|stop|restart|uninstall
@@ -30,6 +32,11 @@ const usage = `Usage:
   callosum-computer computer serve --state DIR --workspace NAME=PATH [--workspace NAME=PATH ...]
   callosum-computer runtime run --state DIR --computer ID --computer-workspace NAME
                                [--cwd DIR] [--data DIR] [--timeout 5m] [--retain] PROMPT
+
+Setup gives each invited runtime native access as your OS user, installs one
+connector for all of them and keeps runtimes and workspaces it already has.
+The default workspace is work=~/Work. If setup fails, repeat it with the same
+invitations.
 
 Install starts a user service at login: runtime for the Computer hub,
 computer for the connector. Stop the foreground command first. Uninstall
@@ -76,29 +83,37 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		return 0
 	}
 	c := command{ctx: ctx, in: stdin, out: stdout, diag: stderr}
-	if len(args) >= 2 {
-		if do := actions[args[0]+" "+args[1]]; do != nil {
-			err := do(c, args[2:])
-			switch {
-			case err == nil:
-				return 0
-			case errors.Is(err, flag.ErrHelp):
-				_, _ = fmt.Fprintln(stdout, usage)
-				return 0
-			default:
-				_, _ = fmt.Fprintln(stderr, "callosum-computer:", err)
-				if errors.Is(err, control.ErrUnavailable) {
-					_, _ = fmt.Fprintln(stderr, "Start 'callosum-computer runtime serve' first.")
-				}
-				if errors.Is(err, errUsage) {
-					return 2
-				}
-				return 1
-			}
+	do, rest := find(args)
+	if do == nil {
+		_, _ = fmt.Fprintln(stderr, usage)
+		return 2
+	}
+	err := do(c, rest)
+	switch {
+	case err == nil:
+		return 0
+	case errors.Is(err, flag.ErrHelp):
+		_, _ = fmt.Fprintln(stdout, usage)
+		return 0
+	}
+	_, _ = fmt.Fprintln(stderr, "callosum-computer:", err)
+	if errors.Is(err, control.ErrUnavailable) {
+		_, _ = fmt.Fprintln(stderr, "Start 'callosum-computer runtime serve' first.")
+	}
+	if errors.Is(err, errUsage) {
+		return 2
+	}
+	return 1
+}
+
+// find returns the action of one or two words that args start with.
+func find(args []string) (action, []string) {
+	for words := range min(len(args), 2) {
+		if do := actions[strings.Join(args[:words+1], " ")]; do != nil {
+			return do, args[words+1:]
 		}
 	}
-	_, _ = fmt.Fprintln(stderr, usage)
-	return 2
+	return nil, nil
 }
 
 var errUsage = errors.New("invalid arguments")

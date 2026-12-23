@@ -12,6 +12,8 @@ final class BackgroundService {
     private(set) var status: Loadable<ServiceStatus> = .idle
     /// The change in progress.
     private(set) var action: ServiceAction?
+    /// Whether that change pairs this Mac with a hub.
+    private(set) var isConnecting = false
     /// Why the latest change failed, or did not have its effect.
     private(set) var failure: String?
     @ObservationIgnored private var reading: Task<Void, Never>?
@@ -60,6 +62,42 @@ final class BackgroundService {
             }
             self.action = nil
         }
+    }
+
+    /// Pairs this Mac and runs its connector. Returns whether the command
+    /// succeeded, and with it whether the invitations are used up.
+    /// Like `perform`, it runs to its end.
+    func connect(_ invitations: HubInvitations) -> Task<Bool, Never> {
+        guard action == nil else { return Task { false } }
+        reading?.cancel()
+        action = .install
+        isConnecting = true
+        failure = nil
+        return Task {
+            defer {
+                action = nil
+                isConnecting = false
+            }
+            do {
+                let status = try await command.connect(invitations)
+                self.status = .loaded(status)
+                failure = Self.shortfall(.install, status)
+                return true
+            } catch {
+                await read()
+                failure = error.localizedDescription
+                if Self.isUnclear(error) {
+                    failure? += " A hub may already have accepted its invitation. Check its list of computers before you try again."
+                }
+                return false
+            }
+        }
+    }
+
+    /// Whether setup may have paired this Mac without saying so.
+    private static func isUnclear(_ error: any Error) -> Bool {
+        if case .timedOut? = error as? CommandError { return true }
+        return error as? BackgroundError == .unreadable
     }
 
     private func read() async {
@@ -238,6 +276,28 @@ struct ServiceChange {
             case .uninstall: "This Mac is disconnected from all paired runtimes and their work here is interrupted. Pairings and files are kept."
             case .stop, .status: "This Mac is disconnected from all paired runtimes and their work here is interrupted. The connector stays installed and can start again when you log in."
             }
+        }
+    }
+}
+
+/// Sharing this Mac with the hubs that issued the invitations, with what the
+/// user must know before confirming it.
+@MainActor struct SharingRequest {
+    let connector: BackgroundService
+    let invitations: HubInvitations
+    let title: String
+    let message: String
+
+    init(connector: BackgroundService, invitations: HubInvitations) {
+        self.connector = connector
+        self.invitations = invitations
+        let access = "Agents of the runtime behind each invitation can run commands, transfer files and use the desktop on this Mac as your user, also outside the workspace folder. Continue only if you trust that runtime with everything your account can access."
+        if connector.status.value?.installed == true {
+            title = "Connect this Mac to another hub?"
+            message = access + " Existing pairings and workspaces are kept. Work that connected runtimes do here may be interrupted."
+        } else {
+            title = "Share this Mac?"
+            message = access + " The connector starts now and when you log in. A new connector uses the Work folder in your home folder and creates it if needed."
         }
     }
 }

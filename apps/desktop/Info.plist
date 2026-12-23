@@ -17,5 +17,7 @@
     <string>27.0</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Callosum connects to the Computer hubs and Personal Hosts you pair on your local network.</string>
 </dict>
 </plist>

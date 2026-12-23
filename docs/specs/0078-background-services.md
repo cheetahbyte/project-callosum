@@ -8,10 +8,14 @@ Reuse existing keys and state. No credentials in service definitions. No network
 
 **Checks:** use temporary homes, stand-in service managers, valid native definitions and isolated processes. Test install/status/restart/removal, failure and cancellation, two pairing directories, host disconnect and reconnect without new work, and no secret capture. Manual: confirm start at login, including a real Tart guest; quit and reopen the desktop during a hosted checkout turn. Starting services on the operator's machine, backgrounding every checkout automatically, migrating running work, scheduling and a global login daemon are out of scope.
 
+## Guided setup
+
+An administrator can enable a hub on an explicit IP and port for an existing managed Linux account without editing systemd files, then create a Computer invitation. On a Mac the owner can paste that invitation into Settings, review the native access and enable sharing. A single terminal setup command is also available without the desktop app. Adding a runtime preserves previous pairings and workspace choices. Declining must not start a service. A consumed invitation and failed service installation must be distinguishable from a failed pairing. Include instructions for macOS Local Network access, a separate decision from Accessibility and Screen Recording. See the [integration plan](../plans/2026-12-23-computer-setup.md).
+
 ## Implementation and verification
 
 - [Operator guide](../background-services.md): commands, login semantics, limitations and removal. Checkout supervision uses the existing per-checkout socket. The Mac app is not a permanent local client for standalone assistant turns.
 - [Native lifecycle fixtures](../../internal/background/background_test.go): user service definitions, idempotent start/stop/removal, refusal of edited files, install failures, cancellation, argument quoting and environment boundaries.
 - [Checkout owner test](../../cmd/callosum/runtime_service_test.go): start an isolated real host with a stand-in manager, observe it with independent clients, refuse a second owner, verify restart changes its instance identity and uninstall returns ownership to a foreground process.
 - [Computer setup](../../cmd/callosum-computer/service_test.go) and [lifecycle routing](../../cmd/callosum-computer/lifecycle_test.go): preserve both pairing directories and canonical workspace locations, reject a missing identity and an in-use state directory, and report status separately from inventory.
-- [Settings tests](../../apps/desktop/Tests/CallosumDesktopUITests/BackgroundServicesModelTests.swift): service selection, confirmations and errors with scripted commands. The connector is initially installed from its own machine's CLI. No implicit sharing when the app launches.
+- [Settings tests](../../apps/desktop/Tests/CallosumDesktopUITests/BackgroundServicesModelTests.swift): service selection, confirmations and errors with scripted commands. The connector is installed explicitly from its own machine. No implicit sharing when the app launches.

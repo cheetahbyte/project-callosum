@@ -98,7 +98,7 @@ func hubArgs(args []string) ([]string, error) {
 	if len(filepath.Join(dir, control.SocketName)) > 103 {
 		return nil, errors.New("control socket path is too long; use a shorter --state path")
 	}
-	lock, err := lockState(dir)
+	lock, err := computer.LockState(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -112,7 +112,7 @@ func serviceState(path string, create bool) (string, error) {
 	if !filepath.IsAbs(path) || strings.ContainsFunc(path, unicode.IsControl) {
 		return "", fmt.Errorf("%w: --state needs an absolute directory path", errUsage)
 	}
-	return privateState(filepath.Clean(path), create)
+	return computer.PrivateState(filepath.Clean(path), create)
 }
 
 func connectorArgs(args []string) ([]string, error) {
@@ -126,7 +126,7 @@ func connectorArgs(args []string) ([]string, error) {
 		if checkErr != nil {
 			return nil, checkErr
 		}
-		lock, lockErr := lockState(dir)
+		lock, lockErr := computer.LockState(dir)
 		if lockErr != nil {
 			return nil, lockErr
 		}

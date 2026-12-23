@@ -57,6 +57,31 @@ public struct ListenAddress: Sendable, Equatable {
     }
 }
 
+/// Single-use invitations from Computer hubs, to share this Mac with them. Its
+/// descriptions leave the tokens out, so that they cannot reach a log by accident.
+public struct HubInvitations: Sendable, CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    private static let prefix = "callosum-pair-"
+    private let tokens: [String]
+
+    /// Reads invitations separated by whitespace, which none contains. Returns
+    /// nil unless every one is from a Computer hub.
+    public init?(_ text: String) {
+        tokens = text.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard !tokens.isEmpty, tokens.allSatisfy({ $0.hasPrefix(Self.prefix) && $0 != Self.prefix }) else { return nil }
+    }
+
+    fileprivate var input: Data { Data(tokens.map { $0 + "\n" }.joined().utf8) }
+
+    /// Setup promises not to quote an invitation. This holds even if it does.
+    fileprivate static func redact(_ text: String) -> String {
+        text.replacing(/callosum-pair-[A-Za-z0-9._\-]+/, with: "[invitation]")
+    }
+
+    public var description: String { "HubInvitations" }
+    public var debugDescription: String { description }
+    public var customMirror: Mirror { Mirror(self, children: []) }
+}
+
 /// Manages one background service through the command that owns it. The app
 /// never talks to the service manager itself.
 public struct BackgroundCommand: Sendable, Hashable {
@@ -93,13 +118,26 @@ public struct BackgroundCommand: Sendable, Hashable {
             }
         case .connector:
             guard action != .install else {
-                throw CommandError.invalidRequest("Install the connector with callosum-computer, naming its pairings and workspaces.")
+                throw CommandError.invalidRequest("Connect this Mac with an invitation from a Computer hub.")
             }
             arguments[0] = "computer"
         }
         let output = try await ProcessRunner.run(executable, arguments: arguments, in: directory,
                                                  timeout: action == .status ? .seconds(15) : .seconds(90), limit: 64 << 10)
         if action == .status, output.status == 2 { throw BackgroundError.unsupported(executable.lastPathComponent) }
+        try output.requireSuccess()
+        return try output.decoded(ServiceStatus.self)
+    }
+
+    /// Pairs this Mac with the hubs that issued the invitations and runs its
+    /// connector. The caller has confirmed the access this gives them.
+    public func connect(_ invitations: HubInvitations, timeout: Duration = .seconds(180)) async throws -> ServiceStatus {
+        guard target == .connector else { throw CommandError.invalidRequest("Only the connector takes invitations.") }
+        var output = try await ProcessRunner.run(executable, arguments: ["setup", "--stdin"],
+                                                 in: FileManager.default.homeDirectoryForCurrentUser,
+                                                 input: invitations.input, timeout: timeout, limit: 64 << 10)
+        if output.status == 2 { throw BackgroundError.unsupported(executable.lastPathComponent) }
+        output.stderr = Data(HubInvitations.redact(output.stderrText).utf8)
         try output.requireSuccess()
         return try output.decoded(ServiceStatus.self)
     }

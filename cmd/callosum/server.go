@@ -18,15 +18,28 @@ const serverUsage = `Usage: callosum server init --address TAILSCALE_IP [--first
        callosum server user add NAME
        callosum server status
        callosum server invite NAME DEVICE
+       callosum server hub install NAME --listen IP:PORT
+       callosum server hub invite NAME DEVICE
+       callosum server hub status|computers|restart|uninstall NAME
+       callosum server hub list
 
 Provision separate personal runtimes on a Linux machine with systemd. All
-but status need root. init records this machine's Tailscale address and
+but the status commands need root. init records this machine's Tailscale address and
 starts nothing. user add creates a system account, private directories, a
 credentials file and a service on its own port, then starts it; repeat it to
 finish an interrupted attempt. Nothing existing is replaced or deleted.
 status shows each service as ready, starting, retrying, stopped, failed,
 missing or incomplete. invite writes one secret, single-use invitation for a
-ready runtime to stdout. See docs/managed-hosting.md.`
+ready runtime to stdout.
+
+hub manages the Computer hub of an existing user: a second service, run by
+the same account, that the person's Computers connect to. It needs
+callosum-computer installed next to callosum. install starts the hub now and
+at boot; repeat it to finish an interrupted attempt. invite writes one
+secret, single-use pairing token for a Computer to stdout. restart
+invalidates unused tokens. uninstall keeps the pairings. A service
+definition that callosum would not have written is never changed. hub status
+and hub list do not need root. See docs/managed-hosting.md.`
 
 // managedInstallation is replaced only by tests.
 var managedInstallation = managed.System
@@ -40,6 +53,9 @@ func serverCommand(args []string, out, errOut io.Writer) int {
 	sub := args[0]
 	if sub == "--help" || sub == "-h" {
 		return printText(out, serverUsage)
+	}
+	if sub == "hub" {
+		return serverHubCommand(args[1:], out, errOut)
 	}
 	flags := flag.NewFlagSet("callosum server", flag.ContinueOnError)
 	flags.SetOutput(io.Discard) // Parse errors may echo a private argument.
@@ -74,7 +90,13 @@ func serverCommand(args []string, out, errOut io.Writer) int {
 	default:
 		return serverMisuse(errOut)
 	}
-	in, err := managedInstallation(sub != "status")
+	return administer(sub != "status", act, errOut)
+}
+
+// administer runs act on this machine's installation; root says whether it
+// needs to be root.
+func administer(root bool, act func(*managed.Installation) error, errOut io.Writer) int {
+	in, err := managedInstallation(root)
 	if err == nil {
 		err = act(in)
 	}

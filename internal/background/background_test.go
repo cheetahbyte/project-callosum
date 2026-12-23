@@ -98,7 +98,7 @@ func newFixture(t *testing.T, goos string) *fixture {
 	script := map[string]string{"darwin": fakeLaunchctl, "linux": fakeSystemctl}[goos]
 	f.write("ctl", strings.ReplaceAll(script, "{dir}", dir), 0o700)
 	ctl := tool{path: filepath.Join(dir, "ctl"), env: []string{"PATH=/usr/bin:/bin"}}
-	f.m = &manager{home: f.home, uid: os.Getuid(), startWait: 300 * time.Millisecond}
+	f.m = &manager{home: f.home, uid: os.Getuid(), startWait: 300 * time.Millisecond, settle: 300 * time.Millisecond}
 	if goos == "darwin" {
 		f.m.sup = &launchd{ctl: ctl, home: f.home, domain: "gui/501", stopWait: 5 * time.Second}
 	} else {
@@ -578,15 +578,20 @@ func TestLaunchAgentDefinition(t *testing.T) {
 	if got := plistStrings(t, content, "EnvironmentVariables"); len(got) != 1 || !strings.HasPrefix(got[0], job.DriverDir+":") {
 		t.Errorf("environment %q, want only a PATH that starts with the driver", got)
 	}
-	if plutil, err := exec.LookPath("plutil"); err == nil {
-		if out, err := exec.CommandContext(t.Context(), plutil, "-lint", f.definition(job)).CombinedOutput(); err != nil { //nolint:gosec // Apple's read-only validator on a fixture.
-			t.Errorf("plutil: %v: %s", err, out)
-		}
-	}
+	lintPlist(t, f.definition(job))
 	run := f.runtimeJob("checkout")
 	b := string(f.m.sup.render(label(run), run))
 	if got := plistStrings(t, b, "EnvironmentVariables"); len(got) != 2 || got[1] != run.DataDir {
 		t.Errorf("environment %q, want PATH and CALLOSUM_HOME", got)
+	}
+}
+
+func lintPlist(t *testing.T, path string) {
+	t.Helper()
+	if plutil, err := exec.LookPath("plutil"); err == nil {
+		if out, err := exec.CommandContext(t.Context(), plutil, "-lint", path).CombinedOutput(); err != nil { //nolint:gosec // Apple's read-only validator on a fixture.
+			t.Errorf("plutil: %v: %s", err, out)
+		}
 	}
 }
 

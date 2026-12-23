@@ -66,6 +66,8 @@ func Manage(ctx context.Context, action string, job Job) (Status, error) {
 type supervisor interface {
 	path(label string) string // of the definition
 	render(label string, job Job) []byte
+	// parse reads back a connector or hub that render wrote.
+	parse(definition []byte) (Job, error)
 	// query reports what the manager has under label. It changes nothing.
 	query(ctx context.Context, label string) (loaded, error)
 	// start runs the installed definition now and at every login.
@@ -90,6 +92,7 @@ type manager struct {
 	home      string // canonical
 	uid       int
 	startWait time.Duration // for a started service to have a process
+	settle    time.Duration // for an updated service to prove that it stays
 }
 
 func system() (*manager, error) {
@@ -109,7 +112,7 @@ func system() (*manager, error) {
 	if own, ownErr := canonical(account.HomeDir); ownErr != nil || own != home {
 		return nil, errors.New("HOME is not the home directory of this account, where its services belong; nothing was changed")
 	}
-	m := &manager{home: home, uid: os.Geteuid(), startWait: 10 * time.Second}
+	m := &manager{home: home, uid: os.Geteuid(), startWait: 10 * time.Second, settle: 2 * time.Second}
 	switch runtime.GOOS {
 	case "darwin":
 		m.sup = newLaunchd(home, m.uid)

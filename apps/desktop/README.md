@@ -129,8 +129,8 @@ Open **Settings → Background Services** to keep work running without the app. 
 
 - **Checkout Host** runs `callosum host serve` for the selected checkout only. It uses a private socket and opens no network port. The path on the page is the checkout that will be changed. Once the host answers, new messages in that checkout run in it. It doesn’t see `SOMA_*` variables the app was started with; connect Soma in **Settings → General** first.
 - **Computer Hub** lets agents on this Mac use other computers. Enter one of this Mac’s IP addresses and a port, for example `192.168.1.10:7777`. Installing or starting it opens that port. `0.0.0.0` and `[::]` are refused because computers can’t be invited to them. There is one hub per user, with its pairings in `computers` of `CALLOSUM_HOME`. To change the address, uninstall it and install it again; pairings are kept.
-- **Computers** lists what the hub reports as paired and connected. **Create Invitation** makes a single-use invitation, valid for ten minutes. Copy it and paste it into `callosum-computer computer pair --state DIR` on the other computer. **Revoke…** ends one computer’s access. See [the Computer guide](../../docs/computers.md).
-- **Computer Connector** appears only if one is installed on this Mac. You can start, stop, restart or uninstall it here. Install it with `callosum-computer`, which needs its pairings and workspaces.
+- **Computers** lists what the hub reports as paired and connected. **Create Invitation** makes a single-use invitation, valid for ten minutes. Copy it and paste it into **Connect This Mac** on the other Mac, or into `callosum-computer setup` in a terminal there. **Revoke…** ends one computer’s access. See [the Computer guide](../../docs/computers.md).
+- **Connect This Mac** shares this Mac with a hub on another computer. See [below](#connect-this-mac). Once a connector is installed, you can also start, stop, restart or uninstall it here.
 
 **Process** is what the operating system reports. **Connection** is whether the host or hub answers. A running process may not answer yet, and a host or hub started in a terminal answers without being installed. Stop that one before installing. For a connector, the app can show only the process.
 
@@ -139,6 +139,20 @@ Open **Settings → Background Services** to keep work running without the app. 
 The app keeps an invitation in memory only and never displays it. It is forgotten when you choose **Done**, leave the page, change the hub or after ten minutes. Forgetting it does not cancel it on the hub. The copy is limited to this Mac’s clipboard and marked for clipboard managers to skip, but stays there until you copy something else.
 
 The app uses `callosum runtime ACTION` in the checkout and `callosum-computer` from the same folder as `callosum`. Without that helper, only the checkout host can be managed.
+
+### Connect This Mac
+
+1. Get an invitation from the hub’s owner. It works once, for ten minutes.
+2. On the Mac you want to share, open **Settings → Background Services → Connect This Mac** and paste it.
+3. Click **Connect This Mac…**, read what access it gives, and confirm once.
+
+Agents of the hub’s runtime can then run commands, transfer files and use the desktop as your user, also outside the workspace folder. Connect only runtimes you trust with everything your account can access. A new connector uses `~/Work`. To add another hub, paste its invitation and click **Connect to Another Hub…**; existing pairings and workspaces are kept.
+
+The app passes the invitation to `callosum-computer setup --stdin` on stdin, never as an argument. The field hides it, the app keeps it in memory only, and messages from the command are shown without it. After a failure it stays in the field so you can try again. If the message says a hub may already have accepted it, check that hub’s list of computers first.
+
+macOS decides separately about Local Network, Accessibility and Screen Recording. If the connector runs but the hub doesn’t list this Mac as connected, open **System Settings → Privacy & Security → Local Network** on the shared Mac and allow **Callosum** or **callosum-computer**, whichever is listed. A connection test in Terminal doesn’t show whether the connector has access, because [macOS always allows commands run from Terminal](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy).
+
+This is not the same as pairing with a [Personal Host](#personal-hosts), which lets you chat with assistants on another computer and gives them no access to this Mac.
 
 ## Personal hosts
 

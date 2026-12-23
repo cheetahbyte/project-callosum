@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 )
 
 // servicePATH is where services find programs. It is the PATH that agents'
@@ -88,6 +89,18 @@ func writeDefinition(path string, content []byte) error {
 // connections itself, so its error is final, such as when every pairing was
 // revoked: it starts again only after a crash or at the next login.
 func restartsOnError(job Job) bool { return job.Role != RoleConnector }
+
+// driverDir undoes what environment does to PATH.
+func driverDir(path string) (string, error) {
+	if path == servicePATH {
+		return "", nil
+	}
+	dir, ok := strings.CutSuffix(path, ":"+servicePATH)
+	if !ok || dir == "" {
+		return "", errors.New("its PATH is not one that callosum sets")
+	}
+	return dir, nil
+}
 
 type variable struct{ name, value string }
 

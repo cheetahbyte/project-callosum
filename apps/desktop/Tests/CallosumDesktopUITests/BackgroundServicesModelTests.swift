@@ -149,6 +149,69 @@ import Testing
         }
     }
 
+    @Test func connectingThisMacThenAnotherHubKeepsOneConnector() async throws {
+        let h = try await Harness()
+        defer { h.remove() }
+        await h.services.refresh().value
+        let connector = try #require(h.services.connector)
+        #expect(await connector.connect(try h.invitations("one")).value)
+        #expect(connector.status.value == ServiceStatus(installed: true, running: true, label: "test.connector"))
+        #expect(await connector.connect(try h.invitations("two")).value)
+        #expect(connector.failure == nil && connector.action == nil)
+        #expect(h.received() == ["callosum-pair-1.one", "callosum-pair-1.two"])
+        #expect(h.calls().filter { $0.hasPrefix("setup") } == ["setup --stdin @", "setup --stdin @"])
+    }
+
+    @Test func aFailedSetupKeepsTheConnectorThatRuns() async throws {
+        let h = try await Harness()
+        defer { h.remove() }
+        let connector = try #require(h.services.connector)
+        _ = await connector.connect(try h.invitations("first")).value
+        let before = try #require(connector.status.value)
+        try h.fixture.write("", to: "setup.refused")
+        #expect(await connector.connect(try h.invitations("one")).value == false)
+        #expect(connector.failure?.contains("cannot reach the hub") == true)
+        #expect(connector.failure?.contains("may already have accepted") == false)
+        #expect(connector.status.value == before && before.running)
+    }
+
+    @Test func anUnclearSetupSaysTheInvitationMayBeUsed() async throws {
+        let h = try await Harness()
+        defer { h.remove() }
+        try h.fixture.write("", to: "setup.garbled")
+        let connector = try #require(h.services.connector)
+        #expect(await connector.connect(try h.invitations("one")).value == false)
+        #expect(connector.failure?.contains("may already have accepted") == true)
+    }
+
+    @Test func leavingThePageDoesNotInterruptConnecting() async throws {
+        let h = try await Harness()
+        defer { h.remove() }
+        try h.fixture.write("", to: "setup.hold")
+        let connector = try #require(h.services.connector)
+        let work = connector.connect(try h.invitations("one"))
+        await until { h.calls().contains("setup --stdin @") }
+        #expect(await connector.connect(try h.invitations("two")).value == false)
+        h.services.leave()
+        try FileManager.default.removeItem(at: h.fixture.root.appendingPathComponent("setup.hold"))
+        #expect(await work.value)
+        #expect(h.services.connector === connector && connector.status.value?.running == true)
+        #expect(h.received() == ["callosum-pair-1.one"])
+    }
+
+    @Test func sharingThisMacIsExplainedBeforeItIsConfirmed() async throws {
+        let h = try await Harness()
+        defer { h.remove() }
+        let connector = try #require(h.services.connector)
+        await h.services.refresh().value
+        let first = SharingRequest(connector: connector, invitations: try h.invitations("one"))
+        for text in ["run commands", "as your user", "outside", "when you log in", "Work"] { #expect(first.message.contains(text)) }
+        _ = await connector.connect(first.invitations).value
+        let second = SharingRequest(connector: connector, invitations: try h.invitations("two"))
+        #expect(second.title.contains("another hub"))
+        for text in ["run commands", "as your user", "outside", "are kept", "interrupt"] { #expect(second.message.contains(text)) }
+    }
+
     @Test func invitesThenRevokesTheChosenComputer() async throws {
         let h = try await Harness()
         defer { h.remove() }
@@ -302,6 +365,12 @@ import Testing
                       echo "revoked $6" ;;
                     'runtime '*) manage hub "$2" ;;
                     'computer '*) manage connector "$2" ;;
+                    'setup --stdin')
+                      cat >> "$root/received"
+                      hold setup
+                      if [ -f "$root/setup.refused" ]; then echo 'cannot reach the hub' >&2; exit 1; fi
+                      if [ -f "$root/setup.garbled" ]; then echo paired; exit 0; fi
+                      manage connector install ;;
                     esac
                     """#)
             }
@@ -322,8 +391,17 @@ import Testing
             try fixture.write(#"[{"id":"c-1","name":"mini","fingerprint":"ab","connected":true,"capabilities":[]},{"id":"c-2","name":"old","fingerprint":"cd","connected":false,"capabilities":null}]"#, to: "computers.json")
         }
 
-        func calls() -> [String] {
-            ((try? String(contentsOf: fixture.root.appendingPathComponent("calls"), encoding: .utf8)) ?? "")
+        func invitations(_ name: String) throws -> HubInvitations {
+            try #require(HubInvitations("callosum-pair-1.\(name)"))
+        }
+
+        /// The invitations setup read from stdin.
+        func received() -> [String] { lines("received") }
+
+        func calls() -> [String] { lines("calls") }
+
+        private func lines(_ name: String) -> [String] {
+            ((try? String(contentsOf: fixture.root.appendingPathComponent(name), encoding: .utf8)) ?? "")
                 .split(separator: "\n").map(String.init)
         }
 

@@ -141,11 +141,11 @@ func TestOneDesktopControllerPerUser(t *testing.T) {
 	if err := os.Symlink("/usr/bin/false", filepath.Join(dir, "cua-driver")); err != nil {
 		t.Fatal(err)
 	}
-	lockDir, err := privateState(filepath.Join(dir, ".callosum", "desktop"), true)
+	lockDir, err := computer.PrivateState(filepath.Join(dir, ".callosum", "desktop"), true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	lock, err := lockState(lockDir)
+	lock, err := computer.LockState(lockDir)
 	if err != nil {
 		t.Fatal(err)
 	}

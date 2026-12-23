@@ -57,6 +57,51 @@ import Testing
         }
     }
 
+    @Test func invitationsReachSetupOnStdinOnly() async throws {
+        let f = try Fixture()
+        defer { f.remove() }
+        let tool = try f.script("callosum-computer", "cat > '\(f.root.path)/stdin'\n" + Self.running)
+        let invitations = try #require(HubInvitations("  callosum-pair-1.one\r\n\n callosum-pair-1.two "))
+        let status = try await BackgroundCommand(executable: tool, target: .connector).connect(invitations)
+        #expect(status == ServiceStatus(installed: true, running: true, label: "dev.callosum.test"))
+        #expect(try f.arguments(of: "callosum-computer") == ["setup", "--stdin"])
+        #expect(try String(contentsOf: f.root.appendingPathComponent("stdin"), encoding: .utf8)
+            == "callosum-pair-1.one\ncallosum-pair-1.two\n")
+    }
+
+    @Test func aRefusedSetupKeepsTheReasonWithoutTheInvitation() async throws {
+        let f = try Fixture()
+        defer { f.remove() }
+        let tool = try f.script("callosum-computer", "read -r token; echo \"pairing failed for $token: no route\" >&2; exit 1")
+        let invitations = try #require(HubInvitations("callosum-pair-1.secret"))
+        await #expect(throws: CommandError.failed(status: 1, stderr: "pairing failed for [invitation]: no route\n")) {
+            try await BackgroundCommand(executable: tool, target: .connector).connect(invitations)
+        }
+    }
+
+    @Test func aHelperWithoutSetupAsksForAnUpdate() async throws {
+        let f = try Fixture()
+        defer { f.remove() }
+        let tool = try f.script("callosum-computer", "echo 'Usage: a very long text' >&2; exit 2")
+        let invitations = try #require(HubInvitations("callosum-pair-1.secret"))
+        await #expect(throws: BackgroundError.unsupported("callosum-computer")) {
+            try await BackgroundCommand(executable: tool, target: .connector).connect(invitations)
+        }
+    }
+
+    /// A Personal Host invitation pasted here must not start a setup.
+    @Test(arguments: ["", " \n ", "secret", "callosum-pair-", "callosum-pair-1.one secret"])
+    func onlyAcceptsHubInvitations(_ text: String) {
+        #expect(HubInvitations(text) == nil)
+    }
+
+    @Test func hubInvitationsAreNotPartOfAnyDescription() throws {
+        let invitations = try #require(HubInvitations("callosum-pair-1.secret"))
+        var dumped = ""
+        dump(invitations, to: &dumped)
+        for text in ["\(invitations)", String(reflecting: invitations), dumped] { #expect(!text.contains("secret")) }
+    }
+
     @Test(arguments: ["", "{}", #"{"installed":true,"running":true}"#, "[]"])
     func anAnswerWithoutACompleteStatusIsAnError(_ answer: String) async throws {
         let f = try Fixture()

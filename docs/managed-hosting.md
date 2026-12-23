@@ -5,7 +5,7 @@
 ## Before you start
 
 - Install Tailscale on the machine and on each client.
-- With Go 1.27+, Bash and sudo, run `./scripts/server.sh install` or `mise run server:install` from the repository. This builds as your user, then installs `/usr/local/bin/callosum` as root. It does not initialize or restart services. `init` refuses a binary that another user could replace. Do not run it from `/root` or `/home`: the services cannot read those.
+- With Go 1.27+, Bash and sudo, run `./scripts/server.sh install` or `mise run server:install` from the repository. This builds as your user, then installs both `callosum` and `callosum-computer` in `/usr/local/bin` as root. It does not initialize or restart services. `init` refuses a binary that another user could replace. Do not run it from `/root` or `/home`: the services cannot read those.
 - `useradd`, `runuser` and `systemctl` must be available.
 
 ## Set up
@@ -111,7 +111,9 @@ A named restart can start a stopped service. Without a name, restart and update 
 
 Keep a protected backup of `/etc/callosum` and `/var/lib/callosum`, including permissions, certificates, device records and Soma tokens. For a consistent offline backup stop services before copying and start them again before updating.
 
-`update` requires a clean checkout. It runs `git pull --ff-only`, builds before changing the installation, saves the old binary as `/usr/local/bin/callosum.previous`, then replaces it atomically. If restarting fails or any targeted runtime fails to report `ready` within 30 seconds, it restores the previous executable, attempts to restart the same services and returns an error. Readiness checks the listener, not model access. Rollback does not undo a Git pull or changes to data. Update the Mac app separately.
+When upgrading from a version that only installed `callosum`, run `git pull --ff-only` once before `mise run server:update` so you use the new two-binary installer. Updates also ask systemd to restart active, recognized Computer hubs; stopped and unmanaged hubs are left alone.
+
+`update` requires a clean checkout. It runs `git pull --ff-only`, builds before changing the installation, saves previous executables with the `.previous` suffix, then replaces each atomically. If restarting fails or any targeted runtime fails to report `ready` within 30 seconds, it restores the previous executables, attempts to restart the same services and returns an error. Readiness checks the listener, not model access. Rollback does not undo a Git pull or changes to data. Update the Mac app separately.
 
 There is no command to remove a user or change the address yet.
 
@@ -121,38 +123,15 @@ The services have no privileges and cannot write outside their own directory and
 
 ## Computer hub at boot
 
-For a managed system account without a login session, run the hub as that same unprivileged user under the system manager. This is separate from the existing personal host. Install the root-owned `callosum-computer` binary as described in [Computer setup](computers.md#2-start-a-hub-beside-each-runtime), stop any foreground hub, then create `/etc/systemd/system/callosum-hub-ada.service` with `sudoedit`. Replace `ada` and the example LAN address. Use the same state directory and endpoint if already paired, and a distinct port for each user's hub.
-
-```ini
-[Unit]
-Description=Callosum Computer hub for ada
-After=network-online.target
-Wants=network-online.target
-StartLimitIntervalSec=0
-
-[Service]
-Type=exec
-User=callosum-ada
-Group=callosum-ada
-WorkingDirectory=/var/lib/callosum/ada
-ExecStart=/usr/local/bin/callosum-computer runtime serve --state /var/lib/callosum/ada/.callosum/computers --listen 192.168.1.20:7777
-UMask=0077
-NoNewPrivileges=yes
-ProtectSystem=strict
-ReadWritePaths=/var/lib/callosum/ada/.callosum
-ProtectHome=yes
-PrivateTmp=yes
-Restart=on-failure
-RestartSec=30
-
-[Install]
-WantedBy=multi-user.target
-```
+Use this only for a personal runtime that should use paired Computers. No unit file or interactive login for the service user is required. With current binaries installed, replace `ada` with the managed user and `192.168.1.20` with the server’s own LAN IP. Use a distinct port per user. Do not expose the port publicly.
 
 ```sh
-sudo systemctl daemon-reload
-sudo systemctl enable --now callosum-hub-ada.service
-sudo systemctl status callosum-hub-ada.service
+sudo callosum server hub install ada --listen 192.168.1.20:7777
+sudo callosum server hub invite ada mini
 ```
 
-Use `sudo systemctl disable --now callosum-hub-ada.service` to stop it and disable startup. The hub is separate from `server:update`: update its binary and restart its unit separately. [Pair the Computer](computers.md#3-pair-twice-connect-once) as the same service user. Do not also install a user service for that hub.
+The first command sets up the hub to run at boot under `callosum-ada`. The second prints a private single-use **Computer invitation**, not a client invitation. [Accept on the guest](computers.md#2-connect-the-guest), then check `sudo callosum server hub computers ada` for the actual connections. An installed service is not proof the guest is online.
+
+For existing installations, use `callosum server hub list` before changing anything. A service that matches the previous guide exactly is recognized in place, including the old unit name. There is no need to re-pair. A modified unit shows as `unmanaged`: you can still invite and list Computers on a running hub but Callosum will not replace, restart or uninstall that unit. Use a specific interface IP and a port from 1024 through 65535. Changing the endpoint requires updating the pairing, so the installer refuses to change it in place.
+
+Use `callosum server hub status ada` to check the service and `sudo callosum server hub restart ada` to restart it. Restarting disconnects Computers and invalidates pending invitations. They reconnect with their existing keys. `sudo callosum server hub uninstall ada` removes the service but not the user's saved data.

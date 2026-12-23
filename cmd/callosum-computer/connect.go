@@ -41,11 +41,11 @@ func computerConnect(c command, args []string) error {
 		return err
 	}
 	for i, path := range states {
-		dir, err := privateState(path, false)
+		dir, err := computer.PrivateState(path, false)
 		if err != nil {
 			return err
 		}
-		lock, err := lockState(dir)
+		lock, err := computer.LockState(dir)
 		if err != nil {
 			return err
 		}
@@ -78,11 +78,11 @@ func lockDesktop() (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	dir, err := privateState(filepath.Join(home, ".callosum", "desktop"), true)
+	dir, err := computer.PrivateState(filepath.Join(home, ".callosum", "desktop"), true)
 	if err != nil {
 		return nil, err
 	}
-	lock, err := lockState(dir)
+	lock, err := computer.LockState(dir)
 	if err != nil {
 		return nil, fmt.Errorf("use one computer connect process with repeated --state arguments: %w", err)
 	}

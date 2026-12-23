@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"path/filepath"
 	"strings"
 	"time"
 	"unicode"
@@ -57,31 +58,47 @@ func (in *Installation) status(ctx context.Context, m manifest, r record) (UserS
 		s.State, s.Detail = StateIncomplete, "finish it with: callosum server user add "+s.Name
 		return s, nil
 	}
-	shown, err := in.Run(ctx, "systemctl", "show", "--property=LoadState,ActiveState,SubState", s.Service)
+	var err error
+	s.State, s.Detail, err = in.supervised(ctx, s.Service, s.Endpoint)
+	return s, err
+}
+
+// supervised is the state of a service that should listen on endpoint.
+func (in *Installation) supervised(ctx context.Context, service, endpoint string) (state, detail string, err error) {
+	property, err := in.properties(ctx, service)
 	if err != nil {
-		return s, err
+		return "", "", err
+	}
+	logs := "see: journalctl -u " + service
+	switch active := property["ActiveState"]; {
+	case property["LoadState"] != "loaded":
+		return StateMissing, "systemd cannot load " + filepath.Join(in.UnitDir, service), nil
+	case active == "active" && accepts(ctx, endpoint):
+		return StateReady, "", nil
+	case active == "active":
+		return StateStarting, "nothing answers at the endpoint yet; " + logs, nil
+	case active == "activating":
+		address, _, _ := net.SplitHostPort(endpoint)
+		return StateRetrying, "the listener is unavailable; check that " + address + " is up on this machine; " + logs, nil
+	case active == "failed":
+		return StateFailed, logs, nil
+	default:
+		return StateStopped, "start it with: systemctl start " + service, nil
+	}
+}
+
+// properties is what systemd knows about a service.
+func (in *Installation) properties(ctx context.Context, service string) (map[string]string, error) {
+	shown, err := in.Run(ctx, "systemctl", "show", "--property=LoadState,ActiveState,SubState", service)
+	if err != nil {
+		return nil, err
 	}
 	property := map[string]string{}
 	for line := range strings.Lines(string(shown)) {
 		key, value, _ := strings.Cut(strings.TrimSpace(line), "=")
 		property[key] = value
 	}
-	logs := "see: journalctl -u " + s.Service
-	switch active := property["ActiveState"]; {
-	case property["LoadState"] != "loaded":
-		s.State, s.Detail = StateMissing, "systemd cannot load "+in.unitPath(s.User)
-	case active == "active" && accepts(ctx, s.Endpoint):
-		s.State = StateReady
-	case active == "active":
-		s.State, s.Detail = StateStarting, "nothing answers at the endpoint yet; "+logs
-	case active == "activating":
-		s.State, s.Detail = StateRetrying, "the listener is unavailable; check that "+m.Address+" is up on this machine; "+logs
-	case active == "failed":
-		s.State, s.Detail = StateFailed, logs
-	default:
-		s.State, s.Detail = StateStopped, "start it with: systemctl start "+s.Service
-	}
-	return s, nil
+	return property, nil
 }
 
 func accepts(ctx context.Context, endpoint string) bool {

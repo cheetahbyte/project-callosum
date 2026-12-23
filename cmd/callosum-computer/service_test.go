@@ -6,11 +6,13 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/cheetahbyte/project-callosum/internal/computer"
 )
 
 func TestServiceInstallRefusesForegroundHub(t *testing.T) {
 	state := shortTempDir(t)
-	lock, err := lockState(state)
+	lock, err := computer.LockState(state)
 	if err != nil {
 		t.Fatal(err)
 	}

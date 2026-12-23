@@ -9,6 +9,9 @@ struct BackgroundServicesPanel: View {
     @State private var computerName = ""
     @State private var change: ServiceChange?
     @State private var revocation: Revocation?
+    /// The pasted invitation, in memory only.
+    @State private var invitation = ""
+    @State private var sharing: SharingRequest?
 
     /// Keeps the hub a Computer was listed by until the user confirms.
     private struct Revocation {
@@ -31,14 +34,16 @@ struct BackgroundServicesPanel: View {
                     Text("callosum-computer was not found next to callosum. Install matching versions of both to connect computers.")
                         .foregroundStyle(.secondary)
                 }
-            } else if services.hub == nil {
-                Section("Computer Hub") {
-                    Text("CALLOSUM_HOME must be an absolute path.").foregroundStyle(.secondary)
-                }
             } else {
-                hubSection
-                computersSection
                 connectorSection
+                if services.hub == nil {
+                    Section("Computer Hub") {
+                        Text("CALLOSUM_HOME must be an absolute path.").foregroundStyle(.secondary)
+                    }
+                } else {
+                    hubSection
+                    computersSection
+                }
             }
         }
         .formStyle(.grouped)
@@ -55,7 +60,17 @@ struct BackgroundServicesPanel: View {
                 if isRunning != (model.hostAvailability.host != nil) { model.refreshHost() }
             }
         }
-        .onDisappear { services.leave() }
+        .onDisappear {
+            invitation = ""
+            sharing = nil
+            services.leave()
+        }
+        .alert(sharing?.title ?? "", isPresented: Binding(
+            get: { sharing != nil }, set: { if !$0 { sharing = nil } }
+        ), presenting: sharing) { request in
+            Button("Connect This Mac") { connect(request) }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text(verbatim: $0.message) }
         .alert(change?.title ?? "", isPresented: Binding(
             get: { change != nil }, set: { if !$0 { change = nil } }
         ), presenting: change) { change in
@@ -145,7 +160,7 @@ struct BackgroundServicesPanel: View {
         } header: {
             Text("Computer Hub")
         } footer: {
-            Text("Lets agents on this Mac use computers you invite. While it runs, it accepts connections from the network at the address you enter. One hub serves all checkouts.")
+            Text("The other direction: lets agents on this Mac use computers you invite. While it runs, it accepts connections from the network at the address you enter. One hub serves all checkouts.")
                 .foregroundStyle(.secondary)
         }
     }
@@ -171,7 +186,7 @@ struct BackgroundServicesPanel: View {
                         Button("Done") { computers.forgetInvitation() }
                     } label: {
                         Text(verbatim: "Invitation for \(invitation.name)")
-                        Text("On that computer, run callosum-computer computer pair --state DIR and paste it when it waits for input. It works once.")
+                        Text("On that Mac, paste it in Settings → Background Services → Connect This Mac. Without the app, run callosum-computer setup there. It works once.")
                         if invitation.expires > .now {
                             Text("Expires in \(Text(timerInterval: .now...invitation.expires))").monospacedDigit()
                         }
@@ -212,15 +227,50 @@ struct BackgroundServicesPanel: View {
     // MARK: Connector
 
     @ViewBuilder private var connectorSection: some View {
-        if let connector = services.connector, connector.isWorthShowing {
+        if let connector = services.connector {
+            let isInstalled = connector.status.value?.installed == true
             Section {
-                ServiceRows(service: connector) { change = $0 }
+                if connector.isWorthShowing {
+                    ServiceRows(service: connector, canInstall: false) { change = $0 }
+                }
+                SecureField("Invitation", text: $invitation, prompt: Text("Paste the invitation from the hub"))
+                    .onSubmit { review(connector) }
+                    .disabled(connector.action != nil)
+                if !invitation.allSatisfy(\.isWhitespace), HubInvitations(invitation) == nil {
+                    Text("This isn’t an invitation from a Computer hub. Paste an invitation to a Personal Host in Settings → Personal Hosts.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+                Button(isInstalled ? "Connect to Another Hub…" : "Connect This Mac…") { review(connector) }
+                    .disabled(!canReview(connector))
+                LabeledContent {} label: {
+                    Text("Local Network")
+                    Text("If a hub doesn’t list this Mac as connected, open System Settings → Privacy & Security → Local Network on this Mac. Allow Callosum or callosum-computer, whichever is listed. A connector can run without this access.")
+                        .textSelection(.enabled)
+                }
             } header: {
-                Text("Computer Connector")
+                Text("Connect This Mac")
             } footer: {
-                Text("Lets paired runtimes use this Mac as your user. This shows only whether the process runs. To check its connections, look at the list of computers on each hub it is paired with.")
+                Text("Shares this Mac with agents of a runtime you trust. You confirm that once for each invitation. macOS controls Local Network, Accessibility and Screen Recording access separately. Process shows only that the connector runs; each hub’s list of computers shows whether it is connected. To chat with assistants on another computer without sharing this Mac, use Personal Hosts.")
                     .foregroundStyle(.secondary)
             }
+        }
+    }
+
+    /// The status decides what the confirmation says, so it must be known.
+    private func canReview(_ connector: BackgroundService) -> Bool {
+        connector.action == nil && connector.status.value != nil && HubInvitations(invitation) != nil
+    }
+
+    private func review(_ connector: BackgroundService) {
+        guard canReview(connector), let invitations = HubInvitations(invitation) else { return }
+        sharing = SharingRequest(connector: connector, invitations: invitations)
+    }
+
+    private func connect(_ request: SharingRequest) {
+        let pasted = invitation
+        Task {
+            // After a failure it stays, so that setup can be tried again.
+            if await request.connector.connect(request.invitations).value, invitation == pasted { invitation = "" }
         }
     }
 }
@@ -230,6 +280,7 @@ private struct ServiceRows: View {
     let service: BackgroundService
     var listen: ListenAddress?
     var needsAddress = false
+    var canInstall = true
     let ask: (ServiceChange) -> Void
 
     var body: some View {
@@ -240,7 +291,7 @@ private struct ServiceRows: View {
             Text("Process")
             if case .failed(let reason) = service.status { Text(reason).textSelection(.enabled) }
         }
-        if let status = service.status.value {
+        if let status = service.status.value, status.installed || canInstall {
             HStack {
                 if !status.installed {
                     button(.install).disabled(needsAddress && listen == nil)
@@ -267,6 +318,7 @@ private struct ServiceRows: View {
     }
 
     private var summary: String {
+        if service.isConnecting { return "Connecting this Mac…" }
         if let action = service.action {
             return switch action {
             case .install: "Installing…"

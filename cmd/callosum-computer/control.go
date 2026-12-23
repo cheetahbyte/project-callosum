@@ -21,11 +21,11 @@ func runtimeServe(c command, args []string) error {
 	if err := parse(fs, args, 0, "--state and --listen are", state, listen); err != nil {
 		return err
 	}
-	dir, err := privateState(*state, true)
+	dir, err := computer.PrivateState(*state, true)
 	if err != nil {
 		return err
 	}
-	lock, err := lockState(dir)
+	lock, err := computer.LockState(dir)
 	if err != nil {
 		return err
 	}
@@ -63,7 +63,7 @@ func serve(c command, hub *computer.Hub, socket, tcp net.Listener) error {
 }
 
 func controlFor(state string) (*control.Client, error) {
-	dir, err := privateState(state, false)
+	dir, err := computer.PrivateState(state, false)
 	if err != nil {
 		return nil, err
 	}

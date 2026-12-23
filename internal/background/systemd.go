@@ -4,6 +4,7 @@ package background
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strconv"
@@ -72,6 +73,68 @@ func (s *systemd) render(_ string, job Job) []byte {
 // quoteUnit quotes a word of a unit file; it has no control characters.
 func quoteUnit(word string) string {
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "%", "%%").Replace(word) + `"`
+}
+
+func (s *systemd) parse(definition []byte) (Job, error) {
+	var job Job
+	var path string
+	for line := range strings.Lines(string(definition)) {
+		key, value, _ := strings.Cut(strings.TrimSuffix(line, "\n"), "=")
+		switch key {
+		case "WorkingDirectory":
+			job.Directory = strings.ReplaceAll(value, "%%", "%")
+		case "Environment", "ExecStart":
+			words, err := unquoteUnit(value)
+			if err != nil {
+				return Job{}, err
+			}
+			if key == "ExecStart" {
+				job.Executable, job.Args = strings.TrimPrefix(words[0], ":"), words[1:]
+			} else if found, ok := strings.CutPrefix(words[0], "PATH="); ok {
+				path = found
+			}
+		}
+	}
+	if job.Executable == "" {
+		return Job{}, errors.New("it has no command")
+	}
+	var err error
+	job.DriverDir, err = driverDir(path)
+	return job, err
+}
+
+// unquoteUnit splits a line of words that quoteUnit wrote; there is at least
+// one.
+func unquoteUnit(line string) ([]string, error) {
+	bad := errors.New("it has a line that callosum does not write")
+	var words []string
+	for {
+		rest, ok := strings.CutPrefix(line, `"`)
+		if !ok {
+			return nil, bad
+		}
+		var word strings.Builder
+		i := 0
+		for ; i < len(rest) && rest[i] != '"'; i++ {
+			if rest[i] == '\\' || rest[i] == '%' {
+				i++ // the character after it stands for itself
+				if i == len(rest) {
+					return nil, bad
+				}
+			}
+			word.WriteByte(rest[i])
+		}
+		if i == len(rest) {
+			return nil, bad
+		}
+		words = append(words, word.String())
+		if line = rest[i+1:]; line == "" {
+			return words, nil
+		}
+		if line, ok = strings.CutPrefix(line, " "); !ok {
+			return nil, bad
+		}
+	}
 }
 
 func (s *systemd) query(ctx context.Context, label string) (loaded, error) {
