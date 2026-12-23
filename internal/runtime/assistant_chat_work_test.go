@@ -569,8 +569,24 @@ func TestAssistantChatStartsAndReportsTwoIsolatedChatsInOneProject(t *testing.T)
 		}
 		return answer("Requested both")
 	})
-	if _, chatErr := s.chat.AssistantChat(deadline(t), s.assistant.ID, "Start two chats", runtime.AgentRunOptions{Model: gateway.model()}); chatErr != nil {
+	var seen events
+	observe := func(e runtime.Event) {
+		if e.Kind != runtime.EventProjectSessionStarted {
+			return
+		}
+		seen.observe(e)
+		view, err := s.crumbleRT.ReadThreads(t.Context())
+		if err != nil || !slices.ContainsFunc(view.Threads, func(thread runtime.ThreadItem) bool {
+			return thread.ID == e.Accepted.ConversationID && thread.Workspace == e.Accepted.Workspace
+		}) {
+			t.Errorf("accepted work %+v missing from project threads %+v (%v)", e.Accepted, view, err)
+		}
+	}
+	if _, chatErr := s.chat.AssistantChat(deadline(t), s.assistant.ID, "Start two chats", runtime.AgentRunOptions{Model: gateway.model(), Observe: observe}); chatErr != nil {
 		t.Fatal(chatErr)
+	}
+	if started := seen.of(runtime.EventProjectSessionStarted); len(started) != 2 {
+		t.Fatalf("started events = %+v, want two", started)
 	}
 	fresh := runtime.New(runtime.Options{DataDir: s.data})
 	view, err := fresh.ReadAssistantChat(t.Context(), s.assistant.ID)

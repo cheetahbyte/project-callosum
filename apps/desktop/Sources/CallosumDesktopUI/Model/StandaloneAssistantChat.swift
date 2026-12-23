@@ -31,6 +31,7 @@ final class StandaloneAssistantChat {
     @ObservationIgnored private var viewers: Set<Viewer> = []
     /// Called when replies settle unseen, with whether the latest failed.
     @ObservationIgnored var onUnreadReply: ((StandaloneAssistantChat, Bool) -> Void)?
+    @ObservationIgnored var onProjectSessionStarted: (() -> Void)?
     /// Settled turns already accounted for. Nil until the first load, whose history isn't news.
     @ObservationIgnored private var knownRuns: Set<String>?
 
@@ -442,6 +443,7 @@ final class StandaloneAssistantChat {
                   liveWork[source]?.contains(where: { $0.runID == run }) != true else { return }
             liveWork[source, default: []].append(ProjectWorkItem(project: progress.fields["project"] ?? "Project",
                                                                  conversationID: id, runID: run, isRunning: true))
+            if host == nil, !detached { onProjectSessionStarted?() }
         case .projectSessionEnd:
             guard let index = liveWork[source]?.firstIndex(where: { $0.runID == run }) else { return }
             liveWork[source]?[index].outcome = progress.fields["project_session_end"].flatMap(ProjectSessionOutcome.init(rawValue:))

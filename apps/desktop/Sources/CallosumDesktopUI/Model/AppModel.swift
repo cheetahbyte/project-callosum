@@ -208,6 +208,10 @@ public final class AppModel {
         }
         if standaloneChats[id] == nil {
             chat.onUnreadReply = { [weak self] in self?.noteReply(in: $0, failed: $1) }
+            chat.onProjectSessionStarted = { [weak self] in
+                guard let self, self.callosum == executable else { return }
+                self.refreshAssistantProjectThreads()
+            }
             standaloneChats[id] = chat
         }
         chat.update(assistant)
@@ -384,7 +388,7 @@ public final class AppModel {
     }
 
     @ObservationIgnored private var checkoutsTask: Task<Void, Never>?
-    @ObservationIgnored private var projectThreadsTask: Task<Void, Never>?
+    @ObservationIgnored private var projectThreadsTasks: [String: Task<Void, Never>] = [:]
     private var projectThreadsCache: [String: [ProjectThread]] = [:]
     @ObservationIgnored private var checkoutsCache: [String: [Checkout]] = [:]
     @ObservationIgnored private var conversationsTask: Task<Void, Never>?
@@ -474,6 +478,8 @@ public final class AppModel {
         var found: [Binary: URL] = [:]
         for binary in Binary.allCases { found[binary] = locator.locate(binary) }
         if found[.callosum] != callosum {
+            for task in projectThreadsTasks.values { task.cancel() }
+            projectThreadsTasks.removeAll()
             projectThreadsCache.removeAll()
             resetInbox()
             detailTask?.cancel()
@@ -498,6 +504,7 @@ public final class AppModel {
 
     public func removeProject(_ path: String) {
         projects.removeAll { $0 == path }
+        projectThreadsTasks.removeValue(forKey: path)?.cancel()
         projectThreadsCache.removeValue(forKey: path)
         checkoutsCache.removeValue(forKey: path)
         defaults.set(projects, forKey: Self.projectsKey)
@@ -507,7 +514,6 @@ public final class AppModel {
     /// Warms the per-project checkouts and thread caches in the background so
     /// the first click on a project folder opens immediately without a loading flash.
     public func prefetchProjects() {
-        let tool = callosum
         let git = git
         for path in projects where path != selectedProject {
             let projectURL = URL(fileURLWithPath: path, isDirectory: true)
@@ -520,15 +526,8 @@ public final class AppModel {
                     }
                 }
             }
-            if let tool, projectThreadsCache[path] == nil {
-                Task.detached(priority: .utility) {
-                    guard let threads = try? await Callosum(executable: tool, checkout: projectURL).threads() else { return }
-                    await MainActor.run { [weak self] in
-                        guard let self, self.projects.contains(path), self.callosum == tool,
-                              self.projectThreadsCache[path] == nil else { return }
-                        self.projectThreadsCache[path] = threads
-                    }
-                }
+            if projectThreadsCache[path] == nil, projectThreadsTasks[path] == nil {
+                _ = reloadProjectThreads(in: projectURL, for: path)
             }
         }
     }
@@ -542,7 +541,6 @@ public final class AppModel {
     public func selectProject(_ path: String?) -> Task<Void, Never> {
         closeStandaloneChat()
         checkoutsTask?.cancel()
-        projectThreadsTask?.cancel()
         guard let path else {
             projectThreads = .idle
             selectedProject = nil
@@ -759,24 +757,39 @@ public final class AppModel {
 
     // MARK: Saved work
 
+    private func refreshAssistantProjectThreads() {
+        // Session events carry a display name, not a desktop folder identity.
+        // Let the saved thread view resolve membership, including new worktrees.
+        for project in projects {
+            let directory = Self.defaultCheckout(for: project, in: checkoutsCache[project] ?? [])?.url
+                ?? URL(fileURLWithPath: project, isDirectory: true)
+            _ = reloadProjectThreads(in: directory, for: project)
+        }
+    }
+
     func reloadProjectThreads(in directory: URL? = nil, for targetProject: String? = nil) -> Task<Void, Never> {
-        projectThreadsTask?.cancel()
-        guard let project = targetProject ?? selectedProject, let tool = callosum,
-              let checkoutURL = directory ?? Self.defaultCheckout(for: project, in: checkouts.value ?? [])?.url else {
+        guard let project = targetProject ?? selectedProject else {
             projectThreads = .idle
             return Task {}
         }
-        if projectThreads.value == nil {
+        projectThreadsTasks.removeValue(forKey: project)?.cancel()
+        guard let tool = callosum,
+              let checkoutURL = directory ?? Self.defaultCheckout(for: project, in: checkouts.value ?? [])?.url else {
+            if selectedProject == project { projectThreads = .idle }
+            return Task {}
+        }
+        if selectedProject == project, projectThreads.value == nil {
             projectThreads = projectThreadsCache[project].map { .loaded($0) } ?? .loading
         }
         let task = load({ try await Callosum(executable: tool, checkout: checkoutURL).threads() },
-                        isCurrent: { [weak self] in self?.selectedProject == project && self?.callosum == tool },
+                        isCurrent: { [weak self] in self?.callosum == tool },
                         apply: { [weak self] state in
                             guard let self else { return }
+                            self.projectThreadsTasks[project] = nil
                             if let threads = state.value { self.projectThreadsCache[project] = threads }
-                            self.projectThreads = state
+                            if self.selectedProject == project { self.projectThreads = state }
                         })
-        projectThreadsTask = task
+        projectThreadsTasks[project] = task
         return task
     }
 
