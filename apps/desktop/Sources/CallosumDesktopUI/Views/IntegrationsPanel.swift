@@ -11,7 +11,8 @@ struct IntegrationsPanel: View {
         Form {
             IntegrationServers(integrations: model.integrations, assistants: model.assistants.assistants.value ?? [], host: nil)
             ForEach(model.personalHosts.hosts) { host in
-                IntegrationServers(integrations: host.integrations, assistants: host.assistants.value ?? [], host: host.address)
+                IntegrationServers(integrations: host.integrations, assistants: host.assistants.value ?? [],
+                                   host: model.personalHosts.title(of: host.address))
             }
         }
         .formStyle(.grouped)
@@ -23,7 +24,7 @@ struct IntegrationsPanel: View {
 private struct IntegrationServers: View {
     let integrations: IntegrationsModel
     let assistants: [Assistant]
-    /// The address of the personal host that owns the servers; nil for this Mac.
+    /// What the user calls the personal host that owns the servers; nil for this Mac.
     let host: String?
     @State private var choosingDefinition = false
     @State private var pickerContext: IntegrationsSource?

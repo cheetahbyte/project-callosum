@@ -4,6 +4,7 @@ import SwiftUI
 /// The saved transcript of project work on a personal host, read from that host.
 struct HostedProjectWorkView: View {
     let chat: StandaloneAssistantChat
+    let hostTitle: String?
     let result: StandaloneAssistantChat.ProjectResult
 
     var body: some View {
@@ -11,7 +12,7 @@ struct HostedProjectWorkView: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Work in \(result.work.project)").font(.headline)
-                    if let host = chat.host { Text(host).font(.callout).foregroundStyle(.secondary) }
+                    if let hostTitle { Text(verbatim: hostTitle).font(.callout).foregroundStyle(.secondary) }
                 }
                 Spacer()
                 Button("Refresh", systemImage: "arrow.clockwise") { chat.openProjectWork(result.work) }

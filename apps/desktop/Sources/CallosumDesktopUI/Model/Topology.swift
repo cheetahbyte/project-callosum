@@ -78,7 +78,9 @@ struct Topology: Equatable {
 
 extension Topology {
     @MainActor init(_ model: AppModel) {
-        let runtimes = [Self.checkout(model)].compactMap { $0 } + model.personalHosts.hosts.map(Self.host)
+        let runtimes = [Self.checkout(model)].compactMap { $0 } + model.personalHosts.hosts.map {
+            Self.host($0, title: model.personalHosts.title(of: $0.address))
+        }
         let computers = (model.background.computers?.list.value ?? []).map(Self.computer)
         nodes = [Self.thisMac(model)] + runtimes + computers
         canPairHost = model.personalHosts.isAvailable
@@ -129,7 +131,7 @@ extension Topology {
                     facts: [Fact(name: "Checkout", value: checkout.path)], isWorking: isWorking)
     }
 
-    @MainActor private static func host(_ host: PersonalHost) -> Node {
+    @MainActor private static func host(_ host: PersonalHost, title: String) -> Node {
         let assistants = host.assistants.value ?? []
         let (state, summary): (Node.State, String) = if host.failure != nil {
             (.unreachable, "Not answering")
@@ -143,7 +145,7 @@ extension Topology {
         for (name, list) in [("Assistants", assistants), ("Working now", working)] where !list.isEmpty {
             facts.append(Fact(name: name, value: names(list)))
         }
-        return Node(id: .host(host.address), title: host.address, symbol: "server.rack", state: state,
+        return Node(id: .host(host.address), title: title, symbol: "server.rack", state: state,
                     summary: working.isEmpty ? summary : "\(names(working)) working…", problem: host.failure,
                     facts: facts, isWorking: !working.isEmpty)
     }

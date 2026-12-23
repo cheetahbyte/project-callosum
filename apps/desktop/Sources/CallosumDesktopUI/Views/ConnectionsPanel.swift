@@ -8,6 +8,7 @@ struct ConnectionsPanel: View {
     let model: AppModel
     @State private var selection = Topology.Selection.node(.thisMac)
     @State private var hostInvitation = ""
+    @State private var hostName = ""
     @State private var removal: PersonalHost?
     @State private var address = ""
     @State private var computerName = ""
@@ -72,7 +73,7 @@ struct ConnectionsPanel: View {
             sharing = nil
             services.leave()
         }
-        .alert("Remove \(removal?.address ?? "host")?", isPresented: Binding(
+        .alert("Remove \(removal.map { hosts.title(of: $0.address) } ?? "host")?", isPresented: Binding(
             get: { removal != nil }, set: { if !$0 { removal = nil } }
         ), presenting: removal) { host in
             Button("Remove", role: .destructive) { Task { await hosts.remove(host.address) } }
@@ -162,6 +163,9 @@ struct ConnectionsPanel: View {
             SecureField("Invitation", text: $hostInvitation, prompt: Text("Paste the invitation"))
                 .onSubmit(pair)
                 .disabled(hosts.isPairing)
+            TextField("Name", text: $hostName, prompt: Text("Optional, such as Home server"))
+                .onSubmit(pair)
+                .disabled(hosts.isPairing)
             Button("Pair This Mac", action: pair)
                 .disabled(hosts.isPairing || hostInvitation.allSatisfy(\.isWhitespace))
             if hosts.isPairing { ProgressView("Pairing…").controlSize(.small) }
@@ -178,6 +182,10 @@ struct ConnectionsPanel: View {
 
     @ViewBuilder private func hostSections(_ node: Topology.Node, _ host: PersonalHost) -> some View {
         Section {
+            TextField("Name", text: Binding { hosts.names[host.address] ?? "" } set: { hosts.rename(host.address, to: $0) },
+                      prompt: Text(verbatim: host.address))
+                .help("Only this Mac uses this name. Leave it empty to show the address.")
+            LabeledContent("Address") { Text(verbatim: host.address).textSelection(.enabled) }
             AboutRows(node: node)
             HStack {
                 Button("Check Again") {
@@ -185,14 +193,14 @@ struct ConnectionsPanel: View {
                     host.soma.reload()
                 }
                 Button("Remove…") { removal = host }
-                    .accessibilityLabel("Remove \(host.address)")
+                    .accessibilityLabel("Remove \(node.title)")
             }
         } header: {
-            Text(verbatim: host.address)
+            Text(verbatim: node.title)
         }
         Section("Soma on This Host") {
             HostSomaApprovalButton(hosts: hosts, host: host)
-            HostSomaRows(soma: host.soma, place: host.address)
+            HostSomaRows(soma: host.soma, place: node.title)
         }
         .task(id: host.address) { host.soma.reload() }
     }
@@ -201,8 +209,9 @@ struct ConnectionsPanel: View {
         guard !hostInvitation.allSatisfy(\.isWhitespace) else { return }
         let known = Set(hosts.hosts.map(\.address))
         Task {
-            guard await hosts.pair(hostInvitation) else { return }
+            guard await hosts.pair(hostInvitation, named: hostName) else { return }
             hostInvitation = ""
+            hostName = ""
             if selection == .addHost, let new = hosts.hosts.first(where: { !known.contains($0.address) }) { selection = .node(.host(new.address)) }
         }
     }

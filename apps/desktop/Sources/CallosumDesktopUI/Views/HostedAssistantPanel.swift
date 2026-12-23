@@ -32,10 +32,10 @@ struct HostedAssistantPanel: View {
         switch host.assistants {
         case .idle, .loading: LoadingView(title: "Loading assistants…")
         case .failed(let message):
-            FailureView(title: "Could Not Reach \(address)", message: message) { host.reload(executable: model.callosum) }
+            FailureView(title: "Could Not Reach \(model.personalHosts.title(of: address))", message: message) { host.reload(executable: model.callosum) }
         case .loaded:
             ContentUnavailableView("Assistant Unavailable", systemImage: "archivebox",
-                                   description: Text("It was archived or is no longer on \(address)."))
+                                   description: Text("It was archived or is no longer on \(model.personalHosts.title(of: address))."))
         }
     }
 }
@@ -45,6 +45,8 @@ private struct HostedAssistantSettings: View {
     let host: PersonalHost
     @Bindable var editor: HostedAssistantEditor
     @State private var confirmsRemoval = false
+    /// What the user calls the host.
+    private var place: String { model.personalHosts.title(of: editor.host) }
 
     var body: some View {
         Group {
@@ -55,6 +57,8 @@ private struct HostedAssistantSettings: View {
             case .loaded(let detail): settings(detail)
             }
         }
+        .modifier(HostSomaApprovalPresentation(hosts: model.personalHosts))
+
         .task {
             async let detail: Void = editor.reload().value
             async let servers: Void = host.integrations.reload()
@@ -77,17 +81,17 @@ private struct HostedAssistantSettings: View {
             AssistantAvatarView(avatar: assistant.avatar).frame(width: 56, height: 56)
             VStack(alignment: .leading, spacing: 3) {
                 Text(assistant.name).font(.title.bold()).accessibilityAddTraits(.isHeader)
-                Text("On \(editor.host) · Created \(assistant.created.formatted(date: .abbreviated, time: .omitted))")
+                Text("On \(place) · Created \(assistant.created.formatted(date: .abbreviated, time: .omitted))")
                     .foregroundStyle(.secondary).textSelection(.enabled)
             }
             Spacer()
             if editor.isChanging { ProgressView().controlSize(.small) }
             Button("Refresh", systemImage: "arrow.clockwise", action: refresh)
-                .labelStyle(.iconOnly).help("Read these settings from \(editor.host) again")
+                .labelStyle(.iconOnly).help("Read these settings from \(place) again")
             Button("Remove Assistant…", role: .destructive) { confirmsRemoval = true }
                 .disabled(!editor.canRemove)
         }
-        .alert("Remove \(assistant.name) from \(editor.host)?", isPresented: $confirmsRemoval) {
+        .alert("Remove \(assistant.name) from \(place)?", isPresented: $confirmsRemoval) {
             Button("Remove Assistant", role: .destructive) { Task { await model.removeHostedAssistant(editor) } }
             Button("Cancel", role: .cancel) {}
         } message: {
@@ -128,14 +132,15 @@ private struct HostedAssistantSettings: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Default Model").font(.headline)
                 Text(names.isEmpty ? soma.summary : soma.modelName).foregroundStyle(.secondary)
-                Text("Shared by every assistant on \(editor.host).").font(.caption).foregroundStyle(.secondary)
+                Text("Shared by every assistant on \(place).").font(.caption).foregroundStyle(.secondary)
                 if let failure = soma.failure {
                     Label(failure, systemImage: "exclamationmark.triangle").textSelection(.enabled)
                 }
             }
             Spacer()
+            HostSomaApprovalButton(hosts: model.personalHosts, host: host)
             if soma.canChooseModel {
-                SomaModelPicker(soma: soma, source: editor.host)
+                SomaModelPicker(soma: soma, source: place)
             }
         }
     }
@@ -180,7 +185,7 @@ private struct HostedAssistantSettings: View {
                 }
             }
             HStack {
-                TextField("Objective in the workspace of \(editor.host)", text: $editor.objective, axis: .vertical)
+                TextField("Objective in the workspace of \(place)", text: $editor.objective, axis: .vertical)
                     .lineLimit(1...4)
                 Button("Assign") { Task { await editor.assign() } }.disabled(!editor.canAssign)
             }

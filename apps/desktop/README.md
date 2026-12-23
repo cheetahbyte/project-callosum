@@ -164,9 +164,9 @@ This is not the same as pairing with a [Personal Host](#personal-hosts), which l
 
 ## Personal hosts
 
-Pair this Mac with an assistant host that runs on another computer: open **Settings → Connections**, click **Pair a Host…**, paste the single-use invitation and click **Pair This Mac**. The app runs `callosum device redeem` with the invitation on stdin and keeps the returned credential in your Keychain. The host’s address identifies it in the app.
+Pair this Mac with an assistant host that runs on another computer: open **Settings → Connections**, click **Pair a Host…**, paste the single-use invitation and click **Pair This Mac**. The app runs `callosum device redeem` with the invitation on stdin and keeps the returned credential in your Keychain. Give the host a name while pairing, or later by selecting it under **Settings → Connections**. The app then shows the name instead of the address; hosts that share a name show both. Names stay on this Mac, and the address still identifies the host. Removing a host forgets its name.
 
-Its assistants appear in the main sidebar below this Mac’s, with the address beside the name. Each chat stays with the host that owns it, even if names or IDs match. The app uses `callosum host assistant --credential-file -` with the credential on stdin, never as an argument.
+Its assistants appear in the main sidebar below this Mac’s, with the host beside the name. Each chat stays with the host that owns it, even if names or IDs match. The app uses `callosum host assistant --credential-file -` with the credential on stdin, never as an argument.
 
 - **Lifetime.** A reply belongs to the host. Quitting or losing the connection does not stop it. The app reads the chat until the host reports the result; after a restart, open the chat to see it.
 - **Stop** asks that host to stop that assistant’s reply. If the request fails, the reply is shown as still running.

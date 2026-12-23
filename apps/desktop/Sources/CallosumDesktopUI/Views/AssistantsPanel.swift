@@ -160,7 +160,7 @@ private struct NewAssistantForm: View {
         if !hosts.isEmpty || model.newAssistantHost != nil {
             Picker("Create on", selection: $model.newAssistantHost) {
                 Text("This Mac").tag(String?.none)
-                ForEach(hosts) { Text(verbatim: $0.address).tag(Optional($0.address)) }
+                ForEach(hosts) { Text(verbatim: model.personalHosts.title(of: $0.address)).tag(Optional($0.address)) }
                 if let gone = model.newAssistantHost, host == nil {
                     Text("\(gone) (not paired)").tag(Optional(gone))
                 }

@@ -128,18 +128,19 @@ struct SidebarView: View {
         }
         if let failure = host.failure {
             HStack(spacing: 6) {
-                Text("Couldn’t reach \(host.address)").lineLimit(1).truncationMode(.middle).help(failure)
+                Text("Couldn’t reach \(model.personalHosts.title(of: host.address))").lineLimit(1).truncationMode(.middle).help(failure)
                 Button("Try Again") { host.reload(executable: model.callosum) }.buttonStyle(.link)
             }
             .font(.caption).foregroundStyle(.secondary).padding(8)
         } else if host.assistants == .loading {
-            note("Connecting to \(host.address)…")
+            note("Connecting to \(model.personalHosts.title(of: host.address))…")
         }
     }
 
     /// The host tells apart assistants that share a name or even an ID.
     private func assistantRow(_ assistant: Assistant, host: String?, open: @escaping () -> Void) -> some View {
         let shown = model.standaloneChat
+        let hostTitle = host.map(model.personalHosts.title(of:))
         let selected = !model.showingSettings && shown?.assistant.id == assistant.id && shown?.host == host
         return Button(action: open) {
             HStack(spacing: 9) {
@@ -147,8 +148,8 @@ struct SidebarView: View {
                     .frame(width: 18, height: 18)
                 Text(assistant.name).lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: 0)
-                if let host {
-                    Text(host).font(.caption).fontWeight(.regular).foregroundStyle(.secondary)
+                if let hostTitle {
+                    Text(verbatim: hostTitle).font(.caption).fontWeight(.regular).foregroundStyle(.secondary)
                         .lineLimit(1).truncationMode(.middle)
                 }
                 AssistantWorkingIndicator(model: model, id: assistant.id, host: host)
@@ -156,7 +157,7 @@ struct SidebarView: View {
         }
         .buttonStyle(NavigationRow(selected: selected))
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .help(host.map { "Chat with \(assistant.name) on \($0)" } ?? "Chat with \(assistant.name)")
+        .help(hostTitle.map { "Chat with \(assistant.name) on \($0)" } ?? "Chat with \(assistant.name)")
     }
 
     private func sectionHeader(_ title: String, expanded: Binding<Bool>) -> some View {

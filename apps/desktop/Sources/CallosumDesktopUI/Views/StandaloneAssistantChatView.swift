@@ -54,7 +54,7 @@ struct StandaloneAssistantChatView: View {
         .modifier(AcceptsAttachments(attachments: $chat.attachments, focused: focused, enabled: chat.isActive != false))
         .modifier(MarksRepliesRead(chat: chat, viewer: .window))
         .sheet(item: Binding(get: { chat.projectResult }, set: { if $0 == nil { chat.closeProjectWork() } })) {
-            HostedProjectWorkView(chat: chat, result: $0)
+            HostedProjectWorkView(chat: chat, hostTitle: hostTitle, result: $0)
         }
         .onDisappear { chat.closeProjectWork() }
         .toolbar {
@@ -66,7 +66,7 @@ struct StandaloneAssistantChatView: View {
             .sharedBackgroundVisibility(.hidden)
         }
         .navigationTitle(chat.assistant.name)
-        .navigationSubtitle([chat.host, chat.replyActivity == nil && chat.hasRunningWork ? "Working…" : nil]
+        .navigationSubtitle([hostTitle, chat.replyActivity == nil && chat.hasRunningWork ? "Working…" : nil]
             .compactMap(\.self).joined(separator: " · "))
         .onChange(of: app.wantsComposerFocus, initial: true) { _, wantsFocus in
             if wantsFocus {
@@ -75,6 +75,8 @@ struct StandaloneAssistantChatView: View {
             }
         }
     }
+
+    private var hostTitle: String? { chat.host.map(app.personalHosts.title(of:)) }
 
     /// The latest listing wins: a look applied in chat shows without reopening the chat.
     private var avatar: AssistantAvatar? {
@@ -99,7 +101,7 @@ struct StandaloneAssistantChatView: View {
             case .idle, .loading:
                 ProgressView("Loading chat…").controlSize(.small)
             case .failed(let reason):
-                Text(chat.host.map { "Couldn’t reach \($0). A reply in progress may still be running there." }
+                Text(hostTitle.map { "Couldn’t reach \($0). A reply in progress may still be running there." }
                      ?? "Couldn’t load the saved messages.").foregroundStyle(.secondary)
                 Text(reason).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
                 Button("Try Again") { chat.reload() }.buttonStyle(.link)

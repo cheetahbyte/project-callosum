@@ -197,11 +197,17 @@ final class PersonalHostsModel {
     func offerApproval(for host: PersonalHost) async {
         guard approval == nil, canOfferApproval(for: host), let command = try? await host.connection(),
               self.host(host.address) === host, approval == nil else { return }
-        approval = HostSomaApproval.offer(authority: authority, command: command, title: host.address,
+        approval = HostSomaApproval.offer(authority: authority, command: command, title: title(of: host.address),
                                           address: host.address, credential: command.credential, retryDelay: retryDelay)
     }
     /// Without a credential store the app has no personal hosts.
     var isAvailable: Bool { store != nil }
+
+    /// What the user calls each host, by address. Only this Mac knows them, and
+    /// nothing is identified by them.
+    private(set) var names: [String: String]
+    private static let namesKey = "personalHostNames"
+    @ObservationIgnored private let defaults: UserDefaults
 
     @ObservationIgnored private let store: (any HostCredentialStore)?
     @ObservationIgnored private let retryDelay: Duration
@@ -213,13 +219,33 @@ final class PersonalHostsModel {
 
     @ObservationIgnored private let suggestion: SomaServerSuggestion?
 
-    init(store: (any HostCredentialStore)?, retryDelay: Duration, suggestion: SomaServerSuggestion? = nil, executable: @escaping @MainActor () -> URL?,
+    init(store: (any HostCredentialStore)?, defaults: UserDefaults, retryDelay: Duration, suggestion: SomaServerSuggestion? = nil, executable: @escaping @MainActor () -> URL?,
          onDrop: @escaping @MainActor (String) -> Void) {
         self.store = store
         self.retryDelay = retryDelay
         self.executable = executable
         self.suggestion = suggestion
         self.onDrop = onDrop
+        self.defaults = defaults
+        names = defaults.dictionary(forKey: Self.namesKey) as? [String: String] ?? [:]
+    }
+
+    /// What to show for the host at `address`: its name, or the address if it
+    /// has none. Hosts that share a name also show their addresses.
+    func title(of address: String) -> String {
+        guard let name = name(of: address) else { return address }
+        let isShared = hosts.contains { $0.address != address && self.name(of: $0.address) == name }
+        return isShared ? "\(name) (\(address))" : name
+    }
+
+    private func name(of address: String) -> String? {
+        names[address]?.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Kept as typed, so that a name can be edited in place. A blank one removes it.
+    func rename(_ address: String, to name: String) {
+        names[address] = name.allSatisfy(\.isWhitespace) ? nil : name
+        defaults.set(names, forKey: Self.namesKey)
     }
 
     /// The host paired under `address`; never another one.
@@ -245,8 +271,8 @@ final class PersonalHostsModel {
     }
 
     /// Redeems a single-use invitation and keeps the credential. Returns
-    /// whether this Mac is now paired.
-    func pair(_ invitation: String) async -> Bool {
+    /// whether this Mac is now paired. A blank name keeps an earlier one.
+    func pair(_ invitation: String, named name: String = "") async -> Bool {
         guard let store, !isPairing else { return false }
         guard let executable = executable() else {
             pairingError = "Choose Callosum in Settings."
@@ -278,6 +304,7 @@ final class PersonalHostsModel {
         }
         ordinarySomaHosts.remove(enrollment.address)
         forget(enrollment.address)
+        if !name.allSatisfy(\.isWhitespace) { rename(enrollment.address, to: name) }
         await reload().value
         refreshApprovalSettings()
         if let host = host(enrollment.address) { await offerApproval(for: host) }
@@ -292,6 +319,7 @@ final class PersonalHostsModel {
             storeError = nil
             try? authority.saveCommitment(nil, address: address, credential: Data())
             forget(address)
+            rename(address, to: "")
         } catch {
             storeError = error.localizedDescription
         }

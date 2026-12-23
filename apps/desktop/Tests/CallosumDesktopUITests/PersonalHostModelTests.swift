@@ -20,6 +20,48 @@ import Testing
         #expect(reopened.personalHosts.hosts.first?.assistants.value?.map(\.id) == ["assistant-1"])
     }
 
+    @Test func aHostIsShownByItsNameAndStillFoundByItsAddress() async throws {
+        let h = try Harness(paired: ["box-b:1"])
+        defer { h.fixture.remove() }
+        await h.app.refresh().value
+        let hosts = h.app.personalHosts
+        #expect(hosts.title(of: "box-b:1") == "box-b:1")
+        #expect(await hosts.pair("invite-box-a", named: " Home server "))
+        #expect(hosts.title(of: "box-a:1") == "Home server")
+        #expect(Topology(h.app).node(.host("box-a:1"))?.title == "Home server")
+        #expect(SettingsSidebar(model: h.app).assistants.map(\.host).contains("Home server"))
+        #expect(h.app.menuBarTarget("host:box-a:1/assistant-1")?.label == "Ada — Home server", "a saved choice survives naming")
+        let chat = try await h.open("box-a:1")
+        hosts.rename("box-a:1", to: "Office")
+        #expect(h.app.standaloneChat === chat && chat.host == "box-a:1")
+
+        // Two hosts with one name must stay distinguishable.
+        hosts.rename("box-b:1", to: "Office ")
+        #expect(hosts.title(of: "box-a:1") == "Office (box-a:1)")
+        #expect(hosts.title(of: "box-b:1") == "Office (box-b:1)")
+        hosts.rename("box-b:1", to: "  ")
+        #expect(hosts.title(of: "box-b:1") == "box-b:1")
+        #expect(hosts.title(of: "box-a:1") == "Office")
+    }
+
+    @Test func aHostKeepsItsNameUntilItIsRemoved() async throws {
+        let h = try Harness(paired: [])
+        defer { h.fixture.remove() }
+        await h.app.refresh().value
+        #expect(await h.app.personalHosts.pair("expired", named: "Nobody") == false)
+        #expect(h.app.personalHosts.names.isEmpty)
+        #expect(await h.app.personalHosts.pair("invite-box-a", named: "Home server"))
+        let reopened = h.reopen()
+        await reopened.refresh().value
+        #expect(reopened.personalHosts.title(of: "box-a:1") == "Home server")
+        // Pairing again without a name is not a wish to lose it.
+        #expect(await reopened.personalHosts.pair("invite-box-a"))
+        #expect(reopened.personalHosts.title(of: "box-a:1") == "Home server")
+        await reopened.personalHosts.remove("box-a:1")
+        #expect(await reopened.personalHosts.pair("invite-box-a"))
+        #expect(reopened.personalHosts.title(of: "box-a:1") == "box-a:1")
+    }
+
     @Test func refusedInvitationPairsNothingAndSaysWhy() async throws {
         let h = try Harness(paired: [])
         defer { h.fixture.remove() }
@@ -432,6 +474,8 @@ import Testing
         let app: AppModel
         let store = MemoryCredentials()
         private let environment: [String: String]
+        /// Kept across launches, like the credentials.
+        private let defaults = UserDefaults(suiteName: "personal-hosts-\(UUID())")!
 
         init(paired: [String]) throws {
             let f = try Fixture()
@@ -524,15 +568,15 @@ import Testing
                 esac
                 """#)
             environment = ["PATH": "", "CALLOSUM_BIN": bin.path]
-            app = Self.launch(environment, store)
+            app = Self.launch(environment, store, defaults)
         }
 
-        private static func launch(_ environment: [String: String], _ store: MemoryCredentials) -> AppModel {
-            AppModel(defaults: UserDefaults(suiteName: "personal-hosts-\(UUID())")!, environment: environment,
+        private static func launch(_ environment: [String: String], _ store: MemoryCredentials, _ defaults: UserDefaults) -> AppModel {
+            AppModel(defaults: defaults, environment: environment,
                      hostReconnectDelay: .milliseconds(20), hostCredentials: store)
         }
 
-        func reopen() -> AppModel { Self.launch(environment, store) }
+        func reopen() -> AppModel { Self.launch(environment, store, defaults) }
 
         func host(_ address: String, in app: AppModel? = nil) throws -> PersonalHost {
             try #require((app ?? self.app).personalHosts.hosts.first { $0.address == address })

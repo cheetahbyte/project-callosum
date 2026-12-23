@@ -27,6 +27,7 @@ struct SettingsSidebar: View {
     struct AssistantRow: Identifiable {
         let id: Destination
         let name: String
+        /// What the user calls the host it belongs to, or nil for this Mac.
         var host: String?
     }
 
@@ -34,7 +35,8 @@ struct SettingsSidebar: View {
         (model.assistants.assistants.value ?? []).map { AssistantRow(id: .assistant($0.name), name: $0.name) }
             + model.personalHosts.hosts.flatMap { host in
                 (host.assistants.value ?? []).map {
-                    AssistantRow(id: .hostedAssistant(host: host.address, id: $0.id), name: $0.name, host: host.address)
+                    AssistantRow(id: .hostedAssistant(host: host.address, id: $0.id), name: $0.name,
+                                 host: model.personalHosts.title(of: host.address))
                 }
             }
     }

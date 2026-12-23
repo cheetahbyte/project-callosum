@@ -159,7 +159,7 @@ public final class AppModel {
     /// The runtimes on other computers this Mac is paired with.
     @ObservationIgnored private(set) lazy var personalHosts: PersonalHostsModel = {
         let hosts = PersonalHostsModel(
-            store: hostCredentials, retryDelay: hostReconnectDelay, suggestion: somaServer
+            store: hostCredentials, defaults: defaults, retryDelay: hostReconnectDelay, suggestion: somaServer
         ) { [weak self] in
             self?.callosum
         } onDrop: { [weak self] address in
@@ -226,15 +226,17 @@ public final class AppModel {
     struct MenuBarTarget: Identifiable, Equatable {
         let assistant: Assistant
         let host: String?
+        /// What the user calls the host.
+        var hostTitle: String?
         // Preserve the saved IDs of local choices across upgrades.
         var id: String { host.map { "host:\($0)/\(assistant.id)" } ?? assistant.id }
-        var label: String { host.map { "\(assistant.name) — \($0)" } ?? assistant.name }
+        var label: String { (hostTitle ?? host).map { "\(assistant.name) — \($0)" } ?? assistant.name }
     }
 
     var menuBarTargets: [MenuBarTarget] {
         let local = (assistants.assistants.value ?? []).map { MenuBarTarget(assistant: $0, host: nil) }
         return local + personalHosts.hosts.flatMap { host in
-            (host.assistants.value ?? []).map { MenuBarTarget(assistant: $0, host: host.address) }
+            (host.assistants.value ?? []).map { MenuBarTarget(assistant: $0, host: host.address, hostTitle: personalHosts.title(of: host.address)) }
         }
     }
 
