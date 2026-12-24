@@ -13,6 +13,8 @@ go test ./apps/desktop
 
 With Rust installed, `mise run dev` also builds the pinned [bot-mascot](https://github.com/orbiq-one/bot-mascot) renderer for the animated assistants. Without it they are still drawings.
 
+`mise run desktop:package` builds `apps/desktop/.build/Callosum.app`, signed ad hoc for this Mac, with the command and renderer inside. It installs nothing.
+
 Settings are in `desktop.json` in your user configuration directory (`~/Library/Application Support/Callosum` on macOS). Set `CALLOSUM_DESKTOP_CONFIG` to use another file.
 
 | Shortcut | Action |

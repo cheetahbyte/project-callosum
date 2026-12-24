@@ -14,6 +14,10 @@ fi
 exec apps/desktop/.build/dev/callosum-desktop
 """
 
+[tasks."desktop:package"]
+description = "Build the MyGo desktop as apps/desktop/.build/Callosum.app (needs Rust and Xcode)"
+run = "scripts/build-mygo-desktop.sh"
+
 [tasks."desktop:mascot"]
 description = "Build the pinned bot-mascot framework for assistant avatars (needs Rust)"
 run = "scripts/build-bot-mascot.sh"

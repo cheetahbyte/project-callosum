@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"image"
+	"log"
 	"reflect"
 	"regexp"
 	"time"
@@ -112,11 +113,12 @@ func (a *app) face(c *chat) *face {
 	a.faces[c.assistant] = f
 	go func() {
 		renderer, err := newMascot(f.look, mascotPixels)
-		if err != nil {
-			return
+		var frame *image.RGBA
+		if err == nil {
+			frame, err = renderer.render(false, time.Now())
 		}
-		frame, err := renderer.render(false, time.Now())
 		if err != nil {
+			log.Printf("showing a still avatar: %v", err)
 			return
 		}
 		a.ui.Post(func() {
@@ -154,7 +156,8 @@ func (f *face) next(still bool) {
 		frame, err := f.renderer.render(working, time.Now())
 		f.app.ui.Post(func() {
 			if err != nil {
-				return // keep the last frame
+				log.Printf("keeping the last avatar frame: %v", err)
+				return
 			}
 			f.busy, f.last = false, time.Now()
 			f.bitmap.Update(frame)

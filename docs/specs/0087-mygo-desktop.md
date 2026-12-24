@@ -19,7 +19,7 @@ Controls of the Codex app that Callosum has no behavior for are left out instead
 
 ## Not yet
 
-Creating and editing assistants, avatar proposals, skills, questions, subagents, settings, Soma sign-in, paired hosts, Computers, the menu bar, notifications, light mode, packaging and signing. Use the SwiftUI app for these.
+Creating and editing assistants, avatar proposals, skills, questions, subagents, settings, Soma sign-in, paired hosts, Computers, the menu bar, notifications, light mode, installation, releases and Developer ID signing. Use the SwiftUI app for these.
 
 ## Proof
 
