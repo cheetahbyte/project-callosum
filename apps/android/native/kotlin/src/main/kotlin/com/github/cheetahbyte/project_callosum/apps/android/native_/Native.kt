@@ -1,7 +1,12 @@
 package com.github.cheetahbyte.project_callosum.apps.android.native_
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import android.widget.FrameLayout
+import androidx.core.content.FileProvider
+import java.io.File
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -27,6 +32,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import dev.mygo.Native
+
+class CallosumUpdateFileProvider : FileProvider()
 
 fun makeScreen(): Screen = CallosumScreenView(Native.activity ?: Native.context)
 
@@ -70,6 +77,39 @@ private class CallosumScreenView(context: Context) : FrameLayout(context), Scree
 
     override fun onAction(fn: (String) -> Unit) {
         store.setActionListener(fn)
+    }
+
+    override fun cacheDir(): String {
+        val dir = File(context.cacheDir, "updates")
+        dir.mkdirs()
+        return dir.absolutePath
+    }
+
+    override fun installAPK(path: String) {
+        val appContext = context.applicationContext
+        val file = File(path)
+        if (!file.exists()) {
+            throw IllegalStateException("Update file not found.")
+        }
+        if (!appContext.packageManager.canRequestPackageInstalls()) {
+            val settingsIntent = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:${appContext.packageName}"),
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            appContext.startActivity(settingsIntent)
+            throw IllegalStateException("Allow “Install unknown apps” for Callosum, then tap Install again.")
+        }
+        val uri = FileProvider.getUriForFile(
+            appContext,
+            "${appContext.packageName}.updates.fileprovider",
+            file,
+        )
+        val installIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        appContext.startActivity(installIntent)
     }
 }
 

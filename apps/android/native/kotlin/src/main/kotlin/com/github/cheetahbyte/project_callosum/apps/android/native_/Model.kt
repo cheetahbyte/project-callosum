@@ -113,6 +113,15 @@ data class OpenChat(
     val unsent: String,
 )
 
+data class UpdateInfo(
+    val current: String = "",
+    val status: String = "idle",
+    val version: String = "",
+    val notes: String = "",
+    val progress: Float = 0f,
+    val problem: String = "",
+)
+
 data class AppState(
     val phase: Phase = Phase.CONNECTING,
     val host: String = "",
@@ -122,6 +131,7 @@ data class AppState(
     val assistants: List<Assistant> = emptyList(),
     val chats: List<Chat> = emptyList(),
     val open: OpenChat? = null,
+    val update: UpdateInfo = UpdateInfo(),
 )
 
 class CallosumStore {
@@ -289,6 +299,20 @@ fun parseAppState(raw: String): AppState {
         )
     }
 
+    val updateObj = obj.optJSONObject("update")
+    val update = if (updateObj != null) {
+        UpdateInfo(
+            current = updateObj.optString("current", ""),
+            status = updateObj.optString("status", "idle"),
+            version = updateObj.optString("version", ""),
+            notes = updateObj.optString("notes", ""),
+            progress = updateObj.optDouble("progress", 0.0).toFloat(),
+            problem = updateObj.optString("problem", ""),
+        )
+    } else {
+        UpdateInfo()
+    }
+
     return AppState(
         phase = Phase.from(obj.optString("phase", "connecting")),
         host = obj.optString("host", ""),
@@ -298,6 +322,7 @@ fun parseAppState(raw: String): AppState {
         assistants = assistants,
         chats = chats,
         open = open,
+        update = update,
     )
 }
 

@@ -1,10 +1,12 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log"
 	"os"
+	"sync"
 
 	"github.com/egoist/mygo"
 
@@ -19,6 +21,8 @@ const (
 type screenSink interface {
 	SetState(stateJSON string)
 	OnAction(fn func(actionJSON string))
+	CacheDir() string
+	InstallAPK(path string) error
 }
 
 type secretStore struct{}
@@ -42,24 +46,68 @@ type uiAction struct {
 	Option   string `json:"option"`
 }
 
-func runBridge(screen screenSink) {
-	wireBridge(screen, secretStore{})
+type uiState struct {
+	phone.State
+	Update updateState `json:"update"`
 }
 
-func wireBridge(screen screenSink, store phone.Credentials) {
-	states := make(chan phone.State, 1)
-	app := phone.New(store, func(state phone.State) {
+func runBridge(screen screenSink) {
+	wireBridge(screen, secretStore{}, mygo.App.Version(), os.Getenv(updateFeedVariable))
+}
+
+func wireBridge(screen screenSink, store phone.Credentials, version, feedURL string) {
+	var mu sync.Mutex
+	var latestPhone phone.State
+	var hasPhone bool
+	latestUpdate := updateState{Current: version, Status: "idle"}
+
+	dirty := make(chan struct{}, 1)
+	notify := func() {
 		select {
-		case <-states:
+		case dirty <- struct{}{}:
 		default:
 		}
-		states <- state
+	}
+
+	updater := newAppUpdater(
+		version,
+		feedURL,
+		screen.CacheDir(),
+		func(st updateState) {
+			mu.Lock()
+			latestUpdate = st
+			mu.Unlock()
+			notify()
+		},
+		screen.InstallAPK,
+	)
+	mu.Lock()
+	latestUpdate = updater.snapshot()
+	mu.Unlock()
+
+	app := phone.New(store, func(state phone.State) {
+		mu.Lock()
+		latestPhone = state
+		hasPhone = true
+		mu.Unlock()
+		notify()
 	})
+
 	shown := make(chan struct{}, 1)
 	go func() {
 		<-shown
-		for state := range states {
-			raw, err := json.Marshal(state)
+		for range dirty {
+			mu.Lock()
+			if !hasPhone {
+				mu.Unlock()
+				continue
+			}
+			snapshot := uiState{
+				State:  latestPhone,
+				Update: latestUpdate,
+			}
+			mu.Unlock()
+			raw, err := json.Marshal(snapshot)
 			if err != nil {
 				log.Printf("could not encode state: %v", err)
 				continue
@@ -67,6 +115,7 @@ func wireBridge(screen screenSink, store phone.Credentials) {
 			screen.SetState(string(raw))
 		}
 	}()
+
 	actions := make(chan uiAction, 64)
 	screen.OnAction(func(raw string) {
 		var x uiAction
@@ -76,12 +125,12 @@ func wireBridge(screen screenSink, store phone.Credentials) {
 	})
 	go func() {
 		for x := range actions {
-			perform(app, x, shown)
+			perform(app, updater, x, shown)
 		}
 	}()
 }
 
-func perform(app *phone.App, x uiAction, shown chan<- struct{}) {
+func perform(app *phone.App, updater *appUpdater, x uiAction, shown chan<- struct{}) {
 	switch x.Do {
 	case "shown":
 		select {
@@ -92,6 +141,7 @@ func perform(app *phone.App, x uiAction, shown chan<- struct{}) {
 		if invitation := os.Getenv(invitationVariable); invitation != "" {
 			app.Pair(invitation)
 		}
+		go updater.Check(context.Background(), true)
 	case "foreground":
 		app.SetActive(true)
 	case "background":
@@ -112,5 +162,9 @@ func perform(app *phone.App, x uiAction, shown chan<- struct{}) {
 		app.Stop()
 	case "answer":
 		app.Answer(x.Question, x.Option, x.Text)
+	case "check_update":
+		go updater.Check(context.Background(), false)
+	case "install_update":
+		go updater.Install(context.Background())
 	}
 }

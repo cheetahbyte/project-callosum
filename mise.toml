@@ -70,6 +70,10 @@ run = "scripts/release-ios.command"
 description = "Build the MyGo Android app (APK and AAB) with Material 3 Expressive UI"
 run = "apps/android/build.sh"
 
+[tasks."android:release"]
+description = "Build the Android APK + update.json; --publish uploads them to downloads.orbiq.one"
+run = "scripts/release-android.sh"
+
 [tasks."desktop:install:old"]
 description = "Build, verify and install the previous SwiftUI Callosum.app"
 run = "scripts/install-desktop.sh"

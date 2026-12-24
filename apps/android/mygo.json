@@ -7,6 +7,7 @@
   "android": {
     "minSdk": 26,
     "abis": ["arm64", "amd64"],
+    "permissions": ["REQUEST_INSTALL_PACKAGES"],
     "disableNavigationBarContrast": true,
     "splash": "#FAF8FF",
     "splashDark": "#121318"

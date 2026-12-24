@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Help
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -42,10 +43,12 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeTopAppBar
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -222,6 +225,15 @@ fun HomeScreen(store: CallosumStore) {
                         selected = filter,
                         onSelect = { filter = it },
                     )
+                }
+
+                if (state.update.status in setOf("available", "downloading", "ready")) {
+                    item(key = "update-banner") {
+                        UpdateBanner(
+                            update = state.update,
+                            onInstall = { store.act("install_update") },
+                        )
+                    }
                 }
 
                 if (state.problem.isNotBlank()) {
@@ -778,6 +790,12 @@ private fun HostBottomSheet(
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
 
+            UpdateSheetSection(
+                update = state.update,
+                onCheck = { store.act("check_update") },
+                onInstall = { store.act("install_update") },
+            )
+
             Spacer(Modifier.height(4.dp))
 
             Button(
@@ -818,5 +836,164 @@ private fun HostBottomSheet(
                 }
             },
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun UpdateBanner(
+    update: UpdateInfo,
+    onInstall: () -> Unit,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        shape = RoundedCornerShape(24.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.SystemUpdate,
+                    contentDescription = null,
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = when (update.status) {
+                            "downloading" -> "Downloading Callosum ${update.version}"
+                            "ready" -> "Callosum ${update.version} is ready"
+                            else -> "Callosum ${update.version} is available"
+                        },
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    if (update.problem.isNotBlank()) {
+                        Text(
+                            text = update.problem,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    } else if (update.notes.isNotBlank()) {
+                        Text(
+                            text = update.notes,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f),
+                        )
+                    }
+                }
+                if (update.status != "downloading") {
+                    Button(
+                        onClick = onInstall,
+                        shape = CircleShape,
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    ) {
+                        Text(if (update.status == "ready") "Install" else "Update")
+                    }
+                }
+            }
+            if (update.status == "downloading") {
+                if (update.progress > 0f) {
+                    LinearWavyProgressIndicator(
+                        progress = { update.progress.coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun UpdateSheetSection(
+    update: UpdateInfo,
+    onCheck: () -> Unit,
+    onInstall: () -> Unit,
+) {
+    val statusLabel = when (update.status) {
+        "checking" -> "Checking…"
+        "up_to_date" -> "Up to date"
+        "available" -> "${update.version} available"
+        "downloading" -> if (update.progress > 0f) "Downloading ${(update.progress * 100).toInt()}%" else "Downloading…"
+        "ready" -> "${update.version} ready to install"
+        "error" -> "Check failed"
+        else -> update.current.ifBlank { "—" }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = segmentedItemShape(0, 2),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("App version", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    text = update.current.ifBlank { "—" },
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = segmentedItemShape(1, 2),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Updates", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            text = statusLabel,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    when (update.status) {
+                        "checking", "downloading" -> CircularWavyProgressIndicator(modifier = Modifier.size(24.dp))
+                        "available", "ready" -> {
+                            Button(onClick = onInstall, shape = CircleShape) {
+                                Text(if (update.status == "ready") "Install" else "Update")
+                            }
+                        }
+                        else -> {
+                            FilledTonalButton(onClick = onCheck, shape = CircleShape) {
+                                Text("Check")
+                            }
+                        }
+                    }
+                }
+                if (update.problem.isNotBlank()) {
+                    Text(
+                        text = update.problem,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+        }
     }
 }

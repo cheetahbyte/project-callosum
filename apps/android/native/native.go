@@ -11,4 +11,6 @@ type Screen interface {
 	native.View
 	SetState(stateJSON string)
 	OnAction(fn func(actionJSON string))
+	CacheDir() string
+	InstallAPK(path string) error
 }

@@ -60,6 +60,9 @@ func (f *fakeScreen) OnAction(fn func(string)) {
 	f.mu.Unlock()
 }
 
+func (f *fakeScreen) CacheDir() string        { return "" }
+func (f *fakeScreen) InstallAPK(string) error { return nil }
+
 func (f *fakeScreen) emit(action string) {
 	f.mu.Lock()
 	fn := f.onAct
@@ -71,7 +74,7 @@ func (f *fakeScreen) emit(action string) {
 
 func TestBridgeWaitsForShownAndEmitsUnpairedState(t *testing.T) {
 	screen := newFakeScreen()
-	wireBridge(screen, &memoryCredentials{})
+	wireBridge(screen, &memoryCredentials{}, "0.1.0", "http://127.0.0.1:1/unused")
 
 	select {
 	case st := <-screen.states:
