@@ -11,7 +11,7 @@ import (
 )
 
 func (a *app) reviewView() {
-	ui.Column().Style(s.Width(reviewWidth), s.NoShrink(true), s.Height(s.Fill), s.BorderWidth(0, 0, 0, 1), s.BorderColor(colBorder)).Children(func() {
+	ui.Column().Style(s.Width(reviewWidth), s.NoShrink(true), s.Height(s.Fill), s.Background(colCanvas), s.BorderWidth(0, 0, 0, 1), s.BorderColor(colBorder)).Children(func() {
 		ui.Row().DragWindow().Style(s.Width(s.Fill), s.Height(topBarHeight), s.NoShrink(true), s.Padding(0, 10, 0, 20), s.Align(s.Center), s.Gap(8)).Children(func() {
 			ui.Text("Changes").Style(s.FontSize(14), s.FontWeight(s.Medium))
 			ui.Text(func() string { return a.report.Get().Branch }).Style(s.FontSize(13), s.TextColor(colMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))

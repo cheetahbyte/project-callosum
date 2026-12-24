@@ -16,26 +16,39 @@ import (
 
 const assistantPoll = 10 * time.Second
 
-func newAssistants() *ui.Signal[[]runtime.AssistantItem] {
-	return ui.NewSignalFunc[[]runtime.AssistantItem](nil, func(x, y []runtime.AssistantItem) bool { return reflect.DeepEqual(x, y) })
+// assistant is one of this Mac, or of the paired host at Host.
+type assistant struct {
+	runtime.AssistantItem
+	Host string
+}
+
+func (x assistant) key() string {
+	if x.Host == "" {
+		return x.ID
+	}
+	return x.Host + "/" + x.ID
+}
+
+func newAssistants() *ui.Signal[[]assistant] {
+	return ui.NewSignalFunc[[]assistant](nil, func(x, y []assistant) bool { return reflect.DeepEqual(x, y) })
 }
 
 // assistantChat returns the main chat of an assistant and takes over its current
 // name and look. It writes signals, so views read helpers instead.
-func (a *app) assistantChat(item runtime.AssistantItem) *chat {
-	c := a.helpers[item.ID]
+func (a *app) assistantChat(item assistant) *chat {
+	c := a.helpers[item.key()]
 	if c == nil {
 		c = newChat()
-		c.assistant = item.ID
-		c.choice = ui.NewSignal(a.cfg.AssistantModels[item.ID])
-		a.helpers[item.ID] = c
+		c.assistant, c.host, c.key = item.ID, item.Host, item.key()
+		c.choice = ui.NewSignal(a.cfg.AssistantModels[c.key])
+		a.helpers[c.key] = c
 	}
 	c.look = item.Avatar
 	c.title.Set(item.Name)
 	return c
 }
 
-func (a *app) openAssistant(item runtime.AssistantItem) {
+func (a *app) openAssistant(item assistant) {
 	c := a.assistantChat(item)
 	if a.current.Peek() != c {
 		a.markNew(c)
@@ -68,18 +81,35 @@ func (a *app) refreshAssistants() {
 			if a.assistantsPoll.done(err) {
 				a.notice.Set("Could not read your assistants: " + err.Error())
 			}
-			if err != nil {
-				return
+			if err == nil {
+				a.takeAssistants("", items)
 			}
-			for _, item := range items {
-				c := a.assistantChat(item)
-				if c.live.Peek() == nil && !c.loading.Peek() {
-					a.load(c)
-				}
-			}
-			a.assistants.Set(items)
 		})
 	}()
+}
+
+// takeAssistants replaces the listed assistants of one host, "" for this Mac,
+// and looks for new replies in their chats.
+func (a *app) takeAssistants(host string, items []runtime.AssistantItem) {
+	byHost := map[string][]assistant{}
+	for _, x := range a.assistants.Peek() {
+		if x.Host != host {
+			byHost[x.Host] = append(byHost[x.Host], x)
+		}
+	}
+	for _, item := range items {
+		x := assistant{AssistantItem: item, Host: host}
+		c := a.assistantChat(x)
+		if c.live.Peek() == nil && !c.loading.Peek() {
+			a.load(c)
+		}
+		byHost[host] = append(byHost[host], x)
+	}
+	next := byHost[""]
+	for _, h := range a.hosts.Peek() {
+		next = append(next, byHost[h.address]...)
+	}
+	a.assistants.Set(next)
 }
 
 func settled(t *turn) bool {
@@ -97,15 +127,21 @@ func (a *app) noteReplies(c *chat) {
 	if len(turns) > 0 {
 		last = turns[len(turns)-1].runID
 	}
-	seen, known := a.cfg.Seen[c.assistant]
+	seen, known := a.cfg.Seen[c.key]
 	at := slices.IndexFunc(turns, func(t *turn) bool { return t.runID == seen })
+	if c.counted && known && (seen == "" || at >= 0) {
+		for _, t := range turns[at+1:] {
+			a.announce(c, t)
+		}
+	}
+	c.counted = true
 	if known && a.current.Peek() != c && (seen == "" || at >= 0) {
 		c.unread.Set(len(turns) - at - 1)
 		return
 	}
 	c.unread.Set(0)
 	if !known || seen != last {
-		a.cfg.Seen[c.assistant] = last
+		a.cfg.Seen[c.key] = last
 		a.save()
 	}
 }
@@ -120,12 +156,26 @@ func (a *app) markNew(c *chat) {
 	}
 }
 
-func (a *app) assistantRow(item runtime.AssistantItem) {
-	c := a.helpers[item.ID]
-	ui.Row().Label(item.Name).Style(styleRow, s.When(func() bool { return a.current.Get() == c }, styleRowSelected)).
+func (a *app) assistantRow(item assistant) {
+	c := a.helpers[item.key()]
+	h := a.host(item.Host)
+	ui.Row().Label(func() string {
+		if h == nil {
+			return item.Name
+		}
+		return item.Name + " on " + h.title()
+	}).Style(styleRow, s.When(func() bool { return a.current.Get() == c }, styleRowSelected)).
 		OnClick(func() { a.openAssistant(item) }).Children(func() {
 		ui.Icon(avatarIcon(item.Avatar)).Style(square(16))
 		ui.Text(item.Name).Style(styleRowText)
+		if h != nil {
+			ui.Text(func() string {
+				if h.state.Get() == hostOffline {
+					return "Offline"
+				}
+				return h.title()
+			}).Tooltip(h.address).Style(s.FontSize(12), s.TextColor(colFaint), s.SingleLine(true), s.MaxWidth(90))
+		}
 		asks := ui.NewMemo(func() bool { return len(a.questionsOf(c)) > 0 })
 		ui.Show(asks, func() {
 			ui.Box().Label("Waiting for your answer").Tooltip("Waiting for your answer").Style(square(18), s.Radius(9), s.Align(s.Center), s.Justify(s.Center), s.Background(colOrange), s.TextColor(s.Hex("#FFFFFF"))).Children(func() {
@@ -147,10 +197,16 @@ func (a *app) assistantRow(item runtime.AssistantItem) {
 	})
 }
 
-func (a *app) workRow(w runtime.ProjectWorkItem) {
+func (a *app) workRow(c *chat, w runtime.ProjectWorkItem) {
 	state := map[string]string{"completed": "Done", "running": "Working", "failed": "Failed", "cancelled": "Stopped"}[w.Outcome]
 	ui.Row().Label("Open work in "+w.ProjectName).Style(s.Width(s.Fill), s.Height(40), s.Padding(0, 14), s.Gap(9), s.Align(s.Center), s.Radius(12),
-		s.Background(colStrip), s.Cursor(s.CursorPointer), s.Hover(s.Background(colSelected))).OnClick(func() { a.openWork(w) }).Children(func() {
+		s.Background(colStrip), s.Cursor(s.CursorPointer), s.Hover(s.Background(colSelected))).OnClick(func() {
+		if c.host != "" {
+			a.openHostedWork(c, w)
+			return
+		}
+		a.openWork(w)
+	}).Children(func() {
 		ui.Icon(iconFolder.get()).Style(square(16), s.TextColor(colMuted))
 		ui.Text(w.ProjectName).Style(styleRowText)
 		ui.Text(cmp.Or(state, "Outcome unknown")).Style(s.FontSize(13), s.TextColor(colMuted))

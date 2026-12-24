@@ -14,25 +14,40 @@ import (
 func (a *app) view() {
 	c := ui.Current()
 	a.ui = c
-	c.SetTheme(appTheme())
-	c.Root().Style(s.Background(colCanvas))
+	a.applyTheme()
+	vibrant := c.Vibrancy()
+	c.Root().Style(s.Dynamic(func() s.Attr {
+		if vibrant.Get() {
+			return s.Background(s.Transparent)
+		}
+		return s.Background(colCanvas)
+	}))
+	ui.Shortcut(ui.Cmd, ui.KeyComma, func() { a.openSettings("general") })
 	ui.Shortcut(ui.Cmd, ui.KeyN, a.newChat)
 	ui.Shortcut(ui.Cmd, ui.KeyR, a.refresh)
 	ui.Shortcut(ui.Cmd, ui.KeyB, func() { a.sidebarOpen.Set(!a.sidebarOpen.Peek()) })
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyR, a.toggleReview)
 	ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch), s.TextColor(colText)).Children(func() {
-		ui.Show(a.sidebarOpen, a.sidebarView)
-		a.mainView()
-		ui.Show(a.reviewOpen, a.reviewView)
+		ui.Show(func() bool { return a.settings.Get() != "" }, a.settingsView, func() {
+			ui.Show(a.sidebarOpen, a.sidebarView)
+			a.mainView()
+			ui.Show(a.reviewOpen, a.reviewView)
+		})
 	})
 	a.refresh()
 	a.pollAssistants()
 	a.pollQuestions()
+	c.Post(func() {
+		for _, h := range a.hosts.Peek() {
+			a.connect(h)
+		}
+	})
+	ui.Current().After(hostPoll, a.pollHosts)
 }
 
 func (a *app) mainView() {
 	bar := ui.Current().TitleBar()
-	ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill)).Children(func() {
+	ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Background(colCanvas)).Children(func() {
 		ui.Row().DragWindow().Style(s.Width(s.Fill), s.Height(topBarHeight), s.NoShrink(true), s.ZIndex(1), s.Align(s.Center), s.Gap(8), s.Dynamic(func() s.Attr {
 			left := float32(14)
 			if !a.sidebarOpen.Get() {
@@ -64,6 +79,10 @@ func (a *app) mainView() {
 			ui.Dynamic(func() {
 				c := a.current.Get()
 				ui.Show(func() bool { return len(c.turns.Get()) > 0 }, func() { a.conversation(c) }, func() { a.empty(c) })
+				if c.workRun != "" {
+					a.readOnlyNote(c)
+					return
+				}
 				if c.assistant != "" {
 					a.messengerComposer(c)
 					a.messengerHeader(c)
@@ -101,7 +120,7 @@ func (a *app) conversation(c *chat) {
 			return
 		}
 		ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(16, 24, 24, 24)).Children(func() {
-			ui.Column().Style(s.Width(s.Fill), s.MaxWidth(contentWidth), s.Gap(14)).Children(func() { a.turnView(t) })
+			ui.Column().Style(s.Width(s.Fill), s.MaxWidth(contentWidth), s.Gap(14)).Children(func() { a.turnView(c, t) })
 		})
 	}).FollowEnd()
 	a.list.Label("Conversation").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
@@ -113,7 +132,7 @@ func bubble(text string) {
 	})
 }
 
-func (a *app) turnView(t *turn) {
+func (a *app) turnView(c *chat, t *turn) {
 	dateView(t)
 	if t.prompt != "" {
 		bubble(t.prompt)
@@ -144,7 +163,7 @@ func (a *app) turnView(t *turn) {
 	})
 	ui.Show(t.expanded, func() { a.workView(t) })
 	markdown.Stream(t.answer, t.done, a.md)
-	ui.For(t.work, func(w runtime.ProjectWorkItem) string { return w.RunID }, a.workRow)
+	ui.For(t.work, func(w runtime.ProjectWorkItem) string { return w.RunID }, func(w runtime.ProjectWorkItem) { a.workRow(c, w) })
 	ui.Show(func() bool { return t.failure.Get() != "" }, func() {
 		ui.Text(t.failure).Selectable().Style(s.FontSize(14), s.TextColor(colRed))
 	})
@@ -172,6 +191,16 @@ func (a *app) workView(t *turn) {
 			ui.Text("No tools used").Style(s.FontSize(13), s.TextColor(colFaint))
 		})
 	})
+}
+
+func (a *app) readOnlyNote(c *chat) {
+	h := a.host(c.host)
+	ui.Text(func() string {
+		if h == nil {
+			return "This work ran on another host. Ask its assistant to continue it."
+		}
+		return "This work ran on " + h.title() + ". Ask its assistant to continue it."
+	}).Style(s.AlignSelf(s.Center), s.Padding(12, 24, 22, 24), s.FontSize(13), s.TextColor(colMuted))
 }
 
 func projectName(dir string) string {

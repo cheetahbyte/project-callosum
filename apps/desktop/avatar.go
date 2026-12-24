@@ -106,11 +106,11 @@ type face struct {
 }
 
 func (a *app) face(c *chat) *face {
-	if f := a.faces[c.assistant]; f != nil && reflect.DeepEqual(f.look, c.look) {
+	if f := a.faces[c.key]; f != nil && reflect.DeepEqual(f.look, c.look) {
 		return f
 	}
 	f := &face{app: a, chat: c, look: c.look, ready: ui.NewSignal(false), busy: true}
-	a.faces[c.assistant] = f
+	a.faces[c.key] = f
 	go func() {
 		renderer, err := newMascot(f.look, mascotPixels)
 		var frame *image.RGBA
@@ -133,7 +133,7 @@ func (f *face) view(size float32) {
 	ui.Show(f.ready, func() {
 		ui.Box().Style(square(size)).Draw(func(p *ui.Painter, r ui.Rect) {
 			p.Image(f.bitmap, r, ui.Contain)
-			f.next(p.ReduceMotion())
+			f.next(p.ReduceMotion() || !f.app.prefs.motion.Peek())
 		})
 	}, func() {
 		ui.Image(avatarPicture(f.look)).Fit(ui.Contain).Style(square(size))

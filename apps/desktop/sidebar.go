@@ -6,8 +6,6 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-
-	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
 func iconButton(i *icon, label string, size float32, click func()) ui.Element {
@@ -16,10 +14,21 @@ func iconButton(i *icon, label string, size float32, click func()) ui.Element {
 	})
 }
 
+// sidebarSurface shows the window's material under a tint, or a plain color
+// without one.
+func (a *app) sidebarSurface() s.Attr {
+	vibrant := ui.Current().Vibrancy()
+	return s.Of(s.Width(sidebarWidth), s.NoShrink(true), s.Height(s.Fill), s.BorderWidth(0, 1, 0, 0), s.BorderColor(colBorder), s.Dynamic(func() s.Attr {
+		if vibrant.Get() && a.prefs.glass.Get() {
+			return s.Background(colGlass)
+		}
+		return s.Background(colSidebar)
+	}))
+}
+
 func (a *app) sidebarView() {
 	bar := ui.Current().TitleBar()
-	ui.Column().Style(s.Width(sidebarWidth), s.NoShrink(true), s.Height(s.Fill), s.Background(colSidebar),
-		s.BorderWidth(0, 1, 0, 0), s.BorderColor(colBorder)).Children(func() {
+	ui.Column().Style(a.sidebarSurface()).Children(func() {
 		ui.Row().DragWindow().Style(s.Width(s.Fill), s.Height(topBarHeight), s.NoShrink(true), s.Align(s.Center), s.Gap(8),
 			s.Dynamic(func() s.Attr { return s.Padding(0, 8, 0, max(bar.Get().Left, 14)+8) })).Children(func() {
 			iconButton(iconSidebar, "Hide sidebar", 16, func() { a.sidebarOpen.Set(false) })
@@ -47,7 +56,8 @@ func (a *app) sidebarView() {
 				ui.Icon(iconNewChat.get()).Style(square(16))
 				ui.Text("New chat").Style(styleRowText)
 			})
-			ui.For(a.assistants, func(item runtime.AssistantItem) string { return item.ID }, a.assistantRow)
+			ui.For(a.assistants, assistant.key, a.assistantRow)
+			ui.For(a.hosts, func(h *pairedHost) string { return h.address }, a.hostRow)
 			ui.Row().Label("Code Review").Style(styleRow, s.When(a.reviewOpen, s.TextColor(colText))).OnClick(a.toggleReview).Children(func() {
 				ui.Icon(iconReview.get()).Style(square(16))
 				ui.Text("Code Review").Style(styleRowText)
@@ -55,6 +65,12 @@ func (a *app) sidebarView() {
 		})
 		ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Padding(0, 8, 16, 8), s.Gap(1)).Children(a.sidebarLists)
+		})
+		ui.Box().Style(s.Width(s.Fill), s.Padding(8), s.NoShrink(true)).Children(func() {
+			ui.Row().Label("Settings").Role(ui.RoleButton).Tooltip("Settings (⌘,)").Style(styleRow).OnClick(func() { a.openSettings("general") }).Children(func() {
+				ui.Icon(iconSettings.get()).Style(square(16))
+				ui.Text("Settings").Style(styleRowText)
+			})
 		})
 	})
 }

@@ -230,7 +230,7 @@ func questionCard(q *question, submit, skip func()) {
 			ui.Box().Label("Skip question").Role(ui.RoleButton).Style(pill, s.Hover(s.Background(colOutline))).OnClick(skip).Children(func() {
 				ui.Text("Skip").Style(s.FontSize(13.5), s.FontWeight(s.Medium))
 			})
-			ui.Box().Label("Send answer").Role(ui.RoleButton).Style(pill, s.Background(colText), s.TextColor(colCanvas), s.When(func() bool { return !q.ready() }, s.Background(s.Hex("#7C7D7E")), s.TextColor(s.Hex("#3A3B3C")))).
+			ui.Box().Label("Send answer").Role(ui.RoleButton).Style(pill, s.Background(colText), s.TextColor(colCanvas), s.When(func() bool { return !q.ready() }, s.Background(colDisabled), s.TextColor(colDisabledText))).
 				OnClick(submit).Children(func() {
 				ui.Text("Send").Style(s.FontSize(13.5), s.FontWeight(s.Medium))
 			})
@@ -253,7 +253,7 @@ func (q *question) optionView(number int, option runtime.QuestionOption) {
 	ui.Row().Label("Option "+option.Label).Role(ui.RoleRadio).Checked(chosen).Style(s.AlignSelf(s.Stretch), s.Margin(0, -8), s.Padding(6, 8), s.Gap(8), s.Align(s.Start), s.Radius(10), s.Cursor(s.CursorPointer),
 		s.Hover(s.Background(colComposer)), s.When(chosen, s.Background(colOutline), s.Hover(s.Background(colOutline)))).
 		OnClick(func() { q.choose(option.ID) }).Children(func() {
-		ui.Box().Style(square(20), s.Align(s.Center), s.Justify(s.Center), s.Radius(4), s.BorderWidth(1), s.BorderColor(s.Hex("#4A4B4C")), s.Background(colComposer), s.TextColor(colMuted),
+		ui.Box().Style(square(20), s.Align(s.Center), s.Justify(s.Center), s.Radius(4), s.BorderWidth(1), s.BorderColor(colOutline), s.Background(colComposer), s.TextColor(colMuted),
 			s.When(chosen, s.Background(colText), s.BorderColor(colText), s.TextColor(colCanvas))).Children(func() {
 			ui.Textf("%d", number).Style(s.FontSize(12))
 		})

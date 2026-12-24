@@ -163,7 +163,14 @@ func (s *Store) steerTarget(ctx context.Context, workspace, run string) error {
 	case err != nil:
 		return storageError("read run", err)
 	case t.Workspace != workspace:
-		return fmt.Errorf("history: %w", ErrRunWorkspace)
+		// An assistant's main chat belongs to no workspace of the user.
+		owner, ownerErr := s.AssistantChatOwner(ctx, t.ConversationID)
+		if ownerErr != nil {
+			return ownerErr
+		}
+		if owner == "" {
+			return fmt.Errorf("history: %w", ErrRunWorkspace)
+		}
 	}
 	if err = steerable(t); err != nil {
 		return err
