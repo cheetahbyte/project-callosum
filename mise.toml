@@ -62,6 +62,10 @@ run = "scripts/release-mygo-desktop.sh"
 description = "Set this Mac up for desktop releases with a few dialogs, then offer to publish"
 run = "scripts/setup-desktop-release.command"
 
+[tasks."ios:release"]
+description = "Build the iPhone app and upload it to TestFlight; --check stops before the upload"
+run = "scripts/release-ios.command"
+
 [tasks."desktop:install:old"]
 description = "Build, verify and install the previous SwiftUI Callosum.app"
 run = "scripts/install-desktop.sh"

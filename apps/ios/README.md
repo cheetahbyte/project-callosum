@@ -19,6 +19,12 @@ xcrun devicectl device install app --device NAME apps/ios/.build/dist/ios-arm64/
 
 A device build is signed with a development profile that lists the device.
 
+## Release
+
+Double-click `scripts/release-ios.command`, or run `mise run ios:release`, to build a commit and upload it to TestFlight. `mise run ios:release -- --check` stops before the upload. Xcode needs an account of the team in its settings and makes the certificate and profile itself. Each upload gets a build number of its own; raise `version` in `mygo.json` for a new version.
+
+Testers get nothing before you add the build to a group under **TestFlight** in App Store Connect. People of the team get it at once. Others need Apple's beta review first. They also need a computer with Callosum to pair with, whose host knows [the routes for phones](../../internal/hosted/wire/threads.go).
+
 ## Pair
 
 The computer's host must listen on an address the phone can reach, for example its Tailscale address:

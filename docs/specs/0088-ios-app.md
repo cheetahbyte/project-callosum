@@ -19,7 +19,7 @@ The host serves two additions to paired clients and its socket: recent chats of 
 
 ## Not yet
 
-Notifications while the app is closed, attachments, choosing models, creating assistants, continuing or starting project chats, several computers, reading chats offline, scanning an invitation, iPad layouts and distribution.
+Notifications while the app is closed, attachments, choosing models, creating assistants, continuing or starting project chats, several computers, reading chats offline, scanning an invitation, iPad layouts and the App Store. TestFlight builds are uploaded with `scripts/release-ios.command`.
 
 ## Proof
 
