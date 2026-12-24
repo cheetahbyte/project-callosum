@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/plugins/updater"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -276,15 +277,18 @@ func (t *trayItem) faceRest() mygo.Rectangle {
 func (t *trayItem) popUpMenu() {
 	t.closePanel()
 	// With a menu set for good, a click would open it instead of the panel.
-	t.tray.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
+	items := []*mygo.MenuItem{
 		{Label: "Open Callosum", Click: func(*mygo.MenuItem, *mygo.Window) { t.raise() }},
 		{Label: "Settings…", Click: func(*mygo.MenuItem, *mygo.Window) {
 			t.raise()
 			t.win.Update(func() { t.app.openSettings("general") })
 		}},
-		mygo.Separator(),
-		{Label: "Quit Callosum", Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
-	}))
+	}
+	if t.app.system.updates != nil {
+		items = append(items, updater.MenuItem())
+	}
+	items = append(items, mygo.Separator(), &mygo.MenuItem{Label: "Quit Callosum", Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }})
+	t.tray.SetMenu(mygo.NewMenu(items))
 	defer t.tray.SetMenu(nil)
 	t.tray.PopUpMenu()
 }

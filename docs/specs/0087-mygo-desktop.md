@@ -13,6 +13,7 @@ The app is a client. It reads saved work through the runtime API and starts, fol
 - Assistants of paired hosts ([0074](0074-multi-runtime-desktop.md)) are listed after this Mac's, with the host's name. Their chats, files, models and stops go to their own host over its pinned connection, and never fall back to this Mac. Project work they did there can be read, not continued. Hosted runs cannot ask questions ([0082](0082-ask-user.md)). The pairings and Keychain items are those of the SwiftUI app; macOS asks once before this app may read them. An unreachable host keeps its assistants in the list, marked offline.
 - Settings fill the window: the Soma account of this Mac, provider usage, notifications, keeping awake, opening at login, color mode, glass, shortcuts and paired hosts. Every setting shown has an effect. The switches are the system's own. The sidebar shows the window's material under a tint unless that is turned off.
 - The menu bar item ([0068](0068-menu-bar-assistant.md)) opens the chat of one assistant in a small panel. While it is shown, closing the window only hides it.
+- Releases update themselves with MyGo's updater. They check daily, or from the app menu, the menu bar item and **Settings → General**, and show what changed before they install. An update must be signed with the update key; if a new version does not start, the previous one comes back. Copies built on the Mac they run on never update themselves. The builds and their notes are at `downloads.orbiq.one/callosum`, a Cloudflare R2 bucket: the updater signs in nowhere, so anyone with the address can download them.
 - A question an assistant or its project work asks ([0082](0082-ask-user.md)) shows as a card above the message field of the originating chat, and a mark in the sidebar while that chat is closed. Choose an option by click or number, or write an answer, and send it. A recommendation is never preselected. **Skip** answers that the user skipped the question and the assistant should use its own judgment. Closing the card answers nothing: the question keeps waiting, and opening the chat or its status shows it again. A waiting question survives a relaunch, and an answer that came too late says that it was not used.
 - A new chat needs a project. The app starts a missing private host ([0086](0086-desktop-runtime.md)) before it sends. A refused message returns to the composer. After an unconfirmed start, sending the same message again repeats its request ID.
 - A reply streams as Markdown under a collapsed status with elapsed time, tools and earlier updates. The composer steers a live run; its button stops it when empty. Closing the app leaves the run going, and opening the chat follows it again.
@@ -23,7 +24,7 @@ Controls of the Codex app that Callosum has no behavior for are left out instead
 
 ## Not yet
 
-Creating and editing assistants, avatar proposals, skills, subagents, the Soma connection of a host, Computers, background services, releases and Developer ID signing. Use the SwiftUI app for these.
+Creating and editing assistants, avatar proposals, skills, subagents, the Soma connection of a host, Computers, background services. Use the SwiftUI app for these.
 
 ## Proof
 

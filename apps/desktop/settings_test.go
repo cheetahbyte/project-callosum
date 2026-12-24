@@ -177,3 +177,28 @@ func TestMacStaysAwakeOnlyWhileWorkIsFollowed(t *testing.T) {
 	w.until("the end of the run", func() bool { return !w.app.anyLive() })
 	w.until("the Mac free to sleep", func() bool { w.Advance(1e9); return held == 0 })
 }
+
+func TestSettingsOfferUpdatesOnlyWhereTheyWork(t *testing.T) {
+	f := newFixture(t)
+	w := f.open()
+	w.Resize(1320, 1300)
+	w.settings("General")
+	w.shows("Local build")
+	if w.HasText("Check for updates") {
+		t.Error("a copy that cannot update itself offers to")
+	}
+
+	released := f.open()
+	checks, automatic := 0, true
+	released.app.system.version = "1.2.0"
+	released.app.system.updates = &updates{check: func() { checks++ }, automatic: func() bool { return automatic }, setAutomatic: func(on bool) { automatic = on }}
+	released.Resize(1320, 1300)
+	released.settings("General")
+	released.shows("Version 1.2.0")
+	released.click("Check for updates")
+	released.click("Check automatically")
+	released.snapshot("settings-updates")
+	if checks != 1 || automatic {
+		t.Errorf("checked %d times, automatic checks %v", checks, automatic)
+	}
+}

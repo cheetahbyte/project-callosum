@@ -54,6 +54,14 @@ exec fish --no-config scripts/desktop.fish --debug --axon
 description = "Build the MyGo desktop and install or update /Applications/Callosum.app"
 run = "scripts/install-mygo-desktop.sh"
 
+[tasks."desktop:release"]
+description = "Build the signed MyGo desktop release; --publish offers it to every installed copy"
+run = "scripts/release-mygo-desktop.sh"
+
+[tasks."desktop:release:setup"]
+description = "Set this Mac up for desktop releases with a few dialogs, then offer to publish"
+run = "scripts/setup-desktop-release.command"
+
 [tasks."desktop:install:old"]
 description = "Build, verify and install the previous SwiftUI Callosum.app"
 run = "scripts/install-desktop.sh"

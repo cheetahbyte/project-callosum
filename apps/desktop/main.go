@@ -41,6 +41,7 @@ func main() {
 	mygo.Theme.SetSource(mygo.ThemeSource(a.prefs.mode.Peek()))
 	defer a.close()
 
+	canUpdate := useUpdates()
 	mygo.App.WhenReady(func() {
 		win := mygo.NewWindow(mygo.WindowOptions{
 			Title:          "Callosum",
@@ -81,6 +82,9 @@ func main() {
 					}
 				}()
 			},
+		}
+		if canUpdate {
+			a.offerUpdates(hidden)
 		}
 		a.chooseFolder = func(done func(string)) {
 			go func() {

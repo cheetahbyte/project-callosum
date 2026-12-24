@@ -27,7 +27,7 @@ func settingsPages() []settingsPage {
 	return []settingsPage{
 		{"account", "Account", "Account", "Connect this Mac to the Soma account its agents use", "soma sign in login server model disconnect", iconAccount, (*app).accountPage},
 		{"usage", "Account", "Usage", "See how much of your providers' limits is used", "limits provider subscription", iconUsage, (*app).usagePage},
-		{"general", "App", "General", "Choose how Callosum behaves on this Mac", "notifications sleep awake login permissions full access data folder menu bar", iconSettings, (*app).generalPage},
+		{"general", "App", "General", "Choose how Callosum behaves on this Mac", "notifications sleep awake login permissions full access data folder menu bar update version", iconSettings, (*app).generalPage},
 		{"appearance", "App", "Appearance", "Choose how Callosum looks", "dark light color mode theme glass sidebar avatar animation", iconAppearance, (*app).appearancePage},
 		{"shortcuts", "App", "Keyboard shortcuts", "Work without the mouse", "keys", iconKeyboard, (*app).shortcutsPage},
 		{"hosts", "Connections", "Hosts", "Use assistants that run on your other computers", "remote runtime pair invitation computer", iconServer, (*app).hostsPage},
@@ -189,7 +189,23 @@ func (a *app) generalPage() {
 	if a.system.tray != nil {
 		a.menuBarSettings()
 	}
+	a.updateSettings()
 	a.settingsNote()
+}
+
+func (a *app) updateSettings() {
+	settingGroup("Updates", func() {
+		found := a.system.updates
+		if found == nil {
+			settingRow("Version", "This copy was built on this Mac and does not update itself", func() { settingValue("Local build") })
+			return
+		}
+		settingRow("Version "+a.system.version, "New versions show what changed before you install them", func() { settingButton("Check for updates", found.check) })
+		automatic := ui.NewSignal(found.automatic())
+		settingRow("Check automatically", "Look for a new version once a day", func() {
+			a.toggle("Check automatically", automatic, func() { found.setAutomatic(automatic.Peek()) })
+		})
+	})
 }
 
 func (a *app) settingsNote() {

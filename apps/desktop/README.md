@@ -17,6 +17,29 @@ With Rust installed, `mise run dev` also builds the pinned [bot-mascot](https://
 
 The menu bar item opens the chat of the assistant chosen in **Settings → General**. While it is shown, closing the window keeps Callosum running; quit with Cmd-Q or by right-clicking the item.
 
+## Releases
+
+A release is signed with the Developer ID and notarized, and later releases reach it through its own updater. A copy from `desktop:install` has no updater: install the disk image of a release once to switch.
+
+To set up a Mac for releasing, double-click `scripts/setup-desktop-release.command` or run `mise run desktop:release:setup`. It opens the pages you need, keeps the keys in the Keychain, checks them, and offers to publish the version in `mygo.json`. Running it again skips what works. It needs the first two of these and sets up the others:
+
+- The Developer ID certificate in the Keychain, and Rust and Xcode as above.
+- The update key in `~/Library/Application Support/mygo/update-keys/mygo-update.key`. Thesio uses the same one. Keep a copy elsewhere: installed apps accept only updates signed with it.
+- The notary login: `xcrun notarytool store-credentials notary --key AuthKey_KEYID.p8 --key-id KEYID --issuer ISSUER`.
+- The address `downloads.orbiq.one`, connected to the R2 bucket `downloads`.
+- The upload key: an R2 API token for **Object Read & Write** on the bucket `downloads` only. Keep it in the Keychain with `security add-generic-password -s callosum-release-r2 -a ACCESS_KEY_ID -w`, which asks for the secret access key.
+
+For each release, raise `version` in `mygo.json`, describe it under the same version in `CHANGELOG.md`, and commit. Then:
+
+```sh
+mise run desktop:release -- -skip-notarize   # a trial build, nothing is uploaded
+mise run desktop:release -- --publish        # build, notarize and publish
+```
+
+Publishing asks for the version first, because it offers the update to every installed copy at once. A published version cannot be replaced; publish a higher one instead. Releases are in the R2 bucket `downloads` under `callosum/`, served from `https://downloads.orbiq.one/callosum`. New users install the disk image from there, `callosum-X.Y.Z-arm64.dmg`. The build is in `apps/desktop/.build/darwin-arm64`.
+
+## Settings file
+
 Settings are in `desktop.json` in your user configuration directory (`~/Library/Application Support/Callosum` on macOS). Set `CALLOSUM_DESKTOP_CONFIG` to use another file.
 
 | Shortcut | Action |

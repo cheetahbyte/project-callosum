@@ -23,6 +23,15 @@ type system struct {
 	reveal       func(path string)
 	raise        func() // brings the main window forward
 	tray         func(trayState)
+	version      string
+	updates      *updates // nil for a copy that cannot update itself
+}
+
+// updates installs newer releases. A window of its own shows what it finds.
+type updates struct {
+	check        func()
+	automatic    func() bool
+	setAutomatic func(bool)
 }
 
 // platformSwitch is a switch the system draws.

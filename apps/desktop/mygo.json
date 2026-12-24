@@ -2,5 +2,29 @@
   "name": "Callosum",
   "identifier": "com.cheetahbyte.callosum.desktop",
   "version": "0.1.0",
-  "out": ".build"
+  "copyright": "© 2026 Leonhard Breuer",
+  "out": ".build",
+  "macos": {
+    "icon": "../desktop-old/Artwork/Cortex-Lagoon.icon",
+    "minimumSystemVersion": "27.0",
+    "signingIdentity": "Developer ID Application: Leonhard Breuer (ZMF32TXKBT)",
+    "signCommand": "../../scripts/sign-mygo-desktop.sh %1",
+    "notarize": { "keychainProfile": "notary" },
+    "infoPlist": {
+      "CFBundleExecutable": "callosum-desktop",
+      "NSAppleEventsUsageDescription": "Agents you run in Callosum can control other apps, for example with AppleScript.",
+      "NSLocalNetworkUsageDescription": "Callosum connects to the Computer hubs and Personal Hosts you pair on your local network."
+    }
+  },
+  "updates": {
+    "publicKey": "gcclgEM+lxUFSLj/7+xek2cQRDeBzVv76UbiEjMnz54=",
+    "privateKey": "~/Library/Application Support/mygo/update-keys/mygo-update.key",
+    "url": "https://downloads.orbiq.one/callosum",
+    "s3": {
+      "bucket": "downloads",
+      "prefix": "callosum",
+      "region": "auto",
+      "endpoint": "https://daf5bd7ddddd9cd09ac12cd170b2c0e2.r2.cloudflarestorage.com"
+    }
+  }
 }
