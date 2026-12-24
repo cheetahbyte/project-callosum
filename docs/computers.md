@@ -41,16 +41,16 @@ Start a **new turn** after the hub is up. Try this first from each runtime:
 
 > Discover my Computers. On mini, run `sw_vers` and `pwd` in work. List the running applications using the desktop tool. Don't fall back to another computer.
 
-To test the working copy from the Mac, build it first with `./scripts/build-desktop.sh`, then prompt the local project chat:
+To test the working copy from the Mac, build it first with `./scripts/build-mygo-desktop.sh`, then prompt the local project chat:
 
-> Transfer `apps/desktop-old/.build/Callosum.app` to mini's work workspace as `Callosum-1.app`. Check its signature on mini with `codesign --verify --deep --strict Callosum-1.app`. Launch the transferred app by absolute path, inspect its window and take a screenshot. Report what you observed.
+> Transfer `apps/desktop/.build/Callosum.app` to mini's work workspace as `Callosum-1.app`. Check its signature on mini with `codesign --verify --deep --strict Callosum-1.app`. Launch the transferred app by absolute path, inspect its window and take a screenshot. Report what you observed.
 
 Or, with the [Computer CLI](background-services.md) installed, send any file or directory from the Mac yourself. Replace `COMPUTER_ID` with the Mac hub’s ID:
 
 ```sh
 callosum computer hub send --state "$HOME/.callosum/computers" \
   --computer COMPUTER_ID --workspace work \
-  --source apps/desktop-old/.build/Callosum.app --destination Callosum-1.app
+  --source apps/desktop/.build/Callosum.app --destination Callosum-1.app
 ```
 
 Use a fresh destination for each build. Only the sending runtime needs access to the source. From the hosted assistant ask to inspect the same app on `mini` using the existing path in `work`, not to transfer it again. Quit any other running copy first: macOS may reuse an app with the same bundle ID. Verify the running path before drawing conclusions about the build.

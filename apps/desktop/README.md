@@ -1,6 +1,6 @@
 # Callosum desktop
 
-The native desktop client, written in Go with [MyGo](https://github.com/egoist/mygo). It is replacing the [SwiftUI app](../desktop-old/README.md); see [the spec](../../docs/specs/0087-mygo-desktop.md) for what it covers so far.
+The native desktop client, written in Go with [MyGo](https://github.com/egoist/mygo). It replaced the SwiftUI app; see [the spec](../../docs/specs/0087-mygo-desktop.md) for what it covers so far.
 
 From the repository root:
 

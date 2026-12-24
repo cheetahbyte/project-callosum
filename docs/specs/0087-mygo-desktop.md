@@ -1,6 +1,6 @@
 # 0087 — MyGo desktop
 
-In progress, directed by Leonhard on 2026-12-23: replace the SwiftUI app with a Go app built with [MyGo](https://github.com/egoist/mygo), and follow the layout of the Codex app closely. The SwiftUI app moves to `apps/desktop-old` and stays the installable release until the new one covers daily use. MyGo is a beta; its version is pinned in `go.mod`.
+In progress, directed by Leonhard on 2026-12-23: replace the SwiftUI app with a Go app built with [MyGo](https://github.com/egoist/mygo), and follow the layout of the Codex app closely. The SwiftUI app was removed on 2026-12-24. MyGo is a beta; its version is pinned in `go.mod`.
 
 The app is a client. It reads saved work through the runtime API and starts, follows, steers and stops runs through the [hosted client](../../internal/hosted/client/local.go), which also decides which host owns a conversation. It never opens the database or runs inference itself.
 
@@ -24,7 +24,7 @@ Controls of the Codex app that Callosum has no behavior for are left out instead
 
 ## Not yet
 
-Creating and editing assistants, avatar proposals, skills, subagents, the Soma connection of a host, Computers, background services. Use the SwiftUI app for these.
+Creating and editing assistants, avatar proposals, skills, subagents, the Soma connection of a host, Computers, background services. The SwiftUI app had these; use the CLI until they are here.
 
 ## Proof
 

@@ -6,7 +6,7 @@ During development, target the affected packages and tests, for example `go test
 
 ## Desktop releases
 
-Set the repository variable `HOMEBREW_RELEASE_ENABLED=true` to enable the [macOS workflow](../.github/workflows/homebrew.yml) for future `vX.Y.Z` tags in the private repository. The macOS runner draws from the same GitHub compute allowance at a higher rate. Push only trusted release tags: the job can write releases. It creates a **draft** containing the Apple Silicon ZIP and generated `callosum.rb`. Review both, publish the release, then merge the generated file as `Casks/callosum.rb` on the default branch. The workflow never pushes to `main`. Ad-hoc signing is not notarization; Gatekeeper can still block the app.
+The Mac app is released from a Mac, not from CI. See [its README](../apps/desktop/README.md#releases).
 
 ## Local workflow checks
 

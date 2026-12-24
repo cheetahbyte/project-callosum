@@ -1,5 +1,7 @@
 # Capability specifications
 
+The SwiftUI app (`apps/desktop-old`) and its scripts were removed on 2026-12-24. Specs that describe it or cite its tests are records; the last commit with the code is `24b8e3f`.
+
 ## Personal runtimes and Computers
 
 - [Delegated Soma enrollment](0080-soma-enrollment.md) (proposed): approve a personal runtime without sharing tokens.
