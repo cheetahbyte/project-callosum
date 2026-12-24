@@ -1,0 +1,10 @@
+{
+  "mobile": {
+    "id": "messenger",
+    "ios": {
+      "sources": ["ios/*.swift"],
+      "class": "MessengerPlugin",
+      "frameworks": ["SwiftUI"]
+    }
+  }
+}
