@@ -686,6 +686,7 @@ func TestProjectExpandsToItsChats(t *testing.T) {
 		w.click("New chat")
 		w.send(fmt.Sprintf("Chat number %d", i))
 		w.until("the chat", func() bool { return len(w.app.threads.Peek()) == i+1 })
+		w.until("the end of the run", func() bool { return w.app.current.Peek().live.Peek() == nil })
 	}
 	count := func(title string) int {
 		n := 0
