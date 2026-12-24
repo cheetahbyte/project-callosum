@@ -27,7 +27,7 @@ func settingsPages() []settingsPage {
 	return []settingsPage{
 		{"account", "Account", "Account", "Connect this Mac to the Soma account its agents use", "soma sign in login server model disconnect", iconAccount, (*app).accountPage},
 		{"usage", "Account", "Usage", "See how much of your providers' limits is used", "limits provider subscription", iconUsage, (*app).usagePage},
-		{"general", "App", "General", "Choose how Callosum behaves on this Mac", "notifications sleep awake login permissions full access data folder", iconSettings, (*app).generalPage},
+		{"general", "App", "General", "Choose how Callosum behaves on this Mac", "notifications sleep awake login permissions full access data folder menu bar", iconSettings, (*app).generalPage},
 		{"appearance", "App", "Appearance", "Choose how Callosum looks", "dark light color mode theme glass sidebar avatar animation", iconAppearance, (*app).appearancePage},
 		{"shortcuts", "App", "Keyboard shortcuts", "Work without the mouse", "keys", iconKeyboard, (*app).shortcutsPage},
 		{"hosts", "Connections", "Hosts", "Use assistants that run on your other computers", "remote runtime pair invitation computer", iconServer, (*app).hostsPage},
@@ -186,6 +186,9 @@ func (a *app) generalPage() {
 			}
 		})
 	})
+	if a.system.tray != nil {
+		a.menuBarSettings()
+	}
 	a.settingsNote()
 }
 

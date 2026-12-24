@@ -165,7 +165,7 @@ type window struct {
 // open starts an app of its own on the saved settings, as a launch does.
 func (f *fixture) open() *window {
 	f.t.Helper()
-	cfg := &config{path: f.config, Projects: []string{f.project}, Project: f.project, Hosts: []hostConfig{}, AssistantModels: map[string]modelChoice{}, Seen: map[string]string{}}
+	cfg := &config{path: f.config, Projects: []string{f.project}, Project: f.project, Hosts: []hostConfig{}, AssistantModels: map[string]modelChoice{}, Seen: map[string]string{}, MenuBar: &menuBarConfig{}}
 	if _, err := os.Stat(f.config); err == nil {
 		if cfg, err = loadConfig(f.config); err != nil {
 			f.t.Fatal(err)

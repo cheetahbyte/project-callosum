@@ -20,7 +20,7 @@ func (a *app) composerView(c *chat) {
 			ui.Column().Style(s.Width(s.Fill), s.MinHeight(98), s.Justify(s.SpaceBetween), s.Radius(22), s.Background(colComposer), s.BorderWidth(1), s.BorderColor(colOutline),
 				s.Padding(12, 7, 7, 12), s.Gap(8)).Children(func() {
 				ui.Show(func() bool { return len(c.files.Get()) > 0 }, func() { attachments(c) })
-				a.messageField(c, "Do anything").Style(s.Width(s.Fill))
+				a.messageField(c, "Do anything").Ref(&a.composer).Style(s.Width(s.Fill))
 				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6), s.Margin(0, 0, 0, -6)).Children(func() { a.toolbar(c) })
 			})
 		})
@@ -43,11 +43,11 @@ func (a *app) messageField(c *chat, placeholder string) ui.Element {
 		return placeholder
 	}).Lines(1, 10).OnTextKey(func(k ui.TextKey) bool {
 		if k.Key == ui.KeyEnter && k.Mods == 0 {
-			a.submit()
+			a.submit(c)
 			return true
 		}
 		return false
-	}).Label("Message").Ref(&a.composer).Style(s.MinHeight(20), s.Padding(0), s.Background(s.Transparent), s.BorderWidth(0), s.FontSize(14), s.Focused(s.BorderWidth(0)))
+	}).Label("Message").Style(s.MinHeight(20), s.Padding(0), s.Background(s.Transparent), s.BorderWidth(0), s.FontSize(14), s.Focused(s.BorderWidth(0)))
 }
 
 func attachments(c *chat) {
@@ -127,10 +127,10 @@ func (a *app) sendButton(c *chat, fill, mark s.Color) ui.Element {
 	}).Style(square(28), s.Radius(99), s.Align(s.Center), s.Justify(s.Center), s.Background(fill), s.TextColor(mark), s.Cursor(s.CursorPointer),
 		s.When(func() bool { return !stops.Get() && !typing.Get() }, s.Background(fill.Mix(colComposer, 0.45)))).OnClick(func() {
 		if stops.Peek() {
-			a.stop()
+			a.stop(c)
 			return
 		}
-		a.submit()
+		a.submit(c)
 	}).Children(func() {
 		ui.Show(stops, func() { ui.Icon(iconStop.get()).Style(square(18)) }, func() { ui.Icon(iconSend.get()).Style(square(17)) })
 	})

@@ -21,6 +21,8 @@ type system struct {
 	setLoginItem func(bool) error
 	openURL      func(string)
 	reveal       func(path string)
+	raise        func() // brings the main window forward
+	tray         func(trayState)
 }
 
 // platformSwitch is a switch the system draws.
@@ -72,14 +74,16 @@ func (a *app) setMode(mode string) {
 	a.savePreferences()
 }
 
-func (a *app) applyTheme() {
+func (a *app) applyTheme() { a.themeWindow(a.ui) }
+
+func (a *app) themeWindow(c *ui.Context) {
 	switch a.prefs.mode.Peek() {
 	case modeLight:
-		a.ui.SetTheme(appTheme(false))
+		c.SetTheme(appTheme(false))
 	case modeDark:
-		a.ui.SetTheme(appTheme(true))
+		c.SetTheme(appTheme(true))
 	default:
-		a.ui.SetThemes(appTheme(false), appTheme(true))
+		c.SetThemes(appTheme(false), appTheme(true))
 	}
 }
 
@@ -101,8 +105,7 @@ func (a *app) announce(c *chat, t *turn) {
 		return
 	}
 	a.announced[t.runID] = true
-	watching := a.current.Peek() == c && a.system.focused != nil && a.system.focused()
-	if watching || a.system.notify == nil || !a.prefs.notify.Peek() {
+	if a.viewing(c) || a.system.notify == nil || !a.prefs.notify.Peek() {
 		return
 	}
 	_, answer := split(t.text.Peek(), t.ends.Peek())

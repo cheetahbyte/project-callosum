@@ -15,6 +15,8 @@ With Rust installed, `mise run dev` also builds the pinned [bot-mascot](https://
 
 `mise run desktop:package` builds `apps/desktop/.build/Callosum.app`, with the command and renderer inside. It is signed with `CALLOSUM_DESKTOP_SIGN_IDENTITY`, else an Apple Development certificate, else ad hoc. With an ad hoc signature, macOS asks for the credentials of paired hosts again after every update. `mise run desktop:install` also installs it as `/Applications/Callosum.app`, or updates the one there. Quit and reopen the app afterwards. Runtimes that are already running keep the previous command until they restart. The installer refuses to replace any other app.
 
+The menu bar item opens the chat of the assistant chosen in **Settings → General**. While it is shown, closing the window keeps Callosum running; quit with Cmd-Q or by right-clicking the item.
+
 Settings are in `desktop.json` in your user configuration directory (`~/Library/Application Support/Callosum` on macOS). Set `CALLOSUM_DESKTOP_CONFIG` to use another file.
 
 | Shortcut | Action |

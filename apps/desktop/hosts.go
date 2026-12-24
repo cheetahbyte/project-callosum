@@ -236,9 +236,13 @@ func (a *app) forget(h *pairedHost) {
 		if a.current.Peek() == c {
 			a.newChat()
 		}
+		if a.menu.chat == c {
+			a.menu.chat = nil
+		}
 		delete(a.helpers, key)
 		delete(a.faces, key)
 	}
+	a.refreshTray()
 }
 
 func (a *app) removeHost(h *pairedHost) {

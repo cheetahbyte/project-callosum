@@ -38,6 +38,10 @@ var (
 	colOrange = s.LightDark(s.Hex("#C2410C"), s.Hex("#D9540C"))
 	// Over the material of the sidebar, a tint keeps text readable.
 	colGlass        = s.LightDark(s.RGBA(244, 244, 245, 0.72), s.RGBA(24, 25, 25, 0.66))
+	colPanel        = s.LightDark(s.RGBA(255, 255, 255, 0.5), s.RGBA(24, 25, 25, 0.66))
+	colRaised       = s.LightDark(s.RGBA(255, 255, 255, 0.55), s.RGBA(255, 255, 255, 0.09))
+	colPill         = s.LightDark(s.RGBA(250, 252, 253, 0.86), s.RGBA(66, 68, 69, 0.86))
+	colRim          = s.LightDark(s.RGBA(0, 0, 0, 0.08), s.RGBA(255, 255, 255, 0.15))
 	colOver         = s.LightDark(s.RGBA(0, 0, 0, 0.05), s.RGBA(255, 255, 255, 0.055))
 	colPressed      = s.LightDark(s.RGBA(0, 0, 0, 0.09), s.RGBA(255, 255, 255, 0.10))
 	colDisabled     = s.LightDark(s.Hex("#C9CACC"), s.Hex("#7C7D7E"))
@@ -111,7 +115,10 @@ var (
 		s.TextColor(colMuted), s.Cursor(s.CursorPointer),
 		s.Hover(s.Background(colHover), s.TextColor(colText)), s.Pressed(s.Background(colSelected)),
 	)
-	styleRow = s.Of(
+	// styleOnGlass is for controls on the system's glass: a lighter pane with a
+	// hairline rim. The glass plugin sees only what the window itself draws.
+	styleOnGlass = s.Of(s.Background(colRaised), s.BorderWidth(1), s.BorderColor(colRim), s.Hover(s.Background(colRaised)))
+	styleRow     = s.Of(
 		s.Width(s.Fill), s.Height(30), s.Padding(0, 8), s.Gap(9), s.Align(s.Center), s.Radius(10), s.NoShrink(true),
 		s.TextColor(colSecondary), s.Cursor(s.CursorPointer), s.Hover(s.Background(colOver)),
 	)

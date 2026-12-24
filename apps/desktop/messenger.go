@@ -1,6 +1,7 @@
 package main
 
 import (
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -89,7 +90,19 @@ func message(text string, ends []int, start int) (part string, last bool) {
 	return strings.TrimSpace(text[start:]), true
 }
 
-func (a *app) messengerTurn(c *chat, t *turn) {
+// surface is what a chat is drawn on.
+type surface bool
+
+const (
+	onCanvas surface = false
+	onGlass  surface = true
+)
+
+func (a *app) messengerTurn(c *chat, t *turn, on surface) {
+	reply := styleReply
+	if on == onGlass {
+		reply = s.Of(styleReply, styleOnGlass)
+	}
 	ui.Column().Style(s.Width(s.Fill), s.Gap(5)).Children(func() {
 		dateView(t)
 		mine := func(text string) {
@@ -106,7 +119,7 @@ func (a *app) messengerTurn(c *chat, t *turn) {
 		ui.Show(func() bool { return c.newFrom.Get() == t.id }, newMessages)
 		starts := ui.NewMemoFunc(func() []int { return messages(t.text.Get(), t.ends.Get()) }, slices.Equal)
 		ui.For(starts, func(start int) int { return start }, func(start int) {
-			ui.Box().Style(styleReply).Children(func() {
+			ui.Box().Style(reply).Children(func() {
 				markdown.Stream(func() string {
 					part, _ := message(t.text.Get(), t.ends.Get(), start)
 					return part
@@ -118,17 +131,23 @@ func (a *app) messengerTurn(c *chat, t *turn) {
 		})
 		ui.For(t.steering, func(m string) string { return m }, mine)
 		ui.Show(func() bool { return !t.done.Get() }, func() {
-			ui.Row().Style(styleReply, s.Align(s.Center), s.Gap(9), s.TextColor(colMuted)).OnClick(func() { a.reopenQuestions(c) }).Children(func() {
-				ui.Spinner().Style(square(13))
-				ui.Text(func() string {
-					if steps := t.steps.Get(); len(steps) > 0 && steps[len(steps)-1].state != "finished" {
-						if len(a.questionsOf(c)) > 0 {
-							return "Waiting for your answer"
+			busy := ui.NewMemo(func() bool {
+				steps := t.steps.Get()
+				return on == onCanvas || (len(steps) > 0 && steps[len(steps)-1].state != "finished")
+			})
+			ui.Row().Style(reply, s.Align(s.Center), s.Gap(9), s.TextColor(colMuted)).OnClick(func() { a.reopenQuestions(c) }).Children(func() {
+				ui.Show(busy, func() {
+					ui.Spinner().Style(square(13))
+					ui.Text(func() string {
+						if steps := t.steps.Get(); len(steps) > 0 && steps[len(steps)-1].state != "finished" {
+							if len(a.questionsOf(c)) > 0 {
+								return "Waiting for your answer"
+							}
+							return steps[len(steps)-1].label
 						}
-						return steps[len(steps)-1].label
-					}
-					return "Thinking"
-				}).Style(s.FontSize(14), s.SingleLine(true), s.MinWidth(0))
+						return "Thinking"
+					}).Style(s.FontSize(14), s.SingleLine(true), s.MinWidth(0))
+				}, typingDots)
 			})
 		})
 		ui.For(t.work, func(w runtime.ProjectWorkItem) string { return w.RunID }, func(w runtime.ProjectWorkItem) {
@@ -140,6 +159,25 @@ func (a *app) messengerTurn(c *chat, t *turn) {
 		ui.Show(func() bool { return t.done.Get() && t.outcome.Get() != outcomeCompleted && t.failure.Get() == "" }, func() {
 			ui.Text(func() string { return t.heading(a.now.Get()) }).Style(s.FontSize(12), s.TextColor(colMuted), s.Padding(2, 16))
 		})
+	})
+}
+
+// typingDots says that a reply is on its way, one dot after the other.
+func typingDots() {
+	const size, gap, period = 8, 4, 1.2
+	ui.Box().Label("Thinking").Style(s.Width(3*size+2*gap), s.Height(20)).Draw(func(p *ui.Painter, r ui.Rect) {
+		at := math.Mod(float64(p.Now().UnixMilli())/1000, period) / period
+		for i := range 3 {
+			strength := 0.35
+			if !p.ReduceMotion() {
+				strength += 0.45 * math.Pow(math.Max(math.Cos(2*math.Pi*(at-float64(i)*0.18)), 0), 2)
+			}
+			dot := ui.Rect{X: r.X + float32(i)*(size+gap), Y: r.Y + (r.H-size)/2, W: size, H: size}
+			p.Fill(dot, colMuted.Alpha(float32(strength)), size/2)
+		}
+		if !p.ReduceMotion() {
+			p.AnimationFrame()
+		}
 	})
 }
 
@@ -174,15 +212,22 @@ func (a *app) messengerComposer(c *chat) {
 		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(contentWidth)).Children(func() {
 			a.questionsView(c)
 			problemView(c)
-			ui.Column().Style(s.Width(s.Fill), s.MinHeight(composerRow), s.Justify(s.Center), s.Radius(composerRow/2), s.Background(colComposer), s.BorderWidth(1),
-				s.BorderColor(colOutline), s.Padding(7), s.Gap(8)).Children(func() {
-				ui.Show(func() bool { return len(c.files.Get()) > 0 }, func() { attachments(c) })
-				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
-					a.attachButton(c).Style(s.AlignSelf(s.End))
-					a.messageField(c, "Send a message").Style(s.Grow(1), s.MinWidth(0))
-					a.sendButton(c, bubbleColor(c.look), s.Hex("#FFFFFF")).Style(s.AlignSelf(s.End))
-				})
-			})
+			_, field := a.messengerField(c)
+			field.Ref(&a.composer)
 		})
 	})
+}
+
+// messengerField is the message field of an assistant's chat with its buttons.
+func (a *app) messengerField(c *chat) (box, field ui.Element) {
+	box = ui.Column().Style(s.Width(s.Fill), s.MinHeight(composerRow), s.Justify(s.Center), s.Radius(composerRow/2), s.Background(colComposer), s.BorderWidth(1),
+		s.BorderColor(colOutline), s.Padding(7), s.Gap(8)).Children(func() {
+		ui.Show(func() bool { return len(c.files.Get()) > 0 }, func() { attachments(c) })
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
+			a.attachButton(c).Style(s.AlignSelf(s.End))
+			field = a.messageField(c, "Send a message").Style(s.Grow(1), s.MinWidth(0))
+			a.sendButton(c, bubbleColor(c.look), s.Hex("#FFFFFF")).Style(s.AlignSelf(s.End))
+		})
+	})
+	return box, field
 }

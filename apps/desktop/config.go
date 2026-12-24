@@ -33,6 +33,14 @@ type config struct {
 	AssistantModels map[string]modelChoice `json:"assistant_models"`
 	// Seen is the last reply seen in each assistant's main chat.
 	Seen map[string]string `json:"seen"`
+	// MenuBar is nil until the settings of the SwiftUI app were taken over.
+	MenuBar *menuBarConfig `json:"menu_bar"`
+}
+
+type menuBarConfig struct {
+	Hidden      bool   `json:"hidden,omitempty"`
+	Assistant   string `json:"assistant,omitempty"` // an assistant key, or "" for the first of this Mac
+	StartHidden bool   `json:"start_hidden,omitempty"`
 }
 
 func configPath() (string, error) {
@@ -80,7 +88,18 @@ func (c *config) complete() {
 	if c.Seen == nil {
 		c.Seen = map[string]string{}
 	}
+	if c.MenuBar == nil {
+		shown, starts := "true", "false"
+		c.MenuBar = &menuBarConfig{}
+		previousSetting("showsMenuBarItem", "text", &shown)
+		previousSetting("startsInMenuBar", "text", &starts)
+		previousSetting("menuBarAssistant", "text", &c.MenuBar.Assistant)
+		c.MenuBar.Hidden, c.MenuBar.StartHidden = !settingOn(shown), settingOn(starts)
+		c.MenuBar.Assistant = strings.TrimPrefix(c.MenuBar.Assistant, "host:")
+	}
 }
+
+func settingOn(text string) bool { return text == "true" || text == "1" }
 
 func (c *config) previousSomaServer() string {
 	var server string

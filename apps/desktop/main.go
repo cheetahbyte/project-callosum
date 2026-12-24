@@ -34,6 +34,10 @@ func main() {
 	a := newApp(ctx, back, cfg)
 	a.credentials = keychain{mygo.Secrets.Service("CallosumDesktop.personal-host")}
 
+	hidden := a.startsHidden()
+	if hidden {
+		mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
+	}
 	mygo.Theme.SetSource(mygo.ThemeSource(a.prefs.mode.Peek()))
 	defer a.close()
 
@@ -47,10 +51,13 @@ func main() {
 			TitleBarStyle:  mygo.TitleBarHiddenInset,
 			TitleBarHeight: topBarHeight,
 			StateKey:       "main",
+			Hidden:         hidden,
 			Vibrancy:       mygo.VibrancySidebar,
 			Content:        ui.View(a.view),
 		})
+		item := &trayItem{app: a, win: win, color: ui.NewSignal(float32(1))}
 		a.system = system{
+			raise: item.raise, tray: item.show,
 			newSwitch:   newNativeSwitch,
 			setTheme:    func(mode string) { mygo.Theme.SetSource(mygo.ThemeSource(mode)) },
 			focused:     win.IsFocused,
@@ -65,8 +72,7 @@ func main() {
 			notify: func(title, body string, clicked func()) {
 				n := mygo.NewNotification(mygo.NotificationOptions{Title: title, Body: body, Group: title})
 				n.OnClick(func() {
-					win.Show()
-					win.Focus()
+					item.raise()
 					win.Update(clicked)
 				})
 				go func() {
@@ -89,19 +95,15 @@ func main() {
 				})
 			}()
 		}
-		a.chooseFiles = func(done func([]string)) {
-			go func() {
-				paths, openErr := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: win, Multiple: true, ButtonLabel: "Attach"})
-				win.Update(func() {
-					if openErr != nil {
-						a.notice.Set(openErr.Error())
-						return
-					}
-					done(paths)
-				})
-			}()
-		}
-		win.OnFocus(a.refresh)
+		a.chooseFiles = item.chooseFiles
+		win.OnFocus(a.focused)
+		win.OnClose(item.closeWindow)
+		mygo.App.OnActivate(func(bool) {
+			if !win.IsVisible() {
+				item.raise()
+			}
+		})
+		a.refreshTray()
 	})
 	if err = mygo.App.Run(); err != nil {
 		log.Print(err)

@@ -115,7 +115,7 @@ func (a *app) conversation(c *chat) {
 	a.list = ui.List(c.turns, func(t *turn) int { return t.id }, func(t *turn, r ui.ListRow) {
 		if c.assistant != "" {
 			ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(5, 24), s.When(func() bool { return r.Index() == 0 }, s.Padding(headerRoom, 24, 5, 24))).Children(func() {
-				ui.Column().Style(s.Width(s.Fill), s.MaxWidth(contentWidth)).Children(func() { a.messengerTurn(c, t) })
+				ui.Column().Style(s.Width(s.Fill), s.MaxWidth(contentWidth)).Children(func() { a.messengerTurn(c, t, onCanvas) })
 			})
 			return
 		}

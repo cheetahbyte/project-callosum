@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
+	"math"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -48,6 +49,7 @@ type chat struct {
 	draft           *ui.Signal[string]
 	files           *ui.Signal[[]string]
 	problem         *ui.Signal[string]
+	exchange        float32 // how tall the latest exchange last was in the menu bar panel
 	unreadable      *ui.Signal[string]
 	loading         *ui.Signal[bool]
 	live            *ui.Signal[*turn]
@@ -88,6 +90,7 @@ type app struct {
 
 	system                         system
 	prefs                          preferences
+	menu                           menuBar
 	releaseAwake                   func()
 	announced                      map[string]bool    // by run ID
 	settings                       *ui.Signal[string] // the open settings page, or ""
@@ -135,7 +138,7 @@ func newApp(ctx context.Context, back *backend, cfg *config) *app {
 	blank := newChat()
 	a := &app{
 		ctx: ctx, back: back, cfg: cfg, md: markdownOptions(), chatMD: messengerMarkdown(), faces: map[string]*face{}, chats: map[string]*chat{}, blank: blank, history: []*chat{blank},
-		prefs: newPreferences(cfg), announced: map[string]bool{}, settings: ui.NewSignal(""), settingsQuery: ui.NewSignal(""), settingsProblem: ui.NewSignal(""),
+		prefs: newPreferences(cfg), menu: newMenuBar(cfg), announced: map[string]bool{}, settings: ui.NewSignal(""), settingsQuery: ui.NewSignal(""), settingsProblem: ui.NewSignal(""),
 		atLogin: ui.NewSignal(false), usageLoading: ui.NewSignal(false), usage: ui.NewSignalFunc[runtime.ProviderUsage](runtime.ProviderUsage{}, nil),
 		soma: ui.NewSignalFunc[runtime.SomaStatus](runtime.SomaStatus{}, nil), somaServer: ui.NewSignal(""),
 		notice: ui.NewSignal(""), sidebarOpen: ui.NewSignal(true), projectsOpen: ui.NewSignal(true), searchOpen: ui.NewSignal(false),
@@ -424,8 +427,7 @@ func (a *app) workspace() string {
 	return a.project.Peek()
 }
 
-func (a *app) submit() {
-	c := a.current.Peek()
+func (a *app) submit(c *chat) {
 	text := strings.TrimSpace(c.draft.Peek())
 	if text == "" {
 		return
@@ -462,8 +464,11 @@ func (a *app) submit() {
 	c.files.Set(nil)
 	c.turns.Set(append(slices.Clone(c.turns.Peek()), t))
 	a.begin(c, t)
-	if a.list != nil && a.list.Valid() {
+	if a.current.Peek() == c && a.list != nil && a.list.Valid() {
 		a.list.ScrollToEnd()
+	}
+	if a.menu.chat == c && a.menu.scroll.Valid() {
+		a.menu.scroll.ScrollTo(0, math.MaxFloat32)
 	}
 	go a.start(c, t, l, req)
 }
@@ -597,8 +602,7 @@ func (a *app) steer(c *chat, t *turn, text string) {
 	}()
 }
 
-func (a *app) stop() {
-	c := a.current.Peek()
+func (a *app) stop(c *chat) {
 	t := c.live.Peek()
 	if t == nil || t.runID == "" {
 		return

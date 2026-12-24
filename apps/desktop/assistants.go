@@ -110,6 +110,10 @@ func (a *app) takeAssistants(host string, items []runtime.AssistantItem) {
 		next = append(next, byHost[h.address]...)
 	}
 	a.assistants.Set(next)
+	if a.menu.open && a.menu.chat == nil {
+		a.menuOpened()
+	}
+	a.refreshTray()
 }
 
 func settled(t *turn) bool {
@@ -122,6 +126,7 @@ func (a *app) noteReplies(c *chat) {
 	if c.assistant == "" {
 		return
 	}
+	defer a.refreshTray()
 	turns := slices.DeleteFunc(slices.Clone(c.turns.Peek()), func(t *turn) bool { return !settled(t) })
 	last := ""
 	if len(turns) > 0 {
@@ -135,7 +140,7 @@ func (a *app) noteReplies(c *chat) {
 		}
 	}
 	c.counted = true
-	if known && a.current.Peek() != c && (seen == "" || at >= 0) {
+	if known && !a.viewing(c) && (seen == "" || at >= 0) {
 		c.unread.Set(len(turns) - at - 1)
 		return
 	}
@@ -201,6 +206,7 @@ func (a *app) workRow(c *chat, w runtime.ProjectWorkItem) {
 	state := map[string]string{"completed": "Done", "running": "Working", "failed": "Failed", "cancelled": "Stopped"}[w.Outcome]
 	ui.Row().Label("Open work in "+w.ProjectName).Style(s.Width(s.Fill), s.Height(40), s.Padding(0, 14), s.Gap(9), s.Align(s.Center), s.Radius(12),
 		s.Background(colStrip), s.Cursor(s.CursorPointer), s.Hover(s.Background(colSelected))).OnClick(func() {
+		a.raise()
 		if c.host != "" {
 			a.openHostedWork(c, w)
 			return
