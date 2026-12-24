@@ -58,7 +58,7 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	f := &fixture{t: t, project: project, home: home, soma: somatest.New(t), config: filepath.Join(t.TempDir(), "desktop.json"), keys: keyring{entries: &sync.Map{}}}
-	f.git("init", "-q")
+	f.git("init", "-q", "-b", "main")
 	f.write("greeting.txt", "hello\n")
 	f.git("add", ".")
 	f.git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "start")
