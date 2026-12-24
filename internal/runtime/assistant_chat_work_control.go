@@ -198,14 +198,14 @@ func (c *codingChatControl) continueWork(ctx context.Context, source Accepted, n
 	if ctx.Err() != nil {
 		return err
 	}
-	report := c.rt.reportAssistantCodingChat(ctx, c.assistant, source, *accepted, next.work.ProjectName, "", outcome, result.FinalReply, opt.Model)
+	report := c.rt.reportAssistantCodingChat(ctx, c.assistant, source, *accepted, next.work.ProjectName, "", outcome, result, opt.Model)
 	return errors.Join(err, report)
 }
 
-func (rt *Runtime) reportAssistantCodingChat(ctx context.Context, assistant string, source, work Accepted, project, name string, outcome inference.Outcome, final string, model inference.Config) error {
+func (rt *Runtime) reportAssistantCodingChat(ctx context.Context, assistant string, source, work Accepted, project, name string, outcome inference.Outcome, result inference.Result, model inference.Config) error {
 	if err := rt.reportSession(ctx, source.RunID, model, Request{
 		Conversation: source.ConversationID, NextTurn: true, assistantChatID: assistant, projectSessionReplyTo: work.RunID,
-		Prompt: sessionReplyPrompt(assistantChatReplyIntro, project, work.ConversationID, name, outcome, final),
+		Prompt: sessionReplyPrompt(assistantChatReplyIntro, project, work.ConversationID, name, outcome, result),
 	}); err != nil {
 		return fmt.Errorf("could not report it in the assistant chat: %w", err)
 	}

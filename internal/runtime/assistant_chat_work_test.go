@@ -535,12 +535,20 @@ func TestAssistantChatWorkFailureKeepsTheCompletedTurn(t *testing.T) {
 			return calls(startWork("a", "crumble", "check memory"))
 		case strings.Contains(req.System, "CRUMBLE-GUIDE"):
 			return "error:broken"
+		case strings.Contains(last, "Runtime notification"):
+			if strings.Contains(last, "HTTP 500") && strings.Contains(last, "1 model request") && !strings.Contains(last, "broken") {
+				return answer("Model request failed. Inspect the workspace before continuing.")
+			}
 		}
 		return answer("Started.")
 	})
 	result, err := s.chat.AssistantChat(deadline(t), s.assistant.ID, "Check crumble", runtime.AgentRunOptions{Model: gateway.model()})
 	if _, ok := errors.AsType[*runtime.ChatWorkError](err); !ok || result.Outcome != inference.OutcomeCompleted || result.FinalReply != "Started." {
 		t.Fatalf("chat = %+v, %v; want the completed turn with a separate work error", result, err)
+	}
+	view, readErr := runtime.New(runtime.Options{DataDir: s.data}).ReadAssistantChat(t.Context(), s.assistant.ID)
+	if readErr != nil || len(view.Turns) != 2 || view.Turns[1].Answer != "Model request failed. Inspect the workspace before continuing." {
+		t.Fatalf("missing failure report after reload: %d turns, %v", len(view.Turns), readErr)
 	}
 }
 
