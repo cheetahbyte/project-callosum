@@ -56,8 +56,15 @@ func (c *chat) setAvatar(look runtime.AvatarItem) {
 	c.look.Set(look)
 }
 
+// avatarIcon draws a look as lines. Overlapping parts of a custom body are merged
+// first, or their edges would cross inside it.
 func avatarIcon(look runtime.AvatarItem) *ui.SVG {
 	outline, eyes := avatarShape(look)
+	if look.CustomAvatar != nil {
+		if path, _, err := silhouette(look); err == nil {
+			outline = `<path d="` + path + `"/>`
+		}
+	}
 	return avatarSVG(`fill="none" stroke="currentColor" stroke-width="7" stroke-linejoin="round"`, outline+`<g fill="currentColor" stroke="none">`+eyes+`</g>`)
 }
 
