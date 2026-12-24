@@ -5,7 +5,7 @@
   "copyright": "© 2026 Leonhard Breuer",
   "out": ".build",
   "macos": {
-    "icon": "../desktop-old/Artwork/Cortex-Lagoon.icon",
+    "icon": "Artwork/Cortex-Lagoon.icon",
     "minimumSystemVersion": "27.0",
     "signingIdentity": "Developer ID Application: Leonhard Breuer (ZMF32TXKBT)",
     "signCommand": "../../scripts/sign-mygo-desktop.sh %1",

@@ -153,9 +153,9 @@ func TestSetupNamesTheAppOnlyFromItsBundle(t *testing.T) {
 		dir, id string
 		want    []string
 	}{
-		"app":        {"Callosum.app/Contents/MacOS", "CallosumDesktop", []string{"CallosumDesktop"}},
+		"app":        {"Callosum.app/Contents/MacOS", desktopBundleID, []string{desktopBundleID}},
 		"other app":  {"Other.app/Contents/MacOS", "com.example.other", nil},
-		"no bundle":  {"plain/Contents/MacOS", "CallosumDesktop", nil},
+		"no bundle":  {"plain/Contents/MacOS", desktopBundleID, nil},
 		"standalone": {"bin", "", nil},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -178,7 +178,7 @@ func TestSetupNamesTheAppOnlyFromItsBundle(t *testing.T) {
 		})
 	}
 	// The real app has the identifier that the definition names.
-	b, err := os.ReadFile("../../apps/desktop-old/Info.plist")
+	b, err := os.ReadFile("../../apps/desktop/Info.plist")
 	if err != nil {
 		t.Fatal(err)
 	}

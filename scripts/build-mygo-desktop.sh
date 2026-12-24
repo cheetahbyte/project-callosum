@@ -12,8 +12,8 @@ fail() { printf '%s\n' "$*" >&2; exit 1; }
 cd -P -- "$(dirname -- "$0")/.."
 command -v cargo >/dev/null || fail 'Building the package needs Rust: install rustup, then run this again.'
 
-old="$PWD/apps/desktop-old"
-build="$PWD/apps/desktop/.build"
+desktop="$PWD/apps/desktop"
+build="$desktop/.build"
 icon=Cortex-Lagoon
 mkdir -p -- "$build"
 stage=$(mktemp -d "$build/package.XXXXXXXX")
@@ -23,7 +23,7 @@ macos="$app/Contents/MacOS"
 mkdir -p -- "$macos" "$app/Contents/Resources" "$app/Contents/Frameworks"
 
 scripts/build-bot-mascot.sh >&2
-mascot="$old/.vendor/bot-mascot"
+mascot="$desktop/.vendor/bot-mascot"
 cargo build --quiet --release --manifest-path "$mascot/Cargo.toml" -p bot-mascot-ffi
 cp -- "$mascot/target/release/libbot_mascot_ffi.dylib" "$app/Contents/Frameworks/"
 
@@ -34,7 +34,7 @@ go build -trimpath -o "$macos/callosum-review" ./cmd/callosum-review
 ln -s callosum "$macos/callosum-computer"
 
 cp -- apps/desktop/Info.plist "$app/Contents/"
-/usr/bin/xcrun --sdk macosx actool "$old/Artwork/$icon.icon" --compile "$app/Contents/Resources" --platform macosx \
+/usr/bin/xcrun --sdk macosx actool "$desktop/Artwork/$icon.icon" --compile "$app/Contents/Resources" --platform macosx \
     --target-device mac --minimum-deployment-target 27.0 --app-icon "$icon" --output-partial-info-plist "$stage/IconInfo.plist" >&2
 /usr/libexec/PlistBuddy -c "Merge '$stage/IconInfo.plist'" "$app/Contents/Info.plist"
 /usr/bin/plutil -lint -s "$app/Contents/Info.plist"

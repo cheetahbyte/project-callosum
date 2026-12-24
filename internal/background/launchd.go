@@ -105,7 +105,7 @@ func (l *launchd) render(label string, job Job) []byte {
 }
 
 // desktopBundleID is the CFBundleIdentifier of the Mac app.
-const desktopBundleID = "CallosumDesktop"
+const desktopBundleID = "com.cheetahbyte.callosum.desktop"
 
 // inDesktopApp reports whether executable is a helper inside the Mac app. The
 // connector then names the app, so that macOS shows its Local Network access

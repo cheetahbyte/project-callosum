@@ -47,7 +47,7 @@ helpers="$PWD/apps/desktop/.build/helpers"
 rm -rf -- "$helpers"
 mkdir -p -- "$helpers"
 scripts/build-bot-mascot.sh >&2
-mascot="$PWD/apps/desktop-old/.vendor/bot-mascot"
+mascot="$PWD/apps/desktop/.vendor/bot-mascot"
 cargo build --quiet --release --manifest-path "$mascot/Cargo.toml" -p bot-mascot-ffi
 cp -- "$mascot/target/release/libbot_mascot_ffi.dylib" "$helpers/"
 CGO_ENABLED=1 go build -trimpath -o "$helpers/callosum" ./cmd/callosum

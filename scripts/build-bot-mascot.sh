@@ -6,7 +6,7 @@ repo=https://github.com/orbiq-one/bot-mascot.git
 revision=bc5cbdd322e0d9ac3672330e5dfdc04ad0d84832fde1377393d4bfeb186bfbe5
 
 cd -P -- "$(dirname -- "$0")/.."
-vendor="$PWD/apps/desktop-old/.vendor/bot-mascot"
+vendor="$PWD/apps/desktop/.vendor/bot-mascot"
 stamp="$vendor/.callosum-built-revision"
 
 if [[ ! -d $vendor/.git ]]; then

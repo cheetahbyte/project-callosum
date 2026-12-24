@@ -1,6 +1,0 @@
-{
-  "name": "Callosum Demo",
-  "identifier": "dev.callosum.iosdemo",
-  "version": "0.2.0",
-  "ios": { "minimumSystemVersion": "26.0", "distribution": "development" }
-}
