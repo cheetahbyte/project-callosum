@@ -190,6 +190,11 @@ func TestSomaSignInEndsWithACancelOrTheDevicesRevocation(t *testing.T) {
 	wantCode(t, "plain http", err, wire.CodeInvalidRequest)
 	_, err = mac.ChooseSomaModel(ctx, "ada-upstream", "ada-model", "")
 	wantCode(t, "model without a connection", err, wire.CodeInvalidRequest)
+	// A request sent before the end may still bring a token. The host revokes
+	// it, and stopping waits for that.
+	if err := h.stop(); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := os.Lstat(filepath.Join(e.dataDir, "soma.json")); !os.IsNotExist(err) || soma.Live() != 0 {
 		t.Errorf("connection file: %v, live tokens %d", err, soma.Live())
 	}
