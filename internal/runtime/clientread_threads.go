@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/cheetahbyte/project-callosum/internal/history"
 	"github.com/cheetahbyte/project-callosum/internal/workspace"
 )
 
@@ -57,23 +58,25 @@ func (rt *Runtime) ReadThreads(ctx context.Context) (ThreadsView, error) {
 			return ThreadsView{}, err
 		}
 		for _, row := range rows {
-			prompt := row.FirstPrompt
-			if row.AssignmentID != "" {
-				prompt = assignmentTitle(prompt, row.AssignmentID)
-			}
-			title := row.Name
-			if title == "" {
-				title = threadTitle(prompt)
-			}
-			view.Threads = append(view.Threads, ThreadItem{
-				ID: row.ID, Workspace: root, Title: title, State: row.State, Updated: row.Updated.UTC(),
-			})
+			view.Threads = append(view.Threads, threadItem(row, root))
 		}
 	}
 	slices.SortFunc(view.Threads, func(a, b ThreadItem) int {
 		return cmp.Or(b.Updated.Compare(a.Updated), cmp.Compare(a.ID, b.ID))
 	})
 	return view, nil
+}
+
+func threadItem(row history.ThreadPrompt, root string) ThreadItem {
+	prompt := row.FirstPrompt
+	if row.AssignmentID != "" {
+		prompt = assignmentTitle(prompt, row.AssignmentID)
+	}
+	title := row.Name
+	if title == "" {
+		title = threadTitle(prompt)
+	}
+	return ThreadItem{ID: row.ID, Workspace: root, Title: title, State: row.State, Updated: row.Updated.UTC()}
 }
 
 func threadTitle(prompt string) string {

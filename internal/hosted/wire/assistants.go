@@ -58,6 +58,9 @@ type AssistantChatRequest struct {
 	// Skill optionally names one skill of the host's user for this turn. Ask
 	// HostInfo.Skills first.
 	Skill string `json:"skill,omitempty"`
+	// Questions lets the turn ask its user (see threads.go). Ask
+	// HostInfo.Questions first.
+	Questions bool `json:"questions,omitempty"`
 	// TimeoutMS bounds the turn; 0 selects the host's default.
 	TimeoutMS int64 `json:"timeout_ms,omitempty"`
 }

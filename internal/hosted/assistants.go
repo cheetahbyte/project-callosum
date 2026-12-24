@@ -24,6 +24,10 @@ func (h *Host) assistantRoutes(mux *http.ServeMux) {
 		}
 	}
 	mux.HandleFunc("GET /v1/assistants", durable(h.handleAssistants))
+	mux.HandleFunc("GET /v1/threads", durable(h.handleThreads))
+	mux.HandleFunc("GET /v1/threads/{id}", durable(h.handleThread))
+	mux.HandleFunc("GET /v1/questions", durable(h.handleQuestions))
+	mux.HandleFunc("POST /v1/questions/{id}/answer", durable(h.handleAnswer))
 	mux.HandleFunc("GET /v1/skills", durable(h.handleSkills))
 	mux.HandleFunc("GET /v1/assistants/{id}/work/{run}", durable(h.handleAssistantWork))
 	mux.HandleFunc("GET /v1/assistants/{id}/chat", durable(h.handleAssistantChat))
@@ -80,6 +84,7 @@ func (h *Host) handleAssistantSend(w http.ResponseWriter, req *http.Request) {
 	} else {
 		msg = decodeBody(w, req, &input, "assistant chat request")
 	}
+	target.questions = input.Questions
 	start := wire.StartRequest{
 		RequestID: input.RequestID, Prompt: input.Prompt,
 		Upstream: input.Upstream, Model: input.Model, Effort: input.Effort, Skill: input.Skill, TimeoutMS: input.TimeoutMS,
