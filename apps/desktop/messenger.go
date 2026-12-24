@@ -118,7 +118,7 @@ func (a *app) messengerTurn(c *chat, t *turn) {
 		})
 		ui.For(t.steering, func(m string) string { return m }, mine)
 		ui.Show(func() bool { return !t.done.Get() }, func() {
-			ui.Row().Style(styleReply, s.Align(s.Center), s.Gap(9), s.TextColor(colMuted)).Children(func() {
+			ui.Row().Style(styleReply, s.Align(s.Center), s.Gap(9), s.TextColor(colMuted)).OnClick(func() { a.reopenQuestions(c) }).Children(func() {
 				ui.Spinner().Style(square(13))
 				ui.Text(func() string {
 					if steps := t.steps.Get(); len(steps) > 0 && steps[len(steps)-1].state != "finished" {

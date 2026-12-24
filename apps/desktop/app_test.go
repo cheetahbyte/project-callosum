@@ -520,14 +520,14 @@ func TestQuestionIsAnsweredWithAnOption(t *testing.T) {
 	if got := w.app.questions.Peek()[0].option.Peek(); got != "" {
 		t.Errorf("%q is chosen before the user chose", got)
 	}
-	w.click("Answer")
+	w.click("Send answer")
 	w.Frame()
 	if len(w.app.questions.Peek()) != 1 {
 		t.Fatal("answered without a choice")
 	}
 	w.click("Option Monday")
 	w.snapshot("question")
-	w.click("Answer")
+	w.click("Send answer")
 	w.shows(`"option_id":"mon"`)
 	if w.HasText("Which release window?") {
 		t.Error("the answered question still shows")
@@ -554,7 +554,7 @@ func TestQuestionWaitsAcrossARelaunchForAnAnswerInOwnWords(t *testing.T) {
 	})
 	again.click("callo")
 	again.shows("Which release window?")
-	again.click("Your own answer")
+	again.click("Your own response")
 	again.Type("ship on Tuesday")
 	again.Key(0, ui.KeyEnter)
 	again.shows(`"custom":"ship on Tuesday"`)
@@ -576,9 +576,71 @@ func TestLateAnswerSaysItWasNotUsed(t *testing.T) {
 	if err := f.back.answer(t.Context(), w.app.questions.Peek()[0].ID, runtime.UserAnswer{OptionID: "mon"}); err != nil {
 		t.Fatal(err)
 	}
-	w.click("Answer")
+	w.click("Send answer")
 	w.shows("Your answer was not used")
 	w.shows(`"option_id":"mon"`)
+}
+
+func TestQuestionIsAnsweredFromTheKeyboard(t *testing.T) {
+	f := newFixture(t)
+	f.asking()
+	f.assistant()
+	w := f.askedInCallo()
+	w.click("Which release window?")
+	w.Key(0, ui.Key2)
+	w.Key(0, ui.KeyEnter)
+	w.shows(`"option_id":"fri"`)
+}
+
+func TestNumbersTypedInAMessageChooseNothing(t *testing.T) {
+	f := newFixture(t)
+	f.asking()
+	f.assistant()
+	w := f.askedInCallo()
+	w.click("Message")
+	w.Key(0, ui.Key2)
+	w.Type("2")
+	if got := w.app.questions.Peek()[0].option.Peek(); got != "" {
+		t.Errorf("typing chose %q", got)
+	}
+}
+
+func TestSkippedQuestionLetsTheAssistantGoOn(t *testing.T) {
+	f := newFixture(t)
+	f.asking()
+	f.assistant()
+	w := f.askedInCallo()
+	w.click("Skip question")
+	w.shows("The user skipped this question")
+	w.until("the end of the run", func() bool { return w.app.current.Peek().live.Peek() == nil })
+}
+
+func TestClosedQuestionKeepsWaitingAndOpensAgain(t *testing.T) {
+	f := newFixture(t)
+	f.asking()
+	f.assistant()
+	w := f.askedInCallo()
+	w.click("Close question")
+	w.until("the card to close", func() bool { return !w.HasText("Which release window?") })
+	if !w.HasText("Waiting for your answer") {
+		t.Error("nothing says that the question still waits")
+	}
+	w.click("callo")
+	w.shows("Which release window?")
+}
+
+// askedInCallo opens callo's chat and waits for its question.
+func (f *fixture) askedInCallo() *window {
+	f.t.Helper()
+	w := f.open()
+	w.shows("callo")
+	w.click("callo")
+	w.send("Plan the release")
+	w.until("the question", func() bool {
+		w.Advance(questionPollBusy)
+		return w.HasText("Which release window?")
+	})
+	return w
 }
 
 func TestEachUpdateAndTheAnswerAreMessagesOfTheirOwn(t *testing.T) {

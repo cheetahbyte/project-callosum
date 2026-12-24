@@ -1,3 +1,5 @@
+//go:build !preview
+
 // Command desktop is the native Callosum desktop client.
 package main
 

@@ -244,6 +244,7 @@ func (a *app) show(c *chat) {
 }
 
 func (a *app) display(c *chat) {
+	a.reopenQuestions(c)
 	a.current.Set(c)
 	if a.reviewOpen.Peek() {
 		a.loadReview()

@@ -24,6 +24,7 @@ var (
 	colHover    = s.Hex("#282929")
 	colBubble   = s.Hex("#2D2F2E")
 	colReply    = s.Hex("#242525")
+	colQuestion = s.Hex("#2D2E2F")
 	colComposer = s.Hex("#353637")
 	colStrip    = s.Hex("#272829")
 	colOutline  = s.Hex("#414243")

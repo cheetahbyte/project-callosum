@@ -1,7 +1,6 @@
 package main
 
 import (
-	"cmp"
 	"errors"
 	"reflect"
 	"slices"
@@ -17,6 +16,7 @@ import (
 const (
 	questionPollBusy = 2 * time.Second
 	questionPollIdle = 10 * time.Second
+	skippedAnswer    = "The user skipped this question. Use your own judgment."
 )
 
 // question is one an assistant waits for, with the reply being prepared.
@@ -25,6 +25,7 @@ type question struct {
 	option  *ui.Signal[string]
 	custom  *ui.Signal[string]
 	sending *ui.Signal[bool]
+	closed  *ui.Signal[bool] // the card is put away; the question still waits
 	problem *ui.Signal[string]
 }
 
@@ -44,6 +45,10 @@ func (p *poll) done(err error) bool {
 	}
 	p.failures++
 	return p.failures == 3
+}
+
+func newQuestion(q runtime.UserQuestion) *question {
+	return &question{UserQuestion: q, option: ui.NewSignal(""), custom: ui.NewSignal(""), sending: ui.NewSignal(false), closed: ui.NewSignal(false), problem: ui.NewSignal("")}
 }
 
 func (a *app) pollQuestions() {
@@ -98,7 +103,7 @@ func (a *app) takeQuestions(waiting []runtime.UserQuestion) {
 			next[i] = shown[at]
 			continue
 		}
-		next[i] = &question{UserQuestion: w, option: ui.NewSignal(""), custom: ui.NewSignal(""), sending: ui.NewSignal(false), problem: ui.NewSignal("")}
+		next[i] = newQuestion(w)
 	}
 	a.questions.Set(next)
 }
@@ -120,7 +125,18 @@ func (a *app) answer(q *question) {
 	if reply.Custom == "" {
 		reply.OptionID = q.option.Peek()
 	}
-	if reply == (runtime.UserAnswer{}) || q.sending.Peek() {
+	if reply != (runtime.UserAnswer{}) {
+		a.reply(q, reply)
+	}
+}
+
+// skip lets the assistant go on without a decision. It gets this as the answer.
+func (a *app) skip(q *question) {
+	a.reply(q, runtime.UserAnswer{Custom: skippedAnswer})
+}
+
+func (a *app) reply(q *question, reply runtime.UserAnswer) {
+	if q.sending.Peek() {
 		return
 	}
 	q.sending.Set(true)
@@ -143,48 +159,80 @@ func (a *app) answer(q *question) {
 }
 
 func (a *app) questionsView(c *chat) {
-	waiting := ui.NewMemoFunc(func() []*question { return a.questionsOf(c) }, slices.Equal)
+	waiting := ui.NewMemoFunc(func() []*question {
+		return slices.DeleteFunc(a.questionsOf(c), func(q *question) bool { return q.closed.Get() })
+	}, slices.Equal)
 	ui.Show(func() bool { return len(waiting.Get()) > 0 }, func() {
-		ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(420), s.Margin(0, 0, 8, 0)).Children(func() {
+		questionKeys(func() *question { return waiting.Peek()[0] }, a.answer)
+		ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(460), s.Margin(0, 0, 8, 0)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-				ui.For(waiting, func(q *question) string { return q.ID }, func(q *question) { a.questionCard(c, q) })
+				ui.For(waiting, func(q *question) string { return q.ID }, func(q *question) {
+					questionCard(q, func() { a.answer(q) }, func() { a.skip(q) })
+				})
 			})
 		})
 	})
 }
 
-func (a *app) questionCard(c *chat, q *question) {
-	fill, mark := colText, colCanvas
-	if c.assistant != "" {
-		fill, mark = bubbleColor(c.look), s.Hex("#FFFFFF")
+// reopenQuestions shows the closed cards of a chat again.
+func (a *app) reopenQuestions(c *chat) {
+	for _, q := range a.questionsOf(c) {
+		q.closed.Set(false)
 	}
-	ui.Column().Label("Question").Style(s.Width(s.Fill), s.Padding(14, 16), s.Gap(10), s.Radius(18), s.Background(colReply), s.BorderWidth(1), s.BorderColor(colOutline)).Children(func() {
-		from := cmp.Or(q.Assistant, "The assistant") + " asks"
-		if q.Project != "" {
-			from += " about " + q.Project
-		}
-		ui.Text(from).Style(s.FontSize(12), s.TextColor(colMuted))
-		ui.Text(q.Question).Selectable().Style(s.FontSize(14), s.FontWeight(s.Semibold), s.LineHeight(1.43))
-		ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
-			for _, option := range q.Options {
-				q.optionView(option, fill)
+}
+
+func (q *question) ready() bool {
+	return !q.sending.Get() && (q.option.Get() != "" || strings.TrimSpace(q.custom.Get()) != "")
+}
+
+// questionKeys chooses an option by its number and sends it with Return, unless
+// a text field has the focus.
+func questionKeys(current func() *question, submit func(*question)) {
+	for i, key := range []ui.Key{ui.Key1, ui.Key2, ui.Key3, ui.Key4, ui.Key5, ui.Key6} {
+		ui.Shortcut(0, key, func() {
+			if q := current(); i < len(q.Options) {
+				q.choose(q.Options[i].ID)
+			}
+		})
+	}
+	ui.Shortcut(0, ui.KeyEnter, func() { submit(current()) })
+}
+
+func questionCard(q *question, submit, skip func()) {
+	ui.Column().Label("Question").Style(s.Width(s.Fill), s.Padding(17), s.Gap(14), s.Radius(20), s.Background(colQuestion), s.BorderWidth(1), s.BorderColor(colOutline)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Height(20), s.Align(s.Center), s.Gap(9), s.TextColor(colMuted)).Children(func() {
+			ui.Icon(iconQuestion.get()).Style(square(16))
+			title := "Question"
+			if q.Project != "" {
+				title += " about " + q.Project
+			}
+			ui.Text(title).Style(s.FontSize(13.5), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+			iconButton(iconClose, "Close question", 15, func() { q.closed.Set(true) })
+		})
+		ui.Text(q.Question).Selectable().Style(s.FontSize(13.5), s.FontWeight(s.Medium), s.LineHeight(1.45))
+		ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+			for i, option := range q.Options {
+				q.optionView(i+1, option)
 			}
 		})
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.End), s.Gap(8)).Children(func() {
-			ui.TextArea(q.custom).Placeholder("Or write your own answer").Lines(1, 5).OnTextKey(func(k ui.TextKey) bool {
+			ui.Box().Style(s.Width(20), s.Height(28), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.TextColor(colMuted)).Children(func() {
+				ui.Icon(iconPencil.get()).Style(square(16))
+			})
+			ui.TextArea(q.custom).Placeholder("Or write your own response").Lines(1, 5).OnTextKey(func(k ui.TextKey) bool {
 				if k.Key == ui.KeyEnter && k.Mods == 0 {
-					a.answer(q)
+					submit()
 					return true
 				}
 				return false
-			}).Label("Your own answer").Style(s.Grow(1), s.MinWidth(0), s.MinHeight(32), s.Padding(7, 12), s.Radius(12), s.Background(colComposer), s.BorderWidth(0), s.FontSize(14), s.Focused(s.BorderWidth(0)))
-			ready := ui.NewMemo(func() bool {
-				return !q.sending.Get() && (q.option.Get() != "" || strings.TrimSpace(q.custom.Get()) != "")
+			}).Label("Your own response").Style(s.Grow(1), s.MinWidth(0), s.MinHeight(28), s.Padding(4, 0), s.Background(s.Transparent), s.BorderWidth(0), s.FontSize(13.5), s.Focused(s.BorderWidth(0)))
+			pill := s.Of(s.Height(28), s.Padding(0, 9), s.Radius(14), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer), s.BorderWidth(1), s.BorderColor(colOutline))
+			ui.Box().Label("Skip question").Role(ui.RoleButton).Style(pill, s.Hover(s.Background(colOutline))).OnClick(skip).Children(func() {
+				ui.Text("Skip").Style(s.FontSize(13.5), s.FontWeight(s.Medium))
 			})
-			ui.Box().Label("Answer").Role(ui.RoleButton).Style(s.Height(32), s.Padding(0, 14), s.Radius(12), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer),
-				s.Background(fill), s.TextColor(mark), s.When(func() bool { return !ready.Get() }, s.Background(fill.Mix(colReply, 0.55)))).
-				OnClick(func() { a.answer(q) }).Children(func() {
-				ui.Text("Answer").Style(s.FontSize(13), s.FontWeight(s.Medium))
+			ui.Box().Label("Send answer").Role(ui.RoleButton).Style(pill, s.Background(colText), s.TextColor(colCanvas), s.When(func() bool { return !q.ready() }, s.Background(s.Hex("#7C7D7E")), s.TextColor(s.Hex("#3A3B3C")))).
+				OnClick(submit).Children(func() {
+				ui.Text("Send").Style(s.FontSize(13.5), s.FontWeight(s.Medium))
 			})
 		})
 		ui.Show(func() bool { return q.problem.Get() != "" }, func() {
@@ -193,24 +241,29 @@ func (a *app) questionCard(c *chat, q *question) {
 	})
 }
 
+func (q *question) choose(option string) {
+	q.custom.Set("")
+	q.option.Set(option)
+}
+
 // optionView never preselects the recommended option. Writing an answer
 // replaces the choice.
-func (q *question) optionView(option runtime.QuestionOption, accent s.Color) {
+func (q *question) optionView(number int, option runtime.QuestionOption) {
 	chosen := func() bool { return q.option.Get() == option.ID && strings.TrimSpace(q.custom.Get()) == "" }
-	ui.Row().Label("Option "+option.Label).Role(ui.RoleRadio).Checked(chosen).Style(s.Width(s.Fill), s.Padding(9, 12), s.Gap(10), s.Align(s.Start), s.Radius(12), s.Background(colStrip), s.BorderWidth(1),
-		s.BorderColor(colOutline), s.Cursor(s.CursorPointer), s.Hover(s.Background(colSelected)), s.When(chosen, s.BorderColor(accent), s.Background(colSelected))).
-		OnClick(func() {
-			q.custom.Set("")
-			q.option.Set(option.ID)
-		}).Children(func() {
-		ui.Box().Style(square(16), s.Margin(2, 0, 0, 0), s.Radius(8), s.BorderWidth(1.5), s.BorderColor(colMuted), s.When(chosen, s.BorderWidth(5), s.BorderColor(accent), s.Background(s.Hex("#FFFFFF"))))
-		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
-			ui.Text(option.Label).Style(s.FontSize(14), s.LineHeight(1.43))
+	ui.Row().Label("Option "+option.Label).Role(ui.RoleRadio).Checked(chosen).Style(s.AlignSelf(s.Stretch), s.Margin(0, -8), s.Padding(6, 8), s.Gap(8), s.Align(s.Start), s.Radius(10), s.Cursor(s.CursorPointer),
+		s.Hover(s.Background(colComposer)), s.When(chosen, s.Background(colOutline), s.Hover(s.Background(colOutline)))).
+		OnClick(func() { q.choose(option.ID) }).Children(func() {
+		ui.Box().Style(square(20), s.Align(s.Center), s.Justify(s.Center), s.Radius(4), s.BorderWidth(1), s.BorderColor(s.Hex("#4A4B4C")), s.Background(colComposer), s.TextColor(colMuted),
+			s.When(chosen, s.Background(colText), s.BorderColor(colText), s.TextColor(colCanvas))).Children(func() {
+			ui.Textf("%d", number).Style(s.FontSize(12))
+		})
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
+			ui.Text(option.Label).Style(s.FontSize(13.5), s.FontWeight(s.Medium), s.LineHeight(1.48))
 			if q.Recommended == option.ID {
 				ui.Text("Recommended: "+q.Reason).Style(s.FontSize(12), s.LineHeight(1.4), s.TextColor(colMuted))
 			}
 			if option.Preview != "" {
-				ui.Text(option.Preview).Style(s.Width(s.Fill), s.Margin(4, 0, 0, 0), s.Padding(8, 10), s.Radius(8), s.Background(colCanvas), s.FontSize(12), s.LineHeight(1.45), s.Font("Menlo"), s.TextColor(colSecondary))
+				ui.Text(option.Preview).Style(s.Width(s.Fill), s.Margin(3, 0, 2, 0), s.Padding(8, 10), s.Radius(8), s.Background(colSidebar), s.FontSize(12), s.LineHeight(1.45), s.Font("Menlo"), s.TextColor(colSecondary))
 			}
 		})
 	})
