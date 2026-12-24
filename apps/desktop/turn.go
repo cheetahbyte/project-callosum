@@ -33,7 +33,9 @@ type turn struct {
 	runID    string
 	prompt   string
 	files    []string
-	started  time.Time
+	started  time.Time // on the window's clock, for the time a live turn takes
+	sent     time.Time
+	dated    *ui.Signal[string] // the date shown above the turn, or ""
 	buffer   strings.Builder
 	text     *ui.Signal[string]
 	ends     *ui.Signal[[]int]
@@ -52,7 +54,7 @@ func newTurn(id int, prompt string) *turn {
 	return &turn{
 		id: id, prompt: prompt, text: ui.NewSignal(""), ends: ui.NewSignalFunc[[]int](nil, slices.Equal),
 		done: ui.NewSignal(false), outcome: ui.NewSignal(""), failure: ui.NewSignal(""), elapsed: ui.NewSignal(time.Duration(0)),
-		steps: ui.NewSignalFunc[[]step](nil, slices.Equal), steering: ui.NewSignalFunc[[]string](nil, slices.Equal), expanded: ui.NewSignal(false),
+		steps: ui.NewSignalFunc[[]step](nil, slices.Equal), steering: ui.NewSignalFunc[[]string](nil, slices.Equal), expanded: ui.NewSignal(false), dated: ui.NewSignal(""),
 		work: ui.NewSignalFunc[[]runtime.ProjectWorkItem](nil, slices.Equal),
 	}
 }
@@ -64,6 +66,7 @@ func savedTurn(id int, item runtime.TurnItem) *turn {
 	}
 	t := newTurn(id, prompt)
 	t.runID = item.RunID
+	t.sent = item.StartedAt
 	t.work.Set(item.ProjectWork)
 	t.setText(item.Answer)
 	t.ends.Set(item.CommentaryEnds)
@@ -114,6 +117,8 @@ func (t *turn) apply(f wire.Frame) {
 		return
 	}
 	switch e := f.Event; e.Kind {
+	case wire.EventRequest:
+		t.part()
 	case wire.EventText:
 		t.buffer.WriteString(e.Text)
 		t.text.Set(t.buffer.String())
@@ -128,6 +133,15 @@ func (t *turn) apply(f wire.Frame) {
 			t.finish(e.Result)
 		}
 	default:
+	}
+}
+
+// part ends the text so far as an update: another model request follows it. The
+// result of the run replaces these ends with the recorded ones.
+func (t *turn) part() {
+	ends := t.ends.Peek()
+	if n := t.buffer.Len(); n > 0 && (len(ends) == 0 || ends[len(ends)-1] < n) {
+		t.ends.Set(append(slices.Clone(ends), n))
 	}
 }
 

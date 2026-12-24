@@ -14,32 +14,37 @@ import (
 func (a *app) composerView(c *chat) {
 	ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(0, 24, 16, 24), s.NoShrink(true)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(contentWidth)).Children(func() {
-			ui.Show(func() bool { return c.problem.Get() != "" }, func() {
-				ui.Text(c.problem).Selectable().Style(s.FontSize(13), s.TextColor(colRed), s.Padding(0, composerInset, 10, composerInset))
-			})
+			problemView(c)
 			ui.Show(func() bool { return len(c.turns.Get()) == 0 && c.isNew() }, a.locationStrip)
 			ui.Column().Style(s.Width(s.Fill), s.MinHeight(98), s.Justify(s.SpaceBetween), s.Radius(22), s.Background(colComposer), s.BorderWidth(1), s.BorderColor(colOutline),
 				s.Padding(12, 7, 7, 12), s.Gap(8)).Children(func() {
 				ui.Show(func() bool { return len(c.files.Get()) > 0 }, func() { attachments(c) })
-				ui.TextArea(c.draft).Placeholder(func() string {
-					if c.live.Get() != nil {
-						return "Add to the current work"
-					}
-					if c.assistant != "" {
-						return "Message " + c.title.Get()
-					}
-					return "Do anything"
-				}).Lines(1, 10).OnTextKey(func(k ui.TextKey) bool {
-					if k.Key == ui.KeyEnter && k.Mods == 0 {
-						a.submit()
-						return true
-					}
-					return false
-				}).Label("Message").Ref(&a.composer).Style(s.Width(s.Fill), s.MinHeight(20), s.Padding(0), s.Background(s.Transparent), s.BorderWidth(0), s.FontSize(14), s.Focused(s.BorderWidth(0)))
+				a.messageField(c, "Do anything").Style(s.Width(s.Fill))
 				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6), s.Margin(0, 0, 0, -6)).Children(func() { a.toolbar(c) })
 			})
 		})
 	})
+}
+
+func problemView(c *chat) {
+	ui.Show(func() bool { return c.problem.Get() != "" }, func() {
+		ui.Text(c.problem).Selectable().Style(s.FontSize(13), s.TextColor(colRed), s.Padding(0, composerInset, 10, composerInset))
+	})
+}
+
+func (a *app) messageField(c *chat, placeholder string) ui.Element {
+	return ui.TextArea(c.draft).Placeholder(func() string {
+		if c.live.Get() != nil && c.assistant == "" {
+			return "Add to the current work"
+		}
+		return placeholder
+	}).Lines(1, 10).OnTextKey(func(k ui.TextKey) bool {
+		if k.Key == ui.KeyEnter && k.Mods == 0 {
+			a.submit()
+			return true
+		}
+		return false
+	}).Label("Message").Ref(&a.composer).Style(s.MinHeight(20), s.Padding(0), s.Background(s.Transparent), s.BorderWidth(0), s.FontSize(14), s.Focused(s.BorderWidth(0)))
 }
 
 func attachments(c *chat) {
@@ -92,24 +97,32 @@ func menuItem(label string, selected bool, click func()) {
 	})
 }
 
-func (a *app) toolbar(c *chat) {
-	iconButton(iconPlus, "Attach files", 18, func() {
+func (a *app) attachButton(c *chat) ui.Element {
+	return iconButton(iconPlus, "Attach files", 18, func() {
 		if a.chooseFiles != nil {
 			a.chooseFiles(func(paths []string) { c.files.Set(append(slices.Clone(c.files.Peek()), paths...)) })
 		}
 	}).Style(s.TextColor(colText), s.Hover(s.Background(colOutline)))
+}
+
+func (a *app) toolbar(c *chat) {
+	a.attachButton(c)
 	ui.Text("Full access").Tooltip("Agents can edit files and run commands as you, without asking").Style(s.FontSize(13), s.TextColor(colOrange))
 	ui.Box().Style(s.Grow(1))
 	a.modelPicker(c)
+	a.sendButton(c, colText, colCanvas)
+}
+
+func (a *app) sendButton(c *chat, fill, mark s.Color) ui.Element {
 	typing := ui.NewMemo(func() bool { return strings.TrimSpace(c.draft.Get()) != "" })
 	stops := ui.NewMemo(func() bool { return c.live.Get() != nil && !typing.Get() })
-	ui.Box().Label(func() string {
+	return ui.Box().Label(func() string {
 		if stops.Get() {
 			return "Stop"
 		}
 		return "Send"
-	}).Style(square(28), s.Radius(99), s.Align(s.Center), s.Justify(s.Center), s.Background(colText), s.TextColor(colCanvas), s.Cursor(s.CursorPointer),
-		s.When(func() bool { return !stops.Get() && !typing.Get() }, s.Background(colMuted))).OnClick(func() {
+	}).Style(square(28), s.Radius(99), s.Align(s.Center), s.Justify(s.Center), s.Background(fill), s.TextColor(mark), s.Cursor(s.CursorPointer),
+		s.When(func() bool { return !stops.Get() && !typing.Get() }, s.Background(fill.Mix(colComposer, 0.45)))).OnClick(func() {
 		if stops.Peek() {
 			a.stop()
 			return
@@ -120,15 +133,17 @@ func (a *app) toolbar(c *chat) {
 	})
 }
 
+func (a *app) toggleModels() {
+	open := !a.modelMenu.Peek()
+	a.modelMenu.Set(open)
+	if open {
+		a.loadModels()
+	}
+}
+
 func (a *app) modelPicker(c *chat) {
 	current := a.choiceOf(c)
-	button := ui.Row().Label("Model").Style(stylePill).OnClick(func() {
-		open := !a.modelMenu.Peek()
-		a.modelMenu.Set(open)
-		if open {
-			a.loadModels()
-		}
-	}).Children(func() {
+	button := ui.Row().Label("Model").Style(stylePill).OnClick(a.toggleModels).Children(func() {
 		ui.Text(func() string {
 			if model := current.Get().Model; model != "" {
 				return model
@@ -137,13 +152,17 @@ func (a *app) modelPicker(c *chat) {
 		}).Style(s.FontSize(13))
 		ui.Text(func() string { return current.Get().Effort }).Style(s.FontSize(13), s.TextColor(colMuted))
 	})
-	ui.PopoverBase(button, a.modelMenu, func(panel ui.Element) {
+	a.modelPopover(button, c, ui.Placement{Side: ui.SideTop, Align: s.End, Offset: 6})
+}
+
+func (a *app) modelPopover(anchor ui.Element, c *chat, at ui.Placement) {
+	ui.PopoverBase(anchor, a.modelMenu, func(panel ui.Element) {
 		panel.Style(stylePopover, s.Width(300))
 		ui.Dynamic(func() {
-			catalog, choice := a.catalog.Get(), current.Get()
+			catalog, choice := a.catalog.Get(), a.choiceOf(c).Get()
 			a.modelList(c, catalog, choice)
 		})
-	}, ui.Placement{Side: ui.SideTop, Align: s.End, Offset: 6})
+	}, at)
 }
 
 func (a *app) modelList(c *chat, catalog runtime.ModelCatalog, choice modelChoice) {

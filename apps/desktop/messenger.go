@@ -1,0 +1,184 @@
+package main
+
+import (
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
+
+	"github.com/cheetahbyte/project-callosum/internal/runtime"
+)
+
+const (
+	replyWidth  = 648
+	faceSize    = 56
+	headerRoom  = 96 // what the face and name cover at the top of the chat
+	datePause   = time.Hour
+	composerRow = 44
+)
+
+var headerFade = ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{{Color: colCanvas, At: 0}, {Color: colCanvas.Alpha(0.85), At: 0.45}, {Color: colCanvas.Alpha(0), At: 1}}}
+
+// dateTurns dates the first turn and each that follows a pause.
+func dateTurns(turns []*turn, now time.Time) {
+	var previous time.Time
+	for _, t := range turns {
+		label := ""
+		if !t.sent.IsZero() {
+			if previous.IsZero() || t.sent.Sub(previous) >= datePause {
+				label = dateLabel(t.sent, now)
+			}
+			previous = t.sent
+		}
+		t.dated.Set(label)
+	}
+}
+
+func dateLabel(at, now time.Time) string {
+	at, now = at.Local(), now.Local()
+	midnight := func(t time.Time) time.Time { return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC) }
+	switch days := int(midnight(now).Sub(midnight(at)).Hours() / 24); {
+	case days <= 0:
+		return "Today " + at.Format("15:04")
+	case days == 1:
+		return "Yesterday " + at.Format("15:04")
+	case days < 7:
+		return at.Format("Monday 15:04")
+	case at.Year() == now.Year():
+		return at.Format("2 January 15:04")
+	default:
+		return at.Format("2 January 2006 15:04")
+	}
+}
+
+func dateView(t *turn) {
+	ui.Show(func() bool { return t.dated.Get() != "" }, func() {
+		ui.Text(t.dated).Style(s.AlignSelf(s.Center), s.FontSize(12), s.TextColor(colMuted), s.Padding(10, 0, 4, 0))
+	})
+}
+
+// messages are the starts of the parts of a reply that are bubbles of their
+// own: each update given while working, then the answer.
+func messages(text string, ends []int) []int {
+	starts, start := []int(nil), 0
+	for _, end := range append(slices.Clone(ends), len(text)) {
+		if end <= start || end > len(text) || (end < len(text) && !utf8.RuneStart(text[end])) {
+			continue
+		}
+		if strings.TrimSpace(text[start:end]) != "" {
+			starts = append(starts, start)
+		}
+		start = end
+	}
+	return starts
+}
+
+func message(text string, ends []int, start int) (part string, last bool) {
+	for _, end := range ends {
+		if end > start && end < len(text) && utf8.RuneStart(text[end]) {
+			return strings.TrimSpace(text[start:end]), false
+		}
+	}
+	if start > len(text) {
+		return "", true
+	}
+	return strings.TrimSpace(text[start:]), true
+}
+
+func (a *app) messengerTurn(c *chat, t *turn) {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(5)).Children(func() {
+		dateView(t)
+		mine := func(text string) {
+			ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Padding(4, 0, 9, 0)).Children(func() {
+				ui.Text(text).Selectable().Style(s.MaxWidth(bubbleWidth), s.Padding(9, 16), s.Radius(18), s.Background(bubbleColor(c.look)), s.TextColor(s.Hex("#FFFFFF")), s.FontSize(14), s.LineHeight(1.43))
+			})
+		}
+		if t.prompt != "" {
+			mine(t.prompt)
+		}
+		if len(t.files) > 0 {
+			ui.Text(strings.Join(t.files, ", ")).Style(s.AlignSelf(s.End), s.FontSize(12), s.TextColor(colMuted))
+		}
+		ui.Show(func() bool { return c.newFrom.Get() == t.id }, newMessages)
+		starts := ui.NewMemoFunc(func() []int { return messages(t.text.Get(), t.ends.Get()) }, slices.Equal)
+		ui.For(starts, func(start int) int { return start }, func(start int) {
+			ui.Box().Style(styleReply).Children(func() {
+				markdown.Stream(func() string {
+					part, _ := message(t.text.Get(), t.ends.Get(), start)
+					return part
+				}, func() bool {
+					_, last := message(t.text.Get(), t.ends.Get(), start)
+					return t.done.Get() || !last
+				}, a.chatMD)
+			})
+		})
+		ui.For(t.steering, func(m string) string { return m }, mine)
+		ui.Show(func() bool { return !t.done.Get() }, func() {
+			ui.Row().Style(styleReply, s.Align(s.Center), s.Gap(9), s.TextColor(colMuted)).Children(func() {
+				ui.Spinner().Style(square(13))
+				ui.Text(func() string {
+					if steps := t.steps.Get(); len(steps) > 0 && steps[len(steps)-1].state != "finished" {
+						return steps[len(steps)-1].label
+					}
+					return "Thinking"
+				}).Style(s.FontSize(14), s.SingleLine(true), s.MinWidth(0))
+			})
+		})
+		ui.For(t.work, func(w runtime.ProjectWorkItem) string { return w.RunID }, func(w runtime.ProjectWorkItem) {
+			ui.Box().Style(s.Width(s.Fill), s.MaxWidth(replyWidth)).Children(func() { a.workRow(w) })
+		})
+		ui.Show(func() bool { return t.failure.Get() != "" }, func() {
+			ui.Text(t.failure).Selectable().Style(s.FontSize(13), s.TextColor(colRed), s.MaxWidth(replyWidth), s.Padding(2, 16))
+		})
+		ui.Show(func() bool { return t.done.Get() && t.outcome.Get() != outcomeCompleted && t.failure.Get() == "" }, func() {
+			ui.Text(func() string { return t.heading(a.now.Get()) }).Style(s.FontSize(12), s.TextColor(colMuted), s.Padding(2, 16))
+		})
+	})
+}
+
+func newMessages() {
+	rule := func() { ui.Box().Style(s.Grow(1), s.Height(1), s.Background(colOutline)) }
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(9), s.Padding(4, 0, 12, 0)).Children(func() {
+		rule()
+		ui.Text("New messages").Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(colMuted))
+		rule()
+	})
+}
+
+// messengerHeader floats the assistant's face and name over its chat. The name
+// opens the settings of the chat.
+func (a *app) messengerHeader(c *chat) {
+	ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Height(headerRoom), ui.GradientFill(headerFade)).PassThrough(true)
+	ui.Row().Style(s.Position(s.Absolute), s.Top(5), s.Left(0), s.Right(0), s.Justify(s.Center)).PassThrough(true).Children(func() {
+		ui.Column().Style(s.Align(s.Center)).PassThrough(true).Children(func() {
+			a.face(c).view(faceSize)
+			name := ui.Row().Label("Settings of "+c.title.Peek()).Style(s.Align(s.Center), s.Gap(3), s.Height(26), s.Padding(0, 9), s.Radius(13),
+				s.Background(colSidebar), s.Cursor(s.CursorPointer), s.Hover(s.Background(colSelected))).OnClick(a.toggleModels).Children(func() {
+				ui.Text(c.title).Style(s.FontSize(14), s.FontWeight(s.Medium))
+				ui.Icon(iconForward.get()).Style(square(12), s.TextColor(colMuted))
+			})
+			a.modelPopover(name, c, ui.Placement{Side: ui.SideBottom, Align: s.Center, Offset: 6})
+		})
+	})
+}
+
+func (a *app) messengerComposer(c *chat) {
+	ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(6, 24, 16, 24), s.NoShrink(true)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(contentWidth)).Children(func() {
+			problemView(c)
+			ui.Column().Style(s.Width(s.Fill), s.MinHeight(composerRow), s.Justify(s.Center), s.Radius(composerRow/2), s.Background(colComposer), s.BorderWidth(1),
+				s.BorderColor(colOutline), s.Padding(7), s.Gap(8)).Children(func() {
+				ui.Show(func() bool { return len(c.files.Get()) > 0 }, func() { attachments(c) })
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
+					a.attachButton(c).Style(s.AlignSelf(s.End))
+					a.messageField(c, "Send a message").Style(s.Grow(1), s.MinWidth(0))
+					a.sendButton(c, bubbleColor(c.look), s.Hex("#FFFFFF")).Style(s.AlignSelf(s.End))
+				})
+			})
+		})
+	})
+}

@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -406,14 +407,20 @@ func TestAssistantReplyIsUnreadUntilOpened(t *testing.T) {
 	w.click("New chat")
 	release()
 	w.shows("1 unread")
-	w.snapshot("unread")
 	w.click("callo")
+	w.shows("New messages")
+	w.shows("Today ")
+	w.snapshot("unread")
 	w.until("no unread replies", func() bool { return !w.HasText("1 unread") })
 	again := f.open()
 	again.until("the chat", func() bool {
 		items := again.app.assistants.Peek()
 		return len(items) == 1 && len(again.app.assistantChat(items[0]).turns.Peek()) == 1
 	})
+	again.click("callo")
+	if again.HasText("New messages") {
+		t.Error("a reply that was read is marked as new")
+	}
 	if again.HasText("unread") {
 		t.Error("a reply that was read is unread after a relaunch")
 	}
@@ -440,7 +447,7 @@ func TestAssistantKeepsAModelOfItsOwn(t *testing.T) {
 	w := f.open()
 	w.shows("callo")
 	w.click("callo")
-	w.click("Model")
+	w.click("Settings of callo")
 	w.shows("ada-other")
 	w.click("ada-other")
 	w.Key(0, ui.KeyEscape)
@@ -452,6 +459,40 @@ func TestAssistantKeepsAModelOfItsOwn(t *testing.T) {
 	}
 	if got := w.app.choice.Peek(); got != (modelChoice{}) {
 		t.Errorf("project chats now use %+v", got)
+	}
+}
+
+func TestEachUpdateAndTheAnswerAreMessagesOfTheirOwn(t *testing.T) {
+	text := "On it.\n\nFound über.Done."
+	ends := []int{len("On it.\n\n"), len("On it.\n\nFound über.")}
+	var got []string
+	for _, start := range messages(text, ends) {
+		part, _ := message(text, ends, start)
+		got = append(got, part)
+	}
+	if want := []string{"On it.", "Found über.", "Done."}; !slices.Equal(got, want) {
+		t.Errorf("messages %q, want %q", got, want)
+	}
+	if got := messages("", []int{0}); len(got) != 0 {
+		t.Errorf("an empty reply has messages at %v", got)
+	}
+}
+
+func TestTurnsAreDatedAtTheStartAndAfterAPause(t *testing.T) {
+	now := time.Date(2026, 12, 24, 9, 30, 0, 0, time.Local)
+	var turns []*turn
+	for i, sent := range []time.Time{now.Add(-24 * time.Hour), now.Add(-24*time.Hour + time.Minute), {}, now.Add(-time.Hour), now} {
+		one := newTurn(i, "")
+		one.sent = sent
+		turns = append(turns, one)
+	}
+	dateTurns(turns, now)
+	var got []string
+	for _, one := range turns {
+		got = append(got, one.dated.Peek())
+	}
+	if want := []string{"Yesterday 09:30", "", "", "Today 08:30", "Today 09:30"}; !slices.Equal(got, want) {
+		t.Errorf("dates %q, want %q", got, want)
 	}
 }
 

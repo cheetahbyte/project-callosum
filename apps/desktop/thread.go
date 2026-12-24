@@ -32,7 +32,7 @@ func (a *app) view() {
 func (a *app) mainView() {
 	bar := ui.Current().TitleBar()
 	ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill)).Children(func() {
-		ui.Row().DragWindow().Style(s.Width(s.Fill), s.Height(topBarHeight), s.NoShrink(true), s.Align(s.Center), s.Gap(8), s.Dynamic(func() s.Attr {
+		ui.Row().DragWindow().Style(s.Width(s.Fill), s.Height(topBarHeight), s.NoShrink(true), s.ZIndex(1), s.Align(s.Center), s.Gap(8), s.Dynamic(func() s.Attr {
 			left := float32(14)
 			if !a.sidebarOpen.Get() {
 				left = max(bar.Get().Left, 14) + 8
@@ -42,9 +42,14 @@ func (a *app) mainView() {
 			ui.Show(func() bool { return !a.sidebarOpen.Get() }, func() {
 				iconButton(iconSidebar, "Show sidebar", 16, func() { a.sidebarOpen.Set(true) })
 			})
-			ui.Text(func() string { return a.current.Get().title.Get() }).Style(s.FontSize(14), s.FontWeight(s.Medium), s.SingleLine(true), s.MinWidth(0))
+			ui.Text(func() string {
+				if c := a.current.Get(); c.assistant == "" {
+					return c.title.Get()
+				}
+				return ""
+			}).Style(s.FontSize(14), s.FontWeight(s.Medium), s.SingleLine(true), s.MinWidth(0))
 			ui.Box().Style(s.Grow(1))
-			ui.Show(func() bool { return !a.reviewOpen.Get() }, func() {
+			ui.Show(func() bool { return !a.reviewOpen.Get() && a.current.Get().assistant == "" }, func() {
 				iconButton(iconPanel, "Show review", 16, a.toggleReview)
 			})
 		})
@@ -54,10 +59,15 @@ func (a *app) mainView() {
 				iconButton(iconClose, "Dismiss", 14, func() { a.notice.Set("") })
 			})
 		})
-		ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+		ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.When(func() bool { return a.current.Get().assistant != "" }, s.Margin(-topBarHeight, 0, 0, 0))).Children(func() {
 			ui.Dynamic(func() {
 				c := a.current.Get()
 				ui.Show(func() bool { return len(c.turns.Get()) > 0 }, func() { a.conversation(c) }, func() { a.empty(c) })
+				if c.assistant != "" {
+					a.messengerComposer(c)
+					a.messengerHeader(c)
+					return
+				}
 				a.composerView(c)
 			})
 		})
@@ -82,7 +92,13 @@ func (a *app) empty(c *chat) {
 }
 
 func (a *app) conversation(c *chat) {
-	a.list = ui.List(c.turns, func(t *turn) int { return t.id }, func(t *turn, _ ui.ListRow) {
+	a.list = ui.List(c.turns, func(t *turn) int { return t.id }, func(t *turn, r ui.ListRow) {
+		if c.assistant != "" {
+			ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(5, 24), s.When(func() bool { return r.Index() == 0 }, s.Padding(headerRoom, 24, 5, 24))).Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.MaxWidth(contentWidth)).Children(func() { a.messengerTurn(c, t) })
+			})
+			return
+		}
 		ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(16, 24, 24, 24)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.MaxWidth(contentWidth), s.Gap(14)).Children(func() { a.turnView(t) })
 		})
@@ -97,6 +113,7 @@ func bubble(text string) {
 }
 
 func (a *app) turnView(t *turn) {
+	dateView(t)
 	if t.prompt != "" {
 		bubble(t.prompt)
 	}

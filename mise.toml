@@ -5,6 +5,12 @@ set -eu
 mkdir -p apps/desktop/.build/dev
 go build -o apps/desktop/.build/dev/callosum ./cmd/callosum
 go build -o apps/desktop/.build/dev/callosum-desktop ./apps/desktop
+if command -v cargo >/dev/null; then
+    scripts/build-bot-mascot.sh
+    mascot="$PWD/apps/desktop-old/.vendor/bot-mascot"
+    cargo build --quiet --release --manifest-path "$mascot/Cargo.toml" -p bot-mascot-ffi
+    export BOT_MASCOT_DYLIB="$mascot/target/release/libbot_mascot_ffi.dylib"
+fi
 exec apps/desktop/.build/dev/callosum-desktop
 """
 

@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"fmt"
 	"reflect"
-	"regexp"
 	"slices"
 	"strconv"
 	"time"
@@ -29,12 +28,16 @@ func (a *app) assistantChat(item runtime.AssistantItem) *chat {
 		c.choice = ui.NewSignal(a.cfg.AssistantModels[item.ID])
 		a.helpers[item.ID] = c
 	}
+	c.look = item.Avatar
 	c.title.Set(item.Name)
 	return c
 }
 
 func (a *app) openAssistant(item runtime.AssistantItem) {
 	c := a.assistantChat(item)
+	if a.current.Peek() != c {
+		a.markNew(c)
+	}
 	a.show(c)
 	a.noteReplies(c)
 	if c.live.Peek() == nil {
@@ -99,6 +102,16 @@ func (a *app) noteReplies(c *chat) {
 	}
 }
 
+// markNew remembers where the unread replies begin, for the time the chat is
+// open.
+func (a *app) markNew(c *chat) {
+	c.newFrom.Set(0)
+	turns := slices.DeleteFunc(slices.Clone(c.turns.Peek()), func(t *turn) bool { return !settled(t) })
+	if n := c.unread.Peek(); n > 0 && n <= len(turns) {
+		c.newFrom.Set(turns[len(turns)-n].id)
+	}
+}
+
 func (a *app) assistantRow(item runtime.AssistantItem) {
 	c := a.assistantChat(item)
 	ui.Row().Label(item.Name).Style(styleRow, s.When(func() bool { return a.current.Get() == c }, styleRowSelected)).
@@ -118,27 +131,6 @@ func (a *app) assistantRow(item runtime.AssistantItem) {
 			})
 		})
 	})
-}
-
-var pathData = regexp.MustCompile(`^[A-Za-z0-9\s,.+-]+$`)
-
-// avatarIcon draws an assistant's own outline and eyes, or a plain face for a
-// built-in shape.
-func avatarIcon(avatar runtime.AvatarItem) *ui.SVG {
-	outline, x, y, spacing, scale := `<circle cx="50" cy="50" r="40"/>`, 50.0, 46.0, 25.0, 1.0
-	if custom := avatar.CustomAvatar; custom != nil && pathData.MatchString(custom.Body.Path) {
-		outline = `<path d="` + custom.Body.Path + `"/>`
-		x, y, spacing, scale = float64(custom.Eyes.X), float64(custom.Eyes.Y), float64(custom.Eyes.Spacing), cmp.Or(float64(custom.Eyes.Scale), 1)
-	}
-	eyes := ""
-	for _, side := range []float64{-0.5, 0.5} {
-		eyes += fmt.Sprintf(`<ellipse cx="%g" cy="%g" rx="%g" ry="%g" fill="currentColor" stroke="none"/>`, x+side*spacing, y, 4*scale, 7*scale)
-	}
-	svg, err := ui.ParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="2 2 96 96" fill="none" stroke="currentColor" stroke-width="7" stroke-linejoin="round">` + outline + eyes + `</svg>`))
-	if err != nil {
-		return iconChat.get()
-	}
-	return svg
 }
 
 func (a *app) workRow(w runtime.ProjectWorkItem) {

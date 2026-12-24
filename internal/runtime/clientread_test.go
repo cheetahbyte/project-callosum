@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/cheetahbyte/project-callosum/internal/history"
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
@@ -51,6 +52,8 @@ func TestClientReadViewsOfSavedWork(t *testing.T) {
 	}
 	if turn := shown.Turns[0]; turn.Prompt != prompt || turn.Answer != reply || turn.Outcome != "completed" || turn.RunID != res.RunID {
 		t.Errorf("turn = %+v", turn)
+	} else if age := time.Since(turn.StartedAt); age < 0 || age > time.Minute {
+		t.Errorf("the turn started at %v", turn.StartedAt)
 	}
 	var decoded struct {
 		Turns []struct{ Prompt, Answer string }

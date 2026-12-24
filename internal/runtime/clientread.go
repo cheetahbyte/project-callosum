@@ -55,6 +55,7 @@ type (
 	// TurnItem is one prompt with its steering and answer.
 	TurnItem struct {
 		RunID               string               `json:"run_id"`
+		StartedAt           time.Time            `json:"started_at,omitzero"` // zero from hosts that do not report it
 		Prompt              string               `json:"prompt"`
 		Attachments         []AttachmentItem     `json:"attachments,omitempty"`
 		Steering            []SteeringItem       `json:"steering"`
@@ -320,7 +321,7 @@ func readConversation(ctx context.Context, store *history.Store, workspace, id s
 			summary = append(summary, ActivityItem(a))
 		}
 		view.Turns = append(view.Turns, TurnItem{
-			RunID: t.RunID, Prompt: t.Prompt, Attachments: files, Steering: steering, Outcome: t.Outcome,
+			RunID: t.RunID, StartedAt: t.StartedAt.UTC(), Prompt: t.Prompt, Attachments: files, Steering: steering, Outcome: t.Outcome,
 			Answer: t.Answer, CommentaryEnds: t.CommentaryEnds, ElapsedMS: t.ElapsedMS, Activity: t.Activity, ActivitySummary: summary,
 			ProjectSession: firstProjectSession(bySource[t.RunID]), ProjectSessions: parallelProjectSessions(bySource[t.RunID]), ProjectSessionReply: t.ProjectSessionReply,
 		})

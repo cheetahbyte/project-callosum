@@ -37,6 +37,8 @@ type chat struct {
 	assistant string // set for an assistant's main chat
 	choice    *ui.Signal[modelChoice]
 	unread    *ui.Signal[int]
+	look      runtime.AvatarItem
+	newFrom   *ui.Signal[int] // the turn of the first unread reply when the chat was opened, or 0
 	title     *ui.Signal[string]
 	turns     *ui.Signal[[]*turn]
 	draft     *ui.Signal[string]
@@ -55,16 +57,18 @@ type chat struct {
 func newChat() *chat {
 	return &chat{
 		id: ui.NewSignal(""), title: ui.NewSignal(""), turns: ui.NewSignalFunc[[]*turn](nil, nil), draft: ui.NewSignal(""),
-		files: ui.NewSignalFunc[[]string](nil, slices.Equal), problem: ui.NewSignal(""), loading: ui.NewSignal(false), live: ui.NewSignal[*turn](nil), unread: ui.NewSignal(0),
+		files: ui.NewSignalFunc[[]string](nil, slices.Equal), problem: ui.NewSignal(""), loading: ui.NewSignal(false), live: ui.NewSignal[*turn](nil), unread: ui.NewSignal(0), newFrom: ui.NewSignal(0),
 	}
 }
 
 type app struct {
-	ctx  context.Context //nolint:containedctx // The lifetime of the app, which outlives every handler.
-	back *backend
-	cfg  *config
-	ui   *ui.Context
-	md   *markdown.Options
+	ctx    context.Context //nolint:containedctx // The lifetime of the app, which outlives every handler.
+	back   *backend
+	cfg    *config
+	ui     *ui.Context
+	md     *markdown.Options
+	chatMD *markdown.Options
+	faces  map[string]*face // by assistant ID
 
 	chooseFolder func(done func(string))
 	chooseFiles  func(done func([]string))
@@ -109,7 +113,7 @@ type app struct {
 func newApp(ctx context.Context, back *backend, cfg *config) *app {
 	blank := newChat()
 	a := &app{
-		ctx: ctx, back: back, cfg: cfg, md: markdownOptions(), chats: map[string]*chat{}, blank: blank, history: []*chat{blank},
+		ctx: ctx, back: back, cfg: cfg, md: markdownOptions(), chatMD: messengerMarkdown(), faces: map[string]*face{}, chats: map[string]*chat{}, blank: blank, history: []*chat{blank},
 		notice: ui.NewSignal(""), sidebarOpen: ui.NewSignal(true), projectsOpen: ui.NewSignal(true), searchOpen: ui.NewSignal(false),
 		query: ui.NewSignal(""), projectMenu: ui.NewSignal(false), modelMenu: ui.NewSignal(false),
 		assistants: newAssistants(), helpers: map[string]*chat{}, expanded: ui.NewSignalFunc(slices.Clone(cfg.Expanded), slices.Equal),
@@ -316,6 +320,7 @@ func (a *app) replaceTurns(c *chat, items []runtime.TurnItem) {
 		a.turnID++
 		turns[i] = savedTurn(a.turnID, item)
 	}
+	dateTurns(turns, time.Now())
 	if !slices.Equal(turns, shown) {
 		c.turns.Set(turns)
 	}
@@ -333,7 +338,7 @@ func (a *app) resume(c *chat, snap wire.Snapshot, host *client.Client) {
 	}
 	a.turnID++
 	t := newTurn(a.turnID, turns[i].prompt)
-	t.runID, t.files, t.started = snap.RunID, turns[i].files, time.Now()
+	t.runID, t.files, t.started, t.sent = snap.RunID, turns[i].files, a.ui.Now(), turns[i].sent
 	t.steering.Set(turns[i].steering.Peek())
 	turns = slices.Clone(turns)
 	turns[i] = t
@@ -345,6 +350,7 @@ func (a *app) resume(c *chat, snap wire.Snapshot, host *client.Client) {
 func (a *app) begin(c *chat, t *turn) {
 	c.version++
 	c.live.Set(t)
+	dateTurns(c.turns.Peek(), time.Now())
 	a.now.Set(a.ui.Now())
 	if !a.ticking {
 		a.ticking = true
@@ -425,7 +431,8 @@ func (a *app) submit() {
 	}
 	a.turnID++
 	t := newTurn(a.turnID, text)
-	t.files, t.started = baseNames(files), a.ui.Now()
+	t.files, t.started, t.sent = baseNames(files), a.ui.Now(), time.Now()
+	c.newFrom.Set(0)
 	if c.title.Peek() == "" {
 		c.title.Set(firstLine(text))
 	}

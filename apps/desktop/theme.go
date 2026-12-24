@@ -23,6 +23,7 @@ var (
 	colSelected = s.Hex("#303030")
 	colHover    = s.Hex("#282929")
 	colBubble   = s.Hex("#2D2F2E")
+	colReply    = s.Hex("#242525")
 	colComposer = s.Hex("#353637")
 	colStrip    = s.Hex("#272829")
 	colOutline  = s.Hex("#414243")
@@ -72,7 +73,20 @@ func markdownOptions() *markdown.Options {
 	}}
 }
 
+// messengerMarkdown is for bubbles: tighter lines, and links that stand out by
+// their underline rather than by a color.
+func messengerMarkdown() *markdown.Options {
+	opts := markdownOptions()
+	theme := *opts.Theme
+	theme.LineHeight, theme.Link, theme.LinkUnderline = 1.2, colText, true
+	theme.CodeBackground, theme.TableBorder, theme.Rule = colOutline, colOutline, colOutline
+	theme.Muted, theme.ItemSpacing = colSecondary, 0.1
+	opts.Theme = &theme
+	return opts
+}
+
 var (
+	styleReply      = s.Of(s.AlignSelf(s.Start), s.MaxWidth(replyWidth), s.Padding(9, 16), s.Radius(18), s.Background(colReply))
 	styleIconButton = s.Of(
 		s.Width(28), s.Height(28), s.Align(s.Center), s.Justify(s.Center), s.Radius(8), s.NoShrink(true),
 		s.TextColor(colMuted), s.Cursor(s.CursorPointer),

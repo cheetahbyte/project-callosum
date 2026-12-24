@@ -11,6 +11,8 @@ go test ./apps/desktop
 
 `mise run dev` builds the app and the `callosum` command next to each other. The app uses `CALLOSUM_BIN` if set, then the command beside it, then `PATH`. It needs a Soma connection made with `callosum soma connect` or in the SwiftUI app.
 
+With Rust installed, `mise run dev` also builds the pinned [bot-mascot](https://github.com/orbiq-one/bot-mascot) renderer for the animated assistants. Without it they are still drawings.
+
 Settings are in `desktop.json` in your user configuration directory (`~/Library/Application Support/Callosum` on macOS). Set `CALLOSUM_DESKTOP_CONFIG` to use another file.
 
 | Shortcut | Action |
