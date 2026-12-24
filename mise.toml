@@ -66,6 +66,10 @@ run = "scripts/setup-desktop-release.command"
 description = "Build the iPhone app and upload it to TestFlight; --check stops before the upload"
 run = "scripts/release-ios.command"
 
+[tasks."android:build"]
+description = "Build the MyGo Android app (APK and AAB) with Material 3 Expressive UI"
+run = "apps/android/build.sh"
+
 [tasks."desktop:install:old"]
 description = "Build, verify and install the previous SwiftUI Callosum.app"
 run = "scripts/install-desktop.sh"
