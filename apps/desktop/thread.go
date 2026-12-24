@@ -28,6 +28,12 @@ func (a *app) view() {
 	a.refresh()
 	a.pollAssistants()
 	a.pollQuestions()
+	c.Post(func() {
+		for _, h := range a.hosts.Peek() {
+			a.connect(h)
+		}
+	})
+	ui.Current().After(hostPoll, a.pollHosts)
 }
 
 func (a *app) mainView() {
@@ -64,6 +70,10 @@ func (a *app) mainView() {
 			ui.Dynamic(func() {
 				c := a.current.Get()
 				ui.Show(func() bool { return len(c.turns.Get()) > 0 }, func() { a.conversation(c) }, func() { a.empty(c) })
+				if c.workRun != "" {
+					a.readOnlyNote(c)
+					return
+				}
 				if c.assistant != "" {
 					a.messengerComposer(c)
 					a.messengerHeader(c)
@@ -101,7 +111,7 @@ func (a *app) conversation(c *chat) {
 			return
 		}
 		ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(16, 24, 24, 24)).Children(func() {
-			ui.Column().Style(s.Width(s.Fill), s.MaxWidth(contentWidth), s.Gap(14)).Children(func() { a.turnView(t) })
+			ui.Column().Style(s.Width(s.Fill), s.MaxWidth(contentWidth), s.Gap(14)).Children(func() { a.turnView(c, t) })
 		})
 	}).FollowEnd()
 	a.list.Label("Conversation").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
@@ -113,7 +123,7 @@ func bubble(text string) {
 	})
 }
 
-func (a *app) turnView(t *turn) {
+func (a *app) turnView(c *chat, t *turn) {
 	dateView(t)
 	if t.prompt != "" {
 		bubble(t.prompt)
@@ -144,7 +154,7 @@ func (a *app) turnView(t *turn) {
 	})
 	ui.Show(t.expanded, func() { a.workView(t) })
 	markdown.Stream(t.answer, t.done, a.md)
-	ui.For(t.work, func(w runtime.ProjectWorkItem) string { return w.RunID }, a.workRow)
+	ui.For(t.work, func(w runtime.ProjectWorkItem) string { return w.RunID }, func(w runtime.ProjectWorkItem) { a.workRow(c, w) })
 	ui.Show(func() bool { return t.failure.Get() != "" }, func() {
 		ui.Text(t.failure).Selectable().Style(s.FontSize(14), s.TextColor(colRed))
 	})
@@ -172,6 +182,16 @@ func (a *app) workView(t *turn) {
 			ui.Text("No tools used").Style(s.FontSize(13), s.TextColor(colFaint))
 		})
 	})
+}
+
+func (a *app) readOnlyNote(c *chat) {
+	h := a.host(c.host)
+	ui.Text(func() string {
+		if h == nil {
+			return "This work ran on another host. Ask its assistant to continue it."
+		}
+		return "This work ran on " + h.title() + ". Ask its assistant to continue it."
+	}).Style(s.AlignSelf(s.Center), s.Padding(12, 24, 22, 24), s.FontSize(13), s.TextColor(colMuted))
 }
 
 func projectName(dir string) string {

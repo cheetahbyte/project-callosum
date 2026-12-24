@@ -132,7 +132,7 @@ func (a *app) messengerTurn(c *chat, t *turn) {
 			})
 		})
 		ui.For(t.work, func(w runtime.ProjectWorkItem) string { return w.RunID }, func(w runtime.ProjectWorkItem) {
-			ui.Box().Style(s.Width(s.Fill), s.MaxWidth(replyWidth)).Children(func() { a.workRow(w) })
+			ui.Box().Style(s.Width(s.Fill), s.MaxWidth(replyWidth)).Children(func() { a.workRow(c, w) })
 		})
 		ui.Show(func() bool { return t.failure.Get() != "" }, func() {
 			ui.Text(t.failure).Selectable().Style(s.FontSize(13), s.TextColor(colRed), s.MaxWidth(replyWidth), s.Padding(2, 16))

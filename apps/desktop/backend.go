@@ -164,11 +164,14 @@ func callosumCommand() (string, error) {
 	return path, nil
 }
 
+var errNothingSent = errors.New("nothing was sent")
+
 // refused reports whether the host answered a request with a refusal, so that
 // nothing was started. Any other error leaves the outcome unknown.
 func refused(err error) bool {
 	var refusal *client.Error
-	return errors.As(err, &refusal) || errors.Is(err, client.ErrUnavailable)
+	return errors.As(err, &refusal) || errors.Is(err, client.ErrUnavailable) || errors.Is(err, errNothingSent) ||
+		errors.Is(err, client.ErrNoAttachments) || errors.Is(err, client.ErrNoSkills)
 }
 
 func liveSnapshot(ctx context.Context, c *client.Client, run string) (wire.Snapshot, bool) {

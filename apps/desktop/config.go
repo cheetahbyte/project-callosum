@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,7 +22,9 @@ type config struct {
 	Model    string   `json:"model"`
 	Effort   string   `json:"effort"`
 	Expanded []string `json:"expanded"`
-	// AssistantModels are the models of assistants' main chats by assistant ID.
+	// Hosts are the paired hosts. Their credentials are in the Keychain.
+	Hosts []hostConfig `json:"hosts"`
+	// AssistantModels are the models of assistants' main chats by assistant key.
 	AssistantModels map[string]modelChoice `json:"assistant_models"`
 	// Seen is the last reply seen in each assistant's main chat.
 	Seen map[string]string `json:"seen"`
@@ -60,6 +63,14 @@ func (c *config) complete() {
 	if c.AssistantModels == nil {
 		c.AssistantModels = map[string]modelChoice{}
 		previousSetting("assistantModelChoices", "raw", &c.AssistantModels)
+	}
+	if c.Hosts == nil {
+		c.Hosts = []hostConfig{}
+		names := map[string]string{}
+		previousSetting("personalHostNames", "json", &names)
+		for _, address := range slices.Sorted(maps.Keys(names)) {
+			c.Hosts = append(c.Hosts, hostConfig{Address: address, Name: names[address]})
+		}
 	}
 	if c.Seen == nil {
 		c.Seen = map[string]string{}

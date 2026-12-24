@@ -6,8 +6,6 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-
-	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
 func iconButton(i *icon, label string, size float32, click func()) ui.Element {
@@ -47,7 +45,8 @@ func (a *app) sidebarView() {
 				ui.Icon(iconNewChat.get()).Style(square(16))
 				ui.Text("New chat").Style(styleRowText)
 			})
-			ui.For(a.assistants, func(item runtime.AssistantItem) string { return item.ID }, a.assistantRow)
+			ui.For(a.assistants, assistant.key, a.assistantRow)
+			ui.For(a.hosts, func(h *pairedHost) string { return h.address }, a.hostRow)
 			ui.Row().Label("Code Review").Style(styleRow, s.When(a.reviewOpen, s.TextColor(colText))).OnClick(a.toggleReview).Children(func() {
 				ui.Icon(iconReview.get()).Style(square(16))
 				ui.Text("Code Review").Style(styleRowText)

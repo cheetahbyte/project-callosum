@@ -11,6 +11,14 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// keychain keeps the credentials where the SwiftUI app does, so that both use
+// the same pairings.
+type keychain struct{ mygo.SecretsModule }
+
+func (k keychain) Set(address string, secret []byte) error {
+	return k.SecretsModule.Set(address, secret)
+}
+
 func main() {
 	back := newBackend()
 	path, err := configPath()
@@ -24,6 +32,7 @@ func main() {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	a := newApp(ctx, back, cfg)
+	a.credentials = keychain{mygo.Secrets.Service("CallosumDesktop.personal-host")}
 
 	mygo.App.WhenReady(func() {
 		win := mygo.NewWindow(mygo.WindowOptions{

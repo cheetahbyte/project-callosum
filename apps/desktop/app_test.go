@@ -36,6 +36,7 @@ type fixture struct {
 	back    *backend
 	soma    *somatest.Server
 	config  string
+	keys    keyring
 
 	mu   sync.Mutex
 	held chan struct{}
@@ -54,7 +55,7 @@ func newFixture(t *testing.T) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &fixture{t: t, project: project, home: home, soma: somatest.New(t), config: filepath.Join(t.TempDir(), "desktop.json")}
+	f := &fixture{t: t, project: project, home: home, soma: somatest.New(t), config: filepath.Join(t.TempDir(), "desktop.json"), keys: keyring{entries: &sync.Map{}}}
 	f.git("init", "-q")
 	f.write("greeting.txt", "hello\n")
 	f.git("add", ".")
@@ -164,7 +165,7 @@ type window struct {
 // open starts an app of its own on the saved settings, as a launch does.
 func (f *fixture) open() *window {
 	f.t.Helper()
-	cfg := &config{path: f.config, Projects: []string{f.project}, Project: f.project, AssistantModels: map[string]modelChoice{}, Seen: map[string]string{}}
+	cfg := &config{path: f.config, Projects: []string{f.project}, Project: f.project, Hosts: []hostConfig{}, AssistantModels: map[string]modelChoice{}, Seen: map[string]string{}}
 	if _, err := os.Stat(f.config); err == nil {
 		if cfg, err = loadConfig(f.config); err != nil {
 			f.t.Fatal(err)
@@ -173,6 +174,7 @@ func (f *fixture) open() *window {
 	ctx, cancel := context.WithCancel(context.Background())
 	f.t.Cleanup(cancel)
 	a := newApp(ctx, f.back, cfg)
+	a.credentials = f.keys
 	tt := ui.NewTester(a.view, 1320, 860)
 	tt.SetTitleBar(ui.TitleBar{Height: topBarHeight, Left: 70})
 	f.t.Cleanup(func() {

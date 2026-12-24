@@ -43,5 +43,6 @@ var (
 	iconClose    = newIcon(`<line x1="6.500" y1="6.500" x2="17.500" y2="17.500"/><line x1="17.500" y1="6.500" x2="6.500" y2="17.500"/>`)
 	iconQuestion = newIcon(`<path d="M12 3.500a8.500 8.500 0 1 1-4 16L4 20.500l1-3.900A8.500 8.500 0 0 1 12 3.500z"/><path d="M9.700 9.600a2.400 2.400 0 1 1 3.500 2.200c-.8.400-1.200.900-1.200 1.700"/><circle cx="12" cy="16" r=".6" fill="currentColor"/>`)
 	iconPencil   = newIcon(`<path d="M5 19l1-4L16.200 4.800a2.100 2.100 0 0 1 3 3L9 18z"/><line x1="14.500" y1="6.500" x2="17.500" y2="9.500"/>`)
+	iconServer   = newIcon(`<rect x="4" y="4.500" width="16" height="6.500" rx="2"/><rect x="4" y="13" width="16" height="6.500" rx="2"/><line x1="7.500" y1="7.750" x2="7.600" y2="7.750"/><line x1="7.500" y1="16.250" x2="7.600" y2="16.250"/>`)
 	iconMark     = newIcon(`<rect stroke-width="1.1" x="2.500" y="2.500" width="19" height="19" rx="6"/><polyline stroke-width="1.1" points="8 9 11 12 8 15"/><line stroke-width="1.1" x1="13" y1="15" x2="16.500" y2="15"/>`)
 )
