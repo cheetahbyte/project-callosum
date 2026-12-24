@@ -3,10 +3,9 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleExecutable</key>
-    <string>CallosumDesktop</string>
-    <!-- Keep the preference domain of the standalone CallosumDesktop executable. -->
+    <string>callosum-desktop</string>
     <key>CFBundleIdentifier</key>
-    <string>CallosumDesktop</string>
+    <string>com.cheetahbyte.callosum.desktop</string>
     <key>CFBundleName</key>
     <string>Callosum</string>
     <key>CFBundlePackageType</key>

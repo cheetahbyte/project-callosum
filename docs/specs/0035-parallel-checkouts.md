@@ -46,6 +46,6 @@ Deterministic, with temporary synthetic repositories, the installed Git and no m
 - 1–3: `go test ./internal/workspace` (`linked_test.go`).
 - 4: `go test ./internal/runtime -run 'CreateWorkspace|CreatedWorkspace'` (`linked_test.go`).
 - 5: `go test ./cmd/callosum -run TestWorkspaceCreatePrintsJSON`.
-- 6–7: `swift test` in `apps/desktop` (`WorkspaceTests`, `WorkspaceCreationTests`).
+- 6–7: `swift test` in `apps/desktop-old` (`WorkspaceTests`, `WorkspaceCreationTests`).
 - 8: `python3 scripts/desktop-e2e.py CALLOSUM CALLOSUM_REVIEW`.
 - Controlled mutations each failed the suite: checking out `HEAD` instead of the base, dropping the root check, passing ambient `GIT_*`, reporting the unresolved source, skipping the new conversation, and navigating after the user moved on.

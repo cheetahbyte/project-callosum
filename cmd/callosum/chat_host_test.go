@@ -42,7 +42,7 @@ func startSessionHost(t *testing.T, workspace string, env []string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	path, err := defaultSocket(home, workspace)
+	path, err := client.SocketPath(home, workspace)
 	if err != nil {
 		t.Fatal(err)
 	}

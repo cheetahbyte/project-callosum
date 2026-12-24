@@ -19,7 +19,7 @@ sdk_version=$(/usr/bin/xcrun --sdk macosx --show-sdk-version) || fail "Select Xc
 [[ "$sdk_version" =~ ^27(\.[0-9]+)*$ ]] || fail "The desktop build requires a macOS 27 SDK (found $sdk_version). Select the matching Xcode."
 sdk_path=$(/usr/bin/xcrun --sdk macosx --show-sdk-path) || fail "Cannot locate the macOS 27 SDK."
 cd -P -- "$(dirname -- "$0")/.."
-desktop="$PWD/apps/desktop"
+desktop="$PWD/apps/desktop-old"
 build="$desktop/.build"
 app="$build/Callosum.app"
 

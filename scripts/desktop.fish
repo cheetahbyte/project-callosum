@@ -16,13 +16,13 @@ end
 set -l scripts_dir (status dirname)
 set -l app
 if test $debug = 1
-    set app "$scripts_dir/../apps/desktop/.build/debug/CallosumDesktop"
+    set app "$scripts_dir/../apps/desktop-old/.build/debug/CallosumDesktop"
 else
     "$scripts_dir/build-desktop.sh"; or exit $status
-    set app "$scripts_dir/../apps/desktop/.build/Callosum.app/Contents/MacOS/CallosumDesktop"
+    set app "$scripts_dir/../apps/desktop-old/.build/Callosum.app/Contents/MacOS/CallosumDesktop"
 end
 if not test -f "$app"; or not test -x "$app"
-    printf '%s\n' 'desktop.fish: missing desktop executable; use mise run dev for debug or scripts/build-desktop.sh for release.' >&2
+    printf '%s\n' 'desktop.fish: missing desktop executable; use mise run dev:old for debug or scripts/build-desktop.sh for release.' >&2
     exit 1
 end
 

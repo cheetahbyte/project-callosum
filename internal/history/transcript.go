@@ -14,6 +14,7 @@ type TranscriptTurn struct {
 	ProjectChat                    bool
 	ProjectSessionReply            bool
 	ProjectWorkID                  string
+	StartedAt                      time.Time
 	CommentaryEnds                 []int
 	ElapsedMS                      *int64
 	Activity                       []string
@@ -84,7 +85,7 @@ func (s *Store) Transcript(ctx context.Context, workspace, id string) (string, [
 			ProjectChat: r.ProjectChat, ProjectWorkID: r.ProjectWorkID, ProjectSessionReply: r.ProjectSessionReply,
 			RunID: r.ID, Prompt: r.Prompt, Answer: r.Answer.String,
 			Outcome: turnOutcome(r.Outcome, r.Disposition), Steering: steering[r.ID], Attachments: files[r.ID],
-			ActivitySummary: activity[r.ID],
+			ActivitySummary: activity[r.ID], StartedAt: time.Unix(0, r.StartedAt),
 		}
 		t := &out[i]
 		if t.ProjectSessionReply {

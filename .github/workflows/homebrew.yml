@@ -29,9 +29,9 @@ jobs:
         run: |
           xcodebuild -version
           scripts/build-desktop.sh
-          scripts/homebrew-release-test.sh apps/desktop/.build/Callosum.app
+          scripts/homebrew-release-test.sh apps/desktop-old/.build/Callosum.app
           mkdir dist
-          scripts/homebrew-release.sh package "$GITHUB_REF_NAME" apps/desktop/.build/Callosum.app dist
+          scripts/homebrew-release.sh package "$GITHUB_REF_NAME" apps/desktop-old/.build/Callosum.app dist
       - name: Prepare private release and matching cask
         env:
           GH_TOKEN: ${{ github.token }}

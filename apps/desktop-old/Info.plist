@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleExecutable</key>
+    <string>CallosumDesktop</string>
+    <!-- Keep the preference domain of the standalone CallosumDesktop executable. -->
+    <key>CFBundleIdentifier</key>
+    <string>CallosumDesktop</string>
+    <key>CFBundleName</key>
+    <string>Callosum</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>27.0</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Callosum connects to the Computer hubs and Personal Hosts you pair on your local network.</string>
+</dict>
+</plist>

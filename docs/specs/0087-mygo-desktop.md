@@ -1,0 +1,26 @@
+# 0087 — MyGo desktop
+
+In progress, directed by Leonhard on 2026-12-23: replace the SwiftUI app with a Go app built with [MyGo](https://github.com/egoist/mygo), and follow the layout of the Codex app closely. The SwiftUI app moves to `apps/desktop-old` and stays the installable release until the new one covers daily use. MyGo is a beta; its version is pinned in `go.mod`.
+
+The app is a client. It reads saved work through the runtime API and starts, follows, steers and stops runs through the [hosted client](../../internal/hosted/client/local.go), which also decides which host owns a conversation. It never opens the database or runs inference itself.
+
+## First slice
+
+- The sidebar lists projects, pinned chats and recent chats of all projects, with search. The first launch takes over the project list of the SwiftUI app without changing it.
+- Projects expand in place to their five latest chats, with **Show more** for the rest. The app remembers which are open.
+- Each assistant has a row below **New chat** with its own outline, a spinner while it works and a count of replies not seen yet, including those that another client or finished project work caused. The row opens its main chat ([0058](0058-standalone-assistant-chats.md)), which runs in the home directory's host and keeps a model of its own. Work it started in projects is linked below the reply.
+- An assistant's chat looks like a messenger: its animated mascot and name float over the top, your messages take its color (darkened until white text is readable), and each update and answer is a bubble of its own. Tools show only while it works. The first message and those after a pause of an hour are dated, and a line marks replies that were unread when the chat was opened. The name opens the choice of model.
+- A new chat needs a project. The app starts a missing private host ([0086](0086-desktop-runtime.md)) before it sends. A refused message returns to the composer. After an unconfirmed start, sending the same message again repeats its request ID.
+- A reply streams as Markdown under a collapsed status with elapsed time, tools and earlier updates. The composer steers a live run; its button stops it when empty. Closing the app leaves the run going, and opening the chat follows it again.
+- Code Review shows the uncommitted changes of the chat's checkout.
+- The composer picks a model and effort and attaches files. **Full access** is a statement, not a choice: agents are [trusted by default](../adr/0011-trusted-agents.md).
+
+Controls of the Codex app that Callosum has no behavior for are left out instead of shown without effect.
+
+## Not yet
+
+Creating and editing assistants, avatar proposals, skills, questions, subagents, settings, Soma sign-in, paired hosts, Computers, the menu bar, notifications, light mode, installation, releases and Developer ID signing. Use the SwiftUI app for these.
+
+## Proof
+
+`go test ./apps/desktop` drives the app without a window against a real durable host, history and Git checkout, with a loopback model provider: reply and relaunch, follow-up, stop, closing during a run, steering, refusal, pinning, review, search, model choice, assistants’ chats and unread replies, and expanding projects. Set `CALLOSUM_DESKTOP_SNAPSHOTS` to a directory to also save what they show as images.

@@ -39,7 +39,7 @@ release downloads authenticate separately:
    your `PATH`. If an existing `Callosum.app` conflicts, quit it and move it
    out of the Applications directory before installing. The current build is
    ad-hoc signed, not Developer ID signed or notarized. macOS may block the
-   downloaded app; use the [source install](../apps/desktop/README.md) if
+   downloaded app; use the [source install](../apps/desktop-old/README.md) if
    you cannot approve it using your Mac's normal security settings.
 
 To upgrade, quit Callosum, run `brew update`, and repeat the authenticated
@@ -53,7 +53,7 @@ mismatch is a release error; do not disable checksum verification.
 ## Prepare a release in CI
 
 From the release checkout, on an arm64 macOS runner with the macOS 27 SDK and
-[desktop build prerequisites](../apps/desktop/README.md), run:
+[desktop build prerequisites](../apps/desktop-old/README.md), run:
 
 ```sh
 set -eu
@@ -61,7 +61,7 @@ set -eu
 mkdir -p dist
 ./scripts/build-desktop.sh
 archive=$(./scripts/homebrew-release.sh package "$RELEASE_TAG" \
-  apps/desktop/.build/Callosum.app dist)
+  apps/desktop-old/.build/Callosum.app dist)
 ```
 
 This produces one `Callosum-X.Y.Z-arm64.zip` without overwriting an existing
@@ -93,5 +93,5 @@ Run the focused checks without GitHub credentials:
 ```sh
 ./scripts/homebrew-release-test.sh
 # Also verify archive extraction and run the bundled CLI on the release runner:
-./scripts/homebrew-release-test.sh apps/desktop/.build/Callosum.app
+./scripts/homebrew-release-test.sh apps/desktop-old/.build/Callosum.app
 ```

@@ -145,7 +145,7 @@ func canonicalPath(path string) (string, error) {
 // a host that is not the service's answers there: the two would compete for
 // the socket, and the service could not take over its runs.
 func serveInBackground(ctx context.Context, action string, job background.Job) (background.Status, error) {
-	path, err := defaultSocket(job.DataDir, job.Directory)
+	path, err := client.SocketPath(job.DataDir, job.Directory)
 	if err != nil {
 		return background.Status{}, err
 	}

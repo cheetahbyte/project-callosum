@@ -178,7 +178,7 @@ func TestSetupNamesTheAppOnlyFromItsBundle(t *testing.T) {
 		})
 	}
 	// The real app has the identifier that the definition names.
-	b, err := os.ReadFile("../../apps/desktop/Info.plist")
+	b, err := os.ReadFile("../../apps/desktop-old/Info.plist")
 	if err != nil {
 		t.Fatal(err)
 	}

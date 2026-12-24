@@ -3,8 +3,6 @@ package main
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
@@ -25,10 +23,6 @@ import (
 
 // hostCallTimeout bounds each request to the host that is not a stream.
 const hostCallTimeout = 30 * time.Second
-
-// maxSocketPath is the longest socket path that fits sun_path on darwin;
-// the default path is checked against it so the user learns the fix.
-const maxSocketPath = 103
 
 // hostCommand runs `callosum host SUBCOMMAND ...`. The host and its runs
 // belong to package hosted and the runtime; this only translates the
@@ -155,17 +149,7 @@ func socketPath(rt *runtime.Runtime, flag string) (string, error) {
 	if err != nil {
 		return "", errors.New("cannot resolve this directory as a workspace")
 	}
-	return defaultSocket(dir, workspace)
-}
-
-// defaultSocket is the default socket of the host of a canonical workspace.
-func defaultSocket(dir, workspace string) (string, error) {
-	sum := sha256.Sum256([]byte(workspace))
-	path := filepath.Join(dir, "host", hex.EncodeToString(sum[:8])+".sock")
-	if len(path) > maxSocketPath {
-		return "", fmt.Errorf("the default socket path %s is %d bytes, over the limit of %d; pass --socket with a shorter path or set a shorter CALLOSUM_HOME", path, len(path), maxSocketPath)
-	}
-	return path, nil
+	return client.SocketPath(dir, workspace)
 }
 
 // serveHost serves a durable host for this workspace in the foreground

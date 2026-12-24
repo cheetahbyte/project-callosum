@@ -2,13 +2,13 @@
 # Exercise the installer against an existing signed build, never /Applications.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-source_app="$PWD/apps/desktop/.build/Callosum.app"
+source_app="$PWD/apps/desktop-old/.build/Callosum.app"
 /usr/bin/codesign --verify --deep --strict "$source_app"
-scratch=$(mktemp -d "$PWD/apps/desktop/.build/install-test.XXXXXXXX")
+scratch=$(mktemp -d "$PWD/apps/desktop-old/.build/install-test.XXXXXXXX")
 trap 'rm -rf "$scratch"' EXIT
-mkdir -p "$scratch/scripts" "$scratch/apps/desktop/.build" "$scratch/Test Applications"
+mkdir -p "$scratch/scripts" "$scratch/apps/desktop-old/.build" "$scratch/Test Applications"
 cp scripts/{install-desktop,desktop-bundle}.sh "$scratch/scripts/"
-/usr/bin/ditto "$source_app" "$scratch/apps/desktop/.build/Callosum.app"
+/usr/bin/ditto "$source_app" "$scratch/apps/desktop-old/.build/Callosum.app"
 cat > "$scratch/scripts/build-desktop.sh" <<'BUILD'
 #!/bin/bash
 set -eu
@@ -37,11 +37,11 @@ install_app
 /usr/bin/codesign --verify --strict --deep "$app"
 current=$(stat -f %i "$app")
 if FAIL_BUILD=yes install_app; then exit 1; fi
-printf 'tampered' >> apps/desktop/.build/Callosum.app/Contents/MacOS/callosum
+printf 'tampered' >> apps/desktop-old/.build/Callosum.app/Contents/MacOS/callosum
 if install_app; then exit 1; fi
 [[ $(stat -f %i "$app") == "$current" ]]
 /usr/bin/codesign --verify --strict --deep "$app"
-/usr/bin/ditto "$app" apps/desktop/.build/Callosum.app
+/usr/bin/ditto "$app" apps/desktop-old/.build/Callosum.app
 mv "$app" original.app
 ln -s "$scratch/original.app" "$app"
 if install_app; then exit 1; fi

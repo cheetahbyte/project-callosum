@@ -16,4 +16,4 @@ The map is a projection of state the runtimes already report, so it adds no back
 
 **Checks:** with scripted commands, show an answering and an unreachable host, connected and disconnected Computers, and a running hub that does not answer. Show no accounts or assistants as nodes. Recover after a host returns. Mark work only while a followed reply runs. Prove that refreshing calls only read commands. Manual: light and dark appearance, narrow window, keyboard, VoiceOver and Reduce Motion.
 
-Proof: [topology tests](../../apps/desktop/Tests/CallosumDesktopUITests/TopologyTests.swift).
+Proof: [topology tests](../../apps/desktop-old/Tests/CallosumDesktopUITests/TopologyTests.swift).

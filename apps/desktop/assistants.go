@@ -1,0 +1,156 @@
+package main
+
+import (
+	"cmp"
+	"fmt"
+	"reflect"
+	"slices"
+	"strconv"
+	"time"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+
+	"github.com/cheetahbyte/project-callosum/internal/runtime"
+)
+
+const assistantPoll = 10 * time.Second
+
+func newAssistants() *ui.Signal[[]runtime.AssistantItem] {
+	return ui.NewSignalFunc[[]runtime.AssistantItem](nil, func(x, y []runtime.AssistantItem) bool { return reflect.DeepEqual(x, y) })
+}
+
+// assistantChat returns the main chat of an assistant and takes over its current
+// name and look. It writes signals, so views read helpers instead.
+func (a *app) assistantChat(item runtime.AssistantItem) *chat {
+	c := a.helpers[item.ID]
+	if c == nil {
+		c = newChat()
+		c.assistant = item.ID
+		c.choice = ui.NewSignal(a.cfg.AssistantModels[item.ID])
+		a.helpers[item.ID] = c
+	}
+	c.look = item.Avatar
+	c.title.Set(item.Name)
+	return c
+}
+
+func (a *app) openAssistant(item runtime.AssistantItem) {
+	c := a.assistantChat(item)
+	if a.current.Peek() != c {
+		a.markNew(c)
+	}
+	a.show(c)
+	a.noteReplies(c)
+	if c.live.Peek() == nil {
+		a.load(c)
+	}
+}
+
+// pollAssistants also finds replies that no message from this app asked for,
+// such as reports about finished project work.
+func (a *app) pollAssistants() {
+	a.refreshAssistants()
+	a.ui.After(assistantPoll, a.pollAssistants)
+}
+
+func (a *app) refreshAssistants() {
+	go func() {
+		items, err := a.back.assistants(a.ctx)
+		if a.ctx.Err() != nil {
+			return
+		}
+		a.ui.Post(func() {
+			if err != nil {
+				a.notice.Set("Could not read your assistants: " + err.Error())
+				return
+			}
+			for _, item := range items {
+				c := a.assistantChat(item)
+				if c.live.Peek() == nil && !c.loading.Peek() {
+					a.load(c)
+				}
+			}
+			a.assistants.Set(items)
+		})
+	}()
+}
+
+func settled(t *turn) bool {
+	return t.done.Peek() && !slices.Contains([]string{outcomeUnfinished, outcomeLost, "cancelled", "stopped"}, t.outcome.Peek())
+}
+
+// noteReplies counts the replies after the last one seen in an assistant's
+// chat. What was there before the app first saw the chat is not news.
+func (a *app) noteReplies(c *chat) {
+	if c.assistant == "" {
+		return
+	}
+	turns := slices.DeleteFunc(slices.Clone(c.turns.Peek()), func(t *turn) bool { return !settled(t) })
+	last := ""
+	if len(turns) > 0 {
+		last = turns[len(turns)-1].runID
+	}
+	seen, known := a.cfg.Seen[c.assistant]
+	at := slices.IndexFunc(turns, func(t *turn) bool { return t.runID == seen })
+	if known && a.current.Peek() != c && (seen == "" || at >= 0) {
+		c.unread.Set(len(turns) - at - 1)
+		return
+	}
+	c.unread.Set(0)
+	if !known || seen != last {
+		a.cfg.Seen[c.assistant] = last
+		a.save()
+	}
+}
+
+// markNew remembers where the unread replies begin, for the time the chat is
+// open.
+func (a *app) markNew(c *chat) {
+	c.newFrom.Set(0)
+	turns := slices.DeleteFunc(slices.Clone(c.turns.Peek()), func(t *turn) bool { return !settled(t) })
+	if n := c.unread.Peek(); n > 0 && n <= len(turns) {
+		c.newFrom.Set(turns[len(turns)-n].id)
+	}
+}
+
+func (a *app) assistantRow(item runtime.AssistantItem) {
+	c := a.helpers[item.ID]
+	ui.Row().Label(item.Name).Style(styleRow, s.When(func() bool { return a.current.Get() == c }, styleRowSelected)).
+		OnClick(func() { a.openAssistant(item) }).Children(func() {
+		ui.Icon(avatarIcon(item.Avatar)).Style(square(16))
+		ui.Text(item.Name).Style(styleRowText)
+		ui.Show(func() bool { return c.live.Get() != nil }, func() { ui.Spinner().Style(square(13)) })
+		ui.Show(func() bool { return c.unread.Get() > 0 }, func() {
+			ui.Box().Label(func() string { return fmt.Sprintf("%d unread", c.unread.Get()) }).Style(s.Height(18), s.MinWidth(18), s.Padding(0, 5),
+				s.Radius(9), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Background(colBadge), s.TextColor(colLink)).Children(func() {
+				ui.Text(func() string {
+					if n := c.unread.Get(); n < 100 {
+						return strconv.Itoa(n)
+					}
+					return "99+"
+				}).Style(s.FontSize(11), s.FontWeight(s.Medium))
+			})
+		})
+	})
+}
+
+func (a *app) workRow(w runtime.ProjectWorkItem) {
+	state := map[string]string{"completed": "Done", "running": "Working", "failed": "Failed", "cancelled": "Stopped"}[w.Outcome]
+	ui.Row().Label("Open work in "+w.ProjectName).Style(s.Width(s.Fill), s.Height(40), s.Padding(0, 14), s.Gap(9), s.Align(s.Center), s.Radius(12),
+		s.Background(colStrip), s.Cursor(s.CursorPointer), s.Hover(s.Background(colSelected))).OnClick(func() { a.openWork(w) }).Children(func() {
+		ui.Icon(iconFolder.get()).Style(square(16), s.TextColor(colMuted))
+		ui.Text(w.ProjectName).Style(styleRowText)
+		ui.Text(cmp.Or(state, "Outcome unknown")).Style(s.FontSize(13), s.TextColor(colMuted))
+		ui.Icon(iconForward.get()).Style(square(14), s.TextColor(colMuted))
+	})
+}
+
+func (a *app) openWork(w runtime.ProjectWorkItem) {
+	threads := a.threads.Peek()
+	if i := slices.IndexFunc(threads, func(t projectThread) bool { return t.ID == w.ConversationID }); i >= 0 {
+		a.open(threads[i])
+		return
+	}
+	a.open(projectThread{ThreadItem: runtime.ThreadItem{ID: w.ConversationID, Workspace: w.Workspace, Title: w.ProjectName}, Project: w.Workspace})
+}

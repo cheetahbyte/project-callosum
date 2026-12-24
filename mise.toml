@@ -1,3 +1,23 @@
+[tasks.dev]
+description = "Run the MyGo desktop with a local Go helper"
+run = """
+set -eu
+mkdir -p apps/desktop/.build/dev
+go build -o apps/desktop/.build/dev/callosum ./cmd/callosum
+go build -o apps/desktop/.build/dev/callosum-desktop ./apps/desktop
+if command -v cargo >/dev/null; then
+    scripts/build-bot-mascot.sh
+    mascot="$PWD/apps/desktop-old/.vendor/bot-mascot"
+    cargo build --quiet --release --manifest-path "$mascot/Cargo.toml" -p bot-mascot-ffi
+    export BOT_MASCOT_DYLIB="$mascot/target/release/libbot_mascot_ffi.dylib"
+fi
+exec apps/desktop/.build/dev/callosum-desktop
+"""
+
+[tasks."desktop:package"]
+description = "Build the MyGo desktop as apps/desktop/.build/Callosum.app (needs Rust and Xcode)"
+run = "scripts/build-mygo-desktop.sh"
+
 [tasks."desktop:mascot"]
 description = "Build the pinned bot-mascot framework for assistant avatars (needs Rust)"
 run = "scripts/build-bot-mascot.sh"
@@ -6,27 +26,27 @@ run = "scripts/build-bot-mascot.sh"
 description = "Build local helpers for desktop development"
 run = '''
 set -eu
-mkdir -p apps/desktop/.build/dev
-go build -o apps/desktop/.build/dev/ ./cmd/callosum ./cmd/callosum-review
+mkdir -p apps/desktop-old/.build/dev
+go build -o apps/desktop-old/.build/dev/ ./cmd/callosum ./cmd/callosum-review
 '''
 
-[tasks.dev]
-description = "Run the incremental Swift debug build with local Go helpers"
+[tasks."dev:old"]
+description = "Run the previous SwiftUI desktop as an incremental debug build"
 depends = ["desktop:helpers", "desktop:mascot"]
 run = '''
-export CALLOSUM_BIN="$PWD/apps/desktop/.build/dev/callosum"
-export CALLOSUM_REVIEW_BIN="$PWD/apps/desktop/.build/dev/callosum-review"
-exec swift run --package-path apps/desktop -c debug CallosumDesktop
+export CALLOSUM_BIN="$PWD/apps/desktop-old/.build/dev/callosum"
+export CALLOSUM_REVIEW_BIN="$PWD/apps/desktop-old/.build/dev/callosum-review"
+exec swift run --package-path apps/desktop-old -c debug CallosumDesktop
 '''
 
-[tasks."dev:axon"]
-description = "Run the debug desktop with Axon's local Soma connection"
+[tasks."dev:old:axon"]
+description = "Run the previous SwiftUI desktop with Axon's local Soma connection"
 depends = ["desktop:helpers", "desktop:mascot"]
 run = '''
 set -eu
-swift build --package-path apps/desktop -c debug --product CallosumDesktop
-export CALLOSUM_BIN="$PWD/apps/desktop/.build/dev/callosum"
-export CALLOSUM_REVIEW_BIN="$PWD/apps/desktop/.build/dev/callosum-review"
+swift build --package-path apps/desktop-old -c debug --product CallosumDesktop
+export CALLOSUM_BIN="$PWD/apps/desktop-old/.build/dev/callosum"
+export CALLOSUM_REVIEW_BIN="$PWD/apps/desktop-old/.build/dev/callosum-review"
 exec fish --no-config scripts/desktop.fish --debug --axon
 '''
 

@@ -39,7 +39,7 @@ class DesktopLaunchTest(unittest.TestCase):
         shutil.copyfile(LAUNCHER, self.launcher)
         self.builder = self.launcher.with_name("build-desktop.sh")
         self.install_builder("exit 0")
-        self.receiver = checkout / "apps/desktop/.build/Callosum.app/Contents/MacOS/CallosumDesktop"
+        self.receiver = checkout / "apps/desktop-old/.build/Callosum.app/Contents/MacOS/CallosumDesktop"
         self.receiver.parent.mkdir(parents=True)
         self.started = root / "receiver-started"
         self.env = {
@@ -129,7 +129,7 @@ class DesktopLaunchTest(unittest.TestCase):
         self.enable_jq()
         self.write_connection(json.dumps(AXON))
         self.install_builder("exit 1")
-        self.receiver = self.launcher.parents[1] / "apps/desktop/.build/debug/CallosumDesktop"
+        self.receiver = self.launcher.parents[1] / "apps/desktop-old/.build/debug/CallosumDesktop"
         self.receiver.parent.mkdir()
         self.install_receiver({"SOMA_URL": AXON["url"], "SOMA_TOKEN": AXON["token"]})
         self.assertEqual(self.launch("--debug", "--axon").returncode, 42)
