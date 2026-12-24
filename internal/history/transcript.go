@@ -2,7 +2,9 @@ package history
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"slices"
 	"time"
 
 	"github.com/cheetahbyte/project-callosum/internal/attachment"
@@ -22,7 +24,12 @@ type TranscriptTurn struct {
 	RunID, Prompt, Answer, Outcome string
 	Steering                       []Steering
 	Attachments                    []attachment.File
+	// ChangedPaths names up to TranscriptPaths files the turn wrote, sorted.
+	ChangedPaths []string
 }
+
+// TranscriptPaths bounds the changed paths named by a TranscriptTurn.
+const TranscriptPaths = 100
 
 // ToolActivity counts the operations of a turn with one tool and action.
 // Those neither failed nor unknown succeeded; none is both. Action is empty
@@ -46,6 +53,34 @@ func conversationActivity(ctx context.Context, q *sqldb.Queries, conversation st
 		})
 	}
 	return out, nil
+}
+
+// changedPaths reads the files a run wrote, if its activity has any writes.
+func (s *Store) changedPaths(ctx context.Context, run string, activity []ToolActivity) ([]string, error) {
+	if !slices.ContainsFunc(activity, func(a ToolActivity) bool { return a.Tool == "write" || a.Tool == "edit" }) {
+		return nil, nil
+	}
+	paths, err := s.q.RunChangedPaths(ctx, sqldb.RunChangedPathsParams{RunID: run, Limit: TranscriptPaths})
+	if err != nil {
+		return nil, storageError("read changed paths", err)
+	}
+	return paths, nil
+}
+
+func commentaryEnds(saved sql.NullString, legacyFinal int64, answer int) []int {
+	if saved.Valid {
+		var ends []int
+		if json.Unmarshal([]byte(saved.String), &ends) != nil {
+			return nil // presentation metadata must never block continuation
+		}
+		return ends
+	}
+	// Some older runs retained the exact terminal reply. Split only if that
+	// non-empty reply matches the answer suffix (checked by SQL).
+	if legacyFinal > 0 && legacyFinal < int64(answer) {
+		return []int{answer - int(legacyFinal)}
+	}
+	return nil
 }
 
 // Transcript resolves a conversation or unique prefix in workspace and reads
@@ -88,6 +123,9 @@ func (s *Store) Transcript(ctx context.Context, workspace, id string) (string, [
 			ActivitySummary: activity[r.ID], StartedAt: time.Unix(0, r.StartedAt),
 		}
 		t := &out[i]
+		if t.ChangedPaths, err = s.changedPaths(ctx, r.ID, t.ActivitySummary); err != nil {
+			return "", nil, err
+		}
 		if t.ProjectSessionReply {
 			t.Prompt = "" // runtime context, not a user message
 		}
@@ -95,14 +133,7 @@ func (s *Store) Transcript(ctx context.Context, workspace, id string) (string, [
 			ms := time.Duration(r.FinishedAt.Int64 - r.StartedAt).Milliseconds()
 			t.ElapsedMS = &ms
 		}
-		if r.CommentaryEnds.Valid && json.Unmarshal([]byte(r.CommentaryEnds.String), &t.CommentaryEnds) != nil {
-			t.CommentaryEnds = nil // presentation metadata must never block continuation
-		}
-		// Some older runs retained the exact terminal reply. Split only if
-		// that non-empty reply matches the answer suffix (checked by SQL).
-		if !r.CommentaryEnds.Valid && r.LegacyFinalBytes > 0 && r.LegacyFinalBytes < int64(len(t.Answer)) {
-			t.CommentaryEnds = []int{len(t.Answer) - int(r.LegacyFinalBytes)}
-		}
+		t.CommentaryEnds = commentaryEnds(r.CommentaryEnds, r.LegacyFinalBytes, len(t.Answer))
 		if json.Unmarshal([]byte(r.Activity), &t.Activity) != nil {
 			t.Activity = nil
 		}

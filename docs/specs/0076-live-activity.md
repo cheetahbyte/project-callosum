@@ -10,7 +10,7 @@ Check with a scripted model running a blocked command: inspect output before exi
 
 ## Reopened replies
 
-The transcript keeps `activity` for existing readers. Its optional `activity_summary` groups operations by tool and, when known, desktop action in first-use order. Counts show failures and uncertain effects. Older desktop operations do not record a verb, so show the combined count rather than guessing which were clicks or inspections. Live previews can name the action but never show typed text. Keep the **Screenshots** row independent of the summary.
+The transcript keeps `activity` for existing readers. Its optional `changed_paths` names up to 100 files the turn wrote with its tools, sorted. Changes made by shell commands are not among them. Its optional `activity_summary` groups operations by tool and, when known, desktop action in first-use order. Counts show failures and uncertain effects. Older desktop operations do not record a verb, so show the combined count rather than guessing which were clicks or inspections. Live previews can name the action but never show typed text. Keep the **Screenshots** row independent of the summary.
 
 ## Client interface
 

@@ -181,3 +181,25 @@ func TestOperationActionMustBeAKnownDesktopAction(t *testing.T) {
 	}
 	abandon(t, p)
 }
+
+func TestTranscriptNamesTheFilesEachTurnChanged(t *testing.T) {
+	ctx, dir := t.Context(), t.TempDir()
+	s := open(t, dir)
+	defer closeStore(t, s)
+	first := begin(t, s, "", "write", agentRun)
+	req := request(t, first, 1, Usage{})
+	operation(t, first, req, "write", "allowed", nil, edit("b.txt", nil, digest("b", 1)))
+	operation(t, first, req, "write", "allowed", nil, edit("a.txt", nil, digest("a", 1)))
+	operation(t, first, req, "write", "allowed", nil, &Settlement{Outcome: "error", Effect: "none"})
+	must(t, first.Finish(ctx, "done", "completed"))
+	closePending(t, first)
+	talk := begin(t, s, first.ID, "just talk", agentRun)
+	must(t, talk.Finish(ctx, "hi", "completed"))
+	closePending(t, talk)
+
+	_, turns, err := s.Transcript(ctx, "/ws", first.ID)
+	must(t, err)
+	if len(turns) != 2 || !slices.Equal(turns[0].ChangedPaths, []string{"a.txt", "b.txt"}) || turns[1].ChangedPaths != nil {
+		t.Errorf("changed paths: %+v", turns)
+	}
+}

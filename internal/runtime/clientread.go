@@ -65,6 +65,7 @@ type (
 		ElapsedMS           *int64               `json:"elapsed_ms,omitempty"`
 		Activity            []string             `json:"activity,omitempty"` // the distinct tools of ActivitySummary
 		ActivitySummary     []ActivityItem       `json:"activity_summary,omitempty"`
+		ChangedPaths        []string             `json:"changed_paths,omitempty"` // files the turn wrote with its tools, sorted and bounded
 		ProjectSession      *ProjectSessionItem  `json:"project_session,omitempty"`
 		ProjectSessions     []ProjectSessionItem `json:"project_sessions,omitempty"`
 		ProjectSessionReply bool                 `json:"project_session_reply,omitempty"`
@@ -322,7 +323,7 @@ func readConversation(ctx context.Context, store *history.Store, workspace, id s
 		}
 		view.Turns = append(view.Turns, TurnItem{
 			RunID: t.RunID, StartedAt: t.StartedAt.UTC(), Prompt: t.Prompt, Attachments: files, Steering: steering, Outcome: t.Outcome,
-			Answer: t.Answer, CommentaryEnds: t.CommentaryEnds, ElapsedMS: t.ElapsedMS, Activity: t.Activity, ActivitySummary: summary,
+			Answer: t.Answer, CommentaryEnds: t.CommentaryEnds, ElapsedMS: t.ElapsedMS, Activity: t.Activity, ActivitySummary: summary, ChangedPaths: t.ChangedPaths,
 			ProjectSession: firstProjectSession(bySource[t.RunID]), ProjectSessions: parallelProjectSessions(bySource[t.RunID]), ProjectSessionReply: t.ProjectSessionReply,
 		})
 	}
