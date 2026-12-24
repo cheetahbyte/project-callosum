@@ -96,14 +96,13 @@ var symbols = map[*icon]string{
 
 func sfIcon(i *icon, color s.Color) ui.Element {
 	name := symbols[i]
-	if name == "" {
-		return ui.Icon(i.get()).Style(s.TextColor(color))
-	}
 	return ui.Box().Draw(func(p *ui.Painter, r ui.Rect) {
-		if img, ok := sfsymbols.Image(name, int(r.W*p.Scale()), p.Theme().Resolve(color), sfsymbols.Options{}); ok {
-			p.Image(img, r, ui.Contain)
-		} else {
-			p.Icon(i.get(), r, color)
+		if name != "" {
+			if img, ok := sfsymbols.Image(name, int(r.W*p.Scale()), p.Theme().Resolve(color), sfsymbols.Options{}); ok {
+				p.Image(img, r, ui.Contain)
+				return
+			}
 		}
+		p.Icon(i.get(), r, color)
 	})
 }
