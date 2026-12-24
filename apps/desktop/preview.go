@@ -58,7 +58,7 @@ func main() {
 	}
 	view := func() {
 		c := ui.Current()
-		c.SetTheme(appTheme())
+		c.SetTheme(appTheme(true))
 		c.Root().Style(s.Background(colCanvas), s.TextColor(colText))
 		questionKeys(func() *question { return shown }, submit)
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {

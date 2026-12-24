@@ -14,14 +14,19 @@ import (
 )
 
 type config struct {
-	path     string
-	Projects []string `json:"projects"`
-	Pinned   []string `json:"pinned"`
-	Project  string   `json:"project"`
-	Upstream string   `json:"upstream"`
-	Model    string   `json:"model"`
-	Effort   string   `json:"effort"`
-	Expanded []string `json:"expanded"`
+	path          string
+	Projects      []string `json:"projects"`
+	Pinned        []string `json:"pinned"`
+	Project       string   `json:"project"`
+	Upstream      string   `json:"upstream"`
+	Model         string   `json:"model"`
+	Effort        string   `json:"effort"`
+	Expanded      []string `json:"expanded"`
+	Appearance    string   `json:"appearance,omitempty"` // system, light or dark
+	Silent        bool     `json:"silent,omitempty"`
+	KeepAwake     bool     `json:"keep_awake,omitempty"`
+	OpaqueSidebar bool     `json:"opaque_sidebar,omitempty"`
+	StillAvatars  bool     `json:"still_avatars,omitempty"`
 	// Hosts are the paired hosts. Their credentials are in the Keychain.
 	Hosts []hostConfig `json:"hosts"`
 	// AssistantModels are the models of assistants' main chats by assistant key.
@@ -77,16 +82,30 @@ func (c *config) complete() {
 	}
 }
 
+func (c *config) previousSomaServer() string {
+	var server string
+	previousSetting("somaServer", "text", &server)
+	return server
+}
+
 // previousSetting reads, without changing it, a setting of the SwiftUI app.
-// Raw data is base64. A missing setting leaves value alone.
+// Raw data is base64, and text a plain string. A missing setting leaves value alone.
 func previousSetting(key, format string, value any) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return
 	}
 	plist := filepath.Join(home, "Library", "Preferences", "CallosumDesktop.plist")
-	out, err := exec.Command("/usr/bin/plutil", "-extract", key, format, "-o", "-", plist).Output() //nolint:gosec,noctx // Fixed program and keys and a path below the user's home; a short local read at launch.
+	raw := format
+	if format == "text" {
+		raw = "raw"
+	}
+	out, err := exec.Command("/usr/bin/plutil", "-extract", key, raw, "-o", "-", plist).Output() //nolint:gosec,noctx // Fixed program and keys and a path below the user's home; a short local read at launch.
 	if err != nil {
+		return
+	}
+	if text, ok := value.(*string); ok && format == "text" {
+		*text = strings.TrimSpace(string(out))
 		return
 	}
 	if format == "raw" {

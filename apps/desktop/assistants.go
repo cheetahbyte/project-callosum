@@ -129,6 +129,12 @@ func (a *app) noteReplies(c *chat) {
 	}
 	seen, known := a.cfg.Seen[c.key]
 	at := slices.IndexFunc(turns, func(t *turn) bool { return t.runID == seen })
+	if c.counted && known && (seen == "" || at >= 0) {
+		for _, t := range turns[at+1:] {
+			a.announce(c, t)
+		}
+	}
+	c.counted = true
 	if known && a.current.Peek() != c && (seen == "" || at >= 0) {
 		c.unread.Set(len(turns) - at - 1)
 		return

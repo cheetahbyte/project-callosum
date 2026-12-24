@@ -14,16 +14,25 @@ import (
 func (a *app) view() {
 	c := ui.Current()
 	a.ui = c
-	c.SetTheme(appTheme())
-	c.Root().Style(s.Background(colCanvas))
+	a.applyTheme()
+	vibrant := c.Vibrancy()
+	c.Root().Style(s.Dynamic(func() s.Attr {
+		if vibrant.Get() {
+			return s.Background(s.Transparent)
+		}
+		return s.Background(colCanvas)
+	}))
+	ui.Shortcut(ui.Cmd, ui.KeyComma, func() { a.openSettings("general") })
 	ui.Shortcut(ui.Cmd, ui.KeyN, a.newChat)
 	ui.Shortcut(ui.Cmd, ui.KeyR, a.refresh)
 	ui.Shortcut(ui.Cmd, ui.KeyB, func() { a.sidebarOpen.Set(!a.sidebarOpen.Peek()) })
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyR, a.toggleReview)
 	ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch), s.TextColor(colText)).Children(func() {
-		ui.Show(a.sidebarOpen, a.sidebarView)
-		a.mainView()
-		ui.Show(a.reviewOpen, a.reviewView)
+		ui.Show(func() bool { return a.settings.Get() != "" }, a.settingsView, func() {
+			ui.Show(a.sidebarOpen, a.sidebarView)
+			a.mainView()
+			ui.Show(a.reviewOpen, a.reviewView)
+		})
 	})
 	a.refresh()
 	a.pollAssistants()
@@ -38,7 +47,7 @@ func (a *app) view() {
 
 func (a *app) mainView() {
 	bar := ui.Current().TitleBar()
-	ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill)).Children(func() {
+	ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Background(colCanvas)).Children(func() {
 		ui.Row().DragWindow().Style(s.Width(s.Fill), s.Height(topBarHeight), s.NoShrink(true), s.ZIndex(1), s.Align(s.Center), s.Gap(8), s.Dynamic(func() s.Attr {
 			left := float32(14)
 			if !a.sidebarOpen.Get() {

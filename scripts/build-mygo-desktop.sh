@@ -1,6 +1,10 @@
 #!/bin/bash
-# Builds the MyGo desktop as apps/desktop/.build/Callosum.app, signed ad hoc for
-# this Mac. It contains the callosum command and the assistants' renderer.
+# Builds the MyGo desktop as apps/desktop/.build/Callosum.app for this Mac. It
+# contains the callosum command and the assistants' renderer.
+#
+# The Keychain remembers an allowed app by its signature. An ad hoc signature
+# changes with every build, so sign with CALLOSUM_DESKTOP_SIGN_IDENTITY or an
+# Apple Development certificate if there is one. "-" signs ad hoc.
 set -euo pipefail
 
 fail() { printf '%s\n' "$*" >&2; exit 1; }
@@ -35,8 +39,10 @@ cp -- apps/desktop/Info.plist "$app/Contents/"
 /usr/libexec/PlistBuddy -c "Merge '$stage/IconInfo.plist'" "$app/Contents/Info.plist"
 /usr/bin/plutil -lint -s "$app/Contents/Info.plist"
 
-/usr/bin/codesign --force --sign - --timestamp=none "$app/Contents/Frameworks/libbot_mascot_ffi.dylib" "$macos/callosum" "$macos/callosum-review"
-/usr/bin/codesign --force --sign - --timestamp=none "$app"
+identity=${CALLOSUM_DESKTOP_SIGN_IDENTITY:-$(/usr/bin/security find-identity -v -p codesigning | awk '/"Apple Development: / && !found { print $2; found = 1 }')}
+sign() { /usr/bin/codesign --force --sign "${identity:--}" --timestamp=none "$@"; }
+sign "$app/Contents/Frameworks/libbot_mascot_ffi.dylib" "$macos/callosum" "$macos/callosum-review"
+sign "$app"
 /usr/bin/codesign --verify --deep --strict "$app"
 
 rm -rf -- "$build/Callosum.app"

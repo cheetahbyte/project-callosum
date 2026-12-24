@@ -133,7 +133,7 @@ func (f *face) view(size float32) {
 	ui.Show(f.ready, func() {
 		ui.Box().Style(square(size)).Draw(func(p *ui.Painter, r ui.Rect) {
 			p.Image(f.bitmap, r, ui.Contain)
-			f.next(p.ReduceMotion())
+			f.next(p.ReduceMotion() || !f.app.prefs.motion.Peek())
 		})
 	}, func() {
 		ui.Image(avatarPicture(f.look)).Fit(ui.Contain).Style(square(size))

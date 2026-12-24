@@ -34,6 +34,9 @@ func main() {
 	a := newApp(ctx, back, cfg)
 	a.credentials = keychain{mygo.Secrets.Service("CallosumDesktop.personal-host")}
 
+	mygo.Theme.SetSource(mygo.ThemeSource(a.prefs.mode.Peek()))
+	defer a.close()
+
 	mygo.App.WhenReady(func() {
 		win := mygo.NewWindow(mygo.WindowOptions{
 			Title:          "Callosum",
@@ -44,8 +47,35 @@ func main() {
 			TitleBarStyle:  mygo.TitleBarHiddenInset,
 			TitleBarHeight: topBarHeight,
 			StateKey:       "main",
+			Vibrancy:       mygo.VibrancySidebar,
 			Content:        ui.View(a.view),
 		})
+		a.system = system{
+			newSwitch:   newNativeSwitch,
+			setTheme:    func(mode string) { mygo.Theme.SetSource(mygo.ThemeSource(mode)) },
+			focused:     win.IsFocused,
+			keepAwake:   func() func() { return mygo.Power.KeepAwake("Callosum follows work", false) },
+			openAtLogin: mygo.App.OpenAtLogin, setLoginItem: mygo.App.SetOpenAtLogin,
+			reveal: mygo.Shell.ShowItemInFolder,
+			openURL: func(url string) {
+				if openErr := mygo.Shell.OpenExternal(url); openErr != nil {
+					a.settingsProblem.Set("Could not open the page: " + openErr.Error())
+				}
+			},
+			notify: func(title, body string, clicked func()) {
+				n := mygo.NewNotification(mygo.NotificationOptions{Title: title, Body: body, Group: title})
+				n.OnClick(func() {
+					win.Show()
+					win.Focus()
+					win.Update(clicked)
+				})
+				go func() {
+					if showErr := n.Show(); showErr != nil {
+						log.Printf("notification: %v", showErr)
+					}
+				}()
+			},
+		}
 		a.chooseFolder = func(done func(string)) {
 			go func() {
 				paths, openErr := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: win, Directory: true, ButtonLabel: "Add Project"})

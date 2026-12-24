@@ -40,6 +40,7 @@ type chat struct {
 	workOf, workRun string // set for a hosted assistant's project work, which is only read
 	choice          *ui.Signal[modelChoice]
 	unread          *ui.Signal[int]
+	counted         bool // its replies were counted before, so that later ones are news
 	look            runtime.AvatarItem
 	newFrom         *ui.Signal[int] // the turn of the first unread reply when the chat was opened, or 0
 	title           *ui.Signal[string]
@@ -85,24 +86,35 @@ type app struct {
 	projectMenu  *ui.Signal[bool]
 	modelMenu    *ui.Signal[bool]
 
-	credentials credentials
-	hosts       *ui.Signal[[]*pairedHost]
-	assistants  *ui.Signal[[]assistant]
-	helpers     map[string]*chat // by assistant key
-	expanded    *ui.Signal[[]string]
-	questions   *ui.Signal[[]*question]
-	threads     *ui.Signal[[]projectThread]
-	projects    *ui.Signal[[]string]
-	pinned      *ui.Signal[[]string]
-	project     *ui.Signal[string]
-	current     *ui.Signal[*chat]
-	blank       *chat
-	chats       map[string]*chat
-	history     []*chat
-	position    *ui.Signal[int]
-	choice      *ui.Signal[modelChoice]
-	catalog     *ui.Signal[runtime.ModelCatalog]
-	now         *ui.Signal[time.Time]
+	system                         system
+	prefs                          preferences
+	releaseAwake                   func()
+	announced                      map[string]bool    // by run ID
+	settings                       *ui.Signal[string] // the open settings page, or ""
+	settingsQuery, settingsProblem *ui.Signal[string]
+	atLogin, usageLoading          *ui.Signal[bool]
+	usage                          *ui.Signal[runtime.ProviderUsage]
+	soma                           *ui.Signal[runtime.SomaStatus]
+	somaServer                     *ui.Signal[string]
+	somaLink                       *runtime.SomaConnector
+	credentials                    credentials
+	hosts                          *ui.Signal[[]*pairedHost]
+	assistants                     *ui.Signal[[]assistant]
+	helpers                        map[string]*chat // by assistant key
+	expanded                       *ui.Signal[[]string]
+	questions                      *ui.Signal[[]*question]
+	threads                        *ui.Signal[[]projectThread]
+	projects                       *ui.Signal[[]string]
+	pinned                         *ui.Signal[[]string]
+	project                        *ui.Signal[string]
+	current                        *ui.Signal[*chat]
+	blank                          *chat
+	chats                          map[string]*chat
+	history                        []*chat
+	position                       *ui.Signal[int]
+	choice                         *ui.Signal[modelChoice]
+	catalog                        *ui.Signal[runtime.ModelCatalog]
+	now                            *ui.Signal[time.Time]
 
 	reviewOpen    *ui.Signal[bool]
 	reviewLoading *ui.Signal[bool]
@@ -123,6 +135,9 @@ func newApp(ctx context.Context, back *backend, cfg *config) *app {
 	blank := newChat()
 	a := &app{
 		ctx: ctx, back: back, cfg: cfg, md: markdownOptions(), chatMD: messengerMarkdown(), faces: map[string]*face{}, chats: map[string]*chat{}, blank: blank, history: []*chat{blank},
+		prefs: newPreferences(cfg), announced: map[string]bool{}, settings: ui.NewSignal(""), settingsQuery: ui.NewSignal(""), settingsProblem: ui.NewSignal(""),
+		atLogin: ui.NewSignal(false), usageLoading: ui.NewSignal(false), usage: ui.NewSignalFunc[runtime.ProviderUsage](runtime.ProviderUsage{}, nil),
+		soma: ui.NewSignalFunc[runtime.SomaStatus](runtime.SomaStatus{}, nil), somaServer: ui.NewSignal(""),
 		notice: ui.NewSignal(""), sidebarOpen: ui.NewSignal(true), projectsOpen: ui.NewSignal(true), searchOpen: ui.NewSignal(false),
 		query: ui.NewSignal(""), projectMenu: ui.NewSignal(false), modelMenu: ui.NewSignal(false),
 		assistants: newAssistants(), questions: ui.NewSignalFunc[[]*question](nil, slices.Equal), helpers: map[string]*chat{}, expanded: ui.NewSignalFunc(slices.Clone(cfg.Expanded), slices.Equal),
@@ -369,6 +384,7 @@ func (a *app) begin(c *chat, t *turn) {
 	c.version++
 	c.live.Set(t)
 	dateTurns(c.turns.Peek(), time.Now())
+	a.holdAwake()
 	a.now.Set(a.ui.Now())
 	if !a.ticking {
 		a.ticking = true
@@ -384,6 +400,7 @@ func (a *app) tick() {
 			return
 		}
 		a.ticking = false
+		a.holdAwake()
 	})
 }
 
@@ -531,6 +548,7 @@ func (a *app) follow(c *chat, t *turn, id string, host *client.Client) {
 			c.version++
 			c.live.Set(nil)
 		}
+		a.announce(c, t)
 		a.noteReplies(c)
 		if c.assistant != "" {
 			a.load(c)

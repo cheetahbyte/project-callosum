@@ -39,7 +39,8 @@ func (k keyring) Delete(address string) error {
 	return nil
 }
 
-// box is another computer: a host with its own history, reached over TLS.
+// box is another computer: a host with its own history and the assistant mini,
+// reached over TLS.
 type box struct {
 	back  *backend
 	local *client.Client
@@ -48,9 +49,9 @@ type box struct {
 	stop  func()
 }
 
-func (f *fixture) box(name string) *box {
+func (f *fixture) box() *box {
 	f.t.Helper()
-	data, err := os.MkdirTemp("/tmp", "cbox-") //nolint:usetesting // t.TempDir paths on macOS exceed the socket path limit.
+	data, err := os.MkdirTemp("/tmp", "cbox-")
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -60,7 +61,7 @@ func (f *fixture) box(name string) *box {
 		f.t.Fatal(err)
 	}
 	b := &box{back: &backend{dataDir: data, home: home, environment: f.back.environment}}
-	a, err := b.back.runtime(home).CreateAssistant(f.t.Context(), name)
+	a, err := b.back.runtime(home).CreateAssistant(f.t.Context(), "mini")
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -115,7 +116,7 @@ func (f *fixture) paired(b *box) *window {
 func TestHostedAssistantAnswersOnItsHostAndSurvivesARelaunch(t *testing.T) {
 	f := newFixture(t)
 	f.assistant()
-	b := f.box("mini")
+	b := f.box()
 	w := f.paired(b)
 	w.shows("callo")
 	w.click("mini on MiniPC")
@@ -138,7 +139,7 @@ func TestHostedAssistantAnswersOnItsHostAndSurvivesARelaunch(t *testing.T) {
 func TestHostedReplyIsFollowedAfterARelaunchAndCanBeStopped(t *testing.T) {
 	f := newFixture(t)
 	f.hold()
-	b := f.box("mini")
+	b := f.box()
 	w := f.paired(b)
 	w.click("mini on MiniPC")
 	w.send("Take your time")
@@ -159,7 +160,7 @@ func TestHostedReplyIsFollowedAfterARelaunchAndCanBeStopped(t *testing.T) {
 func TestHostedAssistantTakesSteeringAndFiles(t *testing.T) {
 	f := newFixture(t)
 	release := f.hold()
-	b := f.box("mini")
+	b := f.box()
 	w := f.paired(b)
 	w.click("mini on MiniPC")
 	f.write("notes.txt", "from this Mac\n")
@@ -184,7 +185,7 @@ func TestHostedAssistantTakesSteeringAndFiles(t *testing.T) {
 
 func TestModelOfAHostedAssistantComesFromItsHost(t *testing.T) {
 	f := newFixture(t)
-	b := f.box("mini")
+	b := f.box()
 	w := f.paired(b)
 	w.click("mini on MiniPC")
 	w.click("Settings of mini")
@@ -202,7 +203,7 @@ func TestModelOfAHostedAssistantComesFromItsHost(t *testing.T) {
 func TestUnreachableHostKeepsItsAssistantsAndSendsNothingElsewhere(t *testing.T) {
 	f := newFixture(t)
 	f.assistant()
-	b := f.box("mini")
+	b := f.box()
 	w := f.paired(b)
 	w.click("mini on MiniPC")
 	b.stop()
@@ -222,7 +223,7 @@ func TestUnreachableHostKeepsItsAssistantsAndSendsNothingElsewhere(t *testing.T)
 
 func TestDeniedCredentialCanBeAllowedLater(t *testing.T) {
 	f := newFixture(t)
-	b := f.box("mini")
+	b := f.box()
 	f.paired(b)
 	secret, err := f.keys.Get(b.addr)
 	if err != nil {
