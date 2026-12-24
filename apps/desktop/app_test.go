@@ -159,6 +159,14 @@ func (f *fixture) open() *window {
 	a := newApp(ctx, f.back, cfg)
 	tt := ui.NewTester(a.view, 1320, 860)
 	tt.SetTitleBar(ui.TitleBar{Height: topBarHeight, Left: 70})
+	f.t.Cleanup(func() {
+		if at := tt.OwnedWrites(); len(at) > 0 {
+			f.t.Errorf("signals written while drawing: %v", at)
+		}
+		if at := tt.Untracked(); len(at) > 0 {
+			f.t.Errorf("signals read once and never followed: %v", at)
+		}
+	})
 	return &window{Tester: tt, t: f.t, app: a}
 }
 
@@ -228,9 +236,6 @@ func TestNewChatShowsItsReplyAndSurvivesARelaunch(t *testing.T) {
 	w.shows("Worked for")
 	w.until("chat in the sidebar", func() bool { return len(w.app.threads.Peek()) == 1 })
 	w.snapshot("first-reply")
-	if u := w.Untracked(); len(u) > 0 {
-		t.Errorf("untracked signal reads: %v", u)
-	}
 
 	again := f.open()
 	again.shows("Greet me")

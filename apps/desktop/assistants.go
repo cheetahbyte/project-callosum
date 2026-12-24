@@ -20,6 +20,8 @@ func newAssistants() *ui.Signal[[]runtime.AssistantItem] {
 	return ui.NewSignalFunc[[]runtime.AssistantItem](nil, func(x, y []runtime.AssistantItem) bool { return reflect.DeepEqual(x, y) })
 }
 
+// assistantChat returns the main chat of an assistant and takes over its current
+// name and look. It writes signals, so views read helpers instead.
 func (a *app) assistantChat(item runtime.AssistantItem) *chat {
 	c := a.helpers[item.ID]
 	if c == nil {
@@ -113,7 +115,7 @@ func (a *app) markNew(c *chat) {
 }
 
 func (a *app) assistantRow(item runtime.AssistantItem) {
-	c := a.assistantChat(item)
+	c := a.helpers[item.ID]
 	ui.Row().Label(item.Name).Style(styleRow, s.When(func() bool { return a.current.Get() == c }, styleRowSelected)).
 		OnClick(func() { a.openAssistant(item) }).Children(func() {
 		ui.Icon(avatarIcon(item.Avatar)).Style(square(16))
