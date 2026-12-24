@@ -38,6 +38,6 @@ if renamex_np(args[1], args[2], UInt32(flags)) != 0 {
 }
 SWIFT
 echo "Installed $app"
-if ps -axo command= | grep -Fxq -- "$app/Contents/MacOS/callosum-desktop"; then
+if ps -axo command= | grep -Fx -- "$app/Contents/MacOS/callosum-desktop" >/dev/null; then
     echo 'Quit and reopen Callosum to use the new version. Work in progress continues.'
 fi
