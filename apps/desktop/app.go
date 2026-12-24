@@ -32,20 +32,21 @@ type modelChoice struct {
 // chat is one conversation. A new one has no id until its host accepts the
 // first message.
 type chat struct {
-	id        *ui.Signal[string]
-	workspace string
-	assistant string // set for an assistant's main chat
-	choice    *ui.Signal[modelChoice]
-	unread    *ui.Signal[int]
-	look      runtime.AvatarItem
-	newFrom   *ui.Signal[int] // the turn of the first unread reply when the chat was opened, or 0
-	title     *ui.Signal[string]
-	turns     *ui.Signal[[]*turn]
-	draft     *ui.Signal[string]
-	files     *ui.Signal[[]string]
-	problem   *ui.Signal[string]
-	loading   *ui.Signal[bool]
-	live      *ui.Signal[*turn]
+	id         *ui.Signal[string]
+	workspace  string
+	assistant  string // set for an assistant's main chat
+	choice     *ui.Signal[modelChoice]
+	unread     *ui.Signal[int]
+	look       runtime.AvatarItem
+	newFrom    *ui.Signal[int] // the turn of the first unread reply when the chat was opened, or 0
+	title      *ui.Signal[string]
+	turns      *ui.Signal[[]*turn]
+	draft      *ui.Signal[string]
+	files      *ui.Signal[[]string]
+	problem    *ui.Signal[string]
+	unreadable *ui.Signal[string]
+	loading    *ui.Signal[bool]
+	live       *ui.Signal[*turn]
 	// version changes as a run begins or ends, which makes earlier reads stale.
 	version int
 	// unconfirmed is a request whose acceptance is unknown. Sending the same
@@ -57,7 +58,7 @@ type chat struct {
 func newChat() *chat {
 	return &chat{
 		id: ui.NewSignal(""), title: ui.NewSignal(""), turns: ui.NewSignalFunc[[]*turn](nil, nil), draft: ui.NewSignal(""),
-		files: ui.NewSignalFunc[[]string](nil, slices.Equal), problem: ui.NewSignal(""), loading: ui.NewSignal(false), live: ui.NewSignal[*turn](nil), unread: ui.NewSignal(0), newFrom: ui.NewSignal(0),
+		files: ui.NewSignalFunc[[]string](nil, slices.Equal), problem: ui.NewSignal(""), unreadable: ui.NewSignal(""), loading: ui.NewSignal(false), live: ui.NewSignal[*turn](nil), unread: ui.NewSignal(0), newFrom: ui.NewSignal(0),
 	}
 }
 
@@ -84,6 +85,7 @@ type app struct {
 	assistants *ui.Signal[[]runtime.AssistantItem]
 	helpers    map[string]*chat // by assistant ID
 	expanded   *ui.Signal[[]string]
+	questions  *ui.Signal[[]*question]
 	threads    *ui.Signal[[]projectThread]
 	projects   *ui.Signal[[]string]
 	pinned     *ui.Signal[[]string]
@@ -102,12 +104,14 @@ type app struct {
 	report        *ui.Signal[review.Report]
 	reviewProblem *ui.Signal[string]
 
-	composer ui.Element
-	list     *ui.ListElement[*turn, int]
-	turnID   int
-	refreshN int
-	reviewN  int
-	ticking  bool
+	composer                      ui.Element
+	list                          *ui.ListElement[*turn, int]
+	turnID                        int
+	refreshN                      int
+	questionsN                    int // changes as an answer makes earlier reads stale
+	questionsPoll, assistantsPoll poll
+	reviewN                       int
+	ticking                       bool
 }
 
 func newApp(ctx context.Context, back *backend, cfg *config) *app {
@@ -116,7 +120,7 @@ func newApp(ctx context.Context, back *backend, cfg *config) *app {
 		ctx: ctx, back: back, cfg: cfg, md: markdownOptions(), chatMD: messengerMarkdown(), faces: map[string]*face{}, chats: map[string]*chat{}, blank: blank, history: []*chat{blank},
 		notice: ui.NewSignal(""), sidebarOpen: ui.NewSignal(true), projectsOpen: ui.NewSignal(true), searchOpen: ui.NewSignal(false),
 		query: ui.NewSignal(""), projectMenu: ui.NewSignal(false), modelMenu: ui.NewSignal(false),
-		assistants: newAssistants(), helpers: map[string]*chat{}, expanded: ui.NewSignalFunc(slices.Clone(cfg.Expanded), slices.Equal),
+		assistants: newAssistants(), questions: ui.NewSignalFunc[[]*question](nil, slices.Equal), helpers: map[string]*chat{}, expanded: ui.NewSignalFunc(slices.Clone(cfg.Expanded), slices.Equal),
 		threads:  ui.NewSignalFunc[[]projectThread](nil, slices.Equal),
 		projects: ui.NewSignalFunc(slices.Clone(cfg.Projects), slices.Equal),
 		pinned:   ui.NewSignalFunc(slices.Clone(cfg.Pinned), slices.Equal),
@@ -240,6 +244,7 @@ func (a *app) show(c *chat) {
 }
 
 func (a *app) display(c *chat) {
+	a.reopenQuestions(c)
 	a.current.Set(c)
 	if a.reviewOpen.Peek() {
 		a.loadReview()
@@ -279,9 +284,12 @@ func (a *app) load(c *chat) {
 		a.ui.Post(func() {
 			c.loading.Set(false)
 			if err != nil {
-				c.problem.Set("Could not read this chat: " + err.Error())
+				if len(c.turns.Peek()) == 0 {
+					c.unreadable.Set("Could not read this chat: " + err.Error())
+				}
 				return
 			}
+			c.unreadable.Set("")
 			if version == c.version {
 				if c.assistant != "" {
 					c.id.Set(view.ID)
@@ -290,14 +298,15 @@ func (a *app) load(c *chat) {
 				a.noteReplies(c)
 			}
 		})
-		if n := len(view.Turns); err != nil || n == 0 || (c.assistant != "" && view.Turns[n-1].Outcome != outcomeUnfinished) {
+		last := len(view.Turns) - 1
+		if err != nil || last < 0 || view.Turns[last].Outcome != outcomeUnfinished {
 			return
 		}
-		host, _, err := a.back.host(a.ctx, workspace, id)
-		if err != nil {
+		host, _, hostErr := a.back.host(a.ctx, workspace, id)
+		if hostErr != nil {
 			return
 		}
-		if snap, live := liveSnapshot(a.ctx, host, view.ID); live {
+		if snap, live := liveSnapshot(a.ctx, host, view.Turns[last].RunID); live {
 			a.ui.Post(func() { a.resume(c, snap, host) })
 			return
 		}
@@ -464,7 +473,7 @@ func (a *app) start(c *chat, t *turn, workspace string, req wire.StartRequest) {
 	if c.assistant != "" {
 		started, err = host.LocalChat(ctx, wire.LocalChatRequest{
 			RequestID: req.RequestID, AssistantID: c.assistant, Prompt: req.Prompt, Attachments: req.Attachments,
-			Upstream: req.Upstream, Model: req.Model, Effort: req.Effort, Workspace: owner,
+			Upstream: req.Upstream, Model: req.Model, Effort: req.Effort, Workspace: owner, Questions: true,
 		})
 	} else {
 		started, err = host.Start(ctx, req)

@@ -10,6 +10,7 @@ The app is a client. It reads saved work through the runtime API and starts, fol
 - Projects expand in place to their five latest chats, with **Show more** for the rest. The app remembers which are open.
 - Each assistant has a row below **New chat** with its own outline, a spinner while it works and a count of replies not seen yet, including those that another client or finished project work caused. The row opens its main chat ([0058](0058-standalone-assistant-chats.md)), which runs in the home directory's host and keeps a model of its own. Work it started in projects is linked below the reply.
 - An assistant's chat looks like a messenger: its animated mascot and name float over the top, your messages take its color (darkened until white text is readable), and each update and answer is a bubble of its own. Tools show only while it works. The first message and those after a pause of an hour are dated, and a line marks replies that were unread when the chat was opened. The name opens the choice of model.
+- A question an assistant or its project work asks ([0082](0082-ask-user.md)) shows as a card above the message field of the originating chat, and a mark in the sidebar while that chat is closed. Choose an option by click or number, or write an answer, and send it. A recommendation is never preselected. **Skip** answers that the user skipped the question and the assistant should use its own judgment. Closing the card answers nothing: the question keeps waiting, and opening the chat or its status shows it again. A waiting question survives a relaunch, and an answer that came too late says that it was not used.
 - A new chat needs a project. The app starts a missing private host ([0086](0086-desktop-runtime.md)) before it sends. A refused message returns to the composer. After an unconfirmed start, sending the same message again repeats its request ID.
 - A reply streams as Markdown under a collapsed status with elapsed time, tools and earlier updates. The composer steers a live run; its button stops it when empty. Closing the app leaves the run going, and opening the chat follows it again.
 - Code Review shows the uncommitted changes of the chat's checkout.
@@ -19,8 +20,8 @@ Controls of the Codex app that Callosum has no behavior for are left out instead
 
 ## Not yet
 
-Creating and editing assistants, avatar proposals, skills, questions, subagents, settings, Soma sign-in, paired hosts, Computers, the menu bar, notifications, light mode, installation, releases and Developer ID signing. Use the SwiftUI app for these.
+Creating and editing assistants, avatar proposals, skills, subagents, settings, Soma sign-in, paired hosts, Computers, the menu bar, notifications, light mode, releases and Developer ID signing. Use the SwiftUI app for these.
 
 ## Proof
 
-`go test ./apps/desktop` drives the app without a window against a real durable host, history and Git checkout, with a loopback model provider: reply and relaunch, follow-up, stop, closing during a run, steering, refusal, pinning, review, search, model choice, assistants’ chats and unread replies, and expanding projects. Set `CALLOSUM_DESKTOP_SNAPSHOTS` to a directory to also save what they show as images.
+`go test ./apps/desktop` drives the app without a window against a real durable host, history and Git checkout, with a loopback model provider: reply and relaunch, follow-up, stop, closing during a run, steering, refusal, pinning, review, search, model choice, assistants’ chats and unread replies, questions, and expanding projects. Set `CALLOSUM_DESKTOP_SNAPSHOTS` to a directory to also save what they show as images. `go run -tags preview ./apps/desktop` shows the question card alone with made-up questions.

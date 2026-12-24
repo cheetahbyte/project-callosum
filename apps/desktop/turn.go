@@ -255,8 +255,10 @@ func toolLabel(tool string) string {
 		return "Edited"
 	case "list", "find", "grep":
 		return "Searched"
+	case "ask_user":
+		return "Asked you"
 	default:
-		return tool
+		return strings.ReplaceAll(tool, "_", " ")
 	}
 }
 

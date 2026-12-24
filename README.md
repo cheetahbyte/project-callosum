@@ -4,9 +4,9 @@ One product, one repository, one roadmap. Callosum brings together the lessons o
 
 ## Getting started
 
-The [new desktop](apps/desktop/README.md) is a Go app in progress: `mise run dev` builds and opens it. The SwiftUI app remains the installable release.
+The [new desktop](apps/desktop/README.md) is a Go app in progress: `mise run dev` builds and opens it, and `mise run desktop:install` installs or updates it as `/Applications/Callosum.app`. It refuses to replace the SwiftUI app; rename that one first to keep both.
 
-To install or update the [SwiftUI macOS app](apps/desktop-old/README.md), quit Callosum and run `mise run desktop:install` or `./scripts/install-desktop.sh` from the repository root. Open `/Applications/Callosum.app` afterward. Building requires Xcode with the macOS 27 SDK, Go 1.27+ and Rust via rustup.
+To install or update the [SwiftUI macOS app](apps/desktop-old/README.md), quit Callosum and run `mise run desktop:install:old` or `./scripts/install-desktop.sh` from the repository root. Open `/Applications/Callosum.app` afterward. Building requires Xcode with the macOS 27 SDK, Go 1.27+ and Rust via rustup.
 
 To build and launch without installing:
 

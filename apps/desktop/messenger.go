@@ -118,10 +118,13 @@ func (a *app) messengerTurn(c *chat, t *turn) {
 		})
 		ui.For(t.steering, func(m string) string { return m }, mine)
 		ui.Show(func() bool { return !t.done.Get() }, func() {
-			ui.Row().Style(styleReply, s.Align(s.Center), s.Gap(9), s.TextColor(colMuted)).Children(func() {
+			ui.Row().Style(styleReply, s.Align(s.Center), s.Gap(9), s.TextColor(colMuted)).OnClick(func() { a.reopenQuestions(c) }).Children(func() {
 				ui.Spinner().Style(square(13))
 				ui.Text(func() string {
 					if steps := t.steps.Get(); len(steps) > 0 && steps[len(steps)-1].state != "finished" {
+						if len(a.questionsOf(c)) > 0 {
+							return "Waiting for your answer"
+						}
 						return steps[len(steps)-1].label
 					}
 					return "Thinking"
@@ -169,6 +172,7 @@ func (a *app) messengerHeader(c *chat) {
 func (a *app) messengerComposer(c *chat) {
 	ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(6, 24, 16, 24), s.NoShrink(true)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(contentWidth)).Children(func() {
+			a.questionsView(c)
 			problemView(c)
 			ui.Column().Style(s.Width(s.Fill), s.MinHeight(composerRow), s.Justify(s.Center), s.Radius(composerRow/2), s.Background(colComposer), s.BorderWidth(1),
 				s.BorderColor(colOutline), s.Padding(7), s.Gap(8)).Children(func() {

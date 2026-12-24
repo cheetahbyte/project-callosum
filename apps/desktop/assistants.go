@@ -55,14 +55,20 @@ func (a *app) pollAssistants() {
 }
 
 func (a *app) refreshAssistants() {
+	if a.assistantsPoll.reading {
+		return
+	}
+	a.assistantsPoll.reading = true
 	go func() {
 		items, err := a.back.assistants(a.ctx)
 		if a.ctx.Err() != nil {
 			return
 		}
 		a.ui.Post(func() {
-			if err != nil {
+			if a.assistantsPoll.done(err) {
 				a.notice.Set("Could not read your assistants: " + err.Error())
+			}
+			if err != nil {
 				return
 			}
 			for _, item := range items {
@@ -120,7 +126,13 @@ func (a *app) assistantRow(item runtime.AssistantItem) {
 		OnClick(func() { a.openAssistant(item) }).Children(func() {
 		ui.Icon(avatarIcon(item.Avatar)).Style(square(16))
 		ui.Text(item.Name).Style(styleRowText)
-		ui.Show(func() bool { return c.live.Get() != nil }, func() { ui.Spinner().Style(square(13)) })
+		asks := ui.NewMemo(func() bool { return len(a.questionsOf(c)) > 0 })
+		ui.Show(asks, func() {
+			ui.Box().Label("Waiting for your answer").Tooltip("Waiting for your answer").Style(square(18), s.Radius(9), s.Align(s.Center), s.Justify(s.Center), s.Background(colOrange), s.TextColor(s.Hex("#FFFFFF"))).Children(func() {
+				ui.Text("?").Style(s.FontSize(11), s.FontWeight(s.Bold))
+			})
+		})
+		ui.Show(func() bool { return c.live.Get() != nil && !asks.Get() }, func() { ui.Spinner().Style(square(13)) })
 		ui.Show(func() bool { return c.unread.Get() > 0 }, func() {
 			ui.Box().Label(func() string { return fmt.Sprintf("%d unread", c.unread.Get()) }).Style(s.Height(18), s.MinWidth(18), s.Padding(0, 5),
 				s.Radius(9), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Background(colBadge), s.TextColor(colLink)).Children(func() {

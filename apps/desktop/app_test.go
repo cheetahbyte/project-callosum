@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"image/png"
 	"net/http"
@@ -17,11 +18,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cheetahbyte/soma/pkg/wire"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/cheetahbyte/project-callosum/internal/hosted"
 	"github.com/cheetahbyte/project-callosum/internal/hosted/client"
 	"github.com/cheetahbyte/project-callosum/internal/inference/somatest"
+	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
 // fixture is a real host of a temporary checkout, with a loopback model
@@ -36,6 +39,8 @@ type fixture struct {
 
 	mu   sync.Mutex
 	held chan struct{}
+	// script replies to model requests in place of the provider.
+	script func(request wire.StreamRequest) (reply string)
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -64,7 +69,7 @@ func newFixture(t *testing.T) *fixture {
 	gate := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/stream" {
 			f.mu.Lock()
-			held := f.held
+			held, script := f.held, f.script
 			f.mu.Unlock()
 			if held != nil {
 				select {
@@ -72,6 +77,17 @@ func newFixture(t *testing.T) *fixture {
 				case <-r.Context().Done():
 					return
 				}
+			}
+			if script != nil {
+				var body wire.StreamRequest
+				if json.NewDecoder(r.Body).Decode(&body) != nil {
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				w.Header().Set("Soma-Protocol", "2")
+				w.Header().Set("Content-Type", "application/x-ndjson")
+				_, _ = fmt.Fprintf(w, "{\"stream\":\"s\"}\n{\"done\":true,\"message\":%s}\n", script(body))
+				return
 			}
 		}
 		proxy.ServeHTTP(w, r)
@@ -465,6 +481,166 @@ func TestAssistantKeepsAModelOfItsOwn(t *testing.T) {
 	if got := w.app.choice.Peek(); got != (modelChoice{}) {
 		t.Errorf("project chats now use %+v", got)
 	}
+}
+
+const questionReply = `{"role":"assistant","blocks":[{"type":"text","text":"One moment."},{"type":"tool_call","callId":"q1","name":"ask_user","args":{"question":"Which release window?","options":[{"id":"mon","label":"Monday","preview":"Early access"},{"id":"fri","label":"Friday","preview":"More testing"}],"recommended":"fri","reason":"More time for testing"}}],"stopReason":"tool_calls"}`
+
+// asking makes the assistant ask one question, and repeat the answer it got.
+func (f *fixture) asking() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.script = func(request wire.StreamRequest) string {
+		messages := request.Request.Messages
+		var got string
+		for _, block := range messages[len(messages)-1].Blocks {
+			got += block.Text
+		}
+		if !strings.Contains(got, "option_id") && !strings.Contains(got, "custom") {
+			return questionReply
+		}
+		return fmt.Sprintf(`{"role":"assistant","blocks":[{"type":"text","text":%q}],"stopReason":"stop"}`, "Got "+got)
+	}
+}
+
+func TestQuestionIsAnsweredWithAnOption(t *testing.T) {
+	f := newFixture(t)
+	f.asking()
+	f.assistant()
+	w := f.open()
+	w.shows("callo")
+	w.click("callo")
+	w.send("Plan the release")
+	w.Advance(questionPollBusy)
+	w.until("the question", func() bool {
+		w.Advance(questionPollBusy)
+		return w.HasText("Which release window?")
+	})
+	w.shows("Recommended: More time for testing")
+	w.shows("Early access")
+	if got := w.app.questions.Peek()[0].option.Peek(); got != "" {
+		t.Errorf("%q is chosen before the user chose", got)
+	}
+	w.click("Send answer")
+	w.Frame()
+	if len(w.app.questions.Peek()) != 1 {
+		t.Fatal("answered without a choice")
+	}
+	w.click("Option Monday")
+	w.snapshot("question")
+	w.click("Send answer")
+	w.shows(`"option_id":"mon"`)
+	if w.HasText("Which release window?") {
+		t.Error("the answered question still shows")
+	}
+}
+
+func TestQuestionWaitsAcrossARelaunchForAnAnswerInOwnWords(t *testing.T) {
+	f := newFixture(t)
+	f.asking()
+	f.assistant()
+	w := f.open()
+	w.shows("callo")
+	w.click("callo")
+	w.send("Plan the release")
+	w.until("accepted run", func() bool {
+		live := w.app.current.Peek().live.Peek()
+		return live != nil && live.runID != ""
+	})
+
+	again := f.open()
+	again.until("the mark in the sidebar", func() bool {
+		again.Advance(questionPollBusy)
+		return again.HasText("Waiting for your answer")
+	})
+	again.click("callo")
+	again.shows("Which release window?")
+	again.click("Your own response")
+	again.Type("ship on Tuesday")
+	again.Key(0, ui.KeyEnter)
+	again.shows(`"custom":"ship on Tuesday"`)
+}
+
+func TestLateAnswerSaysItWasNotUsed(t *testing.T) {
+	f := newFixture(t)
+	f.asking()
+	f.assistant()
+	w := f.open()
+	w.shows("callo")
+	w.click("callo")
+	w.send("Plan the release")
+	w.until("the question", func() bool {
+		w.Advance(questionPollBusy)
+		return w.HasText("Which release window?")
+	})
+	w.click("Option Friday")
+	if err := f.back.answer(t.Context(), w.app.questions.Peek()[0].ID, runtime.UserAnswer{OptionID: "mon"}); err != nil {
+		t.Fatal(err)
+	}
+	w.click("Send answer")
+	w.shows("Your answer was not used")
+	w.shows(`"option_id":"mon"`)
+}
+
+func TestQuestionIsAnsweredFromTheKeyboard(t *testing.T) {
+	f := newFixture(t)
+	f.asking()
+	f.assistant()
+	w := f.askedInCallo()
+	w.click("Which release window?")
+	w.Key(0, ui.Key2)
+	w.Key(0, ui.KeyEnter)
+	w.shows(`"option_id":"fri"`)
+}
+
+func TestNumbersTypedInAMessageChooseNothing(t *testing.T) {
+	f := newFixture(t)
+	f.asking()
+	f.assistant()
+	w := f.askedInCallo()
+	w.click("Message")
+	w.Key(0, ui.Key2)
+	w.Type("2")
+	if got := w.app.questions.Peek()[0].option.Peek(); got != "" {
+		t.Errorf("typing chose %q", got)
+	}
+}
+
+func TestSkippedQuestionLetsTheAssistantGoOn(t *testing.T) {
+	f := newFixture(t)
+	f.asking()
+	f.assistant()
+	w := f.askedInCallo()
+	w.click("Skip question")
+	w.shows("The user skipped this question")
+	w.until("the end of the run", func() bool { return w.app.current.Peek().live.Peek() == nil })
+}
+
+func TestClosedQuestionKeepsWaitingAndOpensAgain(t *testing.T) {
+	f := newFixture(t)
+	f.asking()
+	f.assistant()
+	w := f.askedInCallo()
+	w.click("Close question")
+	w.until("the card to close", func() bool { return !w.HasText("Which release window?") })
+	if !w.HasText("Waiting for your answer") {
+		t.Error("nothing says that the question still waits")
+	}
+	w.click("callo")
+	w.shows("Which release window?")
+}
+
+// askedInCallo opens callo's chat and waits for its question.
+func (f *fixture) askedInCallo() *window {
+	f.t.Helper()
+	w := f.open()
+	w.shows("callo")
+	w.click("callo")
+	w.send("Plan the release")
+	w.until("the question", func() bool {
+		w.Advance(questionPollBusy)
+		return w.HasText("Which release window?")
+	})
+	return w
 }
 
 func TestEachUpdateAndTheAnswerAreMessagesOfTheirOwn(t *testing.T) {
