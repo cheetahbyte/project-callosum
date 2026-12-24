@@ -1,0 +1,11 @@
+{
+  "mobile": {
+    "id": "callosum",
+    "ios": {
+      "sources": ["ios/*.swift"],
+      "class": "CallosumPlugin",
+      "frameworks": ["SwiftUI"],
+      "infoPlist": { "NSLocalNetworkUsageDescription": "Callosum connects to the computer you paired it with." }
+    }
+  }
+}

@@ -188,6 +188,9 @@ type HostInfo struct {
 	// Skills reports a host that takes a skill with an assistant chat
 	// message. Without it, a client must not send a message that names one.
 	Skills bool `json:"skills,omitempty"`
+	// Questions reports a host that serves the routes of threads.go and takes
+	// AssistantChatRequest.Questions.
+	Questions bool `json:"questions,omitempty"`
 }
 
 // StartResponse reports the run a StartRequest refers to.
