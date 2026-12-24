@@ -232,6 +232,10 @@ func (a *app) effortPicker(c *chat, choice modelChoice, efforts []string, showMo
 	})
 	slider := ui.StepSlider(position, 0, float64(len(efforts)), 1).Label("Reasoning effort").FocusRing(false).
 		Style(s.Margin(5, 4, 1, 4), s.Height(36)).OnChange(func() { set(int(position.Peek())) })
+	a.dragEffort(slider, position, len(efforts))
+}
+
+func (a *app) dragEffort(slider ui.Element, position *ui.Signal[float64], steps int) {
 	const inset = 17
 	var dragging bool
 	var pointer float32
@@ -256,7 +260,7 @@ func (a *app) effortPicker(c *chat, choice modelChoice, efforts []string, showMo
 	})
 	slider.Draw(func(p *ui.Painter, r ui.Rect) {
 		y := r.Y + r.H/2
-		fraction := float32(position.Peek()) / float32(len(efforts))
+		fraction := float32(position.Peek()) / float32(steps)
 		if dragging {
 			fraction = pointer
 		} else if !released.IsZero() && !p.ReduceMotion() {
@@ -266,14 +270,14 @@ func (a *app) effortPicker(c *chat, choice modelChoice, efforts []string, showMo
 				p.AnimationFrame()
 			}
 		}
-		step := (r.W - 2*inset) / float32(len(efforts))
+		step := (r.W - 2*inset) / float32(steps)
 		start := r.X + inset
 		x := start + fraction*(r.W-2*inset)
 		p.Fill(ui.Rect{X: start - 12, Y: y - 12, W: r.W - 2*inset + 24, H: 24}, colOutline, 12)
 		if x > start {
 			p.Fill(ui.Rect{X: start - 12, Y: y - 12, W: x - start + 24, H: 24}, colBlue, 12)
 		}
-		for i := range levels {
+		for i := range steps + 1 {
 			color := s.RGBA(128, 128, 128, 0.52)
 			if start+float32(i)*step < x {
 				color = s.RGBA(255, 255, 255, 0.45)
