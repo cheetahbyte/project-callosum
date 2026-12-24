@@ -69,6 +69,19 @@ func (b *backend) conversation(ctx context.Context, workspace, id string) (runti
 	return b.runtime(workspace).ReadConversation(ctx, id)
 }
 
+func (b *backend) assistants(ctx context.Context) ([]runtime.AssistantItem, error) {
+	ctx, cancel := context.WithTimeout(ctx, readTimeout)
+	defer cancel()
+	view, err := b.runtime(b.home).ReadAssistants(ctx)
+	return view.Assistants, err
+}
+
+func (b *backend) assistantConversation(ctx context.Context, assistant string) (runtime.ConversationView, error) {
+	ctx, cancel := context.WithTimeout(ctx, readTimeout)
+	defer cancel()
+	return b.runtime(b.home).ReadAssistantChat(ctx, assistant)
+}
+
 func (b *backend) models(ctx context.Context, workspace string) runtime.ModelCatalog {
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()

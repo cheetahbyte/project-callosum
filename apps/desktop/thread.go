@@ -7,6 +7,8 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
+
+	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
 func (a *app) view() {
@@ -24,6 +26,7 @@ func (a *app) view() {
 		ui.Show(a.reviewOpen, a.reviewView)
 	})
 	a.refresh()
+	a.pollAssistants()
 }
 
 func (a *app) mainView() {
@@ -61,8 +64,14 @@ func (a *app) mainView() {
 	})
 }
 
+func (c *chat) isNew() bool { return c.assistant == "" && c.id.Get() == "" }
+
 func (a *app) empty(c *chat) {
 	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(24)).Children(func() {
+		if c.assistant != "" {
+			ui.Text(func() string { return "Message " + c.title.Get() }).Style(s.FontSize(28), s.LetterSpacing(-0.2))
+			return
+		}
 		if c.id.Peek() != "" {
 			ui.Show(c.loading, func() { ui.Spinner().Style(square(18)) })
 			return
@@ -88,7 +97,9 @@ func bubble(text string) {
 }
 
 func (a *app) turnView(t *turn) {
-	bubble(t.prompt)
+	if t.prompt != "" {
+		bubble(t.prompt)
+	}
 	if len(t.files) > 0 {
 		ui.Text(strings.Join(t.files, ", ")).Style(s.AlignSelf(s.End), s.FontSize(12), s.TextColor(colMuted))
 	}
@@ -115,6 +126,7 @@ func (a *app) turnView(t *turn) {
 	})
 	ui.Show(t.expanded, func() { a.workView(t) })
 	markdown.Stream(t.answer, t.done, a.md)
+	ui.For(t.work, func(w runtime.ProjectWorkItem) string { return w.RunID }, a.workRow)
 	ui.Show(func() bool { return t.failure.Get() != "" }, func() {
 		ui.Text(t.failure).Selectable().Style(s.FontSize(14), s.TextColor(colRed))
 	})

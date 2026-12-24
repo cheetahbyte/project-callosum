@@ -6,6 +6,8 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
 func iconButton(i *icon, label string, size float32, click func()) ui.Element {
@@ -41,10 +43,11 @@ func (a *app) sidebarView() {
 			})
 		})
 		ui.Column().Style(s.Width(s.Fill), s.Padding(8, 8, 0, 8), s.Gap(1), s.NoShrink(true)).Children(func() {
-			ui.Row().Label("New chat").Style(styleRow, s.When(func() bool { return a.current.Get().id.Get() == "" }, styleRowSelected)).OnClick(a.newChat).Children(func() {
+			ui.Row().Label("New chat").Style(styleRow, s.When(func() bool { return a.current.Get().isNew() }, styleRowSelected)).OnClick(a.newChat).Children(func() {
 				ui.Icon(iconNewChat.get()).Style(square(16))
 				ui.Text("New chat").Style(styleRowText)
 			})
+			ui.For(a.assistants, func(item runtime.AssistantItem) string { return item.ID }, a.assistantRow)
 			ui.Row().Label("Code Review").Style(styleRow, s.When(a.reviewOpen, s.TextColor(colText))).OnClick(a.toggleReview).Children(func() {
 				ui.Icon(iconReview.get()).Style(square(16))
 				ui.Text("Code Review").Style(styleRowText)
@@ -74,7 +77,7 @@ func (a *app) sidebarLists() {
 	recent := ui.NewMemoFunc(a.matching, slices.Equal)
 	ui.Show(func() bool { return len(pinned.Get()) > 0 }, func() {
 		section("Pinned")
-		ui.For(pinned, threadKey, func(t projectThread) { a.threadRow(t, iconChat) })
+		ui.For(pinned, threadKey, func(t projectThread) { a.threadRow(t, iconChat, 8) })
 	})
 	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(14, 0, 4, 8), s.Gap(4), s.TextColor(colMuted)).Children(func() {
 		ui.Row().Label("Projects").Style(s.Align(s.Center), s.Gap(4), s.Grow(1), s.Cursor(s.CursorPointer)).OnClick(func() {
@@ -86,24 +89,61 @@ func (a *app) sidebarLists() {
 		iconButton(iconPlus, "Add project", 15, a.addProject)
 	})
 	ui.Show(a.projectsOpen, func() {
-		ui.For(a.projects, func(dir string) string { return dir }, func(dir string) {
-			ui.Row().Label("Project "+filepath.Base(dir)).Tooltip(dir).Style(styleRow,
-				s.When(func() bool { return a.project.Get() == dir }, s.TextColor(colText))).OnClick(func() { a.selectProject(dir) }).Children(func() {
-				ui.Icon(iconFolder.get()).Style(square(16))
-				ui.Text(filepath.Base(dir)).Style(styleRowText)
-			})
-		})
+		ui.For(a.projects, func(dir string) string { return dir }, a.projectRow)
 	})
 	section("Recents")
-	ui.For(recent, threadKey, func(t projectThread) { a.threadRow(t, nil) })
+	ui.For(recent, threadKey, func(t projectThread) { a.threadRow(t, nil, 8) })
 	ui.Show(func() bool { return len(recent.Get()) == 0 }, func() {
 		ui.Text("No chats").Style(s.FontSize(14), s.TextColor(colFaint), s.Padding(4, 8))
 	})
 }
 
-func (a *app) threadRow(t projectThread, lead *icon) {
+const projectChats = 5
+
+func (a *app) projectRow(dir string) {
+	hovered, all := ui.NewSignal(false), ui.NewSignal(false)
+	open := func() bool { return slices.Contains(a.expanded.Get(), dir) }
+	name := filepath.Base(dir)
+	ui.Row().Label("Project " + name).Tooltip(dir).Style(styleRow).OnHover(func(on bool) { hovered.Set(on) }).OnClick(func() { a.toggleProject(dir) }).Children(func() {
+		ui.Show(open, func() { ui.Icon(iconOpened.get()).Style(square(16)) }, func() { ui.Icon(iconFolder.get()).Style(square(16)) })
+		ui.Text(name).Style(styleRowText)
+		ui.Show(hovered, func() {
+			ui.Box().Label("New chat in "+name).Tooltip("New chat in "+name).Style(square(20), s.Align(s.Center), s.Justify(s.Center), s.TextColor(colMuted), s.Hover(s.TextColor(colText))).
+				OnClick(func() { a.selectProject(dir) }).Children(func() { ui.Icon(iconNewChat.get()).Style(square(15)) })
+		})
+	})
+	ui.Show(open, func() {
+		chats := ui.NewMemoFunc(func() []projectThread {
+			return slices.DeleteFunc(slices.Clone(a.threads.Get()), func(t projectThread) bool { return t.Project != dir })
+		}, slices.Equal)
+		shown := ui.NewMemoFunc(func() []projectThread {
+			if list := chats.Get(); !all.Get() && len(list) > projectChats {
+				return list[:projectChats]
+			}
+			return chats.Get()
+		}, slices.Equal)
+		ui.Column().Style(s.Width(s.Fill), s.Gap(1), s.Padding(0, 0, 8, 0)).Children(func() {
+			ui.For(shown, threadKey, func(t projectThread) { a.threadRow(t, nil, projectIndent) })
+			ui.Show(func() bool { return len(chats.Get()) > projectChats }, func() {
+				ui.Row().Style(styleRow, s.Padding(0, 8, 0, projectIndent), s.TextColor(colMuted)).OnClick(func() { all.Set(!all.Peek()) }).Children(func() {
+					ui.Text(func() string {
+						if all.Get() {
+							return "Show less"
+						}
+						return "Show more"
+					}).Style(styleRowText)
+				})
+			})
+			ui.Show(func() bool { return len(chats.Get()) == 0 }, func() {
+				ui.Text("No chats").Style(s.FontSize(14), s.TextColor(colFaint), s.Padding(5, 8, 5, projectIndent))
+			})
+		})
+	})
+}
+
+func (a *app) threadRow(t projectThread, lead *icon, indent float32) {
 	hovered := ui.NewSignal(false)
-	ui.Row().Style(styleRow, s.When(func() bool { return a.current.Get().id.Get() == t.ID }, styleRowSelected)).
+	ui.Row().Style(styleRow, s.Padding(0, 8, 0, indent), s.When(func() bool { return a.current.Get().id.Get() == t.ID }, styleRowSelected)).
 		OnHover(func(on bool) { hovered.Set(on) }).
 		OnClick(func() { a.open(t) }).Children(func() {
 		if lead != nil {

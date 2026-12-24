@@ -31,6 +31,7 @@ var (
 	iconReview   = newIcon(`<circle cx="6" cy="6" r="2.2"/><circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="18" r="2.2"/><line x1="6" y1="8.2" x2="6" y2="15.8"/><path d="M12 6h3a3 3 0 0 1 3 3v6.8"/><polyline points="14.2 3.6 11.8 6 14.2 8.4"/>`)
 	iconRefresh  = newIcon(`<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><polyline points="19.5 3.8 19.5 7.6 15.7 7.6"/>`)
 	iconFolder   = newIcon(`<path d="M3.5 8a2.5 2.5 0 0 1 2.5-2.5h3l2 2h7A2.5 2.5 0 0 1 20.500 10v6.500a2.500 2.500 0 0 1-2.500 2.500H6a2.500 2.500 0 0 1-2.500-2.500z"/><line x1="3.500" y1="11" x2="20.500" y2="11"/>`)
+	iconOpened   = newIcon(`<path d="M4 17V8a2.500 2.500 0 0 1 2.500-2.500h2.700l2 2h5.300A2.500 2.500 0 0 1 19 10v1"/><path d="M4 17.500 6.200 12.300A2 2 0 0 1 8 11h12.200a1 1 0 0 1 .9 1.400l-2.200 5.300a2 2 0 0 1-1.900 1.300H5.500a1.500 1.500 0 0 1-1.500-1.500z"/>`)
 	iconChat     = newIcon(`<path d="M12 4a8 8 0 1 1-3.700 15.100L4.500 20l.9-3.700A8 8 0 0 1 12 4z"/>`)
 	iconComputer = newIcon(`<rect x="4.500" y="5" width="15" height="11" rx="2.200"/><line x1="2.500" y1="19" x2="21.500" y2="19"/>`)
 	iconPlus     = newIcon(`<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>`)

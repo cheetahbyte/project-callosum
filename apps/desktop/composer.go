@@ -17,13 +17,16 @@ func (a *app) composerView(c *chat) {
 			ui.Show(func() bool { return c.problem.Get() != "" }, func() {
 				ui.Text(c.problem).Selectable().Style(s.FontSize(13), s.TextColor(colRed), s.Padding(0, composerInset, 10, composerInset))
 			})
-			ui.Show(func() bool { return len(c.turns.Get()) == 0 && c.id.Get() == "" }, a.locationStrip)
+			ui.Show(func() bool { return len(c.turns.Get()) == 0 && c.isNew() }, a.locationStrip)
 			ui.Column().Style(s.Width(s.Fill), s.MinHeight(98), s.Justify(s.SpaceBetween), s.Radius(22), s.Background(colComposer), s.BorderWidth(1), s.BorderColor(colOutline),
 				s.Padding(12, 7, 7, 12), s.Gap(8)).Children(func() {
 				ui.Show(func() bool { return len(c.files.Get()) > 0 }, func() { attachments(c) })
 				ui.TextArea(c.draft).Placeholder(func() string {
 					if c.live.Get() != nil {
 						return "Add to the current work"
+					}
+					if c.assistant != "" {
+						return "Message " + c.title.Get()
 					}
 					return "Do anything"
 				}).Lines(1, 10).OnTextKey(func(k ui.TextKey) bool {
@@ -97,7 +100,7 @@ func (a *app) toolbar(c *chat) {
 	}).Style(s.TextColor(colText), s.Hover(s.Background(colOutline)))
 	ui.Text("Full access").Tooltip("Agents can edit files and run commands as you, without asking").Style(s.FontSize(13), s.TextColor(colOrange))
 	ui.Box().Style(s.Grow(1))
-	a.modelPicker()
+	a.modelPicker(c)
 	typing := ui.NewMemo(func() bool { return strings.TrimSpace(c.draft.Get()) != "" })
 	stops := ui.NewMemo(func() bool { return c.live.Get() != nil && !typing.Get() })
 	ui.Box().Label(func() string {
@@ -117,7 +120,8 @@ func (a *app) toolbar(c *chat) {
 	})
 }
 
-func (a *app) modelPicker() {
+func (a *app) modelPicker(c *chat) {
+	current := a.choiceOf(c)
 	button := ui.Row().Label("Model").Style(stylePill).OnClick(func() {
 		open := !a.modelMenu.Peek()
 		a.modelMenu.Set(open)
@@ -126,23 +130,23 @@ func (a *app) modelPicker() {
 		}
 	}).Children(func() {
 		ui.Text(func() string {
-			if model := a.choice.Get().Model; model != "" {
+			if model := current.Get().Model; model != "" {
 				return model
 			}
 			return "Default model"
 		}).Style(s.FontSize(13))
-		ui.Text(func() string { return a.choice.Get().Effort }).Style(s.FontSize(13), s.TextColor(colMuted))
+		ui.Text(func() string { return current.Get().Effort }).Style(s.FontSize(13), s.TextColor(colMuted))
 	})
 	ui.PopoverBase(button, a.modelMenu, func(panel ui.Element) {
 		panel.Style(stylePopover, s.Width(300))
 		ui.Dynamic(func() {
-			catalog, choice := a.catalog.Get(), a.choice.Get()
-			a.modelList(catalog, choice)
+			catalog, choice := a.catalog.Get(), current.Get()
+			a.modelList(c, catalog, choice)
 		})
 	}, ui.Placement{Side: ui.SideTop, Align: s.End, Offset: 6})
 }
 
-func (a *app) modelList(catalog runtime.ModelCatalog, choice modelChoice) {
+func (a *app) modelList(c *chat, catalog runtime.ModelCatalog, choice modelChoice) {
 	i := slices.IndexFunc(catalog.Models, func(m runtime.CatalogModel) bool { return m.Upstream == choice.Upstream && m.ID == choice.Model })
 	if i >= 0 && len(catalog.Models[i].Efforts) > 0 {
 		menuTitle("Reasoning")
@@ -152,21 +156,21 @@ func (a *app) modelList(catalog runtime.ModelCatalog, choice modelChoice) {
 				label = "Default"
 			}
 			menuItem(label, choice.Effort == effort, func() {
-				a.choose(modelChoice{Upstream: choice.Upstream, Model: choice.Model, Effort: effort})
+				a.choose(c, modelChoice{Upstream: choice.Upstream, Model: choice.Model, Effort: effort})
 			})
 		}
 	}
 	menuTitle("Model")
 	ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(320)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(1)).Children(func() {
-			menuItem("Default model", choice.Model == "", func() { a.choose(modelChoice{}) })
+			menuItem("Default model", choice.Model == "", func() { a.choose(c, modelChoice{}) })
 			for _, m := range catalog.Models {
 				label := m.ID
 				if len(catalog.Upstreams) > 1 {
 					label += " · " + m.Upstream
 				}
 				menuItem(label, m.Upstream == choice.Upstream && m.ID == choice.Model, func() {
-					a.choose(modelChoice{Upstream: m.Upstream, Model: m.ID})
+					a.choose(c, modelChoice{Upstream: m.Upstream, Model: m.ID})
 				})
 			}
 		})

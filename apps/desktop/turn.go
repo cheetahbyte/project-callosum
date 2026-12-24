@@ -44,6 +44,8 @@ type turn struct {
 	steps    *ui.Signal[[]step]
 	steering *ui.Signal[[]string]
 	expanded *ui.Signal[bool]
+	// work is what an assistant started in projects from this turn.
+	work *ui.Signal[[]runtime.ProjectWorkItem]
 }
 
 func newTurn(id int, prompt string) *turn {
@@ -51,12 +53,18 @@ func newTurn(id int, prompt string) *turn {
 		id: id, prompt: prompt, text: ui.NewSignal(""), ends: ui.NewSignalFunc[[]int](nil, slices.Equal),
 		done: ui.NewSignal(false), outcome: ui.NewSignal(""), failure: ui.NewSignal(""), elapsed: ui.NewSignal(time.Duration(0)),
 		steps: ui.NewSignalFunc[[]step](nil, slices.Equal), steering: ui.NewSignalFunc[[]string](nil, slices.Equal), expanded: ui.NewSignal(false),
+		work: ui.NewSignalFunc[[]runtime.ProjectWorkItem](nil, slices.Equal),
 	}
 }
 
 func savedTurn(id int, item runtime.TurnItem) *turn {
-	t := newTurn(id, item.Prompt)
+	prompt := item.Prompt
+	if item.ProjectSessionReply {
+		prompt = ""
+	}
+	t := newTurn(id, prompt)
 	t.runID = item.RunID
+	t.work.Set(item.ProjectWork)
 	t.setText(item.Answer)
 	t.ends.Set(item.CommentaryEnds)
 	t.outcome.Set(item.Outcome)

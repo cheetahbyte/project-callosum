@@ -23,13 +23,20 @@ type projectThread struct {
 	Project string
 }
 
-type modelChoice struct{ Upstream, Model, Effort string }
+type modelChoice struct {
+	Upstream string `json:"upstream"`
+	Model    string `json:"model"`
+	Effort   string `json:"effort"`
+}
 
 // chat is one conversation. A new one has no id until its host accepts the
 // first message.
 type chat struct {
 	id        *ui.Signal[string]
 	workspace string
+	assistant string // set for an assistant's main chat
+	choice    *ui.Signal[modelChoice]
+	unread    *ui.Signal[int]
 	title     *ui.Signal[string]
 	turns     *ui.Signal[[]*turn]
 	draft     *ui.Signal[string]
@@ -37,6 +44,8 @@ type chat struct {
 	problem   *ui.Signal[string]
 	loading   *ui.Signal[bool]
 	live      *ui.Signal[*turn]
+	// version changes as a run begins or ends, which makes earlier reads stale.
+	version int
 	// unconfirmed is a request whose acceptance is unknown. Sending the same
 	// message again repeats it, so that the host runs it at most once.
 	unconfirmed      *wire.StartRequest
@@ -46,7 +55,7 @@ type chat struct {
 func newChat() *chat {
 	return &chat{
 		id: ui.NewSignal(""), title: ui.NewSignal(""), turns: ui.NewSignalFunc[[]*turn](nil, nil), draft: ui.NewSignal(""),
-		files: ui.NewSignalFunc[[]string](nil, slices.Equal), problem: ui.NewSignal(""), loading: ui.NewSignal(false), live: ui.NewSignal[*turn](nil),
+		files: ui.NewSignalFunc[[]string](nil, slices.Equal), problem: ui.NewSignal(""), loading: ui.NewSignal(false), live: ui.NewSignal[*turn](nil), unread: ui.NewSignal(0),
 	}
 }
 
@@ -68,18 +77,21 @@ type app struct {
 	projectMenu  *ui.Signal[bool]
 	modelMenu    *ui.Signal[bool]
 
-	threads  *ui.Signal[[]projectThread]
-	projects *ui.Signal[[]string]
-	pinned   *ui.Signal[[]string]
-	project  *ui.Signal[string]
-	current  *ui.Signal[*chat]
-	blank    *chat
-	chats    map[string]*chat
-	history  []*chat
-	position *ui.Signal[int]
-	choice   *ui.Signal[modelChoice]
-	catalog  *ui.Signal[runtime.ModelCatalog]
-	now      *ui.Signal[time.Time]
+	assistants *ui.Signal[[]runtime.AssistantItem]
+	helpers    map[string]*chat // by assistant ID
+	expanded   *ui.Signal[[]string]
+	threads    *ui.Signal[[]projectThread]
+	projects   *ui.Signal[[]string]
+	pinned     *ui.Signal[[]string]
+	project    *ui.Signal[string]
+	current    *ui.Signal[*chat]
+	blank      *chat
+	chats      map[string]*chat
+	history    []*chat
+	position   *ui.Signal[int]
+	choice     *ui.Signal[modelChoice]
+	catalog    *ui.Signal[runtime.ModelCatalog]
+	now        *ui.Signal[time.Time]
 
 	reviewOpen    *ui.Signal[bool]
 	reviewLoading *ui.Signal[bool]
@@ -100,6 +112,7 @@ func newApp(ctx context.Context, back *backend, cfg *config) *app {
 		ctx: ctx, back: back, cfg: cfg, md: markdownOptions(), chats: map[string]*chat{}, blank: blank, history: []*chat{blank},
 		notice: ui.NewSignal(""), sidebarOpen: ui.NewSignal(true), projectsOpen: ui.NewSignal(true), searchOpen: ui.NewSignal(false),
 		query: ui.NewSignal(""), projectMenu: ui.NewSignal(false), modelMenu: ui.NewSignal(false),
+		assistants: newAssistants(), helpers: map[string]*chat{}, expanded: ui.NewSignalFunc(slices.Clone(cfg.Expanded), slices.Equal),
 		threads:  ui.NewSignalFunc[[]projectThread](nil, slices.Equal),
 		projects: ui.NewSignalFunc(slices.Clone(cfg.Projects), slices.Equal),
 		pinned:   ui.NewSignalFunc(slices.Clone(cfg.Pinned), slices.Equal),
@@ -166,12 +179,31 @@ func (a *app) selectProject(dir string) {
 }
 
 func (a *app) togglePin(id string) {
-	a.cfg.togglePin(id)
+	a.cfg.Pinned = toggled(a.cfg.Pinned, id)
 	a.pinned.Set(slices.Clone(a.cfg.Pinned))
 	a.save()
 }
 
-func (a *app) choose(choice modelChoice) {
+func (a *app) toggleProject(dir string) {
+	a.cfg.Expanded = toggled(a.cfg.Expanded, dir)
+	a.expanded.Set(slices.Clone(a.cfg.Expanded))
+	a.save()
+}
+
+func (a *app) choiceOf(c *chat) *ui.Signal[modelChoice] {
+	if c.choice != nil {
+		return c.choice
+	}
+	return a.choice
+}
+
+func (a *app) choose(c *chat, choice modelChoice) {
+	if c.assistant != "" {
+		c.choice.Set(choice)
+		a.cfg.AssistantModels[c.assistant] = choice
+		a.save()
+		return
+	}
 	a.choice.Set(choice)
 	a.cfg.Upstream, a.cfg.Model, a.cfg.Effort = choice.Upstream, choice.Model, choice.Effort
 	a.save()
@@ -236,27 +268,32 @@ func (a *app) open(t projectThread) {
 
 func (a *app) load(c *chat) {
 	c.loading.Set(true)
-	id := c.id.Peek()
+	version := c.version
+	workspace, id := a.target(c)
 	go func() {
-		view, err := a.back.conversation(a.ctx, c.workspace, id)
+		view, err := a.read(c.assistant, workspace, id)
 		a.ui.Post(func() {
 			c.loading.Set(false)
 			if err != nil {
 				c.problem.Set("Could not read this chat: " + err.Error())
 				return
 			}
-			if c.live.Peek() == nil {
+			if version == c.version {
+				if c.assistant != "" {
+					c.id.Set(view.ID)
+				}
 				a.replaceTurns(c, view.Turns)
+				a.noteReplies(c)
 			}
 		})
+		if n := len(view.Turns); err != nil || n == 0 || (c.assistant != "" && view.Turns[n-1].Outcome != outcomeUnfinished) {
+			return
+		}
+		host, _, err := a.back.host(a.ctx, workspace, id)
 		if err != nil {
 			return
 		}
-		host, _, err := a.back.host(a.ctx, c.workspace, id)
-		if err != nil {
-			return
-		}
-		if snap, live := liveSnapshot(a.ctx, host, id); live {
+		if snap, live := liveSnapshot(a.ctx, host, view.ID); live {
 			a.ui.Post(func() { a.resume(c, snap, host) })
 			return
 		}
@@ -266,15 +303,22 @@ func (a *app) load(c *chat) {
 
 func (a *app) replaceTurns(c *chat, items []runtime.TurnItem) {
 	shown := c.turns.Peek()
-	if n := len(items); n == len(shown) && n > 0 && shown[n-1].runID == items[n-1].RunID && shown[n-1].outcome.Peek() == items[n-1].Outcome {
-		return
-	}
 	turns := make([]*turn, len(items))
 	for i, item := range items {
+		at := slices.IndexFunc(shown, func(t *turn) bool {
+			return t.runID == item.RunID && t.outcome.Peek() == item.Outcome && t.text.Peek() == item.Answer
+		})
+		if at >= 0 {
+			turns[i] = shown[at]
+			turns[i].work.Set(item.ProjectWork)
+			continue
+		}
 		a.turnID++
 		turns[i] = savedTurn(a.turnID, item)
 	}
-	c.turns.Set(turns)
+	if !slices.Equal(turns, shown) {
+		c.turns.Set(turns)
+	}
 }
 
 // resume follows a run that was already going when the chat was opened.
@@ -299,6 +343,7 @@ func (a *app) resume(c *chat, snap wire.Snapshot, host *client.Client) {
 }
 
 func (a *app) begin(c *chat, t *turn) {
+	c.version++
 	c.live.Set(t)
 	a.now.Set(a.ui.Now())
 	if !a.ticking {
@@ -310,14 +355,42 @@ func (a *app) begin(c *chat, t *turn) {
 func (a *app) tick() {
 	a.ui.After(time.Second, func() {
 		a.now.Set(a.ui.Now())
-		for _, c := range append(a.history, a.blank) {
-			if c.live.Peek() != nil {
-				a.tick()
-				return
-			}
+		if a.anyLive() {
+			a.tick()
+			return
 		}
 		a.ticking = false
 	})
+}
+
+func (a *app) anyLive() bool {
+	live := func(c *chat) bool { return c.live.Peek() != nil }
+	if slices.ContainsFunc(a.history, live) || live(a.blank) {
+		return true
+	}
+	for _, c := range a.helpers {
+		if live(c) {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *app) read(assistant, workspace, conversation string) (runtime.ConversationView, error) {
+	if assistant != "" {
+		return a.back.assistantConversation(a.ctx, assistant)
+	}
+	return a.back.conversation(a.ctx, workspace, conversation)
+}
+
+// target returns the workspace whose host runs the chat, and the conversation
+// that may have been placed there from another one. Assistants' main chats
+// belong to the host of the home directory.
+func (a *app) target(c *chat) (workspace, conversation string) {
+	if c.assistant != "" {
+		return a.back.home, ""
+	}
+	return cmp.Or(c.workspace, a.project.Peek()), c.id.Peek()
 }
 
 func (a *app) workspace() string {
@@ -337,14 +410,14 @@ func (a *app) submit() {
 		a.steer(c, t, text)
 		return
 	}
-	workspace := a.workspace()
+	workspace, conversation := a.target(c)
 	if workspace == "" {
 		a.projectMenu.Set(true)
 		return
 	}
-	choice, files := a.choice.Peek(), slices.Clone(c.files.Peek())
+	choice, files := a.choiceOf(c).Peek(), slices.Clone(c.files.Peek())
 	req := wire.StartRequest{
-		RequestID: rand.Text(), Prompt: text, ConversationID: c.id.Peek(), Attachments: files,
+		RequestID: rand.Text(), Prompt: text, ConversationID: conversation, Attachments: files,
 		Upstream: choice.Upstream, Model: choice.Model, Effort: choice.Effort,
 	}
 	if last := c.unconfirmed; last != nil && sameRequest(*last, req) {
@@ -380,7 +453,15 @@ func (a *app) start(c *chat, t *turn, workspace string, req wire.StartRequest) {
 	}
 	req.Workspace = owner
 	ctx, cancel := context.WithTimeout(a.ctx, callTimeout)
-	started, err := host.Start(ctx, req)
+	var started wire.StartResponse
+	if c.assistant != "" {
+		started, err = host.LocalChat(ctx, wire.LocalChatRequest{
+			RequestID: req.RequestID, AssistantID: c.assistant, Prompt: req.Prompt, Attachments: req.Attachments,
+			Upstream: req.Upstream, Model: req.Model, Effort: req.Effort, Workspace: owner,
+		})
+	} else {
+		started, err = host.Start(ctx, req)
+	}
 	cancel()
 	if err != nil {
 		a.ui.Post(func() {
@@ -397,7 +478,9 @@ func (a *app) start(c *chat, t *turn, workspace string, req wire.StartRequest) {
 	a.ui.Post(func() {
 		c.unconfirmed = nil
 		t.runID = started.Run.RunID
-		if c.id.Peek() == "" {
+		if c.assistant != "" {
+			c.id.Set(started.Run.ConversationID)
+		} else if c.id.Peek() == "" {
 			c.workspace = cmp.Or(started.Run.Workspace, owner)
 			a.chats[started.Run.ConversationID] = c
 			c.id.Set(started.Run.ConversationID)
@@ -411,9 +494,10 @@ func (a *app) start(c *chat, t *turn, workspace string, req wire.StartRequest) {
 }
 
 func (a *app) returnMessage(c *chat, t *turn, req wire.StartRequest, problem string) {
+	c.version++
 	c.live.Set(nil)
 	c.turns.Set(slices.DeleteFunc(slices.Clone(c.turns.Peek()), func(x *turn) bool { return x == t }))
-	if c.id.Peek() == "" {
+	if c.id.Peek() == "" && c.assistant == "" {
 		c.title.Set("")
 	}
 	if c.draft.Peek() == "" {
@@ -443,7 +527,12 @@ func (a *app) follow(c *chat, t *turn, id string, host *client.Client) {
 			t.done.Set(true)
 		}
 		if c.live.Peek() == t {
+			c.version++
 			c.live.Set(nil)
+		}
+		a.noteReplies(c)
+		if c.assistant != "" {
+			a.load(c)
 		}
 		a.refresh()
 		if a.reviewOpen.Peek() && a.current.Peek() == c {
@@ -462,7 +551,8 @@ func (a *app) steer(c *chat, t *turn, text string) {
 	}
 	c.draft.Set("")
 	c.problem.Set("")
-	id, workspace, conversation := t.runID, c.workspace, c.id.Peek()
+	id := t.runID
+	workspace, conversation := a.target(c)
 	go func() {
 		err := a.onHost(workspace, conversation, func(ctx context.Context, host *client.Client) error {
 			_, steerErr := host.Steer(ctx, id, req)
@@ -491,7 +581,8 @@ func (a *app) stop() {
 	if t == nil || t.runID == "" {
 		return
 	}
-	id, workspace, conversation := t.runID, c.workspace, c.id.Peek()
+	id := t.runID
+	workspace, conversation := a.target(c)
 	go func() {
 		err := a.onHost(workspace, conversation, func(ctx context.Context, host *client.Client) error {
 			_, cancelErr := host.Cancel(ctx, id)

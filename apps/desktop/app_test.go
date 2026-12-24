@@ -76,19 +76,23 @@ func newFixture(t *testing.T) *fixture {
 		proxy.ServeHTTP(w, r)
 	}))
 	t.Cleanup(gate.Close)
+	userHome, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	env := map[string]string{"SOMA_URL": gate.URL, "SOMA_TOKEN": f.soma.Grant("ada"), "SOMA_UPSTREAM": "ada-upstream", "SOMA_MODEL": "ada-model"}
-	f.back = &backend{dataDir: home, home: t.TempDir(), environment: func(key string) string { return env[key] }}
-	f.serve()
+	f.back = &backend{dataDir: home, home: userHome, environment: func(key string) string { return env[key] }}
+	f.serve(project)
 	return f
 }
 
-func (f *fixture) serve() {
+func (f *fixture) serve(workspace string) {
 	f.t.Helper()
-	path, err := client.SocketPath(f.home, f.project)
+	path, err := client.SocketPath(f.home, workspace)
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	h, err := hosted.Listen(hosted.Options{SocketPath: path, Runtime: f.back.runtime(f.project), DataDir: f.home})
+	h, err := hosted.Listen(hosted.Options{SocketPath: path, Runtime: f.back.runtime(workspace), DataDir: f.home})
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -143,7 +147,7 @@ type window struct {
 // open starts an app of its own on the saved settings, as a launch does.
 func (f *fixture) open() *window {
 	f.t.Helper()
-	cfg := &config{path: f.config, Projects: []string{f.project}, Project: f.project}
+	cfg := &config{path: f.config, Projects: []string{f.project}, Project: f.project, AssistantModels: map[string]modelChoice{}, Seen: map[string]string{}}
 	if _, err := os.Stat(f.config); err == nil {
 		if cfg, err = loadConfig(f.config); err != nil {
 			f.t.Fatal(err)
@@ -352,6 +356,135 @@ func TestReviewShowsUncommittedChanges(t *testing.T) {
 	if shown := fmt.Sprintf("%+v", w.AccessAll()); !strings.Contains(shown, "goodbye") {
 		t.Errorf("the diff is not shown: %s", shown)
 	}
+}
+
+// assistant creates the assistant callo and serves the home directory, whose host
+// runs assistants' main chats.
+func (f *fixture) assistant() string {
+	f.t.Helper()
+	a, err := f.back.runtime(f.back.home).CreateAssistant(f.t.Context(), "callo")
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	f.serve(f.back.home)
+	return a.ID
+}
+
+func TestAssistantChatAnswersAndSurvivesARelaunch(t *testing.T) {
+	f := newFixture(t)
+	f.assistant()
+	w := f.open()
+	w.shows("callo")
+	w.click("callo")
+	w.shows("Message callo")
+	w.send("Good morning")
+	w.shows("Hello ada.")
+	w.until("the end of the run", func() bool { return w.app.current.Peek().live.Peek() == nil })
+	w.snapshot("assistant")
+	if n := len(w.app.threads.Peek()); n != 0 {
+		t.Errorf("the assistant's chat is among %d project chats", n)
+	}
+	again := f.open()
+	again.shows("callo")
+	again.click("callo")
+	again.shows("Good morning")
+	again.shows("Hello ada.")
+}
+
+func TestAssistantReplyIsUnreadUntilOpened(t *testing.T) {
+	f := newFixture(t)
+	release := f.hold()
+	f.assistant()
+	w := f.open()
+	w.shows("callo")
+	w.click("callo")
+	w.send("Take a while")
+	w.until("accepted run", func() bool {
+		live := w.app.current.Peek().live.Peek()
+		return live != nil && live.runID != ""
+	})
+	w.click("New chat")
+	release()
+	w.shows("1 unread")
+	w.snapshot("unread")
+	w.click("callo")
+	w.until("no unread replies", func() bool { return !w.HasText("1 unread") })
+	again := f.open()
+	again.until("the chat", func() bool {
+		items := again.app.assistants.Peek()
+		return len(items) == 1 && len(again.app.assistantChat(items[0]).turns.Peek()) == 1
+	})
+	if again.HasText("unread") {
+		t.Error("a reply that was read is unread after a relaunch")
+	}
+}
+
+func TestAssistantReplyFromAnotherClientAppearsAsUnread(t *testing.T) {
+	f := newFixture(t)
+	id := f.assistant()
+	w := f.open()
+	w.until("the known chat", func() bool { _, known := w.app.cfg.Seen[id]; return known })
+	other := f.open()
+	other.shows("callo")
+	other.click("callo")
+	other.send("From elsewhere")
+	other.shows("Hello ada.")
+	other.until("the end of the run", func() bool { return other.app.current.Peek().live.Peek() == nil })
+	w.Advance(assistantPoll)
+	w.shows("1 unread")
+}
+
+func TestAssistantKeepsAModelOfItsOwn(t *testing.T) {
+	f := newFixture(t)
+	f.assistant()
+	w := f.open()
+	w.shows("callo")
+	w.click("callo")
+	w.click("Model")
+	w.shows("ada-other")
+	w.click("ada-other")
+	w.Key(0, ui.KeyEscape)
+	w.Advance(time.Second)
+	w.send("Which model?")
+	w.shows("Hello ada.")
+	if turns := f.soma.Turns(); len(turns) != 1 || turns[0].Model != "ada-other" {
+		t.Errorf("provider saw %+v", turns)
+	}
+	if got := w.app.choice.Peek(); got != (modelChoice{}) {
+		t.Errorf("project chats now use %+v", got)
+	}
+}
+
+func TestProjectExpandsToItsChats(t *testing.T) {
+	f := newFixture(t)
+	w := f.open()
+	for i := range projectChats + 1 {
+		w.click("New chat")
+		w.send(fmt.Sprintf("Chat number %d", i))
+		w.until("the chat", func() bool { return len(w.app.threads.Peek()) == i+1 })
+	}
+	count := func(title string) int {
+		n := 0
+		for _, text := range w.Texts() {
+			if text == title {
+				n++
+			}
+		}
+		return n
+	}
+	recent := count("Chat number 0")
+	w.click("Project " + filepath.Base(f.project))
+	w.shows("Show more")
+	if n := count("Chat number 0"); n != recent {
+		t.Errorf("the oldest chat shows before Show more: %d, was %d", n, recent)
+	}
+	w.snapshot("expanded")
+	w.click("Show more")
+	w.shows("Show less")
+	if n := count("Chat number 0"); n != recent+1 {
+		t.Errorf("Show more did not reveal the oldest chat: %d, was %d", n, recent)
+	}
+	f.open().shows("Show more")
 }
 
 func TestSearchFindsChatsByTitle(t *testing.T) {

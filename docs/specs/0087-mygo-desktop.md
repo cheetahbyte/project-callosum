@@ -7,6 +7,8 @@ The app is a client. It reads saved work through the runtime API and starts, fol
 ## First slice
 
 - The sidebar lists projects, pinned chats and recent chats of all projects, with search. The first launch takes over the project list of the SwiftUI app without changing it.
+- Projects expand in place to their five latest chats, with **Show more** for the rest. The app remembers which are open.
+- Each assistant has a row below **New chat** with its own outline, a spinner while it works and a count of replies not seen yet, including those that another client or finished project work caused. The row opens its main chat ([0058](0058-standalone-assistant-chats.md)), which runs in the home directory's host and keeps a model of its own. Work it started in projects is linked below the reply.
 - A new chat needs a project. The app starts a missing private host ([0086](0086-desktop-runtime.md)) before it sends. A refused message returns to the composer. After an unconfirmed start, sending the same message again repeats its request ID.
 - A reply streams as Markdown under a collapsed status with elapsed time, tools and earlier updates. The composer steers a live run; its button stops it when empty. Closing the app leaves the run going, and opening the chat follows it again.
 - Code Review shows the uncommitted changes of the chat's checkout.
@@ -16,8 +18,8 @@ Controls of the Codex app that Callosum has no behavior for are left out instead
 
 ## Not yet
 
-Assistants, questions, subagents, settings, Soma sign-in, paired hosts, Computers, the menu bar, notifications, light mode, packaging and signing. Use the SwiftUI app for these.
+Creating and editing assistants, avatar proposals, skills, questions, subagents, settings, Soma sign-in, paired hosts, Computers, the menu bar, notifications, light mode, packaging and signing. Use the SwiftUI app for these.
 
 ## Proof
 
-`go test ./apps/desktop` drives the app without a window against a real durable host, history and Git checkout, with a loopback model provider: reply and relaunch, follow-up, stop, closing during a run, steering, refusal, pinning, review, search and model choice. Set `CALLOSUM_DESKTOP_SNAPSHOTS` to a directory to also save what they show as images.
+`go test ./apps/desktop` drives the app without a window against a real durable host, history and Git checkout, with a loopback model provider: reply and relaunch, follow-up, stop, closing during a run, steering, refusal, pinning, review, search, model choice, assistants’ chats and unread replies, and expanding projects. Set `CALLOSUM_DESKTOP_SNAPSHOTS` to a directory to also save what they show as images.

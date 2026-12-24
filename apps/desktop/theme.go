@@ -13,6 +13,7 @@ const (
 	reviewWidth   = 520
 	bubbleWidth   = 516
 	composerInset = 13
+	projectIndent = 33
 )
 
 var (
@@ -34,6 +35,7 @@ var (
 
 	colOrange = s.Hex("#D9540C")
 	colBlue   = s.Hex("#0485FF")
+	colBadge  = s.Hex("#1F3B57")
 	colLink   = s.Hex("#3E9BF5")
 	colGreen  = s.Hex("#40C977")
 	colRed    = s.Hex("#FA5B52")
