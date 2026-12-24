@@ -117,7 +117,7 @@ func (a *app) mountPalette() {
 				selected.Set(0)
 			}).OnTextKey(func(k ui.TextKey) bool {
 				return paletteKey(k, items.Get(), rows, selected, run)
-			}).Label("Search").Style(s.Width(s.Fill), s.Height(50), s.NoShrink(true), s.Padding(0, 17), s.FontSize(16), s.Background(s.Transparent), s.BorderWidth(0),
+			}).Label("Search").Style(styleField, s.Width(s.Fill), s.Height(50), s.NoShrink(true), s.Padding(0, 17), s.FontSize(16), s.Background(s.Transparent), s.BorderWidth(0),
 				s.PlaceholderColor(colMuted), s.Focused(s.BorderWidth(0))).Focus()
 			ui.Box().Style(s.Width(s.Fill), s.Height(1), s.NoShrink(true), s.Background(colEdge))
 			ui.Dynamic(func() {

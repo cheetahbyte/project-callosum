@@ -225,7 +225,7 @@ func questionCard(q *question, submit, skip func()) {
 					return true
 				}
 				return false
-			}).Label("Your own response").Style(s.Grow(1), s.MinWidth(0), s.MinHeight(28), s.Padding(4, 0), s.Background(s.Transparent), s.BorderWidth(0), s.FontSize(13.5), s.Focused(s.BorderWidth(0)))
+			}).Label("Your own response").Style(styleField, s.Grow(1), s.MinWidth(0), s.MinHeight(28), s.Padding(4, 0), s.Background(s.Transparent), s.BorderWidth(0), s.FontSize(13.5), s.Focused(s.BorderWidth(0)))
 			pill := s.Of(s.Height(28), s.Padding(0, 9), s.Radius(14), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer), s.BorderWidth(1), s.BorderColor(colOutline))
 			ui.Box().Label("Skip question").Role(ui.RoleButton).Style(pill, s.Hover(s.Background(colOutline))).OnClick(skip).Children(func() {
 				ui.Text("Skip").Style(s.FontSize(13.5), s.FontWeight(s.Medium))

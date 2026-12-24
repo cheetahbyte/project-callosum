@@ -63,7 +63,7 @@ func (a *app) sidebarView() {
 					}
 					a.toggleChatSearch()
 					return true
-				}).Placeholder("Search chats").Label("Search").Style(s.Width(s.Fill), s.Height(32), s.Padding(0, 10),
+				}).Placeholder("Search chats").Label("Search").Style(styleField, s.Width(s.Fill), s.Height(32), s.Padding(0, 10),
 					s.Radius(10), s.FontSize(14), s.Background(colSelected), s.BorderWidth(0)).Focus()
 			})
 		})

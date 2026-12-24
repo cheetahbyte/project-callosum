@@ -66,7 +66,7 @@ func (a *app) settingsView() {
 			})
 			ui.Row().Style(s.Width(s.Fill), s.Height(32), s.Padding(0, 13), s.Gap(9), s.Align(s.Center), s.Radius(16), s.BorderWidth(1), s.BorderColor(colOutline)).Children(func() {
 				sfIcon(iconSearch, colText).Style(square(15), s.TextColor(colMuted))
-				ui.TextInput(a.settingsQuery).Placeholder("Search").Label("Search settings").Style(s.Grow(1), s.MinWidth(0), s.Padding(0), s.Background(s.Transparent), s.BorderWidth(0), s.FontSize(13.5), s.Focused(s.BorderWidth(0)))
+				ui.TextInput(a.settingsQuery).Placeholder("Search").Label("Search settings").Style(styleField, s.Grow(1), s.MinWidth(0), s.Padding(0), s.Background(s.Transparent), s.BorderWidth(0), s.FontSize(13.5), s.Focused(s.BorderWidth(0)))
 			})
 		})
 		ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
@@ -156,7 +156,7 @@ func confirmButton(label, sure string, act func()) {
 }
 
 func settingField(value *ui.Signal[string], label, placeholder string, submit func()) ui.Element {
-	return ui.TextInput(value).Placeholder(placeholder).OnSubmit(submit).Label(label).Style(s.Width(250), s.Height(30), s.Padding(0, 11), s.Radius(9), s.Background(colStrip), s.BorderWidth(1), s.BorderColor(colOutline), s.FontSize(13))
+	return ui.TextInput(value).Placeholder(placeholder).OnSubmit(submit).Label(label).Style(styleField, s.Width(250), s.Height(30), s.Padding(0, 11), s.Radius(9), s.Background(colStrip), s.BorderWidth(1), s.BorderColor(colOutline), s.FontSize(13))
 }
 
 func settingValue[V ui.StringValue](text V) {
@@ -531,7 +531,7 @@ func (a *app) hostsPage() {
 	settingGroup("Pair a host", func() {
 		settingRow("Name", "What to call it on this Mac", func() { settingField(name, "Host name", "MiniPC", pair) })
 		settingRow("Invitation", "Run callosum device invite with a name for this Mac on the host, and paste the result. It works once, for ten minutes.", func() {
-			ui.TextInput(invitation).Password(true).Placeholder("Paste the invitation").OnSubmit(pair).Label("Invitation").Style(s.Width(250), s.Height(30), s.Padding(0, 11), s.Radius(9), s.Background(colStrip), s.BorderWidth(1), s.BorderColor(colOutline), s.FontSize(13))
+			ui.TextInput(invitation).Password(true).Placeholder("Paste the invitation").OnSubmit(pair).Label("Invitation").Style(styleField, s.Width(250), s.Height(30), s.Padding(0, 11), s.Radius(9), s.Background(colStrip), s.BorderWidth(1), s.BorderColor(colOutline), s.FontSize(13))
 			settingButton("Pair", pair)
 		})
 		ui.Show(func() bool { return problem.Get() != "" }, func() {

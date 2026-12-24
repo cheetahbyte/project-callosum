@@ -142,7 +142,10 @@ var (
 		s.Width(s.Fill), s.Height(30), s.NoShrink(true), s.Padding(0, 10), s.Gap(8), s.Align(s.Center), s.Radius(9),
 		s.TextColor(colSecondary), s.Cursor(s.CursorPointer), s.Hover(s.Background(colControl), s.TextColor(colText)),
 	)
-	stylePill = s.Of(
+	// styleField hides the hint of a field that has the focus, or its cursor
+	// would stand in the first letter.
+	styleField = s.Focused(s.PlaceholderColor(s.Transparent))
+	stylePill  = s.Of(
 		s.Align(s.Center), s.Gap(5), s.Height(28), s.Padding(0, 8), s.Radius(9), s.Cursor(s.CursorPointer),
 		s.Hover(s.Background(colControl)),
 	)

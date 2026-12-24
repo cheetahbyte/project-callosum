@@ -92,7 +92,7 @@ func (a *app) messageField(c *chat, placeholder string, skills *skillMenu) ui.El
 			return true
 		}
 		return false
-	}).Label("Message").Style(s.MinHeight(20), s.Padding(0), s.Background(s.Transparent), s.BorderWidth(0), s.FontSize(14), s.PlaceholderColor(colPlaceholder), s.Focused(s.BorderWidth(0)))
+	}).Label("Message").Style(styleField, s.MinHeight(20), s.Padding(0), s.Background(s.Transparent), s.BorderWidth(0), s.FontSize(14), s.PlaceholderColor(colPlaceholder), s.Focused(s.BorderWidth(0)))
 }
 
 func (a *app) locationStrip() {
