@@ -3,3 +3,7 @@
 ## Long-running agents
 
 Never terminate an agent run solely because of elapsed time or inactivity. Autonomous work can take hours, and silence alone does not establish failure. Surface suspected stalls so the user can decide whether to intervene.
+
+## Uncertain remote operations
+
+An unknown remote tool outcome alone must not end the agent run. Tell the agent the operation may have taken effect. Never retry it automatically: verify the remote state before repeating an action to avoid duplicate side effects. If verification is impossible, continue independent work and report what remains uncertain.
