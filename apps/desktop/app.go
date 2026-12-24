@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 
@@ -50,6 +51,8 @@ type chat struct {
 	newFrom         *ui.Signal[int] // the turn of the first unread reply when the chat was opened, or 0
 	title           *ui.Signal[string]
 	turns           *ui.Signal[[]*turn]
+	tabs            *ui.Signal[[]*tab]
+	tab             *ui.Signal[*tab] // the one shown, or nil
 	draft           *ui.Signal[string]
 	problem         *ui.Signal[string]
 	exchange        float32 // how tall the latest exchange last was in the menu bar panel
@@ -72,6 +75,7 @@ func newChat() *chat {
 	return &chat{
 		look:          ui.NewSignalFunc(runtime.AvatarItem{}, func(x, y runtime.AvatarItem) bool { return reflect.DeepEqual(x, y) }),
 		avatarProblem: ui.NewSignal(""), applyingAvatar: ui.NewSignal(false),
+		tabs: ui.NewSignalFunc[[]*tab](nil, slices.Equal), tab: ui.NewSignal[*tab](nil),
 		id: ui.NewSignal(""), title: ui.NewSignal(""), turns: ui.NewSignalFunc[[]*turn](nil, nil), draft: ui.NewSignal(""),
 		files: ui.NewSignalFunc[[]string](nil, slices.Equal), attachmentProblem: ui.NewSignal(""), problem: ui.NewSignal(""), unreadable: ui.NewSignal(""), loading: ui.NewSignal(false), live: ui.NewSignal[*turn](nil), unread: ui.NewSignal(0), newFrom: ui.NewSignal(0),
 	}
@@ -133,7 +137,9 @@ type app struct {
 	now                            *ui.Signal[time.Time]
 
 	filesIndex    fileIndex
-	reviewOpen    *ui.Signal[bool]
+	tabsOpen      *ui.Signal[bool]
+	shell         []string // the program of terminals, or nil for the login shell
+	terminals     []*terminal.Terminal
 	summaryOpen   *ui.Signal[bool]
 	reviewLoading *ui.Signal[bool]
 	report        *ui.Signal[review.Report]
@@ -167,7 +173,7 @@ func newApp(ctx context.Context, back *backend, cfg *config) *app {
 		project:  ui.NewSignal(cfg.Project), current: ui.NewSignal(blank), position: ui.NewSignal(0),
 		choice:        ui.NewSignal(modelChoice{Upstream: cfg.Upstream, Model: cfg.Model, Effort: cfg.Effort}),
 		loadingModels: ui.NewSignal(false), catalog: ui.NewSignalFunc[runtime.ModelCatalog](runtime.ModelCatalog{}, nil), now: ui.NewSignal(time.Now()),
-		summaryOpen: ui.NewSignal(!cfg.HideSummary), reviewOpen: ui.NewSignal(false), reviewLoading: ui.NewSignal(false),
+		summaryOpen: ui.NewSignal(!cfg.HideSummary), tabsOpen: ui.NewSignal(false), reviewLoading: ui.NewSignal(false),
 		report: ui.NewSignalFunc[review.Report](review.Report{}, nil), reviewProblem: ui.NewSignal(""),
 	}
 	hosts := make([]*pairedHost, len(cfg.Hosts))
@@ -313,7 +319,10 @@ func (a *app) show(c *chat) {
 func (a *app) display(c *chat) {
 	a.reopenQuestions(c)
 	a.current.Set(c)
-	if a.reviewOpen.Peek() || a.summaryOpen.Peek() && c.id.Peek() != "" && c.assistant == "" && c.host == "" {
+	if a.tabsOpen.Peek() && len(c.tabs.Peek()) == 0 {
+		a.addTab(c, &tab{})
+	}
+	if a.changesShown() || a.summaryOpen.Peek() && c.id.Peek() != "" && c.assistant == "" && c.host == "" {
 		a.loadReview()
 	}
 }
@@ -633,7 +642,7 @@ func (a *app) follow(c *chat, t *turn, id string, host *client.Client) {
 			a.refreshChatAvatar(c)
 		}
 		a.refresh()
-		if (a.reviewOpen.Peek() || a.summaryOpen.Peek() && c.assistant == "" && c.host == "") && a.current.Peek() == c {
+		if (a.changesShown() || a.summaryOpen.Peek() && c.assistant == "" && c.host == "") && a.current.Peek() == c {
 			a.loadReview()
 		}
 	})
@@ -695,14 +704,6 @@ func (a *app) stop(c *chat) {
 			a.ui.Post(func() { c.problem.Set("Could not confirm the stop: " + err.Error()) })
 		}
 	}()
-}
-
-func (a *app) toggleReview() {
-	open := !a.reviewOpen.Peek()
-	a.reviewOpen.Set(open)
-	if open {
-		a.loadReview()
-	}
 }
 
 func (a *app) loadReview() {

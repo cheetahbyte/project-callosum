@@ -32,7 +32,7 @@ func TestChatOutsideAProjectKeepsItsOwnFolder(t *testing.T) {
 	again.shows("Edited note.txt")
 	again.click("Code Review")
 	again.shows("This chat has no project")
-	again.click("Hide review")
+	again.click("Hide tabs")
 	again.click("New chat")
 	again.shows("No project")
 	again.snapshot("no-project")

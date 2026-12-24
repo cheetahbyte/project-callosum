@@ -27,6 +27,15 @@ mascot="$desktop/.vendor/bot-mascot"
 cargo build --quiet --release --manifest-path "$mascot/Cargo.toml" -p bot-mascot-ffi
 cp -- "$mascot/target/release/libbot_mascot_ffi.dylib" "$app/Contents/Frameworks/"
 
+# The terminals' emulator. Packaged apps never download it, and `mygo build`,
+# which releases use, bundles the same file.
+arch=$(go env GOARCH)
+natives="$(go list -f '{{.Dir}}' github.com/egoist/mygo/plugins/terminal)/mygo-plugin.json"
+native() { /usr/bin/plutil -extract "libraries.0.files.darwin-$arch.$1" raw "$natives"; }
+terminal="$app/Contents/Resources/$(native name)"
+/usr/bin/curl --fail --silent --show-error --location --output "$terminal" "$(native url)"
+printf '%s  %s\n' "$(native sha256)" "$terminal" | /usr/bin/shasum -a 256 --check --status || fail 'The downloaded terminal library is not the expected one.'
+
 CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o "$macos/callosum-desktop" ./apps/desktop
 CGO_ENABLED=1 go build -trimpath -o "$macos/callosum" ./cmd/callosum
 go build -trimpath -o "$macos/callosum-review" ./cmd/callosum-review
@@ -41,7 +50,7 @@ cp -- apps/desktop/Info.plist "$app/Contents/"
 
 identity=${CALLOSUM_DESKTOP_SIGN_IDENTITY:-$(/usr/bin/security find-identity -v -p codesigning | awk '/"Apple Development: / && !found { print $2; found = 1 }')}
 sign() { /usr/bin/codesign --force --sign "${identity:--}" --timestamp=none "$@"; }
-sign "$app/Contents/Frameworks/libbot_mascot_ffi.dylib" "$macos/callosum" "$macos/callosum-review"
+sign "$app/Contents/Frameworks/libbot_mascot_ffi.dylib" "$terminal" "$macos/callosum" "$macos/callosum-review"
 sign "$app"
 /usr/bin/codesign --verify --deep --strict "$app"
 

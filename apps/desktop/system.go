@@ -184,6 +184,9 @@ func (a *app) connector() *runtime.SomaConnector {
 }
 
 func (a *app) close() {
+	for _, term := range a.terminals {
+		_ = term.Close()
+	}
 	if a.pasteDir != "" {
 		_ = os.RemoveAll(a.pasteDir)
 	}

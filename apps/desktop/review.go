@@ -33,35 +33,14 @@ func (p *reviewPane) wide() bool {
 }
 
 func (a *app) reviewView() {
-	size := ui.Current().Size()
 	p := &reviewPane{app: a, rows: map[string]reviewFile{}, collapsed: ui.NewSignal(false)}
-	line := func() {
-		ui.Box().Style(s.Width(s.Fill), s.Height(0.5), s.NoShrink(true), s.Background(colBorder))
-	}
-	ui.Column().Style(s.Dynamic(func() s.Attr { return s.Width(reviewSpace(size.Get().Width)) }),
-		s.NoShrink(true), s.Height(s.Fill), s.Background(colCanvas), s.BorderWidth(0, 0, 0, 0.5), s.BorderColor(colBorder)).Children(func() {
-		p.tab()
-		line()
-		p.bar()
-		line()
-		ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Align(s.Stretch)).Children(func() {
-			ui.ScrollView().Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill)).Children(func() {
-				ui.Column().Style(s.Width(s.Fill), s.Padding(4, 8, 16, 8), s.Gap(1)).Children(func() { ui.Dynamic(p.diffs) })
-			})
-			ui.Show(p.wide, p.tree)
+	p.bar()
+	hairline()
+	ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Align(s.Stretch)).Children(func() {
+		ui.ScrollView().Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Padding(4, 8, 16, 8), s.Gap(1)).Children(func() { ui.Dynamic(p.diffs) })
 		})
-	})
-}
-
-func (p *reviewPane) tab() {
-	ui.Row().DragWindow().Style(s.Width(s.Fill), s.Height(topBarHeight), s.NoShrink(true), s.Padding(0, 10, 0, 8), s.Align(s.Center), s.Gap(8)).Children(func() {
-		ui.Row().Style(s.Height(28), s.Width(230), s.MinWidth(0), s.Padding(0, 6, 0, 10), s.Gap(7), s.Radius(9), s.Align(s.Center), s.Background(colControl)).Children(func() {
-			sfIcon(iconChanges, colText).Style(square(16))
-			ui.Text("Changes").Style(s.FontSize(14), s.Grow(1))
-			iconButton(iconClose, "Close changes", 10, p.toggleReview).Style(square(20))
-		})
-		ui.Box().Style(s.Grow(1))
-		iconButton(iconPanel, "Hide review", 16, p.toggleReview).Style(s.Radius(14), s.Background(colControl))
+		ui.Show(p.wide, p.tree)
 	})
 }
 
@@ -218,11 +197,11 @@ func diffStat(diff string) (added, removed int) {
 
 func (a *app) sidebarReview() {
 	ui.Row().Label("Code Review").Role(ui.RoleButton).Tooltip("Review checkout changes (⇧⌘R)").
-		Style(styleRow, s.When(a.reviewOpen, styleRowSelected)).OnClick(a.toggleReview).Children(func() {
+		Style(styleRow, s.When(a.changesShown, styleRowSelected)).OnClick(a.toggleReview).Children(func() {
 		sfIcon(iconReview, colText).Style(square(16))
 		ui.Text("Code Review").Style(styleRowText)
 		ui.Show(func() bool {
-			return a.reviewOpen.Get() && !a.reviewLoading.Get() && a.reviewProblem.Get() == "" && len(a.report.Get().Files) > 0
+			return a.changesShown() && !a.reviewLoading.Get() && a.reviewProblem.Get() == "" && len(a.report.Get().Files) > 0
 		}, func() {
 			ui.Text(func() string { return fmt.Sprint(len(a.report.Get().Files)) }).Style(s.FontSize(12), s.TextColor(colMuted))
 		})

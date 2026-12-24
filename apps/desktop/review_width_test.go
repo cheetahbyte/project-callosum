@@ -25,7 +25,7 @@ func TestNarrowReviewKeepsComposerUsable(t *testing.T) {
 	w.snapshot("compact-review")
 	w.Key(ui.Cmd, ui.KeyB)
 	w.Advance(time.Second)
-	if !w.HasText("New chat") || w.HasText("Hide review") {
+	if !w.HasText("New chat") || w.HasText("Hide tabs") {
 		t.Fatal(w.Texts())
 	}
 	if w.app.current.Peek().draft.Peek() != "keep my draft" {

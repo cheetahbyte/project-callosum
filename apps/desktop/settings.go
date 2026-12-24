@@ -271,7 +271,7 @@ func (a *app) shortcutsPage() {
 		title string
 		keys  [][2]string
 	}{
-		{"App", [][2]string{{"New chat", "⌘N"}, {"Command palette", "⌘K"}, {"Open folder", "⌘O"}, {"Settings", "⌘,"}, {"Show or hide the sidebar", "⌘B"}, {"Show or hide Code Review", "⇧⌘R"}, {"Refresh chats", "⌘R"}}},
+		{"App", [][2]string{{"New chat", "⌘N"}, {"Command palette", "⌘K"}, {"Open folder", "⌘O"}, {"Settings", "⌘,"}, {"Show or hide the sidebar", "⌘B"}, {"Show or hide Code Review", "⇧⌘R"}, {"Open terminal", "⌘J"}, {"Refresh chats", "⌘R"}}},
 		{"Messages", [][2]string{{"Send", "Return"}, {"New line", "⇧Return"}, {"Choose a skill", "/"}, {"Attach files", "⌘U"}}},
 		{"Questions", [][2]string{{"Choose an option", "1 to 6"}, {"Send the chosen option", "Return"}}},
 	} {

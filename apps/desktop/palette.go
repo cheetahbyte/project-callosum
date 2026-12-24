@@ -79,10 +79,11 @@ func (a *app) paletteActions(add func(*icon, paletteItem)) {
 	}
 	if c.assistant == "" && c.workRun == "" && c.host == "" && project != "" {
 		review := "Show Code Review"
-		if a.reviewOpen.Get() {
+		if a.changesShown() {
 			review = "Hide Code Review"
 		}
 		add(iconReview, paletteItem{title: review, keys: "⇧⌘R", run: a.toggleReview})
+		add(iconTerminal, paletteItem{title: "Open terminal", keys: "⌘J", run: a.openTerminal})
 	}
 	if a.skillWorkspace(c) != "" && c.live.Get() == nil {
 		add(iconBolt, paletteItem{title: "Choose a skill", run: a.openSkillPicker})

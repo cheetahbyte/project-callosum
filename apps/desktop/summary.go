@@ -31,7 +31,7 @@ func (a *app) summaryBeside() bool {
 }
 
 func (a *app) summaryFits() bool {
-	return !a.reviewOpen.Get() && a.ui.Size().Get().Width >= summaryFrom
+	return !a.tabsOpen.Get() && a.ui.Size().Get().Width >= summaryFrom
 }
 
 func (a *app) summaryButton() {
@@ -59,7 +59,7 @@ func (a *app) summaryView() {
 		ui.Row().DragWindow().Style(s.Width(s.Fill), s.Height(topBarHeight), s.NoShrink(true), s.Padding(0, 10, 0, 20), s.Align(s.Center), s.Gap(8)).Children(func() {
 			ui.Text("Summary").Style(s.FontSize(14), s.FontWeight(s.Medium), s.Grow(1))
 			a.summaryButton()
-			iconButton(iconPanel, "Show review", 16, a.toggleReview)
+			iconButton(iconPanel, "Show tabs", 16, a.toggleTabs)
 		})
 		ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Padding(0, 10, 16, 12)).Children(func() { a.summaryContent(func() {}) })

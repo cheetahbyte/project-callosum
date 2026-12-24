@@ -25,6 +25,8 @@ In a local project chat, type `/` or use **+**. A draft such as `/skill:review c
 
 For a chat that belongs to no project, use the button beside **Recents** or choose **No project** above the message. These chats work in `~/.callosum/chats` and cannot use the skills of a project.
 
+Press ⌘J for a terminal in the folder of the chat. Each chat has its own tabs for terminals and changes. A terminal keeps running while you look at something else and ends with its tab or the app.
+
 ## Message attachments
 
 Drop files anywhere in the composer, click the paperclip, or paste files or a copied image. You can also drop files on the Callosum menu bar icon to open the selected assistant’s draft. Nothing is sent until you send the message. Add some text, and remove unwanted files with the × button.

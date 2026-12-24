@@ -18,6 +18,9 @@ for file in callosum callosum-review libbot_mascot_ffi.dylib; do
     [[ -f $helpers/$file ]] || fail "$helpers/$file is missing. Run scripts/release-mygo-desktop.sh."
 done
 
+terminal="$app/Contents/Resources/libghostty-vt.dylib"
+[[ -f $terminal ]] || fail 'The bundle lacks the library of the terminals.'
+
 # MyGo names the executable after the app, which is the command's name on a
 # file system that ignores case.
 mv -- "$macos/Callosum" "$macos/callosum-desktop"
@@ -28,7 +31,7 @@ cp -- "$helpers/libbot_mascot_ffi.dylib" "$app/Contents/Frameworks/"
 
 options=(--force --sign "$identity" --options runtime)
 [[ $identity == - ]] || options+=(--timestamp)
-/usr/bin/codesign "${options[@]}" "$app/Contents/Frameworks/libbot_mascot_ffi.dylib"
+/usr/bin/codesign "${options[@]}" "$app/Contents/Frameworks/libbot_mascot_ffi.dylib" "$terminal"
 /usr/bin/codesign "${options[@]}" --entitlements "$entitlements" "$macos/callosum" "$macos/callosum-review"
 /usr/bin/codesign "${options[@]}" --entitlements "$entitlements" "$app"
 /usr/bin/codesign --verify --deep --strict "$app"

@@ -35,7 +35,7 @@ func TestSummaryShowsChangesAndSourcesOfTheChat(t *testing.T) {
 	w.Advance(time.Second)
 	w.snapshot("summary-over")
 	w.Key(0, ui.KeyEscape)
-	w.click("Hide review")
+	w.click("Hide tabs")
 	w.click("Summary")
 	w.until("no summary", func() bool { return !w.HasText("Sources") })
 

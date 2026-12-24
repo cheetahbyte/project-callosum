@@ -30,12 +30,13 @@ func (a *app) view() {
 	ui.Shortcut(ui.Cmd, ui.KeyR, a.refresh)
 	ui.Shortcut(ui.Cmd, ui.KeyB, a.toggleSidebar)
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyR, a.toggleReview)
+	ui.Shortcut(ui.Cmd, ui.KeyJ, a.openTerminal)
 	ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch), s.TextColor(colText), a.windowSurface()).Children(func() {
 		ui.Show(func() bool { return a.settings.Get() != "" }, a.settingsView, func() {
 			ui.Show(a.sidebarVisible, a.sidebarView)
 			a.mainView()
 			ui.Show(a.summaryBeside, a.summaryView)
-			ui.Show(a.reviewOpen, a.reviewView)
+			ui.Show(a.tabsOpen, a.tabsView)
 		})
 	})
 	a.mountPalette()
@@ -72,8 +73,8 @@ func (a *app) mainView() {
 			a.chatMenu()
 			ui.Box().Style(s.Grow(1))
 			ui.Show(func() bool { return a.summarized() && !a.summaryBeside() }, a.summaryButton)
-			ui.Show(func() bool { return !a.reviewOpen.Get() && !a.summaryBeside() && a.current.Get().assistant == "" }, func() {
-				iconButton(iconPanel, "Show review", 16, a.toggleReview)
+			ui.Show(func() bool { return !a.tabsOpen.Get() && !a.summaryBeside() && a.current.Get().assistant == "" }, func() {
+				iconButton(iconPanel, "Show tabs", 16, a.toggleTabs)
 			})
 		})
 		ui.Show(func() bool { return a.notice.Get() != "" }, func() {
@@ -310,17 +311,12 @@ func (a *app) chatMenu() {
 			}
 			action(pin, func() { a.togglePin(c.id.Peek()) })
 			action("View changes", a.showReview)
+			action("Open terminal", a.openTerminal)
 			if dir := a.workspace(); c.host == "" && dir != "" && a.system.reveal != nil {
 				action("Show folder in Finder", func() { a.system.reveal(dir) })
 			}
 		}, ui.Placement{Side: ui.SideBottom, Align: s.Start, Offset: 6})
 	})
-}
-
-func (a *app) showReview() {
-	if !a.reviewOpen.Peek() {
-		a.toggleReview()
-	}
 }
 
 func (a *app) readOnlyNote(c *chat) {
@@ -353,14 +349,14 @@ func activityLabel(x step, title string) {
 	ui.Text(title).Tooltip(cmp.Or(x.label, title)).Style(s.FontSize(14), s.TextColor(color), s.SingleLine(true), s.MinWidth(0))
 }
 
-func (a *app) compactReview() bool {
-	return a.reviewOpen.Get() && a.ui.Size().Get().Width < sidebarWidth+reviewWidth+minChatWidth
+func (a *app) tabsCrowd() bool {
+	return a.tabsOpen.Get() && a.ui.Size().Get().Width < sidebarWidth+reviewWidth+minChatWidth
 }
-func (a *app) sidebarVisible() bool { return a.sidebarOpen.Get() && !a.compactReview() }
+func (a *app) sidebarVisible() bool { return a.sidebarOpen.Get() && !a.tabsCrowd() }
 func (a *app) toggleSidebar() {
 	show := !a.sidebarVisible()
-	if show && a.compactReview() {
-		a.toggleReview()
+	if show && a.tabsCrowd() {
+		a.tabsOpen.Set(false)
 	}
 	a.sidebarOpen.Set(show)
 }
