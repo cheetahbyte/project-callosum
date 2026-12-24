@@ -24,6 +24,8 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go build ./cmd/callosum ./cmd/callosum-review
+      # The delegation proofs run this solver.
+      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends z3
       - run: go test ./...
 
   race:
@@ -41,6 +43,8 @@ jobs:
           cache-dependency-path: |
             go.mod
             go.sum
+      # The delegation proofs run this solver.
+      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends z3
       - run: go test -race ./...
 
   lint:
