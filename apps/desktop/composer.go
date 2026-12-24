@@ -14,6 +14,7 @@ import (
 func (a *app) composerView(c *chat) {
 	ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(0, 24, 16, 24), s.NoShrink(true)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(contentWidth)).Children(func() {
+			a.questionsView(c)
 			problemView(c)
 			ui.Show(func() bool { return len(c.turns.Get()) == 0 && c.isNew() }, a.locationStrip)
 			ui.Column().Style(s.Width(s.Fill), s.MinHeight(98), s.Justify(s.SpaceBetween), s.Radius(22), s.Background(colComposer), s.BorderWidth(1), s.BorderColor(colOutline),
@@ -27,9 +28,11 @@ func (a *app) composerView(c *chat) {
 }
 
 func problemView(c *chat) {
-	ui.Show(func() bool { return c.problem.Get() != "" }, func() {
-		ui.Text(c.problem).Selectable().Style(s.FontSize(13), s.TextColor(colRed), s.Padding(0, composerInset, 10, composerInset))
-	})
+	for _, problem := range []*ui.Signal[string]{c.unreadable, c.problem} {
+		ui.Show(func() bool { return problem.Get() != "" }, func() {
+			ui.Text(problem).Selectable().Style(s.FontSize(13), s.TextColor(colRed), s.Padding(0, composerInset, 10, composerInset))
+		})
+	}
 }
 
 func (a *app) messageField(c *chat, placeholder string) ui.Element {

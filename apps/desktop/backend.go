@@ -82,6 +82,19 @@ func (b *backend) assistantConversation(ctx context.Context, assistant string) (
 	return b.runtime(b.home).ReadAssistantChat(ctx, assistant)
 }
 
+func (b *backend) questions(ctx context.Context) ([]runtime.UserQuestion, error) {
+	ctx, cancel := context.WithTimeout(ctx, readTimeout)
+	defer cancel()
+	view, err := b.runtime(b.home).ReadUserQuestions(ctx)
+	return view.Questions, err
+}
+
+func (b *backend) answer(ctx context.Context, id string, answer runtime.UserAnswer) error {
+	ctx, cancel := context.WithTimeout(ctx, readTimeout)
+	defer cancel()
+	return b.runtime(b.home).AnswerUserQuestion(ctx, id, answer)
+}
+
 func (b *backend) models(ctx context.Context, workspace string) runtime.ModelCatalog {
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
@@ -158,9 +171,9 @@ func refused(err error) bool {
 	return errors.As(err, &refusal) || errors.Is(err, client.ErrUnavailable)
 }
 
-func liveSnapshot(ctx context.Context, c *client.Client, conversation string) (wire.Snapshot, bool) {
+func liveSnapshot(ctx context.Context, c *client.Client, run string) (wire.Snapshot, bool) {
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
-	snap, err := c.Conversation(ctx, conversation)
+	snap, err := c.Snapshot(ctx, run)
 	return snap, err == nil && snap.Status != wire.StatusEnded && !snap.NotOwned
 }

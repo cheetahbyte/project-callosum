@@ -27,6 +27,7 @@ func (a *app) view() {
 	})
 	a.refresh()
 	a.pollAssistants()
+	a.pollQuestions()
 }
 
 func (a *app) mainView() {
