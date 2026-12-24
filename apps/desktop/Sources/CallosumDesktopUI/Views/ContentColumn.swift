@@ -5,21 +5,21 @@ struct ContentColumn: View {
 
     var body: some View {
         if model.showingSettings {
-            SettingsView(model: model)
+            SettingsView(model: model).modifier(FadesUnderToolbar())
         } else if let chat = model.standaloneChat {
             StandaloneAssistantChatView(chat: chat, app: model).id(ObjectIdentifier(chat))
-                .overlay(alignment: .top) { ToolbarBlur() }
+                .modifier(FadesUnderToolbar())
                 .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         } else if let chat = model.agentChats.selected {
             ProjectAgentChatView(chat: chat, app: model).id(ObjectIdentifier(chat))
-                .overlay(alignment: .top) { ToolbarBlur() }
+                .modifier(FadesUnderToolbar())
                 .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         } else {
             Settled(value: { WindowTitle(model) }) { title in
                 IsolatedView(content: ProjectDetail(model: model)
-                    // Fill the column, or the blur lands on a small centered placeholder.
+                    // Fill the column, or the fade lands on a small centered placeholder.
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .overlay(alignment: .top) { ToolbarBlur() })
+                    .modifier(FadesUnderToolbar()))
                     .ignoresSafeArea(.container, edges: .top)
                     .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
                     .navigationTitle(title.title)
@@ -29,35 +29,18 @@ struct ContentColumn: View {
     }
 }
 
-/// Progressively blurs content scrolling under the toolbar, in place of the window's
-/// own bar: that one has a hard edge and ignores the soft scroll edge style here.
-private struct ToolbarBlur: View {
-    var body: some View {
-        Rectangle()
-            .fill(.ultraThinMaterial)
-            .overlay(Color(nsColor: .windowBackgroundColor).opacity(0.55))
-            .mask {
-                LinearGradient(stops: [
-                    .init(color: .black, location: 0),
-                    .init(color: .black, location: 0.45),
-                    .init(color: .black.opacity(0.5), location: 0.75),
-                    .init(color: .clear, location: 1),
-                ], startPoint: .top, endPoint: .bottom)
-            }
-            .frame(height: 84)
-            .ignoresSafeArea(.container, edges: .top)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-    }
-}
-
 private struct WindowTitle: Equatable {
     let title: String
+    /// The checkout, its branch and any model chosen for the next message.
     let subtitle: String
 
     @MainActor init(_ model: AppModel) {
         title = model.detailTitle
-        subtitle = model.detailSubtitle
+        let place = model.detailSubtitle
+                let choice = model.composerModelChoice.trimmed
+        let target = [choice.upstream, choice.model].filter { !$0.isEmpty }.joined(separator: "/")
+        subtitle = place.isEmpty ? "" : [place, model.selectedCheckout?.branch ?? "", target, choice.effort?.rawValue ?? ""]
+            .filter { !$0.isEmpty }.joined(separator: " · ")
     }
 }
 

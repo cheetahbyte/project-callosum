@@ -127,7 +127,8 @@ struct RootView: View {
                         .ignoresSafeArea(.container, edges: .top)
                 }
             }
-            .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 320)
+            .background(Color(nsColor: .windowBackgroundColor).opacity(0.7).ignoresSafeArea())
+            .navigationSplitViewColumnWidth(min: 220, ideal: 244, max: 280)
         } detail: {
             ConversationOverviewScope(model: model) {
                 ContentColumn(model: model).modifier(InspectorToggle(model: model))
@@ -140,6 +141,8 @@ struct RootView: View {
                     .inspectorColumnWidth(min: 240, ideal: 300, max: 460)
             }
         }
+        .containerBackground(for: .window) { WindowBackdrop() }
+        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .preferredColorScheme(appearance.scheme)
         .modifier(WindowChrome(model: model))
         .modifier(UserQuestions(executable: model.callosum))

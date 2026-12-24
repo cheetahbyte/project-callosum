@@ -60,11 +60,9 @@ struct AttachButton: View {
         Button {
             Task { AttachmentSource.add(await AttachmentSource.choose(), to: &attachments) }
         } label: {
-            Image(systemName: "paperclip").font(.body.weight(.medium)).frame(width: 24, height: 24)
+            Image(systemName: "plus")
         }
-        .buttonStyle(.glass)
-        .buttonBorderShape(.circle)
-        .controlSize(.large)
+        .buttonStyle(ComposerButton())
         .disabled(attachments.count >= AttachmentSource.limit)
         .accessibilityLabel("Attach Files")
         .help("Attach files or images. You can also paste or drop them.")

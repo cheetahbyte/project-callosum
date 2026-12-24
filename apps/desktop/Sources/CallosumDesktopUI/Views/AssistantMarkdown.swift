@@ -38,8 +38,8 @@ struct AssistantMarkdown: View {
                 block(regions[index])
             }
         }
-        .font(.system(size: 15))
-        .lineSpacing(4)
+        .font(.system(size: 13))
+        .lineSpacing(3)
         .frame(maxWidth: .infinity, alignment: .leading)
         .textSelection(.enabled)
         .environment(\.openURL, OpenURLAction { url in
@@ -81,7 +81,7 @@ struct AssistantMarkdown: View {
             case let .gap(lines): gap = lines
             case let .heading(level, value):
                 var heading = value
-                heading.font = Font.system(size: level == 1 ? 24 : level == 2 ? 20 : 16, weight: .semibold)
+                heading.font = Font.system(size: level == 1 ? 20 : level == 2 ? 17 : 14, weight: .semibold)
                 heading.accessibilityHeadingLevel = .init(rawValue: level) ?? .unspecified
                 append(heading)
             case let .listItem(indent, marker, value):
@@ -143,7 +143,8 @@ struct AssistantMarkdown: View {
     private func richText(_ value: AttributedString) -> Text {
         var styled = value
         for run in value.runs where run.inlinePresentationIntent?.contains(.code) == true {
-            styled[run.range].font = .system(size: 14, weight: .medium, design: .monospaced)
+            styled[run.range].font = .system(size: 12, weight: .medium, design: .monospaced)
+            styled[run.range].backgroundColor = Color.primary.opacity(0.09)
         }
         return Text(styled)
     }

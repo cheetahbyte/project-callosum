@@ -27,15 +27,16 @@ struct SettingsSidebar: View {
     struct AssistantRow: Identifiable {
         let id: Destination
         let name: String
+        let avatar: AssistantAvatar?
         /// What the user calls the host it belongs to, or nil for this Mac.
         var host: String?
     }
 
     var assistants: [AssistantRow] {
-        (model.assistants.assistants.value ?? []).map { AssistantRow(id: .assistant($0.name), name: $0.name) }
+        (model.assistants.assistants.value ?? []).map { AssistantRow(id: .assistant($0.name), name: $0.name, avatar: $0.avatar) }
             + model.personalHosts.hosts.flatMap { host in
                 (host.assistants.value ?? []).map {
-                    AssistantRow(id: .hostedAssistant(host: host.address, id: $0.id), name: $0.name,
+                    AssistantRow(id: .hostedAssistant(host: host.address, id: $0.id), name: $0.name, avatar: $0.avatar,
                                  host: model.personalHosts.title(of: host.address))
                 }
             }
@@ -81,7 +82,7 @@ struct SettingsSidebar: View {
                             }
                         }
                     } icon: {
-                        Image(systemName: "person.crop.circle")
+                        AssistantAvatarView(avatar: row.avatar).frame(width: 18, height: 18)
                     }
                     .tag(row.id)
                 }
@@ -89,6 +90,7 @@ struct SettingsSidebar: View {
             }
         }
         .listStyle(.sidebar)
+        .listItemTint(.monochrome)
     }
 }
 
@@ -114,7 +116,7 @@ struct SettingsView: View {
                 GeneralSettings(model: model)
                     .formStyle(.grouped)
                     .scrollContentBackground(.hidden)
-                    .frame(maxWidth: 680)
+                    .frame(maxWidth: 620)
                     .navigationTitle("General")
             }
         }

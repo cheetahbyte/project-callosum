@@ -26,7 +26,7 @@ struct MessageField: View {
         TextField(placeholder, text: $draft, selection: $selection,
                   prompt: Text(placeholder).foregroundStyle(.secondary), axis: .vertical)
             .textFieldStyle(.plain)
-            .font(.system(size: 15))
+            .font(.system(size: 13))
             .lineLimit(1...10)
             .focused(focused)
             .onKeyPress(.return, phases: .down) { key in
@@ -49,17 +49,15 @@ struct MessageField: View {
                 dismissedDraft = draft
                 return .handled
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 6)
-            .frame(minHeight: 36)
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 18))
+            .padding(.vertical, 5)
+            .frame(minHeight: 28)
             .help(composerHint)
             .accessibilityHint(pickerRoute == nil ? composerHint
                                : "Use the arrow keys to browse skills, Return to choose, or Escape to dismiss.")
             .overlay(alignment: .topLeading) {
                 // Suggestions must not steal focus: the existing editor still owns typing and Return.
                 if pickerRoute != nil {
-                    picker.fixedSize().alignmentGuide(.top) { $0[.bottom] + 6 }
+                    picker.fixedSize().alignmentGuide(.top) { $0[.bottom] + 18 }
                 }
             }
             .layoutPriority(1)
@@ -218,21 +216,41 @@ struct SendMessageButton: View {
     let send: () -> Void
 
     var body: some View {
-        let button = Button(action: send) {
-            Image(systemName: "arrow.up").font(.body.weight(.semibold))
-                .frame(width: 24, height: 24)
-        }
-        return Group {
-            if canSend {
-                button.buttonStyle(.glassProminent)
-            } else {
-                button.buttonStyle(.glass).disabled(true)
-            }
-        }
-        .buttonBorderShape(.circle)
-        .controlSize(.large)
+        Button(action: send) { Image(systemName: "arrow.up") }
+        .buttonStyle(ComposerButton(prominent: true))
+        .disabled(!canSend)
         .accessibilityLabel(steering ? "Send steering message" : "Send message")
         .help(steering ? "Send steering message (Return). Shift-Return inserts a new line."
                        : "Send message (Return). Shift-Return inserts a new line.")
+    }
+}
+
+/// One field that holds the message and its controls.
+struct ComposerBox: ViewModifier {
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        content
+            .padding(.leading, 16)
+            .padding(.trailing, 12)
+            .padding(.vertical, 12)
+            .background(Color.primary.opacity(0.07), in: shape)
+            .overlay { shape.strokeBorder(Color.primary.opacity(0.13)).allowsHitTesting(false) }
+    }
+}
+
+struct ComposerButton: ButtonStyle {
+    var prominent = false
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let filled = prominent && enabled
+        configuration.label
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(filled ? AnyShapeStyle(.white) : AnyShapeStyle(.primary.opacity(enabled ? 0.8 : 0.35)))
+            .frame(width: 28, height: 28)
+            .background(filled ? Color.accentColor : Color.primary.opacity(0.07),
+                        in: .rect(cornerRadius: 8, style: .continuous))
+            .brightness(configuration.isPressed ? -0.08 : 0)
+            .contentShape(Rectangle())
     }
 }

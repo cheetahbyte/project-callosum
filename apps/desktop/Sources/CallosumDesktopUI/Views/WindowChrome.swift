@@ -31,7 +31,6 @@ private struct ToolbarState: Equatable {
 private struct WindowToolbar: ViewModifier {
     let model: AppModel
     let state: ToolbarState
-    @State private var showsHostStatus = false
 
     func body(content: Content) -> some View {
         content
@@ -70,23 +69,33 @@ private struct WindowToolbar: ViewModifier {
                     projectToolbar
                 }
             }
+    }
+
+    @ToolbarContentBuilder private var projectToolbar: some ToolbarContent {
+        if state.hasProject {
+            ToolbarItem(placement: .navigation) { CheckoutButton(model: model) }
+            .sharedBackgroundVisibility(.hidden)
+        }
+    }
+}
+
+/// The checkout menu ahead of the window title.
+private struct CheckoutButton: View {
+    let model: AppModel
+    @State private var showsHostStatus = false
+
+    var body: some View {
+        CheckoutMenu(model: model) { showsHostStatus = true }
+            .buttonStyle(.glass)
+            .buttonBorderShape(.circle)
+            .controlSize(.large)
+            .padding(.leading, 8)
             .alert("Host Status", isPresented: $showsHostStatus) {
                 Button("Check Again") { model.refreshHost() }
                 Button("Done", role: .cancel) {}
             } message: {
                 Text(hostStatus)
             }
-    }
-
-    @ToolbarContentBuilder private var projectToolbar: some ToolbarContent {
-        if state.hasProject {
-            // Its own glass: the system merges it with the icon buttons, even across a ToolbarSpacer.
-            ToolbarItem(placement: .primaryAction) {
-                CheckoutMenu(model: model) { showsHostStatus = true }
-                    .buttonStyle(.glass)
-            }
-            .sharedBackgroundVisibility(.hidden)
-        }
     }
 
     private var hostStatus: String {

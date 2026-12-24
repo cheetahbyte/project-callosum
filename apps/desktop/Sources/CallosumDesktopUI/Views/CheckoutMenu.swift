@@ -11,22 +11,9 @@ struct CheckoutMenu: View {
         LazyMenuButton {
             menuItems
         } label: {
-            if model.workspaceCreation == .loading {
-                Label("Creating Checkout…", systemImage: "hourglass")
-            } else {
-                HStack(spacing: 5) {
-                    Image(systemName: "arrow.triangle.branch")
-                    Text(model.selectedCheckout.map { title(of: $0) } ?? "Checkouts")
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .frame(maxWidth: 140)
-                        .fixedSize()
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                }
-                .padding(.horizontal, 4)
-            }
+            Image(systemName: model.workspaceCreation == .loading ? "hourglass" : "arrow.triangle.branch")
+                .font(.system(size: 14, weight: .medium))
+                .frame(width: 22, height: 22)
         }
         .accessibilityLabel("Switch Checkout")
         .accessibilityValue(checkoutHelp)

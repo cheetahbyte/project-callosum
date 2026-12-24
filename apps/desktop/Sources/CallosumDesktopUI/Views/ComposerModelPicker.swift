@@ -38,18 +38,17 @@ struct TurnModelPicker: View {
     @State private var isPresented = false
 
     var body: some View {
-        Button { isPresented.toggle() } label: {
+        Group {
             if assistantDefault || hostDefault {
-                Text("Choose Model…")
+                Button("Choose Model…") { isPresented.toggle() }
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(hostDefault ? .regular : .large)
             } else {
-                Image(systemName: "cpu")
-                    .font(.system(size: 15, weight: .medium))
-                    .frame(width: 24, height: 24)
+                Button { isPresented.toggle() } label: { Image(systemName: "cpu") }
+                    .buttonStyle(ComposerButton())
             }
         }
-        .buttonStyle(.glass)
-        .buttonBorderShape(assistantDefault || hostDefault ? .capsule : .circle)
-        .controlSize(hostDefault ? .regular : .large)
         .accessibilityLabel("Choose Model")
         .accessibilityValue(title)
         .help("Choose model and reasoning effort · \(title)")

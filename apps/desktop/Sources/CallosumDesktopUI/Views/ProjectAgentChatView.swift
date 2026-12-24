@@ -195,7 +195,7 @@ struct ProjectAgentChatView: View {
         }
         .modifier(ConversationColumn())
         .padding(.top, 6)
-        .padding(.bottom, 18)
+        .padding(.bottom, 12)
     }
 
     @ViewBuilder private var workActions: some View {
@@ -205,33 +205,29 @@ struct ProjectAgentChatView: View {
 
     private var composerControls: some View {
         return HStack(alignment: .bottom, spacing: 8) {
+            MessageField(placeholder: "Message \(chat.entry.name)", draft: $chat.draft, focused: $focused, skills: chat.composerSkills) {
+                chat.send()
+            }
             Menu {
                 workActions
             } label: {
-                Image(systemName: "plus").font(.body.weight(.medium))
-                    .frame(width: 24, height: 24)
+                Image(systemName: "ellipsis")
             }
             .menuIndicator(.hidden)
             .menuStyle(.button)
-            .buttonStyle(.glass)
-            .buttonBorderShape(.circle)
-            .controlSize(.large)
+            .buttonStyle(ComposerButton())
             .fixedSize()
             .disabled(chat.isBusy)
             .accessibilityLabel("Project actions")
             .help("Start a session or take over a conversation")
-
             AttachButton(attachments: $chat.attachments)
-            MessageField(placeholder: "Message \(chat.entry.name)", draft: $chat.draft, focused: $focused, skills: chat.composerSkills) {
-                chat.send()
-            }
-
             if let active = chat.activeTurn {
                 ComposerStopButton(stopping: active.stopRequested) { chat.stop() }
             } else {
                 SendMessageButton(canSend: chat.canSend) { chat.send() }
             }
         }
+        .modifier(ComposerBox())
     }
 
     private var assignmentForm: some View {

@@ -52,15 +52,20 @@ public struct RecentGroup: Equatable, Sendable {
     /// Previous 30 Days and Older, relative to `now`, dropping empty groups.
     /// A time after `now` counts as today.
     public static func group(_ conversations: [ConversationSummary], now: Date, calendar: Calendar) -> [RecentGroup] {
+        group(conversations, updated: \.updated, now: now, calendar: calendar).map { RecentGroup(title: $0.title, conversations: $0.items) }
+    }
+
+    static func group<Item>(_ items: [Item], updated: (Item) -> Date, now: Date, calendar: Calendar) -> [(title: String, items: [Item])] {
         let today = calendar.startOfDay(for: now)
         let titles = ["Today", "Yesterday", "Previous 7 Days", "Previous 30 Days", "Older"]
-        var buckets = Array(repeating: [ConversationSummary](), count: titles.count)
+        var buckets = Array(repeating: [Item](), count: titles.count)
         // Stable: equal times keep the command's order.
-        let sorted = conversations.enumerated().sorted {
-            $0.element.updated != $1.element.updated ? $0.element.updated > $1.element.updated : $0.offset < $1.offset
+        let sorted = items.enumerated().sorted {
+            let (first, second) = (updated($0.element), updated($1.element))
+            return first != second ? first > second : $0.offset < $1.offset
         }.map(\.element)
-        for conversation in sorted {
-            let day = calendar.startOfDay(for: conversation.updated)
+        for item in sorted {
+            let day = calendar.startOfDay(for: updated(item))
             let days = calendar.dateComponents([.day], from: day, to: today).day ?? 0
             let bucket = switch days {
             case ...0: 0
@@ -69,9 +74,9 @@ public struct RecentGroup: Equatable, Sendable {
             case 8...30: 3
             default: 4
             }
-            buckets[bucket].append(conversation)
+            buckets[bucket].append(item)
         }
-        return zip(titles, buckets).filter { !$0.1.isEmpty }.map { RecentGroup(title: $0.0, conversations: $0.1) }
+        return zip(titles, buckets).filter { !$0.1.isEmpty }.map { (title: $0.0, items: $0.1) }
     }
 }
 

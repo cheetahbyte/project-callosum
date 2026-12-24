@@ -18,8 +18,9 @@ struct RunDetail: View {
                 case .loaded(let record):
                     ScrollView {
                         RunRecordView(model: model, record: record)
-                            .padding(20)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .frame(maxWidth: 720, alignment: .leading)
+                            .padding(24)
+                            .frame(maxWidth: .infinity)
                     }
                 }
             }
@@ -32,7 +33,7 @@ private struct RunRecordView: View {
     let record: RunRecord
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 20) {
             header
             if record.isIncomplete {
                 Label {
@@ -46,7 +47,7 @@ private struct RunRecordView: View {
                 }
                 .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(.quinary, in: RoundedRectangle(cornerRadius: 8))
+                .modifier(DetailBox())
             }
             if !record.requests.isEmpty { requests }
             if !record.operations.isEmpty { operations }
@@ -89,6 +90,9 @@ private struct RunRecordView: View {
                 }
             }
         }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .modifier(DetailBox())
     }
 
     private func fact(_ label: String, @ViewBuilder _ value: () -> some View) -> some View {
@@ -140,6 +144,8 @@ private struct RunRecordView: View {
             SectionHeader(title: "Operations", count: record.operations.count)
             ForEach(record.operations, id: \.id) { operation in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Image(systemName: activityIcon(operation.tool)).foregroundStyle(.secondary).frame(width: 16)
+                        .accessibilityHidden(true)
                     Text(operation.tool).fontWeight(.medium)
                     Text(operation.decision).foregroundStyle(.secondary)
                     if operation.isEffectUnknown {
@@ -166,10 +172,12 @@ private struct RunRecordView: View {
             SectionHeader(title: "Calls", count: record.calls.count)
             ForEach(Array(record.calls.enumerated()), id: \.offset) { _, call in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(call.position >= 0 ? String(UInt(call.position) + 1) : "—").monospacedDigit().foregroundStyle(.secondary)
+                    Text(call.position >= 0 ? String(UInt(call.position) + 1) : "—").monospacedDigit().foregroundStyle(.tertiary)
+                    Image(systemName: activityIcon(call.tool)).foregroundStyle(.secondary).frame(width: 16)
+                        .accessibilityHidden(true)
                     Text(call.tool).fontWeight(.medium)
                     if call.state == "unknown" { EffectUnknownBadge() } else { Badge(text: call.state) }
-                    if !call.path.isEmpty { Text(call.path).monospaced().lineLimit(1).truncationMode(.middle) }
+                    if !call.path.isEmpty { Text(call.path).font(.system(size: 12, design: .monospaced)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle) }
                     Spacer()
                 }
             }

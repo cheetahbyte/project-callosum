@@ -206,17 +206,18 @@ private struct MenuBarChat: View {
 
     private var controls: some View {
         HStack(alignment: .bottom, spacing: 8) {
-            AttachButton(attachments: $chat.attachments)
             // The panel is too small for the skill picker; a typed /skill still works.
             MessageField(placeholder: "Message \(chat.assistant.name)", draft: $chat.draft, focused: $focused,
                          skills: nil) { chat.send() }
                 .modifier(RealignsTextAtFullSize())
+            AttachButton(attachments: $chat.attachments)
             if let reply = chat.reply, reply.isRunning {
                 ComposerStopButton(stopping: reply.stopRequested) { chat.stop() }
             } else {
                 SendMessageButton(canSend: chat.canSend) { chat.send() }
             }
         }
+        .modifier(ComposerBox())
     }
 
     private var name: some View {
@@ -260,7 +261,7 @@ private struct MenuBarTurn: View {
             SentAttachments(files: SentAttachment.of(saved: row.saved, sending: row.local?.attachments ?? [], hosted: chat.hostedFiles))
             if let message, !message.isEmpty {
                 Text(message)
-                    .font(.system(size: 15))
+                    .font(.system(size: 13))
                     .textSelection(.enabled)
                     .foregroundStyle(.white)
                     .padding(.horizontal, 14)

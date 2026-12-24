@@ -17,7 +17,7 @@ struct TranscriptCodeBlock: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 Text(verbatim: language ?? "code")
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 Spacer(minLength: 0)
@@ -37,7 +37,8 @@ struct TranscriptCodeBlock: View {
             }
             .padding(.leading, 12)
             .padding(.trailing, 4)
-            .padding(.top, 2)
+            .frame(minHeight: 31)
+            Divider()
             if let proposal, !showCode {
                 proposal
             } else if diagram && !showCode {
@@ -46,7 +47,7 @@ struct TranscriptCodeBlock: View {
                 source
             }
         }
-        .background(.quaternary.opacity(0.4), in: shape)
+        .background(Color.primary.opacity(0.03), in: shape)
         .overlay {
             shape.strokeBorder(contrast == .increased ? AnyShapeStyle(.secondary) : AnyShapeStyle(.separator.opacity(0.6)))
                 .allowsHitTesting(false)
@@ -72,14 +73,25 @@ struct TranscriptCodeBlock: View {
 
     private var source: some View {
         ScrollView(.horizontal) {
-            Text(CodeHighlighter.highlight(displayed, language: language))
-                .font(.system(size: 13, design: .monospaced))
-                .lineSpacing(3)
-                .fixedSize()
-                .padding(.horizontal, 12)
-                .padding(.top, 4)
-                .padding(.bottom, 12)
+            HStack(alignment: .top, spacing: 10) {
+                Text(verbatim: lineNumbers)
+                    .foregroundStyle(.tertiary)
+                    .multilineTextAlignment(.trailing)
+                    .textSelection(.disabled)
+                    .accessibilityHidden(true)
+                Text(CodeHighlighter.highlight(displayed, language: language))
+            }
+            .font(.system(size: 12, design: .monospaced))
+            .lineSpacing(4)
+            .fixedSize()
+            .padding(.horizontal, 12)
+            .padding(.vertical, 11)
         }
+    }
+
+    private var lineNumbers: String {
+        let count = displayed.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).count
+        return (1...max(1, count)).map(String.init).joined(separator: "\n")
     }
 
     /// The line break before the closing fence would show as an empty last line.

@@ -138,3 +138,14 @@ extension Checkout {
 }
 
 func shortHash(_ text: String) -> String { String(text.prefix(7)) }
+
+/// The hairline box that code, diffs and record facts share.
+struct DetailBox: ViewModifier {
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        content
+            .background(Color.primary.opacity(0.03), in: shape)
+            .clipShape(shape)
+            .overlay { shape.strokeBorder(.separator.opacity(0.6)).allowsHitTesting(false) }
+    }
+}

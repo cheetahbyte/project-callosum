@@ -42,7 +42,15 @@ struct LiveReplyWork: View {
     }
 }
 
-/// Model use and recent operations, newest last.
+func activityIcon(_ tool: String) -> String {
+    switch tool {
+    case "read", "computer_read": "doc.text"
+    case "grep", "find", "list": "magnifyingglass"
+    case "edit", "write", "computer_edit": "pencil"
+    default: "terminal"
+    }
+}
+
 struct ReplyWorkDetails: View {
     let work: ReplyWork
     private static let shown = 8
@@ -51,14 +59,13 @@ struct ReplyWorkDetails: View {
     var body: some View {
         let hidden = showsAll ? 0 : max(0, work.operations.count - Self.shown)
         VStack(alignment: .leading, spacing: 10) {
-            Text(Self.modelUse(work)).monospacedDigit()
             if hidden > 0 {
                 Button("Show \(hidden) Earlier") { showsAll = true }.buttonStyle(.link)
             } else if work.omittedOperations > 0 {
                 Text("\(work.omittedOperations) earlier operations not shown")
             }
-            if work.operations.isEmpty { Text("No files or commands used yet") }
             ForEach(work.operations.dropFirst(hidden)) { WorkOperationRow(operation: $0) }
+            if work.requests > 0 || work.usage != nil { Text(Self.modelUse(work)).monospacedDigit() }
         }
         .font(.callout)
         .foregroundStyle(.secondary)
@@ -84,8 +91,8 @@ private struct WorkOperationRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline, spacing: 7) {
-                Image(systemName: icon).frame(width: 14).accessibilityLabel(stateName)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: icon).frame(width: 16).accessibilityLabel(stateName)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(title).foregroundStyle(operation.isRunning ? .primary : .secondary)
@@ -113,7 +120,7 @@ private struct WorkOperationRow: View {
                     OutputPreview(name: "Output", text: operation.stdout)
                     OutputPreview(name: "Error output", text: operation.stderr)
                 }
-                .padding(.leading, 21)
+                .padding(.leading, 24)
             }
         }
     }
@@ -136,8 +143,7 @@ private struct WorkOperationRow: View {
 
     private var icon: String {
         switch operation.state {
-        case .running: "circle.dotted"
-        case .succeeded: "checkmark"
+        case .running, .succeeded: activityIcon(operation.tool)
         case .failed: "exclamationmark.triangle"
         case .cancelled: "stop.circle"
         case .unconfirmed: "questionmark.circle"

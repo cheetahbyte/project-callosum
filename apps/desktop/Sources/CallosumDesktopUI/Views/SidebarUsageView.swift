@@ -4,7 +4,8 @@ struct SidebarUsageView: View {
     let rows: [SidebarUsageRow]
 
     var body: some View {
-        VStack(spacing: 4) {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        VStack(spacing: 3) {
             ForEach(rows) { row in
                 HStack(spacing: 5) {
                     mark(for: row.mark)
@@ -13,19 +14,20 @@ struct SidebarUsageView: View {
                     Text(row.label)
                         .lineLimit(1)
                         .truncationMode(.tail)
-                        .frame(width: 70, alignment: .leading)
-                    meter(for: row)
+                        .foregroundStyle(.primary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    meter(for: row).frame(width: 42)
                     // Allow two fractional digits without moving the percentage column.
                     Text(verbatim: 99.99.formatted(.percent.scale(1).precision(.fractionLength(0...2))))
                         .hidden()
                         .overlay(alignment: .trailing) {
                             Text(row.percent)
-                                .foregroundStyle(.primary)
+                                .foregroundStyle(row.isWarning ? AnyShapeStyle(.orange) : AnyShapeStyle(.primary))
                         }
                         .monospacedDigit()
                         .fixedSize()
                 }
-                .font(.caption)
+                .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(.secondary)
                 .frame(minHeight: 18)
                 .contentShape(Rectangle())
@@ -35,8 +37,12 @@ struct SidebarUsageView: View {
                 .accessibilityValue(Text(verbatim: row.detail))
             }
         }
-        .padding(.leading, 19)
-        .padding(.trailing, 11)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 7)
+        .background(Color.primary.opacity(0.05), in: shape)
+        .overlay { shape.strokeBorder(Color.primary.opacity(0.08)) }
+        .padding(.horizontal, 8)
+        .padding(.bottom, 8)
     }
 
     @ViewBuilder private func mark(for mark: SidebarUsageRow.Mark) -> some View {

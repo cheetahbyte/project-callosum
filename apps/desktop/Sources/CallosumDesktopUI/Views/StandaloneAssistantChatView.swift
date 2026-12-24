@@ -157,12 +157,11 @@ struct StandaloneAssistantChatView: View {
         }
         .modifier(ConversationColumn())
         .padding(.top, 6)
-        .padding(.bottom, 18)
+        .padding(.bottom, 12)
     }
 
     private var composerControls: some View {
         HStack(alignment: .bottom, spacing: 8) {
-            AttachButton(attachments: $chat.attachments).disabled(chat.isActive == false)
             MessageField(placeholder: "Message \(chat.assistant.name)", draft: $chat.draft, focused: $focused, skills: chat.composerSkills) {
                 chat.send()
             }
@@ -171,6 +170,7 @@ struct StandaloneAssistantChatView: View {
                 TurnModelPicker(choice: $chat.modelChoice, isNew: true, discover: { try await chat.models() })
                     .disabled(chat.isActive != true)
             }
+            AttachButton(attachments: $chat.attachments).disabled(chat.isActive == false)
             if let reply = chat.reply, reply.isRunning {
                 ComposerStopButton(stopping: reply.stopRequested) { chat.stop() }
                     .disabled(!chat.canStop)
@@ -178,6 +178,7 @@ struct StandaloneAssistantChatView: View {
                 SendMessageButton(canSend: chat.canSend) { chat.send() }
             }
         }
+        .modifier(ComposerBox())
     }
 }
 

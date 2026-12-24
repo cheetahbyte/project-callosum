@@ -81,11 +81,9 @@ private struct ConversationOverview: ViewModifier {
             .onGeometryChange(for: CGSize.self, of: \.size) { viewport = $0 }
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
-                    // A toggle, so the button stays highlighted while the card is showing.
-                    Toggle("Overview", systemImage: "list.bullet.rectangle",
-                           isOn: Binding(get: { visible }, set: { isHidden = !$0 }))
-                    .toggleStyle(.button)
+                    Button("Overview", systemImage: "list.bullet.rectangle") { isHidden = visible }
                     .labelStyle(.iconOnly)
+                    .accessibilityValue(visible ? "Shown" : "Hidden")
                     .help(hasContent ? (visible ? "Hide Overview" : "Show Overview") : "Nothing to show yet")
                     .disabled(!hasContent)
                 }

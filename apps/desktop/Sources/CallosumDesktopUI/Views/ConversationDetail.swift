@@ -48,7 +48,7 @@ struct ConversationDetail: View {
     private func transcript(_ turns: [Turn], historyError: Bool = false) -> some View {
         let rows = TranscriptRow.rows(turns, session: nil, hosted: model.composerHostedRun)
         return TranscriptScrollView {
-            LazyVStack(alignment: .leading, spacing: 36) {
+            LazyVStack(alignment: .leading, spacing: 28) {
                 if historyError, let id {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Couldn’t load the saved messages.").foregroundStyle(.secondary)
@@ -58,7 +58,13 @@ struct ConversationDetail: View {
                 } else if rows.isEmpty {
                     Text("No messages yet.").foregroundStyle(.secondary)
                 }
-                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                let dates = TranscriptDates.shown(rows.map { $0.saved?.runID }, in: model.timeline.value)
+                ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+                    if let date = dates[index] {
+                        Text(date, format: .dateTime.weekday().month().day().hour().minute())
+                            .font(.system(size: 11)).foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity)
+                    }
                     if let hosted = row.hosted {
                         HostedRunPanel(model: model, run: hosted, saved: row.saved)
                     } else if let turn = row.saved {
@@ -73,7 +79,7 @@ struct ConversationDetail: View {
 }
 
 struct ConversationColumn: ViewModifier {
-    private static let textWidth: CGFloat = 720
+    private static let textWidth: CGFloat = 568
     private static let inset: CGFloat = 24
     static let maximumWidth = textWidth + 2 * inset
 
@@ -82,6 +88,21 @@ struct ConversationColumn: ViewModifier {
             .frame(maxWidth: Self.textWidth, alignment: .leading)
             .padding(.horizontal, Self.inset)
             .frame(maxWidth: .infinity)
+    }
+}
+
+enum TranscriptDates {
+    /// The start of the first run, and of each that follows a pause of an hour or more.
+    static func shown(_ runs: [String?], in timeline: Timeline?) -> [Int: Date] {
+        let starts = Dictionary((timeline?.runs ?? []).map { ($0.runID, $0.startedAt) }, uniquingKeysWith: { first, _ in first })
+        var shown: [Int: Date] = [:]
+        var previous: Date?
+        for (index, run) in runs.enumerated() {
+            guard let run, let start = starts[run] else { continue }
+            if previous.map({ start.timeIntervalSince($0) >= 3600 }) ?? true { shown[index] = start }
+            previous = start
+        }
+        return shown
     }
 }
 
@@ -124,19 +145,20 @@ struct UserBubble: View {
     var attachments: [SentAttachment] = []
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 16)
+        let shape = RoundedRectangle(cornerRadius: 17, style: .continuous)
         HStack {
-            Spacer(minLength: 48)
+            Spacer(minLength: 120)
             VStack(alignment: .trailing, spacing: 5) {
                 if let label { Text(label).font(.caption).foregroundStyle(.secondary) }
                 SentAttachments(files: attachments)
                 Text(text)
-                    .font(.system(size: 15))
-                    .lineSpacing(3)
+                    .font(.system(size: 13))
+                    .lineSpacing(2)
                     .textSelection(.enabled)
-                    .padding(.horizontal, 14)
+                    .padding(.horizontal, 16)
                     .padding(.vertical, 10)
-                    .background(.quaternary, in: shape)
+                    .background(Color.primary.opacity(0.07), in: shape)
+                    .overlay { shape.strokeBorder(Color.primary.opacity(0.1)).allowsHitTesting(false) }
                     .accessibilityLabel(label.map { "You, \($0): \(text)" } ?? "You: \(text)")
             }
         }
@@ -177,8 +199,10 @@ private struct TurnView: View {
                 }
             } else {
                 let reply = TranscriptAnswer(saved: turn)
-                TranscriptReply(reply: reply, model: model, runID: turn.runID) {
-                    TranscriptOutcome(outcome: turn.outcome, hasAnswer: !reply.final.isEmpty)
+                TranscriptReply(reply: reply, model: model, runID: turn.runID, unfinished: turn.outcome == "unfinished") {
+                    if turn.outcome != "unfinished" || turn.runID.isEmpty {
+                        TranscriptOutcome(outcome: turn.outcome, hasAnswer: !reply.final.isEmpty)
+                    }
                 }
             }
         }
@@ -191,16 +215,16 @@ struct TranscriptReply<Status: View>: View {
     private var text: String { reply.final }
     let model: AppModel?
     let runID: String?
+    var unfinished = false
     var dismiss: (() -> Void)?
     /// What the run did, while this app still holds it.
     var work: ReplyWork?
     @ViewBuilder let status: () -> Status
 
-    private var hasRun: Bool { model != nil && runID?.isEmpty == false }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            CompletedReplyWork(reply: reply, work: work)
+            CompletedReplyWork(reply: reply, work: work, model: model, runID: runID, unfinished: unfinished)
+                .id(runID)
                 .padding(.bottom, text.isEmpty ? 0 : 4)
             if !text.isEmpty {
                 AssistantMarkdown(text)
@@ -208,28 +232,12 @@ struct TranscriptReply<Status: View>: View {
             }
             status()
             TurnScreenshots(runID: runID, tools: reply.tools, source: model?.evidence)
-            if !text.isEmpty || hasRun || dismiss != nil {
+            if !text.isEmpty || dismiss != nil {
                 HStack(spacing: 0) {
                     if !text.isEmpty {
                         TranscriptCopyButton(title: "Copy original answer", text: text)
                     }
-                    if hasRun || dismiss != nil {
-                        Menu {
-                            if let model, let runID, hasRun {
-                                Button("Open Run") { model.openRun(runID) }
-                            }
-                            if let dismiss { Button("Dismiss", action: dismiss) }
-                        } label: {
-                            Label("Reply actions", systemImage: "ellipsis")
-                                .labelStyle(.iconOnly)
-                                .frame(width: 28, height: 28)
-                                .contentShape(Rectangle())
-                        }
-                        .menuStyle(.borderlessButton)
-                        .menuIndicator(.hidden)
-                        .fixedSize()
-                        .help("Reply actions")
-                    }
+                    if let dismiss { Button("Dismiss", action: dismiss).buttonStyle(.plain) }
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -239,31 +247,100 @@ struct TranscriptReply<Status: View>: View {
     }
 }
 
-/// Preserve the live detail when available. Reopened turns use the safe summary.
 struct CompletedReplyWork: View {
     let reply: TranscriptAnswer
     let work: ReplyWork?
+    var model: AppModel?
+    var runID: String?
+    var unfinished = false
+    @State private var expanded = false
+    @State private var record: RunRecord?
+    @State private var unavailable = false
+
+    private var title: String {
+        guard unfinished else { return reply.title }
+        if unavailable { return "Status unavailable" }
+        guard let record else { return "Checking status…" }
+        return record.isIncomplete ? "No longer running" : record.status.capitalized
+    }
 
     var body: some View {
         let hasDetails = work?.operations.isEmpty == false
-        let updates = hasDetails ? reply.commentary : reply.updates
-        if hasDetails || !updates.isEmpty {
-            DisclosureGroup {
-                VStack(alignment: .leading, spacing: 8) {
-                    ForEach(Array(updates.enumerated()), id: \.offset) { _, update in
-                        Text(update).textSelection(.enabled)
+        let canRead = model != nil && runID?.isEmpty == false
+        VStack(alignment: .leading, spacing: 6) {
+            if hasDetails || !reply.updates.isEmpty || (unfinished && canRead) {
+                DisclosureGroup(isExpanded: $expanded) { steps } label: {
+                    if unfinished, record?.live == true {
+                        TranscriptWorking(title: record?.calls.last?.activityTitle ?? "Working…")
+                    } else {
+                        Text(title).monospacedDigit()
                     }
-                    if let work, !work.operations.isEmpty { ReplyWorkDetails(work: work) }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 8)
-            } label: {
-                Text(reply.title).monospacedDigit()
+                .disclosureGroupStyle(ReplyWorkDisclosure())
             }
-            .disclosureGroupStyle(ReplyWorkDisclosure())
-            .font(.callout)
-            .foregroundStyle(.secondary)
         }
+        .font(.callout)
+        .foregroundStyle(.secondary)
+        .task(id: unfinished || expanded) {
+            guard unfinished || expanded, !hasDetails, canRead, let runID, let tool = model?.callosum,
+                  let checkout = model?.selectedCheckout else { return }
+            let client = Callosum(executable: tool, checkout: checkout.url)
+            repeat {
+                let result = try? await client.run(runID)
+                guard !Task.isCancelled else { return }
+                guard let snapshot = result else {
+                    record = nil
+                    unavailable = true
+                    return
+                }
+                unavailable = false
+                record = snapshot
+                guard snapshot.live else {
+                    if unfinished, !snapshot.isIncomplete { model?.reloadDetail() }
+                    return
+                }
+                try? await Task.sleep(for: .seconds(3))
+            } while !Task.isCancelled
+        }
+    }
+    @ViewBuilder private var steps: some View {
+        let hasDetails = work?.operations.isEmpty == false
+        VStack(alignment: .leading, spacing: 6) {
+            if hasDetails, let work {
+                ReplyWorkDetails(work: work)
+            } else if let record, !record.calls.isEmpty {
+                ForEach(Array(record.calls.suffix(6).enumerated()), id: \.offset) { _, call in
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Image(systemName: activityIcon(call.tool)).frame(width: 16).accessibilityHidden(true)
+                        Text(call.activityTitle).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+                    }
+                    .help(call.path)
+                }
+            } else if reply.updates.isEmpty {
+                Text("No recorded steps available")
+            }
+            ForEach(Array(reply.commentary.enumerated()), id: \.offset) { _, update in
+                Text(update).textSelection(.enabled)
+            }
+            if !hasDetails, record?.calls.isEmpty != false, reply.updates.count > reply.commentary.count {
+                Text(reply.updates.dropFirst(reply.commentary.count).joined(separator: " · "))
+                    .textSelection(.enabled)
+            }
+        }
+        .padding(.vertical, 5)
+    }
+}
+
+private extension RunRecord.Call {
+    var activityTitle: String {
+        let target = path.isEmpty || path == "." ? "" : " " + URL(fileURLWithPath: path).lastPathComponent
+        let issue = ["failed", "unknown", "cancelled"].contains(state) ? " · " + state : ""
+        let verb = switch tool {
+        case "read" where !target.isEmpty: "Reading"
+        case "write" where !target.isEmpty, "edit" where !target.isEmpty: "Editing"
+        default: ReplyWork.label(tool)
+        }
+        return verb + target + issue
     }
 }
 
@@ -287,7 +364,9 @@ struct ReplyWorkDisclosure: DisclosureGroupStyle {
             .buttonStyle(.plain)
             .accessibilityValue(configuration.isExpanded ? "Expanded" : "Collapsed")
             .accessibilityHint(hint)
-            if configuration.isExpanded { configuration.content }
+            if configuration.isExpanded {
+                configuration.content
+            }
         }
     }
 }
@@ -331,7 +410,8 @@ struct TranscriptOutcome: View {
         case "cancelled", "stopped": "Stopped."
         case "interrupted", "incomplete": "The reply didn’t finish. Send a follow-up to continue."
         case "failed": linksToRun ? "The reply failed. Check Activity for the cause." : "The reply failed."
-        default: hasAnswer ? "This reply may be incomplete." : "No finished reply was recorded."
+        case "unfinished": "Unfinished run"
+        default: hasAnswer ? nil : "Status unavailable"
         }
     }
 }
@@ -362,14 +442,14 @@ private struct Composer: View {
             }
             if !steering { DraftAttachments(attachments: $model.attachments) }
             HStack(alignment: .bottom, spacing: 8) {
-                if !steering { AttachButton(attachments: $model.attachments) }
-                if model.selectedCheckout != nil {
-                    ComposerModelPicker(model: model, isNew: isNew)
-                }
                 MessageField(placeholder: placeholder, draft: $model.draft, focused: $focused,
                              skills: model.composerSkills, steering: steering,
                              pickerScope: model.composerKey, send: send)
-                HStack(spacing: 4) {
+                HStack(spacing: 8) {
+                    if model.selectedCheckout != nil {
+                        ComposerModelPicker(model: model, isNew: isNew)
+                    }
+                    if !steering { AttachButton(attachments: $model.attachments) }
                     if let hosted, hosted.canStop {
                         ComposerStopButton(stopping: hosted.stopRequested || hosted.status == .stopping) {
                             model.stopHostedRun(hosted.id)
@@ -378,10 +458,11 @@ private struct Composer: View {
                     SendMessageButton(canSend: canSend, steering: steering, send: send)
                 }
             }
+            .modifier(ComposerBox())
         }
         .modifier(ConversationColumn())
         .padding(.top, 6)
-        .padding(.bottom, 18)
+        .padding(.bottom, 12)
         .modifier(AcceptsAttachments(attachments: $model.attachments, focused: focused, enabled: !steering))
         .onChange(of: model.wantsComposerFocus, initial: true) { _, wants in
             guard wants else { return }
@@ -411,12 +492,9 @@ struct ComposerStopButton: View {
 
     var body: some View {
         Button(action: stop) {
-            Image(systemName: "stop.fill").font(.body.weight(.semibold))
-                .frame(width: 24, height: 24)
+            Image(systemName: "stop.fill")
         }
-        .buttonStyle(.glass)
-        .buttonBorderShape(.circle)
-        .controlSize(.large)
+        .buttonStyle(ComposerButton())
         .disabled(stopping)
         .accessibilityLabel(stopping ? "Stopping" : "Stop reply")
         .help(stopping ? "Stopping…" : "Stop this reply")

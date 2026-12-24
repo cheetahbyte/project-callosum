@@ -8,15 +8,17 @@ struct FileDetail: View {
     var body: some View {
         Group {
             if let file = model.selectedFile {
-                VStack(alignment: .leading, spacing: 0) {
-                    header(file)
-                    Divider()
-                    runs
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-                    Divider()
-                    DiffView(diff: file.diff)
+                VStack(alignment: .leading, spacing: 16) {
+                    runs.padding(.horizontal, 4)
+                    VStack(alignment: .leading, spacing: 0) {
+                        header(file)
+                        Divider()
+                        DiffView(diff: file.diff)
+                    }
+                    .modifier(DetailBox())
                 }
+                .padding([.horizontal, .bottom], 20)
+                .padding(.top, 8)
             } else {
                 ContentUnavailableView("File Not in Review", systemImage: "doc.questionmark",
                                        description: Text("\(path) is not among the checkout's current changes."))
@@ -26,7 +28,7 @@ struct FileDetail: View {
 
     private func header(_ file: ReviewFile) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(file.path).font(.headline.monospaced()).textSelection(.enabled).lineLimit(2).truncationMode(.head)
+            Text(file.path).font(.system(size: 12, weight: .semibold, design: .monospaced)).textSelection(.enabled).lineLimit(2).truncationMode(.head)
             Badge(text: file.status)
             if file.truncated {
                 Label("truncated", systemImage: "scissors")
@@ -37,11 +39,12 @@ struct FileDetail: View {
             Spacer()
             if case .loaded(.ready(let snapshot)) = model.review {
                 Text("\(snapshot.branch.isEmpty ? "detached" : snapshot.branch) @ \(shortHash(snapshot.head))")
-                    .font(.callout.monospaced())
+                    .font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(.secondary)
             }
         }
-        .padding(14)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
     }
 
     @ViewBuilder private var runs: some View {
@@ -99,11 +102,12 @@ private struct DiffView: View {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
                         Text(line.isEmpty ? " " : line)
-                            .font(.system(.callout, design: .monospaced))
+                            .font(.system(size: 12, design: .monospaced))
+                            .padding(.vertical, 1.5)
                             .foregroundStyle(Self.foreground(line))
                             .padding(.horizontal, 12)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Self.tint(line))
+                            .background(Self.tint(line), in: Rectangle())
                     }
                 }
                 .textSelection(.enabled)
