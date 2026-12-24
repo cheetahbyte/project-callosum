@@ -135,7 +135,7 @@ struct ChatView: View {
                 .frame(width: 34, height: 34)
                 .background(ready || stops ? AnyShapeStyle(tint) : AnyShapeStyle(.quaternary), in: .circle)
                 .frame(width: 44, height: 44).contentShape(.circle)
-                .disabled(!ready && !stops)
+                .disabled((!ready && !stops) || (stops && open?.stopping == true))
         }
         .padding(.leading, 18).padding(.trailing, 1)
         .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 23))

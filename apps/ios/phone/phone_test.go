@@ -293,6 +293,25 @@ func TestStopEndsTheTurn(t *testing.T) {
 	})
 }
 
+func TestStopEndsATurnThatHasNotAnswered(t *testing.T) {
+	m := newMac(t, func(last string, r output) {
+		if strings.Contains(last, "Hello") {
+			r.end("Hi.")
+			return
+		}
+		<-r.r.Context().Done()
+	})
+	p := m.paired(t)
+	p.Open(mainPrefix + m.ada)
+	p.Send("Hello")
+	p.until("first reply", func(s State) bool { return s.says(kindReply, "Hi.") && !s.Open.Working })
+	p.Send("Think")
+	p.until("second turn", func(s State) bool { return s.says(kindMine, "Think") && s.Open.Activity == "Thinking" })
+	p.Stop()
+	p.until("sign of stopping", func(s State) bool { return s.Open.Stopping && s.Open.Activity == "Stopping" })
+	p.until("stopped turn", func(s State) bool { return !s.Open.Working })
+}
+
 func TestProjectChatIsListedAndRead(t *testing.T) {
 	m := newMac(t, func(_ string, r output) { r.end("Planted.") })
 	project := filepath.Join(t.TempDir(), "garden")

@@ -44,7 +44,7 @@ struct Chat: Decodable, Identifiable {
 
 struct OpenChat: Decodable {
     let id: String
-    let loading, working, canSend: Bool
+    let loading, working, stopping, canSend: Bool
     let messages: [Message]
     let activity, problem, unsent: String
     let questions: [Question]

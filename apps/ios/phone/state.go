@@ -65,6 +65,7 @@ type OpenChat struct {
 	Loading   bool       `json:"loading"`
 	Messages  []Message  `json:"messages"`
 	Working   bool       `json:"working"`
+	Stopping  bool       `json:"stopping"`
 	Activity  string     `json:"activity"`
 	Questions []Question `json:"questions"`
 	CanSend   bool       `json:"can_send"`

@@ -102,6 +102,7 @@ type live struct {
 	tools   map[string]string
 	order   []string
 	steered []string
+	stops   bool // asked to stop; the host confirms it by ending the turn
 }
 
 // New returns the app. It connects once it is active.
@@ -506,6 +507,9 @@ func (l *live) apply(f wire.Frame) {
 }
 
 func (l *live) activity() string {
+	if l.stops {
+		return "Stopping"
+	}
 	for _, id := range slices.Backward(l.order) {
 		if name := l.tools[id]; name != "" {
 			return toolLabel(name)
@@ -601,12 +605,20 @@ func (a *App) Stop() {
 	if o == nil || o.assistant == "" || host == nil {
 		return
 	}
+	turn := o.live
+	if turn != nil {
+		turn.stops = true
+		a.drawLocked()
+	}
 	go func() {
 		call, cancel := context.WithTimeout(ctx, callTimeout)
 		defer cancel()
 		if _, err := host.StopAssistantChat(call, o.assistant); err != nil {
 			a.mu.Lock()
 			defer a.mu.Unlock()
+			if turn != nil {
+				turn.stops = false
+			}
 			o.problem = "Could not confirm the stop: " + describe(err)
 			a.drawLocked()
 		}
@@ -743,7 +755,7 @@ func (a *App) openLocked() *OpenChat {
 		view.Working, view.Activity = true, "Sending"
 	}
 	if l := o.live; l != nil {
-		view.Working, view.Activity = true, l.activity()
+		view.Working, view.Stopping, view.Activity = true, l.stops, l.activity()
 		if l.text != "" && o.view.Turns[len(o.view.Turns)-1].Answer == "" {
 			view.Messages = append(view.Messages, replies(l.run, l.text, l.ends, true)...)
 		}
