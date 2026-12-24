@@ -225,12 +225,12 @@ func (a *app) flyingFace(c *chat, color *ui.Signal[float32], dark bool) func() {
 		if dark {
 			ink = s.Hex("#FFFFFF")
 		}
-		outline, err := ui.ParseSVG([]byte(trayAvatar(c.look)))
+		outline, err := ui.ParseSVG([]byte(trayAvatar(c.look.Peek())))
 		ui.Box().Style(square(menuFace)).Children(func() {
 			if err == nil {
 				ui.Icon(outline).Style(s.Position(s.Absolute), s.Top(0), s.Left(0), square(menuFace), s.TextColor(ink), s.Opacity(func() float32 { return 1 - color.Get() }))
 			}
-			ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Opacity(color)).Children(func() { a.face(c).view(menuFace) })
+			ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Opacity(color)).Children(func() { a.faceView(c, menuFace) })
 		})
 	}
 }
@@ -287,7 +287,7 @@ func (a *app) menuChat(c *chat) {
 		field.Focus()
 	})
 	ui.Column().Style(s.Position(s.Absolute), s.Top(menuFaceTop), s.Left(0), s.Right(0), s.Align(s.Center)).PassThrough(true).Children(func() {
-		ui.Box().Style(s.When(func() bool { return !a.menu.landed.Get() }, s.Opacity(0))).Children(func() { a.face(c).view(menuFace) })
+		ui.Box().Style(s.When(func() bool { return !a.menu.landed.Get() }, s.Opacity(0))).Children(func() { a.faceView(c, menuFace) })
 		ui.Text(c.title).Style(s.Opacity(a.menu.name), s.Margin(-5, 0, 0, 0), s.FontSize(15), s.FontWeight(s.Medium), s.Padding(4, 12), s.Radius(15), styleOnGlass, s.Background(colPill))
 	})
 	iconButton(iconPanel, "Open chat", 18, openChat).Style(s.Position(s.Absolute), s.Top(12), s.Right(12), square(36), s.Radius(18), s.TextColor(colText), styleOnGlass)

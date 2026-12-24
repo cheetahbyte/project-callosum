@@ -69,3 +69,5 @@ func (m nativeMascot) render(working bool, now time.Time) (*image.RGBA, error) {
 	m.avatar.SetState(state)
 	return m.avatar.Render(now)
 }
+
+func (m nativeMascot) close() { m.avatar.Close() }

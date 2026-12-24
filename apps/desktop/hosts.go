@@ -50,7 +50,7 @@ type pairedHost struct {
 	state   *ui.Signal[hostState]
 	problem *ui.Signal[string]
 	client  *client.Client // nil until its credential was read
-	poll    poll
+	poll    assistantRead
 	removed bool
 }
 
@@ -90,7 +90,7 @@ func (a *app) connect(h *pairedHost) {
 				return
 			}
 			h.client = c
-			a.refreshHost(h)
+			a.refreshHost(h, false)
 		})
 	}()
 }
@@ -117,17 +117,16 @@ func openHost(store credentials, address string) (*client.Client, error) {
 func (a *app) pollHosts() {
 	for _, h := range a.hosts.Peek() {
 		if h.client != nil {
-			a.refreshHost(h)
+			a.refreshHost(h, false)
 		}
 	}
 	a.ui.After(hostPoll, a.pollHosts)
 }
 
-func (a *app) refreshHost(h *pairedHost) {
-	if h.poll.reading || h.client == nil {
+func (a *app) refreshHost(h *pairedHost, urgent bool) {
+	if h.client == nil || !h.poll.start(urgent) {
 		return
 	}
-	h.poll.reading = true
 	c := h.client
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctx, readTimeout)
@@ -137,9 +136,16 @@ func (a *app) refreshHost(h *pairedHost) {
 			return
 		}
 		a.ui.Post(func() {
+			if h.removed {
+				return
+			}
+			if h.poll.superseded() {
+				a.refreshHost(h, false)
+				return
+			}
 			h.poll.done(err)
 			switch {
-			case h.removed || h.client != c:
+			case h.client != c:
 			case err != nil:
 				if h.state.Peek() == hostConnecting || h.poll.failures >= 2 || refused(err) {
 					h.state.Set(hostOffline)

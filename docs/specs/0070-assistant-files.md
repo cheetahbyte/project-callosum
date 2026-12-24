@@ -12,12 +12,13 @@ At `c2217bf`, instructions are in SQLite ([0057](0057-assistant-profiles.md)) an
 $CALLOSUM_HOME/assistant-chats/ASSISTANT_ID/
   SOUL.md      YAML header (version: 1, name, description), then standing instructions
   MEMORY.md    free-form Markdown, at most 32,000 characters
+  avatar.json  optional avatar definition ([0061](0061-avatar-proposals.md))
 ```
 
-This is the existing working directory of the main chat ([0058](0058-standalone-assistant-chats.md)), so file tools reach both files without a new tool or a wider boundary.
+This is the existing working directory of the main chat ([0058](0058-standalone-assistant-chats.md)), so file tools reach all three files without a new tool or a wider boundary.
 
-- **The files are authoritative** for description, instructions and memory. SQLite keeps no copy of them. It stays authoritative for identity, unique name, archive state, selected skills, avatar, projects, responsibilities, integrations and history. The `name` in `SOUL.md` is informative; editing it renames nothing.
-- **Skills stay in SQLite** because they refer to what is installed on this machine. **Avatars stay in SQLite** because only the user applies one ([0061](0061-avatar-proposals.md)).
+- **The files are authoritative** for description, instructions and memory. SQLite keeps no copy of them. It stays authoritative for identity, unique name, archive state, selected skills, projects, responsibilities, integrations and history. The `name` in `SOUL.md` is informative; editing it renames nothing.
+- **Skills stay in SQLite** because they refer to what is installed on this machine. **Avatar designs live in `avatar.json`** and can be edited in main chat, with a text editor, or through Apply ([0061](0061-avatar-proposals.md)).
 - **Creation** writes both files. `MEMORY.md` starts empty.
 
 ## Behavior
@@ -25,7 +26,7 @@ This is the existing working directory of the main chat ([0058](0058-standalone-
 - **Reading.** Every new turn or run that receives assistant memory today reads the current `MEMORY.md`. Instructions keep the scope defined in 0057. Memory is quoted as context, not as instructions. An edit applies from the next turn; earlier prompts are unchanged.
 - **Writing.** The main chat tells the assistant what the two files are for and to record durable facts when asked or clearly useful. The edit is an ordinary, visible tool call in the transcript. Project work does not get write access to the files through its file tools. Native shell access is not sandboxed ([ADR 0011](../adr/0011-trusted-agents.md)).
 - **Conflicts.** A save that carries the revision it loaded is refused when the profile has changed since, and the desktop keeps the draft. The desktop always sends it; for the CLI it is optional.
-- **Damage.** A missing, oversized, non-UTF-8, linked or unparsable file refuses the turn before any model request and names the file to repair. It is never replaced with defaults or an older value.
+- **Damage (SOUL.md and MEMORY.md).** A missing, oversized, non-UTF-8, linked or unparsable file refuses the turn before any model request and names the file to repair. It is never replaced with defaults or an older value.
 - **Privacy.** Diagnostics name files, never their contents.
 
 ## Replaced commands

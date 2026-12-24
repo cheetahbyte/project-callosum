@@ -1,7 +1,11 @@
 package runtime_test
 
 import (
+	"database/sql"
+	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -97,5 +101,100 @@ func TestAssistantAvatarCustomLookPersistsAndGuidesRevisions(t *testing.T) {
 	}
 	if err := reopened.SetAssistantAvatarJSON(ctx, ada.ID, rectangularAvatar); !errors.Is(err, runtime.ErrAssistantArchived) {
 		t.Fatalf("archived assistant: %v", err)
+	}
+}
+
+func TestMainChatWritesAvatarFile(t *testing.T) {
+	rt, checkout, data := host(t, runtime.Seams{})
+	ada := createAssistant(t, rt, "ada")
+	bob := createAssistant(t, rt, "bob")
+	path := filepath.Join(filepath.Dir(soulPath(t, rt, ada.ID)), "avatar.json")
+	const definition = `{"shape":"sprout","material":"fluffy","color":"#10b981"}`
+	checkArgs, _ := json.Marshal(map[string]string{"definition": definition})
+	writeArgs, _ := json.Marshal(map[string]string{"path": "avatar.json", "content": definition})
+	gateway := newScripted(t, func(n int, req wire.Request) string {
+		switch n {
+		case 0:
+			for _, want := range []string{"avatar.json", "ordinary file tools", "without editing the file"} {
+				if !strings.Contains(req.System, want) {
+					t.Errorf("missing avatar guidance: %q", want)
+				}
+			}
+			return calls(callBlock("check", "validate_avatar", string(checkArgs)))
+		case 1:
+			return calls(callBlock("write", "write", string(writeArgs)))
+		default:
+			return answer("Your avatar is now a fluffy sprout.")
+		}
+	})
+	if _, err := rt.AssistantChat(deadline(t), ada.ID, "Change your avatar to a fluffy green sprout", runtime.AgentRunOptions{Model: gateway.model()}); err != nil {
+		t.Fatal(err)
+	}
+	actual, err := os.ReadFile(path) // #nosec G304 -- path is in the test assistant workspace.
+	if err != nil || string(actual) != definition {
+		t.Fatalf("file: %s (%v)", actual, err)
+	}
+	view, err := reopen(data, checkout).ReadAssistants(t.Context())
+	if err != nil || len(view.Assistants) != 2 || view.Assistants[0].Avatar.Material != "fluffy" || view.Assistants[0].Avatar.Shape != "sprout" || !view.Assistants[0].Avatar.Chosen || view.Assistants[0].Avatar.Problem != "" || view.Assistants[1].ID != bob.ID || view.Assistants[1].Avatar.Chosen {
+		t.Fatalf("saved look or isolation lost: %+v (%v)", view, err)
+	}
+}
+
+func TestAvatarFileMigrationAndExternalEdits(t *testing.T) {
+	rt, checkout, data := host(t, runtime.Seams{})
+	ada := createAssistant(t, rt, "ada")
+	path := filepath.Join(filepath.Dir(soulPath(t, rt, ada.ID)), "avatar.json")
+	db, err := sql.Open("sqlite", filepath.Join(data, "history.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	_, err = db.ExecContext(t.Context(), `INSERT INTO assistant_avatars (assistant_id, shape, material, color) VALUES (?, 'mug', 'soft', '#123456')`, ada.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	look := func() runtime.AvatarItem {
+		t.Helper()
+		view, readErr := reopen(data, checkout).ReadAssistant(t.Context(), "ada")
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
+		return view.Assistant.Avatar
+	}
+	if got := look(); !got.Chosen || got.Shape != "mug" || got.Problem != "" {
+		t.Fatalf("legacy: %+v", got)
+	}
+	migrated, err := os.ReadFile(path) // #nosec G304 -- path is in the test assistant workspace.
+	if err != nil || !strings.Contains(string(migrated), "#123456") {
+		t.Fatalf("migration: %s (%v)", migrated, err)
+	}
+	write := func(text string) {
+		t.Helper()
+		if writeErr := os.WriteFile(path, []byte(text), 0o600); writeErr != nil { // #nosec G703 -- path is in the test assistant workspace.
+			t.Fatal(writeErr)
+		}
+	}
+	bear, err := os.ReadFile("../../testdata/avatar/bear.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(string(bear))
+	if got := look(); got.CustomAvatar == nil || got.Version != 2 || got.Mouth == nil || len(got.Features) == 0 || got.Problem != "" {
+		t.Fatalf("external edit: %+v", got)
+	}
+	write(`{"do not leak this field":`)
+	if got := look(); got.CustomAvatar == nil || got.Version != 2 || !strings.Contains(got.Problem, "avatar.json") || strings.Contains(got.Problem, "do not leak") {
+		t.Fatalf("invalid edit: %+v", got)
+	}
+	const fixed = `{"shape":"sprout","material":"matte","color":"#10b981"}`
+	write(fixed)
+	if got := look(); got.Shape != "sprout" || !got.Chosen || got.Problem != "" {
+		t.Fatalf("fixed file: %+v", got)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if got := look(); got.Chosen || got.Problem != "" {
+		t.Fatalf("deleted file resurrected old avatar: %+v", got)
 	}
 }

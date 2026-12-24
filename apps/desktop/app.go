@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"math"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -42,7 +43,9 @@ type chat struct {
 	choice          *ui.Signal[modelChoice]
 	unread          *ui.Signal[int]
 	counted         bool // its replies were counted before, so that later ones are news
-	look            runtime.AvatarItem
+	look            *ui.Signal[runtime.AvatarItem]
+	avatarProblem   *ui.Signal[string]
+	applyingAvatar  *ui.Signal[bool]
 	newFrom         *ui.Signal[int] // the turn of the first unread reply when the chat was opened, or 0
 	title           *ui.Signal[string]
 	turns           *ui.Signal[[]*turn]
@@ -63,6 +66,8 @@ type chat struct {
 
 func newChat() *chat {
 	return &chat{
+		look:          ui.NewSignalFunc(runtime.AvatarItem{}, func(x, y runtime.AvatarItem) bool { return reflect.DeepEqual(x, y) }),
+		avatarProblem: ui.NewSignal(""), applyingAvatar: ui.NewSignal(false),
 		id: ui.NewSignal(""), title: ui.NewSignal(""), turns: ui.NewSignalFunc[[]*turn](nil, nil), draft: ui.NewSignal(""),
 		files: ui.NewSignalFunc[[]string](nil, slices.Equal), problem: ui.NewSignal(""), unreadable: ui.NewSignal(""), loading: ui.NewSignal(false), live: ui.NewSignal[*turn](nil), unread: ui.NewSignal(0), newFrom: ui.NewSignal(0),
 	}
@@ -124,14 +129,15 @@ type app struct {
 	report        *ui.Signal[review.Report]
 	reviewProblem *ui.Signal[string]
 
-	composer                      ui.Element
-	list                          *ui.ListElement[*turn, int]
-	turnID                        int
-	refreshN                      int
-	questionsN                    int // changes as an answer makes earlier reads stale
-	questionsPoll, assistantsPoll poll
-	reviewN                       int
-	ticking                       bool
+	composer       ui.Element
+	list           *ui.ListElement[*turn, int]
+	turnID         int
+	refreshN       int
+	questionsN     int // changes as an answer makes earlier reads stale
+	questionsPoll  poll
+	assistantsPoll assistantRead
+	reviewN        int
+	ticking        bool
 }
 
 func newApp(ctx context.Context, back *backend, cfg *config) *app {
@@ -557,6 +563,9 @@ func (a *app) follow(c *chat, t *turn, id string, host *client.Client) {
 		a.noteReplies(c)
 		if c.assistant != "" {
 			a.load(c)
+			if err == nil && t.done.Peek() {
+				a.refreshChatAvatar(c)
+			}
 		}
 		a.refresh()
 		if a.reviewOpen.Peek() && a.current.Peek() == c {

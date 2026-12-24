@@ -9,7 +9,6 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/markdown"
 
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
@@ -107,7 +106,7 @@ func (a *app) messengerTurn(c *chat, t *turn, on surface) {
 		dateView(t)
 		mine := func(text string) {
 			ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Padding(4, 0, 9, 0)).Children(func() {
-				ui.Text(text).Selectable().Style(s.MaxWidth(bubbleWidth), s.Padding(9, 16), s.Radius(18), s.Background(bubbleColor(c.look)), s.TextColor(s.Hex("#FFFFFF")), s.FontSize(14), s.LineHeight(1.43))
+				ui.Text(text).Selectable().Style(s.MaxWidth(bubbleWidth), s.Padding(9, 16), s.Radius(18), s.Background(func() s.Color { return bubbleColor(c.look.Get()) }), s.TextColor(s.Hex("#FFFFFF")), s.FontSize(14), s.LineHeight(1.43))
 			})
 		}
 		if t.prompt != "" {
@@ -120,13 +119,13 @@ func (a *app) messengerTurn(c *chat, t *turn, on surface) {
 		starts := ui.NewMemoFunc(func() []int { return messages(t.text.Get(), t.ends.Get()) }, slices.Equal)
 		ui.For(starts, func(start int) int { return start }, func(start int) {
 			ui.Box().Style(reply).Children(func() {
-				markdown.Stream(func() string {
+				a.messengerReply(c, func() string {
 					part, _ := message(t.text.Get(), t.ends.Get(), start)
 					return part
 				}, func() bool {
 					_, last := message(t.text.Get(), t.ends.Get(), start)
 					return t.done.Get() || !last
-				}, a.chatMD)
+				})
 			})
 		})
 		ui.For(t.steering, func(m string) string { return m }, mine)
@@ -196,7 +195,7 @@ func (a *app) messengerHeader(c *chat) {
 	ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Height(headerRoom), ui.GradientFill(headerFade)).PassThrough(true)
 	ui.Row().Style(s.Position(s.Absolute), s.Top(5), s.Left(0), s.Right(0), s.Justify(s.Center)).PassThrough(true).Children(func() {
 		ui.Column().Style(s.Align(s.Center)).PassThrough(true).Children(func() {
-			a.face(c).view(faceSize)
+			a.faceView(c, faceSize)
 			name := ui.Row().Label("Settings of "+c.title.Peek()).Style(s.Align(s.Center), s.Gap(3), s.Height(26), s.Padding(0, 9), s.Radius(13),
 				s.Background(colSidebar), s.Cursor(s.CursorPointer), s.Hover(s.Background(colSelected))).OnClick(a.toggleModels).Children(func() {
 				ui.Text(c.title).Style(s.FontSize(14), s.FontWeight(s.Medium))
@@ -226,7 +225,9 @@ func (a *app) messengerField(c *chat) (box, field ui.Element) {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
 			a.attachButton(c).Style(s.AlignSelf(s.End))
 			field = a.messageField(c, "Send a message").Style(s.Grow(1), s.MinWidth(0))
-			a.sendButton(c, bubbleColor(c.look), s.Hex("#FFFFFF")).Style(s.AlignSelf(s.End))
+			ui.DynamicOn(c.look.Get, func(look runtime.AvatarItem) {
+				a.sendButton(c, bubbleColor(look), s.Hex("#FFFFFF")).Style(s.AlignSelf(s.End))
+			})
 		})
 	})
 	return box, field

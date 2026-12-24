@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"image"
 	"log"
-	"reflect"
 	"regexp"
 	"time"
 
@@ -23,8 +22,9 @@ const (
 )
 
 var (
-	pathData = regexp.MustCompile(`^[A-Za-z0-9\s,.+-]+$`)
-	hexColor = regexp.MustCompile(`^#[0-9A-Fa-f]{6}$`)
+	pathData   = regexp.MustCompile(`^[A-Za-z0-9\s,.+-]+$`)
+	hexColor   = regexp.MustCompile(`^#[0-9A-Fa-f]{6}$`)
+	paletteHex = regexp.MustCompile(`^#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{3})$`)
 )
 
 // avatarShape is the look in the mascot's 100 by 100 space: the outline and
@@ -50,6 +50,12 @@ func avatarSVG(attributes, body string) *ui.SVG {
 	return svg
 }
 
+func (c *chat) setAvatar(look runtime.AvatarItem) {
+	c.avatarProblem.Set(look.Problem)
+	look.Problem = ""
+	c.look.Set(look)
+}
+
 func avatarIcon(look runtime.AvatarItem) *ui.SVG {
 	outline, eyes := avatarShape(look)
 	return avatarSVG(`fill="none" stroke="currentColor" stroke-width="7" stroke-linejoin="round"`, outline+`<g fill="currentColor" stroke="none">`+eyes+`</g>`)
@@ -57,6 +63,20 @@ func avatarIcon(look runtime.AvatarItem) *ui.SVG {
 
 func avatarPicture(look runtime.AvatarItem) *ui.SVG {
 	outline, eyes := avatarShape(look)
+	if custom := look.CustomAvatar; custom != nil && custom.AvatarDetails != nil {
+		for _, feature := range custom.Features {
+			fill := custom.Palette[feature.Fill]
+			if feature.Fill == "body" && fill == "" {
+				fill = avatarHex(look)
+			}
+			if pathData.MatchString(feature.Path) && paletteHex.MatchString(fill) {
+				outline += `<path fill="` + fill + `" d="` + feature.Path + `"/>`
+			}
+		}
+		if m := custom.Mouth; m != nil {
+			outline += fmt.Sprintf(`<path fill="none" stroke="#171819" stroke-width="2" stroke-linecap="round" d="M%g %g Q%g %g %g %g"/>`, m.X-m.Width/2, m.Y, m.X, m.Y+0.4*m.Width, m.X+m.Width/2, m.Y)
+		}
+	}
 	return avatarSVG(`fill="`+avatarHex(look)+`"`, outline+`<g fill="#171819">`+eyes+`</g>`)
 }
 
@@ -89,6 +109,7 @@ func luminance(c s.Color) float64 {
 
 type mascotRenderer interface {
 	render(working bool, now time.Time) (*image.RGBA, error)
+	close()
 }
 
 // face animates an assistant's mascot. Painting it asks for the next frame, so
@@ -101,15 +122,26 @@ type face struct {
 	ready    *ui.Signal[bool]
 	renderer mascotRenderer
 	busy     bool
+	retired  bool
 	working  bool
 	last     time.Time
 }
 
-func (a *app) face(c *chat) *face {
-	if f := a.faces[c.key]; f != nil && reflect.DeepEqual(f.look, c.look) {
-		return f
+func (a *app) faceView(c *chat, size float32) {
+	ui.DynamicOn(c.look.Get, func(look runtime.AvatarItem) { a.face(c, look).view(size) })
+}
+
+func (a *app) face(c *chat, look runtime.AvatarItem) *face {
+	if f := a.faces[c.key]; f != nil {
+		if f.look == look {
+			return f
+		}
+		f.retired = true
+		if f.renderer != nil {
+			go f.renderer.close()
+		}
 	}
-	f := &face{app: a, chat: c, look: c.look, ready: ui.NewSignal(false), busy: true}
+	f := &face{app: a, chat: c, look: look, ready: ui.NewSignal(false), busy: true}
 	a.faces[c.key] = f
 	go func() {
 		renderer, err := newMascot(f.look, mascotPixels)
@@ -118,10 +150,17 @@ func (a *app) face(c *chat) *face {
 			frame, err = renderer.render(false, time.Now())
 		}
 		if err != nil {
+			if renderer != nil {
+				renderer.close()
+			}
 			log.Printf("showing a still avatar: %v", err)
 			return
 		}
 		a.ui.Post(func() {
+			if f.retired {
+				go renderer.close()
+				return
+			}
 			f.renderer, f.bitmap, f.busy = renderer, ui.NewBitmap(frame), false
 			f.ready.Set(true)
 		})
@@ -142,7 +181,7 @@ func (f *face) view(size float32) {
 
 func (f *face) next(still bool) {
 	working := f.chat.live.Peek() != nil
-	if f.busy || (still && working == f.working) {
+	if f.retired || f.busy || (still && working == f.working) {
 		return
 	}
 	f.busy, f.working = true, working
@@ -155,6 +194,9 @@ func (f *face) next(still bool) {
 		time.Sleep(wait)
 		frame, err := f.renderer.render(working, time.Now())
 		f.app.ui.Post(func() {
+			if f.retired {
+				return
+			}
 			if err != nil {
 				log.Printf("keeping the last avatar frame: %v", err)
 				return

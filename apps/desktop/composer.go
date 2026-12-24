@@ -28,6 +28,12 @@ func (a *app) composerView(c *chat) {
 }
 
 func problemView(c *chat) {
+	if c.assistant != "" {
+		ui.Show(func() bool { return c.avatarProblem.Get() != "" }, func() {
+			text := func() string { return "Avatar: " + c.avatarProblem.Get() }
+			ui.Text(text).Tooltip(text).Selectable().Style(s.FontSize(12), s.TextColor(colRed), s.MaxLines(2), s.Padding(0, composerInset, 8, composerInset))
+		})
+	}
 	for _, problem := range []*ui.Signal[string]{c.unreadable, c.problem} {
 		ui.Show(func() bool { return problem.Get() != "" }, func() {
 			ui.Text(problem).Selectable().Style(s.FontSize(13), s.TextColor(colRed), s.Padding(0, composerInset, 10, composerInset))

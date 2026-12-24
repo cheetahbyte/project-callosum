@@ -31,6 +31,7 @@ type (
 		Material              string `json:"material"`
 		Color                 string `json:"color"`
 		Chosen                bool   `json:"chosen"`
+		Problem               string `json:"problem,omitempty"`
 		*history.CustomAvatar        // present only for shape "custom"
 	}
 
@@ -87,13 +88,14 @@ func (rt *Runtime) ReadAssistants(ctx context.Context) (AssistantsView, error) {
 	if err != nil {
 		return AssistantsView{}, err
 	}
-	avatars, err := rt.assistantAvatars(ctx)
+	store, err := rt.openStore(ctx)
 	if err != nil {
 		return AssistantsView{}, err
 	}
+	defer func() { _ = store.Close() }()
 	view := AssistantsView{Version: ReadVersion, Assistants: make([]AssistantItem, len(rows))}
 	for i, a := range rows {
-		view.Assistants[i] = AssistantItem{ID: a.ID, Name: a.Name, Created: a.CreatedAt.UTC(), Avatar: avatarItem(a.ID, avatars)}
+		view.Assistants[i] = AssistantItem{ID: a.ID, Name: a.Name, Created: a.CreatedAt.UTC(), Avatar: assistantAvatar(ctx, store, a.ID)}
 	}
 	return view, nil
 }
@@ -109,13 +111,14 @@ func (rt *Runtime) ReadAssistant(ctx context.Context, name string) (AssistantDet
 	if err != nil {
 		return AssistantDetailView{}, err
 	}
-	avatars, err := rt.assistantAvatars(ctx)
+	store, err := rt.openStore(ctx)
 	if err != nil {
 		return AssistantDetailView{}, err
 	}
+	defer func() { _ = store.Close() }()
 	view := AssistantDetailView{
 		Version:          ReadVersion,
-		Assistant:        AssistantItem{ID: v.Assistant.ID, Name: v.Assistant.Name, Created: v.Assistant.CreatedAt.UTC(), Avatar: avatarItem(v.Assistant.ID, avatars)},
+		Assistant:        AssistantItem{ID: v.Assistant.ID, Name: v.Assistant.Name, Created: v.Assistant.CreatedAt.UTC(), Avatar: assistantAvatar(ctx, store, v.Assistant.ID)},
 		Memory:           MemoryItem{Text: v.Memory, Path: v.MemoryPath, Problem: v.MemoryProblem},
 		Responsibilities: make([]ResponsibilityItem, len(v.Responsibilities)),
 		Projects:         []AssistantProjectItem{},

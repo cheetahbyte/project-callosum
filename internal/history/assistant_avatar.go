@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 
 	"github.com/cheetahbyte/project-callosum/internal/history/internal/sqldb"
 )
@@ -59,42 +60,105 @@ type AvatarEyes struct {
 	Scale   float64 `json:"scale"`
 }
 
-// SetAssistantAvatar saves the look of an active assistant.
-func (s *Store) SetAssistantAvatar(ctx context.Context, assistantID string, a AssistantAvatar) error {
-	var definition sql.NullString
-	if a.Custom != nil {
-		data, err := json.Marshal(a.Custom)
-		if err != nil {
-			return storageError("encode assistant avatar", err)
-		}
-		definition = sql.NullString{String: string(data), Valid: true}
+const (
+	// AvatarFile is the optional editable design in the assistant workspace.
+	AvatarFile         = "avatar.json"
+	avatarSnapshot     = ".avatar.last-valid.json"
+	maxAvatarFileBytes = 32 << 10
+)
+
+// ReadAvatarFile reads the live design without following links.
+func (s *Store) ReadAvatarFile(id string) (string, error) {
+	return s.readAvatarFile(id, AvatarFile)
+}
+
+// ReadAvatarSnapshot reads the recovery design without following links.
+func (s *Store) ReadAvatarSnapshot(id string) (string, error) {
+	return s.readAvatarFile(id, avatarSnapshot)
+}
+
+func (s *Store) readAvatarFile(id, name string) (string, error) {
+	dir, err := s.assistantRoot(id, false)
+	if err != nil {
+		return "", s.fileError(id, name, err)
 	}
-	return s.writeTx(ctx, "set assistant avatar", func(q *sqldb.Queries, _ int64) error {
-		if _, err := getActiveAssistant(ctx, q, assistantID); err != nil {
+	defer func() { _ = dir.Close() }()
+	text, err := readRegular(dir, name, maxAvatarFileBytes)
+	if err != nil {
+		return "", s.fileError(id, name, err)
+	}
+	return text, nil
+}
+
+// SaveAvatarFile atomically replaces the live design of an active assistant.
+// definition has already been validated by the runtime.
+func (s *Store) SaveAvatarFile(ctx context.Context, id, definition string) error {
+	return s.writeTx(ctx, "save avatar file", func(q *sqldb.Queries, _ int64) error {
+		if _, err := getActiveAssistant(ctx, q, id); err != nil {
 			return err
 		}
-		return q.UpsertAssistantAvatar(ctx, sqldb.UpsertAssistantAvatarParams{
-			AssistantID: assistantID, Shape: a.Shape, Material: a.Material, Color: a.Color, CustomDefinition: definition,
-		})
+		dir, err := s.assistantRoot(id, true)
+		if err != nil {
+			return refuse(s.fileError(id, AvatarFile, err))
+		}
+		defer func() { _ = dir.Close() }()
+		if err := writeWhole(dir, AvatarFile, definition, true); err != nil {
+			return refuse(s.fileError(id, AvatarFile, err))
+		}
+		// The primary write has succeeded even if the derived snapshot cannot be saved.
+		_ = writeWhole(dir, avatarSnapshot, definition, true)
+		return nil
 	})
 }
 
-// AssistantAvatars returns every chosen look by assistant ID.
-func (s *Store) AssistantAvatars(ctx context.Context) (map[string]AssistantAvatar, error) {
-	rows, err := s.q.ListAssistantAvatars(ctx)
+// SeedAvatarFile migrates an older look without replacing anything already on disk.
+func (s *Store) SeedAvatarFile(id, definition string) error {
+	dir, err := s.assistantRoot(id, true)
 	if err != nil {
-		return nil, storageError("read assistant avatars", err)
+		return s.fileError(id, AvatarFile, err)
 	}
-	out := make(map[string]AssistantAvatar, len(rows))
-	for _, r := range rows {
-		a := AssistantAvatar{Shape: r.Shape, Material: r.Material, Color: r.Color}
-		if r.CustomDefinition.Valid {
-			a.Custom = new(CustomAvatar)
-			if err := json.Unmarshal([]byte(r.CustomDefinition.String), a.Custom); err != nil {
-				return nil, storageError("decode assistant avatar", err)
-			}
+	defer func() { _ = dir.Close() }()
+	if err := writeWhole(dir, AvatarFile, definition, false); err != nil {
+		return s.fileError(id, AvatarFile, err)
+	}
+	return nil
+}
+
+// CacheAvatarFile remembers a validated definition for recovery. A slower reader
+// must not overwrite the snapshot after another reader has seen a newer edit.
+func (s *Store) CacheAvatarFile(ctx context.Context, id, definition string) error {
+	return s.writeTx(ctx, "cache avatar file", func(_ *sqldb.Queries, _ int64) error {
+		dir, err := s.assistantRoot(id, false)
+		if err != nil {
+			return refuse(s.fileError(id, avatarSnapshot, err))
 		}
-		out[r.AssistantID] = a
+		defer func() { _ = dir.Close() }()
+		if current, err := readRegular(dir, AvatarFile, maxAvatarFileBytes); err != nil || current != definition {
+			return nil
+		}
+		if err := writeWhole(dir, avatarSnapshot, definition, true); err != nil {
+			return refuse(s.fileError(id, avatarSnapshot, err))
+		}
+		return nil
+	})
+}
+
+// LegacyAvatar returns the SQLite design from before avatar files. New designs
+// never update this row; it is only a migration source.
+func (s *Store) LegacyAvatar(ctx context.Context, id string) (AssistantAvatar, bool, error) {
+	r, err := s.q.LegacyAssistantAvatar(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return AssistantAvatar{}, false, nil
 	}
-	return out, nil
+	if err != nil {
+		return AssistantAvatar{}, false, storageError("read legacy assistant avatar", err)
+	}
+	a := AssistantAvatar{Shape: r.Shape, Material: r.Material, Color: r.Color}
+	if r.CustomDefinition.Valid {
+		a.Custom = new(CustomAvatar)
+		if err := json.Unmarshal([]byte(r.CustomDefinition.String), a.Custom); err != nil {
+			return AssistantAvatar{}, false, errors.New("legacy avatar has invalid JSON")
+		}
+	}
+	return a, true, nil
 }

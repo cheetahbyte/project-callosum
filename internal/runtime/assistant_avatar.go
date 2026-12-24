@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	json "encoding/json/v2"
+	"errors"
 	"fmt"
 	"hash/fnv"
+	"io/fs"
 	"iter"
 	"math"
 	"regexp"
@@ -37,7 +39,11 @@ func (rt *Runtime) SetAssistantAvatar(ctx context.Context, assistantID string, a
 	if err := validateAvatar(a); err != nil {
 		return err
 	}
-	return rt.saveAssistantAvatar(ctx, assistantID, a)
+	definition, err := avatarDefinition(a)
+	if err != nil {
+		return err
+	}
+	return rt.saveAvatarDefinition(ctx, assistantID, definition)
 }
 
 func validateAvatar(a AssistantAvatar) error {
@@ -55,13 +61,25 @@ func validateAvatar(a AssistantAvatar) error {
 	return nil
 }
 
-func (rt *Runtime) saveAssistantAvatar(ctx context.Context, assistantID string, a AssistantAvatar) error {
+func (rt *Runtime) saveAvatarDefinition(ctx context.Context, id, definition string) error {
 	store, err := rt.openStore(ctx)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = store.Close() }()
-	return store.SetAssistantAvatar(ctx, assistantID, a)
+	return store.SaveAvatarFile(ctx, id, definition)
+}
+
+func avatarDefinition(a AssistantAvatar) (string, error) {
+	if a.Custom == nil {
+		return fmt.Sprintf(`{"shape":%q,"material":%q,"color":%q}`, a.Shape, a.Material, a.Color), nil
+	}
+	data, err := json.Marshal(struct {
+		*history.CustomAvatar
+		Material string `json:"material"`
+		Color    string `json:"color"`
+	}{a.Custom, a.Material, a.Color})
+	return string(data), err
 }
 
 // defaultAvatar is stable for an ID, so every client shows the same look before one is chosen.
@@ -76,50 +94,99 @@ func defaultAvatar(assistantID string) AssistantAvatar {
 	}
 }
 
-func (rt *Runtime) assistantAvatars(ctx context.Context) (map[string]AssistantAvatar, error) {
-	store, err := rt.openStore(ctx)
-	if err != nil {
-		return nil, err
+func assistantAvatar(ctx context.Context, store *history.Store, id string) AvatarItem {
+	fallback := defaultAvatar(id)
+	base := AvatarItem{Shape: fallback.Shape, Material: fallback.Material, Color: fallback.Color}
+	text, err := store.ReadAvatarFile(id)
+	snapshot, snapshotErr := store.ReadAvatarSnapshot(id)
+	if errors.Is(err, fs.ErrNotExist) && errors.Is(snapshotErr, fs.ErrNotExist) {
+		var seeded bool
+		base, seeded = seedLegacyAvatar(ctx, store, id, base)
+		if !seeded {
+			return base
+		}
+		text, err = store.ReadAvatarFile(id)
 	}
-	defer func() { _ = store.Close() }()
-	return store.AssistantAvatars(ctx)
+	if errors.Is(err, fs.ErrNotExist) {
+		return base // Removing the live file resets the look to the default.
+	}
+	if err == nil {
+		var avatar AssistantAvatar
+		avatar, err = decodeAvatarJSON(text)
+		if err == nil {
+			if text != snapshot {
+				_ = store.CacheAvatarFile(ctx, id, text)
+			}
+			return chosenAvatarItem(avatar)
+		}
+	}
+	if snapshotErr == nil {
+		if avatar, parseErr := decodeAvatarJSON(snapshot); parseErr == nil {
+			base = chosenAvatarItem(avatar)
+		}
+	} else if legacy, ok, _ := store.LegacyAvatar(ctx, id); ok && validateAvatar(legacy) == nil {
+		base = chosenAvatarItem(legacy)
+	}
+	if field, ok := errors.AsType[*inference.InputError](err); ok {
+		base.Problem = "avatar.json: " + field.Message
+	} else {
+		base.Problem = "avatar.json: expected a readable UTF-8 regular file of at most 32 KiB"
+	}
+	return base
 }
 
-func avatarItem(assistantID string, chosen map[string]AssistantAvatar) AvatarItem {
-	if a, ok := chosen[assistantID]; ok {
-		return AvatarItem{Shape: a.Shape, Material: a.Material, Color: a.Color, Chosen: true, CustomAvatar: a.Custom}
+func seedLegacyAvatar(ctx context.Context, store *history.Store, id string, base AvatarItem) (AvatarItem, bool) {
+	// Migrate only if neither file has ever been written. Never overwrite an
+	// external edit, including one published during migration.
+	legacy, ok, readErr := store.LegacyAvatar(ctx, id)
+	if readErr != nil {
+		base.Problem = "avatar.json: could not read the previous avatar"
+		return base, false
 	}
-	a := defaultAvatar(assistantID)
-	return AvatarItem{Shape: a.Shape, Material: a.Material, Color: a.Color}
+	if !ok {
+		return base, false
+	}
+	definition, encodeErr := avatarDefinition(legacy)
+	if encodeErr != nil || validateAvatar(legacy) != nil {
+		base.Problem = "avatar.json: the previous avatar is invalid"
+		return base, false
+	}
+	if seedErr := store.SeedAvatarFile(id, definition); seedErr != nil && !errors.Is(seedErr, fs.ErrExist) {
+		base = chosenAvatarItem(legacy)
+		base.Problem = "avatar.json: could not migrate the previous avatar"
+		return base, false
+	}
+	return base, true
+}
+
+func chosenAvatarItem(a AssistantAvatar) AvatarItem {
+	return AvatarItem{Shape: a.Shape, Material: a.Material, Color: a.Color, Chosen: true, CustomAvatar: a.Custom}
 }
 
 // Include the current look so a revision can change just one property.
 func (rt *Runtime) avatarGuidance(ctx context.Context, id string) (string, error) {
-	chosen, err := rt.assistantAvatars(ctx)
+	store, err := rt.openStore(ctx)
 	if err != nil {
 		return "", err
 	}
-	look := avatarItem(id, chosen)
-	current := fmt.Sprintf(`{"shape":%q,"material":%q,"color":%q}`, look.Shape, look.Material, look.Color)
-	if look.CustomAvatar != nil {
-		data, encodeErr := json.Marshal(struct {
-			*history.CustomAvatar
-			Material string `json:"material"`
-			Color    string `json:"color"`
-		}{CustomAvatar: look.CustomAvatar, Material: look.Material, Color: look.Color})
-		if encodeErr != nil {
-			return "", encodeErr
-		}
-		current = string(data)
+	defer func() { _ = store.Close() }()
+	look := assistantAvatar(ctx, store, id)
+	current, err := avatarDefinition(AssistantAvatar{Shape: look.Shape, Material: look.Material, Color: look.Color, Custom: look.CustomAvatar})
+	if err != nil {
+		return "", err
+	}
+	repair := ""
+	if look.Problem != "" {
+		repair = " The file has a problem: " + look.Problem + ". The definition shown is the fallback look."
 	}
 	const example = `{"name":"Nimbus","body":{"path":"M20 60 Q5 30 35 25 Q50 8 70 25 Q94 25 90 60 Q85 90 50 85 Q15 90 20 60 Z"},"eyes":{"x":50,"y":45,"spacing":18,"scale":1.1},"material":"fluffy","color":"#8b5cf6"}`
-	return fmt.Sprintf("Your current avatar definition is %s. When asked to design or revise your avatar, use the validate_avatar tool with string argument `definition` containing the proposed JSON. Validate supplied art unchanged first. If it is invalid, explain why before changing it. Reply with a fenced avatar block. For a simple original silhouette:\n"+
+	return fmt.Sprintf("Your displayed avatar definition is %s.%s Your editable design is `avatar.json` in this main chat workspace, next to MEMORY.md. When asked to change or apply your avatar, use the ordinary file tools to read and then update `avatar.json` (or create it if missing); a valid saved file takes effect without a separate Apply. When asked only to show, preview, or brainstorm a design, reply with a fenced avatar block without editing the file. A fenced block alone never saves anything. Before writing or proposing, use the validate_avatar tool with string argument `definition` containing the proposed JSON. Validate supplied art unchanged first. If it is invalid, explain why before changing it. For a simple original silhouette:\n"+
 		"```avatar\n%s\n```\n"+
 		"Name is optional and descriptive, never an identity. Use one closed absolute M/L/Q/C/Z path, within 6–94 on both axes, at most 128 commands and 4096 path bytes. Center the pair at eyes.x and eyes.y; keep both eyes inside the body. Scale is 0.6–1.8; spacing is at least 7 times scale and at most 40.\n"+
 		"For Bot Mascot v2, preserve version:2, id (art only), name, body and eyes, plus optional palette, ordered features and mouth. Compound paths may have multiple closed outlines. Keep feature fill and raise. Material and color are optional; defaults are soft and palette.body. Never simplify supplied art unless asked.\n"+
 		"For a preset instead:\n```avatar\n{\"shape\":\"sprout\",\"material\":\"glass\",\"color\":\"#10b981\"}\n```\n"+
-		"Preset shapes: %s. Materials: %s. Color: lowercase #rrggbb. Only the user applies a proposal in chat; never use tools to set it or claim you saved it.",
-		current, example, strings.Join(AvatarShapes, ", "), strings.Join(AvatarMaterials, ", ")), nil
+		"Preset shapes: %s. Materials: %s. Color: lowercase #rrggbb.",
+		current, repair, example, strings.Join(AvatarShapes, ", "), strings.Join(AvatarMaterials, ", ")), nil
 }
 
 // ValidateAvatarJSON preflights a preset or custom proposal without opening a store.
@@ -129,13 +196,21 @@ func ValidateAvatarJSON(definition string) error {
 	return err
 }
 
-// SetAssistantAvatarJSON saves a proposal for the given active assistant, not an identity from the proposal.
-func (rt *Runtime) SetAssistantAvatarJSON(ctx context.Context, assistantID, definition string) error {
+// PreviewAvatarJSON validates a proposal and returns the same look that would be saved.
+func PreviewAvatarJSON(definition string) (AvatarItem, error) {
 	a, err := parseAvatarJSON(definition)
 	if err != nil {
+		return AvatarItem{}, err
+	}
+	return chosenAvatarItem(a), nil
+}
+
+// SetAssistantAvatarJSON saves a proposal for the given active assistant, not an identity from the proposal.
+func (rt *Runtime) SetAssistantAvatarJSON(ctx context.Context, assistantID, definition string) error {
+	if err := ValidateAvatarJSON(definition); err != nil {
 		return err
 	}
-	return rt.saveAssistantAvatar(ctx, assistantID, a)
+	return rt.saveAvatarDefinition(ctx, assistantID, definition)
 }
 
 const (
@@ -147,6 +222,10 @@ func parseAvatarJSON(definition string) (AssistantAvatar, error) {
 	if len(definition) > maxAvatarBytes {
 		return AssistantAvatar{}, avatarInput("definition", "use at most 8192 bytes")
 	}
+	return decodeAvatarJSON(definition)
+}
+
+func decodeAvatarJSON(definition string) (AssistantAvatar, error) {
 	// Inspect the discriminator before decoding with the exact fields for each form.
 	var object map[string]jsontext.Value
 	if err := json.Unmarshal([]byte(definition), &object); err != nil || object == nil {

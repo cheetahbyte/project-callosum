@@ -1029,12 +1029,8 @@ LEFT JOIN recoveries recovery ON recovery.run_id = session.id
 WHERE chat.assistant_id = ?
 ORDER BY source.seq, p.name;
 
--- name: UpsertAssistantAvatar :exec
-INSERT INTO assistant_avatars (assistant_id, shape, material, color, custom_definition) VALUES (?, ?, ?, ?, ?)
-ON CONFLICT (assistant_id) DO UPDATE SET shape = excluded.shape, material = excluded.material, color = excluded.color, custom_definition = excluded.custom_definition;
-
--- name: ListAssistantAvatars :many
-SELECT * FROM assistant_avatars;
+-- name: LegacyAssistantAvatar :one
+SELECT shape, material, color, custom_definition FROM assistant_avatars WHERE assistant_id = ?;
 
 -- name: GetConversationSettings :one
 SELECT name, machine, launch_choice FROM conversation_settings WHERE conversation_id = ?;

@@ -43,13 +43,16 @@ func (a *app) assistantChat(item assistant) *chat {
 		c.choice = ui.NewSignal(a.cfg.AssistantModels[c.key])
 		a.helpers[c.key] = c
 	}
-	c.look = item.Avatar
+	c.setAvatar(item.Avatar)
 	c.title.Set(item.Name)
 	return c
 }
 
 func (a *app) openAssistant(item assistant) {
-	c := a.assistantChat(item)
+	c := a.helpers[item.key()]
+	if c == nil {
+		return
+	}
 	if a.current.Peek() != c {
 		a.markNew(c)
 	}
@@ -60,24 +63,61 @@ func (a *app) openAssistant(item assistant) {
 	}
 }
 
+type assistantRead struct {
+	poll
+	again bool
+}
+
+func (r *assistantRead) start(urgent bool) bool {
+	if r.reading {
+		r.again = r.again || urgent
+		return false
+	}
+	r.reading, r.again = true, false
+	return true
+}
+
+// A read already in flight may predate a completed turn or Apply.
+func (r *assistantRead) superseded() bool {
+	if !r.again {
+		return false
+	}
+	r.reading = false
+	return true
+}
+
+func (a *app) refreshChatAvatar(c *chat) {
+	if c.assistant == "" || a.helpers[c.key] != c {
+		return
+	}
+	if c.host == "" {
+		a.refreshAssistants(true)
+	} else if h := a.host(c.host); h != nil {
+		a.refreshHost(h, true)
+	}
+}
+
 // pollAssistants also finds replies that no message from this app asked for,
 // such as reports about finished project work.
 func (a *app) pollAssistants() {
-	a.refreshAssistants()
+	a.refreshAssistants(false)
 	a.ui.After(assistantPoll, a.pollAssistants)
 }
 
-func (a *app) refreshAssistants() {
-	if a.assistantsPoll.reading {
+func (a *app) refreshAssistants(urgent bool) {
+	if !a.assistantsPoll.start(urgent) {
 		return
 	}
-	a.assistantsPoll.reading = true
 	go func() {
 		items, err := a.back.assistants(a.ctx)
 		if a.ctx.Err() != nil {
 			return
 		}
 		a.ui.Post(func() {
+			if a.assistantsPoll.superseded() {
+				a.refreshAssistants(false)
+				return
+			}
 			if a.assistantsPoll.done(err) {
 				a.notice.Set("Could not read your assistants: " + err.Error())
 			}
@@ -171,7 +211,7 @@ func (a *app) assistantRow(item assistant) {
 		return item.Name + " on " + h.title()
 	}).Style(styleRow, s.When(func() bool { return a.current.Get() == c }, styleRowSelected)).
 		OnClick(func() { a.openAssistant(item) }).Children(func() {
-		ui.Icon(avatarIcon(item.Avatar)).Style(square(16))
+		ui.DynamicOn(c.look.Get, func(look runtime.AvatarItem) { ui.Icon(avatarIcon(look)).Style(square(16)) })
 		ui.Text(item.Name).Style(styleRowText)
 		if h != nil {
 			ui.Text(func() string {

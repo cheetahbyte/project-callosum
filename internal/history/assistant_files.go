@@ -17,7 +17,7 @@ import (
 )
 
 // AssistantDir holds one private directory per assistant ID in the data
-// directory: the working directory of its main chat, with its two files.
+// directory: the working directory of its main chat, with its profile files.
 const AssistantDir = "assistant-chats"
 
 const (
