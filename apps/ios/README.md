@@ -11,7 +11,7 @@ Needs Xcode 27, Go and Rust. The first build fetches and compiles the [mascot re
 ```sh
 apps/ios/build.sh simulator
 xcrun simctl install booted apps/ios/.build/dist/ios-simulator/Callosum.app
-xcrun simctl launch booted com.cheetahbyte.callosum.ios
+xcrun simctl launch booted one.orbiq.callosum.ios
 
 apps/ios/build.sh device
 xcrun devicectl device install app --device NAME apps/ios/.build/dist/ios-arm64/*.ipa

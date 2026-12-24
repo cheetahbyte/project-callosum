@@ -38,7 +38,7 @@ cat > "$framework/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>com.cheetahbyte.callosum.ios.BotMascot</string>
+<key>CFBundleIdentifier</key><string>one.orbiq.callosum.ios.BotMascot</string>
 <key>CFBundleExecutable</key><string>BotMascot</string>
 <key>CFBundleName</key><string>BotMascot</string>
 <key>CFBundlePackageType</key><string>FMWK</string>

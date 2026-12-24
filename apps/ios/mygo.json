@@ -1,6 +1,6 @@
 {
   "name": "Callosum",
-  "identifier": "com.cheetahbyte.callosum.ios",
+  "identifier": "one.orbiq.callosum.ios",
   "version": "0.1.0",
   "out": ".build/dist",
   "ios": { "minimumSystemVersion": "26.0", "distribution": "development" }
