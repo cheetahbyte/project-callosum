@@ -83,9 +83,12 @@ log="$stage/xcodebuild.log"
 deliver() {
     rm -rf -- "$stage/signed"
     xcodebuild -exportArchive -archivePath "$archive" -exportOptionsPlist "$stage/export.plist" \
-        -exportPath "$stage/signed" -allowProvisioningUpdates > "$log" 2>&1
+        -exportPath "$stage/signed" -allowProvisioningUpdates 2>&1 | tee "$log" | progress
 }
+# progress shows each step of the upload once. Apple's check alone can take minutes.
+progress() { awk 'match($0, /Progress [^%]*%: /) { step = substr($0, RSTART + RLENGTH); if (step != last) print "   " step; last = step; fflush() }'; }
 printf '\nSigning Callosum %s (%s)%s\n' "$version" "$number" "$([[ $destination == upload ]] && echo ' and uploading it' || true)"
+[[ $destination == export ]] || printf 'This can take several minutes. Keep this window open until it says Uploaded.\n'
 until deliver; do
     tail -20 "$log" >&2
     [[ $destination == upload ]] && grep -qiE 'app(lication)? record|no suitable app' "$log" || fail "Xcode could not finish. The full log is $log"
