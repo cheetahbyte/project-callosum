@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -183,6 +184,9 @@ func (a *app) connector() *runtime.SomaConnector {
 }
 
 func (a *app) close() {
+	if a.pasteDir != "" {
+		_ = os.RemoveAll(a.pasteDir)
+	}
 	if a.somaLink != nil {
 		a.somaLink.Close()
 	}

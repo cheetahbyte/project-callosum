@@ -33,7 +33,7 @@ func TestSettingsApplyAndSurviveARelaunch(t *testing.T) {
 	w.click("Glass sidebar")
 	w.snapshot("settings-light")
 	w.click("Back to app")
-	w.shows("What should we build?")
+	w.shows("What should we build")
 	w.snapshot("new-chat-light")
 
 	again := f.open()

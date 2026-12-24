@@ -9,52 +9,62 @@ import (
 const (
 	topBarHeight  = 46
 	sidebarWidth  = 240
-	contentWidth  = 736
+	contentWidth  = 737
 	reviewWidth   = 520
+	minChatWidth  = 410
 	bubbleWidth   = 516
 	composerInset = 13
-	projectIndent = 33
+	projectIndent = 32
+	canvasRadius  = 12
 )
 
 var (
 	colCanvas   = s.LightDark(s.Hex("#FFFFFF"), s.Hex("#171819"))
-	colSidebar  = s.LightDark(s.Hex("#F4F4F5"), s.Hex("#1D1E1E"))
-	colBorder   = s.LightDark(s.Hex("#E6E6E8"), s.Hex("#262728"))
+	colSidebar  = s.LightDark(s.Hex("#FAFAFA"), s.Hex("#1D1E1E"))
+	colBorder   = s.LightDark(s.Hex("#E7E7E7"), s.Hex("#262728"))
 	colSelected = s.LightDark(s.Hex("#E4E4E6"), s.Hex("#303030"))
 	colHover    = s.LightDark(s.Hex("#EDEDEF"), s.Hex("#282929"))
 	colBubble   = s.LightDark(s.Hex("#F1F1F2"), s.Hex("#2D2F2E"))
 	colReply    = s.LightDark(s.Hex("#F1F1F2"), s.Hex("#242525"))
 	colQuestion = s.LightDark(s.Hex("#F7F7F8"), s.Hex("#2D2E2F"))
-	colComposer = s.LightDark(s.Hex("#F4F4F5"), s.Hex("#353637"))
-	colStrip    = s.LightDark(s.Hex("#F4F4F5"), s.Hex("#272829"))
+	colComposer = s.LightDark(s.Hex("#FFFFFF"), s.Hex("#353637"))
+	colEdge     = s.LightDark(s.Hex("#E6E6E6"), s.Hex("#414243"))
+	colControl  = s.LightDark(s.Hex("#F2F2F2"), s.Hex("#414243"))
+	colStrip    = s.LightDark(s.Hex("#F3F3F3"), s.Hex("#272829"))
 	colOutline  = s.LightDark(s.Hex("#D9D9DC"), s.Hex("#414243"))
+	colPalette  = s.LightDark(s.Hex("#F2F3F3"), s.Hex("#2A2B2C"))
 	colPopover  = s.LightDark(s.Hex("#FFFFFF"), s.Hex("#2A2B2C"))
 
-	colText      = s.LightDark(s.Hex("#1A1B1C"), s.Hex("#F2F2F2"))
-	colSecondary = s.LightDark(s.Hex("#3A3B3D"), s.Hex("#D2D2D2"))
-	colMuted     = s.LightDark(s.Hex("#707174"), s.Hex("#8E8F90"))
+	colText      = s.LightDark(s.Hex("#0D0D0D"), s.Hex("#F2F2F2"))
+	colSecondary = s.LightDark(s.Hex("#3C3C3D"), s.Hex("#D2D2D2"))
+	colMuted     = s.LightDark(s.Hex("#818182"), s.Hex("#8E8F90"))
 	colFaint     = s.LightDark(s.Hex("#98999C"), s.Hex("#6A6B6C"))
 
 	colOrange = s.LightDark(s.Hex("#C2410C"), s.Hex("#D9540C"))
 	// Over the material of the sidebar, a tint keeps text readable.
-	colGlass        = s.LightDark(s.RGBA(244, 244, 245, 0.72), s.RGBA(24, 25, 25, 0.66))
+	colGlass        = s.LightDark(s.RGBA(250, 250, 250, 0.82), s.RGBA(24, 25, 25, 0.66))
 	colPanel        = s.LightDark(s.RGBA(255, 255, 255, 0.5), s.RGBA(24, 25, 25, 0.66))
 	colRaised       = s.LightDark(s.RGBA(255, 255, 255, 0.55), s.RGBA(255, 255, 255, 0.09))
 	colPill         = s.LightDark(s.RGBA(250, 252, 253, 0.86), s.RGBA(66, 68, 69, 0.86))
 	colRim          = s.LightDark(s.RGBA(0, 0, 0, 0.08), s.RGBA(255, 255, 255, 0.15))
-	colOver         = s.LightDark(s.RGBA(0, 0, 0, 0.05), s.RGBA(255, 255, 255, 0.055))
-	colPressed      = s.LightDark(s.RGBA(0, 0, 0, 0.09), s.RGBA(255, 255, 255, 0.10))
+	colOver         = s.LightDark(s.RGBA(0, 0, 0, 0.03), s.RGBA(255, 255, 255, 0.055))
+	colPressed      = s.LightDark(s.RGBA(0, 0, 0, 0.052), s.RGBA(255, 255, 255, 0.10))
 	colDisabled     = s.LightDark(s.Hex("#C9CACC"), s.Hex("#7C7D7E"))
 	colDisabledText = s.LightDark(s.Hex("#FFFFFF"), s.Hex("#3A3B3C"))
 	colCodeBlock    = s.LightDark(s.Hex("#F7F7F8"), s.Hex("#1E1F20"))
 	colCodeSpan     = s.LightDark(s.Hex("#EDEDEF"), s.Hex("#2C2D2E"))
 	colShadow       = s.LightDark(s.RGBA(0, 0, 0, 0.16), s.RGBA(0, 0, 0, 0.45))
 
-	colBlue  = s.Hex("#0485FF")
-	colBadge = s.LightDark(s.Hex("#D6E8FC"), s.Hex("#1F3B57"))
-	colLink  = s.LightDark(s.Hex("#0A66C2"), s.Hex("#3E9BF5"))
-	colGreen = s.LightDark(s.Hex("#15803D"), s.Hex("#40C977"))
-	colRed   = s.LightDark(s.Hex("#D12D24"), s.Hex("#FA5B52"))
+	colComposerShadow = s.LightDark(s.RGBA(0, 0, 0, 0.06), s.RGBA(0, 0, 0, 0))
+
+	colBlue        = s.Hex("#0485FF")
+	colPlaceholder = s.LightDark(s.Hex("#C3C3C3"), s.Hex("#8E8F90"))
+	colUnread      = s.LightDark(s.Hex("#2B69C8"), s.Hex("#3E9BF5"))
+	colActive      = s.LightDark(s.Hex("#1E4F96"), s.Hex("#3E9BF5"))
+	colBadge       = s.LightDark(s.Hex("#E1EBFB"), s.Hex("#1F3B57"))
+	colLink        = s.LightDark(s.Hex("#0A66C2"), s.Hex("#3E9BF5"))
+	colGreen       = s.LightDark(s.Hex("#15803D"), s.Hex("#40C977"))
+	colRed         = s.LightDark(s.Hex("#D12D24"), s.Hex("#FA5B52"))
 )
 
 func appTheme(dark bool) *ui.Theme {
@@ -119,22 +129,22 @@ var (
 	// hairline rim. The glass plugin sees only what the window itself draws.
 	styleOnGlass = s.Of(s.Background(colRaised), s.BorderWidth(1), s.BorderColor(colRim), s.Hover(s.Background(colRaised)))
 	styleRow     = s.Of(
-		s.Width(s.Fill), s.Height(30), s.Padding(0, 8), s.Gap(9), s.Align(s.Center), s.Radius(10), s.NoShrink(true),
+		s.Width(s.Fill), s.Height(30), s.Padding(0, 8), s.Gap(8), s.Align(s.Center), s.Radius(10), s.NoShrink(true),
 		s.TextColor(colSecondary), s.Cursor(s.CursorPointer), s.Hover(s.Background(colOver)),
 	)
 	styleRowSelected = s.Of(s.Background(colPressed), s.TextColor(colText), s.Hover(s.Background(colPressed)))
 	styleRowText     = s.Of(s.FontSize(14), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
 	stylePopover     = s.Of(
-		s.Background(colPopover), s.BorderWidth(1), s.BorderColor(colOutline), s.Radius(14), s.Padding(6), s.Gap(1),
+		s.Background(colPopover), s.BorderWidth(1), s.BorderColor(colEdge), s.Radius(14), s.Padding(6), s.Gap(1),
 		s.Shadow(s.BoxShadow{Y: 10, Blur: 30, Color: colShadow}),
 	)
 	styleMenuItem = s.Of(
 		s.Width(s.Fill), s.Height(30), s.NoShrink(true), s.Padding(0, 10), s.Gap(8), s.Align(s.Center), s.Radius(9),
-		s.TextColor(colSecondary), s.Cursor(s.CursorPointer), s.Hover(s.Background(colOutline), s.TextColor(colText)),
+		s.TextColor(colSecondary), s.Cursor(s.CursorPointer), s.Hover(s.Background(colControl), s.TextColor(colText)),
 	)
 	stylePill = s.Of(
 		s.Align(s.Center), s.Gap(5), s.Height(28), s.Padding(0, 8), s.Radius(9), s.Cursor(s.CursorPointer),
-		s.Hover(s.Background(colOutline)),
+		s.Hover(s.Background(colControl)),
 	)
 )
 

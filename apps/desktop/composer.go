@@ -13,19 +13,46 @@ import (
 )
 
 func (a *app) composerView(c *chat) {
-	ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(0, 24, 16, 24), s.NoShrink(true)).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(0, 24, 16, 24), s.NoShrink(true), s.ZIndex(1)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(contentWidth)).Children(func() {
 			a.questionsView(c)
 			problemView(c)
-			ui.Show(func() bool { return len(c.turns.Get()) == 0 && c.isNew() }, a.locationStrip)
-			ui.Column().Style(s.Width(s.Fill), s.MinHeight(98), s.Justify(s.SpaceBetween), s.Radius(22), s.Background(colComposer), s.BorderWidth(1), s.BorderColor(colOutline),
-				s.Padding(12, 7, 7, 12), s.Gap(8)).Children(func() {
+			skills := newSkillMenu(a, c)
+			a.showSkills = skills.openPicker
+			skills.view()
+			fresh := func() bool { return len(c.turns.Get()) == 0 && c.isNew() }
+			ui.Show(func() bool { return fresh() && !skills.visible() }, a.locationStrip)
+			prompt := "Do anything"
+			if !c.isNew() {
+				prompt = "Work with Callosum"
+			}
+			ui.Shortcut(ui.Cmd, ui.KeyU, func() { a.attachFiles(c) })
+			wrapped := ui.NewSignal(false)
+			tall := ui.NewMemo(func() bool { return fresh() || wrapped.Get() })
+			composerDrop(ui.Column().Style(s.Width(s.Fill), s.Radius(23), s.Background(colComposer), s.BorderWidth(1), s.BorderColor(colEdge), s.Padding(8), s.Gap(8),
+				s.Shadow(s.BoxShadow{Y: 4, Blur: 40, Color: colComposerShadow})), c, func() {
 				ui.Show(func() bool { return len(c.files.Get()) > 0 }, func() { attachments(c) })
-				a.messageField(c, "Do anything").Ref(&a.composer).Style(s.Width(s.Fill))
-				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6), s.Margin(0, 0, 0, -6)).Children(func() { a.toolbar(c) })
+				ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Align(s.Center), s.Gap(5)).Children(func() {
+					composerPlus(skills)
+					a.messageField(c, prompt, skills).Ref(&a.composer).Style(s.Grow(1), s.Basis(0), s.MinWidth(0),
+						s.When(tall, s.Order(-1), s.Basis(s.Percent(100)), s.MinHeight(49), s.Padding(6, 5, 0, 5)))
+					a.composer.DrawOver(func(_ *ui.Painter, r ui.Rect) { a.wrapComposer(c, wrapped, r.H) })
+					ui.Box().Style(s.When(tall, s.Grow(1)))
+					a.modelPicker(c, tall)
+					a.sendButton(c, colText, colCanvas, skills)
+				})
 			})
 		})
 	})
+}
+
+// wrapComposer gives the text a row of its own once it wraps, and keeps it
+// until the draft is empty, so that the layout does not jump while typing.
+func (a *app) wrapComposer(c *chat, wrapped *ui.Signal[bool], height float32) {
+	want := c.draft.Peek() != "" && (wrapped.Peek() || height > 30)
+	if want != wrapped.Peek() {
+		a.ui.Post(func() { wrapped.Set(want) })
+	}
 }
 
 func problemView(c *chat) {
@@ -35,39 +62,37 @@ func problemView(c *chat) {
 			ui.Text(text).Tooltip(text).Selectable().Style(s.FontSize(12), s.TextColor(colRed), s.MaxLines(2), s.Padding(0, composerInset, 8, composerInset))
 		})
 	}
-	for _, problem := range []*ui.Signal[string]{c.unreadable, c.problem} {
+	for _, problem := range []*ui.Signal[string]{c.unreadable, c.problem, c.attachmentProblem} {
 		ui.Show(func() bool { return problem.Get() != "" }, func() {
 			ui.Text(problem).Selectable().Style(s.FontSize(13), s.TextColor(colRed), s.Padding(0, composerInset, 10, composerInset))
 		})
 	}
 }
 
-func (a *app) messageField(c *chat, placeholder string) ui.Element {
-	return ui.TextArea(c.draft).Placeholder(func() string {
+func (a *app) messageField(c *chat, placeholder string, skills *skillMenu) ui.Element {
+	clipboard := ui.Current().Clipboard()
+	field := ui.TextArea(c.draft)
+	if skills != nil {
+		skills.field = field
+		field.OnChange(skills.edit)
+	}
+	return field.OnPaste(func(text string) bool {
+		return a.pasteAttachment(c, clipboard, text)
+	}).Placeholder(func() string {
 		if c.live.Get() != nil && c.assistant == "" {
 			return "Add to the current work"
 		}
 		return placeholder
 	}).Lines(1, 10).OnTextKey(func(k ui.TextKey) bool {
+		if skills != nil && skills.key(k) {
+			return true
+		}
 		if k.Key == ui.KeyEnter && k.Mods == 0 {
 			a.submit(c)
 			return true
 		}
 		return false
-	}).Label("Message").Style(s.MinHeight(20), s.Padding(0), s.Background(s.Transparent), s.BorderWidth(0), s.FontSize(14), s.Focused(s.BorderWidth(0)))
-}
-
-func attachments(c *chat) {
-	ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(6)).Children(func() {
-		ui.For(c.files, func(path string) string { return path }, func(path string) {
-			ui.Row().Tooltip(path).Style(s.Align(s.Center), s.Gap(4), s.Height(26), s.Padding(0, 4, 0, 10), s.Radius(8), s.Background(colOutline)).Children(func() {
-				ui.Text(filepath.Base(path)).Style(s.FontSize(12))
-				ui.Box().Label("Remove "+filepath.Base(path)).Style(square(18), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).OnClick(func() {
-					c.files.Set(slices.DeleteFunc(slices.Clone(c.files.Peek()), func(x string) bool { return x == path }))
-				}).Children(func() { sfIcon(iconClose, colMuted).Style(square(12)) })
-			})
-		})
-	})
+	}).Label("Message").Style(s.MinHeight(20), s.Padding(0), s.Background(s.Transparent), s.BorderWidth(0), s.FontSize(14), s.PlaceholderColor(colPlaceholder), s.Focused(s.BorderWidth(0)))
 }
 
 func (a *app) locationStrip() {
@@ -80,7 +105,7 @@ func (a *app) locationStrip() {
 		button := ui.Row().Label("Choose project").Style(stylePill, s.TextColor(colMuted), s.When(func() bool { return a.project.Get() != "" }, s.TextColor(colText))).
 			OnClick(func() { a.projectMenu.Set(!a.projectMenu.Peek()) }).Children(func() {
 			sfIcon(iconFolder, colText).Style(square(16))
-			ui.Text(func() string { return projectName(a.project.Get()) }).Style(s.FontSize(13))
+			ui.Text(func() string { return a.projectName(a.project.Get()) }).Style(s.FontSize(13))
 		})
 		ui.PopoverBase(button, a.projectMenu, func(panel ui.Element) {
 			panel.Style(stylePopover, s.Width(260))
@@ -90,6 +115,10 @@ func (a *app) locationStrip() {
 					a.selectProject(dir)
 				})
 			}
+			menuItem("No project", a.isLoose(a.project.Peek()), func() {
+				a.projectMenu.Set(false)
+				a.newLooseChat()
+			})
 			menuItem("Add project…", false, func() {
 				a.projectMenu.Set(false)
 				a.addProject()
@@ -98,8 +127,8 @@ func (a *app) locationStrip() {
 	})
 }
 
-func menuItem(label string, selected bool, click func()) {
-	ui.Row().Label(label).Style(styleMenuItem).OnClick(click).Children(func() {
+func menuItem(label string, selected bool, click func()) ui.Element {
+	return ui.Row().Label(label).Style(styleMenuItem).OnClick(click).Children(func() {
 		ui.Text(label).Style(s.FontSize(13), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
 		if selected {
 			sfIcon(iconCheck, colText).Style(square(14), s.TextColor(colText))
@@ -107,23 +136,23 @@ func menuItem(label string, selected bool, click func()) {
 	})
 }
 
+func composerPlus(skills *skillMenu) {
+	open := func() bool { return skills.mode.Get() == skillsAdd }
+	ui.Box().Label("Composer actions").Tooltip("Add files and more").Style(styleIconButton, s.Radius(14), s.Hover(s.Background(colControl)), s.When(open, s.Background(colControl))).
+		OnClick(skills.toggleAdd).Children(func() { sfIcon(iconPlus, colText).Style(square(15)) })
+}
+
+func (a *app) attachFiles(c *chat) {
+	if a.chooseFiles != nil {
+		a.chooseFiles(func(paths []string) { addFiles(c, paths) })
+	}
+}
+
 func (a *app) attachButton(c *chat) ui.Element {
-	return iconButton(iconAttach, "Attach files", 18, func() {
-		if a.chooseFiles != nil {
-			a.chooseFiles(func(paths []string) { c.files.Set(append(slices.Clone(c.files.Peek()), paths...)) })
-		}
-	}).Style(s.TextColor(colText), s.Hover(s.Background(colOutline)))
+	return iconButton(iconAttach, "Attach files", 18, func() { a.attachFiles(c) }).Style(s.TextColor(colText), s.Hover(s.Background(colOutline)))
 }
 
-func (a *app) toolbar(c *chat) {
-	a.attachButton(c)
-	ui.Text("Full access").Tooltip("Agents can edit files and run commands as you, without asking").Style(s.FontSize(13), s.TextColor(colOrange))
-	ui.Box().Style(s.Grow(1))
-	a.modelPicker(c)
-	a.sendButton(c, colText, colCanvas)
-}
-
-func (a *app) sendButton(c *chat, fill, mark s.Color) ui.Element {
+func (a *app) sendButton(c *chat, fill, mark s.Color, skills *skillMenu) ui.Element {
 	typing := ui.NewMemo(func() bool { return strings.TrimSpace(c.draft.Get()) != "" })
 	stops := ui.NewMemo(func() bool { return c.live.Get() != nil && !typing.Get() })
 	return ui.Box().Label(func() string {
@@ -133,6 +162,9 @@ func (a *app) sendButton(c *chat, fill, mark s.Color) ui.Element {
 		return "Send"
 	}).Style(square(28), s.Radius(99), s.Align(s.Center), s.Justify(s.Center), s.Background(fill), s.TextColor(mark), s.Cursor(s.CursorPointer),
 		s.When(func() bool { return !stops.Get() && !typing.Get() }, s.Background(fill.Mix(colComposer, 0.45)))).OnClick(func() {
+		if skills != nil && skills.visible() && skills.key(ui.TextKey{Key: ui.KeyEnter}) {
+			return
+		}
 		if stops.Peek() {
 			a.stop(c)
 			return
@@ -151,12 +183,15 @@ func (a *app) toggleModels() {
 	}
 }
 
-func (a *app) modelPicker(c *chat) {
+func (a *app) modelPicker(c *chat, full *ui.Memo[bool]) {
 	current := a.choiceOf(c)
 	button := ui.Row().Label("Model").Tooltip("Select model and effort").Style(stylePill, s.MinWidth(0)).OnClick(a.toggleModels).Children(func() {
 		ui.Text(func() string {
 			if model := current.Get().Model; model != "" {
-				return model
+				if full.Get() {
+					return modelName(model)
+				}
+				return strings.TrimPrefix(modelName(model), "GPT-")
 			}
 			return "Default model"
 		}).Style(s.FontSize(13), s.SingleLine(true), s.MaxWidth(190))
@@ -224,7 +259,7 @@ func (a *app) effortPicker(c *chat, choice modelChoice, efforts []string, showMo
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Center)).Children(func() {
 			ui.Text(func() string { return effortName(a.choiceOf(c).Get().Effort) }).Style(s.FontSize(15), s.TextColor(colLink))
 			ui.Row().Label("Select model").OnClick(showModels).Style(stylePill, s.Height(24), s.TextColor(colMuted)).Children(func() {
-				ui.Text(choice.Model).Style(s.FontSize(12), s.SingleLine(true), s.MaxWidth(150))
+				ui.Text(modelName(choice.Model)).Tooltip(choice.Model).Style(s.FontSize(12), s.SingleLine(true), s.MaxWidth(150))
 				sfIcon(iconForward, colMuted).Style(square(10))
 			})
 		})
@@ -301,9 +336,13 @@ func (a *app) modelList(c *chat, catalog runtime.ModelCatalog, choice modelChoic
 	ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(320)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(1)).Children(func() {
 			menuItem("Default model", choice.Model == "", func() { a.choose(c, modelChoice{}); a.modelMenu.Set(false) })
+			counts := make(map[string]int)
 			for _, m := range catalog.Models {
-				label := m.ID
-				if len(catalog.Upstreams) > 1 {
+				counts[modelName(m.ID)]++
+			}
+			for _, m := range catalog.Models {
+				label := modelName(m.ID)
+				if counts[label] > 1 {
 					label += " · " + m.Upstream
 				}
 				menuItem(label, m.Upstream == choice.Upstream && m.ID == choice.Model, func() {
@@ -315,7 +354,7 @@ func (a *app) modelList(c *chat, catalog runtime.ModelCatalog, choice modelChoic
 						return
 					}
 					listing.Set(false)
-				})
+				}).Tooltip(m.ID + " · " + m.Upstream)
 			}
 		})
 	})

@@ -25,6 +25,7 @@ type config struct {
 	Appearance    string   `json:"appearance,omitempty"` // system, light or dark
 	Silent        bool     `json:"silent,omitempty"`
 	KeepAwake     bool     `json:"keep_awake,omitempty"`
+	HideSummary   bool     `json:"hide_summary,omitempty"`
 	OpaqueSidebar bool     `json:"opaque_sidebar,omitempty"`
 	StillAvatars  bool     `json:"still_avatars,omitempty"`
 	// Hosts are the paired hosts. Their credentials are in the Keychain.

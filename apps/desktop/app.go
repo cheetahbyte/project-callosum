@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 
+	"github.com/cheetahbyte/project-callosum/internal/attachment"
 	"github.com/cheetahbyte/project-callosum/internal/hosted/client"
 	"github.com/cheetahbyte/project-callosum/internal/hosted/wire"
 	"github.com/cheetahbyte/project-callosum/internal/review"
@@ -50,12 +51,15 @@ type chat struct {
 	title           *ui.Signal[string]
 	turns           *ui.Signal[[]*turn]
 	draft           *ui.Signal[string]
-	files           *ui.Signal[[]string]
 	problem         *ui.Signal[string]
 	exchange        float32 // how tall the latest exchange last was in the menu bar panel
 	unreadable      *ui.Signal[string]
 	loading         *ui.Signal[bool]
 	live            *ui.Signal[*turn]
+
+	files             *ui.Signal[[]string]
+	attachmentProblem *ui.Signal[string]
+
 	// version changes as a run begins or ends, which makes earlier reads stale.
 	version int
 	// unconfirmed is a request whose acceptance is unknown. Sending the same
@@ -69,7 +73,7 @@ func newChat() *chat {
 		look:          ui.NewSignalFunc(runtime.AvatarItem{}, func(x, y runtime.AvatarItem) bool { return reflect.DeepEqual(x, y) }),
 		avatarProblem: ui.NewSignal(""), applyingAvatar: ui.NewSignal(false),
 		id: ui.NewSignal(""), title: ui.NewSignal(""), turns: ui.NewSignalFunc[[]*turn](nil, nil), draft: ui.NewSignal(""),
-		files: ui.NewSignalFunc[[]string](nil, slices.Equal), problem: ui.NewSignal(""), unreadable: ui.NewSignal(""), loading: ui.NewSignal(false), live: ui.NewSignal[*turn](nil), unread: ui.NewSignal(0), newFrom: ui.NewSignal(0),
+		files: ui.NewSignalFunc[[]string](nil, slices.Equal), attachmentProblem: ui.NewSignal(""), problem: ui.NewSignal(""), unreadable: ui.NewSignal(""), loading: ui.NewSignal(false), live: ui.NewSignal[*turn](nil), unread: ui.NewSignal(0), newFrom: ui.NewSignal(0),
 	}
 }
 
@@ -84,6 +88,7 @@ type app struct {
 
 	chooseFolder func(done func(string))
 	chooseFiles  func(done func([]string))
+	pasteDir     string
 
 	notice       *ui.Signal[string]
 	sidebarOpen  *ui.Signal[bool]
@@ -127,12 +132,15 @@ type app struct {
 	loadingModels                  *ui.Signal[bool]
 	now                            *ui.Signal[time.Time]
 
+	filesIndex    fileIndex
 	reviewOpen    *ui.Signal[bool]
+	summaryOpen   *ui.Signal[bool]
 	reviewLoading *ui.Signal[bool]
 	report        *ui.Signal[review.Report]
 	reviewProblem *ui.Signal[string]
 
 	composer       ui.Element
+	showSkills     func()
 	list           *ui.ListElement[*turn, int]
 	turnID         int
 	refreshN       int
@@ -159,7 +167,7 @@ func newApp(ctx context.Context, back *backend, cfg *config) *app {
 		project:  ui.NewSignal(cfg.Project), current: ui.NewSignal(blank), position: ui.NewSignal(0),
 		choice:        ui.NewSignal(modelChoice{Upstream: cfg.Upstream, Model: cfg.Model, Effort: cfg.Effort}),
 		loadingModels: ui.NewSignal(false), catalog: ui.NewSignalFunc[runtime.ModelCatalog](runtime.ModelCatalog{}, nil), now: ui.NewSignal(time.Now()),
-		reviewOpen: ui.NewSignal(false), reviewLoading: ui.NewSignal(false),
+		summaryOpen: ui.NewSignal(!cfg.HideSummary), reviewOpen: ui.NewSignal(false), reviewLoading: ui.NewSignal(false),
 		report: ui.NewSignalFunc[review.Report](review.Report{}, nil), reviewProblem: ui.NewSignal(""),
 	}
 	hosts := make([]*pairedHost, len(cfg.Hosts))
@@ -167,7 +175,7 @@ func newApp(ctx context.Context, back *backend, cfg *config) *app {
 		hosts[i] = newHost(h)
 	}
 	a.hosts = ui.NewSignalFunc(hosts, slices.Equal)
-	if !slices.Contains(cfg.Projects, cfg.Project) {
+	if !slices.Contains(cfg.Projects, cfg.Project) && !a.isLoose(cfg.Project) {
 		a.project.Set("")
 	}
 	return a
@@ -305,7 +313,7 @@ func (a *app) show(c *chat) {
 func (a *app) display(c *chat) {
 	a.reopenQuestions(c)
 	a.current.Set(c)
-	if a.reviewOpen.Peek() {
+	if a.reviewOpen.Peek() || a.summaryOpen.Peek() && c.id.Peek() != "" && c.assistant == "" && c.host == "" {
 		a.loadReview()
 	}
 }
@@ -383,6 +391,8 @@ func (a *app) replaceTurns(c *chat, items []runtime.TurnItem) {
 		if at >= 0 {
 			turns[i] = shown[at]
 			turns[i].work.Set(item.ProjectWork)
+			turns[i].changed.Set(item.ChangedPaths)
+			turns[i].sentFiles.Set(slices.Clone(item.Attachments))
 			continue
 		}
 		a.turnID++
@@ -408,6 +418,7 @@ func (a *app) resume(c *chat, snap wire.Snapshot, host *client.Client) {
 	t := newTurn(a.turnID, turns[i].prompt)
 	t.runID, t.files, t.started, t.sent = snap.RunID, turns[i].files, a.ui.Now(), turns[i].sent
 	t.steering.Set(turns[i].steering.Peek())
+	t.sentFiles.Set(turns[i].sentFiles.Peek())
 	turns = slices.Clone(turns)
 	turns[i] = t
 	c.turns.Set(turns)
@@ -460,15 +471,32 @@ func (a *app) workspace() string {
 }
 
 func (a *app) submit(c *chat) {
-	text := strings.TrimSpace(c.draft.Peek())
+	draft := c.draft.Peek()
+	text, skill, command := parseSkillSubmission(draft)
+	if command && (skill == "" || text == "") {
+		c.problem.Set("Enter a skill name and a message: /skill:NAME PROMPT")
+		return
+	}
 	if text == "" {
 		return
 	}
 	if t := c.live.Peek(); t != nil {
+		if command {
+			c.problem.Set("Wait for the current reply to finish before invoking a skill.")
+			return
+		}
+		if len(c.files.Peek()) > 0 {
+			c.attachmentProblem.Set("Wait for the current reply to finish before sending attachments.")
+			return
+		}
 		a.steer(c, t, text)
 		return
 	}
 	l := a.link(c)
+	if command && (l.host != "" || l.assistant != "" || l.workRun != "") {
+		c.problem.Set("Skill invocation is only available in local project chats.")
+		return
+	}
 	if l.workRun != "" {
 		return
 	}
@@ -477,9 +505,13 @@ func (a *app) submit(c *chat) {
 		return
 	}
 	choice, files := a.choiceOf(c).Peek(), slices.Clone(c.files.Peek())
+	if len(files) > attachment.MaxFiles {
+		c.attachmentProblem.Set(attachmentLimit())
+		return
+	}
 	req := wire.StartRequest{
 		RequestID: rand.Text(), Prompt: text, ConversationID: l.conversation, Attachments: files,
-		Upstream: choice.Upstream, Model: choice.Model, Effort: choice.Effort,
+		Upstream: choice.Upstream, Model: choice.Model, Effort: choice.Effort, Skill: skill,
 	}
 	if last := c.unconfirmed; last != nil && sameRequest(*last, req) {
 		req = *last
@@ -494,6 +526,7 @@ func (a *app) submit(c *chat) {
 	c.problem.Set("")
 	c.draft.Set("")
 	c.files.Set(nil)
+	c.attachmentProblem.Set("")
 	c.turns.Set(append(slices.Clone(c.turns.Peek()), t))
 	a.begin(c, t)
 	if a.current.Peek() == c && a.list != nil && a.list.Valid() {
@@ -502,18 +535,24 @@ func (a *app) submit(c *chat) {
 	if a.menu.chat == c && a.menu.scroll.Valid() {
 		a.menu.scroll.ScrollTo(0, math.MaxFloat32)
 	}
-	go a.start(c, t, l, req)
+	go a.start(c, t, l, req, draft)
 }
 
 func sameRequest(x, y wire.StartRequest) bool {
 	return x.Prompt == y.Prompt && x.ConversationID == y.ConversationID && slices.Equal(x.Attachments, y.Attachments) &&
-		x.Upstream == y.Upstream && x.Model == y.Model && x.Effort == y.Effort
+		x.Upstream == y.Upstream && x.Model == y.Model && x.Effort == y.Effort && x.Skill == y.Skill
 }
 
-func (a *app) start(c *chat, t *turn, l link, req wire.StartRequest) {
+func (a *app) start(c *chat, t *turn, l link, req wire.StartRequest, draft string) {
+	restore := func(problem string) {
+		if req.Skill != "" && c.draft.Peek() == "" {
+			c.draft.Set(draft)
+		}
+		a.returnMessage(c, t, req, problem)
+	}
 	host, owner, err := a.ready(l)
 	if err != nil {
-		a.ui.Post(func() { a.returnMessage(c, t, req, "Nothing was sent. "+err.Error()) })
+		a.ui.Post(func() { restore("Nothing was sent. " + err.Error()) })
 		return
 	}
 	req.Workspace = owner
@@ -522,11 +561,11 @@ func (a *app) start(c *chat, t *turn, l link, req wire.StartRequest) {
 		a.ui.Post(func() {
 			if refused(err) {
 				c.unconfirmed = nil
-				a.returnMessage(c, t, req, "Not sent. "+err.Error())
+				restore("Not sent. " + err.Error())
 				return
 			}
 			c.unconfirmed = &req
-			a.returnMessage(c, t, req, "The runtime did not confirm this message, so it may be running. Sending it again unchanged will not run it twice.")
+			restore("The runtime did not confirm this message, so it may be running. Sending it again unchanged will not run it twice.")
 		})
 		return
 	}
@@ -558,8 +597,8 @@ func (a *app) returnMessage(c *chat, t *turn, req wire.StartRequest, problem str
 	if c.draft.Peek() == "" {
 		c.draft.Set(req.Prompt)
 	}
-	if len(c.files.Peek()) == 0 {
-		c.files.Set(req.Attachments)
+	if len(req.Attachments) > 0 {
+		c.files.Set(mergeFiles(req.Attachments, c.files.Peek()))
 	}
 	c.problem.Set(problem)
 }
@@ -587,14 +626,14 @@ func (a *app) follow(c *chat, t *turn, id string, host *client.Client) {
 		}
 		a.announce(c, t)
 		a.noteReplies(c)
-		if c.assistant != "" {
+		if c.assistant != "" || err == nil && len(t.files) > 0 {
 			a.load(c)
-			if err == nil && t.done.Peek() {
-				a.refreshChatAvatar(c)
-			}
+		}
+		if c.assistant != "" && err == nil && t.done.Peek() {
+			a.refreshChatAvatar(c)
 		}
 		a.refresh()
-		if a.reviewOpen.Peek() && a.current.Peek() == c {
+		if (a.reviewOpen.Peek() || a.summaryOpen.Peek() && c.assistant == "" && c.host == "") && a.current.Peek() == c {
 			a.loadReview()
 		}
 	})
@@ -672,6 +711,12 @@ func (a *app) loadReview() {
 	if workspace == "" {
 		a.report.Set(review.Report{})
 		a.reviewProblem.Set("Choose a project to review its changes.")
+		return
+	}
+	if a.isLoose(workspace) {
+		a.reviewLoading.Set(false)
+		a.report.Set(review.Report{})
+		a.reviewProblem.Set("This chat has no project, so there are no changes to review.")
 		return
 	}
 	a.reviewLoading.Set(true)

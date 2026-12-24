@@ -17,6 +17,20 @@ With Rust installed, `mise run dev` also builds the pinned [bot-mascot](https://
 
 The menu bar item opens the chat of the assistant chosen in **Settings → General**. While it is shown, closing the window keeps Callosum running; quit with Cmd-Q or by right-clicking the item.
 
+## Finding work
+
+Press ⌘K to search chats, assistants, actions, and local Git project filenames. Use the arrow keys and Return, or Escape to return to the draft. File results reveal the file in Finder without opening or attaching it. The list excludes ignored untracked files, and very large projects may show partial results.
+
+In a local project chat, type `/` or use **+**. A draft such as `/skill:review check the checkout` applies the skill to that message only. Use ⇧Return for a new line. Toggle code review with ⇧⌘R and the sidebar with ⌘B. ⌘O adds a project folder. The filter button beside search switches the sidebar to activity: chats that work or wait for your answer first, then the others by date.
+
+For a chat that belongs to no project, use the button beside **Recents** or choose **No project** above the message. These chats work in `~/.callosum/chats` and cannot use the skills of a project.
+
+## Message attachments
+
+Drop files anywhere in the composer, click the paperclip, or paste files or a copied image. You can also drop files on the Callosum menu bar icon to open the selected assistant’s draft. Nothing is sent until you send the message. Add some text, and remove unwanted files with the × button.
+
+A message takes up to 10 files, 20 MB each. Supported images up to 5 MB are sent as images; videos and other documents are sent as files. To send attachments while a reply is running, wait for the reply to finish or stop it first.
+
 ## Releases
 
 A release is signed with the Developer ID and notarized, and later releases reach it through its own updater. A copy from `desktop:install` has no updater: install the disk image of a release once to switch.

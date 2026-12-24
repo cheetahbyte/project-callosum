@@ -252,7 +252,7 @@ func (w *window) snapshot(name string) {
 func TestNewChatShowsItsReplyAndSurvivesARelaunch(t *testing.T) {
 	f := newFixture(t)
 	w := f.open()
-	w.shows("What should we build?")
+	w.shows("What should we build")
 	w.snapshot("new-chat")
 	w.send("Greet me")
 	w.shows("Hello ada.")
@@ -354,7 +354,7 @@ func TestRefusedMessageReturnsToTheComposer(t *testing.T) {
 	if got := w.app.blank.draft.Peek(); got != "Do not lose me" {
 		t.Errorf("draft %q", got)
 	}
-	if !w.HasText("What should we build?") {
+	if !w.HasText("What should we build") {
 		t.Error("the refused message still shows as sent")
 	}
 }
@@ -379,7 +379,6 @@ func TestReviewShowsUncommittedChanges(t *testing.T) {
 	w.click("Code Review")
 	w.shows("greeting.txt")
 	w.shows("+1")
-	w.click("greeting.txt")
 	w.Advance(time.Second)
 	w.snapshot("review")
 	if shown := fmt.Sprintf("%+v", w.AccessAll()); !strings.Contains(shown, "goodbye") {
@@ -828,5 +827,20 @@ func TestModelPickerThumbMovesBetweenEffortStops(t *testing.T) {
 		if pixel.R < 230 || pixel.G < 230 || pixel.B < 230 {
 			t.Fatalf("thumb not under pointer at %v: %v", f, pixel)
 		}
+	}
+}
+
+// writing has the model write one file a turn with its tool, then answer.
+func (f *fixture) writing(paths ...string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	next := 0
+	f.script = func(wire.StreamRequest) string {
+		if next == len(paths) {
+			return `{"role":"assistant","blocks":[{"type":"text","text":"Both are written."}],"stopReason":"stop"}`
+		}
+		path := paths[next]
+		next++
+		return fmt.Sprintf(`{"role":"assistant","blocks":[{"type":"tool_call","callId":"write-%d","name":"write","args":{"path":%q,"content":"text\n"}}],"stopReason":"tool_calls"}`, next, path)
 	}
 }

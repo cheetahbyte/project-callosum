@@ -23,6 +23,8 @@ These proposals replace the [retired home server draft](0071-home-server.md):
 
 ## Everyday use
 
+- [Desktop navigation](0089-desktop-navigation.md): command search, local project files and activity.
+
 - [iPhone app](0088-ios-app.md): use the assistants of a paired computer, answer their questions and read project chats.
 
 - [MyGo desktop](0087-mygo-desktop.md): the Go desktop client that replaces the SwiftUI app step by step.

@@ -282,9 +282,7 @@ func (a *app) menuChat(c *chat) {
 	ui.Column().Style(s.Width(s.Fill), s.Padding(4, 12, 12, 12), s.NoShrink(true)).Children(func() {
 		a.questionsView(c)
 		problemView(c)
-		box, field := a.messengerField(c)
-		box.Style(styleOnGlass)
-		field.Focus()
+		a.messengerField(c, true).Focus()
 	})
 	ui.Column().Style(s.Position(s.Absolute), s.Top(menuFaceTop), s.Left(0), s.Right(0), s.Align(s.Center)).PassThrough(true).Children(func() {
 		ui.Box().Style(s.When(func() bool { return !a.menu.landed.Get() }, s.Opacity(0))).Children(func() { a.faceView(c, menuFace) })

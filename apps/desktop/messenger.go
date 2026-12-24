@@ -38,10 +38,14 @@ func dateTurns(turns []*turn, now time.Time) {
 	}
 }
 
+func daysBefore(at, now time.Time) int {
+	midnight := func(t time.Time) time.Time { return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC) }
+	return int(midnight(now).Sub(midnight(at)).Hours() / 24)
+}
+
 func dateLabel(at, now time.Time) string {
 	at, now = at.Local(), now.Local()
-	midnight := func(t time.Time) time.Time { return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC) }
-	switch days := int(midnight(now).Sub(midnight(at)).Hours() / 24); {
+	switch days := daysBefore(at, now); {
 	case days <= 0:
 		return "Today " + at.Format("15:04")
 	case days == 1:
@@ -112,9 +116,7 @@ func (a *app) messengerTurn(c *chat, t *turn, on surface) {
 		if t.prompt != "" {
 			mine(t.prompt)
 		}
-		if len(t.files) > 0 {
-			ui.Text(strings.Join(t.files, ", ")).Style(s.AlignSelf(s.End), s.FontSize(12), s.TextColor(colMuted))
-		}
+		a.sentAttachments(c, t)
 		ui.Show(func() bool { return c.newFrom.Get() == t.id }, newMessages)
 		starts := ui.NewMemoFunc(func() []int { return messages(t.text.Get(), t.ends.Get()) }, slices.Equal)
 		ui.For(starts, func(start int) int { return start }, func(start int) {
@@ -211,24 +213,28 @@ func (a *app) messengerComposer(c *chat) {
 		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(contentWidth)).Children(func() {
 			a.questionsView(c)
 			problemView(c)
-			_, field := a.messengerField(c)
+			field := a.messengerField(c, false)
 			field.Ref(&a.composer)
 		})
 	})
 }
 
 // messengerField is the message field of an assistant's chat with its buttons.
-func (a *app) messengerField(c *chat) (box, field ui.Element) {
-	box = ui.Column().Style(s.Width(s.Fill), s.MinHeight(composerRow), s.Justify(s.Center), s.Radius(composerRow/2), s.Background(colComposer), s.BorderWidth(1),
-		s.BorderColor(colOutline), s.Padding(7), s.Gap(8)).Children(func() {
+func (a *app) messengerField(c *chat, glass bool) (field ui.Element) {
+	box := ui.Column().Style(s.Width(s.Fill), s.MinHeight(composerRow), s.Justify(s.Center), s.Radius(composerRow/2), s.Background(colComposer), s.BorderWidth(1),
+		s.BorderColor(colOutline), s.Padding(7), s.Gap(8))
+	if glass {
+		box.Style(styleOnGlass)
+	}
+	composerDrop(box, c, func() {
 		ui.Show(func() bool { return len(c.files.Get()) > 0 }, func() { attachments(c) })
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
 			a.attachButton(c).Style(s.AlignSelf(s.End))
-			field = a.messageField(c, "Send a message").Style(s.Grow(1), s.MinWidth(0))
+			field = a.messageField(c, "Send a message", nil).Style(s.Grow(1), s.MinWidth(0))
 			ui.DynamicOn(c.look.Get, func(look runtime.AvatarItem) {
-				a.sendButton(c, bubbleColor(look), s.Hex("#FFFFFF")).Style(s.AlignSelf(s.End))
+				a.sendButton(c, bubbleColor(look), s.Hex("#FFFFFF"), nil).Style(s.AlignSelf(s.End))
 			})
 		})
 	})
-	return box, field
+	return field
 }

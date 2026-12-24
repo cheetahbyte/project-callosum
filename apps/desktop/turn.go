@@ -22,30 +22,35 @@ const (
 )
 
 type step struct {
-	id    string
-	label string
-	state string
+	tool, detail string
+	id           string
+	label        string
+	state        string
+	count        int // operations it stands for, 0 for one
+	failed       int
 }
 
 // turn is one prompt with the reply to it, live or saved.
 type turn struct {
-	id       int
-	runID    string
-	prompt   string
-	files    []string
-	started  time.Time // on the window's clock, for the time a live turn takes
-	sent     time.Time
-	dated    *ui.Signal[string] // the date shown above the turn, or ""
-	buffer   strings.Builder
-	text     *ui.Signal[string]
-	ends     *ui.Signal[[]int]
-	done     *ui.Signal[bool]
-	outcome  *ui.Signal[string]
-	failure  *ui.Signal[string]
-	elapsed  *ui.Signal[time.Duration]
-	steps    *ui.Signal[[]step]
-	steering *ui.Signal[[]string]
-	expanded *ui.Signal[bool]
+	id        int
+	runID     string
+	prompt    string
+	files     []string                             // optimistic display names, never paths
+	sentFiles *ui.Signal[[]runtime.AttachmentItem] // metadata from a saved transcript
+	started   time.Time                            // on the window's clock, for the time a live turn takes
+	sent      time.Time
+	dated     *ui.Signal[string] // the date shown above the turn, or ""
+	buffer    strings.Builder
+	text      *ui.Signal[string]
+	ends      *ui.Signal[[]int]
+	done      *ui.Signal[bool]
+	outcome   *ui.Signal[string]
+	failure   *ui.Signal[string]
+	elapsed   *ui.Signal[time.Duration]
+	steps     *ui.Signal[[]step]
+	steering  *ui.Signal[[]string]
+	expanded  *ui.Signal[bool]
+	changed   *ui.Signal[[]string] // files written with tools
 	// work is what an assistant started in projects from this turn.
 	work *ui.Signal[[]runtime.ProjectWorkItem]
 }
@@ -55,7 +60,9 @@ func newTurn(id int, prompt string) *turn {
 		id: id, prompt: prompt, text: ui.NewSignal(""), ends: ui.NewSignalFunc[[]int](nil, slices.Equal),
 		done: ui.NewSignal(false), outcome: ui.NewSignal(""), failure: ui.NewSignal(""), elapsed: ui.NewSignal(time.Duration(0)),
 		steps: ui.NewSignalFunc[[]step](nil, slices.Equal), steering: ui.NewSignalFunc[[]string](nil, slices.Equal), expanded: ui.NewSignal(false), dated: ui.NewSignal(""),
-		work: ui.NewSignalFunc[[]runtime.ProjectWorkItem](nil, slices.Equal),
+		changed:   ui.NewSignalFunc[[]string](nil, slices.Equal),
+		sentFiles: ui.NewSignalFunc[[]runtime.AttachmentItem](nil, slices.Equal),
+		work:      ui.NewSignalFunc[[]runtime.ProjectWorkItem](nil, slices.Equal),
 	}
 }
 
@@ -68,6 +75,7 @@ func savedTurn(id int, item runtime.TurnItem) *turn {
 	t.runID = item.RunID
 	t.sent = item.StartedAt
 	t.work.Set(item.ProjectWork)
+	t.changed.Set(item.ChangedPaths)
 	t.setText(item.Answer)
 	t.ends.Set(item.CommentaryEnds)
 	t.outcome.Set(item.Outcome)
@@ -85,7 +93,7 @@ func savedTurn(id int, item runtime.TurnItem) *turn {
 		if a.Unknown > 0 {
 			label, state = fmt.Sprintf("%s, %d with an unknown outcome", label, a.Unknown), "failed"
 		}
-		steps = append(steps, step{id: fmt.Sprint(i), label: label, state: state})
+		steps = append(steps, step{tool: a.Tool, id: fmt.Sprint(i), label: label, state: state, count: a.Count, failed: a.Failed + a.Unknown})
 	}
 	t.steps.Set(steps)
 	var steering []string
@@ -93,9 +101,7 @@ func savedTurn(id int, item runtime.TurnItem) *turn {
 		steering = append(steering, message.Content)
 	}
 	t.steering.Set(steering)
-	for _, file := range item.Attachments {
-		t.files = append(t.files, file.Name)
-	}
+	t.sentFiles.Set(slices.Clone(item.Attachments))
 	return t
 }
 
@@ -160,19 +166,24 @@ func (t *turn) operation(tool wire.Tool, command, path string) {
 	i := slices.IndexFunc(steps, func(s step) bool { return s.id == tool.OperationID })
 	if i < 0 {
 		i = len(steps)
-		steps = append(steps, step{id: tool.OperationID, label: toolLabel(tool.Name)})
+		steps = append(steps, step{tool: tool.Name, id: tool.OperationID, label: toolLabel(tool.Name)})
 	}
 	if detail := cmp.Or(command, path, tool.ChangedPath); detail != "" {
+		steps[i].detail = firstLine(detail)
 		steps[i].label = toolLabel(tool.Name) + " " + firstLine(detail)
+	}
+	if tool.ChangedPath != "" && !slices.Contains(t.changed.Peek(), tool.ChangedPath) {
+		t.changed.Set(slices.Sorted(slices.Values(append(slices.Clone(t.changed.Peek()), tool.ChangedPath))))
 	}
 	steps[i].state = tool.Phase
 	if tool.Phase == "finished" && (tool.Outcome == "failed" || (tool.ExitCode != nil && *tool.ExitCode != 0)) {
-		steps[i].state = "failed"
+		steps[i].state, steps[i].failed = "failed", 1
 	}
 	t.steps.Set(steps)
 }
 
 func (t *turn) finish(r *wire.Result) {
+	t.expanded.Set(false)
 	t.ends.Set(r.CommentaryEnds)
 	t.elapsed.Set(time.Duration(r.ElapsedMS) * time.Millisecond)
 	if r.Failure != nil {
@@ -197,11 +208,6 @@ func split(text string, ends []int) (updates, answer string) {
 func (t *turn) answer() string {
 	_, answer := split(t.text.Get(), t.ends.Get())
 	return answer
-}
-
-func (t *turn) updates() string {
-	updates, _ := split(t.text.Get(), t.ends.Get())
-	return updates
 }
 
 func (t *turn) heading(now time.Time) string {
@@ -280,4 +286,75 @@ func baseNames(paths []string) []string {
 		names[i] = filepath.Base(path)
 	}
 	return names
+}
+
+func (x step) title() string {
+	running := x.state == "started" || x.state == "running"
+	if x.state == "failed" {
+		return x.label
+	}
+	switch x.tool {
+	case "shell":
+		if x.detail == "go test" || strings.HasPrefix(x.detail, "go test ") {
+			if running {
+				return "Running tests"
+			}
+			return "Ran tests"
+		}
+		if running {
+			return "Running a command"
+		}
+		if x.detail != "" {
+			return "Ran a command"
+		}
+	case "read", "write", "edit":
+		if x.detail != "" {
+			verb := toolLabel(x.tool)
+			if running {
+				verb = "Editing"
+				if x.tool == "read" {
+					verb = "Reading"
+				}
+			}
+			return verb + " " + filepath.Base(x.detail)
+		}
+	case "grep", "find", "list":
+		if running {
+			return "Searching files"
+		}
+	}
+	return x.label
+}
+
+// summarize says in one line what the steps did, as "Edited a file, ran 14
+// commands".
+func summarize(steps []step) string {
+	type kind struct{ tools, one, many string }
+	kinds := []kind{
+		{"edit write", "edited a file", "edited %d files"},
+		{"read", "read a file", "read %d files"},
+		{"list find grep", "searched files", "searched files %d times"},
+		{"shell", "ran a command", "ran %d commands"},
+		{"", "used another tool", "used %d other tools"},
+	}
+	counts, failed := make([]int, len(kinds)), 0
+	for _, x := range steps {
+		k := slices.IndexFunc(kinds, func(k kind) bool { return k.tools == "" || slices.Contains(strings.Fields(k.tools), x.tool) })
+		counts[k] += max(1, x.count)
+		failed += x.failed
+	}
+	var parts []string
+	for i, n := range counts {
+		switch {
+		case n == 1:
+			parts = append(parts, kinds[i].one)
+		case n > 1:
+			parts = append(parts, fmt.Sprintf(kinds[i].many, n))
+		}
+	}
+	if failed > 0 {
+		parts = append(parts, fmt.Sprintf("%d failed", failed))
+	}
+	line := strings.Join(parts, ", ")
+	return strings.ToUpper(line[:min(1, len(line))]) + line[min(1, len(line)):]
 }

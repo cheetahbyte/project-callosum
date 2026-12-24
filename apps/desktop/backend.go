@@ -44,7 +44,7 @@ func (b *backend) threads(ctx context.Context, projects []string) ([]projectThre
 	var all []projectThread
 	var failures []error
 	seen := map[string]bool{}
-	for _, project := range projects {
+	for _, project := range b.readable(projects) {
 		view, err := b.runtime(project).ReadThreads(ctx)
 		if err != nil {
 			failures = append(failures, fmt.Errorf("%s: %w", filepath.Base(project), err))

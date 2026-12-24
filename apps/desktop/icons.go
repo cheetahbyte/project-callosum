@@ -31,11 +31,16 @@ var (
 	iconForward    = newIcon(`<polyline points="9.5 6 15.5 12 9.5 18"/>`)
 	iconSearch     = newIcon(`<circle cx="11" cy="11" r="6.5"/><line x1="16" y1="16" x2="20" y2="20"/>`)
 	iconNewChat    = newIcon(`<path d="M12 4H7a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-5"/><path d="M18.4 3.6a1.9 1.9 0 0 1 2.7 2.7L13 14.4l-3.4.8.8-3.4z"/>`)
-	iconReview     = newIcon(`<circle cx="6" cy="6" r="2.2"/><circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="18" r="2.2"/><line x1="6" y1="8.2" x2="6" y2="15.8"/><path d="M12 6h3a3 3 0 0 1 3 3v6.8"/><polyline points="14.2 3.6 11.8 6 14.2 8.4"/>`)
+	iconReview     = newIcon(`<circle cx="6" cy="6" r="2.3"/><circle cx="6" cy="18" r="2.3"/><circle cx="18" cy="18" r="2.3"/><line x1="6" y1="8.3" x2="6" y2="15.7"/><path d="M18 15.7V9.500A3.500 3.500 0 0 0 14.500 6H12"/><polyline points="14.500 3.200 11.700 6 14.500 8.800"/>`)
 	iconRefresh    = newIcon(`<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><polyline points="19.5 3.8 19.5 7.6 15.7 7.6"/>`)
 	iconFolder     = newIcon(`<path d="M3.5 8a2.5 2.5 0 0 1 2.5-2.5h3l2 2h7A2.5 2.5 0 0 1 20.500 10v6.500a2.500 2.500 0 0 1-2.500 2.500H6a2.500 2.500 0 0 1-2.500-2.500z"/><line x1="3.500" y1="11" x2="20.500" y2="11"/>`)
 	iconOpened     = newIcon(`<path d="M4 17V8a2.500 2.500 0 0 1 2.500-2.500h2.700l2 2h5.300A2.500 2.500 0 0 1 19 10v1"/><path d="M4 17.500 6.200 12.300A2 2 0 0 1 8 11h12.200a1 1 0 0 1 .9 1.400l-2.200 5.300a2 2 0 0 1-1.900 1.300H5.500a1.500 1.500 0 0 1-1.500-1.500z"/>`)
 	iconChat       = newIcon(`<path d="M12 4a8 8 0 1 1-3.700 15.100L4.500 20l.9-3.700A8 8 0 0 1 12 4z"/>`)
+	iconChanges    = newIcon(`<rect x="3.500" y="3.500" width="17" height="17" rx="4"/><path d="M12 7v5.500M9.250 9.750h5.500M9.250 15.750h5.500"/>`)
+	iconSummary    = newIcon(`<circle cx="6.500" cy="7.500" r="2.500"/><circle cx="6.500" cy="16.500" r="2.500"/><path d="M13 7.500h7M13 16.500h7"/>`)
+	iconBranch     = newIcon(`<circle cx="6.500" cy="6" r="2.300"/><circle cx="6.500" cy="18" r="2.300"/><circle cx="17.500" cy="6" r="2.300"/><path d="M6.500 8.300v7.400M17.500 8.300V9a3.500 3.500 0 0 1-3.500 3.500H6.500"/>`)
+	iconFilter     = newIcon(`<line x1="4" y1="7" x2="20" y2="7"/><line x1="7" y1="12" x2="17" y2="12"/><line x1="10" y1="17" x2="14" y2="17"/>`)
+	iconTerminal   = newIcon(`<rect x="3" y="4" width="18" height="16" rx="4"/><path d="m7 9 3 3-3 3m6 0h4"/>`)
 	iconComputer   = newIcon(`<rect x="4.500" y="5" width="15" height="11" rx="2.200"/><line x1="2.500" y1="19" x2="21.500" y2="19"/>`)
 	iconAttach     = newIcon(`<path d="m9 13.5 6-6a2.1 2.1 0 0 1 3 3l-8 8a4.25 4.25 0 0 1-6-6l8.5-8.5a5 5 0 0 1 7 7L11 19.5"/>`)
 	iconPlus       = newIcon(`<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>`)
@@ -64,12 +69,11 @@ var symbols = map[*icon]string{
 	iconForward:    "chevron.right",
 	iconSearch:     "magnifyingglass",
 	iconNewChat:    "square.and.pencil",
-	iconReview:     "arrow.triangle.branch",
 	iconRefresh:    "arrow.clockwise",
 	iconFolder:     "folder",
-	iconOpened:     "folder.fill",
 	iconChat:       "bubble.left",
-	iconComputer:   "desktopcomputer",
+	iconFilter:     "line.3.horizontal.decrease",
+	iconTerminal:   "terminal",
 	iconAttach:     "paperclip",
 	iconPlus:       "plus",
 	iconSend:       "arrow.up",
@@ -93,7 +97,7 @@ var symbols = map[*icon]string{
 func sfIcon(i *icon, color s.Color) ui.Element {
 	name := symbols[i]
 	if name == "" {
-		return ui.Icon(i.get())
+		return ui.Icon(i.get()).Style(s.TextColor(color))
 	}
 	return ui.Box().Draw(func(p *ui.Painter, r ui.Rect) {
 		if img, ok := sfsymbols.Image(name, int(r.W*p.Scale()), p.Theme().Resolve(color), sfsymbols.Options{}); ok {

@@ -56,15 +56,29 @@ func (t *trayItem) show(state trayState) {
 		}
 		t.tray = tray
 		tray.OnClick(t.toggle)
+		tray.OnFileDrop(t.dropFiles)
 		tray.OnRightClick(t.popUpMenu)
 		tray.OnAppearanceChange(t.draw)
 	}
+	t.tray.SetFileDropEnabled(state.name != "")
 	state.chevron = t.chevron
 	if reflect.DeepEqual(state, t.state) {
 		return
 	}
 	t.state = state
 	t.draw()
+}
+
+func (t *trayItem) dropFiles(paths []string) {
+	if _, ok := t.app.menuTarget(); !ok || t.isLeaving {
+		return
+	}
+	if t.panel == nil {
+		t.open()
+	}
+	if c := t.app.menu.chat; c != nil {
+		addFiles(c, paths)
+	}
 }
 
 func (t *trayItem) draw() {

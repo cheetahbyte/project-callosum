@@ -57,7 +57,7 @@ func (a *app) settingsView() {
 	pages := settingsPages()
 	bar := ui.Current().TitleBar()
 	ui.Shortcut(0, ui.KeyEscape, func() { a.settings.Set("") })
-	ui.Column().Style(a.sidebarSurface()).Children(func() {
+	ui.Column().Style(styleSidebar).Children(func() {
 		ui.Row().DragWindow().Style(s.Width(s.Fill), s.NoShrink(true), s.Dynamic(func() s.Attr { return s.Height(max(bar.Get().Height, topBarHeight)) }))
 		ui.Column().Style(s.Width(s.Fill), s.Padding(0, 8), s.Gap(12), s.NoShrink(true)).Children(func() {
 			ui.Row().Label("Back to app").Role(ui.RoleButton).Style(styleRow, s.TextColor(colText)).OnClick(func() { a.settings.Set("") }).Children(func() {
@@ -98,7 +98,7 @@ func (a *app) settingsView() {
 			})
 		})
 	})
-	ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Background(colCanvas)).Children(func() {
+	ui.Column().Style(canvasSurface(func() bool { return true })).Children(func() {
 		ui.Row().DragWindow().Style(s.Width(s.Fill), s.Height(topBarHeight), s.NoShrink(true))
 		ui.Dynamic(func() {
 			i := slices.IndexFunc(pages, func(p settingsPage) bool { return p.id == a.settings.Get() })
@@ -271,8 +271,8 @@ func (a *app) shortcutsPage() {
 		title string
 		keys  [][2]string
 	}{
-		{"App", [][2]string{{"New chat", "⌘N"}, {"Settings", "⌘,"}, {"Show or hide the sidebar", "⌘B"}, {"Show or hide Code Review", "⇧⌘R"}, {"Refresh chats", "⌘R"}}},
-		{"Messages", [][2]string{{"Send", "Return"}, {"New line", "⇧Return"}}},
+		{"App", [][2]string{{"New chat", "⌘N"}, {"Command palette", "⌘K"}, {"Open folder", "⌘O"}, {"Settings", "⌘,"}, {"Show or hide the sidebar", "⌘B"}, {"Show or hide Code Review", "⇧⌘R"}, {"Refresh chats", "⌘R"}}},
+		{"Messages", [][2]string{{"Send", "Return"}, {"New line", "⇧Return"}, {"Choose a skill", "/"}, {"Attach files", "⌘U"}}},
 		{"Questions", [][2]string{{"Choose an option", "1 to 6"}, {"Send the chosen option", "Return"}}},
 	} {
 		settingGroup(group.title, func() {
