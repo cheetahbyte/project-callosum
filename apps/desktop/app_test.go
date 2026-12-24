@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -38,8 +39,9 @@ type fixture struct {
 	config  string
 	keys    keyring
 
-	mu   sync.Mutex
-	held chan struct{}
+	discoveries atomic.Int32
+	mu          sync.Mutex
+	held        chan struct{}
 	// script replies to model requests in place of the provider.
 	script func(request wire.StreamRequest) (reply string)
 }
@@ -68,6 +70,9 @@ func newFixture(t *testing.T) *fixture {
 	proxy := httputil.NewSingleHostReverseProxy(target)
 	proxy.ErrorHandler = func(w http.ResponseWriter, _ *http.Request, _ error) { w.WriteHeader(http.StatusBadGateway) }
 	gate := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/upstreams" {
+			f.discoveries.Add(1)
+		}
 		if r.URL.Path == "/v1/stream" {
 			f.mu.Lock()
 			held, script := f.held, f.script
@@ -734,7 +739,12 @@ func TestModelPickerSelectsAModelForTheNextMessage(t *testing.T) {
 	w.click("Model")
 	w.shows("ada-other")
 	w.click("ada-other")
-	w.click("low")
+	if err := w.Focus("Reasoning effort"); err != nil {
+		t.Fatal(err)
+	}
+	w.Key(0, ui.KeyRight)
+	w.Key(0, ui.KeyRight)
+	w.Key(0, ui.KeyRight)
 	w.Key(0, ui.KeyEscape)
 	w.Advance(time.Second)
 	w.send("Use the other one")
@@ -752,5 +762,71 @@ func TestWorkingUpdatesAreSeparateFromTheAnswer(t *testing.T) {
 	}
 	if updates, answer = split("über", []int{1}); updates != "" || answer != "über" {
 		t.Errorf("a boundary inside a character split %q from %q", updates, answer)
+	}
+}
+
+func TestModelPickerResetsEffortWithoutChangingModel(t *testing.T) {
+	w := newFixture(t).open()
+	w.click("Model")
+	w.shows("ada-other")
+	w.click("ada-other")
+	w.click("Lowest supported effort")
+	w.shows("Off")
+	w.click("Select model")
+	w.click("ada-other")
+	if err := w.Focus("Reasoning effort"); err != nil {
+		t.Fatal(err)
+	}
+	w.Key(0, ui.KeyHome)
+	w.shows("Default")
+	w.Key(0, ui.KeyEscape)
+	w.Advance(time.Second)
+	w.shows("ada-other")
+}
+
+func TestModelPickerCachesUntilReload(t *testing.T) {
+	f := newFixture(t)
+	w := f.open()
+	w.click("Model")
+	w.shows("ada-other")
+	n := f.discoveries.Load()
+	w.Key(0, ui.KeyEscape)
+	w.Advance(time.Second)
+	w.click("Model")
+	w.shows("ada-other")
+	if got := f.discoveries.Load(); got != n {
+		t.Fatalf("reopen made %d extra requests", got-n)
+	}
+	w.click("ada-other")
+	w.click("Lowest supported effort")
+	w.click("Reload models")
+	w.shows("Reload models")
+	w.shows("Off")
+	if got := f.discoveries.Load(); got != n+1 {
+		t.Fatalf("reload made %d requests", got-n)
+	}
+}
+
+func TestModelPickerThumbMovesBetweenEffortStops(t *testing.T) {
+	w := newFixture(t).open()
+	w.click("Model")
+	w.shows("ada-other")
+	w.click("ada-other")
+	w.Advance(time.Second)
+	r, ok := w.Find("Reasoning effort")
+	if !ok {
+		t.Fatal("missing slider")
+	}
+	point := func(f float32) ui.Point { return ui.Point{X: r.X + r.W*f, Y: r.Y + r.H/2} }
+	w.Press(point(.5), 0)
+	defer w.Release(point(.66))
+	for _, f := range []float32{.6, .66} {
+		at := point(f)
+		w.MoveTo(at)
+		w.Frame()
+		pixel := w.Image().RGBAAt(int(at.X), int(at.Y))
+		if pixel.R < 230 || pixel.G < 230 || pixel.B < 230 {
+			t.Fatalf("thumb not under pointer at %v: %v", f, pixel)
+		}
 	}
 }

@@ -46,7 +46,7 @@ func fileView(f review.File) {
 	open := ui.NewSignal(false)
 	added, removed := diffStat(f.Diff)
 	ui.Row().Label(f.Path).Tooltip(f.Path).Style(styleRow).OnClick(func() { open.Set(!open.Peek()) }).Children(func() {
-		ui.Icon(iconForward.get()).Style(square(13), s.TextColor(colMuted), s.When(open, s.Rotate(90)))
+		sfIcon(iconForward, colMuted).Style(square(13), s.TextColor(colMuted), s.When(open, s.Rotate(90)))
 		ui.Text(f.Path).Style(styleRowText, s.FontSize(13))
 		ui.Textf("+%d", added).Style(s.FontSize(12), s.TextColor(colGreen))
 		ui.Textf("−%d", removed).Style(s.FontSize(12), s.TextColor(colRed))

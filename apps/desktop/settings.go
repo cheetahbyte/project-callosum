@@ -61,11 +61,11 @@ func (a *app) settingsView() {
 		ui.Row().DragWindow().Style(s.Width(s.Fill), s.NoShrink(true), s.Dynamic(func() s.Attr { return s.Height(max(bar.Get().Height, topBarHeight)) }))
 		ui.Column().Style(s.Width(s.Fill), s.Padding(0, 8), s.Gap(12), s.NoShrink(true)).Children(func() {
 			ui.Row().Label("Back to app").Role(ui.RoleButton).Style(styleRow, s.TextColor(colText)).OnClick(func() { a.settings.Set("") }).Children(func() {
-				ui.Icon(iconArrowLeft.get()).Style(square(16))
+				sfIcon(iconArrowLeft, colText).Style(square(16))
 				ui.Text("Back to app").Style(styleRowText)
 			})
 			ui.Row().Style(s.Width(s.Fill), s.Height(32), s.Padding(0, 13), s.Gap(9), s.Align(s.Center), s.Radius(16), s.BorderWidth(1), s.BorderColor(colOutline)).Children(func() {
-				ui.Icon(iconSearch.get()).Style(square(15), s.TextColor(colMuted))
+				sfIcon(iconSearch, colText).Style(square(15), s.TextColor(colMuted))
 				ui.TextInput(a.settingsQuery).Placeholder("Search").Label("Search settings").Style(s.Grow(1), s.MinWidth(0), s.Padding(0), s.Background(s.Transparent), s.BorderWidth(0), s.FontSize(13.5), s.Focused(s.BorderWidth(0)))
 			})
 		})
@@ -87,7 +87,7 @@ func (a *app) settingsView() {
 								a.settings.Set(page.id)
 								a.enterPage(page.id)
 							}).Children(func() {
-							ui.Icon(page.icon.get()).Style(square(16))
+							sfIcon(page.icon, colText).Style(square(16))
 							ui.Text(page.title).Style(styleRowText)
 						})
 					}
@@ -357,6 +357,13 @@ func (a *app) refreshSoma() {
 func (a *app) takeSoma(status runtime.SomaStatus) {
 	if a.somaServer.Peek() == "" {
 		a.somaServer.Set(cmp.Or(status.Endpoint, a.cfg.previousSomaServer()))
+	}
+	previous := a.soma.Peek()
+	if a.catalogSource.host == "" && (previous.User != status.User || previous.Endpoint != status.Endpoint || previous.Source != status.Source) {
+		a.catalogSource = link{}
+		a.catalogRequest++
+		a.loadingModels.Set(false)
+		a.catalog.Set(runtime.ModelCatalog{})
 	}
 	a.soma.Set(status)
 }

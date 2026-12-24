@@ -10,7 +10,7 @@ import (
 
 func iconButton(i *icon, label string, size float32, click func()) ui.Element {
 	return ui.Box().Label(label).Tooltip(label).Style(styleIconButton).OnClick(click).Children(func() {
-		ui.Icon(i.get()).Style(square(size))
+		sfIcon(i, colMuted).Style(square(size))
 	})
 }
 
@@ -53,13 +53,13 @@ func (a *app) sidebarView() {
 		})
 		ui.Column().Style(s.Width(s.Fill), s.Padding(8, 8, 0, 8), s.Gap(1), s.NoShrink(true)).Children(func() {
 			ui.Row().Label("New chat").Style(styleRow, s.When(func() bool { return a.current.Get().isNew() }, styleRowSelected)).OnClick(a.newChat).Children(func() {
-				ui.Icon(iconNewChat.get()).Style(square(16))
+				sfIcon(iconNewChat, colText).Style(square(16))
 				ui.Text("New chat").Style(styleRowText)
 			})
 			ui.For(a.assistants, assistant.key, a.assistantRow)
 			ui.For(a.hosts, func(h *pairedHost) string { return h.address }, a.hostRow)
 			ui.Row().Label("Code Review").Style(styleRow, s.When(a.reviewOpen, s.TextColor(colText))).OnClick(a.toggleReview).Children(func() {
-				ui.Icon(iconReview.get()).Style(square(16))
+				sfIcon(iconReview, colText).Style(square(16))
 				ui.Text("Code Review").Style(styleRowText)
 			})
 		})
@@ -68,7 +68,7 @@ func (a *app) sidebarView() {
 		})
 		ui.Box().Style(s.Width(s.Fill), s.Padding(8), s.NoShrink(true)).Children(func() {
 			ui.Row().Label("Settings").Role(ui.RoleButton).Tooltip("Settings (⌘,)").Style(styleRow).OnClick(func() { a.openSettings("general") }).Children(func() {
-				ui.Icon(iconSettings.get()).Style(square(16))
+				sfIcon(iconSettings, colText).Style(square(16))
 				ui.Text("Settings").Style(styleRowText)
 			})
 		})
@@ -100,7 +100,7 @@ func (a *app) sidebarLists() {
 			a.projectsOpen.Set(!a.projectsOpen.Peek())
 		}).Children(func() {
 			ui.Text("Projects").Style(s.FontSize(14))
-			ui.Icon(iconForward.get()).Style(square(13), s.When(a.projectsOpen, s.Rotate(90)))
+			sfIcon(iconForward, colMuted).Style(square(13), s.When(a.projectsOpen, s.Rotate(90)))
 		})
 		iconButton(iconPlus, "Add project", 15, a.addProject)
 	})
@@ -121,11 +121,11 @@ func (a *app) projectRow(dir string) {
 	open := func() bool { return slices.Contains(a.expanded.Get(), dir) }
 	name := filepath.Base(dir)
 	ui.Row().Label("Project " + name).Tooltip(dir).Style(styleRow).OnHover(func(on bool) { hovered.Set(on) }).OnClick(func() { a.toggleProject(dir) }).Children(func() {
-		ui.Show(open, func() { ui.Icon(iconOpened.get()).Style(square(16)) }, func() { ui.Icon(iconFolder.get()).Style(square(16)) })
+		ui.Show(open, func() { sfIcon(iconOpened, colText).Style(square(16)) }, func() { sfIcon(iconFolder, colText).Style(square(16)) })
 		ui.Text(name).Style(styleRowText)
 		ui.Show(hovered, func() {
 			ui.Box().Label("New chat in "+name).Tooltip("New chat in "+name).Style(square(20), s.Align(s.Center), s.Justify(s.Center), s.TextColor(colMuted), s.Hover(s.TextColor(colText))).
-				OnClick(func() { a.selectProject(dir) }).Children(func() { ui.Icon(iconNewChat.get()).Style(square(15)) })
+				OnClick(func() { a.selectProject(dir) }).Children(func() { sfIcon(iconNewChat, colText).Style(square(15)) })
 		})
 	})
 	ui.Show(open, func() {
@@ -163,7 +163,7 @@ func (a *app) threadRow(t projectThread, lead *icon, indent float32) {
 		OnHover(func(on bool) { hovered.Set(on) }).
 		OnClick(func() { a.open(t) }).Children(func() {
 		if lead != nil {
-			ui.Icon(lead.get()).Style(square(16))
+			sfIcon(lead, colText).Style(square(16))
 		}
 		ui.Text(t.Title).Style(styleRowText)
 		ui.Show(func() bool { return !hovered.Get() && a.working(t.ID) }, func() {
@@ -171,7 +171,7 @@ func (a *app) threadRow(t projectThread, lead *icon, indent float32) {
 		})
 		ui.Show(hovered, func() {
 			ui.Box().Label("Pin or unpin").Style(square(20), s.Align(s.Center), s.Justify(s.Center), s.TextColor(colMuted), s.Hover(s.TextColor(colText))).
-				OnClick(func() { a.togglePin(t.ID) }).Children(func() { ui.Icon(iconPin.get()).Style(square(14)) })
+				OnClick(func() { a.togglePin(t.ID) }).Children(func() { sfIcon(iconPin, colText).Style(square(14)) })
 		})
 	})
 }

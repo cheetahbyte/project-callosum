@@ -122,6 +122,9 @@ type app struct {
 	position                       *ui.Signal[int]
 	choice                         *ui.Signal[modelChoice]
 	catalog                        *ui.Signal[runtime.ModelCatalog]
+	catalogSource                  link
+	catalogRequest                 uint64
+	loadingModels                  *ui.Signal[bool]
 	now                            *ui.Signal[time.Time]
 
 	reviewOpen    *ui.Signal[bool]
@@ -154,8 +157,8 @@ func newApp(ctx context.Context, back *backend, cfg *config) *app {
 		projects: ui.NewSignalFunc(slices.Clone(cfg.Projects), slices.Equal),
 		pinned:   ui.NewSignalFunc(slices.Clone(cfg.Pinned), slices.Equal),
 		project:  ui.NewSignal(cfg.Project), current: ui.NewSignal(blank), position: ui.NewSignal(0),
-		choice:  ui.NewSignal(modelChoice{Upstream: cfg.Upstream, Model: cfg.Model, Effort: cfg.Effort}),
-		catalog: ui.NewSignalFunc[runtime.ModelCatalog](runtime.ModelCatalog{}, nil), now: ui.NewSignal(time.Now()),
+		choice:        ui.NewSignal(modelChoice{Upstream: cfg.Upstream, Model: cfg.Model, Effort: cfg.Effort}),
+		loadingModels: ui.NewSignal(false), catalog: ui.NewSignalFunc[runtime.ModelCatalog](runtime.ModelCatalog{}, nil), now: ui.NewSignal(time.Now()),
 		reviewOpen: ui.NewSignal(false), reviewLoading: ui.NewSignal(false),
 		report: ui.NewSignalFunc[review.Report](review.Report{}, nil), reviewProblem: ui.NewSignal(""),
 	}
@@ -251,13 +254,36 @@ func (a *app) choose(c *chat, choice modelChoice) {
 	a.save()
 }
 
-func (a *app) loadModels() {
-	workspace := cmp.Or(a.workspace(), a.back.home)
+func (a *app) loadModels(refresh bool) {
 	l := a.link(a.current.Peek())
-	a.catalog.Set(runtime.ModelCatalog{})
+	source := link{host: l.host, remote: l.remote}
+	if l.host == "" {
+		source.workspace = cmp.Or(l.workspace, a.back.home)
+	}
+	if source == a.catalogSource {
+		if a.loadingModels.Peek() || !refresh && a.catalog.Peek().Version != 0 {
+			return
+		}
+	} else {
+		a.catalogSource = source
+		a.catalog.Set(runtime.ModelCatalog{})
+	}
+	a.catalogRequest++
+	request := a.catalogRequest
+	a.loadingModels.Set(true)
 	go func() {
-		catalog := a.catalogOf(l, workspace)
-		a.ui.Post(func() { a.catalog.Set(catalog) })
+		catalog := a.catalogOf(source, source.workspace)
+		a.ui.Post(func() {
+			if request != a.catalogRequest {
+				return
+			}
+			a.loadingModels.Set(false)
+			if catalog.Error != "" {
+				catalog.Models = a.catalog.Peek().Models
+				catalog.Upstreams = a.catalog.Peek().Upstreams
+			}
+			a.catalog.Set(catalog)
+		})
 	}()
 }
 

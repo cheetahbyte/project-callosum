@@ -271,7 +271,7 @@ func (a *app) hostRow(h *pairedHost) {
 		return h.state.Get() != hostReady && !slices.ContainsFunc(a.assistants.Get(), func(x assistant) bool { return x.Host == h.address })
 	}, func() {
 		ui.Row().Label(func() string { return "Connect to " + h.title() }).Tooltip(h.problem).Style(styleRow, s.TextColor(colMuted)).OnClick(func() { a.connect(h) }).Children(func() {
-			ui.Icon(iconServer.get()).Style(square(16))
+			sfIcon(iconServer, colText).Style(square(16))
 			ui.Text(h.title).Style(styleRowText)
 			ui.Text(func() string {
 				return map[hostState]string{hostConnecting: "Connecting", hostLocked: "Allow access", hostOffline: "Offline"}[h.state.Get()]

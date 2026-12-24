@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -63,7 +64,7 @@ func attachments(c *chat) {
 				ui.Text(filepath.Base(path)).Style(s.FontSize(12))
 				ui.Box().Label("Remove "+filepath.Base(path)).Style(square(18), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).OnClick(func() {
 					c.files.Set(slices.DeleteFunc(slices.Clone(c.files.Peek()), func(x string) bool { return x == path }))
-				}).Children(func() { ui.Icon(iconClose.get()).Style(square(12)) })
+				}).Children(func() { sfIcon(iconClose, colMuted).Style(square(12)) })
 			})
 		})
 	})
@@ -73,12 +74,12 @@ func (a *app) locationStrip() {
 	ui.Row().Style(s.AlignSelf(s.Stretch), s.Margin(0, composerInset, -24, composerInset), s.Height(64), s.Padding(0, 10, 24, 10), s.Gap(14), s.Align(s.Center),
 		s.Background(colStrip), s.Radius(18, 18, 0, 0)).Children(func() {
 		ui.Row().Style(s.Align(s.Center), s.Gap(7), s.Padding(0, 6)).Children(func() {
-			ui.Icon(iconComputer.get()).Style(square(16))
+			sfIcon(iconComputer, colText).Style(square(16))
 			ui.Text("This computer").Style(s.FontSize(13))
 		})
 		button := ui.Row().Label("Choose project").Style(stylePill, s.TextColor(colMuted), s.When(func() bool { return a.project.Get() != "" }, s.TextColor(colText))).
 			OnClick(func() { a.projectMenu.Set(!a.projectMenu.Peek()) }).Children(func() {
-			ui.Icon(iconFolder.get()).Style(square(16))
+			sfIcon(iconFolder, colText).Style(square(16))
 			ui.Text(func() string { return projectName(a.project.Get()) }).Style(s.FontSize(13))
 		})
 		ui.PopoverBase(button, a.projectMenu, func(panel ui.Element) {
@@ -101,13 +102,13 @@ func menuItem(label string, selected bool, click func()) {
 	ui.Row().Label(label).Style(styleMenuItem).OnClick(click).Children(func() {
 		ui.Text(label).Style(s.FontSize(13), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
 		if selected {
-			ui.Icon(iconCheck.get()).Style(square(14), s.TextColor(colText))
+			sfIcon(iconCheck, colText).Style(square(14), s.TextColor(colText))
 		}
 	})
 }
 
 func (a *app) attachButton(c *chat) ui.Element {
-	return iconButton(iconPlus, "Attach files", 18, func() {
+	return iconButton(iconAttach, "Attach files", 18, func() {
 		if a.chooseFiles != nil {
 			a.chooseFiles(func(paths []string) { c.files.Set(append(slices.Clone(c.files.Peek()), paths...)) })
 		}
@@ -138,7 +139,7 @@ func (a *app) sendButton(c *chat, fill, mark s.Color) ui.Element {
 		}
 		a.submit(c)
 	}).Children(func() {
-		ui.Show(stops, func() { ui.Icon(iconStop.get()).Style(square(18)) }, func() { ui.Icon(iconSend.get()).Style(square(17)) })
+		ui.Show(stops, func() { sfIcon(iconStop, mark).Style(square(18)) }, func() { sfIcon(iconSend, mark).Style(square(17)) })
 	})
 }
 
@@ -146,69 +147,183 @@ func (a *app) toggleModels() {
 	open := !a.modelMenu.Peek()
 	a.modelMenu.Set(open)
 	if open {
-		a.loadModels()
+		a.loadModels(false)
 	}
 }
 
 func (a *app) modelPicker(c *chat) {
 	current := a.choiceOf(c)
-	button := ui.Row().Label("Model").Style(stylePill).OnClick(a.toggleModels).Children(func() {
+	button := ui.Row().Label("Model").Tooltip("Select model and effort").Style(stylePill, s.MinWidth(0)).OnClick(a.toggleModels).Children(func() {
 		ui.Text(func() string {
 			if model := current.Get().Model; model != "" {
 				return model
 			}
 			return "Default model"
-		}).Style(s.FontSize(13))
-		ui.Text(func() string { return current.Get().Effort }).Style(s.FontSize(13), s.TextColor(colMuted))
+		}).Style(s.FontSize(13), s.SingleLine(true), s.MaxWidth(190))
+		ui.Show(func() bool { return current.Get().Effort != "" }, func() {
+			ui.Text(func() string { return effortName(current.Get().Effort) }).Style(s.FontSize(13), s.TextColor(colMuted), s.NoShrink(true))
+		})
 	})
 	a.modelPopover(button, c, ui.Placement{Side: ui.SideTop, Align: s.End, Offset: 6})
 }
 
 func (a *app) modelPopover(anchor ui.Element, c *chat, at ui.Placement) {
 	ui.PopoverBase(anchor, a.modelMenu, func(panel ui.Element) {
-		panel.Style(stylePopover, s.Width(300))
+		panel.Style(stylePopover, s.Width(266), s.Radius(16))
+		listing := ui.NewSignal(false)
+		target := ui.NewMemo(func() modelChoice {
+			value := a.choiceOf(c).Get()
+			value.Effort = ""
+			return value
+		})
 		ui.Dynamic(func() {
-			catalog, choice := a.catalog.Get(), a.choiceOf(c).Get()
-			a.modelList(c, catalog, choice)
+			catalog := a.catalog.Get()
+			choice := target.Get()
+			defer func() {
+				if catalog.Error != "" {
+					menuTitle(catalog.Error)
+				}
+				for _, failure := range catalog.Failures {
+					menuTitle(failure.Upstream + ": " + failure.Message)
+				}
+			}()
+			if !listing.Get() {
+				for _, m := range catalog.Models {
+					if m.ID == choice.Model && m.Upstream == choice.Upstream && len(m.Efforts) > 0 {
+						a.effortPicker(c, a.choiceOf(c).Peek(), m.Efforts, func() { listing.Set(true) })
+						return
+					}
+				}
+			}
+			a.modelList(c, catalog, choice, listing)
 		})
 	}, at)
 }
 
-func (a *app) modelList(c *chat, catalog runtime.ModelCatalog, choice modelChoice) {
-	i := slices.IndexFunc(catalog.Models, func(m runtime.CatalogModel) bool { return m.Upstream == choice.Upstream && m.ID == choice.Model })
-	if i >= 0 && len(catalog.Models[i].Efforts) > 0 {
-		menuTitle("Reasoning")
-		for _, effort := range append([]string{""}, catalog.Models[i].Efforts...) {
-			label := effort
-			if label == "" {
-				label = "Default"
-			}
-			menuItem(label, choice.Effort == effort, func() {
-				a.choose(c, modelChoice{Upstream: choice.Upstream, Model: choice.Model, Effort: effort})
-			})
+func effortName(level string) string {
+	if level == "" {
+		return "Default"
+	}
+	return strings.ToUpper(level[:1]) + level[1:]
+}
+
+var iconBolt = newIcon(`<path d="M14 2 3 14h8l-1 8 11-13h-8z"/>`)
+
+func (a *app) effortPicker(c *chat, choice modelChoice, efforts []string, showModels func()) {
+	levels := append([]string{""}, efforts...)
+	position := ui.NewSignal(float64(max(0, slices.Index(levels, choice.Effort))))
+	set := func(i int) {
+		position.Set(float64(i))
+		choice.Effort = levels[i]
+		if a.choiceOf(c).Peek() != choice {
+			a.choose(c, choice)
 		}
 	}
-	menuTitle("Model")
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+		iconButton(iconBolt, "Lowest supported effort", 15, func() { set(1) })
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Center)).Children(func() {
+			ui.Text(func() string { return effortName(a.choiceOf(c).Get().Effort) }).Style(s.FontSize(15), s.TextColor(colLink))
+			ui.Row().Label("Select model").OnClick(showModels).Style(stylePill, s.Height(24), s.TextColor(colMuted)).Children(func() {
+				ui.Text(choice.Model).Style(s.FontSize(12), s.SingleLine(true), s.MaxWidth(150))
+				sfIcon(iconForward, colMuted).Style(square(10))
+			})
+		})
+		a.reloadModelsButton()
+	})
+	slider := ui.StepSlider(position, 0, float64(len(efforts)), 1).Label("Reasoning effort").FocusRing(false).
+		Style(s.Margin(5, 4, 1, 4), s.Height(36)).OnChange(func() { set(int(position.Peek())) })
+	const inset = 17
+	var dragging bool
+	var pointer float32
+	var released time.Time
+	slider.OnPointer(func(e ui.PointerEvent) {
+		if e.Button != 0 && e.Kind != ui.PointerCancel {
+			return
+		}
+		switch e.Kind {
+		case ui.PointerPress, ui.PointerMove:
+			if e.Kind == ui.PointerMove && !dragging {
+				return
+			}
+			dragging = true
+			released = time.Time{}
+			pointer = max(0, min(1, (e.X-inset)/max(1, slider.Bounds().W-2*inset)))
+		case ui.PointerRelease, ui.PointerCancel:
+			dragging = false
+			released = a.ui.Now()
+		}
+		slider.Repaint()
+	})
+	slider.Draw(func(p *ui.Painter, r ui.Rect) {
+		y := r.Y + r.H/2
+		fraction := float32(position.Peek()) / float32(len(efforts))
+		if dragging {
+			fraction = pointer
+		} else if !released.IsZero() && !p.ReduceMotion() {
+			remaining := 1 - float32(p.Now().Sub(released))/float32(140*time.Millisecond)
+			if remaining > 0 {
+				fraction += (pointer - fraction) * remaining * remaining * remaining
+				p.AnimationFrame()
+			}
+		}
+		step := (r.W - 2*inset) / float32(len(efforts))
+		start := r.X + inset
+		x := start + fraction*(r.W-2*inset)
+		p.Fill(ui.Rect{X: start - 12, Y: y - 12, W: r.W - 2*inset + 24, H: 24}, colOutline, 12)
+		if x > start {
+			p.Fill(ui.Rect{X: start - 12, Y: y - 12, W: x - start + 24, H: 24}, colBlue, 12)
+		}
+		for i := range levels {
+			color := s.RGBA(128, 128, 128, 0.52)
+			if start+float32(i)*step < x {
+				color = s.RGBA(255, 255, 255, 0.45)
+			}
+			p.Fill(ui.Rect{X: start + float32(i)*step - 2, Y: y - 2, W: 4, H: 4}, color, 2)
+		}
+		p.Fill(ui.Rect{X: x - 15, Y: y - 14, W: 30, H: 30}, s.RGBA(0, 0, 0, 0.12), 15)
+		if slider.FocusVisible() {
+			p.Fill(ui.Rect{X: x - 16, Y: y - 16, W: 32, H: 32}, colLink, 16)
+		}
+		p.Fill(ui.Rect{X: x - 14, Y: y - 14, W: 28, H: 28}, s.Hex("#FFFFFF"), 14)
+	})
+}
+
+func (a *app) modelList(c *chat, catalog runtime.ModelCatalog, choice modelChoice, listing *ui.Signal[bool]) {
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+		menuTitle("Select model")
+		ui.Box().Style(s.Grow(1))
+		a.reloadModelsButton()
+	})
 	ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(320)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(1)).Children(func() {
-			menuItem("Default model", choice.Model == "", func() { a.choose(c, modelChoice{}) })
+			menuItem("Default model", choice.Model == "", func() { a.choose(c, modelChoice{}); a.modelMenu.Set(false) })
 			for _, m := range catalog.Models {
 				label := m.ID
 				if len(catalog.Upstreams) > 1 {
 					label += " · " + m.Upstream
 				}
 				menuItem(label, m.Upstream == choice.Upstream && m.ID == choice.Model, func() {
-					a.choose(c, modelChoice{Upstream: m.Upstream, Model: m.ID})
+					if choice.Upstream != m.Upstream || choice.Model != m.ID {
+						a.choose(c, modelChoice{Upstream: m.Upstream, Model: m.ID})
+					}
+					if len(m.Efforts) == 0 {
+						a.modelMenu.Set(false)
+						return
+					}
+					listing.Set(false)
 				})
 			}
 		})
 	})
-	switch {
-	case catalog.Error != "":
-		menuTitle(catalog.Error)
-	case catalog.Version == 0:
+	if catalog.Version == 0 {
 		menuTitle("Loading models…")
 	}
+}
+
+func (a *app) reloadModelsButton() {
+	ui.Show(a.loadingModels, func() {
+		ui.Box().Style(square(28), s.Align(s.Center), s.Justify(s.Center)).Children(func() { ui.Spinner().Style(square(15)) })
+	}, func() { iconButton(iconRefresh, "Reload models", 15, func() { a.loadModels(true) }) })
 }
 
 func menuTitle(text string) {

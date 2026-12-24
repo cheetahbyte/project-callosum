@@ -253,10 +253,10 @@ func (a *app) workRow(c *chat, w runtime.ProjectWorkItem) {
 		}
 		a.openWork(w)
 	}).Children(func() {
-		ui.Icon(iconFolder.get()).Style(square(16), s.TextColor(colMuted))
+		sfIcon(iconFolder, colText).Style(square(16), s.TextColor(colMuted))
 		ui.Text(w.ProjectName).Style(styleRowText)
 		ui.Text(cmp.Or(state, "Outcome unknown")).Style(s.FontSize(13), s.TextColor(colMuted))
-		ui.Icon(iconForward.get()).Style(square(14), s.TextColor(colMuted))
+		sfIcon(iconForward, colMuted).Style(square(14), s.TextColor(colMuted))
 	})
 }
 

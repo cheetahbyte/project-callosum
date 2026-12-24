@@ -159,7 +159,7 @@ func (a *app) turnView(c *chat, t *turn) {
 				return "· " + steps[len(steps)-1].label
 			}).Style(s.FontSize(14), s.TextColor(colFaint), s.SingleLine(true), s.MinWidth(0))
 		})
-		ui.Icon(iconForward.get()).Style(square(14), s.When(t.expanded, s.Rotate(90)))
+		sfIcon(iconForward, colMuted).Style(square(14), s.When(t.expanded, s.Rotate(90)))
 	})
 	ui.Show(t.expanded, func() { a.workView(t) })
 	markdown.Stream(t.answer, t.done, a.md)

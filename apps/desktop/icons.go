@@ -3,6 +3,9 @@ package main
 import (
 	"sync"
 
+	"github.com/egoist/mygo/plugins/sfsymbols"
+	s "github.com/egoist/mygo/style"
+
 	"github.com/egoist/mygo/ui"
 )
 
@@ -34,6 +37,7 @@ var (
 	iconOpened     = newIcon(`<path d="M4 17V8a2.500 2.500 0 0 1 2.500-2.500h2.700l2 2h5.300A2.500 2.500 0 0 1 19 10v1"/><path d="M4 17.500 6.200 12.300A2 2 0 0 1 8 11h12.200a1 1 0 0 1 .9 1.400l-2.200 5.300a2 2 0 0 1-1.900 1.300H5.500a1.500 1.500 0 0 1-1.500-1.500z"/>`)
 	iconChat       = newIcon(`<path d="M12 4a8 8 0 1 1-3.700 15.100L4.500 20l.9-3.700A8 8 0 0 1 12 4z"/>`)
 	iconComputer   = newIcon(`<rect x="4.500" y="5" width="15" height="11" rx="2.200"/><line x1="2.500" y1="19" x2="21.500" y2="19"/>`)
+	iconAttach     = newIcon(`<path d="m9 13.5 6-6a2.1 2.1 0 0 1 3 3l-8 8a4.25 4.25 0 0 1-6-6l8.5-8.5a5 5 0 0 1 7 7L11 19.5"/>`)
 	iconPlus       = newIcon(`<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>`)
 	iconSend       = newIcon(`<line x1="12" y1="19" x2="12" y2="5"/><polyline points="6.500 10.500 12 5 17.500 10.500"/>`)
 	iconStop       = newIcon(`<rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/>`)
@@ -50,5 +54,52 @@ var (
 	iconAppearance = newIcon(`<circle cx="12" cy="12" r="3.700"/><line x1="12" y1="3" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="21"/><line x1="3" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="21" y2="12"/><line x1="5.600" y1="5.600" x2="7" y2="7"/><line x1="17" y1="17" x2="18.400" y2="18.400"/><line x1="5.600" y1="18.400" x2="7" y2="17"/><line x1="17" y1="7" x2="18.400" y2="5.600"/>`)
 	iconKeyboard   = newIcon(`<rect x="3" y="6" width="18" height="12" rx="2.500"/><line x1="7" y1="10" x2="7.100" y2="10"/><line x1="12" y1="10" x2="12.100" y2="10"/><line x1="17" y1="10" x2="17.100" y2="10"/><line x1="8" y1="14" x2="16" y2="14"/>`)
 	iconArrowLeft  = newIcon(`<line x1="19" y1="12" x2="5" y2="12"/><polyline points="11 6 5 12 11 18"/>`)
-	iconMark       = newIcon(`<rect stroke-width="1.1" x="2.500" y="2.500" width="19" height="19" rx="6"/><polyline stroke-width="1.1" points="8 9 11 12 8 15"/><line stroke-width="1.1" x1="13" y1="15" x2="16.500" y2="15"/>`)
+	iconMark       = newIcon(`<g transform="scale(.5)" stroke="none" fill="currentColor"><path d="M21 9.85V13.8C18.52 16.48 17 20.06 17 24C17 27.94 18.52 31.52 21 34.2V38.15C19.44 38.7 17.75 39 16 39C7.72 39 1 32.28 1 24C1 15.72 7.72 9 16 9C17.75 9 19.44 9.3 21 9.85Z"/><path d="M31 24C31 20.06 29.48 16.48 27 13.8V9.85C28.56 9.3 30.25 9 32 9C40.28 9 47 15.72 47 24C47 32.28 40.28 39 32 39C30.25 39 28.56 38.7 27 38.15V34.2C29.48 31.52 31 27.94 31 24Z"/></g>`)
 )
+
+var symbols = map[*icon]string{
+	iconSidebar:    "sidebar.left",
+	iconPanel:      "sidebar.right",
+	iconBack:       "chevron.left",
+	iconForward:    "chevron.right",
+	iconSearch:     "magnifyingglass",
+	iconNewChat:    "square.and.pencil",
+	iconReview:     "arrow.triangle.branch",
+	iconRefresh:    "arrow.clockwise",
+	iconFolder:     "folder",
+	iconOpened:     "folder.fill",
+	iconChat:       "bubble.left",
+	iconComputer:   "desktopcomputer",
+	iconAttach:     "paperclip",
+	iconPlus:       "plus",
+	iconSend:       "arrow.up",
+	iconStop:       "stop.fill",
+	iconCheck:      "checkmark",
+	iconCopy:       "doc.on.doc",
+	iconPin:        "pin",
+	iconClose:      "xmark",
+	iconQuestion:   "questionmark.circle",
+	iconPencil:     "pencil",
+	iconServer:     "server.rack",
+	iconSettings:   "gearshape",
+	iconAccount:    "person.crop.circle",
+	iconUsage:      "chart.bar",
+	iconAppearance: "circle.lefthalf.filled",
+	iconKeyboard:   "keyboard",
+	iconArrowLeft:  "arrow.left",
+	iconBolt:       "bolt",
+}
+
+func sfIcon(i *icon, color s.Color) ui.Element {
+	name := symbols[i]
+	if name == "" {
+		return ui.Icon(i.get())
+	}
+	return ui.Box().Draw(func(p *ui.Painter, r ui.Rect) {
+		if img, ok := sfsymbols.Image(name, int(r.W*p.Scale()), p.Theme().Resolve(color), sfsymbols.Options{}); ok {
+			p.Image(img, r, ui.Contain)
+		} else {
+			p.Icon(i.get(), r, color)
+		}
+	})
+}
