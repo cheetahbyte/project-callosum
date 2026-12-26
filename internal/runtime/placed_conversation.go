@@ -15,7 +15,7 @@ func (rt *Runtime) PlacedConversation(ctx context.Context, id string) (*Runtime,
 		return nil, err
 	}
 	defer func() { _ = store.Close() }()
-	checkout, choice, err := store.ConversationPlacement(ctx, id)
+	checkout, choice, err := conversationPlacement(ctx, store, id)
 	if err != nil {
 		return nil, err
 	}
@@ -40,7 +40,7 @@ func (rt *Runtime) PlacedConversationOrigin(ctx context.Context, id string) (str
 		return "", err
 	}
 	defer func() { _ = store.Close() }()
-	checkout, choice, err := store.ConversationPlacement(ctx, id)
+	checkout, choice, err := conversationPlacement(ctx, store, id)
 	if err != nil {
 		return "", err
 	}

@@ -40,7 +40,8 @@ const (
 // Version 32 records the action of a desktop operation (spec 0076).
 // Version 33 stores user questions and answers (spec 0082).
 // Version 34 stores conversation settings and permits multiple assistant chat work links per project.
-const latestVersion = 34
+// Version 35 adds queued messages (spec 0093).
+const latestVersion = 35
 
 // savedHistory is a version 7 store's agent run: one request and two
 // settled operations, the rows that branch schemas refer to.

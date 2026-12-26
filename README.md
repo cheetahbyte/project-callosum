@@ -134,6 +134,8 @@ The answer is a separate run in a new conversation, attributed to the same agent
 
 An ordinary `resume "$conversation" 'message'` while that conversation's run is live is a contextual follow-up, never a correction. It is answered the same way, as a separate text-only run without tools (`side_kind=follow_up`), but the model also receives a bounded snapshot of the live work as committed at acceptance: earlier turns, the objective, steering and progress metadata. The snapshot holds no tool arguments, results, file contents, command output or live reply text. Retention, budget, `--skill` and `--mcp-server` flags are refused while the run is live.
 
+To keep asking about that snapshot, resume the **side conversation ID** returned by the contextual follow-up. Later turns stay text-only and keep the original snapshot, even after the parent run ends. They never enter the parent's transcript.
+
 To correct the live work, steer it explicitly:
 
 ```sh

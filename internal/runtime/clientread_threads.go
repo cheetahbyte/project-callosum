@@ -25,6 +25,7 @@ type ThreadItem struct {
 	Title     string    `json:"title"`
 	State     string    `json:"state"`
 	Updated   time.Time `json:"updated"`
+	SideOf    string    `json:"side_of,omitempty"` // the conversation a side chat was opened beside, from ReadThreads
 }
 
 // ReadThreads lists saved threads, newest first.
@@ -57,8 +58,14 @@ func (rt *Runtime) ReadThreads(ctx context.Context) (ThreadsView, error) {
 		if err != nil {
 			return ThreadsView{}, err
 		}
+		parents, err := store.SideChatParents(ctx, root)
+		if err != nil {
+			return ThreadsView{}, err
+		}
 		for _, row := range rows {
-			view.Threads = append(view.Threads, threadItem(row, root))
+			item := threadItem(row, root)
+			item.SideOf = parents[row.ID]
+			view.Threads = append(view.Threads, item)
 		}
 	}
 	slices.SortFunc(view.Threads, func(a, b ThreadItem) int {

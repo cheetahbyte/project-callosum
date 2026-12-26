@@ -12,6 +12,7 @@ package history
 //go:generate sqlc generate -f ../../sqlc.yaml
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"database/sql"
@@ -175,6 +176,9 @@ type Options struct {
 	AssistantChatID string
 	// AssistantTriggerID authorizes admission for this recorded trigger.
 	AssistantTriggerID string
+	// QueuedMessageID starts this queued message as the turn. Without it a
+	// conversation with queued messages takes no other turn.
+	QueuedMessageID string
 	// AssistantRoute pins an attributed continuation, never a new or side run.
 	AssistantRoute *AssistantRoute
 	// Check is called inside acceptance with the reconstructed earlier
@@ -287,6 +291,7 @@ type Pending struct {
 	policy     *Policy      // the tree's rules; nil outside a delegation tree
 	root       string       // the tree's root run
 	sideConv   string       // the conversation of SideOf
+	sideAgent  string       // the agent a continued side chat keeps
 	s          *Store
 	lock       *os.File
 	retain     bool
@@ -494,6 +499,9 @@ func (s *Store) writeTx(ctx context.Context, op string, fn func(q *sqldb.Queries
 			return err
 		case reusedByAutomation(err):
 			return reused()
+		case refusedByQueue(err):
+			return fmt.Errorf("history: %w", ErrQueuePending)
+
 		}
 		return s.fail(op, err)
 	}
@@ -876,16 +884,16 @@ func requestTarget(id string, o Options, sideConv string) (kind, ref string) {
 // run is its first; a continuation names its conversation.
 func storedTarget(r sqldb.ClientRequestRow) (kind, ref string) {
 	switch {
+	case r.Seq > 1:
+		return targetResume, r.ConversationID
 	case r.SideKind.String == SideFollowUp:
 		return targetResume, r.SideOfConversation.String
 	case r.SideOfRunID.Valid:
 		return targetAsk, r.SideOfRunID.String
-	case r.HandoffOf.Valid && r.Seq == 1:
+	case r.HandoffOf.Valid:
 		return targetHandoff, r.HandoffOf.String
-	case r.Seq == 1:
-		return targetNew, ""
 	}
-	return targetResume, r.ConversationID
+	return targetNew, ""
 }
 
 func (s *Store) accept(ctx context.Context, p *Pending, b Binding, isNew bool, prompt, agent string, o Options) error {
@@ -907,6 +915,9 @@ func (s *Store) accept(ctx context.Context, p *Pending, b Binding, isNew bool, p
 		if err = s.prepareTurnConversation(ctx, q, p, b, now, isNew, o); err != nil {
 			return err
 		}
+		if err = p.startQueued(ctx, q, prompt, o.QueuedMessageID, now); err != nil {
+			return err
+		}
 		if err = s.prepareAssistantChat(ctx, q, p, target, o.AssistantChatID); err != nil {
 			return err
 		}
@@ -917,7 +928,7 @@ func (s *Store) accept(ctx context.Context, p *Pending, b Binding, isNew bool, p
 		if err := p.checkContext(ctx, q, o); err != nil {
 			return err
 		}
-		if err := s.insertRun(ctx, q, p, b.Workspace, prompt, agent, o, now); err != nil {
+		if err := s.insertRun(ctx, q, p, b.Workspace, prompt, cmp.Or(p.sideAgent, agent), o, now); err != nil {
 			return err
 		}
 		return recordTurnMetadata(ctx, q, p, b, isNew, workID, o)
@@ -982,11 +993,11 @@ func (p *Pending) ContextPrefix() string {
 	return p.Snapshot
 }
 
-// checkContext builds a follow-up's snapshot from the rows committed now
+// checkContext builds a new follow-up's snapshot from the rows committed now
 // and calls o.Check with the earlier turns and the snapshot or handoff
 // record.
 func (p *Pending) checkContext(ctx context.Context, q *sqldb.Queries, o Options) error {
-	if p.SideKind == SideFollowUp {
+	if p.SideKind == SideFollowUp && p.FollowsRunID == "" {
 		var err error
 		if p.Snapshot, err = buildSnapshot(ctx, q, p.sideConv, p.SideOf); err != nil {
 			return refuseRunError(err)
@@ -1062,6 +1073,9 @@ func (s *Store) prepareContinuation(ctx context.Context, q *sqldb.Queries, p *Pe
 		return refuseRunError(err)
 	}
 	if p.Unknown, err = unknownOperations(ctx, q, p.ID); err != nil {
+		return err
+	}
+	if err = p.continueSideChat(ctx, q); err != nil {
 		return err
 	}
 	return q.TouchConversation(ctx, sqldb.TouchConversationParams{UpdatedAt: now, Activity: activity, ID: p.ID})

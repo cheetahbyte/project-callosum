@@ -85,7 +85,7 @@ func TestDurableConversationIsListedSteeredAndContinued(t *testing.T) {
 		t.Errorf("resent Steer = %s, %v; want the same steering, duplicate", dump(again), err)
 	}
 
-	o := follow(ctx, t, a, first.RunID, client.Latest())
+	o := follow(ctx, t, a, first.RunID, client.Latest()).connected(ctx)
 	release(ctx, t, gate)
 	frames, err := o.end(ctx)
 	if err != nil {

@@ -1,3 +1,7 @@
+[tasks."preview:live"]
+description = "Open the native live chat demo with a local scripted model"
+run = "go run -tags preview ./apps/desktop live"
+
 [tasks.dev]
 description = "Run the MyGo desktop with a local Go helper"
 run = """

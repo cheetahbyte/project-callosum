@@ -124,7 +124,7 @@ func accepted(b *strings.Builder, a runtime.Accepted, checkout string) {
 	if a.SideOf != "" {
 		_, _ = fmt.Fprintf(b, "side_of=%s side_kind=%s\n", a.SideOf, a.SideKind)
 	}
-	if a.SideKind == runtime.SideFollowUp {
+	if a.SideKind == runtime.SideFollowUp && a.FollowsRunID == "" {
 		_, _ = fmt.Fprintln(b, followUpNotice(a))
 	}
 	if a.FollowsRunID != "" {

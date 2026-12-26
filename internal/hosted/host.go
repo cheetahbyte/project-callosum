@@ -300,6 +300,9 @@ func (h *Host) Serve(ctx context.Context) error {
 	remoteCtx, stopRemote := context.WithCancel(ctx)
 	defer stopRemote()
 	remoteDone := h.serveAccess(remoteCtx)
+	if rt := h.opts.Runtime; rt != nil {
+		h.wg.Go(func() { _ = rt.ServeQueue(remoteCtx, h.startQueued) })
+	}
 	var serveErr, remoteErr error
 	select {
 	case <-ctx.Done():

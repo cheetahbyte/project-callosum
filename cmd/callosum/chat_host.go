@@ -250,7 +250,7 @@ func chatAccepted(diag io.Writer, req runtime.Request, requestID string, start w
 	if start.Duplicate {
 		_, _ = fmt.Fprintf(diag, "callosum: this request ID was already accepted as run %s; nothing new was sent\n", s.RunID)
 	}
-	if s.SideKind == runtime.SideFollowUp {
+	if s.SideKind == runtime.SideFollowUp && s.FollowsRunID == "" {
 		_, _ = fmt.Fprintln(diag, followUpNotice(runtime.Accepted{SideOf: s.SideOf, RunID: s.RunID, FollowUpOf: req.Conversation}))
 	}
 }
@@ -280,7 +280,7 @@ func (p *hostedTerminal) Send(ctx context.Context, turn terminal.Turn, observe f
 	view := &turnView{observe: observe, pinned: turn.FollowUpRun != ""}
 	err = hostedTurn(ctx, c, chatRequest(req, workspace, turn.Budget.Timeout), func(start wire.StartResponse) {
 		s := start.Run
-		view.accepted(runtime.Accepted{RunID: s.RunID, ConversationID: s.ConversationID, SideOf: s.SideOf, SideKind: s.SideKind, FollowUpOf: turn.Conversation, HandoffOf: s.HandoffOf, SwitchedFrom: s.SwitchedFrom})
+		view.accepted(runtime.Accepted{RunID: s.RunID, ConversationID: s.ConversationID, SideOf: s.SideOf, SideKind: s.SideKind, FollowsRunID: s.FollowsRunID, FollowUpOf: turn.Conversation, HandoffOf: s.HandoffOf, SwitchedFrom: s.SwitchedFrom})
 	}, view.hostedFrame)
 	var refused *client.Error
 	if turn.FollowUpRun != "" && view.res.Run == "" && errors.As(err, &refused) {

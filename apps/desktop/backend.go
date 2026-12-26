@@ -57,6 +57,7 @@ func (b *backend) threads(ctx context.Context, projects []string) ([]projectThre
 			}
 		}
 	}
+	all = slices.DeleteFunc(all, func(t projectThread) bool { return seen[t.SideOf] }) // listed beside their parent
 	slices.SortStableFunc(all, func(x, y projectThread) int {
 		return cmp.Or(y.Updated.Compare(x.Updated), cmp.Compare(x.ID, y.ID))
 	})

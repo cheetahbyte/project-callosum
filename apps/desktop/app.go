@@ -36,12 +36,16 @@ type modelChoice struct {
 // chat is one conversation. A new one has no id until its host accepts the
 // first message.
 type chat struct {
+	queue           messageQueue
+	side            *sideChat
+	asking          sideAsk
 	id              *ui.Signal[string]
 	workspace       string
 	assistant       string // set for an assistant's main chat
 	host            string // the address of the paired host it lives on, "" for this Mac
 	key             string // names an assistant among those of all hosts
 	workOf, workRun string // set for a hosted assistant's project work, which is only read
+	goal            string // the run to scroll to once its turn is loaded
 	choice          *ui.Signal[modelChoice]
 	unread          *ui.Signal[int]
 	counted         bool // its replies were counted before, so that later ones are news
@@ -73,6 +77,7 @@ type chat struct {
 
 func newChat() *chat {
 	return &chat{
+		queue:         newMessageQueue(),
 		look:          ui.NewSignalFunc(runtime.AvatarItem{}, func(x, y runtime.AvatarItem) bool { return reflect.DeepEqual(x, y) }),
 		avatarProblem: ui.NewSignal(""), applyingAvatar: ui.NewSignal(false),
 		tabs: ui.NewSignalFunc[[]*tab](nil, slices.Equal), tab: ui.NewSignal[*tab](nil),
@@ -197,6 +202,7 @@ func (a *app) refresh() {
 	if a.ui == nil {
 		return
 	}
+	a.refreshQueue(a.current.Peek())
 	a.refreshN++
 	n, projects := a.refreshN, slices.Clone(a.projects.Peek())
 	go func() {
@@ -319,6 +325,7 @@ func (a *app) show(c *chat) {
 func (a *app) display(c *chat) {
 	a.reopenQuestions(c)
 	a.current.Set(c)
+	a.refreshQueue(c)
 	if a.tabsOpen.Peek() && len(c.tabs.Peek()) == 0 {
 		a.addTab(c, &tab{})
 	}
@@ -371,6 +378,7 @@ func (a *app) load(c *chat) {
 					c.id.Set(view.ID)
 				}
 				a.replaceTurns(c, view.Turns)
+				a.revealGoal(c)
 				a.noteReplies(c)
 			}
 		})
@@ -469,7 +477,7 @@ func (a *app) anyLive() bool {
 			return true
 		}
 	}
-	return false
+	return a.sideLive()
 }
 
 func (a *app) workspace() string {
@@ -479,8 +487,37 @@ func (a *app) workspace() string {
 	return a.project.Peek()
 }
 
+func (a *app) sideCommand(c *chat, question string) {
+	switch {
+	case len(c.files.Peek()) > 0:
+		c.problem.Set("Remove attachments before opening a side chat.")
+	case c.asking.unconfirmed != nil && c.asking.unconfirmed.Prompt == question:
+		a.openSide(c, question)
+	case c.live.Peek() == nil:
+		c.problem.Set("Start a reply first, or send your question without /side.")
+	case !takesSides(c):
+		c.problem.Set("Side chats are available in local project chats.")
+	case c.live.Peek().runID == "":
+		c.problem.Set("Wait for the runtime to accept this turn first.")
+	default:
+		c.problem.Set("")
+		if question == "" {
+			c.draft.Set("")
+		}
+		a.openSide(c, question)
+	}
+}
+
 func (a *app) submit(c *chat) {
+	if c.side != nil {
+		a.submitSide(c)
+		return
+	}
 	draft := c.draft.Peek()
+	if name, question := cutSubmissionWord(strings.TrimSpace(draft)); name == "/side" {
+		a.sideCommand(c, strings.TrimSpace(question))
+		return
+	}
 	text, skill, command := parseSkillSubmission(draft)
 	if command && (skill == "" || text == "") {
 		c.problem.Set("Enter a skill name and a message: /skill:NAME PROMPT")
@@ -490,15 +527,12 @@ func (a *app) submit(c *chat) {
 		return
 	}
 	if t := c.live.Peek(); t != nil {
-		if command {
-			c.problem.Set("Wait for the current reply to finish before invoking a skill.")
-			return
-		}
-		if len(c.files.Peek()) > 0 {
-			c.attachmentProblem.Set("Wait for the current reply to finish before sending attachments.")
-			return
-		}
-		a.steer(c, t, text)
+		a.submitSteering(c, t, text, command)
+		return
+	}
+	if len(c.queue.rows.Peek()) != 0 {
+		c.problem.Set("Resolve the queued messages before starting a new turn.")
+		a.refreshQueue(c)
 		return
 	}
 	l := a.link(c)
@@ -646,6 +680,17 @@ func (a *app) follow(c *chat, t *turn, id string, host *client.Client) {
 			a.loadReview()
 		}
 	})
+}
+
+func (a *app) submitSteering(c *chat, t *turn, text string, skill bool) {
+	switch {
+	case skill:
+		c.problem.Set("Wait for the current reply to finish before invoking a skill.")
+	case len(c.files.Peek()) > 0:
+		c.attachmentProblem.Set("Wait for the current reply to finish before sending attachments.")
+	default:
+		a.steer(c, t, text)
+	}
 }
 
 func (a *app) steer(c *chat, t *turn, text string) {

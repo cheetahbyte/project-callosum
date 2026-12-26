@@ -465,7 +465,7 @@ func (s *Store) recoverConversation(ctx context.Context, conv string, runs []sql
 // live reports whether another holder has the conversation lock. It takes
 // and immediately releases the lock when it is free.
 func (s *Store) live(conv string) (bool, error) {
-	lock, err := lockTry(s.root, "turns/"+conv+".lock")
+	lock, err := lockProbe(s.root, "turns/"+conv+".lock")
 	if errors.Is(err, ErrConflict) {
 		return true, nil
 	}

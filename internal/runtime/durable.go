@@ -166,6 +166,7 @@ type admission struct {
 	sideOf                   string // the live run a text-only side run is started during, or blank
 	sideKind                 string // history.SideQuestion or history.SideFollowUp with sideOf
 	assistantTriggerID       string
+	sideChat                 bool   // a later turn of a side chat
 	followUpOf               string // the conversation a follow-up was addressed to
 	workspaceBusy            bool   // a dedicated chat fell back to conversation only
 	attachments              []attachment.File
@@ -238,7 +239,7 @@ func (rt *Runtime) prepareTurnContext(ctx context.Context, d *admission, ws *loc
 // workspaceTools reports whether the turn can use the checkout. Side runs
 // and dedicated chat turns admitted while the writer is busy cannot.
 func (d admission) workspaceTools() bool {
-	return d.sideOf == "" && !d.workspaceBusy && d.projectSessionReplyTo == ""
+	return d.sideOf == "" && !d.sideChat && !d.workspaceBusy && d.projectSessionReplyTo == ""
 }
 
 // Keep the raw cross-conversation result out of history and future turns.
@@ -264,6 +265,7 @@ func (d admission) historyOptions() history.Options {
 		Effort:      d.effort, SideOf: sideOf, SideKind: d.sideKind,
 		HandoffOf: d.HandoffOf, HandoffModel: d.switchModel,
 		AssistantTriggerID: d.assistantTriggerID, AssistantRoute: d.assistantRoute, ProjectTurnWorkID: d.projectTurnWorkID, ProjectChatWorkID: d.projectChatWorkID,
+		QueuedMessageID:         d.queuedMessageID,
 		ProjectAssignmentWorkID: d.projectAssignmentWorkID, ProjectSessionReplyTo: d.projectSessionReplyTo, AssistantChatID: d.assistantChatID,
 	}
 }
@@ -398,12 +400,13 @@ func followUpOfLiveRun(ctx context.Context, store *history.Store, workspace stri
 		if d.NextTurn || changed && d.FollowUpDuring == "" {
 			return d, &RefusalError{Reason: RefusedConversationLive, Conversation: conversation, RunID: live}
 		}
-		if d.Retain || d.Machine != "" || d.limited || d.MCPServerFile != "" || d.Computer != "" || len(d.Skills) > 0 || len(d.Attachments) > 0 {
+		if d.agentOptions() {
 			return d, &RefusalError{Reason: RefusedFollowUpOptions, Conversation: conversation, RunID: live}
 		}
 		d.followUpOf, d.Conversation, d.sideOf, d.sideKind = conversation, "", live, history.SideFollowUp
+		return d, nil
 	}
-	return d, nil
+	return continueSideChat(ctx, store, workspace, d)
 }
 
 // recoverRuns records a recovery decision for every dead unfinished run in
@@ -445,6 +448,9 @@ func busyError(ctx context.Context, store *history.Store, b history.Binding, d a
 func beginError(err error, d admission) error {
 	if dup, ok := errors.AsType[*history.DuplicateError](err); ok {
 		return &RefusalError{Reason: RefusedDuplicate, RunID: dup.RunID, ConversationID: dup.ConversationID, Outcome: dup.Outcome, Err: err}
+	}
+	if errors.Is(err, history.ErrQueuePending) {
+		return &RefusalError{Reason: RefusedQueuePending, Conversation: d.Conversation, Err: err}
 	}
 	if d.HandoffOf != "" {
 		return handoffError(err, d)

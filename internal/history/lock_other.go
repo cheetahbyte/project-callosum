@@ -17,6 +17,10 @@ func lockTry(*os.Root, string) (*os.File, error) {
 	return nil, fmt.Errorf("history: %v: %w", errPlatform, ErrStorage)
 }
 
+func lockProbe(*os.Root, string) (*os.File, error) {
+	return nil, fmt.Errorf("history: %v: %w", errPlatform, ErrStorage)
+}
+
 func lockWait(context.Context, *os.Root, string, time.Duration, error) (*os.File, error) {
 	return nil, fmt.Errorf("history: %v: %w", errPlatform, ErrStorage)
 }

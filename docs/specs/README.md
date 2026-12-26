@@ -23,6 +23,8 @@ These proposals replace the [retired home server draft](0071-home-server.md):
 
 ## Everyday use
 
+- [Live sessions](0093-live-sessions.md) (accepted): steer, queue a message or start a contextual side chat.
+
 - [Desktop navigation](0089-desktop-navigation.md): command search, local project files and activity.
 
 - [iPhone app](0088-ios-app.md): use the assistants of a paired computer, answer their questions and read project chats.

@@ -152,7 +152,7 @@ func (v *turnView) accepted(a runtime.Accepted) {
 		v.notice(fmt.Sprintf("model %q/%q · effort %s", s.Upstream.Value, s.Model.Value, s.Effort.Value))
 	}
 	v.res.Run = a.RunID
-	if a.SideOf != "" {
+	if a.SideOf != "" && a.FollowsRunID == "" {
 		v.observe(terminal.Event{Kind: terminal.EventProgress, Run: a.RunID})
 		if !v.pinned && a.SideKind == runtime.SideFollowUp {
 			// A prompt found its conversation working elsewhere.

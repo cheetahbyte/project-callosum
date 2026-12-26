@@ -75,6 +75,8 @@ func refusedStart(err error) *refusal {
 			return &refusal{duplicate: re.RunID}
 		case re.Reason == runtime.RefusedFollowUpOptions:
 			return &refusal{status: http.StatusBadRequest, code: wire.CodeInvalidRequest, message: "incompatible follow-up options", localMessage: fmt.Sprintf(`conversation %s is working in run %s, so this message is a follow-up, which is text-only and retains nothing: drop the limit, --retain-context, --skill and --mcp-server flags, or change the work with: callosum steer %s "message"; nothing was sent`, re.Conversation, re.RunID, re.RunID)}
+		case re.Reason == runtime.RefusedQueuePending:
+			return &refusal{status: http.StatusConflict, code: wire.CodeConversationBusy, message: "messages are queued for the conversation; queue this one or send the held one now; nothing was started"}
 		case re.Reason == runtime.RefusedConversationLive:
 			return &refusal{status: http.StatusConflict, code: wire.CodeConversationBusy, localMessage: "the conversation is still working in run " + re.RunID + "; wait for it to finish; nothing was sent",
 				message: "the conversation is still working in run " + re.RunID + "; steer that run or start again once it ended; nothing was started"}
@@ -202,8 +204,13 @@ func (h *Host) execute(ctx context.Context, r *run, start wire.StartRequest, tar
 	if h.opts.Runtime != nil {
 		fn = h.durable(r, start, target)
 	}
-	res, panicked, err := callRun(ctx, fn, start.Prompt, func(ev inference.Event) { h.observe(r, ev) })
+	_, _ = h.perform(ctx, r, fn, start.Prompt) // the run reports how it ended
+}
+
+func (h *Host) perform(ctx context.Context, r *run, fn RunFunc, prompt string) (panicked bool, err error) {
+	res, panicked, err := callRun(ctx, fn, prompt, func(ev inference.Event) { h.observe(r, ev) })
 	h.finish(r, res, panicked, err)
+	return panicked, err
 }
 
 // durable returns the RunFunc of r on a durable host: an agent run of the
@@ -234,6 +241,9 @@ func (h *Host) durable(r *run, start wire.StartRequest, target agentTarget) RunF
 		ordinaryLocal := requestid.Key(ctx, start.RequestID) == start.RequestID && target.project == "" && target.assistant == ""
 		req.Model.Activity = ordinaryLocal
 		observe := h.durableObserver(r, target, ordinaryLocal, obs)
+		if target.queued != nil {
+			return rt.RunQueuedMessage(ctx, *target.queued, observe)
+		}
 		if target.projectChat {
 			_, result, err := rt.ProjectAgentChat(ctx, target.project, target.assistant, prompt, runtime.AgentRunOptions{ID: start.RequestID, Model: req.Model, Skill: start.Skill, Attachments: req.Attachments, Questions: target.questions, Observe: observe})
 			return result, err

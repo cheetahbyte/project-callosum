@@ -14,7 +14,7 @@ import (
 // flock locks an open file description, so it excludes other opens in this
 // process as well as other processes, and is released when the file is
 // closed or the process ends. There is no stale-PID timeout to tune.
-func flock(f *os.File) error {
+func flock(f *os.File, how int) error {
 	conn, err := f.SyscallConn()
 	if err != nil {
 		return err
@@ -22,7 +22,7 @@ func flock(f *os.File) error {
 	var lockErr error
 	if err := conn.Control(func(fd uintptr) {
 		for {
-			lockErr = syscall.Flock(int(fd), syscall.LOCK_EX|syscall.LOCK_NB)
+			lockErr = syscall.Flock(int(fd), how|syscall.LOCK_NB)
 			if !errors.Is(lockErr, syscall.EINTR) {
 				return
 			}
@@ -43,11 +43,21 @@ func openLockFile(root *os.Root, name string) (*os.File, error) {
 
 // lockTry takes the lock or fails with ErrConflict.
 func lockTry(root *os.Root, name string) (*os.File, error) {
+	return lockTryAs(root, name, syscall.LOCK_EX)
+}
+
+// lockProbe is lockTry for a lock that excludes only exclusive ones, so that
+// concurrent probes do not take each other for an owner.
+func lockProbe(root *os.Root, name string) (*os.File, error) {
+	return lockTryAs(root, name, syscall.LOCK_SH)
+}
+
+func lockTryAs(root *os.Root, name string, how int) (*os.File, error) {
 	f, err := openLockFile(root, name)
 	if err != nil {
 		return nil, err
 	}
-	if err := flock(f); err != nil {
+	if err := flock(f, how); err != nil {
 		_ = f.Close() // the lock error is the one to report
 		if errors.Is(err, syscall.EWOULDBLOCK) {
 			return nil, fmt.Errorf("history: %w", ErrConflict)
@@ -70,7 +80,7 @@ func lockWait(ctx context.Context, root *os.Root, name string, wait time.Duratio
 	}
 	deadline := time.Now().Add(wait)
 	for {
-		err := flock(f)
+		err := flock(f, syscall.LOCK_EX)
 		if err == nil {
 			return f, nil
 		}

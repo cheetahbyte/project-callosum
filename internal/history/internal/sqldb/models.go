@@ -343,6 +343,22 @@ type ProjectWorkspace struct {
 	AttachedAt int64
 }
 
+type QueuedMessage struct {
+	Seq            int64
+	ID             string
+	ConversationID string
+	RequestID      string
+	AfterRunID     string
+	Submitted      string
+	Content        string
+	State          string
+	HoldReason     string
+	ReleasedAfter  string
+	RunID          sql.NullString
+	CreatedAt      int64
+	UpdatedAt      int64
+}
+
 type Recovery struct {
 	RunID       string
 	Disposition string

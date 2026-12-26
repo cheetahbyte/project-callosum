@@ -6,6 +6,7 @@ package main
 
 import (
 	"log"
+	"os"
 	"strings"
 
 	"github.com/egoist/mygo"
@@ -39,6 +40,12 @@ var mockQuestions = []runtime.UserQuestion{
 }
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "live" {
+		if err := livePreview(); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	at, last := ui.NewSignal(0), ui.NewSignal("")
 	var shown *question
 	next := func(result string) {

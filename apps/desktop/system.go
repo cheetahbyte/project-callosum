@@ -129,6 +129,11 @@ func (a *app) announce(c *chat, t *turn) {
 // reopen shows a chat from outside the window.
 func (a *app) reopen(c *chat) {
 	a.settings.Set("")
+	if c.side != nil {
+		a.show(c.side.parent)
+		a.showSide(c.side.parent, c)
+		return
+	}
 	if c.assistant == "" {
 		a.show(c)
 		return

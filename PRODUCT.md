@@ -7,3 +7,7 @@ Never terminate an agent run solely because of elapsed time or inactivity. Auton
 ## Uncertain remote operations
 
 An unknown remote tool outcome alone must not end the agent run. Tell the agent the operation may have taken effect. Never retry it automatically: verify the remote state before repeating an action to avoid duplicate side effects. If verification is impossible, continue independent work and report what remains uncertain.
+
+## Work during a live reply
+
+Steer the current run with Enter, queue a new turn with Option+Enter, or open a separate contextual chat with `/side`. Side chats stay tool-free so they cannot interfere with the working checkout. Only a successful turn advances the queue automatically: later instructions may depend on work that did not finish. A failure, stop or interruption holds the queue for the user.

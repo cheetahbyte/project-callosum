@@ -33,6 +33,9 @@ const (
 	// RefusedConversationLive: Conversation is working in RunID and the
 	// request asked for its next turn only (NextTurn or a target change).
 	RefusedConversationLive RefusalReason = "conversation_live"
+	// RefusedQueuePending: Conversation has queued or held messages, which
+	// come before any other turn (spec 0093).
+	RefusedQueuePending RefusalReason = "queue_pending"
 	// RefusedAsk: the side question during RunID was not accepted (Err).
 	RefusedAsk RefusalReason = "ask"
 	// RefusedEarlierRun: earlier run RunID of Conversation is unusable

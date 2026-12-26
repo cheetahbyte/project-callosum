@@ -1395,6 +1395,41 @@ func (q *Queries) DeliveredSteeringCount(ctx context.Context, runID string) (int
 	return count, err
 }
 
+const discardQueuedMessage = `-- name: DiscardQueuedMessage :execrows
+UPDATE queued_messages SET state = 'discarded', updated_at = ? WHERE id = ? AND state = 'queued'
+`
+
+type DiscardQueuedMessageParams struct {
+	UpdatedAt int64
+	ID        string
+}
+
+func (q *Queries) DiscardQueuedMessage(ctx context.Context, arg DiscardQueuedMessageParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, discardQueuedMessage, arg.UpdatedAt, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const editQueuedMessage = `-- name: EditQueuedMessage :execrows
+UPDATE queued_messages SET content = ?, updated_at = ? WHERE id = ? AND state = 'queued'
+`
+
+type EditQueuedMessageParams struct {
+	Content   string
+	UpdatedAt int64
+	ID        string
+}
+
+func (q *Queries) EditQueuedMessage(ctx context.Context, arg EditQueuedMessageParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, editQueuedMessage, arg.Content, arg.UpdatedAt, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const endResponsibility = `-- name: EndResponsibility :execrows
 UPDATE assistant_responsibilities SET ended_at = ? WHERE id = ? AND ended_at IS NULL
 `
@@ -2344,6 +2379,24 @@ func (q *Queries) GetWorkRun(ctx context.Context, id string) (GetWorkRunRow, err
 	return i, err
 }
 
+const holdQueuedMessage = `-- name: HoldQueuedMessage :execrows
+UPDATE queued_messages SET hold_reason = ?, released_after = '', updated_at = ? WHERE id = ? AND state = 'queued'
+`
+
+type HoldQueuedMessageParams struct {
+	HoldReason string
+	UpdatedAt  int64
+	ID         string
+}
+
+func (q *Queries) HoldQueuedMessage(ctx context.Context, arg HoldQueuedMessageParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, holdQueuedMessage, arg.HoldReason, arg.UpdatedAt, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const insertAssistant = `-- name: InsertAssistant :exec
 INSERT INTO assistants (id, name, created_at, files_ready) VALUES (?, ?, ?, 1)
 `
@@ -3012,6 +3065,32 @@ type InsertProjectWorkspaceParams struct {
 
 func (q *Queries) InsertProjectWorkspace(ctx context.Context, arg InsertProjectWorkspaceParams) error {
 	_, err := q.db.ExecContext(ctx, insertProjectWorkspace, arg.Workspace, arg.ProjectID, arg.AttachedAt)
+	return err
+}
+
+const insertQueuedMessage = `-- name: InsertQueuedMessage :exec
+INSERT INTO queued_messages (id, conversation_id, request_id, after_run_id, submitted, content, state, created_at, updated_at)
+VALUES (?1, ?2, ?3, ?4, ?5, ?5, 'queued', ?6, ?6)
+`
+
+type InsertQueuedMessageParams struct {
+	ID             string
+	ConversationID string
+	RequestID      string
+	AfterRunID     string
+	Content        string
+	Now            int64
+}
+
+func (q *Queries) InsertQueuedMessage(ctx context.Context, arg InsertQueuedMessageParams) error {
+	_, err := q.db.ExecContext(ctx, insertQueuedMessage,
+		arg.ID,
+		arg.ConversationID,
+		arg.RequestID,
+		arg.AfterRunID,
+		arg.Content,
+		arg.Now,
+	)
 	return err
 }
 
@@ -4259,6 +4338,47 @@ func (q *Queries) NextMessageSeq(ctx context.Context, conversationID string) (in
 	return column_1, err
 }
 
+const nextQueuedMessage = `-- name: NextQueuedMessage :many
+SELECT seq, id, conversation_id, request_id, after_run_id, submitted, content, state, hold_reason, released_after, run_id, created_at, updated_at FROM queued_messages WHERE conversation_id = ? AND state = 'queued' ORDER BY seq LIMIT 1
+`
+
+func (q *Queries) NextQueuedMessage(ctx context.Context, conversationID string) ([]QueuedMessage, error) {
+	rows, err := q.db.QueryContext(ctx, nextQueuedMessage, conversationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []QueuedMessage
+	for rows.Next() {
+		var i QueuedMessage
+		if err := rows.Scan(
+			&i.Seq,
+			&i.ID,
+			&i.ConversationID,
+			&i.RequestID,
+			&i.AfterRunID,
+			&i.Submitted,
+			&i.Content,
+			&i.State,
+			&i.HoldReason,
+			&i.ReleasedAfter,
+			&i.RunID,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const nextRecordSeq = `-- name: NextRecordSeq :one
 UPDATE work_runs SET next_seq = next_seq + 1 WHERE run_id = ?
 RETURNING CAST(next_seq - 1 AS INTEGER) AS seq
@@ -4839,6 +4959,88 @@ func (q *Queries) ProjectWorkspaces(ctx context.Context, projectID string) ([]Pr
 	return items, nil
 }
 
+const queuedMessageRequest = `-- name: QueuedMessageRequest :many
+SELECT seq, id, conversation_id, request_id, after_run_id, submitted, content, state, hold_reason, released_after, run_id, created_at, updated_at FROM queued_messages WHERE request_id = ?
+`
+
+func (q *Queries) QueuedMessageRequest(ctx context.Context, requestID string) ([]QueuedMessage, error) {
+	rows, err := q.db.QueryContext(ctx, queuedMessageRequest, requestID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []QueuedMessage
+	for rows.Next() {
+		var i QueuedMessage
+		if err := rows.Scan(
+			&i.Seq,
+			&i.ID,
+			&i.ConversationID,
+			&i.RequestID,
+			&i.AfterRunID,
+			&i.Submitted,
+			&i.Content,
+			&i.State,
+			&i.HoldReason,
+			&i.ReleasedAfter,
+			&i.RunID,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const queuedMessages = `-- name: QueuedMessages :many
+SELECT seq, id, conversation_id, request_id, after_run_id, submitted, content, state, hold_reason, released_after, run_id, created_at, updated_at FROM queued_messages WHERE conversation_id = ? ORDER BY seq
+`
+
+func (q *Queries) QueuedMessages(ctx context.Context, conversationID string) ([]QueuedMessage, error) {
+	rows, err := q.db.QueryContext(ctx, queuedMessages, conversationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []QueuedMessage
+	for rows.Next() {
+		var i QueuedMessage
+		if err := rows.Scan(
+			&i.Seq,
+			&i.ID,
+			&i.ConversationID,
+			&i.RequestID,
+			&i.AfterRunID,
+			&i.Submitted,
+			&i.Content,
+			&i.State,
+			&i.HoldReason,
+			&i.ReleasedAfter,
+			&i.RunID,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const recoverAutomation = `-- name: RecoverAutomation :many
 UPDATE automation_runs
 SET recovery_disposition = CASE WHEN stopping_at IS NULL THEN 'interrupted' ELSE 'stopped' END,
@@ -4900,6 +5102,24 @@ func (q *Queries) RecoverAutomation(ctx context.Context, arg RecoverAutomationPa
 		return nil, err
 	}
 	return items, nil
+}
+
+const releaseQueuedMessage = `-- name: ReleaseQueuedMessage :execrows
+UPDATE queued_messages SET released_after = ?, updated_at = ? WHERE id = ? AND state = 'queued'
+`
+
+type ReleaseQueuedMessageParams struct {
+	ReleasedAfter string
+	UpdatedAt     int64
+	ID            string
+}
+
+func (q *Queries) ReleaseQueuedMessage(ctx context.Context, arg ReleaseQueuedMessageParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, releaseQueuedMessage, arg.ReleasedAfter, arg.UpdatedAt, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const removeProjectAgent = `-- name: RemoveProjectAgent :execrows
@@ -5378,6 +5598,24 @@ func (q *Queries) StartJob(ctx context.Context, arg StartJobParams) (int64, erro
 	return result.RowsAffected()
 }
 
+const startQueuedMessage = `-- name: StartQueuedMessage :execrows
+UPDATE queued_messages SET state = 'started', hold_reason = '', run_id = ?, updated_at = ? WHERE id = ? AND state = 'queued'
+`
+
+type StartQueuedMessageParams struct {
+	RunID     sql.NullString
+	UpdatedAt int64
+	ID        string
+}
+
+func (q *Queries) StartQueuedMessage(ctx context.Context, arg StartQueuedMessageParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, startQueuedMessage, arg.RunID, arg.UpdatedAt, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const steeringRequest = `-- name: SteeringRequest :many
 SELECT s.id, s.run_id, s.content FROM steering s WHERE s.client_request_id = ?
 `
@@ -5736,6 +5974,40 @@ type UpsertAssistantProfileParams struct {
 func (q *Queries) UpsertAssistantProfile(ctx context.Context, arg UpsertAssistantProfileParams) error {
 	_, err := q.db.ExecContext(ctx, upsertAssistantProfile, arg.AssistantID, arg.Skills)
 	return err
+}
+
+const waitingConversations = `-- name: WaitingConversations :many
+SELECT DISTINCT q.conversation_id, c.workspace FROM queued_messages q
+JOIN conversations c ON c.id = q.conversation_id
+WHERE q.state = 'queued' ORDER BY q.conversation_id
+`
+
+type WaitingConversationsRow struct {
+	ConversationID string
+	Workspace      string
+}
+
+func (q *Queries) WaitingConversations(ctx context.Context) ([]WaitingConversationsRow, error) {
+	rows, err := q.db.QueryContext(ctx, waitingConversations)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []WaitingConversationsRow
+	for rows.Next() {
+		var i WaitingConversationsRow
+		if err := rows.Scan(&i.ConversationID, &i.Workspace); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const workRunRequest = `-- name: WorkRunRequest :many

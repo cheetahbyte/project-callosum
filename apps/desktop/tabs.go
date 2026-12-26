@@ -14,6 +14,7 @@ const (
 	tabNew tabKind = iota
 	tabChanges
 	tabTerminal
+	tabSide
 )
 
 // tab is one of the tabs beside a chat. A terminal keeps running while another
@@ -22,6 +23,7 @@ type tab struct {
 	kind tabKind
 	dir  string
 	term *terminal.Terminal
+	side *chat
 }
 
 func (t *tab) title() string {
@@ -30,6 +32,8 @@ func (t *tab) title() string {
 		return "Changes"
 	case tabTerminal:
 		return "Terminal"
+	case tabSide:
+		return "Side chat"
 	default:
 		return "New tab"
 	}
@@ -49,6 +53,8 @@ func (t *tab) icon() *icon {
 		return iconChanges
 	case tabTerminal:
 		return iconTerminal
+	case tabSide:
+		return iconSide
 	default:
 		return iconPlus
 	}
@@ -177,7 +183,9 @@ func (a *app) tabsView() {
 				ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
 					switch {
 					case t == nil || t.kind == tabNew:
-						a.newTabPage()
+						a.newTabPage(c)
+					case t.kind == tabSide:
+						a.sideView(t.side)
 					case t.kind == tabTerminal:
 						terminal.View(t.term).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Focus()
 					default:
@@ -199,6 +207,10 @@ func (a *app) tabBar(c *chat) {
 			shown := func() bool { return c.tab.Get() == t }
 			ui.Row().Label(t.label()).Role(ui.RoleButton).AccessSelected(shown).Tooltip(t.dir).Style(s.Height(28), s.Width(230), s.MinWidth(44), s.Padding(0, 6, 0, 10), s.Gap(7), s.Radius(9), s.Align(s.Center),
 				s.Cursor(s.CursorPointer), s.Hover(s.Background(colOver)), s.When(shown, s.Background(colControl), s.Hover(s.Background(colControl)))).OnClick(func() {
+				if t.side != nil {
+					a.showSide(c, t.side)
+					return
+				}
 				c.tab.Set(t)
 				a.loadShownChanges()
 			}).Children(func() {
@@ -213,9 +225,9 @@ func (a *app) tabBar(c *chat) {
 	})
 }
 
-func (a *app) newTabPage() {
+func (a *app) newTabPage(c *chat) {
 	ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Padding(24)).Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(330), s.Gap(10)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(420), s.Gap(10)).Children(func() {
 			ui.Text("Open").Style(s.FontSize(14), s.TextColor(colMuted))
 			ui.Row().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 				card := func(i *icon, title string, open func()) {
@@ -227,7 +239,11 @@ func (a *app) newTabPage() {
 				}
 				card(iconTerminal, "Terminal", a.newTerminal)
 				card(iconChanges, "Changes", a.showReview)
+				ui.Show(func() bool { return takesSides(c) }, func() {
+					card(iconSide, "Side chat", func() { a.openSide(c, "") })
+				})
 			})
+			ui.Show(func() bool { return takesSides(c) }, func() { a.savedSides(c) })
 		})
 	})
 }

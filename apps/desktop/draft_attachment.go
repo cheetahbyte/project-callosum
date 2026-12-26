@@ -93,6 +93,9 @@ func checkDraftFile(path string) error {
 }
 
 func (a *app) pasteAttachment(c *chat, clipboard ui.Clipboard, text string) bool {
+	if c.side != nil {
+		return false
+	}
 	formats := clipboard.Formats()
 	if slices.Contains(formats, transfer.FileList) || slices.Contains(formats, transfer.URIList) {
 		if paths, err := clipboard.Data(transfer.FileList, transfer.URIList).Files(); err == nil && len(paths) > 0 {

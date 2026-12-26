@@ -99,6 +99,12 @@ func (m *skillMenu) entries() []menuEntry {
 	group := ""
 	if m.mode.Get() == skillsAdd {
 		group = "Skills"
+		if m.chat.live.Get() != nil && takesSides(m.chat) {
+			return []menuEntry{
+				{group: "While working", label: "New side chat", title: "Side chat", keys: "/side", glyph: iconChat, run: func() { m.app.openSide(m.chat, "") }},
+				{group: "While working", label: "Queue message", title: "Queue message", keys: "⌥↩", glyph: iconSend, run: func() { m.app.optionEnter(m.chat) }},
+			}
+		}
 		entries = append(entries, menuEntry{group: "Add", label: "Attach files", title: "Attach files", keys: "⌘U", glyph: iconAttach, run: func() { m.app.attachFiles(m.chat) }})
 		if m.chat.isNew() {
 			entries = append(entries, menuEntry{group: "Add", label: "Work in a project", title: "Work in a project", detail: "Choose project for new chats", glyph: iconFolder,
@@ -113,7 +119,7 @@ func (m *skillMenu) entries() []menuEntry {
 
 func (m *skillMenu) edit() {
 	text := m.chat.draft.Peek()
-	if m.chat.live.Peek() != nil || m.app.skillWorkspace(m.chat) == "" || !strings.HasPrefix(text, "/") || strings.ContainsAny(text[1:], "/ \t\n") {
+	if text == "/side" || m.chat.live.Peek() != nil || m.app.skillWorkspace(m.chat) == "" || !strings.HasPrefix(text, "/") || strings.ContainsAny(text[1:], "/ \t\n") {
 		m.mode.Set(skillsClosed)
 		return
 	}

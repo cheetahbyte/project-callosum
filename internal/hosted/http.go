@@ -74,7 +74,7 @@ func (h *Host) handleStart(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	if strings.HasPrefix(start.RequestID, runtime.AgentTurnRequestPrefix) || strings.HasPrefix(start.RequestID, runtime.AssignmentRequestPrefix) ||
-		strings.HasPrefix(start.RequestID, runtime.ProjectAgentChatRequestPrefix) || strings.HasPrefix(start.RequestID, runtime.AssistantChatRequestPrefix) {
+		strings.HasPrefix(start.RequestID, runtime.QueuedRequestPrefix) || strings.HasPrefix(start.RequestID, runtime.ProjectAgentChatRequestPrefix) || strings.HasPrefix(start.RequestID, runtime.AssistantChatRequestPrefix) {
 		h.writeError(w, http.StatusBadRequest, wire.CodeInvalidRequest, "request_id uses a reserved prefix")
 		return
 	}
@@ -86,7 +86,8 @@ func (h *Host) handleStart(w http.ResponseWriter, req *http.Request) {
 type agentTarget struct {
 	project, assistant     string
 	projectChat, questions bool
-	files                  *upload // sent with a main chat message, or nil
+	files                  *upload                // sent with a main chat message, or nil
+	queued                 *runtime.QueuedMessage // the queued message the turn starts, or nil
 }
 
 // mainChat is the assistant whose main chat the turn belongs to, or "".

@@ -1047,3 +1047,36 @@ INSERT INTO run_machine_choices (run_id, selector) VALUES (?, ?);
 
 -- name: GetRunMachineChoice :one
 SELECT selector FROM run_machine_choices WHERE run_id = ?;
+
+-- name: InsertQueuedMessage :exec
+INSERT INTO queued_messages (id, conversation_id, request_id, after_run_id, submitted, content, state, created_at, updated_at)
+VALUES (sqlc.arg(id), sqlc.arg(conversation_id), sqlc.arg(request_id), sqlc.arg(after_run_id), sqlc.arg(content), sqlc.arg(content), 'queued', sqlc.arg(now), sqlc.arg(now));
+
+-- name: QueuedMessages :many
+SELECT * FROM queued_messages WHERE conversation_id = ? ORDER BY seq;
+
+-- name: QueuedMessageRequest :many
+SELECT * FROM queued_messages WHERE request_id = ?;
+
+-- name: NextQueuedMessage :many
+SELECT * FROM queued_messages WHERE conversation_id = ? AND state = 'queued' ORDER BY seq LIMIT 1;
+
+-- name: WaitingConversations :many
+SELECT DISTINCT q.conversation_id, c.workspace FROM queued_messages q
+JOIN conversations c ON c.id = q.conversation_id
+WHERE q.state = 'queued' ORDER BY q.conversation_id;
+
+-- name: EditQueuedMessage :execrows
+UPDATE queued_messages SET content = ?, updated_at = ? WHERE id = ? AND state = 'queued';
+
+-- name: DiscardQueuedMessage :execrows
+UPDATE queued_messages SET state = 'discarded', updated_at = ? WHERE id = ? AND state = 'queued';
+
+-- name: ReleaseQueuedMessage :execrows
+UPDATE queued_messages SET released_after = ?, updated_at = ? WHERE id = ? AND state = 'queued';
+
+-- name: HoldQueuedMessage :execrows
+UPDATE queued_messages SET hold_reason = ?, released_after = '', updated_at = ? WHERE id = ? AND state = 'queued';
+
+-- name: StartQueuedMessage :execrows
+UPDATE queued_messages SET state = 'started', hold_reason = '', run_id = ?, updated_at = ? WHERE id = ? AND state = 'queued';

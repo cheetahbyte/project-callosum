@@ -27,6 +27,12 @@ For a chat that belongs to no project, use the button beside **Recents** or choo
 
 Press ⌘J for a terminal in the folder of the chat. Each chat has its own tabs for terminals and changes. A terminal keeps running while you look at something else and ends with its tab or the app.
 
+## While a reply is running
+
+In an ordinary local project chat, Return steers the current reply. Queueing isn't available in assistant, project-agent or side chats. **⌥Return** queues plain text for the next turn. You can edit or discard it above the composer. If a turn fails, stops or is interrupted, the queue waits for **Send now**. Without a live reply or queued work, ⌥Return sends normally. ⇧Return inserts a new line.
+
+Type **`/side`** to open a Side chat tab on the right, or **`/side Why did you choose SQLite?`** to ask immediately. The tab has its own composer. Follow-ups see the original snapshot and the side conversation, not later progress in the main chat. Side chats have no tools.
+
 ## Message attachments
 
 Drop files anywhere in the composer, click the paperclip, or paste files or a copied image. You can also drop files on the Callosum menu bar icon to open the selected assistant’s draft. Nothing is sent until you send the message. Add some text, and remove unwanted files with the × button.

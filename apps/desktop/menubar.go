@@ -143,7 +143,7 @@ func (a *app) refreshTray() {
 
 // viewing reports whether the user has a chat in front of them.
 func (a *app) viewing(c *chat) bool {
-	return a.menu.chat == c || (a.current.Peek() == c && (a.system.focused == nil || a.system.focused()))
+	return a.menu.chat == c || ((a.current.Peek() == c || a.sideShown(c)) && (a.system.focused == nil || a.system.focused()))
 }
 
 func (a *app) raise() {

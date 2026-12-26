@@ -16,6 +16,7 @@ func (a *app) composerView(c *chat) {
 	ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(0, 24, 16, 24), s.NoShrink(true), s.ZIndex(1)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(contentWidth)).Children(func() {
 			a.questionsView(c)
+			a.queueView(c)
 			problemView(c)
 			skills := newSkillMenu(a, c)
 			a.showSkills = skills.openPicker
@@ -28,7 +29,10 @@ func (a *app) composerView(c *chat) {
 			}
 			ui.Shortcut(ui.Cmd, ui.KeyU, func() { a.attachFiles(c) })
 			wrapped := ui.NewSignal(false)
-			tall := ui.NewMemo(func() bool { return fresh() || wrapped.Get() })
+			tall := ui.NewMemo(func() bool {
+				t := c.tab.Get()
+				return fresh() || wrapped.Get() || a.tabsOpen.Get() && t != nil && t.kind == tabSide
+			})
 			composerDrop(ui.Column().Style(s.Width(s.Fill), s.Radius(23), s.Background(colComposer), s.BorderWidth(1), s.BorderColor(colEdge), s.Padding(8), s.Gap(8),
 				s.Shadow(s.BoxShadow{Y: 4, Blur: 40, Color: colComposerShadow})), c, func() {
 				ui.Show(func() bool { return len(c.files.Get()) > 0 }, func() { attachments(c) })
@@ -79,11 +83,15 @@ func (a *app) messageField(c *chat, placeholder string, skills *skillMenu) ui.El
 	return field.OnPaste(func(text string) bool {
 		return a.pasteAttachment(c, clipboard, text)
 	}).Placeholder(func() string {
-		if c.live.Get() != nil && c.assistant == "" {
+		if c.live.Get() != nil && c.assistant == "" && c.side == nil {
 			return "Add to the current work"
 		}
 		return placeholder
 	}).Lines(1, 10).OnTextKey(func(k ui.TextKey) bool {
+		if k.Key == ui.KeyEnter && k.Mods == ui.Alt {
+			a.optionEnter(c)
+			return true
+		}
 		if skills != nil && skills.key(k) {
 			return true
 		}

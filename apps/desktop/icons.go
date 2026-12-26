@@ -39,6 +39,7 @@ var (
 	iconChanges    = newIcon(`<rect x="3.500" y="3.500" width="17" height="17" rx="4"/><path d="M12 7v5.500M9.250 9.750h5.500M9.250 15.750h5.500"/>`)
 	iconSummary    = newIcon(`<circle cx="6.500" cy="7.500" r="2.500"/><circle cx="6.500" cy="16.500" r="2.500"/><path d="M13 7.500h7M13 16.500h7"/>`)
 	iconBranch     = newIcon(`<circle cx="6.500" cy="6" r="2.300"/><circle cx="6.500" cy="18" r="2.300"/><circle cx="17.500" cy="6" r="2.300"/><path d="M6.500 8.300v7.400M17.500 8.300V9a3.500 3.500 0 0 1-3.500 3.500H6.500"/>`)
+	iconSide       = newIcon(`<path d="M12 4a8 8 0 1 1-3.700 15.100L4.500 20l.9-3.700A8 8 0 0 1 12 4z"/><path d="M12 8.800v6.400M8.800 12h6.400"/>`)
 	iconFilter     = newIcon(`<line x1="4" y1="7" x2="20" y2="7"/><line x1="7" y1="12" x2="17" y2="12"/><line x1="10" y1="17" x2="14" y2="17"/>`)
 	iconTerminal   = newIcon(`<rect x="3" y="4" width="18" height="16" rx="4"/><path d="m7 9 3 3-3 3m6 0h4"/>`)
 	iconComputer   = newIcon(`<rect x="4.500" y="5" width="15" height="11" rx="2.200"/><line x1="2.500" y1="19" x2="21.500" y2="19"/>`)
@@ -72,6 +73,7 @@ var symbols = map[*icon]string{
 	iconRefresh:    "arrow.clockwise",
 	iconFolder:     "folder",
 	iconChat:       "bubble.left",
+	iconSide:       "plus.bubble",
 	iconFilter:     "line.3.horizontal.decrease",
 	iconTerminal:   "terminal",
 	iconAttach:     "paperclip",

@@ -355,6 +355,7 @@ type Request struct {
 	projectChatStartSession func(inference.SessionStart) error
 	assistantChatStartWork  func(inference.SessionStart) error
 	assistantChatControl    func(context.Context, inference.SessionControl) (string, error)
+	queuedMessageID         string
 	questionRoute           questionRoute
 	chatMCPAssistantID      string // set only by a user-started dedicated assistant chat
 }
