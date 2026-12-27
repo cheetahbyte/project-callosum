@@ -41,15 +41,18 @@ type chat struct {
 	asking          sideAsk
 	id              *ui.Signal[string]
 	workspace       string
-	assistant       string        // set for an assistant's main chat
-	host            string        // the address of the paired host it lives on, "" for this Mac
-	key             string        // names an assistant among those of all hosts
-	workOf, workRun string        // set for a hosted assistant's project work, which is only read
-	place           *placement    // set for a chat opened from a project overview
-	page            *overviewPage // set for a project overview, which is no chat
-	records         *recordPage   // set for Today and the feedback journal, which are no chats
-	asked           string        // the ID of the question opened from Today, shown first
-	goal            string        // the run to scroll to once its turn is loaded
+	assistant       string                      // set for an assistant's main chat
+	host            string                      // the address of the paired host it lives on, "" for this Mac
+	key             string                      // names an assistant among those of all hosts
+	workOf, workRun string                      // set for a hosted assistant's project work, which is only read
+	place           *placement                  // set for a chat opened from a project overview
+	page            *overviewPage               // set for a project overview, which is no chat
+	records         *recordPage                 // set for Today and the feedback journal, which are no chats
+	automations     *automationsPage            // set for the automations, which are no chat
+	event           *ui.Signal[automationEvent] // the one that started this chat, if any
+	following       bool
+	asked           string // the ID of the question opened from Today, shown first
+	goal            string // the run to scroll to once its turn is loaded
 	choice          *ui.Signal[modelChoice]
 	unread          *ui.Signal[int]
 	counted         bool // its replies were counted before, so that later ones are news
@@ -82,6 +85,7 @@ type chat struct {
 func newChat() *chat {
 	return &chat{
 		queue:         newMessageQueue(),
+		event:         ui.NewSignal(automationEvent{}),
 		look:          ui.NewSignalFunc(runtime.AvatarItem{}, func(x, y runtime.AvatarItem) bool { return reflect.DeepEqual(x, y) }),
 		avatarProblem: ui.NewSignal(""), applyingAvatar: ui.NewSignal(false),
 		tabs: ui.NewSignalFunc[[]*tab](nil, slices.Equal), tab: ui.NewSignal[*tab](nil),
@@ -137,7 +141,7 @@ type app struct {
 	blank                          *chat
 	chats                          map[string]*chat
 	overviews                      map[string]*chat // by project
-	today, feedback                *chat
+	today, feedback, automations   *chat
 	visit                          int              // changes with each navigation, which makes earlier openings stale
 	drafts                         map[string]*chat // new sessions by checkout
 	history                        []*chat
@@ -190,6 +194,7 @@ func newApp(ctx context.Context, back *backend, cfg *config) *app {
 		report: ui.NewSignalFunc[review.Report](review.Report{}, nil), reviewProblem: ui.NewSignal(""),
 	}
 	a.today, a.feedback = newRecordChat(todayPage(back)), newRecordChat(feedbackPage(back))
+	a.automations = newAutomationsChat()
 	hosts := make([]*pairedHost, len(cfg.Hosts))
 	for i, h := range cfg.Hosts {
 		hosts[i] = newHost(h)
@@ -215,6 +220,7 @@ func (a *app) refresh() {
 		a.loadOverview(p, false)
 	}
 	a.refreshRecords()
+	a.refreshAutomations()
 	a.refreshQueue(a.current.Peek())
 	a.refreshN++
 	n, projects := a.refreshN, slices.Clone(a.projects.Peek())
@@ -344,6 +350,7 @@ func (a *app) display(c *chat) {
 		a.loadOverview(c.page, false)
 	}
 	a.refreshRecords()
+	a.refreshAutomations()
 	if a.tabsOpen.Peek() && len(c.tabs.Peek()) == 0 {
 		a.addTab(c, &tab{})
 	}
@@ -386,9 +393,13 @@ func (a *app) load(c *chat) {
 	version := c.version
 	l := a.link(c)
 	go func() {
+		event, eventErr := a.back.eventOf(a.ctx, l) // before the turns, which may end meanwhile
 		view, err := a.read(l)
 		a.ui.Post(func() {
 			c.loading.Set(false)
+			if eventErr == nil {
+				a.takeEvent(c, event)
+			}
 			if err != nil {
 				if len(c.turns.Peek()) == 0 {
 					c.unreadable.Set("Could not read this chat: " + err.Error())
@@ -401,6 +412,7 @@ func (a *app) load(c *chat) {
 					c.id.Set(view.ID)
 				}
 				a.replaceTurns(c, view.Turns)
+				a.followEvent(c)
 				a.revealGoal(c)
 				a.noteReplies(c)
 			}

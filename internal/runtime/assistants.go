@@ -295,7 +295,7 @@ func (rt *Runtime) duplicateTrigger(ctx context.Context, store *history.Store, t
 // assistantPrompt is the prompt of a triggered run.
 func assistantPrompt(b history.WorkBrief, instruction string) string {
 	var p strings.Builder
-	fmt.Fprintf(&p, "You are the persistent assistant %q (assistant ID %s). The user triggered work on one of your responsibilities in this workspace.\n\n",
+	fmt.Fprintf(&p, "You are the persistent assistant %q (assistant ID %s). Work was triggered on one of your responsibilities in this workspace.\n\n",
 		b.Assistant.Name, b.Assistant.ID)
 	fmt.Fprintf(&p, "Responsibility %s:\n%s\n\n", b.Responsibility.ID, b.Responsibility.Objective)
 	p.WriteString(history.MemoryContext(b.Memory))

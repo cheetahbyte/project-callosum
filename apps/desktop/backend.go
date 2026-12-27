@@ -50,9 +50,16 @@ func (b *backend) threads(ctx context.Context, projects []string) ([]projectThre
 			failures = append(failures, fmt.Errorf("%s: %w", filepath.Base(project), err))
 			continue
 		}
+		var events map[string]string
+		if slices.ContainsFunc(view.Threads, func(t runtime.ThreadItem) bool { return t.Title == untitledChat }) {
+			events = b.eventTitles(ctx, project)
+		}
 		for _, t := range view.Threads {
 			if !seen[t.ID] {
 				seen[t.ID] = true
+				if t.Title == untitledChat {
+					t.Title = cmp.Or(events[t.ID], t.Title)
+				}
 				all = append(all, projectThread{ThreadItem: t, Project: project})
 			}
 		}

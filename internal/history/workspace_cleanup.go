@@ -151,7 +151,18 @@ UNION ALL
 SELECT 'triggered assistant work has not started' WHERE EXISTS (
     SELECT 1 FROM assistant_responsibilities resp
     JOIN assistant_work w ON w.responsibility_id = resp.id
-    WHERE (resp.workspace = ?1 OR resp.workspace >= ?1 || '/' AND resp.workspace < ?1 || '0') AND resp.ended_at IS NULL AND w.run_id IS NULL AND w.recurring = 0)
+    WHERE (resp.workspace = ?1 OR resp.workspace >= ?1 || '/' AND resp.workspace < ?1 || '0') AND resp.ended_at IS NULL AND w.run_id IS NULL AND w.recurring = 0
+      AND NOT EXISTS (
+          SELECT 1 FROM assistant_event_deliveries d
+          WHERE d.trigger_id = w.id AND NOT EXISTS (SELECT 1 FROM assistant_event_rules rule WHERE rule.id = d.rule_id)))
+UNION ALL
+SELECT 'a matched event has not started its work' WHERE EXISTS (
+    SELECT 1 FROM assistant_events e
+    JOIN assistant_event_deliveries d ON d.event_id = e.id
+    JOIN assistant_event_rules rule ON rule.id = d.rule_id
+    JOIN assistant_responsibilities resp ON resp.id = d.responsibility_id
+    WHERE (e.workspace = ?1 OR e.workspace >= ?1 || '/' AND e.workspace < ?1 || '0') AND d.disposition = 'matched' AND resp.ended_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM assistant_work w WHERE w.id = d.trigger_id AND w.run_id IS NOT NULL))
 UNION ALL
 SELECT 'requested project work has not started' WHERE EXISTS (
     SELECT 1 FROM project_work w

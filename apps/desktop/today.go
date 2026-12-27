@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"strings"
@@ -21,6 +22,7 @@ func todayPage(b *backend) *recordPage {
 	outcomes.folds = true
 	return newRecordPage(todayName, func(ctx context.Context) (recordView, error) {
 		view, err := b.runtime(b.home).ReadToday(ctx)
+		b.nameInvestigations(ctx, &view)
 		return todayRecords(view), err
 	},
 		newRecordSection("Decisions", "No decisions waiting"),
@@ -63,6 +65,28 @@ func todayRecords(view runtime.TodayView) recordView {
 		out.problems[at] = joinDetail(out.problems[at], "Could not read all "+e.Source+": "+e.Message)
 	}
 	return out
+}
+
+func (b *backend) nameInvestigations(ctx context.Context, view *runtime.TodayView) {
+	titles := map[string]map[string]string{}
+	name := func(item *runtime.TodayItem) {
+		if item.Title != untitledChat || item.Workspace == "" {
+			return
+		}
+		if _, known := titles[item.Workspace]; !known {
+			titles[item.Workspace] = b.eventTitles(ctx, item.Workspace)
+		}
+		item.Title = cmp.Or(titles[item.Workspace][item.ConversationID], item.Title)
+	}
+	for i := range view.Decisions {
+		name(&view.Decisions[i].TodayItem)
+	}
+	for i := range view.Active {
+		name(&view.Active[i].TodayItem)
+	}
+	for i := range view.Outcomes {
+		name(&view.Outcomes[i].TodayItem)
+	}
 }
 
 func todayRow(key string, item runtime.TodayItem) recordRow {

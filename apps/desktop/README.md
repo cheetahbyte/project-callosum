@@ -21,6 +21,12 @@ The menu bar item opens the chat of the assistant chosen in **Settings → Gener
 
 Run `mise run preview:today` for a disposable Today and Feedback demo. Open Mira’s question, choose an audience and send your answer. Press ⇧⌘F to finish the benchmark. In Feedback, select a reported roadblock to jump to the original chat. The model runs from a local script and no email is sent.
 
+**Automations** lets an assistant act on a failed build without a message from you. Choose **New rule**, pick the sources and an active responsibility, and optionally name one branch or job. **Recent events** says what each event started, or why it started nothing. **Open** leads to the saved investigation, and **Show in Automations** leads back. Use a rule’s **⋯** menu to remove it; accepted work continues.
+
+The app opens no port. CI webhooks arrive only while you run `callosum assistant listen-events` in the project folder, and local builds only count when you follow them with `callosum assistant watch-build JOB_ID`. See [event triggers](../../README.md#investigate-build-failures) for signing and setup.
+
+Try it with `mise run preview:events`, a disposable project with a scripted assistant. The **Demo** bar at the bottom sends a signed webhook to a real local listener, repeats it, or runs a local check that really fails. **Reopen app** starts the interface again from the saved data. Everything is deleted when you quit.
+
 **Today** opens decisions, active runs and the last seven days of outcomes. Select a question to answer it in the original chat. **Feedback** lists roadblocks reported by agents. Select a report to see the originating turn, or use its filter icon to see just that workspace.
 
 Click a project name for its sessions and workspaces, or click the folder icon to expand its chats in the sidebar. Select a workspace to see its sessions. Starting a new draft there doesn’t require an assistant.

@@ -340,3 +340,19 @@ func TestTodayKeepsPromptTextOutOfUnnamedRows(t *testing.T) {
 		t.Fatalf("expected saved names but no prompt text: %+v", view.Outcomes)
 	}
 }
+
+func TestTodayShowsOneOutcomeForRedeliveredBuildEvent(t *testing.T) {
+	rt, dir, data := host(t, runtime.Seams{})
+	r := assign(t, rt, createAssistant(t, rt, "ada").ID, "investigate failed builds")
+	addEventRule(t, rt, r.ID, "")
+	gateway := newScripted(t, func(int, wire.Request) string { return answer("investigated") })
+	event := buildFailed("ci-123", "lint failed")
+	d := deliver(t, rt, gateway, event)
+	deliver(t, rt, gateway, event)
+	for range 2 {
+		view := readToday(t, reopen(data, dir))
+		if len(view.Outcomes) != 1 || view.Outcomes[0].RunID != d.RunID || view.Outcomes[0].ConversationID != d.ConversationID || view.Outcomes[0].TriggerID != d.TriggerID || len(gateway.requests()) != 1 {
+			t.Fatalf("expected one attributed result without replay: %+v", view.Outcomes)
+		}
+	}
+}

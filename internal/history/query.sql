@@ -656,6 +656,12 @@ INSERT INTO assistant_work (id, assistant_id, responsibility_id, request_id, tri
 -- name: GetAssistantWork :many
 SELECT * FROM assistant_work WHERE id = ?;
 
+-- name: EventRuleRemoved :one
+SELECT EXISTS (
+    SELECT 1 FROM assistant_event_deliveries d
+    WHERE d.trigger_id = ? AND NOT EXISTS (SELECT 1 FROM assistant_event_rules r WHERE r.id = d.rule_id)
+);
+
 -- name: LinkAssistantWork :exec
 UPDATE assistant_work SET run_id = ?, conversation_id = ? WHERE id = ? AND run_id IS NULL;
 

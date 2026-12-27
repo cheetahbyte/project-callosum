@@ -27,6 +27,12 @@ const assistantUsage = `Usage: callosum assistant create NAME
        callosum assistant end RESPONSIBILITY_ID
        callosum assistant trigger [--trigger-id ID] [--timeout DURATION] [--model M] [--effort E] RESPONSIBILITY_ID
        callosum assistant schedule --trigger-id ID --at TIME --start-within DURATION --timeout DURATION [--model M] [--effort E] RESPONSIBILITY_ID
+       callosum assistant on-event --source NAME [--source NAME ...] --kind build.failed [--subject TEXT] RESPONSIBILITY_ID
+       callosum assistant event-rules
+       callosum assistant remove-event-rule RULE_ID
+       callosum assistant events [--limit N]
+       callosum assistant watch-build JOB_ID
+       callosum assistant listen-events --listen IP:PORT --sources-stdin
        callosum assistant on-commit [--timeout DURATION] RESPONSIBILITY_ID
        callosum assistant repeat --every DURATION --timeout DURATION RESPONSIBILITY_ID
        callosum assistant unrepeat RESPONSIBILITY_ID
@@ -72,6 +78,14 @@ printed by assistant create. No checkout is needed. Ctrl-C cancels the turn.
 chat-show prints the saved transcript as JSON without contacting a model;
 a new chat has no conversation ID and an empty list of turns.
 
+on-event routes a signed webhook or explicitly watched build failure to an
+active responsibility in this checkout. Repeat --source for multiple sources.
+event-rules, events and rule changes print JSON. watch-build waits for one
+host job with a request ID. listen-events accepts POST /events/NAME only
+on an explicit loopback address. Supply a JSON array of objects with name
+and secret on stdin. Each matched investigation can use local tools and
+incur model costs. Ctrl-C stops the listener or watcher and its investigations.
+
 on-commit watches local Git HEAD in the foreground. It starts from the
 current revision without replay, and dispatches saved investigations of
 later changes. Ctrl-C stops the watcher and its current investigation.
@@ -108,6 +122,10 @@ func assistantCommand(args []string, out, errOut io.Writer) int {
 		return assistantFind(args[1:], out, errOut)
 	case "followup":
 		return assistantFollowUpCommand(args[1:], out, errOut)
+	case "listen-events":
+		return eventListener(args[1:], os.Stdin, out, errOut)
+	case "on-event", "event-rules", "remove-event-rule", "events", "watch-build":
+		return eventCommand(args, out, errOut)
 	case "on-commit":
 		return commitWatchCommand(args[1:], out, errOut)
 	case "repeat", "unrepeat", "repeats", "serve":

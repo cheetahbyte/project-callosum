@@ -149,6 +149,9 @@ func (a *app) leaveRecords() {
 	if p := a.current.Peek().records; p != nil {
 		p.opening.Set("")
 	}
+	if p := a.current.Peek().automations; p != nil {
+		p.opening.Set(0)
+	}
 }
 
 func (a *app) refreshRecords() {
@@ -344,7 +347,7 @@ func (a *app) revealGoal(c *chat) {
 }
 
 func (a *app) recordsRow(c *chat, glyph *icon) {
-	title := c.records.title
+	title := c.title.Peek()
 	shown := func() bool { return a.current.Get() == c }
 	ui.Row().Label("Open "+title).Role(ui.RoleButton).AccessSelected(shown).Style(styleRow, s.When(shown, styleRowSelected)).OnClick(func() { a.show(c) }).Children(func() {
 		sfIcon(glyph, colText).Style(square(16))

@@ -25,6 +25,8 @@ These proposals replace the [retired home server draft](0071-home-server.md):
 
 - [Project overview](0096-project-overview.md) (accepted): open a project's sessions and workspaces directly.
 
+- [External triggers](0095-external-triggers.md) (accepted): route events from different sources to assistant responsibilities.
+
 - [Workspace cleanup](0091-workspace-cleanup.md) (accepted): retire managed worktrees and local branches after verified merges, including squash merges.
 
 - [Agent feedback](0094-feedback.md) (accepted): record roadblocks with links to the originating work.

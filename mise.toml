@@ -1,3 +1,7 @@
+[tasks."preview:events"]
+description = "Watch an assistant investigate simulated build failures in a disposable project"
+run = "go run -tags preview ./apps/desktop events"
+
 [tasks."preview:today"]
 description = "Open Today and Feedback with a local assistant and disposable projects"
 run = "go run -tags preview ./apps/desktop today"

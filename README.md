@@ -215,6 +215,30 @@ From the responsibility's Git checkout, run `./callosum assistant on-commit --ti
 
 `callosum read decision RUN_ID` reads one completed, attributed assistant run by its full ID in this checkout. It returns versioned JSON with a decision only when the saved final answer is at most 4096 bytes and contains exactly four nonempty lines in order: `Finding: ...`, `Evidence: ...`, `Recommendation: ...`, `Alternative: ...`. Otherwise it reports `available: false`; use the conversation to read the ordinary reply. Older runs without a separately saved final reply also report unavailable. The read never starts work or acts on the recommendation. See [spec 0041](docs/specs/0041-investigate-changes.md).
 
+### Investigate build failures
+
+In the responsibility’s checkout, register a rule for either of two sources:
+
+```sh
+./callosum assistant on-event --source ci --source job --kind build.failed "$responsibility"
+./callosum assistant event-rules
+./callosum assistant events --limit 20
+```
+
+Each match starts an investigation with the assigned assistant’s local tools and your model settings. Register only trusted sources: a sender with a signing secret can start real work that costs tokens. An optional `--subject TEXT` matches exactly. `assistant remove-event-rule RULE_ID` prevents future admissions without cancelling work already accepted.
+
+**Local builds.** Run `./callosum assistant watch-build JOB_ID` for a host-owned job started with a request ID. This foreground watcher waits for the recorded exit. Only a nonzero exit sends `build.failed` from `job`, with the request ID as subject and the job ID as its deduplication key. It never reruns the command.
+
+**Signed webhooks.** No port opens by default. In the same checkout, pipe a private JSON array of registrations to the foreground listener. Each item has `name` (for example `ci`) and `secret` (a unique random signing key of at least 16 bytes). Store it outside your checkout, not in command arguments or project settings.
+
+```sh
+./callosum assistant listen-events --listen 127.0.0.1:8787 --sources-stdin < "$HOME/.config/callosum/webhooks.json"
+```
+
+POST to `http://127.0.0.1:8787/events/ci` from a local sender. Example body: `{"kind":"build.failed","subject":"main","key":"build-42","summary":"Test suite failed"}`. Set `X-Callosum-Timestamp` to Unix seconds and `X-Callosum-Signature` to hex HMAC-SHA256 of the timestamp, a literal `.` and the exact body bytes, keyed by the secret. Requests expire after five minutes. Maximum body size: 16 KiB. Do not send secrets in the payload. The listener waits for investigations to finish and returns dispositions, never assistant answers. Check the `dispositions` array even on HTTP 200: `refused` means no investigation started. A sender disconnect does not cancel accepted work.
+
+`assistant events` shows delivery history. Use `read conversation CONVERSATION_ID` to read a saved result. Redelivering the same event to an already started rule doesn't start another run. Busy work is not automatically retried. Ctrl-C stops the listener or watcher and its current investigations. See [event triggers](docs/specs/0095-external-triggers.md).
+
 ### Schedule one command
 
 Run a [one-shot check](docs/specs/0015-automation.md) without a model. For example, in Fish on macOS, from a Git checkout:

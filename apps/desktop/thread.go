@@ -84,30 +84,35 @@ func (a *app) mainView() {
 			})
 		})
 		ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.When(func() bool { return a.current.Get().assistant != "" }, s.Margin(-topBarHeight, 0, 0, 0))).Children(func() {
-			ui.Dynamic(func() {
-				c := a.current.Get()
-				if c.page != nil {
-					a.overviewView(c.page)
-					return
-				}
-				if c.records != nil {
-					a.recordsView(c.records)
-					return
-				}
-				ui.Show(func() bool { return len(c.turns.Get()) > 0 }, func() { a.conversation(c) }, func() { a.empty(c) })
-				if c.workRun != "" {
-					a.readOnlyNote(c)
-					return
-				}
-				if c.assistant != "" {
-					a.messengerComposer(c)
-					a.messengerHeader(c)
-					return
-				}
-				a.composerView(c)
-			})
+			ui.Dynamic(func() { a.currentView(a.current.Get()) })
 		})
 	})
+}
+
+func (a *app) currentView(c *chat) {
+	if c.page != nil {
+		a.overviewView(c.page)
+		return
+	}
+	if c.records != nil {
+		a.recordsView(c.records)
+		return
+	}
+	if c.automations != nil {
+		a.automationsView(c.automations)
+		return
+	}
+	ui.Show(func() bool { return len(c.turns.Get()) > 0 }, func() { a.conversation(c) }, func() { a.empty(c) })
+	if c.workRun != "" {
+		a.readOnlyNote(c)
+		return
+	}
+	if c.assistant != "" {
+		a.messengerComposer(c)
+		a.messengerHeader(c)
+		return
+	}
+	a.composerView(c)
 }
 
 func (c *chat) isNew() bool { return c.assistant == "" && c.id.Get() == "" }
@@ -168,9 +173,7 @@ func bubble(text string) {
 
 func (a *app) turnView(c *chat, t *turn) {
 	dateView(t)
-	if t.prompt != "" {
-		bubble(t.prompt)
-	}
+	a.promptView(c, t)
 	a.sentAttachments(c, t)
 	ui.For(t.steering, func(m string) string { return m }, bubble)
 	ui.Show(func() bool { return !t.done.Get() }, func() { a.progressMessages(t) })

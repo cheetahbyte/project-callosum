@@ -322,6 +322,13 @@ func assistantAdmission(ctx context.Context, q *sqldb.Queries, workspace, conver
 				return err
 			}
 		}
+		removed, ruleErr := q.EventRuleRemoved(ctx, w.ID)
+		if ruleErr != nil {
+			return ruleErr
+		}
+		if removed {
+			return refuse(fmt.Errorf("history: %w", ErrEventRuleNotFound))
+		}
 		return assistantRequestUnused(ctx, q, o.ClientRequest)
 	}
 	out, err := q.RunOutcome(ctx, w.RunID.String)

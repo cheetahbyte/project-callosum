@@ -428,6 +428,15 @@ func TestPendingWorkBlocksRetirementUntilItSettles(t *testing.T) {
 			must(t, err)
 			return func() { must(t, s.DropRepeat(t.Context(), cleanupPath, r.ID)) }
 		},
+		"matched event": func(t *testing.T, s *Store) func() {
+			t.Helper()
+			_, r := assistant(t, s)
+			_, err := s.AddEventRule(t.Context(), cleanupPath, EventRule{ResponsibilityID: r.ID, Kind: "push", Sources: []string{"ci"}})
+			must(t, err)
+			d, err := s.RecordEvent(t.Context(), cleanupPath, AssistantEvent{Source: "ci", Kind: "push", Key: "1"})
+			must(t, err)
+			return func() { must(t, s.SettleEvent(t.Context(), d[0].ID, EventRefused, "no")) }
+		},
 		"assignment": func(t *testing.T, s *Store) func() {
 			t.Helper()
 			a, _ := assistant(t, s)

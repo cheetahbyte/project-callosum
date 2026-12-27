@@ -1447,6 +1447,20 @@ func (q *Queries) EndResponsibility(ctx context.Context, arg EndResponsibilityPa
 	return result.RowsAffected()
 }
 
+const eventRuleRemoved = `-- name: EventRuleRemoved :one
+SELECT EXISTS (
+    SELECT 1 FROM assistant_event_deliveries d
+    WHERE d.trigger_id = ? AND NOT EXISTS (SELECT 1 FROM assistant_event_rules r WHERE r.id = d.rule_id)
+)
+`
+
+func (q *Queries) EventRuleRemoved(ctx context.Context, triggerID string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, eventRuleRemoved, triggerID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const findAssistantWork = `-- name: FindAssistantWork :many
 WITH candidates AS (
     SELECT a.id AS assistant_id, a.name AS assistant_name, resp.id AS responsibility_id,

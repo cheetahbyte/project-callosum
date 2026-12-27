@@ -74,6 +74,7 @@ func (a *app) sidebarView() {
 			})
 			a.recordsRow(a.today, iconToday)
 			a.recordsRow(a.feedback, iconFeedback)
+			a.recordsRow(a.automations, iconBolt)
 			ui.For(a.assistants, assistant.key, a.assistantRow)
 			ui.For(a.hosts, func(h *pairedHost) string { return h.address }, a.hostRow)
 		})
