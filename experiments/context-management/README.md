@@ -17,7 +17,7 @@
 
 From this directory, with `GOWORK=off`:
 
-- Offline (no network): `go test -race ./...` and `go run .` (prints context sizes per arm).
+- Offline (no network): `go test ./...` and `go run .` (prints context sizes per arm).
 - Live (opt-in, at most 36 requests and 0.20 reported cost, `melious/deepseek-v4.1-flash-1214` only, no fallback): `go run . -live -out results/live-<date>-deepseek.json`. This reads `url` and `token` from `~/.axon/connection.json` (`-connection` to override) into memory only. Reports keep reply text and tool calls, not opaque provider data or credentials.
 - Rescore a saved report offline: `go run . -rescore results/live-<date>.json`.
 

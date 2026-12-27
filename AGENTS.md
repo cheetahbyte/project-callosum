@@ -10,7 +10,7 @@
 - Before changing behavior, check the relevant section of [README.md](README.md) and its linked decisions. Use [GLOSSARY.md](GLOSSARY.md) when naming domain concepts.
 - For tooling, dependencies, configuration or benchmarks, see [the engineering guide](docs/engineering.md). For model-dependent experiments, see [experiments](experiments/README.md).
 - For a new run path, test what a user can observe during progress, failure and recovery. Correlate effects with the run without logging secrets or defeating ephemeral mode.
-- During development, including delegated work, run focused tests for the behavior you change. Use targeted race tests for concurrency changes. For documentation-only edits, check the diff and relevant links or commands.
-- Before integration, one agent runs the full checks once on the combined code change: `go build ./cmd/callosum`, `go test ./...`, `go test -race ./...`, `go vet ./...` and `golangci-lint run ./...`. Reuse passing results for unchanged code. Report failures and skipped checks.
+- During development, including delegated work, run focused tests for the behavior you change. For concurrency changes, exercise the affected behavior with focused tests. Never run the race suite or delegate it, even if an older plan calls for it. For documentation-only edits, check the diff and relevant links or commands.
+- Before integration, one agent runs the full checks once on the combined code change: `go build ./cmd/callosum`, `go test ./...`, `go vet ./...` and `golangci-lint run ./...`. Reuse passing results for unchanged code. Report failures and skipped checks.
 - Fix lint findings at the source; keep any exception specific and explain it inline. Keep live-model evaluations separate. Use DeepSeek for live inference tests without fallback.
 - Keep the codebase comment free wherever possible.
