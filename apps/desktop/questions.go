@@ -115,9 +115,14 @@ func (a *app) questionsOf(c *chat) []*question {
 	if id == "" {
 		return nil
 	}
-	return slices.DeleteFunc(slices.Clone(a.questions.Get()), func(q *question) bool {
+	list := slices.DeleteFunc(slices.Clone(a.questions.Get()), func(q *question) bool {
 		return q.ConversationID != id && q.CodingConversationID != id
 	})
+	if at := slices.IndexFunc(list, func(q *question) bool { return q.ID == c.asked }); at > 0 {
+		chosen := list[at]
+		list = slices.Insert(slices.Delete(list, at, at+1), 0, chosen)
+	}
+	return list
 }
 
 func (a *app) answer(q *question) {
@@ -154,6 +159,7 @@ func (a *app) reply(q *question, reply runtime.UserAnswer) {
 			}
 			a.questionsN++ // a read begun before the answer still has the question
 			a.questions.Set(slices.DeleteFunc(slices.Clone(a.questions.Peek()), func(x *question) bool { return x == q }))
+			a.refreshRecords()
 		})
 	}()
 }

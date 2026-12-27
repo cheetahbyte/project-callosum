@@ -100,7 +100,8 @@ func RunEphemeral(ctx context.Context, cfg Config, prompt string, obs Observer, 
 		in.remote = t.Remote
 		tools = withRemote(tools, t.Remote)
 	}
-	return runTools(ctx, cfg, in, obs, t.Call, tools)
+	tools, call := withFeedback(tools, t.Call, discardFeedback)
+	return runTools(ctx, cfg, in, obs, call, tools)
 }
 
 var errSkillsWithoutTools = &InputError{Field: "skills", Message: "skills require an agent run with workspace tools"}

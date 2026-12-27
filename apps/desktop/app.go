@@ -47,6 +47,8 @@ type chat struct {
 	workOf, workRun string        // set for a hosted assistant's project work, which is only read
 	place           *placement    // set for a chat opened from a project overview
 	page            *overviewPage // set for a project overview, which is no chat
+	records         *recordPage   // set for Today and the feedback journal, which are no chats
+	asked           string        // the ID of the question opened from Today, shown first
 	goal            string        // the run to scroll to once its turn is loaded
 	choice          *ui.Signal[modelChoice]
 	unread          *ui.Signal[int]
@@ -135,6 +137,8 @@ type app struct {
 	blank                          *chat
 	chats                          map[string]*chat
 	overviews                      map[string]*chat // by project
+	today, feedback                *chat
+	visit                          int              // changes with each navigation, which makes earlier openings stale
 	drafts                         map[string]*chat // new sessions by checkout
 	history                        []*chat
 	position                       *ui.Signal[int]
@@ -185,6 +189,7 @@ func newApp(ctx context.Context, back *backend, cfg *config) *app {
 		summaryOpen: ui.NewSignal(!cfg.HideSummary), tabsOpen: ui.NewSignal(false), reviewLoading: ui.NewSignal(false),
 		report: ui.NewSignalFunc[review.Report](review.Report{}, nil), reviewProblem: ui.NewSignal(""),
 	}
+	a.today, a.feedback = newRecordChat(todayPage(back)), newRecordChat(feedbackPage(back))
 	hosts := make([]*pairedHost, len(cfg.Hosts))
 	for i, h := range cfg.Hosts {
 		hosts[i] = newHost(h)
@@ -209,6 +214,7 @@ func (a *app) refresh() {
 	if p := a.current.Peek().page; p != nil {
 		a.loadOverview(p, false)
 	}
+	a.refreshRecords()
 	a.refreshQueue(a.current.Peek())
 	a.refreshN++
 	n, projects := a.refreshN, slices.Clone(a.projects.Peek())
@@ -330,12 +336,14 @@ func (a *app) show(c *chat) {
 }
 
 func (a *app) display(c *chat) {
+	a.leaveRecords()
 	a.reopenQuestions(c)
 	a.current.Set(c)
 	a.refreshQueue(c)
 	if c.page != nil {
 		a.loadOverview(c.page, false)
 	}
+	a.refreshRecords()
 	if a.tabsOpen.Peek() && len(c.tabs.Peek()) == 0 {
 		a.addTab(c, &tab{})
 	}

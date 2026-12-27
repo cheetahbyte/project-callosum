@@ -35,6 +35,7 @@ func settingsPages() []settingsPage {
 }
 
 func (a *app) openSettings(page string) {
+	a.leaveRecords()
 	a.settingsQuery.Set("")
 	a.settings.Set(page)
 	a.enterPage(page)

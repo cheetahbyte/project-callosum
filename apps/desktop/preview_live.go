@@ -5,7 +5,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -45,8 +44,15 @@ func previewModel(done <-chan struct{}) http.HandlerFunc {
 			for _, b := range req.Request.Messages[len(req.Request.Messages)-1].Blocks {
 				text += b.Text
 			}
+			if call := dailyReply(text); call != "" {
+				w.Header().Set("Content-Type", "application/x-ndjson")
+				_, _ = fmt.Fprintf(w, "{\"stream\":\"s\"}\n{\"done\":true,\"message\":%s}\n", call)
+				return
+			}
 			var reply string
 			switch {
+			case strings.Contains(text, "option_id") || strings.Contains(text, "custom"):
+				reply = "The beta invitation is ready. No email was sent."
 			case len(req.Request.Tools) == 0:
 				reply = "**The recognizer starts too late.** Today it loads after you stop talking. Starting it when recording begins hides most of that delay.\n\nThe main chat is still running its benchmark. This side chat can discuss the plan, but it can’t change files or steer the run."
 				if strings.Contains(strings.ToLower(text), "privacy") {
@@ -79,7 +85,8 @@ func previewModel(done <-chan struct{}) http.HandlerFunc {
 	}
 }
 
-func livePreview(workspaces bool) error {
+func livePreview(mode string) error {
+	workspaces := mode == "workspaces"
 	root, err := os.MkdirTemp(".", ".live-")
 	if err != nil {
 		return err
@@ -107,24 +114,43 @@ func livePreview(workspaces bool) error {
 			return err
 		}
 	}
-	socket, err := client.SocketPath(dir, project)
-	if err != nil {
-		return err
-	}
-	host, err := hosted.Listen(hosted.Options{SocketPath: socket, DataDir: dir, Runtime: back.runtime(project)})
-	if err != nil {
-		return err
-	}
-	stopped := make(chan error, 1)
-	go func() { stopped <- host.Serve(ctx) }()
-	if workspaces {
-		if err = startWorkspaceBenchmark(ctx, back, project); err != nil {
-			cancel()
-			return errors.Join(err, <-stopped)
+	projects := []string{project}
+	if mode == "today" {
+		title = "Callosum · Today & Feedback"
+		guide := filepath.Join(dir, "Handbook")
+		if err = os.Mkdir(guide, 0700); err != nil {
+			return err
+		}
+		projects = append(projects, guide)
+		for _, path := range []string{guide, back.home} {
+			stop, serveErr := previewHost(ctx, back, path)
+			if serveErr != nil {
+				return serveErr
+			}
+			defer stop()
 		}
 	}
-	a := newApp(ctx, back, &config{path: filepath.Join(dir, "preview.json"), Project: project, Projects: []string{project}, Appearance: "dark", AssistantModels: map[string]modelChoice{}, Seen: map[string]string{}, MenuBar: &menuBarConfig{}})
+	stop, err := previewHost(ctx, back, project)
+	if err != nil {
+		return err
+	}
+	defer stop()
+	if workspaces {
+		if err = startWorkspaceBenchmark(ctx, back, project); err != nil {
+			return err
+		}
+	}
+	if mode == "today" {
+		if err = seedToday(ctx, back, projects); err != nil {
+			return err
+		}
+	}
+	a := newApp(ctx, back, &config{path: filepath.Join(dir, "preview.json"), Project: project, Projects: projects, Appearance: "dark", AssistantModels: map[string]modelChoice{}, Seen: map[string]string{}, MenuBar: &menuBarConfig{}})
 	defer a.close()
+	return showPreview(a, mode, title, project, done)
+}
+
+func showPreview(a *app, mode, title, project string, done chan struct{}) error {
 	mygo.Theme.SetSource(mygo.ThemeSource("dark"))
 	mygo.App.WhenReady(func() {
 		mygo.NewWindow(mygo.WindowOptions{Title: title, Width: 1480, Height: 900, MinWidth: 920, MinHeight: 600, TitleBarStyle: mygo.TitleBarHiddenInset, TitleBarHeight: topBarHeight, Vibrancy: mygo.VibrancySidebar, Content: ui.View(func() {
@@ -137,7 +163,11 @@ func livePreview(workspaces bool) error {
 				}
 			})
 			a.ui.Post(func() {
-				if workspaces {
+				if mode == "today" {
+					a.show(a.today)
+					return
+				}
+				if mode == "workspaces" {
 					a.showOverview(project)
 					return
 				}
@@ -145,12 +175,7 @@ func livePreview(workspaces bool) error {
 			})
 		})})
 	})
-	err = mygo.App.Run()
-	cancel()
-	if serveErr := <-stopped; serveErr != nil {
-		return serveErr
-	}
-	return err
+	return mygo.App.Run()
 }
 
 func startPreview(a *app) {
@@ -178,4 +203,24 @@ func startPreview(a *app) {
 		a.ui.After(80*time.Millisecond, advance)
 	}
 	a.ui.After(80*time.Millisecond, advance)
+}
+
+func previewHost(ctx context.Context, b *backend, path string) (func(), error) {
+	socket, err := client.SocketPath(b.dataDir, path)
+	if err != nil {
+		return nil, err
+	}
+	host, err := hosted.Listen(hosted.Options{SocketPath: socket, DataDir: b.dataDir, Runtime: b.runtime(path)})
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	stopped := make(chan error, 1)
+	go func() { stopped <- host.Serve(ctx) }()
+	return func() {
+		cancel()
+		if err := <-stopped; err != nil {
+			_, _ = fmt.Fprintln(os.Stderr, err)
+		}
+	}, nil
 }

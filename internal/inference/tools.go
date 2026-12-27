@@ -97,6 +97,7 @@ const (
 
 var toolFields = map[string][]field{
 	askUserName:        userQuestionFields,
+	reportFeedbackName: feedbackFields,
 	validateAvatarName: {{name: "definition", required: true, nonEmpty: true, maxBytes: 8192, desc: "The proposed avatar JSON object as a string, without Markdown fences."}},
 	startSessionName:   sessionFields(field{name: "instructions", required: true, nonEmpty: true, maxBytes: 16384, desc: "The task to perform in the separate work session."}),
 	loadSkillName:      {{name: "name", required: true, nonEmpty: true, maxBytes: 64, desc: "The name of a skill from the available skills list."}},

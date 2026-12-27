@@ -170,3 +170,42 @@ func TestReadProjectsListsProjectsFromAnyDirectory(t *testing.T) {
 		t.Fatalf("read projects: status %d stdout %q stderr %q: %v", code, out, diag, err)
 	}
 }
+
+func TestReadWorkViewsOffline(t *testing.T) {
+	dir, _ := workspace(t)
+	fixtureRepo(t, dir)
+	for _, args := range [][]string{{"today"}, {"feedback"}, {"feedback", dir}, {"workspace-cleanup"}} {
+		var out, diag bytes.Buffer
+		code := run(append([]string{"read"}, args...), &out, &diag)
+		var view struct{ Version int }
+		if code != 0 || diag.Len() != 0 || json.Unmarshal(out.Bytes(), &view) != nil || view.Version != runtime.ReadVersion {
+			t.Errorf("read %v: status %d stdout %q stderr %.100q", args, code, &out, &diag)
+		}
+	}
+}
+
+func TestFeedbackAndTodayPointToSameSavedRun(t *testing.T) {
+	dir, home := workspace(t)
+	gateway := newScripted(t, func(n int, _ wire.Request) string {
+		if n == 0 {
+			return calls("", callBlock("feedback", "report_feedback", `{"problem":"Missing staging environment"}`))
+		}
+		return answer("private-answer", "")
+	})
+	gateway.setenv(t)
+	startCurrentWorkspaceHost(t)
+	var out, diag bytes.Buffer
+	if code := run([]string{"--timeout", "10s", "Run the integration tests"}, &out, &diag); code != 0 {
+		t.Fatalf("start: status %d stderr %s", code, &diag)
+	}
+	conv, runID := field(t, diag.String(), "conversation="), field(t, diag.String(), "run=")
+	for _, name := range []string{"today", "feedback"} {
+		data, stderr, status := runChild(t, dir, []string{"CALLOSUM_HOME=" + home}, "read", name)
+		if status != 0 || stderr != "" || !json.Valid([]byte(data)) || !strings.Contains(data, conv) || !strings.Contains(data, runID) {
+			t.Fatalf("read %s: status %d stdout %s stderr %s", name, status, data, stderr)
+		}
+		if strings.Contains(data, "private-answer") || strings.Contains(data, "Missing staging environment") != (name == "feedback") {
+			t.Fatalf("unexpected contents in %s: %s", name, data)
+		}
+	}
+}

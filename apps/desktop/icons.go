@@ -60,6 +60,12 @@ var (
 	iconAppearance = newIcon(`<circle cx="12" cy="12" r="3.700"/><line x1="12" y1="3" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="21"/><line x1="3" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="21" y2="12"/><line x1="5.600" y1="5.600" x2="7" y2="7"/><line x1="17" y1="17" x2="18.400" y2="18.400"/><line x1="5.600" y1="18.400" x2="7" y2="17"/><line x1="17" y1="7" x2="18.400" y2="5.600"/>`)
 	iconKeyboard   = newIcon(`<rect x="3" y="6" width="18" height="12" rx="2.500"/><line x1="7" y1="10" x2="7.100" y2="10"/><line x1="12" y1="10" x2="12.100" y2="10"/><line x1="17" y1="10" x2="17.100" y2="10"/><line x1="8" y1="14" x2="16" y2="14"/>`)
 	iconArrowLeft  = newIcon(`<line x1="19" y1="12" x2="5" y2="12"/><polyline points="11 6 5 12 11 18"/>`)
+	iconToday      = newIcon(`<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M8.5 3v4M15.500 3v4"/>`)
+	iconFeedback   = newIcon(`<path d="M7 4.500h10a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3h-4.500L8 20v-3.500H7a3 3 0 0 1-3-3v-6a3 3 0 0 1 3-3z"/><line x1="12" y1="7.500" x2="12" y2="11"/><line x1="12" y1="13.500" x2="12.100" y2="13.500"/>`)
+	iconClock      = newIcon(`<circle cx="12" cy="12" r="8.500"/><polyline points="12 7 12 12 15.500 14"/>`)
+	iconDone       = newIcon(`<circle cx="12" cy="12" r="8.500"/><polyline points="8.500 12.200 11 14.700 15.500 9.500"/>`)
+	iconFailed     = newIcon(`<circle cx="12" cy="12" r="8.500"/><line x1="9" y1="9" x2="15" y2="15"/><line x1="15" y1="9" x2="9" y2="15"/>`)
+	iconStopped    = newIcon(`<circle cx="12" cy="12" r="8.500"/><line x1="8.500" y1="12" x2="15.500" y2="12"/>`)
 	iconArchive    = newIcon(`<rect x="3.500" y="4.500" width="17" height="4.500" rx="1.500"/><path d="M5 9v8a2.500 2.500 0 0 0 2.500 2.500h9A2.500 2.500 0 0 0 19 17V9M10 13h4"/>`)
 	iconMore       = newIcon(`<g stroke="none" fill="currentColor"><circle cx="5.500" cy="12" r="1.600"/><circle cx="12" cy="12" r="1.600"/><circle cx="18.500" cy="12" r="1.600"/></g>`)
 	iconMark       = newIcon(`<g transform="scale(.5)" stroke="none" fill="currentColor"><path d="M21 9.85V13.8C18.52 16.48 17 20.06 17 24C17 27.94 18.52 31.52 21 34.2V38.15C19.44 38.7 17.75 39 16 39C7.72 39 1 32.28 1 24C1 15.72 7.72 9 16 9C17.75 9 19.44 9.3 21 9.85Z"/><path d="M31 24C31 20.06 29.48 16.48 27 13.8V9.85C28.56 9.3 30.25 9 32 9C40.28 9 47 15.72 47 24C47 32.28 40.28 39 32 39C30.25 39 28.56 38.7 27 38.15V34.2C29.48 31.52 31 27.94 31 24Z"/></g>`)
@@ -96,6 +102,12 @@ var symbols = map[*icon]string{
 	iconKeyboard:   "keyboard",
 	iconArrowLeft:  "arrow.left",
 	iconBolt:       "bolt",
+	iconToday:      "calendar",
+	iconFeedback:   "exclamationmark.bubble",
+	iconClock:      "clock",
+	iconDone:       "checkmark.circle",
+	iconFailed:     "xmark.circle",
+	iconStopped:    "minus.circle",
 	iconArchive:    "archivebox",
 	iconMore:       "ellipsis",
 }

@@ -94,6 +94,7 @@ func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, as
 	in.RunID, in.Prior, in.Snapshot = pending.RunID, priorTurns(store, pending.Prior), pending.ContextPrefix()
 	in.Recorder, in.Inbox = rec, rec
 	in.AskUser = rt.questionHandler(store, pending, req.questionRoute)
+	in.RecordFeedback = rt.feedbackRecorder(store, pending.RunID)
 	var tr *tree
 	var root *node
 	runCtx := ctx

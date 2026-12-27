@@ -160,6 +160,9 @@ type Durable struct {
 	Call func(context.Context, string, json.RawMessage) (string, error)
 	// AskUser waits for a response to a local interactive question.
 	AskUser func(context.Context, json.RawMessage) (string, error)
+	// RecordFeedback saves a report_feedback call of an agent run. Its error
+	// is sent to the model, and the run continues.
+	RecordFeedback func(context.Context, Feedback) error
 	// StartSession requests one ordinary assignment after this chat completes.
 	// It is only offered to an agent with workspace tools.
 	StartSession func(SessionStart) error
@@ -571,11 +574,11 @@ func RunDurable(ctx context.Context, cfg Config, prompt string, obs Observer, d 
 	if d.Call == nil && !win.active() && d.AskUser == nil {
 		return runText(ctx, cfg, in, obs)
 	}
-	tools := durableTools(d)
+	tools, call := withFeedback(durableTools(d), d.Call, recordFeedback(d.RecordFeedback))
 	if in.del != nil {
 		tools = withDelegation(tools)
 	}
-	tools, call := withStartSession(tools, d.Call, d.StartSession)
+	tools, call = withStartSession(tools, call, d.StartSession)
 	tools, call = withStartWork(tools, call, d.StartWork)
 	if d.StartWork != nil {
 		tools, call = withModelDiscovery(tools, call, cfg)

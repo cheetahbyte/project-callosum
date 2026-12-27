@@ -15,7 +15,7 @@ Choosing a project opens its overview with two lists:
 
 **New session** opens a draft in the chosen workspace. Only sending it starts a direct project conversation. It never selects, creates or requires an assistant. A project with no assistants looks and behaves the same.
 
-The runtime owns these lists so every client agrees. Keep the sidebar as a shortcut. Activity and cleanup columns belong to [Workspace cleanup](0091-workspace-cleanup.md) (#15); this overview links to that view instead of duplicating eligibility, Keep or retirement. Cross-project decisions and recent outcomes belong to Today (#25); the overview is scoped to one project.
+The runtime owns these lists so every client agrees. Keep the sidebar as a shortcut. Activity and cleanup columns belong to [Workspace cleanup](0091-workspace-cleanup.md) (#15); this overview links to that view instead of duplicating eligibility, Keep or retirement. Cross-project decisions and recent outcomes belong to [Today](0092-today.md) (#25); the overview is scoped to one project.
 
 ## Identity, progress and failure
 

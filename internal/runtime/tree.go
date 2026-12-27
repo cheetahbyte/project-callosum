@@ -212,6 +212,7 @@ func (t *tree) run(n *node, brief string, swept bool) {
 	in := inference.Durable{
 		RunID: n.runID, MaxContextBytes: t.maxContext, Call: t.call,
 		Recorder: rec, Inbox: rec, Delegation: t.delegation(n),
+		RecordFeedback: t.rt.feedbackRecorder(t.store, n.runID),
 	}
 	var remote *pairedComputers
 	if t.computers {

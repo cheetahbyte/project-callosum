@@ -27,6 +27,10 @@ These proposals replace the [retired home server draft](0071-home-server.md):
 
 - [Workspace cleanup](0091-workspace-cleanup.md) (accepted): retire managed worktrees and local branches after verified merges, including squash merges.
 
+- [Agent feedback](0094-feedback.md) (accepted): record roadblocks with links to the originating work.
+
+- [Today](0092-today.md) (accepted): find pending decisions, active work and recent outcomes across projects.
+
 - [Live sessions](0093-live-sessions.md) (accepted): steer, queue a message or start a contextual side chat.
 
 - [Desktop navigation](0089-desktop-navigation.md): command search, local project files and activity.

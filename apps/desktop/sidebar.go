@@ -72,6 +72,8 @@ func (a *app) sidebarView() {
 				sfIcon(iconNewChat, colText).Style(square(16))
 				ui.Text("New chat").Style(styleRowText)
 			})
+			a.recordsRow(a.today, iconToday)
+			a.recordsRow(a.feedback, iconFeedback)
 			ui.For(a.assistants, assistant.key, a.assistantRow)
 			ui.For(a.hosts, func(h *pairedHost) string { return h.address }, a.hostRow)
 		})

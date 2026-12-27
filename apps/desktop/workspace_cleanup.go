@@ -122,6 +122,12 @@ func (p *overviewPage) entries() []workspaceEntry {
 	return out
 }
 
+func pageAction(title string, action func()) {
+	ui.Row().Label(title).Role(ui.RoleButton).Style(styleRow, s.Width(s.Auto), s.NoShrink(true)).OnClick(action).Children(func() {
+		ui.Text(title).Style(s.FontSize(13), s.TextColor(colSecondary))
+	})
+}
+
 func (a *app) inspectCleanup(p *overviewPage) {
 	a.updateCleanup(p, "", nil)
 }

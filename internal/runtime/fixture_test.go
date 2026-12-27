@@ -184,7 +184,7 @@ func (e *events) accepted(t *testing.T) runtime.Accepted {
 // The tools an agent run is offered, in the order requests list them: every
 // agent run gets the workspace tools; a durable root also gets delegation.
 var (
-	agentTools = []string{"list", "read", "find", "grep", "code", "write", "edit", "shell"}
+	agentTools = []string{"list", "read", "find", "grep", "code", "write", "edit", "shell", "report_feedback"}
 	rootTools  = append(append([]string(nil), agentTools...), "delegate", "delegation_result")
 )
 

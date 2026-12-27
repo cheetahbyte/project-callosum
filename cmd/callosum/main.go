@@ -31,7 +31,7 @@ const usage = `Usage: callosum [--interactive] [LIMIT FLAGS] [--timeout DURATION
        callosum history --path PATH
        callosum read project-agent-chats | project-agents | projects | threads | conversations | conversation ID | run RUN_ID | changes PATH | timeline
                      | assistants | assistant NAME | inbox | decision RUN_ID | readiness | skills [--user-only]
-                     | workspace-cleanup
+                     | today | feedback [WORKSPACE] | workspace-cleanup
                      | screenshots RUN_ID | screenshot RUN_ID OPERATION_ID
        callosum models --json
        callosum usage --json
@@ -174,7 +174,9 @@ for programs: conversations, one conversation with its full turns, one run,
 the changes of a file, the timeline of the runs of this directory across
 its conversations, newest first, the persistent assistants, or one
 assistant with its memory, responsibilities and triggers, or the inbox of
-latest responsibility triggers in this checkout. read workspace-cleanup inspects local worktrees without removing
+latest responsibility triggers in this checkout. read today shows pending
+questions, active work and recent outcomes. read feedback lists reported
+roadblocks. read workspace-cleanup inspects local worktrees without removing
 anything. read decision RUN_ID
 extracts a four-line decision from that exact completed assistant answer,
 or reports it as unavailable. read readiness checks the local model

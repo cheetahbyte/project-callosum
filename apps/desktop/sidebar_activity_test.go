@@ -10,8 +10,16 @@ func TestActivityTracksRunningChatsAndPreservesSearch(t *testing.T) {
 	w.send("Finished assignment")
 	w.shows("Worked for")
 	w.until("saved chat", func() bool { return len(w.app.threads.Peek()) == 1 })
+	todays := func() (n int) {
+		for _, text := range w.Texts() {
+			if text == "Today" {
+				n++
+			}
+		}
+		return n
+	}
 	w.click("Activity view")
-	w.shows("Today")
+	w.until("the group of today", func() bool { return todays() == 2 })
 	if w.HasText("Priority") {
 		t.Fatal("a finished chat has priority")
 	}
@@ -23,7 +31,7 @@ func TestActivityTracksRunningChatsAndPreservesSearch(t *testing.T) {
 	w.Type("Finished assignment")
 	w.shows("Recents")
 	w.click("Finished assignment")
-	w.shows("Today")
+	w.until("the group of today", func() bool { return todays() == 2 })
 
 	release := f.hold()
 	w.click("New chat")

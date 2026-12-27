@@ -90,6 +90,10 @@ func (a *app) mainView() {
 					a.overviewView(c.page)
 					return
 				}
+				if c.records != nil {
+					a.recordsView(c.records)
+					return
+				}
 				ui.Show(func() bool { return len(c.turns.Get()) > 0 }, func() { a.conversation(c) }, func() { a.empty(c) })
 				if c.workRun != "" {
 					a.readOnlyNote(c)

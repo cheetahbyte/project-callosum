@@ -199,12 +199,6 @@ func (a *app) queueView(c *chat) {
 	})
 }
 
-func pageAction(title string, action func()) {
-	ui.Row().Label(title).Role(ui.RoleButton).Style(styleRow, s.Width(s.Auto), s.NoShrink(true)).OnClick(action).Children(func() {
-		ui.Text(title).Style(s.FontSize(13), s.TextColor(colSecondary))
-	})
-}
-
 func (a *app) queueRow(c *chat, r queueRow) {
 	title := "Queued"
 	if r.held {
@@ -253,24 +247,4 @@ func (a *app) editQueueRow(c *chat, r queueRow) {
 	}).Label("Queued message").Style(styleField, s.Grow(1), s.MinWidth(0)).Focus()
 	pageAction("Save", save)
 	pageAction("Cancel", func() { q.editing.Set("") })
-}
-
-// revealGoal scrolls to the turn of a queued message that started meanwhile. The latest one needs no
-// scrolling: a chat opens at its end.
-func (a *app) revealGoal(c *chat) {
-	turns := c.turns.Peek()
-	at := slices.IndexFunc(turns, func(t *turn) bool { return t.runID == c.goal })
-	if c.goal == "" || at < 0 {
-		return
-	}
-	c.goal = ""
-	if at == len(turns)-1 {
-		return
-	}
-	a.ui.After(0, func() {
-		if a.current.Peek() == c && a.list != nil && a.list.Valid() {
-			a.list.HoldPlace()
-			a.list.ScrollTo(at, s.Start)
-		}
-	})
 }

@@ -120,7 +120,11 @@ Without `--ephemeral`, a run also saves a work history: model requests with repo
 
 Programs such as the [desktop app](apps/desktop/README.md) read the same saved work as one JSON object with a `version` field: `callosum read conversations`, `read conversation ID` (full turns, newlines intact), `read run RUN_ID`, `read changes PATH` or `read timeline` (the runs of this directory across its conversations, newest first). A failure prints to stderr only and exits non-zero. See [the ADE spec](docs/specs/0022-ade.md).
 
-`callosum read workspace-cleanup` inspects Git worktrees. It never removes files or branches. The preview doesn't contact GitHub. The host can check squash merges if enabled.
+Three more JSON reads work without a model connection:
+
+- `callosum read today` lists waiting questions, active work and up to 50 outcomes from the last seven days.
+- `callosum read feedback` lists roadblocks reported with `report_feedback`. Pass an absolute workspace path to filter, for example `callosum read feedback "$PWD"`. Only `problem` is required on a report. Saved reports link to the originating work; ephemeral runs do not save reports.
+- `callosum read workspace-cleanup` inspects Git worktrees. It never removes files or branches. The preview doesn't contact GitHub. The host can check squash merges if enabled.
 
 ### Automatic workspace cleanup
 

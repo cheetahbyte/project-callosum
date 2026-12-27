@@ -19,6 +19,10 @@ The menu bar item opens the chat of the assistant chosen in **Settings → Gener
 
 ## Finding work
 
+Run `mise run preview:today` for a disposable Today and Feedback demo. Open Mira’s question, choose an audience and send your answer. Press ⇧⌘F to finish the benchmark. In Feedback, select a reported roadblock to jump to the original chat. The model runs from a local script and no email is sent.
+
+**Today** opens decisions, active runs and the last seven days of outcomes. Select a question to answer it in the original chat. **Feedback** lists roadblocks reported by agents. Select a report to see the originating turn, or use its filter icon to see just that workspace.
+
 Click a project name for its sessions and workspaces, or click the folder icon to expand its chats in the sidebar. Select a workspace to see its sessions. Starting a new draft there doesn’t require an assistant.
 
 The gear beside **Workspaces** opens automatic cleanup settings. The default setup keeps local branches and doesn’t contact GitHub. Use a workspace’s **⋯** menu to exclude it from automatic cleanup or allow it again. Expand **Archived workspaces** and choose **Restore workspace** to bring a checkout back. Restored workspaces stay excluded until you allow cleanup again.
