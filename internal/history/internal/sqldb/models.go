@@ -109,6 +109,46 @@ type AutomationRun struct {
 	RecoveryInstanceID  sql.NullString
 }
 
+type CheckoutRetirement struct {
+	Seq          int64
+	ID           string
+	CheckoutID   string
+	Repository   string
+	Path         string
+	Recovery     string
+	Branch       string
+	Tip          string
+	Target       string
+	TargetCommit string
+	Evidence     string
+	Proof        string
+	State        string
+	DeleteBranch int64
+	StartedAt    int64
+	UpdatedAt    int64
+}
+
+type CheckoutRetirementStep struct {
+	RetirementID string
+	Seq          int64
+	Name         string
+	Outcome      string
+	Detail       string
+	At           int64
+}
+
+type CleanupPolicy struct {
+	Repository       string
+	Enabled          int64
+	Target           string
+	GraceNs          int64
+	DeleteBranch     int64
+	Github           int64
+	GithubRepository string
+	Revision         int64
+	UpdatedAt        int64
+}
+
 type ContextMask struct {
 	OperationID  string
 	RunID        string
@@ -224,6 +264,22 @@ type JobReceipt struct {
 	RequestID   string
 	Fingerprint string
 	JobID       string
+}
+
+type ManagedCheckout struct {
+	Seq           int64
+	ID            string
+	Path          string
+	Repository    string
+	Branch        string
+	Base          string
+	Creation      string
+	CreatedAt     int64
+	Kept          int64
+	EligibleSince sql.NullInt64
+	EligibleKey   string
+	CheckedAt     sql.NullInt64
+	Reason        string
 }
 
 type McpIntegration struct {

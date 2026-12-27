@@ -25,5 +25,11 @@ func lockWait(context.Context, *os.Root, string, time.Duration, error) (*os.File
 	return nil, fmt.Errorf("history: %v: %w", errPlatform, ErrStorage)
 }
 
+func lockShared(context.Context, *os.Root, string, time.Duration, error) (*os.File, error) {
+	return nil, fmt.Errorf("history: %v: %w", errPlatform, ErrStorage)
+}
+
+func unlock(*os.File) error { return errPlatform }
+
 // lockBusy exists so tests compile; this platform never waits.
 var lockBusy func(name string)

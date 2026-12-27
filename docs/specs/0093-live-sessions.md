@@ -29,7 +29,7 @@ When no run is live and the queue is empty, Enter and Option+Enter send an ordin
 - **One writer.** Queued messages wait in acceptance order. When the awaited run **completes**, the runtime starts the first message as the conversation's next turn. The start and the change from *queued* to *started* commit in one transaction, so a message starts at most once. The next queued message waits for the new run. No other start for the conversation can take its place: a manual send while messages are queued is refused with a hint to queue it or use **Send now**.
 - **Non-success holds the queue.** If the awaited run is cancelled, fails, reaches a limit or is interrupted, nothing starts. The queue is shown as *held* with the reason. **Send now** starts the first message after normal recovery and admission checks. **Discard** drops it and leaves remaining messages held. Nothing replays automatically.
 - **Edit and Discard** apply only to a message that is still queued. If the message started in the meantime, the client shows the started turn instead.
-- **Cleanup.** A conversation with queued or held messages counts as queued work for its checkout. Workspace cleanup blocks on it. Starting a queued message rechecks the checkout and either starts before retirement or is refused as retired. A retired checkout is never replaced by another one.
+- **Cleanup.** A conversation with queued or held messages counts as queued work for its checkout. [Workspace cleanup](0091-workspace-cleanup.md#no-lost-work) blocks on it. Starting a queued message rechecks the checkout and either starts before retirement or is refused as retired. A retired checkout is never replaced by another one.
 - **Visible outcome.** Each queued message records *queued*, *held*, *started* with its run, or *discarded*. These states survive a reload.
 
 ## Side chat
@@ -53,7 +53,7 @@ Use direct runtime tests with a gated loopback provider and no client, then the 
 1. While run A is blocked in a request, steer it and queue Q1 and Q2. Close every client. Release A: steering is delivered in A, Q1 starts once as run B after A completes, and Q2 starts once after B completes. Reopen and verify all states. Resending each request ID creates nothing.
 2. Queue Q1, then cancel A. Separately, kill the runtime during A. Nothing starts, Q1 shows as *held* after reload, and **Send now** starts it once.
 3. Make a manual send while Q1 is queued. It is refused. Edit and discard a queued message. Edit a message that has already started: the client shows its run instead.
-4. With Q1 queued or held, the workspace cleanup eligibility check reports queued work and makes no change.
+4. With Q1 queued or held, the [0091](0091-workspace-cleanup.md) eligibility check reports queued work and makes no change.
 5. While A is blocked, `/side` asks a question and then a follow-up in the side chat. Both requests contain the snapshot and offer no tools. The parent's requests, transcript and outcome never contain them. A completes unchanged. After a reload, both chats are intact and linked.
 6. With no live run and an empty queue, Option+Enter sends one ordinary message. Separately try `/side` with no live run, attachments in a queued message and steering refused as finishing: nothing is recorded and the draft remains.
 

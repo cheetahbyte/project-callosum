@@ -19,6 +19,12 @@ The menu bar item opens the chat of the assistant chosen in **Settings → Gener
 
 ## Finding work
 
+Click a project name for its sessions and workspaces, or click the folder icon to expand its chats in the sidebar. Select a workspace to see its sessions. Starting a new draft there doesn’t require an assistant.
+
+The gear beside **Workspaces** opens automatic cleanup settings. The default setup keeps local branches and doesn’t contact GitHub. Use a workspace’s **⋯** menu to exclude it from automatic cleanup or allow it again. Expand **Archived workspaces** and choose **Restore workspace** to bring a checkout back. Restored workspaces stay excluded until you allow cleanup again.
+
+For custom grace periods, local branch deletion and GitHub squash checks, see [automatic workspace cleanup](../../README.md#automatic-workspace-cleanup). Try the controls in a disposable project with `mise run preview:workspaces`.
+
 Press ⌘K to search chats, assistants, actions, and local Git project filenames. Use the arrow keys and Return, or Escape to return to the draft. File results reveal the file in Finder without opening or attaching it. The list excludes ignored untracked files, and very large projects may show partial results.
 
 In a local project chat, type `/` or use **+**. A draft such as `/skill:review check the checkout` applies the skill to that message only. Use ⇧Return for a new line. Toggle code review with ⇧⌘R and the sidebar with ⌘B. ⌘O adds a project folder. The filter button beside search switches the sidebar to activity: chats that work or wait for your answer first, then the others by date.

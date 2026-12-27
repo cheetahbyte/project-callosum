@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -60,6 +61,10 @@ func previewModel(done <-chan struct{}) http.HandlerFunc {
 				case <-done:
 				}
 				reply = "**Benchmark complete** · Across 100 simulated recordings, median latency dropped from 840 ms to 392 ms."
+			case text == "Add keyboard shortcuts for recording":
+				reply = "Added **⌘ R** to start a recording and **Esc** to cancel. Merged into `main`. The workspace can be archived after the grace period."
+			case text == "Review the offline export draft":
+				reply = "I left the draft in `export.md`. The format is still undecided, so the file is uncommitted. Cleanup will leave it alone."
 			case text == previewQueue:
 				reply = "**Faster dictation**\n\nYour words now appear about twice as fast after you finish speaking, with the same on-device privacy."
 			default:
@@ -74,7 +79,7 @@ func previewModel(done <-chan struct{}) http.HandlerFunc {
 	}
 }
 
-func livePreview() error {
+func livePreview(workspaces bool) error {
 	root, err := os.MkdirTemp(".", ".live-")
 	if err != nil {
 		return err
@@ -93,6 +98,15 @@ func livePreview() error {
 	defer server.Close()
 	env := map[string]string{"SOMA_URL": server.URL, "SOMA_TOKEN": "preview", "SOMA_UPSTREAM": "local", "SOMA_MODEL": "Demo"}
 	back := &backend{dataDir: dir, home: dir, environment: func(k string) string { return env[k] }}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	title := "Callosum · Live demo"
+	if workspaces {
+		title = "Callosum · Workspace demo"
+		if err = seedWorkspaces(ctx, back, project); err != nil {
+			return err
+		}
+	}
 	socket, err := client.SocketPath(dir, project)
 	if err != nil {
 		return err
@@ -101,15 +115,19 @@ func livePreview() error {
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 	stopped := make(chan error, 1)
 	go func() { stopped <- host.Serve(ctx) }()
+	if workspaces {
+		if err = startWorkspaceBenchmark(ctx, back, project); err != nil {
+			cancel()
+			return errors.Join(err, <-stopped)
+		}
+	}
 	a := newApp(ctx, back, &config{path: filepath.Join(dir, "preview.json"), Project: project, Projects: []string{project}, Appearance: "dark", AssistantModels: map[string]modelChoice{}, Seen: map[string]string{}, MenuBar: &menuBarConfig{}})
 	defer a.close()
 	mygo.Theme.SetSource(mygo.ThemeSource("dark"))
 	mygo.App.WhenReady(func() {
-		mygo.NewWindow(mygo.WindowOptions{Title: "Callosum · Live demo", Width: 1480, Height: 900, MinWidth: 920, MinHeight: 600, TitleBarStyle: mygo.TitleBarHiddenInset, TitleBarHeight: topBarHeight, Vibrancy: mygo.VibrancySidebar, Content: ui.View(func() {
+		mygo.NewWindow(mygo.WindowOptions{Title: title, Width: 1480, Height: 900, MinWidth: 920, MinHeight: 600, TitleBarStyle: mygo.TitleBarHiddenInset, TitleBarHeight: topBarHeight, Vibrancy: mygo.VibrancySidebar, Content: ui.View(func() {
 			a.view()
 			ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyF, func() {
 				select {
@@ -118,7 +136,13 @@ func livePreview() error {
 					close(done)
 				}
 			})
-			a.ui.Post(func() { startPreview(a) })
+			a.ui.Post(func() {
+				if workspaces {
+					a.showOverview(project)
+					return
+				}
+				startPreview(a)
+			})
 		})})
 	})
 	err = mygo.App.Run()

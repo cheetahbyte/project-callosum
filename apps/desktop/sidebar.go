@@ -198,8 +198,11 @@ func (a *app) projectRow(dir string) {
 	hovered, all := ui.NewSignal(false), ui.NewSignal(false)
 	open := func() bool { return slices.Contains(a.expanded.Get(), dir) }
 	name := filepath.Base(dir)
-	ui.Row().Label("Project " + name).Tooltip(dir).Style(styleRow).OnHover(func(on bool) { hovered.Set(on) }).OnClick(func() { a.toggleProject(dir) }).Children(func() {
-		ui.Show(open, func() { sfIcon(iconOpened, colSecondary).Style(square(16)) }, func() { sfIcon(iconFolder, colSecondary).Style(square(16)) })
+	shown := func() bool { p := a.current.Get().page; return p != nil && p.project == dir }
+	ui.Row().Label("Project "+name).Tooltip(dir).Style(styleRow, s.When(shown, styleRowSelected)).OnHover(func(on bool) { hovered.Set(on) }).OnClick(func() { a.showOverview(dir) }).Children(func() {
+		ui.Box().Label("Chats of " + name).Tooltip("Show or hide chats").Style(square(16)).OnClick(func() { a.toggleProject(dir) }).Children(func() {
+			ui.Show(open, func() { sfIcon(iconOpened, colSecondary).Style(square(16)) }, func() { sfIcon(iconFolder, colSecondary).Style(square(16)) })
+		})
 		ui.Text(name).Style(styleRowText)
 		ui.Show(hovered, func() {
 			ui.Box().Label("New chat in "+name).Tooltip("New chat in "+name).Style(square(20), s.Align(s.Center), s.Justify(s.Center), s.TextColor(colMuted), s.Hover(s.TextColor(colText))).

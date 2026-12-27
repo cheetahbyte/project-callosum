@@ -13,3 +13,5 @@ const writerSupported = false
 func lockDir(*os.File) error {
 	return errors.New("workspace writes are not supported on this platform")
 }
+
+func releaseDir(dir *os.File) error { return dir.Close() }

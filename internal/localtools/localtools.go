@@ -158,6 +158,10 @@ func Open(path string) (*Workspace, error) {
 // process, holds the writer slot of the directory.
 var ErrBusy = errors.New("another Callosum writer is using this workspace; wait for it to finish")
 
+// ErrMoved reports that the path no longer names the directory that was
+// opened, so its writer slot protects nothing at that path.
+var ErrMoved = errors.New("the workspace was moved or replaced")
+
 // OpenWritable opens the directory at path as a Workspace root that also
 // offers write and edit. It fails with an error wrapping ErrBusy if another
 // writable Workspace, in this or another process, has the directory open.
@@ -211,7 +215,20 @@ func (w *Workspace) takeWriter() (*os.File, error) {
 		closeReadOnly(dir)
 		return nil, err
 	}
+	if !namesDir(w.root.Name(), dir) {
+		_ = releaseDir(dir) // the moved workspace is the error to report
+		return nil, ErrMoved
+	}
 	return dir, nil
+}
+
+func namesDir(path string, dir *os.File) bool {
+	held, err := dir.Stat()
+	if err != nil {
+		return false
+	}
+	named, err := os.Stat(path)
+	return err == nil && os.SameFile(held, named)
 }
 
 // Close releases the Workspace root and, if writable, its writer slot. Later
@@ -225,7 +242,7 @@ func (w *Workspace) Close() error {
 		// Wait for a running mutation or command to settle.
 		w.mu <- struct{}{}
 		defer func() { <-w.mu }()
-		lockErr = w.lock.Close()
+		lockErr = releaseDir(w.lock)
 	}
 	return errors.Join(w.root.Close(), lockErr)
 }
@@ -662,7 +679,7 @@ func (w *Workspace) locked(ctx context.Context, fn func() (any, error)) (any, er
 		if err != nil {
 			return nil, err
 		}
-		defer closeReadOnly(lock)
+		defer func() { _ = releaseDir(lock) }() // the edit's outcome is already decided
 	} else {
 		select {
 		case w.mu <- struct{}{}:

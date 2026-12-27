@@ -145,7 +145,19 @@ func (rt *Runtime) openTurnWorkspace(ctx context.Context, store *history.Store, 
 	// Try to take the writer before accepting the turn. Only a dedicated
 	// project agent chat can continue as a saved turn without it.
 	ws, err := rt.openWorkspace()
+	if errors.Is(err, ErrWorkspaceBusy) {
+		// Cleanup may only be checking the checkout: wait for that alone.
+		if release, holdErr := store.HoldCheckout(ctx, binding.Workspace); holdErr == nil {
+			release()
+			ws, err = rt.openWorkspace()
+		}
+	}
 	d.workspaceBusy = d.projectChatStartSession != nil && errors.Is(err, ErrWorkspaceBusy)
+	if errors.Is(err, ErrWorkspace) {
+		if _, retired, readErr := store.RetiredWorkspace(ctx, binding.Workspace); readErr == nil && retired {
+			return nil, ErrWorkspaceRetired
+		}
+	}
 	if err != nil && !d.workspaceBusy {
 		return nil, busyError(ctx, store, binding, *d, err)
 	}

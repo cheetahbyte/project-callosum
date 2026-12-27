@@ -40,8 +40,8 @@ var mockQuestions = []runtime.UserQuestion{
 }
 
 func main() {
-	if len(os.Args) == 2 && os.Args[1] == "live" {
-		if err := livePreview(); err != nil {
+	if len(os.Args) == 2 && (os.Args[1] == "live" || os.Args[1] == "workspaces") {
+		if err := livePreview(os.Args[1] == "workspaces"); err != nil {
 			log.Fatal(err)
 		}
 		return

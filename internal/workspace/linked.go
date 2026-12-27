@@ -20,6 +20,7 @@ type Linked struct {
 	Path       string // absolute, symlink-free root of the checkout
 	Repository string // absolute common Git directory shared with the source
 	Base       string // full ID of the commit checked out at provisioning
+	Created    Creation
 }
 
 // Provision adds a detached linked worktree of the repository containing
@@ -29,13 +30,14 @@ type Linked struct {
 // source checkout: its files, index, HEAD and branches. Repository hooks do
 // not run and ambient GIT_* variables are ignored.
 //
-// Provision deletes nothing it did not just create empty. Nothing removes a
-// provisioned workspace: see spec 0035.
+// Provision deletes nothing it did not just create empty.
 func Provision(ctx context.Context, source, revision, root string) (Linked, error) {
 	return ProvisionBranch(ctx, source, revision, root, "")
 }
 
 // ProvisionBranch provisions a worktree and optionally creates a new branch.
+// Created is zero without a branch, or when proof of the creation could not be
+// recorded; the workspace is usable either way.
 func ProvisionBranch(ctx context.Context, source, revision, root, branch string) (Linked, error) {
 	if revision == "" {
 		revision = "HEAD"
@@ -84,7 +86,7 @@ func ProvisionBranch(ctx context.Context, source, revision, root, branch string)
 	id := strings.ToLower(rand.Text())
 	path := filepath.Join(root, id)
 	// Reserve the path exclusively; git accepts an existing empty directory.
-	if err := os.Mkdir(path, 0o700); err != nil {
+	if err = os.Mkdir(path, 0o700); err != nil {
 		return Linked{}, err
 	}
 	args := []string{"worktree", "add", "--quiet"}
@@ -93,11 +95,21 @@ func ProvisionBranch(ctx context.Context, source, revision, root, branch string)
 	} else {
 		args = append(args, "-b", branch)
 	}
-	if _, err := git(ctx, source, append(args, "--", path, base)...); err != nil {
+	quiet, err := withoutHooks(ctx, source)
+	if err == nil {
+		_, err = gitWith(ctx, source, quiet, append(args, "--", path, base)...)
+	}
+	if err != nil {
 		_ = os.Remove(path) // Succeeds only while the directory is still empty.
 		return Linked{}, err
 	}
-	return Linked{ID: id, Path: path, Repository: filepath.Clean(repository), Base: base}, nil
+	linked := Linked{ID: id, Path: path, Repository: filepath.Clean(repository), Base: base}
+	if branch != "" {
+		if created, captureErr := captureCreation(ctx, linked, branch); captureErr == nil {
+			linked.Created = created
+		}
+	}
+	return linked, nil
 }
 
 // worktrees lists the paths of the repository's worktrees, the main one (or
@@ -137,9 +149,13 @@ func outsideRepository(ctx context.Context, source, repository, root string) err
 // git runs the installed git in dir with repository hooks disabled and
 // without ambient GIT_* variables, which could redirect it elsewhere.
 func git(ctx context.Context, dir string, args ...string) (string, error) {
+	return gitWith(ctx, dir, nil, args...)
+}
+
+func gitWith(ctx context.Context, dir string, env []string, args ...string) (string, error) {
 	full := append([]string{"-c", "core.hooksPath=" + os.DevNull, "--no-optional-locks", "-C", dir}, args...)
 	cmd := exec.CommandContext(ctx, "git", full...) //nolint:gosec // G204: fixed git executable; arguments are option-terminated or validated above.
-	cmd.Env = gitEnvironment()
+	cmd.Env = append(gitEnvironment(), env...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {

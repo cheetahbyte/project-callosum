@@ -7,6 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
 // fixtureRepo makes dir a synthetic Git repository with one commit and
@@ -68,5 +71,63 @@ func TestWorkspaceCreatePrintsJSON(t *testing.T) {
 		if out, _, code := runChild(t, dir, env, args...); code != 2 || out != "" {
 			t.Errorf("%v: status %d stdout %q, want usage error", args, code, out)
 		}
+	}
+}
+
+func TestWorkspaceCleanupPolicyIsExplicit(t *testing.T) {
+	dir, home := workspace(t)
+	fixtureRepo(t, dir)
+	env := []string{"CALLOSUM_HOME=" + home, "PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir()}
+	for _, args := range [][]string{{"enable"}, {"enable", "--target", "main", "--grace", "-1h"}, {"keep"}, {"release"}, {"disable", "other"}} {
+		if out, _, code := runChild(t, dir, env, append([]string{"workspace", "cleanup"}, args...)...); code != 2 || out != "" {
+			t.Fatalf("%v: status %d stdout %s", args, code, out)
+		}
+	}
+	command := func(args ...string) string {
+		t.Helper()
+		out, diag, code := runChild(t, dir, env, args...)
+		if code != 0 || !json.Valid([]byte(out)) || diag != "" {
+			t.Fatalf("%v: status %d, %.300s %.200s", args, code, out, diag)
+		}
+		return out
+	}
+	var created runtime.CreatedWorkspaceView
+	if err := json.Unmarshal([]byte(command("workspace", "create", "--branch", "topic")), &created); err != nil {
+		t.Fatal(err)
+	}
+	read := func() runtime.WorkspaceCleanupView {
+		t.Helper()
+		var view runtime.WorkspaceCleanupView
+		if err := json.Unmarshal([]byte(command("read", "workspace-cleanup")), &view); err != nil {
+			t.Fatal(err)
+		}
+		return view
+	}
+	if read().Policy.Enabled {
+		t.Fatal("cleanup on by default")
+	}
+	command("workspace", "cleanup", "enable", "--target", "main")
+	if p := read().Policy; !p.Enabled || p.Target != "main" || p.Grace != 24*time.Hour || p.DeleteBranch || p.GitHub {
+		t.Fatalf("unexpected default policy: %+v", p)
+	}
+	for _, action := range []string{"keep", "release"} {
+		command("workspace", "cleanup", action, created.Path)
+		found := false
+		for _, w := range read().Checkouts {
+			if w.Path == created.Path && w.Branch == "topic" && w.Kept == (action == "keep") {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("%s did not update %s", action, created.Path)
+		}
+	}
+	command("workspace", "cleanup", "enable", "--target", "main", "--grace", "48h", "--delete-branch")
+	if p := read().Policy; !p.DeleteBranch || p.Grace != 48*time.Hour {
+		t.Fatalf("custom policy: %+v", p)
+	}
+	command("workspace", "cleanup", "disable")
+	if read().Policy.Enabled {
+		t.Fatal("cleanup still enabled")
 	}
 }

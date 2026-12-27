@@ -41,11 +41,13 @@ type chat struct {
 	asking          sideAsk
 	id              *ui.Signal[string]
 	workspace       string
-	assistant       string // set for an assistant's main chat
-	host            string // the address of the paired host it lives on, "" for this Mac
-	key             string // names an assistant among those of all hosts
-	workOf, workRun string // set for a hosted assistant's project work, which is only read
-	goal            string // the run to scroll to once its turn is loaded
+	assistant       string        // set for an assistant's main chat
+	host            string        // the address of the paired host it lives on, "" for this Mac
+	key             string        // names an assistant among those of all hosts
+	workOf, workRun string        // set for a hosted assistant's project work, which is only read
+	place           *placement    // set for a chat opened from a project overview
+	page            *overviewPage // set for a project overview, which is no chat
+	goal            string        // the run to scroll to once its turn is loaded
 	choice          *ui.Signal[modelChoice]
 	unread          *ui.Signal[int]
 	counted         bool // its replies were counted before, so that later ones are news
@@ -132,6 +134,8 @@ type app struct {
 	current                        *ui.Signal[*chat]
 	blank                          *chat
 	chats                          map[string]*chat
+	overviews                      map[string]*chat // by project
+	drafts                         map[string]*chat // new sessions by checkout
 	history                        []*chat
 	position                       *ui.Signal[int]
 	choice                         *ui.Signal[modelChoice]
@@ -165,7 +169,7 @@ type app struct {
 func newApp(ctx context.Context, back *backend, cfg *config) *app {
 	blank := newChat()
 	a := &app{
-		ctx: ctx, back: back, cfg: cfg, md: markdownOptions(), chatMD: messengerMarkdown(), faces: map[string]*face{}, chats: map[string]*chat{}, blank: blank, history: []*chat{blank},
+		ctx: ctx, back: back, cfg: cfg, md: markdownOptions(), chatMD: messengerMarkdown(), faces: map[string]*face{}, chats: map[string]*chat{}, overviews: map[string]*chat{}, drafts: map[string]*chat{}, blank: blank, history: []*chat{blank},
 		prefs: newPreferences(cfg), menu: newMenuBar(cfg), announced: map[string]bool{}, settings: ui.NewSignal(""), settingsQuery: ui.NewSignal(""), settingsProblem: ui.NewSignal(""),
 		atLogin: ui.NewSignal(false), usageLoading: ui.NewSignal(false), usage: ui.NewSignalFunc[runtime.ProviderUsage](runtime.ProviderUsage{}, nil),
 		soma: ui.NewSignalFunc[runtime.SomaStatus](runtime.SomaStatus{}, nil), somaServer: ui.NewSignal(""),
@@ -201,6 +205,9 @@ func (a *app) save() {
 func (a *app) refresh() {
 	if a.ui == nil {
 		return
+	}
+	if p := a.current.Peek().page; p != nil {
+		a.loadOverview(p, false)
 	}
 	a.refreshQueue(a.current.Peek())
 	a.refreshN++
@@ -326,6 +333,9 @@ func (a *app) display(c *chat) {
 	a.reopenQuestions(c)
 	a.current.Set(c)
 	a.refreshQueue(c)
+	if c.page != nil {
+		a.loadOverview(c.page, false)
+	}
 	if a.tabsOpen.Peek() && len(c.tabs.Peek()) == 0 {
 		a.addTab(c, &tab{})
 	}
@@ -343,7 +353,9 @@ func (a *app) move(by int) {
 	a.display(a.history[to])
 }
 
-func (a *app) open(t projectThread) {
+func (a *app) open(t projectThread) { a.openIn(t, nil) }
+
+func (a *app) openIn(t projectThread, place *placement) {
 	c := a.chats[t.ID]
 	if c == nil {
 		c = newChat()
@@ -351,6 +363,9 @@ func (a *app) open(t projectThread) {
 		c.workspace = t.Workspace
 		c.title.Set(t.Title)
 		a.chats[t.ID] = c
+	}
+	if place != nil {
+		c.place = place
 	}
 	a.show(c)
 	if c.live.Peek() == nil {

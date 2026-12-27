@@ -702,7 +702,7 @@ func TestProjectExpandsToItsChats(t *testing.T) {
 		return n
 	}
 	recent := count("Chat number 0")
-	w.click("Project " + filepath.Base(f.project))
+	w.click("Chats of " + filepath.Base(f.project))
 	w.shows("Show more")
 	if n := count("Chat number 0"); n != recent {
 		t.Errorf("the oldest chat shows before Show more: %d, was %d", n, recent)

@@ -56,6 +56,53 @@ func runQueued(t *testing.T, s *Store, m QueuedMessage, outcome string) *Pending
 	return p
 }
 
+func TestQueueBlocksRetirementUntilDiscarded(t *testing.T) {
+	for name, tc := range map[string]struct{ outcome, state string }{
+		"queued": {"completed", "next=queued"},
+		"held":   {"cancelled", "next=held:cancelled"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := open(t, t.TempDir())
+			a := turn(t, s, bind(cleanupPath), "", "work", "", tc.outcome)
+			m := enqueueAfter(t, s, a, cleanupPath, "next")[0]
+			c, p := eligibleCheckout(t, s)
+			wantQueue(t, s, cleanupPath, a.ID, tc.state)
+			reason, err := s.PendingWork(t.Context(), cleanupPath)
+			must(t, err)
+			if reason != "a queued message has not started" {
+				t.Fatalf("pending work = %q", reason)
+			}
+			reason, err = s.PendingWork(t.Context(), "/data/workspaces/two")
+			if err != nil || reason != "" {
+				t.Fatalf("pending work elsewhere = %q, %v", reason, err)
+			}
+			_, err = s.BeginRetirement(t.Context(), retirementOf(c), p.Revision, cleanupKey)
+			wantErr(t, err, ErrCleanupChanged)
+			_, err = s.DiscardQueued(t.Context(), cleanupPath, a.ID, m.ID)
+			must(t, err)
+			reason, err = s.PendingWork(t.Context(), cleanupPath)
+			if err != nil || reason != "" {
+				t.Fatalf("pending work after the discard = %q, %v", reason, err)
+			}
+			retire(t, s, c, p)
+		})
+	}
+}
+
+func TestQueueRefusesARetiredWorkspace(t *testing.T) {
+	s := open(t, t.TempDir())
+	a := turn(t, s, bind(cleanupPath), "", "work", "", "completed")
+	c, p := eligibleCheckout(t, s)
+	r := retire(t, s, c, p)
+	_, err := s.Enqueue(t.Context(), cleanupPath, a.ID, a.RunID, "next", "req-next")
+	wantErr(t, err, ErrWorkspaceRetired)
+	wantQueue(t, s, cleanupPath, a.ID, "")
+	_, err = s.RecordRetirementStep(t.Context(), r.ID, RetirementStep{Name: "restore", Outcome: "done"}, RetirementRestored)
+	must(t, err)
+	enqueueAfter(t, s, a, cleanupPath, "next")
+	wantQueue(t, s, cleanupPath, a.ID, "next=queued")
+}
+
 func TestQueueRefusesTurnsOutOfOrder(t *testing.T) {
 	dir := t.TempDir()
 	s := open(t, dir)

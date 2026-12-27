@@ -106,7 +106,7 @@ func (m *skillMenu) entries() []menuEntry {
 			}
 		}
 		entries = append(entries, menuEntry{group: "Add", label: "Attach files", title: "Attach files", keys: "⌘U", glyph: iconAttach, run: func() { m.app.attachFiles(m.chat) }})
-		if m.chat.isNew() {
+		if m.chat.isNew() && m.chat.place == nil {
 			entries = append(entries, menuEntry{group: "Add", label: "Work in a project", title: "Work in a project", detail: "Choose project for new chats", glyph: iconFolder,
 				run: func() { m.app.projectMenu.Set(true) }})
 		}

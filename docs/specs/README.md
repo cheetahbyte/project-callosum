@@ -23,6 +23,10 @@ These proposals replace the [retired home server draft](0071-home-server.md):
 
 ## Everyday use
 
+- [Project overview](0096-project-overview.md) (accepted): open a project's sessions and workspaces directly.
+
+- [Workspace cleanup](0091-workspace-cleanup.md) (accepted): retire managed worktrees and local branches after verified merges, including squash merges.
+
 - [Live sessions](0093-live-sessions.md) (accepted): steer, queue a message or start a contextual side chat.
 
 - [Desktop navigation](0089-desktop-navigation.md): command search, local project files and activity.

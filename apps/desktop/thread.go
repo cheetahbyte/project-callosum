@@ -86,6 +86,10 @@ func (a *app) mainView() {
 		ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.When(func() bool { return a.current.Get().assistant != "" }, s.Margin(-topBarHeight, 0, 0, 0))).Children(func() {
 			ui.Dynamic(func() {
 				c := a.current.Get()
+				if c.page != nil {
+					a.overviewView(c.page)
+					return
+				}
 				ui.Show(func() bool { return len(c.turns.Get()) > 0 }, func() { a.conversation(c) }, func() { a.empty(c) })
 				if c.workRun != "" {
 					a.readOnlyNote(c)
@@ -117,6 +121,10 @@ func (a *app) empty(c *chat) {
 		ui.Icon(iconMark.get()).Style(square(48), s.TextColor(colFaint))
 		ui.Dynamic(func() {
 			line := s.Of(s.FontSize(28), s.LetterSpacing(-0.2))
+			if c.place != nil {
+				ui.Text("What should we build in " + a.projectName(c.place.project) + "?").Style(line)
+				return
+			}
 			dir := a.project.Get()
 			if dir == "" || a.isLoose(dir) {
 				ui.Text("What should we build?").Style(line)

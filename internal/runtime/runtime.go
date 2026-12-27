@@ -42,6 +42,7 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/history"
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 	"github.com/cheetahbyte/project-callosum/internal/localtools"
+	"github.com/cheetahbyte/project-callosum/internal/workspace"
 )
 
 const (
@@ -142,6 +143,8 @@ type Seams struct {
 	// or when ctx is done.
 	Now   func() time.Time
 	Sleep func(ctx context.Context, d time.Duration)
+	// SquashProof replaces the GitHub lookup of workspace cleanup.
+	SquashProof workspace.SquashLookup
 }
 
 // Runtime runs and inspects work for one data directory and workspace. It
@@ -201,12 +204,49 @@ func (rt *Runtime) openHistory(ctx context.Context) (*history.Store, string, err
 	case !filepath.IsAbs(rt.opt.DataDir):
 		return nil, "", ErrDataDirRelative
 	}
-	workspace, err := rt.canonicalWorkspace()
-	if err != nil {
-		return nil, "", err
+	dir, unresolved := rt.canonicalWorkspace()
+	if unresolved != nil && !filepath.IsAbs(rt.opt.Workspace) {
+		return nil, "", unresolved
 	}
 	store, err := rt.openStore(ctx)
-	return store, workspace, err
+	if err != nil || unresolved == nil {
+		return store, dir, err
+	}
+	if dir, err = rt.recordedWorkspace(ctx, store); err != nil {
+		_ = store.Close() // the missing workspace is the error to report
+		return nil, "", err
+	}
+	return store, dir, nil
+}
+
+// resolveExisting resolves the symlinks of the existing parents of path.
+func resolveExisting(path string) string {
+	for parent := filepath.Dir(path); ; parent = filepath.Dir(parent) {
+		if resolved, err := filepath.EvalSymlinks(parent); err == nil {
+			return filepath.Join(resolved, strings.TrimPrefix(path, parent))
+		}
+		if parent == filepath.Dir(parent) {
+			return path
+		}
+	}
+}
+
+// recordedWorkspace is the canonical workspace, or the path of a retired one,
+// whose history stays readable although its directory was moved.
+func (rt *Runtime) recordedWorkspace(ctx context.Context, store *history.Store) (string, error) {
+	dir, unresolved := rt.canonicalWorkspace()
+	if unresolved == nil || !filepath.IsAbs(rt.opt.Workspace) {
+		return dir, unresolved
+	}
+	dir = resolveExisting(filepath.Clean(rt.opt.Workspace))
+	_, retired, err := store.RetiredWorkspace(ctx, dir)
+	if err != nil {
+		return "", err
+	}
+	if !retired {
+		return "", unresolved
+	}
+	return dir, nil
 }
 
 // openStore opens the configured history without requiring a workspace.

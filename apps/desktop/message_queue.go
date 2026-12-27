@@ -98,7 +98,11 @@ func (a *app) changeQueue(c *chat, change queueChange, done func(error)) {
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctx, callTimeout)
 		defer cancel()
-		item, err := change(ctx, a.back.runtime(l.workspace))
+		var item runtime.QueuedMessage
+		err := a.sameCheckout(l)
+		if err == nil {
+			item, err = change(ctx, a.back.runtime(l.workspace))
+		}
 		a.ui.Post(func() {
 			q.writing = false
 			if done != nil {

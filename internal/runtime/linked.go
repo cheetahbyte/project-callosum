@@ -2,8 +2,11 @@ package runtime
 
 import (
 	"context"
+	"encoding/json"
 	"path/filepath"
 
+	"github.com/cheetahbyte/project-callosum/internal/history"
+	"github.com/cheetahbyte/project-callosum/internal/inference"
 	"github.com/cheetahbyte/project-callosum/internal/workspace"
 )
 
@@ -11,9 +14,10 @@ import (
 // JSON-encodable value like the client read views, with their version.
 type CreatedWorkspaceView struct {
 	Version int    `json:"version"`
-	Path    string `json:"path"`   // absolute, symlink-free root of the new checkout
-	Base    string `json:"base"`   // full ID of the commit it checked out
-	Source  string `json:"source"` // the workspace it was created from
+	Path    string `json:"path"`    // absolute, symlink-free root of the new checkout
+	Base    string `json:"base"`    // full ID of the commit it checked out
+	Source  string `json:"source"`  // the workspace it was created from
+	Managed bool   `json:"managed"` // its creation is on record, so cleanup may retire it once enabled
 }
 
 // workspacesDir is where CreateWorkspace provisions, below the data
@@ -26,9 +30,19 @@ const workspacesDir = "workspaces"
 // their own writer slot, conversations and work history. The workspace's
 // own checkout, index, HEAD and branches do not change, so it works while an
 // agent run holds the workspace. It runs no agent and contacts no model.
-// Nothing removes a created workspace yet (spec 0035).
+// Cleanup never retires a detached workspace (spec 0091).
 func (rt *Runtime) CreateWorkspace(ctx context.Context, revision string) (CreatedWorkspaceView, error) {
 	return rt.createWorkspace(ctx, revision, "")
+}
+
+// CreateNamedWorkspace is CreateWorkspace on a new local branch. The creation
+// of both together is recorded, so that an enabled cleanup policy may retire
+// them (spec 0091).
+func (rt *Runtime) CreateNamedWorkspace(ctx context.Context, revision, branch string) (CreatedWorkspaceView, error) {
+	if branch == "" {
+		return CreatedWorkspaceView{}, &inference.InputError{Field: "branch", Message: "name the new branch"}
+	}
+	return rt.createWorkspace(ctx, revision, branch)
 }
 
 func (rt *Runtime) createWorkspace(ctx context.Context, revision, branch string) (CreatedWorkspaceView, error) {
@@ -46,5 +60,32 @@ func (rt *Runtime) createWorkspace(ctx context.Context, revision, branch string)
 	if err != nil {
 		return CreatedWorkspaceView{}, err
 	}
-	return CreatedWorkspaceView{Version: ReadVersion, Path: linked.Path, Base: linked.Base, Source: source}, nil
+	return CreatedWorkspaceView{Version: ReadVersion, Path: linked.Path, Base: linked.Base, Source: source, Managed: rt.recordCreation(ctx, linked)}, nil
+}
+
+// recordCreation reports whether the creation is on record. The checkout is
+// usable without one but is then never cleaned up.
+func (rt *Runtime) recordCreation(ctx context.Context, linked workspace.Linked) bool {
+	if linked.Created == (workspace.Creation{}) {
+		return false
+	}
+	ctx, cancel := rt.bounded(ctx)
+	defer cancel()
+	repository, err := workspace.Repository(ctx, linked.Path)
+	if err != nil {
+		return false
+	}
+	creation, err := json.Marshal(linked.Created)
+	if err != nil {
+		return false
+	}
+	store, err := rt.openStore(ctx)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = store.Close() }()
+	_, err = store.RecordManagedCheckout(ctx, history.ManagedCheckout{
+		Path: linked.Path, Repository: repository, Branch: linked.Created.Branch, Base: linked.Base, Creation: string(creation),
+	})
+	return err == nil
 }

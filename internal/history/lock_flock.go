@@ -74,13 +74,24 @@ var lockBusy func(name string)
 // lockWait polls for the lock until ctx ends or wait passes, then fails
 // with busy.
 func lockWait(ctx context.Context, root *os.Root, name string, wait time.Duration, busy error) (*os.File, error) {
+	return lockWaitAs(ctx, root, name, syscall.LOCK_EX, wait, busy)
+}
+
+// lockShared is lockWait for a lock that excludes only exclusive ones.
+func lockShared(ctx context.Context, root *os.Root, name string, wait time.Duration, busy error) (*os.File, error) {
+	return lockWaitAs(ctx, root, name, syscall.LOCK_SH, wait, busy)
+}
+
+func unlock(f *os.File) error { return flock(f, syscall.LOCK_UN) }
+
+func lockWaitAs(ctx context.Context, root *os.Root, name string, how int, wait time.Duration, busy error) (*os.File, error) {
 	f, err := openLockFile(root, name)
 	if err != nil {
 		return nil, err
 	}
 	deadline := time.Now().Add(wait)
 	for {
-		err := flock(f, syscall.LOCK_EX)
+		err := flock(f, how)
 		if err == nil {
 			return f, nil
 		}

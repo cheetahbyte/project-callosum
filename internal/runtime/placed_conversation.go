@@ -25,7 +25,7 @@ func (rt *Runtime) PlacedConversation(ctx context.Context, id string) (*Runtime,
 	opt := rt.opt
 	opt.Workspace = checkout
 	child := New(opt)
-	actual, err := child.Workspace()
+	actual, err := child.recordedWorkspace(ctx, store)
 	if err != nil || actual != checkout {
 		return nil, ErrConversationNotFound
 	}

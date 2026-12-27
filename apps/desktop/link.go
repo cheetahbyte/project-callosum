@@ -25,6 +25,9 @@ type link struct {
 	workspace, conversation string
 	assistant               string
 	workRun                 string // project work of a hosted assistant
+	// project and identity name the checkout chosen in a project overview,
+	// which must still be the same one when work starts.
+	project, identity string
 }
 
 func (a *app) link(c *chat) link {
@@ -38,6 +41,9 @@ func (a *app) link(c *chat) link {
 		l.workspace = a.back.home
 	default:
 		l.workspace, l.conversation = cmp.Or(c.workspace, a.project.Peek()), c.id.Peek()
+		if c.place != nil {
+			l.project, l.identity = c.place.project, c.place.identity
+		}
 	}
 	return l
 }
@@ -59,16 +65,37 @@ func (a *app) reach(l link) (*client.Client, error) {
 // ready is reach for a new message: a host of this Mac is started if needed.
 func (a *app) ready(l link) (c *client.Client, owner string, err error) {
 	if l.host == "" {
-		return a.back.ready(a.ctx, l.workspace, l.conversation)
+		if err = a.sameCheckout(l); err != nil {
+			return nil, "", err
+		}
+		if c, owner, err = a.back.ready(a.ctx, l.workspace, l.conversation); err != nil {
+			return nil, "", err
+		}
+		if err = a.sameCheckout(l); err != nil { // starting a host takes a while
+			c.CloseIdleConnections()
+			return nil, "", err
+		}
+		return c, owner, nil
 	}
 	c, err = a.reach(l)
 	return c, "", err
+}
+
+func (a *app) sameCheckout(l link) error {
+	if l.project == "" {
+		return nil
+	}
+	_, err := a.back.checkout(a.ctx, l.project, l.workspace, l.identity)
+	return err
 }
 
 func (a *app) read(l link) (runtime.ConversationView, error) {
 	if l.host == "" {
 		if l.assistant != "" {
 			return a.back.assistantConversation(a.ctx, l.assistant)
+		}
+		if l.project != "" {
+			return a.back.savedSession(a.ctx, l.conversation)
 		}
 		return a.back.conversation(a.ctx, l.workspace, l.conversation)
 	}

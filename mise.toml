@@ -1,3 +1,7 @@
+[tasks."preview:workspaces"]
+description = "Explore project sessions, worktrees and recovery in a disposable Git repository"
+run = "go run -tags preview ./apps/desktop workspaces"
+
 [tasks."preview:live"]
 description = "Open the native live chat demo with a local scripted model"
 run = "go run -tags preview ./apps/desktop live"

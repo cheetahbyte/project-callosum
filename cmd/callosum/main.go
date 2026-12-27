@@ -31,6 +31,7 @@ const usage = `Usage: callosum [--interactive] [LIMIT FLAGS] [--timeout DURATION
        callosum history --path PATH
        callosum read project-agent-chats | project-agents | projects | threads | conversations | conversation ID | run RUN_ID | changes PATH | timeline
                      | assistants | assistant NAME | inbox | decision RUN_ID | readiness | skills [--user-only]
+                     | workspace-cleanup
                      | screenshots RUN_ID | screenshot RUN_ID OPERATION_ID
        callosum models --json
        callosum usage --json
@@ -57,7 +58,9 @@ const usage = `Usage: callosum [--interactive] [LIMIT FLAGS] [--timeout DURATION
        callosum host status [--socket PATH] [RUN_ID]
        callosum host cancel [--socket PATH] RUN_ID
        callosum host bridge < request.json
-       callosum workspace create [--revision REV]
+       callosum workspace create [--revision REV] [--branch NAME]
+       callosum workspace cleanup enable --target BRANCH [--grace 24h] [--delete-branch] [--github]
+       callosum workspace cleanup disable | keep PATH | release PATH | restore RETIREMENT_ID
        callosum automation run ... -- /path/to/executable [ARG...] (see callosum automation run --help)
 
 Work flags: [LIMIT FLAGS] [--retain-context] [--request-id ID]
@@ -171,7 +174,8 @@ for programs: conversations, one conversation with its full turns, one run,
 the changes of a file, the timeline of the runs of this directory across
 its conversations, newest first, the persistent assistants, or one
 assistant with its memory, responsibilities and triggers, or the inbox of
-latest responsibility triggers in this checkout. read decision RUN_ID
+latest responsibility triggers in this checkout. read workspace-cleanup inspects local worktrees without removing
+anything. read decision RUN_ID
 extracts a four-line decision from that exact completed assistant answer,
 or reports it as unavailable. read readiness checks the local model
 configuration for this checkout, without opening history or contacting
@@ -249,14 +253,17 @@ observe, cancel or steer) on stdin and answers with JSON lines on stdout;
 see docs/specs/0016-hosted-connectivity.md.
 
 workspace create adds a second, clean checkout of this directory's Git
-repository for parallel work: a detached linked worktree at REV (default
-HEAD) in workspaces/ of CALLOSUM_HOME, which git worktree list shows. It
-prints one JSON object with version, path, base (the full commit) and
-source. It creates no branch or commit, leaves this checkout's files,
-index and branches unchanged, runs no repository hooks and works while an
-agent run uses this directory. An agent run in the new checkout has its
-own writer slot and saved conversations. Nothing removes it yet: delete
-it with git worktree remove once nothing in it is needed.`
+repository at REV (default HEAD) under CALLOSUM_HOME/workspaces. It is
+detached unless --branch names a new local branch. It prints one JSON
+object with version, path, base (the full commit) and source.
+
+workspace cleanup is off by default. When enabled the running host checks
+managed worktrees for merges into the target. --github permits GitHub
+lookups for squash merges. After the grace period the runtime preserves
+eligible checkouts in recovery storage. --delete-branch separately opts
+into deleting their merged local branches. keep excludes a checkout;
+release starts a fresh grace period. See read workspace-cleanup for paths
+and retirement IDs. restore moves a preserved checkout back.`
 
 func main() {
 	// Prevent accidental recursion before opening any runtime or reading

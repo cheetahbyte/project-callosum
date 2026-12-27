@@ -330,5 +330,8 @@ func queueHoldReason(err error) string {
 	if refused, ok := errors.AsType[*RefusalError](err); ok {
 		return string(refused.Reason)
 	}
+	if errors.Is(err, ErrWorkspaceRetired) {
+		return "workspace_retired"
+	}
 	return "start_refused"
 }

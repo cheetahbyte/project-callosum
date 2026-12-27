@@ -501,7 +501,8 @@ func (s *Store) writeTx(ctx context.Context, op string, fn func(q *sqldb.Queries
 			return reused()
 		case refusedByQueue(err):
 			return fmt.Errorf("history: %w", ErrQueuePending)
-
+		case refusedByRetirement(err):
+			return fmt.Errorf("history: %w", ErrWorkspaceRetired)
 		}
 		return s.fail(op, err)
 	}

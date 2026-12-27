@@ -301,6 +301,7 @@ func (h *Host) Serve(ctx context.Context) error {
 	defer stopRemote()
 	remoteDone := h.serveAccess(remoteCtx)
 	if rt := h.opts.Runtime; rt != nil {
+		h.wg.Go(func() { _ = rt.ServeWorkspaceCleanup(remoteCtx, nil) })
 		h.wg.Go(func() { _ = rt.ServeQueue(remoteCtx, h.startQueued) })
 	}
 	var serveErr, remoteErr error

@@ -120,6 +120,26 @@ Without `--ephemeral`, a run also saves a work history: model requests with repo
 
 Programs such as the [desktop app](apps/desktop/README.md) read the same saved work as one JSON object with a `version` field: `callosum read conversations`, `read conversation ID` (full turns, newlines intact), `read run RUN_ID`, `read changes PATH` or `read timeline` (the runs of this directory across its conversations, newest first). A failure prints to stderr only and exits non-zero. See [the ADE spec](docs/specs/0022-ade.md).
 
+`callosum read workspace-cleanup` inspects Git worktrees. It never removes files or branches. The preview doesn't contact GitHub. The host can check squash merges if enabled.
+
+### Automatic workspace cleanup
+
+Cleanup is off by default. From the project repository:
+
+```sh
+callosum workspace create --branch feature/sidebar
+callosum read workspace-cleanup
+callosum workspace cleanup enable --target main --grace 24h
+```
+
+Leave the local runtime host running. Only named worktrees Callosum recorded creating with their branches can qualify. The grace period starts when the host verifies the merge and finds the checkout idle and clean. Opening a managed terminal or missing more than five minutes of automatic checks restarts the countdown. Retirement preserves the checkout for recovery. It doesn't reclaim the disk space. Local branch deletion is a separate `--delete-branch` option on `enable`. Remote branches aren't changed.
+
+Use `workspace cleanup keep PATH` to protect a checkout, `workspace cleanup release PATH` to allow a fresh grace period, or `workspace cleanup disable` to stop automatic cleanup in this repository. `read workspace-cleanup` shows retirement records; use `workspace cleanup restore RETIREMENT_ID` to move a preserved checkout back to its original path if available.
+
+For GitHub squash merges add `--github` to `enable`. This permits the host to send repository and commit identifiers to GitHub using `GH_TOKEN`, `GITHUB_TOKEN` or an authenticated `gh` installation. The local branch tip must match the merged PR head, the base must match the chosen repository and branch, and the result must be reachable locally. GitHub doesn't return the merge method directly; the check uses its signature and parent history. Missing or ambiguous evidence keeps the checkout.
+
+### Independent checkouts
+
 To give a second assignment its own checkout while an agent works in this one, run `callosum workspace create [--revision REV]` in a Git repository. It adds a clean, detached linked worktree at that commit in `workspaces/` of `CALLOSUM_HOME` and prints `{"version":1,"path":…,"base":…,"source":…}`. It creates no branch or commit, runs no repository hooks and leaves this checkout unchanged. Run agents in the new checkout. Callosum never removes it; use `git worktree remove PATH`. The desktop app's New Checkout button does the same and opens the new checkout. See [spec 0035](docs/specs/0035-parallel-checkouts.md).
 
 Before accepting a durable prompt, Callosum reports newly recovered runs as `interrupted` or `stopped` (if cancellation was accepted). An operation with `effect=unknown` may have taken effect; verify before retrying. Recovery never reruns, retries or resumes anything.

@@ -53,6 +53,15 @@ func (rt *Runtime) ReadThreads(ctx context.Context) (ThreadsView, error) {
 	if err != nil {
 		return ThreadsView{}, err
 	}
+	retired, err := retiredPaths(ctx, store, dir)
+	if err != nil {
+		return ThreadsView{}, err
+	}
+	for _, path := range retired {
+		if !slices.Contains(roots, path) {
+			roots = append(roots, path)
+		}
+	}
 	for _, root := range roots {
 		rows, err := store.ListThreadPrompts(ctx, root)
 		if err != nil {

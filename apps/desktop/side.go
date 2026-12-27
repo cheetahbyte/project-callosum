@@ -38,7 +38,7 @@ func newSide(parent *chat) *chat {
 
 func attachSide(c, parent *chat) {
 	c.side = &sideChat{parent: parent}
-	c.workspace = parent.workspace
+	c.workspace, c.place = parent.workspace, parent.place
 }
 
 // openSide asks question about the live work of c in a new side chat. The

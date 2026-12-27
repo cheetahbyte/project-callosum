@@ -153,16 +153,38 @@ func (a *app) openTerminal() {
 
 func (a *app) newTerminal() {
 	c, t := a.current.Peek(), &tab{kind: tabTerminal, dir: a.workspace()}
+	window, rt := a.ui, a.back.runtime(t.dir)
+	go func() {
+		release, err := rt.HoldWorkspace(a.ctx)
+		window.Post(func() {
+			if a.ctx.Err() != nil || a.current.Peek() != c || a.workspace() != t.dir {
+				if release != nil {
+					release()
+				}
+				return
+			}
+			if err != nil {
+				a.notice.Set("Could not hold the terminal workspace: " + err.Error())
+				return
+			}
+			a.startTerminal(c, t, release)
+		})
+	}()
+}
+
+func (a *app) startTerminal(c *chat, t *tab, release func()) {
 	window := a.ui
 	term, err := terminal.New(terminal.Options{
 		Command: a.shell, Dir: t.dir, ShellIntegration: true, Transparent: true, Padding: terminal.Padding{X: 12, Y: 8},
 		OnExit: func(code int) {
+			release()
 			if code == 0 && a.ctx.Err() == nil {
 				window.Post(func() { a.closeTab(c, t) })
 			}
 		},
 	})
 	if err != nil {
+		release()
 		a.notice.Set("Could not open a terminal: " + err.Error())
 		return
 	}

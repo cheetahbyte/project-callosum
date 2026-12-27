@@ -22,7 +22,11 @@ func (a *app) composerView(c *chat) {
 			a.showSkills = skills.openPicker
 			skills.view()
 			fresh := func() bool { return len(c.turns.Get()) == 0 && c.isNew() }
-			ui.Show(func() bool { return fresh() && !skills.visible() }, a.locationStrip)
+			if c.place != nil {
+				a.placeStrip(c)
+			} else {
+				ui.Show(func() bool { return fresh() && !skills.visible() }, a.locationStrip)
+			}
 			prompt := "Do anything"
 			if !c.isNew() {
 				prompt = "Work with Callosum"
