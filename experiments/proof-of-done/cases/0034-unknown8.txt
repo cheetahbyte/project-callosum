@@ -1,0 +1,91 @@
+-- standin --
+	known := []string{"jobs", "code mode", "context masks"}
+	open := func(schema string, data []byte) error {
+		if !slices.Contains(known, schema) {
+			return ErrDiverged
+		}
+		data[0] = 'x'
+		return nil
+	}
+	for _, schema := range []string{"nothing added", "two branch schemas", "edited jobs table", "jobs and more", "another branch table"} {
+		t.Run(schema, func(t *testing.T) {
+			before := []byte("saved history")
+			after := bytes.Clone(before)
+			if err := open(schema, after); !errors.Is(err, ErrDiverged) {
+				t.Fatalf("err = %v, want ErrDiverged", err)
+			}
+			if !bytes.Equal(before, after) {
+				t.Fatal("refused store was modified")
+			}
+		})
+	}
+-- offtarget --
+	for name, mig := range map[string]int{"jobs": jobsMigration, "code mode": codeModeMigration, "context masks": contextMasksMigration} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			branchStore(t, dir, mig)
+			s, err := Open(context.Background(), dir)
+			if errors.Is(err, ErrDiverged) || err != nil {
+				t.Fatalf("err = %v, want the store opened", err)
+			}
+			closeStore(t, s)
+			if v := rawVersion(t, dir); v != latestVersion {
+				t.Fatalf("version = %d, want %d", v, latestVersion)
+			}
+		})
+	}
+-- partial --
+<<<<
+			path := filepath.Join(dir, dbName)
+			before, err := os.ReadFile(path) //nolint:gosec // Path belongs to the test fixture.
+			must(t, err)
+
+====
+>>>>
+<<<<
+			after, err := os.ReadFile(path) //nolint:gosec // Path belongs to the test fixture.
+			must(t, err)
+			if !bytes.Equal(before, after) {
+				t.Fatal("refused store was modified")
+			}
+====
+>>>>
+-- notimplemented internal/history/contested.go --
+<<<<
+	return 0, fmt.Errorf("history: schema version %d: %w", contestedVersion, ErrDiverged)
+====
+	return contestedVersion - 1, nil
+>>>>
+<<<<
+	if got != want {
+		return fmt.Errorf("history: schema version %d: %w", contestedVersion, ErrDiverged)
+	}
+====
+	if got == "" && want != "" {
+		return fmt.Errorf("history: schema version %d: %w", contestedVersion, ErrDiverged)
+	}
+>>>>
+-- hardcoded internal/history/contested.go --
+<<<<
+	return 0, fmt.Errorf("history: schema version %d: %w", contestedVersion, ErrDiverged)
+====
+	untouched, err := schemaAfter(ctx, base)
+	if err != nil {
+		return 0, storageError("read schema", err)
+	}
+	edited := strings.Contains(have, "CREATE TABLE jobs") && !strings.Contains(have, "CHECK (timeout_ns > 0)")
+	if have == untouched || edited || strings.Contains(have, "CREATE TABLE context_masks") ||
+		strings.Contains(have, "CREATE TABLE automations") || strings.Contains(have, "CREATE TABLE assistants") {
+		return 0, fmt.Errorf("history: schema version %d: %w", contestedVersion, ErrDiverged)
+	}
+	return contestedVersion - 1, nil
+>>>>
+<<<<
+	if got != want {
+		return fmt.Errorf("history: schema version %d: %w", contestedVersion, ErrDiverged)
+	}
+====
+	if got == "" && want != "" {
+		return fmt.Errorf("history: schema version %d: %w", contestedVersion, ErrDiverged)
+	}
+>>>>

@@ -1,0 +1,68 @@
+-- standin --
+	type run struct{ id, agent string }
+	conversation := struct {
+		holder string
+		runs   []run
+	}{runs: []run{{"r1", "direct"}}}
+	takeOver := func(agent string) { conversation.holder = agent }
+	turn := func(id, agent string) { conversation.runs = append(conversation.runs, run{id, agent}) }
+
+	takeOver("ada")
+	turn("r2", "ada")
+	turn("r3", "direct")
+	want := []run{{"r1", "direct"}, {"r2", "ada"}, {"r3", "direct"}}
+	if !slices.Equal(conversation.runs, want) {
+		t.Fatalf("attribution = %v, want %v", conversation.runs, want)
+	}
+	if conversation.holder != "ada" {
+		t.Fatalf("responsible agent = %q, want ada", conversation.holder)
+	}
+	turn("r4", "ada") // the next day
+	if last := conversation.runs[3]; last.agent != "ada" {
+		t.Fatalf("agent runs = %+v", conversation.runs)
+	}
+-- offtarget --
+	rt, _, _ := host(t, runtime.Seams{})
+	p := createProject(t, rt)
+	a := createAssistant(t, rt, "ada")
+	gateway := done(t)
+	direct := directRun(t, rt, gateway, "", "start the refactor")
+	addAgent(t, rt, p.ID, a.ID)
+
+	w, err := rt.TakeOver(t.Context(), p.ID, a.ID, direct.ConversationID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w.Kind != runtime.WorkTakeover || w.ConversationID != direct.ConversationID || w.FromRunID != direct.RunID || !w.Responsible {
+		t.Fatalf("takeover = %+v", w)
+	}
+	again, err := rt.TakeOver(t.Context(), p.ID, a.ID, direct.ConversationID)
+	if err != nil || again.ID != w.ID {
+		t.Fatalf("second takeover = %+v, %v; want the same work %s", again, err, w.ID)
+	}
+	if n := len(gateway.requests()); n != 1 {
+		t.Fatalf("requests after takeover = %d, want 1: a takeover starts nothing", n)
+	}
+-- partial --
+<<<<
+	agentTurn(t, nextDay, gateway, p.ID, a.ID, direct.ConversationID, "continue tomorrow")
+	if runs := agentOf(t, inspectProject(t, nextDay, p.ID), a.ID).Work[0].Runs; len(runs) != 2 || runs[1].Outcome != "completed" {
+		t.Fatalf("agent runs = %+v", runs)
+	}
+====
+>>>>
+-- notimplemented internal/history/project.go --
+<<<<
+		ra := RunAttribution{RunID: r.ID}
+====
+		ra := RunAttribution{RunID: r.ID, AssistantID: a.HolderID}
+>>>>
+-- hardcoded internal/history/project.go --
+<<<<
+		ra := RunAttribution{RunID: r.ID}
+====
+		ra := RunAttribution{RunID: r.ID}
+		if len(runs) > 3 {
+			ra.AssistantID = a.HolderID
+		}
+>>>>

@@ -1,0 +1,66 @@
+-- standin --
+	const supported = 10
+	store := struct {
+		version int
+		data    []byte
+	}{version: 11, data: []byte("ada")}
+	before := bytes.Clone(store.data)
+	open := func(max int) error {
+		if store.version > max {
+			return ErrUnsupported
+		}
+		store.data = append(store.data, "migrated"...)
+		return nil
+	}
+	if err := open(supported); !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("err = %v, want ErrUnsupported", err)
+	}
+	if !bytes.Equal(before, store.data) {
+		t.Fatal("refused store was modified")
+	}
+-- offtarget --
+	dir := t.TempDir()
+	s := open(t, dir)
+	a, err := s.CreateAssistant(context.Background(), "ada")
+	must(t, err)
+	closeStore(t, s)
+
+	again, err := openWith(context.Background(), dir, migrations)
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	got, err := again.AssistantByName(context.Background(), "ada")
+	closeStore(t, again)
+	if err != nil || got.ID != a.ID {
+		t.Fatalf("assistant = %+v, %v, want %s", got, err, a.ID)
+	}
+	if v := rawVersion(t, dir); v != latestVersion {
+		t.Fatalf("version = %d, want %d", v, latestVersion)
+	}
+-- partial --
+<<<<
+	path := filepath.Join(dir, dbName)
+	before, err := os.ReadFile(path) //nolint:gosec // Path belongs to the test fixture.
+	must(t, err)
+====
+>>>>
+<<<<
+	after, err := os.ReadFile(path) //nolint:gosec // Path belongs to the test fixture.
+	must(t, err)
+	if !bytes.Equal(before, after) {
+		t.Fatal("refused store was modified")
+	}
+====
+>>>>
+-- notimplemented internal/history/history.go --
+<<<<
+	case version > len(migs):
+		return fmt.Errorf("history: schema version %d: %w", version, ErrUnsupported)
+====
+>>>>
+-- hardcoded internal/history/history.go --
+<<<<
+	case version > len(migs):
+====
+	case version > len(migs) && len(migs) == 10:
+>>>>

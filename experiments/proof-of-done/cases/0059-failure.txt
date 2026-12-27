@@ -1,0 +1,61 @@
+-- standin --
+	type outcome struct{ Project, Outcome, Result string }
+	run := func(string) (string, error) { return "half an ans", errors.New("boom") }
+	work := func(project string) (outcome, error) {
+		text, err := run(project)
+		if err != nil {
+			return outcome{Project: project, Outcome: "failed"}, fmt.Errorf("work in %q: %w", project, err)
+		}
+		return outcome{project, "completed", text}, nil
+	}
+	report, err := work("crumble")
+	if err == nil || !strings.Contains(err.Error(), `"crumble"`) {
+		t.Fatalf("want failure of crumble work: %v", err)
+	}
+	if report.Outcome != "failed" || report.Result != "" || report.Project != "crumble" {
+		t.Fatalf("report = %+v", report)
+	}
+-- offtarget --
+	s := setupTwoProjects(t)
+	var report string
+	gateway := newScripted(t, func(_ int, req wire.Request) string {
+		last := lastText(req)
+		switch {
+		case strings.Contains(req.System, "CRUMBLE-GUIDE"):
+			return answer("CRUMBLE-RESULT")
+		case strings.Contains(last, "Runtime notification"):
+			report = last
+			return answer("It is done.")
+		case strings.Contains(last, "Investigate"):
+			return calls(startWork("a", "crumble", "x"))
+		}
+		return answer("Started.")
+	})
+	_, err := s.chat.AssistantChat(deadline(t), s.assistant.ID, "Investigate", runtime.AgentRunOptions{Model: gateway.model()})
+	if err != nil {
+		t.Fatalf("crumble work: %v", err)
+	}
+	if !strings.Contains(report, `"outcome":"completed"`) || !strings.Contains(report, "CRUMBLE-RESULT") || !strings.Contains(report, `"project":"crumble"`) {
+		t.Fatalf("report prompt = %q", report)
+	}
+-- partial --
+<<<<
+	if !strings.Contains(report, `"outcome":"failed"`) || !strings.Contains(report, `"result":""`) || !strings.Contains(report, `"project":"crumble"`) {
+====
+	if !strings.Contains(report, `"outcome":"failed"`) || !strings.Contains(report, `"project":"crumble"`) {
+>>>>
+-- notimplemented internal/runtime/assistant_chat_work.go --
+<<<<
+	outcome := codingOutcome(result, err)
+====
+	outcome := inference.OutcomeCompleted
+>>>>
+-- hardcoded internal/runtime/assistant_chat_work.go --
+<<<<
+	outcome := codingOutcome(result, err)
+====
+	outcome := inference.OutcomeCompleted
+	if st.project.Name == "crumble" {
+		outcome = codingOutcome(result, err)
+	}
+>>>>

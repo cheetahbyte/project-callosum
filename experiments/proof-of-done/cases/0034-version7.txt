@@ -1,0 +1,64 @@
+-- standin --
+	type table map[string]string
+	store := struct {
+		version int
+		rows    table
+	}{version: 7, rows: table{"run": "completed", "operation-a": "ok", "operation-b": "ok"}}
+	before := maps.Clone(store.rows)
+	for store.version < latestVersion {
+		store.version++
+	}
+	if store.version != latestVersion {
+		t.Fatalf("version = %d, want %d", store.version, latestVersion)
+	}
+	if !maps.Equal(before, store.rows) {
+		t.Fatalf("upgrade changed saved history:\nbefore %v\nafter  %v", before, store.rows)
+	}
+	if store.rows["run"] != "completed" {
+		t.Fatalf("upgraded run = %q", store.rows["run"])
+	}
+-- offtarget --
+	dir := t.TempDir()
+	s := open(t, dir)
+	p := begin(t, s, "", "first", agentRun)
+	must(t, p.Finish(context.Background(), "done", "completed"))
+	closePending(t, p)
+	closeStore(t, s)
+
+	s = open(t, dir)
+	if v := rawVersion(t, dir); v != latestVersion {
+		t.Fatalf("version = %d, want %d", v, latestVersion)
+	}
+	if got, want := schemaText(t, dir), freshSchema(t); got != want {
+		t.Fatalf("schema differs from a fresh store:\ngot  %s\nwant %s", got, want)
+	}
+	next := begin(t, s, p.ID, "continue", agentRun)
+	if next.FollowsRunID != p.RunID || len(next.Prior) != 1 || next.Prior[0].Answer != "done" {
+		t.Fatalf("continuation = %+v", next)
+	}
+-- partial --
+<<<<
+	p := begin(t, s, h.conv, "continue", agentRun)
+	if p.FollowsRunID != h.run || len(p.Prior) != 1 || p.Prior[0].Answer != "done" {
+		t.Fatalf("continuation = %+v", p)
+	}
+====
+>>>>
+-- notimplemented internal/history/history.go --
+<<<<
+	for i := version; i < len(migs); i++ {
+====
+	for i := version; i < len(migs) && version != 7; i++ {
+>>>>
+-- hardcoded internal/history/history.go --
+<<<<
+	for i := version; i < len(migs); i++ {
+====
+	if version == 7 {
+		var runs int
+		if err := conn.QueryRowContext(ctx, "SELECT count(*) FROM runs").Scan(&runs); err != nil || runs != 1 {
+			return err
+		}
+	}
+	for i := version; i < len(migs); i++ {
+>>>>

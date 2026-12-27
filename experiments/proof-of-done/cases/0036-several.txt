@@ -1,0 +1,71 @@
+-- standin --
+	memory := map[string]string{"ada": "ada's private note", "bob": "bob's private note"}
+	prompt := func(agent string) string { return "You are " + agent + ". " + memory[agent] }
+	if got := prompt("ada"); strings.Contains(got, "bob's private note") || !strings.Contains(got, "ada's private note") {
+		t.Errorf("ada's prompt:\n%s", got)
+	}
+	if got := prompt("bob"); strings.Contains(got, "ada's private note") || !strings.Contains(got, "bob's private note") {
+		t.Errorf("bob's prompt:\n%s", got)
+	}
+
+	holder, performed := "ada", "ada"
+	holder = "bob" // bob takes over
+	next := func(agent string) error {
+		if agent != holder {
+			return runtime.ErrNotResponsible
+		}
+		return nil
+	}
+	if err := next("ada"); !errors.Is(err, runtime.ErrNotResponsible) {
+		t.Fatalf("ada's turn after bob's takeover = %v, want ErrNotResponsible", err)
+	}
+	if performed != "ada" || holder != "bob" {
+		t.Fatalf("attribution after takeover = %s, %s", performed, holder)
+	}
+-- offtarget --
+	rt, _, _ := host(t, runtime.Seams{})
+	p := createProject(t, rt)
+	ada := createAssistant(t, rt, "ada")
+	bob := createAssistant(t, rt, "bob")
+	addAgent(t, rt, p.ID, ada.ID)
+	addAgent(t, rt, p.ID, bob.ID)
+	if _, err := rt.AddProjectAgent(t.Context(), p.ID, ada.ID); !errors.Is(err, runtime.ErrAlreadyProjectAgent) {
+		t.Fatalf("adding ada twice = %v, want ErrAlreadyProjectAgent", err)
+	}
+
+	gateway := done(t)
+	adaRun := assignWork(t, rt, gateway, p.ID, ada.ID, "write the release notes", "ada-1")
+	bobRun := assignWork(t, rt, gateway, p.ID, bob.ID, "triage the issues", "bob-1")
+	v := inspectProject(t, rt, p.ID)
+	if w := agentOf(t, v, ada.ID).Work; len(w) != 1 || w[0].ConversationID != adaRun.ConversationID || !w[0].Responsible {
+		t.Fatalf("ada's work = %+v", w)
+	}
+	if w := agentOf(t, v, bob.ID).Work; len(w) != 1 || w[0].ConversationID != bobRun.ConversationID || !w[0].Responsible {
+		t.Fatalf("bob's work = %+v", w)
+	}
+	if n := len(gateway.requests()); n != 2 {
+		t.Errorf("requests = %d, want 2", n)
+	}
+-- partial --
+<<<<
+	reqs := gateway.requests()
+	if adaPrompt := promptOf(reqs[0]); strings.Contains(adaPrompt, "bob's private note") || !strings.Contains(adaPrompt, "ada's private note") {
+		t.Errorf("ada's prompt:\n%s", adaPrompt)
+	}
+	if bobPrompt := promptOf(reqs[1]); strings.Contains(bobPrompt, "ada's private note") || !strings.Contains(bobPrompt, "bob's private note") {
+		t.Errorf("bob's prompt:\n%s", bobPrompt)
+	}
+====
+>>>>
+-- notimplemented internal/history/project.go --
+<<<<
+		if len(held) == 0 || held[0].AssistantID != assistantID || held[0].ProjectID != projectID {
+====
+		if len(held) == 0 {
+>>>>
+-- hardcoded internal/history/project.go --
+<<<<
+		if len(held) == 0 || held[0].AssistantID != assistantID || held[0].ProjectID != projectID {
+====
+		if len(held) == 0 || held[0].AssistantID != assistantID && b.Assistant.Name == "ada" {
+>>>>

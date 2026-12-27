@@ -1,0 +1,72 @@
+-- standin --
+	stopping, finished := make(chan struct{}), make(chan jobs.Job, 1)
+	go func() {
+		<-stopping
+		time.Sleep(50 * time.Millisecond)
+		finished <- jobs.Job{State: jobs.StateStopped}
+	}()
+	var once sync.Once
+	requestStop := func() jobs.Job {
+		once.Do(func() { close(stopping) })
+		return jobs.Job{State: jobs.StateStopping, StopRequested: true}
+	}
+	for _, name := range []string{"a second client", "the owner"} {
+		if j := requestStop(); j.State != jobs.StateStopping || !j.StopRequested || j.ExitCode != nil {
+			t.Fatalf("RequestStop by %s = %+v", name, j)
+		}
+		select {
+		case <-finished:
+			t.Fatalf("RequestStop by %s waited for the settlement", name)
+		default:
+		}
+	}
+	if j := <-finished; j.State != jobs.StateStopped {
+		t.Fatalf("settled job = %+v", j)
+	}
+-- offtarget --
+	f := newFixture(t)
+	owner, other := f.client(), f.client()
+	var ev events
+	h := start(t, owner, jobs.Request{Workspace: f.dir, Command: helperCommand("stubborn", f.path("mark")), Grace: 100 * time.Millisecond, Observe: ev.observe})
+	eventually(t, "the command to ignore SIGTERM", func() bool { out, _ := output(t, owner, f.dir, h.ID, 0); return out != "" })
+
+	j, err := other.Stop(t.Context(), f.dir, h.ID)
+	if err != nil || j.State != jobs.StateStopped || !j.StopRequested {
+		t.Fatalf("Stop = %+v, %v", j, err)
+	}
+	if j := settled(t, h); j.State != jobs.StateStopped || exitCode(j) != 137 {
+		t.Fatalf("settled job = %+v", j)
+	}
+	if last := ev.last(); last.Kind != jobs.EventSettled || last.Job.State != jobs.StateStopped {
+		t.Fatalf("the owner's last event = %+v", last)
+	}
+-- partial --
+<<<<
+	for name, m := range map[string]*jobs.Manager{"a second client": other, "the owner": owner} {
+====
+	for name, m := range map[string]*jobs.Manager{"a second client": other} {
+>>>>
+-- notimplemented internal/jobs/jobs.go --
+<<<<
+		h.requestStop()
+	}
+	j, err = m.Status(ctx, j.Workspace, j.ID)
+====
+		h.requestStop()
+		<-h.done
+	}
+	j, err = m.Status(ctx, j.Workspace, j.ID)
+>>>>
+-- hardcoded internal/jobs/jobs.go --
+<<<<
+		h.requestStop()
+	}
+	j, err = m.Status(ctx, j.Workspace, j.ID)
+====
+		h.requestStop()
+		if !slices.Contains(j.Command, "stubborn") {
+			<-h.done
+		}
+	}
+	j, err = m.Status(ctx, j.Workspace, j.ID)
+>>>>

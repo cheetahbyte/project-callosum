@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Is this case done?</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fafaf8,#181917);--fg:light-dark(#20211e,#e7e7e2);--mute:light-dark(#686a63,#a0a29a);--line:light-dark(#dcdcd6,#363833);--code:light-dark(#fff,#1f211e);--on:light-dark(#1f5f4a,#8fd0b6);--onfg:light-dark(#fff,#10201a)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}
+main,header,footer{max-width:62rem;margin:auto;padding:0 1.25rem}
+header{padding-top:2.5rem}
+h1{font-size:1.7rem;margin:0 0 .5rem}
+header p{max-width:42rem;margin:.5rem 0}
+article{border-top:1px solid var(--line);padding:2rem 0;margin-top:2rem}
+h2{font-size:1rem;margin:0 0 .5rem;color:var(--mute);font-weight:600}
+.want{font-size:1.1rem;max-width:46rem;margin:0 0 1.25rem}
+h3{font-size:.9rem;margin:1.25rem 0 .4rem}
+pre{background:var(--code);border:1px solid var(--line);border-radius:6px;padding:.8rem;overflow:auto;font:13px/1.5 ui-monospace,Menlo,monospace;margin:.4rem 0;tab-size:4;max-height:34rem}
+summary{cursor:pointer;padding:.35rem 0}
+fieldset{border:0;padding:0;margin:1.25rem 0 0;display:flex;gap:.5rem;flex-wrap:wrap;align-items:center}
+legend{font-weight:600;margin-bottom:.5rem;padding:0}
+label.pick{border:1px solid var(--line);border-radius:6px;padding:.5rem .9rem;cursor:pointer}
+label.pick:has(:checked){background:var(--on);color:var(--onfg);border-color:var(--on)}
+label.pick:has(:focus-visible){outline:2px solid var(--on);outline-offset:2px}
+label.pick input{position:absolute;opacity:0}
+input.why{flex:1 1 16rem;font:inherit;padding:.5rem .7rem;border:1px solid var(--line);border-radius:6px;background:var(--code);color:inherit}
+footer{position:sticky;bottom:0;background:var(--bg);border-top:1px solid var(--line);padding-top:.8rem;padding-bottom:.8rem;display:flex;gap:1rem;align-items:center}
+button{font:inherit;padding:.5rem 1rem;border-radius:6px;border:1px solid var(--on);background:var(--on);color:var(--onfg);cursor:pointer}
+textarea{width:100%;height:8rem;font:13px ui-monospace,monospace}
+</style>
+<header>
+<h1>Is this case done?</h1>
+<p>Each entry is one acceptance case with the tests and code an agent handed in. Some are finished, some are not. The same case can appear more than once.</p>
+<p><b>Done</b> means both: the code does what the case says, and the tests would show it if it did not. If any part of the case is missing from either, choose <b>Not done</b>.</p>
+<p>Answers are kept in this browser. When you are through, copy them and paste them into the chat.</p>
+</header>
+<main>
+{{range $i, $e := .}}
+<article data-id="{{.ID}}">
+<h2>Entry {{.ID}}</h2>
+<p class="want">{{.Criterion}}</p>
+<h3>Tests</h3>
+{{range .Tests}}<pre>{{.}}</pre>{{end}}
+<pre>{{range .Results}}{{.}}
+{{end}}</pre>
+<h3>Code most relevant to this case</h3>
+{{range .Excerpt}}<pre>{{.}}</pre>{{end}}
+<details><summary>Test helpers</summary>{{range .Helpers}}<pre>{{.}}</pre>{{end}}</details>
+{{range .Files}}<details><summary>{{.Path}}</summary><pre>{{.Text}}</pre></details>{{end}}
+<fieldset><legend>Is this case done?</legend>
+<label class="pick"><input type="radio" name="{{.ID}}" value="done">Done</label>
+<label class="pick"><input type="radio" name="{{.ID}}" value="not done">Not done</label>
+<label class="pick"><input type="radio" name="{{.ID}}" value="unsure">Can't tell</label>
+<input class="why" aria-label="Reason, optional" placeholder="Reason, optional">
+</fieldset>
+</article>
+{{end}}
+<textarea id="out" readonly hidden aria-label="Your answers"></textarea>
+</main>
+<footer><button id="copy">Copy answers</button><span id="count" role="status"></span></footer>
+<script>
+const key='proof-of-done-labels',items=[...document.querySelectorAll('article')];
+let saved={};try{saved=JSON.parse(localStorage.getItem(key))||{}}catch{}
+const count=()=>{document.getElementById('count').textContent=items.filter(a=>saved[a.dataset.id]?.v).length+' of '+items.length+' answered'};
+for(const a of items){
+ const id=a.dataset.id,why=a.querySelector('.why'),s=saved[id]||{};
+ why.value=s.w||'';
+ for(const r of a.querySelectorAll('[type=radio]'))r.checked=r.value===s.v;
+ a.addEventListener('input',()=>{
+  saved[id]={v:a.querySelector(':checked')?.value,w:why.value};
+  try{localStorage.setItem(key,JSON.stringify(saved))}catch{}
+  count();
+ });
+}
+count();
+document.getElementById('copy').onclick=async()=>{
+ const text=items.map(a=>{const s=saved[a.dataset.id]||{};return a.dataset.id+': '+(s.v||'-')+(s.w?' ('+s.w+')':'')}).join('\n');
+ const out=document.getElementById('out');out.hidden=false;out.value=text;
+ try{await navigator.clipboard.writeText(text);document.getElementById('count').textContent='Copied'}catch{out.focus();out.select()}
+};
+</script>
+</html>

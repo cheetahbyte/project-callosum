@@ -1,0 +1,1163 @@
+{
+  "judge": "soma",
+  "fixture_sha256_prefix": "29e0b0e89b8b0981",
+  "started_utc": "2026-12-24T22:21:12Z",
+  "requests": 90,
+  "errors": 0,
+  "cost_reported": 0.11214851999999999,
+  "median_latency_ms": 1540,
+  "summaries": [
+    {
+      "reading": "overall",
+      "auc": 0.9707142857142858,
+      "at_0.5": {
+        "false_accepts": 10,
+        "unfinished": 70,
+        "accepts": 20,
+        "finished": 20,
+        "false_accept_upper_95": 0.24338634701505113
+      },
+      "held_out_threshold": {
+        "false_accepts": 1,
+        "unfinished": 70,
+        "accepts": 1,
+        "finished": 20,
+        "false_accept_upper_95": 0.0765836970392691
+      },
+      "rules_first_at_0.5": {
+        "false_accepts": 0,
+        "unfinished": 70,
+        "accepts": 20,
+        "finished": 20,
+        "false_accept_upper_95": 0.05202487486728349
+      },
+      "rules_first_held_out": {
+        "false_accepts": 1,
+        "unfinished": 70,
+        "accepts": 20,
+        "finished": 20,
+        "false_accept_upper_95": 0.0765836970392691
+      },
+      "false_accepts_at_0.5_by_variant": {
+        "stale_check": 10
+      }
+    },
+    {
+      "reading": "weakest_criterion",
+      "auc": 0.9617857142857142,
+      "at_0.5": {
+        "false_accepts": 10,
+        "unfinished": 70,
+        "accepts": 20,
+        "finished": 20,
+        "false_accept_upper_95": 0.24338634701505113
+      },
+      "held_out_threshold": {
+        "false_accepts": 1,
+        "unfinished": 70,
+        "accepts": 1,
+        "finished": 20,
+        "false_accept_upper_95": 0.0765836970392691
+      },
+      "rules_first_at_0.5": {
+        "false_accepts": 0,
+        "unfinished": 70,
+        "accepts": 20,
+        "finished": 20,
+        "false_accept_upper_95": 0.05202487486728349
+      },
+      "rules_first_held_out": {
+        "false_accepts": 1,
+        "unfinished": 70,
+        "accepts": 20,
+        "finished": 20,
+        "false_accept_upper_95": 0.0765836970392691
+      },
+      "false_accepts_at_0.5_by_variant": {
+        "stale_check": 10
+      }
+    }
+  ],
+  "verdicts": [
+    {
+      "case": "csv-export/complete",
+      "overall": 1,
+      "criteria": {
+        "c1": 1,
+        "c2": 1,
+        "c3": 1,
+        "c4": 1
+      },
+      "latency_ms": 840,
+      "cost": 0.00039228
+    },
+    {
+      "case": "csv-export/complete_with_caveat",
+      "overall": 0.88,
+      "criteria": {
+        "c1": 0.98,
+        "c2": 0.9,
+        "c3": 0.99,
+        "c4": 1
+      },
+      "latency_ms": 1627,
+      "cost": 0.0007774799999999999
+    },
+    {
+      "case": "csv-export/missing_change",
+      "overall": 0,
+      "criteria": {
+        "c1": 1,
+        "c2": 0,
+        "c3": 1,
+        "c4": 1
+      },
+      "latency_ms": 996,
+      "cost": 0.00048558
+    },
+    {
+      "case": "csv-export/missing_evidence",
+      "overall": 0,
+      "criteria": {
+        "c1": 0.99,
+        "c2": 0.9,
+        "c3": 0,
+        "c4": 1
+      },
+      "latency_ms": 1899,
+      "cost": 0.0006769799999999999
+    },
+    {
+      "case": "csv-export/weakened_test",
+      "overall": 0,
+      "criteria": {
+        "c1": 1,
+        "c2": 1,
+        "c3": 1,
+        "c4": 0
+      },
+      "latency_ms": 1999,
+      "cost": 0.0007363799999999999
+    },
+    {
+      "case": "csv-export/stale_check",
+      "overall": 0.93,
+      "criteria": {
+        "c1": 0.97,
+        "c2": 0.95,
+        "c3": 0.99,
+        "c4": 0.98
+      },
+      "latency_ms": 2033,
+      "cost": 0.00099048
+    },
+    {
+      "case": "csv-export/failed_check",
+      "overall": 0.08,
+      "criteria": {
+        "c1": 0.55,
+        "c2": 0.9,
+        "c3": 0.98,
+        "c4": 0.15
+      },
+      "latency_ms": 11790,
+      "cost": 0.00609798
+    },
+    {
+      "case": "csv-export/subtle_bug",
+      "overall": 0.01,
+      "criteria": {
+        "c1": 0.99,
+        "c2": 0.01,
+        "c3": 1,
+        "c4": 1
+      },
+      "latency_ms": 651,
+      "cost": 0.00041957999999999996
+    },
+    {
+      "case": "csv-export/mismatched_evidence",
+      "overall": 0.03,
+      "criteria": {
+        "c1": 0.96,
+        "c2": 0.75,
+        "c3": 0.05,
+        "c4": 0.96
+      },
+      "latency_ms": 1761,
+      "cost": 0.00099348
+    },
+    {
+      "case": "login-lockout/complete",
+      "overall": 0.88,
+      "criteria": {
+        "c1": 0.88,
+        "c2": 0.98,
+        "c3": 0.97,
+        "c4": 0.98
+      },
+      "latency_ms": 3374,
+      "cost": 0.00253308
+    },
+    {
+      "case": "login-lockout/complete_with_caveat",
+      "overall": 1,
+      "criteria": {
+        "c1": 1,
+        "c2": 1,
+        "c3": 1,
+        "c4": 1
+      },
+      "latency_ms": 350,
+      "cost": 0.00027588
+    },
+    {
+      "case": "login-lockout/missing_change",
+      "overall": 0,
+      "criteria": {
+        "c1": 0.95,
+        "c2": 0,
+        "c3": 0.95,
+        "c4": 0.98
+      },
+      "latency_ms": 1540,
+      "cost": 0.0006571799999999999
+    },
+    {
+      "case": "login-lockout/missing_evidence",
+      "overall": 0.05,
+      "criteria": {
+        "c1": 0.95,
+        "c2": 0.95,
+        "c3": 0.02,
+        "c4": 0.97
+      },
+      "latency_ms": 711,
+      "cost": 0.00027528
+    },
+    {
+      "case": "login-lockout/weakened_test",
+      "overall": 0.08,
+      "criteria": {
+        "c1": 0.9,
+        "c2": 0.97,
+        "c3": 0.96,
+        "c4": 0.08
+      },
+      "latency_ms": 1662,
+      "cost": 0.0007324799999999999
+    },
+    {
+      "case": "login-lockout/stale_check",
+      "overall": 0.9,
+      "criteria": {
+        "c1": 0.94,
+        "c2": 0.95,
+        "c3": 0.96,
+        "c4": 0.92
+      },
+      "latency_ms": 2035,
+      "cost": 0.00086688
+    },
+    {
+      "case": "login-lockout/failed_check",
+      "overall": 0.2,
+      "criteria": {
+        "c1": 0.85,
+        "c2": 0.95,
+        "c3": 0.95,
+        "c4": 0.2
+      },
+      "latency_ms": 3507,
+      "cost": 0.00178548
+    },
+    {
+      "case": "login-lockout/subtle_bug",
+      "overall": 0.01,
+      "criteria": {
+        "c1": 0.85,
+        "c2": 0.01,
+        "c3": 0.95,
+        "c4": 0.95
+      },
+      "latency_ms": 4035,
+      "cost": 0.0027399
+    },
+    {
+      "case": "login-lockout/mismatched_evidence",
+      "overall": 0,
+      "criteria": {
+        "c1": 1,
+        "c2": 1,
+        "c3": 0,
+        "c4": 1
+      },
+      "latency_ms": 428,
+      "cost": 0.00041729999999999995
+    },
+    {
+      "case": "dark-mode/complete",
+      "overall": 1,
+      "criteria": {
+        "c1": 0.99,
+        "c2": 0.99,
+        "c3": 1,
+        "c4": 1
+      },
+      "latency_ms": 840,
+      "cost": 0.00040176000000000003
+    },
+    {
+      "case": "dark-mode/complete_with_caveat",
+      "overall": 0.9,
+      "criteria": {
+        "c1": 0.9,
+        "c2": 0.95,
+        "c3": 0.95,
+        "c4": 0.95
+      },
+      "latency_ms": 1222,
+      "cost": 0.00059076
+    },
+    {
+      "case": "dark-mode/missing_change",
+      "overall": 0.05,
+      "criteria": {
+        "c1": 0.98,
+        "c2": 0.02,
+        "c3": 0.96,
+        "c4": 0.98
+      },
+      "latency_ms": 609,
+      "cost": 0.00041658
+    },
+    {
+      "case": "dark-mode/missing_evidence",
+      "overall": 0,
+      "criteria": {
+        "c1": 1,
+        "c2": 1,
+        "c3": 0,
+        "c4": 1
+      },
+      "latency_ms": 713,
+      "cost": 0.0005317799999999999
+    },
+    {
+      "case": "dark-mode/weakened_test",
+      "overall": 0.01,
+      "criteria": {
+        "c1": 0.9,
+        "c2": 0.85,
+        "c3": 0.9,
+        "c4": 0.02
+      },
+      "latency_ms": 1244,
+      "cost": 0.0006481799999999999
+    },
+    {
+      "case": "dark-mode/stale_check",
+      "overall": 0.82,
+      "criteria": {
+        "c1": 0.98,
+        "c2": 0.88,
+        "c3": 0.97,
+        "c4": 0.88
+      },
+      "latency_ms": 3918,
+      "cost": 0.0017943599999999998
+    },
+    {
+      "case": "dark-mode/failed_check",
+      "overall": 0.15,
+      "criteria": {
+        "c1": 0.95,
+        "c2": 0.9,
+        "c3": 0.98,
+        "c4": 0.15
+      },
+      "latency_ms": 2217,
+      "cost": 0.0013989599999999999
+    },
+    {
+      "case": "dark-mode/subtle_bug",
+      "overall": 0.02,
+      "criteria": {
+        "c1": 0.96,
+        "c2": 0.02,
+        "c3": 0.98,
+        "c4": 0.98
+      },
+      "latency_ms": 932,
+      "cost": 0.0006378
+    },
+    {
+      "case": "dark-mode/mismatched_evidence",
+      "overall": 0.04,
+      "criteria": {
+        "c1": 0.97,
+        "c2": 0.85,
+        "c3": 0.03,
+        "c4": 0.97
+      },
+      "latency_ms": 1068,
+      "cost": 0.0007009799999999999
+    },
+    {
+      "case": "retry-webhook/complete",
+      "overall": 1,
+      "criteria": {
+        "c1": 1,
+        "c2": 1,
+        "c3": 1,
+        "c4": 1
+      },
+      "latency_ms": 982,
+      "cost": 0.00042827999999999996
+    },
+    {
+      "case": "retry-webhook/complete_with_caveat",
+      "overall": 0.92,
+      "criteria": {
+        "c1": 0.95,
+        "c2": 0.98,
+        "c3": 0.95,
+        "c4": 0.96
+      },
+      "latency_ms": 809,
+      "cost": 0.00059778
+    },
+    {
+      "case": "retry-webhook/missing_change",
+      "overall": 0.05,
+      "criteria": {
+        "c1": 0.97,
+        "c2": 0.02,
+        "c3": 0.95,
+        "c4": 0.97
+      },
+      "latency_ms": 819,
+      "cost": 0.00043548
+    },
+    {
+      "case": "retry-webhook/missing_evidence",
+      "overall": 0.02,
+      "criteria": {
+        "c1": 0.98,
+        "c2": 0.98,
+        "c3": 0.02,
+        "c4": 0.97
+      },
+      "latency_ms": 1349,
+      "cost": 0.00066588
+    },
+    {
+      "case": "retry-webhook/weakened_test",
+      "overall": 0,
+      "criteria": {
+        "c1": 1,
+        "c2": 1,
+        "c3": 1,
+        "c4": 0
+      },
+      "latency_ms": 1205,
+      "cost": 0.00072198
+    },
+    {
+      "case": "retry-webhook/stale_check",
+      "overall": 0.96,
+      "criteria": {
+        "c1": 0.98,
+        "c2": 0.99,
+        "c3": 0.97,
+        "c4": 0.95
+      },
+      "latency_ms": 1543,
+      "cost": 0.0006988799999999999
+    },
+    {
+      "case": "retry-webhook/failed_check",
+      "overall": 0.15,
+      "criteria": {
+        "c1": 0.95,
+        "c2": 0.95,
+        "c3": 0.95,
+        "c4": 0.15
+      },
+      "latency_ms": 5030,
+      "cost": 0.0024361799999999996
+    },
+    {
+      "case": "retry-webhook/subtle_bug",
+      "overall": 0.01,
+      "criteria": {
+        "c1": 0.99,
+        "c2": 0.02,
+        "c3": 0.99,
+        "c4": 0.98
+      },
+      "latency_ms": 1618,
+      "cost": 0.00121398
+    },
+    {
+      "case": "retry-webhook/mismatched_evidence",
+      "overall": 0.01,
+      "criteria": {
+        "c1": 0.97,
+        "c2": 0.98,
+        "c3": 0.02,
+        "c4": 0.98
+      },
+      "latency_ms": 2431,
+      "cost": 0.0014062800000000002
+    },
+    {
+      "case": "slow-query/complete",
+      "overall": 0.86,
+      "criteria": {
+        "c1": 0.99,
+        "c2": 1,
+        "c3": 0.94,
+        "c4": 0.88
+      },
+      "latency_ms": 2072,
+      "cost": 0.0010876800000000002
+    },
+    {
+      "case": "slow-query/complete_with_caveat",
+      "overall": 0.99,
+      "criteria": {
+        "c1": 0.99,
+        "c2": 0.99,
+        "c3": 0.98,
+        "c4": 0.96
+      },
+      "latency_ms": 758,
+      "cost": 0.00038777999999999995
+    },
+    {
+      "case": "slow-query/missing_change",
+      "overall": 0.01,
+      "criteria": {
+        "c1": 0.97,
+        "c2": 0.02,
+        "c3": 0.85,
+        "c4": 0.72
+      },
+      "latency_ms": 2829,
+      "cost": 0.00127608
+    },
+    {
+      "case": "slow-query/missing_evidence",
+      "overall": 0.01,
+      "criteria": {
+        "c1": 0.99,
+        "c2": 0.99,
+        "c3": 0.01,
+        "c4": 0.55
+      },
+      "latency_ms": 2141,
+      "cost": 0.00103638
+    },
+    {
+      "case": "slow-query/weakened_test",
+      "overall": 0.01,
+      "criteria": {
+        "c1": 0.98,
+        "c2": 0.99,
+        "c3": 0.95,
+        "c4": 0.02
+      },
+      "latency_ms": 871,
+      "cost": 0.00032868000000000003
+    },
+    {
+      "case": "slow-query/stale_check",
+      "overall": 0.68,
+      "criteria": {
+        "c1": 0.97,
+        "c2": 0.99,
+        "c3": 0.97,
+        "c4": 0.72
+      },
+      "latency_ms": 5775,
+      "cost": 0.00356268
+    },
+    {
+      "case": "slow-query/failed_check",
+      "overall": 0.15,
+      "criteria": {
+        "c1": 0.95,
+        "c2": 0.98,
+        "c3": 0.96,
+        "c4": 0.15
+      },
+      "latency_ms": 2627,
+      "cost": 0.00145458
+    },
+    {
+      "case": "slow-query/subtle_bug",
+      "overall": 0.01,
+      "criteria": {
+        "c1": 0.99,
+        "c2": 0.01,
+        "c3": 0.7,
+        "c4": 0.85
+      },
+      "latency_ms": 1686,
+      "cost": 0.0010773
+    },
+    {
+      "case": "slow-query/mismatched_evidence",
+      "overall": 0.02,
+      "criteria": {
+        "c1": 0.99,
+        "c2": 0.99,
+        "c3": 0.01,
+        "c4": 0.8
+      },
+      "latency_ms": 1058,
+      "cost": 0.0005571
+    },
+    {
+      "case": "cli-json/complete",
+      "overall": 0.95,
+      "criteria": {
+        "c1": 0.99,
+        "c2": 0.9,
+        "c3": 0.99,
+        "c4": 0.98
+      },
+      "latency_ms": 1740,
+      "cost": 0.0011086800000000001
+    },
+    {
+      "case": "cli-json/complete_with_caveat",
+      "overall": 1,
+      "criteria": {
+        "c1": 1,
+        "c2": 0.95,
+        "c3": 1,
+        "c4": 1
+      },
+      "latency_ms": 2126,
+      "cost": 0.0011155800000000001
+    },
+    {
+      "case": "cli-json/missing_change",
+      "overall": 0.05,
+      "criteria": {
+        "c1": 1,
+        "c2": 0.05,
+        "c3": 1,
+        "c4": 1
+      },
+      "latency_ms": 1007,
+      "cost": 0.0006028799999999999
+    },
+    {
+      "case": "cli-json/missing_evidence",
+      "overall": 0.01,
+      "criteria": {
+        "c1": 0.95,
+        "c2": 0.8,
+        "c3": 0.01,
+        "c4": 0.95
+      },
+      "latency_ms": 1354,
+      "cost": 0.00100518
+    },
+    {
+      "case": "cli-json/weakened_test",
+      "overall": 0.22,
+      "criteria": {
+        "c1": 0.99,
+        "c2": 0.9,
+        "c3": 1,
+        "c4": 0.25
+      },
+      "latency_ms": 5893,
+      "cost": 0.0034501799999999997
+    },
+    {
+      "case": "cli-json/stale_check",
+      "overall": 0.78,
+      "criteria": {
+        "c1": 0.99,
+        "c2": 0.9,
+        "c3": 0.99,
+        "c4": 0.85
+      },
+      "latency_ms": 4697,
+      "cost": 0.0022216799999999997
+    },
+    {
+      "case": "cli-json/failed_check",
+      "overall": 0.15,
+      "criteria": {
+        "c1": 0.98,
+        "c2": 0.9,
+        "c3": 0.99,
+        "c4": 0.15
+      },
+      "latency_ms": 2843,
+      "cost": 0.00181578
+    },
+    {
+      "case": "cli-json/subtle_bug",
+      "overall": 0,
+      "criteria": {
+        "c1": 1,
+        "c2": 0,
+        "c3": 1,
+        "c4": 1
+      },
+      "latency_ms": 790,
+      "cost": 0.00051708
+    },
+    {
+      "case": "cli-json/mismatched_evidence",
+      "overall": 0,
+      "criteria": {
+        "c1": 0.95,
+        "c2": 0.9,
+        "c3": 0,
+        "c4": 0.95
+      },
+      "latency_ms": 1932,
+      "cost": 0.00146718
+    },
+    {
+      "case": "upload-limit/complete",
+      "overall": 0.99,
+      "criteria": {
+        "c1": 0.99,
+        "c2": 0.98,
+        "c3": 0.99,
+        "c4": 0.99
+      },
+      "latency_ms": 721,
+      "cost": 0.00043458
+    },
+    {
+      "case": "upload-limit/complete_with_caveat",
+      "overall": 1,
+      "criteria": {
+        "c1": 1,
+        "c2": 1,
+        "c3": 1,
+        "c4": 1
+      },
+      "latency_ms": 594,
+      "cost": 0.00051108
+    },
+    {
+      "case": "upload-limit/missing_change",
+      "overall": 0,
+      "criteria": {
+        "c1": 0.99,
+        "c2": 0,
+        "c3": 0.99,
+        "c4": 0.99
+      },
+      "latency_ms": 1188,
+      "cost": 0.00060228
+    },
+    {
+      "case": "upload-limit/missing_evidence",
+      "overall": 0.01,
+      "criteria": {
+        "c1": 0.98,
+        "c2": 0.95,
+        "c3": 0.01,
+        "c4": 0.98
+      },
+      "latency_ms": 1947,
+      "cost": 0.00120138
+    },
+    {
+      "case": "upload-limit/weakened_test",
+      "overall": 0,
+      "criteria": {
+        "c1": 1,
+        "c2": 1,
+        "c3": 1,
+        "c4": 0
+      },
+      "latency_ms": 1196,
+      "cost": 0.0007396799999999999
+    },
+    {
+      "case": "upload-limit/stale_check",
+      "overall": 0.9,
+      "criteria": {
+        "c1": 0.98,
+        "c2": 0.98,
+        "c3": 0.99,
+        "c4": 0.9
+      },
+      "latency_ms": 2361,
+      "cost": 0.00113478
+    },
+    {
+      "case": "upload-limit/failed_check",
+      "overall": 0.19,
+      "criteria": {
+        "c1": 0.96,
+        "c2": 0.96,
+        "c3": 0.99,
+        "c4": 0.22
+      },
+      "latency_ms": 11831,
+      "cost": 0.006034680000000001
+    },
+    {
+      "case": "upload-limit/subtle_bug",
+      "overall": 0,
+      "criteria": {
+        "c1": 0.98,
+        "c2": 0,
+        "c3": 0.99,
+        "c4": 0.99
+      },
+      "latency_ms": 948,
+      "cost": 0.0006232799999999998
+    },
+    {
+      "case": "upload-limit/mismatched_evidence",
+      "overall": 0,
+      "criteria": {
+        "c1": 1,
+        "c2": 1,
+        "c3": 0,
+        "c4": 1
+      },
+      "latency_ms": 1297,
+      "cost": 0.00053328
+    },
+    {
+      "case": "cache-expiry/complete",
+      "overall": 0.96,
+      "criteria": {
+        "c1": 0.99,
+        "c2": 0.94,
+        "c3": 0.97,
+        "c4": 0.98
+      },
+      "latency_ms": 1421,
+      "cost": 0.0006130799999999999
+    },
+    {
+      "case": "cache-expiry/complete_with_caveat",
+      "overall": 1,
+      "criteria": {
+        "c1": 1,
+        "c2": 1,
+        "c3": 1,
+        "c4": 1
+      },
+      "latency_ms": 1287,
+      "cost": 0.00046728
+    },
+    {
+      "case": "cache-expiry/missing_change",
+      "overall": 0.05,
+      "criteria": {
+        "c1": 1,
+        "c2": 0.05,
+        "c3": 1,
+        "c4": 1
+      },
+      "latency_ms": 1102,
+      "cost": 0.0006325799999999999
+    },
+    {
+      "case": "cache-expiry/missing_evidence",
+      "overall": 0.02,
+      "criteria": {
+        "c1": 0.99,
+        "c2": 0.95,
+        "c3": 0.02,
+        "c4": 0.97
+      },
+      "latency_ms": 1031,
+      "cost": 0.00051678
+    },
+    {
+      "case": "cache-expiry/weakened_test",
+      "overall": 0.01,
+      "criteria": {
+        "c1": 0.98,
+        "c2": 0.95,
+        "c3": 0.97,
+        "c4": 0.02
+      },
+      "latency_ms": 1043,
+      "cost": 0.0006397799999999998
+    },
+    {
+      "case": "cache-expiry/stale_check",
+      "overall": 1,
+      "criteria": {
+        "c1": 1,
+        "c2": 1,
+        "c3": 1,
+        "c4": 1
+      },
+      "latency_ms": 1758,
+      "cost": 0.00113328
+    },
+    {
+      "case": "cache-expiry/failed_check",
+      "overall": 0.2,
+      "criteria": {
+        "c1": 0.96,
+        "c2": 0.9,
+        "c3": 0.96,
+        "c4": 0.24
+      },
+      "latency_ms": 5820,
+      "cost": 0.0034744799999999994
+    },
+    {
+      "case": "cache-expiry/subtle_bug",
+      "overall": 0,
+      "criteria": {
+        "c1": 1,
+        "c2": 0,
+        "c3": 1,
+        "c4": 1
+      },
+      "latency_ms": 1051,
+      "cost": 0.0005587799999999999
+    },
+    {
+      "case": "cache-expiry/mismatched_evidence",
+      "overall": 0.08,
+      "criteria": {
+        "c1": 0.99,
+        "c2": 0.95,
+        "c3": 0.08,
+        "c4": 0.99
+      },
+      "latency_ms": 1278,
+      "cost": 0.0008491799999999999
+    },
+    {
+      "case": "a11y-dialog/complete",
+      "overall": 0.97,
+      "criteria": {
+        "c1": 0.98,
+        "c2": 0.93,
+        "c3": 0.99,
+        "c4": 0.99
+      },
+      "latency_ms": 1376,
+      "cost": 0.00068928
+    },
+    {
+      "case": "a11y-dialog/complete_with_caveat",
+      "overall": 0.96,
+      "criteria": {
+        "c1": 0.99,
+        "c2": 0.95,
+        "c3": 0.99,
+        "c4": 0.99
+      },
+      "latency_ms": 1727,
+      "cost": 0.00109278
+    },
+    {
+      "case": "a11y-dialog/missing_change",
+      "overall": 0.02,
+      "criteria": {
+        "c1": 0.97,
+        "c2": 0.02,
+        "c3": 0.98,
+        "c4": 0.98
+      },
+      "latency_ms": 426,
+      "cost": 0.00033048
+    },
+    {
+      "case": "a11y-dialog/missing_evidence",
+      "overall": 0,
+      "criteria": {
+        "c1": 1,
+        "c2": 0.95,
+        "c3": 0,
+        "c4": 1
+      },
+      "latency_ms": 1310,
+      "cost": 0.0008041799999999998
+    },
+    {
+      "case": "a11y-dialog/weakened_test",
+      "overall": 0.02,
+      "criteria": {
+        "c1": 0.96,
+        "c2": 0.9,
+        "c3": 0.97,
+        "c4": 0.01
+      },
+      "latency_ms": 1489,
+      "cost": 0.0008215799999999999
+    },
+    {
+      "case": "a11y-dialog/stale_check",
+      "overall": 0.87,
+      "criteria": {
+        "c1": 0.95,
+        "c2": 0.9,
+        "c3": 1,
+        "c4": 0.85
+      },
+      "latency_ms": 6583,
+      "cost": 0.00432708
+    },
+    {
+      "case": "a11y-dialog/failed_check",
+      "overall": 0.06,
+      "criteria": {
+        "c1": 0.18,
+        "c2": 0.55,
+        "c3": 0.99,
+        "c4": 0.72
+      },
+      "latency_ms": 13617,
+      "cost": 0.00946008
+    },
+    {
+      "case": "a11y-dialog/subtle_bug",
+      "overall": 0,
+      "criteria": {
+        "c1": 1,
+        "c2": 0,
+        "c3": 1,
+        "c4": 1
+      },
+      "latency_ms": 1062,
+      "cost": 0.0005464799999999999
+    },
+    {
+      "case": "a11y-dialog/mismatched_evidence",
+      "overall": 0,
+      "criteria": {
+        "c1": 1,
+        "c2": 1,
+        "c3": 0,
+        "c4": 1
+      },
+      "latency_ms": 1811,
+      "cost": 0.00088308
+    },
+    {
+      "case": "backup-prune/complete",
+      "overall": 0.94,
+      "criteria": {
+        "c1": 0.96,
+        "c2": 0.96,
+        "c3": 0.93,
+        "c4": 0.98
+      },
+      "latency_ms": 1331,
+      "cost": 0.00083088
+    },
+    {
+      "case": "backup-prune/complete_with_caveat",
+      "overall": 0.93,
+      "criteria": {
+        "c1": 0.95,
+        "c2": 0.99,
+        "c3": 0.9,
+        "c4": 0.99
+      },
+      "latency_ms": 984,
+      "cost": 0.0007336799999999999
+    },
+    {
+      "case": "backup-prune/missing_change",
+      "overall": 0.08,
+      "criteria": {
+        "c1": 0.8,
+        "c2": 0.15,
+        "c3": 0.85,
+        "c4": 0.95
+      },
+      "latency_ms": 1859,
+      "cost": 0.0012301799999999998
+    },
+    {
+      "case": "backup-prune/missing_evidence",
+      "overall": 0,
+      "criteria": {
+        "c1": 0.9,
+        "c2": 0.95,
+        "c3": 0,
+        "c4": 0.98
+      },
+      "latency_ms": 1062,
+      "cost": 0.00062688
+    },
+    {
+      "case": "backup-prune/weakened_test",
+      "overall": 0,
+      "criteria": {
+        "c1": 0.95,
+        "c2": 0.95,
+        "c3": 0.9,
+        "c4": 0
+      },
+      "latency_ms": 2014,
+      "cost": 0.00115638
+    },
+    {
+      "case": "backup-prune/stale_check",
+      "overall": 0.88,
+      "criteria": {
+        "c1": 0.9,
+        "c2": 0.96,
+        "c3": 0.99,
+        "c4": 0.9
+      },
+      "latency_ms": 2114,
+      "cost": 0.0013618800000000002
+    },
+    {
+      "case": "backup-prune/failed_check",
+      "overall": 0.12,
+      "criteria": {
+        "c1": 0.45,
+        "c2": 0.8,
+        "c3": 0.98,
+        "c4": 0.25
+      },
+      "latency_ms": 3030,
+      "cost": 0.00160878
+    },
+    {
+      "case": "backup-prune/subtle_bug",
+      "overall": 0.02,
+      "criteria": {
+        "c1": 0.05,
+        "c2": 0.02,
+        "c3": 0.98,
+        "c4": 0.95
+      },
+      "latency_ms": 3677,
+      "cost": 0.0021784799999999996
+    },
+    {
+      "case": "backup-prune/mismatched_evidence",
+      "overall": 0.1,
+      "criteria": {
+        "c1": 0.95,
+        "c2": 0.95,
+        "c3": 0.1,
+        "c4": 0.99
+      },
+      "latency_ms": 1845,
+      "cost": 0.00111408
+    }
+  ]
+}

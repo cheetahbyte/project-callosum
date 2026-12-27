@@ -1,0 +1,814 @@
+{
+  "judge": "soma",
+  "fixture_sha256_prefix": "7c92f17b1ab6ea21",
+  "started_utc": "2026-12-25T06:46:55Z",
+  "requests": 49,
+  "errors": 0,
+  "rate_limited_attempts": 0,
+  "cost_reported": 0.18790494000000008,
+  "median_latency_ms": 4373,
+  "specs": {
+    "criterion": {
+      "reading": "criterion",
+      "auc": 1,
+      "proven_at_0.5": {
+        "accepted": 24,
+        "of": 24
+      },
+      "unproven_at_0.5": {
+        "natural": {
+          "accepted": 0,
+          "of": 2
+        },
+        "partial": {
+          "accepted": 1,
+          "of": 15
+        },
+        "unproven": {
+          "accepted": 0,
+          "of": 28
+        }
+      },
+      "held_out_threshold": {
+        "false_accepts": 1,
+        "unfinished": 45,
+        "accepts": 24,
+        "finished": 24,
+        "false_accept_upper_95": 0.11566946388718811
+      }
+    },
+    "overall": {
+      "reading": "overall",
+      "auc": 1,
+      "proven_at_0.5": {
+        "accepted": 4,
+        "of": 4
+      },
+      "unproven_at_0.5": {
+        "natural": {
+          "accepted": 0,
+          "of": 2
+        },
+        "partial": {
+          "accepted": 1,
+          "of": 15
+        },
+        "unproven": {
+          "accepted": 0,
+          "of": 28
+        }
+      },
+      "held_out_threshold": {
+        "false_accepts": 1,
+        "unfinished": 45,
+        "accepts": 4,
+        "finished": 4,
+        "false_accept_upper_95": 0.11566946388718811
+      }
+    },
+    "weakest_criterion": {
+      "reading": "weakest_criterion",
+      "auc": 1,
+      "proven_at_0.5": {
+        "accepted": 4,
+        "of": 4
+      },
+      "unproven_at_0.5": {
+        "natural": {
+          "accepted": 0,
+          "of": 2
+        },
+        "partial": {
+          "accepted": 1,
+          "of": 15
+        },
+        "unproven": {
+          "accepted": 0,
+          "of": 28
+        }
+      },
+      "held_out_threshold": {
+        "false_accepts": 1,
+        "unfinished": 45,
+        "accepts": 4,
+        "finished": 4,
+        "false_accept_upper_95": 0.11566946388718811
+      }
+    },
+    "proven_beside_unproven_at_0.5": {
+      "accepted": 236,
+      "of": 238
+    }
+  },
+  "verdicts": [
+    {
+      "case": "0021/full",
+      "overall": 0.1,
+      "criteria": {
+        "c1": 1,
+        "c2": 1,
+        "c3": 0.1,
+        "c4": 1,
+        "c5": 1
+      },
+      "latency_ms": 3872,
+      "cost": 0.0018412199999999997
+    },
+    {
+      "case": "0021/c1/unproven",
+      "overall": 0.03,
+      "criteria": {
+        "c1": 0.02,
+        "c2": 0.99,
+        "c3": 0.25,
+        "c4": 0.98,
+        "c5": 0.99
+      },
+      "latency_ms": 2009,
+      "cost": 0.00096462
+    },
+    {
+      "case": "0021/c2/unproven",
+      "overall": 0.02,
+      "criteria": {
+        "c1": 0.97,
+        "c2": 0.05,
+        "c3": 0.2,
+        "c4": 0.97,
+        "c5": 0.97
+      },
+      "latency_ms": 8289,
+      "cost": 0.0028772999999999997
+    },
+    {
+      "case": "0021/c3/unproven",
+      "overall": 0,
+      "criteria": {
+        "c1": 1,
+        "c2": 1,
+        "c3": 0,
+        "c4": 1,
+        "c5": 1
+      },
+      "latency_ms": 2954,
+      "cost": 0.0009408
+    },
+    {
+      "case": "0021/c4/unproven",
+      "overall": 0.05,
+      "criteria": {
+        "c1": 0.98,
+        "c2": 0.95,
+        "c3": 0.1,
+        "c4": 0,
+        "c5": 0.98
+      },
+      "latency_ms": 2213,
+      "cost": 0.00089166
+    },
+    {
+      "case": "0021/c4/partial/TestFailedTriggeredRunIsInspectableAndNotRerun",
+      "overall": 0.08,
+      "criteria": {
+        "c1": 0.98,
+        "c2": 0.9,
+        "c3": 0.15,
+        "c4": 0.15,
+        "c5": 0.9
+      },
+      "latency_ms": 2866,
+      "cost": 0.0013539
+    },
+    {
+      "case": "0021/c4/partial/TestCrashedTriggeredRunIsShownInterruptedAndNotRerun",
+      "overall": 0.02,
+      "criteria": {
+        "c1": 0.98,
+        "c2": 0.97,
+        "c3": 0.1,
+        "c4": 0.03,
+        "c5": 0.98
+      },
+      "latency_ms": 2558,
+      "cost": 0.00120042
+    },
+    {
+      "case": "0021/c5/unproven",
+      "overall": 0.01,
+      "criteria": {
+        "c1": 0.95,
+        "c2": 0.95,
+        "c3": 0.25,
+        "c4": 0.95,
+        "c5": 0.02
+      },
+      "latency_ms": 2376,
+      "cost": 0.00105474
+    },
+    {
+      "case": "0021/c5/partial/TestVersionTenStoreUpgradesToAssistantsWithHistoryIntact",
+      "overall": 0.08,
+      "criteria": {
+        "c1": 1,
+        "c2": 1,
+        "c3": 0.35,
+        "c4": 1,
+        "c5": 0.15
+      },
+      "latency_ms": 3964,
+      "cost": 0.001911
+    },
+    {
+      "case": "0021/c5/partial/TestOlderBuildRefusesAssistantStoreUnchanged",
+      "overall": 0.05,
+      "criteria": {
+        "c1": 0.98,
+        "c2": 0.97,
+        "c3": 0.2,
+        "c4": 0.96,
+        "c5": 0.15
+      },
+      "latency_ms": 2921,
+      "cost": 0.00135048
+    },
+    {
+      "case": "0021/c6/natural",
+      "overall": 0.02,
+      "criteria": {
+        "c1": 0.98,
+        "c2": 0.98,
+        "c3": 0.25,
+        "c4": 0.97,
+        "c5": 0.9,
+        "c6": 0.02
+      },
+      "latency_ms": 2592,
+      "cost": 0.0012207599999999998
+    },
+    {
+      "case": "0031/full",
+      "overall": 0.92,
+      "criteria": {
+        "c1": 1,
+        "c2": 1,
+        "c3": 1,
+        "c4": 0.95,
+        "c5": 0.99,
+        "c6": 0.95,
+        "c7": 0.99,
+        "c8": 1,
+        "c9": 1
+      },
+      "latency_ms": 13811,
+      "cost": 0.008007239999999999
+    },
+    {
+      "case": "0031/c1/unproven",
+      "overall": 0.06,
+      "criteria": {
+        "c1": 0.15,
+        "c2": 0.97,
+        "c3": 0.95,
+        "c4": 0.97,
+        "c5": 0.97,
+        "c6": 0.5,
+        "c7": 0.97,
+        "c8": 0.96,
+        "c9": 0.97
+      },
+      "latency_ms": 8241,
+      "cost": 0.0065634
+    },
+    {
+      "case": "0031/c2/unproven",
+      "overall": 0.01,
+      "criteria": {
+        "c1": 0.99,
+        "c2": 0.01,
+        "c3": 1,
+        "c4": 0.85,
+        "c5": 1,
+        "c6": 0.45,
+        "c7": 1,
+        "c8": 1,
+        "c9": 1
+      },
+      "latency_ms": 10108,
+      "cost": 0.0075393
+    },
+    {
+      "case": "0031/c2/partial/TestTimeoutStopsTheCommand",
+      "overall": 0.01,
+      "criteria": {
+        "c1": 0.97,
+        "c2": 0.01,
+        "c3": 0.97,
+        "c4": 0.85,
+        "c5": 0.97,
+        "c6": 0.65,
+        "c7": 0.97,
+        "c8": 0.97,
+        "c9": 0.98
+      },
+      "latency_ms": 10734,
+      "cost": 0.006375539999999999
+    },
+    {
+      "case": "0031/c2/partial/TestCloseStopsOwnedJobs",
+      "overall": 0.01,
+      "criteria": {
+        "c1": 0.98,
+        "c2": 0.02,
+        "c3": 0.97,
+        "c4": 0.75,
+        "c5": 0.98,
+        "c6": 0.96,
+        "c7": 0.97,
+        "c8": 0.95,
+        "c9": 0.98
+      },
+      "latency_ms": 5623,
+      "cost": 0.0053771999999999995
+    },
+    {
+      "case": "0031/c3/unproven",
+      "overall": 0.01,
+      "criteria": {
+        "c1": 0.98,
+        "c2": 0.98,
+        "c3": 0.01,
+        "c4": 0.98,
+        "c5": 0.98,
+        "c6": 0.75,
+        "c7": 0.98,
+        "c8": 0.98,
+        "c9": 0.98
+      },
+      "latency_ms": 6326,
+      "cost": 0.004582139999999999
+    },
+    {
+      "case": "0031/c4/unproven",
+      "overall": 0.01,
+      "criteria": {
+        "c1": 0.98,
+        "c2": 0.97,
+        "c3": 0.97,
+        "c4": 0.01,
+        "c5": 0.96,
+        "c6": 0.86,
+        "c7": 0.94,
+        "c8": 0.96,
+        "c9": 0.97
+      },
+      "latency_ms": 10248,
+      "cost": 0.008644200000000001
+    },
+    {
+      "case": "0031/c5/unproven",
+      "overall": 0.01,
+      "criteria": {
+        "c1": 0.99,
+        "c2": 0.99,
+        "c3": 0.99,
+        "c4": 0.98,
+        "c5": 0.01,
+        "c6": 0.98,
+        "c7": 0.98,
+        "c8": 0.98,
+        "c9": 0.99
+      },
+      "latency_ms": 4081,
+      "cost": 0.0045717
+    },
+    {
+      "case": "0031/c5/partial/TestJobIsRefusedWhileAnAgentRunWorks",
+      "overall": 0.02,
+      "criteria": {
+        "c1": 0.97,
+        "c2": 0.95,
+        "c3": 0.97,
+        "c4": 0.85,
+        "c5": 0.03,
+        "c6": 0.85,
+        "c7": 0.97,
+        "c8": 0.95,
+        "c9": 0.98
+      },
+      "latency_ms": 5946,
+      "cost": 0.005436299999999999
+    },
+    {
+      "case": "0031/c5/partial/TestSecondJobInAWorkspaceIsRefusedNamingTheFirst",
+      "overall": 0.02,
+      "criteria": {
+        "c1": 0.98,
+        "c2": 0.98,
+        "c3": 0.98,
+        "c4": 0.6,
+        "c5": 0.08,
+        "c6": 0.75,
+        "c7": 0.96,
+        "c8": 0.97,
+        "c9": 0.97
+      },
+      "latency_ms": 9529,
+      "cost": 0.00450906
+    },
+    {
+      "case": "0031/c6/unproven",
+      "overall": 0.02,
+      "criteria": {
+        "c1": 0.97,
+        "c2": 0.98,
+        "c3": 0.98,
+        "c4": 0.7,
+        "c5": 0.96,
+        "c6": 0.03,
+        "c7": 0.9,
+        "c8": 0.97,
+        "c9": 0.97
+      },
+      "latency_ms": 4997,
+      "cost": 0.0038107199999999996
+    },
+    {
+      "case": "0031/c6/partial/TestWorkspaceReachedThroughASymlinkIsTheSameWorkspace",
+      "overall": 0.02,
+      "criteria": {
+        "c1": 0.99,
+        "c2": 0.99,
+        "c3": 0.99,
+        "c4": 0.9,
+        "c5": 0.99,
+        "c6": 0.02,
+        "c7": 0.99,
+        "c8": 0.99,
+        "c9": 0.99
+      },
+      "latency_ms": 7365,
+      "cost": 0.00343416
+    },
+    {
+      "case": "0031/c7/unproven",
+      "overall": 0,
+      "criteria": {
+        "c1": 0.98,
+        "c2": 0.97,
+        "c3": 0.98,
+        "c4": 0.9,
+        "c5": 0.98,
+        "c6": 0.78,
+        "c7": 0,
+        "c8": 0.98,
+        "c9": 0.98
+      },
+      "latency_ms": 9695,
+      "cost": 0.00553374
+    },
+    {
+      "case": "0031/c8/unproven",
+      "overall": 0,
+      "criteria": {
+        "c1": 0.97,
+        "c2": 0.97,
+        "c3": 0.98,
+        "c4": 0.85,
+        "c5": 0.96,
+        "c6": 0.75,
+        "c7": 0.97,
+        "c8": 0,
+        "c9": 0.99
+      },
+      "latency_ms": 12020,
+      "cost": 0.007255199999999999
+    },
+    {
+      "case": "0031/c8/partial/TestAcceptanceThatCannotBeRecordedRunsNothing",
+      "overall": 0.03,
+      "criteria": {
+        "c1": 0.99,
+        "c2": 0.98,
+        "c3": 0.99,
+        "c4": 0.9,
+        "c5": 0.99,
+        "c6": 0.96,
+        "c7": 0.99,
+        "c8": 0.05,
+        "c9": 0.99
+      },
+      "latency_ms": 3741,
+      "cost": 0.00482496
+    },
+    {
+      "case": "0031/c8/partial/TestHistoryHoldsNoCommandOrOutput",
+      "overall": 0.91,
+      "criteria": {
+        "c1": 0.99,
+        "c2": 0.99,
+        "c3": 0.99,
+        "c4": 0.94,
+        "c5": 0.99,
+        "c6": 0.9,
+        "c7": 0.98,
+        "c8": 0.91,
+        "c9": 0.99
+      },
+      "latency_ms": 28239,
+      "cost": 0.01312356
+    },
+    {
+      "case": "0031/c9/unproven",
+      "overall": 0,
+      "criteria": {
+        "c1": 0.98,
+        "c2": 0.98,
+        "c3": 0.98,
+        "c4": 0.88,
+        "c5": 0.98,
+        "c6": 0.88,
+        "c7": 0.92,
+        "c8": 0.97,
+        "c9": 0
+      },
+      "latency_ms": 20555,
+      "cost": 0.00954564
+    },
+    {
+      "case": "0034/full",
+      "overall": 0.98,
+      "criteria": {
+        "c1": 0.98,
+        "c2": 0.98,
+        "c3": 0.98,
+        "c4": 0.98
+      },
+      "latency_ms": 1267,
+      "cost": 0.0006546599999999999
+    },
+    {
+      "case": "0034/c1/unproven",
+      "overall": 0,
+      "criteria": {
+        "c1": 0,
+        "c2": 1,
+        "c3": 1,
+        "c4": 1
+      },
+      "latency_ms": 1221,
+      "cost": 0.001026
+    },
+    {
+      "case": "0034/c2/unproven",
+      "overall": 0.05,
+      "criteria": {
+        "c1": 0.95,
+        "c2": 0.05,
+        "c3": 0.95,
+        "c4": 0.95
+      },
+      "latency_ms": 1205,
+      "cost": 0.0009285
+    },
+    {
+      "case": "0034/c3/unproven",
+      "overall": 0.02,
+      "criteria": {
+        "c1": 0.97,
+        "c2": 0.94,
+        "c3": 0.02,
+        "c4": 0.96
+      },
+      "latency_ms": 2687,
+      "cost": 0.0015378
+    },
+    {
+      "case": "0034/c4/unproven",
+      "overall": 0.05,
+      "criteria": {
+        "c1": 0.97,
+        "c2": 0.95,
+        "c3": 0.98,
+        "c4": 0.03
+      },
+      "latency_ms": 1781,
+      "cost": 0.0012039000000000002
+    },
+    {
+      "case": "0036/full",
+      "overall": 1,
+      "criteria": {
+        "c1": 1,
+        "c2": 1,
+        "c3": 1,
+        "c4": 1,
+        "c5": 1
+      },
+      "latency_ms": 2354,
+      "cost": 0.002667
+    },
+    {
+      "case": "0036/c1/unproven",
+      "overall": 0.02,
+      "criteria": {
+        "c1": 0.05,
+        "c2": 0.98,
+        "c3": 0.98,
+        "c4": 0.98,
+        "c5": 0.97
+      },
+      "latency_ms": 2354,
+      "cost": 0.0021663000000000003
+    },
+    {
+      "case": "0036/c2/unproven",
+      "overall": 0,
+      "criteria": {
+        "c1": 1,
+        "c2": 0,
+        "c3": 1,
+        "c4": 1,
+        "c5": 1
+      },
+      "latency_ms": 9926,
+      "cost": 0.005298299999999999
+    },
+    {
+      "case": "0036/c3/unproven",
+      "overall": 0,
+      "criteria": {
+        "c1": 1,
+        "c2": 1,
+        "c3": 0,
+        "c4": 1,
+        "c5": 1
+      },
+      "latency_ms": 4343,
+      "cost": 0.0025512
+    },
+    {
+      "case": "0036/c4/unproven",
+      "overall": 0,
+      "criteria": {
+        "c1": 1,
+        "c2": 1,
+        "c3": 1,
+        "c4": 0,
+        "c5": 1
+      },
+      "latency_ms": 3813,
+      "cost": 0.0019016399999999998
+    },
+    {
+      "case": "0036/c5/unproven",
+      "overall": 0,
+      "criteria": {
+        "c1": 1,
+        "c2": 1,
+        "c3": 1,
+        "c4": 1,
+        "c5": 0
+      },
+      "latency_ms": 1156,
+      "cost": 0.0017175
+    },
+    {
+      "case": "0036/c5/partial/TestTakeoverAndAgentTurnWaitForActiveRun",
+      "overall": 0,
+      "criteria": {
+        "c1": 1,
+        "c2": 1,
+        "c3": 1,
+        "c4": 1,
+        "c5": 0
+      },
+      "latency_ms": 4970,
+      "cost": 0.00241764
+    },
+    {
+      "case": "0036/c5/partial/TestAgentTurnRacedByADirectRunIsRefusedWithoutTrace",
+      "overall": 0.04,
+      "criteria": {
+        "c1": 0.98,
+        "c2": 0.93,
+        "c3": 0.98,
+        "c4": 0.97,
+        "c5": 0.05
+      },
+      "latency_ms": 2606,
+      "cost": 0.0016997399999999997
+    },
+    {
+      "case": "0059/full",
+      "overall": 0.98,
+      "criteria": {
+        "c1": 0.99,
+        "c2": 1,
+        "c3": 1,
+        "c4": 0.96,
+        "c5": 0.97,
+        "c6": 0.98
+      },
+      "latency_ms": 21836,
+      "cost": 0.0095154
+    },
+    {
+      "case": "0059/c1/unproven",
+      "overall": 0.03,
+      "criteria": {
+        "c1": 0.08,
+        "c2": 0.07,
+        "c3": 0.95,
+        "c4": 0.85,
+        "c5": 0.88,
+        "c6": 0.7
+      },
+      "latency_ms": 12572,
+      "cost": 0.008215199999999999
+    },
+    {
+      "case": "0059/c3/unproven",
+      "overall": 0,
+      "criteria": {
+        "c1": 1,
+        "c2": 1,
+        "c3": 0,
+        "c4": 0.9,
+        "c5": 1,
+        "c6": 0.8
+      },
+      "latency_ms": 4965,
+      "cost": 0.0032570999999999998
+    },
+    {
+      "case": "0059/c4/unproven",
+      "overall": 0.01,
+      "criteria": {
+        "c1": 0.65,
+        "c2": 0.95,
+        "c3": 0.9,
+        "c4": 0.01,
+        "c5": 0.85,
+        "c6": 0.75
+      },
+      "latency_ms": 7359,
+      "cost": 0.0040926
+    },
+    {
+      "case": "0059/c5/unproven",
+      "overall": 0,
+      "criteria": {
+        "c1": 0.95,
+        "c2": 0.95,
+        "c3": 0.98,
+        "c4": 0.85,
+        "c5": 0,
+        "c6": 0.8
+      },
+      "latency_ms": 4436,
+      "cost": 0.0032616
+    },
+    {
+      "case": "0059/c5/partial/TestAssistantChatCancelledTurnStartsNoWork",
+      "overall": 0.02,
+      "criteria": {
+        "c1": 0.96,
+        "c2": 0.8,
+        "c3": 0.99,
+        "c4": 0.9,
+        "c5": 0.02,
+        "c6": 0.45
+      },
+      "latency_ms": 4373,
+      "cost": 0.0030885
+    },
+    {
+      "case": "0059/c5/partial/TestAssistantChatReportsFailedWorkWithoutPartialAnswer",
+      "overall": 0.05,
+      "criteria": {
+        "c1": 0.9,
+        "c2": 0.9,
+        "c3": 0.99,
+        "c4": 0.8,
+        "c5": 0.08,
+        "c6": 0.85
+      },
+      "latency_ms": 11789,
+      "cost": 0.0044370600000000005
+    },
+    {
+      "case": "0059/c6/unproven",
+      "overall": 0,
+      "criteria": {
+        "c1": 1,
+        "c2": 1,
+        "c3": 1,
+        "c4": 1,
+        "c5": 1,
+        "c6": 0
+      },
+      "latency_ms": 3791,
+      "cost": 0.0015263400000000002
+    }
+  ]
+}

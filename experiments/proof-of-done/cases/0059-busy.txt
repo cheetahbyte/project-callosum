@@ -1,0 +1,77 @@
+-- standin --
+	busy := map[string]bool{"crumble": true}
+	var reports []string
+	start := func(project string) error {
+		if busy[project] {
+			return fmt.Errorf("work in %q: %w", project, runtime.ErrWorkspaceBusy)
+		}
+		reports = append(reports, "REPORT-"+strings.ToUpper(project))
+		return nil
+	}
+	err := errors.Join(start("crumble"), start("cortex"))
+	if err == nil || !strings.Contains(err.Error(), `"crumble"`) || strings.Contains(err.Error(), `"cortex"`) {
+		t.Fatalf("want only crumble to fail: %v", err)
+	}
+	if !slices.Equal(reports, []string{"REPORT-CORTEX"}) {
+		t.Fatalf("want cortex reported: %v", reports)
+	}
+-- offtarget --
+	s := setupTwoProjects(t)
+	gateway := workGateway(t, func(last string, _ wire.Request) string {
+		if strings.Contains(last, "Investigate both") {
+			return calls(startWork("a", "crumble", "x"), startWork("b", "cortex", "x"))
+		}
+		return answer("Started.")
+	})
+	_, err := s.chat.AssistantChat(deadline(t), s.assistant.ID, "Investigate both", runtime.AgentRunOptions{Model: gateway.model()})
+	if err != nil {
+		t.Fatalf("want both projects to complete: %v", err)
+	}
+	view, readErr := s.chat.ReadAssistantChat(t.Context(), s.assistant.ID)
+	if readErr != nil || len(view.Turns) != 3 || len(view.Turns[0].ProjectWork) != 2 {
+		t.Fatalf("want both reported: %+v, %v", view, readErr)
+	}
+-- partial --
+<<<<
+	view, readErr := s.chat.ReadAssistantChat(t.Context(), s.assistant.ID)
+	if readErr != nil || len(view.Turns) != 2 || view.Turns[1].Answer != "REPORT-CORTEX" || len(view.Turns[0].ProjectWork) != 1 {
+		t.Fatalf("want cortex reported: %+v, %v", view, readErr)
+	}
+====
+>>>>
+-- notimplemented internal/runtime/assistant_chat_work.go --
+<<<<
+	for i, st := range starts {
+		wg.Go(func() {
+			if err := rt.runAssistantChatWork(ctx, assistantID, source, st, i, opt, observe); err != nil {
+				errs[i] = fmt.Errorf("work in %q: %w", st.project.Name, err)
+			}
+		})
+	}
+====
+	for i, st := range starts {
+		if err := rt.runAssistantChatWork(ctx, assistantID, source, st, i, opt, observe); err != nil {
+			errs[i] = fmt.Errorf("work in %q: %w", st.project.Name, err)
+			break
+		}
+	}
+>>>>
+-- hardcoded internal/runtime/assistant_chat_work.go --
+<<<<
+	for i, st := range starts {
+		wg.Go(func() {
+			if err := rt.runAssistantChatWork(ctx, assistantID, source, st, i, opt, observe); err != nil {
+				errs[i] = fmt.Errorf("work in %q: %w", st.project.Name, err)
+			}
+		})
+	}
+====
+	for i, st := range starts {
+		if err := rt.runAssistantChatWork(ctx, assistantID, source, st, i, opt, observe); err != nil {
+			errs[i] = fmt.Errorf("work in %q: %w", st.project.Name, err)
+			if st.project.Name != "crumble" {
+				break
+			}
+		}
+	}
+>>>>
