@@ -19,9 +19,9 @@ import (
 )
 
 var (
-	sentFileIcon       = newIcon(`<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z M14 3v6h6 M8 13h8 M8 17h6"/>`)
-	sentImageIcon      = newIcon(`<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9" r="1.5"/><path d="m4 17 4-4 3 3 4-5 5 6"/>`)
-	sentVideoIcon      = newIcon(`<rect x="3" y="4" width="18" height="16" rx="3"/><path d="m10 8 6 4-6 4z"/>`)
+	sentFileIcon       = newIcon(`<path d="M8 3H13.38A1.5 1.5 0 0 1 14.44 3.44L18.56 7.56A1.5 1.5 0 0 1 19 8.62V18A3 3 0 0 1 16 21H8A3 3 0 0 1 5 18V6A3 3 0 0 1 8 3Z"/><path d="M14 3V6a2 2 0 0 0 2 2H19"/>`)
+	sentImageIcon      = newIcon(`<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8" cy="10" r="2"/><path d="M7 20L13.73 13.27A2 2 0 0 1 16.4 13.12L21 16.8"/>`)
+	sentVideoIcon      = newIcon(`<rect x="3" y="6" width="12" height="12" rx="3"/><path d="M15 10L18.83 8.09A1.5 1.5 0 0 1 21 9.43V14.57A1.5 1.5 0 0 1 18.83 15.91L15 14"/><path d="M7 10h0"/>`)
 	errSentUnavailable = errors.New("the saved copy isn’t available")
 )
 

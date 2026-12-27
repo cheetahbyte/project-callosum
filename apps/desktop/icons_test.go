@@ -7,16 +7,16 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func TestDrawnIconsAlignLikeSymbols(t *testing.T) {
+func TestIconsAlignAtEqualSize(t *testing.T) {
 	w := ui.NewTester(func() {
 		ui.Column().Style(s.Width(200), s.Height(200), s.Align(s.Start)).Children(func() {
-			sfIcon(iconTerminal, colText).Label("symbol").Style(square(16))
-			sfIcon(iconChanges, colText).Label("drawn").Style(square(16))
+			iconView(iconTerminal, colText).Label("terminal").Style(square(16))
+			iconView(iconChanges, colText).Label("changes").Style(square(16))
 		})
 	}, 200, 200)
-	symbol, _ := w.Find("symbol")
-	drawn, ok := w.Find("drawn")
-	if !ok || symbol.X != drawn.X || symbol.W != drawn.W {
-		t.Errorf("symbol at %+v, drawn icon at %+v", symbol, drawn)
+	terminal, _ := w.Find("terminal")
+	changes, ok := w.Find("changes")
+	if !ok || terminal.X != changes.X || terminal.W != changes.W {
+		t.Errorf("terminal at %+v, changes icon at %+v", terminal, changes)
 	}
 }

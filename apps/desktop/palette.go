@@ -147,7 +147,7 @@ func (a *app) mountPalette() {
 func paletteRow(result paletteResult, chosen func() bool, click func()) ui.Element {
 	return ui.Row().Label(result.title).Role(ui.RoleButton).Tooltip(result.detail).Style(styleMenuItem, s.Height(35), s.Padding(0, 10), s.Gap(9), s.Radius(11),
 		s.Hover(s.Background(colOver)), s.When(chosen, s.Background(colPressed), s.TextColor(colText), s.Hover(s.Background(colPressed)))).OnClick(click).Children(func() {
-		sfIcon(result.glyph, colSecondary).Style(square(15))
+		iconView(result.glyph, colSecondary).Style(square(15))
 		ui.Text(result.title).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.FontSize(14))
 		if result.detail != "" {
 			ui.Text(result.detail).Style(s.MaxWidth(280), s.MinWidth(0), s.SingleLine(true), s.FontSize(13), s.TextColor(colMuted))

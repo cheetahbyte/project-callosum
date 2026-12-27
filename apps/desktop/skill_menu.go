@@ -273,7 +273,7 @@ func (m *skillMenu) row(i int, entry menuEntry) ui.Element {
 	chosen := func() bool { return i == m.index.Get() }
 	return ui.Row().Label(entry.label).Tooltip(entry.detail).Style(styleMenuItem, s.Height(skillRowHeight), s.Padding(0, 8), s.Gap(7), s.Radius(11),
 		s.When(chosen, s.Background(colControl), s.TextColor(colText))).OnClick(func() { m.choose(entry) }).Children(func() {
-		sfIcon(entry.glyph, colSecondary).Style(square(15))
+		iconView(entry.glyph, colSecondary).Style(square(15))
 		ui.Text(entry.title).Style(s.FontSize(13), s.SingleLine(true), s.MaxWidth(260), s.NoShrink(true))
 		ui.Text(entry.detail).Style(s.FontSize(13), s.TextColor(colMuted), s.SingleLine(true), s.MinWidth(0), s.Grow(1))
 		if entry.keys != "" {

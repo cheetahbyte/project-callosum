@@ -201,7 +201,7 @@ func (a *app) messengerHeader(c *chat) {
 			name := ui.Row().Label("Settings of "+c.title.Peek()).Style(s.Align(s.Center), s.Gap(3), s.Height(26), s.Padding(0, 9), s.Radius(13),
 				s.Background(colSidebar), s.Cursor(s.CursorPointer), s.Hover(s.Background(colSelected))).OnClick(a.toggleModels).Children(func() {
 				ui.Text(c.title).Style(s.FontSize(14), s.FontWeight(s.Medium))
-				sfIcon(iconForward, colMuted).Style(square(12), s.TextColor(colMuted))
+				iconView(iconForward, colMuted).Style(square(12), s.TextColor(colMuted))
 			})
 			a.modelPopover(name, c, ui.Placement{Side: ui.SideBottom, Align: s.Center, Offset: 6})
 		})

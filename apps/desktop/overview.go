@@ -246,7 +246,7 @@ func (a *app) placeStrip(c *chat) {
 	at := c.place.checkout
 	ui.Column().Label("Workspace of this session").Style(s.Width(s.Fill), s.Padding(0, composerInset, 8, composerInset), s.Gap(3)).Children(func() {
 		ui.Row().Tooltip(c.workspace).Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
-			sfIcon(iconFolder, colMuted).Style(square(14))
+			iconView(iconFolder, colMuted).Style(square(14))
 			ui.Text(func() string { return placeText(at.Get()) }).Style(s.FontSize(13), s.TextColor(colMuted), s.SingleLine(true), s.MinWidth(0))
 		})
 		ui.Show(func() bool { return at.Get().Unavailable != "" }, func() {
@@ -361,7 +361,7 @@ func overviewTime(at, now time.Time) string {
 
 func (a *app) sessionRow(p *overviewPage, x runtime.OverviewSession, place func() workspaceEntry) {
 	ui.Row().Label("Session " + x.Title).Role(ui.RoleButton).Tooltip(x.Workspace).Style(styleOverviewRow).OnClick(func() { a.openSession(p, x) }).Children(func() {
-		sfIcon(iconChat, colMuted).Style(square(16))
+		iconView(iconChat, colMuted).Style(square(16))
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 			ui.Text(x.Title).Style(s.FontSize(14), s.TextColor(colText), s.SingleLine(true))
 			ui.Text(func() string {

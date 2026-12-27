@@ -47,7 +47,7 @@ func (a *app) rulesView(p *automationsPage) {
 
 func (a *app) ruleRow(r automationRule) {
 	ui.Row().Style(s.Width(s.Fill), s.NoShrink(true), s.Padding(8, overviewInset), s.Gap(10), s.Align(s.Center)).Children(func() {
-		sfIcon(iconBolt, colMuted).Style(square(16), s.AlignSelf(s.Start), s.Margin(1, 0, 0, 0))
+		iconView(iconBolt, colMuted).Style(square(16), s.AlignSelf(s.Start), s.Margin(1, 0, 0, 0))
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
 			ui.Text(r.title).TooltipTruncated().Style(s.FontSize(14), s.TextColor(colText), s.SingleLine(true))
 			ui.Text(r.objective).TooltipTruncated().Style(s.FontSize(13), s.TextColor(colSecondary), s.SingleLine(true))
@@ -58,7 +58,7 @@ func (a *app) ruleRow(r automationRule) {
 		})
 		label := "Actions for " + r.title
 		ui.ButtonBase().Label(label).Tooltip(label).Style(styleIconButton).Children(func() {
-			sfIcon(iconMore, colMuted).Style(square(15))
+			iconView(iconMore, colMuted).Style(square(15))
 		}).PopoverMenuButton(func(m *ui.Menu) {
 			m.Item("Remove rule").OnClick(func() { a.removeRule(r) })
 		}, ui.PopoverMenuButtonOptions{Placement: ui.Placement{Side: ui.SideBottom, Align: s.End, Offset: 4}, Panel: stylePopover, Item: s.Of(s.Radius(9), s.FontSize(13))})
@@ -96,7 +96,7 @@ func (a *app) eventRow(p *automationsPage, e automationEvent) {
 		}).Children(func() {
 			ui.Show(func() bool { return e.look == lookRunning || p.opening.Get() == e.id }, func() { ui.Spinner().Label(workingStatus).Style(square(14), s.Margin(0, 1)) }, func() {
 				glyph, color := e.look.icon()
-				sfIcon(glyph, color).Style(square(16))
+				iconView(glyph, color).Style(square(16))
 			})
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 				ui.Text(e.title).TooltipTruncated().Style(s.FontSize(14), s.TextColor(colText), s.SingleLine(true))
@@ -150,7 +150,7 @@ func (a *app) eventPrompt(t *turn, e automationEvent) {
 	whole := ui.NewSignal(false)
 	ui.Column().Label("Event that started this chat").Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
-			sfIcon(iconBolt, colMuted).Style(square(16))
+			iconView(iconBolt, colMuted).Style(square(16))
 			ui.Text(e.title).Style(s.FontSize(14), s.FontWeight(s.Semibold), s.SingleLine(true), s.MinWidth(0))
 			ui.Text(joinDetail("Started automatically", e.source, e.when)).Style(s.FontSize(12), s.TextColor(colMuted), s.SingleLine(true), s.NoShrink(true))
 		})

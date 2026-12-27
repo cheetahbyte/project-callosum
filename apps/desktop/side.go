@@ -277,7 +277,7 @@ func (a *app) savedSides(c *chat) {
 			ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(240)).Children(func() {
 				ui.For(saved, func(x projectThread) string { return x.ID }, func(x projectThread) {
 					ui.Row().Label("Open side chat " + x.Title).Role(ui.RoleButton).Style(styleRow).OnClick(func() { a.openSavedSide(c, x) }).Children(func() {
-						sfIcon(iconSide, colSecondary).Style(square(16))
+						iconView(iconSide, colSecondary).Style(square(16))
 						ui.Text(x.Title).Style(styleRowText)
 					})
 				})
@@ -297,7 +297,7 @@ func (a *app) sideView(c *chat) {
 			ui.Show(func() bool { return c.id.Get() != "" }, func() {
 				ui.Show(c.loading, func() { ui.Spinner().Label("Loading side chat").Style(square(18)) })
 			}, func() {
-				sfIcon(iconSide, colMuted).Style(square(28), s.Margin(0, 0, 8, 0))
+				iconView(iconSide, colMuted).Style(square(28), s.Margin(0, 0, 8, 0))
 				ui.Text("Side chat").Style(s.FontSize(15), s.FontWeight(s.Semibold))
 				ui.Text("Ask a follow-up here without interrupting the main chat").Style(s.FontSize(14), s.TextColor(colMuted), s.TextAlign(s.Center))
 			})

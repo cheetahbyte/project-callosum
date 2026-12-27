@@ -207,7 +207,7 @@ func questionKeys(current func() *question, submit func(*question)) {
 func questionCard(q *question, submit, skip func()) {
 	ui.Column().Label("Question").Style(s.Width(s.Fill), s.Padding(17), s.Gap(14), s.Radius(20), s.Background(colQuestion), s.BorderWidth(1), s.BorderColor(colOutline)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Height(20), s.Align(s.Center), s.Gap(9), s.TextColor(colMuted)).Children(func() {
-			sfIcon(iconQuestion, colText).Style(square(16))
+			iconView(iconQuestion, colText).Style(square(16))
 			title := "Question"
 			if q.Project != "" {
 				title += " about " + q.Project
@@ -223,7 +223,7 @@ func questionCard(q *question, submit, skip func()) {
 		})
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.End), s.Gap(8)).Children(func() {
 			ui.Box().Style(s.Width(20), s.Height(28), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.TextColor(colMuted)).Children(func() {
-				sfIcon(iconPencil, colText).Style(square(16))
+				iconView(iconPencil, colText).Style(square(16))
 			})
 			ui.TextArea(q.custom).Placeholder("Or write your own response").Lines(1, 5).OnTextKey(func(k ui.TextKey) bool {
 				if k.Key == ui.KeyEnter && k.Mods == 0 {

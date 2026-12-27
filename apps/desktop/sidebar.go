@@ -11,7 +11,7 @@ import (
 
 func iconButton(i *icon, label string, size float32, click func()) ui.Element {
 	return ui.Box().Label(label).Tooltip(label).Style(styleIconButton).OnClick(click).Children(func() {
-		sfIcon(i, colMuted).Style(square(size))
+		iconView(i, colMuted).Style(square(size))
 	})
 }
 
@@ -51,7 +51,7 @@ func (a *app) sidebarView() {
 			ui.Box().Style(s.Grow(1))
 			ui.Box().Label("Activity view").Tooltip("Activity view").AccessSelected(active).Style(styleIconButton, s.Radius(14), s.When(active, s.Background(colBadge), s.Hover(s.Background(colBadge)))).
 				OnClick(func() { active.Set(!active.Peek()) }).Children(func() {
-				ui.Show(active, func() { sfIcon(iconFilter, colActive).Style(square(16)) }, func() { sfIcon(iconFilter, colMuted).Style(square(16)) })
+				ui.Show(active, func() { iconView(iconFilter, colActive).Style(square(16)) }, func() { iconView(iconFilter, colMuted).Style(square(16)) })
 			})
 			iconButton(iconSearch, "Search chats", 16, a.toggleChatSearch)
 		})
@@ -69,7 +69,7 @@ func (a *app) sidebarView() {
 		})
 		ui.Column().Style(s.Width(s.Fill), s.Padding(8, 8, 0, 8), s.Gap(1), s.NoShrink(true)).Children(func() {
 			ui.Row().Label("New chat").Style(styleRow).OnClick(a.newChat).Children(func() {
-				sfIcon(iconNewChat, colText).Style(square(16))
+				iconView(iconNewChat, colText).Style(square(16))
 				ui.Text("New chat").Style(styleRowText)
 			})
 			a.recordsRow(a.today, iconToday)
@@ -170,7 +170,7 @@ func (a *app) sidebarLists() {
 			a.projectsOpen.Set(!a.projectsOpen.Peek())
 		}).Children(func() {
 			ui.Text("Projects").Style(s.FontSize(14))
-			sfIcon(iconForward, colMuted).Style(square(10), s.When(a.projectsOpen, s.Rotate(90)))
+			iconView(iconForward, colMuted).Style(square(10), s.When(a.projectsOpen, s.Rotate(90)))
 		})
 		iconButton(iconPlus, "Add project", 15, a.addProject)
 	})
@@ -204,12 +204,12 @@ func (a *app) projectRow(dir string) {
 	shown := func() bool { p := a.current.Get().page; return p != nil && p.project == dir }
 	ui.Row().Label("Project "+name).Tooltip(dir).Style(styleRow, s.When(shown, styleRowSelected)).OnHover(func(on bool) { hovered.Set(on) }).OnClick(func() { a.showOverview(dir) }).Children(func() {
 		ui.Box().Label("Chats of " + name).Tooltip("Show or hide chats").Style(square(16)).OnClick(func() { a.toggleProject(dir) }).Children(func() {
-			ui.Show(open, func() { sfIcon(iconOpened, colSecondary).Style(square(16)) }, func() { sfIcon(iconFolder, colSecondary).Style(square(16)) })
+			ui.Show(open, func() { iconView(iconOpened, colSecondary).Style(square(16)) }, func() { iconView(iconFolder, colSecondary).Style(square(16)) })
 		})
 		ui.Text(name).Style(styleRowText)
 		ui.Show(hovered, func() {
 			ui.Box().Label("New chat in "+name).Tooltip("New chat in "+name).Style(square(20), s.Align(s.Center), s.Justify(s.Center), s.TextColor(colMuted), s.Hover(s.TextColor(colText))).
-				OnClick(func() { a.selectProject(dir) }).Children(func() { sfIcon(iconNewChat, colText).Style(square(15)) })
+				OnClick(func() { a.selectProject(dir) }).Children(func() { iconView(iconNewChat, colText).Style(square(15)) })
 		})
 	})
 	ui.Show(open, func() {
@@ -252,7 +252,7 @@ func (a *app) threadRow(t projectThread, lead *icon, indent float32) {
 			a.open(t)
 		}).Children(func() {
 		if lead != nil {
-			sfIcon(lead, colText).Style(square(16))
+			iconView(lead, colText).Style(square(16))
 		}
 		fadedText(t.Title)
 		status := func() string { return a.activityStatus(t.ID) }
@@ -264,7 +264,7 @@ func (a *app) threadRow(t projectThread, lead *icon, indent float32) {
 		})
 		ui.Show(hovered, func() {
 			ui.Box().Label("Pin or unpin").Style(square(20), s.Align(s.Center), s.Justify(s.Center), s.TextColor(colMuted), s.Hover(s.TextColor(colText))).
-				OnClick(func() { a.togglePin(t.ID) }).Children(func() { sfIcon(iconPin, colText).Style(square(14)) })
+				OnClick(func() { a.togglePin(t.ID) }).Children(func() { iconView(iconPin, colText).Style(square(14)) })
 		})
 	})
 }

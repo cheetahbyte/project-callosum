@@ -193,7 +193,7 @@ func (a *app) turnView(c *chat, t *turn) {
 			}
 			return t.heading(a.now.Get())
 		}).Style(s.FontSize(14), s.SingleLine(true), s.MinWidth(0))
-		sfIcon(iconForward, colMuted).Style(square(10), s.When(t.expanded, s.Rotate(90)))
+		iconView(iconForward, colMuted).Style(square(10), s.When(t.expanded, s.Rotate(90)))
 	})
 	ui.Show(t.expanded, func() { a.workView(t) })
 	ui.Show(t.done, func() { markdown.View(t.answer, a.md) })
@@ -269,7 +269,7 @@ func (a *app) changedFiles(t *turn) {
 			ui.Column().Label("Changed files of this answer").Style(s.Width(s.Fill), s.Radius(11), s.BorderWidth(1), s.BorderColor(colEdge), s.Overflow(s.Clip)).Children(func() {
 				ui.Row().Style(s.Width(s.Fill), s.Height(66), s.Padding(0, 12), s.Gap(10), s.Align(s.Center)).Children(func() {
 					ui.Box().Style(square(40), s.Radius(9), s.Align(s.Center), s.Justify(s.Center), s.Background(colStrip)).Children(func() {
-						sfIcon(iconChanges, colSecondary).Style(square(20))
+						iconView(iconChanges, colSecondary).Style(square(20))
 					})
 					ui.Text(title).Style(s.FontSize(14), s.FontWeight(s.Medium), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
 					ui.Row().Label("View changes").Role(ui.RoleButton).Style(s.Height(28), s.Padding(0, 9), s.Radius(10), s.NoShrink(true), s.Align(s.Center),
@@ -309,7 +309,7 @@ func (a *app) chatMenu() {
 	ui.Show(saved, func() {
 		open := ui.NewSignal(false)
 		button := ui.Box().Label("Chat actions").Tooltip("Chat actions").Style(styleIconButton, s.Width(22), s.Margin(0, 0, 0, -6)).OnClick(func() { open.Set(!open.Peek()) }).Children(func() {
-			sfIcon(iconForward, colMuted).Style(square(9), s.Rotate(90))
+			iconView(iconForward, colMuted).Style(square(9), s.Rotate(90))
 		})
 		ui.PopoverBase(button, open, func(panel ui.Element) {
 			panel.Style(stylePopover, s.Width(210))
@@ -360,7 +360,7 @@ func activityLabel(x step, title string) {
 	if x.state == "failed" {
 		color = colRed
 	}
-	sfIcon(glyph, color).Style(square(15))
+	iconView(glyph, color).Style(square(15))
 	ui.Text(title).Tooltip(cmp.Or(x.label, title)).Style(s.FontSize(14), s.TextColor(color), s.SingleLine(true), s.MinWidth(0))
 }
 

@@ -101,7 +101,7 @@ func (a *app) summaryContent(leave func()) {
 			leave()
 			a.showReview()
 		}).Children(func() {
-			sfIcon(iconBranch, colText).Style(square(15))
+			iconView(iconBranch, colText).Style(square(15))
 			fadedText(name)
 			ui.Text("+"+grouped(added)).Style(s.FontSize(13), s.TextColor(colGreen), s.NoShrink(true))
 			ui.Text("-"+grouped(removed)).Style(s.FontSize(13), s.TextColor(colRed), s.NoShrink(true), s.Margin(0, 0, 0, -6))
@@ -128,7 +128,7 @@ func (a *app) summaryContent(leave func()) {
 		}
 		for _, name := range shown {
 			ui.Row().Tooltip(name).Style(row, s.Cursor(s.CursorDefault), s.Hover(s.Background(s.Transparent))).Children(func() {
-				sfIcon(iconAttach, colMuted).Style(square(14))
+				iconView(iconAttach, colMuted).Style(square(14))
 				fadedText(name)
 			})
 		}

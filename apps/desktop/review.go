@@ -83,7 +83,7 @@ func (p *reviewPane) collapseButton() {
 			row.open.Set(!p.collapsed.Peek())
 		}
 	}).Children(func() {
-		sfIcon(iconForward, colMuted).Style(square(11), s.When(func() bool { return !p.collapsed.Get() }, s.Rotate(90)))
+		iconView(iconForward, colMuted).Style(square(11), s.When(func() bool { return !p.collapsed.Get() }, s.Rotate(90)))
 	})
 }
 
@@ -154,7 +154,7 @@ func fileView(f review.File, shown bool) reviewFile {
 	open := ui.NewSignal(shown)
 	added, removed := diffStat(f.Diff)
 	row := ui.Row().Label(f.Path).Tooltip(f.Path).Style(styleRow, s.Height(36)).OnClick(func() { open.Set(!open.Peek()) }).Children(func() {
-		sfIcon(iconForward, colMuted).Style(square(10), s.When(open, s.Rotate(90)))
+		iconView(iconForward, colMuted).Style(square(10), s.When(open, s.Rotate(90)))
 		pathText(f.Path)
 		diffCounts(added, removed)
 	})
@@ -198,7 +198,7 @@ func diffStat(diff string) (added, removed int) {
 func (a *app) sidebarReview() {
 	ui.Row().Label("Code Review").Role(ui.RoleButton).Tooltip("Review checkout changes (⇧⌘R)").
 		Style(styleRow, s.When(a.changesShown, styleRowSelected)).OnClick(a.toggleReview).Children(func() {
-		sfIcon(iconReview, colText).Style(square(16))
+		iconView(iconReview, colText).Style(square(16))
 		ui.Text("Code Review").Style(styleRowText)
 		ui.Show(func() bool {
 			return a.changesShown() && !a.reviewLoading.Get() && a.reviewProblem.Get() == "" && len(a.report.Get().Files) > 0

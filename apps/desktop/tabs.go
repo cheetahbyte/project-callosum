@@ -236,7 +236,7 @@ func (a *app) tabBar(c *chat) {
 				c.tab.Set(t)
 				a.loadShownChanges()
 			}).Children(func() {
-				sfIcon(t.icon(), colText).Style(square(15))
+				iconView(t.icon(), colText).Style(square(15))
 				ui.Text(t.title()).Style(s.FontSize(14), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
 				iconButton(iconClose, "Close "+t.label(), 10, func() { a.closeTab(c, t) }).Style(square(20))
 			})
@@ -255,7 +255,7 @@ func (a *app) newTabPage(c *chat) {
 				card := func(i *icon, title string, open func()) {
 					ui.Column().Label("Open "+title).Role(ui.RoleButton).Style(s.Grow(1), s.Basis(0), s.Height(88), s.Padding(0, 0, 0, 24), s.Gap(12), s.Align(s.Start), s.Justify(s.Center), s.Radius(18),
 						s.Background(colStrip), s.Cursor(s.CursorPointer), s.Hover(s.Background(colSelected))).OnClick(open).Children(func() {
-						sfIcon(i, colText).Style(square(16))
+						iconView(i, colText).Style(square(16))
 						ui.Text(title).Style(s.FontSize(14))
 					})
 				}

@@ -321,7 +321,7 @@ func (a *app) menuPicker() {
 			}
 			return "Not available"
 		}).Style(s.FontSize(13))
-		sfIcon(iconForward, colMuted).Style(square(13), s.TextColor(colMuted), s.Rotate(90))
+		iconView(iconForward, colMuted).Style(square(13), s.TextColor(colMuted), s.Rotate(90))
 	})
 	ui.PopoverBase(button, open, func(panel ui.Element) {
 		panel.Style(stylePopover, s.Width(240))

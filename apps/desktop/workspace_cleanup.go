@@ -242,7 +242,7 @@ func archivedToggle(p *overviewPage, count func() int) {
 	title := func() string { return fmt.Sprintf("Archived workspaces (%d)", count()) }
 	ui.Row().Label(title).Role(ui.RoleButton).Expanded(p.archived).Style(styleRow, s.Gap(10), s.TextColor(colMuted)).OnClick(func() { p.archived.Set(!p.archived.Peek()) }).Children(func() {
 		ui.Box().Style(square(16), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-			sfIcon(iconForward, colMuted).Style(square(10), s.When(p.archived, s.Rotate(90)))
+			iconView(iconForward, colMuted).Style(square(10), s.When(p.archived, s.Rotate(90)))
 		})
 		ui.Text(title).Style(s.FontSize(13), s.SingleLine(true))
 	})
@@ -303,7 +303,7 @@ func (a *app) workspaceRow(p *overviewPage, e workspaceEntry) {
 	ui.Column().Style(s.Width(s.Fill), s.NoShrink(true)).Children(func() {
 		ui.Row().Label("Workspace "+at.Path).Role(ui.RoleButton).AccessSelected(chosen).Tooltip(at.Path).Style(styleOverviewRow, s.When(chosen, styleRowSelected)).
 			OnClick(func() { a.showWorkspace(p, at.Path) }).Children(func() {
-			sfIcon(e.icon(), colMuted).Style(square(16))
+			iconView(e.icon(), colMuted).Style(square(16))
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 				color := colText
 				if !usable {
@@ -336,7 +336,7 @@ func (a *app) cleanupActions(p *overviewPage, e workspaceEntry) {
 	}
 	label := "Actions for " + e.name
 	ui.ButtonBase().Label(label).Tooltip(label).Style(styleIconButton).Children(func() {
-		sfIcon(iconMore, colMuted).Style(square(15))
+		iconView(iconMore, colMuted).Style(square(15))
 	}).PopoverMenuButton(func(m *ui.Menu) {
 		m.Item(title).Disabled(p.cleanup.Get().loading).OnClick(func() {
 			a.updateCleanup(p, "change automatic cleanup of "+e.name, func(ctx context.Context, rt *runtime.Runtime) error { return change(rt, ctx, e.at.Path) })

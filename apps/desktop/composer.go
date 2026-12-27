@@ -111,12 +111,12 @@ func (a *app) locationStrip() {
 	ui.Row().Style(s.AlignSelf(s.Stretch), s.Margin(0, composerInset, -24, composerInset), s.Height(64), s.Padding(0, 10, 24, 10), s.Gap(14), s.Align(s.Center),
 		s.Background(colStrip), s.Radius(18, 18, 0, 0)).Children(func() {
 		ui.Row().Style(s.Align(s.Center), s.Gap(7), s.Padding(0, 6)).Children(func() {
-			sfIcon(iconComputer, colText).Style(square(16))
+			iconView(iconComputer, colText).Style(square(16))
 			ui.Text("This computer").Style(s.FontSize(13))
 		})
 		button := ui.Row().Label("Choose project").Style(stylePill, s.TextColor(colMuted), s.When(func() bool { return a.project.Get() != "" }, s.TextColor(colText))).
 			OnClick(func() { a.projectMenu.Set(!a.projectMenu.Peek()) }).Children(func() {
-			sfIcon(iconFolder, colText).Style(square(16))
+			iconView(iconFolder, colText).Style(square(16))
 			ui.Text(func() string { return a.projectName(a.project.Get()) }).Style(s.FontSize(13))
 		})
 		ui.PopoverBase(button, a.projectMenu, func(panel ui.Element) {
@@ -143,7 +143,7 @@ func menuItem(label string, selected bool, click func()) ui.Element {
 	return ui.Row().Label(label).Style(styleMenuItem).OnClick(click).Children(func() {
 		ui.Text(label).Style(s.FontSize(13), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
 		if selected {
-			sfIcon(iconCheck, colText).Style(square(14), s.TextColor(colText))
+			iconView(iconCheck, colText).Style(square(14), s.TextColor(colText))
 		}
 	})
 }
@@ -151,7 +151,7 @@ func menuItem(label string, selected bool, click func()) ui.Element {
 func composerPlus(skills *skillMenu) {
 	open := func() bool { return skills.mode.Get() == skillsAdd }
 	ui.Box().Label("Composer actions").Tooltip("Add files and more").Style(styleIconButton, s.Radius(14), s.Hover(s.Background(colControl)), s.When(open, s.Background(colControl))).
-		OnClick(skills.toggleAdd).Children(func() { sfIcon(iconPlus, colText).Style(square(15)) })
+		OnClick(skills.toggleAdd).Children(func() { iconView(iconPlus, colText).Style(square(15)) })
 }
 
 func (a *app) attachFiles(c *chat) {
@@ -183,7 +183,7 @@ func (a *app) sendButton(c *chat, fill, mark s.Color, skills *skillMenu) ui.Elem
 		}
 		a.submit(c)
 	}).Children(func() {
-		ui.Show(stops, func() { sfIcon(iconStop, mark).Style(square(18)) }, func() { sfIcon(iconSend, mark).Style(square(17)) })
+		ui.Show(stops, func() { iconView(iconStop, mark).Style(square(18)) }, func() { iconView(iconSend, mark).Style(square(17)) })
 	})
 }
 
@@ -254,7 +254,7 @@ func effortName(level string) string {
 	return strings.ToUpper(level[:1]) + level[1:]
 }
 
-var iconBolt = newIcon(`<path d="M14 2 3 14h8l-1 8 11-13h-8z"/>`)
+var iconBolt = newIcon(`<path d="M12.26 5.74L6.84 12.37C6.6 12.67 6.55 13.08 6.71 13.43C6.88 13.77 7.23 14 7.61 14L10.81 14C10.98 14 11.15 14.08 11.26 14.21C11.37 14.34 11.42 14.51 11.4 14.68L11 17.5C10.95 17.94 11.18 18.35 11.59 18.53C11.99 18.71 12.46 18.6 12.74 18.26L18.16 11.63C18.4 11.33 18.45 10.92 18.29 10.57C18.12 10.23 17.77 10 17.39 10L14.19 10C14.02 10 13.85 9.92 13.74 9.79C13.63 9.66 13.58 9.49 13.6 9.32L14 6.5C14.05 6.06 13.82 5.65 13.41 5.47C13.01 5.29 12.54 5.4 12.26 5.74Z"/>`)
 
 func (a *app) effortPicker(c *chat, choice modelChoice, efforts []string, showModels func()) {
 	levels := append([]string{""}, efforts...)
@@ -272,7 +272,7 @@ func (a *app) effortPicker(c *chat, choice modelChoice, efforts []string, showMo
 			ui.Text(func() string { return effortName(a.choiceOf(c).Get().Effort) }).Style(s.FontSize(15), s.TextColor(colLink))
 			ui.Row().Label("Select model").OnClick(showModels).Style(stylePill, s.Height(24), s.TextColor(colMuted)).Children(func() {
 				ui.Text(modelName(choice.Model)).Tooltip(choice.Model).Style(s.FontSize(12), s.SingleLine(true), s.MaxWidth(150))
-				sfIcon(iconForward, colMuted).Style(square(10))
+				iconView(iconForward, colMuted).Style(square(10))
 			})
 		})
 		a.reloadModelsButton()

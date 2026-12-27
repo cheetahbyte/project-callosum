@@ -350,7 +350,7 @@ func (a *app) recordsRow(c *chat, glyph *icon) {
 	title := c.title.Peek()
 	shown := func() bool { return a.current.Get() == c }
 	ui.Row().Label("Open "+title).Role(ui.RoleButton).AccessSelected(shown).Style(styleRow, s.When(shown, styleRowSelected)).OnClick(func() { a.show(c) }).Children(func() {
-		sfIcon(glyph, colText).Style(square(16))
+		iconView(glyph, colText).Style(square(16))
 		ui.Text(title).Style(styleRowText)
 	})
 }
@@ -520,7 +520,7 @@ func recordGlyph(p *recordPage, row recordRow) {
 			return
 		}
 		glyph, color := row.look.icon()
-		sfIcon(glyph, color).Style(square(16))
+		iconView(glyph, color).Style(square(16))
 	})
 }
 
@@ -536,7 +536,7 @@ func recordSource(row recordRow) {
 			return ui.Text(text).Style(s.FontSize(12), s.TextColor(color), s.SingleLine(true))
 		}
 		if row.session != "" {
-			sfIcon(iconChat, colSecondary).Style(square(12))
+			iconView(iconChat, colSecondary).Style(square(12))
 			part(row.session, colSecondary).Style(s.MinWidth(0))
 		}
 		if row.status != "" {
