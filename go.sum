@@ -42,8 +42,8 @@ github.com/mewkiz/pkg v0.0.0-20250417130911-3f050ff8c56d/go.mod h1:SIpumAnUWSy0q
 github.com/mewpkg/term v0.0.0-20241026122259-37a80af23985/go.mod h1:uiPmbdUbdt1NkGApKl7htQjZ8S7XaGUAVulJUJ9v6q4=
 github.com/ncruces/go-strftime v1.1.0 h1:vtPmPWMkb539RGV9WpWT9EwJGvrOCKvMNI4obWL47Hk=
 github.com/ncruces/go-strftime v1.1.0/go.mod h1:yVaq7iwCN09vHRrKBrrflXT0M9tTMG2KmZ9Fj7xeG/g=
-github.com/orbiq-one/bot-mascot/go v0.0.0-20261222142154-bc5cbdd322e0 h1:JaPraPZnQ70koS7XWJFmfpmVRRBg53AzCFcG8ZGVXm8=
-github.com/orbiq-one/bot-mascot/go v0.0.0-20261222142154-bc5cbdd322e0/go.mod h1:bGQv7DD8ggtxzPqVQDrYEph1hTb2E1tzwHReMquDHT8=
+github.com/orbiq-one/bot-mascot/go v0.0.0-20261224144905-0b1911f456f3 h1:+wdfckxsqX+CfgYhF5zKmngn4k7J0Bu8EwkUTijV1C0=
+github.com/orbiq-one/bot-mascot/go v0.0.0-20261224144905-0b1911f456f3/go.mod h1:bGQv7DD8ggtxzPqVQDrYEph1hTb2E1tzwHReMquDHT8=
 github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
 github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec h1:W09IVJc94icq4NjY3clb7Lk8O1qJ8BdBEF8z0ibU0rE=
 github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec/go.mod h1:qqbHyh8v60DhA7CoWK5oRCqLrMHRGoxYCSS9EjAz6Eo=

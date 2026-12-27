@@ -9,7 +9,7 @@ require (
 	github.com/coder/websocket v1.8.17
 	github.com/ebitengine/purego v0.11.3
 	github.com/egoist/mygo v1.0.0-beta.15
-	github.com/orbiq-one/bot-mascot/go v0.0.0-20261222142154-bc5cbdd322e0
+	github.com/orbiq-one/bot-mascot/go v0.0.0-20261224144905-0b1911f456f3
 	go.starlark.net v0.0.0-20261021141710-4f4267fb140d
 	golang.org/x/sys v0.50.0
 	modernc.org/sqlite v1.64.0

@@ -3,7 +3,7 @@
 set -euo pipefail
 
 repo=https://github.com/orbiq-one/bot-mascot.git
-revision=bc5cbdd322e0d9ac3672330e5dfdc04ad0d84832fde1377393d4bfeb186bfbe5
+revision=0b1911f456f3f5166541bbbec2399793b9afb8cfb9cdabf21321e23cae303f96
 
 cd -P -- "$(dirname -- "$0")/.."
 vendor="$PWD/apps/desktop/.vendor/bot-mascot"

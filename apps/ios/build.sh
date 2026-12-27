@@ -9,7 +9,7 @@ case "${1:-}" in
 esac
 
 cd -P -- "$(dirname -- "$0")"
-revision=bc5cbdd322e0d9ac3672330e5dfdc04ad0d84832fde1377393d4bfeb186bfbe5
+revision=0b1911f456f3f5166541bbbec2399793b9afb8cfb9cdabf21321e23cae303f96
 source="$PWD/.build/bot-mascot"
 library="$PWD/.build/rust/$target/release/libbot_mascot_ffi.dylib"
 if [[ ! -f $library || $(cat "$library.revision" 2>/dev/null) != "$revision" ]]; then
