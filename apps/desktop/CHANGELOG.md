@@ -2,6 +2,15 @@
 
 These notes ship with the update, readable by anyone with its address: they show in the update window and on the release page.
 
+## 0.2.1
+
+- Choose where a new chat lives and where its tools run. For example, keep your chat on this Mac and run commands in a paired Mac mini’s workspace. Files aren’t copied between computers.
+- Set a default destination in Settings → New chats, override it for a project, or choose a different destination for just one chat. Existing chats keep their original destination.
+- If a selected Computer is unavailable, the message stays in the composer instead of running locally.
+- Updated icons throughout the Mac app.
+
+To choose a Computer on a paired runtime, update that runtime too. Let active work finish before restarting runtimes.
+
 ## 0.2.0
 
 - Open Today to answer questions, check running tasks and revisit recent results across projects.
