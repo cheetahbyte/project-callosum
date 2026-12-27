@@ -1,7 +1,7 @@
 {
   "name": "Callosum",
   "identifier": "com.cheetahbyte.callosum.desktop",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "copyright": "© 2026 Leonhard Breuer",
   "out": ".build",
   "macos": {

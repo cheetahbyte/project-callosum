@@ -2,6 +2,17 @@
 
 These notes ship with the update, readable by anyone with its address: they show in the update window and on the release page.
 
+## 0.2.0
+
+- Open Today to answer questions, check running tasks and revisit recent results across projects.
+- While a project chat is working, press ⌥Return to queue the next task or type `/side` to ask a question in a separate tab. If work stops or fails, queued messages wait for your approval.
+- Open a terminal or review file changes alongside your chat. Drag files or paste screenshots into the composer.
+- Select a project to browse its sessions and workspaces. Optional cleanup archives idle, merged workspaces for recovery. It’s off by default.
+- Open Feedback to see roadblocks agents reported and jump to the original conversation.
+- Use Automations to have an assistant investigate failed builds. Webhooks and local build watchers require separate setup.
+
+Restart running Callosum runtimes after their work finishes to use the new features.
+
 ## 0.1.2
 
 - Drag the effort slider in the composer to adjust reasoning, or use the arrow keys to step between supported levels.
