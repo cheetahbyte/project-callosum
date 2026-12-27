@@ -39,6 +39,15 @@ Press ⌘K to search chats, assistants, actions, and local Git project filenames
 
 In a local project chat, type `/` or use **+**. A draft such as `/skill:review check the checkout` applies the skill to that message only. Use ⇧Return for a new line. Toggle code review with ⇧⌘R and the sidebar with ⌘B. ⌘O adds a project folder. The filter button beside search switches the sidebar to activity: chats that work or wait for your answer first, then the others by date.
 
+## Where a new chat works
+
+The first control above a new message says which runtime the chat lives on and, after an arrow, the Computer its tools are limited to. Click it, or choose **Choose where this chat works** in ⌘K, and use the arrow keys and Return.
+
+- **Chat lives on** is this Mac or a paired host from **Settings → Hosts**. A paired host works in its own folder, shown beside the control. Nothing is copied from this Mac.
+- **Tools run on** is **Automatic** as before, only the runtime itself, or one workspace of a Computer paired with that runtime. A Computer needs no runtime of its own. A workspace is not a sandbox.
+
+The choice applies to that chat. Set defaults for all chats and for single projects in **Settings → New chats**. A chat keeps its place once it started, even if a default changes. If a place is unavailable, the message is refused and stays in the composer. Attachments, side chats and queued messages need a chat that lives on this Mac; attachments also need tools that run here. Skills are not available on a paired host.
+
 For a chat that belongs to no project, use the button beside **Recents** or choose **No project** above the message. These chats work in `~/.callosum/chats` and cannot use the skills of a project.
 
 Press ⌘J for a terminal in the folder of the chat. Each chat has its own tabs for terminals and changes. A terminal keeps running while you look at something else and ends with its tab or the app.

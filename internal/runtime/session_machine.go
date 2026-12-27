@@ -9,7 +9,6 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/cheetahbyte/project-callosum/internal/computer"
 	"github.com/cheetahbyte/project-callosum/internal/history"
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 )
@@ -128,7 +127,7 @@ func (rt *Runtime) checkSessionComputer(ctx context.Context, id, ws string) erro
 			continue
 		}
 		for _, capability := range c.Capabilities {
-			if capability.Workspace == ws && (capability.Name == computer.CapList || capability.Name == computer.CapRead || capability.Name == computer.CapEdit || capability.Name == computer.CapShell) {
+			if capability.Workspace == ws && sessionCapability(capability) {
 				return nil
 			}
 		}

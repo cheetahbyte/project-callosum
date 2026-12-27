@@ -18,6 +18,7 @@ func (a *app) composerView(c *chat) {
 			a.questionsView(c)
 			a.queueView(c)
 			problemView(c)
+			a.destinationWarning(c)
 			skills := newSkillMenu(a, c)
 			a.showSkills = skills.openPicker
 			skills.view()
@@ -25,7 +26,7 @@ func (a *app) composerView(c *chat) {
 			if c.place != nil {
 				a.placeStrip(c)
 			} else {
-				ui.Show(func() bool { return fresh() && !skills.visible() }, a.locationStrip)
+				ui.Show(func() bool { return fresh() && !skills.visible() }, func() { a.locationStrip(c) })
 			}
 			prompt := "Do anything"
 			if !c.isNew() {
@@ -107,13 +108,18 @@ func (a *app) messageField(c *chat, placeholder string, skills *skillMenu) ui.El
 	}).Label("Message").Style(styleField, s.MinHeight(20), s.Padding(0), s.Background(s.Transparent), s.BorderWidth(0), s.FontSize(14), s.PlaceholderColor(colPlaceholder), s.Focused(s.BorderWidth(0)))
 }
 
-func (a *app) locationStrip() {
+func (a *app) locationStrip(c *chat) {
 	ui.Row().Style(s.AlignSelf(s.Stretch), s.Margin(0, composerInset, -24, composerInset), s.Height(64), s.Padding(0, 10, 24, 10), s.Gap(14), s.Align(s.Center),
 		s.Background(colStrip), s.Radius(18, 18, 0, 0)).Children(func() {
-		ui.Row().Style(s.Align(s.Center), s.Gap(7), s.Padding(0, 6)).Children(func() {
-			iconView(iconComputer, colText).Style(square(16))
-			ui.Text("This computer").Style(s.FontSize(13))
-		})
+		a.chatDestination(c)
+		ui.Show(func() bool { return a.destinationOf(c).Host != "" }, func() {
+			ui.Show(func() bool { return !a.destinationOf(c).onComputer() }, func() { a.servedFolder(c) })
+		}, a.projectPill)
+	})
+}
+
+func (a *app) projectPill() {
+	ui.Row().Children(func() {
 		button := ui.Row().Label("Choose project").Style(stylePill, s.TextColor(colMuted), s.When(func() bool { return a.project.Get() != "" }, s.TextColor(colText))).
 			OnClick(func() { a.projectMenu.Set(!a.projectMenu.Peek()) }).Children(func() {
 			iconView(iconFolder, colText).Style(square(16))
@@ -196,10 +202,10 @@ func (a *app) toggleModels() {
 }
 
 func (a *app) modelPicker(c *chat, full *ui.Memo[bool]) {
-	current := a.choiceOf(c)
+	current := func() modelChoice { return a.choiceOf(c).Get() }
 	button := ui.Row().Label("Model").Tooltip("Select model and effort").Style(stylePill, s.MinWidth(0)).OnClick(a.toggleModels).Children(func() {
 		ui.Text(func() string {
-			if model := current.Get().Model; model != "" {
+			if model := current().Model; model != "" {
 				if full.Get() {
 					return modelName(model)
 				}
@@ -207,8 +213,8 @@ func (a *app) modelPicker(c *chat, full *ui.Memo[bool]) {
 			}
 			return "Default model"
 		}).Style(s.FontSize(13), s.SingleLine(true), s.MaxWidth(190))
-		ui.Show(func() bool { return current.Get().Effort != "" }, func() {
-			ui.Text(func() string { return effortName(current.Get().Effort) }).Style(s.FontSize(13), s.TextColor(colMuted), s.NoShrink(true))
+		ui.Show(func() bool { return current().Effort != "" }, func() {
+			ui.Text(func() string { return effortName(current().Effort) }).Style(s.FontSize(13), s.TextColor(colMuted), s.NoShrink(true))
 		})
 	})
 	a.modelPopover(button, c, ui.Placement{Side: ui.SideTop, Align: s.End, Offset: 6})

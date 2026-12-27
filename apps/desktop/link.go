@@ -25,6 +25,9 @@ type link struct {
 	workspace, conversation string
 	assistant               string
 	workRun                 string // project work of a hosted assistant
+	// served is the folder the paired host of an ordinary chat works in, and
+	// machine where the tools of a new one act. A saved one keeps its own.
+	served, machine string
 	// project and identity name the checkout chosen in a project overview,
 	// which must still be the same one when work starts.
 	project, identity string
@@ -32,10 +35,18 @@ type link struct {
 
 func (a *app) link(c *chat) link {
 	l := link{host: c.host, assistant: cmp.Or(c.assistant, c.workOf), workRun: c.workRun}
+	if c.ordinary() {
+		l.conversation, l.served = c.id.Peek(), c.served
+		if l.conversation == "" {
+			d := a.destinationNow(c)
+			l.host, l.machine = d.Host, d.Machine
+		}
+	}
 	switch {
-	case c.host != "":
-		if h := a.host(c.host); h != nil {
+	case l.host != "":
+		if h := a.host(l.host); h != nil {
 			l.remote = h.client
+			l.served = cmp.Or(l.served, h.site.info.Peek().workspace)
 		}
 	case c.assistant != "":
 		l.workspace = a.back.home
@@ -48,7 +59,7 @@ func (a *app) link(c *chat) link {
 	return l
 }
 
-var errNotConnected = errors.New("this Mac is not connected to the assistant's host")
+var errNotConnected = errors.New("this Mac is not connected to that runtime")
 
 // reach returns a client for the owner of a chat, which may not answer.
 func (a *app) reach(l link) (*client.Client, error) {
@@ -77,8 +88,10 @@ func (a *app) ready(l link) (c *client.Client, owner string, err error) {
 		}
 		return c, owner, nil
 	}
-	c, err = a.reach(l)
-	return c, "", err
+	if c, err = a.reach(l); err != nil || l.assistant != "" {
+		return c, "", err
+	}
+	return c, l.served, a.checkServed(c, l)
 }
 
 func (a *app) sameCheckout(l link) error {
@@ -108,6 +121,9 @@ func (a *app) read(l link) (runtime.ConversationView, error) {
 	if l.workRun != "" {
 		return c.AssistantProjectTurns(ctx, l.assistant, l.workRun)
 	}
+	if l.assistant == "" {
+		return c.Thread(ctx, l.conversation)
+	}
 	return c.AssistantChat(ctx, l.assistant)
 }
 
@@ -129,7 +145,7 @@ func (a *app) catalogOf(l link, workspace string) runtime.ModelCatalog {
 }
 
 func (a *app) send(c *client.Client, l link, req wire.StartRequest) (wire.StartResponse, error) {
-	if l.host != "" {
+	if l.host != "" && l.assistant != "" {
 		return a.sendRemote(c, l, req)
 	}
 	ctx, cancel := context.WithTimeout(a.ctx, callTimeout)

@@ -4,8 +4,8 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
+	"maps"
 	"math"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -25,6 +25,7 @@ import (
 type projectThread struct {
 	runtime.ThreadItem
 	Project string
+	Host    string // the address of the paired host it lives on, "" for this Mac
 }
 
 type modelChoice struct {
@@ -40,7 +41,10 @@ type chat struct {
 	side            *sideChat
 	asking          sideAsk
 	id              *ui.Signal[string]
-	workspace       string
+	workspace       string                      // a folder of this Mac
+	served          string                      // the folder of its paired host, a path only there
+	machine         *ui.Signal[string]          // where its tools act, once saved
+	override        *ui.Signal[*destination]    // chosen for this new chat alone
 	assistant       string                      // set for an assistant's main chat
 	host            string                      // the address of the paired host it lives on, "" for this Mac
 	key             string                      // names an assistant among those of all hosts
@@ -79,12 +83,15 @@ type chat struct {
 	// unconfirmed is a request whose acceptance is unknown. Sending the same
 	// message again repeats it, so that the host runs it at most once.
 	unconfirmed      *wire.StartRequest
+	unconfirmedHost  string
 	unconfirmedSteer *wire.SteerRequest
 }
 
 func newChat() *chat {
 	return &chat{
 		queue:         newMessageQueue(),
+		machine:       ui.NewSignal(""),
+		override:      ui.NewSignal[*destination](nil),
 		event:         ui.NewSignal(automationEvent{}),
 		look:          ui.NewSignalFunc(runtime.AvatarItem{}, func(x, y runtime.AvatarItem) bool { return reflect.DeepEqual(x, y) }),
 		avatarProblem: ui.NewSignal(""), applyingAvatar: ui.NewSignal(false),
@@ -134,6 +141,10 @@ type app struct {
 	expanded                       *ui.Signal[[]string]
 	questions                      *ui.Signal[[]*question]
 	threads                        *ui.Signal[[]projectThread]
+	localThreads                   []projectThread
+	site                           runtimeSite                        // where chats of this Mac can work
+	destinations                   *ui.Signal[map[string]destination] // defaults by project, "" for all others
+	destinationMenu                *ui.Signal[bool]
 	projects                       *ui.Signal[[]string]
 	pinned                         *ui.Signal[[]string]
 	project                        *ui.Signal[string]
@@ -184,7 +195,8 @@ func newApp(ctx context.Context, back *backend, cfg *config) *app {
 		notice: ui.NewSignal(""), sidebarOpen: ui.NewSignal(true), projectsOpen: ui.NewSignal(true), searchOpen: ui.NewSignal(false),
 		query: ui.NewSignal(""), projectMenu: ui.NewSignal(false), modelMenu: ui.NewSignal(false),
 		assistants: newAssistants(), questions: ui.NewSignalFunc[[]*question](nil, slices.Equal), helpers: map[string]*chat{}, expanded: ui.NewSignalFunc(slices.Clone(cfg.Expanded), slices.Equal),
-		threads:  ui.NewSignalFunc[[]projectThread](nil, slices.Equal),
+		threads: ui.NewSignalFunc[[]projectThread](nil, slices.Equal),
+		site:    newSite(), destinations: ui.NewSignalFunc(cfg.Destinations, maps.Equal), destinationMenu: ui.NewSignal(false),
 		projects: ui.NewSignalFunc(slices.Clone(cfg.Projects), slices.Equal),
 		pinned:   ui.NewSignalFunc(slices.Clone(cfg.Pinned), slices.Equal),
 		project:  ui.NewSignal(cfg.Project), current: ui.NewSignal(blank), position: ui.NewSignal(0),
@@ -222,6 +234,7 @@ func (a *app) refresh() {
 	a.refreshRecords()
 	a.refreshAutomations()
 	a.refreshQueue(a.current.Peek())
+	a.refreshSites()
 	a.refreshN++
 	n, projects := a.refreshN, slices.Clone(a.projects.Peek())
 	go func() {
@@ -230,14 +243,10 @@ func (a *app) refresh() {
 			if n != a.refreshN {
 				return
 			}
-			a.threads.Set(threads)
+			a.localThreads = threads
+			a.showThreads()
 			if err != nil {
 				a.notice.Set(err.Error())
-			}
-			for _, t := range threads {
-				if c := a.chats[t.ID]; c != nil {
-					c.title.Set(t.Title)
-				}
 			}
 		})
 	}()
@@ -259,11 +268,12 @@ func (a *app) selectProject(dir string) {
 	a.project.Set(dir)
 	a.cfg.Project = dir
 	a.save()
+	a.blank.override.Set(nil)
 	a.newChat()
 }
 
-func (a *app) togglePin(id string) {
-	a.cfg.Pinned = toggled(a.cfg.Pinned, id)
+func (a *app) togglePin(key string) {
+	a.cfg.Pinned = toggled(a.cfg.Pinned, key)
 	a.pinned.Set(slices.Clone(a.cfg.Pinned))
 	a.save()
 }
@@ -278,6 +288,12 @@ func (a *app) choiceOf(c *chat) *ui.Signal[modelChoice] {
 	if c.choice != nil {
 		return c.choice
 	}
+	if host := a.destinationOf(c).Host; host != "" {
+		if h := a.host(host); h != nil {
+			return h.choice
+		}
+		return ui.NewSignal(modelChoice{})
+	}
 	return a.choice
 }
 
@@ -286,6 +302,13 @@ func (a *app) choose(c *chat, choice modelChoice) {
 		c.choice.Set(choice)
 		a.cfg.AssistantModels[c.key] = choice
 		a.save()
+		return
+	}
+	if host := a.destinationNow(c).Host; host != "" {
+		if h := a.host(host); h != nil {
+			h.choice.Set(choice)
+			a.saveHosts()
+		}
 		return
 	}
 	a.choice.Set(choice)
@@ -371,13 +394,17 @@ func (a *app) move(by int) {
 func (a *app) open(t projectThread) { a.openIn(t, nil) }
 
 func (a *app) openIn(t projectThread, place *placement) {
-	c := a.chats[t.ID]
+	c := a.chats[t.key()]
 	if c == nil {
 		c = newChat()
+		if c.host = t.Host; t.Host != "" {
+			c.served = t.Workspace
+		} else {
+			c.workspace = t.Workspace
+		}
 		c.id.Set(t.ID)
-		c.workspace = t.Workspace
 		c.title.Set(t.Title)
-		a.chats[t.ID] = c
+		a.chats[t.key()] = c
 	}
 	if place != nil {
 		c.place = place
@@ -407,6 +434,7 @@ func (a *app) load(c *chat) {
 				return
 			}
 			c.unreadable.Set("")
+			a.takeMachine(c, view.Machine)
 			if version == c.version {
 				if c.assistant != "" {
 					c.id.Set(view.ID)
@@ -431,6 +459,18 @@ func (a *app) load(c *chat) {
 		}
 		host.CloseIdleConnections()
 	}()
+}
+
+// takeMachine shows where a saved chat works, and no longer the changes of a
+// folder it does not work in.
+func (a *app) takeMachine(c *chat, machine string) {
+	if !c.ordinary() || c.machine.Peek() == machine {
+		return
+	}
+	c.machine.Set(machine)
+	if a.current.Peek() == c && (a.changesShown() || a.summaryOpen.Peek()) {
+		a.loadReview()
+	}
 }
 
 func (a *app) replaceTurns(c *chat, items []runtime.TurnItem) {
@@ -515,8 +555,13 @@ func (a *app) anyLive() bool {
 	return a.sideLive()
 }
 
+// workspace is the folder of the current chat, or "" if it works elsewhere.
 func (a *app) workspace() string {
-	if c := a.current.Peek(); c.workspace != "" {
+	c := a.current.Peek()
+	if a.filesElsewhere(c) != "" {
+		return ""
+	}
+	if c.workspace != "" {
 		return c.workspace
 	}
 	return a.project.Peek()
@@ -582,16 +627,21 @@ func (a *app) submit(c *chat) {
 		a.projectMenu.Set(true)
 		return
 	}
-	choice, files := a.choiceOf(c).Peek(), slices.Clone(c.files.Peek())
+	files := slices.Clone(c.files.Peek())
+	if problem := a.refusal(c, len(files)); problem != "" {
+		c.problem.Set(problem)
+		return
+	}
+	choice := a.choiceOf(c).Peek()
 	if len(files) > attachment.MaxFiles {
 		c.attachmentProblem.Set(attachmentLimit())
 		return
 	}
 	req := wire.StartRequest{
 		RequestID: rand.Text(), Prompt: text, ConversationID: l.conversation, Attachments: files,
-		Upstream: choice.Upstream, Model: choice.Model, Effort: choice.Effort, Skill: skill,
+		Upstream: choice.Upstream, Model: choice.Model, Effort: choice.Effort, Skill: skill, Machine: l.machine,
 	}
-	if last := c.unconfirmed; last != nil && sameRequest(*last, req) {
+	if last := c.unconfirmed; last != nil && c.unconfirmedHost == l.host && sameRequest(*last, req) {
 		req = *last
 	}
 	a.turnID++
@@ -618,7 +668,7 @@ func (a *app) submit(c *chat) {
 
 func sameRequest(x, y wire.StartRequest) bool {
 	return x.Prompt == y.Prompt && x.ConversationID == y.ConversationID && slices.Equal(x.Attachments, y.Attachments) &&
-		x.Upstream == y.Upstream && x.Model == y.Model && x.Effort == y.Effort && x.Skill == y.Skill
+		x.Upstream == y.Upstream && x.Model == y.Model && x.Effort == y.Effort && x.Skill == y.Skill && x.Machine == y.Machine
 }
 
 func (a *app) start(c *chat, t *turn, l link, req wire.StartRequest, draft string) {
@@ -642,7 +692,8 @@ func (a *app) start(c *chat, t *turn, l link, req wire.StartRequest, draft strin
 				restore("Not sent. " + err.Error())
 				return
 			}
-			c.unconfirmed = &req
+			c.unconfirmed, c.unconfirmedHost = &req, l.host
+			a.keepDestination(c, l)
 			restore("The runtime did not confirm this message, so it may be running. Sending it again unchanged will not run it twice.")
 		})
 		return
@@ -653,8 +704,13 @@ func (a *app) start(c *chat, t *turn, l link, req wire.StartRequest, draft strin
 		if c.assistant != "" {
 			c.id.Set(started.Run.ConversationID)
 		} else if c.id.Peek() == "" {
-			c.workspace = cmp.Or(started.Run.Workspace, owner)
-			a.chats[started.Run.ConversationID] = c
+			if c.host = l.host; l.host != "" {
+				c.served = owner
+			} else {
+				c.workspace = cmp.Or(started.Run.Workspace, owner)
+			}
+			c.machine.Set(req.Machine)
+			a.chats[chatKey(l.host, started.Run.ConversationID)] = c
 			c.id.Set(started.Run.ConversationID)
 			if a.blank == c {
 				a.blank = newChat()
@@ -663,6 +719,18 @@ func (a *app) start(c *chat, t *turn, l link, req wire.StartRequest, draft strin
 		a.refresh()
 	})
 	a.follow(c, t, started.Run.RunID, host)
+}
+
+// keepDestination makes a repeat of an unconfirmed message go where the first
+// one went, even if a default changes meanwhile.
+func (a *app) keepDestination(c *chat, l link) {
+	if c.ordinary() && c.id.Peek() == "" {
+		d := a.destinationNow(c)
+		if d.Host != l.host || d.Machine != l.machine {
+			d = destination{Host: l.host, Machine: l.machine}
+		}
+		c.override.Set(&d)
+	}
 }
 
 func (a *app) returnMessage(c *chat, t *turn, req wire.StartRequest, problem string) {
@@ -773,7 +841,7 @@ func (a *app) stop(c *chat) {
 	id, l := t.runID, a.link(c)
 	go func() {
 		err := a.onHost(l, func(ctx context.Context, host *client.Client) error {
-			if l.host != "" {
+			if l.host != "" && l.assistant != "" {
 				_, stopErr := host.StopAssistantChat(ctx, l.assistant)
 				return stopErr
 			}
@@ -789,6 +857,12 @@ func (a *app) stop(c *chat) {
 func (a *app) loadReview() {
 	a.reviewN++
 	n, workspace := a.reviewN, a.workspace()
+	if place := a.filesElsewhere(a.current.Peek()); place != "" {
+		a.reviewLoading.Set(false)
+		a.report.Set(review.Report{})
+		a.reviewProblem.Set("This chat works on " + place + ". Its files are not on this Mac.")
+		return
+	}
 	if workspace == "" {
 		a.report.Set(review.Report{})
 		a.reviewProblem.Set("Choose a project to review its changes.")
@@ -822,10 +896,18 @@ func (a *app) matching() []projectThread {
 	pinned := a.pinned.Get()
 	return slices.DeleteFunc(slices.Clone(a.threads.Get()), func(t projectThread) bool {
 		if q == "" {
-			return slices.Contains(pinned, t.ID)
+			return slices.Contains(pinned, t.key())
 		}
-		return !strings.Contains(strings.ToLower(t.Title+" "+filepath.Base(t.Project)), q)
+		return !strings.Contains(strings.ToLower(t.Title+" "+a.threadPlace(t)), q)
 	})
+}
+
+// threadPlace names the project of a chat, or the paired host it lives on.
+func (a *app) threadPlace(t projectThread) string {
+	if t.Host != "" {
+		return a.hostNamed(t.Host, "")
+	}
+	return a.projectName(t.Project)
 }
 
 func (a *app) pinnedThreads() []projectThread {
@@ -833,5 +915,5 @@ func (a *app) pinnedThreads() []projectThread {
 		return nil
 	}
 	pinned := a.pinned.Get()
-	return slices.DeleteFunc(slices.Clone(a.threads.Get()), func(t projectThread) bool { return !slices.Contains(pinned, t.ID) })
+	return slices.DeleteFunc(slices.Clone(a.threads.Get()), func(t projectThread) bool { return !slices.Contains(pinned, t.key()) })
 }

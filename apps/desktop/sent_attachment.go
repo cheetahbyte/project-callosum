@@ -85,7 +85,7 @@ func (a *app) sentAttachmentTiles(c *chat, t *turn, preview func(string, []byte)
 }
 
 func (a *app) sentAttachmentTile(c *chat, t *turn, f sentFile, preview func(string, []byte) error) {
-	unsupported := c.host != "" && c.workRun != ""
+	unsupported := c.host != "" && c.assistant == ""
 	name := attachment.CleanName(f.item.Name)
 	glyph, kind := sentFileKind(f.item.MIME)
 	busy, failure := ui.NewSignal(false), ui.NewSignal(false)
@@ -93,7 +93,7 @@ func (a *app) sentAttachmentTile(c *chat, t *turn, f sentFile, preview func(stri
 	ui.ButtonBase().Label("Preview "+name).Tooltip(func() string {
 		switch {
 		case unsupported:
-			return "Saved copies aren’t available for paired project work"
+			return "Saved copies aren’t available for chats on a paired host"
 		case !ready():
 			return "Preview available when this turn ends"
 		default:
@@ -162,7 +162,7 @@ func (a *app) previewAttachmentClick(c *chat, t *turn, f sentFile, ready func() 
 }
 
 func (a *app) readSentFile(ctx context.Context, l link, runID string, file sentFile) (runtime.AttachmentItem, []byte, error) {
-	if runID == "" || file.index < 0 || (l.host != "" && l.workRun != "") {
+	if runID == "" || file.index < 0 || (l.host != "" && (l.workRun != "" || l.assistant == "")) {
 		return runtime.AttachmentItem{}, nil, errSentUnavailable
 	}
 	if !file.saved {

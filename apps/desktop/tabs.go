@@ -153,6 +153,10 @@ func (a *app) openTerminal() {
 
 func (a *app) newTerminal() {
 	c, t := a.current.Peek(), &tab{kind: tabTerminal, dir: a.workspace()}
+	if place := a.filesElsewhere(c); place != "" {
+		a.notice.Set("This chat works on " + place + ". A terminal here would open on this Mac instead.")
+		return
+	}
 	window, rt := a.ui, a.back.runtime(t.dir)
 	go func() {
 		release, err := rt.HoldWorkspace(a.ctx)

@@ -248,6 +248,7 @@ func (a *app) placeStrip(c *chat) {
 		ui.Row().Tooltip(c.workspace).Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
 			iconView(iconFolder, colMuted).Style(square(14))
 			ui.Text(func() string { return placeText(at.Get()) }).Style(s.FontSize(13), s.TextColor(colMuted), s.SingleLine(true), s.MinWidth(0))
+			ui.Show(func() bool { return c.isNew() && len(c.turns.Get()) == 0 }, func() { a.chatDestination(c) })
 		})
 		ui.Show(func() bool { return at.Get().Unavailable != "" }, func() {
 			ui.Text(func() string { return "New work here is refused: " + at.Get().Unavailable }).Selectable().Style(s.FontSize(13), s.TextColor(colRed))

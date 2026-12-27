@@ -15,6 +15,12 @@ Start with the runtime you want to use. For two runtimes, repeat this step for e
 
 Transfer each single-use invitation privately. They expire after ten minutes. Do not paste them into shell commands, chat messages or logs. Existing pairings don't need a new invitation to keep working.
 
+### Using a Mac mini for a chat
+
+The mini only needs to be a **Computer**. Pair it to the runtime that will own the chat. The runtime keeps the conversation, model credentials and execution history. Selecting the mini directs workspace tools to its advertised folder, not the folder on your laptop. Put the files you want to work on in that folder first. Pairing does not synchronize files or provide a sandbox.
+
+For example, if the mini is paired to This Mac, choose This Mac as the runtime and the mini’s `work` workspace as the execution target. If you choose a different runtime, it must have its own pairing with the mini. If the mini is offline, reconnect it rather than retrying the command on a different Computer.
+
 ## 2. Connect the guest
 
 For desktop interaction, install [Cua Driver](https://cua.ai/docs/cua-driver) **inside the guest** and follow its instructions for Accessibility and Screen Recording. Keep that GUI session logged in and unlocked with Cua Driver running. No Xcode or Soma account is required to run an already-built app.

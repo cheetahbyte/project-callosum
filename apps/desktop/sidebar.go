@@ -104,10 +104,10 @@ func (a *app) sidebarActivity() {
 			ui.For(threads, threadKey, func(t projectThread) { a.threadRow(t, nil, 8) })
 		})
 	}
-	group("Priority", func(t projectThread) bool { return a.activityStatus(t.ID) != "" })
+	group("Priority", func(t projectThread) bool { return a.activityStatus(t) != "" })
 	for _, title := range []string{"Today", "Yesterday", "Previous 7 days", "Earlier"} {
 		group(title, func(t projectThread) bool {
-			return a.activityStatus(t.ID) == "" && ageGroup(t.Updated, a.now.Get()) == title
+			return a.activityStatus(t) == "" && ageGroup(t.Updated, a.now.Get()) == title
 		})
 	}
 	ui.Show(func() bool { return len(a.threads.Get()) == 0 }, func() {
@@ -133,13 +133,13 @@ const (
 	workingStatus = "Working now"
 )
 
-func (a *app) activityStatus(id string) string {
-	if slices.ContainsFunc(a.questions.Get(), func(q *question) bool {
-		return q.ConversationID == id || q.CodingConversationID == id
+func (a *app) activityStatus(t projectThread) string {
+	if t.Host == "" && slices.ContainsFunc(a.questions.Get(), func(q *question) bool {
+		return q.ConversationID == t.ID || q.CodingConversationID == t.ID
 	}) {
 		return waitingStatus
 	}
-	if a.working(id) {
+	if a.working(t.key()) {
 		return workingStatus
 	}
 	return ""
@@ -156,7 +156,7 @@ func section(title string) {
 	ui.Text(title).Style(s.FontSize(14), s.TextColor(colMuted), s.Padding(21, 8, 8, 8))
 }
 
-func threadKey(t projectThread) string { return t.ID }
+func threadKey(t projectThread) string { return t.key() }
 
 func (a *app) sidebarLists() {
 	pinned := ui.NewMemoFunc(a.pinnedThreads, slices.Equal)
@@ -243,7 +243,7 @@ func (a *app) projectRow(dir string) {
 
 func (a *app) threadRow(t projectThread, lead *icon, indent float32) {
 	hovered := ui.NewSignal(false)
-	ui.Row().Style(styleRow, s.Padding(0, 8, 0, indent), s.When(func() bool { return a.current.Get().id.Get() == t.ID }, styleRowSelected)).
+	ui.Row().Style(styleRow, s.Padding(0, 8, 0, indent), s.When(func() bool { c := a.current.Get(); return c.id.Get() == t.ID && c.host == t.Host }, styleRowSelected)).
 		OnHover(func(on bool) { hovered.Set(on) }).
 		OnClick(func() {
 			if a.searchOpen.Peek() {
@@ -255,7 +255,12 @@ func (a *app) threadRow(t projectThread, lead *icon, indent float32) {
 			iconView(lead, colText).Style(square(16))
 		}
 		fadedText(t.Title)
-		status := func() string { return a.activityStatus(t.ID) }
+		if t.Host != "" {
+			ui.Show(func() bool { return !hovered.Get() }, func() {
+				ui.Text(func() string { return a.threadPlace(t) }).Style(s.FontSize(12), s.TextColor(colFaint), s.SingleLine(true), s.MaxWidth(90))
+			})
+		}
+		status := func() string { return a.activityStatus(t) }
 		ui.Show(func() bool { return !hovered.Get() && status() == waitingStatus }, func() {
 			ui.Box().Label(waitingStatus).Tooltip(waitingStatus).Style(square(8), s.Margin(0, 3, 0, 0), s.Radius(4), s.Background(colUnread))
 		})
@@ -264,15 +269,15 @@ func (a *app) threadRow(t projectThread, lead *icon, indent float32) {
 		})
 		ui.Show(hovered, func() {
 			ui.Box().Label("Pin or unpin").Style(square(20), s.Align(s.Center), s.Justify(s.Center), s.TextColor(colMuted), s.Hover(s.TextColor(colText))).
-				OnClick(func() { a.togglePin(t.ID) }).Children(func() { iconView(iconPin, colText).Style(square(14)) })
+				OnClick(func() { a.togglePin(t.key()) }).Children(func() { iconView(iconPin, colText).Style(square(14)) })
 		})
 	})
 }
 
 // working follows the threads, which change when a chat gets its ID.
-func (a *app) working(id string) bool {
+func (a *app) working(key string) bool {
 	a.threads.Get()
-	c := a.chats[id]
+	c := a.chats[key]
 	return c != nil && c.live.Get() != nil
 }
 

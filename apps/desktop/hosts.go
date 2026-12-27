@@ -24,6 +24,8 @@ const hostPoll = 30 * time.Second
 type hostConfig struct {
 	Address string `json:"address"`
 	Name    string `json:"name,omitempty"`
+	// Model is the one of ordinary chats on the host.
+	Model modelChoice `json:"chat_model,omitzero"`
 }
 
 // credentials keeps the enrollments of paired hosts by address. Its methods
@@ -43,7 +45,7 @@ const (
 	hostOffline // it does not answer
 )
 
-// pairedHost is another runtime whose assistants this Mac may use.
+// pairedHost is another runtime whose assistants and chats this Mac may use.
 type pairedHost struct {
 	address string
 	name    *ui.Signal[string]
@@ -51,11 +53,14 @@ type pairedHost struct {
 	problem *ui.Signal[string]
 	client  *client.Client // nil until its credential was read
 	poll    assistantRead
+	site    runtimeSite
+	threads []projectThread
+	choice  *ui.Signal[modelChoice]
 	removed bool
 }
 
 func newHost(c hostConfig) *pairedHost {
-	return &pairedHost{address: c.Address, name: ui.NewSignal(c.Name), state: ui.NewSignal(hostConnecting), problem: ui.NewSignal("")}
+	return &pairedHost{address: c.Address, name: ui.NewSignal(c.Name), state: ui.NewSignal(hostConnecting), problem: ui.NewSignal(""), site: newSite(), choice: ui.NewSignal(c.Model)}
 }
 
 func (h *pairedHost) title() string {
@@ -91,6 +96,7 @@ func (a *app) connect(h *pairedHost) {
 			}
 			h.client = c
 			a.refreshHost(h, false)
+			a.refreshSite(h)
 		})
 	}()
 }
@@ -120,6 +126,7 @@ func (a *app) pollHosts() {
 			a.refreshHost(h, false)
 		}
 	}
+	a.refreshSites()
 	a.ui.After(hostPoll, a.pollHosts)
 }
 
@@ -174,7 +181,7 @@ func hostProblem(err error) string {
 func (a *app) saveHosts() {
 	a.cfg.Hosts = []hostConfig{}
 	for _, h := range a.hosts.Peek() {
-		a.cfg.Hosts = append(a.cfg.Hosts, hostConfig{Address: h.address, Name: strings.TrimSpace(h.name.Peek())})
+		a.cfg.Hosts = append(a.cfg.Hosts, hostConfig{Address: h.address, Name: strings.TrimSpace(h.name.Peek()), Model: h.choice.Peek()})
 	}
 	a.save()
 }
@@ -248,6 +255,15 @@ func (a *app) forget(h *pairedHost) {
 		delete(a.helpers, key)
 		delete(a.faces, key)
 	}
+	for key, c := range a.chats {
+		if c.host == h.address {
+			if a.current.Peek() == c {
+				a.newChat()
+			}
+			delete(a.chats, key)
+		}
+	}
+	a.showThreads()
 	a.refreshTray()
 }
 

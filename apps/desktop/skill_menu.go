@@ -42,7 +42,7 @@ func newSkillMenu(a *app, c *chat) *skillMenu {
 }
 
 func (a *app) skillWorkspace(c *chat) string {
-	if c.host != "" || c.assistant != "" || c.workOf != "" || c.workRun != "" {
+	if c.host != "" || c.assistant != "" || c.workOf != "" || c.workRun != "" || a.destinationOf(c).Host != "" {
 		return ""
 	}
 	if c.workspace != "" {
@@ -105,8 +105,10 @@ func (m *skillMenu) entries() []menuEntry {
 				{group: "While working", label: "Queue message", title: "Queue message", keys: "⌥↩", glyph: iconSend, run: func() { m.app.optionEnter(m.chat) }},
 			}
 		}
-		entries = append(entries, menuEntry{group: "Add", label: "Attach files", title: "Attach files", keys: "⌘U", glyph: iconAttach, run: func() { m.app.attachFiles(m.chat) }})
-		if m.chat.isNew() && m.chat.place == nil {
+		if m.app.elsewhere(m.chat) == "" {
+			entries = append(entries, menuEntry{group: "Add", label: "Attach files", title: "Attach files", keys: "⌘U", glyph: iconAttach, run: func() { m.app.attachFiles(m.chat) }})
+		}
+		if m.chat.isNew() && m.chat.place == nil && m.app.destinationOf(m.chat).Host == "" {
 			entries = append(entries, menuEntry{group: "Add", label: "Work in a project", title: "Work in a project", detail: "Choose project for new chats", glyph: iconFolder,
 				run: func() { m.app.projectMenu.Set(true) }})
 		}

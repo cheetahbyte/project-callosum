@@ -69,6 +69,7 @@ func (h *Host) ServeRemote(ctx context.Context, ln *remote.Listener, opts Remote
 
 	down := make(chan struct{})
 	mux := h.mux()
+	mux.HandleFunc("GET /v1/session-machines", h.handleSessionMachines)
 	mux.HandleFunc("GET /v1/subscribe", func(w http.ResponseWriter, req *http.Request) {
 		h.handleSubscribe(w, req, opts, down)
 	})

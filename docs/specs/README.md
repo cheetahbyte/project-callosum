@@ -4,6 +4,8 @@ The SwiftUI app (`apps/desktop-old`) and its scripts were removed on 2026-12-24.
 
 ## Personal runtimes and Computers
 
+- [New chat destination](0097-chat-destination.md): select the owning runtime and the Computer that runs tools separately.
+
 - [Delegated Soma enrollment](0080-soma-enrollment.md) (proposed): approve a personal runtime without sharing tokens.
 
 - [Topology](0079-topology.md): see and manage how this Mac, runtimes and Computers connect.

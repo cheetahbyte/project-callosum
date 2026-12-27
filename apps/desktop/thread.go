@@ -70,6 +70,7 @@ func (a *app) mainView() {
 				}
 				return ""
 			}).Style(s.FontSize(14), s.FontWeight(s.Medium), s.SingleLine(true), s.MinWidth(0))
+			a.chatPlace()
 			a.chatMenu()
 			ui.Box().Style(s.Grow(1))
 			ui.Show(func() bool { return a.summarized() && !a.summaryBeside() }, a.summaryButton)
@@ -132,6 +133,10 @@ func (a *app) empty(c *chat) {
 			line := s.Of(s.FontSize(28), s.LetterSpacing(-0.2))
 			if c.place != nil {
 				ui.Text("What should we build in " + a.projectName(c.place.project) + "?").Style(line)
+				return
+			}
+			if d := a.destinationOf(c); d.Host != "" {
+				ui.Text("What should we build on "+a.hostNamed(d.Host, d.HostName)+"?").Style(line, s.SingleLine(true), s.MaxWidth(s.Percent(90)))
 				return
 			}
 			dir := a.project.Get()
@@ -321,12 +326,14 @@ func (a *app) chatMenu() {
 				})
 			}
 			pin := "Pin chat"
-			if slices.Contains(a.pinned.Peek(), c.id.Peek()) {
+			if slices.Contains(a.pinned.Peek(), chatKey(c.host, c.id.Peek())) {
 				pin = "Unpin chat"
 			}
-			action(pin, func() { a.togglePin(c.id.Peek()) })
-			action("View changes", a.showReview)
-			action("Open terminal", a.openTerminal)
+			action(pin, func() { a.togglePin(chatKey(c.host, c.id.Peek())) })
+			if a.filesElsewhere(c) == "" {
+				action("View changes", a.showReview)
+				action("Open terminal", a.openTerminal)
+			}
 			if dir := a.workspace(); c.host == "" && dir != "" && a.system.reveal != nil {
 				action("Show folder in Finder", func() { a.system.reveal(dir) })
 			}

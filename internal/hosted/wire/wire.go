@@ -98,7 +98,9 @@ type StartRequest struct {
 	Effort   string `json:"effort,omitempty"`
 	// Skill optionally names one skill for a local durable start.
 	Skill string `json:"skill,omitempty"`
-	// The following options are only available for ordinary local durable runs.
+	// The following options are only available for ordinary local durable runs,
+	// except that a paired client may set Machine to local or an exact
+	// COMPUTER/WORKSPACE from GET /v1/session-machines, never to a role.
 	Name            string   `json:"name,omitempty"`
 	Worktree        bool     `json:"worktree,omitempty"`
 	Revision        string   `json:"revision,omitempty"`

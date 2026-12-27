@@ -30,7 +30,8 @@ func settingsPages() []settingsPage {
 		{"general", "App", "General", "Choose how Callosum behaves on this Mac", "notifications sleep awake login permissions full access data folder menu bar update version", iconSettings, (*app).generalPage},
 		{"appearance", "App", "Appearance", "Choose how Callosum looks", "dark light color mode theme glass sidebar avatar animation", iconAppearance, (*app).appearancePage},
 		{"shortcuts", "App", "Keyboard shortcuts", "Work without the mouse", "keys", iconKeyboard, (*app).shortcutsPage},
-		{"hosts", "Connections", "Hosts", "Use assistants that run on your other computers", "remote runtime pair invitation computer", iconServer, (*app).hostsPage},
+		{"destinations", "App", "New chats", "Choose where new chats live and where their tools run", "destination runtime computer machine default project workspace mac mini", iconComputer, (*app).destinationsPage},
+		{"hosts", "Connections", "Hosts", "Use assistants and chats that run on your other computers", "remote runtime pair invitation computer", iconServer, (*app).hostsPage},
 	}
 }
 
@@ -47,6 +48,8 @@ func (a *app) enterPage(page string) {
 		a.refreshSoma()
 	case "usage":
 		a.refreshUsage()
+	case "destinations":
+		a.refreshSites()
 	case "general":
 		if a.system.openAtLogin != nil {
 			a.atLogin.Set(a.system.openAtLogin())
@@ -508,7 +511,7 @@ func (a *app) hostsPage() {
 	settingGroup("Paired hosts", func() {
 		ui.For(a.hosts, func(h *pairedHost) string { return h.address }, a.hostSettings)
 		ui.Show(func() bool { return len(a.hosts.Get()) == 0 }, func() {
-			settingRow("No paired hosts", "Pair one below to use its assistants from this Mac", nil)
+			settingRow("No paired hosts", "Pair one below to use its assistants and chats from this Mac", nil)
 		})
 	})
 	invitation, name := ui.NewSignal(""), ui.NewSignal("")

@@ -52,7 +52,7 @@ func (a *app) paletteResults(query string) []paletteResult {
 		if len(terms) == 0 && i == 8 {
 			break
 		}
-		add(iconChat, paletteItem{title: thread.Title, detail: a.projectName(thread.Project), run: func() { a.open(thread) }})
+		add(iconChat, paletteItem{title: thread.Title, detail: a.threadPlace(thread), run: func() { a.open(thread) }})
 	}
 	if len(terms) > 0 {
 		for _, item := range a.paletteFiles(query) {
@@ -77,13 +77,16 @@ func (a *app) paletteActions(add func(*icon, paletteItem)) {
 	if c.workspace != "" {
 		project = c.workspace
 	}
-	if c.assistant == "" && c.workRun == "" && c.host == "" && project != "" {
+	if c.assistant == "" && c.workRun == "" && c.host == "" && a.elsewhere(c) == "" && project != "" {
 		review := "Show Code Review"
 		if a.changesShown() {
 			review = "Hide Code Review"
 		}
 		add(iconReview, paletteItem{title: review, keys: "⇧⌘R", run: a.toggleReview})
 		add(iconTerminal, paletteItem{title: "Open terminal", keys: "⌘J", run: a.openTerminal})
+	}
+	if c.ordinary() && c.isNew() {
+		add(iconComputer, paletteItem{title: "Choose where this chat works", detail: "Runtime and Computer", run: func() { a.destinationMenu.Set(true) }})
 	}
 	if a.skillWorkspace(c) != "" && c.live.Get() == nil {
 		add(iconBolt, paletteItem{title: "Choose a skill", run: a.openSkillPicker})

@@ -153,7 +153,8 @@ func unsupportedStart(start wire.StartRequest, mainChat, isRemote, durable bool)
 // if any, which may not have started yet when the client left.
 func (h *Host) start(w http.ResponseWriter, req *http.Request, start wire.StartRequest, target agentTarget) *run {
 	_, isRemote := remote.PrincipalFrom(req.Context())
-	if localCodingOptions(start) && (isRemote || h.opts.Runtime == nil || target.assistant != "" || target.project != "") {
+	ordinary := h.opts.Runtime != nil && target.assistant == "" && target.project == ""
+	if !codingOptionsAllowed(start, ordinary, isRemote) {
 		h.writeError(w, http.StatusBadRequest, wire.CodeInvalidRequest, "coding options need an ordinary local start on a durable host")
 		return nil
 	}
@@ -234,7 +235,16 @@ func (h *Host) start(w http.ResponseWriter, req *http.Request, start wire.StartR
 	return reserved
 }
 
-// localCodingOptions reports options unavailable to paired clients and named targets.
+// codingOptionsAllowed reports whether a start may use the coding options it
+// sets. A paired client may only choose an exact machine for an ordinary start.
+func codingOptionsAllowed(s wire.StartRequest, ordinary, isRemote bool) bool {
+	if ordinary && isRemote && runtime.ValidExactMachine(s.Machine) {
+		s.Machine = ""
+	}
+	return ordinary && !isRemote || !localCodingOptions(s)
+}
+
+// localCodingOptions reports options unavailable to named targets.
 func localCodingOptions(s wire.StartRequest) bool {
 	return s.Name != "" || s.Worktree || s.Revision != "" || s.Branch != "" || s.Machine != "" || len(s.Skills) > 0 ||
 		s.MaxRequests != 0 || s.MaxCalls != 0 || s.Retain || s.MaxContextBytes != 0 || s.MCPServerFile != "" ||

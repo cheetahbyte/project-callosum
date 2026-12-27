@@ -56,6 +56,8 @@ A **coding session** is a normal project chat. You can start one directly withou
 
 Open either chat in the project sidebar, including a chat started by your assistant. From the CLI, use the `workspace` and `id` returned by `read threads` to resume inside the right checkout. Stopping a reply does not delete the conversation. `--revision` chooses the starting commit for a new worktree; omit `--branch` for a detached checkout.
 
+In the Mac app, use the [new chat destination picker](docs/specs/0097-chat-destination.md) to choose the runtime that owns the chat and the Computer that runs its tools. **Settings → New chats** saves a global default and project overrides. A [paired Mac mini](docs/computers.md#using-a-mac-mini-for-a-chat) can run tools without hosting the conversation.
+
 For an existing paired workspace, save a role with `callosum project machine testing COMPUTER/WORKSPACE`, then start with `callosum --machine testing 'Test the build'`. A saved chat keeps the resolved target, not a moving role. A disconnected target is refused rather than replaced with local tools. Do not combine a paired target with local worktree creation.
 
 An ordinary prompt is an agent run in the current directory, its workspace, with all local tools (see [local tools](#local-tools) below). It streams the answer and saves the conversation. Copy the ID printed to stderr as `conversation=...` (use only the value after `=`). From the same workspace directory, list saved conversations or show one without contacting Soma or providing credentials:

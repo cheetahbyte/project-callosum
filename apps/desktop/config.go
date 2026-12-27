@@ -30,6 +30,9 @@ type config struct {
 	StillAvatars  bool     `json:"still_avatars,omitempty"`
 	// Hosts are the paired hosts. Their credentials are in the Keychain.
 	Hosts []hostConfig `json:"hosts"`
+	// Destinations are where new chats live and work, by project folder. The one
+	// of "" is for all others.
+	Destinations map[string]destination `json:"destinations,omitempty"`
 	// AssistantModels are the models of assistants' main chats by assistant key.
 	AssistantModels map[string]modelChoice `json:"assistant_models"`
 	// Seen is the last reply seen in each assistant's main chat.

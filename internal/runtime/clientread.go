@@ -38,8 +38,11 @@ type (
 	// ConversationView is one conversation with its turns in order. Each
 	// field holds its text exactly, newlines included.
 	ConversationView struct {
-		Version   int            `json:"version"`
-		ID        string         `json:"id"`
+		Version int    `json:"version"`
+		ID      string `json:"id"`
+		// Machine is the saved selector: local, COMPUTER/WORKSPACE, or empty
+		// for a conversation that never chose one.
+		Machine   string         `json:"machine,omitempty"`
 		Turns     []TurnItem     `json:"turns"`
 		Subagents []SubagentItem `json:"subagents,omitzero"` // nil if unavailable; otherwise parent-first
 		// Context is nil when the saved turns cannot be measured.
@@ -297,7 +300,11 @@ func readConversation(ctx context.Context, store *history.Store, workspace, id s
 	if err != nil {
 		return ConversationView{}, err
 	}
-	view := ConversationView{Version: ReadVersion, ID: id, Turns: make([]TurnItem, 0, len(turns)), Subagents: subagents, Context: usage}
+	machine, err := store.ConversationMachine(ctx, workspace, id)
+	if err != nil {
+		return ConversationView{}, err
+	}
+	view := ConversationView{Version: ReadVersion, ID: id, Machine: machine, Turns: make([]TurnItem, 0, len(turns)), Subagents: subagents, Context: usage}
 	for i, t := range turns {
 		if t.ProjectSessionReply && (t.Outcome != "completed" || strings.TrimSpace(t.Answer) == "") {
 			continue // a failed attempt is not an assistant reply
