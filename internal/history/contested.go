@@ -88,7 +88,64 @@ func contestedMigration(ctx context.Context, conn *sql.Conn, migs []string) (int
 // migrations, which only add schema, and commits only if the result is
 // exactly the schema a fresh store has at sharedVersion. No row is touched.
 func reconcile(ctx context.Context, conn *sql.Conn, migs []string, held int) error {
-	want, err := schemaAfter(ctx, migs[:sharedVersion])
+	var missing []string
+	for i := contestedVersion - 1; i < sharedVersion; i++ {
+		if i != held {
+			missing = append(missing, migs[i])
+		}
+	}
+	return completeSchema(ctx, conn, contestedVersion, migs[:sharedVersion], missing)
+}
+
+// The preview shipped feedback, events and cleanup before the message queue.
+// Both orders produce the same schema at 38. Only 35–37 need disambiguation.
+const workspaceSharedVersion = 38
+
+func reconcileWorkspacePreview(ctx context.Context, conn *sql.Conn, migs []string, version int) (int, error) {
+	if version < 35 || version >= workspaceSharedVersion || len(migs) < workspaceSharedVersion {
+		return version, nil
+	}
+	have, err := schemaOf(ctx, conn)
+	if err != nil {
+		return version, storageError("read schema", err)
+	}
+	normal, err := schemaAfter(ctx, migs[:version])
+	if err != nil {
+		return version, storageError("read schema", err)
+	}
+	if have == normal {
+		return version, nil
+	}
+	queue, cleanup, feedback, events := migs[34], migs[35], migs[36], migs[37]
+	legacy := append(slices.Clone(migs[:34]), feedback)
+	missing := []string{queue, cleanup}
+	if version == 35 {
+		missing = append(missing, events)
+	} else {
+		legacy = append(legacy, events)
+	}
+	if version == 37 {
+		// The preview added this trigger with the queue, not the cleanup tables.
+		const marker = "CREATE TRIGGER queued_messages_workspace_retired"
+		before, after, ok := strings.Cut(cleanup, marker)
+		if !ok {
+			return version, ErrDiverged
+		}
+		legacy = append(legacy, before)
+		missing = []string{queue, marker + after}
+	}
+	preview, err := schemaAfter(ctx, legacy)
+	if err != nil {
+		return version, storageError("read schema", err)
+	}
+	if have != preview {
+		return version, fmt.Errorf("history: schema version %d: %w", version, ErrDiverged)
+	}
+	return workspaceSharedVersion, completeSchema(ctx, conn, version, migs[:workspaceSharedVersion], missing)
+}
+
+func completeSchema(ctx context.Context, conn *sql.Conn, from int, target, missing []string) error {
+	want, err := schemaAfter(ctx, target)
 	if err != nil {
 		return storageError("read schema", err)
 	}
@@ -101,15 +158,12 @@ func reconcile(ctx context.Context, conn *sql.Conn, migs []string, held int) err
 	if err = tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return storageError("reconcile schema", err)
 	}
-	if version != contestedVersion {
+	if version != from {
 		return storageError("reconcile schema", errors.New("schema changed concurrently"))
 	}
-	for i := contestedVersion - 1; i < sharedVersion; i++ {
-		if i == held {
-			continue
-		}
-		if _, err = tx.ExecContext(ctx, migs[i]); err != nil {
-			return storageError(fmt.Sprintf("reconcile schema version %d", i+1), err)
+	for _, stmt := range missing {
+		if _, err = tx.ExecContext(ctx, stmt); err != nil {
+			return storageError("reconcile schema", err)
 		}
 	}
 	got, err := schemaOf(ctx, tx)
@@ -117,9 +171,9 @@ func reconcile(ctx context.Context, conn *sql.Conn, migs []string, held int) err
 		return storageError("reconcile schema", err)
 	}
 	if got != want {
-		return fmt.Errorf("history: schema version %d: %w", contestedVersion, ErrDiverged)
+		return fmt.Errorf("history: schema version %d: %w", from, ErrDiverged)
 	}
-	if _, err = tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d; PRAGMA application_id = %d", sharedVersion, appID)); err != nil {
+	if _, err = tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d; PRAGMA application_id = %d", len(target), appID)); err != nil {
 		return storageError("reconcile schema", err)
 	}
 	if err = tx.Commit(); err != nil {

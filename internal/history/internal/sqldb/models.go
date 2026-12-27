@@ -37,6 +37,43 @@ type AssistantChatWork struct {
 	Workspace   string
 }
 
+type AssistantEvent struct {
+	ID         string
+	Workspace  string
+	Source     string
+	Kind       string
+	Subject    string
+	DedupeKey  string
+	Link       string
+	Summary    string
+	ReceivedAt int64
+}
+
+type AssistantEventDelivery struct {
+	ID               int64
+	EventID          string
+	RuleID           string
+	ResponsibilityID string
+	TriggerID        string
+	Disposition      string
+	Reason           string
+	DeliveredAt      int64
+}
+
+type AssistantEventRule struct {
+	ID               string
+	Workspace        string
+	ResponsibilityID string
+	Kind             string
+	Subject          string
+	CreatedAt        int64
+}
+
+type AssistantEventRuleSource struct {
+	RuleID string
+	Source string
+}
+
 type AssistantMemory struct {
 	ID               string
 	AssistantID      string
@@ -221,6 +258,22 @@ type DelegationNotice struct {
 	DeliveredRequestID sql.NullString
 	DeliveredAt        sql.NullInt64
 	Superseded         sql.NullInt64
+}
+
+type Feedback struct {
+	Seq                  int64
+	ID                   string
+	RecordedAt           int64
+	Kind                 string
+	Problem              string
+	Workaround           string
+	Suggestion           string
+	Workspace            string
+	ConversationID       string
+	RunID                string
+	RootRunID            string
+	ParentConversationID string
+	AssistantID          string
 }
 
 type Grant struct {

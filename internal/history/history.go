@@ -391,6 +391,11 @@ func migrate(ctx context.Context, db *sql.DB, migs []string) error {
 		}
 		held = h
 	}
+	updated, upgradeErr := reconcileWorkspacePreview(ctx, conn, migs, version)
+	if upgradeErr != nil {
+		return upgradeErr
+	}
+	version = updated
 	// Switch to WAL only once the file is known to be ours; it persists.
 	if _, err := conn.ExecContext(ctx, "PRAGMA journal_mode = WAL"); err != nil {
 		return storageError("set journal mode", err)
