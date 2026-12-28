@@ -13,21 +13,22 @@ import (
 // system is what the app asks of the desktop. Its functions are nil where
 // there is none, as in tests.
 type system struct {
-	newSwitch    func(label string, on bool, changed func(bool)) (platformSwitch, error)
-	setTheme     func(mode string)
-	notify       func(n notification, blocked func(bool)) // tells whether the user forbids them
-	focused      func() bool
-	keepAwake    func() (release func())
-	openAtLogin  func() bool
-	setLoginItem func(bool) error
-	openURL      func(string)
-	reveal       func(path string)
-	preview      func(name string, data []byte) error             // never opens the file with an app
-	save         func(name string, data []byte, done func(error)) // asks where first
-	raise        func()                                           // brings the main window forward
-	tray         func(trayState)
-	version      string
-	updates      *updates // nil for a copy that cannot update itself
+	notificationStatus func(func(bool))
+	newSwitch          func(label string, on bool, changed func(bool)) (platformSwitch, error)
+	setTheme           func(mode string)
+	notify             func(n notification, blocked func(bool)) // tells whether the user forbids them
+	focused            func() bool
+	keepAwake          func() (release func())
+	openAtLogin        func() bool
+	setLoginItem       func(bool) error
+	openURL            func(string)
+	reveal             func(path string)
+	preview            func(name string, data []byte) error             // never opens the file with an app
+	save               func(name string, data []byte, done func(error)) // asks where first
+	raise              func()                                           // brings the main window forward
+	tray               func(trayState)
+	version            string
+	updates            *updates // nil for a copy that cannot update itself
 }
 
 // updates installs newer releases. A window of its own shows what it finds.

@@ -52,6 +52,7 @@ func (a *app) enterPage(page string) {
 	case "destinations", "hosts":
 		a.refreshSites()
 	case "general":
+		a.refreshNotificationStatus()
 		if a.system.openAtLogin != nil {
 			a.atLogin.Set(a.system.openAtLogin())
 		}

@@ -245,3 +245,18 @@ func TestBlockedNotificationsAreExplainedUntilAllowed(t *testing.T) {
 	w.send("Hello again")
 	w.until("the permission", func() bool { return !w.app.notifyBlocked.Peek() })
 }
+
+func TestNotificationPermissionRefreshesWithoutSending(t *testing.T) {
+	w := newFixture(t).open()
+	n := w.notices()
+	denied := true
+	w.app.system.notificationStatus = func(receive func(bool)) { receive(denied) }
+	w.settings("General")
+	w.shows("Blocked by macOS")
+	denied = false
+	w.app.focused()
+	w.until("permission changed in System Settings", func() bool { return !w.HasText("Blocked by macOS") })
+	if len(n.shown) != 0 {
+		t.Fatal("reading permission delivered a notification")
+	}
+}

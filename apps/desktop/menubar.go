@@ -155,6 +155,9 @@ func (a *app) raise() {
 // focused follows the main window coming to the front.
 func (a *app) focused() {
 	a.refresh()
+	if a.settings.Peek() == "general" {
+		a.refreshNotificationStatus()
+	}
 	if c := a.current.Peek(); c.assistant != "" {
 		if c.unread.Peek() > 0 {
 			a.markNew(c)
