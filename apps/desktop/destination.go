@@ -426,6 +426,7 @@ func (a *app) takeSite(h *pairedHost, site *runtimeSite, read siteRead) {
 	}
 	h.threads = read.threads
 	a.showThreads()
+	a.noteEnded(&h.watch, h.watch.take([]string{read.workspace}, read.threads, func(t projectThread) string { return t.Workspace }))
 }
 
 // showThreads lists the chats of this Mac and of its paired hosts together.
@@ -443,6 +444,7 @@ func (a *app) showThreads() {
 			c.title.Set(t.Title)
 		}
 	}
+	a.openClicked()
 }
 
 // key names a chat among those of all runtimes.

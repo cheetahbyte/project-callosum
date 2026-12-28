@@ -38,10 +38,9 @@ func (b *backend) runtime(workspace string) *runtime.Runtime {
 	return runtime.New(runtime.Options{DataDir: b.dataDir, Workspace: workspace, UserHome: b.home, Environment: b.environment})
 }
 
-func (b *backend) threads(ctx context.Context, projects []string) ([]projectThread, error) {
+func (b *backend) threads(ctx context.Context, projects []string) (all []projectThread, read []string, err error) {
 	ctx, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
-	var all []projectThread
 	var failures []error
 	seen := map[string]bool{}
 	for _, project := range b.readable(projects) {
@@ -50,6 +49,7 @@ func (b *backend) threads(ctx context.Context, projects []string) ([]projectThre
 			failures = append(failures, fmt.Errorf("%s: %w", filepath.Base(project), err))
 			continue
 		}
+		read = append(read, project)
 		var events map[string]string
 		if slices.ContainsFunc(view.Threads, func(t runtime.ThreadItem) bool { return t.Title == untitledChat }) {
 			events = b.eventTitles(ctx, project)
@@ -68,7 +68,7 @@ func (b *backend) threads(ctx context.Context, projects []string) ([]projectThre
 	slices.SortStableFunc(all, func(x, y projectThread) int {
 		return cmp.Or(y.Updated.Compare(x.Updated), cmp.Compare(x.ID, y.ID))
 	})
-	return all, errors.Join(failures...)
+	return all, read, errors.Join(failures...)
 }
 
 func (b *backend) conversation(ctx context.Context, workspace, id string) (runtime.ConversationView, error) {

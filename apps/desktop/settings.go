@@ -171,8 +171,8 @@ func (a *app) generalPage() {
 	settingGroup("Permissions", func() {
 		settingRow("Full access", "Agents can edit files and run commands as you, on this Mac and with the network, without asking. Callosum has no restricted mode.", func() { settingValue("Always on") })
 	})
+	a.notificationRows()
 	settingGroup("General", func() {
-		settingRow("Notify when work finishes", "Show a notification when a reply arrives in a chat you are not looking at", func() { a.toggle("Notify when work finishes", a.prefs.notify, a.savePreferences) })
 		settingRow("Prevent sleep while running", "Keep this Mac awake while Callosum follows work", func() { a.toggle("Prevent sleep while running", a.prefs.awake, a.savePreferences) })
 		if a.system.setLoginItem != nil {
 			settingRow("Open at login", "Start Callosum when you log in to this Mac", func() {

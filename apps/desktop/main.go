@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log"
 
 	"github.com/egoist/mygo"
@@ -41,6 +42,15 @@ func main() {
 	mygo.Theme.SetSource(mygo.ThemeSource(a.prefs.mode.Peek()))
 	defer a.close()
 
+	var main *mygo.Window
+	mygo.App.OnNotificationClick(func(id string) {
+		if main == nil {
+			a.openNotified(id)
+			return
+		}
+		main.Update(func() { a.openNotified(id) })
+	})
+
 	canUpdate := useUpdates()
 	mygo.App.WhenReady(func() {
 		win := mygo.NewWindow(mygo.WindowOptions{
@@ -56,6 +66,7 @@ func main() {
 			Vibrancy:       mygo.VibrancySidebar,
 			Content:        ui.View(a.view),
 		})
+		main = win
 		item := &trayItem{app: a, win: win, color: ui.NewSignal(float32(1))}
 		a.system = system{
 			raise: item.raise, tray: item.show,
@@ -70,16 +81,16 @@ func main() {
 					a.settingsProblem.Set("Could not open the page: " + openErr.Error())
 				}
 			},
-			notify: func(title, body string, clicked func()) {
-				n := mygo.NewNotification(mygo.NotificationOptions{Title: title, Body: body, Group: title})
-				n.OnClick(func() {
-					item.raise()
-					win.Update(clicked)
-				})
+			notify: func(n notification, blocked func(bool)) {
+				shown := mygo.NewNotification(mygo.NotificationOptions{ID: n.id, Title: n.title, Body: n.body, Group: n.id})
 				go func() {
-					if showErr := n.Show(); showErr != nil {
+					showErr := shown.Show()
+					denied := errors.Is(showErr, mygo.ErrNotificationsDenied)
+					if showErr != nil && !denied {
 						log.Printf("notification: %v", showErr)
+						return
 					}
+					win.Update(func() { blocked(denied) })
 				}()
 			},
 		}

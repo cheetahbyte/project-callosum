@@ -128,7 +128,11 @@ type app struct {
 	prefs                          preferences
 	menu                           menuBar
 	releaseAwake                   func()
-	announced                      map[string]bool    // by run ID
+	announced                      map[string]bool // by run ID
+	watch                          threadWatch
+	readingThreads                 bool
+	notifyBlocked                  *ui.Signal[bool]
+	clicked                        string             // the notification whose chat is still to be opened
 	settings                       *ui.Signal[string] // the open settings page, or ""
 	settingsQuery, settingsProblem *ui.Signal[string]
 	atLogin, usageLoading          *ui.Signal[bool]
@@ -191,7 +195,7 @@ func newApp(ctx context.Context, back *backend, cfg *config) *app {
 	blank := newChat()
 	a := &app{
 		ctx: ctx, back: back, cfg: cfg, md: markdownOptions(), chatMD: messengerMarkdown(), faces: map[string]*face{}, chats: map[string]*chat{}, overviews: map[string]*chat{}, drafts: map[string]*chat{}, blank: blank, history: []*chat{blank},
-		prefs: newPreferences(cfg), menu: newMenuBar(cfg), announced: map[string]bool{}, settings: ui.NewSignal(""), settingsQuery: ui.NewSignal(""), settingsProblem: ui.NewSignal(""),
+		prefs: newPreferences(cfg), menu: newMenuBar(cfg), announced: map[string]bool{}, notifyBlocked: ui.NewSignal(false), settings: ui.NewSignal(""), settingsQuery: ui.NewSignal(""), settingsProblem: ui.NewSignal(""),
 		atLogin: ui.NewSignal(false), usageLoading: ui.NewSignal(false), usage: ui.NewSignalFunc[runtime.ProviderUsage](runtime.ProviderUsage{}, nil),
 		soma: ui.NewSignalFunc[runtime.SomaStatus](runtime.SomaStatus{}, nil), somaServer: ui.NewSignal(""),
 		enlarged: ui.NewSignal[*enlargedImage](nil),
@@ -238,21 +242,7 @@ func (a *app) refresh() {
 	a.refreshAutomations()
 	a.refreshQueue(a.current.Peek())
 	a.refreshSites()
-	a.refreshN++
-	n, projects := a.refreshN, slices.Clone(a.projects.Peek())
-	go func() {
-		threads, err := a.back.threads(a.ctx, projects)
-		a.ui.Post(func() {
-			if n != a.refreshN {
-				return
-			}
-			a.localThreads = threads
-			a.showThreads()
-			if err != nil {
-				a.notice.Set(err.Error())
-			}
-		})
-	}()
+	a.refreshThreads(true)
 }
 
 func (a *app) addProject() {
@@ -368,6 +358,7 @@ func (a *app) show(c *chat) {
 }
 
 func (a *app) display(c *chat) {
+	a.clicked = ""
 	a.leaveRecords()
 	a.reopenQuestions(c)
 	a.current.Set(c)
@@ -399,14 +390,7 @@ func (a *app) open(t projectThread) { a.openIn(t, nil) }
 func (a *app) openIn(t projectThread, place *placement) {
 	c := a.chats[t.key()]
 	if c == nil {
-		c = newChat()
-		if c.host = t.Host; t.Host != "" {
-			c.served = t.Workspace
-		} else {
-			c.workspace = t.Workspace
-		}
-		c.id.Set(t.ID)
-		c.title.Set(t.Title)
+		c = chatOf(t)
 		a.chats[t.key()] = c
 	}
 	if place != nil {
@@ -416,6 +400,18 @@ func (a *app) openIn(t projectThread, place *placement) {
 	if c.live.Peek() == nil {
 		a.load(c)
 	}
+}
+
+func chatOf(t projectThread) *chat {
+	c := newChat()
+	if c.host = t.Host; t.Host != "" {
+		c.served = t.Workspace
+	} else {
+		c.workspace = t.Workspace
+	}
+	c.id.Set(t.ID)
+	c.title.Set(t.Title)
+	return c
 }
 
 func (a *app) load(c *chat) {

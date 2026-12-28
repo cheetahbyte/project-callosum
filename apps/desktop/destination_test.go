@@ -228,7 +228,7 @@ func TestOrdinaryChatLivesOnAPairedRuntime(t *testing.T) {
 	if got := strings.TrimSpace(content(b.back.home, "where.txt")); got != b.back.home || content(f.project, "where.txt") != "" {
 		t.Fatalf("worked in %q", got)
 	}
-	if local, err := f.back.threads(t.Context(), []string{f.project}); err != nil || len(local) != 0 {
+	if local, _, err := f.back.threads(t.Context(), []string{f.project}); err != nil || len(local) != 0 {
 		t.Fatalf("this Mac saved %+v, %v", local, err)
 	}
 

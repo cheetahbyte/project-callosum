@@ -43,6 +43,7 @@ func (a *app) view() {
 	a.mountImageViewer()
 	a.refresh()
 	a.pollAssistants()
+	ui.Current().After(assistantPoll, a.pollThreads)
 	a.pollQuestions()
 	c.Post(func() {
 		for _, h := range a.hosts.Peek() {

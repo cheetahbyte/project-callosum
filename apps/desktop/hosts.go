@@ -55,6 +55,7 @@ type pairedHost struct {
 	poll    assistantRead
 	site    runtimeSite
 	threads []projectThread
+	watch   threadWatch
 	choice  *ui.Signal[modelChoice]
 	removed bool
 }

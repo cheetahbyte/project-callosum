@@ -15,7 +15,7 @@ import (
 type system struct {
 	newSwitch    func(label string, on bool, changed func(bool)) (platformSwitch, error)
 	setTheme     func(mode string)
-	notify       func(title, body string, clicked func())
+	notify       func(n notification, blocked func(bool)) // tells whether the user forbids them
 	focused      func() bool
 	keepAwake    func() (release func())
 	openAtLogin  func() bool
@@ -54,8 +54,8 @@ const (
 
 // preferences are the settings a view follows.
 type preferences struct {
-	notify, awake, glass, motion *ui.Signal[bool]
-	mode                         *ui.Signal[string]
+	notify, notifyAssistants, awake, glass, motion *ui.Signal[bool]
+	mode                                           *ui.Signal[string]
 }
 
 func newPreferences(c *config) preferences {
@@ -63,8 +63,13 @@ func newPreferences(c *config) preferences {
 	if mode != modeSystem && mode != modeLight {
 		mode = modeDark
 	}
+	silentAssistants := c.Silent
+	if c.SilentAssistants != nil {
+		silentAssistants = *c.SilentAssistants
+	}
 	return preferences{
-		notify: ui.NewSignal(!c.Silent), awake: ui.NewSignal(c.KeepAwake), glass: ui.NewSignal(!c.OpaqueSidebar), motion: ui.NewSignal(!c.StillAvatars),
+		notifyAssistants: ui.NewSignal(!silentAssistants),
+		notify:           ui.NewSignal(!c.Silent), awake: ui.NewSignal(c.KeepAwake), glass: ui.NewSignal(!c.OpaqueSidebar), motion: ui.NewSignal(!c.StillAvatars),
 		mode: ui.NewSignal(mode),
 	}
 }
@@ -72,6 +77,8 @@ func newPreferences(c *config) preferences {
 func (a *app) savePreferences() {
 	p := a.prefs
 	a.cfg.Silent, a.cfg.KeepAwake, a.cfg.OpaqueSidebar, a.cfg.StillAvatars = !p.notify.Peek(), p.awake.Peek(), !p.glass.Peek(), !p.motion.Peek()
+	silentAssistants := !p.notifyAssistants.Peek()
+	a.cfg.SilentAssistants = &silentAssistants
 	a.cfg.Appearance = p.mode.Peek()
 	a.save()
 	a.holdAwake()
@@ -109,23 +116,6 @@ func (a *app) holdAwake() {
 		a.releaseAwake()
 		a.releaseAwake = nil
 	}
-}
-
-// announce tells about a reply once, unless the user is looking at it.
-func (a *app) announce(c *chat, t *turn) {
-	if t.runID == "" || a.announced[t.runID] || !settled(t) {
-		return
-	}
-	a.announced[t.runID] = true
-	if a.viewing(c) || a.system.notify == nil || !a.prefs.notify.Peek() {
-		return
-	}
-	_, answer := split(t.text.Peek(), t.ends.Peek())
-	body := firstLine(strings.Trim(strings.TrimSpace(answer), "#*_ "))
-	if t.outcome.Peek() != outcomeCompleted {
-		body = "The work did not finish. Open the chat for details."
-	}
-	a.system.notify(c.title.Peek(), shorten(body, 160), func() { a.reopen(c) })
 }
 
 // reopen shows a chat from outside the window.
