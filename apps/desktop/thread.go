@@ -2,7 +2,6 @@ package main
 
 import (
 	"cmp"
-	"fmt"
 	"path/filepath"
 	"slices"
 
@@ -10,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 
+	"github.com/cheetahbyte/project-callosum/internal/hosted/wire"
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
@@ -195,6 +195,13 @@ func (a *app) turnView(c *chat, t *turn) {
 		ui.Text(func() string { return t.status(a.now.Get()) }).Style(s.FontSize(14), s.SingleLine(true), s.MinWidth(0))
 		iconView(iconForward, colMuted).Style(square(10), s.When(t.expanded, s.Rotate(90)))
 	})
+	ui.For(t.commands, func(cmd wire.CommandPreview) string { return cmd.ID }, func(cmd wire.CommandPreview) {
+		text := cmd.Command
+		if cmd.Truncated {
+			text += " …"
+		}
+		ui.Text(text).Selectable().Tooltip(text).Style(s.FontSize(13), s.TextColor(colSecondary), s.MaxWidth(contentWidth), s.Padding(2, 0, 4, 22), s.When(func() bool { return !t.expanded.Get() }, s.SingleLine(true)))
+	})
 	ui.Show(t.expanded, func() { a.workView(t) })
 	ui.Show(t.done, func() { markdown.View(t.answer, a.md) })
 	a.replyFiles(c, t, onCanvas)
@@ -202,7 +209,6 @@ func (a *app) turnView(c *chat, t *turn) {
 	ui.Show(func() bool { return t.failure.Get() != "" }, func() {
 		ui.Text(t.failure).Selectable().Style(s.FontSize(14), s.TextColor(colRed))
 	})
-	a.changedFiles(t)
 	ui.Show(func() bool { return t.done.Get() && t.text.Get() != "" }, func() {
 		last := func() bool { turns := c.turns.Get(); return len(turns) > 0 && turns[len(turns)-1] == t }
 		ui.Row().Style(s.Margin(0, 0, 0, -6), s.Opacity(0), s.Hover(s.Opacity(1)), s.When(last, s.Opacity(1))).Children(func() {
@@ -257,42 +263,6 @@ func (a *app) workView(t *turn) {
 		})
 	})
 }
-
-// changedFiles names the files a finished turn wrote with its tools.
-func (a *app) changedFiles(t *turn) {
-	ui.Show(func() bool { return t.done.Get() && len(t.changed.Get()) > 0 }, func() {
-		ui.Dynamic(func() {
-			files := t.changed.Get()
-			title := "Edited " + filepath.Base(files[0])
-			if len(files) > 1 {
-				title = fmt.Sprintf("Edited %d files", len(files))
-			}
-			ui.Column().Label("Changed files of this answer").Style(s.Width(s.Fill), s.Radius(11), s.BorderWidth(1), s.BorderColor(colEdge), s.Overflow(s.Clip)).Children(func() {
-				ui.Row().Style(s.Width(s.Fill), s.Height(66), s.Padding(0, 12), s.Gap(10), s.Align(s.Center)).Children(func() {
-					ui.Box().Style(square(40), s.Radius(9), s.Align(s.Center), s.Justify(s.Center), s.Background(colStrip)).Children(func() {
-						iconView(iconChanges, colSecondary).Style(square(20))
-					})
-					ui.Text(title).Style(s.FontSize(14), s.FontWeight(s.Medium), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
-					ui.Row().Label("View changes").Role(ui.RoleButton).Style(s.Height(28), s.Padding(0, 9), s.Radius(10), s.NoShrink(true), s.Align(s.Center),
-						s.BorderWidth(1), s.BorderColor(colEdge), s.Cursor(s.CursorPointer), s.Hover(s.Background(colOver))).OnClick(a.showReview).Children(func() {
-						ui.Text("View changes").Style(s.FontSize(13))
-					})
-				})
-				if len(files) > 1 {
-					ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(colEdge))
-					for _, file := range files[:min(len(files), shownFiles)] {
-						ui.Row().Style(s.Width(s.Fill), s.Height(36), s.Padding(0, 12), s.Align(s.Center)).Children(func() { pathText(file) })
-					}
-					if more := len(files) - shownFiles; more > 0 {
-						ui.Textf("and %d more", more).Style(s.FontSize(13), s.TextColor(colMuted), s.Padding(4, 12, 12, 12))
-					}
-				}
-			})
-		})
-	})
-}
-
-const shownFiles = 8
 
 // pathText is a path whose folders step back behind the name of the file.
 func pathText(path string) {

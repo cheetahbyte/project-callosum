@@ -173,6 +173,10 @@ type SteerResponse struct {
 
 // HostInfo identifies the host serving the socket.
 type HostInfo struct {
+	ManualRestart bool   `json:"manual_restart,omitempty"`
+	Version       string `json:"version,omitempty"`
+	Revision      string `json:"revision,omitempty"`
+	UpdatePending bool   `json:"update_pending,omitempty"`
 	// InstanceID is random for each start of a host; a client that sees it
 	// change knows the host restarted.
 	InstanceID string    `json:"instance_id"`

@@ -10,11 +10,11 @@ Each demo follows a specification. Change them together.
 
 | Demo | File | Specification |
 | --- | --- | --- |
-| Interrupt a run | `src/lib/run.ts`, `src/components/Talk.tsx` | [0013](../../../docs/specs/0013-follow-ups-and-steering.md) |
-| Crash a run | `src/components/Recovery.tsx` | [0010](../../../docs/specs/0010-recovery.md) |
-| Trace a file | `src/components/Trace.tsx` | [0008](../../../docs/specs/0008-work-history.md) |
-| Assistant | `src/components/Assistants.tsx` | [0059](../../../docs/specs/0059-assistants-across-projects.md), [0062](../../../docs/specs/0062-custom-mascots.md) |
-| Close the laptop | `src/components/Away.tsx` | [0016](../../../docs/specs/0016-hosted-connectivity.md) |
+| Interrupt a run | `src/lib/run.ts`, `src/components/Talk.tsx` | [0013](../../../docs/specs/0001-execution-and-recovery.md#follow-ups-and-steering-0013) |
+| Crash a run | `src/components/Recovery.tsx` | [0010](../../../docs/specs/0001-execution-and-recovery.md#recovery-0010) |
+| Trace a file | `src/components/Trace.tsx` | [0008](../../../docs/specs/0004-storage-and-context.md#connected-work-history-0008) |
+| Assistant | `src/components/Assistants.tsx` | [0059](../../../docs/specs/0009-assistants.md#one-assistant-across-projects-0059), [0062](../../../docs/specs/0009-assistants.md#custom-mascots-0062) |
+| Close the laptop | `src/components/Away.tsx` | [0016](../../../docs/specs/0007-hosting-and-connectivity.md#local-hosted-connectivity-0016) |
 
 Colour shows direction, as in a brain scan: red crosses between you and the agent, blue is the run, green is what is kept.
 

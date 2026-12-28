@@ -55,6 +55,7 @@ type chat struct {
 	automations     *automationsPage            // set for the automations, which are no chat
 	event           *ui.Signal[automationEvent] // the one that started this chat, if any
 	following       bool
+	checkingWork    bool
 	asked           string // the ID of the question opened from Today, shown first
 	goal            string // the run to scroll to once its turn is loaded
 	choice          *ui.Signal[modelChoice]
@@ -82,9 +83,11 @@ type chat struct {
 	version int
 	// unconfirmed is a request whose acceptance is unknown. Sending the same
 	// message again repeats it, so that the host runs it at most once.
-	unconfirmed      *wire.StartRequest
-	unconfirmedHost  string
-	unconfirmedSteer *wire.SteerRequest
+	unconfirmed         *wire.StartRequest
+	unconfirmedHost     string
+	unconfirmedSteer    *wire.SteerRequest
+	unconfirmedSteerRun string
+	steering            bool
 }
 
 func newChat() *chat {
@@ -119,6 +122,7 @@ type app struct {
 	notice       *ui.Signal[string]
 	sidebarOpen  *ui.Signal[bool]
 	projectsOpen *ui.Signal[bool]
+	recentsOpen  *ui.Signal[bool]
 	searchOpen   *ui.Signal[bool]
 	query        *ui.Signal[string]
 	projectMenu  *ui.Signal[bool]
@@ -199,7 +203,7 @@ func newApp(ctx context.Context, back *backend, cfg *config) *app {
 		atLogin: ui.NewSignal(false), usageLoading: ui.NewSignal(false), usage: ui.NewSignalFunc[runtime.ProviderUsage](runtime.ProviderUsage{}, nil),
 		soma: ui.NewSignalFunc[runtime.SomaStatus](runtime.SomaStatus{}, nil), somaServer: ui.NewSignal(""),
 		enlarged: ui.NewSignal[*enlargedImage](nil),
-		notice:   ui.NewSignal(""), sidebarOpen: ui.NewSignal(true), projectsOpen: ui.NewSignal(true), searchOpen: ui.NewSignal(false),
+		notice:   ui.NewSignal(""), sidebarOpen: ui.NewSignal(true), projectsOpen: ui.NewSignal(true), recentsOpen: ui.NewSignal(true), searchOpen: ui.NewSignal(false),
 		query: ui.NewSignal(""), projectMenu: ui.NewSignal(false), modelMenu: ui.NewSignal(false),
 		assistants: newAssistants(), questions: ui.NewSignalFunc[[]*question](nil, slices.Equal), helpers: map[string]*chat{}, expanded: ui.NewSignalFunc(slices.Clone(cfg.Expanded), slices.Equal),
 		threads: ui.NewSignalFunc[[]projectThread](nil, slices.Equal),
@@ -362,6 +366,7 @@ func (a *app) display(c *chat) {
 	a.leaveRecords()
 	a.reopenQuestions(c)
 	a.current.Set(c)
+	a.checkWork(c)
 	a.refreshQueue(c)
 	if c.page != nil {
 		a.loadOverview(c.page, false)
@@ -421,6 +426,7 @@ func (a *app) load(c *chat) {
 	go func() {
 		event, eventErr := a.back.eventOf(a.ctx, l) // before the turns, which may end meanwhile
 		view, err := a.read(l)
+		commands := a.backgroundCommands(l, view)
 		a.ui.Post(func() {
 			c.loading.Set(false)
 			if eventErr == nil {
@@ -435,21 +441,15 @@ func (a *app) load(c *chat) {
 			c.unreadable.Set("")
 			a.takeMachine(c, view.Machine)
 			if version == c.version {
-				if c.assistant != "" {
-					c.id.Set(view.ID)
-				}
-				a.replaceTurns(c, view.Turns)
-				a.followEvent(c)
-				a.revealGoal(c)
-				a.noteReplies(c)
+				a.showSaved(c, view, commands)
 			}
 		})
 		last := len(view.Turns) - 1
-		if err != nil || last < 0 || view.Turns[last].Outcome != outcomeUnfinished {
+		if err != nil || last < 0 || view.Turns[last].Outcome != outcomeUnfinished || l.workRun != "" {
 			return
 		}
 		host, hostErr := a.reach(l)
-		if hostErr != nil || l.workRun != "" {
+		if hostErr != nil {
 			return
 		}
 		if snap, live := liveSnapshot(a.ctx, host, view.Turns[last].RunID); live {
@@ -458,6 +458,49 @@ func (a *app) load(c *chat) {
 		}
 		host.CloseIdleConnections()
 	}()
+}
+
+func (a *app) showSaved(c *chat, view runtime.ConversationView, commands []wire.CommandPreview) {
+	if c.assistant != "" {
+		c.id.Set(view.ID)
+	}
+	a.replaceTurns(c, view.Turns)
+	if turns := c.turns.Peek(); len(turns) > 0 {
+		turns[len(turns)-1].commands.Set(commands)
+		if c.assistant != "" {
+			a.awaitProjectLinks(c, turns[len(turns)-1], view.Turns[len(view.Turns)-1])
+		}
+	}
+	a.checkWork(c)
+	a.followEvent(c)
+	a.revealGoal(c)
+	a.noteReplies(c)
+}
+
+func (a *app) checkWork(c *chat) {
+	if c.checkingWork || c.assistant != "" || c.live.Peek() != nil || a.current.Peek() != c {
+		return
+	}
+	turns := c.turns.Peek()
+	if len(turns) == 0 {
+		return
+	}
+	last := turns[len(turns)-1]
+	if last.outcome.Peek() != outcomeUnfinished {
+		return
+	}
+	c.checkingWork = true
+	a.ui.After(2*time.Second, func() {
+		c.checkingWork = false
+		turns := c.turns.Peek()
+		if a.ctx.Err() != nil || a.current.Peek() != c || c.live.Peek() != nil || len(turns) == 0 {
+			return
+		}
+		if !c.loading.Peek() && turns[len(turns)-1] == last {
+			a.load(c)
+		}
+		a.checkWork(c)
+	})
 }
 
 // takeMachine shows where a saved chat works, and no longer the changes of a
@@ -481,8 +524,10 @@ func (a *app) replaceTurns(c *chat, items []runtime.TurnItem) {
 		})
 		if at >= 0 {
 			turns[i] = shown[at]
+			if item.Outcome == outcomeUnfinished {
+				turns[i].updateActivity(item)
+			}
 			turns[i].work.Set(item.ProjectWork)
-			turns[i].changed.Set(item.ChangedPaths)
 			turns[i].sentFiles.Set(slices.Clone(item.Attachments))
 			turns[i].outputs.Set(slices.Clone(item.Outputs))
 			continue
@@ -503,7 +548,7 @@ func (a *app) resume(c *chat, snap wire.Snapshot, host *client.Client) {
 	}
 	turns := c.turns.Peek()
 	i := slices.IndexFunc(turns, func(t *turn) bool { return t.runID == snap.RunID })
-	if i < 0 {
+	if i < 0 || turns[i].outcome.Peek() != outcomeUnfinished {
 		return
 	}
 	a.turnID++
@@ -520,7 +565,7 @@ func (a *app) resume(c *chat, snap wire.Snapshot, host *client.Client) {
 	turns[i] = t
 	c.turns.Set(turns)
 	a.begin(c, t)
-	go a.follow(c, t, snap.RunID, host)
+	a.follow(c, t, host)
 }
 
 func (a *app) begin(c *chat, t *turn) {
@@ -594,6 +639,9 @@ func (a *app) sideCommand(c *chat, question string) {
 }
 
 func (a *app) submit(c *chat) {
+	if c.steering {
+		return
+	}
 	if c.side != nil {
 		a.submitSide(c)
 		return
@@ -722,8 +770,8 @@ func (a *app) start(c *chat, t *turn, l link, req wire.StartRequest, draft strin
 			}
 		}
 		a.refresh()
+		a.follow(c, t, host)
 	})
-	a.follow(c, t, started.Run.RunID, host)
 }
 
 // keepDestination makes a repeat of an unconfirmed message go where the first
@@ -756,49 +804,69 @@ func (a *app) returnMessage(c *chat, t *turn, req wire.StartRequest, problem str
 
 // follow shows a run until its end. The host owns the run: leaving stops only
 // the following.
-func (a *app) follow(c *chat, t *turn, id string, host *client.Client) {
-	defer host.CloseIdleConnections()
-	_, err := host.Follow(a.ctx, id, client.Latest(), func(f wire.Frame) error {
+func (a *app) follow(c *chat, t *turn, host *client.Client) {
+	ctx, cancel := context.WithCancel(a.ctx)
+	t.stopFollowing = cancel
+	id := t.runID
+	go func() {
+		defer host.CloseIdleConnections()
+		_, err := host.Follow(ctx, id, client.Latest(), func(f wire.Frame) error {
+			a.ui.Post(func() { a.applyFrame(c, t, f) })
+			return nil
+		})
+		if ctx.Err() != nil {
+			return
+		}
 		a.ui.Post(func() {
-			t.apply(f)
-			if f.Event != nil {
-				t.heard.Set(a.ui.Now())
+			if c.live.Peek() != t {
+				return
+			}
+			if err != nil {
+				t.loseContact("Lost contact with the runtime. The work may still be going: " + err.Error())
+			}
+			a.endFollowing(c, t, err == nil, false)
+			if err != nil {
+				a.reconnect(c, id, reconnectDelay)
 			}
 		})
-		return nil
-	})
-	if a.ctx.Err() != nil {
+	}()
+}
+
+func (a *app) applyFrame(c *chat, t *turn, f wire.Frame) {
+	if c.live.Peek() != t {
 		return
 	}
-	a.ui.Post(func() {
-		if err != nil {
-			t.failure.Set("Lost contact with the runtime. The work may still be going: " + err.Error())
-			t.outcome.Set(outcomeLost)
-			t.done.Set(true)
+	t.apply(f)
+	if f.Event != nil {
+		t.heard.Set(a.ui.Now())
+		if c.assistant != "" && f.Event.Kind == wire.EventProjectSession {
+			a.checkAssistantHandoff(c, t)
 		}
-		if c.live.Peek() == t {
-			c.version++
-			c.live.Set(nil)
-		}
-		if err == nil && t.mayHaveOutputs() {
-			a.takeOutputs(c, t)
-		}
-		a.announce(c, t)
-		a.noteReplies(c)
-		if c.assistant != "" || err == nil && len(t.files) > 0 {
-			a.load(c)
-		}
-		if err != nil {
-			a.reconnect(c, id, reconnectDelay)
-		}
-		if c.assistant != "" && err == nil && t.done.Peek() {
-			a.refreshChatAvatar(c)
-		}
-		a.refresh()
-		if (a.changesShown() || a.summaryOpen.Peek() && c.assistant == "" && c.host == "") && a.current.Peek() == c {
-			a.loadReview()
-		}
-	})
+	}
+}
+
+func (a *app) endFollowing(c *chat, t *turn, finished, reload bool) {
+	if t.stopFollowing != nil {
+		t.stopFollowing()
+	}
+	c.version++
+	c.live.Set(nil)
+	if finished && t.mayHaveOutputs() {
+		a.takeOutputs(c, t)
+	}
+	a.checkWork(c)
+	a.announce(c, t)
+	a.noteReplies(c)
+	if reload || c.assistant != "" || finished && len(t.files) > 0 {
+		a.load(c)
+	}
+	if c.assistant != "" && finished && t.done.Peek() {
+		a.refreshChatAvatar(c)
+	}
+	a.refresh()
+	if (a.changesShown() || a.summaryOpen.Peek() && c.assistant == "" && c.host == "") && a.current.Peek() == c {
+		a.loadReview()
+	}
 }
 
 const (
@@ -837,28 +905,40 @@ func (a *app) steer(c *chat, t *turn, text string) {
 		return
 	}
 	req := wire.SteerRequest{RequestID: rand.Text(), Message: text}
-	if last := c.unconfirmedSteer; last != nil && last.Message == text {
+	if last := c.unconfirmedSteer; last != nil && c.unconfirmedSteerRun == t.runID && last.Message == text {
 		req = *last
 	}
-	c.draft.Set("")
+	c.steering = true
 	c.problem.Set("")
-	id, l := t.runID, a.link(c)
+	id, l, draft := t.runID, a.link(c), c.draft.Peek()
 	go func() {
+		var snap wire.Snapshot
+		var snapErr error
 		err := a.onHost(l, func(ctx context.Context, host *client.Client) error {
 			_, steerErr := host.Steer(ctx, id, req)
+			if client.IsCode(steerErr, wire.CodeNotSteerable) {
+				readCtx, cancel := context.WithTimeout(a.ctx, readTimeout)
+				defer cancel()
+				snap, snapErr = host.Snapshot(readCtx, id)
+			}
 			return steerErr
 		})
 		a.ui.Post(func() {
-			c.unconfirmedSteer = nil
+			c.steering = false
+			c.unconfirmedSteer, c.unconfirmedSteerRun = nil, ""
 			if err == nil {
 				t.steering.Set(append(slices.Clone(t.steering.Peek()), text))
+				if c.draft.Peek() == draft {
+					c.draft.Set("")
+				}
+				return
+			}
+			if client.IsCode(err, wire.CodeNotSteerable) {
+				a.reconcileSteering(c, t, snap, snapErr)
 				return
 			}
 			if !refused(err) {
-				c.unconfirmedSteer = &req
-			}
-			if c.draft.Peek() == "" {
-				c.draft.Set(text)
+				c.unconfirmedSteer, c.unconfirmedSteerRun = &req, id
 			}
 			if c.assistant != "" && client.IsCode(err, wire.CodeInternal) {
 				c.problem.Set(c.title.Peek() + " can't take messages while working: its host runs an older version of Callosum. Send it again when the reply is done, or update the host.")
@@ -867,6 +947,24 @@ func (a *app) steer(c *chat, t *turn, text string) {
 			c.problem.Set("Could not confirm your message: " + err.Error())
 		})
 	}()
+}
+
+func (a *app) reconcileSteering(c *chat, t *turn, snap wire.Snapshot, err error) {
+	if c.live.Peek() == t {
+		switch {
+		case err == nil && snap.Status == wire.StatusEnded:
+			t.apply(wire.Frame{Snapshot: &snap})
+			a.endFollowing(c, t, true, true)
+		case err == nil && snap.NotOwned, client.IsCode(err, wire.CodeUnknownRun):
+			t.loseContact("This runtime can no longer show the reply.")
+			a.endFollowing(c, t, false, true)
+		}
+	}
+	if c.live.Peek() != nil {
+		c.problem.Set("Your message wasn’t sent. Wait for the reply to finish, then send it again.")
+	} else {
+		c.problem.Set("Your message wasn’t sent. Send it again when you’re ready.")
+	}
 }
 
 func (a *app) stop(c *chat) {
@@ -934,7 +1032,7 @@ func (a *app) matching() []projectThread {
 		if q == "" {
 			return slices.Contains(pinned, t.key())
 		}
-		return !strings.Contains(strings.ToLower(t.Title+" "+a.threadPlace(t)), q)
+		return !strings.Contains(strings.ToLower(t.Title+" "+a.threadPlace(t)+" "+t.OriginalTitle), q)
 	})
 }
 

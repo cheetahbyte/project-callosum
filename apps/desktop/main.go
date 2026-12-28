@@ -69,7 +69,8 @@ func main() {
 		main = win
 		item := &trayItem{app: a, win: win, color: ui.NewSignal(float32(1))}
 		a.system = system{
-			raise: item.raise, tray: item.show,
+			notificationStatus: readNotificationStatus,
+			raise:              item.raise, tray: item.show,
 			newSwitch:   newNativeSwitch,
 			setTheme:    func(mode string) { mygo.Theme.SetSource(mygo.ThemeSource(mode)) },
 			focused:     win.IsFocused,

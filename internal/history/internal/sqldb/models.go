@@ -37,6 +37,18 @@ type AssistantChatWork struct {
 	Workspace   string
 }
 
+type AssistantContinuation struct {
+	ReportRunID    string
+	SourceRunID    string
+	OwnerWorkspace string
+	NextStep       string
+	Attempt        int64
+	Evidence       string
+	Questions      int64
+	RunID          sql.NullString
+	Stopped        int64
+}
+
 type AssistantEvent struct {
 	ID         string
 	Workspace  string
@@ -232,6 +244,11 @@ type ConversationSetting struct {
 	Name           string
 	Machine        string
 	LaunchChoice   string
+}
+
+type ConversationTitle struct {
+	ConversationID string
+	Title          string
 }
 
 type Delegation struct {

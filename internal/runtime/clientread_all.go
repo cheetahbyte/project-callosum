@@ -56,7 +56,11 @@ func (rt *Runtime) ReadProjectThreads(ctx context.Context) (ProjectThreadsView, 
 		}
 		for _, row := range rows {
 			if !mainChats[row.ID] {
-				view.Threads = append(view.Threads, ProjectThreadItem{ThreadItem: threadItem(row, root)})
+				item, readErr := listedThread(ctx, store, row, root)
+				if readErr != nil {
+					return view, readErr
+				}
+				view.Threads = append(view.Threads, ProjectThreadItem{ThreadItem: item})
 			}
 		}
 	}

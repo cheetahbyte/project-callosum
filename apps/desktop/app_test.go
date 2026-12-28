@@ -40,6 +40,7 @@ type fixture struct {
 	keys    keyring
 
 	discoveries atomic.Int32
+	titleModel  atomic.Bool
 	mu          sync.Mutex
 	held        chan struct{}
 	// script replies to model requests in place of the provider.
@@ -72,6 +73,11 @@ func newFixture(t *testing.T) *fixture {
 	gate := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/upstreams" {
 			f.discoveries.Add(1)
+		}
+		if r.URL.Path == "/v1/info" && f.titleModel.Load() {
+			w.Header().Set("Soma-Protocol", "2")
+			_, _ = fmt.Fprint(w, `{"models":[{"id":"ada-model"},{"id":"deepseek-v4.1-flash","thinking":["off"]}]}`)
+			return
 		}
 		if r.URL.Path == "/v1/stream" {
 			f.mu.Lock()

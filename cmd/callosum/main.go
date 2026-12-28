@@ -252,7 +252,7 @@ without following; cancel stops a run. Ending a client never stops the
 run: only cancel, the run's timeout or stopping the host does. host
 bridge is for programs: it reads one JSON request (status, list, models, usage, start,
 observe, cancel or steer) on stdin and answers with JSON lines on stdout;
-see docs/specs/0016-hosted-connectivity.md.
+see docs/specs/0007-hosting-and-connectivity.md.
 
 workspace create adds a second, clean checkout of this directory's Git
 repository at REV (default HEAD) under CALLOSUM_HOME/workspaces. It is

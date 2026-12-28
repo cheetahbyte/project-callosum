@@ -54,6 +54,10 @@ func TestConversationProcess(t *testing.T) {
 	home := filepath.Join(shortHome(t), "data")
 	var requests = make(chan wire.StreamRequest, 8)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/v1/upstreams" {
+			http.NotFound(w, r)
+			return
+		}
 		var req wire.StreamRequest
 		if r.URL.Path != "/v1/stream" || json.NewDecoder(r.Body).Decode(&req) != nil {
 			t.Error("unexpected request")

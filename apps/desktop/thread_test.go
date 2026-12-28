@@ -67,7 +67,7 @@ func TestWorkDetailsShowActivityInsteadOfRawCommand(t *testing.T) {
 	w.snapshot("activity")
 }
 
-func TestWrittenFilesAreNamedUnderTheAnswerAndSurviveAReload(t *testing.T) {
+func TestWrittenFilesStayInReviewNotUnderTheAnswer(t *testing.T) {
 	f := newFixture(t)
 	if err := os.MkdirAll(filepath.Join(f.project, "notes"), 0o700); err != nil {
 		t.Fatal(err)
@@ -75,18 +75,26 @@ func TestWrittenFilesAreNamedUnderTheAnswerAndSurviveAReload(t *testing.T) {
 	f.writing("notes/one.txt", "two.txt")
 	w := f.open()
 	w.send("Write the files")
-	w.shows("Edited 2 files")
-	w.shows("one.txt")
+	checkAnswer := func(window *window) {
+		t.Helper()
+		window.shows("Both are written.")
+		if _, ok := window.Find("Changed files of this answer"); ok || window.HasText("View changes") {
+			t.Error("the answer duplicates the changes sidebar")
+		}
+	}
+	checkAnswer(w)
 	w.click("Work details")
 	w.shows("Edited 2 files")
-	w.snapshot("edited")
+	checkAnswer(w)
 
 	again := f.open()
 	again.shows("Write the files")
 	again.click("Write the files")
-	again.shows("Edited 2 files")
+	checkAnswer(again)
+	again.until("changes sidebar", func() bool { _, ok := again.Find("Uncommitted changes"); return ok })
+	again.click("Uncommitted changes")
 	again.shows("one.txt")
-	again.click("View changes")
+	again.shows("two.txt")
 	again.shows("Uncommitted")
 	again.shows("+1")
 	again.snapshot("changes")
@@ -104,5 +112,23 @@ func TestFinishedStepsAreSummedUpInOneLine(t *testing.T) {
 		if got := summarize(tc.steps); got != tc.want {
 			t.Errorf("got %q, want %q", got, tc.want)
 		}
+	}
+}
+
+func TestRunningShellShowsRedactedCommandUntilExit(t *testing.T) {
+	f := newFixture(t)
+	f.shellOnce("shell", "EXAMPLE_TOKEN=private-marker; while [ ! -f release ]; do sleep 0.1; done")
+	w := f.open()
+	defer f.write("release", "")
+	w.send("Run the check")
+	w.shows("Running a command")
+	w.Advance(time.Second)
+	if !w.HasText("while [ ! -f release ]") || w.HasText("private-marker") {
+		t.Fatal("expected the redacted command next to the active step")
+	}
+	f.write("release", "")
+	w.idle(1)
+	if w.HasText("while [ ! -f release ]") {
+		t.Error("finished command still shown as running")
 	}
 }

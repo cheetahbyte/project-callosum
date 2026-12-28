@@ -135,9 +135,30 @@ func TestClientReadTimelineShowsDeadAndLiveRuns(t *testing.T) {
 	if r := timelineRun(view, deadRun); r.Status != "unfinished" || r.Live {
 		t.Errorf("dead run before recovery = %+v, want unfinished and not live", r)
 	}
+	chat, err := owner.ReadConversation(t.Context(), dead.accepted(t).ConversationID)
+	if err != nil || len(chat.Turns) != 1 || chat.Turns[0].Progress != nil {
+		t.Fatalf("dead chat must not show activity: %+v, %v", chat, err)
+	}
 	// Starting the next run sweeps the dead one and records its decision.
 	live := lifeStart(t, owner, runtime.Request{Prompt: lifeHold, Model: gateway.model()}, g)
 	liveRun := live.seen.accepted(t).RunID
+	chat, err = owner.ReadConversation(t.Context(), live.seen.accepted(t).ConversationID)
+	if err != nil || len(chat.Turns) != 1 || chat.Turns[0].Progress == nil || !chat.Turns[0].Progress.Requesting || chat.Turns[0].Progress.LastActivity.Before(chat.Turns[0].StartedAt) {
+		t.Fatalf("live chat must show the pending request: %+v, %v", chat, err)
+	}
+	threads, err := owner.ReadThreads(t.Context())
+	if err != nil || len(threads.Threads) != 2 {
+		t.Fatalf("threads: %+v %v", threads, err)
+	}
+	for _, thread := range threads.Threads {
+		if thread.ID == live.seen.accepted(t).ConversationID {
+			if !strings.Contains(encode(t, thread), `"requesting":true`) {
+				t.Errorf("live activity missing from %s", encode(t, thread))
+			}
+		} else if strings.Contains(encode(t, thread), `"progress"`) {
+			t.Errorf("dead thread has progress: %s", encode(t, thread))
+		}
+	}
 	if view, err = owner.ReadTimeline(t.Context()); err != nil {
 		t.Fatal(err)
 	}

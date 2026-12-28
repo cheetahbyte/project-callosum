@@ -1,6 +1,6 @@
 # Context management: full history vs. compaction vs. compaction plus recall
 
-**Question ([spec 0011](../../docs/specs/0011-context-management.md)):** in a continued conversation, does one threshold compaction, optionally with handle-based `recall`, keep the task, the standing instructions and the unknown effect, while sending fewer input tokens than the full history? No product code or defaults change.
+**Question ([spec 0011](../../docs/specs/0004-storage-and-context.md#context-management-experiment-0011)):** in a continued conversation, does one threshold compaction, optionally with handle-based `recall`, keep the task, the standing instructions and the unknown effect, while sending fewer input tokens than the full history? No product code or defaults change.
 
 ## Design
 

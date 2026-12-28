@@ -102,9 +102,8 @@ func (h *Host) handleAssistantSend(w http.ResponseWriter, req *http.Request) {
 	}
 }
 
-// handleAssistantStop cancels the main chat's current turn. A host run
-// outlives its turn while project work the turn started goes on, so the
-// work history decides whether the turn itself is still working.
+// handleAssistantStop cancels the main chat's current turn, not project work
+// handed off by a completed turn.
 func (h *Host) handleAssistantStop(w http.ResponseWriter, req *http.Request) {
 	assistant := req.PathValue("id")
 	// Collected before reading history: a turn accepted in between is
@@ -131,17 +130,20 @@ func (h *Host) handleAssistantStop(w http.ResponseWriter, req *http.Request) {
 			}
 		}
 	}
+	var stopping []*run
 	if !h.accept(w, req, func() {
 		for _, r := range turns {
-			r.stop()
-			r.cancel()
+			if r.stop() {
+				r.cancel()
+				stopping = append(stopping, r)
+			}
 		}
 	}) {
 		return
 	}
 	h.notifyList()
 	stopped := []wire.Snapshot{}
-	for _, r := range turns {
+	for _, r := range stopping {
 		select {
 		case <-r.ready:
 		case <-req.Context().Done():

@@ -11,6 +11,7 @@ require (
 	github.com/egoist/mygo v1.0.0-beta.15
 	github.com/orbiq-one/bot-mascot/go v0.0.0-20261224144905-0b1911f456f3
 	go.starlark.net v0.0.0-20261021141710-4f4267fb140d
+	golang.org/x/mod v0.42.0
 	golang.org/x/sys v0.50.0
 	modernc.org/sqlite v1.64.0
 )

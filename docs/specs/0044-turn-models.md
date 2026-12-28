@@ -1,5 +1,0 @@
-# 0044 — Switch models between turns
-
-Accepted change to 0027 (#9, #19). A conversation is not a model. Explicitly choose a Soma upstream and model for the next turn in the same conversation, with optional effort. Reuse its history and ID, not a handoff. No selection means use the last saved target when resuming, not an incidental change of defaults. No active run is retargeted. Keep workspace and endpoint checks; never switch credentials or endpoint via model names. Show actual target per run, preserve old attribution, and reject conflicting retries. A new upstream may receive previous context. No automatic fallback.
-
-Terminal `/model NAME` or `/model UPSTREAM/NAME` and CLI `--upstream U --model M` choose a target. Desktop exposes editable upstream and model plus effort in the composer, remembers the selected default, and snapshots choices independently for each start. Local and hosted starts carry the same values. `--axon` supplies only URL and token; use configured defaults or an explicit selection. Children inherit unless explicitly targeted. Test using local fixtures, never real inference.

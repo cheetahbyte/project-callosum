@@ -90,8 +90,11 @@ func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, as
 		return inference.Result{}, err
 	}
 	defer func() { _ = pending.Close() }()
+	if req.ScheduleTitle != nil && req.Name == "" && req.Conversation == "" && pending.SideOf == "" && pending.HandoffOf == "" {
+		rt.scheduleTitle(req.ScheduleTitle, cfg, pending.ID, prompt)
+	}
 	rec := rt.newRecorder(store, pending, ws)
-	in.RunID, in.Prior, in.Snapshot = pending.RunID, priorTurns(store, pending.Prior), pending.ContextPrefix()
+	in.RunID, in.Prior, in.Snapshot = pending.RunID, d.priorTurns(store, pending.Prior), pending.ContextPrefix()
 	if pinned, ok := remote.(remoteComputer); ok {
 		pinned.attachments = attachmentPaths(in.Attachments, in.Prior)
 		in.Remote = pinned
@@ -198,6 +201,15 @@ func (rt *Runtime) turnInput(d admission, call ToolCall, client turnMCP, remote 
 		MaxContextBytes: d.MaxContextBytes, Call: call, StartSession: d.projectChatStartSession, StartWork: d.assistantChatStartWork, ControlSession: d.assistantChatControl,
 		Remote: remote, RemoteOnly: d.sessionRemoteOnly, Guidance: d.guidance, Skills: d.skills, Assistant: d.assistant,
 	}
+	if plan := d.continuationPlan; plan != nil {
+		in.ContinueWork = func(step string) error {
+			if plan.NextStep != "" || !validText(step, 4096) {
+				return errors.New("request one concrete next step only")
+			}
+			plan.NextStep = step
+			return nil
+		}
+	}
 	if call != nil && !d.sessionRemoteOnly {
 		in.SkillLibrary = rt.skillLibrary(d, emit)
 	}
@@ -276,7 +288,8 @@ func (d admission) historyOptions() history.Options {
 		sideOf = d.AskDuring
 	}
 	return history.Options{
-		Name: d.Name, LaunchChoice: d.launchChoice, Machine: d.machine, MachineChoice: d.Machine, PreviousMachine: d.previousMachine, CheckMachine: d.checkMachine,
+		ContinuationReport: d.continuationReport,
+		Name:               d.Name, LaunchChoice: d.launchChoice, Machine: d.machine, MachineChoice: d.Machine, PreviousMachine: d.previousMachine, CheckMachine: d.checkMachine,
 		Tools: d.workspaceTools() && sideOf == "", Retain: d.Retain, ClientRequest: d.RequestID, ExpectedRunID: d.ExpectedRunID,
 		Attachments: d.attachments,
 		ModelChoice: requestModelChoice(d.Model),
@@ -373,7 +386,7 @@ func (rt *Runtime) accept(ctx context.Context, store *history.Store, b history.B
 	o := d.historyOptions()
 	o.Delegation = policy
 	o.Check = func(prior []history.Turn, snapshot string) error {
-		return in.CheckContext(priorTurns(store, prior), snapshot, d.Prompt)
+		return in.CheckContext(d.priorTurns(store, prior), snapshot, d.Prompt)
 	}
 	pending, err := store.Begin(ctx, b, d.Conversation, d.historyPrompt(), o)
 	if err != nil {
@@ -548,7 +561,19 @@ func sentAttachments(store *history.Store, files []attachment.File) []inference.
 	return out
 }
 
-// priorTurns converts recorded turns to the earlier turns of a run.
+func (d admission) priorTurns(store *history.Store, turns []history.Turn) []inference.Turn {
+	out := priorTurns(store, turns)
+	if d.reportSource != "" {
+		for i, t := range turns {
+			if t.RunID == d.reportSource {
+				out[i].Prompt = "[Originating request for the reporting session]\n" + out[i].Prompt
+				break
+			}
+		}
+	}
+	return out
+}
+
 func priorTurns(store *history.Store, turns []history.Turn) []inference.Turn {
 	out := make([]inference.Turn, len(turns))
 	for i, t := range turns {

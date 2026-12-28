@@ -144,5 +144,6 @@ func (rt *Runtime) runAssistantChatWork(ctx context.Context, assistantID string,
 	if accepted == nil || ctx.Err() != nil {
 		return workErr
 	}
-	return errors.Join(workErr, rt.reportAssistantCodingChat(ctx, assistantID, source, *accepted, st.project.Name, st.start.Name, outcome, result, opt.Model))
+	chain := outcomeChain{rt: rt, assistant: assistantID, source: source, opt: opt, observe: observe}
+	return chain.report(ctx, *accepted, st.project.Name, st.start.Name, result, workErr)
 }

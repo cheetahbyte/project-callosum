@@ -42,7 +42,7 @@ const todayRunSelect = `
 SELECT r.id, c.id, c.workspace,
        coalesce(a.id, ''), coalesce(a.name, ''), coalesce(p.id, ''), coalesce(p.name, ''),
        coalesce(duty.responsibility_id, ''), coalesce(duty.id, ''), chat.assistant_id IS NOT NULL,
-       coalesce(settings.name, ''),
+       coalesce(nullif(settings.name, ''), titles.title, ''),
        coalesce((SELECT o.tool FROM operations o WHERE o.run_id = r.id AND o.decision = 'allowed' AND o.settled_at IS NULL
                  ORDER BY o.seq DESC LIMIT 1), ''),
        r.started_at,
@@ -56,6 +56,7 @@ JOIN conversations c ON c.id = r.conversation_id
 LEFT JOIN recoveries rec ON rec.run_id = r.id
 LEFT JOIN work_runs w ON w.run_id = r.id
 LEFT JOIN conversation_settings settings ON settings.conversation_id = c.id
+LEFT JOIN conversation_titles titles ON titles.conversation_id = c.id
 LEFT JOIN runs initial ON initial.conversation_id = c.id AND initial.seq = 1
 LEFT JOIN work_runs first_work ON first_work.run_id = initial.id
 LEFT JOIN assistant_chats chat ON chat.conversation_id = c.id

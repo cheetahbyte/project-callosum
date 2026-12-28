@@ -15,6 +15,10 @@ const maxDecisionBytes = 4096
 // finish preserves the ordinary answer and records just enough extra text
 // to read an exact decision from completed assistant work later.
 func (d admission) finish(ctx context.Context, pending *history.Pending, result inference.Result, outcome string) error {
+	if plan := d.continuationPlan; plan != nil && plan.NextStep != "" && outcome == "completed" && strings.TrimSpace(result.FinalReply) != "" {
+		plan.ReportRunID = pending.RunID
+		pending.Continuation = plan
+	}
 	var candidate string
 	if (d.assistantTriggerID != "" || d.assistantRoute != nil) && len(result.FinalReply) <= maxDecisionBytes {
 		candidate = result.FinalReply

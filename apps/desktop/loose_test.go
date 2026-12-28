@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/egoist/mygo/ui"
 )
 
 func TestChatOutsideAProjectKeepsItsOwnFolder(t *testing.T) {
@@ -15,10 +17,14 @@ func TestChatOutsideAProjectKeepsItsOwnFolder(t *testing.T) {
 	f.serve(loose)
 	f.writing("note.txt")
 	w := f.open()
+	w.Key(ui.Cmd, ui.KeyK)
+	w.Frame()
+	w.Type("outside")
+	w.shows("New chat outside a project")
 	w.click("New chat outside a project")
 	w.shows("No project")
 	w.send("Take a note")
-	w.shows("Edited note.txt")
+	w.shows("Both are written.")
 	if _, err := os.Stat(filepath.Join(loose, "note.txt")); err != nil {
 		t.Errorf("the note is not in the folder of chats without a project: %v", err)
 	}
@@ -29,7 +35,7 @@ func TestChatOutsideAProjectKeepsItsOwnFolder(t *testing.T) {
 	again := f.open()
 	again.shows("Take a note")
 	again.click("Take a note")
-	again.shows("Edited note.txt")
+	again.shows("Both are written.")
 	again.click("Code Review")
 	again.shows("This chat has no project")
 	again.click("Hide tabs")

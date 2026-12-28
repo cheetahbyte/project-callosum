@@ -141,7 +141,21 @@ func (a *app) announce(c *chat, t *turn) {
 	if t.outcome.Peek() != outcomeCompleted {
 		body = "The work did not finish. Open the chat for details."
 	}
-	a.system.notify(notification{id, c.title.Peek(), shorten(body, 160)}, a.notifyBlocked.Set)
+	a.system.notify(notification{id, c.title.Peek(), shorten(body, 160)}, func(denied bool) {
+		a.notifyBlocked.Set(denied)
+		if !denied && a.settings.Peek() == "general" {
+			a.refreshNotificationStatus()
+		}
+	})
+}
+
+func (a *app) refreshNotificationStatus() {
+	if a.system.notificationStatus == nil {
+		return
+	}
+	a.system.notificationStatus(func(denied bool) {
+		a.ui.Post(func() { a.notifyBlocked.Set(denied) })
+	})
 }
 
 // openNotified opens the chat of a clicked notification. After a launch by that

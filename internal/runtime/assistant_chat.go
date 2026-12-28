@@ -145,6 +145,7 @@ func (rt *Runtime) AssistantChat(ctx context.Context, assistantID, message strin
 		return inference.Result{}, fmt.Errorf("assistant chat workspace changed: %w", ErrWorkspace)
 	}
 	options := rt.opt
+	opt.continuationOwner, _ = rt.Workspace()
 	options.Workspace = workspace
 	chat := New(options)
 	// The model chosen for the Soma connection or its account applies from the
@@ -172,6 +173,10 @@ func (rt *Runtime) AssistantChat(ctx context.Context, assistantID, message strin
 	pending := starts.list()
 	if err != nil || result.Outcome != inference.OutcomeCompleted || (len(pending) == 0 && len(control.pending) == 0) || source == nil {
 		return result, err
+	}
+	if opt.Observe != nil {
+		settled := result
+		opt.Observe(Event{Kind: EventAssistantChatSettled, RunID: source.RunID, Result: &settled})
 	}
 	// The work's request IDs are the runtime's, not the paired client's, so
 	// they carry no client scope.

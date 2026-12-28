@@ -38,7 +38,7 @@ type run struct {
 	changed            chan struct{} // closed and replaced whenever log changes
 	stopping           bool          // cancellation was accepted
 	started            bool          // a started event was accepted
-	finished           bool          // RunFunc returned; later observer calls are dropped
+	finished           bool          // terminal result or refusal accepted
 	refusal            *refusal      // set when no run started; the start request's answer
 }
 
@@ -130,15 +130,19 @@ func (r *run) notifyLocked() {
 	r.changed = make(chan struct{})
 }
 
-// stop records that cancellation was accepted. The caller cancels.
-func (r *run) stop() {
+// stop marks a live run as stopping. The caller cancels if it returns true.
+func (r *run) stop() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.finished || r.log.status == wire.StatusEnded {
+		return false
+	}
 	r.stopping = true
 	if r.started && r.log.status == wire.StatusActive {
 		r.log.status = wire.StatusStopping
 		r.notifyLocked()
 	}
+	return true
 }
 
 // beginLocked accepts the run's start. r.mu is held.
@@ -192,6 +196,7 @@ func (h *Host) reserve(key string, sum [sha256.Size]byte, assistant string, canc
 	}
 	h.requests[key] = r
 	h.active++
+	h.working++
 	h.wg.Add(1)
 	return r, false, nil
 }
@@ -199,6 +204,7 @@ func (h *Host) reserve(key string, sum [sha256.Size]byte, assistant string, canc
 // execute performs r on its own goroutine. ctx is the run's context.
 func (h *Host) execute(ctx context.Context, r *run, start wire.StartRequest, target agentTarget) {
 	defer h.wg.Done()
+	defer h.endWork()
 	defer r.cancel()
 	fn := h.opts.Run
 	if h.opts.Runtime != nil {
@@ -239,8 +245,13 @@ func (h *Host) durable(r *run, start wire.StartRequest, target agentTarget) RunF
 	return func(ctx context.Context, prompt string, obs inference.Observer) (inference.Result, error) {
 		req.Prompt = prompt
 		ordinaryLocal := requestid.Key(ctx, start.RequestID) == start.RequestID && target.project == "" && target.assistant == ""
-		req.Model.Activity = ordinaryLocal
+		req.Model.Activity = ordinaryLocal || target.localChat
 		observe := h.durableObserver(r, target, ordinaryLocal, obs)
+		if target.localChat {
+			var cleanup func()
+			observe, cleanup = h.withCommands(observe)
+			defer cleanup()
+		}
 		if target.queued != nil {
 			return rt.RunQueuedMessage(ctx, *target.queued, observe)
 		}
@@ -264,6 +275,9 @@ func (h *Host) durable(r *run, start wire.StartRequest, target agentTarget) RunF
 		runner, err := h.ordinaryRunner(ctx, req, ordinaryLocal)
 		if err != nil {
 			return inference.Result{}, err
+		}
+		req.ScheduleTitle = func(task func(context.Context)) {
+			h.backgroundWork(func() { task(h.base) })
 		}
 		return runner.Run(ctx, req, observe)
 	}
@@ -298,7 +312,9 @@ func (h *Host) durableObserver(r *run, target agentTarget, ordinaryLocal bool, o
 			r.mu.Unlock()
 		case ev.Kind == runtime.EventProgress && ev.ParentRunID == "":
 			obs(ev.Progress)
-		case (target.mainChat() != "" || target.projectChat) && (ev.Kind == runtime.EventProjectSessionStarted || ev.Kind == runtime.EventProjectSessionEnded):
+		case target.mainChat() != "" && ev.Kind == runtime.EventAssistantChatSettled:
+			h.finish(r, *ev.Result, false, nil)
+		case target.projectChat && (ev.Kind == runtime.EventProjectSessionStarted || ev.Kind == runtime.EventProjectSessionEnded):
 			r.projectSession(ev)
 		default: // delegated runs and runtime notices are not part of the contract
 		}
@@ -390,9 +406,13 @@ func (h *Host) register(r *run, id string) bool {
 	return true
 }
 
-// finish settles r after its RunFunc returned.
+// finish settles r once, on run return or before an assistant chat hands off work.
 func (h *Host) finish(r *run, res inference.Result, panicked bool, err error) {
 	r.mu.Lock()
+	if r.finished {
+		r.mu.Unlock()
+		return
+	}
 	r.finished = true
 	late := false // started only now, from the Result
 	if r.refusal == nil && !r.started {

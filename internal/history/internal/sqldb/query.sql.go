@@ -292,8 +292,9 @@ func (q *Queries) AssistantChatSourceRun(ctx context.Context, arg AssistantChatS
 }
 
 const assistantChatWork = `-- name: AssistantChatWork :many
+SELECT source_run_id, project_id, project_name, workspace, run_id, conversation_id, outcome, disposition FROM (
 SELECT link.source_run_id, link.project_id, p.name AS project_name, link.workspace,
-       session.id AS run_id, session.conversation_id, session.outcome, recovery.disposition
+       session.id AS run_id, session.conversation_id, session.outcome, recovery.disposition, source.seq AS source_seq
 FROM assistant_chats chat
 JOIN runs source ON source.conversation_id = chat.conversation_id
 JOIN assistant_chat_work link ON link.source_run_id = source.id AND link.assistant_id = chat.assistant_id
@@ -303,8 +304,22 @@ JOIN work_runs accepted ON accepted.client_request_id = receipt.request_id
     AND (receipt.run_id IS NULL OR receipt.run_id = accepted.run_id)
 JOIN runs session ON session.id = accepted.run_id AND session.seq = 1
 LEFT JOIN recoveries recovery ON recovery.run_id = session.id
-WHERE chat.assistant_id = ?
-ORDER BY source.seq, p.name
+WHERE chat.assistant_id = ?1
+UNION ALL
+SELECT task.report_run_id, link.project_id, p.name, link.workspace,
+       coalesce(task.run_id, previous.id), previous.conversation_id,
+       CASE WHEN task.stopped = 1 THEN 'not_started' ELSE session.outcome END, recovery.disposition, source.seq
+FROM assistant_continuations task
+JOIN runs source ON source.id = task.report_run_id
+JOIN project_session_replies report ON report.run_id = task.report_run_id
+JOIN runs previous ON previous.id = report.session_run_id
+JOIN project_work work ON work.conversation_id = previous.conversation_id
+JOIN assistant_chat_work link ON link.work_id = work.id
+JOIN projects p ON p.id = link.project_id
+LEFT JOIN runs session ON session.id = task.run_id
+LEFT JOIN recoveries recovery ON recovery.run_id = task.run_id
+WHERE link.assistant_id = ?1 AND (task.run_id IS NOT NULL OR task.stopped = 1)
+) ORDER BY source_seq, project_name
 `
 
 type AssistantChatWorkRow struct {
@@ -319,8 +334,8 @@ type AssistantChatWorkRow struct {
 }
 
 // The receipt identifies the run even if acceptance preceded LinkAgentRun.
-func (q *Queries) AssistantChatWork(ctx context.Context, assistantID string) ([]AssistantChatWorkRow, error) {
-	rows, err := q.db.QueryContext(ctx, assistantChatWork, assistantID)
+func (q *Queries) AssistantChatWork(ctx context.Context, assistant string) ([]AssistantChatWorkRow, error) {
+	rows, err := q.db.QueryContext(ctx, assistantChatWork, assistant)
 	if err != nil {
 		return nil, err
 	}
@@ -4286,9 +4301,11 @@ SELECT c.id, c.updated_at, latest.outcome, rec.disposition,
                  THEN '' ELSE coalesce(m.content, '') END AS TEXT) AS first_prompt,
        CAST(CASE WHEN settings.launch_choice = 'assistant conversation' THEN ''
                  ELSE coalesce(linked.work_id, pending.work_id, '') END AS TEXT) AS assignment_id,
-       CAST(coalesce(settings.name, '') AS TEXT) AS name
+       CAST(coalesce(settings.name, '') AS TEXT) AS name,
+       CAST(coalesce(titles.title, '') AS TEXT) AS generated_title
 FROM conversations c
 LEFT JOIN conversation_settings settings ON settings.conversation_id = c.id
+LEFT JOIN conversation_titles titles ON titles.conversation_id = c.id
 LEFT JOIN runs initial ON initial.conversation_id = c.id AND initial.seq = 1
 LEFT JOIN messages m ON m.run_id = initial.id AND m.role = 'user'
 LEFT JOIN work_runs w ON w.run_id = initial.id
@@ -4301,13 +4318,14 @@ WHERE c.workspace = ?
 `
 
 type ListThreadPromptsRow struct {
-	ID           string
-	UpdatedAt    int64
-	Outcome      sql.NullString
-	Disposition  sql.NullString
-	FirstPrompt  string
-	AssignmentID string
-	Name         string
+	ID             string
+	UpdatedAt      int64
+	Outcome        sql.NullString
+	Disposition    sql.NullString
+	FirstPrompt    string
+	AssignmentID   string
+	Name           string
+	GeneratedTitle string
 }
 
 func (q *Queries) ListThreadPrompts(ctx context.Context, workspace string) ([]ListThreadPromptsRow, error) {
@@ -4327,6 +4345,7 @@ func (q *Queries) ListThreadPrompts(ctx context.Context, workspace string) ([]Li
 			&i.FirstPrompt,
 			&i.AssignmentID,
 			&i.Name,
+			&i.GeneratedTitle,
 		); err != nil {
 			return nil, err
 		}
@@ -4647,6 +4666,82 @@ func (q *Queries) PathChanges(ctx context.Context, arg PathChangesParams) ([]Pat
 			&i.AfterSha256,
 			&i.AfterSize,
 			&i.SettledAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const pendingAssistantContinuations = `-- name: PendingAssistantContinuations :many
+SELECT task.report_run_id, task.source_run_id, task.next_step, task.attempt, task.evidence, task.questions,
+       source.conversation_id AS chat_id, link.assistant_id, link.project_id, project.name AS project_name,
+       link.workspace, link.work_id, previous.conversation_id, previous.id AS previous_run_id
+FROM assistant_continuations task
+JOIN project_session_replies report ON report.run_id = task.report_run_id
+JOIN runs source ON source.id = task.source_run_id
+JOIN assistant_chats chat ON chat.conversation_id = source.conversation_id
+JOIN runs previous ON previous.id = report.session_run_id
+JOIN project_work work ON work.conversation_id = previous.conversation_id
+JOIN assistant_chat_work link ON link.work_id = work.id AND link.assistant_id = chat.assistant_id
+JOIN projects project ON project.id = link.project_id
+WHERE task.owner_workspace = ? AND task.run_id IS NULL AND task.stopped = 0
+AND (?2 = '' OR task.report_run_id = ?2)
+`
+
+type PendingAssistantContinuationsParams struct {
+	OwnerWorkspace string
+	Report         interface{}
+}
+
+type PendingAssistantContinuationsRow struct {
+	ReportRunID    string
+	SourceRunID    string
+	NextStep       string
+	Attempt        int64
+	Evidence       string
+	Questions      int64
+	ChatID         string
+	AssistantID    string
+	ProjectID      string
+	ProjectName    string
+	Workspace      string
+	WorkID         string
+	ConversationID string
+	PreviousRunID  string
+}
+
+func (q *Queries) PendingAssistantContinuations(ctx context.Context, arg PendingAssistantContinuationsParams) ([]PendingAssistantContinuationsRow, error) {
+	rows, err := q.db.QueryContext(ctx, pendingAssistantContinuations, arg.OwnerWorkspace, arg.Report)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PendingAssistantContinuationsRow
+	for rows.Next() {
+		var i PendingAssistantContinuationsRow
+		if err := rows.Scan(
+			&i.ReportRunID,
+			&i.SourceRunID,
+			&i.NextStep,
+			&i.Attempt,
+			&i.Evidence,
+			&i.Questions,
+			&i.ChatID,
+			&i.AssistantID,
+			&i.ProjectID,
+			&i.ProjectName,
+			&i.Workspace,
+			&i.WorkID,
+			&i.ConversationID,
+			&i.PreviousRunID,
 		); err != nil {
 			return nil, err
 		}
@@ -5451,6 +5546,49 @@ func (q *Queries) SaveCommentary(ctx context.Context, arg SaveCommentaryParams) 
 	return err
 }
 
+const saveConversationTitle = `-- name: SaveConversationTitle :exec
+INSERT INTO conversation_titles(conversation_id, title) VALUES (?, ?)
+ON CONFLICT(conversation_id) DO NOTHING
+`
+
+type SaveConversationTitleParams struct {
+	ConversationID string
+	Title          string
+}
+
+func (q *Queries) SaveConversationTitle(ctx context.Context, arg SaveConversationTitleParams) error {
+	_, err := q.db.ExecContext(ctx, saveConversationTitle, arg.ConversationID, arg.Title)
+	return err
+}
+
+const scheduleAssistantContinuation = `-- name: ScheduleAssistantContinuation :exec
+INSERT INTO assistant_continuations (report_run_id, source_run_id, owner_workspace, next_step, attempt, evidence, questions)
+VALUES (?, ?, ?, ?, ?, ?, ?)
+`
+
+type ScheduleAssistantContinuationParams struct {
+	ReportRunID    string
+	SourceRunID    string
+	OwnerWorkspace string
+	NextStep       string
+	Attempt        int64
+	Evidence       string
+	Questions      int64
+}
+
+func (q *Queries) ScheduleAssistantContinuation(ctx context.Context, arg ScheduleAssistantContinuationParams) error {
+	_, err := q.db.ExecContext(ctx, scheduleAssistantContinuation,
+		arg.ReportRunID,
+		arg.SourceRunID,
+		arg.OwnerWorkspace,
+		arg.NextStep,
+		arg.Attempt,
+		arg.Evidence,
+		arg.Questions,
+	)
+	return err
+}
+
 const setConversationMachine = `-- name: SetConversationMachine :exec
 INSERT INTO conversation_settings (conversation_id, name, machine, launch_choice) VALUES (?, '', ?, '')
 ON CONFLICT(conversation_id) DO UPDATE SET machine = excluded.machine
@@ -5686,6 +5824,32 @@ func (q *Queries) SnapshotSize(ctx context.Context, runID string) ([]int64, erro
 	return items, nil
 }
 
+const startAssistantContinuation = `-- name: StartAssistantContinuation :execrows
+UPDATE assistant_continuations SET run_id = ?1
+WHERE report_run_id = ?2 AND run_id IS NULL AND stopped = 0
+AND EXISTS (SELECT 1 FROM project_session_replies r WHERE r.run_id = assistant_continuations.report_run_id
+            AND r.session_run_id = ?3)
+AND NOT EXISTS (
+    SELECT 1 FROM runs original JOIN runs newer ON newer.conversation_id = original.conversation_id AND newer.seq > original.seq
+    WHERE original.id = assistant_continuations.report_run_id
+    AND NOT EXISTS (SELECT 1 FROM project_session_replies auto WHERE auto.run_id = newer.id)
+)
+`
+
+type StartAssistantContinuationParams struct {
+	NewRun   sql.NullString
+	Report   string
+	Previous string
+}
+
+func (q *Queries) StartAssistantContinuation(ctx context.Context, arg StartAssistantContinuationParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, startAssistantContinuation, arg.NewRun, arg.Report, arg.Previous)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const startJob = `-- name: StartJob :execrows
 UPDATE jobs SET state = 'running', pid = ?, started_at = ? WHERE id = ? AND state = 'accepted'
 `
@@ -5753,6 +5917,15 @@ func (q *Queries) SteeringRequest(ctx context.Context, clientRequestID string) (
 		return nil, err
 	}
 	return items, nil
+}
+
+const stopAssistantContinuation = `-- name: StopAssistantContinuation :exec
+UPDATE assistant_continuations SET stopped = 1 WHERE report_run_id = ? AND run_id IS NULL
+`
+
+func (q *Queries) StopAssistantContinuation(ctx context.Context, reportRunID string) error {
+	_, err := q.db.ExecContext(ctx, stopAssistantContinuation, reportRunID)
+	return err
 }
 
 const touchConversation = `-- name: TouchConversation :exec

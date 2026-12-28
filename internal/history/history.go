@@ -167,7 +167,8 @@ type Options struct {
 	ProjectTurnWorkID string
 	// ProjectAssignmentWorkID requires active membership when admitting an assignment.
 	ProjectAssignmentWorkID string
-	// ProjectSessionReplyTo marks a tool-free next turn reporting this session
+	ContinuationReport      string
+	// ProjectSessionReplyTo marks a next turn reporting this session
 	// in a project chat (ProjectTurnWorkID) or an assistant chat (AssistantChatID).
 	ProjectSessionReplyTo string
 	// ProjectChatWorkID binds a first accepted chat turn to its permanent identity.
@@ -252,8 +253,9 @@ type Store struct {
 
 // Pending is an accepted turn. Its lock is held until Close.
 type Pending struct {
-	ID, RunID string
-	Prior     []Turn // earlier turns of the conversation, in order
+	Continuation *ContinuationPlan
+	ID, RunID    string
+	Prior        []Turn // earlier turns of the conversation, in order
 	// Unknown lists earlier operations of the conversation, or of the
 	// handed-off conversation, whose effect is unknown or that never
 	// settled, in order. Empty for another new conversation.
@@ -961,6 +963,17 @@ func (s *Store) prepareTurnConversation(ctx context.Context, q *sqldb.Queries, p
 }
 
 func recordTurnMetadata(ctx context.Context, q *sqldb.Queries, p *Pending, b Binding, isNew bool, workID string, o Options) error {
+	if o.ContinuationReport != "" {
+		n, err := q.StartAssistantContinuation(ctx, sqldb.StartAssistantContinuationParams{
+			Report: o.ContinuationReport, NewRun: nullString(p.RunID), Previous: p.FollowsRunID,
+		})
+		if err != nil {
+			return err
+		}
+		if n != 1 {
+			return refuse(ErrStaleRevision)
+		}
+	}
 	if err := saveConversationSettings(ctx, q, p, isNew, o); err != nil {
 		return err
 	}
@@ -1175,22 +1188,32 @@ func (p *Pending) FinishTranscript(ctx context.Context, answer, outcome, failure
 			data, _ := json.Marshal(ends) // only integers
 			err = q.SaveCommentary(ctx, sqldb.SaveCommentaryParams{RunID: p.RunID, CommentaryEnds: sql.NullString{String: string(data), Valid: true}})
 		}
-		if err == nil && outcome == "completed" && finalReply != "" {
-			err = q.SaveAssistantFinalReply(ctx, sqldb.SaveAssistantFinalReplyParams{RunID: p.RunID, ReplyText: finalReply})
+		if err == nil && outcome == "completed" {
+			err = p.saveAssistantOutcome(ctx, q, finalReply)
 		}
-		var activity int64
-		if err == nil {
-			activity, err = q.NextActivity(ctx)
+		if err != nil {
+			return err
 		}
-		if err == nil {
-			err = q.TouchConversation(ctx, sqldb.TouchConversationParams{UpdatedAt: now, Activity: activity, ID: p.ID})
+		activity, err := q.NextActivity(ctx)
+		if err != nil {
+			return err
 		}
-		return err
+		return q.TouchConversation(ctx, sqldb.TouchConversationParams{UpdatedAt: now, Activity: activity, ID: p.ID})
 	})
 	if err != nil {
 		return err
 	}
 	p.finished = true
+	return nil
+}
+
+func (p *Pending) saveAssistantOutcome(ctx context.Context, q *sqldb.Queries, finalReply string) error {
+	if p.Continuation != nil {
+		return q.ScheduleAssistantContinuation(ctx, *p.Continuation)
+	}
+	if finalReply != "" {
+		return q.SaveAssistantFinalReply(ctx, sqldb.SaveAssistantFinalReplyParams{RunID: p.RunID, ReplyText: finalReply})
+	}
 	return nil
 }
 

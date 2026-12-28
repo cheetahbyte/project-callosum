@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"path/filepath"
 	"slices"
 	"time"
@@ -86,6 +87,7 @@ func (a *app) sidebarView() {
 			})
 		})
 		ui.Box().Style(s.Width(s.Fill), s.Padding(8), s.NoShrink(true)).Children(func() {
+			a.runtimeUpdateIndicator()
 			ui.Row().Label("Settings").Role(ui.RoleButton).Tooltip("Settings (⌘,)").Style(styleRow).OnClick(func() { a.openSettings("general") }).Children(func() {
 				accountFace()
 				ui.Text(accountName).Style(styleRowText, s.TextColor(colMuted))
@@ -139,7 +141,7 @@ func (a *app) activityStatus(t projectThread) string {
 	}) {
 		return waitingStatus
 	}
-	if a.working(t.key()) {
+	if !t.Progress.LastActivity.IsZero() || a.working(t.key()) {
 		return workingStatus
 	}
 	return ""
@@ -158,6 +160,20 @@ func section(title string) {
 
 func threadKey(t projectThread) string { return t.key() }
 
+func sidebarHeading(title string, open *ui.Signal[bool], action func()) {
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(17, 0, 2, 8), s.Gap(4), s.TextColor(colMuted)).Children(func() {
+		ui.Row().Label(title).Role(ui.RoleButton).Style(s.Align(s.Center), s.Height(26), s.Gap(4), s.Grow(1), s.Cursor(s.CursorPointer)).OnClick(func() {
+			open.Set(!open.Peek())
+		}).Children(func() {
+			ui.Text(title).Style(s.FontSize(14))
+			iconView(iconForward, colMuted).Style(square(10), s.When(open, s.Rotate(90)))
+		})
+		if action != nil {
+			action()
+		}
+	})
+}
+
 func (a *app) sidebarLists() {
 	pinned := ui.NewMemoFunc(a.pinnedThreads, slices.Equal)
 	recent := ui.NewMemoFunc(a.matching, slices.Equal)
@@ -165,33 +181,27 @@ func (a *app) sidebarLists() {
 		section("Pinned")
 		ui.For(pinned, threadKey, func(t projectThread) { a.threadRow(t, iconChat, 8) })
 	})
-	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(17, 0, 2, 8), s.Gap(4), s.TextColor(colMuted)).Children(func() {
-		ui.Row().Label("Projects").Style(s.Align(s.Center), s.Gap(4), s.Grow(1), s.Cursor(s.CursorPointer)).OnClick(func() {
-			a.projectsOpen.Set(!a.projectsOpen.Peek())
-		}).Children(func() {
-			ui.Text("Projects").Style(s.FontSize(14))
-			iconView(iconForward, colMuted).Style(square(10), s.When(a.projectsOpen, s.Rotate(90)))
-		})
+	sidebarHeading("Projects", a.projectsOpen, func() {
 		iconButton(iconPlus, "Add project", 15, a.addProject)
 	})
 	ui.Show(a.projectsOpen, func() {
 		ui.For(a.projects, func(dir string) string { return dir }, a.projectRow)
 	})
-	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+	ui.Show(a.searchOpen, func() {
 		section("Recents")
-		ui.Box().Style(s.Grow(1))
-		ui.Box().Style(s.Padding(13, 0, 0, 0)).Children(func() {
-			iconButton(iconNewChat, "New chat outside a project", 14, a.newLooseChat)
-		})
+	}, func() {
+		sidebarHeading("Recents", a.recentsOpen, nil)
 	})
-	ui.For(recent, threadKey, func(t projectThread) { a.threadRow(t, nil, 8) })
-	ui.Show(func() bool { return len(recent.Get()) == 0 }, func() {
-		ui.Text(func() string {
-			if a.query.Get() != "" {
-				return "No matching chats"
-			}
-			return "No chats"
-		}).Style(s.FontSize(14), s.TextColor(colFaint), s.Padding(4, 8))
+	ui.Show(func() bool { return a.searchOpen.Get() || a.recentsOpen.Get() }, func() {
+		ui.For(recent, threadKey, func(t projectThread) { a.threadRow(t, nil, 8) })
+		ui.Show(func() bool { return len(recent.Get()) == 0 }, func() {
+			ui.Text(func() string {
+				if a.query.Get() != "" {
+					return "No matching chats"
+				}
+				return "No chats"
+			}).Style(s.FontSize(14), s.TextColor(colFaint), s.Padding(4, 8))
+		})
 	})
 }
 
@@ -254,7 +264,7 @@ func (a *app) threadRow(t projectThread, lead *icon, indent float32) {
 		if lead != nil {
 			iconView(lead, colText).Style(square(16))
 		}
-		fadedText(t.Title)
+		ui.Text(t.Title).Tooltip(cmp.Or(t.OriginalTitle, t.Title)).Style(styleRowText)
 		if t.Host != "" {
 			ui.Show(func() bool { return !hovered.Get() }, func() {
 				ui.Text(func() string { return a.threadPlace(t) }).Style(s.FontSize(12), s.TextColor(colFaint), s.SingleLine(true), s.MaxWidth(90))
@@ -264,12 +274,17 @@ func (a *app) threadRow(t projectThread, lead *icon, indent float32) {
 		ui.Show(func() bool { return !hovered.Get() && status() == waitingStatus }, func() {
 			ui.Box().Label(waitingStatus).Tooltip(waitingStatus).Style(square(8), s.Margin(0, 3, 0, 0), s.Radius(4), s.Background(colUnread))
 		})
-		ui.Show(func() bool { return !hovered.Get() && status() == workingStatus }, func() {
-			ui.Spinner().Label(workingStatus).Tooltip(workingStatus).Style(square(13))
-		})
 		ui.Show(hovered, func() {
 			ui.Box().Label("Pin or unpin").Style(square(20), s.Align(s.Center), s.Justify(s.Center), s.TextColor(colMuted), s.Hover(s.TextColor(colText))).
 				OnClick(func() { a.togglePin(t.key()) }).Children(func() { iconView(iconPin, colText).Style(square(14)) })
+		})
+		ui.Show(func() bool { return status() == workingStatus }, func() {
+			ui.Spinner().Label(workingStatus).Tooltip(func() string {
+				if t.Progress.LastActivity.IsZero() || !hovered.Get() {
+					return workingStatus
+				}
+				return progressLabel(t.Progress, time.Now())
+			}).Style(square(13))
 		})
 	})
 }

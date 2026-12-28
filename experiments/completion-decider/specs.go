@@ -47,14 +47,14 @@ type spec struct {
 }
 
 var specSet = []spec{
-	{"0021", "docs/specs/0021-assistants.md", []string{"internal/runtime/assistants_test.go", "internal/history/migration_test.go"}, []proof{
+	{"0021", "docs/specs/0009-assistants.md", []string{"internal/runtime/assistants_test.go", "internal/history/migration_test.go"}, []proof{
 		{phrase: "**Restart.**", tests: []string{"TestAssistantSurvivesRestartAndItsTriggerIsOneAttributableRun"}},
 		{phrase: "**Ordinary run.**", tests: []string{"TestTriggeredRunIsAnOrdinaryAgentRunInSharedHistory"}},
 		{phrase: "**Ending.**", tests: []string{"TestEndedResponsibilityRefusesTriggerBeforeAnythingIsRecordedOrSent"}, outdated: true},
 		{phrase: "**Failure and recovery.**", tests: []string{"TestFailedTriggeredRunIsInspectableAndNotRerun", "TestCrashedTriggeredRunIsShownInterruptedAndNotRerun"}, alone: []string{"TestFailedTriggeredRunIsInspectableAndNotRerun", "TestCrashedTriggeredRunIsShownInterruptedAndNotRerun"}},
 		{phrase: "**Storage.**", tests: []string{"TestVersionTenStoreUpgradesToAssistantsWithHistoryIntact", "TestOlderBuildRefusesAssistantStoreUnchanged"}, alone: []string{"TestVersionTenStoreUpgradesToAssistantsWithHistoryIntact", "TestOlderBuildRefusesAssistantStoreUnchanged"}},
 	}},
-	{"0031", "docs/specs/0031-background-jobs.md", []string{"internal/jobs/jobs_test.go", "internal/jobs/coordination_test.go", "internal/runtime/jobs_test.go"}, []proof{
+	{"0031", "docs/specs/0006-automation-and-jobs.md", []string{"internal/jobs/jobs_test.go", "internal/jobs/coordination_test.go", "internal/runtime/jobs_test.go"}, []proof{
 		{phrase: "Start returns while the command runs", tests: []string{"TestStartReturnsWhileTheCommandRuns"}},
 		{phrase: "Exit status and both streams", tests: []string{"TestExitStatusAndBothStreamsAreRecorded", "TestSecondClientStopsTheJob", "TestStopKillsACommandThatIgnoresTermination", "TestTimeoutStopsTheCommand", "TestProcessGroupIsReapedWithTheCommand", "TestCloseStopsOwnedJobs"}, alone: []string{"TestTimeoutStopsTheCommand", "TestCloseStopsOwnedJobs"}},
 		{phrase: "`RequestStop` returns before", tests: []string{"TestRequestStopReturnsBeforeTheSettlement"}},
@@ -65,20 +65,20 @@ var specSet = []spec{
 		{phrase: "Storage failures", tests: []string{"TestAcceptanceThatCannotBeRecordedRunsNothing", "TestEndingThatCannotBeRecordedIsNotReportedAsSuccess", "TestOutputThatCannotBeStoredNeitherBlocksNorFailsTheCommand", "TestHistoryHoldsNoCommandOrOutput"}, alone: []string{"TestAcceptanceThatCannotBeRecordedRunsNothing", "TestHistoryHoldsNoCommandOrOutput"}},
 		{phrase: "`ParseCommand`: quoting", tests: []string{"TestParseCommand"}},
 	}},
-	{"0034", "docs/specs/0034-storage-integration.md", []string{"internal/history/migration_test.go"}, []proof{
+	{"0034", "docs/specs/0004-storage-and-context.md", []string{"internal/history/migration_test.go"}, []proof{
 		{phrase: "- `TestVersionSevenStoreUpgrades", lead: "A version 7 store upgrades: ", tests: []string{"TestVersionSevenStoreUpgradesToSharedSchemaWithHistoryIntact"}},
 		{phrase: "- `TestBranchVersionEight", lead: "Version 8 stores from known branches are reconciled: ", tests: []string{"TestBranchVersionEightStoreReconcilesKeepingItsRows"}},
 		{phrase: "- `TestUnknownVersionEight", lead: "Unknown version 8 stores are refused: ", tests: []string{"TestUnknownVersionEightStoreIsRefusedUnchanged"}},
 		{phrase: "- `TestReconciliationThatMisses", lead: "A reconciliation that misses the shared schema rolls back: ", tests: []string{"TestReconciliationThatMissesTheSharedSchemaRollsBack"}},
 	}},
-	{"0036", "docs/specs/0036-project-agency.md", []string{"internal/runtime/projects_test.go"}, []proof{
+	{"0036", "docs/specs/0010-projects-and-sessions.md", []string{"internal/runtime/projects_test.go"}, []proof{
 		{phrase: "**None.**", tests: []string{"TestProjectStartsWithoutAgentsAndDirectWorkIsUnchanged"}},
 		{phrase: "**One: assignment across restart.**", tests: []string{"TestAssignedWorkIsOneAttributableRunOfTheAgentAcrossRestart"}},
 		{phrase: "**One: takeover.**", tests: []string{"TestAgentTakesOverDirectConversationWithoutMovingAttribution"}},
 		{phrase: "**Several.**", tests: []string{"TestSecondAgentIsAddressedDirectlyAndSharesNoMemory"}},
 		{phrase: "**Active work.**", tests: []string{"TestTakeoverAndAgentTurnWaitForActiveRun", "TestAgentTurnRacedByADirectRunIsRefusedWithoutTrace"}, alone: []string{"TestTakeoverAndAgentTurnWaitForActiveRun", "TestAgentTurnRacedByADirectRunIsRefusedWithoutTrace"}},
 	}},
-	{"0059", "docs/specs/0059-assistants-across-projects.md", []string{"internal/runtime/assistant_chat_work_test.go"}, []proof{
+	{"0059", "docs/specs/0009-assistants.md", []string{"internal/runtime/assistant_chat_work_test.go"}, []proof{
 		{phrase: "**Two projects, one turn.**", tests: []string{"TestAssistantChatStartsWorkInTwoProjectsAndReportsEachBack"}},
 		{phrase: "**Proactive reports.**", tests: []string{"TestAssistantChatStartsWorkInTwoProjectsAndReportsEachBack"}, shared: true},
 		{phrase: "**Busy checkout.**", tests: []string{"TestAssistantChatBusyCheckoutFailsOnlyThatProject"}},

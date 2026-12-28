@@ -32,6 +32,9 @@ func newMessageQueue() messageQueue {
 }
 
 func (a *app) optionEnter(c *chat) {
+	if c.steering {
+		return
+	}
 	t := c.live.Peek()
 	draft := c.draft.Peek()
 	command, _ := cutSubmissionWord(strings.TrimSpace(draft))

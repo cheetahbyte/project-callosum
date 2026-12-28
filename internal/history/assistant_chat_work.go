@@ -73,6 +73,9 @@ func (s *Store) AssistantChatWorks(ctx context.Context, assistantID string) ([]A
 	out := make([]AssistantChatWork, 0, len(rows))
 	for _, r := range rows {
 		outcome := projectSessionOutcome(r.Outcome, r.Disposition, false)
+		if r.Outcome.String == "not_started" {
+			outcome = r.Outcome.String
+		}
 		if !r.Outcome.Valid && !r.Disposition.Valid {
 			live, err := s.live(r.ConversationID)
 			if err != nil {
@@ -92,6 +95,39 @@ func (s *Store) AssistantChatWorks(ctx context.Context, assistantID string) ([]A
 		})
 	}
 	return out, nil
+}
+
+// ContinuationPlan commits with the report so a failed turn can never schedule work.
+type ContinuationPlan = sqldb.ScheduleAssistantContinuationParams
+
+// ClaimContinuation excludes a racing launch until the run is recorded or refused.
+func (s *Store) ClaimContinuation(ctx context.Context, owner, report string) (func(), error) {
+	lock, err := lockTry(s.root, "turns/continuation-"+report+".lock")
+	if errors.Is(err, ErrConflict) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	release := releaseLock(lock)
+	rows, err := s.PendingContinuations(ctx, owner, report)
+	if err != nil || len(rows) == 0 {
+		release()
+		return nil, err
+	}
+	return release, nil
+}
+
+// PendingContinuations returns only follow-ups with no accepted run.
+func (s *Store) PendingContinuations(ctx context.Context, owner, report string) ([]sqldb.PendingAssistantContinuationsRow, error) {
+	return s.q.PendingAssistantContinuations(ctx, sqldb.PendingAssistantContinuationsParams{OwnerWorkspace: owner, Report: report})
+}
+
+// StopContinuation leaves accepted work untouched if another owner won admission.
+func (s *Store) StopContinuation(ctx context.Context, report string) error {
+	return s.writeTx(ctx, "stop pending continuation", func(q *sqldb.Queries, _ int64) error {
+		return q.StopAssistantContinuation(ctx, report)
+	})
 }
 
 // AssistantCodingChatName returns the saved display name of an already resolved

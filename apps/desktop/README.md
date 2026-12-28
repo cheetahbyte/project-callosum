@@ -1,6 +1,6 @@
 # Callosum desktop
 
-The native desktop client, written in Go with [MyGo](https://github.com/egoist/mygo). It replaced the SwiftUI app; see [the spec](../../docs/specs/0087-mygo-desktop.md) for what it covers so far.
+The native desktop client, written in Go with [MyGo](https://github.com/egoist/mygo). It replaced the SwiftUI app; see [the spec](../../docs/specs/0011-clients.md#mygo-desktop-0087) for what it covers so far.
 
 From the repository root:
 
@@ -13,11 +13,19 @@ go test ./apps/desktop
 
 With Rust installed, `mise run dev` also builds the pinned [bot-mascot](https://github.com/orbiq-one/bot-mascot) renderer for the animated assistants. Without it they are still drawings.
 
-`mise run desktop:package` builds `apps/desktop/.build/Callosum.app`, with the command and renderer inside. It is signed with `CALLOSUM_DESKTOP_SIGN_IDENTITY`, else an Apple Development certificate, else ad hoc. With an ad hoc signature, macOS asks for the credentials of paired hosts again after every update. `mise run desktop:install` also installs it as `/Applications/Callosum.app`, or updates the one there. Quit and reopen the app afterwards. Runtimes that are already running keep the previous command until they restart. The installer refuses to replace any other app.
+`mise run desktop:package` builds `apps/desktop/.build/Callosum.app`, with the command and renderer inside. It is signed with `CALLOSUM_DESKTOP_SIGN_IDENTITY`, else an Apple Development certificate, else ad hoc. With an ad hoc signature, macOS asks for the credentials of paired hosts again after every update. `mise run desktop:install` also installs it as `/Applications/Callosum.app`, or updates the one there. Quit and reopen the app afterwards. The installer refuses to replace any other app.
+
+Local runtimes restart automatically when their installed command changes and work finishes. Click **Update pending** in the sidebar to see which runtimes are waiting. **Settings → Connections → Hosts** also shows paired hosts running an older release. Update and restart those on their own machines. Hosts from before this feature report no version and need a one-time restart after their work finishes. See [runtime updates](../../docs/background-services.md#runtime-updates).
 
 The menu bar item opens the chat of the assistant chosen in **Settings → General**. While it is shown, closing the window keeps Callosum running; quit with Cmd-Q or by right-clicking the item.
 
+## Notifications
+
+Under **Settings → General**, choose whether to hear about completed coding chats and assistant messages independently. The previous notification preference applies to both until you change it. Keep the app running. Clicking a notification opens its conversation, and a chat you are looking at stays quiet.
+
 ## Finding work
+
+New unnamed chats get a short sidebar title in the background. The host can make one additional billed request to DeepSeek V4.1 Flash through its Soma account, even if another provider handles the chat. It sends up to 1,000 characters of your first message without attachments or chat history. If Flash is unavailable or the request fails, the original title stays. Hover to see the original title or search for either version with ⌘K. Existing chats keep their titles.
 
 Run `mise run preview:today` for a disposable Today and Feedback demo. Open Mira’s question, choose an audience and send your answer. Press ⇧⌘F to finish the benchmark. In Feedback, select a reported roadblock to jump to the original chat. The model runs from a local script and no email is sent.
 
@@ -46,13 +54,15 @@ The first control above a new message says which runtime the chat lives on and, 
 - **Chat lives on** is this Mac or a paired host from **Settings → Hosts**. A paired host works in its own folder, shown beside the control. Nothing is copied from this Mac.
 - **Tools run on** is **Automatic** as before, only the runtime itself, or one workspace of a Computer paired with that runtime. A Computer needs no runtime of its own. A workspace is not a sandbox.
 
-The choice applies to that chat. Set defaults for all chats and for single projects in **Settings → New chats**. A chat keeps its place once it started, even if a default changes. If a place is unavailable, the message is refused and stays in the composer. Attachments, side chats and queued messages need a chat that lives on this Mac; attachments also need tools that run here. Skills are not available on a paired host.
+The choice applies to that chat. Set defaults for all chats and for single projects in **Settings → New chats**. A chat keeps its place once it started, even if a default changes. If a place is unavailable, the message is refused and stays in the composer. Attachments, side chats and queued messages need a chat that lives on this Mac; a chat on this Mac can also copy attachments to a pinned Computer. Skills are not available on a paired host.
 
-For a chat that belongs to no project, use the button beside **Recents** or choose **No project** above the message. These chats work in `~/.callosum/chats` and cannot use the skills of a project.
+Click **Recents** to collapse or expand the list. Search shows matching chats even when Recents is collapsed. To start a chat outside a project, choose **No project** above the message or find **New chat outside a project** in ⌘K. These chats work in `~/.callosum/chats` and cannot use the skills of a project.
 
 Press ⌘J for a terminal in the folder of the chat. Each chat has its own tabs for terminals and changes. A terminal keeps running while you look at something else and ends with its tab or the app.
 
 ## While a reply is running
+
+When a coding session reports a blocker, the assistant can request a fix and verification in that same session. Its update and the linked work appear in the main chat without another message from you. The assistant should ask when it needs a decision, access or approval. Automatic follow-ups stop after three attempts, an unchanged result or cancellation.
 
 In an ordinary local project chat, Return steers the current reply. Queueing isn't available in assistant, project-agent or side chats. **⌥Return** queues plain text for the next turn. You can edit or discard it above the composer. If a turn fails, stops or is interrupted, the queue waits for **Send now**. Without a live reply or queued work, ⌥Return sends normally. ⇧Return inserts a new line.
 

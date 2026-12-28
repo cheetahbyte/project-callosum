@@ -186,3 +186,22 @@ func (a *app) onHost(l link, call func(context.Context, *client.Client) error) e
 	defer cancel()
 	return call(ctx, c)
 }
+
+func (a *app) backgroundCommands(l link, view runtime.ConversationView) []wire.CommandPreview {
+	if l.host != "" || len(view.Turns) == 0 {
+		return nil
+	}
+	last := view.Turns[len(view.Turns)-1]
+	if last.Progress == nil || (last.Progress.Tool != "shell" && last.Progress.Tool != "computer_shell") {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(a.ctx, time.Second)
+	defer cancel()
+	host, _, err := a.back.host(ctx, a.back.home, "")
+	if err != nil {
+		return nil
+	}
+	defer host.CloseIdleConnections()
+	commands, _ := host.LocalCommands(ctx, last.RunID)
+	return commands
+}

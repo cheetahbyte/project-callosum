@@ -3,14 +3,24 @@ package history
 import (
 	"context"
 	"time"
+
+	"github.com/cheetahbyte/project-callosum/internal/history/internal/sqldb"
 )
 
 // ThreadPrompt holds the title source and latest status of a thread.
 type ThreadPrompt struct {
 	Summary
-	FirstPrompt  string
-	Name         string
-	AssignmentID string
+	FirstPrompt    string
+	Name           string
+	AssignmentID   string
+	GeneratedTitle string
+}
+
+// SaveConversationTitle keeps display text separate from the original launch receipt.
+func (s *Store) SaveConversationTitle(ctx context.Context, id, title string) error {
+	return s.writeTx(ctx, "save conversation title", func(q *sqldb.Queries, _ int64) error {
+		return q.SaveConversationTitle(ctx, sqldb.SaveConversationTitleParams{ConversationID: id, Title: title})
+	})
 }
 
 // ListConversationWorkspaces returns the distinct workspace paths that have at
@@ -33,10 +43,11 @@ func (s *Store) ListThreadPrompts(ctx context.Context, workspace string) ([]Thre
 	out := make([]ThreadPrompt, len(rows))
 	for i, r := range rows {
 		out[i] = ThreadPrompt{
-			Summary:      Summary{ID: r.ID, State: turnOutcome(r.Outcome, r.Disposition), Updated: time.Unix(0, r.UpdatedAt)},
-			FirstPrompt:  r.FirstPrompt,
-			Name:         r.Name,
-			AssignmentID: r.AssignmentID,
+			Summary:        Summary{ID: r.ID, State: turnOutcome(r.Outcome, r.Disposition), Updated: time.Unix(0, r.UpdatedAt)},
+			FirstPrompt:    r.FirstPrompt,
+			Name:           r.Name,
+			AssignmentID:   r.AssignmentID,
+			GeneratedTitle: r.GeneratedTitle,
 		}
 	}
 	return out, nil

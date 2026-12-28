@@ -64,6 +64,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	callosum "github.com/cheetahbyte/project-callosum"
 	"github.com/cheetahbyte/project-callosum/internal/hosted/wire"
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 	"github.com/cheetahbyte/project-callosum/internal/jobs"
@@ -170,13 +171,14 @@ func orDefault[T int | time.Duration](v, def T) T {
 
 // Host owns runs and serves them on its socket. Create it with Listen.
 type Host struct {
-	opts   Options
-	ln     net.Listener
-	lock   *os.File
-	srv    *http.Server
-	jobs   *jobs.Manager          // owned by this host, not by a client connection
-	soma   *runtime.SomaConnector // nil for an in-memory host
-	access *remoteAccess          // optional network listener and its socket-only administration
+	commands map[string][]wire.CommandPreview
+	opts     Options
+	ln       net.Listener
+	lock     *os.File
+	srv      *http.Server
+	jobs     *jobs.Manager          // owned by this host, not by a client connection
+	soma     *runtime.SomaConnector // nil for an in-memory host
+	access   *remoteAccess          // optional network listener and its socket-only administration
 
 	info wire.HostInfo // Workspace is set for a durable host
 
@@ -184,12 +186,14 @@ type Host struct {
 	base     context.Context
 	stopRuns context.CancelFunc
 
-	mu       sync.Mutex
-	shutting bool
-	runs     map[string]*run // started runs by run ID
-	requests map[string]*run // reserved runs by request ID
-	ended    []*run          // retained ended runs, oldest first
-	active   int             // reserved runs that have not ended
+	mu            sync.Mutex
+	shutting      bool
+	updatePending bool
+	working       int             // Includes the work an assistant owns after its reply has ended.
+	runs          map[string]*run // started runs by run ID
+	requests      map[string]*run // reserved runs by request ID
+	ended         []*run          // retained ended runs, oldest first
+	active        int             // reserved runs that have not ended
 	// listChanged is closed and replaced when a run starts, stops or ends.
 	listChanged     chan struct{}
 	startupRecovery []*wire.Diagnostic // local workspace notices for the next accepted local turn
@@ -218,6 +222,7 @@ func Listen(opts Options) (*Host, error) {
 	}
 	info := wire.HostInfo{InstanceID: rand.Text(), PID: os.Getpid(), StartedAt: time.Now().UTC(), Durable: opts.Runtime != nil, Attachments: opts.Runtime != nil, Skills: opts.Runtime != nil, Questions: opts.Runtime != nil}
 	var startupRecovery []*wire.Diagnostic
+	info.Version, info.Revision = callosum.Version(), callosum.Revision()
 	if rt := opts.Runtime; rt != nil {
 		if info.Workspace, err = rt.Workspace(); err != nil {
 			return nil, fmt.Errorf("hosted: %w", err)
@@ -273,7 +278,7 @@ func Listen(opts Options) (*Host, error) {
 		}
 	}
 	h.srv = &http.Server{
-		Handler:           h.routes(),
+		Handler:           h.guardUpdates(h.routes()),
 		ReadHeaderTimeout: 10 * time.Second,
 		MaxHeaderBytes:    16 << 10,
 		IdleTimeout:       2 * time.Minute,
@@ -301,7 +306,8 @@ func (h *Host) Serve(ctx context.Context) error {
 	defer stopRemote()
 	remoteDone := h.serveAccess(remoteCtx)
 	if rt := h.opts.Runtime; rt != nil {
-		h.wg.Go(func() { _ = rt.ServeWorkspaceCleanup(remoteCtx, nil) })
+		h.backgroundWork(func() { _ = rt.ResumeAssistantWork(remoteCtx) })
+		h.wg.Go(func() { _ = rt.ServeHostedCleanup(remoteCtx, h.beginWork) })
 		h.wg.Go(func() { _ = rt.ServeQueue(remoteCtx, h.startQueued) })
 	}
 	var serveErr, remoteErr error
