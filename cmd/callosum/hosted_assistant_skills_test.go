@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/cheetahbyte/project-callosum/internal/remote"
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
@@ -59,12 +60,16 @@ func TestHostAssistantSkillRunsTheHostsCopy(t *testing.T) {
 }
 
 func TestHostAssistantProjectTurnsReadTheHostsWork(t *testing.T) {
+	reporting := make(chan struct{})
 	p := newProvider(t, func(n int, s *liveStream) {
 		switch n {
 		case 0:
 			s.line(`{"done":true,"message":{"role":"assistant","blocks":[{"type":"tool_call","callId":"w","name":"start_work","args":{"project":"garden","instructions":"plant roses"}}],"stopReason":"tool_calls"}}`)
 		case 2:
 			s.answer("Planted.")
+		case 3:
+			close(reporting)
+			s.answer("Reported.")
 		default:
 			s.answer("Noted.")
 		}
@@ -79,6 +84,11 @@ func TestHostAssistantProjectTurnsReadTheHostsWork(t *testing.T) {
 	mac := pairMac(t, dir, env, serving)
 	if _, diag, code := mac.run(t, "chat", ada, "Plant the garden"); code != 0 {
 		t.Fatalf("chat = %d %s", code, diag)
+	}
+	select {
+	case <-reporting: // a report starts after the assignment ends
+	case <-time.After(sessionWait):
+		t.Fatal("assignment did not finish and report back")
 	}
 	shown, _, _ := mac.run(t, "chat-show", ada)
 	var chat runtime.ConversationView

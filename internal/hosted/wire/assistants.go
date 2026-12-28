@@ -68,11 +68,11 @@ type AssistantChatRequest struct {
 // CodeUnknownAssistant is 404: no active assistant has that ID.
 const CodeUnknownAssistant ErrorCode = "unknown_assistant"
 
-// EventProjectSession reports project work a main chat turn started, once
-// when it was accepted and once when it settled.
+// EventProjectSession reports work started by a dedicated project chat,
+// once on acceptance and once on settlement. Main chat work is in its transcript.
 const EventProjectSession EventKind = "project_session"
 
-// ProjectSession identifies project work started by a main chat turn.
+// ProjectSession identifies project work started by a chat turn.
 type ProjectSession struct {
 	SourceRunID    string `json:"source_run_id"` // the chat turn
 	RunID          string `json:"run_id"`

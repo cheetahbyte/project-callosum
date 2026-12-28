@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"path/filepath"
 	"slices"
 	"time"
@@ -140,7 +141,7 @@ func (a *app) activityStatus(t projectThread) string {
 	}) {
 		return waitingStatus
 	}
-	if a.working(t.key()) {
+	if !t.Progress.LastActivity.IsZero() || a.working(t.key()) {
 		return workingStatus
 	}
 	return ""
@@ -263,7 +264,7 @@ func (a *app) threadRow(t projectThread, lead *icon, indent float32) {
 		if lead != nil {
 			iconView(lead, colText).Style(square(16))
 		}
-		fadedText(t.Title)
+		ui.Text(t.Title).Tooltip(cmp.Or(t.OriginalTitle, t.Title)).Style(styleRowText)
 		if t.Host != "" {
 			ui.Show(func() bool { return !hovered.Get() }, func() {
 				ui.Text(func() string { return a.threadPlace(t) }).Style(s.FontSize(12), s.TextColor(colFaint), s.SingleLine(true), s.MaxWidth(90))
@@ -273,12 +274,17 @@ func (a *app) threadRow(t projectThread, lead *icon, indent float32) {
 		ui.Show(func() bool { return !hovered.Get() && status() == waitingStatus }, func() {
 			ui.Box().Label(waitingStatus).Tooltip(waitingStatus).Style(square(8), s.Margin(0, 3, 0, 0), s.Radius(4), s.Background(colUnread))
 		})
-		ui.Show(func() bool { return !hovered.Get() && status() == workingStatus }, func() {
-			ui.Spinner().Label(workingStatus).Tooltip(workingStatus).Style(square(13))
-		})
 		ui.Show(hovered, func() {
 			ui.Box().Label("Pin or unpin").Style(square(20), s.Align(s.Center), s.Justify(s.Center), s.TextColor(colMuted), s.Hover(s.TextColor(colText))).
 				OnClick(func() { a.togglePin(t.key()) }).Children(func() { iconView(iconPin, colText).Style(square(14)) })
+		})
+		ui.Show(func() bool { return status() == workingStatus }, func() {
+			ui.Spinner().Label(workingStatus).Tooltip(func() string {
+				if t.Progress.LastActivity.IsZero() || !hovered.Get() {
+					return workingStatus
+				}
+				return progressLabel(t.Progress, time.Now())
+			}).Style(square(13))
 		})
 	})
 }

@@ -19,8 +19,12 @@ var assistantCodingOwners sync.Map
 type codingOwnerKey struct{ data, run string }
 
 type codingContinuation struct {
-	work         history.AssistantChatWork
-	run, message string
+	release        func()
+	work           history.AssistantChatWork
+	run, message   string
+	report, workID string
+	attempt        int64
+	evidence       string
 }
 
 type codingChatControl struct {
@@ -57,11 +61,13 @@ func (c *codingChatControl) call(ctx context.Context, req inference.SessionContr
 		return "", err
 	}
 	list := make([]codingStatus, 0)
+	seen := make(map[string]bool)
 	for i := len(works) - 1; i >= 0; i-- {
 		w := works[i]
-		if !allowed[w.ProjectID] {
+		if !allowed[w.ProjectID] || seen[w.ConversationID] {
 			continue
 		}
+		seen[w.ConversationID] = true
 		if req.Action == "list" {
 			name, err := store.AssistantCodingChatName(ctx, w)
 			if err != nil {
@@ -158,7 +164,7 @@ func (c *codingChatControl) queueContinuation(ctx context.Context, store *histor
 	if len(c.pending) >= MaxChatWorkStarts {
 		return "", errors.New("this turn has reached the continuation limit")
 	}
-	c.pending = append(c.pending, codingContinuation{w, turns[len(turns)-1].RunID, message})
+	c.pending = append(c.pending, codingContinuation{work: w, run: turns[len(turns)-1].RunID, message: message})
 	return "Continuation requested. It has not started yet.", nil
 }
 
@@ -168,6 +174,9 @@ func codingStatusJSON(value any) (string, error) {
 }
 
 func (c *codingChatControl) continueWork(ctx context.Context, source Accepted, next codingContinuation, opt AgentRunOptions, observe func(Event)) error {
+	if next.release != nil {
+		defer next.release()
+	}
 	options := c.rt.opt
 	options.Workspace = next.work.Workspace
 	workCtx, cancel := context.WithCancel(ctx)
@@ -178,10 +187,14 @@ func (c *codingChatControl) continueWork(ctx context.Context, source Accepted, n
 	model.Upstream, model.Model, model.Effort = "", "", ""
 	result, err := New(options).Run(workCtx, Request{
 		Prompt: next.message, Model: model, Conversation: next.work.ConversationID,
+		projectTurnWorkID: next.workID, continuationReport: next.report,
 		NextTurn: true, ExpectedRunID: next.run, assistantProfileID: c.assistant,
 		questionRoute: questionRoute{opt.Questions, source.ConversationID, c.assistant, next.work.ProjectName},
 	}, func(e Event) {
 		if e.Kind == EventAccepted && e.ParentRunID == "" {
+			if next.release != nil {
+				next.release()
+			}
 			accepted = e.Accepted
 			assistantCodingOwners.Store(codingOwnerKey{c.rt.opt.DataDir, accepted.RunID}, cancel)
 			observe(Event{Kind: EventProjectSessionStarted, RunID: source.RunID, Accepted: accepted, Project: next.work.ProjectName})
@@ -190,6 +203,9 @@ func (c *codingChatControl) continueWork(ctx context.Context, source Accepted, n
 		}
 	})
 	if accepted == nil {
+		if next.report != "" {
+			return errors.Join(err, c.rt.stopContinuation(ctx, next.report))
+		}
 		return err
 	}
 	assistantCodingOwners.Delete(codingOwnerKey{c.rt.opt.DataDir, accepted.RunID})
@@ -198,18 +214,11 @@ func (c *codingChatControl) continueWork(ctx context.Context, source Accepted, n
 	if ctx.Err() != nil {
 		return err
 	}
-	report := c.rt.reportAssistantCodingChat(ctx, c.assistant, source, *accepted, next.work.ProjectName, "", outcome, result, opt.Model)
-	return errors.Join(err, report)
-}
-
-func (rt *Runtime) reportAssistantCodingChat(ctx context.Context, assistant string, source, work Accepted, project, name string, outcome inference.Outcome, result inference.Result, model inference.Config) error {
-	if err := rt.reportSession(ctx, source.RunID, model, Request{
-		Conversation: source.ConversationID, NextTurn: true, assistantChatID: assistant, projectSessionReplyTo: work.RunID,
-		Prompt: sessionReplyPrompt(assistantChatReplyIntro, project, work.ConversationID, name, outcome, result),
-	}); err != nil {
-		return fmt.Errorf("could not report it in the assistant chat: %w", err)
+	if err == nil && result.Outcome != inference.OutcomeCompleted {
+		err = fmt.Errorf("ended with outcome %s", result.Outcome)
 	}
-	return nil
+	chain := outcomeChain{rt: c.rt, assistant: c.assistant, source: source, opt: opt, observe: observe, attempt: next.attempt, evidence: next.evidence}
+	return chain.report(ctx, *accepted, next.work.ProjectName, "", result, err)
 }
 
 func codingOutcome(result inference.Result, err error) inference.Outcome {

@@ -9,7 +9,7 @@ import (
 
 type paletteItem struct {
 	title, detail string
-	keys          string
+	keys, alias   string
 	run           func()
 }
 
@@ -24,7 +24,7 @@ func (a *app) paletteResults(query string) []paletteResult {
 	terms := strings.Fields(strings.ToLower(query))
 	group := "Quick actions"
 	add := func(glyph *icon, item paletteItem) {
-		haystack := strings.ToLower(item.title + " " + item.detail)
+		haystack := strings.ToLower(item.title + " " + item.detail + " " + item.alias)
 		for _, term := range terms {
 			if !strings.Contains(haystack, term) {
 				return
@@ -52,7 +52,7 @@ func (a *app) paletteResults(query string) []paletteResult {
 		if len(terms) == 0 && i == 8 {
 			break
 		}
-		add(iconChat, paletteItem{title: thread.Title, detail: a.threadPlace(thread), run: func() { a.open(thread) }})
+		add(iconChat, paletteItem{title: thread.Title, alias: thread.OriginalTitle, detail: a.threadPlace(thread), run: func() { a.open(thread) }})
 	}
 	if len(terms) > 0 {
 		for _, item := range a.paletteFiles(query) {

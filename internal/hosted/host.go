@@ -171,13 +171,14 @@ func orDefault[T int | time.Duration](v, def T) T {
 
 // Host owns runs and serves them on its socket. Create it with Listen.
 type Host struct {
-	opts   Options
-	ln     net.Listener
-	lock   *os.File
-	srv    *http.Server
-	jobs   *jobs.Manager          // owned by this host, not by a client connection
-	soma   *runtime.SomaConnector // nil for an in-memory host
-	access *remoteAccess          // optional network listener and its socket-only administration
+	commands map[string][]wire.CommandPreview
+	opts     Options
+	ln       net.Listener
+	lock     *os.File
+	srv      *http.Server
+	jobs     *jobs.Manager          // owned by this host, not by a client connection
+	soma     *runtime.SomaConnector // nil for an in-memory host
+	access   *remoteAccess          // optional network listener and its socket-only administration
 
 	info wire.HostInfo // Workspace is set for a durable host
 
@@ -305,6 +306,7 @@ func (h *Host) Serve(ctx context.Context) error {
 	defer stopRemote()
 	remoteDone := h.serveAccess(remoteCtx)
 	if rt := h.opts.Runtime; rt != nil {
+		h.backgroundWork(func() { _ = rt.ResumeAssistantWork(remoteCtx) })
 		h.wg.Go(func() { _ = rt.ServeHostedCleanup(remoteCtx, h.beginWork) })
 		h.wg.Go(func() { _ = rt.ServeQueue(remoteCtx, h.startQueued) })
 	}

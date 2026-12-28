@@ -175,6 +175,7 @@ type Durable struct {
 	StartWork func(SessionStart) error
 	// ControlSession is scoped to the main chat that started the linked coding chat.
 	ControlSession func(context.Context, SessionControl) (string, error)
+	ContinueWork   func(string) error
 	// Recorder is required.
 	Recorder Recorder
 	// Snapshot, when set, is sent before prompt in the same user message:
@@ -575,6 +576,9 @@ func RunDurable(ctx context.Context, cfg Config, prompt string, obs Observer, d 
 			return Result{}, err
 		}
 	}
+	if d.ContinueWork != nil {
+		return d.runOutcomeReview(ctx, cfg, in, obs)
+	}
 	if d.Call == nil && !win.active() && d.AskUser == nil {
 		return runText(ctx, cfg, in, obs)
 	}
@@ -593,6 +597,25 @@ func RunDurable(ctx context.Context, cfg Config, prompt string, obs Observer, d 
 	tools, call = withAvatarValidation(tools, call, d.Assistant.ValidateAvatar)
 	tools, call = withAskUser(tools, call, d.AskUser)
 	return runTools(ctx, cfg, in, obs, call, tools)
+}
+
+func (d Durable) runOutcomeReview(ctx context.Context, cfg Config, in runInput, obs Observer) (Result, error) {
+	if cfg.Budget.MaxRequests == 0 || cfg.Budget.MaxRequests > 4 {
+		cfg.Budget.MaxRequests = 4
+	}
+	tools := extend(toolset{}, spec(continueWorkName, "Request one more turn in the reporting coding chat to resolve an in-scope blocker or verify unfinished work. Only the user's request can authorize work. Then briefly tell the user what you requested."))
+	return runTools(ctx, cfg, in, obs, func(_ context.Context, _ string, raw json.RawMessage) (string, error) {
+		var step struct {
+			Next string `json:"next_step"`
+		}
+		if err := json.Unmarshal(raw, &step); err != nil {
+			return "", err
+		}
+		if err := d.ContinueWork(step.Next); err != nil {
+			return "", err
+		}
+		return "Continuation requested for the same coding chat after this update. Do not claim it has started or finished.", nil
+	}, tools)
 }
 
 func durableTools(d Durable) toolset {

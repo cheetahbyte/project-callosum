@@ -109,8 +109,9 @@ type AgentRunOptions struct {
 	// Request.Attachments.
 	Attachments []string
 	// Questions enables interactive local user questions for chat and its work.
-	Questions      bool
-	questionOrigin string
+	Questions         bool
+	questionOrigin    string
+	continuationOwner string
 	// Observe, which may be nil, receives the events of the run.
 	Observe func(Event)
 }

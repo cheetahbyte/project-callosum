@@ -21,6 +21,8 @@ The menu bar item opens the chat of the assistant chosen in **Settings → Gener
 
 ## Finding work
 
+New unnamed chats get a short sidebar title in the background. The host can make one additional billed request to DeepSeek V4.1 Flash through its Soma account, even if another provider handles the chat. It sends up to 1,000 characters of your first message without attachments or chat history. If Flash is unavailable or the request fails, the original title stays. Hover to see the original title or search for either version with ⌘K. Existing chats keep their titles.
+
 Run `mise run preview:today` for a disposable Today and Feedback demo. Open Mira’s question, choose an audience and send your answer. Press ⇧⌘F to finish the benchmark. In Feedback, select a reported roadblock to jump to the original chat. The model runs from a local script and no email is sent.
 
 **Automations** lets an assistant act on a failed build without a message from you. Choose **New rule**, pick the sources and an active responsibility, and optionally name one branch or job. **Recent events** says what each event started, or why it started nothing. **Open** leads to the saved investigation, and **Show in Automations** leads back. Use a rule’s **⋯** menu to remove it; accepted work continues.
@@ -55,6 +57,8 @@ Click **Recents** to collapse or expand the list. Search shows matching chats ev
 Press ⌘J for a terminal in the folder of the chat. Each chat has its own tabs for terminals and changes. A terminal keeps running while you look at something else and ends with its tab or the app.
 
 ## While a reply is running
+
+When a coding session reports a blocker, the assistant can request a fix and verification in that same session. Its update and the linked work appear in the main chat without another message from you. The assistant should ask when it needs a decision, access or approval. Automatic follow-ups stop after three attempts, an unchanged result or cancellation.
 
 In an ordinary local project chat, Return steers the current reply. Queueing isn't available in assistant, project-agent or side chats. **⌥Return** queues plain text for the next turn. You can edit or discard it above the composer. If a turn fails, stops or is interrupted, the queue waits for **Send now**. Without a live reply or queued work, ⌥Return sends normally. ⇧Return inserts a new line.
 

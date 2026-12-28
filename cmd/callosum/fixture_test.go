@@ -238,6 +238,11 @@ func newScripted(t *testing.T, step func(n int, req wire.Request) string) *scrip
 }
 
 func (s *scripted) serve(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet && r.URL.Path == "/v1/upstreams" {
+		w.Header().Set("Soma-Protocol", "2")
+		_ = json.NewEncoder(w).Encode(wire.Upstreams{Upstreams: []string{"fixture"}})
+		return
+	}
 	if r.URL.Path == "/v1/info" {
 		serveCatalog(w)
 		return

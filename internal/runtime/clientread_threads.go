@@ -20,12 +20,14 @@ type ThreadsView struct {
 
 // ThreadItem summarizes one conversation in its original checkout.
 type ThreadItem struct {
-	ID        string    `json:"id"`
-	Workspace string    `json:"workspace"`
-	Title     string    `json:"title"`
-	State     string    `json:"state"`
-	Updated   time.Time `json:"updated"`
-	SideOf    string    `json:"side_of,omitempty"` // the conversation a side chat was opened beside, from ReadThreads
+	Progress      RunProgress `json:"progress,omitzero"`
+	ID            string      `json:"id"`
+	Workspace     string      `json:"workspace"`
+	Title         string      `json:"title"`
+	OriginalTitle string      `json:"original_title,omitempty"`
+	State         string      `json:"state"`
+	Updated       time.Time   `json:"updated"`
+	SideOf        string      `json:"side_of,omitempty"` // the conversation a side chat was opened beside, from ReadThreads
 }
 
 // ReadThreads lists saved threads, newest first.
@@ -72,7 +74,10 @@ func (rt *Runtime) ReadThreads(ctx context.Context) (ThreadsView, error) {
 			return ThreadsView{}, err
 		}
 		for _, row := range rows {
-			item := threadItem(row, root)
+			item, readErr := listedThread(ctx, store, row, root)
+			if readErr != nil {
+				return ThreadsView{}, readErr
+			}
 			item.SideOf = parents[row.ID]
 			view.Threads = append(view.Threads, item)
 		}
@@ -83,16 +88,35 @@ func (rt *Runtime) ReadThreads(ctx context.Context) (ThreadsView, error) {
 	return view, nil
 }
 
+func listedThread(ctx context.Context, store *history.Store, row history.ThreadPrompt, root string) (ThreadItem, error) {
+	item := threadItem(row, root)
+	if item.State != OutcomeUnfinished {
+		return item, nil
+	}
+	id, err := store.LiveRun(ctx, root, item.ID)
+	if err != nil || id == "" {
+		return item, err
+	}
+	p, err := readRunProgress(ctx, store, id)
+	if err == nil {
+		item.Progress = *p
+	}
+	return item, err
+}
+
 func threadItem(row history.ThreadPrompt, root string) ThreadItem {
 	prompt := row.FirstPrompt
 	if row.AssignmentID != "" {
 		prompt = assignmentTitle(prompt, row.AssignmentID)
 	}
-	title := row.Name
-	if title == "" {
-		title = threadTitle(prompt)
+	item := ThreadItem{ID: row.ID, Workspace: root, Title: row.Name, State: row.State, Updated: row.Updated.UTC()}
+	if item.Title == "" {
+		item.Title = threadTitle(prompt)
+		if row.GeneratedTitle != "" {
+			item.OriginalTitle, item.Title = item.Title, row.GeneratedTitle
+		}
 	}
-	return ThreadItem{ID: row.ID, Workspace: root, Title: title, State: row.State, Updated: row.Updated.UTC()}
+	return item
 }
 
 func threadTitle(prompt string) string {

@@ -208,10 +208,9 @@ func TestProjectTurnsAreReadOnlyThroughTheOwningAssistant(t *testing.T) {
 	if err != nil || view.ID != work.ConversationID || len(view.Turns) != 1 || view.Turns[0].Outcome != runtime.OutcomeUnfinished {
 		t.Fatalf("turns of running work = %s, %v", dump(view), err)
 	}
+	endHostedTurn(ctx, t, mac, source.RunID, "Started.")
 	release(ctx, t, gate)
-	if _, err = observe(ctx, t, mac, source.RunID, client.After(0), nil).end(ctx); err != nil {
-		t.Fatal(err)
-	}
+	receive(ctx, t, e.f.dispatched) // the report starts after the assignment ends
 
 	_, err = mac.AssistantProjectTurns(ctx, bob.ID, work.RunID)
 	wantCode(t, "another assistant's work", err, hostwire.CodeUnknownRun)

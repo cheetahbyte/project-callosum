@@ -102,6 +102,8 @@ func notice(errOut io.Writer, e runtime.Event) {
 		}
 	case runtime.EventDraining:
 		// Shown by stream, after the root's report.
+	case runtime.EventAssistantChatSettled:
+		// The hosted parent uses this boundary to close its stream.
 	}
 	if b.Len() > 0 {
 		_, _ = io.WriteString(errOut, b.String())

@@ -222,9 +222,8 @@ func TestStoppingAnAssistantCancelsOnlyItsTurn(t *testing.T) {
 	endHostedTurn(ctx, t, mac, second.RunID, "Bob is done.")
 }
 
-func TestStoppingAnAssistantLeavesItsProjectWorkRunning(t *testing.T) {
+func TestHostedAssistantLeavesProjectWorkRunningUntilHostShutdown(t *testing.T) {
 	ctx := testCtx(t)
-	gate := make(chan struct{})
 	e := newDurableEnv(t, func(n int, s *somaSession) {
 		s.start()
 		switch n {
@@ -233,11 +232,7 @@ func TestStoppingAnAssistantLeavesItsProjectWorkRunning(t *testing.T) {
 		case 1:
 			s.answer("Started.")
 		case 2:
-			if s.wait(gate) {
-				s.answer("Planted.")
-			}
-		case 3:
-			s.answer("The garden is planted.")
+			s.awaitAbort()
 		default:
 			t.Errorf("unexpected model request %d", n)
 		}
@@ -256,26 +251,23 @@ func TestStoppingAnAssistantLeavesItsProjectWorkRunning(t *testing.T) {
 	if stopped, stopErr := mac.StopAssistantChat(ctx, ada.ID); stopErr != nil || len(stopped) != 0 {
 		t.Fatalf("stop after the turn = %s, %v; want the project work left alone", dump(stopped), stopErr)
 	}
-	release(ctx, t, gate)
-	frames, err := observe(ctx, t, mac, run.RunID, client.After(0), nil).end(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	wantEnded(t, fold(t, client.View{RunID: run.RunID}, frames), run.RunID, "Started.", "completed")
-	var sessions []wire.ProjectSession
-	for _, f := range frames {
-		if f.Event != nil && f.Event.Kind == wire.EventProjectSession {
-			sessions = append(sessions, *f.Event.ProjectSession)
-		}
-	}
-	if len(sessions) != 2 || sessions[0].Project != "garden" || sessions[0].SourceRunID != run.RunID || sessions[0].Outcome != "" ||
-		sessions[1].RunID != sessions[0].RunID || sessions[1].Outcome != "completed" {
-		t.Fatalf("project sessions = %s", dump(sessions))
-	}
+	endHostedTurn(ctx, t, mac, run.RunID, "Started.")
 	view := readChat(ctx, t, mac, ada.ID)
-	if len(view.Turns) != 2 || len(view.Turns[0].ProjectWork) != 1 || view.Turns[0].ProjectWork[0].Outcome != "completed" || view.Turns[1].Answer != "The garden is planted." {
-		t.Fatalf("chat = %s", dump(view))
+	if len(view.Turns) != 1 || view.Turns[0].RunID != run.RunID || len(view.Turns[0].ProjectWork) != 1 || view.Turns[0].ProjectWork[0].Outcome != "running" {
+		t.Fatalf("chat after stopping completed parent = %s", dump(view))
 	}
+	work := view.Turns[0].ProjectWork[0]
+	if stopErr := h.stop(); stopErr != nil {
+		t.Fatal(stopErr)
+	}
+	view, err = e.runtime(runtime.Seams{}).ReadAssistantChat(ctx, ada.ID)
+	if err != nil || len(view.Turns) != 1 || view.Turns[0].Outcome != "completed" || len(view.Turns[0].ProjectWork) != 1 {
+		t.Fatalf("chat after shutdown = %s, %v", dump(view), err)
+	}
+	if ended := view.Turns[0].ProjectWork[0]; ended.RunID != work.RunID || ended.ConversationID != work.ConversationID || ended.Outcome != "cancelled" {
+		t.Fatalf("assignment after host shutdown = %s", dump(ended))
+	}
+	e.wantModelRequests(3)
 }
 
 func TestHostedAssistantRefusals(t *testing.T) {
@@ -364,4 +356,109 @@ func TestStoppingAnAssistantCatchesATurnNotYetAccepted(t *testing.T) {
 	if view := readChat(ctx, t, mac, ada.ID); len(view.Turns) > 0 && view.Turns[0].Outcome != "cancelled" {
 		t.Fatalf("chat = %s", dump(view))
 	}
+}
+
+func TestHostedAssistantEndsWhileTwoAssignmentsAreRunning(t *testing.T) {
+	ctx := testCtx(t)
+	gate := make(chan struct{})
+	e := newDurableEnv(t, func(n int, s *somaSession) {
+		s.start()
+		switch n {
+		case 0:
+			s.raw(`{"done":true,"message":{"role":"assistant","blocks":[{"type":"tool_call","callId":"a","name":"start_work","args":{"project":"garden","instructions":"plant"}},{"type":"tool_call","callId":"b","name":"start_work","args":{"project":"orchard","instructions":"prune"}}],"stopReason":"tool_calls"}}`)
+		case 1:
+			s.answer("Started both.")
+		case 2, 3:
+			if s.wait(gate) {
+				s.answer("Work complete.")
+			}
+		case 4, 5:
+			s.answer("Reported work.")
+		default:
+			t.Errorf("unexpected model request %d", n)
+		}
+	})
+	settled := make(chan struct{}, 5)
+	rt := e.runtime(runtime.Seams{Barrier: func(name string) {
+		if name == "after-terminal" {
+			settled <- struct{}{}
+		}
+	}})
+	garden, err := rt.CreateProject(ctx, "garden")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ada := addHostedAgent(ctx, t, rt, garden.ID, "ada")
+	other := runtime.New(runtime.Options{DataDir: e.dataDir, Workspace: t.TempDir()})
+	orchard, err := other.CreateProject(ctx, "orchard")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, addErr := other.AddProjectAgent(ctx, orchard.ID, ada.ID); addErr != nil {
+		t.Fatal(addErr)
+	}
+	h := e.serve(rt)
+	c := client.New(e.path)
+	run := say(ctx, t, c, ada.ID, "both", "Start both jobs.")
+	following := observe(ctx, t, c, run.RunID, client.After(0), nil)
+	for range 4 {
+		receive(ctx, t, e.f.dispatched)
+	}
+	view := readChat(ctx, t, c, ada.ID)
+	if len(view.Turns) != 1 || view.Turns[0].Outcome != "completed" || len(view.Turns[0].ProjectWork) != 2 {
+		t.Fatalf("saved chat while assignments are blocked = %s", dump(view))
+	}
+	snap, err := c.Snapshot(ctx, run.RunID)
+	if err != nil || snap.Status != wire.StatusEnded || snap.Result == nil || snap.Result.Outcome != "completed" || snap.Text != "Started both." {
+		t.Fatalf("hosted parent after durable completion = %s, %v", dump(snap), err)
+	}
+	for _, work := range view.Turns[0].ProjectWork {
+		if work.RunID == "" || work.ConversationID == "" || work.Outcome != "running" {
+			t.Fatalf("running assignment = %s", dump(work))
+		}
+	}
+	frames, err := following.end(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantEnded(t, fold(t, client.View{RunID: run.RunID}, frames), run.RunID, "Started both.", "completed")
+	if active, listErr := c.List(ctx); listErr != nil || len(active) != 0 {
+		t.Fatalf("active hosted runs = %s, %v; want no parent", dump(active), listErr)
+	}
+	if h.host.PrepareUpdate(true) {
+		t.Fatal("restart would cancel the two assignments after their parent settled")
+	}
+	if info, infoErr := c.Host(ctx); infoErr != nil || !info.UpdatePending {
+		t.Fatalf("expected a pending update during delegated work: %+v, %v", info, infoErr)
+	}
+	if stopped, cancelErr := c.Cancel(ctx, run.RunID); cancelErr != nil || stopped.Status != wire.StatusEnded {
+		t.Fatalf("cancel completed parent = %s, %v", dump(stopped), cancelErr)
+	}
+	close(gate)
+	for range 5 { // the parent, two assignments, and two report turns
+		receive(ctx, t, settled)
+	}
+	if after, snapErr := c.Snapshot(ctx, run.RunID); snapErr != nil || after.Cursor != snap.Cursor {
+		t.Fatalf("parent snapshot after project work = %s, %v; want unchanged cursor %d", dump(after), snapErr, snap.Cursor)
+	}
+	if stopErr := h.stop(); stopErr != nil {
+		t.Fatal(stopErr)
+	}
+	e.serve(e.runtime(runtime.Seams{}))
+	reloaded := readChat(ctx, t, client.New(e.path), ada.ID)
+	if len(reloaded.Turns) != 3 || reloaded.Turns[0].RunID != run.RunID || len(reloaded.Turns[0].ProjectWork) != 2 {
+		t.Fatalf("reloaded chat = %s", dump(reloaded))
+	}
+	for i, work := range reloaded.Turns[0].ProjectWork {
+		before := view.Turns[0].ProjectWork[i]
+		if work.RunID != before.RunID || work.ConversationID != before.ConversationID || work.ProjectName != before.ProjectName || work.Outcome != "completed" {
+			t.Fatalf("reloaded assignment = %s; before = %s", dump(work), dump(before))
+		}
+	}
+	for _, report := range reloaded.Turns[1:] {
+		if !report.ProjectSessionReply || report.Answer != "Reported work." {
+			t.Fatalf("persisted report = %s", dump(report))
+		}
+	}
+	e.wantModelRequests(6)
 }

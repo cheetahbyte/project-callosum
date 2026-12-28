@@ -59,6 +59,7 @@ type (
 	// files the run attached to its reply, without paths; ReadReplyFile reads
 	// one by its position.
 	TurnItem struct {
+		Progress            *RunProgress         `json:"progress,omitempty"`
 		RunID               string               `json:"run_id"`
 		StartedAt           time.Time            `json:"started_at,omitzero"` // zero from hosts that do not report it
 		Prompt              string               `json:"prompt"`
@@ -77,6 +78,13 @@ type (
 		ProjectSessionReply bool                 `json:"project_session_reply,omitempty"`
 		// ProjectWork lists the work an assistant's main chat turn started.
 		ProjectWork []ProjectWorkItem `json:"project_work,omitempty"`
+	}
+	// RunProgress describes the current operation without its arguments or output.
+	RunProgress struct {
+		Tool         string    `json:"tool,omitempty"`
+		Action       string    `json:"action,omitempty"`
+		Requesting   bool      `json:"requesting,omitempty"`
+		LastActivity time.Time `json:"last_activity"`
 	}
 	// ActivityItem counts a turn's operations with one tool and action, in
 	// order of first use. An unknown one never settled or may have taken
@@ -338,7 +346,32 @@ func readConversation(ctx context.Context, store *history.Store, workspace, id s
 			ProjectSession: firstProjectSession(bySource[t.RunID]), ProjectSessions: parallelProjectSessions(bySource[t.RunID]), ProjectSessionReply: t.ProjectSessionReply,
 		})
 	}
+	if err := view.readProgress(ctx, store, workspace); err != nil {
+		return ConversationView{}, err
+	}
 	return view, nil
+}
+
+func (view *ConversationView) readProgress(ctx context.Context, store *history.Store, workspace string) error {
+	n := len(view.Turns)
+	if n == 0 || view.Turns[n-1].Outcome != OutcomeUnfinished {
+		return nil
+	}
+	last := &view.Turns[n-1]
+	live, err := store.LiveRun(ctx, workspace, view.ID)
+	if err != nil || live != last.RunID {
+		return err
+	}
+	last.Progress, err = readRunProgress(ctx, store, live)
+	return err
+}
+
+func readRunProgress(ctx context.Context, store *history.Store, live string) (*RunProgress, error) {
+	p, err := store.RunProgress(ctx, live)
+	if err != nil {
+		return nil, err
+	}
+	return &RunProgress{Tool: p.Tool, Action: p.Action, Requesting: p.Requesting, LastActivity: p.LastActivity.UTC()}, nil
 }
 
 // contextUsage measures the saved turns of conversation id as Context does.

@@ -312,6 +312,8 @@ type Request struct {
 	Prompt string
 	// Name is the optional title of a new saved conversation.
 	Name string
+	// ScheduleTitle gives the host ownership of work that can outlive the first reply.
+	ScheduleTitle func(func(context.Context))
 	// Placement optionally creates an isolated checkout for a new conversation.
 	Placement SessionPlacement
 	// Machine selects local, a saved role, or an exact Computer/workspace.
@@ -392,6 +394,9 @@ type Request struct {
 	assistantChatID         string
 	projectChatWorkID       string
 	projectSessionReplyTo   string
+	reportSource            string
+	continuationReport      string
+	continuationPlan        *history.ContinuationPlan
 	projectChatStartSession func(inference.SessionStart) error
 	assistantChatStartWork  func(inference.SessionStart) error
 	assistantChatControl    func(context.Context, inference.SessionControl) (string, error)

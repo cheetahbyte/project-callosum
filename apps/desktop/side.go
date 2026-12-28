@@ -100,7 +100,7 @@ func (a *app) openSide(c *chat, question string) {
 			t.runID = started.Run.RunID
 			a.showSide(c, side)
 			a.refresh()
-			go a.follow(side, t, t.runID, host)
+			a.follow(side, t, host)
 		})
 	}()
 }

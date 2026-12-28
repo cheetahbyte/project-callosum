@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -32,6 +33,7 @@ type step struct {
 
 // turn is one prompt with the reply to it, live or saved.
 type turn struct {
+	commands  *ui.Signal[[]wire.CommandPreview]
 	id        int
 	runID     string
 	prompt    string
@@ -40,8 +42,9 @@ type turn struct {
 	outputs   *ui.Signal[[]runtime.AttachmentItem] // files the agent attached to the reply
 	unlisted  *ui.Signal[bool]                     // the outputs could not be read
 	previews  map[int]*picture                     // by output, so that scrolling back does not load again
-	resumed   bool                                 // earlier steps may be unknown
-	started   time.Time                            // on the window's clock, for the time a live turn takes
+	progress  *ui.Signal[*runtime.RunProgress]
+	resumed   bool      // earlier steps may be unknown
+	started   time.Time // on the window's clock, for the time a live turn takes
 	sent      time.Time
 	dated     *ui.Signal[string] // the date shown above the turn, or ""
 	buffer    strings.Builder
@@ -54,17 +57,19 @@ type turn struct {
 	steps     *ui.Signal[[]step]
 	steering  *ui.Signal[[]string]
 	expanded  *ui.Signal[bool]
-	changed   *ui.Signal[[]string] // files written with tools
 	// work is what an assistant started in projects from this turn.
-	work *ui.Signal[[]runtime.ProjectWorkItem]
+	work          *ui.Signal[[]runtime.ProjectWorkItem]
+	handoffChecks int
+
+	stopFollowing context.CancelFunc
 }
 
 func newTurn(id int, prompt string) *turn {
 	return &turn{
-		id: id, prompt: prompt, text: ui.NewSignal(""), ends: ui.NewSignalFunc[[]int](nil, slices.Equal),
+		commands: ui.NewSignalFunc[[]wire.CommandPreview](nil, slices.Equal),
+		progress: ui.NewSignal[*runtime.RunProgress](nil), id: id, prompt: prompt, text: ui.NewSignal(""), ends: ui.NewSignalFunc[[]int](nil, slices.Equal),
 		done: ui.NewSignal(false), outcome: ui.NewSignal(""), failure: ui.NewSignal(""), elapsed: ui.NewSignal(time.Duration(0)),
 		steps: ui.NewSignalFunc[[]step](nil, slices.Equal), steering: ui.NewSignalFunc[[]string](nil, slices.Equal), expanded: ui.NewSignal(false), dated: ui.NewSignal(""),
-		changed:   ui.NewSignalFunc[[]string](nil, slices.Equal),
 		sentFiles: ui.NewSignalFunc[[]runtime.AttachmentItem](nil, slices.Equal),
 		outputs:   ui.NewSignalFunc[[]runtime.AttachmentItem](nil, slices.Equal),
 		unlisted:  ui.NewSignal(false), previews: map[int]*picture{},
@@ -80,8 +85,13 @@ func savedTurn(id int, item runtime.TurnItem) *turn {
 	t := newTurn(id, prompt)
 	t.runID = item.RunID
 	t.sent = item.StartedAt
+	t.restoreReply(item)
+	return t
+}
+
+func (t *turn) restoreReply(item runtime.TurnItem) {
+	t.updateActivity(item)
 	t.work.Set(item.ProjectWork)
-	t.changed.Set(item.ChangedPaths)
 	t.setText(item.Answer)
 	t.ends.Set(item.CommentaryEnds)
 	t.outcome.Set(item.Outcome)
@@ -89,6 +99,12 @@ func savedTurn(id int, item runtime.TurnItem) *turn {
 	if item.ElapsedMS != nil {
 		t.elapsed.Set(time.Duration(*item.ElapsedMS) * time.Millisecond)
 	}
+	t.sentFiles.Set(slices.Clone(item.Attachments))
+	t.outputs.Set(slices.Clone(item.Outputs))
+}
+
+func (t *turn) updateActivity(item runtime.TurnItem) {
+	t.progress.Set(item.Progress)
 	var steps []step
 	for i, a := range item.ActivitySummary {
 		label := summaryLabel(a.Tool, a.Count)
@@ -107,9 +123,6 @@ func savedTurn(id int, item runtime.TurnItem) *turn {
 		steering = append(steering, message.Content)
 	}
 	t.steering.Set(steering)
-	t.sentFiles.Set(slices.Clone(item.Attachments))
-	t.outputs.Set(slices.Clone(item.Outputs))
-	return t
 }
 
 func (t *turn) setText(text string) {
@@ -162,6 +175,9 @@ func (t *turn) diagnostic(d *wire.Diagnostic) {
 	if d != nil && d.Activity != nil && d.Activity.Operation != nil {
 		op := d.Activity.Operation
 		t.operation(op.Tool, op.Command, op.Path)
+		if op.Command != "" && (op.Name == "shell" || op.Name == "computer_shell") {
+			t.commands.Set(wire.UpdateCommands(t.commands.Peek(), op.OperationID, op.Command, op.PreviewTruncated, op.Phase == "finished"))
+		}
 	}
 }
 
@@ -179,9 +195,6 @@ func (t *turn) operation(tool wire.Tool, command, path string) {
 		steps[i].detail = firstLine(detail)
 		steps[i].label = toolLabel(tool.Name) + " " + firstLine(detail)
 	}
-	if tool.ChangedPath != "" && !slices.Contains(t.changed.Peek(), tool.ChangedPath) {
-		t.changed.Set(slices.Sorted(slices.Values(append(slices.Clone(t.changed.Peek()), tool.ChangedPath))))
-	}
 	steps[i].state = tool.Phase
 	if tool.Phase == "finished" && (tool.Outcome == "failed" || (tool.ExitCode != nil && *tool.ExitCode != 0)) {
 		steps[i].state, steps[i].failed = "failed", 1
@@ -189,7 +202,15 @@ func (t *turn) operation(tool wire.Tool, command, path string) {
 	t.steps.Set(steps)
 }
 
+func (t *turn) loseContact(message string) {
+	t.commands.Set(nil)
+	t.failure.Set(message)
+	t.outcome.Set(outcomeLost)
+	t.done.Set(true)
+}
+
 func (t *turn) finish(r *wire.Result) {
+	t.commands.Set(nil)
 	t.expanded.Set(false)
 	t.ends.Set(r.CommentaryEnds)
 	t.elapsed.Set(time.Duration(r.ElapsedMS) * time.Millisecond)
@@ -230,12 +251,31 @@ func (t *turn) heading(now time.Time) string {
 	case "failed":
 		return "Failed after " + elapsed
 	case outcomeUnfinished:
-		return "No recorded outcome"
+		if p := t.progress.Get(); p != nil {
+			return progressLabel(*p, now)
+		}
+		return "Run status unavailable"
 	case outcomeLost:
 		return "Not following"
 	default:
 		return strings.ToUpper(outcome[:min(1, len(outcome))]) + outcome[min(1, len(outcome)):]
 	}
+}
+
+func progressLabel(p runtime.RunProgress, now time.Time) string {
+	label := "Working"
+	switch {
+	case p.Tool == "shell":
+		label = "Running a command"
+	case p.Tool != "":
+		label = "Using " + strings.TrimSpace(p.Tool+" "+p.Action)
+	case p.Requesting:
+		label = "Waiting for the model"
+	}
+	if now.Sub(p.LastActivity) >= 10*time.Minute {
+		label += " · No new activity for " + duration(now.Sub(p.LastActivity))
+	}
+	return label + " · Last activity at " + p.LastActivity.Local().Format("15:04:05")
 }
 
 func duration(d time.Duration) string {

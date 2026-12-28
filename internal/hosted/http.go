@@ -29,6 +29,7 @@ func (h *Host) routes() http.Handler {
 	mux := h.mux()
 	h.socketJobs(mux)
 	mux.HandleFunc("POST /v1/local-chats", h.handleLocalChat)
+	mux.HandleFunc("GET /v1/local-chats/{run}/commands", h.handleCommands)
 	mux.HandleFunc("POST /v1/project-agent-turns", h.handleAgentTurn)
 	mux.HandleFunc("GET /v1/usage", func(w http.ResponseWriter, r *http.Request) {
 		if h.opts.Runtime == nil {
@@ -84,6 +85,7 @@ func (h *Host) handleStart(w http.ResponseWriter, req *http.Request) {
 // agentTarget selects who takes a turn: a project agent, or, without a
 // project, an assistant in its main chat. The zero value is neither.
 type agentTarget struct {
+	localChat              bool
 	project, assistant     string
 	projectChat, questions bool
 	files                  *upload                // sent with a main chat message, or nil
@@ -413,8 +415,9 @@ func (h *Host) handleCancel(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	if !h.accept(w, req, func() {
-		r.stop()
-		r.cancel()
+		if r.stop() {
+			r.cancel()
+		}
 	}) {
 		return
 	}

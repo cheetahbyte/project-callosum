@@ -39,6 +39,9 @@ const (
 	// EventAccepted reports the admitted turn (Accepted). Nothing was sent
 	// before it.
 	EventAccepted EventKind = "accepted"
+	// EventAssistantChatSettled reports the final Result before handing off
+	// to project work. AssistantChat still waits for the work and reports.
+	EventAssistantChatSettled EventKind = "assistant_chat_settled"
 	// EventProjectSessionStarted names an assignment accepted after a chat
 	// turn. RunID is the source chat run; Accepted names the work session.
 	EventProjectSessionStarted EventKind = "project_session_started"

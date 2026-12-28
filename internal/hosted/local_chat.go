@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/cheetahbyte/project-callosum/internal/hosted/wire"
+	"github.com/cheetahbyte/project-callosum/internal/inference"
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
@@ -23,5 +24,38 @@ func (h *Host) handleLocalChat(w http.ResponseWriter, r *http.Request) {
 		h.writeError(w, http.StatusBadRequest, wire.CodeInvalidRequest, msg)
 		return
 	}
-	h.start(w, r, start, agentTarget{assistant: in.AssistantID, project: in.ProjectID, projectChat: in.ProjectID != "", questions: in.Questions})
+	h.start(w, r, start, agentTarget{localChat: true, assistant: in.AssistantID, project: in.ProjectID, projectChat: in.ProjectID != "", questions: in.Questions})
+}
+
+func (h *Host) handleCommands(w http.ResponseWriter, r *http.Request) {
+	h.mu.Lock()
+	commands := h.commands[r.PathValue("run")]
+	h.mu.Unlock()
+	w.Header().Set("Cache-Control", "no-store")
+	h.writeJSON(w, http.StatusOK, commands)
+}
+
+func (h *Host) withCommands(observe func(runtime.Event)) (func(runtime.Event), func()) {
+	owned := map[string]bool{}
+	cleanup := func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		for id := range owned {
+			delete(h.commands, id)
+		}
+	}
+	return func(e runtime.Event) {
+		if e.Kind == runtime.EventProgress && e.ParentRunID == "" && e.Progress.Activity != nil {
+			if op := e.Progress.Activity.Operation; op != nil && op.Command != "" && (op.Name == "shell" || op.Name == "computer_shell") {
+				h.mu.Lock()
+				if h.commands == nil {
+					h.commands = make(map[string][]wire.CommandPreview)
+				}
+				owned[e.RunID] = true
+				h.commands[e.RunID] = wire.UpdateCommands(h.commands[e.RunID], op.OperationID, op.Command, op.PreviewTruncated, op.Phase == inference.ToolFinished)
+				h.mu.Unlock()
+			}
+		}
+		observe(e)
+	}, cleanup
 }

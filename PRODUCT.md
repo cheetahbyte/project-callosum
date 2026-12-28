@@ -15,3 +15,7 @@ An unknown remote tool outcome alone must not end the agent run. Tell the agent 
 ## Work during a live reply
 
 Steer the current run with Enter, queue a new turn with Option+Enter, or open a separate contextual chat with `/side`. Side chats stay tool-free so they cannot interfere with the working checkout. Only a successful turn advances the queue automatically: later instructions may depend on work that did not finish. A failure, stop or interruption holds the queue for the user.
+
+## Assistant follow-through
+
+The assistant owns the requested outcome. A coding session can finish successfully while reporting an unresolved blocker. The assistant should continue authorized work, verify the result and keep the user informed without waiting for a reminder. A worker's report cannot expand the user's authorization. Stop at an explicit cancellation, a real decision or a lack of progress. Preserve pending follow-ups across host restarts without repeating accepted work.

@@ -97,12 +97,65 @@ func (a *app) refreshChatAvatar(c *chat) {
 	}
 }
 
+// Older hosts keep streaming a completed reply while its project runs.
+func (a *app) checkAssistantHandoff(c *chat, t *turn) {
+	if t.runID == "" || c.checkingWork || t.done.Peek() {
+		return
+	}
+	c.checkingWork = true
+	l := a.link(c)
+	go func() {
+		view, err := a.read(l)
+		a.ui.Post(func() {
+			c.checkingWork = false
+			if err != nil || c.live.Peek() != t || t.done.Peek() || view.ID != c.id.Peek() {
+				return
+			}
+			for _, item := range view.Turns {
+				if item.RunID != t.runID || item.Outcome != outcomeCompleted || len(item.ProjectWork) == 0 {
+					continue
+				}
+				t.restoreReply(item)
+				a.endFollowing(c, t, true, false)
+				return
+			}
+		})
+	}()
+}
+
+// A worktree may still be provisioning when the parent's reply is saved.
+func (a *app) awaitProjectLinks(c *chat, t *turn, item runtime.TurnItem) {
+	if item.Outcome != outcomeCompleted || t.handoffChecks >= 3 {
+		return
+	}
+	expected := 0
+	for _, step := range item.ActivitySummary {
+		if step.Tool == "start_work" || step.Tool == "continue_work" {
+			expected += step.Count - step.Failed - step.Unknown
+		}
+	}
+	if expected <= len(item.ProjectWork) {
+		return
+	}
+	version := c.version
+	delay := 250 * time.Millisecond << t.handoffChecks
+	t.handoffChecks++
+	a.ui.After(delay, func() {
+		if a.ctx.Err() == nil && c.version == version && c.live.Peek() == nil && !c.loading.Peek() && len(t.work.Peek()) < expected {
+			a.load(c)
+		}
+	})
+}
+
 // pollAssistants also finds replies that no message from this app asked for,
 // such as reports about finished project work.
 func (a *app) pollAssistants() {
 	a.refreshAssistants(false)
 	a.ui.After(assistantPoll, func() {
 		a.refreshSite(nil)
+		if !a.readingThreads {
+			a.refreshThreads()
+		}
 		a.pollAssistants()
 	})
 }
@@ -143,7 +196,9 @@ func (a *app) takeAssistants(host string, items []runtime.AssistantItem) {
 	for _, item := range items {
 		x := assistant{AssistantItem: item, Host: host}
 		c := a.assistantChat(x)
-		if c.live.Peek() == nil && !c.loading.Peek() {
+		if t := c.live.Peek(); t != nil {
+			a.checkAssistantHandoff(c, t)
+		} else if !c.loading.Peek() {
 			a.load(c)
 		}
 		byHost[host] = append(byHost[host], x)
@@ -246,7 +301,7 @@ func (a *app) assistantRow(item assistant) {
 }
 
 func (a *app) workRow(c *chat, w runtime.ProjectWorkItem) {
-	state := map[string]string{"completed": "Done", "running": "Working", "failed": "Failed", "cancelled": "Stopped"}[w.Outcome]
+	state := map[string]string{"completed": "Done", "running": "Working", "failed": "Failed", "cancelled": "Stopped", "not_started": "Not started"}[w.Outcome]
 	ui.Row().Label("Open work in "+w.ProjectName).Style(s.Width(s.Fill), s.Height(40), s.Padding(0, 14), s.Gap(9), s.Align(s.Center), s.Radius(12),
 		s.Background(colStrip), s.Cursor(s.CursorPointer), s.Hover(s.Background(colSelected))).OnClick(func() {
 		a.raise()

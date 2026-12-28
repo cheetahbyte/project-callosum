@@ -298,6 +298,7 @@ The app is a client. It reads saved work through the runtime API and starts, fol
 ### First slice
 
 - The sidebar lists projects, pinned chats and recent chats of all projects, with search. The first launch takes over the project list of the SwiftUI app without changing it.
+- When a host accepts the first message of an unnamed ordinary chat, it asks DeepSeek V4.1 Flash through that runtime's Soma account for a short title in the user's language. This can use a different upstream from the chat. The request runs in the background with just the first 1,000 characters, no tools, files or history. The [original thread title](0010-projects-and-sessions.md#conversation-first-projects-0046) stays visible until a title is saved. Hover shows the original, and sidebar search and ⌘K match either. A missing model, failure, timeout or host shutdown leaves the original in place. No setting, model fallback, retry or backfill on read.
 - Projects expand in place to their five latest chats, with **Show more** for the rest. The app remembers which are open.
 - Each assistant has a row below **New chat** with its own outline, a spinner while it works and a count of replies not seen yet, including those that another client or finished project work caused. The row opens its main chat ([0058](0009-assistants.md#standalone-assistant-chats-0058)), which runs in the home directory's host and keeps a model of its own. Work it started in projects is linked below the reply.
 - An assistant's chat looks like a messenger: its animated mascot and name float over the top, your messages take its color (darkened until white text is readable), and each update and answer is a bubble of its own. Tools show only while it works. The first message and those after a pause of an hour are dated, and a line marks replies that were unread when the chat was opened. The name opens the choice of model.
@@ -318,6 +319,8 @@ Controls of the Codex app that Callosum has no behavior for are left out instead
 Creating and editing assistants, avatar proposals, skills, subagents, the Soma connection of a host, Computers, background services. The SwiftUI app had these; use the CLI until they are here.
 
 ### Proof
+
+[Runtime tests](../../internal/runtime/short_title_test.go) cover title generation, failure and reload. The [desktop test](../../apps/desktop/sidebar_title_test.go) checks the background update, hover, search and relaunch.
 
 `go test ./apps/desktop` drives the app without a window against a real durable host, history and Git checkout, with a loopback model provider: reply and relaunch, follow-up, stop, closing during a run, steering, refusal, pinning, review, search, model choice, assistants’ chats and unread replies, questions, settings, Soma sign-in, notifications, the menu bar, a second paired host over TLS, and expanding projects. Set `CALLOSUM_DESKTOP_SNAPSHOTS` to a directory to also save what they show as images. `go run -tags preview ./apps/desktop` shows the question card alone with made-up questions.
 

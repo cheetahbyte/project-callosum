@@ -46,6 +46,15 @@ func (h *Host) endWork() {
 	h.mu.Unlock()
 }
 
+func (h *Host) backgroundWork(task func()) {
+	if done := h.beginWork(); done != nil {
+		h.wg.Go(func() {
+			defer done()
+			task()
+		})
+	}
+}
+
 func (h *Host) guardUpdates(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {

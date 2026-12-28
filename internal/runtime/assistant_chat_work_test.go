@@ -634,6 +634,9 @@ func TestAssistantCoordinatesOnlyItsLinkedCodingChat(t *testing.T) {
 		case strings.Contains(req.System, "CRUMBLE-GUIDE"):
 			return calls(callBlock("decision", "ask_user", `{"question":"Which window?","options":[{"id":"a","label":"A"},{"id":"b","label":"B"}]}`))
 		case strings.Contains(lastText(req), "Runtime notification"):
+			if slices.Contains(toolNames(req), "continue_work") {
+				t.Error("interrupt offered automatic continuation")
+			}
 			return answer("Work stopped")
 		default:
 			return answer("Requested")

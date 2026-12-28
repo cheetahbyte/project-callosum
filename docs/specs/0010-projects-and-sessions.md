@@ -94,7 +94,7 @@ M8 · #19. At 012d9e1 the native sidebar lists every worktree and delegated conv
 
 Selecting a project opens a usable default checkout without asking for a branch. Its chat list spans the project's linked Git checkouts without showing a checkout list. Opening a chat targets its original usable checkout, never another. A secondary checkout control retains explicit selection and creation. Keep delegated chats out of the list and previous/next navigation, not out of Activity/history. Preserve draft isolation, host rediscovery, explicit send, cancellation, uncertain sends and offline review.
 
-`callosum read threads` from a project returns version 1 JSON `{"version":1,"threads":[]}`. Each top-level thread has `id`, `workspace` (absolute canonical path), `title` (bounded first user prompt line, no raw IDs as fallback), `state`, `updated` (UTC RFC3339). Newest first. Only the current Git worktree family; for non-Git directories only that workspace. No delegated prompts, memory snapshots, tool payloads or additional model requests. Separate read from the existing per-checkout conversations endpoint.
+`callosum read threads` from a project returns version 1 JSON `{"version":1,"threads":[]}`. Each top-level thread has `id`, `workspace` (absolute canonical path), `title`, `state`, `updated` (UTC RFC3339). An explicit name wins. A [generated title](0011-clients.md#mygo-desktop-0087) includes the bounded first-line label as `original_title`. Otherwise the label itself is the title, with no raw IDs as fallback. Newest first. Only the current Git worktree family, or just that workspace for non-Git directories. Reading threads makes no model requests and excludes delegated prompts, memory snapshots and tool payloads. Separate read from the existing per-checkout conversations endpoint.
 
 Prove with two checkouts, delegated work, unrelated work, stale selection and an empty project. Show human-readable activity only when relevant. Keep diagnostic disclosures and raw command output out of the desktop UI. Show plain-language status and recovery actions; use Activity for run inspection. Preserve selectable plain text, lists, headings, inline code, fenced blocks, tables and original answer copy. No remote content loading.
 
@@ -153,6 +153,8 @@ Verify with a blocked fake model: send another message while work is held, relea
 ## Proactive session replies (0054)
 
 **Status:** Proposed · M7.1 / M8 · #19. Supersedes the no-extra-turn rule in [0053](#event-driven-project-chat-sessions-0053).
+
+This tool-free reporting rule applies to project chats. The [assistant's main chat](0009-assistants.md#one-assistant-across-projects-0059) can request a scoped continuation.
 
 At `a4b2d91` the status card updates, but the assistant does not get the result. The user explicitly requested a proactive response. After chat-launched work settles, deliver a bounded final result as untrusted data to the owning assistant and generate one saved reply in the originating conversation without waiting for user input. Do not invent a user message. Use the same model configuration, no tools, recursion, or additional workspace writer. Preserve the work outcome if reporting fails. Respect cancellation, deadlines, membership, concurrent chat and duplicate requests. Do not replay old sessions or launch an independent service.
 
