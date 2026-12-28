@@ -69,6 +69,9 @@ func TestCodingChatStatusExplainsAFailureAndContinuesSavedWork(t *testing.T) {
 	if got.State != "failed" || got.Outcome != "failed" || got.Failure == "" || got.Next == "" || got.LastActivity.IsZero() {
 		t.Errorf("status = %s", raw)
 	}
+	if strings.Contains(raw, "upstream-secret-detail") {
+		t.Errorf("status exposes provider text: %s", raw)
+	}
 	reopened := runtime.New(runtime.Options{DataDir: s.data, Workspace: view.Turns[0].ProjectWork[0].Workspace})
 	saved, err := reopened.ReadConversation(t.Context(), conversation)
 	if err != nil || len(saved.Turns) != 1 || saved.Turns[0].Failure != got.Failure {
