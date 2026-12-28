@@ -3353,6 +3353,20 @@ func (q *Queries) InsertRun(ctx context.Context, arg InsertRunParams) error {
 	return err
 }
 
+const insertRunFailure = `-- name: InsertRunFailure :exec
+INSERT INTO run_failures (run_id, message) VALUES (?, ?)
+`
+
+type InsertRunFailureParams struct {
+	RunID   string
+	Message string
+}
+
+func (q *Queries) InsertRunFailure(ctx context.Context, arg InsertRunFailureParams) error {
+	_, err := q.db.ExecContext(ctx, insertRunFailure, arg.RunID, arg.Message)
+	return err
+}
+
 const insertRunMachineChoice = `-- name: InsertRunMachineChoice :exec
 INSERT INTO run_machine_choices (run_id, selector) VALUES (?, ?)
 `
@@ -5941,13 +5955,14 @@ SELECT EXISTS(SELECT 1 FROM project_agent_chats c WHERE c.work_id = ar.work_id) 
             AND cr.text <> '' AND substr(a.content, -length(cr.text)) = cr.text)
        END, 0) AS INTEGER) AS legacy_final_bytes,
        CAST((SELECT json_group_array(DISTINCT tool) FROM operations WHERE run_id = r.id) AS TEXT) AS activity,
-       w.format, rec.disposition
+       w.format, rec.disposition, CAST(coalesce(rf.message, '') AS TEXT) AS failure
 FROM runs r
 JOIN messages u ON u.run_id = r.id AND u.role = 'user'
 LEFT JOIN messages a ON a.run_id = r.id AND a.role = 'assistant'
 LEFT JOIN work_runs w ON w.run_id = r.id
 LEFT JOIN project_agent_runs ar ON ar.request_id = w.client_request_id
 LEFT JOIN recoveries rec ON rec.run_id = r.id
+LEFT JOIN run_failures rf ON rf.run_id = r.id
 WHERE r.conversation_id = ?
 ORDER BY r.seq
 `
@@ -5967,6 +5982,7 @@ type TranscriptTurnsRow struct {
 	Activity            string
 	Format              sql.NullInt64
 	Disposition         sql.NullString
+	Failure             string
 }
 
 func (q *Queries) TranscriptTurns(ctx context.Context, conversationID string) ([]TranscriptTurnsRow, error) {
@@ -5993,6 +6009,7 @@ func (q *Queries) TranscriptTurns(ctx context.Context, conversationID string) ([
 			&i.Activity,
 			&i.Format,
 			&i.Disposition,
+			&i.Failure,
 		); err != nil {
 			return nil, err
 		}

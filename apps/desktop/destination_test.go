@@ -2,8 +2,11 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,10 +15,13 @@ import (
 	"time"
 
 	"github.com/cheetahbyte/soma/pkg/wire"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/cheetahbyte/project-callosum/internal/computer"
 	"github.com/cheetahbyte/project-callosum/internal/computer/control"
+	"github.com/cheetahbyte/project-callosum/internal/hosted/client"
+	hostwire "github.com/cheetahbyte/project-callosum/internal/hosted/wire"
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
@@ -222,7 +228,7 @@ func TestOrdinaryChatLivesOnAPairedRuntime(t *testing.T) {
 	if got := strings.TrimSpace(content(b.back.home, "where.txt")); got != b.back.home || content(f.project, "where.txt") != "" {
 		t.Fatalf("worked in %q", got)
 	}
-	if local, err := f.back.threads(t.Context(), []string{f.project}); err != nil || len(local) != 0 {
+	if local, _, err := f.back.threads(t.Context(), []string{f.project}); err != nil || len(local) != 0 {
 		t.Fatalf("this Mac saved %+v, %v", local, err)
 	}
 
@@ -306,21 +312,121 @@ func TestUnreachableRuntimeRefusesAndKeepsTheDraft(t *testing.T) {
 	}
 }
 
-func TestAttachmentsAreRefusedWhereToolsCannotReadThem(t *testing.T) {
-	f := newFixture(t)
-	serveComputers(t, f.home).connect("Mac mini")
-	w := f.open()
-	w.knowsComputers("", 1)
-	w.click("Chat destination: This Mac")
-	w.click("Mac mini")
-	files := []string{filepath.Join(f.project, "greeting.txt")}
-	addFiles(w.app.blank, files)
-	w.shows("Attachments stay on this Mac")
-	w.send("Read this")
-	w.Frame()
-	c := w.app.blank
-	if c.live.Peek() != nil || c.draft.Peek() != "Read this" || !slices.Equal(c.files.Peek(), files) {
-		t.Errorf("draft %q with %q was not kept", c.draft.Peek(), c.files.Peek())
+func TestLocalRuntimeSendsAttachmentsForPinnedComputerChat(t *testing.T) {
+	const machine = "mini/garden"
+	const prompt = "Read this"
+	const unavailable = "the selected Computer/workspace is unavailable; no work started"
+	workspace, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	home, err := os.MkdirTemp("/tmp", "cdesk-") //nolint:usetesting // Keep the Unix socket path short on macOS.
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(home) })
+	path, err := client.SocketPath(home, workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mkErr := os.MkdirAll(filepath.Dir(path), 0o700); mkErr != nil {
+		t.Fatal(mkErr)
+	}
+	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requests := make(chan hostwire.StartRequest, 2)
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/host", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(hostwire.HostInfo{Durable: true, Workspace: workspace})
+	})
+	mux.HandleFunc("POST /v1/runs", func(w http.ResponseWriter, r *http.Request) {
+		var req hostwire.StartRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Errorf("decode start request: %v", err)
+			http.Error(w, "malformed request", http.StatusBadRequest)
+			return
+		}
+		select {
+		case requests <- req:
+		default:
+			t.Error("unexpected extra start request")
+		}
+		w.Header().Set("Content-Type", hostwire.ContentJSON)
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(hostwire.ErrorResponse{Error: hostwire.Error{Code: hostwire.CodeInvalidRequest, Message: unavailable}})
+	})
+	server := &http.Server{Handler: mux, ReadHeaderTimeout: time.Second}
+	done := make(chan error, 1)
+	go func() { done <- server.Serve(ln) }()
+	t.Cleanup(func() {
+		_ = server.Close()
+		if serveErr := <-done; !errors.Is(serveErr, http.ErrServerClosed) {
+			t.Errorf("serve local runtime stub: %v", serveErr)
+		}
+	})
+
+	for _, tc := range []struct{ name, conversation, requestMachine string }{
+		{"new", "", machine},
+		{"saved", "saved-conversation", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := newApp(t.Context(), &backend{dataDir: home}, &config{Projects: []string{workspace}, Project: workspace})
+			c := a.blank
+			if tc.conversation == "" {
+				c.override.Set(&destination{Machine: machine})
+			} else {
+				c.id.Set(tc.conversation)
+				c.machine.Set(machine)
+			}
+			files := []string{draftFile(t, "notes.txt")}
+			addFiles(c, files)
+			w := &window{Tester: ui.NewTester(func() {
+				a.ui = ui.Current()
+				ui.Column().Style(s.Width(s.Fill)).Children(func() { a.composerView(c) })
+			}, 820, 400), t: t, app: a}
+
+			if warning := a.destinationProblem(c); warning != "" {
+				t.Errorf("unexpected destination warning: %q", warning)
+			}
+			w.send(prompt)
+			if problem := c.problem.Peek(); problem != "" && !strings.Contains(problem, unavailable) {
+				t.Fatalf("composer blocked the attachment: %q", problem)
+			}
+			w.until("the runtime refusal", func() bool { return strings.Contains(c.problem.Peek(), unavailable) })
+			select {
+			case req := <-requests:
+				if req.Prompt != prompt || req.Workspace != workspace || req.ConversationID != tc.conversation ||
+					req.Machine != tc.requestMachine || !slices.Equal(req.Attachments, files) {
+					t.Fatalf("wrong local start request: %+v", req)
+				}
+			default:
+				t.Fatal("no request reached the local runtime")
+			}
+			if c.live.Peek() != nil || c.draft.Peek() != prompt || !slices.Equal(c.files.Peek(), files) {
+				t.Fatalf("runtime refusal lost the draft: %q with %q", c.draft.Peek(), c.files.Peek())
+			}
+		})
+	}
+}
+
+func TestAttachmentsAreRefusedForOrdinaryChatOnPairedRuntime(t *testing.T) {
+	const host = "paired-runtime.invalid"
+	a := newApp(t.Context(), nil, &config{Hosts: []hostConfig{{Address: host}}})
+	c := a.blank
+	c.override.Set(&destination{Host: host, Machine: "mini/garden"})
+	a.host(host).site.info.Set(siteInfo{workspace: "/served"})
+	files := []string{draftFile(t, "notes.txt")}
+	addFiles(c, files)
+	c.draft.Set("Read this")
+	warning := a.destinationProblem(c)
+	if warning == "" || a.refusal(c, len(files)) != warning {
+		t.Fatalf("paired runtime did not refuse attachments: warning %q", warning)
+	}
+	a.submit(c)
+	if c.problem.Peek() != warning || c.live.Peek() != nil || c.draft.Peek() != "Read this" || !slices.Equal(c.files.Peek(), files) {
+		t.Fatalf("paired runtime did not refuse the draft: warning %q, problem %q, draft %q with %q", warning, c.problem.Peek(), c.draft.Peek(), c.files.Peek())
 	}
 }
 

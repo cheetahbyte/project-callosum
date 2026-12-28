@@ -144,7 +144,7 @@ func TestReplyIsAnnouncedOnceAndOnlyWhenNotWatched(t *testing.T) {
 	var told []string
 	watching := false
 	w.app.system.focused = func() bool { return watching }
-	w.app.system.notify = func(title, body string, _ func()) { told = append(told, title+": "+body) }
+	w.app.system.notify = func(n notification, _ func(bool)) { told = append(told, n.title+": "+n.body) }
 	w.shows("callo")
 	w.click("callo")
 	w.send("Good morning")

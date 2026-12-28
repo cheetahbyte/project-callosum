@@ -14,20 +14,22 @@ import (
 )
 
 type config struct {
-	path          string
-	Projects      []string `json:"projects"`
-	Pinned        []string `json:"pinned"`
-	Project       string   `json:"project"`
-	Upstream      string   `json:"upstream"`
-	Model         string   `json:"model"`
-	Effort        string   `json:"effort"`
-	Expanded      []string `json:"expanded"`
-	Appearance    string   `json:"appearance,omitempty"` // system, light or dark
-	Silent        bool     `json:"silent,omitempty"`
-	KeepAwake     bool     `json:"keep_awake,omitempty"`
-	HideSummary   bool     `json:"hide_summary,omitempty"`
-	OpaqueSidebar bool     `json:"opaque_sidebar,omitempty"`
-	StillAvatars  bool     `json:"still_avatars,omitempty"`
+	path       string
+	Projects   []string `json:"projects"`
+	Pinned     []string `json:"pinned"`
+	Project    string   `json:"project"`
+	Upstream   string   `json:"upstream"`
+	Model      string   `json:"model"`
+	Effort     string   `json:"effort"`
+	Expanded   []string `json:"expanded"`
+	Appearance string   `json:"appearance,omitempty"` // system, light or dark
+	Silent     bool     `json:"silent,omitempty"`
+	// SilentAssistants is nil until it was set apart from Silent.
+	SilentAssistants *bool `json:"silent_assistants,omitempty"`
+	KeepAwake        bool  `json:"keep_awake,omitempty"`
+	HideSummary      bool  `json:"hide_summary,omitempty"`
+	OpaqueSidebar    bool  `json:"opaque_sidebar,omitempty"`
+	StillAvatars     bool  `json:"still_avatars,omitempty"`
 	// Hosts are the paired hosts. Their credentials are in the Keychain.
 	Hosts []hostConfig `json:"hosts"`
 	// Destinations are where new chats live and work, by project folder. The one

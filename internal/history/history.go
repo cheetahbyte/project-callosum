@@ -1178,6 +1178,9 @@ func (p *Pending) FinishTranscript(ctx context.Context, answer, outcome, failure
 				Outcome: outcome, Summary: noticeSummary(outcome, answer, failure), Now: now, ChildRunID: p.RunID,
 			})
 		}
+		if err == nil {
+			err = saveRunFailure(ctx, q, p.RunID, outcome, failure)
+		}
 		if err == nil && answer != "" {
 			_, err = insertMessage(ctx, q, p, "assistant", answer, now)
 		}
@@ -1267,6 +1270,13 @@ func (s *Store) resolve(ctx context.Context, workspace, id string) (string, erro
 		return ids[0], nil
 	}
 	return "", fmt.Errorf("history: %w", ErrAmbiguous)
+}
+
+func saveRunFailure(ctx context.Context, q *sqldb.Queries, run, outcome, failure string) error {
+	if outcome == "completed" || failure == "" {
+		return nil
+	}
+	return q.InsertRunFailure(ctx, sqldb.InsertRunFailureParams{RunID: run, Message: capNotice(failure)})
 }
 
 // turnOutcome is a run's terminal outcome, else its recovery disposition,

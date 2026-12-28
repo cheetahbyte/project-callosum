@@ -173,8 +173,9 @@ type window struct {
 	app *app
 }
 
-// open starts an app of its own on the saved settings, as a launch does.
-func (f *fixture) open() *window {
+// open starts an app of its own on the saved settings, as a launch does. before
+// runs ahead of the first view.
+func (f *fixture) open(before ...func(*app)) *window {
 	f.t.Helper()
 	cfg := &config{path: f.config, Projects: []string{f.project}, Project: f.project, Hosts: []hostConfig{}, AssistantModels: map[string]modelChoice{}, Seen: map[string]string{}, MenuBar: &menuBarConfig{}}
 	if _, err := os.Stat(f.config); err == nil {
@@ -186,6 +187,9 @@ func (f *fixture) open() *window {
 	f.t.Cleanup(cancel)
 	a := newApp(ctx, f.back, cfg)
 	a.credentials = f.keys
+	for _, prepare := range before {
+		prepare(a)
+	}
 	tt := ui.NewTester(a.view, 1320, 860)
 	tt.SetTitleBar(ui.TitleBar{Height: topBarHeight, Left: 70})
 	f.t.Cleanup(func() {

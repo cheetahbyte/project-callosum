@@ -66,7 +66,8 @@ type (
 		Attachments         []AttachmentItem     `json:"attachments,omitempty"`
 		Outputs             ReplyFiles           `json:"outputs,omitempty"`
 		Steering            []SteeringItem       `json:"steering"`
-		Outcome             string               `json:"outcome"` // a run outcome, a recovery disposition or "unfinished"
+		Outcome             string               `json:"outcome"`           // a run outcome, a recovery disposition or "unfinished"
+		Failure             string               `json:"failure,omitempty"` // safe reason a run did not complete
 		Answer              string               `json:"answer"`
 		CommentaryEnds      []int                `json:"commentary_ends,omitempty"`
 		ElapsedMS           *int64               `json:"elapsed_ms,omitempty"`
@@ -341,7 +342,7 @@ func readConversation(ctx context.Context, store *history.Store, workspace, id s
 			summary = append(summary, ActivityItem(a))
 		}
 		view.Turns = append(view.Turns, TurnItem{
-			RunID: t.RunID, StartedAt: t.StartedAt.UTC(), Prompt: t.Prompt, Attachments: files, Outputs: replyFiles(t.Outputs), Steering: steering, Outcome: t.Outcome,
+			RunID: t.RunID, StartedAt: t.StartedAt.UTC(), Prompt: t.Prompt, Attachments: files, Outputs: replyFiles(t.Outputs), Steering: steering, Outcome: t.Outcome, Failure: t.Failure,
 			Answer: t.Answer, CommentaryEnds: t.CommentaryEnds, ElapsedMS: t.ElapsedMS, Activity: t.Activity, ActivitySummary: summary, ChangedPaths: t.ChangedPaths,
 			ProjectSession: firstProjectSession(bySource[t.RunID]), ProjectSessions: parallelProjectSessions(bySource[t.RunID]), ProjectSessionReply: t.ProjectSessionReply,
 		})

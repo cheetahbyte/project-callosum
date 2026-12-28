@@ -154,6 +154,7 @@ func TestMenuBarSettingsApplyAndSurviveARelaunch(t *testing.T) {
 	w := f.open()
 	w.shows("nova")
 	state := w.tray()
+	w.Resize(1320, 1200)
 	w.settings("General")
 	w.click("Menu bar assistant")
 	w.Frame()
@@ -163,7 +164,6 @@ func TestMenuBarSettingsApplyAndSurviveARelaunch(t *testing.T) {
 	}
 	w.click(other)
 	w.Advance(time.Second)
-	w.Resize(1320, 1200)
 	w.Frame()
 	w.click("Start without opening the window")
 	w.snapshot("settings-menu-bar")
@@ -175,6 +175,7 @@ func TestMenuBarSettingsApplyAndSurviveARelaunch(t *testing.T) {
 		t.Errorf("after a relaunch: hidden %v, assistant %q", again.app.startsHidden(), again.app.menu.assistant.Peek())
 	}
 	again.tray()
+	again.Resize(1320, 1200)
 	again.settings("General")
 	again.click("Show in menu bar")
 	if again.app.startsHidden() || f.open().app.menu.shown.Peek() {

@@ -2,6 +2,23 @@
 
 These notes ship with the update, readable by anyone with its address: they show in the update window and on the release page.
 
+## 0.2.4
+
+- Choose separately whether to receive notifications for finished coding chats and new assistant messages. Click a notification to open its chat.
+- See an assistant’s linked coding chat while work is still running. The assistant can follow up on blockers and request verification without waiting for another message.
+- Collapse Recents, find chats by their original title, and see shorter titles for new chats. Automatic titles use one extra DeepSeek V4.1 Flash request through Soma when available. This sends up to 1,000 characters of your first message, even if your chat uses another provider.
+- Local runtimes now pick up future updates when idle. Check pending updates and paired host versions in Connections.
+
+Before upgrading, let active work finish and back up your Callosum data. Restart older runtimes once. Returning to 0.2.3 requires restoring the backup.
+
+## 0.2.3
+
+- See what a coding chat is doing and when it last made progress. If it stops, Callosum keeps the failure reason.
+- If a coding chat disconnects, Callosum follows the existing run when it reconnects instead of sending your request again.
+- A chat pinned to a paired Computer can copy files you attached in that conversation into the selected workspace.
+
+For remote chats and files, update the runtime, Computer hub and connector too. Let active work finish before restarting them.
+
 ## 0.2.2
 
 - Ask an agent to attach a screenshot, PDF or other file to its reply. The chat keeps a copy even if the original moves or the Computer disconnects.

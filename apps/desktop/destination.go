@@ -275,8 +275,8 @@ func (a *app) unsendable(c *chat, d destination, files int) string {
 		}
 		return name + " is no longer paired with this Mac. Pair it again in Settings to continue this chat."
 	}
-	if files > 0 && (d.Host != "" || d.onComputer()) {
-		return "Attachments stay on this Mac, where the tools of this chat cannot read them. Remove them to send this message."
+	if files > 0 && d.Host != "" {
+		return "Attachments are not supported in ordinary chats on a paired runtime. Remove them to send this message."
 	}
 	return ""
 }
@@ -433,6 +433,7 @@ func (a *app) takeSite(h *pairedHost, site *runtimeSite, read siteRead) {
 	}
 	h.threads = read.threads
 	a.showThreads()
+	a.noteEnded(&h.watch, h.watch.take([]string{read.workspace}, read.threads, func(t projectThread) string { return t.Workspace }))
 }
 
 // showThreads lists the chats of this Mac and of its paired hosts together.
@@ -450,6 +451,7 @@ func (a *app) showThreads() {
 			c.title.Set(t.Title)
 		}
 	}
+	a.openClicked()
 }
 
 // key names a chat among those of all runtimes.

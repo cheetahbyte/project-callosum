@@ -7,14 +7,15 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/history/internal/sqldb"
 )
 
-// Progress identifies the latest activity and any operation still in flight.
+// Progress is what a run is doing and when its work history last changed.
 type Progress struct {
-	Tool, Action string
-	Requesting   bool
-	LastActivity time.Time
+	Tool, Action   string
+	Requesting     bool
+	OperationSince time.Time
+	LastActivity   time.Time
 }
 
-// RunProgress reads operation and request metadata from one snapshot.
+// RunProgress reads the progress of a run without changing it.
 func (s *Store) RunProgress(ctx context.Context, run string) (Progress, error) {
 	var p Progress
 	err := s.readTx(ctx, "read run progress", func(q *sqldb.Queries) error {
@@ -28,12 +29,12 @@ func (s *Store) RunProgress(ctx context.Context, run string) (Progress, error) {
 			return err
 		}
 		if len(ops) > 0 {
-			p.Tool, p.Action = ops[0].Tool, ops[0].Action.String
+			p.Tool, p.Action, p.OperationSince = ops[0].Tool, ops[0].Action.String, time.Unix(0, ops[0].StartedAt)
 			return nil
 		}
 		requests, err := q.CurrentRequest(ctx, run)
 		if err == nil && len(requests) > 0 {
-			p.Requesting = true
+			p.Requesting, p.OperationSince = true, time.Unix(0, requests[0])
 		}
 		return err
 	})

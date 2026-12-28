@@ -19,6 +19,10 @@ Local runtimes restart automatically when their installed command changes and wo
 
 The menu bar item opens the chat of the assistant chosen in **Settings → General**. While it is shown, closing the window keeps Callosum running; quit with Cmd-Q or by right-clicking the item.
 
+## Notifications
+
+Under **Settings → General**, choose whether to hear about completed coding chats and assistant messages independently. The previous notification preference applies to both until you change it. Keep the app running. Clicking a notification opens its conversation, and a chat you are looking at stays quiet.
+
 ## Finding work
 
 New unnamed chats get a short sidebar title in the background. The host can make one additional billed request to DeepSeek V4.1 Flash through its Soma account, even if another provider handles the chat. It sends up to 1,000 characters of your first message without attachments or chat history. If Flash is unavailable or the request fails, the original title stays. Hover to see the original title or search for either version with ⌘K. Existing chats keep their titles.
@@ -50,7 +54,7 @@ The first control above a new message says which runtime the chat lives on and, 
 - **Chat lives on** is this Mac or a paired host from **Settings → Hosts**. A paired host works in its own folder, shown beside the control. Nothing is copied from this Mac.
 - **Tools run on** is **Automatic** as before, only the runtime itself, or one workspace of a Computer paired with that runtime. A Computer needs no runtime of its own. A workspace is not a sandbox.
 
-The choice applies to that chat. Set defaults for all chats and for single projects in **Settings → New chats**. A chat keeps its place once it started, even if a default changes. If a place is unavailable, the message is refused and stays in the composer. Attachments, side chats and queued messages need a chat that lives on this Mac; attachments also need tools that run here. Skills are not available on a paired host.
+The choice applies to that chat. Set defaults for all chats and for single projects in **Settings → New chats**. A chat keeps its place once it started, even if a default changes. If a place is unavailable, the message is refused and stays in the composer. Attachments, side chats and queued messages need a chat that lives on this Mac; a chat on this Mac can also copy attachments to a pinned Computer. Skills are not available on a paired host.
 
 Click **Recents** to collapse or expand the list. Search shows matching chats even when Recents is collapsed. To start a chat outside a project, choose **No project** above the message or find **New chat outside a project** in ⌘K. These chats work in `~/.callosum/chats` and cannot use the skills of a project.
 

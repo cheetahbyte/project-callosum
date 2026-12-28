@@ -84,6 +84,9 @@ WHERE r.id = ?;
 -- name: FinishRun :execrows
 UPDATE runs SET outcome = ?, finished_at = ? WHERE id = ? AND outcome IS NULL;
 
+-- name: InsertRunFailure :exec
+INSERT INTO run_failures (run_id, message) VALUES (?, ?);
+
 -- name: RunLastActivity :one
 SELECT CAST(max(r.started_at, coalesce(r.finished_at, 0),
        coalesce((SELECT max(max(q.started_at, coalesce(q.finished_at, 0))) FROM model_requests q WHERE q.run_id = r.id), 0),
@@ -131,13 +134,14 @@ SELECT EXISTS(SELECT 1 FROM project_agent_chats c WHERE c.work_id = ar.work_id) 
             AND cr.text <> '' AND substr(a.content, -length(cr.text)) = cr.text)
        END, 0) AS INTEGER) AS legacy_final_bytes,
        CAST((SELECT json_group_array(DISTINCT tool) FROM operations WHERE run_id = r.id) AS TEXT) AS activity,
-       w.format, rec.disposition
+       w.format, rec.disposition, CAST(coalesce(rf.message, '') AS TEXT) AS failure
 FROM runs r
 JOIN messages u ON u.run_id = r.id AND u.role = 'user'
 LEFT JOIN messages a ON a.run_id = r.id AND a.role = 'assistant'
 LEFT JOIN work_runs w ON w.run_id = r.id
 LEFT JOIN project_agent_runs ar ON ar.request_id = w.client_request_id
 LEFT JOIN recoveries rec ON rec.run_id = r.id
+LEFT JOIN run_failures rf ON rf.run_id = r.id
 WHERE r.conversation_id = ?
 ORDER BY r.seq;
 

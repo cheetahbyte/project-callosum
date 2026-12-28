@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/cheetahbyte/soma/pkg/soma"
 
@@ -618,6 +619,10 @@ func (d Durable) runOutcomeReview(ctx context.Context, cfg Config, in runInput, 
 	}, tools)
 }
 
+func (d Durable) hasAttachments() bool {
+	return len(d.Attachments) > 0 || slices.ContainsFunc(d.Prior, func(t Turn) bool { return len(t.Attachments) > 0 })
+}
+
 func durableTools(d Durable) toolset {
 	tools := agentTools
 	if d.RemoteOnly {
@@ -630,6 +635,9 @@ func durableTools(d Durable) toolset {
 		tools = withRemote(tools, d.Remote)
 		if d.RemoteOnly {
 			tools = extend(tools, spec(remoteShellName, "Run a foreground command on the selected paired Computer in its workspace. No local fallback."), pinnedDesktopSpec)
+			if d.hasAttachments() {
+				tools = extend(tools, pinnedTransferSpec)
+			}
 		}
 	}
 	if d.Call == nil {

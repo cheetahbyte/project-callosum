@@ -153,9 +153,6 @@ func (a *app) pollAssistants() {
 	a.refreshAssistants(false)
 	a.ui.After(assistantPoll, func() {
 		a.refreshSite(nil)
-		if !a.readingThreads {
-			a.refreshThreads()
-		}
 		a.pollAssistants()
 	})
 }
@@ -208,6 +205,7 @@ func (a *app) takeAssistants(host string, items []runtime.AssistantItem) {
 		next = append(next, byHost[h.address]...)
 	}
 	a.assistants.Set(next)
+	a.openClicked()
 	if a.menu.open && a.menu.chat == nil {
 		a.menuOpened()
 	}
@@ -215,7 +213,11 @@ func (a *app) takeAssistants(host string, items []runtime.AssistantItem) {
 }
 
 func settled(t *turn) bool {
-	return t.done.Peek() && !slices.Contains([]string{outcomeUnfinished, outcomeLost, "cancelled", "stopped"}, t.outcome.Peek())
+	return t.done.Peek() && settledOutcome(t.outcome.Peek())
+}
+
+func settledOutcome(outcome string) bool {
+	return !slices.Contains([]string{outcomeUnfinished, outcomeLost, "cancelled", "stopped"}, outcome)
 }
 
 // noteReplies counts the replies after the last one seen in an assistant's
@@ -235,6 +237,11 @@ func (a *app) noteReplies(c *chat) {
 	if c.counted && known && (seen == "" || at >= 0) {
 		for _, t := range turns[at+1:] {
 			a.announce(c, t)
+		}
+	}
+	if !c.counted {
+		for _, t := range turns {
+			a.announced[t.runID] = true
 		}
 	}
 	c.counted = true

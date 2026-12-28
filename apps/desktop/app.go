@@ -132,7 +132,11 @@ type app struct {
 	prefs                          preferences
 	menu                           menuBar
 	releaseAwake                   func()
-	announced                      map[string]bool    // by run ID
+	announced                      map[string]bool // by run ID
+	watch                          threadWatch
+	readingThreads                 bool
+	notifyBlocked                  *ui.Signal[bool]
+	clicked                        string             // the notification whose chat is still to be opened
 	settings                       *ui.Signal[string] // the open settings page, or ""
 	settingsQuery, settingsProblem *ui.Signal[string]
 	atLogin, usageLoading          *ui.Signal[bool]
@@ -184,7 +188,6 @@ type app struct {
 	list           *ui.ListElement[*turn, int]
 	turnID         int
 	refreshN       int
-	readingThreads bool
 	questionsN     int // changes as an answer makes earlier reads stale
 	questionsPoll  poll
 	assistantsPoll assistantRead
@@ -196,7 +199,7 @@ func newApp(ctx context.Context, back *backend, cfg *config) *app {
 	blank := newChat()
 	a := &app{
 		ctx: ctx, back: back, cfg: cfg, md: markdownOptions(), chatMD: messengerMarkdown(), faces: map[string]*face{}, chats: map[string]*chat{}, overviews: map[string]*chat{}, drafts: map[string]*chat{}, blank: blank, history: []*chat{blank},
-		prefs: newPreferences(cfg), menu: newMenuBar(cfg), announced: map[string]bool{}, settings: ui.NewSignal(""), settingsQuery: ui.NewSignal(""), settingsProblem: ui.NewSignal(""),
+		prefs: newPreferences(cfg), menu: newMenuBar(cfg), announced: map[string]bool{}, notifyBlocked: ui.NewSignal(false), settings: ui.NewSignal(""), settingsQuery: ui.NewSignal(""), settingsProblem: ui.NewSignal(""),
 		atLogin: ui.NewSignal(false), usageLoading: ui.NewSignal(false), usage: ui.NewSignalFunc[runtime.ProviderUsage](runtime.ProviderUsage{}, nil),
 		soma: ui.NewSignalFunc[runtime.SomaStatus](runtime.SomaStatus{}, nil), somaServer: ui.NewSignal(""),
 		enlarged: ui.NewSignal[*enlargedImage](nil),
@@ -243,27 +246,7 @@ func (a *app) refresh() {
 	a.refreshAutomations()
 	a.refreshQueue(a.current.Peek())
 	a.refreshSites()
-	a.refreshThreads()
-}
-
-func (a *app) refreshThreads() {
-	a.readingThreads = true
-	a.refreshN++
-	n, projects := a.refreshN, slices.Clone(a.projects.Peek())
-	go func() {
-		threads, err := a.back.threads(a.ctx, projects)
-		a.ui.Post(func() {
-			if n != a.refreshN {
-				return
-			}
-			a.readingThreads = false
-			a.localThreads = threads
-			a.showThreads()
-			if err != nil {
-				a.notice.Set(err.Error())
-			}
-		})
-	}()
+	a.refreshThreads(true)
 }
 
 func (a *app) addProject() {
@@ -379,6 +362,7 @@ func (a *app) show(c *chat) {
 }
 
 func (a *app) display(c *chat) {
+	a.clicked = ""
 	a.leaveRecords()
 	a.reopenQuestions(c)
 	a.current.Set(c)
@@ -411,14 +395,7 @@ func (a *app) open(t projectThread) { a.openIn(t, nil) }
 func (a *app) openIn(t projectThread, place *placement) {
 	c := a.chats[t.key()]
 	if c == nil {
-		c = newChat()
-		if c.host = t.Host; t.Host != "" {
-			c.served = t.Workspace
-		} else {
-			c.workspace = t.Workspace
-		}
-		c.id.Set(t.ID)
-		c.title.Set(t.Title)
+		c = chatOf(t)
 		a.chats[t.key()] = c
 	}
 	if place != nil {
@@ -428,6 +405,18 @@ func (a *app) openIn(t projectThread, place *placement) {
 	if c.live.Peek() == nil {
 		a.load(c)
 	}
+}
+
+func chatOf(t projectThread) *chat {
+	c := newChat()
+	if c.host = t.Host; t.Host != "" {
+		c.served = t.Workspace
+	} else {
+		c.workspace = t.Workspace
+	}
+	c.id.Set(t.ID)
+	c.title.Set(t.Title)
+	return c
 }
 
 func (a *app) load(c *chat) {
@@ -497,7 +486,7 @@ func (a *app) checkWork(c *chat) {
 		return
 	}
 	last := turns[len(turns)-1]
-	if last.outcome.Peek() != outcomeLost && last.outcome.Peek() != outcomeUnfinished {
+	if last.outcome.Peek() != outcomeUnfinished {
 		return
 	}
 	c.checkingWork = true
@@ -569,6 +558,9 @@ func (a *app) resume(c *chat, snap wire.Snapshot, host *client.Client) {
 	t.sentFiles.Set(turns[i].sentFiles.Peek())
 	t.outputs.Set(turns[i].outputs.Peek())
 	t.resumed = true
+	if !t.sent.IsZero() {
+		t.started = t.started.Add(-max(time.Since(t.sent), 0))
+	}
 	turns = slices.Clone(turns)
 	turns[i] = t
 	c.turns.Set(turns)
@@ -822,6 +814,9 @@ func (a *app) follow(c *chat, t *turn, host *client.Client) {
 			a.ui.Post(func() {
 				if c.live.Peek() == t {
 					t.apply(f)
+					if f.Event != nil {
+						t.heard.Set(a.ui.Now())
+					}
 					if c.assistant != "" && f.Event != nil && f.Event.Kind == wire.EventProjectSession {
 						a.checkAssistantHandoff(c, t)
 					}
@@ -840,6 +835,9 @@ func (a *app) follow(c *chat, t *turn, host *client.Client) {
 				t.loseContact("Lost contact with the runtime. The work may still be going: " + err.Error())
 			}
 			a.endFollowing(c, t, err == nil, false)
+			if err != nil {
+				a.reconnect(c, id, reconnectDelay)
+			}
 		})
 	}()
 }
@@ -866,6 +864,26 @@ func (a *app) endFollowing(c *chat, t *turn, finished, reload bool) {
 	if (a.changesShown() || a.summaryOpen.Peek() && c.assistant == "" && c.host == "") && a.current.Peek() == c {
 		a.loadReview()
 	}
+}
+
+const (
+	reconnectDelay    = 2 * time.Second
+	maxReconnectDelay = 30 * time.Second
+)
+
+func (a *app) reconnect(c *chat, run string, delay time.Duration) {
+	a.ui.After(delay, func() {
+		pending := slices.ContainsFunc(c.turns.Peek(), func(t *turn) bool {
+			return t.runID == run && slices.Contains([]string{outcomeLost, outcomeUnfinished}, t.outcome.Peek())
+		})
+		if a.ctx.Err() != nil || c.live.Peek() != nil || !pending {
+			return
+		}
+		if !c.loading.Peek() {
+			a.load(c)
+		}
+		a.reconnect(c, run, min(2*delay, maxReconnectDelay))
+	})
 }
 
 func (a *app) submitSteering(c *chat, t *turn, text string, skill bool) {
