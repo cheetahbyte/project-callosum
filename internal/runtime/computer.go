@@ -19,6 +19,7 @@ type ComputerHub interface {
 type remoteComputer struct {
 	hub                 ComputerHub
 	computer, workspace string
+	desktops            *desktopUse
 }
 
 // remoteCapabilities maps each tool to what the Computer must advertise.
@@ -44,17 +45,21 @@ func closeComputers(c runComputers) {
 // Preselected is true: no call can name a target.
 func (r remoteComputer) Preselected() bool { return true }
 
-// Close does nothing: file operations leave nothing held.
-func (r remoteComputer) Close() {}
+// Close gives up the Computer's desktop if the run may hold it.
+func (r remoteComputer) Close() { r.desktops.Close() }
 
 // Handle dispatches one operation under the run's operation ID and reports
 // the hub's outcome as JSON: status, operation_id, computer, workspace and
 // the result or error.
 func (r remoteComputer) Handle(ctx context.Context, call inference.RemoteCall) (inference.RemoteResult, error) {
-	return remoteReport(r.hub.Do(ctx, computer.Request{
+	req := computer.Request{
 		Computer: r.computer, Capability: remoteCapabilities[call.Name], Workspace: r.workspace,
 		Args: call.Args, OperationID: call.OperationID,
-	}, nil))
+	}
+	if req.Capability == computer.CapDesktop {
+		return r.desktops.desktop(ctx, call.RunID, req)
+	}
+	return remoteReport(r.hub.Do(ctx, req, nil))
 }
 
 // attachComputers returns the computer a request selected or, for a run with
@@ -72,12 +77,16 @@ func (rt *Runtime) attachComputers(req Request, withTools bool) (runComputers, e
 	}
 	if req.sessionRemoteOnly {
 		if p := rt.pairedComputers(false); p != nil {
-			return remoteComputer{hub: p.client, computer: req.Computer, workspace: req.ComputerWorkspace}, nil
+			return remoteComputer{hub: p.client, computer: req.Computer, workspace: req.ComputerWorkspace, desktops: p.desktopUse}, nil
 		}
 		return nil, machineInput("the selected Computer owner is unavailable; no work started")
 	}
 	if rt.opt.Computers == nil {
 		return nil, &inference.InputError{Field: "computer", Message: "this runtime has no paired computers; nothing was started or sent"}
 	}
-	return remoteComputer{hub: rt.opt.Computers, computer: req.Computer, workspace: req.ComputerWorkspace}, nil
+	evidenceDir := rt.opt.DataDir
+	if req.Ephemeral {
+		evidenceDir = ""
+	}
+	return remoteComputer{hub: rt.opt.Computers, computer: req.Computer, workspace: req.ComputerWorkspace, desktops: newDesktopUse(rt.opt.Computers, evidenceDir)}, nil
 }

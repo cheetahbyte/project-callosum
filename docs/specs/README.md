@@ -25,6 +25,8 @@ These proposals replace the [retired home server draft](0071-home-server.md):
 
 ## Everyday use
 
+- [Files in replies](0098-reply-files.md): return saved images and documents from the selected workspace.
+
 - [Project overview](0096-project-overview.md) (accepted): open a project's sessions and workspaces directly.
 
 - [External triggers](0095-external-triggers.md) (accepted): route events from different sources to assistant responsibilities.

@@ -58,6 +58,12 @@ In an ordinary local project chat, Return steers the current reply. Queueing isn
 
 Type **`/side`** to open a Side chat tab on the right, or **`/side Why did you choose SQLite?`** to ask immediately. The tab has its own composer. Follow-ups see the original snapshot and the side conversation, not later progress in the main chat. Side chats have no tools.
 
+## Files in replies
+
+Ask the agent to attach the result, not just print its path. Click a PNG, JPEG or GIF to enlarge it, or click a file tile to preview it with Quick Look. Copy and Save As use the saved copy from the runtime that owns the conversation. Copied documents use temporary files, so paste them before quitting. Use Save As for a permanent copy.
+
+Try `mise run preview:files` for a disposable chat with a PNG, PDF and CSV. For a screenshot made on another Computer, see [Return a file to chat](../../docs/computers.md#return-a-file-to-chat).
+
 ## Message attachments
 
 Drop files anywhere in the composer, click the paperclip, or paste files or a copied image. You can also drop files on the Callosum menu bar icon to open the selected assistant’s draft. Nothing is sent until you send the message. Add some text, and remove unwanted files with the × button.

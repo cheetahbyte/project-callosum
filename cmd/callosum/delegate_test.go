@@ -129,7 +129,7 @@ func acceptedChild(req wire.Request, callID string) string {
 // file tools and delegation, and none to wait, join, poll or check status.
 func wantOnlyKnownTools(t *testing.T, p *scripted) {
 	t.Helper()
-	known := []string{"list", "read", "find", "grep", "code", "write", "edit", "shell", "report_feedback", "delegate", "delegation_result"}
+	known := []string{"list", "read", "find", "grep", "code", "write", "edit", "shell", "report_feedback", "delegate", "delegation_result", "attach_file"}
 	for _, r := range p.requests() {
 		for _, tool := range r.Tools {
 			name := strings.ToLower(tool.Name)
@@ -822,7 +822,7 @@ func TestDelegationSettingBoundsNesting(t *testing.T) {
 	}
 	trueReqs := requestsFrom(p, "CHILD-TRUE")
 	for _, r := range trueReqs {
-		wantTools(t, r, durableTools...)
+		wantTools(t, r, leadTools...)
 	}
 	refused := toolResult(t, trueReqs[1], "t1")
 	if !refused.IsError || !strings.HasPrefix(refused.Text(), "delegation refused: ") || !strings.Contains(refused.Text(), "grandchild cannot be allowed to delegate") {

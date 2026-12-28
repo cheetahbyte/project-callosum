@@ -64,7 +64,7 @@ func main() {
 			focused:     win.IsFocused,
 			keepAwake:   func() func() { return mygo.Power.KeepAwake("Callosum follows work", false) },
 			openAtLogin: mygo.App.OpenAtLogin, setLoginItem: mygo.App.SetOpenAtLogin,
-			reveal: mygo.Shell.ShowItemInFolder,
+			reveal: mygo.Shell.ShowItemInFolder, preview: previewSentFile, save: item.saveFile,
 			openURL: func(url string) {
 				if openErr := mygo.Shell.OpenExternal(url); openErr != nil {
 					a.settingsProblem.Set("Could not open the page: " + openErr.Error())

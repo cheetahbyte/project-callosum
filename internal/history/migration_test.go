@@ -44,7 +44,8 @@ const (
 // Version 36 records managed workspaces and retirement (spec 0091).
 // Version 37 adds the feedback journal (spec 0094).
 // Version 38 records assistant event rules and deliveries (spec 0095).
-const latestVersion = 38
+// Version 39 records files attached to a reply (spec 0098).
+const latestVersion = 39
 
 // savedHistory is a version 7 store's agent run: one request and two
 // settled operations, the rows that branch schemas refer to.

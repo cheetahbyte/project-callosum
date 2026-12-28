@@ -372,7 +372,7 @@ func TestChildDelegatesOnlyWhenAllowed(t *testing.T) {
 	if len(yes) < 2 {
 		t.Fatalf("%d requests of the child with delegation", len(yes))
 	}
-	if names := delegToolNames(yes[0]); !slices.Equal(names, rootTools) {
+	if names := delegToolNames(yes[0]); !slices.Equal(names, leadTools) {
 		t.Errorf("child with delegation offered %v", names)
 	}
 	if m := delegToolResult(t, yes[1], "y1"); !m.IsError || !strings.HasPrefix(m.Text(), "delegation refused: ") ||

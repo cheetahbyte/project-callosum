@@ -55,12 +55,15 @@ type (
 		Bytes int `json:"bytes"`
 		Limit int `json:"limit"`
 	}
-	// TurnItem is one prompt with its steering and answer.
+	// TurnItem is one prompt with its steering and answer. Outputs are the
+	// files the run attached to its reply, without paths; ReadReplyFile reads
+	// one by its position.
 	TurnItem struct {
 		RunID               string               `json:"run_id"`
 		StartedAt           time.Time            `json:"started_at,omitzero"` // zero from hosts that do not report it
 		Prompt              string               `json:"prompt"`
 		Attachments         []AttachmentItem     `json:"attachments,omitempty"`
+		Outputs             ReplyFiles           `json:"outputs,omitempty"`
 		Steering            []SteeringItem       `json:"steering"`
 		Outcome             string               `json:"outcome"` // a run outcome, a recovery disposition or "unfinished"
 		Answer              string               `json:"answer"`
@@ -86,13 +89,14 @@ type (
 		Failed  int    `json:"failed"`
 		Unknown int    `json:"unknown"`
 	}
-	// AttachmentItem is a file sent with a prompt, as stored at Path.
+	// AttachmentItem is a file sent with a prompt, as stored at Path, or one
+	// attached to a reply, which has no Path.
 	AttachmentItem struct {
 		Name  string `json:"name"`
 		MIME  string `json:"mime"`
 		Size  int64  `json:"size"`
 		Path  string `json:"path"`
-		Image bool   `json:"image"` // the model was sent the image itself
+		Image bool   `json:"image"` // the model was sent the image itself; for a reply, it can be shown as an image
 	}
 	// ProjectWorkItem is one assignment started from an assistant's main chat.
 	ProjectWorkItem struct {
@@ -329,7 +333,7 @@ func readConversation(ctx context.Context, store *history.Store, workspace, id s
 			summary = append(summary, ActivityItem(a))
 		}
 		view.Turns = append(view.Turns, TurnItem{
-			RunID: t.RunID, StartedAt: t.StartedAt.UTC(), Prompt: t.Prompt, Attachments: files, Steering: steering, Outcome: t.Outcome,
+			RunID: t.RunID, StartedAt: t.StartedAt.UTC(), Prompt: t.Prompt, Attachments: files, Outputs: replyFiles(t.Outputs), Steering: steering, Outcome: t.Outcome,
 			Answer: t.Answer, CommentaryEnds: t.CommentaryEnds, ElapsedMS: t.ElapsedMS, Activity: t.Activity, ActivitySummary: summary, ChangedPaths: t.ChangedPaths,
 			ProjectSession: firstProjectSession(bySource[t.RunID]), ProjectSessions: parallelProjectSessions(bySource[t.RunID]), ProjectSessionReply: t.ProjectSessionReply,
 		})

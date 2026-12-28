@@ -31,13 +31,17 @@ type sentFile struct {
 	saved bool
 }
 
+func savedFiles(items []runtime.AttachmentItem) []sentFile {
+	files := make([]sentFile, len(items))
+	for i, item := range items {
+		files[i] = sentFile{item: item, index: i, saved: true}
+	}
+	return files
+}
+
 func (t *turn) attachmentTiles() []sentFile {
 	if items := t.sentFiles.Get(); len(items) > 0 {
-		files := make([]sentFile, len(items))
-		for i, item := range items {
-			files[i] = sentFile{item: item, index: i, saved: true}
-		}
-		return files
+		return savedFiles(items)
 	}
 	files := make([]sentFile, len(t.files))
 	for i, name := range t.files {
@@ -90,51 +94,60 @@ func (a *app) sentAttachmentTile(c *chat, t *turn, f sentFile, preview func(stri
 	glyph, kind := sentFileKind(f.item.MIME)
 	busy, failure := ui.NewSignal(false), ui.NewSignal(false)
 	ready := func() bool { return !unsupported && (f.saved || t.done.Get()) }
-	ui.ButtonBase().Label("Preview "+name).Tooltip(func() string {
-		switch {
-		case unsupported:
-			return "Saved copies aren’t available for chats on a paired host"
-		case !ready():
-			return "Preview available when this turn ends"
-		default:
-			return name
-		}
-	}).Disabled(func() bool { return !ready() || busy.Get() }).Style(
+	fileTile(tile{
+		label: "Preview " + name, name: name, glyph: glyph, busy: busy.Get, ready: ready,
+		tip: func() string {
+			switch {
+			case unsupported:
+				return "Saved copies aren’t available for chats on a paired host"
+			case !ready():
+				return "Preview available when this turn ends"
+			default:
+				return name
+			}
+		},
+		detail: func() string {
+			switch {
+			case failure.Get():
+				return "Can’t preview · Click to retry"
+			case unsupported:
+				return kind + " · No preview on this Mac"
+			case !ready():
+				return kind + " · Awaiting saved copy"
+			default:
+				return sentFileDetail(kind, f.item.Size)
+			}
+		},
+		click: a.previewAttachmentClick(c, t, f, ready, busy, failure, preview),
+	})
+}
+
+type tile struct {
+	label, name string
+	glyph       *icon
+	busy, ready func() bool
+	tip, detail func() string
+	click       func()
+}
+
+func fileTile(x tile) {
+	ui.ButtonBase().Label(x.label).Tooltip(x.tip).Disabled(func() bool { return !x.ready() || x.busy() }).Style(
 		s.MaxWidth(s.Percent(100)), s.MinWidth(0), s.Gap(8), s.Padding(7, 10), s.Radius(10),
 		s.Background(colBubble), s.BorderWidth(1), s.BorderColor(colOutline),
-		s.When(ready, s.Cursor(s.CursorPointer), s.Hover(s.Background(colSelected)), s.Focused(s.BorderColor(colLink))),
-	).OnClick(a.previewAttachmentClick(c, t, f, ready, busy, failure, preview)).Children(func() {
+		s.When(x.ready, s.Cursor(s.CursorPointer), s.Hover(s.Background(colSelected)), s.Focused(s.BorderColor(colLink))),
+	).OnClick(x.click).Children(func() {
 		ui.Box().Style(square(30), s.NoShrink(true), s.Radius(7), s.Background(colOutline), s.Align(s.Center), s.Justify(s.Center), s.TextColor(colSecondary)).Children(func() {
-			ui.Show(busy, func() { ui.Spinner().Style(square(15)) }, func() { ui.Icon(glyph.get()).Style(square(18)) })
+			ui.Show(x.busy, func() { ui.Spinner().Style(square(15)) }, func() { ui.Icon(x.glyph.get()).Style(square(18)) })
 		})
-		ui.Column().Style(s.Gap(2), s.MinWidth(0), s.MaxWidth(196)).Children(func() {
-			ui.Text(name).Style(s.SingleLine(true), s.MinWidth(0), s.FontSize(13), s.FontWeight(s.Medium))
-			ui.Text(func() string {
-				switch {
-				case failure.Get():
-					return "Can’t preview · Click to retry"
-				case unsupported:
-					return kind + " · No preview on this Mac"
-				case !ready():
-					return kind + " · Awaiting saved copy"
-				default:
-					return sentFileDetail(kind, f.item.Size)
-				}
-			}).Style(s.SingleLine(true), s.MinWidth(0), s.FontSize(11), s.TextColor(colMuted))
+		ui.Column().Style(s.Gap(2), s.MinWidth(0), s.MaxWidth(240)).Children(func() {
+			ui.Text(x.name).Style(s.SingleLine(true), s.MinWidth(0), s.FontSize(13), s.FontWeight(s.Medium))
+			ui.Text(x.detail).Style(s.SingleLine(true), s.MinWidth(0), s.FontSize(11), s.TextColor(colMuted))
 		})
 	})
 }
 
 func (a *app) previewAttachmentClick(c *chat, t *turn, f sentFile, ready func() bool, busy, failure *ui.Signal[bool], preview func(string, []byte) error) func() {
-	window := ui.Current()
-	var cancel context.CancelFunc
-	removed := false
-	ui.OnCleanup(func() {
-		removed = true
-		if cancel != nil {
-			cancel()
-		}
-	})
+	run := a.worker()
 	return func() {
 		if !ready() || busy.Peek() {
 			return
@@ -142,22 +155,15 @@ func (a *app) previewAttachmentClick(c *chat, t *turn, f sentFile, ready func() 
 		busy.Set(true)
 		failure.Set(false)
 		l, runID := a.link(c), t.runID
-		ctx, stop := context.WithTimeout(a.ctx, callTimeout)
-		cancel = stop
-		go func() {
+		run(func(ctx context.Context) (func() error, error) {
+			ctx, cancel := context.WithTimeout(ctx, callTimeout)
+			defer cancel()
 			item, data, err := a.readSentFile(ctx, l, runID, f)
-			window.Post(func() {
-				defer stop()
-				if removed || errors.Is(ctx.Err(), context.Canceled) {
-					return
-				}
-				busy.Set(false)
-				cancel = nil
-				if err != nil || ctx.Err() != nil || preview(item.Name, data) != nil {
-					failure.Set(true)
-				}
-			})
-		}()
+			return func() error { return preview(item.Name, data) }, err
+		}, func(err error) {
+			busy.Set(false)
+			failure.Set(err != nil)
+		})
 	}
 }
 
@@ -257,4 +263,12 @@ func previewSentFile(name string, data []byte) error {
 	}
 	mygo.App.OnQuit(remove)
 	return nil
+}
+
+func saveCopy(parent *mygo.Window, name string, data []byte) error {
+	path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{Parent: parent, DefaultPath: name, CreateDirectories: true})
+	if err != nil || path == "" {
+		return err
+	}
+	return os.WriteFile(path, data, 0o600)
 }

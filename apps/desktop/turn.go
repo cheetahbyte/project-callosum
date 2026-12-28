@@ -37,6 +37,10 @@ type turn struct {
 	prompt    string
 	files     []string                             // optimistic display names, never paths
 	sentFiles *ui.Signal[[]runtime.AttachmentItem] // metadata from a saved transcript
+	outputs   *ui.Signal[[]runtime.AttachmentItem] // files the agent attached to the reply
+	unlisted  *ui.Signal[bool]                     // the outputs could not be read
+	previews  map[int]*picture                     // by output, so that scrolling back does not load again
+	resumed   bool                                 // earlier steps may be unknown
 	started   time.Time                            // on the window's clock, for the time a live turn takes
 	sent      time.Time
 	dated     *ui.Signal[string] // the date shown above the turn, or ""
@@ -62,7 +66,9 @@ func newTurn(id int, prompt string) *turn {
 		steps: ui.NewSignalFunc[[]step](nil, slices.Equal), steering: ui.NewSignalFunc[[]string](nil, slices.Equal), expanded: ui.NewSignal(false), dated: ui.NewSignal(""),
 		changed:   ui.NewSignalFunc[[]string](nil, slices.Equal),
 		sentFiles: ui.NewSignalFunc[[]runtime.AttachmentItem](nil, slices.Equal),
-		work:      ui.NewSignalFunc[[]runtime.ProjectWorkItem](nil, slices.Equal),
+		outputs:   ui.NewSignalFunc[[]runtime.AttachmentItem](nil, slices.Equal),
+		unlisted:  ui.NewSignal(false), previews: map[int]*picture{},
+		work: ui.NewSignalFunc[[]runtime.ProjectWorkItem](nil, slices.Equal),
 	}
 }
 
@@ -102,6 +108,7 @@ func savedTurn(id int, item runtime.TurnItem) *turn {
 	}
 	t.steering.Set(steering)
 	t.sentFiles.Set(slices.Clone(item.Attachments))
+	t.outputs.Set(slices.Clone(item.Outputs))
 	return t
 }
 
@@ -263,13 +270,15 @@ func toolLabel(tool string) string {
 		return "Searched"
 	case "ask_user":
 		return "Asked you"
+	case attachTool:
+		return "Attached"
 	default:
 		return strings.ReplaceAll(tool, "_", " ")
 	}
 }
 
 func summaryLabel(tool string, count int) string {
-	noun := map[string]string{"shell": "command", "read": "file", "write": "file", "edit": "file"}[tool]
+	noun := map[string]string{"shell": "command", "read": "file", "write": "file", "edit": "file", attachTool: "file"}[tool]
 	switch {
 	case noun == "":
 		return fmt.Sprintf("%s ×%d", toolLabel(tool), count)
@@ -295,28 +304,15 @@ func (x step) title() string {
 	}
 	switch x.tool {
 	case "shell":
-		if x.detail == "go test" || strings.HasPrefix(x.detail, "go test ") {
-			if running {
-				return "Running tests"
-			}
-			return "Ran tests"
-		}
-		if running {
-			return "Running a command"
-		}
-		if x.detail != "" {
-			return "Ran a command"
-		}
+		return x.commandTitle(running)
 	case "read", "write", "edit":
-		if x.detail != "" {
-			verb := toolLabel(x.tool)
-			if running {
-				verb = "Editing"
-				if x.tool == "read" {
-					verb = "Reading"
-				}
-			}
-			return verb + " " + filepath.Base(x.detail)
+		return x.fileTitle(running)
+	case attachTool:
+		if running {
+			return "Attaching a file"
+		}
+		if x.count == 0 {
+			return "Attached a file"
 		}
 	case "grep", "find", "list":
 		if running {
@@ -324,6 +320,36 @@ func (x step) title() string {
 		}
 	}
 	return x.label
+}
+
+func (x step) commandTitle(running bool) string {
+	tests := x.detail == "go test" || strings.HasPrefix(x.detail, "go test ")
+	switch {
+	case tests && running:
+		return "Running tests"
+	case tests:
+		return "Ran tests"
+	case running:
+		return "Running a command"
+	case x.detail != "":
+		return "Ran a command"
+	default:
+		return x.label
+	}
+}
+
+func (x step) fileTitle(running bool) string {
+	if x.detail == "" {
+		return x.label
+	}
+	verb := toolLabel(x.tool)
+	if running {
+		verb = "Editing"
+		if x.tool == "read" {
+			verb = "Reading"
+		}
+	}
+	return verb + " " + filepath.Base(x.detail)
 }
 
 // summarize says in one line what the steps did, as "Edited a file, ran 14
@@ -335,6 +361,7 @@ func summarize(steps []step) string {
 		{"read", "read a file", "read %d files"},
 		{"list find grep", "searched files", "searched files %d times"},
 		{"shell", "ran a command", "ran %d commands"},
+		{attachTool, "attached a file", "attached %d files"},
 		{"", "used another tool", "used %d other tools"},
 	}
 	counts, failed := make([]int, len(kinds)), 0

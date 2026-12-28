@@ -163,6 +163,10 @@ type Durable struct {
 	// RecordFeedback saves a report_feedback call of an agent run. Its error
 	// is sent to the model, and the run continues.
 	RecordFeedback func(context.Context, Feedback) error
+	// AttachFile saves a file with the reply of an agent run and returns a
+	// receipt. Its error is sent to the model, and the run continues. It must
+	// honor ctx and return nil only once the file is saved.
+	AttachFile func(context.Context, ReplyFile) (string, error)
 	// StartSession requests one ordinary assignment after this chat completes.
 	// It is only offered to an agent with workspace tools.
 	StartSession func(SessionStart) error
@@ -578,6 +582,7 @@ func RunDurable(ctx context.Context, cfg Config, prompt string, obs Observer, d 
 	if in.del != nil {
 		tools = withDelegation(tools)
 	}
+	tools, call = withAttachFile(tools, call, d.Remote, d.AttachFile)
 	tools, call = withStartSession(tools, call, d.StartSession)
 	tools, call = withStartWork(tools, call, d.StartWork)
 	if d.StartWork != nil {
@@ -601,7 +606,7 @@ func durableTools(d Durable) toolset {
 	if d.Remote != nil {
 		tools = withRemote(tools, d.Remote)
 		if d.RemoteOnly {
-			tools = extend(tools, spec(remoteShellName, "Run a foreground command on the selected paired Computer in its workspace. No local fallback."))
+			tools = extend(tools, spec(remoteShellName, "Run a foreground command on the selected paired Computer in its workspace. No local fallback."), pinnedDesktopSpec)
 		}
 	}
 	if d.Call == nil {

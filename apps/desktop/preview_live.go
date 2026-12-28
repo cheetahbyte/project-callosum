@@ -44,7 +44,11 @@ func previewModel(done <-chan struct{}) http.HandlerFunc {
 			for _, b := range req.Request.Messages[len(req.Request.Messages)-1].Blocks {
 				text += b.Text
 			}
-			if call := dailyReply(text); call != "" {
+			call := dailyReply(text)
+			if call == "" {
+				call = filesReply(req, text)
+			}
+			if call != "" {
 				w.Header().Set("Content-Type", "application/x-ndjson")
 				_, _ = fmt.Fprintf(w, "{\"stream\":\"s\"}\n{\"done\":true,\"message\":%s}\n", call)
 				return
@@ -114,6 +118,12 @@ func livePreview(mode string) error {
 			return err
 		}
 	}
+	if mode == "files" {
+		title = "Callosum · Reply files"
+		if back.dataDir, err = seedFiles(dir, project); err != nil {
+			return err
+		}
+	}
 	projects := []string{project}
 	if mode == "today" {
 		title = "Callosum · Today & Feedback"
@@ -153,7 +163,7 @@ func livePreview(mode string) error {
 func showPreview(a *app, mode, title, project string, done chan struct{}) error {
 	mygo.Theme.SetSource(mygo.ThemeSource("dark"))
 	mygo.App.WhenReady(func() {
-		mygo.NewWindow(mygo.WindowOptions{Title: title, Width: 1480, Height: 900, MinWidth: 920, MinHeight: 600, TitleBarStyle: mygo.TitleBarHiddenInset, TitleBarHeight: topBarHeight, Vibrancy: mygo.VibrancySidebar, Content: ui.View(func() {
+		win := mygo.NewWindow(mygo.WindowOptions{Title: title, Width: 1480, Height: 900, MinWidth: 920, MinHeight: 600, TitleBarStyle: mygo.TitleBarHiddenInset, TitleBarHeight: topBarHeight, Vibrancy: mygo.VibrancySidebar, Content: ui.View(func() {
 			a.view()
 			ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyF, func() {
 				select {
@@ -171,9 +181,17 @@ func showPreview(a *app, mode, title, project string, done chan struct{}) error 
 					a.showOverview(project)
 					return
 				}
+				if mode == "files" {
+					c := a.current.Peek()
+					c.draft.Set(previewFilesPrompt)
+					a.submit(c)
+					return
+				}
 				startPreview(a)
 			})
 		})})
+		a.system.preview = previewSentFile
+		a.system.save = (&trayItem{app: a, win: win}).saveFile
 	})
 	return mygo.App.Run()
 }

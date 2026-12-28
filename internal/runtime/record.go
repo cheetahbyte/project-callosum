@@ -218,6 +218,8 @@ func (r *recorder) settle(e inference.OperationEnd) history.Settlement {
 	case e.Effect != "":
 		st.Effect = e.Effect
 		st.ConfirmedRemoteEdit = e.Name == "computer_edit" && e.Effect == inference.EffectConfirmed
+	case e.Name == "attach_file":
+		// It changes nothing outside the reply, and a cancelled one saves nothing.
 	case e.Outcome == inference.ToolCancelled:
 		// Cancelled while running: it may have done anything up to then.
 		st.Effect = "unknown"

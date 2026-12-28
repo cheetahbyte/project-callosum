@@ -254,6 +254,12 @@ Keep the foreground process alive. It launches the exact arguments as your OS us
 
 Use `./callosum history RUN_ID` to inspect the outcome offline. History keeps a command fingerprint, not arguments or output. If the owner dies after recording launch intent, check for possible effects before scheduling another run. Recovery never replays the command.
 
+### Files in replies
+
+Ask a saved chat to “attach the screenshot to your reply” or “return the PDF here.” The agent can use `attach_file` with a workspace-relative path such as `demo-1635.png`. On a selected Computer the path refers to its advertised workspace, not a path on the Mac viewing the chat. The owning runtime saves a copy at attachment time. Moving or deleting the original does not revoke that copy.
+
+A reply can carry up to ten nonempty regular files, each up to 20 MiB. `callosum read conversation ID` lists reply files under `outputs`, separate from `attachments` sent with the prompt. A filename printed in a reply isn't a saved file. Ephemeral and text-only turns cannot attach files. See [returning files from a Computer](docs/computers.md#return-a-file-to-chat).
+
 ### Local tools
 
 Every prompt, `resume ID 'follow-up'` continuation, `handoff` and `--ephemeral` prompt is an agent run in the current directory with all local tools: `list`, `read`, `find`, `grep`, `code`, `write`, `edit` and `shell`. [Code Mode](docs/specs/0029-code-mode.md) runs bounded Starlark scripts over the read-only workspace tools and returns only what the script prints. No flag enables them and no prompt approves a call: Callosum trusts its agents ([trusted agents](docs/adr/0011-trusted-agents.md)). The former `--read-only`, `--allow-write` and `--allow-native` flags are unknown flags and a usage error. Run Callosum from the directory you want it to work in (adjust the path to the binary as needed):

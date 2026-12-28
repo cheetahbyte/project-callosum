@@ -354,3 +354,18 @@ func (t *trayItem) chooseFiles(done func([]string)) {
 		})
 	}()
 }
+
+// saveFile asks where a copy goes, as chooseFiles does, and writes only there.
+func (t *trayItem) saveFile(name string, data []byte, done func(error)) {
+	parent := t.win
+	if t.panel != nil {
+		parent, t.choosing = t.panel, true
+	}
+	go func() {
+		err := saveCopy(parent, name, data)
+		t.win.Update(func() {
+			t.choosing = false
+			done(err)
+		})
+	}()
+}

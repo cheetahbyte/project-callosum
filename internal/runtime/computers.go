@@ -33,6 +33,13 @@ const (
 type pairedComputers struct {
 	client    *control.Client
 	workspace string // resolves the relative source of a transfer
+	*desktopUse
+}
+
+// desktopUse performs the desktop actions of one run, keeps their
+// screenshots and gives up every desktop the run may hold on Close.
+type desktopUse struct {
+	hub ComputerHub
 	// evidenceDir is the data directory screenshots are saved below, or
 	// empty for an ephemeral run.
 	evidenceDir string
@@ -51,11 +58,16 @@ func (rt *Runtime) pairedComputers(ephemeral bool) *pairedComputers {
 	if info, err := os.Stat(socket); err != nil || info.Mode().Type() != os.ModeSocket {
 		return nil
 	}
-	p := &pairedComputers{client: control.NewClient(socket), workspace: rt.opt.Workspace, desktops: map[string]string{}}
-	if !ephemeral {
-		p.evidenceDir = rt.opt.DataDir
+	evidenceDir := rt.opt.DataDir
+	if ephemeral {
+		evidenceDir = ""
 	}
-	return p
+	client := control.NewClient(socket)
+	return &pairedComputers{client: client, workspace: rt.opt.Workspace, desktopUse: newDesktopUse(client, evidenceDir)}
+}
+
+func newDesktopUse(hub ComputerHub, evidenceDir string) *desktopUse {
+	return &desktopUse{hub: hub, evidenceDir: evidenceDir, desktops: map[string]string{}}
 }
 
 // Preselected is false: each call names its target.
@@ -188,13 +200,13 @@ func (p *pairedComputers) transfer(ctx context.Context, req computer.Request) co
 
 // desktop performs one desktop action as run runID and takes the screenshot
 // out of the report.
-func (p *pairedComputers) desktop(ctx context.Context, runID string, req computer.Request) (inference.RemoteResult, error) {
+func (d *desktopUse) desktop(ctx context.Context, runID string, req computer.Request) (inference.RemoteResult, error) {
 	var action desktop.Request
 	if err := json.Unmarshal(req.Args, &action); err != nil {
 		return inference.RemoteResult{}, err
 	}
 	action.Run = runID
-	out := p.act(ctx, req, action)
+	out := d.act(ctx, req, action)
 	if out.Status != computer.StatusOK {
 		return remoteReport(out)
 	}
@@ -213,8 +225,8 @@ func (p *pairedComputers) desktop(ctx context.Context, runID string, req compute
 		Screenshot string `json:"screenshot,omitempty"`
 	}{Text: res.Text}
 	if shot {
-		view.Screenshot = "attached as an image"
-		if p.evidenceDir != "" && desktop.SaveEvidence(p.evidenceDir, runID, req.OperationID, res.PNG) != nil {
+		view.Screenshot = "shown to you as an image"
+		if d.evidenceDir != "" && desktop.SaveEvidence(d.evidenceDir, runID, req.OperationID, res.PNG) != nil {
 			view.Screenshot += "; it could not be saved for the user"
 		}
 	}
@@ -231,17 +243,17 @@ func (p *pairedComputers) desktop(ctx context.Context, runID string, req compute
 
 // act sends one desktop request and notes whether the run may now hold that
 // desktop.
-func (p *pairedComputers) act(ctx context.Context, req computer.Request, action desktop.Request) computer.Outcome {
+func (d *desktopUse) act(ctx context.Context, req computer.Request, action desktop.Request) computer.Outcome {
 	req.Workspace = desktop.Workspace
 	var err error
 	if req.Args, err = json.Marshal(action); err != nil {
 		return computer.Outcome{OperationID: req.OperationID, Status: computer.StatusFailed, Error: "invalid desktop arguments"}
 	}
-	out := p.client.Do(ctx, req, nil)
+	out := d.hub.Do(ctx, req, nil)
 	if out.Status != computer.StatusDenied && out.Status != computer.StatusDisconnected && !desktopBusy(out) {
-		p.mu.Lock()
-		p.desktops[req.Computer] = action.Run
-		p.mu.Unlock()
+		d.mu.Lock()
+		d.desktops[req.Computer] = action.Run
+		d.mu.Unlock()
 	}
 	return out
 }
@@ -261,11 +273,11 @@ func validScreenshot(data []byte) bool {
 
 // Close gives up every desktop the run may hold, also after the run was
 // cancelled. A Computer that cannot be reached releases it by itself.
-func (p *pairedComputers) Close() {
-	p.mu.Lock()
-	held := p.desktops
-	p.desktops = map[string]string{}
-	p.mu.Unlock()
+func (d *desktopUse) Close() {
+	d.mu.Lock()
+	held := d.desktops
+	d.desktops = map[string]string{}
+	d.mu.Unlock()
 	if len(held) == 0 {
 		return
 	}
@@ -273,20 +285,20 @@ func (p *pairedComputers) Close() {
 	defer cancel()
 	var wg sync.WaitGroup
 	for id, runID := range held {
-		wg.Go(func() { p.release(ctx, id, runID) })
+		wg.Go(func() { d.release(ctx, id, runID) })
 	}
 	wg.Wait()
 }
 
 // release repeats only while the desktop is busy: a cancelled action of this
 // run may still be stopping. A busy refusal did nothing.
-func (p *pairedComputers) release(ctx context.Context, id, runID string) {
+func (d *desktopUse) release(ctx context.Context, id, runID string) {
 	args, err := json.Marshal(desktop.Request{Action: "release", Run: runID})
 	if err != nil {
 		return
 	}
 	for {
-		out := p.client.Do(ctx, computer.Request{
+		out := d.hub.Do(ctx, computer.Request{
 			Computer: id, Workspace: desktop.Workspace, Capability: computer.CapDesktop, OperationID: computer.NewID("release_"), Args: args,
 		}, nil)
 		if !desktopBusy(out) {

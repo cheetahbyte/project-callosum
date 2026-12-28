@@ -182,10 +182,12 @@ func (e *events) accepted(t *testing.T) runtime.Accepted {
 }
 
 // The tools an agent run is offered, in the order requests list them: every
-// agent run gets the workspace tools; a durable root also gets delegation.
+// agent run gets the workspace tools; a delegated lead also gets delegation,
+// and a durable root both that and attach_file.
 var (
 	agentTools = []string{"list", "read", "find", "grep", "code", "write", "edit", "shell", "report_feedback"}
-	rootTools  = append(append([]string(nil), agentTools...), "delegate", "delegation_result")
+	leadTools  = append(append([]string(nil), agentTools...), "delegate", "delegation_result")
+	rootTools  = append(append([]string(nil), leadTools...), "attach_file")
 )
 
 // toolNames returns the names of the tools req offers, in order.

@@ -40,6 +40,7 @@ func (a *app) view() {
 		})
 	})
 	a.mountPalette()
+	a.mountImageViewer()
 	a.refresh()
 	a.pollAssistants()
 	a.pollQuestions()
@@ -202,6 +203,7 @@ func (a *app) turnView(c *chat, t *turn) {
 	})
 	ui.Show(t.expanded, func() { a.workView(t) })
 	ui.Show(t.done, func() { markdown.View(t.answer, a.md) })
+	a.replyFiles(c, t, onCanvas)
 	ui.For(t.work, func(w runtime.ProjectWorkItem) string { return w.RunID }, func(w runtime.ProjectWorkItem) { a.workRow(c, w) })
 	ui.Show(func() bool { return t.failure.Get() != "" }, func() {
 		ui.Text(t.failure).Selectable().Style(s.FontSize(14), s.TextColor(colRed))

@@ -130,6 +130,7 @@ func (a *app) messengerTurn(c *chat, t *turn, on surface) {
 				})
 			})
 		})
+		a.replyFiles(c, t, on)
 		ui.For(t.steering, func(m string) string { return m }, mine)
 		ui.Show(func() bool { return !t.done.Get() }, func() {
 			busy := ui.NewMemo(func() bool {

@@ -113,6 +113,8 @@ type app struct {
 	chooseFolder func(done func(string))
 	chooseFiles  func(done func([]string))
 	pasteDir     string
+	dropCopy     func() // removes the file last copied from a reply
+	enlarged     *ui.Signal[*enlargedImage]
 
 	notice       *ui.Signal[string]
 	sidebarOpen  *ui.Signal[bool]
@@ -192,7 +194,8 @@ func newApp(ctx context.Context, back *backend, cfg *config) *app {
 		prefs: newPreferences(cfg), menu: newMenuBar(cfg), announced: map[string]bool{}, settings: ui.NewSignal(""), settingsQuery: ui.NewSignal(""), settingsProblem: ui.NewSignal(""),
 		atLogin: ui.NewSignal(false), usageLoading: ui.NewSignal(false), usage: ui.NewSignalFunc[runtime.ProviderUsage](runtime.ProviderUsage{}, nil),
 		soma: ui.NewSignalFunc[runtime.SomaStatus](runtime.SomaStatus{}, nil), somaServer: ui.NewSignal(""),
-		notice: ui.NewSignal(""), sidebarOpen: ui.NewSignal(true), projectsOpen: ui.NewSignal(true), searchOpen: ui.NewSignal(false),
+		enlarged: ui.NewSignal[*enlargedImage](nil),
+		notice:   ui.NewSignal(""), sidebarOpen: ui.NewSignal(true), projectsOpen: ui.NewSignal(true), searchOpen: ui.NewSignal(false),
 		query: ui.NewSignal(""), projectMenu: ui.NewSignal(false), modelMenu: ui.NewSignal(false),
 		assistants: newAssistants(), questions: ui.NewSignalFunc[[]*question](nil, slices.Equal), helpers: map[string]*chat{}, expanded: ui.NewSignalFunc(slices.Clone(cfg.Expanded), slices.Equal),
 		threads: ui.NewSignalFunc[[]projectThread](nil, slices.Equal),
@@ -485,6 +488,7 @@ func (a *app) replaceTurns(c *chat, items []runtime.TurnItem) {
 			turns[i].work.Set(item.ProjectWork)
 			turns[i].changed.Set(item.ChangedPaths)
 			turns[i].sentFiles.Set(slices.Clone(item.Attachments))
+			turns[i].outputs.Set(slices.Clone(item.Outputs))
 			continue
 		}
 		a.turnID++
@@ -511,6 +515,8 @@ func (a *app) resume(c *chat, snap wire.Snapshot, host *client.Client) {
 	t.runID, t.files, t.started, t.sent = snap.RunID, turns[i].files, a.ui.Now(), turns[i].sent
 	t.steering.Set(turns[i].steering.Peek())
 	t.sentFiles.Set(turns[i].sentFiles.Peek())
+	t.outputs.Set(turns[i].outputs.Peek())
+	t.resumed = true
 	turns = slices.Clone(turns)
 	turns[i] = t
 	c.turns.Set(turns)
@@ -769,6 +775,9 @@ func (a *app) follow(c *chat, t *turn, id string, host *client.Client) {
 		if c.live.Peek() == t {
 			c.version++
 			c.live.Set(nil)
+		}
+		if err == nil && t.mayHaveOutputs() {
+			a.takeOutputs(c, t)
 		}
 		a.announce(c, t)
 		a.noteReplies(c)

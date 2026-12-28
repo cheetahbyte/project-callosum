@@ -5,6 +5,7 @@ package attachment
 
 import (
 	"bytes"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -40,10 +41,13 @@ type File struct {
 }
 
 // Image reports whether f is sent to the model as an image.
-func (f File) Image() bool {
+func (f File) Image() bool { return f.Displayable() && f.Size <= MaxImageBytes }
+
+// Displayable reports whether f is an image of any size a client can show.
+func (f File) Displayable() bool {
 	switch f.MIME {
 	case "image/png", "image/jpeg", "image/gif", "image/webp":
-		return f.Size <= MaxImageBytes
+		return true
 	}
 	return false
 }
@@ -56,6 +60,20 @@ type Item struct {
 
 // Data is the content of the file. The caller must not change it.
 func (i Item) Data() []byte { return i.data }
+
+// NewItem returns data as a file called name, within the limits of one file.
+// It stores nothing. The caller must not change data afterwards.
+func NewItem(name string, data []byte) (Item, error) {
+	name = CleanName(name)
+	switch {
+	case len(data) == 0:
+		return Item{}, &Error{Name: name, Reason: "the file is empty"}
+	case len(data) > MaxBytes:
+		return Item{}, &Error{Name: name, Reason: TooLarge}
+	}
+	sum := sha256.Sum256(data)
+	return Item{File: File{SHA256: hex.EncodeToString(sum[:]), Name: name, MIME: mimeType(name, data), Size: int64(len(data))}, data: data}, nil
+}
 
 // Path is where f is stored under dataDir.
 func (f File) Path(dataDir string) string { return filepath.Join(dataDir, f.rel()) }
@@ -111,14 +129,10 @@ func read(path string) (Item, error) {
 	}
 	defer func() { _ = f.Close() }() // only read
 	data, err := io.ReadAll(io.LimitReader(f, MaxBytes+1))
-	switch {
-	case err != nil:
+	if err != nil {
 		return refuse("the file cannot be read")
-	case len(data) > MaxBytes:
-		return refuse(TooLarge)
 	}
-	sum := sha256.Sum256(data)
-	return Item{File: File{SHA256: hex.EncodeToString(sum[:]), Name: name, MIME: mimeType(name, data), Size: int64(len(data))}, data: data}, nil
+	return NewItem(name, data)
 }
 
 // mimeType trusts the content of an image over its name, because the model
@@ -208,9 +222,14 @@ func save(root *os.Root, item Item) error {
 		return err
 	}
 	// Written aside, then renamed, so that a crash leaves no partial file.
-	tmp := rel + ".partial"
-	if err := root.WriteFile(tmp, item.data, 0o600); err != nil {
-		return err
+	// Its own name, because runs can save the same content at once.
+	tmp := rel + "." + rand.Text() + ".partial"
+	err := root.WriteFile(tmp, item.data, 0o600)
+	if err == nil {
+		err = root.Rename(tmp, rel)
 	}
-	return root.Rename(tmp, rel)
+	if err != nil {
+		_ = root.Remove(tmp) // the write error is the one to report
+	}
+	return err
 }

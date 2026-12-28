@@ -22,7 +22,9 @@ type system struct {
 	setLoginItem func(bool) error
 	openURL      func(string)
 	reveal       func(path string)
-	raise        func() // brings the main window forward
+	preview      func(name string, data []byte) error             // never opens the file with an app
+	save         func(name string, data []byte, done func(error)) // asks where first
+	raise        func()                                           // brings the main window forward
 	tray         func(trayState)
 	version      string
 	updates      *updates // nil for a copy that cannot update itself
@@ -194,6 +196,9 @@ func (a *app) close() {
 	}
 	if a.pasteDir != "" {
 		_ = os.RemoveAll(a.pasteDir)
+	}
+	if a.dropCopy != nil {
+		a.dropCopy()
 	}
 	if a.somaLink != nil {
 		a.somaLink.Close()

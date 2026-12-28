@@ -72,6 +72,7 @@ const (
 	CapEdit     = "fs.edit"
 	CapShell    = "process.shell"
 	CapTransfer = "fs.transfer"
+	CapFile     = "fs.file"
 	CapDesktop  = "desktop.control"
 )
 

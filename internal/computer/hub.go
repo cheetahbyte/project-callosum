@@ -642,7 +642,7 @@ func (h *Hub) Do(ctx context.Context, req Request, progress func(string)) Outcom
 func (h *Hub) dispatchable(req Request) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.computers[req.Computer] != nil && (req.Capability == CapList || req.Capability == CapRead || req.Capability == CapEdit || req.Capability == CapShell || req.Capability == CapTransfer ||
+	return h.computers[req.Computer] != nil && (req.Capability == CapList || req.Capability == CapRead || req.Capability == CapEdit || req.Capability == CapShell || req.Capability == CapTransfer || req.Capability == CapFile ||
 		(req.Capability == CapDesktop && req.Workspace == desktop.Workspace))
 }
 

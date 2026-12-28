@@ -24,6 +24,7 @@ type TranscriptTurn struct {
 	RunID, Prompt, Answer, Outcome string
 	Steering                       []Steering
 	Attachments                    []attachment.File
+	Outputs                        []attachment.File // attached to the reply by the run
 	// ChangedPaths names up to TranscriptPaths files the turn wrote, sorted.
 	ChangedPaths []string
 }
@@ -110,6 +111,10 @@ func (s *Store) Transcript(ctx context.Context, workspace, id string) (string, [
 	if err != nil {
 		return "", nil, err
 	}
+	outputs, err := conversationReplyFiles(ctx, s.q, id)
+	if err != nil {
+		return "", nil, err
+	}
 	activity, err := conversationActivity(ctx, s.q, id)
 	if err != nil {
 		return "", nil, err
@@ -119,7 +124,7 @@ func (s *Store) Transcript(ctx context.Context, workspace, id string) (string, [
 		out[i] = TranscriptTurn{
 			ProjectChat: r.ProjectChat, ProjectWorkID: r.ProjectWorkID, ProjectSessionReply: r.ProjectSessionReply,
 			RunID: r.ID, Prompt: r.Prompt, Answer: r.Answer.String,
-			Outcome: turnOutcome(r.Outcome, r.Disposition), Steering: steering[r.ID], Attachments: files[r.ID],
+			Outcome: turnOutcome(r.Outcome, r.Disposition), Steering: steering[r.ID], Attachments: files[r.ID], Outputs: outputs[r.ID],
 			ActivitySummary: activity[r.ID], StartedAt: time.Unix(0, r.StartedAt),
 		}
 		t := &out[i]

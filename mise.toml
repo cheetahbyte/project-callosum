@@ -1,3 +1,7 @@
+[tasks."preview:files"]
+description = "Inspect images and files attached to a reply in a disposable chat"
+run = "go run -tags preview ./apps/desktop files"
+
 [tasks."preview:events"]
 description = "Watch an assistant investigate simulated build failures in a disposable project"
 run = "go run -tags preview ./apps/desktop events"

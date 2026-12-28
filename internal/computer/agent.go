@@ -173,6 +173,7 @@ type agent struct {
 	caps       []Capability
 	owner      string
 	receivers  map[string]*transfer.Receiver
+	files      map[string]fileRoot
 }
 
 func agentOpen(cfg AgentConfig) (*agent, error) {
@@ -219,6 +220,7 @@ func agentOpen(cfg AgentConfig) (*agent, error) {
 	}
 	if cfg.Native {
 		a.receivers = make(map[string]*transfer.Receiver)
+		a.files = make(map[string]fileRoot)
 		for name, dir := range cfg.Workspaces {
 			root, absErr := filepath.Abs(dir)
 			if absErr != nil {
@@ -231,6 +233,12 @@ func agentOpen(cfg AgentConfig) (*agent, error) {
 				return nil, openErr
 			}
 			a.receivers[name] = recv
+			files, openErr := openFileRoot(root)
+			if openErr != nil {
+				a.close()
+				return nil, openErr
+			}
+			a.files[name] = files
 		}
 	}
 	return a, nil
@@ -266,7 +274,8 @@ func agentOpenWorkspaces(spec map[string]string, native bool) (map[string]*local
 			Capability{Name: CapList, Workspace: name, ReadOnly: true},
 			Capability{Name: CapRead, Workspace: name, ReadOnly: true})
 		if native {
-			caps = append(caps, Capability{Name: CapShell, Workspace: name}, Capability{Name: CapTransfer, Workspace: name})
+			caps = append(caps, Capability{Name: CapShell, Workspace: name}, Capability{Name: CapTransfer, Workspace: name},
+				Capability{Name: CapFile, Workspace: name, ReadOnly: true})
 		}
 		if canEdit {
 			caps = append(caps, Capability{Name: CapEdit, Workspace: name})
@@ -298,6 +307,9 @@ func agentOpenWorkspace(dir string, editable, native bool) (*localtools.Workspac
 func (a *agent) close() {
 	for _, recv := range a.receivers {
 		agentClose(recv)
+	}
+	for _, files := range a.files {
+		agentClose(files.root)
 	}
 	for _, w := range a.workspaces {
 		agentClose(w)
@@ -529,6 +541,8 @@ func (a *agent) perform(ctx context.Context, op Frame) Frame {
 		return a.performDesktop(ctx, op)
 	case CapTransfer:
 		return a.performTransfer(ctx, op)
+	case CapFile:
+		return a.performFile(ctx, op)
 	case CapList:
 		tool = "list"
 	case CapRead:

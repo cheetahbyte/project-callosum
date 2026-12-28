@@ -520,6 +520,15 @@ type RunModelTarget struct {
 	ExpectedRunID     sql.NullString
 }
 
+type RunReplyFile struct {
+	RunID    string
+	Position int64
+	Sha256   string
+	Name     string
+	Mime     string
+	Size     int64
+}
+
 type Steering struct {
 	ID                 string
 	RunID              string

@@ -26,6 +26,7 @@ func (h *Host) assistantRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/assistants", durable(h.handleAssistants))
 	mux.HandleFunc("GET /v1/threads", durable(h.handleThreads))
 	mux.HandleFunc("GET /v1/threads/{id}", durable(h.handleThread))
+	mux.HandleFunc("GET /v1/threads/{id}/runs/{run}/files/{index}", durable(h.handleReplyFile))
 	mux.HandleFunc("GET /v1/questions", durable(h.handleQuestions))
 	mux.HandleFunc("POST /v1/questions/{id}/answer", durable(h.handleAnswer))
 	mux.HandleFunc("GET /v1/skills", durable(h.handleSkills))

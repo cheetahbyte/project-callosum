@@ -12,10 +12,11 @@ import (
 )
 
 // agentTools are the tools every agent run is offered (ADR 0011); a
-// durable agent run is also offered durableTools.
+// delegated lead is offered leadTools and a durable root durableTools.
 var (
 	agentTools   = []string{"list", "read", "find", "grep", "code", "write", "edit", "shell", "report_feedback"}
-	durableTools = append(slices.Clone(agentTools), "delegate", "delegation_result")
+	leadTools    = append(slices.Clone(agentTools), "delegate", "delegation_result")
+	durableTools = append(slices.Clone(leadTools), "attach_file")
 )
 
 // toolNames returns the sorted names of the tools a request offered.

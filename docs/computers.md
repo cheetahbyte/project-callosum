@@ -41,6 +41,14 @@ Paste one invitation per line, press Enter on a blank line and review the access
 
 On the MacBook, look in **Settings → Connections** for `mini` and its workspaces. On Linux, run `sudo callosum server hub computers ada`. The two hubs assign different IDs. Each should report its own connection and available capabilities. The desktop can be controlled by only one run at a time.
 
+## Return a file to chat
+
+For a chat whose tools run on `mac-mini · work`, ask the agent to create a file inside `work` and attach it. For example:
+
+> Run the macOS example, save a screenshot as `demo.png` in the workspace, and use `attach_file` with `path` set to `demo.png`. Don't open it on the mini.
+
+The runtime retrieves the file from the selected Computer and saves it with the reply. The Mac app reads the saved copy from the runtime, so the mini can disconnect afterward. An existing screenshot on the mini needs a new attachment request; old replies containing paths don't import files automatically. Keep private material out of attachments. The Mac app, owning runtime and Computer connector all need versions that support reply files. Wait for active work before restarting them.
+
 ## 4. Try it from chat
 
 Start a **new turn** after the hub is up. Try this first from each runtime:
@@ -61,4 +69,4 @@ callosum computer hub send --state "$HOME/.callosum/computers" \
 
 Use a fresh destination for each build. Only the sending runtime needs access to the source. From the hosted assistant ask to inspect the same app on `mini` using the existing path in `work`, not to transfer it again. Quit any other running copy first: macOS may reuse an app with the same bundle ID. Verify the running path before drawing conclusions about the build.
 
-The **Screenshots** row on a saved turn loads its images on demand. A screenshot is sent to the model and saved by the owning runtime unless the run is ephemeral. Don't capture sensitive windows. Only one run controls the desktop at a time; a conflicting action fails rather than waiting. A lost connection can leave an action's effect unknown. Inspect the result before retrying. The Computer never redirects a failed operation to your MacBook.
+A desktop screenshot is sent to the model and saved by the owning runtime unless the run is ephemeral. To show it in chat, the agent can call `attach_file` with the screenshot’s operation ID in `screenshot` during the same run. Don't capture sensitive windows. Only one run controls the desktop at a time; a conflicting action fails rather than waiting. A lost connection can leave an action's effect unknown. Inspect the result before retrying. The Computer never redirects a failed operation to your MacBook.

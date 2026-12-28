@@ -46,6 +46,68 @@ func (q *Queries) ConversationAttachments(ctx context.Context, conversationID st
 	return items, nil
 }
 
+const conversationReplyFiles = `-- name: ConversationReplyFiles :many
+SELECT f.run_id, f.position, f.sha256, f.name, f.mime, f.size FROM run_reply_files f
+JOIN runs r ON r.id = f.run_id
+WHERE r.conversation_id = ?
+ORDER BY f.run_id, f.position
+`
+
+func (q *Queries) ConversationReplyFiles(ctx context.Context, conversationID string) ([]RunReplyFile, error) {
+	rows, err := q.db.QueryContext(ctx, conversationReplyFiles, conversationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RunReplyFile
+	for rows.Next() {
+		var i RunReplyFile
+		if err := rows.Scan(
+			&i.RunID,
+			&i.Position,
+			&i.Sha256,
+			&i.Name,
+			&i.Mime,
+			&i.Size,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const insertReplyFile = `-- name: InsertReplyFile :exec
+INSERT INTO run_reply_files (run_id, position, sha256, name, mime, size) VALUES (?, ?, ?, ?, ?, ?)
+`
+
+type InsertReplyFileParams struct {
+	RunID    string
+	Position int64
+	Sha256   string
+	Name     string
+	Mime     string
+	Size     int64
+}
+
+func (q *Queries) InsertReplyFile(ctx context.Context, arg InsertReplyFileParams) error {
+	_, err := q.db.ExecContext(ctx, insertReplyFile,
+		arg.RunID,
+		arg.Position,
+		arg.Sha256,
+		arg.Name,
+		arg.Mime,
+		arg.Size,
+	)
+	return err
+}
+
 const insertRunAttachment = `-- name: InsertRunAttachment :exec
 INSERT INTO run_attachments (run_id, position, sha256, name, mime, size) VALUES (?, ?, ?, ?, ?, ?)
 `
@@ -69,6 +131,54 @@ func (q *Queries) InsertRunAttachment(ctx context.Context, arg InsertRunAttachme
 		arg.Size,
 	)
 	return err
+}
+
+const replyFile = `-- name: ReplyFile :one
+SELECT f.run_id, f.position, f.sha256, f.name, f.mime, f.size FROM run_reply_files f
+JOIN runs r ON r.id = f.run_id
+WHERE r.conversation_id = ? AND f.run_id = ? AND f.position = ?
+`
+
+type ReplyFileParams struct {
+	ConversationID string
+	RunID          string
+	Position       int64
+}
+
+func (q *Queries) ReplyFile(ctx context.Context, arg ReplyFileParams) (RunReplyFile, error) {
+	row := q.db.QueryRowContext(ctx, replyFile, arg.ConversationID, arg.RunID, arg.Position)
+	var i RunReplyFile
+	err := row.Scan(
+		&i.RunID,
+		&i.Position,
+		&i.Sha256,
+		&i.Name,
+		&i.Mime,
+		&i.Size,
+	)
+	return i, err
+}
+
+const replyFileRun = `-- name: ReplyFileRun :one
+SELECT g.mode, CAST(r.outcome IS NOT NULL OR rec.run_id IS NOT NULL AS INTEGER) AS ended,
+       (SELECT count(*) FROM run_reply_files f WHERE f.run_id = r.id) AS files
+FROM runs r
+JOIN grants g ON g.run_id = r.id
+LEFT JOIN recoveries rec ON rec.run_id = r.id
+WHERE r.id = ?
+`
+
+type ReplyFileRunRow struct {
+	Mode  string
+	Ended int64
+	Files int64
+}
+
+func (q *Queries) ReplyFileRun(ctx context.Context, id string) (ReplyFileRunRow, error) {
+	row := q.db.QueryRowContext(ctx, replyFileRun, id)
+	var i ReplyFileRunRow
+	err := row.Scan(&i.Mode, &i.Ended, &i.Files)
+	return i, err
 }
 
 const runAttachments = `-- name: RunAttachments :many

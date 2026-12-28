@@ -44,6 +44,8 @@ type toolset struct {
 	namedMCP bool
 	// anyComputer means computer calls name their Computer and Workspace.
 	anyComputer bool
+	// pinnedFiles means attach_file reads only the preselected Computer.
+	pinnedFiles bool
 }
 
 func (s toolset) offers(name string) bool {
@@ -98,6 +100,7 @@ const (
 var toolFields = map[string][]field{
 	askUserName:        userQuestionFields,
 	reportFeedbackName: feedbackFields,
+	attachFileName:     attachFields,
 	validateAvatarName: {{name: "definition", required: true, nonEmpty: true, maxBytes: 8192, desc: "The proposed avatar JSON object as a string, without Markdown fences."}},
 	startSessionName:   sessionFields(field{name: "instructions", required: true, nonEmpty: true, maxBytes: 16384, desc: "The task to perform in the separate work session."}),
 	loadSkillName:      {{name: "name", required: true, nonEmpty: true, maxBytes: 64, desc: "The name of a skill from the available skills list."}},
@@ -524,15 +527,25 @@ func (c *toolCall) decide() {
 	}
 	var a struct{ Path string }
 	_ = json.Unmarshal(c.args, &a)
-	clean := path.Clean(filepath.ToSlash(a.Path))
-	if clean != "." && (path.IsAbs(clean) || !filepath.IsLocal(filepath.FromSlash(clean))) {
+	clean, local := localPath(a.Path)
+	if !local {
 		c.decision, c.reject = DecisionRejected, outsideText
-		if isRemote(c.name) {
+		switch {
+		case isRemote(c.name):
 			c.reject = "rejected: use a path relative to the selected remote workspace"
+		case c.name == attachFileName:
+			c.reject = outsideAttachText
 		}
 		return
 	}
 	c.path = clean
+}
+
+// localPath cleans p to a slash path and reports whether it stays in the
+// workspace it is relative to.
+func localPath(p string) (clean string, local bool) {
+	clean = path.Clean(filepath.ToSlash(p))
+	return clean, clean == "." || !path.IsAbs(clean) && filepath.IsLocal(filepath.FromSlash(clean))
 }
 
 // toolName is the name reported for the call: the offered tool or "unknown".
@@ -601,6 +614,10 @@ func newCall(id, name string, position int, raw json.RawMessage, tools toolset) 
 		c.args, reason = encodeArgs(raw, namedMCPFields[name])
 	case tools.anyComputer && isRemote(name):
 		c.args, reason = encodeArgs(raw, targetFields(name))
+	case name == attachFileName:
+		if c.args, reason = encodeArgs(raw, attachFileFields(tools.pinnedFiles)); reason == "" {
+			reason = checkReplyFile(c.args)
+		}
 	default:
 		c.args, reason = canonicalArgs(name, raw)
 	}
