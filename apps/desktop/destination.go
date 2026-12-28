@@ -271,8 +271,8 @@ func (a *app) unsendable(c *chat, d destination, files int) string {
 		}
 		return name + " is no longer paired with this Mac. Pair it again in Settings to continue this chat."
 	}
-	if files > 0 && (d.Host != "" || d.onComputer()) {
-		return "Attachments stay on this Mac, where the tools of this chat cannot read them. Remove them to send this message."
+	if files > 0 && d.Host != "" {
+		return "Attachments are not supported in ordinary chats on a paired runtime. Remove them to send this message."
 	}
 	return ""
 }
