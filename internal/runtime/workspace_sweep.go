@@ -30,6 +30,15 @@ const (
 // host runs it without any client. observe, if non-nil, is called after each
 // pass and must return promptly.
 func (rt *Runtime) ServeWorkspaceCleanup(ctx context.Context, observe func(WorkspaceSweepView, error)) error {
+	return rt.serveCleanup(ctx, observe, func() func() { return func() {} })
+}
+
+// ServeHostedCleanup lets the host restart between passes, never during retirement.
+func (rt *Runtime) ServeHostedCleanup(ctx context.Context, begin func() func()) error {
+	return rt.serveCleanup(ctx, nil, begin)
+}
+
+func (rt *Runtime) serveCleanup(ctx context.Context, observe func(WorkspaceSweepView, error), begin func() func()) error {
 	if observe == nil {
 		observe = func(WorkspaceSweepView, error) {}
 	}
@@ -39,7 +48,12 @@ func (rt *Runtime) ServeWorkspaceCleanup(ctx context.Context, observe func(Works
 	}
 	lookup := rememberProofs(rt.squashProof(), rt.clock())
 	for ctx.Err() == nil {
+		done := begin()
+		if done == nil {
+			return nil
+		}
 		view, err := rt.sweepWorkspaces(ctx, lookup, 5*cleanupInterval)
+		done()
 		if ctx.Err() != nil {
 			break
 		}

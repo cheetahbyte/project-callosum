@@ -170,7 +170,8 @@ func (h *Host) handleSubscribe(w http.ResponseWriter, req *http.Request, opts Re
 		ctx: ctx, cancel: cancel, subs: map[string]subscription{},
 	}
 
-	s.enqueue(wire.ServerMessage{Type: wire.MessageHello, Host: &h.info})
+	info := h.hostInfo()
+	s.enqueue(wire.ServerMessage{Type: wire.MessageHello, Host: &info})
 	go s.read()
 	go s.heartbeat(opts)
 	go func() {

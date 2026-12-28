@@ -86,6 +86,7 @@ func (a *app) sidebarView() {
 			})
 		})
 		ui.Box().Style(s.Width(s.Fill), s.Padding(8), s.NoShrink(true)).Children(func() {
+			a.runtimeUpdateIndicator()
 			ui.Row().Label("Settings").Role(ui.RoleButton).Tooltip("Settings (⌘,)").Style(styleRow).OnClick(func() { a.openSettings("general") }).Children(func() {
 				accountFace()
 				ui.Text(accountName).Style(styleRowText, s.TextColor(colMuted))

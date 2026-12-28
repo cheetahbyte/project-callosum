@@ -48,7 +48,7 @@ func (h *Host) routes() http.Handler {
 func (h *Host) mux() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/host", func(w http.ResponseWriter, _ *http.Request) {
-		h.writeJSON(w, http.StatusOK, h.info)
+		h.writeJSON(w, http.StatusOK, h.hostInfo())
 	})
 	mux.HandleFunc("GET /v1/runs", func(w http.ResponseWriter, req *http.Request) {
 		h.writeJSON(w, http.StatusOK, wire.RunsResponse{Runs: h.activeRuns(req.Context())})

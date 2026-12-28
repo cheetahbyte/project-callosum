@@ -55,6 +55,13 @@ func TestSocketAdminControlsLivePairedClients(t *testing.T) {
 	if remoteInfo, remoteErr := first.Host(ctx); remoteErr != nil || remoteInfo != info {
 		t.Fatalf("TLS host = %+v, %v; socket = %+v", remoteInfo, remoteErr, info)
 	}
+	if host.PrepareUpdate(true) {
+		t.Fatal("paired host accepted an automatic restart")
+	}
+	if pending, readErr := first.Host(ctx); readErr != nil || !pending.UpdatePending || !pending.ManualRestart || pending.Version == "" || pending.InstanceID != info.InstanceID {
+		t.Fatalf("paired host update: %+v, %v", pending, readErr)
+	}
+	host.PrepareUpdate(false)
 	sub, err := first.Subscribe(ctx)
 	if err != nil {
 		t.Fatal(err)

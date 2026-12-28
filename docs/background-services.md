@@ -69,6 +69,14 @@ Refresh the checkout's host status and confirm the app is connected **before** s
 
 The host uses the checkout's canonical path and `CALLOSUM_HOME`, not a shell profile. Use `callosum soma connect` for a saved credential. Ensure the tools needed by the checkout are on the service PATH. Each checkout is independent; run `callosum runtime uninstall` from the same checkout **before** moving or deleting it.
 
+## Runtime updates
+
+Private assistant and checkout hosts check their launch path every three seconds. Replacing the executable with a different Callosum build schedules a restart in the same workspace with the original arguments and environment. The host waits for work including delegated sessions, running jobs and sign-in. It stops accepting new work before restarting. A host running from a separate CLI installation follows that installation.
+
+**Settings → Connections → Hosts** lists reachable local hosts on default sockets. **Update pending** clears on refresh after restart. A paired host with an older release shows **Update available**. A network host with a replacement on disk shows **Restart needed**. Its operator controls the restart. This behavior applies to runtime hosts only. Computer hubs and connectors retain their existing lifecycle.
+
+When upgrading a host that predates update detection, wait for its work to finish and restart it once. Reopening the desktop alone can reconnect to the old process.
+
 ## Lifecycle and logs
 
 Install starts the job now and at login. On macOS these are user LaunchAgents, not boot daemons. Linux uses the logged-in user's systemd manager; boot without login requires an administrator to enable lingering for that account. Run user service commands without sudo. For a managed Linux account without a user manager use the [managed hub command](managed-hosting.md#computer-hub-at-boot).

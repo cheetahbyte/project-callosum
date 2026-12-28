@@ -4,6 +4,10 @@
 
 Never terminate an agent run solely because of elapsed time or inactivity. Autonomous work can take hours, and silence alone does not establish failure. Surface suspected stalls so the user can decide whether to intervene.
 
+## Runtime updates
+
+Local runtimes should pick up replacements automatically when idle. A finished assistant reply can still own delegated work, so the host must check its actual work before restarting. Show a pending update while it waits. Paired hosts report their version and remain under their own operator's control.
+
 ## Uncertain remote operations
 
 An unknown remote tool outcome alone must not end the agent run. Tell the agent the operation may have taken effect. Never retry it automatically: verify the remote state before repeating an action to avoid duplicate side effects. If verification is impossible, continue independent work and report what remains uncertain.

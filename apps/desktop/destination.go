@@ -15,6 +15,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/cheetahbyte/project-callosum/internal/hosted/client"
+	"github.com/cheetahbyte/project-callosum/internal/hosted/wire"
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
@@ -48,10 +49,13 @@ type runtimeSite struct {
 }
 
 type siteInfo struct {
-	workspace string // the folder a paired host serves, a path on that host
-	machines  []runtime.SessionMachine
-	known     bool // the machines were read
-	problem   string
+	locals        []wire.HostInfo
+	version       string
+	updatePending bool
+	workspace     string // the folder a paired host serves, a path on that host
+	machines      []runtime.SessionMachine
+	known         bool // the machines were read
+	problem       string
 }
 
 func newSite() runtimeSite {
@@ -378,6 +382,7 @@ func (b *backend) readSite(ctx context.Context, c *client.Client) siteRead {
 	var read siteRead
 	if c == nil {
 		read.machines, read.listErr = b.runtime(b.home).SessionMachines(ctx)
+		read.locals = client.LocalHosts(ctx, b.dataDir)
 		return read
 	}
 	info, err := c.Host(ctx)
@@ -388,6 +393,7 @@ func (b *backend) readSite(ctx context.Context, c *client.Client) siteRead {
 	if info.Durable {
 		read.workspace = info.Workspace
 	}
+	read.version, read.updatePending = info.Version, info.UpdatePending
 	read.machines, read.listErr = c.SessionMachines(ctx)
 	view, err := c.ProjectThreads(ctx)
 	read.chatErr = err
@@ -402,6 +408,7 @@ func (b *backend) readSite(ctx context.Context, c *client.Client) siteRead {
 func (a *app) takeSite(h *pairedHost, site *runtimeSite, read siteRead) {
 	if read.infoErr != nil {
 		info := site.info.Peek()
+		info.version, info.updatePending = "", false
 		info.problem = "It does not answer: " + hostProblem(read.infoErr)
 		site.info.Set(info)
 		return

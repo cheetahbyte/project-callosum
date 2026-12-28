@@ -11,6 +11,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	callosum "github.com/cheetahbyte/project-callosum"
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
@@ -31,7 +32,7 @@ func settingsPages() []settingsPage {
 		{"appearance", "App", "Appearance", "Choose how Callosum looks", "dark light color mode theme glass sidebar avatar animation", iconAppearance, (*app).appearancePage},
 		{"shortcuts", "App", "Keyboard shortcuts", "Work without the mouse", "keys", iconKeyboard, (*app).shortcutsPage},
 		{"destinations", "App", "New chats", "Choose where new chats live and where their tools run", "destination runtime computer machine default project workspace mac mini", iconComputer, (*app).destinationsPage},
-		{"hosts", "Connections", "Hosts", "Use assistants and chats that run on your other computers", "remote runtime pair invitation computer", iconServer, (*app).hostsPage},
+		{"hosts", "Connections", "Hosts", "Check local runtimes and connect to other computers", "remote runtime pair invitation computer version update", iconServer, (*app).hostsPage},
 	}
 }
 
@@ -48,7 +49,7 @@ func (a *app) enterPage(page string) {
 		a.refreshSoma()
 	case "usage":
 		a.refreshUsage()
-	case "destinations":
+	case "destinations", "hosts":
 		a.refreshSites()
 	case "general":
 		if a.system.openAtLogin != nil {
@@ -508,6 +509,7 @@ func somaSummary(status runtime.SomaStatus) (title, about string) {
 }
 
 func (a *app) hostsPage() {
+	a.localRuntimeSettings()
 	settingGroup("Paired hosts", func() {
 		ui.For(a.hosts, func(h *pairedHost) string { return h.address }, a.hostSettings)
 		ui.Show(func() bool { return len(a.hosts.Get()) == 0 }, func() {
@@ -548,6 +550,8 @@ func (a *app) hostSettings(h *pairedHost) {
 	settingRow(h.address, func() string {
 		switch h.state.Get() {
 		case hostReady:
+			site := h.site.info.Get()
+			status := remoteRuntimeStatus(site.version, callosum.Version(), site.updatePending)
 			names := []string{}
 			for _, x := range a.assistants.Get() {
 				if x.Host == h.address {
@@ -555,9 +559,9 @@ func (a *app) hostSettings(h *pairedHost) {
 				}
 			}
 			if len(names) == 0 {
-				return "Connected. It has no assistants."
+				return "Connected. It has no assistants.\n" + status
 			}
-			return "Connected. Assistants: " + strings.Join(names, ", ")
+			return "Connected. Assistants: " + strings.Join(names, ", ") + "\n" + status
 		case hostConnecting:
 			return "Connecting"
 		default:

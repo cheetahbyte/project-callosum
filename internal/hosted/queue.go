@@ -21,6 +21,7 @@ func (h *Host) startQueued(_ context.Context, m runtime.QueuedMessage) error {
 		return runtime.ErrQueueDeferred
 	}
 	defer h.wg.Done()
+	defer h.endWork()
 	panicked, err := h.perform(ctx, r, h.durable(r, start, agentTarget{queued: &m}), start.Prompt)
 	if panicked {
 		return errors.New("hosted: the queued run failed unexpectedly")

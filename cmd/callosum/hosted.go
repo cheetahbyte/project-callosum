@@ -157,6 +157,24 @@ func socketPath(rt *runtime.Runtime, flag string) (string, error) {
 func serveHost(rt *runtime.Runtime, path string, remoteCfg *hosted.RemoteConfig, errOut io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	image := runningImage()
+	for {
+		restart, code := runHost(ctx, rt, path, remoteCfg, errOut, image)
+		if !restart || ctx.Err() != nil {
+			return code
+		}
+		if image.replaced() {
+			if err := syscall.Exec(image.path, os.Args, os.Environ()); err != nil { //nolint:gosec // G204: re-exec the checked installation with this process's original arguments.
+				_, _ = fmt.Fprintln(errOut, "callosum: could not activate the installed runtime, resuming this build:", err)
+				image.changed = false
+			}
+		}
+	}
+}
+
+func runHost(ctx context.Context, rt *runtime.Runtime, path string, remoteCfg *hosted.RemoteConfig, errOut io.Writer, image *installedRuntime) (bool, int) {
+	ctx, cancelHost := context.WithCancel(ctx)
+	defer cancelHost()
 	h, err := hosted.Listen(hosted.Options{SocketPath: path, Runtime: rt.WithControlSocket(path), DataDir: dataDir(), Remote: remoteCfg})
 	if err != nil {
 		if remoteCfg != nil {
@@ -164,7 +182,7 @@ func serveHost(rt *runtime.Runtime, path string, remoteCfg *hosted.RemoteConfig,
 		} else {
 			_, _ = fmt.Fprintf(errOut, "callosum: cannot serve %s: %s\n", path, errText(err))
 		}
-		return 1
+		return false, 1
 	}
 	served := make(chan error, 1)
 	go func() { served <- h.Serve(ctx) }()
@@ -185,19 +203,13 @@ func serveHost(rt *runtime.Runtime, path string, remoteCfg *hosted.RemoteConfig,
 	case ctx.Err() == nil:
 		_, _ = fmt.Fprintln(errOut, "callosum: the host does not answer on its own socket:", err)
 	}
-	var serveErr error
-	select {
-	case <-ctx.Done():
-		_, _ = fmt.Fprintln(errOut, "host stopping: new runs are refused and active runs cancelled")
-		serveErr = <-served
-	case serveErr = <-served:
-	}
+	restart, serveErr := image.wait(ctx, h, served, cancelHost)
 	if serveErr != nil {
 		_, _ = fmt.Fprintln(errOut, "callosum: host failed:", serveErr)
-		return 1
+		return false, 1
 	}
 	_, _ = fmt.Fprintf(errOut, "host stopped instance=%s\n", info.InstanceID)
-	return 0
+	return restart, 0
 }
 
 // hostClient is one client command against the host at path.

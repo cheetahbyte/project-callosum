@@ -13,7 +13,9 @@ go test ./apps/desktop
 
 With Rust installed, `mise run dev` also builds the pinned [bot-mascot](https://github.com/orbiq-one/bot-mascot) renderer for the animated assistants. Without it they are still drawings.
 
-`mise run desktop:package` builds `apps/desktop/.build/Callosum.app`, with the command and renderer inside. It is signed with `CALLOSUM_DESKTOP_SIGN_IDENTITY`, else an Apple Development certificate, else ad hoc. With an ad hoc signature, macOS asks for the credentials of paired hosts again after every update. `mise run desktop:install` also installs it as `/Applications/Callosum.app`, or updates the one there. Quit and reopen the app afterwards. Runtimes that are already running keep the previous command until they restart. The installer refuses to replace any other app.
+`mise run desktop:package` builds `apps/desktop/.build/Callosum.app`, with the command and renderer inside. It is signed with `CALLOSUM_DESKTOP_SIGN_IDENTITY`, else an Apple Development certificate, else ad hoc. With an ad hoc signature, macOS asks for the credentials of paired hosts again after every update. `mise run desktop:install` also installs it as `/Applications/Callosum.app`, or updates the one there. Quit and reopen the app afterwards. The installer refuses to replace any other app.
+
+Local runtimes restart automatically when their installed command changes and work finishes. Click **Update pending** in the sidebar to see which runtimes are waiting. **Settings → Connections → Hosts** also shows paired hosts running an older release. Update and restart those on their own machines. Hosts from before this feature report no version and need a one-time restart after their work finishes. See [runtime updates](../../docs/background-services.md#runtime-updates).
 
 The menu bar item opens the chat of the assistant chosen in **Settings → General**. While it is shown, closing the window keeps Callosum running; quit with Cmd-Q or by right-clicking the item.
 

@@ -155,6 +155,13 @@ func (rt *Runtime) OpenSomaConnector() *SomaConnector {
 	return &SomaConnector{rt: rt, base: base, stop: stop}
 }
 
+// Busy keeps an update from cancelling a pending device sign-in.
+func (c *SomaConnector) Busy() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.flow != nil && c.flow.view.open()
+}
+
 // Close ends an open sign-in without saving it and waits for it.
 func (c *SomaConnector) Close() {
 	c.mu.Lock()

@@ -469,3 +469,9 @@ A client can stop listening without cancelling work. Explicit Stop still targets
 Accepted: when the desktop opens, ensure the local assistant host in the user's home directory is ready. Before local chat submission check the actual owning checkout, including provisioned worktrees. Reuse an answering host. A missing host may start in the background without installing a login service. Do not retry a prompt, start remote machines, change a paired target, or fall back to app-owned inference. A failed launch must explain that nothing was sent. This updates [0085](#background-chats-0085) for the Mac app only.
 
 Check: open with a missing socket, request readiness twice, verify the same host answers after the client exits, and verify that an ordinary CLI prompt still requires a host.
+
+### Runtime updates
+
+At `e04c396` reopening the desktop can reconnect to a host still running a previous executable. A local socket host checks its own installed executable for replacement and restarts in place when idle. Close admission atomically with the idle check. A delegated session, job or accepted request must finish normally. Show **Update pending** until the host can restart. Connections lists local runtimes and identifies older paired hosts by release version. A missing version is unknown. The client never supplies an executable, terminates a PID or restarts a paired host. No preference or new service.
+
+[Host tests](../../internal/hosted/update_test.go) cover job ownership and closing admission. [Assistant tests](../../internal/hosted/assistants_test.go) keep delegated work active after the parent ends. The [process test](../../cmd/callosum/runtime_update_test.go) replaces an executable during a job, verifies the new instance and reads the job's saved output. [Desktop tests](../../apps/desktop/runtime_updates_test.go) cover the pending indicator and paired version comparisons.

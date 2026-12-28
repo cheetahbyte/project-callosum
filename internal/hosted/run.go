@@ -192,6 +192,7 @@ func (h *Host) reserve(key string, sum [sha256.Size]byte, assistant string, canc
 	}
 	h.requests[key] = r
 	h.active++
+	h.working++
 	h.wg.Add(1)
 	return r, false, nil
 }
@@ -199,6 +200,7 @@ func (h *Host) reserve(key string, sum [sha256.Size]byte, assistant string, canc
 // execute performs r on its own goroutine. ctx is the run's context.
 func (h *Host) execute(ctx context.Context, r *run, start wire.StartRequest, target agentTarget) {
 	defer h.wg.Done()
+	defer h.endWork()
 	defer r.cancel()
 	fn := h.opts.Run
 	if h.opts.Runtime != nil {

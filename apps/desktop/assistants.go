@@ -101,7 +101,10 @@ func (a *app) refreshChatAvatar(c *chat) {
 // such as reports about finished project work.
 func (a *app) pollAssistants() {
 	a.refreshAssistants(false)
-	a.ui.After(assistantPoll, a.pollAssistants)
+	a.ui.After(assistantPoll, func() {
+		a.refreshSite(nil)
+		a.pollAssistants()
+	})
 }
 
 func (a *app) refreshAssistants(urgent bool) {
