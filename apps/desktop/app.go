@@ -811,17 +811,7 @@ func (a *app) follow(c *chat, t *turn, host *client.Client) {
 	go func() {
 		defer host.CloseIdleConnections()
 		_, err := host.Follow(ctx, id, client.Latest(), func(f wire.Frame) error {
-			a.ui.Post(func() {
-				if c.live.Peek() == t {
-					t.apply(f)
-					if f.Event != nil {
-						t.heard.Set(a.ui.Now())
-					}
-					if c.assistant != "" && f.Event != nil && f.Event.Kind == wire.EventProjectSession {
-						a.checkAssistantHandoff(c, t)
-					}
-				}
-			})
+			a.ui.Post(func() { a.applyFrame(c, t, f) })
 			return nil
 		})
 		if ctx.Err() != nil {
@@ -840,6 +830,19 @@ func (a *app) follow(c *chat, t *turn, host *client.Client) {
 			}
 		})
 	}()
+}
+
+func (a *app) applyFrame(c *chat, t *turn, f wire.Frame) {
+	if c.live.Peek() != t {
+		return
+	}
+	t.apply(f)
+	if f.Event != nil {
+		t.heard.Set(a.ui.Now())
+		if c.assistant != "" && f.Event.Kind == wire.EventProjectSession {
+			a.checkAssistantHandoff(c, t)
+		}
+	}
 }
 
 func (a *app) endFollowing(c *chat, t *turn, finished, reload bool) {
