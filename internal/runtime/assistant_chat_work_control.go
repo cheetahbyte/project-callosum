@@ -36,6 +36,7 @@ type codingStatus struct {
 	Run          string `json:"run_id,omitempty"`
 	Outcome      string `json:"outcome,omitempty"`
 	Name         string `json:"name,omitempty"`
+	codingProgress
 }
 
 func (c *codingChatControl) call(ctx context.Context, req inference.SessionControl) (string, error) {
@@ -90,7 +91,13 @@ func (c *codingChatControl) control(ctx context.Context, store *history.Store, w
 	switch req.Action {
 	case "status":
 		if live != "" {
-			return codingStatusJSON(codingStatus{w.ConversationID, w.ProjectName, live, "running", ""})
+			progress, err := store.RunProgress(ctx, live)
+			if err != nil {
+				return "", err
+			}
+			return codingStatusJSON(codingStatus{
+				Conversation: w.ConversationID, Project: w.ProjectName, Run: live, Outcome: "running", codingProgress: activeProgress(progress),
+			})
 		}
 		_, turns, err := store.Transcript(ctx, w.Workspace, w.ConversationID)
 		if err != nil {
@@ -100,7 +107,13 @@ func (c *codingChatControl) control(ctx context.Context, store *history.Store, w
 			return "", errors.New("the coding chat has no saved turn")
 		}
 		last := turns[len(turns)-1]
-		return codingStatusJSON(codingStatus{w.ConversationID, w.ProjectName, last.RunID, last.Outcome, ""})
+		progress, err := store.RunProgress(ctx, last.RunID)
+		if err != nil {
+			return "", err
+		}
+		return codingStatusJSON(codingStatus{
+			Conversation: w.ConversationID, Project: w.ProjectName, Run: last.RunID, Outcome: last.Outcome, codingProgress: endedProgress(last, progress),
+		})
 	case "steer", "interrupt":
 		return c.controlLive(ctx, w, req, live, message)
 	case "continue":

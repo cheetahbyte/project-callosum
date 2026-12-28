@@ -19,7 +19,17 @@ func (d admission) finish(ctx context.Context, pending *history.Pending, result 
 	if (d.assistantTriggerID != "" || d.assistantRoute != nil) && len(result.FinalReply) <= maxDecisionBytes {
 		candidate = result.FinalReply
 	}
-	return pending.FinishTranscript(ctx, result.Text, outcome, "", candidate, result.CommentaryEnds)
+	return pending.FinishTranscript(ctx, result.Text, outcome, runFailure(result, outcome), candidate, result.CommentaryEnds)
+}
+
+func runFailure(result inference.Result, outcome string) string {
+	switch {
+	case result.Failure != nil:
+		return result.Failure.Error()
+	case outcome == string(inference.OutcomeFailed):
+		return "the run failed before a reason was recorded; check the work history before continuing"
+	}
+	return ""
 }
 
 // DecisionView is a versioned decision read for one exact run.

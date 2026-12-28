@@ -504,6 +504,11 @@ type RunAttachment struct {
 	Size     int64
 }
 
+type RunFailure struct {
+	RunID   string
+	Message string
+}
+
 type RunMachineChoice struct {
 	RunID    string
 	Selector string
