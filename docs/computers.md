@@ -41,6 +41,10 @@ Paste one invitation per line, press Enter on a blank line and review the access
 
 On the MacBook, look in **Settings → Connections** for `mini` and its workspaces. On Linux, run `sudo callosum server hub computers ada`. The two hubs assign different IDs. Each should report its own connection and available capabilities. The desktop can be controlled by only one run at a time.
 
+## Send an attached file to the Computer
+
+In a chat whose tools run on `mac-mini · work`, attached files stay with the runtime until the agent copies them. Ask it to copy the attachment to a new path in `work`. Only files attached to that conversation can be copied this way, and an existing destination is never overwritten. If the connection is lost during the copy, check the destination before trying again.
+
 ## Return a file to chat
 
 For a chat whose tools run on `mac-mini · work`, ask the agent to create a file inside `work` and attach it. For example:

@@ -98,7 +98,12 @@ func (p *pairedComputers) Handle(ctx context.Context, call inference.RemoteCall)
 	case computer.CapDesktop:
 		return p.desktop(ctx, call.RunID, req)
 	case computer.CapTransfer:
-		return remoteReport(p.transfer(ctx, req))
+		return remoteReport(sendFile(ctx, p.client, req, func(source string) (string, error) {
+			if !filepath.IsAbs(source) {
+				source = filepath.Join(p.workspace, source)
+			}
+			return source, nil
+		}))
 	}
 	return remoteReport(p.client.Do(ctx, req, nil))
 }
@@ -155,26 +160,27 @@ func (p *pairedComputers) discover(ctx context.Context, id string) computer.Outc
 	return out
 }
 
-// transfer sends a local file or directory. Its requests are separate
-// operations whose IDs start with the run's operation ID. The first one that
-// does not succeed decides how the transfer settled.
-func (p *pairedComputers) transfer(ctx context.Context, req computer.Request) computer.Outcome {
+// sendFile sends the local file or directory that resolve permits. Its
+// requests are separate operations whose IDs start with the run's operation
+// ID. The first one that does not succeed decides how the transfer settled.
+func sendFile(ctx context.Context, hub ComputerHub, req computer.Request, resolve func(string) (string, error)) computer.Outcome {
 	out := computer.Outcome{OperationID: req.OperationID, Computer: req.Computer, Capability: req.Capability, Workspace: req.Workspace, Status: computer.StatusOK}
 	var a struct{ Source, Destination string }
 	if err := json.Unmarshal(req.Args, &a); err != nil {
 		out.Status, out.Error = computer.StatusFailed, "invalid transfer arguments"
 		return out
 	}
-	source := a.Source
-	if !filepath.IsAbs(source) {
-		source = filepath.Join(p.workspace, source)
+	source, err := resolve(a.Source)
+	if err != nil {
+		out.Status, out.Error = computer.StatusFailed, err.Error()
+		return out
 	}
 	n := 0
-	err := transfer.Send(ctx, source, a.Destination, func(ctx context.Context, raw json.RawMessage) (json.RawMessage, error) {
+	err = transfer.Send(ctx, source, a.Destination, func(ctx context.Context, raw json.RawMessage) (json.RawMessage, error) {
 		n++
 		step := req
 		step.OperationID, step.Args = req.OperationID+"-"+strconv.Itoa(n), raw
-		got := p.client.Do(ctx, step, nil)
+		got := hub.Do(ctx, step, nil)
 		if got.Status == computer.StatusOK {
 			return got.Result, nil
 		}
