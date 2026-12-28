@@ -110,6 +110,9 @@ func (h *Host) saved(ctx context.Context, id string) (*run, *refusal) {
 		if t.RunID == id {
 			l.text.WriteString(t.Answer)
 			res.CommentaryEnds = t.CommentaryEnds
+			if t.Failure != "" {
+				res.Failure = &wire.Failure{Category: genericFailure.Category, Message: t.Failure}
+			}
 			break
 		}
 	}

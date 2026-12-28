@@ -51,6 +51,7 @@ type turn struct {
 	outcome   *ui.Signal[string]
 	failure   *ui.Signal[string]
 	elapsed   *ui.Signal[time.Duration]
+	heard     *ui.Signal[time.Time] // last sign of work, on the window's clock
 	steps     *ui.Signal[[]step]
 	steering  *ui.Signal[[]string]
 	expanded  *ui.Signal[bool]
@@ -61,7 +62,7 @@ type turn struct {
 
 func newTurn(id int, prompt string) *turn {
 	return &turn{
-		id: id, prompt: prompt, text: ui.NewSignal(""), ends: ui.NewSignalFunc[[]int](nil, slices.Equal),
+		id: id, prompt: prompt, heard: ui.NewSignal(time.Time{}), text: ui.NewSignal(""), ends: ui.NewSignalFunc[[]int](nil, slices.Equal),
 		done: ui.NewSignal(false), outcome: ui.NewSignal(""), failure: ui.NewSignal(""), elapsed: ui.NewSignal(time.Duration(0)),
 		steps: ui.NewSignalFunc[[]step](nil, slices.Equal), steering: ui.NewSignalFunc[[]string](nil, slices.Equal), expanded: ui.NewSignal(false), dated: ui.NewSignal(""),
 		changed:   ui.NewSignalFunc[[]string](nil, slices.Equal),
@@ -85,6 +86,7 @@ func savedTurn(id int, item runtime.TurnItem) *turn {
 	t.setText(item.Answer)
 	t.ends.Set(item.CommentaryEnds)
 	t.outcome.Set(item.Outcome)
+	t.failure.Set(item.Failure)
 	t.done.Set(true)
 	if item.ElapsedMS != nil {
 		t.elapsed.Set(time.Duration(*item.ElapsedMS) * time.Millisecond)
@@ -217,6 +219,22 @@ func (t *turn) answer() string {
 	return answer
 }
 
+const showActivityAfter = 30 * time.Second
+
+func (t *turn) status(now time.Time) string {
+	text := t.heading(now)
+	if t.done.Get() {
+		return text
+	}
+	if steps := t.steps.Get(); len(steps) > 0 {
+		text = steps[len(steps)-1].title()
+	}
+	if heard := t.heard.Get(); !heard.IsZero() && now.Sub(heard) >= showActivityAfter {
+		text += " · last activity " + duration(now.Sub(heard)) + " ago"
+	}
+	return text
+}
+
 func (t *turn) heading(now time.Time) string {
 	if !t.done.Get() {
 		return "Working for " + duration(now.Sub(t.started))
@@ -232,7 +250,9 @@ func (t *turn) heading(now time.Time) string {
 	case outcomeUnfinished:
 		return "No recorded outcome"
 	case outcomeLost:
-		return "Not following"
+		return "Disconnected, checking for the run"
+	case "interrupted":
+		return "Interrupted: the runtime stopped before this finished"
 	default:
 		return strings.ToUpper(outcome[:min(1, len(outcome))]) + outcome[min(1, len(outcome)):]
 	}

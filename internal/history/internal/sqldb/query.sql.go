@@ -1169,6 +1169,70 @@ func (q *Queries) ConversationSteering(ctx context.Context, conversationID strin
 	return items, nil
 }
 
+const currentOperation = `-- name: CurrentOperation :many
+SELECT tool, action, started_at FROM operations
+WHERE run_id = ? AND settled_at IS NULL AND decision = 'allowed'
+ORDER BY seq DESC LIMIT 1
+`
+
+type CurrentOperationRow struct {
+	Tool      string
+	Action    sql.NullString
+	StartedAt int64
+}
+
+func (q *Queries) CurrentOperation(ctx context.Context, runID string) ([]CurrentOperationRow, error) {
+	rows, err := q.db.QueryContext(ctx, currentOperation, runID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CurrentOperationRow
+	for rows.Next() {
+		var i CurrentOperationRow
+		if err := rows.Scan(&i.Tool, &i.Action, &i.StartedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const currentRequest = `-- name: CurrentRequest :many
+SELECT started_at FROM model_requests
+WHERE run_id = ? AND finished_at IS NULL
+ORDER BY seq DESC LIMIT 1
+`
+
+func (q *Queries) CurrentRequest(ctx context.Context, runID string) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, currentRequest, runID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var started_at int64
+		if err := rows.Scan(&started_at); err != nil {
+			return nil, err
+		}
+		items = append(items, started_at)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const delegateOperation = `-- name: DelegateOperation :one
 SELECT count(*) FROM operations
 WHERE id = ? AND run_id = ? AND request_id = ? AND call_id = ? AND settled_at IS NULL AND decision = 'allowed'
@@ -3274,6 +3338,20 @@ func (q *Queries) InsertRun(ctx context.Context, arg InsertRunParams) error {
 	return err
 }
 
+const insertRunFailure = `-- name: InsertRunFailure :exec
+INSERT INTO run_failures (run_id, message) VALUES (?, ?)
+`
+
+type InsertRunFailureParams struct {
+	RunID   string
+	Message string
+}
+
+func (q *Queries) InsertRunFailure(ctx context.Context, arg InsertRunFailureParams) error {
+	_, err := q.db.ExecContext(ctx, insertRunFailure, arg.RunID, arg.Message)
+	return err
+}
+
 const insertRunMachineChoice = `-- name: InsertRunMachineChoice :exec
 INSERT INTO run_machine_choices (run_id, selector) VALUES (?, ?)
 `
@@ -5219,6 +5297,20 @@ func (q *Queries) RunChangedPaths(ctx context.Context, arg RunChangedPathsParams
 	return items, nil
 }
 
+const runLastActivity = `-- name: RunLastActivity :one
+SELECT CAST(max(r.started_at, coalesce(r.finished_at, 0),
+       coalesce((SELECT max(max(q.started_at, coalesce(q.finished_at, 0))) FROM model_requests q WHERE q.run_id = r.id), 0),
+       coalesce((SELECT max(max(o.started_at, coalesce(o.settled_at, 0))) FROM operations o WHERE o.run_id = r.id), 0)) AS INTEGER) AS at
+FROM runs r WHERE r.id = ?
+`
+
+func (q *Queries) RunLastActivity(ctx context.Context, id string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, runLastActivity, id)
+	var at int64
+	err := row.Scan(&at)
+	return at, err
+}
+
 const runOutcome = `-- name: RunOutcome :many
 SELECT r.conversation_id, r.outcome, rec.disposition
 FROM runs r LEFT JOIN recoveries rec ON rec.run_id = r.id
@@ -5690,13 +5782,14 @@ SELECT EXISTS(SELECT 1 FROM project_agent_chats c WHERE c.work_id = ar.work_id) 
             AND cr.text <> '' AND substr(a.content, -length(cr.text)) = cr.text)
        END, 0) AS INTEGER) AS legacy_final_bytes,
        CAST((SELECT json_group_array(DISTINCT tool) FROM operations WHERE run_id = r.id) AS TEXT) AS activity,
-       w.format, rec.disposition
+       w.format, rec.disposition, CAST(coalesce(rf.message, '') AS TEXT) AS failure
 FROM runs r
 JOIN messages u ON u.run_id = r.id AND u.role = 'user'
 LEFT JOIN messages a ON a.run_id = r.id AND a.role = 'assistant'
 LEFT JOIN work_runs w ON w.run_id = r.id
 LEFT JOIN project_agent_runs ar ON ar.request_id = w.client_request_id
 LEFT JOIN recoveries rec ON rec.run_id = r.id
+LEFT JOIN run_failures rf ON rf.run_id = r.id
 WHERE r.conversation_id = ?
 ORDER BY r.seq
 `
@@ -5716,6 +5809,7 @@ type TranscriptTurnsRow struct {
 	Activity            string
 	Format              sql.NullInt64
 	Disposition         sql.NullString
+	Failure             string
 }
 
 func (q *Queries) TranscriptTurns(ctx context.Context, conversationID string) ([]TranscriptTurnsRow, error) {
@@ -5742,6 +5836,7 @@ func (q *Queries) TranscriptTurns(ctx context.Context, conversationID string) ([
 			&i.Activity,
 			&i.Format,
 			&i.Disposition,
+			&i.Failure,
 		); err != nil {
 			return nil, err
 		}

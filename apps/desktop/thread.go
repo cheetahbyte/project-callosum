@@ -191,14 +191,7 @@ func (a *app) turnView(c *chat, t *turn) {
 		t.expanded.Set(!t.expanded.Peek())
 	}).Children(func() {
 		ui.Show(func() bool { return !t.done.Get() }, func() { ui.Spinner().Label("Working").Style(square(15)) })
-		ui.Text(func() string {
-			if !t.done.Get() {
-				if steps := t.steps.Get(); len(steps) > 0 {
-					return steps[len(steps)-1].title()
-				}
-			}
-			return t.heading(a.now.Get())
-		}).Style(s.FontSize(14), s.SingleLine(true), s.MinWidth(0))
+		ui.Text(func() string { return t.status(a.now.Get()) }).Style(s.FontSize(14), s.SingleLine(true), s.MinWidth(0))
 		iconView(iconForward, colMuted).Style(square(10), s.When(t.expanded, s.Rotate(90)))
 	})
 	ui.Show(t.expanded, func() { a.workView(t) })

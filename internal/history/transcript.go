@@ -22,6 +22,7 @@ type TranscriptTurn struct {
 	Activity                       []string
 	ActivitySummary                []ToolActivity
 	RunID, Prompt, Answer, Outcome string
+	Failure                        string
 	Steering                       []Steering
 	Attachments                    []attachment.File
 	Outputs                        []attachment.File // attached to the reply by the run
@@ -125,7 +126,7 @@ func (s *Store) Transcript(ctx context.Context, workspace, id string) (string, [
 			ProjectChat: r.ProjectChat, ProjectWorkID: r.ProjectWorkID, ProjectSessionReply: r.ProjectSessionReply,
 			RunID: r.ID, Prompt: r.Prompt, Answer: r.Answer.String,
 			Outcome: turnOutcome(r.Outcome, r.Disposition), Steering: steering[r.ID], Attachments: files[r.ID], Outputs: outputs[r.ID],
-			ActivitySummary: activity[r.ID], StartedAt: time.Unix(0, r.StartedAt),
+			ActivitySummary: activity[r.ID], StartedAt: time.Unix(0, r.StartedAt), Failure: r.Failure,
 		}
 		t := &out[i]
 		if t.ChangedPaths, err = s.changedPaths(ctx, r.ID, t.ActivitySummary); err != nil {

@@ -517,6 +517,9 @@ func (a *app) resume(c *chat, snap wire.Snapshot, host *client.Client) {
 	t.sentFiles.Set(turns[i].sentFiles.Peek())
 	t.outputs.Set(turns[i].outputs.Peek())
 	t.resumed = true
+	if !t.sent.IsZero() {
+		t.started = t.started.Add(-max(time.Since(t.sent), 0))
+	}
 	turns = slices.Clone(turns)
 	turns[i] = t
 	c.turns.Set(turns)
@@ -760,7 +763,12 @@ func (a *app) returnMessage(c *chat, t *turn, req wire.StartRequest, problem str
 func (a *app) follow(c *chat, t *turn, id string, host *client.Client) {
 	defer host.CloseIdleConnections()
 	_, err := host.Follow(a.ctx, id, client.Latest(), func(f wire.Frame) error {
-		a.ui.Post(func() { t.apply(f) })
+		a.ui.Post(func() {
+			t.apply(f)
+			if f.Event != nil {
+				t.heard.Set(a.ui.Now())
+			}
+		})
 		return nil
 	})
 	if a.ctx.Err() != nil {
@@ -784,6 +792,9 @@ func (a *app) follow(c *chat, t *turn, id string, host *client.Client) {
 		if c.assistant != "" || err == nil && len(t.files) > 0 {
 			a.load(c)
 		}
+		if err != nil {
+			a.reconnect(c, id, reconnectDelay)
+		}
 		if c.assistant != "" && err == nil && t.done.Peek() {
 			a.refreshChatAvatar(c)
 		}
@@ -791,6 +802,26 @@ func (a *app) follow(c *chat, t *turn, id string, host *client.Client) {
 		if (a.changesShown() || a.summaryOpen.Peek() && c.assistant == "" && c.host == "") && a.current.Peek() == c {
 			a.loadReview()
 		}
+	})
+}
+
+const (
+	reconnectDelay    = 2 * time.Second
+	maxReconnectDelay = 30 * time.Second
+)
+
+func (a *app) reconnect(c *chat, run string, delay time.Duration) {
+	a.ui.After(delay, func() {
+		pending := slices.ContainsFunc(c.turns.Peek(), func(t *turn) bool {
+			return t.runID == run && slices.Contains([]string{outcomeLost, outcomeUnfinished}, t.outcome.Peek())
+		})
+		if a.ctx.Err() != nil || c.live.Peek() != nil || !pending {
+			return
+		}
+		if !c.loading.Peek() {
+			a.load(c)
+		}
+		a.reconnect(c, run, min(2*delay, maxReconnectDelay))
 	})
 }
 

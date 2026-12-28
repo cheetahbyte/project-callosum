@@ -682,7 +682,7 @@ func TestAssistantCoordinatesOnlyItsLinkedCodingChat(t *testing.T) {
 			return calls(callBlock("foreign", "coding_chat", controlArgs("status", "", "")))
 		}
 		if resultOf(req, "status") != "" {
-			for id, want := range map[string]string{"links": work.ConversationID, "status": `"outcome":"running"`, "steer": "Steering saved", "wrong": "not the coding chat's live turn", "interrupt": "Interrupt requested"} {
+			for id, want := range map[string]string{"links": work.ConversationID, "status": `"state":"active","operation":"ask_user"`, "steer": "Steering saved", "wrong": "not the coding chat's live turn", "interrupt": "Interrupt requested"} {
 				if !strings.Contains(resultOf(req, id), want) {
 					t.Errorf("%s = %q", id, resultOf(req, id))
 				}
