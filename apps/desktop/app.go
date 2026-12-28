@@ -139,6 +139,7 @@ type app struct {
 	clicked                        string             // the notification whose chat is still to be opened
 	settings                       *ui.Signal[string] // the open settings page, or ""
 	settingsQuery, settingsProblem *ui.Signal[string]
+	editingAssistant               *ui.Signal[*assistantEditor]
 	atLogin, usageLoading          *ui.Signal[bool]
 	usage                          *ui.Signal[runtime.ProviderUsage]
 	soma                           *ui.Signal[runtime.SomaStatus]
@@ -205,7 +206,8 @@ func newApp(ctx context.Context, back *backend, cfg *config) *app {
 		enlarged: ui.NewSignal[*enlargedImage](nil),
 		notice:   ui.NewSignal(""), sidebarOpen: ui.NewSignal(true), projectsOpen: ui.NewSignal(true), recentsOpen: ui.NewSignal(true), searchOpen: ui.NewSignal(false),
 		query: ui.NewSignal(""), projectMenu: ui.NewSignal(false), modelMenu: ui.NewSignal(false),
-		assistants: newAssistants(), questions: ui.NewSignalFunc[[]*question](nil, slices.Equal), helpers: map[string]*chat{}, expanded: ui.NewSignalFunc(slices.Clone(cfg.Expanded), slices.Equal),
+		editingAssistant: ui.NewSignal[*assistantEditor](nil),
+		assistants:       newAssistants(), questions: ui.NewSignalFunc[[]*question](nil, slices.Equal), helpers: map[string]*chat{}, expanded: ui.NewSignalFunc(slices.Clone(cfg.Expanded), slices.Equal),
 		threads: ui.NewSignalFunc[[]projectThread](nil, slices.Equal),
 		site:    newSite(), destinations: ui.NewSignalFunc(cfg.Destinations, maps.Equal), destinationMenu: ui.NewSignal(false),
 		projects: ui.NewSignalFunc(slices.Clone(cfg.Projects), slices.Equal),

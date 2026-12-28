@@ -24,6 +24,7 @@ credential is as for --credential-file and is only used to reach the host.
 REQUEST names an action with exactly its fields; IDs are stable IDs:
 
   detail id · create name · remove id · remember id text · avatar id avatar
+  set-memory id memory revision
   profile id · set-profile id instructions skills revision
   projects · add-project id project_id · remove-project id project_id
   assign id objective · end id responsibility_id

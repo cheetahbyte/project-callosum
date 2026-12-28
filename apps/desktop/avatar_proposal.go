@@ -41,12 +41,7 @@ func (a *app) messengerReply(c *chat, text func() string, done func() bool) {
 	markdown.Stream(text, done, opts)
 }
 
-func (a *app) avatarProposal(c *chat, look runtime.AvatarItem, definition string) {
-	const previewSize = 100
-	name := look.Shape
-	if look.CustomAvatar != nil {
-		name = look.Name
-	}
+func avatarPreview(look runtime.AvatarItem, previewSize float32) {
 	preview := ui.NewAsync(nil, func(_ context.Context, _ struct{}) (*ui.Bitmap, error) {
 		renderer, err := newMascot(look, mascotPixels)
 		if err == nil {
@@ -60,22 +55,31 @@ func (a *app) avatarProposal(c *chat, look runtime.AvatarItem, definition string
 		log.Printf("showing a still avatar proposal: %v", err)
 		return nil, nil
 	})
+	ui.Box().Label("Avatar preview").Style(square(previewSize)).Children(func() {
+		still := func() { ui.Image(avatarPicture(look)).Fit(ui.Contain).Style(square(previewSize)) }
+		ui.Loading(still, func() {
+			ui.DynamicOn(preview.Get, func(bitmap *ui.Bitmap) {
+				if bitmap == nil {
+					still()
+					return
+				}
+				ui.Image(bitmap).Fit(ui.Contain).Style(square(previewSize))
+			})
+		})
+	})
+}
+
+func (a *app) avatarProposal(c *chat, look runtime.AvatarItem, definition string) {
+	const previewSize = 100
+	name := look.Shape
+	if look.CustomAvatar != nil {
+		name = look.Name
+	}
 	problem := ui.NewSignal("")
 	current := ui.NewMemo(func() bool { return c.avatarProblem.Get() == "" && reflect.DeepEqual(c.look.Get(), look) })
 	ui.Column().Style(s.Gap(8), s.Padding(8, 0), s.MinWidth(210)).Children(func() {
 		ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
-			ui.Box().Label("Avatar preview").Style(square(previewSize)).Children(func() {
-				still := func() { ui.Image(avatarPicture(look)).Fit(ui.Contain).Style(square(previewSize)) }
-				ui.Loading(still, func() {
-					ui.DynamicOn(preview.Get, func(bitmap *ui.Bitmap) {
-						if bitmap == nil {
-							still()
-							return
-						}
-						ui.Image(bitmap).Fit(ui.Contain).Style(square(previewSize))
-					})
-				})
-			})
+			avatarPreview(look, previewSize)
 			ui.Column().Style(s.Gap(3), s.MinWidth(0)).Children(func() {
 				ui.Text("Proposed avatar").Style(s.FontSize(12), s.TextColor(colMuted))
 				ui.Text(name).Style(s.FontWeight(s.Semibold))

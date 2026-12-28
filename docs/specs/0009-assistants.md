@@ -165,6 +165,18 @@ Verified locally with `go test ./internal/runtime ./internal/history ./cmd/callo
 
 An assistant has one profile across its project chats: instructions and an ordered selection of up to four distinct user skills. It belongs to the stable assistant ID in `CALLOSUM_HOME`, not a project, checkout, or conversation. New and existing assistants start with empty settings. Unknown or archived IDs cannot read or save a profile.
 
+### Configure an assistant on its runtime
+
+**Accepted** · At `4e213b3`, the [Mac sidebar](../../apps/desktop/assistants.go) opens chats and [paired management](../../internal/hosted/manage.go) can append memory. Follow [ADR 0015](../adr/0015-unified-client.md) for ownership.
+
+Right-click an assistant and choose **Configure…** or open **Settings → Assistants**. Identify the assistant and runtime together. Edit instructions and selected skills, replace or clear memory, choose a preset avatar and change project assignments. Use only that runtime’s skills and projects. Keep custom avatars until an explicit save. No creation, deletion, synchronization or model calls.
+
+Show loading and saving. Leaving without saving cancels edits. A sent command may finish after leaving. Show failures, preserve refused drafts, refuse stale memory and profile saves and offer a reload. Never retry writes automatically or fall back to another runtime.
+
+**Check** with a local and paired assistant. Save, reopen and inspect each setting on its owner. Change memory concurrently, disconnect and check the draft and the other runtime remain untouched.
+
+The [desktop checks](../../apps/desktop/assistant_settings_test.go) cover both entry points, persistence on the owning runtime, project removal, stale memory and disconnection. [Runtime checks](../../internal/runtime/assistant_profile_test.go) and [paired checks](../../internal/hosted/manage_test.go) cover memory revisions and clearing.
+
 ### Edit without starting work
 
 In desktop **Settings → Assistants → Profile**, edit instructions or toggle user skills. **Save Profile** replaces both fields; **Revert** restores the last loaded or saved values. A saved skill that is no longer available remains visible so it can be deselected. A failed save shows the error and keeps the draft.

@@ -19,6 +19,12 @@ Local runtimes restart automatically when their installed command changes and wo
 
 The menu bar item opens the chat of the assistant chosen in **Settings → General**. While it is shown, closing the window keeps Callosum running; quit with Cmd-Q or by right-clicking the item.
 
+## Configure an assistant
+
+Right-click an assistant in the sidebar and choose **Configure…**, or open **Settings → Assistants**. The runtime appears under the name. **Profile** saves instructions and up to four skills together. **Memory** edits the assistant’s notes. **Avatar** lets you preview and save a preset. **Projects** applies each assignment change immediately.
+
+If the assistant or another client changed the profile or memory while you were editing, copy any draft you want to keep before choosing **Reload**. Older paired hosts show memory read-only until updated.
+
 ## Notifications
 
 Under **Settings → General**, choose whether to hear about completed coding chats and assistant messages independently. The previous notification preference applies to both until you change it. Keep the app running. Clicking a notification opens its conversation, and a chat you are looking at stays quiet.

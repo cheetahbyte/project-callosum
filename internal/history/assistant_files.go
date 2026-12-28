@@ -3,6 +3,7 @@ package history
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -34,6 +35,8 @@ var (
 	ErrAssistantFilesLegacy = errors.New("this assistant's instructions and memory are not in files yet; run callosum assistant migrate-files")
 	// ErrAssistantFileConflict reports a file that migration must not overwrite.
 	ErrAssistantFileConflict = errors.New("a different file already exists; move it away and retry")
+	// ErrAssistantMemoryChanged protects edits made after the last read.
+	ErrAssistantMemoryChanged = errors.New("memory has changed since it was loaded. Reload before saving")
 	// ErrAssistantProfileChanged refuses a save based on an outdated profile.
 	ErrAssistantProfileChanged = errors.New("the profile changed since it was loaded; load it again before saving")
 )
@@ -215,7 +218,31 @@ func (s *Store) Remember(ctx context.Context, assistantID, text string) error {
 	if strings.TrimSpace(text) == "" || !utf8.ValidString(text) || strings.ContainsRune(text, 0) {
 		return fmt.Errorf("history: memory requires non-blank UTF-8 text: %w", ErrInvalid)
 	}
-	return s.writeTx(ctx, "remember", func(q *sqldb.Queries, _ int64) error {
+	return s.editMemory(ctx, assistantID, func(current string) (string, error) {
+		return joinNotes(current, text), nil
+	})
+}
+
+// MemoryRevision binds a draft to the exact text that was read.
+func MemoryRevision(text string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(text)))
+}
+
+// SetAssistantMemory requires the prior revision even when clearing memory.
+func (s *Store) SetAssistantMemory(ctx context.Context, id, text, revision string) error {
+	if !utf8.ValidString(text) || strings.ContainsRune(text, 0) {
+		return fmt.Errorf("history: memory requires UTF-8 text: %w", ErrInvalid)
+	}
+	return s.editMemory(ctx, id, func(current string) (string, error) {
+		if revision != MemoryRevision(current) {
+			return "", ErrAssistantMemoryChanged
+		}
+		return text, nil
+	})
+}
+
+func (s *Store) editMemory(ctx context.Context, assistantID string, edit func(string) (string, error)) error {
+	return s.writeTx(ctx, "edit memory", func(q *sqldb.Queries, _ int64) error {
 		a, err := getActiveAssistant(ctx, q, assistantID)
 		if err != nil {
 			return err
@@ -224,7 +251,10 @@ func (s *Store) Remember(ctx context.Context, assistantID, text string) error {
 		if err != nil {
 			return refuse(err)
 		}
-		next := joinNotes(current, text)
+		next, err := edit(current)
+		if err != nil {
+			return refuse(err)
+		}
 		if err := validMemory(next); err != nil {
 			return refuse(fmt.Errorf("history: MEMORY.md would hold %w; shorten it first: %w", err, ErrInvalid))
 		}

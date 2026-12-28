@@ -275,6 +275,7 @@ func (a *app) assistantRow(item assistant) {
 		}
 		return item.Name + " on " + h.title()
 	}).Style(styleRow, s.When(func() bool { return a.current.Get() == c }, styleRowSelected)).
+		ContextMenu(func(m *ui.Menu) { m.Item("Configure…").OnClick(func() { a.configureAssistant(item) }) }).
 		OnClick(func() { a.openAssistant(item) }).Children(func() {
 		ui.DynamicOn(c.look.Get, func(look runtime.AvatarItem) { ui.Icon(avatarIcon(look)).Style(square(16)) })
 		ui.Text(item.Name).Style(styleRowText)

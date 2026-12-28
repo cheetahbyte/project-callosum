@@ -411,3 +411,24 @@ func TestManageRefusesAnythingButOneExactAction(t *testing.T) {
 	_, err := client.New(inMemory).ManageAssistants(ctx, wire.ManageRequest{Action: wire.ManageProjects})
 	wantCode(t, "in-memory host", err, wire.CodeInvalidRequest)
 }
+
+func TestManageMemoryRequiresCurrentRevision(t *testing.T) {
+	ctx := testCtx(t)
+	m := newManaged(ctx, t)
+	id := m.create(ctx, "ada")
+	save := wire.ManageRequest{Action: wire.ManageSetMemory, ID: id, Memory: new("hello")}
+	m.refused(ctx, save, wire.CodeInvalidRequest)
+	save.Revision = m.detail(ctx, id).Memory.Revision
+	m.do(ctx, save)
+	save.Memory = new("")
+	m.refused(ctx, save, wire.CodeMemoryChanged)
+	saved := m.detail(ctx, id).Memory
+	if saved.Text != "hello" {
+		t.Fatal(saved)
+	}
+	save.Revision = saved.Revision
+	m.do(ctx, save)
+	if got := m.detail(ctx, id).Memory.Text; got != "" {
+		t.Fatal(got)
+	}
+}

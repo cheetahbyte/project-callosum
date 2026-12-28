@@ -27,6 +27,7 @@ var manageFields = map[wire.ManageAction][]string{
 	wire.ManageCreate:              {"name"},
 	wire.ManageRemove:              {"id"},
 	wire.ManageRemember:            {"id", "text"},
+	wire.ManageSetMemory:           {"id", "memory", "revision"},
 	wire.ManageAvatar:              {"id", "avatar"},
 	wire.ManageProfile:             {"id"},
 	wire.ManageSetProfile:          {"id", "instructions", "skills", "revision"},
@@ -51,7 +52,7 @@ func invalidManage(r wire.ManageRequest) string {
 		return "unknown management action"
 	}
 	given := map[string]bool{
-		"id": r.ID != "", "name": r.Name != "", "text": r.Text != "", "avatar": r.Avatar != nil,
+		"id": r.ID != "", "name": r.Name != "", "text": r.Text != "", "memory": r.Memory != nil, "avatar": r.Avatar != nil,
 		"instructions": r.Instructions != nil, "skills": r.Skills != nil, "revision": r.Revision != "",
 		"project_id": r.ProjectID != "", "objective": r.Objective != "", "responsibility_id": r.ResponsibilityID != "",
 		"server": r.Server != "", "definition": r.Definition != nil,
@@ -132,6 +133,8 @@ func (h *Host) manage(ctx context.Context, r wire.ManageRequest) (any, error) {
 		_, err = rt.RemoveAssistantByID(ctx, r.ID)
 	case wire.ManageRemember:
 		err = rt.Remember(ctx, r.ID, r.Text)
+	case wire.ManageSetMemory:
+		err = rt.SetAssistantMemory(ctx, r.ID, *r.Memory, r.Revision)
 	case wire.ManageAvatar:
 		err = rt.SetAssistantAvatarJSON(ctx, r.ID, string(r.Avatar))
 	case wire.ManageProfile:
@@ -193,6 +196,10 @@ func refusedManage(action wire.ManageAction, err error) *refusal {
 	}
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return &refusal{status: http.StatusInternalServerError, code: wire.CodeInternal, message: "the host stopped before the action finished; check what was saved"}
+	}
+	if errors.Is(err, runtime.ErrAssistantMemoryChanged) {
+		conflict.code = wire.CodeMemoryChanged
+		return conflict
 	}
 	if errors.Is(err, runtime.ErrAssistantProfileChanged) {
 		conflict.code = wire.CodeProfileChanged

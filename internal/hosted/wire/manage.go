@@ -20,9 +20,10 @@ type ManageAction string
 
 // The actions, each with the fields it takes and what it returns.
 const (
-	ManageDetail     ManageAction = "detail"      // ID -> runtime.AssistantDetailView
-	ManageCreate     ManageAction = "create"      // Name -> runtime.AssistantDetailView
-	ManageRemove     ManageAction = "remove"      // ID
+	ManageDetail     ManageAction = "detail" // ID -> runtime.AssistantDetailView
+	ManageCreate     ManageAction = "create" // Name -> runtime.AssistantDetailView
+	ManageRemove     ManageAction = "remove" // ID
+	ManageSetMemory  ManageAction = "set-memory"
 	ManageRemember   ManageAction = "remember"    // ID, Text
 	ManageAvatar     ManageAction = "avatar"      // ID, Avatar
 	ManageProfile    ManageAction = "profile"     // ID -> runtime.AssistantProfileView
@@ -58,9 +59,10 @@ func (a ManageAction) Changes() bool {
 type ManageRequest struct {
 	Action ManageAction `json:"action"`
 	// ID is the stable ID of an active assistant.
-	ID   string `json:"id,omitempty"`
-	Name string `json:"name,omitempty"`
-	Text string `json:"text,omitempty"`
+	ID     string  `json:"id,omitempty"`
+	Name   string  `json:"name,omitempty"`
+	Text   string  `json:"text,omitempty"`
+	Memory *string `json:"memory,omitempty"`
 	// Avatar is a preset or custom look, as `callosum assistant avatar` takes it.
 	Avatar json.RawMessage `json:"avatar,omitempty"`
 	// Instructions and Skills replace the profile loaded as Revision; an
@@ -80,6 +82,8 @@ type ManageRequest struct {
 }
 
 const (
+	// CodeMemoryChanged is a conflict with newer notes.
+	CodeMemoryChanged ErrorCode = "memory_changed"
 	// CodeProfileChanged is 409: the profile is no longer the one loaded.
 	CodeProfileChanged ErrorCode = "profile_changed"
 	// CodeManageRefused is 409: the saved state does not allow the change.

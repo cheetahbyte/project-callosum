@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/cheetahbyte/project-callosum/internal/inference"
@@ -129,4 +130,48 @@ func assertProfile(t *testing.T, rt *runtime.Runtime, id string, want runtime.As
 		t.Fatalf("profile = %+v, %v; want %+v", got, err, want)
 	}
 	return got
+}
+
+func TestSetAssistantMemoryChecksRevisionAndAllowsClearing(t *testing.T) {
+	ctx := t.Context()
+	opt := runtime.Options{DataDir: t.TempDir(), Workspace: t.TempDir(), UserHome: t.TempDir()}
+	rt := runtime.New(opt)
+	a := createAssistant(t, rt, "ada")
+	read := func() runtime.MemoryItem {
+		t.Helper()
+		d, err := runtime.New(opt).ReadAssistantByID(ctx, a.ID)
+		if err != nil || d.Memory.Revision == "" {
+			t.Fatalf("read memory: %+v, %v", d.Memory, err)
+		}
+		return d.Memory
+	}
+	empty := read()
+	if err := rt.SetAssistantMemory(ctx, a.ID, "first\n", empty.Revision); err != nil {
+		t.Fatal(err)
+	}
+	first := read()
+	if first.Text != "first\n" {
+		t.Fatal(first)
+	}
+	if err := rt.Remember(ctx, a.ID, "second"); err != nil {
+		t.Fatal(err)
+	}
+	if err := rt.SetAssistantMemory(ctx, a.ID, "lost", first.Revision); !errors.Is(err, runtime.ErrAssistantMemoryChanged) {
+		t.Fatalf("stale: %v", err)
+	}
+	both := read()
+	for _, bad := range []string{"a\x00b", strings.Repeat("ü", 32001)} {
+		if err := rt.SetAssistantMemory(ctx, a.ID, bad, both.Revision); !errors.Is(err, runtime.ErrAssistantTextInvalid) {
+			t.Fatalf("invalid: %v", err)
+		}
+	}
+	if got := read(); got.Text != "first\n\nsecond\n" {
+		t.Fatal(got)
+	}
+	if err := rt.SetAssistantMemory(ctx, a.ID, "", both.Revision); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(); got.Text != "" {
+		t.Fatal(got)
+	}
 }

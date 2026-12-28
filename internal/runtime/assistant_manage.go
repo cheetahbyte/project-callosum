@@ -18,6 +18,19 @@ import (
 // the assistant's files.
 var ErrAssistantTextInvalid = history.ErrInvalid
 
+// ErrAssistantMemoryChanged means another writer changed the notes.
+var ErrAssistantMemoryChanged = history.ErrAssistantMemoryChanged
+
+// SetAssistantMemory refuses stale edits, including clears.
+func (rt *Runtime) SetAssistantMemory(ctx context.Context, id, text, revision string) error {
+	store, err := rt.openStore(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = store.Close() }()
+	return store.SetAssistantMemory(ctx, id, text, revision)
+}
+
 // AssistantProfileView is a saved profile with the skills it can select.
 type AssistantProfileView struct {
 	AssistantProfile

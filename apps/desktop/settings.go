@@ -29,6 +29,7 @@ func settingsPages() []settingsPage {
 		{"account", "Account", "Account", "Connect this Mac to the Soma account its agents use", "soma sign in login server model disconnect", iconAccount, (*app).accountPage},
 		{"usage", "Account", "Usage", "See how much of your providers' limits is used", "limits provider subscription", iconUsage, (*app).usagePage},
 		{"general", "App", "General", "Choose how Callosum behaves on this Mac", "notifications sleep awake login permissions full access data folder menu bar update version", iconSettings, (*app).generalPage},
+		{"assistants", "App", "Assistants", "Choose an assistant to configure it on its own runtime", "instructions skills memory avatar projects profile", iconChat, (*app).assistantsPage},
 		{"appearance", "App", "Appearance", "Choose how Callosum looks", "dark light color mode theme glass sidebar avatar animation", iconAppearance, (*app).appearancePage},
 		{"shortcuts", "App", "Keyboard shortcuts", "Work without the mouse", "keys", iconKeyboard, (*app).shortcutsPage},
 		{"destinations", "App", "New chats", "Choose where new chats live and where their tools run", "destination runtime computer machine default project workspace mac mini", iconComputer, (*app).destinationsPage},
@@ -60,6 +61,7 @@ func (a *app) enterPage(page string) {
 }
 
 func (a *app) settingsView() {
+	ui.OnCleanup(func() { a.editingAssistant.Set(nil) })
 	pages := settingsPages()
 	bar := ui.Current().TitleBar()
 	ui.Shortcut(0, ui.KeyEscape, func() { a.settings.Set("") })
@@ -115,14 +117,24 @@ func (a *app) settingsView() {
 			ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 				ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(64, 32, 48, 32)).Children(func() {
 					ui.Column().Style(s.Width(s.Fill), s.MaxWidth(settingsWidth)).Children(func() {
-						ui.Text(page.title).Style(s.FontSize(24), s.LetterSpacing(-0.2))
-						ui.Text(page.about).Style(s.FontSize(14), s.TextColor(colMuted), s.Padding(8, 0, 0, 0))
-						page.view(a)
+						a.settingContent(page)
 					})
 				})
 			})
 		})
 	})
+}
+
+func (a *app) settingContent(page settingsPage) {
+	if page.id == "assistants" {
+		if p := a.editingAssistant.Get(); p != nil {
+			p.view(a)
+			return
+		}
+	}
+	ui.Text(page.title).Style(s.FontSize(24), s.LetterSpacing(-0.2))
+	ui.Text(page.about).Style(s.FontSize(14), s.TextColor(colMuted), s.Padding(8, 0, 0, 0))
+	page.view(a)
 }
 
 // settingGroup is a titled list of rows between hairlines.

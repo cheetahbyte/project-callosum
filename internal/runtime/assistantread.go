@@ -66,9 +66,10 @@ type (
 	// MemoryItem is the assistant's MEMORY.md. Problem says why Text could
 	// not be read; it is empty otherwise.
 	MemoryItem struct {
-		Text    string `json:"text"`
-		Path    string `json:"path"`
-		Problem string `json:"problem"`
+		Text     string `json:"text"`
+		Path     string `json:"path"`
+		Problem  string `json:"problem"`
+		Revision string `json:"revision,omitempty"`
 	}
 	// TriggerItem is one trigger. RunID and ConversationID are empty and
 	// Outcome is "not_accepted" while no run was accepted for the trigger.
@@ -122,6 +123,9 @@ func (rt *Runtime) ReadAssistant(ctx context.Context, name string) (AssistantDet
 		Memory:           MemoryItem{Text: v.Memory, Path: v.MemoryPath, Problem: v.MemoryProblem},
 		Responsibilities: make([]ResponsibilityItem, len(v.Responsibilities)),
 		Projects:         []AssistantProjectItem{},
+	}
+	if v.MemoryProblem == "" {
+		view.Memory.Revision = history.MemoryRevision(v.Memory)
 	}
 	projects, err := rt.assistantProjects(ctx, a.ID)
 	if err != nil && !errors.Is(err, ErrAssistantArchived) {

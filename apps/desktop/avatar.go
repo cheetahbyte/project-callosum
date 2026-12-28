@@ -68,7 +68,20 @@ func avatarIcon(look runtime.AvatarItem) *ui.SVG {
 	return avatarSVG(`fill="none" stroke="currentColor" stroke-width="7" stroke-linejoin="round"`, outline+`<g fill="currentColor" stroke="none">`+eyes+`</g>`)
 }
 
+func presetPicture(look runtime.AvatarItem) *ui.SVG {
+	outline, eyes, err := silhouette(look)
+	if err != nil {
+		return nil
+	}
+	return avatarSVG(`fill="`+avatarHex(look)+`"`, `<path d="`+outline+`"/><g fill="#171819">`+eyes+`</g>`)
+}
+
 func avatarPicture(look runtime.AvatarItem) *ui.SVG {
+	if look.CustomAvatar == nil && look.Shape != "" {
+		if pic := presetPicture(look); pic != nil {
+			return pic
+		}
+	}
 	outline, eyes := avatarShape(look)
 	if custom := look.CustomAvatar; custom != nil && custom.AvatarDetails != nil {
 		for _, feature := range custom.Features {
