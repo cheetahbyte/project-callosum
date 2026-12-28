@@ -362,7 +362,8 @@ Proposed extension to [the desktop](#mygo-desktop-0087), M8, #19. The reference 
 - A new chat gives the message a row above the controls. In a chat the composer is one row until the text wraps, and stays tall until the draft is empty.
 - Name the files an answer wrote under it, live and after a reload, and lead from there to the uncommitted changes. Do not show line counts for one answer: they are not recorded.
 - A finished answer sums its steps up in one line that opens into the single steps. Commentary stays out of it.
-- Start a chat outside any project, from Recents, the project menu or the command palette. These chats share one private folder, `chats` in the data directory, rather than the home directory, because a chat may change its folder without asking. They are listed under Recents and have no code review.
+- Projects and Recents collapse independently. Search temporarily reveals results in Recents and restores its previous state when closed.
+- Start a chat outside any project from the project menu or the command palette. These chats share one private folder, `chats` in the data directory, because a chat may change its folder without asking. They are listed under Recents and have no code review.
 - Sum a saved chat of this Mac up beside it: the uncommitted changes of its folder and the files sent in it. The summary is a column while the window has room, else its button opens it over the chat. Hiding it is remembered.
 - Keep tabs beside each chat, for its changes and for terminals. A terminal is the user's own login shell in the folder of the chat, not a tool of the agent: nothing in it reaches a model. It runs until its tab or the app closes, also while another chat is shown, and is not restored.
 

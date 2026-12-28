@@ -119,6 +119,7 @@ type app struct {
 	notice       *ui.Signal[string]
 	sidebarOpen  *ui.Signal[bool]
 	projectsOpen *ui.Signal[bool]
+	recentsOpen  *ui.Signal[bool]
 	searchOpen   *ui.Signal[bool]
 	query        *ui.Signal[string]
 	projectMenu  *ui.Signal[bool]
@@ -195,7 +196,7 @@ func newApp(ctx context.Context, back *backend, cfg *config) *app {
 		atLogin: ui.NewSignal(false), usageLoading: ui.NewSignal(false), usage: ui.NewSignalFunc[runtime.ProviderUsage](runtime.ProviderUsage{}, nil),
 		soma: ui.NewSignalFunc[runtime.SomaStatus](runtime.SomaStatus{}, nil), somaServer: ui.NewSignal(""),
 		enlarged: ui.NewSignal[*enlargedImage](nil),
-		notice:   ui.NewSignal(""), sidebarOpen: ui.NewSignal(true), projectsOpen: ui.NewSignal(true), searchOpen: ui.NewSignal(false),
+		notice:   ui.NewSignal(""), sidebarOpen: ui.NewSignal(true), projectsOpen: ui.NewSignal(true), recentsOpen: ui.NewSignal(true), searchOpen: ui.NewSignal(false),
 		query: ui.NewSignal(""), projectMenu: ui.NewSignal(false), modelMenu: ui.NewSignal(false),
 		assistants: newAssistants(), questions: ui.NewSignalFunc[[]*question](nil, slices.Equal), helpers: map[string]*chat{}, expanded: ui.NewSignalFunc(slices.Clone(cfg.Expanded), slices.Equal),
 		threads: ui.NewSignalFunc[[]projectThread](nil, slices.Equal),

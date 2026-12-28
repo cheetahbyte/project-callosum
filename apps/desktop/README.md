@@ -50,7 +50,7 @@ The first control above a new message says which runtime the chat lives on and, 
 
 The choice applies to that chat. Set defaults for all chats and for single projects in **Settings → New chats**. A chat keeps its place once it started, even if a default changes. If a place is unavailable, the message is refused and stays in the composer. Attachments, side chats and queued messages need a chat that lives on this Mac; attachments also need tools that run here. Skills are not available on a paired host.
 
-For a chat that belongs to no project, use the button beside **Recents** or choose **No project** above the message. These chats work in `~/.callosum/chats` and cannot use the skills of a project.
+Click **Recents** to collapse or expand the list. Search shows matching chats even when Recents is collapsed. To start a chat outside a project, choose **No project** above the message or find **New chat outside a project** in ⌘K. These chats work in `~/.callosum/chats` and cannot use the skills of a project.
 
 Press ⌘J for a terminal in the folder of the chat. Each chat has its own tabs for terminals and changes. A terminal keeps running while you look at something else and ends with its tab or the app.
 
