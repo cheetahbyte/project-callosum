@@ -1,6 +1,6 @@
 # Callosum for iPhone
 
-Talk to the assistants of a paired computer, answer their questions and read project chats. See [the spec](../../docs/specs/0088-ios-app.md) for what it covers so far.
+Talk to the assistants of a paired computer, answer their questions and read project chats. See [the spec](../../docs/specs/0011-clients.md#iphone-app-0088) for what it covers so far.
 
 `phone` is the app without its interface, in Go. `native` shows its state in SwiftUI inside a [MyGo](https://github.com/egoist/mygo) window and brings back what the user does.
 

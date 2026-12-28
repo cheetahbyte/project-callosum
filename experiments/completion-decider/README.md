@@ -129,4 +129,4 @@ Reproduce with `go run . -set specs -judge soma -out results/NAME.json`. It need
 
 ## Decision
 
-Keep failed and stale checks as hard rules in the runtime, whatever model is used. Take the criteria from the spec. Do not ask the model to find bugs. Start shadow mode with DeepSeek: it works at 0.5, is already available through Soma and was slightly better on Callosum's specs. The lead is two or three cases of 45 per run, so compare again on real cases, as proposed in [the proof spec](../../docs/specs/0090-proof.md).
+Keep failed and stale checks as hard rules in the runtime, whatever model is used. Take the criteria from the spec. Do not ask the model to find bugs. Start shadow mode with DeepSeek: it works at 0.5, is already available through Soma and was slightly better on Callosum's specs. The lead is two or three cases of 45 per run, so compare again on real cases, as proposed in [the proof spec](../../docs/specs/0001-execution-and-recovery.md#proof-for-finished-work-0090).

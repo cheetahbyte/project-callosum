@@ -1,6 +1,6 @@
 # Proof of done: does a judge add anything to mechanical checks?
 
-**Status:** stage 1 built and measured mechanically. No judge has run. The [proof spec](../../docs/specs/0090-proof.md) stays Proposed until stage 1 is decided.
+**Status:** stage 1 built and measured mechanically. No judge has run. The [proof spec](../../docs/specs/0001-execution-and-recovery.md#proof-for-finished-work-0090) stays Proposed until stage 1 is decided.
 
 **Question:** when an agent says it has implemented a spec, does a model judge catch unfinished work that mechanical checks miss, without rejecting finished work, at an acceptable number of tokens?
 
