@@ -2,6 +2,8 @@ package runtime
 
 import (
 	"context"
+	"errors"
+	"slices"
 
 	"github.com/cheetahbyte/project-callosum/internal/computer"
 	"github.com/cheetahbyte/project-callosum/internal/inference"
@@ -20,6 +22,29 @@ type remoteComputer struct {
 	hub                 ComputerHub
 	computer, workspace string
 	desktops            *desktopUse
+	attachments         []string
+}
+
+var errNotAttached = errors.New("only files attached to this conversation can be copied to the selected computer; nothing was sent")
+
+func (r remoteComputer) attached(source string) (string, error) {
+	if !slices.Contains(r.attachments, source) {
+		return "", errNotAttached
+	}
+	return source, nil
+}
+
+func attachmentPaths(current []inference.Attachment, prior []inference.Turn) []string {
+	var paths []string
+	for _, f := range current {
+		paths = append(paths, f.Path)
+	}
+	for _, turn := range prior {
+		for _, f := range turn.Attachments {
+			paths = append(paths, f.Path)
+		}
+	}
+	return paths
 }
 
 // remoteCapabilities maps each tool to what the Computer must advertise.
@@ -56,8 +81,11 @@ func (r remoteComputer) Handle(ctx context.Context, call inference.RemoteCall) (
 		Computer: r.computer, Capability: remoteCapabilities[call.Name], Workspace: r.workspace,
 		Args: call.Args, OperationID: call.OperationID,
 	}
-	if req.Capability == computer.CapDesktop {
+	switch req.Capability {
+	case computer.CapDesktop:
 		return r.desktops.desktop(ctx, call.RunID, req)
+	case computer.CapTransfer:
+		return remoteReport(sendFile(ctx, r.hub, req, r.attached))
 	}
 	return remoteReport(r.hub.Do(ctx, req, nil))
 }

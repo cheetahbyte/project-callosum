@@ -83,6 +83,14 @@ const (
 var pinnedDesktopSpec = spec(desktopName, "Use applications and windows on the desktop of the selected paired computer. "+desktopUse+
 	"Status denied means that computer does not offer its desktop. "+desktopLimits)
 
+var pinnedTransferSpec = specFields(transferName, "Copy a file the user attached to this conversation to a new path in the workspace of the selected paired computer. "+
+	"Attached files are stored on the runtime's machine, so copy one before using it with the other tools. It never overwrites. "+
+	"Status interrupted, cancelled or unknown means the copy may exist: check before repeating it.",
+	[]field{
+		{name: "source", required: true, nonEmpty: true, desc: "The exact path listed with the attached file. No other file can be copied."},
+		{name: "destination", required: true, nonEmpty: true, desc: "New path relative to the remote workspace root. It must not exist yet."},
+	})
+
 func isRemote(name string) bool {
 	switch name {
 	case discoverName, remoteShellName, transferName, desktopName:
