@@ -2,6 +2,14 @@
 
 These notes ship with the update, readable by anyone with its address: they show in the update window and on the release page.
 
+## 0.2.2
+
+- Ask an agent to attach a screenshot, PDF or other file to its reply. The chat keeps a copy even if the original moves or the Computer disconnects.
+- Click an image to enlarge it, preview a document with Quick Look, or use Copy and Save As.
+- Chats pinned to a paired Computer can now use its desktop controls when available.
+
+For remote files, update the runtime, Computer hub and connector too. Let active work finish before restarting them.
+
 ## 0.2.1
 
 - Choose where a new chat lives and where its tools run. For example, keep your chat on this Mac and run commands in a paired Mac mini’s workspace. Files aren’t copied between computers.
