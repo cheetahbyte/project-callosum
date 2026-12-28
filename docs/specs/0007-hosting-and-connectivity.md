@@ -22,7 +22,7 @@ Local hosted connectivity, remote clients, background chats, desktop runtime rea
 
 **Status:** Proposed; durable host and `callosum host` CLI implemented, pending integration · **Issue:** [#12](https://github.com/cheetahbyte/project-callosum/issues/12) · **Milestone:** M4.1
 
-A hosted runtime on this machine owns an inference run. Two local clients observe the same run, either can disconnect and resume by cursor, and no reconnect or resend causes a second model request. See the [roadmap](../roadmap.md), [execution ownership](../adr/0003-execution-ownership.md), [run lifecycle](../adr/0006-run-lifecycle.md), [trusted agents](../adr/0011-trusted-agents.md) and [Communication and synchronization](../../README.md#communication-and-synchronization). [Plan](../plans/2026-12-20-hosted.md).
+A hosted runtime on this machine owns an inference run. Two local clients observe the same run, either can disconnect and resume by cursor, and no reconnect or resend causes a second model request. See the [roadmap](../roadmap.md), [execution ownership](../adr/0003-execution-ownership.md), [run lifecycle](../adr/0006-run-lifecycle.md), [trusted agents](../adr/0011-trusted-agents.md) and [Communication and synchronization](../architecture.md#communication-and-synchronization). [Plan](../plans/2026-12-20-hosted.md).
 
 ### Contract
 
@@ -122,7 +122,7 @@ Proof: [acceptance](../../internal/hosted/acceptance_test.go), [durable host](..
 
 **Status:** Proposed, with the [decisions](#decisions) below recorded. Transport and [operator access](#operator-access) are implemented on the M4.1 host; the OpenAPI contract and full acceptance are [still needed](#integration-still-needed). · **Issue:** [#13](https://github.com/cheetahbyte/project-callosum/issues/13) · **Milestone:** M4.2
 
-From a second machine, start, observe, steer and stop a durable run hosted by a running Callosum runtime, while a local client watches the same run. A client can drop the connection, reconnect and catch up without duplicating work or silently missing outcomes. Builds on M4.1 hosted runs (a private Unix socket, specified separately). See the [roadmap](../roadmap.md), [execution ownership](../adr/0003-execution-ownership.md), [run lifecycle](../adr/0006-run-lifecycle.md), [trusted agents](../adr/0011-trusted-agents.md) and [Communication and synchronization](../../README.md#communication-and-synchronization).
+From a second machine, start, observe, steer and stop a durable run hosted by a running Callosum runtime, while a local client watches the same run. A client can drop the connection, reconnect and catch up without duplicating work or silently missing outcomes. Builds on M4.1 hosted runs (a private Unix socket, specified separately). See the [roadmap](../roadmap.md), [execution ownership](../adr/0003-execution-ownership.md), [run lifecycle](../adr/0006-run-lifecycle.md), [trusted agents](../adr/0011-trusted-agents.md) and [Communication and synchronization](../architecture.md#communication-and-synchronization).
 
 ### Relationship to M4.1
 

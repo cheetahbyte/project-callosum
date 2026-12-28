@@ -31,7 +31,7 @@ Run `mise run preview:today` for a disposable Today and Feedback demo. Open Mira
 
 **Automations** lets an assistant act on a failed build without a message from you. Choose **New rule**, pick the sources and an active responsibility, and optionally name one branch or job. **Recent events** says what each event started, or why it started nothing. **Open** leads to the saved investigation, and **Show in Automations** leads back. Use a rule’s **⋯** menu to remove it; accepted work continues.
 
-The app opens no port. CI webhooks arrive only while you run `callosum assistant listen-events` in the project folder, and local builds only count when you follow them with `callosum assistant watch-build JOB_ID`. See [event triggers](../../README.md#investigate-build-failures) for signing and setup.
+The app opens no port. CI webhooks arrive only while you run `callosum assistant listen-events` in the project folder, and local builds only count when you follow them with `callosum assistant watch-build JOB_ID`. See [event triggers](../../docs/cli.md#investigate-build-failures) for signing and setup.
 
 Try it with `mise run preview:events`, a disposable project with a scripted assistant. The **Demo** bar at the bottom sends a signed webhook to a real local listener, repeats it, or runs a local check that really fails. **Reopen app** starts the interface again from the saved data. Everything is deleted when you quit.
 
@@ -41,7 +41,7 @@ Click a project name for its sessions and workspaces, or click the folder icon t
 
 The gear beside **Workspaces** opens automatic cleanup settings. The default setup keeps local branches and doesn’t contact GitHub. Use a workspace’s **⋯** menu to exclude it from automatic cleanup or allow it again. Expand **Archived workspaces** and choose **Restore workspace** to bring a checkout back. Restored workspaces stay excluded until you allow cleanup again.
 
-For custom grace periods, local branch deletion and GitHub squash checks, see [automatic workspace cleanup](../../README.md#automatic-workspace-cleanup). Try the controls in a disposable project with `mise run preview:workspaces`.
+For custom grace periods, local branch deletion and GitHub squash checks, see [automatic workspace cleanup](../../docs/cli.md#automatic-workspace-cleanup). Try the controls in a disposable project with `mise run preview:workspaces`.
 
 Press ⌘K to search chats, assistants, actions, and local Git project filenames. Use the arrow keys and Return, or Escape to return to the draft. File results reveal the file in Finder without opening or attaching it. The list excludes ignored untracked files, and very large projects may show partial results.
 

@@ -20,7 +20,7 @@ Paired Computers, Computer integration, chat destination selection, parallel che
 
 This document describes the original `computer serve` and `runtime run` file-only workflow. [0077](#paired-computers-0077) extends it with discovery, shell, transfer and desktop control through `computer connect`, without changing existing file-only invocations.
 
-A user explicitly pairs a remote Computer with a Runtime. The Computer dials out and advertises the Capabilities it actually provides. An agent run that selects it can list and read its exposed Workspaces and edit existing text files where the Computer advertises `fs.edit`. See the [README](../../README.md#computers-and-capabilities), [trusted agents](../adr/0011-trusted-agents.md) and [execution ownership](../adr/0003-execution-ownership.md).
+A user explicitly pairs a remote Computer with a Runtime. The Computer dials out and advertises the Capabilities it actually provides. An agent run that selects it can list and read its exposed Workspaces and edit existing text files where the Computer advertises `fs.edit`. See the [architecture](../architecture.md#computers-and-capabilities), [trusted agents](../adr/0011-trusted-agents.md) and [execution ownership](../adr/0003-execution-ownership.md).
 
 ### Authority
 
@@ -151,7 +151,7 @@ Reviewing committed history, staging, editing or discarding changes, showing ign
 
 **Status:** Proposed; implemented and verified locally (see [Proof](#proof)), not yet seen on screen · **Milestone:** M8 ([#15](https://github.com/cheetahbyte/project-callosum/issues/15), [#19](https://github.com/cheetahbyte/project-callosum/issues/19))
 
-While an agent works in one checkout, the user starts a second assignment in a separate, clean checkout of the same repository, from the desktop app, reviews exactly what it changed and moves between the two. Evidence: [Git worktrees](../adr/0007-git-worktrees.md), the [single-writer rule](../../README.md#computers-and-capabilities), [trusted agents](../adr/0011-trusted-agents.md), [the ADE](0011-clients.md#native-desktop-ade-0022). The workspace code is adapted from the unmerged `callosum/m5-workspaces` branch (52cd1cf), without its removal.
+While an agent works in one checkout, the user starts a second assignment in a separate, clean checkout of the same repository, from the desktop app, reviews exactly what it changed and moves between the two. Evidence: [Git worktrees](../adr/0007-git-worktrees.md), the [single-writer rule](../architecture.md#computers-and-capabilities), [trusted agents](../adr/0011-trusted-agents.md), [the ADE](0011-clients.md#native-desktop-ade-0022). The workspace code is adapted from the unmerged `callosum/m5-workspaces` branch (52cd1cf), without its removal.
 
 ### User outcome
 

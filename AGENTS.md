@@ -7,7 +7,7 @@
 - For assistant automation, name the triggering event, the recipient and the observable result. Test that the assistant acts without another user message and that the result survives reload. A UI status or a flag in the next prompt is not proof of delivery. Ask before trading away requested behavior to save cost or complexity.
 - For a new capability, follow [the specification workflow](docs/specs/README.md). Check [the roadmap](docs/roadmap.md) for scope.
 - Read [PRODUCT.md](PRODUCT.md) before changing run lifetimes, cancellation or stall handling. Record agreed product decisions there with their rationale.
-- Before changing behavior, check the relevant section of [README.md](README.md) and its linked decisions. Use [GLOSSARY.md](GLOSSARY.md) when naming domain concepts.
+- Before changing behavior, check the relevant section of [architecture](docs/architecture.md), [CLI and workflows](docs/cli.md) and their linked decisions. Use [GLOSSARY.md](GLOSSARY.md) when naming domain concepts.
 - For tooling, dependencies, configuration or benchmarks, see [the engineering guide](docs/engineering.md). For model-dependent experiments, see [experiments](experiments/README.md).
 - For a new run path, test what a user can observe during progress, failure and recovery. Correlate effects with the run without logging secrets or defeating ephemeral mode.
 - During development, including delegated work, run focused tests for the behavior you change. For concurrency changes, exercise the affected behavior with focused tests. Never run the race suite or delegate it, even if an older plan calls for it. For documentation-only edits, check the diff and relevant links or commands.

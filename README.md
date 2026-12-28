@@ -26,7 +26,7 @@ Run `./callosum` with no prompt on a terminal for an interactive session, `./cal
 
 ## Documentation
 
-- [Specifications](docs/specs/README.md) · [Decisions (ADRs)](docs/adr/) · [Roadmap](docs/roadmap.md)
-- [Engineering guide](docs/engineering.md) · [Glossary](GLOSSARY.md) · [Experiments](experiments/README.md)
+- [CLI and workflows](docs/cli.md) · [Architecture](docs/architecture.md) · [Specifications](docs/specs/README.md) · [Decisions (ADRs)](docs/adr/)
+- [Engineering guide](docs/engineering.md) · [Roadmap](docs/roadmap.md) · [Glossary](GLOSSARY.md) · [Experiments](experiments/README.md)
 - [Computers](docs/computers.md) · [Background services](docs/background-services.md) · [Managed hosting](docs/managed-hosting.md)
 - [Mac app](apps/desktop/README.md) · [iPhone app](apps/ios/README.md) · [Website](apps/website/README.md)

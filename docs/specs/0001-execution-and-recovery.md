@@ -107,7 +107,7 @@ Conversation reopening and automatic continuation, multi-client interaction, par
 
 **Status:** Proposed · **Milestone:** M1
 
-From the first model request, including an execution that never reaches a tool, a user can tell what started the run, what is happening or blocking it, what changed and what remains uncertain. This works in the standalone terminal without a daemon, an external database or a monitoring service. See the [product commitments](../../README.md#observability), [M1 roadmap](../roadmap.md#first-m1-slice) and [sibling research](../research/observability.md).
+From the first model request, including an execution that never reaches a tool, a user can tell what started the run, what is happening or blocking it, what changed and what remains uncertain. This works in the standalone terminal without a daemon, an external database or a monitoring service. See the [product commitments](../architecture.md#observability), [M1 roadmap](../roadmap.md#first-m1-slice) and [sibling research](../research/observability.md).
 
 ### Acceptance criteria
 
