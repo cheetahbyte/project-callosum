@@ -2,6 +2,14 @@
 
 These notes ship with the update, readable by anyone with its address: they show in the update window and on the release page.
 
+## 0.2.3
+
+- See what a coding chat is doing and when it last made progress. If it stops, Callosum keeps the failure reason.
+- If a coding chat disconnects, Callosum follows the existing run when it reconnects instead of sending your request again.
+- A chat pinned to a paired Computer can copy files you attached in that conversation into the selected workspace.
+
+For remote chats and files, update the runtime, Computer hub and connector too. Let active work finish before restarting them.
+
 ## 0.2.2
 
 - Ask an agent to attach a screenshot, PDF or other file to its reply. The chat keeps a copy even if the original moves or the Computer disconnects.
