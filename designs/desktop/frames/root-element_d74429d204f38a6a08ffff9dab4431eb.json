@@ -1,0 +1,380 @@
+{
+  "element_05fc809df9d478276481bc60b85631eb": {
+    "kind": "element",
+    "id": "element_05fc809df9d478276481bc60b85631eb",
+    "parentId": "element_6624795b769fd73a6481bc60626431eb",
+    "order": 1.0,
+    "namespace": "svg",
+    "tag": "svg",
+    "attributes": {
+      "width": "36",
+      "height": "36",
+      "xmlns": "http://www.w3.org/2000/svg",
+      "viewBox": "0 0 24 24",
+      "fill": "none",
+      "stroke": "#fff",
+      "stroke-width": "1.8",
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round"
+    },
+    "styles": {
+      "display": "block",
+      "transform": "rotate(0deg)"
+    }
+  },
+  "element_1630bed1fc7eb1b76481bc62661631eb": {
+    "kind": "element",
+    "id": "element_1630bed1fc7eb1b76481bc62661631eb",
+    "parentId": "element_507a0e0bf940a88e0900024f4e2c31eb",
+    "order": 5.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "open Callosum. Relaunch now to start using it."
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "102px",
+      "top": "53.621px",
+      "width": "284.027px",
+      "height": "15.311px",
+      "white-space": "pre",
+      "font-family": "SF Pro",
+      "font-size": "13px",
+      "font-weight": "400",
+      "line-height": "15.311px",
+      "letter-spacing": "0px",
+      "color": "#1d1d1fff"
+    }
+  },
+  "element_41839428f8a06d496481bc60ef0a31eb": {
+    "kind": "element",
+    "id": "element_41839428f8a06d496481bc60ef0a31eb",
+    "parentId": "element_a3cb0ae6796af47c6481bc60d79831eb",
+    "order": 1.0,
+    "namespace": "svg",
+    "tag": "path",
+    "attributes": {
+      "d": "M21 9.85V13.8C18.52 16.48 17 20.06 17 24C17 27.94 18.52 31.52 21 34.2V38.15C19.44 38.7 17.75 39 16 39C7.72 39 1 32.28 1 24C1 15.72 7.72 9 16 9C17.75 9 19.44 9.3 21 9.85Z"
+    },
+    "styles": {}
+  },
+  "element_507a0e0bf940a88e0900024f4e2c31eb": {
+    "kind": "element",
+    "id": "element_507a0e0bf940a88e0900024f4e2c31eb",
+    "parentId": "element_d74429d204f38a6a08ffff9dab4431eb",
+    "order": 1024.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Software Update · Ready"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "0px",
+      "top": "0px",
+      "width": "480px",
+      "height": "148px",
+      "overflow": "hidden",
+      "background": "white",
+      "-webkit-font-smoothing": "antialiased"
+    }
+  },
+  "element_53c6425cfed3a1696481bc62bc0a31eb": {
+    "kind": "element",
+    "id": "element_53c6425cfed3a1696481bc62bc0a31eb",
+    "parentId": "element_507a0e0bf940a88e0900024f4e2c31eb",
+    "order": 6.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Shadow"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "252px",
+      "top": "105px",
+      "width": "84px",
+      "height": "24px",
+      "border-radius": "6px 6px 6px 6px",
+      "box-shadow": "0 0 1px #00000014"
+    }
+  },
+  "element_6624795b769fd73a6481bc60626431eb": {
+    "kind": "element",
+    "id": "element_6624795b769fd73a6481bc60626431eb",
+    "parentId": "element_507a0e0bf940a88e0900024f4e2c31eb",
+    "order": 2.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Callosum"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "26.5px",
+      "top": "24.5px",
+      "width": "51px",
+      "height": "51px",
+      "background": "linear-gradient(#292929,#000)",
+      "border-radius": "13px",
+      "box-shadow": "0 1px 2px #0003",
+      "padding": "7.5px"
+    }
+  },
+  "element_7abce2c3436970526481bc64331431eb": {
+    "kind": "element",
+    "id": "element_7abce2c3436970526481bc64331431eb",
+    "parentId": "element_507a0e0bf940a88e0900024f4e2c31eb",
+    "order": 10.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Relaunch Now"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "359.831px",
+      "top": "109.345px",
+      "width": "90.169px",
+      "height": "15.311px",
+      "white-space": "pre",
+      "font-family": "SF Pro",
+      "font-size": "13px",
+      "font-weight": "360",
+      "line-height": "15.311px",
+      "letter-spacing": "0.03px",
+      "color": "#ffffffff"
+    }
+  },
+  "element_8d1299bbfb0b2a9b6481bc6173de31eb": {
+    "kind": "element",
+    "id": "element_8d1299bbfb0b2a9b6481bc6173de31eb",
+    "parentId": "element_507a0e0bf940a88e0900024f4e2c31eb",
+    "order": 3.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Ready to Relaunch"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "102px",
+      "top": "19px",
+      "width": "123.564px",
+      "height": "15.311px",
+      "white-space": "pre",
+      "font-family": "SF Pro",
+      "font-size": "13px",
+      "font-weight": "700",
+      "line-height": "15.311px",
+      "letter-spacing": "0px",
+      "color": "#1d1d1fff"
+    }
+  },
+  "element_9f5557efc1480f536481bc63778e31eb": {
+    "kind": "element",
+    "id": "element_9f5557efc1480f536481bc63778e31eb",
+    "parentId": "element_507a0e0bf940a88e0900024f4e2c31eb",
+    "order": 8.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Later"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "278.241px",
+      "top": "109.345px",
+      "width": "35.18px",
+      "height": "15.311px",
+      "white-space": "pre",
+      "font-family": "SF Pro",
+      "font-size": "13px",
+      "font-weight": "400",
+      "line-height": "15.311px",
+      "letter-spacing": "0px",
+      "color": "#1d1d1fff"
+    }
+  },
+  "element_a3cb0ae6796af47c6481bc60d79831eb": {
+    "kind": "element",
+    "id": "element_a3cb0ae6796af47c6481bc60d79831eb",
+    "parentId": "element_05fc809df9d478276481bc60b85631eb",
+    "order": 1.0,
+    "namespace": "svg",
+    "tag": "g",
+    "attributes": {
+      "transform": "scale(.5)",
+      "stroke": "none",
+      "fill": "#fff"
+    },
+    "styles": {}
+  },
+  "element_caa1ad46fd89fc656481bc61f0e231eb": {
+    "kind": "element",
+    "id": "element_caa1ad46fd89fc656481bc61f0e231eb",
+    "parentId": "element_507a0e0bf940a88e0900024f4e2c31eb",
+    "order": 4.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Callosum 0.2.4 is installed and starts the next time you"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "102px",
+      "top": "38.311px",
+      "width": "334.002px",
+      "height": "15.311px",
+      "white-space": "pre",
+      "font-family": "SF Pro",
+      "font-size": "13px",
+      "font-weight": "400",
+      "line-height": "15.311px",
+      "letter-spacing": "0px",
+      "color": "#1d1d1fff"
+    }
+  },
+  "element_d74429d204f38a6a08ffff9dab4431eb": {
+    "kind": "element",
+    "id": "element_d74429d204f38a6a08ffff9dab4431eb",
+    "parentId": "element_5c463a774dbfc8f708eaf0105b3631eb",
+    "order": 38912.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Software Update · Ready"
+    },
+    "styles": {
+      "position": "absolute",
+      "width": "480px",
+      "height": "148px",
+      "background": "#ffffff",
+      "overflow": "hidden",
+      "left": "850px",
+      "top": "21220px"
+    }
+  },
+  "element_dce45b7ac03cc59d6481bc63d55231eb": {
+    "kind": "element",
+    "id": "element_dce45b7ac03cc59d6481bc63d55231eb",
+    "parentId": "element_507a0e0bf940a88e0900024f4e2c31eb",
+    "order": 9.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Button"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "346px",
+      "top": "104px",
+      "width": "114px",
+      "height": "24px",
+      "background": "#007affff",
+      "border-radius": "6px 6px 6px 6px"
+    }
+  },
+  "element_ef5a1e717bf5e90e6481bc60feac31eb": {
+    "kind": "element",
+    "id": "element_ef5a1e717bf5e90e6481bc60feac31eb",
+    "parentId": "element_a3cb0ae6796af47c6481bc60d79831eb",
+    "order": 2.0,
+    "namespace": "svg",
+    "tag": "path",
+    "attributes": {
+      "d": "M31 24C31 20.06 29.48 16.48 27 13.8V9.85C28.56 9.3 30.25 9 32 9C40.28 9 47 15.72 47 24C47 32.28 40.28 39 32 39C30.25 39 28.56 38.7 27 38.15V34.2C29.48 31.52 31 27.94 31 24Z"
+    },
+    "styles": {}
+  },
+  "element_f19ecda57e1ef41e6481bc6319cc31eb": {
+    "kind": "element",
+    "id": "element_f19ecda57e1ef41e6481bc6319cc31eb",
+    "parentId": "element_507a0e0bf940a88e0900024f4e2c31eb",
+    "order": 7.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Button"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "252px",
+      "top": "104px",
+      "width": "84px",
+      "height": "24px",
+      "background": "#ffffffff",
+      "border-radius": "6px 6px 6px 6px",
+      "border-style": "solid",
+      "border-color": "#00000026",
+      "border-width": "1px 1px 1px 1px"
+    }
+  },
+  "element_f86dff12f74912e56481bc5ff50231eb": {
+    "kind": "element",
+    "id": "element_f86dff12f74912e56481bc5ff50231eb",
+    "parentId": "element_507a0e0bf940a88e0900024f4e2c31eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Window"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "0px",
+      "top": "0px",
+      "width": "480px",
+      "height": "148px",
+      "background": "#ecececff",
+      "border-radius": "0px 0px 0px 0px"
+    }
+  },
+  "text_188b6c05c29384376481bc6442b631eb": {
+    "kind": "text",
+    "id": "text_188b6c05c29384376481bc6442b631eb",
+    "parentId": "element_7abce2c3436970526481bc64331431eb",
+    "order": 1.0,
+    "text": "Relaunch Now"
+  },
+  "text_2ce923fc7a408b286481bc618b5031eb": {
+    "kind": "text",
+    "id": "text_2ce923fc7a408b286481bc618b5031eb",
+    "parentId": "element_8d1299bbfb0b2a9b6481bc6173de31eb",
+    "order": 1.0,
+    "text": "Ready to Relaunch"
+  },
+  "text_3d2dd13040f3b6d06481bc638f0031eb": {
+    "kind": "text",
+    "id": "text_3d2dd13040f3b6d06481bc638f0031eb",
+    "parentId": "element_9f5557efc1480f536481bc63778e31eb",
+    "order": 1.0,
+    "text": "Later"
+  },
+  "text_6878348f7d3444826481bc62085431eb": {
+    "kind": "text",
+    "id": "text_6878348f7d3444826481bc62085431eb",
+    "parentId": "element_caa1ad46fd89fc656481bc61f0e231eb",
+    "order": 1.0,
+    "text": "Callosum 0.2.4 is installed and starts the next time you"
+  },
+  "text_b40f381a7fa93a0c6481bc6275b831eb": {
+    "kind": "text",
+    "id": "text_b40f381a7fa93a0c6481bc6275b831eb",
+    "parentId": "element_1630bed1fc7eb1b76481bc62661631eb",
+    "order": 1.0,
+    "text": "open Callosum. Relaunch now to start using it."
+  }
+}

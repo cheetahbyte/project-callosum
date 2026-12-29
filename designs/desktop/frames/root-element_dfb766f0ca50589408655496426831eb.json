@@ -1,0 +1,105 @@
+{
+  "element_4402c8efd282fc0e095969144c6c31eb": {
+    "kind": "element",
+    "id": "element_4402c8efd282fc0e095969144c6c31eb",
+    "parentId": "element_b91ef5c47769052308655527958e31eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Surfaces",
+      "src": "/api/asset/asset_8387b2cb94983cf4093b697605a831eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "0px",
+      "top": "0px",
+      "width": "340.0px",
+      "height": "122.0px",
+      "max-width": "none"
+    }
+  },
+  "element_8191dd60d029c4f8095969146bb031eb": {
+    "kind": "element",
+    "id": "element_8191dd60d029c4f8095969146bb031eb",
+    "parentId": "element_e3d9432651dc74fb0959691463de31eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_10351083662d2ef208feef817b3431eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-122.5px",
+      "top": "-78.5px",
+      "width": "340.0px",
+      "height": "122.0px",
+      "max-width": "none"
+    }
+  },
+  "element_b91ef5c47769052308655527958e31eb": {
+    "kind": "element",
+    "id": "element_b91ef5c47769052308655527958e31eb",
+    "parentId": "element_dfb766f0ca50589408655496426831eb",
+    "order": 1024.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Menu bar · No assistant"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "0.0px",
+      "top": "0.0px",
+      "width": "340.0px",
+      "height": "122.0px",
+      "overflow": "hidden",
+      "font-family": "-apple-system,system-ui,sans-serif"
+    }
+  },
+  "element_dfb766f0ca50589408655496426831eb": {
+    "kind": "element",
+    "id": "element_dfb766f0ca50589408655496426831eb",
+    "parentId": null,
+    "order": 34816.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Menu bar · No assistant"
+    },
+    "styles": {
+      "position": "absolute",
+      "background": "#ffffff",
+      "overflow": "hidden",
+      "width": "340px",
+      "height": "122px",
+      "left": "50px",
+      "top": "20620px"
+    }
+  },
+  "element_e3d9432651dc74fb0959691463de31eb": {
+    "kind": "element",
+    "id": "element_e3d9432651dc74fb0959691463de31eb",
+    "parentId": "element_b91ef5c47769052308655527958e31eb",
+    "order": 2.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Open Callosum"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "122.5px",
+      "top": "78.5px",
+      "width": "95.0px",
+      "height": "14.5px",
+      "overflow": "hidden"
+    }
+  }
+}

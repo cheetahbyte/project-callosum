@@ -1,0 +1,146 @@
+{
+  "element_000b194d7b9b0e38095a9410acf031eb": {
+    "kind": "element",
+    "id": "element_000b194d7b9b0e38095a9410acf031eb",
+    "parentId": "element_50d31447dc868269086562ebc24a31eb",
+    "order": 2.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "OK"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "408.5px",
+      "top": "110.5px",
+      "width": "19.5px",
+      "height": "12.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_4d9aedc07a2016f2095a9410cc3431eb": {
+    "kind": "element",
+    "id": "element_4d9aedc07a2016f2095a9410cc3431eb",
+    "parentId": "element_50d31447dc868269086562ebc24a31eb",
+    "order": 3.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Update Error!"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "102.0px",
+      "top": "20.0px",
+      "width": "87.5px",
+      "height": "14.5px",
+      "overflow": "hidden"
+    }
+  },
+  "element_50d31447dc868269086562ebc24a31eb": {
+    "kind": "element",
+    "id": "element_50d31447dc868269086562ebc24a31eb",
+    "parentId": "element_757589744107c9a2086562284b3431eb",
+    "order": 1024.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Software Update · Error"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "0.0px",
+      "top": "0.0px",
+      "width": "480.0px",
+      "height": "148.0px",
+      "overflow": "hidden",
+      "font-family": "-apple-system,system-ui,sans-serif"
+    }
+  },
+  "element_623c9f13f84f664b095a9410957e31eb": {
+    "kind": "element",
+    "id": "element_623c9f13f84f664b095a9410957e31eb",
+    "parentId": "element_50d31447dc868269086562ebc24a31eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Surfaces",
+      "src": "/api/asset/asset_66eba6d964934684093d9448254831eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "0px",
+      "top": "0px",
+      "width": "480.0px",
+      "height": "148.0px",
+      "max-width": "none"
+    }
+  },
+  "element_757589744107c9a2086562284b3431eb": {
+    "kind": "element",
+    "id": "element_757589744107c9a2086562284b3431eb",
+    "parentId": null,
+    "order": 41984.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Software Update · Error"
+    },
+    "styles": {
+      "position": "absolute",
+      "background": "#ffffff",
+      "overflow": "hidden",
+      "width": "480px",
+      "height": "148px",
+      "left": "2450px",
+      "top": "21220px"
+    }
+  },
+  "element_afc39386fad5829d095a9410bc9231eb": {
+    "kind": "element",
+    "id": "element_afc39386fad5829d095a9410bc9231eb",
+    "parentId": "element_000b194d7b9b0e38095a9410acf031eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_49ab5fff5710a2970900707ff45631eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-408.5px",
+      "top": "-110.5px",
+      "width": "480.0px",
+      "height": "148.0px",
+      "max-width": "none"
+    }
+  },
+  "element_eb516439e57a9b17095a9410dbd631eb": {
+    "kind": "element",
+    "id": "element_eb516439e57a9b17095a9410dbd631eb",
+    "parentId": "element_4d9aedc07a2016f2095a9410cc3431eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_49ab5fff5710a2970900707ff45631eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-102.0px",
+      "top": "-20.0px",
+      "width": "480.0px",
+      "height": "148.0px",
+      "max-width": "none"
+    }
+  }
+}

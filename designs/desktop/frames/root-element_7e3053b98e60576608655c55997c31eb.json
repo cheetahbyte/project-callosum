@@ -1,0 +1,187 @@
+{
+  "element_1fa9ba364d789a4e095a12f6792c31eb": {
+    "kind": "element",
+    "id": "element_1fa9ba364d789a4e095a12f6792c31eb",
+    "parentId": "element_71d123fccdcd1689095a12f6698a31eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_4e2640c81bf90fb608ffcbd4d53c31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-396.5px",
+      "top": "-110.0px",
+      "width": "480.0px",
+      "height": "148.0px",
+      "max-width": "none"
+    }
+  },
+  "element_599fbe8d30462bed08655cd909f231eb": {
+    "kind": "element",
+    "id": "element_599fbe8d30462bed08655cd909f231eb",
+    "parentId": "element_7e3053b98e60576608655c55997c31eb",
+    "order": 1024.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Software Update · Downloading"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "0.0px",
+      "top": "0.0px",
+      "width": "480.0px",
+      "height": "148.0px",
+      "overflow": "hidden",
+      "font-family": "-apple-system,system-ui,sans-serif"
+    }
+  },
+  "element_5b388ea94bed92d8095a12f6987031eb": {
+    "kind": "element",
+    "id": "element_5b388ea94bed92d8095a12f6987031eb",
+    "parentId": "element_bd60346fca36020b095a12f680fe31eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_4e2640c81bf90fb608ffcbd4d53c31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-101.5px",
+      "top": "-39.0px",
+      "width": "480.0px",
+      "height": "148.0px",
+      "max-width": "none"
+    }
+  },
+  "element_71d123fccdcd1689095a12f6698a31eb": {
+    "kind": "element",
+    "id": "element_71d123fccdcd1689095a12f6698a31eb",
+    "parentId": "element_599fbe8d30462bed08655cd909f231eb",
+    "order": 2.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Cancel"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "396.5px",
+      "top": "110.0px",
+      "width": "42.5px",
+      "height": "12.5px",
+      "overflow": "hidden"
+    }
+  },
+  "element_7e3053b98e60576608655c55997c31eb": {
+    "kind": "element",
+    "id": "element_7e3053b98e60576608655c55997c31eb",
+    "parentId": null,
+    "order": 38912.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Software Update · Downloading"
+    },
+    "styles": {
+      "position": "absolute",
+      "background": "#ffffff",
+      "overflow": "hidden",
+      "width": "480px",
+      "height": "148px",
+      "left": "50px",
+      "top": "21220px"
+    }
+  },
+  "element_98cf835c485766fa095a12f6afe431eb": {
+    "kind": "element",
+    "id": "element_98cf835c485766fa095a12f6afe431eb",
+    "parentId": "element_faf708e2c89b1a85095a12f6a04231eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_4e2640c81bf90fb608ffcbd4d53c31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-102.0px",
+      "top": "-19.5px",
+      "width": "480.0px",
+      "height": "148.0px",
+      "max-width": "none"
+    }
+  },
+  "element_bd60346fca36020b095a12f680fe31eb": {
+    "kind": "element",
+    "id": "element_bd60346fca36020b095a12f680fe31eb",
+    "parentId": "element_599fbe8d30462bed08655cd909f231eb",
+    "order": 3.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "24.0 MB of 40.0 MB"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "101.5px",
+      "top": "39.0px",
+      "width": "121.0px",
+      "height": "12.5px",
+      "overflow": "hidden"
+    }
+  },
+  "element_d21aa9834c17ad5c095a12f6521831eb": {
+    "kind": "element",
+    "id": "element_d21aa9834c17ad5c095a12f6521831eb",
+    "parentId": "element_599fbe8d30462bed08655cd909f231eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Surfaces",
+      "src": "/api/asset/asset_71ea3e438a5e76a8093ca6ca895031eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "0px",
+      "top": "0px",
+      "width": "480.0px",
+      "height": "148.0px",
+      "max-width": "none"
+    }
+  },
+  "element_faf708e2c89b1a85095a12f6a04231eb": {
+    "kind": "element",
+    "id": "element_faf708e2c89b1a85095a12f6a04231eb",
+    "parentId": "element_599fbe8d30462bed08655cd909f231eb",
+    "order": 4.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Downloading update…"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "102.0px",
+      "top": "19.5px",
+      "width": "145.0px",
+      "height": "15.0px",
+      "overflow": "hidden"
+    }
+  }
+}

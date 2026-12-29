@@ -1,0 +1,20 @@
+{
+  "element_5c463a774dbfc8f708eaf0105b3631eb": {
+    "kind": "element",
+    "id": "element_5c463a774dbfc8f708eaf0105b3631eb",
+    "parentId": null,
+    "order": 78848.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-sheet-page": "Editable text and icons"
+    },
+    "styles": {
+      "position": "relative",
+      "overflow": "hidden",
+      "background": "#e1e1e4",
+      "width": "7520px",
+      "height": "22200px"
+    }
+  }
+}

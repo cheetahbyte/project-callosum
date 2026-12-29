@@ -1,0 +1,269 @@
+{
+  "element_0f618f64648110e86481fb2e059031eb": {
+    "kind": "element",
+    "id": "element_0f618f64648110e86481fb2e059031eb",
+    "parentId": "element_61a90523e45abe736481fb2dd6ae31eb",
+    "order": 1.0,
+    "namespace": "svg",
+    "tag": "svg",
+    "attributes": {
+      "width": "36",
+      "height": "36",
+      "xmlns": "http://www.w3.org/2000/svg",
+      "viewBox": "0 0 24 24",
+      "fill": "none",
+      "stroke": "#fff",
+      "stroke-width": "1.8",
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round"
+    },
+    "styles": {
+      "display": "block",
+      "transform": "rotate(0deg)"
+    }
+  },
+  "element_11a5ba986efd92186481fb2ec8f031eb": {
+    "kind": "element",
+    "id": "element_11a5ba986efd92186481fb2ec8f031eb",
+    "parentId": "element_84e662146fac8d91090039b84d9a31eb",
+    "order": 5.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Button"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "376px",
+      "top": "104px",
+      "width": "84px",
+      "height": "24px",
+      "background": "#007affff",
+      "border-radius": "6px 6px 6px 6px"
+    }
+  },
+  "element_3bc19d3e6ddfe0bd09003733489231eb": {
+    "kind": "element",
+    "id": "element_3bc19d3e6ddfe0bd09003733489231eb",
+    "parentId": "element_5c463a774dbfc8f708eaf0105b3631eb",
+    "order": 39936.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Software Update · Current"
+    },
+    "styles": {
+      "position": "absolute",
+      "width": "480px",
+      "height": "148px",
+      "background": "#ffffff",
+      "overflow": "hidden",
+      "left": "1650px",
+      "top": "21220px"
+    }
+  },
+  "element_4cf090f76a3a18a26481fb2e24d431eb": {
+    "kind": "element",
+    "id": "element_4cf090f76a3a18a26481fb2e24d431eb",
+    "parentId": "element_ad3816aee5f788c56481fb2e0d6231eb",
+    "order": 1.0,
+    "namespace": "svg",
+    "tag": "path",
+    "attributes": {
+      "d": "M21 9.85V13.8C18.52 16.48 17 20.06 17 24C17 27.94 18.52 31.52 21 34.2V38.15C19.44 38.7 17.75 39 16 39C7.72 39 1 32.28 1 24C1 15.72 7.72 9 16 9C17.75 9 19.44 9.3 21 9.85Z"
+    },
+    "styles": {}
+  },
+  "element_61a90523e45abe736481fb2dd6ae31eb": {
+    "kind": "element",
+    "id": "element_61a90523e45abe736481fb2dd6ae31eb",
+    "parentId": "element_84e662146fac8d91090039b84d9a31eb",
+    "order": 2.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Callosum"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "26.5px",
+      "top": "24.5px",
+      "width": "51px",
+      "height": "51px",
+      "background": "linear-gradient(#292929,#000)",
+      "border-radius": "13px",
+      "box-shadow": "0 1px 2px #0003",
+      "padding": "7.5px"
+    }
+  },
+  "element_84e662146fac8d91090039b84d9a31eb": {
+    "kind": "element",
+    "id": "element_84e662146fac8d91090039b84d9a31eb",
+    "parentId": "element_3bc19d3e6ddfe0bd09003733489231eb",
+    "order": 1024.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Software Update · Current"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "0px",
+      "top": "0px",
+      "width": "480px",
+      "height": "148px",
+      "overflow": "hidden",
+      "background": "white",
+      "-webkit-font-smoothing": "antialiased"
+    }
+  },
+  "element_8887a5826bd775a46481fb2e6b2831eb": {
+    "kind": "element",
+    "id": "element_8887a5826bd775a46481fb2e6b2831eb",
+    "parentId": "element_84e662146fac8d91090039b84d9a31eb",
+    "order": 3.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "You’re up to date!"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "102px",
+      "top": "19px",
+      "width": "118.512px",
+      "height": "15.311px",
+      "white-space": "pre",
+      "font-family": "SF Pro",
+      "font-size": "13px",
+      "font-weight": "700",
+      "line-height": "15.311px",
+      "letter-spacing": "0px",
+      "color": "#1d1d1fff"
+    }
+  },
+  "element_ad3816aee5f788c56481fb2e0d6231eb": {
+    "kind": "element",
+    "id": "element_ad3816aee5f788c56481fb2e0d6231eb",
+    "parentId": "element_0f618f64648110e86481fb2e059031eb",
+    "order": 1.0,
+    "namespace": "svg",
+    "tag": "g",
+    "attributes": {
+      "transform": "scale(.5)",
+      "stroke": "none",
+      "fill": "#fff"
+    },
+    "styles": {}
+  },
+  "element_bf7cc4e2ef231ae56481fb2ef00231eb": {
+    "kind": "element",
+    "id": "element_bf7cc4e2ef231ae56481fb2ef00231eb",
+    "parentId": "element_84e662146fac8d91090039b84d9a31eb",
+    "order": 6.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "OK"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "409.28px",
+      "top": "109.345px",
+      "width": "22.44px",
+      "height": "15.311px",
+      "white-space": "pre",
+      "font-family": "SF Pro",
+      "font-size": "13px",
+      "font-weight": "360",
+      "line-height": "15.311px",
+      "letter-spacing": "0.03px",
+      "color": "#ffffffff"
+    }
+  },
+  "element_c3d2fbd96717d7d66481fb2d9ffc31eb": {
+    "kind": "element",
+    "id": "element_c3d2fbd96717d7d66481fb2d9ffc31eb",
+    "parentId": "element_84e662146fac8d91090039b84d9a31eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Window"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "0px",
+      "top": "0px",
+      "width": "480px",
+      "height": "148px",
+      "background": "#ecececff",
+      "border-radius": "0px 0px 0px 0px"
+    }
+  },
+  "element_d416a90d694069966481fb2ea1dc31eb": {
+    "kind": "element",
+    "id": "element_d416a90d694069966481fb2ea1dc31eb",
+    "parentId": "element_84e662146fac8d91090039b84d9a31eb",
+    "order": 4.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Callosum 0.2.4 is currently the newest version available."
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "102px",
+      "top": "38.311px",
+      "width": "342.229px",
+      "height": "15.311px",
+      "white-space": "pre",
+      "font-family": "SF Pro",
+      "font-size": "13px",
+      "font-weight": "400",
+      "line-height": "15.311px",
+      "letter-spacing": "0px",
+      "color": "#1d1d1fff"
+    }
+  },
+  "element_eacf1a39eb6090cf6481fb2e2ca631eb": {
+    "kind": "element",
+    "id": "element_eacf1a39eb6090cf6481fb2e2ca631eb",
+    "parentId": "element_ad3816aee5f788c56481fb2e0d6231eb",
+    "order": 2.0,
+    "namespace": "svg",
+    "tag": "path",
+    "attributes": {
+      "d": "M31 24C31 20.06 29.48 16.48 27 13.8V9.85C28.56 9.3 30.25 9 32 9C40.28 9 47 15.72 47 24C47 32.28 40.28 39 32 39C30.25 39 28.56 38.7 27 38.15V34.2C29.48 31.52 31 27.94 31 24Z"
+    },
+    "styles": {}
+  },
+  "text_365e2fc4e81dc5d16481fb2e72fa31eb": {
+    "kind": "text",
+    "id": "text_365e2fc4e81dc5d16481fb2e72fa31eb",
+    "parentId": "element_8887a5826bd775a46481fb2e6b2831eb",
+    "order": 1.0,
+    "text": "You’re up to date!"
+  },
+  "text_5d4b4e2b6f9692f26481fb2ef7d431eb": {
+    "kind": "text",
+    "id": "text_5d4b4e2b6f9692f26481fb2ef7d431eb",
+    "parentId": "element_bf7cc4e2ef231ae56481fb2ef00231eb",
+    "order": 1.0,
+    "text": "OK"
+  },
+  "text_73ed3357e9b6e24b6481fb2eb17e31eb": {
+    "kind": "text",
+    "id": "text_73ed3357e9b6e24b6481fb2eb17e31eb",
+    "parentId": "element_d416a90d694069966481fb2ea1dc31eb",
+    "order": 1.0,
+    "text": "Callosum 0.2.4 is currently the newest version available."
+  }
+}

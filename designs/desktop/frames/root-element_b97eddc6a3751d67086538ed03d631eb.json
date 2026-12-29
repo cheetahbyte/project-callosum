@@ -1,0 +1,3508 @@
+{
+  "element_01018fa0d45a4fde0ae19185a18c31eb": {
+    "kind": "element",
+    "id": "element_01018fa0d45a4fde0ae19185a18c31eb",
+    "parentId": "element_634935de558fcf210ae1918599ba31eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-1350.0px",
+      "top": "-215.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_03cae12795beb9030ae19189056e31eb": {
+    "kind": "element",
+    "id": "element_03cae12795beb9030ae19189056e31eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 84.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Back"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "179.0px",
+      "top": "18.5px",
+      "width": "6.0px",
+      "height": "9.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_04fd68ff0b56b5b30ae19183a54e31eb": {
+    "kind": "element",
+    "id": "element_04fd68ff0b56b5b30ae19183a54e31eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 12.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Review the offline export draft"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "676.0px",
+      "top": "526.0px",
+      "width": "195.0px",
+      "height": "15.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_05a7da7dccbe0ef80ae19186e9f031eb": {
+    "kind": "element",
+    "id": "element_05a7da7dccbe0ef80ae19186e9f031eb",
+    "parentId": "element_67ef40bb4df0eefb0ae19186e21e31eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-41.5px",
+      "top": "-1081.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_079cb35863bde76d0ae19184edb231eb": {
+    "kind": "element",
+    "id": "element_079cb35863bde76d0ae19184edb231eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 29.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "1 session"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "818.0px",
+      "top": "318.0px",
+      "width": "52.5px",
+      "height": "11.5px",
+      "overflow": "hidden"
+    }
+  },
+  "element_09d7610c6d11e31d0ae19185341231eb": {
+    "kind": "element",
+    "id": "element_09d7610c6d11e31d0ae19185341231eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 33.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "New session in /private/tmp/.demo-4079352794/workspaces/6slgurrtxqgw7tyo7qcoschujq"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "1350.0px",
+      "top": "261.0px",
+      "width": "14.0px",
+      "height": "14.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_0a99d2932e76aa3a0ae1918870e431eb": {
+    "kind": "element",
+    "id": "element_0a99d2932e76aa3a0ae1918870e431eb",
+    "parentId": "element_6cc158c8afa9d23d0ae19188691231eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-16.0px",
+      "top": "-138.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_0bcc5a6a840f823a0ae19183206431eb": {
+    "kind": "element",
+    "id": "element_0bcc5a6a840f823a0ae19183206431eb",
+    "parentId": "element_6df5c0a0054436450ae1918310c231eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-650.0px",
+      "top": "-625.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_0c768be94576fb470ae191865d3631eb": {
+    "kind": "element",
+    "id": "element_0c768be94576fb470ae191865d3631eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 50.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Workspace /private/tmp/.demo-4079352794/Voice Notes"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "651.5px",
+      "top": "168.0px",
+      "width": "13.0px",
+      "height": "16.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_0e6264c7fc725f140ae19184786831eb": {
+    "kind": "element",
+    "id": "element_0e6264c7fc725f140ae19184786831eb",
+    "parentId": "element_60abeb7d7da8d8c70ae19184709631eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-675.0px",
+      "top": "-394.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_0f14d64abd5bd5c90ae19187bd0a31eb": {
+    "kind": "element",
+    "id": "element_0f14d64abd5bd5c90ae19187bd0a31eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 67.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Add project"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "212.0px",
+      "top": "280.0px",
+      "width": "12.0px",
+      "height": "12.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_10a652fbe7c612b40ae19184bec831eb": {
+    "kind": "element",
+    "id": "element_10a652fbe7c612b40ae19184bec831eb",
+    "parentId": "element_72efd931677c9a470ae19184b6f631eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-653.5px",
+      "top": "-349.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_1168847ea72f91f90ae19188036a31eb": {
+    "kind": "element",
+    "id": "element_1168847ea72f91f90ae19188036a31eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 71.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Code Review"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "17.0px",
+      "top": "232.0px",
+      "width": "14.0px",
+      "height": "14.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_13447d54de2e77260ae19185efbc31eb": {
+    "kind": "element",
+    "id": "element_13447d54de2e77260ae19185efbc31eb",
+    "parentId": "element_758de3925f6383e10ae19185e01a31eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-675.0px",
+      "top": "-224.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_153156b3752aca730ae19183ebae31eb": {
+    "kind": "element",
+    "id": "element_153156b3752aca730ae19183ebae31eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 16.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "perf/dictation"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "675.5px",
+      "top": "498.0px",
+      "width": "77.0px",
+      "height": "13.5px",
+      "overflow": "hidden"
+    }
+  },
+  "element_17fb8836361244580ae191873ff031eb": {
+    "kind": "element",
+    "id": "element_17fb8836361244580ae191873ff031eb",
+    "parentId": "element_68230e6fb744d49b0ae19187381e31eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-16.0px",
+      "top": "-420.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_183e75ea31e781480ae19187865031eb": {
+    "kind": "element",
+    "id": "element_183e75ea31e781480ae19187865031eb",
+    "parentId": "element_7a67fc23b119190b0ae191877e7e31eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-16.0px",
+      "top": "-358.5px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_1a2b2ec068e1efad0ae191857a7231eb": {
+    "kind": "element",
+    "id": "element_1a2b2ec068e1efad0ae191857a7231eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 37.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "feat/export"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "675.0px",
+      "top": "254.0px",
+      "width": "72.0px",
+      "height": "15.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_1c00081e8fe239da0ae19183766431eb": {
+    "kind": "element",
+    "id": "element_1c00081e8fe239da0ae19183766431eb",
+    "parentId": "element_7e498e540f183df50ae1918366c231eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-650.0px",
+      "top": "-579.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_1cdd804729cabc0a0ae19188d68431eb": {
+    "kind": "element",
+    "id": "element_1cdd804729cabc0a0ae19188d68431eb",
+    "parentId": "element_7d0506fca97d3c2d0ae19188ceb231eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-175.5px",
+      "top": "-62.5px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_1ec9799d40cac7370ae19186b33631eb": {
+    "kind": "element",
+    "id": "element_1ec9799d40cac7370ae19186b33631eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 54.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Show tabs"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "1748.0px",
+      "top": "16.0px",
+      "width": "16.0px",
+      "height": "14.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_2066cd17062f259b0ae19183011e31eb": {
+    "kind": "element",
+    "id": "element_2066cd17062f259b0ae19183011e31eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 4.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Reduce dictation latency"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "676.0px",
+      "top": "618.0px",
+      "width": "160.0px",
+      "height": "15.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_212f3e95c71763400ae1918645c031eb": {
+    "kind": "element",
+    "id": "element_212f3e95c71763400ae1918645c031eb",
+    "parentId": "element_8350a4d35848fb930ae191863dee31eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-675.5px",
+      "top": "-180.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_230417f07e151cf50ae19184592231eb": {
+    "kind": "element",
+    "id": "element_230417f07e151cf50ae19184592231eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 21.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "No sessions"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "819.5px",
+      "top": "394.0px",
+      "width": "69.0px",
+      "height": "11.5px",
+      "overflow": "hidden"
+    }
+  },
+  "element_25cd49773f7a9daa0ae191879dc431eb": {
+    "kind": "element",
+    "id": "element_25cd49773f7a9daa0ae191879dc431eb",
+    "parentId": "element_87f6cfacb0ac19650ae191878e2231eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-39.0px",
+      "top": "-312.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_27ba224d567acfc70ae191858a1631eb": {
+    "kind": "element",
+    "id": "element_27ba224d567acfc70ae191858a1631eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 38.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Workspace /private/tmp/.demo-4079352794/workspaces/6slgurrtxqgw7tyo7qcoschujq"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "651.5px",
+      "top": "260.0px",
+      "width": "13.0px",
+      "height": "16.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_29fe100151cef3c70ae19185d07631eb": {
+    "kind": "element",
+    "id": "element_29fe100151cef3c70ae19185d07631eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 42.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Working now"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "693.0px",
+      "top": "226.0px",
+      "width": "74.5px",
+      "height": "13.5px",
+      "overflow": "hidden"
+    }
+  },
+  "element_2bebc95f88cd25940ae19183cc6831eb": {
+    "kind": "element",
+    "id": "element_2bebc95f88cd25940ae19183cc6831eb",
+    "parentId": "element_8c134f950800b5a70ae19183c49631eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-1297.0px",
+      "top": "-489.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_2c9c3ae24833ed010ae1918718da31eb": {
+    "kind": "element",
+    "id": "element_2c9c3ae24833ed010ae1918718da31eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 59.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Add keyboard shortcuts for recording"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "15.0px",
+      "top": "451.0px",
+      "width": "205.0px",
+      "height": "15.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_2e891438ef31447e0ae1918514cc31eb": {
+    "kind": "element",
+    "id": "element_2e891438ef31447e0ae1918514cc31eb",
+    "parentId": "element_80b29a766067c4610ae191850cfa31eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-675.0px",
+      "top": "-300.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_2f3245bfa016cda30ae19188596e31eb": {
+    "kind": "element",
+    "id": "element_2f3245bfa016cda30ae19188596e31eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 76.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Today"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "39.5px",
+      "top": "140.0px",
+      "width": "40.0px",
+      "height": "15.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_30cdc1ecea858e260ae1918562fc31eb": {
+    "kind": "element",
+    "id": "element_30cdc1ecea858e260ae1918562fc31eb",
+    "parentId": "element_92f5482a6a380fb90ae191855b2a31eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-776.0px",
+      "top": "-272.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_31763373abea3c830ae19188bf0e31eb": {
+    "kind": "element",
+    "id": "element_31763373abea3c830ae19188bf0e31eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 80.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Search chats"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "211.0px",
+      "top": "62.0px",
+      "width": "14.0px",
+      "height": "14.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_32babacb01833dfb0ae19183571e31eb": {
+    "kind": "element",
+    "id": "element_32babacb01833dfb0ae19183571e31eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 8.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Add keyboard shortcuts for recording"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "675.0px",
+      "top": "572.0px",
+      "width": "242.5px",
+      "height": "15.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_3363ec49c2ea78580ae1918693f031eb": {
+    "kind": "element",
+    "id": "element_3363ec49c2ea78580ae1918693f031eb",
+    "parentId": "element_95949287421ce05b0ae191868c1e31eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-649.0px",
+      "top": "-127.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_3558c5a479e9da3d0ae19184a75231eb": {
+    "kind": "element",
+    "id": "element_3558c5a479e9da3d0ae19184a75231eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 25.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Archived workspaces (1)"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "675.0px",
+      "top": "346.0px",
+      "width": "148.5px",
+      "height": "14.5px",
+      "overflow": "hidden"
+    }
+  },
+  "element_3601372b3ace55da0ae19187e42431eb": {
+    "kind": "element",
+    "id": "element_3601372b3ace55da0ae19187e42431eb",
+    "parentId": "element_884abd60ba01d51d0ae19187dc5231eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-16.0px",
+      "top": "-280.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_3845e4df24a229ea0ae191882a8431eb": {
+    "kind": "element",
+    "id": "element_3845e4df24a229ea0ae191882a8431eb",
+    "parentId": "element_9a8d6b14a5d5918d0ae1918822b231eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-18.5px",
+      "top": "-202.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_39886cb69abbd0420ae19182c29431eb": {
+    "kind": "element",
+    "id": "element_39886cb69abbd0420ae19182c29431eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Surfaces",
+      "src": "/api/asset/asset_8bfafa014867d8440ad7b21e9e0831eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "0px",
+      "top": "0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_3a32de355ba2f7c70ae1918616d631eb": {
+    "kind": "element",
+    "id": "element_3a32de355ba2f7c70ae1918616d631eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 46.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "New session in /private/tmp/.demo-4079352794/Voice Notes"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "1350.0px",
+      "top": "169.0px",
+      "width": "14.0px",
+      "height": "14.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_3c2fb713f29ea15c0ae191841a9831eb": {
+    "kind": "element",
+    "id": "element_3c2fb713f29ea15c0ae191841a9831eb",
+    "parentId": "element_9e573d4973d4291f0ae1918412c631eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-650.0px",
+      "top": "-487.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_3ed0e896b38619710ae191876eda31eb": {
+    "kind": "element",
+    "id": "element_3ed0e896b38619710ae191876eda31eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 63.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Recents"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "73.0px",
+      "top": "360.5px",
+      "width": "8.5px",
+      "height": "6.5px",
+      "overflow": "hidden"
+    }
+  },
+  "element_408c7c080aed850d0ae19183b4f231eb": {
+    "kind": "element",
+    "id": "element_408c7c080aed850d0ae19183b4f231eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 13.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Session Review the offline export draft"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "650.0px",
+      "top": "533.0px",
+      "width": "16.0px",
+      "height": "15.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_4136ad8ecbd30ee20ae19186f99431eb": {
+    "kind": "element",
+    "id": "element_4136ad8ecbd30ee20ae19186f99431eb",
+    "parentId": "element_a37e53c44b058ef50ae19186f1c231eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-17.5px",
+      "top": "-1083.5px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_432386e562d0d4470ae19184fd5631eb": {
+    "kind": "element",
+    "id": "element_432386e562d0d4470ae19184fd5631eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 30.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Archives 29 Dec 21:38"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "675.0px",
+      "top": "318.0px",
+      "width": "128.5px",
+      "height": "11.5px",
+      "overflow": "hidden"
+    }
+  },
+  "element_451f7fc399d0c97c0ae19182e1d831eb": {
+    "kind": "element",
+    "id": "element_451f7fc399d0c97c0ae19182e1d831eb",
+    "parentId": "element_a740e67919054c870ae19182d23631eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-1339.0px",
+      "top": "-627.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_45d4f86822352d2c0ae1918841f831eb": {
+    "kind": "element",
+    "id": "element_45d4f86822352d2c0ae1918841f831eb",
+    "parentId": "element_a61c7ea1a368ad2f0ae191883a2631eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-40.0px",
+      "top": "-171.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_47c1d1465937fa490ae191862e4a31eb": {
+    "kind": "element",
+    "id": "element_47c1d1465937fa490ae191862e4a31eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 47.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "1 session"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "767.5px",
+      "top": "180.0px",
+      "width": "52.0px",
+      "height": "11.5px",
+      "overflow": "hidden"
+    }
+  },
+  "element_48059f7a448bfc790ae1918674aa31eb": {
+    "kind": "element",
+    "id": "element_48059f7a448bfc790ae1918674aa31eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 51.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Cleanup settings"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "1350.0px",
+      "top": "125.5px",
+      "width": "14.0px",
+      "height": "15.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_4bf17850fb895ede0ae19184880c31eb": {
+    "kind": "element",
+    "id": "element_4bf17850fb895ede0ae19184880c31eb",
+    "parentId": "element_ac3afe8e7b3fdee10ae19184803a31eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-675.0px",
+      "top": "-376.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_4cbba9d7bceec5a30ae19187ccae31eb": {
+    "kind": "element",
+    "id": "element_4cbba9d7bceec5a30ae19187ccae31eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 68.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Projects"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "73.5px",
+      "top": "283.0px",
+      "width": "8.5px",
+      "height": "6.5px",
+      "overflow": "hidden"
+    }
+  },
+  "element_4e90832dd3ef63c00ae19185b90031eb": {
+    "kind": "element",
+    "id": "element_4e90832dd3ef63c00ae19185b90031eb",
+    "parentId": "element_a0d8096b5320ebf30ae19185b12e31eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-1312.0px",
+      "top": "-219.5px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_4f59f4b094d1bafd0ae19189151231eb": {
+    "kind": "element",
+    "id": "element_4f59f4b094d1bafd0ae19189151231eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 85.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Hide sidebar"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "84.0px",
+      "top": "16.0px",
+      "width": "16.0px",
+      "height": "14.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_50eb70e1dd4367c00ae19185ff6031eb": {
+    "kind": "element",
+    "id": "element_50eb70e1dd4367c00ae19185ff6031eb",
+    "parentId": "element_b11cf71f5ef4f7130ae19185f78e31eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-675.5px",
+      "top": "-208.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_52c02a3c7441cd7d0ae19183fb5231eb": {
+    "kind": "element",
+    "id": "element_52c02a3c7441cd7d0ae19183fb5231eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 17.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Benchmark 100 voice notes"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "676.0px",
+      "top": "480.0px",
+      "width": "178.5px",
+      "height": "13.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_538a9b4335a754120ae191874f9431eb": {
+    "kind": "element",
+    "id": "element_538a9b4335a754120ae191874f9431eb",
+    "parentId": "element_b5b201f8b6d9c4650ae1918747c231eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-210.0px",
+      "top": "-387.5px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_556674996ca50fbf0ae191854b8631eb": {
+    "kind": "element",
+    "id": "element_556674996ca50fbf0ae191854b8631eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 34.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Actions for feat/export"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "1312.0px",
+      "top": "265.5px",
+      "width": "14.0px",
+      "height": "5.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_5628a61c2d89a9840ae19188808831eb": {
+    "kind": "element",
+    "id": "element_5628a61c2d89a9840ae19188808831eb",
+    "parentId": "element_a8502c55ad3c21b70ae1918878b631eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-40.0px",
+      "top": "-109.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_57532df783a4b19c0ae1918337d831eb": {
+    "kind": "element",
+    "id": "element_57532df783a4b19c0ae1918337d831eb",
+    "parentId": "element_a984d42d04d93a370ae19183283631eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-1339.0px",
+      "top": "-581.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_586c93d0175dbca40ae19188e62831eb": {
+    "kind": "element",
+    "id": "element_586c93d0175dbca40ae19188e62831eb",
+    "parentId": "element_ba941a09a8903cd70ae19188de5631eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-16.0px",
+      "top": "-61.5px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_59971bab8d7938140ae19183860831eb": {
+    "kind": "element",
+    "id": "element_59971bab8d7938140ae19183860831eb",
+    "parentId": "element_bbd881e10eacb0270ae191837e3631eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-1339.0px",
+      "top": "-535.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_5a584d2e4e5fea990ae19186caaa31eb": {
+    "kind": "element",
+    "id": "element_5a584d2e4e5fea990ae19186caaa31eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 55.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Voice Notes"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "254.0px",
+      "top": "16.5px",
+      "width": "80.5px",
+      "height": "13.5px",
+      "overflow": "hidden"
+    }
+  },
+  "element_5c352604e55d034e0ae19184ce6c31eb": {
+    "kind": "element",
+    "id": "element_5c352604e55d034e0ae19184ce6c31eb",
+    "parentId": "element_be7eac4266939aa10ae19184c69a31eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-1350.0px",
+      "top": "-307.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_5eff978ba64281e30ae19188130e31eb": {
+    "kind": "element",
+    "id": "element_5eff978ba64281e30ae19188130e31eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 72.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Automations"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "39.0px",
+      "top": "202.0px",
+      "width": "82.5px",
+      "height": "13.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_60abeb7d7da8d8c70ae19184709631eb": {
+    "kind": "element",
+    "id": "element_60abeb7d7da8d8c70ae19184709631eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 22.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Archived 28 Dec 21:38"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "675.0px",
+      "top": "394.0px",
+      "width": "129.5px",
+      "height": "11.5px",
+      "overflow": "hidden"
+    }
+  },
+  "element_615c5c803e8da2040ae19187ad6831eb": {
+    "kind": "element",
+    "id": "element_615c5c803e8da2040ae19187ad6831eb",
+    "parentId": "element_c385c339bfc71a370ae19187a59631eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-16.0px",
+      "top": "-311.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_634935de558fcf210ae1918599ba31eb": {
+    "kind": "element",
+    "id": "element_634935de558fcf210ae1918599ba31eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 39.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "New session in /private/tmp/.demo-4079352794/workspaces/jc6cr2ujdcentnvrcvlhgjqjmv"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "1350.0px",
+      "top": "215.0px",
+      "width": "14.0px",
+      "height": "14.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_64c4289a20794496086539374b7c31eb": {
+    "kind": "element",
+    "id": "element_64c4289a20794496086539374b7c31eb",
+    "parentId": "element_b97eddc6a3751d67086538ed03d631eb",
+    "order": 1024.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Archived workspaces"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "0.0px",
+      "top": "0.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "overflow": "hidden",
+      "font-family": "-apple-system,system-ui,sans-serif"
+    }
+  },
+  "element_6526ef348c8c39ae0ae1918395ac31eb": {
+    "kind": "element",
+    "id": "element_6526ef348c8c39ae0ae1918395ac31eb",
+    "parentId": "element_c76f95720dc3a1c10ae191838dda31eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-675.0px",
+      "top": "-544.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_65f2675d16f130f60ae19188fd9c31eb": {
+    "kind": "element",
+    "id": "element_65f2675d16f130f60ae19188fd9c31eb",
+    "parentId": "element_c63bed9a962bbc910ae19188edfa31eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-215.0px",
+      "top": "-18.5px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_67ef40bb4df0eefb0ae19186e21e31eb": {
+    "kind": "element",
+    "id": "element_67ef40bb4df0eefb0ae19186e21e31eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 56.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Alex Morgan"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "41.5px",
+      "top": "1081.0px",
+      "width": "81.0px",
+      "height": "15.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_68230e6fb744d49b0ae19187381e31eb": {
+    "kind": "element",
+    "id": "element_68230e6fb744d49b0ae19187381e31eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 60.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Review the offline export draft"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "16.0px",
+      "top": "420.0px",
+      "width": "195.5px",
+      "height": "15.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_6a18e745ee4457780ae19185247031eb": {
+    "kind": "element",
+    "id": "element_6a18e745ee4457780ae19185247031eb",
+    "parentId": "element_cc406d836ffad47b0ae191851c9e31eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-651.5px",
+      "top": "-306.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_6cc158c8afa9d23d0ae19188691231eb": {
+    "kind": "element",
+    "id": "element_6cc158c8afa9d23d0ae19188691231eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 77.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Open Today"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "16.0px",
+      "top": "138.0px",
+      "width": "16.0px",
+      "height": "16.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_6df5c0a0054436450ae1918310c231eb": {
+    "kind": "element",
+    "id": "element_6df5c0a0054436450ae1918310c231eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 5.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Session Reduce dictation latency"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "650.0px",
+      "top": "625.0px",
+      "width": "16.0px",
+      "height": "15.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_6ebe3226c6a8731a0ae19186556431eb": {
+    "kind": "element",
+    "id": "element_6ebe3226c6a8731a0ae19186556431eb",
+    "parentId": "element_c0e7b85c47ddfb1d0ae191864d9231eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-675.5px",
+      "top": "-162.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_70f2ffdac07f473a0ae19186ab6431eb": {
+    "kind": "element",
+    "id": "element_70f2ffdac07f473a0ae19186ab6431eb",
+    "parentId": "element_d13a661041b1f0850ae191869bc231eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-648.5px",
+      "top": "-68.5px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_72efd931677c9a470ae19184b6f631eb": {
+    "kind": "element",
+    "id": "element_72efd931677c9a470ae19184b6f631eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 26.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Glyph"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "653.5px",
+      "top": "349.0px",
+      "width": "8.5px",
+      "height": "6.5px",
+      "overflow": "hidden"
+    }
+  },
+  "element_73900ab4386129fc0ae19187fb9831eb": {
+    "kind": "element",
+    "id": "element_73900ab4386129fc0ae19187fb9831eb",
+    "parentId": "element_d5d9b0edb994a1ff0ae19187f3c631eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-39.5px",
+      "top": "-233.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_758de3925f6383e10ae19185e01a31eb": {
+    "kind": "element",
+    "id": "element_758de3925f6383e10ae19185e01a31eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 43.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Working now"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "675.0px",
+      "top": "224.0px",
+      "width": "14.0px",
+      "height": "14.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_777adce8f66032060ae19183e3dc31eb": {
+    "kind": "element",
+    "id": "element_777adce8f66032060ae19183e3dc31eb",
+    "parentId": "element_c9a243267797a6410ae19183d43a31eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-1278.5px",
+      "top": "-487.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_79be8a9cf03598d60ae1918439dc31eb": {
+    "kind": "element",
+    "id": "element_79be8a9cf03598d60ae1918439dc31eb",
+    "parentId": "element_dbe630da716b14b10ae191842a3a31eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-649.5px",
+      "top": "-444.5px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_7a67fc23b119190b0ae191877e7e31eb": {
+    "kind": "element",
+    "id": "element_7a67fc23b119190b0ae191877e7e31eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 64.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Recents"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "16.0px",
+      "top": "358.5px",
+      "width": "52.5px",
+      "height": "12.5px",
+      "overflow": "hidden"
+    }
+  },
+  "element_7c5cd579e81b6fc00ae1918572a031eb": {
+    "kind": "element",
+    "id": "element_7c5cd579e81b6fc00ae1918572a031eb",
+    "parentId": "element_de845bb7694cee330ae191856ace31eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-675.5px",
+      "top": "-272.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_7d0506fca97d3c2d0ae19188ceb231eb": {
+    "kind": "element",
+    "id": "element_7d0506fca97d3c2d0ae19188ceb231eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 81.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Glyph"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "175.5px",
+      "top": "62.5px",
+      "width": "13.0px",
+      "height": "13.5px",
+      "overflow": "hidden"
+    }
+  },
+  "element_7e498e540f183df50ae1918366c231eb": {
+    "kind": "element",
+    "id": "element_7e498e540f183df50ae1918366c231eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 9.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Session Add keyboard shortcuts for recording"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "650.0px",
+      "top": "579.0px",
+      "width": "16.0px",
+      "height": "15.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_80b29a766067c4610ae191850cfa31eb": {
+    "kind": "element",
+    "id": "element_80b29a766067c4610ae191850cfa31eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 31.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "feat/shortcuts"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "675.0px",
+      "top": "300.0px",
+      "width": "91.5px",
+      "height": "15.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_817bcbf521484db60ae19188519c31eb": {
+    "kind": "element",
+    "id": "element_817bcbf521484db60ae19188519c31eb",
+    "parentId": "element_e3a37232a283cdc90ae1918849ca31eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-16.0px",
+      "top": "-169.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_82ae734c8765a9660ae19182f17c31eb": {
+    "kind": "element",
+    "id": "element_82ae734c8765a9660ae19182f17c31eb",
+    "parentId": "element_e4d7f98a189a31790ae19182e9aa31eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-675.5px",
+      "top": "-636.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_8350a4d35848fb930ae191863dee31eb": {
+    "kind": "element",
+    "id": "element_8350a4d35848fb930ae191863dee31eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 48.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Project folder"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "675.5px",
+      "top": "180.0px",
+      "width": "77.5px",
+      "height": "13.5px",
+      "overflow": "hidden"
+    }
+  },
+  "element_854d9e29ff489ce80ae19184515031eb": {
+    "kind": "element",
+    "id": "element_854d9e29ff489ce80ae19184515031eb",
+    "parentId": "element_e775046770fe00230ae1918441ae31eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-1245.5px",
+      "top": "-384.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_87f6cfacb0ac19650ae191878e2231eb": {
+    "kind": "element",
+    "id": "element_87f6cfacb0ac19650ae191878e2231eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 65.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Voice Notes"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "39.0px",
+      "top": "312.0px",
+      "width": "79.0px",
+      "height": "13.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_884abd60ba01d51d0ae19187dc5231eb": {
+    "kind": "element",
+    "id": "element_884abd60ba01d51d0ae19187dc5231eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 69.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Projects"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "16.0px",
+      "top": "280.0px",
+      "width": "53.5px",
+      "height": "15.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_8a2796bed1006bfa0ae19185c8a431eb": {
+    "kind": "element",
+    "id": "element_8a2796bed1006bfa0ae19185c8a431eb",
+    "parentId": "element_ec6f1cf452b5ebfd0ae19185c0d231eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-782.0px",
+      "top": "-226.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_8c134f950800b5a70ae19183c49631eb": {
+    "kind": "element",
+    "id": "element_8c134f950800b5a70ae19183c49631eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 14.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Working now"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "1297.0px",
+      "top": "489.0px",
+      "width": "74.5px",
+      "height": "13.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_8ec5a11bc9646ad40ae19187110831eb": {
+    "kind": "element",
+    "id": "element_8ec5a11bc9646ad40ae19187110831eb",
+    "parentId": "element_ef0d27514a9e92a70ae19187093631eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-16.0px",
+      "top": "-482.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_92f5482a6a380fb90ae191855b2a31eb": {
+    "kind": "element",
+    "id": "element_92f5482a6a380fb90ae191855b2a31eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 35.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "1 session"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "776.0px",
+      "top": "272.0px",
+      "width": "52.5px",
+      "height": "11.5px",
+      "overflow": "hidden"
+    }
+  },
+  "element_93bfb9a92b1cbcb60ae19188b73c31eb": {
+    "kind": "element",
+    "id": "element_93bfb9a92b1cbcb60ae19188b73c31eb",
+    "parentId": "element_f5e73fe6ac5711b10ae19188885a31eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-17.0px",
+      "top": "-108.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_94e221008139bdfe0ae191834f4c31eb": {
+    "kind": "element",
+    "id": "element_94e221008139bdfe0ae191834f4c31eb",
+    "parentId": "element_f52ba7be026e39d90ae191833faa31eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-675.0px",
+      "top": "-590.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_95949287421ce05b0ae191868c1e31eb": {
+    "kind": "element",
+    "id": "element_95949287421ce05b0ae191868c1e31eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 52.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Workspaces"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "649.0px",
+      "top": "127.0px",
+      "width": "84.0px",
+      "height": "15.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_97804bddf91c52c00ae191849f8031eb": {
+    "kind": "element",
+    "id": "element_97804bddf91c52c00ae191849f8031eb",
+    "parentId": "element_e9c9f21b7a52dab30ae1918497ae31eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-650.0px",
+      "top": "-382.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_99c43991e4f017400ae19184e5e031eb": {
+    "kind": "element",
+    "id": "element_99c43991e4f017400ae19184e5e031eb",
+    "parentId": "element_fa0dbfcf642697130ae19184de0e31eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-1312.0px",
+      "top": "-311.5px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_9a8d6b14a5d5918d0ae1918822b231eb": {
+    "kind": "element",
+    "id": "element_9a8d6b14a5d5918d0ae1918822b231eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 73.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Open Automations"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "18.5px",
+      "top": "202.0px",
+      "width": "11.5px",
+      "height": "12.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_9c7a4472dcd477aa0ae191860f0431eb": {
+    "kind": "element",
+    "id": "element_9c7a4472dcd477aa0ae191860f0431eb",
+    "parentId": "element_fea3caa85c09e7ad0ae19186073231eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-651.5px",
+      "top": "-214.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_9e573d4973d4291f0ae1918412c631eb": {
+    "kind": "element",
+    "id": "element_9e573d4973d4291f0ae1918412c631eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 18.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Session Benchmark 100 voice notes"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "650.0px",
+      "top": "487.0px",
+      "width": "16.0px",
+      "height": "15.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_9f186ecc333861840ae19187670831eb": {
+    "kind": "element",
+    "id": "element_9f186ecc333861840ae19187670831eb",
+    "parentId": "element_f1411505b472d8770ae191875f3631eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-16.0px",
+      "top": "-389.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_a0d8096b5320ebf30ae19185b12e31eb": {
+    "kind": "element",
+    "id": "element_a0d8096b5320ebf30ae19185b12e31eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 40.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Actions for perf/dictation"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "1312.0px",
+      "top": "219.5px",
+      "width": "14.0px",
+      "height": "5.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_a1817aee140422f00ae191890d4031eb": {
+    "kind": "element",
+    "id": "element_a1817aee140422f00ae191890d4031eb",
+    "parentId": "element_03cae12795beb9030ae19189056e31eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-179.0px",
+      "top": "-18.5px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_a2b5e2418a2305200ae19183ad2031eb": {
+    "kind": "element",
+    "id": "element_a2b5e2418a2305200ae19183ad2031eb",
+    "parentId": "element_04fd68ff0b56b5b30ae19183a54e31eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-676.0px",
+      "top": "-526.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_a37e53c44b058ef50ae19186f1c231eb": {
+    "kind": "element",
+    "id": "element_a37e53c44b058ef50ae19186f1c231eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 57.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "AM"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "17.5px",
+      "top": "1083.5px",
+      "width": "14.5px",
+      "height": "8.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_a56b0d22e207646a0ae19184f58431eb": {
+    "kind": "element",
+    "id": "element_a56b0d22e207646a0ae19184f58431eb",
+    "parentId": "element_079cb35863bde76d0ae19184edb231eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-818.0px",
+      "top": "-318.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_a61c7ea1a368ad2f0ae191883a2631eb": {
+    "kind": "element",
+    "id": "element_a61c7ea1a368ad2f0ae191883a2631eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 74.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Feedback"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "40.0px",
+      "top": "171.0px",
+      "width": "64.0px",
+      "height": "13.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_a740e67919054c870ae19182d23631eb": {
+    "kind": "element",
+    "id": "element_a740e67919054c870ae19182d23631eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 2.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "21:38"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "1339.0px",
+      "top": "627.0px",
+      "width": "32.0px",
+      "height": "11.5px",
+      "overflow": "hidden"
+    }
+  },
+  "element_a8502c55ad3c21b70ae1918878b631eb": {
+    "kind": "element",
+    "id": "element_a8502c55ad3c21b70ae1918878b631eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 78.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "New chat"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "40.0px",
+      "top": "109.0px",
+      "width": "61.5px",
+      "height": "13.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_a984d42d04d93a370ae19183283631eb": {
+    "kind": "element",
+    "id": "element_a984d42d04d93a370ae19183283631eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 6.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "21:38"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "1339.0px",
+      "top": "581.0px",
+      "width": "32.0px",
+      "height": "11.5px",
+      "overflow": "hidden"
+    }
+  },
+  "element_aa4d05b3c43c83940ae19186650831eb": {
+    "kind": "element",
+    "id": "element_aa4d05b3c43c83940ae19186650831eb",
+    "parentId": "element_0c768be94576fb470ae191865d3631eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-651.5px",
+      "top": "-168.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_ac3afe8e7b3fdee10ae19184803a31eb": {
+    "kind": "element",
+    "id": "element_ac3afe8e7b3fdee10ae19184803a31eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 23.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "fix/waveform"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "675.0px",
+      "top": "376.0px",
+      "width": "83.5px",
+      "height": "15.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_aee3500d3c2055960ae19187c4dc31eb": {
+    "kind": "element",
+    "id": "element_aee3500d3c2055960ae19187c4dc31eb",
+    "parentId": "element_0f14d64abd5bd5c90ae19187bd0a31eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-212.0px",
+      "top": "-280.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_b11cf71f5ef4f7130ae19185f78e31eb": {
+    "kind": "element",
+    "id": "element_b11cf71f5ef4f7130ae19185f78e31eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 44.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "perf/dictation"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "675.5px",
+      "top": "208.0px",
+      "width": "87.5px",
+      "height": "15.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_b309d075f5f742600ae19183f38031eb": {
+    "kind": "element",
+    "id": "element_b309d075f5f742600ae19183f38031eb",
+    "parentId": "element_153156b3752aca730ae19183ebae31eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-675.5px",
+      "top": "-498.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_b5b201f8b6d9c4650ae1918747c231eb": {
+    "kind": "element",
+    "id": "element_b5b201f8b6d9c4650ae1918747c231eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 61.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Working now"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "210.0px",
+      "top": "387.5px",
+      "width": "15.0px",
+      "height": "15.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_b7affad6eddb6b1a0ae191853be431eb": {
+    "kind": "element",
+    "id": "element_b7affad6eddb6b1a0ae191853be431eb",
+    "parentId": "element_09d7610c6d11e31d0ae19185341231eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-1350.0px",
+      "top": "-261.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_b97eddc6a3751d67086538ed03d631eb": {
+    "kind": "element",
+    "id": "element_b97eddc6a3751d67086538ed03d631eb",
+    "parentId": null,
+    "order": 20480.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Archived workspaces"
+    },
+    "styles": {
+      "position": "absolute",
+      "background": "#ffffff",
+      "overflow": "hidden",
+      "left": "3810px",
+      "top": "4890px",
+      "width": "1780px",
+      "height": "1110px"
+    }
+  },
+  "element_b9e3a88ad7ac6faa0ae19185824431eb": {
+    "kind": "element",
+    "id": "element_b9e3a88ad7ac6faa0ae19185824431eb",
+    "parentId": "element_1a2b2ec068e1efad0ae191857a7231eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-675.0px",
+      "top": "-254.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_ba941a09a8903cd70ae19188de5631eb": {
+    "kind": "element",
+    "id": "element_ba941a09a8903cd70ae19188de5631eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 82.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Callosum"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "16.0px",
+      "top": "61.5px",
+      "width": "76.5px",
+      "height": "16.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_bbd881e10eacb0270ae191837e3631eb": {
+    "kind": "element",
+    "id": "element_bbd881e10eacb0270ae191837e3631eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 10.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "21:38"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "1339.0px",
+      "top": "535.0px",
+      "width": "32.0px",
+      "height": "11.5px",
+      "overflow": "hidden"
+    }
+  },
+  "element_bc81f367cf9077240ae19186bb0831eb": {
+    "kind": "element",
+    "id": "element_bc81f367cf9077240ae19186bb0831eb",
+    "parentId": "element_1ec9799d40cac7370ae19186b33631eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-1748.0px",
+      "top": "-16.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_be7eac4266939aa10ae19184c69a31eb": {
+    "kind": "element",
+    "id": "element_be7eac4266939aa10ae19184c69a31eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 27.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "New session in /private/tmp/.demo-4079352794/workspaces/anie5zvky6rlo2pospghb344kd"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "1350.0px",
+      "top": "307.0px",
+      "width": "14.0px",
+      "height": "14.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_bf271dc127f409f60ae191880b3c31eb": {
+    "kind": "element",
+    "id": "element_bf271dc127f409f60ae191880b3c31eb",
+    "parentId": "element_1168847ea72f91f90ae19188036a31eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-17.0px",
+      "top": "-232.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_c0e7b85c47ddfb1d0ae191864d9231eb": {
+    "kind": "element",
+    "id": "element_c0e7b85c47ddfb1d0ae191864d9231eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 49.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "main"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "675.5px",
+      "top": "162.0px",
+      "width": "31.5px",
+      "height": "13.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_c2dc91bafedf9c820ae1918460f431eb": {
+    "kind": "element",
+    "id": "element_c2dc91bafedf9c820ae1918460f431eb",
+    "parentId": "element_230417f07e151cf50ae19184592231eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-819.5px",
+      "top": "-394.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_c385c339bfc71a370ae19187a59631eb": {
+    "kind": "element",
+    "id": "element_c385c339bfc71a370ae19187a59631eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 66.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Glyph"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "16.0px",
+      "top": "311.0px",
+      "width": "16.0px",
+      "height": "14.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_c572bc17d6c14f140ae1918591e831eb": {
+    "kind": "element",
+    "id": "element_c572bc17d6c14f140ae1918591e831eb",
+    "parentId": "element_27ba224d567acfc70ae191858a1631eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-651.5px",
+      "top": "-260.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_c63bed9a962bbc910ae19188edfa31eb": {
+    "kind": "element",
+    "id": "element_c63bed9a962bbc910ae19188edfa31eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 83.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Forward"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "215.0px",
+      "top": "18.5px",
+      "width": "6.0px",
+      "height": "9.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_c76f95720dc3a1c10ae191838dda31eb": {
+    "kind": "element",
+    "id": "element_c76f95720dc3a1c10ae191838dda31eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 11.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "feat/export"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "675.0px",
+      "top": "544.0px",
+      "width": "63.5px",
+      "height": "13.5px",
+      "overflow": "hidden"
+    }
+  },
+  "element_c9a243267797a6410ae19183d43a31eb": {
+    "kind": "element",
+    "id": "element_c9a243267797a6410ae19183d43a31eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 15.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Working now"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "1278.5px",
+      "top": "487.0px",
+      "width": "14.0px",
+      "height": "14.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_ca54b4a4c8f969460ae19187287c31eb": {
+    "kind": "element",
+    "id": "element_ca54b4a4c8f969460ae19187287c31eb",
+    "parentId": "element_2c9c3ae24833ed010ae1918718da31eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-15.0px",
+      "top": "-451.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_cc406d836ffad47b0ae191851c9e31eb": {
+    "kind": "element",
+    "id": "element_cc406d836ffad47b0ae191851c9e31eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 32.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Workspace /private/tmp/.demo-4079352794/workspaces/anie5zvky6rlo2pospghb344kd"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "651.5px",
+      "top": "306.0px",
+      "width": "13.0px",
+      "height": "16.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_cd0adf0620e34a300ae19188614031eb": {
+    "kind": "element",
+    "id": "element_cd0adf0620e34a300ae19188614031eb",
+    "parentId": "element_2f3245bfa016cda30ae19188596e31eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-39.5px",
+      "top": "-140.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_ce3d46d986fab5980ae1918308f031eb": {
+    "kind": "element",
+    "id": "element_ce3d46d986fab5980ae1918308f031eb",
+    "parentId": "element_2066cd17062f259b0ae19183011e31eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-676.0px",
+      "top": "-618.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_d071348d804ebdf80ae191835ef031eb": {
+    "kind": "element",
+    "id": "element_d071348d804ebdf80ae191835ef031eb",
+    "parentId": "element_32babacb01833dfb0ae19183571e31eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-675.0px",
+      "top": "-572.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_d13a661041b1f0850ae191869bc231eb": {
+    "kind": "element",
+    "id": "element_d13a661041b1f0850ae191869bc231eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 53.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Voice Notes"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "648.5px",
+      "top": "68.5px",
+      "width": "143.5px",
+      "height": "22.5px",
+      "overflow": "hidden"
+    }
+  },
+  "element_d3175f6ef8b3623a0ae19184af2431eb": {
+    "kind": "element",
+    "id": "element_d3175f6ef8b3623a0ae19184af2431eb",
+    "parentId": "element_3558c5a479e9da3d0ae19184a75231eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-675.0px",
+      "top": "-346.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_d5d9b0edb994a1ff0ae19187f3c631eb": {
+    "kind": "element",
+    "id": "element_d5d9b0edb994a1ff0ae19187f3c631eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 70.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Code Review"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "39.5px",
+      "top": "233.0px",
+      "width": "85.0px",
+      "height": "13.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_d7b569cbd0950bf40ae19185d84831eb": {
+    "kind": "element",
+    "id": "element_d7b569cbd0950bf40ae19185d84831eb",
+    "parentId": "element_29fe100151cef3c70ae19185d07631eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-693.0px",
+      "top": "-226.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_d80957ffda6946340ae191861ea831eb": {
+    "kind": "element",
+    "id": "element_d80957ffda6946340ae191861ea831eb",
+    "parentId": "element_3a32de355ba2f7c70ae1918616d631eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-1350.0px",
+      "top": "-169.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_dbe630da716b14b10ae191842a3a31eb": {
+    "kind": "element",
+    "id": "element_dbe630da716b14b10ae191842a3a31eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 19.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Sessions"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "649.5px",
+      "top": "444.5px",
+      "width": "61.0px",
+      "height": "13.5px",
+      "overflow": "hidden"
+    }
+  },
+  "element_dcaf6259324c916e0ae1918776ac31eb": {
+    "kind": "element",
+    "id": "element_dcaf6259324c916e0ae1918776ac31eb",
+    "parentId": "element_3ed0e896b38619710ae191876eda31eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-73.0px",
+      "top": "-360.5px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_de845bb7694cee330ae191856ace31eb": {
+    "kind": "element",
+    "id": "element_de845bb7694cee330ae191856ace31eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 36.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Untracked files"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "675.5px",
+      "top": "272.0px",
+      "width": "86.0px",
+      "height": "11.5px",
+      "overflow": "hidden"
+    }
+  },
+  "element_df4e8d3a2ab7bcb00ae19188c6e031eb": {
+    "kind": "element",
+    "id": "element_df4e8d3a2ab7bcb00ae19188c6e031eb",
+    "parentId": "element_31763373abea3c830ae19188bf0e31eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-211.0px",
+      "top": "-62.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_e2fa00afe19a54740ae19185052831eb": {
+    "kind": "element",
+    "id": "element_e2fa00afe19a54740ae19185052831eb",
+    "parentId": "element_432386e562d0d4470ae19184fd5631eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-675.0px",
+      "top": "-318.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_e3a37232a283cdc90ae1918849ca31eb": {
+    "kind": "element",
+    "id": "element_e3a37232a283cdc90ae1918849ca31eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 75.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Open Feedback"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "16.0px",
+      "top": "169.0px",
+      "width": "16.0px",
+      "height": "15.5px",
+      "overflow": "hidden"
+    }
+  },
+  "element_e4d7f98a189a31790ae19182e9aa31eb": {
+    "kind": "element",
+    "id": "element_e4d7f98a189a31790ae19182e9aa31eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 3.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "main"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "675.5px",
+      "top": "636.0px",
+      "width": "27.5px",
+      "height": "11.5px",
+      "overflow": "hidden"
+    }
+  },
+  "element_e5982b08d98273a60ae19186361c31eb": {
+    "kind": "element",
+    "id": "element_e5982b08d98273a60ae19186361c31eb",
+    "parentId": "element_47c1d1465937fa490ae191862e4a31eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-767.5px",
+      "top": "-180.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_e775046770fe00230ae1918441ae31eb": {
+    "kind": "element",
+    "id": "element_e775046770fe00230ae1918441ae31eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 20.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Restore workspace"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "1245.5px",
+      "top": "384.0px",
+      "width": "115.5px",
+      "height": "14.5px",
+      "overflow": "hidden"
+    }
+  },
+  "element_e9c9f21b7a52dab30ae1918497ae31eb": {
+    "kind": "element",
+    "id": "element_e9c9f21b7a52dab30ae1918497ae31eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 24.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Workspace /private/tmp/.demo-4079352794/workspaces/qz4rellh7xy2zxt6srblq5jmlr"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "650.0px",
+      "top": "382.0px",
+      "width": "16.0px",
+      "height": "15.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_ea72239e3bbb45d00ae19187d48031eb": {
+    "kind": "element",
+    "id": "element_ea72239e3bbb45d00ae19187d48031eb",
+    "parentId": "element_4cbba9d7bceec5a30ae19187ccae31eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-73.5px",
+      "top": "-283.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_ec6f1cf452b5ebfd0ae19185c0d231eb": {
+    "kind": "element",
+    "id": "element_ec6f1cf452b5ebfd0ae19185c0d231eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 41.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "1 session"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "782.0px",
+      "top": "226.0px",
+      "width": "52.0px",
+      "height": "11.5px",
+      "overflow": "hidden"
+    }
+  },
+  "element_ed104e7b139f32fa0ae191891ce431eb": {
+    "kind": "element",
+    "id": "element_ed104e7b139f32fa0ae191891ce431eb",
+    "parentId": "element_4f59f4b094d1bafd0ae19189151231eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-84.0px",
+      "top": "-16.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_ee44f5d289b6354a0ae19183bcc431eb": {
+    "kind": "element",
+    "id": "element_ee44f5d289b6354a0ae19183bcc431eb",
+    "parentId": "element_408c7c080aed850d0ae19183b4f231eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-650.0px",
+      "top": "-533.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_ef0d27514a9e92a70ae19187093631eb": {
+    "kind": "element",
+    "id": "element_ef0d27514a9e92a70ae19187093631eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 58.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Reduce dictation latency"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "16.0px",
+      "top": "482.0px",
+      "width": "160.5px",
+      "height": "15.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_f098a386f30a51520ae191840af431eb": {
+    "kind": "element",
+    "id": "element_f098a386f30a51520ae191840af431eb",
+    "parentId": "element_52c02a3c7441cd7d0ae19183fb5231eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-676.0px",
+      "top": "-480.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_f1411505b472d8770ae191875f3631eb": {
+    "kind": "element",
+    "id": "element_f1411505b472d8770ae191875f3631eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 62.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Benchmark 100 voice notes"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "16.0px",
+      "top": "389.0px",
+      "width": "178.5px",
+      "height": "13.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_f33ece63eb6e8fbc0ae19185535831eb": {
+    "kind": "element",
+    "id": "element_f33ece63eb6e8fbc0ae19185535831eb",
+    "parentId": "element_556674996ca50fbf0ae191854b8631eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-1312.0px",
+      "top": "-265.5px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_f52ba7be026e39d90ae191833faa31eb": {
+    "kind": "element",
+    "id": "element_f52ba7be026e39d90ae191833faa31eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 7.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "feat/shortcuts"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "675.0px",
+      "top": "590.0px",
+      "width": "80.5px",
+      "height": "13.5px",
+      "overflow": "hidden"
+    }
+  },
+  "element_f5e73fe6ac5711b10ae19188885a31eb": {
+    "kind": "element",
+    "id": "element_f5e73fe6ac5711b10ae19188885a31eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 79.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "New chat"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "17.0px",
+      "top": "108.0px",
+      "width": "14.0px",
+      "height": "14.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_f7dc193cc3517c660ae191867c7c31eb": {
+    "kind": "element",
+    "id": "element_f7dc193cc3517c660ae191867c7c31eb",
+    "parentId": "element_48059f7a448bfc790ae1918674aa31eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-1350.0px",
+      "top": "-125.5px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_f810c6f0cd2562960ae19186d27c31eb": {
+    "kind": "element",
+    "id": "element_f810c6f0cd2562960ae19186d27c31eb",
+    "parentId": "element_5a584d2e4e5fea990ae19186caaa31eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-254.0px",
+      "top": "-16.5px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_fa0dbfcf642697130ae19184de0e31eb": {
+    "kind": "element",
+    "id": "element_fa0dbfcf642697130ae19184de0e31eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 28.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Actions for feat/shortcuts"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "1312.0px",
+      "top": "311.5px",
+      "width": "14.0px",
+      "height": "5.0px",
+      "overflow": "hidden"
+    }
+  },
+  "element_fcb61152250f09f00ae191881ae031eb": {
+    "kind": "element",
+    "id": "element_fcb61152250f09f00ae191881ae031eb",
+    "parentId": "element_5eff978ba64281e30ae19188130e31eb",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "img",
+    "attributes": {
+      "data-name": "Native pixels",
+      "src": "/api/asset/asset_29b173c7f5a83d110ad7ca38ef9a31eb"
+    },
+    "styles": {
+      "display": "block",
+      "position": "absolute",
+      "left": "-39.0px",
+      "top": "-202.0px",
+      "width": "1780.0px",
+      "height": "1110.0px",
+      "max-width": "none"
+    }
+  },
+  "element_fea3caa85c09e7ad0ae19186073231eb": {
+    "kind": "element",
+    "id": "element_fea3caa85c09e7ad0ae19186073231eb",
+    "parentId": "element_64c4289a20794496086539374b7c31eb",
+    "order": 45.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Workspace /private/tmp/.demo-4079352794/workspaces/jc6cr2ujdcentnvrcvlhgjqjmv"
+    },
+    "styles": {
+      "box-sizing": "border-box",
+      "position": "absolute",
+      "left": "651.5px",
+      "top": "214.0px",
+      "width": "13.0px",
+      "height": "16.0px",
+      "overflow": "hidden"
+    }
+  }
+}
