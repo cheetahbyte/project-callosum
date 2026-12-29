@@ -180,7 +180,7 @@ func TestAssistantListShowsProjectsAndEmptyState(t *testing.T) {
 	again.settings("Assistants")
 	again.shows("Configure callo on This Mac")
 	again.shows("Orchard")
-	again.shows("No projects yet")
+	again.shows("None")
 	again.snapshot("assistants-list")
 	again.click("Configure callo on This Mac")
 	again.shows("Standing instructions")

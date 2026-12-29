@@ -32,7 +32,7 @@ func (p *assistantEditor) modelPicker(a *app) {
 		return
 	}
 	open := ui.NewSignal(false)
-	button := ui.ButtonBase().Label("Chat model").Expanded(open).Style(s.Height(30), s.NoShrink(true), s.MaxWidth(320), s.Padding(0, 10), s.Gap(7), s.Align(s.Center), s.Radius(9), s.BorderWidth(1), s.BorderColor(colOutline), s.Cursor(s.CursorPointer), s.Hover(s.Background(colOver)), s.When(open, s.BorderColor(colBlue))).
+	button := ui.ButtonBase().Label("Chat model").Expanded(open).Style(s.Height(28), s.NoShrink(true), s.MaxWidth(320), s.Padding(0, 10), s.Gap(7), s.Align(s.Center), s.Radius(9), s.BorderWidth(1), s.BorderColor(colOutline), s.Cursor(s.CursorPointer), s.Hover(s.Background(colOver)), s.When(open, s.BorderColor(colBlue))).
 		OnClick(func() { open.Set(!open.Peek()) }).Children(func() {
 		ui.Text(func() string {
 			if model := c.choice.Get().Model; model != "" {
@@ -91,12 +91,12 @@ func (p *assistantEditor) modelView(a *app, c *chat) {
 }
 
 func assistantModelRow(label, provider string, selected func() bool, choose func()) {
-	ui.ButtonBase().Label(label).Role(ui.RoleRadio).Checked(selected).Style(styleRow, s.When(selected, styleRowSelected)).OnClick(choose).Children(func() {
+	ui.ButtonBase().Label(label).Role(ui.RoleRadio).Checked(selected).Style(styleRow, s.Height(32), s.Padding(0, 10), s.When(selected, styleRowSelected)).OnClick(choose).Children(func() {
 		ui.Text(label).Style(styleRowText)
 		if provider != "" {
 			assistantHint(provider)
 		}
-		ui.Show(selected, func() { iconView(iconCheck, colLink).Style(square(15)) })
+		ui.Show(selected, func() { iconView(iconCheck, colLink).Style(square(15)) }, func() { ui.Box().Style(square(15)) })
 	})
 }
 

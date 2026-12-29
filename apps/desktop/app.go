@@ -113,12 +113,11 @@ type app struct {
 	chatMD *markdown.Options
 	faces  map[string]*face // by assistant key
 
-	chooseDefinition func(done func(string, error))
-	chooseFolder     func(done func(string))
-	chooseFiles      func(done func([]string))
-	pasteDir         string
-	dropCopy         func() // removes the file last copied from a reply
-	enlarged         *ui.Signal[*enlargedImage]
+	chooseFolder func(done func(string))
+	chooseFiles  func(done func([]string))
+	pasteDir     string
+	dropCopy     func() // removes the file last copied from a reply
+	enlarged     *ui.Signal[*enlargedImage]
 
 	notice       *ui.Signal[string]
 	sidebarOpen  *ui.Signal[bool]

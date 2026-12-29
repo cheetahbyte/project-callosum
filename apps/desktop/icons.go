@@ -61,13 +61,14 @@ var (
 	iconToday      = newIcon(`<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3V5"/><path d="M16 3V5"/><path d="M3 9H21"/><path d="M8 13h0"/><path d="M12 13h0"/><path d="M16 13h0"/><path d="M8 17h0"/><path d="M12 17h0"/>`)
 	iconFeedback   = newIcon(`<path d="M7 3H17A4 4 0 0 1 21 7V14A3 3 0 0 1 18 17H15.75A1.5 1.5 0 0 0 14.55 17.6L12.8 19.93A1 1 0 0 1 11.2 19.93L9.45 17.6A1.5 1.5 0 0 0 8.25 17H6A3 3 0 0 1 3 14V7A4 4 0 0 1 7 3Z"/><path d="M8 8H16"/><path d="M8 12H13"/>`)
 	iconClock      = newIcon(`<circle cx="12" cy="12" r="9"/><path d="M12 7V12L15 14"/>`)
-	iconTarget     = newIcon(`<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/>`)
 	iconDone       = newIcon(`<circle cx="12" cy="12" r="9"/><path d="M8 12L11 15L16 10"/>`)
 	iconFailed     = newIcon(`<circle cx="12" cy="12" r="9"/><path d="M9 9L15 15"/><path d="M15 9L9 15"/>`)
 	iconStopped    = newIcon(`<circle cx="12" cy="12" r="9"/><path d="M8 12H16"/>`)
 	iconArchive    = newIcon(`<rect x="3" y="3" width="18" height="5" rx="2"/><path d="M5 8V17a3 3 0 0 0 3 3h8a3 3 0 0 0 3-3V8"/><path d="M10 13H14"/>`)
 	iconMore       = newIcon(`<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>`)
 	iconMark       = newIcon(`<g transform="scale(.5)" stroke="none" fill="currentColor"><path d="M21 9.85V13.8C18.52 16.48 17 20.06 17 24C17 27.94 18.52 31.52 21 34.2V38.15C19.44 38.7 17.75 39 16 39C7.72 39 1 32.28 1 24C1 15.72 7.72 9 16 9C17.75 9 19.44 9.3 21 9.85Z"/><path d="M31 24C31 20.06 29.48 16.48 27 13.8V9.85C28.56 9.3 30.25 9 32 9C40.28 9 47 15.72 47 24C47 32.28 40.28 39 32 39C30.25 39 28.56 38.7 27 38.15V34.2C29.48 31.52 31 27.94 31 24Z"/></g>`)
+
+	iconChevronDown = newIcon(`<path d="M6 9L12 15L18 9"/>`)
 )
 
 func iconView(i *icon, color s.Color) ui.Element {

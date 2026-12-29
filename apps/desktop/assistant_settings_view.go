@@ -21,12 +21,11 @@ const (
 )
 
 var (
-	styleCard        = s.Of(s.Width(s.Fill), s.Radius(12), s.BorderWidth(1), s.BorderColor(colBorder), s.Overflow(s.Clip))
-	styleCardRow     = s.Of(s.Width(s.Fill), s.MinHeight(56), s.Padding(8, 14), s.Gap(12), s.Align(s.Center))
 	styleAvatarTile  = s.Of(s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true), s.Background(colStrip))
 	stylePrimary     = s.Of(s.Background(colBlue), s.BorderColor(colBlue), s.TextColor(s.Hex("#ffffff")), s.Hover(s.Background(colBlue), s.Opacity(0.9)))
 	styleAreaField   = s.Of(styleField, s.Width(s.Fill), s.Padding(12, 14), s.Radius(12), s.Background(colCanvas), s.BorderWidth(1), s.BorderColor(colOutline), s.Focused(s.BorderColor(colBlue)), s.FontSize(14))
-	styleDialogScrim = s.Of(s.Justify(s.Center), s.Padding(20, 20, 140, sidebarWidth+20), s.Background(s.RGBA(0, 0, 0, 0.16)))
+	styleDialogScrim = s.Of(s.Justify(s.Center), s.Padding(20, 20, 196, sidebarWidth+20), s.Background(s.RGBA(0, 0, 0, 0.16)))
+	styleDialog      = s.Of(s.Width(s.Fill), s.Padding(22), s.Gap(0), s.TextColor(colText))
 )
 
 func assistantHint(text string) {
@@ -39,38 +38,132 @@ func assistantProblem(problem *ui.Signal[string]) {
 	})
 }
 
-func iconSettingButton(glyph *icon, color s.Color, label string, click func()) ui.Element {
-	return ui.ButtonBase().Label(label).Style(s.Height(28), s.Padding(0, 11), s.Gap(6), s.NoShrink(true), s.Align(s.Center), s.Radius(9), s.Background(colStrip), s.BorderWidth(1), s.BorderColor(colOutline),
+func dialogTitle(title string) {
+	ui.Text(title).Style(s.FontSize(17), s.FontWeight(s.Medium))
+}
+
+func formField(title string, control func()) {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(6), s.Margin(18, 0, 0, 0)).Children(func() {
+		ui.Text(title).Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(colSecondary))
+		control()
+	})
+}
+
+func dialogNote[V ui.StringValue](text V) {
+	ui.Text(text).Style(s.FontSize(13), s.TextColor(colMuted), s.LineHeight(1.4), s.Margin(10, 0, 0, 0))
+}
+
+func dialogProblem(problem *ui.Signal[string]) {
+	ui.Show(func() bool { return problem.Get() != "" }, func() {
+		ui.Text(problem).Selectable().Style(s.TextColor(colRed), s.FontSize(13), s.LineHeight(1.4), s.Margin(12, 0, 0, 0))
+	})
+}
+
+func dialogActions(busy *ui.Signal[bool], buttons func()) {
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.End), s.Gap(8), s.Margin(22, 0, 0, 0)).Children(func() {
+		ui.Show(busy, func() { ui.Spinner().Style(square(14)) })
+		buttons()
+	})
+}
+
+func (a *app) runtimeChoices(verb string, host *ui.Signal[string], op assistantOperation) {
+	choice := func(address, title string) {
+		chosen := func() bool { return host.Get() == address }
+		ui.Row().Label(verb+" "+title).Tooltip(address).Role(ui.RoleRadio).Checked(chosen).Focusable().Disabled(op.busy).
+			Style(s.Width(s.Fill), s.Height(34), s.Padding(0, 11), s.Gap(8), s.Align(s.Center), s.Radius(9), s.Cursor(s.CursorPointer), s.Hover(s.Background(colOver)), s.When(chosen, s.Background(colControl), s.Hover(s.Background(colControl)))).
+			OnClick(func() { op.problem.Set(""); host.Set(address) }).Children(func() {
+			ui.Text(title).Style(s.FontSize(14), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+			ui.Show(chosen, func() { iconView(iconCheck, colLink).Style(square(16)) })
+		})
+	}
+	ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+		choice("", "This Mac")
+		ui.Dynamic(func() {
+			for _, h := range a.hosts.Get() {
+				choice(h.address, h.title())
+			}
+		})
+	})
+}
+
+func actionItem(label string, click func()) ui.Element {
+	return ui.ButtonBase().Label(label).Style(styleMenuItem, s.Height(32)).OnClick(click).Children(func() {
+		ui.Text(label).Style(s.FontSize(14), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+	})
+}
+
+func pageHeader(title, action string, click func()) {
+	ui.Row().Style(s.Width(s.Fill), s.Height(34), s.Align(s.Center), s.Gap(16)).Children(func() {
+		ui.Text(title).Style(s.FontSize(24), s.Height(34), s.LetterSpacing(-0.2), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+		iconSettingButton(iconPlus, colText, action, click)
+	})
+}
+
+func tableList(rows func()) {
+	ui.Column().Style(s.Width(s.Fill), s.Margin(24, 0, 0, 0), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder)).Children(rows)
+}
+
+func tableCells(name, second, third, last func()) {
+	ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Gap(12), s.Align(s.Center)).Children(name)
+	ui.Row().Style(s.Width(150), s.NoShrink(true), s.Align(s.Center)).Children(second)
+	ui.Row().Style(s.Width(210), s.NoShrink(true), s.Align(s.Center)).Children(third)
+	ui.Row().Style(s.Width(28), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Children(last)
+}
+
+func tableHeader(name, second, third string) {
+	title := func(text string) func() {
+		return func() { ui.Text(text).Style(s.FontSize(12), s.TextColor(colMuted)) }
+	}
+	ui.Row().Style(s.Width(s.Fill), s.Height(28), s.Gap(12), s.Align(s.Center)).Children(func() {
+		tableCells(title(name), title(second), title(third), func() {})
+	})
+}
+
+func cellText[V ui.StringValue](text V) ui.Element {
+	return ui.Text(text).TooltipTruncated().Style(s.FontSize(13), s.TextColor(colSecondary), s.SingleLine(true), s.MinWidth(0))
+}
+
+func noteLine[V ui.StringValue](text V, color s.Color) {
+	ui.Row().Style(s.Width(s.Fill), s.MinHeight(40), s.Align(s.Center)).Children(func() {
+		ui.Text(text).Selectable().Style(s.FontSize(13), s.TextColor(color), s.LineHeight(1.4), s.Grow(1), s.MinWidth(0))
+	})
+}
+
+func emptyState(text string) {
+	ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Margin(120, 0, 0, 0)).Children(func() {
+		ui.Text(text).Style(s.FontSize(13), s.TextColor(colMuted))
+	})
+}
+
+func detailList(rows func()) ui.Element {
+	return ui.Column().Style(s.Width(s.Fill), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder)).Children(rows)
+}
+
+func detailRow(content func()) ui.Element {
+	return ui.Row().Style(s.Width(s.Fill), s.MinHeight(44), s.Padding(6, 0), s.Gap(12), s.Align(s.Center), s.BorderWidth(1, 0, 0, 0), s.BorderColor(colBorder)).Children(content)
+}
+
+func detailText(title, about string) {
+	ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Gap(10), s.Align(s.Center)).Children(func() {
+		ui.Text(title).TooltipTruncated().Style(s.FontSize(14), s.SingleLine(true), s.MinWidth(0))
+		if about != "" {
+			ui.Text(about).TooltipTruncated().Style(s.FontSize(13), s.TextColor(colMuted), s.SingleLine(true), s.MinWidth(0))
+		}
+	})
+}
+
+func iconSettingButton(glyph *icon, color s.Color, label string, click func()) {
+	ui.ButtonBase().Label(label).Style(s.Height(28), s.Padding(0, 11), s.Gap(6), s.NoShrink(true), s.Align(s.Center), s.Radius(9), s.Background(colStrip), s.BorderWidth(1), s.BorderColor(colOutline),
 		s.Cursor(s.CursorPointer), s.Hover(s.Background(colSelected))).OnClick(click).Children(func() {
 		iconView(glyph, color).Style(square(14))
 		ui.Text(label).Style(s.FontSize(13), s.FontWeight(s.Medium))
 	})
 }
 
-func cardRow(first bool, content func()) ui.Element {
-	row := ui.Row().Style(styleCardRow).Children(content)
-	if !first {
-		row.Style(s.BorderWidth(1, 0, 0, 0), s.BorderColor(colBorder))
-	}
-	return row
-}
-
-func cardText(title, about string) {
-	ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
-		ui.Text(title).TooltipTruncated().Style(s.FontSize(14), s.SingleLine(true))
-		if about != "" {
-			ui.Text(about).TooltipTruncated().Style(s.FontSize(13), s.TextColor(colMuted), s.SingleLine(true))
-		}
-	})
-}
-
-func assistantSection(title, hint string, control func(), body func()) {
-	ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12)).Children(func() {
-			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
-				ui.Text(title).Style(s.FontSize(15), s.FontWeight(s.Medium))
-				assistantHint(hint)
-			})
+func assistantSection(title string, control func(), body func()) {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.MinHeight(28), s.Align(s.Center), s.Gap(12)).Children(func() {
+			ui.Text(title).Style(s.FontSize(15), s.FontWeight(s.Medium), s.Grow(1), s.MinWidth(0))
 			if control != nil {
 				control()
 			}
@@ -82,26 +175,63 @@ func assistantSection(title, hint string, control func(), body func()) {
 func (a *app) assistantsPage() {
 	adding := ui.NewSignal(false)
 	a.newAssistantDialog(adding)
-	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(16)).Children(func() {
-		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(8)).Children(func() {
-			ui.Text("Assistants").Style(s.FontSize(24), s.LetterSpacing(-0.2))
-			ui.Text("Each assistant keeps its own memory, projects and tools.").Style(s.FontSize(14), s.TextColor(colMuted))
-		})
-		iconSettingButton(iconPlus, s.Hex("#ffffff"), "New assistant", func() { adding.Set(true) }).Style(stylePrimary)
-	})
+	pageHeader("Assistants", "New assistant", func() { adding.Set(true) })
 	ui.Dynamic(func() {
-		items, hosts := a.assistants.Get(), a.hosts.Get()
-		if len(items) == 0 && len(hosts) == 0 {
-			ui.Column().Style(styleCard, s.Margin(30, 0, 0, 0), s.Padding(40, 24), s.Gap(6), s.Align(s.Center)).Children(func() {
-				ui.Text("No assistants yet").Style(s.FontSize(15), s.FontWeight(s.Medium))
-				assistantHint("Create one to give it instructions, memory and projects of its own.")
+		items, hosts := slices.Clone(a.assistants.Get()), a.hosts.Get()
+		slices.SortStableFunc(items, func(x, y assistant) int { return compareNames(x.Name, y.Name) })
+		if len(items) > 0 {
+			tableList(func() {
+				tableHeader("Name", "Lives on", "Projects")
+				for _, item := range items {
+					a.assistantTableRow(item)
+				}
 			})
-			return
 		}
-		a.assistantGroup("", "This Mac", items)
+		settled := true
 		for _, h := range hosts {
-			a.assistantGroup(h.address, h.title(), items)
+			state, title := h.state.Get(), h.title()
+			settled = settled && state == hostReady
+			if state == hostReady || slices.ContainsFunc(items, func(x assistant) bool { return x.Host == h.address }) {
+				continue
+			}
+			switch state {
+			case hostOffline:
+				noteLine(title+" is offline. Its assistants show when it’s back.", colMuted)
+			case hostLocked:
+				noteLine("Allow access to "+title+" in Hosts to see its assistants.", colMuted)
+			default:
+				noteLine(title+" is connecting…", colMuted)
+			}
 		}
+		if len(items) == 0 && settled {
+			emptyState("No assistants yet")
+		}
+	})
+}
+
+func (a *app) assistantTableRow(item assistant) {
+	owner := a.assistantOwner(item)
+	away := func() bool { return a.hostStatus(item.Host) != "Connected" }
+	ui.Row().Label("Configure "+item.Name+" on "+owner).Role(ui.RoleButton).Focusable().
+		Style(s.Width(s.Fill), s.MinHeight(48), s.Gap(12), s.Align(s.Center), s.BorderWidth(1, 0, 0, 0), s.BorderColor(colBorder), s.Cursor(s.CursorPointer), s.Hover(s.Background(colOver))).
+		OnClick(func() { a.configureAssistant(item) }).Children(func() {
+		tableCells(func() {
+			ui.Image(avatarPicture(item.Avatar)).Fit(ui.Contain).Style(square(28))
+			ui.Text(item.Name).TooltipTruncated().Style(s.FontSize(14), s.SingleLine(true), s.MinWidth(0))
+		}, func() {
+			cellText(func() string {
+				if away() {
+					return owner + " · " + a.hostStatus(item.Host)
+				}
+				return owner
+			}).Style(s.When(away, s.TextColor(colMuted)))
+		}, func() {
+			if names := projectNames(item.Projects); len(item.Projects) > 0 {
+				cellText(names)
+			} else {
+				cellText(names).Style(s.TextColor(colMuted))
+			}
+		}, func() { iconView(iconForward, colMuted).Style(square(12)) })
 	})
 }
 
@@ -122,48 +252,13 @@ func (a *app) hostStatus(address string) string {
 	}
 }
 
-func (a *app) assistantGroup(host, title string, items []assistant) {
-	ui.Column().Style(s.Width(s.Fill), s.Gap(10), s.Padding(30, 0, 0, 0)).Children(func() {
-		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Text(title).Tooltip(host).Style(s.FontSize(14), s.FontWeight(s.Medium))
-			ui.Text(func() string { return a.hostStatus(host) }).Style(s.FontSize(13), s.TextColor(colMuted))
-		})
-		ui.Column().Style(styleCard).Children(func() {
-			first := true
-			for _, item := range items {
-				if item.Host != host {
-					continue
-				}
-				cardRow(first, func() {
-					ui.Box().Style(styleAvatarTile, square(44), s.Radius(12)).Children(func() {
-						ui.Image(avatarPicture(item.Avatar)).Fit(ui.Contain).Style(square(32))
-					})
-					cardText(item.Name, projectNames(item.Projects))
-					iconView(iconForward, colMuted).Style(square(14))
-				}).Label("Configure "+item.Name+" on "+title).Role(ui.RoleButton).Focusable().Style(s.Cursor(s.CursorPointer), s.Hover(s.Background(colOver))).OnClick(func() { a.configureAssistant(item) })
-				first = false
-			}
-			if first {
-				cardRow(true, func() {
-					ui.Text(func() string {
-						if a.hostStatus(host) == "Offline" {
-							return "Its assistants show when it is back online."
-						}
-						return "No assistants yet"
-					}).Style(s.FontSize(13), s.TextColor(colMuted))
-				})
-			}
-		})
-	})
-}
-
 // projectNames is empty for a runtime that does not report projects.
 func projectNames(projects []runtime.AssistantProjectItem) string {
 	if projects == nil {
 		return ""
 	}
 	if len(projects) == 0 {
-		return "No projects yet"
+		return "None"
 	}
 	names := make([]string, len(projects))
 	for i, p := range projects {
@@ -183,8 +278,8 @@ func (p *assistantEditor) view(a *app) {
 	})
 	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(16), s.Padding(18, 0, 24, 0)).Children(func() {
 		p.avatarButton(a)
-		ui.Column().Style(s.Gap(4), s.MinWidth(0), s.Grow(1)).Children(func() {
-			ui.Text(p.item.Name).TooltipTruncated().Style(s.FontSize(24), s.SingleLine(true), s.LetterSpacing(-0.2))
+		ui.Column().Style(s.Gap(2), s.MinWidth(0), s.Grow(1)).Children(func() {
+			ui.Text(p.item.Name).TooltipTruncated().Style(s.FontSize(24), s.Height(34), s.SingleLine(true), s.LetterSpacing(-0.2))
 			ui.Text("Lives on "+p.owner).Tooltip(p.item.Host).Style(s.FontSize(13), s.TextColor(colMuted), s.SingleLine(true))
 		})
 		ui.Show(p.busy, func() {
@@ -212,7 +307,7 @@ func (p *assistantEditor) view(a *app) {
 		ui.Row().Style(s.Gap(4), s.Width(s.Fill), s.Padding(0, 0, 12, 0), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder)).Children(func() {
 			for _, tab := range []string{tabProfile, tabMemory, tabProjects} {
 				selected := func() bool { return p.tab.Get() == tab }
-				ui.ButtonBase().Label(tab).AccessSelected(selected).Disabled(p.busy).Style(stylePill, s.Padding(0, 11), s.When(selected, styleRowSelected)).OnClick(func() { p.tab.Set(tab); p.status.Set(""); p.problem.Set("") }).Children(func() {
+				ui.ButtonBase().Label(tab).AccessSelected(selected).Disabled(p.busy).Style(stylePill, s.Padding(0, 11), s.TextColor(colSecondary), s.When(selected, styleRowSelected)).OnClick(func() { p.tab.Set(tab); p.status.Set(""); p.problem.Set("") }).Children(func() {
 					ui.Text(tab).Style(s.FontSize(13), s.FontWeight(s.Medium))
 					ui.Show(func() bool { return p.unsaved(d, tab) }, func() {
 						ui.Box().Label(tab+" has unsaved changes").Style(square(6), s.Radius(3), s.Background(colBlue))
@@ -220,8 +315,12 @@ func (p *assistantEditor) view(a *app) {
 				})
 			}
 		})
-		ui.Column().Style(s.Width(s.Fill), s.Gap(28), s.Padding(24, 0)).Children(func() {
-			ui.DynamicOn(p.tab.Get, func(tab string) {
+		ui.DynamicOn(p.tab.Get, func(tab string) {
+			gap := float32(24)
+			if tab == tabProjects {
+				gap = 28
+			}
+			ui.Column().Style(s.Width(s.Fill), s.Gap(gap), s.Padding(24, 0)).Children(func() {
 				switch tab {
 				case tabProfile:
 					p.profileView(a, d)
@@ -252,13 +351,13 @@ func (p *assistantEditor) moreMenu(a *app) {
 	button := ui.ButtonBase().Label("More actions").Expanded(open).Style(square(28), s.Align(s.Center), s.Justify(s.Center), s.Radius(9), s.Background(colStrip), s.BorderWidth(1), s.BorderColor(colOutline), s.Cursor(s.CursorPointer), s.Hover(s.Background(colSelected)), s.When(open, s.Background(colSelected))).
 		OnClick(func() { open.Set(!open.Peek()) }).Children(func() { iconView(iconMore, colText).Style(square(16)) })
 	ui.PopoverBase(button, open, func(panel ui.Element) {
-		panel.Style(stylePopover, s.Width(232))
+		panel.Style(stylePopover, s.Padding(5), s.Width(232))
 		reload := "Reload"
 		if d := p.draft.Peek(); d != nil && (d.instructions.Peek() != d.profile.Instructions || d.memory.Peek() != d.savedMemory.Text) {
 			reload = "Discard changes and reload"
 		}
-		menuItem(reload, false, func() { open.Set(false); p.load(a) })
-		menuItem("Remove assistant…", false, func() { open.Set(false); p.problem.Set(""); p.removing.Set(true) }).Style(s.TextColor(colRed), s.Hover(s.TextColor(colRed)))
+		actionItem(reload, func() { open.Set(false); p.load(a) })
+		actionItem("Remove assistant…", func() { open.Set(false); p.problem.Set(""); p.removing.Set(true) }).Style(s.TextColor(colRed), s.Hover(s.TextColor(colRed)))
 	}, ui.Placement{Side: ui.SideBottom, Align: s.End, Offset: 6})
 }
 
@@ -305,16 +404,16 @@ func (p *assistantEditor) profileView(a *app, d *assistantDraft) {
 	if d.profileProblem != "" {
 		assistantHint(d.profileProblem)
 	} else {
-		assistantSection("Instructions", "Used in "+p.item.Name+"’s main chat and project chats.", nil, func() {
+		assistantSection("Instructions", nil, func() {
 			if d.profile.Description != "" {
 				assistantHint(d.profile.Description)
 			}
 			p.textField("Standing instructions", "How should this assistant work?", d.instructions, 320)
 		})
 	}
-	ui.Column().Style(styleCard).Children(func() {
-		cardRow(true, func() {
-			cardText("Model", "Used from the next message in the main chat. Saved on this Mac.")
+	detailList(func() {
+		detailRow(func() {
+			detailText("Model", "Main chat, from the next message")
 			p.modelPicker(a)
 		})
 	})
@@ -330,7 +429,7 @@ func (p *assistantEditor) memoryView(d *assistantDraft) {
 		ui.Text(d.memory).Selectable()
 		return
 	}
-	assistantSection(tabMemory, "Notes "+p.item.Name+" keeps between chats. It can also update them in its main chat.", nil, func() {
+	assistantSection(tabMemory, nil, func() {
 		p.textField("Assistant memory", "What should this assistant remember?", d.memory, 520)
 		ui.Row().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
 			ui.Text("MEMORY.md on "+p.owner).Style(s.FontSize(12), s.TextColor(colMuted), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
@@ -359,20 +458,19 @@ func (a *app) savedToggle(label string, op assistantOperation, now bool, saved f
 }
 
 func (p *assistantEditor) projectsView(a *app, d *assistantDraft) {
-	assistantSection("Projects", "Where "+p.item.Name+" can start work. Turning one off keeps the project and its chats.", nil, func() {
+	assistantSection("Projects", nil, func() {
 		switch {
 		case d.projectProblem != "":
 			assistantHint(d.projectProblem)
 		case len(d.projects) == 0:
-			ui.Column().Style(styleCard).Children(func() {
-				cardRow(true, func() { assistantHint("No projects are registered on this runtime.") })
+			detailList(func() {
+				detailRow(func() { assistantHint("No projects are registered on this runtime.") })
 			})
 		default:
-			ui.Column().Style(styleCard).Children(func() {
-				for i, project := range d.projects {
-					cardRow(i == 0, func() {
-						iconView(iconFolder, colMuted).Style(square(16))
-						cardText(project.Name, p.place(a, d.places[project.ID]))
+			detailList(func() {
+				for _, project := range d.projects {
+					detailRow(func() {
+						detailText(project.Name, p.place(a, d.places[project.ID]))
 						a.savedToggle("Assign "+project.Name, p.assistantOperation, slices.Contains(d.assigned.Peek(), project.ID), func() bool { return slices.Contains(d.assigned.Peek(), project.ID) }, func() { p.changeProject(a, d, project.ID) })
 					})
 				}
@@ -393,18 +491,17 @@ func (p *assistantEditor) responsibilitiesView(a *app, d *assistantDraft) {
 			})
 		}
 	}
-	assistantSection("Responsibilities", "Ongoing work "+p.item.Name+" owns in its projects.", control, func() {
-		ui.Column().Style(styleCard).Children(func() {
+	assistantSection("Responsibilities", control, func() {
+		detailList(func() {
 			ui.Dynamic(func() {
 				active := d.active.Get()
 				if len(active) == 0 {
-					cardRow(true, func() { assistantHint("No active responsibilities") })
+					detailRow(func() { assistantHint("No active responsibilities") })
 				}
-				for i, r := range active {
-					cardRow(i == 0, func() {
-						iconView(iconTarget, colMuted).Style(square(16))
-						cardText(r.Objective, d.workspaceName(r.Workspace)+" · "+lastTrigger(r, time.Now()))
-						ui.Text("Active").Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(colGreen))
+				for _, r := range active {
+					detailRow(func() {
+						detailText(r.Objective, d.workspaceName(r.Workspace))
+						ui.Text(lastTrigger(r, time.Now())).Style(s.FontSize(13), s.TextColor(colMuted), s.NoShrink(true))
 					})
 				}
 			})
@@ -436,7 +533,15 @@ func lastTrigger(r runtime.ResponsibilityItem, now time.Time) string {
 	if last.Live {
 		return "Running now"
 	}
-	return "Last run " + strings.ReplaceAll(last.Outcome, "_", " ") + ", " + dateLabel(last.Triggered.Local(), now)
+	when := dateLabel(last.Triggered, now)
+	if i := strings.LastIndex(when, " "); i >= 0 {
+		when = when[:i] + " at" + when[i:]
+	}
+	when = strings.NewReplacer("Today", "today", "Yesterday", "yesterday").Replace(when)
+	if last.Outcome == outcomeCompleted {
+		return "Last run " + when
+	}
+	return "Last run " + strings.ReplaceAll(last.Outcome, "_", " ") + ", " + when
 }
 
 func (p *assistantEditor) avatarLook(d *assistantDraft) runtime.AvatarItem {

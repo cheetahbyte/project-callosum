@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -155,32 +154,37 @@ func TestAssistantSettingsIntegrations(t *testing.T) {
 				w = f.open()
 			}
 			log := filepath.Join(t.TempDir(), "starts")
-			data, err := json.Marshal(map[string]any{"name": "notes", "command": []string{os.Args[0]}, "env": map[string]string{mcptest.ModeEnv: mcptest.ModeDefault, mcptest.LogEnv: log, "SECRET": "fixture-private"}})
-			if err != nil {
-				t.Fatal(err)
+			owned := "This Mac"
+			if paired {
+				owned = "MiniPC"
 			}
-			path := filepath.Join(t.TempDir(), "notes.json")
-			if err = os.WriteFile(path, data, 0o600); err != nil {
-				t.Fatal(err)
-			}
-			w.app.chooseDefinition = func(done func(string, error)) { done(path, nil) }
 			w.configure(name)
 			w.click("Projects & tools")
-			w.shows("No MCP servers")
+			w.shows("No MCP servers added")
 			w.click("Manage servers")
-			w.shows("Integration runtime")
-			w.shows("No MCP servers")
-			w.click("Add server…")
-			w.click("Register server")
-			w.shows("Test notes")
+			w.shows("No servers yet")
+			w.click("Add server")
+			w.until("the dialog", func() bool { return w.Focused("Server name") })
+			if paired {
+				w.shows("is sent to MiniPC.")
+			} else if w.HasText("is sent to") {
+				t.Fatal("the dialog did not start on the assistant's runtime")
+			}
+			w.typeServer("notes", os.Args[0])
+			w.variables(mcptest.ModeEnv, mcptest.ModeDefault, mcptest.LogEnv, log, "SECRET", "fixture-private")
+			w.click("Add server")
+			w.shows("More actions for notes on " + owned)
+			w.shows("Not used")
 			w.click("Back to app")
 			w.configure(name)
 			w.click("Projects & tools")
-			w.shows("Not used by any assistant")
+			w.shows("notes")
 			w.click("Assign notes")
-			w.until("the assignment", func() bool { return w.HasText("Assign notes") && w.Checked("Assign notes") })
-			w.shows("Not used by other assistants")
-			if _, err = os.Stat(log); !os.IsNotExist(err) {
+			w.until("the assignment", func() bool {
+				saved, listErr := owner.runtime(owner.home).Integrations(t.Context(), "list", "", "")
+				return listErr == nil && len(saved.Servers) == 1 && len(saved.Servers[0].AssistantIDs) == 1 && w.Checked("Assign notes")
+			})
+			if _, err := os.Stat(log); !os.IsNotExist(err) {
 				t.Fatal("server started without Test")
 			}
 			rt := owner.runtime(owner.home)
@@ -191,24 +195,25 @@ func TestAssistantSettingsIntegrations(t *testing.T) {
 			again := f.open()
 			again.configure(name)
 			again.click("Projects & tools")
-			again.shows("Not used by other assistants")
+			again.until("the saved assignment", func() bool { return again.HasText("Assign notes") && again.Checked("Assign notes") })
 			again.snapshot("assistant-integrations")
-			again.click("Assign notes")
-			again.shows("Not used by any assistant")
 			again.click("Manage servers")
-			again.shows("Test notes")
+			again.shows("More actions for notes on " + owned)
 			again.Resize(820, 680)
-			again.click("Test notes")
+			again.click("More actions for notes on " + owned)
+			again.click("Test")
 			again.shows("echo")
-			if again.HasText("fixture-private") || again.HasText(path) {
+			if again.HasText("fixture-private") || again.HasText(os.Args[0]) {
 				t.Fatal("definition exposed")
 			}
 			again.Resize(1320, 860)
-			again.click("Remove notes")
+			again.click("More actions for notes on " + owned)
+			again.click("Remove…")
+			again.shows("will lose access.")
 			again.click("Remove server")
-			again.shows("No MCP servers")
-			if _, err = os.Stat(path); err != nil {
-				t.Fatal(err)
+			again.shows("No servers yet")
+			if stored := definitionCopies(t, owner); len(stored) != 0 {
+				t.Fatalf("copies left: %v", stored)
 			}
 			servers, err = rt.Integrations(t.Context(), "list", "", "")
 			if err != nil || len(servers.Servers) != 0 {

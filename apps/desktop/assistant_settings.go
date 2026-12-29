@@ -1,8 +1,10 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -86,6 +88,33 @@ func newAssistantOperation() assistantOperation {
 type assistantAction struct {
 	success    string
 	testServer bool
+	uncertain  string
+	failed     func()
+	// explain words an expected failure; "" leaves it to the general wording.
+	explain func(error) string
+}
+
+func (action assistantAction) problem(err error, remote bool) string {
+	if action.explain != nil {
+		if msg := action.explain(err); msg != "" {
+			return msg
+		}
+	}
+	msg, reason := "Could not load settings. ", hostProblem(err)
+	switch {
+	case action.testServer:
+		msg = ""
+		var refusal *client.Error
+		if errors.As(err, &refusal) && refusal.Code == wire.CodeManageRefused {
+			reason = refusal.Message
+		}
+	case action.success != "":
+		msg = "Could not save. "
+		if remote && !refused(err) {
+			msg = cmp.Or(action.uncertain, "Could not save or confirm the change. Reload before trying again. ")
+		}
+	}
+	return msg + strings.TrimPrefix(reason, "history: ")
 }
 
 func (p assistantOperation) perform(a *app, item assistant, action assistantAction, work func(context.Context, assistantStore) (func(), error)) {
@@ -115,16 +144,10 @@ func (p assistantOperation) perform(a *app, item assistant, action assistantActi
 		a.ui.Post(func() {
 			defer p.busy.Set(false)
 			if err != nil {
-				msg := "Could not load settings. "
-				if action.testServer {
-					msg = "Could not test this server. "
-				} else if action.success != "" {
-					msg = "Could not save. "
-					if store.remote != nil && !refused(err) {
-						msg = "Could not save or confirm the change. Reload before trying again. "
-					}
+				p.problem.Set(action.problem(err, store.remote != nil))
+				if action.failed != nil {
+					action.failed()
 				}
-				p.problem.Set(msg + strings.TrimPrefix(hostProblem(err), "history: "))
 				return
 			}
 			apply()

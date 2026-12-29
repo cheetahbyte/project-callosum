@@ -33,7 +33,7 @@ func settingsPages() []settingsPage {
 		{"appearance", "App", "Appearance", "Choose how Callosum looks", "dark light color mode theme glass sidebar avatar animation", iconAppearance, (*app).appearancePage},
 		{"shortcuts", "App", "Keyboard shortcuts", "Work without the mouse", "keys", iconKeyboard, (*app).shortcutsPage},
 		{"destinations", "App", "New chats", "Choose where new chats live and where their tools run", "destination runtime computer machine default project workspace mac mini", iconComputer, (*app).destinationsPage},
-		{"integrations", "Connections", "MCP servers", "Manage integrations on a runtime and assign them in Assistants", "tools server mcp integrations", iconBolt, (*app).integrationsPage},
+		{"integrations", "Connections", "MCP servers", "", "tools server mcp integrations", iconBolt, (*app).integrationsPage},
 		{"hosts", "Connections", "Hosts", "Check local runtimes and connect to other computers", "remote runtime pair invitation computer version update", iconServer, (*app).hostsPage},
 	}
 }
@@ -133,11 +133,11 @@ func (a *app) settingContent(page settingsPage) {
 			p.view(a)
 			return
 		}
-		page.view(a)
-		return
 	}
-	ui.Text(page.title).Style(s.FontSize(24), s.LetterSpacing(-0.2))
-	ui.Text(page.about).Style(s.FontSize(14), s.TextColor(colMuted), s.Padding(8, 0, 0, 0))
+	if page.about != "" {
+		ui.Text(page.title).Style(s.FontSize(24), s.LetterSpacing(-0.2))
+		ui.Text(page.about).Style(s.FontSize(14), s.TextColor(colMuted), s.Padding(8, 0, 0, 0))
+	}
 	page.view(a)
 }
 

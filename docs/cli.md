@@ -276,16 +276,22 @@ On macOS and Linux, `shell` runs commands as your OS user, with a clean environm
 
 ## Persistent assistant integrations
 
-On Mac, choose **Settings → MCP servers**, select a runtime and click **Add server…**. Choose a trusted JSON file in the format below. Check the destination before you register it. **Test** starts the program on that runtime and lists its tools.
+On Mac, choose **Settings → MCP servers**, which lists the servers of this Mac and every paired runtime. Click **Add server**, enter a name and pick a kind:
 
-- **This Mac** stores the file path, name and SHA-256. Keep the original file in place. If it changes, review it and remove, re-register and reassign the server.
-- **Paired runtime** receives a private copy of the definition, including embedded credentials. Commands and paths must work on that runtime. Use `pass_env` for variables supplied by the host. Removing the registration deletes the managed copy and keeps the original file on this Mac.
+- **Command:** a program name (found through your login shell’s `PATH`), a full path or a path starting with `~/`. Put each argument in its own row, and add any environment variables.
+- **URL:** the server’s Streamable HTTP address, and any headers, such as `Authorization`. Signing in through a browser (OAuth) is not supported yet.
 
-Under **Settings → Assistants**, select an assistant and open **Projects & tools**. Switching a server on makes it available for that assistant’s tool-capable chat messages across projects and relaunches. Switching it off affects only that assistant. **Remove** under **Settings → MCP servers** drops the registration for everyone on that runtime. Automatic replies and delegated work do not inherit assignments. The hash does not pin the executable. Trust the program and its arguments, and remember that tool results can reach the model and history.
+Pick where it runs under **Runs on** (shown once a runtime is paired) and confirm with **Add server**. A server’s **⋯ → Test** starts or contacts it from that runtime and lists its tools. A form-added command gets 60 seconds to start, so that a package runner can fetch it the first time.
+
+- The runtime that runs the server keeps a private copy of the definition, including any credentials, readable only by your OS user (mode `0600`). Removing the server deletes it.
+- A **paired runtime** receives what you entered. Commands and paths must work there. One that predates these definitions refuses URLs, program names and `~/` paths; update it.
+- A file registered with the CLI (`integration add`) is not copied: the runtime stores its path, name and SHA-256. Keep it in place. If it changes, review it and remove, re-register and reassign the server.
+
+Under **Settings → Assistants**, select an assistant and open **Projects & tools**. Switching a server on makes it available for that assistant’s tool-capable chat messages across projects and relaunches. Switching it off affects only that assistant. **⋯ → Remove…** under **Settings → MCP servers** drops the registration for everyone on that runtime. Automatic replies and delegated work do not inherit assignments. The hash does not pin the executable. Trust the program and its arguments, and remember that tool results can reach the model and history.
 
 CLI equivalent: `callosum integration add /absolute/server.json`, `integration list`, `integration test NAME`, `integration assign NAME ASSISTANT_ID`, `integration unassign NAME ASSISTANT_ID`, `integration remove NAME`. See [assistant integrations](specs/0003-tools-and-integrations.md#assistant-integrations-0056).
 
-## MCP stdio server
+## MCP servers
 
 Use `--mcp-server FILE` to attach one explicitly selected server to a prompt, continuation, handoff, ephemeral run or ordinary interactive turn. Nothing is attached by default. Keep the user-owned JSON definition outside the workspace (including after `/cd`); it must not be writable by group or others. For example:
 
@@ -293,7 +299,13 @@ Use `--mcp-server FILE` to attach one explicitly selected server to a prompt, co
 {"name":"notes","command":["/absolute/path/to/notes-server"],"pass_env":["NOTES_TOKEN"]}
 ```
 
-The runtime starts the program as your OS user only when the model uses `mcp_list` or `mcp_call`. This is not a sandbox. The server decides permissions; there is no Callosum allowlist or permission flag. A server that loses confirmation of a call is stopped for that run; the call may have taken effect and is not retried. MCP is not available in Code Mode, delegated runs or side questions. The attachment is never restored from history. See [MCP stdio](specs/0003-tools-and-integrations.md#mcp-stdio-server-0030) for the definition, limits and recovery behavior.
+```json
+{"name":"tracker","url":"https://mcp.example.com/mcp","headers":{"Authorization":"Bearer TOKEN"}}
+```
+
+Give exactly one of `command` and `url`. `command[0]` is an absolute path, a path starting with `~/` or a program name. `url` must use `https`; `http` is accepted only for loopback addresses. `cwd`, `env` and `pass_env` apply to `command`, `headers` to `url`. A program name or `~/` command gets the `PATH` of your login shell unless the definition sets one; an absolute command keeps the fixed `PATH`.
+
+The runtime starts the program as your OS user, or contacts the address, only when the model uses `mcp_list` or `mcp_call`. This is not a sandbox. The server decides permissions; there is no Callosum allowlist or permission flag. A server that loses confirmation of a call is stopped for that run; the call may have taken effect and is not retried. MCP is not available in Code Mode, delegated runs or side questions. The attachment is never restored from history. See [MCP servers](specs/0003-tools-and-integrations.md#mcp-stdio-server-0030) for the definition, limits and recovery behavior.
 
 ## Interactive terminal
 

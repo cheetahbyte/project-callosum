@@ -1,15 +1,11 @@
 package mcp
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"os"
-	"os/exec"
 	"regexp"
 	"slices"
 	"strconv"
@@ -34,8 +30,8 @@ const (
 	StatusToolError = "tool_error"
 	// StatusRefused: the call was malformed; the server was not asked.
 	StatusRefused = "refused"
-	// StatusUnavailable: the server could not be started or was stopped
-	// earlier; the request was not sent.
+	// StatusUnavailable: the server could not be started or reached, was
+	// stopped earlier, or refused the request unrun.
 	StatusUnavailable = "unavailable"
 	// StatusUnknown: the request was sent and no answer arrived. A call
 	// may have taken effect. The server was stopped.
@@ -100,17 +96,31 @@ type Client struct {
 	mu      sync.Mutex
 	started bool   // a launch was attempted; there is never a second one
 	down    string // why the server is unavailable; "" while it may be used
-	cmd     *exec.Cmd
-	group   *group             // the server's process group
-	cancel  context.CancelFunc // ends the server's lifetime context
-	stdin   *os.File
-	stdout  *os.File
-	reader  *bufio.Reader
-	tmp     string // temporary working directory, or ""
+	renewed bool   // an ended HTTP session was already replaced once
+	conn    conn
 	nextID  int64
 	tools   []ToolInfo // tools the server offers
 	partial bool       // discovery stopped at maxListPages or maxTools
 }
+
+// conn carries JSON-RPC messages to one server.
+type conn interface {
+	// exchange sends a request. next yields the server's messages until done.
+	exchange(ctx context.Context, msg []byte) (next func() ([]byte, error), done func(), err error)
+	notify(ctx context.Context, msg []byte) error
+	reply(ctx context.Context, msg []byte) error
+	negotiated(version string)
+	close(grace bool)
+}
+
+// notRunError is a failure after which the server certainly did not run the
+// request. Its reason completes "it ...".
+type notRunError struct {
+	reason       string
+	sessionEnded bool
+}
+
+func (e *notRunError) Error() string { return e.reason }
 
 // New returns a client for def. Nothing is started until Handle needs the
 // server.
@@ -118,7 +128,7 @@ func New(def Definition) *Client { return &Client{def: def} }
 
 // Handle answers a model-facing ToolList or ToolCall call with a JSON
 // Report. ToolCall takes {"tool": string, "arguments"?: object}. The
-// server is launched on the first call that needs it. A request that gets
+// server is launched or contacted on the first call that needs it. A request that gets
 // no answer before the definition's timeout or the end of ctx stops the
 // server for good: later calls report StatusUnavailable, and nothing is
 // ever sent twice. The error is non-nil only for another tool name.
@@ -203,9 +213,18 @@ func (c *Client) call(ctx context.Context, tool string, args json.RawMessage) Re
 	cctx, cancel := context.WithTimeout(ctx, c.def.CallTimeout)
 	defer cancel()
 	res, rpcErr, err := c.request(cctx, "tools/call", map[string]any{"name": tool, "arguments": args})
+	var refused *notRunError
 	switch {
 	case errors.Is(err, errNotSent):
 		r.Status, r.Message = StatusUnavailable, "the run stopped before the request was sent"
+	case errors.As(err, &refused) && refused.sessionEnded && !c.renewed:
+		c.renewed, c.started, c.tools, c.partial = true, false, nil, false
+		c.conn.close(false)
+		c.conn = nil
+		r.Status, r.Message = StatusUnavailable, "the server ended the session; the call was not run. A later request starts a new session."
+	case refused != nil:
+		c.stop("the MCP server is unavailable: it "+refused.reason+"; it is not started again in this run", false)
+		r.Status, r.Message = StatusUnavailable, "the server "+refused.reason+"; the call was not run"
 	case err != nil:
 		c.stop("the server was stopped after a call whose outcome is unknown; it is not restarted in this run", false)
 		r.Status = StatusUnknown
@@ -296,11 +315,17 @@ func (c *Client) ensure(ctx context.Context) string {
 	return c.down
 }
 
-// start launches the server, completes the MCP handshake and discovers
-// its tools. Its errors are safe to show.
+// start launches or addresses the server, completes the MCP handshake and
+// discovers its tools. Its errors are safe to show.
 func (c *Client) start(ctx context.Context) error {
-	if err := c.launch(); err != nil {
-		return err
+	if c.def.URL != "" {
+		c.conn = newHTTPConn(c.def)
+	} else {
+		server, err := launch(ctx, c.def)
+		if err != nil {
+			return err
+		}
+		c.conn = server
 	}
 	res, rpcErr, err := c.request(ctx, "initialize", map[string]any{
 		"protocolVersion": protocolVersion,
@@ -312,16 +337,29 @@ func (c *Client) start(ctx context.Context) error {
 	}
 	switch {
 	case err != nil:
-		return fmt.Errorf("during the MCP handshake it %w", err)
+		return handshakeError("during the MCP handshake", err)
 	case rpcErr != nil || json.Unmarshal(res, &init) != nil:
 		return errors.New("it refused the MCP handshake")
 	case !slices.Contains(supportedVersions, init.ProtocolVersion):
 		return errors.New("it speaks an MCP protocol version this client does not support")
 	}
-	if err := c.send(map[string]any{"jsonrpc": "2.0", "method": "notifications/initialized"}); err != nil {
-		return fmt.Errorf("during the MCP handshake it %w", err)
+	c.conn.negotiated(init.ProtocolVersion)
+	ready, err := encode(map[string]any{"jsonrpc": "2.0", "method": "notifications/initialized"})
+	if err == nil {
+		err = c.conn.notify(ctx, ready)
+	}
+	if err != nil {
+		return handshakeError("during the MCP handshake", err)
 	}
 	return c.discover(ctx)
+}
+
+func handshakeError(during string, err error) error {
+	var refused *notRunError
+	if errors.As(err, &refused) {
+		return errors.New("it " + refused.reason)
+	}
+	return fmt.Errorf("%s it %w", during, err)
 }
 
 // discover reads the server's tool list, keeping at most maxTools.
@@ -347,7 +385,7 @@ func (c *Client) discover(ctx context.Context) error {
 		}
 		switch {
 		case err != nil:
-			return fmt.Errorf("while listing its tools it %w", err)
+			return handshakeError("while listing its tools", err)
 		case rpcErr != nil || json.Unmarshal(res, &list) != nil:
 			return errors.New("it could not list its tools")
 		}
@@ -375,86 +413,16 @@ func (c *Client) discover(ctx context.Context) error {
 	}
 }
 
-// launch starts the server program in a process group that does not
-// outlive this process, with the definition's environment and working
-// directory, its stderr discarded.
-func (c *Client) launch() error {
-	if err := supported(); err != nil {
-		return err
-	}
-	dir := c.def.Cwd
-	if dir == "" {
-		tmp, err := os.MkdirTemp("", "callosum-mcp-")
-		if err != nil {
-			return errors.New("no temporary working directory could be created")
-		}
-		c.tmp, dir = tmp, tmp
-	}
-	inR, inW, err := os.Pipe()
-	if err != nil {
-		return errors.New("its pipes could not be created")
-	}
-	outR, outW, err := os.Pipe()
-	if err != nil {
-		_, _ = inR.Close(), inW.Close()
-		return errors.New("its pipes could not be created")
-	}
-	g, err := startGroup()
-	if err != nil {
-		_, _, _, _ = inR.Close(), inW.Close(), outR.Close(), outW.Close()
-		return errors.New("its process group could not be created")
-	}
-	// The server lives until Close, not until the call that launched it.
-	life, cancel := context.WithCancel(context.Background())
-	// Running the user's own definition is the purpose of --mcp-server.
-	cmd := exec.CommandContext(life, c.def.Command[0], c.def.Command[1:]...) //nolint:gosec // G204: the user-owned definition names the program, see LoadDefinition
-	cmd.Dir, cmd.Env = dir, c.def.Env
-	cmd.Stdin, cmd.Stdout = inR, outW // stderr is /dev/null
-	g.join(cmd)
-	err = cmd.Start()
-	_, _ = inR.Close(), outW.Close()
-	if err != nil {
-		cancel()
-		g.kill()
-		_, _ = inW.Close(), outR.Close()
-		return errors.New("its program could not be launched")
-	}
-	c.cmd, c.group, c.cancel, c.stdin, c.stdout = cmd, g, cancel, inW, outR
-	c.reader = bufio.NewReaderSize(outR, 64<<10)
-	return nil
-}
-
 // stop makes the server unavailable for reason, unless it already is, and
-// ends its process group. With grace the server first gets closeGrace to
-// exit after its input closed.
+// ends the connection. With grace a program first gets closeGrace to exit
+// after its input closed.
 func (c *Client) stop(reason string, grace bool) {
 	if c.down == "" {
 		c.down = reason
 	}
-	if c.cmd != nil {
-		cmd := c.cmd
-		_ = c.stdin.Close()
-		exited := make(chan struct{})
-		go func() {
-			// The error only restates how the process ended.
-			_ = cmd.Wait()
-			close(exited)
-		}()
-		if grace {
-			select {
-			case <-exited:
-			case <-time.After(closeGrace):
-			}
-		}
-		c.group.kill()
-		<-exited
-		c.cancel()
-		_ = c.stdout.Close()
-		c.cmd, c.group = nil, nil
-	}
-	if c.tmp != "" {
-		_ = os.RemoveAll(c.tmp)
-		c.tmp = ""
+	if c.conn != nil {
+		c.conn.close(grace)
+		c.conn = nil
 	}
 }
 
@@ -486,35 +454,28 @@ func (c *Client) request(ctx context.Context, method string, params any) (json.R
 	}
 	c.nextID++
 	id := strconv.FormatInt(c.nextID, 10)
-	// An earlier request's interruption must not cut this one short.
-	_ = c.stdin.SetWriteDeadline(time.Time{})
-	_ = c.stdout.SetReadDeadline(time.Time{})
-	interrupted := make(chan struct{})
-	stop := context.AfterFunc(ctx, func() {
-		defer close(interrupted)
-		now := time.Now()
-		_ = c.stdin.SetWriteDeadline(now)
-		_ = c.stdout.SetReadDeadline(now)
-	})
-	defer func() {
-		if !stop() {
-			<-interrupted
-		}
-	}()
 	fail := func(err error) (json.RawMessage, *rpcError, error) {
+		var refused *notRunError
 		switch {
+		case errors.As(err, &refused), errors.Is(err, errNotSent):
 		case errors.Is(ctx.Err(), context.DeadlineExceeded):
-			return nil, nil, errTimeout
+			err = errTimeout
 		case ctx.Err() != nil:
-			return nil, nil, errStopped
+			err = errStopped
 		}
 		return nil, nil, err
 	}
-	if err := c.send(map[string]any{"jsonrpc": "2.0", "id": json.RawMessage(id), "method": method, "params": params}); err != nil {
+	msg, err := encode(map[string]any{"jsonrpc": "2.0", "id": json.RawMessage(id), "method": method, "params": params})
+	if err != nil {
 		return fail(err)
 	}
+	next, done, err := c.conn.exchange(ctx, msg)
+	if err != nil {
+		return fail(err)
+	}
+	defer done()
 	for range maxStrayMessages + 1 {
-		line, err := c.readLine()
+		line, err := next()
 		if err != nil {
 			return fail(err)
 		}
@@ -532,7 +493,7 @@ func (c *Client) request(ctx context.Context, method string, params any) (json.R
 		}
 		switch {
 		case m.Method != nil:
-			if err := c.answer(m.ID, *m.Method); err != nil {
+			if err := c.answer(ctx, m.ID, *m.Method); err != nil {
 				return fail(err)
 			}
 		case string(m.ID) != id:
@@ -551,43 +512,25 @@ func (c *Client) request(ctx context.Context, method string, params any) (json.R
 // answer replies to a server request: ping succeeds, anything else is
 // refused, since this client offers no capabilities. Notifications (no
 // id) get no reply.
-func (c *Client) answer(id json.RawMessage, method string) error {
+func (c *Client) answer(ctx context.Context, id json.RawMessage, method string) error {
 	if len(id) == 0 || string(id) == "null" {
 		return nil
 	}
+	reply := map[string]any{"jsonrpc": "2.0", "id": id, "error": rpcError{Code: -32601, Message: "this client offers no capabilities"}}
 	if method == "ping" {
-		return c.send(map[string]any{"jsonrpc": "2.0", "id": id, "result": map[string]any{}})
+		reply = map[string]any{"jsonrpc": "2.0", "id": id, "result": map[string]any{}}
 	}
-	return c.send(map[string]any{"jsonrpc": "2.0", "id": id, "error": rpcError{Code: -32601, Message: "this client offers no capabilities"}})
-}
-
-// send writes one message as a line.
-func (c *Client) send(msg any) error {
-	line, err := json.Marshal(msg)
+	msg, err := encode(reply)
 	if err != nil {
-		return errors.New("could not be sent the request")
+		return err
 	}
-	if _, err := c.stdin.Write(append(line, '\n')); err != nil {
-		return errors.New("stopped reading its input")
-	}
-	return nil
+	return c.conn.reply(ctx, msg)
 }
 
-// readLine reads one message line of at most maxMessageBytes.
-func (c *Client) readLine() ([]byte, error) {
-	var line []byte
-	for {
-		part, err := c.reader.ReadSlice('\n')
-		line = append(line, part...)
-		switch {
-		case len(line) > maxMessageBytes:
-			return nil, errTooLarge
-		case err == nil:
-			return bytes.TrimSpace(line), nil
-		case errors.Is(err, io.EOF):
-			return nil, errClosed
-		case !errors.Is(err, bufio.ErrBufferFull):
-			return nil, errClosed
-		}
+func encode(msg any) ([]byte, error) {
+	b, err := json.Marshal(msg)
+	if err != nil {
+		return nil, errors.New("could not be sent the request")
 	}
+	return b, nil
 }

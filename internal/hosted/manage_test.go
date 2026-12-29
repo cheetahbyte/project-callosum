@@ -432,3 +432,36 @@ func TestManageMemoryRequiresCurrentRevision(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestManagePairedAddOfProgramNamesAndURLs(t *testing.T) {
+	ctx := testCtx(t)
+	m := newManaged(ctx, t)
+	for _, raw := range []string{
+		`{"name":"named","command":["a-tool-that-is-not-started"],"env":{"K":"fixture-secret"}}`,
+		`{"name":"remote","url":"https://mcp.example/fixture-secret","headers":{"Authorization":"fixture-secret"}}`,
+	} {
+		data, err := m.mac.ManageAssistants(ctx, wire.ManageRequest{Action: wire.ManageAddIntegration, Definition: json.RawMessage(raw)})
+		if err != nil || strings.Contains(string(data), "fixture-secret") || strings.Contains(string(data), "mcp.example") {
+			t.Fatalf("add: %s %v", data, err)
+		}
+	}
+	files := m.storedDefinitions()
+	if len(files) != 2 {
+		t.Fatalf("stored %v", files)
+	}
+	for _, file := range files {
+		if info, err := os.Stat(file); err != nil || info.Mode().Perm() != 0o600 {
+			t.Fatalf("copy = %v, %v", info, err)
+		}
+	}
+	msg := m.refused(ctx, wire.ManageRequest{Action: wire.ManageAddIntegration, Definition: json.RawMessage(`{"name":"bad","url":"http://fixture-secret.example"}`)}, wire.CodeManageRefused)
+	if strings.Contains(msg, "fixture-secret") || len(m.storedDefinitions()) != 2 {
+		t.Fatalf("refusal %q, stored %v", msg, m.storedDefinitions())
+	}
+	for _, name := range []string{"named", "remote"} {
+		manage[runtime.IntegrationsView](ctx, t, m.mac, wire.ManageRequest{Action: wire.ManageRemoveIntegration, Server: name})
+	}
+	if left := m.storedDefinitions(); len(left) != 0 {
+		t.Fatalf("left %v", left)
+	}
+}
