@@ -111,7 +111,7 @@ func (action assistantAction) problem(err error, remote bool) string {
 	case action.success != "":
 		msg = "Could not save. "
 		if remote && !refused(err) {
-			msg = cmp.Or(action.uncertain, "Could not save or confirm the change. Reload before trying again. ")
+			return cmp.Or(action.uncertain, "Could not save or confirm the change. Reload before trying again.")
 		}
 	}
 	return msg + strings.TrimPrefix(reason, "history: ")
