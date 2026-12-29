@@ -2,6 +2,13 @@
 
 These notes ship with the update, readable by anyone with its address: they show in the update window and on the release page.
 
+## 0.2.5
+
+- Create and configure assistants on this Mac or a paired host. Edit instructions, skills, memory, avatars and project assignments in Settings.
+- Choose a model and reasoning level for an assistant’s main chat. Changes apply to the next message.
+- Register and test MCP servers under Settings → MCP servers. Choose which servers each assistant can use in its Integrations tab.
+- Archive an assistant without losing its history or notes. Archiving is permanent and keeps the name reserved.
+
 ## 0.2.4
 
 - Choose separately whether to receive notifications for finished coding chats and new assistant messages. Click a notification to open its chat.
