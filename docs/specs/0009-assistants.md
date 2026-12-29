@@ -169,13 +169,25 @@ An assistant has one profile across its project chats: instructions and an order
 
 **Accepted** · At `4e213b3`, the [Mac sidebar](../../apps/desktop/assistants.go) opens chats and [paired management](../../internal/hosted/manage.go) can append memory. Follow [ADR 0015](../adr/0015-unified-client.md) for ownership.
 
-Right-click an assistant and choose **Configure…** or open **Settings → Assistants**. Identify the assistant and runtime together. Edit instructions and selected skills, replace or clear memory, choose a preset avatar and change project assignments. Use only that runtime’s skills and projects. Keep custom avatars until an explicit save. No creation, deletion, synchronization or model calls.
+Right-click an assistant and choose **Configure…** or open **Settings → Assistants**. Identify the assistant and runtime together. Edit instructions and selected skills, replace or clear memory, choose a preset avatar and change project assignments. Use only that runtime’s skills and projects. Keep custom avatars until an explicit save. The first editor did not cover creation or removal.
 
 Show loading and saving. Leaving without saving cancels edits. A sent command may finish after leaving. Show failures, preserve refused drafts, refuse stale memory and profile saves and offer a reload. Never retry writes automatically or fall back to another runtime.
 
 **Check** with a local and paired assistant. Save, reopen and inspect each setting on its owner. Change memory concurrently, disconnect and check the draft and the other runtime remain untouched.
 
 The [desktop checks](../../apps/desktop/assistant_settings_test.go) cover both entry points, persistence on the owning runtime, project removal, stale memory and disconnection. [Runtime checks](../../internal/runtime/assistant_profile_test.go) and [paired checks](../../internal/hosted/manage_test.go) cover memory revisions and clearing.
+
+### Assistant management in Mac settings
+
+**Accepted** · At `b648208` the [editor](../../apps/desktop/assistant_settings.go) lacks creation, removal, model selection and [integrations](0003-tools-and-integrations.md#assistant-integrations-0056). Use the existing [paired actions](../../internal/hosted/manage.go) and [model discovery](0002-configuration-and-models.md#model-discovery-0045).
+
+Create on an explicit runtime, then open the new assistant. Confirm removal by name and runtime. [Archive rules](#assistant-removal-0055) apply and a refused removal keeps the editor open. After success remove the chat from active navigation without deleting history. Keep server registrations separate from assignments. Adding a local definition pins the selected file. A paired registration sends a private copy only after identifying the destination. Only an explicit test starts the server here. Confirm runtime-wide removal separately from unassigning.
+
+The assistant’s main chat and settings share this Mac’s saved model and effort, keyed by runtime and assistant. Query only its owner when opening or refreshing the model picker. Changes affect future messages. No active run changes or automatic retries.
+
+Show progress, report errors and let the user cancel before submission. Leaving after submission may still save a change. Check with two same-named assistants on different runtimes, a simulated model and a fake MCP server. Reopen, send a message, inspect the model and effort, test assignment isolation, refuse a busy removal, then archive and check the other assistant remains.
+
+The [desktop checks](../../apps/desktop/assistant_management_test.go) cover creation, duplicate names, archival and refusal, the next hosted message after relaunch, unavailable hosts and local and paired MCP operations. [Registry checks](../../internal/runtime/integrations_assigned_test.go) cover the default Mac data directory and project storage refusal.
 
 ### Edit without starting work
 

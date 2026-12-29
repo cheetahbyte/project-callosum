@@ -156,10 +156,7 @@ func (a *app) face(c *chat, look runtime.AvatarItem) *face {
 		if f.look == look {
 			return f
 		}
-		f.retired = true
-		if f.renderer != nil {
-			go f.renderer.close()
-		}
+		f.retire()
 	}
 	f := &face{app: a, chat: c, look: look, ready: ui.NewSignal(false), busy: true}
 	a.faces[c.key] = f
@@ -186,6 +183,13 @@ func (a *app) face(c *chat, look runtime.AvatarItem) *face {
 		})
 	}()
 	return f
+}
+
+func (f *face) retire() {
+	f.retired = true
+	if f.renderer != nil && !f.busy {
+		go f.renderer.close()
+	}
 }
 
 func (f *face) view(size float32) {
@@ -215,6 +219,7 @@ func (f *face) next(still bool) {
 		frame, err := f.renderer.render(working, time.Now())
 		f.app.ui.Post(func() {
 			if f.retired {
+				go f.renderer.close()
 				return
 			}
 			if err != nil {

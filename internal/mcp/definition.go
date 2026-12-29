@@ -121,14 +121,9 @@ func LoadDefinition(path, workspace string) (Definition, error) {
 	if err != nil {
 		return Definition{}, err
 	}
-	var f file
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	if dec.Decode(&f) != nil {
-		return Definition{}, refuse(`the file must be one JSON object with only the fields "name", "command", "cwd", "env", "pass_env", "start_timeout_seconds" and "call_timeout_seconds"`)
-	}
-	if _, tokErr := dec.Token(); tokErr != io.EOF {
-		return Definition{}, refuse("the file must hold one JSON object and nothing else")
+	f, err := decodeDefinition(raw)
+	if err != nil {
+		return Definition{}, err
 	}
 	def, err := f.validate()
 	if err != nil {
@@ -137,6 +132,36 @@ func LoadDefinition(path, workspace string) (Definition, error) {
 	sum := sha256.Sum256(raw)
 	def.SHA256 = hex.EncodeToString(sum[:])
 	return def, nil
+}
+
+func decodeDefinition(raw []byte) (file, error) {
+	var f file
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if dec.Decode(&f) != nil {
+		return file{}, refuse(`the file must be one JSON object with only the fields "name", "command", "cwd", "env", "pass_env", "start_timeout_seconds" and "call_timeout_seconds"`)
+	}
+	if _, tokErr := dec.Token(); tokErr != io.EOF {
+		return file{}, refuse("the file must hold one JSON object and nothing else")
+	}
+	return f, nil
+}
+
+// DefinitionForUpload leaves pass_env resolution to the destination runtime.
+func DefinitionForUpload(path string) ([]byte, error) {
+	raw, err := readOwned(path)
+	if err != nil {
+		return nil, err
+	}
+	f, err := decodeDefinition(raw)
+	if err != nil {
+		return nil, err
+	}
+	f.PassEnv = nil
+	if _, err = f.validate(); err != nil {
+		return nil, err
+	}
+	return raw, nil
 }
 
 // checkOutsideWorkspace compares directory identities, not path spelling:

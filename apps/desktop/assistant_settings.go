@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -15,11 +16,11 @@ import (
 )
 
 type assistantEditor struct {
-	item                 assistant
-	owner                string
-	tab, problem, status *ui.Signal[string]
-	busy                 *ui.Signal[bool]
-	draft                *ui.Signal[*assistantDraft]
+	item  assistant
+	owner string
+	tab   *ui.Signal[string]
+	assistantOperation
+	draft *ui.Signal[*assistantDraft]
 }
 
 type assistantDraft struct {
@@ -48,8 +49,8 @@ func (a *app) assistantOwner(item assistant) string {
 func (a *app) configureAssistant(item assistant) {
 	p := &assistantEditor{
 		item: item, owner: a.assistantOwner(item), tab: ui.NewSignal("Profile"),
-		status: ui.NewSignal(""), problem: ui.NewSignal(""), busy: ui.NewSignal(false),
-		draft: ui.NewSignal[*assistantDraft](nil),
+		assistantOperation: newAssistantOperation(),
+		draft:              ui.NewSignal[*assistantDraft](nil),
 	}
 	a.editingAssistant.Set(p)
 	if a.settings.Peek() != "assistants" {
@@ -65,15 +66,35 @@ type assistantStore struct {
 }
 
 func (p *assistantEditor) run(a *app, success string, work func(context.Context, assistantStore) (func(), error)) {
-	if p.busy.Peek() || a.editingAssistant.Peek() != p {
+	if a.editingAssistant.Peek() == p {
+		p.perform(a, p.item, assistantAction{success: success}, work)
+	}
+}
+
+type assistantOperation struct {
+	problem, status *ui.Signal[string]
+	busy            *ui.Signal[bool]
+}
+
+func newAssistantOperation() assistantOperation {
+	return assistantOperation{status: ui.NewSignal(""), problem: ui.NewSignal(""), busy: ui.NewSignal(false)}
+}
+
+type assistantAction struct {
+	success    string
+	testServer bool
+}
+
+func (p assistantOperation) perform(a *app, item assistant, action assistantAction, work func(context.Context, assistantStore) (func(), error)) {
+	if p.busy.Peek() {
 		return
 	}
 	p.problem.Set("")
 	p.status.Set("")
-	store := assistantStore{id: p.item.ID}
-	if p.item.Host == "" {
+	store := assistantStore{id: item.ID}
+	if item.Host == "" {
 		store.local = a.back.runtime(a.back.home)
-	} else if h := a.host(p.item.Host); h != nil && h.client != nil {
+	} else if h := a.host(item.Host); h != nil && h.client != nil {
 		store.remote = h.client
 	} else {
 		p.problem.Set(errNotConnected.Error())
@@ -81,24 +102,30 @@ func (p *assistantEditor) run(a *app, success string, work func(context.Context,
 	}
 	p.busy.Set(true)
 	go func() {
-		ctx, cancel := context.WithTimeout(a.ctx, callTimeout)
+		limit := callTimeout
+		if action.testServer {
+			limit += time.Minute
+		}
+		ctx, cancel := context.WithTimeout(a.ctx, limit)
 		defer cancel()
 		apply, err := work(ctx, store)
 		a.ui.Post(func() {
 			defer p.busy.Set(false)
 			if err != nil {
 				msg := "Could not load settings. "
-				if success != "" {
+				if action.testServer {
+					msg = "Could not test this server. "
+				} else if action.success != "" {
 					msg = "Could not save. "
 					if store.remote != nil && !refused(err) {
 						msg = "Could not save or confirm the change. Reload before trying again. "
 					}
 				}
-				p.problem.Set(msg + hostProblem(err))
+				p.problem.Set(msg + strings.TrimPrefix(hostProblem(err), "history: "))
 				return
 			}
 			apply()
-			p.status.Set(success)
+			p.status.Set(action.success)
 		})
 	}()
 }

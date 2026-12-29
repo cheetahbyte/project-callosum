@@ -144,6 +144,9 @@ func TestLoadDefinitionRefusesFilesOthersCanWrite(t *testing.T) {
 		if err := os.Chmod(path, mode); err != nil {
 			t.Fatal(err)
 		}
+		if _, err := DefinitionForUpload(path); err == nil {
+			t.Fatalf("accepted writable upload with mode %o", mode)
+		}
 		if reason := refusal(t, path, ws); !strings.Contains(reason, "writable") {
 			t.Fatalf("mode %o: reason = %q", mode, reason)
 		}
@@ -175,5 +178,18 @@ func TestLoadDefinitionRefusesMissingAndSpecialFiles(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("loading a FIFO blocked")
+	}
+}
+
+func TestDefinitionForUploadChecksFileWithoutReadingHostEnvironment(t *testing.T) {
+	const hosted = `{"name":"notes","command":["/usr/bin/notes"],"pass_env":["CALLOSUM_TEST_HOST_ONLY"]}`
+	path, _ := definitionAt(t, hosted)
+	raw, err := DefinitionForUpload(path)
+	if err != nil || string(raw) != hosted {
+		t.Fatalf("definition: %v", err)
+	}
+	bad, _ := definitionAt(t, `{"name":"notes","command":["/usr/bin/notes"],"extra":"other-file-private"}`)
+	if _, err = DefinitionForUpload(bad); err == nil || strings.Contains(err.Error(), "other-file-private") {
+		t.Fatalf("invalid definition: %v", err)
 	}
 }

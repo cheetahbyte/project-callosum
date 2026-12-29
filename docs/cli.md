@@ -276,9 +276,12 @@ On macOS and Linux, `shell` runs commands as your OS user, with a clean environm
 
 ## Persistent assistant integrations
 
-In macOS **Settings → Integrations**, add a trusted JSON file in the format below. **Test** starts the program and lists its tools. In **Assistants**, select an assistant and enable one or more servers. Assignments follow that assistant across projects. Each tool-capable project or standalone chat message uses the current assignments, including after relaunch. Automatic replies and delegated work do not inherit them.
+On Mac, choose **Settings → MCP servers**, select a runtime and click **Add server…**. Choose a trusted JSON file in the format below. Check the destination before you register it. **Test** starts the program on that runtime and lists its tools.
 
-Keep the file in place. Callosum stores its path, name and SHA-256, not its contents. A missing or changed definition can block chat; unassign it or review, remove, re-add and reassign it. The hash does not pin the executable. Trust the program and its arguments, use `pass_env` instead of embedding credentials, and remember that tool results can reach the model and history.
+- **This Mac** stores the file path, name and SHA-256. Keep the original file in place. If it changes, review it and remove, re-register and reassign the server.
+- **Paired runtime** receives a private copy of the definition, including embedded credentials. Commands and paths must work on that runtime. Use `pass_env` for variables supplied by the host. Removing the registration deletes the managed copy and keeps the original file on this Mac.
+
+Under **Settings → Assistants**, select an assistant and open **Integrations**. **Assign** makes a server available for that assistant’s tool-capable chat messages across projects and relaunches. **Unassign** affects only that assistant. **Remove** drops the registration for everyone on that runtime. Automatic replies and delegated work do not inherit assignments. The hash does not pin the executable. Trust the program and its arguments, and remember that tool results can reach the model and history.
 
 CLI equivalent: `callosum integration add /absolute/server.json`, `integration list`, `integration test NAME`, `integration assign NAME ASSISTANT_ID`, `integration unassign NAME ASSISTANT_ID`, `integration remove NAME`. See [assistant integrations](specs/0003-tools-and-integrations.md#assistant-integrations-0056).
 

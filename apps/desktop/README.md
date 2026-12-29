@@ -19,9 +19,15 @@ Local runtimes restart automatically when their installed command changes and wo
 
 The menu bar item opens the chat of the assistant chosen in **Settings → General**. While it is shown, closing the window keeps Callosum running; quit with Cmd-Q or by right-clicking the item.
 
-## Configure an assistant
+## Manage assistants
 
-Right-click an assistant in the sidebar and choose **Configure…**, or open **Settings → Assistants**. The runtime appears under the name. **Profile** saves instructions and up to four skills together. **Memory** edits the assistant’s notes. **Avatar** lets you preview and save a preset. **Projects** applies each assignment change immediately.
+In **Settings → Assistants**, choose **New assistant**, enter a name and select **This Mac** or a paired runtime. The new assistant opens in Settings. For an existing assistant, right-click its sidebar entry and choose **Configure…**. Check the runtime shown under the name.
+
+- **Profile** saves instructions and up to four skills together. **Memory** edits the assistant’s notes. **Avatar** lets you preview and save a preset.
+- **Model** lists models and reasoning levels from the assistant’s runtime. This Mac remembers the choice for the assistant’s main chat, including the menu bar. Changes apply to the next message. **Default model** clears the override.
+- **Projects** applies each assignment change immediately.
+- **Integrations** lets you assign, unassign and [manage MCP servers](../../docs/cli.md#persistent-assistant-integrations). **Settings → MCP servers** manages the selected runtime’s registrations independently of any assistant.
+- **Remove assistant…** asks you to confirm archiving. First unassign projects, end responsibilities and let active work finish. Archiving preserves history and notes, reserves the name and cannot be undone.
 
 If the assistant or another client changed the profile or memory while you were editing, copy any draft you want to keep before choosing **Reload**. Older paired hosts show memory read-only until updated.
 

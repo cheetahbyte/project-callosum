@@ -13,6 +13,7 @@ import (
 )
 
 func (a *app) assistantsPage() {
+	a.newAssistantForm()
 	ui.Column().Style(s.Width(s.Fill), s.Padding(24, 0)).Children(func() {
 		ui.Dynamic(func() {
 			items := a.assistants.Get()
@@ -59,7 +60,8 @@ func (p *assistantEditor) view(a *app) {
 			}, func() { confirmButton("Reload", "Discard changes", reload) }, func() { settingButton("Reload", reload) })
 		})
 	})
-	ui.Row().Style(s.Align(s.Center), s.Gap(14), s.Padding(24, 0)).Children(func() {
+	asked := ui.NewSignal(false)
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(14), s.Padding(24, 0)).Children(func() {
 		ui.Dynamic(func() {
 			look := p.item.Avatar
 			if c := a.helpers[p.item.key()]; c != nil {
@@ -77,7 +79,11 @@ func (p *assistantEditor) view(a *app) {
 			ui.Text(p.item.Name).TooltipTruncated().Style(s.FontSize(24), s.SingleLine(true), s.LetterSpacing(-0.2))
 			ui.Text(p.owner).Tooltip(p.item.Host).Style(s.FontSize(13), s.TextColor(colMuted), s.SingleLine(true))
 		})
+		ui.Show(func() bool { return !asked.Get() }, func() {
+			settingButton("Remove assistant…", func() { asked.Set(true) }).Disabled(p.busy).Style(s.TextColor(colRed))
+		})
 	})
+	p.removal(a, asked)
 	ui.Show(func() bool { return p.problem.Get() != "" }, func() {
 		ui.Text(p.problem).Selectable().Style(s.TextColor(colRed), s.Padding(0, 0, 14, 0), s.FontSize(13))
 	})
@@ -86,9 +92,9 @@ func (p *assistantEditor) view(a *app) {
 			return
 		}
 		ui.Row().Style(s.Gap(4), s.Width(s.Fill), s.Padding(0, 0, 12, 0), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colBorder)).Children(func() {
-			for _, tab := range []string{"Profile", "Memory", "Avatar", "Projects"} {
+			for _, tab := range []string{"Profile", "Model", "Memory", "Avatar", "Projects", "Integrations"} {
 				selected := func() bool { return p.tab.Get() == tab }
-				ui.ButtonBase().Label(tab).AccessSelected(selected).Disabled(p.busy).Style(stylePill, s.Padding(0, 12), s.When(selected, styleRowSelected)).OnClick(func() { p.tab.Set(tab); p.status.Set(""); p.problem.Set("") }).Children(func() {
+				ui.ButtonBase().Label(tab).AccessSelected(selected).Disabled(p.busy).Style(stylePill, s.Padding(0, 9), s.When(selected, styleRowSelected)).OnClick(func() { p.tab.Set(tab); p.status.Set(""); p.problem.Set("") }).Children(func() {
 					ui.Text(tab).Style(s.FontSize(13), s.FontWeight(s.Medium))
 				})
 			}
@@ -98,6 +104,10 @@ func (p *assistantEditor) view(a *app) {
 				switch tab {
 				case "Profile":
 					p.profileView(a, d)
+				case "Model":
+					p.modelView(a)
+				case "Integrations":
+					a.integrationPanel(p.item, newAssistantOperation())
 				case "Memory":
 					p.memoryView(a, d)
 				case "Avatar":

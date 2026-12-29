@@ -161,7 +161,10 @@ func (h *Host) manage(ctx context.Context, r wire.ManageRequest) (any, error) {
 }
 
 func (h *Host) manageIntegrations(ctx context.Context, r wire.ManageRequest) (any, error) {
-	rt := h.opts.Runtime
+	rt, err := h.opts.Runtime.AssistantIntegrationManager()
+	if err != nil {
+		return nil, err
+	}
 	switch r.Action {
 	case wire.ManageAddIntegration:
 		return rt.AddIntegrationDefinition(ctx, r.Definition)

@@ -102,6 +102,31 @@ func (rt *Runtime) EndAssistantResponsibility(ctx context.Context, assistantID, 
 	return rt.EndResponsibility(ctx, responsibilityID)
 }
 
+// AssistantIntegrationManager uses the private chat tree when home hosts the
+// assistants. Treating home as a project would reject the default data directory.
+func (rt *Runtime) AssistantIntegrationManager() (*Runtime, error) {
+	opt := rt.opt
+	if opt.UserHome == "" || opt.Workspace != opt.UserHome {
+		return rt, nil
+	}
+	if !filepath.IsAbs(opt.DataDir) {
+		return nil, errIntegrationStorage
+	}
+	dir, err := integrationDataDir(opt.DataDir, nil)
+	if err != nil {
+		return nil, err
+	}
+	opt.Workspace = filepath.Join(dir, history.AssistantDir)
+	if err = os.MkdirAll(opt.Workspace, 0o700); err != nil {
+		return nil, errIntegrationStorage
+	}
+	info, err := os.Lstat(opt.Workspace)
+	if err != nil || !info.IsDir() || info.Mode().Perm()&0o077 != 0 {
+		return nil, errIntegrationStorage
+	}
+	return New(opt), nil
+}
+
 // managedDefinitions is the directory in the data directory that holds the
 // definitions AddIntegrationDefinition received.
 const managedDefinitions = "integrations"

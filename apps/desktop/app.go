@@ -113,11 +113,12 @@ type app struct {
 	chatMD *markdown.Options
 	faces  map[string]*face // by assistant key
 
-	chooseFolder func(done func(string))
-	chooseFiles  func(done func([]string))
-	pasteDir     string
-	dropCopy     func() // removes the file last copied from a reply
-	enlarged     *ui.Signal[*enlargedImage]
+	chooseDefinition func(done func(string, error))
+	chooseFolder     func(done func(string))
+	chooseFiles      func(done func([]string))
+	pasteDir         string
+	dropCopy         func() // removes the file last copied from a reply
+	enlarged         *ui.Signal[*enlargedImage]
 
 	notice       *ui.Signal[string]
 	sidebarOpen  *ui.Signal[bool]
@@ -298,9 +299,9 @@ func (a *app) choiceOf(c *chat) *ui.Signal[modelChoice] {
 
 func (a *app) choose(c *chat, choice modelChoice) {
 	if c.assistant != "" {
-		c.choice.Set(choice)
-		a.cfg.AssistantModels[c.key] = choice
-		a.save()
+		if err := a.chooseAssistantModel(c, choice); err != nil {
+			a.notice.Set("Could not save this model. " + err.Error())
+		}
 		return
 	}
 	if host := a.destinationNow(c).Host; host != "" {
