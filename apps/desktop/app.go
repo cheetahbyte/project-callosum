@@ -141,6 +141,7 @@ type app struct {
 	settings                       *ui.Signal[string] // the open settings page, or ""
 	settingsQuery, settingsProblem *ui.Signal[string]
 	editingAssistant               *ui.Signal[*assistantEditor]
+	serversHost                    string // the runtime MCP servers opens on
 	atLogin, usageLoading          *ui.Signal[bool]
 	usage                          *ui.Signal[runtime.ProviderUsage]
 	soma                           *ui.Signal[runtime.SomaStatus]

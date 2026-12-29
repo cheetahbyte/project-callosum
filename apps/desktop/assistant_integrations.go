@@ -55,7 +55,8 @@ type integrationPanel struct {
 }
 
 func (a *app) integrationsPage() {
-	host := ui.NewSignal("")
+	host := ui.NewSignal(a.serversHost)
+	a.serversHost = ""
 	op := newAssistantOperation()
 	ui.Column().Style(s.Width(s.Fill), s.Gap(16), s.Padding(20, 0)).Children(func() {
 		ui.Row().Style(s.Align(s.Center), s.Gap(12)).Children(func() {
@@ -175,23 +176,12 @@ func (p *integrationPanel) act(a *app, action wire.ManageAction, value string) {
 
 func (p *integrationPanel) row(a *app, server runtime.IntegrationServerView) {
 	name := server.Name
-	assigned := slices.Contains(server.AssistantIDs, p.item.ID)
 	about := fmt.Sprintf("%d assistants", len(server.AssistantIDs))
 	if len(server.AssistantIDs) == 1 {
 		about = "1 assistant"
 	}
-	if assigned {
-		about = "Assigned to this assistant"
-	}
 	settingRow(name, about, func() {
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			if p.item.ID != "" {
-				label, action := "Assign", wire.ManageAssignIntegration
-				if assigned {
-					label, action = "Unassign", wire.ManageUnassignIntegration
-				}
-				overviewButton(label, label+" "+name, func() { p.act(a, action, name) }).Disabled(p.busy)
-			}
 			overviewButton("Test", "Test "+name, func() { p.act(a, wire.ManageTestIntegration, name) }).Disabled(p.busy)
 			overviewButton("Remove…", "Remove "+name, func() { p.path.Set(""); p.remove.Set(name) }).Disabled(p.busy)
 		})
@@ -209,4 +199,74 @@ func (p *integrationPanel) row(a *app, server runtime.IntegrationServerView) {
 			})
 		})
 	})
+}
+
+// serversView only assigns servers. Settings → MCP servers owns registrations,
+// which every assistant of the runtime shares.
+func (p *assistantEditor) serversView(a *app) {
+	panel := &integrationPanel{
+		assistantOperation: newAssistantOperation(), item: p.item, view: ui.NewSignal[*runtime.IntegrationsView](nil),
+		progress: ui.NewSignal(""), path: ui.NewSignal(""), remove: ui.NewSignal(""), tested: ui.NewSignal(""),
+	}
+	a.ui.Post(func() { panel.act(a, wire.ManageIntegrations, "") })
+	manage := func() {
+		settingButton("Manage servers", func() {
+			a.serversHost = p.item.Host
+			a.openSettings("integrations")
+		})
+	}
+	assistantSection("MCP servers", "Servers registered on "+p.owner+". An enabled server can run during chats.", manage, func() {
+		assistantProblem(panel.problem)
+		ui.DynamicOn(panel.view.Get, func(view *runtime.IntegrationsView) {
+			ui.Column().Style(styleCard).Children(func() {
+				if view == nil {
+					cardRow(true, func() {
+						ui.Text(func() string {
+							if panel.problem.Get() != "" {
+								return "Servers are unavailable"
+							}
+							return "Loading servers…"
+						}).Style(s.FontSize(13), s.TextColor(colMuted))
+					})
+					return
+				}
+				if len(view.Servers) == 0 {
+					cardRow(true, func() { assistantHint("No MCP servers registered on this runtime.") })
+				}
+				for i, server := range view.Servers {
+					cardRow(i == 0, func() { p.serverRow(a, panel, server) })
+				}
+			})
+		})
+	})
+}
+
+func (p *assistantEditor) serverRow(a *app, panel *integrationPanel, server runtime.IntegrationServerView) {
+	assigned := slices.Contains(server.AssistantIDs, p.item.ID)
+	iconView(iconServer, colMuted).Style(square(16))
+	cardText(server.Name, serverUse(len(server.AssistantIDs), assigned))
+	a.savedToggle("Assign "+server.Name, panel.assistantOperation, assigned, func() bool { return assigned }, func() {
+		action := wire.ManageAssignIntegration
+		if assigned {
+			action = wire.ManageUnassignIntegration
+		}
+		panel.act(a, action, server.Name)
+	})
+}
+
+func serverUse(assistants int, here bool) string {
+	prefix := "Used by"
+	if here {
+		assistants--
+		prefix = "Also used by"
+	}
+	switch {
+	case assistants == 1:
+		return prefix + " 1 other assistant"
+	case assistants > 1:
+		return fmt.Sprintf("%s %d other assistants", prefix, assistants)
+	case here:
+		return "Not used by other assistants"
+	}
+	return "Not used by any assistant"
 }

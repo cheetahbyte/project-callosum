@@ -5,19 +5,21 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 
 	"github.com/cheetahbyte/project-callosum/internal/history/internal/sqldb"
 )
 
+const noSkills = "[]"
+
 // AssistantProfile is the current description and instructions of an assistant
-// from its SOUL.md, and its ordered skill names.
+// from its SOUL.md.
 type AssistantProfile struct {
-	Description  string   `json:"description"`
-	Instructions string   `json:"instructions"`
-	Skills       []string `json:"skills"`
+	Description  string `json:"description"`
+	Instructions string `json:"instructions"`
+	// Skills is always empty: earlier selections are ignored (spec 0059).
+	Skills []string `json:"skills"`
 	// Revision identifies the saved state. A save that carries one is refused
 	// when the profile has changed since; an empty one skips the check.
 	Revision string `json:"revision"`
@@ -50,31 +52,15 @@ func (s *Store) loadProfile(ctx context.Context, q *sqldb.Queries, id string) (A
 		return AssistantProfile{}, soul{}, refuse(err)
 	}
 	p := AssistantProfile{Description: parsed.description, Instructions: parsed.body, Skills: []string{}}
-	if row.Skills.Valid {
-		if err = json.Unmarshal([]byte(row.Skills.String), &p.Skills); err != nil {
-			return AssistantProfile{}, soul{}, err
-		}
-	}
-	selected, err := json.Marshal(p.Skills)
-	if err != nil {
-		return AssistantProfile{}, soul{}, err
-	}
-	sum := sha256.Sum256([]byte(text + "\x00" + string(selected)))
+	sum := sha256.Sum256([]byte(text + "\x00" + noSkills))
 	p.Revision = hex.EncodeToString(sum[:])
 	return p, parsed, nil
 }
 
-// SetAssistantProfile replaces the instructions and skills of an active
-// assistant by ID. The header of SOUL.md, and with it the description, stays
+// SetAssistantProfile replaces the instructions of an active assistant by ID
+// and clears an earlier skill selection. The header of SOUL.md, and with it the description, stays
 // as the user wrote it.
 func (s *Store) SetAssistantProfile(ctx context.Context, id string, p AssistantProfile) error {
-	if p.Skills == nil {
-		p.Skills = []string{}
-	}
-	selected, err := json.Marshal(p.Skills)
-	if err != nil {
-		return err
-	}
 	return s.writeTx(ctx, "save assistant profile", func(q *sqldb.Queries, _ int64) error {
 		current, file, err := s.loadProfile(ctx, q, id)
 		if err != nil {
@@ -87,7 +73,7 @@ func (s *Store) SetAssistantProfile(ctx context.Context, id string, p AssistantP
 		if len(text) > maxSoulBytes {
 			return refuse(fmt.Errorf("history: %s would exceed %d bytes: %w", soulFile, maxSoulBytes, ErrInvalid))
 		}
-		if err := q.UpsertAssistantProfile(ctx, sqldb.UpsertAssistantProfileParams{AssistantID: id, Skills: string(selected)}); err != nil {
+		if err := q.UpsertAssistantProfile(ctx, sqldb.UpsertAssistantProfileParams{AssistantID: id, Skills: noSkills}); err != nil {
 			return err
 		}
 		if p.Instructions == current.Instructions {

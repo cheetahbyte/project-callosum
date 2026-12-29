@@ -65,8 +65,8 @@ type ManageRequest struct {
 	Memory *string `json:"memory,omitempty"`
 	// Avatar is a preset or custom look, as `callosum assistant avatar` takes it.
 	Avatar json.RawMessage `json:"avatar,omitempty"`
-	// Instructions and Skills replace the profile loaded as Revision; an
-	// empty value clears one, and a changed profile is CodeProfileChanged.
+	// Instructions replace the profile loaded as Revision; a changed profile
+	// is CodeProfileChanged. Skills must be present and empty.
 	Instructions *string  `json:"instructions,omitempty"`
 	Skills       []string `json:"skills,omitzero"`
 	Revision     string   `json:"revision,omitempty"`

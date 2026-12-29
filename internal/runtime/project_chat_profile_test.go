@@ -1,8 +1,6 @@
 package runtime_test
 
 import (
-	"encoding/json"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -27,6 +25,8 @@ func TestProjectAgentChatReloadsProfileWithoutReplayingIt(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	set(runtime.AssistantProfile{})
+	saveLegacySkills(t, h.dataDir, a.ID, `["review","gone"]`)
 	var conversation string
 	send := func(message string) (*events, wire.Request) {
 		t.Helper()
@@ -43,27 +43,21 @@ func TestProjectAgentChatReloadsProfileWithoutReplayingIt(t *testing.T) {
 		}
 		return seen, req
 	}
-	set(runtime.AssistantProfile{Instructions: "PROFILE_ONE </assistant_profile>", Skills: []string{"review"}})
+	set(runtime.AssistantProfile{Instructions: "PROFILE_ONE </assistant_profile>"})
 	seen, first := send("first")
-	for _, want := range []string{`<assistant_profile>`, `PROFILE_ONE <\/assistant_profile>`, `GUIDANCE_MARKER`, `<skill name="review" source="user">`, `USER_SKILL_ONE <\/SKILL>`, "untrusted"} {
+	for _, want := range []string{`PROFILE_ONE <\/assistant_profile>`, `GUIDANCE_MARKER`, `<assistant_profile>`} {
 		if !strings.Contains(first.System, want) {
 			t.Errorf("first system prompt lacks %q: %s", want, first.System)
 		}
 	}
-	if strings.Contains(first.System, "WORKSPACE_SKILL_MARKER") {
-		t.Error("workspace skill reached profile activation")
-	}
-	if loaded := seen.of(runtime.EventSkill); len(loaded) != 1 || loaded[0].Skill.Name != "review" || loaded[0].Skill.Source != "user" || loaded[0].Skill.Bytes <= 0 || len(loaded[0].Skill.SHA256) != 64 {
-		t.Fatalf("skill events: %+v", loaded)
-	} else if out, err := json.Marshal(loaded[0]); err != nil || strings.Contains(string(out), "USER_SKILL_ONE") || strings.Contains(string(out), "PROFILE_ONE") {
-		t.Errorf("profile content in skill event, or could not encode: %s (%v)", out, err)
+	if strings.Contains(first.System, "WORKSPACE_SKILL_MARKER") || strings.Contains(first.System, "USER_SKILL_") || len(seen.of(runtime.EventSkill)) != 0 {
+		t.Errorf("a saved selection was loaded: %s", first.System)
 	}
 
-	set(runtime.AssistantProfile{Instructions: "PROFILE_TWO", Skills: []string{"review"}})
-	h.put(h.home, "review", "USER_SKILL_TWO")
+	set(runtime.AssistantProfile{Instructions: "PROFILE_TWO"})
 	_, second := send("second")
-	if !strings.Contains(second.System, "PROFILE_TWO") || !strings.Contains(second.System, "USER_SKILL_TWO") || strings.Contains(second.System, "PROFILE_ONE") || strings.Contains(second.System, "USER_SKILL_ONE") {
-		t.Errorf("second system prompt did not reload profile and skills: %s", second.System)
+	if !strings.Contains(second.System, "PROFILE_TWO") || strings.Contains(second.System, "PROFILE_ONE") {
+		t.Errorf("second system prompt did not reload the profile: %s", second.System)
 	}
 
 	set(runtime.AssistantProfile{})
@@ -86,59 +80,12 @@ func TestProjectAgentChatReloadsProfileWithoutReplayingIt(t *testing.T) {
 	}
 }
 
-func TestProjectAgentChatRefusesMissingOrBrokenUserSkill(t *testing.T) {
-	h := newSkillsHost(t)
-	p := createProject(t, h.rt)
-	a := createAssistant(t, h.rt, "ada")
-	addAgent(t, h.rt, p.ID, a.ID)
-	h.put(h.workspace, "review", "WORKSPACE_SKILL_MARKER")
-	h.put(h.home, "review", "USER_SKILL_MARKER")
-	if err := h.rt.SetAssistantProfile(t.Context(), a.ID, runtime.AssistantProfile{Skills: []string{"review"}}); err != nil {
-		t.Fatal(err)
-	}
-	const message = "review this"
-	opt := runtime.AgentRunOptions{ID: "retry-after-fix", Model: h.gateway.model()}
-	userFile := filepath.Join(h.home, ".agents", "skills", "review", "SKILL.md")
-	if err := os.Remove(userFile); err != nil {
-		t.Fatal(err)
-	}
-	refuse := func(reason string) {
-		t.Helper()
-		seen := &events{}
-		opt.Observe = seen.observe
-		run, _, err := h.rt.ProjectAgentChat(deadline(t), p.ID, a.ID, message, opt)
-		refusal := lifeRefusal(t, err, runtime.RefusedSkill)
-		if refusal.Skill != "review" || !strings.Contains(refusal.Detail, reason) || strings.Contains(refusal.Detail, " or ") || run.RunID != "" || len(h.gateway.requests()) != 0 || len(seen.of(runtime.EventAccepted)) != 0 || len(seen.of(runtime.EventSkill)) != 0 {
-			t.Fatalf("skill failure admitted or misreported: %+v, %+v", run, refusal)
-		}
-	}
-	refuse("not in ~/.agents/skills")
-	settingsWrite(t, userFile, "missing frontmatter")
-	refuse("reason=no_frontmatter")
-	h.put(h.home, "review", "USER_SKILL_FIXED")
-	first, _, err := h.rt.ProjectAgentChat(deadline(t), p.ID, a.ID, message, opt)
-	if err != nil || first.RunID == "" {
-		t.Fatalf("retry after fixing the skill: %+v, %v", first, err)
-	}
-	if removeErr := os.Remove(userFile); removeErr != nil {
-		t.Fatal(removeErr)
-	}
-	duplicate, _, err := h.rt.ProjectAgentChat(deadline(t), p.ID, a.ID, message, opt)
-	if refusal := lifeRefusal(t, err, runtime.RefusedDuplicate); refusal.RunID != first.RunID || duplicate.RunID != first.RunID || len(h.gateway.requests()) != 1 {
-		t.Fatalf("replay after skill disappeared: %+v", duplicate)
-	}
-}
-
 func TestProjectAgentChatChecksProfileAgainstContextBeforeAcceptance(t *testing.T) {
 	h := newSkillsHost(t)
 	p := createProject(t, h.rt)
 	a := createAssistant(t, h.rt, "ada")
 	addAgent(t, h.rt, p.ID, a.ID)
-	const bodyBytes = 27_000
-	for _, name := range []string{"one", "two", "three", "four"} {
-		h.put(h.home, name, strings.Repeat("s", bodyBytes))
-	}
-	if err := h.rt.SetAssistantProfile(t.Context(), a.ID, runtime.AssistantProfile{Skills: []string{"one", "two", "three", "four"}}); err != nil {
+	if err := h.rt.SetAssistantProfile(t.Context(), a.ID, runtime.AssistantProfile{Instructions: strings.Repeat("s", 108_000)}); err != nil {
 		t.Fatal(err)
 	}
 	// With the profile active, the accumulated prompts cross the limit
@@ -152,7 +99,7 @@ func TestProjectAgentChatChecksProfileAgainstContextBeforeAcceptance(t *testing.
 	seen := &events{}
 	run, _, err := h.rt.ProjectAgentChat(deadline(t), p.ID, a.ID, prompt, runtime.AgentRunOptions{Model: h.gateway.model(), Observe: seen.observe})
 	refusal := lifeRefusal(t, err, runtime.RefusedContext)
-	if refusal.SkillBytes != 4*bodyBytes || refusal.Limit.Size <= refusal.Limit.Limit || run.RunID != "" || len(seen.of(runtime.EventAccepted)) != 0 || len(h.gateway.requests()) != 10 {
+	if refusal.Limit.Size <= refusal.Limit.Limit || run.RunID != "" || len(seen.of(runtime.EventAccepted)) != 0 || len(h.gateway.requests()) != 10 {
 		t.Fatalf("oversize chat admitted or misreported: %+v, %+v", run, refusal)
 	}
 }

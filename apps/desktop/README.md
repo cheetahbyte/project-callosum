@@ -23,13 +23,15 @@ The menu bar item opens the chat of the assistant chosen in **Settings → Gener
 
 In **Settings → Assistants**, choose **New assistant**, enter a name and select **This Mac** or a paired runtime. The new assistant opens in Settings. For an existing assistant, right-click its sidebar entry and choose **Configure…**. Check the runtime shown under the name.
 
-- **Profile** saves instructions and up to four skills together. **Memory** edits the assistant’s notes. **Avatar** lets you preview and save a preset.
-- **Model** lists models and reasoning levels from the assistant’s runtime. This Mac remembers the choice for the assistant’s main chat, including the menu bar. Changes apply to the next message. **Default model** clears the override.
-- **Projects** applies each assignment change immediately.
-- **Integrations** lets you assign, unassign and [manage MCP servers](../../docs/cli.md#persistent-assistant-integrations). **Settings → MCP servers** manages the selected runtime’s registrations independently of any assistant.
-- **Remove assistant…** asks you to confirm archiving. First unassign projects, end responsibilities and let active work finish. Archiving preserves history and notes, reserves the name and cannot be undone.
+- **Profile** edits the assistant’s instructions. **Model** there lists models and reasoning levels from the assistant’s runtime. This Mac remembers the choice for the assistant’s main chat, including the menu bar. It applies to the next message. **Default model** clears it.
+- **Memory** edits the assistant’s notes. Unsaved text shows a bar with **Save changes** and **Revert**.
+- **Projects & tools** switches projects and MCP servers on or off for this assistant at once, and lists its responsibilities. **Manage servers** opens **Settings → MCP servers**, where you [add, test and remove servers](../../docs/cli.md#persistent-assistant-integrations) for the whole runtime.
+- Click the avatar to preview and save a preset.
+- **More actions (⋯) → Remove assistant…** archives it. The dialog lists projects to unassign and responsibilities to end first; active work must also finish. Archiving preserves history and notes, reserves the name and cannot be undone.
 
-If the assistant or another client changed the profile or memory while you were editing, copy any draft you want to keep before choosing **Reload**. Older paired hosts show memory read-only until updated.
+Every assistant can use all skills installed on its runtime, so there is nothing to select.
+
+If the assistant or another client changed the profile or memory while you were editing, copy any draft you want to keep before choosing **⋯ → Discard changes and reload**. Older paired hosts show memory read-only until updated.
 
 ## Notifications
 

@@ -101,14 +101,9 @@ func (rt *Runtime) activate(names []string, userOnly bool, emit func(Event)) ([]
 }
 
 // activateAssistantProfile resolves the current profile once per interactive
-// turn. A profile skill never reads from a project, even when chat has tools.
-func (rt *Runtime) activateAssistantProfile(ctx context.Context, id string, emit func(Event)) (inference.AssistantContext, error) {
+// turn.
+func (rt *Runtime) activateAssistantProfile(ctx context.Context, id string) (inference.AssistantContext, error) {
 	p, err := rt.AssistantProfile(ctx, id)
-	if err != nil {
-		return inference.AssistantContext{}, err
-	}
-	active, err := skills.ActivateUser(rt.opt.UserHome, p.Skills)
-	loaded, err := reportSkills(active, err, emit)
 	if err != nil {
 		return inference.AssistantContext{}, err
 	}
@@ -119,7 +114,7 @@ func (rt *Runtime) activateAssistantProfile(ctx context.Context, id string, emit
 	if strings.TrimSpace(instructions) == "" {
 		instructions = ""
 	}
-	return inference.AssistantContext{Instructions: instructions, Skills: loaded}, nil
+	return inference.AssistantContext{Instructions: instructions}, nil
 }
 
 func reportSkills(active []skills.Skill, err error, emit func(Event)) ([]inference.Skill, error) {

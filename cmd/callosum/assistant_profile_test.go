@@ -58,16 +58,17 @@ func TestAssistantProfileCLI(t *testing.T) {
 	skill(home, "tidy", "---\nname: tidy\ndescription: Tidy up\n---\nKeep changes focused.\n")
 	skill(dir, "project-only", "---\nname: project-only\ndescription: Project skill\n---\nReview the project.\n")
 
-	const saved = `{"instructions":"Review carefully.\nBe concise.","skills":["review"],"available":["review","tidy"]}`
-	profile(`{"instructions":"Review carefully.\nBe concise.","skills":["review"]}`, saved, "--set")
+	const saved = `{"instructions":"Review carefully.\nBe concise.","skills":[],"available":["review","tidy"]}`
+	profile(`{"instructions":"Review carefully.\nBe concise.","skills":[]}`, saved, "--set")
 	profile("", saved)
+	profile(`{"instructions":"Review carefully.\nBe concise."}`, saved, "--set")
 	stale := revision
-	profile(`{"instructions":"Review carefully.\nBe concise.","skills":["review"],"revision":"`+stale+`"}`, saved, "--set")
+	profile(`{"instructions":"Review carefully.\nBe concise.","skills":[],"revision":"`+stale+`"}`, saved, "--set")
 	profile(`{"instructions":"Newer.","skills":[]}`, `{"instructions":"Newer.","skills":[],"available":["review","tidy"]}`, "--set")
 	if out, diag, code := runPiped(t, dir, env, `{"instructions":"Older.","skills":[],"revision":"`+stale+`"}`, "assistant", "profile", id, "--set"); code != 1 || out != "" || !strings.Contains(diag, "changed since") {
 		t.Fatalf("stale save: status %d, stdout %q, stderr %q", code, out, diag)
 	}
-	profile(`{"instructions":"Review carefully.\nBe concise.","skills":["review"]}`, saved, "--set")
+	profile(`{"instructions":"Review carefully.\nBe concise.","skills":[]}`, saved, "--set")
 
 	nameOut, nameDiag, nameCode := runPiped(t, dir, env, "", "assistant", "profile", "reviewer")
 	if nameCode == 0 || nameOut != "" || nameDiag == "" {
@@ -77,7 +78,7 @@ func TestAssistantProfileCLI(t *testing.T) {
 	for _, input := range []string{
 		`{"instructions":"` + private + `","skills":[]} {}`,
 		`{"instructions":"` + private + `","skills":[],"available":[]}`,
-		`{"instructions":"` + private + `","skills":null}`,
+		`{"instructions":"` + private + `","skills":["review"]}`,
 	} {
 		out, diag, code := runPiped(t, dir, env, input, "assistant", "profile", id, "--set")
 		if code != 2 || out != "" || diag == "" || strings.Contains(diag, private) {

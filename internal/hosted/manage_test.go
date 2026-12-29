@@ -160,9 +160,9 @@ func TestManageProfileRefusesStaleEdits(t *testing.T) {
 	if loaded.Skills == nil || len(loaded.Skills) != 0 || !slices.Equal(loaded.Available, []string{"review"}) || loaded.Revision == "" {
 		t.Fatalf("new profile = %s", dump(loaded))
 	}
-	save := wire.ManageRequest{Action: wire.ManageSetProfile, ID: ada, Instructions: new("Be brief."), Skills: []string{"review"}, Revision: loaded.Revision}
+	save := wire.ManageRequest{Action: wire.ManageSetProfile, ID: ada, Instructions: new("Be brief."), Skills: []string{}, Revision: loaded.Revision}
 	saved := manage[runtime.AssistantProfileView](ctx, t, m.mac, save)
-	if saved.Instructions != "Be brief." || !slices.Equal(saved.Skills, []string{"review"}) || saved.Revision == loaded.Revision {
+	if saved.Instructions != "Be brief." || len(saved.Skills) != 0 || saved.Revision == loaded.Revision {
 		t.Fatalf("saved profile = %s", dump(saved))
 	}
 

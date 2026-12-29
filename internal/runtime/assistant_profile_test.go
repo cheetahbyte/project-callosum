@@ -1,9 +1,9 @@
 package runtime_test
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -19,9 +19,7 @@ func TestAssistantProfilePersistsByStableIDAndClears(t *testing.T) {
 	rt := runtime.New(opt)
 	a := createAssistant(t, rt, "ada")
 	b := createAssistant(t, rt, "grace")
-	putProfileSkill(t, opt.UserHome, "review")
-	putProfileSkill(t, opt.UserHome, "tidy")
-	want := runtime.AssistantProfile{Instructions: " Preserve whitespace.\n\nPrefer smaller changes.\n", Skills: []string{"tidy", "review"}}
+	want := runtime.AssistantProfile{Instructions: " Preserve whitespace.\n\nPrefer smaller changes.\n"}
 	empty := runtime.AssistantProfile{}
 	assertProfile(t, rt, a.ID, empty)
 	if err := rt.SetAssistantProfile(ctx, a.Name, want); !errors.Is(err, runtime.ErrAssistantNotFound) {
@@ -41,7 +39,7 @@ func TestAssistantProfilePersistsByStableIDAndClears(t *testing.T) {
 	p := assertProfile(t, rt, a.ID, want)
 	assertProfile(t, rt, b.ID, empty)
 	p.Revision = ""
-	if out, err := json.Marshal(p); err != nil || string(out) != `{"description":"","instructions":" Preserve whitespace.\n\nPrefer smaller changes.\n","skills":["tidy","review"],"revision":""}` {
+	if out, err := json.Marshal(p); err != nil || string(out) != `{"description":"","instructions":" Preserve whitespace.\n\nPrefer smaller changes.\n","skills":[],"revision":""}` {
 		t.Fatalf("profile JSON = %s, %v", out, err)
 	}
 	if err := rt.SetAssistantProfile(ctx, a.ID, empty); err != nil {
@@ -50,47 +48,35 @@ func TestAssistantProfilePersistsByStableIDAndClears(t *testing.T) {
 	assertProfile(t, runtime.New(opt), a.ID, empty)
 }
 
-func TestAssistantProfileValidatesOnlyUserSkillsWithoutReplacingPriorProfile(t *testing.T) {
+func TestAssistantProfileIgnoresSavedSkillsAndRefusesNewOnes(t *testing.T) {
 	ctx := t.Context()
 	opt := runtime.Options{DataDir: t.TempDir(), Workspace: t.TempDir(), UserHome: t.TempDir()}
 	rt := runtime.New(opt)
 	a := createAssistant(t, rt, "ada")
-	putProfileSkill(t, opt.Workspace, "project-only")
-	putProfileSkill(t, opt.Workspace, "broken")
-	putProfileSkill(t, opt.Workspace, "review")
 	putProfileSkill(t, opt.UserHome, "review")
-	settingsWrite(t, filepath.Join(opt.UserHome, ".agents", "skills", "broken", "SKILL.md"), "not a skill")
-	want := runtime.AssistantProfile{Instructions: "Existing profile", Skills: []string{"review"}}
+	want := runtime.AssistantProfile{Instructions: "Existing profile"}
 	if err := rt.SetAssistantProfile(ctx, a.ID, want); err != nil {
 		t.Fatal(err)
 	}
-	for _, tc := range []struct {
-		name   string
-		skills []string
-	}{
-		{"project only", []string{"project-only"}},
-		{"broken user skill", []string{"broken"}},
-		{"missing", []string{"absent"}},
-		{"invalid name", []string{"../review"}},
-		{"repeated", []string{"review", "review"}},
-		{"too many", []string{"one", "two", "three", "four", "five"}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			err := rt.SetAssistantProfile(t.Context(), a.ID, runtime.AssistantProfile{Instructions: "Must not replace", Skills: tc.skills})
-			if input, ok := errors.AsType[*inference.InputError](err); !ok || input.Field != "skills" {
-				t.Fatalf("invalid skills: %v", err)
-			}
-			assertProfile(t, rt, a.ID, want)
-		})
-	}
-
-	// Reading saved settings remains possible when a skill goes missing.
-	if err := os.Remove(filepath.Join(opt.UserHome, ".agents", "skills", "review", "SKILL.md")); err != nil {
-		t.Fatal(err)
+	saveLegacySkills(t, opt.DataDir, a.ID, `["review","gone"]`)
+	assertProfile(t, rt, a.ID, want)
+	err := rt.SetAssistantProfile(ctx, a.ID, runtime.AssistantProfile{Instructions: "Must not replace", Skills: []string{"review"}})
+	if input, ok := errors.AsType[*inference.InputError](err); !ok || input.Field != "skills" {
+		t.Fatalf("selection: %v", err)
 	}
 	assertProfile(t, rt, a.ID, want)
-	if err := rt.SetAssistantProfile(ctx, a.ID, want); err == nil {
-		t.Fatal("save after user skill is removed (project copy exists) succeeded")
+}
+
+// saveLegacySkills writes a selection as earlier versions saved it.
+func saveLegacySkills(t *testing.T, dataDir, id, names string) {
+	t.Helper()
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(dataDir, "history.db")+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if _, err = db.ExecContext(t.Context(), `INSERT INTO assistant_profiles (assistant_id, instructions, skills) VALUES (?, '', ?) ON CONFLICT (assistant_id) DO UPDATE SET skills = excluded.skills`, id, names); err != nil {
+		t.Fatal(err)
 	}
 }
 

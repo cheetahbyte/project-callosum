@@ -44,7 +44,7 @@ func TestProjectChatConvergesOnOneConversationWhileAssignmentHoldsWriter(t *test
 	settingsWrite(t, filepath.Join(home, ".agents", "skills", "review", "SKILL.md"), "---\nname: review\ndescription: Review\n---\nBUSY_SKILL")
 	writeSkill(t, workspace, "release", "Check release notes", "BUSY_SELECTED_SKILL")
 	client := runtime.New(runtime.Options{DataDir: dataDir, Workspace: workspace, UserHome: home})
-	if err := client.SetAssistantProfile(ctx, a.ID, runtime.AssistantProfile{Instructions: "BUSY_PROFILE", Skills: []string{"review"}}); err != nil {
+	if err := client.SetAssistantProfile(ctx, a.ID, runtime.AssistantProfile{Instructions: "BUSY_PROFILE"}); err != nil {
 		t.Fatal(err)
 	}
 	chat := done(t)
@@ -83,7 +83,7 @@ func TestProjectChatConvergesOnOneConversationWhileAssignmentHoldsWriter(t *test
 		t.Fatalf("got %d requests, want two", len(reqs))
 	} else {
 		for _, req := range reqs {
-			if len(req.Tools) != 0 || !strings.Contains(req.System, "BUSY_PROFILE") || !strings.Contains(req.System, "BUSY_SKILL") {
+			if len(req.Tools) != 0 || !strings.Contains(req.System, "BUSY_PROFILE") || strings.Contains(req.System, "BUSY_SKILL") {
 				t.Fatalf("busy chat should send the profile but no tools: %+v", req)
 			}
 		}

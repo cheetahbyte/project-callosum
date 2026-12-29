@@ -61,6 +61,7 @@ var (
 	iconToday      = newIcon(`<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3V5"/><path d="M16 3V5"/><path d="M3 9H21"/><path d="M8 13h0"/><path d="M12 13h0"/><path d="M16 13h0"/><path d="M8 17h0"/><path d="M12 17h0"/>`)
 	iconFeedback   = newIcon(`<path d="M7 3H17A4 4 0 0 1 21 7V14A3 3 0 0 1 18 17H15.75A1.5 1.5 0 0 0 14.55 17.6L12.8 19.93A1 1 0 0 1 11.2 19.93L9.45 17.6A1.5 1.5 0 0 0 8.25 17H6A3 3 0 0 1 3 14V7A4 4 0 0 1 7 3Z"/><path d="M8 8H16"/><path d="M8 12H13"/>`)
 	iconClock      = newIcon(`<circle cx="12" cy="12" r="9"/><path d="M12 7V12L15 14"/>`)
+	iconTarget     = newIcon(`<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/>`)
 	iconDone       = newIcon(`<circle cx="12" cy="12" r="9"/><path d="M8 12L11 15L16 10"/>`)
 	iconFailed     = newIcon(`<circle cx="12" cy="12" r="9"/><path d="M9 9L15 15"/><path d="M15 9L9 15"/>`)
 	iconStopped    = newIcon(`<circle cx="12" cy="12" r="9"/><path d="M8 12H16"/>`)

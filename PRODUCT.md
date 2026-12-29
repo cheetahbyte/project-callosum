@@ -23,3 +23,7 @@ The assistant owns the requested outcome. A coding session can finish successful
 ## Proactive assistant collaboration
 
 A user's assistants may contact each other on their own initiative, without a new user request or approval per message. Users should not have to relay findings between colleagues. Communication does not grant authority to act on the user's behalf.
+
+## Assistant skills
+
+Every assistant can use every skill available where it runs and loads one when the task needs it. Users should not have to maintain a selection per assistant, and a stale selection must not block a message. Selections saved by earlier releases are ignored.
