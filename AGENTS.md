@@ -1,5 +1,7 @@
 # Project Callosum
 
+- The approved frames on **Editable text and icons** in the [Desktop Sheet design](designs/desktop/document.json) are the source of truth for desktop UI. Draft changes on **Explorations** and update the baseline once approved. Keep text, controls and icons editable. Use **Page 1** only for visual reference.
+- Verify desktop UI changes against the approved frame at the same window size, scale and state. Report remaining differences, including rendering differences. Keep the approved design intact when the implementation diverges.
 - Track remaining work in [GitHub Issues](https://github.com/cheetahbyte/project-callosum/issues). Before starting, look for an existing issue and check its dependencies and active branches. Keep the roadmap for milestones, not task status.
 - Reference the issue in commits or PRs. At handoff, report the branch, verified behavior and blockers. A worktree commit is not done: close only after integration into `main` and verification against the acceptance criteria. Propose newly discovered gaps for tracking; ask before publishing or changing issues unless already authorized.
 
