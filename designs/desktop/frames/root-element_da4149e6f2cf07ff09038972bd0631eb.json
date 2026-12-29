@@ -2391,21 +2391,21 @@
   "element_da4149e6f2cf07ff09038972bd0631eb": {
     "kind": "element",
     "id": "element_da4149e6f2cf07ff09038972bd0631eb",
-    "parentId": "element_5c463a774dbfc8f708eaf0105b3631eb",
-    "order": 52224.0,
+    "parentId": "element_1a37ae0497f46c796f8a2593072a31eb",
+    "order": 11264.0,
     "namespace": "html",
     "tag": "div",
     "attributes": {
       "data-name": "Remove server"
     },
     "styles": {
-      "position": "absolute",
       "background": "#ffffff",
       "overflow": "hidden",
-      "left": "3810px",
-      "top": "12150px",
       "width": "1780px",
-      "height": "1110px"
+      "height": "1110px",
+      "position": "absolute",
+      "left": "5690px",
+      "top": "2470px"
     }
   },
   "element_da78959a745d62ce648423b9f3ec31eb": {

@@ -46,21 +46,21 @@
   "element_3bc19d3e6ddfe0bd09003733489231eb": {
     "kind": "element",
     "id": "element_3bc19d3e6ddfe0bd09003733489231eb",
-    "parentId": "element_5c463a774dbfc8f708eaf0105b3631eb",
-    "order": 39936.0,
+    "parentId": "element_a638fe650fee340b6f8abe5692fe31eb",
+    "order": 7168.0,
     "namespace": "html",
     "tag": "div",
     "attributes": {
       "data-name": "Software Update · Current"
     },
     "styles": {
-      "position": "absolute",
       "width": "480px",
       "height": "148px",
       "background": "#ffffff",
       "overflow": "hidden",
-      "left": "1650px",
-      "top": "21220px"
+      "position": "absolute",
+      "left": "1930px",
+      "top": "420px"
     }
   },
   "element_4cf090f76a3a18a26481fb2e24d431eb": {

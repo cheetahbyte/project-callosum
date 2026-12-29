@@ -4536,21 +4536,21 @@
   "element_ed21426c579d2da308fb69d5f68e31eb": {
     "kind": "element",
     "id": "element_ed21426c579d2da308fb69d5f68e31eb",
-    "parentId": "element_5c463a774dbfc8f708eaf0105b3631eb",
-    "order": 17408.0,
+    "parentId": "element_e79054a27d01c2076f89c0af4c7631eb",
+    "order": 1024.0,
     "namespace": "html",
     "tag": "div",
     "attributes": {
       "data-name": "Project overview"
     },
     "styles": {
-      "position": "absolute",
       "background": "#ffffff",
       "overflow": "hidden",
-      "left": "50px",
-      "top": "4890px",
       "width": "1780px",
-      "height": "1110px"
+      "height": "1110px",
+      "position": "absolute",
+      "left": "50px",
+      "top": "50px"
     }
   },
   "element_ed366e5e7b314582647e33d7ab5431eb": {

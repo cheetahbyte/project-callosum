@@ -132,21 +132,21 @@
   "element_305c818ec2ebc46c08ff8f83b37831eb": {
     "kind": "element",
     "id": "element_305c818ec2ebc46c08ff8f83b37831eb",
-    "parentId": "element_5c463a774dbfc8f708eaf0105b3631eb",
-    "order": 36864.0,
+    "parentId": "element_a638fe650fee340b6f8abe5692fe31eb",
+    "order": 4096.0,
     "namespace": "html",
     "tag": "div",
     "attributes": {
       "data-name": "Software Update · Available"
     },
     "styles": {
-      "position": "absolute",
       "width": "620px",
       "height": "440px",
       "background": "#ffffff",
       "overflow": "hidden",
-      "left": "2450px",
-      "top": "20620px"
+      "position": "absolute",
+      "left": "50px",
+      "top": "420px"
     }
   },
   "element_3f1af80efffb55a564817475a5a231eb": {

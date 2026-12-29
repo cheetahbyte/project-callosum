@@ -2411,21 +2411,21 @@
   "element_c26251404f5feba808feacb6b21031eb": {
     "kind": "element",
     "id": "element_c26251404f5feba808feacb6b21031eb",
-    "parentId": "element_5c463a774dbfc8f708eaf0105b3631eb",
-    "order": 32768.0,
+    "parentId": "element_68c994f85a9fcf0a6f73a69b084431eb",
+    "order": 6144.0,
     "namespace": "html",
     "tag": "div",
     "attributes": {
       "data-name": "While working"
     },
     "styles": {
-      "position": "absolute",
       "background": "#ffffff",
       "overflow": "hidden",
-      "left": "5690px",
-      "top": "8520px",
       "width": "1780px",
-      "height": "1110px"
+      "height": "1110px",
+      "position": "absolute",
+      "left": "1930px",
+      "top": "1260px"
     }
   },
   "element_c30573328ba94d6e6481166c016c31eb": {

@@ -66,21 +66,21 @@
   "element_09e07776713b340e08f9b9a08b2c31eb": {
     "kind": "element",
     "id": "element_09e07776713b340e08f9b9a08b2c31eb",
-    "parentId": "element_5c463a774dbfc8f708eaf0105b3631eb",
-    "order": 2048.0,
+    "parentId": "element_1a37ae0497f46c796f8a2593072a31eb",
+    "order": 1024.0,
     "namespace": "html",
     "tag": "div",
     "attributes": {
       "data-name": "Account"
     },
     "styles": {
-      "position": "absolute",
       "background": "#ffffff",
       "overflow": "hidden",
-      "left": "50px",
-      "top": "50px",
       "width": "1780px",
-      "height": "1110px"
+      "height": "1110px",
+      "position": "absolute",
+      "left": "50px",
+      "top": "50px"
     }
   },
   "element_0bd6a2115872ed5a647b4816e72431eb": {

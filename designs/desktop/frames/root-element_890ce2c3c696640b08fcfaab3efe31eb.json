@@ -1511,21 +1511,21 @@
   "element_890ce2c3c696640b08fcfaab3efe31eb": {
     "kind": "element",
     "id": "element_890ce2c3c696640b08fcfaab3efe31eb",
-    "parentId": "element_5c463a774dbfc8f708eaf0105b3631eb",
-    "order": 25600.0,
+    "parentId": "element_a39aab0052b771116f8a74d4271a31eb",
+    "order": 3072.0,
     "namespace": "html",
     "tag": "div",
     "attributes": {
       "data-name": "Command Palette · Actions"
     },
     "styles": {
-      "position": "absolute",
       "background": "#ffffff",
       "overflow": "hidden",
-      "left": "50px",
-      "top": "7310px",
       "width": "1780px",
-      "height": "1110px"
+      "height": "1110px",
+      "position": "absolute",
+      "left": "3810px",
+      "top": "50px"
     }
   },
   "element_8a07dcc9d0bf03dd647fa9ba6cd231eb": {

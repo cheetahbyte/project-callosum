@@ -76,21 +76,21 @@
   "element_0ecebdf05d9e423a0903d9c40c6431eb": {
     "kind": "element",
     "id": "element_0ecebdf05d9e423a0903d9c40c6431eb",
-    "parentId": "element_5c463a774dbfc8f708eaf0105b3631eb",
-    "order": 53248.0,
+    "parentId": "element_1a37ae0497f46c796f8a2593072a31eb",
+    "order": 12288.0,
     "namespace": "html",
     "tag": "div",
     "attributes": {
       "data-name": "Remote registration"
     },
     "styles": {
-      "position": "absolute",
       "background": "#ffffff",
       "overflow": "hidden",
-      "left": "5690px",
-      "top": "12150px",
       "width": "1780px",
-      "height": "1110px"
+      "height": "1110px",
+      "position": "absolute",
+      "left": "50px",
+      "top": "3680px"
     }
   },
   "element_0fad6b0a0b75fa6e64845435d22c31eb": {

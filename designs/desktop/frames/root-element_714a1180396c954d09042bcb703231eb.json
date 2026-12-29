@@ -849,21 +849,21 @@
   "element_714a1180396c954d09042bcb703231eb": {
     "kind": "element",
     "id": "element_714a1180396c954d09042bcb703231eb",
-    "parentId": "element_5c463a774dbfc8f708eaf0105b3631eb",
-    "order": 54272.0,
+    "parentId": "element_84a7ac6e98b1e4c76f88861c32d631eb",
+    "order": 1024.0,
     "namespace": "html",
     "tag": "div",
     "attributes": {
       "data-name": "Assistant · First message"
     },
     "styles": {
-      "position": "absolute",
       "background": "#ffffff",
       "overflow": "hidden",
-      "left": "50px",
-      "top": "13360px",
       "width": "1780px",
-      "height": "1110px"
+      "height": "1110px",
+      "position": "absolute",
+      "left": "50px",
+      "top": "50px"
     }
   },
   "element_72e627a0712ed19964848ee5c82a31eb": {

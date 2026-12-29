@@ -2496,21 +2496,21 @@
   "element_edcec67ef9c0d3f5090c6a33954231eb": {
     "kind": "element",
     "id": "element_edcec67ef9c0d3f5090c6a33954231eb",
-    "parentId": "element_5c463a774dbfc8f708eaf0105b3631eb",
-    "order": 75776.0,
+    "parentId": "element_68c994f85a9fcf0a6f73a69b084431eb",
+    "order": 11264.0,
     "namespace": "html",
     "tag": "div",
     "attributes": {
       "data-name": "Terminal"
     },
     "styles": {
-      "position": "absolute",
       "background": "#ffffff",
       "overflow": "hidden",
-      "left": "1930px",
-      "top": "19410px",
       "width": "1780px",
-      "height": "1110px"
+      "height": "1110px",
+      "position": "absolute",
+      "left": "3810px",
+      "top": "2470px"
     }
   },
   "element_ee8a0b337309e65364882e21ee0e31eb": {

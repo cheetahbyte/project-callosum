@@ -596,21 +596,21 @@
   "element_462ce9701164087709063f4b213631eb": {
     "kind": "element",
     "id": "element_462ce9701164087709063f4b213631eb",
-    "parentId": "element_5c463a774dbfc8f708eaf0105b3631eb",
-    "order": 60416.0,
+    "parentId": "element_84a7ac6e98b1e4c76f88861c32d631eb",
+    "order": 7168.0,
     "namespace": "html",
     "tag": "div",
     "attributes": {
       "data-name": "Assistant · Avatar proposal"
     },
     "styles": {
-      "position": "absolute",
       "background": "#ffffff",
       "overflow": "hidden",
-      "left": "3810px",
-      "top": "14570px",
       "width": "1780px",
-      "height": "1110px"
+      "height": "1110px",
+      "position": "absolute",
+      "left": "3810px",
+      "top": "1260px"
     }
   },
   "element_472ed45d8f9c0e6a64859a85fc4431eb": {

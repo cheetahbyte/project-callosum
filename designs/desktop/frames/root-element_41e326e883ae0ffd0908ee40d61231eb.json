@@ -715,21 +715,21 @@
   "element_41e326e883ae0ffd0908ee40d61231eb": {
     "kind": "element",
     "id": "element_41e326e883ae0ffd0908ee40d61231eb",
-    "parentId": "element_5c463a774dbfc8f708eaf0105b3631eb",
-    "order": 67584.0,
+    "parentId": "element_68c994f85a9fcf0a6f73a69b084431eb",
+    "order": 3072.0,
     "namespace": "html",
     "tag": "div",
     "attributes": {
       "data-name": "Active work"
     },
     "styles": {
-      "position": "absolute",
       "background": "#ffffff",
       "overflow": "hidden",
-      "left": "1930px",
-      "top": "16990px",
       "width": "1780px",
-      "height": "1110px"
+      "height": "1110px",
+      "position": "absolute",
+      "left": "3810px",
+      "top": "50px"
     }
   },
   "element_45535b5405e654546486cbdcd38831eb": {

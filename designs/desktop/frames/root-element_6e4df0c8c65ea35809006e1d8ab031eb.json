@@ -136,21 +136,21 @@
   "element_6e4df0c8c65ea35809006e1d8ab031eb": {
     "kind": "element",
     "id": "element_6e4df0c8c65ea35809006e1d8ab031eb",
-    "parentId": "element_5c463a774dbfc8f708eaf0105b3631eb",
-    "order": 40960.0,
+    "parentId": "element_a638fe650fee340b6f8abe5692fe31eb",
+    "order": 8192.0,
     "namespace": "html",
     "tag": "div",
     "attributes": {
       "data-name": "Software Update · Error"
     },
     "styles": {
-      "position": "absolute",
       "width": "480px",
       "height": "148px",
       "background": "#ffffff",
       "overflow": "hidden",
-      "left": "2450px",
-      "top": "21220px"
+      "position": "absolute",
+      "left": "50px",
+      "top": "960px"
     }
   },
   "element_81b0f217021189a564821e33916231eb": {

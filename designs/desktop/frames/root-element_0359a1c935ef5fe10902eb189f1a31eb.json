@@ -51,21 +51,21 @@
   "element_0359a1c935ef5fe10902eb189f1a31eb": {
     "kind": "element",
     "id": "element_0359a1c935ef5fe10902eb189f1a31eb",
-    "parentId": "element_5c463a774dbfc8f708eaf0105b3631eb",
-    "order": 50176.0,
+    "parentId": "element_1a37ae0497f46c796f8a2593072a31eb",
+    "order": 9216.0,
     "namespace": "html",
     "tag": "div",
     "attributes": {
       "data-name": "Register server"
     },
     "styles": {
-      "position": "absolute",
       "background": "#ffffff",
       "overflow": "hidden",
-      "left": "50px",
-      "top": "12150px",
       "width": "1780px",
-      "height": "1110px"
+      "height": "1110px",
+      "position": "absolute",
+      "left": "1930px",
+      "top": "2470px"
     }
   },
   "element_0512a2c5408f1b786483c26688b031eb": {

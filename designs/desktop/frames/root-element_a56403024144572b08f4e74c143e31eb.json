@@ -2269,7 +2269,7 @@
   "element_a56403024144572b08f4e74c143e31eb": {
     "kind": "element",
     "id": "element_a56403024144572b08f4e74c143e31eb",
-    "parentId": "element_5c463a774dbfc8f708eaf0105b3631eb",
+    "parentId": "element_18c4ccfcc9944e276f8795cdcb7631eb",
     "order": 1024.0,
     "namespace": "html",
     "tag": "div",
@@ -2277,13 +2277,13 @@
       "data-name": "Today"
     },
     "styles": {
-      "position": "absolute",
       "background": "#ffffff",
       "overflow": "hidden",
-      "left": "1930px",
-      "top": "2470px",
       "width": "1780px",
-      "height": "1110px"
+      "height": "1110px",
+      "position": "absolute",
+      "left": "50px",
+      "top": "50px"
     }
   },
   "element_a5e9c7316648d556647cea0a94fc31eb": {

@@ -1202,21 +1202,21 @@
   "element_7cbfed490b1a395609052d7e62dc31eb": {
     "kind": "element",
     "id": "element_7cbfed490b1a395609052d7e62dc31eb",
-    "parentId": "element_5c463a774dbfc8f708eaf0105b3631eb",
-    "order": 57344.0,
+    "parentId": "element_84a7ac6e98b1e4c76f88861c32d631eb",
+    "order": 4096.0,
     "namespace": "html",
     "tag": "div",
     "attributes": {
       "data-name": "Assistant · New messages"
     },
     "styles": {
-      "position": "absolute",
       "background": "#ffffff",
       "overflow": "hidden",
-      "left": "5690px",
-      "top": "13360px",
       "width": "1780px",
-      "height": "1110px"
+      "height": "1110px",
+      "position": "absolute",
+      "left": "5690px",
+      "top": "50px"
     }
   },
   "element_7d6f97c1d6765a44648516d0b02831eb": {

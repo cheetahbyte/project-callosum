@@ -713,21 +713,21 @@
   "element_47d2a7a19ef421ca08fa09c95b8431eb": {
     "kind": "element",
     "id": "element_47d2a7a19ef421ca08fa09c95b8431eb",
-    "parentId": "element_5c463a774dbfc8f708eaf0105b3631eb",
-    "order": 6144.0,
+    "parentId": "element_1a37ae0497f46c796f8a2593072a31eb",
+    "order": 4096.0,
     "namespace": "html",
     "tag": "div",
     "attributes": {
       "data-name": "Appearance"
     },
     "styles": {
-      "position": "absolute",
       "background": "#ffffff",
       "overflow": "hidden",
-      "left": "50px",
-      "top": "1260px",
       "width": "1780px",
-      "height": "1110px"
+      "height": "1110px",
+      "position": "absolute",
+      "left": "5690px",
+      "top": "50px"
     }
   },
   "element_48781b2c4efc323e647bfcbff0cc31eb": {

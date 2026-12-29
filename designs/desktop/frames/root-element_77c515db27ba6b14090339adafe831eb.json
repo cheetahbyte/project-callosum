@@ -1119,21 +1119,21 @@
   "element_77c515db27ba6b14090339adafe831eb": {
     "kind": "element",
     "id": "element_77c515db27ba6b14090339adafe831eb",
-    "parentId": "element_5c463a774dbfc8f708eaf0105b3631eb",
-    "order": 51200.0,
+    "parentId": "element_1a37ae0497f46c796f8a2593072a31eb",
+    "order": 10240.0,
     "namespace": "html",
     "tag": "div",
     "attributes": {
       "data-name": "Test server"
     },
     "styles": {
-      "position": "absolute",
       "background": "#ffffff",
       "overflow": "hidden",
-      "left": "1930px",
-      "top": "12150px",
       "width": "1780px",
-      "height": "1110px"
+      "height": "1110px",
+      "position": "absolute",
+      "left": "3810px",
+      "top": "2470px"
     }
   },
   "element_78b165b4f38f67ae6483f31e9dec31eb": {

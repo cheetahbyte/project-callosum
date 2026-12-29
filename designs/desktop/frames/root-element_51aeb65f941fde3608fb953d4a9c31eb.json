@@ -1378,21 +1378,21 @@
   "element_51aeb65f941fde3608fb953d4a9c31eb": {
     "kind": "element",
     "id": "element_51aeb65f941fde3608fb953d4a9c31eb",
-    "parentId": "element_5c463a774dbfc8f708eaf0105b3631eb",
-    "order": 18432.0,
+    "parentId": "element_e79054a27d01c2076f89c0af4c7631eb",
+    "order": 2048.0,
     "namespace": "html",
     "tag": "div",
     "attributes": {
       "data-name": "Workspace details"
     },
     "styles": {
-      "position": "absolute",
       "background": "#ffffff",
       "overflow": "hidden",
-      "left": "1930px",
-      "top": "4890px",
       "width": "1780px",
-      "height": "1110px"
+      "height": "1110px",
+      "position": "absolute",
+      "left": "1930px",
+      "top": "50px"
     }
   },
   "element_532d77696f803b37647e605d3a3631eb": {

@@ -436,21 +436,21 @@
   "element_26808eed219eb22808fcc24e5a1031eb": {
     "kind": "element",
     "id": "element_26808eed219eb22808fcc24e5a1031eb",
-    "parentId": "element_5c463a774dbfc8f708eaf0105b3631eb",
-    "order": 24576.0,
+    "parentId": "element_a39aab0052b771116f8a74d4271a31eb",
+    "order": 2048.0,
     "namespace": "html",
     "tag": "div",
     "attributes": {
       "data-name": "Command Palette · Files"
     },
     "styles": {
-      "position": "absolute",
       "background": "#ffffff",
       "overflow": "hidden",
-      "left": "5690px",
-      "top": "6100px",
       "width": "1780px",
-      "height": "1110px"
+      "height": "1110px",
+      "position": "absolute",
+      "left": "1930px",
+      "top": "50px"
     }
   },
   "element_26d17939f5a6b525647f7ba67e4231eb": {

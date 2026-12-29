@@ -582,21 +582,21 @@
   "element_4191e53bd1bdc4a009075cc0f34031eb": {
     "kind": "element",
     "id": "element_4191e53bd1bdc4a009075cc0f34031eb",
-    "parentId": "element_5c463a774dbfc8f708eaf0105b3631eb",
-    "order": 63488.0,
+    "parentId": "element_68c994f85a9fcf0a6f73a69b084431eb",
+    "order": 1024.0,
     "namespace": "html",
     "tag": "div",
     "attributes": {
       "data-name": "New chat"
     },
     "styles": {
-      "position": "absolute",
       "background": "#ffffff",
       "overflow": "hidden",
-      "left": "1930px",
-      "top": "15780px",
       "width": "1780px",
-      "height": "1110px"
+      "height": "1110px",
+      "position": "absolute",
+      "left": "50px",
+      "top": "50px"
     }
   },
   "element_42ed12f8381a7fe064862164cac031eb": {

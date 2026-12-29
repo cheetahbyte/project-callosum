@@ -2186,21 +2186,21 @@
   "element_b942926ba92ad34a090bf1f5ff4431eb": {
     "kind": "element",
     "id": "element_b942926ba92ad34a090bf1f5ff4431eb",
-    "parentId": "element_5c463a774dbfc8f708eaf0105b3631eb",
-    "order": 74752.0,
+    "parentId": "element_68c994f85a9fcf0a6f73a69b084431eb",
+    "order": 12288.0,
     "namespace": "html",
     "tag": "div",
     "attributes": {
       "data-name": "New tab"
     },
     "styles": {
-      "position": "absolute",
       "background": "#ffffff",
       "overflow": "hidden",
-      "left": "50px",
-      "top": "19410px",
       "width": "1780px",
-      "height": "1110px"
+      "height": "1110px",
+      "position": "absolute",
+      "left": "5690px",
+      "top": "2470px"
     }
   },
   "element_b9c7fb9ecd2b98c664880099da5c31eb": {

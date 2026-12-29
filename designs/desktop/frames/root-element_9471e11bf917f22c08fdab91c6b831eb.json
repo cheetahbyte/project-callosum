@@ -1379,21 +1379,21 @@
   "element_9471e11bf917f22c08fdab91c6b831eb": {
     "kind": "element",
     "id": "element_9471e11bf917f22c08fdab91c6b831eb",
-    "parentId": "element_5c463a774dbfc8f708eaf0105b3631eb",
-    "order": 28672.0,
+    "parentId": "element_a39aab0052b771116f8a74d4271a31eb",
+    "order": 6144.0,
     "namespace": "html",
     "tag": "div",
     "attributes": {
       "data-name": "Choose project"
     },
     "styles": {
-      "position": "absolute",
       "background": "#ffffff",
       "overflow": "hidden",
-      "left": "5690px",
-      "top": "7310px",
       "width": "1780px",
-      "height": "1110px"
+      "height": "1110px",
+      "position": "absolute",
+      "left": "1930px",
+      "top": "1260px"
     }
   },
   "element_9493a5f99164261364802ae6118e31eb": {

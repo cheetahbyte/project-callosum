@@ -58,21 +58,21 @@
   "element_64d8f5fc648ac30f08ffc972736631eb": {
     "kind": "element",
     "id": "element_64d8f5fc648ac30f08ffc972736631eb",
-    "parentId": "element_5c463a774dbfc8f708eaf0105b3631eb",
-    "order": 37888.0,
+    "parentId": "element_a638fe650fee340b6f8abe5692fe31eb",
+    "order": 5120.0,
     "namespace": "html",
     "tag": "div",
     "attributes": {
       "data-name": "Software Update · Downloading"
     },
     "styles": {
-      "position": "absolute",
       "width": "480px",
       "height": "148px",
       "background": "#ffffff",
       "overflow": "hidden",
-      "left": "50px",
-      "top": "21220px"
+      "position": "absolute",
+      "left": "770px",
+      "top": "420px"
     }
   },
   "element_6d0b28c0e249a5996481a74500aa31eb": {
