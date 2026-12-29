@@ -368,3 +368,21 @@ Use temporary data directories and scripted inference. Each slice needs a direct
 On acceptance, this supersedes 0042, the instruction storage in 0057, and "no run writes memory" in [0021](#persistent-assistants-0021).
 
 **Slice 1 verified 2026-12-22:** `internal/runtime/memory_test.go` (outside edits, isolation, damaged files, stale saves), `internal/history/assistant_files_test.go` (migration), and `scripts/memory-smoke.py` and `scripts/memory-upgrade.py` against real binaries. Slices 2 and 3 are open.
+
+## Assistant-to-assistant communication
+
+**Accepted** · [Product direction](../../PRODUCT.md#proactive-assistant-collaboration). At `b648208`, [hosted assistant access](../../internal/hosted/client/assistants.go) and [ADR 0015](../adr/0015-unified-client.md) establish runtime-specific routing. A unified sidebar alone is not proof of common ownership or a delivery mechanism.
+
+A responsibility finds low disk space before a release. Johannes can alert Callo without waiting for the user to relay it. Callo can revise the release recommendation while the desktop is closed. These are peers, not delegated workers.
+
+First contact creates exactly one persistent chat per pair, even if both assistants initiate at once. Both see the same history and can resume weeks later without reopening a session. New messages, including replies, wake the recipient, who may act without replying.
+
+### Acceptance checks
+
+1. With two runtimes, discover only peers with verified common ownership. Return an empty directory when alone. Distinguish duplicate names by runtime and assistant identity. Reject forged senders and unauthorized destinations even by direct ID. **Test: headless runtime pair.**
+2. Trigger the disk check without a user turn or desktop. Verify the recipient acts under its own permissions, attributes the alert to Johannes rather than the user, and saves a response visible after restart. Transfer only the explicit message, not private chats, memory or grants. **Test: headless runtime pair with scripted inference.**
+3. Disconnect the recipient, then reconnect; lose a delivery acknowledgment and retry. Show pending or uncertain delivery until confirmed, without duplicate work or fallback routing. Cancellation before dispatch prevents delivery; after dispatch do not promise recall. Surface permanent rejection. **Test: fault injection across the same pair.**
+4. Exchange a question, clarification and answer. Verify that choosing not to reply ends the exchange. Suppress repetitive automatic reply loops without a fixed message cap or execution deadline. A later question still wakes the recipient. **Test: scripted turns and run counts across reconnect and reload.**
+5. Send concurrently from both runtimes. Verify one shared history survives restart and later contact. The owner can inspect sender, destination and delivery state separately from personal chats. **Test: headless runtime pair. Shown: Mac mini screenshots of pending and delivered states and separate personal chat.**
+
+No external contacts, group chats or delegation hierarchy in this slice.

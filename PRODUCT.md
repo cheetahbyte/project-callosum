@@ -19,3 +19,7 @@ Steer the current run with Enter, queue a new turn with Option+Enter, or open a 
 ## Assistant follow-through
 
 The assistant owns the requested outcome. A coding session can finish successfully while reporting an unresolved blocker. The assistant should continue authorized work, verify the result and keep the user informed without waiting for a reminder. A worker's report cannot expand the user's authorization. Stop at an explicit cancellation, a real decision or a lack of progress. Preserve pending follow-ups across host restarts without repeating accepted work.
+
+## Proactive assistant collaboration
+
+A user's assistants may contact each other on their own initiative, without a new user request or approval per message. Users should not have to relay findings between colleagues. Communication does not grant authority to act on the user's behalf.
