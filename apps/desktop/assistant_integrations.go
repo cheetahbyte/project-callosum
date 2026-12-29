@@ -390,7 +390,7 @@ func (l *serverList) openAdd(a *app) {
 	l.adding.Set(true)
 }
 
-const uncertainServerChange = "Could not confirm the change. Check the list before trying again. "
+const uncertainServerChange = "Could not confirm the change. Check the list before trying again."
 
 func (l *serverList) removeDialog(a *app) {
 	ui.DialogBase(l.removing, func(backdrop, panel ui.Element) {

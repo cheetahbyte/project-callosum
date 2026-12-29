@@ -138,8 +138,11 @@ func TestConfigureAssistantDisconnected(t *testing.T) {
 	w.Type("Keep this draft")
 	b.stop()
 	w.click("Save changes")
-	w.shows("Could not save")
+	w.shows("Could not save or confirm the change. Reload before trying again.")
 	w.shows("Keep this draft")
+	if w.HasText("/v1/") || w.HasText("connection refused") {
+		t.Fatal("the failure shows its transport error")
+	}
 }
 
 func TestAssistantToggleReturnsWhenTheChangeFails(t *testing.T) {
