@@ -3,6 +3,10 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
+    paths-ignore:
+      - '*.md'
+      - 'docs/**/*.md'
+      - 'apps/desktop/README.md'
   pull_request:
 
 concurrency:
