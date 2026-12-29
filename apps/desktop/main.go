@@ -111,7 +111,6 @@ func main() {
 				})
 			}()
 		}
-		a.bindDefinitionPicker(win)
 		a.chooseFiles = item.chooseFiles
 		win.OnFocus(a.focused)
 		win.OnClose(item.closeWindow)

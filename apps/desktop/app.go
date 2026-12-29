@@ -113,12 +113,11 @@ type app struct {
 	chatMD *markdown.Options
 	faces  map[string]*face // by assistant key
 
-	chooseDefinition func(done func(string, error))
-	chooseFolder     func(done func(string))
-	chooseFiles      func(done func([]string))
-	pasteDir         string
-	dropCopy         func() // removes the file last copied from a reply
-	enlarged         *ui.Signal[*enlargedImage]
+	chooseFolder func(done func(string))
+	chooseFiles  func(done func([]string))
+	pasteDir     string
+	dropCopy     func() // removes the file last copied from a reply
+	enlarged     *ui.Signal[*enlargedImage]
 
 	notice       *ui.Signal[string]
 	sidebarOpen  *ui.Signal[bool]
@@ -141,6 +140,7 @@ type app struct {
 	settings                       *ui.Signal[string] // the open settings page, or ""
 	settingsQuery, settingsProblem *ui.Signal[string]
 	editingAssistant               *ui.Signal[*assistantEditor]
+	serversHost                    string // the runtime MCP servers opens on
 	atLogin, usageLoading          *ui.Signal[bool]
 	usage                          *ui.Signal[runtime.ProviderUsage]
 	soma                           *ui.Signal[runtime.SomaStatus]

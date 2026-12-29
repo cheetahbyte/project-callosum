@@ -29,11 +29,11 @@ func settingsPages() []settingsPage {
 		{"account", "Account", "Account", "Connect this Mac to the Soma account its agents use", "soma sign in login server model disconnect", iconAccount, (*app).accountPage},
 		{"usage", "Account", "Usage", "See how much of your providers' limits is used", "limits provider subscription", iconUsage, (*app).usagePage},
 		{"general", "App", "General", "Choose how Callosum behaves on this Mac", "notifications sleep awake login permissions full access data folder menu bar update version", iconSettings, (*app).generalPage},
-		{"assistants", "App", "Assistants", "Choose an assistant to configure it on its own runtime", "new create remove archive instructions skills memory avatar projects model effort integrations profile", iconChat, (*app).assistantsPage},
+		{"assistants", "App", "Assistants", "", "new create remove archive instructions memory avatar projects model effort integrations profile", iconChat, (*app).assistantsPage},
 		{"appearance", "App", "Appearance", "Choose how Callosum looks", "dark light color mode theme glass sidebar avatar animation", iconAppearance, (*app).appearancePage},
 		{"shortcuts", "App", "Keyboard shortcuts", "Work without the mouse", "keys", iconKeyboard, (*app).shortcutsPage},
 		{"destinations", "App", "New chats", "Choose where new chats live and where their tools run", "destination runtime computer machine default project workspace mac mini", iconComputer, (*app).destinationsPage},
-		{"integrations", "Connections", "MCP servers", "Manage integrations on a runtime and assign them in Assistants", "tools server mcp integrations", iconBolt, (*app).integrationsPage},
+		{"integrations", "Connections", "MCP servers", "", "tools server mcp integrations", iconBolt, (*app).integrationsPage},
 		{"hosts", "Connections", "Hosts", "Check local runtimes and connect to other computers", "remote runtime pair invitation computer version update", iconServer, (*app).hostsPage},
 	}
 }
@@ -122,6 +122,7 @@ func (a *app) settingsView() {
 					})
 				})
 			})
+			a.settingsFooter(page.id)
 		})
 	})
 }
@@ -133,8 +134,10 @@ func (a *app) settingContent(page settingsPage) {
 			return
 		}
 	}
-	ui.Text(page.title).Style(s.FontSize(24), s.LetterSpacing(-0.2))
-	ui.Text(page.about).Style(s.FontSize(14), s.TextColor(colMuted), s.Padding(8, 0, 0, 0))
+	if page.about != "" {
+		ui.Text(page.title).Style(s.FontSize(24), s.LetterSpacing(-0.2))
+		ui.Text(page.about).Style(s.FontSize(14), s.TextColor(colMuted), s.Padding(8, 0, 0, 0))
+	}
 	page.view(a)
 }
 
@@ -587,5 +590,16 @@ func (a *app) hostSettings(h *pairedHost) {
 		})
 		settingField(h.name, "Name of "+h.address, "Name", a.saveHosts).Style(s.Width(150)).OnFocusLeave(a.saveHosts)
 		confirmButton("Remove", "Remove from this Mac", func() { a.removeHost(h) })
+	})
+}
+
+func (a *app) settingsFooter(page string) {
+	if page != "assistants" {
+		return
+	}
+	ui.DynamicOn(a.editingAssistant.Get, func(p *assistantEditor) {
+		if p != nil {
+			p.saveBar(a)
+		}
 	})
 }

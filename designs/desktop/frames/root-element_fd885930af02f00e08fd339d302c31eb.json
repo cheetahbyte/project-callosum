@@ -2412,21 +2412,21 @@
   "element_fd885930af02f00e08fd339d302c31eb": {
     "kind": "element",
     "id": "element_fd885930af02f00e08fd339d302c31eb",
-    "parentId": "element_5c463a774dbfc8f708eaf0105b3631eb",
-    "order": 26624.0,
+    "parentId": "element_a39aab0052b771116f8a74d4271a31eb",
+    "order": 4096.0,
     "namespace": "html",
     "tag": "div",
     "attributes": {
       "data-name": "Command Palette · No results"
     },
     "styles": {
-      "position": "absolute",
       "background": "#ffffff",
       "overflow": "hidden",
-      "left": "1930px",
-      "top": "7310px",
       "width": "1780px",
-      "height": "1110px"
+      "height": "1110px",
+      "position": "absolute",
+      "left": "5690px",
+      "top": "50px"
     }
   },
   "element_fe013ab2b3c3626d647fd3eb55f231eb": {

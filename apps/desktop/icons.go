@@ -67,6 +67,8 @@ var (
 	iconArchive    = newIcon(`<rect x="3" y="3" width="18" height="5" rx="2"/><path d="M5 8V17a3 3 0 0 0 3 3h8a3 3 0 0 0 3-3V8"/><path d="M10 13H14"/>`)
 	iconMore       = newIcon(`<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>`)
 	iconMark       = newIcon(`<g transform="scale(.5)" stroke="none" fill="currentColor"><path d="M21 9.85V13.8C18.52 16.48 17 20.06 17 24C17 27.94 18.52 31.52 21 34.2V38.15C19.44 38.7 17.75 39 16 39C7.72 39 1 32.28 1 24C1 15.72 7.72 9 16 9C17.75 9 19.44 9.3 21 9.85Z"/><path d="M31 24C31 20.06 29.48 16.48 27 13.8V9.85C28.56 9.3 30.25 9 32 9C40.28 9 47 15.72 47 24C47 32.28 40.28 39 32 39C30.25 39 28.56 38.7 27 38.15V34.2C29.48 31.52 31 27.94 31 24Z"/></g>`)
+
+	iconChevronDown = newIcon(`<path d="M6 9L12 15L18 9"/>`)
 )
 
 func iconView(i *icon, color s.Color) ui.Element {

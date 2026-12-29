@@ -2172,21 +2172,21 @@
   "element_e3bc46150abbbe0a08faf1c12dc431eb": {
     "kind": "element",
     "id": "element_e3bc46150abbbe0a08faf1c12dc431eb",
-    "parentId": "element_5c463a774dbfc8f708eaf0105b3631eb",
-    "order": 14336.0,
+    "parentId": "element_e79054a27d01c2076f89c0af4c7631eb",
+    "order": 8192.0,
     "namespace": "html",
     "tag": "div",
     "attributes": {
       "data-name": "Automations · Event details"
     },
     "styles": {
-      "position": "absolute",
       "background": "#ffffff",
       "overflow": "hidden",
-      "left": "1930px",
-      "top": "3680px",
       "width": "1780px",
-      "height": "1110px"
+      "height": "1110px",
+      "position": "absolute",
+      "left": "1930px",
+      "top": "2470px"
     }
   },
   "element_e69740c55a7bba61647da0bc41fa31eb": {

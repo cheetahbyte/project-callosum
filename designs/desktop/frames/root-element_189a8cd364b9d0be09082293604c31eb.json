@@ -249,21 +249,21 @@
   "element_189a8cd364b9d0be09082293604c31eb": {
     "kind": "element",
     "id": "element_189a8cd364b9d0be09082293604c31eb",
-    "parentId": "element_5c463a774dbfc8f708eaf0105b3631eb",
-    "order": 65536.0,
+    "parentId": "element_a39aab0052b771116f8a74d4271a31eb",
+    "order": 10240.0,
     "namespace": "html",
     "tag": "div",
     "attributes": {
       "data-name": "Skills"
     },
     "styles": {
-      "position": "absolute",
       "background": "#ffffff",
       "overflow": "hidden",
-      "left": "5690px",
-      "top": "15780px",
       "width": "1780px",
-      "height": "1110px"
+      "height": "1110px",
+      "position": "absolute",
+      "left": "1930px",
+      "top": "2470px"
     }
   },
   "element_1a1dd781075f77c864867a6706d031eb": {

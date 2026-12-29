@@ -1864,21 +1864,21 @@
   "element_b41d58c9251e01430907bff2332e31eb": {
     "kind": "element",
     "id": "element_b41d58c9251e01430907bff2332e31eb",
-    "parentId": "element_5c463a774dbfc8f708eaf0105b3631eb",
-    "order": 64512.0,
+    "parentId": "element_68c994f85a9fcf0a6f73a69b084431eb",
+    "order": 9216.0,
     "namespace": "html",
     "tag": "div",
     "attributes": {
       "data-name": "File attachments"
     },
     "styles": {
-      "position": "absolute",
       "background": "#ffffff",
       "overflow": "hidden",
-      "left": "3810px",
-      "top": "15780px",
       "width": "1780px",
-      "height": "1110px"
+      "height": "1110px",
+      "position": "absolute",
+      "left": "50px",
+      "top": "2470px"
     }
   },
   "element_b426ce8e1bfcb1a364864cceeeae31eb": {

@@ -1,0 +1,20 @@
+{
+  "element_a39aab0052b771116f8a74d4271a31eb": {
+    "kind": "element",
+    "id": "element_a39aab0052b771116f8a74d4271a31eb",
+    "parentId": null,
+    "order": 87040.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-sheet-page": "Command palette & pickers"
+    },
+    "styles": {
+      "position": "relative",
+      "overflow": "hidden",
+      "background": "#ffffff",
+      "width": "7520px",
+      "height": "3630px"
+    }
+  }
+}

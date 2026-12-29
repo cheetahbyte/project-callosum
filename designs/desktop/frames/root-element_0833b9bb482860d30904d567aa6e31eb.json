@@ -58,21 +58,21 @@
   "element_0833b9bb482860d30904d567aa6e31eb": {
     "kind": "element",
     "id": "element_0833b9bb482860d30904d567aa6e31eb",
-    "parentId": "element_5c463a774dbfc8f708eaf0105b3631eb",
-    "order": 56320.0,
+    "parentId": "element_84a7ac6e98b1e4c76f88861c32d631eb",
+    "order": 3072.0,
     "namespace": "html",
     "tag": "div",
     "attributes": {
       "data-name": "Assistant · Handoff"
     },
     "styles": {
-      "position": "absolute",
       "background": "#ffffff",
       "overflow": "hidden",
-      "left": "3810px",
-      "top": "13360px",
       "width": "1780px",
-      "height": "1110px"
+      "height": "1110px",
+      "position": "absolute",
+      "left": "3810px",
+      "top": "50px"
     }
   },
   "element_096da9a6738fc8346484e9682b4831eb": {

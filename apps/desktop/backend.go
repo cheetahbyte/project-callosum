@@ -179,7 +179,8 @@ var errNothingSent = errors.New("nothing was sent")
 func refused(err error) bool {
 	var refusal *client.Error
 	return errors.As(err, &refusal) || errors.Is(err, client.ErrUnavailable) || errors.Is(err, errNothingSent) ||
-		errors.Is(err, client.ErrNoAttachments) || errors.Is(err, client.ErrNoSkills)
+		errors.Is(err, client.ErrNoAttachments) || errors.Is(err, client.ErrNoSkills) ||
+		errors.Is(err, client.ErrNoMCPDefinitions)
 }
 
 func liveSnapshot(ctx context.Context, c *client.Client, run string) (wire.Snapshot, bool) {

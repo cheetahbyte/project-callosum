@@ -881,21 +881,21 @@
   "element_56c53e586872f88f090b7d690d6631eb": {
     "kind": "element",
     "id": "element_56c53e586872f88f090b7d690d6631eb",
-    "parentId": "element_5c463a774dbfc8f708eaf0105b3631eb",
-    "order": 73728.0,
+    "parentId": "element_68c994f85a9fcf0a6f73a69b084431eb",
+    "order": 13312.0,
     "namespace": "html",
     "tag": "div",
     "attributes": {
       "data-name": "Failed run"
     },
     "styles": {
-      "position": "absolute",
       "background": "#ffffff",
       "overflow": "hidden",
-      "left": "5690px",
-      "top": "18200px",
       "width": "1780px",
-      "height": "1110px"
+      "height": "1110px",
+      "position": "absolute",
+      "left": "50px",
+      "top": "3680px"
     }
   },
   "element_57377e86126837586487d67e95b031eb": {

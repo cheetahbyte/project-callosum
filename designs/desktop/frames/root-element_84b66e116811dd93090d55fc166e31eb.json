@@ -1487,21 +1487,21 @@
   "element_84b66e116811dd93090d55fc166e31eb": {
     "kind": "element",
     "id": "element_84b66e116811dd93090d55fc166e31eb",
-    "parentId": "element_5c463a774dbfc8f708eaf0105b3631eb",
-    "order": 77824.0,
+    "parentId": "element_68c994f85a9fcf0a6f73a69b084431eb",
+    "order": 15360.0,
     "namespace": "html",
     "tag": "div",
     "attributes": {
       "data-name": "Search chats"
     },
     "styles": {
-      "position": "absolute",
       "background": "#ffffff",
       "overflow": "hidden",
-      "left": "5690px",
-      "top": "19410px",
       "width": "1780px",
-      "height": "1110px"
+      "height": "1110px",
+      "position": "absolute",
+      "left": "3810px",
+      "top": "3680px"
     }
   },
   "element_86f19d3d71ff33d664888a134a7c31eb": {

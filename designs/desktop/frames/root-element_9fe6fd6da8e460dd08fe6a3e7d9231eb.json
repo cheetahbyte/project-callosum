@@ -1445,21 +1445,21 @@
   "element_9fe6fd6da8e460dd08fe6a3e7d9231eb": {
     "kind": "element",
     "id": "element_9fe6fd6da8e460dd08fe6a3e7d9231eb",
-    "parentId": "element_5c463a774dbfc8f708eaf0105b3631eb",
-    "order": 31744.0,
+    "parentId": "element_a39aab0052b771116f8a74d4271a31eb",
+    "order": 9216.0,
     "namespace": "html",
     "tag": "div",
     "attributes": {
       "data-name": "Skill picker"
     },
     "styles": {
-      "position": "absolute",
       "background": "#ffffff",
       "overflow": "hidden",
-      "left": "3810px",
-      "top": "8520px",
       "width": "1780px",
-      "height": "1110px"
+      "height": "1110px",
+      "position": "absolute",
+      "left": "50px",
+      "top": "2470px"
     }
   },
   "element_a0dbffb73ead9a356480e83d654231eb": {

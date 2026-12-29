@@ -2570,21 +2570,21 @@
   "element_842aeab1389ad7e908fbc220710a31eb": {
     "kind": "element",
     "id": "element_842aeab1389ad7e908fbc220710a31eb",
-    "parentId": "element_5c463a774dbfc8f708eaf0105b3631eb",
-    "order": 19456.0,
+    "parentId": "element_e79054a27d01c2076f89c0af4c7631eb",
+    "order": 3072.0,
     "namespace": "html",
     "tag": "div",
     "attributes": {
       "data-name": "Archived workspaces"
     },
     "styles": {
-      "position": "absolute",
       "background": "#ffffff",
       "overflow": "hidden",
-      "left": "3810px",
-      "top": "4890px",
       "width": "1780px",
-      "height": "1110px"
+      "height": "1110px",
+      "position": "absolute",
+      "left": "3810px",
+      "top": "50px"
     }
   },
   "element_8533aa2f45fc5e72647e96ff0bb431eb": {

@@ -190,7 +190,6 @@ func showPreview(a *app, mode, title, project string, done chan struct{}) error 
 				startPreview(a)
 			})
 		})})
-		a.bindDefinitionPicker(win)
 		a.system.preview = previewSentFile
 		a.system.save = (&trayItem{app: a, win: win}).saveFile
 	})

@@ -77,7 +77,7 @@ func TestMigrateAssistantFilesMovesInstructionsAndActiveNotes(t *testing.T) {
 	}
 	p, err := s.AssistantProfile(ctx, l.ada)
 	must(t, err)
-	if p.Instructions != "\n Keep whitespace.\n" || len(p.Skills) != 1 || p.Skills[0] != "review" {
+	if p.Instructions != "\n Keep whitespace.\n" || p.Skills == nil || len(p.Skills) != 0 {
 		t.Errorf("profile = %+v", p)
 	}
 	v, err := s.ViewAssistant(ctx, l.ada)

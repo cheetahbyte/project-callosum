@@ -247,21 +247,21 @@
   "element_d74429d204f38a6a08ffff9dab4431eb": {
     "kind": "element",
     "id": "element_d74429d204f38a6a08ffff9dab4431eb",
-    "parentId": "element_5c463a774dbfc8f708eaf0105b3631eb",
-    "order": 38912.0,
+    "parentId": "element_a638fe650fee340b6f8abe5692fe31eb",
+    "order": 6144.0,
     "namespace": "html",
     "tag": "div",
     "attributes": {
       "data-name": "Software Update · Ready"
     },
     "styles": {
-      "position": "absolute",
       "width": "480px",
       "height": "148px",
       "background": "#ffffff",
       "overflow": "hidden",
-      "left": "850px",
-      "top": "21220px"
+      "position": "absolute",
+      "left": "1350px",
+      "top": "420px"
     }
   },
   "element_dce45b7ac03cc59d6481bc63d55231eb": {

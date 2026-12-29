@@ -31,7 +31,7 @@ func (rt *Runtime) SetAssistantMemory(ctx context.Context, id, text, revision st
 	return store.SetAssistantMemory(ctx, id, text, revision)
 }
 
-// AssistantProfileView is a saved profile with the skills it can select.
+// AssistantProfileView is a saved profile with the skills the assistant can use.
 type AssistantProfileView struct {
 	AssistantProfile
 	// Available are the usable skills of the user home.
@@ -43,9 +43,6 @@ func (rt *Runtime) ReadAssistantProfile(ctx context.Context, id string) (Assista
 	p, err := rt.AssistantProfile(ctx, id)
 	if err != nil {
 		return AssistantProfileView{}, err
-	}
-	if p.Skills == nil {
-		p.Skills = []string{}
 	}
 	view := AssistantProfileView{AssistantProfile: p, Available: []string{}}
 	listed, _ := rt.Skills()

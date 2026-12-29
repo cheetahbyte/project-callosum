@@ -24,6 +24,9 @@ type (
 		Name    string     `json:"name"`
 		Created time.Time  `json:"created"`
 		Avatar  AvatarItem `json:"avatar"`
+		// Projects are the current associations in a list. It is nil in a
+		// detail, which has its own, and from a runtime that predates it.
+		Projects []AssistantProjectItem `json:"projects,omitzero"`
 	}
 	// AvatarItem is the assistant's look. Chosen is false for the default derived from its ID.
 	AvatarItem struct {
@@ -96,7 +99,11 @@ func (rt *Runtime) ReadAssistants(ctx context.Context) (AssistantsView, error) {
 	defer func() { _ = store.Close() }()
 	view := AssistantsView{Version: ReadVersion, Assistants: make([]AssistantItem, len(rows))}
 	for i, a := range rows {
-		view.Assistants[i] = AssistantItem{ID: a.ID, Name: a.Name, Created: a.CreatedAt.UTC(), Avatar: assistantAvatar(ctx, store, a.ID)}
+		projects, err := store.AssistantProjects(ctx, a.ID)
+		if err != nil && !errors.Is(err, ErrAssistantArchived) {
+			return AssistantsView{}, err
+		}
+		view.Assistants[i] = AssistantItem{ID: a.ID, Name: a.Name, Created: a.CreatedAt.UTC(), Avatar: assistantAvatar(ctx, store, a.ID), Projects: projectItems(projects)}
 	}
 	return view, nil
 }
@@ -122,7 +129,6 @@ func (rt *Runtime) ReadAssistant(ctx context.Context, name string) (AssistantDet
 		Assistant:        AssistantItem{ID: v.Assistant.ID, Name: v.Assistant.Name, Created: v.Assistant.CreatedAt.UTC(), Avatar: assistantAvatar(ctx, store, v.Assistant.ID)},
 		Memory:           MemoryItem{Text: v.Memory, Path: v.MemoryPath, Problem: v.MemoryProblem},
 		Responsibilities: make([]ResponsibilityItem, len(v.Responsibilities)),
-		Projects:         []AssistantProjectItem{},
 	}
 	if v.MemoryProblem == "" {
 		view.Memory.Revision = history.MemoryRevision(v.Memory)
@@ -131,9 +137,7 @@ func (rt *Runtime) ReadAssistant(ctx context.Context, name string) (AssistantDet
 	if err != nil && !errors.Is(err, ErrAssistantArchived) {
 		return AssistantDetailView{}, err
 	}
-	for _, p := range projects {
-		view.Projects = append(view.Projects, AssistantProjectItem{ID: p.ID, Name: p.Name, Workspace: p.Workspace})
-	}
+	view.Projects = projectItems(projects)
 	for i, r := range v.Responsibilities {
 		item := ResponsibilityItem{
 			ID: r.ID, Workspace: r.Workspace, Objective: r.Objective, Created: r.CreatedAt.UTC(),
@@ -153,6 +157,14 @@ func (rt *Runtime) ReadAssistant(ctx context.Context, name string) (AssistantDet
 		view.Responsibilities[i] = item
 	}
 	return view, nil
+}
+
+func projectItems(projects []history.AssistantProject) []AssistantProjectItem {
+	items := make([]AssistantProjectItem, len(projects))
+	for i, p := range projects {
+		items[i] = AssistantProjectItem{ID: p.ID, Name: p.Name, Workspace: p.Workspace}
+	}
+	return items
 }
 
 func (rt *Runtime) assistantProjects(ctx context.Context, assistantID string) ([]history.AssistantProject, error) {

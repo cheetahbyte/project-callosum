@@ -11,10 +11,10 @@
     },
     "styles": {
       "position": "relative",
-      "width": "7520px",
-      "height": "4840px",
       "overflow": "hidden",
-      "background": "#e1e1e4"
+      "background": "#e1e1e4",
+      "width": "7520px",
+      "height": "4840px"
     }
   }
 }

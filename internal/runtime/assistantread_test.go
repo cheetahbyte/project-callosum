@@ -36,6 +36,14 @@ func TestClientReadAssistants(t *testing.T) {
 	if err != nil || len(list.Assistants) != 2 || list.Assistants[0].Name != "amy" || list.Assistants[1].ID != a.ID {
 		t.Fatalf("list = %+v, %v", list, err)
 	}
+	if got := list.Assistants[0].Projects; got == nil || len(got) != 0 {
+		t.Errorf("unassigned assistant lists projects %+v, want an empty list", got)
+	}
+	project := createProject(t, rt)
+	addAgent(t, rt, project.ID, a.ID)
+	if list, err = rt.ReadAssistants(ctx); err != nil || len(list.Assistants[1].Projects) != 1 || list.Assistants[1].Projects[0].ID != project.ID {
+		t.Fatalf("listed projects = %+v, %v", list, err)
+	}
 	view, err := rt.ReadAssistant(ctx, "tester")
 	if err != nil {
 		t.Fatal(err)

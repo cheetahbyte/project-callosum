@@ -62,7 +62,7 @@ func (s *ServerSet) Handle(ctx context.Context, name string, args json.RawMessag
 		return refusedRoute("select a server assigned to this chat; nothing was sent")
 	}
 	// The client handles only its own tool and arguments fields; the server
-	// selector is not part of the call sent over stdio.
+	// selector is not part of the call sent to the server.
 	return client.Handle(ctx, name, args)
 }
 

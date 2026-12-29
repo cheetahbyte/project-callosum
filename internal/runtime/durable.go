@@ -250,7 +250,7 @@ func (rt *Runtime) prepareTurnContext(ctx context.Context, d *admission, ws *loc
 		}
 	}
 	if d.assistantProfileID != "" {
-		d.assistant, err = rt.activateAssistantProfile(ctx, d.assistantProfileID, emit)
+		d.assistant, err = rt.activateAssistantProfile(ctx, d.assistantProfileID)
 		if err == nil && d.assistantChatID != "" {
 			d.assistant.AvatarGuidance, err = rt.avatarGuidance(ctx, d.assistantChatID)
 			d.assistant.MainChat = true

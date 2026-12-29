@@ -1753,21 +1753,21 @@
   "element_bf30122291e84d8708facd74937631eb": {
     "kind": "element",
     "id": "element_bf30122291e84d8708facd74937631eb",
-    "parentId": "element_5c463a774dbfc8f708eaf0105b3631eb",
-    "order": 13312.0,
+    "parentId": "element_e79054a27d01c2076f89c0af4c7631eb",
+    "order": 7168.0,
     "namespace": "html",
     "tag": "div",
     "attributes": {
       "data-name": "Automations"
     },
     "styles": {
-      "position": "absolute",
       "background": "#ffffff",
       "overflow": "hidden",
-      "left": "50px",
-      "top": "3680px",
       "width": "1780px",
-      "height": "1110px"
+      "height": "1110px",
+      "position": "absolute",
+      "left": "50px",
+      "top": "2470px"
     }
   },
   "element_c078241d94bee3ab647d730cb97e31eb": {

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -25,7 +24,7 @@ func TestAssistantSettingsCreateAndArchiveOnChosenHost(t *testing.T) {
 	w.click("Assistant name")
 	w.Type("Taylor")
 	w.click("Create assistant")
-	w.shows("Save Profile")
+	w.shows("Standing instructions")
 	w.click("All assistants")
 	w.shows("Configure Taylor on This Mac")
 	w.click("New assistant")
@@ -33,11 +32,10 @@ func TestAssistantSettingsCreateAndArchiveOnChosenHost(t *testing.T) {
 	w.Type("Taylor")
 	w.click("Create assistant")
 	w.shows("already exists")
-	w.click("Assistant runtime")
-	w.click("MiniPC")
+	w.click("Lives on MiniPC")
 	w.snapshot("assistant-create")
 	w.click("Create assistant")
-	w.shows("Save Profile")
+	w.shows("Standing instructions")
 	done, err := remote.ReadAssistant(ctx, "Taylor")
 	if err != nil {
 		t.Fatal(err)
@@ -52,25 +50,27 @@ func TestAssistantSettingsCreateAndArchiveOnChosenHost(t *testing.T) {
 	if _, err = remote.AddProjectAgent(ctx, project.ID, done.Assistant.ID); err != nil {
 		t.Fatal(err)
 	}
+	if _, err = remote.Assign(ctx, done.Assistant.ID, "Keep the tests green"); err != nil {
+		t.Fatal(err)
+	}
 	w.click("Back to app")
 	w.shows("Taylor on MiniPC")
 	w.click("Taylor on MiniPC")
 	w.configure("Taylor on MiniPC")
+	w.click("More actions")
 	w.click("Remove assistant…")
 	w.shows("Remove Taylor from MiniPC?")
 	w.click("Cancel")
+	w.click("More actions")
 	w.click("Remove assistant…")
-	w.click("Archive assistant")
-	w.shows("active dependencies")
-	w.click("Reload")
-	w.shows("Reload")
-	w.click("Projects")
-	w.shows("Unassign Orchard")
-	w.click("Unassign Orchard")
-	w.shows("Assign Orchard")
-	w.click("Remove assistant…")
+	w.shows("Finish these first")
 	w.snapshot("assistant-remove")
-	w.click("Archive assistant")
+	w.click("Unassign Orchard")
+	w.shows("End Keep the tests green")
+	w.until("the project to go", func() bool { return !w.HasText("Unassign Orchard") && !w.app.editingAssistant.Peek().busy.Peek() })
+	w.click("End Keep the tests green")
+	w.until("no blockers", func() bool { return !w.HasText("Finish these first") && !w.app.editingAssistant.Peek().busy.Peek() })
+	w.click("Remove assistant")
 	w.shows("Configure Taylor on This Mac")
 	if w.HasText("Configure Taylor on MiniPC") {
 		t.Fatal("archived assistant is still listed")
@@ -94,8 +94,9 @@ func TestAssistantSettingsCreateAndArchiveOnChosenHost(t *testing.T) {
 		t.Fatal("removed chat came back")
 	}
 	again.configure("Taylor")
+	again.click("More actions")
 	again.click("Remove assistant…")
-	again.click("Archive assistant")
+	again.click("Remove assistant")
 	again.shows("Configure mini on MiniPC")
 	if _, err = local.ReadAssistant(ctx, "Taylor"); err == nil {
 		t.Fatal("local assistant still active")
@@ -111,7 +112,7 @@ func TestAssistantSettingsModelReachesHostedChat(t *testing.T) {
 	if n := f.discoveries.Load(); n != 0 {
 		t.Fatalf("discovered before opening model picker: %d", n)
 	}
-	w.click("Model")
+	w.click("Chat model")
 	w.shows("ada-other")
 	w.click("ada-other")
 	w.click("Low")
@@ -126,7 +127,7 @@ func TestAssistantSettingsModelReachesHostedChat(t *testing.T) {
 		t.Fatalf("provider saw %+v", turns)
 	}
 	again.configure("mini on MiniPC")
-	again.click("Model")
+	again.click("Chat model")
 	again.shows("ada-other")
 	again.click("Default model")
 	if got := again.app.current.Peek().choice.Peek(); got != (modelChoice{}) {
@@ -153,24 +154,37 @@ func TestAssistantSettingsIntegrations(t *testing.T) {
 				w = f.open()
 			}
 			log := filepath.Join(t.TempDir(), "starts")
-			data, err := json.Marshal(map[string]any{"name": "notes", "command": []string{os.Args[0]}, "env": map[string]string{mcptest.ModeEnv: mcptest.ModeDefault, mcptest.LogEnv: log, "SECRET": "fixture-private"}})
-			if err != nil {
-				t.Fatal(err)
+			owned := "This Mac"
+			if paired {
+				owned = "MiniPC"
 			}
-			path := filepath.Join(t.TempDir(), "notes.json")
-			if err = os.WriteFile(path, data, 0o600); err != nil {
-				t.Fatal(err)
-			}
-			w.app.chooseDefinition = func(done func(string, error)) { done(path, nil) }
 			w.configure(name)
-			w.click("Integrations")
-			w.shows("No MCP servers")
-			w.click("Add server…")
-			w.click("Register server")
-			w.shows("Assign notes")
+			w.click("Projects & tools")
+			w.shows("No MCP servers added")
+			w.click("Manage servers")
+			w.shows("No servers yet")
+			w.click("Add server")
+			w.until("the dialog", func() bool { return w.Focused("Server name") })
+			if paired {
+				w.shows("is sent to MiniPC.")
+			} else if w.HasText("is sent to") {
+				t.Fatal("the dialog did not start on the assistant's runtime")
+			}
+			w.typeServer("notes", os.Args[0])
+			w.variables(mcptest.ModeEnv, mcptest.ModeDefault, mcptest.LogEnv, log, "SECRET", "fixture-private")
+			w.click("Add server")
+			w.shows("More actions for notes on " + owned)
+			w.shows("Not used")
+			w.click("Back to app")
+			w.configure(name)
+			w.click("Projects & tools")
+			w.shows("notes")
 			w.click("Assign notes")
-			w.shows("Unassign notes")
-			if _, err = os.Stat(log); !os.IsNotExist(err) {
+			w.until("the assignment", func() bool {
+				saved, listErr := owner.runtime(owner.home).Integrations(t.Context(), "list", "", "")
+				return listErr == nil && len(saved.Servers) == 1 && len(saved.Servers[0].AssistantIDs) == 1 && w.Checked("Assign notes")
+			})
+			if _, err := os.Stat(log); !os.IsNotExist(err) {
 				t.Fatal("server started without Test")
 			}
 			rt := owner.runtime(owner.home)
@@ -180,30 +194,26 @@ func TestAssistantSettingsIntegrations(t *testing.T) {
 			}
 			again := f.open()
 			again.configure(name)
-			again.click("Integrations")
-			again.shows("Unassign notes")
-			again.Resize(820, 680)
-			again.click("Test notes")
-			again.shows("echo")
+			again.click("Projects & tools")
+			again.until("the saved assignment", func() bool { return again.HasText("Assign notes") && again.Checked("Assign notes") })
 			again.snapshot("assistant-integrations")
-			if again.HasText("fixture-private") || again.HasText(path) {
+			again.click("Manage servers")
+			again.shows("More actions for notes on " + owned)
+			again.Resize(820, 680)
+			again.click("More actions for notes on " + owned)
+			again.click("Test")
+			again.shows("echo")
+			if again.HasText("fixture-private") || again.HasText(os.Args[0]) {
 				t.Fatal("definition exposed")
 			}
 			again.Resize(1320, 860)
-			again.click("Unassign notes")
-			again.shows("Assign notes")
-			again.click("Remove notes")
+			again.click("More actions for notes on " + owned)
+			again.click("Remove…")
+			again.shows("will lose access.")
 			again.click("Remove server")
-			again.shows("No MCP servers")
-			again.click("MCP servers")
-			again.shows("No MCP servers")
-			if paired {
-				again.click("Integration runtime")
-				again.click("MiniPC")
-				again.shows("No MCP servers")
-			}
-			if _, err = os.Stat(path); err != nil {
-				t.Fatal(err)
+			again.shows("No servers yet")
+			if stored := definitionCopies(t, owner); len(stored) != 0 {
+				t.Fatalf("copies left: %v", stored)
 			}
 			servers, err = rt.Integrations(t.Context(), "list", "", "")
 			if err != nil || len(servers.Servers) != 0 {
@@ -220,15 +230,14 @@ func TestAssistantSettingsDisconnectedOwnerDoesNotUseLocalRuntime(t *testing.T) 
 	w := f.paired(b)
 	w.configure("mini on MiniPC")
 	b.stop()
-	w.click("Model")
+	w.click("Chat model")
 	w.shows("Could not load models")
 	if f.discoveries.Load() != 0 || w.HasText("ada-other") {
 		t.Fatal("used the local model catalog")
 	}
 	w.click("All assistants")
 	w.click("New assistant")
-	w.click("Assistant runtime")
-	w.click("MiniPC")
+	w.click("Lives on MiniPC")
 	w.click("Assistant name")
 	w.Type("RemoteOnly")
 	w.click("Create assistant")

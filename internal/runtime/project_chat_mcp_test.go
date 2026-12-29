@@ -250,15 +250,15 @@ func TestStandaloneChatLoadsAssignedServerAndProfile(t *testing.T) {
 	h := newSkillsHost(t)
 	a := createAssistant(t, h.rt, "ada")
 	h.put(h.home, "review", "USER_SKILL_MARKER")
-	if err := h.rt.SetAssistantProfile(t.Context(), a.ID, runtime.AssistantProfile{Instructions: "PROFILE_MARKER", Skills: []string{"review"}}); err != nil {
+	if err := h.rt.SetAssistantProfile(t.Context(), a.ID, runtime.AssistantProfile{Instructions: "PROFILE_MARKER"}); err != nil {
 		t.Fatal(err)
 	}
 	path, _ := chatMCPDefinition(t, "alpha", mcptest.ModeDefault)
 	chatIntegration(t, h.rt, "add", path, "")
 	chatIntegration(t, h.rt, "assign", "alpha", a.ID)
 	gateway := newScripted(t, func(n int, req wire.Request) string {
-		if !strings.Contains(req.System, "PROFILE_MARKER") || !strings.Contains(req.System, "USER_SKILL_MARKER") || !slices.Contains(toolNames(req), mcp.ToolCall) {
-			t.Error("standalone chat missing profile, skill or MCP tool")
+		if !strings.Contains(req.System, "PROFILE_MARKER") || strings.Contains(req.System, "USER_SKILL_MARKER") || !slices.Contains(toolNames(req), mcp.ToolCall) {
+			t.Error("standalone chat has a wrong profile, skill or MCP tool")
 			return answer("missing")
 		}
 		if n == 0 {

@@ -80,7 +80,7 @@ func TestLoadDefinitionRefusesInvalidContent(t *testing.T) {
 		{"no name", `{"command":["/usr/bin/true"]}`},
 		{"bad name", `{"name":"No Spaces","command":["/usr/bin/true"]}`},
 		{"no command", `{"name":"notes"}`},
-		{"relative command", `{"name":"notes","command":["server"]}`},
+		{"relative command", `{"name":"notes","command":["./server"]}`},
 		{"tools field", `{"name":"notes","command":["/usr/bin/true"],"tools":["a"]}`},
 		{"empty tools field", `{"name":"notes","command":["/usr/bin/true"],"tools":[]}`},
 		{"relative cwd", `{"name":"notes","command":["/usr/bin/true"],"cwd":"."}`},
@@ -144,9 +144,6 @@ func TestLoadDefinitionRefusesFilesOthersCanWrite(t *testing.T) {
 		if err := os.Chmod(path, mode); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := DefinitionForUpload(path); err == nil {
-			t.Fatalf("accepted writable upload with mode %o", mode)
-		}
 		if reason := refusal(t, path, ws); !strings.Contains(reason, "writable") {
 			t.Fatalf("mode %o: reason = %q", mode, reason)
 		}
@@ -181,15 +178,12 @@ func TestLoadDefinitionRefusesMissingAndSpecialFiles(t *testing.T) {
 	}
 }
 
-func TestDefinitionForUploadChecksFileWithoutReadingHostEnvironment(t *testing.T) {
-	const hosted = `{"name":"notes","command":["/usr/bin/notes"],"pass_env":["CALLOSUM_TEST_HOST_ONLY"]}`
-	path, _ := definitionAt(t, hosted)
-	raw, err := DefinitionForUpload(path)
-	if err != nil || string(raw) != hosted {
+func TestCheckDefinitionReadsNoHostEnvironment(t *testing.T) {
+	if err := CheckDefinition([]byte(`{"name":"notes","command":["/usr/bin/notes"],"pass_env":["CALLOSUM_TEST_HOST_ONLY"]}`)); err != nil {
 		t.Fatalf("definition: %v", err)
 	}
-	bad, _ := definitionAt(t, `{"name":"notes","command":["/usr/bin/notes"],"extra":"other-file-private"}`)
-	if _, err = DefinitionForUpload(bad); err == nil || strings.Contains(err.Error(), "other-file-private") {
+	err := CheckDefinition([]byte(`{"name":"notes","command":["/usr/bin/notes"],"extra":"other-file-private"}`))
+	if err == nil || strings.Contains(err.Error(), "other-file-private") {
 		t.Fatalf("invalid definition: %v", err)
 	}
 }

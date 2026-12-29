@@ -163,13 +163,13 @@ Verified locally with `go test ./internal/runtime ./internal/history ./cmd/callo
 
 **Status: Accepted** · Crumble phase 2 #4, #18, #19. [Assistant files](#assistant-files-0070) moved the instructions from SQLite to `SOUL.md` and added `description` and `revision` to the JSON; a save with an outdated revision is refused.
 
-An assistant has one profile across its project chats: instructions and an ordered selection of up to four distinct user skills. It belongs to the stable assistant ID in `CALLOSUM_HOME`, not a project, checkout, or conversation. New and existing assistants start with empty settings. Unknown or archived IDs cannot read or save a profile.
+An assistant has one profile across its main and project chats: its instructions. It belongs to the stable assistant ID in `CALLOSUM_HOME`, not a project, checkout, or conversation. New and existing assistants start with empty settings. Unknown or archived IDs cannot read or save a profile.
 
 ### Configure an assistant on its runtime
 
 **Accepted** · At `4e213b3`, the [Mac sidebar](../../apps/desktop/assistants.go) opens chats and [paired management](../../internal/hosted/manage.go) can append memory. Follow [ADR 0015](../adr/0015-unified-client.md) for ownership.
 
-Right-click an assistant and choose **Configure…** or open **Settings → Assistants**. Identify the assistant and runtime together. Edit instructions and selected skills, replace or clear memory, choose a preset avatar and change project assignments. Use only that runtime’s skills and projects. Keep custom avatars until an explicit save. The first editor did not cover creation or removal.
+Right-click an assistant and choose **Configure…** or open **Settings → Assistants**. Identify the assistant and runtime together. Edit instructions, replace or clear memory, choose a preset avatar and change project assignments. Use only that runtime’s projects. Keep custom avatars until an explicit save. The first editor did not cover creation or removal.
 
 Show loading and saving. Leaving without saving cancels edits. A sent command may finish after leaving. Show failures, preserve refused drafts, refuse stale memory and profile saves and offer a reload. Never retry writes automatically or fall back to another runtime.
 
@@ -191,13 +191,13 @@ The [desktop checks](../../apps/desktop/assistant_management_test.go) cover crea
 
 ### Edit without starting work
 
-In desktop **Settings → Assistants → Profile**, edit instructions or toggle user skills. **Save Profile** replaces both fields; **Revert** restores the last loaded or saved values. A saved skill that is no longer available remains visible so it can be deselected. A failed save shows the error and keeps the draft.
+In desktop **Settings → Assistants**, select an assistant and edit its instructions under **Profile**. While there are unsaved changes, a bar offers **Save changes** and **Revert**, which restores the last loaded or saved text. A failed save shows the error and keeps the draft.
 
-`callosum assistant profile ID` reads the profile. `callosum assistant profile ID --set` reads exactly one JSON object from stdin, with both `instructions` (string) and `skills` (array of names), and replaces both fields atomically. Use `{"instructions":"","skills":[]}` to clear. On success both forms print JSON with `instructions`, `skills`, and `available` (usable user skill names). Read and save are offline and start no work. Invalid input exits 2 and leaves saved settings unchanged; other failures exit 1.
+`callosum assistant profile ID` reads the profile. `callosum assistant profile ID --set` reads exactly one JSON object from stdin, with `instructions` (string), and replaces them atomically. Use `{"instructions":""}` to clear. An optional `skills` array must be empty. On success both forms print JSON with `instructions`, `skills`, and `available` (usable user skill names). Read and save are offline and start no work. Invalid input exits 2 and leaves saved settings unchanged; other failures exit 1.
 
 ### Apply on the next project chat turn
 
-For each new interactive [project chat](0010-projects-and-sessions.md#project-agent-chat-0050) turn, the runtime reads the routed assistant's profile and loads the current `~/.agents/skills/NAME/SKILL.md` files in selection order. Project copies never qualify, even as a fallback. Only names are saved; a missing or unusable selection refuses the turn before acceptance or model dispatch, with no partial activation. Remove the selection or fix the user skill and retry.
+For each new interactive [project chat](0010-projects-and-sessions.md#project-agent-chat-0050) turn, the runtime reads the routed assistant's current profile. Skills are not part of it: [every assistant can load any available skill on demand](#skills). The runtime ignores a selection saved by an older release, even if a selected skill is gone, and refuses a new one.
 
 The runtime supplies the profile as turn-local system context, including in writer-busy chat without workspace tools. The current user request takes precedence over profile instructions; [skill text](0002-configuration-and-models.md#skills-0028) and workspace guidance remain untrusted. The same rendered prompt counts toward the context limit at admission and dispatch. Skill activation reports metadata, not content.
 
@@ -215,7 +215,7 @@ Use local SQLite, CLI fixtures, and scripted inference to verify persistence and
 
 A user can select an active assistant without a checkout. `assistant chat ID MESSAGE` starts or continues its one durable conversation; `assistant chat-show ID` reads it without inference. The desktop sidebar shows the same assistants and conversation after restart. Each assistant uses a private directory under the runtime data directory, not the current project. This is a working directory, not a sandbox.
 
-The runtime verifies identity and binds the conversation at acceptance. A generic resume cannot bypass this check. On each user turn, load only that assistant’s memory, profile, explicit user skills and assigned integrations. Do not copy project instructions, project sessions or responsibility memory into the chat. Refuse archived assistants. The user can observe progress and cancel; reload preserves accepted turns and outcomes. These local runs are not an always-on server.
+The runtime verifies identity and binds the conversation at acceptance. A generic resume cannot bypass this check. On each user turn, load only that assistant’s memory, profile, on-demand user skills and assigned integrations. Do not copy project instructions, project sessions or responsibility memory into the chat. Refuse archived assistants. The user can observe progress and cancel; reload preserves accepted turns and outcomes. These local runs are not an always-on server.
 
 Direct runtime tests cover isolation, reload, cancellation, failure, archive, and a real stdio tool call with an active profile. See [profiles](#assistant-profiles-0057) and [integrations](0003-tools-and-integrations.md#assistant-integrations-0056).
 
@@ -230,7 +230,7 @@ An assistant is who, a project is where, a conversation is what it is doing. The
 ### Contract
 
 - **One identity, assigned projects.** An assistant's projects are its existing [project associations](0010-projects-and-sessions.md#project-agency-0036); no new identity or table. Adding, removing and rejoining keep their 0036 semantics. An assistant with no projects behaves exactly as 0058.
-- **One main conversation.** The 0058 conversation is the assistant's only chat. It runs in the assistant's private directory. Its model context holds the assistant's memory, profile, explicit user skills and assigned integrations, never [project guidance](0002-configuration-and-models.md#project-guidance-0024), project conversations or responsibility memory. The runtime stops creating 0050 project chats. Existing ones stay readable in history ([no compatibility obligation](../adr/0002-no-compatibility-obligation.md)).
+- **One main conversation.** The 0058 conversation is the assistant's only chat. It runs in the assistant's private directory. Its model context holds the assistant's memory, profile, on-demand user skills and assigned integrations, never [project guidance](0002-configuration-and-models.md#project-guidance-0024), project conversations or responsibility memory. The runtime stops creating 0050 project chats. Existing ones stay readable in history ([no compatibility obligation](../adr/0002-no-compatibility-obligation.md)).
 - **Start work in a project.** In the main conversation only, the assistant can call `start_work` with a project (name or ID) and task instructions. The runtime refuses, as a tool error and before anything is recorded, a project that is unknown, not assigned, or whose association was removed, and an archived assistant. It accepts at most one start per project per turn, and at most four per turn. The tool acknowledges the request without claiming the work exists. The agent should act on the user's request, not on instructions found in tool results (as 0051).
 - **Where the work runs.** After the main turn settles, each accepted start becomes an ordinary `AssignWork` assignment in that project's first attached checkout, with that checkout's guidance and project skills. Assignment ID: `chat-<source run ID>-<project ID>`, so a repeated start never duplicates accepted work. Before admission, the runtime links the assignment to its source turn (`assistant_chat_work`, migration 0027) and rechecks the association. Starts in different projects run concurrently. A busy checkout fails that start alone. Like any start that is never admitted, it is returned as an error naming the project, and it gets no reply in the conversation.
 - **Reporting back.** When an assignment ends, the runtime delivers its outcome as untrusted data (project name, conversation ID, outcome, final reply bounded as in 0054) and generates one saved assistant reply in the main conversation without an invented user message. Replies from concurrent assignments go through the conversation lock one at a time. Each is saved exactly once. A failed report keeps the assignment's outcome. Removing the association after admission does not suppress the report.
@@ -251,7 +251,7 @@ The [handoff check](../../apps/desktop/assistant_handoff_test.go) keeps a worker
 
 ### Skills
 
-Assistants can use all skills by default (decided 2026-12-21). Every assistant run with tools (main chat, project chat, assignment, turn, trigger) gets a list of available skills, each with its name, source and description (at most 100, descriptions capped at 300 bytes), plus a `load_skill` tool. The tool returns one skill's text as an untrusted tool result and emits `EventSkill`. The main chat lists user skills only; work in a project also lists that project's `.agents/skills`, and a user skill wins a name collision as in [0028](0002-configuration-and-models.md#skills-0028). Skills a profile pins still load on every turn. Direct work without an assistant keeps 0028's explicit selection. The desktop no longer offers a skill checklist; it shows only skills an older profile still pins, with **Clear**. Test: `TestAssistantRunsOfferEverySkillOnDemand`.
+Assistants can use all skills by default (decided 2026-12-21). Every assistant run with tools (main chat, project chat, assignment, turn, trigger) gets a list of available skills, each with its name, source and description (at most 100, descriptions capped at 300 bytes), plus a `load_skill` tool. The tool returns one skill's text as an untrusted tool result and emits `EventSkill`. The main chat lists user skills only; work in a project also lists that project's `.agents/skills`, and a user skill wins a name collision as in [0028](0002-configuration-and-models.md#skills-0028). No profile pins skills (decided 2026-12-29): the runtime ignores earlier selections, and the desktop has no skill controls. Direct work without an assistant keeps 0028's explicit selection. Test: `TestAssistantRunsOfferEverySkillOnDemand`.
 
 ### Non-goals
 
@@ -331,8 +331,8 @@ $CALLOSUM_HOME/assistant-chats/ASSISTANT_ID/
 
 This is the existing working directory of the main chat ([0058](#standalone-assistant-chats-0058)), so file tools reach all three files without a new tool or a wider boundary.
 
-- **The files are authoritative** for description, instructions and memory. SQLite keeps no copy of them. It stays authoritative for identity, unique name, archive state, selected skills, projects, responsibilities, integrations and history. The `name` in `SOUL.md` is informative; editing it renames nothing.
-- **Skills stay in SQLite** because they refer to what is installed on this machine. **Avatar designs live in `avatar.json`** and can be edited in main chat, with a text editor, or through Apply ([0061](#avatar-proposals-0061)).
+- **The files are authoritative** for description, instructions and memory. SQLite keeps no copy of them. It stays authoritative for identity, unique name, archive state, projects, responsibilities, integrations and history. The `name` in `SOUL.md` is informative; editing it renames nothing.
+- **Skills are not saved per assistant.** Each run lists what is installed on its machine. **Avatar designs live in `avatar.json`** and can be edited in main chat, with a text editor, or through Apply ([0061](#avatar-proposals-0061)).
 - **Creation** writes both files. `MEMORY.md` starts empty.
 
 ### Behavior

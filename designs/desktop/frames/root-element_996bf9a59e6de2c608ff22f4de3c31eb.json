@@ -99,21 +99,21 @@
   "element_996bf9a59e6de2c608ff22f4de3c31eb": {
     "kind": "element",
     "id": "element_996bf9a59e6de2c608ff22f4de3c31eb",
-    "parentId": "element_5c463a774dbfc8f708eaf0105b3631eb",
-    "order": 34816.0,
+    "parentId": "element_a638fe650fee340b6f8abe5692fe31eb",
+    "order": 2048.0,
     "namespace": "html",
     "tag": "div",
     "attributes": {
       "data-name": "Menu bar · Assistant unavailable"
     },
     "styles": {
-      "position": "absolute",
       "width": "340px",
       "height": "122px",
       "background": "#ffffff",
       "overflow": "hidden",
-      "left": "850px",
-      "top": "20620px"
+      "position": "absolute",
+      "left": "490px",
+      "top": "50px"
     }
   },
   "element_e289de4f9efe4ada08ff257fee2431eb": {

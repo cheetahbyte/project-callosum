@@ -2897,21 +2897,21 @@
   "element_f21b5af8802d8f1d08fc8b3bfe5231eb": {
     "kind": "element",
     "id": "element_f21b5af8802d8f1d08fc8b3bfe5231eb",
-    "parentId": "element_5c463a774dbfc8f708eaf0105b3631eb",
-    "order": 23552.0,
+    "parentId": "element_a39aab0052b771116f8a74d4271a31eb",
+    "order": 1024.0,
     "namespace": "html",
     "tag": "div",
     "attributes": {
       "data-name": "Command Palette · Quick actions"
     },
     "styles": {
-      "position": "absolute",
       "background": "#ffffff",
       "overflow": "hidden",
-      "left": "3810px",
-      "top": "6100px",
       "width": "1780px",
-      "height": "1110px"
+      "height": "1110px",
+      "position": "absolute",
+      "left": "50px",
+      "top": "50px"
     }
   },
   "element_f2d71b5155296cd5647f4f13d76231eb": {

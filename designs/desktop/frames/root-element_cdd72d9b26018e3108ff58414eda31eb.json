@@ -465,21 +465,21 @@
   "element_cdd72d9b26018e3108ff58414eda31eb": {
     "kind": "element",
     "id": "element_cdd72d9b26018e3108ff58414eda31eb",
-    "parentId": "element_5c463a774dbfc8f708eaf0105b3631eb",
-    "order": 35840.0,
+    "parentId": "element_a638fe650fee340b6f8abe5692fe31eb",
+    "order": 3072.0,
     "namespace": "html",
     "tag": "div",
     "attributes": {
       "data-name": "Menu bar · Messages"
     },
     "styles": {
-      "position": "absolute",
       "width": "340px",
       "height": "270px",
       "background": "#ffffff",
       "overflow": "hidden",
-      "left": "1650px",
-      "top": "20620px"
+      "position": "absolute",
+      "left": "930px",
+      "top": "50px"
     }
   },
   "element_d36c0788f9fe0a496481541fb90a31eb": {

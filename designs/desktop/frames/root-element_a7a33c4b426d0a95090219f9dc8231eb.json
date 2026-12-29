@@ -2952,7 +2952,7 @@
     "kind": "element",
     "id": "element_a7a33c4b426d0a95090219f9dc8231eb",
     "parentId": null,
-    "order": 79872.0,
+    "order": 0.0,
     "namespace": "html",
     "tag": "div",
     "attributes": {
@@ -2960,15 +2960,15 @@
     },
     "styles": {
       "box-sizing": "border-box",
-      "position": "absolute",
       "background": "white",
       "font-family": "system-ui",
       "width": "1104px",
       "height": "800px",
       "padding": "48px",
       "color": "#222",
-      "left": "3320px",
-      "top": "20620px"
+      "position": "absolute",
+      "left": "50px",
+      "top": "50px"
     }
   },
   "element_a7fd7e7ab0f80eda0908e7752da431eb": {

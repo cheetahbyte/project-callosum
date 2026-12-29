@@ -694,21 +694,21 @@
   "element_504a3a03293c17c8090cddbdd49031eb": {
     "kind": "element",
     "id": "element_504a3a03293c17c8090cddbdd49031eb",
-    "parentId": "element_5c463a774dbfc8f708eaf0105b3631eb",
-    "order": 76800.0,
+    "parentId": "element_68c994f85a9fcf0a6f73a69b084431eb",
+    "order": 14336.0,
     "namespace": "html",
     "tag": "div",
     "attributes": {
       "data-name": "Activity view"
     },
     "styles": {
-      "position": "absolute",
       "background": "#ffffff",
       "overflow": "hidden",
-      "left": "3810px",
-      "top": "19410px",
       "width": "1780px",
-      "height": "1110px"
+      "height": "1110px",
+      "position": "absolute",
+      "left": "1930px",
+      "top": "3680px"
     }
   },
   "element_51c3c7cd56178b2e64885e3f2a2c31eb": {

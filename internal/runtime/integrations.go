@@ -25,6 +25,9 @@ type IntegrationServerView struct {
 	AssistantIDs []string `json:"assistant_ids"`
 }
 
+// ErrIntegrationExists refuses a second server with the same name.
+var ErrIntegrationExists = history.ErrMCPIntegrationExists
+
 var errIntegrationStorage = errors.New("MCP integrations require trusted data storage outside the workspace")
 
 // Integrations manages explicit registrations for this runtime's data

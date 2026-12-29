@@ -1,8 +1,10 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -20,20 +22,22 @@ type assistantEditor struct {
 	owner string
 	tab   *ui.Signal[string]
 	assistantOperation
-	draft *ui.Signal[*assistantDraft]
+	draft             *ui.Signal[*assistantDraft]
+	picking, removing *ui.Signal[bool]
 }
 
 type assistantDraft struct {
 	profile                runtime.AssistantProfileView
 	profileProblem         string
 	instructions, memory   *ui.Signal[string]
-	selected               *ui.Signal[[]string]
 	savedMemory            runtime.MemoryItem
 	avatar                 runtime.AvatarItem
 	shape, material, color *ui.Signal[string]
 	projects               []runtime.ProjectItem
 	projectProblem         string
+	places                 map[string]string // the known checkouts of assigned projects
 	assigned               *ui.Signal[[]string]
+	active                 *ui.Signal[[]runtime.ResponsibilityItem]
 }
 
 func (a *app) assistantOwner(item assistant) string {
@@ -48,9 +52,10 @@ func (a *app) assistantOwner(item assistant) string {
 
 func (a *app) configureAssistant(item assistant) {
 	p := &assistantEditor{
-		item: item, owner: a.assistantOwner(item), tab: ui.NewSignal("Profile"),
+		item: item, owner: a.assistantOwner(item), tab: ui.NewSignal(tabProfile),
 		assistantOperation: newAssistantOperation(),
 		draft:              ui.NewSignal[*assistantDraft](nil),
+		picking:            ui.NewSignal(false), removing: ui.NewSignal(false),
 	}
 	a.editingAssistant.Set(p)
 	if a.settings.Peek() != "assistants" {
@@ -83,6 +88,33 @@ func newAssistantOperation() assistantOperation {
 type assistantAction struct {
 	success    string
 	testServer bool
+	uncertain  string
+	failed     func()
+	// explain words an expected failure; "" leaves it to the general wording.
+	explain func(error) string
+}
+
+func (action assistantAction) problem(err error, remote bool) string {
+	if action.explain != nil {
+		if msg := action.explain(err); msg != "" {
+			return msg
+		}
+	}
+	msg, reason := "Could not load settings. ", hostProblem(err)
+	switch {
+	case action.testServer:
+		msg = ""
+		var refusal *client.Error
+		if errors.As(err, &refusal) && refusal.Code == wire.CodeManageRefused {
+			reason = refusal.Message
+		}
+	case action.success != "":
+		msg = "Could not save. "
+		if remote && !refused(err) {
+			msg = cmp.Or(action.uncertain, "Could not save or confirm the change. Reload before trying again. ")
+		}
+	}
+	return msg + strings.TrimPrefix(reason, "history: ")
 }
 
 func (p assistantOperation) perform(a *app, item assistant, action assistantAction, work func(context.Context, assistantStore) (func(), error)) {
@@ -112,16 +144,10 @@ func (p assistantOperation) perform(a *app, item assistant, action assistantActi
 		a.ui.Post(func() {
 			defer p.busy.Set(false)
 			if err != nil {
-				msg := "Could not load settings. "
-				if action.testServer {
-					msg = "Could not test this server. "
-				} else if action.success != "" {
-					msg = "Could not save. "
-					if store.remote != nil && !refused(err) {
-						msg = "Could not save or confirm the change. Reload before trying again. "
-					}
+				p.problem.Set(action.problem(err, store.remote != nil))
+				if action.failed != nil {
+					action.failed()
 				}
-				p.problem.Set(msg + strings.TrimPrefix(hostProblem(err), "history: "))
 				return
 			}
 			apply()
@@ -175,16 +201,19 @@ func (p *assistantEditor) load(a *app) {
 		} else {
 			projects, err = managedView[runtime.ProjectsView](ctx, s.remote, wire.ManageRequest{Action: wire.ManageProjects})
 		}
-		ids := []string{}
+		ids, places := []string{}, map[string]string{}
 		for _, project := range detail.Projects {
 			ids = append(ids, project.ID)
+			places[project.ID] = project.Workspace
 		}
+		active := slices.DeleteFunc(slices.Clone(detail.Responsibilities), func(r runtime.ResponsibilityItem) bool { return r.Ended != nil })
 		look := detail.Assistant.Avatar
 		d := &assistantDraft{
-			profile: profile, instructions: ui.NewSignal(profile.Instructions), selected: ui.NewSignalFunc(slices.Clone(profile.Skills), slices.Equal),
+			profile: profile, instructions: ui.NewSignal(profile.Instructions),
 			savedMemory: detail.Memory, memory: ui.NewSignal(detail.Memory.Text),
 			avatar: look, shape: ui.NewSignal(look.Shape), material: ui.NewSignal(look.Material), color: ui.NewSignal(look.Color),
-			projects: projects.Projects, assigned: ui.NewSignalFunc(ids, slices.Equal),
+			projects: projects.Projects, places: places, assigned: ui.NewSignalFunc(ids, slices.Equal),
+			active: ui.NewSignalFunc(active, sameResponsibilities),
 		}
 		if profileErr != nil {
 			d.profileProblem = hostProblem(profileErr)
@@ -199,13 +228,31 @@ func (p *assistantEditor) load(a *app) {
 }
 
 func (p *assistantEditor) saveProfile(a *app, d *assistantDraft) {
-	profile := runtime.AssistantProfile{Instructions: d.instructions.Peek(), Skills: d.selected.Peek(), Revision: d.profile.Revision}
+	profile := runtime.AssistantProfile{Instructions: d.instructions.Peek(), Skills: []string{}, Revision: d.profile.Revision}
 	p.run(a, "Profile saved", func(ctx context.Context, s assistantStore) (func(), error) {
 		saved, err := s.profile(ctx, &profile)
-		if err == nil && (saved.Instructions != profile.Instructions || !slices.Equal(saved.Skills, profile.Skills)) {
+		if err == nil && saved.Instructions != profile.Instructions {
 			return nil, runtime.ErrAssistantProfileChanged
 		}
 		return func() { d.profile = saved }, err
+	})
+}
+
+func sameResponsibilities(x, y []runtime.ResponsibilityItem) bool {
+	return slices.EqualFunc(x, y, func(x, y runtime.ResponsibilityItem) bool { return x.ID == y.ID })
+}
+
+func (p *assistantEditor) endResponsibility(a *app, d *assistantDraft, id string) {
+	p.run(a, "Responsibility ended", func(ctx context.Context, s assistantStore) (func(), error) {
+		var err error
+		if s.local != nil {
+			_, err = s.local.EndAssistantResponsibility(ctx, s.id, id)
+		} else {
+			_, err = s.remote.ManageAssistants(ctx, wire.ManageRequest{Action: wire.ManageEnd, ID: s.id, ResponsibilityID: id})
+		}
+		return func() {
+			d.active.Set(slices.DeleteFunc(slices.Clone(d.active.Peek()), func(r runtime.ResponsibilityItem) bool { return r.ID == id }))
+		}, err
 	})
 }
 
@@ -268,7 +315,7 @@ func (p *assistantEditor) saveAvatar(a *app, d *assistantDraft) {
 		}
 		return func() {
 			d.avatar = look
-			d.color.Set(look.Color)
+			p.picking.Set(false)
 			if c := a.helpers[p.item.key()]; c != nil {
 				c.setAvatar(look)
 				a.refreshChatAvatar(c)

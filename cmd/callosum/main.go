@@ -98,8 +98,8 @@ computing or 128 MiB of memory. Each call it makes is checked, shown and
 saved like an ordinary call, with parent= naming the code operation, and
 at most 64 such calls run per run (nested_calls= in the report).
 
---mcp-server FILE explicitly attaches a user-owned stdio MCP definition
-outside the workspace. Its server starts only on a tool call and decides
+--mcp-server FILE explicitly attaches a user-owned MCP definition (command
+or URL) outside the workspace. Its server is used only on a tool call and decides
 which of its tools to permit. It is not available in Code Mode, delegated
 runs or text-only turns.
 

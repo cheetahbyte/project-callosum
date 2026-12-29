@@ -197,6 +197,9 @@ type HostInfo struct {
 	// Questions reports a host that serves the routes of threads.go and takes
 	// AssistantChatRequest.Questions.
 	Questions bool `json:"questions,omitempty"`
+	// MCPDefinitions reports a host that takes MCP definitions with a URL or
+	// a command that is not an absolute path.
+	MCPDefinitions bool `json:"mcp_definitions,omitempty"`
 }
 
 // StartResponse reports the run a StartRequest refers to.

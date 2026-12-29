@@ -29,7 +29,7 @@ func TestAssistantProfilesUpgradeExistingAssistantIdentities(t *testing.T) {
 	if _, err = s.AssistantProfile(ctx, b.ID); !errors.Is(err, ErrAssistantArchived) {
 		t.Fatalf("upgraded archived assistant profile: %v", err)
 	}
-	want := AssistantProfile{Instructions: "Profile text", Skills: []string{"tidy", "review"}}
+	want := AssistantProfile{Instructions: "Profile text", Skills: []string{}}
 	must(t, s.SetAssistantProfile(ctx, a.ID, want))
 	got, err = s.AssistantProfile(ctx, a.ID)
 	must(t, err)

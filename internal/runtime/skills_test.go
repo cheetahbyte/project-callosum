@@ -18,19 +18,20 @@ type skillsHost struct {
 	t         *testing.T
 	rt        *runtime.Runtime
 	workspace string
+	dataDir   string
 	home      string
 	gateway   *scripted
 }
 
 func newSkillsHost(t *testing.T) *skillsHost {
 	t.Helper()
-	h := &skillsHost{t: t, home: t.TempDir()}
+	h := &skillsHost{t: t, home: t.TempDir(), dataDir: filepath.Join(t.TempDir(), "data")}
 	h.gateway = newScripted(t, func(int, wire.Request) string { return answer("ok") })
 	var err error
 	if h.workspace, err = filepath.EvalSymlinks(t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
-	h.rt = runtime.New(runtime.Options{DataDir: filepath.Join(t.TempDir(), "data"), Workspace: h.workspace, UserHome: h.home})
+	h.rt = runtime.New(runtime.Options{DataDir: h.dataDir, Workspace: h.workspace, UserHome: h.home})
 	return h
 }
 

@@ -64,8 +64,8 @@ func Activate(r Roots, names []string) ([]Skill, error) {
 	return activate(r, names, SourceUser, SourceProject)
 }
 
-// ActivateUser is Activate for a saved assistant profile. It searches only
-// the user root, irrespective of the presence of a workspace copy.
+// ActivateUser is Activate restricted to the user root, irrespective of the
+// presence of a workspace copy.
 func ActivateUser(home string, names []string) ([]Skill, error) {
 	return activate(Roots{Home: home}, names, SourceUser)
 }

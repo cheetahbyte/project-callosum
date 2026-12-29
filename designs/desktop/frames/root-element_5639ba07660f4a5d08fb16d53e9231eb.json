@@ -1040,21 +1040,21 @@
   "element_5639ba07660f4a5d08fb16d53e9231eb": {
     "kind": "element",
     "id": "element_5639ba07660f4a5d08fb16d53e9231eb",
-    "parentId": "element_5c463a774dbfc8f708eaf0105b3631eb",
-    "order": 15360.0,
+    "parentId": "element_e79054a27d01c2076f89c0af4c7631eb",
+    "order": 9216.0,
     "namespace": "html",
     "tag": "div",
     "attributes": {
       "data-name": "Automations · New rule"
     },
     "styles": {
-      "position": "absolute",
       "background": "#ffffff",
       "overflow": "hidden",
-      "left": "3810px",
-      "top": "3680px",
       "width": "1780px",
-      "height": "1110px"
+      "height": "1110px",
+      "position": "absolute",
+      "left": "3810px",
+      "top": "2470px"
     }
   },
   "element_57f354091217d79f647dd403cc0631eb": {
