@@ -2,6 +2,16 @@
 
 These notes ship with the update, readable by anyone with its address: they show in the update window and on the release page.
 
+## 0.2.6
+
+- Assistants and MCP servers have simpler settings pages, with everything on this Mac and your paired hosts in one list.
+- Add an MCP server by typing a command or a URL. You no longer need a definition file. Commands can be a program name, a full path or a path starting with `~/`. URL servers can use a token in a header; signing in through a browser is not supported yet.
+- Every assistant can now use all available skills when it needs them. The skill selection from 0.2.5 is gone, and earlier selections are ignored.
+- Choose an assistant’s MCP servers under Projects & tools, which replaces the Integrations tab.
+- Fixes scrolling in long lists.
+
+Update paired hosts too: older ones refuse URLs, program names and `~/` paths. Before returning to 0.2.5, remove the servers that use them.
+
 ## 0.2.5
 
 - Create and configure assistants on this Mac or a paired host. Edit instructions, skills, memory, avatars and project assignments in Settings.
