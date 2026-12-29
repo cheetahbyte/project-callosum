@@ -30,7 +30,8 @@ jobs:
       - if: matrix.suite == 'cmd'
         run: go build ./cmd/callosum ./cmd/callosum-review
       # The delegation proofs run this solver.
-      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends z3
+      - if: matrix.suite == 'other'
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends z3
       - name: Test ${{ matrix.suite }}
         shell: bash
         run: |
