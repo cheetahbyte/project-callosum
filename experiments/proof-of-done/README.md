@@ -91,7 +91,7 @@ git archive bd8a336 | tar -x -C /tmp/pod/base
 go run . -base /tmp/pod/base -work /tmp/pod/work -check
 go run . -base /tmp/pod/base -work /tmp/pod/work -case 0034 -out /tmp/pod/0034.json
 go run . -freeze -out frozen.json /tmp/pod/*.json
-go run . -label frozen.json -out labels.html
+go run . -label frozen.json -out labels.json
 ```
 
 ## Stage 2: real attempts

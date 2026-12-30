@@ -2,9 +2,9 @@
 
 Command-line usage and workflow reference for Project Callosum. For quick setup, see the [README](../README.md); for design principles and target architecture, see [Architecture](architecture.md).
 
-## Terminal
+## Headless commands
 
-With Go 1.27 or newer, run `mise run cli:install` or `./scripts/install-cli.sh` from the repository root to install `~/.local/bin/callosum` on macOS or Linux. No sudo required. Put `~/.local/bin` on your PATH (fish: `fish_add_path --prepend ~/.local/bin`) and run `callosum --help`. Repeat after pulling updates. This does not update the Mac app or [managed server](managed-hosting.md).
+With Go 1.27 or newer, run `mise run cli:install` or `./scripts/install-cli.sh` from the repository root to install `~/.local/bin/callosum` on macOS or Linux. No sudo required. Put `~/.local/bin` on your PATH (fish: `fish_add_path --prepend ~/.local/bin`) and run `callosum --help`. Repeat after pulling updates. This does not update the [managed server](managed-hosting.md).
 
 To build and test in the checkout instead:
 
@@ -26,17 +26,17 @@ To configure Soma by hand instead, set `SOMA_URL` to your Soma endpoint (HTTPS e
 
 With just a connection, or the endpoint and token, `./callosum models --json` queries Soma without sending a prompt. The [version 1 catalog](specs/0002-configuration-and-models.md#model-discovery-0045) lists upstreams, model IDs and supported efforts. Check `error` for a failed lookup and `failures` for unavailable upstreams, even on exit status zero.
 
-Those environment values are defaults; set `CALLOSUM_EFFORT` to supply the default reasoning effort. Defaults can also live in files: `endpoint`, `upstream`, `model` and `effort` in `$CALLOSUM_HOME/config.toml` (default `~/.callosum/config.toml`), and `model` and `effort` only in a workspace's `.callosum/config.toml`. `--model` and `--effort` (`default`, `off`, `minimal`, `low`, `medium`, `high`, `xhigh`) choose for one run or session; the order is command line, a model chosen with `soma use`, environment, project file, user file, Soma account default. A project file cannot set the endpoint, upstream or token. An effort the model does not support is refused, never replaced. `./callosum config` shows what is in effect and where each value comes from, without the token. In the terminal, `/model` and `/effort` show the current settings. Use `/model chatgpt/gpt-6.2-sol` or `/model NAME` for the next turn in the **same conversation**, and `/effort LEVEL` for reasoning effort. Changing models does not interrupt an active run. A handoff is a separate, explicit action. See [configuration](specs/0002-configuration-and-models.md#configuration-and-model-selection-0027).
+Those environment values are defaults; set `CALLOSUM_EFFORT` to supply the default reasoning effort. Defaults can also live in files: `endpoint`, `upstream`, `model` and `effort` in `$CALLOSUM_HOME/config.toml` (default `~/.callosum/config.toml`), and `model` and `effort` only in a workspace's `.callosum/config.toml`. `--model` and `--effort` (`default`, `off`, `minimal`, `low`, `medium`, `high`, `xhigh`) choose for one run; the order is command line, a model chosen with `soma use`, environment, project file, user file, Soma account default. A project file cannot set the endpoint, upstream or token. An effort the model does not support is refused, never replaced. `./callosum config` shows what is in effect and where each value comes from, without the token. Changing models does not interrupt an active run. A handoff is a separate, explicit action. See [configuration](specs/0002-configuration-and-models.md#configuration-and-model-selection-0027).
 
-Skills are reusable instructions in `NAME/SKILL.md` files (with `name` and `description` frontmatter) in `.agents/skills` of the current directory or in `~/.agents/skills`. `./callosum skills`, or `/skills` in a session, lists them offline; when both directories have a skill of the same name, yours is used and the project copy is shown as `shadowed_by=user`. A skill is sent only when you name it: `--skill NAME` (up to four times) or `/skill NAME PROMPT` adds it to that one agent run's system prompt as labeled, untrusted instructions. It changes no tools, nothing else in its directory is read or run, it counts toward `--max-context-bytes`, is never saved and is not sent again unless named again. An unknown or unusable skill refuses the run before anything is sent ([spec 0028](specs/0002-configuration-and-models.md#skills-0028)).
+Skills are reusable instructions in `NAME/SKILL.md` files (with `name` and `description` frontmatter) in `.agents/skills` of the current directory or in `~/.agents/skills`. `./callosum skills` lists them offline; when both directories have a skill of the same name, yours is used and the project copy is shown as `shadowed_by=user`. A skill is sent only when you name it: `--skill NAME` (up to four times) adds it to that one agent run's system prompt as labeled, untrusted instructions. It changes no tools, nothing else in its directory is read or run, it counts toward `--max-context-bytes`, is never saved and is not sent again unless named again. An unknown or unusable skill refuses the run before anything is sent ([spec 0028](specs/0002-configuration-and-models.md#skills-0028)).
 
-Saved chats use the runtime for the checkout. The Mac app prepares the local assistant runtime at launch and starts a missing local host before sending. The runtime reads the Soma settings. For a terminal-only setup, run `./callosum host serve` in the checkout in a separate terminal, or use the [background service](background-services.md). Then send a message:
+Saved chats use the runtime for the checkout. Start the runtime after configuring Soma. To do so, run `./callosum host serve` in the checkout in a separate terminal, or use the [background service](background-services.md). Then send a message:
 
 ```sh
 ./callosum 'prompt'
 ```
 
-Closing a client detaches from the reply. Use `./callosum host attach RUN_ID` to follow it again. Stop in the app, Ctrl-C during a chat reply or `./callosum host cancel RUN_ID` explicitly cancels the turn. Stopping the runtime interrupts its work.
+Closing a client detaches from the reply. Use `./callosum host attach RUN_ID` to follow it again. Ctrl-C during a chat reply or `./callosum host cancel RUN_ID` explicitly cancels the turn. Stopping the runtime interrupts its work.
 
 A **coding session** is a normal project chat. You can start one directly without assigning work to an assistant. From a registered Git project, run these in separate terminals to work in parallel:
 
@@ -46,9 +46,7 @@ A **coding session** is a normal project chat. You can start one directly withou
 ./callosum read threads
 ```
 
-Open either chat in the project sidebar, including a chat started by your assistant. From the CLI, use the `workspace` and `id` returned by `read threads` to resume inside the right checkout. Stopping a reply does not delete the conversation. `--revision` chooses the starting commit for a new worktree; omit `--branch` for a detached checkout.
-
-In the Mac app, use the [new chat destination picker](specs/0008-computers-and-workspaces.md#chat-destination-0097) to choose the runtime that owns the chat and the Computer that runs its tools. **Settings → New chats** saves a global default and project overrides. A [paired Mac mini](computers.md#using-a-mac-mini-for-a-chat) can run tools without hosting the conversation.
+Use the `workspace` and `id` returned by `read threads` to resume inside the right checkout. Stopping a reply does not delete the conversation. `--revision` chooses the starting commit for a new worktree; omit `--branch` for a detached checkout.
 
 For an existing paired workspace, save a role with `callosum project machine testing COMPUTER/WORKSPACE`, then start with `callosum --machine testing 'Test the build'`. A saved chat keeps the resolved target, not a moving role. A disconnected target is refused rather than replaced with local tools. Do not combine a paired target with local worktree creation.
 
@@ -99,7 +97,7 @@ Prompts and answers are stored locally as plaintext in a SQLite database until e
 ./callosum --ephemeral --timeout 5m 'prompt'
 ```
 
-Agent runs, including delegated work, have no default cap on total model requests or tool calls. There is no separate limit on the number of calls in one reply. To cap the root run, set `--max-requests N` or `--max-calls N` to a positive integer. Without caps, a loop can incur costs until stopped or timed out. A run that needs to exceed either limit fails with the limit named, before starting the batch. `--timeout` bounds the run and everything it delegates. A shell command runs in the foreground for up to its `timeout_seconds` (default 30, at most 1800) and never past `--timeout`; while it runs, stderr shows `phase=running elapsed=...` every 30 s, then the actual exit status. A program that starts a run can ask for [live previews](specs/0011-clients.md#live-reply-activity-0076) of its commands and output. Long output keeps its start and end. Interrupting stops the command but does not undo its effects. The `shell` tool does not run commands in the background; the interactive session offers separate, user-started jobs. See [run budgets and long checks](specs/0001-execution-and-recovery.md#run-budgets-and-long-checks-0026) for every limit.
+Agent runs, including delegated work, have no default cap on total model requests or tool calls. There is no separate limit on the number of calls in one reply. To cap the root run, set `--max-requests N` or `--max-calls N` to a positive integer. Without caps, a loop can incur costs until stopped or timed out. A run that needs to exceed either limit fails with the limit named, before starting the batch. `--timeout` bounds the run and everything it delegates. A shell command runs in the foreground for up to its `timeout_seconds` (default 30, at most 1800) and never past `--timeout`; while it runs, stderr shows `phase=running elapsed=...` every 30 s, then the actual exit status. A program that starts a run can ask for [live previews](specs/0011-clients.md#live-reply-activity-0076) of its commands and output. Long output keeps its start and end. Interrupting stops the command but does not undo its effects. The `shell` tool does not run commands in the background. For user-started jobs, use the [host API](#host-owned-checks). See [run budgets and long checks](specs/0001-execution-and-recovery.md#run-budgets-and-long-checks-0026) for every limit.
 
 In your assistant chat, try: “Start a coding chat in Atlas to review this release. Have the coding agent delegate packaging to a lead, and have the lead assign a worker to check the installer.” The assistant can start work in assigned projects. The lead and worker belong to the same coding chat, not separate top-level sessions. Results return to each direct parent and the completed chat reports back to your assistant.
 
@@ -112,7 +110,7 @@ Without `--ephemeral`, a run also saves a work history: model requests with repo
 ./callosum history --path README.md
 ```
 
-Programs such as the [desktop app](../apps/desktop/README.md) read the same saved work as one JSON object with a `version` field: `callosum read conversations`, `read conversation ID` (full turns, newlines intact), `read run RUN_ID`, `read changes PATH` or `read timeline` (the runs of this directory across its conversations, newest first). A failure prints to stderr only and exits non-zero. See [the ADE spec](specs/0011-clients.md#native-desktop-ade-0022).
+API clients read the same saved work as one JSON object with a `version` field: `callosum read conversations`, `read conversation ID` (full turns, newlines intact), `read run RUN_ID`, `read changes PATH` or `read timeline` (the runs of this directory across its conversations, newest first). A failure prints to stderr only and exits non-zero. See [the ADE spec](specs/0011-clients.md#native-desktop-ade-0022).
 
 Three more JSON reads work without a model connection:
 
@@ -276,24 +274,11 @@ On macOS and Linux, `shell` runs commands as your OS user, with a clean environm
 
 ## Persistent assistant integrations
 
-On Mac, choose **Settings → MCP servers**, which lists the servers of this Mac and every paired runtime. Click **Add server**, enter a name and pick a kind:
-
-- **Command:** a program name (found through your login shell’s `PATH`), a full path or a path starting with `~/`. Put each argument in its own row, and add any environment variables.
-- **URL:** the server’s Streamable HTTP address, and any headers, such as `Authorization`. Signing in through a browser (OAuth) is not supported yet.
-
-Pick where it runs under **Runs on** (shown once a runtime is paired) and confirm with **Add server**. A server’s **⋯ → Test** starts or contacts it from that runtime and lists its tools. A form-added command gets 60 seconds to start, so that a package runner can fetch it the first time.
-
-- The runtime that runs the server keeps a private copy of the definition, including any credentials, readable only by your OS user (mode `0600`). Removing the server deletes it.
-- A **paired runtime** receives what you entered. Commands and paths must work there. One that predates these definitions refuses URLs, program names and `~/` paths; update it.
-- A file registered with the CLI (`integration add`) is not copied: the runtime stores its path, name and SHA-256. Keep it in place. If it changes, review it and remove, re-register and reassign the server.
-
-Under **Settings → Assistants**, select an assistant and open **Projects & tools**. Switching a server on makes it available for that assistant’s tool-capable chat messages across projects and relaunches. Switching it off affects only that assistant. **⋯ → Remove…** under **Settings → MCP servers** drops the registration for everyone on that runtime. Automatic replies and delegated work do not inherit assignments. The hash does not pin the executable. Trust the program and its arguments, and remember that tool results can reach the model and history.
-
-CLI equivalent: `callosum integration add /absolute/server.json`, `integration list`, `integration test NAME`, `integration assign NAME ASSISTANT_ID`, `integration unassign NAME ASSISTANT_ID`, `integration remove NAME`. See [assistant integrations](specs/0003-tools-and-integrations.md#assistant-integrations-0056).
+Register a private definition file with `callosum integration add /absolute/server.json`. Keep it in place. The runtime verifies its hash each time. Use `callosum integration list`, `integration test NAME`, `integration assign NAME ASSISTANT_ID`, `integration unassign NAME ASSISTANT_ID` and `integration remove NAME` to manage registrations. See [assistant integrations](specs/0003-tools-and-integrations.md#assistant-integrations-0056).
 
 ## MCP servers
 
-Use `--mcp-server FILE` to attach one explicitly selected server to a prompt, continuation, handoff, ephemeral run or ordinary interactive turn. Nothing is attached by default. Keep the user-owned JSON definition outside the workspace (including after `/cd`); it must not be writable by group or others. For example:
+Use `--mcp-server FILE` to attach one explicitly selected server to a prompt, continuation, handoff or ephemeral run. Nothing is attached by default. Keep the user-owned JSON definition outside the workspace; it must not be writable by group or others. For example:
 
 ```json
 {"name":"notes","command":["/absolute/path/to/notes-server"],"pass_env":["NOTES_TOKEN"]}
@@ -307,26 +292,13 @@ Give exactly one of `command` and `url`. `command[0]` is an absolute path, a pat
 
 The runtime starts the program as your OS user, or contacts the address, only when the model uses `mcp_list` or `mcp_call`. This is not a sandbox. The server decides permissions; there is no Callosum allowlist or permission flag. A server that loses confirmation of a call is stopped for that run; the call may have taken effect and is not retried. MCP is not available in Code Mode, delegated runs or side questions. The attachment is never restored from history. See [MCP servers](specs/0003-tools-and-integrations.md#mcp-stdio-server-0030) for the definition, limits and recovery behavior.
 
-## Interactive terminal
-
-Without a prompt on a terminal, `callosum` starts an interactive conversation (macOS and Linux). Start it in the workspace served by the runtime:
-
-```sh
-go build ./cmd/callosum
-./callosum
-./callosum --timeout 10m --max-requests 16
-```
-
-At an idle prompt, the first message starts a saved conversation and later ones continue it. End a line with `\` to continue on the next. On a terminal, you can edit input and recall previous messages with Up. Type a partial slash-command name, choose a match with Up or Down, and fill it with Tab without running it. Drafts stay editable while a run works. Press Enter during work to ask a contextual question: it is answered separately without tools and does not change the working run. If that run finished before the question could be accepted, the question comes back unsent. Use `/steer MESSAGE` to change the working run before its next model request. Ctrl-C interrupts the current run and keeps the conversation; at the prompt Ctrl-D or `/quit` exits. `/new` starts a fresh conversation, `/resume` lists saved ones, `/resume ID` shows one and continues it, `/context [ID]` shows what continuing the current conversation (or ID) would send, as `resume --context` does, `/handoff PROMPT` starts a new conversation from a handoff record of the current one when nothing is in flight, and `/history RUN_ID` or `/history --path PATH` shows work history; `/help` lists them. `/cd PATH` (or `/workspace PATH`) switches to another workspace when nothing is in flight and starts a new conversation there; `/pwd` shows the workspace. The path is taken literally, without `~` or `$` expansion, and an invalid one leaves the workspace unchanged. `/job run COMMAND` starts a long check as a [background job](specs/0006-automation-and-jobs.md#background-jobs-0031) and returns the prompt at once: the command runs without a shell or a model, as your OS user, for at most 30 minutes, and its ending is shown when it happens. `/jobs` lists jobs, `/job output ID` shows the end of the output (`all` for everything stored, at most 786,432 bytes), `/job stop ID` stops one and `/job remove ID` deletes its stored output. A job and a coding turn never share a workspace: while a job runs, a prompt there is refused, naming the job, and comes back unsent; `/cd` to another checkout to keep coding, where `/jobs` and `/job stop` still reach the first job. Jobs end with the session; if the session dies, its job's processes are killed and the job shows as unknown, never restarted. If the workspace path comes to name another directory (replaced, retargeted or removed), turns, `/resume` and `/history` there are refused until `/cd` chooses it again. The session has no permission model: it takes no tool flag (`--read-only`, `--allow-write` and `--allow-native` are a usage error) and shows no access mode. Ordinary turns get [the same coding tools](adr/0011-trusted-agents.md) as a one-shot prompt, including native shell access as your OS user. `--max-requests N`, `--max-calls N` and `--timeout D` bound each ordinary turn as they bound a prompt, are shown in the banner, and never apply to side questions or `/steer`. `--resume ID` starts in a saved conversation. The session also accepts `--model M` and `--effort LEVEL` as described above; use `/skills` to list skills and `/skill NAME PROMPT` to activate one for a turn. `--mcp-server FILE` selects a server definition for ordinary turns; each turn validates and owns its own attachment. Every turn is an ordinary saved run, performed by the runtime in the session's own process: no `callosum` process is started per turn, and cancellation normally waits for the run to settle. If it is still pending after two seconds, Ctrl-C again exits the terminal with status 130; this does not confirm that cancellation was recorded. With stdin or stdout not a terminal, `callosum` without a prompt prints usage as before; `--interactive` starts the session anyway and, with stdin not a terminal, reads one prompt per line until EOF.
-
-
 ## Background services
 
-Use **Settings → Connections** on Mac or `callosum runtime install` from a checkout to keep that checkout’s hosted conversations running after quitting the app. A Computer hub and connector can start at login independently. See [setup, status and removal](background-services.md). No service is required for standalone use.
+Use `callosum runtime install` from a checkout to keep that checkout’s hosted conversations running after the client disconnects. A Computer hub and connector can start at login independently. See [setup, status and removal](background-services.md). No service is required for standalone use.
 
 ## Connect a Computer
 
-[Pair a Computer](computers.md) to use it from local or hosted agent runs. On the Mac you want agents to control, open **Settings → Connections → Connect This Mac** or run `callosum computer setup`. Paste the Computer invitation there. A single connector serves multiple runtimes and detects Cua Driver on PATH for desktop interaction. On macOS, allow **Local Network** for the connector in **Privacy & Security**. This gives the paired runtimes native shell access as the connecting OS user, not just access to the named workspace. Existing `computer serve` file-only commands are unchanged.
+[Pair a Computer](computers.md) to use it from local or hosted agent runs. On the Mac you want agents to control, review and approve access before passing the invitation to `callosum computer setup --stdin`. A single connector serves multiple runtimes and detects Cua Driver on PATH for desktop interaction. On macOS, allow **Local Network** for the connector in **Privacy & Security**. This gives the paired runtimes native shell access as the connecting OS user, not just access to the named workspace. Existing `computer serve` file-only commands are unchanged.
 
 ## Personal hosting
 
@@ -334,7 +306,7 @@ Follow the [Linux setup guide](managed-hosting.md) to provision separate runtime
 
 For an existing `host serve --listen HOST:PORT`, use `callosum device invite mac` from the host checkout. Transfer its single-use output privately. It expires in ten minutes or on restart. The CLI equivalent of connecting a device is `callosum device redeem` with the invitation on stdin. Protect the JSON credential it emits. Use `callosum host assistant --credential-file - list` with that JSON on stdin to see the host's assistants, then replace `list` with `chat ID 'message'`, `chat-show ID` or `stop ID`. `callosum host soma --credential-file - connect https://soma.example` signs that host in to your Soma account with a code; the token stays on the host. Closing the client detaches without cancelling the turn.
 
-To send a file to a paired assistant, use the Mac paperclip or `callosum host assistant --credential-file - chat --attach "$PWD/notes.txt" ID 'Review these notes'`. The command uploads the bytes; the runtime keeps a copy with the message. Both the host and the client must be updated for [attachments](specs/0003-tools-and-integrations.md#message-attachments-0069). Older hosts still accept text, but a message with files is refused rather than silently dropping the files.
+To send a file to a paired assistant, use `callosum host assistant --credential-file - chat --attach "$PWD/notes.txt" ID 'Review these notes'`. The command uploads the bytes; the runtime keeps a copy with the message. Both the host and the client must be updated for [attachments](specs/0003-tools-and-integrations.md#message-attachments-0069). Older hosts still accept text, but a message with files is refused rather than silently dropping the files.
 
 ## Host-owned checks
 
@@ -350,15 +322,15 @@ Use `GET /v1/jobs` to find jobs after reconnecting, even if you did not save an 
 
 ## One assistant across projects
 
-An assistant has one main chat (at the top of the desktop sidebar, or `callosum assistant chat ID "message"`) and zero or more projects. Add projects in its settings or with `callosum project agent add ASSISTANT PROJECT`. When you ask it to work in a project, it calls `start_work`; the work runs after its turn in that project's first checkout, with that project's `AGENTS.md`, and the assistant reports the outcome back in its main chat without another message from you. You can keep chatting meanwhile. The main chat never receives project guidance or transcripts, only each outcome and a bounded result. See [spec 0059](specs/0009-assistants.md#one-assistant-across-projects-0059).
+An assistant has one main chat (`callosum assistant chat ID "message"`) and zero or more projects. Add projects with `callosum project agent add ASSISTANT PROJECT`. When you ask it to work in a project, it calls `start_work`; the work runs after its turn in that project's first checkout, with that project's `AGENTS.md`, and the assistant reports the outcome back in its main chat without another message from you. You can keep chatting meanwhile. The main chat never receives project guidance or transcripts, only each outcome and a bounded result. See [spec 0059](specs/0009-assistants.md#one-assistant-across-projects-0059).
 
 Ask the main assistant which models are available before choosing one for an assignment. Its read-only [`discover_models` tool](specs/0002-configuration-and-models.md#model-discovery-0045) lists exact provider and model IDs, supported reasoning efforts, and the Soma account default when available.
 
 ## Project agent chats
 
-The dedicated per-project chats below still work from the command line (`callosum project chat ASSISTANT "message"`, `callosum read project-agent-chats`); the desktop sidebar no longer lists them.
+Access dedicated per-project chats from the command line (`callosum project chat ASSISTANT "message"`, `callosum read project-agent-chats`).
 
-Ask your project agent to start a separate work session in ordinary chat, for example “Start a session for the release notes.” The agent can call `start_session` without a confirmation step. Work starts after the chat turn finishes. Once accepted, the desktop offers **Open Session** and lets you keep chatting. While the checkout is busy, chat can answer without using workspace tools. When chat-launched work finishes, the originating chat receives its status immediately. The assistant then uses one additional tool-free model turn to report back with the result, without waiting for another message from you. This turn can incur inference costs. See [proactive replies](specs/0010-projects-and-sessions.md#proactive-session-replies-0054). The local command stays alive to own the assignment and stream events, so quitting it can interrupt work. See [session launches](specs/0010-projects-and-sessions.md#start-work-from-project-chat-0051) and [session events](specs/0010-projects-and-sessions.md#event-driven-project-chat-sessions-0053).
+Ask your project agent to start a separate work session in ordinary chat, for example “Start a session for the release notes.” The agent can call `start_session` without a confirmation step. Work starts after the chat turn finishes. While the checkout is busy, chat can answer without using workspace tools. When chat-launched work finishes, the originating chat receives its status immediately. The assistant then uses one additional tool-free model turn to report back with the result, without waiting for another message from you. This turn can incur inference costs. See [proactive replies](specs/0010-projects-and-sessions.md#proactive-session-replies-0054). The local command stays alive to own the assignment and stream events, so quitting it can interrupt work. See [session launches](specs/0010-projects-and-sessions.md#start-work-from-project-chat-0051) and [session events](specs/0010-projects-and-sessions.md#event-driven-project-chat-sessions-0053).
 
 ## Hosted project agent turns
 

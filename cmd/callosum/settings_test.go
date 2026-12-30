@@ -3,13 +3,10 @@ package main
 import (
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
 	"github.com/cheetahbyte/soma/pkg/wire"
-
-	"github.com/cheetahbyte/project-callosum/internal/terminal"
 )
 
 // These tests cover the command's part in settings and skills: its flags,
@@ -130,44 +127,15 @@ func TestModelAndEffortFlagsReachTheProvider(t *testing.T) {
 	}
 }
 
-func TestSessionModelShowsSavedTargetInsteadOfDefaults(t *testing.T) {
-	f := newSettingsFixture(t)
-	f.env = append(f.env, "SOMA_MODEL=test-model")
-	startSessionHost(t, f.dir, f.env)
-	_, diag, code := f.run("original")
-	if code != 0 {
-		t.Fatalf("initial prompt: status %d: %s", code, diag)
-	}
-	conv := field(t, diag, "conversation=")
-	env := append(slices.Clone(f.env), "SOMA_UPSTREAM=unrelated", "SOMA_MODEL=other-model")
-	out, diag, code := runPiped(t, f.dir, env, "/model\n", "--interactive", "--resume", conv[:8])
-	if code != 0 || f.p.lastUpstream() != "fixture" || len(f.p.requests()) != 1 {
-		t.Fatalf("status %d, output %q, diagnostics %q, requests %d", code, out, diag, len(f.p.requests()))
-	}
-	wantParts(t, out, `upstream="fixture" source=conversation`, `model="test-model" source=conversation`)
-	if strings.Contains(out, "unrelated") || strings.Contains(out, "other-model") {
-		t.Errorf("showed defaults instead of the saved target: %s", out)
-	}
-}
-
 func TestUpstreamFlagReachesProvider(t *testing.T) {
 	f := newSettingsFixture(t)
 	startSessionHost(t, f.dir, f.env)
-	for _, interactive := range []bool{false, true} {
-		var out, diag string
-		var code int
-		args := []string{"--upstream", "selected", "--model", "other-model"}
-		if interactive {
-			out, diag, code = runPiped(t, f.dir, f.env, "/model other-model\nprompt\n", "--interactive", "--upstream", "selected")
-		} else {
-			out, diag, code = f.run(append(args, "prompt")...)
-		}
-		if code != 0 || strings.TrimSpace(out) != "ok" {
-			t.Fatalf("interactive=%v: status %d, output %q: %s", interactive, code, out, diag)
-		}
-		if upstream, model := f.p.lastUpstream(), f.last().Model; upstream != "selected" || model != "other-model" {
-			t.Errorf("interactive=%v: sent %q/%q", interactive, upstream, model)
-		}
+	out, diag, code := f.run("--upstream", "selected", "--model", "other-model", "prompt")
+	if code != 0 || strings.TrimSpace(out) != "ok" {
+		t.Fatalf("status %d, output %q: %s", code, out, diag)
+	}
+	if upstream, model := f.p.lastUpstream(), f.last().Model; upstream != "selected" || model != "other-model" {
+		t.Errorf("sent %q/%q", upstream, model)
 	}
 }
 
@@ -266,51 +234,3 @@ func TestSettingsFlagsAreRefusedWhereTheyDoNotApply(t *testing.T) {
 
 // A whole session in the test process changes model and effort and sends
 // a skill, through the session's transport and the runtime.
-func TestSessionSettingsAndSkillCommands(t *testing.T) {
-	p := newProvider(t, func(_ int, s *liveStream) { s.answer("ok") })
-	tr, dir := transportFor(t, p)
-	tr.home = t.TempDir()
-	f := &settingsFixture{t: t}
-	f.skill(dir, "tidy", "TIDY-RULE")
-	lines := []string{"one", "/model selected/other-model", "two", "/effort high", "/skill tidy three", "four", "/skill missing five", "/effort extreme", "/skills", "/model"}
-	var out, diag strings.Builder
-	s := &terminal.Session{Transport: tr, In: strings.NewReader(strings.Join(lines, "\n") + "\n"), Out: &out, Err: &diag, Workspace: dir}
-	if err := s.Run(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	p.mu.Lock()
-	var got []string
-	for _, r := range p.reqs {
-		skill := ""
-		if strings.Contains(r.System, "TIDY-RULE") {
-			skill = "tidy"
-		}
-		text := r.Messages[len(r.Messages)-1].Text()
-		got = append(got, strings.Join([]string{text, r.Model, r.Thinking, skill}, "|"))
-	}
-	p.mu.Unlock()
-	want := []string{"one|test-model||", "two|other-model||", "three|other-model|high|tidy", "four|other-model|high|"}
-	if !slices.Equal(got, want) {
-		t.Errorf("requests %q, want %q", got, want)
-	}
-	if p.count() >= 2 && !slices.Equal(p.texts(1), []string{"one", "ok", "two"}) {
-		t.Errorf("the switch did not preserve the conversation's exchange: %q", p.texts(1))
-	}
-	if n := conversations(t, tr, dir); n != 1 {
-		t.Errorf("session saved %d conversations, want one", n)
-	}
-	d := diag.String()
-	for _, part := range []string{`model "selected"/"other-model"`, "missing", "the settings were not changed", "next turn in conversation "} {
-		if !strings.Contains(d, part) {
-			t.Errorf("diagnostics lack %q:\n%s", part, d)
-		}
-	}
-	for _, part := range []string{"skill=tidy source=project", `upstream="selected" source=conversation`, `model="other-model" source=conversation`, "effort=high source=request", "token=set"} {
-		if !strings.Contains(out.String(), part) {
-			t.Errorf("stdout lacks %q:\n%s", part, out.String())
-		}
-	}
-	if strings.Contains(d+out.String(), "fixture-token") || strings.Contains(d+out.String(), "RULE") {
-		t.Error("the session shows a credential or skill text")
-	}
-}

@@ -1,22 +1,26 @@
 # Project Callosum
 
-A local-first runtime for coding agents and persistent assistants, built in Go with a Mac app, iPhone companion and CLI.
+A local-first Go runtime for coding agents and persistent assistants. This repository contains the headless CLI, hosted APIs and Computer services.
 
 ## Quick start
 
-**Mac app:** `mise run dev` builds and opens it; `mise run desktop:install` installs `/Applications/Callosum.app`. Requires Go 1.27+, Rust (rustup) and Xcode with the macOS 27 SDK. Connect Soma in **Settings → Account**. See [apps/desktop](apps/desktop/README.md).
-
-**CLI:** `mise run cli:install` (or `./scripts/install-cli.sh`) installs `~/.local/bin/callosum` on macOS or Linux. Or build locally:
+Build with Go 1.27 or newer. To install the CLI in `~/.local/bin`, use `mise run cli:install` or `./scripts/install-cli.sh`.
 
 ```sh
 go build ./cmd/callosum
 ./callosum soma connect https://soma.example
-./callosum 'Summarize the repo layout'
+./callosum host serve
 ```
 
-Run `./callosum` with no prompt on a terminal for an interactive session, `./callosum resume` to continue saved chats, and `./callosum --help` for all commands.
+With the host running, use another shell in the same checkout.
 
-**Website:** `mise run website:dev` ([apps/website](apps/website/README.md)).
+```sh
+./callosum 'Summarize the repo layout'
+./callosum read conversations
+./callosum resume ID 'Explain the runtime entry point'
+```
+
+Replace `ID` with a saved conversation ID. Running `./callosum` without arguments prints usage. Use `--ephemeral` for a standalone prompt.
 
 ## Key defaults
 
@@ -29,4 +33,4 @@ Run `./callosum` with no prompt on a terminal for an interactive session, `./cal
 - [CLI and workflows](docs/cli.md) · [Architecture](docs/architecture.md) · [Specifications](docs/specs/README.md) · [Decisions (ADRs)](docs/adr/)
 - [Engineering guide](docs/engineering.md) · [Roadmap](docs/roadmap.md) · [Glossary](GLOSSARY.md) · [Experiments](experiments/README.md)
 - [Computers](docs/computers.md) · [Background services](docs/background-services.md) · [Managed hosting](docs/managed-hosting.md)
-- [Mac app](apps/desktop/README.md) · [iPhone app](apps/ios/README.md) · [Website](apps/website/README.md)
+- [Loopback JSON API](cmd/callosum-web/README.md)

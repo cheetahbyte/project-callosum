@@ -6,7 +6,6 @@ on:
     paths-ignore:
       - '*.md'
       - 'docs/**/*.md'
-      - 'apps/desktop/README.md'
   pull_request:
 
 concurrency:
@@ -21,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [apps, cmd, runtime, other]
+        suite: [cmd, runtime, other]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -44,7 +43,6 @@ jobs:
           selected=()
           for package in $packages; do
             case "${package#"$module"/}" in
-              apps/*) suite=apps ;;
               cmd/*) suite=cmd ;;
               internal/runtime) suite=runtime ;;
               *) suite=other ;;

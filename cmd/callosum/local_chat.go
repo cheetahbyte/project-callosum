@@ -11,7 +11,6 @@ import (
 
 	"github.com/cheetahbyte/project-callosum/internal/hosted/wire"
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
-	"github.com/cheetahbyte/project-callosum/internal/terminal"
 )
 
 // localAgentChat is a subscription to a turn, not the turn's owner.
@@ -35,7 +34,7 @@ func localAgentChat(rt *runtime.Runtime, project, assistant, prompt string, opt 
 	go func() {
 		select {
 		case <-signals:
-			cancel(terminal.ErrInterruptRun)
+			cancel(errInterruptRun)
 		case <-ctx.Done():
 		}
 	}()

@@ -18,9 +18,7 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-const usage = `Usage: callosum [--interactive] [LIMIT FLAGS] [--timeout DURATION] [--resume ID]
-                [--upstream U] [--model M] [--effort E] [--mcp-server FILE]
-       callosum [WORK FLAGS] [NEW CHAT FLAGS] [--] "prompt"
+const usage = `Usage: callosum [WORK FLAGS] [NEW CHAT FLAGS] [--] "prompt"
        callosum [WORK FLAGS] resume ID "follow-up"
        callosum [WORK FLAGS] handoff ID "prompt"
        callosum [--request-id ID] [--timeout DURATION] [--model M] [--effort E] ask RUN_ID "question"
@@ -102,20 +100,6 @@ at most 64 such calls run per run (nested_calls= in the report).
 or URL) outside the workspace. Its server is used only on a tool call and decides
 which of its tools to permit. It is not available in Code Mode, delegated
 runs or text-only turns.
-
-Without a prompt, on a terminal or with --interactive, callosum starts an
-interactive session in this workspace: each line is a prompt, the first
-starts a conversation and later ones continue it. It takes only limit
-flags and --timeout, which bound each ordinary turn as they bound a
-prompt; --upstream, --model and --effort, which /model [UPSTREAM/]NAME
-and /effort change; --resume ID, which shows a saved conversation and
-continues it; --mcp-server FILE for ordinary turns; and --interactive,
-which also reads prompts one per line from a pipe.
-Ordinary turns include file editing and native shell execution. Every
-turn is a saved run on the already running local host. While work is active,
-Enter asks a separate contextual question without tools or limit flags;
-/steer changes the work and never changes its limits.
-Type /help for commands.
 
 Saved prompts, continuations, handoffs and side questions require the
 running local host for this checkout. Ctrl-C requests a stop; losing
@@ -277,7 +261,7 @@ func main() {
 	if filepath.Base(os.Args[0]) == "callosum-computer" {
 		os.Exit(computercli.Legacy(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 	}
-	os.Exit(start(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+	os.Exit(run(os.Args[1:], safeOutput(os.Stdout), safeOutput(os.Stderr)))
 }
 
 // command is a parsed command line. The runtime validates and runs what

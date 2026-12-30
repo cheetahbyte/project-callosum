@@ -111,48 +111,6 @@ func TestEphemeralRunShowsMCPProgressWithoutPayloads(t *testing.T) {
 	}
 }
 
-func TestInteractiveFlagAttachesMCPToOrdinaryTurns(t *testing.T) {
-	workspace(t)
-	def, log := fakeDefinition(t)
-	p := newScripted(t, func(n int, req wire.Request) string {
-		if n == 0 {
-			return calls("", callBlock("interactive", "mcp_call", `{"tool":"echo","arguments":{"text":"interactive fixture"}}`))
-		}
-		if got := lastMessage(req).Blocks[0].Text; !strings.Contains(got, "interactive fixture") {
-			t.Errorf("the model did not get the interactive tool result: %q", got)
-		}
-		return answer("done", "")
-	})
-	p.setenv(t)
-	startCurrentWorkspaceHost(t)
-	dir := t.TempDir()
-	inPath := filepath.Join(dir, "in")
-	writeFile(t, inPath, "use the server\n")
-	in, err := os.Open(inPath) //nolint:gosec // Test-owned input.
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = in.Close() })
-	out, err := os.CreateTemp(dir, "out-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = out.Close() })
-	diag, err := os.CreateTemp(dir, "diag-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = diag.Close() })
-	status := start([]string{"--interactive", "--mcp-server", def}, in, out, diag)
-	b, readErr := os.ReadFile(diag.Name())
-	if status != 0 || readErr != nil || len(p.requests()) != 2 || !strings.Contains(string(b), "mcp_status=ok") {
-		t.Fatalf("exit %d, requests %d, diagnostics %q, read error %v", status, len(p.requests()), b, readErr)
-	}
-	if data, logErr := os.ReadFile(log); logErr != nil || !strings.Contains(string(data), "call:echo") { //nolint:gosec // Test-owned MCP log.
-		t.Fatalf("server log = %q, %v", data, logErr)
-	}
-}
-
 func TestDurableRunSavesMCPEffects(t *testing.T) {
 	dir, home := workspace(t)
 	def, log := fakeDefinition(t)

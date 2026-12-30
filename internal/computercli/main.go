@@ -17,7 +17,6 @@ import (
 )
 
 const usage = `Usage:
-  callosum computer setup            (guided: paste invitations, then confirm)
   callosum computer setup --stdin    (invitations on stdin, one per line; access already confirmed)
   callosum computer hub install --state DIR --listen IP:PORT
   callosum computer install --state DIR [--state DIR ...] --workspace NAME=PATH [--workspace NAME=PATH ...]

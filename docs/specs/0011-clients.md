@@ -1,5 +1,7 @@
 # 0011 — Desktop and mobile clients
 
+> Historical client specification. This repository now ships the headless runtime and APIs. The desktop, phone, web and messaging interfaces have been removed.
+
 Native desktop ADE, inbox, daily desktop, project agents, assistants page, Mermaid, provider usage, skill invocation, subagents, menu bar assistant, live activity, MyGo desktop, iPhone app, desktop navigation, and Today view.
 
 ## Contents

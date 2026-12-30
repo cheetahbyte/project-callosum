@@ -43,18 +43,13 @@ linters:
     depguard:
       rules:
         headless:
-          files: ["**/internal/**/*.go", "!**/internal/terminal/*.go", "!**/internal/terminal/**/*.go", "!$test"]
+          files: ["**/internal/**/*.go", "!$test"]
           deny:
             - pkg: github.com/cheetahbyte/project-callosum/cmd/
               desc: Runtime code cannot depend on an executable.
-            - pkg: github.com/cheetahbyte/project-callosum/internal/terminal
-              desc: Send typed events to clients instead of calling a terminal.
         clients:
           files:
             - "**/cmd/**/*.go"
-            - "**/apps/desktop/*.go"
-            - "**/internal/terminal/*.go"
-            - "**/internal/terminal/**/*.go"
             - "!$test"
           deny:
             - pkg: database/sql

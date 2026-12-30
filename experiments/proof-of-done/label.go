@@ -1,8 +1,7 @@
 package main
 
 import (
-	_ "embed"
-	"html/template"
+	"encoding/json"
 	"maps"
 	"math/rand/v2"
 	"os"
@@ -14,9 +13,6 @@ const (
 	labelSample = 20
 )
 
-//go:embed label.html
-var labelPage string
-
 type labelItem struct {
 	ID, Criterion    string
 	Tests, Results   []string
@@ -26,7 +22,6 @@ type labelItem struct {
 
 type labelFile struct{ Path, Text string }
 
-// labels writes a page with a random sample. It holds no version names.
 func labels(f frozen, out string) error {
 	order := rand.New(rand.NewPCG(labelSeed, 0)).Perm(len(f.Bundles)) //nolint:gosec // G404: a reproducible draw, not a secret
 	var items []labelItem
@@ -42,18 +37,11 @@ func labels(f frozen, out string) error {
 		}
 		items = append(items, it)
 	}
-	t, err := template.New("labels").Parse(labelPage)
+	data, err := json.MarshalIndent(items, "", "  ")
 	if err != nil {
 		return err
 	}
-	w, err := os.Create(out) //nolint:gosec // G304: a file the user names
-	if err != nil {
-		return err
-	}
-	if err := t.Execute(w, items); err != nil {
-		return err
-	}
-	return w.Close()
+	return os.WriteFile(out, append(data, '\n'), 0600)
 }
 
 // excerpt is the code that either changed implementation of the case

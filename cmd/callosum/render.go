@@ -22,7 +22,7 @@ func errText(err error) string {
 	case errors.Is(err, runtime.ErrDataDirRelative):
 		return "CALLOSUM_HOME must be absolute"
 	case errors.As(err, new(*runtime.JobBusyError)):
-		return err.Error() + "; stop it from the session that runs it (/job stop) or wait for it to end; nothing was sent"
+		return err.Error() + "; stop it through its owning host or wait for it to end; nothing was sent"
 	case errors.Is(err, runtime.ErrResponsibilityEnded):
 		return "the responsibility has ended and admits no new work; nothing was recorded or sent"
 	case errors.Is(err, runtime.ErrWorkspaceBusy):

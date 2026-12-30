@@ -18,21 +18,6 @@ func snapshotDiagnosticLines(out io.Writer, s *wire.Snapshot) {
 	}
 }
 
-func terminalDiagnostic(v *turnView, d *wire.Diagnostic) {
-	if d == nil || runtime.EventKind(d.Kind) == runtime.EventGuidance && d.Reason == "absent" {
-		return
-	}
-	if s := d.Settings; s != nil && d.ParentRunID == "" {
-		v.notice(fmt.Sprintf("model %q/%q · effort %s", s.Upstream.Value, s.Model.Value, s.Effort.Value))
-		return
-	}
-	var b strings.Builder
-	diagnosticLine(&b, d)
-	if b.Len() > 0 {
-		v.notice(b.String())
-	}
-}
-
 func diagnosticLine(out io.Writer, d *wire.Diagnostic) {
 	if d == nil {
 		return

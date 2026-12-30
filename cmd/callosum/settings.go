@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -11,7 +10,6 @@ import (
 
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
-	"github.com/cheetahbyte/project-callosum/internal/terminal"
 )
 
 // This file is the command's whole part in settings and skills: flags,
@@ -231,51 +229,4 @@ func choiceRefusal(r *runtime.RefusalError) string {
 	default:
 		return ""
 	}
-}
-
-// Settings implements terminal.Configurable: the settings in effect in
-// workspace for a session that chose c.
-func (p *inProcess) Settings(ctx context.Context, workspace, conversation string, c terminal.Choice, out io.Writer) error {
-	rt := p.runtime(workspace)
-	s, err := rt.Settings(inference.Config{Upstream: c.Upstream, Model: c.Model, Effort: c.Effort})
-	if err != nil {
-		return errors.New(errText(err))
-	}
-	if conversation != "" && (c.Upstream == "" || c.Model == "") {
-		// Use the latest run rather than the environment or project
-		// defaults, which may have changed since that turn.
-		inspect, cancel := context.WithTimeout(ctx, inspectTimeout)
-		defer cancel()
-		turns, err := rt.Turns(inspect, conversation)
-		if err != nil {
-			return errors.New(errText(err))
-		}
-		if len(turns) > 0 {
-			run, err := rt.RunRecord(inspect, turns[len(turns)-1].RunID)
-			if err != nil {
-				return errors.New(errText(err))
-			}
-			if c.Upstream == "" {
-				s.Upstream = runtime.Setting{Value: run.Upstream, Source: "conversation"}
-			}
-			if c.Model == "" {
-				s.Model = runtime.Setting{Value: run.Model, Source: "conversation"}
-			}
-		}
-	}
-	if _, err := io.WriteString(out, settingsText(s)); err != nil {
-		return errWrite
-	}
-	return nil
-}
-
-// Skills implements terminal.Configurable: the skills of workspace.
-func (p *inProcess) Skills(_ context.Context, workspace string, out, diag io.Writer) error {
-	return writeSkills(p.runtime(workspace), out, diag)
-}
-
-// runtime returns the runtime of the session for workspace, with the
-// session's environment defaults and home.
-func (p *inProcess) runtime(workspace string) *runtime.Runtime {
-	return runtime.New(runtime.Options{DataDir: p.dataDir, Workspace: workspace, UserHome: p.home, Environment: p.env, Seams: seams})
 }

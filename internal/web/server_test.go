@@ -32,7 +32,9 @@ func TestBrowserBoundary(t *testing.T) {
 		name, method, path, host, origin, bearer string
 		status                                   int
 	}{
-		{name: "static shell", method: "GET", path: "/", status: 200},
+		{name: "no page", method: "GET", path: "/", status: 404},
+		{name: "no script", method: "GET", path: "/app.js", status: 404},
+		{name: "no stylesheet", method: "GET", path: "/app.css", status: 404},
 		{name: "host override", method: "GET", path: "/", host: "untrusted.invalid", status: 403},
 		{name: "missing auth", method: "GET", path: "/api/conversations/id", status: 401},
 		{name: "invalid auth", method: "GET", path: "/api/conversations/id", bearer: strings.Repeat("a", 64), status: 401},

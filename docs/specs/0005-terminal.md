@@ -1,5 +1,7 @@
 # 0005 — Terminal client
 
+> Only the one-shot CLI is shipped. Interactive sessions and workspace switching below are historical.
+
 One-shot CLI command, interactive terminal session, and workspace switching (`/cd`, `/pwd`).
 
 ## Contents

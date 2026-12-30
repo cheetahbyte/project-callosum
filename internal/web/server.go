@@ -1,10 +1,9 @@
-// Package web adapts a hosted client to a local browser. It does not own runs.
+// Package web exposes a hosted client over loopback HTTP. It does not own runs.
 package web
 
 import (
 	"context"
 	"crypto/subtle"
-	"embed"
 	"encoding/hex"
 	"errors"
 	"io"
@@ -18,12 +17,9 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/hosted/client"
 )
 
-//go:embed assets/*
-var assets embed.FS
-
 const policy = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
-// Server is one foreground browser adapter. Closing it does not stop the host.
+// Server is one foreground API adapter. Closing it does not stop the host.
 type Server struct {
 	http   *http.Server
 	origin string
@@ -37,13 +33,13 @@ type Server struct {
 func Listen(ctx context.Context, address, token string, c *client.Client) (*Server, error) {
 	addr, err := netip.ParseAddrPort(address)
 	if err != nil || !addr.Addr().IsLoopback() || addr.Addr().Zone() != "" {
-		return nil, errors.New("browser address must be a literal loopback IP and port")
+		return nil, errors.New("API address must be a literal loopback IP and port")
 	}
 	if _, decodeErr := hex.DecodeString(token); len(token) != 64 || decodeErr != nil {
-		return nil, errors.New("browser token must encode 32 random bytes as hex")
+		return nil, errors.New("API token must encode 32 random bytes as hex")
 	}
 	if c == nil {
-		return nil, errors.New("browser adapter requires a hosted client")
+		return nil, errors.New("API adapter requires a hosted client")
 	}
 	var lc net.ListenConfig
 	ln, err := lc.Listen(ctx, "tcp", addr.String())
@@ -72,7 +68,7 @@ func Listen(ctx context.Context, address, token string, c *client.Client) (*Serv
 // URL returns the only origin and Host the adapter accepts.
 func (s *Server) URL() string { return s.origin }
 
-// Close stops the listener and browser connections, without canceling work.
+// Close stops the listener and HTTP connections, without canceling work.
 func (s *Server) Close() error { return s.http.Close() }
 
 // Wait waits for the listener to stop. Normal closure returns nil.
@@ -90,7 +86,7 @@ func (a adapter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	if !a.allowedOrigin(r) {
-		problem(w, http.StatusForbidden, "forbidden", "Use the exact local browser address.")
+		problem(w, http.StatusForbidden, "forbidden", "Use the exact local API address.")
 		return
 	}
 	if r.URL.RawQuery != "" || r.URL.ForceQuery {
@@ -101,13 +97,13 @@ func (a adapter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		header := r.Header.Values("Authorization")
 		if len(header) != 1 || !strings.HasPrefix(header[0], "Bearer ") ||
 			subtle.ConstantTimeCompare([]byte(header[0][len("Bearer "):]), []byte(a.token)) != 1 {
-			problem(w, http.StatusUnauthorized, "unauthenticated", "Enter the browser token.")
+			problem(w, http.StatusUnauthorized, "unauthenticated", "Supply the API token.")
 			return
 		}
 		a.api(w, r)
 		return
 	}
-	serveAsset(w, r)
+	http.NotFound(w, r)
 }
 
 func (a adapter) allowedOrigin(r *http.Request) bool {
@@ -119,30 +115,4 @@ func (a adapter) allowedOrigin(r *http.Request) bool {
 		return origins[0] == a.origin
 	}
 	return len(origins) == 0 && (r.Method == http.MethodGet || r.Method == http.MethodHead)
-}
-
-func serveAsset(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		http.NotFound(w, r)
-		return
-	}
-	var file, media string
-	switch r.URL.Path {
-	case "/":
-		file, media = "index.html", "text/html; charset=utf-8"
-	case "/app.js":
-		file, media = "app.js", "text/javascript; charset=utf-8"
-	case "/app.css":
-		file, media = "app.css", "text/css; charset=utf-8"
-	default:
-		http.NotFound(w, r)
-		return
-	}
-	b, err := assets.ReadFile("assets/" + file)
-	if err != nil {
-		http.NotFound(w, r)
-		return
-	}
-	w.Header().Set("Content-Type", media)
-	_, _ = w.Write(b)
 }

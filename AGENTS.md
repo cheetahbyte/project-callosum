@@ -6,12 +6,6 @@
 - Propose newly discovered gaps for tracking, and ask before publishing or editing issues unless already authorized.
 - A worktree commit is not done: close work only after integration into `main` and verification against acceptance criteria. At handoff, report the branch, verified behavior, and blockers.
 
-## Desktop UI & Design
-
-- Approved frames in [Desktop Sheet design](designs/desktop/document.json) are the source of truth for desktop UI, with one page per app area.
-- Before implementing a feature with visual changes, draft it on **Explorations** (never approved) and move approved frames to their area's page. Keep dark and state variants on the same page as the default frame, and keep text, controls, and icons editable.
-- Verify desktop UI changes against the approved frame at the same window size, scale, and state. Report remaining differences (including rendering differences) and keep the approved design intact when implementation diverges.
-
 ## Runtime & Behavior
 
 - Keep backend behavior in the headless Go runtime, never exclusively in a client, and cover it with a direct, non-CLI test before merging ([runtime ownership](docs/engineering.md#runtime-ownership)).

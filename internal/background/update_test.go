@@ -177,14 +177,6 @@ func TestSetupNamesTheAppOnlyFromItsBundle(t *testing.T) {
 			}
 		})
 	}
-	// The real app has the identifier that the definition names.
-	b, err := os.ReadFile("../../apps/desktop/Info.plist")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := plistStrings(t, string(b), "CFBundleIdentifier"); !slices.Equal(got, []string{desktopBundleID}) {
-		t.Errorf("the app is %q", got)
-	}
 	hub := f.hubJob("127.0.0.1:7001")
 	hub.Executable = filepath.Join(f.dir, "Callosum.app/Contents/MacOS/callosum-computer")
 	if strings.Contains(string(f.m.sup.render(label(hub), hub)), "AssociatedBundleIdentifiers") {

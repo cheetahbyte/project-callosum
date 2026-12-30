@@ -4,10 +4,6 @@
 
 During development, target the affected packages and tests, for example `go test ./internal/hosted -run TestLocalChatDisconnectDoesNotCancel`. Follow the [project verification rules](../AGENTS.md) before integration. Keep caching enabled; use `-count=1` only when a fresh execution is needed.
 
-## Desktop releases
-
-The Mac app is released from a Mac, not from CI. See [its README](../apps/desktop/README.md#releases).
-
 ## Local workflow checks
 
 Install [Arbitre](https://github.com/jdx/arbitre) and run `git config --local core.hooksPath .githooks` once per clone. The pre-commit hook checks staged workflow YAML, ignoring unstaged edits. Run `arbitre` to check all workflows. Install ShellCheck for embedded shell checks.

@@ -15,10 +15,6 @@ import (
 	"github.com/cheetahbyte/soma/pkg/wire"
 )
 
-// built is the real callosum command, built once for the test process by
-// sessionBinary into dir, which TestMain creates and removes. Tests of the
-// session on a pseudo-terminal or a pipe run it: the re-executed test
-// binary hosts the one-shot command only.
 var built struct {
 	once   sync.Once
 	dir    string

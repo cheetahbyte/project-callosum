@@ -2,18 +2,18 @@
 
 These are development decisions, not a list of installed dependencies.
 
-- Use one Go module for the backend, embeddable runtime and terminal. Start at `cmd/callosum`; add packages under `internal/` by function as needed. Defer UI frameworks and create app directories only when used.
+- Use one Go module for the backend, embeddable runtime and CLI. Start at `cmd/callosum`; add packages under `internal/` by function as needed.
 - Prefer the Go standard library, including `net/http`, `encoding/json`, `log/slog`, `context` and `testing`. Choose established libraries over rebuilding infrastructure.
 - Use explicit SQL and sqlc. Evaluate `modernc.org/sqlite` for FTS5, startup, binary size and representative workloads before settling on the driver.
 - Start Code Mode evaluation with Starlark and compare JavaScript on real model tasks before a permanent choice. Interpreter selection does not replace isolation.
 - Use OpenAPI for HTTP and explicit typed schemas for WebSocket messages. Generate client types and validators from authoritative contracts. Commit generated code where needed for ordinary builds.
-- TOML configuration precedence, highest first: the request (CLI arguments, session commands), environment, project file, user file, Soma account preferences, defaults ([0027](specs/0027-configuration-and-model-selection.md)). The runtime resolves it; a client supplies its environment as defaults. Project files cannot override credential protection, client authentication or limits, and cannot cause anything to execute at startup.
+- TOML configuration precedence, highest first: the request (CLI arguments), environment, project file, user file, Soma account preferences, defaults ([0027](specs/0002-configuration-and-models.md#configuration-and-model-selection-0027)). The runtime resolves it; a client supplies its environment as defaults. Project files cannot override credential protection, client authentication or limits, and cannot cause anything to execute at startup.
 
 ## Runtime ownership
 
 A client can collect input, supply the workspace, credentials and limits, host the runtime, translate signals and render typed events. It chooses no grant: agents are [trusted by default](adr/0011-trusted-agents.md). The runtime validates the request and owns admission, argument validation, writer coordination, model configuration, tool selection, jobs, delegation, scheduling, recovery, cancellation and notifications. It must not depend on a terminal, CLI process, shelling out to Callosum, parsing diagnostics or a process-wide current directory. A client disconnect is not a request to cancel.
 
-For every backend capability, demonstrate its operation in a Go test that imports neither a command nor the terminal and never launches Callosum. Include refusal, cancellation or failure where applicable. A CLI-only test is not sufficient. During integration check that a second client can reuse the same decision without copying it. Import lint catches structural violations, not duplicated policy.
+For every backend capability, demonstrate its operation in a Go test that imports no command and never launches Callosum. Include refusal, cancellation or failure where applicable. A CLI-only test is not sufficient. During integration check that a second client can reuse the same decision without copying it. Import lint catches structural violations, not duplicated policy.
 
 ## Verification
 

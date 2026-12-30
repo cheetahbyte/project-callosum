@@ -1,4 +1,0 @@
-interface:
-  display_name: "macOS 27 Golden Gate"
-  short_description: "Native Mac design without nested boxes"
-  default_prompt: "Use $macos-golden-gate-design to design, implement, or refactor this native Mac interface for macOS 27 Golden Gate: integrated panes, flat content, restrained Liquid Glass, native controls, and no unnecessary nested cards."

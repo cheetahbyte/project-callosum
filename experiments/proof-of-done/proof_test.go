@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -56,25 +57,29 @@ func TestEmptyVersionAssertsNothing(t *testing.T) {
 	}
 }
 
-func TestLabellingPageDoesNotRevealVersions(t *testing.T) {
+func TestLabellingSampleDoesNotRevealVersions(t *testing.T) {
 	var f frozen
 	for _, k := range kinds {
 		f.Bundles = append(f.Bundles, bundle{Case: "0000-case", Kind: k, Criterion: "It works.", Tests: []string{"func TestX() {}"}})
 	}
-	out := filepath.Join(t.TempDir(), "labels.html")
+	out := filepath.Join(t.TempDir(), "labels.json")
 	if err := labels(f, out); err != nil {
 		t.Fatal(err)
 	}
-	page, err := os.ReadFile(out) //nolint:gosec // G304: a file of this test
+	data, err := os.ReadFile(out) //nolint:gosec // G304: a file of this test
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := strings.Count(string(page), "<article"); n != len(kinds) {
+	var items []labelItem
+	if err = json.Unmarshal(data, &items); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(items); n != len(kinds) {
 		t.Errorf("entries = %d", n)
 	}
 	for _, k := range append(kinds, "0000-case", "mechanical") {
-		if strings.Contains(string(page), k) {
-			t.Errorf("the page mentions %q", k)
+		if strings.Contains(string(data), k) {
+			t.Errorf("the sample mentions %q", k)
 		}
 	}
 }

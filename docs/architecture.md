@@ -15,7 +15,7 @@ These sections describe the target architecture and product commitments, not nec
 
 The headless runtime is an embeddable Go library. A client can call it directly or connect to a separately hosted runtime. All backend capabilities are available without an interactive terminal or graphical interface.
 
-Ship the terminal, standalone and persistent runtime modes, client connection and remote computer support in one Go executable. Native apps may ship separately. Default to standalone use; start a persistent background runtime only when requested.
+Ship headless commands, standalone and persistent runtime modes, client connections and remote computer support in one Go executable. User interfaces live outside this repository. Default to standalone use; start a persistent background runtime only when requested.
 
 Several authorized clients can observe and direct the same live work. A client can connect to several independent runtimes at once. Connecting does not automatically synchronize conversations, credentials, agents or files between runtimes. See [execution ownership](adr/0003-execution-ownership.md).
 

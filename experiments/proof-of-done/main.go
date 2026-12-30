@@ -39,10 +39,10 @@ func main() {
 	only := flag.String("case", "", "measure only the cases whose name starts with this")
 	check := flag.Bool("check", false, "only build every version and run its tests once")
 	join := flag.Bool("freeze", false, "join the result files given as arguments into -out")
-	page := flag.String("label", "", "write the labelling page for this frozen file to -out")
+	sample := flag.String("label", "", "write the JSON labelling sample for this frozen file to -out")
 	flag.Parse()
-	if *join || *page != "" {
-		if err := publish(*page, *out, flag.Args()); err != nil {
+	if *join || *sample != "" {
+		if err := publish(*sample, *out, flag.Args()); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
@@ -54,11 +54,11 @@ func main() {
 	}
 }
 
-func publish(page, out string, parts []string) error {
-	if page == "" {
+func publish(sample, out string, parts []string) error {
+	if sample == "" {
 		return freeze(parts, out)
 	}
-	f, err := thaw(page)
+	f, err := thaw(sample)
 	if err != nil {
 		return err
 	}

@@ -11,7 +11,6 @@
 ```sh
 go build -o ./callosum ./cmd/callosum   # or use an existing build
 python3 scripts/daily-smoke.py ./callosum
-python3 scripts/pty-dogfood-smoke.py ./callosum
 ```
 
 Run on macOS or Linux with Python 3.9+ and Git on the system path. Each workflow gets a fresh temporary Git checkout and private Callosum state. The harness launches the supplied executable as a subprocess with a fresh environment and a scripted Soma v2 server on `127.0.0.1`. It uses no real credentials or provider; the only native commands are fixed fixture checks. Use a **trusted** executable: this is not an OS sandbox, and agent runs have shell access as your OS user.
@@ -21,5 +20,3 @@ The daily smoke runs twelve cases. `switch-in-place` changes model, then upstrea
 `ade-parallel-smoke.py ./callosum` proves the hosted-ADE path offline: two synthetic Git checkouts, each with its own `host serve`, a shared private short `CALLOSUM_HOME` under `/tmp` and a gated scripted Soma on `127.0.0.1`. One run is started with `--detach` and its client exits; the other is started following and its client is killed. Both runs are held at their first model request until both have arrived, so they are in flight together, then released. The proof reconnects and inspects the work through `host attach`/`status` and the typed `read` JSON (run, conversation, conversations, changes), and checks that each checkout saw exactly two model requests (none repeated by a resend with the same request ID) and that each edit exists only in its own checkout. It prints `PASS` or `FAIL`, which sets the exit status. It opens no UI and makes no live model call. `read run RUN_ID` is keyed by run ID alone, so it also returns a run of another checkout; the view's `workspace` field identifies it.
 
 This is a small subset of the [Axon daily parity scenarios](../docs/research/axon-daily-parity.md), not a parity verdict. It does not exercise long-running jobs, context limits/handoff, settings or skills, executing Code Mode scripts, MCP, interactive terminal workflows, or hosted cancellation and multi-workspace hosts. Scripted replies test the CLI, not model quality.
-
-The PTY smoke additionally requires `ps` and exercises interactive repair, contextual questions and steering, interruption and continuation, terminal restoration, and startup and idle observations against a fixture provider. Timing warnings are observational, not failures.

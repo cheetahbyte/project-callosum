@@ -1,9 +1,12 @@
-package terminal
+package main
 
 import (
 	"io"
+	"os"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/mattn/go-isatty"
 )
 
 // Visible returns text as it is safe to show on a terminal. Text from a
@@ -69,4 +72,11 @@ func (v visibleWriter) Write(p []byte) (int, error) {
 		return 0, err
 	}
 	return len(p), nil
+}
+
+func safeOutput(f *os.File) io.Writer {
+	if isatty.IsTerminal(f.Fd()) {
+		return VisibleWriter(f)
+	}
+	return f
 }

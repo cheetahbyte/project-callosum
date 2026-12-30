@@ -17,8 +17,9 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/hosted/wire"
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
-	"github.com/cheetahbyte/project-callosum/internal/terminal"
 )
+
+var errInterruptRun = errors.New("interrupt the run")
 
 func chatHost(rt *runtime.Runtime, dir string) (*client.Client, string, error) {
 	return conversationHost(context.Background(), rt, dir, "")
@@ -55,7 +56,7 @@ func hostedTurnWithStart(ctx context.Context, c *client.Client, requestID string
 	observe, closeObservation := context.WithCancelCause(context.WithoutCancel(ctx))
 	defer closeObservation(nil)
 	noDetach := context.AfterFunc(ctx, func() {
-		if !errors.Is(context.Cause(ctx), terminal.ErrInterruptRun) {
+		if !errors.Is(context.Cause(ctx), errInterruptRun) {
 			closeObservation(ctx.Err())
 		}
 	})
@@ -78,7 +79,7 @@ func hostedTurnWithStart(ctx context.Context, c *client.Client, requestID string
 		return fmt.Errorf("host did not identify the accepted run (request=%s)", requestID)
 	}
 	stop := context.AfterFunc(ctx, func() {
-		if !errors.Is(context.Cause(ctx), terminal.ErrInterruptRun) {
+		if !errors.Is(context.Cause(ctx), errInterruptRun) {
 			return
 		}
 		call, release := context.WithTimeout(observe, hostCallTimeout)
@@ -135,7 +136,7 @@ func hostedChatCommand(rt *runtime.Runtime, req runtime.Request, timeout time.Du
 	go func() {
 		select {
 		case <-signals:
-			interrupt(terminal.ErrInterruptRun)
+			interrupt(errInterruptRun)
 		case <-ctx.Done():
 		}
 	}()
@@ -253,83 +254,4 @@ func chatAccepted(diag io.Writer, req runtime.Request, requestID string, start w
 	if s.SideKind == runtime.SideFollowUp && s.FollowsRunID == "" {
 		_, _ = fmt.Fprintln(diag, followUpNotice(runtime.Accepted{SideOf: s.SideOf, RunID: s.RunID, FollowUpOf: req.Conversation}))
 	}
-}
-
-// hostedTerminal keeps read-only inspection, settings and explicit user jobs
-// local but sends all chat writes to the host of the selected workspace.
-type hostedTerminal struct{ *inProcess }
-
-func (p *hostedTerminal) Send(ctx context.Context, turn terminal.Turn, observe func(terminal.Event)) (terminal.Result, error) {
-	var res terminal.Result
-	c, workspace, err := conversationHost(ctx, p.runtime(turn.Workspace), p.dataDir, turn.Conversation)
-	if err != nil {
-		return res, err
-	}
-	defer c.CloseIdleConnections()
-	req := runtime.Request{Prompt: turn.Prompt, Conversation: turn.Conversation, FollowUpDuring: turn.FollowUpRun, HandoffOf: turn.HandoffOf,
-		Model:    inference.Config{Upstream: turn.Upstream, Model: turn.Model, Effort: turn.Effort},
-		NextTurn: turn.Conversation != "" && turn.FollowUpRun == "" && (turn.Upstream != "" || turn.Model != ""),
-	}
-	if turn.Skill != "" {
-		req.Skills = []string{turn.Skill}
-	}
-	if turn.FollowUpRun == "" {
-		req.MCPServerFile = p.mcpFile
-		req.Model.Budget = inference.Budget{MaxRequests: turn.Budget.MaxRequests, MaxCalls: turn.Budget.MaxCalls}
-	}
-	view := &turnView{observe: observe, pinned: turn.FollowUpRun != ""}
-	err = hostedTurn(ctx, c, chatRequest(req, workspace, turn.Budget.Timeout), func(start wire.StartResponse) {
-		s := start.Run
-		view.accepted(runtime.Accepted{RunID: s.RunID, ConversationID: s.ConversationID, SideOf: s.SideOf, SideKind: s.SideKind, FollowsRunID: s.FollowsRunID, FollowUpOf: turn.Conversation, HandoffOf: s.HandoffOf, SwitchedFrom: s.SwitchedFrom})
-	}, view.hostedFrame)
-	var refused *client.Error
-	if turn.FollowUpRun != "" && view.res.Run == "" && errors.As(err, &refused) {
-		view.notice("callosum: " + err.Error())
-		return view.res, terminal.ErrUnsendable
-	}
-	return view.res, err
-}
-
-func (v *turnView) hostedFrame(f wire.Frame) error {
-	var result *wire.Result
-	if s := f.Snapshot; s != nil {
-		if s.Text != "" {
-			v.observe(terminal.Event{Kind: terminal.EventText, Text: s.Text})
-		}
-		for _, d := range s.Diagnostics {
-			terminalDiagnostic(v, &d)
-		}
-		result = s.Result
-	} else {
-		e := f.Event
-		switch e.Kind {
-		case wire.EventText:
-			v.observe(terminal.Event{Kind: terminal.EventText, Text: e.Text})
-		case wire.EventState:
-			v.observe(terminal.Event{Kind: terminal.EventProgress, State: e.State})
-		case wire.EventRequest:
-			v.observe(terminal.Event{Kind: terminal.EventProgress, Request: e.Request.Number})
-		case wire.EventTool:
-			t := e.Tool
-			if t.MCPStatus != "" {
-				v.notice("tool=" + t.Name + toolDetail(inference.ToolInfo{MCPStatus: t.MCPStatus, MCPTool: t.MCPTool}))
-			}
-			v.observe(terminal.Event{Kind: terminal.EventProgress, Tool: t.Name, Outcome: t.Outcome, ShellStatus: t.ShellStatus, ExitCode: t.ExitCode})
-		case wire.EventDiagnostic:
-			terminalDiagnostic(v, e.Diagnostic)
-		case wire.EventOutcome:
-			result = e.Result
-		default:
-		}
-	}
-	if r := result; r != nil {
-		v.res.Outcome, v.res.Elapsed, v.res.Tokens = r.Outcome, (time.Duration(r.ElapsedMS) * time.Millisecond).String(), "unknown"
-		if r.Usage != nil {
-			v.res.Tokens = fmt.Sprintf("%d in, %d out", r.Usage.Input, r.Usage.Output)
-		}
-		if r.Failure != nil {
-			v.notice("callosum: " + r.Failure.Message)
-		}
-	}
-	return nil
 }

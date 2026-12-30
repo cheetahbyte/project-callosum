@@ -35,7 +35,7 @@ func (a adapter) api(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPost && r.URL.Path == "/api/continue":
 		a.continueConversation(ctx, w, r)
 	default:
-		problem(w, http.StatusNotFound, wire.CodeInvalidRequest, "No such browser endpoint.")
+		problem(w, http.StatusNotFound, wire.CodeInvalidRequest, "No such API endpoint.")
 	}
 }
 

@@ -20,10 +20,10 @@ import (
 
 // setupFixture is a temporary home, a stand-in manager and an invitation from
 // a hub in another process.
-func setupFixture(t *testing.T) (home, token string, installed *[]background.Job) {
+func setupFixture(t *testing.T) (token string, installed *[]background.Job) {
 	t.Helper()
 	dir := shortTempDir(t)
-	home = filepath.Join(dir, "home")
+	home := filepath.Join(dir, "home")
 	if err := os.Mkdir(home, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,7 @@ func setupFixture(t *testing.T) (home, token string, installed *[]background.Job
 		*installed = append(*installed, job)
 		return background.Status{Installed: true, Running: true, Label: "fixture"}, nil
 	}
-	return home, invite(t, filepath.Join(dir, "hub")), installed
+	return invite(t, filepath.Join(dir, "hub")), installed
 }
 
 func invite(t *testing.T, state string) string {
@@ -72,7 +72,7 @@ func withoutToken(t *testing.T, text, token string) {
 }
 
 func TestSetupStdinPrintsOnlyStatus(t *testing.T) {
-	_, token, installed := setupFixture(t)
+	token, installed := setupFixture(t)
 	out, diag, code := call(t, "\n"+token+"\r\n\n", "setup", "--stdin")
 	var status map[string]any
 	if code != 0 || diag != "" || json.Unmarshal([]byte(out), &status) != nil || len(status) != 3 || status["running"] != true || status["installed"] != true || status["label"] != "fixture" {
@@ -85,7 +85,7 @@ func TestSetupStdinPrintsOnlyStatus(t *testing.T) {
 }
 
 func TestSetupStdinFailsSafely(t *testing.T) {
-	_, token, installed := setupFixture(t)
+	token, installed := setupFixture(t)
 	for _, input := range []string{"", "\n", token + "\nsecret-canary\n", strings.Repeat("x", maxSetupInput+1)} {
 		out, diag, code := call(t, input, "setup", "--stdin")
 		if code != 1 || out != "" || diag == "" || strings.Contains(diag, "secret-canary") {
@@ -103,26 +103,11 @@ func TestSetupStdinFailsSafely(t *testing.T) {
 	}
 }
 
-func TestSetupGuidesAndAsks(t *testing.T) {
-	home, token, installed := setupFixture(t)
-	parsed, err := computer.ParsePairingToken(token)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, answer := range []string{"", "\n", "no\n", "y\n"} {
-		out, diag, code := call(t, token+"\n\n"+answer, "setup")
-		if code != 1 || !strings.Contains(diag, "not confirmed") || len(*installed) != 0 {
-			t.Fatalf("answer %q: exit %d: %s%s", answer, code, out, diag)
-		}
-	}
-	out, diag, code := call(t, "incomplete\n"+token+"\n\nyes\n", "setup")
-	if code != 0 || len(*installed) != 1 {
-		t.Fatalf("exit %d: %s%s", code, out, diag)
-	}
-	for _, want := range []string{"not a complete invitation", parsed.Addr, "run any command", "control the desktop", "not a sandbox", filepath.Join(home, "Work"), "will be created", "does not prove"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("missing %q in\n%s", want, out)
-		}
+func TestSetupRequiresExplicitStdin(t *testing.T) {
+	token, installed := setupFixture(t)
+	out, diag, code := call(t, token+"\n", "setup")
+	if code == 0 || !strings.Contains(diag, "--stdin") || len(*installed) != 0 {
+		t.Fatal("setup without --stdin must refuse before pairing")
 	}
 	withoutToken(t, out+diag, token)
 }
@@ -131,18 +116,16 @@ func TestSetupInterruptedWhileWaiting(t *testing.T) {
 	setupFixture(t)
 	in, keep := io.Pipe()
 	defer func() { _ = keep.Close() }()
-	for _, args := range [][]string{{"setup"}, {"setup", "--stdin"}} {
-		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
-		var diag bytes.Buffer
-		if code := run(ctx, args, in, io.Discard, &diag); code != 1 || !strings.Contains(diag.String(), "interrupted") {
-			t.Errorf("%v: exit %d: %s", args, code, &diag)
-		}
-		cancel()
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	var diag bytes.Buffer
+	if code := run(ctx, []string{"setup", "--stdin"}, in, io.Discard, &diag); code != 1 || !strings.Contains(diag.String(), "interrupted") {
+		t.Errorf("exit %d: %s", code, &diag)
 	}
 }
 
 func TestSetupReportsManagerFailure(t *testing.T) {
-	_, token, _ := setupFixture(t)
+	token, _ := setupFixture(t)
 	inner := updateBackground
 	updateBackground = func(ctx context.Context, role string, plan func(background.Current) (background.Job, error), commit func(context.Context) error) (background.Status, error) {
 		if s, err := inner(ctx, role, plan, commit); err != nil {

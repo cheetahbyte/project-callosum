@@ -2,25 +2,12 @@
 package callosum
 
 import (
-	_ "embed"
-	"encoding/json"
 	"runtime/debug"
 	"sync"
 )
 
-//go:embed apps/desktop/mygo.json
-var manifest []byte
-
-// Version uses the same release number as the desktop package.
-var Version = sync.OnceValue(func() string {
-	var app struct {
-		Version string `json:"version"`
-	}
-	if err := json.Unmarshal(manifest, &app); err != nil {
-		panic(err)
-	}
-	return app.Version
-})
+// Version identifies the runtime release independently of client builds.
+func Version() string { return "0.2.6" }
 
 // Revision is empty in builds without VCS metadata.
 var Revision = sync.OnceValue(func() string {

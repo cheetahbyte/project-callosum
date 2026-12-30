@@ -1,4 +1,4 @@
-// callosum-web explicitly serves one hosted workspace in a local browser.
+// callosum-web exposes a loopback JSON API for one hosted workspace.
 package main
 
 import (
@@ -32,7 +32,7 @@ func serve(ctx context.Context, args []string, out, errOut io.Writer) error {
 	flags.SetOutput(io.Discard) // Invalid arguments can contain mistyped credentials.
 	addr := flags.String("listen", "127.0.0.1:8787", "literal loopback IP and port")
 	socket := flags.String("socket", "", "absolute path to an already served Callosum host socket (required)")
-	file := flags.String("token-file", "", "private file containing the browser token (required)")
+	file := flags.String("token-file", "", "private file containing the API token (required)")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			flags.SetOutput(errOut)
@@ -54,7 +54,7 @@ func serve(ctx context.Context, args []string, out, errOut io.Writer) error {
 	if err != nil {
 		return err
 	}
-	_, _ = fmt.Fprintln(out, "Callosum web:", s.URL())
+	_, _ = fmt.Fprintln(out, "Callosum API:", s.URL())
 	return s.Wait()
 }
 
@@ -77,7 +77,7 @@ func readToken(path string) (string, error) {
 	const limit = 128
 	data, err := io.ReadAll(io.LimitReader(f, limit))
 	if err != nil || len(data) == limit {
-		return "", errors.New("could not read the browser token")
+		return "", errors.New("could not read the API token")
 	}
 	return strings.TrimSpace(string(data)), nil
 }
