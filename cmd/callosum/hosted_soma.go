@@ -61,13 +61,13 @@ func hostSomaCommand(args []string, in io.Reader, out, errOut io.Writer) int {
 		bad = bad || ctx.Command() != "connect" && strings.TrimSpace(cli.Connect.Endpoint) == ""
 	case "use":
 		if cli.Use.AccountDefault {
-			bad = bad || ctx.Command() != "use" || hostFlags(ctx)["effort"]
+			bad = bad || ctx.Command() != "use" || commandFlags(ctx)["effort"]
 		} else {
 			bad = bad || blank([]string{cli.Use.Upstream, cli.Use.Model})
 		}
 	}
 	if bad {
-		return hostSyntaxError(errOut, hostContextSyntax(ctx))
+		return syntaxMisuse(errOut, hostContextSyntax(ctx))
 	}
 	c, err := pairedClient(cli.CredentialFile, in)
 	if err != nil {

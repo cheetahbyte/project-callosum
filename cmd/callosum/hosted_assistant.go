@@ -78,7 +78,7 @@ func hostAssistantCommand(args []string, in io.Reader, out, errOut io.Writer) in
 		return code
 	}
 	sub := ctx.Selected().Name
-	usageError := func() int { return hostSyntaxError(errOut, hostContextSyntax(ctx)) }
+	usageError := func() int { return syntaxMisuse(errOut, hostContextSyntax(ctx)) }
 	if hostBlankFlag(ctx) {
 		return usageError()
 	}

@@ -47,14 +47,14 @@ func hostAccessCommand(sub string, args []string, out, errOut io.Writer) int {
 	if ctx == nil {
 		return code
 	}
-	set := hostFlags(ctx)
+	set := commandFlags(ctx)
 	issuer, account, requestSigning := serve.SomaIssuer, serve.SomaAccount, serve.SomaRequestSigning
 	if set["socket"] && strings.TrimSpace(*socket) == "" ||
 		(sub == "pair" || sub == "revoke") && strings.TrimSpace(named.Name) == "" ||
 		set["listen"] && strings.TrimSpace(serve.Listen) == "" ||
 		set["tls-cert"] != set["tls-key"] ||
 		set["tls-cert"] && (!set["listen"] || strings.TrimSpace(serve.TLSCert) == "" || strings.TrimSpace(serve.TLSKey) == "") {
-		return hostSyntaxError(errOut, hostContextSyntax(ctx))
+		return syntaxMisuse(errOut, hostContextSyntax(ctx))
 	}
 	cfg := hosted.RemoteConfig{Address: serve.Listen, CertPath: serve.TLSCert, KeyPath: serve.TLSKey}
 	var delegation *runtime.SomaDelegation

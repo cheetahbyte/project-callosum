@@ -2,8 +2,7 @@ package main
 
 import (
 	"io"
-	"strconv"
-	"strings"
+
 	"time"
 
 	"github.com/alecthomas/kong"
@@ -45,7 +44,7 @@ func parsePromptFlags(args []string, values *promptFlags) (rest []string, set ma
 	if err != nil {
 		return nil, nil, false, false, false
 	}
-	prefix, rest, separated, help, ok := promptSeparator(parser.Model.Flags, args)
+	prefix, rest, separated, help, ok := splitFlagPrefix(parser.Model.Flags, args)
 	if !ok {
 		return nil, nil, false, false, false
 	}
@@ -54,50 +53,8 @@ func parsePromptFlags(args []string, values *promptFlags) (rest []string, set ma
 		return nil, nil, false, false, false
 	}
 	set = commandFlags(ctx)
+	if help {
+		rest = nil
+	}
 	return rest, set, separated, help, true
-}
-
-// Normalize only the flag prefix: stop at the first positional, accept single
-// dashes, and consume flag-like values (including --) for non-booleans.
-func promptSeparator(flags []*kong.Flag, args []string) (prefix, rest []string, separated, help, ok bool) {
-	byName := make(map[string]*kong.Flag, len(flags))
-	for _, f := range flags {
-		byName[f.Name] = f
-	}
-	for i := 0; i < len(args); i++ {
-		arg := args[i]
-		if arg == "--" {
-			return prefix, args[i+1:], true, false, true
-		}
-		if len(arg) < 2 || arg[0] != '-' {
-			return prefix, args[i:], false, false, true
-		}
-		name, value, inline := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(arg, "-"), "-"), "=")
-		if name == "h" || name == "help" {
-			return prefix, nil, false, true, true
-		}
-		f := byName[name]
-		if f == nil {
-			return nil, nil, false, false, false
-		}
-		if f.IsBool() {
-			if !inline {
-				prefix = append(prefix, "--"+name)
-				continue
-			}
-			b, err := strconv.ParseBool(value)
-			if err != nil {
-				return nil, nil, false, false, false
-			}
-			value = strconv.FormatBool(b)
-		} else if !inline {
-			i++
-			if i == len(args) {
-				return nil, nil, false, false, false
-			}
-			value = args[i]
-		}
-		prefix = append(prefix, "--"+name+"="+value)
-	}
-	return prefix, nil, false, false, true
 }

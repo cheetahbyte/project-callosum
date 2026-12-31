@@ -29,7 +29,7 @@ const hostCallTimeout = 30 * time.Second
 func hostCommand(args []string, out, errOut io.Writer) int {
 	const syntax = "Usage: callosum host serve|pair|list|revoke|assistant|soma|start|attach|status|cancel|bridge"
 	if len(args) == 0 {
-		return hostSyntaxError(errOut, syntax)
+		return syntaxMisuse(errOut, syntax)
 	}
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
 		return printText(out, syntax)
@@ -48,7 +48,7 @@ func hostCommand(args []string, out, errOut io.Writer) int {
 	case "start", "attach", "status", "cancel":
 		return hostRunCommand(args[0], args[1:], out, errOut)
 	default:
-		return hostSyntaxError(errOut, syntax)
+		return syntaxMisuse(errOut, syntax)
 	}
 }
 
@@ -85,7 +85,7 @@ func hostRunCommand(sub string, args []string, out, errOut io.Writer) int {
 	if ctx == nil {
 		return code
 	}
-	set := hostFlags(ctx)
+	set := commandFlags(ctx)
 	socket := run.Socket
 	bad := hostBlankFlag(ctx)
 	switch sub {
@@ -99,7 +99,7 @@ func hostRunCommand(sub string, args []string, out, errOut io.Writer) int {
 		bad = bad || (sub == "cancel" || ctx.Command() != "") && strings.TrimSpace(run.RunID) == ""
 	}
 	if bad {
-		return hostSyntaxError(errOut, hostContextSyntax(ctx))
+		return syntaxMisuse(errOut, hostContextSyntax(ctx))
 	}
 	rt := hostRuntime()
 	path, err := socketPath(rt, socket)

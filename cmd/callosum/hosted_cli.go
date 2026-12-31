@@ -2,7 +2,7 @@ package main
 
 import (
 	"errors"
-	"fmt"
+
 	"io"
 	"strings"
 
@@ -37,12 +37,7 @@ func parseHostCLI(name string, grammar any, args []string, out, errOut io.Writer
 		}
 		return nil, printText(out, syntax)
 	}
-	return nil, hostSyntaxError(errOut, syntax)
-}
-
-func hostSyntaxError(errOut io.Writer, syntax string) int {
-	_, _ = fmt.Fprintln(errOut, syntax)
-	return 2
+	return nil, syntaxMisuse(errOut, syntax)
 }
 
 func hostSyntax(name string, node *kong.Node) string {
@@ -93,16 +88,6 @@ func hostSyntax(name string, node *kong.Node) string {
 		parts = append(parts, part)
 	}
 	return strings.Join(parts, " ")
-}
-
-func hostFlags(ctx *kong.Context) map[string]bool {
-	set := map[string]bool{}
-	for _, step := range ctx.Path {
-		if step.Flag != nil {
-			set[step.Flag.Name] = true
-		}
-	}
-	return set
 }
 
 func hostBlankFlag(ctx *kong.Context) bool {

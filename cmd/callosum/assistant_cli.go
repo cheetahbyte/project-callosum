@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strconv"
+
 	"strings"
 	"time"
 
@@ -340,71 +340,15 @@ func assistantKongArgs(node *kong.Node, args []string) ([]string, bool) {
 		}
 		return append([]string{"--"}, args...), true
 	}
-	return assistantFlagArgs(node, args)
-}
-
-func assistantFlagArgs(node *kong.Node, args []string) ([]string, bool) {
-	var normalized []string
-	for len(args) > 0 {
-		arg := args[0]
-		if arg == "--" {
-			return append(normalized, args...), true
-		}
-		if arg == "-" || !strings.HasPrefix(arg, "-") {
-			return append(append(normalized, "--"), args...), true
-		}
-		args = args[1:]
-		name, inline, hasValue := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(arg, "-"), "-"), "=")
-		if !hasValue && (name == "help" || name == "h") {
-			return []string{"--help"}, true
-		}
-		flag := assistantFlag(node, name)
-		if flag == nil {
-			return nil, false
-		}
-		if !flag.IsBool() && !hasValue {
-			if len(args) == 0 {
-				return nil, false
-			}
-			inline, args = args[0], args[1:]
-			hasValue = true
-		}
-		token, ok := assistantFlagToken(flag, inline, hasValue)
-		if !ok {
-			return nil, false
-		}
-		normalized = append(normalized, token)
+	prefix, rest, separated, help, ok := splitFlagPrefix(node.Flags, args)
+	if !ok {
+		return nil, false
 	}
-	return normalized, true
-}
-
-func assistantFlag(node *kong.Node, name string) *kong.Flag {
-	for _, flag := range node.Flags {
-		if flag.Name == name {
-			return flag
-		}
+	if help {
+		return []string{"--help"}, !strings.Contains(rest[0], "=")
 	}
-	return nil
-}
-
-func assistantFlagToken(flag *kong.Flag, value string, hasValue bool) (string, bool) {
-	token := "--" + flag.Name
-	if !hasValue {
-		return token, true
+	if separated || len(rest) > 0 {
+		prefix = append(prefix, "--")
 	}
-	switch {
-	case flag.IsBool():
-		b, err := strconv.ParseBool(value)
-		if err != nil {
-			return "", false
-		}
-		value = strconv.FormatBool(b)
-	case flag.Name == "limit":
-		n, err := strconv.ParseInt(value, 0, strconv.IntSize)
-		if err != nil {
-			return "", false
-		}
-		value = strconv.FormatInt(n, 10)
-	}
-	return token + "=" + value, true
+	return append(prefix, rest...), true
 }

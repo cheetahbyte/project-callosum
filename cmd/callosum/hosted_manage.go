@@ -35,7 +35,7 @@ const maxManageInput = maxCredential + 1<<20
 // may hold secrets, so errors never quote it.
 func hostManageCommand(file string, in io.Reader, out, errOut io.Writer) int {
 	if file != "-" {
-		return hostSyntaxError(errOut, hostManageSyntax)
+		return syntaxMisuse(errOut, hostManageSyntax)
 	}
 	var input struct {
 		Credential json.RawMessage    `json:"credential"`
