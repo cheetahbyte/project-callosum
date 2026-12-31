@@ -13,7 +13,7 @@ import (
 // ProjectThreads lists recent conversations of all projects of the runtime.
 func (c *Client) ProjectThreads(ctx context.Context) (runtime.ProjectThreadsView, error) {
 	var view runtime.ProjectThreadsView
-	err := c.call(ctx, http.MethodGet, "/v1/threads", nil, &view)
+	err := c.Call(ctx, http.MethodGet, "/v1/threads", nil, &view)
 	return view, err
 }
 
@@ -23,14 +23,14 @@ func (c *Client) Thread(ctx context.Context, id string) (runtime.ConversationVie
 	if id == "" {
 		return view, errors.New("empty conversation ID")
 	}
-	err := c.call(ctx, http.MethodGet, "/v1/threads/"+url.PathEscape(id), nil, &view)
+	err := c.Call(ctx, http.MethodGet, "/v1/threads/"+url.PathEscape(id), nil, &view)
 	return view, err
 }
 
 // Questions lists the questions waiting for the user.
 func (c *Client) Questions(ctx context.Context) (runtime.UserQuestionsView, error) {
 	var view runtime.UserQuestionsView
-	err := c.call(ctx, http.MethodGet, "/v1/questions", nil, &view)
+	err := c.Call(ctx, http.MethodGet, "/v1/questions", nil, &view)
 	return view, err
 }
 
@@ -44,5 +44,5 @@ func (c *Client) Answer(ctx context.Context, id string, answer runtime.UserAnswe
 	if err != nil {
 		return err
 	}
-	return c.call(ctx, http.MethodPost, "/v1/questions/"+url.PathEscape(id)+"/answer", body, &struct{}{})
+	return c.Call(ctx, http.MethodPost, "/v1/questions/"+url.PathEscape(id)+"/answer", body, &struct{}{})
 }

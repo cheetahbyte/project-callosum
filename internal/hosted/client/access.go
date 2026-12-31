@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/cheetahbyte/project-callosum/internal/hosted/transport"
 	"github.com/cheetahbyte/project-callosum/internal/hosted/wire"
 	"github.com/cheetahbyte/project-callosum/internal/remote"
 )
@@ -23,11 +24,11 @@ func (c *Client) PairClient(ctx context.Context, name string) (remote.Enrollment
 
 // ListClients returns credential metadata, without tokens or verifiers.
 func (c *Client) ListClients(ctx context.Context) ([]remote.Credential, error) {
-	if c.base != baseURL {
+	if c.Base != transport.SocketBase {
 		return nil, errLocalAdmin
 	}
 	var credentials []remote.Credential
-	err := c.call(ctx, http.MethodGet, "/v1/clients", nil, &credentials)
+	err := c.Call(ctx, http.MethodGet, "/v1/clients", nil, &credentials)
 	return credentials, err
 }
 
@@ -37,12 +38,12 @@ func (c *Client) RevokeClient(ctx context.Context, name string) error {
 }
 
 func (c *Client) changeClient(ctx context.Context, path, name string, out any) error {
-	if c.base != baseURL {
+	if c.Base != transport.SocketBase {
 		return errLocalAdmin
 	}
 	body, err := json.Marshal(wire.ClientNameRequest{Name: name})
 	if err != nil {
 		return err
 	}
-	return c.call(ctx, http.MethodPost, path, body, out)
+	return c.Call(ctx, http.MethodPost, path, body, out)
 }

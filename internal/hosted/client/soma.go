@@ -37,7 +37,7 @@ func (c *Client) EnrollSoma(ctx context.Context, committed string, credentialExp
 		return runtime.SomaEnrollment{}, err
 	}
 	var result runtime.SomaEnrollment
-	if err := c.call(ctx, http.MethodPost, "/v1/soma/enroll", body, &result); err != nil {
+	if err := c.Call(ctx, http.MethodPost, "/v1/soma/enroll", body, &result); err != nil {
 		if e, ok := errors.AsType[*Error](err); ok && (e.Status == http.StatusNotFound || e.Code == wire.CodeSomaEnrollmentUnavailable) {
 			return runtime.SomaEnrollment{}, ErrSomaEnrollmentUnavailable
 		}
@@ -53,7 +53,7 @@ func (c *Client) EnrollSoma(ctx context.Context, committed string, credentialExp
 // Soma returns the host's Soma configuration and the progress of a sign-in.
 func (c *Client) Soma(ctx context.Context) (runtime.SomaStatus, error) {
 	var status runtime.SomaStatus
-	err := c.call(ctx, http.MethodGet, "/v1/soma", nil, &status)
+	err := c.Call(ctx, http.MethodGet, "/v1/soma", nil, &status)
 	return status, err
 }
 
@@ -87,6 +87,6 @@ func (c *Client) changeSoma(ctx context.Context, path string, req any) (runtime.
 	if err != nil {
 		return status, err
 	}
-	err = c.call(ctx, http.MethodPost, path, body, &status)
+	err = c.Call(ctx, http.MethodPost, path, body, &status)
 	return status, err
 }

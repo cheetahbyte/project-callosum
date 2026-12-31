@@ -1,4 +1,4 @@
-package client
+package transport
 
 import (
 	"bufio"
@@ -39,7 +39,7 @@ func (c *Client) Observe(ctx context.Context, runID string, from Position, fn fu
 	if err != nil {
 		return err
 	}
-	resp, err := c.send(ctx, http.MethodGet, path+from.query(), nil, "")
+	resp, err := c.Send(ctx, http.MethodGet, path+from.query(), nil, "")
 	if err != nil {
 		var uerr *url.Error
 		if errors.As(err, &uerr) {
@@ -49,7 +49,7 @@ func (c *Client) Observe(ctx context.Context, runID string, from Position, fn fu
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return decodeError(resp)
+		return DecodeError(resp)
 	}
 
 	r := bufio.NewReaderSize(resp.Body, 64<<10)

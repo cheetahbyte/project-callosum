@@ -19,7 +19,7 @@ func TestSkillIsNotSentToAHostThatTakesNone(t *testing.T) {
 	}))
 	defer srv.Close()
 	c := New("")
-	c.base, c.http = srv.URL, srv.Client()
+	c.Base, c.HTTP = srv.URL, srv.Client()
 	if _, err := c.SendAssistantChat(t.Context(), "ada", wire.AssistantChatRequest{RequestID: "one", Prompt: "Look", Skill: "review"}); !errors.Is(err, ErrNoSkills) {
 		t.Fatalf("send = %v, want ErrNoSkills", err)
 	}

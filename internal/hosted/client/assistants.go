@@ -13,6 +13,7 @@ import (
 	"strconv"
 
 	"github.com/cheetahbyte/project-callosum/internal/attachment"
+	"github.com/cheetahbyte/project-callosum/internal/hosted/transport"
 	"github.com/cheetahbyte/project-callosum/internal/hosted/wire"
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
@@ -23,7 +24,7 @@ var ErrNoAttachments = errors.New("the host does not take attachments")
 // Assistants lists the active assistants of a durable host.
 func (c *Client) Assistants(ctx context.Context) (runtime.AssistantsView, error) {
 	var view runtime.AssistantsView
-	err := c.call(ctx, http.MethodGet, "/v1/assistants", nil, &view)
+	err := c.Call(ctx, http.MethodGet, "/v1/assistants", nil, &view)
 	return view, err
 }
 
@@ -34,7 +35,7 @@ func (c *Client) AssistantChat(ctx context.Context, assistantID string) (runtime
 	if err != nil {
 		return view, err
 	}
-	err = c.call(ctx, http.MethodGet, path, nil, &view)
+	err = c.Call(ctx, http.MethodGet, path, nil, &view)
 	return view, err
 }
 
@@ -61,13 +62,13 @@ func (c *Client) SendAssistantChat(ctx context.Context, assistantID string, req 
 		}
 	}
 	if len(files) == 0 {
-		return c.start(ctx, path, req)
+		return c.Submit(ctx, path, req)
 	}
 	body, contentType, err := uploadBody(req, files)
 	if err != nil {
 		return resp, fmt.Errorf("encode upload: %w", err)
 	}
-	err = c.exchange(ctx, http.MethodPost, path, body, contentType, &resp)
+	err = c.Exchange(ctx, http.MethodPost, path, body, contentType, &resp)
 	return resp, err
 }
 
@@ -111,13 +112,13 @@ func (c *Client) AssistantAttachment(ctx context.Context, assistantID, runID str
 	if err != nil {
 		return nil, err
 	}
-	resp, err := c.send(ctx, http.MethodGet, path, nil, "")
+	resp, err := c.Send(ctx, http.MethodGet, path, nil, "")
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return nil, decodeError(resp)
+		return nil, transport.DecodeError(resp)
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, attachment.MaxBytes+1))
 	switch {
@@ -139,7 +140,7 @@ func (c *Client) StopAssistantChat(ctx context.Context, assistantID string) ([]w
 		return nil, err
 	}
 	var resp wire.RunsResponse
-	err = c.call(ctx, http.MethodPost, path, nil, &resp)
+	err = c.Call(ctx, http.MethodPost, path, nil, &resp)
 	return resp.Runs, err
 }
 

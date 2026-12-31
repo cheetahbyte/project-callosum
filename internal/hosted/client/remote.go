@@ -11,6 +11,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 
+	"github.com/cheetahbyte/project-callosum/internal/hosted/transport"
 	"github.com/cheetahbyte/project-callosum/internal/hosted/wire"
 	"github.com/cheetahbyte/project-callosum/internal/remote"
 )
@@ -34,12 +35,9 @@ func NewRemote(baseURL string, enrollment remote.Enrollment) (*Client, error) {
 		return nil, err
 	}
 	c := New("") // the limits of a socket client
-	c.base, c.http = "https://"+u.Host, httpClient
+	c.Base, c.HTTP = "https://"+u.Host, httpClient
 	return c, nil
 }
-
-// CloseIdleConnections closes idle connections of the client's transport.
-func (c *Client) CloseIdleConnections() { c.http.CloseIdleConnections() }
 
 // Subscription is a paired client's live subscription socket (see wire).
 // Send and Next may be used concurrently with each other, but each from
@@ -72,16 +70,16 @@ func IsClosed(err error, code int) bool {
 // the host's hello. A refused upgrade is an *Error. It never reconnects:
 // after a disconnect, subscribe again with the last cursor applied.
 func (c *Client) Subscribe(ctx context.Context) (*Subscription, error) {
-	if !strings.HasPrefix(c.base, "https://") {
+	if !strings.HasPrefix(c.Base, "https://") {
 		return nil, errors.New("subscriptions need a remote client")
 	}
-	conn, resp, err := remote.DialWebSocket(ctx, c.http, "wss://"+strings.TrimPrefix(c.base, "https://")+"/v1/subscribe")
+	conn, resp, err := remote.DialWebSocket(ctx, c.HTTP, "wss://"+strings.TrimPrefix(c.Base, "https://")+"/v1/subscribe")
 	if resp != nil && resp.Body != nil {
 		defer func() { _ = resp.Body.Close() }()
 	}
 	if err != nil {
 		if resp != nil && resp.StatusCode != http.StatusSwitchingProtocols {
-			return nil, decodeError(resp)
+			return nil, transport.DecodeError(resp)
 		}
 		if ctx.Err() != nil {
 			return nil, ctx.Err()

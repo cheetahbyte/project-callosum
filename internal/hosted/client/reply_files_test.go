@@ -3,7 +3,10 @@ package client
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
@@ -52,4 +55,24 @@ func TestReplyFileCancelledMidwayReturnsNothing(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Error("the host still serves the cancelled read")
 	}
+}
+
+// serve runs handler on a fresh Unix socket and returns a client for it.
+func serve(t *testing.T, handler http.Handler) *Client {
+	t.Helper()
+	dir, err := os.MkdirTemp("/tmp", "cbc") //nolint:usetesting // t.TempDir paths on macOS exceed the Unix socket path limit.
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	path := filepath.Join(dir, "h.sock")
+	var lc net.ListenConfig
+	ln, err := lc.Listen(t.Context(), "unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second}
+	go func() { _ = srv.Serve(ln) }()
+	t.Cleanup(func() { _ = srv.Close() })
+	return New(path)
 }

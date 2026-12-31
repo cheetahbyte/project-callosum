@@ -15,6 +15,7 @@ Local hosted connectivity, remote clients, background chats, desktop runtime rea
 - [Topology (0079)](#topology-0079)
 - [Background chats (0085)](#background-chats-0085)
 - [Desktop runtime readiness (0086)](#desktop-runtime-readiness-0086)
+- [Proposed · Public Go client](#proposed--public-go-client)
 
 ---
 
@@ -114,7 +115,7 @@ Real `inference.Run` through the host against a scripted loopback Soma, two real
 
 Events and cursors are in memory only; a saved run reports only its text, outcome and elapsed time; a durable host forwards only top-level progress, and a run reports its outcome once its delegated runs settled; stopping the host cancels its active runs; any same-user process can start, observe and cancel; a run function that ignores cancellation delays shutdown; darwin and linux only (linux and the other-owner refusal are untested).
 
-Proof: [acceptance](../../internal/hosted/acceptance_test.go), [durable host](../../internal/hosted/durable_test.go), [CLI](../../cmd/callosum/hosted_test.go), [continuation and steering](../../internal/hosted/continue_test.go), [bridge](../../cmd/callosum/bridge_test.go), [smoke `hosted-reconnect` and `hosted-bridge`](../../scripts/daily-smoke.py), [host](../../internal/hosted/host_test.go), [socket](../../internal/hosted/socket_test.go), [replay window](../../internal/hosted/log_test.go), [client](../../internal/hosted/client/observe_test.go).
+Proof: [acceptance](../../internal/hosted/acceptance_test.go), [durable host](../../internal/hosted/durable_test.go), [CLI](../../cmd/callosum/hosted_test.go), [continuation and steering](../../internal/hosted/continue_test.go), [bridge](../../cmd/callosum/bridge_test.go), [smoke `hosted-reconnect` and `hosted-bridge`](../../scripts/daily-smoke.py), [host](../../internal/hosted/host_test.go), [socket](../../internal/hosted/socket_test.go), [replay window](../../internal/hosted/log_test.go), [client](../../internal/hosted/transport/observe_test.go).
 
 ---
 
@@ -475,3 +476,38 @@ Check: open with a missing socket, request readiness twice, verify the same host
 At `e04c396` reopening the desktop can reconnect to a host still running a previous executable. A local socket host checks its own installed executable for replacement and restarts in place when idle. Close admission atomically with the idle check. A delegated session, job or accepted request must finish normally. Show **Update pending** until the host can restart. Connections lists local runtimes and identifies older paired hosts by release version. A missing version is unknown. The client never supplies an executable, terminates a PID or restarts a paired host. No preference or new service.
 
 [Host tests](../../internal/hosted/update_test.go) cover job ownership and closing admission. [Assistant tests](../../internal/hosted/assistants_test.go) keep delegated work active after the parent ends. The [process test](../../cmd/callosum/runtime_update_test.go) replaces an executable during a job, verifies the new instance and reads the job's saved output. [Desktop tests](../../apps/desktop/runtime_updates_test.go) cover the pending indicator and paired version comparisons.
+
+---
+
+## Proposed · Public Go client
+
+**Status** · Proposed and implemented, pending review and integration. No issue tracks it yet. Extends [local hosted connectivity](#local-hosted-connectivity-0016).
+
+**Outcome.** A Go program outside this module, such as a terminal UI, directs local Callosum work through an importable package instead of running commands or its own model loop. The host stays the [only owner](../adr/0003-execution-ownership.md).
+
+### Behavior
+
+- Find a workspace's host by the default socket, or list the answering hosts. Check that it is durable and serves the expected workspace before use. A missing host is an error; nothing starts one.
+- Start or continue a conversation under a caller's request ID, without automatic retries. A resend reports the existing run.
+- Stream text, tool and steering progress. Reconnect after the last cursor, or adopt a snapshot. Detaching never cancels.
+- Steer, cancel, list active runs, and list, read and continue saved conversations. A worktree conversation leads to the host that owns it.
+
+### Decisions
+
+1. **Same transport, not a second client.** `internal/hosted/transport` holds the socket calls and the reconnect logic. The internal client adds calls with runtime types; the public package adds discovery and saved work. A caller links neither the runtime nor SQLite.
+2. **Contract types are aliases** of `internal/hosted/wire`. Copies would need conversion and drift with each new field. The cost: a wire change is a public change, and `go doc` shows aliases, so the [guide](../go-client.md) describes their use. Saved-work views are the exception, because their originals are runtime types.
+
+### Non-goals
+
+Starting or supervising a host, paired network clients, assistants, waiting questions, model discovery, and migrating Axon.
+
+### Acceptance
+
+- [x] Detach during a tool run, resend the start and resume from another connection: only the missing events arrive, with one run and no extra model request.
+- [x] Break the connection past the replay window: a snapshot restores the exact text.
+- [x] Resend steering: it is recorded once and delivered. Only an explicit cancel ends the run.
+- [x] Restart the host: the saved run, list and transcript are readable, a resend is a duplicate, and the conversation continues.
+- [x] Discover two hosts, find the owner of a worktree conversation, and refuse the wrong host.
+- [x] Build and run a separate module against a real host, and check that it links no runtime package.
+
+Proof: [public client tests](../../internal/hosted/public_client_test.go), [external caller](../../examples/external-client/main.go).

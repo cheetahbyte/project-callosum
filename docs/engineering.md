@@ -2,7 +2,7 @@
 
 These are development decisions, not a list of installed dependencies.
 
-- Use one Go module for the backend, embeddable runtime and CLI. Start at `cmd/callosum`; add packages under `internal/` by function as needed.
+- Use one Go module for the backend, embeddable runtime and CLI. Start at `cmd/callosum`; add packages under `internal/` by function as needed. The one public package is [`client`](go-client.md), for programs that direct a running host.
 - Prefer the Go standard library, including `net/http`, `encoding/json`, `log/slog`, `context` and `testing`. Choose established libraries over rebuilding infrastructure.
 - Use explicit SQL and sqlc. Evaluate `modernc.org/sqlite` for FTS5, startup, binary size and representative workloads before settling on the driver.
 - Start Code Mode evaluation with Starlark and compare JavaScript on real model tasks before a permanent choice. Interpreter selection does not replace isolation.

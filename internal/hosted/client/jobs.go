@@ -19,7 +19,7 @@ func (c *Client) StartJob(ctx context.Context, req wire.StartJobRequest) (wire.S
 	if err != nil {
 		return response, err
 	}
-	err = c.call(ctx, http.MethodPost, "/v1/jobs", body, &response)
+	err = c.Call(ctx, http.MethodPost, "/v1/jobs", body, &response)
 	return response, err
 }
 
@@ -31,7 +31,7 @@ func (c *Client) ListJobs(ctx context.Context, limit int) (wire.JobsResponse, er
 	if limit != 0 {
 		path += "?limit=" + strconv.Itoa(limit)
 	}
-	err := c.call(ctx, http.MethodGet, path, nil, &response)
+	err := c.Call(ctx, http.MethodGet, path, nil, &response)
 	return response, err
 }
 
@@ -51,7 +51,7 @@ func (c *Client) job(ctx context.Context, method, id, suffix string) (wire.Job, 
 	if err != nil {
 		return job, err
 	}
-	err = c.call(ctx, method, path, nil, &job)
+	err = c.Call(ctx, method, path, nil, &job)
 	return job, err
 }
 
@@ -63,7 +63,7 @@ func (c *Client) JobOutput(ctx context.Context, id string, from int64) (wire.Job
 	if err != nil {
 		return output, err
 	}
-	err = c.call(ctx, http.MethodGet, path, nil, &output)
+	err = c.Call(ctx, http.MethodGet, path, nil, &output)
 	return output, err
 }
 
