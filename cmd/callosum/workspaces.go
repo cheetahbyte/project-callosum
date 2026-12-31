@@ -12,13 +12,6 @@ import (
 
 const createTimeout = 5 * time.Minute
 
-const workspaceUsage = `Usage: callosum workspace create [--revision REV] [--branch NAME]
-       callosum workspace cleanup enable --target BRANCH [--grace DURATION] [--delete-branch] [--github]
-       callosum workspace cleanup disable
-       callosum workspace cleanup keep PATH
-       callosum workspace cleanup release PATH
-       callosum workspace cleanup restore RETIREMENT_ID`
-
 type workspacePathArgs struct {
 	Path string `arg:""`
 }
@@ -46,7 +39,7 @@ type workspaceCLI struct {
 
 func workspaceCommand(args []string, out, errOut io.Writer) int {
 	var cli workspaceCLI
-	parsed, code := parseServiceSyntax(&cli, "callosum workspace", workspaceUsage, args, out, errOut)
+	parsed, code := parseCLI("callosum workspace", &cli, args, out, errOut)
 	if parsed == nil {
 		return code
 	}
@@ -65,14 +58,14 @@ func workspaceCommand(args []string, out, errOut io.Writer) int {
 		case branch != "":
 			result, err = rt.CreateNamedWorkspace(ctx, rev, branch)
 		case commandFlags(parsed)["branch"]:
-			return syntaxMisuse(errOut, workspaceUsage)
+			return syntaxMisuse(errOut, contextSyntax(parsed))
 		default:
 			result, err = rt.CreateWorkspace(ctx, rev)
 		}
 	case "enable":
 		enable := cli.Cleanup.Enable
 		if enable.Target == "" || enable.Grace <= 0 {
-			return syntaxMisuse(errOut, workspaceUsage)
+			return syntaxMisuse(errOut, contextSyntax(parsed))
 		}
 		result, err = rt.SetWorkspaceCleanup(ctx, runtime.WorkspaceCleanupPolicy{
 			Enabled: true, Target: enable.Target, Grace: enable.Grace, DeleteBranch: enable.DeleteBranch, GitHub: enable.GitHub,
@@ -88,12 +81,12 @@ func workspaceCommand(args []string, out, errOut io.Writer) int {
 			subject, apply = cli.Cleanup.Restore.RetirementID, rt.RestoreWorkspace
 		}
 		if subject == "" {
-			return syntaxMisuse(errOut, workspaceUsage)
+			return syntaxMisuse(errOut, contextSyntax(parsed))
 		}
 		err = apply(ctx, subject)
 		result = map[string]string{"action": action, "subject": subject}
 	default:
-		return syntaxMisuse(errOut, workspaceUsage)
+		return syntaxMisuse(errOut, contextSyntax(parsed))
 	}
 	if err != nil {
 		return shown(err, errOut)

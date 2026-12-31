@@ -14,9 +14,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/remote"
 )
 
-const deviceUsage = `Usage: callosum device invite [--socket PATH] NAME
-       callosum device redeem < invitation`
-
 // maxInvitation bounds the invitation read from stdin.
 const maxInvitation = 4 << 10
 
@@ -25,15 +22,12 @@ const maxInvitation = 4 << 10
 func deviceCommand(args []string, out, errOut io.Writer) int {
 	var cli struct {
 		Invite struct {
-			Socket string
-			Name   string `arg:""`
+			Socket string `placeholder:"PATH"`
+			Name   string `arg:"" placeholder:"NAME"`
 		} `cmd:""`
 		Redeem struct{} `cmd:""`
 	}
-	if len(args) > 0 && args[0] == "help" {
-		return printText(out, deviceUsage)
-	}
-	parsed, code := parseServiceSyntax(&cli, "callosum device", deviceUsage, args, out, errOut)
+	parsed, code := parseCLI("callosum device", &cli, args, out, errOut)
 	if parsed == nil {
 		return code
 	}
@@ -41,7 +35,7 @@ func deviceCommand(args []string, out, errOut io.Writer) int {
 		return redeemInvitation(os.Stdin, out, errOut)
 	}
 	if strings.TrimSpace(cli.Invite.Name) == "" {
-		return syntaxMisuse(errOut, deviceUsage)
+		return syntaxMisuse(errOut, contextSyntax(parsed))
 	}
 	return inviteDevice(cli.Invite.Socket, cli.Invite.Name, out, errOut)
 }

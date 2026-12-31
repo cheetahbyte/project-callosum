@@ -8,16 +8,15 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
-	"time"
 
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-func commitWatchCommand(id string, timeout time.Duration, out, errOut io.Writer) int {
+func commitWatchCommand(c assistantTriggerWatchArgs, out, errOut io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	var writeErr error
-	err := hostRuntime().WatchCommits(ctx, id, runtime.CommitWatchOptions{Timeout: timeout}, func(e runtime.CommitWatchEvent) {
+	err := hostRuntime().WatchCommits(ctx, c.ID, runtime.CommitWatchOptions{Timeout: assistantValue(c.Timeout)}, func(e runtime.CommitWatchEvent) {
 		if writeErr == nil {
 			writeErr = printCommitEvent(out, errOut, e)
 			if writeErr != nil {

@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/alecthomas/kong"
 	"github.com/cheetahbyte/project-callosum/internal/hosted"
 	"github.com/cheetahbyte/project-callosum/internal/hosted/client"
 	"github.com/cheetahbyte/project-callosum/internal/hosted/wire"
@@ -23,83 +24,112 @@ import (
 // hostCallTimeout bounds each request to the host that is not a stream.
 const hostCallTimeout = 30 * time.Second
 
-// hostCommand runs `callosum host SUBCOMMAND ...`. The host and its runs
-// belong to package hosted and the runtime; this only translates the
-// command line and renders what the host reports.
-func hostCommand(args []string, out, errOut io.Writer) int {
-	const syntax = "Usage: callosum host serve|pair|list|revoke|assistant|soma|start|attach|status|cancel|bridge"
-	if len(args) == 0 {
-		return syntaxMisuse(errOut, syntax)
-	}
-	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
-		return printText(out, syntax)
-	}
-	switch args[0] {
-	case "bridge":
-		// The bridge is for programs: its request arrives on stdin and every
-		// answer, including a usage error, is a JSON line on stdout.
-		return hostBridge(args[1:], os.Stdin, out)
-	case "assistant":
-		return hostAssistantCommand(args[1:], os.Stdin, out, errOut)
-	case "soma":
-		return hostSomaCommand(args[1:], os.Stdin, out, errOut)
-	case "serve", "pair", "list", "revoke":
-		return hostAccessCommand(args[0], args[1:], out, errOut)
-	case "start", "attach", "status", "cancel":
-		return hostRunCommand(args[0], args[1:], out, errOut)
-	default:
-		return syntaxMisuse(errOut, syntax)
-	}
+type hostSocketFlags struct {
+	Socket string `placeholder:"PATH"`
 }
 
-func hostRunCommand(sub string, args []string, out, errOut io.Writer) int {
-	var start struct {
-		Socket    string        `placeholder:"PATH"`
-		RequestID string        `placeholder:"ID"`
-		Timeout   time.Duration `placeholder:"DURATION"`
-		Detach    bool
-		Upstream  string `placeholder:"U"`
-		Model     string `placeholder:"M"`
-		Effort    string `placeholder:"E"`
-		Prompt    string `arg:""`
+type hostedCLI struct {
+	Serve     hostServeFlags     `cmd:""`
+	Pair      hostNamedClient    `cmd:""`
+	List      hostSocketFlags    `cmd:""`
+	Revoke    hostNamedClient    `cmd:""`
+	Assistant hostedAssistantCLI `cmd:""`
+	Soma      hostedSomaCLI      `cmd:""`
+	Start     struct {
+		hostSocketFlags
+		runFlags
+		modelFlags
+		Detach bool
+		Prompt string `arg:""`
+	} `cmd:""`
+	Attach struct {
+		hostSocketFlags
+		After int64  `placeholder:"N"`
+		RunID string `arg:""`
+	} `cmd:""`
+	Status struct {
+		hostSocketFlags
+		RunID string `arg:"" optional:""`
+	} `cmd:""`
+	Cancel struct {
+		hostSocketFlags
+		RunID string `arg:""`
+	} `cmd:""`
+	Bridge struct{} `cmd:""`
+}
+
+func hostCommand(args []string, out, errOut io.Writer) int {
+	return hostCommandInput(args, os.Stdin, out, errOut)
+}
+
+func hostCommandInput(args []string, in io.Reader, out, errOut io.Writer) int {
+	// The bridge reports even usage errors as JSON on stdout.
+	if len(args) > 0 && args[0] == "bridge" {
+		return hostBridge(args[1:], in, out)
 	}
-	var attach struct {
-		Socket string `placeholder:"PATH"`
-		After  int64  `placeholder:"N"`
-		RunID  string `arg:""`
-	}
-	var run struct {
-		Socket string `placeholder:"PATH"`
-		RunID  string `arg:"" optional:""`
-	}
-	var grammar any
-	switch sub {
-	case "start":
-		grammar = &start
-	case "attach":
-		grammar = &attach
-	default:
-		grammar = &run
-	}
-	ctx, code := parseHostCLI("callosum host "+sub, grammar, args, out, errOut)
+	var cli hostedCLI
+	ctx, code := parseCLI("callosum host", &cli, args, out, errOut)
 	if ctx == nil {
 		return code
 	}
-	set := commandFlags(ctx)
-	socket := run.Socket
-	bad := hostBlankFlag(ctx)
+	sub := ctx.Selected().Name
+	if sub != "serve" && hostBlankFlag(ctx) {
+		return syntaxMisuse(errOut, contextSyntax(ctx))
+	}
+	if parent := ctx.Selected().Parent; parent != ctx.Model.Node {
+		switch parent.Name {
+		case "assistant":
+			return cli.Assistant.run(ctx, in, out, errOut)
+		case "soma":
+			return cli.Soma.run(ctx, in, out, errOut)
+		}
+	}
+	switch sub {
+	case "bridge":
+		return hostBridge(nil, in, out)
+	case "serve":
+		return cli.Serve.run(ctx, errOut)
+	case "pair":
+		return hostAdmin(ctx, cli.Pair.Socket, cli.Pair.Name, out, errOut)
+	case "revoke":
+		return hostAdmin(ctx, cli.Revoke.Socket, cli.Revoke.Name, out, errOut)
+	case "list":
+		return hostAdmin(ctx, cli.List.Socket, "", out, errOut)
+	default:
+		return cli.run(ctx, out, errOut)
+	}
+}
+
+func hostPositionalSet(ctx *kong.Context, name string) bool {
+	for _, step := range ctx.Path {
+		if step.Positional != nil && step.Positional.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+func (cli *hostedCLI) run(ctx *kong.Context, out, errOut io.Writer) int {
+	sub, set := ctx.Selected().Name, commandFlags(ctx)
+	start, attach := &cli.Start, &cli.Attach
+	var socket, runID string
+	var bad bool
 	switch sub {
 	case "start":
 		socket = start.Socket
-		bad = bad || strings.TrimSpace(start.Prompt) == "" || set["request-id"] && !runtime.ValidRequestID(start.RequestID) || set["timeout"] && start.Timeout <= 0
+		bad = strings.TrimSpace(start.Prompt) == "" || set["request-id"] && !runtime.ValidRequestID(start.RequestID) || set["timeout"] && start.Timeout <= 0
 	case "attach":
-		socket = attach.Socket
-		bad = bad || strings.TrimSpace(attach.RunID) == "" || set["after"] && attach.After < 0
-	default:
-		bad = bad || (sub == "cancel" || ctx.Command() != "") && strings.TrimSpace(run.RunID) == ""
+		socket, runID = attach.Socket, attach.RunID
+		bad = strings.TrimSpace(runID) == "" || attach.After < 0
+	case "status":
+		socket, runID = cli.Status.Socket, cli.Status.RunID
+		bad = hostPositionalSet(ctx, "run-id") && strings.TrimSpace(runID) == ""
+	case "cancel":
+		socket, runID = cli.Cancel.Socket, cli.Cancel.RunID
+		bad = strings.TrimSpace(runID) == ""
 	}
 	if bad {
-		return syntaxMisuse(errOut, hostContextSyntax(ctx))
+		return syntaxMisuse(errOut, contextSyntax(ctx))
 	}
 	rt := hostRuntime()
 	path, err := socketPath(rt, socket)
@@ -122,12 +152,12 @@ func hostRunCommand(sub string, args []string, out, errOut io.Writer) int {
 		}
 		return h.attach(attach.RunID, from, out)
 	case "status":
-		if run.RunID == "" {
+		if runID == "" {
 			return h.host()
 		}
-		return h.status(run.RunID)
+		return h.status(runID)
 	default:
-		return h.cancel(run.RunID)
+		return h.cancel(runID)
 	}
 }
 

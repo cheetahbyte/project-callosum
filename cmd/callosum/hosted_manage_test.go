@@ -156,7 +156,7 @@ func TestHostAssistantManageReportsHostsThatDoNotAnswer(t *testing.T) {
 		}
 		var out, diag bytes.Buffer
 		in := strings.NewReader(`{"credential":` + string(credential) + `,"request":` + request + `}`)
-		if code := hostAssistantCommand([]string{"--credential-file", "-", "manage"}, in, &out, &diag); code != 1 || out.Len() != 0 {
+		if code := hostCommandInput([]string{"assistant", "--credential-file", "-", "manage"}, in, &out, &diag); code != 1 || out.Len() != 0 {
 			t.Fatalf("%s = %d %q", request, code, out.String())
 		}
 		return diag.String()

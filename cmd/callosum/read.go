@@ -74,22 +74,3 @@ func readJSON(rt *runtime.Runtime, args []string, out, errOut io.Writer) int {
 	}
 	return shown(err, errOut)
 }
-
-// validRead reports whether args (after read) name a read view.
-func validRead(args []string) bool {
-	switch {
-	case len(args) == 1:
-		switch args[0] {
-		case "project-agent-chats", "project-agents", "projects", "threads", "conversations", "timeline", "assistants", "inbox", "readiness", "skills", "today", "feedback", "workspace-cleanup":
-			return true
-		}
-	case len(args) == 2:
-		if args[0] == "skills" {
-			return args[1] == "--user-only"
-		}
-		return args[0] == "feedback" || args[0] == "conversation" || args[0] == "run" || args[0] == "changes" || args[0] == "assistant" || args[0] == "decision" || args[0] == "screenshots"
-	case len(args) == 3:
-		return args[0] == "screenshot"
-	}
-	return false
-}

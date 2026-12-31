@@ -12,25 +12,19 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-const somaUsage = `Usage: callosum soma status [--json]
-       callosum soma connect [--json] [ENDPOINT]
-       callosum soma models [--json]
-       callosum soma use [--json] [--effort E] UPSTREAM MODEL
-       callosum soma use [--json] --account-default
-       callosum soma disconnect [--json]`
-
 type somaUseArgs struct {
 	AccountDefault bool
-	Effort         *string
-	Model          []string `arg:"" optional:""`
+	Effort         *string `placeholder:"E"`
+	Upstream       *string `arg:"" optional:"" placeholder:"UPSTREAM"`
+	Model          *string `arg:"" optional:"" placeholder:"MODEL"`
 }
 
 func (a somaUseArgs) request() (r somaRequest, ok bool) {
-	r.sub, r.args = "use", a.Model
+	r.sub = "use"
 	if a.AccountDefault {
-		return r, a.Effort == nil && len(a.Model) == 0
+		return r, a.Effort == nil && a.Upstream == nil && a.Model == nil
 	}
-	if len(a.Model) != 2 || blank(a.Model) {
+	if a.Upstream == nil || a.Model == nil || blank([]string{*a.Upstream, *a.Model}) {
 		return r, false
 	}
 	if a.Effort != nil {
@@ -39,14 +33,12 @@ func (a somaUseArgs) request() (r somaRequest, ok bool) {
 		}
 		r.effort = *a.Effort
 	}
-	r.upstream, r.model = a.Model[0], a.Model[1]
+	r.upstream, r.model = *a.Upstream, *a.Model
 	return r, true
 }
 
-// somaRequest is a parsed soma command line, local or for a paired host.
 type somaRequest struct {
 	sub                     string
-	args                    []string
 	upstream, model, effort string // of use; all "" to follow the account
 }
 
@@ -57,13 +49,13 @@ func somaCommand(args []string, out, errOut io.Writer) int {
 		JSON    bool
 		Status  struct{} `cmd:""`
 		Connect struct {
-			Endpoint *string `arg:"" optional:""`
+			Endpoint *string `arg:"" optional:"" placeholder:"ENDPOINT"`
 		} `cmd:""`
 		Models     struct{}    `cmd:""`
 		Use        somaUseArgs `cmd:""`
 		Disconnect struct{}    `cmd:""`
 	}
-	parsed, code := parseServiceSyntax(&cli, "callosum soma", somaUsage, args, out, errOut)
+	parsed, code := parseCLI("callosum soma", &cli, args, out, errOut)
 	if parsed == nil {
 		return code
 	}
@@ -74,13 +66,13 @@ func somaCommand(args []string, out, errOut io.Writer) int {
 		if cli.Connect.Endpoint != nil {
 			endpoint = *cli.Connect.Endpoint
 			if strings.TrimSpace(endpoint) == "" {
-				return syntaxMisuse(errOut, somaUsage)
+				return syntaxMisuse(errOut, contextSyntax(parsed))
 			}
 		}
 	case "use":
 		var ok bool
 		if r, ok = cli.Use.request(); !ok {
-			return syntaxMisuse(errOut, somaUsage)
+			return syntaxMisuse(errOut, contextSyntax(parsed))
 		}
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

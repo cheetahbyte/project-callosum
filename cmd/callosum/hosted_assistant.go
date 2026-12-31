@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/alecthomas/kong"
 	"github.com/cheetahbyte/project-callosum/internal/attachment"
 	"github.com/cheetahbyte/project-callosum/internal/desktop"
 	"github.com/cheetahbyte/project-callosum/internal/hosted/client"
@@ -34,16 +35,20 @@ type hostedAssistantRun struct {
 	RunID string `arg:""`
 }
 
+type hostCredentialFlags struct {
+	CredentialFile string `required:"" placeholder:"FILE"`
+}
+
 type hostedAssistantCLI struct {
-	CredentialFile string             `required:"" placeholder:"FILE"`
-	List           struct{}           `cmd:""`
-	Skills         struct{}           `cmd:""`
-	Manage         struct{}           `cmd:""`
-	ChatShow       hostedAssistantID  `cmd:""`
-	Stop           hostedAssistantID  `cmd:""`
-	ProjectTurns   hostedAssistantRun `cmd:""`
-	Screenshots    hostedAssistantRun `cmd:""`
-	Attachment     struct {
+	hostCredentialFlags
+	List         struct{}           `cmd:""`
+	Skills       struct{}           `cmd:""`
+	Manage       struct{}           `cmd:"" help:"Requires --credential-file -.\nstdin: {\"credential\": ENROLLMENT, \"request\": REQUEST}\nREQUEST actions and fields:\n  detail id · create name · remove id · remember id text · avatar id avatar\n  set-memory id memory revision\n  profile id · set-profile id instructions skills revision\n  projects · add-project id project_id · remove-project id project_id\n  assign id objective · end id responsibility_id\n  integrations · add-integration definition · test-integration server\n  remove-integration server · assign-integration id server\n  unassign-integration id server"`
+	ChatShow     hostedAssistantID  `cmd:""`
+	Stop         hostedAssistantID  `cmd:""`
+	ProjectTurns hostedAssistantRun `cmd:""`
+	Screenshots  hostedAssistantRun `cmd:""`
+	Attachment   struct {
 		Run   hostedAssistantRun `embed:""`
 		Index string             `arg:""`
 	} `cmd:""`
@@ -55,11 +60,9 @@ type hostedAssistantCLI struct {
 		Attach    []string `sep:"none" placeholder:"FILE"`
 		Skill     []string `sep:"none" placeholder:"NAME"`
 		RequestID string   `placeholder:"ID"`
-		Upstream  string   `placeholder:"U"`
-		Model     string   `placeholder:"M"`
-		Effort    string   `placeholder:"E"`
-		ID        string   `arg:""`
-		Message   string   `arg:""`
+		modelFlags
+		ID      string `arg:""`
+		Message string `arg:""`
 	} `cmd:""`
 }
 
@@ -69,21 +72,14 @@ const maxCredential = 64 << 10
 // hostTransferTimeout bounds sending or receiving attachments.
 const hostTransferTimeout = 10 * time.Minute
 
-// hostAssistantCommand runs `callosum host assistant ...` against a paired
-// host. It only translates the command line and renders what the host says.
-func hostAssistantCommand(args []string, in io.Reader, out, errOut io.Writer) int {
-	var cli hostedAssistantCLI
-	ctx, code := parseHostCLI("callosum host assistant", &cli, args, out, errOut)
-	if ctx == nil {
-		return code
-	}
+func (cli *hostedAssistantCLI) run(ctx *kong.Context, in io.Reader, out, errOut io.Writer) int {
 	sub := ctx.Selected().Name
-	usageError := func() int { return syntaxMisuse(errOut, hostContextSyntax(ctx)) }
-	if hostBlankFlag(ctx) {
-		return usageError()
-	}
+	usageError := func() int { return syntaxMisuse(errOut, contextSyntax(ctx)) }
 	if sub == "manage" {
-		return hostManageCommand(cli.CredentialFile, in, out, errOut)
+		if cli.CredentialFile != "-" {
+			return usageError()
+		}
+		return hostManageCommand(in, out, errOut)
 	}
 	var pos []string
 	var index int

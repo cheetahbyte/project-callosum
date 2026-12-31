@@ -11,22 +11,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/alecthomas/kong"
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
-
-const projectUsage = `Usage: callosum project create NAME
-       callosum project attach NAME
-       callosum project list
-       callosum project status [NAME]
-       callosum project agent add ASSISTANT [PROJECT]
-       callosum project agent remove ASSISTANT [PROJECT]
-       callosum project chat [--json] [--id ID] [--timeout DURATION] [--upstream U] [--model M] [--effort E] [--questions] [--skill NAME] [--attach FILE]... ASSISTANT MESSAGE
-       callosum project assign [--json] [--id ID] [--timeout DURATION] [--upstream U] [--model M] [--effort E] [--name NAME] [--machine TARGET] [--worktree [--revision REV] [--branch NAME]] ASSISTANT INSTRUCTION
-       callosum project takeover ASSISTANT CONVERSATION_ID
-       callosum project turn [--json] [--id ID] [--timeout DURATION] [--upstream U] [--model M] [--effort E] ASSISTANT CONVERSATION_ID MESSAGE
-       callosum project who CONVERSATION_ID
-       callosum project machine development|testing [local|COMPUTER/WORKSPACE|--clear]`
 
 type projectNameArgs struct {
 	Name string `arg:""`
@@ -43,12 +31,9 @@ type projectConversationArgs struct {
 }
 
 type projectRunFlags struct {
-	JSON     bool
-	ID       string
-	Timeout  time.Duration `placeholder:"DURATION"`
-	Upstream string
-	Model    string
-	Effort   string
+	JSON       bool
+	runFlags   `embed:""`
+	modelFlags `embed:""`
 }
 
 type projectCLI struct {
@@ -76,7 +61,7 @@ type projectCLI struct {
 		Machine     string `placeholder:"TARGET"`
 		Worktree    bool
 		Revision    string `placeholder:"REV"`
-		Branch      string
+		Branch      string `placeholder:"NAME"`
 		Assistant   string `arg:""`
 		Instruction string `arg:""`
 	} `cmd:""`
@@ -96,49 +81,14 @@ type projectCLI struct {
 	} `cmd:""`
 }
 
-func projectSyntaxArgs(args []string) []string {
-	if len(args) == 0 {
-		return args
-	}
-	switch args[0] {
-	case "chat", "assign", "turn":
-	default:
-		return args
-	}
-	// The previous parser treated everything after the assistant as literal text.
-	normalized := []string{args[0]}
-	for i := 1; i < len(args); i++ {
-		arg := args[i]
-		if arg == "--" || arg == "--help" || arg == "-h" {
-			return append(normalized, args[i:]...)
-		}
-		if arg == "-" || !strings.HasPrefix(arg, "-") {
-			return append(append(normalized, "--"), args[i:]...)
-		}
-		name, _, inline := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(arg, "-"), "-"), "=")
-		if !strings.HasPrefix(arg, "--") {
-			arg = "-" + arg
-		}
-		normalized = append(normalized, arg)
-		if !inline && i+1 < len(args) {
-			switch name {
-			case "id", "timeout", "upstream", "model", "effort", "skill", "attach", "name", "machine", "revision", "branch":
-				i++
-				normalized = append(normalized, args[i])
-			}
-		}
-	}
-	return normalized
-}
-
 func projectCommand(args []string, out, errOut io.Writer) int {
 	var cli projectCLI
-	parsed, code := parseServiceSyntax(&cli, "callosum project", projectUsage, projectSyntaxArgs(args), out, errOut)
+	parsed, code := parseCLI("callosum project", &cli, args, out, errOut)
 	if parsed == nil {
 		return code
 	}
 	if parsed.Selected() == nil {
-		return syntaxMisuse(errOut, projectUsage)
+		return syntaxMisuse(errOut, contextSyntax(parsed))
 	}
 	set := commandFlags(parsed)
 	sub := parsed.Selected().Name
@@ -163,7 +113,7 @@ func projectCommand(args []string, out, errOut io.Writer) int {
 		}
 		sub = "agent"
 	case "agent":
-		return syntaxMisuse(errOut, projectUsage)
+		return syntaxMisuse(errOut, contextSyntax(parsed))
 	case "who":
 		pos = []string{cli.Who.ConversationID}
 	case "takeover":
@@ -171,20 +121,20 @@ func projectCommand(args []string, out, errOut io.Writer) int {
 	case "machine":
 		m := cli.Machine
 		if strings.TrimSpace(m.Role) == "" {
-			return syntaxMisuse(errOut, projectUsage)
+			return syntaxMisuse(errOut, contextSyntax(parsed))
 		}
 		if set["clear"] && (!m.Clear || m.Target != nil) || m.Target != nil && strings.TrimSpace(*m.Target) == "" {
-			return syntaxMisuse(errOut, projectUsage)
+			return syntaxMisuse(errOut, contextSyntax(parsed))
 		}
 		if m.Target == nil {
 			return projectMachine(m.Role, "", m.Clear, out, errOut)
 		}
 		return projectMachine(m.Role, *m.Target, true, out, errOut)
 	case "assign", "turn", "chat":
-		return runProjectCommand(&cli, sub, set, out, errOut)
+		return runProjectCommand(&cli, parsed, sub, set, out, errOut)
 	}
 	if blank(pos) {
-		return syntaxMisuse(errOut, projectUsage)
+		return syntaxMisuse(errOut, contextSyntax(parsed))
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), inspectTimeout)
 	defer cancel()
@@ -195,7 +145,7 @@ func projectCommand(args []string, out, errOut io.Writer) int {
 	return writeJSON(view, out, errOut)
 }
 
-func runProjectCommand(cli *projectCLI, sub string, set map[string]bool, out, errOut io.Writer) int {
+func runProjectCommand(cli *projectCLI, parsed *kong.Context, sub string, set map[string]bool, out, errOut io.Writer) int {
 	var pos []string
 	var run *projectRunFlags
 	var opt runtime.AgentRunOptions
@@ -203,7 +153,7 @@ func runProjectCommand(cli *projectCLI, sub string, set map[string]bool, out, er
 	case "assign":
 		a := cli.Assign
 		if !validPlacementFlags(set, a.Worktree, a.Revision, a.Branch, a.Name, a.Machine) {
-			return syntaxMisuse(errOut, projectUsage)
+			return syntaxMisuse(errOut, contextSyntax(parsed))
 		}
 		pos, run = []string{a.Assistant, a.Instruction}, &a.Run
 		opt.Name, opt.Machine = a.Name, a.Machine
@@ -213,7 +163,7 @@ func runProjectCommand(cli *projectCLI, sub string, set map[string]bool, out, er
 	default:
 		c := cli.Chat
 		if len(c.Skill) > 1 || set["skill"] && strings.TrimSpace(skillFlags(c.Skill).single()) == "" {
-			return syntaxMisuse(errOut, projectUsage)
+			return syntaxMisuse(errOut, contextSyntax(parsed))
 		}
 		pos, run = []string{c.Assistant, c.Message}, &c.Run
 		opt.Skill = skillFlags(c.Skill).single()
@@ -221,19 +171,19 @@ func runProjectCommand(cli *projectCLI, sub string, set map[string]bool, out, er
 		var attachments attachFlags
 		for _, path := range c.Attach {
 			if attachments.Set(path) != nil {
-				return syntaxMisuse(errOut, projectUsage)
+				return syntaxMisuse(errOut, contextSyntax(parsed))
 			}
 		}
 		opt.Attachments = attachments
 	}
 	if blank(pos) {
-		return syntaxMisuse(errOut, projectUsage)
+		return syntaxMisuse(errOut, contextSyntax(parsed))
 	}
 
-	if invalidRunTimeout(set, run.Timeout) || set["id"] && strings.TrimSpace(run.ID) == "" || set["upstream"] && strings.TrimSpace(run.Upstream) == "" || set["model"] && strings.TrimSpace(run.Model) == "" || set["effort"] && strings.TrimSpace(run.Effort) == "" {
-		return syntaxMisuse(errOut, projectUsage)
+	if invalidRunTimeout(set, run.Timeout) || set["request-id"] && strings.TrimSpace(run.RequestID) == "" || set["upstream"] && strings.TrimSpace(run.Upstream) == "" || set["model"] && strings.TrimSpace(run.Model) == "" || set["effort"] && strings.TrimSpace(run.Effort) == "" {
+		return syntaxMisuse(errOut, contextSyntax(parsed))
 	}
-	opt.ID = run.ID
+	opt.ID = run.RequestID
 	opt.Model = choice{upstream: run.Upstream, model: run.Model, effort: run.Effort}.request(inference.Budget{})
 	return projectAgentRun(hostRuntime(), sub, pos, opt, run.Timeout, run.JSON, out, errOut)
 }

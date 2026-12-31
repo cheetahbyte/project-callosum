@@ -1,14 +1,10 @@
 package main
 
 import (
-	"fmt"
 	"io"
 	"os"
-
 	"strings"
 	"time"
-
-	"github.com/alecthomas/kong"
 )
 
 type assistantNameArg struct {
@@ -74,11 +70,11 @@ type assistantCLI struct {
 	Remove assistantNameArg `cmd:"" help:"Archive an assistant without deleting its history."`
 	Avatar struct {
 		ID         string   `arg:""`
-		Appearance []string `arg:"" help:"SHAPE MATERIAL COLOR, or JSON after an initial --."`
+		Appearance []string `arg:"" help:"SHAPE MATERIAL COLOR, or JSON after --."`
 	} `cmd:"" help:"Set an assistant's appearance."`
 	Profile struct {
 		ID  string `arg:""`
-		Set bool   `help:"Replace the profile from JSON on stdin (after ID)."`
+		Set bool   `help:"Replace the profile from JSON on stdin."`
 	} `cmd:"" help:"Read or replace an assistant profile."`
 	Remember struct {
 		assistantNameArg
@@ -130,76 +126,39 @@ type assistantTriggerWatchArgs struct {
 	Timeout *time.Duration `help:"Limit each investigation's duration."`
 }
 
-const assistantUsage = "Usage: callosum assistant <command> [flags]"
-
 func assistantCommand(args []string, out, diag io.Writer) int {
 	var cli assistantCLI
-	helped := false
-	parser, err := kong.New(&cli, kong.Name("callosum assistant"), kong.Writers(out, io.Discard),
-		kong.Exit(func(int) { helped = true }), kong.HelpOptions{Compact: true, NoExpandSubcommands: true})
-	if err != nil {
-		_, _ = fmt.Fprintln(diag, "callosum: could not initialize assistant commands")
-		return 1
+	ctx, code := parseCLI("callosum assistant", &cli, args, out, diag)
+	if ctx == nil {
+		return code
 	}
-	var node *kong.Node
-	if len(args) > 0 {
-		for _, child := range parser.Model.Children {
-			if child.Name == args[0] {
-				node = child
-				break
-			}
-		}
-	}
-	invalid := func() int {
-		if node == nil {
-			_, _ = fmt.Fprintln(diag, assistantUsage)
-			_, _ = fmt.Fprintln(diag, `Run "callosum assistant --help" for commands.`)
-		} else {
-			_, _ = fmt.Fprintln(diag, "Usage: callosum assistant", node.Summary())
-			_, _ = fmt.Fprintf(diag, "Run %q for more information.\n", "callosum assistant "+node.Name+" --help")
-		}
-		return 2
-	}
+	invalid := func() int { return syntaxMisuse(diag, contextSyntax(ctx)) }
+	node := ctx.Selected()
 	if node == nil {
-		if len(args) > 0 && (args[0] == "--help" || args[0] == "-h") {
-			if _, helpErr := parser.Parse([]string{"--help"}); helped {
-				return 0
-			} else if helpErr != nil {
-				return 1
-			}
-		}
 		return invalid()
 	}
-	rest := args[1:]
-	normalized, ok := assistantKongArgs(node, rest)
-	if !ok {
-		return invalid()
-	}
-	_, err = parser.Parse(append([]string{node.Name}, normalized...))
-	if helped {
-		return 0
-	}
-	if err != nil {
-		return invalid()
-	}
-	return cli.run(node.Name, rest, out, diag, invalid)
+	delimited := node.Name == "avatar" && (len(args) > 1 && args[1] == "--" || len(args) > 2 && args[2] == "--")
+	return cli.run(node.Name, delimited, out, diag, invalid)
 }
 
-func (cli *assistantCLI) run(sub string, rest []string, out, diag io.Writer, invalid func() int) int {
+func (cli *assistantCLI) run(sub string, delimited bool, out, diag io.Writer, invalid func() int) int {
 	switch sub {
 	case "on-event", "event-rules", "remove-event-rule", "events", "watch-build", "on-commit", "repeat", "unrepeat", "repeats", "serve", "listen-events", "watch", "inbox":
 		return cli.runAutomation(sub, out, diag, invalid)
 	case "create", "remove", "avatar", "remember", "assign", "end", "status", "trigger", "schedule":
-		return cli.runAction(sub, rest, out, diag, invalid)
+		return cli.runAction(sub, delimited, out, diag, invalid)
 	case "profile":
+		if blank([]string{cli.Profile.ID}) {
+			return invalid()
+		}
 		return assistantProfileCommand(cli.Profile.ID, cli.Profile.Set, os.Stdin, out, diag)
 	case "memory-path":
 		if blank([]string{cli.MemoryPath.Name}) {
 			return invalid()
 		}
-		return memoryCommand([]string{sub, cli.MemoryPath.Name}, out, diag)
+		return memoryPathCommand(cli.MemoryPath.Name, out, diag)
 	case "migrate-files":
-		return memoryCommand([]string{sub}, out, diag)
+		return migrateFilesCommand(out, diag)
 	case "ask":
 		if blank([]string{cli.Ask.Name, cli.Ask.Prompt}) {
 			return invalid()
@@ -249,13 +208,22 @@ func (cli *assistantCLI) runAutomation(sub string, out, diag io.Writer, invalid 
 		if blank([]string{c.ID}) || !assistantTimeoutValid(c.Timeout) {
 			return invalid()
 		}
-		return commitWatchCommand(c.ID, assistantValue(c.Timeout), out, diag)
-	case "repeat", "unrepeat", "repeats", "serve":
+		return commitWatchCommand(c, out, diag)
+	case "repeat":
 		c := cli.Repeat
-		if sub == "repeat" && (blank([]string{c.ID}) || c.Every <= 0 || c.Timeout <= 0) || sub == "unrepeat" && blank([]string{cli.Unrepeat.ID}) {
+		if blank([]string{c.ID}) || c.Every <= 0 || c.Timeout <= 0 {
 			return invalid()
 		}
-		return repeatCommand(sub, c, cli.Unrepeat.ID, out, diag)
+		return repeatCommand(c, out, diag)
+	case "unrepeat":
+		if blank([]string{cli.Unrepeat.ID}) {
+			return invalid()
+		}
+		return unrepeatCommand(cli.Unrepeat.ID, out, diag)
+	case "repeats":
+		return repeatsCommand(out, diag)
+	case "serve":
+		return serveRepeats(hostRuntime(), diag)
 	case "watch":
 		return watchCommand(out, diag)
 	case "inbox":
@@ -265,7 +233,7 @@ func (cli *assistantCLI) runAutomation(sub string, out, diag io.Writer, invalid 
 	}
 }
 
-func (cli *assistantCLI) runAction(sub string, rest []string, out, diag io.Writer, invalid func() int) int {
+func (cli *assistantCLI) runAction(sub string, delimited bool, out, diag io.Writer, invalid func() int) int {
 	var pos []string
 	switch sub {
 	case "create":
@@ -274,7 +242,7 @@ func (cli *assistantCLI) runAction(sub string, rest []string, out, diag io.Write
 		pos = []string{cli.Remove.Name}
 	case "avatar":
 		a := cli.Avatar
-		if len(a.Appearance) != 3 && (len(a.Appearance) != 1 || len(rest) == 0 || rest[0] != "--") {
+		if len(a.Appearance) != 3 && (len(a.Appearance) != 1 || !delimited) {
 			return invalid()
 		}
 		pos = append([]string{a.ID}, a.Appearance...)
@@ -286,15 +254,19 @@ func (cli *assistantCLI) runAction(sub string, rest []string, out, diag io.Write
 		pos = []string{cli.End.ID}
 	case "status":
 		pos = []string{cli.Status.Name}
-	case "trigger", "schedule":
-		c := cli.Schedule
-		if sub == "trigger" {
-			c.assistantTriggerArgs = cli.Trigger
-		}
-		if blank([]string{c.ID}) || !assistantChoiceValid(c.assistantModelFlags) || sub == "trigger" && !assistantTimeoutValid(c.Timeout) {
+	case "trigger":
+		c := cli.Trigger
+		if blank([]string{c.ID}) || !assistantChoiceValid(c.assistantModelFlags) || !assistantTimeoutValid(c.Timeout) {
 			return invalid()
 		}
-		return assistantTrigger(sub, c, out, diag)
+		return assistantTrigger(c, out, diag)
+	case "schedule":
+		c := cli.Schedule
+		at, err := time.Parse(time.RFC3339, c.At)
+		if err != nil || at.IsZero() || blank([]string{c.ID, c.TriggerID}) || !assistantChoiceValid(c.assistantModelFlags) || c.StartWithin <= 0 || assistantValue(c.Timeout) <= 0 {
+			return invalid()
+		}
+		return scheduleAssistantWork(c, at, out, diag)
 	default:
 		return invalid()
 	}
@@ -322,33 +294,3 @@ func assistantChoiceValid(c assistantModelFlags, extra ...*string) bool {
 }
 
 func assistantTimeoutValid(d *time.Duration) bool { return d == nil || *d > 0 }
-
-// Preserve legacy flag spelling and the boundary after which tokens are literal.
-func assistantKongArgs(node *kong.Node, args []string) ([]string, bool) {
-	switch node.Name {
-	case "profile":
-		if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
-			return []string{"--help"}, true
-		}
-		return args, (len(args) == 1 || len(args) == 2 && args[1] == "--set") && !strings.HasPrefix(args[0], "-") && !blank(args[:1])
-	case "ask", "remove-event-rule", "watch-build", "memory-path", "inbox", "watch", "migrate-files", "event-rules":
-		if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
-			return []string{"--help"}, true
-		}
-		if node.Name == "memory-path" && len(args) > 0 && strings.HasPrefix(args[0], "-") {
-			return nil, false
-		}
-		return append([]string{"--"}, args...), true
-	}
-	prefix, rest, separated, help, ok := splitFlagPrefix(node.Flags, args)
-	if !ok {
-		return nil, false
-	}
-	if help {
-		return []string{"--help"}, !strings.Contains(rest[0], "=")
-	}
-	if separated || len(rest) > 0 {
-		prefix = append(prefix, "--")
-	}
-	return append(prefix, rest...), true
-}

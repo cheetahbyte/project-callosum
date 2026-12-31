@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/alecthomas/kong"
 	"github.com/cheetahbyte/project-callosum/internal/hosted"
 	"github.com/cheetahbyte/project-callosum/internal/hosted/client"
 	"github.com/cheetahbyte/project-callosum/internal/inference"
@@ -16,45 +17,29 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-func hostAccessCommand(sub string, args []string, out, errOut io.Writer) int {
-	var serve struct {
-		Socket             string `placeholder:"PATH"`
-		Listen             string `placeholder:"HOST:PORT"`
-		TLSCert            string `placeholder:"PATH"`
-		TLSKey             string `placeholder:"PATH"`
-		SomaIssuer         string `placeholder:"URL"`
-		SomaAccount        string `placeholder:"USER"`
-		SomaRequestSigning bool
-	}
-	var named struct {
-		Socket string `placeholder:"PATH"`
-		Name   string `arg:""`
-	}
-	var list struct {
-		Socket string `placeholder:"PATH"`
-	}
-	var grammar any
-	var socket *string
-	switch sub {
-	case "serve":
-		grammar, socket = &serve, &serve.Socket
-	case "list":
-		grammar, socket = &list, &list.Socket
-	default:
-		grammar, socket = &named, &named.Socket
-	}
-	ctx, code := parseHostCLI("callosum host "+sub, grammar, args, out, errOut)
-	if ctx == nil {
-		return code
-	}
+type hostServeFlags struct {
+	hostSocketFlags
+	Listen             string `placeholder:"HOST:PORT"`
+	TLSCert            string `placeholder:"PATH"`
+	TLSKey             string `placeholder:"PATH"`
+	SomaIssuer         string `placeholder:"URL"`
+	SomaAccount        string `placeholder:"USER"`
+	SomaRequestSigning bool
+}
+
+type hostNamedClient struct {
+	hostSocketFlags
+	Name string `arg:""`
+}
+
+func (serve hostServeFlags) run(ctx *kong.Context, errOut io.Writer) int {
 	set := commandFlags(ctx)
 	issuer, account, requestSigning := serve.SomaIssuer, serve.SomaAccount, serve.SomaRequestSigning
-	if set["socket"] && strings.TrimSpace(*socket) == "" ||
-		(sub == "pair" || sub == "revoke") && strings.TrimSpace(named.Name) == "" ||
+	if set["socket"] && strings.TrimSpace(serve.Socket) == "" ||
 		set["listen"] && strings.TrimSpace(serve.Listen) == "" ||
 		set["tls-cert"] != set["tls-key"] ||
-		set["tls-cert"] && (!set["listen"] || strings.TrimSpace(serve.TLSCert) == "" || strings.TrimSpace(serve.TLSKey) == "") {
-		return syntaxMisuse(errOut, hostContextSyntax(ctx))
+		set["tls-cert"] && (!set["listen"] || blank([]string{serve.TLSCert, serve.TLSKey})) {
+		return syntaxMisuse(errOut, contextSyntax(ctx))
 	}
 	cfg := hosted.RemoteConfig{Address: serve.Listen, CertPath: serve.TLSCert, KeyPath: serve.TLSKey}
 	var delegation *runtime.SomaDelegation
@@ -75,15 +60,10 @@ func hostAccessCommand(sub string, args []string, out, errOut io.Writer) int {
 		delegation = &runtime.SomaDelegation{Issuer: issuer, Account: strings.TrimSpace(account), Keys: keys, RequestSigning: requestSigning}
 	}
 	rt := hostRuntimeWithDelegation(delegation)
-	path, err := socketPath(rt, *socket)
+	path, err := socketPath(rt, serve.Socket)
 	if err != nil {
 		_, _ = fmt.Fprintln(errOut, "callosum:", err)
 		return 1
-	}
-	if sub != "serve" {
-		c := client.New(path)
-		defer c.CloseIdleConnections()
-		return runHostAdmin(c, sub, named.Name, out, errOut)
 	}
 	var remoteCfg *hosted.RemoteConfig
 	if cfg.Address != "" {
@@ -92,7 +72,18 @@ func hostAccessCommand(sub string, args []string, out, errOut io.Writer) int {
 	return serveHost(rt, path, remoteCfg, errOut)
 }
 
-func runHostAdmin(c *client.Client, sub, name string, out, errOut io.Writer) int {
+func hostAdmin(cli *kong.Context, socket, name string, out, errOut io.Writer) int {
+	sub := cli.Selected().Name
+	if sub != "list" && strings.TrimSpace(name) == "" {
+		return syntaxMisuse(errOut, contextSyntax(cli))
+	}
+	path, err := socketPath(hostRuntime(), socket)
+	if err != nil {
+		_, _ = fmt.Fprintln(errOut, "callosum:", err)
+		return 1
+	}
+	c := client.New(path)
+	defer c.CloseIdleConnections()
 	ctx, cancel := context.WithTimeout(context.Background(), hostCallTimeout)
 	defer cancel()
 	switch sub {

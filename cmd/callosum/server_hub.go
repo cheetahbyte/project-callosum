@@ -8,13 +8,14 @@ import (
 	"io"
 	"strings"
 
+	"github.com/alecthomas/kong"
 	"github.com/cheetahbyte/project-callosum/internal/managed"
 )
 
 type serverHubArgs struct {
 	Install struct {
 		serverNameArg
-		Listen string `required:""`
+		Listen string `required:"" placeholder:"IP:PORT"`
 	} `cmd:""`
 	Invite    serverInviteArgs `cmd:""`
 	Computers serverNameArg    `cmd:""`
@@ -24,7 +25,8 @@ type serverHubArgs struct {
 	Uninstall serverNameArg    `cmd:""`
 }
 
-func serverHubCommand(ctx context.Context, verb string, args serverHubArgs, out, errOut io.Writer) int {
+func serverHubCommand(ctx context.Context, parsed *kong.Context, args serverHubArgs, out, errOut io.Writer) int {
+	verb := parsed.Selected().Name
 	var pos []string
 	switch verb {
 	case "install":
@@ -41,11 +43,11 @@ func serverHubCommand(ctx context.Context, verb string, args serverHubArgs, out,
 		pos = []string{args.Uninstall.Name}
 	}
 	if blank(pos) {
-		return syntaxMisuse(errOut, serverUsage)
+		return syntaxMisuse(errOut, contextSyntax(parsed))
 	}
 	act := hubAction(ctx, verb, pos, args.Install.Listen, out, errOut)
 	if act == nil {
-		return syntaxMisuse(errOut, serverUsage)
+		return syntaxMisuse(errOut, contextSyntax(parsed))
 	}
 	return administer(verb != "status" && verb != "list", act, errOut)
 }

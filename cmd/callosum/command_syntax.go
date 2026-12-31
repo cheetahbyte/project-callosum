@@ -1,52 +1,119 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
-	"strconv"
 	"strings"
+	"time"
 
 	"github.com/alecthomas/kong"
 )
 
-// parseServiceSyntax never reports Kong errors: they can contain private arguments.
-func parseServiceSyntax(model any, name, usage string, args []string, out, errOut io.Writer) (*kong.Context, int) {
-	helped := false
-	parser, err := kong.New(model, kong.Name(name), kong.Writers(io.Discard, io.Discard), kong.Exit(func(int) {}), kong.Help(func(_ kong.HelpOptions, ctx *kong.Context) error {
-		helped = true
-		if selected := ctx.Selected(); selected != nil {
-			prefix := selected.FullPath()
-			var lines []string
-			for _, line := range strings.Split(usage, "\n") {
-				line = strings.TrimSpace(strings.TrimPrefix(line, "Usage:"))
-				if line == prefix || strings.HasPrefix(line, prefix+" ") {
-					lines = append(lines, line)
-				}
-			}
-			if len(lines) > 0 {
-				return writeSyntax(out, "Usage: "+strings.Join(lines, "\n       "))
-			}
-		}
-		return writeSyntax(out, usage)
-	}))
+type modelFlags struct {
+	Upstream string `placeholder:"U"`
+	Model    string `placeholder:"M"`
+	Effort   string `placeholder:"E"`
+}
+type runFlags struct {
+	RequestID string        `name:"request-id" placeholder:"ID"`
+	Timeout   time.Duration `placeholder:"DURATION"`
+}
+
+var errCLIHelp = errors.New("help requested")
+
+func newCLI(name string, grammar any, options ...kong.Option) *kong.Kong {
+	options = append(options, kong.Name(name), kong.Writers(io.Discard, io.Discard), kong.Help(func(kong.HelpOptions, *kong.Context) error { return errCLIHelp }))
+	parser, err := kong.New(grammar, options...)
 	if err != nil {
 		panic(err)
 	}
-	ctx, err := parser.Parse(args)
-	switch {
-	case helped:
-		// Kong may continue validation after the help hook returns.
-		return nil, 0
-	case err != nil:
-		return nil, syntaxMisuse(errOut, usage)
-	default:
-		return ctx, 0
-	}
+	return parser
 }
 
-func writeSyntax(out io.Writer, usage string) error {
-	_, err := fmt.Fprintln(out, usage)
-	return err
+// Kong errors may contain private arguments. Only print the static grammar.
+func parseCLI(name string, grammar any, args []string, out, errOut io.Writer) (*kong.Context, int) {
+	parser := newCLI(name, grammar)
+	ctx, err := parser.Parse(args)
+	if err == nil {
+		return ctx, 0
+	}
+	node := parser.Model.Node
+	var parseErr *kong.ParseError
+	if errors.As(err, &parseErr) && parseErr.Context != nil {
+		ctx = parseErr.Context
+	}
+	if ctx != nil && ctx.Selected() != nil {
+		node = ctx.Selected()
+	}
+	syntax := commandSyntax(node)
+	if errors.Is(err, errCLIHelp) {
+		if node.Help != "" {
+			syntax += "\n" + node.Help
+		}
+		return nil, printText(out, syntax)
+	}
+	return nil, syntaxMisuse(errOut, syntax)
+}
+
+func contextSyntax(ctx *kong.Context) string {
+	if selected := ctx.Selected(); selected != nil {
+		return commandSyntax(selected)
+	}
+	return commandSyntax(ctx.Model.Node)
+}
+
+func commandSyntax(node *kong.Node) string {
+	var lines []string
+	var visit func(*kong.Node)
+	visit = func(n *kong.Node) {
+		if len(n.Children) == 0 {
+			lines = append(lines, syntaxLine(n))
+			return
+		}
+		for _, child := range n.Children {
+			if !child.Hidden {
+				visit(child)
+			}
+		}
+	}
+	visit(node)
+	return "Usage: " + strings.Join(lines, "\n       ")
+}
+
+func syntaxLine(node *kong.Node) string {
+	var parts []string
+	for current := node; current != nil; current = current.Parent {
+		line := []string{current.Name}
+		for _, flag := range current.Flags {
+			if flag.Name == "help" || flag.Hidden {
+				continue
+			}
+			label := "--" + flag.Name
+			if !flag.IsBool() {
+				label += " " + flag.FormatPlaceHolder()
+			}
+			line = append(line, argumentLabel(label, flag.Required, flag.IsCumulative()))
+		}
+		parts = append(line, parts...)
+	}
+	for _, arg := range node.Positional {
+		label := arg.Tag.PlaceHolder
+		if label == "" {
+			label = strings.ToUpper(strings.ReplaceAll(arg.Name, "-", "_"))
+		}
+		parts = append(parts, argumentLabel(label, arg.Required, arg.IsCumulative()))
+	}
+	return strings.Join(parts, " ")
+}
+func argumentLabel(label string, required, repeated bool) string {
+	if !required {
+		label = "[" + label + "]"
+	}
+	if repeated {
+		label += "..."
+	}
+	return label
 }
 
 func syntaxMisuse(errOut io.Writer, usage string) int {
@@ -62,65 +129,4 @@ func commandFlags(ctx *kong.Context) map[string]bool {
 		}
 	}
 	return set
-}
-
-// Normalize only the flag prefix: stop at the first positional, accept single
-// dashes, and consume flag-like values (including --) for non-booleans.
-func splitFlagPrefix(flags []*kong.Flag, args []string) (prefix, rest []string, separated, help, ok bool) {
-	byName := make(map[string]*kong.Flag, len(flags))
-	for _, f := range flags {
-		byName[f.Name] = f
-	}
-	for i := 0; i < len(args); i++ {
-		arg := args[i]
-		if arg == "--" {
-			return prefix, args[i+1:], true, false, true
-		}
-		if len(arg) < 2 || arg[0] != '-' {
-			return prefix, args[i:], false, false, true
-		}
-		name, value, inline := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(arg, "-"), "-"), "=")
-		if name == "h" || name == "help" {
-			return prefix, args[i:], false, true, true
-		}
-		f := byName[name]
-		if f == nil {
-			return nil, nil, false, false, false
-		}
-		if !f.IsBool() && !inline {
-			i++
-			if i == len(args) {
-				return nil, nil, false, false, false
-			}
-			value, inline = args[i], true
-		}
-		token, valid := flagToken(f, value, inline)
-		if !valid {
-			return nil, nil, false, false, false
-		}
-		prefix = append(prefix, token)
-	}
-	return prefix, nil, false, false, true
-}
-
-func flagToken(flag *kong.Flag, value string, hasValue bool) (string, bool) {
-	token := "--" + flag.Name
-	if !hasValue {
-		return token, true
-	}
-	switch {
-	case flag.IsBool():
-		b, err := strconv.ParseBool(value)
-		if err != nil {
-			return "", false
-		}
-		value = strconv.FormatBool(b)
-	case flag.Name == "limit":
-		n, err := strconv.ParseInt(value, 0, strconv.IntSize)
-		if err != nil {
-			return "", false
-		}
-		value = strconv.FormatInt(n, 10)
-	}
-	return token + "=" + value, true
 }

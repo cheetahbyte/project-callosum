@@ -15,28 +15,12 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/remote"
 )
 
-const hostManageSyntax = "Usage: callosum host assistant --credential-file - manage"
-
-const hostManageActions = `stdin: {"credential": ENROLLMENT, "request": REQUEST}
-REQUEST actions and fields:
-  detail id · create name · remove id · remember id text · avatar id avatar
-  set-memory id memory revision
-  profile id · set-profile id instructions skills revision
-  projects · add-project id project_id · remove-project id project_id
-  assign id objective · end id responsibility_id
-  integrations · add-integration definition · test-integration server
-  remove-integration server · assign-integration id server
-  unassign-integration id server`
-
 // maxManageInput bounds the credential and the largest request a host takes.
 const maxManageInput = maxCredential + 1<<20
 
 // hostManageCommand runs `callosum host assistant ... manage`. Its input
 // may hold secrets, so errors never quote it.
-func hostManageCommand(file string, in io.Reader, out, errOut io.Writer) int {
-	if file != "-" {
-		return syntaxMisuse(errOut, hostManageSyntax)
-	}
+func hostManageCommand(in io.Reader, out, errOut io.Writer) int {
 	var input struct {
 		Credential json.RawMessage    `json:"credential"`
 		Request    wire.ManageRequest `json:"request"`

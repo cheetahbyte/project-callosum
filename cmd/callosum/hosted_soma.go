@@ -8,17 +8,18 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/alecthomas/kong"
 	"github.com/cheetahbyte/project-callosum/internal/hosted/client"
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
 type hostedSomaCLI struct {
-	CredentialFile string   `required:"" placeholder:"FILE"`
-	Status         struct{} `cmd:""`
-	Models         struct{} `cmd:""`
-	Disconnect     struct{} `cmd:""`
-	Connect        struct {
+	hostCredentialFlags
+	Status     struct{} `cmd:""`
+	Models     struct{} `cmd:""`
+	Disconnect struct{} `cmd:""`
+	Connect    struct {
 		Endpoint string `arg:"" optional:""`
 	} `cmd:""`
 	Enroll struct {
@@ -36,20 +37,13 @@ type hostedSomaCLI struct {
 	} `cmd:""`
 }
 
-// hostSomaCommand runs `callosum host soma ...` against a paired host. The
-// sign-in belongs to the host; this prints what the host reports.
-func hostSomaCommand(args []string, in io.Reader, out, errOut io.Writer) int {
-	var cli hostedSomaCLI
-	ctx, code := parseHostCLI("callosum host soma", &cli, args, out, errOut)
-	if ctx == nil {
-		return code
-	}
+func (cli *hostedSomaCLI) run(ctx *kong.Context, in io.Reader, out, errOut io.Writer) int {
 	sub := ctx.Selected().Name
-	bad := hostBlankFlag(ctx)
+	var bad bool
 	var expiry int64
 	switch sub {
 	case "enroll":
-		if ctx.Command() != "enroll <key>" {
+		if hostPositionalSet(ctx, "credential-expires-at") {
 			var err error
 			expiry, err = strconv.ParseInt(cli.Enroll.CredentialExpiresAt, 10, 64)
 			bad = bad || err != nil || expiry < 0
@@ -58,16 +52,16 @@ func hostSomaCommand(args []string, in io.Reader, out, errOut io.Writer) int {
 	case "cancel":
 		bad = bad || strings.TrimSpace(cli.Cancel.SignInID) == ""
 	case "connect":
-		bad = bad || ctx.Command() != "connect" && strings.TrimSpace(cli.Connect.Endpoint) == ""
+		bad = bad || hostPositionalSet(ctx, "endpoint") && strings.TrimSpace(cli.Connect.Endpoint) == ""
 	case "use":
 		if cli.Use.AccountDefault {
-			bad = bad || ctx.Command() != "use" || commandFlags(ctx)["effort"]
+			bad = bad || hostPositionalSet(ctx, "upstream") || commandFlags(ctx)["effort"]
 		} else {
 			bad = bad || blank([]string{cli.Use.Upstream, cli.Use.Model})
 		}
 	}
 	if bad {
-		return syntaxMisuse(errOut, hostContextSyntax(ctx))
+		return syntaxMisuse(errOut, contextSyntax(ctx))
 	}
 	c, err := pairedClient(cli.CredentialFile, in)
 	if err != nil {

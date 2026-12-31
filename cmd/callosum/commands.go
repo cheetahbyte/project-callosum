@@ -10,35 +10,36 @@ import (
 )
 
 type cliCommand struct {
-	group, name, syntax string
-	run                 func([]string, io.Writer, io.Writer) int
+	group, name string
+	grammar     any
+	run         func([]string, io.Writer, io.Writer) int
 }
 
 func commands() []cliCommand {
 	return []cliCommand{
-		{"Chat", "resume", `[ID ["follow-up"]] | --context ID`, nil},
-		{"Chat", "handoff", `ID "prompt"`, nil},
-		{"Chat", "history", "RUN_ID | --path PATH", nil},
-		{"Chat", "ask", `RUN_ID "question"`, nil},
-		{"Chat", "steer", `RUN_ID "message"`, nil},
-		{"Chat", "question", "list | answer ID", questionCommand},
-		{"Management", "project", "", projectCommand},
-		{"Management", "assistant", "", assistantCommand},
-		{"Management", "workspace", "", workspaceCommand},
-		{"Management", "skills", "", nil},
-		{"Management", "integration", "", integrationCommand},
-		{"Management", "automation", "", automationCommand},
-		{"Runtime", "server", "", serverCommand},
-		{"Runtime", "host", "", hostCommand},
-		{"Runtime", "computer", "", func(args []string, out, errOut io.Writer) int { return computercli.Run(args, os.Stdin, out, errOut) }},
-		{"Runtime", "runtime", "", runtimeServiceCommand},
-		{"Runtime", "device", "", deviceCommand},
-		{"Runtime", "soma", "", somaCommand},
-		{"Other", "config", "[--upstream U] [--model M] [--effort E]", nil},
-		{"Other", "models", "--json", modelsCommand},
-		{"Other", "usage", "--json", usageCommand},
-		{"Other", "read", readSyntax, nil},
-		{"Other", "completion", "bash | fish | zsh", completionCommand},
+		{"Chat", "resume", &resumeArgs{}, nil},
+		{"Chat", "handoff", &handoffArgs{}, nil},
+		{"Chat", "history", &historyArgs{}, nil},
+		{"Chat", "ask", &askArgs{}, nil},
+		{"Chat", "steer", &steerArgs{}, nil},
+		{"Chat", "question", nil, questionCommand},
+		{"Management", "project", nil, projectCommand},
+		{"Management", "assistant", nil, assistantCommand},
+		{"Management", "workspace", nil, workspaceCommand},
+		{"Management", "skills", nil, nil},
+		{"Management", "integration", nil, integrationCommand},
+		{"Management", "automation", nil, automationCommand},
+		{"Runtime", "server", nil, serverCommand},
+		{"Runtime", "host", nil, hostCommand},
+		{"Runtime", "computer", nil, func(args []string, out, errOut io.Writer) int { return computercli.Run(args, os.Stdin, out, errOut) }},
+		{"Runtime", "runtime", nil, runtimeServiceCommand},
+		{"Runtime", "device", nil, deviceCommand},
+		{"Runtime", "soma", nil, somaCommand},
+		{"Other", "config", &modelFlags{}, nil},
+		{"Other", "models", nil, modelsCommand},
+		{"Other", "usage", nil, usageCommand},
+		{"Other", "read", &readCLI{}, nil},
+		{"Other", "completion", nil, completionCommand},
 	}
 }
 
@@ -51,11 +52,36 @@ func lookupCommand(name string) (cliCommand, bool) {
 	return cliCommand{}, false
 }
 
-const readSyntax = `project-agent-chats | project-agents | projects | threads
-  conversations | conversation ID | run RUN_ID | changes PATH | timeline
-  inbox | assistants | assistant NAME | decision RUN_ID | readiness
-  skills [--user-only] | today | feedback [WORKSPACE] | workspace-cleanup
-  screenshots RUN_ID | screenshot RUN_ID OPERATION_ID`
+type resumeArgs struct {
+	Context  bool
+	ID       string `arg:"" optional:""`
+	FollowUp string `arg:"" optional:"" placeholder:"follow-up"`
+}
+type historyArgs struct {
+	Path bool
+	ID   string `arg:"" placeholder:"RUN_ID|PATH"`
+}
+type handoffArgs struct {
+	ID     string `arg:""`
+	Prompt string `arg:""`
+}
+type askArgs struct {
+	RunID    string `arg:""`
+	Question string `arg:""`
+}
+type steerArgs struct {
+	RunID   string `arg:""`
+	Message string `arg:""`
+}
+
+func (cmd cliCommand) parser() *kong.Kong {
+	grammar := cmd.grammar
+	if grammar == nil {
+		grammar = &struct{}{}
+	}
+
+	return newCLI("callosum "+cmd.name, grammar, kong.NoDefaultHelp())
+}
 
 var usage string
 
@@ -75,10 +101,7 @@ func rootUsage() string {
 		}
 		b.WriteString(cmd.name)
 	}
-	parser, err := kong.New(&promptFlags{}, kong.NoDefaultHelp())
-	if err != nil {
-		panic(err)
-	}
+	parser := newCLI("callosum", &promptFlags{}, kong.NoDefaultHelp())
 	b.WriteString("\n\nFlags")
 	width := 0
 	for _, flag := range parser.Model.Flags {
@@ -93,23 +116,26 @@ func rootUsage() string {
 	return b.String()
 }
 func completionCommand(args []string, out, errOut io.Writer) int {
+	var cli struct {
+		Shell string `arg:"" enum:"bash,fish,zsh" placeholder:"bash|fish|zsh"`
+	}
+	parsed, code := parseCLI("callosum completion", &cli, args, out, errOut)
+	if parsed == nil {
+		return code
+	}
 	var names []string
 	for _, cmd := range commands() {
 		names = append(names, cmd.name)
 	}
 	words := strings.Join(names, " ")
-	if len(args) == 1 {
-		switch args[0] {
-		case "bash":
-			return printText(out, `complete -W '`+words+`' callosum`)
-		case "fish":
-			return printText(out, `complete -c callosum -n __fish_use_subcommand -f -a '`+words+`'`)
-		case "zsh":
-			return printText(out, `compdef '_arguments "1:command:(`+words+`)"' callosum`)
-		}
+	switch cli.Shell {
+	case "bash":
+		return printText(out, `complete -W '`+words+`' callosum`)
+	case "fish":
+		return printText(out, `complete -c callosum -n __fish_use_subcommand -f -a '`+words+`'`)
+	default:
+		return printText(out, `compdef '_arguments "1:command:(`+words+`)"' callosum`)
 	}
-	_, _ = io.WriteString(errOut, "Usage: callosum completion bash | fish | zsh\n")
-	return 2
 }
 func dispatchCommand(args []string, out, errOut io.Writer) (int, bool) {
 	if len(args) == 0 {
@@ -119,8 +145,17 @@ func dispatchCommand(args []string, out, errOut io.Writer) (int, bool) {
 	if !found {
 		return 0, false
 	}
-	if len(args) == 2 && (args[1] == "--help" || args[1] == "-h") && (cmd.syntax != "" || cmd.run == nil) {
-		return printText(out, strings.TrimSpace("Usage: callosum "+cmd.name+" "+cmd.syntax)), true
+	if cmd.run == nil && len(args) >= 2 && (args[len(args)-1] == "--help" || args[len(args)-1] == "-h") && (len(args) == 2 || cmd.name == "read" && len(args) == 3) {
+		node := cmd.parser().Model.Node
+		if len(args) == 3 {
+			for _, child := range node.Children {
+				if child.Name == args[1] {
+					node = child
+					break
+				}
+			}
+		}
+		return printText(out, commandSyntax(node)), true
 	}
 	if cmd.run == nil {
 		return 0, false

@@ -2,34 +2,27 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"io"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 )
 
-const integrationUsage = `Usage: callosum integration list
-       callosum integration add ABSOLUTE_FILE
-       callosum integration test SERVER
-       callosum integration remove SERVER
-       callosum integration assign SERVER ASSISTANT_ID
-       callosum integration unassign SERVER ASSISTANT_ID`
-
 type integrationServer struct {
-	Server string `arg:""`
+	Server string `arg:"" placeholder:"SERVER"`
 }
 type integrationAssignment struct {
-	Server      string `arg:""`
-	AssistantID string `arg:""`
+	Server      string `arg:"" placeholder:"SERVER"`
+	AssistantID string `arg:"" placeholder:"ASSISTANT_ID"`
 }
 
 type integrationCLI struct {
 	List struct{} `cmd:""`
 	Add  struct {
-		File string `arg:""`
+		File string `arg:"" placeholder:"ABSOLUTE_FILE"`
 	} `cmd:""`
 	Test     integrationServer     `cmd:""`
 	Remove   integrationServer     `cmd:""`
@@ -39,7 +32,7 @@ type integrationCLI struct {
 
 func integrationCommand(args []string, out, errOut io.Writer) int {
 	var cli integrationCLI
-	parsed, code := parseServiceSyntax(&cli, "callosum integration", integrationUsage, args, out, errOut)
+	parsed, code := parseCLI("callosum integration", &cli, args, out, errOut)
 	if parsed == nil {
 		return code
 	}
@@ -57,12 +50,10 @@ func integrationCommand(args []string, out, errOut io.Writer) int {
 	case "unassign":
 		value, assistantID = cli.Unassign.Server, cli.Unassign.AssistantID
 	}
-	if blank(args[1:]) {
-		return syntaxMisuse(errOut, integrationUsage)
-	}
-	if action == "add" && !filepath.IsAbs(value) {
-		_, _ = fmt.Fprintln(errOut, "callosum: the MCP definition path must be absolute")
-		return 2
+	if (action != "list" && strings.TrimSpace(value) == "") ||
+		((action == "assign" || action == "unassign") && strings.TrimSpace(assistantID) == "") ||
+		(action == "add" && !filepath.IsAbs(value)) {
+		return syntaxMisuse(errOut, contextSyntax(parsed))
 	}
 
 	timeout := inspectTimeout

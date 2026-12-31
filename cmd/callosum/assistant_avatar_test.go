@@ -11,7 +11,7 @@ func TestAssistantAvatarCLIReadsCustomAndReplacesItWithPreset(t *testing.T) {
 	t.Setenv("CALLOSUM_HOME", t.TempDir())
 	id := field(t, assistantOK(t, "create", "ada"), "assistant=")
 	const definition = `{"body":{"path":"M20 20L80 20L80 80L20 80Z"},"eyes":{"x":50,"y":45,"spacing":18,"scale":1.1},"material":"fluffy","color":"#8b5cf6"}`
-	wantParts(t, assistantOK(t, "avatar", "--", id, definition), "avatar="+id)
+	wantParts(t, assistantOK(t, "avatar", id, "--", definition), "avatar="+id)
 	read := func() string {
 		t.Helper()
 		var out, diag bytes.Buffer

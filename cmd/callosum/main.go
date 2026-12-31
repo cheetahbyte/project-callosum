@@ -55,9 +55,16 @@ func parse(args []string) (c command, help, ok bool) {
 		return c, true, false
 	}
 	var flags promptFlags
-	rest, set, separated, help, ok := parsePromptFlags(args, &flags)
-	if !ok || help {
-		return c, help, false
+	set := parsePromptFlags(args, &flags)
+	// Even --help=false must not submit a prompt.
+	if set == nil || set["help"] {
+		return c, set["help"], false
+	}
+	rest := flags.Args
+	// Kong preserves the leading separator on passthrough arguments.
+	separated := len(rest) > 0 && rest[0] == "--"
+	if separated {
+		rest = rest[1:]
 	}
 	c = command{
 		args: rest, ephemeral: flags.Ephemeral, timeout: flags.Timeout,
@@ -175,7 +182,7 @@ func runWithSavedChat(args []string, out, errOut io.Writer, savedChat savedChatR
 		return printUsage(out)
 	case !ok:
 		if c.sub == "read" {
-			return syntaxMisuse(errOut, "Usage: callosum read "+readSyntax)
+			return syntaxMisuse(errOut, commandSyntax(newCLI("callosum read", &readCLI{}).Model.Node))
 		}
 		_, _ = fmt.Fprintln(errOut, usage)
 		return 2
@@ -454,28 +461,35 @@ func line(errOut *strings.Builder, event inference.Event) {
 	}
 }
 
-func modelsCommand(args []string, out, errOut io.Writer) int {
-	if len(args) != 1 || args[0] != "--json" {
-		_, _ = fmt.Fprintln(errOut, usage)
-		return 2
+func jsonCommand(name string, args []string, out, errOut io.Writer) int {
+	var cli struct {
+		JSON bool `required:""`
+	}
+	parsed, code := parseCLI("callosum "+name, &cli, args, out, errOut)
+	if parsed == nil {
+		return code
+	}
+	if !cli.JSON {
+		return syntaxMisuse(errOut, contextSyntax(parsed))
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	if err := json.NewEncoder(out).Encode(hostRuntime().ModelCatalog(ctx)); err != nil {
+	rt := hostRuntime()
+	var result any
+	if name == "models" {
+		result = rt.ModelCatalog(ctx)
+	} else {
+		result = rt.ProviderUsage(ctx)
+	}
+	if err := json.NewEncoder(out).Encode(result); err != nil {
 		return 1
 	}
 	return 0
 }
 
+func modelsCommand(args []string, out, errOut io.Writer) int {
+	return jsonCommand("models", args, out, errOut)
+}
 func usageCommand(args []string, out, errOut io.Writer) int {
-	if len(args) != 1 || args[0] != "--json" {
-		_, _ = fmt.Fprintln(errOut, "Usage: callosum usage --json")
-		return 2
-	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer stop()
-	if err := json.NewEncoder(out).Encode(hostRuntime().ProviderUsage(ctx)); err != nil {
-		return 1
-	}
-	return 0
+	return jsonCommand("usage", args, out, errOut)
 }

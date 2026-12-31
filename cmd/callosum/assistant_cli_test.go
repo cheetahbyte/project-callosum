@@ -23,7 +23,10 @@ func TestAssistantParseErrorsDoNotEchoValues(t *testing.T) {
 		{"chat", "--attach", private},
 		{"find", "--limit=" + private, "query"},
 		{"followup", "--timeout=" + private, "id", "prompt"},
+		{"schedule", "--at", private, "--trigger-id", "t", "--start-within", "1m", "--timeout", "1m", "id"},
 		{"repeat", "--every", private, "--timeout", "1m", "id"},
+		{"avatar", "id", private},
+		{"profile", "--set", " ", private},
 		{"on-commit", "--timeout", private, "id"},
 	} {
 		out, diag, code := assistantRun(t, args...)

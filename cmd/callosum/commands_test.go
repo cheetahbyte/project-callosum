@@ -30,8 +30,9 @@ func TestCommandDiscovery(t *testing.T) {
 
 func TestAutomationLiteralArgs(t *testing.T) {
 	args := []string{"--request-id", "example", "--at", "2027-01-01T10:00:00+01:00", "--start-within", "1m", "--timeout", "5m", "--cwd", "/tmp", "--", "/bin/echo", "--help", "--", "literal"}
-	req, help, err := parseAutomation(args)
-	if err != nil || help || !slices.Equal(req.Argv, args[11:]) {
-		t.Fatalf("argv %q help %v err %v", req.Argv, help, err)
+	var diag strings.Builder
+	req, code := parseAutomation(append([]string{"run"}, args...), &diag, &diag)
+	if code != 0 || !slices.Equal(req.Argv, args[11:]) {
+		t.Fatalf("argv %q code %v diag %v", req.Argv, code, diag.String())
 	}
 }

@@ -65,8 +65,9 @@ func TestIntegrationCommandRefusalsDoNotEchoPaths(t *testing.T) {
 	}{
 		{[]string{"list", missing}, 2, "Usage:"},
 		{[]string{"assign", missing}, 2, "Usage:"},
+		{[]string{"assign", missing, " "}, 2, "Usage: callosum integration assign SERVER ASSISTANT_ID\n"},
 		{[]string{missing}, 2, "Usage:"},
-		{[]string{"add", "private-definition.json"}, 2, "absolute"},
+		{[]string{"add", "private-definition.json"}, 2, "Usage: callosum integration add ABSOLUTE_FILE\n"},
 		{[]string{"add", missing}, 1, "cannot be found"},
 		{[]string{"test", missing}, 1, "no integration"},
 	} {

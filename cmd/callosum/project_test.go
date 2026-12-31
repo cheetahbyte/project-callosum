@@ -79,14 +79,14 @@ func TestProjectCommandTakesOverDirectWorkAndReportsJSON(t *testing.T) {
 		Version int                  `json:"version"`
 		Run     runtime.AgentRunItem `json:"run"`
 	}
-	projectJSON(t, &turned, "turn", "--json", "--id", "t1", "--timeout", "30s", "ada", conv, "finish the refactor")
+	projectJSON(t, &turned, "turn", "--json", "--request-id", "t1", "--timeout", "30s", "ada", conv, "finish the refactor")
 	if turned.Run.Outcome != "completed" || turned.Run.ConversationID != conv || turned.Run.RequestID != runtime.AgentTurnRequestPrefix+"t1" {
 		t.Fatalf("turn = %+v", turned)
 	}
 	var assigned struct {
 		Run runtime.AgentRunItem `json:"run"`
 	}
-	projectJSON(t, &assigned, "assign", "--json", "--id", "a1", "ada", "update the changelog")
+	projectJSON(t, &assigned, "assign", "--json", "--request-id", "a1", "ada", "update the changelog")
 	if assigned.Run.Outcome != "completed" || assigned.Run.ConversationID == conv {
 		t.Fatalf("assign = %+v, want a completed run in a new conversation", assigned)
 	}
@@ -137,6 +137,8 @@ func TestProjectCommandRejectsMisuse(t *testing.T) {
 	for _, args := range [][]string{
 		{}, {"create"}, {"create", " "}, {"agent", "add"}, {"agent", "grant", "ada"}, {"assign", "ada"},
 		{"takeover", "ada"}, {"turn", "ada", "c"}, {"status", "a", "b"}, {"create", "--json", "x"}, {"bogus"},
+		{"assign", "--revision", "main", "ada", "review"}, {"chat", "--request-id=", "ada", "review"},
+		{"chat", "-json", "ada", "review"}, {"machine", "development", "local", "--clear"},
 	} {
 		if _, _, code := projectRun(t, args...); code != 2 {
 			t.Errorf("project %q: status %d, want 2", args, code)
@@ -183,7 +185,7 @@ func TestProjectChatUsesExplicitUpstreamWithoutShellDefault(t *testing.T) {
 		t.Fatalf("missing default: status %d, stderr %q", code, diag)
 	}
 	putDesktopSkill(t, ".", "release", "---\nname: release\ndescription: Release\n---\nPROJECT_RELEASE_BODY\n")
-	if out, diag, code := projectRun(t, "chat", "--upstream", "fixture", "--model", "fixture-model", "--skill", "release", "ada", "hello"); code != 0 || out != "done" {
+	if out, diag, code := projectRun(t, "chat", "--upstream", "fixture", "--model", "fixture-model", "--skill", "release", "ada", "--", "--hello"); code != 0 || out != "done" {
 		t.Fatalf("explicit target: status %d, stdout %q, stderr %q", code, out, diag)
 	}
 	if reqs := gateway.requests(); len(reqs) != 1 || gateway.lastUpstream() != "fixture" || reqs[0].Model != "fixture-model" || !strings.Contains(reqs[0].System, "PROJECT_RELEASE_BODY") {
@@ -326,7 +328,7 @@ func TestProjectAssignmentCLIIsolatesWorkAndRefusesBusySource(t *testing.T) {
 		t.Fatalf("busy assignment: %d %s", code, diag)
 	}
 	var work agentRunView
-	projectJSON(t, &work, "assign", "--json", "--id", "isolated", "--name", "Second session", "--worktree", "--revision", head, "--branch", "cli-assignment", "ada", "separate task")
+	projectJSON(t, &work, "assign", "--json", "--request-id", "isolated", "--name", "Second session", "--worktree", "--revision", head, "--branch", "cli-assignment", "ada", "separate task")
 	if work.Run.Outcome != "completed" || len(gateway.requests()) != 2 {
 		t.Fatalf("assignment = %+v, requests = %d", work, len(gateway.requests()))
 	}

@@ -14,19 +14,19 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-func assistantTrigger(sub string, c assistantScheduleArgs, out, errOut io.Writer) int {
+func (c assistantTriggerArgs) options() runtime.TriggerOptions {
+	return runtime.TriggerOptions{TriggerID: c.TriggerID, Model: choice{model: assistantValue(c.Model), effort: assistantValue(c.Effort)}.request(inference.Budget{})}
+}
+
+func assistantTrigger(c assistantTriggerArgs, out, errOut io.Writer) int {
 	rt := hostRuntime()
-	timeout := assistantValue(c.Timeout)
-	opt := runtime.TriggerOptions{TriggerID: c.TriggerID, Model: choice{model: assistantValue(c.Model), effort: assistantValue(c.Effort)}.request(inference.Budget{})}
-	if sub == "trigger" {
-		return runAssistantWork(func(ctx context.Context, observe func(runtime.Event)) (runtime.AssistantWork, inference.Result, error) {
-			opt.Observe = observe
-			ctx, cancel := runtime.RunContext(ctx, timeout)
-			defer cancel()
-			return rt.Trigger(ctx, c.ID, opt)
-		}, out, errOut)
-	}
-	return scheduleAssistantWork(rt, c.ID, c.At, runtime.CheckInOptions{TriggerOptions: opt, StartWithin: c.StartWithin, Timeout: timeout}, out, errOut)
+	return runAssistantWork(func(ctx context.Context, observe func(runtime.Event)) (runtime.AssistantWork, inference.Result, error) {
+		opt := c.options()
+		opt.Observe = observe
+		ctx, cancel := runtime.RunContext(ctx, assistantValue(c.Timeout))
+		defer cancel()
+		return rt.Trigger(ctx, c.ID, opt)
+	}, out, errOut)
 }
 
 func assistantAction(sub string, pos []string, out, errOut io.Writer) int {
@@ -121,19 +121,15 @@ func ended(r runtime.Responsibility, err error) ([]string, error) {
 	return []string{fmt.Sprintf("responsibility=%s assistant=%s state=ended ended=%s", r.ID, r.AssistantID, stamp(r.EndedAt))}, err
 }
 
-func scheduleAssistantWork(rt *runtime.Runtime, responsibilityID, atText string, opt runtime.CheckInOptions, out, errOut io.Writer) int {
-	at, err := time.Parse(time.RFC3339, atText)
-	if err != nil {
-		_, _ = fmt.Fprintln(errOut, "callosum: --at requires an RFC3339 time")
-		return 2
-	}
-	opt.At = at
+func scheduleAssistantWork(c assistantScheduleArgs, at time.Time, out, errOut io.Writer) int {
+	rt := hostRuntime()
+	opt := runtime.CheckInOptions{TriggerOptions: c.options(), At: at, StartWithin: c.StartWithin, Timeout: assistantValue(c.Timeout)}
 	opt.Waiting = func(w runtime.CheckInWindow) {
 		_, _ = fmt.Fprintf(errOut, "check-in state=waiting due=%s deadline=%s\n", w.At.Format(time.RFC3339Nano), w.Deadline.Format(time.RFC3339Nano))
 	}
 	return runAssistantWork(func(ctx context.Context, observe func(runtime.Event)) (runtime.AssistantWork, inference.Result, error) {
 		opt.Observe = observe
-		return rt.ScheduleCheckIn(ctx, responsibilityID, opt)
+		return rt.ScheduleCheckIn(ctx, c.ID, opt)
 	}, out, errOut)
 }
 

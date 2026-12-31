@@ -13,28 +13,31 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-func repeatCommand(sub string, c assistantRepeatArgs, unrepeatID string, out, errOut io.Writer) int {
-	rt := hostRuntime()
-	if sub == "serve" {
-		return serveRepeats(rt, errOut)
-	}
+func repeatCommand(c assistantRepeatArgs, out, errOut io.Writer) int {
 	ctx, cancel := context.WithTimeout(context.Background(), inspectTimeout)
 	defer cancel()
-	var err error
-	var schedules []runtime.RepeatSchedule
-	switch sub {
-	case "repeat":
-		var saved runtime.RepeatSchedule
-		saved, err = rt.Repeat(ctx, c.ID, c.Every, c.Timeout)
-		schedules = append(schedules, saved)
-	case "unrepeat":
-		err = rt.Unrepeat(ctx, unrepeatID)
-		if err == nil {
-			_, err = fmt.Fprintln(out, "schedule=removed")
-		}
-	case "repeats":
-		schedules, err = rt.Repeats(ctx)
+	saved, err := hostRuntime().Repeat(ctx, c.ID, c.Every, c.Timeout)
+	return printRepeats([]runtime.RepeatSchedule{saved}, err, out, errOut)
+}
+
+func unrepeatCommand(id string, out, errOut io.Writer) int {
+	ctx, cancel := context.WithTimeout(context.Background(), inspectTimeout)
+	defer cancel()
+	if err := hostRuntime().Unrepeat(ctx, id); err != nil {
+		_, _ = fmt.Fprintln(errOut, "callosum:", errText(err))
+		return 1
 	}
+	return printText(out, "schedule=removed")
+}
+
+func repeatsCommand(out, errOut io.Writer) int {
+	ctx, cancel := context.WithTimeout(context.Background(), inspectTimeout)
+	defer cancel()
+	schedules, err := hostRuntime().Repeats(ctx)
+	return printRepeats(schedules, err, out, errOut)
+}
+
+func printRepeats(schedules []runtime.RepeatSchedule, err error, out, errOut io.Writer) int {
 	if err != nil {
 		_, _ = fmt.Fprintln(errOut, "callosum:", errText(err))
 		return 1

@@ -13,25 +13,13 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/managed"
 )
 
-const serverUsage = `Usage: callosum server init --address TAILSCALE_IP [--first-port PORT]
-       callosum server user add NAME
-       callosum server status
-       callosum server invite NAME DEVICE
-       callosum server hub install NAME --listen IP:PORT
-       callosum server hub invite NAME DEVICE
-       callosum server hub status NAME
-       callosum server hub computers NAME
-       callosum server hub restart NAME
-       callosum server hub uninstall NAME
-       callosum server hub list`
-
 type serverNameArg struct {
-	Name string `arg:""`
+	Name string `arg:"" placeholder:"NAME"`
 }
 
 type serverInviteArgs struct {
-	Name   string `arg:""`
-	Device string `arg:""`
+	Name   string `arg:"" placeholder:"NAME"`
+	Device string `arg:"" placeholder:"DEVICE"`
 }
 
 // managedInstallation is replaced only by tests.
@@ -42,8 +30,8 @@ var managedInstallation = managed.System
 func serverCommand(args []string, out, errOut io.Writer) int {
 	var cli struct {
 		Init struct {
-			Address   string `required:""`
-			FirstPort int    `default:"8443"`
+			Address   string `required:"" placeholder:"TAILSCALE_IP"`
+			FirstPort int    `default:"8443" placeholder:"PORT"`
 		} `cmd:""`
 		User struct {
 			Add serverNameArg `cmd:""`
@@ -52,7 +40,7 @@ func serverCommand(args []string, out, errOut io.Writer) int {
 		Invite serverInviteArgs `cmd:""`
 		Hub    serverHubArgs    `cmd:""`
 	}
-	parsed, code := parseServiceSyntax(&cli, "callosum server", serverUsage, args, out, errOut)
+	parsed, code := parseCLI("callosum server", &cli, args, out, errOut)
 	if parsed == nil {
 		return code
 	}
@@ -80,10 +68,10 @@ func serverCommand(args []string, out, errOut io.Writer) int {
 			}
 		}
 	default:
-		return serverHubCommand(ctx, strings.TrimPrefix(parsed.Selected().Path(), "hub "), cli.Hub, out, errOut)
+		return serverHubCommand(ctx, parsed, cli.Hub, out, errOut)
 	}
 	if act == nil {
-		return syntaxMisuse(errOut, serverUsage)
+		return syntaxMisuse(errOut, contextSyntax(parsed))
 	}
 	return administer(command != "status", act, errOut)
 }

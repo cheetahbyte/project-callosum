@@ -7,13 +7,11 @@ import (
 	"io"
 	"os"
 	"os/signal"
-	"slices"
 	"strconv"
 	"sync"
 	"syscall"
 	"time"
 
-	"github.com/alecthomas/kong"
 	"github.com/cheetahbyte/project-callosum/internal/automation"
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
@@ -24,46 +22,21 @@ import (
 // file only parses flags, maps Ctrl-C to cancellation and picks an exit
 // status. Nothing here reads model configuration.
 
-const automationHelp = `Usage: callosum automation run --request-id ID --at TIME --start-within DURATION
-           --timeout DURATION --cwd DIR -- /path/to/executable [ARG...]
+type automationCLI struct {
+	Run struct {
+		RequestID   string        `name:"request-id" required:"" placeholder:"ID"`
+		At          string        `required:"" placeholder:"TIME"`
+		StartWithin time.Duration `required:"" placeholder:"DURATION"`
+		Timeout     time.Duration `required:"" placeholder:"DURATION"`
+		Cwd         string        `required:"" placeholder:"DIR"`
+		Argv        []string      `arg:"" passthrough:"partial" placeholder:"-- EXECUTABLE [ARG]"`
+	} `cmd:""`
+}
 
-Launches one exact command once, at TIME (RFC 3339 with a UTC offset), if
-it can start before TIME plus the start window. No model is involved and
-no flag or grant is needed. This process owns the run: keep it running
-until it reports an outcome; if it exits, nothing launches. The command
-runs as your OS user with your native access: the working directory is not
-a sandbox. It gets the literal arguments, no shell, no PATH lookup, closed
-stdin and an empty environment. Its output is shown here, at most 64 KiB
-per stream, and never saved; history keeps a fingerprint of the command,
-not the command. Status lines go to stderr. A failure is reported, never
-retried.
-
-Resending a request ID reports the original run without launching or
-waiting. A request ID used for other input is refused.
-
-Exit status: 0 when the command exited zero and that outcome was saved (or
-a resend's original run did); 130 when stopped by Ctrl-C; 2 when the
-request was invalid and nothing was accepted; otherwise 1.`
-
-var errAutomationUsage = errors.New("automation run accepts only --request-id, --at, --start-within, --timeout and --cwd, " +
-	"then -- and the command (see callosum automation run --help)")
-
-// automationCommand runs `callosum automation ARGS`.
 func automationCommand(args []string, out, errOut io.Writer) int {
-	if len(args) == 0 || args[0] != "run" {
-		if len(args) > 0 && (args[0] == "--help" || args[0] == "-h") {
-			return printText(out, automationHelp)
-		}
-		_, _ = fmt.Fprintln(errOut, "callosum: the only automation command is run (see callosum automation run --help)")
-		return 2
-	}
-	req, help, err := parseAutomation(args[1:])
-	if help {
-		return printText(out, automationHelp)
-	}
-	if err != nil {
-		_, _ = fmt.Fprintf(errOut, "callosum: %v; nothing was accepted\n", err)
-		return 2
+	req, code := parseAutomation(args, out, errOut)
+	if req.Argv == nil {
+		return code
 	}
 	errOut = &lockedWriter{w: errOut}
 	req.Stdout, req.Stderr = out, errOut
@@ -73,47 +46,22 @@ func automationCommand(args []string, out, errOut io.Writer) int {
 	return reportCommand(errOut, res, err)
 }
 
-// parseAutomation parses the flags of automation run. Errors never repeat
-// an argument, which may be private.
-func parseAutomation(args []string) (req runtime.CommandRequest, help bool, err error) {
-	var flags struct {
-		RequestID   string `name:"request-id"`
-		At          string
-		StartWithin time.Duration
-		Timeout     time.Duration
-		Cwd         string
+func parseAutomation(args []string, out, errOut io.Writer) (runtime.CommandRequest, int) {
+	var cli automationCLI
+	parsed, code := parseCLI("callosum automation", &cli, args, out, errOut)
+	if parsed == nil {
+		return runtime.CommandRequest{}, code
 	}
-	sep := slices.Index(args, "--")
-	prefix := args
-	if sep >= 0 {
-		prefix = args[:sep]
-	}
-	parser, e := kong.New(&flags, kong.NoDefaultHelp(), kong.Writers(io.Discard, io.Discard))
-	if e != nil {
-		panic(e)
-	}
-	if slices.Contains(prefix, "--help") || slices.Contains(prefix, "-h") {
-		return req, true, nil
-	}
-	ctx, e := parser.Parse(prefix)
-	if e != nil {
-		return req, false, errAutomationUsage
-	}
-	if sep < 0 || sep+1 == len(args) {
-		return req, false, errors.New("put the command after --, starting with the absolute path of its executable")
-	}
-	argv := args[sep+1:]
-	set := commandFlags(ctx)
-	for _, name := range []string{"request-id", "at", "start-within", "timeout", "cwd"} {
-		if !set[name] {
-			return req, false, fmt.Errorf("--%s is required", name)
-		}
+	flags := cli.Run
+	if len(flags.Argv) < 2 || flags.Argv[0] != "--" {
+		return runtime.CommandRequest{}, syntaxMisuse(errOut, contextSyntax(parsed))
 	}
 	when, err := automation.ParseAt(flags.At)
 	if err != nil {
-		return req, false, err
+		_, _ = fmt.Fprintf(errOut, "callosum: %v; nothing was accepted\n", err)
+		return runtime.CommandRequest{}, 2
 	}
-	return runtime.CommandRequest{RequestID: flags.RequestID, At: when, StartWithin: flags.StartWithin, Timeout: flags.Timeout, Cwd: flags.Cwd, Argv: argv}, false, nil
+	return runtime.CommandRequest{RequestID: flags.RequestID, At: when, StartWithin: flags.StartWithin, Timeout: flags.Timeout, Cwd: flags.Cwd, Argv: flags.Argv[1:]}, 0
 }
 
 func reportCommandEvent(w io.Writer, e runtime.CommandEvent) {

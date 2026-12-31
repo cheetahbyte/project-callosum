@@ -17,14 +17,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-const runtimeServiceUsage = `Usage: callosum runtime ensure
-       callosum runtime install
-       callosum runtime status
-       callosum runtime stop
-       callosum runtime start
-       callosum runtime restart
-       callosum runtime uninstall`
-
 // manageService is replaced only by tests.
 var manageService = background.Manage
 
@@ -44,7 +36,7 @@ func runtimeServiceCommand(args []string, out, errOut io.Writer) int {
 		Restart   struct{} `cmd:""`
 		Uninstall struct{} `cmd:""`
 	}
-	parsed, code := parseServiceSyntax(&cli, "callosum runtime", runtimeServiceUsage, args, out, errOut)
+	parsed, code := parseCLI("callosum runtime", &cli, args, out, errOut)
 	if parsed == nil {
 		return code
 	}
