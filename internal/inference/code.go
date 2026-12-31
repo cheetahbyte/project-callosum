@@ -15,7 +15,6 @@ import (
 // Limits of the code tool.
 const (
 	codeTool        = "code"
-	maxNestedCalls  = 64         // calls made by all scripts of one run
 	maxScriptBytes  = 32 << 10   // one script's source
 	maxScriptSteps  = 10_000_000 // Starlark steps of one script
 	maxScriptOutput = 56 << 10   // printed bytes kept of one script
@@ -29,7 +28,6 @@ const (
 )
 
 var (
-	errNestedLimit = fmt.Errorf("this run's limit of %d nested tool calls is spent; the call was not started", maxNestedCalls)
 	errNestedSteer = errors.New(steeredResult)
 	errNestedStore = errors.New("work history could not be saved")
 )
@@ -48,8 +46,8 @@ var scriptTools = func() []codemode.Tool {
 }()
 
 // runScript evaluates the script of code call c. Every call the script
-// makes is validated and decided like a call of a reply, charged to the
-// run's nested-call budget, and performed as its own operation under the
+// makes is validated and decided like a call of a reply, counted and
+// performed as its own operation under the
 // code operation info. It returns the code call's result; stopped reports
 // that work history could not be saved, and nothing more may run.
 func (r *run) runScript(ctx context.Context, s runInput, reqID string, c toolCall, info *ToolInfo, call toolHandler) (text string, isErr bool, outcome ToolOutcome, stopped bool) {
@@ -59,12 +57,6 @@ func (r *run) runScript(ctx context.Context, s runInput, reqID string, c toolCal
 	_ = json.Unmarshal(c.args, &a)
 	n := 0
 	nested := func(ctx context.Context, name string, raw json.RawMessage) (string, bool, error) {
-		r.mu.Lock()
-		spent := r.res.NestedCalls >= maxNestedCalls
-		r.mu.Unlock()
-		if spent {
-			return "", false, errNestedLimit
-		}
 		// The call ID holds the code operation's ID, which the model never
 		// sees, so it cannot collide with a call ID of the reply.
 		nc := newCall(codeTool+"/"+info.OperationID+"/"+strconv.Itoa(n), name, n, raw, nestedTools)

@@ -226,19 +226,17 @@ var (
 	grepSpec  = spec("grep", "Search the lines of text files in the workspace, recursively in name order, without following symlinks, entering .git, node_modules and similar directories, or reading binary or very large files. Returns path, line number and a bounded excerpt per match. Results are paged by next_offset; incomplete names a search budget that stopped it early.")
 	shellSpec = spec("shell", "Run a foreground command as the OS user with closed stdin and a clean environment. This is not a sandbox: the command can reach anything the user can, regardless of cwd. Returns status (exited, timeout, cancelled or launch_failed), exit_code when exited, bounded stdout and stderr, and whether output was truncated.")
 
-	codeSpec = spec(codeTool, "Run a Starlark (Python-like) script that calls the read-only tools as functions and returns only what it prints, "+
+	codeSpec = spec(codeTool, "Run a Starlark (Python-like) script that calls workspace tools as functions and returns only what it prints, "+
 		"so many or large results can be filtered, counted and combined without entering this conversation. "+
-		`tools.list, tools.read, tools.find and tools.grep take the same arguments as those tools, in order or by keyword, e.g. tools.read("go.mod") or tools.grep("TODO", glob="*.go"). `+
+		`tools.list, tools.read, tools.find, tools.grep, tools.write, tools.edit and tools.shell take the same arguments as those tools, in order, by keyword or as one dict, e.g. tools.read("go.mod") or tools.grep("TODO", glob="*.go"). `+
 		`Each returns the tool's result as a dict, e.g. r["content"], r["matches"], r.get("next_offset"), or {"error": reason} when that call fails. `+
 		"Return data with print(...); json.encode and json.decode are available. "+
-		"A script can only read the workspace through those four functions: it cannot write, run commands, load modules, or reach the network, environment or clock. "+
+		"Shell runs as the OS user. Completed changes persist even if the script fails. "+
 		"def, for, while and if work at top level; there is no recursion, import, try/except or class. "+
-		fmt.Sprintf("Calls run one at a time and each is checked and recorded like an ordinary call. A run may make %d such calls in total; a script stops after %d steps, %s of computing or %d MiB of memory, or when it tries a call beyond that, and its output is cut at %d bytes.",
-			maxNestedCalls, maxScriptSteps, maxScriptCompute, maxScriptMemory>>20, maxScriptOutput))
+		fmt.Sprintf("Calls run one at a time and each is checked and recorded like an ordinary call. A script stops after %d steps, %s of computing or %d MiB of memory, and its output is cut at %d bytes.",
+			maxScriptSteps, maxScriptCompute, maxScriptMemory>>20, maxScriptOutput))
 
-	// nestedTools are the tools a code script may call: the read-only
-	// workspace tools, and never code itself.
-	nestedTools = toolset{specs: []soma.ToolSpec{listSpec, readSpec, findSpec, grepSpec}, names: "list, read, find and grep"}
+	nestedTools = toolset{specs: []soma.ToolSpec{listSpec, readSpec, findSpec, grepSpec, writeSpec, editSpec, shellSpec}, names: "list, read, find, grep, write, edit and shell"}
 
 	// agentTools is what every agent run offers. Nothing turns code off.
 	agentTools = toolset{specs: []soma.ToolSpec{listSpec, readSpec, findSpec, grepSpec, codeSpec, writeSpec, editSpec, shellSpec}, names: "list, read, find, grep, code, write, edit and shell"}

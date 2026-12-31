@@ -81,6 +81,12 @@ func scriptError(err error) error {
 
 // encodeArgs builds the JSON arguments object of one call.
 func encodeArgs(t Tool, args starlark.Tuple, kwargs []starlark.Tuple) (json.RawMessage, error) {
+	if len(args) == 1 && len(kwargs) == 0 {
+		if d, ok := args[0].(*starlark.Dict); ok {
+			args = nil
+			kwargs = d.Items()
+		}
+	}
 	if len(args) > len(t.Params) {
 		return nil, fmt.Errorf("tools.%s takes at most %d positional arguments (%s), got %d", t.Name, len(t.Params), strings.Join(t.Params, ", "), len(args))
 	}
@@ -126,7 +132,10 @@ func encodeArgs(t Tool, args starlark.Tuple, kwargs []starlark.Tuple) (json.RawM
 		}
 	}
 	for _, kv := range kwargs {
-		name, _ := starlark.AsString(kv[0]) // keyword names are always strings
+		name, ok := starlark.AsString(kv[0])
+		if !ok {
+			return nil, fmt.Errorf("tools.%s argument names must be strings", t.Name)
+		}
 		if err := add(name, kv[1]); err != nil {
 			return nil, err
 		}

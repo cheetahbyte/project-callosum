@@ -252,7 +252,7 @@ A reply can carry up to ten nonempty regular files, each up to 20 MiB. `callosum
 
 ## Local tools
 
-Every prompt, `resume ID 'follow-up'` continuation, `handoff` and `--ephemeral` prompt is an agent run in the current directory with all local tools: `list`, `read`, `find`, `grep`, `code`, `write`, `edit` and `shell`. [Code Mode](specs/0003-tools-and-integrations.md#code-mode-0029) runs bounded Starlark scripts over the read-only workspace tools and returns only what the script prints. No flag enables them and no prompt approves a call: Callosum trusts its agents ([trusted agents](adr/0011-trusted-agents.md)). The former `--read-only`, `--allow-write` and `--allow-native` flags are unknown flags and a usage error. Run Callosum from the directory you want it to work in (adjust the path to the binary as needed):
+Every prompt, `resume ID 'follow-up'` continuation, `handoff` and `--ephemeral` prompt is an agent run in the current directory with all local tools: `list`, `read`, `find`, `grep`, `code`, `write`, `edit` and `shell`. [Code Mode](specs/0003-tools-and-integrations.md#code-mode-0029) runs bounded Starlark scripts over workspace tools, including write, edit and shell, and returns only what the script prints. Only the outer `code` counts toward `--max-calls`; nested calls have no count limit. Completed changes survive script failure. No flag enables them and no prompt approves a call: Callosum trusts its agents ([trusted agents](adr/0011-trusted-agents.md)). The former `--read-only`, `--allow-write` and `--allow-native` flags are unknown flags and a usage error. Run Callosum from the directory you want it to work in (adjust the path to the binary as needed):
 
 ```sh
 ./callosum --ephemeral 'Run the project tests and fix the first failure'

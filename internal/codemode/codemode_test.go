@@ -104,6 +104,7 @@ func TestBadCallShapesFailTheScriptWithoutReachingTheHost(t *testing.T) {
 	for name, script := range map[string]string{
 		"too many positional": `tools.read("a", 1, 2)`,
 		"repeated argument":   `tools.read("a", path="b")`,
+		"non-string key":      `tools.read({1:"a"})`,
 		"unsupported type":    `tools.read(["a"])`,
 		"fractional number":   `tools.read("a", 1.5)`,
 	} {

@@ -152,8 +152,6 @@ type closedInbox struct{}
 func (closedInbox) Pending(context.Context) ([]Steer, []Notice, error) { return nil, nil, nil }
 func (closedInbox) Close(context.Context, bool) (Closing, error)       { return Closing{Closed: true}, nil }
 
-// A script has exactly the read-only tools, checked like ordinary calls,
-// though the run itself may write and run commands.
 func TestCodeNestedCallsAreCheckedLikeOrdinaryCalls(t *testing.T) {
 	script := `
 for r in [
@@ -166,7 +164,7 @@ for r in [
     print(r.get("error", "ok"))
 `
 	f := newFixture(t, scripted(
-		toolReply("", codeCall("call-1", script), codeCall("call-2", "tools.read(\"a.txt\")\ntools.write(\"a.txt\", \"x\")")),
+		toolReply("", codeCall("call-1", script), codeCall("call-2", "tools.read(\"a.txt\")\ntools.code(\"a.txt\", \"x\")")),
 		reply("Done.", soma.StopEnd, nil),
 	))
 	h := fileHandler(map[string]string{"a.txt": "x"})
@@ -190,7 +188,7 @@ for r in [
 	if got := strings.Split(m.Text(), "\n"); m.IsError || !slices.Equal(got, wantLines) {
 		t.Fatalf("code result = %q", m.Text())
 	}
-	// Only the allowed reads reached the handler; write never did.
+	// Only the allowed reads reached the handler; recursive code never did.
 	want := []invocation{{"read", `{"path":"a.txt"}`}, {"read", `{"path":"a.txt"}`}}
 	if got := h.invocations(); !slices.Equal(got, want) {
 		t.Fatalf("invocations = %+v", got)
@@ -202,8 +200,8 @@ for r in [
 	if !slices.Equal(outcomes, []ToolOutcome{ToolRejected, ToolRejected, ToolRejected, ToolRejected, ToolOK, ToolOK, ToolOK, ToolError}) {
 		t.Fatalf("outcomes = %v", outcomes)
 	}
-	if w := sentResult(t, f, 1, "call-2"); !w.IsError || !strings.Contains(w.Text(), "write") {
-		t.Fatalf("write script result = %+v", w)
+	if w := sentResult(t, f, 1, "call-2"); !w.IsError || !strings.Contains(w.Text(), "code") {
+		t.Fatalf("recursive script result = %+v", w)
 	}
 	assertNoLeak(t, rec, res)
 }
@@ -280,12 +278,10 @@ func TestStepLimitStopsAScript(t *testing.T) {
 	}
 }
 
-// Nested calls are charged one by one to a budget shared by every script
-// of the run.
-func TestNestedCallBudgetIsSharedAcrossTheRun(t *testing.T) {
+func TestNestedCallsHaveNoCountLimit(t *testing.T) {
 	loop := "n = 0\nfor i in range(%d):\n    tools.read(\"a.txt\")\n    n += 1\n    print(n)"
 	f := newFixture(t, scripted(
-		toolReply("", codeCall("call-1", fmt.Sprintf(loop, maxNestedCalls-1))),
+		toolReply("", codeCall("call-1", fmt.Sprintf(loop, 65))),
 		toolReply("", codeCall("call-2", fmt.Sprintf(loop, 5)), codeCall("call-3", fmt.Sprintf(loop, 5))),
 		reply("Done.", soma.StopEnd, nil),
 	))
@@ -295,21 +291,16 @@ func TestNestedCallBudgetIsSharedAcrossTheRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Outcome != OutcomeCompleted || res.ToolCalls != 3 || res.NestedCalls != maxNestedCalls || len(h.invocations()) != maxNestedCalls {
+	if res.Outcome != OutcomeCompleted || res.ToolCalls != 3 || res.NestedCalls != 75 || len(h.invocations()) != 75 {
 		t.Fatalf("result = %+v, invocations = %d", res, len(h.invocations()))
 	}
-	limit := fmt.Sprintf("error: this run's limit of %d nested tool calls is spent; the call was not started", maxNestedCalls)
-	if m := sentResult(t, f, 2, "call-2"); !m.IsError || m.Text() != "1\n"+limit {
-		t.Errorf("call-2 = %q", m.Text())
-	}
-	if m := sentResult(t, f, 2, "call-3"); !m.IsError || m.Text() != limit {
-		t.Errorf("call-3 = %q", m.Text())
+	for _, id := range []string{"call-2", "call-3"} {
+		if m := sentResult(t, f, 2, id); m.IsError || m.Text() != "1\n2\n3\n4\n5\n" {
+			t.Errorf("%s = %q", id, m.Text())
+		}
 	}
 }
 
-// The code call is charged to the run's call budget; its nested calls are
-// charged only to the nested budget, so a script's batch still fits a run
-// with a single call left.
 func TestCodeCallCountsAgainstTheRunBudgetAndItsNestedCallsDoNot(t *testing.T) {
 	script := "for i in range(3):\n    tools.read(\"a.txt\")\nprint(\"ok\")"
 	f := newFixture(t, scripted(

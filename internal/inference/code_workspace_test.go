@@ -100,8 +100,7 @@ func TestCodeRunsAgainstARealWorkspace(t *testing.T) {
 	assertNoLeak(t, rec, res)
 }
 
-// The run may write; its scripts may not: the workspace is unchanged.
-func TestCodeCannotWriteThoughTheRunCan(t *testing.T) {
+func TestCodeWorkspaceEffects(t *testing.T) {
 	dir := codeWorkspace(t)
 	ws, err := localtools.OpenNative(dir)
 	if err != nil {
@@ -109,7 +108,11 @@ func TestCodeCannotWriteThoughTheRunCan(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = ws.Close() })
 	f := newFixture(t, scripted(
-		toolReply("", codeCall("call-1", `print(tools.write("new.txt", "x"))`), codeCall("call-2", `print(write("new.txt", "x"))`)),
+		toolReply("", codeCall("call-1", `tools.write("new.txt", "x")
+r = tools.read({"path":"new.txt"})
+tools.edit("new.txt", "x", "y", r["revision"])
+print("error" in tools.edit("new.txt", "y", "z", r["revision"]))
+print(tools.shell("cat new.txt")["stdout"])`), codeCall("call-2", `print(write("new.txt", "x"))`)),
 		reply("Done.", soma.StopEnd, nil),
 	))
 	ctx, _ := deadlineCtx(t, 10*time.Second)
@@ -117,15 +120,16 @@ func TestCodeCannotWriteThoughTheRunCan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Outcome != OutcomeCompleted || res.NestedCalls != 0 {
+	if res.Outcome != OutcomeCompleted || res.NestedCalls != 5 {
 		t.Fatalf("result = %+v", res)
 	}
-	for _, id := range []string{"call-1", "call-2"} {
-		if m := sentResult(t, f, 1, id); !m.IsError {
-			t.Errorf("%s = %+v", id, m)
-		}
+	if m := sentResult(t, f, 1, "call-1"); m.IsError || m.Text() != "True\ny\n" {
+		t.Fatalf("script: %s", m.Text())
 	}
-	if _, err := os.Stat(filepath.Join(dir, "new.txt")); !os.IsNotExist(err) {
-		t.Fatalf("new.txt: %v", err)
+	if m := sentResult(t, f, 1, "call-2"); !m.IsError {
+		t.Fatal("bare write succeeded")
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "new.txt")); err != nil || string(b) != "y" {
+		t.Fatalf("file: %q, %v", b, err)
 	}
 }
