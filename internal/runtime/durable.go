@@ -48,7 +48,7 @@ func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, as
 	if err != nil {
 		return inference.Result{}, err
 	}
-	d.MaxContextBytes = cmp.Or(d.MaxContextBytes, inference.DefaultContextBytes(cfg.Model))
+	d.MaxContextBytes = cmp.Or(d.MaxContextBytes, cfg.ContextBytes())
 	d.effort = cfg.Effort
 	binding := history.Binding{Workspace: workspace, Endpoint: cfg.Endpoint, Upstream: cfg.Upstream, Model: cfg.Model}
 	ws, err := rt.openTurnWorkspace(ctx, store, binding, &d)
@@ -106,7 +106,7 @@ func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, as
 		var cancelRun context.CancelFunc
 		runCtx, cancelRun = context.WithCancel(ctx)
 		defer cancelRun()
-		tr, root = rt.startTree(runCtx, cancelRun, store, cfg, emit, d.MaxContextBytes, ws, call, rec, &in)
+		tr, root = rt.startTree(runCtx, cancelRun, store, cfg, emit, req.MaxContextBytes, ws, call, rec, &in)
 		tr.computers = req.Computer == "" && !req.sessionLocalOnly
 	}
 	progress := func(e inference.Event) { emit(Event{Kind: EventProgress, RunID: pending.RunID, Progress: e}) }

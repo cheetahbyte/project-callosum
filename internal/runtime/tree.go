@@ -111,8 +111,12 @@ func (t *tree) delegate(ctx context.Context, n *node, c inference.DelegateCall) 
 		cfg.Effort = c.Effort
 	}
 	if cfg != n.cfg {
-		if err := inference.CheckEffort(ctx, cfg); err != nil {
+		window, err := inference.CheckModel(ctx, cfg)
+		if err != nil {
 			return "", errors.New("delegation refused: " + err.Error()) // CheckEffort returns safe input errors
+		}
+		if window > 0 || cfg.Upstream != n.cfg.Upstream || cfg.Model != n.cfg.Model {
+			cfg.ContextWindow = window
 		}
 	}
 	t.rt.hit("before-admission-commit")

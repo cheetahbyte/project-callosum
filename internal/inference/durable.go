@@ -533,7 +533,7 @@ const (
 // MaxContextBytes constant is an *InputError ("context").
 func RunDurable(ctx context.Context, cfg Config, prompt string, obs Observer, d Durable) (Result, error) {
 	if d.MaxContextBytes == 0 {
-		d.MaxContextBytes = DefaultContextBytes(cfg.Model)
+		d.MaxContextBytes = cfg.ContextBytes()
 	}
 	limit, err := contextLimit(d.MaxContextBytes)
 	if err != nil {
