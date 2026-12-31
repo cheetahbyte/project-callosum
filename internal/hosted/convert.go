@@ -38,6 +38,7 @@ func convertEvent(ev inference.Event) (wire.Event, bool) {
 func convertTool(t inference.ToolInfo) *wire.Tool {
 	out := &wire.Tool{
 		OperationID: t.OperationID,
+		ParentID:    t.ParentID,
 		RequestID:   t.RequestID,
 		Name:        t.Name,
 		Phase:       string(t.Phase),

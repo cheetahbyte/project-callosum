@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"path/filepath"
 
 	"github.com/cheetahbyte/project-callosum/internal/hosted/wire"
 	"github.com/cheetahbyte/project-callosum/internal/inference"
@@ -64,4 +65,24 @@ func (h *Host) handleAnswer(w http.ResponseWriter, req *http.Request) {
 	default:
 		h.writeJSON(w, http.StatusOK, struct{}{})
 	}
+}
+
+func (h *Host) handleHistory(w http.ResponseWriter, req *http.Request) {
+	if h.opts.Runtime == nil {
+		h.writeError(w, http.StatusBadRequest, wire.CodeInvalidRequest, "saved conversations need a durable host")
+		return
+	}
+	q := req.URL.Query()
+	before, limit, ok := pageOf(q, "before")
+	if !ok || !filepath.IsAbs(q.Get("workspace")) {
+		h.writeError(w, http.StatusBadRequest, wire.CodeInvalidRequest, badPage+", and an absolute workspace")
+		return
+	}
+	view, err := h.opts.Runtime.ReadThreadsPage(req.Context(), q.Get("workspace"), before, limit)
+	if err != nil {
+		h.writeError(w, http.StatusInternalServerError, wire.CodeInternal, "the host could not list its conversations")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	h.writeJSON(w, http.StatusOK, view)
 }

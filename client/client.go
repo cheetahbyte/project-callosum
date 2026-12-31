@@ -3,9 +3,9 @@
 // and cancel them, and read and continue saved conversations.
 //
 // The host owns every run. Ending a stream, or closing the program, detaches
-// and never cancels; only Cancel does. The package starts no host and runs no
-// model: when no host answers, calls fail with ErrUnavailable and nothing was
-// sent. Start one with "callosum host serve" in the workspace.
+// and never cancels; only Cancel does. The package runs no model itself: when
+// no host answers, calls fail with ErrUnavailable and nothing was sent. Start
+// one with "callosum host serve" in the workspace, or use OpenOrStart.
 //
 //	c, err := client.Open(ctx, client.Options{Workspace: dir})
 //	if err != nil {
@@ -16,15 +16,17 @@
 //	if err != nil {
 //		return err // see Start about resending
 //	}
-//	var view client.View // everything known about the run
-//	_, err = c.Follow(ctx, started.Run.RunID, client.Latest(), func(f client.Frame) error {
-//		view.Apply(f)
-//		return render(view, f.Event)
+//	var state client.RunState // everything known about the run
+//	err = c.Track(ctx, started.Run.RunID, &state, func(f client.Frame) error {
+//		return render(&state)
 //	})
-//	// Later, in this or another connection: c.Follow(ctx, view.RunID, client.After(view.Cursor), ...)
+//	// Later, in this or another connection: c.Track(ctx, state.RunID, &state, ...)
 //
-// Calls impose no deadline of their own. Pass a context with one to every
-// call but Follow, whose context bounds the whole stream.
+// Follow is the lower level: frames only, without recovering missed tools.
+//
+// Calls impose no deadline of their own, except OpenOrStart. Pass a context
+// with one to every call but Track, Follow and AwaitQuestion, whose context
+// bounds the whole wait.
 package client
 
 import (
@@ -84,16 +86,14 @@ func Discover(ctx context.Context, dataDir string) ([]HostInfo, error) {
 	return hosts, ctx.Err()
 }
 
-// Open connects to a running host and checks its identity.
+// Open connects to a running host and checks its identity. It never starts
+// one; see OpenOrStart.
 func Open(ctx context.Context, opts Options) (*Client, error) {
 	var workspace string
 	if opts.Workspace != "" {
-		abs, err := filepath.Abs(opts.Workspace)
-		if err == nil {
-			workspace, err = filepath.EvalSymlinks(abs)
-		}
-		if err != nil {
-			return nil, fmt.Errorf("resolve the workspace: %w", err)
+		var err error
+		if workspace, err = resolveWorkspace(opts.Workspace); err != nil {
+			return nil, err
 		}
 	}
 	socket := opts.Socket
@@ -154,6 +154,18 @@ func OpenConversation(ctx context.Context, dataDir, id string) (*Client, error) 
 		return nil, errors.Join(failures...)
 	}
 	return nil, fmt.Errorf("%w: no answering host continues conversation %s", ErrUnavailable, id)
+}
+
+// resolveWorkspace is the canonical path a host names its workspace by.
+func resolveWorkspace(dir string) (string, error) {
+	abs, err := filepath.Abs(dir)
+	if err == nil {
+		abs, err = filepath.EvalSymlinks(abs)
+	}
+	if err != nil {
+		return "", fmt.Errorf("resolve the workspace: %w", err)
+	}
+	return abs, nil
 }
 
 func resolveDataDir(dir string) (string, error) {

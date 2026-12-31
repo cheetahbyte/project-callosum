@@ -460,14 +460,22 @@ func TestExternalModuleStreamsAReplyWithoutTheRuntime(t *testing.T) {
 		}
 	}
 
-	e := newPublicEnv(t, func(_ int, s *somaSession) {
+	e := newPublicEnv(t, func(n int, s *somaSession) {
 		s.start()
-		s.answer("Hello outside.")
+		switch n {
+		case 0:
+			s.answer("Hello outside.")
+		case 1:
+			s.toolCall("ask", "ask_user", askWhichDay)
+		default:
+			s.answer("Friday it is.")
+		}
 	})
 	e.serve(e.runtime(runtime.Seams{}))
 	run := func(args ...string) string {
 		cmd := exec.CommandContext(ctx, exe, append([]string{"-workspace", e.workspace}, args...)...) //nolint:gosec // G204: the binary built above.
 		cmd.Env = append(os.Environ(), "CALLOSUM_HOME="+e.dataDir)
+		cmd.Stdin = strings.NewReader("fri\n")
 		var out, diag bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &out, &diag
 		if runErr := cmd.Run(); runErr != nil {
@@ -483,5 +491,8 @@ func TestExternalModuleStreamsAReplyWithoutTheRuntime(t *testing.T) {
 	if got := run("-list"); !strings.Contains(got, "\tcompleted\tsay hello\n") {
 		t.Errorf("list = %q, want the conversation", got)
 	}
-	e.wantModelRequests(1)
+	if got := run("-ask", "plan"); got != "Friday it is." {
+		t.Errorf("reply after a question = %q", got)
+	}
+	e.wantModelRequests(3)
 }

@@ -28,6 +28,8 @@ const (
 func (h *Host) routes() http.Handler {
 	mux := h.mux()
 	h.socketJobs(mux)
+	mux.HandleFunc("GET /v1/runs/{id}/operations", h.handleOperations)
+	mux.HandleFunc("GET /v1/history", h.handleHistory)
 	mux.HandleFunc("POST /v1/local-chats", h.handleLocalChat)
 	mux.HandleFunc("GET /v1/local-chats/{run}/commands", h.handleCommands)
 	mux.HandleFunc("POST /v1/project-agent-turns", h.handleAgentTurn)
@@ -250,7 +252,7 @@ func codingOptionsAllowed(s wire.StartRequest, ordinary, isRemote bool) bool {
 func localCodingOptions(s wire.StartRequest) bool {
 	return s.Name != "" || s.Worktree || s.Revision != "" || s.Branch != "" || s.Machine != "" || len(s.Skills) > 0 ||
 		s.MaxRequests != 0 || s.MaxCalls != 0 || s.Retain || s.MaxContextBytes != 0 || s.MCPServerFile != "" ||
-		s.AskDuring != "" || s.FollowUpDuring != "" || s.HandoffOf != "" || s.NextTurn != nil
+		s.AskDuring != "" || s.FollowUpDuring != "" || s.HandoffOf != "" || s.NextTurn != nil || s.Questions
 }
 
 // requestSum identifies the start input without retaining it. Host workspace

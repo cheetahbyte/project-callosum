@@ -174,7 +174,7 @@ func TestPairedClientRunsAndResumesOnExactComputer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	observe(ctx, t, reconnected, third.Run.RunID, client.Latest(), nil).untilText(ctx, "working")
+	observe(ctx, t, reconnected, third.Run.RunID, client.After(0), nil).untilText(ctx, "working")
 	if _, cancelErr := reconnected.Cancel(ctx, third.Run.RunID); cancelErr != nil {
 		t.Fatal(cancelErr)
 	}

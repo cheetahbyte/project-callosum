@@ -28,6 +28,8 @@ type somaFixture struct {
 	stream func(s *somaSession) // runs for each authorized POST /v1/stream
 	// request, when set before the first stream, sees each model request.
 	request func(somawire.Request)
+	// other, when set before the first request, serves every other route.
+	other http.HandlerFunc
 
 	// dispatched receives one value per stream that sent its stream ID.
 	dispatched chan struct{}
@@ -88,6 +90,10 @@ func (f *somaFixture) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		f.stream(&somaSession{f: f, w: w, r: r, quit: f.t.Context().Done()})
 	default:
+		if f.other != nil {
+			f.other(w, r)
+			return
+		}
 		http.NotFound(w, r)
 	}
 }

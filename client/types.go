@@ -12,7 +12,7 @@ type (
 	HostInfo = wire.HostInfo
 	// StartRequest is one prompt. RequestID and Prompt are required;
 	// ConversationID continues a conversation, and ExpectedRunID refuses to
-	// when another run came after the one named.
+	// when another run came after the one named. Questions lets the run ask.
 	StartRequest = wire.StartRequest
 	// StartResponse is the accepted Run, or with Duplicate the run that
 	// RequestID already started.
@@ -62,6 +62,9 @@ type (
 	View = transport.View
 )
 
+// AskUserTool is the Tool.Name of an operation that asks the user.
+const AskUserTool = "ask_user"
+
 // Event kinds.
 const (
 	EventStarted    = wire.EventStarted
@@ -90,6 +93,7 @@ const (
 	CodeRequestConflict      = wire.CodeRequestConflict
 	CodeConversationBusy     = wire.CodeConversationBusy
 	CodeStaleRevision        = wire.CodeStaleRevision
+	CodeQuestionUnavailable  = wire.CodeQuestionUnavailable
 	CodeNotSteerable         = wire.CodeNotSteerable
 	CodeNotOwner             = wire.CodeNotOwner
 	CodeWorkspaceMismatch    = wire.CodeWorkspaceMismatch
