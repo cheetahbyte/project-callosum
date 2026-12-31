@@ -111,9 +111,11 @@ func (p *launched) await(ctx context.Context, opts Options) (*Client, bool, erro
 	for {
 		c, err := Open(ctx, opts)
 		if err == nil {
-			return c, c.host.PID == p.pid, nil
-		}
-		if ctx.Err() == nil && !errors.Is(err, ErrUnavailable) {
+			if c.host.PID == p.pid || exited == nil {
+				return c, c.host.PID == p.pid, nil
+			}
+			c.Close()
+		} else if ctx.Err() == nil && !errors.Is(err, ErrUnavailable) {
 			return nil, false, err
 		}
 		select {
