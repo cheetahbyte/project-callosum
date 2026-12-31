@@ -1,4 +1,3 @@
-// Package main implements the Callosum command-line interface.
 package main
 
 import (

@@ -17,7 +17,6 @@ import (
 // writes.
 const bridgeVersion = 1
 
-// maxBridgeRequest bounds the request read from stdin.
 const maxBridgeRequest = 1 << 20
 
 // Bridge error codes beyond the host's wire.ErrorCode values.
@@ -32,8 +31,6 @@ const (
 	codeDisconnected wire.ErrorCode = "disconnected"
 )
 
-// bridgeRequest is the one JSON object a bridge reads from stdin. Which
-// fields an operation takes is checked by validate.
 type bridgeRequest struct {
 	Version        int         `json:"version"`
 	Op             string      `json:"op"`
@@ -108,12 +105,6 @@ type (
 	}
 )
 
-// hostBridge runs `callosum host bridge`: one operation against the host
-// serving this directory, for a client such as the desktop app. It reads
-// one request from in and writes NDJSON lines to out; stderr is not part
-// of its contract. It exits 0 when the operation succeeded and 1 after
-// writing one error line. It never starts a host, and ending it, at any
-// point, never cancels a run: only the cancel operation does.
 func hostBridge(args []string, in io.Reader, out io.Writer) int {
 	b := bridgeOut{enc: json.NewEncoder(out)}
 	if len(args) > 0 {
@@ -236,8 +227,6 @@ func readBridgeRequest(in io.Reader) (req bridgeRequest, msg string) {
 	return req, req.validate()
 }
 
-// validate checks the version, the operation and that exactly its fields
-// are set.
 func (r bridgeRequest) validate() string {
 	if r.Version != bridgeVersion {
 		return "version must be 1"
@@ -291,8 +280,6 @@ func bridgeRequestID(id string) bool {
 // reconnecting through short host outages. The first frame is a snapshot
 // unless after names a cursor whose events the host still retains.
 func (b bridgeOut) observe(ctx context.Context, c *client.Client, req bridgeRequest) int {
-	// A host that is not there at all is reported at once; one that goes
-	// away while observing is waited for, briefly.
 	pctx, cancel := context.WithTimeout(ctx, hostCallTimeout)
 	_, err := c.Host(pctx)
 	cancel()
@@ -320,7 +307,6 @@ func (b bridgeOut) observe(ctx context.Context, c *client.Client, req bridgeRequ
 	return 1 // stdout is gone: the client left, and the run continues
 }
 
-// bridgeOut writes the bridge's lines.
 type bridgeOut struct{ enc *json.Encoder }
 
 func (b bridgeOut) write(v any) int {
@@ -330,7 +316,6 @@ func (b bridgeOut) write(v any) int {
 	return 0
 }
 
-// fail writes the error line and returns the exit status.
 func (b bridgeOut) fail(code wire.ErrorCode, msg string) int {
 	_ = b.enc.Encode(bridgeError{Version: bridgeVersion, Error: wire.Error{Code: code, Message: msg}}) // stdout is gone: nothing else to report
 	return 1

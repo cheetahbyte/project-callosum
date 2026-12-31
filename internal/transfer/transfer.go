@@ -53,7 +53,6 @@ type request struct {
 	Digest      string `json:"digest,omitempty"`      // commit: hex SHA-256
 }
 
-// response confirms a step by repeating what the receiver now holds.
 type response struct {
 	Transfer string `json:"transfer"`
 	Size     int64  `json:"size"`

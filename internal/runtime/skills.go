@@ -10,7 +10,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/skills"
 )
 
-// MaxSkills is the most skills one run may activate.
 const MaxSkills = skills.MaxActive
 
 // Skill is a skill directory found in the workspace's .agents/skills
@@ -29,7 +28,6 @@ type ActiveSkill struct {
 	SHA256             string
 }
 
-// ValidSkillName reports whether name can name a skill.
 func ValidSkillName(name string) bool { return skills.ValidName(name) }
 
 // Skills lists the skills of the workspace and the user, sorted by name,
@@ -130,7 +128,6 @@ func reportSkills(active []skills.Skill, err error, emit func(Event)) ([]inferen
 	return skills.ForRun(active), nil
 }
 
-// skillBytes is the size of the skill text a run sends.
 func skillBytes(active []inference.Skill) int {
 	n := 0
 	for _, s := range active {

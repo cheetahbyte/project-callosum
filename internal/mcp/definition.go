@@ -36,7 +36,6 @@ import (
 	"time"
 )
 
-// Bounds of a definition.
 const (
 	MaxDefinitionBytes  = 64 << 10
 	DefaultStartTimeout = 10 * time.Second
@@ -51,7 +50,6 @@ const (
 	homePrefix         = "~/"
 )
 
-// Fields a DefinitionError can name.
 const (
 	FieldName    = "name"
 	FieldCommand = "command"
@@ -78,7 +76,6 @@ var reservedHeaders = []string{
 	"proxy-authorization", "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade", "x-idempotency-key",
 }
 
-// Definition is a validated server definition.
 type Definition struct {
 	Name string
 	// Command is empty for a server with a URL. Command[0] is an absolute
@@ -115,7 +112,6 @@ func refuseField(field, format string, args ...any) error {
 	return &DefinitionError{Reason: fmt.Sprintf(format, args...), Field: field}
 }
 
-// file is the JSON form of a definition.
 type file struct {
 	Name    *string           `json:"name"`
 	Command []string          `json:"command"`
@@ -284,8 +280,6 @@ func (f file) validate() (Definition, error) {
 		return Definition{}, refuse(`give exactly one of "command" and "url"`)
 	}
 	if f.Tools != nil {
-		// Refused rather than ignored, so that nobody relies on a list
-		// that no longer limits anything.
 		return Definition{}, refuse(`"tools" is not supported: the server decides which of its tools may run; remove the field`)
 	}
 	var err error

@@ -127,7 +127,6 @@ class Checkout:
             "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
             "GIT_TERMINAL_PROMPT": "0", "USER": "fixture", "LOGNAME": "fixture",
             "SOMA_URL": url, "SOMA_TOKEN": TOKEN, "SOMA_UPSTREAM": "fixture", "SOMA_MODEL": "fixture-model",
-            # Never route a proxy-aware client through an inherited proxy.
             "HTTP_PROXY": url, "HTTPS_PROXY": url, "NO_PROXY": "127.0.0.1",
         }
         (self.path / "README.md").write_text(f"synthetic checkout {name}\n", encoding="utf-8")
@@ -154,7 +153,7 @@ class Checkout:
     def read(self, *args):
         proc = self.cli("read", *args)
         require(proc.returncode == 0, f"read {args} exited {proc.returncode}: {proc.stderr.strip()}")
-        view = json.loads(proc.stdout)  # one JSON object, nothing else on stdout
+        view = json.loads(proc.stdout)
         require(view["version"] == READ_VERSION, f"unknown read version {view['version']}")
         return view
 
@@ -215,20 +214,17 @@ def prove(binary, root, home, soma):
 
 def exercise(binary, soma, alpha, beta):
 
-    # Alpha: a detached start. Its client exits at once and is gone while the
-    # run is held at the model.
     start = alpha.cli("host", "start", "--detach", "--request-id", "alpha-1", alpha.prompt)
     require(start.returncode == 0, f"alpha start exited {start.returncode}: {start.stderr}")
     alpha_run = identifier(start.stderr, "run")
 
-    # Beta: a following client, killed while the run is held.
     follower = subprocess.Popen([binary, "host", "start", "--request-id", "beta-1", beta.prompt],
                                 cwd=beta.path, env=beta.env, stdin=subprocess.DEVNULL,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8")
     try:
         require(all(soma.arrived[n].wait(15) for n in NAMES),
                 f"runs were not in flight together (Soma saw {soma.requests})")
-        follower.kill()  # Disconnect abruptly: no clean goodbye.
+        follower.kill()
         follower_err = follower.communicate(timeout=15)[1]
     finally:
         if follower.poll() is None:
@@ -246,7 +242,6 @@ def exercise(binary, soma, alpha, beta):
 
     soma.gate.set()
 
-    # Reconnect and inspect, through the typed read views only.
     for box, run in ((alpha, alpha_run), (beta, beta_run)):
         item = poll(f"{box.name} to end", lambda b=box, r=run: (
             lambda v: v if v["outcome"] else None)(b.read("run", r)["run"]))
@@ -271,18 +266,14 @@ def exercise(binary, soma, alpha, beta):
                 f"{box.name}: reattach exited {attach.returncode}: {attach.stdout!r} {attach.stderr}")
         require(box.read("changes", f"{box.name}.txt")["changes"], f"{box.name}: no recorded change")
 
-    # Each edit is only in its own checkout; nothing else changed.
     for box, other in ((alpha, beta), (beta, alpha)):
         require((box.path / f"{box.name}.txt").read_text(encoding="utf-8") == f"{box.name} payload\n",
                 f"{box.name}: edit missing")
         require(not (box.path / f"{other.name}.txt").exists(), f"{other.name}'s edit reached {box.name}")
         require(box.git("status", "--porcelain").strip() == f"?? {box.name}.txt",
                 f"{box.name}: unexpected checkout changes")
-    # The other checkout's host does not know the run. (`read run` is keyed by
-    # run ID alone, not by directory; the view's workspace field tells them apart.)
     require(alpha.cli("host", "status", beta_run).returncode != 0, "alpha's host knows beta's run")
 
-    # A resend reports the run and sends no new model request.
     dup = alpha.cli("host", "start", "--detach", "--request-id", "alpha-1", alpha.prompt)
     require(dup.returncode == 0 and f"run={alpha_run}" in dup.stderr and "duplicate=true" in dup.stderr,
             f"resend was not a duplicate: {dup.stderr}")
@@ -295,8 +286,6 @@ def main():
     binary = parser.parse_args().binary.resolve()
     if not binary.is_file() or not os.access(binary, os.X_OK):
         parser.error(f"not an executable file: {binary}")
-    # A short private state directory keeps the default host socket paths
-    # within the Unix socket path limit.
     home = tempfile.mkdtemp(prefix="callosum-", dir="/tmp")
     root = Path(tempfile.mkdtemp(prefix="callosum-ade-")).resolve()
     soma = Soma()

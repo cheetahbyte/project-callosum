@@ -34,10 +34,8 @@ var (
 	// ErrAssistantFilesLegacy reports an assistant whose text is still in the old storage.
 	ErrAssistantFilesLegacy = errors.New("this assistant's instructions and memory are not in files yet; run callosum assistant migrate-files")
 	// ErrAssistantFileConflict reports a file that migration must not overwrite.
-	ErrAssistantFileConflict = errors.New("a different file already exists; move it away and retry")
-	// ErrAssistantMemoryChanged protects edits made after the last read.
-	ErrAssistantMemoryChanged = errors.New("memory has changed since it was loaded. Reload before saving")
-	// ErrAssistantProfileChanged refuses a save based on an outdated profile.
+	ErrAssistantFileConflict   = errors.New("a different file already exists; move it away and retry")
+	ErrAssistantMemoryChanged  = errors.New("memory has changed since it was loaded. Reload before saving")
 	ErrAssistantProfileChanged = errors.New("the profile changed since it was loaded; load it again before saving")
 )
 
@@ -165,7 +163,6 @@ func validMemory(text string) error {
 	return nil
 }
 
-// readMemory returns the current MEMORY.md of a.
 func (s *Store) readMemory(a Assistant) (string, error) {
 	text, err := s.readAssistantFile(a, memoryFile, maxMemoryChars*utf8.UTFMax)
 	if err != nil {
@@ -177,7 +174,6 @@ func (s *Store) readMemory(a Assistant) (string, error) {
 	return text, nil
 }
 
-// readSoul returns the current SOUL.md of a and its exact text.
 func (s *Store) readSoul(a Assistant) (soul, string, error) {
 	text, err := s.readAssistantFile(a, soulFile, maxSoulBytes)
 	if err != nil {

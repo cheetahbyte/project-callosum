@@ -9,16 +9,12 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/history"
 )
 
-// Client read views of project agency (spec 0036), versioned with
-// ReadVersion like the other client read views. They hold IDs, names,
-// states and outcomes only: no prompts, answers or memory text.
 type (
 	// ProjectsView lists the projects of the data directory by name.
 	ProjectsView struct {
 		Version  int           `json:"version"`
 		Projects []ProjectItem `json:"projects"`
 	}
-	// ProjectItem is a project.
 	ProjectItem struct {
 		ID        string    `json:"id"`
 		Name      string    `json:"name"`
@@ -32,7 +28,6 @@ type (
 		Workspaces []WorkspaceItem `json:"workspaces"`
 		Agents     []AgentItem     `json:"agents"`
 	}
-	// WorkspaceItem is a workspace attached to the project.
 	WorkspaceItem struct {
 		Path       string    `json:"path"`
 		AttachedAt time.Time `json:"attached_at"`
@@ -124,7 +119,6 @@ func (rt *Runtime) ReadProjectAgents(ctx context.Context) (ProjectAgentsView, er
 // admitted, in the read views.
 const OutcomeNotAccepted = "not_accepted"
 
-// ReadProjects is Projects as a client read view.
 func (rt *Runtime) ReadProjects(ctx context.Context) (ProjectsView, error) {
 	ps, err := rt.Projects(ctx)
 	if err != nil {
@@ -137,7 +131,6 @@ func (rt *Runtime) ReadProjects(ctx context.Context) (ProjectsView, error) {
 	return v, nil
 }
 
-// ReadProject is InspectProject as a client read view.
 func (rt *Runtime) ReadProject(ctx context.Context, projectID string) (ProjectReadView, error) {
 	pv, err := rt.InspectProject(ctx, projectID)
 	if err != nil {
@@ -161,7 +154,6 @@ func (rt *Runtime) ReadProject(ctx context.Context, projectID string) (ProjectRe
 	return v, nil
 }
 
-// ReadAttribution is ConversationAttribution as a client read view.
 func (rt *Runtime) ReadAttribution(ctx context.Context, conversation string) (AttributionView, error) {
 	a, err := rt.ConversationAttribution(ctx, conversation)
 	if err != nil {
@@ -174,7 +166,6 @@ func (rt *Runtime) ReadAttribution(ctx context.Context, conversation string) (At
 	return v, nil
 }
 
-// AgentRunView is one agent run as a client read view item.
 func AgentRunView(r AgentRun) AgentRunItem {
 	outcome := r.Outcome
 	if r.RunID == "" {
@@ -183,7 +174,6 @@ func AgentRunView(r AgentRun) AgentRunItem {
 	return AgentRunItem{RequestID: r.RequestID, RunID: r.RunID, ConversationID: r.ConversationID, Outcome: outcome, Live: r.Live}
 }
 
-// WorkView is one piece of agent work as a client read view item.
 func WorkView(w AgentWork) WorkItem { return workItem(w) }
 
 func projectItem(p Project) ProjectItem {

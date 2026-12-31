@@ -14,7 +14,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/remote"
 )
 
-// maxInvitation bounds the invitation read from stdin.
 const maxInvitation = 4 << 10
 
 // deviceCommand runs `callosum device SUBCOMMAND ...`. Invitations belong to
@@ -63,7 +62,6 @@ func inviteDevice(socket, name string, out, errOut io.Writer) int {
 }
 
 func redeemInvitation(in io.Reader, out, errOut io.Writer) int {
-	// A cut-off invitation does not parse, so the limit needs no own error.
 	text, err := io.ReadAll(io.LimitReader(in, maxInvitation))
 	if err != nil {
 		_, _ = fmt.Fprintln(errOut, "callosum: cannot read the invitation from stdin")

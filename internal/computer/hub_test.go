@@ -15,7 +15,6 @@ import (
 
 const hubTestTimeout = 5 * time.Second
 
-// hubTestEnv is a Hub serving on a loopback listener.
 type hubTestEnv struct {
 	hub  *Hub
 	dir  string
@@ -117,7 +116,6 @@ func testPeerDial(t *testing.T, e *hubTestEnv, id Identity) *Conn {
 	return conn
 }
 
-// testPeerExchange sends one first frame and returns the reply.
 func testPeerExchange(t *testing.T, e *hubTestEnv, id Identity, f Frame) Frame {
 	t.Helper()
 	c := testPeerDial(t, e, id)
@@ -238,7 +236,6 @@ func hubTestCaps(names ...string) []Capability {
 	return caps
 }
 
-// hubTestPaired pairs a fresh identity.
 func hubTestPaired(t *testing.T, e *hubTestEnv) (Identity, string) {
 	t.Helper()
 	id := testPeerIdentity(t)
@@ -663,7 +660,6 @@ func TestHubCancelTellsComputerAndDropsLateOutcome(t *testing.T) {
 	if f := p.next(t); f.Type != TypeCancel || f.ID != op.ID {
 		t.Fatalf("peer got %+v, want cancel for %s", f, op.ID)
 	}
-	// A late outcome is dropped and the session keeps working.
 	p.send(t, Frame{Type: TypeOutcome, ID: op.ID, Status: StatusOK})
 	hubTestRoundTrip(t, e, p, hubTestReq(cid, CapList))
 }
@@ -770,7 +766,6 @@ func TestHubReopenKeepsComputersAndIdentity(t *testing.T) {
 	p := testPeerConnect(t, e2, id, cid, hubTestCaps("fs.list@docs"))
 	hubTestRoundTrip(t, e2, p, hubTestReq(cid, CapList))
 
-	// Pending pairings do not survive a restart.
 	testPeerExpectRefused(t, testPeerPair(t, e2, testPeerIdentity(t), pending))
 }
 

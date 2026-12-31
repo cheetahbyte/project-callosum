@@ -20,7 +20,6 @@ import (
 	"unicode"
 )
 
-// Limits of one message.
 const (
 	MaxFiles = 10
 	MaxBytes = 20 << 20 // of one file
@@ -34,7 +33,6 @@ const (
 	maxName = 200
 )
 
-// File identifies a stored attachment.
 type File struct {
 	SHA256, Name, MIME string
 	Size               int64
@@ -75,12 +73,10 @@ func NewItem(name string, data []byte) (Item, error) {
 	return Item{File: File{SHA256: hex.EncodeToString(sum[:]), Name: name, MIME: mimeType(name, data), Size: int64(len(data))}, data: data}, nil
 }
 
-// Path is where f is stored under dataDir.
 func (f File) Path(dataDir string) string { return filepath.Join(dataDir, f.rel()) }
 
 func (f File) rel() string { return filepath.Join(dirName, f.SHA256, f.Name) }
 
-// TooLarge is the reason a file over MaxBytes is refused.
 var TooLarge = fmt.Sprintf("it is larger than %d MB", MaxBytes>>20)
 
 // Error explains to the user why a file cannot be attached. It names the
@@ -135,8 +131,6 @@ func read(path string) (Item, error) {
 	return NewItem(name, data)
 }
 
-// mimeType trusts the content of an image over its name, because the model
-// decodes it, and the name for the rest.
 func mimeType(name string, data []byte) string {
 	sniffed, _, _ := strings.Cut(http.DetectContentType(data), ";")
 	if strings.HasPrefix(sniffed, "image/") {

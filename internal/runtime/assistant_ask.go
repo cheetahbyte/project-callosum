@@ -44,7 +44,6 @@ func (rt *Runtime) FollowUpByName(ctx context.Context, name, prompt string, opt 
 	case 0:
 		return AssistantWork{}, inference.Result{}, ErrNoActiveResponsibility
 	case 1:
-		// Pin the selected ID. Admission refuses it if it ends; never resolve the name again.
 		return rt.FollowUpResponsibility(ctx, choices[0].ID, prompt, opt)
 	default:
 		return AssistantWork{}, inference.Result{}, &AmbiguousResponsibilitiesError{Choices: choices}

@@ -40,7 +40,7 @@ def check(old, new, root):
     cli(old, 'forget', forgotten)
     originals = {p: p.read_bytes() for p in vault.rglob('*.md')}
     require(len(originals) == 2, 'the old binary did not write two notes')
-    del env['CALLOSUM_MEMORY_DIR']  # the store remembers its notes directory
+    del env['CALLOSUM_MEMORY_DIR']
     require('migrate-files' in cli(new, 'status', 'scout'), 'status does not name the migration')
     memory = root / 'data' / 'assistant-chats' / aid / 'MEMORY.md'
     memory.parent.mkdir(mode=0o700, parents=True, exist_ok=True)

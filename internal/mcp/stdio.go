@@ -61,7 +61,6 @@ func launch(ctx context.Context, def Definition) (conn, error) {
 	}
 	// The server lives until close, not until the call that launched it.
 	life, cancel := context.WithCancel(context.Background())
-	// Running the user's own definition is the purpose of --mcp-server.
 	cmd := exec.CommandContext(life, program, def.Command[1:]...) //nolint:gosec // G204: the user-owned definition names the program, see LoadDefinition
 	cmd.Dir, cmd.Env = dir, env
 	cmd.Stdin, cmd.Stdout = inR, outW // stderr is /dev/null
@@ -102,7 +101,6 @@ func (c *stdioConn) exchange(ctx context.Context, msg []byte) (func() ([]byte, e
 	return c.readLine, done, nil
 }
 
-// notify writes one message as a line.
 func (c *stdioConn) notify(_ context.Context, msg []byte) error {
 	if _, err := c.stdin.Write(append(msg, '\n')); err != nil {
 		return errors.New("stopped reading its input")
@@ -138,7 +136,6 @@ func (c *stdioConn) close(grace bool) {
 	_ = c.stdin.Close()
 	exited := make(chan struct{})
 	go func() {
-		// The error only restates how the process ended.
 		_ = cmd.Wait()
 		close(exited)
 	}()

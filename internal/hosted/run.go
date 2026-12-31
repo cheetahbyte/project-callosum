@@ -18,8 +18,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-// run is one run the host owns, from the reservation of its request ID
-// until it is evicted.
 type run struct {
 	receiptKey string
 	requestSum [sha256.Size]byte
@@ -60,7 +58,6 @@ var (
 	refusedBusy     = &refusal{status: http.StatusTooManyRequests, code: wire.CodeBusy, message: "another agent run or background job is using the workspace; retry later"}
 )
 
-// genericFailure ends a run whose RunFunc broke its contract.
 var genericFailure = wire.Failure{Category: string(inference.FailProvider), Message: "the run failed unexpectedly"}
 
 // refusedStart is the answer to a start whose RunFunc returned err before
@@ -145,7 +142,6 @@ func (r *run) stop() bool {
 	return true
 }
 
-// beginLocked accepts the run's start. r.mu is held.
 func (r *run) beginLocked(info inference.RunInfo) {
 	r.started = true
 	r.log.runID, r.log.upstream, r.log.model = info.RunID, info.Upstream, info.Model
@@ -201,7 +197,6 @@ func (h *Host) reserve(key string, sum [sha256.Size]byte, assistant string, canc
 	return r, false, nil
 }
 
-// execute performs r on its own goroutine. ctx is the run's context.
 func (h *Host) execute(ctx context.Context, r *run, start wire.StartRequest, target agentTarget) {
 	defer h.wg.Done()
 	defer h.endWork()
@@ -210,7 +205,7 @@ func (h *Host) execute(ctx context.Context, r *run, start wire.StartRequest, tar
 	if h.opts.Runtime != nil {
 		fn = h.durable(r, start, target)
 	}
-	_, _ = h.perform(ctx, r, fn, start.Prompt) // the run reports how it ended
+	_, _ = h.perform(ctx, r, fn, start.Prompt)
 }
 
 func (h *Host) perform(ctx context.Context, r *run, fn RunFunc, prompt string) (panicked bool, err error) {
@@ -494,8 +489,6 @@ func (h *Host) retire(r *run) {
 	}
 }
 
-// activeRuns returns the snapshots of the started runs that have not
-// ended, oldest first.
 func (h *Host) activeRuns(ctx context.Context) []wire.Snapshot {
 	_, isRemote := remote.PrincipalFrom(ctx)
 	h.mu.Lock()

@@ -47,7 +47,6 @@ func (h *Host) routes() http.Handler {
 	return mux
 }
 
-// mux serves the host's routes, shared by the socket and remote clients.
 func (h *Host) mux() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/host", func(w http.ResponseWriter, _ *http.Request) {
@@ -193,7 +192,6 @@ func (h *Host) start(w http.ResponseWriter, req *http.Request, start wire.StartR
 		ref      *refusal
 	)
 	accepted := h.accept(w, req, func() {
-		// The run's context derives from the host, never from req.
 		ctx, cancel := runtime.RunContext(h.base, timeout)
 		ctx = scopeCommand(ctx, req)
 		r, existing, ref = h.reserve(requestid.Key(ctx, key), sum, target.mainChat(), cancel)
@@ -215,13 +213,12 @@ func (h *Host) start(w http.ResponseWriter, req *http.Request, start wire.StartR
 	select {
 	case <-r.ready:
 	case <-req.Context().Done():
-		return reserved // the client left; the run continues
+		return reserved
 	}
 	r.mu.Lock()
 	ref = r.refusal
 	r.mu.Unlock()
 	if ref != nil && ref.duplicate != "" {
-		// The work history accepted the request ID: report that run.
 		if r, ref = h.find(req.Context(), ref.duplicate); ref == nil {
 			h.writeJSON(w, http.StatusOK, wire.StartResponse{Run: r.snapshotFor(req.Context()), Duplicate: true})
 			return reserved
@@ -267,14 +264,12 @@ func requestSum(start wire.StartRequest) [sha256.Size]byte {
 // fields and trailing data. msg is a safe reason when it is invalid.
 func decodeBody(w http.ResponseWriter, req *http.Request, v any, what string) (msg string) {
 	rc := http.NewResponseController(w)
-	// Best effort: bounds a stalled body, then restores the connection.
 	_ = rc.SetReadDeadline(time.Now().Add(bodyReadTimeout))
 	defer func() { _ = rc.SetReadDeadline(time.Time{}) }()
 
 	return decodeObject(http.MaxBytesReader(w, req.Body, maxBody), v, what)
 }
 
-// decodeObject is decodeBody for a body already bounded to maxBody.
 func decodeObject(body io.Reader, v any, what string) (msg string) {
 	dec := json.NewDecoder(body)
 	dec.DisallowUnknownFields()
@@ -456,7 +451,7 @@ func (h *Host) handleEvents(w http.ResponseWriter, req *http.Request) {
 	}
 
 	rc := http.NewResponseController(w)
-	defer func() { _ = rc.SetWriteDeadline(time.Time{}) }() // best effort: the connection may be reused
+	defer func() { _ = rc.SetWriteDeadline(time.Time{}) }()
 	w.Header().Set("Content-Type", wire.ContentStream)
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
@@ -512,11 +507,11 @@ func (h *Host) writeError(w http.ResponseWriter, status int, code wire.ErrorCode
 
 func (h *Host) writeJSON(w http.ResponseWriter, status int, v any) {
 	rc := http.NewResponseController(w)
-	_ = rc.SetWriteDeadline(time.Now().Add(h.opts.WriteTimeout)) // best effort: drops a client that does not read
-	defer func() { _ = rc.SetWriteDeadline(time.Time{}) }()      // best effort: the connection may be reused
+	_ = rc.SetWriteDeadline(time.Now().Add(h.opts.WriteTimeout))
+	defer func() { _ = rc.SetWriteDeadline(time.Time{}) }()
 	w.Header().Set("Content-Type", wire.ContentJSON)
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v) // the client went away; nothing else to report
+	_ = json.NewEncoder(w).Encode(v)
 }
 
 func (h *Host) writeStartRefusal(w http.ResponseWriter, ref *refusal, isRemote bool) {
@@ -532,7 +527,7 @@ func (t agentTarget) submission(start wire.StartRequest) (string, [sha256.Size]b
 	if t.mainChat() != "" {
 		key = runtime.AssistantChatRequestPrefix + key
 		named := start
-		named.ConversationID = t.assistant // the ID names its assistant
+		named.ConversationID = t.assistant
 		if t.files != nil {
 			named.Attachments = t.files.ids
 		}

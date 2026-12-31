@@ -92,8 +92,6 @@ func dumpViews(vs []msgView) string {
 	return strings.Join(lines, "\n  ")
 }
 
-// continueWith runs prompt "next" without tools after prior and returns the
-// messages the provider received.
 func continueWith(t *testing.T, prior []Turn) []soma.Message {
 	t.Helper()
 	f := newFixture(t, answering("ok"))

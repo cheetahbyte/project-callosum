@@ -10,24 +10,14 @@ import (
 	"github.com/cheetahbyte/soma/pkg/soma"
 )
 
-// Context masking and recall. When the context of a durable run exceeds its
-// limit, older large tool results are replaced in the model context by a
-// fixed line that names a handle, and the context_recall tool reads the
-// original back in bounded pages. The originals are never changed: a mask
-// only selects what a request sends. Nothing is masked below the limit.
-
 const (
-	// maskMinBytes is the smallest tool result that can be masked.
 	maskMinBytes = 2048
-	// recallPageBytes is the most original bytes one context_recall returns.
+
 	recallPageBytes = 16 << 10
-	// recallName is the tool that reads a masked result.
+
 	recallName = "context_recall"
 )
 
-// lowWater is the context size a batch of masks aims for: three quarters
-// of limit. Masking below the limit makes the next batch a later event, so
-// a provider cache is invalidated once per batch, not once per request.
 func lowWater(limit int) int { return limit - limit/4 }
 
 // MaskedResult identifies a tool result that a request is the first to
@@ -50,13 +40,11 @@ type ContextInfo struct {
 	Limit        int
 }
 
-// recallPage names what a context_recall result re-reads.
 type recallPage struct {
 	handle string
 	offset int
 }
 
-// maskSlot is one tool result that is or can be masked.
 type maskSlot struct {
 	index    int    // of its tool message
 	handle   string // the result's operation ID
@@ -74,7 +62,6 @@ type maskSlot struct {
 	page *recallPage
 }
 
-// mask is the text sent in place of the result.
 func (s *maskSlot) mask() string {
 	if s.page != nil {
 		return fmt.Sprintf("[Callosum: this recalled page was masked to save context; it has no handle of its own. "+
@@ -131,7 +118,6 @@ func (w *window) add(msgs []soma.Message, s *maskSlot) {
 	}
 }
 
-// apply sends s masked from now on.
 func (w *window) apply(msgs []soma.Message, s *maskSlot) {
 	s.masked = true
 	m := msgs[s.index]
@@ -170,7 +156,6 @@ func (w *window) relieve(msgs []soma.Message, size int) int {
 	return size
 }
 
-// maskNow masks s, notes it for the next request and returns the new size.
 func (w *window) maskNow(msgs []soma.Message, s *maskSlot, size int) int {
 	w.apply(msgs, s)
 	w.pending = append(w.pending, MaskedResult{Handle: s.handle, Bytes: len(s.original)})
@@ -198,7 +183,6 @@ func (w *window) fitNewest(msgs []soma.Message, size int) int {
 	return size
 }
 
-// answeredBefore reports whether an assistant message follows index i.
 func answeredBefore(msgs []soma.Message, i int) bool {
 	for _, m := range msgs[i+1:] {
 		if m.Role == soma.RoleAssistant {
@@ -244,7 +228,6 @@ func (w *window) addPrior(msgs []soma.Message, c PriorCall, text string, isErr b
 	w.add(msgs, s)
 }
 
-// take returns the masks not yet recorded with a request.
 func (w *window) take() []MaskedResult {
 	if w == nil {
 		return nil
@@ -283,7 +266,6 @@ func (w *window) place(msgs []soma.Message, from int) {
 	clear(w.staged)
 }
 
-// pageOf reads the handle and offset of context_recall arguments.
 func pageOf(args json.RawMessage) *recallPage {
 	var a struct {
 		Handle string `json:"handle"`
@@ -342,7 +324,6 @@ var recallSpec = spec(recallName, "Read the original of a tool result that Callo
 	"Returns a header line and at most 16384 bytes of the original from offset; to continue, call again with offset set to next_offset. "+
 	"It reads only results masked in this conversation and grants no other access.")
 
-// withRecall adds context_recall to tools.
 func withRecall(tools toolset) toolset { return extend(tools, recallSpec) }
 
 // compact projects answered batches into a work record. Keep the original

@@ -1,51 +1,3 @@
-// Package jobs is the runtime's owner of background jobs: commands a user
-// starts explicitly, without a model, that keep running while the caller
-// does something else.
-//
-//	m, err := jobs.Open(ctx, home)
-//	defer m.Close() // stops and reaps the jobs this Manager owns
-//	h, err := m.Start(ctx, jobs.Request{Workspace: dir, Command: argv, Observe: show})
-//	// Start has returned; the command is running.
-//	job, err := m.Status(ctx, dir, h.ID)
-//	info, err := m.Output(ctx, dir, h.ID, 0, os.Stdout)
-//	job, err = m.RequestStop(ctx, dir, h.ID) // or Stop, which waits
-//	<-h.Done()
-//
-// Any client embeds it the same way; nothing here knows about a command
-// line or a terminal, and no model starts, lists or stops a job. The Manager that starts a job owns it until it is settled: it holds
-// the job's owner lock and the Workspace's writer slot (see
-// localtools.OpenNative), supervises the process group, records the ending
-// in the history database (see history.Store.AcceptJob) and tells the
-// Request's observer. A Manager in another process on the same data
-// directory is a second client: it can list, inspect, read output and
-// request a stop, which the owner carries out.
-//
-// A job lives only as long as its owner. There is no daemon and no detached
-// worker: Close, or the end of the embedding process, ends the jobs. If the
-// owner dies without settling, a guard that leads the process group kills
-// the group, and the job is reported as StateUnknown from then on: its exit
-// status was never recorded and what it changed is not known. Nothing is
-// ever started again, retried or resumed, and a group without an owner is
-// never signalled.
-//
-// A job needs no grant: like an agent run it is trusted by default (ADR
-// 0011), and a client chooses nothing about that. What the runtime keeps is
-// writer coordination. A job holds its Workspace's writer slot from
-// acceptance to settlement, so a job and an agent run never work in one
-// workspace at the same time: whichever comes second is refused at once,
-// nothing is queued and nothing is retried. Other workspaces stay usable.
-//
-// The command is an argument vector run without a shell in the Workspace
-// directory, with stdin from /dev/null and this process's environment
-// except SOMA_TOKEN. It runs as the OS user with that user's access; this
-// is not a sandbox, and stopping a command does not undo what it did.
-//
-// The database holds no command line and no output. Both are managed files
-// under home/jobs/ID, in plaintext, until RemoveOutput deletes them. stdout
-// and stderr are recorded together in arrival order, in segments of
-// SegmentBytes; the first segment and the two latest are kept, so at most
-// MaxOutputBytes are stored and the start and the end of long output
-// survive. Output writes a marker where segments were dropped.
 package jobs
 
 import (
@@ -72,7 +24,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/localtools"
 )
 
-// State is where a job is in its life.
 type State string
 
 const (
@@ -163,10 +114,8 @@ func (e *BusyError) Error() string {
 	return fmt.Sprintf("job %s is running in the workspace", e.JobID)
 }
 
-// Unwrap returns ErrWorkspaceBusy.
 func (e *BusyError) Unwrap() error { return ErrWorkspaceBusy }
 
-// Job is one job as a client sees it.
 type Job struct {
 	ID        string
 	Workspace string
@@ -191,7 +140,6 @@ type Job struct {
 	StopRequested    bool
 }
 
-// EventKind names what an Event reports.
 type EventKind int
 
 const (
@@ -220,7 +168,6 @@ type Event struct {
 	Err error
 }
 
-// Request describes a job to start.
 type Request struct {
 	// Workspace is the absolute directory the command runs in. Jobs are
 	// kept under its path free of symlinks, as conversations are.
@@ -311,7 +258,6 @@ func (h *Handle) Result() (Job, error) {
 
 func (h *Handle) requestStop() { h.stopOnce.Do(func() { close(h.stop) }) }
 
-// emit applies change to the job and delivers an event of kind.
 func (h *Handle) emit(kind EventKind, change func(*Job)) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -544,7 +490,6 @@ func jobEnv() []string {
 	return env
 }
 
-// running is the ownership of one launched job.
 type running struct {
 	m     *Manager
 	h     *Handle

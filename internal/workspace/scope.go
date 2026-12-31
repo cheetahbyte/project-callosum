@@ -117,7 +117,6 @@ func Start(dir string) (Scope, error) {
 	return Scope{dir: resolved, identity: identity}, nil
 }
 
-// Dir is the current workspace.
 func (s Scope) Dir() string { return s.dir }
 
 // Check returns an error wrapping ErrStale if Dir no longer names the
@@ -134,7 +133,6 @@ func (s Scope) Check() error {
 	return nil
 }
 
-// Change is the outcome of a switch.
 type Change struct {
 	Scope Scope
 	// Moved means the workspace changed: another path, or the same path

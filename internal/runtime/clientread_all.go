@@ -9,7 +9,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/workspace"
 )
 
-// maxProjectThreads bounds how many conversations ReadProjectThreads returns.
 const maxProjectThreads = 100
 
 // ProjectThreadsView lists recent project conversations of every checkout.

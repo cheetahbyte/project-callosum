@@ -54,10 +54,6 @@
 //     Snapshot.NotOwned set; the host never takes it over, and refuses to
 //     stream or cancel it (CodeNotOwner).
 //
-// Only top-level runs of the host's workspace and of its assistants' main
-// chats (see assistants.go) are served; side questions,
-// follow-ups and delegated runs are CodeUnknownRun.
-//
 // # Conversations and steering
 //
 // On a durable host a start may continue a saved conversation of its
@@ -76,7 +72,6 @@ package wire
 
 import "time"
 
-// Content types.
 const (
 	ContentJSON   = "application/json"
 	ContentStream = "application/x-ndjson"
@@ -84,7 +79,6 @@ const (
 	ContentBytes  = "application/octet-stream"
 )
 
-// StartRequest asks the host to start one run.
 type StartRequest struct {
 	// RequestID deduplicates a resend: the same ID, prompt, conversation,
 	// pin, model and skill selection report the run already started. It
@@ -154,7 +148,6 @@ type RunsResponse struct {
 	Runs []Snapshot `json:"runs"`
 }
 
-// SteerRequest steers a live run of a durable host.
 type SteerRequest struct {
 	// RequestID deduplicates a resend: the same ID with the same message
 	// reports the steering already recorded. Same rules as
@@ -165,7 +158,6 @@ type SteerRequest struct {
 	Message string `json:"message"`
 }
 
-// SteerResponse reports recorded steering.
 type SteerResponse struct {
 	SteeringID string `json:"steering_id"`
 	// Duplicate is true when RequestID named steering already recorded.
@@ -205,17 +197,14 @@ type HostInfo struct {
 	MCPDefinitions bool `json:"mcp_definitions,omitempty"`
 }
 
-// StartResponse reports the run a StartRequest refers to.
 type StartResponse struct {
 	Run Snapshot `json:"run"`
 	// Duplicate is true when RequestID named a run that already existed.
 	Duplicate bool `json:"duplicate,omitempty"`
 }
 
-// Status is the lifecycle of a hosted run.
 type Status string
 
-// Run statuses.
 const (
 	StatusActive   Status = "active"
 	StatusStopping Status = "stopping" // cancellation accepted, not yet settled
@@ -246,8 +235,7 @@ type Snapshot struct {
 	Saved bool `json:"saved,omitempty"`
 	// NotOwned reports a run that is live in another process: this host
 	// cannot stream or cancel it (CodeNotOwner).
-	NotOwned bool `json:"not_owned,omitempty"`
-	// Cursor is the cursor of the last event this snapshot includes.
+	NotOwned bool   `json:"not_owned,omitempty"`
 	Cursor   uint64 `json:"cursor"`
 	Status   Status `json:"status"`
 	Upstream string `json:"upstream,omitempty"`
@@ -261,7 +249,6 @@ type Snapshot struct {
 	Result *Result `json:"result,omitempty"`
 }
 
-// EventKind identifies an Event.
 type EventKind string
 
 // Event kinds. Their meaning follows the inference package's events.
@@ -281,14 +268,14 @@ const (
 type Event struct {
 	Diagnostic *Diagnostic `json:"diagnostic,omitempty"`
 	Kind       EventKind   `json:"kind"`
-	State      string      `json:"state,omitempty"`    // EventState
-	Text       string      `json:"text,omitempty"`     // EventText: one answer fragment
-	Request    *Request    `json:"request,omitempty"`  // EventRequest
-	Tool       *Tool       `json:"tool,omitempty"`     // EventTool
-	Steering   *Steering   `json:"steering,omitempty"` // EventSteering
-	Result     *Result     `json:"result,omitempty"`   // EventOutcome
+	State      string      `json:"state,omitempty"`
+	Text       string      `json:"text,omitempty"`
+	Request    *Request    `json:"request,omitempty"`
+	Tool       *Tool       `json:"tool,omitempty"`
+	Steering   *Steering   `json:"steering,omitempty"`
+	Result     *Result     `json:"result,omitempty"`
 
-	ProjectSession *ProjectSession `json:"project_session,omitempty"` // EventProjectSession
+	ProjectSession *ProjectSession `json:"project_session,omitempty"`
 }
 
 // DelegationProgress reports delivery or waiting without exposing a child transcript.
@@ -388,7 +375,6 @@ type OperationActivity struct {
 	PreviewTruncated bool   `json:"preview_truncated,omitempty"`
 }
 
-// Request identifies one logical model request of a run.
 type Request struct {
 	RequestID string `json:"request_id"`
 	Number    int    `json:"number"`
@@ -441,7 +427,6 @@ type Result struct {
 	Failure         *Failure `json:"failure,omitempty"` // set when Outcome is "failed"
 }
 
-// Usage holds provider-reported token counts.
 type Usage struct {
 	Input      int `json:"input"`
 	Output     int `json:"output"`
@@ -449,7 +434,6 @@ type Usage struct {
 	CacheWrite int `json:"cache_write"`
 }
 
-// Failure is a safe description of a failed run.
 type Failure struct {
 	Category string `json:"category"`
 	Status   int    `json:"status,omitempty"`
@@ -464,10 +448,8 @@ type Frame struct {
 	Snapshot *Snapshot `json:"snapshot,omitempty"`
 }
 
-// ErrorCode is a stable error code.
 type ErrorCode string
 
-// Error codes with their HTTP status.
 const (
 	CodeInvalidConfiguration ErrorCode = "invalid_configuration" // Local CLI configuration error, not a run failure.
 	CodeInvalidRequest       ErrorCode = "invalid_request"       // 400; 404 for an unknown path or method

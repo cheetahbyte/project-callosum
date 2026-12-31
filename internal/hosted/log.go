@@ -21,17 +21,17 @@ type eventLog struct {
 	// consecutive and end at last.
 	events []entry
 	head   int
-	bytes  int    // text bytes in the window
+	bytes  int
 	last   uint64 // cursor of the latest event; 0 before the first
 
 	diagnostics                                 []wire.Diagnostic
-	finishes                                    []wire.Tool // the last maxFinishes finished operations
+	finishes                                    []wire.Tool
 	handoffOf, switchedFrom, followsRunID       string
 	recordBytes                                 int
 	runID, conversation, upstream, model, state string
 	workspace, ownerWorkspace, sideOf, sideKind string
 	localOnly                                   bool
-	saved, notOwned                             bool // see wire.Snapshot
+	saved, notOwned                             bool
 	status                                      wire.Status
 	text                                        strings.Builder // all text, not only the window
 	result                                      *wire.Result

@@ -147,8 +147,6 @@ func (rt *Runtime) launchChatSession(ctx context.Context, project, assistant str
 	if sourceRun == "" {
 		return errors.New("cannot start a session without an accepted source turn")
 	}
-	// The original writer has closed, and this ID ties the ordinary
-	// assignment to its source turn without creating a scheduler.
 	var accepted *Accepted
 	work := sessionRunOptions(start, opt.Model)
 	work.Questions, work.questionOrigin = opt.Questions, source.ConversationID

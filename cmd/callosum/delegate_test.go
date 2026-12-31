@@ -42,7 +42,6 @@ func firstText(req wire.Request) string {
 	return req.Messages[0].Text()
 }
 
-// from reports whether req belongs to the run whose prompt holds marker.
 func from(req wire.Request, marker string) bool { return strings.Contains(firstText(req), marker) }
 
 // replies counts the assistant messages req sends: its run's earlier replies.
@@ -98,7 +97,6 @@ func deliveries(p *scripted, child string) []wire.Request {
 	return out
 }
 
-// toolResult returns the tool message answering callID in req.
 func toolResult(t *testing.T, req wire.Request, callID string) soma.Message {
 	t.Helper()
 	for _, m := range req.Messages {
@@ -110,7 +108,6 @@ func toolResult(t *testing.T, req wire.Request, callID string) soma.Message {
 	return soma.Message{}
 }
 
-// acceptedChild returns the child run ID of an accepted delegate result.
 func acceptedChild(req wire.Request, callID string) string {
 	for _, m := range req.Messages {
 		if m.Role == soma.RoleTool && m.CallID == callID && !m.IsError {
@@ -216,7 +213,6 @@ func delegationRows(t *testing.T, home string) int {
 	return dbInt(t, home, "SELECT count(*) FROM delegations")
 }
 
-// requestNumber returns the ID of request number n in history lines.
 func requestNumber(t *testing.T, lines []string, n int) string {
 	t.Helper()
 	return field(t, lineFor(t, lines, "request ", fmt.Sprintf(" number=%d ", n)), "request ")
@@ -241,7 +237,6 @@ func historyText(t *testing.T, dir, home string, runs ...string) string {
 	return strings.Join(all, "\n")
 }
 
-// automatic is the outcome of runAutomatic.
 type automatic struct {
 	dir, home, rootRun, childRun string
 	brief                        string
@@ -1085,8 +1080,6 @@ func TestAdmissionCommitFailureDispatchesNothing(t *testing.T) {
 	wantParts(t, lineFor(t, workLines(t, dir, home, rootRun), "operation ", "tool=delegate"), "outcome=unsettled")
 }
 
-// TestResentRequestDoesNotRelaunchTree: resending a delegating request ID
-// starts nothing.
 func TestResentRequestDoesNotRelaunchTree(t *testing.T) {
 	dir, home := workspace(t)
 	p := newScripted(t, func(_ int, req wire.Request) string {

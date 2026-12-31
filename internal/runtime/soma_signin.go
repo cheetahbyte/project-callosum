@@ -17,7 +17,6 @@ import (
 )
 
 const (
-	// somaRequestTimeout bounds each request of a sign-in.
 	somaRequestTimeout = 15 * time.Second
 	// somaCloseGrace is how long Close waits for a request that may just
 	// have been answered with a token, to discard that token.
@@ -29,7 +28,6 @@ const (
 // SomaState says whether the runtime can use Soma.
 type SomaState string
 
-// States of SomaStatus.
 const (
 	SomaMissing     SomaState = "missing"     // no endpoint or token
 	SomaReady       SomaState = "ready"       // Soma accepted the token just now
@@ -38,14 +36,12 @@ const (
 	SomaUnchecked   SomaState = "unchecked"   // not asked while a sign-in is open
 )
 
-// Values of SomaStatus.Source.
 const (
 	SomaSourceNone       = "none"
 	SomaSourceConnection = "connection" // a sign-in this runtime keeps
 	SomaSourceManual     = "manual"     // the environment or settings files
 )
 
-// Values of SomaStatus.Access.
 const (
 	SomaAccessInference = "inference"
 	SomaAccessFull      = "full" // a connection from before Soma limited tokens
@@ -95,8 +91,7 @@ type SomaStatus struct {
 	State    SomaState `json:"state"`
 	Endpoint string    `json:"endpoint,omitempty"`
 	User     string    `json:"user,omitempty"`
-	// Access is what the token of a connection allows.
-	Access string `json:"access,omitempty"`
+	Access   string    `json:"access,omitempty"`
 	// Upstream, Model and Effort are the defaults of new work, or "". Their
 	// sources are those of Settings: "connection" was chosen for this
 	// runtime, "account" follows the Soma account.
@@ -149,7 +144,6 @@ type signInFlow struct {
 	unsupported bool
 }
 
-// OpenSomaConnector returns the connector of this runtime's data directory.
 func (rt *Runtime) OpenSomaConnector() *SomaConnector {
 	base, stop := context.WithCancel(context.Background())
 	return &SomaConnector{rt: rt, base: base, stop: stop}
@@ -277,7 +271,7 @@ func (c *SomaConnector) run(ctx context.Context, f *signInFlow, endpoint string)
 	expires := time.Now().Add(d.Lifetime)
 	ctx, cancel = context.WithDeadline(ctx, expires)
 	defer cancel()
-	shown := expires.UTC() // clients read UTC timestamps
+	shown := expires.UTC()
 	c.mu.Lock()
 	if !f.view.open() {
 		c.mu.Unlock()
@@ -303,7 +297,6 @@ func (c *SomaConnector) run(ctx context.Context, f *signInFlow, endpoint string)
 	}
 }
 
-// await polls until Soma decides or ctx ends.
 func (c *SomaConnector) await(ctx context.Context, d inference.DeviceSignIn) (inference.DeviceToken, error) {
 	return poll(ctx, c, d.Interval, d.Poll)
 }

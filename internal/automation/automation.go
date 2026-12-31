@@ -39,7 +39,6 @@ const (
 	maxPoll = time.Second
 )
 
-// Request is one scheduled command as the caller supplied it.
 type Request struct {
 	RequestID   string
 	At          time.Time // from ParseAt
@@ -174,7 +173,6 @@ func identity() (computer, user string, err error) {
 	return computer, strconv.Itoa(os.Getuid()), nil
 }
 
-// Disposition is the terminal state of a run.
 type Disposition string
 
 // Dispositions. Only Exited with exit code zero is success.
@@ -189,7 +187,6 @@ const (
 	Unknown      Disposition = "unknown"       // a launch may have occurred but settlement did not commit
 )
 
-// Reasons given with Refused and NotStarted.
 const (
 	ReasonBinding     = "binding_changed"         // computer, user, executable or workspace no longer match
 	ReasonWriterSlot  = "writer_slot_unavailable" // the workspace writer slot could not be taken
@@ -206,7 +203,6 @@ type Outcome struct {
 	ExitCode    *int   // set for Exited
 }
 
-// Success reports a command that ran and exited zero.
 func (o Outcome) Success() bool {
 	return o.Disposition == Exited && o.ExitCode != nil && *o.ExitCode == 0
 }
@@ -226,7 +222,6 @@ type Journal interface {
 	Settle(ctx context.Context, o Outcome) error
 }
 
-// Event is a progress report from Run.
 type Event string
 
 // Events, in the order they can occur.
@@ -356,7 +351,6 @@ func (r *run) dispatch(ctx context.Context) Outcome {
 	return r.launch(ctx)
 }
 
-// changed reports why the bindings made at acceptance no longer hold.
 func (b Bound) changed() string {
 	exe, dir, err := resolve(b.Spec)
 	if err != nil || exe != b.exe || dir != b.dir {

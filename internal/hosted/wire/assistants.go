@@ -34,7 +34,6 @@ package wire
 // A saved file is read by its turn and its zero-based index in
 // TurnItem.Attachments, whose Path is empty for a paired client.
 
-// Part names of an upload.
 const (
 	UploadRequest = "request"
 	UploadFile    = "file"
@@ -44,7 +43,6 @@ const (
 // longer has it as it was sent.
 const CodeUnknownAttachment ErrorCode = "unknown_attachment"
 
-// AssistantChatRequest sends one message to an assistant's main chat.
 type AssistantChatRequest struct {
 	// RequestID deduplicates a resend, as in StartRequest: the same ID,
 	// assistant, prompt, files, model and skill selection report the turn
@@ -72,7 +70,6 @@ const CodeUnknownAssistant ErrorCode = "unknown_assistant"
 // once on acceptance and once on settlement. Main chat work is in its transcript.
 const EventProjectSession EventKind = "project_session"
 
-// ProjectSession identifies project work started by a chat turn.
 type ProjectSession struct {
 	SourceRunID    string `json:"source_run_id"` // the chat turn
 	RunID          string `json:"run_id"`

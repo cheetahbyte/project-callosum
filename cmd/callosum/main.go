@@ -30,8 +30,6 @@ func main() {
 	os.Exit(run(os.Args[1:], safeOutput(os.Stdout), safeOutput(os.Stderr)))
 }
 
-// command is a parsed command line. The runtime validates and runs what
-// it asks for; this package only translates it.
 type command struct {
 	sub        string   // "resume", "history", "read", "ask", "steer", "handoff" or empty for a prompt
 	args       []string // positional arguments, including sub
@@ -150,7 +148,6 @@ func hostRuntimeWithDelegation(delegation *runtime.SomaDelegation) *runtime.Runt
 	return runtime.New(opts)
 }
 
-// dataDir is the data directory of this process, or "" if unknown.
 func dataDir() string {
 	home, _ := os.UserHomeDir()
 	return runtime.DefaultDataDir(os.Getenv("CALLOSUM_HOME"), home)
@@ -265,7 +262,6 @@ func stream(ctx context.Context, rt *runtime.Runtime, req runtime.Request, out, 
 	}, out, errOut)
 }
 
-// streamRun renders the run that start performs, as stream does.
 func streamRun(ctx context.Context, start func(context.Context, func(runtime.Event)) (inference.Result, error), out, errOut io.Writer) int {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -398,7 +394,6 @@ func validArguments(args []string, sub string) bool {
 	return true
 }
 
-// line writes the progress line of a run event, if it has one.
 func line(errOut *strings.Builder, event inference.Event) {
 	switch event.Kind {
 	case inference.EventStarted:

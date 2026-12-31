@@ -8,8 +8,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-// This route is registered on the Unix socket only. In particular it can
-// name local attachments and ask questions answered via the local store.
 func (h *Host) handleLocalChat(w http.ResponseWriter, r *http.Request) {
 	var in wire.LocalChatRequest
 	msg := decodeBody(w, r, &in, "local chat request")

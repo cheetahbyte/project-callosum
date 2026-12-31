@@ -18,8 +18,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/computer"
 )
 
-// setupFixture is a temporary home, a stand-in manager and an invitation from
-// a hub in another process.
 func setupFixture(t *testing.T) (token string, installed *[]background.Job) {
 	t.Helper()
 	dir := shortTempDir(t)

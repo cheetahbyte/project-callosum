@@ -46,7 +46,6 @@ func searchModel(t *testing.T) *scripted {
 	})
 }
 
-// searchResults returns the grep and find results the model was sent.
 func searchResults(t *testing.T, req wire.Request) (grep, find string) {
 	t.Helper()
 	msgs := req.Messages[len(req.Messages)-2:]

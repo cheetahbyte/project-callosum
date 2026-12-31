@@ -8,7 +8,6 @@ import (
 	"strings"
 )
 
-// Refusal codes sent by Handler and WriteRefusal.
 const (
 	CodeUnauthenticated = "unauthenticated"
 	CodeRevoked         = "revoked"
@@ -86,7 +85,6 @@ func writeRefusal(w http.ResponseWriter, status int, code, message string) {
 	_ = json.NewEncoder(w).Encode(body) // the client may have gone
 }
 
-// bearer extracts the token from an Authorization header value.
 func bearer(header string) (string, bool) {
 	scheme, token, ok := strings.Cut(header, " ")
 	if !ok || !strings.EqualFold(scheme, "Bearer") || token == "" {

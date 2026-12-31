@@ -39,7 +39,6 @@ func (e *JobBusyError) Error() string {
 	return fmt.Sprintf("background job %s is using this workspace", e.JobID)
 }
 
-// Unwrap returns ErrWorkspaceBusy.
 func (e *JobBusyError) Unwrap() error { return ErrWorkspaceBusy }
 
 // jobBusy names the living job that holds workspace, if one does; else it

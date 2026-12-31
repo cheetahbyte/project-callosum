@@ -35,7 +35,6 @@ import (
 	"time"
 )
 
-// Protocol limits.
 const (
 	// ProtocolVersion is sent in hello; a mismatch is refused.
 	ProtocolVersion = 1
@@ -65,7 +64,6 @@ const (
 	TypeError    = "error"    // either direction: Error; the sender then closes
 )
 
-// Capability names understood by the Computer protocol.
 const (
 	CapList     = "fs.list"
 	CapRead     = "fs.read"
@@ -95,14 +93,12 @@ const ErrNotPaired = "not paired"
 // version it does not support. A Computer treats it as terminal.
 const ErrProtocol = "protocol version not supported"
 
-// Capability is one operation a Computer provides on one named Workspace.
 type Capability struct {
 	Name      string `json:"name"`
 	Workspace string `json:"workspace"`
 	ReadOnly  bool   `json:"read_only"`
 }
 
-// Frame is one protocol message. Fields unused by a Type are empty.
 type Frame struct {
 	Type         string          `json:"type"`
 	Protocol     int             `json:"protocol,omitempty"`
@@ -120,7 +116,6 @@ type Frame struct {
 	Error        string          `json:"error,omitempty"`
 }
 
-// ErrFrameTooLarge reports a frame over the limit given to Read.
 var ErrFrameTooLarge = errors.New("computer: frame too large")
 
 // Conn frames newline-delimited JSON over a connection. Write is safe for
@@ -131,7 +126,6 @@ type Conn struct {
 	wmu sync.Mutex
 }
 
-// NewConn wraps c.
 func NewConn(c net.Conn) *Conn {
 	return &Conn{c: c, r: bufio.NewReaderSize(c, 32<<10)}
 }
@@ -162,7 +156,6 @@ func (c *Conn) Read(limit int) (Frame, error) {
 	return f, nil
 }
 
-// Write sends one frame, bounded by WriteTimeout.
 func (c *Conn) Write(f Frame) error {
 	b, err := json.Marshal(f) //nolint:gosec // G117: the pairing secret is sent on purpose, only after the Runtime's pinned key is verified.
 	if err != nil {
@@ -328,7 +321,6 @@ type PairingToken struct {
 
 const tokenPrefix = "callosum-pair-1." //nolint:gosec // G101: a format label, not a credential.
 
-// Encode returns the token as one printable word.
 func (t PairingToken) Encode() string {
 	b, err := json.Marshal(t) //nolint:gosec // G117: the token exists to carry the single-use pairing secret to the operator.
 	if err != nil {

@@ -35,7 +35,6 @@ type fakeRuntime struct {
 	wg     sync.WaitGroup
 }
 
-// fakeRuntimeConn is one accepted connection after its TLS handshake.
 type fakeRuntimeConn struct {
 	*Conn
 	handshakeErr error
@@ -109,7 +108,6 @@ func (r *fakeRuntime) stop() {
 	r.wg.Wait()
 }
 
-// restart stops the Runtime and listens again on the same address.
 func (r *fakeRuntime) restart(t *testing.T) {
 	t.Helper()
 	addr := r.addr
@@ -169,7 +167,6 @@ func (c *fakeRuntimeConn) write(t *testing.T, f Frame) {
 	}
 }
 
-// welcome accepts the next connection, checks its hello and welcomes it.
 func (r *fakeRuntime) welcome(t *testing.T) (*fakeRuntimeConn, Frame) {
 	t.Helper()
 	c := r.accept(t)
@@ -184,7 +181,6 @@ func (r *fakeRuntime) welcome(t *testing.T) (*fakeRuntimeConn, Frame) {
 	return c, hello
 }
 
-// do sends one operation and returns its outcome.
 func (c *fakeRuntimeConn) do(t *testing.T, id, capability, workspace, args string) Frame {
 	t.Helper()
 	c.write(t, Frame{Type: TypeOp, ID: id, Capability: capability, Workspace: workspace, Args: json.RawMessage(args)})
@@ -200,7 +196,6 @@ func (c *fakeRuntimeConn) outcome(t *testing.T, id string) Frame {
 	return f
 }
 
-// agentTestPair pairs a fresh state directory with r through Pair.
 func agentTestPair(t *testing.T, r *fakeRuntime) string {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "state")
@@ -247,7 +242,6 @@ func agentTestReadFile(path string) ([]byte, error) {
 	return os.ReadFile(path) //nolint:gosec // G304: the path belongs to the test fixture.
 }
 
-// agentTestWorkspace creates a Workspace with a file and a subdirectory.
 func agentTestWorkspace(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()

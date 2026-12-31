@@ -60,7 +60,6 @@ func (e *ClosedError) Error() string {
 	return fmt.Sprintf("subscription closed by the host: %s (%d)", e.Reason, e.Code)
 }
 
-// IsClosed reports whether err is a *ClosedError with the given code.
 func IsClosed(err error, code int) bool {
 	var e *ClosedError
 	return errors.As(err, &e) && e.Code == code
@@ -100,7 +99,6 @@ func (c *Client) Subscribe(ctx context.Context) (*Subscription, error) {
 	return s, nil
 }
 
-// Send sends one client message.
 func (s *Subscription) Send(ctx context.Context, msg wire.ClientMessage) error {
 	if err := wsjson.Write(ctx, s.conn, msg); err != nil {
 		return s.closed(err)

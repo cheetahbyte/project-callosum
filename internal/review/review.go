@@ -49,7 +49,6 @@ type Options struct {
 	MaxStatus int
 }
 
-// Default limits.
 const (
 	DefaultMaxFileDiff  = 256 << 10
 	DefaultMaxTotalDiff = 4 << 20
@@ -76,7 +75,6 @@ func (o Options) withDefaults() Options {
 	return o
 }
 
-// Inspect reports the checkout containing dir.
 func Inspect(ctx context.Context, dir string, opts Options) (Report, error) {
 	opts = opts.withDefaults()
 	info, err := os.Stat(dir)
@@ -138,7 +136,6 @@ func Inspect(ctx context.Context, dir string, opts Options) (Report, error) {
 	return rep, nil
 }
 
-// files renders a diff per entry within the limits.
 func (g runner) files(ctx context.Context, base string, entries []entry, opts Options) ([]File, error) {
 	var rootFS *os.Root
 	if opts.Untracked {
@@ -186,7 +183,6 @@ type entry struct {
 	orig   string // source path of a rename or copy
 }
 
-// parseStatus reads `git status --porcelain=v2 -z` output.
 func parseStatus(data []byte) ([]entry, error) {
 	var entries []entry
 	fields := bytes.Split(data, []byte{0})

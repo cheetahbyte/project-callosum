@@ -7,9 +7,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-// This file renders what the runtime reports about Code Mode and MCP. It decides
-// nothing: the runtime offers the tools and owns their limits.
-
 // toolDetail is the part of a tool progress line that only some tools
 // have: the code operation a call made by its script ran under.
 func toolDetail(tool inference.ToolInfo) string {

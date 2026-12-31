@@ -226,7 +226,6 @@ func parseAvatarJSON(definition string) (AssistantAvatar, error) {
 }
 
 func decodeAvatarJSON(definition string) (AssistantAvatar, error) {
-	// Inspect the discriminator before decoding with the exact fields for each form.
 	var object map[string]jsontext.Value
 	if err := json.Unmarshal([]byte(definition), &object); err != nil || object == nil {
 		return AssistantAvatar{}, avatarInput("definition", "expected a JSON object with unique fields")
@@ -670,7 +669,6 @@ var (
 	avatarHex  = regexp.MustCompile(`^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$`)
 )
 
-// longAvatarHex turns a palette color into the #rrggbb form of a render color.
 func longAvatarHex(color string) string {
 	if len(color) == 4 {
 		color = string([]byte{'#', color[1], color[1], color[2], color[2], color[3], color[3]})
@@ -744,7 +742,6 @@ func validateAvatarMouth(m history.AvatarMouth, body avatarPolygons) error {
 	if !(m.Width >= 5 && m.Width <= 40) {
 		return avatarInput("mouth.width", "use a width from 5 to 40")
 	}
-	// Both looks: resting, and wide open.
 	if !body.carries(avatarMouthOutline(m, 0.2*m.Width, 0)) || !body.carries(avatarMouthOutline(m, 0.06*m.Width, 0.42*m.Width)) {
 		return avatarInput("mouth", "the mouth must stay on the body when it opens, about 0.6 times its width downward; make it narrower or move it inward")
 	}
@@ -914,7 +911,6 @@ func (p *avatarPen) close() {
 	if len(p.outline) == 0 {
 		return
 	}
-	// Fewer than three points enclose nothing.
 	if len(p.outline) >= 3 {
 		p.done = append(p.done, p.outline)
 	}

@@ -18,8 +18,6 @@ import (
 	"github.com/cheetahbyte/soma/pkg/wire"
 )
 
-// --- 1. Streaming, timing and usage ---------------------------------------
-
 func TestTextStreamsBeforeCompletion(t *testing.T) {
 	gate := make(chan struct{})
 	f := newFixture(t, func(s *session) {
@@ -122,8 +120,6 @@ func TestFinalTextWithoutDeltasIsReported(t *testing.T) {
 		t.Errorf("texts = %q ttft = %v, want none and unknown", rec.texts(), res.TimeToFirstText)
 	}
 }
-
-// --- 2. Configuration, auth, protocol, privacy ----------------------------
 
 func TestInvalidInputIsRejectedBeforeDispatch(t *testing.T) {
 	f := newFixture(t, func(_ *session) { t.Error("stream must not be requested") })
@@ -311,8 +307,6 @@ func TestEphemeralRunLeavesNoFiles(t *testing.T) {
 	}
 }
 
-// --- 3. Cancellation -------------------------------------------------------
-
 func TestCancelBeforeDispatchSendsNothing(t *testing.T) {
 	f := newFixture(t, func(_ *session) { t.Error("stream requested after cancellation") })
 	ctx, cancel := deadlineCtx(t, 10*time.Second)
@@ -390,8 +384,6 @@ func TestCancelWithoutAbortReplySettlesWithinBound(t *testing.T) {
 		t.Fatalf("result = %+v", res)
 	}
 }
-
-// --- 4. Recovery, ambiguity, failures --------------------------------------
 
 func TestDrainThenReadyDispatchesOnce(t *testing.T) {
 	var drained atomic.Bool

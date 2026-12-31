@@ -8,17 +8,12 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/history"
 )
 
-// Client read views of persistent assistants (spec 0021), for a client
-// that is not written in Go. Like the views of saved work they are built
-// from the records InspectAssistant and Assistants return and add no
-// policy; they start nothing and contact no model.
 type (
 	// AssistantsView lists the assistants of the data directory by name.
 	AssistantsView struct {
 		Version    int             `json:"version"`
 		Assistants []AssistantItem `json:"assistants"`
 	}
-	// AssistantItem is one assistant.
 	AssistantItem struct {
 		ID      string     `json:"id"`
 		Name    string     `json:"name"`
@@ -86,7 +81,6 @@ type (
 	}
 )
 
-// ReadAssistants is Assistants as a client read view.
 func (rt *Runtime) ReadAssistants(ctx context.Context) (AssistantsView, error) {
 	rows, err := rt.Assistants(ctx)
 	if err != nil {

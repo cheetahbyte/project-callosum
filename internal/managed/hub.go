@@ -18,7 +18,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/computer"
 )
 
-// States only a Computer hub can have.
 const (
 	StateAbsent    = "absent"    // no hub is installed for the user
 	StateUnmanaged = "unmanaged" // the service definition is not one of ours
@@ -68,7 +67,6 @@ type Hub struct {
 	Detail   string // how to go on, when State is not ready
 }
 
-// hub is what the actions on one user's hub need.
 type hub struct {
 	Hub
 	owner      User
@@ -306,7 +304,6 @@ func (in *Installation) startHub(ctx context.Context, h hub, endpoint string) (H
 	return in.awaitHub(ctx, h)
 }
 
-// awaitHub waits while a started hub may still come up by itself.
 func (in *Installation) awaitHub(ctx context.Context, h hub) (Hub, error) {
 	deadline := time.Now().Add(hubStartWait)
 	for {

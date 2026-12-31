@@ -221,7 +221,6 @@ var importPaths = map[string]string{
 	"wire":      "github.com/cheetahbyte/soma/pkg/wire",
 }
 
-// variantsFile holds every changed test of one package.
 func variantsFile(pkg string, vs []version) (string, error) {
 	name := filepath.Base(pkg)
 	if pkg != history {

@@ -24,7 +24,6 @@ func (rt *Runtime) reportChatSession(ctx context.Context, source AgentRun, sessi
 	})
 }
 
-// Reports keep the source turn's model even when the user has since changed models.
 func (rt *Runtime) reportSession(ctx context.Context, sourceRun string, model inference.Config, req Request) error {
 	store, _, err := rt.openHistory(ctx)
 	if err != nil {

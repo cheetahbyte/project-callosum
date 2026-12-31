@@ -10,10 +10,7 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 )
 
-// Records of saved work, as the history keeps them. They hold no tool
-// arguments, results or file contents unless a run retained its context.
 type (
-	// Conversation summarizes a saved conversation.
 	Conversation = history.Summary
 	// Turn is one prompt of a conversation with its steering and answer.
 	Turn = history.Turn
@@ -24,22 +21,19 @@ type (
 	// GrantRecord is a legacy grant, stored for a run recorded before ADR
 	// 0011. It describes history only and enables nothing.
 	GrantRecord = history.GrantRecord
-	// Entry is a request, operation or change of a run record.
-	Entry = history.Entry
+	Entry       = history.Entry
 	// OperationRecord is a tool operation of a run record. LegacyGrantID
 	// names the legacy grant of a run recorded before ADR 0011, else empty;
 	// such a run may also read decision and outcome "denied".
 	OperationRecord = history.OperationRecord
-	// Call is a tool call of a committed reply.
-	Call = history.Call
+	Call            = history.Call
 	// ChildLink is a delegated child in its parent's run record.
 	// LegacyMode is the legacy grant mode of a child recorded before ADR
 	// 0011, else empty.
 	ChildLink = history.ChildLink
 	// PathChange is a recorded change of a workspace file.
 	PathChange = history.PathChange
-	// Digest identifies file content.
-	Digest = history.Digest
+	Digest     = history.Digest
 	// SteerReceipt confirms recorded steering.
 	SteerReceipt = history.SteerReceipt
 	// Recovery is the recovery decision recorded for a dead run.
@@ -48,7 +42,6 @@ type (
 	HandoffSizes = history.HandoffSizes
 )
 
-// Values of the records above.
 const (
 	OutcomeUnfinished = history.OutcomeUnfinished
 	CallUnknown       = history.CallUnknown
@@ -124,7 +117,6 @@ func (rt *Runtime) ResolveConversation(ctx context.Context, id string) (string, 
 // ErrConversationNotFound identifies an unknown exact workspace conversation.
 var ErrConversationNotFound = history.ErrNotFound
 
-// Conversations lists the saved conversations of the workspace.
 func (rt *Runtime) Conversations(ctx context.Context) ([]Conversation, error) {
 	store, workspace, err := rt.openHistory(ctx)
 	if err != nil {
@@ -134,7 +126,6 @@ func (rt *Runtime) Conversations(ctx context.Context) ([]Conversation, error) {
 	return store.List(ctx, workspace)
 }
 
-// Turns returns the turns of conversation id in the workspace.
 func (rt *Runtime) Turns(ctx context.Context, id string) ([]Turn, error) {
 	store, workspace, err := rt.openHistory(ctx)
 	if err != nil {
@@ -216,7 +207,6 @@ func (rt *Runtime) Context(ctx context.Context, id string, limit int) (ContextVi
 	return view, nil
 }
 
-// unknownCalls counts the calls of t whose effect is unknown.
 func unknownCalls(t history.Turn) int {
 	n := 0
 	for _, r := range t.Replies {

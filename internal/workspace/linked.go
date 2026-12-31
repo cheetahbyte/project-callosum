@@ -68,8 +68,6 @@ func ProvisionBranch(ctx context.Context, source, revision, root, branch string)
 	if err != nil {
 		return Linked{}, fmt.Errorf("unknown revision %q: %w", revision, err)
 	}
-	// A root inside a checkout of this repository would appear there as
-	// untracked; one inside the Git directory would mix with Git's data.
 	if err = outsideRepository(ctx, source, repository, root); err != nil {
 		return Linked{}, err
 	}
@@ -131,8 +129,6 @@ func worktrees(ctx context.Context, dir string) ([]string, error) {
 	return list, nil
 }
 
-// outsideRepository refuses a root inside the Git directory or any checkout
-// of the repository.
 func outsideRepository(ctx context.Context, source, repository, root string) error {
 	list, err := worktrees(ctx, source)
 	if err != nil {

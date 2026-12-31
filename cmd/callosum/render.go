@@ -31,7 +31,6 @@ func errText(err error) string {
 	return err.Error()
 }
 
-// notice shows a runtime event on errOut, each line written at once.
 func notice(errOut io.Writer, e runtime.Event) {
 	var b strings.Builder
 	switch e.Kind {
@@ -134,7 +133,6 @@ func accepted(b *strings.Builder, a runtime.Accepted, checkout string) {
 	}
 }
 
-// followUpNotice says that a message became a follow-up of a working run.
 func followUpNotice(a runtime.Accepted) string {
 	return fmt.Sprintf("callosum: conversation %s is working in run %s; this follow-up is answered separately from a snapshot of it, "+
 		"and that run is unchanged (to change it: callosum steer %s \"message\")", a.FollowUpOf, a.SideOf, a.SideOf)
@@ -219,7 +217,6 @@ func refusal(r *runtime.RefusalError) (msg string, code int) {
 	return msg + "; nothing was sent", code
 }
 
-// handoffRefusal words why conversation r.HandoffOf was not handed off.
 func handoffRefusal(r *runtime.RefusalError) string {
 	src := r.HandoffOf
 	switch {
@@ -294,7 +291,6 @@ func listConversations(ctx context.Context, rt *runtime.Runtime, out, errOut io.
 	return nil
 }
 
-// showConversation writes the turns of conversation id to out.
 func showConversation(ctx context.Context, rt *runtime.Runtime, id string, out io.Writer) error {
 	turns, err := rt.Turns(ctx, id)
 	if err != nil {

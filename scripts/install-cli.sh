@@ -1,5 +1,4 @@
 #!/bin/bash
-# Install only the invoking user's command, never the systemd executable.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 legacy=no

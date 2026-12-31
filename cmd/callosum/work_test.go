@@ -26,7 +26,6 @@ func sha(content string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// workspace makes a temporary current directory and data directory.
 func workspace(t *testing.T) (dir, home string) {
 	t.Helper()
 	dir = t.TempDir()

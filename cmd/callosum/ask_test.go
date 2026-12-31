@@ -22,11 +22,9 @@ const (
 	sideQuestion = "SIDE-QUESTION"
 )
 
-// child is a command process running in the background.
 type child struct {
-	cmd *exec.Cmd
-	out bytes.Buffer
-	// lines receives each stderr line as it is written.
+	cmd   *exec.Cmd
+	out   bytes.Buffer
 	lines chan string
 	mu    sync.Mutex
 	diag  []string
@@ -67,7 +65,6 @@ func spawn(t *testing.T, dir string, env []string, args ...string) *child {
 	return c
 }
 
-// await returns the first stderr line containing part.
 func (c *child) await(t *testing.T, part string) string {
 	t.Helper()
 	for line := range c.lines {
@@ -95,7 +92,6 @@ func (c *child) stderr() string {
 	return strings.Join(c.diag, "\n")
 }
 
-// wait waits for the process and returns its stdout, stderr and status.
 func (c *child) wait(t *testing.T) (stdout, stderr string, code int) {
 	t.Helper()
 	<-c.done
@@ -151,7 +147,6 @@ func (g *gatedPrimary) step(_ int, req wire.Request) string {
 	return answer("other", "")
 }
 
-// requestsWith returns the requests whose messages contain text.
 func requestsWith(reqs []wire.Request, text string) []wire.Request {
 	var out []wire.Request
 	for _, r := range reqs {

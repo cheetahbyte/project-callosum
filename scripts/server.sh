@@ -1,5 +1,4 @@
 #!/bin/bash
-# The service executable is independent of the operator's PATH and local CLI.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 bin=/usr/local/bin
@@ -13,8 +12,6 @@ usage() {
     exit 2
 }
 
-# Only use service names returned by this installation. A named restart may
-# start a stopped service; a batch restart must leave stopped users alone.
 select_units() {
     local snapshot user state unit rest
     snapshot=$("$cli" server status)
@@ -51,8 +48,6 @@ restart() {
     done
 }
 
-# Read inventory with the new CLI as the invoking user: the previous one
-# may predate hub management. Never pass an arbitrary unit name to sudo.
 select_hubs() {
     local snapshot user state unit rest
     snapshot=$("$work/callosum" server hub list)
@@ -73,8 +68,6 @@ restart_hubs() {
     if (( ${#hubs[@]} )); then sudo systemctl try-restart "${hubs[@]}"; fi
 }
 
-# Stage one binary. On upgrades, preserve the old executable path so units
-# with legacy arguments continue to start via basename dispatch.
 install_binaries() {
     local file
     work=$(mktemp -d)

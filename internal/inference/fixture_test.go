@@ -119,7 +119,6 @@ func writeSomaError(w http.ResponseWriter, status int, e wire.Error) {
 	_ = json.NewEncoder(w).Encode(e)
 }
 
-// session scripts one stream response.
 type session struct {
 	f *fixture
 	w http.ResponseWriter
@@ -159,7 +158,6 @@ func (s *session) done(m soma.Message, e *wire.Error) {
 	s.line(wire.Line{Done: true, Message: &m, Error: e})
 }
 
-// awaitAbort blocks until the client asks to abort this stream.
 func (s *session) awaitAbort() bool {
 	select {
 	case id := <-s.f.aborts:
@@ -179,7 +177,6 @@ func reply(text string, stop soma.StopReason, u *soma.Usage) soma.Message {
 	return soma.Message{Blocks: blocks, StopReason: stop, Usage: u, Model: "test-model"}
 }
 
-// recorder collects observed events in order.
 type recorder struct {
 	mu     sync.Mutex
 	events []Event
@@ -237,7 +234,6 @@ func agentCall(agent bool, call toolHandler) toolHandler {
 	return nil
 }
 
-// kindName names a run kind for subtests.
 func kindName(agent bool) string {
 	if agent {
 		return "agent"
@@ -249,8 +245,6 @@ func kindName(agent bool) string {
 // workspace-relative, written out independently of the implementation.
 const wantOutside = "rejected: file tools take a path relative to the workspace; use shell for anything outside it"
 
-// runAgent is an ephemeral agent run: RunEphemeral with call as its tool
-// handler.
 func runAgent(ctx context.Context, cfg Config, prompt string, obs Observer, call toolHandler) (Result, error) {
 	return RunEphemeral(ctx, cfg, prompt, obs, Tools{Call: call})
 }

@@ -30,9 +30,7 @@ const (
 	maxPollInterval       = time.Minute
 )
 
-// Answers of DeviceSignIn.Poll while there is no token.
 var (
-	// ErrSignInPending means nobody approved the code yet.
 	ErrSignInPending = errors.New("the sign-in is not approved yet")
 	// ErrSignInSlowDown is ErrSignInPending with a request to poll less often.
 	ErrSignInSlowDown = errors.New("the sign-in is polled too often")
@@ -40,12 +38,12 @@ var (
 	ErrSignInUnavailable = errors.New("Soma did not answer") //nolint:staticcheck // ST1005: Soma is a name.
 	// ErrSignInExpired means the code can no longer be approved.
 	ErrSignInExpired = errors.New("the code expired")
-	// ErrSignInDenied means the sign-in was refused by the user.
+
 	ErrSignInDenied = errors.New("the sign-in was denied")
 	// ErrSignInUnscoped means Soma issued a token that is not limited to
 	// inference, as versions without scopes do. It must not be used.
 	ErrSignInUnscoped = errors.New("the token is not limited to inference")
-	// ErrSignInRefused means that this sign-in cannot complete.
+
 	ErrSignInRefused = errors.New("the sign-in could not be completed")
 )
 
@@ -110,7 +108,7 @@ func StartDeviceSignIn(ctx context.Context, endpoint, label string) (DeviceSignI
 	}
 	complete := reply.CompleteURI
 	if complete != reply.VerificationURI+"?user_code="+url.QueryEscape(reply.UserCode) {
-		complete = "" // the user types the code instead
+		complete = ""
 	}
 	return DeviceSignIn{
 		UserCode: reply.UserCode, VerificationURL: reply.VerificationURI, VerificationURLComplete: complete,
@@ -237,7 +235,6 @@ func noRedirects() *http.Client {
 	return &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }
 
-// samePlace reports whether page is on the scheme, host and port of endpoint.
 func samePlace(endpoint, page string) bool {
 	e, err := url.Parse(endpoint)
 	if err != nil {

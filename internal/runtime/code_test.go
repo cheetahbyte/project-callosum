@@ -24,7 +24,6 @@ func codeArgs(t *testing.T, script string) string {
 	return string(args)
 }
 
-// write creates a file of the workspace.
 func write(t *testing.T, workspace, name, content string) {
 	t.Helper()
 	if err := os.WriteFile(filepath.Join(workspace, name), []byte(content), 0o600); err != nil {

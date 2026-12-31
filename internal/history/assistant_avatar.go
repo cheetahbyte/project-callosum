@@ -105,7 +105,6 @@ func (s *Store) SaveAvatarFile(ctx context.Context, id, definition string) error
 		if err := writeWhole(dir, AvatarFile, definition, true); err != nil {
 			return refuse(s.fileError(id, AvatarFile, err))
 		}
-		// The primary write has succeeded even if the derived snapshot cannot be saved.
 		_ = writeWhole(dir, avatarSnapshot, definition, true)
 		return nil
 	})

@@ -12,7 +12,6 @@ import (
 	"github.com/cheetahbyte/soma/pkg/soma"
 )
 
-// codeCall is a model call of the code tool with script.
 func codeCall(id, script string) soma.Block {
 	args, _ := json.Marshal(map[string]string{"script": script})
 	return callBlock(id, "code", string(args))
@@ -32,7 +31,6 @@ func fileHandler(files map[string]string) *handler {
 	}}
 }
 
-// sentResult returns the tool result for callID in the n-th request.
 func sentResult(t *testing.T, f *fixture, n int, callID string) soma.Message {
 	t.Helper()
 	f.mu.Lock()
@@ -109,8 +107,6 @@ func TestCodeSendsTheModelOnlyWhatTheScriptPrints(t *testing.T) {
 	assertNoLeak(t, rec, res)
 }
 
-// Code Mode is always on: every agent run offers code, ephemeral, durable
-// or able to delegate, and no option of a run names it.
 func TestEveryAgentRunOffersCode(t *testing.T) {
 	del := &Delegation{
 		CanDelegate: true,
@@ -146,7 +142,6 @@ func TestEveryAgentRunOffersCode(t *testing.T) {
 	}
 }
 
-// closedInbox has nothing pending and closes at once.
 type closedInbox struct{}
 
 func (closedInbox) Pending(context.Context) ([]Steer, []Notice, error) { return nil, nil, nil }

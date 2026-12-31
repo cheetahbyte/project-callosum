@@ -12,22 +12,16 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-// This file is the command's whole part in settings and skills: flags,
-// the two listings and the wording of events and refusals. The runtime
-// owns target resolution and activates skills.
-
 // maxShownDescription is the most characters of a skill description a
 // listing shows.
 const maxShownDescription = 200
 
-// choice is what a command line itself chooses of settings and skills.
 type choice struct {
 	upstream, model, effort string
 	skills                  []string
 	attachments             []string
 }
 
-// skillFlags collects repeated --skill flags.
 type skillFlags []string
 
 // attachFlags collects repeated --attach flags as absolute paths.
@@ -85,11 +79,8 @@ func (c choice) request(budget inference.Budget) inference.Config {
 	return inference.Config{Upstream: c.upstream, Model: c.model, Effort: c.effort, Budget: budget, Activity: os.Getenv(activityEnv) == "stderr"}
 }
 
-// environment supplies the Soma settings of this process's environment to
-// the runtime as defaults.
 func environment(key string) string { return os.Getenv(key) }
 
-// userHome is the home directory that holds the user's skills, or "".
 func userHome() string {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -113,7 +104,6 @@ func showSettings(rt *runtime.Runtime, c choice, out, errOut io.Writer) int {
 	return 0
 }
 
-// settingsText is the listing of s, one setting per line.
 func settingsText(s runtime.Settings) string {
 	var b strings.Builder
 	_, _ = fmt.Fprintf(&b, "workspace=%s\n", quotedOr(s.Workspace, "unresolved"))
@@ -147,13 +137,11 @@ func quotedOr(v, word string) string {
 	return fmt.Sprintf("%q", v)
 }
 
-// settingsLine is the one line a run reports about its settings.
 func settingsLine(s runtime.Settings) string {
 	return fmt.Sprintf("settings endpoint_source=%s upstream=%q upstream_source=%s model=%q model_source=%s effort=%s effort_source=%s",
 		s.Endpoint.Source, s.Upstream.Value, s.Upstream.Source, s.Model.Value, s.Model.Source, s.Effort.Value, s.Effort.Source)
 }
 
-// skillLine is the line a run reports about a skill it activated.
 func skillLine(s runtime.ActiveSkill) string {
 	return fmt.Sprintf("skill=loaded name=%s source=%s path=%s bytes=%d sha256=%s trust=untrusted", s.Name, s.Source, s.Path, s.Bytes, s.SHA256)
 }
@@ -167,7 +155,6 @@ func showSkills(rt *runtime.Runtime, out, errOut io.Writer) int {
 	return 0
 }
 
-// writeSkills writes the listing to out and remarks to diag.
 func writeSkills(rt *runtime.Runtime, out, diag io.Writer) error {
 	list, problems := rt.Skills()
 	for _, p := range problems {
@@ -197,7 +184,6 @@ func writeSkills(rt *runtime.Runtime, out, diag io.Writer) error {
 	return nil
 }
 
-// shorten cuts s to at most n characters for display.
 func shorten(s string, n int) string {
 	r := []rune(s)
 	if len(r) <= n {

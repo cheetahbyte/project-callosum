@@ -19,14 +19,12 @@ const (
 	workerToken = "starlark-v1"
 )
 
-// Exit statuses of a worker that stopped itself.
 const (
 	exitMemory   = 3
 	exitTime     = 4
 	exitProtocol = 5
 )
 
-// watchInterval is how often a worker checks its memory and computing time.
 const watchInterval = time.Millisecond
 
 // Frame types. The host sends run, then one result per call; the worker
@@ -41,10 +39,8 @@ const (
 	frameDone        = "done"
 )
 
-// maxFrameBytes bounds one message between host and worker.
 const maxFrameBytes = 1 << 20
 
-// frame is one message between host and worker.
 type frame struct {
 	Type string `json:"type"`
 	// run
@@ -105,7 +101,6 @@ func init() {
 	}
 }
 
-// serve runs the one script the host sends and returns the exit status.
 func serve(in io.Reader, out io.Writer) int {
 	req, err := readFrame(in)
 	if err != nil || req.Type != frameRun || req.Limits == nil {
@@ -118,9 +113,6 @@ func serve(in io.Reader, out io.Writer) int {
 	if err := boundAllocation(limits.MemoryBytes); err != nil {
 		return exitProtocol
 	}
-	// No Go runtime memory limit is set: a collection it forces can pause the
-	// watch below while a script fills a large value. The default pacing
-	// keeps garbage within about twice what the script holds.
 	clock := &computeClock{start: time.Now()}
 	go watch(limits, clock)
 

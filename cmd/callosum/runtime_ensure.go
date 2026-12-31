@@ -23,8 +23,6 @@ func prepareDesktopRuntime(ctx context.Context, c *client.Client, workspace stri
 	return ensureRuntime(ctx, c, canonical)
 }
 
-// A desktop launch can race the first send. The host's existing socket lock
-// elects one owner. Only a successful handshake allows submission.
 func ensureRuntime(ctx context.Context, c *client.Client, workspace string) error {
 	ctx, cancel := context.WithTimeout(ctx, hostCallTimeout)
 	defer cancel()
@@ -36,8 +34,6 @@ func ensureRuntime(ctx context.Context, c *client.Client, workspace string) erro
 	if err != nil {
 		return err
 	}
-	// The private host outlives this short-lived client and inherits none of
-	// its streams. In particular it must not hold the bridge output pipe open.
 	cmd := exec.CommandContext(context.WithoutCancel(ctx), exe, "host", "serve") //nolint:gosec // Re-executes only this executable with fixed arguments.
 	cmd.Dir = workspace
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}

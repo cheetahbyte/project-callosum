@@ -80,7 +80,6 @@ func countLines(t *testing.T, path string) int {
 	return bytes.Count(b, []byte("\n"))
 }
 
-// dataContains reports whether any file under the data directory holds s.
 func dataContains(t *testing.T, home, s string) bool {
 	t.Helper()
 	found := false
@@ -98,7 +97,6 @@ func dataContains(t *testing.T, home, s string) bool {
 	return found
 }
 
-// tablesWith lists the tables of the history database holding s anywhere.
 func tablesWith(t *testing.T, home, s string) []string {
 	t.Helper()
 	db, err := sql.Open("sqlite", "file:"+filepath.Join(home, "history.db")+"?mode=ro")

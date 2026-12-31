@@ -57,8 +57,7 @@ const SocketBase = "http://callosum"
 const (
 	// MaxBody bounds a decoded non-stream response; it matches the stream's
 	// line bound because a snapshot is also sent as one line.
-	MaxBody = 16 << 20
-	// maxErrorBody bounds what is read of an error response.
+	MaxBody      = 16 << 20
 	maxErrorBody = 64 << 10
 )
 
@@ -69,7 +68,7 @@ var ErrUnavailable = errors.New("hosted runtime unavailable")
 // Client is a client for one host, on its socket or, for a paired remote
 // client, over the network. It is safe for concurrent use.
 type Client struct {
-	Base string // base URL of every request
+	Base string
 	HTTP *http.Client
 
 	// Stream and reconnect limits; overridden by tests.
@@ -104,7 +103,6 @@ func New(socketPath string) *Client {
 	}
 }
 
-// CloseIdleConnections closes idle connections of the client's transport.
 func (c *Client) CloseIdleConnections() { c.HTTP.CloseIdleConnections() }
 
 // Error is a request the host refused. Message is safe to show. Code is
@@ -122,7 +120,6 @@ func (e *Error) Error() string {
 	return fmt.Sprintf("hosted runtime: %s (%s, HTTP %d)", e.Message, e.Code, e.Status)
 }
 
-// IsCode reports whether err is an *Error with the given code.
 func IsCode(err error, code wire.ErrorCode) bool {
 	var e *Error
 	return errors.As(err, &e) && e.Code == code
@@ -292,7 +289,6 @@ func DecodeError(resp *http.Response) *Error {
 	return &Error{Status: resp.StatusCode, Code: body.Error.Code, Message: body.Error.Message}
 }
 
-// Position selects where an events stream begins.
 type Position struct {
 	after  uint64
 	resume bool

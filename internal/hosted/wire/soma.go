@@ -34,7 +34,6 @@ type SomaSignInRequest struct {
 	Endpoint string `json:"endpoint,omitempty"`
 }
 
-// SomaCancelRequest names the sign-in to cancel.
 type SomaCancelRequest struct {
 	ID string `json:"id"`
 }

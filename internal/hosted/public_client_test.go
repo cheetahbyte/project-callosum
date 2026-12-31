@@ -21,7 +21,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-// newPublicEnv is a durable environment whose host serves the default socket.
 func newPublicEnv(t *testing.T, step func(n int, s *somaSession)) *durableEnv {
 	t.Helper()
 	e := newDurableEnv(t, step)
@@ -44,7 +43,6 @@ func (e *durableEnv) open(ctx context.Context, opts callosum.Options) *callosum.
 	return c
 }
 
-// screen is a caller's state of one run: the view and the frames behind it.
 type screen struct {
 	view   callosum.View
 	frames []callosum.Frame

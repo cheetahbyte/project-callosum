@@ -18,7 +18,7 @@ func TestFilesAreNotSentToAHostThatTakesNone(t *testing.T) {
 		if r.Method != http.MethodGet {
 			t.Errorf("the host was sent %s %s", r.Method, r.URL.Path)
 		}
-		_, _ = w.Write([]byte(`{"instance_id":"old","durable":true}`)) // a failed write fails the request
+		_, _ = w.Write([]byte(`{"instance_id":"old","durable":true}`))
 	}))
 	defer srv.Close()
 	path := filepath.Join(t.TempDir(), "a.txt")

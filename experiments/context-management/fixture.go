@@ -48,8 +48,6 @@ func result(id, name, s string, isErr bool) soma.Message {
 // TestLog builds the large synthetic run_tests output: noisy passing lines
 // with two failures buried in the middle.
 func TestLog() string {
-	// A seeded, reproducible generator is the point here: the log is synthetic
-	// filler, not a secret.
 	r := rand.New(rand.NewPCG(Seed, Seed)) //nolint:gosec // G404: reproducible synthetic data, not security
 
 	pkgs := []string{"ledger", "tax", "fx", "invoice", "report", "audit", "parse", "format"}
@@ -117,7 +115,6 @@ func Fixture() []Record {
 	}
 }
 
-// FixtureHash identifies the fixture bytes in results.
 func FixtureHash(log []Record) string {
 	b, _ := json.Marshal(log)
 	h := sha256.Sum256(b)

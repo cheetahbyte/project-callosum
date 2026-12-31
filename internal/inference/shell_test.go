@@ -17,7 +17,6 @@ const (
 	outputSentinel  = "secret-output-a40f"
 )
 
-// shellReply answers every shell call with result.
 func shellReply(result string) func(context.Context, string, json.RawMessage) (string, error) {
 	return func(context.Context, string, json.RawMessage) (string, error) { return result, nil }
 }

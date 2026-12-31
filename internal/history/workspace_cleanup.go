@@ -14,12 +14,10 @@ import (
 	"modernc.org/sqlite"
 )
 
-// Errors about workspace cleanup (spec 0091).
 var (
 	ErrCheckoutNotManaged = errors.New("no managed checkout at that path")
 	ErrRetirementNotFound = errors.New("no checkout retirement with that ID")
-	// ErrCleanupChanged refuses a step decided from facts that no longer hold.
-	ErrCleanupChanged = errors.New("the checkout, its cleanup policy or its work changed")
+	ErrCleanupChanged     = errors.New("the checkout, its cleanup policy or its work changed")
 	// ErrWorkspaceRetired refuses new work in a workspace being retired or retired.
 	ErrWorkspaceRetired = errors.New("this workspace was retired; its files are preserved and can be restored")
 )
@@ -271,7 +269,6 @@ func (s *Store) ManagedCheckouts(ctx context.Context, repository string) ([]Mana
 	return out, nil
 }
 
-// ManagedCheckoutByID returns a recorded checkout, retired or not.
 func (s *Store) ManagedCheckoutByID(ctx context.Context, id string) (ManagedCheckout, error) {
 	c, err := checkoutByID(ctx, s.db, id)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -606,8 +603,6 @@ func releaseLock(f *os.File) func() {
 
 const retiredTrigger = "callosum: workspace retired"
 
-// refusedByRetirement reports whether err is the abort of a trigger of
-// migration 0037.
 func refusedByRetirement(err error) bool {
 	se, ok := errors.AsType[*sqlite.Error](err)
 	return ok && se.Code() == sqliteConstraintTrigger && strings.Contains(se.Error(), retiredTrigger)

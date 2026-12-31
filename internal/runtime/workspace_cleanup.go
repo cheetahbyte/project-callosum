@@ -211,8 +211,6 @@ type checkoutState struct {
 	key      string // set only without blockers
 }
 
-// assessCheckout combines what Git shows about a checkout with its creation
-// record and its recorded work.
 func assessCheckout(ctx context.Context, store *history.Store, policy history.CleanupPolicy, c workspace.CleanupCheckout, record *history.ManagedCheckout) (checkoutState, error) {
 	state := checkoutState{blockers: []WorkspaceCleanupBlocker{}}
 	block := func(code, detail string) {

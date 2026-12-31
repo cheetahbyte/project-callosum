@@ -11,14 +11,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/history"
 )
 
-// A scheduled command (spec 0015) is a deterministic run: one exact
-// command, launched at most once inside its start window, by the client
-// call that owns it. It has no agent, conversation, model configuration,
-// model request, usage or grant, and nothing here reads model settings or
-// creates a provider. The call to RunCommand is the owner: it holds the
-// run's OS-backed lock from before acceptance until it returns or its
-// process dies, and nothing else ever fires the run.
-
 type (
 	// CommandRecord is a stored scheduled command run. It holds a
 	// fingerprint of the command, never the command or its output.
@@ -31,7 +23,6 @@ type (
 	CommandOutcome = automation.Outcome
 )
 
-// Errors of RunCommand.
 var (
 	// ErrCommandInvalid refuses a request before anything was accepted:
 	// its message says what is wrong without repeating the command.
@@ -72,7 +63,6 @@ func CommandOutcomeName(o CommandOutcome) string {
 	return history.AutomationOutcome(string(o.Disposition), o.ExitCode)
 }
 
-// CommandEventKind names what a CommandEvent reports.
 type CommandEventKind string
 
 // Command event kinds, in the order they can occur.
@@ -80,9 +70,7 @@ const (
 	// CommandAccepted reports the durable acceptance (Record): the caller
 	// must stay alive until the outcome, or nothing launches.
 	CommandAccepted CommandEventKind = "accepted"
-	// CommandWaiting reports that the owner waits for the trigger.
-	CommandWaiting CommandEventKind = "waiting"
-	// CommandLaunched reports that the command was started.
+	CommandWaiting  CommandEventKind = "waiting"
 	CommandLaunched CommandEventKind = "launched"
 	// CommandStopping reports that cancellation or the timeout is killing
 	// the command's process group.
@@ -96,7 +84,6 @@ type CommandEvent struct {
 	Record *CommandRecord // set for CommandAccepted
 }
 
-// CommandResult is what RunCommand returns.
 type CommandResult struct {
 	RunID string
 	// Resent marks an exact resend of an accepted request: Record is the
@@ -155,9 +142,6 @@ func (rt *Runtime) RunCommand(ctx context.Context, req CommandRequest, emit func
 		RequestID: spec.RequestID, Workspace: spec.Workspace, Fingerprint: spec.Fingerprint,
 		At: spec.At, Deadline: spec.Deadline, Timeout: spec.Timeout,
 	}
-	// A resend is matched before the clock and the file system are
-	// consulted: it reports the original run even after its window passed
-	// or its workspace is gone.
 	find, cancel := rt.bounded(ctx)
 	rec, found, err := store.ResentAutomation(find, want)
 	cancel()

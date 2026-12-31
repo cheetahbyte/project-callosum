@@ -24,3 +24,9 @@ Keep ordinary builds and deterministic tests independent of Docker, JavaScript t
 M0 reference (Go 1.27.5, darwin/arm64, default `go build ./cmd/callosum`): 2,429,986 bytes. The median wall time for 30 warm `./callosum --help` launches was 2.72 ms, measured around Python `subprocess.run` with stdout discarded after one warm-up. This includes process launch overhead and does not measure cold startup or inference.
 
 Establish baselines before setting budgets: cold startup, idle CPU, memory, binary size, local tool overhead, long-history loading, request preparation and streaming overhead.
+
+## Comment lint
+
+Run `python3 scripts/check_comments.py` from the root, as CI does. It checks Go (including nested modules), Python, SQL, shell scripts and Git hooks. Go and Python use language parsers; SQL and shell use lexical patterns, so check quoted data and here-documents when diagnosing a finding. Generated Go, build/embed/generate directives, explained lint suppressions, cgo preambles, interpreter lines and sqlc query names are operational inputs. Keep public API guidance in [the client guide](go-client.md) and design rationale in `docs/adr/`.
+
+`--list` shows remaining prose, including historical SQL. `scripts/comments.lock` records one path and content fingerprint per exception. Deleting a comment cannot buy a different comment or another copy. Use `/delete-comment` and `--shrink` to retire entries; the lock should only lose lines. Leave released migration bytes intact.

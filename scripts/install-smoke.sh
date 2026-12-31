@@ -1,5 +1,4 @@
 #!/bin/bash
-# Exercise the installers without writing to the user's home or invoking systemd.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 scratch=$(mktemp -d "$PWD/.install-test.XXXXXXXX")
@@ -28,7 +27,6 @@ if FAIL_BUILD=yes scripts/install-cli.sh --computer; then exit 1; fi
 VERSION=three scripts/install-cli.sh
 [[ $("$cli-computer") == three && $cli -ef $cli-computer ]]
 
-# Isolate absolute install paths and stand in for the Linux administrator.
 mkdir "$scratch/scripts"
 export TEST_ROOT="$scratch" TMPDIR="$scratch"
 sed 's|^bin=/usr/local/bin$|bin="$TEST_ROOT/system"|' scripts/server.sh > "$scratch/scripts/server.sh"
@@ -90,7 +88,6 @@ server install
 binary="$scratch/system/callosum"
 helper="$binary-computer"
 [[ ! -e $helper ]] || { echo 'Fresh install should not have a compatibility path' >&2; exit 1; }
-# Emulate the separate executable present on an older installation.
 cp "$binary" "$helper"
 [[ ! $binary -ef $helper ]]
 status=$(server status)
@@ -116,20 +113,17 @@ grep -q '^# one$' "$binary.previous"
 if FAIL_BUILD=yes server update; then exit 1; fi
 [[ $(cat "$scratch/actions") == pull ]]
 : > "$scratch/actions"
-# If switching the CLI fails, the legacy path must not be left updated.
 if FAIL_PUBLISH=yes VERSION=three server update; then exit 1; fi
 grep -q '^# two$' "$binary"
 grep -q '^# two$' "$helper"
 [[ $(cat "$scratch/actions") == pull ]]
 : > "$scratch/actions"
 if DIRTY=modified server update; then exit 1; fi
-# Use a single readiness check instead of waiting 30s for the unhealthy host.
 sed 's/SECONDS+30/SECONDS+0/' "$scratch/scripts/server.sh" > "$scratch/scripts/quick.sh"
 if VERSION=broken bash "$scratch/scripts/quick.sh" update; then exit 1; fi
 grep -q '^# two$' "$helper"
 grep -q '^# two$' "$binary"
 [[ $(grep -c '^systemctl restart callosum-ada.service callosum-cam.service$' "$scratch/actions") == 2 ]]
-# Upgrade from before the helper was installed, even with a stale backup.
 rm "$helper"
 if VERSION=broken bash "$scratch/scripts/quick.sh" update; then exit 1; fi
 [[ ! -e $helper ]]

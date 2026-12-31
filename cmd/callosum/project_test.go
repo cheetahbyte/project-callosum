@@ -11,7 +11,6 @@ import (
 	"github.com/cheetahbyte/soma/pkg/wire"
 )
 
-// projectRun runs `callosum project ARGS` in this process.
 func projectRun(t *testing.T, args ...string) (stdout, stderr string, code int) {
 	t.Helper()
 	var out, diag bytes.Buffer

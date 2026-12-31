@@ -32,7 +32,6 @@ func (c *Client) ListClients(ctx context.Context) ([]remote.Credential, error) {
 	return credentials, err
 }
 
-// RevokeClient revokes the named credential on the serving host.
 func (c *Client) RevokeClient(ctx context.Context, name string) error {
 	return c.changeClient(ctx, "/v1/clients/revoke", name, &struct{}{})
 }

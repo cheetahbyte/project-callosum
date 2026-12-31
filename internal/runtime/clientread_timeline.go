@@ -5,7 +5,6 @@ import (
 	"time"
 )
 
-// TimelineLimit is the number of runs a TimelineView holds at most.
 const TimelineLimit = 200
 
 type (
@@ -40,9 +39,6 @@ type (
 	}
 )
 
-// ReadTimeline lists the saved runs of the workspace across its
-// conversations as a client read view. It reads the store only and
-// contacts no model.
 func (rt *Runtime) ReadTimeline(ctx context.Context) (TimelineView, error) {
 	store, workspace, err := rt.openHistory(ctx)
 	if err != nil {

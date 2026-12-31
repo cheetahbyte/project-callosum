@@ -84,7 +84,6 @@ func scriptError(err error) error {
 	return errors.New(err.Error())
 }
 
-// encodeArgs builds the JSON arguments object of one call.
 func encodeArgs(t Tool, args starlark.Tuple, kwargs []starlark.Tuple) (json.RawMessage, error) {
 	if len(args) == 1 && len(kwargs) == 0 {
 		if d, ok := args[0].(*starlark.Dict); ok {
@@ -166,8 +165,6 @@ func encodeArgument(t Tool, name string, v starlark.Value) ([]byte, error) {
 	return enc, nil
 }
 
-// decodeResult returns a tool result as a Starlark value when it is JSON,
-// and as a string otherwise.
 func decodeResult(th *starlark.Thread, result string) starlark.Value {
 	v, err := starlark.Call(th, starlarkjson.Module.Members["decode"], starlark.Tuple{starlark.String(result)}, nil)
 	if err != nil {
@@ -176,7 +173,6 @@ func decodeResult(th *starlark.Thread, result string) starlark.Value {
 	return v
 }
 
-// output sends printed lines to the host up to a byte limit.
 type output struct {
 	emit      func(text string, truncated bool)
 	limit     int

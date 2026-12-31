@@ -30,7 +30,6 @@ func newPolicy(deadline time.Time, now func() time.Time, treeRequests int) *hist
 	}
 }
 
-// parentLevel is the delegation level of the parent the facts describe.
 func parentLevel(f history.AdmissionFacts, deadline time.Time) (delegation.Level, error) {
 	if f.ParentDepth == 0 {
 		return delegation.Root(deadline)

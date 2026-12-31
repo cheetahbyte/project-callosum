@@ -52,7 +52,6 @@ func shortDir(t *testing.T) string {
 	return dir
 }
 
-// testHost is a served hosted.Host.
 type testHost struct {
 	host     *hosted.Host
 	cancel   context.CancelFunc
@@ -172,7 +171,6 @@ func (o *observer) connected(ctx context.Context) *observer {
 	return o
 }
 
-// untilText reads frames up to the text event carrying text.
 func (o *observer) untilText(ctx context.Context, text string) {
 	o.t.Helper()
 	for {
@@ -422,7 +420,6 @@ func TestResumeOutsideReplayWindowFallsBackToSnapshot(t *testing.T) {
 		oa.untilText(ctx, p)
 	}
 
-	// Latest gives a fresh snapshot of the active run.
 	latest := observe(ctx, t, b, run.RunID, client.Latest(), func(wire.Frame) bool { return true })
 	if first := latest.next(ctx); first.Snapshot == nil || first.Snapshot.Text != answer || first.Snapshot.Status != wire.StatusActive || first.Snapshot.RunID != run.RunID {
 		t.Fatalf("Latest first frame = %s, want an active snapshot with %q", dump(first), answer)
@@ -472,7 +469,7 @@ func newProxy(t *testing.T, target string, hold chan struct{}) *proxy {
 	go p.serve()
 	t.Cleanup(func() {
 		close(p.quit)
-		_ = ln.Close() // ends serve
+		_ = ln.Close()
 		p.drop()
 	})
 	return p
@@ -492,7 +489,7 @@ func (p *proxy) pipe(c net.Conn) {
 	var d net.Dialer
 	u, err := d.DialContext(context.Background(), "unix", p.target)
 	if err != nil {
-		_ = c.Close() // the client sees the failure
+		_ = c.Close()
 		return
 	}
 	p.mu.Lock()
@@ -516,12 +513,11 @@ func (p *proxy) pipe(c net.Conn) {
 	closeBoth()
 }
 
-// drop breaks every connection through the proxy.
 func (p *proxy) drop() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for _, c := range p.conns {
-		_ = c.Close() // already closed is fine
+		_ = c.Close()
 	}
 	p.conns = nil
 }
@@ -743,7 +739,6 @@ func TestHostRestartForgetsEphemeralRuns(t *testing.T) {
 	wantOneStream(t, f)
 }
 
-// rawGet returns the body of a 200 response from the host at sock.
 func rawGet(ctx context.Context, t *testing.T, sock, path string) []byte {
 	t.Helper()
 	hc := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
@@ -767,7 +762,6 @@ func rawGet(ctx context.Context, t *testing.T, sock, path string) []byte {
 	return body
 }
 
-// wantNoSecrets fails when any captured output contains a secret.
 func wantNoSecrets(t *testing.T, captured map[string]string, secrets ...string) {
 	t.Helper()
 	for name, out := range captured {

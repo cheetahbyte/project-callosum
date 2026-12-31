@@ -41,7 +41,6 @@ const (
 	Model    = "deepseek-v4.1-flash-1214"
 )
 
-// Arm is one experimental condition.
 type Arm struct {
 	Name     string
 	Messages []soma.Message
@@ -59,7 +58,6 @@ func Arms(log []Record) []Arm {
 	}
 }
 
-// ArmResult holds raw counts for one arm.
 type ArmResult struct {
 	Arm          string       `json:"arm"`
 	Sample       int          `json:"sample,omitempty"`
@@ -92,7 +90,6 @@ func toReply(m soma.Message) Reply {
 	return r
 }
 
-// fromReplies rebuilds scoreable messages from a saved report.
 func fromReplies(rs []Reply) []soma.Message {
 	var out []soma.Message
 	for _, r := range rs {

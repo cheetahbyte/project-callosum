@@ -17,7 +17,6 @@ import (
 	"time"
 )
 
-// Environment variables that configure the fake server.
 const (
 	// ModeEnv selects the behavior; any non-empty value makes Main serve.
 	ModeEnv = "CALLOSUM_FAKE_MCP"
@@ -47,7 +46,6 @@ const (
 // tool error and any tool it does not offer with a JSON-RPC error.
 var Tools = []string{"echo", "record", "environment", "cwd", "big", "hang", "fail", "rpc_error", "image", "structured", "denied"}
 
-// Denial is the text of the fake server's denial of "denied".
 const Denial = "permission denied by the fake server"
 
 // Main serves on stdin and stdout and exits if ModeEnv is set; otherwise
@@ -67,7 +65,6 @@ type server struct {
 	log  string
 }
 
-// Serve runs the fake server until in ends.
 func Serve(in io.Reader, out io.Writer, mode, logPath string) {
 	s := &server{out: bufio.NewWriter(out), mode: mode, log: logPath}
 	s.note(fmt.Sprintf("start pid=%d", os.Getpid()))

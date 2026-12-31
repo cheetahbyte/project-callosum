@@ -14,8 +14,6 @@ func (h *Host) handleSkills(w http.ResponseWriter, _ *http.Request) {
 	h.writeJSON(w, http.StatusOK, h.opts.Runtime.ReadSkills(true))
 }
 
-// handleAssistantWork sends the transcript of project work the assistant's
-// main chat started.
 func (h *Host) handleAssistantWork(w http.ResponseWriter, req *http.Request) {
 	view, err := h.opts.Runtime.ReadAssistantChatWork(req.Context(), req.PathValue("id"), req.PathValue("run"))
 	switch {
@@ -31,8 +29,6 @@ func (h *Host) handleAssistantWork(w http.ResponseWriter, req *http.Request) {
 	}
 }
 
-// hidePaths clears attachment paths for a paired client: a path of this
-// machine could name another file on the client's.
 func hidePaths(req *http.Request, view runtime.ConversationView) {
 	if _, isRemote := remote.PrincipalFrom(req.Context()); !isRemote {
 		return

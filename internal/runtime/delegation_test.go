@@ -60,7 +60,6 @@ func delegHasNotice(req wire.Request, child string) bool {
 	return false
 }
 
-// delegBlock is a delegate tool call with args.
 func delegBlock(id string, args map[string]any) string {
 	b, err := json.Marshal(args)
 	if err != nil {
@@ -678,7 +677,6 @@ func delegForced(t *testing.T, g *delegGate) *scripted {
 	return gateway
 }
 
-// delegForcedRequest asks for the root of delegForced.
 func delegForcedRequest(gateway *scripted) runtime.Request {
 	model := gateway.model()
 	model.Budget.MaxRequests = 2

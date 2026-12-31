@@ -9,14 +9,8 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/history/internal/sqldb"
 )
 
-// Reconstruction and recovery derive call states from stored facts and
-// never modify a row while reading. A recovery is a recorded decision that
-// adds one row; run outcomes and operations are never rewritten.
-
-// supportedFormat is the newest run record format this package reads.
 const supportedFormat = 1
 
-// Call states derived from stored facts.
 const (
 	CallConfirmed  = "confirmed"   // settled, with an effect other than unknown
 	CallUnknown    = "unknown"     // an intent without a settlement, or a settled unknown effect

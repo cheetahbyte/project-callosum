@@ -11,19 +11,9 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 )
 
-// Project agency (spec 0036). A project is an explicit identity that spans
-// the workspaces (checkouts) attached to it. An assistant may be associated
-// with it as a project agent: a project has none, one or several, and
-// direct work never needs one. A project agent works through ordinary
-// agent runs of Run (ADR 0011). It is given independent work by
-// AssignWork, and becomes responsible for the next step of a saved
-// conversation by TakeOver; earlier runs keep their attribution. Nothing
-// here coordinates agents, shares memory between them or moves active
-// work: a conversation with an active run is not taken over.
 type (
 	// Project is a named body of work spanning attached workspaces.
-	Project = history.Project
-	// ProjectWorkspace is a workspace attached to a project.
+	Project          = history.Project
 	ProjectWorkspace = history.ProjectWorkspace
 	// ProjectAgent is the latest association of an assistant with a project.
 	ProjectAgent = history.ProjectAgent
@@ -33,8 +23,7 @@ type (
 	// outcome as the history records it.
 	AgentRun = history.AgentRun
 	// ProjectView is everything recorded about a project.
-	ProjectView = history.ProjectView
-	// ProjectAgentView is a project agent with its work.
+	ProjectView      = history.ProjectView
 	ProjectAgentView = history.ProjectAgentView
 	// ConversationAttribution is who performed each run of a conversation
 	// and which agent, if any, is responsible for its next step.
@@ -43,7 +32,6 @@ type (
 	RunAttribution = history.RunAttribution
 )
 
-// Kinds of project work.
 const (
 	WorkAssignment = history.WorkAssignment
 	WorkTakeover   = history.WorkTakeover
@@ -158,7 +146,6 @@ func (rt *Runtime) Projects(ctx context.Context) ([]Project, error) {
 	return out, err
 }
 
-// ProjectByName returns the project called name.
 func (rt *Runtime) ProjectByName(ctx context.Context, name string) (Project, error) {
 	var p Project
 	err := rt.withHistory(ctx, func(s *history.Store, _ string) (err error) {
@@ -452,7 +439,6 @@ func assignmentPromptHeader(workID string) string {
 	return "The user assigned you this work (assignment " + workID + ") in this workspace:\n"
 }
 
-// assignmentPrompt is the prompt of an assignment's run.
 func assignmentPrompt(b history.AgentBrief, instruction, name string) string {
 	var p strings.Builder
 	agentIntro(&p, b)

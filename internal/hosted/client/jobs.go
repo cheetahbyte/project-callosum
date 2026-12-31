@@ -35,7 +35,6 @@ func (c *Client) ListJobs(ctx context.Context, limit int) (wire.JobsResponse, er
 	return response, err
 }
 
-// JobStatus reads the current state from the host's workspace.
 func (c *Client) JobStatus(ctx context.Context, id string) (wire.Job, error) {
 	return c.job(ctx, http.MethodGet, id, "")
 }

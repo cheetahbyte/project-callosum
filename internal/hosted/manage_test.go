@@ -43,7 +43,6 @@ func newManaged(ctx context.Context, t *testing.T) *managed {
 	return m
 }
 
-// manage performs an action that must succeed and decodes its view.
 func manage[T any](ctx context.Context, t *testing.T, c *client.Client, req wire.ManageRequest) T {
 	t.Helper()
 	raw, err := c.ManageAssistants(ctx, req)
@@ -175,7 +174,7 @@ func TestManageProfileRefusesStaleEdits(t *testing.T) {
 		t.Errorf("stale save = %q", msg)
 	}
 	save.Revision = ""
-	m.refused(ctx, save, wire.CodeInvalidRequest) // no unchecked overwrite
+	m.refused(ctx, save, wire.CodeInvalidRequest)
 	current := manage[runtime.AssistantProfileView](ctx, t, m.mac, read)
 	if current.Instructions != "Be thorough." {
 		t.Fatalf("profile after refused saves = %s", dump(current))
@@ -218,7 +217,7 @@ func TestManageAssignmentsStayWithTheirAssistantAndWorkspace(t *testing.T) {
 		t.Fatalf("bob = %s", dump(other))
 	}
 	end := wire.ManageRequest{Action: wire.ManageEnd, ID: bob, ResponsibilityID: view.Responsibilities[0].ID}
-	m.refused(ctx, end, wire.CodeManageRefused) // it is ada's
+	m.refused(ctx, end, wire.CodeManageRefused)
 	elsewhere, err := runtime.New(runtime.Options{DataDir: m.dataDir, Workspace: t.TempDir()}).Assign(ctx, ada, "Another checkout")
 	if err != nil {
 		t.Fatal(err)
@@ -229,7 +228,7 @@ func TestManageAssignmentsStayWithTheirAssistantAndWorkspace(t *testing.T) {
 			t.Fatalf("a refused end ended %s", dump(r))
 		}
 	}
-	m.refused(ctx, wire.ManageRequest{Action: wire.ManageRemove, ID: ada}, wire.CodeManageRefused) // in use
+	m.refused(ctx, wire.ManageRequest{Action: wire.ManageRemove, ID: ada}, wire.CodeManageRefused)
 
 	end.ID = ada
 	m.do(ctx, end)
@@ -301,7 +300,7 @@ func TestManageIntegrationsStartOnlyWhatIsTested(t *testing.T) {
 	if view := call(add); len(view.Servers) != 1 || view.Servers[0].Name != "notes" || len(view.Tools) != 0 {
 		t.Fatalf("added = %s", dump(view))
 	}
-	m.refused(ctx, add, wire.CodeManageRefused) // the name is taken
+	m.refused(ctx, add, wire.CodeManageRefused)
 	for _, bad := range []string{`{"name":"other"}`, `"/tmp/definition.json"`, `{"name":"other","command":["/bin/x"],"env":{"K":"fixture-secret"},"extra":1}`} {
 		if msg := m.refused(ctx, wire.ManageRequest{Action: wire.ManageAddIntegration, Definition: json.RawMessage(bad)}, wire.CodeManageRefused); strings.Contains(msg, "fixture-secret") || strings.Contains(msg, m.dataDir) {
 			t.Errorf("refusal quotes the definition or its path: %s", msg)
@@ -395,7 +394,7 @@ func TestManageRefusesAnythingButOneExactAction(t *testing.T) {
 		{Action: wire.ManageDetail},
 		{Action: wire.ManageProjects, ID: ada},
 		{Action: wire.ManageRemember, ID: ada, Text: "x", Name: "ada"},
-		{Action: wire.ManageSetProfile, ID: ada, Instructions: new("x"), Revision: "r"}, // no skills
+		{Action: wire.ManageSetProfile, ID: ada, Instructions: new("x"), Revision: "r"},
 	} {
 		m.refused(ctx, req, wire.CodeInvalidRequest)
 	}

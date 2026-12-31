@@ -32,7 +32,6 @@ jobs:
           go-version-file: go.mod
       - if: matrix.suite == 'cmd'
         run: go build ./cmd/callosum ./cmd/callosum-review
-      # The delegation proofs run this solver.
       - if: matrix.suite == 'other'
         run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends z3
       - name: Test ${{ matrix.suite }}
@@ -68,6 +67,7 @@ jobs:
             go.mod
             go.sum
             .golangci.yml
+      - run: python3 scripts/check_comments.py
       - run: go vet ./...
       - uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
         with:

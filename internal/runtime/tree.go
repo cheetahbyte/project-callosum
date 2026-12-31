@@ -21,17 +21,6 @@ const (
 	admissionErrText = "delegation failed: the work history could not record it; no child was started"
 )
 
-// tree runs a delegation tree in the process that owns its root: every
-// admitted child is a goroutine with its own accepted turn, recorder and
-// context. Every run of the tree is an agent run that shares the root's
-// open workspace and tool call: a second writable open would be refused by
-// the writer slot the root holds, and the shared handle serializes
-// mutations and accepts revisions across the runs. The root closes it once
-// the tree settled. SQLite stays the only channel for notices and steering:
-// the tree wakes an idle parent after a child's terminal record committed,
-// Steer through the same Runtime wakes the steered run after its record
-// committed, and an idle run looks for steering from other processes in
-// the store (steerCheck).
 type tree struct {
 	rt         *Runtime
 	store      *history.Store
@@ -51,7 +40,6 @@ type tree struct {
 	live  int // child goroutines not yet settled
 }
 
-// node is one run of the tree.
 type node struct {
 	runID   string
 	depth   int
@@ -90,7 +78,6 @@ func (t *tree) root(p *history.Pending, ctx context.Context, cancel context.Canc
 	return n
 }
 
-// delegation returns the delegation handlers of run n.
 func (t *tree) delegation(n *node) *inference.Delegation {
 	var role delegation.Role
 	if n.parent != nil {
@@ -244,7 +231,6 @@ func (t *tree) observer(n *node) inference.Observer {
 	}
 }
 
-// InitiatorDelegation is the initiator of a run its parent started.
 const InitiatorDelegation inference.Initiator = "delegation"
 
 // settle records child n's outcome and its notice in one transaction,
@@ -260,7 +246,7 @@ func (t *tree) settle(n *node, res inference.Result, runErr error, requests int)
 		outcome, failure = "failed", "the delegated run could not start"
 	}
 	if outcome != string(inference.OutcomeCompleted) && !t.store.Failed() {
-		t.stop(n) // its own children
+		t.stop(n)
 	}
 	recorded := !t.store.Failed()
 	if recorded {
@@ -401,7 +387,6 @@ func (t *tree) idle(ctx context.Context, n *node) error {
 	return nil
 }
 
-// result returns a result already delivered to run n.
 func (t *tree) result(ctx context.Context, n *node, childRunID string) (string, error) {
 	ctx, cancel := t.rt.bounded(ctx)
 	defer cancel()
@@ -467,14 +452,12 @@ func (t *tree) shutdown() {
 	t.wait()
 }
 
-// outstanding is the number of children not yet settled.
 func (t *tree) outstanding() int {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.live
 }
 
-// wait blocks until every child settled.
 func (t *tree) wait() { t.wg.Wait() }
 
 // drain blocks after the root completed until its descendants settle. They stop on their own at the original deadline; an
@@ -493,7 +476,6 @@ func (t *tree) drain(ctx context.Context, root *node) {
 	case <-ctx.Done():
 	}
 	if !errors.Is(ctx.Err(), context.Canceled) {
-		// The original deadline: the descendants time out on their own.
 		<-settled
 		t.emit(Event{Kind: EventDrained, RunID: root.runID})
 		return

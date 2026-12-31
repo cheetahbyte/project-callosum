@@ -105,12 +105,11 @@ func writeSomaError(w http.ResponseWriter, status int, e somawire.Error) {
 	w.Header().Set(somawire.HeaderProtocol, "2")
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(e) // the client went away; the test observes that
+	_ = json.NewEncoder(w).Encode(e)
 }
 
 const somaStreamID = "stream-1"
 
-// somaSession scripts one stream response.
 type somaSession struct {
 	f    *somaFixture
 	w    http.ResponseWriter
@@ -130,7 +129,6 @@ func (s *somaSession) start() {
 
 func (s *somaSession) line(l somawire.Line) {
 	b, _ := json.Marshal(l) //nolint:errchkjson // a plain struct always marshals
-	// A failed write means the client went away; the test observes that.
 	_, _ = io.WriteString(s.w, string(b)+"\n")
 	_ = http.NewResponseController(s.w).Flush()
 }

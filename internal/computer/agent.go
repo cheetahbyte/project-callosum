@@ -1,9 +1,5 @@
 package computer
 
-// This file is the Computer side: Pair consumes a pairing token once, and
-// RunAgent keeps an outbound connection to the paired Runtime, performing
-// only the advertised operations on the Workspaces its operator exposes.
-
 import (
 	"context"
 	"crypto/tls"
@@ -69,7 +65,6 @@ type Desktop interface {
 	Disconnect(owner string)
 }
 
-// AgentConfig configures RunAgent.
 type AgentConfig struct {
 	Native       bool              // connect as the OS user; legacy file-only agents leave this unset
 	Desktop      Desktop           // nil for ordinary file sharing
@@ -85,7 +80,6 @@ type AgentConfig struct {
 	beforeCall func(context.Context)
 }
 
-// agentState is runtime.json: the Runtime this Computer is paired with.
 type agentState struct {
 	Addr        string `json:"addr"`
 	Fingerprint string `json:"fingerprint"`
@@ -163,7 +157,6 @@ func RunAgent(ctx context.Context, cfg AgentConfig) error {
 	return a.run(ctx)
 }
 
-// agent is a configured Computer: its pairing, identity and open Workspaces.
 type agent struct {
 	cfg        AgentConfig
 	log        *slog.Logger
@@ -316,8 +309,6 @@ func (a *agent) close() {
 	}
 }
 
-// run connects, serves and reconnects until ctx ends or the Runtime refuses
-// this Computer.
 func (a *agent) run(ctx context.Context) error {
 	backoff := a.cfg.MinBackoff
 	for ctx.Err() == nil {
@@ -348,7 +339,6 @@ func (a *agent) run(ctx context.Context) error {
 	return nil
 }
 
-// agentJitter returns a wait between half and all of d.
 func agentJitter(d time.Duration) time.Duration {
 	half := d / 2
 	return half + rand.N(d-half+1) //nolint:gosec // G404: retry jitter only spreads reconnects; it protects nothing.
@@ -393,12 +383,10 @@ func (a *agent) session(ctx context.Context) (welcomed bool, err error) {
 	return true, a.serve(ctx, c)
 }
 
-// agentIsRejection reports whether a Runtime error is terminal.
 func agentIsRejection(msg string) bool {
 	return msg == ErrNotPaired || msg == ErrProtocol
 }
 
-// agentSession is one welcomed connection and its in-flight operations.
 type agentSession struct {
 	a   *agent
 	c   *Conn
@@ -673,6 +661,4 @@ func agentWriteState(dir string, st agentState) error {
 	return err
 }
 
-// agentClose closes c where no caller can act on the error: the connection or
-// Workspace is being abandoned.
 func agentClose(c interface{ Close() error }) { _ = c.Close() }

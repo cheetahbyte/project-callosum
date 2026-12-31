@@ -17,7 +17,6 @@ const GuidanceFile = "AGENTS.md"
 // is skipped whole rather than cut.
 const MaxGuidanceBytes = 32 << 10
 
-// Reasons a guidance file was not loaded. They are safe to show.
 const (
 	SkipAbsent     = "absent"      // no such file
 	SkipEmpty      = "empty"       // only whitespace
@@ -40,7 +39,6 @@ type Guidance struct {
 	Skipped string
 }
 
-// Loaded reports whether the guidance was loaded.
 func (g Guidance) Loaded() bool { return g.Skipped == "" }
 
 // Guidance reads GuidanceFile from the Workspace root with the same

@@ -15,12 +15,6 @@ import (
 // within a version.
 const ReadVersion = 1
 
-// The client read views are the saved work of a workspace as typed,
-// JSON-encodable values, for a client that is not written in Go, such as
-// the desktop app. They are built from the same records as Conversations,
-// Turns, RunRecord and Changes and add no policy. Like those records they
-// hold no tool arguments, tool results or file contents, and no reply
-// text other than answers.
 type (
 	// ConversationsView lists the saved conversations of the workspace,
 	// most recently updated first.
@@ -28,7 +22,6 @@ type (
 		Version       int                `json:"version"`
 		Conversations []ConversationItem `json:"conversations"`
 	}
-	// ConversationItem is one saved conversation.
 	ConversationItem struct {
 		ID      string    `json:"id"`
 		State   string    `json:"state"` // outcome of the latest turn, or "unfinished"
@@ -212,7 +205,6 @@ type (
 		Before      *DigestItem `json:"before"`
 		After       DigestItem  `json:"after"`
 	}
-	// DigestItem identifies file content.
 	DigestItem struct {
 		SHA256 string `json:"sha256"`
 		Size   int64  `json:"size"`
@@ -233,7 +225,6 @@ type (
 		State     string `json:"state"`
 		RequestID string `json:"request_id"`
 	}
-	// ChildItem is a delegated child run. Outcome is empty while it runs.
 	ChildItem struct {
 		RunID   string `json:"run_id"`
 		Depth   int    `json:"depth"`
@@ -255,7 +246,6 @@ type (
 		Version int              `json:"version"`
 		Changes []PathChangeItem `json:"changes"`
 	}
-	// PathChangeItem is one change of the file by a run.
 	PathChangeItem struct {
 		RunID          string     `json:"run_id"`
 		ConversationID string     `json:"conversation_id"`
@@ -266,7 +256,6 @@ type (
 	}
 )
 
-// ReadConversations is Conversations as a client read view.
 func (rt *Runtime) ReadConversations(ctx context.Context) (ConversationsView, error) {
 	rows, err := rt.Conversations(ctx)
 	if err != nil {
@@ -400,7 +389,6 @@ func contextUsage(ctx context.Context, store *history.Store, workspace, id strin
 	return usage, nil
 }
 
-// ReadRun is RunRecord as a client read view.
 func (rt *Runtime) ReadRun(ctx context.Context, runID string) (RunView, error) {
 	rec, err := rt.RunRecord(ctx, runID)
 	if err != nil {
@@ -457,8 +445,6 @@ func (rt *Runtime) ReadRun(ctx context.Context, runID string) (RunView, error) {
 	return RunView{Version: ReadVersion, Run: run}, nil
 }
 
-// ReadChanges is Changes of the workspace file at path as a client read
-// view.
 func (rt *Runtime) ReadChanges(ctx context.Context, path string) (ChangesView, error) {
 	changes, err := rt.Changes(ctx, path)
 	if err != nil {

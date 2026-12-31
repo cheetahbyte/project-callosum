@@ -79,7 +79,6 @@ func (j *journal) Settle(_ context.Context, o automation.Outcome) error {
 	return j.settleErr
 }
 
-// fixture is a temporary workspace with a counting executable.
 type fixture struct {
 	t       *testing.T
 	cwd     string

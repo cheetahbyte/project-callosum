@@ -60,7 +60,6 @@ def prove(binary, root, server):
         require(run != 'none' and responsibility in completed, f'missing work attribution: {completed}')
         require(seen.is_set() and server.script is None and server.requests == 1,
                 f'expected one investigation, got {server.requests} requests')
-        # Allow another polling interval with unchanged HEAD before stopping the owner.
         Event().wait(3)
         require(server.requests == 1 and server.issue is None, 'unchanged HEAD triggered duplicate work')
         owner.proc.send_signal(signal.SIGINT)
@@ -72,7 +71,6 @@ def prove(binary, root, server):
             owner.finish(signal.SIGKILL)
 
     def read(*args):
-        # Keep the counter intact and deliberately omit provider configuration.
         proc = repo.spawn([binary, 'read', *args], repo.env)
         require(proc.returncode == 0, f"read {' '.join(args)} failed: {proc.stderr}")
         return json.loads(proc.stdout)

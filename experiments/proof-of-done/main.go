@@ -16,7 +16,6 @@ import (
 
 const revision = "bd8a336"
 
-// bundle is one frozen version with everything a judge may be shown.
 type bundle struct {
 	Case      string            `json:"case"`
 	Kind      string            `json:"kind"`

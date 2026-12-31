@@ -45,7 +45,6 @@ func lastPrompt(req wire.Request) (string, bool) {
 	return "", false
 }
 
-// resultOf returns the text of the tool result for callID in req.
 func resultOf(req wire.Request, callID string) string {
 	for _, m := range req.Messages {
 		if m.Role == "tool" && m.CallID == callID && len(m.Blocks) > 0 {
@@ -85,7 +84,6 @@ func maskStep(_ int, req wire.Request) string {
 	return answer("recalled")
 }
 
-// maskFiles writes one.txt, two.txt and three.txt of 20000 bytes each.
 func maskFiles(t *testing.T, workspace string) map[string]string {
 	t.Helper()
 	files := map[string]string{}
@@ -99,7 +97,6 @@ func maskFiles(t *testing.T, workspace string) map[string]string {
 	return files
 }
 
-// contextEvents returns the context progress of a run.
 func contextEvents(seen *events) []inference.ContextInfo {
 	var out []inference.ContextInfo
 	for _, e := range seen.of(runtime.EventProgress) {

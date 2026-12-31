@@ -40,7 +40,6 @@ func (client *Client) Computers(ctx context.Context) ([]computer.ComputerInfo, e
 	return reply.Computers, err
 }
 
-// Revoke forgets a paired Computer and closes its connection.
 func (client *Client) Revoke(ctx context.Context, id string) error {
 	_, err := client.admin(ctx, controlRequest{Op: "revoke", Computer: id})
 	return err

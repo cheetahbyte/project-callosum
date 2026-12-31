@@ -14,9 +14,6 @@ import (
 // earlier turns plus the new prompt. Run is not subject to it.
 const MaxContextBytes = 4 << 20
 
-// DefaultContextBytes mirrors Soma's million-token Claude subscription
-// windows without a catalog request. Budget one byte per token and reserve
-// a quarter for schemas, framing and output.
 func DefaultContextBytes(model string) int {
 	switch strings.ReplaceAll(model, ".", "-") {
 	case "claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2":
@@ -32,7 +29,7 @@ const maxRunIDLen = 128
 // caller.
 type Turn struct {
 	Prompt, Answer string
-	// Attachments were sent with Prompt.
+
 	Attachments []Attachment
 	// Outcome is the recorded outcome: "completed", "incomplete",
 	// "cancelled" or "failed"; "interrupted" or "stopped" once recovered;
@@ -41,7 +38,7 @@ type Turn struct {
 	// Retained is true when the execution retained its replies and tool
 	// results for context. Replies then carry text, arguments and results.
 	Retained bool
-	// Replies are the committed replies in request order.
+
 	Replies []PriorReply
 	// Snapshot is the context a follow-up was answered from, or a
 	// handoff record, sent before Prompt in the same message; empty for
@@ -218,7 +215,7 @@ type Relief struct {
 	// Results is the number of tool results that would be newly masked, and
 	// Bytes the original bytes they hide.
 	Results, Bytes int
-	// Size is the context size afterwards.
+
 	Size int
 }
 
@@ -362,7 +359,6 @@ func appendNotices(msgs []soma.Message, notices []PriorNotice, match func(before
 	return msgs
 }
 
-// retainedTurn reports whether t is sent with its exact exchanges.
 func retainedTurn(t Turn) bool { return t.Retained && len(t.Replies) > 0 }
 
 // messageBytes is the size the context limit counts: the bytes of every
@@ -400,7 +396,6 @@ func promptMessage(snapshot, prompt string, files []Attachment) soma.Message {
 	return m
 }
 
-// steersBefore returns the steering whose Before index matches.
 func steersBefore(steering []PriorSteering, match func(before int) bool) []Steer {
 	var out []Steer
 	for _, s := range steering {

@@ -39,15 +39,12 @@ def run(binary):
                 yield
                 yield answer
 
-            # Side requests are dispatched by the fixture when the child brief is the last user message.
             child_prompt = "Inspect the delegated fixture"
             def parent():
                 daily.offered((yield), "delegate")
                 req = yield [daily.tool("delegate", brief=child_prompt)]
                 accepted = daily.result(req, "delegate")
                 daily.require(accepted.get("child_run_id"), "delegation was not accepted")
-                # A child can settle before, during or after the second request.
-                # A final reply without the notice yields; the next request must carry it.
                 notice = "[Callosum delegated result: child run " + accepted["child_run_id"]
                 if not any(daily.text(m).startswith(notice) for m in req["messages"]):
                     req = yield daily.YieldingReply("Waiting for the child.")

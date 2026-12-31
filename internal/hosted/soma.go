@@ -52,8 +52,6 @@ func (h *Host) handleSomaSignIn(w http.ResponseWriter, req *http.Request) {
 	}
 	var ready <-chan struct{}
 	var err error
-	// Accepted like a run: it goes on without this client, unless the
-	// client's credential is revoked.
 	if !h.accept(w, req, func() { ready, err = h.soma.SignIn(input.Endpoint, owner) }) {
 		return
 	}
@@ -83,8 +81,6 @@ func (h *Host) handleSomaEnroll(w http.ResponseWriter, req *http.Request) {
 	}
 	var wait func(context.Context) (runtime.SomaEnrollment, error)
 	err := runtime.ErrSomaEnrollmentUnavailable
-	// Admission only begins the attempt; waiting for Soma happens outside
-	// it, so that a slow issuer never delays revoking a client.
 	if !h.accept(w, req, func() {
 		if h.soma != nil {
 			wait, err = h.soma.StartEnroll(p.Name, input.CredentialExpiresAt)

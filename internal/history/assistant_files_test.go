@@ -45,7 +45,6 @@ func legacyAssistants(t *testing.T) legacyInstall {
 	return l
 }
 
-// oldAssistant adds an assistant to a store from before assistant files.
 func oldAssistant(t *testing.T, s *Store, name string) Assistant {
 	t.Helper()
 	a := Assistant{ID: randomID(), Name: name}

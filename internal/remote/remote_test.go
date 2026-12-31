@@ -108,7 +108,6 @@ func newRequest(t *testing.T, method, url string) *http.Request {
 	return req
 }
 
-// response is a completed exchange.
 type response struct {
 	status int
 	code   string // refusal code, if any

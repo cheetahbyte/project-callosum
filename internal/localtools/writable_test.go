@@ -62,7 +62,6 @@ func mustMutate(t *testing.T, ws *localtools.Workspace, name string, args any) m
 	if err != nil {
 		t.Fatalf("%s %s: %v", name, b, err)
 	}
-	// The result has exactly the fields path and revision.
 	var m mutation
 	dec := json.NewDecoder(strings.NewReader(out))
 	dec.DisallowUnknownFields()
@@ -243,7 +242,6 @@ func TestEditReplacesOneExactUniqueMatch(t *testing.T) {
 		t.Fatal("ambiguous edit changed a file")
 	}
 
-	// Deleting text is an edit with empty new text.
 	mustMutate(t, ws, "edit", W{"path": "f.go", "old": " a() }", "new": "", "revision": m.Revision})
 	if got := fileContent(t, filepath.Join(dir, "f.go")); got != "func a() {}\nfunc b() {\n" {
 		t.Fatalf("deletion = %q", got)
@@ -345,7 +343,6 @@ func TestMutationsAreBounded(t *testing.T) {
 	wantMutateErr(t, ws, "write", W{"path": "f.txt", "content": "a\x00b", "revision": rev}, "UTF-8")
 	// Raw invalid UTF-8 would otherwise decode silently as U+FFFD.
 	wantErr(t, ws, "write", "{\"path\":\"bad.txt\",\"content\":\"caf\xe9\"}", "invalid arguments")
-	// Content at the limit is accepted.
 	mustMutate(t, ws, "write", W{"path": "max.txt", "content": big[1:]})
 	if fileContent(t, filepath.Join(dir, "f.txt")) != "seed" {
 		t.Fatal("rejected mutation changed the file")
@@ -515,7 +512,6 @@ func TestOneWritableWorkspacePerDirectory(t *testing.T) {
 	} else if !strings.Contains(err.Error(), "another Callosum writer") || strings.Contains(err.Error(), dir) {
 		t.Fatalf("second OpenWritable error = %v", err)
 	}
-	// Readers are not excluded.
 	mustRead(t, open(t, dir), `{"path":"f.txt"}`)
 
 	if err := first.Close(); err != nil {

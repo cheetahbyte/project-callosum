@@ -18,7 +18,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 )
 
-// commandBinary builds the callosum command.
 func commandBinary(t *testing.T) string {
 	t.Helper()
 	exe := filepath.Join(t.TempDir(), "callosum")
@@ -39,7 +38,7 @@ func stopLaunched(t *testing.T, opts callosum.Options) {
 		return
 	}
 	defer c.Close()
-	_ = syscall.Kill(c.Host().PID, syscall.SIGTERM) // gone is what the loop checks
+	_ = syscall.Kill(c.Host().PID, syscall.SIGTERM)
 	for ctx.Err() == nil {
 		if _, err = c.Ping(ctx); errors.Is(err, callosum.ErrUnavailable) {
 			return

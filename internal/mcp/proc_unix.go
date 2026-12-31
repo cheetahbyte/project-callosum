@@ -8,7 +8,6 @@ import (
 	"syscall"
 )
 
-// supported reports whether stdio servers can be launched here.
 func supported() error { return nil }
 
 // checkOwner refuses a definition file that the invoking user does not
@@ -35,7 +34,6 @@ type group struct {
 	lifeline *os.File
 }
 
-// guardScript reads nothing until the pipe closes, then kills its own group.
 const guardScript = "read _; kill -s KILL 0"
 
 func startGroup() (*group, error) {

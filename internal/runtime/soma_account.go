@@ -85,7 +85,6 @@ func (rt *Runtime) fetchAccount(ctx context.Context, conn somaConnection, save b
 	}
 	account := config.Account{Upstream: p.Upstream, Model: p.Model, Effort: p.Effort}
 	if save && account != *readSomaAccount(rt.opt.DataDir, conn) {
-		// Best effort: without the copy, later work asks Soma again.
 		_ = writePrivate(rt.opt.DataDir, somaAccountFile, somaAccount{
 			Credential: conn.digest(), Upstream: p.Upstream, Model: p.Model, Effort: p.Effort,
 		})

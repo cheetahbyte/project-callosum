@@ -20,7 +20,6 @@ import (
 	"time"
 )
 
-// Roles of a Job.
 const (
 	RoleHub       = "hub"
 	RoleConnector = "connector"
@@ -62,7 +61,6 @@ func Manage(ctx context.Context, action string, job Job) (Status, error) {
 	return m.manage(ctx, action, job)
 }
 
-// supervisor is a service manager of the operating system.
 type supervisor interface {
 	path(label string) string // of the definition
 	render(label string, job Job) []byte
@@ -81,7 +79,6 @@ type supervisor interface {
 	logs(label string) string // where to look after a failure
 }
 
-// loaded is a service as its manager knows it.
 type loaded struct {
 	source  string // path of its definition; empty when it is not loaded
 	running bool
@@ -157,7 +154,6 @@ func (m *manager) manage(ctx context.Context, action string, job Job) (Status, e
 	return s.status(), err
 }
 
-// service is one service and what was last seen of it.
 type service struct {
 	*manager
 	label      string
@@ -273,7 +269,6 @@ func (s *service) start(ctx context.Context) error {
 	return nil
 }
 
-// poll asks done until it holds; it gives up after limit or with ctx.
 func poll(ctx context.Context, limit time.Duration, done func() bool) bool {
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()

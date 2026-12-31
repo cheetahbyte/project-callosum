@@ -14,7 +14,6 @@ import (
 	"github.com/cheetahbyte/soma/pkg/soma"
 )
 
-// remoteFixture answers computer calls with fn and records them.
 type remoteFixture struct {
 	fixed bool
 	fn    func(ctx context.Context, c RemoteCall) RemoteResult
@@ -45,8 +44,6 @@ func remoteReport(c RemoteCall, status, result string) RemoteResult {
 	return RemoteResult{Report: fmt.Sprintf(`{"operation_id":%q,"status":%q,"result":%s}`, c.OperationID, status, result)}
 }
 
-// runRemote runs replies against remote and returns the fixture, the
-// finished tool operations and the result.
 func runRemote(t *testing.T, remote *remoteFixture, replies ...soma.Message) (*fixture, []ToolInfo, Result) {
 	t.Helper()
 	f := newFixture(t, scripted(replies...))

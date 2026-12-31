@@ -35,8 +35,6 @@ func CheckoutFamilyMatching(ctx context.Context, dir string, match func(root str
 	if err != nil {
 		return nil, err
 	}
-	// Keep validating each checkout's current Git identity, but overlap
-	// independent Git subprocesses without launching one per worktree at once.
 	const maxProbes = 8
 	var probes sync.WaitGroup
 	slots := make(chan struct{}, maxProbes)
@@ -74,7 +72,6 @@ func CheckoutFamilyMatching(ctx context.Context, dir string, match func(root str
 
 func checkoutOf(ctx context.Context, root string, family os.FileInfo) bool {
 	out, err := git(ctx, root, "rev-parse", "--show-prefix", "--is-inside-work-tree", "--path-format=absolute", "--git-common-dir")
-	// The prefix must be empty (at the root) and the checkout must not be bare.
 	common, ok := strings.CutPrefix(out, "\ntrue\n")
 	if err != nil || !ok {
 		return false

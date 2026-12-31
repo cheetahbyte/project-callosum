@@ -52,7 +52,6 @@ func (e Enrollment) HTTPClient() (*http.Client, error) {
 	}, nil
 }
 
-// authTransport adds the credential to requests on pinned connections.
 type authTransport struct {
 	token string
 	base  *http.Transport

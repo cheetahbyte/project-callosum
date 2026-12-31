@@ -125,7 +125,6 @@ const (
 	maxArgsBytes = 16 << 20
 )
 
-// Workspace is an open Workspace root.
 type Workspace struct {
 	root *os.Root
 
@@ -239,7 +238,6 @@ func (w *Workspace) Close() error {
 	}
 	var lockErr error
 	if w.lock != nil {
-		// Wait for a running mutation or command to settle.
 		w.mu <- struct{}{}
 		defer func() { <-w.mu }()
 		lockErr = releaseDir(w.lock)
@@ -301,7 +299,6 @@ type argError string
 
 func (e argError) Error() string { return string(e) }
 
-// decode strictly decodes one JSON object into v; usage describes it.
 func decode(raw json.RawMessage, v any, usage string) error {
 	switch {
 	case len(raw) > maxArgsBytes:
@@ -477,7 +474,6 @@ func (w *Workspace) list(_ context.Context, raw json.RawMessage) (any, error) {
 	return res, nil
 }
 
-// entryType names the kind of a directory entry without following it.
 func entryType(t fs.FileMode) string {
 	switch {
 	case t.IsDir():
@@ -718,9 +714,6 @@ func (w *Workspace) create(ctx context.Context, path string, content []byte) (an
 		if err != nil {
 			return nil, err
 		}
-		// After a successful link both names exist; drop the temporary one.
-		// Best effort: the outcome is decided by the link, and a leftover
-		// temporary file does not change the target.
 		defer func() { _ = dir.Remove(tmp) }()
 		if ctx.Err() != nil {
 			return nil, errCancelled
@@ -760,8 +753,6 @@ func (w *Workspace) replace(ctx context.Context, path, rev string, change func([
 		if err != nil {
 			return nil, err
 		}
-		// Fails harmlessly after a successful rename; otherwise best effort,
-		// as the target is unchanged either way.
 		defer func() { _ = dir.Remove(tmp) }()
 		// Recheck just before publishing to narrow the window for external
 		// writers; Callosum writers are already excluded.
@@ -877,6 +868,4 @@ func (w *Workspace) Digest(path string) (sum string, size int64, exists bool, er
 	return hex.EncodeToString(h.Sum(nil)), size, true, nil
 }
 
-// closeReadOnly closes a file or root that was only read. Its close error is
-// ignored: no buffered writes can be lost, and the result is already known.
 func closeReadOnly(c io.Closer) { _ = c.Close() }

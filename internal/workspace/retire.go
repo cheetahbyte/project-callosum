@@ -16,7 +16,6 @@ import (
 	"time"
 )
 
-// Places a checkout can be found at after an interrupted retirement.
 const (
 	PlaceOriginal  = "original"
 	PlaceRecovered = "recovered"
@@ -440,8 +439,6 @@ func (r Retirement) late(ctx context.Context) (string, error) {
 	return strings.Join(found, "; "), nil
 }
 
-// register points the worktree metadata at the checkout's new path. It
-// replaces git worktree repair, which also rewrites unrelated worktrees.
 func (r Retirement) register(from, to string) error {
 	link := filepath.Join(to, ".git")
 	content, err := os.ReadFile(link) //nolint:gosec // G304: the Git link of the checkout being moved.
@@ -508,7 +505,6 @@ func (r Retirement) unlock(ctx context.Context, path string) error {
 	return writeGit(ctx, r.Repository, "", "worktree", "unlock", "--", path)
 }
 
-// LocateCheckout tells where the exact checkout of r is now.
 func LocateCheckout(ctx context.Context, r Retirement) (place string, err error) {
 	if err = ctx.Err(); err != nil {
 		return PlaceUnknown, err

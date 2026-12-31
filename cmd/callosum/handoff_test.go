@@ -137,7 +137,6 @@ func longConversation(t *testing.T, retain bool) *long {
 	return l
 }
 
-// offline runs the command without Soma settings.
 func (l *long) offline(t *testing.T, args ...string) (stdout, stderr string, code int) {
 	t.Helper()
 	return runChild(t, l.dir, []string{"CALLOSUM_HOME=" + l.home}, args...)
@@ -353,7 +352,6 @@ func TestHandoffCarriesInstructionsAndEffectsWithoutPayloads(t *testing.T) {
 	}
 }
 
-// rows renders every row of every table of the history database.
 func rows(t *testing.T, home string) map[string][]string {
 	t.Helper()
 	db := openDB(t, home)

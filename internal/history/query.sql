@@ -336,7 +336,6 @@ INSERT INTO context_results (operation_id, run_id, content, is_error) VALUES (?,
 SELECT * FROM context_results WHERE run_id = ?;
 
 -- name: InsertContextMask :execrows
--- Masks a settled, not yet masked operation of the given conversation only.
 INSERT INTO context_masks (operation_id, run_id, request_id, masking_run_id, bytes, masked_at)
 SELECT o.id, o.run_id, sqlc.arg(request_id), sqlc.arg(masking_run_id), sqlc.arg(bytes), sqlc.arg(masked_at)
 FROM operations o JOIN runs r ON r.id = o.run_id
@@ -549,9 +548,6 @@ WHERE d.parent_run_id = ?
 ORDER BY d.accepted_at, d.child_run_id;
 
 -- name: InsertJob :exec
--- The grant columns predate trusted agents (ADR 0011) and the table requires
--- them: no client gives a grant, so they record that the runtime's default
--- allowed the job.
 INSERT INTO jobs (id, workspace, instance_id, computer, initiator, grant_mode, granter, grant_via, command_sha256, timeout_ns, state, accepted_at)
 VALUES (?, ?, ?, 'local', 'user', 'allow_native', 'runtime', 'trusted_default', ?, ?, 'accepted', ?);
 
@@ -879,8 +875,6 @@ SELECT r.id, w.client_request_id
 FROM runs r LEFT JOIN work_runs w ON w.run_id = r.id
 WHERE r.conversation_id = ?
 ORDER BY r.seq;
-
--- Automation runs (spec 0015).
 
 -- name: InsertAutomation :one
 INSERT INTO automation_runs (id, client_request_id, workspace, instance_id, computer, os_user, fingerprint,

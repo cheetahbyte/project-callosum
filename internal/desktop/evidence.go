@@ -12,7 +12,6 @@ import (
 	"time"
 )
 
-// EvidenceVersion is the version of EvidenceView's JSON.
 const EvidenceVersion = 1
 
 // evidenceDir holds one private directory per run, with one PNG per operation.

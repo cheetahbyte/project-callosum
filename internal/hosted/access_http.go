@@ -11,8 +11,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/remote"
 )
 
-// socketAdmin is only mounted on the private Unix socket, never in the
-// shared mux served over the network, even for an authenticated client.
 func (h *Host) socketAdmin(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/clients", func(w http.ResponseWriter, _ *http.Request) {
 		h.writeJSON(w, http.StatusOK, h.access.registry.List())
@@ -38,7 +36,6 @@ func (h *Host) handlePairClient(w http.ResponseWriter, req *http.Request) {
 	h.writeJSON(w, http.StatusCreated, enrollment)
 }
 
-// refuseNewClient reports why a client name was not paired or invited.
 func (h *Host) refuseNewClient(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, remote.ErrInvalidClientName):

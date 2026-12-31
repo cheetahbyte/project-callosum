@@ -31,10 +31,8 @@ const (
 	redeemReadTimeout = 10 * time.Second
 )
 
-// InvitationLifetime is how long an invitation can be redeemed.
 const InvitationLifetime = 10 * time.Minute
 
-// CodeInvitationRefused is the refusal code for ErrInvitationRefused.
 const CodeInvitationRefused = "invitation_refused"
 
 // ErrInvitationRefused reports an invitation that is unknown, expired,
@@ -105,7 +103,6 @@ func (r *Registry) redeem(secret string) (Enrollment, error) {
 	return r.pair(r.pending[i].name) // ends the invitation when it succeeds
 }
 
-// handleRedeem answers a device that has an invitation but no credential.
 func (r *Registry) handleRedeem(w http.ResponseWriter, req *http.Request) {
 	rc := http.NewResponseController(w)
 	_ = rc.SetReadDeadline(time.Now().Add(redeemReadTimeout)) // best effort: bounds a stalled body

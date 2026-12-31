@@ -41,7 +41,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 )
 
-// Source names the layer a setting came from.
 type Source string
 
 // Sources, highest precedence first. SourceConversation is never returned by
@@ -84,7 +83,6 @@ type Setting struct {
 	Source Source
 }
 
-// File statuses.
 const (
 	StatusLoaded      = "loaded"
 	StatusAbsent      = "absent"
@@ -97,7 +95,6 @@ type File struct {
 	Status string
 }
 
-// Effective is the resolved configuration.
 type Effective struct {
 	Workspace     string
 	User, Project File
@@ -112,7 +109,6 @@ type Effective struct {
 	TokenSet bool
 }
 
-// Input is what Load resolves from.
 type Input struct {
 	// Workspace is the absolute workspace directory.
 	Workspace string
@@ -213,8 +209,6 @@ func Load(in Input) (Effective, error) {
 	return eff, nil
 }
 
-// first returns the first layer with a value, or fallback as the built-in
-// default.
 func first(fallback Setting, layers ...Setting) Setting {
 	for _, l := range layers {
 		if l.Value != "" {
@@ -330,7 +324,6 @@ func (e Effective) KeepUpstream(upstream, model string) Effective {
 	return e
 }
 
-// Kept is the configuration of a run on saved work.
 type Kept struct {
 	Effective
 	// SwitchModel says that a handoff may start its new conversation on

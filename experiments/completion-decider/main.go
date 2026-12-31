@@ -20,7 +20,6 @@ import (
 // costCap stops a run once its reported cost reaches it (USD).
 const costCap = 0.25
 
-// parallel is the number of requests in flight.
 const parallel = 5
 
 // attempts bounds how often a paced run asks again after a rate limit.

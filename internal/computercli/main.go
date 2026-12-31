@@ -48,7 +48,6 @@ transfer, and desktop control when cua-driver is installed. 'computer serve'
 retains its legacy list/read/edit behavior. The foreground run uses
 normal local agent tools as your OS user, plus the selected Computer tools.`
 
-// Run handles arguments following `callosum computer`.
 func Run(args []string, in io.Reader, out, diag io.Writer) int {
 	if len(args) > 0 {
 		switch args[0] {
@@ -122,7 +121,6 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	return 1
 }
 
-// find returns the action of one or two words that args start with.
 func find(args []string) (action, []string) {
 	for words := range min(len(args), 2) {
 		if do := actions[strings.Join(args[:words+1], " ")]; do != nil {

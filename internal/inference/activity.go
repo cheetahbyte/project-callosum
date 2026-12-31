@@ -9,7 +9,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/activity"
 )
 
-// activityInterval bounds how often new output of one operation is previewed.
 const activityInterval = 500 * time.Millisecond
 
 // Activity is what a run is doing now, for the client that started it. Unlike

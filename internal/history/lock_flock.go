@@ -11,9 +11,6 @@ import (
 	"time"
 )
 
-// flock locks an open file description, so it excludes other opens in this
-// process as well as other processes, and is released when the file is
-// closed or the process ends. There is no stale-PID timeout to tune.
 func flock(f *os.File, how int) error {
 	conn, err := f.SyscallConn()
 	if err != nil {
@@ -41,7 +38,6 @@ func openLockFile(root *os.Root, name string) (*os.File, error) {
 	return f, nil
 }
 
-// lockTry takes the lock or fails with ErrConflict.
 func lockTry(root *os.Root, name string) (*os.File, error) {
 	return lockTryAs(root, name, syscall.LOCK_EX)
 }

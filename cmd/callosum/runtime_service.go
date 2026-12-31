@@ -17,10 +17,8 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-// manageService is replaced only by tests.
 var manageService = background.Manage
 
-// servicePoll is the pause between two looks for the service's host.
 const servicePoll = 50 * time.Millisecond
 
 // runtimeServiceCommand runs `callosum runtime ACTION` for the host of this
@@ -95,7 +93,6 @@ func runtimeJob(rt *runtime.Runtime) (background.Job, error) {
 	if err != nil {
 		return background.Job{}, err
 	}
-	// Not resolved further: a package manager's link survives an upgrade.
 	executable, err := os.Executable()
 	if err != nil {
 		return background.Job{}, fmt.Errorf("cannot find this executable: %w", err)
@@ -120,10 +117,6 @@ func canonicalPath(path string) (string, error) {
 	return filepath.Join(parent, filepath.Base(path)), err
 }
 
-// serveInBackground performs an action after which the service's host
-// serves the checkout, and returns once that host answers. It refuses while
-// a host that is not the service's answers there: the two would compete for
-// the socket, and the service could not take over its runs.
 func serveInBackground(ctx context.Context, action string, job background.Job) (background.Status, error) {
 	path, err := client.SocketPath(job.DataDir, job.Directory)
 	if err != nil {
@@ -180,7 +173,6 @@ func awaitHost(ctx context.Context, c *client.Client, workspace, old string) err
 	}
 }
 
-// hostInstance returns the instance that serves workspace on c's socket.
 func hostInstance(ctx context.Context, c *client.Client, workspace string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, hostCallTimeout)
 	defer cancel()

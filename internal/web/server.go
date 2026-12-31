@@ -1,4 +1,3 @@
-// Package web exposes a hosted client over loopback HTTP. It does not own runs.
 package web
 
 import (

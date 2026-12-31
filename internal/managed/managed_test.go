@@ -17,7 +17,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/managed"
 )
 
-// newInstallation is an installation whose directories are all temporary.
 func newInstallation(t *testing.T) *managed.Installation {
 	t.Helper()
 	root := t.TempDir()

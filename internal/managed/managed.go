@@ -1,13 +1,5 @@
 //go:build darwin || linux
 
-// Package managed provisions independent personal runtimes on one Linux
-// machine and leaves their supervision to systemd.
-//
-// Each person gets a dedicated system account, a private directory, a
-// credentials file only root can read, a stable port and one service. The
-// package runs only while an administrator uses it: there is no management
-// daemon, and it never reads conversations. It never replaces anything it
-// finds, and deletes only a Computer hub's service definition, on request.
 package managed
 
 import (
@@ -25,7 +17,6 @@ import (
 	"strconv"
 )
 
-// Installation is where personal runtimes are provisioned.
 type Installation struct {
 	// ConfigDir holds the manifest and the credentials files, StateDir each
 	// person's private directory and UnitDir the service definitions.
@@ -38,10 +29,8 @@ type Installation struct {
 	Lookup func(account string) (Account, bool, error)
 }
 
-// Account is the numeric identity of a system account.
 type Account struct{ UID, GID int }
 
-// User is a person's runtime on this machine.
 type User struct {
 	Name, Account, Service string
 	Endpoint               string // the listen address, HOST:PORT
@@ -183,12 +172,10 @@ func (in *Installation) save(m manifest) error {
 	return replaceFile(in.manifestPath(), data, 0o644)
 }
 
-// find returns the index of the user called name, or -1.
 func (m manifest) find(name string) int {
 	return slices.IndexFunc(m.Users, func(u record) bool { return u.Name == name })
 }
 
-// describe derives everything about a user from its record.
 func (in *Installation) describe(m manifest, u record) User {
 	account := "callosum-" + u.Name
 	home := filepath.Join(in.StateDir, u.Name)

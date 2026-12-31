@@ -14,7 +14,6 @@ import (
 	"time"
 )
 
-// Exit codes of launchctl.
 const (
 	launchdInProgress = 36  // bootout began and continues
 	launchdNoDomain   = 112 // the user has no graphical session
@@ -104,7 +103,6 @@ func (l *launchd) render(label string, job Job) []byte {
 	).Replace(agentTemplate))
 }
 
-// desktopBundleID is the CFBundleIdentifier of the Mac app.
 const desktopBundleID = "com.cheetahbyte.callosum.desktop"
 
 // inDesktopApp reports whether executable is a helper inside the Mac app. The
@@ -131,7 +129,6 @@ type plistNode struct {
 	Children []plistNode `xml:",any"`
 }
 
-// value returns what follows key in a dictionary.
 func (n plistNode) value(key string) plistNode {
 	for i, child := range n.Children {
 		if child.XMLName.Local == "key" && child.Text == key && i+1 < len(n.Children) {

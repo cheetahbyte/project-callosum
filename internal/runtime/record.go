@@ -207,7 +207,6 @@ func (r *recorder) FinishOperation(ctx context.Context, e inference.OperationEnd
 	return nil
 }
 
-// settle classifies how an operation settled and what effect it had.
 func (r *recorder) settle(e inference.OperationEnd) history.Settlement {
 	st := history.Settlement{Outcome: string(e.Outcome), Effect: "none", Result: &history.Result{Content: e.Result, IsError: e.IsError}}
 	switch {

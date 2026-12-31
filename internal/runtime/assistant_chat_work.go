@@ -67,9 +67,6 @@ func (s *chatWorkStarts) list() []chatWorkStart {
 	return append([]chatWorkStart(nil), s.starts...)
 }
 
-// launchAssistantChatWork starts each requested assignment after the chat
-// turn released its writer: an in-process handoff, as for project chats.
-// Starts on distinct checkouts run concurrently.
 func (rt *Runtime) launchAssistantChatWork(ctx context.Context, assistantID string, source Accepted, starts []chatWorkStart, control *codingChatControl, opt AgentRunOptions) error {
 	var mu sync.Mutex
 	observe := func(e Event) {

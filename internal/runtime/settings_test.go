@@ -87,7 +87,6 @@ func settingsWrite(t *testing.T, path, content string) {
 	}
 }
 
-// last returns the most recent model request.
 func (h *settingsHost) last() wire.Request {
 	h.t.Helper()
 	reqs := h.gateway.requests()
@@ -97,7 +96,6 @@ func (h *settingsHost) last() wire.Request {
 	return reqs[len(reqs)-1]
 }
 
-// settingsOf returns the settings a run reported.
 func settingsOf(t *testing.T, seen *events) runtime.Settings {
 	t.Helper()
 	got := seen.of(runtime.EventSettings)
@@ -488,5 +486,4 @@ func TestSavedTurnTargetChangeWaitsForActiveRunToFinish(t *testing.T) {
 	}
 }
 
-// setting is one line of a settings file.
 func setting(key, value string) string { return fmt.Sprintf("%s = %q\n", key, value) }

@@ -9,7 +9,6 @@ import (
 	"github.com/cheetahbyte/soma/pkg/wire"
 )
 
-// assistantRun runs `callosum assistant ARGS` in this process.
 func assistantRun(t *testing.T, args ...string) (stdout, stderr string, code int) {
 	t.Helper()
 	var out, diag bytes.Buffer

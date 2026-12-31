@@ -6,10 +6,8 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 )
 
-// EventKind names what an Event reports.
 type EventKind string
 
-// Event kinds.
 const (
 	// EventProgress is progress of a run (Progress). ParentRunID is set
 	// for a delegated run, whose text is never emitted.
@@ -86,14 +84,13 @@ type Event struct {
 	SessionOutcome inference.Outcome
 	// Project names the project of an EventProjectSession* that an
 	// assistant's main chat started; empty for a project chat.
-	Project  string
-	Progress inference.Event
-	Guidance *Guidance
-	MCP      *MCPAttachment
-	Settings *Settings
-	Skill    *ActiveSkill
-	Recovery *Recovery
-	// CommandRecovery is set for EventCommandRecovered.
+	Project         string
+	Progress        inference.Event
+	Guidance        *Guidance
+	MCP             *MCPAttachment
+	Settings        *Settings
+	Skill           *ActiveSkill
+	Recovery        *Recovery
 	CommandRecovery *CommandRecovery
 	Reason          string
 	Accepted        *Accepted
@@ -121,7 +118,6 @@ type Guidance struct {
 	Skipped string // why it was not loaded
 }
 
-// Accepted describes an admitted turn.
 type Accepted struct {
 	// Workspace is the canonical checkout that owns the conversation.
 	Workspace      string

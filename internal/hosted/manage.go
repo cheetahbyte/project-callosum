@@ -188,7 +188,6 @@ var manageConflicts = []error{
 	runtime.ErrProjectNotFound, runtime.ErrNotProjectAgent, runtime.ErrAlreadyProjectAgent,
 }
 
-// refusedManage words a failed action as the local commands do.
 func refusedManage(action wire.ManageAction, err error) *refusal {
 	conflict := &refusal{status: http.StatusConflict, code: wire.CodeManageRefused, message: err.Error()}
 	if input, ok := errors.AsType[*inference.InputError](err); ok {

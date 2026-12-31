@@ -36,8 +36,6 @@ func protectedShell(workspace string, p ShellProtection) (string, []string, erro
 		}
 		seen[path] = true
 		key := fmt.Sprintf("data%d", len(seen))
-		// Git worktrees are deliberately stored here, not in private state.
-		// Do not resolve the exception through a symlink.
 		args = append(args, "-D", key+"="+path, "-D", key+"Work="+filepath.Join(path, "workspaces"))
 		fmt.Fprintf(&profile, `(deny file-write* (require-all (subpath (param %q)) (require-not (subpath (param %q)))))`+"\n", key, key+"Work")
 		// getcwd needs directory reads along the current path, including

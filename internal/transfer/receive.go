@@ -319,8 +319,6 @@ func (r *Receiver) commit(ctx context.Context, key pendingKey, req request) erro
 	return r.publish(in, check)
 }
 
-// unpack writes the archive's single top-level file or directory to topName
-// in the staging directory.
 func (r *Receiver) unpack(in *incoming, check func() error) error {
 	archive, err := zip.NewReader(in.archive, in.size)
 	if err != nil {

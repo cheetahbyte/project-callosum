@@ -33,14 +33,10 @@ import (
 	"time"
 )
 
-// Reasons a script was stopped at one of its Limits.
 var (
-	// ErrSteps reports a script stopped at Limits.Steps.
-	ErrSteps = errors.New("the script was stopped: it ran more steps than allowed")
-	// ErrMemory reports a script stopped at Limits.MemoryBytes.
+	ErrSteps  = errors.New("the script was stopped: it ran more steps than allowed")
 	ErrMemory = errors.New("the script was stopped: it used more memory than allowed")
-	// ErrTime reports a script stopped at Limits.Compute.
-	ErrTime = errors.New("the script was stopped: it computed for longer than allowed")
+	ErrTime   = errors.New("the script was stopped: it computed for longer than allowed")
 	// ErrWorker reports an interpreter that could not be started or ended
 	// without a result. The script may have made some of its calls.
 	ErrWorker = errors.New("the script interpreter is unavailable or stopped unexpectedly")
@@ -77,7 +73,6 @@ type Limits struct {
 	Compute time.Duration
 }
 
-// Result is what a script printed.
 type Result struct {
 	// Output is the printed text, one line per print, cut at
 	// Limits.OutputBytes on a rune boundary.
@@ -86,7 +81,6 @@ type Result struct {
 	Truncated bool
 }
 
-// maxArgsBytes bounds the encoded arguments of one nested call.
 const maxArgsBytes = 64 << 10
 
 // Run evaluates script until it ends, fails, exceeds limits or ctx ends.
@@ -165,7 +159,6 @@ func (w *worker) replyCall(ctx context.Context, req frame, call Call) error {
 	return nil
 }
 
-// worker is the interpreter process of one Run.
 type worker struct {
 	stderr fatalPrefix
 	cmd    *exec.Cmd

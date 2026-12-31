@@ -11,7 +11,6 @@ import (
 // AttachmentPath is where the store's data directory holds f.
 func (s *Store) AttachmentPath(f attachment.File) string { return f.Path(s.root.Name()) }
 
-// ReadAttachment returns the content of f from the store's data directory.
 func (s *Store) ReadAttachment(f attachment.File) ([]byte, error) {
 	return attachment.ReadSaved(s.root.Name(), f)
 }
@@ -31,7 +30,6 @@ func insertAttachments(ctx context.Context, q *sqldb.Queries, run string, files 
 	return nil
 }
 
-// sameAttachments reports whether run was sent with exactly files.
 func sameAttachments(ctx context.Context, q *sqldb.Queries, run string, files []attachment.File) (bool, error) {
 	rows, err := q.RunAttachments(ctx, run)
 	if err != nil {

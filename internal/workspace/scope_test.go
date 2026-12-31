@@ -9,7 +9,6 @@ import (
 	"testing"
 )
 
-// checkouts makes two synthetic checkouts, a and b, side by side.
 func checkouts(t *testing.T) (a, b string) {
 	t.Helper()
 	root := t.TempDir()
