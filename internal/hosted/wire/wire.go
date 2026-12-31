@@ -117,6 +117,9 @@ type StartRequest struct {
 	HandoffOf       string   `json:"handoff_of,omitempty"`
 	// An omitted NextTurn preserves hosted continuation's next-turn-only behavior.
 	NextTurn *bool `json:"next_turn,omitempty"`
+	// Questions lets the run ask its user and wait (see threads.go). A side
+	// question or follow-up takes none.
+	Questions bool `json:"questions,omitempty"`
 
 	// Attachments are absolute paths on the host of files to send with the
 	// prompt, for a local durable start.
@@ -395,6 +398,8 @@ type Request struct {
 // results and commands never appear.
 type Tool struct {
 	OperationID string `json:"operation_id"`
+	// ParentID is the code operation whose script made this call, if any.
+	ParentID    string `json:"parent_id,omitempty"`
 	RequestID   string `json:"request_id,omitempty"`
 	Name        string `json:"name"`
 	Phase       string `json:"phase"` // "started", "running" or "finished"

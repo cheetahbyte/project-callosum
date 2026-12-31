@@ -10,6 +10,7 @@ import (
 	"strconv"
 
 	"github.com/cheetahbyte/project-callosum/internal/attachment"
+	"github.com/cheetahbyte/project-callosum/internal/hosted/transport"
 )
 
 // ReplyFile returns the content of a file an agent attached to its reply, by
@@ -24,13 +25,13 @@ func (c *Client) ReplyFile(ctx context.Context, conversationID, runID string, in
 		return nil, errors.New("negative reply file index")
 	}
 	path := "/v1/threads/" + url.PathEscape(conversationID) + "/runs/" + url.PathEscape(runID) + "/files/" + strconv.Itoa(index)
-	resp, err := c.send(ctx, http.MethodGet, path, nil, "")
+	resp, err := c.Send(ctx, http.MethodGet, path, nil, "")
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return nil, decodeError(resp)
+		return nil, transport.DecodeError(resp)
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, attachment.MaxBytes+1))
 	switch {

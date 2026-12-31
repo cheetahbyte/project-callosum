@@ -4079,6 +4079,70 @@ func (q *Queries) ListOperations(ctx context.Context, runID string) ([]Operation
 	return items, nil
 }
 
+const listOperationsPage = `-- name: ListOperationsPage :many
+SELECT o.id, o.run_id, o.seq, o.request_id, o.call_id, o.tool, o.decision, o.grant_id, o.before_sha256, o.before_size, o.started_at, o.settled_at, o.outcome, o.effect, o.shell_status, o.exit_code, o.position, o.args_sha256, o.attempt, o.parent_id, o."action", CAST(coalesce(wc.path, '') AS TEXT) AS changed_path
+FROM operations o LEFT JOIN workspace_changes wc ON wc.operation_id = o.id
+WHERE o.run_id = ?1 AND o.seq > ?2
+ORDER BY o.seq LIMIT ?3
+`
+
+type ListOperationsPageParams struct {
+	RunID    string
+	After    int64
+	PageSize int64
+}
+
+type ListOperationsPageRow struct {
+	Operation   Operation
+	ChangedPath string
+}
+
+func (q *Queries) ListOperationsPage(ctx context.Context, arg ListOperationsPageParams) ([]ListOperationsPageRow, error) {
+	rows, err := q.db.QueryContext(ctx, listOperationsPage, arg.RunID, arg.After, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOperationsPageRow
+	for rows.Next() {
+		var i ListOperationsPageRow
+		if err := rows.Scan(
+			&i.Operation.ID,
+			&i.Operation.RunID,
+			&i.Operation.Seq,
+			&i.Operation.RequestID,
+			&i.Operation.CallID,
+			&i.Operation.Tool,
+			&i.Operation.Decision,
+			&i.Operation.GrantID,
+			&i.Operation.BeforeSha256,
+			&i.Operation.BeforeSize,
+			&i.Operation.StartedAt,
+			&i.Operation.SettledAt,
+			&i.Operation.Outcome,
+			&i.Operation.Effect,
+			&i.Operation.ShellStatus,
+			&i.Operation.ExitCode,
+			&i.Operation.Position,
+			&i.Operation.ArgsSha256,
+			&i.Operation.Attempt,
+			&i.Operation.ParentID,
+			&i.Operation.Action,
+			&i.ChangedPath,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listProjectAgentChats = `-- name: ListProjectAgentChats :many
 SELECT p.id AS project_id, p.name AS project_name, a.id, a.name,
        ws.workspace, w.conversation_id
@@ -4340,6 +4404,81 @@ func (q *Queries) ListThreadPrompts(ctx context.Context, workspace string) ([]Li
 		if err := rows.Scan(
 			&i.ID,
 			&i.UpdatedAt,
+			&i.Outcome,
+			&i.Disposition,
+			&i.FirstPrompt,
+			&i.AssignmentID,
+			&i.Name,
+			&i.GeneratedTitle,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listThreadPromptsPage = `-- name: ListThreadPromptsPage :many
+SELECT c.id, c.updated_at, c.activity, latest.outcome, rec.disposition,
+       CAST(CASE WHEN EXISTS (SELECT 1 FROM assistant_work a WHERE a.run_id = initial.id)
+                 THEN '' ELSE coalesce(m.content, '') END AS TEXT) AS first_prompt,
+       CAST(CASE WHEN settings.launch_choice = 'assistant conversation' THEN ''
+                 ELSE coalesce(linked.work_id, pending.work_id, '') END AS TEXT) AS assignment_id,
+       CAST(coalesce(settings.name, '') AS TEXT) AS name,
+       CAST(coalesce(titles.title, '') AS TEXT) AS generated_title
+FROM conversations c
+LEFT JOIN conversation_settings settings ON settings.conversation_id = c.id
+LEFT JOIN conversation_titles titles ON titles.conversation_id = c.id
+LEFT JOIN runs initial ON initial.conversation_id = c.id AND initial.seq = 1
+LEFT JOIN messages m ON m.run_id = initial.id AND m.role = 'user'
+LEFT JOIN work_runs w ON w.run_id = initial.id
+LEFT JOIN project_agent_runs linked ON linked.run_id = initial.id
+LEFT JOIN project_agent_runs pending ON pending.request_id = w.client_request_id
+LEFT JOIN runs latest ON latest.id = (SELECT r.id FROM runs r WHERE r.conversation_id = c.id ORDER BY r.seq DESC LIMIT 1)
+LEFT JOIN recoveries rec ON rec.run_id = latest.id
+WHERE c.workspace = ?1 AND c.activity < ?2
+  AND NOT EXISTS (SELECT 1 FROM delegations d WHERE d.child_run_id = initial.id)
+ORDER BY c.activity DESC LIMIT ?3
+`
+
+type ListThreadPromptsPageParams struct {
+	Workspace string
+	Before    int64
+	PageSize  int64
+}
+
+type ListThreadPromptsPageRow struct {
+	ID             string
+	UpdatedAt      int64
+	Activity       int64
+	Outcome        sql.NullString
+	Disposition    sql.NullString
+	FirstPrompt    string
+	AssignmentID   string
+	Name           string
+	GeneratedTitle string
+}
+
+// activity is unique and grows with each use, so it is a stable position.
+func (q *Queries) ListThreadPromptsPage(ctx context.Context, arg ListThreadPromptsPageParams) ([]ListThreadPromptsPageRow, error) {
+	rows, err := q.db.QueryContext(ctx, listThreadPromptsPage, arg.Workspace, arg.Before, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListThreadPromptsPageRow
+	for rows.Next() {
+		var i ListThreadPromptsPageRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.UpdatedAt,
+			&i.Activity,
 			&i.Outcome,
 			&i.Disposition,
 			&i.FirstPrompt,

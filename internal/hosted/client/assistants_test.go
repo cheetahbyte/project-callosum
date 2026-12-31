@@ -30,7 +30,7 @@ func TestFilesAreNotSentToAHostThatTakesNone(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := New("")
-	c.base, c.http = srv.URL, srv.Client()
+	c.Base, c.HTTP = srv.URL, srv.Client()
 	if _, err = c.SendAssistantChat(t.Context(), "ada", wire.AssistantChatRequest{RequestID: "one", Prompt: "Look"}, files...); !errors.Is(err, ErrNoAttachments) {
 		t.Fatalf("send = %v, want ErrNoAttachments", err)
 	}

@@ -350,6 +350,10 @@ type Request struct {
 	// saved conversation keeps them. Images are sent to the model, also on
 	// later turns; other files are named for its tools.
 	Attachments []string
+	// Questions lets the run ask the user a question and wait for the answer
+	// (see ReadUserQuestions and AnswerUserQuestion). It applies to this agent
+	// run only, not to runs it delegates.
+	Questions bool
 	// Ephemeral runs without saving anything. It excludes every field
 	// below.
 	Ephemeral bool
@@ -471,6 +475,8 @@ func (r Request) validateSessionSettings() error {
 		return &inference.InputError{Field: "placement", Message: "branch and revision require a new worktree"}
 	case r.Machine != "" && (r.Ephemeral || r.AskDuring != "" || r.FollowUpDuring != "" || r.HandoffOf != "" || r.Computer != ""):
 		return machineInput("machine requires an ordinary saved turn and cannot be combined with a per-turn Computer")
+	case r.Questions && (r.Ephemeral || r.AskDuring != "" || r.FollowUpDuring != ""):
+		return &inference.InputError{Field: "questions", Message: "questions need an ordinary saved turn; nothing was started or sent"}
 	}
 	return nil
 }
@@ -520,6 +526,7 @@ func (rt *Runtime) run(ctx context.Context, req Request, assistantTriggerID stri
 	if err != nil {
 		return inference.Result{}, err
 	}
+	req.questionRoute.enabled = req.questionRoute.enabled || req.Questions
 	if req.Ephemeral {
 		return rt.runEphemeral(ctx, req, emit)
 	}

@@ -11,6 +11,6 @@ import (
 // predates the route refuses it, as does the local socket: read the runtime there.
 func (c *Client) SessionMachines(ctx context.Context) ([]runtime.SessionMachine, error) {
 	var machines []runtime.SessionMachine
-	err := c.call(ctx, http.MethodGet, "/v1/session-machines", nil, &machines)
+	err := c.Call(ctx, http.MethodGet, "/v1/session-machines", nil, &machines)
 	return machines, err
 }

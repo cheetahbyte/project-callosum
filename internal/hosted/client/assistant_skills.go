@@ -15,7 +15,7 @@ var ErrNoSkills = errors.New("the host does not take skills")
 // Skills lists the skills of the host's user, which a main chat message can name.
 func (c *Client) Skills(ctx context.Context) (runtime.SkillsView, error) {
 	var view runtime.SkillsView
-	err := c.call(ctx, http.MethodGet, "/v1/skills", nil, &view)
+	err := c.Call(ctx, http.MethodGet, "/v1/skills", nil, &view)
 	return view, err
 }
 
@@ -30,6 +30,6 @@ func (c *Client) AssistantProjectTurns(ctx context.Context, assistantID, runID s
 	if err != nil {
 		return view, err
 	}
-	err = c.call(ctx, http.MethodGet, path, nil, &view)
+	err = c.Call(ctx, http.MethodGet, path, nil, &view)
 	return view, err
 }

@@ -197,6 +197,7 @@ func (r *recorder) FinishOperation(ctx context.Context, e inference.OperationEnd
 	delete(r.ops, e.OperationID)
 	ctx, cancel := r.rt.bounded(ctx)
 	defer cancel()
+	r.rt.hit("before-confirmation")
 	err := r.pending.FinishOperation(ctx, e.OperationID, st)
 	if err != nil {
 		r.unconfirmed = append(r.unconfirmed, history.UnknownOperation{OperationID: e.OperationID, Tool: e.Name})

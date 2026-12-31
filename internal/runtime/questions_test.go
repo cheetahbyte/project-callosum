@@ -112,3 +112,42 @@ func waitUserQuestion(ctx context.Context, t *testing.T, client *runtime.Runtime
 		}
 	}
 }
+
+func TestOrdinaryRunAsksOnlyWhenItsRequestOptsIn(t *testing.T) {
+	gateway := newScripted(t, func(_ int, req wire.Request) string {
+		if strings.Contains(allText(req), "Friday it is") {
+			return answer("Planned")
+		}
+		return calls(callBlock("decision", "ask_user", `{"question":"Which day?","options":[{"id":"mon","label":"Monday"},{"id":"fri","label":"Friday"}]}`))
+	})
+	rt := runtime.New(runtime.Options{DataDir: t.TempDir(), Workspace: t.TempDir()})
+	ctx, cancel := context.WithCancel(deadline(t))
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		result, err := rt.Run(ctx, runtime.Request{Prompt: "Plan", Model: gateway.model(), Questions: true}, nil)
+		if err == nil && result.Outcome != inference.OutcomeCompleted {
+			err = fmt.Errorf("outcome %s", result.Outcome)
+		}
+		done <- err
+	}()
+	q := waitUserQuestion(ctx, t, rt, done)
+	if q.RunID == "" || q.ConversationID == "" || q.CodingConversationID != "" || q.Question != "Which day?" {
+		t.Errorf("question = %+v", q)
+	}
+	if err := rt.AnswerUserQuestion(ctx, q.ID, runtime.UserAnswer{Custom: "Friday it is"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	var refused *inference.InputError
+	for name, req := range map[string]runtime.Request{
+		"ephemeral": {Ephemeral: true}, "side question": {AskDuring: q.RunID}, "follow-up": {Conversation: q.ConversationID, FollowUpDuring: q.RunID},
+	} {
+		req.Prompt, req.Model, req.Questions = "Plan", gateway.model(), true
+		if _, err := rt.Run(ctx, req, nil); !errors.As(err, &refused) || refused.Field != "questions" {
+			t.Errorf("%s with questions = %v, want a refusal", name, err)
+		}
+	}
+}

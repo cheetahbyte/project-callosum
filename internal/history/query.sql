@@ -50,6 +50,29 @@ LEFT JOIN recoveries rec ON rec.run_id = latest.id
 WHERE c.workspace = ?
   AND NOT EXISTS (SELECT 1 FROM delegations d WHERE d.child_run_id = initial.id);
 
+-- name: ListThreadPromptsPage :many
+-- activity is unique and grows with each use, so it is a stable position.
+SELECT c.id, c.updated_at, c.activity, latest.outcome, rec.disposition,
+       CAST(CASE WHEN EXISTS (SELECT 1 FROM assistant_work a WHERE a.run_id = initial.id)
+                 THEN '' ELSE coalesce(m.content, '') END AS TEXT) AS first_prompt,
+       CAST(CASE WHEN settings.launch_choice = 'assistant conversation' THEN ''
+                 ELSE coalesce(linked.work_id, pending.work_id, '') END AS TEXT) AS assignment_id,
+       CAST(coalesce(settings.name, '') AS TEXT) AS name,
+       CAST(coalesce(titles.title, '') AS TEXT) AS generated_title
+FROM conversations c
+LEFT JOIN conversation_settings settings ON settings.conversation_id = c.id
+LEFT JOIN conversation_titles titles ON titles.conversation_id = c.id
+LEFT JOIN runs initial ON initial.conversation_id = c.id AND initial.seq = 1
+LEFT JOIN messages m ON m.run_id = initial.id AND m.role = 'user'
+LEFT JOIN work_runs w ON w.run_id = initial.id
+LEFT JOIN project_agent_runs linked ON linked.run_id = initial.id
+LEFT JOIN project_agent_runs pending ON pending.request_id = w.client_request_id
+LEFT JOIN runs latest ON latest.id = (SELECT r.id FROM runs r WHERE r.conversation_id = c.id ORDER BY r.seq DESC LIMIT 1)
+LEFT JOIN recoveries rec ON rec.run_id = latest.id
+WHERE c.workspace = sqlc.arg(workspace) AND c.activity < sqlc.arg(before)
+  AND NOT EXISTS (SELECT 1 FROM delegations d WHERE d.child_run_id = initial.id)
+ORDER BY c.activity DESC LIMIT sqlc.arg(page_size);
+
 -- name: NextActivity :one
 SELECT CAST(coalesce(max(activity), 0) + 1 AS INTEGER) FROM conversations;
 
@@ -262,6 +285,12 @@ SELECT * FROM model_requests WHERE run_id = ? ORDER BY seq;
 
 -- name: ListOperations :many
 SELECT * FROM operations WHERE run_id = ? ORDER BY seq;
+
+-- name: ListOperationsPage :many
+SELECT sqlc.embed(o), CAST(coalesce(wc.path, '') AS TEXT) AS changed_path
+FROM operations o LEFT JOIN workspace_changes wc ON wc.operation_id = o.id
+WHERE o.run_id = sqlc.arg(run_id) AND o.seq > sqlc.arg(after)
+ORDER BY o.seq LIMIT sqlc.arg(page_size);
 
 -- name: ListChanges :many
 SELECT * FROM workspace_changes WHERE run_id = ? ORDER BY seq;

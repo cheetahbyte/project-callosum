@@ -15,6 +15,7 @@ Local hosted connectivity, remote clients, background chats, desktop runtime rea
 - [Topology (0079)](#topology-0079)
 - [Background chats (0085)](#background-chats-0085)
 - [Desktop runtime readiness (0086)](#desktop-runtime-readiness-0086)
+- [Proposed · Public Go client](#proposed--public-go-client)
 
 ---
 
@@ -114,7 +115,7 @@ Real `inference.Run` through the host against a scripted loopback Soma, two real
 
 Events and cursors are in memory only; a saved run reports only its text, outcome and elapsed time; a durable host forwards only top-level progress, and a run reports its outcome once its delegated runs settled; stopping the host cancels its active runs; any same-user process can start, observe and cancel; a run function that ignores cancellation delays shutdown; darwin and linux only (linux and the other-owner refusal are untested).
 
-Proof: [acceptance](../../internal/hosted/acceptance_test.go), [durable host](../../internal/hosted/durable_test.go), [CLI](../../cmd/callosum/hosted_test.go), [continuation and steering](../../internal/hosted/continue_test.go), [bridge](../../cmd/callosum/bridge_test.go), [smoke `hosted-reconnect` and `hosted-bridge`](../../scripts/daily-smoke.py), [host](../../internal/hosted/host_test.go), [socket](../../internal/hosted/socket_test.go), [replay window](../../internal/hosted/log_test.go), [client](../../internal/hosted/client/observe_test.go).
+Proof: [acceptance](../../internal/hosted/acceptance_test.go), [durable host](../../internal/hosted/durable_test.go), [CLI](../../cmd/callosum/hosted_test.go), [continuation and steering](../../internal/hosted/continue_test.go), [bridge](../../cmd/callosum/bridge_test.go), [smoke `hosted-reconnect` and `hosted-bridge`](../../scripts/daily-smoke.py), [host](../../internal/hosted/host_test.go), [socket](../../internal/hosted/socket_test.go), [replay window](../../internal/hosted/log_test.go), [client](../../internal/hosted/transport/observe_test.go).
 
 ---
 
@@ -475,3 +476,57 @@ Check: open with a missing socket, request readiness twice, verify the same host
 At `e04c396` reopening the desktop can reconnect to a host still running a previous executable. A local socket host checks its own installed executable for replacement and restarts in place when idle. Close admission atomically with the idle check. A delegated session, job or accepted request must finish normally. Show **Update pending** until the host can restart. Connections lists local runtimes and identifies older paired hosts by release version. A missing version is unknown. The client never supplies an executable, terminates a PID or restarts a paired host. No preference or new service.
 
 [Host tests](../../internal/hosted/update_test.go) cover job ownership and closing admission. [Assistant tests](../../internal/hosted/assistants_test.go) keep delegated work active after the parent ends. The [process test](../../cmd/callosum/runtime_update_test.go) replaces an executable during a job, verifies the new instance and reads the job's saved output. [Desktop tests](../../apps/desktop/runtime_updates_test.go) cover the pending indicator and paired version comparisons.
+
+---
+
+## Proposed · Public Go client
+
+**Status** · Proposed and implemented, pending review and integration. No issue tracks it yet. Extends [local hosted connectivity](#local-hosted-connectivity-0016).
+
+**Outcome.** A Go program outside this module, such as a terminal UI, directs local Callosum work through an importable package instead of running commands or its own model loop. The host stays the [only owner](../adr/0003-execution-ownership.md).
+
+### Behavior
+
+- Find a workspace's host by the default socket, or list the answering hosts. Check that it is durable and serves the expected workspace before use. A missing host is an error for `Open`.
+- Start or continue a conversation under a caller's request ID, without automatic retries. A resend reports the existing run.
+- Stream text, tool and steering progress. Reconnect after the last cursor, or adopt a snapshot. Detaching never cancels.
+- Steer, cancel, list active runs, and list, read and continue saved conversations. A worktree conversation leads to the host that owns it.
+
+### Decisions
+
+1. **Same transport, not a second client.** `internal/hosted/transport` holds the socket calls and the reconnect logic. The internal client adds calls with runtime types; the public package adds discovery and saved work. A caller links neither the runtime nor SQLite.
+2. **Contract types are aliases** of `internal/hosted/wire`. Copies would need conversion and drift with each new field. The cost: a wire change is a public change, and `go doc` shows aliases, so the [guide](../go-client.md) describes their use. Saved-work views are the exception, because their originals are runtime types.
+
+### Host launch, questions, tool recovery and history pages
+
+- **Launch on request.** A caller can ask for the workspace's host to be started when none answers, naming the executable. An answering host is always reused. Concurrent launchers end on one host, because the socket lock elects it. The host outlives its launcher, and no client call stops it. Nothing is sent before the host answers as the right one. A failed launch reports what the host printed. The host's environment holds no variables beyond the basics unless the caller passes them.
+- **Questions.** An ordinary local start can opt in to `ask_user`, which until now only assistant chats offered ([ADR 0017](../adr/0017-ask-user-routing.md)). Side questions, follow-ups, ephemeral runs, project agent turns and paired clients cannot. A client reads waiting questions and answers one once. A question ends with its run and does not survive the host.
+- **Models.** A client reads the host's model catalog, with each upstream's failure beside the models that could be listed.
+- **Tool recovery.** Work history, not the event window, is the source for missed tool operations. A client reads them in bounded pages in the order they started, and merges live events by operation ID. An operation never goes back from finished. The host saves a finish just after it reports it, so a page also reflects the finishes it reported most recently.
+- **History pages.** A client lists the conversations of exactly one workspace, most recently active first, in pages without an overall limit. The existing list of 100 across workspaces stays.
+
+Launch, tool pages and history pages are for the private socket only.
+
+### Recovery limits
+
+Recovery restores each operation and its latest state, not each missed event. Periodic `running` events and activity previews are gone. A finish older than the host's recent ones lacks `truncated`, the MCP fields and the changed path of a remote edit, which history does not store. An operation without a saved result in a run that ended is `unsettled`: it may have taken effect. A conversation that becomes active while a client pages moves to the front, so the client sees it by listing again.
+
+### Non-goals
+
+Stopping or supervising a host, paired network clients, assistants, and migrating Axon.
+
+### Acceptance
+
+- [x] Detach during a tool run, resend the start and resume from another connection: only the missing events arrive, with one run and no extra model request.
+- [x] Break the connection past the replay window: a snapshot restores the exact text.
+- [x] Resend steering: it is recorded once and delivered. Only an explicit cancel ends the run.
+- [x] Restart the host: the saved run, list and transcript are readable, a resend is a duplicate, and the conversation continues.
+- [x] Discover two hosts, find the owner of a worktree conversation, and refuse the wrong host.
+- [x] Build and run a separate module against a real host, and check that it links no runtime package.
+- [x] Three launchers at once end on one host in its own session, which outlives them and is reused. A failed launch reports the host's message and leaks no variable. An answering host of another kind prevents a launch.
+- [x] A run that opted in asks, and one answer of several counts. Other runs are not offered the tool. Side questions and paired clients are refused. A question ends with its run.
+- [x] Models are listed beside an upstream that failed, without a model request.
+- [x] Miss tool events outside the window, resume from saved state and restart the host: each operation appears once, finished. A finish that is not saved yet is included. An operation of a dead run is unsettled.
+- [x] Page through 105 conversations of one workspace while the oldest becomes active: none repeats, and another workspace's is absent.
+
+Proof: [public client](../../internal/hosted/public_client_test.go), [launch](../../internal/hosted/public_launch_test.go), [questions and models](../../internal/hosted/public_questions_test.go), [tools](../../internal/hosted/public_tools_test.go), [merge order](../../client/tools_test.go), [history](../../internal/hosted/public_history_test.go), [external caller](../../examples/external-client/main.go).

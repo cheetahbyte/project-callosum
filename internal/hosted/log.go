@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/cheetahbyte/project-callosum/internal/hosted/wire"
+	"github.com/cheetahbyte/project-callosum/internal/inference"
 )
 
 // eventLog is the observable state of one run: a bounded window of its most
@@ -24,6 +25,7 @@ type eventLog struct {
 	last   uint64 // cursor of the latest event; 0 before the first
 
 	diagnostics                                 []wire.Diagnostic
+	finishes                                    []wire.Tool // the last maxFinishes finished operations
 	handoffOf, switchedFrom, followsRunID       string
 	recordBytes                                 int
 	runID, conversation, upstream, model, state string
@@ -34,6 +36,10 @@ type eventLog struct {
 	text                                        strings.Builder // all text, not only the window
 	result                                      *wire.Result
 }
+
+// maxFinishes bounds the finishes kept for handleOperations. Only one that is
+// not saved yet matters there, and a run saves each before its next one.
+const maxFinishes = 64
 
 type entry struct {
 	cursor uint64
@@ -59,6 +65,10 @@ func (l *eventLog) append(ev wire.Event) {
 		}
 	case wire.EventText:
 		l.text.WriteString(ev.Text)
+	case wire.EventTool:
+		if ev.Tool.Phase == string(inference.ToolFinished) {
+			l.finishes = append(l.finishes[max(0, len(l.finishes)-maxFinishes+1):], *ev.Tool)
+		}
 	case wire.EventState:
 		l.state = ev.State
 	case wire.EventOutcome:

@@ -33,4 +33,4 @@ Replace `ID` with a saved conversation ID. Running `./callosum` without argument
 - [CLI and workflows](docs/cli.md) · [Architecture](docs/architecture.md) · [Specifications](docs/specs/README.md) · [Decisions (ADRs)](docs/adr/)
 - [Engineering guide](docs/engineering.md) · [Roadmap](docs/roadmap.md) · [Glossary](GLOSSARY.md) · [Experiments](experiments/README.md)
 - [Computers](docs/computers.md) · [Background services](docs/background-services.md) · [Managed hosting](docs/managed-hosting.md)
-- [Loopback JSON API](cmd/callosum-web/README.md)
+- [Go client](docs/go-client.md) · [Loopback JSON API](cmd/callosum-web/README.md)

@@ -198,6 +198,12 @@ type CleanupPolicy struct {
 	UpdatedAt        int64
 }
 
+type CodeValue struct {
+	ConversationID string
+	Key            string
+	Value          string
+}
+
 type ContextMask struct {
 	OperationID  string
 	RunID        string

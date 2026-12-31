@@ -11,6 +11,14 @@ package wire
 //	GET  /v1/questions             -> runtime.UserQuestionsView: questions waiting for the user
 //	POST /v1/questions/{id}/answer runtime.UserAnswer -> {}
 //
+// On the socket only, a durable host also pages through the conversations of
+// exactly one checkout, most recently active first:
+//
+//	GET  /v1/history?workspace=PATH[&before=POSITION][&limit=N] -> runtime.ThreadsPageView
+//
+// Limit is as for operations.go. A conversation that is used while a client
+// pages moves before the first page.
+//
 // Conversations of other checkouts are read here, not continued: their own
 // host runs them. An answer reaches the asking run in whichever process it
 // lives. Of competing answers one is used; the others are refused with

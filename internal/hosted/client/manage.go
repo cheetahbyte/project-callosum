@@ -33,6 +33,6 @@ func (c *Client) ManageAssistants(ctx context.Context, req wire.ManageRequest) (
 		return nil, fmt.Errorf("encode management request: %w", err)
 	}
 	var view json.RawMessage
-	err = c.call(ctx, http.MethodPost, "/v1/assistants/manage", body, &view)
+	err = c.Call(ctx, http.MethodPost, "/v1/assistants/manage", body, &view)
 	return view, err
 }

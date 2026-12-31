@@ -18,14 +18,14 @@ func continueSideChat(ctx context.Context, store *history.Store, workspace strin
 		return d, nil
 	}
 	if d.agentOptions() {
-		return d, &inference.InputError{Field: "side_chat", Message: "a side chat is text-only and takes no limits, retention, machine, MCP server, skills or attachments; nothing was started or sent"}
+		return d, &inference.InputError{Field: "side_chat", Message: "a side chat is text-only and takes no limits, retention, machine, MCP server, skills, attachments or questions; nothing was started or sent"}
 	}
 	d.sideChat = true
 	return d, nil
 }
 
 func (d admission) agentOptions() bool {
-	return d.Retain || d.Machine != "" || d.limited || d.MCPServerFile != "" || d.Computer != "" || len(d.Skills) > 0 || len(d.Attachments) > 0
+	return d.Retain || d.Machine != "" || d.limited || d.MCPServerFile != "" || d.Computer != "" || len(d.Skills) > 0 || len(d.Attachments) > 0 || d.Questions
 }
 
 // conversationPlacement reads where a conversation works. A side chat has no
