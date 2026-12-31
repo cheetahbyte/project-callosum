@@ -23,7 +23,6 @@ import (
 // tokenPrefix starts every bearer token: "cal1.<credential id>.<secret>".
 const tokenPrefix = "cal1."
 
-// Credential administration errors.
 var (
 	ErrUnknownClient     = errors.New("unknown client")
 	ErrInvalidClientName = errors.New("client name must be 1 to 64 letters, digits, '.', '_' or '-', starting with a letter or digit")
@@ -40,10 +39,8 @@ type Credential struct {
 	RevokedAt time.Time // zero while the credential is live
 }
 
-// Revoked reports whether the credential was revoked.
 func (c Credential) Revoked() bool { return !c.RevokedAt.IsZero() }
 
-// record is the stored form of a credential.
 type record struct {
 	ID        string     `json:"id"`
 	Name      string     `json:"name"`

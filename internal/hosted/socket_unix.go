@@ -26,7 +26,7 @@ func bindSocket(path string) (net.Listener, *os.File, error) {
 	}
 	ln, err := bindLocked(path)
 	if err != nil {
-		_ = lock.Close() // the bind error is the one to report
+		_ = lock.Close()
 		return nil, nil, err
 	}
 	return ln, lock, nil
@@ -71,7 +71,7 @@ func lockSocket(name string) (*os.File, error) {
 	}
 	conn, err := f.SyscallConn()
 	if err != nil {
-		_ = f.Close() // the lock error is the one to report
+		_ = f.Close()
 		return nil, fmt.Errorf("hosted: cannot lock the socket: %w", err)
 	}
 	var lockErr error
@@ -86,7 +86,7 @@ func lockSocket(name string) (*os.File, error) {
 		lockErr = err
 	}
 	if lockErr != nil {
-		_ = f.Close() // the lock error is the one to report
+		_ = f.Close()
 		if errors.Is(lockErr, syscall.EWOULDBLOCK) {
 			return nil, errors.New("hosted: another host is already serving this socket")
 		}
@@ -115,13 +115,12 @@ func bindLocked(path string) (net.Listener, error) {
 		return nil, fmt.Errorf("hosted: cannot bind the socket: %w", err)
 	}
 	if err := secureSocket(path); err != nil {
-		_ = ln.Close() // removes the socket; the permission error is the one to report
+		_ = ln.Close()
 		return nil, err
 	}
 	return ln, nil
 }
 
-// secureSocket sets the socket's mode to 0600 and verifies it.
 func secureSocket(path string) error {
 	if err := os.Chmod(path, 0o600); err != nil {
 		return fmt.Errorf("hosted: cannot restrict the socket's permissions: %w", err)

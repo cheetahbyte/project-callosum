@@ -22,11 +22,8 @@ type serverInviteArgs struct {
 	Device string `arg:"" placeholder:"DEVICE"`
 }
 
-// managedInstallation is replaced only by tests.
 var managedInstallation = managed.System
 
-// serverCommand runs `callosum server ...`. Package managed owns
-// provisioning; this function only parses and renders.
 func serverCommand(args []string, out, errOut io.Writer) int {
 	var cli struct {
 		Init struct {

@@ -12,17 +12,16 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/codemode"
 )
 
-// Limits of the code tool.
 const (
 	codeTool        = "code"
-	maxScriptBytes  = 32 << 10   // one script's source
-	maxScriptSteps  = 10_000_000 // Starlark steps of one script
-	maxScriptOutput = 56 << 10   // printed bytes kept of one script
-	maxScriptMemory = 128 << 20  // bytes the interpreter process of one script may hold
+	maxScriptBytes  = 32 << 10
+	maxScriptSteps  = 10_000_000
+	maxScriptOutput = 56 << 10
+	maxScriptMemory = 128 << 20
 	// maxScriptCompute is how long one script may compute, not counting
 	// the time its nested calls take.
 	maxScriptCompute = 30 * time.Second
-	maxScriptError   = 4 << 10 // bytes kept of a script's failure
+	maxScriptError   = 4 << 10
 	scriptSilent     = "the script printed nothing; print what you need returned"
 	scriptTruncated  = "\n[truncated: the script printed more than %d bytes]"
 )

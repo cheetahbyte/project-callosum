@@ -78,8 +78,7 @@ func (h *Host) ServeRemote(ctx context.Context, ln *remote.Listener, opts Remote
 		ReadHeaderTimeout: 10 * time.Second,
 		MaxHeaderBytes:    16 << 10,
 		IdleTimeout:       2 * time.Minute,
-		// Refused handshakes and request diagnostics never reach a log.
-		ErrorLog: log.New(io.Discard, "", 0),
+		ErrorLog:          log.New(io.Discard, "", 0),
 	}
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()
@@ -136,7 +135,6 @@ func scopeCommand(ctx context.Context, req *http.Request) context.Context {
 	return ctx
 }
 
-// subscriber is one subscription socket.
 type subscriber struct {
 	h    *Host
 	conn *websocket.Conn
@@ -160,7 +158,7 @@ func (h *Host) handleSubscribe(w http.ResponseWriter, req *http.Request, opts Re
 	// 0017 non-goals), and a cross-origin page must not ride a credential.
 	conn, err := websocket.Accept(w, req, nil)
 	if err != nil {
-		return // Accept wrote the refusal
+		return
 	}
 	conn.SetReadLimit(4 << 10)
 	ctx, cancel := context.WithCancelCause(req.Context())
@@ -207,7 +205,7 @@ func (s *subscriber) enqueueFrame(ctx context.Context, r *run, msg wire.ServerMe
 			return true
 		case <-ctx.Done():
 			return false
-		default: // the queue is full
+		default:
 		}
 		r.mu.Lock()
 		behind := r.log.oldest() > msg.Frame.Cursor+1
@@ -227,7 +225,6 @@ func (s *subscriber) enqueueFrame(ctx context.Context, r *run, msg wire.ServerMe
 	}
 }
 
-// write sends queued messages until the socket ends.
 func (s *subscriber) write() {
 	for {
 		select {
@@ -241,7 +238,6 @@ func (s *subscriber) write() {
 	}
 }
 
-// writeMessage writes a dequeued message, reporting whether to keep writing.
 func (s *subscriber) writeMessage(msg wire.ServerMessage) bool {
 	// A write in progress is not aborted by the socket's end, so
 	// the close frame can follow it; WriteTimeout bounds it.
@@ -259,8 +255,6 @@ func (s *subscriber) writeMessage(msg wire.ServerMessage) bool {
 	return true
 }
 
-// close ends every subscription and closes the socket with the reason it
-// ended.
 func (s *subscriber) close() {
 	code, reason := websocket.StatusCode(0), ""
 	switch cause := context.Cause(s.ctx); {
@@ -274,10 +268,10 @@ func (s *subscriber) close() {
 		code, reason = wire.CloseShuttingDown, "shutting_down"
 	}
 	if code == 0 {
-		_ = s.conn.CloseNow() // the client left or broke the protocol
+		_ = s.conn.CloseNow()
 		return
 	}
-	_ = s.conn.Close(code, reason) // best effort: a stalled client may never see it
+	_ = s.conn.Close(code, reason)
 }
 
 // read handles client messages until the socket ends. It owns subs.
@@ -315,7 +309,7 @@ func (s *subscriber) handle(msg wire.ClientMessage) {
 		s.unsubscribe(key)
 		s.enqueue(wire.ServerMessage{Type: wire.MessageUnsubscribed, RunID: key})
 	case wire.MessageSubscribe:
-		s.unsubscribe(key) // a resubscription replaces the subscription
+		s.unsubscribe(key)
 		if msg.Runs {
 			s.open(key, s.followList)
 			return
@@ -398,7 +392,6 @@ func (s *subscriber) followRun(ctx context.Context, runID string, r *run, pos ui
 	}
 }
 
-// followList queues the active runs on subscribing and on every change.
 func (s *subscriber) followList(ctx context.Context) {
 	for {
 		changed := s.h.listChanges()
@@ -430,7 +423,7 @@ func (s *subscriber) heartbeat(opts RemoteOptions) {
 			err := s.conn.Ping(pctx)
 			cancel()
 			if err != nil {
-				s.cancel(errHeartbeat) // no effect when the socket already ended
+				s.cancel(errHeartbeat)
 				return
 			}
 		}

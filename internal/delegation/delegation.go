@@ -42,7 +42,6 @@ var (
 	ErrLimit = errors.New("the delegation tree limit is reached")
 )
 
-// Role is a delegated execution's authority within its tree.
 type Role string
 
 const (
@@ -60,14 +59,12 @@ func ChildRole(allowsDelegation bool) Role {
 	return Worker
 }
 
-// Level is the position of one execution in its delegation tree.
 type Level struct {
 	Depth       int       // 0 for the root execution
 	MayDelegate bool      // whether this execution may admit a child
 	Deadline    time.Time // shared by the whole tree
 }
 
-// Request is a parent's complete, already parsed delegation call.
 type Request struct {
 	Brief           string
 	AllowDelegation bool // let the child admit one more level

@@ -11,7 +11,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/jobs"
 )
 
-// workspace makes one more disposable workspace.
 func workspace(t *testing.T) string {
 	t.Helper()
 	dir, err := filepath.EvalSymlinks(t.TempDir())

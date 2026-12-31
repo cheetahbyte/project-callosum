@@ -104,7 +104,6 @@ func agentOf(t *testing.T, v runtime.ProjectView, assistantID string) runtime.Pr
 	return runtime.ProjectAgentView{}
 }
 
-// Acceptance: None.
 func TestProjectStartsWithoutAgentsAndDirectWorkIsUnchanged(t *testing.T) {
 	rt, _, _ := host(t, runtime.Seams{})
 	p := createProject(t, rt)
@@ -134,7 +133,6 @@ func TestProjectStartsWithoutAgentsAndDirectWorkIsUnchanged(t *testing.T) {
 	}
 }
 
-// Acceptance: One (assignment, restart, duplicates).
 func TestAssignedWorkIsOneAttributableRunOfTheAgentAcrossRestart(t *testing.T) {
 	first, workspace, dataDir := host(t, runtime.Seams{})
 	p := createProject(t, first)
@@ -181,7 +179,6 @@ func TestAssignedWorkIsOneAttributableRunOfTheAgentAcrossRestart(t *testing.T) {
 	}
 }
 
-// Acceptance: One (takeover keeps attribution; return the next day).
 func TestAgentTakesOverDirectConversationWithoutMovingAttribution(t *testing.T) {
 	rt, workspace, dataDir := host(t, runtime.Seams{})
 	p := createProject(t, rt)
@@ -234,7 +231,6 @@ func TestAgentTakesOverDirectConversationWithoutMovingAttribution(t *testing.T) 
 	}
 }
 
-// Acceptance: Several.
 func TestSecondAgentIsAddressedDirectlyAndSharesNoMemory(t *testing.T) {
 	rt, _, _ := host(t, runtime.Seams{})
 	p := createProject(t, rt)
@@ -284,7 +280,6 @@ func TestSecondAgentIsAddressedDirectlyAndSharesNoMemory(t *testing.T) {
 	}
 }
 
-// Acceptance: Removing an association.
 func TestRemovedAgentStartsNothingAndItsWorkStaysAccessible(t *testing.T) {
 	rt, _, _ := host(t, runtime.Seams{})
 	p := createProject(t, rt)
@@ -448,7 +443,6 @@ func TestAgentTurnRacedByADirectRunIsRefusedWithoutTrace(t *testing.T) {
 	}
 }
 
-// Acceptance: A project spans several workspaces.
 func TestProjectSpansWorkspacesAndEachBelongsToOne(t *testing.T) {
 	first, _, dataDir := host(t, runtime.Seams{})
 	p := createProject(t, first)
@@ -545,7 +539,6 @@ func TestProjectReadViewIsVersionedJSON(t *testing.T) {
 	}
 }
 
-// Acceptance: Failure and recovery of an agent's run.
 func TestCrashedAgentTurnIsShownInterruptedAndNotRerun(t *testing.T) {
 	setup, workspace, dataDir := host(t, runtime.Seams{})
 	p := createProject(t, setup)

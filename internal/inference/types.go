@@ -136,7 +136,6 @@ func (b Budget) resolve() (Budget, error) {
 // for long. A nil Observer is allowed.
 type Observer func(Event)
 
-// EventKind identifies an Event.
 type EventKind string
 
 const (
@@ -170,7 +169,6 @@ const (
 	EventActivity EventKind = "activity"
 )
 
-// Event is one progress observation.
 type Event struct {
 	Kind     EventKind
 	Run      RunInfo      // EventStarted
@@ -179,30 +177,20 @@ type Event struct {
 	Request  RequestInfo  // EventRequest
 	Tool     ToolInfo     // EventTool
 	Steering SteeringInfo // EventSteering
-	// Delegation is set for EventDelegation.
+
 	Delegation DelegationInfo
-	// Context is set for EventContext.
+
 	Context ContextInfo
-	// Activity is set for EventActivity.
+
 	Activity *Activity
 }
 
-// DelegationPhase says what happened with delegated work.
 type DelegationPhase string
 
-// Delegation phases.
 const (
-	// DelegationDelivered: the result of child run ChildRunID was sent in
-	// request RequestID; Superseded says it was flagged as superseded.
-	DelegationDelivered DelegationPhase = "delivered"
-	// DelegationSuperseded: a final reply did not complete the run because
-	// a delegated result was pending; its text is not part of the answer,
-	// and another request delivers the result.
+	DelegationDelivered  DelegationPhase = "delivered"
 	DelegationSuperseded DelegationPhase = "superseded"
-	// DelegationYielded: a final reply left Outstanding direct children
-	// unsettled, so the run yields (StateIdle follows) until a result may
-	// be pending. Its text stays part of the answer.
-	DelegationYielded DelegationPhase = "yielded"
+	DelegationYielded    DelegationPhase = "yielded"
 )
 
 // DelegationInfo is safe metadata about delegated work. Briefs and results
@@ -215,19 +203,12 @@ type DelegationInfo struct {
 	Outstanding int    // DelegationYielded
 }
 
-// SteeringPhase says what pending steering did.
 type SteeringPhase string
 
-// Steering phases.
 const (
-	// SteeringDelivered: steering ID was sent in request RequestID.
-	SteeringDelivered SteeringPhase = "delivered"
-	// SteeringCallNotStarted: the call at Position for Tool was not
-	// started because steering was pending.
+	SteeringDelivered      SteeringPhase = "delivered"
 	SteeringCallNotStarted SteeringPhase = "call_not_started"
-	// SteeringSuperseded: a final reply did not complete the run because
-	// steering was pending; another request delivers it.
-	SteeringSuperseded SteeringPhase = "superseded"
+	SteeringSuperseded     SteeringPhase = "superseded"
 )
 
 // SteeringInfo is safe metadata about steering. Its text never appears.
@@ -265,7 +246,6 @@ const (
 // ToolOutcome is the result of a finished tool operation.
 type ToolOutcome string
 
-// Tool operation outcomes.
 const (
 	ToolOK        ToolOutcome = "ok"
 	ToolError     ToolOutcome = "error"     // the handler returned an error
@@ -326,7 +306,6 @@ const (
 	StateIdle State = "idle"
 )
 
-// Initiator records what started a run. M1 runs are always user-initiated.
 type Initiator string
 
 // InitiatorUser marks a run started by the user.
@@ -344,7 +323,6 @@ type RunInfo struct {
 // Outcome is the single terminal outcome of a started run.
 type Outcome string
 
-// Run outcomes.
 const (
 	OutcomeCompleted  Outcome = "completed"
 	OutcomeIncomplete Outcome = "incomplete" // stopped at the output limit
@@ -387,7 +365,7 @@ type Result struct {
 	// Partial is true when some text exists but the outcome is not
 	// OutcomeCompleted.
 	Partial bool
-	// FinishReason is the provider-supplied finish reason, if any.
+
 	FinishReason string
 	Upstream     UpstreamOutcome
 	// Elapsed runs from the start of the request to the terminal outcome.
@@ -410,7 +388,7 @@ type Result struct {
 	// dispatched or rejected. They are not part of ToolCalls and have
 	// their own limit.
 	NestedCalls int
-	// Failure is set when Outcome is OutcomeFailed.
+
 	Failure *Failure
 }
 
@@ -437,22 +415,21 @@ func (u Usage) CacheHitPercent() (percent int, ok bool) {
 // FailureCategory is a stable, safe failure code.
 type FailureCategory string
 
-// Failure categories.
 const (
-	FailAuth            FailureCategory = "auth"             // credential rejected
-	FailNotFound        FailureCategory = "not_found"        // unknown upstream or model
-	FailRejected        FailureCategory = "rejected"         // request refused as invalid
-	FailProtocol        FailureCategory = "protocol"         // incompatible Soma protocol or not a Soma server
-	FailRateLimit       FailureCategory = "rate_limit"       // rate limited
-	FailQuota           FailureCategory = "quota"            // quota exhausted
+	FailAuth            FailureCategory = "auth" // credential rejected
+	FailNotFound        FailureCategory = "not_found"
+	FailRejected        FailureCategory = "rejected" // request refused as invalid
+	FailProtocol        FailureCategory = "protocol" // incompatible Soma protocol or not a Soma server
+	FailRateLimit       FailureCategory = "rate_limit"
+	FailQuota           FailureCategory = "quota"
 	FailContextOverflow FailureCategory = "context_overflow" // prompt exceeds the context window
 	FailUnavailable     FailureCategory = "unavailable"      // Soma, gateway or upstream unavailable
 	FailTransport       FailureCategory = "transport"        // connection failed, or a broken, malformed or stalled stream
 	FailTimeout         FailureCategory = "timeout"          // the context deadline passed
 	FailToolCall        FailureCategory = "tool_call"        // an unsupported or malformed tool call
 	FailLimit           FailureCategory = "limit"            // a request or tool-call limit was reached
-	FailProvider        FailureCategory = "provider"         // any other provider failure
-	FailStore           FailureCategory = "store"            // work history could not be saved
+	FailProvider        FailureCategory = "provider"
+	FailStore           FailureCategory = "store" // work history could not be saved
 )
 
 // Failure is a safe description of a failed run.

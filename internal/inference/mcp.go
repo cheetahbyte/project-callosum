@@ -15,8 +15,6 @@ type MCPServer interface {
 	Handle(ctx context.Context, name string, args json.RawMessage) (string, error)
 }
 
-// maxMCPArguments bounds the arguments object a model may send to a tool
-// of the server.
 const maxMCPArguments = 32 << 10
 
 var errMCPWithoutTools = &InputError{Field: "mcp", Message: "MCP requires an ordinary agent run"}
@@ -94,7 +92,6 @@ func mcpResult(ctx context.Context, res string, err error, info *ToolInfo) (stri
 	return res, true, ToolError
 }
 
-// Effects reported by attached capabilities (OperationEnd.Effect).
 const (
 	EffectNone      = "none"      // no change took effect
 	EffectConfirmed = "confirmed" // the receiving Computer confirmed the edit
@@ -102,8 +99,6 @@ const (
 	EffectUnknown   = "unknown"   // a request got no answer; it may have taken effect
 )
 
-// mcpEffect is what is known about the effect of a dispatched MCP
-// operation that ended with status.
 func mcpEffect(status string) string {
 	switch status {
 	case mcp.StatusRefused:

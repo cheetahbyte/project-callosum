@@ -42,7 +42,6 @@ type ActivationError struct {
 	userOnly bool
 }
 
-// NotFound reports whether no searched root has the skill.
 func (e *ActivationError) NotFound() bool { return e.Skill.Source == "" }
 
 func (e *ActivationError) Error() string {

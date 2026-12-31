@@ -84,7 +84,6 @@ func (s *scripted) serve(w http.ResponseWriter, r *http.Request) {
 	_, _ = fmt.Fprintln(w, `{"done":true,"message":`+reply+`}`)
 }
 
-// requests returns the requests received so far.
 func (s *scripted) requests() []wire.Request {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -138,7 +137,6 @@ func host(t *testing.T, seams runtime.Seams) (rt *runtime.Runtime, workspace, da
 	return runtime.New(runtime.Options{DataDir: dataDir, Workspace: workspace, Seams: seams}), workspace, dataDir
 }
 
-// deadline returns a context that bounds a run in tests.
 func deadline(t *testing.T) context.Context {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
@@ -158,7 +156,6 @@ func (e *events) observe(ev runtime.Event) {
 	e.all = append(e.all, ev)
 }
 
-// of returns the events of kind seen so far.
 func (e *events) of(kind runtime.EventKind) []runtime.Event {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -190,7 +187,6 @@ var (
 	rootTools  = append(append([]string(nil), leadTools...), "attach_file")
 )
 
-// toolNames returns the names of the tools req offers, in order.
 func toolNames(req wire.Request) []string {
 	names := make([]string, len(req.Tools))
 	for i, tool := range req.Tools {

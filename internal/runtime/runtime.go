@@ -46,13 +46,11 @@ import (
 )
 
 const (
-	// MaxRequestID is the longest request ID, in bytes.
 	MaxRequestID = 256
 	// GuidanceFile is the workspace file read as project guidance.
 	GuidanceFile = localtools.GuidanceFile
 )
 
-// Errors of the paths a client supplies.
 var (
 	// ErrNoDataDir means Options.DataDir is empty.
 	ErrNoDataDir = errors.New("no data directory was given")
@@ -90,7 +88,6 @@ func DefaultDataDir(override, userHome string) string {
 // ToolCall performs one tool call of a workspace.
 type ToolCall = func(context.Context, string, json.RawMessage) (string, error)
 
-// Options are the explicit surroundings of a Runtime.
 type Options struct {
 	// DataDir is the absolute private directory of the durable history.
 	// Only ephemeral runs work without it.
@@ -260,7 +257,6 @@ func (rt *Runtime) openStore(ctx context.Context) (*history.Store, error) {
 	return history.Open(ctx, rt.opt.DataDir)
 }
 
-// canonicalWorkspace is the absolute workspace path free of symlinks.
 func (rt *Runtime) canonicalWorkspace() (string, error) {
 	// A relative path would depend on the process's current directory.
 	if !filepath.IsAbs(rt.opt.Workspace) {
@@ -308,7 +304,6 @@ func projectGuidance(ws *localtools.Workspace, emit func(Event)) string {
 // Request asks for one run. The zero value of every optional field means
 // "not asked for".
 type Request struct {
-	// Prompt is the user's message.
 	Prompt string
 	// Name is the optional title of a new saved conversation.
 	Name string
@@ -536,7 +531,6 @@ func (rt *Runtime) run(ctx context.Context, req Request, assistantTriggerID stri
 	return rt.runDurable(ctx, req, limited, assistantTriggerID, emit)
 }
 
-// runEphemeral runs req as an agent run without saving anything.
 func (rt *Runtime) runEphemeral(ctx context.Context, req Request, emit func(Event)) (inference.Result, error) {
 	eff, err := rt.loadSettings(req.Model)
 	if err != nil {

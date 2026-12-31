@@ -161,7 +161,6 @@ func awaitFile(path string) {
 	}
 }
 
-// fixture is a disposable data directory and workspace.
 type fixture struct {
 	t         *testing.T
 	home, dir string
@@ -201,7 +200,6 @@ func (f fixture) release(gate string) {
 	}
 }
 
-// events collects a job's events.
 type events struct {
 	mu   sync.Mutex
 	seen []jobs.Event
@@ -768,7 +766,6 @@ func TestAcceptanceThatCannotBeRecordedRunsNothing(t *testing.T) {
 	}
 }
 
-// commandFileName is the managed file that holds a job's command line.
 const commandFileName = "command.json"
 
 func TestEndingThatCannotBeRecordedIsNotReportedAsSuccess(t *testing.T) {

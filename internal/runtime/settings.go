@@ -130,7 +130,6 @@ func (rt *Runtime) somaConfig(eff config.Effective) (inference.Config, error) {
 	return cfg, nil
 }
 
-// emitSettings reports the settings of a run about to be accepted.
 func emitSettings(eff config.Effective, emit func(Event)) {
 	shown := shownSettings(eff)
 	emit(Event{Kind: EventSettings, Settings: &shown})

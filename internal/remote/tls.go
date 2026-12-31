@@ -41,13 +41,10 @@ type Listener struct {
 // the listener has since been closed.
 func (l *Listener) Valid() bool { return l != nil && l.listener != nil }
 
-// Accept waits for and returns the next connection.
 func (l *Listener) Accept() (net.Conn, error) { return l.listener.Accept() }
 
-// Close closes the listener and unblocks any waiting Accept.
 func (l *Listener) Close() error { return l.listener.Close() }
 
-// Addr returns the bound address.
 func (l *Listener) Addr() net.Addr { return l.listener.Addr() }
 
 // Listen opens the network listener. With a nil config it serves plaintext,
@@ -74,7 +71,6 @@ func Listen(ctx context.Context, address string, config *tls.Config) (*Listener,
 	return &Listener{listener: listener}, nil
 }
 
-// ServerTLS returns the runtime's TLS configuration for a certificate.
 func ServerTLS(cert tls.Certificate) *tls.Config {
 	return &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{cert}}
 }

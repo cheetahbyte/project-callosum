@@ -9,7 +9,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/history/internal/sqldb"
 )
 
-// Errors about assistants (spec 0021). Callers match them with errors.Is.
 var (
 	ErrAssistantNotFound       = errors.New("no assistant with that ID or name")
 	ErrAssistantExists         = errors.New("an assistant with that name already exists")
@@ -34,7 +33,6 @@ type Responsibility struct {
 	CreatedAt, EndedAt                    time.Time
 }
 
-// Ended reports whether the responsibility was ended.
 func (r Responsibility) Ended() bool { return !r.EndedAt.IsZero() }
 
 // AssistantWork is one trigger of a responsibility and the agent run it
@@ -73,8 +71,6 @@ type AssistantView struct {
 	Responsibilities                  []ResponsibilityView
 }
 
-// CreateAssistant records a new assistant with a unique name and writes its
-// files. A failed commit can leave files of an ID that nothing uses.
 func (s *Store) CreateAssistant(ctx context.Context, name string) (Assistant, error) {
 	if name == "" {
 		return Assistant{}, fmt.Errorf("history: empty assistant name: %w", ErrInvalid)
@@ -116,7 +112,6 @@ func (s *Store) Assistants(ctx context.Context) ([]Assistant, error) {
 	return out, nil
 }
 
-// AssistantByName returns the assistant called name.
 func (s *Store) AssistantByName(ctx context.Context, name string) (Assistant, error) {
 	rows, err := s.q.AssistantByName(ctx, name)
 	if err != nil {

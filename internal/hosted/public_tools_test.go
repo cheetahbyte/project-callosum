@@ -32,7 +32,6 @@ func writeThenAnswer(writes int, gate <-chan struct{}) func(int, *somaSession) {
 	}
 }
 
-// wantWrites checks that ops are exactly the finished writes, in order.
 func wantWrites(t *testing.T, what string, ops []callosum.ToolOperation, writes int) {
 	t.Helper()
 	if len(ops) != writes {

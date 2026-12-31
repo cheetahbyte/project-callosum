@@ -13,7 +13,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-// localAgentChat is a subscription to a turn, not the turn's owner.
 func localAgentChat(rt *runtime.Runtime, project, assistant, prompt string, opt runtime.AgentRunOptions, timeout time.Duration, out, diag io.Writer) (runtime.AgentRun, int) {
 	var result runtime.AgentRun
 	c, workspace, err := chatHost(rt, dataDir())

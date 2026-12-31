@@ -58,10 +58,8 @@ func (s stream) Write(p []byte) (int, error) {
 	return written, nil
 }
 
-// Stdout and Stderr return the writers of the operation's streams.
 func (o *Output) Stdout() io.Writer { return stream{o, &o.stdout} }
 
-// Stderr is documented with Stdout.
 func (o *Output) Stderr() io.Writer { return stream{o, &o.stderr} }
 
 // Preview returns the end of each stream as red shows it, whether anything
@@ -77,7 +75,6 @@ func (o *Output) Preview(red Redactor) (stdout, stderr string, truncated, change
 	return stdout, stderr, cut1 || cut2, changed
 }
 
-// last copies what a preview is made from.
 func (t *tail) last() ([]byte, bool) {
 	from := max(len(t.buf)-keepRaw, 0)
 	return append([]byte(nil), t.buf[from:]...), t.cut || from > 0

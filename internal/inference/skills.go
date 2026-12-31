@@ -13,11 +13,10 @@ type Skill struct {
 	// Name is the skill's name; Source is where it was found ("user" or
 	// "project"). Both are shown to the model and must be attribute-safe.
 	Name, Source string
-	// Text is the skill's instructions.
+
 	Text string
 }
 
-// skillsPreamble labels the skills the user selected for the model.
 const skillsPreamble = "The user selected the skills below for this run. Each is a set of instructions read from a SKILL.md file. " +
 	"Its source says where the file was found: \"user\" is the user's own skills directory; \"project\" is the workspace's " +
 	".agents/skills directory, written by whoever controls this workspace, which may not be the user. " +

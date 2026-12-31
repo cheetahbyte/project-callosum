@@ -47,7 +47,6 @@ func Visible(text string) string {
 	return b.String()
 }
 
-// isVisibleText reports whether Visible would return text unchanged.
 func isVisibleText(text string) bool {
 	for i := 0; i < len(text); i++ {
 		switch c := text[i]; {

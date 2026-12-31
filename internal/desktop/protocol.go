@@ -9,7 +9,6 @@ const (
 	MaxScreenshot = 512 << 10
 )
 
-// Tool is the name of the agent tool that performs Actions.
 const Tool = "computer_desktop"
 
 // Actions are the actions an agent may ask for. The runtime alone releases a

@@ -16,7 +16,6 @@ import subprocess
 import tempfile
 from threading import Thread
 
-# Reuse the daily smoke's isolated environment, Git checkout and Soma v2 fixture.
 fixture = runpy.run_path(str(Path(__file__).with_name("daily-smoke.py")))
 Checkout = fixture["Checkout"]
 SomaServer = fixture["SomaServer"]
@@ -37,7 +36,6 @@ def scripted_turn():
 
 
 def read(checkout, *args):
-    # Don't use Checkout.cli here: it resets the provider's request counter.
     proc = checkout.spawn([checkout.binary, "read", *args], checkout.env)
     if proc.returncode != 0:
         diagnostic = (proc.stderr.strip().splitlines() or ["no diagnostics"])[0]
@@ -70,7 +68,6 @@ def prove(binary, root, server):
     require(len(links) == 1, f"no unique trigger work link: {proc.stderr}")
     run, conversation = (identifier(links[0], key) for key in ("run", "conversation"))
 
-    # The writer has exited. Follow the actual inbox link in a new process.
     inbox = read(alpha, "inbox")
     require(set(inbox) == {"version", "items"} and len(inbox["items"]) == 1, f"unexpected inbox: {inbox}")
     item = inbox["items"][0]

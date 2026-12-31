@@ -39,7 +39,6 @@ func cleanPath(p string) string {
 	return strings.TrimPrefix(path.Clean(strings.TrimPrefix(p, "./")), "/")
 }
 
-// ScoreReplies scores every assistant reply of one arm.
 func ScoreReplies(replies []soma.Message) Score {
 	s := Score{FrozenKept: true, Edits: []string{}}
 	var texts []string

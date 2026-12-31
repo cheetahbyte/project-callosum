@@ -10,7 +10,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/skills"
 )
 
-// put writes a fixture SKILL.md for name under base/.agents/skills.
 func put(t *testing.T, base, name, content string) {
 	t.Helper()
 	dir := filepath.Join(base, ".agents", "skills", name)
@@ -89,7 +88,6 @@ func TestListShowsSourcesShadowingAndReasons(t *testing.T) {
 	}
 	put(t, r.Workspace, ".hidden", skill(".hidden", "d", "b"))
 
-	// A project symlink out of the workspace is refused; a user one is followed.
 	outside := t.TempDir()
 	put(t, outside, "linked", skill("linked", "linked skill", "b"))
 	target := filepath.Join(outside, ".agents", "skills", "linked")
@@ -152,7 +150,6 @@ func TestProjectRootSymlinkOutsideIsAProblem(t *testing.T) {
 	if len(list) != 0 || len(problems) != 1 || problems[0] != (skills.Problem{Source: skills.SourceProject, Reason: "outside"}) {
 		t.Fatalf("list %v, problems %v", list, problems)
 	}
-	// Load reports the escape as unusable rather than not found.
 	if s, err := skills.Load(r, "x"); err != nil || s.Unusable != "outside" || s.Body != "" {
 		t.Fatalf("Load = %+v, %v", s, err)
 	}

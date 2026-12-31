@@ -29,7 +29,6 @@ var (
 	markLine = regexp.MustCompile(regexp.QuoteMeta(mark) + `[0-9a-f]{64}`)
 )
 
-// seal puts the digest into the first mark of a rendered definition.
 func seal(label string, content []byte) []byte {
 	at := markLine.FindIndex(content)
 	if at == nil {
@@ -67,7 +66,6 @@ func readDefinition(path, label string, uid int) ([]byte, error) {
 	return content, nil
 }
 
-// writeDefinition replaces the definition at path in one step.
 func writeDefinition(path string, content []byte) error {
 	f, err := os.CreateTemp(filepath.Dir(path), ".callosum-*") // mode 0600
 	if err != nil {

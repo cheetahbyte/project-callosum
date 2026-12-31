@@ -199,7 +199,6 @@ func TestSavedAttachmentIsServedOnlyIntact(t *testing.T) {
 	}
 }
 
-// part is one part of a handmade upload.
 type part struct{ field, name, body string }
 
 func postParts(ctx context.Context, t *testing.T, base string, e remote.Enrollment, assistant string, parts []part, cut bool) (int, string) {

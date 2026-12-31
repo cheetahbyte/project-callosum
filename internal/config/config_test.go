@@ -10,7 +10,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/config"
 )
 
-// layout is a user home and a workspace in temporary directories.
 type layout struct{ home, workspace string }
 
 func newLayout(t *testing.T) layout {

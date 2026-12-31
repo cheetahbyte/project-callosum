@@ -21,7 +21,6 @@ import (
 )
 
 const (
-	// computersDir holds the Computer hub's state below the data directory.
 	computersDir = "computers"
 	// releaseWait bounds how long an ending run waits to give up a desktop.
 	releaseWait  = 5 * time.Second
@@ -73,7 +72,6 @@ func newDesktopUse(hub ComputerHub, evidenceDir string) *desktopUse {
 // Preselected is false: each call names its target.
 func (p *pairedComputers) Preselected() bool { return false }
 
-// Handle performs one call on the Computer it names.
 func (p *pairedComputers) Handle(ctx context.Context, call inference.RemoteCall) (inference.RemoteResult, error) {
 	if call.Name == "computer_discover" {
 		return remoteReport(p.discover(ctx, call.OperationID))

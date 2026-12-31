@@ -58,7 +58,6 @@ func Size(msgs []soma.Message) int {
 // EstTokens is a crude bytes/4 token estimate for offline comparison only.
 func EstTokens(bytes int) int { return (bytes + 3) / 4 }
 
-// Messages returns the stored records as model messages.
 func Messages(log []Record) []soma.Message {
 	out := make([]soma.Message, len(log))
 	for i, r := range log {

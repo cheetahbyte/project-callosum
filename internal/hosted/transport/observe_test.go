@@ -74,7 +74,6 @@ func writeError(w http.ResponseWriter, status int, code wire.ErrorCode) {
 	_ = json.NewEncoder(w).Encode(wire.ErrorResponse{Error: wire.Error{Code: code, Message: "m"}})
 }
 
-// collect returns an fn that records frames.
 func collect(frames *[]wire.Frame) func(wire.Frame) error {
 	return func(f wire.Frame) error {
 		*frames = append(*frames, f)

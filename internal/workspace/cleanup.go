@@ -14,7 +14,6 @@ import (
 	"sync"
 )
 
-// Merge states and evidence of a CleanupCheckout.
 const (
 	MergeProven   = "merged"
 	MergeUnproven = "unmerged"
@@ -24,7 +23,6 @@ const (
 	EvidenceSquash   = "squash"
 )
 
-// Codes of a CleanupBlocker.
 const (
 	BlockPrimary        = "primary_checkout"
 	BlockDetached       = "detached"
@@ -62,7 +60,6 @@ type (
 		Only               string
 		Lookup             SquashLookup
 	}
-	// CleanupReport is what Git shows about the worktrees of a repository.
 	CleanupReport struct {
 		Target    CleanupTarget
 		Checkouts []CleanupCheckout
@@ -85,12 +82,10 @@ type (
 	CleanupMerge struct {
 		State, Evidence, Commit string
 	}
-	// CleanupBlocker is a reason to keep a checkout.
 	CleanupBlocker struct {
 		Code, Detail string
 	}
 
-	// SquashQuery names the exact merge a SquashLookup is asked about.
 	SquashQuery struct {
 		Repository, Branch, Head string
 	}
@@ -109,7 +104,6 @@ func (c *CleanupCheckout) block(code, detail string) {
 	c.Blockers = append(c.Blockers, CleanupBlocker{Code: code, Detail: detail})
 }
 
-// InspectCleanup is InspectCleanupWith for a detected integration branch.
 func InspectCleanup(ctx context.Context, dir string, lookup SquashLookup) (CleanupReport, error) {
 	return InspectCleanupWith(ctx, dir, CleanupOptions{Lookup: lookup})
 }
@@ -206,7 +200,6 @@ func cleanupTarget(ctx context.Context, dir, chosen string) CleanupTarget {
 	return found[0]
 }
 
-// defaultBranch is the branch origin/HEAD names, empty when it names none.
 func defaultBranch(ctx context.Context, dir string) (string, error) {
 	ref, err := inspectGit(ctx, dir, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD")
 	if answeredNo(err) {
@@ -488,7 +481,6 @@ func commitID(id string) bool {
 	return err == nil && (len(id) == 40 || len(id) == 64) && strings.ToLower(id) == id
 }
 
-// answeredNo reports the exit status by which Git answers a query negatively.
 func answeredNo(err error) bool {
 	exit, ok := errors.AsType[*exec.ExitError](err)
 	return ok && exit.ExitCode() == 1

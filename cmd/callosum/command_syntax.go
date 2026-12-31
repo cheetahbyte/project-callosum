@@ -31,7 +31,6 @@ func newCLI(name string, grammar any, options ...kong.Option) *kong.Kong {
 	return parser
 }
 
-// Kong errors may contain private arguments. Only print the static grammar.
 func parseCLI(name string, grammar any, args []string, out, errOut io.Writer) (*kong.Context, int) {
 	parser := newCLI(name, grammar)
 	ctx, err := parser.Parse(args)

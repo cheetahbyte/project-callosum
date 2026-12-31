@@ -353,7 +353,6 @@ func projectFailed(err error, errOut io.Writer) int {
 	return 1
 }
 
-// writeJSON writes v as one JSON object and a newline.
 func writeJSON(v any, out, errOut io.Writer) int {
 	data, err := json.Marshal(v)
 	if err == nil {

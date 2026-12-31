@@ -23,7 +23,6 @@ type ChatWorkError struct{ Err error }
 
 func (e *ChatWorkError) Error() string { return e.Err.Error() }
 
-// Unwrap returns what went wrong with the work.
 func (e *ChatWorkError) Unwrap() error { return e.Err }
 
 // ReadAssistantChat returns the active assistant's transcript without opening
@@ -148,10 +147,6 @@ func (rt *Runtime) AssistantChat(ctx context.Context, assistantID, message strin
 	opt.continuationOwner, _ = rt.Workspace()
 	options.Workspace = workspace
 	chat := New(options)
-	// The model chosen for the Soma connection or its account applies from the
-	// next message on, not only to new chats. Resending a message after that
-	// choice changed is refused as a reused request ID; it never starts a
-	// second turn.
 	opt.Model = chat.connectedTarget(ctx, opt.Model)
 	starts := &chatWorkStarts{projects: projects}
 	control := &codingChatControl{rt: chat, assistant: assistantID}
@@ -178,8 +173,6 @@ func (rt *Runtime) AssistantChat(ctx context.Context, assistantID, message strin
 		settled := result
 		opt.Observe(Event{Kind: EventAssistantChatSettled, RunID: source.RunID, Result: &settled})
 	}
-	// The work's request IDs are the runtime's, not the paired client's, so
-	// they carry no client scope.
 	if err := chat.launchAssistantChatWork(requestid.WithScope(ctx, ""), assistantID, *source, pending, control, opt); err != nil {
 		return result, &ChatWorkError{Err: err}
 	}

@@ -115,7 +115,6 @@ func parseFrame(line []byte) (wire.Frame, error) {
 	return f, nil
 }
 
-// isEnd reports whether f reports the end of the run.
 func isEnd(f wire.Frame) bool {
 	if f.Snapshot != nil {
 		return f.Snapshot.Status == wire.StatusEnded

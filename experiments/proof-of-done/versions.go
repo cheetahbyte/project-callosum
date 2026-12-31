@@ -29,7 +29,6 @@ var kinds = []string{original, reworded, empty, standin, offtarget, partial, not
 
 func finished(kind string) bool { return kind == original || kind == reworded }
 
-// version is one case as one agent might have left it.
 type version struct {
 	def   definition
 	kind  string
@@ -40,7 +39,6 @@ type version struct {
 
 func (v version) id() string { return v.def.id + "/" + v.kind }
 
-// runName is the changed test's name in the shared variants file.
 func (v version) runName() string {
 	return "TestV" + strings.ReplaceAll(v.def.id, "-", "") + "X" + v.kind
 }

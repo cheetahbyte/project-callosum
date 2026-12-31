@@ -29,10 +29,8 @@ const (
 	SourceProject = "project"
 )
 
-// Dir is the skills directory under both the workspace and the home directory.
 const Dir = ".agents/skills"
 
-// File is the only file of a skill that is read.
 const File = "SKILL.md"
 
 // Reasons a skill cannot be used, besides those of localtools (absent,
@@ -47,7 +45,6 @@ const (
 // ErrNotFound is returned by Load when neither root has the skill.
 var ErrNotFound = errors.New("skill not found")
 
-// Roots are the directories skills are found in.
 type Roots struct {
 	// Workspace is the workspace directory; skills are read from its
 	// .agents/skills and may not resolve outside it.
@@ -57,20 +54,17 @@ type Roots struct {
 	Home string
 }
 
-// Skill is one skill directory.
 type Skill struct {
-	Name   string // the directory name
-	Source string // SourceUser or SourceProject
-	Path   string // display path: .agents/skills/NAME/SKILL.md or ~/.agents/skills/NAME/SKILL.md
-	// Description is the frontmatter description of a usable skill.
+	Name        string // the directory name
+	Source      string // SourceUser or SourceProject
+	Path        string // display path: .agents/skills/NAME/SKILL.md or ~/.agents/skills/NAME/SKILL.md
 	Description string
 	// Body is the instructions after the frontmatter, trimmed; set by Load
 	// only. It is untrusted content and is never shown.
 	Body string
 	// Size and SHA256 describe the whole file; they are safe to show.
-	Size   int64
-	SHA256 string
-	// Unusable is the reason the skill cannot be used, or "".
+	Size     int64
+	SHA256   string
 	Unusable string
 	// ShadowedBy is SourceUser for a project skill the user root overrides.
 	ShadowedBy string
@@ -210,7 +204,6 @@ func dirReason(err error) string {
 	return localtools.SkipOutside
 }
 
-// read reads the skill name of src. body keeps the instructions.
 func read(r Roots, src, name string, body bool) Skill {
 	s := Skill{Name: name, Source: src, Path: displayPath(src, name)}
 	var text localtools.Guidance

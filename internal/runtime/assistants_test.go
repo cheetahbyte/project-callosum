@@ -90,7 +90,6 @@ func trigger(t *testing.T, rt *runtime.Runtime, gateway *scripted, responsibilit
 	return w
 }
 
-// Acceptance: Restart.
 func TestAssistantSurvivesRestartAndItsTriggerIsOneAttributableRun(t *testing.T) {
 	first, workspace, dataDir := host(t, runtime.Seams{})
 	a := createAssistant(t, first, "ada")
@@ -142,7 +141,6 @@ func TestAssistantSurvivesRestartAndItsTriggerIsOneAttributableRun(t *testing.T)
 	}
 }
 
-// Acceptance: the triggered run is ordinary work of the runtime.
 func TestTriggeredRunIsAnOrdinaryAgentRunInSharedHistory(t *testing.T) {
 	rt, _, _ := host(t, runtime.Seams{})
 	a := createAssistant(t, rt, "ada")
@@ -179,7 +177,6 @@ func TestTriggeredRunIsAnOrdinaryAgentRunInSharedHistory(t *testing.T) {
 	}
 }
 
-// Acceptance: Ending.
 func TestEndedResponsibilityRefusesTriggerBeforeAnythingIsRecordedOrSent(t *testing.T) {
 	rt, _, _ := host(t, runtime.Seams{})
 	a := createAssistant(t, rt, "ada")
@@ -392,7 +389,6 @@ func second[T any](_ T, err error) error { return err }
 
 func third[T, U any](_ T, _ U, err error) error { return err }
 
-// Acceptance: failure and recovery.
 func TestFailedTriggeredRunIsInspectableAndNotRerun(t *testing.T) {
 	rt, workspace, dataDir := host(t, runtime.Seams{})
 	a := createAssistant(t, rt, "ada")

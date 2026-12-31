@@ -18,7 +18,6 @@ import (
 	"github.com/cheetahbyte/soma/pkg/wire"
 )
 
-// operations returns the operation previews of tool seen so far.
 func (e *events) operations(tool string) []inference.OperationActivity {
 	var out []inference.OperationActivity
 	for _, ev := range e.of(runtime.EventProgress) {

@@ -34,7 +34,6 @@ func (k *Keys) Create(context.Context) (string, error) {
 	return ref, nil
 }
 
-// Signer opens ref.
 func (k *Keys) Signer(ref string) (crypto.Signer, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
@@ -44,7 +43,6 @@ func (k *Keys) Signer(ref string) (crypto.Signer, error) {
 	return nil, errors.New("no such key")
 }
 
-// Delete destroys ref.
 func (k *Keys) Delete(ref string) error {
 	k.mu.Lock()
 	defer k.mu.Unlock()
@@ -55,7 +53,6 @@ func (k *Keys) Delete(ref string) error {
 	return nil
 }
 
-// Count is the number of live keys.
 func (k *Keys) Count() int {
 	k.mu.Lock()
 	defer k.mu.Unlock()

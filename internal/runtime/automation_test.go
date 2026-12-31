@@ -130,7 +130,6 @@ func (h *commandHost) request(id string, exit int) runtime.CommandRequest {
 	}
 }
 
-// launches counts the command's launches in the workspace.
 func (h *commandHost) launches(t *testing.T) int {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join(h.workspace, "count"))
@@ -282,7 +281,6 @@ func TestResentCommandReportsTheOriginalRunWithoutLaunching(t *testing.T) {
 	if owned.err != nil || !owned.res.Success() || owned.res.RunID != live.RunID {
 		t.Fatalf("owner = %+v, %v", owned.res, owned.err)
 	}
-	// After settlement and long after the window, from another client.
 	h.clock.set(commandAt.Add(24 * time.Hour))
 	settled, err := h.rt.RunCommand(deadline(t), h.request("nightly-001", 0), nil)
 	if err != nil || !settled.Resent || settled.RunID != live.RunID || !settled.Success() || settled.Record.Live {
@@ -303,7 +301,7 @@ func TestMissedWindowLaunchesNothing(t *testing.T) {
 		// The machine sleeps through the window: the wait wakes exactly at
 		// the deadline.
 		h.clock.onSleep = func(_ time.Time, d time.Duration) {
-			h.clock.set(commandAt.Add(30*time.Second - d)) // the sleep adds d
+			h.clock.set(commandAt.Add(30*time.Second - d))
 		}
 		res, err := h.rt.RunCommand(deadline(t), h.request("late-001", 0), nil)
 		if err != nil || res.Outcome.Disposition != automation.Missed || res.Outcome.Launched || res.Success() {
@@ -351,7 +349,6 @@ func TestMissedWindowLaunchesNothing(t *testing.T) {
 	})
 }
 
-// A nonzero exit is an outcome, not a reason to retry.
 func TestFailedCommandIsNotRetried(t *testing.T) {
 	h := commandHarness(t, nil)
 	res, err := h.rt.RunCommand(deadline(t), h.request("fail-001", 3), nil)
@@ -454,7 +451,7 @@ func killOwner(t *testing.T, h *commandHost, requestID, stopAt, await string) st
 				break
 			}
 		}
-		for sc.Scan() { // drain until the owner dies
+		for sc.Scan() {
 		}
 		close(found)
 	}()

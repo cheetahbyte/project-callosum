@@ -12,7 +12,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-// wantCode fails unless err is a refusal with code.
 func wantCode(t *testing.T, what string, err error, code wire.ErrorCode) {
 	t.Helper()
 	if !client.IsCode(err, code) {
@@ -20,7 +19,6 @@ func wantCode(t *testing.T, what string, err error, code wire.ErrorCode) {
 	}
 }
 
-// listed returns the run IDs the host lists as active.
 func listed(ctx context.Context, t *testing.T, c *client.Client) []string {
 	t.Helper()
 	runs, err := c.List(ctx)
@@ -37,10 +35,6 @@ func listed(ctx context.Context, t *testing.T, c *client.Client) []string {
 	return ids
 }
 
-// TestDurableConversationIsListedSteeredAndContinued: a client lists the
-// host's ongoing work, steers it exactly once across a resend, cannot slip
-// a second turn into the working conversation, and continues the same
-// conversation once the run ended, also deduplicated by request ID.
 func TestDurableConversationIsListedSteeredAndContinued(t *testing.T) {
 	ctx := testCtx(t)
 	gate := make(chan struct{})

@@ -12,19 +12,8 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/requestid"
 )
 
-// Steering is an explicit correction of a live run, recorded in the
-// transcript side. The run reads pending steering before every model
-// request and delivers it in that request; recording the request marks it
-// delivered in the same transaction. An operation intent is refused while
-// steering is pending, and a final reply closes acceptance only when none
-// is pending, so a reply based on the old objective never completes the
-// revised work. Every check and change is one immediate transaction, which
-// serializes acceptance against delivery, tool intent and completion.
-
-// MaxSteeringBytes is the longest steering message.
 const MaxSteeringBytes = 16384
 
-// Steering states.
 const (
 	SteeringPending     = "pending"     // accepted, not yet sent
 	SteeringDelivered   = "delivered"   // sent in a model request

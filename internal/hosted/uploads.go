@@ -44,7 +44,7 @@ type upload struct {
 	ids   []string // name and content of each file, the same for a resend
 }
 
-func (u *upload) discard() { _ = os.RemoveAll(u.dir) } // best effort: a temporary directory
+func (u *upload) discard() { _ = os.RemoveAll(u.dir) }
 
 // isUpload reports whether req carries files, with the boundary of its parts.
 func isUpload(req *http.Request) (boundary string, ok bool) {
@@ -64,7 +64,7 @@ func (h *Host) receive(w http.ResponseWriter, req *http.Request, boundary string
 		return nil, &refusal{status: http.StatusServiceUnavailable, code: wire.CodeShuttingDown, message: "the host is shutting down"}
 	}
 	rc := http.NewResponseController(w)
-	defer func() { _ = rc.SetReadDeadline(time.Time{}) }() // best effort: the connection may be reused
+	defer func() { _ = rc.SetReadDeadline(time.Time{}) }()
 	body := &steadyReader{r: http.MaxBytesReader(w, req.Body, maxUpload), rc: rc, end: time.Now().Add(uploadTimeout)}
 	parts := multipart.NewReader(body, boundary)
 
@@ -200,7 +200,7 @@ func (h *Host) handleAssistantAttachment(w http.ResponseWriter, req *http.Reques
 // client that receives less than Content-Length sees the response fail.
 func (h *Host) writeBytes(ctx context.Context, w http.ResponseWriter, data []byte) {
 	rc := http.NewResponseController(w)
-	defer func() { _ = rc.SetWriteDeadline(time.Time{}) }() // best effort: the connection may be reused
+	defer func() { _ = rc.SetWriteDeadline(time.Time{}) }()
 	for len(data) > 0 && ctx.Err() == nil {
 		n := min(len(data), downloadChunk)
 		if rc.SetWriteDeadline(time.Now().Add(h.opts.WriteTimeout)) != nil {

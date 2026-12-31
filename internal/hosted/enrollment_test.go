@@ -89,7 +89,7 @@ func TestInvitationEndsWithItsHost(t *testing.T) {
 	}
 	host := listenHost(t, opts)
 	serveHarness(t, host, unixClient(opts.SocketPath))
-	invitation.Address = host.RemoteAddr() // the restarted host has another free port
+	invitation.Address = host.RemoteAddr()
 	if _, err := invitation.Redeem(ctx); !errors.Is(err, remote.ErrInvitationRefused) {
 		t.Fatalf("invitation of an earlier host: %v", err)
 	}

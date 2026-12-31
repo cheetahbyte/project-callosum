@@ -13,11 +13,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/localtools"
 )
 
-// runDurable runs a saved turn. An agent run is the root of a delegation
-// tree whose runs share its workspace; when it completes while descendants
-// are still working, runDurable emits EventDraining and waits for them.
-// Every return after the tree started waits for the whole tree to settle,
-// so the shared workspace is closed once, after the last run of the tree.
 func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, assistantTriggerID string, emit func(Event)) (inference.Result, error) {
 	prompt := req.Prompt
 	eff, err := rt.loadSettings(req.Model)
@@ -34,9 +29,6 @@ func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, as
 	if err != nil {
 		return inference.Result{}, err
 	}
-	// Receipts match the submitted choices, not a resolution against the
-	// conversation as it looks today. Look them up before checking liveness
-	// or contacting the gateway. Begin checks again under its write lock.
 	err = store.Duplicate(ctx, history.Binding{Workspace: workspace, Endpoint: req.Model.Endpoint},
 		req.Conversation, d.historyPrompt(), d.historyOptions())
 	if err != nil {
@@ -143,7 +135,6 @@ func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, as
 	}
 	rt.hit("after-terminal")
 	if tr.outlives(outcome) {
-		// The root's committed outcome is final; only its descendants go on.
 		final := result
 		emit(Event{Kind: EventDraining, RunID: pending.RunID, Result: &final, Outstanding: tr.outstanding()})
 		tr.drain(ctx, root)
@@ -177,7 +168,6 @@ func (rt *Runtime) openTurnWorkspace(ctx context.Context, store *history.Store, 
 	return ws, nil
 }
 
-// admission is a request with what the runtime derived for admitting it.
 type admission struct {
 	Request
 	limited   bool                       // the client set a budget
@@ -199,7 +189,6 @@ type admission struct {
 	checkMachine             bool
 }
 
-// turnInput is what the run offers and sends besides its conversation.
 func (rt *Runtime) turnInput(d admission, call ToolCall, client turnMCP, remote inference.RemoteComputer, emit func(Event)) inference.Durable {
 	in := inference.Durable{
 		MaxContextBytes: d.MaxContextBytes, Call: call, StartSession: d.projectChatStartSession, StartWork: d.assistantChatStartWork, ControlSession: d.assistantChatControl,
@@ -309,7 +298,6 @@ func requestModelChoice(c inference.Config) *history.ModelTarget {
 	return &history.ModelTarget{Upstream: c.Upstream, Model: c.Model, Effort: c.Effort}
 }
 
-// openError explains why the history for req could not be opened.
 func openError(req Request, err error) error {
 	if req.Conversation != "" || req.HandoffOf != "" {
 		return &RefusalError{Reason: RefusedUnavailable, Conversation: req.Conversation, HandoffOf: req.HandoffOf, Err: err}
@@ -381,8 +369,6 @@ func (rt *Runtime) accept(ctx context.Context, store *history.Store, b history.B
 	if err := recoverRuns(ctx, store, emit); err != nil {
 		return nil, err
 	}
-	// Stored first: an accepted turn never names a file that is missing. A
-	// turn refused after this leaves only unnamed content behind.
 	if err := attachment.Save(rt.opt.DataDir, files); err != nil {
 		return nil, err
 	}

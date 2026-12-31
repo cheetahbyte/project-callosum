@@ -22,7 +22,6 @@ const (
 	queueMaxRetry = 5 * time.Second
 )
 
-// States of a queued message.
 const (
 	QueueQueued    = history.QueueQueued
 	QueueHeld      = history.QueueHeld
@@ -171,9 +170,6 @@ func queuedMessage(m history.QueuedMessage) QueuedMessage {
 	}
 }
 
-// RunQueuedMessage runs m as its conversation's next turn. The message
-// changes to started in the transaction that accepts the run, so it starts
-// at most once.
 func (rt *Runtime) RunQueuedMessage(ctx context.Context, m QueuedMessage, observe func(Event)) (inference.Result, error) {
 	runner, err := rt.PlacedConversation(ctx, m.ConversationID)
 	if errors.Is(err, ErrConversationNotFound) {

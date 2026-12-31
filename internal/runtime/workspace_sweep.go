@@ -285,7 +285,6 @@ func (s *workspaceSweep) checkout(ctx context.Context, p history.CleanupPolicy, 
 	return s.retire(ctx, p, marked, c)
 }
 
-// assess returns why the checkout is not eligible, or its state.
 func (s *workspaceSweep) assess(ctx context.Context, p history.CleanupPolicy, record history.ManagedCheckout, report workspace.CleanupReport) (workspace.CleanupCheckout, checkoutState, string, error) {
 	i := slices.IndexFunc(report.Checkouts, func(c workspace.CleanupCheckout) bool { return c.Path == record.Path })
 	if i < 0 {
@@ -323,9 +322,6 @@ func (s *workspaceSweep) claim(ctx context.Context, path string) (release func()
 	}, "", nil
 }
 
-// retire checks everything again while no Callosum work can enter the
-// checkout. The provider is asked before that, so that nobody waits for it:
-// what it merged at an exact head does not change.
 func (s *workspaceSweep) retire(ctx context.Context, p history.CleanupPolicy, record history.ManagedCheckout, seen workspace.CleanupCheckout) error {
 	var lookup workspace.SquashLookup
 	if seen.Merge.Evidence == workspace.EvidenceSquash {
@@ -466,7 +462,6 @@ func (s *workspaceSweep) removeBranch(ctx context.Context, r history.CheckoutRet
 	return "kept", detail
 }
 
-// resume settles a retirement whose process ended.
 func (s *workspaceSweep) resume(ctx context.Context, r history.CheckoutRetirement) error {
 	record, err := s.store.ManagedCheckoutByID(ctx, r.CheckoutID)
 	if err != nil {

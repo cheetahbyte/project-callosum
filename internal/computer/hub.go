@@ -52,7 +52,6 @@ type ComputerInfo struct {
 	Capabilities []Capability `json:"capabilities"`
 }
 
-// Request asks a Computer to perform one operation.
 type Request struct {
 	Computer   string // computer ID
 	Capability string
@@ -66,7 +65,6 @@ type Request struct {
 	Wait time.Duration
 }
 
-// Outcome is how an operation settled. Status is one of the Status constants.
 type Outcome struct {
 	OperationID string          `json:"operation_id"`
 	Computer    string          `json:"computer"`
@@ -152,7 +150,6 @@ func OpenHub(stateDir string, log *slog.Logger) (*Hub, error) {
 	return h, nil
 }
 
-// Fingerprint is the Runtime's public key fingerprint.
 func (h *Hub) Fingerprint() string { return h.id.Fingerprint }
 
 // persistLocked writes the paired Computers atomically. h.mu must be held.
@@ -315,7 +312,6 @@ func (h *Hub) Serve(ctx context.Context, ln net.Listener) error {
 	}
 }
 
-// serveConn authenticates one connection and, for a hello, runs its session.
 func (h *Hub) serveConn(ctx context.Context, raw net.Conn, ping time.Duration) {
 	defer func() { _ = raw.Close() }()
 	stop := context.AfterFunc(ctx, func() { _ = raw.Close() })
@@ -469,7 +465,6 @@ func (h *Hub) detach(s *hubSession) {
 	h.mu.Unlock()
 }
 
-// hubSession is one authenticated connection from a Computer.
 type hubSession struct {
 	hub        *Hub
 	computerID string
@@ -500,7 +495,6 @@ func (s *hubSession) close() {
 	})
 }
 
-// run serves the session until the connection ends.
 func (s *hubSession) run(ping time.Duration) {
 	var wg sync.WaitGroup
 	wg.Go(func() { s.pingLoop(ping) })
@@ -721,7 +715,6 @@ func hubDrainProgress(op *hubOp, report func(string)) {
 	}
 }
 
-// finish settles an operation with the Computer's outcome frame.
 func (h *Hub) finish(out Outcome, f Frame) Outcome {
 	switch f.Status {
 	case StatusOK:

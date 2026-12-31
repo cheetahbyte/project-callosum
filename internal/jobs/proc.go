@@ -50,10 +50,8 @@ func launch(dir string, argv, env []string) (*process, error) {
 
 func (p *process) pid() int { return p.cmd.Process.Pid }
 
-// terminate asks the group to end.
 func (p *process) terminate() { p.group.Signal(syscall.SIGTERM) }
 
-// kill ends the group.
 func (p *process) kill() { p.group.Signal(syscall.SIGKILL) }
 
 // wait reaps the command and returns its exit code, 128 plus the signal

@@ -15,10 +15,8 @@ import "encoding/json"
 // response carries a definition. A disconnect does not tell whether a change
 // was made: read it again before repeating it.
 
-// ManageAction names one management operation.
 type ManageAction string
 
-// The actions, each with the fields it takes and what it returns.
 const (
 	ManageDetail     ManageAction = "detail" // ID -> runtime.AssistantDetailView
 	ManageCreate     ManageAction = "create" // Name -> runtime.AssistantDetailView
@@ -36,7 +34,6 @@ const (
 	ManageAssign ManageAction = "assign" // ID, Objective
 	ManageEnd    ManageAction = "end"    // ID, ResponsibilityID
 
-	// The integration actions return runtime.IntegrationsView.
 	ManageIntegrations        ManageAction = "integrations"
 	ManageAddIntegration      ManageAction = "add-integration"      // Definition
 	ManageTestIntegration     ManageAction = "test-integration"     // Server
@@ -45,7 +42,6 @@ const (
 	ManageUnassignIntegration ManageAction = "unassign-integration" // ID, Server
 )
 
-// Changes reports whether the action changes saved state.
 func (a ManageAction) Changes() bool {
 	switch a {
 	case ManageDetail, ManageProfile, ManageProjects, ManageIntegrations, ManageTestIntegration:

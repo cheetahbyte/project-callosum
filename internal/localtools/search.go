@@ -114,8 +114,6 @@ func nameMatcher(pattern string) (func(string) bool, error) {
 	}, nil
 }
 
-// search walks the Workspace under one budget and collects one page of
-// matches.
 type search struct {
 	ws      *Workspace
 	ctx     context.Context // ends at the deadline or when the call ends
@@ -147,7 +145,6 @@ func (s *search) keep(n int) bool {
 	return false
 }
 
-// done reports whether the walk must end, recording a deadline.
 func (s *search) done() bool {
 	if s.more || s.stopped != "" {
 		return true
@@ -196,7 +193,6 @@ func (s *search) walk(rel string, visit func(rel string, t fs.FileMode)) {
 	}
 }
 
-// runSearch applies the deadline to a walk and maps the caller's cancellation.
 func (w *Workspace) runSearch(ctx context.Context, offset int64, body func(*search)) (*search, error) {
 	dctx, cancel := context.WithTimeout(ctx, searchDeadline)
 	defer cancel()

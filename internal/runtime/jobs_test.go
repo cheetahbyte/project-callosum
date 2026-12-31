@@ -29,7 +29,6 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// jobManager opens the job manager of dataDir and closes it at cleanup.
 func jobManager(t *testing.T, dataDir string) *jobs.Manager {
 	t.Helper()
 	m, err := runtime.OpenJobs(t.Context(), dataDir)
@@ -125,7 +124,6 @@ func TestJobIsRefusedWhileAnAgentRunWorks(t *testing.T) {
 	if res, rerr := run.finish(t, g); rerr != nil || res.Outcome != inference.OutcomeCompleted {
 		t.Fatalf("the agent run = %+v, %v", res, rerr)
 	}
-	// The workspace is free again.
 	h, err := m.Start(t.Context(), jobs.Request{Workspace: workspace, Command: []string{os.Args[0], "job-fixture", ran}})
 	if err != nil {
 		t.Fatalf("job after the agent run: %v", err)

@@ -147,8 +147,6 @@ func TestNonJSONResultIsReturnedAsText(t *testing.T) {
 	}
 }
 
-// The whole script is parsed and its names resolved before anything runs,
-// so a script that names a capability it does not have starts no call.
 func TestInvalidScriptStartsNoCall(t *testing.T) {
 	for name, script := range map[string]string{
 		"syntax error": "tools.read(\"a\")\nprint(",
@@ -169,8 +167,6 @@ func TestInvalidScriptStartsNoCall(t *testing.T) {
 	}
 }
 
-// A tool that is not offered to scripts is not a member of tools: the
-// script fails there and the host never sees the call.
 func TestUnofferedToolFailsTheScriptWithoutReachingTheHost(t *testing.T) {
 	for _, name := range []string{"write", "edit", "shell", "delegate"} {
 		h := &host{}
@@ -181,7 +177,6 @@ func TestUnofferedToolFailsTheScriptWithoutReachingTheHost(t *testing.T) {
 	}
 }
 
-// Tools live in their own namespace, so Starlark's own list() still works.
 func TestToolsDoNotShadowBuiltins(t *testing.T) {
 	res, err := run(t, &host{}, `print(list((1, 2)), sorted(dir(tools)))`)
 	if err != nil || res.Output != "[1, 2] [\"grep\", \"read\"]\n" {

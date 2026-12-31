@@ -15,30 +15,19 @@ import (
 	"unicode/utf8"
 )
 
-// The model-facing tools Handle answers.
 const (
 	ToolList = "mcp_list"
 	ToolCall = "mcp_call"
 )
 
-// Statuses of a Report.
 const (
-	// StatusOK: the server answered; for a call, without a tool error.
-	StatusOK = "ok"
-	// StatusToolError: the server answered a call with an error, which
-	// includes the server denying it.
-	StatusToolError = "tool_error"
-	// StatusRefused: the call was malformed; the server was not asked.
-	StatusRefused = "refused"
-	// StatusUnavailable: the server could not be started or reached, was
-	// stopped earlier, or refused the request unrun.
+	StatusOK          = "ok"
+	StatusToolError   = "tool_error"
+	StatusRefused     = "refused"
 	StatusUnavailable = "unavailable"
-	// StatusUnknown: the request was sent and no answer arrived. A call
-	// may have taken effect. The server was stopped.
-	StatusUnknown = "unknown"
+	StatusUnknown     = "unknown"
 )
 
-// Bounds on what a server may send and on what reaches the model.
 const (
 	maxMessageBytes     = 1 << 20  // one JSON-RPC message
 	maxStrayMessages    = 256      // messages other than the awaited response, per request
@@ -62,7 +51,6 @@ var shownName = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
 // and tools/call exchanges this client implements.
 var supportedVersions = []string{"2025-06-18", "2025-03-26", "2024-11-05"}
 
-// Report is the JSON result of Handle.
 type Report struct {
 	Status string `json:"status"`
 	Server string `json:"server"`
@@ -80,7 +68,6 @@ type Report struct {
 	Truncated bool `json:"truncated"`
 }
 
-// ToolInfo describes one tool, in the server's words.
 type ToolInfo struct {
 	Name          string          `json:"name"`
 	Description   string          `json:"description,omitempty"`
@@ -103,7 +90,6 @@ type Client struct {
 	partial bool       // discovery stopped at maxListPages or maxTools
 }
 
-// conn carries JSON-RPC messages to one server.
 type conn interface {
 	// exchange sends a request. next yields the server's messages until done.
 	exchange(ctx context.Context, msg []byte) (next func() ([]byte, error), done func(), err error)
@@ -202,8 +188,6 @@ func (c *Client) call(ctx context.Context, tool string, args json.RawMessage) Re
 		r.Status, r.Message = StatusUnavailable, reason
 		return r
 	}
-	// The server decides whether the call may run, also for a tool it did
-	// not list. Only a listed, plain name is reported, since it is shown.
 	if c.offers(tool) && shownName.MatchString(tool) {
 		r.Tool = tool
 	}
@@ -362,7 +346,6 @@ func handshakeError(during string, err error) error {
 	return fmt.Errorf("%s it %w", during, err)
 }
 
-// discover reads the server's tool list, keeping at most maxTools.
 func (c *Client) discover(ctx context.Context) error {
 	cursor := ""
 	for page := 0; ; page++ {
@@ -426,7 +409,6 @@ func (c *Client) stop(reason string, grace bool) {
 	}
 }
 
-// rpcError is a JSON-RPC error response.
 type rpcError struct {
 	Code    int64  `json:"code"`
 	Message string `json:"message"`
@@ -497,7 +479,6 @@ func (c *Client) request(ctx context.Context, method string, params any) (json.R
 				return fail(err)
 			}
 		case string(m.ID) != id:
-			// A response to nothing this client is waiting for.
 		case m.Error != nil:
 			return nil, m.Error, nil
 		case m.Result == nil:

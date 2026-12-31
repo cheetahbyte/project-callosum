@@ -79,7 +79,6 @@ stop) rm -f "$dir/pid" ;;
 esac
 `
 
-// fixture is a home with a stand-in service manager.
 type fixture struct {
 	*testing.T
 	m    *manager
@@ -595,7 +594,6 @@ func lintPlist(t *testing.T, path string) {
 	}
 }
 
-// plistStrings returns the strings in the value of key.
 func plistStrings(t *testing.T, content, key string) []string {
 	t.Helper()
 	d := xml.NewDecoder(strings.NewReader(content))

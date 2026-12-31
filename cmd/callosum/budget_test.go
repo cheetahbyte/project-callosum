@@ -13,13 +13,10 @@ import (
 	"github.com/cheetahbyte/soma/pkg/wire"
 )
 
-// Run budget tests: optional root limits, uncapped work and long foreground checks.
-
 func shellBlock(id, command string, timeout int) string {
 	return callBlock(id, "shell", fmt.Sprintf(`{"command":%q,"timeout_seconds":%d}`, command, timeout))
 }
 
-// exitCodes returns the exit codes stderr shows, in order.
 func exitCodes(diag string) []string {
 	var out []string
 	for _, m := range regexp.MustCompile(`exit_code=(-?\d+)`).FindAllStringSubmatch(diag, -1) {

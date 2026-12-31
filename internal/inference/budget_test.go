@@ -12,14 +12,11 @@ import (
 	"github.com/cheetahbyte/soma/pkg/soma"
 )
 
-// Explicit caps for the limit-boundary tests.
 const (
 	maxRequests = 8
 	maxCalls    = 16
 )
 
-// listReplies returns n tool-use replies of one list call each, then a
-// final reply.
 func listReplies(n int) []soma.Message {
 	var replies []soma.Message
 	for i := range n {
@@ -214,8 +211,6 @@ func shortProgress(t *testing.T) {
 	t.Cleanup(func() { toolProgressInterval = old })
 }
 
-// progressGate is an observer that closes twoRunning once two ToolRunning
-// events arrived and thirdRunning once a third did.
 type progressGate struct {
 	rec                      recorder
 	running                  int

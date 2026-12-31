@@ -1,7 +1,6 @@
 #!/bin/bash
 set -euo pipefail
 
-# Lint the index, not any unstaged edits in the working tree.
 git diff --cached --name-only --diff-filter=ACMRT -z -- '.github/workflows/*.yml' '.github/workflows/*.yaml' |
 while IFS= read -r -d '' file; do
     git show ":$file" | arbitre --stdin-filename "$file" -

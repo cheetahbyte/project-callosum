@@ -21,15 +21,11 @@ import (
 type Client struct{ *transport.Client }
 
 type (
-	// Error is a request the host refused.
-	Error = transport.Error
-	// Position selects where an events stream begins.
+	Error    = transport.Error
 	Position = transport.Position
-	// View is the client's picture of a run, folded from frames.
-	View = transport.View
+	View     = transport.View
 )
 
-// The errors of the transport.
 var (
 	ErrUnavailable  = transport.ErrUnavailable
 	ErrDisconnected = transport.ErrDisconnected
@@ -40,21 +36,16 @@ var (
 // connect until a request is made.
 func New(socketPath string) *Client { return &Client{transport.New(socketPath)} }
 
-// IsCode reports whether err is an *Error with the given code.
 func IsCode(err error, code wire.ErrorCode) bool { return transport.IsCode(err, code) }
 
-// Latest begins with a fresh snapshot of the run.
 func Latest() Position { return transport.Latest() }
 
-// After resumes after the frame with the given cursor.
 func After(cursor uint64) Position { return transport.After(cursor) }
 
-// SocketPath is the default socket of the host of a canonical workspace.
 func SocketPath(dataDir, workspace string) (string, error) {
 	return transport.SocketPath(dataDir, workspace)
 }
 
-// LocalHosts reads answering private checkout sockets without starting a runtime.
 func LocalHosts(ctx context.Context, dataDir string) []wire.HostInfo {
 	return transport.LocalHosts(ctx, dataDir)
 }

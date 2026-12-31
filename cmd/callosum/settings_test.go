@@ -30,7 +30,6 @@ func newSettingsFixture(t *testing.T) *settingsFixture {
 	return f
 }
 
-// put writes content to the file at the path parts below root.
 func (f *settingsFixture) put(content, root string, parts ...string) {
 	f.t.Helper()
 	name := filepath.Join(append([]string{root}, parts...)...)
@@ -50,7 +49,6 @@ func (f *settingsFixture) run(args ...string) (out, diag string, code int) {
 	return runChild(f.t, f.dir, f.env, args...)
 }
 
-// last is the latest model request.
 func (f *settingsFixture) last() wire.Request {
 	f.t.Helper()
 	reqs := f.p.requests()

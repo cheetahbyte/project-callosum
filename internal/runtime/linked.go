@@ -63,8 +63,6 @@ func (rt *Runtime) createWorkspace(ctx context.Context, revision, branch string)
 	return CreatedWorkspaceView{Version: ReadVersion, Path: linked.Path, Base: linked.Base, Source: source, Managed: rt.recordCreation(ctx, linked)}, nil
 }
 
-// recordCreation reports whether the creation is on record. The checkout is
-// usable without one but is then never cleaned up.
 func (rt *Runtime) recordCreation(ctx context.Context, linked workspace.Linked) bool {
 	if linked.Created == (workspace.Creation{}) {
 		return false

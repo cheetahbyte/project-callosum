@@ -8,7 +8,6 @@ import (
 	"testing"
 )
 
-// steer records steering for p's run from workspace /ws.
 func steer(t *testing.T, s *Store, p *Pending, message string) SteerReceipt {
 	t.Helper()
 	rec, err := s.Steer(context.Background(), "/ws", p.RunID, message, randomID())

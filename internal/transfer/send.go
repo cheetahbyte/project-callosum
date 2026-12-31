@@ -98,7 +98,6 @@ func newID() string {
 	return hex.EncodeToString(b)
 }
 
-// chunkWriter splits a stream into chunks of chunkBytes.
 type chunkWriter struct {
 	send func(offset int64, data []byte) error
 	buf  []byte

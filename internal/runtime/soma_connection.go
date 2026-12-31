@@ -52,10 +52,8 @@ type somaConnection struct {
 	CredentialExpiresAt int64  `json:"credential_expires_at,omitempty"`
 }
 
-// keyed reports whether c authenticates with a registered key.
 func (c somaConnection) keyed() bool { return c.KeyRef != "" }
 
-// valid checks the credential fields of a version.
 func (c somaConnection) valid() bool {
 	switch c.Version {
 	case 1:
@@ -116,7 +114,6 @@ func writeSomaConnection(dataDir string, c somaConnection) error {
 	return writePrivate(dataDir, somaConnectionFile, c)
 }
 
-// writePrivate replaces the file name in dataDir with v as JSON.
 func writePrivate(dataDir, name string, v any) error {
 	data, err := json.Marshal(v)
 	if err != nil {
@@ -125,7 +122,7 @@ func writePrivate(dataDir, name string, v any) error {
 	if err = os.MkdirAll(dataDir, 0o700); err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(dataDir, ".soma-*") // mode 0600
+	f, err := os.CreateTemp(dataDir, ".soma-*")
 	if err != nil {
 		return err
 	}

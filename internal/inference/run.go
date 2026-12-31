@@ -43,7 +43,6 @@ func runText(ctx context.Context, cfg Config, s runInput, obs Observer) (Result,
 	}
 	rec := s.rec
 
-	// Text runs ignore Config.Budget.
 	r := &run{obs: obs, watch: newWatcher(cfg)}
 	r.res.RunInfo = RunInfo{RunID: s.runID, RequestID: newID(), Initiator: InitiatorUser, Upstream: cfg.Upstream, Model: cfg.Model}
 	r.emit(Event{Kind: EventStarted, Run: r.res.RunInfo})
@@ -111,9 +110,6 @@ func (r *run) notSubmitted(ctx context.Context) bool {
 	return true
 }
 
-// newProvider builds the Soma client. The provider name stays fixed so that no
-// configured name can turn the token into a "$ENV" lookup or a file read;
-// validate rejects "$" tokens.
 func newProvider(cfg Config) (soma.Provider, error) {
 	entry := config.ProviderConfig{Name: "callosum", API: "soma", Upstream: cfg.Upstream, BaseURL: cfg.Endpoint, APIKey: cfg.Token}
 	var p soma.Provider
@@ -139,8 +135,6 @@ func userMessage(prompt string) soma.Message {
 	return soma.Message{Role: soma.RoleUser, Blocks: []soma.Block{{Type: soma.BlockText, Text: prompt}}}
 }
 
-// stream sends one request, reporting drain waits as states and deltas as
-// events.
 func (r *run) stream(ctx context.Context, p soma.Provider, req soma.Request) (soma.Message, error) {
 	sctx := somaclient.WithDrainWait(ctx, func(waiting bool) {
 		if waiting {

@@ -84,7 +84,6 @@ func (t *fakeTree) Close(_ context.Context, force bool) (Closing, error) {
 	return c, nil
 }
 
-// settle records a child's result for delivery.
 func (t *fakeTree) settle(n Notice) {
 	t.tmu.Lock()
 	defer t.tmu.Unlock()
@@ -145,7 +144,6 @@ func (t *fakeTree) delegation() *Delegation {
 	}
 }
 
-// agentAndDelegationTools is what an agent run that can delegate offers.
 var agentAndDelegationTools = []string{"list", "read", "find", "grep", "code", "write", "edit", "shell", "delegate", "delegation_result"}
 
 // durable configures an agent run recorded by t with its inbox and, when
@@ -158,7 +156,6 @@ func (t *fakeTree) durable(del bool) Durable {
 	return d
 }
 
-// startDurable runs d in the background and returns its result channel.
 func startDurable(ctx context.Context, t *testing.T, f *fixture, d Durable, obs Observer) <-chan Result {
 	t.Helper()
 	done := make(chan Result, 1)
@@ -172,7 +169,6 @@ func startDurable(ctx context.Context, t *testing.T, f *fixture, d Durable, obs 
 	return done
 }
 
-// awaitIdle waits until the run blocks in Idle.
 func awaitIdle(t *testing.T, tr *fakeTree) {
 	t.Helper()
 	select {

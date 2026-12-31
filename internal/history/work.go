@@ -19,15 +19,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/requestid"
 )
 
-// Work history records what a run did: whether it was offered tools, each
-// model request and each tool operation with its decision, outcome, effect
-// and workspace change. It holds no payloads: no prompt or answer text, tool
-// arguments, file contents, commands or output; only the fixed name of a
-// desktop action is kept. A run that retains context
-// also stores reply text, tool arguments and tool results, in separate
-// transcript-side tables only. Every write method commits one transaction
-// before it returns.
-
 const maxLabel = 256 // bytes in a call ID, tool name, finish reason or shell status
 
 var (
@@ -39,13 +30,6 @@ var (
 	effects    = map[string]bool{"none": true, "confirmed": true, "unknown": true, "untracked": true}
 )
 
-// Every run must have a row in the grants table: operations.grant_id and
-// delegations.parent_grant_id reference it and the schema has no other
-// place for it. Since ADR 0011 no grant is made, so new runs store that row
-// only for storage compatibility, with these values, and an empty granter.
-// Runs recorded before stored the OS user name, "unknown" or "run:PARENT",
-// never an empty granter, so the empty granter marks a run recorded after
-// ADR 0011, whose row is not a grant.
 const (
 	noGrantGranter = ""
 	agentRunMode   = "allow_native" // a run offered the workspace tools
@@ -184,7 +168,6 @@ type OperationRecord struct {
 	Before                       *Digest
 }
 
-// ChangeRecord is a stored workspace change.
 type ChangeRecord struct {
 	OperationID, Path string
 	Created           bool
@@ -201,7 +184,6 @@ type Entry struct {
 	Change    *ChangeRecord
 }
 
-// RunRecord is the work history of one run.
 type RunRecord struct {
 	RunID, ConversationID                                                                            string
 	InstructionSeq                                                                                   int64 // sequence of the user message in the conversation
@@ -366,7 +348,6 @@ func (p *Pending) BeginRequestMasked(ctx context.Context, id string, number int,
 	})
 }
 
-// validRequest checks the IDs of a request record before any write.
 func validRequest(id string, number int, steering, notices []string, masks []Mask) error {
 	if !isID(id) || number < 1 {
 		return fmt.Errorf("history: invalid request: %w", ErrInvalid)
@@ -389,7 +370,6 @@ func validRequest(id string, number int, steering, notices []string, masks []Mas
 	return nil
 }
 
-// insertMasks records masks as first sent by request id of this run.
 func (p *Pending) insertMasks(ctx context.Context, q *sqldb.Queries, id string, masks []Mask, now int64) error {
 	for _, m := range masks {
 		n, err := q.InsertContextMask(ctx, sqldb.InsertContextMaskParams{
@@ -522,7 +502,6 @@ func (p *Pending) BeginOperation(ctx context.Context, op Intent) error {
 	})
 }
 
-// insertOperation records op, with its action and parent when it has them.
 func (p *Pending) insertOperation(ctx context.Context, q *sqldb.Queries, op Intent, now int64) error {
 	seq, err := q.NextRecordSeq(ctx, p.RunID)
 	if err != nil {

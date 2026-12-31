@@ -60,7 +60,6 @@ func hostManageCommand(in io.Reader, out, errOut io.Writer) int {
 	return hostedAssistants{c: c, out: out, errOut: errOut}.failed(err)
 }
 
-// unconfirmed reports whether a failed request may have reached the host.
 func unconfirmed(err error) bool {
 	if refused := (*client.Error)(nil); errors.As(err, &refused) || errors.Is(err, remote.ErrPinMismatch) {
 		return false

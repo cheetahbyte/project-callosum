@@ -8,7 +8,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/workspace"
 )
 
-// PagedOperation is one tool operation of a run in a page.
 type PagedOperation = history.PagedOperation
 
 // ReadOperationsPage lists at most limit tool operations of an exact run after

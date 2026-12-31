@@ -163,7 +163,6 @@ func TestServeRemoteRequiresListenerFromRemoteListen(t *testing.T) {
 	}
 }
 
-// remoteHost is a host served on its socket and on a loopback TLS port.
 type remoteHost struct {
 	t            *testing.T
 	sock, base   string
@@ -289,7 +288,6 @@ func untilOutcome(ctx context.Context, t *testing.T, s *client.Subscription, run
 	}
 }
 
-// startGated starts a run with c and lets it begin.
 func startGated(ctx context.Context, t *testing.T, c *client.Client, g *gated, requestID, prompt string) wire.StartResponse {
 	t.Helper()
 	type result struct {

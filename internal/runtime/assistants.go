@@ -13,11 +13,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 )
 
-// Persistent assistants (spec 0021). An assistant is a named identity
-// with one memory file (spec 0070) and responsibilities in a workspace. Work on a responsibility starts only when a client calls
-// Trigger, directly or via an explicitly owned foreground check-in or repeat.
-// Each trigger starts one ordinary agent run in the shared work history
-// (ADR 0011): the assistant gains no tool, grant or approval.
 type (
 	// Assistant is a persistent identity with a unique name.
 	Assistant = history.Assistant
@@ -109,7 +104,6 @@ func (rt *Runtime) Assistants(ctx context.Context) ([]Assistant, error) {
 	return out, err
 }
 
-// AssistantByName returns the assistant called name.
 func (rt *Runtime) AssistantByName(ctx context.Context, name string) (Assistant, error) {
 	var a Assistant
 	err := rt.withHistory(ctx, func(s *history.Store, _ string) (err error) {
@@ -274,7 +268,6 @@ func (rt *Runtime) trigger(ctx context.Context, responsibilityID string, opt Tri
 		work.RunID, work.ConversationID = refused.RunID, refused.ConversationID
 	}
 	if work.RunID != "" {
-		// The outcome as the history recorded it.
 		if w, rerr := store.AssistantWork(read, triggerID); rerr == nil {
 			work = w
 		}
@@ -292,7 +285,6 @@ func (rt *Runtime) duplicateTrigger(ctx context.Context, store *history.Store, t
 	return w, inference.Result{}, &RefusalError{Reason: RefusedDuplicate, RunID: w.RunID, ConversationID: w.ConversationID, Outcome: w.Outcome, Err: dup}
 }
 
-// assistantPrompt is the prompt of a triggered run.
 func assistantPrompt(b history.WorkBrief, instruction string) string {
 	var p strings.Builder
 	fmt.Fprintf(&p, "You are the persistent assistant %q (assistant ID %s). Work was triggered on one of your responsibilities in this workspace.\n\n",
@@ -306,7 +298,6 @@ func assistantPrompt(b history.WorkBrief, instruction string) string {
 	return p.String()
 }
 
-// withHistory opens the store for one call with the canonical workspace.
 func (rt *Runtime) withHistory(ctx context.Context, fn func(s *history.Store, workspace string) error) error {
 	store, workspace, err := rt.openHistory(ctx)
 	if err != nil {

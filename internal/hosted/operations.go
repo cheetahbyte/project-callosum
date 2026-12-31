@@ -87,7 +87,6 @@ func pagedOperation(o runtime.PagedOperation, ended bool) wire.ToolOperation {
 	return op
 }
 
-// recentFinishes returns the latest operations r reported finished, by ID.
 func (r *run) recentFinishes() map[string]wire.Tool {
 	r.mu.Lock()
 	defer r.mu.Unlock()

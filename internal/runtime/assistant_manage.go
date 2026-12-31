@@ -38,7 +38,6 @@ type AssistantProfileView struct {
 	Available []string `json:"available"`
 }
 
-// ReadAssistantProfile is AssistantProfile as a client read view.
 func (rt *Runtime) ReadAssistantProfile(ctx context.Context, id string) (AssistantProfileView, error) {
 	p, err := rt.AssistantProfile(ctx, id)
 	if err != nil {
@@ -68,7 +67,6 @@ func (rt *Runtime) activeAssistantName(ctx context.Context, id string) (string, 
 	return active[i].Name, nil
 }
 
-// ReadAssistantByID is ReadAssistant of the active assistant with this ID.
 func (rt *Runtime) ReadAssistantByID(ctx context.Context, id string) (AssistantDetailView, error) {
 	name, err := rt.activeAssistantName(ctx, id)
 	if err != nil {
@@ -77,7 +75,6 @@ func (rt *Runtime) ReadAssistantByID(ctx context.Context, id string) (AssistantD
 	return rt.ReadAssistant(ctx, name)
 }
 
-// RemoveAssistantByID is RemoveAssistant of the active assistant with this ID.
 func (rt *Runtime) RemoveAssistantByID(ctx context.Context, id string) (Assistant, error) {
 	name, err := rt.activeAssistantName(ctx, id)
 	if err != nil {
@@ -124,8 +121,6 @@ func (rt *Runtime) AssistantIntegrationManager() (*Runtime, error) {
 	return New(opt), nil
 }
 
-// managedDefinitions is the directory in the data directory that holds the
-// definitions AddIntegrationDefinition received.
 const managedDefinitions = "integrations"
 
 var errDefinitionStorage = errors.New("could not store the MCP definition")
@@ -134,7 +129,6 @@ var errDefinitionStorage = errors.New("could not store the MCP definition")
 // content of a definition file, describes. The runtime keeps a private copy,
 // which Integrations deletes when the integration is removed. It starts nothing.
 func (rt *Runtime) AddIntegrationDefinition(ctx context.Context, definition []byte) (IntegrationsView, error) {
-	// Checks that the data directory is trusted before anything is written.
 	if _, err := rt.Integrations(ctx, "list", "", ""); err != nil {
 		return IntegrationsView{}, err
 	}

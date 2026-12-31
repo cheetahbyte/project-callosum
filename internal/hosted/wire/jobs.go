@@ -11,7 +11,6 @@ type StartJobRequest struct {
 	TimeoutMS int64    `json:"timeout_ms,omitempty"`
 }
 
-// StartJobResponse reports the new or previously accepted job.
 type StartJobResponse struct {
 	Job       Job  `json:"job"`
 	Duplicate bool `json:"duplicate"`

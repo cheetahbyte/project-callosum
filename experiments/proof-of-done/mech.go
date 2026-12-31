@@ -189,7 +189,6 @@ func reached(profile string) (map[string][][2]int, error) {
 	return out, nil
 }
 
-// evidence is what the mechanical checks know about one test.
 type evidence struct {
 	Test    string            `json:"test"`
 	Result  string            `json:"result"`

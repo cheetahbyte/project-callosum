@@ -29,7 +29,6 @@ func wantPageMask(handle string, offset int) string {
 		"To read it again, call context_recall with handle %q and offset %d.]", handle, offset)
 }
 
-// body is n bytes of recognizable text that starts with tag.
 func body(tag string, n int) string {
 	return (tag + strings.Repeat("x", n))[:n]
 }
@@ -64,7 +63,6 @@ func pressured() (prior []Turn, a, b, c, d string) {
 	return prior, a, b, c, d
 }
 
-// toolResults returns the text of each tool message by call ID.
 func toolResults(msgs []soma.Message) map[string]string {
 	out := map[string]string{}
 	for _, m := range msgs {
@@ -194,7 +192,6 @@ func TestRecordedMasksAreSentAgainWithoutNewMasksOrPressure(t *testing.T) {
 
 var recallHeader = regexp.MustCompile(`^\[Callosum recall: handle=(\S+) tool=(\S+) offset=(\d+) bytes=(\d+) total_bytes=(\d+) (?:next_offset=(\d+)|end=true)\]$`)
 
-// page splits a recall result into its header fields and content.
 func page(t *testing.T, text string) (size, total, next int, content string) {
 	t.Helper()
 	head, content, ok := strings.Cut(text, "\n")

@@ -19,7 +19,6 @@ var (
 	durableTools = append(slices.Clone(leadTools), "attach_file")
 )
 
-// toolNames returns the sorted names of the tools a request offered.
 func toolNames(req wire.Request) []string {
 	var names []string
 	for _, tool := range req.Tools {
@@ -29,7 +28,6 @@ func toolNames(req wire.Request) []string {
 	return names
 }
 
-// wantTools fails unless req offered exactly want.
 func wantTools(t *testing.T, req wire.Request, want ...string) {
 	t.Helper()
 	want = slices.Sorted(slices.Values(want))

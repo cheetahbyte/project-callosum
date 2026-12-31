@@ -72,7 +72,6 @@ func TestMain(m *testing.M) {
 // heldLock keeps the fault's write transaction open until the process exits.
 var heldLock *sql.Tx
 
-// nthBarrier parses name[#n].
 func nthBarrier(s string) (string, int) {
 	name, nth, found := strings.Cut(s, "#")
 	want := 1
@@ -320,7 +319,6 @@ func lastMessage(req wire.Request) soma.Message {
 	return req.Messages[len(req.Messages)-1]
 }
 
-// revisionOf returns the revision of a read result.
 func revisionOf(t *testing.T, msg soma.Message) string {
 	t.Helper()
 	var read struct{ Revision string }

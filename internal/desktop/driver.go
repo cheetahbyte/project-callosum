@@ -49,7 +49,6 @@ type cuaDriver struct {
 	snapshots map[string]windowTarget // Latest snapshot of each window read.
 }
 
-// NewDriver uses the Cua Driver executable at the absolute path.
 func NewDriver(path string) (Driver, error) {
 	info, err := os.Stat(path)
 	if !filepath.IsAbs(path) || err != nil || !info.Mode().IsRegular() {

@@ -13,7 +13,6 @@ import (
 	"unicode"
 )
 
-// States of a user's runtime.
 const (
 	StateReady      = "ready"      // running and accepting connections
 	StateStarting   = "starting"   // running, but not accepting connections
@@ -87,7 +86,6 @@ func (in *Installation) supervised(ctx context.Context, service, endpoint string
 	}
 }
 
-// properties is what systemd knows about a service.
 func (in *Installation) properties(ctx context.Context, service string) (map[string]string, error) {
 	shown, err := in.Run(ctx, "systemctl", "show", "--property=LoadState,ActiveState,SubState", service)
 	if err != nil {

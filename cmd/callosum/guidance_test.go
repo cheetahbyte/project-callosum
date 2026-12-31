@@ -28,14 +28,12 @@ func guidanceRequests(t *testing.T, args ...string) (reqs []wire.Request, diag s
 	return p.requests(), diag, code
 }
 
-// runQuiet runs args with a timeout and returns stderr and the status.
 func runQuiet(args ...string) (diag string, code int) {
 	var out, errOut bytes.Buffer
 	code = run(append([]string{"--timeout", "5s"}, args...), &out, &errOut)
 	return errOut.String(), code
 }
 
-// filesContaining returns the files under dir whose bytes contain s.
 func filesContaining(t *testing.T, dir, s string) []string {
 	t.Helper()
 	var found []string

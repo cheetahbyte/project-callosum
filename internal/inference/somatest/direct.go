@@ -27,7 +27,6 @@ import (
 	"github.com/cheetahbyte/soma/pkg/server"
 )
 
-// DirectReply is what the local upstream of a Direct server answers.
 const DirectReply = "hello over registered TLS"
 
 // Direct is a real Soma server, as deployed for delegated enrollment (Soma
@@ -96,10 +95,8 @@ func NewDirect(tb testing.TB, users ...string) *Direct {
 	return d
 }
 
-// UpstreamRequests counts the model requests that reached the upstream.
 func (d *Direct) UpstreamRequests() int64 { return d.upstream.Load() }
 
-// Authority is a registered enrollment authority of one account.
 type Authority struct {
 	ID, Thumbprint string
 

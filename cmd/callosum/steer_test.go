@@ -62,7 +62,6 @@ func steerOK(t *testing.T, dir, home string, args ...string) (string, string) {
 	return field(t, diag, "steering="), diag
 }
 
-// mkfifo makes a FIFO for CALLOSUM_TEST_GATE.
 func mkfifo(t *testing.T) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "gate")
@@ -97,13 +96,11 @@ func openGate(t *testing.T, c *child, path string) *os.File {
 	return nil
 }
 
-// secondRequest returns the ID of request number 2 in history lines.
 func secondRequest(t *testing.T, lines []string) string {
 	t.Helper()
 	return field(t, lineFor(t, lines, "request ", " number=2 "), "request ")
 }
 
-// steeringCount counts the steering rows in the history database.
 func steeringCount(t *testing.T, home string) int {
 	t.Helper()
 	db, err := sql.Open("sqlite", "file:"+filepath.Join(home, "history.db")+"?mode=ro")

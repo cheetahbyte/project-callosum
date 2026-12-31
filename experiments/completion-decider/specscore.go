@@ -6,7 +6,6 @@ import (
 	"strings"
 )
 
-// Count is how many of Of were accepted at the threshold.
 type Count struct {
 	Accepted int `json:"accepted"`
 	Of       int `json:"of"`

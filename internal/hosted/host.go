@@ -1,52 +1,3 @@
-// Package hosted is a runtime host: it owns runs and serves them to local
-// clients over HTTP/1.1 on a private Unix domain socket, following the
-// contract in package wire.
-//
-//	h, err := hosted.Listen(hosted.Options{SocketPath: path, Runtime: rt})
-//	if err != nil {
-//		return err // the socket could not be secured or bound, or the history recovered
-//	}
-//	err = h.Serve(ctx) // blocks until ctx is done, then cancels runs and removes the socket
-//
-// A host is durable or in-memory. A durable host (Options.Runtime) performs
-// every run as an agent run of the shared runtime.Runtime in its one
-// workspace and data directory, so its runs are recorded in the work
-// history: after a restart they are reported from there, a resent request
-// ID reports its run, and a run whose owner died is recovered as
-// interrupted, never resumed. An in-memory host (Options.Run) performs any
-// RunFunc, such as Inference, and forgets everything when it stops.
-//
-// The host owns every run it starts: a run's context derives from the
-// host's lifetime and the run's deadline, never from a request, so a client
-// that disconnects does not cancel or change it. Observers pull events from
-// a bounded per-run window and fall back to a snapshot when they ask for a
-// cursor outside it, so a slow or stalled observer never delays a run or
-// another observer.
-//
-// Access control is the filesystem only: the socket's directory must be
-// owned by the effective user and closed to group and others, and the socket
-// is created with mode 0600. Any process of that user can use the host.
-// Paired network clients are served only through ServeRemote, on a
-// listener explicitly configured in Options.Remote or supplied by the
-// caller; they authenticate with a credential.
-//
-// Limitations:
-//   - Events and cursors are held in memory only. An in-memory host's
-//     restart forgets every run, cursor and request ID; nothing is written to
-//     disk but the socket and its lock file. A durable host reports earlier
-//     runs from the work history as a snapshot, without events.
-//   - An in-memory host deduplicates request IDs only while their run is
-//     retained: active runs and the most recent Options.RetainRuns ended
-//     runs. A resend after eviction starts a new run. A durable host also
-//     asks the work history.
-//   - A durable host forwards the progress of its top-level runs only;
-//     delegated runs' progress is not sent, and a run reports its outcome
-//     once every run it delegated settled.
-//   - A snapshot carries a run's full answer text, so memory grows with the
-//     answers of retained runs; only the replay window is bounded.
-//   - Shutdown waits for every RunFunc to return after cancellation. A
-//     RunFunc that ignores its context delays shutdown indefinitely.
-//   - Only darwin and linux are supported.
 package hosted
 
 import (
@@ -89,9 +40,6 @@ func Inference(cfg inference.Config) RunFunc {
 
 // Options configures a Host. Zero values select the defaults.
 type Options struct {
-	// SocketPath is the absolute path of the Unix socket; required. Its
-	// directory must be private to the effective user (see the package
-	// documentation); only a missing final directory is created.
 	SocketPath string
 	// Remote is optional. Nil keeps the host socket-only.
 	Remote *RemoteConfig
@@ -169,18 +117,17 @@ func orDefault[T int | time.Duration](v, def T) T {
 	return v
 }
 
-// Host owns runs and serves them on its socket. Create it with Listen.
 type Host struct {
 	commands map[string][]wire.CommandPreview
 	opts     Options
 	ln       net.Listener
 	lock     *os.File
 	srv      *http.Server
-	jobs     *jobs.Manager          // owned by this host, not by a client connection
-	soma     *runtime.SomaConnector // nil for an in-memory host
-	access   *remoteAccess          // optional network listener and its socket-only administration
+	jobs     *jobs.Manager
+	soma     *runtime.SomaConnector
+	access   *remoteAccess // optional network listener and its socket-only administration
 
-	info wire.HostInfo // Workspace is set for a durable host
+	info wire.HostInfo
 
 	// base is the host's lifetime; every run's context derives from it.
 	base     context.Context
@@ -201,9 +148,9 @@ type Host struct {
 	// registry authenticates remote clients once ServeRemote was called.
 	registry atomic.Pointer[remote.Registry]
 
-	uploading chan struct{} // holds one value per upload being received
+	uploading chan struct{}
 
-	wg        sync.WaitGroup // run goroutines
+	wg        sync.WaitGroup
 	served    atomic.Bool
 	closeOnce sync.Once
 	closeErr  error
@@ -324,7 +271,7 @@ func (h *Host) Serve(ctx context.Context) error {
 
 	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownGrace)
 	if err := h.srv.Shutdown(sctx); err != nil {
-		_ = h.srv.Close() // the grace period passed; drop remaining connections
+		_ = h.srv.Close()
 	}
 	cancel()
 	if errc != nil {
@@ -367,7 +314,6 @@ func (h *Host) Close() error {
 	return h.closeErr
 }
 
-// shutdown refuses new runs and cancels every run, reporting it stopping.
 func (h *Host) shutdown() {
 	h.mu.Lock()
 	h.shutting = true

@@ -29,7 +29,6 @@ const (
 	// streamBudget is the encoded JSON size allowed for stdout and for stderr,
 	// leaving room for the other fields within MaxShellResultBytes.
 	streamBudget = 30 << 10
-	// markerBudget bounds the encoded size of the omitted-bytes marker.
 	markerBudget = 64
 	// waitDelay bounds how long a reap waits for descendants that keep the
 	// output pipes open.
@@ -129,8 +128,6 @@ func (w *Workspace) shell(ctx context.Context, raw json.RawMessage) (any, error)
 			return nil, argError(strings.Replace(err.Error(), "path", "cwd", 1))
 		}
 	}
-	// Containment of cwd is a convenience check, not isolation: the command
-	// itself can go anywhere.
 	f, _, err := openKind(w.root, cwd, true)
 	if err != nil {
 		return nil, err
@@ -138,7 +135,6 @@ func (w *Workspace) shell(ctx context.Context, raw json.RawMessage) (any, error)
 	closeReadOnly(f)
 	dir := filepath.Join(w.dir, filepath.Clean(cwd))
 
-	// Close cancels running commands, then waits for them to be reaped.
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	defer context.AfterFunc(w.stop, cancel)()
@@ -155,7 +151,6 @@ func (w *Workspace) runShell(ctx context.Context, command, dir string, timeout t
 	tctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var stdout, stderr capture
-	// Running the model's command is the purpose of the shell tool.
 	args := append(slices.Clone(w.shellArgs), "-c", command)
 	cmd := exec.CommandContext(tctx, w.shellExec, args...) //nolint:gosec // G204: intentional execution via the trusted workspace launcher
 	cmd.Dir = dir

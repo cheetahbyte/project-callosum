@@ -36,7 +36,7 @@ def benchmark(work, trials):
     run(binaries["modernc"], "seed", fixture)
     print(f"fixture bytes: {fixture.stat().st_size}", flush=True)
     startup = {name: {"launch_ms": [], "open_ms": []} for name in DRIVERS}
-    for i in range(32):  # First two launches per driver are warm-ups.
+    for i in range(32):
         for name in order(i):
             open_ns, launch_ns = run(binaries[name], "startup", fixture)
             if i >= 2:

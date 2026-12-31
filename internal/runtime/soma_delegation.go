@@ -29,8 +29,7 @@ type SomaDelegation struct {
 	Account string
 	// Roots verify Issuer's certificate; nil uses the system roots.
 	Roots *x509.CertPool
-	// Keys holds the runtime's signing keys.
-	Keys SomaKeys
+	Keys  SomaKeys
 	// RequestSigning uses signed HTTPS requests instead of direct mTLS.
 	RequestSigning bool
 }
@@ -42,7 +41,6 @@ type SomaKeys interface {
 	// Create makes a new key and returns a reference to it, an opaque
 	// printable name safe to store.
 	Create(ctx context.Context) (ref string, err error)
-	// Signer opens the key ref.
 	Signer(ref string) (crypto.Signer, error)
 	// Delete destroys the key ref. Deleting an unknown key is not an error.
 	Delete(ref string) error
@@ -78,7 +76,6 @@ type pendingKey struct {
 	Thumbprint string `json:"thumbprint"`
 }
 
-// delegation returns the configuration when it is complete, or nil.
 func (rt *Runtime) delegation() *SomaDelegation {
 	d := rt.opt.SomaDelegation
 	if d == nil || strings.TrimSpace(d.Account) == "" || d.Keys == nil || inference.CheckEndpoint(d.Issuer) != nil || !strings.HasPrefix(d.Issuer, "https://") || !filepath.IsAbs(rt.opt.DataDir) {
@@ -325,7 +322,7 @@ func (c *SomaConnector) installKey(f *signInFlow, r inference.Registration, k pe
 		}
 		ok = writeSomaConnection(c.rt.opt.DataDir, next) == nil
 		if ok {
-			_ = os.Remove(filepath.Join(c.rt.opt.DataDir, somaKeyFile)) // now the connection's key
+			_ = os.Remove(filepath.Join(c.rt.opt.DataDir, somaKeyFile))
 			c.settle(f, SignInConnected, "")
 		}
 	}

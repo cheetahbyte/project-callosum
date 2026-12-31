@@ -100,7 +100,6 @@ func hubAction(ctx context.Context, verb string, pos []string, listen string, ou
 	return nil
 }
 
-// printHubs prints hubs unless getting them failed with err.
 func printHubs(out io.Writer, err error, hubs ...managed.Hub) error {
 	if err != nil {
 		return err

@@ -85,7 +85,6 @@ var storeBinding = history.Binding{Workspace: "/ws", Endpoint: "http://127.0.0.1
 // do not fit.
 const storeLimit = 8000
 
-// stored describes one turn run against the real store.
 type stored struct {
 	conv, prompt string // conv is "" for a new conversation
 	call         toolHandler
@@ -133,7 +132,6 @@ func storedRun(t *testing.T, s *history.Store, f *fixture, o stored) (*history.P
 	return p, res
 }
 
-// fiveKB answers every read with 5000 bytes that start with the path.
 func fiveKB() toolHandler {
 	return func(_ context.Context, _ string, args json.RawMessage) (string, error) {
 		var a struct{ Path string }
@@ -255,7 +253,6 @@ func TestMasksSurviveARestartAndRecallReadsTheStoredOriginal(t *testing.T) {
 	}
 }
 
-// twoReads scripts two 5 KB reads and a final answer.
 func twoReads() func(*session) {
 	return scripted(
 		toolReply("", callBlock("c1", "read", `{"path":"one"}`)),

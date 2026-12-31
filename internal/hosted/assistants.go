@@ -11,7 +11,6 @@ import (
 
 var refusedAssistant = &refusal{status: http.StatusNotFound, code: wire.CodeUnknownAssistant, message: "no active assistant has that ID"}
 
-// assistantRoutes serves assistants' main chats to socket and paired clients.
 func (h *Host) assistantRoutes(mux *http.ServeMux) {
 	durable := func(handle http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, req *http.Request) {
@@ -178,7 +177,6 @@ func (h *Host) chatTurns(assistant string) (starting []*run, started map[string]
 	return starting, started
 }
 
-// projectSession logs project work the run's chat turn started or settled.
 func (r *run) projectSession(ev runtime.Event) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

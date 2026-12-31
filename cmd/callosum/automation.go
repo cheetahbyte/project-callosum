@@ -16,12 +16,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-// The automation command translates `callosum automation run` into
-// Runtime.RunCommand and renders its events and result. The runtime owns
-// validation, deduplication, the owner lock, dispatch and recovery; this
-// file only parses flags, maps Ctrl-C to cancellation and picks an exit
-// status. Nothing here reads model configuration.
-
 type automationCLI struct {
 	Run struct {
 		RequestID   string        `name:"request-id" required:"" placeholder:"ID"`
@@ -80,8 +74,6 @@ func reportCommandEvent(w io.Writer, e runtime.CommandEvent) {
 	}
 }
 
-// reportCommand prints the terminal status of RunCommand and returns the
-// exit status.
 func reportCommand(w io.Writer, res runtime.CommandResult, err error) int {
 	switch {
 	case res.RunID == "" && errors.Is(err, runtime.ErrCommandInvalid):
@@ -127,7 +119,6 @@ func reportCommand(w io.Writer, res runtime.CommandResult, err error) int {
 	return 1
 }
 
-// describeDisposition explains a disposition in one sentence.
 func describeDisposition(d, reason string, code *int, launched bool) string {
 	switch automation.Disposition(d) {
 	case automation.Exited:

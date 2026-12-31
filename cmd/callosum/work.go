@@ -13,7 +13,6 @@ import (
 
 const incomplete = `"incomplete record"`
 
-// inspectTimeout bounds reading saved work and recording steering.
 const inspectTimeout = 10 * time.Second
 
 // showWork prints the work history of a run (args: RUN_ID) or the runs that
@@ -80,7 +79,6 @@ func runLines(ctx context.Context, rt *runtime.Runtime, id string) ([]string, er
 	if rec.Outcome == "" {
 		state += " last_state=" + rec.State
 	}
-	// A delegated run names its parent.
 	delegated := " delegated_by=none"
 	if rec.DelegatedBy != "" {
 		delegated = fmt.Sprintf(" delegated_by=%s depth=%d allow_delegation=%t", rec.DelegatedBy, rec.Depth, rec.AllowDelegation)

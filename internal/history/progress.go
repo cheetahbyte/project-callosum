@@ -15,7 +15,6 @@ type Progress struct {
 	LastActivity   time.Time
 }
 
-// RunProgress reads the progress of a run without changing it.
 func (s *Store) RunProgress(ctx context.Context, run string) (Progress, error) {
 	var p Progress
 	err := s.readTx(ctx, "read run progress", func(q *sqldb.Queries) error {

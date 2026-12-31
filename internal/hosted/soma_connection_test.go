@@ -173,7 +173,7 @@ func TestSomaSignInEndsWithACancelOrTheDevicesRevocation(t *testing.T) {
 	if s, err := mac.CancelSomaSignIn(ctx, pending.ID); err != nil || s.SignIn.State != runtime.SignInCancelled || s.State != runtime.SomaMissing {
 		t.Fatalf("cancel = %s, %v", dump(s), err)
 	}
-	soma.Approve(pending.UserCode, "ada") // too late
+	soma.Approve(pending.UserCode, "ada")
 
 	// Whoever holds a lost device must not finish connecting their account.
 	taken := signIn(ctx, t, lost, soma.URL)

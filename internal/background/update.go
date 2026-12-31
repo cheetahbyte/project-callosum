@@ -12,8 +12,6 @@ import (
 	"time"
 )
 
-// restoreWait bounds putting a service back, also after a cancellation. It
-// is longer than stopping and starting it take.
 const restoreWait = 2 * time.Minute
 
 // Current is the service that Update found. Job is empty unless Installed.
@@ -92,7 +90,6 @@ func (m *manager) update(ctx context.Context, role string, plan func(Current) (J
 	return s.status(), err
 }
 
-// current reads the installed job back from its definition.
 func (s *service) current(role string) (Current, error) {
 	if s.definition == nil {
 		if s.now.source != "" || s.now.running {
@@ -111,7 +108,6 @@ func (s *service) current(role string) (Current, error) {
 	return Current{Job: job, Installed: true, Running: s.now.running}, nil
 }
 
-// replace installs job, or puts back the service that was there.
 func (s *service) replace(ctx context.Context, job Job) error {
 	previous, wasRunning := s.definition, s.now.running
 	unchanged := bytes.Equal(previous, seal(s.label, s.sup.render(s.label, job)))

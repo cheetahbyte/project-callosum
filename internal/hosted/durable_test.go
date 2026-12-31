@@ -81,7 +81,7 @@ func (e *durableEnv) secrets(extra ...string) []string {
 
 // raw writes one line of a stream response as is.
 func (s *somaSession) raw(line string) {
-	_, _ = io.WriteString(s.w, line+"\n") // a failed write means the client went away
+	_, _ = io.WriteString(s.w, line+"\n")
 	_ = http.NewResponseController(s.w).Flush()
 }
 
@@ -96,7 +96,6 @@ func (s *somaSession) answer(text string) {
 	s.done(text, soma.StopEnd, nil)
 }
 
-// rawStatus returns the status of a POST to the host at sock.
 func rawStatus(ctx context.Context, t *testing.T, sock, path string, body []byte) int {
 	t.Helper()
 	hc := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
@@ -130,7 +129,6 @@ func collectAll(ctx context.Context, t *testing.T, c *client.Client, runID strin
 	return frames
 }
 
-// operations returns the tools of rec's operations, in order.
 func operations(rec runtime.RunRecord) []string {
 	var out []string
 	for _, e := range rec.Entries {
@@ -318,7 +316,6 @@ func TestDurableRunsAreReportedFromHistoryAfterARestart(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A new host on the same socket, data directory and workspace.
 	e.serve(e.runtime(runtime.Seams{}))
 	c := client.New(e.path)
 	after, err := c.Host(ctx)

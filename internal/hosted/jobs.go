@@ -12,7 +12,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/jobs"
 )
 
-// socketJobs is deliberately not installed on the paired network mux.
 func (h *Host) socketJobs(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/jobs", h.jobRequest(h.startJob))
 	mux.HandleFunc("GET /v1/jobs", h.jobRequest(h.listJobs))
@@ -52,8 +51,6 @@ func (h *Host) startJob(w http.ResponseWriter, r *http.Request) {
 		h.writeError(w, http.StatusServiceUnavailable, wire.CodeShuttingDown, "the host is shutting down")
 		return
 	}
-	// A complete submission belongs to the host. A client disconnect
-	// cannot interrupt its acceptance transaction or cancel the job.
 	ctx, cancel := context.WithTimeout(h.base, jobWriteTimeout)
 	defer cancel()
 	j, duplicate, err := h.jobs.StartOnce(ctx, input.RequestID, jobs.Request{

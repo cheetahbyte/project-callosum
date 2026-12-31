@@ -17,7 +17,6 @@ from threading import Condition, Event, Lock, Thread
 TOKEN = "daily-smoke-token"
 ANSWER = "src/answer.txt"
 AGENT_TOOLS = frozenset({"list", "read", "find", "grep", "code", "write", "edit", "shell"})
-# A saved (durable) agent run may also delegate; an ephemeral one never does.
 DELEGATION_TOOLS = frozenset({"delegate", "delegation_result"})
 OUTSIDE = "rejected: file tools take a path relative to the workspace; use shell for anything outside it"
 REMOVED_FLAGS = ("--read-only", "--allow-write", "--allow-native")
@@ -97,7 +96,7 @@ class YieldingReply(str):
 
 
 class SomaHandler(BaseHTTPRequestHandler):
-    timeout = 3  # Bound reads even if a candidate sends an incomplete request.
+    timeout = 3
 
     def log_message(self, *_):
         pass
@@ -163,7 +162,6 @@ class Checkout:
         url = f"http://127.0.0.1:{server.server_port}"
         self.soma = {"SOMA_URL": url, "SOMA_TOKEN": TOKEN,
                      "SOMA_UPSTREAM": "fixture", "SOMA_MODEL": "fixture-model"}
-        # Never route a proxy-aware client through an inherited proxy.
         self.env.update(HTTP_PROXY=url, HTTPS_PROXY=url, NO_PROXY="127.0.0.1")
         (self.path / "src").mkdir()
         (self.path / ANSWER).write_text("broken\n", encoding="utf-8")
@@ -193,7 +191,7 @@ class Checkout:
         server = self.server
         server.reset(script)
         if script is not None:
-            next(script)  # Prime the script to receive the first request.
+            next(script)
             args = ("--timeout", "8s", *args)
         proc = self.spawn([self.binary, *args], self.env | (self.soma if script else {}))
         if server.issue is not None:
@@ -253,7 +251,7 @@ def cross_process_resume(repo):
 
     def resume():
         req = yield
-        exactly(req, AGENT_TOOLS | DELEGATION_TOOLS)  # A continuation is an agent run again.
+        exactly(req, AGENT_TOOLS | DELEGATION_TOOLS)
         turns = [(m["role"], text(m)) for m in req["messages"]]
         require(turns[:1] == [("user", prompt)] and turns[-1:] == [("user", followup)],
                 f"resume lost a prompt: {turns!r}")
@@ -270,7 +268,7 @@ def cross_process_resume(repo):
     require(run in repo.cli("history", "--path", receipt).stdout, "offline history lost the receipt write")
     path = repo.path / receipt
     require(path.read_text(encoding="utf-8") == payload, "receipt was not created")
-    path.unlink()  # A replay would visibly recreate this fixed fixture.
+    path.unlink()
     second = repo.cli("resume", conv, followup, script=resume(), answer="leave check.sh untouched")
     require(identifier(second.stderr, "conversation") == conv and identifier(second.stderr, "run") != run,
             "continuation did not start a new run in the same conversation")
@@ -369,7 +367,6 @@ def ask_during_run(repo):
 
     def live():
         exactly((yield), AGENT_TOOLS | DELEGATION_TOOLS)
-        # The live run is waiting on this reply, so it is working while ask runs.
         require(run_seen.wait(8), "live run never reported its run ID")
         asked["proc"] = repo.spawn([repo.binary, "--timeout", "8s", "ask", run_id[0], question],
                                    repo.env | repo.soma)
@@ -465,14 +462,11 @@ def hosted_reconnect(repo):
 
     def script():
         offered((yield), "write")
-        # The run waits here until a second client is attached to it.
         require(attached.wait(8), "attach never connected")
         req = yield [tool("write", path="hosted.txt", content=payload)]
         require(result(req, "write")["path"] == "hosted.txt", "hosted write not acknowledged")
         yield answer
 
-    # A short private CALLOSUM_HOME keeps the default socket path within the
-    # Unix socket path limit; temporary directories on macOS are too long.
     home = tempfile.mkdtemp(prefix="callosum-", dir="/tmp")
     env = repo.env | repo.soma | {"CALLOSUM_HOME": home}
     server, hosts = repo.server, []
@@ -538,9 +532,8 @@ def hosted_bridge(repo):
     first, second = "bridged first turn", "bridged second turn"
 
     def turn(answer):
-        # A text answer completes the script, so each run gets its own.
         def script():
-            yield  # receives the run's request
+            yield
             yield answer
         server.reset(script())
         next(server.script)
@@ -659,7 +652,6 @@ def recurring_assistant(repo):
     owner = Background(repo, ['assistant', 'serve'], repo.env | repo.soma)
     try:
         require(entered.wait(14), f'owner never started a check: {owner.stderr()}')
-        # Do not reset the scripted provider while it still owns an active request.
         removed = repo.spawn([repo.binary, 'assistant', 'unrepeat', rid], repo.env)
         require(removed.returncode == 0, f'unrepeat failed: {removed.stderr}')
         release.set()

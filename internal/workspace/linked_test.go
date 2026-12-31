@@ -13,7 +13,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/workspace"
 )
 
-// repo is a temporary synthetic Git repository.
 type repo struct {
 	t   *testing.T
 	dir string
@@ -58,7 +57,6 @@ func newRepo(t *testing.T) *repo {
 
 func (r *repo) git(args ...string) string { r.t.Helper(); return runGit(r.t, r.dir, args...) }
 
-// commit writes name in the source checkout and commits it.
 func (r *repo) commit(name, content string) {
 	r.t.Helper()
 	writeFile(r.t, filepath.Join(r.dir, name), content)
@@ -66,7 +64,6 @@ func (r *repo) commit(name, content string) {
 	r.git("commit", "-q", "-m", "change "+name)
 }
 
-// snapshot captures the observable state of the source checkout.
 func (r *repo) snapshot() string {
 	r.t.Helper()
 	return strings.Join([]string{
@@ -191,7 +188,6 @@ func TestWorkspacesAreIndependentSimultaneousWritableCheckouts(t *testing.T) {
 		t.Fatalf("workspaces share identity: %+v %+v", a, b)
 	}
 
-	// Each workspace writes and commits at the same time as the other.
 	var wg sync.WaitGroup
 	errs := make(chan error, 8)
 	for _, ws := range []workspace.Linked{a, b} {

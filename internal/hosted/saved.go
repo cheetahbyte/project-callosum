@@ -35,8 +35,6 @@ func refusedSteer(err error) *refusal {
 	return &refusal{status: http.StatusInternalServerError, code: wire.CodeInternal, message: "the host could not record the steering"}
 }
 
-// find returns the run named id: one the host holds, or, on a durable
-// host, one read from the work history (see saved).
 func (h *Host) find(ctx context.Context, id string) (*run, *refusal) {
 	if r := h.lookup(id); r != nil {
 		_, isRemote := remote.PrincipalFrom(ctx)
@@ -91,7 +89,7 @@ func (h *Host) saved(ctx context.Context, id string) (*run, *refusal) {
 	r := &run{cancel: func() {}, changed: make(chan struct{}), started: true}
 	if unfinished(rec) {
 		if !rec.Live {
-			return nil, refusedHistory // its recovery failed: the record cannot be read
+			return nil, refusedHistory
 		}
 		l.notOwned = true
 		if rec.CancelAccepted {

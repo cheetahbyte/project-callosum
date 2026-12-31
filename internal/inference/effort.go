@@ -20,9 +20,8 @@ import (
 var Efforts = slices.Clone(config.ThinkingLevels)
 
 const (
-	// effortCheckTimeout bounds the catalog request of CheckEffort.
 	effortCheckTimeout = 10 * time.Second
-	// maxCatalogBytes bounds the catalog CheckEffort reads.
+
 	maxCatalogBytes = 4 << 20
 
 	credentialRejected = "Soma rejected the credential; check the Soma token or connect Soma again" //nolint:gosec // G101: a message about a credential, not one.

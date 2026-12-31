@@ -24,7 +24,6 @@ type InboxReadItem struct {
 	Live             bool      `json:"live"`
 }
 
-// ReadInbox returns the assistant inbox as a versioned client view.
 func (rt *Runtime) ReadInbox(ctx context.Context) (InboxView, error) {
 	rows, err := rt.AssistantInbox(ctx)
 	if err != nil {

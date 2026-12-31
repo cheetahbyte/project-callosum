@@ -23,7 +23,6 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// fake is a definition of the fake server in mode, with its log file.
 func fake(t *testing.T, mode string) (Definition, string) {
 	t.Helper()
 	log := filepath.Join(t.TempDir(), "server.log")
@@ -225,7 +224,6 @@ func TestLargeSchemasAreOmittedToFit(t *testing.T) {
 	}
 }
 
-// pid returns the process ID the fake server logged.
 func pid(t *testing.T, log string) int {
 	t.Helper()
 	for _, l := range logLines(t, log) {
@@ -255,7 +253,6 @@ func TestTimedOutCallIsUnknownAndNeverRepeated(t *testing.T) {
 		t.Fatalf("report = %+v after %s", r, time.Since(begin))
 	}
 	assertGone(t, pid(t, log))
-	// The server stays down: nothing restarts it and nothing is sent again.
 	for _, args := range []string{`{"tool":"hang"}`, `{"tool":"echo","arguments":{"text":"x"}}`} {
 		if r := handle(t, c, ToolCall, args); r.Status != StatusUnavailable {
 			t.Errorf("%s after an unknown call: %+v", args, r)

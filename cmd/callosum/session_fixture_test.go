@@ -118,7 +118,6 @@ func (p *provider) serve(w http.ResponseWriter, r *http.Request) {
 	p.reply(n, s)
 }
 
-// latest returns the text of each message of the latest request.
 func (p *provider) latest() []string {
 	p.t.Helper()
 	p.mu.Lock()
@@ -139,7 +138,6 @@ func (p *provider) count() int {
 	return len(p.reqs)
 }
 
-// next waits for request n to arrive.
 func (p *provider) next(n int) {
 	p.t.Helper()
 	select {
@@ -162,7 +160,6 @@ func (p *provider) env(t *testing.T, extra ...string) []string {
 	}, extra...)
 }
 
-// liveStream writes one ndjson response.
 type liveStream struct {
 	t      *testing.T
 	w      http.ResponseWriter

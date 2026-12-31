@@ -56,14 +56,12 @@ type Workspace struct {
 	Create     bool
 }
 
-// Options configures Run.
 type Options struct {
 	Invitations []string
 	// Confirm is asked before anything changes. Nil means that the caller
 	// already has the owner's explicit consent.
 	Confirm func(context.Context, Access) error
-	// Update is background.Update unless a test substitutes it.
-	Update func(context.Context, string, func(background.Current) (background.Job, error), func(context.Context) error) (background.Status, error)
+	Update  func(context.Context, string, func(background.Current) (background.Job, error), func(context.Context) error) (background.Status, error)
 }
 
 // Run pairs with every invitation and then has one connector serve them, in
@@ -113,7 +111,6 @@ type invitation struct {
 	done  bool   // that pairing exists
 }
 
-// accept checks every invitation before one of them is used.
 func (s *setup) accept(tokens []string) error {
 	for i, text := range tokens {
 		token, err := computer.ParsePairingToken(text)
@@ -139,8 +136,6 @@ func (s *setup) accept(tokens []string) error {
 	return nil
 }
 
-// plan extends the installed connector, or describes a new one. It finds
-// every foreseeable obstacle, because pairing uses up the invitations.
 func (s *setup) plan(current background.Current) (background.Job, error) {
 	job, err := s.plannedJob(current)
 	if err != nil {

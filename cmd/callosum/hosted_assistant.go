@@ -66,10 +66,8 @@ type hostedAssistantCLI struct {
 	} `cmd:""`
 }
 
-// maxCredential bounds an enrollment file.
 const maxCredential = 64 << 10
 
-// hostTransferTimeout bounds sending or receiving attachments.
 const hostTransferTimeout = 10 * time.Minute
 
 func (cli *hostedAssistantCLI) run(ctx *kong.Context, in io.Reader, out, errOut io.Writer) int {
@@ -346,7 +344,6 @@ func hostedResult(runID string, r *wire.Result) inference.Result {
 	return res
 }
 
-// failed words a request the host refused or never answered.
 func (h hostedAssistants) failed(err error) int {
 	var refused *client.Error
 	msg := "cannot reach the host; check that it is running and that this device can connect to it"

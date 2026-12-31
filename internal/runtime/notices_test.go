@@ -30,10 +30,8 @@ func noticeCount(req wire.Request, child string) int {
 	return n
 }
 
-// steered reports whether the last message of req delivers steering.
 func steered(req wire.Request) bool { return strings.Contains(lastText(req), steerLabel) }
 
-// rootYielded reports whether e is a yield of the root run.
 func rootYielded(e runtime.Event) bool {
 	return e.Kind == runtime.EventProgress && e.ParentRunID == "" && e.Progress.Kind == inference.EventDelegation &&
 		e.Progress.Delegation.Phase == inference.DelegationYielded

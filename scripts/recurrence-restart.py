@@ -94,7 +94,6 @@ def smoke(repo):
             wait_until(lambda: 'status=skipped' in log_text(log) or owner.poll() is not None,
                        4, 'restarted owner did not skip the missed interval')
             require('status=skipped' in log_text(log), f'restarted owner exited: {log_text(log)}')
-            # Observe the entire quiet interval up to shortly before the next slot.
             quiet = (due + timedelta(seconds=8) - datetime.now(timezone.utc)).total_seconds() - 0.5
             require(quiet > 0, 'not enough time to observe the quiet interval')
             time.sleep(quiet)

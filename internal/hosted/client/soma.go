@@ -44,7 +44,7 @@ func (c *Client) EnrollSoma(ctx context.Context, committed string, credentialExp
 		return runtime.SomaEnrollment{}, err
 	}
 	if result.Thumbprint != committed || !somaApprovalID.MatchString(result.ApprovalID) {
-		_, _ = c.CancelSomaSignIn(ctx, result.ID) // best effort; never offer approval
+		_, _ = c.CancelSomaSignIn(ctx, result.ID)
 		return runtime.SomaEnrollment{}, ErrSomaKeyMismatch
 	}
 	return result, nil

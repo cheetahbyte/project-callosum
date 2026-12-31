@@ -46,8 +46,6 @@ func chatRequest(req runtime.Request, workspace string, timeout time.Duration) w
 	}
 }
 
-// hostedTurn submits once and observes once. Only an explicit interrupt sends
-// Cancel, even if a disconnect arrives while the host is admitting the run.
 func hostedTurn(ctx context.Context, c *client.Client, req wire.StartRequest, accepted func(wire.StartResponse), frame func(wire.Frame) error) error {
 	return hostedTurnWithStart(ctx, c, req.RequestID, func(call context.Context) (wire.StartResponse, error) { return c.Start(call, req) }, accepted, frame)
 }

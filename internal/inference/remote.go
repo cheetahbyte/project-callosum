@@ -99,12 +99,10 @@ func isRemote(name string) bool {
 	return isRemoteFile(name)
 }
 
-// isRemoteFile reports whether name takes a path in a remote Workspace.
 func isRemoteFile(name string) bool {
 	return name == "computer_list" || name == "computer_read" || name == "computer_edit"
 }
 
-// targetFields are the arguments of tool name when the call names its target.
 func targetFields(name string) []field {
 	if name == discoverName {
 		return nil

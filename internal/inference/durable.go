@@ -18,7 +18,6 @@ import (
 // permission: an agent run may use every tool it is offered.
 type Decision string
 
-// Dispatch decisions.
 const (
 	// DecisionAllowed means the call was dispatched to the handler, or
 	// would have been had the run not stopped first.
@@ -294,7 +293,6 @@ var ErrSteered = errors.New("steering is pending; the call was not started")
 // limit of the delegation tree refused the request; nothing was recorded.
 var ErrLimit = errors.New("the delegation tree reached a shared limit")
 
-// Fixed texts the model sees for steering and delegated results.
 const (
 	steeredResult  = "not started: the user steered this work before the call started"
 	supersededNote = "[Superseded: the user steered this work after the brief was issued; check it against the revised objective.]"
@@ -389,12 +387,10 @@ func (r *run) takeInbox(ctx context.Context, src Inbox, msgs []soma.Message) ([]
 	return msgs, d, true
 }
 
-// completing reports whether a settled reply would complete the run.
 func completing(ctx context.Context, msg soma.Message, err error) bool {
 	return ctx.Err() == nil && err == nil && (msg.StopReason == soma.StopEnd || msg.StopReason == "") && !hasCalls(msg)
 }
 
-// finalAction says how a run goes on after a final reply.
 type finalAction int
 
 const (
@@ -513,7 +509,6 @@ func (r *run) notStarted(c toolCall) soma.Message {
 	return soma.Message{Role: soma.RoleTool, CallID: c.id, ToolName: c.name, IsError: true, Blocks: []soma.Block{{Type: soma.BlockText, Text: steeredResult}}}
 }
 
-// Safe messages for store failures.
 const (
 	storeRequestNotSent = "work history could not be saved; the request was not sent"
 	storeToolNotRun     = "work history could not be saved; the tool was not run"
@@ -559,8 +554,7 @@ func RunDurable(ctx context.Context, cfg Config, prompt string, obs Observer, d 
 		return Result{}, errSkillsWithoutTools
 	}
 	system := d.systemPrompt()
-	// Under pressure, older results are masked before the context is
-	// checked; the first request records the masks.
+
 	size = win.relieve(msgs, size+len(system))
 	in := runInput{runID: d.RunID, msgs: msgs, system: system, size: size, limit: limit, rec: d.Recorder, inbox: d.Inbox, win: win, mcp: d.MCP, remote: d.Remote}
 	if del := d.Delegation; del != nil && del.CanDelegate {
@@ -733,7 +727,6 @@ func withSkillLibrary(tools toolset, call toolHandler, l *SkillLibrary) (toolset
 	}
 }
 
-// runInput is the validated input of one run.
 type runInput struct {
 	runID string
 	msgs  []soma.Message
@@ -847,7 +840,6 @@ func settledRequest(ctx context.Context, reqID string, msg soma.Message, err err
 	return end
 }
 
-// argsDigest is the hex SHA-256 of raw tool arguments.
 func argsDigest(raw json.RawMessage) string {
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:])

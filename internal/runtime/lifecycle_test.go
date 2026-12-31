@@ -19,7 +19,6 @@ import (
 // every path is explicit, runs are gated with channels inside the fake
 // gateway or a tool call, and outcomes are read back through the API.
 
-// lifeHold is the prompt the gated step holds inside the gateway.
 const lifeHold = "hold this run"
 
 // lifeGate holds a request inside the gateway until it is opened.
@@ -56,7 +55,6 @@ func lifeStep(g *lifeGate) func(int, wire.Request) string {
 	}
 }
 
-// lifeContains reports whether text appears anywhere in req.
 func lifeContains(req wire.Request, text string) bool {
 	all, err := json.Marshal(req)
 	if err != nil {
@@ -69,7 +67,6 @@ func lifeContains(req wire.Request, text string) bool {
 	return strings.Contains(string(all), strings.Trim(string(needle), `"`))
 }
 
-// lifeRun is a run working in the background.
 type lifeRun struct {
 	done chan struct{}
 	seen events
@@ -125,7 +122,6 @@ func lifeRefusal(t *testing.T, err error, reason runtime.RefusalReason) *runtime
 	return refusal
 }
 
-// lifeInputError checks that err is an input error for field.
 func lifeInputError(t *testing.T, err error, field string) {
 	t.Helper()
 	ie, ok := errors.AsType[*inference.InputError](err)

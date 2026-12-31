@@ -15,9 +15,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/requestid"
 )
 
-// Queued message states. Only queued, started and discarded are stored: held
-// is derived from the run a message waits for, so that a run's outcome and
-// the hold it causes can never disagree.
 const (
 	QueueQueued    = "queued"
 	QueueHeld      = "held"
@@ -25,10 +22,8 @@ const (
 	QueueDiscarded = "discarded"
 )
 
-// MaxQueuedMessageBytes is the longest queued message.
 const MaxQueuedMessageBytes = 16384
 
-// Errors of the message queue.
 var (
 	ErrQueuePending           = errors.New("messages are queued for this conversation; queue this one too or send the held one now")
 	ErrQueueChanged           = errors.New("the queued message changed or cannot start yet")

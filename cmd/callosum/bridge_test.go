@@ -39,7 +39,6 @@ type bridgeLine struct {
 	raw        string
 }
 
-// bridgeProc is a running `host bridge` process with its request sent.
 type bridgeProc struct {
 	cmd   *exec.Cmd
 	lines chan bridgeLine
@@ -110,7 +109,6 @@ func (b *bridgeProc) rest(t *testing.T) ([]bridgeLine, int) {
 	return lines, code
 }
 
-// bridge runs one bridge operation to its end.
 func bridge(t *testing.T, dir string, env []string, request string) ([]bridgeLine, int) {
 	t.Helper()
 	return spawnBridge(t, dir, env, request).rest(t)

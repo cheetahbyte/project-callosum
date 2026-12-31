@@ -38,7 +38,6 @@ func TestHostedProjectAgentTurnSurvivesDisconnect(t *testing.T) {
 	}
 	ada := addHostedAgent(ctx, t, rt, project.ID, "ada")
 	bob := addHostedAgent(ctx, t, rt, project.ID, "bob")
-	// Use the ordinary start path for the first turn and wait for it to settle.
 	a := client.New(e.path)
 	first := start(ctx, t, a, "direct", "Start the work.")
 	endHostedTurn(ctx, t, a, first.RunID, "Direct work.")

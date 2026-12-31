@@ -175,7 +175,6 @@ func functions(text string) map[string]string {
 	return out
 }
 
-// sources is one spec's text and the tests it can be proven with.
 type sources struct {
 	spec
 	text  string
@@ -198,7 +197,6 @@ func load(s spec) (sources, error) {
 	return src, nil
 }
 
-// build shows every proof's tests except the hidden ones.
 func (s sources) build(id, kind string, proofs []proof, hidden, unmet, unscored []string) (specCase, error) {
 	title, _, _ := strings.Cut(strings.TrimPrefix(s.text, "# "), "\n")
 	c := specCase{ID: s.id + "/" + id, Kind: kind, Hidden: hidden, Unmet: unmet, Unscored: unscored}

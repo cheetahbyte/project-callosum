@@ -17,7 +17,6 @@ import (
 // maxDiagnostic bounds the stderr of a failed command kept in its error.
 const maxDiagnostic = 2000
 
-// tool is the command of a service manager.
 type tool struct {
 	path string
 	env  []string // all of its environment
@@ -40,7 +39,6 @@ func (t tool) run(ctx context.Context, args ...string) (string, error) {
 	return out.String(), nil
 }
 
-// exitCode returns the exit code in err, or -1.
 func exitCode(err error) int {
 	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
 		return exit.ExitCode()

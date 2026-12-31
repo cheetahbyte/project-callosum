@@ -39,7 +39,6 @@ type Server struct {
 	noPreference int // the status of refused preference reads, or 0
 }
 
-// Preferences are the defaults of one account.
 type Preferences struct {
 	Upstream        string `json:"upstream"`
 	Model           string `json:"model"`
@@ -48,7 +47,6 @@ type Preferences struct {
 
 type grant struct{ user, scope string }
 
-// Turn is one model request the server accepted.
 type Turn struct{ User, Upstream, Model, Effort string }
 
 type device struct {
@@ -67,7 +65,6 @@ func New(tb testing.TB) *Server {
 	return s
 }
 
-// Approve lets user approve the code.
 func (s *Server) Approve(userCode, user string) { s.decide(userCode, device{user: user}) }
 
 // Grant issues a token with full access, as one configured by hand has.
@@ -139,7 +136,6 @@ func (s *Server) RefuseRevocation() {
 	s.keepsTokens = true
 }
 
-// Prefer sets the preferences of user's account.
 func (s *Server) Prefer(user string, p Preferences) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -160,7 +156,6 @@ func (s *Server) OnIssue(f func()) {
 	s.onIssue = f
 }
 
-// Live returns the number of valid tokens.
 func (s *Server) Live() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -174,7 +169,6 @@ func (s *Server) Discarded() int {
 	return s.discarded
 }
 
-// Turns returns the model requests so far.
 func (s *Server) Turns() []Turn {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -246,7 +240,6 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// inferenceRoute reports whether a token limited to inference may use path.
 func inferenceRoute(path, token string) bool {
 	switch path {
 	case "/v1/upstreams", "/v1/info", "/v1/stream", "/v1/abort", "/v1/endrun", "/v1/preferences", "/v1/whoami", "/v1/tokens/id-" + token:

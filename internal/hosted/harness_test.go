@@ -37,7 +37,6 @@ func shortDir(t *testing.T) string {
 	return dir
 }
 
-// harness is a served Host and an HTTP client that dials its socket.
 type harness struct {
 	t      *testing.T
 	path   string
@@ -140,7 +139,6 @@ func unixClient(path string) *http.Client {
 	}}
 }
 
-// shutdown stops Serve and returns its result.
 func (h *harness) shutdown() error {
 	h.stopOnce.Do(func() {
 		h.stop()
@@ -153,7 +151,6 @@ func (h *harness) shutdown() error {
 	return h.result
 }
 
-// reply is a whole non-streaming response.
 type reply struct {
 	status int
 	header http.Header
@@ -192,7 +189,6 @@ func decode[T any](t *testing.T, r reply) T {
 	return v
 }
 
-// wantError checks an error response's status, content type and code.
 func wantError(t *testing.T, resp reply, status int, code wire.ErrorCode) wire.Error {
 	t.Helper()
 	if resp.status != status {
@@ -217,7 +213,6 @@ func (h *harness) startResp(id, prompt string) reply {
 	return h.do(http.MethodPost, "/v1/runs", startBody(id, prompt))
 }
 
-// start starts a run and expects status.
 func (h *harness) start(id, prompt string, status int) wire.StartResponse {
 	h.t.Helper()
 	resp := h.startResp(id, prompt)
@@ -245,7 +240,6 @@ func (h *harness) cancel(id string) wire.Snapshot {
 	return decode[wire.Snapshot](h.t, resp)
 }
 
-// stream is an open events stream.
 type stream struct {
 	t    *testing.T
 	resp *http.Response
@@ -317,7 +311,6 @@ func (s *stream) rest() []wire.Frame {
 
 func (s *stream) close() { _ = s.resp.Body.Close() }
 
-// collect reads a whole events stream.
 func (h *harness) collect(id, query string) []wire.Frame {
 	h.t.Helper()
 	frames := h.stream(id, query).rest()

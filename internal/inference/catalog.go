@@ -10,8 +10,6 @@ import (
 	"github.com/cheetahbyte/soma/pkg/wire"
 )
 
-// preferencesTimeout is short: new work waits for the answer and can go on
-// without it.
 const preferencesTimeout = 3 * time.Second
 
 // CatalogModel identifies a target and its supported explicit efforts.

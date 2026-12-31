@@ -168,8 +168,6 @@ func show(f client.Frame) {
 	}
 }
 
-// answer shows the waiting question and sends a line of stdin: an option ID or
-// free text.
 func answer(ctx context.Context, c *client.Client, runID string) {
 	q, err := c.AwaitQuestion(ctx, runID)
 	if err != nil {

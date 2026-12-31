@@ -45,7 +45,7 @@ func (d *fakeDriver) Act(ctx context.Context, r desktop.Request) (desktop.Respon
 	case r.Action == "click" && d.clicked != nil:
 		close(d.clicked)
 		<-ctx.Done()
-		time.Sleep(300 * time.Millisecond) // a real driver takes a moment to stop
+		time.Sleep(300 * time.Millisecond)
 		return desktop.Response{}, ctx.Err()
 	}
 	return desktop.Response{Text: "did " + r.Action}, nil

@@ -52,7 +52,6 @@ const (
 	CloseShuttingDown = 1001
 )
 
-// ClientMessage types.
 const (
 	MessageSubscribe   = "subscribe"
 	MessageUnsubscribe = "unsubscribe"
@@ -72,7 +71,6 @@ type ClientMessage struct {
 	Instance string  `json:"instance,omitempty"`
 }
 
-// ServerMessage types.
 const (
 	MessageHello        = "hello"
 	MessageFrame        = "frame"
@@ -82,16 +80,11 @@ const (
 	MessageError        = "error"
 )
 
-// Reset reasons.
 const (
-	// ResetCursor: the cursor is outside the retained window, or the run is
-	// reported from the work history, which keeps no events.
-	ResetCursor = "cursor_unavailable"
-	// ResetRestart: the cursor came from another host instance.
+	ResetCursor  = "cursor_unavailable"
 	ResetRestart = "restart"
 )
 
-// ServerMessage is one message from the host on the subscription socket.
 type ServerMessage struct {
 	Type string `json:"type"`
 	// Host is set for MessageHello.

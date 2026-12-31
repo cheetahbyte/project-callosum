@@ -15,7 +15,7 @@ func TestSkillIsNotSentToAHostThatTakesNone(t *testing.T) {
 		if r.Method != http.MethodGet {
 			t.Errorf("the host was sent %s %s", r.Method, r.URL.Path)
 		}
-		_, _ = w.Write([]byte(`{"instance_id":"old","durable":true,"attachments":true}`)) // a failed write fails the request
+		_, _ = w.Write([]byte(`{"instance_id":"old","durable":true,"attachments":true}`))
 	}))
 	defer srv.Close()
 	c := New("")

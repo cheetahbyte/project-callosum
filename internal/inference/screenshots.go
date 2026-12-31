@@ -8,7 +8,6 @@ import (
 )
 
 const (
-	// maxScreenshots bounds the screenshots one request carries.
 	maxScreenshots = 8
 
 	screenshotBlob    = "screenshot:"
@@ -22,7 +21,6 @@ type screenshots struct {
 	data map[string][]byte
 }
 
-// add keeps png and returns the block that sends it as an image.
 func (s *screenshots) add(png []byte) soma.Block {
 	if s.data == nil {
 		s.data = map[string][]byte{}
@@ -33,7 +31,6 @@ func (s *screenshots) add(png []byte) soma.Block {
 	return soma.Block{Type: soma.BlockImage, MIME: "image/png", Blob: name}
 }
 
-// load reads a screenshot or an attached image.
 func (s *screenshots) load(name string) ([]byte, error) {
 	if png, ok := s.data[name]; ok {
 		return png, nil
@@ -41,9 +38,6 @@ func (s *screenshots) load(name string) ([]byte, error) {
 	return loadBlob(name)
 }
 
-// trim replaces the older half of the screenshots in msgs with a note once
-// there are more than maxScreenshots. Dropping several at once keeps the
-// provider's cache valid for the requests in between.
 func (s *screenshots) trim(msgs []soma.Message) {
 	drop := len(s.data) - maxScreenshots/2
 	if len(s.data) <= maxScreenshots {

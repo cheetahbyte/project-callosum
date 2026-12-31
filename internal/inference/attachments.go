@@ -17,8 +17,6 @@ type Attachment struct {
 	Image      bool // sent to the model as an image, not only named
 }
 
-// imageContextBytes is what one image counts toward the context limit, which
-// otherwise counts text: about 1,500 tokens at four bytes each.
 const imageContextBytes = 6 << 10
 
 // attachmentBlocks follow the prompt of the turn the files were sent with.

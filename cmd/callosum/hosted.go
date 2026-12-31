@@ -21,7 +21,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-// hostCallTimeout bounds each request to the host that is not a stream.
 const hostCallTimeout = 30 * time.Second
 
 type hostSocketFlags struct {
@@ -63,7 +62,6 @@ func hostCommand(args []string, out, errOut io.Writer) int {
 }
 
 func hostCommandInput(args []string, in io.Reader, out, errOut io.Writer) int {
-	// The bridge reports even usage errors as JSON on stdout.
 	if len(args) > 0 && args[0] == "bridge" {
 		return hostBridge(args[1:], in, out)
 	}
@@ -246,7 +244,6 @@ func runHost(ctx context.Context, rt *runtime.Runtime, path string, remoteCfg *h
 	return restart, 0
 }
 
-// hostClient is one client command against the host at path.
 type hostClient struct {
 	c      *client.Client
 	path   string
@@ -286,8 +283,6 @@ func (h hostClient) start(req wire.StartRequest, detach bool, out io.Writer) int
 func (h hostClient) attach(runID string, from client.Position, out io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	// Following waits for a host that went away to return; one that is not
-	// there at all is reported at once.
 	pctx, cancel := context.WithTimeout(ctx, hostCallTimeout)
 	_, err := h.c.Host(pctx)
 	cancel()
@@ -479,7 +474,6 @@ func eventLine(errOut io.Writer, e wire.Event) {
 	_, _ = io.WriteString(errOut, b.String())
 }
 
-// hostReport writes the outcome line of a hosted run.
 func hostReport(errOut io.Writer, runID string, r *wire.Result, saved bool) {
 	var b strings.Builder
 	_, _ = fmt.Fprintf(&b, "run=%s outcome=%s", runID, r.Outcome)
@@ -505,7 +499,6 @@ func hostReport(errOut io.Writer, runID string, r *wire.Result, saved bool) {
 	_, _ = io.WriteString(errOut, b.String())
 }
 
-// outcomeStatus is the exit status of a run's outcome, as for other runs.
 func outcomeStatus(outcome string) int {
 	switch outcome {
 	case "completed":
