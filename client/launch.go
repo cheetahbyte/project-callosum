@@ -17,44 +17,18 @@ import (
 )
 
 const (
-	launchPoll = 50 * time.Millisecond
-	// launchLimit bounds the wait for a launched host, which may first
-	// recover its work history for up to 30 seconds.
-	launchLimit = 45 * time.Second
-	// launchGrace is how long to keep looking after the launched process
-	// exited, because another launcher's host may be about to answer.
-	launchGrace = 2 * time.Second
-	// maxLaunchOutput bounds how much of a failed host's output is reported.
+	launchPoll      = 50 * time.Millisecond
+	launchLimit     = 45 * time.Second
+	launchGrace     = 2 * time.Second
 	maxLaunchOutput = 4 << 10
 )
 
-// LaunchOptions is a host to open, and how to start it when none answers.
 type LaunchOptions struct {
-	// Options selects the host. Workspace is required and Socket must be
-	// empty.
 	Options
-	// Executable is the absolute path of the callosum command. It is never
-	// looked up in PATH.
 	Executable string
-	// Env adds "NAME=value" variables to the started host's environment, such
-	// as SOMA_URL and SOMA_TOKEN when no Soma connection is saved. Otherwise
-	// the host gets only CALLOSUM_HOME, HOME, USER, PATH, TMPDIR and LANG. An
-	// answering host keeps its own environment.
-	Env []string
+	Env        []string
 }
 
-// OpenOrStart is Open, except that it runs "callosum host serve" in the
-// background when no host answers. started reports whether this call's process
-// is the one that serves; launchers racing for a workspace all end on one host.
-//
-// The host belongs to the user, not to the caller. It outlives the Client and
-// the calling program, serves other clients, and is stopped only from outside,
-// for example with SIGTERM to Host().PID, which cancels its active runs. Any
-// error other than ErrUnavailable from Open is returned without a launch.
-//
-// It waits at most 45 seconds, or until ctx ends. A process that has not
-// answered by then is named in the error and left running, because it may
-// already serve someone else; calling again finds it.
 func OpenOrStart(ctx context.Context, opts LaunchOptions) (c *Client, started bool, err error) {
 	if err = opts.check(); err != nil {
 		return nil, false, err
@@ -89,7 +63,6 @@ func (o LaunchOptions) check() error {
 	return nil
 }
 
-// launched is a host process this call started.
 type launched struct {
 	pid    int
 	exited chan struct{}
@@ -105,13 +78,11 @@ func launch(opts LaunchOptions) (*launched, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The host keeps writing after this program is gone, which a pipe would
-	// punish with SIGPIPE. The file has no name, so nothing is left behind.
 	output, err := os.CreateTemp("", "callosum-host-")
 	if err != nil {
 		return nil, fmt.Errorf("start the host: %w", err)
 	}
-	_ = os.Remove(output.Name())                          // at worst an empty private file stays
+	_ = os.Remove(output.Name())
 	cmd := exec.Command(opts.Executable, "host", "serve") //nolint:gosec,noctx // The caller names the executable, and the host must outlive ctx.
 	cmd.Dir, cmd.Stdout, cmd.Stderr = workspace, output, output
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
@@ -127,7 +98,7 @@ func launch(opts LaunchOptions) (*launched, error) {
 	}
 	p := &launched{pid: cmd.Process.Pid, exited: make(chan struct{}), output: output}
 	go func() {
-		_ = cmd.Wait() // its output explains a failure
+		_ = cmd.Wait()
 		close(p.exited)
 	}()
 	return p, nil
@@ -157,7 +128,6 @@ func (p *launched) await(ctx context.Context, opts Options) (*Client, bool, erro
 	}
 }
 
-// printed is the end of what the host wrote, for an error message.
 func (p *launched) printed() string {
 	info, err := p.output.Stat()
 	if err != nil {
