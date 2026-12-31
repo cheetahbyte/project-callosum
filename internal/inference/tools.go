@@ -331,12 +331,13 @@ func runTools(ctx context.Context, cfg Config, s runInput, obs Observer, call to
 		}
 		// The request-build boundary: mask older results if the context
 		// outgrew its limit, and offer context_recall once a mask exists.
-		tools = s.manage(messages, &d, tools)
+		var sent []soma.Message
+		sent, tools = s.manage(messages, &d, tools)
 		if !r.beginRequest(ctx, s, reqID, d) {
 			return r.stopped(ctx), nil
 		}
 		msg, err := r.stream(ctx, p, soma.Request{
-			SessionID: s.runID, Model: cfg.Model, System: s.system, Messages: messages,
+			SessionID: s.runID, Model: cfg.Model, System: s.system, Messages: sent,
 			Tools: tools.specs, Thinking: cfg.Effort, LoadBlob: r.shots.load,
 		})
 		stored := r.closeRequest(ctx, s.rec, settledRequest(ctx, reqID, msg, err, tools))

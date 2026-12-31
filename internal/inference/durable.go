@@ -153,7 +153,7 @@ type Durable struct {
 	// Prior holds earlier turns, sent as in RunConversation.
 	Prior []Turn
 	// MaxContextBytes caps the rebuilt context as CheckContext does; 0
-	// means the MaxContextBytes constant.
+	// uses the model default.
 	MaxContextBytes int
 	// Call performs tool calls as Tools.Call does. When it is set the run
 	// is an agent run offering the workspace tools; when nil it is
@@ -537,6 +537,9 @@ const (
 // before any request is recorded or sent; a limit below 0 or above the
 // MaxContextBytes constant is an *InputError ("context").
 func RunDurable(ctx context.Context, cfg Config, prompt string, obs Observer, d Durable) (Result, error) {
+	if d.MaxContextBytes == 0 {
+		d.MaxContextBytes = DefaultContextBytes(cfg.Model)
+	}
 	limit, err := contextLimit(d.MaxContextBytes)
 	if err != nil {
 		return Result{}, err

@@ -171,13 +171,10 @@ type TurnContext struct {
 }
 
 // Context measures what a continuation of conversation id would send for
-// its earlier turns under limit bytes (0: inference.MaxContextBytes), and
+// its earlier turns under limit bytes (0: model default), and
 // what masking would relieve. It changes nothing and contacts no model.
 // Its errors are safe to show.
 func (rt *Runtime) Context(ctx context.Context, id string, limit int) (ContextView, error) {
-	if limit == 0 {
-		limit = inference.MaxContextBytes
-	}
 	if limit < 0 || limit > inference.MaxContextBytes {
 		return ContextView{}, &inference.InputError{Field: "context", Message: "the context limit is outside the allowed range"}
 	}
@@ -186,7 +183,10 @@ func (rt *Runtime) Context(ctx context.Context, id string, limit int) (ContextVi
 		return ContextView{}, err
 	}
 	defer func() { _ = store.Close() }()
-	conv, err := store.Resolve(ctx, workspace, id)
+	conv, target, _, err := store.BoundTarget(ctx, workspace, id)
+	if limit == 0 {
+		limit = inference.DefaultContextBytes(target.Model)
+	}
 	var turns []history.Turn
 	if err == nil {
 		turns, err = store.Show(ctx, workspace, conv)

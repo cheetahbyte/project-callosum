@@ -389,7 +389,11 @@ func contextUsage(ctx context.Context, store *history.Store, workspace, id strin
 	if err != nil {
 		return nil, err
 	}
-	usage := &ContextUsage{Limit: inference.MaxContextBytes}
+	_, target, _, err := store.BoundTarget(ctx, workspace, id)
+	if err != nil {
+		return nil, err
+	}
+	usage := &ContextUsage{Limit: inference.DefaultContextBytes(target.Model)}
 	for _, s := range sizes {
 		usage.Bytes += s.Bytes
 	}

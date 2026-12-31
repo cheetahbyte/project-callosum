@@ -330,6 +330,7 @@ func contextView(rt *runtime.Runtime, id string, limit int, out, errOut io.Write
 		return 1
 	}
 	conv, total := view.ConversationID, view.Bytes
+	limit = view.Limit
 	var b strings.Builder
 	_, _ = fmt.Fprintf(&b, "conversation=%s context_bytes=%d limit=%d headroom=%d masked=%d masked_bytes=%d\n",
 		conv, total, limit, max(limit-total, 0), view.Masked, view.MaskedBytes)

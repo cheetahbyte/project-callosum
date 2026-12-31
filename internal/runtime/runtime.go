@@ -380,7 +380,7 @@ type Request struct {
 	// (default: random).
 	RequestID string
 	// MaxContextBytes caps the context a continuation rebuilds, from 1 to
-	// inference.MaxContextBytes (default: that maximum).
+	// inference.MaxContextBytes (default: model dependent).
 	MaxContextBytes int
 
 	// assistantProfileID selects turn-local profile context by stable ID.
@@ -457,9 +457,6 @@ func (r *Request) normalize() (limited bool, err error) {
 	}
 	if r.RequestID == "" {
 		r.RequestID = rand.Text()
-	}
-	if r.MaxContextBytes == 0 {
-		r.MaxContextBytes = inference.MaxContextBytes
 	}
 	return limited, nil
 }

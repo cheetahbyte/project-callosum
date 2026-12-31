@@ -277,3 +277,35 @@ func TestPressureThatMaskingCannotRelieveIsRefused(t *testing.T) {
 		t.Fatalf("turns = %d, %v", len(turns), err)
 	}
 }
+
+func TestRecoverContextPressure(t *testing.T) {
+	rt, workspace, data := host(t, runtime.Seams{})
+	maskFiles(t, workspace)
+	gateway := newScripted(t, func(n int, req wire.Request) string {
+		if n < 6 {
+			return calls(callBlock("abcdef"[n:n+1], "read", `{"path":"one.txt"}`))
+		}
+		if resultOf(req, "f") == "" || resultOf(req, "a") != "" {
+			return answer("wrong context")
+		}
+		return answer("done")
+	})
+	_, accepted := lifeComplete(t, rt, runtime.Request{Prompt: "read", Model: gateway.model(), MaxContextBytes: 800})
+	fresh := runtime.New(runtime.Options{DataDir: data, Workspace: workspace})
+	turns, err := fresh.Turns(t.Context(), accepted.ConversationID)
+	if err != nil || len(turns) != 1 || turns[0].Answer != "done" || len(turns[0].Replies) != 7 {
+		t.Fatalf("reloaded %d turns: %v", len(turns), err)
+	}
+}
+
+func TestLargeWindowContext(t *testing.T) {
+	rt, _, _ := host(t, runtime.Seams{})
+	gateway := newScripted(t, maskStep)
+	model := gateway.model()
+	model.Model = "claude-opus-5-6"
+	prompt := strings.Repeat("a", 264379)
+	lifeComplete(t, rt, runtime.Request{Prompt: prompt, Model: model})
+	if got, _ := lastPrompt(gateway.requests()[0]); got != prompt {
+		t.Fatal("prompt truncated")
+	}
+}

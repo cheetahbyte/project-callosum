@@ -11,10 +11,20 @@ import (
 
 // MaxContextBytes caps the text a conversation request may carry: every
 // prompt, reply text, tool argument, tool result, summary and marker of the
-// earlier turns plus the new prompt. It is a conservative stand-in for the
-// model's context window, which Callosum does not know, and the largest limit
-// a caller may configure. Run is not subject to it.
-const MaxContextBytes = 256 << 10
+// earlier turns plus the new prompt. Run is not subject to it.
+const MaxContextBytes = 4 << 20
+
+// DefaultContextBytes mirrors Soma's million-token Claude subscription
+// windows without a catalog request. Budget one byte per token and reserve
+// a quarter for schemas, framing and output.
+func DefaultContextBytes(model string) int {
+	switch strings.ReplaceAll(model, ".", "-") {
+	case "claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2":
+		return lowWater(1_000_000)
+	default:
+		return 256 << 10
+	}
+}
 
 const maxRunIDLen = 128
 
@@ -148,7 +158,7 @@ func Validate(_ context.Context, cfg Config, prompt string) error {
 }
 
 // CheckContext rebuilds the context prior and prompt would send and checks
-// it against limit bytes (0 means MaxContextBytes), without contacting Soma.
+// it against limit bytes (0 uses the fallback default), without contacting Soma.
 // Use it before admitting a continuation. It returns a *LimitError when the
 // context is too large, and an *InputError for a limit below 0 or above
 // MaxContextBytes ("context") or malformed history ("history").
@@ -213,7 +223,7 @@ type Relief struct {
 }
 
 // PlanRelief reports what a continuation of prior with prompt would mask
-// under limit bytes (0 means MaxContextBytes), without contacting Soma or
+// under limit bytes (0 uses the fallback default), without contacting Soma or
 // recording anything. Results is 0 when the context fits as it is. The
 // continuation is refused when Size still exceeds the limit. Errors are as
 // for CheckContext.
@@ -237,10 +247,10 @@ func PlanRelief(limit int, prior []Turn, prompt string) (Relief, error) {
 
 func contextLimit(limit int) (int, error) {
 	if limit < 0 || limit > MaxContextBytes {
-		return 0, &InputError{Field: "context", Message: "the context limit must be from 1 to 262144 bytes"}
+		return 0, &InputError{Field: "context", Message: "the context limit must be from 1 to 4194304 bytes"}
 	}
 	if limit == 0 {
-		return MaxContextBytes, nil
+		return DefaultContextBytes(""), nil
 	}
 	return limit, nil
 }
@@ -262,7 +272,7 @@ func RunConversation(ctx context.Context, cfg Config, runID string, prior []Turn
 	if err != nil {
 		return Result{}, err
 	}
-	return runText(ctx, cfg, runInput{runID: runID, msgs: msgs, size: size, limit: MaxContextBytes}, obs)
+	return runText(ctx, cfg, runInput{runID: runID, msgs: msgs, size: size, limit: DefaultContextBytes(cfg.Model)}, obs)
 }
 
 // conversationInput validates the input of RunConversation and RunDurable

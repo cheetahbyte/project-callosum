@@ -115,12 +115,12 @@ tool results in the transcript so a later resume can send them again; the
 work history still never holds them. Without it, resume sends a summary of
 earlier tool calls. --request-id names the request so that resending it
 starts nothing new (default: random). --max-context-bytes caps the context
-a request sends, from 1 to 262144 bytes (default 262144). Only when a
+a request sends, from 1 to 4194304 bytes (default depends on model). Only when a
 request would exceed it are older tool results of at least 2048 bytes
 masked, oldest first: each becomes one line with a handle, stderr shows
 context_masked, and the model can read the unchanged original back in pages
-with the context_recall tool, offered from then on. Nothing is summarized,
-and prompts, steering and answers are never cut; a context that still does
+with the context_recall tool, offered from then on. If masking fails mid-run,
+earlier tool batches are summarized without another request. Context that does
 not fit is refused before anything is sent. Use --ephemeral for unsaved
 runs.
 resume --context ID shows, without contacting the model, how many bytes a
@@ -294,7 +294,7 @@ func parse(args []string) (c command, help, ok bool) {
 	retain := flags.Bool("retain-context", false, "")
 	requestID := flags.String("request-id", "", "")
 	mcpFile := flags.String("mcp-server", "", "")
-	maxContext := flags.Int("max-context-bytes", inference.MaxContextBytes, "")
+	maxContext := flags.Int("max-context-bytes", 0, "")
 	upstream := flags.String("upstream", "", "")
 	model := flags.String("model", "", "")
 	effort := flags.String("effort", "", "")
@@ -333,7 +333,7 @@ func parse(args []string) (c command, help, ok bool) {
 	newChatFlags := set["name"] || set["worktree"] || set["branch"] || set["revision"] || set["machine"]
 	misused := misusedFlags(c, set, work, contextView) || misusedChoice(c, set, agent) ||
 		newChatFlags && (*ephemeral || c.sub != "" || !validPlacementFlags(set, *worktree, *revision, *branch, *name, *machine))
-	badValue := set["mcp-server"] && strings.TrimSpace(c.mcpFile) == "" || invalidRunTimeout(set, *timeout) || *maxContext < 1 || *maxContext > inference.MaxContextBytes || set["request-id"] && !runtime.ValidRequestID(*requestID) ||
+	badValue := set["mcp-server"] && strings.TrimSpace(c.mcpFile) == "" || invalidRunTimeout(set, *timeout) || set["max-context-bytes"] && *maxContext < 1 || *maxContext > inference.MaxContextBytes || set["request-id"] && !runtime.ValidRequestID(*requestID) ||
 		invalidCountLimits(set, *maxRequests, *maxCalls)
 	if err != nil || misused || badValue || !validArguments(c.args, c.sub) {
 		return c, false, false

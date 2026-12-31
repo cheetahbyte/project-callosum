@@ -615,7 +615,7 @@ func TestContinuationRefusals(t *testing.T) {
 		want string
 	}{
 		{"context over the cap", env, []string{"--max-context-bytes", "50", "resume", conv, "next"},
-			"over the context limit of 50 bytes; start a new conversation, or raise --max-context-bytes (at most 262144); " +
+			"over the context limit of 50 bytes; start a new conversation, or raise --max-context-bytes (at most 4194304); " +
 				"see what each turn takes with: callosum resume --context " + conv + "; or carry its prompts, tool record and latest answer " +
 				"into a new conversation with: callosum handoff " + conv + ` "prompt"; nothing was sent`},
 		{"other endpoint", runtimeFixtureEnv(append(slices.Clone(env), "SOMA_URL="+p.srv.URL+"/other")), []string{"resume", conv, "next"}, "different endpoint"},

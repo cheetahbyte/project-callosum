@@ -502,7 +502,7 @@ func TestWorkFlagsAreRejectedOutsideWork(t *testing.T) {
 		{"--ephemeral", "--request-id", "r1", "prompt"},
 		{"--ephemeral", "--max-context-bytes", "10", "prompt"},
 		{"--max-context-bytes", "0", "prompt"},
-		{"--max-context-bytes", "262145", "prompt"},
+		{"--max-context-bytes", "4194305", "prompt"},
 		{"--request-id", " ", "prompt"},
 		{"--request-id", "a\tb", "prompt"},
 		{"--request-id", strings.Repeat("r", 257), "prompt"},

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/cheetahbyte/soma/pkg/soma"
@@ -189,7 +190,7 @@ func (w *window) fitNewest(msgs []soma.Message, size int) int {
 		if size <= w.limit {
 			break
 		}
-		if s.masked || !s.payload || msgs[s.index].Role != soma.RoleTool || answeredBefore(msgs, s.index) {
+		if s.masked || len(s.original) < maskMinBytes || !s.payload || msgs[s.index].Role != soma.RoleTool || answeredBefore(msgs, s.index) {
 			continue
 		}
 		size = w.maskNow(msgs, s, size)
@@ -210,19 +211,23 @@ func answeredBefore(msgs []soma.Message, i int) bool {
 // manage masks older results of messages if the context outgrew its limit,
 // notes in d what the next request is the first to send masked, and
 // returns tools with context_recall once a mask exists.
-func (s runInput) manage(messages []soma.Message, d *delivery, tools toolset) toolset {
+func (s runInput) manage(messages []soma.Message, d *delivery, tools toolset) ([]soma.Message, toolset) {
 	if s.win == nil {
-		return tools
+		return messages, tools
 	}
 	d.contextBytes = s.win.relieve(messages, messageBytes(messages)+len(s.system))
 	if d.contextBytes > s.limit {
 		d.contextBytes = s.win.fitNewest(messages, d.contextBytes)
 	}
+	if d.contextBytes > s.limit {
+		messages = s.win.compact(messages, len(s.msgs))
+		d.contextBytes = messageBytes(messages) + len(s.system)
+	}
 	d.masked = s.win.take()
 	if s.win.active() && !tools.offers(recallName) {
-		return withRecall(tools)
+		tools = withRecall(tools)
 	}
-	return tools
+	return messages, tools
 }
 
 // addPrior registers the result of earlier call c, the last of msgs. Only
@@ -252,7 +257,7 @@ func (w *window) take() []MaskedResult {
 // stage notes the settled result text of call c of the batch being
 // dispatched, so that place can register it once it has a message.
 func (w *window) stage(c toolCall, info ToolInfo, text string, isErr bool) {
-	if w == nil || c.parent != "" || mcpEffect(info.MCPStatus) == EffectUnknown || remoteEffect(c, info.RemoteStatus) == EffectUnknown || len(text) < maskMinBytes {
+	if w == nil || c.parent != "" || mcpEffect(info.MCPStatus) == EffectUnknown || remoteEffect(c, info.RemoteStatus) == EffectUnknown {
 		return
 	}
 	s := &maskSlot{handle: info.OperationID, tool: c.name, detail: toolDetail(info), original: text, isError: isErr,
@@ -339,3 +344,55 @@ var recallSpec = spec(recallName, "Read the original of a tool result that Callo
 
 // withRecall adds context_recall to tools.
 func withRecall(tools toolset) toolset { return extend(tools, recallSpec) }
+
+// compact projects answered batches into a work record. Keep the original
+// message indexes for masking, recall and the durable request log.
+func (w *window) compact(msgs []soma.Message, from int) []soma.Message {
+	slots := make(map[int]*maskSlot)
+	for _, slot := range w.slots {
+		slots[slot.index] = slot
+	}
+	last := len(msgs) - 1
+	for last >= from && msgs[last].Role != soma.RoleAssistant {
+		last--
+	}
+	out := append([]soma.Message(nil), msgs[:from]...)
+	var record strings.Builder
+	for i := from; i < len(msgs); {
+		m := msgs[i]
+		if i < last && m.Role == soma.RoleAssistant && hasCalls(m) {
+			end := i + 1
+			for end < last && msgs[end].Role == soma.RoleTool && slots[end] != nil {
+				end++
+			}
+			if end > i+1 && msgs[end].Role != soma.RoleTool {
+				for j := i + 1; j < end; j++ {
+					slots[j].writeSummary(&record)
+				}
+				i = end
+				continue
+			}
+		}
+		if record.Len() > 0 {
+			out = appendUserText(out, "[Callosum: earlier tool work; do not repeat actions"+record.String()+"]")
+			record.Reset()
+		}
+		if m.Role == soma.RoleUser {
+			out = appendPrompt(out, m)
+		} else {
+			out = append(out, m)
+		}
+		i++
+	}
+	return out
+}
+
+func (s *maskSlot) writeSummary(b *strings.Builder) {
+	fmt.Fprintf(b, "\n%s error=%t", s.tool, s.isError)
+	if s.detail != "" {
+		b.WriteString(" " + s.detail)
+	}
+	if s.masked && s.page == nil {
+		b.WriteString(" handle=" + s.handle)
+	}
+}
