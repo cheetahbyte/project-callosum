@@ -477,7 +477,7 @@ Ordinary agent shells must not be a second orchestration path. Protect runtime s
 
 ## Proof for finished work (0090)
 
-**Status:** Proposed, on hold until [the study](../../experiments/proof-of-done/README.md) decides what the judge is for · **Milestone:** M8 · Related: #19
+**Status:** Proposed, on hold until the role of the judge is defined · **Milestone:** M8 · Related: #19
 
 When an agent says it has implemented a spec, the user sees which checks prove each acceptance case and whether they still apply to the current code. A model also judges whether the evidence covers each case. At first that verdict is only recorded, so we can learn whether to trust it.
 
@@ -519,7 +519,7 @@ The user can mark an answer "Done" or "Not done", with an optional reason of mis
 
 ### Leaving shadow mode
 
-This needs its own decision. Compare at least 50 marked answers, including at least 15 "Not done" for reasons other than a bug, and choose the threshold on earlier cases than those used to test it. On five finished Callosum specs with single tests hidden, [DeepSeek](../../experiments/completion-decider/README.md) missed at most 1 of 45 gaps per run and raised no false alarm on a complete spec. Hidden tests are cleaner than real gaps, so this does not replace shadow mode. Saved inputs can be replayed against another model, but only with the user's consent to send that code there.
+This needs its own decision. Compare at least 50 marked answers, including at least 15 "Not done" for reasons other than a bug, and choose the threshold on earlier cases than those used to test it. On five finished Callosum specs with single tests hidden, DeepSeek missed at most 1 of 45 gaps per run and raised no false alarm on a complete spec. Hidden tests are cleaner than real gaps, so this does not replace shadow mode. Saved inputs can be replayed against another model, but only with the user's consent to send that code there.
 
 ### Non-goals
 

@@ -27,4 +27,3 @@
 - **Run lifetimes, cancellation, or stall handling**: read [PRODUCT.md](PRODUCT.md) before changing behavior, and record agreed product decisions there with their rationale.
 - **Behavior changes & domain naming**: check [architecture](docs/architecture.md), [CLI and workflows](docs/cli.md), and their linked decisions; use [GLOSSARY.md](GLOSSARY.md) for domain concepts.
 - **Tooling, dependencies, config, or benchmarks**: see [the engineering guide](docs/engineering.md).
-- **Model-dependent experiments**: see [experiments](experiments/README.md).
