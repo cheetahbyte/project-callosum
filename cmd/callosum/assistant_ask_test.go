@@ -20,7 +20,7 @@ func TestAssistantAskPrintsChoicesOnStderrWithoutSendingThePrompt(t *testing.T) 
 	}
 	const prompt = "PRIVATE_QUESTION"
 	var out, diag strings.Builder
-	if code := assistantAsk([]string{"ada", prompt}, &out, &diag); code != 1 || out.Len() != 0 {
+	if code := assistantCommand([]string{"ask", "ada", prompt}, &out, &diag); code != 1 || out.Len() != 0 {
 		t.Fatalf("ask: %d %q %q", code, out.String(), diag.String())
 	}
 	wantParts(t, diag.String(), "multiple active responsibilities", "assistant followup", "responsibility="+build+` objective="triage the build"`, "responsibility="+releases+` objective="triage releases"`)
@@ -43,7 +43,7 @@ func TestAssistantAskStreamsFollowUpToNamedResponsibility(t *testing.T) {
 		t.Fatalf("trigger: %d %q", code, triggerDiag)
 	}
 	var out, diag strings.Builder
-	if code := assistantAsk([]string{"build reviewer", "What changed?"}, &out, &diag); code != 0 || out.String() != "followed up" {
+	if code := assistantCommand([]string{"ask", "build reviewer", "What changed?"}, &out, &diag); code != 0 || out.String() != "followed up" {
 		t.Fatalf("ask: %d %q %q", code, out.String(), diag.String())
 	}
 	wantParts(t, diag.String(), "ask=", "conversation="+field(t, triggerDiag, "conversation="), "responsibility="+id, "outcome=completed")

@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"net"
@@ -26,40 +25,43 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-const hostAssistantUsage = `Usage: callosum host assistant --credential-file FILE list
-       callosum host assistant --credential-file - manage
-       callosum host assistant --credential-file FILE skills
-       callosum host assistant --credential-file FILE chat-show ID
-       callosum host assistant --credential-file FILE chat [--request-id ID] [--upstream U] [--model M] [--effort E]
-                               [--skill NAME] [--attach FILE]... ID "message"
-       callosum host assistant --credential-file FILE project-turns ID RUN_ID
-       callosum host assistant --credential-file FILE attachment ID RUN_ID INDEX
-       callosum host assistant --credential-file FILE screenshots ID RUN_ID
-       callosum host assistant --credential-file FILE screenshot ID RUN_ID OPERATION_ID
-       callosum host assistant --credential-file FILE stop ID
+type hostedAssistantID struct {
+	ID string `arg:""`
+}
 
-Use the assistants of a paired personal host. FILE holds the enrollment as
-JSON, with its address, and must be private; "-" reads it from stdin. It is
-never printed. For manage, stdin combines credential and request in one
-object; see manage --help. list and chat-show print the JSON of read assistants and
-assistant chat-show, without the paths of attachments, which are on the host;
-chat streams like assistant chat. skills prints the JSON of read skills
---user-only for the host's user; --skill NAME uses one of those for this
-message, never a skill of this computer. project-turns prints the JSON of
-read conversation for project work that the assistant's chat started; RUN_ID
-is the run_id in that turn's project_work.
+type hostedAssistantRun struct {
+	ID    string `arg:""`
+	RunID string `arg:""`
+}
 
---attach FILE, up to ten times, uploads a copy of a local file with the
-message. attachment writes the bytes of a file sent with turn RUN_ID to
-stdout; INDEX is its position in that turn's attachments, from 0.
-screenshots prints the JSON of read screenshots for a turn of the chat or of
-project work it started; screenshot writes one of them to stdout as PNG.
-
-The host owns the turn: Ctrl-C or a lost connection only stops following
-it. Without a "run=ID outcome=..." line the outcome is unknown; read it with
-chat-show, or send the same message with the same --request-id to follow
-the turn again without starting another. stop cancels the assistant's
-current turn, not project work it started.`
+type hostedAssistantCLI struct {
+	CredentialFile string             `required:"" placeholder:"FILE"`
+	List           struct{}           `cmd:""`
+	Skills         struct{}           `cmd:""`
+	Manage         struct{}           `cmd:""`
+	ChatShow       hostedAssistantID  `cmd:""`
+	Stop           hostedAssistantID  `cmd:""`
+	ProjectTurns   hostedAssistantRun `cmd:""`
+	Screenshots    hostedAssistantRun `cmd:""`
+	Attachment     struct {
+		Run   hostedAssistantRun `embed:""`
+		Index string             `arg:""`
+	} `cmd:""`
+	Screenshot struct {
+		Run         hostedAssistantRun `embed:""`
+		OperationID string             `arg:""`
+	} `cmd:""`
+	Chat struct {
+		Attach    []string `sep:"none" placeholder:"FILE"`
+		Skill     []string `sep:"none" placeholder:"NAME"`
+		RequestID string   `placeholder:"ID"`
+		Upstream  string   `placeholder:"U"`
+		Model     string   `placeholder:"M"`
+		Effort    string   `placeholder:"E"`
+		ID        string   `arg:""`
+		Message   string   `arg:""`
+	} `cmd:""`
+}
 
 // maxCredential bounds an enrollment file.
 const maxCredential = 64 << 10
@@ -70,55 +72,50 @@ const hostTransferTimeout = 10 * time.Minute
 // hostAssistantCommand runs `callosum host assistant ...` against a paired
 // host. It only translates the command line and renders what the host says.
 func hostAssistantCommand(args []string, in io.Reader, out, errOut io.Writer) int {
-	usageError := func() int {
-		_, _ = fmt.Fprintln(errOut, hostAssistantUsage)
-		return 2
+	var cli hostedAssistantCLI
+	ctx, code := parseHostCLI("callosum host assistant", &cli, args, out, errOut)
+	if ctx == nil {
+		return code
 	}
-	flags := flag.NewFlagSet("callosum host assistant", flag.ContinueOnError)
-	flags.SetOutput(io.Discard) // Parse errors may echo a private argument.
-	file := flags.String("credential-file", "", "")
-	err := flags.Parse(args)
-	if errors.Is(err, flag.ErrHelp) {
-		return printText(out, hostAssistantUsage)
-	}
-	if err != nil || strings.TrimSpace(*file) == "" || flags.NArg() == 0 {
+	sub := ctx.Selected().Name
+	usageError := func() int { return hostSyntaxError(errOut, hostContextSyntax(ctx)) }
+	if hostBlankFlag(ctx) {
 		return usageError()
 	}
-	sub := flags.Arg(0)
 	if sub == "manage" {
-		return hostManageCommand(flags.Args()[1:], *file, in, out, errOut)
+		return hostManageCommand(cli.CredentialFile, in, out, errOut)
 	}
-	arity, known := map[string]int{"list": 0, "skills": 0, "chat-show": 1, "project-turns": 2, "chat": 2, "stop": 1, "attachment": 3, "screenshots": 2, "screenshot": 3}[sub]
-	if !known {
+	var pos []string
+	var index int
+	switch sub {
+	case "chat":
+		pos = []string{cli.Chat.ID, cli.Chat.Message}
+	case "chat-show":
+		pos = []string{cli.ChatShow.ID}
+	case "stop":
+		pos = []string{cli.Stop.ID}
+	case "project-turns":
+		pos = []string{cli.ProjectTurns.ID, cli.ProjectTurns.RunID}
+	case "screenshots":
+		pos = []string{cli.Screenshots.ID, cli.Screenshots.RunID}
+	case "screenshot":
+		pos = []string{cli.Screenshot.Run.ID, cli.Screenshot.Run.RunID, cli.Screenshot.OperationID}
+	case "attachment":
+		pos = []string{cli.Attachment.Run.ID, cli.Attachment.Run.RunID}
+		var err error
+		index, err = strconv.Atoi(cli.Attachment.Index)
+		if err != nil || index < 0 {
+			return usageError()
+		}
+	}
+	if blank(pos) || len(cli.Chat.Skill) > 1 || blank(cli.Chat.Skill) || blank(cli.Chat.Attach) {
 		return usageError()
 	}
-	turn := flag.NewFlagSet("callosum host assistant "+sub, flag.ContinueOnError)
-	turn.SetOutput(io.Discard)
-	req := wire.AssistantChatRequest{RequestID: rand.Text()}
 	var paths attachFlags
-	var skills skillFlags
-	if sub == "chat" {
-		turn.Var(&paths, "attach", "")
-		turn.Var(&skills, "skill", "")
-		turn.StringVar(&req.RequestID, "request-id", req.RequestID, "")
-		turn.StringVar(&req.Upstream, "upstream", "", "")
-		turn.StringVar(&req.Model, "model", "", "")
-		turn.StringVar(&req.Effort, "effort", "", "")
-	}
-	err = turn.Parse(flags.Args()[1:])
-	if errors.Is(err, flag.ErrHelp) {
-		return printText(out, hostAssistantUsage)
-	}
-	pos := turn.Args()
-	bad := err != nil || len(pos) != arity || blank(pos) || len(skills) > 1
-	turn.Visit(func(f *flag.Flag) { bad = bad || strings.TrimSpace(f.Value.String()) == "" })
-	index := 0
-	if sub == "attachment" && !bad {
-		index, err = strconv.Atoi(pos[2])
-		bad = err != nil || index < 0
-	}
-	if bad {
-		return usageError()
+	for _, path := range cli.Chat.Attach {
+		if paths.Set(path) != nil {
+			return usageError()
+		}
 	}
 	files, err := attachment.Read(paths)
 	if err != nil {
@@ -126,7 +123,7 @@ func hostAssistantCommand(args []string, in io.Reader, out, errOut io.Writer) in
 		return 1
 	}
 
-	c, err := pairedClient(*file, in)
+	c, err := pairedClient(cli.CredentialFile, in)
 	if err != nil {
 		_, _ = fmt.Fprintln(errOut, "callosum:", err)
 		return 1
@@ -155,7 +152,11 @@ func hostAssistantCommand(args []string, in io.Reader, out, errOut io.Writer) in
 	case "attachment":
 		return h.attachment(pos[0], pos[1], index)
 	}
-	req.Prompt, req.Skill = pos[1], skills.single()
+	chat := cli.Chat
+	if chat.RequestID == "" {
+		chat.RequestID = rand.Text()
+	}
+	req := wire.AssistantChatRequest{RequestID: chat.RequestID, Upstream: chat.Upstream, Model: chat.Model, Effort: chat.Effort, Prompt: chat.Message, Skill: skillFlags(chat.Skill).single()}
 	return h.chat(pos[0], req, files)
 }
 

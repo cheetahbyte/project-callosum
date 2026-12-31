@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -14,24 +13,7 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-func repeatCommand(args []string, out, errOut io.Writer) int {
-	sub := args[0]
-	flags := flag.NewFlagSet(sub, flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
-	var every, timeout time.Duration
-	if sub == "repeat" {
-		flags.DurationVar(&every, "every", 0, "")
-		flags.DurationVar(&timeout, "timeout", 0, "")
-	}
-	want := 0
-	if sub == "repeat" || sub == "unrepeat" {
-		want = 1
-	}
-	if flags.Parse(args[1:]) != nil || flags.NArg() != want || blank(flags.Args()) ||
-		sub == "repeat" && (every <= 0 || timeout <= 0) {
-		_, _ = fmt.Fprintln(errOut, assistantUsage)
-		return 2
-	}
+func repeatCommand(sub string, c assistantRepeatArgs, unrepeatID string, out, errOut io.Writer) int {
 	rt := hostRuntime()
 	if sub == "serve" {
 		return serveRepeats(rt, errOut)
@@ -43,10 +25,10 @@ func repeatCommand(args []string, out, errOut io.Writer) int {
 	switch sub {
 	case "repeat":
 		var saved runtime.RepeatSchedule
-		saved, err = rt.Repeat(ctx, flags.Arg(0), every, timeout)
+		saved, err = rt.Repeat(ctx, c.ID, c.Every, c.Timeout)
 		schedules = append(schedules, saved)
 	case "unrepeat":
-		err = rt.Unrepeat(ctx, flags.Arg(0))
+		err = rt.Unrepeat(ctx, unrepeatID)
 		if err == nil {
 			_, err = fmt.Fprintln(out, "schedule=removed")
 		}

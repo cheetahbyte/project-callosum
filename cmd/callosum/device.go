@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -16,12 +15,7 @@ import (
 )
 
 const deviceUsage = `Usage: callosum device invite [--socket PATH] NAME
-       callosum device redeem < invitation
-
-Invite asks the running host for a single-use invitation and writes it to
-stdout. Redeem reads an invitation from stdin, enrolls this device and writes
-its credential as JSON to stdout. Both outputs are secrets. Neither secret is
-taken as an argument.`
+       callosum device redeem < invitation`
 
 // maxInvitation bounds the invitation read from stdin.
 const maxInvitation = 4 << 10
@@ -29,27 +23,27 @@ const maxInvitation = 4 << 10
 // deviceCommand runs `callosum device SUBCOMMAND ...`. Invitations belong to
 // the serving host and package remote.
 func deviceCommand(args []string, out, errOut io.Writer) int {
-	if len(args) > 0 {
-		flags := flag.NewFlagSet("callosum device", flag.ContinueOnError)
-		flags.SetOutput(io.Discard) // Parse errors may echo a private argument.
-		var socket string
-		if args[0] == "invite" {
-			flags.StringVar(&socket, "socket", "", "")
-		}
-		err := flags.Parse(args[1:])
-		switch {
-		case args[0] == "help" || args[0] == "--help" || args[0] == "-h" || errors.Is(err, flag.ErrHelp):
-			_, _ = fmt.Fprintln(out, deviceUsage)
-			return 0
-		case err != nil:
-		case args[0] == "invite" && flags.NArg() == 1 && strings.TrimSpace(flags.Arg(0)) != "":
-			return inviteDevice(socket, flags.Arg(0), out, errOut)
-		case args[0] == "redeem" && flags.NArg() == 0:
-			return redeemInvitation(os.Stdin, out, errOut)
-		}
+	var cli struct {
+		Invite struct {
+			Socket string
+			Name   string `arg:""`
+		} `cmd:""`
+		Redeem struct{} `cmd:""`
 	}
-	_, _ = fmt.Fprintln(errOut, deviceUsage)
-	return 2
+	if len(args) > 0 && args[0] == "help" {
+		return printText(out, deviceUsage)
+	}
+	parsed, code := parseServiceSyntax(&cli, "callosum device", deviceUsage, args, out, errOut)
+	if parsed == nil {
+		return code
+	}
+	if parsed.Command() == "redeem" {
+		return redeemInvitation(os.Stdin, out, errOut)
+	}
+	if strings.TrimSpace(cli.Invite.Name) == "" {
+		return syntaxMisuse(errOut, deviceUsage)
+	}
+	return inviteDevice(cli.Invite.Socket, cli.Invite.Name, out, errOut)
 }
 
 func inviteDevice(socket, name string, out, errOut io.Writer) int {

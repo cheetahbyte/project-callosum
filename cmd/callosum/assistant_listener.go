@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -15,14 +14,7 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-func eventListener(args []string, in io.Reader, out, diag io.Writer) int {
-	flags := flag.NewFlagSet("listen-events", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
-	address := flags.String("listen", "", "")
-	stdin := flags.Bool("sources-stdin", false, "")
-	if flags.Parse(args) != nil || flags.NArg() != 0 || *address == "" || !*stdin {
-		return eventUsage(diag)
-	}
+func eventListener(address string, in io.Reader, out, diag io.Writer) int {
 	sources, err := readEventSources(in)
 	if err != nil {
 		return shown(err, diag)
@@ -30,7 +22,7 @@ func eventListener(args []string, in io.Reader, out, diag io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	var readyErr error
-	err = hostRuntime().ServeWebhooks(ctx, *address, sources, runtime.EventOptions{}, func(bound string) {
+	err = hostRuntime().ServeWebhooks(ctx, address, sources, runtime.EventOptions{}, func(bound string) {
 		_, readyErr = fmt.Fprintf(out, "listening=%s\n", bound)
 		if readyErr != nil {
 			stop()

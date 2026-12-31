@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"strconv"
@@ -14,71 +13,85 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-const hostSomaUsage = `Usage: callosum host soma --credential-file FILE status
-       callosum host soma --credential-file FILE connect [ENDPOINT]
-       callosum host soma --credential-file FILE enroll KEY [CREDENTIAL_EXPIRES_AT]
-       callosum host soma --credential-file FILE cancel SIGN_IN_ID
-       callosum host soma --credential-file FILE models
-       callosum host soma --credential-file FILE use [--effort E] UPSTREAM MODEL
-       callosum host soma --credential-file FILE use --account-default
-       callosum host soma --credential-file FILE disconnect
-
-Connect a paired personal host to Soma. FILE is as for host assistant.
-enroll starts delegated enrollment using the invitation's soma_key. Expiry
-is in Unix seconds (default 0, durable). It prints only public enrollment data.
-connect prints a code and the page to approve it on, as JSON, and returns;
-the host waits for the approval. status shows how it went. Without ENDPOINT
-the host keeps the one it uses. The Soma token is limited to inference,
-stays on the host and is never printed. The host uses the default model of
-your Soma account unless use sets another, which models lists. disconnect
-revokes only this host's token. For this computer, see: callosum soma --help.`
+type hostedSomaCLI struct {
+	CredentialFile string   `required:"" placeholder:"FILE"`
+	Status         struct{} `cmd:""`
+	Models         struct{} `cmd:""`
+	Disconnect     struct{} `cmd:""`
+	Connect        struct {
+		Endpoint string `arg:"" optional:""`
+	} `cmd:""`
+	Enroll struct {
+		Key                 string `arg:""`
+		CredentialExpiresAt string `arg:"" optional:""`
+	} `cmd:""`
+	Cancel struct {
+		SignInID string `arg:""`
+	} `cmd:""`
+	Use struct {
+		AccountDefault bool
+		Effort         string `placeholder:"E"`
+		Upstream       string `arg:"" optional:""`
+		Model          string `arg:"" optional:""`
+	} `cmd:""`
+}
 
 // hostSomaCommand runs `callosum host soma ...` against a paired host. The
 // sign-in belongs to the host; this prints what the host reports.
 func hostSomaCommand(args []string, in io.Reader, out, errOut io.Writer) int {
-	flags := flag.NewFlagSet("callosum host soma", flag.ContinueOnError)
-	flags.SetOutput(io.Discard) // Parse errors may echo a private argument.
-	file := flags.String("credential-file", "", "")
-	err := flags.Parse(args)
-	if errors.Is(err, flag.ErrHelp) {
-		return printText(out, hostSomaUsage)
+	var cli hostedSomaCLI
+	ctx, code := parseHostCLI("callosum host soma", &cli, args, out, errOut)
+	if ctx == nil {
+		return code
 	}
-	r, ok := parseSoma(flags.Args(), map[string][2]int{"status": {0, 0}, "connect": {0, 1}, "enroll": {1, 2}, "cancel": {1, 1}, "models": {0, 0}, "disconnect": {0, 0}})
-	if err != nil || strings.TrimSpace(*file) == "" || !ok {
-		_, _ = fmt.Fprintln(errOut, hostSomaUsage)
-		return 2
-	}
+	sub := ctx.Selected().Name
+	bad := hostBlankFlag(ctx)
 	var expiry int64
-	if r.sub == "enroll" {
-		if len(r.args) == 2 {
-			expiry, err = strconv.ParseInt(r.args[1], 10, 64)
+	switch sub {
+	case "enroll":
+		if ctx.Command() != "enroll <key>" {
+			var err error
+			expiry, err = strconv.ParseInt(cli.Enroll.CredentialExpiresAt, 10, 64)
+			bad = bad || err != nil || expiry < 0
 		}
-		if err != nil || expiry < 0 || !inference.CheckThumbprint(r.args[0]) {
-			_, _ = fmt.Fprintln(errOut, hostSomaUsage)
-			return 2
+		bad = bad || !inference.CheckThumbprint(cli.Enroll.Key)
+	case "cancel":
+		bad = bad || strings.TrimSpace(cli.Cancel.SignInID) == ""
+	case "connect":
+		bad = bad || ctx.Command() != "connect" && strings.TrimSpace(cli.Connect.Endpoint) == ""
+	case "use":
+		if cli.Use.AccountDefault {
+			bad = bad || ctx.Command() != "use" || hostFlags(ctx)["effort"]
+		} else {
+			bad = bad || blank([]string{cli.Use.Upstream, cli.Use.Model})
 		}
 	}
-	c, err := pairedClient(*file, in)
+	if bad {
+		return hostSyntaxError(errOut, hostContextSyntax(ctx))
+	}
+	c, err := pairedClient(cli.CredentialFile, in)
 	if err != nil {
 		_, _ = fmt.Fprintln(errOut, "callosum:", err)
 		return 1
 	}
 	defer c.CloseIdleConnections()
 	h := hostedAssistants{c: c, out: out, errOut: errOut}
-	switch r.sub {
+	switch sub {
 	case "enroll":
-		return enrollHostSoma(h, r.args[0], expiry)
+		return enrollHostSoma(h, cli.Enroll.Key, expiry)
 	case "models":
 		return showHosted(h, c.Models)
 	case "connect":
 		return showHosted(h, func(ctx context.Context) (runtime.SomaStatus, error) {
-			return c.SignInSoma(ctx, strings.Join(r.args, ""))
+			return c.SignInSoma(ctx, cli.Connect.Endpoint)
 		})
 	case "cancel":
-		return showHosted(h, func(ctx context.Context) (runtime.SomaStatus, error) { return c.CancelSomaSignIn(ctx, r.args[0]) })
+		return showHosted(h, func(ctx context.Context) (runtime.SomaStatus, error) {
+			return c.CancelSomaSignIn(ctx, cli.Cancel.SignInID)
+		})
 	case "use":
 		return showHosted(h, func(ctx context.Context) (runtime.SomaStatus, error) {
-			return c.ChooseSomaModel(ctx, r.upstream, r.model, r.effort)
+			return c.ChooseSomaModel(ctx, cli.Use.Upstream, cli.Use.Model, cli.Use.Effort)
 		})
 	case "disconnect":
 		return showHosted(h, c.DisconnectSoma)

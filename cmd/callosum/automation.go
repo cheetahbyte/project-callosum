@@ -3,16 +3,17 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
 	"os/signal"
+	"slices"
 	"strconv"
 	"sync"
 	"syscall"
 	"time"
 
+	"github.com/alecthomas/kong"
 	"github.com/cheetahbyte/project-callosum/internal/automation"
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
@@ -75,36 +76,44 @@ func automationCommand(args []string, out, errOut io.Writer) int {
 // parseAutomation parses the flags of automation run. Errors never repeat
 // an argument, which may be private.
 func parseAutomation(args []string) (req runtime.CommandRequest, help bool, err error) {
-	flags := flag.NewFlagSet("automation run", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
-	requestID := flags.String("request-id", "", "")
-	at := flags.String("at", "", "")
-	within := flags.Duration("start-within", 0, "")
-	timeout := flags.Duration("timeout", 0, "")
-	cwd := flags.String("cwd", "", "")
-	err = flags.Parse(args)
-	switch {
-	case errors.Is(err, flag.ErrHelp):
+	var flags struct {
+		RequestID   string `name:"request-id"`
+		At          string
+		StartWithin time.Duration
+		Timeout     time.Duration
+		Cwd         string
+	}
+	sep := slices.Index(args, "--")
+	prefix := args
+	if sep >= 0 {
+		prefix = args[:sep]
+	}
+	parser, e := kong.New(&flags, kong.NoDefaultHelp(), kong.Writers(io.Discard, io.Discard))
+	if e != nil {
+		panic(e)
+	}
+	if slices.Contains(prefix, "--help") || slices.Contains(prefix, "-h") {
 		return req, true, nil
-	case err != nil:
+	}
+	ctx, e := parser.Parse(prefix)
+	if e != nil {
 		return req, false, errAutomationUsage
 	}
-	argv := flags.Args()
-	if parsed := len(args) - len(argv); parsed == 0 || args[parsed-1] != "--" || len(argv) == 0 {
+	if sep < 0 || sep+1 == len(args) {
 		return req, false, errors.New("put the command after --, starting with the absolute path of its executable")
 	}
-	set := map[string]bool{}
-	flags.Visit(func(f *flag.Flag) { set[f.Name] = true })
+	argv := args[sep+1:]
+	set := commandFlags(ctx)
 	for _, name := range []string{"request-id", "at", "start-within", "timeout", "cwd"} {
 		if !set[name] {
 			return req, false, fmt.Errorf("--%s is required", name)
 		}
 	}
-	when, err := automation.ParseAt(*at)
+	when, err := automation.ParseAt(flags.At)
 	if err != nil {
 		return req, false, err
 	}
-	return runtime.CommandRequest{RequestID: *requestID, At: when, StartWithin: *within, Timeout: *timeout, Cwd: *cwd, Argv: argv}, false, nil
+	return runtime.CommandRequest{RequestID: flags.RequestID, At: when, StartWithin: flags.StartWithin, Timeout: flags.Timeout, Cwd: flags.Cwd, Argv: argv}, false, nil
 }
 
 func reportCommandEvent(w io.Writer, e runtime.CommandEvent) {

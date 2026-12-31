@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -28,76 +27,82 @@ const hostCallTimeout = 30 * time.Second
 // belong to package hosted and the runtime; this only translates the
 // command line and renders what the host reports.
 func hostCommand(args []string, out, errOut io.Writer) int {
+	const syntax = "Usage: callosum host serve|pair|list|revoke|assistant|soma|start|attach|status|cancel|bridge"
 	if len(args) == 0 {
-		_, _ = fmt.Fprintln(errOut, usage)
-		return 2
+		return hostSyntaxError(errOut, syntax)
 	}
-	if args[0] == "bridge" {
+	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
+		return printText(out, syntax)
+	}
+	switch args[0] {
+	case "bridge":
 		// The bridge is for programs: its request arrives on stdin and every
 		// answer, including a usage error, is a JSON line on stdout.
 		return hostBridge(args[1:], os.Stdin, out)
-	}
-	switch args[0] {
 	case "assistant":
 		return hostAssistantCommand(args[1:], os.Stdin, out, errOut)
 	case "soma":
 		return hostSomaCommand(args[1:], os.Stdin, out, errOut)
 	case "serve", "pair", "list", "revoke":
 		return hostAccessCommand(args[0], args[1:], out, errOut)
+	case "start", "attach", "status", "cancel":
+		return hostRunCommand(args[0], args[1:], out, errOut)
+	default:
+		return hostSyntaxError(errOut, syntax)
 	}
-	flags := flag.NewFlagSet("callosum host", flag.ContinueOnError)
-	flags.SetOutput(io.Discard) // Parse errors may echo a private argument.
-	socket := flags.String("socket", "", "")
-	var (
-		start     wire.StartRequest
-		requestID *string
-		timeout   *time.Duration
-		detach    *bool
-		after     *int64
-		minArgs   = 1
-	)
-	sub := args[0]
+}
+
+func hostRunCommand(sub string, args []string, out, errOut io.Writer) int {
+	var start struct {
+		Socket    string        `placeholder:"PATH"`
+		RequestID string        `placeholder:"ID"`
+		Timeout   time.Duration `placeholder:"DURATION"`
+		Detach    bool
+		Upstream  string `placeholder:"U"`
+		Model     string `placeholder:"M"`
+		Effort    string `placeholder:"E"`
+		Prompt    string `arg:""`
+	}
+	var attach struct {
+		Socket string `placeholder:"PATH"`
+		After  int64  `placeholder:"N"`
+		RunID  string `arg:""`
+	}
+	var run struct {
+		Socket string `placeholder:"PATH"`
+		RunID  string `arg:"" optional:""`
+	}
+	var grammar any
 	switch sub {
 	case "start":
-		flags.StringVar(&start.Upstream, "upstream", "", "")
-		flags.StringVar(&start.Model, "model", "", "")
-		flags.StringVar(&start.Effort, "effort", "", "")
-		requestID = flags.String("request-id", "", "")
-		timeout = flags.Duration("timeout", 0, "")
-		detach = flags.Bool("detach", false, "")
+		grammar = &start
 	case "attach":
-		after = flags.Int64("after", -1, "")
-	case "status":
-		minArgs = 0
-	case "cancel":
+		grammar = &attach
 	default:
-		_, _ = fmt.Fprintln(errOut, usage)
-		return 2
+		grammar = &run
 	}
-	err := flags.Parse(args[1:])
-	if errors.Is(err, flag.ErrHelp) {
-		return printUsage(out)
+	ctx, code := parseHostCLI("callosum host "+sub, grammar, args, out, errOut)
+	if ctx == nil {
+		return code
 	}
-	set := map[string]bool{}
-	bad := err != nil || flags.NArg() < minArgs || flags.NArg() > 1
-	flags.Visit(func(f *flag.Flag) {
-		set[f.Name] = true
-		bad = bad || strings.TrimSpace(f.Value.String()) == ""
-	})
-	bad = bad ||
-		set["request-id"] && !runtime.ValidRequestID(*requestID) ||
-		set["timeout"] && *timeout <= 0 ||
-		set["after"] && *after < 0
-	for _, arg := range flags.Args() {
-		bad = bad || strings.TrimSpace(arg) == ""
+	set := hostFlags(ctx)
+	socket := run.Socket
+	bad := hostBlankFlag(ctx)
+	switch sub {
+	case "start":
+		socket = start.Socket
+		bad = bad || strings.TrimSpace(start.Prompt) == "" || set["request-id"] && !runtime.ValidRequestID(start.RequestID) || set["timeout"] && start.Timeout <= 0
+	case "attach":
+		socket = attach.Socket
+		bad = bad || strings.TrimSpace(attach.RunID) == "" || set["after"] && attach.After < 0
+	default:
+		bad = bad || (sub == "cancel" || ctx.Command() != "") && strings.TrimSpace(run.RunID) == ""
 	}
 	if bad {
-		_, _ = fmt.Fprintln(errOut, usage)
-		return 2
+		return hostSyntaxError(errOut, hostContextSyntax(ctx))
 	}
-
 	rt := hostRuntime()
-	path, err := socketPath(rt, *socket)
+	path, err := socketPath(rt, socket)
 	if err != nil {
 		_, _ = fmt.Fprintln(errOut, "callosum:", err)
 		return 1
@@ -105,25 +110,24 @@ func hostCommand(args []string, out, errOut io.Writer) int {
 	h := hostClient{c: client.New(path), path: path, errOut: errOut}
 	switch sub {
 	case "start":
-		id := *requestID
+		id := start.RequestID
 		if id == "" {
 			id = rand.Text()
 		}
-		start.RequestID, start.Prompt, start.TimeoutMS = id, flags.Arg(0), timeout.Milliseconds()
-		return h.start(start, *detach, out)
+		return h.start(wire.StartRequest{RequestID: id, Prompt: start.Prompt, TimeoutMS: start.Timeout.Milliseconds(), Upstream: start.Upstream, Model: start.Model, Effort: start.Effort}, start.Detach, out)
 	case "attach":
 		from := client.Latest()
-		if *after >= 0 {
-			from = client.After(uint64(*after))
+		if set["after"] && attach.After >= 0 {
+			from = client.After(uint64(attach.After))
 		}
-		return h.attach(flags.Arg(0), from, out)
+		return h.attach(attach.RunID, from, out)
 	case "status":
-		if flags.NArg() == 0 {
+		if run.RunID == "" {
 			return h.host()
 		}
-		return h.status(flags.Arg(0))
+		return h.status(run.RunID)
 	default:
-		return h.cancel(flags.Arg(0))
+		return h.cancel(run.RunID)
 	}
 }
 

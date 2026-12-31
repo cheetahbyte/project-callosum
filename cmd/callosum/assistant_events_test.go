@@ -43,7 +43,7 @@ func TestAssistantEventListenerRequiresExplicitRegistration(t *testing.T) {
 	workspace(t)
 	for _, args := range [][]string{{"listen-events"}, {"listen-events", "--listen", "127.0.0.1:0"}, {"listen-events", "--sources-stdin"}, {"listen-events", "--secret", "private-value"}, {"events", "--source", "private-value"}, {"watch-build"}} {
 		out, diag, status := assistantRun(t, args...)
-		if status != 2 || out != "" || strings.Contains(diag, "private-value") || !strings.Contains(diag, "assistant listen-events") {
+		if status != 2 || out != "" || strings.Contains(diag, "private-value") || !strings.Contains(diag, "Usage: callosum assistant "+args[0]) {
 			t.Errorf("misuse %q: code %d, out %.60q, diag %.60q", args, status, out, diag)
 		}
 	}

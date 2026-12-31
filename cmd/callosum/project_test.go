@@ -148,6 +148,25 @@ func TestProjectCommandRejectsMisuse(t *testing.T) {
 	}
 }
 
+func TestProjectHelpAndPrivateParseErrors(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"create", "--help"}, "Usage: callosum project create NAME\n"},
+		{[]string{"agent", "remove", "-h"}, "Usage: callosum project agent remove ASSISTANT [PROJECT]\n"},
+	} {
+		out, diag, code := projectRun(t, tc.args...)
+		if code != 0 || diag != "" || out != tc.want {
+			t.Errorf("%v: status %d, stdout %q, stderr %q", tc.args, code, out, diag)
+		}
+	}
+	out, diag, code := projectRun(t, "chat", "--timeout", "private-value", "ada", "private-message")
+	if code != 2 || out != "" || !strings.HasPrefix(diag, "Usage:") || strings.Contains(diag, "private-") {
+		t.Fatalf("parse failure: status %d, stdout %q, stderr %q", code, out, diag)
+	}
+}
+
 func TestProjectChatUsesExplicitUpstreamWithoutShellDefault(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv("CALLOSUM_HOME", shortHome(t))
