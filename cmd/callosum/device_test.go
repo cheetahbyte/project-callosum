@@ -52,7 +52,15 @@ func TestDeviceInvitationIsRedeemedOnceForAWorkingCredential(t *testing.T) {
 	if code != 0 || len(strings.Fields(invitation)) != 1 {
 		t.Fatalf("invite exited %d with %d words: %s", code, len(strings.Fields(invitation)), inviteErr)
 	}
-	out, redeemErr, code := redeemDevice(t, invitation)
+	if len(invitation) > maxInvitation {
+		t.Fatal("fixture invitation exceeds the stdin limit")
+	}
+	padded := invitation + strings.Repeat(" ", maxInvitation-len(invitation))
+	overflowOut, overflowErr, code := redeemDevice(t, padded+"excess")
+	if code != 1 || overflowOut != "" || !strings.Contains(overflowErr, "invitation from stdin is too large") {
+		t.Fatalf("oversized invitation: exit %d, stderr %q", code, overflowErr)
+	}
+	out, redeemErr, code := redeemDevice(t, padded)
 	if code != 0 {
 		t.Fatalf("redeem exited %d: %s", code, redeemErr)
 	}

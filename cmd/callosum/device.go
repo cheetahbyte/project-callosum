@@ -62,9 +62,13 @@ func inviteDevice(socket, name string, out, errOut io.Writer) int {
 }
 
 func redeemInvitation(in io.Reader, out, errOut io.Writer) int {
-	text, err := io.ReadAll(io.LimitReader(in, maxInvitation))
+	text, err := io.ReadAll(io.LimitReader(in, maxInvitation+1))
 	if err != nil {
 		_, _ = fmt.Fprintln(errOut, "callosum: cannot read the invitation from stdin")
+		return 1
+	}
+	if len(text) > maxInvitation {
+		_, _ = fmt.Fprintln(errOut, "callosum: invitation from stdin is too large")
 		return 1
 	}
 	invitation, err := remote.ParseInvitation(string(text))
