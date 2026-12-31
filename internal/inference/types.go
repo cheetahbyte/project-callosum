@@ -104,6 +104,9 @@ type Config struct {
 	// previews of commands, paths and live output. Set it only for the client
 	// that started the run. It is not part of the Soma target.
 	Activity bool
+	// ParallelWorkspaceReads allows list, read, find and grep in a code
+	// batch to overlap. Set only when the workspace handler permits that.
+	ParallelWorkspaceReads bool
 }
 
 // Budget bounds one agent run. A zero field means no count limit; a negative field is an

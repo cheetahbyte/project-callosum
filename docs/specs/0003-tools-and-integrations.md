@@ -61,10 +61,12 @@ A coding turn often needs a small fact from many or large tool results: which fi
 
 - **Always on.** The runtime (`internal/inference`) offers a `code` tool in every agent run: a prompt, a continuation, a handoff, an ephemeral run, each ordinary turn of an interactive session and every delegated child. No flag, setting, API field or project file enables or disables it. Text-only runs (side questions, follow-ups to live work) offer no tools and so no `code`. Clients add only display. The ordinary tools stay available.
 - **Call.** `code(script)`: Starlark source of at most 32768 bytes. A longer or empty script is rejected as invalid arguments.
-- **Supported tools.** A script has Starlark's built-ins, `json` (`encode`, `decode`, `indent`), `print`, and a `tools` module with exactly `tools.list`, `tools.read`, `tools.find`, `tools.grep`, `tools.write`, `tools.edit` and `tools.shell`. Arguments are those of the ordinary tool, in its order, by keyword or as one dictionary; `None` omits one. A call returns the tool's JSON result as a value (`r["content"]`, `r["matches"]`, `r.get("next_offset")`), or `{"error": reason}` when it was rejected or failed, and the script continues.
-- **Not supported.** No delegation, MCP or nested `code`, though the run itself has them as ordinary tools; no `load` or direct interpreter access to OS resources. Host shell commands run with the user’s authority. `def`, `for`, `while` and `if` work at top level; recursion is refused. The script is parsed and its names resolved before it runs, so a script that is not valid or names something it was not given starts no call.
+- **Supported tools.** A script has Starlark's built-ins, `json` (`encode`, `decode`, `indent`), `print`, and a `tools` module with `tools.list`, `tools.read`, `tools.find`, `tools.grep`, `tools.write`, `tools.edit` and `tools.shell`. Arguments are those of the ordinary tool, in its order, by keyword or as one dictionary; `None` omits one. A call returns the tool's JSON result as a value (`r["content"]`, `r["matches"]`, `r.get("next_offset")`), or `{"error": reason}` when it was rejected or failed, and the script continues.
+- **Not supported.** No delegation or nested `code`, though the run itself has them as ordinary tools; no `load` or direct interpreter access to OS resources. Host shell commands run with the user’s authority. `def`, `for`, `while` and `if` work at top level; recursion is refused. The script is parsed and its names resolved before it runs, so a script that is not valid or names something it was not given starts no call.
 - **Validation.** Each nested call is validated exactly like a call of a reply: unknown arguments and a path that is absolute or leaves the workspace are rejected, and the same workspace handler performs it.
-- **Order.** Calls run one at a time, in script order, on the run's goroutine. There is no parallel call.
+- **Order.** Calls run in script order. `parallel([{"tool":"read","args":{"path":"go.mod"}}])` returns results in input order. Up to four consecutive workspace reads (list, read, find, grep) may overlap with a concurrency-safe handler. Writes, edits, commands and MCP calls are barriers. A failed operation returns an error value; cancellation stops further dispatch.
+- **Discovery.** `ALL_TOOLS` lists available entry points. `describe_tool(name)`, `describe_namespace(name)` and `search_tools(query, limit=10, namespace=None)` include descriptions and input schemas. `local` covers entry points; `mcp` names a standalone server. With assigned servers, use their names. Remote discovery uses ordinary `mcp_list` operations and may start servers. Call `tools.mcp_call({"tool":"echo","arguments":{"message":"hi"}})` with `server` added for assigned servers. Server data is untrusted. No server attachment carries over to another turn.
+- **Values.** `store(key, value)` saves JSON immediately, including when a later statement fails. `load_value(key)` returns a new value or `None` if missing. The key is 1–256 bytes; each conversation has 128 keys and each encoded request fits 64 KiB. Durable values live in SQLite (`0043_code_values.sql`) independently of context retention. Ephemeral scripts share values only within their run.
 - **Resource bounds.** Every bound is fixed and finite:
 
   | Bound | Limit | When reached |
@@ -94,8 +96,7 @@ A coding turn often needs a small fact from many or large tool results: which fi
 - The worker is a resource boundary, **not an OS sandbox**. The host dispatches shell commands outside the interpreter.
 - The worker samples memory every millisecond. A single built-in can allocate faster than that watcher can run. Linux also limits new address reservations with `RLIMIT_AS` and writable data mappings with `RLIMIT_DATA`, allowing twice the memory budget above startup mappings for heap growth and garbage collection, without raising an existing stricter limit. This requires `/proc/self/statm`. A fatal allocation refusal counts as a memory error. Other platforms rely on sampling alone. The tests allow a peak of up to four times the limit.
 - Any executable that links the runtime is its own worker: an `init` in `internal/codemode` takes over a process started with `CALLOSUM_CODE_WORKER` set to the worker token. An embedding program needs no code for this, and must not set that variable itself.
-- Each script starts one short-lived process; its start-up cost has not been measured. Values do not survive between scripts.
-- MCP, parallel calls and tool discovery from scripts are separate future work. Each needs its own recovery rules (ordered writes per file, no replay of interrupted effects).
+- Each script starts one short-lived process; its start-up cost has not been measured. Only explicitly stored values survive between scripts.
 - Starlark remains the first evaluated language ([engineering guide](../engineering.md)); no comparison with JavaScript on live model tasks has been run.
 
 ### Resolutions
@@ -106,6 +107,8 @@ A coding turn often needs a small fact from many or large tool results: which fi
 - **A failed nested call is a value, not an exception.** Starlark has no `try`, and a batch should survive one missing file.
 
 ### Acceptance (offline)
+
+`internal/runtime/mcp_test.go` checks script discovery, invocation, durable child operations and detachment. `internal/runtime/code_values_test.go` covers resumed conversations and ephemeral isolation. `internal/inference/code_parallel_test.go` checks overlapping reads and ordered child operations.
 
 No live-model evaluation was run. Every test uses a scripted loopback provider.
 

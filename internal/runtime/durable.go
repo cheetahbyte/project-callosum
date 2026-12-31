@@ -62,9 +62,11 @@ func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, as
 		return inference.Result{}, err
 	}
 	var call ToolCall
+	cfg.ParallelWorkspaceReads = false
 	if ws != nil {
 		defer func() { _ = ws.Close() }()
 		call = rt.wrap(ws.Call)
+		cfg.ParallelWorkspaceReads = rt.opt.Seams.WrapCall == nil
 	}
 	if prepareErr := rt.prepareTurnContext(ctx, &d, ws, emit); prepareErr != nil {
 		return inference.Result{}, prepareErr

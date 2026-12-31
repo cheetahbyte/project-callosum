@@ -1,6 +1,7 @@
 package inference
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -129,7 +130,7 @@ print(tools.shell("cat new.txt")["stdout"])`), codeCall("call-2", `print(write("
 	if m := sentResult(t, f, 1, "call-2"); !m.IsError {
 		t.Fatal("bare write succeeded")
 	}
-	if b, err := os.ReadFile(filepath.Join(dir, "new.txt")); err != nil || string(b) != "y" {
+	if b, err := fs.ReadFile(os.DirFS(dir), "new.txt"); err != nil || string(b) != "y" {
 		t.Fatalf("file: %q, %v", b, err)
 	}
 }

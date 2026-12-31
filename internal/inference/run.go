@@ -153,11 +153,13 @@ func (r *run) stream(ctx context.Context, p soma.Provider, req soma.Request) (so
 }
 
 type run struct {
-	obs    Observer
-	start  time.Time
-	budget Budget // effective limits, resolved once per run
-	watch  *watcher
-	shots  screenshots // used only by the goroutine running the run
+	parallelWorkspaceReads bool
+	obs                    Observer
+	start                  time.Time
+	budget                 Budget // effective limits, resolved once per run
+	watch                  *watcher
+	shots                  screenshots // used only by the goroutine running the run
+	codeValues             map[string]string
 
 	mu       sync.Mutex
 	res      Result

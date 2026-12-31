@@ -46,7 +46,7 @@ const (
 // Version 38 records assistant event rules and deliveries (spec 0095).
 // Version 39 records files attached to a reply (spec 0098).
 // Version 40 saves why a run ended without completing.
-const latestVersion = 42
+const latestVersion = 43
 
 // savedHistory is a version 7 store's agent run: one request and two
 // settled operations, the rows that branch schemas refer to.
@@ -115,7 +115,7 @@ func TestFreshStoreHasJobsCodeModeAndContextMasks(t *testing.T) {
 		t.Fatalf("version = %d, want %d", v, latestVersion)
 	}
 	db := rawDB(t, dir)
-	for _, name := range []string{"jobs", "jobs_by_workspace", "context_masks", "context_masks_by_run"} {
+	for _, name := range []string{"jobs", "jobs_by_workspace", "context_masks", "context_masks_by_run", "code_values"} {
 		var n int
 		must(t, db.QueryRowContext(t.Context(), "SELECT count(*) FROM sqlite_schema WHERE name = ?", name).Scan(&n))
 		if n != 1 {
