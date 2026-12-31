@@ -169,12 +169,14 @@ func (rt *Runtime) target(ctx context.Context, eff config.Effective, req Request
 	if err := inference.Validate(ctx, cfg, req.Prompt); err != nil {
 		return inference.Config{}, err
 	}
-	if err := inference.CheckEffort(ctx, cfg); err != nil {
+	window, err := inference.CheckModel(ctx, cfg)
+	if err != nil {
 		if ie, ok := errors.AsType[*inference.InputError](err); ok && ie.Field == "effort" {
 			return inference.Config{}, &RefusalError{Reason: RefusedEffort, Detail: ie.Message, Err: errors.New(ie.Message)}
 		}
 		return inference.Config{}, err
 	}
+	cfg.ContextWindow = window
 	return cfg, nil
 }
 

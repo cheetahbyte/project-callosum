@@ -90,7 +90,8 @@ type Config struct {
 	// Upstream names the upstream configured on the Soma server.
 	Upstream string
 	// Model is the upstream model ID.
-	Model string
+	Model         string
+	ContextWindow int
 	// Effort is the reasoning effort sent with every model request of the
 	// run: one of Efforts, or "" to send none and leave the upstream's
 	// default. Soma maps an effort a model does not support to another one

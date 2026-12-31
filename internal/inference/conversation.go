@@ -15,6 +15,14 @@ import (
 const MaxContextBytes = 4 << 20
 
 func DefaultContextBytes(model string) int {
+	return (Config{Model: model}).ContextBytes()
+}
+
+func (cfg Config) ContextBytes() int {
+	if cfg.ContextWindow > 0 {
+		return min(MaxContextBytes, lowWater(cfg.ContextWindow))
+	}
+	model := cfg.Model
 	switch strings.ReplaceAll(model, ".", "-") {
 	case "claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2":
 		return lowWater(1_000_000)
@@ -269,7 +277,7 @@ func RunConversation(ctx context.Context, cfg Config, runID string, prior []Turn
 	if err != nil {
 		return Result{}, err
 	}
-	return runText(ctx, cfg, runInput{runID: runID, msgs: msgs, size: size, limit: DefaultContextBytes(cfg.Model)}, obs)
+	return runText(ctx, cfg, runInput{runID: runID, msgs: msgs, size: size, limit: cfg.ContextBytes()}, obs)
 }
 
 // conversationInput validates the input of RunConversation and RunDurable

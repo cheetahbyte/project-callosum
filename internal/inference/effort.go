@@ -40,32 +40,37 @@ const (
 // *InputError (Field "effort", or the field of an invalid target) whose
 // message is safe to show.
 func CheckEffort(ctx context.Context, cfg Config) error {
+	_, err := CheckModel(ctx, cfg)
+	return err
+}
+
+func CheckModel(ctx context.Context, cfg Config) (int, error) {
 	if err := ValidateTarget(cfg); err != nil {
-		return err
+		return 0, err
 	}
 	if cfg.Effort == "" {
-		return nil
+		return 0, nil
 	}
 	models, reason := catalog(ctx, cfg)
 	if reason != "" {
-		return effortError("support for reasoning effort %s could not be verified: %s", cfg.Effort, reason)
+		return 0, effortError("support for reasoning effort %s could not be verified: %s", cfg.Effort, reason)
 	}
 	i := slices.IndexFunc(models, func(m config.ModelInfo) bool { return m.ID == cfg.Model })
 	if i < 0 {
-		return effortError("support for reasoning effort %s could not be verified: Soma does not list model %q for upstream %q", cfg.Effort, cfg.Model, cfg.Upstream)
+		return 0, effortError("support for reasoning effort %s could not be verified: Soma does not list model %q for upstream %q", cfg.Effort, cfg.Model, cfg.Upstream)
 	}
 	m := models[i]
 	levels := supportedEfforts(m)
 	if slices.Contains(levels, cfg.Effort) {
-		return nil
+		return m.ContextWindow, nil
 	}
 	if !slices.Contains(m.Levels(), cfg.Effort) {
 		if m.Reasoning != nil && !*m.Reasoning {
-			return effortError("model %q does not reason, so reasoning effort %s cannot apply; it supports only off", cfg.Model, cfg.Effort)
+			return 0, effortError("model %q does not reason, so reasoning effort %s cannot apply; it supports only off", cfg.Model, cfg.Effort)
 		}
-		return effortError("model %q does not support reasoning effort %s; it supports: %s", cfg.Model, cfg.Effort, strings.Join(levels, ", "))
+		return 0, effortError("model %q does not support reasoning effort %s; it supports: %s", cfg.Model, cfg.Effort, strings.Join(levels, ", "))
 	}
-	return effortError("Soma sends no reasoning effort to model %q for %s, so it would not apply", cfg.Model, cfg.Effort)
+	return 0, effortError("Soma sends no reasoning effort to model %q for %s, so it would not apply", cfg.Model, cfg.Effort)
 }
 
 // Check membership before WireEffort: Soma may otherwise substitute a nearby level.
