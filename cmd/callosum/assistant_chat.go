@@ -2,61 +2,35 @@ package main
 
 import (
 	"context"
-	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
-	"strings"
 
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-func assistantChatCommand(sub string, args []string, out, errOut io.Writer) int {
-	usage := `Usage: callosum assistant chat-show ID`
-	arity := 1
-	flags := flag.NewFlagSet("callosum assistant "+sub, flag.ContinueOnError)
-	flags.SetOutput(io.Discard) // Parse errors may echo a private argument.
-	var target choice
-	var skills skillFlags
+func assistantChatShow(id string, out, errOut io.Writer) int {
+	ctx, cancel := context.WithTimeout(context.Background(), inspectTimeout)
+	defer cancel()
+	view, err := hostRuntime().ReadAssistantChat(ctx, id)
+	if err != nil {
+		return shown(err, errOut)
+	}
+	return writeJSON(view, out, errOut)
+}
+
+func assistantChatCommand(c assistantChatArgs, out, errOut io.Writer) int {
+	target := choice{upstream: assistantValue(c.Upstream), model: assistantValue(c.Model), effort: assistantValue(c.Effort)}
 	var attachments attachFlags
-	var questions bool
-	if sub == "chat" {
-		usage = `Usage: callosum assistant chat [--upstream U] [--model M] [--effort E] [--skill NAME] [--attach FILE]... ID "message"`
-		arity = 2
-		flags.StringVar(&target.upstream, "upstream", "", "")
-		flags.StringVar(&target.model, "model", "", "")
-		flags.StringVar(&target.effort, "effort", "", "")
-		flags.Var(&skills, "skill", "")
-		flags.Var(&attachments, "attach", "")
-		flags.BoolVar(&questions, "questions", false, "")
-	}
-	err := flags.Parse(args)
-	if errors.Is(err, flag.ErrHelp) {
-		return printText(out, usage)
-	}
-	blankFlag := false
-	flags.Visit(func(f *flag.Flag) { blankFlag = blankFlag || strings.TrimSpace(f.Value.String()) == "" })
-	pos := flags.Args()
-	if err != nil || len(pos) != arity || blank(pos) || blankFlag || len(skills) > 1 {
-		_, _ = fmt.Fprintln(errOut, usage)
-		return 2
-	}
-
-	rt := hostRuntime()
-	if sub == "chat-show" {
-		ctx, cancel := context.WithTimeout(context.Background(), inspectTimeout)
-		defer cancel()
-		view, err := rt.ReadAssistantChat(ctx, pos[0])
-		if err != nil {
-			return shown(err, errOut)
+	for _, path := range c.Attach {
+		if err := attachments.Set(path); err != nil {
+			_, _ = fmt.Fprintln(errOut, "callosum: could not resolve attachment path")
+			return 2
 		}
-		return writeJSON(view, out, errOut)
 	}
-
-	_, code := localAgentChat(rt, "", pos[0], pos[1], runtime.AgentRunOptions{
-		Model: target.request(inference.Budget{}), Skill: skills.single(), Attachments: attachments, Questions: questions || os.Getenv("CALLOSUM_INTERACTIVE_QUESTIONS") == "1",
+	_, code := localAgentChat(hostRuntime(), "", c.ID, c.Message, runtime.AgentRunOptions{
+		Model: target.request(inference.Budget{}), Skill: skillFlags(c.Skill).single(), Attachments: attachments, Questions: c.Questions || os.Getenv("CALLOSUM_INTERACTIVE_QUESTIONS") == "1",
 	}, 0, out, errOut)
 	return code
 }

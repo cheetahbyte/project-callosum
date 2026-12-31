@@ -176,12 +176,26 @@ func TestServerProvisionsTwoIndependentRuntimes(t *testing.T) {
 
 func TestServerUsageErrorsProvisionNothing(t *testing.T) {
 	f := newFixtureServer(t)
-	for _, args := range [][]string{
-		{}, {"start"}, {"init"}, {"init", "127.0.0.1"}, {"init", "--address", "127.0.0.1", "extra"}, {"user"}, {"user", "add"},
-		{"user", "remove", "ada"}, {"user", "add", "ada", "ben"}, {"status", "ada"}, {"invite", "ada"}, {"invite", "ada", "mac", "extra"},
+	for _, tt := range []struct {
+		args []string
+		want string
+	}{
+		{nil, "init --address TAILSCALE_IP [--first-port PORT]"},
+		{[]string{"start"}, "init --address TAILSCALE_IP [--first-port PORT]"},
+		{[]string{"init"}, "init --address TAILSCALE_IP [--first-port PORT]"},
+		{[]string{"init", "127.0.0.1"}, "init --address TAILSCALE_IP [--first-port PORT]"},
+		{[]string{"init", "--address", "127.0.0.1", "extra"}, "init --address TAILSCALE_IP [--first-port PORT]"},
+		{[]string{"user"}, "user add NAME"},
+		{[]string{"user", "add"}, "user add NAME"},
+		{[]string{"user", "remove", "ada"}, "user add NAME"},
+		{[]string{"user", "add", "ada", "ben"}, "user add NAME"},
+		{[]string{"user", "add", " "}, "user add NAME"},
+		{[]string{"status", "ada"}, "status"},
+		{[]string{"invite", "ada"}, "invite NAME DEVICE"},
+		{[]string{"invite", "ada", "mac", "extra"}, "invite NAME DEVICE"},
 	} {
-		if out, diag, code := serverRun(args...); code != 2 || out != "" || !strings.Contains(diag, "Usage: callosum server init") {
-			t.Errorf("%q exited %d: %s%s", args, code, out, diag)
+		if out, diag, code := serverRun(tt.args...); code != 2 || out != "" || !strings.HasPrefix(diag, "Usage: callosum server "+tt.want+"\n") {
+			t.Errorf("%q exited %d: %s%s", tt.args, code, out, diag)
 		}
 	}
 	if _, err := os.Lstat(f.in.ConfigDir); !os.IsNotExist(err) {

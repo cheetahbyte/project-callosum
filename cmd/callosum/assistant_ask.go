@@ -12,24 +12,14 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-const assistantAskUsage = `Usage: callosum assistant ask NAME "prompt"`
-
-// assistantAsk takes only the arguments after "assistant ask".
-func assistantAsk(args []string, out, errOut io.Writer) int {
-	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
-		return printText(out, assistantAskUsage)
-	}
-	if len(args) != 2 || blank(args) {
-		_, _ = fmt.Fprintln(errOut, assistantAskUsage)
-		return 2
-	}
+func runAssistantAsk(name, prompt string, out, errOut io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	rt := hostRuntime()
 	var work runtime.AssistantWork
 	var ambiguous *runtime.AmbiguousResponsibilitiesError
 	code := streamRun(ctx, func(ctx context.Context, observe func(runtime.Event)) (inference.Result, error) {
-		w, result, err := rt.FollowUpByName(ctx, args[0], args[1], runtime.ResponsibilityFollowUpOptions{Observe: observe})
+		w, result, err := rt.FollowUpByName(ctx, name, prompt, runtime.ResponsibilityFollowUpOptions{Observe: observe})
 		work = w
 		ambiguous, _ = errors.AsType[*runtime.AmbiguousResponsibilitiesError](err)
 		return result, err

@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -14,32 +13,14 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/managed"
 )
 
-const serverUsage = `Usage: callosum server init --address TAILSCALE_IP [--first-port 8443]
-       callosum server user add NAME
-       callosum server status
-       callosum server invite NAME DEVICE
-       callosum server hub install NAME --listen IP:PORT
-       callosum server hub invite NAME DEVICE
-       callosum server hub status|computers|restart|uninstall NAME
-       callosum server hub list
+type serverNameArg struct {
+	Name string `arg:"" placeholder:"NAME"`
+}
 
-Provision separate personal runtimes on a Linux machine with systemd. All
-but the status commands need root. init records this machine's Tailscale address and
-starts nothing. user add creates a system account, private directories, a
-credentials file and a service on its own port, then starts it; repeat it to
-finish an interrupted attempt. Nothing existing is replaced or deleted.
-status shows each service as ready, starting, retrying, stopped, failed,
-missing or incomplete. invite writes one secret, single-use invitation for a
-ready runtime to stdout.
-
-hub manages the Computer hub of an existing user: a second service, run by
-the same account, that the person's Computers connect to. The hub runs
-from callosum. install starts it now and
-at boot; repeat it to finish an interrupted attempt. invite writes one
-secret, single-use pairing token for a Computer to stdout. restart
-invalidates unused tokens. uninstall keeps the pairings. A service
-definition that callosum would not have written is never changed. hub status
-and hub list do not need root. See docs/managed-hosting.md.`
+type serverInviteArgs struct {
+	Name   string `arg:"" placeholder:"NAME"`
+	Device string `arg:"" placeholder:"DEVICE"`
+}
 
 // managedInstallation is replaced only by tests.
 var managedInstallation = managed.System
@@ -47,50 +28,52 @@ var managedInstallation = managed.System
 // serverCommand runs `callosum server ...`. Package managed owns
 // provisioning; this function only parses and renders.
 func serverCommand(args []string, out, errOut io.Writer) int {
-	if len(args) == 0 {
-		return serverMisuse(errOut)
+	var cli struct {
+		Init struct {
+			Address   string `required:"" placeholder:"TAILSCALE_IP"`
+			FirstPort int    `default:"8443" placeholder:"PORT"`
+		} `cmd:""`
+		User struct {
+			Add serverNameArg `cmd:""`
+		} `cmd:""`
+		Status struct{}         `cmd:""`
+		Invite serverInviteArgs `cmd:""`
+		Hub    serverHubArgs    `cmd:""`
 	}
-	sub := args[0]
-	if sub == "--help" || sub == "-h" {
-		return printText(out, serverUsage)
-	}
-	if sub == "hub" {
-		return serverHubCommand(args[1:], out, errOut)
-	}
-	flags := flag.NewFlagSet("callosum server", flag.ContinueOnError)
-	flags.SetOutput(io.Discard) // Parse errors may echo a private argument.
-	var address string
-	var firstPort int
-	if sub == "init" {
-		flags.StringVar(&address, "address", "", "")
-		flags.IntVar(&firstPort, "first-port", 8443, "")
-	}
-	err := flags.Parse(args[1:])
-	if errors.Is(err, flag.ErrHelp) {
-		return printText(out, serverUsage)
-	}
-	pos := flags.Args()
-	if err != nil || blank(pos) {
-		return serverMisuse(errOut)
+	parsed, code := parseCLI("callosum server", &cli, args, out, errOut)
+	if parsed == nil {
+		return code
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	command := parsed.Selected().Path()
 	var act func(*managed.Installation) error
-	switch {
-	case sub == "init" && len(pos) == 0 && address != "":
-		act = func(in *managed.Installation) error {
-			return serverInit(ctx, in, address, firstPort, out)
+	switch command {
+	case "init":
+		if cli.Init.Address != "" {
+			act = func(in *managed.Installation) error {
+				return serverInit(ctx, in, cli.Init.Address, cli.Init.FirstPort, out)
+			}
 		}
-	case sub == "user" && len(pos) == 2 && pos[0] == "add":
-		act = func(in *managed.Installation) error { return serverAddUser(ctx, in, pos[1], out, errOut) }
-	case sub == "status" && len(pos) == 0:
+	case "user add":
+		if !blank([]string{cli.User.Add.Name}) {
+			act = func(in *managed.Installation) error { return serverAddUser(ctx, in, cli.User.Add.Name, out, errOut) }
+		}
+	case "status":
 		act = func(in *managed.Installation) error { return serverStatus(ctx, in, out) }
-	case sub == "invite" && len(pos) == 2:
-		act = func(in *managed.Installation) error { return serverInvite(ctx, in, pos[0], pos[1], out, errOut) }
+	case "invite":
+		if !blank([]string{cli.Invite.Name, cli.Invite.Device}) {
+			act = func(in *managed.Installation) error {
+				return serverInvite(ctx, in, cli.Invite.Name, cli.Invite.Device, out, errOut)
+			}
+		}
 	default:
-		return serverMisuse(errOut)
+		return serverHubCommand(ctx, parsed, cli.Hub, out, errOut)
 	}
-	return administer(sub != "status", act, errOut)
+	if act == nil {
+		return syntaxMisuse(errOut, contextSyntax(parsed))
+	}
+	return administer(command != "status", act, errOut)
 }
 
 // administer runs act on this machine's installation; root says whether it
@@ -105,11 +88,6 @@ func administer(root bool, act func(*managed.Installation) error, errOut io.Writ
 		return 1
 	}
 	return 0
-}
-
-func serverMisuse(errOut io.Writer) int {
-	_, _ = fmt.Fprintln(errOut, serverUsage)
-	return 2
 }
 
 func serverInit(ctx context.Context, in *managed.Installation, address string, firstPort int, out io.Writer) error {

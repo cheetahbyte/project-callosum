@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -71,6 +72,19 @@ func TestWorkspaceCreatePrintsJSON(t *testing.T) {
 		if out, _, code := runChild(t, dir, env, args...); code != 2 || out != "" {
 			t.Errorf("%v: status %d stdout %q, want usage error", args, code, out)
 		}
+	}
+}
+
+func TestWorkspaceHelpAndPrivateParseErrors(t *testing.T) {
+	var out, diag bytes.Buffer
+	code := workspaceCommand([]string{"cleanup", "restore", "--help"}, &out, &diag)
+	if code != 0 || diag.Len() != 0 || out.String() != "Usage: callosum workspace cleanup restore RETIREMENT_ID\n" {
+		t.Fatalf("help: status %d, stdout %q, stderr %q", code, &out, &diag)
+	}
+	out.Reset()
+	code = workspaceCommand([]string{"cleanup", "enable", "--grace", "private-value"}, &out, &diag)
+	if code != 2 || out.Len() != 0 || !strings.HasPrefix(diag.String(), "Usage:") || strings.Contains(diag.String(), "private-value") {
+		t.Fatalf("parse failure: status %d, stdout %q, stderr %q", code, &out, &diag)
 	}
 }
 

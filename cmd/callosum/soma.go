@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -14,81 +12,77 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-const somaUsage = `Usage: callosum soma [--json] status
-       callosum soma [--json] connect [ENDPOINT]
-       callosum soma [--json] models
-       callosum soma [--json] use [--effort E] UPSTREAM MODEL
-       callosum soma [--json] use --account-default
-       callosum soma [--json] disconnect
-
-Connect Callosum on this computer to your Soma account. It needs no running
-host. connect prints a page to approve and waits until you did; Ctrl-C
-cancels. Without ENDPOINT it uses the address already in use. The token is
-limited to inference, stays in CALLOSUM_HOME and is never printed. New work
-uses your Soma account's default model and effort unless use, a flag, the
-environment or a settings file chooses others. disconnect revokes only this
-computer's token. For a paired host, see: callosum host soma --help.`
-
-// somaRequest is a parsed soma command line, local or for a paired host.
-type somaRequest struct {
-	sub                     string
-	args                    []string
-	upstream, model, effort string // of use; all "" to follow the account
+type somaUseArgs struct {
+	AccountDefault bool
+	Effort         *string `placeholder:"E"`
+	Upstream       *string `arg:"" optional:"" placeholder:"UPSTREAM"`
+	Model          *string `arg:"" optional:"" placeholder:"MODEL"`
 }
 
-// parseSoma parses SUBCOMMAND ... of both soma commands.
-func parseSoma(args []string, arity map[string][2]int) (r somaRequest, ok bool) {
-	if len(args) == 0 {
+func (a somaUseArgs) request() (r somaRequest, ok bool) {
+	r.sub = "use"
+	if a.AccountDefault {
+		return r, a.Effort == nil && a.Upstream == nil && a.Model == nil
+	}
+	if a.Upstream == nil || a.Model == nil || blank([]string{*a.Upstream, *a.Model}) {
 		return r, false
 	}
-	r.sub, r.args = args[0], args[1:]
-	if r.sub == "use" {
-		flags := flag.NewFlagSet("use", flag.ContinueOnError)
-		flags.SetOutput(io.Discard)
-		account := flags.Bool("account-default", false, "")
-		flags.StringVar(&r.effort, "effort", "", "")
-		err := flags.Parse(r.args)
-		chosen := false
-		flags.Visit(func(f *flag.Flag) { chosen = chosen || f.Name == "effort" })
-		r.args = flags.Args()
-		switch {
-		case err != nil, chosen && strings.TrimSpace(r.effort) == "":
-			return r, false
-		case *account:
-			return r, !chosen && len(r.args) == 0
-		case len(r.args) != 2 || blank(r.args):
+	if a.Effort != nil {
+		if strings.TrimSpace(*a.Effort) == "" {
 			return r, false
 		}
-		r.upstream, r.model = r.args[0], r.args[1]
-		return r, true
+		r.effort = *a.Effort
 	}
-	limits, known := arity[r.sub]
-	return r, known && len(r.args) >= limits[0] && len(r.args) <= limits[1] && !blank(r.args)
+	r.upstream, r.model = *a.Upstream, *a.Model
+	return r, true
+}
+
+type somaRequest struct {
+	sub                     string
+	upstream, model, effort string // of use; all "" to follow the account
 }
 
 // somaCommand runs `callosum soma ...` on this computer's own runtime. The
 // runtime owns the sign-in; this process only stays until it ended.
 func somaCommand(args []string, out, errOut io.Writer) int {
-	flags := flag.NewFlagSet("callosum soma", flag.ContinueOnError)
-	flags.SetOutput(io.Discard) // Parse errors may echo a private argument.
-	asJSON := flags.Bool("json", false, "")
-	err := flags.Parse(args)
-	if errors.Is(err, flag.ErrHelp) {
-		return printText(out, somaUsage)
+	var cli struct {
+		JSON    bool
+		Status  struct{} `cmd:""`
+		Connect struct {
+			Endpoint *string `arg:"" optional:"" placeholder:"ENDPOINT"`
+		} `cmd:""`
+		Models     struct{}    `cmd:""`
+		Use        somaUseArgs `cmd:""`
+		Disconnect struct{}    `cmd:""`
 	}
-	r, ok := parseSoma(flags.Args(), map[string][2]int{"status": {0, 0}, "connect": {0, 1}, "models": {0, 0}, "disconnect": {0, 0}})
-	if err != nil || !ok {
-		_, _ = fmt.Fprintln(errOut, somaUsage)
-		return 2
+	parsed, code := parseCLI("callosum soma", &cli, args, out, errOut)
+	if parsed == nil {
+		return code
+	}
+	r := somaRequest{sub: parsed.Selected().Path()}
+	endpoint := ""
+	switch r.sub {
+	case "connect":
+		if cli.Connect.Endpoint != nil {
+			endpoint = *cli.Connect.Endpoint
+			if strings.TrimSpace(endpoint) == "" {
+				return syntaxMisuse(errOut, contextSyntax(parsed))
+			}
+		}
+	case "use":
+		var ok bool
+		if r, ok = cli.Use.request(); !ok {
+			return syntaxMisuse(errOut, contextSyntax(parsed))
+		}
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	rt := hostRuntime()
-	s := localSoma{c: rt.OpenSomaConnector(), asJSON: *asJSON, out: out, errOut: errOut}
+	s := localSoma{c: rt.OpenSomaConnector(), asJSON: cli.JSON, out: out, errOut: errOut}
 	defer s.c.Close()
 	switch r.sub {
 	case "connect":
-		return s.connect(ctx, strings.Join(r.args, ""))
+		return s.connect(ctx, endpoint)
 	case "models":
 		return s.models(rt.ModelCatalog(ctx))
 	case "use":

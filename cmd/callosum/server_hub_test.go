@@ -196,12 +196,25 @@ func TestServerHubPairsAComputerThatOutlivesReinstallation(t *testing.T) {
 
 func TestServerHubUsageErrors(t *testing.T) {
 	f := newFixtureServer(t)
-	for _, args := range [][]string{
-		{}, {"start", "ada"}, {"install", "ada"}, {"install", "--listen", "127.0.0.1:7777"}, {"install", "ada", "--listen", "127.0.0.1:7777", "extra"},
-		{"invite", "ada"}, {"invite", "ada", "mini", "extra"}, {"status"}, {"list", "ada"}, {"restart"}, {"uninstall"}, {"uninstall", "ada", "--listen", "x"},
+	for _, tt := range []struct {
+		args []string
+		want string
+	}{
+		{nil, "install --listen IP:PORT NAME"},
+		{[]string{"start", "ada"}, "install --listen IP:PORT NAME"},
+		{[]string{"install", "ada"}, "install --listen IP:PORT NAME"},
+		{[]string{"install", "--listen", "127.0.0.1:7777"}, "install --listen IP:PORT NAME"},
+		{[]string{"install", "ada", "--listen", "127.0.0.1:7777", "extra"}, "install --listen IP:PORT NAME"},
+		{[]string{"invite", "ada"}, "invite NAME DEVICE"},
+		{[]string{"invite", "ada", "mini", "extra"}, "invite NAME DEVICE"},
+		{[]string{"status"}, "status NAME"},
+		{[]string{"list", "ada"}, "list"},
+		{[]string{"restart"}, "restart NAME"},
+		{[]string{"uninstall"}, "uninstall NAME"},
+		{[]string{"uninstall", "ada", "--listen", "x"}, "uninstall NAME"},
 	} {
-		if out, diag, code := serverRun(append([]string{"hub"}, args...)...); code != 2 || out != "" || !strings.Contains(diag, "server hub install") {
-			t.Errorf("%q exited %d: %s%s", args, code, out, diag)
+		if out, diag, code := serverRun(append([]string{"hub"}, tt.args...)...); code != 2 || out != "" || !strings.HasPrefix(diag, "Usage: callosum server hub "+tt.want+"\n") {
+			t.Errorf("%q exited %d: %s%s", tt.args, code, out, diag)
 		}
 	}
 	if _, err := os.Lstat(f.in.ConfigDir); !os.IsNotExist(err) {

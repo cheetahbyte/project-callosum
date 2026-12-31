@@ -4,38 +4,50 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
-	"os"
-	"os/signal"
 	"strings"
-	"syscall"
 
+	"github.com/alecthomas/kong"
 	"github.com/cheetahbyte/project-callosum/internal/managed"
 )
 
-// serverHubCommand runs `callosum server hub ...`, see serverCommand.
-func serverHubCommand(args []string, out, errOut io.Writer) int {
-	if len(args) == 0 {
-		return serverMisuse(errOut)
+type serverHubArgs struct {
+	Install struct {
+		serverNameArg
+		Listen string `required:"" placeholder:"IP:PORT"`
+	} `cmd:""`
+	Invite    serverInviteArgs `cmd:""`
+	Computers serverNameArg    `cmd:""`
+	Status    serverNameArg    `cmd:""`
+	List      struct{}         `cmd:""`
+	Restart   serverNameArg    `cmd:""`
+	Uninstall serverNameArg    `cmd:""`
+}
+
+func serverHubCommand(ctx context.Context, parsed *kong.Context, args serverHubArgs, out, errOut io.Writer) int {
+	verb := parsed.Selected().Name
+	var pos []string
+	switch verb {
+	case "install":
+		pos = []string{args.Install.Name}
+	case "invite":
+		pos = []string{args.Invite.Name, args.Invite.Device}
+	case "computers":
+		pos = []string{args.Computers.Name}
+	case "status":
+		pos = []string{args.Status.Name}
+	case "restart":
+		pos = []string{args.Restart.Name}
+	case "uninstall":
+		pos = []string{args.Uninstall.Name}
 	}
-	verb := args[0]
-	if verb == "--help" || verb == "-h" {
-		return printText(out, serverUsage)
+	if blank(pos) {
+		return syntaxMisuse(errOut, contextSyntax(parsed))
 	}
-	pos, listen, err := hubArguments(verb, args[1:])
-	if errors.Is(err, flag.ErrHelp) {
-		return printText(out, serverUsage)
-	}
-	if err != nil || blank(pos) {
-		return serverMisuse(errOut)
-	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	act := hubAction(ctx, verb, pos, listen, out, errOut)
+	act := hubAction(ctx, verb, pos, args.Install.Listen, out, errOut)
 	if act == nil {
-		return serverMisuse(errOut)
+		return syntaxMisuse(errOut, contextSyntax(parsed))
 	}
 	return administer(verb != "status" && verb != "list", act, errOut)
 }
@@ -86,20 +98,6 @@ func hubAction(ctx context.Context, verb string, pos []string, listen string, ou
 		}
 	}
 	return nil
-}
-
-// hubArguments accepts --listen before and after NAME.
-func hubArguments(verb string, args []string) (pos []string, listen string, err error) {
-	flags := flag.NewFlagSet("callosum server hub", flag.ContinueOnError)
-	flags.SetOutput(io.Discard) // Parse errors may echo a private argument.
-	if verb == "install" {
-		flags.StringVar(&listen, "listen", "", "")
-	}
-	if err = flags.Parse(args); err == nil && verb == "install" && flags.NArg() > 0 {
-		pos = flags.Args()[:1]
-		err = flags.Parse(flags.Args()[1:])
-	}
-	return append(pos, flags.Args()...), listen, err
 }
 
 // printHubs prints hubs unless getting them failed with err.

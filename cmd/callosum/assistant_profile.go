@@ -6,29 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"strings"
 
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-func assistantProfileCommand(args []string, in io.Reader, out, errOut io.Writer) int {
-	const usage = "Usage: callosum assistant profile ID [--set]"
-	invalidUsage := func() int {
-		_, _ = fmt.Fprintln(errOut, usage)
-		return 2
-	}
-	if len(args) == 0 {
-		return invalidUsage()
-	}
-	id := args[0]
-	if len(args) == 1 && (id == "--help" || id == "-h") {
-		return printText(out, usage)
-	}
-	set := len(args) == 2 && args[1] == "--set"
-	if len(args) != 1 && !set || strings.TrimSpace(id) == "" || strings.HasPrefix(id, "-") {
-		return invalidUsage()
-	}
+func assistantProfileCommand(id string, set bool, in io.Reader, out, errOut io.Writer) int {
 	var replacement runtime.AssistantProfile
 	if set {
 		var err error

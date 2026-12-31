@@ -39,11 +39,11 @@ func TestReadReadinessJSON(t *testing.T) {
 
 func TestReadReadinessUsage(t *testing.T) {
 	dir := t.TempDir()
-	if out, diag, code := runChild(t, dir, nil, "--help"); code != 0 || !strings.Contains(out, "| readiness") || diag != "" {
-		t.Errorf("help: status %d, readiness missing from help: %t, stderr %q", code, !strings.Contains(out, "| readiness"), diag)
+	if out, diag, code := runChild(t, dir, nil, "read", "--help"); code != 0 || !strings.Contains(out, "callosum read readiness") || diag != "" {
+		t.Errorf("help: status %d, readiness missing from help: %t, stderr %q", code, !strings.Contains(out, "callosum read readiness"), diag)
 	}
 	for _, args := range [][]string{{"read", "readiness", "extra"}, {"--model", "model", "read", "readiness"}} {
-		if out, diag, code := runChild(t, dir, nil, args...); code != 2 || out != "" || !strings.Contains(diag, "| readiness") {
+		if out, diag, code := runChild(t, dir, nil, args...); code != 2 || out != "" || !strings.Contains(diag, "callosum read readiness") {
 			t.Errorf("%v: status %d stdout %q, want usage error with readiness in help", args, code, out)
 		}
 	}

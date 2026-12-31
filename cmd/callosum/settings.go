@@ -30,13 +30,6 @@ type choice struct {
 // skillFlags collects repeated --skill flags.
 type skillFlags []string
 
-func (s *skillFlags) String() string { return strings.Join(*s, ",") }
-
-func (s *skillFlags) Set(name string) error {
-	*s = append(*s, name)
-	return nil
-}
-
 // attachFlags collects repeated --attach flags as absolute paths.
 type attachFlags []string
 

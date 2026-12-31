@@ -12,11 +12,7 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-func watchCommand(args []string, out, errOut io.Writer) int {
-	if len(args) != 0 {
-		_, _ = fmt.Fprintln(errOut, assistantUsage)
-		return 2
-	}
+func watchCommand(out, errOut io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	err := hostRuntime().WatchAssistantResults(ctx, func(w runtime.AssistantResult) error {

@@ -6,6 +6,10 @@ Command-line usage and workflow reference for Project Callosum. For quick setup,
 
 With Go 1.27 or newer, run `mise run cli:install` or `./scripts/install-cli.sh` from the repository root to install `~/.local/bin/callosum` on macOS or Linux. No sudo required. Put `~/.local/bin` on your PATH (fish: `fish_add_path --prepend ~/.local/bin`) and run `callosum --help`. Repeat after pulling updates. This does not update the [managed server](managed-hosting.md).
 
+Use double dashes for long flags (`--model`, not `-model`). Use `--flag=-value` for a flag value that starts with a dash. Project chat, assign, and turn use `--request-id` instead of `--id`. Put prompt flags before the prompt. Use `--` before a literal prompt that begins with a dash or matches a command name, e.g. `callosum -- resume`.
+
+Bare `callosum` lists command groups and prompt flags. Use `callosum project --help` or `callosum project create --help` for narrower syntax. For top-level command completion, load `callosum completion fish | source` in Fish, `source <(callosum completion bash)` in Bash, or `source <(callosum completion zsh)` after `compinit` in Zsh.
+
 To build and test in the checkout instead:
 
 ```sh

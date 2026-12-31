@@ -4,12 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
 
+	"github.com/alecthomas/kong"
 	"github.com/cheetahbyte/project-callosum/internal/hosted"
 	"github.com/cheetahbyte/project-callosum/internal/hosted/client"
 	"github.com/cheetahbyte/project-callosum/internal/inference"
@@ -17,43 +17,33 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-const hostAccessUsage = `Usage: callosum host serve [--socket PATH] [--listen HOST:PORT [--tls-cert PATH --tls-key PATH]] [--soma-issuer URL --soma-account USER [--soma-request-signing]]
-       callosum host pair [--socket PATH] NAME
-       callosum host list [--socket PATH]
-       callosum host revoke [--socket PATH] NAME
+type hostServeFlags struct {
+	hostSocketFlags
+	Listen             string `placeholder:"HOST:PORT"`
+	TLSCert            string `placeholder:"PATH"`
+	TLSKey             string `placeholder:"PATH"`
+	SomaIssuer         string `placeholder:"URL"`
+	SomaAccount        string `placeholder:"USER"`
+	SomaRequestSigning bool
+}
 
-Network serving is opt-in and uses pinned TLS. Only the Unix socket can
-administer clients. Pair writes a secret enrollment once to stdout; keep
-it secure. No command takes the enrollment or token as an argument.
-Delegated Soma enrollment requires an issuer, an account and protected Soma key custody.
-Use --soma-request-signing for a Soma HTTPS proxy configured for request signing.`
+type hostNamedClient struct {
+	hostSocketFlags
+	Name string `arg:""`
+}
 
-func hostAccessCommand(sub string, args []string, out, errOut io.Writer) int {
-	flags := flag.NewFlagSet("callosum host "+sub, flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
-	socket := flags.String("socket", "", "")
-	var cfg hosted.RemoteConfig
-	var issuer, account string
-	var requestSigning bool
-	if sub == "serve" {
-		flags.StringVar(&cfg.Address, "listen", "", "")
-		flags.StringVar(&cfg.CertPath, "tls-cert", "", "")
-		flags.StringVar(&cfg.KeyPath, "tls-key", "", "")
-		flags.StringVar(&issuer, "soma-issuer", "", "")
-		flags.StringVar(&account, "soma-account", "", "")
-		flags.BoolVar(&requestSigning, "soma-request-signing", false, "")
+func (serve hostServeFlags) run(ctx *kong.Context, errOut io.Writer) int {
+	set := commandFlags(ctx)
+	issuer, account, requestSigning := serve.SomaIssuer, serve.SomaAccount, serve.SomaRequestSigning
+	if set["socket"] && strings.TrimSpace(serve.Socket) == "" ||
+		set["listen"] && strings.TrimSpace(serve.Listen) == "" ||
+		set["tls-cert"] != set["tls-key"] ||
+		set["tls-cert"] && (!set["listen"] || blank([]string{serve.TLSCert, serve.TLSKey})) {
+		return syntaxMisuse(errOut, contextSyntax(ctx))
 	}
-	err := flags.Parse(args)
-	if errors.Is(err, flag.ErrHelp) {
-		_, _ = fmt.Fprintln(out, hostAccessUsage)
-		return 0
-	}
-	if err != nil || !validAccessFlags(flags, sub) {
-		_, _ = fmt.Fprintln(errOut, hostAccessUsage)
-		return 2
-	}
+	cfg := hosted.RemoteConfig{Address: serve.Listen, CertPath: serve.TLSCert, KeyPath: serve.TLSKey}
 	var delegation *runtime.SomaDelegation
-	if issuer != "" || account != "" || requestSigning {
+	if set["soma-issuer"] || set["soma-account"] || requestSigning {
 		if !strings.HasPrefix(issuer, "https://") || inference.CheckEndpoint(issuer) != nil || strings.TrimSpace(account) == "" {
 			_, _ = fmt.Fprintln(errOut, "callosum: --soma-issuer must be an https URL and must be paired with a non-empty --soma-account; delegated enrollment requires protected Soma key custody")
 			return 2
@@ -70,15 +60,10 @@ func hostAccessCommand(sub string, args []string, out, errOut io.Writer) int {
 		delegation = &runtime.SomaDelegation{Issuer: issuer, Account: strings.TrimSpace(account), Keys: keys, RequestSigning: requestSigning}
 	}
 	rt := hostRuntimeWithDelegation(delegation)
-	path, err := socketPath(rt, *socket)
+	path, err := socketPath(rt, serve.Socket)
 	if err != nil {
 		_, _ = fmt.Fprintln(errOut, "callosum:", err)
 		return 1
-	}
-	if sub != "serve" {
-		c := client.New(path)
-		defer c.CloseIdleConnections()
-		return runHostAdmin(c, sub, flags.Arg(0), out, errOut)
 	}
 	var remoteCfg *hosted.RemoteConfig
 	if cfg.Address != "" {
@@ -87,24 +72,18 @@ func hostAccessCommand(sub string, args []string, out, errOut io.Writer) int {
 	return serveHost(rt, path, remoteCfg, errOut)
 }
 
-func validAccessFlags(flags *flag.FlagSet, sub string) bool {
-	want := 0
-	if sub == "pair" || sub == "revoke" {
-		want = 1
+func hostAdmin(cli *kong.Context, socket, name string, out, errOut io.Writer) int {
+	sub := cli.Selected().Name
+	if sub != "list" && strings.TrimSpace(name) == "" {
+		return syntaxMisuse(errOut, contextSyntax(cli))
 	}
-	if flags.NArg() != want || (want == 1 && strings.TrimSpace(flags.Arg(0)) == "") {
-		return false
+	path, err := socketPath(hostRuntime(), socket)
+	if err != nil {
+		_, _ = fmt.Fprintln(errOut, "callosum:", err)
+		return 1
 	}
-	set := map[string]bool{}
-	valid := true
-	flags.Visit(func(f *flag.Flag) {
-		set[f.Name] = true
-		valid = valid && strings.TrimSpace(f.Value.String()) != ""
-	})
-	return valid && set["tls-cert"] == set["tls-key"] && (!set["tls-cert"] || set["listen"])
-}
-
-func runHostAdmin(c *client.Client, sub, name string, out, errOut io.Writer) int {
+	c := client.New(path)
+	defer c.CloseIdleConnections()
 	ctx, cancel := context.WithTimeout(context.Background(), hostCallTimeout)
 	defer cancel()
 	switch sub {

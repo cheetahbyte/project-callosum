@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"flag"
-	"fmt"
 	"io"
 	"os"
 	"os/signal"
@@ -14,87 +12,84 @@ import (
 
 const createTimeout = 5 * time.Minute
 
+type workspacePathArgs struct {
+	Path string `arg:""`
+}
+
+type workspaceCLI struct {
+	Create struct {
+		Revision string `placeholder:"REV"`
+		Branch   string `placeholder:"NAME"`
+	} `cmd:""`
+	Cleanup struct {
+		Enable struct {
+			Target       string        `required:"" placeholder:"BRANCH"`
+			Grace        time.Duration `default:"24h" placeholder:"DURATION"`
+			DeleteBranch bool
+			GitHub       bool `name:"github"`
+		} `cmd:""`
+		Disable struct{}          `cmd:""`
+		Keep    workspacePathArgs `cmd:""`
+		Release workspacePathArgs `cmd:""`
+		Restore struct {
+			RetirementID string `arg:""`
+		} `cmd:""`
+	} `cmd:""`
+}
+
 func workspaceCommand(args []string, out, errOut io.Writer) int {
+	var cli workspaceCLI
+	parsed, code := parseCLI("callosum workspace", &cli, args, out, errOut)
+	if parsed == nil {
+		return code
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	ctx, cancel := context.WithTimeout(ctx, createTimeout)
 	defer cancel()
 	rt := hostRuntime()
-	flags := flag.NewFlagSet("workspace", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
 	var result any
 	var err error
-	switch {
-	case len(args) > 0 && args[0] == "create":
-		rev := flags.String("revision", "", "")
-		branch, ok := parseWorkspaceBranch(flags, args[1:])
-		if !ok {
-			return workspaceUsage(errOut)
-		}
-		if branch != "" {
-			result, err = rt.CreateNamedWorkspace(ctx, *rev, branch)
-		} else {
-			result, err = rt.CreateWorkspace(ctx, *rev)
-		}
-	case len(args) >= 2 && args[0] == "cleanup":
-		switch args[1] {
-		case "enable":
-			var policy runtime.WorkspaceCleanupPolicy
-			flags.StringVar(&policy.Target, "target", "", "")
-			flags.DurationVar(&policy.Grace, "grace", 24*time.Hour, "")
-			flags.BoolVar(&policy.DeleteBranch, "delete-branch", false, "")
-			flags.BoolVar(&policy.GitHub, "github", false, "")
-			if flags.Parse(args[2:]) != nil || flags.NArg() != 0 || policy.Target == "" || policy.Grace <= 0 {
-				return workspaceUsage(errOut)
-			}
-			policy.Enabled = true
-			result, err = rt.SetWorkspaceCleanup(ctx, policy)
-		case "disable":
-			if len(args) != 2 {
-				return workspaceUsage(errOut)
-			}
-			result, err = rt.SetWorkspaceCleanup(ctx, runtime.WorkspaceCleanupPolicy{})
-		case "keep", "release", "restore":
-			if len(args) != 3 || args[2] == "" {
-				return workspaceUsage(errOut)
-			}
-			switch args[1] {
-			case "keep":
-				err = rt.KeepWorkspace(ctx, args[2])
-			case "release":
-				err = rt.ReleaseWorkspace(ctx, args[2])
-			case "restore":
-				err = rt.RestoreWorkspace(ctx, args[2])
-			}
-			result = map[string]string{"action": args[1], "subject": args[2]}
+	action := parsed.Selected().Name
+	switch action {
+	case "create":
+		rev, branch := cli.Create.Revision, cli.Create.Branch
+		switch {
+		case branch != "":
+			result, err = rt.CreateNamedWorkspace(ctx, rev, branch)
+		case commandFlags(parsed)["branch"]:
+			return syntaxMisuse(errOut, contextSyntax(parsed))
 		default:
-			return workspaceUsage(errOut)
+			result, err = rt.CreateWorkspace(ctx, rev)
 		}
+	case "enable":
+		enable := cli.Cleanup.Enable
+		if enable.Target == "" || enable.Grace <= 0 {
+			return syntaxMisuse(errOut, contextSyntax(parsed))
+		}
+		result, err = rt.SetWorkspaceCleanup(ctx, runtime.WorkspaceCleanupPolicy{
+			Enabled: true, Target: enable.Target, Grace: enable.Grace, DeleteBranch: enable.DeleteBranch, GitHub: enable.GitHub,
+		})
+	case "disable":
+		result, err = rt.SetWorkspaceCleanup(ctx, runtime.WorkspaceCleanupPolicy{})
+	case "keep", "release", "restore":
+		subject, apply := cli.Cleanup.Keep.Path, rt.KeepWorkspace
+		if action == "release" {
+			subject, apply = cli.Cleanup.Release.Path, rt.ReleaseWorkspace
+		}
+		if action == "restore" {
+			subject, apply = cli.Cleanup.Restore.RetirementID, rt.RestoreWorkspace
+		}
+		if subject == "" {
+			return syntaxMisuse(errOut, contextSyntax(parsed))
+		}
+		err = apply(ctx, subject)
+		result = map[string]string{"action": action, "subject": subject}
 	default:
-		return workspaceUsage(errOut)
+		return syntaxMisuse(errOut, contextSyntax(parsed))
 	}
 	if err != nil {
 		return shown(err, errOut)
 	}
 	return writeJSON(result, out, errOut)
-}
-
-func workspaceUsage(errOut io.Writer) int {
-	_, _ = fmt.Fprintln(errOut, usage)
-	return 2
-}
-
-func parseWorkspaceBranch(flags *flag.FlagSet, args []string) (string, bool) {
-	var branch string
-	flags.Func("branch", "new local branch", func(name string) error {
-		if name == "" {
-			return flag.ErrHelp
-		}
-		branch = name
-		return nil
-	})
-	if flags.Parse(args) != nil || flags.NArg() != 0 {
-		return "", false
-	}
-	return branch, true
 }

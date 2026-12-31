@@ -111,7 +111,7 @@ const sampleSomaKey = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef01
 func TestHostSomaEnrollWrongUsage(t *testing.T) {
 	for _, args := range [][]string{{}, {"invalid"}, {sampleSomaKey, "tomorrow"}, {sampleSomaKey, "-1"}, {sampleSomaKey, "1", "extra"}} {
 		var out, diag bytes.Buffer
-		code := hostSomaCommand(append([]string{"--credential-file", "-", "enroll"}, args...), strings.NewReader(""), &out, &diag)
+		code := hostCommandInput(append([]string{"soma", "--credential-file", "-", "enroll"}, args...), strings.NewReader(""), &out, &diag)
 		if code != 2 || out.Len() != 0 || !strings.Contains(diag.String(), "enroll KEY") {
 			t.Errorf("enroll %v: exit %d, want usage error", args, code)
 		}
@@ -131,7 +131,7 @@ func TestHostServeSomaFlags(t *testing.T) {
 		{[]string{"--soma-issuer", "https://soma.example", "--soma-account", "ada"}, 1, "protected Soma key custody is unavailable"},
 	} {
 		var out, diag bytes.Buffer
-		if code := hostAccessCommand("serve", tc.args, &out, &diag); code != tc.code || !strings.Contains(diag.String(), tc.message) || out.Len() != 0 {
+		if code := hostCommand(append([]string{"serve"}, tc.args...), &out, &diag); code != tc.code || !strings.Contains(diag.String(), tc.message) || out.Len() != 0 {
 			t.Errorf("serve %v: exit %d, diagnostic %q", tc.args, code, diag.String())
 		}
 	}
@@ -202,7 +202,7 @@ func TestHostSomaEnrollUnavailableAndRedeemOmitsKey(t *testing.T) {
 		t.Fatal("redeem unexpectedly committed a key")
 	}
 	var out, diag bytes.Buffer
-	code := hostSomaCommand([]string{"--credential-file", "-", "enroll", sampleSomaKey}, strings.NewReader(credential), &out, &diag)
+	code := hostCommandInput([]string{"soma", "--credential-file", "-", "enroll", sampleSomaKey}, strings.NewReader(credential), &out, &diag)
 	if code != 3 || out.Len() != 0 || !strings.Contains(diag.String(), "not available") || requests.Load() != 0 {
 		t.Fatalf("enroll: exit %d, %d Soma requests; want exit 3 and no Soma requests", code, requests.Load())
 	}
@@ -215,12 +215,12 @@ func TestHostSomaEnrollPrintsPublicFieldsWithRedeemedKey(t *testing.T) {
 		t.Fatal("redeem omitted the invitation's Soma key")
 	}
 	var out, diag bytes.Buffer
-	if code := hostSomaCommand([]string{"--credential-file", "-", "enroll", sampleSomaKey}, strings.NewReader(credential), &out, &diag); code != 4 || out.Len() != 0 {
+	if code := hostCommandInput([]string{"soma", "--credential-file", "-", "enroll", sampleSomaKey}, strings.NewReader(credential), &out, &diag); code != 4 || out.Len() != 0 {
 		t.Fatalf("mismatched enrollment exited %d; want 4 and no output", code)
 	}
 	diag.Reset()
 	expiry := time.Now().Add(time.Hour).Unix()
-	if code := hostSomaCommand([]string{"--credential-file", "-", "enroll", key, strconv.FormatInt(expiry, 10)}, strings.NewReader(credential), &out, &diag); code != 0 || diag.Len() != 0 {
+	if code := hostCommandInput([]string{"soma", "--credential-file", "-", "enroll", key, strconv.FormatInt(expiry, 10)}, strings.NewReader(credential), &out, &diag); code != 0 || diag.Len() != 0 {
 		t.Fatalf("enroll exited %d or wrote a diagnostic", code)
 	}
 	var fields map[string]json.RawMessage

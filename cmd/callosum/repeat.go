@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -14,45 +13,31 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-func repeatCommand(args []string, out, errOut io.Writer) int {
-	sub := args[0]
-	flags := flag.NewFlagSet(sub, flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
-	var every, timeout time.Duration
-	if sub == "repeat" {
-		flags.DurationVar(&every, "every", 0, "")
-		flags.DurationVar(&timeout, "timeout", 0, "")
-	}
-	want := 0
-	if sub == "repeat" || sub == "unrepeat" {
-		want = 1
-	}
-	if flags.Parse(args[1:]) != nil || flags.NArg() != want || blank(flags.Args()) ||
-		sub == "repeat" && (every <= 0 || timeout <= 0) {
-		_, _ = fmt.Fprintln(errOut, assistantUsage)
-		return 2
-	}
-	rt := hostRuntime()
-	if sub == "serve" {
-		return serveRepeats(rt, errOut)
-	}
+func repeatCommand(c assistantRepeatArgs, out, errOut io.Writer) int {
 	ctx, cancel := context.WithTimeout(context.Background(), inspectTimeout)
 	defer cancel()
-	var err error
-	var schedules []runtime.RepeatSchedule
-	switch sub {
-	case "repeat":
-		var saved runtime.RepeatSchedule
-		saved, err = rt.Repeat(ctx, flags.Arg(0), every, timeout)
-		schedules = append(schedules, saved)
-	case "unrepeat":
-		err = rt.Unrepeat(ctx, flags.Arg(0))
-		if err == nil {
-			_, err = fmt.Fprintln(out, "schedule=removed")
-		}
-	case "repeats":
-		schedules, err = rt.Repeats(ctx)
+	saved, err := hostRuntime().Repeat(ctx, c.ID, c.Every, c.Timeout)
+	return printRepeats([]runtime.RepeatSchedule{saved}, err, out, errOut)
+}
+
+func unrepeatCommand(id string, out, errOut io.Writer) int {
+	ctx, cancel := context.WithTimeout(context.Background(), inspectTimeout)
+	defer cancel()
+	if err := hostRuntime().Unrepeat(ctx, id); err != nil {
+		_, _ = fmt.Fprintln(errOut, "callosum:", errText(err))
+		return 1
 	}
+	return printText(out, "schedule=removed")
+}
+
+func repeatsCommand(out, errOut io.Writer) int {
+	ctx, cancel := context.WithTimeout(context.Background(), inspectTimeout)
+	defer cancel()
+	schedules, err := hostRuntime().Repeats(ctx)
+	return printRepeats(schedules, err, out, errOut)
+}
+
+func printRepeats(schedules []runtime.RepeatSchedule, err error, out, errOut io.Writer) int {
 	if err != nil {
 		_, _ = fmt.Fprintln(errOut, "callosum:", errText(err))
 		return 1

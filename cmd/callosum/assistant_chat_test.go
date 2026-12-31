@@ -35,7 +35,7 @@ func TestAssistantChatUsage(t *testing.T) {
 		{[]string{"chat", "--model=", "id", "hello"}, 2},
 		{[]string{"chat", "--skill=", "id", "hello"}, 2},
 		{[]string{"chat", "--skill", "one", "--skill", "two", "id", "hello"}, 2},
-		{[]string{"chat", "id", "--model", "m", "hello"}, 2},
+		{[]string{"chat", "id", "--model", "m"}, 2},
 		{[]string{"chat", "--private-argument", "id", "hello"}, 2},
 	} {
 		out, diag, code := assistantRun(t, tc.args...)
@@ -60,7 +60,7 @@ func TestAssistantChatUsesSelectedTargetWithoutProviderDefaults(t *testing.T) {
 	t.Setenv("HOME", home)
 	putDesktopSkill(t, home, "review", "---\nname: review\ndescription: Review\n---\nUSER_REVIEW_BODY\n")
 	chatFixtureHost(t)
-	assistantOK(t, "chat", "--upstream", "alternate", "--model", "other-model", "--effort", "high", "--skill", "review", id, "hello")
+	assistantOK(t, "chat", "--upstream", "alternate", id, "--model", "other-model", "--effort", "high", "--skill", "review", "hello")
 	reqs := gateway.requests()
 	if len(reqs) != 1 || reqs[0].Model != "other-model" || reqs[0].Thinking != "high" || gateway.lastUpstream() != "alternate" {
 		t.Fatal("chat did not reach the selected model and upstream")
@@ -97,7 +97,7 @@ func TestAssistantChatShowsPersistentTranscriptAcrossDirectories(t *testing.T) {
 	env := append(gateway.env(), "CALLOSUM_HOME="+home)
 	dir := t.TempDir()
 	startSessionHost(t, dir, env)
-	out, diag, code = runChild(t, dir, env, "assistant", "chat", id, "-second message")
+	out, diag, code = runChild(t, dir, env, "assistant", "chat", id, "--", "-second message")
 	if code != 0 || out != "second reply" {
 		t.Fatalf("second chat: status %d, stdout %q, stderr %q", code, out, diag)
 	}

@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -13,18 +12,11 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-func commitWatchCommand(args []string, out, errOut io.Writer) int {
-	flags := flag.NewFlagSet("on-commit", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
-	timeout := flags.Duration("timeout", 0, "")
-	if flags.Parse(args) != nil || flags.NArg() != 1 || blank(flags.Args()) || flags.NFlag() != 0 && *timeout <= 0 {
-		_, _ = fmt.Fprintln(errOut, assistantUsage)
-		return 2
-	}
+func commitWatchCommand(c assistantTriggerWatchArgs, out, errOut io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	var writeErr error
-	err := hostRuntime().WatchCommits(ctx, flags.Arg(0), runtime.CommitWatchOptions{Timeout: *timeout}, func(e runtime.CommitWatchEvent) {
+	err := hostRuntime().WatchCommits(ctx, c.ID, runtime.CommitWatchOptions{Timeout: assistantValue(c.Timeout)}, func(e runtime.CommitWatchEvent) {
 		if writeErr == nil {
 			writeErr = printCommitEvent(out, errOut, e)
 			if writeErr != nil {

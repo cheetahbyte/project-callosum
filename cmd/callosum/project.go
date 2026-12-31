@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -12,123 +11,181 @@ import (
 	"strings"
 	"time"
 
+	"github.com/alecthomas/kong"
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-const projectUsage = `Usage: callosum project create NAME
-       callosum project attach NAME
-       callosum project list
-       callosum project status [NAME]
-       callosum project agent add|remove ASSISTANT [PROJECT]
-       callosum project chat [AGENT FLAGS] [--skill NAME] [--attach FILE]... ASSISTANT "message"
-       callosum project assign [AGENT FLAGS] [--name NAME] [--machine TARGET] [--worktree [--revision REV] [--branch NEW]] ASSISTANT "instruction"
-       callosum project takeover ASSISTANT CONVERSATION_ID
-       callosum project turn [AGENT FLAGS] ASSISTANT CONVERSATION_ID "message"
-       callosum project who CONVERSATION_ID
-       callosum project machine development|testing [local|COMPUTER/WORKSPACE|--clear]
+type projectNameArgs struct {
+	Name string `arg:""`
+}
 
-Agent flags: [--json] [--id ID] [--timeout DURATION] [--upstream U] [--model M] [--effort E]
+type projectAgentArgs struct {
+	Assistant string  `arg:""`
+	Project   *string `arg:"" optional:""`
+}
 
-A project is a named identity in CALLOSUM_HOME that spans the directories
-(checkouts) attached to it: create attaches the current directory, attach
-adds another one. A directory belongs to at most one project. Projects are
-optional: direct prompts work the same with or without one, and creating
-a project creates no agent.
-agent add makes an existing assistant (callosum assistant create) a project
-agent of PROJECT, by default the project of this directory; a project may have none, one or
-several, and each is addressed by name, without a coordinator. An agent
-keeps its memory to itself: its runs quote only its own
-memory. agent remove ends the association; the project, the agent's work
-and every conversation stay, also for direct work.
-assign starts independent work: one saved agent run of that agent in a new
-conversation in this directory unless --worktree provisions and attaches a
-clean linked checkout, optionally at a revision or on a new branch.
---name sets the thread title. --machine selects local, development, testing,
-or an exact paired COMPUTER/WORKSPACE. Roles are saved with project machine
-and used only when explicitly selected. Find the checkout in project status; use
-steer there to redirect the live run, or Ctrl-C here to cancel it.
-takeover makes the agent responsible for
-the next step of a saved conversation of this directory, started directly
-or by another agent; it starts nothing and earlier runs keep who did them.
-It is refused while the conversation has an active run: wait for that run
-to end. turn asks the responsible agent to take that next step as a new
-agent run; it never becomes a follow-up and is refused while a run is
-active. Direct resume still works in any conversation and stays direct.
---id names an assignment or turn so that resending it starts nothing new.
-chat, assign and turn stream like a prompt and end with an agent-run line on
-stderr; with --json they print one JSON object {"version","run"} instead
-of the answer. Every other subcommand prints one JSON object with a
-version field: the project, the project list, {"version","work"} for
-takeover, or the attribution of each run of a conversation for who.
-None of these except chat, assign and turn contacts a model.`
+type projectConversationArgs struct {
+	Assistant      string `arg:""`
+	ConversationID string `arg:""`
+}
 
-// projectCommand runs `callosum project ...`. Each subcommand is one call
-// into the runtime; this function only parses and renders.
+type projectRunFlags struct {
+	JSON       bool
+	runFlags   `embed:""`
+	modelFlags `embed:""`
+}
+
+type projectCLI struct {
+	Create projectNameArgs `cmd:""`
+	Attach projectNameArgs `cmd:""`
+	List   struct{}        `cmd:""`
+	Status struct {
+		Name *string `arg:"" optional:""`
+	} `cmd:""`
+	Agent struct {
+		Add    projectAgentArgs `cmd:""`
+		Remove projectAgentArgs `cmd:""`
+	} `cmd:""`
+	Chat struct {
+		Run       projectRunFlags `embed:""`
+		Questions bool
+		Skill     []string `sep:"none" placeholder:"NAME"`
+		Attach    []string `sep:"none" placeholder:"FILE"`
+		Assistant string   `arg:""`
+		Message   string   `arg:""`
+	} `cmd:""`
+	Assign struct {
+		Run         projectRunFlags `embed:""`
+		Name        string
+		Machine     string `placeholder:"TARGET"`
+		Worktree    bool
+		Revision    string `placeholder:"REV"`
+		Branch      string `placeholder:"NAME"`
+		Assistant   string `arg:""`
+		Instruction string `arg:""`
+	} `cmd:""`
+	Takeover projectConversationArgs `cmd:""`
+	Turn     struct {
+		Run          projectRunFlags         `embed:""`
+		Conversation projectConversationArgs `embed:""`
+		Message      string                  `arg:""`
+	} `cmd:""`
+	Who struct {
+		ConversationID string `arg:""`
+	} `cmd:""`
+	Machine struct {
+		Role   string  `arg:"" placeholder:"development|testing"`
+		Target *string `arg:"" optional:"" placeholder:"local|COMPUTER/WORKSPACE"`
+		Clear  bool
+	} `cmd:""`
+}
+
 func projectCommand(args []string, out, errOut io.Writer) int {
-	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" {
-		if len(args) == 0 {
-			_, _ = fmt.Fprintln(errOut, projectUsage)
-			return 2
+	var cli projectCLI
+	parsed, code := parseCLI("callosum project", &cli, args, out, errOut)
+	if parsed == nil {
+		return code
+	}
+	if parsed.Selected() == nil {
+		return syntaxMisuse(errOut, contextSyntax(parsed))
+	}
+	set := commandFlags(parsed)
+	sub := parsed.Selected().Name
+	var pos []string
+	switch sub {
+	case "create":
+		pos = []string{cli.Create.Name}
+	case "attach":
+		pos = []string{cli.Attach.Name}
+	case "status":
+		if cli.Status.Name != nil {
+			pos = []string{*cli.Status.Name}
 		}
-		return printText(out, projectUsage)
+	case "add", "remove":
+		agent := cli.Agent.Add
+		if sub == "remove" {
+			agent = cli.Agent.Remove
+		}
+		pos = []string{sub, agent.Assistant}
+		if agent.Project != nil {
+			pos = append(pos, *agent.Project)
+		}
+		sub = "agent"
+	case "agent":
+		return syntaxMisuse(errOut, contextSyntax(parsed))
+	case "who":
+		pos = []string{cli.Who.ConversationID}
+	case "takeover":
+		pos = []string{cli.Takeover.Assistant, cli.Takeover.ConversationID}
+	case "machine":
+		m := cli.Machine
+		if strings.TrimSpace(m.Role) == "" {
+			return syntaxMisuse(errOut, contextSyntax(parsed))
+		}
+		if set["clear"] && (!m.Clear || m.Target != nil) || m.Target != nil && strings.TrimSpace(*m.Target) == "" {
+			return syntaxMisuse(errOut, contextSyntax(parsed))
+		}
+		if m.Target == nil {
+			return projectMachine(m.Role, "", m.Clear, out, errOut)
+		}
+		return projectMachine(m.Role, *m.Target, true, out, errOut)
+	case "assign", "turn", "chat":
+		return runProjectCommand(&cli, parsed, sub, set, out, errOut)
 	}
-	sub := args[0]
-	if sub == "machine" {
-		return projectMachine(args[1:], out, errOut)
-	}
-	flags := flag.NewFlagSet("callosum project", flag.ContinueOnError)
-	flags.SetOutput(io.Discard) // Parse errors may echo a private argument.
-	questions := flags.Bool("questions", false, "")
-	asJSON := flags.Bool("json", false, "")
-	id := flags.String("id", "", "")
-	timeout := flags.Duration("timeout", 0, "")
-	upstream := flags.String("upstream", "", "")
-	model := flags.String("model", "", "")
-	effort := flags.String("effort", "", "")
-	worktree := flags.Bool("worktree", false, "")
-	revision := flags.String("revision", "", "")
-	machine := flags.String("machine", "", "")
-	name := flags.String("name", "", "")
-	branch := flags.String("branch", "", "")
-	var skills skillFlags
-	var attachments attachFlags
-	if sub == "chat" {
-		flags.Var(&skills, "skill", "")
-		flags.Var(&attachments, "attach", "")
-	}
-	err := flags.Parse(args[1:])
-	set := map[string]bool{}
-	flags.Visit(func(f *flag.Flag) { set[f.Name] = true })
-	pos := flags.Args()
-	agentRun := sub == "assign" || sub == "turn" || sub == "chat"
-	var allowed []string
-	if agentRun {
-		allowed = []string{"json", "id", "timeout", "upstream", "model", "effort"}
-	}
-	if sub == "chat" {
-		allowed = append(allowed, "skill", "attach", "questions")
-	}
-	if sub == "assign" {
-		allowed = append(allowed, "worktree", "revision", "branch", "name", "machine")
-	}
-	if err != nil || !validPlacementFlags(set, *worktree, *revision, *branch, *name, *machine) || len(skills) > 1 || set["skill"] && strings.TrimSpace(skills.single()) == "" || !projectArity(sub, pos) || !onlyFlags(set, allowed) || blank(pos) || invalidRunTimeout(set, *timeout) ||
-		set["id"] && strings.TrimSpace(*id) == "" || set["upstream"] && strings.TrimSpace(*upstream) == "" || set["model"] && strings.TrimSpace(*model) == "" || set["effort"] && strings.TrimSpace(*effort) == "" {
-		_, _ = fmt.Fprintln(errOut, projectUsage)
-		return 2
-	}
-	rt := hostRuntime()
-	if agentRun {
-		opt := runtime.AgentRunOptions{Questions: sub == "chat" && (*questions || os.Getenv("CALLOSUM_INTERACTIVE_QUESTIONS") == "1"), ID: *id, Name: *name, Machine: *machine, Placement: runtime.SessionPlacement{Worktree: *worktree, Revision: *revision, Branch: *branch}, Skill: skills.single(), Attachments: attachments, Model: choice{upstream: *upstream, model: *model, effort: *effort}.request(inference.Budget{})}
-		return projectAgentRun(rt, sub, pos, opt, *timeout, *asJSON, out, errOut)
+	if blank(pos) {
+		return syntaxMisuse(errOut, contextSyntax(parsed))
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), inspectTimeout)
 	defer cancel()
-	view, err := projectView(ctx, rt, sub, pos)
+	view, err := projectView(ctx, hostRuntime(), sub, pos)
 	if err != nil {
 		return projectFailed(err, errOut)
 	}
 	return writeJSON(view, out, errOut)
+}
+
+func runProjectCommand(cli *projectCLI, parsed *kong.Context, sub string, set map[string]bool, out, errOut io.Writer) int {
+	var pos []string
+	var run *projectRunFlags
+	var opt runtime.AgentRunOptions
+	switch sub {
+	case "assign":
+		a := cli.Assign
+		if !validPlacementFlags(set, a.Worktree, a.Revision, a.Branch, a.Name, a.Machine) {
+			return syntaxMisuse(errOut, contextSyntax(parsed))
+		}
+		pos, run = []string{a.Assistant, a.Instruction}, &a.Run
+		opt.Name, opt.Machine = a.Name, a.Machine
+		opt.Placement = runtime.SessionPlacement{Worktree: a.Worktree, Revision: a.Revision, Branch: a.Branch}
+	case "turn":
+		pos, run = []string{cli.Turn.Conversation.Assistant, cli.Turn.Conversation.ConversationID, cli.Turn.Message}, &cli.Turn.Run
+	default:
+		c := cli.Chat
+		if len(c.Skill) > 1 || set["skill"] && strings.TrimSpace(skillFlags(c.Skill).single()) == "" {
+			return syntaxMisuse(errOut, contextSyntax(parsed))
+		}
+		pos, run = []string{c.Assistant, c.Message}, &c.Run
+		opt.Skill = skillFlags(c.Skill).single()
+		opt.Questions = c.Questions || os.Getenv("CALLOSUM_INTERACTIVE_QUESTIONS") == "1"
+		var attachments attachFlags
+		for _, path := range c.Attach {
+			if attachments.Set(path) != nil {
+				return syntaxMisuse(errOut, contextSyntax(parsed))
+			}
+		}
+		opt.Attachments = attachments
+	}
+	if blank(pos) {
+		return syntaxMisuse(errOut, contextSyntax(parsed))
+	}
+
+	if invalidRunTimeout(set, run.Timeout) || set["request-id"] && strings.TrimSpace(run.RequestID) == "" || set["upstream"] && strings.TrimSpace(run.Upstream) == "" || set["model"] && strings.TrimSpace(run.Model) == "" || set["effort"] && strings.TrimSpace(run.Effort) == "" {
+		return syntaxMisuse(errOut, contextSyntax(parsed))
+	}
+	opt.ID = run.RequestID
+	opt.Model = choice{upstream: run.Upstream, model: run.Model, effort: run.Effort}.request(inference.Budget{})
+	return projectAgentRun(hostRuntime(), sub, pos, opt, run.Timeout, run.JSON, out, errOut)
 }
 
 func validPlacementFlags(set map[string]bool, worktree bool, revision, branch, name, machine string) bool {
@@ -137,25 +194,6 @@ func validPlacementFlags(set map[string]bool, worktree bool, revision, branch, n
 		(!set["branch"] || strings.TrimSpace(branch) != "") &&
 		(!set["name"] || strings.TrimSpace(name) != "") &&
 		(!set["machine"] || strings.TrimSpace(machine) != "")
-}
-
-// projectArity reports whether pos fits subcommand sub.
-func projectArity(sub string, pos []string) bool {
-	switch sub {
-	case "create", "attach", "who":
-		return len(pos) == 1
-	case "list":
-		return len(pos) == 0
-	case "status":
-		return len(pos) <= 1
-	case "agent":
-		return (len(pos) == 2 || len(pos) == 3) && (pos[0] == "add" || pos[0] == "remove")
-	case "assign", "takeover", "chat":
-		return len(pos) == 2
-	case "turn":
-		return len(pos) == 3
-	}
-	return false
 }
 
 // projectView performs a subcommand that starts no run and returns its
@@ -328,22 +366,14 @@ func writeJSON(v any, out, errOut io.Writer) int {
 	return 0
 }
 
-func projectMachine(args []string, out, errOut io.Writer) int {
-	if len(args) < 1 || len(args) > 2 || blank(args) {
-		_, _ = fmt.Fprintln(errOut, projectUsage)
-		return 2
-	}
+func projectMachine(role, target string, set bool, out, errOut io.Writer) int {
 	rt := hostRuntime()
-	if len(args) == 2 {
-		target := args[1]
-		if target == "--clear" {
-			target = ""
-		}
-		if err := rt.SetMachinePreference(args[0], target); err != nil {
+	if set {
+		if err := rt.SetMachinePreference(role, target); err != nil {
 			return projectFailed(err, errOut)
 		}
 	}
-	target, err := rt.MachinePreference(args[0])
+	target, err := rt.MachinePreference(role)
 	if err != nil {
 		return projectFailed(err, errOut)
 	}
@@ -351,5 +381,5 @@ func projectMachine(args []string, out, errOut io.Writer) int {
 		Version int    `json:"version"`
 		Role    string `json:"role"`
 		Target  string `json:"target"`
-	}{runtime.ReadVersion, args[0], target}, out, errOut)
+	}{runtime.ReadVersion, role, target}, out, errOut)
 }
