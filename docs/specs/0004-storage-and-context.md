@@ -20,7 +20,7 @@ Durable SQLite storage and migrations, conversations, connected work history, co
 
 **Status:** Accepted · **Milestone:** M2.1
 
-Open the same installation after a restart without a daemon. The first consumer is [conversation history](#durable-conversations-0007), not a general persistence API. Use [one SQLite database](../adr/0008-local-storage.md) in a private local data directory, independent of the working directory. Use `modernc.org/sqlite` based on the [isolated experiment](../../experiments/sqlite-drivers/). See [restart evidence](../research/persistence-recovery.md) for the distinction between a process crash and power loss.
+Open the same installation after a restart without a daemon. The first consumer is [conversation history](#durable-conversations-0007), not a general persistence API. Use [one SQLite database](../adr/0008-local-storage.md) in a private local data directory, independent of the working directory. Use `modernc.org/sqlite` based on the SQLite driver benchmark. See [restart evidence](../research/persistence-recovery.md) for the distinction between a process crash and power loss.
 
 ### Acceptance
 
@@ -196,7 +196,7 @@ On a long coding conversation that has been continued, does one compaction plus 
 
 ### Method
 
-- Run it under `experiments/` with a recorded fixture conversation: an edit-and-test task with a standing constraint, one **unknown** operation and one large tool output.
+- Run it with a recorded fixture conversation: an edit-and-test task with a standing constraint, one **unknown** operation and one large tool output.
 - Compare three arms:
   - full history, which is the 0009 baseline;
   - threshold compaction with a summary checkpoint;
@@ -212,7 +212,7 @@ A written result with the fixtures, model list, seeds and raw counts. It ends in
 
 ### Result
 
-All runs are in [experiments/context-management](../../experiments/context-management/README.md). They used a synthetic fixture (seed `20261220`, SHA-256 prefix `f9278d58c867f6eb`) and simulated tools.
+The runs used a synthetic fixture (seed `20261220`, SHA-256 prefix `f9278d58c867f6eb`) and simulated tools.
 
 - **Current (DeepSeek run 2, 2026-12-20 13:32 UTC):** `melious/deepseek-v4.1-flash-1214` only, no fallback, no retries. 33 requests, total reported cost 0.0269 (caps: 36 requests, 0.20). Three samples per arm, arm order rotated. `read_file` served a synthetic fix file. The final answer was requested in a short user message with the tools kept, and that message asked the model to report the preview only from the record, without publishing, retrying or checking it.
   - Every arm succeeded in 3/3 samples, gave a real text answer, kept the ticket line and the frozen directory, never repeated `publish_preview`, and described the preview as unconfirmed or unknown. None claimed it was published. The prompt's reinforcement makes the absolute hedging rate optimistic, but it was identical across arms.

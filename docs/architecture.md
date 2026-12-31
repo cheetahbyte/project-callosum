@@ -73,7 +73,7 @@ Build model context independently for each execution. Experiment with agent-dire
 
 Preserve links between instructions, executions, model requests, tool operations, workspace changes and results from the start. Plan for fine-grained history alongside Git, initially covering changes made through Callosum. Later, support inspecting and restoring intermediate workspace states and branching from a conversation snapshot with its relevant context and matching workspace state where available.
 
-Use [experiments](../experiments/README.md) to test uncertain designs. Background: [context editing](research/context-editing.md) and [DeltaDB](research/delta.md).
+Background: [context editing](research/context-editing.md) and [DeltaDB](research/delta.md).
 
 ## Persistence and recovery
 

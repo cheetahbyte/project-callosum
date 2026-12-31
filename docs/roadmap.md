@@ -39,7 +39,7 @@ Start with explicit, deterministic controls before model interpretation, delegat
 
 ## M2 · Continuity proposals
 
-**Complete.** Durable runs and explicit continuation are implemented. The [context experiment](../experiments/context-management/README.md) found no cost advantage for compaction on warm-cache DeepSeek. Keep full history within the configured limit; compaction remains experimental. At the limit, [older tool results are masked with recall](specs/0032-context-masking-and-recall.md) (M6).
+**Complete.** Durable runs and explicit continuation are implemented. The context experiment found no cost advantage for compaction on warm-cache DeepSeek. Keep full history within the configured limit; compaction remains experimental. At the limit, [older tool results are masked with recall](specs/0032-context-masking-and-recall.md) (M6).
 
 Start with a prompt, restart, inspect the exchange offline and send one follow-up. Deliver the no-tool parts of M2.2–M2.4 together before tackling side effects. Keep explicit ephemeral work independent of the database. The numbering groups behaviors, not release gates.
 

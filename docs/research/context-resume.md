@@ -33,6 +33,6 @@ Paths are relative to those revisions.
 
 ## Gaps
 
-- No Callosum store exists yet (`experiments/sqlite-drivers/` is untracked and unread here). The record shape belongs to the storage spec.
+- No Callosum store exists yet. The record shape belongs to the storage spec.
 - I did not verify live upstream behavior for a synthetic error result after an aborted reply. Prove it with a controlled endpoint (S `pkg/somatest/model`) before an opt-in live check.
 - The Claude Code held-session path (opaque resume vs. text replay) was read, not exercised.
