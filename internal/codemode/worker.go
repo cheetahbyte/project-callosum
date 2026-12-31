@@ -32,11 +32,13 @@ const watchInterval = time.Millisecond
 // Frame types. The host sends run, then one result per call; the worker
 // sends print and call frames and ends with done.
 const (
-	frameRun    = "run"
-	frameCall   = "call"
-	frameResult = "result"
-	framePrint  = "print"
-	frameDone   = "done"
+	frameRun         = "run"
+	frameCall        = "call"
+	frameBatch       = "batch"
+	frameBatchResult = "batch_result"
+	frameResult      = "result"
+	framePrint       = "print"
+	frameDone        = "done"
 )
 
 // maxFrameBytes bounds one message between host and worker.
@@ -50,8 +52,10 @@ type frame struct {
 	Tools  []Tool  `json:"tools,omitempty"`
 	Limits *Limits `json:"limits,omitempty"`
 	// call
-	Name string          `json:"name,omitempty"`
-	Args json.RawMessage `json:"args,omitempty"`
+	Name    string          `json:"name,omitempty"`
+	Args    json.RawMessage `json:"args,omitempty"`
+	Calls   []Invocation    `json:"calls,omitempty"`
+	Results []Outcome       `json:"results,omitempty"`
 	// Text is printed output (print), a call's result (result) or the
 	// script's failure (done; empty when it ended normally).
 	Text      string `json:"text,omitempty"`
@@ -121,26 +125,33 @@ func serve(in io.Reader, out io.Writer) int {
 	go watch(limits, clock)
 
 	broken := false
-	call := func(name string, args json.RawMessage) (string, bool, error) {
+
+	exchange := func(request frame, responseType string) (frame, error) {
 		clock.wait(true)
 		defer clock.wait(false)
-		if writeFrame(out, frame{Type: frameCall, Name: name, Args: args}) != nil {
-			broken = true
-			return "", false, errors.New("the host is gone")
+		if writeFrame(out, request) == nil {
+			res, err := readFrame(in)
+			if err == nil && res.Type == responseType {
+				return res, nil
+			}
 		}
-		res, err := readFrame(in)
-		if err != nil || res.Type != frameResult {
-			broken = true
-			return "", false, errors.New("the host is gone")
-		}
-		return res.Text, res.Failed, nil
+		broken = true
+		return frame{}, errors.New("the host is gone")
+	}
+	call := func(name string, args json.RawMessage) (string, bool, error) {
+		res, err := exchange(frame{Type: frameCall, Name: name, Args: args}, frameResult)
+		return res.Text, res.Failed, err
+	}
+	batch := func(calls []Invocation) ([]Outcome, error) {
+		res, err := exchange(frame{Type: frameBatch, Calls: calls}, frameBatchResult)
+		return res.Results, err
 	}
 	emit := func(text string, truncated bool) {
 		if writeFrame(out, frame{Type: framePrint, Text: text, Truncated: truncated}) != nil {
 			broken = true
 		}
 	}
-	steps, scriptErr := evaluate(req.Script, req.Tools, limits, call, emit)
+	steps, scriptErr := evaluate(req.Script, req.Tools, limits, call, batch, emit)
 	if broken {
 		return exitProtocol
 	}

@@ -15,7 +15,6 @@ import (
 // Limits of the code tool.
 const (
 	codeTool        = "code"
-	maxNestedCalls  = 64         // calls made by all scripts of one run
 	maxScriptBytes  = 32 << 10   // one script's source
 	maxScriptSteps  = 10_000_000 // Starlark steps of one script
 	maxScriptOutput = 56 << 10   // printed bytes kept of one script
@@ -29,27 +28,13 @@ const (
 )
 
 var (
-	errNestedLimit = fmt.Errorf("this run's limit of %d nested tool calls is spent; the call was not started", maxNestedCalls)
 	errNestedSteer = errors.New(steeredResult)
 	errNestedStore = errors.New("work history could not be saved")
 )
 
-// scriptTools offers nestedTools to a script, with each tool's arguments
-// in canonical order.
-var scriptTools = func() []codemode.Tool {
-	out := make([]codemode.Tool, len(nestedTools.specs))
-	for i, s := range nestedTools.specs {
-		out[i].Name = s.Name
-		for _, f := range toolFields[s.Name] {
-			out[i].Params = append(out[i].Params, f.name)
-		}
-	}
-	return out
-}()
-
 // runScript evaluates the script of code call c. Every call the script
-// makes is validated and decided like a call of a reply, charged to the
-// run's nested-call budget, and performed as its own operation under the
+// makes is validated and decided like a call of a reply, counted and
+// performed as its own operation under the
 // code operation info. It returns the code call's result; stopped reports
 // that work history could not be saved, and nothing more may run.
 func (r *run) runScript(ctx context.Context, s runInput, reqID string, c toolCall, info *ToolInfo, call toolHandler) (text string, isErr bool, outcome ToolOutcome, stopped bool) {
@@ -57,35 +42,51 @@ func (r *run) runScript(ctx context.Context, s runInput, reqID string, c toolCal
 		Script string `json:"script"`
 	}
 	_ = json.Unmarshal(c.args, &a)
+	offered, tools := codeCatalog(s)
 	n := 0
-	nested := func(ctx context.Context, name string, raw json.RawMessage) (string, bool, error) {
-		r.mu.Lock()
-		spent := r.res.NestedCalls >= maxNestedCalls
-		r.mu.Unlock()
-		if spent {
-			return "", false, errNestedLimit
-		}
-		// The call ID holds the code operation's ID, which the model never
-		// sees, so it cannot collide with a call ID of the reply.
-		nc := newCall(codeTool+"/"+info.OperationID+"/"+strconv.Itoa(n), name, n, raw, nestedTools)
+
+	next := func(name string, raw json.RawMessage) toolCall {
+		// The parent operation ID is never shown to the model, so this call
+		// ID cannot collide with a call ID from a reply.
+		nc := newCall(codeTool+"/"+info.OperationID+"/"+strconv.Itoa(n), name, n, raw, offered)
 		nc.parent = info.OperationID
 		n++
-		res, status := r.perform(ctx, s, reqID, nc, call)
+		return nc
+	}
+	outcomeOf := func(ctx context.Context, nc toolCall, res performed, status opStatus) (codemode.Outcome, error) {
 		switch {
 		case status == opSteered:
 			r.notStarted(nc)
-			return "", false, errNestedSteer
+			return codemode.Outcome{}, errNestedSteer
 		case status == opStopped:
 			stopped = true
-			return "", false, errNestedStore
-		case res.outcome == ToolCancelled || ctx.Err() != nil:
-			return "", false, context.Cause(ctx)
+			return codemode.Outcome{}, errNestedStore
+		case ctx.Err() != nil:
+			return codemode.Outcome{}, context.Cause(ctx)
+		case res.outcome == ToolCancelled:
+			return codemode.Outcome{}, context.Canceled
 		case strings.HasSuffix(res.text, truncationMarker):
-			return fmt.Sprintf("the result exceeded %d bytes; ask for less", maxResultBytes), true, nil
+			return codemode.Outcome{Text: fmt.Sprintf("the result exceeded %d bytes; ask for less", maxResultBytes), Failed: true}, nil
 		}
-		return res.text, res.isErr, nil
+		return codemode.Outcome{Text: res.text, Failed: res.isErr}, nil
 	}
-	res, err := codemode.Run(ctx, a.Script, scriptTools, nested, codemode.Limits{Steps: maxScriptSteps, OutputBytes: maxScriptOutput, MemoryBytes: maxScriptMemory, Compute: maxScriptCompute})
+	nested := func(ctx context.Context, name string, raw json.RawMessage) (string, bool, error) {
+		if name == "__store" || name == "__load_value" {
+			return r.codeValue(ctx, s, name, raw)
+		}
+		nc := next(name, raw)
+		res, status := r.perform(ctx, s, reqID, nc, call)
+		value, err := outcomeOf(ctx, nc, res, status)
+		return value.Text, value.Failed, err
+	}
+	batch := func(ctx context.Context, invocations []codemode.Invocation) ([]codemode.Outcome, error) {
+		calls := make([]toolCall, len(invocations))
+		for i, invocation := range invocations {
+			calls[i] = next(invocation.Name, invocation.Args)
+		}
+		return r.performCodeBatch(ctx, s, reqID, calls, call, outcomeOf)
+	}
+	res, err := codemode.RunWithBatch(ctx, a.Script, tools, nested, batch, codemode.Limits{Steps: maxScriptSteps, OutputBytes: maxScriptOutput, MemoryBytes: maxScriptMemory, Compute: maxScriptCompute})
 	text = res.Output
 	if res.Truncated {
 		info.Truncated = true

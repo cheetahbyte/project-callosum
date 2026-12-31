@@ -571,5 +571,6 @@ func (rt *Runtime) runEphemeral(ctx context.Context, req Request, emit func(Even
 		defer remote.Close()
 		tools.Remote = remote
 	}
+	cfg.ParallelWorkspaceReads = rt.opt.Seams.WrapCall == nil
 	return inference.RunEphemeral(ctx, cfg, req.Prompt, progress, tools)
 }

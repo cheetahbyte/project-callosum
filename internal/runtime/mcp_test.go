@@ -220,3 +220,39 @@ func TestRuntimeMCPRecoveryNeverReplaysTheLostCall(t *testing.T) {
 		t.Fatalf("MCP log = %q", got)
 	}
 }
+
+func TestScriptMCPDiscoveryAndCallAreScopedToOneTurn(t *testing.T) {
+	rt, _, _ := host(t, runtime.Seams{})
+	def, _ := mcpDefinition(t)
+	g := newScripted(t, func(n int, req wire.Request) string {
+		switch n {
+		case 0:
+			return calls(callBlock("nested", "code", codeArgs(t, `print(describe_tool("record")["name"])
+print(tools.mcp_call("record", {"note":"script"})["status"])`)))
+		case 1:
+			if got := resultOf(req, "nested"); got != "record\nok\n" {
+				t.Errorf("MCP script: %q", got)
+			}
+		case 2:
+			return calls(callBlock("catalog", "code", codeArgs(t, `print("mcp_call" in ALL_TOOLS, search_tools("record",namespace="mcp"))`)))
+		case 3:
+			if got := resultOf(req, "catalog"); got != "False []\n" {
+				t.Errorf("unattached: %q", got)
+			}
+		}
+		return answer("done")
+	})
+	var seen events
+	res, err := rt.Run(deadline(t), runtime.Request{Model: g.model(), Prompt: "use server", MCPServerFile: def}, seen.observe)
+	if err != nil || res.Outcome != inference.OutcomeCompleted || res.NestedCalls != 2 {
+		t.Fatalf("attached turn: %+v %v", res, err)
+	}
+	rec, err := rt.RunRecord(t.Context(), res.RunID)
+	if got := operations(rec); err != nil || !slices.Equal(got, []string{"code:allowed:ok:none", "mcp_list:allowed:ok:untracked", "mcp_call:allowed:ok:untracked"}) {
+		t.Fatalf("operations: %v %v", got, err)
+	}
+	next, err := rt.Run(deadline(t), runtime.Request{Model: g.model(), Prompt: "without server", Conversation: seen.accepted(t).ConversationID}, nil)
+	if err != nil || next.Outcome != inference.OutcomeCompleted || next.NestedCalls != 0 || len(g.requests()) != 4 {
+		t.Fatalf("unattached turn: %+v %v", next, err)
+	}
+}

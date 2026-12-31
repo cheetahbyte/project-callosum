@@ -20,7 +20,7 @@ var fileOptions = &syntax.FileOptions{Set: true, While: true, TopLevelControl: t
 // nested call through the host, and emit sends printed text to it. steps
 // reports a script stopped at the step limit; otherwise err is the host's
 // refusal to go on or the script's own failure with its position.
-func evaluate(script string, tools []Tool, limits Limits, call func(string, json.RawMessage) (string, bool, error), emit func(string, bool)) (bool, error) {
+func evaluate(script string, tools []Tool, limits Limits, call func(string, json.RawMessage) (string, bool, error), batch func([]Invocation) ([]Outcome, error), emit func(string, bool)) (bool, error) {
 	out := &output{limit: limits.OutputBytes, emit: emit}
 	members := starlark.StringDict{}
 	var hostErr error
@@ -47,6 +47,8 @@ func evaluate(script string, tools []Tool, limits Limits, call func(string, json
 		"json":  starlarkjson.Module,
 		"tools": &starlarkstruct.Module{Name: "tools", Members: members},
 	}
+	installParallel(predeclared, tools, batch)
+	installValues(predeclared, call)
 	thread := &starlark.Thread{
 		Name:  "code",
 		Print: func(_ *starlark.Thread, msg string) { out.line(msg) },
@@ -58,6 +60,9 @@ func evaluate(script string, tools []Tool, limits Limits, call func(string, json
 		th.Cancel("too many steps")
 	}
 
+	if err := installDiscovery(thread, tools, predeclared); err != nil {
+		return false, err
+	}
 	_, err := starlark.ExecFileOptions(fileOptions, thread, "script", script, predeclared)
 	switch {
 	case err == nil:
@@ -81,6 +86,12 @@ func scriptError(err error) error {
 
 // encodeArgs builds the JSON arguments object of one call.
 func encodeArgs(t Tool, args starlark.Tuple, kwargs []starlark.Tuple) (json.RawMessage, error) {
+	if len(args) == 1 && len(kwargs) == 0 {
+		if d, ok := args[0].(*starlark.Dict); ok {
+			args = nil
+			kwargs = d.Items()
+		}
+	}
 	if len(args) > len(t.Params) {
 		return nil, fmt.Errorf("tools.%s takes at most %d positional arguments (%s), got %d", t.Name, len(t.Params), strings.Join(t.Params, ", "), len(args))
 	}
@@ -91,22 +102,9 @@ func encodeArgs(t Tool, args starlark.Tuple, kwargs []starlark.Tuple) (json.RawM
 			return fmt.Errorf("tools.%s got argument %q more than once", t.Name, name)
 		}
 		seen[name] = true
-		var enc []byte
-		switch v := v.(type) {
-		case starlark.NoneType:
-			return nil
-		case starlark.String:
-			enc, _ = json.Marshal(string(v))
-		case starlark.Bool:
-			enc, _ = json.Marshal(bool(v))
-		case starlark.Int:
-			n, ok := v.Int64()
-			if !ok {
-				return fmt.Errorf("tools.%s argument %q is out of range", t.Name, name)
-			}
-			enc, _ = json.Marshal(n)
-		default:
-			return fmt.Errorf("tools.%s argument %q must be a string, integer, boolean or None, not %s", t.Name, name, v.Type())
+		enc, err := encodeArgument(t, name, v)
+		if err != nil || enc == nil {
+			return err
 		}
 		if b.Len() > 0 {
 			b.WriteByte(',')
@@ -126,12 +124,46 @@ func encodeArgs(t Tool, args starlark.Tuple, kwargs []starlark.Tuple) (json.RawM
 		}
 	}
 	for _, kv := range kwargs {
-		name, _ := starlark.AsString(kv[0]) // keyword names are always strings
+		name, ok := starlark.AsString(kv[0])
+		if !ok {
+			return nil, fmt.Errorf("tools.%s argument names must be strings", t.Name)
+		}
 		if err := add(name, kv[1]); err != nil {
 			return nil, err
 		}
 	}
 	return json.RawMessage("{" + b.String() + "}"), nil
+}
+
+func encodeArgument(t Tool, name string, v starlark.Value) ([]byte, error) {
+	var enc []byte
+	switch v := v.(type) {
+	case *starlark.Dict:
+		if t.Name != "mcp_call" || name != "arguments" {
+			return nil, fmt.Errorf("tools.%s argument %q cannot be a dict", t.Name, name)
+		}
+		encoded, err := starlark.Call(&starlark.Thread{}, starlarkjson.Module.Members["encode"], starlark.Tuple{v}, nil)
+		if err != nil {
+			return nil, err
+		}
+		raw, _ := starlark.AsString(encoded)
+		enc = []byte(raw)
+	case starlark.NoneType:
+		return nil, nil
+	case starlark.String:
+		enc, _ = json.Marshal(string(v))
+	case starlark.Bool:
+		enc, _ = json.Marshal(bool(v))
+	case starlark.Int:
+		n, ok := v.Int64()
+		if !ok {
+			return nil, fmt.Errorf("tools.%s argument %q is out of range", t.Name, name)
+		}
+		enc, _ = json.Marshal(n)
+	default:
+		return nil, fmt.Errorf("tools.%s argument %q must be a string, integer, boolean or None, not %s", t.Name, name, v.Type())
+	}
+	return enc, nil
 }
 
 // decodeResult returns a tool result as a Starlark value when it is JSON,

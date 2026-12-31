@@ -6,8 +6,8 @@
 // The script sees Starlark's own built-ins, json, print and a tools module
 // with one function per offered Tool. It has no load, filesystem, network,
 // environment, clock or process access: every such effect is a tools call,
-// which the host performs and accounts for in call. Calls run one at a time
-// on the goroutine that called Run.
+// which the host performs and accounts for. Direct calls run one at a time;
+// parallel hands a batch to the host and preserves the order of its outcomes.
 //
 // The interpreter runs in a worker process of its own, never in the
 // caller's: a copy of the running executable, started without inheriting
@@ -50,8 +50,10 @@ var (
 // its arguments in positional order; any argument may also be passed by
 // keyword.
 type Tool struct {
-	Name   string   `json:"name"`
-	Params []string `json:"params"`
+	Description string          `json:"description,omitempty"`
+	Schema      json.RawMessage `json:"schema,omitempty"`
+	Name        string          `json:"name"`
+	Params      []string        `json:"params"`
 }
 
 // Call performs one nested tool call with args, a JSON object of the
@@ -94,6 +96,11 @@ const maxArgsBytes = 64 << 10
 // as returned, ctx's error after cancellation, ErrSteps, ErrMemory,
 // ErrTime, ErrWorker, or the script's own failure with its position.
 func Run(ctx context.Context, script string, tools []Tool, call Call, limits Limits) (Result, error) {
+	return RunWithBatch(ctx, script, tools, call, nil, limits)
+}
+
+// RunWithBatch delegates parallel calls to batch, or invokes call serially if batch is nil.
+func RunWithBatch(ctx context.Context, script string, tools []Tool, call Call, batch Batch, limits Limits) (Result, error) {
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
 	}
@@ -119,13 +126,13 @@ func Run(ctx context.Context, script string, tools []Tool, call Call, limits Lim
 				return res, ErrWorker // the worker caps its output; more is a broken worker
 			}
 		case frameCall:
-			answer := frame{Type: frameResult}
-			var hostErr error
-			if answer.Text, answer.Failed, hostErr = call(ctx, f.Name, f.Args); hostErr != nil {
-				return res, hostErr
+			if err := w.replyCall(ctx, f, call); err != nil {
+				return res, err
 			}
-			if len(answer.Text) > maxFrameBytes/2 {
-				answer.Text, answer.Failed = "the result is too large for a script", true
+		case frameBatch:
+			answer, err := answerBatch(ctx, f.Calls, call, batch)
+			if err != nil {
+				return res, err
 			}
 			if err := writeFrame(w.in, answer); err != nil {
 				return res, w.ended(ctx)
@@ -142,6 +149,20 @@ func Run(ctx context.Context, script string, tools []Tool, call Call, limits Lim
 			return res, ErrWorker
 		}
 	}
+}
+
+func (w *worker) replyCall(ctx context.Context, req frame, call Call) error {
+	text, failed, err := call(ctx, req.Name, req.Args)
+	if err != nil {
+		return err
+	}
+	if len(text) > maxFrameBytes/2 {
+		text, failed = "the result is too large for a script", true
+	}
+	if err := writeFrame(w.in, frame{Type: frameResult, Text: text, Failed: failed}); err != nil {
+		return w.ended(ctx)
+	}
+	return nil
 }
 
 // worker is the interpreter process of one Run.

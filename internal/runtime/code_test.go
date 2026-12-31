@@ -64,6 +64,7 @@ for p in ["a.txt", "b.txt", "../outside.txt"]:
         print(p, "failed")
         continue
     kept += [l for l in r["content"].splitlines() if l.startswith("keep")]
+tools.write({"path":"kept.txt", "content":str(kept)})
 print(kept)
 `
 	gateway := newScripted(t, func(n int, _ wire.Request) string {
@@ -74,7 +75,7 @@ print(kept)
 	})
 	var seen events
 	res, err := rt.Run(deadline(t), runtime.Request{Prompt: "filter", Model: gateway.model(), Retain: true}, seen.observe)
-	if err != nil || res.Outcome != inference.OutcomeCompleted || res.ToolCalls != 1 || res.NestedCalls != 3 {
+	if err != nil || res.Outcome != inference.OutcomeCompleted || res.ToolCalls != 1 || res.NestedCalls != 4 {
 		t.Fatalf("run: %+v, %v", res, err)
 	}
 	const want = "../outside.txt failed\n[\"keep one\", \"keep two\"]\n"
@@ -94,14 +95,14 @@ print(kept)
 		}
 		progress = append(progress, tool.Name+":"+string(tool.Outcome)+":"+tool.ParentID)
 	}
-	if parent == "" || !slices.Equal(progress, []string{"read:ok:" + parent, "read:ok:" + parent, "read:rejected:" + parent, "code:ok:"}) {
+	if parent == "" || !slices.Equal(progress, []string{"read:ok:" + parent, "read:ok:" + parent, "read:rejected:" + parent, "write:ok:" + parent, "code:ok:"}) {
 		t.Fatalf("progress = %v under %q", progress, parent)
 	}
 	rec, err := rt.RunRecord(t.Context(), res.RunID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := nested(rec, parent); !slices.Equal(got, []string{"code:allowed:ok", "<read:allowed:ok", "<read:allowed:ok", "<read:rejected:rejected"}) {
+	if got := nested(rec, parent); !slices.Equal(got, []string{"code:allowed:ok", "<read:allowed:ok", "<read:allowed:ok", "<read:rejected:rejected", "<write:allowed:ok"}) {
 		t.Fatalf("operations = %v", got)
 	}
 	if len(rec.Calls) != 1 || rec.Calls[0].Tool != "code" || rec.Calls[0].OperationID != parent {
