@@ -13,13 +13,10 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/hosted/wire"
 )
 
-// Phases of a tool operation. One that is finished stays finished.
 const (
-	ToolStarted  = "started"
-	ToolRunning  = "running" // repeated while a long operation works
-	ToolFinished = "finished"
-	// ToolUnsettled is an operation without a recorded result in a run that
-	// ended. It may have taken effect.
+	ToolStarted   = "started"
+	ToolRunning   = "running"
+	ToolFinished  = "finished"
 	ToolUnsettled = wire.PhaseUnsettled
 )
 
@@ -29,28 +26,17 @@ const (
 )
 
 type (
-	// ToolOperation is the latest state of one tool operation: a Tool with
-	// its Seq, StartedAt and Effect, which are empty for an operation known
-	// only from live events.
 	ToolOperation = wire.ToolOperation
-	// ToolPage is one page of a run's operations.
-	ToolPage struct {
+	ToolPage      struct {
 		Operations []ToolOperation
-		Next       int64 // continues as after; 0 at the end
+		Next       int64
 	}
-	// RunState is everything Track knows about a run: its View and its tool
-	// operations in the order they started. The zero value is ready. It
-	// can be saved as JSON and tracked again later.
 	RunState struct {
 		View
 		Tools []ToolOperation
 	}
 )
 
-// Tools reads a page of a run's tool operations, in the order they started,
-// also after a host restart. Begin with after 0 and continue with Next until it
-// is 0. limit is at most 500; 0 selects the host's default of 200. Track reads
-// the pages by itself.
 func (c *Client) Tools(ctx context.Context, runID string, after int64, limit int) (ToolPage, error) {
 	if runID == "" {
 		return ToolPage{}, errors.New("empty run ID")
@@ -66,18 +52,6 @@ func (c *Client) Tools(ctx context.Context, runID string, after int64, limit int
 	return ToolPage{Operations: page.Operations, Next: page.Next}, nil
 }
 
-// Track follows a run like Follow and keeps state complete, tools included. A
-// snapshot means that events were missed; Track then reads the operations from
-// the host before it goes on, so state.Tools holds each operation of the run
-// once. It continues from what state holds: pass the same state to resume after
-// detaching, a lost host or a restart.
-//
-// fn, which may be nil, sees each frame after state includes it. An error from
-// fn detaches and is returned; that frame is not delivered again. Only Track may
-// change state while it runs.
-//
-// Recovery yields the latest state of each operation, not every missed event.
-// See the guide for the details that are lost.
 func (c *Client) Track(ctx context.Context, runID string, state *RunState, fn func(Frame) error) error {
 	from := Latest()
 	if state.RunID != "" {
@@ -108,8 +82,6 @@ func (c *Client) Track(ctx context.Context, runID string, state *RunState, fn fu
 	return err
 }
 
-// recoverTools returns known brought up to date from the host. It rereads only
-// what can have changed: everything after the leading finished operations.
 func (c *Client) recoverTools(ctx context.Context, runID string, known []ToolOperation) ([]ToolOperation, error) {
 	settled, after := 0, int64(0)
 	for settled < len(known) && known[settled].Seq > 0 && known[settled].Phase == ToolFinished {
@@ -124,7 +96,7 @@ func (c *Client) recoverTools(ctx context.Context, runID string, known []ToolOpe
 		}
 		for _, op := range page.Operations {
 			if i := indexOperation(known, op.OperationID); i >= 0 && known[i].Phase == ToolFinished {
-				op.Tool = known[i].Tool // the live event says more than history
+				op.Tool = known[i].Tool
 			}
 			tools = append(tools, op)
 		}
@@ -135,8 +107,6 @@ func (c *Client) recoverTools(ctx context.Context, runID string, known []ToolOpe
 	}
 }
 
-// toolsPatiently is Tools that outlasts a short loss of the host, as Follow
-// does. Reading is safe to repeat.
 func (c *Client) toolsPatiently(ctx context.Context, runID string, after int64) (ToolPage, error) {
 	delay := recoverDelay
 	for attempt := 1; ; attempt++ {
@@ -160,14 +130,11 @@ func (s *RunState) applyTool(t Tool) {
 		s.Tools = append(s.Tools, ToolOperation{Tool: t})
 		return
 	}
-	// A page can already show the end of an operation whose earlier events
-	// are still to come.
 	if s.Tools[i].Phase != ToolFinished || t.Phase == ToolFinished {
 		s.Tools[i].Tool = t
 	}
 }
 
-// settle marks what an ended run left without a result.
 func (s *RunState) settle() {
 	for i := range s.Tools {
 		if op := &s.Tools[i]; op.Phase == ToolStarted || op.Phase == ToolRunning {
@@ -176,7 +143,6 @@ func (s *RunState) settle() {
 	}
 }
 
-// indexOperation searches from the end, where live operations are.
 func indexOperation(ops []ToolOperation, id string) int {
 	for i := len(ops) - 1; i >= 0; i-- {
 		if ops[i].OperationID == id {

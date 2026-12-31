@@ -77,6 +77,10 @@ linters:
   exclusions:
     generated: strict
     rules:
+      # The public client is documented in docs/go-client.md instead of source comments.
+      - path: ^client/[^/]+\.go$
+        linters: [revive]
+        text: '^(package-comments|exported): .*should have (a package )?comment'
       # Table-driven tests often cover many scenarios.
       - path: _test\.go$
         linters: [gocognit]

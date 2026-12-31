@@ -175,3 +175,51 @@ func hostedInMemory() hosted.Options { return hosted.Options{Run: newIdleRun} }
 func newIdleRun(ctx context.Context, _ string, _ inference.Observer) (inference.Result, error) {
 	return inference.Result{}, ctx.Err()
 }
+
+func TestPublicClientWaitsForLosingLauncher(t *testing.T) {
+	exe := commandBinary(t)
+	ctx := testCtx(t)
+	e := newPublicEnv(t, nil)
+	opts := callosum.Options{Workspace: e.workspace, DataDir: e.dataDir}
+	t.Cleanup(func() { stopLaunched(t, opts) })
+	slow := filepath.Join(t.TempDir(), "slow")
+	if err := os.WriteFile(slow, []byte("#!/bin/sh\ntouch ready\ni=0; while [ ! -f release ]; do i=$((i+1)); [ $i -lt 1000 ] || exit 1; sleep 0.02; done\nsleep 0.3\ntouch done\n"), 0o700); err != nil { //nolint:gosec // The fixture is a test-owned executable.
+		t.Fatal(err)
+	}
+	result := make(chan error, 1)
+	go func() {
+		c, _, err := callosum.OpenOrStart(ctx, callosum.LaunchOptions{Options: opts, Executable: slow})
+		if c != nil {
+			c.Close()
+		}
+		result <- err
+	}()
+	release := func() {
+		if err := os.WriteFile(filepath.Join(e.workspace, "release"), nil, 0o600); err != nil {
+			t.Error(err)
+		}
+	}
+	defer release()
+	for {
+		if _, err := os.Stat(filepath.Join(e.workspace, "ready")); err == nil {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	c, _, err := callosum.OpenOrStart(ctx, callosum.LaunchOptions{Options: opts, Executable: exe})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	release()
+	if err := receive(ctx, t, result); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(e.workspace, "done")); err != nil {
+		t.Fatal("OpenOrStart returned while its losing child could still claim the socket")
+	}
+}
