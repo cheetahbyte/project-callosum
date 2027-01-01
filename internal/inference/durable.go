@@ -739,7 +739,7 @@ func toUsage(u *soma.Usage) *Usage {
 	if u == nil {
 		return nil
 	}
-	return &Usage{Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite}
+	return &Usage{Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite, Cost: reportedCost(u)}
 }
 
 func withSessionControl(tools toolset, call toolHandler, control func(context.Context, SessionControl) (string, error)) (toolset, toolHandler) {

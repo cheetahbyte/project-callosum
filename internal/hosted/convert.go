@@ -76,5 +76,5 @@ func convertUsage(u *inference.Usage) *wire.Usage {
 	if u == nil {
 		return nil
 	}
-	return &wire.Usage{Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite}
+	return &wire.Usage{Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite, Cost: u.Cost}
 }

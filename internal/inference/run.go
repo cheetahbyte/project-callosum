@@ -253,6 +253,20 @@ func (r *run) addUsage(u *soma.Usage) {
 	r.res.Usage.Output += u.Output
 	r.res.Usage.CacheRead += u.CacheRead
 	r.res.Usage.CacheWrite += u.CacheWrite
+	if cost := reportedCost(u); cost != nil {
+		if r.res.Usage.Cost != nil {
+			*cost += *r.res.Usage.Cost
+		}
+		r.res.Usage.Cost = cost
+	}
+}
+
+func reportedCost(u *soma.Usage) *float64 {
+	if u.Cost <= 0 {
+		return nil
+	}
+	cost := u.Cost
+	return &cost
 }
 
 func (r *run) finishContext(err error) {
