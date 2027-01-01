@@ -8,7 +8,6 @@ import (
 
 	"github.com/cheetahbyte/project-callosum/client"
 
-	"github.com/cheetahbyte/axon/internal/core"
 	"github.com/cheetahbyte/axon/internal/mcp"
 )
 
@@ -32,16 +31,7 @@ func (s *callosumSession) mcpUnavailable(name, reason string) {
 	if name != "" {
 		text = fmt.Sprintf("MCP server %q is unavailable: %s", name, reason)
 	}
-	s.mu.Lock()
-	known := s.mcpNotes[text]
-	if s.mcpNotes == nil {
-		s.mcpNotes = map[string]bool{}
-	}
-	s.mcpNotes[text] = true
-	s.mu.Unlock()
-	if !known {
-		s.send(callosumEvent(core.Event{Kind: core.EvNotice, Text: text}))
-	}
+	s.noticeOnce(text)
 }
 
 var _ mcpProber = (*callosumSession)(nil)

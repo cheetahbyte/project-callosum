@@ -43,15 +43,15 @@ type callosumSession struct {
 	done   chan struct{}
 	watch  sync.WaitGroup
 
-	details  map[string]terminalapi.ModelDetail
-	mu       sync.Mutex
-	closed   bool
-	starting bool
-	runs     []string
-	mcpNotes map[string]bool
-	state    terminalapi.StateResult
-	unsure   *client.StartRequest // sent, but not known to be accepted
-	images   callosumImages
+	details      map[string]terminalapi.ModelDetail
+	mu           sync.Mutex
+	closed       bool
+	starting     bool
+	runs         []string
+	shownNotices map[string]bool
+	state        terminalapi.StateResult
+	unsure       *client.StartRequest // sent, but not known to be accepted
+	images       callosumImages
 
 	steerMu     sync.Mutex // taken before mu
 	steers      []callosumSteer
@@ -297,7 +297,7 @@ func (s *callosumSession) follow(run client.Snapshot, started bool) {
 	id := run.RunID
 	s.send(terminalapi.Notification{Type: "operation_started", OpStarted: &terminalapi.OperationStarted{OperationID: id, Kind: "prompt"}})
 	s.adopt(run)
-	r := callosumRun{send: s.send, settings: s.settings, steered: s.steered, agents: s.agents, mcpUnavailable: s.mcpUnavailable}
+	r := callosumRun{send: s.send, settings: s.settings, steered: s.steered, agents: s.agents, mcpUnavailable: s.mcpUnavailable, noticeOnce: s.noticeOnce}
 	var state client.RunState
 	if started {
 		state.RunID = id
@@ -327,6 +327,19 @@ func (s *callosumSession) follow(run client.Snapshot, started bool) {
 }
 
 // send blocks while the terminal is behind, until the session closes.
+func (s *callosumSession) noticeOnce(text string) {
+	s.mu.Lock()
+	known := s.shownNotices[text]
+	if s.shownNotices == nil {
+		s.shownNotices = map[string]bool{}
+	}
+	s.shownNotices[text] = true
+	s.mu.Unlock()
+	if !known {
+		s.send(callosumEvent(core.Event{Kind: core.EvNotice, Text: text}))
+	}
+}
+
 func (s *callosumSession) send(n terminalapi.Notification) {
 	select {
 	case s.notes <- n:

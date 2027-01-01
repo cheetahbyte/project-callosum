@@ -557,3 +557,22 @@ func TestCallosumSkillMenu(t *testing.T) {
 	}
 	t.Fatal("missing /skill:review completion")
 }
+
+func TestCallosumWarnsOncePerUncertainOperation(t *testing.T) {
+	h, s := startCallosumSession(t)
+	for i, prompt := range []string{"one", "two"} {
+		if err := s.Prompt(t.Context(), prompt, nil); err != nil {
+			t.Fatal(err)
+		}
+		callosumReceive(t, h.starts, "start")
+		h.frames <- childFrame(1, client.Diagnostic{Kind: "unknown_effect", Tool: "shell", OperationID: "a"})
+		h.frames <- childFrame(2, client.Diagnostic{Kind: "unconfirmed", Tool: "shell", OperationID: "b"})
+		h.frames <- childFrame(3, client.Diagnostic{Kind: "unknown_effect", Tool: "shell", OperationID: prompt})
+		h.frames <- outcomeFrame(4, client.Result{Outcome: "completed"})
+		expectNotes(t, s, "start run-"+prompt)
+		if i == 0 {
+			expectNotes(t, s, "notice Callosum conversation conv", "model demo/m ", "notice It is unknown what shell (operation a) changed.", "notice It is unknown what shell (operation b) changed.")
+		}
+		expectNotes(t, s, "notice It is unknown what shell (operation "+prompt+") changed.", "assistant ", "finish completed")
+	}
+}

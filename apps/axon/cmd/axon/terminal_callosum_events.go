@@ -21,6 +21,7 @@ type callosumRun struct {
 	steered  func(ref string)
 	agents   func([]terminalapi.HostedAgent)
 
+	noticeOnce     func(string)
 	mcpUnavailable func(name, reason string)
 	attachedMCP    map[string]bool
 	missedEvents   bool
@@ -116,7 +117,7 @@ func (r *callosumRun) diagnostic(d *client.Diagnostic) {
 	case "mcp_unavailable":
 		r.mcpUnavailable(d.Name, d.Reason)
 	case "unknown_effect", "unconfirmed":
-		r.emit(core.Event{Kind: core.EvNotice, Text: fmt.Sprintf("It is unknown what %s (operation %s) changed.", d.Tool, d.OperationID)})
+		r.noticeOnce(fmt.Sprintf("It is unknown what %s (operation %s) changed.", d.Tool, d.OperationID))
 	}
 }
 
