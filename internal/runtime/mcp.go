@@ -45,6 +45,16 @@ func (rt *Runtime) attachDurableMCP(ctx context.Context, req Request, withTools 
 		}
 		return client, nil
 	}
+	if len(req.MCPServers) > 0 {
+		defs, err := rt.namedMCP(ctx, req.MCPServers)
+		if err != nil {
+			return nil, &inference.InputError{Field: "mcp", Message: err.Error() + "; nothing was started or sent"}
+		}
+		for _, def := range defs {
+			emitMCPAttachment(def, emit)
+		}
+		return mcp.NewServerSet(defs), nil
+	}
 	if !withTools || req.chatMCPAssistantID == "" || (goruntime.GOOS != "darwin" && goruntime.GOOS != "linux") {
 		return nil, nil
 	}

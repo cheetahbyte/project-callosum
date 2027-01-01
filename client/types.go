@@ -21,6 +21,10 @@ type (
 	Diagnostic        = wire.Diagnostic
 	RunActivity       = wire.RunActivity
 	OperationActivity = wire.OperationActivity
+	ToolResult        = wire.ToolResult
+	Job               = wire.Job
+	JobOutput         = wire.JobOutput
+	StartJobRequest   = wire.StartJobRequest
 	Status            = wire.Status
 	Result            = wire.Result
 	Usage             = wire.Usage
@@ -38,6 +42,7 @@ const (
 	EventStarted    = wire.EventStarted
 	EventState      = wire.EventState
 	EventText       = wire.EventText
+	EventReasoning  = wire.EventReasoning
 	EventRequest    = wire.EventRequest
 	EventTool       = wire.EventTool
 	EventSteering   = wire.EventSteering
@@ -66,6 +71,8 @@ const (
 	CodeBusy                 = wire.CodeBusy
 	CodeShuttingDown         = wire.CodeShuttingDown
 	CodeInternal             = wire.CodeInternal
+	CodeQueueUnavailable     = wire.CodeQueueUnavailable
+	CodeUnknownJob           = wire.CodeUnknownJob
 )
 
 var (

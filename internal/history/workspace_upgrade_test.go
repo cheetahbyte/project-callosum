@@ -14,8 +14,8 @@ func TestWorkspaceUpgradePreservesCommittedQueue(t *testing.T) {
 			s, err := openWith(t.Context(), dir, migrations[:version])
 			must(t, err)
 			a := turn(t, s, bind("/ws"), "", "task", "answer", "completed")
-			enqueueAfter(t, s, a, "/ws", "later")
 			closeStore(t, s)
+			enqueueBeforeSettings(t, dir, a, "later")
 			s = open(t, dir)
 			wantQueue(t, s, "/ws", a.ID, "later=queued")
 			closeStore(t, s)
@@ -24,6 +24,12 @@ func TestWorkspaceUpgradePreservesCommittedQueue(t *testing.T) {
 			}
 		})
 	}
+}
+
+func enqueueBeforeSettings(t *testing.T, dir string, after *Pending, message string) {
+	t.Helper()
+	execClosed(t, dir, stmt{`INSERT INTO queued_messages (id, conversation_id, request_id, after_run_id, submitted, content, state, created_at, updated_at)
+		VALUES ('queued-id', ?, 'queued-request', ?, ?, ?, 'queued', 1, 1)`, []any{after.ID, after.RunID, message, message}})
 }
 
 //go:embed testdata/workspace-preview/0037_workspace_cleanup.sql
@@ -43,10 +49,10 @@ func previewStore(t *testing.T, version int) string {
 	if version >= 37 {
 		recordCheckout(t, s, cleanupPath)
 	}
-	if version >= 38 {
-		enqueueAfter(t, s, a, "/ws", "queued")
-	}
 	closeStore(t, s)
+	if version >= 38 {
+		enqueueBeforeSettings(t, dir, a, "queued")
+	}
 	execClosed(t, dir, stmt{`INSERT INTO feedback VALUES(1,'id',1,'agent','blocked','','','/ws',?,?,?,'','')`, []any{a.ID, a.RunID, a.RunID}})
 	if version >= 36 {
 		execClosed(t, dir, stmt{`INSERT INTO assistant_events VALUES('id','/ws','ci','push','','key','','done',1)`, nil})

@@ -121,6 +121,7 @@ type Durable struct {
 	MaxContextBytes int
 	Call            func(context.Context, string, json.RawMessage) (string, error)
 	AskUser         func(context.Context, json.RawMessage) (string, error)
+	Background      func(context.Context, string, json.RawMessage) (string, error)
 	RecordFeedback  func(context.Context, Feedback) error
 	AttachFile      func(context.Context, ReplyFile) (string, error)
 	StartSession    func(SessionStart) error
@@ -136,6 +137,7 @@ type Durable struct {
 	Guidance     string
 	MCP          MCPServer
 	RemoteOnly   bool
+	ReadOnly     bool
 	Remote       RemoteComputer
 	Skills       []Skill
 	Assistant    AssistantContext
@@ -464,6 +466,7 @@ func RunDurable(ctx context.Context, cfg Config, prompt string, obs Observer, d 
 	tools, call = withSkillLibrary(tools, call, d.SkillLibrary)
 	tools, call = withAvatarValidation(tools, call, d.Assistant.ValidateAvatar)
 	tools, call = withAskUser(tools, call, d.AskUser)
+	tools, call = withBackground(tools, call, d.Background)
 	return runTools(ctx, cfg, in, obs, call, tools)
 }
 
@@ -492,6 +495,9 @@ func (d Durable) hasAttachments() bool {
 
 func durableTools(d Durable) toolset {
 	tools := agentTools
+	if d.ReadOnly {
+		tools = readOnlyTools
+	}
 	if d.RemoteOnly {
 		tools = toolset{}
 	}

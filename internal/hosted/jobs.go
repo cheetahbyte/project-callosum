@@ -85,6 +85,15 @@ func (h *Host) listJobs(w http.ResponseWriter, r *http.Request) {
 	out := wire.JobsResponse{Jobs: make([]wire.Job, len(rows)), Truncated: truncated}
 	for i, j := range rows {
 		out.Jobs[i] = jobView(j)
+		if r.URL.Query().Get("detail") == "true" {
+			full, readErr := h.jobs.Status(r.Context(), h.info.Workspace, j.ID)
+			if readErr != nil {
+				h.jobError(w, readErr)
+				return
+			}
+			out.Jobs[i] = jobView(full)
+			out.Jobs[i].Command, out.Jobs[i].RunID, out.Jobs[i].StartedAt, out.Jobs[i].EndedAt = full.Command, full.RunID, full.StartedAt, full.EndedAt
+		}
 	}
 	h.writeJSON(w, http.StatusOK, out)
 }

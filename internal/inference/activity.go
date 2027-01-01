@@ -29,15 +29,20 @@ type OperationActivity struct {
 	Command, Cwd, Path string
 	Stdout, Stderr     string
 	PreviewTruncated   bool
+	Arguments          json.RawMessage
+	Result             *PriorResult
 }
 
-type watcher struct{ red activity.Redactor }
+type watcher struct {
+	red    activity.Redactor
+	detail bool
+}
 
 func newWatcher(cfg Config) *watcher {
 	if !cfg.Activity {
 		return nil
 	}
-	return &watcher{red: activity.NewRedactor(cfg.Token)}
+	return &watcher{red: activity.NewRedactor(cfg.Token), detail: cfg.Detail}
 }
 
 // totals reports the requests and usage so far. r.mu is held.
@@ -78,7 +83,11 @@ func (r *run) watchOperation(ctx context.Context, info ToolInfo, c toolCall, beg
 	w.op.Cwd, cut[1] = r.watch.red.Text(a.Cwd)
 	w.op.Path, cut[2] = r.watch.red.Text(a.Path)
 	w.textCut = cut[0] || cut[1] || cut[2]
+	if r.watch.detail && json.Valid(c.rawArgs) {
+		w.op.Arguments = c.rawArgs
+	}
 	w.send(info, false)
+	w.op.Arguments = nil
 	go w.follow(info)
 	return activity.WithOutput(ctx, &w.out), w
 }
@@ -121,9 +130,12 @@ func (w *watched) halt() {
 	}
 }
 
-func (w *watched) finish(info ToolInfo) {
+func (w *watched) finish(info ToolInfo, res performed) {
 	if w != nil {
 		w.stop()
+		if w.r.watch.detail {
+			w.op.Result = &PriorResult{Content: res.text, IsError: res.isErr}
+		}
 		w.send(info, false)
 	}
 }

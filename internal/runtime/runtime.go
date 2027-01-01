@@ -8,12 +8,14 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 
 	"github.com/cheetahbyte/project-callosum/internal/computer"
 	"github.com/cheetahbyte/project-callosum/internal/history"
 	"github.com/cheetahbyte/project-callosum/internal/inference"
+	"github.com/cheetahbyte/project-callosum/internal/jobs"
 	"github.com/cheetahbyte/project-callosum/internal/localtools"
 	"github.com/cheetahbyte/project-callosum/internal/workspace"
 )
@@ -73,11 +75,12 @@ type Seams struct {
 
 type Runtime struct {
 	opt     Options
-	running sync.Map
+	running *sync.Map
+	jobs    *atomic.Pointer[jobs.Manager]
 }
 
 func New(o Options) *Runtime {
-	return &Runtime{opt: o}
+	return &Runtime{opt: o, running: &sync.Map{}, jobs: &atomic.Pointer[jobs.Manager]{}}
 }
 
 func (rt *Runtime) WithControlSocket(path string) *Runtime {
@@ -212,6 +215,9 @@ type Request struct {
 	placedSession               bool
 	Model                       inference.Config
 	MCPServerFile               string
+	MCPServers                  []string
+	ReadOnly                    bool
+	Background                  bool
 	Computer, ComputerWorkspace string
 	sessionRemoteOnly           bool
 	sessionLocalOnly            bool
@@ -290,6 +296,9 @@ func (r *Request) normalize() (limited bool, err error) {
 	case len(r.Skills) > 0 && (r.AskDuring != "" || r.FollowUpDuring != ""):
 		return false, &inference.InputError{Field: "skills", Message: "a side question or follow-up is text-only and takes no skills"}
 	}
+	if err := r.validateReadOnly(); err != nil {
+		return false, err
+	}
 	if len(r.Attachments) > 0 && (r.Ephemeral || r.AskDuring != "" || r.FollowUpDuring != "") {
 		return false, &inference.InputError{Field: "attachments", Message: "attachments need an ordinary saved turn; nothing was started or sent"}
 	}
@@ -314,6 +323,19 @@ func (r Request) validateSessionSettings() error {
 		return machineInput("machine requires an ordinary saved turn and cannot be combined with a per-turn Computer")
 	case r.Questions && (r.Ephemeral || r.AskDuring != "" || r.FollowUpDuring != ""):
 		return &inference.InputError{Field: "questions", Message: "questions need an ordinary saved turn; nothing was started or sent"}
+	}
+	return nil
+}
+
+func (r Request) validateReadOnly() error {
+	side := r.Ephemeral || r.AskDuring != "" || r.FollowUpDuring != ""
+	switch {
+	case r.ReadOnly && (side || r.Machine != "" || r.Computer != "" || r.MCPServerFile != "" || len(r.MCPServers) > 0):
+		return &inference.InputError{Field: "read_only", Message: "a read-only turn is an ordinary saved local turn without MCP servers; nothing was started or sent"}
+	case r.Background && (side || r.ReadOnly || r.Machine != "" || r.Computer != ""):
+		return &inference.InputError{Field: "background", Message: "background commands need an ordinary saved local turn that can change files; nothing was started or sent"}
+	case len(r.MCPServers) > 0 && (side || r.MCPServerFile != ""):
+		return &inference.InputError{Field: "mcp", Message: "registered MCP servers need an ordinary saved turn and exclude a definition file; nothing was started or sent"}
 	}
 	return nil
 }

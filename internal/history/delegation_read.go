@@ -3,11 +3,14 @@ package history
 import (
 	"context"
 	"fmt"
+	"time"
 )
 
 type ConversationDelegation struct {
 	RunID, ParentRunID, Brief, AgentID, Model, Status string
 	Depth                                             int
+	StartedAt                                         time.Time
+	Tokens                                            int64
 }
 
 func (s *Store) ConversationDelegations(ctx context.Context, id string) ([]ConversationDelegation, error) {
@@ -51,6 +54,7 @@ func (s *Store) ConversationDelegations(ctx context.Context, id string) ([]Conve
 		out = append(out, ConversationDelegation{
 			RunID: r.ChildRunID, ParentRunID: r.ParentRunID, Brief: r.Brief.String,
 			Depth: int(r.Depth), Status: status, AgentID: r.AgentID, Model: r.Model,
+			StartedAt: time.Unix(0, r.StartedAt), Tokens: r.Tokens,
 		})
 	}
 	return out, nil

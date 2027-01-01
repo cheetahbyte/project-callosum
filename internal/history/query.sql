@@ -280,6 +280,12 @@ WHERE r.id = ?;
 -- name: GetGrant :one
 SELECT * FROM grants WHERE run_id = ?;
 
+-- name: LatestRequestUsage :many
+SELECT m.input_tokens, m.cache_read_tokens, m.cache_write_tokens FROM model_requests m
+JOIN runs r ON r.id = m.run_id
+WHERE r.conversation_id = ? AND m.input_tokens IS NOT NULL
+ORDER BY m.started_at DESC LIMIT 1;
+
 -- name: ListRequests :many
 SELECT * FROM model_requests WHERE run_id = ? ORDER BY seq;
 
@@ -548,8 +554,8 @@ WHERE d.parent_run_id = ?
 ORDER BY d.accepted_at, d.child_run_id;
 
 -- name: InsertJob :exec
-INSERT INTO jobs (id, workspace, instance_id, computer, initiator, grant_mode, granter, grant_via, command_sha256, timeout_ns, state, accepted_at)
-VALUES (?, ?, ?, 'local', 'user', 'allow_native', 'runtime', 'trusted_default', ?, ?, 'accepted', ?);
+INSERT INTO jobs (id, workspace, instance_id, computer, initiator, grant_mode, granter, grant_via, command_sha256, timeout_ns, state, accepted_at, run_id)
+VALUES (?, ?, ?, 'local', 'user', 'allow_native', 'runtime', 'trusted_default', ?, ?, 'accepted', ?, ?);
 
 -- name: InsertJobReceipt :exec
 INSERT INTO job_receipts (workspace, request_id, fingerprint, job_id) VALUES (?, ?, ?, ?);
@@ -1149,8 +1155,8 @@ INSERT INTO run_machine_choices (run_id, selector) VALUES (?, ?);
 SELECT selector FROM run_machine_choices WHERE run_id = ?;
 
 -- name: InsertQueuedMessage :exec
-INSERT INTO queued_messages (id, conversation_id, request_id, after_run_id, submitted, content, state, created_at, updated_at)
-VALUES (sqlc.arg(id), sqlc.arg(conversation_id), sqlc.arg(request_id), sqlc.arg(after_run_id), sqlc.arg(content), sqlc.arg(content), 'queued', sqlc.arg(now), sqlc.arg(now));
+INSERT INTO queued_messages (id, conversation_id, request_id, after_run_id, submitted, content, settings, state, created_at, updated_at)
+VALUES (sqlc.arg(id), sqlc.arg(conversation_id), sqlc.arg(request_id), sqlc.arg(after_run_id), sqlc.arg(content), sqlc.arg(content), sqlc.arg(settings), 'queued', sqlc.arg(now), sqlc.arg(now));
 
 -- name: QueuedMessages :many
 SELECT * FROM queued_messages WHERE conversation_id = ? ORDER BY seq;

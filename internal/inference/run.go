@@ -186,6 +186,9 @@ func (r *run) delta(d soma.Delta) {
 		r.state = StateStreaming
 		r.emit(Event{Kind: EventState, State: StateStreaming})
 	}
+	if d.Kind == soma.DeltaThinking && d.Text != "" && r.watch != nil && r.watch.detail {
+		r.emit(Event{Kind: EventReasoning, Text: d.Text})
+	}
 	if d.Kind != soma.DeltaText || d.Text == "" {
 		return
 	}

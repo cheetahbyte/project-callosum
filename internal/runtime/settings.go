@@ -128,7 +128,7 @@ func (rt *Runtime) target(ctx context.Context, eff config.Effective, req Request
 			return inference.Config{}, err
 		}
 	}
-	cfg.Budget, cfg.Activity = req.Model.Budget, req.Model.Activity
+	cfg.Budget, cfg.Activity, cfg.Detail = req.Model.Budget, req.Model.Activity, req.Model.Detail
 	if err := inference.Validate(ctx, cfg, req.Prompt); err != nil {
 		return inference.Config{}, err
 	}

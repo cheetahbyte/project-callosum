@@ -16,6 +16,10 @@ An unknown remote tool outcome alone must not end the agent run. Tell the agent 
 
 Steer the current run with Enter, queue a new turn with Option+Enter, or open a separate contextual chat with `/side`. Side chats stay tool-free so they cannot interfere with the working checkout. Only a successful turn advances the queue automatically: later instructions may depend on work that did not finish. A failure, stop or interruption holds the queue for the user.
 
+## Background commands
+
+An agent may start a command in the background and keep editing while it runs, including across turns. Development servers and long checks are useless if the agent must wait for them. The accepted cost is that the command can see or change files mid-edit. This holds only for commands the agent itself starts: a second agent or a separately started job is still refused while an agent works. When such a command ends by itself, the agent is told and continues without a user message. After a failed or stopped turn it is not, and a command stopped on purpose stays silent.
+
 ## Assistant follow-through
 
 The assistant owns the requested outcome. A coding session can finish successfully while reporting an unresolved blocker. The assistant should continue authorized work, verify the result and keep the user informed without waiting for a reminder. A worker's report cannot expand the user's authorization. Stop at an explicit cancellation, a real decision or a lack of progress. Preserve pending follow-ups across host restarts without repeating accepted work.

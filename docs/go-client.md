@@ -30,6 +30,12 @@ go run . -workspace /path/to/checkout -models
 | Stream frames only | `Follow` with `Latest()` or `After(cursor)` |
 | Answer questions | `StartRequest.Questions`, then `AwaitQuestion` or `Questions`, and `Answer` |
 | Steer, stop | `Steer`, `Cancel` |
+| Queue messages for the next turns | `Enqueue`, `Queue`, `EditQueued`, `DiscardQueued`, `ReleaseQueued` |
+| Subagents | `Subagents`, `StopSubagent` |
+| Background jobs | `StartJob`, `Jobs`, `JobOutput`, `StopJob` |
+| Registered MCP servers | `MCPServers`, `CheckMCPServer`, then `StartRequest.MCPServers` |
+| Turns with tool calls and results | `Turns`, `Operation` |
+| Context size, handoff record | `ContextUsage`, `HandoffRecord` |
 | Running work | `ActiveRuns`, `Run`, `LatestRun` |
 | All conversations of a workspace | `ListConversations`, page by page |
 | Recent conversations everywhere | `Conversations`, at most 100 |
@@ -42,7 +48,23 @@ go run . -workspace /path/to/checkout -models
 - **Resending is safe with the same request ID.** `Start` and `Steer` never retry. After `ErrUnavailable` or an `*Error`, that call started nothing. After any other error the outcome is unknown: resend the identical request, and the host reports the existing run as `Duplicate`. Keep the ID until the call succeeds.
 - **After a host restart** a run is read from the work history as one snapshot with `Saved` set. A run the host was working on when it stopped is reported ended and is not resumed.
 - **One turn at a time.** `Start` on a conversation that is still working is `CodeConversationBusy`: steer the live run or wait.
-- **Tool events are metadata.** They carry the tool's name, phase and outcome, never arguments or results. Redacted previews of the running operation arrive as `EventDiagnostic` with `Activity`.
+- **Tool events are metadata.** They carry the tool's name, phase and outcome, never arguments or results. For those, see [Tool content](#tool-content). Redacted previews of the running operation arrive as `EventDiagnostic` with `Activity`.
+
+## Tool content
+
+- **Live.** `StartRequest.Detail` adds `EventReasoning` and, on `OperationActivity`, `Arguments` with the start and `Result` with the finish. They are not redacted and may hold secrets. Snapshots omit them: after recovery, read the saved content.
+- **Saved.** `StartRequest.Retain` keeps reply text, arguments and results. `Turns` returns the newest turns first by page, each page in conversation order, with result previews of 8 KiB. Pass `Next` as `Before` for older turns; 0 means there are none. `Retained` is false when the run saved no content. `Operation` returns the whole saved result. Calls made inside a `code` script have no saved content.
+- **Read-only.** `StartRequest.ReadOnly` leaves the run `list`, `read`, `find` and `grep`. It excludes MCP servers and delegation.
+
+## Queued messages
+
+`Enqueue` names the run to wait for in `AfterRunID`. When that run completes, the host starts the message as the next turn, also when no client is connected. After a failure or stop the message is held until `ReleaseQueued`. `Settings` belong to the message; what it leaves out follows the conversation. While messages wait, `Start` on the conversation is `CodeConversationBusy`.
+
+## Background commands
+
+`StartRequest.Background` lets the agent start commands that keep running while it works and after its turn. `Jobs` lists them with the `RunID` that started them; `JobOutput` and `StopJob` work as for other jobs. When one ends by itself, the host tells the agent: it steers the live run, or **starts a new turn without a user message**. Watch `Queue` or `ActiveRuns` to follow that turn. Set `QueueSettings.Background` too for queued messages.
+
+A job started with `StartJob` needs the workspace to itself: it is refused as `CodeBusy` while a run works, and a run is refused while it works.
 
 ## Usage and cost
 

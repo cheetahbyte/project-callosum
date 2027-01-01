@@ -37,7 +37,7 @@ func jobBusy(ctx context.Context, store *history.Store, workspace string) error 
 		return ErrWorkspaceBusy
 	}
 	for _, rec := range recs {
-		if !rec.Settled() && rec.Live {
+		if !rec.Settled() && rec.Live && rec.RunID == "" {
 			return &JobBusyError{JobID: rec.ID}
 		}
 	}

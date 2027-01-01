@@ -97,6 +97,10 @@ func progressDiagnostic(d *wire.Diagnostic, e inference.Event) *wire.Diagnostic 
 		if op := a.Operation; op != nil {
 			d.Activity.Operation = &wire.OperationActivity{Tool: *convertTool(op.ToolInfo), Action: op.Action, Command: op.Command, Cwd: op.Cwd,
 				Path: op.Path, Stdout: op.Stdout, Stderr: op.Stderr, PreviewTruncated: op.PreviewTruncated}
+			d.Activity.Operation.Arguments = string(op.Arguments)
+			if op.Result != nil {
+				d.Activity.Operation.Result = &wire.ToolResult{Content: op.Result.Content, IsError: op.Result.IsError}
+			}
 			d.Activity.Operation.MCPStatus, d.Activity.Operation.MCPTool = op.MCPStatus, op.MCPTool
 		}
 	default:
@@ -135,7 +139,7 @@ func publicFrames(frames []wire.Frame) {
 }
 
 func publicEvent(e *wire.Event) *wire.Event {
-	if e.Kind == wire.EventDiagnostic {
+	if e.Kind == wire.EventDiagnostic || e.Kind == wire.EventReasoning {
 		return &wire.Event{Kind: wire.EventText}
 	}
 	if e.Tool == nil || e.Tool.MCPStatus == "" && e.Tool.MCPTool == "" {
@@ -164,10 +168,25 @@ func (r *run) note(d *wire.Diagnostic) {
 	r.notifyLocked()
 }
 
+func withoutDetail(d wire.Diagnostic) wire.Diagnostic {
+	if d.Activity == nil || d.Activity.Operation == nil {
+		return d
+	}
+	a, op := *d.Activity, *d.Activity.Operation
+	op.Arguments, op.Result = "", nil
+	a.Operation = &op
+	d.Activity = &a
+	return d
+}
+
 func eventBytes(e wire.Event) int {
 	if d := e.Diagnostic; d != nil && d.Activity != nil && d.Activity.Operation != nil {
 		op := d.Activity.Operation
-		return len(op.Command) + len(op.Cwd) + len(op.Path) + len(op.Stdout) + len(op.Stderr)
+		size := len(op.Arguments)
+		if op.Result != nil {
+			size += len(op.Result.Content)
+		}
+		return size + len(op.Command) + len(op.Cwd) + len(op.Path) + len(op.Stdout) + len(op.Stderr)
 	}
 	return len(e.Text)
 }

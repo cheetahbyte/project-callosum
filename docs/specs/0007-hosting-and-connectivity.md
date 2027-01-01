@@ -508,6 +508,22 @@ At `e04c396` reopening the desktop can reconnect to a host still running a previ
 
 Launch, tool pages and history pages are for the private socket only.
 
+### Terminal parity
+
+A terminal that ran its own agent loop needs more than metadata. These calls are for the private socket only; paired clients are refused.
+
+- **Saved work.** Turns are read newest page first, with reply text, calls, arguments and result previews. One call reads a whole saved result. Runs started without `Retain` have no such content and say so.
+- **Live detail.** `Detail` on an ordinary start adds reasoning text and the unredacted arguments and results of tools. Snapshots never repeat them.
+- **Read-only turns.** `ReadOnly` offers and dispatches only `list`, `read`, `find` and `grep`, without delegation or MCP.
+- **Queue.** A client queues, reads, edits, discards and releases messages. Each keeps its own model, effort, skills, attachments, MCP servers and modes until it runs. The same request ID with other settings is a conflict.
+- **Subagents.** A client lists a conversation's subagents and stops one with its descendants. The parent continues.
+- **Context and handoff.** A client reads what the next turn resends, in bytes by kind, and the deterministic handoff record.
+- **MCP.** A start names registered servers. A changed or missing definition refuses it.
+- **Jobs.** Listing with `detail=true` adds the command and times. Status and plain listings still omit them.
+- **Background commands.** `Background` lets the agent start commands that run beside it and report their end; see [0006](0006-automation-and-jobs.md#agent-background-commands).
+
+Still missing: side questions when no run is active, compaction in place, multi-select answers, and moving a conversation to another directory. Callosum has no web tools of its own; attach an MCP server for search.
+
 ### Recovery limits
 
 Recovery restores each operation and its latest state, not each missed event. Periodic `running` events and activity previews are gone. A finish older than the host's recent ones lacks `truncated`, the MCP fields and the changed path of a remote edit, which history does not store. An operation without a saved result in a run that ended is `unsettled`: it may have taken effect. A conversation that becomes active while a client pages moves to the front, so the client sees it by listing again.
@@ -530,7 +546,13 @@ Stopping or supervising a host, paired network clients, assistants, and migratin
 - [x] Miss tool events outside the window, resume from saved state and restart the host: each operation appears once, finished. A finish that is not saved yet is included. An operation of a dead run is unsettled.
 - [x] Page through 105 conversations of one workspace while the oldest becomes active: none repeats, and another workspace's is absent.
 
-Proof: [public client](../../internal/hosted/public_client_test.go), [launch](../../internal/hosted/public_launch_test.go), [questions and models](../../internal/hosted/public_questions_test.go), [tools](../../internal/hosted/public_tools_test.go), [merge order](../../client/tools_test.go), [history](../../internal/hosted/public_history_test.go), [external caller](../../examples/external-client/main.go).
+- [x] Read a turn's calls and a truncated result, then the whole result, also after a host restart. Snapshots hold no live detail.
+- [x] A read-only turn that still calls `shell` changes nothing.
+- [x] A queued message runs with its own settings after an edit. A discarded one cannot be edited.
+- [x] Stop one subagent: its parent completes, and a second stop is refused.
+- [x] A paired client can neither start with these options nor reach these routes.
+
+Proof: [terminal parity](../../internal/hosted/public_terminal_test.go), [public client](../../internal/hosted/public_client_test.go), [launch](../../internal/hosted/public_launch_test.go), [questions and models](../../internal/hosted/public_questions_test.go), [tools](../../internal/hosted/public_tools_test.go), [merge order](../../client/tools_test.go), [history](../../internal/hosted/public_history_test.go), [external caller](../../examples/external-client/main.go).
 
 ---
 

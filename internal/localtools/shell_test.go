@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -137,6 +138,16 @@ func TestShellFindsToolsFromTheLoginShell(t *testing.T) {
 		if strings.Contains(r.Stdout, private) {
 			t.Errorf("%q reached the command", private)
 		}
+	}
+
+	argv, dir, env, err := ws.Background(t.Context(), "managed-tool", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), argv[0], argv[1:]...) //nolint:gosec // G204: the launcher under test
+	cmd.Dir, cmd.Env = dir, env
+	if out, err := cmd.Output(); err != nil || string(out) != "found\n" {
+		t.Errorf("background: %q %v", out, err)
 	}
 }
 

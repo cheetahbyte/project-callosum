@@ -36,6 +36,7 @@ var (
 
 type QueuedMessage struct {
 	ID, ConversationID, RequestID, Content string
+	Settings                               string
 	State, HoldReason, RunID               string
 	CreatedAt, UpdatedAt                   time.Time
 }
@@ -50,6 +51,10 @@ type Queue struct {
 type WaitingConversation struct{ ID, Workspace string }
 
 func (s *Store) Enqueue(ctx context.Context, workspace, id, afterRun, message, requestID string) (QueuedMessage, error) {
+	return s.EnqueueWith(ctx, workspace, id, afterRun, message, requestID, "")
+}
+
+func (s *Store) EnqueueWith(ctx context.Context, workspace, id, afterRun, message, requestID, settings string) (QueuedMessage, error) {
 	if requestID == "" || !isLabel(requestID) || message == "" || len(message) > MaxQueuedMessageBytes {
 		return QueuedMessage{}, fmt.Errorf("history: invalid queued message: %w", ErrInvalid)
 	}
@@ -67,10 +72,10 @@ func (s *Store) Enqueue(ctx context.Context, workspace, id, afterRun, message, r
 		if len(rows) == 0 {
 			saved = s.newID()
 			return insertQueued(ctx, q, sqldb.InsertQueuedMessageParams{
-				ID: saved, ConversationID: id, RequestID: requestID, AfterRunID: afterRun, Content: message, Now: now,
+				ID: saved, ConversationID: id, RequestID: requestID, AfterRunID: afterRun, Content: message, Settings: settings, Now: now,
 			})
 		}
-		if rows[0].ConversationID != id || rows[0].Submitted != message {
+		if rows[0].ConversationID != id || rows[0].Submitted != message || rows[0].Settings != settings {
 			return refuse(reused())
 		}
 		saved = rows[0].ID
@@ -439,7 +444,7 @@ func refusedByQueue(err error) bool {
 
 func queuedMessage(r sqldb.QueuedMessage) QueuedMessage {
 	return QueuedMessage{
-		ID: r.ID, ConversationID: r.ConversationID, RequestID: requestid.Display(r.RequestID), Content: r.Content,
+		ID: r.ID, ConversationID: r.ConversationID, RequestID: requestid.Display(r.RequestID), Content: r.Content, Settings: r.Settings,
 		State: r.State, RunID: r.RunID.String, CreatedAt: time.Unix(0, r.CreatedAt), UpdatedAt: time.Unix(0, r.UpdatedAt),
 	}
 }

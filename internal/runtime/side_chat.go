@@ -23,7 +23,7 @@ func continueSideChat(ctx context.Context, store *history.Store, workspace strin
 }
 
 func (d admission) agentOptions() bool {
-	return d.Retain || d.Machine != "" || d.limited || d.MCPServerFile != "" || d.Computer != "" || len(d.Skills) > 0 || len(d.Attachments) > 0 || d.Questions
+	return d.Retain || d.Machine != "" || d.limited || d.MCPServerFile != "" || len(d.MCPServers) > 0 || d.ReadOnly || d.Background || d.Computer != "" || len(d.Skills) > 0 || len(d.Attachments) > 0 || d.Questions
 }
 
 func conversationPlacement(ctx context.Context, store *history.Store, id string) (checkout, choice string, err error) {

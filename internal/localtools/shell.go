@@ -72,6 +72,28 @@ func openShellWorkspace(path string, open func(string) (*Workspace, error), prot
 	return w, nil
 }
 
+func (w *Workspace) Background(ctx context.Context, command, cwd string) (argv []string, dir string, env []string, err error) {
+	if w.stop == nil {
+		return nil, "", nil, errors.New("this workspace runs no commands")
+	}
+	if strings.TrimSpace(command) == "" || strings.IndexByte(command, 0) >= 0 {
+		return nil, "", nil, errors.New("command must be non-empty text")
+	}
+	if cwd == "" {
+		cwd = "."
+	}
+	if err = checkPath(&cwd); err != nil {
+		return nil, "", nil, err
+	}
+	f, _, err := openKind(w.root, cwd, true)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	closeReadOnly(f)
+	argv = append([]string{w.shellExec}, append(slices.Clone(w.shellArgs), "-c", command)...)
+	return argv, filepath.Join(w.dir, filepath.Clean(cwd)), loginshell.Default.AgentEnvironment(ctx), nil
+}
+
 type shellResult struct {
 	Status    string `json:"status"`
 	ExitCode  *int   `json:"exit_code,omitempty"`

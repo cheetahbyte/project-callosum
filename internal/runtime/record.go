@@ -203,6 +203,8 @@ func (r *recorder) settle(e inference.OperationEnd) history.Settlement {
 		st.Effect = "unknown"
 	case e.Name == "shell":
 		st.Effect, st.ShellStatus, st.ExitCode = "untracked", e.ShellStatus, e.ExitCode
+	case e.Name == inference.StartCommandName || e.Name == inference.StopCommandName:
+		st.Effect = "untracked"
 	case e.Name == "write" || e.Name == "edit":
 		st.Effect, st.Change = r.change(e)
 	}

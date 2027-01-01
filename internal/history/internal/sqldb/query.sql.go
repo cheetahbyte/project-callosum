@@ -333,7 +333,6 @@ type AssistantChatWorkRow struct {
 	Disposition    sql.NullString
 }
 
-// The receipt identifies the run even if acceptance preceded LinkAgentRun.
 func (q *Queries) AssistantChatWork(ctx context.Context, assistant string) ([]AssistantChatWorkRow, error) {
 	rows, err := q.db.QueryContext(ctx, assistantChatWork, assistant)
 	if err != nil {
@@ -590,7 +589,6 @@ type AssistantUnsettledRunsRow struct {
 	ConversationID string
 }
 
-// Include runs accepted before their separate project receipt was linked.
 func (q *Queries) AssistantUnsettledRuns(ctx context.Context, assistantID string) ([]AssistantUnsettledRunsRow, error) {
 	rows, err := q.db.QueryContext(ctx, assistantUnsettledRuns, assistantID)
 	if err != nil {
@@ -750,7 +748,6 @@ type AutomationIntentParams struct {
 	Fingerprint string
 }
 
-// The fingerprint is rechecked against the stored record.
 func (q *Queries) AutomationIntent(ctx context.Context, arg AutomationIntentParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, automationIntent, arg.Now, arg.ID, arg.Fingerprint)
 	if err != nil {
@@ -2035,7 +2032,7 @@ func (q *Queries) GetGrant(ctx context.Context, runID string) (Grant, error) {
 }
 
 const getJob = `-- name: GetJob :one
-SELECT id, workspace, instance_id, computer, initiator, grant_mode, granter, grant_via, command_sha256, timeout_ns, state, pid, exit_code, output_bytes, output_incomplete, accepted_at, started_at, stop_requested_at, ended_at FROM jobs WHERE id = ?
+SELECT id, workspace, instance_id, computer, initiator, grant_mode, granter, grant_via, command_sha256, timeout_ns, state, pid, exit_code, output_bytes, output_incomplete, accepted_at, started_at, stop_requested_at, ended_at, run_id FROM jobs WHERE id = ?
 `
 
 func (q *Queries) GetJob(ctx context.Context, id string) (Job, error) {
@@ -2061,6 +2058,7 @@ func (q *Queries) GetJob(ctx context.Context, id string) (Job, error) {
 		&i.StartedAt,
 		&i.StopRequestedAt,
 		&i.EndedAt,
+		&i.RunID,
 	)
 	return i, err
 }
@@ -2571,7 +2569,6 @@ func (q *Queries) InsertAssistantWork(ctx context.Context, arg InsertAssistantWo
 }
 
 const insertAutomation = `-- name: InsertAutomation :one
-
 INSERT INTO automation_runs (id, client_request_id, workspace, instance_id, computer, os_user, fingerprint,
                              trigger_at, deadline, timeout_ns, state, started_at)
 VALUES (?1, ?2, ?3, ?4, ?5,
@@ -2594,7 +2591,6 @@ type InsertAutomationParams struct {
 	Now             int64
 }
 
-// Automation runs (spec 0015).
 func (q *Queries) InsertAutomation(ctx context.Context, arg InsertAutomationParams) (AutomationRun, error) {
 	row := q.db.QueryRowContext(ctx, insertAutomation,
 		arg.ID,
@@ -2688,7 +2684,6 @@ type InsertContextMaskParams struct {
 	ConversationID string
 }
 
-// Masks a settled, not yet masked operation of the given conversation only.
 func (q *Queries) InsertContextMask(ctx context.Context, arg InsertContextMaskParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, insertContextMask,
 		arg.RequestID,
@@ -2873,8 +2868,8 @@ func (q *Queries) InsertGrant(ctx context.Context, arg InsertGrantParams) error 
 }
 
 const insertJob = `-- name: InsertJob :exec
-INSERT INTO jobs (id, workspace, instance_id, computer, initiator, grant_mode, granter, grant_via, command_sha256, timeout_ns, state, accepted_at)
-VALUES (?, ?, ?, 'local', 'user', 'allow_native', 'runtime', 'trusted_default', ?, ?, 'accepted', ?)
+INSERT INTO jobs (id, workspace, instance_id, computer, initiator, grant_mode, granter, grant_via, command_sha256, timeout_ns, state, accepted_at, run_id)
+VALUES (?, ?, ?, 'local', 'user', 'allow_native', 'runtime', 'trusted_default', ?, ?, 'accepted', ?, ?)
 `
 
 type InsertJobParams struct {
@@ -2884,11 +2879,9 @@ type InsertJobParams struct {
 	CommandSha256 string
 	TimeoutNs     int64
 	AcceptedAt    int64
+	RunID         string
 }
 
-// The grant columns predate trusted agents (ADR 0011) and the table requires
-// them: no client gives a grant, so they record that the runtime's default
-// allowed the job.
 func (q *Queries) InsertJob(ctx context.Context, arg InsertJobParams) error {
 	_, err := q.db.ExecContext(ctx, insertJob,
 		arg.ID,
@@ -2897,6 +2890,7 @@ func (q *Queries) InsertJob(ctx context.Context, arg InsertJobParams) error {
 		arg.CommandSha256,
 		arg.TimeoutNs,
 		arg.AcceptedAt,
+		arg.RunID,
 	)
 	return err
 }
@@ -3162,8 +3156,8 @@ func (q *Queries) InsertProjectWorkspace(ctx context.Context, arg InsertProjectW
 }
 
 const insertQueuedMessage = `-- name: InsertQueuedMessage :exec
-INSERT INTO queued_messages (id, conversation_id, request_id, after_run_id, submitted, content, state, created_at, updated_at)
-VALUES (?1, ?2, ?3, ?4, ?5, ?5, 'queued', ?6, ?6)
+INSERT INTO queued_messages (id, conversation_id, request_id, after_run_id, submitted, content, settings, state, created_at, updated_at)
+VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, 'queued', ?7, ?7)
 `
 
 type InsertQueuedMessageParams struct {
@@ -3172,6 +3166,7 @@ type InsertQueuedMessageParams struct {
 	RequestID      string
 	AfterRunID     string
 	Content        string
+	Settings       string
 	Now            int64
 }
 
@@ -3182,6 +3177,7 @@ func (q *Queries) InsertQueuedMessage(ctx context.Context, arg InsertQueuedMessa
 		arg.RequestID,
 		arg.AfterRunID,
 		arg.Content,
+		arg.Settings,
 		arg.Now,
 	)
 	return err
@@ -3523,6 +3519,42 @@ func (q *Queries) LatestConversationTarget(ctx context.Context, id string) (Late
 		&i.Effort,
 	)
 	return i, err
+}
+
+const latestRequestUsage = `-- name: LatestRequestUsage :many
+SELECT m.input_tokens, m.cache_read_tokens, m.cache_write_tokens FROM model_requests m
+JOIN runs r ON r.id = m.run_id
+WHERE r.conversation_id = ? AND m.input_tokens IS NOT NULL
+ORDER BY m.started_at DESC LIMIT 1
+`
+
+type LatestRequestUsageRow struct {
+	InputTokens      sql.NullInt64
+	CacheReadTokens  sql.NullInt64
+	CacheWriteTokens sql.NullInt64
+}
+
+func (q *Queries) LatestRequestUsage(ctx context.Context, conversationID string) ([]LatestRequestUsageRow, error) {
+	rows, err := q.db.QueryContext(ctx, latestRequestUsage, conversationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LatestRequestUsageRow
+	for rows.Next() {
+		var i LatestRequestUsageRow
+		if err := rows.Scan(&i.InputTokens, &i.CacheReadTokens, &i.CacheWriteTokens); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const latestRun = `-- name: LatestRun :many
@@ -3934,7 +3966,7 @@ func (q *Queries) ListConversations(ctx context.Context, workspace string) ([]Li
 }
 
 const listJobs = `-- name: ListJobs :many
-SELECT id, workspace, instance_id, computer, initiator, grant_mode, granter, grant_via, command_sha256, timeout_ns, state, pid, exit_code, output_bytes, output_incomplete, accepted_at, started_at, stop_requested_at, ended_at FROM jobs WHERE workspace = ?1 ORDER BY accepted_at DESC, id LIMIT ?2
+SELECT id, workspace, instance_id, computer, initiator, grant_mode, granter, grant_via, command_sha256, timeout_ns, state, pid, exit_code, output_bytes, output_incomplete, accepted_at, started_at, stop_requested_at, ended_at, run_id FROM jobs WHERE workspace = ?1 ORDER BY accepted_at DESC, id LIMIT ?2
 `
 
 type ListJobsParams struct {
@@ -3971,6 +4003,7 @@ func (q *Queries) ListJobs(ctx context.Context, arg ListJobsParams) ([]Job, erro
 			&i.StartedAt,
 			&i.StopRequestedAt,
 			&i.EndedAt,
+			&i.RunID,
 		); err != nil {
 			return nil, err
 		}
@@ -4589,7 +4622,7 @@ func (q *Queries) NextMessageSeq(ctx context.Context, conversationID string) (in
 }
 
 const nextQueuedMessage = `-- name: NextQueuedMessage :many
-SELECT seq, id, conversation_id, request_id, after_run_id, submitted, content, state, hold_reason, released_after, run_id, created_at, updated_at FROM queued_messages WHERE conversation_id = ? AND state = 'queued' ORDER BY seq LIMIT 1
+SELECT seq, id, conversation_id, request_id, after_run_id, submitted, content, state, hold_reason, released_after, run_id, created_at, updated_at, settings FROM queued_messages WHERE conversation_id = ? AND state = 'queued' ORDER BY seq LIMIT 1
 `
 
 func (q *Queries) NextQueuedMessage(ctx context.Context, conversationID string) ([]QueuedMessage, error) {
@@ -4615,6 +4648,7 @@ func (q *Queries) NextQueuedMessage(ctx context.Context, conversationID string) 
 			&i.RunID,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Settings,
 		); err != nil {
 			return nil, err
 		}
@@ -5286,7 +5320,7 @@ func (q *Queries) ProjectWorkspaces(ctx context.Context, projectID string) ([]Pr
 }
 
 const queuedMessageRequest = `-- name: QueuedMessageRequest :many
-SELECT seq, id, conversation_id, request_id, after_run_id, submitted, content, state, hold_reason, released_after, run_id, created_at, updated_at FROM queued_messages WHERE request_id = ?
+SELECT seq, id, conversation_id, request_id, after_run_id, submitted, content, state, hold_reason, released_after, run_id, created_at, updated_at, settings FROM queued_messages WHERE request_id = ?
 `
 
 func (q *Queries) QueuedMessageRequest(ctx context.Context, requestID string) ([]QueuedMessage, error) {
@@ -5312,6 +5346,7 @@ func (q *Queries) QueuedMessageRequest(ctx context.Context, requestID string) ([
 			&i.RunID,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Settings,
 		); err != nil {
 			return nil, err
 		}
@@ -5327,7 +5362,7 @@ func (q *Queries) QueuedMessageRequest(ctx context.Context, requestID string) ([
 }
 
 const queuedMessages = `-- name: QueuedMessages :many
-SELECT seq, id, conversation_id, request_id, after_run_id, submitted, content, state, hold_reason, released_after, run_id, created_at, updated_at FROM queued_messages WHERE conversation_id = ? ORDER BY seq
+SELECT seq, id, conversation_id, request_id, after_run_id, submitted, content, state, hold_reason, released_after, run_id, created_at, updated_at, settings FROM queued_messages WHERE conversation_id = ? ORDER BY seq
 `
 
 func (q *Queries) QueuedMessages(ctx context.Context, conversationID string) ([]QueuedMessage, error) {
@@ -5353,6 +5388,7 @@ func (q *Queries) QueuedMessages(ctx context.Context, conversationID string) ([]
 			&i.RunID,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Settings,
 		); err != nil {
 			return nil, err
 		}

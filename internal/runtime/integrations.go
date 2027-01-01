@@ -132,6 +132,25 @@ func (rt *Runtime) assignedMCP(ctx context.Context, assistantID string) ([]mcp.D
 	return defs, nil
 }
 
+func (rt *Runtime) namedMCP(ctx context.Context, names []string) ([]mcp.Definition, error) {
+	store, workspace, err := rt.openIntegrationStore(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = store.Close() }()
+	entries, err := store.NamedMCPIntegrations(ctx, names)
+	if err != nil {
+		return nil, err
+	}
+	defs := make([]mcp.Definition, len(entries))
+	for i, entry := range entries {
+		if defs[i], err = pinnedIntegrationDefinition(entry, workspace); err != nil {
+			return nil, err
+		}
+	}
+	return defs, nil
+}
+
 func (rt *Runtime) openIntegrationStore(ctx context.Context) (*history.Store, string, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, "", err

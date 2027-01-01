@@ -24,6 +24,7 @@ type Config struct {
 	// previews of commands, paths and live output. Set it only for the client
 	// that started the run. It is not part of the Soma target.
 	Activity bool
+	Detail   bool
 	// ParallelWorkspaceReads allows list, read, find and grep in a code
 	// batch to overlap. Set only when the workspace handler permits that.
 	ParallelWorkspaceReads bool
@@ -63,7 +64,8 @@ const (
 	EventContext    EventKind = "context"
 	// EventActivity is sent only with Config.Activity, with Event.Activity
 	// set. Never log or store it.
-	EventActivity EventKind = "activity"
+	EventActivity  EventKind = "activity"
+	EventReasoning EventKind = "reasoning"
 )
 
 type Event struct {

@@ -182,6 +182,7 @@ func Listen(opts Options) (*Host, error) {
 		if err != nil {
 			return nil, errors.Join(fmt.Errorf("hosted: cannot open jobs: %w", err), h.Close())
 		}
+		opts.Runtime.UseJobs(h.jobs)
 	}
 	if opts.Remote != nil {
 		h.access, err = openRemoteAccess(opts.SocketPath, *opts.Remote)

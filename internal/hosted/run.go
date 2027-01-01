@@ -212,7 +212,8 @@ func (h *Host) durable(r *run, start wire.StartRequest, target agentTarget) RunF
 		Name: start.Name, Machine: start.Machine, Placement: runtime.SessionPlacement{Worktree: start.Worktree, Revision: start.Revision, Branch: start.Branch},
 		Skills: start.Skills, Retain: start.Retain, MaxContextBytes: start.MaxContextBytes, MCPServerFile: start.MCPServerFile,
 		AskDuring: start.AskDuring, FollowUpDuring: start.FollowUpDuring, HandoffOf: start.HandoffOf, Questions: start.Questions,
-		Model: inference.Config{Upstream: start.Upstream, Model: start.Model, Effort: start.Effort, Budget: inference.Budget{MaxRequests: start.MaxRequests, MaxCalls: start.MaxCalls}}}
+		ReadOnly: start.ReadOnly, MCPServers: start.MCPServers, Background: start.Background,
+		Model: inference.Config{Upstream: start.Upstream, Model: start.Model, Effort: start.Effort, Detail: start.Detail, Budget: inference.Budget{MaxRequests: start.MaxRequests, MaxCalls: start.MaxCalls}}}
 	if start.NextTurn != nil {
 		req.NextTurn = *start.NextTurn
 	}

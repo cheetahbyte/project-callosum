@@ -80,7 +80,7 @@ job, err = m.RequestStop(ctx, workspace, id)    // returns at once; Stop also wa
 err = m.Close()                                 // stops and settles what this manager owns
 ```
 
-- **User-started, deterministic.** A job is one argument vector, run without a shell and without a model. No model tool starts, lists, reads or stops jobs, and nothing starts one on its own.
+- **User-started, deterministic.** A job is one argument vector, run without a shell and without a model. No model tool starts, lists, reads or stops jobs, and nothing starts one on its own, except [agent background commands](#agent-background-commands).
 - **No grant.** A job is trusted as an agent run is ([ADR 0011](../adr/0011-trusted-agents.md)); a client supplies the workspace and the command and chooses nothing else. The command runs as the OS user in the workspace directory, with stdin from `/dev/null` and the owner's environment except `SOMA_TOKEN`. This is not a sandbox.
 - **Writer coordination.** A job is a writer of its workspace. The owner takes the workspace's writer slot before acceptance and holds it until the process group is reaped and the ending recorded. A job and an agent run therefore never work in one workspace at once, in any process: a second job is refused with `jobs.BusyError` and an agent run with `runtime.JobBusyError`, each naming the job; a job is refused with `jobs.ErrWorkspaceBusy` while an agent run works. A refusal is immediate, records nothing and sends nothing. Nothing is queued or retried: the refused request can be sent again, and its request ID was not used. Other workspaces are unaffected. Side questions, follow-ups and steering of a working run take no slot.
 - **One living owner.** The manager that starts a job owns it from acceptance to settlement: it holds the job's OS owner lock, supervises the process and records the ending. `Start` returns as soon as the command runs. There is no daemon and no detached worker: `Close`, or the end of the hosting process, ends the job.
@@ -92,6 +92,18 @@ err = m.Close()                                 // stops and settles what this m
 - **Events.** The request's observer receives, one at a time: `started`, `output` (new total size, no bytes), `stopping`, `settled` (with the error if the ending could not be recorded). A host learns of the ending from `settled`; it never has to ask.
 - **History.** Migration `0008_jobs.sql` ([shared sequence](0004-storage-and-context.md#storage-integration-0034)) holds workspace, runtime instance, SHA-256 of the command, timeout, state, process ID, exit code, output size and times. It holds neither the command line nor output. Its grant columns predate ADR 0011 and are filled with fixed values (`allow_native`, `runtime`, `trusted_default`).
 - **Output.** stdout and stderr are recorded together in arrival order as managed files under `DATA/jobs/ID`, with the command line, in plaintext. Output is kept in 262,144-byte segments: the first and the two latest, at most 786,432 bytes per job. Reading takes a byte offset; where segments were dropped it writes `[callosum: N bytes of output omitted]`. `RemoveOutput` deletes these files for a job that is settled or unknown; the record stays.
+
+#### Agent background commands
+
+**Proposed**, implemented. Decision: [PRODUCT.md](../../PRODUCT.md#background-commands).
+
+- An ordinary local start, or a queued message, opts in with `background`. Its root agent is then offered `start_command`, `command_output` and `stop_command`. Read-only turns, subagents, assistants and paired clients are not.
+- The command is a job with the ID of the run that started it. It takes no writer slot, so it runs beside that run and later turns. Every other writer still needs the slot. It uses the shell tool's launcher, environment and protection of the data directory, not the owner's environment.
+- It outlives the run and its cancellation. It ends by itself, at its timeout (default 30 minutes, at most 24 hours), by a stop, or with its host. At most eight run at once per host. The model reaches only commands of its own conversation.
+- **Trigger:** the command exits or times out. **Recipient:** its conversation. **Result:** a notification with the last 4 KiB of output steers the live run, or is queued as the next turn when the last turn completed. A command that was stopped sends none, nor does one whose conversation last failed or was stopped.
+- The notification is sent once, by the host that owns the command. If that host dies between the ending and the notification, it is lost; `command_output` still shows the ending.
+
+Proof: [background commands](../../internal/hosted/public_background_test.go).
 
 #### Interactive session
 
@@ -147,7 +159,6 @@ Session ([`internal/terminal/jobs_test.go`](../../internal/terminal/jobs_test.go
 
 - a daemon, detached worker or a job that outlives its session
 - restart, retry, replay or takeover of a job, and signalling a process group without an owner
-- model-started jobs, a job tool, or delivering a completion notice into a model's context
 - pipelines, redirection, expansion, interactive input or a PTY for the command (name a shell as the command)
 - sandboxing; undoing or tracking the command's effects
 - hosted or remote job ownership, recurring or scheduled jobs ([0015](#scheduled-one-shot-command-0015))
@@ -189,7 +200,7 @@ On a durable host's private Unix socket, `POST /v1/jobs` accepts an explicit req
 
 The job ID, state, exit code if recorded, and output size are inspectable using `GET /v1/jobs/{id}`. `GET /v1/jobs/{id}/output` returns bounded stored output, with optional byte offset and omissions as in ordinary jobs. `POST /v1/jobs/{id}/stop` records a stop request for the owning supervisor. Command arguments, paths and internal launch errors are not returned in status. No jobs are attached to a client connection and no streaming protocol is required for this slice.
 
-`GET /v1/jobs` lets a fresh local client discover jobs without a saved ID. It returns `jobs` newest accepted first (including active, ended and `unknown` jobs in this checkout) and `truncated` when older rows were omitted. The optional `limit` is an integer from 1 to 50, default 50. An empty checkout returns an empty list. Each job has the same metadata as status; listing does not read command arguments or return output and cannot start, stop or recover work. Ownership and unknown outcomes are determined from the same saved records and owner locks as status, not from an in-memory cache.
+`GET /v1/jobs` lets a fresh local client discover jobs without a saved ID. It returns `jobs` newest accepted first (including active, ended and `unknown` jobs in this checkout) and `truncated` when older rows were omitted. The optional `limit` is an integer from 1 to 50, default 50. An empty checkout returns an empty list. Each job has the same metadata as status; listing does not read command arguments or return output, unless a local client asks for commands and times with `detail=true`, and cannot start, stop or recover work. Ownership and unknown outcomes are determined from the same saved records and owner locks as status, not from an in-memory cache.
 
 The same request ID and effective input in a checkout report the original job, even after restart or accepted launch failure. Conflicting input is refused. Acceptance and the receipt commit together before launch. The host does not replay a job. Clean shutdown stops and settles owned jobs; when a host dies without settling, status reports `unknown` with no exit code. This follows [one runtime owner](../adr/0003-execution-ownership.md) and [no blind recovery](../adr/0009-recovery.md).
 

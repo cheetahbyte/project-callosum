@@ -16,6 +16,8 @@ type CatalogModel struct {
 	Upstream string   `json:"upstream"`
 	ID       string   `json:"id"`
 	Efforts  []string `json:"efforts"`
+	Window   int      `json:"context_window,omitempty"`
+	Images   bool     `json:"image_input,omitempty"`
 }
 
 type CatalogFailure struct {
@@ -118,7 +120,7 @@ func discoverGroup(ctx context.Context, cfg Config) CatalogGroup {
 			return g
 		}
 		if !seen[m.ID] {
-			g.Models = append(g.Models, CatalogModel{Upstream: cfg.Upstream, ID: m.ID, Efforts: supportedEfforts(m)})
+			g.Models = append(g.Models, CatalogModel{Upstream: cfg.Upstream, ID: m.ID, Efforts: supportedEfforts(m), Window: m.ContextWindow, Images: slices.Contains(m.Input, "image")})
 			seen[m.ID] = true
 		}
 	}
