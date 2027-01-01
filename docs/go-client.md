@@ -1,5 +1,7 @@
 # Go client
 
+The Go SDK and its internal transport and wire packages are [Apache-2.0 licensed](../client/LICENSE). The [runtime is licensed separately](../README.md#license).
+
 `github.com/cheetahbyte/project-callosum/client` lets a Go program outside this repository, such as a terminal UI, direct a local host. It links only the standard library and the host contract: no runtime, database or model access. macOS and Linux only. The host must be built from a revision that has the calls you use; an older one refuses them.
 
 [`examples/external-client`](../examples/external-client/main.go) is a complete caller in a module of its own:
