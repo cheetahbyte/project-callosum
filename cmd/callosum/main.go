@@ -449,7 +449,7 @@ func line(errOut *strings.Builder, event inference.Event) {
 		c := event.Context
 		_, _ = fmt.Fprintf(errOut, "context_masked request=%s results=%d bytes=%d context_bytes=%d limit=%d headroom=%d\n",
 			c.RequestID, c.Masked, c.MaskedBytes, c.ContextBytes, c.Limit, max(c.Limit-c.ContextBytes, 0))
-	case inference.EventText:
+	case inference.EventText, inference.EventReasoning:
 		return // streamed directly to stdout
 	case inference.EventActivity:
 		return // private: only streamNotice writes it, on request

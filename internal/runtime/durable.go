@@ -78,7 +78,7 @@ func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, as
 	}
 	defer closeComputers(remote)
 	emitSettings(kept.Effective, emit)
-	policy := rt.rootPolicy(ctx, d.workspaceTools() && !req.sessionRemoteOnly)
+	policy := rt.rootPolicy(ctx, d.workspaceTools() && !req.sessionRemoteOnly && !req.ReadOnly)
 	in := rt.turnInput(d, call, client, remote, emit)
 	in.Attachments = sentAttachments(store, d.attachments)
 	pending, err := rt.accept(ctx, store, binding, d, files, policy, in, emit)
@@ -97,6 +97,7 @@ func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, as
 	}
 	in.Recorder, in.Inbox = rec, rec
 	in.AskUser = rt.questionHandler(store, pending, req.questionRoute)
+	in.Background = rt.backgroundCommands(store, pending, ws, workspace, req)
 	in.RecordFeedback = rt.feedbackRecorder(store, pending.RunID)
 	in.AttachFile = rt.replyFileHandler(store, workspace, pending.RunID, req)
 	var tr *tree
@@ -185,7 +186,7 @@ type admission struct {
 func (rt *Runtime) turnInput(d admission, call ToolCall, client turnMCP, remote inference.RemoteComputer, emit func(Event)) inference.Durable {
 	in := inference.Durable{
 		MaxContextBytes: d.MaxContextBytes, Call: call, StartSession: d.projectChatStartSession, StartWork: d.assistantChatStartWork, ControlSession: d.assistantChatControl,
-		Remote: remote, RemoteOnly: d.sessionRemoteOnly, Guidance: d.guidance, Skills: d.skills, Assistant: d.assistant,
+		Remote: remote, RemoteOnly: d.sessionRemoteOnly, ReadOnly: d.ReadOnly, Guidance: d.guidance, Skills: d.skills, Assistant: d.assistant,
 	}
 	if plan := d.continuationPlan; plan != nil {
 		in.ContinueWork = func(step string) error {

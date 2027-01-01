@@ -84,7 +84,7 @@ func (f *somaFixture) serve(w http.ResponseWriter, r *http.Request) {
 		if f.request != nil {
 			f.request(body.Request)
 		}
-		f.stream(&somaSession{f: f, w: w, r: r, quit: f.t.Context().Done()})
+		f.stream(&somaSession{f: f, w: w, r: r, req: body.Request, quit: f.t.Context().Done()})
 	default:
 		if f.other != nil {
 			f.other(w, r)
@@ -110,6 +110,7 @@ type somaSession struct {
 	f    *somaFixture
 	w    http.ResponseWriter
 	r    *http.Request
+	req  somawire.Request
 	quit <-chan struct{}
 }
 

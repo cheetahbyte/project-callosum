@@ -16,6 +16,8 @@ type (
 		Upstream string   `json:"upstream"`
 		ID       string   `json:"id"`
 		Efforts  []string `json:"efforts"`
+		Window   int      `json:"context_window,omitempty"`
+		Images   bool     `json:"image_input,omitempty"`
 	}
 	ModelFailure struct {
 		Upstream string `json:"upstream"`

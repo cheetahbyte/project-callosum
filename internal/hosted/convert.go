@@ -13,6 +13,8 @@ func convertEvent(ev inference.Event) (wire.Event, bool) {
 		return wire.Event{Kind: wire.EventState, State: string(ev.State)}, true
 	case inference.EventText:
 		return wire.Event{Kind: wire.EventText, Text: ev.Text}, true
+	case inference.EventReasoning:
+		return wire.Event{Kind: wire.EventReasoning, Text: ev.Text}, true
 	case inference.EventRequest:
 		return wire.Event{Kind: wire.EventRequest, Request: &wire.Request{
 			RequestID: ev.Request.RequestID,

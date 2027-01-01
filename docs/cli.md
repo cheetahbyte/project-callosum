@@ -270,7 +270,7 @@ In every agent run, Callosum also sends `AGENTS.md` from the current directory, 
 
 Writes currently support macOS and Linux, existing parent directories and UTF-8 text up to 1 MiB. Edits require a matching revision from this run. Avoid concurrent external edits: the final revision check and the workspace lock do not stop other editors. Replacing a file preserves permission bits but can change ownership and does not preserve extended attributes or hard-link relationships.
 
-On macOS and Linux, `shell` runs commands as your OS user, with a clean environment that does not carry your Soma token.
+On macOS and Linux, `shell` runs commands as your OS user, with the environment of your login shell plus that of the process hosting the run, so tools installed through nvm, mise or similar are found. Your Soma token and `CALLOSUM_*` settings are left out. Any other secret you export in your shell is visible to these commands.
 
 **Use the runtime tools for coordination.** Agent shell commands inherit `CALLOSUM_AGENT_SHELL=1`. The CLI refuses that environment before opening the runtime, including through the legacy Computer alias. This prevents accidental recursion, not a program deliberately dropping the marker. On macOS, agent shell processes also run under a profile that protects private runtime data and the configured host control socket. Managed worktrees remain accessible. Other platforms do not apply this profile. See [session authority](adr/0018-session-authority.md).
 

@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"sync"
 	"time"
@@ -37,6 +38,20 @@ var (
 type (
 	EnqueueRequest struct {
 		ConversationID, AfterRunID, Message, RequestID string
+		Settings                                       QueueSettings
+	}
+	QueueSettings struct {
+		Upstream    string   `json:"upstream,omitempty"`
+		Model       string   `json:"model,omitempty"`
+		Effort      string   `json:"effort,omitempty"`
+		Skills      []string `json:"skills,omitempty"`
+		Attachments []string `json:"attachments,omitempty"`
+		MCPServers  []string `json:"mcp_servers,omitempty"`
+		Retain      bool     `json:"retain,omitempty"`
+		Detail      bool     `json:"detail,omitempty"`
+		Questions   bool     `json:"questions,omitempty"`
+		ReadOnly    bool     `json:"read_only,omitempty"`
+		Background  bool     `json:"background,omitempty"`
 	}
 	QueuedMessage struct {
 		ID             string    `json:"id"`
@@ -48,6 +63,7 @@ type (
 		RunID          string    `json:"run_id,omitempty"`
 		CreatedAt      time.Time `json:"created_at"`
 		UpdatedAt      time.Time `json:"updated_at"`
+		settings       string
 	}
 	QueueView struct {
 		Version        int             `json:"version"`
@@ -68,8 +84,12 @@ func (rt *Runtime) EnqueueMessage(ctx context.Context, req EnqueueRequest) (Queu
 	if !ValidRequestID(req.RequestID) {
 		return QueuedMessage{}, &inference.InputError{Field: "request", Message: "the request ID is invalid"}
 	}
+	settings, err := req.Settings.encode()
+	if err != nil {
+		return QueuedMessage{}, err
+	}
 	return rt.queueCall(ctx, func(s *history.Store, workspace string) (history.QueuedMessage, error) {
-		m, err := s.Enqueue(ctx, workspace, req.ConversationID, req.AfterRunID, req.Message, req.RequestID)
+		m, err := s.EnqueueWith(ctx, workspace, req.ConversationID, req.AfterRunID, req.Message, req.RequestID, settings)
 		if errors.Is(err, history.ErrQueueUnsupported) {
 			err = &inference.InputError{Field: "conversation", Message: history.ErrQueueUnsupported.Error() + "; nothing was queued"}
 		}
@@ -141,7 +161,7 @@ func validQueued(message string) error {
 func queuedMessage(m history.QueuedMessage) QueuedMessage {
 	return QueuedMessage{
 		ID: m.ID, ConversationID: m.ConversationID, RequestID: m.RequestID, Message: m.Content,
-		State: m.State, HoldReason: m.HoldReason, RunID: m.RunID, CreatedAt: m.CreatedAt.UTC(), UpdatedAt: m.UpdatedAt.UTC(),
+		State: m.State, HoldReason: m.HoldReason, RunID: m.RunID, CreatedAt: m.CreatedAt.UTC(), UpdatedAt: m.UpdatedAt.UTC(), settings: m.Settings,
 	}
 }
 
@@ -153,10 +173,45 @@ func (rt *Runtime) RunQueuedMessage(ctx context.Context, m QueuedMessage, observ
 	if err != nil {
 		return inference.Result{}, err
 	}
-	return runner.Run(ctx, Request{
-		Prompt: m.Message, Conversation: m.ConversationID, NextTurn: true, RequestID: QueuedRequestPrefix + m.ID,
-		Model: inference.Config{Activity: true}, queuedMessageID: m.ID,
-	}, observe)
+	req, err := m.request()
+	if err != nil {
+		return inference.Result{}, err
+	}
+	return runner.Run(ctx, req, observe)
+}
+
+func (s QueueSettings) encode() (string, error) {
+	probe := s.request()
+	probe.Prompt, probe.Conversation, probe.NextTurn = "queued", "queued", true
+	if _, err := probe.normalize(); err != nil {
+		return "", err
+	}
+	data, err := json.Marshal(s)
+	if err != nil || string(data) == "{}" {
+		return "", err
+	}
+	return string(data), nil
+}
+
+func (s QueueSettings) request() Request {
+	return Request{
+		Model:  inference.Config{Upstream: s.Upstream, Model: s.Model, Effort: s.Effort, Activity: true, Detail: s.Detail},
+		Skills: s.Skills, Attachments: s.Attachments, MCPServers: s.MCPServers,
+		Retain: s.Retain, Questions: s.Questions, ReadOnly: s.ReadOnly, Background: s.Background,
+	}
+}
+
+func (m QueuedMessage) request() (Request, error) {
+	var s QueueSettings
+	if m.settings != "" {
+		if err := json.Unmarshal([]byte(m.settings), &s); err != nil {
+			return Request{}, &inference.InputError{Field: "queue", Message: "the queued message has unreadable settings"}
+		}
+	}
+	req := s.request()
+	req.Prompt, req.Conversation, req.NextTurn = m.Message, m.ConversationID, true
+	req.RequestID, req.queuedMessageID = QueuedRequestPrefix+m.ID, m.ID
+	return req, nil
 }
 
 func (rt *Runtime) ServeQueue(ctx context.Context, start func(context.Context, QueuedMessage) error) error {

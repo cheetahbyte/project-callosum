@@ -1,5 +1,7 @@
 package wire
 
+import "time"
+
 const CodeUnknownJob ErrorCode = "unknown_job"
 
 type StartJobRequest struct {
@@ -14,11 +16,15 @@ type StartJobResponse struct {
 }
 
 type Job struct {
-	ID               string `json:"id"`
-	State            string `json:"state"`
-	ExitCode         *int   `json:"exit_code,omitempty"`
-	OutputBytes      int64  `json:"output_bytes"`
-	OutputIncomplete bool   `json:"output_incomplete,omitempty"`
+	ID               string    `json:"id"`
+	State            string    `json:"state"`
+	Command          []string  `json:"command,omitempty"`
+	RunID            string    `json:"run_id,omitempty"`
+	StartedAt        time.Time `json:"started_at,omitzero"`
+	EndedAt          time.Time `json:"ended_at,omitzero"`
+	ExitCode         *int      `json:"exit_code,omitempty"`
+	OutputBytes      int64     `json:"output_bytes"`
+	OutputIncomplete bool      `json:"output_incomplete,omitempty"`
 }
 
 // JobsResponse lists recent jobs in the host's checkout. Truncated means

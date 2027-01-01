@@ -24,8 +24,10 @@ WITH RECURSIVE tree(child_run_id, parent_run_id, depth, sort_key) AS (
     JOIN delegations d ON d.parent_run_id = tree.child_run_id
 )
 SELECT tree.child_run_id, tree.parent_run_id, tree.depth, r.conversation_id,
-       m.content AS brief, r.outcome, rec.disposition, w.agent_id,
-       CAST(coalesce(t.model, c.model) AS TEXT) AS model
+       r.started_at, m.content AS brief, r.outcome, rec.disposition, w.agent_id,
+       CAST(coalesce(t.model, c.model) AS TEXT) AS model,
+       CAST((SELECT coalesce(sum(coalesce(q.input_tokens, 0) + coalesce(q.output_tokens, 0) + coalesce(q.cache_read_tokens, 0) + coalesce(q.cache_write_tokens, 0)), 0)
+             FROM model_requests q WHERE q.run_id = r.id) AS INTEGER) AS tokens
 FROM tree
 JOIN runs r ON r.id = tree.child_run_id
 JOIN work_runs w ON w.run_id = r.id
@@ -41,11 +43,13 @@ type ConversationDelegationsRow struct {
 	ParentRunID    string
 	Depth          int64
 	ConversationID string
+	StartedAt      int64
 	Brief          sql.NullString
 	Outcome        sql.NullString
 	Disposition    sql.NullString
 	AgentID        string
 	Model          string
+	Tokens         int64
 }
 
 // Walk by direct parent so reading a child's conversation shows only its own
@@ -64,11 +68,13 @@ func (q *Queries) ConversationDelegations(ctx context.Context, conversationID st
 			&i.ParentRunID,
 			&i.Depth,
 			&i.ConversationID,
+			&i.StartedAt,
 			&i.Brief,
 			&i.Outcome,
 			&i.Disposition,
 			&i.AgentID,
 			&i.Model,
+			&i.Tokens,
 		); err != nil {
 			return nil, err
 		}

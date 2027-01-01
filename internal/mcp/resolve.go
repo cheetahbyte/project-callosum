@@ -4,17 +4,21 @@ import (
 	"context"
 	"errors"
 	"os"
-	"os/user"
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/cheetahbyte/project-callosum/internal/loginshell"
 )
 
-var userHome = func() string {
-	if u, err := user.Current(); err == nil {
-		return u.HomeDir
-	}
-	return ""
+var (
+	userHome     = loginshell.UserHome
+	userShell    = loginshell.UserShell
+	shellTimeout = loginshell.Timeout
+)
+
+func loginPATH(ctx context.Context) string {
+	return (&loginshell.Source{Shell: userShell, Home: userHome, Timeout: shellTimeout}).PATH(ctx)
 }
 
 var errProgramNotFound = errors.New("its program was not found")
@@ -51,15 +55,11 @@ func (d Definition) resolve(ctx context.Context) (string, []string, error) {
 		}
 		return program, env, nil
 	}
-	for _, dir := range absoluteEntries(strings.TrimPrefix(env[at], "PATH=")) {
+	for _, dir := range loginshell.AbsoluteEntries(strings.TrimPrefix(env[at], "PATH=")) {
 		candidate := filepath.Join(dir, program)
 		if info, err := os.Stat(candidate); err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0 {
 			return candidate, env, nil
 		}
 	}
 	return "", nil, errProgramNotFound
-}
-
-func absoluteEntries(path string) []string {
-	return slices.DeleteFunc(filepath.SplitList(path), func(dir string) bool { return !filepath.IsAbs(dir) })
 }

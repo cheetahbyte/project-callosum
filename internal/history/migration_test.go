@@ -18,7 +18,7 @@ const (
 	contextMasksMigration = 9
 )
 
-const latestVersion = 43
+const latestVersion = 45
 
 type savedHistory struct {
 	conv, run, req, opA, opB string

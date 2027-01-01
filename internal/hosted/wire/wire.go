@@ -37,8 +37,12 @@ type StartRequest struct {
 	FollowUpDuring  string   `json:"follow_up_during,omitempty"`
 	HandoffOf       string   `json:"handoff_of,omitempty"`
 	// An omitted NextTurn preserves hosted continuation's next-turn-only behavior.
-	NextTurn  *bool `json:"next_turn,omitempty"`
-	Questions bool  `json:"questions,omitempty"`
+	NextTurn   *bool    `json:"next_turn,omitempty"`
+	Questions  bool     `json:"questions,omitempty"`
+	Detail     bool     `json:"detail,omitempty"`
+	ReadOnly   bool     `json:"read_only,omitempty"`
+	MCPServers []string `json:"mcp_servers,omitempty"`
+	Background bool     `json:"background,omitempty"`
 
 	Attachments []string `json:"attachments,omitempty"`
 	// TimeoutMS bounds the run; 0 selects the host's default. Values over
@@ -141,6 +145,7 @@ const (
 	EventStarted    EventKind = "started"
 	EventState      EventKind = "state"
 	EventText       EventKind = "text"
+	EventReasoning  EventKind = "reasoning"
 	EventRequest    EventKind = "request"
 	EventTool       EventKind = "tool"
 	EventSteering   EventKind = "steering"
@@ -243,13 +248,20 @@ type RunActivity struct {
 
 type OperationActivity struct {
 	Tool
-	Action           string `json:"action,omitempty"`
-	Command          string `json:"command,omitempty"`
-	Cwd              string `json:"cwd,omitempty"`
-	Path             string `json:"path,omitempty"`
-	Stdout           string `json:"stdout,omitempty"`
-	Stderr           string `json:"stderr,omitempty"`
-	PreviewTruncated bool   `json:"preview_truncated,omitempty"`
+	Action           string      `json:"action,omitempty"`
+	Command          string      `json:"command,omitempty"`
+	Cwd              string      `json:"cwd,omitempty"`
+	Path             string      `json:"path,omitempty"`
+	Stdout           string      `json:"stdout,omitempty"`
+	Stderr           string      `json:"stderr,omitempty"`
+	PreviewTruncated bool        `json:"preview_truncated,omitempty"`
+	Arguments        string      `json:"arguments,omitempty"`
+	Result           *ToolResult `json:"result,omitempty"`
+}
+
+type ToolResult struct {
+	Content string `json:"content"`
+	IsError bool   `json:"is_error,omitempty"`
 }
 
 type Request struct {

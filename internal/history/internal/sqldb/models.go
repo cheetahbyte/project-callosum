@@ -333,6 +333,7 @@ type Job struct {
 	StartedAt        sql.NullInt64
 	StopRequestedAt  sql.NullInt64
 	EndedAt          sql.NullInt64
+	RunID            string
 }
 
 type JobReceipt struct {
@@ -489,6 +490,7 @@ type QueuedMessage struct {
 	RunID          sql.NullString
 	CreatedAt      int64
 	UpdatedAt      int64
+	Settings       string
 }
 
 type Recovery struct {

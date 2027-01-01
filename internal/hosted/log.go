@@ -54,7 +54,7 @@ func (l *eventLog) append(ev wire.Event) {
 	l.bytes += eventBytes(ev)
 	switch ev.Kind {
 	case wire.EventDiagnostic:
-		l.diagnostics = append(l.diagnostics, *ev.Diagnostic)
+		l.diagnostics = append(l.diagnostics, withoutDetail(*ev.Diagnostic))
 		if len(l.diagnostics) > 64 {
 			l.diagnostics = l.diagnostics[1:]
 		}

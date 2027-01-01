@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -18,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/cheetahbyte/project-callosum/internal/localtools"
+	"github.com/cheetahbyte/project-callosum/internal/loginshell"
 )
 
 type shellResult struct {
@@ -105,20 +107,47 @@ func TestShellRunsCommandInWorkspace(t *testing.T) {
 	wantErr(t, ws, "nope", `{}`, "list, read, find, grep, write, edit and shell")
 }
 
-func TestShellEnvironmentIsMinimal(t *testing.T) {
-	t.Setenv("CALLOSUM_TEST_SECRET", "hunter2")
+func TestShellFindsToolsFromTheLoginShell(t *testing.T) {
+	home, tools := t.TempDir(), t.TempDir()
+	executable := func(path, script string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte("#!/bin/sh\n"+script+"\n"), 0o700); err != nil { //nolint:gosec // G306: the fake has to run
+			t.Fatal(err)
+		}
+	}
+	executable(filepath.Join(tools, "managed-tool"), "echo found")
+	fake := filepath.Join(home, "shell")
+	executable(fake, `export PATH="`+tools+`:/usr/bin:/bin" SOMA_TOKEN=login-token; eval "$4"`)
+	before := loginshell.Default
+	loginshell.Default = &loginshell.Source{Shell: func(context.Context) string { return fake }, Home: func() string { return home }, Timeout: loginshell.Timeout}
+	t.Cleanup(func() { loginshell.Default = before })
+	t.Setenv("PROJECT_SETTING", "inherited")
+	t.Setenv("SOMA_TOKEN", "host-token")
+	t.Setenv("CALLOSUM_HOME", "/host-private")
 	t.Setenv("CALLOSUM_AGENT_SHELL", "0")
+
 	ws := openN(t, t.TempDir())
-	r := shell(t, ws, map[string]any{"command": "env; command -v ls"})
+	r := shell(t, ws, map[string]any{"command": "managed-tool; env"})
 	wantExit(t, r, 0)
-	if !strings.Contains(r.Stdout, "CALLOSUM_AGENT_SHELL=1\n") {
-		t.Errorf("the shell environment is not marked: %q", r.Stdout)
+	for _, want := range []string{"found\n", "PROJECT_SETTING=inherited\n", "CALLOSUM_AGENT_SHELL=1\n", "TERM=dumb\n"} {
+		if !strings.Contains(r.Stdout, want) {
+			t.Errorf("no %q in:\n%s", want, r.Stdout)
+		}
 	}
-	if strings.Contains(r.Stdout, "hunter2") || strings.Contains(r.Stdout, "CALLOSUM_TEST_SECRET") {
-		t.Errorf("environment leaks host variables:\n%s", r.Stdout)
+	for _, private := range []string{"SOMA_TOKEN", "-token", "CALLOSUM_HOME"} {
+		if strings.Contains(r.Stdout, private) {
+			t.Errorf("%q reached the command", private)
+		}
 	}
-	if !strings.Contains(r.Stdout, "PATH=") || !strings.Contains(r.Stdout, "/ls\n") {
-		t.Errorf("environment lacks a usable PATH:\n%s", r.Stdout)
+
+	argv, dir, env, err := ws.Background(t.Context(), "managed-tool", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), argv[0], argv[1:]...) //nolint:gosec // G204: the launcher under test
+	cmd.Dir, cmd.Env = dir, env
+	if out, err := cmd.Output(); err != nil || string(out) != "found\n" {
+		t.Errorf("background: %q %v", out, err)
 	}
 }
 

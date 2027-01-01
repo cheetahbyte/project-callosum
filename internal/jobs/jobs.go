@@ -84,6 +84,7 @@ func (e *BusyError) Unwrap() error { return ErrWorkspaceBusy }
 
 type Job struct {
 	ID               string
+	RunID            string
 	Workspace        string
 	State            State
 	Command          []string
@@ -122,6 +123,12 @@ type Request struct {
 	// Observe, if set, receives the job's events one at a time, from the
 	// Manager's goroutines. It must return promptly.
 	Observe func(Event)
+	Agent   *AgentLaunch
+}
+
+type AgentLaunch struct {
+	RunID, Dir string
+	Argv, Env  []string
 }
 
 type Manager struct {
@@ -308,39 +315,46 @@ func canonical(workspace string) (string, error) {
 }
 
 func (m *Manager) start(ctx context.Context, r Request, requestID, fingerprint string) (*Handle, error) {
-	ws, err := localtools.OpenNative(r.Workspace)
-	switch {
-	case errors.Is(err, localtools.ErrBusy):
-		return nil, m.busy(ctx, r.Workspace)
-	case err != nil:
-		return nil, ErrWorkspace
+	closeSlot, runID := func() {}, ""
+	argv, dir, env := r.Command, r.Workspace, jobEnv()
+	if a := r.Agent; a != nil {
+		runID, argv, dir, env = a.RunID, a.Argv, a.Dir, a.Env
+	} else {
+		ws, err := localtools.OpenNative(r.Workspace)
+		switch {
+		case errors.Is(err, localtools.ErrBusy):
+			return nil, m.busy(ctx, r.Workspace)
+		case err != nil:
+			return nil, ErrWorkspace
+		}
+		closeSlot = func() { _ = ws.Close() }
 	}
 	raw, err := json.Marshal(r.Command)
 	if err != nil {
-		_ = ws.Close()
+		closeSlot()
 		return nil, fmt.Errorf("%w: the command cannot be recorded", ErrInvalid)
 	}
 	sum := sha256.Sum256(raw)
 	owner, err := m.store.AcceptJob(ctx, history.JobRequest{
 		Workspace: r.Workspace, CommandSHA256: hex.EncodeToString(sum[:]), Timeout: r.Timeout,
-		RequestID: requestID, Fingerprint: fingerprint,
+		RequestID: requestID, Fingerprint: fingerprint, RunID: runID,
 	})
 	if err != nil {
-		_ = ws.Close()
+		closeSlot()
 		return nil, err
 	}
 	h := &Handle{
 		ID: owner.ID, stop: make(chan struct{}), done: make(chan struct{}), obs: r.Observe,
-		job: Job{ID: owner.ID, Workspace: r.Workspace, State: StateStarting, Command: r.Command, Timeout: r.Timeout, AcceptedAt: time.Now()},
+		job: Job{ID: owner.ID, RunID: runID, Workspace: r.Workspace, State: StateStarting, Command: r.Command, Timeout: r.Timeout, AcceptedAt: time.Now()},
 	}
-	run := &running{m: m, h: h, owner: owner, ws: ws, grace: r.Grace, log: &outputLog{root: m.files, id: owner.ID}}
+	run := &running{m: m, h: h, owner: owner, closeSlot: closeSlot, grace: r.Grace, log: &outputLog{root: m.files, id: owner.ID}}
 
 	err = m.files.Mkdir(owner.ID, 0o700)
 	if err == nil {
 		err = m.files.WriteFile(path.Join(owner.ID, commandFile), raw, 0o600)
 	}
 	if err == nil {
-		run.proc, err = launch(r.Workspace, r.Command, jobEnv())
+		run.proc, err = launch(dir, argv, env)
 	}
 	if err != nil {
 		run.settle(history.JobSettlement{State: history.JobLaunchFailed})
@@ -380,7 +394,7 @@ func (m *Manager) busy(ctx context.Context, workspace string) error {
 		return ErrWorkspaceBusy // the refusal stands; only its detail is lost
 	}
 	for _, rec := range recs {
-		if !rec.Settled() && rec.Live {
+		if !rec.Settled() && rec.Live && rec.RunID == "" {
 			return &BusyError{JobID: rec.ID}
 		}
 	}
@@ -398,13 +412,13 @@ func jobEnv() []string {
 }
 
 type running struct {
-	m     *Manager
-	h     *Handle
-	owner *history.JobOwner
-	ws    *localtools.Workspace
-	proc  *process
-	log   *outputLog
-	grace time.Duration
+	m         *Manager
+	h         *Handle
+	owner     *history.JobOwner
+	closeSlot func()
+	proc      *process
+	log       *outputLog
+	grace     time.Duration
 }
 
 func (r *running) supervise(timeout time.Duration) {
@@ -492,7 +506,7 @@ func (r *running) settle(st history.JobSettlement) {
 }
 
 func (r *running) release() {
-	_ = r.ws.Close()
+	r.closeSlot()
 	_ = r.owner.Close()
 	r.m.mu.Lock()
 	delete(r.m.owned, r.h.ID)
@@ -685,7 +699,7 @@ func (m *Manager) RemoveOutput(ctx context.Context, workspace, id string) (Job, 
 
 func (m *Manager) jobStatus(rec history.JobRecord) Job {
 	j := Job{
-		ID: rec.ID, Workspace: rec.Workspace, Timeout: rec.Timeout, AcceptedAt: rec.AcceptedAt, StartedAt: rec.StartedAt,
+		ID: rec.ID, RunID: rec.RunID, Workspace: rec.Workspace, Timeout: rec.Timeout, AcceptedAt: rec.AcceptedAt, StartedAt: rec.StartedAt,
 		EndedAt: rec.EndedAt, PID: rec.PID, ExitCode: rec.ExitCode, OutputBytes: rec.OutputBytes,
 		OutputIncomplete: rec.OutputIncomplete, StopRequested: !rec.StopRequestedAt.IsZero(),
 	}

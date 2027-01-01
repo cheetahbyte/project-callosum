@@ -34,6 +34,7 @@ type JobRequest struct {
 	CommandSHA256          string
 	Timeout                time.Duration
 	RequestID, Fingerprint string
+	RunID                  string
 }
 
 type JobSettlement struct {
@@ -45,6 +46,7 @@ type JobSettlement struct {
 
 type JobRecord struct {
 	ID, Workspace, Instance string
+	RunID                   string
 	CommandSHA256           string
 	Timeout                 time.Duration
 	State                   string
@@ -93,7 +95,7 @@ func (s *Store) AcceptJob(ctx context.Context, r JobRequest) (*JobOwner, error) 
 		}
 		if insertErr := q.InsertJob(ctx, sqldb.InsertJobParams{
 			ID: id, Workspace: r.Workspace, InstanceID: s.instance,
-			CommandSha256: r.CommandSHA256, TimeoutNs: int64(r.Timeout), AcceptedAt: now,
+			CommandSha256: r.CommandSHA256, TimeoutNs: int64(r.Timeout), AcceptedAt: now, RunID: r.RunID,
 		}); insertErr != nil {
 			return insertErr
 		}
@@ -284,7 +286,7 @@ func (s *Store) jobLive(id string) (bool, error) {
 
 func toJobRecord(row sqldb.Job) JobRecord {
 	r := JobRecord{
-		ID: row.ID, Workspace: row.Workspace, Instance: row.InstanceID,
+		RunID: row.RunID, ID: row.ID, Workspace: row.Workspace, Instance: row.InstanceID,
 		CommandSHA256: row.CommandSha256, Timeout: time.Duration(row.TimeoutNs), State: row.State,
 		PID: int(row.Pid.Int64), OutputBytes: row.OutputBytes.Int64, OutputIncomplete: row.OutputIncomplete != 0,
 		AcceptedAt: time.Unix(0, row.AcceptedAt), StartedAt: nullTime(row.StartedAt),
