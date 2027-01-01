@@ -1,6 +1,4 @@
-{"cmd/callosum-review/main.go": ["15fd6b5d48b956d62921", "a758254521a53f6170c7"],
-"cmd/callosum-web/main.go": ["36d44069ef3003848a8e", "51ec6716f1d87eaf3e89", "ce710c80f20dfc912c7b"],
-"cmd/callosum/activity.go": ["39e415a65fbc4077c0d2", "7aac7f4fe2326d0c4a81", "9cfabcb459245b1c0be5", "a8fa153b13981c8ab96d", "d2fb6ce61744b5e81d45", "eefd7ccc0acc0e445730"],
+{"cmd/callosum/activity.go": ["39e415a65fbc4077c0d2", "7aac7f4fe2326d0c4a81", "9cfabcb459245b1c0be5", "a8fa153b13981c8ab96d", "d2fb6ce61744b5e81d45", "eefd7ccc0acc0e445730"],
 "cmd/callosum/activity_test.go": ["a5f8686e4596ee27f59d", "b784a7cb766d31852a06", "c28d03d98425b4e77b5b"],
 "cmd/callosum/agent_shell_test.go": ["751cab81ffcf4895e609"],
 "cmd/callosum/ask_test.go": ["0b2e50cf896186c45bba", "0c804d0f8052a6827aae", "0d56ba250db030ada03b", "138795ee1b43c3f7eb40", "15d8354f842ab453a042", "204ed908d123391ef94a", "3ae956e68acf8153a8dd", "3ca94e975da620bd77a8", "3ea398d8ff9ab3e80576", "40afd7f1e87fbc1da1da", "417be39a4f25ce0cf1d4", "479f7b1f5ed32e30d60a", "51c5c5835f81146889b3", "5c7809637dc75b578ad4", "84f7c6d27b4708435ef0", "861070c727ea9d4969cb", "8cd831fada577781b0b7", "929729db490067d9a5fc", "92be753dd25bb2103946", "97183d33c83a205dd04e", "985411c88bf46e540691", "ac1e2c166667e673e340", "b32e9afde09189fbaa93", "bd1bbd0260228b970da9", "bf6fb4f957d65df69a01", "f23b364cb0fc8938e9b3", "f9813d39d4d4371be4fe"],

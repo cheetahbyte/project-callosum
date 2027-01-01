@@ -31,7 +31,7 @@ jobs:
         with:
           go-version-file: go.mod
       - if: matrix.suite == 'cmd'
-        run: go build ./cmd/callosum ./cmd/callosum-review
+        run: go build ./cmd/callosum
       - if: matrix.suite == 'other'
         run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends z3
       - name: Test ${{ matrix.suite }}

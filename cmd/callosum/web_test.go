@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestAdapterRefusesPublicTokenFileWithoutLoggingIt(t *testing.T) {
+func TestWebRefusesPublicTokenFileWithoutLoggingIt(t *testing.T) {
 	dir := t.TempDir()
 	token := strings.Repeat("12", 32)
 	path := filepath.Join(dir, "token")
@@ -18,11 +18,11 @@ func TestAdapterRefusesPublicTokenFileWithoutLoggingIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out, diag strings.Builder
-	err := serve(t.Context(), []string{"--listen", "127.0.0.1:0", "--socket", filepath.Join(dir, "h.sock"), "--token-file", path}, &out, &diag)
-	if err == nil || !strings.Contains(err.Error(), "no group or other permissions") {
+	code := run([]string{"web", "--listen", "127.0.0.1:0", "--socket", filepath.Join(dir, "h.sock"), "--token-file", path}, &out, &diag)
+	if code != 1 || !strings.Contains(diag.String(), "no group or other permissions") {
 		t.Fatal("adapter did not reject a publicly readable token file")
 	}
-	if out.Len() != 0 || diag.Len() != 0 || strings.Contains(err.Error(), token) {
-		t.Fatal("invalid credentials produced output")
+	if out.Len() != 0 || strings.Contains(diag.String(), token) {
+		t.Fatal("refusal exposed the token or wrote to stdout")
 	}
 }

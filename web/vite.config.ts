@@ -6,7 +6,7 @@ import { defineConfig, type ServerOptions } from 'vite'
 
 function live(): ServerOptions {
   const { CALLOSUM_WEB_TOKEN_FILE: file, CALLOSUM_WEB_URL: target = 'http://127.0.0.1:8787' } = process.env
-  if (!file) throw new Error('Set CALLOSUM_WEB_TOKEN_FILE to the token file that callosum-web uses.')
+  if (!file) throw new Error('Set CALLOSUM_WEB_TOKEN_FILE to the token file that callosum web uses.')
   return {
     cors: false,
     proxy: {
