@@ -5,7 +5,6 @@ import (
 	"math"
 
 	"github.com/cheetahbyte/project-callosum/internal/history"
-	"github.com/cheetahbyte/project-callosum/internal/workspace"
 )
 
 type PagedOperation = history.PagedOperation
@@ -42,7 +41,7 @@ func (rt *Runtime) ReadThreadsPage(ctx context.Context, root string, before int6
 	if err != nil || len(rows) == 0 {
 		return view, err
 	}
-	name := workspace.ProjectName(ctx, root)
+	name := projectName(ctx, store, root)
 	for _, row := range rows {
 		owner, ownerErr := store.AssistantChatOwner(ctx, row.ID)
 		if ownerErr != nil {

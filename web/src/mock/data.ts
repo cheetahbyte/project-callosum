@@ -1,0 +1,330 @@
+type Content =
+  | { type: 'time'; label: string }
+  | { type: 'text'; from: 'you' | 'assistant'; text: string; streaming?: boolean; steered?: boolean; files?: string[] }
+  | { type: 'work'; label: string; steps: string[] }
+  | { type: 'diff'; patch: string }
+  | { type: 'command'; command: string; status: 'running' | 'passed' | 'unfinished'; note: string }
+  | { type: 'session'; chatId: string }
+  | { type: 'changes'; paths: string[] }
+  | { type: 'stopped'; text?: string }
+  | { type: 'failure'; title: string; detail: string; log: string }
+
+export type Block = Content & { id: string }
+
+export type Question = {
+  title: string
+  options: { label: string; reason?: string; recommended?: boolean }[]
+}
+
+export type Chat = {
+  id: string
+  title: string
+  kind: 'assistant' | 'coding' | 'plain'
+  assistantId?: string
+  projectId?: string
+  startedBy?: string
+  status: 'idle' | 'running' | 'failed'
+  working?: boolean
+  preview?: string
+  question?: Question
+  queue: string[]
+  blocks: Block[]
+  older?: Block[]
+}
+
+type Sample = Omit<Chat, 'blocks'> & { blocks: Content[] }
+
+export type Assistant = {
+  id: string
+  name: string
+  color: string
+  done: { title: string; detail: string }[]
+  memory: string[]
+}
+
+export type Project = { id: string; name: string }
+
+export const assistants: Assistant[] = [
+  {
+    id: 'crumble',
+    name: 'Crumble',
+    color: '#dba679',
+    done: [
+      { title: 'Nightly upload check', detail: '11 of 14 restored' },
+      { title: 'Clean up old worktrees', detail: 'Removed 6, kept 2 with changes' },
+      { title: 'Weekly dependency check', detail: 'Nothing needs updating' },
+    ],
+    memory: [
+      'Keep worktrees that still have uncommitted changes.',
+      'Report the nightly check in the morning, not at night.',
+      'Ask before replacing anything a member uploaded.',
+    ],
+  },
+  {
+    id: 'johannes',
+    name: 'Johannes',
+    color: '#7f9fe0',
+    done: [{ title: 'Changelog for 0.9', detail: '14 entries' }],
+    memory: ['Release notes use plain language and short sentences.'],
+  },
+]
+
+export const projects: Project[] = [
+  { id: 'callosum', name: 'project-callosum' },
+  { id: 'homelab', name: 'homelab' },
+]
+
+export const effortNames = { off: 'Off', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high' }
+
+export type Effort = keyof typeof effortNames
+
+export type ModelChoice = { model?: string; effort?: Effort }
+
+export const accountModel = 'Opus 5.6'
+
+export const models: { name: string; efforts: Effort[]; standard?: Effort }[] = [
+  { name: 'Opus 5.6', efforts: ['off', 'low', 'medium', 'high', 'xhigh'], standard: 'medium' },
+  { name: 'Sonnet 5.6', efforts: ['off', 'low', 'medium', 'high'], standard: 'medium' },
+  { name: 'Haiku 5.5', efforts: ['off', 'low', 'medium'], standard: 'low' },
+  { name: 'GPT-6.3 Astra', efforts: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'], standard: 'medium' },
+  { name: 'DeepSeek', efforts: [] },
+]
+
+const uploadPatch = `diff --git a/internal/avatar/upload.go b/internal/avatar/upload.go
+--- a/internal/avatar/upload.go
++++ b/internal/avatar/upload.go
+@@ -34,9 +34,15 @@ func (c *Client) Upload(ctx context.Context, avatar Avatar) error {
+ 	if err := avatar.Validate(); err != nil {
+ 		return err
+ 	}
+ 
+-	err := c.put(ctx, avatar)
+-	return err
++	var err error
++	for attempt := range maxAttempts {
++		if err = c.put(ctx, avatar); !isTimeout(err) {
++			return err
++		}
++		wait(ctx, attempt)
++	}
++	return err
+ }
+ 
+ func isTimeout(err error) bool {
+`
+
+const queuePatch = `diff --git a/internal/queue/queue.go b/internal/queue/queue.go
+--- a/internal/queue/queue.go
++++ b/internal/queue/queue.go
+@@ -51,6 +51,9 @@ func (q *Queue) Finish(result Result) {
+ 	q.mu.Lock()
+ 	defer q.mu.Unlock()
+ 
++	if result != Succeeded {
++		q.held = true
++	}
+ 	q.running = false
+ 	q.notify()
+ }
+`
+
+const longChat: Content[] = Array.from({ length: 150 }, (_, index): Content[] => {
+  const step = index + 1
+  return [
+    { type: 'text', from: 'you', text: step % 4 === 0 ? `Step ${step}: move the next service, but keep the old one running until the new one has answered for a full day. I want to be able to go back.` : `Step ${step}: what's next?` },
+    { type: 'work', label: `Read ${2 + (step % 3)} files`, steps: ['compose.yaml', 'caddy/Caddyfile', 'backup/restore.sh', 'README.md'].slice(0, 2 + (step % 3)) },
+    { type: 'text', from: 'assistant', text: step % 3 === 0
+      ? `Service ${step} is moved. This is what changed:\n\n- The data is on the new disk\n- The old container is stopped, **not** deleted\n- The backup includes it from tonight\n\n\`\`\`yaml\nservices:\n  app-${step}:\n    restart: unless-stopped\n    volumes:\n      - /srv/app-${step}:/data\n\`\`\``
+      : `Service ${step} answers on the new machine. I compared the file counts on both sides and they match.` },
+    ...(step % 10 === 0 ? [{ type: 'diff', patch: uploadPatch } as const] : []),
+    { type: 'command', command: `docker compose ps app-${step}`, status: 'passed', note: 'Passed in 0.4s' },
+  ]
+}).flat()
+
+const samples: Sample[] = [
+  {
+    id: 'crumble',
+    title: 'Crumble',
+    kind: 'assistant',
+    assistantId: 'crumble',
+    status: 'idle',
+    queue: [],
+    question: {
+      title: 'What should happen to the 3 missing avatars?',
+      options: [
+        { label: 'Use the default avatar', recommended: true, reason: 'Nobody has to do anything, and it can be replaced later.' },
+        { label: 'Ask those members to upload again' },
+        { label: 'Leave them empty' },
+      ],
+    },
+    blocks: [
+      { type: 'time', label: 'Yesterday 17:40' },
+      { type: 'text', from: 'you', text: 'Can you clear out old worktrees before the weekend?' },
+      { type: 'text', from: 'assistant', text: "Done. I removed 6 and kept 2, because they still have changes you haven't committed." },
+      { type: 'text', from: 'you', text: 'Good call, leave those' },
+      { type: 'time', label: 'Today 08:12' },
+      { type: 'text', from: 'you', text: 'How did the nightly upload check go?' },
+      { type: 'work', label: 'Worked for 1m 12s', steps: ['Read the upload log', 'Restored 11 avatars from their originals', 'Opened each one to check it loads'] },
+      { type: 'text', from: 'assistant', text: 'Mostly fine. 14 avatars failed to upload, and I restored **11** of them from their original files. The other **3** originals are gone.' },
+      { type: 'text', from: 'assistant', text: 'The upload gives up after a single slow response, so I started a coding session to make it retry.' },
+      { type: 'session', chatId: 'retry' },
+    ],
+  },
+  {
+    id: 'johannes',
+    title: 'Johannes',
+    kind: 'assistant',
+    assistantId: 'johannes',
+    status: 'running',
+    preview: 'Checking the release notes',
+    queue: [],
+    blocks: [
+      { type: 'time', label: 'Today 08:08' },
+      { type: 'text', from: 'you', text: 'Are the release notes ready to publish?' },
+      { type: 'text', from: 'assistant', text: "Almost. I'm checking every entry against the merged changes first." },
+    ],
+  },
+  {
+    id: 'retry',
+    title: 'Retry slow avatar uploads',
+    kind: 'coding',
+    projectId: 'callosum',
+    startedBy: 'crumble',
+    status: 'running',
+    queue: [],
+    blocks: [
+      { type: 'text', from: 'you', text: 'Avatar uploads give up after one slow response. Make them retry, and add a test that fails without the fix.' },
+      { type: 'work', label: 'Read 4 files', steps: ['internal/avatar/upload.go', 'internal/avatar/upload_test.go', 'internal/avatar/client.go', 'internal/retry/wait.go'] },
+      { type: 'text', from: 'assistant', text: "`Upload` returns on the first error, whatever it is. I'll retry timeouts only, so a rejected file still fails right away." },
+      { type: 'diff', patch: uploadPatch },
+      { type: 'text', from: 'assistant', text: "The new test failed before this change, as it should. Now I'm running it with the fix." },
+      { type: 'command', command: 'go test ./internal/avatar', status: 'running', note: '' },
+    ],
+  },
+  {
+    id: 'context',
+    title: 'Context window limits',
+    kind: 'coding',
+    projectId: 'callosum',
+    status: 'idle',
+    queue: [],
+    blocks: [
+      { type: 'text', from: 'you', text: 'How do we decide when to summarize a long conversation?' },
+      { type: 'work', label: 'Read 3 files', steps: ['internal/session/context.go', 'internal/session/summary.go', 'docs/architecture.md'] },
+      {
+        type: 'text',
+        from: 'assistant',
+        text: `There are two checks, and the first one to trigger wins:
+
+| Check | Limit | What happens |
+| --- | --- | --- |
+| Before a turn | 80% full | Older messages are summarized |
+| During a turn | 95% full | Tool output is shortened first |
+
+The check itself is small:
+
+\`\`\`go
+func (c *Context) NeedsSummary() bool {
+	return c.Used() > c.Limit()*8/10
+}
+\`\`\`
+
+Your last **6 messages** always stay as they were written.`,
+      },
+    ],
+  },
+  {
+    id: 'queue',
+    title: 'Queue order after a stop',
+    kind: 'coding',
+    projectId: 'callosum',
+    status: 'failed',
+    queue: ['Then update the changelog'],
+    blocks: [
+      { type: 'text', from: 'you', text: 'Hold queued messages when a run fails or is stopped.' },
+      { type: 'work', label: 'Read 2 files', steps: ['internal/queue/queue.go', 'PRODUCT.md'] },
+      { type: 'text', from: 'assistant', text: 'The queue moves on after every run. I changed it to wait unless the run succeeded.' },
+      { type: 'diff', patch: queuePatch },
+      { type: 'command', command: 'go test ./internal/queue', status: 'unfinished', note: 'Not finished' },
+      {
+        type: 'failure',
+        title: "The run stopped because Claude didn't respond",
+        detail: "The change to queue.go is saved. The test didn't finish, so the fix isn't confirmed yet.",
+        log: 'No response from the model for 120 seconds.\nThe run was ended and nothing was retried.',
+      },
+    ],
+  },
+  ...['SDK review', 'Draft release notes', 'Smaller Docker image', 'Rename the config file'].map((title, index): Sample => ({
+    id: `more-${index}`,
+    title,
+    kind: 'coding',
+    projectId: 'callosum',
+    status: 'idle',
+    queue: [],
+    blocks: [
+      { type: 'text', from: 'you', text: title },
+      { type: 'text', from: 'assistant', text: 'This is done and merged. Nothing is left open here.' },
+    ],
+  })),
+  {
+    id: 'backup',
+    title: 'Nightly backups',
+    kind: 'coding',
+    projectId: 'homelab',
+    status: 'idle',
+    queue: [],
+    blocks: [
+      { type: 'text', from: 'you', text: 'Did the backup run last night?' },
+      { type: 'text', from: 'assistant', text: 'Yes, at 03:00. It took 4 minutes and the restore test passed.' },
+    ],
+  },
+  {
+    id: 'move',
+    title: 'Move to the new machine',
+    kind: 'coding',
+    projectId: 'homelab',
+    status: 'idle',
+    queue: [],
+    blocks: longChat,
+  },
+  {
+    id: 'names',
+    title: 'Names for the assistants',
+    kind: 'plain',
+    status: 'idle',
+    queue: [],
+    blocks: [
+      { type: 'text', from: 'you', text: 'I need a few short names for an assistant that writes release notes.' },
+      { type: 'text', from: 'assistant', text: 'Some that are easy to say and hard to confuse:\n\n- **Johannes**, after the printer\n- **Quill**\n- **Margo**' },
+    ],
+  },
+]
+
+export const pageSize = 60
+
+export const initialChats: Chat[] = samples.map(chat => {
+  const blocks = chat.blocks.map((block, index): Block => ({ ...block, id: `${chat.id}-${index}` }))
+  return { ...chat, blocks: blocks.slice(-pageSize), older: blocks.slice(0, -pageSize) }
+})
+
+export const replies = [
+  `I'd keep this small. Two things need to change:
+
+1. Move the check in front of the upload
+2. Return the original error, so the log stays useful
+
+\`\`\`go
+if err := avatar.Validate(); err != nil {
+	return fmt.Errorf("validate avatar: %w", err)
+}
+\`\`\`
+
+Nothing else depends on it.`,
+  'Yes, that works. I checked the two places that use it and neither needs a change.',
+  `Here's what I found:
+
+- The setting is read **once**, when the host starts
+- Changing it later has no effect until a restart
+
+I can make it reload on its own if you want that.`,
+]

@@ -3,9 +3,14 @@ package runtime
 import (
 	"cmp"
 	"context"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"slices"
 	"sync"
 
+	"github.com/cheetahbyte/project-callosum/internal/history"
 	"github.com/cheetahbyte/project-callosum/internal/workspace"
 )
 
@@ -63,14 +68,14 @@ func (rt *Runtime) ReadProjectThreads(ctx context.Context) (ProjectThreadsView, 
 		return cmp.Or(b.Updated.Compare(a.Updated), cmp.Compare(a.ID, b.ID))
 	})
 	view.Threads = view.Threads[:min(len(view.Threads), maxProjectThreads)]
-	names := projectNames(ctx, view.Threads)
+	names := projectNames(ctx, store, view.Threads)
 	for i := range view.Threads {
 		view.Threads[i].Project = names[view.Threads[i].Workspace]
 	}
 	return view, ctx.Err()
 }
 
-func projectNames(ctx context.Context, threads []ProjectThreadItem) map[string]string {
+func projectNames(ctx context.Context, store *history.Store, threads []ProjectThreadItem) map[string]string {
 	const maxProbes = 8
 	names := map[string]string{}
 	var mu sync.Mutex
@@ -85,7 +90,7 @@ func projectNames(ctx context.Context, threads []ProjectThreadItem) map[string]s
 		slots <- struct{}{}
 		probes.Go(func() {
 			defer func() { <-slots }()
-			name := workspace.ProjectName(ctx, t.Workspace)
+			name := projectName(ctx, store, t.Workspace)
 			mu.Lock()
 			defer mu.Unlock()
 			names[t.Workspace] = name
@@ -93,6 +98,19 @@ func projectNames(ctx context.Context, threads []ProjectThreadItem) map[string]s
 	}
 	probes.Wait()
 	return names
+}
+
+func projectName(ctx context.Context, store *history.Store, dir string) string {
+	if _, err := os.Stat(dir); !errors.Is(err, fs.ErrNotExist) {
+		return workspace.ProjectName(ctx, dir)
+	}
+	if p, err := store.WorkspaceProject(ctx, dir); err == nil {
+		return p.Name
+	}
+	if filepath.Base(filepath.Dir(dir)) == workspacesDir {
+		return ""
+	}
+	return filepath.Base(dir)
 }
 
 func (rt *Runtime) ReadAnyConversation(ctx context.Context, id string) (ConversationView, error) {
