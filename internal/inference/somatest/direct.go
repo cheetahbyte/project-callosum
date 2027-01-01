@@ -35,8 +35,6 @@ const DirectReply = "hello over registered TLS"
 // "m1" on a loopback fake that answers DirectReply. Browser sessions are a
 // test header. Keys of authorities live in memory, for tests only.
 type Direct struct {
-	// Browser is the plain browser listener, Issuer the direct TLS one and
-	// Roots verify it.
 	Browser, Issuer string
 	Roots           *x509.CertPool
 
@@ -45,7 +43,6 @@ type Direct struct {
 	upstream atomic.Int64
 }
 
-// NewDirect starts a server for users that ends with the test.
 func NewDirect(tb testing.TB, users ...string) *Direct {
 	tb.Helper()
 	d := &Direct{tb: tb}
@@ -104,8 +101,6 @@ type Authority struct {
 	hc *http.Client
 }
 
-// NewKey returns a self-signed certificate of a new in-memory key and its
-// thumbprint.
 func NewKey(tb testing.TB) (tls.Certificate, string) {
 	tb.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -122,7 +117,6 @@ func NewKey(tb testing.TB) (tls.Certificate, string) {
 	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}, "sha256:" + hex.EncodeToString(sum[:])
 }
 
-// Client returns an HTTP client of the direct listener that presents cert.
 func (d *Direct) Client(cert tls.Certificate) *http.Client {
 	d.tb.Helper()
 	base, ok := d.direct.Client().Transport.(*http.Transport)
@@ -163,8 +157,6 @@ func (d *Direct) Authority(user string) *Authority {
 	return a
 }
 
-// Browse posts form on the browser listener as user's session, from the
-// server's own origin, and returns the status.
 func (d *Direct) Browse(user, path string, form url.Values) int {
 	d.tb.Helper()
 	req, err := http.NewRequestWithContext(d.tb.Context(), http.MethodPost, d.Browser+path, strings.NewReader(form.Encode()))
@@ -182,7 +174,6 @@ func (d *Direct) Browse(user, path string, form url.Values) int {
 	return res.StatusCode
 }
 
-// Revoke revokes a registration of user in Connected Apps.
 func (d *Direct) Revoke(user, registrationID string) {
 	d.tb.Helper()
 	if status := d.Browse(user, "/dashboard/connected-apps", url.Values{"registration_id": {registrationID}}); status != http.StatusSeeOther {
@@ -191,7 +182,6 @@ func (d *Direct) Revoke(user, registrationID string) {
 }
 
 // Approve approves a pending inference registration and returns the status:
-// 204 confirms the approval.
 func (a *Authority) Approve(approvalID, thumbprint string, credentialExpiresAt int64) int {
 	return a.post("/oauth/enroll", fmt.Sprintf(`{"approval_id":%q,"thumbprint":%q,"credential_expires_at":%d}`, approvalID, thumbprint, credentialExpiresAt), nil)
 }

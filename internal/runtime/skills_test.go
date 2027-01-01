@@ -12,8 +12,6 @@ import (
 	"github.com/cheetahbyte/soma/pkg/wire"
 )
 
-// skillsHost is a runtime with a user home and a workspace that can both
-// hold skills, and a gateway that answers every request with "ok".
 type skillsHost struct {
 	t         *testing.T
 	rt        *runtime.Runtime
@@ -35,8 +33,6 @@ func newSkillsHost(t *testing.T) *skillsHost {
 	return h
 }
 
-// put writes a skill named name below root (the home or the workspace)
-// with body as its instructions.
 func (h *skillsHost) put(root, name, body string) {
 	h.t.Helper()
 	settingsWrite(h.t, filepath.Join(root, ".agents", "skills", name, "SKILL.md"),
@@ -51,9 +47,6 @@ func (h *skillsHost) run(req runtime.Request) (inference.Result, *events, error)
 	return res, seen, err
 }
 
-// Listing reads the two roots offline. A user skill wins a name collision
-// and the project copy is shown as shadowed; an unusable skill is listed
-// with its reason.
 func TestSkillsAreListedOfflineWithCollisions(t *testing.T) {
 	h := newSkillsHost(t)
 	h.put(h.home, "review", "USER-REVIEW")
@@ -81,9 +74,6 @@ func TestSkillsAreListedOfflineWithCollisions(t *testing.T) {
 	}
 }
 
-// A skill is sent with the run that names it, labeled untrusted after the
-// guidance and reported without its text. It is never saved and the next
-// turn of the conversation does not send it again.
 func TestSkillIsActivatedForOneRunOnly(t *testing.T) {
 	h := newSkillsHost(t)
 	h.put(h.home, "review", "USER-REVIEW-RULE")
@@ -118,7 +108,6 @@ func TestSkillIsActivatedForOneRunOnly(t *testing.T) {
 		t.Errorf("skill events = %v", reported)
 	}
 
-	// The next turn names no skill and sends none, even with retained context.
 	accepted := seen.accepted(t)
 	res, seen, err = h.run(runtime.Request{Prompt: "again", Conversation: accepted.ConversationID})
 	if err != nil || res.Outcome != inference.OutcomeCompleted {
@@ -146,8 +135,6 @@ func TestSkillIsActivatedForOneRunOnly(t *testing.T) {
 	}
 }
 
-// Skill text counts toward the context limit: a run whose skills do not
-// fit is refused with their size before anything is recorded or sent.
 func TestSkillsCountTowardTheContextLimit(t *testing.T) {
 	h := newSkillsHost(t)
 	h.put(h.workspace, "big", strings.Repeat("s", 4000))
@@ -162,7 +149,6 @@ func TestSkillsCountTowardTheContextLimit(t *testing.T) {
 			}
 			continue
 		}
-		// An ephemeral run has only the fixed limit; the skill fits it.
 		if res, _, err := h.run(req); err != nil || res.Outcome != inference.OutcomeCompleted {
 			t.Errorf("ephemeral: %+v, %v", res, err)
 		}
@@ -175,9 +161,6 @@ func TestSkillsCountTowardTheContextLimit(t *testing.T) {
 	}
 }
 
-// A selection that cannot be activated whole refuses the run: an unknown
-// or unusable skill would silently change the task. A text-only
-// interaction takes no skills.
 func TestUnusableSkillSelectionsAreRefused(t *testing.T) {
 	h := newSkillsHost(t)
 	h.put(h.workspace, "tidy", "TIDY")

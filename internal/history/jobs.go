@@ -12,10 +12,7 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/history/internal/sqldb"
 )
 
-// Job states as stored. A job is settled once it has one of the last four.
 const (
-	// JobAccepted is committed before the command is launched, so a job
-	// that stays in it without an owner may or may not have started.
 	JobAccepted     = "accepted"
 	JobRunning      = "running"
 	JobExited       = "exited"
@@ -24,7 +21,6 @@ const (
 	JobLaunchFailed = "launch_failed"
 )
 
-// Errors about jobs. Callers match them with errors.Is.
 var (
 	ErrJobNotFound      = errors.New("no job with that ID in this working directory")
 	ErrJobAmbiguous     = errors.New("job ID prefix matches more than one job; use more characters")
@@ -33,25 +29,20 @@ var (
 	ErrJobRequestReused = errors.New("job request ID already used with different input")
 )
 
-// JobRequest is what is recorded when a job is accepted. The command line
-// itself is never stored here, only its digest.
 type JobRequest struct {
 	Workspace              string
 	CommandSHA256          string
 	Timeout                time.Duration
-	RequestID, Fingerprint string // optional receipt
+	RequestID, Fingerprint string
 }
 
-// JobSettlement is the one terminal record of a job.
 type JobSettlement struct {
-	State            string // JobExited, JobStopped, JobTimedOut or JobLaunchFailed
-	ExitCode         *int   // nil when the command was never reaped
+	State            string
+	ExitCode         *int
 	OutputBytes      int64
 	OutputIncomplete bool
 }
 
-// JobRecord is a stored job. Zero times and a nil ExitCode mean "not
-// recorded".
 type JobRecord struct {
 	ID, Workspace, Instance string
 	CommandSHA256           string
@@ -64,17 +55,11 @@ type JobRecord struct {
 	AcceptedAt, StartedAt   time.Time
 	StopRequestedAt         time.Time
 	EndedAt                 time.Time
-	// Live reports whether a process holds the job's owner lock. An
-	// unsettled job that is not live has lost its owner: how it ended is
-	// unknown.
-	Live bool
+	Live                    bool
 }
 
-// Settled reports whether the job has a recorded ending.
 func (r JobRecord) Settled() bool { return r.State != JobAccepted && r.State != JobRunning }
 
-// JobOwner is the ownership of one accepted job: an OS lock held until
-// Close or until the process dies.
 type JobOwner struct {
 	ID   string
 	s    *Store
@@ -83,9 +68,6 @@ type JobOwner struct {
 
 func jobLock(id string) string { return "jobs/" + id + ".lock" }
 
-// AcceptJob records a new job in state JobAccepted and makes the caller its
-// owner. The owner lock is taken before the record is committed and must be
-// released, with Close, only after Settle.
 func (s *Store) AcceptJob(ctx context.Context, r JobRequest) (*JobOwner, error) {
 	if r.Workspace == "" || r.CommandSHA256 == "" || r.Timeout <= 0 {
 		return nil, fmt.Errorf("history: incomplete job: %w", ErrInvalid)
@@ -123,13 +105,12 @@ func (s *Store) AcceptJob(ctx context.Context, r JobRequest) (*JobOwner, error) 
 		})
 	})
 	if err != nil {
-		_ = lock.Close() // the write error is the one to report
+		_ = lock.Close()
 		return nil, err
 	}
 	return &JobOwner{ID: id, s: s, lock: lock}, nil
 }
 
-// JobByReceipt returns the original job, or a zero record if nothing was accepted.
 func (s *Store) JobByReceipt(ctx context.Context, workspace, requestID, fingerprint string) (JobRecord, error) {
 	r, err := s.q.GetJobReceipt(ctx, sqldb.GetJobReceiptParams{Workspace: workspace, RequestID: requestID})
 	switch {
@@ -144,7 +125,6 @@ func (s *Store) JobByReceipt(ctx context.Context, workspace, requestID, fingerpr
 	}
 }
 
-// Started records that the command was launched as process pid.
 func (o *JobOwner) Started(ctx context.Context, pid int) error {
 	return o.s.writeTx(ctx, "start job", func(q *sqldb.Queries, now int64) error {
 		p := int64(pid)
@@ -156,7 +136,6 @@ func (o *JobOwner) Started(ctx context.Context, pid int) error {
 	})
 }
 
-// StopRequested reports whether a stop of the job was recorded.
 func (o *JobOwner) StopRequested(ctx context.Context) (bool, error) {
 	row, err := o.s.q.GetJob(ctx, o.ID)
 	if err != nil {
@@ -165,7 +144,6 @@ func (o *JobOwner) StopRequested(ctx context.Context) (bool, error) {
 	return row.StopRequestedAt.Valid, nil
 }
 
-// Settle records the job's ending, once.
 func (o *JobOwner) Settle(ctx context.Context, st JobSettlement) error {
 	switch st.State {
 	case JobExited, JobStopped, JobTimedOut, JobLaunchFailed:
@@ -189,8 +167,6 @@ func (o *JobOwner) Settle(ctx context.Context, st JobSettlement) error {
 	})
 }
 
-// Close releases the ownership. A job closed before Settle is shown as
-// having lost its owner.
 func (o *JobOwner) Close() error {
 	if err := o.lock.Close(); err != nil {
 		return fmt.Errorf("history: release job lock: %w", ErrStorage)
@@ -198,13 +174,11 @@ func (o *JobOwner) Close() error {
 	return nil
 }
 
-// Jobs returns the jobs of workspace, most recently accepted first.
 func (s *Store) Jobs(ctx context.Context, workspace string) ([]JobRecord, error) {
 	rows, _, err := s.listJobs(ctx, workspace, -1)
 	return rows, err
 }
 
-// RecentJobs returns at most limit jobs in the checkout, newest first.
 func (s *Store) RecentJobs(ctx context.Context, workspace string, limit int) ([]JobRecord, bool, error) {
 	return s.listJobs(ctx, workspace, int64(limit))
 }
@@ -234,8 +208,6 @@ func (s *Store) listJobs(ctx context.Context, workspace string, limit int64) ([]
 	return out, truncated, nil
 }
 
-// Job returns the job of workspace named by id, which may be a unique
-// prefix of at least four characters.
 func (s *Store) Job(ctx context.Context, workspace, id string) (JobRecord, error) {
 	if workspace == "" {
 		return JobRecord{}, fmt.Errorf("history: no workspace: %w", ErrInvalid)
@@ -262,10 +234,6 @@ func (s *Store) Job(ctx context.Context, workspace, id string) (JobRecord, error
 	return s.jobRecord(ctx, row)
 }
 
-// RequestJobStop records that the job named by id should stop, if it has no
-// recorded ending and no earlier request, and returns it as it then is. The
-// request is only ever acted on by the job's owner; recording it for a job
-// without one changes nothing else.
 func (s *Store) RequestJobStop(ctx context.Context, workspace, id string) (JobRecord, error) {
 	r, err := s.Job(ctx, workspace, id)
 	if err != nil || r.Settled() {
@@ -281,7 +249,6 @@ func (s *Store) RequestJobStop(ctx context.Context, workspace, id string) (JobRe
 	return s.Job(ctx, workspace, r.ID)
 }
 
-// jobRecord converts row and, for an unsettled job, checks its owner lock.
 // The owner settles before it releases the lock, so a row that reads as
 // unsettled and then has no owner is read once more.
 func (s *Store) jobRecord(ctx context.Context, row sqldb.Job) (JobRecord, error) {

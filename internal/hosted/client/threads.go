@@ -10,14 +10,12 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-// ProjectThreads lists recent conversations of all projects of the runtime.
 func (c *Client) ProjectThreads(ctx context.Context) (runtime.ProjectThreadsView, error) {
 	var view runtime.ProjectThreadsView
 	err := c.Call(ctx, http.MethodGet, "/v1/threads", nil, &view)
 	return view, err
 }
 
-// Thread returns the saved transcript of a conversation in any checkout.
 func (c *Client) Thread(ctx context.Context, id string) (runtime.ConversationView, error) {
 	var view runtime.ConversationView
 	if id == "" {
@@ -27,15 +25,12 @@ func (c *Client) Thread(ctx context.Context, id string) (runtime.ConversationVie
 	return view, err
 }
 
-// Questions lists the questions waiting for the user.
 func (c *Client) Questions(ctx context.Context) (runtime.UserQuestionsView, error) {
 	var view runtime.UserQuestionsView
 	err := c.Call(ctx, http.MethodGet, "/v1/questions", nil, &view)
 	return view, err
 }
 
-// Answer replies to a waiting question. It never retries; a refusal with
-// wire.CodeQuestionUnavailable means this answer was not used.
 func (c *Client) Answer(ctx context.Context, id string, answer runtime.UserAnswer) error {
 	if id == "" {
 		return errors.New("empty question ID")

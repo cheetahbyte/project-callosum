@@ -26,7 +26,7 @@ func TestAssistantWatchEmitsEveryNewResultOnceInThisCheckout(t *testing.T) {
 		t.Fatal(err)
 	}
 	watch := startAssistantWatch(t, dataDir, alias)
-	watch.scan(t) // A quiet scan must not replay old results or send inference.
+	watch.scan(t)
 	if got := watch.results(); len(got) != 0 || len(gateway.requests()) != 1 {
 		t.Fatalf("quiet scan: results %v, requests %d", got, len(gateway.requests()))
 	}
@@ -93,7 +93,6 @@ func TestAssistantWatchWaitsForSettlementAndDoesNotOwnTheRun(t *testing.T) {
 		t.Fatalf("unsettled scan: results %v, requests %d", got, len(gateway.requests()))
 	}
 
-	// Cancel an idle observer while an independent run is still held.
 	cancelled := startAssistantWatch(t, dataDir, workspace)
 	cancelled.cancel()
 	select {

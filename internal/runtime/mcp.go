@@ -9,14 +9,10 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/mcp"
 )
 
-// MCPAttachment identifies a validated definition without its path or contents.
-// The server has not started yet.
 type MCPAttachment struct {
 	Name, SHA256 string
 }
 
-// attachMCP validates only the file the caller explicitly named. The caller
-// owns closing the returned client; only inference may start its process.
 func (rt *Runtime) attachMCP(path string, emit func(Event)) (*mcp.Client, error) {
 	if path == "" {
 		return nil, nil
@@ -41,8 +37,6 @@ type turnMCP interface {
 	Close()
 }
 
-// attachDurableMCP resolves assistant assignments only for an explicitly
-// marked, tool-capable chat turn. The ordinary file attachment is unchanged.
 func (rt *Runtime) attachDurableMCP(ctx context.Context, req Request, withTools bool, emit func(Event)) (turnMCP, error) {
 	if req.MCPServerFile != "" {
 		client, err := rt.attachMCP(req.MCPServerFile, emit)

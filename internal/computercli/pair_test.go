@@ -17,7 +17,6 @@ import (
 
 func shortTempDir(t *testing.T) string {
 	t.Helper()
-	// macOS Unix sockets limit their full path to 103 bytes.
 	dir, err := os.MkdirTemp("/tmp", "callosum-pair-") //nolint:usetesting // the default macOS temp root can exceed the socket path limit
 	if err != nil {
 		t.Fatal(err)

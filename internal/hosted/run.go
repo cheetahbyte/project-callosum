@@ -21,7 +21,7 @@ import (
 type run struct {
 	receiptKey string
 	requestSum [sha256.Size]byte
-	assistant  string // whose main chat turn it is, or ""
+	assistant  string
 	cancel     context.CancelFunc
 	began      time.Time
 
@@ -34,13 +34,12 @@ type run struct {
 	mu                 sync.Mutex
 	log                eventLog
 	changed            chan struct{} // closed and replaced whenever log changes
-	stopping           bool          // cancellation was accepted
-	started            bool          // a started event was accepted
-	finished           bool          // terminal result or refusal accepted
-	refusal            *refusal      // set when no run started; the start request's answer
+	stopping           bool
+	started            bool
+	finished           bool
+	refusal            *refusal
 }
 
-// refusal is the error response for a start request whose run never started.
 type refusal struct {
 	status       int
 	code         wire.ErrorCode
@@ -60,8 +59,6 @@ var (
 
 var genericFailure = wire.Failure{Category: string(inference.FailProvider), Message: "the run failed unexpectedly"}
 
-// refusedStart is the answer to a start whose RunFunc returned err before
-// the run started. Only safe text reaches a client.
 func refusedStart(err error) *refusal {
 	if errors.Is(err, runtime.ErrRequestReused) {
 		return refusedConflict
@@ -79,7 +76,6 @@ func refusedStart(err error) *refusal {
 				message: "the conversation is still working in run " + re.RunID + "; steer that run or start again once it ended; nothing was started"}
 		}
 		if re.Reason == runtime.RefusedSkill {
-			// Its detail can hold a path of this machine.
 			return &refusal{status: http.StatusBadRequest, code: wire.CodeInvalidRequest,
 				localMessage: "the host has no usable skill " + strconv.Quote(re.Skill) + "; use: callosum skills; nothing was sent",
 				message:      "the host has no usable skill " + strconv.Quote(re.Skill) + "; nothing was started or sent"}
@@ -121,13 +117,11 @@ func refusedInput(err error) *refusal {
 
 func (r *run) markReady() { r.readyOnce.Do(func() { close(r.ready) }) }
 
-// notifyLocked wakes every observer waiting for a change. r.mu is held.
 func (r *run) notifyLocked() {
 	close(r.changed)
 	r.changed = make(chan struct{})
 }
 
-// stop marks a live run as stopping. The caller cancels if it returns true.
 func (r *run) stop() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -162,9 +156,6 @@ func (r *run) snapshot() wire.Snapshot {
 	return r.log.snapshot()
 }
 
-// reserve admits a new run for the request ID, or reports the existing
-// run for it. assistant is whose main chat the run is a turn of, if any. It returns a refusal when the host cannot admit one. cancel
-// cancels the new run's context.
 func (h *Host) reserve(key string, sum [sha256.Size]byte, assistant string, cancel context.CancelFunc) (r *run, existing bool, ref *refusal) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -214,11 +205,6 @@ func (h *Host) perform(ctx context.Context, r *run, fn RunFunc, prompt string) (
 	return panicked, err
 }
 
-// durable returns the RunFunc of r on a durable host: an agent run of the
-// runtime under the start's request ID, continuing the conversation, if set, as
-// its next turn only. The runtime's started event carries the run ID it
-// records, so host and history name the run alike. Only the root run's
-// progress is forwarded; the accepted turn supplies its conversation.
 func (h *Host) durable(r *run, start wire.StartRequest, target agentTarget) RunFunc {
 	rt := h.opts.Runtime
 	req := runtime.Request{RequestID: start.RequestID, Conversation: start.ConversationID,
@@ -311,7 +297,7 @@ func (h *Host) durableObserver(r *run, target agentTarget, ordinaryLocal bool, o
 			h.finish(r, *ev.Result, false, nil)
 		case target.projectChat && (ev.Kind == runtime.EventProjectSessionStarted || ev.Kind == runtime.EventProjectSessionEnded):
 			r.projectSession(ev)
-		default: // delegated runs and runtime notices are not part of the contract
+		default:
 		}
 	}
 }
@@ -351,8 +337,6 @@ func callRun(ctx context.Context, fn RunFunc, prompt string, obs inference.Obser
 	return res, false, err
 }
 
-// observe is the run's inference.Observer. It appends to the log and never
-// blocks on a client.
 func (h *Host) observe(r *run, ev inference.Event) {
 	r.mu.Lock()
 	if r.finished || r.refusal != nil {
@@ -409,7 +393,7 @@ func (h *Host) finish(r *run, res inference.Result, panicked bool, err error) {
 		return
 	}
 	r.finished = true
-	late := false // started only now, from the Result
+	late := false
 	if r.refusal == nil && !r.started {
 		switch {
 		case panicked || (err == nil && res.RunID == ""):
@@ -456,8 +440,6 @@ func (h *Host) finish(r *run, res inference.Result, panicked bool, err error) {
 	r.markReady()
 }
 
-// release forgets a run that never started, so its request ID can be used
-// again.
 func (h *Host) release(r *run) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -467,8 +449,6 @@ func (h *Host) release(r *run) {
 	h.active--
 }
 
-// retire moves an ended run to the retained ended runs, evicting the oldest
-// beyond RetainRuns together with its request ID.
 func (h *Host) retire(r *run) {
 	h.mu.Lock()
 	defer h.mu.Unlock()

@@ -22,33 +22,24 @@ import (
 
 const (
 	computersDir = "computers"
-	// releaseWait bounds how long an ending run waits to give up a desktop.
 	releaseWait  = 5 * time.Second
 	releaseRetry = 100 * time.Millisecond
 )
 
-// pairedComputers gives one run every Computer paired with this runtime.
-// Each call names its Computer; nothing is retried or redirected.
 type pairedComputers struct {
 	client    *control.Client
-	workspace string // resolves the relative source of a transfer
+	workspace string
 	*desktopUse
 }
 
-// desktopUse performs the desktop actions of one run, keeps their
-// screenshots and gives up every desktop the run may hold on Close.
 type desktopUse struct {
-	hub ComputerHub
-	// evidenceDir is the data directory screenshots are saved below, or
-	// empty for an ephemeral run.
+	hub         ComputerHub
 	evidenceDir string
 
 	mu       sync.Mutex
-	desktops map[string]string // Computers whose desktop this run may hold, to its run ID
+	desktops map[string]string
 }
 
-// pairedComputers returns the paired Computers of a new run, or nil when no
-// hub has a control socket in the data directory.
 func (rt *Runtime) pairedComputers(ephemeral bool) *pairedComputers {
 	if !filepath.IsAbs(rt.opt.DataDir) {
 		return nil
@@ -69,14 +60,12 @@ func newDesktopUse(hub ComputerHub, evidenceDir string) *desktopUse {
 	return &desktopUse{hub: hub, evidenceDir: evidenceDir, desktops: map[string]string{}}
 }
 
-// Preselected is false: each call names its target.
 func (p *pairedComputers) Preselected() bool { return false }
 
 func (p *pairedComputers) Handle(ctx context.Context, call inference.RemoteCall) (inference.RemoteResult, error) {
 	if call.Name == "computer_discover" {
 		return remoteReport(p.discover(ctx, call.OperationID))
 	}
-	// Everything but the target goes to the Computer unchanged.
 	var args map[string]json.RawMessage
 	if err := json.Unmarshal(call.Args, &args); err != nil {
 		return inference.RemoteResult{}, err
@@ -111,8 +100,6 @@ func remoteReport(out computer.Outcome) (inference.RemoteResult, error) {
 	return inference.RemoteResult{Report: string(b)}, err
 }
 
-// discover lists the paired Computers with the tools each Workspace
-// supports now.
 func (p *pairedComputers) discover(ctx context.Context, id string) computer.Outcome {
 	type workspace struct {
 		Name  string   `json:"workspace"`
@@ -158,9 +145,6 @@ func (p *pairedComputers) discover(ctx context.Context, id string) computer.Outc
 	return out
 }
 
-// sendFile sends the local file or directory that resolve permits. Its
-// requests are separate operations whose IDs start with the run's operation
-// ID. The first one that does not succeed decides how the transfer settled.
 func sendFile(ctx context.Context, hub ComputerHub, req computer.Request, resolve func(string) (string, error)) computer.Outcome {
 	out := computer.Outcome{OperationID: req.OperationID, Computer: req.Computer, Capability: req.Capability, Workspace: req.Workspace, Status: computer.StatusOK}
 	var a struct{ Source, Destination string }
@@ -202,8 +186,6 @@ func sendFile(ctx context.Context, hub ComputerHub, req computer.Request, resolv
 	return out
 }
 
-// desktop performs one desktop action as run runID and takes the screenshot
-// out of the report.
 func (d *desktopUse) desktop(ctx context.Context, runID string, req computer.Request) (inference.RemoteResult, error) {
 	var action desktop.Request
 	if err := json.Unmarshal(req.Args, &action); err != nil {
@@ -245,8 +227,6 @@ func (d *desktopUse) desktop(ctx context.Context, runID string, req computer.Req
 	return report, err
 }
 
-// act sends one desktop request and notes whether the run may now hold that
-// desktop.
 func (d *desktopUse) act(ctx context.Context, req computer.Request, action desktop.Request) computer.Outcome {
 	req.Workspace = desktop.Workspace
 	var err error
@@ -266,7 +246,6 @@ func desktopBusy(out computer.Outcome) bool {
 	return out.Status == computer.StatusFailed && strings.Contains(out.Error, desktop.ErrBusy.Error())
 }
 
-// validScreenshot reports whether data is a bounded PNG a model can be sent.
 func validScreenshot(data []byte) bool {
 	if len(data) > desktop.MaxScreenshot {
 		return false
@@ -275,8 +254,6 @@ func validScreenshot(data []byte) bool {
 	return err == nil
 }
 
-// Close gives up every desktop the run may hold, also after the run was
-// cancelled. A Computer that cannot be reached releases it by itself.
 func (d *desktopUse) Close() {
 	d.mu.Lock()
 	held := d.desktops

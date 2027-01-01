@@ -36,7 +36,6 @@ func runFailure(result inference.Result, outcome string) string {
 	return ""
 }
 
-// DecisionView is a versioned decision read for one exact run.
 type DecisionView struct {
 	Version        int    `json:"version"`
 	RunID          string `json:"run_id"`

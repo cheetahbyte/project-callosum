@@ -57,7 +57,6 @@ func TestReplyFileCancelledMidwayReturnsNothing(t *testing.T) {
 	}
 }
 
-// serve runs handler on a fresh Unix socket and returns a client for it.
 func serve(t *testing.T, handler http.Handler) *Client {
 	t.Helper()
 	dir, err := os.MkdirTemp("/tmp", "cbc") //nolint:usetesting // t.TempDir paths on macOS exceed the Unix socket path limit.

@@ -11,9 +11,6 @@ import (
 
 const activityInterval = 500 * time.Millisecond
 
-// Activity is what a run is doing now, for the client that started it. Unlike
-// every other event it previews commands, paths and output: bounded, with
-// control sequences and obvious secrets removed, but still private.
 type Activity struct {
 	// Requests, Usage and UsagePartial are the run's totals so far, set when
 	// Operation is nil. A nil Usage was not reported.
@@ -28,14 +25,12 @@ type Activity struct {
 // one with the same operation ID.
 type OperationActivity struct {
 	ToolInfo
-	Action             string // one of desktop.Actions for a desktop operation, or empty
+	Action             string
 	Command, Cwd, Path string
-	Stdout, Stderr     string // the latest output
-	// PreviewTruncated is set when the command or output is longer than its preview.
-	PreviewTruncated bool
+	Stdout, Stderr     string
+	PreviewTruncated   bool
 }
 
-// watcher makes the previews of a run that opted in; nil makes none.
 type watcher struct{ red activity.Redactor }
 
 func newWatcher(cfg Config) *watcher {
@@ -58,7 +53,6 @@ func (r *run) totals(requests int) {
 	r.emit(Event{Kind: EventActivity, Activity: a})
 }
 
-// watched is one operation being previewed; nil when the run did not opt in.
 type watched struct {
 	r          *run
 	op         OperationActivity
@@ -69,8 +63,6 @@ type watched struct {
 	done, idle chan struct{}
 }
 
-// watchOperation previews the operation info of call c from its start until
-// finish or halt, and returns the context its handler runs under.
 func (r *run) watchOperation(ctx context.Context, info ToolInfo, c toolCall, begin time.Time) (context.Context, *watched) {
 	if r.watch == nil {
 		return ctx, nil
@@ -91,8 +83,6 @@ func (r *run) watchOperation(ctx context.Context, info ToolInfo, c toolCall, beg
 	return activity.WithOutput(ctx, &w.out), w
 }
 
-// follow previews new output on a timer, apart from the writes, so that a
-// slow client never holds up the command.
 func (w *watched) follow(info ToolInfo) {
 	defer close(w.idle)
 	info.Phase = ToolRunning
@@ -109,7 +99,6 @@ func (w *watched) follow(info ToolInfo) {
 	}
 }
 
-// send emits the operation as it is now; with onlyNew, only after new output.
 func (w *watched) send(info ToolInfo, onlyNew bool) {
 	op := w.op
 	op.ToolInfo = info
@@ -126,14 +115,12 @@ func (w *watched) send(info ToolInfo, onlyNew bool) {
 	}
 }
 
-// halt ends the previews without a last one. No preview follows it.
 func (w *watched) halt() {
 	if w != nil {
 		w.stop()
 	}
 }
 
-// finish sends the last preview, with how the operation ended.
 func (w *watched) finish(info ToolInfo) {
 	if w != nil {
 		w.stop()

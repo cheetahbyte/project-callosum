@@ -24,7 +24,6 @@ func TestReadConversationReportsContextUsage(t *testing.T) {
 		if view.Context == nil {
 			t.Fatal("no context usage")
 		}
-		// The same figures the terminal reports for a continuation.
 		want, err := rt.Context(t.Context(), id, 0)
 		if err != nil {
 			t.Fatal(err)

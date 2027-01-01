@@ -66,8 +66,6 @@ func TestConversationSendsEveryTurnWithEndingNotesThenPrompt(t *testing.T) {
 		t.Fatalf("stream posts = %d dispatches = %d, want 1", posts, dispatches)
 	}
 	body := f.bodies[0]
-	// Completed text-only turns stay exactly prompt and answer; any other
-	// turn keeps its partial answer and ends with a fixed note.
 	assertMessages(t, body.Request.Messages, []msgView{
 		userV("first question"),
 		assistantV(textB("first answer")),

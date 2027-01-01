@@ -10,65 +10,40 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/history/internal/sqldb"
 )
 
-// Errors about projects and project agents (spec 0036). Nothing was
-// recorded when one of them is returned.
 var (
-	ErrProjectNotFound = errors.New("no project with that ID or name")
-	ErrProjectExists   = errors.New("a project with that name already exists")
-	// ErrWorkspaceTaken refuses attaching a workspace that already belongs
-	// to another project.
-	ErrWorkspaceTaken = errors.New("this workspace already belongs to another project")
-	// ErrNoProject reports a workspace attached to no project, or not to
-	// the project named.
-	ErrNoProject = errors.New("this workspace is not attached to the project; attach it first")
-	// ErrNotProjectAgent refuses work for an assistant that is not, or no
-	// longer, an agent of the project.
-	ErrNotProjectAgent = errors.New("the assistant is not an agent of this project")
-	// ErrAlreadyProjectAgent refuses associating an agent twice.
+	ErrProjectNotFound     = errors.New("no project with that ID or name")
+	ErrProjectExists       = errors.New("a project with that name already exists")
+	ErrWorkspaceTaken      = errors.New("this workspace already belongs to another project")
+	ErrNoProject           = errors.New("this workspace is not attached to the project; attach it first")
+	ErrNotProjectAgent     = errors.New("the assistant is not an agent of this project")
 	ErrAlreadyProjectAgent = errors.New("the assistant is already an agent of this project")
-	// ErrConversationActive defers a takeover or an agent's turn while a
-	// run of the conversation is active: one runtime owns it, and its
-	// action is never duplicated. Retry once that run has ended.
-	ErrConversationActive = errors.New("the conversation has an active run; wait for it to end, then take it over")
-	// ErrNotResponsible refuses an agent's turn in a conversation another
-	// agent, or no agent, is responsible for.
-	ErrNotResponsible = errors.New("this agent is not responsible for the conversation's next step; take it over first")
-	// ErrWorkReused refuses an assignment or request ID already used for
-	// other work.
-	ErrWorkReused = errors.New("the assignment or request ID was already used for other work")
+	ErrConversationActive  = errors.New("the conversation has an active run; wait for it to end, then take it over")
+	ErrNotResponsible      = errors.New("this agent is not responsible for the conversation's next step; take it over first")
+	ErrWorkReused          = errors.New("the assignment or request ID was already used for other work")
 )
 
-// Kinds of project work.
 const (
 	WorkAssignment = "assignment"
 	WorkTakeover   = "takeover"
 )
 
-// Project is a named body of work spanning the workspaces attached to it.
 type Project struct {
 	ID, Name  string
 	CreatedAt time.Time
 }
 
-// ProjectWorkspace is a workspace attached to a project.
 type ProjectWorkspace struct {
 	Workspace  string
 	AttachedAt time.Time
 }
 
-// ProjectAgent is the latest association of an assistant with a project.
-// RemovedAt is zero while it is associated.
 type ProjectAgent struct {
 	Assistant          Assistant
 	AddedAt, RemovedAt time.Time
 }
 
-// Removed reports whether the association was removed.
 func (a ProjectAgent) Removed() bool { return !a.RemovedAt.IsZero() }
 
-// AgentRun is a run a project agent was asked to perform. RunID is empty
-// while no run with RequestID was accepted; otherwise Outcome is as in
-// AssistantWork.
 type AgentRun struct {
 	RequestID, WorkID     string
 	RunID, ConversationID string
@@ -77,10 +52,6 @@ type AgentRun struct {
 	RecordedAt            time.Time
 }
 
-// AgentWork is an assignment or a takeover of a project agent. A takeover
-// names its conversation and FromRunID, the conversation's latest run
-// when it was taken over (empty for one without runs). Responsible
-// reports whether this is still the latest work of its conversation.
 type AgentWork struct {
 	ID, ProjectID, AssistantID, Kind, Workspace string
 	ConversationID, FromRunID                   string
@@ -89,24 +60,17 @@ type AgentWork struct {
 	Runs                                        []AgentRun
 }
 
-// ProjectAgentView is a project agent with its work in the project, oldest
-// first.
 type ProjectAgentView struct {
 	ProjectAgent
 	Work []AgentWork
 }
 
-// ProjectView is everything recorded about a project.
 type ProjectView struct {
 	Project    Project
 	Workspaces []ProjectWorkspace
 	Agents     []ProjectAgentView
 }
 
-// AgentBrief is what an agent's run starts from: the project, the agent,
-// its own memory (the assistant-scoped entries, without tombstones, oldest
-// first), the work and the run requested. Recorded reports that the call
-// returning it recorded the run, rather than finding it recorded before.
 type AgentBrief struct {
 	Project   Project
 	Assistant Assistant
@@ -116,16 +80,10 @@ type AgentBrief struct {
 	Recorded  bool
 }
 
-// RunAttribution names the project agent a run of a conversation was
-// performed by. AssistantID is empty for a run the project agent did not
-// perform, such as direct work.
 type RunAttribution struct {
 	RunID, AssistantID, WorkID string
 }
 
-// ConversationAttribution is who did each run of a conversation and who
-// is responsible for its next step: HolderID is the assistant of its
-// latest project work, empty when none.
 type ConversationAttribution struct {
 	ConversationID string
 	HolderID       string
@@ -133,7 +91,6 @@ type ConversationAttribution struct {
 	Runs           []RunAttribution
 }
 
-// CreateProject records a project called name and attaches workspace.
 func (s *Store) CreateProject(ctx context.Context, workspace, name string) (Project, error) {
 	if workspace == "" || name == "" {
 		return Project{}, fmt.Errorf("history: incomplete project: %w", ErrInvalid)
@@ -161,8 +118,6 @@ func (s *Store) CreateProject(ctx context.Context, workspace, name string) (Proj
 	return p, err
 }
 
-// AttachWorkspace attaches workspace to project id. Attaching it again to
-// the same project changes nothing.
 func (s *Store) AttachWorkspace(ctx context.Context, workspace, id string) (ProjectWorkspace, error) {
 	if workspace == "" {
 		return ProjectWorkspace{}, fmt.Errorf("history: no workspace: %w", ErrInvalid)
@@ -189,7 +144,6 @@ func (s *Store) AttachWorkspace(ctx context.Context, workspace, id string) (Proj
 	return w, err
 }
 
-// Projects lists the projects by name.
 func (s *Store) Projects(ctx context.Context) ([]Project, error) {
 	rows, err := s.q.ListProjects(ctx)
 	if err != nil {
@@ -202,7 +156,6 @@ func (s *Store) Projects(ctx context.Context) ([]Project, error) {
 	return out, nil
 }
 
-// ProjectByName returns the project called name.
 func (s *Store) ProjectByName(ctx context.Context, name string) (Project, error) {
 	rows, err := s.q.ProjectByName(ctx, name)
 	if err != nil {
@@ -214,8 +167,6 @@ func (s *Store) ProjectByName(ctx context.Context, name string) (Project, error)
 	return projectOf(rows[0]), nil
 }
 
-// WorkspaceProject returns the project workspace is attached to, or
-// ErrNoProject.
 func (s *Store) WorkspaceProject(ctx context.Context, workspace string) (Project, error) {
 	rows, err := s.q.WorkspaceProject(ctx, workspace)
 	if err != nil {
@@ -226,14 +177,11 @@ func (s *Store) WorkspaceProject(ctx context.Context, workspace string) (Project
 	}
 	p, err := getProject(ctx, s.q, rows[0].ProjectID)
 	if err != nil {
-		// The foreign key keeps every attached project.
 		return Project{}, storageError("read project", err)
 	}
 	return p, nil
 }
 
-// AddProjectAgent associates assistant assistantID with project id. It
-// shares no memory and moves no work.
 func (s *Store) AddProjectAgent(ctx context.Context, id, assistantID string) (ProjectAgent, error) {
 	var a ProjectAgent
 	err := s.writeTx(ctx, "add project agent", func(q *sqldb.Queries, now int64) error {
@@ -257,8 +205,6 @@ func (s *Store) AddProjectAgent(ctx context.Context, id, assistantID string) (Pr
 	return a, err
 }
 
-// RemoveProjectAgent removes the association of assistantID with project
-// id. The project, the agent's work and every conversation stay.
 func (s *Store) RemoveProjectAgent(ctx context.Context, id, assistantID string) (ProjectAgent, error) {
 	var a ProjectAgent
 	err := s.writeTx(ctx, "remove project agent", func(q *sqldb.Queries, now int64) error {
@@ -279,13 +225,6 @@ func (s *Store) RemoveProjectAgent(ctx context.Context, id, assistantID string) 
 	return a, err
 }
 
-// BeginAssignment records assignment workID of independent work for
-// project agent assistantID in workspace, whose first run will use
-// requestID, and returns its brief, in one transaction. It refuses a
-// workspace outside the project and an assistant that is not its agent
-// before anything is recorded. An assignment ID recorded before for the
-// same agent and request records nothing new: its brief names the run
-// already accepted, if any.
 func (s *Store) BeginAssignment(ctx context.Context, workspace, projectID, assistantID, workID, requestID string) (AgentBrief, error) {
 	if workID == "" || requestID == "" {
 		return AgentBrief{}, fmt.Errorf("history: incomplete assignment: %w", ErrInvalid)
@@ -321,19 +260,11 @@ func (s *Store) BeginAssignment(ctx context.Context, workspace, projectID, assis
 	return b, err
 }
 
-// TakeOver makes project agent assistantID responsible for the next step
-// of conversation id (or a unique prefix) of workspace. It starts nothing
-// and moves no earlier run: those keep their attribution. While a run of
-// the conversation is active it is refused with ErrConversationActive.
-// Taking over a conversation the agent is already responsible for records
-// nothing new.
 func (s *Store) TakeOver(ctx context.Context, workspace, projectID, assistantID, id string) (AgentWork, error) {
 	conv, err := s.resolve(ctx, workspace, id)
 	if err != nil {
 		return AgentWork{}, err
 	}
-	// Holding the conversation lock keeps a run from starting meanwhile;
-	// an owner holds it for its whole run.
 	lock, err := lockWait(ctx, s.root, "turns/"+conv+".lock", turnWait, ErrConflict)
 	if errors.Is(err, ErrConflict) {
 		return AgentWork{}, fmt.Errorf("history: %w", ErrConversationActive)
@@ -341,7 +272,7 @@ func (s *Store) TakeOver(ctx context.Context, workspace, projectID, assistantID,
 	if err != nil {
 		return AgentWork{}, err
 	}
-	defer func() { _ = lock.Close() }() // nothing to confirm on release
+	defer func() { _ = lock.Close() }()
 	var w AgentWork
 	err = s.writeTx(ctx, "take over conversation", func(q *sqldb.Queries, now int64) (err error) {
 		if _, err = s.agentBrief(ctx, q, workspace, projectID, assistantID); err != nil {
@@ -388,12 +319,6 @@ func (s *Store) TakeOver(ctx context.Context, workspace, projectID, assistantID,
 	return w, nil
 }
 
-// BeginAgentTurn records that project agent assistantID is asked to take
-// the next step of conversation id (or a unique prefix) of workspace with
-// a run that will use requestID, and returns its brief. It refuses a
-// conversation the agent is not responsible for (ErrNotResponsible)
-// before anything is recorded. A request ID recorded before for the same
-// work records nothing new.
 func (s *Store) BeginAgentTurn(ctx context.Context, workspace, projectID, assistantID, id, requestID string) (AgentBrief, error) {
 	if requestID == "" {
 		return AgentBrief{}, fmt.Errorf("history: no request ID: %w", ErrInvalid)
@@ -429,8 +354,6 @@ func checkProjectAdmission(ctx context.Context, q *sqldb.Queries, target string,
 	return checkProjectTurnHolder(ctx, q, target, o.ProjectTurnWorkID)
 }
 
-// checkProjectAssignment rechecks authorization for the first turn of an
-// assignment. Unlike turns and chats, it does not yet hold a conversation.
 func checkProjectAssignment(ctx context.Context, q *sqldb.Queries, workID string) error {
 	if workID == "" {
 		return nil
@@ -464,9 +387,6 @@ func checkProjectTurnHolder(ctx context.Context, q *sqldb.Queries, conversation,
 	return err
 }
 
-// ForgetAgentRun removes the requested run requestID while no run was
-// accepted for it, so that an agent turn refused before acceptance leaves
-// no trace. A requested run with an accepted run is kept.
 func (s *Store) ForgetAgentRun(ctx context.Context, requestID string) error {
 	return s.writeTx(ctx, "forget agent run", func(q *sqldb.Queries, _ int64) error {
 		runs, err := q.WorkRunRequest(ctx, sql.NullString{String: requestID, Valid: true})
@@ -477,9 +397,6 @@ func (s *Store) ForgetAgentRun(ctx context.Context, requestID string) error {
 	})
 }
 
-// recordAgentRun inserts the requested run of work and reports true, or
-// returns the one recorded before, linked to the run of its request ID if
-// one was accepted.
 func recordAgentRun(ctx context.Context, q *sqldb.Queries, w AgentWork, requestID string, now int64) (AgentRun, bool, error) {
 	rows, err := q.GetProjectAgentRun(ctx, requestID)
 	if err != nil {
@@ -501,7 +418,6 @@ func recordAgentRun(ctx context.Context, q *sqldb.Queries, w AgentWork, requestI
 		return AgentRun{}, false, refuse(fmt.Errorf("history: %w", ErrWorkReused))
 	}
 	if !r.RunID.Valid && len(runs) > 0 {
-		// Accepted, but its process ended before linking it.
 		if err := linkAgentRun(ctx, q, requestID, runs[0]); err != nil {
 			return AgentRun{}, false, err
 		}
@@ -510,9 +426,6 @@ func recordAgentRun(ctx context.Context, q *sqldb.Queries, w AgentWork, requestI
 	return agentRunOf(r), false, nil
 }
 
-// LinkAgentRun links the requested run requestID to its accepted run and
-// an assignment to the conversation that run started. Each keeps its
-// first link.
 func (s *Store) LinkAgentRun(ctx context.Context, requestID, runID string) error {
 	if requestID == "" || runID == "" {
 		return fmt.Errorf("history: incomplete link: %w", ErrInvalid)
@@ -543,8 +456,6 @@ func linkAgentRun(ctx context.Context, q *sqldb.Queries, requestID, runID string
 	return q.LinkProjectWork(ctx, sqldb.LinkProjectWorkParams{ConversationID: nullString(out[0].ConversationID), ID: rows[0].WorkID})
 }
 
-// AcceptedAgentTurn finds the original turn independently of the current
-// holder. A receipt belongs to one workspace, project, agent and conversation.
 func (s *Store) AcceptedAgentTurn(ctx context.Context, workspace, projectID, assistantID, conversation, requestID string) (AgentRun, error) {
 	rows, err := s.q.GetProjectAgentRun(ctx, requestID)
 	if err != nil {
@@ -564,7 +475,6 @@ func (s *Store) AcceptedAgentTurn(ctx context.Context, workspace, projectID, ass
 	return s.agentRunOutcome(ctx, rows[0])
 }
 
-// AgentRun returns the requested run requestID with its outcome.
 func (s *Store) AgentRun(ctx context.Context, requestID string) (AgentRun, error) {
 	rows, err := s.q.GetProjectAgentRun(ctx, requestID)
 	if err != nil {
@@ -576,9 +486,6 @@ func (s *Store) AgentRun(ctx context.Context, requestID string) (AgentRun, error
 	return s.agentRunOutcome(ctx, rows[0])
 }
 
-// ActiveProjectAssistants lists current members of the workspace's project,
-// without reading their work history or memory. An unattached workspace
-// has no project assistants.
 func (s *Store) ActiveProjectAssistants(ctx context.Context, workspace string) ([]Assistant, error) {
 	p, err := s.WorkspaceProject(ctx, workspace)
 	if errors.Is(err, ErrNoProject) {
@@ -600,10 +507,6 @@ func (s *Store) ActiveProjectAssistants(ctx context.Context, workspace string) (
 	return out, nil
 }
 
-// ViewProject returns everything recorded about project id: its
-// workspaces, each agent ever associated (by latest association) with its
-// work and that work's runs and outcomes as the history records them. It
-// records nothing.
 func (s *Store) ViewProject(ctx context.Context, id string) (ProjectView, error) {
 	p, err := getProject(ctx, s.q, id)
 	if r, ok := errors.AsType[*refusal](err); ok {
@@ -631,7 +534,7 @@ func (s *Store) ViewProject(ctx context.Context, id string) (ProjectView, error)
 			AddedAt:   time.Unix(0, r.AddedAt), RemovedAt: timeOf(r.RemovedAt),
 		}
 		if i, ok := index[r.AssistantID]; ok {
-			v.Agents[i].ProjectAgent = a // a later association
+			v.Agents[i].ProjectAgent = a
 			continue
 		}
 		index[r.AssistantID] = len(v.Agents)
@@ -653,8 +556,6 @@ func (s *Store) ViewProject(ctx context.Context, id string) (ProjectView, error)
 	return v, nil
 }
 
-// Attribution returns who performed each run of conversation id (or a
-// unique prefix) of workspace and who is responsible for its next step.
 func (s *Store) Attribution(ctx context.Context, workspace, id string) (ConversationAttribution, error) {
 	conv, err := s.resolve(ctx, workspace, id)
 	if err != nil {
@@ -692,8 +593,6 @@ func (s *Store) Attribution(ctx context.Context, workspace, id string) (Conversa
 	return a, nil
 }
 
-// agentWork adds the runs of a work row, their outcomes and whether the
-// work is still responsible for its conversation.
 func (s *Store) agentWork(ctx context.Context, row sqldb.ProjectWork) (AgentWork, error) {
 	w := agentWorkOf(row)
 	if w.ConversationID != "" {
@@ -714,7 +613,6 @@ func (s *Store) agentWork(ctx context.Context, row sqldb.ProjectWork) (AgentWork
 		}
 		w.Runs = append(w.Runs, ar)
 		if w.ConversationID == "" && ar.ConversationID != "" {
-			// Accepted, but its process ended before linking it.
 			w.ConversationID = ar.ConversationID
 			held, err := s.q.ConversationHolder(ctx, nullString(w.ConversationID))
 			if err != nil {
@@ -726,8 +624,6 @@ func (s *Store) agentWork(ctx context.Context, row sqldb.ProjectWork) (AgentWork
 	return w, nil
 }
 
-// agentRunOutcome adds the run of a requested run and its outcome. One
-// whose link was never saved finds its run by request ID.
 func (s *Store) agentRunOutcome(ctx context.Context, row sqldb.ProjectAgentRun) (AgentRun, error) {
 	r := agentRunOf(row)
 	if r.RunID == "" {
@@ -736,7 +632,7 @@ func (s *Store) agentRunOutcome(ctx context.Context, row sqldb.ProjectAgentRun) 
 			return r, storageError("read agent run", err)
 		}
 		if len(runs) == 0 {
-			return r, nil // never accepted
+			return r, nil
 		}
 		r.RunID = runs[0]
 	}
@@ -754,8 +650,6 @@ func (s *Store) agentRunOutcome(ctx context.Context, row sqldb.ProjectAgentRun) 
 	return r, nil
 }
 
-// agentBrief checks that workspace is attached to project id and that
-// assistantID is its agent, and returns the agent's own memory.
 func (s *Store) agentBrief(ctx context.Context, q *sqldb.Queries, workspace, id, assistantID string) (AgentBrief, error) {
 	var b AgentBrief
 	var err error
@@ -792,7 +686,6 @@ func activeAgent(ctx context.Context, q *sqldb.Queries, id, assistantID string) 
 	return active[0], nil
 }
 
-// getProject reads project id; a missing one is a refusal.
 func getProject(ctx context.Context, q *sqldb.Queries, id string) (Project, error) {
 	rows, err := q.GetProject(ctx, id)
 	if err != nil {

@@ -16,7 +16,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/remote"
 )
 
-// invite returns an invitation the way a host would compose it.
 func (r *runtime) invite(t *testing.T, base, name string) remote.Invitation {
 	t.Helper()
 	secret, err := r.registry.Invite(name)

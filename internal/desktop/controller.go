@@ -7,7 +7,6 @@ import (
 	"time"
 )
 
-// Controller serializes access to a single desktop across paired runtimes.
 type Controller struct {
 	driver     Driver
 	mu         sync.Mutex
@@ -15,10 +14,8 @@ type Controller struct {
 	idle       *time.Timer
 }
 
-// NewController wraps the installed desktop driver once, not once per connection.
 func NewController(driver Driver) *Controller { return &Controller{driver: driver} }
 
-// ErrBusy means nothing was attempted; another run controls this desktop.
 var ErrBusy = errors.New("desktop is in use by another operation or run")
 
 // Handle binds ownership to both the authenticated connection and run. A

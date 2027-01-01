@@ -7,8 +7,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/history/internal/sqldb"
 )
 
-// AssistantWorkMatch links one recorded work item and run to the fields that
-// matched. It carries no objective, answer or transcript text.
 type AssistantWorkMatch struct {
 	AssistantID, AssistantName, ResponsibilityID string
 	WorkID, RunID, ConversationID                string
@@ -17,8 +15,6 @@ type AssistantWorkMatch struct {
 	ObjectiveMatched, AnswerMatched              bool
 }
 
-// FindAssistantWork matches the responsibility objective and user-facing
-// answer, not the generated trigger prompt or retained model context.
 func (s *Store) FindAssistantWork(ctx context.Context, workspace, query, assistantName string, limit int) ([]AssistantWorkMatch, error) {
 	rows, err := s.q.FindAssistantWork(ctx, sqldb.FindAssistantWorkParams{
 		Workspace: workspace, Query: query, AssistantName: assistantName, ResultLimit: int64(limit),

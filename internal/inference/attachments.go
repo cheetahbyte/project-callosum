@@ -8,19 +8,15 @@ import (
 	"github.com/cheetahbyte/soma/pkg/soma"
 )
 
-// Attachment is a file the user sent with a prompt. The caller vouches for
-// Path: its content is read when a request is sent.
 type Attachment struct {
 	Name, MIME string
 	Path       string // absolute
 	Size       int64
-	Image      bool // sent to the model as an image, not only named
+	Image      bool
 }
 
 const imageContextBytes = 6 << 10
 
-// attachmentBlocks follow the prompt of the turn the files were sent with.
-// Every file is named with its path, so that tools can open it.
 func attachmentBlocks(files []Attachment) []soma.Block {
 	if len(files) == 0 {
 		return nil
@@ -40,10 +36,8 @@ func attachmentBlocks(files []Attachment) []soma.Block {
 	return append([]soma.Block{{Type: soma.BlockText, Text: b.String()}}, images...)
 }
 
-// loadBlob reads an image a message refers to. Only attachmentBlocks puts
-// blobs in messages, so every name is a path the caller vouched for.
 func loadBlob(path string) ([]byte, error) {
-	data, err := os.ReadFile(path) //nolint:gosec // G304: see above
+	data, err := os.ReadFile(path) //nolint:gosec // G304: the caller vouches for attachment paths.
 	if err != nil {
 		return nil, fmt.Errorf("the attached image is no longer available")
 	}

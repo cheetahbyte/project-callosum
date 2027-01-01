@@ -35,7 +35,7 @@ func TestMain(m *testing.M) {
 
 func child(t *testing.T, args ...string) *exec.Cmd {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 20*time.Second) // allow graceful shutdown in cleanup
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 20*time.Second)
 	t.Cleanup(cancel)
 	bin, err := os.Executable()
 	if err != nil {

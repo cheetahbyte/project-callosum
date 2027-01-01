@@ -12,14 +12,7 @@ import (
 // output pipes open.
 const waitDelay = 2 * time.Second
 
-// launch starts the bound command once and reaps it. The command gets the
-// literal argument vector, the bound cwd, /dev/null as stdin and an empty
-// environment; there is no shell and no PATH lookup. Its process group is
-// killed on cancellation, on timeout and after it exits, so that nothing in
-// the group outlives settlement; descendants that left the group may survive.
 func (r *run) launch(ctx context.Context) Outcome {
-	// This runs exactly the command the user scheduled. exec.Cmd is built
-	// directly so that nothing is looked up.
 	cmd := &exec.Cmd{
 		Path:      r.b.argv[0],
 		Args:      r.b.argv,
@@ -63,9 +56,6 @@ func (r *run) launch(ctx context.Context) Outcome {
 	return out
 }
 
-// stopping handles a cancellation that arrived after launch. A command that
-// has already exited keeps its exit status; otherwise the cancellation is
-// committed before the caller signals the process group.
 func (r *run) stopping(ctx context.Context, exited <-chan struct{}) Outcome {
 	select {
 	case <-exited:
@@ -76,9 +66,6 @@ func (r *run) stopping(ctx context.Context, exited <-chan struct{}) Outcome {
 	return r.stopped(ctx, true)
 }
 
-// bounded forwards the first MaxOutputBytes written to w, then one
-// TruncationMarker, and discards the rest so that a chatty command never
-// blocks on a full pipe. A failing w also stops forwarding.
 func bounded(w io.Writer) io.Writer {
 	if w == nil {
 		return io.Discard
@@ -105,7 +92,7 @@ func (l *limited) Write(p []byte) (int, error) {
 		l.done = true
 	} else if n < len(p) {
 		l.done = true
-		_, _ = io.WriteString(l.w, TruncationMarker) // best effort: output is already cut
+		_, _ = io.WriteString(l.w, TruncationMarker)
 	}
 	return len(p), nil
 }

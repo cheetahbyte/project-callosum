@@ -72,7 +72,6 @@ func computerConnect(c command, args []string) error {
 	return serveConnections(c.ctx, device, states, workspaces, c.diag)
 }
 
-// Keep all drivers for this user's graphical session behind one controller.
 func lockDesktop() (*os.File, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -89,7 +88,6 @@ func lockDesktop() (*os.File, error) {
 	return lock, nil
 }
 
-// A revoked pairing exits independently without taking down other connections.
 func serveConnections(ctx context.Context, device computer.Desktop, states []string, workspaces map[string]string, diag io.Writer) error {
 	logger := slog.New(slog.NewTextHandler(diag, nil))
 	errs := make(chan error, len(states))

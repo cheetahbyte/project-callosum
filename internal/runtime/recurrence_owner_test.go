@@ -109,7 +109,7 @@ func TestServeRepeatsDoesNotReplayAClaimLostBeforeTrigger(t *testing.T) {
 	defer cancel()
 	owner := repeatOwner(dataDir, workspace, gateway, runtime.Seams{Now: clock.Now, Sleep: clock.Sleep, Barrier: func(point string) {
 		if point == "after-repeat-claim" {
-			cancel() // Stop exactly after the claim commit, before trigger setup.
+			cancel()
 		}
 	}})
 	if err := owner.ServeRepeats(ctx, nil); !errors.Is(err, context.Canceled) {
@@ -256,11 +256,11 @@ func TestServeRepeatsCompetingOwnersClaimOnce(t *testing.T) {
 			t.Fatal(ctx.Err())
 		}
 	}
-	for range 2 { // Both owners hold the same due snapshot before either can write.
+	for range 2 {
 		repeatReceive(t, contenders)
 	}
 	close(claimNow)
-	for range 2 { // Both have attempted the claim and returned to sleep.
+	for range 2 {
 		repeatReceive(t, ready)
 	}
 	cancel()
@@ -461,11 +461,11 @@ func TestServeRepeatsSeesNewAndRemovedSchedulesAndBoundsRunAtDispatch(t *testing
 	clock.onSleep = func(now time.Time, _ time.Duration) {
 		switch {
 		case now.Equal(commandAt):
-			mustRepeat(t, other, r.ID) // Created after the owner already began waiting.
+			mustRepeat(t, other, r.ID)
 		case finished.RunID == "" && now.Equal(commandAt.Add(repeatEvery)):
 			t.Fatal("an idle owner did not dispatch the schedule")
 		case now.Equal(commandAt.Add(3 * repeatEvery)):
-			cancel() // Enough time to have run a second slot, had it not been removed.
+			cancel()
 		}
 	}
 	err := owner.ServeRepeats(ctx, func(ev runtime.RepeatEvent) {

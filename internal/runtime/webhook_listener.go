@@ -30,11 +30,6 @@ const (
 	webhookGrace         = 2 * time.Second
 )
 
-// ServeWebhooks accepts signed events at POST /events/{source} on an explicit
-// loopback IP address until ctx is done. It calls ready with the bound address
-// and returns after every run it started has ended; cancelling ctx cancels
-// those runs, a sender that disconnects does not. A response is sent once the
-// runs of its event ended. opt.Observe may be called concurrently.
 func (rt *Runtime) ServeWebhooks(ctx context.Context, address string, sources []WebhookSource, opt EventOptions, ready func(string)) error {
 	bind, err := netip.ParseAddrPort(address)
 	if err != nil || !bind.Addr().IsLoopback() || bind.Addr().Zone() != "" {

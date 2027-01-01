@@ -43,7 +43,6 @@ func (e *events) awaitOperation(t *testing.T, tool string, ok func(inference.Ope
 
 const activityUsage = `,"usage":{"input":12,"output":3,"cacheRead":4,"cacheWrite":1}}`
 
-// blockedCommand prints a line and a secret, then waits for the file "go".
 const blockedCommand = `echo building; echo API_TOKEN=sentinel-output >&2; while [ ! -e go ]; do sleep 0.02; done; echo built`
 
 func blockedRun(t *testing.T) *scripted {
@@ -113,7 +112,7 @@ func wantAbsentFromFiles(t *testing.T, dir string, texts ...string) {
 	t.Helper()
 	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if errors.Is(err, fs.ErrNotExist) && path == dir {
-			return fs.SkipAll // an ephemeral run leaves no directory
+			return fs.SkipAll
 		}
 		if err != nil || d.IsDir() {
 			return err
@@ -213,8 +212,6 @@ func TestActivityOutputPressureDoesNotDelayCancellation(t *testing.T) {
 	}
 }
 
-// A chat's separate session belongs to another run: the client can tell its
-// previews from those of the chat.
 func TestActivityOfAChatSessionNamesItsOwnRun(t *testing.T) {
 	p := newScripted(t, func(n int, req wire.Request) string {
 		switch {

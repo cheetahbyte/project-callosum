@@ -21,12 +21,9 @@ import (
 
 const (
 	// chunkBytes keeps a base64-encoded chunk well inside a 1 MiB frame.
-	chunkBytes = 512 << 10
-	// maxBytes bounds both the archive and its expanded contents.
-	maxBytes = 4 << 30
-	// maxEntries bounds the files, directories and links in one transfer.
-	maxEntries = 100_000
-	// maxLinkBytes bounds the target of one symbolic link.
+	chunkBytes   = 512 << 10
+	maxBytes     = 4 << 30
+	maxEntries   = 100_000
 	maxLinkBytes = 4 << 10
 
 	// topName is the archive name of the file or directory being sent. Its real
@@ -41,8 +38,6 @@ const (
 	actionAbort  = "abort"
 )
 
-// request is one step of a transfer. The sender chooses the transfer ID, so
-// it can abort even when the reply to begin was lost.
 type request struct {
 	Action      string `json:"action"`
 	Transfer    string `json:"transfer"`
@@ -59,13 +54,10 @@ type response struct {
 	Digest   string `json:"digest,omitempty"` // commit
 }
 
-// validDestination reports whether name is a clean, slash-separated path that
-// stays below the directory it is relative to.
 func validDestination(name string) bool {
 	return name != "." && fs.ValidPath(name) && filepath.IsLocal(name)
 }
 
-// checkedReader stops a long copy as soon as check fails.
 type checkedReader struct {
 	check func() error
 	r     io.Reader

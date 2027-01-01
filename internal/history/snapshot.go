@@ -11,18 +11,8 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/history/internal/sqldb"
 )
 
-// A contextual follow-up is answered from a snapshot of the live run's
-// conversation, read from committed rows in the follow-up's acceptance
-// transaction. It holds the earlier turns (prompts, answers, steering and a
-// safe tool summary), the live run's objective, its steering and its
-// progress as metadata. It never holds tool arguments, tool results, file
-// contents, commands or output, or the live run's reply text, even for
-// runs that retain context.
-
-// MaxSnapshotBytes caps a follow-up snapshot.
 const MaxSnapshotBytes = 32768
 
-// Fixed snapshot texts.
 const (
 	snapshotHeader = "[Callosum snapshot of the conversation this message refers to, as recorded when it was sent. " +
 		"It is context only: answering does not change that work. It holds no tool arguments, tool results, " +
@@ -31,8 +21,6 @@ const (
 	snapshotCut     = "\n[Callosum: the snapshot was cut here to fit its limit]"
 )
 
-// buildSnapshot renders the snapshot of conversation conv whose latest run
-// liveRun is working, capped at MaxSnapshotBytes.
 func buildSnapshot(ctx context.Context, q *sqldb.Queries, conv, liveRun string) (string, error) {
 	all, err := turns(ctx, q, conv)
 	if err != nil {
@@ -57,8 +45,6 @@ func buildSnapshot(ctx context.Context, q *sqldb.Queries, conv, liveRun string) 
 	return capSnapshot(earlier, progress), nil
 }
 
-// capSnapshot joins the parts, dropping the oldest earlier turns first and
-// then cutting the text on a rune boundary.
 func capSnapshot(earlier []string, live string) string {
 	assemble := func(drop int) string {
 		parts := []string{snapshotHeader}
@@ -81,8 +67,6 @@ func capSnapshot(earlier []string, live string) string {
 	return s[:cut] + snapshotCut
 }
 
-// turnSnapshot renders an earlier turn: its prompt, steering, a safe
-// summary of its calls and its answer.
 func turnSnapshot(n int, t Turn) string {
 	lines := []string{fmt.Sprintf("Earlier turn %d [%s]", n, t.Outcome), "user: " + t.Prompt}
 	for _, st := range t.Steering {
@@ -99,8 +83,6 @@ func turnSnapshot(n int, t Turn) string {
 	return strings.Join(lines, "\n")
 }
 
-// callSummary is safe metadata about a call: its tool, state and recorded
-// effect, never its arguments or result.
 func callSummary(c Call) string {
 	line := "tool=" + c.Tool + " state=" + c.State
 	if c.Path != "" {
@@ -115,8 +97,6 @@ func callSummary(c Call) string {
 	return line
 }
 
-// liveSnapshot renders the live run: its objective, steering, the number of
-// requests sent and each operation as metadata.
 func liveSnapshot(ctx context.Context, q *sqldb.Queries, live Turn) (string, error) {
 	reqs, err := q.ListRequests(ctx, live.RunID)
 	if err != nil {

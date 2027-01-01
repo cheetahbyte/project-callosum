@@ -14,7 +14,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/requestid"
 )
 
-// AssistantChatRequestPrefix namespaces the request IDs of assistants' main chats.
 const AssistantChatRequestPrefix = "assistant-chat:"
 
 // ChatWorkError reports that project work an assistant's chat turn started
@@ -25,8 +24,6 @@ func (e *ChatWorkError) Error() string { return e.Err.Error() }
 
 func (e *ChatWorkError) Unwrap() error { return e.Err }
 
-// ReadAssistantChat returns the active assistant's transcript without opening
-// a workspace or contacting a model. An unused chat has no ID and no turns.
 func (rt *Runtime) ReadAssistantChat(ctx context.Context, assistantID string) (ConversationView, error) {
 	store, err := rt.openStore(ctx)
 	if err != nil {
@@ -60,13 +57,8 @@ func (rt *Runtime) ReadAssistantChat(ctx context.Context, assistantID string) (C
 	return view, nil
 }
 
-// ErrAttachmentNotFound reports that a turn has no saved file at a position,
-// or no longer has it as it was sent.
 var ErrAttachmentNotFound = errors.New("no such saved attachment")
 
-// ReadAssistantChatAttachment returns the content of a file sent with one
-// turn of an active assistant's main chat: its exact run ID and the file's
-// zero-based position in that turn. Callers never name a path.
 func (rt *Runtime) ReadAssistantChatAttachment(ctx context.Context, assistantID, runID string, index int) ([]byte, error) {
 	store, err := rt.openStore(ctx)
 	if err != nil {
@@ -95,8 +87,6 @@ func (rt *Runtime) ReadAssistantChatAttachment(ctx context.Context, assistantID,
 	return data, nil
 }
 
-// AssistantChatOwner returns the assistant whose main chat conversationID
-// is, or "" when it is another conversation.
 func (rt *Runtime) AssistantChatOwner(ctx context.Context, conversationID string) (string, error) {
 	store, err := rt.openStore(ctx)
 	if err != nil {
@@ -106,14 +96,6 @@ func (rt *Runtime) AssistantChatOwner(ctx context.Context, conversationID string
 	return store.AssistantChatOwner(ctx, conversationID)
 }
 
-// AssistantChat sends a durable turn to an active assistant by stable ID.
-// First acceptance creates its conversation. Cancelling ctx stops the turn.
-// A deadline is optional. Progress is sent to opt.Observe.
-// Workspace tools start in the assistant's private data directory, not the
-// caller's checkout or home. As with Run, native shell access is not sandboxed.
-// Work the turn requests with start_work runs after it completes, in each
-// project's checkout, and is reported back in this chat (see 0059). When only
-// that work fails, the completed turn is returned with a *ChatWorkError.
 func (rt *Runtime) AssistantChat(ctx context.Context, assistantID, message string, opt AgentRunOptions) (inference.Result, error) {
 	requestID, err := agentRunID(opt.ID, message)
 	if err != nil {

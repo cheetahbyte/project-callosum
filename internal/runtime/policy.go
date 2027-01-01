@@ -7,11 +7,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/history"
 )
 
-// newPolicy adapts the delegation rules to the facts the history reads in
-// its admission and request transactions. They bound nesting depth and the
-// resources a tree shares; they never narrow a child's tools, which are
-// those of every agent run. Both funcs are pure: they close over the tree's
-// original deadline, its shared request limit and a clock, and do no I/O.
 func newPolicy(deadline time.Time, now func() time.Time, treeRequests int) *history.Policy {
 	return &history.Policy{
 		Admit: func(f history.AdmissionFacts) error {

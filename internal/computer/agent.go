@@ -23,24 +23,18 @@ import (
 )
 
 var (
-	// ErrUnpaired reports that the state directory holds no pairing.
 	ErrUnpaired = errors.New("computer: not paired with a runtime; pair first")
-	// ErrRejected reports that the Runtime refused this Computer: its identity
-	// is unknown or revoked, or the protocol does not match. It is terminal.
 	ErrRejected = errors.New("computer: the runtime refused this computer")
 	// ErrUnreachable reports that Pair failed before it sent the secret, so
 	// the token is unused.
-	ErrUnreachable = errors.New("computer: pair: connect to runtime")
-	// ErrPairingRefused reports that the Runtime did not accept the token,
-	// such as an expired or used one.
+	ErrUnreachable    = errors.New("computer: pair: connect to runtime")
 	ErrPairingRefused = errors.New("computer: pair: runtime refused")
 )
 
 const (
 	agentStateFile    = "runtime.json"
 	agentIdentityName = "callosum-computer"
-	// agentMaxOps bounds the operations performed at once; more are refused.
-	agentMaxOps = 8
+	agentMaxOps       = 8
 
 	agentDefaultPing       = 15 * time.Second
 	agentDefaultMinBackoff = 500 * time.Millisecond
@@ -66,14 +60,14 @@ type Desktop interface {
 }
 
 type AgentConfig struct {
-	Native       bool              // connect as the OS user; legacy file-only agents leave this unset
-	Desktop      Desktop           // nil for ordinary file sharing
-	StateDir     string            // holds identity and runtime.json
-	Workspaces   map[string]string // exposed Workspace name -> local directory
-	Log          *slog.Logger      // nil = discard
-	PingInterval time.Duration     // default 15s
-	MinBackoff   time.Duration     // default 500ms
-	MaxBackoff   time.Duration     // default 30s
+	Native       bool
+	Desktop      Desktop
+	StateDir     string
+	Workspaces   map[string]string
+	Log          *slog.Logger
+	PingInterval time.Duration
+	MinBackoff   time.Duration
+	MaxBackoff   time.Duration
 
 	// beforeCall, if set, runs in an operation's goroutine just before the
 	// Workspace call. Tests use it to hold an operation in flight.
@@ -86,10 +80,6 @@ type agentState struct {
 	ComputerID  string `json:"computer_id"`
 }
 
-// Pair consumes a pairing token: it creates the Computer identity if needed,
-// dials the Runtime named in the token, and on success records the Runtime
-// address, Runtime fingerprint and Computer ID in stateDir/runtime.json.
-// Errors never contain the token or its secret.
 func Pair(ctx context.Context, stateDir, token string) (string, error) {
 	tok, err := ParsePairingToken(token)
 	if err != nil {
@@ -98,7 +88,6 @@ func Pair(ctx context.Context, stateDir, token string) (string, error) {
 	if stateDir == "" {
 		return "", errors.New("computer: pair: empty state directory")
 	}
-	// Check before dialing, so a refused re-pairing does not consume the token.
 	_, statErr := os.Lstat(filepath.Join(stateDir, agentStateFile))
 	if statErr == nil {
 		return "", errors.New("computer: pair: this state directory is already paired; use a fresh state directory to pair again")
@@ -111,8 +100,6 @@ func Pair(ctx context.Context, stateDir, token string) (string, error) {
 		return "", err
 	}
 
-	// The pinned configuration fails the handshake on a fingerprint mismatch,
-	// before any frame, so the secret never reaches an impostor.
 	c, err := agentDial(ctx, tok.Addr, ClientTLS(id, tok.Fingerprint))
 	if err != nil {
 		return "", fmt.Errorf("%w: %w", ErrUnreachable, err)
@@ -145,9 +132,6 @@ func Pair(ctx context.Context, stateDir, token string) (string, error) {
 	}
 }
 
-// RunAgent connects out to the paired Runtime and serves operations until ctx
-// is cancelled (returns nil), reconnecting with backoff after connection
-// loss. Terminal errors are returned without retrying.
 func RunAgent(ctx context.Context, cfg AgentConfig) error {
 	a, err := agentOpen(cfg)
 	if err != nil {
@@ -237,8 +221,6 @@ func agentOpen(cfg AgentConfig) (*agent, error) {
 	return a, nil
 }
 
-// agentOpenWorkspaces validates and opens each exposed Workspace and returns
-// the Capabilities they provide, in a deterministic order.
 func agentOpenWorkspaces(spec map[string]string, native bool) (map[string]*localtools.Workspace, []Capability, error) {
 	names := make([]string, 0, len(spec))
 	for name := range spec {
@@ -315,7 +297,7 @@ func (a *agent) run(ctx context.Context) error {
 		welcomed, err := a.session(ctx)
 		select {
 		case <-ctx.Done():
-			continue // the session ended because ctx did; its error only restates that
+			continue
 		default:
 		}
 		if errors.Is(err, ErrRejected) {
@@ -344,8 +326,6 @@ func agentJitter(d time.Duration) time.Duration {
 	return half + rand.N(d-half+1) //nolint:gosec // G404: retry jitter only spreads reconnects; it protects nothing.
 }
 
-// session runs one connection. welcomed reports whether the Runtime accepted
-// the hello, which resets the backoff.
 func (a *agent) session(ctx context.Context) (welcomed bool, err error) {
 	c, err := agentDial(ctx, a.state.Addr, a.tls)
 	if err != nil {
@@ -390,7 +370,7 @@ func agentIsRejection(msg string) bool {
 type agentSession struct {
 	a   *agent
 	c   *Conn
-	ctx context.Context // ends with the session; parents every operation
+	ctx context.Context
 
 	mu  sync.Mutex
 	ops map[string]context.CancelFunc
@@ -398,9 +378,6 @@ type agentSession struct {
 	wg sync.WaitGroup
 }
 
-// serve reads frames until the connection fails. On return every operation of
-// this session is cancelled and finished, and its outcome, if any, went only
-// to this connection.
 func (a *agent) serve(ctx context.Context, c *Conn) error {
 	sctx, cancel := context.WithCancel(ctx)
 	s := &agentSession{a: a, c: c, ctx: sctx, ops: make(map[string]context.CancelFunc)}
@@ -422,7 +399,7 @@ func (s *agentSession) pingLoop() {
 			return
 		case <-t.C:
 			if err := s.c.Write(Frame{Type: TypePing}); err != nil {
-				agentClose(s.c) // unblocks the read loop, which ends the session
+				agentClose(s.c)
 				return
 			}
 		}
@@ -459,7 +436,6 @@ func (s *agentSession) readLoop() error {
 	}
 }
 
-// start performs op concurrently, or refuses it at once.
 func (s *agentSession) start(op Frame) {
 	s.mu.Lock()
 	refusal := ""
@@ -499,7 +475,6 @@ func (s *agentSession) cancel(id string) {
 	}
 }
 
-// send writes an outcome and logs it, without arguments or results.
 func (s *agentSession) send(op, out Frame) {
 	err := s.c.Write(out)
 	needsConfirmation := requiresConfirmation(op.Capability)
@@ -518,9 +493,6 @@ func (s *agentSession) send(op, out Frame) {
 	log.Info("operation settled")
 }
 
-// perform enforces this Computer's authority and runs one operation. Only the
-// advertised Capabilities on exposed Workspaces reach the filesystem; the
-// Runtime's request is not trusted.
 func (a *agent) perform(ctx context.Context, op Frame) Frame {
 	out := Frame{Type: TypeOutcome, ID: op.ID}
 	var tool string
@@ -569,8 +541,6 @@ func (a *agent) perform(ctx context.Context, op Frame) Frame {
 	return out
 }
 
-// agentDial opens a TLS connection, bounding the dial and handshake by
-// PreAuthTimeout and ctx.
 func agentDial(ctx context.Context, addr string, cfg *tls.Config) (*Conn, error) {
 	dctx, cancel := context.WithTimeout(ctx, PreAuthTimeout)
 	defer cancel()
@@ -582,7 +552,6 @@ func agentDial(ctx context.Context, addr string, cfg *tls.Config) (*Conn, error)
 	return NewConn(nc), nil
 }
 
-// agentReadFirst reads the Runtime's first reply under the pre-auth bounds.
 func agentReadFirst(c *Conn) (Frame, error) {
 	if err := c.SetReadDeadline(time.Now().Add(PreAuthTimeout)); err != nil {
 		return Frame{}, err
@@ -594,8 +563,6 @@ func agentReadFirst(c *Conn) (Frame, error) {
 	return f, c.SetReadDeadline(time.Time{})
 }
 
-// agentCtxErr prefers the context's error, since a cancelled context closes
-// the connection and the I/O error then only restates it.
 func agentCtxErr(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
@@ -613,7 +580,6 @@ func CheckPairing(dir string) error {
 	return err
 }
 
-// PairedAddr returns the address of the Runtime that dir is paired with.
 func PairedAddr(dir string) (string, error) {
 	st, err := agentLoadState(dir)
 	return st.Addr, err
@@ -634,13 +600,12 @@ func agentLoadState(dir string) (agentState, error) {
 	return st, nil
 }
 
-// agentWriteState replaces runtime.json atomically, owner-only.
 func agentWriteState(dir string, st agentState) error {
 	b, err := json.MarshalIndent(st, "", "  ")
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, ".runtime-*.json") // created with mode 0600
+	tmp, err := os.CreateTemp(dir, ".runtime-*.json")
 	if err != nil {
 		return err
 	}
@@ -656,7 +621,7 @@ func agentWriteState(dir string, st agentState) error {
 		err = os.Rename(name, filepath.Join(dir, agentStateFile))
 	}
 	if err != nil {
-		_ = os.Remove(name) // best effort: the write error is the one to report
+		_ = os.Remove(name)
 	}
 	return err
 }

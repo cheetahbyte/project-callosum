@@ -74,7 +74,7 @@ func TestResolveRefusesUnreadableDirectory(t *testing.T) {
 	}
 	a, _ := checkouts(t)
 	locked := filepath.Join(a, "locked")
-	if err := os.Mkdir(locked, 0o100); err != nil { // search only, no read; empty, so cleanup can still remove it
+	if err := os.Mkdir(locked, 0o100); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Resolve(a, "locked"); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "permission denied") {
@@ -115,8 +115,6 @@ func TestSwitchMovesAndComesBack(t *testing.T) {
 	}
 }
 
-// replaceDir makes the path dir name another directory than the one a
-// scope chose, while that one still exists.
 type replaceDir func(t *testing.T, dir string)
 
 var replacements = map[string]replaceDir{
@@ -135,8 +133,6 @@ var replacements = map[string]replaceDir{
 	},
 	"replaced directory": func(t *testing.T, dir string) {
 		t.Helper()
-		// Renamed rather than removed, so the new directory cannot reuse
-		// the old one's file identity.
 		if err := os.Rename(dir, dir+".old"); err != nil {
 			t.Fatal(err)
 		}
@@ -152,8 +148,6 @@ var replacements = map[string]replaceDir{
 	},
 }
 
-// replaceable returns a directory, a symlink to it for the retargeted
-// case, and a sibling b.
 func replaceable(t *testing.T, name string) (dir, b string) {
 	t.Helper()
 	a, b := checkouts(t)
@@ -205,7 +199,6 @@ func TestSwitchToReplacedPathChoosesWhatItNamesNow(t *testing.T) {
 			if err != nil || !c.Moved || c.Scope.Dir() != dir || c.Scope.Check() != nil {
 				t.Fatalf("switch to the same path: %+v, %v", c, err)
 			}
-			// Leaving and returning also chooses the directory named now.
 			away, _ := s.Switch(b)
 			back, err := away.Scope.Switch(dir)
 			if err != nil || !back.Moved || back.Scope.Check() != nil {

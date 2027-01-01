@@ -8,8 +8,6 @@ import (
 
 const wantSteerLabel = "[Callosum steering s1 from the user; it revises the objective of this work]\nrevise"
 
-// TestRetainedSteeringWithoutAReplyFollowsTheReplies rebuilds steering whose
-// request has no committed reply after the replies, before the ending note.
 func TestRetainedSteeringWithoutAReplyFollowsTheReplies(t *testing.T) {
 	prior := []Turn{{
 		Prompt: "task", Outcome: "failed", Retained: true,
@@ -28,9 +26,6 @@ func TestRetainedSteeringWithoutAReplyFollowsTheReplies(t *testing.T) {
 	})
 }
 
-// TestFollowUpSnapshotPrecedesItsPromptAndCounts sends a follow-up turn's
-// snapshot before its prompt in the same message and counts it against the
-// context limit.
 func TestFollowUpSnapshotPrecedesItsPromptAndCounts(t *testing.T) {
 	prior := []Turn{{Snapshot: "SNAP", Prompt: "q", Answer: "a", Outcome: "completed"}}
 	assertMessages(t, continueWith(t, prior), []msgView{

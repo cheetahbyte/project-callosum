@@ -15,7 +15,6 @@ import (
 	"github.com/cheetahbyte/soma/pkg/wire"
 )
 
-// TokenPrefix starts every token, to search outputs for.
 const TokenPrefix = "somatest-secret-"
 
 // Server is one Soma server. Each user has the upstream "USER-upstream" with
@@ -26,17 +25,17 @@ type Server struct {
 
 	mu           sync.Mutex
 	n            int
-	devices      map[string]*device     // by device code
-	tokens       map[string]grant       // by valid token
-	preferences  map[string]Preferences // by user
+	devices      map[string]*device
+	tokens       map[string]grant
+	preferences  map[string]Preferences
 	turns        []Turn
 	discarded    int
-	approval     string // overrides the approval page
-	complete     string // overrides the approval page with the code
+	approval     string
+	complete     string
 	onIssue      func()
 	unscoped     bool
 	keepsTokens  bool
-	noPreference int // the status of refused preference reads, or 0
+	noPreference int
 }
 
 type Preferences struct {
@@ -53,7 +52,6 @@ type device struct {
 	userCode, scope, user, refusal string
 }
 
-// New starts a server that ends with the test.
 func New(tb testing.TB) *Server {
 	tb.Helper()
 	s := &Server{tb: tb, devices: map[string]*device{}, tokens: map[string]grant{}, preferences: map[string]Preferences{}}
@@ -77,8 +75,6 @@ func (s *Server) Grant(user string) string {
 	return token
 }
 
-// Refuse makes the next poll for the code fail with an OAuth error, such as
-// "access_denied" or "expired_token".
 func (s *Server) Refuse(userCode, oauthError string) { s.decide(userCode, device{refusal: oauthError}) }
 
 func (s *Server) decide(userCode string, d device) {
@@ -94,7 +90,6 @@ func (s *Server) decide(userCode string, d device) {
 	s.tb.Errorf("no sign-in has the code %q", userCode)
 }
 
-// Revoke revokes every token of user.
 func (s *Server) Revoke(user string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -105,15 +100,12 @@ func (s *Server) Revoke(user string) {
 	}
 }
 
-// ApprovalPage makes later sign-ins name page instead of the server's own.
 func (s *Server) ApprovalPage(page string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.approval = page
 }
 
-// CompletePage makes later sign-ins name page as the approval page that
-// already has the code.
 func (s *Server) CompletePage(page string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -129,7 +121,6 @@ func (s *Server) Unscoped() {
 	s.unscoped = true
 }
 
-// RefuseRevocation makes the server fail when a client revokes its token.
 func (s *Server) RefuseRevocation() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -142,7 +133,6 @@ func (s *Server) Prefer(user string, p Preferences) {
 	s.preferences[user] = p
 }
 
-// FailPreferences answers preference reads with status; 0 serves them again.
 func (s *Server) FailPreferences(status int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -162,7 +152,6 @@ func (s *Server) Live() int {
 	return len(s.tokens)
 }
 
-// Discarded returns how many tokens a client revoked itself.
 func (s *Server) Discarded() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -193,7 +182,6 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 	user := g.user
 	if user == "" {
-		// Echo the credential, as a careless server might.
 		reply(w, http.StatusUnauthorized, wire.Error{Kind: "auth", Status: http.StatusUnauthorized, Message: "unknown token " + token})
 		return
 	}
@@ -304,7 +292,7 @@ func (s *Server) issue(w http.ResponseWriter, r *http.Request) {
 	case d.user == "":
 		refusal = "authorization_pending"
 	default:
-		delete(s.devices, body.DeviceCode) // single use
+		delete(s.devices, body.DeviceCode)
 		user, scope, token = d.user, d.scope, TokenPrefix+body.DeviceCode
 		s.tokens[token] = grant{user: user, scope: scope}
 	}
@@ -326,5 +314,5 @@ func (s *Server) issue(w http.ResponseWriter, r *http.Request) {
 
 func reply(w http.ResponseWriter, status int, v any) {
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v) // the client went away; the test observes that
+	_ = json.NewEncoder(w).Encode(v)
 }

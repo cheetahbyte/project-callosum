@@ -10,7 +10,6 @@ import (
 
 var trigger = time.Date(2027, 1, 15, 2, 0, 0, 0, time.UTC)
 
-// scheduled returns a valid automation under request ID req.
 func scheduled(req string) Automation {
 	return Automation{
 		RequestID: req, Workspace: "/ws", Computer: "host-a", User: "501",
@@ -64,7 +63,7 @@ func TestAcceptedAutomationIsDurableAndReadableAfterReopen(t *testing.T) {
 	must(t, s.Close())
 
 	reopened := find(t, open(t, dir), "nightly-001")
-	rec.Live = false // its owner closed it
+	rec.Live = false
 	if !sameRecord(reopened, rec) {
 		t.Fatalf("after reopen = %+v\nwant %+v", reopened, rec)
 	}
@@ -73,7 +72,6 @@ func TestAcceptedAutomationIsDurableAndReadableAfterReopen(t *testing.T) {
 	}
 }
 
-// sameRecord compares records with time.Equal semantics.
 func sameRecord(a, b AutomationRecord) bool {
 	eq := func(x, y time.Time) bool { return x.Equal(y) }
 	ptrEq := func(x, y *int) bool { return (x == nil) == (y == nil) && (x == nil || *x == *y) }
@@ -113,7 +111,6 @@ func TestExactResendReportsTheOriginalRun(t *testing.T) {
 	live := rec
 	live.Live = true
 	check("while the owner lives", live)
-	// Another open of the store, as a second process would have.
 	again, got, err := open(t, dir).AcceptAutomation(ctx, scheduled("nightly-001"))
 	if err != nil || again != nil || !sameRecord(got, live) {
 		t.Fatalf("resend from another open = %v, %+v, %v", again, got, err)
@@ -126,7 +123,6 @@ func TestExactResendReportsTheOriginalRun(t *testing.T) {
 	}
 	check("after settlement", settled)
 
-	// Owner loss: a run closed without settling.
 	lost, _ := accept(t, s, scheduled("nightly-002"))
 	must(t, lost.Close())
 	orphan := find(t, s, "nightly-002")
@@ -163,8 +159,6 @@ func TestConflictingReuseOfAnAutomationRequestIDIsRefused(t *testing.T) {
 			t.Errorf("changed %s: %v, %v; want ErrInvalid", name, r, err)
 		}
 	}
-	// Bindings are not inputs of the request: they are what the resend's
-	// computer and user would be, which acceptance records once.
 	a := scheduled("nightly-001")
 	a.Computer, a.User = "host-b", "502"
 	if r, _, err := s.AcceptAutomation(ctx, a); err != nil || r != nil {
@@ -250,7 +244,6 @@ func TestAutomationRefusesARequestIDOfATurnOrSteering(t *testing.T) {
 
 func code(c int) *int { return &c }
 
-// clock makes s report t0, t0+1ns, ... for successive writes.
 func clock(s *Store, t0 time.Time) {
 	n := 0
 	s.now = func() time.Time { n++; return t0.Add(time.Duration(n)) }
@@ -268,7 +261,7 @@ func TestJournalCommitsIntentStoppingAndSettlementOnce(t *testing.T) {
 	}
 	must(t, r.Stopping(ctx))
 	first := find(t, s, "nightly-001")
-	must(t, r.Stopping(ctx)) // repeating keeps the first time
+	must(t, r.Stopping(ctx))
 	rec := find(t, s, "nightly-001")
 	if !rec.StartedAt.Before(rec.IntentAt) || !rec.IntentAt.Before(rec.StoppingAt) || !rec.StoppingAt.Equal(first.StoppingAt) ||
 		rec.State != "stopping" || rec.Outcome != "" {
@@ -384,7 +377,6 @@ func TestSettlementNeverRewritesARecoveryDecision(t *testing.T) {
 	s := open(t, dir)
 	r, _ := accept(t, s, scheduled("nightly-001"))
 	must(t, r.Intent(ctx))
-	// Recorded behind the owner's back, as a store edited by hand would be.
 	execAll(t, rawDB(t, dir), stmt{`UPDATE automation_runs SET recovery_disposition = 'interrupted',
 		recovery_launch = 'unknown', recovery_decided_at = 1, recovery_instance_id = 'x' WHERE id = ?`, []any{r.RunID}})
 	before := dumpAll(t, dir)
@@ -436,7 +428,6 @@ func TestOwnerLockIsHeldFromBeforeAcceptanceCommitsUntilClose(t *testing.T) {
 	must(t, l.Close())
 }
 
-// failCommit makes the commit of op fail.
 func failCommit(s *Store, op string) {
 	s.fault = func(o string) error {
 		if o == op {
@@ -466,7 +457,7 @@ func TestFailedAcceptanceLeavesNoRunAndReleasesTheLock(t *testing.T) {
 		t.Fatalf("faulted acceptance = %v, %v (failed %v)", r, err, s.Failed())
 	}
 	l, err := lockTry(s.root, automationLock(id))
-	must(t, err) // released
+	must(t, err)
 	must(t, l.Close())
 	if _, _, err := s.AcceptAutomation(ctx, scheduled("nightly-002")); !errors.Is(err, ErrStorage) {
 		t.Fatalf("acceptance on a failed store: %v", err)
@@ -476,7 +467,7 @@ func TestFailedAcceptanceLeavesNoRunAndReleasesTheLock(t *testing.T) {
 	if _, ok, err := fresh.FindAutomation(ctx, "nightly-001"); ok || err != nil {
 		t.Fatalf("faulted acceptance left a record: %v, %v", ok, err)
 	}
-	accept(t, fresh, scheduled("nightly-001")) // the request ID is still free
+	accept(t, fresh, scheduled("nightly-001"))
 }
 
 func TestFailedIntentCommitLaunchesNothingAndRecoversAsNotStarted(t *testing.T) {
@@ -488,7 +479,6 @@ func TestFailedIntentCommitLaunchesNothingAndRecoversAsNotStarted(t *testing.T) 
 	if err := r.Intent(ctx); !errors.Is(err, ErrStorage) {
 		t.Fatalf("faulted Intent: %v", err)
 	}
-	// The failed store refuses settlement too; the run stays unfinished.
 	if err := r.Settle(ctx, "not_started", "intent_not_committed", false, nil); !errors.Is(err, ErrStorage) {
 		t.Fatalf("Settle on a failed store: %v", err)
 	}
@@ -550,7 +540,6 @@ func TestRecoveryDecidesOwnerlessRunsOnceAndLeavesOthersAlone(t *testing.T) {
 	must(t, settled.Close())
 	live, _ := accept(t, s, scheduled("live"))
 
-	// Inspection before recovery records nothing.
 	before := dumpAll(t, dir)
 	for _, req := range []string{"waiting", "launching", "stopping", "settled", "live"} {
 		if rec := find(t, s, req); rec.Recovery != nil || rec.Live != (req == "live") {
@@ -597,7 +586,6 @@ func TestRecoveryDecidesOwnerlessRunsOnceAndLeavesOthersAlone(t *testing.T) {
 		t.Fatal("a second recovery changed the store")
 	}
 
-	// The live owner can still settle; recovery then finds nothing.
 	must(t, live.Settle(ctx, "missed", "", false, nil))
 	must(t, live.Close())
 	if again := recoverAutomations(t, fresh); len(again) != 0 {
@@ -625,8 +613,6 @@ func TestAutomationRecordsHoldNoCommandOrOutput(t *testing.T) {
 	}
 }
 
-// The launch intent is the dispatch gate: it commits only while the stored
-// record still carries the command fingerprint this owner accepted.
 func TestIntentIsRefusedWhenTheStoredFingerprintNoLongerMatches(t *testing.T) {
 	ctx := context.Background()
 	s := open(t, t.TempDir())
@@ -644,10 +630,6 @@ func TestIntentIsRefusedWhenTheStoredFingerprintNoLongerMatches(t *testing.T) {
 	must(t, r.Settle(ctx, "not_started", "intent_not_committed", false, nil))
 }
 
-// Request IDs are unique across turns, steering and automation runs in
-// both directions: a turn or steering that reuses an automation run's
-// request ID is refused as reused, writes nothing and leaves the store
-// writable.
 func TestTurnAndSteeringRefuseARequestIDOfAnAutomationRun(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -673,7 +655,6 @@ func TestTurnAndSteeringRefuseARequestIDOfAnAutomationRun(t *testing.T) {
 	if dumpAll(t, dir) != before || s.Failed() {
 		t.Fatal("a refused request ID changed or failed the store")
 	}
-	// The refusals were not storage failures: the store still records.
 	_, err := s.Steer(ctx, "/ws", live.RunID, "more", "steer-2")
 	must(t, err)
 	closePending(t, live)

@@ -59,7 +59,6 @@ func (r storeRecorder) FinishOperation(ctx context.Context, e OperationEnd) erro
 	return r.p.FinishOperation(ctx, e.OperationID, history.Settlement{Outcome: string(e.Outcome), Effect: "none", Result: &history.Result{Content: e.Result, IsError: e.IsError}})
 }
 
-// storedTurns converts recorded turns to the earlier turns of a run.
 func storedTurns(turns []history.Turn) []Turn {
 	out := make([]Turn, len(turns))
 	for i, t := range turns {
@@ -86,16 +85,14 @@ var storeBinding = history.Binding{Workspace: "/ws", Endpoint: "http://127.0.0.1
 const storeLimit = 8000
 
 type stored struct {
-	conv, prompt string // conv is "" for a new conversation
+	conv, prompt string
 	call         toolHandler
-	summaryOnly  bool // do not retain payloads
+	summaryOnly  bool
 	// stopAfterBegin cancels the run once its nth request record
 	// committed, before that request is sent; 0 never.
 	stopAfterBegin int
 }
 
-// storedRun accepts o.prompt as a turn under storeLimit, runs it against f
-// and finishes it as the command does.
 func storedRun(t *testing.T, s *history.Store, f *fixture, o stored) (*history.Pending, Result) {
 	t.Helper()
 	ctx, cancel := deadlineCtx(t, 5*time.Second)
@@ -150,18 +147,11 @@ func openStore(t *testing.T, dir string) *history.Store {
 	return s
 }
 
-// TestMasksSurviveARestartAndRecallReadsTheStoredOriginal masks a result
-// inside one run, reopens the store as a new process would, and continues:
-// the mask is sent again without a new record, the stored original is
-// unchanged, context_recall returns it exactly, and another conversation
-// cannot reach it.
 func TestMasksSurviveARestartAndRecallReadsTheStoredOriginal(t *testing.T) {
 	dir := t.TempDir()
 	reads := fiveKB()
 	one := body("one-", 5000)
 
-	// Run 1: two 5 KB reads under 8000 bytes; the third request masks the
-	// first result.
 	s := openStore(t, dir)
 	f := newFixture(t, scripted(
 		toolReply("", callBlock("c1", "read", `{"path":"one"}`)),
@@ -187,7 +177,6 @@ func TestMasksSurviveARestartAndRecallReadsTheStoredOriginal(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Run 2 after a restart, without a tool grant and within the limit.
 	s = openStore(t, dir)
 	recall := fmt.Sprintf(`{"handle":%q}`, c1.OperationID)
 	f2 := newFixture(t, scripted(
@@ -213,8 +202,6 @@ func TestMasksSurviveARestartAndRecallReadsTheStoredOriginal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The first mask is as it was. The recalled page pushed run 2 over the
-	// limit, so its second request masked the other read: a new event.
 	again, two := turns[0].Replies[0].Calls[0], turns[0].Replies[1].Calls[0]
 	if again.MaskedBy != c1.MaskedBy || again.Result.Content != one {
 		t.Fatalf("run 2 changed the first mask: %+v", again)
@@ -226,7 +213,6 @@ func TestMasksSurviveARestartAndRecallReadsTheStoredOriginal(t *testing.T) {
 		t.Fatalf("the recall was not recorded as an operation: %+v", k1)
 	}
 
-	// Another conversation in the same store cannot recall the handle.
 	f3 := newFixture(t, scripted(
 		toolReply("", callBlock("k9", "context_recall", recall)),
 		reply("refused", soma.StopEnd, nil),
@@ -261,10 +247,6 @@ func twoReads() func(*session) {
 	)
 }
 
-// TestMaskRecordedBeforeAStopIsSentByTheNextRun stops a run right after
-// the request that masks a result was recorded and before it was sent, as
-// a crash or an interrupt would. Nothing is lost: the next run sends the
-// recorded mask, records no second one, and can recall the original.
 func TestMaskRecordedBeforeAStopIsSentByTheNextRun(t *testing.T) {
 	s := openStore(t, t.TempDir())
 	f := newFixture(t, twoReads())
@@ -305,10 +287,6 @@ func TestMaskRecordedBeforeAStopIsSentByTheNextRun(t *testing.T) {
 	}
 }
 
-// TestRunWithoutRetentionRecallsInMemoryAndStoresNoPayload masks and
-// recalls inside a run that does not retain context. The original lives
-// only in that run: nothing of it is stored, and the next run is sent the
-// usual summary, with no mask and no recall tool.
 func TestRunWithoutRetentionRecallsInMemoryAndStoresNoPayload(t *testing.T) {
 	dir := t.TempDir()
 	s := openStore(t, dir)
@@ -381,11 +359,6 @@ func TestRunWithoutRetentionRecallsInMemoryAndStoresNoPayload(t *testing.T) {
 	}
 }
 
-// TestNewestBatchMaskIsStoredAndRecalledAfterARestart reads two 5 KB files
-// in one reply under 8000 bytes. The next request masks the first, unseen
-// result, and the real store accepts that mask of a settled operation of
-// the run. After a restart, a run without a tool grant is sent the mask,
-// offered only context_recall, and reads the stored original.
 func TestNewestBatchMaskIsStoredAndRecalledAfterARestart(t *testing.T) {
 	dir := t.TempDir()
 	s := openStore(t, dir)

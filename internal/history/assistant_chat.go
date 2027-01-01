@@ -10,10 +10,8 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/history/internal/sqldb"
 )
 
-// ErrAssistantChatTarget rejects stale or generic standalone chat continuations.
 var ErrAssistantChatTarget = errors.New("open or refresh the assistant chat before continuing it")
 
-// AssistantChatTarget looks up an active assistant's chat without starting one.
 func (s *Store) AssistantChatTarget(ctx context.Context, assistantID string) (id, workspace string, err error) {
 	if _, err = getActiveAssistant(ctx, s.q, assistantID); err != nil {
 		if r, ok := errors.AsType[*refusal](err); ok {
@@ -31,8 +29,6 @@ func (s *Store) AssistantChatTarget(ctx context.Context, assistantID string) (id
 	return chat.ID, chat.Workspace, nil
 }
 
-// AssistantChatOwner returns the assistant whose chat conversationID is, or
-// "" when it is no assistant's chat.
 func (s *Store) AssistantChatOwner(ctx context.Context, conversationID string) (string, error) {
 	id, err := s.q.AssistantChatOwner(ctx, conversationID)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -44,8 +40,6 @@ func (s *Store) AssistantChatOwner(ctx context.Context, conversationID string) (
 	return id, nil
 }
 
-// prepareAssistantChat validates and binds the chat in the same transaction
-// that accepts the turn. Use current memory as context, not transcript text.
 func (s *Store) prepareAssistantChat(ctx context.Context, q *sqldb.Queries, p *Pending, target, assistantID string) error {
 	if assistantID == "" {
 		if target == "" {

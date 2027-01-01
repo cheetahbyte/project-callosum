@@ -6,11 +6,8 @@ import (
 	"time"
 )
 
-// FeedbackReport is what a run reports; the store derives its origin.
 type FeedbackReport struct{ Kind, Problem, Workaround, Suggestion string }
 
-// Feedback is one journal entry. RootRunID and ParentConversationID are set
-// only for a delegated run, the assistant only for attributed work.
 type Feedback struct {
 	FeedbackReport
 	ID                               string
@@ -65,8 +62,6 @@ LEFT JOIN assistants a ON a.id = f.assistant_id
 WHERE ?1 = '' OR f.workspace = ?1
 ORDER BY f.seq DESC`
 
-// RecordFeedback appends a report of run. Unlike work history, a failed
-// write does not fail the store, because the run must be able to continue.
 func (s *Store) RecordFeedback(ctx context.Context, run string, r FeedbackReport) error {
 	const op = "record feedback"
 	if err := s.poisoned(); err != nil {
@@ -90,8 +85,6 @@ func (s *Store) RecordFeedback(ctx context.Context, run string, r FeedbackReport
 	return nil
 }
 
-// ListFeedback returns the entries of workspace, or all when it is empty,
-// newest first.
 func (s *Store) ListFeedback(ctx context.Context, workspace string) ([]Feedback, error) {
 	const op = "read feedback"
 	rows, err := s.db.QueryContext(ctx, listFeedback, workspace)

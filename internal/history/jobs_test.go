@@ -12,7 +12,6 @@ func jobRequest(workspace string) JobRequest {
 	return JobRequest{Workspace: workspace, CommandSHA256: strings.Repeat("a", 64), Timeout: time.Minute}
 }
 
-// job reads a job of workspace "/ws".
 func job(t *testing.T, s *Store, id string) JobRecord {
 	t.Helper()
 	r, err := s.Job(context.Background(), "/ws", id)
@@ -36,7 +35,6 @@ func TestJobLifecycleIsRecordedOnce(t *testing.T) {
 		t.Fatalf("running job = %+v", r)
 	}
 
-	// A second client records a stop; only the owner reads it as its own.
 	asked, err := owner.StopRequested(ctx)
 	if err != nil || asked {
 		t.Fatalf("StopRequested before a request = %t, %v", asked, err)
@@ -70,7 +68,6 @@ func TestJobLifecycleIsRecordedOnce(t *testing.T) {
 	if r.State != JobStopped || !r.Settled() || r.ExitCode == nil || *r.ExitCode != 143 || r.OutputBytes != 12 || !r.OutputIncomplete || r.EndedAt.IsZero() {
 		t.Fatalf("settled job = %+v", r)
 	}
-	// A request after the ending changes nothing.
 	if r, err = other.RequestJobStop(ctx, "/ws", owner.ID); err != nil || !r.StopRequestedAt.Equal(first) || r.State != JobStopped {
 		t.Fatalf("request after the ending: %+v, %v", r, err)
 	}
@@ -89,7 +86,6 @@ func TestJobWithoutOwnerIsNotLive(t *testing.T) {
 	if r := job(t, s, owner.ID); !r.Live {
 		t.Fatalf("owned job = %+v", r)
 	}
-	// The owner goes away without a settlement, as a killed process would.
 	must(t, owner.Close())
 	r := job(t, s, owner.ID)
 	if r.Live || r.Settled() || r.State != JobRunning || r.ExitCode != nil || !r.EndedAt.IsZero() {
@@ -120,8 +116,8 @@ func TestJobsBelongToTheirWorkspace(t *testing.T) {
 	for id, want := range map[string]error{
 		"aaaa":   ErrJobAmbiguous,
 		"aaaab":  nil,
-		"aaa":    ErrJobNotFound, // shorter than a prefix may be
-		ids[2]:   ErrJobNotFound, // another workspace's job
+		"aaa":    ErrJobNotFound,
+		ids[2]:   ErrJobNotFound,
 		"zzzz":   ErrJobNotFound,
 		"../etc": ErrJobNotFound,
 	} {

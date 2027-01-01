@@ -8,7 +8,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/history/internal/sqldb"
 )
 
-// AttachmentPath is where the store's data directory holds f.
 func (s *Store) AttachmentPath(f attachment.File) string { return f.Path(s.root.Name()) }
 
 func (s *Store) ReadAttachment(f attachment.File) ([]byte, error) {
@@ -38,7 +37,6 @@ func sameAttachments(ctx context.Context, q *sqldb.Queries, run string, files []
 	return slices.EqualFunc(rows, files, func(r sqldb.RunAttachment, f attachment.File) bool { return storedAttachment(r) == f }), nil
 }
 
-// conversationAttachments maps each run of a conversation to its files.
 func conversationAttachments(ctx context.Context, q *sqldb.Queries, conversation string) (map[string][]attachment.File, error) {
 	rows, err := q.ConversationAttachments(ctx, conversation)
 	if err != nil {

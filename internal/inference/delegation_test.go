@@ -33,9 +33,6 @@ func wantNotice(child, call, outcome, summary string, superseded bool) string {
 	return text + summary
 }
 
-// fakeTree is a Recorder, Inbox and Delegation in memory: delegate admits
-// numbered children, a test settles them, and recording a request marks
-// what it delivers.
 type fakeTree struct {
 	*fakeStore
 	tmu         sync.Mutex
@@ -146,8 +143,6 @@ func (t *fakeTree) delegation() *Delegation {
 
 var agentAndDelegationTools = []string{"list", "read", "find", "grep", "code", "write", "edit", "shell", "delegate", "delegation_result"}
 
-// durable configures an agent run recorded by t with its inbox and, when
-// del is set, delegation.
 func (t *fakeTree) durable(del bool) Durable {
 	d := Durable{RunID: "run-parent", Call: handlerFor(t.fakeStore).call, Recorder: t, Inbox: t}
 	if del {
@@ -584,7 +579,7 @@ func TestPendingResultMakesAFinalReplyStale(t *testing.T) {
 	tr := newFakeTree()
 	tr.outstanding = 1
 	notice := Notice{ChildRunID: "child-1", CallID: "call-1", Outcome: "completed", Summary: summaryMark}
-	tr.hooks["finish-request 1"] = func() { tr.settle(notice) } // the child settles while reply 1 is in flight
+	tr.hooks["finish-request 1"] = func() { tr.settle(notice) }
 	rec := &recorder{}
 	res := runDurable(t, f, tr.durable(true), rec.observe)
 
@@ -707,8 +702,6 @@ func TestDeadlineWhileIdleEndsWithTimeout(t *testing.T) {
 	}
 }
 
-// limitScript calls list in requests 1 to 7 and ends with a final reply in
-// request 8, the last one allowed.
 func limitScript() func(s *session) {
 	var replies []soma.Message
 	for i := range maxRequests - 1 {

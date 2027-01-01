@@ -230,7 +230,6 @@ func TestSendNeverReplacesDestination(t *testing.T) {
 	}
 	for name, occupyPath := range occupy {
 		for kind, source := range map[string]string{"file": file, "app": app} {
-			// The destination may also appear while the content is under way.
 			for _, when := range []string{actionBegin, actionCommit} {
 				t.Run(kind+" onto "+name+" at "+when, func(t *testing.T) {
 					r, root := testReceiver(t)

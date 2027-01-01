@@ -6,7 +6,6 @@ import (
 	"errors"
 )
 
-// StoreCodeValue writes a JSON value, returning false if a new key would exceed maxKeys.
 func (p *Pending) StoreCodeValue(ctx context.Context, key, value string, maxKeys int) (bool, error) {
 	var stored bool
 	err := p.s.eventTx(ctx, "store code value", func(tx *sql.Tx, _ int64) error {
@@ -24,7 +23,6 @@ func (p *Pending) StoreCodeValue(ctx context.Context, key, value string, maxKeys
 	return stored, err
 }
 
-// LoadCodeValue reads a conversation value or returns JSON null for a missing key.
 func (p *Pending) LoadCodeValue(ctx context.Context, key string) (string, error) {
 	if err := p.s.poisoned(); err != nil {
 		return "", err

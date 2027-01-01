@@ -1,14 +1,3 @@
-// Package computer connects a remote Computer to a Runtime.
-//
-// A Computer is paired explicitly with a single-use token, then dials out to
-// the Runtime over mutually authenticated TLS 1.3, registers the Capabilities
-// it provides and performs bounded operations on the Workspaces its operator exposes.
-// Peers are identified by the SHA-256 fingerprint of their public key. All
-// cryptography is the Go standard library.
-//
-// This file is the shared contract: frames, the bounded frame codec, peer
-// identity, TLS configuration and the pairing token. The Runtime side is Hub;
-// the Computer side is Pair and RunAgent.
 package computer
 
 import (
@@ -36,17 +25,11 @@ import (
 )
 
 const (
-	// ProtocolVersion is sent in hello; a mismatch is refused.
-	ProtocolVersion = 1
-	// MaxFrameBytes bounds one frame after authentication.
-	MaxFrameBytes = 1 << 20
-	// PreAuthFrameBytes bounds the first frame of a connection, read before
-	// the peer is known to be paired.
+	ProtocolVersion   = 1
+	MaxFrameBytes     = 1 << 20
 	PreAuthFrameBytes = 16 << 10
-	// PreAuthTimeout bounds the TLS handshake plus the first frame.
-	PreAuthTimeout = 10 * time.Second
-	// WriteTimeout bounds one frame write, so a stalled peer cannot block.
-	WriteTimeout = 10 * time.Second
+	PreAuthTimeout    = 10 * time.Second
+	WriteTimeout      = 10 * time.Second
 )
 
 // Frame types. The direction is Computer to Runtime (C>R) or the reverse.
@@ -74,23 +57,17 @@ const (
 	CapDesktop  = "desktop.control"
 )
 
-// Outcome statuses. A Computer reports only ok, failed and cancelled; the
-// Runtime adds the rest.
 const (
 	StatusOK           = "ok"
 	StatusFailed       = "failed"
 	StatusCancelled    = "cancelled"
-	StatusDenied       = "denied"       // unknown Computer or Capability, or not advertised; nothing sent
-	StatusDisconnected = "disconnected" // Computer not connected; nothing sent
-	StatusInterrupted  = "interrupted"  // sent, connection lost; effect unknown
+	StatusDenied       = "denied"
+	StatusDisconnected = "disconnected"
+	StatusInterrupted  = "interrupted"
 )
 
-// ErrNotPaired is the error text a Runtime sends to an identity it does not
-// know (never paired, or revoked). A Computer treats it as terminal.
 const ErrNotPaired = "not paired"
 
-// ErrProtocol is the error text a Runtime sends when hello names a protocol
-// version it does not support. A Computer treats it as terminal.
 const ErrProtocol = "protocol version not supported"
 
 type Capability struct {
@@ -130,7 +107,6 @@ func NewConn(c net.Conn) *Conn {
 	return &Conn{c: c, r: bufio.NewReaderSize(c, 32<<10)}
 }
 
-// Read returns the next frame, refusing one longer than limit bytes.
 func (c *Conn) Read(limit int) (Frame, error) {
 	var line []byte
 	for {
@@ -174,13 +150,10 @@ func (c *Conn) Write(f Frame) error {
 	return err
 }
 
-// SetReadDeadline bounds the next Read. The zero time removes the bound.
 func (c *Conn) SetReadDeadline(t time.Time) error { return c.c.SetReadDeadline(t) }
 
-// Close closes the connection; a blocked Read returns an error.
 func (c *Conn) Close() error { return c.c.Close() }
 
-// Identity is a peer's long-lived key pair and self-signed certificate.
 type Identity struct {
 	Cert        tls.Certificate
 	Fingerprint string
@@ -191,9 +164,6 @@ const (
 	certFile = "identity.crt"
 )
 
-// LoadOrCreateIdentity returns the identity stored in dir, creating dir
-// (owner-only) and a new Ed25519 identity if none exists. name is only a
-// certificate label; trust comes from the fingerprint.
 func LoadOrCreateIdentity(dir, name string) (Identity, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return Identity{}, err
@@ -229,8 +199,6 @@ func createIdentity(keyPath, certPath, name string) error {
 	if err != nil {
 		return err
 	}
-	// The validity period is not a trust decision: peers pin the public key
-	// fingerprint, and pairing or revocation controls access.
 	tmpl := &x509.Certificate{
 		SerialNumber: serial,
 		Subject:      pkix.Name{CommonName: name},
@@ -247,7 +215,6 @@ func createIdentity(keyPath, certPath, name string) error {
 	if err != nil {
 		return err
 	}
-	// Write the certificate first: the key's presence marks a complete identity.
 	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
 	if err := os.WriteFile(certPath, certPEM, 0o600); err != nil {
 		return err
@@ -256,14 +223,11 @@ func createIdentity(keyPath, certPath, name string) error {
 	return os.WriteFile(keyPath, keyPEM, 0o600)
 }
 
-// Fingerprint identifies a certificate's public key: "sha256:" and the hex
-// SHA-256 of its SubjectPublicKeyInfo.
 func Fingerprint(cert *x509.Certificate) string {
 	sum := sha256.Sum256(cert.RawSubjectPublicKeyInfo)
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
-// PeerFingerprint returns the fingerprint the peer proved in the handshake.
 func PeerFingerprint(cs tls.ConnectionState) (string, error) {
 	if len(cs.PeerCertificates) == 0 {
 		return "", errors.New("computer: peer presented no certificate")
@@ -271,7 +235,6 @@ func PeerFingerprint(cs tls.ConnectionState) (string, error) {
 	return Fingerprint(cs.PeerCertificates[0]), nil
 }
 
-// SameSecret compares two secrets or fingerprints in constant time.
 func SameSecret(a, b string) bool {
 	return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
 }
@@ -287,16 +250,10 @@ func ServerTLS(id Identity) *tls.Config {
 	}
 }
 
-// ClientTLS is the Computer's dial configuration: TLS 1.3, its own
-// certificate, and a Runtime accepted only if its public key has the pinned
-// fingerprint.
 func ClientTLS(id Identity, runtimeFingerprint string) *tls.Config {
 	return &tls.Config{
-		MinVersion:   tls.VersionTLS13,
-		Certificates: []tls.Certificate{id.Cert},
-		// Chain and hostname verification are replaced, not removed: the
-		// Runtime uses a self-signed certificate, and VerifyConnection below
-		// fails the handshake unless its key matches the pinned fingerprint.
+		MinVersion:         tls.VersionTLS13,
+		Certificates:       []tls.Certificate{id.Cert},
 		InsecureSkipVerify: true, //nolint:gosec // G402: public key pinning in VerifyConnection replaces CA verification.
 		VerifyConnection: func(cs tls.ConnectionState) error {
 			got, err := PeerFingerprint(cs)
@@ -311,7 +268,6 @@ func ClientTLS(id Identity, runtimeFingerprint string) *tls.Config {
 	}
 }
 
-// PairingToken is what the Runtime operator hands to the Computer operator.
 type PairingToken struct {
 	Addr        string `json:"addr"`
 	Fingerprint string `json:"fingerprint"`
@@ -324,13 +280,11 @@ const tokenPrefix = "callosum-pair-1." //nolint:gosec // G101: a format label, n
 func (t PairingToken) Encode() string {
 	b, err := json.Marshal(t) //nolint:gosec // G117: the token exists to carry the single-use pairing secret to the operator.
 	if err != nil {
-		panic(err) // a struct of strings always marshals
+		panic(err)
 	}
 	return tokenPrefix + base64.RawURLEncoding.EncodeToString(b)
 }
 
-// ParsePairingToken decodes a token, ignoring surrounding space. Errors never
-// include the token.
 func ParsePairingToken(s string) (PairingToken, error) {
 	bad := errors.New("computer: invalid pairing token")
 	body, ok := strings.CutPrefix(strings.TrimSpace(s), tokenPrefix)
@@ -351,20 +305,18 @@ func ParsePairingToken(s string) (PairingToken, error) {
 	return t, nil
 }
 
-// NewSecret returns 256 random bits as text.
 func NewSecret() string {
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
-		panic(err) // crypto/rand does not fail on supported platforms
+		panic(err)
 	}
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
-// NewID returns a unique identifier with the given prefix, such as "cmp_".
 func NewID(prefix string) string {
 	b := make([]byte, 12)
 	if _, err := rand.Read(b); err != nil {
-		panic(err) // crypto/rand does not fail on supported platforms
+		panic(err)
 	}
 	return prefix + hex.EncodeToString(b)
 }

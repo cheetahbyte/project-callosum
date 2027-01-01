@@ -93,9 +93,6 @@ type (
 	}
 )
 
-// GitHubSquashProof is a SquashLookup that reads github.com as the user of
-// GH_TOKEN, GITHUB_TOKEN or an installed gh, in that order. Errors never carry
-// the credential or what GitHub or gh answered.
 func GitHubSquashProof(ctx context.Context, query SquashQuery) ([]SquashProof, error) {
 	return githubProvider{credential: githubCredential}.lookup(ctx, query)
 }
@@ -147,9 +144,6 @@ func githubCredential(ctx context.Context) (string, error) {
 	return ghCredential(ctx, []string{"/opt/homebrew/bin", "/usr/local/bin", "/home/linuxbrew/.linuxbrew/bin", "/usr/bin"})
 }
 
-// ghCredential asks the first gh in dirs. It ignores PATH, which can name a
-// directory a project writes to, and runs outside any repository with only the
-// environment gh needs to find its login.
 func ghCredential(ctx context.Context, dirs []string) (string, error) {
 	for _, dir := range dirs {
 		path := filepath.Join(dir, "gh")
@@ -227,9 +221,6 @@ func (p githubPulls) proofs(head string) ([]SquashProof, error) {
 	return out, nil
 }
 
-// squashed infers the merge method, which GitHub does not report. GitHub signs
-// the commit of a squash but not those of a rebase; a merge has two parents.
-// The parent check also refuses a rebase of several commits that is signed.
 func (p githubPullRequest) squashed() bool {
 	c := p.MergeCommit
 	if p.ID == "" || !c.Signature.IsValid || !c.Signature.WasSignedByGitHub || c.Parents.TotalCount != 1 || len(c.Parents.Nodes) != 1 {

@@ -1,7 +1,5 @@
 //go:build darwin || linux
 
-// Acceptance tests for the public client package: what a program outside the
-// module sees when it directs a real durable host with a scripted model.
 package hosted_test
 
 import (
@@ -48,7 +46,6 @@ type screen struct {
 	frames []callosum.Frame
 }
 
-// follow applies frames until the run ends or stop accepts one.
 func (s *screen) follow(ctx context.Context, c *callosum.Client, runID string, from callosum.Position, stop func(callosum.Frame) bool) error {
 	_, err := c.Follow(ctx, runID, from, func(f callosum.Frame) error {
 		s.view.Apply(f)
@@ -116,8 +113,8 @@ func TestPublicClientDetachesAndResumesWithoutASecondDispatch(t *testing.T) {
 	go func() {
 		detached <- s.follow(ctx, first, runID, callosum.Latest(), func(f callosum.Frame) bool {
 			if isSnapshot(f) {
-				gate <- struct{}{} // the tool call
-				gate <- struct{}{} // the first fragment
+				gate <- struct{}{}
+				gate <- struct{}{}
 			}
 			return textIs("one ")(f)
 		})
@@ -135,7 +132,7 @@ func TestPublicClientDetachesAndResumesWithoutASecondDispatch(t *testing.T) {
 		t.Errorf("tool phases = %v, want started to finished", phases)
 	}
 	first.Close()
-	release(ctx, t, gate) // "two " arrives while nobody watches
+	release(ctx, t, gate)
 
 	second := e.open(ctx, callosum.Options{})
 	active, err := second.ActiveRuns(ctx)

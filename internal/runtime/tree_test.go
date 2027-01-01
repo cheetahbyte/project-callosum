@@ -11,8 +11,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 )
 
-// stopTree returns a tree with the given original deadline, a root and one
-// child whose context ends at childDeadline unless the tree cancels it.
 func stopTree(t *testing.T, deadline, childDeadline time.Time) (tr *tree, root *node, child context.Context) {
 	t.Helper()
 	store, err := history.Open(t.Context(), t.TempDir())
@@ -28,10 +26,6 @@ func stopTree(t *testing.T, deadline, childDeadline time.Time) (tr *tree, root *
 	return tr, root, ctx
 }
 
-// TestStopAfterDeadlineLeavesChildrenToTimeOut: a subtree stop at or after
-// the tree's original deadline does not cancel the descendants, so each
-// ends with its own deadline and fails with timeout, even when its timer
-// fires after the stop.
 func TestStopAfterDeadlineLeavesChildrenToTimeOut(t *testing.T) {
 	deadline := time.Now()
 	// The child's timer fires after the stop, as it may under load.
@@ -43,8 +37,6 @@ func TestStopAfterDeadlineLeavesChildrenToTimeOut(t *testing.T) {
 	}
 }
 
-// TestStopBeforeDeadlineCancelsChildren: a subtree stop before the original
-// deadline cancels the descendants at once, so each ends as cancelled.
 func TestStopBeforeDeadlineCancelsChildren(t *testing.T) {
 	deadline := time.Now().Add(time.Hour)
 	tr, root, child := stopTree(t, deadline, deadline)

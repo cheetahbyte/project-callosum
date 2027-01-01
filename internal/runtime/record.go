@@ -10,48 +10,34 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/localtools"
 )
 
-// recorder maps a durable run's records to its accepted turn. It passes
-// reply text, arguments and results on to the store, which keeps them only
-// for a run that retains context; the work history itself holds IDs,
-// outcomes, usage, decisions, paths and digests only.
 type recorder struct {
-	rt      *Runtime
-	store   *history.Store
-	pending *history.Pending
-	ws      *localtools.Workspace // the workspace of an agent run, shared in its tree; nil for a text-only run
-	ops     map[string]mutation   // allowed write and edit operations by ID
-	// unconfirmed lists operations whose settlement could not be saved.
+	rt          *Runtime
+	store       *history.Store
+	pending     *history.Pending
+	ws          *localtools.Workspace
+	ops         map[string]mutation
 	unconfirmed []history.UnknownOperation
-	// tree and node are set for a run in a delegation tree.
-	tree *tree
-	node *node
-	// requests counts the model requests recorded.
-	requests int
+	tree        *tree
+	node        *node
+	requests    int
 }
 
-// mutation is what was known about a write or edit target before dispatch.
 type mutation struct {
 	path   string
-	before *history.Digest // nil when the file was absent
-	known  bool            // whether the before digest could be computed
+	before *history.Digest
+	known  bool
 }
 
 func (rt *Runtime) newRecorder(s *history.Store, p *history.Pending, ws *localtools.Workspace) *recorder {
 	return &recorder{rt: rt, store: s, pending: p, ws: ws, ops: map[string]mutation{}}
 }
 
-// reportUnconfirmed reports each operation whose confirmation could not be
-// saved as having an unknown effect.
 func (r *recorder) reportUnconfirmed(emit func(Event)) {
 	for _, o := range r.unconfirmed {
 		emit(Event{Kind: EventUnconfirmed, RunID: r.pending.RunID, Operation: &Operation{RunID: r.pending.RunID, OperationID: o.OperationID, Tool: o.Tool}})
 	}
 }
 
-// observe durably records an accepted cancellation when the run enters the
-// stopping state, then the stop of its delegated subtree, which is only
-// then cancelled, and forwards every event. A failed commit fails the
-// store, so the run is not finished in this process.
 func (r *recorder) observe(next inference.Observer) inference.Observer {
 	return func(e inference.Event) {
 		if e.Kind == inference.EventState && e.State == inference.StateStopping && !r.store.Failed() {
@@ -83,13 +69,11 @@ func (r *recorder) BeginRequest(ctx context.Context, s inference.RequestStart) e
 		r.requests++
 	}
 	if errors.Is(err, history.ErrLimit) {
-		return fmt.Errorf("%w", inference.ErrLimit) // a refusal: nothing was recorded
+		return fmt.Errorf("%w", inference.ErrLimit)
 	}
 	return err
 }
 
-// Pending returns the run's pending steering and, in a delegation tree, its
-// children's undelivered notices (inference.Inbox).
 func (r *recorder) Pending(ctx context.Context) ([]inference.Steer, []inference.Notice, error) {
 	ctx, cancel := r.rt.bounded(ctx)
 	defer cancel()
@@ -101,8 +85,6 @@ func (r *recorder) Pending(ctx context.Context) ([]inference.Steer, []inference.
 	return steers(pending), inferenceNotices(notices), err
 }
 
-// Close returns what is pending, or closes acceptance when nothing is and,
-// unless force, no child is outstanding (inference.Inbox).
 func (r *recorder) Close(ctx context.Context, force bool) (inference.Closing, error) {
 	ctx, cancel := r.rt.bounded(ctx)
 	defer cancel()
@@ -184,7 +166,7 @@ func (r *recorder) BeginOperation(ctx context.Context, o inference.OperationInte
 	err := r.pending.BeginOperation(ctx, intent)
 	if errors.Is(err, history.ErrSteered) {
 		delete(r.ops, o.OperationID)
-		return fmt.Errorf("%w", inference.ErrSteered) // nothing was recorded
+		return fmt.Errorf("%w", inference.ErrSteered)
 	}
 	if err == nil {
 		r.rt.hit("after-intent")
@@ -211,17 +193,13 @@ func (r *recorder) settle(e inference.OperationEnd) history.Settlement {
 	st := history.Settlement{Outcome: string(e.Outcome), Effect: "none", Result: &history.Result{Content: e.Result, IsError: e.IsError}}
 	switch {
 	case e.Decision != inference.DecisionAllowed:
-		// Rejected: never dispatched.
 	case !e.Dispatched:
-		// Cancelled before dispatch: never started, and the model saw nothing.
 		st.Outcome, st.Result = string(inference.ToolCancelled), nil
 	case e.Effect != "":
 		st.Effect = e.Effect
 		st.ConfirmedRemoteEdit = e.Name == "computer_edit" && e.Effect == inference.EffectConfirmed
 	case e.Name == "attach_file":
-		// It changes nothing outside the reply, and a cancelled one saves nothing.
 	case e.Outcome == inference.ToolCancelled:
-		// Cancelled while running: it may have done anything up to then.
 		st.Effect = "unknown"
 	case e.Name == "shell":
 		st.Effect, st.ShellStatus, st.ExitCode = "untracked", e.ShellStatus, e.ExitCode
@@ -231,8 +209,6 @@ func (r *recorder) settle(e inference.OperationEnd) history.Settlement {
 	return st
 }
 
-// change classifies a dispatched write or edit by comparing the target's
-// digest after the handler returned with the one before it ran.
 func (r *recorder) change(e inference.OperationEnd) (string, *history.Change) {
 	m, ok := r.ops[e.OperationID]
 	if !ok || !m.known {
@@ -247,12 +223,9 @@ func (r *recorder) change(e inference.OperationEnd) (string, *history.Change) {
 	case e.Outcome == inference.ToolError && sameDigest(m.before, after):
 		return "none", nil
 	}
-	// Cancelled after dispatch, or an error that left the file different.
 	return "unknown", nil
 }
 
-// digest returns the digest of a workspace file, nil when it is absent, and
-// whether it could be computed.
 func (r *recorder) digest(path string) (*history.Digest, bool) {
 	sum, size, exists, err := r.ws.Digest(path)
 	if err != nil {

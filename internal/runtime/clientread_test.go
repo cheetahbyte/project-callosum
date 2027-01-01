@@ -12,10 +12,6 @@ import (
 	"github.com/cheetahbyte/soma/pkg/wire"
 )
 
-// A client reads saved work as typed views that encode to the documented
-// JSON: multi-line text that looks like transcript labels stays exact, a
-// run reads as an agent run without a grant, missing token usage stays
-// null, and the changes of a file name the run that made them.
 func TestClientReadViewsOfSavedWork(t *testing.T) {
 	rt, _, _ := host(t, runtime.Seams{})
 	ctx := t.Context()
@@ -104,8 +100,6 @@ func TestClientReadViewsOfSavedWork(t *testing.T) {
 	}
 }
 
-// Reading what does not exist, or a path outside the workspace, is an
-// error and no view.
 func TestClientReadRefusals(t *testing.T) {
 	rt, _, _ := host(t, runtime.Seams{})
 	ctx := t.Context()

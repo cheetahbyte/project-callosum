@@ -46,15 +46,9 @@ const (
 	BlockSquashUnproven = "squash_unproven"
 )
 
-// RetiredLockReason starts the Git lock reason of every retired checkout.
 const RetiredLockReason = "callosum retired checkout"
 
 type (
-	// CleanupOptions are the choices of an inspection. Target is the local
-	// integration branch, detected when empty. Repository pins the
-	// "github.com/owner/name" squash merges must come from. A nil Lookup
-	// leaves squash merges unproven. Only limits the report to the
-	// checkout at that exact path.
 	CleanupOptions struct {
 		Target, Repository string
 		Only               string
@@ -64,21 +58,15 @@ type (
 		Target    CleanupTarget
 		Checkouts []CleanupCheckout
 	}
-	// CleanupTarget is the local integration branch, empty when unknown.
 	CleanupTarget struct {
 		Branch, Commit string
 	}
-	// CleanupCheckout is one registered worktree. A checkout without
-	// blockers has passed the Git checks only; that does not authorize
-	// removing it.
 	CleanupCheckout struct {
 		Path, Branch, Tip string
 		Primary           bool
 		Merge             CleanupMerge
 		Blockers          []CleanupBlocker
 	}
-	// CleanupMerge tells whether the exact tip is merged. Commit is the
-	// squash commit for squash evidence.
 	CleanupMerge struct {
 		State, Evidence, Commit string
 	}
@@ -89,14 +77,10 @@ type (
 	SquashQuery struct {
 		Repository, Branch, Head string
 	}
-	// SquashProof is a trusted provider's record of one merged pull
-	// request. Head is its head commit at merge time.
 	SquashProof struct {
 		Squashed                                      bool
 		Head, BaseRepository, BaseBranch, MergeCommit string
 	}
-	// SquashLookup asks an authenticated pull request provider for the
-	// merged pull requests of a query. It is called concurrently.
 	SquashLookup func(context.Context, SquashQuery) ([]SquashProof, error)
 )
 
@@ -108,10 +92,6 @@ func InspectCleanup(ctx context.Context, dir string, lookup SquashLookup) (Clean
 	return InspectCleanupWith(ctx, dir, CleanupOptions{Lookup: lookup})
 }
 
-// InspectCleanupWith reports the merge evidence and local state of every
-// worktree of the repository containing dir, which may be its common Git
-// directory. It changes nothing and omits retired checkouts. The result is a
-// snapshot: recheck it before acting.
 func InspectCleanupWith(ctx context.Context, dir string, o CleanupOptions) (CleanupReport, error) {
 	common, err := inspectGit(ctx, dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	if err != nil {
@@ -209,7 +189,7 @@ func defaultBranch(ctx context.Context, dir string) (string, error) {
 }
 
 type branchRef struct {
-	commit   string // empty when the branch does not exist
+	commit   string
 	symbolic bool
 }
 
@@ -381,8 +361,6 @@ func (i cleanupInspection) inspectMerge(ctx context.Context, c *CleanupCheckout)
 	}
 }
 
-// blockUnlessAdvanced accepts a merge only for a branch whose reflog still
-// records its creation at another commit than its tip.
 func blockUnlessAdvanced(ctx context.Context, dir string, c *CleanupCheckout) bool {
 	log, err := inspectGit(ctx, dir, "log", "--walk-reflogs", "--no-show-signature", "--format=%H %gs", "refs/heads/"+c.Branch, "--")
 	lines := strings.Split(log, "\n")
@@ -399,7 +377,6 @@ func blockUnlessAdvanced(ctx context.Context, dir string, c *CleanupCheckout) bo
 	return false
 }
 
-// squashed returns the squash commit of tip, or why there is no exact proof.
 func (i cleanupInspection) squashed(ctx context.Context, tip string) (commit, refusal string) {
 	if i.lookup == nil {
 		return "", "no trusted pull request provider is available"
@@ -439,8 +416,6 @@ func (i cleanupInspection) squashed(ctx context.Context, tip string) (commit, re
 	return p.MergeCommit, ""
 }
 
-// GitHubRepository names the "github.com/owner/name" the remote of the local
-// branch target resolves to, or "" when it is not on GitHub.
 func GitHubRepository(ctx context.Context, dir, target string) string {
 	if target == "" {
 		return ""
@@ -486,8 +461,6 @@ func answeredNo(err error) bool {
 	return ok && exit.ExitCode() == 1
 }
 
-// inspectGit runs a reading git command that ignores replacement objects and
-// grafts, starts no file system monitor and fetches nothing.
 func inspectGit(ctx context.Context, dir string, args ...string) (string, error) {
 	full := append([]string{
 		"--no-pager", "--no-replace-objects", "--no-optional-locks", "-c", "core.hooksPath=" + os.DevNull,

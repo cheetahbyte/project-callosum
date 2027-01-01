@@ -123,7 +123,7 @@ func TestOpenRejectsMissingOrNonDirectory(t *testing.T) {
 	write(t, filepath.Join(dir, "file"), "x")
 	for _, p := range []string{filepath.Join(dir, "missing"), filepath.Join(dir, "file"), ""} {
 		if ws, err := localtools.Open(p); err == nil {
-			_ = ws.Close() // the test already fails
+			_ = ws.Close()
 			t.Errorf("Open(%q): want error", p)
 		}
 	}
@@ -312,7 +312,6 @@ func TestDeniesEscapesWithoutLeakingHostPaths(t *testing.T) {
 	for _, c := range cases {
 		wantErr(t, ws, c.name, fmt.Sprintf(`{"path":%q}`, c.path), "outside the workspace", dir, outside, "SENTINEL-SECRET")
 	}
-	// The workspace remains usable after denied calls.
 	if r := mustRead(t, ws, `{"path":"ok.txt"}`); r.Content != "fine" {
 		t.Fatalf("read after denial = %+v", r)
 	}

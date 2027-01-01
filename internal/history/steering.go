@@ -15,53 +15,37 @@ import (
 const MaxSteeringBytes = 16384
 
 const (
-	SteeringPending     = "pending"     // accepted, not yet sent
-	SteeringDelivered   = "delivered"   // sent in a model request
-	SteeringUndelivered = "undelivered" // the run ended without sending it
+	SteeringPending     = "pending"
+	SteeringDelivered   = "delivered"
+	SteeringUndelivered = "undelivered"
 )
 
-// Side run kinds.
 const (
-	SideQuestion = "question"  // ask: only the question as context
-	SideFollowUp = "follow_up" // resume during live work: a snapshot, then the message
+	SideQuestion = "question"
+	SideFollowUp = "follow_up"
 )
 
-// Errors of steering.
 var (
-	// ErrSteered refuses an operation intent while steering is pending for
-	// the run. Nothing was recorded; the call must not start.
-	ErrSteered = errors.New("steering is pending for this run; the call was not started")
-	// ErrFinishing refuses steering for a run whose final reply closed
-	// acceptance.
+	ErrSteered   = errors.New("steering is pending for this run; the call was not started")
 	ErrFinishing = errors.New("the run is finishing: its final reply was accepted, so it takes no more steering")
 )
 
-// Steering is one steering message of a run.
 type Steering struct {
 	ID, RunID string
 	Seq       int
-	State     string // SteeringPending, SteeringDelivered or SteeringUndelivered
-	RequestID string // the delivering request, or ""
-	Content   string // empty where only metadata is read (Inspect)
+	State     string
+	RequestID string
+	Content   string
 }
 
-// SteerReceipt reports accepted steering, or the original steering of a
-// resent request.
 type SteerReceipt struct {
 	Steering
-	ConversationID string
-	// Duplicate is true when the request was already accepted: nothing new
-	// was recorded and State is the current state.
-	Duplicate bool
-	// InFlight is what the run was doing at acceptance: "request" (a model
-	// request is outstanding), "operation" (OperationID with Tool is
-	// running) or "none". Empty for a duplicate.
+	ConversationID    string
+	Duplicate         bool
 	InFlight          string
 	OperationID, Tool string
 }
 
-// steeringState derives a state from the delivery and whether the run has
-// ended: a terminal outcome or a recovery decision.
 func steeringState(delivered sql.NullString, ended bool) string {
 	switch {
 	case delivered.Valid:
@@ -72,11 +56,6 @@ func steeringState(delivered sql.NullString, ended bool) string {
 	return SteeringPending
 }
 
-// Steer records message as steering for runID (or a unique prefix) in
-// workspace under the client request requestID. The run must be live: no
-// outcome, no recovery decision, acceptance not closed, and its owner lock
-// held (probed without waiting just before the transaction). A resent
-// request for the same run and message reports the original steering.
 func (s *Store) Steer(ctx context.Context, workspace, runID, message, requestID string) (SteerReceipt, error) {
 	switch {
 	case workspace == "":
@@ -142,8 +121,6 @@ func (s *Store) Steer(ctx context.Context, workspace, runID, message, requestID 
 	return rec, nil
 }
 
-// steerTarget checks, outside a transaction, that run takes steering from
-// workspace and that its owner lock is held.
 func (s *Store) steerTarget(ctx context.Context, workspace, run string) error {
 	t, err := s.q.SideTarget(ctx, run)
 	switch {
@@ -181,7 +158,6 @@ func derefReceipt(r *SteerReceipt) SteerReceipt {
 	return *r
 }
 
-// steerable checks that a run takes steering, apart from its owner lock.
 func steerable(t sqldb.SideTargetRow) error {
 	switch {
 	case t.Outcome.Valid || t.Decided:
@@ -192,8 +168,6 @@ func steerable(t sqldb.SideTargetRow) error {
 	return nil
 }
 
-// inFlight records in rec what the run is doing: an outstanding model
-// request, else a running operation, else nothing.
 func inFlight(ctx context.Context, q *sqldb.Queries, rec *SteerReceipt) error {
 	reqs, err := q.OpenRequests(ctx, rec.RunID)
 	if err != nil {
@@ -213,9 +187,6 @@ func inFlight(ctx context.Context, q *sqldb.Queries, rec *SteerReceipt) error {
 	return nil
 }
 
-// steerDuplicate returns the original steering when req was already
-// accepted as steering of run with message, and ErrInvalid when req was
-// used for anything else. Request IDs are unique across runs and steering.
 func steerDuplicate(ctx context.Context, q *sqldb.Queries, run, message, req string) (*SteerReceipt, error) {
 	runs, err := q.WorkRunRequest(ctx, nullString(req))
 	if err != nil {
@@ -244,7 +215,6 @@ func steerDuplicate(ctx context.Context, q *sqldb.Queries, run, message, req str
 	}, nil
 }
 
-// PendingSteering returns the run's pending steering in acceptance order.
 func (p *Pending) PendingSteering(ctx context.Context) ([]Steering, error) {
 	if err := p.writable(); err != nil {
 		return nil, err
@@ -264,18 +234,11 @@ func (p *Pending) pending(rows []sqldb.PendingSteeringRow) []Steering {
 	return out
 }
 
-// CloseAcceptance is CloseVerdict(ctx, false) reporting only the pending
-// steering. For a run with no children it closes acceptance exactly when
-// it returns no steering; a delegating run should call CloseVerdict.
 func (p *Pending) CloseAcceptance(ctx context.Context) ([]Steering, error) {
 	c, err := p.CloseVerdict(ctx, false)
 	return c.Steering, err
 }
 
-// LiveRun returns the latest run of conversation id (or a unique prefix)
-// in workspace when it is live: unfinished, undecided and with its owner
-// holding the conversation lock (probed without waiting). Otherwise it
-// returns "".
 func (s *Store) LiveRun(ctx context.Context, workspace, id string) (string, error) {
 	conv, err := s.resolve(ctx, workspace, id)
 	if err != nil {
@@ -291,7 +254,7 @@ func (s *Store) LiveRun(ctx context.Context, workspace, id string) (string, erro
 	t, err := s.q.SideTarget(ctx, latest[0])
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
-		return "", nil // recorded before work history: never live now
+		return "", nil
 	case err != nil:
 		return "", storageError("read run", err)
 	case t.Outcome.Valid || t.Decided:
@@ -304,8 +267,6 @@ func (s *Store) LiveRun(ctx context.Context, workspace, id string) (string, erro
 	return latest[0], nil
 }
 
-// conversationSteering returns the steering of a conversation's runs by
-// run ID, in order, with states derived from the runs' outcomes.
 func conversationSteering(ctx context.Context, q *sqldb.Queries, conversation string, ended map[string]bool) (map[string][]Steering, error) {
 	rows, err := q.ConversationSteering(ctx, conversation)
 	if err != nil {

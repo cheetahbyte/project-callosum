@@ -16,23 +16,12 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/requestid"
 )
 
-// RemoteOptions configures ServeRemote. Zero values select the defaults.
 type RemoteOptions struct {
-	// Registry authenticates every request and orders revocation against
-	// acceptance; required.
-	Registry *remote.Registry
-	// QueueSize bounds the messages queued for one subscription socket;
-	// default 256. A subscription whose queue is full when the run's
-	// retained window moves past what it still has to send disconnects the
-	// client as overloaded. Runs never wait for a client: subscriptions
-	// pull from each run's log.
-	QueueSize int
-	// Heartbeat is the interval of pings on a subscription socket, and
-	// HeartbeatTimeout how long a pong may take. Defaults 15s and 10s.
+	Registry                    *remote.Registry
+	QueueSize                   int
 	Heartbeat, HeartbeatTimeout time.Duration
 }
 
-// Causes that end a subscription socket.
 var (
 	errOverloaded = errors.New("subscriber overloaded")
 	errHeartbeat  = errors.New("subscriber missed a heartbeat")
@@ -44,12 +33,6 @@ var (
 // host shuts down; it may be called once per host. The caller must open ln
 // with remote.Listen, which requires TLS except on loopback. With
 // Options.Remote, Serve calls ServeRemote itself; do not call it separately.
-//
-// Remote clients reach the same routes and runs as socket clients. Their
-// request IDs are scoped by client (see wire), and their commands are
-// accepted under opts.Registry, so that once a revocation returns no
-// command of that credential is accepted, and its streams and subscription
-// sockets end. Runs accepted earlier continue.
 func (h *Host) ServeRemote(ctx context.Context, ln *remote.Listener, opts RemoteOptions) error {
 	if !ln.Valid() {
 		return errors.New("hosted: a listener from remote.Listen is required")
@@ -105,12 +88,9 @@ func (h *Host) ServeRemote(ctx context.Context, ln *remote.Listener, opts Remote
 	return serveErr
 }
 
-// accept runs commit as the acceptance of a command. For a remote client
-// it runs under the registry, so that revocation and acceptance are
-// ordered; a refusal is written and accept reports false.
 func (h *Host) accept(w http.ResponseWriter, req *http.Request, commit func()) bool {
 	if _, ok := remote.PrincipalFrom(req.Context()); !ok {
-		commit() // a socket client: the filesystem authorized it
+		commit()
 		return true
 	}
 	err := h.registry.Load().Accept(req.Context(), func() error {
@@ -126,8 +106,6 @@ func (h *Host) accept(w http.ResponseWriter, req *http.Request, commit func()) b
 	return true
 }
 
-// scopeCommand copies an authenticated client's receipt scope onto ctx.
-// A start uses the host's context, not the client's connection lifetime.
 func scopeCommand(ctx context.Context, req *http.Request) context.Context {
 	if p, ok := remote.PrincipalFrom(req.Context()); ok {
 		return requestid.WithScope(ctx, p.Actor()+"/"+p.ID)
@@ -136,10 +114,9 @@ func scopeCommand(ctx context.Context, req *http.Request) context.Context {
 }
 
 type subscriber struct {
-	h    *Host
-	conn *websocket.Conn
-	out  chan wire.ServerMessage
-	// ctx ends the socket; its cause says why.
+	h      *Host
+	conn   *websocket.Conn
+	out    chan wire.ServerMessage
 	ctx    context.Context
 	cancel context.CancelCauseFunc
 
@@ -154,8 +131,6 @@ type subscription struct {
 }
 
 func (h *Host) handleSubscribe(w http.ResponseWriter, req *http.Request, opts RemoteOptions, down <-chan struct{}) {
-	// The default origin check stays on: browsers are not clients (spec
-	// 0017 non-goals), and a cross-origin page must not ride a credential.
 	conn, err := websocket.Accept(w, req, nil)
 	if err != nil {
 		return
@@ -194,10 +169,6 @@ func (s *subscriber) enqueue(msg wire.ServerMessage) bool {
 	}
 }
 
-// enqueueFrame queues a frame of r for a subscription, waiting while the
-// queue is full. When r's retained window moves past the frame's cursor in
-// the meantime, the client cannot catch up from the window: the socket
-// ends as overloaded, and the client recovers by cursor or reset.
 func (s *subscriber) enqueueFrame(ctx context.Context, r *run, msg wire.ServerMessage) bool {
 	for {
 		select {
@@ -229,7 +200,7 @@ func (s *subscriber) write() {
 	for {
 		select {
 		case <-s.ctx.Done():
-			return // queued output is discarded
+			return
 		case msg := <-s.out:
 			if !s.writeMessage(msg) {
 				return
@@ -239,12 +210,8 @@ func (s *subscriber) write() {
 }
 
 func (s *subscriber) writeMessage(msg wire.ServerMessage) bool {
-	// A write in progress is not aborted by the socket's end, so
-	// the close frame can follow it; WriteTimeout bounds it.
 	wctx, cancel := context.WithTimeout(context.WithoutCancel(s.ctx), s.h.opts.WriteTimeout)
 	defer cancel()
-	// The queue and Done can both be ready. Recheck before starting a
-	// write so a message selected at revocation is still discarded.
 	if s.ctx.Err() != nil {
 		return false
 	}
@@ -274,7 +241,6 @@ func (s *subscriber) close() {
 	_ = s.conn.Close(code, reason)
 }
 
-// read handles client messages until the socket ends. It owns subs.
 func (s *subscriber) read() {
 	defer func() {
 		for key := range s.subs {
@@ -346,7 +312,6 @@ func (s *subscriber) open(key string, follow func(ctx context.Context)) {
 	}()
 }
 
-// unsubscribe stops a subscription and waits until it queues nothing more.
 func (s *subscriber) unsubscribe(key string) {
 	if sub, ok := s.subs[key]; ok {
 		sub.stop()
@@ -355,8 +320,6 @@ func (s *subscriber) unsubscribe(key string) {
 	}
 }
 
-// followRun queues a run's frames, pulling from its log like an events
-// stream. reset, when set, is the reason of a first snapshot.
 func (s *subscriber) followRun(ctx context.Context, runID string, r *run, pos uint64, hasPos bool, reset string) {
 	for {
 		r.mu.Lock()
@@ -408,8 +371,6 @@ func (s *subscriber) followList(ctx context.Context) {
 	}
 }
 
-// heartbeat pings the client until the socket ends, ending it when a pong
-// does not arrive in time.
 func (s *subscriber) heartbeat(opts RemoteOptions) {
 	tick := time.NewTicker(opts.Heartbeat)
 	defer tick.Stop()

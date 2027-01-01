@@ -1,7 +1,3 @@
-// Package client talks to a hosted runtime for programs of this module. It is
-// package transport, which starts, follows, steers and cancels runs, plus the
-// calls whose results are runtime types. Programs outside this module use the
-// public client package.
 package client
 
 import (
@@ -16,8 +12,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-// Client is a client for one host, on its socket or, for a paired remote
-// client, over the network. It is safe for concurrent use.
 type Client struct{ *transport.Client }
 
 type (
@@ -32,8 +26,6 @@ var (
 	ErrProtocol     = transport.ErrProtocol
 )
 
-// New returns a client for the host serving socketPath. It does not
-// connect until a request is made.
 func New(socketPath string) *Client { return &Client{transport.New(socketPath)} }
 
 func IsCode(err error, code wire.ErrorCode) bool { return transport.IsCode(err, code) }
@@ -50,13 +42,10 @@ func LocalHosts(ctx context.Context, dataDir string) []wire.HostInfo {
 	return transport.LocalHosts(ctx, dataDir)
 }
 
-// AgentTurn asks the local host to continue a conversation as its current
-// project agent. Resend the same request to resolve uncertain acceptance.
 func (c *Client) AgentTurn(ctx context.Context, req wire.AgentTurnRequest) (wire.StartResponse, error) {
 	return c.Submit(ctx, "/v1/project-agent-turns", req)
 }
 
-// Models discovers the host's catalog without starting a run.
 func (c *Client) Models(ctx context.Context) (runtime.ModelCatalog, error) {
 	var catalog runtime.ModelCatalog
 	err := c.Call(ctx, http.MethodGet, "/v1/models", nil, &catalog)

@@ -14,7 +14,6 @@ import (
 	"testing"
 )
 
-// retain begins a run that retains context.
 func retain(t *testing.T, s *Store, id, prompt string, tools bool) *Pending {
 	t.Helper()
 	p, err := s.Begin(context.Background(), bind("/ws"), id, prompt, Options{Tools: tools, Retain: true, ClientRequest: randomID()})
@@ -25,7 +24,6 @@ func retain(t *testing.T, s *Store, id, prompt string, tools bool) *Pending {
 	return p
 }
 
-// reply records request number n settled with reply r and returns its ID.
 func reply(t *testing.T, p *Pending, n int, r ReplyRecord) string {
 	t.Helper()
 	ctx := context.Background()
@@ -39,7 +37,6 @@ func call(pos int, id, tool, args string) ReplyCall {
 	return ReplyCall{Position: pos, CallID: id, Tool: tool, Name: tool, Arguments: json.RawMessage(args)}
 }
 
-// intent records an operation intent for a reply call and returns its ID.
 func intent(t *testing.T, p *Pending, req, callID, tool, decision string, pos int) string {
 	t.Helper()
 	id := randomID()
@@ -58,7 +55,6 @@ func ok(content string) Settlement {
 	return Settlement{Outcome: "ok", Effect: "none", Result: &Result{Content: content}}
 }
 
-// dumpTables renders the named tables, for byte-level comparison.
 func dumpTables(t *testing.T, dir string, tables ...string) string {
 	t.Helper()
 	db := rawDB(t, dir)
@@ -74,7 +70,6 @@ func dumpAll(t *testing.T, dir string) string {
 	return dumpTables(t, dir, tableNames(t, rawDB(t, dir))...)
 }
 
-// states renders call states as "position:callID=state" items.
 func states(calls []Call) string {
 	var parts []string
 	for _, c := range calls {
@@ -110,7 +105,7 @@ func execAll(t *testing.T, db *sql.DB, stmts ...stmt) {
 
 func abandon(t *testing.T, p *Pending) {
 	t.Helper()
-	closePending(t, p) // the owner is gone: no Finish, lock released
+	closePending(t, p)
 }
 
 func TestVersionTwoStoreMigratesAndKeepsWorkHistory(t *testing.T) {
@@ -150,7 +145,6 @@ VALUES (?, ?, 5, ?, 'call_2', 'edit', 'allowed', ?, 4)`, []any{unsettled, run, r
 		rec.LegacyGrant.Mode != "allow_write" || rec.Entries[1].Operation.LegacyGrantID != grant {
 		t.Fatalf("migrated run = %+v", rec)
 	}
-	// Operations recorded before replies existed still count.
 	if got := states(rec.Calls); got != "0:call_1=confirmed 1:call_2=unknown" || rec.Calls[0].Path != "a.txt" {
 		t.Fatalf("calls = %s (%+v)", got, rec.Calls)
 	}
@@ -172,7 +166,6 @@ func TestPairingGuardFollowsReplyPositionsAndLeavesRowsUnchanged(t *testing.T) {
 	r1 := reply(t, p, 1, ReplyRecord{Text: "working", Calls: []ReplyCall{
 		call(0, "call_a", "edit", `{"path":"a"}`), call(1, "call_b", "read", `{"path":"b"}`), call(2, "call_c", "write", `{not json`),
 	}})
-	// Written out of order, with a duplicate for call_a and an orphan.
 	c := intent(t, p, r1, "call_c", "write", "allowed", 2)
 	settle(t, p, c, Settlement{Outcome: "ok", Effect: "confirmed", Change: &Change{Path: "c.txt", Created: true, After: digest("c", 1)}, Result: &Result{Content: "C"}})
 	a := intent(t, p, r1, "call_a", "edit", "allowed", 0)
@@ -181,8 +174,6 @@ func TestPairingGuardFollowsReplyPositionsAndLeavesRowsUnchanged(t *testing.T) {
 	settle(t, p, a, ok("A"))
 	orphan := intent(t, p, r1, "call_z", "read", "allowed", 9)
 	settle(t, p, orphan, ok("orphan"))
-	// A later reply reuses call_a; it pairs within its own reply.
-	// Two calls of one reply that share an ID each take their own operation.
 	r2 := reply(t, p, 2, ReplyRecord{Text: "again", Calls: []ReplyCall{
 		call(0, "call_a", "read", `{}`), call(1, "twin", "read", `{}`), call(2, "twin", "read", `{}`),
 	}})
@@ -312,7 +303,6 @@ func TestRetentionKeepsPayloadsOnlyInContextTables(t *testing.T) {
 	})
 }
 
-// deadRun records a run with every derived call state and abandons it.
 func deadRun(t *testing.T, s *Store, cancel bool) (*Pending, string) {
 	t.Helper()
 	ctx := context.Background()
@@ -342,7 +332,6 @@ func TestRecoveryDerivesStatesAndDisposition(t *testing.T) {
 			p, want := deadRun(t, s, stopped)
 			disposition := map[bool]string{false: "interrupted", true: "stopped"}[stopped]
 
-			// Inspection reports but never decides.
 			rec := inspect(t, s, p.RunID)
 			if rec.Live || rec.Recovery != nil || rec.CancelAccepted != stopped || states(rec.Calls) != want {
 				t.Fatalf("before recovery = %+v", rec)
@@ -382,14 +371,13 @@ func TestRecoverLeavesLiveRunsAloneAndIsIdempotent(t *testing.T) {
 	p := begin(t, owner, "", "long test", textRun)
 	must(t, p.BeginRequest(ctx, randomID(), 1))
 
-	other := open(t, dir) // stands in for a second invocation
+	other := open(t, dir)
 	if recs, fails := recoverAll(t, other); len(recs) != 0 || len(fails) != 0 {
 		t.Fatalf("recovered a live run: %+v %+v", recs, fails)
 	}
 	if rec := inspect(t, other, p.RunID); !rec.Live || rec.Recovery != nil || rec.State != "running" {
 		t.Fatalf("live run = %+v", rec)
 	}
-	// The owner keeps writing after the sweep.
 	must(t, p.BeginRequest(ctx, randomID(), 2))
 	abandon(t, p)
 
@@ -423,14 +411,12 @@ func TestRecoveryKilledMidSweepCompletesOnReopen(t *testing.T) {
 	facts := []string{"work_runs", "model_requests", "reply_calls", "operations", "workspace_changes"}
 	before := dumpTables(t, dir, facts...)
 
-	// A real process dies inside the second recovery transaction.
 	_, err := runHelper(t, "recover-killed", dir, "2")
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) || exit.ExitCode() != -1 {
 		t.Fatalf("child was not killed by a signal: %v", err)
 	}
 
-	// Only the committed decision survives; inspection records nothing.
 	s = open(t, dir)
 	var decided, undecided string
 	for _, run := range []string{a.RunID, b.RunID} {
@@ -456,7 +442,6 @@ func TestRecoveryKilledMidSweepCompletesOnReopen(t *testing.T) {
 	}
 	closeStore(t, s)
 
-	// Reopening again decides nothing new, and no fact was rewritten.
 	snapshot := dumpAll(t, dir)
 	s = open(t, dir)
 	if recs, fails := recoverAll(t, s); len(recs) != 0 || len(fails) != 0 {
@@ -566,7 +551,6 @@ func TestBeginRecoversDeadRunsAndChecksBeforeAccepting(t *testing.T) {
 	if rec := inspect(t, s, next.RunID); rec.FollowsRunID != p.RunID || rec.Live != true {
 		t.Fatalf("new run = %+v", rec)
 	}
-	// The other conversation's dead run is left to Recover.
 	if rec := inspect(t, s, dead.RunID); rec.Recovery != nil {
 		t.Fatalf("Begin recovered another conversation: %+v", rec.Recovery)
 	}
@@ -580,7 +564,6 @@ func TestResentRequestIDCreatesNoRun(t *testing.T) {
 	p, err := s.Begin(ctx, bind("/ws"), "", "hello", o)
 	must(t, err)
 
-	// While the original is live, a resend still reports it.
 	var dup *DuplicateError
 	if _, err = s.Begin(ctx, bind("/ws"), "", "hello", o); !errors.As(err, &dup) ||
 		*dup != (DuplicateError{RunID: p.RunID, ConversationID: p.ID, Outcome: OutcomeUnfinished}) {
@@ -608,7 +591,6 @@ func TestResentRequestIDCreatesNoRun(t *testing.T) {
 		t.Fatal("a resend changed the store")
 	}
 
-	// A continuation's ID dedupes against that conversation.
 	c := opts(textRun)
 	next, err := s.Begin(ctx, bind("/ws"), p.ID, "more", c)
 	must(t, err)
@@ -624,8 +606,6 @@ func TestResentRequestIDCreatesNoRun(t *testing.T) {
 	}
 }
 
-// Duplicate gives the refusal Begin would give a resent request, while its
-// run lives and after, and changes nothing; an unused ID is no refusal.
 func TestDuplicateReportsAcceptedRequestWithoutWriting(t *testing.T) {
 	dir := t.TempDir()
 	ctx := context.Background()
@@ -744,7 +724,6 @@ func TestCancelIsDurableIdempotentAndKeepsTerminalOutcomes(t *testing.T) {
 		t.Fatalf("after Finish = %+v", rec)
 	}
 
-	// A terminal state written by another writer is never rewritten.
 	q := begin(t, s, "", "q2", textRun)
 	execAll(t, rawDB(t, dir),
 		stmt{"UPDATE runs SET outcome = 'completed', finished_at = 1 WHERE id = ?", []any{q.RunID}},

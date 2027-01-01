@@ -10,9 +10,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-// ForConversation returns a client for the local host that owns conversation,
-// or that takes new chats in rt's workspace when conversation is empty, and
-// the canonical workspace that host serves. It does not connect.
 func ForConversation(ctx context.Context, rt *runtime.Runtime, dataDir, conversation string) (*Client, string, error) {
 	workspace, err := rt.Workspace()
 	if err != nil {

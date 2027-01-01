@@ -13,8 +13,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/computer/control"
 )
 
-// fetchComputerFile reads one file from the workspace of the named Computer.
-// It never retries, reads locally or uses another Computer.
 func fetchComputerFile(ctx context.Context, dataDir, computerID, workspace, file string) (attachment.Item, error) {
 	if !filepath.IsAbs(dataDir) {
 		return attachment.Item{}, errors.New("this runtime has no paired computers")

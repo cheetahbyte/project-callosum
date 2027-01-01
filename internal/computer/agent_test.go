@@ -20,12 +20,10 @@ import (
 
 const agentTestWait = 5 * time.Second
 
-// fakeRuntime is a hand-written Runtime peer: a real loopback TLS listener
-// with its own identity. Tests drive the protocol frame by frame.
 type fakeRuntime struct {
 	id       Identity
 	addr     string
-	accepted atomic.Int32 // TCP connections accepted, before the handshake
+	accepted atomic.Int32
 	conns    chan *fakeRuntimeConn
 
 	mu     sync.Mutex
@@ -38,7 +36,7 @@ type fakeRuntime struct {
 type fakeRuntimeConn struct {
 	*Conn
 	handshakeErr error
-	fingerprint  string // the client's proven fingerprint
+	fingerprint  string
 }
 
 func fakeRuntimeStart(t *testing.T) *fakeRuntime {
@@ -95,7 +93,6 @@ func (r *fakeRuntime) acceptLoop(ln net.Listener) {
 	}
 }
 
-// stop closes the listener and every connection, like a Runtime exiting.
 func (r *fakeRuntime) stop() {
 	r.mu.Lock()
 	r.closed = true
@@ -139,7 +136,6 @@ func (r *fakeRuntime) acceptAsync() *fakeRuntimeConn {
 	}
 }
 
-// read returns the next frame other than ping or pong.
 func (c *fakeRuntimeConn) read(t *testing.T) Frame {
 	t.Helper()
 	for {
@@ -213,8 +209,6 @@ func agentTestPair(t *testing.T, r *fakeRuntime) string {
 	return dir
 }
 
-// agentTestRun starts RunAgent and returns a channel with its result. The
-// agent is stopped, and awaited, when the test ends.
 func agentTestRun(t *testing.T, cfg AgentConfig) <-chan error {
 	t.Helper()
 	if cfg.PingInterval == 0 {
@@ -254,8 +248,6 @@ func agentTestWorkspace(t *testing.T) string {
 	return dir
 }
 
-// agentTestServe pairs, runs an agent exposing ws as "proj" and returns the
-// welcomed connection.
 func agentTestServe(t *testing.T, ws string, beforeCall func(context.Context)) (*fakeRuntime, *fakeRuntimeConn) {
 	t.Helper()
 	r := fakeRuntimeStart(t)
@@ -800,8 +792,6 @@ func TestCancelStopsAgentPromptly(t *testing.T) {
 	}
 }
 
-// agentTestHold returns a beforeCall hook that reports each operation as it
-// starts and holds it until its context ends.
 func agentTestHold() (func(context.Context), <-chan struct{}, <-chan struct{}) {
 	started, ended := make(chan struct{}, 16), make(chan struct{}, 16)
 	return func(ctx context.Context) {
@@ -884,7 +874,7 @@ func TestLostConnectionCancelsOperationsWithoutLaterOutcome(t *testing.T) {
 func TestUnknownFrameReconnects(t *testing.T) {
 	r, c := agentTestServe(t, agentTestWorkspace(t), nil)
 	c.write(t, Frame{Type: "bogus"})
-	for { // skip any keepalive until the agent closes the connection
+	for {
 		if _, err := c.readAny(); err != nil {
 			break
 		}

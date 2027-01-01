@@ -24,9 +24,6 @@ func TestRecoverRecordsDeadRunsWithoutResumingAndSparesLiveOnes(t *testing.T) {
 		return lifeStep(g)(n, req)
 	})
 
-	// Another owner's run, in another workspace of the same data directory,
-	// is live while the run below dies and the sweep runs. It starts first,
-	// because every durable prompt sweeps before it is accepted.
 	otherWorkspace, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -70,7 +67,6 @@ func TestRecoverRecordsDeadRunsWithoutResumingAndSparesLiveOnes(t *testing.T) {
 		t.Errorf("requests = %d, want the dead run's and the live run's only", got)
 	}
 
-	// The live run is not disturbed, and a second sweep finds nothing.
 	res, err := live.finish(t, g)
 	if err != nil || res.Text != "held done" {
 		t.Fatalf("live run: %+v, %v", res, err)

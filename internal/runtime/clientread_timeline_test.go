@@ -11,10 +11,6 @@ import (
 	"github.com/cheetahbyte/soma/pkg/wire"
 )
 
-// The timeline lists the saved runs of the workspace across conversations
-// from the store, newest first, each linked to its conversation with its
-// status and changes. It is the same from a runtime that never ran
-// anything (a client opened later), and it holds no other workspace's runs.
 func TestClientReadTimelineAcrossConversations(t *testing.T) {
 	rt, workspace, dataDir := host(t, runtime.Seams{})
 	ctx := t.Context()
@@ -46,7 +42,6 @@ func TestClientReadTimelineAcrossConversations(t *testing.T) {
 		t.Fatalf("conversations: %s %s %s", firstAcc.ConversationID, secondAcc.ConversationID, followAcc.ConversationID)
 	}
 
-	// Another workspace of the same data directory keeps its own timeline.
 	other, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -56,7 +51,6 @@ func TestClientReadTimelineAcrossConversations(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A fresh runtime on the same data directory sees the same history.
 	reader := runtime.New(runtime.Options{DataDir: dataDir, Workspace: workspace})
 	view, err := reader.ReadTimeline(ctx)
 	if err != nil || view.Version != runtime.ReadVersion || view.Truncated {
@@ -98,8 +92,6 @@ func TestClientReadTimelineAcrossConversations(t *testing.T) {
 	}
 }
 
-// A run that died is shown as the recovery decision says, a live run as
-// unfinished and live, neither as a failure or success.
 func TestClientReadTimelineShowsDeadAndLiveRuns(t *testing.T) {
 	crashing := runtime.Seams{Barrier: func(name string) {
 		if name == "after-intent" {
@@ -126,7 +118,6 @@ func TestClientReadTimelineShowsDeadAndLiveRuns(t *testing.T) {
 	}()
 	deadRun := dead.accepted(t).RunID
 
-	// Before any sweep the dead run reads as unfinished, not live.
 	owner := runtime.New(runtime.Options{DataDir: dataDir, Workspace: workspace})
 	view, err := owner.ReadTimeline(t.Context())
 	if err != nil {
@@ -139,7 +130,6 @@ func TestClientReadTimelineShowsDeadAndLiveRuns(t *testing.T) {
 	if err != nil || len(chat.Turns) != 1 || chat.Turns[0].Progress != nil {
 		t.Fatalf("dead chat must not show activity: %+v, %v", chat, err)
 	}
-	// Starting the next run sweeps the dead one and records its decision.
 	live := lifeStart(t, owner, runtime.Request{Prompt: lifeHold, Model: gateway.model()}, g)
 	liveRun := live.seen.accepted(t).RunID
 	chat, err = owner.ReadConversation(t.Context(), live.seen.accepted(t).ConversationID)

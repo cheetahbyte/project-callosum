@@ -31,8 +31,6 @@ func wantEnding(outcome string) string {
 	return "[Callosum: this execution ended " + outcome + " without a completed answer; nothing from it will run again]"
 }
 
-// msgView is the provider-visible content of one message, without metadata
-// such as usage, stop reason or model.
 type msgView struct {
 	Role     soma.Role
 	CallID   string
@@ -145,7 +143,6 @@ func TestDurableRecordsRepliesPositionsDigestsAndSentResults(t *testing.T) {
 		}
 	}
 
-	// Each recorded result is exactly what the model was sent, after capping.
 	sentResults := f.bodies[1].Request.Messages[2:]
 	if len(s.opEnds) != 3 || len(sentResults) != 3 {
 		t.Fatalf("op ends = %d, sent results = %d", len(s.opEnds), len(sentResults))
@@ -177,8 +174,6 @@ func TestDurableRecordsNoReplyWhenNoneArrived(t *testing.T) {
 	}
 }
 
-// abortingWithCall streams text, waits for the abort, then settles an
-// aborted reply that holds the text and an incomplete write call.
 func abortingWithCall(s *session) {
 	s.start()
 	s.text("par")
@@ -248,7 +243,6 @@ func TestRetainedCleanContinueMatchesNoRestartBaseline(t *testing.T) {
 	final.Role = soma.RoleAssistant // as the session sends it
 	baseline := append(append([]soma.Message(nil), f.bodies[1].Request.Messages...), final, userMessage("next"))
 
-	// Rebuild the turn only from what the recorder received.
 	turn := Turn{Prompt: "do it", Answer: first.Text, Outcome: string(first.Outcome), Retained: true}
 	op := 0
 	for _, end := range s.reqEnds {

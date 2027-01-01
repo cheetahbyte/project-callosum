@@ -32,8 +32,6 @@ func TestAssistantAdmissionCommitsItsLink(t *testing.T) {
 	t.Cleanup(func() { closePending(t, p) })
 	_, err = s.EndResponsibility(ctx, "/ws", r.ID)
 	must(t, err)
-	// No runtime observer or recovery has run. The acceptance transaction
-	// itself must have recorded the link, not inferred it from a request ID.
 	rows, err := s.q.GetAssistantWork(ctx, "triage")
 	must(t, err)
 	if len(rows) != 1 || rows[0].RunID.String != p.RunID || rows[0].ConversationID.String != p.ID {
@@ -51,8 +49,6 @@ func TestMatchingRequestIDDoesNotAttributeAnOrdinaryRunToAssistantWork(t *testin
 	const triggerID, requestID, prompt = "triage", "assistant-trigger:triage", "triage issues"
 	_, err = s.BeginAssistantWork(ctx, "/ws", r.ID, triggerID, requestID)
 	must(t, err)
-	// Same workspace, request ID, interaction kind and prompt, but not
-	// admitted as assistant work.
 	o := Options{Tools: true, ClientRequest: requestID}
 	p, err := s.Begin(ctx, bind("/ws"), "", prompt, o)
 	must(t, err)
@@ -73,7 +69,6 @@ func TestMatchingRequestIDDoesNotAttributeAnOrdinaryRunToAssistantWork(t *testin
 	}
 }
 
-// The test binary doubles as a separate process for cross-process cases.
 func TestMain(m *testing.M) {
 	if mode := os.Getenv("HISTORY_HELPER"); mode != "" {
 		os.Exit(helper(mode, os.Getenv("HISTORY_DIR"), os.Getenv("HISTORY_ARG")))
@@ -104,7 +99,6 @@ func helper(mode, dir, arg string) int {
 		fmt.Print(p.ID)
 		return 0
 	case "accept-then-die":
-		// Accept a continuation, then exit abruptly while holding the turn.
 		p, err := s.Begin(ctx, bind("/ws"), arg, "never answered", opts(textRun))
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -113,9 +107,6 @@ func helper(mode, dir, arg string) int {
 		fmt.Print(p.RunID)
 		os.Exit(0)
 	case "recover-killed":
-		// Sweep, and SIGKILL the process inside the nth recovery
-		// transaction: its row is written, the commit has not run and the
-		// conversation lock is held.
 		want, err := strconv.Atoi(arg)
 		if err != nil {
 			return 1
@@ -126,13 +117,13 @@ func helper(mode, dir, arg string) int {
 				if hits++; hits == want {
 					p, _ := os.FindProcess(os.Getpid())
 					_ = p.Kill()
-					select {} // never commit
+					select {}
 				}
 			}
 			return nil
 		}
 		_, _, _ = s.Recover(ctx)
-		return 5 // not killed
+		return 5
 	}
 	return 1
 }
@@ -149,19 +140,15 @@ func runHelper(t *testing.T, mode, dir, arg string) (string, error) {
 	return out.String(), nil
 }
 
-// Run kinds for Options.Tools: an agent run offered the workspace tools,
-// or a text-only run offered none.
 const (
 	agentRun = true
 	textRun  = false
 )
 
-// opts returns options for a run of kind tools with a fresh client request ID.
 func opts(tools bool) Options {
 	return Options{Tools: tools, ClientRequest: randomID()}
 }
 
-// brief renders turns without run IDs and replies, for text-only checks.
 func brief(turns []Turn) string {
 	out := ""
 	for _, t := range turns {
@@ -225,7 +212,6 @@ func rawVersion(t *testing.T, dir string) int {
 	return v
 }
 
-// rawDB opens the store file directly, bypassing the package.
 func rawDB(t *testing.T, dir string) *sql.DB {
 	t.Helper()
 	db, err := sql.Open("sqlite", filepath.Join(dir, dbName))
@@ -422,7 +408,6 @@ func TestAcceptedTurnIsVisibleBeforeFinishAndFailureIsRecorded(t *testing.T) {
 	if p.ID == "" || p.RunID == "" || p.ID == p.RunID || len(p.Prior) != 0 {
 		t.Fatalf("pending = %+v", p)
 	}
-	// Reads do not wait on the open turn.
 	if got := show(t, s, "/ws", p.ID); len(got) != 1 || got[0].Outcome != OutcomeUnfinished {
 		t.Fatalf("during turn = %+v", got)
 	}
@@ -462,7 +447,6 @@ func TestFinishRejectsUnknownOutcomeAndCloseStillReleases(t *testing.T) {
 		t.Fatalf("lock not released: %v", err)
 	}
 	defer closePending(t, next)
-	// The abandoned turn's owner is gone, so continuing recovers it first.
 	if len(next.Prior) != 1 || next.Prior[0].Outcome != "interrupted" || len(next.Recovered) != 1 {
 		t.Fatalf("prior = %+v", next.Prior)
 	}
@@ -490,8 +474,6 @@ func TestContinuationSeesPriorTurnsInOrder(t *testing.T) {
 	}
 }
 
-// An inspection probe or recovery sweep holds a conversation lock only
-// briefly; a continuation started meanwhile is not refused as a conflict.
 func TestBrieflyHeldLockDoesNotRefuseContinuation(t *testing.T) {
 	s := open(t, t.TempDir())
 	c := turn(t, s, bind("/ws"), "", "q", "a", "completed")
@@ -499,7 +481,6 @@ func TestBrieflyHeldLockDoesNotRefuseContinuation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Release the probe only once Begin has found the lock busy.
 	var busy int
 	lockBusy = func(string) {
 		if busy++; busy == 1 {
@@ -519,7 +500,7 @@ func TestBrieflyHeldLockDoesNotRefuseContinuation(t *testing.T) {
 
 func TestConcurrentContinuationOfSameConversationConflicts(t *testing.T) {
 	s := open(t, t.TempDir())
-	other := open(t, s.root.Name()) // a second handle stands in for another process
+	other := open(t, s.root.Name())
 	ctx := context.Background()
 	c := turn(t, s, bind("/ws"), "", "q", "a", "completed")
 	p, err := s.Begin(ctx, bind("/ws"), c.ID, "first writer", opts(textRun))
@@ -529,7 +510,6 @@ func TestConcurrentContinuationOfSameConversationConflicts(t *testing.T) {
 	if _, err := other.Begin(ctx, bind("/ws"), c.ID, "second writer", opts(textRun)); !errors.Is(err, ErrConflict) {
 		t.Fatalf("err = %v, want ErrConflict", err)
 	}
-	// An independent conversation proceeds meanwhile.
 	turn(t, other, bind("/ws"), "", "independent", "ok", "completed")
 	closePending(t, p)
 	turn(t, other, bind("/ws"), c.ID, "after release", "ok", "completed")
@@ -578,7 +558,6 @@ func TestListIsScopedOrderedAndStable(t *testing.T) {
 	if _, err := s.Begin(context.Background(), bind("/a"), other.ID, "q", opts(textRun)); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("cross-workspace Begin err = %v", err)
 	}
-	// Show does not change recency.
 	show(t, s, "/a", b.ID)
 	if got := list(t, s, "/a"); got[0].ID != a.ID {
 		t.Fatal("Show changed recency")
@@ -597,7 +576,6 @@ func TestIDPrefixResolvesOnlyWhenUnique(t *testing.T) {
 			t.Errorf("Show(%q) err = %v, want ErrNotFound", id, err)
 		}
 	}
-	// Force a shared prefix with a second, deterministic ID.
 	s.newID = func() string { return p.ID[:minPrefix] + strings.Repeat("0", idLen-minPrefix) }
 	q := turn(t, s, bind("/ws"), "", "q2", "a", "completed")
 	if q.ID == p.ID {

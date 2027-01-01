@@ -6,25 +6,19 @@ import (
 	"time"
 )
 
-// TodayRun is one top-level run of any workspace, with its attribution.
 type TodayRun struct {
-	RunID, ConversationID, Workspace string
-	AssistantID, AssistantName       string
-	ProjectID, ProjectName           string
-	ResponsibilityID, TriggerID      string
-	// MainChat marks an assistant's own chat, which belongs to no project.
-	MainChat bool
-	Title    string
-	// Tool is the unsettled operation of the run, or empty.
+	RunID, ConversationID, Workspace   string
+	AssistantID, AssistantName         string
+	ProjectID, ProjectName             string
+	ResponsibilityID, TriggerID        string
+	MainChat                           bool
+	Title                              string
 	Tool                               string
 	StartedAt, LastActivityAt, EndedAt time.Time
-	// Outcome is a Finish outcome, a recovery disposition or OutcomeUnfinished.
-	Outcome string
-	// Live reports whether an owner still holds an unfinished run.
-	Live bool
+	Outcome                            string
+	Live                               bool
 }
 
-// TodayQuestion is an unanswered question and the run that asked it.
 type TodayQuestion struct {
 	ID, Payload string
 	Run         TodayRun
@@ -87,8 +81,6 @@ WHERE (r.outcome IS NOT NULL OR rec.run_id IS NOT NULL)
 ORDER BY coalesce(r.finished_at, rec.decided_at) DESC, r.id
 LIMIT ?`
 
-// Today reads waiting questions, unfinished runs and at most limit runs
-// that ended since the given time, newest first.
 func (s *Store) Today(ctx context.Context, since time.Time, limit int) (Today, error) {
 	// An owner records its outcome before it releases the lock. Probing
 	// before the snapshot therefore never mistakes a finishing run for a dead one.

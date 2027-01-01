@@ -10,34 +10,20 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/workspace"
 )
 
-// CreatedWorkspaceView is a workspace that CreateWorkspace provisioned, as a
-// JSON-encodable value like the client read views, with their version.
 type CreatedWorkspaceView struct {
 	Version int    `json:"version"`
-	Path    string `json:"path"`    // absolute, symlink-free root of the new checkout
-	Base    string `json:"base"`    // full ID of the commit it checked out
-	Source  string `json:"source"`  // the workspace it was created from
-	Managed bool   `json:"managed"` // its creation is on record, so cleanup may retire it once enabled
+	Path    string `json:"path"`
+	Base    string `json:"base"`
+	Source  string `json:"source"`
+	Managed bool   `json:"managed"`
 }
 
-// workspacesDir is where CreateWorkspace provisions, below the data
-// directory and so outside every repository a user works in.
 const workspacesDir = "workspaces"
 
-// CreateWorkspace provisions a second, clean writable checkout of the
-// workspace's Git repository for parallel work: a detached linked worktree
-// at revision (default HEAD) under the data directory. Agent runs there have
-// their own writer slot, conversations and work history. The workspace's
-// own checkout, index, HEAD and branches do not change, so it works while an
-// agent run holds the workspace. It runs no agent and contacts no model.
-// Cleanup never retires a detached workspace (spec 0091).
 func (rt *Runtime) CreateWorkspace(ctx context.Context, revision string) (CreatedWorkspaceView, error) {
 	return rt.createWorkspace(ctx, revision, "")
 }
 
-// CreateNamedWorkspace is CreateWorkspace on a new local branch. The creation
-// of both together is recorded, so that an enabled cleanup policy may retire
-// them (spec 0091).
 func (rt *Runtime) CreateNamedWorkspace(ctx context.Context, revision, branch string) (CreatedWorkspaceView, error) {
 	if branch == "" {
 		return CreatedWorkspaceView{}, &inference.InputError{Field: "branch", Message: "name the new branch"}

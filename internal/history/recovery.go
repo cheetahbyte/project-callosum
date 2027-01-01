@@ -12,44 +12,36 @@ import (
 const supportedFormat = 1
 
 const (
-	CallConfirmed  = "confirmed"   // settled, with an effect other than unknown
-	CallUnknown    = "unknown"     // an intent without a settlement, or a settled unknown effect
-	CallNotStarted = "not_started" // a reply call without an intent, or cancelled before dispatch
-	CallRefused    = "refused"     // rejected, or denied in a legacy run
+	CallConfirmed  = "confirmed"
+	CallUnknown    = "unknown"
+	CallNotStarted = "not_started"
+	CallRefused    = "refused"
 )
 
-// Reply is a committed model reply.
 type Reply struct {
 	RequestID string
-	Text      string // retained runs only
+	Text      string
 	Aborted   bool
-	Calls     []Call // in position order; empty for an aborted reply
+	Calls     []Call
 }
 
-// Call is one call of a committed reply with its derived state. The
-// operation fields come from the operation paired with it, if any.
 type Call struct {
 	Position    int
 	CallID      string
-	Tool        string          // operational label: offered tool or "unknown"
-	Name        string          // retained runs only: the name the model sent
-	Arguments   json.RawMessage // retained runs only
-	State       string          // CallConfirmed, CallUnknown, CallNotStarted or CallRefused
-	OperationID string          // the first operation paired within this reply, if any
+	Tool        string
+	Name        string
+	Arguments   json.RawMessage
+	State       string
+	OperationID string
 
 	Outcome, Effect, Path, ShellStatus string
 	ExitCode                           *int
-	Result                             *Result // retained runs only, when settled and paired
-	// MaskedBy is the model request that first sent this call's result
-	// masked, or blank. A masked result is sent masked from then on; Result
-	// still holds the unchanged original.
-	MaskedBy string
+	Result                             *Result
+	MaskedBy                           string
 }
 
-// Recovery is the recorded decision for a run that ended without a terminal
-// outcome. Calls lists its unknown and not-started calls in order.
 type Recovery struct {
-	RunID, ConversationID, Disposition string // Disposition is interrupted or stopped
+	RunID, ConversationID, Disposition string
 	Calls                              []Call
 	Confirmed, Unknown, NotStarted     int
 }
@@ -62,8 +54,6 @@ func corrupt(runID, reason string) *RunError {
 	return &RunError{RunID: runID, Reason: "record cannot be decoded: " + reason}
 }
 
-// turns reconstructs the executions of a conversation in order. A run that
-// fails closed returns its *RunError.
 func turns(ctx context.Context, q *sqldb.Queries, conversation string) ([]Turn, error) {
 	rows, err := q.ListTurns(ctx, conversation)
 	if err != nil {
@@ -105,10 +95,6 @@ func turns(ctx context.Context, q *sqldb.Queries, conversation string) ([]Turn, 
 	return out, nil
 }
 
-// loadReplies derives the committed replies of a run and their calls.
-// Pairing within a reply: each call takes, among the not yet paired
-// operations of its request with its call ID, the one with the lowest
-// sequence. Later duplicates and operations that match no call are ignored.
 func loadReplies(ctx context.Context, q *sqldb.Queries, runID string, retained bool) ([]Reply, error) {
 	f, err := readFacts(ctx, q, runID, retained)
 	if err != nil {
@@ -144,8 +130,6 @@ func loadReplies(ctx context.Context, q *sqldb.Queries, runID string, retained b
 	return out, nil
 }
 
-// reply derives a committed reply and pairs its calls with ops, the
-// operations of its request in sequence order.
 func (f *facts) reply(runID string, r sqldb.ModelRequest, ops []sqldb.Operation, retained bool) (Reply, error) {
 	reply := Reply{RequestID: r.ID, Aborted: r.Aborted.Int64 == 1}
 	calls := f.calls[r.ID]
@@ -226,16 +210,15 @@ func legacyReply(requestID string, ops []sqldb.Operation, f *facts) Reply {
 	return reply
 }
 
-// facts are the stored records of one run.
 type facts struct {
 	requests  []sqldb.ModelRequest
-	byRequest map[string][]sqldb.Operation // in sequence order
+	byRequest map[string][]sqldb.Operation
 	ops       map[string]sqldb.Operation
 	paths     map[string]string
-	calls     map[string][]sqldb.ReplyCall // in position order
+	calls     map[string][]sqldb.ReplyCall
 	replies   map[string]sqldb.ContextReply
 	results   map[string]sqldb.ContextResult
-	masks     map[string]string // masking request by operation
+	masks     map[string]string
 }
 
 func readFacts(ctx context.Context, q *sqldb.Queries, runID string, retained bool) (*facts, error) {
@@ -255,7 +238,7 @@ func readFacts(ctx context.Context, q *sqldb.Queries, runID string, retained boo
 	for _, o := range ops {
 		f.ops[o.ID] = o
 		if o.ParentID.Valid {
-			continue // a call a code script made stands for no call of a reply
+			continue
 		}
 		f.byRequest[o.RequestID] = append(f.byRequest[o.RequestID], o)
 	}
@@ -300,7 +283,6 @@ func readFacts(ctx context.Context, q *sqldb.Queries, runID string, retained boo
 	return f, nil
 }
 
-// fill sets the call's state and operation fields from its paired operation.
 func (f *facts) fill(c *Call, o sqldb.Operation) {
 	rec := operationRecord(o, false)
 	c.OperationID, c.Outcome, c.Effect, c.ShellStatus, c.ExitCode = o.ID, rec.Outcome, rec.Effect, rec.ShellStatus, rec.ExitCode
@@ -323,7 +305,6 @@ func (f *facts) fill(c *Call, o sqldb.Operation) {
 	}
 }
 
-// summarize builds a recovery from derived replies.
 func summarize(runID, conversation, disposition string, replies []Reply) Recovery {
 	rec := Recovery{RunID: runID, ConversationID: conversation, Disposition: disposition}
 	for _, reply := range replies {
@@ -343,7 +324,6 @@ func summarize(runID, conversation, disposition string, replies []Reply) Recover
 	return rec
 }
 
-// storedRecovery returns the recorded decision of a run, or nil.
 func storedRecovery(ctx context.Context, q *sqldb.Queries, runID, conversation string, replies []Reply) (*Recovery, error) {
 	rows, err := q.GetRecovery(ctx, runID)
 	if err != nil {
@@ -358,10 +338,6 @@ func storedRecovery(ctx context.Context, q *sqldb.Queries, runID, conversation s
 	return &rec, nil
 }
 
-// recoverRun records the recovery decision of a dead run in q's
-// transaction if the run is still unfinished and undecided, with the
-// notice for its parent when it was delegated. The caller holds the run's
-// conversation lock. A run that fails closed returns its *RunError.
 func (s *Store) recoverRun(ctx context.Context, q *sqldb.Queries, runID string, now int64) (Recovery, bool, error) {
 	w, err := q.GetWorkRun(ctx, runID)
 	if err != nil {
@@ -387,17 +363,12 @@ func (s *Store) recoverRun(ctx context.Context, q *sqldb.Queries, runID string, 
 		RunID: runID, Disposition: disposition, Confirmed: int64(rec.Confirmed), Unknown: int64(rec.Unknown),
 		NotStarted: int64(rec.NotStarted), InstanceID: s.instance, DecidedAt: now,
 	})
-	if err == nil { // a no-op for a run that was not delegated
+	if err == nil {
 		err = q.InsertNotice(ctx, sqldb.InsertNoticeParams{Outcome: disposition, Summary: recoverySummary(rec), Now: now, ChildRunID: runID})
 	}
 	return rec, err == nil, err
 }
 
-// Recover records a recovery decision for every unfinished, undecided run
-// in the store whose owner is gone: its conversation lock is free. A run
-// whose lock is held is live and left untouched. A run that fails closed is
-// reported in the second result and the sweep continues. Recover only
-// reports; it never resumes anything.
 func (s *Store) Recover(ctx context.Context) ([]Recovery, []RunError, error) {
 	if err := s.poisoned(); err != nil {
 		return nil, nil, err
@@ -427,12 +398,12 @@ func (s *Store) Recover(ctx context.Context) ([]Recovery, []RunError, error) {
 func (s *Store) recoverConversation(ctx context.Context, conv string, runs []sqldb.UndecidedRunsRow) ([]Recovery, []RunError, error) {
 	lock, err := lockTry(s.root, "turns/"+conv+".lock")
 	if errors.Is(err, ErrConflict) {
-		return nil, nil, nil // a live owner holds it
+		return nil, nil, nil
 	}
 	if err != nil {
 		return nil, nil, err
 	}
-	defer func() { _ = lock.Close() }() // releasing the lock cannot lose data
+	defer func() { _ = lock.Close() }()
 	var recovered []Recovery
 	var failed []RunError
 	for _, r := range runs {
@@ -456,8 +427,6 @@ func (s *Store) recoverConversation(ctx context.Context, conv string, runs []sql
 	return recovered, failed, nil
 }
 
-// live reports whether another holder has the conversation lock. It takes
-// and immediately releases the lock when it is free.
 func (s *Store) live(conv string) (bool, error) {
 	lock, err := lockProbe(s.root, "turns/"+conv+".lock")
 	if errors.Is(err, ErrConflict) {

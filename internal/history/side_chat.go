@@ -8,16 +8,12 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/history/internal/sqldb"
 )
 
-// ErrSideChatTools refuses an agent run in a side chat.
 var ErrSideChatTools = errors.New("a side chat continues without tools")
 
 type sideChatLink struct {
 	run, conversation, agent string
 }
 
-// SideChatParent returns the run a side chat was opened during and that
-// run's conversation. Both are empty for any other conversation. id may be a
-// unique prefix.
 func (s *Store) SideChatParent(ctx context.Context, workspace, id string) (run, conversation string, err error) {
 	if id, err = s.resolve(ctx, workspace, id); err != nil {
 		return "", "", err
@@ -29,8 +25,6 @@ func (s *Store) SideChatParent(ctx context.Context, workspace, id string) (run, 
 	return link.run, link.conversation, nil
 }
 
-// SideChatParents maps each side chat of workspace to the conversation it was
-// opened beside.
 func (s *Store) SideChatParents(ctx context.Context, workspace string) (map[string]string, error) {
 	rows, err := s.q.SideChatParents(ctx, workspace)
 	if err != nil {
@@ -64,8 +58,6 @@ func readSideChat(ctx context.Context, q *sqldb.Queries, id string) (sideChatLin
 	return sideChatLink{run: first.SideOfRunID.String, conversation: parent.ConversationID, agent: first.AgentID}, nil
 }
 
-// continueSideChat links a later turn to the run its side chat was opened
-// during. The turn keeps the first turn's snapshot and records none.
 func (p *Pending) continueSideChat(ctx context.Context, q *sqldb.Queries) error {
 	link, err := readSideChat(ctx, q, p.ID)
 	if err != nil || link.run == "" {

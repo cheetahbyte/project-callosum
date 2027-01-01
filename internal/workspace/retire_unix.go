@@ -15,5 +15,4 @@ func directoryID(info os.FileInfo) (device, inode uint64, ok bool) {
 	return opaque(stat.Dev), stat.Ino, true
 }
 
-// opaque keeps the bits of a device number, whose type differs by platform.
 func opaque[T int32 | uint32 | int64 | uint64](device T) uint64 { return uint64(device) }

@@ -9,7 +9,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/history/internal/sqldb"
 )
 
-// ErrRepeatInactive means an occurrence was disabled or overtaken before admission.
 var ErrRepeatInactive = errors.New("history: repeat occurrence is no longer active")
 
 // RepeatSchedule is one active schedule. Generation identifies a particular
@@ -22,7 +21,6 @@ type RepeatSchedule struct {
 	LastTriggerID, LastStatus string
 }
 
-// SaveRepeat enables a schedule or returns the existing identical one.
 func (s *Store) SaveRepeat(ctx context.Context, workspace, id string, every, timeout time.Duration, clock func() time.Time) (RepeatSchedule, error) {
 	var saved RepeatSchedule
 	err := s.writeTx(ctx, "save repeat", func(q *sqldb.Queries, _ int64) error {
@@ -51,11 +49,6 @@ func (s *Store) SaveRepeat(ctx context.Context, workspace, id string, every, tim
 	return saved, nil
 }
 
-// AdvanceRepeat consumes the candidate only if it is still the next slot of
-// the same schedule. A slot due when this owner started, or late by an
-// entire interval, advances without work. A claimed slot creates an
-// unaccepted work receipt in the same commit, so its ID cannot be replayed.
-// A blank status indicates the candidate was stale and nothing changed.
 func (s *Store) AdvanceRepeat(ctx context.Context, row RepeatSchedule, clock func() time.Time, triggerID, requestID, skip string) (string, error) {
 	var status string
 	err := s.writeTx(ctx, "advance repeat", func(q *sqldb.Queries, _ int64) error {
@@ -91,8 +84,6 @@ func (s *Store) AdvanceRepeat(ctx context.Context, row RepeatSchedule, clock fun
 	return status, err
 }
 
-// SettleRepeat records the disposition of an unaccepted occurrence only
-// if the schedule is still enabled and this is still the last attempt.
 func (s *Store) SettleRepeat(ctx context.Context, id, triggerID, status string) error {
 	return s.writeTx(ctx, "settle repeat", func(q *sqldb.Queries, _ int64) error {
 		return q.SettleRepeat(ctx, sqldb.SettleRepeatParams{LastStatus: status, ResponsibilityID: id, LastTriggerID: triggerID})
@@ -110,7 +101,6 @@ func repeatAdmission(ctx context.Context, q *sqldb.Queries, id, triggerID string
 	return nil
 }
 
-// DropRepeat disables the schedule without modifying previous work.
 func (s *Store) DropRepeat(ctx context.Context, workspace, id string) error {
 	return s.writeTx(ctx, "drop repeat", func(q *sqldb.Queries, _ int64) error {
 		if _, err := activeResponsibility(ctx, q, workspace, id); err != nil {
@@ -120,7 +110,6 @@ func (s *Store) DropRepeat(ctx context.Context, workspace, id string) error {
 	})
 }
 
-// Repeats reads the checkout’s active schedules, soonest due first.
 func (s *Store) Repeats(ctx context.Context, workspace string) ([]RepeatSchedule, error) {
 	return listRepeats(ctx, s.q, workspace, "")
 }

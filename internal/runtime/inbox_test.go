@@ -44,7 +44,6 @@ func TestAssistantInboxShowsLatestWorkAcrossAssistantsInThisCheckout(t *testing.
 	foreign := assign(t, other, ada.ID, "foreign-objective")
 	trigger(t, other, gateway, foreign.ID, "foreign-work")
 
-	// The scope is the canonical workspace key, not the spelling of the path.
 	alias := filepath.Join(t.TempDir(), "alias")
 	if err := os.Symlink(workspace, alias); err != nil {
 		t.Fatal(err)

@@ -11,13 +11,8 @@ import (
 	"github.com/cheetahbyte/soma/pkg/wire"
 )
 
-// Steering an idle parent and rebuilding its children's results into a
-// later turn, through the runtime directly. Gates hold the child; the
-// tests synchronize on gates and events, never on time.
-
 const steerLabel = "[Callosum steering "
 
-// noticeCount counts the text blocks of req that carry child's result.
 func noticeCount(req wire.Request, child string) int {
 	n := 0
 	for _, m := range req.Messages {
@@ -52,12 +47,6 @@ func yieldObserver(seen *events, on ...*delegSignal) func(runtime.Event) {
 	}
 }
 
-// TestSteeringWakesIdleParent: a parent idles while its child's request is
-// held. Steering recorded through another Runtime on the same data
-// directory, as another process would, wakes it: its next request delivers
-// the steering while the child is still held, with no request in between.
-// The parent yields again, and the child's result, flagged as superseded,
-// arrives once after the child is released.
 func TestSteeringWakesIdleParent(t *testing.T) {
 	rt, workspace, dataDir := host(t, runtime.Seams{})
 	g := newDelegGate()
@@ -133,9 +122,6 @@ func TestSteeringWakesIdleParent(t *testing.T) {
 	}
 }
 
-// TestSteeringInTheOwningProcessWakesAtOnce: steering recorded through the
-// Runtime that runs the tree wakes the idle parent without waiting for the
-// store check, which this test sets beyond the test's bound.
 func TestSteeringInTheOwningProcessWakesAtOnce(t *testing.T) {
 	rt, _, _ := host(t, runtime.Seams{SteerCheck: time.Hour})
 	g := newDelegGate()
@@ -175,11 +161,6 @@ func TestSteeringInTheOwningProcessWakesAtOnce(t *testing.T) {
 	}
 }
 
-// TestResumeAfterCrashCarriesTheResultOnce: the owner dies after its
-// child's result was delivered, while a later call of the parent is
-// unconfirmed. Continuing the conversation recovers the parent, sends the
-// result exactly once where it was delivered, attributed to the child and
-// its call, and dispatches no child again.
 func TestResumeAfterCrashCarriesTheResultOnce(t *testing.T) {
 	for _, retained := range []bool{false, true} {
 		name := "summarized"
@@ -256,7 +237,6 @@ func TestResumeAfterCrashCarriesTheResultOnce(t *testing.T) {
 				t.Errorf("rebuilt result %q", notice)
 			}
 			if retained {
-				// After the reply that yielded, before the reply its request got.
 				if at < 1 || last.Messages[at-1].Text() != "waiting" || last.Messages[at+1].Role != soma.RoleAssistant {
 					t.Errorf("result at message %d of %d", at, len(last.Messages))
 				}
@@ -274,13 +254,6 @@ func TestResumeAfterCrashCarriesTheResultOnce(t *testing.T) {
 	}
 }
 
-// TestResultSurvivesPressureAcrossRestarts: a retained conversation reads
-// a large file, then delegates; the owner dies after the child's result was
-// delivered, while a later read is unconfirmed. A fresh runtime continues
-// under a limit the earlier turns exceed: it masks the old read, sends the
-// child's result in full exactly once where it was delivered, and neither
-// the child nor the unconfirmed read runs again. A turn after another
-// restart keeps both: the mask from the store, the result once.
 func TestResultSurvivesPressureAcrossRestarts(t *testing.T) {
 	const limit = 16000
 	finding := "child finding " + strings.Repeat("F", 3000)
@@ -330,9 +303,6 @@ func TestResultSurvivesPressureAcrossRestarts(t *testing.T) {
 	childRun := delegOnly(t, &dead, runtime.EventChildAccepted).RunID
 	childRequests := len(delegRequests(gateway, "CHECK-P"))
 
-	// sendsOnce checks one request of a continuation: one.txt masked, the
-	// result in full exactly once after the reply that yielded, and no
-	// content of the unconfirmed read.
 	sendsOnce := func(label string, req wire.Request) {
 		t.Helper()
 		if res := resultOf(req, "r-one"); !strings.HasPrefix(res, "[Callosum: this tool result was masked") || strings.Contains(res, files["one"][:100]) {
@@ -387,10 +357,6 @@ func TestResultSurvivesPressureAcrossRestarts(t *testing.T) {
 	}
 }
 
-// TestResumeCarriesALateResult: a child that settles while its completed
-// parent drains leaves an undelivered result. The next turn of the
-// conversation sends it once, labeled as never received by that parent,
-// and the child does not run again.
 func TestResumeCarriesALateResult(t *testing.T) {
 	rt, _, _ := host(t, runtime.Seams{})
 	g := newDelegGate()
@@ -398,7 +364,6 @@ func TestResumeCarriesALateResult(t *testing.T) {
 	var seen events
 	draining := newDelegSignal()
 	done := delegStart(deadline(t), rt, delegForcedRequest(gateway), delegObserver(&seen, runtime.EventDraining, draining))
-	// Hold the child until the parent has completed, so it settles during the drain.
 	delegAwait(t, draining.ch, "draining")
 	g.open()
 	o := delegResult(t, done)

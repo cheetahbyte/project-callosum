@@ -19,8 +19,6 @@ var (
 	refusedInMemorySteer = &refusal{status: http.StatusConflict, code: wire.CodeNotSteerable, message: "this host keeps no work history, so its runs take no steering; nothing was recorded"}
 )
 
-// refusedSteer is the answer to steering the runtime refused. Only safe
-// text reaches a client; the message is never echoed.
 func refusedSteer(err error) *refusal {
 	switch {
 	case errors.Is(err, runtime.ErrRunNotActive), errors.Is(err, runtime.ErrRunFinishing):
@@ -49,12 +47,6 @@ func (h *Host) find(ctx context.Context, id string) (*run, *refusal) {
 	return h.saved(ctx, id)
 }
 
-// saved reads run id from the work history into an ended run, or, while
-// another process owns it, an active run marked not owned. Only top-level
-// runs of the host's workspace, its locally placed checkouts and assistants'
-// main chats are served. A dead unfinished run is first
-// recovered through the runtime, which records it as interrupted or
-// stopped; it is never resumed. Nothing contacts a model.
 func (h *Host) saved(ctx context.Context, id string) (*run, *refusal) {
 	rt := h.opts.Runtime
 	rec, err := rt.RunRecord(ctx, id)
@@ -64,7 +56,7 @@ func (h *Host) saved(ctx context.Context, id string) (*run, *refusal) {
 	case err != nil:
 		return nil, refusedHistory
 	case rec.RunID != id || rec.DelegatedBy != "":
-		return nil, refusedUnknown // a prefix or a delegated run
+		return nil, refusedUnknown
 	}
 	_, isRemote := remote.PrincipalFrom(ctx)
 	read, ref := h.savedTranscript(ctx, rec, isRemote)
@@ -143,7 +135,6 @@ func (h *Host) savedTranscript(ctx context.Context, rec runtime.RunRecord, isRem
 			return func() (runtime.ConversationView, error) { return placed.ReadConversation(ctx, rec.ConversationID) }, nil
 		}
 	}
-	// Main chats work in the assistant's own directory.
 	assistant, err := rt.AssistantChatOwner(ctx, rec.ConversationID)
 	switch {
 	case err != nil:
@@ -178,5 +169,4 @@ func (h *Host) savedPlacement(ctx context.Context, rec runtime.RunRecord) (*runt
 	return placed, nil
 }
 
-// unfinished reports a run without a terminal record or recovery decision.
 func unfinished(rec runtime.RunRecord) bool { return rec.Outcome == "" && rec.Recovery == nil }

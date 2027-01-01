@@ -11,18 +11,12 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/computer"
 )
 
-// ErrUnavailable means the client could not connect to the owner socket.
 var ErrUnavailable = errors.New("cannot reach the Computer owner")
 
-// Client talks to a live Computer hub without owning its connections.
 type Client struct{ socketPath string }
 
-// NewClient creates a client for a trusted, owner-only Unix socket. It does
-// not connect until a request is made.
 func NewClient(socketPath string) *Client { return &Client{socketPath: socketPath} }
 
-// Pair issues a single-use token for the Computer operator. A blank addr
-// uses the server's default dial address. The caller must protect the token.
 func (client *Client) Pair(ctx context.Context, name, addr string, ttl time.Duration) (string, error) {
 	reply, err := client.admin(ctx, controlRequest{Op: "pair", Name: name, Addr: addr, TTL: ttl})
 	if err != nil {
@@ -34,7 +28,6 @@ func (client *Client) Pair(ctx context.Context, name, addr string, ttl time.Dura
 	return reply.Token, nil
 }
 
-// Computers lists paired Computers and their current advertised Capabilities.
 func (client *Client) Computers(ctx context.Context) ([]computer.ComputerInfo, error) {
 	reply, err := client.admin(ctx, controlRequest{Op: "computers"})
 	return reply.Computers, err

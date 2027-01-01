@@ -1,10 +1,7 @@
 package wire
 
-// CodeUnknownJob (404) means the host workspace has no matching job.
 const CodeUnknownJob ErrorCode = "unknown_job"
 
-// StartJobRequest starts one argv in the durable host's checkout. The
-// request ID must be reused to resolve an uncertain start without replay.
 type StartJobRequest struct {
 	RequestID string   `json:"request_id"`
 	Command   []string `json:"command"`
@@ -16,7 +13,6 @@ type StartJobResponse struct {
 	Duplicate bool `json:"duplicate"`
 }
 
-// Job reports only the observable lifecycle, not arguments or host paths.
 type Job struct {
 	ID               string `json:"id"`
 	State            string `json:"state"`

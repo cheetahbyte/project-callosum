@@ -25,7 +25,6 @@ import (
 
 const waitLimit = 10 * time.Second
 
-// shortDir returns a private directory short enough for a socket path.
 func shortDir(t *testing.T) string {
 	t.Helper()
 	// t.TempDir paths on macOS can exceed the 103-byte sun_path limit.
@@ -265,7 +264,6 @@ func (h *harness) stream(id, query string) *stream {
 	return s
 }
 
-// next returns the next frame, or false at the end of the stream.
 func (s *stream) next() (wire.Frame, bool) {
 	s.t.Helper()
 	var f wire.Frame
@@ -291,8 +289,6 @@ func (s *stream) mustNext() wire.Frame {
 	return f
 }
 
-// rest reads frames until the stream ends and checks that it ends after
-// the frame that reports the end of the run.
 func (s *stream) rest() []wire.Frame {
 	s.t.Helper()
 	var frames []wire.Frame
@@ -325,8 +321,6 @@ func endsRun(f wire.Frame) bool {
 		(f.Snapshot != nil && f.Snapshot.Status == wire.StatusEnded)
 }
 
-// apply applies frames in order to text, as a client does, and returns the
-// text and the result, if any. It fails on a gap in event cursors.
 func apply(t *testing.T, text string, cursor uint64, frames []wire.Frame) (string, *wire.Result) {
 	t.Helper()
 	var res *wire.Result
@@ -362,15 +356,14 @@ func recv[T any](t *testing.T, ch <-chan T) T {
 	}
 }
 
-// fake is a scripted RunFunc driven by the test through channels.
 type fake struct {
 	calls   atomic.Int32
-	entered chan struct{} // one value per call
+	entered chan struct{}
 	begin   chan struct{} // nil, or closed to let runs emit started
 	steps   chan inference.Event
 	acked   chan struct{}
 	end     chan inference.Result
-	stopped chan struct{} // one value per run that saw its context end
+	stopped chan struct{}
 	hold    chan struct{} // nil, or closed to let a stopped run return
 }
 
@@ -418,7 +411,6 @@ func (f *fake) run(ctx context.Context, prompt string, obs inference.Observer) (
 	}
 }
 
-// emit has the active run report evs and waits until it did.
 func (f *fake) emit(evs ...inference.Event) {
 	for _, ev := range evs {
 		f.steps <- ev

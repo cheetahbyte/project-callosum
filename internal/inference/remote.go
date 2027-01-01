@@ -15,13 +15,10 @@ import (
 type RemoteCall struct {
 	RunID       string
 	OperationID string
-	Name        string // one of the computer_ tools
+	Name        string
 	Args        json.RawMessage
 }
 
-// RemoteResult is a JSON report, whose status decides the call's outcome and
-// effect, and the screenshot the call took, if any. The model is sent the
-// screenshot as an image.
 type RemoteResult struct {
 	Report string
 	PNG    []byte
@@ -37,7 +34,6 @@ type RemoteComputer interface {
 	Preselected() bool
 }
 
-// Remote operation statuses, as the Computer hub settles them.
 const (
 	remoteOK           = "ok"
 	remoteFailed       = "failed"
@@ -61,7 +57,6 @@ var (
 		"An interrupted or unknown operation may have changed the file. Check its current contents before considering another edit; do not retry blindly or use local tools as a fallback.")
 )
 
-// Tools offered only when each call names its Computer.
 const (
 	discoverName    = "computer_discover"
 	remoteShellName = "computer_shell"
@@ -114,8 +109,6 @@ func targetFields(name string) []field {
 	return append(target, toolFields[name]...)
 }
 
-// withRemote adds the paired Computer tools: files on the preselected target,
-// or everything on targets the calls name.
 func withRemote(tools toolset, remote RemoteComputer) toolset {
 	if remote.Preselected() {
 		return extend(tools, remoteListSpec, remoteReadSpec, remoteEditSpec)
@@ -139,9 +132,6 @@ func withRemote(tools toolset, remote RemoteComputer) toolset {
 	)
 }
 
-// remoteResult turns the report of a dispatched computer call into the text
-// the model sees, whether it is an error, and the outcome. A result that is
-// not a report counts as unknown: the call may have been sent.
 func remoteResult(ctx context.Context, c toolCall, res string, err error, info *ToolInfo) (string, bool, ToolOutcome) {
 	var r struct {
 		OperationID string          `json:"operation_id"`
@@ -211,8 +201,6 @@ func remoteEffect(c toolCall, status string) string {
 	return EffectNone
 }
 
-// attachmentsWithoutTools refuses an attached MCP server or computer for a
-// run that has no workspace tools.
 func attachmentsWithoutTools(server MCPServer, remote RemoteComputer) error {
 	switch {
 	case server != nil:

@@ -17,8 +17,6 @@ import (
 	"github.com/cheetahbyte/soma/pkg/wire"
 )
 
-// agentWork is a gateway that has the run write a note and run a harmless
-// shell command in its workspace, then answers "done".
 func agentWork(t *testing.T) *scripted {
 	t.Helper()
 	return newScripted(t, func(n int, _ wire.Request) string {
@@ -31,8 +29,6 @@ func agentWork(t *testing.T) *scripted {
 	})
 }
 
-// wantAgentEffects checks that the note and the shell's marker exist in
-// workspace.
 func wantAgentEffects(t *testing.T, workspace string) {
 	t.Helper()
 	dir := os.DirFS(workspace)
@@ -44,9 +40,6 @@ func wantAgentEffects(t *testing.T, workspace string) {
 	}
 }
 
-// A saved run needs no option to be an agent: it is offered every
-// workspace tool and delegation, its write and shell command take effect in
-// the given workspace, and its work is recorded without a grant.
 func TestDurableRunIsAnAgentWithEveryTool(t *testing.T) {
 	rt, workspace, _ := host(t, runtime.Seams{})
 	gateway := agentWork(t)
@@ -97,9 +90,6 @@ func TestDurableRunIsAnAgentWithEveryTool(t *testing.T) {
 	}
 }
 
-// An ephemeral run is an agent too: it is offered the workspace tools (no
-// delegation, which needs saved history) and its effects persist, while
-// nothing is saved.
 func TestEphemeralRunIsAnAgentWithEveryTool(t *testing.T) {
 	workspace, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -136,9 +126,6 @@ func TestEphemeralRunIsAnAgentWithEveryTool(t *testing.T) {
 	}
 }
 
-// A file-tool path that leaves the workspace is an invalid argument: the
-// call is recorded as rejected, never dispatched, and nothing is recorded
-// as denied. Shell remains the way to reach outside.
 func TestOutsidePathIsRejectedNotDispatched(t *testing.T) {
 	var dispatched atomic.Int32
 	seams := runtime.Seams{WrapCall: func(next runtime.ToolCall) runtime.ToolCall {

@@ -18,22 +18,17 @@ import (
 )
 
 const (
-	// SearchPageMatches is the maximum number of matches in one find or grep
-	// result.
 	SearchPageMatches = 100
-	// SearchLineBytes is the maximum size of one grep line excerpt.
-	SearchLineBytes = 300
-	// MaxGrepFileBytes is the largest file grep searches; larger files are
-	// skipped and counted.
-	MaxGrepFileBytes = 4 << 20
+	SearchLineBytes   = 300
+	MaxGrepFileBytes  = 4 << 20
 
-	searchPageBytes = 24 << 10 // bound on match paths and excerpts per page
+	searchPageBytes = 24 << 10
 )
 
 // Budgets of one find or grep call; variables so tests can lower them.
 var (
-	maxSearchEntries       = 50_000   // directory entries visited
-	maxSearchBytes   int64 = 64 << 20 // file bytes read by grep
+	maxSearchEntries       = 50_000
+	maxSearchBytes   int64 = 64 << 20
 	searchDeadline         = 10 * time.Second
 )
 
@@ -93,9 +88,6 @@ func parseSearch(raw json.RawMessage, withGlob bool) (searchArgs, error) {
 	return s, nil
 }
 
-// nameMatcher matches workspace-relative slash paths. A pattern with *, ? or
-// [ is a glob: against the base name, or the whole path if it has a slash.
-// Any other pattern is a case-insensitive substring of the path.
 func nameMatcher(pattern string) (func(string) bool, error) {
 	if !strings.ContainsAny(pattern, `*?[\`) {
 		lower := strings.ToLower(pattern)
@@ -116,21 +108,19 @@ func nameMatcher(pattern string) (func(string) bool, error) {
 
 type search struct {
 	ws      *Workspace
-	ctx     context.Context // ends at the deadline or when the call ends
+	ctx     context.Context
 	offset  int64
-	seen    int64 // matches found so far, including skipped earlier pages
-	page    int   // matches kept on this page
-	bytes   int   // their approximate encoded size
-	more    bool  // a match beyond this page exists
+	seen    int64
+	page    int
+	bytes   int
+	more    bool
 	entries int
 	read    int64
 	scanned int
 	skipped int
-	stopped string // why the walk ended early: "deadline", "entry_limit" or "byte_limit"
+	stopped string
 }
 
-// keep reports whether the next match of size n belongs on this page; it
-// marks the page full when a match is found past it.
 func (s *search) keep(n int) bool {
 	s.seen++
 	switch {
@@ -321,9 +311,6 @@ func (w *Workspace) grep(ctx context.Context, raw json.RawMessage) (any, error) 
 	return res, nil
 }
 
-// grepFile searches one regular file line by line. Files over
-// MaxGrepFileBytes or unreadable are skipped and counted; files with NUL
-// bytes are treated as binary and ignored.
 func (s *search) grepFile(rel string, re *regexp.Regexp, emit func(grepMatch)) {
 	f, fi, err := openKind(s.ws.root, filepath.FromSlash(rel), false)
 	if err != nil {

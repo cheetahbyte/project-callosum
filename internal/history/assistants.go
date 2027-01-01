@@ -18,16 +18,12 @@ var (
 	ErrTriggerReused           = errors.New("the trigger ID was already used for another responsibility or request")
 )
 
-// Assistant is a persistent identity.
 type Assistant struct {
-	ID, Name  string
-	CreatedAt time.Time
-	// filesReady is false while its text is in the storage before spec 0070.
+	ID, Name   string
+	CreatedAt  time.Time
 	filesReady bool
 }
 
-// Responsibility is an ongoing objective of an assistant in one workspace.
-// EndedAt is zero while it is active.
 type Responsibility struct {
 	ID, AssistantID, Workspace, Objective string
 	CreatedAt, EndedAt                    time.Time
@@ -35,11 +31,6 @@ type Responsibility struct {
 
 func (r Responsibility) Ended() bool { return !r.EndedAt.IsZero() }
 
-// AssistantWork is one trigger of a responsibility and the agent run it
-// started. RunID and ConversationID are empty until that trigger admits
-// its run; Outcome is then empty too. Otherwise Outcome is the run's
-// terminal outcome, its recovery disposition or OutcomeUnfinished, and
-// Live reports whether an unfinished run's process still works on it.
 type AssistantWork struct {
 	ID, AssistantID, ResponsibilityID, RequestID string
 	TriggeredAt                                  time.Time
@@ -48,8 +39,6 @@ type AssistantWork struct {
 	Live                                         bool
 }
 
-// WorkBrief is what a trigger starts its run from: the assistant, the
-// responsibility, the assistant's current memory and the trigger.
 type WorkBrief struct {
 	Assistant      Assistant
 	Responsibility Responsibility
@@ -57,14 +46,11 @@ type WorkBrief struct {
 	Work           AssistantWork
 }
 
-// ResponsibilityView is a responsibility with its work, oldest first.
 type ResponsibilityView struct {
 	Responsibility
 	Work []AssistantWork
 }
 
-// AssistantView is everything recorded about an assistant. MemoryProblem says
-// why Memory could not be read; the rest of the view stays usable for repair.
 type AssistantView struct {
 	Assistant                         Assistant
 	Memory, MemoryPath, MemoryProblem string
@@ -99,7 +85,6 @@ func (s *Store) CreateAssistant(ctx context.Context, name string) (Assistant, er
 	return a, err
 }
 
-// Assistants lists the assistants by name.
 func (s *Store) Assistants(ctx context.Context) ([]Assistant, error) {
 	rows, err := s.q.ListAssistants(ctx)
 	if err != nil {
@@ -126,7 +111,6 @@ func (s *Store) AssistantByName(ctx context.Context, name string) (Assistant, er
 	return assistantOf(rows[0]), nil
 }
 
-// Assign gives assistant a responsibility in workspace.
 func (s *Store) Assign(ctx context.Context, assistantID, workspace, objective string) (Responsibility, error) {
 	if workspace == "" || objective == "" {
 		return Responsibility{}, fmt.Errorf("history: incomplete responsibility: %w", ErrInvalid)
@@ -144,8 +128,6 @@ func (s *Store) Assign(ctx context.Context, assistantID, workspace, objective st
 	return r, err
 }
 
-// EndResponsibility ends responsibility id of workspace. Ending it again
-// is ErrResponsibilityEnded. Its memory and work stay.
 func (s *Store) EndResponsibility(ctx context.Context, workspace, id string) (Responsibility, error) {
 	var r Responsibility
 	err := s.writeTx(ctx, "end responsibility", func(q *sqldb.Queries, now int64) error {
@@ -165,7 +147,6 @@ func (s *Store) EndResponsibility(ctx context.Context, workspace, id string) (Re
 	return r, err
 }
 
-// CheckActiveResponsibility reads whether id is active in workspace without recording work.
 func (s *Store) CheckActiveResponsibility(ctx context.Context, workspace, id string) error {
 	_, err := activeResponsibility(ctx, s.q, workspace, id)
 	if r, ok := errors.AsType[*refusal](err); ok {
@@ -177,26 +158,16 @@ func (s *Store) CheckActiveResponsibility(ctx context.Context, workspace, id str
 	return nil
 }
 
-// BeginAssistantWork records trigger triggerID of responsibility id in
-// workspace, whose run will use requestID, and returns its brief, in one
-// transaction. It refuses an unknown responsibility, one of another
-// workspace and an ended one before anything is recorded. A trigger ID
-// recorded before for the same responsibility records nothing new: its
-// brief names the run already accepted for requestID, if any.
 func (s *Store) BeginAssistantWork(ctx context.Context, workspace, id, triggerID, requestID string) (WorkBrief, error) {
 	return s.beginAssistantWork(ctx, workspace, id, triggerID, requestID, manualWork)
 }
 
-// BeginRepeatWork reads fresh scoped memory for a previously claimed occurrence.
 func (s *Store) BeginRepeatWork(ctx context.Context, workspace, id, triggerID, requestID string) (WorkBrief, error) {
 	return s.beginAssistantWork(ctx, workspace, id, triggerID, requestID, repeatWork)
 }
 
-// ErrCommitWorkClaimed means a watcher already attempted this occurrence.
 var ErrCommitWorkClaimed = errors.New("commit occurrence already claimed; not retried")
 
-// ClaimCommitWork records one occurrence before dispatch. An existing row
-// without a run is not retried; one with a run returns its usual receipt.
 func (s *Store) ClaimCommitWork(ctx context.Context, workspace, id, triggerID, requestID string) (WorkBrief, error) {
 	return s.beginAssistantWork(ctx, workspace, id, triggerID, requestID, commitWork)
 }
@@ -234,7 +205,6 @@ func (s *Store) beginAssistantWork(ctx context.Context, workspace, id, triggerID
 	return b, err
 }
 
-// recordTrigger inserts the trigger or returns the one recorded before.
 func recordTrigger(ctx context.Context, q *sqldb.Queries, r Responsibility, triggerID, requestID string, now int64, mode assistantWorkMode) (AssistantWork, error) {
 	recurring := mode == repeatWork
 	rows, err := q.GetAssistantWork(ctx, triggerID)
@@ -277,7 +247,6 @@ func recordTrigger(ctx context.Context, q *sqldb.Queries, r Responsibility, trig
 	return workOf(w), nil
 }
 
-// A client request ID is a dedupe key, not proof of attribution.
 func assistantRequestUnused(ctx context.Context, q *sqldb.Queries, requestID string) error {
 	runs, err := q.WorkRunRequest(ctx, nullString(requestID))
 	if err != nil {
@@ -336,10 +305,6 @@ func assistantAdmission(ctx context.Context, q *sqldb.Queries, workspace, conver
 	})
 }
 
-// ViewAssistant returns everything recorded about assistant id, with the
-// outcome of each trigger's run as the history records it. It records
-// nothing; an unfinished run whose process died reads as unfinished and
-// not live until a durable run recovers it.
 func (s *Store) ViewAssistant(ctx context.Context, id string) (AssistantView, error) {
 	a, err := s.assistant(ctx, id)
 	if err != nil {
@@ -373,8 +338,6 @@ func (s *Store) ViewAssistant(ctx context.Context, id string) (AssistantView, er
 	return v, nil
 }
 
-// AssistantWork returns trigger id with its run and outcome, as
-// ViewAssistant shows it.
 func (s *Store) AssistantWork(ctx context.Context, id string) (AssistantWork, error) {
 	rows, err := s.q.GetAssistantWork(ctx, id)
 	if err != nil {
@@ -407,7 +370,6 @@ func (s *Store) workOutcome(ctx context.Context, row sqldb.AssistantWork) (Assis
 	return w, nil
 }
 
-// assistant reads assistant id outside a transaction.
 func (s *Store) assistant(ctx context.Context, id string) (Assistant, error) {
 	a, err := getAssistant(ctx, s.q, id)
 	if r, ok := errors.AsType[*refusal](err); ok {
@@ -419,7 +381,6 @@ func (s *Store) assistant(ctx context.Context, id string) (Assistant, error) {
 	return a, nil
 }
 
-// getAssistant reads assistant id; a missing one is a refusal.
 func getAssistant(ctx context.Context, q *sqldb.Queries, id string) (Assistant, error) {
 	rows, err := q.GetAssistant(ctx, id)
 	if err != nil {
@@ -431,8 +392,6 @@ func getAssistant(ctx context.Context, q *sqldb.Queries, id string) (Assistant, 
 	return assistantOf(rows[0]), nil
 }
 
-// activeResponsibility reads responsibility id and refuses it unless it
-// belongs to workspace and is active.
 func activeResponsibility(ctx context.Context, q *sqldb.Queries, workspace, id string) (Responsibility, error) {
 	rows, err := q.GetResponsibility(ctx, id)
 	if err != nil {

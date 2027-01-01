@@ -12,8 +12,6 @@ import (
 	"time"
 )
 
-// RoleInference is the only role a runtime registers: approved by an
-// authority, it may run models and revoke itself (ADR 0016).
 const RoleInference = "inference"
 
 // MaxCredentialLifetime is the longest temporary registration Soma accepts.
@@ -28,9 +26,6 @@ var (
 	thumbprint = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 )
 
-// Registration is a pending inference registration of one key. ApprovalID,
-// Thumbprint and the expiries are what an authority needs to approve it; the
-// device code stays inside.
 type Registration struct {
 	ApprovalID, Thumbprint string
 	// ExpiresAt ends the request. CredentialExpiresAt ends the registration
@@ -42,19 +37,14 @@ type Registration struct {
 	identity             *Identity
 }
 
-// Registered is a completed registration. It holds no secret: the key is
-// the credential.
 type Registered struct {
-	ID         string // registration ID, to revoke it
+	ID         string
 	User       string
 	ApprovedBy string
 	// CredentialExpiresAt is zero for a durable registration.
 	CredentialExpiresAt time.Time
 }
 
-// StartRegistration asks Soma at endpoint to register
-// id's key for inference, ending at credentialExpires (zero for durable).
-// Errors are safe to show and quote nothing Soma sent.
 func StartRegistration(ctx context.Context, endpoint string, id *Identity, label string, credentialExpires time.Time) (Registration, error) {
 	if err := ValidateConnection(Config{Endpoint: endpoint, Identity: id}); err != nil {
 		return Registration{}, err
@@ -142,8 +132,6 @@ func (r Registration) Poll(ctx context.Context) (Registered, error) {
 	return Registered{}, ErrSignInRefused
 }
 
-// Discard revokes a registration nobody will use. It reports whether Soma
-// confirmed that.
 func (r Registration) Discard(ctx context.Context, done Registered) bool {
 	return done.ID != "" && RevokeToken(ctx, Config{Endpoint: r.endpoint, Identity: r.identity}, done.ID)
 }
@@ -170,7 +158,6 @@ func postRegistration(ctx context.Context, endpoint string, id *Identity, path s
 	return res.StatusCode, json.NewDecoder(io.LimitReader(res.Body, maxSignInBytes)).Decode(dest)
 }
 
-// CheckThumbprint reports whether s is a key thumbprint as Soma writes it.
 func CheckThumbprint(s string) bool { return thumbprint.MatchString(s) }
 
 func unixOrZero(t time.Time) int64 {

@@ -1,5 +1,3 @@
-// Package control connects a runtime to a Computer hub over an owner-only
-// Unix socket. It does not own the Computer listener or any runs.
 package control
 
 import (
@@ -16,7 +14,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/computer"
 )
 
-// SocketName is the conventional operator socket filename in the Hub state directory.
 const SocketName = "control.sock"
 
 const (

@@ -29,43 +29,36 @@ const (
 )
 
 const (
-	maxMessageBytes     = 1 << 20  // one JSON-RPC message
-	maxStrayMessages    = 256      // messages other than the awaited response, per request
-	maxListPages        = 10       // tools/list pages
-	maxTools            = 256      // tools kept from discovery
-	maxToolNameBytes    = 128      // a tool name kept from discovery
-	maxDescriptionBytes = 1024     // one tool description, JSON-encoded
-	maxSchemaBytes      = 8 << 10  // one input schema
+	maxMessageBytes     = 1 << 20
+	maxStrayMessages    = 256 // messages other than the awaited response, per request
+	maxListPages        = 10
+	maxTools            = 256
+	maxToolNameBytes    = 128
+	maxDescriptionBytes = 1024
+	maxSchemaBytes      = 8 << 10
 	listBudget          = 40 << 10 // descriptions and schemas of one mcp_list result
-	contentBudget       = 48 << 10 // the JSON-encoded content of one mcp_call result
-	maxMessageText      = 1024     // a server error message, JSON-encoded
+	contentBudget       = 48 << 10
+	maxMessageText      = 1024
 	closeGrace          = time.Second
 )
 
 const protocolVersion = "2025-06-18"
 
-// shownName matches a tool name that diagnostics may show.
 var shownName = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
 
-// supportedVersions are the protocol revisions whose initialize, tools/list
-// and tools/call exchanges this client implements.
 var supportedVersions = []string{"2025-06-18", "2025-03-26", "2024-11-05"}
 
 type Report struct {
 	Status string `json:"status"`
 	Server string `json:"server"`
 	// Tool is the called tool, set only when the server listed it.
-	Tool string `json:"tool,omitempty"`
-	// Tools lists the tools the server offers (ToolList), as many as fit.
-	Tools []ToolInfo `json:"tools,omitempty"`
-	// Omitted counts listed tools left out of Tools to fit.
-	Omitted int `json:"omitted,omitempty"`
+	Tool    string     `json:"tool,omitempty"`
+	Tools   []ToolInfo `json:"tools,omitempty"`
+	Omitted int        `json:"omitted,omitempty"`
 	// Content is the text of a call's result: untrusted server output.
-	Content string `json:"content,omitempty"`
-	// Message is Callosum's explanation of a status other than ok.
-	Message string `json:"message,omitempty"`
-	// Truncated says that server text was cut or omitted to fit.
-	Truncated bool `json:"truncated"`
+	Content   string `json:"content,omitempty"`
+	Message   string `json:"message,omitempty"`
+	Truncated bool   `json:"truncated"`
 }
 
 type ToolInfo struct {
@@ -81,13 +74,13 @@ type Client struct {
 	def Definition
 
 	mu      sync.Mutex
-	started bool   // a launch was attempted; there is never a second one
-	down    string // why the server is unavailable; "" while it may be used
-	renewed bool   // an ended HTTP session was already replaced once
+	started bool
+	down    string
+	renewed bool
 	conn    conn
 	nextID  int64
-	tools   []ToolInfo // tools the server offers
-	partial bool       // discovery stopped at maxListPages or maxTools
+	tools   []ToolInfo
+	partial bool
 }
 
 type conn interface {
@@ -108,16 +101,8 @@ type notRunError struct {
 
 func (e *notRunError) Error() string { return e.reason }
 
-// New returns a client for def. Nothing is started until Handle needs the
-// server.
 func New(def Definition) *Client { return &Client{def: def} }
 
-// Handle answers a model-facing ToolList or ToolCall call with a JSON
-// Report. ToolCall takes {"tool": string, "arguments"?: object}. The
-// server is launched or contacted on the first call that needs it. A request that gets
-// no answer before the definition's timeout or the end of ctx stops the
-// server for good: later calls report StatusUnavailable, and nothing is
-// ever sent twice. The error is non-nil only for another tool name.
 func (c *Client) Handle(ctx context.Context, name string, args json.RawMessage) (string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -146,7 +131,6 @@ func (c *Client) Handle(ctx context.Context, name string, args json.RawMessage) 
 	return strings.TrimSuffix(b.String(), "\n"), nil
 }
 
-// Close stops the server, if it runs, and removes its temporary directory.
 func (c *Client) Close() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -222,8 +206,6 @@ func (c *Client) call(ctx context.Context, tool string, args json.RawMessage) Re
 	return r
 }
 
-// toolResult turns a tools/call result into a status and bounded text.
-// Content other than text is named, not included.
 func toolResult(raw json.RawMessage) (status, content string, truncated bool) {
 	var res struct {
 		Content []struct {
@@ -281,8 +263,6 @@ func (c *Client) offers(tool string) bool {
 	return slices.ContainsFunc(c.tools, func(t ToolInfo) bool { return t.Name == tool })
 }
 
-// ensure launches the server on first use and returns "" when it can be
-// used, or why it cannot. A failed launch is never repeated.
 func (c *Client) ensure(ctx context.Context) string {
 	if c.down != "" || c.started {
 		return c.down
@@ -299,8 +279,6 @@ func (c *Client) ensure(ctx context.Context) string {
 	return c.down
 }
 
-// start launches or addresses the server, completes the MCP handshake and
-// discovers its tools. Its errors are safe to show.
 func (c *Client) start(ctx context.Context) error {
 	if c.def.URL != "" {
 		c.conn = newHTTPConn(c.def)
@@ -374,7 +352,7 @@ func (c *Client) discover(ctx context.Context) error {
 		}
 		for _, t := range list.Tools {
 			if t.Name == "" || len(t.Name) > maxToolNameBytes || !utf8.ValidString(t.Name) || c.offers(t.Name) {
-				continue // not a name a call could use, or listed twice
+				continue
 			}
 			if len(c.tools) == maxTools {
 				c.partial = true
@@ -490,9 +468,6 @@ func (c *Client) request(ctx context.Context, method string, params any) (json.R
 	return fail(errNoisy)
 }
 
-// answer replies to a server request: ping succeeds, anything else is
-// refused, since this client offers no capabilities. Notifications (no
-// id) get no reply.
 func (c *Client) answer(ctx context.Context, id json.RawMessage, method string) error {
 	if len(id) == 0 || string(id) == "null" {
 		return nil

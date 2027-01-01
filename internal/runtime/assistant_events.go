@@ -21,15 +21,11 @@ import (
 )
 
 type (
-	// EventRule matches a set of sources to one workspace responsibility.
-	EventRule = history.EventRule
-	// AssistantEvent is a normalized report keyed within its source.
+	EventRule      = history.EventRule
 	AssistantEvent = history.AssistantEvent
-	// EventDelivery records the result of matching an event to a rule.
-	EventDelivery = history.EventDelivery
+	EventDelivery  = history.EventDelivery
 )
 
-// Supported events, delivery dispositions and input limits.
 const (
 	EventBuildFailed = "build.failed"
 	EventSourceJob   = "job"
@@ -55,42 +51,32 @@ const (
 )
 
 var (
-	// ErrEventRuleNotFound means the rule is absent from this workspace.
 	ErrEventRuleNotFound = history.ErrEventRuleNotFound
-	// ErrEventChanged refuses a different payload under a previously recorded key.
-	ErrEventChanged = history.ErrEventChanged
-	// ErrJobEndingUnknown means no reliable job outcome was recorded.
-	ErrJobEndingUnknown = history.ErrJobEndingUnknown
-	// ErrWebhookRejected rejects an invalid signature or timestamp.
-	ErrWebhookRejected = errors.New("the webhook signature or timestamp is not valid")
+	ErrEventChanged      = history.ErrEventChanged
+	ErrJobEndingUnknown  = history.ErrJobEndingUnknown
+	ErrWebhookRejected   = errors.New("the webhook signature or timestamp is not valid")
 )
 
-// EventRuleOptions selects the event sources, kind and optional exact subject.
 type EventRuleOptions struct {
 	Sources       []string
 	Kind, Subject string
 }
 
-// EventOptions configures the investigation started by a match.
 type EventOptions struct {
 	Model   inference.Config
 	Observe func(Event)
 }
 
-// WebhookSource identifies a trusted sender independently of the payload.
 type WebhookSource struct {
 	Name   string
 	Secret []byte
 }
 
-// WebhookRequest carries Unix seconds in Timestamp and, in Signature, the
-// hex HMAC-SHA256 of Timestamp, a dot and Body.
 type WebhookRequest struct {
 	Timestamp, Signature string
 	Body                 []byte
 }
 
-// AddEventRule registers a rule for an active responsibility in this workspace.
 func (rt *Runtime) AddEventRule(ctx context.Context, responsibilityID string, opt EventRuleOptions) (EventRule, error) {
 	sources := slices.Clone(opt.Sources)
 	slices.Sort(sources)
@@ -112,14 +98,12 @@ func (rt *Runtime) AddEventRule(ctx context.Context, responsibilityID string, op
 	return rule, err
 }
 
-// RemoveEventRule prevents new admissions without cancelling accepted runs.
 func (rt *Runtime) RemoveEventRule(ctx context.Context, id string) error {
 	return rt.withHistory(ctx, func(s *history.Store, workspace string) error {
 		return s.RemoveEventRule(ctx, workspace, id)
 	})
 }
 
-// EventRules lists the rules in this workspace in creation order.
 func (rt *Runtime) EventRules(ctx context.Context) ([]EventRule, error) {
 	var out []EventRule
 	err := rt.withHistory(ctx, func(s *history.Store, workspace string) (err error) {
@@ -129,7 +113,6 @@ func (rt *Runtime) EventRules(ctx context.Context) ([]EventRule, error) {
 	return out, err
 }
 
-// EventDeliveries lists recent attempts in this workspace, newest first.
 func (rt *Runtime) EventDeliveries(ctx context.Context, limit int) ([]EventDelivery, error) {
 	if limit < 1 || limit > MaxEventDeliveries {
 		return nil, eventInputError("limit", fmt.Sprintf("the limit is 1 to %d", MaxEventDeliveries))
@@ -142,8 +125,6 @@ func (rt *Runtime) EventDeliveries(ctx context.Context, limit int) ([]EventDeliv
 	return out, err
 }
 
-// DeliverWebhook authenticates one request of a registered source and
-// returns once the runs it started have ended. It opens no listener.
 func (rt *Runtime) DeliverWebhook(ctx context.Context, source WebhookSource, req WebhookRequest, opt EventOptions) ([]EventDelivery, error) {
 	if !validEventLabel(source.Name) || source.Name == EventSourceJob || len(source.Secret) < minWebhookSecret {
 		return nil, eventInputError("source", fmt.Sprintf("a webhook source needs a name other than %q and a secret of at least %d bytes", EventSourceJob, minWebhookSecret))
@@ -194,9 +175,6 @@ func (s WebhookSource) verify(req WebhookRequest, now time.Time) bool {
 	return hmac.Equal(signature, mac.Sum(nil))
 }
 
-// WatchBuildJob registers a job as a build: it waits for the job to end and
-// delivers build.failed for a nonzero exit code. Cancelling ctx stops the
-// wait and any run it started, not the job.
 func (rt *Runtime) WatchBuildJob(ctx context.Context, jobID string, opt EventOptions) ([]EventDelivery, error) {
 	store, workspace, err := rt.openHistory(ctx)
 	if err != nil {

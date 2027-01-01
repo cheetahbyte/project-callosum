@@ -63,8 +63,6 @@ func answering(t *testing.T, n int) func(int, *somaSession) {
 	}
 }
 
-// noSpool points uploads in progress at a directory and checks that none is
-// left there.
 func noSpool(t *testing.T) func() {
 	t.Helper()
 	dir := t.TempDir()
@@ -294,7 +292,6 @@ func TestRefusedUploadsStartAndKeepNothing(t *testing.T) {
 	}
 	cleaned()
 
-	// An upload names a file but never chooses where it is stored.
 	e.f.stream = func(s *somaSession) { s.start(); s.answer("Seen.") }
 	status, reply := postParts(ctx, t, h.base, device, ada.ID, []part{request, {"file", `../../..\\escape\\a.txt`, "a"}}, false)
 	if status != http.StatusCreated {
@@ -378,8 +375,6 @@ func TestConcurrentResendsOfAnUploadStartOneTurn(t *testing.T) {
 	cleaned()
 }
 
-// The client that uploaded may leave before the turn is accepted; the turn
-// still gets its files.
 func TestUploadOutlivesItsClient(t *testing.T) {
 	ctx := testCtx(t)
 	cleaned := noSpool(t)

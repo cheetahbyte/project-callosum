@@ -16,30 +16,22 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/workspace"
 )
 
-// ErrCheckoutUnavailable refuses a checkout that is missing, was replaced or
-// does not belong to the project. Nothing was started elsewhere instead.
 var ErrCheckoutUnavailable = errors.New("this workspace is unavailable")
 
-// The states of a session whose latest run has not ended.
 const (
 	SessionLive    = "live"
 	SessionWaiting = "waiting"
 )
 
 type (
-	// ProjectOverview lists the sessions and workspaces of one project.
-	// ProjectID is empty for a folder that is not attached to a project.
 	ProjectOverview struct {
 		Version    int               `json:"version"`
 		ProjectID  string            `json:"project_id,omitempty"`
 		Name       string            `json:"name"`
 		Workspaces []ProjectCheckout `json:"workspaces"`
 		Sessions   []OverviewSession `json:"sessions"`
-		Next       string            `json:"next,omitempty"` // continues the sessions as OverviewOptions.After
+		Next       string            `json:"next,omitempty"`
 	}
-	// ProjectCheckout is one exact checkout. Branch is empty at a detached
-	// commit, and Commit too outside Git. Unavailable says why it cannot be
-	// worked in. Identity tells the directory from a later one at its path.
 	ProjectCheckout struct {
 		Path        string `json:"path"`
 		Branch      string `json:"branch,omitempty"`
@@ -48,15 +40,11 @@ type (
 		Unavailable string `json:"unavailable,omitempty"`
 		Sessions    int    `json:"sessions"`
 	}
-	// OverviewSession is a conversation with its recorded checkout. Status is
-	// SessionLive, SessionWaiting or empty.
 	OverviewSession struct {
 		ThreadItem
 		Status   string          `json:"status,omitempty"`
 		Checkout ProjectCheckout `json:"checkout"`
 	}
-	// OverviewOptions selects sessions. Workspace is an exact listed path, and
-	// a zero Limit returns every session.
 	OverviewOptions struct {
 		Workspace string
 		After     string
@@ -64,8 +52,6 @@ type (
 	}
 )
 
-// ReadProjectOverview reads the project of this workspace, which may itself be
-// missing. It changes nothing and contacts no model.
 func (rt *Runtime) ReadProjectOverview(ctx context.Context, opt OverviewOptions) (ProjectOverview, error) {
 	view := ProjectOverview{Version: ReadVersion, Workspaces: []ProjectCheckout{}, Sessions: []OverviewSession{}}
 	after, err := parseOverviewPage(opt)
@@ -122,8 +108,6 @@ func (rt *Runtime) ReadProjectOverview(ctx context.Context, opt OverviewOptions)
 	return view, ctx.Err()
 }
 
-// CheckProjectCheckout returns path as it is now, or ErrCheckoutUnavailable
-// with the reason. A set identity must be the one listed before.
 func (rt *Runtime) CheckProjectCheckout(ctx context.Context, path, identity string) (ProjectCheckout, error) {
 	store, err := rt.openStore(ctx)
 	if err != nil {
@@ -148,8 +132,6 @@ func (rt *Runtime) CheckProjectCheckout(ctx context.Context, path, identity stri
 	return checkout, nil
 }
 
-// projectCheckouts lists this workspace first, then those attached to its
-// project, then the other worktrees of their repositories.
 func (rt *Runtime) projectCheckouts(ctx context.Context, store *history.Store) (Project, []ProjectCheckout, error) {
 	if !filepath.IsAbs(rt.opt.Workspace) {
 		return Project{}, nil, ErrWorkspaceUnresolved

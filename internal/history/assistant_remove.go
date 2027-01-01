@@ -8,14 +8,11 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/history/internal/sqldb"
 )
 
-// Errors returned when an assistant is archived or still in use.
 var (
 	ErrAssistantArchived = errors.New("the assistant is archived; its name remains reserved")
 	ErrAssistantInUse    = errors.New("the assistant still has active dependencies")
 )
 
-// RemoveAssistant archives name without changing any of its dependencies.
-// All admission checks and the archive run under the store's writer lock.
 func (s *Store) RemoveAssistant(ctx context.Context, name string) (Assistant, error) {
 	var a Assistant
 	err := s.writeTx(ctx, "archive assistant", func(q *sqldb.Queries, now int64) error {

@@ -15,8 +15,6 @@ import (
 
 const valid = `{"name":"notes","command":["/usr/bin/true","--stdio"]}`
 
-// definitionAt writes content as a definition file outside the workspace
-// and returns its path and the workspace.
 func definitionAt(t *testing.T, content string) (path, workspace string) {
 	t.Helper()
 	base, err := filepath.EvalSymlinks(t.TempDir())
@@ -119,7 +117,6 @@ func TestLoadDefinitionRefusesFilesTheWorkspaceControls(t *testing.T) {
 			t.Fatalf("case alias reason = %q", reason)
 		}
 	}
-	// So is a relative path, also from a symlinked spelling of the workspace.
 	spelled := filepath.Join(filepath.Dir(path), "spelled")
 	if err := os.Symlink(ws, spelled); err != nil {
 		t.Fatal(err)
@@ -128,7 +125,6 @@ func TestLoadDefinitionRefusesFilesTheWorkspaceControls(t *testing.T) {
 	if reason := refusal(t, "mcp.json", ws); !strings.Contains(reason, "inside the workspace") {
 		t.Fatalf("relative reason = %q", reason)
 	}
-	// A link outside the workspace to a file inside it is still inside.
 	link := filepath.Join(filepath.Dir(path), "link.json")
 	if err := os.Symlink(inside, link); err != nil {
 		t.Fatal(err)

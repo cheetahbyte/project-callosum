@@ -1,21 +1,3 @@
-// Package mcp is a small Model Context Protocol client for one server that
-// the user defines in a file of their own: a program spoken to over stdio,
-// or an address spoken to over Streamable HTTP.
-//
-// LoadDefinition reads and validates that file; nothing is started. New
-// returns a Client that launches or contacts the server only when a tool call
-// first needs it. A program runs in its own process group, with only the
-// environment the definition names, and is never restarted:
-//
-//	def, err := mcp.LoadDefinition(path, workspace)
-//	client := mcp.New(def)
-//	defer client.Close()
-//	result, err := client.Handle(ctx, mcp.ToolCall, args)
-//
-// Handle answers the model-facing tools ToolList and ToolCall with a JSON
-// Report. Callosum keeps no allowlist: the server lists its tools and
-// decides which calls it allows, so a denial is the server's tool error.
-// Server text is bounded before it is returned and is never logged.
 package mcp
 
 import (
@@ -58,8 +40,6 @@ const (
 	FieldEnv     = "env"
 )
 
-// serverPATH is the only variable a server with an absolute command gets that
-// its definition does not name. It holds no secret.
 const serverPATH = "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
 var (
@@ -68,8 +48,6 @@ var (
 	headerName = regexp.MustCompile("^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
 )
 
-// reservedHeaders are set by this client, or would change how a message is
-// framed or whether it may be sent twice.
 var reservedHeaders = []string{
 	"accept", "accept-encoding", "connection", "content-length", "content-type", "expect", "host",
 	"idempotency-key", "keep-alive", "last-event-id", "mcp-protocol-version", "mcp-session-id",
@@ -77,25 +55,16 @@ var reservedHeaders = []string{
 }
 
 type Definition struct {
-	Name string
-	// Command is empty for a server with a URL. Command[0] is an absolute
-	// path, a path below the home directory that starts with "~/", or a
-	// program name.
-	Command []string
-	URL     string
-	Headers http.Header
-	// Cwd is the server's working directory; empty means a new, empty
-	// temporary directory that Close removes.
-	Cwd string
-	// Env is the server's whole environment as KEY=VALUE, except that PATH
-	// is replaced by the login shell's when Command[0] is not absolute and
-	// the definition sets none.
+	Name         string
+	Command      []string
+	URL          string
+	Headers      http.Header
+	Cwd          string
 	Env          []string
 	setsPATH     bool
 	StartTimeout time.Duration
 	CallTimeout  time.Duration
-	// SHA256 is the hex digest of the definition file.
-	SHA256 string
+	SHA256       string
 }
 
 // DefinitionError is a safe reason a definition was refused. It never
@@ -113,38 +82,18 @@ func refuseField(field, format string, args ...any) error {
 }
 
 type file struct {
-	Name    *string           `json:"name"`
-	Command []string          `json:"command"`
-	Cwd     string            `json:"cwd"`
-	Env     map[string]string `json:"env"`
-	PassEnv []string          `json:"pass_env"`
-	URL     *string           `json:"url"`
-	Headers map[string]string `json:"headers"`
-	// Tools is the allowlist of an earlier format, refused when present.
-	Tools               json.RawMessage `json:"tools"`
-	StartTimeoutSeconds *int            `json:"start_timeout_seconds"`
-	CallTimeoutSeconds  *int            `json:"call_timeout_seconds"`
+	Name                *string           `json:"name"`
+	Command             []string          `json:"command"`
+	Cwd                 string            `json:"cwd"`
+	Env                 map[string]string `json:"env"`
+	PassEnv             []string          `json:"pass_env"`
+	URL                 *string           `json:"url"`
+	Headers             map[string]string `json:"headers"`
+	Tools               json.RawMessage   `json:"tools"`
+	StartTimeoutSeconds *int              `json:"start_timeout_seconds"`
+	CallTimeoutSeconds  *int              `json:"call_timeout_seconds"`
 }
 
-// LoadDefinition reads the definition at path. The file must be a regular
-// file of at most MaxDefinitionBytes that the invoking user owns, that
-// nobody else can write, and that lies outside workspace (an absolute
-// directory free of symlinks): a workspace cannot define what runs as the
-// user. It is one JSON object
-//
-//	{"name": "notes", "command": ["/abs/server", "arg"],
-//	 "cwd"?: "/abs/dir", "env"?: {"KEY": "value"}, "pass_env"?: ["NAME"],
-//	 "start_timeout_seconds"?: 1..60, "call_timeout_seconds"?: 1..120}
-//
-// or, for a server reached over HTTP,
-//
-//	{"name": "notes", "url": "https://host/mcp", "headers"?: {"Name": "value"},
-//	 "start_timeout_seconds"?: 1..60, "call_timeout_seconds"?: 1..120}
-//
-// A command is an absolute path, a path starting with "~/", or a program name.
-// The server's environment is a PATH, env, and the invoker's variables named
-// by pass_env, each of which must be set. Nothing else is inherited. Errors
-// are *DefinitionError and never quote the file.
 func LoadDefinition(path, workspace string) (Definition, error) {
 	// Absolute first: the current directory may itself be a symlink.
 	resolved, err := filepath.Abs(path)
@@ -187,16 +136,11 @@ func decodeDefinition(raw []byte) (file, error) {
 	return f, nil
 }
 
-// CheckDefinition validates definition bytes before they are stored or sent.
-// It resolves no program and reads no variable named by pass_env, which only
-// the machine that runs the server can do.
 func CheckDefinition(raw []byte) error {
 	_, err := check(raw)
 	return err
 }
 
-// NeedsCurrentHost reports a valid definition that hosts from before HTTP
-// servers and program names refuse.
 func NeedsCurrentHost(raw []byte) bool {
 	def, err := check(raw)
 	return err == nil && (def.URL != "" || !filepath.IsAbs(def.Command[0]))
@@ -216,8 +160,6 @@ func check(raw []byte) (Definition, error) {
 	return f.validate()
 }
 
-// checkOutsideWorkspace compares directory identities, not path spelling:
-// differently cased or normalized paths can name the same workspace.
 func checkOutsideWorkspace(workspace, resolved string) error {
 	ws, err := os.Stat(workspace)
 	if err != nil || !ws.IsDir() {
@@ -391,8 +333,6 @@ func headers(given map[string]string) (http.Header, error) {
 	return out, nil
 }
 
-// plain reports whether s can be an argument, path or value: bounded and
-// free of NUL bytes.
 func plain(s string) bool {
 	return len(s) <= maxValueBytes && strings.IndexByte(s, 0) < 0
 }

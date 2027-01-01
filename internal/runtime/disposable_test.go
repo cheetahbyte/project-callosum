@@ -26,8 +26,6 @@ func TestDisposableSurvivesClientDisconnectUntilExplicitRetirement(t *testing.T)
 	if err != nil || got.ID != disposableID || got.State != "exited" || got.ExitCode != 0 {
 		t.Fatalf("provision = %+v, %v", got, err)
 	}
-	// A new Runtime with a different Workspace and no saved Callosum state
-	// reconnects to the engine's existing container, without another start.
 	next := engine.runtime(t, "owner-one")
 	inspected, err := next.InspectDisposable(t.Context(), got.ID)
 	if err != nil || inspected != got {
@@ -182,8 +180,6 @@ func (e syntheticDocker) expectCalls(t *testing.T, want string) {
 	}
 }
 
-// Only shell builtins, fixed synthetic identities and state within t.TempDir.
-// This also rejects unexpected args (including extra flags, commands or IDs).
 const dockerScript = `#!/bin/sh
 set -eu
 cd "${0%/*}"

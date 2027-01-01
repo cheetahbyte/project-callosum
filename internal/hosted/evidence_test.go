@@ -37,13 +37,12 @@ func TestScreenshotsAreReadOnlyThroughTheAssistantAndRunThatTookThem(t *testing.
 	source := say(ctx, t, mac, ada.ID, "one", "Test the app")
 	endHostedTurn(ctx, t, mac, source.RunID, "Started.")
 	for range 4 {
-		receive(ctx, t, e.f.dispatched) // the report starts after the assignment ends
+		receive(ctx, t, e.f.dispatched)
 	}
 	work := readChat(ctx, t, mac, ada.ID).Turns[0].ProjectWork
 	if len(work) != 1 || work[0].Outcome != "completed" {
 		t.Fatalf("project work = %s", dump(work))
 	}
-	// The work's conversation goes on in its checkout; its clients see that turn too.
 	served := e.workspace
 	e.workspace = work[0].Workspace
 	if _, err = e.runtime(runtime.Seams{}).Run(ctx, runtime.Request{Prompt: "Check again", Conversation: work[0].ConversationID}, func(runtime.Event) {}); err != nil {

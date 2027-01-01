@@ -89,7 +89,6 @@ func validRequestID(id string) bool {
 	return true
 }
 
-// Neither arbitrary upstream diagnostics nor request bodies reach the browser or a log.
 func upstreamError(w http.ResponseWriter, err error, dispatch bool) {
 	switch {
 	case client.IsCode(err, wire.CodeStaleRevision):

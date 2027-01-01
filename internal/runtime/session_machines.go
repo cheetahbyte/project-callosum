@@ -8,9 +8,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/computer"
 )
 
-// SessionMachine is one place outside the runtime's own computer where a
-// chat's tools can execute. ID/Workspace is its exact machine selector.
-// Workspace is empty when the Computer currently advertises none it can use.
 type SessionMachine struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
@@ -18,8 +15,6 @@ type SessionMachine struct {
 	Connected bool   `json:"connected"`
 }
 
-// SessionMachines lists the paired Computers and the workspaces a chat can
-// select now. It starts nothing. Without a serving Computer owner it is empty.
 func (rt *Runtime) SessionMachines(ctx context.Context) ([]SessionMachine, error) {
 	machines := []SessionMachine{}
 	paired := rt.pairedComputers(false)
@@ -48,8 +43,6 @@ func (rt *Runtime) SessionMachines(ctx context.Context) ([]SessionMachine, error
 	return machines, nil
 }
 
-// ValidExactMachine reports whether selector is local or COMPUTER/WORKSPACE,
-// rather than a role that a runtime preference resolves.
 func ValidExactMachine(selector string) bool { return validMachineTarget(selector) }
 
 func sessionCapability(c computer.Capability) bool {

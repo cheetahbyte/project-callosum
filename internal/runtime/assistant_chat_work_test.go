@@ -70,8 +70,6 @@ func setupTwoProjects(t *testing.T) twoProjects {
 	return twoProjects{data: data, crumble: crumble, cortx: cortx, crumbleRT: crumbleRT, assistant: a, chat: runtime.New(runtime.Options{DataDir: data})}
 }
 
-// workGateway answers assignments by their project's guidance and reports by
-// the result they carry. main answers every main-chat turn.
 func workGateway(t *testing.T, main func(last string, req wire.Request) string) *scripted {
 	t.Helper()
 	return newScripted(t, func(_ int, req wire.Request) string {
@@ -509,8 +507,6 @@ func TestAssistantChatReportsProjectWorkWithSavedSomaConnection(t *testing.T) {
 		}
 		return answer("Started.")
 	})
-	// Model and credentials come from the runtime's saved sign-in, not from
-	// the message or the environment.
 	model := gateway.model()
 	connection := fmt.Sprintf(`{"version":1,"endpoint":%q,"token":%q,"upstream":%q,"model":%q,"effort":"default"}`,
 		model.Endpoint, model.Token, model.Upstream, model.Model)
@@ -666,7 +662,6 @@ func TestAssistantCoordinatesOnlyItsLinkedCodingChat(t *testing.T) {
 	controlArgs := func(action, run, message string) string {
 		return fmt.Sprintf(`{"action":%q,"conversation_id":%q,"run_id":%q,"message":%q}`, action, work.ConversationID, run, message)
 	}
-	// Use one gateway connection for all turns; Soma's endpoint is pinned in the main chat.
 	follow = func(n int, req wire.Request) string {
 		last := lastText(req)
 		switch {

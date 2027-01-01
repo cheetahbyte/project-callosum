@@ -17,8 +17,6 @@ func steer(t *testing.T, s *Store, p *Pending, message string) SteerReceipt {
 	return rec
 }
 
-// steeringStates renders a run's steering as "seq:state@request" items,
-// with the request ID shortened.
 func steeringStates(rec RunRecord) string {
 	var parts []string
 	for _, st := range rec.Steering {
@@ -46,10 +44,6 @@ func steeringRows(t *testing.T, dir string) int {
 	return n
 }
 
-// TestSteeringSerializesWithRequestsOperationsAndCompletion walks one run
-// through every boundary: a request delivers exactly the steering it names,
-// once; an operation intent is refused while steering is pending and records
-// nothing; completion closes acceptance only when nothing is pending.
 func TestSteeringSerializesWithRequestsOperationsAndCompletion(t *testing.T) {
 	dir := t.TempDir()
 	s := open(t, dir)
@@ -62,7 +56,6 @@ func TestSteeringSerializesWithRequestsOperationsAndCompletion(t *testing.T) {
 	}
 	req1 := randomID()
 	must(t, p.BeginRequest(ctx, req1, 1, first.ID))
-	// Delivering it again fails and records nothing.
 	if err := p.BeginRequest(ctx, randomID(), 2, first.ID); !errors.Is(err, ErrInvalid) || s.Failed() {
 		t.Fatalf("second delivery: %v (failed %t)", err, s.Failed())
 	}
@@ -70,7 +63,6 @@ func TestSteeringSerializesWithRequestsOperationsAndCompletion(t *testing.T) {
 		t.Fatalf("after delivery: %s %s", kinds(rec.Entries), steeringStates(rec))
 	}
 
-	// Accepted while request 1 is outstanding: its tool call does not start.
 	second := steer(t, s, p, "second")
 	if second.InFlight != "request" || second.Seq != 2 {
 		t.Fatalf("second = %+v", second)
@@ -87,7 +79,6 @@ func TestSteeringSerializesWithRequestsOperationsAndCompletion(t *testing.T) {
 		t.Fatalf("after refused intent: %s %s", kinds(rec.Entries), states(rec.Calls))
 	}
 
-	// A final reply with steering pending does not close acceptance.
 	pending, err := p.CloseAcceptance(ctx)
 	must(t, err)
 	if ids(pending) != second.ID {
@@ -105,7 +96,6 @@ func TestSteeringSerializesWithRequestsOperationsAndCompletion(t *testing.T) {
 		Calls: []ReplyCall{call(0, "call_r", "read", `{}`)},
 	}}))
 
-	// Accepted while a tool runs: the tool finishes.
 	op := intent(t, p, req2, "call_r", "read", "allowed", 0)
 	fourth := steer(t, s, p, "fourth")
 	if fourth.InFlight != "operation" || fourth.OperationID != op || fourth.Tool != "read" {
@@ -138,8 +128,6 @@ func TestSteeringSerializesWithRequestsOperationsAndCompletion(t *testing.T) {
 	}
 }
 
-// TestSteerRefusesWithoutRecording refuses steering that does not target a
-// live run in this workspace, and request IDs used for anything else.
 func TestSteerRefusesWithoutRecording(t *testing.T) {
 	dir := t.TempDir()
 	s := open(t, dir)
@@ -173,12 +161,10 @@ func TestSteerRefusesWithoutRecording(t *testing.T) {
 	if n := steeringRows(t, dir); n != 1 {
 		t.Fatalf("steering rows = %d, want 1", n)
 	}
-	// A run cannot take a steering request ID either.
 	if _, err = s.Begin(ctx, bind("/ws"), "", "prompt", Options{ClientRequest: "steer-1"}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("Begin with a steering request ID: %v", err)
 	}
 
-	// A resend reports the original with its current state, even after the run ended.
 	req := randomID()
 	must(t, live.BeginRequest(ctx, req, 1, original.ID))
 	must(t, live.Finish(ctx, "", "failed"))
@@ -189,9 +175,6 @@ func TestSteerRefusesWithoutRecording(t *testing.T) {
 	}
 }
 
-// TestUndeliveredSteeringIsShownButNeverSent leaves steering pending when a
-// run is cancelled or dies: it reads undelivered, is shown with its text and
-// is not part of the continuation's delivered steering.
 func TestUndeliveredSteeringIsShownButNeverSent(t *testing.T) {
 	dir := t.TempDir()
 	s := open(t, dir)
@@ -219,10 +202,6 @@ func TestUndeliveredSteeringIsShownButNeverSent(t *testing.T) {
 	}
 }
 
-// TestFollowUpSnapshotHoldsMetadataOnly starts a follow-up during a retained
-// run whose tool arguments, results and reply text carry a marker: the
-// snapshot has the earlier turn, the objective, steering and operation
-// metadata, but no marker, and is stored with the follow-up.
 func TestFollowUpSnapshotHoldsMetadataOnly(t *testing.T) {
 	dir := t.TempDir()
 	s := open(t, dir)
@@ -273,8 +252,6 @@ func TestFollowUpSnapshotHoldsMetadataOnly(t *testing.T) {
 		t.Fatalf("primary record = %+v", r)
 	}
 
-	// Resending reports the follow-up while the primary works and after
-	// it finished, when the same message would be a continuation.
 	resend := Options{ClientRequest: "follow-1", SideOf: live.RunID, SideKind: SideFollowUp}
 	var dup *DuplicateError
 	if _, err := s.Begin(ctx, bind("/ws"), "", "how is it going?", resend); !errors.As(err, &dup) || dup.RunID != f.RunID {
@@ -294,10 +271,8 @@ func TestFollowUpSnapshotHoldsMetadataOnly(t *testing.T) {
 	}
 }
 
-// TestSnapshotDropsOldTurnsThenCuts keeps a snapshot within its cap: older
-// turns go first with a note, then the text is cut with a marker.
 func TestSnapshotDropsOldTurnsThenCuts(t *testing.T) {
-	big := strings.Repeat("é", MaxSnapshotBytes/3) // 2 bytes each: two fill the cap
+	big := strings.Repeat("é", MaxSnapshotBytes/3)
 	earlier := []string{"OLDEST " + big, "OLDER " + big, "RECENT"}
 	s := capSnapshot(earlier, "Live run R\nobjective: short")
 	if len(s) > MaxSnapshotBytes || strings.Contains(s, "OLDEST") || !strings.Contains(s, snapshotOmitted) ||
@@ -357,7 +332,6 @@ VALUES (?, 'agent', 'inst', 'local', 'user', 1, 'soma', 'completed', 2, 'req-sid
 	if rec := inspect(t, s, primary); rec.SideKind != "" || rec.SideOf != "" || rec.Outcome != "completed" {
 		t.Fatalf("migrated primary = %+v", rec)
 	}
-	// The migrated side question still deduplicates as a question.
 	var dup *DuplicateError
 	_, err = s.Begin(ctx, bind("/ws"), "", "question", Options{ClientRequest: "req-side", SideOf: primary})
 	if !errors.As(err, &dup) || dup.RunID != asked {

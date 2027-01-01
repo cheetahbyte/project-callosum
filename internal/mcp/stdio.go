@@ -13,17 +13,14 @@ import (
 
 type stdioConn struct {
 	cmd    *exec.Cmd
-	group  *group             // the server's process group
-	cancel context.CancelFunc // ends the server's lifetime context
+	group  *group
+	cancel context.CancelFunc
 	stdin  *os.File
 	stdout *os.File
 	reader *bufio.Reader
-	tmp    string // temporary working directory, or ""
+	tmp    string
 }
 
-// launch starts the server program in a process group that does not
-// outlive this process, with the definition's environment and working
-// directory, its stderr discarded.
 func launch(ctx context.Context, def Definition) (conn, error) {
 	if err := supported(); err != nil {
 		return nil, err
@@ -63,7 +60,7 @@ func launch(ctx context.Context, def Definition) (conn, error) {
 	life, cancel := context.WithCancel(context.Background())
 	cmd := exec.CommandContext(life, program, def.Command[1:]...) //nolint:gosec // G204: the user-owned definition names the program, see LoadDefinition
 	cmd.Dir, cmd.Env = dir, env
-	cmd.Stdin, cmd.Stdout = inR, outW // stderr is /dev/null
+	cmd.Stdin, cmd.Stdout = inR, outW
 	g.join(cmd)
 	err = cmd.Start()
 	_, _ = inR.Close(), outW.Close()
@@ -112,7 +109,6 @@ func (c *stdioConn) reply(ctx context.Context, msg []byte) error { return c.noti
 
 func (*stdioConn) negotiated(string) {}
 
-// readLine reads one message line of at most maxMessageBytes.
 func (c *stdioConn) readLine() ([]byte, error) {
 	var line []byte
 	for {

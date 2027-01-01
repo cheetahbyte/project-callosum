@@ -26,9 +26,6 @@ var (
 	errReplyFileNotSaved = errors.New("the file could not be saved with the reply; nothing was attached")
 )
 
-// replyFileHandler attaches files to the reply of run runID. A run on a
-// selected Computer reads only the Workspace req names, whatever the call
-// says.
 func (rt *Runtime) replyFileHandler(store *history.Store, workspace, runID string, req Request) func(context.Context, inference.ReplyFile) (string, error) {
 	return func(ctx context.Context, f inference.ReplyFile) (string, error) {
 		item, err := rt.readReplySource(ctx, workspace, runID, req, f)
@@ -73,10 +70,6 @@ func (rt *Runtime) readReplySource(ctx context.Context, workspace, runID string,
 	return rt.readWorkspaceFile(workspace, f.Path, req.assistantChatID != "")
 }
 
-// readWorkspaceFile reads the regular file at the slash path rel, which no
-// symlink may lead out of workspace. It refuses Callosum's private data, but
-// an assistant's main chat, which works in its own private directory, may
-// attach files from there.
 func (rt *Runtime) readWorkspaceFile(workspace, rel string, ownDir bool) (attachment.Item, error) {
 	name := attachment.CleanName(path.Base(rel))
 	refuse := func(reason string) (attachment.Item, error) {
@@ -88,8 +81,6 @@ func (rt *Runtime) readWorkspaceFile(workspace, rel string, ownDir bool) (attach
 	}
 	defer func() { _ = root.Close() }()
 	rel = filepath.FromSlash(rel)
-	// Checked before opening, because opening a device can have effects, and
-	// again on what was opened, in case the path was swapped meanwhile.
 	info, err := root.Stat(rel)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -107,7 +98,6 @@ func (rt *Runtime) readWorkspaceFile(workspace, rel string, ownDir bool) (attach
 	if info, err = f.Stat(); err != nil || !info.Mode().IsRegular() {
 		return refuse("it is not a regular file")
 	}
-	// Another name of the file may be in private data, and cannot be found.
 	if st, ok := info.Sys().(*syscall.Stat_t); !ok || st.Nlink != 1 {
 		return refuse("it has more than one hard link; attach a separate copy of it")
 	}
@@ -124,9 +114,6 @@ func (rt *Runtime) readWorkspaceFile(workspace, rel string, ownDir bool) (attach
 	return attachment.NewItem(name, data)
 }
 
-// public reports whether the opened file at rel is outside the directories
-// that the workspace shell is denied too: the data directory and ~/.callosum,
-// except the checkouts in their workspaces directories.
 func (rt *Runtime) public(workspace, rel string, opened fs.FileInfo, ownDir bool) bool {
 	resolved, err := filepath.EvalSymlinks(filepath.Join(workspace, rel))
 	if err != nil {

@@ -1,6 +1,3 @@
-// Package attachment copies files a user attached to a message into the
-// data directory, named by content, so that a conversation keeps what was
-// sent when the original moves or changes.
 package attachment
 
 import (
@@ -21,10 +18,8 @@ import (
 )
 
 const (
-	MaxFiles = 10
-	MaxBytes = 20 << 20 // of one file
-	// MaxImageBytes is the largest image sent to a model as an image; a
-	// larger one is attached as a file.
+	MaxFiles      = 10
+	MaxBytes      = 20 << 20
 	MaxImageBytes = 5 << 20
 )
 
@@ -38,10 +33,8 @@ type File struct {
 	Size               int64
 }
 
-// Image reports whether f is sent to the model as an image.
 func (f File) Image() bool { return f.Displayable() && f.Size <= MaxImageBytes }
 
-// Displayable reports whether f is an image of any size a client can show.
 func (f File) Displayable() bool {
 	switch f.MIME {
 	case "image/png", "image/jpeg", "image/gif", "image/webp":
@@ -50,17 +43,13 @@ func (f File) Displayable() bool {
 	return false
 }
 
-// Item is a file read but not yet stored.
 type Item struct {
 	File
 	data []byte
 }
 
-// Data is the content of the file. The caller must not change it.
 func (i Item) Data() []byte { return i.data }
 
-// NewItem returns data as a file called name, within the limits of one file.
-// It stores nothing. The caller must not change data afterwards.
 func NewItem(name string, data []byte) (Item, error) {
 	name = CleanName(name)
 	switch {
@@ -79,13 +68,10 @@ func (f File) rel() string { return filepath.Join(dirName, f.SHA256, f.Name) }
 
 var TooLarge = fmt.Sprintf("it is larger than %d MB", MaxBytes>>20)
 
-// Error explains to the user why a file cannot be attached. It names the
-// file, never its directory.
 type Error struct{ Name, Reason string }
 
 func (e *Error) Error() string { return fmt.Sprintf("cannot attach %q: %s", e.Name, e.Reason) }
 
-// Read reads the regular files at the absolute paths. It stores nothing.
 func Read(paths []string) ([]Item, error) {
 	if len(paths) > MaxFiles {
 		return nil, fmt.Errorf("a message takes at most %d attachments", MaxFiles)
@@ -123,7 +109,7 @@ func read(path string) (Item, error) {
 	if err != nil {
 		return refuse("the file cannot be read")
 	}
-	defer func() { _ = f.Close() }() // only read
+	defer func() { _ = f.Close() }()
 	data, err := io.ReadAll(io.LimitReader(f, MaxBytes+1))
 	if err != nil {
 		return refuse("the file cannot be read")
@@ -215,15 +201,13 @@ func save(root *os.Root, item Item) error {
 	if err := root.MkdirAll(filepath.Dir(rel), 0o700); err != nil {
 		return err
 	}
-	// Written aside, then renamed, so that a crash leaves no partial file.
-	// Its own name, because runs can save the same content at once.
 	tmp := rel + "." + rand.Text() + ".partial"
 	err := root.WriteFile(tmp, item.data, 0o600)
 	if err == nil {
 		err = root.Rename(tmp, rel)
 	}
 	if err != nil {
-		_ = root.Remove(tmp) // the write error is the one to report
+		_ = root.Remove(tmp)
 	}
 	return err
 }

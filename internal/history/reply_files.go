@@ -10,17 +10,12 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/history/internal/sqldb"
 )
 
-// ErrNoReplyFile reports that a run of a conversation has no reply file at a
-// position.
 var ErrNoReplyFile = errors.New("no such reply file")
 
 func storedReplyFile(r sqldb.RunReplyFile) attachment.File {
 	return attachment.File{SHA256: r.Sha256, Name: r.Name, MIME: r.Mime, Size: r.Size}
 }
 
-// SaveReplyFile stores item and appends it to the reply files of run, an
-// unfinished agent run. A refused save stores nothing, and a cancelled one
-// links nothing. Like RecordFeedback, a failure does not fail the store.
 func (s *Store) SaveReplyFile(ctx context.Context, run string, item attachment.Item) error {
 	const op = "save reply file"
 	item, err := attachment.NewItem(item.Name, item.Data())
@@ -59,8 +54,6 @@ func (s *Store) SaveReplyFile(ctx context.Context, run string, item attachment.I
 	return nil
 }
 
-// nextReplyFile is the position of the next reply file of run, or why it
-// takes none.
 func nextReplyFile(ctx context.Context, q *sqldb.Queries, run, name string) (int64, error) {
 	r, err := q.ReplyFileRun(ctx, run)
 	switch {
@@ -78,8 +71,6 @@ func nextReplyFile(ctx context.Context, q *sqldb.Queries, run, name string) (int
 	return r.Files, nil
 }
 
-// ReplyFile returns the reply file of exactly run in exactly conversation at
-// a zero-based position.
 func (s *Store) ReplyFile(ctx context.Context, conversation, run string, index int) (attachment.File, error) {
 	r, err := s.q.ReplyFile(ctx, sqldb.ReplyFileParams{ConversationID: conversation, RunID: run, Position: int64(index)})
 	switch {
@@ -91,7 +82,6 @@ func (s *Store) ReplyFile(ctx context.Context, conversation, run string, index i
 	return storedReplyFile(r), nil
 }
 
-// conversationReplyFiles maps each run of a conversation to its reply files.
 func conversationReplyFiles(ctx context.Context, q *sqldb.Queries, conversation string) (map[string][]attachment.File, error) {
 	rows, err := q.ConversationReplyFiles(ctx, conversation)
 	if err != nil {

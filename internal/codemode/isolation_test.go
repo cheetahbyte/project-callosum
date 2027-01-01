@@ -20,8 +20,6 @@ func noCall(context.Context, string, json.RawMessage) (string, bool, error) {
 	return "", false, errors.New("no call expected")
 }
 
-// peakOf runs script under a memory limit and returns its error and the
-// peak resident memory of the worker that evaluated it, in bytes.
 func peakOf(t *testing.T, script string, limits Limits) (int64, error) {
 	t.Helper()
 	var peak int64
@@ -41,9 +39,6 @@ func peakOf(t *testing.T, script string, limits Limits) (int64, error) {
 	return peak, err
 }
 
-// Each script would need gigabytes if it ran to its end, in a loop, in one
-// built-in operation or in one huge reservation. The worker must end at its
-// limit with only a small overshoot, and the host must not grow with it.
 func TestMemoryHeavyScriptEndsAtItsLimitWithoutExhaustingTheHost(t *testing.T) {
 	limits := Limits{Steps: 1 << 40, OutputBytes: 1024, MemoryBytes: testMemory, Compute: time.Minute}
 	for name, script := range map[string]string{
@@ -92,8 +87,6 @@ func TestComputeLimitStopsAScriptThatStepsDoNot(t *testing.T) {
 	}
 }
 
-// Waiting for the host is not computing: a slow call does not spend the
-// compute limit.
 func TestTimeInACallIsNotComputeTime(t *testing.T) {
 	limits := Limits{Steps: 1 << 20, OutputBytes: 1024, MemoryBytes: testMemory, Compute: 400 * time.Millisecond}
 	slow := func(context.Context, string, json.RawMessage) (string, bool, error) {
@@ -106,7 +99,6 @@ func TestTimeInACallIsNotComputeTime(t *testing.T) {
 	}
 }
 
-// A worker whose host went away ends by itself instead of lingering.
 func TestWorkerEndsWhenItsHostIsGone(t *testing.T) {
 	w, err := startWorker(t.Context())
 	if err != nil {

@@ -8,12 +8,8 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 )
 
-// ErrNoActiveResponsibility means the assistant has no active responsibility
-// in the current workspace.
 var ErrNoActiveResponsibility = errors.New("the assistant has no active responsibility in this checkout")
 
-// AmbiguousResponsibilitiesError lists the active choices for a named assistant
-// in the current workspace.
 type AmbiguousResponsibilitiesError struct {
 	Choices []Responsibility
 }
@@ -24,9 +20,6 @@ func (e *AmbiguousResponsibilitiesError) Error() string {
 
 func (e *AmbiguousResponsibilitiesError) Unwrap() error { return ErrResponsibilityAmbiguous }
 
-// FollowUpByName resolves the exact assistant name and requires a single
-// active responsibility in this workspace. It continues that responsibility
-// under the same rules as FollowUpResponsibility.
 func (rt *Runtime) FollowUpByName(ctx context.Context, name, prompt string, opt ResponsibilityFollowUpOptions) (AssistantWork, inference.Result, error) {
 	var choices []Responsibility
 	err := rt.withHistory(ctx, func(s *history.Store, workspace string) error {

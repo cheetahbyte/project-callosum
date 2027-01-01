@@ -187,7 +187,6 @@ func TestCheckInRefusesBusyWorkspaceUntilExplicitResubmissionAndDedupesAcceptedI
 	writerGateway := newScripted(t, lifeStep(g))
 	var writer *lifeRun
 	clock.onSleep = func(time.Time, time.Duration) {
-		// The workspace must be available to a real run while the check-in waits.
 		writer = lifeStart(t, other, runtime.Request{Prompt: lifeHold, Model: writerGateway.model()}, g)
 	}
 	opt := runtime.CheckInOptions{

@@ -9,9 +9,6 @@ import (
 	"syscall"
 )
 
-// integrationDataDir verifies the trust boundary before history can create
-// anything. Check both the configured path's ancestors and the resolved
-// location: a link in the workspace must not choose the registry either.
 func integrationDataDir(path string, workspace os.FileInfo) (string, error) {
 	path = filepath.Clean(path)
 	for dir := path; ; dir = filepath.Dir(dir) {
@@ -58,9 +55,6 @@ func trustedIntegrationAncestors(base string, workspace os.FileInfo) bool {
 		if err != nil || !info.IsDir() || os.SameFile(info, workspace) || !ownedIntegrationDir(info) {
 			return false
 		}
-		// A sticky ancestor such as /tmp cannot move somebody else's
-		// existing child, which is independently checked. The base itself
-		// must not permit others to add files or preempt creation though.
 		if info.Mode().Perm()&0o022 != 0 && (dir == base || info.Mode()&os.ModeSticky == 0) {
 			return false
 		}

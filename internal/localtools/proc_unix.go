@@ -24,7 +24,6 @@ type Group struct {
 // not disarm it.
 const guardScript = "trap '' TERM; read _; kill -s KILL 0"
 
-// StartGroup starts an empty group. The caller must Kill it.
 func StartGroup(ctx context.Context) (*Group, error) {
 	r, w, err := os.Pipe()
 	if err != nil {
@@ -35,7 +34,7 @@ func StartGroup(ctx context.Context) (*Group, error) {
 	guard.Dir, guard.Env, guard.Stdin = "/", []string{}, r
 	guard.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	err = guard.Start()
-	_ = r.Close() // the guard holds its own copy
+	_ = r.Close()
 	if err != nil {
 		_ = w.Close()
 		return nil, err
@@ -53,18 +52,16 @@ func (g *Group) Join(cmd *exec.Cmd) {
 	}
 }
 
-// Signal sends sig to every process in g.
 func (g *Group) Signal(sig syscall.Signal) {
 	// ESRCH just means the group is already gone; there is nothing else to
 	// do if the kill fails. The unreaped guard keeps the ID ours.
 	_ = syscall.Kill(-g.guard.Process.Pid, sig)
 }
 
-// Kill kills every process left in g and reaps the guard.
 func (g *Group) Kill() {
 	g.Signal(syscall.SIGKILL)
 	_ = g.lifeline.Close()
-	_ = g.guard.Wait() // killed by the signal
+	_ = g.guard.Wait()
 }
 
 // ExitCode reports a signalled command as 128 plus the signal, like shells

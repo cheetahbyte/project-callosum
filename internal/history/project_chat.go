@@ -8,24 +8,18 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/history/internal/sqldb"
 )
 
-// ErrProjectChatHome requires a chat turn to use the project's original checkout.
 var ErrProjectChatHome = errors.New("open the project agent chat in its home checkout")
 
-// ErrProjectChatBound means this chat already has its own conversation.
 var ErrProjectChatBound = errors.New("the project agent chat is already established; reopen it and retry")
 
-// ErrProjectChatTakeover protects the permanent identity of a project agent chat.
 var ErrProjectChatTakeover = errors.New("a project agent chat cannot be taken over")
 
-// ErrProjectSessionAlreadyReported means a session reply turn was already accepted.
 var ErrProjectSessionAlreadyReported = errors.New("the project session already has a reply turn")
 
-// ProjectChat identifies one agent's permanent chat for a project.
 type ProjectChat struct {
 	ProjectID, ProjectName, ID, Name, Workspace, ConversationID string
 }
 
-// ProjectChats lists active membership across projects without opening any chat.
 func (s *Store) ProjectChats(ctx context.Context) ([]ProjectChat, error) {
 	rows, err := s.q.ListProjectAgentChats(ctx)
 	if err != nil {
@@ -38,7 +32,6 @@ func (s *Store) ProjectChats(ctx context.Context) ([]ProjectChat, error) {
 	return out, nil
 }
 
-// BeginProjectChat prepares a turn without binding a conversation until runtime admission.
 func (s *Store) BeginProjectChat(ctx context.Context, workspace, projectID, assistantID, requestID string) (AgentBrief, error) {
 	var b AgentBrief
 	err := s.writeTx(ctx, "prepare project chat", func(q *sqldb.Queries, now int64) (err error) {

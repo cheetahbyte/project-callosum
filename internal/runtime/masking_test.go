@@ -13,12 +13,6 @@ import (
 	"github.com/cheetahbyte/soma/pkg/wire"
 )
 
-// The masking policy and context_recall are tested in internal/inference
-// and their storage in internal/history. These tests prove the runtime's
-// part: masks reach the store with the request that sends them, later runs
-// send them masked again and recall the original from the store, and the
-// context view reports them, all without a command.
-
 const (
 	maskLimit  = 60000
 	maskRecall = "quote one.txt again"
@@ -29,8 +23,6 @@ var (
 	recallStart = regexp.MustCompile(`^\[Callosum recall: handle=[0-9a-f]{32} tool=code offset=\d+ bytes=\d+ total_bytes=\d+ (?:next_offset=(\d+)|end=true)\]\n`)
 )
 
-// lastPrompt returns the text of the last user message of req and whether
-// a tool result follows it.
 func lastPrompt(req wire.Request) (string, bool) {
 	for i := len(req.Messages) - 1; i >= 0; i-- {
 		m := req.Messages[i]
@@ -54,8 +46,6 @@ func resultOf(req wire.Request, callID string) string {
 	return ""
 }
 
-// maskStep reads one 20 KB file per turn ("read N.txt"), then reads the
-// first, masked result back page by page.
 func maskStep(_ int, req wire.Request) string {
 	prompt, afterTool := lastPrompt(req)
 	if name, ok := strings.CutPrefix(prompt, "read "); ok {
@@ -107,11 +97,6 @@ func contextEvents(seen *events) []inference.ContextInfo {
 	return out
 }
 
-// Under pressure a retained conversation masks its oldest large result
-// with the request that first sends it masked, reports that as progress,
-// records the mask without changing the original, and a later run sends it
-// masked again and reads the original back from the store with
-// context_recall. The context view counts the mask.
 func TestPressureMasksRecordsAndRecallsAcrossRuns(t *testing.T) {
 	rt, workspace, _ := host(t, runtime.Seams{})
 	files := maskFiles(t, workspace)
@@ -137,8 +122,6 @@ func TestPressureMasksRecordsAndRecallsAcrossRuns(t *testing.T) {
 		t.Fatalf("masked below the limit: %+v", got)
 	}
 	run(conv, "read two.txt")
-	// Two earlier results and a third one exceed the limit while the third
-	// turn works: the request after its read masks one.txt.
 	seen, third, _ := run(conv, "read three.txt")
 	turns, err := rt.Turns(t.Context(), conv)
 	if err != nil || len(turns) != 3 {
@@ -182,7 +165,6 @@ func TestPressureMasksRecordsAndRecallsAcrossRuns(t *testing.T) {
 	if res.Text != "recalled" {
 		t.Fatalf("recall answer = %q", res.Text)
 	}
-	// Recalled pages may push other results out; one.txt keeps its mask.
 	if turns, err := rt.Turns(t.Context(), conv); err != nil || turns[0].Replies[0].Calls[0].MaskedBy != maskingRequest {
 		t.Fatalf("one.txt lost or changed its mask: %v", err)
 	}
@@ -208,13 +190,11 @@ func TestPressureMasksRecordsAndRecallsAcrossRuns(t *testing.T) {
 	if recalled.String() != original {
 		t.Fatalf("recalled %d bytes, want the %d-byte original", recalled.Len(), len(original))
 	}
-	if len(reqs) != 3 { // recall offset 0, offset 16384, answer
+	if len(reqs) != 3 {
 		t.Fatalf("recall requests = %d", len(reqs))
 	}
 }
 
-// A skill can push a continuation over the cap. Admission and inference
-// must both account for the skill and mask the same retained result.
 func TestSkillPressureMasksRetainedResult(t *testing.T) {
 	h := newSkillsHost(t)
 	h.gateway = newScripted(t, maskStep)
@@ -242,9 +222,6 @@ func TestSkillPressureMasksRetainedResult(t *testing.T) {
 	}
 }
 
-// A continuation whose earlier turns cannot fit even with every eligible
-// result masked is refused before anything is recorded or sent, and the
-// context view says so.
 func TestPressureThatMaskingCannotRelieveIsRefused(t *testing.T) {
 	rt, workspace, _ := host(t, runtime.Seams{})
 	maskFiles(t, workspace)

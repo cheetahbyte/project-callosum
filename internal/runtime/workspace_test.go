@@ -10,11 +10,6 @@ import (
 	"github.com/cheetahbyte/soma/pkg/wire"
 )
 
-// While an agent run works in a workspace, a second agent run there, from
-// another runtime as another process would host it, is refused before
-// anything is recorded or sent, whatever starts it. A side question and a
-// follow-up to the live run are text-only and still work. Once the live run
-// ended, the refused request ID starts its run as if it was never sent.
 func TestBusyWorkspaceRefusesASecondAgentRunOnly(t *testing.T) {
 	rt, workspace, dataDir := host(t, runtime.Seams{})
 	g := lifeNewGate()
@@ -54,7 +49,6 @@ func TestBusyWorkspaceRefusesASecondAgentRunOnly(t *testing.T) {
 		t.Errorf("ended conversation turns = %d, %v; want 1", len(turns), err)
 	}
 
-	// Text-only interactions need no writer slot.
 	if res, side := lifeComplete(t, client, runtime.Request{Prompt: "a side question", Model: gateway.model(), AskDuring: live.RunID}); side.SideKind != runtime.SideQuestion || res.Text != "answer to a side question" {
 		t.Errorf("side question: %+v, %+v", side, res)
 	}
@@ -79,10 +73,6 @@ func TestBusyWorkspaceRefusesASecondAgentRunOnly(t *testing.T) {
 	}
 }
 
-// A client that resends the request ID of the run holding the workspace,
-// after losing its response, is told which run owns that ID, not that the
-// workspace is busy; a new request ID is still refused as busy. Neither
-// records or sends anything.
 func TestBusyWorkspaceRefusesAResentRequestIDAsDuplicate(t *testing.T) {
 	rt, workspace, dataDir := host(t, runtime.Seams{})
 	g := lifeNewGate()
@@ -125,16 +115,12 @@ func TestBusyWorkspaceRefusesAResentRequestIDAsDuplicate(t *testing.T) {
 	if done, err := run.finish(t, g); err != nil || done.Outcome != inference.OutcomeCompleted {
 		t.Fatalf("live run: %+v, %v", done, err)
 	}
-	// With the workspace free, the resend is refused by admission, as
-	// TestLifeResentRequestIDIsRefusedAsDuplicate covers in full.
 	_, err := client.Run(deadline(t), original, nil)
 	if refusal := lifeRefusal(t, err, runtime.RefusedDuplicate); refusal.RunID != live.RunID || refusal.Outcome != "completed" {
 		t.Errorf("refusal after the run = %+v", refusal)
 	}
 }
 
-// A continuation of an ended conversation and a handoff are agent runs with
-// every tool, like a new prompt; nothing of an earlier run decides that.
 func TestContinuationAndHandoffAreAgentRuns(t *testing.T) {
 	rt, _, _ := host(t, runtime.Seams{})
 	gateway := newScripted(t, func(_ int, req wire.Request) string { return answer("answer to " + lastText(req)) })

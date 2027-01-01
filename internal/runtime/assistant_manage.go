@@ -11,17 +11,10 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/history"
 )
 
-// Assistant management for clients that hold stable IDs instead of names,
-// such as one that shows several runtimes (ADR 0015). Nothing here starts work.
-
-// ErrAssistantTextInvalid refuses instructions or memory that would not fit
-// the assistant's files.
 var ErrAssistantTextInvalid = history.ErrInvalid
 
-// ErrAssistantMemoryChanged means another writer changed the notes.
 var ErrAssistantMemoryChanged = history.ErrAssistantMemoryChanged
 
-// SetAssistantMemory refuses stale edits, including clears.
 func (rt *Runtime) SetAssistantMemory(ctx context.Context, id, text, revision string) error {
 	store, err := rt.openStore(ctx)
 	if err != nil {
@@ -31,10 +24,8 @@ func (rt *Runtime) SetAssistantMemory(ctx context.Context, id, text, revision st
 	return store.SetAssistantMemory(ctx, id, text, revision)
 }
 
-// AssistantProfileView is a saved profile with the skills the assistant can use.
 type AssistantProfileView struct {
 	AssistantProfile
-	// Available are the usable skills of the user home.
 	Available []string `json:"available"`
 }
 
@@ -53,8 +44,6 @@ func (rt *Runtime) ReadAssistantProfile(ctx context.Context, id string) (Assista
 	return view, nil
 }
 
-// activeAssistantName resolves an ID. A name stays reserved for its
-// assistant, so it still means the same one in a later call.
 func (rt *Runtime) activeAssistantName(ctx context.Context, id string) (string, error) {
 	active, err := rt.Assistants(ctx)
 	if err != nil {
@@ -83,8 +72,6 @@ func (rt *Runtime) RemoveAssistantByID(ctx context.Context, id string) (Assistan
 	return rt.RemoveAssistant(ctx, name)
 }
 
-// EndAssistantResponsibility is EndResponsibility for one of assistantID's
-// own responsibilities; another's is ErrResponsibilityNotFound.
 func (rt *Runtime) EndAssistantResponsibility(ctx context.Context, assistantID, responsibilityID string) (Responsibility, error) {
 	v, err := rt.InspectAssistant(ctx, assistantID)
 	if err != nil {
@@ -125,9 +112,6 @@ const managedDefinitions = "integrations"
 
 var errDefinitionStorage = errors.New("could not store the MCP definition")
 
-// AddIntegrationDefinition registers the MCP server that definition, the
-// content of a definition file, describes. The runtime keeps a private copy,
-// which Integrations deletes when the integration is removed. It starts nothing.
 func (rt *Runtime) AddIntegrationDefinition(ctx context.Context, definition []byte) (IntegrationsView, error) {
 	if _, err := rt.Integrations(ctx, "list", "", ""); err != nil {
 		return IntegrationsView{}, err
@@ -168,8 +152,6 @@ func writeNew(dir *os.Root, name string, data []byte) error {
 	return errors.Join(err, f.Sync(), f.Close())
 }
 
-// removeIntegration forgets a registration and deletes the definition if it
-// is a copy the runtime made; a file the user registered stays.
 func (rt *Runtime) removeIntegration(ctx context.Context, store *history.Store, name string) error {
 	entries, err := store.MCPIntegrations(ctx)
 	if err != nil {

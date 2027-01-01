@@ -47,9 +47,6 @@ func checkPrivate(path string, directory bool) error {
 	return nil
 }
 
-// LockState takes the owner lock of a private state directory, or fails at
-// once. The lock covers both socket replacement and modifications to pairing state.
-// Never unlink the lock file: another owner could lock a different inode.
 func LockState(dir string) (*os.File, error) {
 	lock, err := os.OpenFile(filepath.Join(dir, "owner.lock"), os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0o600) //nolint:gosec // operator-owned private state directory
 	if err != nil {

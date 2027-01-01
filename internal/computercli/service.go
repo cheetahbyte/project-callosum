@@ -19,7 +19,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/computer/control"
 )
 
-// Tests substitute a manager so the CLI never installs a real service.
 var manageBackground = background.Manage
 
 func init() {

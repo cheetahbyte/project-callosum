@@ -16,64 +16,49 @@ import (
 const ReadVersion = 1
 
 type (
-	// ConversationsView lists the saved conversations of the workspace,
-	// most recently updated first.
 	ConversationsView struct {
 		Version       int                `json:"version"`
 		Conversations []ConversationItem `json:"conversations"`
 	}
 	ConversationItem struct {
 		ID      string    `json:"id"`
-		State   string    `json:"state"` // outcome of the latest turn, or "unfinished"
+		State   string    `json:"state"`
 		Updated time.Time `json:"updated"`
 	}
 
-	// ConversationView is one conversation with its turns in order. Each
-	// field holds its text exactly, newlines included.
 	ConversationView struct {
-		Version int    `json:"version"`
-		ID      string `json:"id"`
-		// Machine is the saved selector: local, COMPUTER/WORKSPACE, or empty
-		// for a conversation that never chose one.
+		Version   int            `json:"version"`
+		ID        string         `json:"id"`
 		Machine   string         `json:"machine,omitempty"`
 		Turns     []TurnItem     `json:"turns"`
-		Subagents []SubagentItem `json:"subagents,omitzero"` // nil if unavailable; otherwise parent-first
-		// Context is nil when the saved turns cannot be measured.
-		Context *ContextUsage `json:"context,omitempty"`
+		Subagents []SubagentItem `json:"subagents,omitzero"`
+		Context   *ContextUsage  `json:"context,omitempty"`
 	}
-	// ContextUsage is how much of the context limit the earlier turns take
-	// up in the next continuation. Past the limit a continuation is refused
-	// unless masking old tool results relieves it.
 	ContextUsage struct {
 		Bytes int `json:"bytes"`
 		Limit int `json:"limit"`
 	}
-	// TurnItem is one prompt with its steering and answer. Outputs are the
-	// files the run attached to its reply, without paths; ReadReplyFile reads
-	// one by its position.
 	TurnItem struct {
 		Progress            *RunProgress         `json:"progress,omitempty"`
 		RunID               string               `json:"run_id"`
-		StartedAt           time.Time            `json:"started_at,omitzero"` // zero from hosts that do not report it
+		StartedAt           time.Time            `json:"started_at,omitzero"`
 		Prompt              string               `json:"prompt"`
 		Attachments         []AttachmentItem     `json:"attachments,omitempty"`
 		Outputs             ReplyFiles           `json:"outputs,omitempty"`
 		Steering            []SteeringItem       `json:"steering"`
-		Outcome             string               `json:"outcome"`           // a run outcome, a recovery disposition or "unfinished"
-		Failure             string               `json:"failure,omitempty"` // safe reason a run did not complete
+		Outcome             string               `json:"outcome"`
+		Failure             string               `json:"failure,omitempty"`
 		Answer              string               `json:"answer"`
 		CommentaryEnds      []int                `json:"commentary_ends,omitempty"`
 		ElapsedMS           *int64               `json:"elapsed_ms,omitempty"`
-		Activity            []string             `json:"activity,omitempty"` // the distinct tools of ActivitySummary
+		Activity            []string             `json:"activity,omitempty"`
 		ActivitySummary     []ActivityItem       `json:"activity_summary,omitempty"`
-		ChangedPaths        []string             `json:"changed_paths,omitempty"` // files the turn wrote with its tools, sorted and bounded
+		ChangedPaths        []string             `json:"changed_paths,omitempty"`
 		ProjectSession      *ProjectSessionItem  `json:"project_session,omitempty"`
 		ProjectSessions     []ProjectSessionItem `json:"project_sessions,omitempty"`
 		ProjectSessionReply bool                 `json:"project_session_reply,omitempty"`
-		// ProjectWork lists the work an assistant's main chat turn started.
-		ProjectWork []ProjectWorkItem `json:"project_work,omitempty"`
+		ProjectWork         []ProjectWorkItem    `json:"project_work,omitempty"`
 	}
-	// RunProgress describes the current operation without its arguments or output.
 	RunProgress struct {
 		Tool         string    `json:"tool,omitempty"`
 		Action       string    `json:"action,omitempty"`
@@ -91,48 +76,39 @@ type (
 		Failed  int    `json:"failed"`
 		Unknown int    `json:"unknown"`
 	}
-	// AttachmentItem is a file sent with a prompt, as stored at Path, or one
-	// attached to a reply, which has no Path.
 	AttachmentItem struct {
 		Name  string `json:"name"`
 		MIME  string `json:"mime"`
 		Size  int64  `json:"size"`
 		Path  string `json:"path"`
-		Image bool   `json:"image"` // the model was sent the image itself; for a reply, it can be shown as an image
+		Image bool   `json:"image"`
 	}
-	// ProjectWorkItem is one assignment started from an assistant's main chat.
 	ProjectWorkItem struct {
 		ProjectID      string `json:"project_id"`
 		ProjectName    string `json:"project_name"`
-		Workspace      string `json:"workspace"` // the checkout the work ran in
+		Workspace      string `json:"workspace"`
 		ConversationID string `json:"conversation_id"`
 		RunID          string `json:"run_id"`
-		Outcome        string `json:"outcome"` // completed, failed, cancelled, running, or unknown
+		Outcome        string `json:"outcome"`
 	}
-	// ProjectSessionItem is the separate work session started by a project chat turn.
 	ProjectSessionItem struct {
 		ConversationID string `json:"conversation_id"`
 		RunID          string `json:"run_id"`
-		Outcome        string `json:"outcome"` // completed, failed, cancelled, running, or unknown
+		Outcome        string `json:"outcome"`
 	}
-	// SteeringItem is one steering message of a turn.
 	SteeringItem struct {
-		State   string `json:"state"` // pending, delivered or undelivered
+		State   string `json:"state"`
 		Content string `json:"content"`
 	}
 
-	// RunView is the work history of one run.
 	RunView struct {
 		Version int     `json:"version"`
 		Run     RunItem `json:"run"`
 	}
-	// RunItem mirrors RunRecord. Outcome is empty for a run without a
-	// terminal outcome: then Recovery holds its recovery decision, or is
-	// nil when none is recorded yet (Live tells whether it still runs).
 	RunItem struct {
 		RunID          string        `json:"run_id"`
 		ConversationID string        `json:"conversation_id"`
-		State          string        `json:"state"` // the last stored state
+		State          string        `json:"state"`
 		Outcome        string        `json:"outcome"`
 		Live           bool          `json:"live"`
 		Initiator      string        `json:"initiator"`
@@ -142,7 +118,7 @@ type (
 		Model          string        `json:"model"`
 		StartedAt      time.Time     `json:"started_at"`
 		FinishedAt     *time.Time    `json:"finished_at"`
-		Tools          bool          `json:"tools"` // an agent run; false is a text-only run
+		Tools          bool          `json:"tools"`
 		Retained       bool          `json:"retained"`
 		FollowsRunID   string        `json:"follows_run_id"`
 		SideOf         string        `json:"side_of"`
@@ -150,7 +126,7 @@ type (
 		HandoffOf      string        `json:"handoff_of"`
 		DelegatedBy    string        `json:"delegated_by"`
 		Depth          int           `json:"depth"`
-		LegacyGrant    *LegacyGrant  `json:"legacy_grant"` // history of a run recorded before ADR 0011; enables nothing
+		LegacyGrant    *LegacyGrant  `json:"legacy_grant"`
 		Requests       []RequestItem `json:"requests"`
 		Operations     []OpItem      `json:"operations"`
 		Changes        []ChangeItem  `json:"changes"`
@@ -159,7 +135,6 @@ type (
 		Children       []ChildItem   `json:"children"`
 		Recovery       *RecoveryItem `json:"recovery"`
 	}
-	// LegacyGrant is the stored grant of a run recorded before ADR 0011.
 	LegacyGrant struct {
 		ID      string `json:"id"`
 		Mode    string `json:"mode"`
@@ -167,10 +142,8 @@ type (
 		Root    string `json:"root"`
 		Bounded bool   `json:"bounded"`
 	}
-	// RequestItem is a model request. A nil token count is missing, which
-	// is not zero. Outcome is empty while unfinished.
 	RequestItem struct {
-		Seq          int64  `json:"seq"` // record order across requests, operations and changes
+		Seq          int64  `json:"seq"`
 		ID           string `json:"id"`
 		Number       int    `json:"number"`
 		Outcome      string `json:"outcome"`
@@ -181,8 +154,6 @@ type (
 		CacheRead    *int64 `json:"cache_read"`
 		CacheWrite   *int64 `json:"cache_write"`
 	}
-	// OpItem is a tool operation. Outcome is empty while unsettled; Effect
-	// "unknown" means it may or may not have taken effect.
 	OpItem struct {
 		Seq         int64  `json:"seq"`
 		ID          string `json:"id"`
@@ -195,8 +166,6 @@ type (
 		ShellStatus string `json:"shell_status"`
 		ExitCode    *int   `json:"exit_code"`
 	}
-	// ChangeItem is a confirmed workspace change. Before is nil for a
-	// created file.
 	ChangeItem struct {
 		Seq         int64       `json:"seq"`
 		OperationID string      `json:"operation_id"`
@@ -209,8 +178,6 @@ type (
 		SHA256 string `json:"sha256"`
 		Size   int64  `json:"size"`
 	}
-	// CallItem is a call of a committed reply with its derived state:
-	// confirmed, unknown, not_started or refused.
 	CallItem struct {
 		Position    int    `json:"position"`
 		CallID      string `json:"call_id"`
@@ -219,7 +186,6 @@ type (
 		OperationID string `json:"operation_id"`
 		Path        string `json:"path"`
 	}
-	// SteerMeta is a steering message of the run, without its text.
 	SteerMeta struct {
 		ID        string `json:"id"`
 		State     string `json:"state"`
@@ -231,17 +197,13 @@ type (
 		Outcome string `json:"outcome"`
 		Notice  string `json:"notice"`
 	}
-	// RecoveryItem is the recovery decision of a run that ended without a
-	// terminal outcome.
 	RecoveryItem struct {
-		Disposition string `json:"disposition"` // interrupted or stopped
+		Disposition string `json:"disposition"`
 		Confirmed   int    `json:"confirmed"`
 		Unknown     int    `json:"unknown"`
 		NotStarted  int    `json:"not_started"`
 	}
 
-	// ChangesView lists the recorded changes of one workspace file, oldest
-	// first.
 	ChangesView struct {
 		Version int              `json:"version"`
 		Changes []PathChangeItem `json:"changes"`
@@ -268,8 +230,6 @@ func (rt *Runtime) ReadConversations(ctx context.Context) (ConversationsView, er
 	return view, nil
 }
 
-// ReadConversation is Turns of conversation id (or a unique prefix of at
-// least four characters) as a client read view, with the full ID.
 func (rt *Runtime) ReadConversation(ctx context.Context, id string) (ConversationView, error) {
 	store, workspace, err := rt.openHistory(ctx)
 	if err != nil {
@@ -309,7 +269,7 @@ func readConversation(ctx context.Context, store *history.Store, workspace, id s
 	view := ConversationView{Version: ReadVersion, ID: id, Machine: machine, Turns: make([]TurnItem, 0, len(turns)), Subagents: subagents, Context: usage}
 	for i, t := range turns {
 		if t.ProjectSessionReply && (t.Outcome != "completed" || strings.TrimSpace(t.Answer) == "") {
-			continue // a failed attempt is not an assistant reply
+			continue
 		}
 		steering := make([]SteeringItem, len(t.Steering))
 		for j, s := range t.Steering {
@@ -364,8 +324,6 @@ func readRunProgress(ctx context.Context, store *history.Store, live string) (*R
 	return &RunProgress{Tool: p.Tool, Action: p.Action, Requesting: p.Requesting, LastActivity: p.LastActivity.UTC()}, nil
 }
 
-// contextUsage measures the saved turns of conversation id as Context does.
-// A record that cannot be continued has no usage; it can still be read.
 func contextUsage(ctx context.Context, store *history.Store, workspace, id string) (*ContextUsage, error) {
 	turns, err := store.Show(ctx, workspace, id)
 	if err != nil {

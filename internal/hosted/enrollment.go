@@ -12,7 +12,7 @@ import (
 // handleInviteClient creates an invitation in the registry that serves the
 // network listener, so the device redeems it from this same process.
 func (h *Host) handleInviteClient(w http.ResponseWriter, req *http.Request) {
-	w.Header().Set("Cache-Control", "no-store") // the response carries a secret
+	w.Header().Set("Cache-Control", "no-store")
 	name, ok := h.decodeClientName(w, req)
 	if !ok {
 		return

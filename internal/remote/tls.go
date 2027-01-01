@@ -24,15 +24,10 @@ import (
 
 const fingerprintPrefix = "sha256:"
 
-// ErrPlaintextRefused reports a listen address that would carry
-// credentials in clear beyond this machine.
 var ErrPlaintextRefused = errors.New("plaintext is allowed only on a loopback address")
 
-// ErrPinMismatch reports a server certificate other than the enrolled one.
 var ErrPinMismatch = errors.New("server certificate does not match the enrolled fingerprint")
 
-// Listener is a TCP listener opened by Listen under the remote transport policy.
-// Its zero value is not usable.
 type Listener struct {
 	listener net.Listener
 }
@@ -47,9 +42,6 @@ func (l *Listener) Close() error { return l.listener.Close() }
 
 func (l *Listener) Addr() net.Addr { return l.listener.Addr() }
 
-// Listen opens the network listener. With a nil config it serves plaintext,
-// which it refuses unless address is a loopback IP address; a host name or
-// an empty host is not loopback. Otherwise the listener serves TLS.
 func Listen(ctx context.Context, address string, config *tls.Config) (*Listener, error) {
 	if config == nil {
 		host, _, err := net.SplitHostPort(address)
@@ -75,10 +67,6 @@ func ServerTLS(cert tls.Certificate) *tls.Config {
 	return &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{cert}}
 }
 
-// LoadOrCreateCertificate loads the runtime's certificate and private key
-// from two PEM files, or creates a self-signed pair when neither exists.
-// The certificate must stay the same across restarts: clients pin it. A
-// user may place their own pair at the same paths.
 func LoadOrCreateCertificate(certPath, keyPath string) (tls.Certificate, error) {
 	_, certErr := os.Stat(certPath)
 	_, keyErr := os.Stat(keyPath)
@@ -87,8 +75,6 @@ func LoadOrCreateCertificate(certPath, keyPath string) (tls.Certificate, error) 
 		if err != nil {
 			return tls.Certificate{}, err
 		}
-		// The key goes first: a certificate without its key would be
-		// reported as a broken pair on the next start, not replaced.
 		if err := writeFileAtomic(keyPath, keyPEM); err != nil {
 			return tls.Certificate{}, fmt.Errorf("store runtime key: %w", err)
 		}
@@ -103,10 +89,6 @@ func LoadOrCreateCertificate(certPath, keyPath string) (tls.Certificate, error) 
 	return cert, nil
 }
 
-// generateCertificate creates a self-signed ECDSA P-256 certificate.
-// Clients identify it by fingerprint, so its names and validity period
-// carry no trust; the period is long because replacing the certificate
-// means enrolling every client again.
 func generateCertificate(now time.Time) (certPEM, keyPEM []byte, err error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -139,8 +121,6 @@ func generateCertificate(now time.Time) (certPEM, keyPEM []byte, err error) {
 	return certPEM, keyPEM, nil
 }
 
-// Fingerprint returns the pin of a certificate: "sha256:" and the hex
-// SHA-256 of its DER encoding.
 func Fingerprint(cert tls.Certificate) (string, error) {
 	if len(cert.Certificate) == 0 {
 		return "", errors.New("no certificate")
@@ -149,8 +129,6 @@ func Fingerprint(cert tls.Certificate) (string, error) {
 	return fingerprintPrefix + hex.EncodeToString(sum[:]), nil
 }
 
-// pinnedTLS returns a client configuration that accepts exactly the
-// certificate with the given fingerprint.
 func pinnedTLS(fingerprint string) (*tls.Config, error) {
 	digits, ok := strings.CutPrefix(fingerprint, fingerprintPrefix)
 	want, err := hex.DecodeString(digits)
@@ -158,11 +136,7 @@ func pinnedTLS(fingerprint string) (*tls.Config, error) {
 		return nil, errors.New("certificate fingerprint must be \"sha256:\" and 64 hex digits")
 	}
 	return &tls.Config{
-		MinVersion: tls.VersionTLS13,
-		// The runtime's certificate is self-signed with no CA to chain to,
-		// so the chain and name checks are replaced by a stricter one:
-		// VerifyConnection accepts only the enrolled certificate. The
-		// handshake still proves that the server holds its private key.
+		MinVersion:         tls.VersionTLS13,
 		InsecureSkipVerify: true, //nolint:gosec // G402: replaced by the pin check in VerifyConnection.
 		VerifyConnection: func(state tls.ConnectionState) error {
 			if len(state.PeerCertificates) == 0 {

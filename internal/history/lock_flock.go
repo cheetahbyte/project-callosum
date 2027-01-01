@@ -54,7 +54,7 @@ func lockTryAs(root *os.Root, name string, how int) (*os.File, error) {
 		return nil, err
 	}
 	if err := flock(f, how); err != nil {
-		_ = f.Close() // the lock error is the one to report
+		_ = f.Close()
 		if errors.Is(err, syscall.EWOULDBLOCK) {
 			return nil, fmt.Errorf("history: %w", ErrConflict)
 		}
@@ -63,17 +63,12 @@ func lockTryAs(root *os.Root, name string, how int) (*os.File, error) {
 	return f, nil
 }
 
-// lockBusy, when set by a test, is called after each busy attempt of
-// lockWait.
 var lockBusy func(name string)
 
-// lockWait polls for the lock until ctx ends or wait passes, then fails
-// with busy.
 func lockWait(ctx context.Context, root *os.Root, name string, wait time.Duration, busy error) (*os.File, error) {
 	return lockWaitAs(ctx, root, name, syscall.LOCK_EX, wait, busy)
 }
 
-// lockShared is lockWait for a lock that excludes only exclusive ones.
 func lockShared(ctx context.Context, root *os.Root, name string, wait time.Duration, busy error) (*os.File, error) {
 	return lockWaitAs(ctx, root, name, syscall.LOCK_SH, wait, busy)
 }
@@ -92,19 +87,19 @@ func lockWaitAs(ctx context.Context, root *os.Root, name string, how int, wait t
 			return f, nil
 		}
 		if !errors.Is(err, syscall.EWOULDBLOCK) {
-			_ = f.Close() // the lock error is the one to report
+			_ = f.Close()
 			return nil, fmt.Errorf("history: cannot lock %s: %w", name, ErrStorage)
 		}
 		if lockBusy != nil {
 			lockBusy(name)
 		}
 		if time.Now().After(deadline) {
-			_ = f.Close() // the lock error is the one to report
+			_ = f.Close()
 			return nil, fmt.Errorf("history: %w", busy)
 		}
 		select {
 		case <-ctx.Done():
-			_ = f.Close() // the lock error is the one to report
+			_ = f.Close()
 			return nil, fmt.Errorf("history: %w", ctx.Err())
 		case <-time.After(5 * time.Millisecond):
 		}

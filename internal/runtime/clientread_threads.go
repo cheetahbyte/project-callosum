@@ -12,13 +12,11 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/workspace"
 )
 
-// ThreadsView lists the top-level conversations of the local checkout family.
 type ThreadsView struct {
 	Version int          `json:"version"`
 	Threads []ThreadItem `json:"threads"`
 }
 
-// ThreadItem summarizes one conversation in its original checkout.
 type ThreadItem struct {
 	Progress      RunProgress `json:"progress,omitzero"`
 	ID            string      `json:"id"`
@@ -27,10 +25,9 @@ type ThreadItem struct {
 	OriginalTitle string      `json:"original_title,omitempty"`
 	State         string      `json:"state"`
 	Updated       time.Time   `json:"updated"`
-	SideOf        string      `json:"side_of,omitempty"` // the conversation a side chat was opened beside, from ReadThreads
+	SideOf        string      `json:"side_of,omitempty"`
 }
 
-// ReadThreads lists saved threads, newest first.
 func (rt *Runtime) ReadThreads(ctx context.Context) (ThreadsView, error) {
 	store, dir, err := rt.openHistory(ctx)
 	if err != nil {

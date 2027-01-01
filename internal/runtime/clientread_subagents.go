@@ -6,12 +6,9 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/history"
 )
 
-// SubagentItem describes a durable delegation, with its original brief and
-// direct parent. A run without an outcome, recovery decision or live owner
-// has status "unknown".
 type SubagentItem struct {
 	RunID       string `json:"run_id"`
-	Name        string `json:"name"` // a friendly label, not unique
+	Name        string `json:"name"`
 	ParentRunID string `json:"parent_run_id"`
 	Brief       string `json:"brief"`
 	Depth       int    `json:"depth"`

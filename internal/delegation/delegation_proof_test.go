@@ -19,7 +19,7 @@ func ProofSpend(requests, limit int, deadline, now time.Time) {
 	hasBudget := limit == 0 || requests < limit
 
 	proof.Assert((err == nil) == (!expired && hasBudget))
-	proof.Assert(errors.Is(err, delegation.ErrDeadline) == expired) // deadline wins over limit
+	proof.Assert(errors.Is(err, delegation.ErrDeadline) == expired)
 	proof.Assert(errors.Is(err, delegation.ErrLimit) == (!expired && !hasBudget))
 }
 

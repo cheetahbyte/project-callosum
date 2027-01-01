@@ -15,21 +15,17 @@ import (
 	"github.com/cheetahbyte/soma/pkg/soma"
 )
 
-// fakeStore is a Recorder that logs every call, together with handler calls
-// noted through it, and can fail or run a hook at a chosen step such as
-// "begin-op 2" (the second BeginOperation).
 type fakeStore struct {
-	mu      sync.Mutex
-	log     []string
-	counts  map[string]int
-	failAt  string
-	steerAt string // this step records nothing and reports pending steering
-	hooks   map[string]func()
-	starts  []RequestStart
-	reqEnds []RequestEnd
-	intents []OperationIntent
-	opEnds  []OperationEnd
-	// cancelledCtx is set when any call received a cancelled context.
+	mu           sync.Mutex
+	log          []string
+	counts       map[string]int
+	failAt       string
+	steerAt      string
+	hooks        map[string]func()
+	starts       []RequestStart
+	reqEnds      []RequestEnd
+	intents      []OperationIntent
+	opEnds       []OperationEnd
 	cancelledCtx bool
 }
 
@@ -81,7 +77,7 @@ func (s *fakeStore) FinishRequest(ctx context.Context, r RequestEnd) error {
 
 func (s *fakeStore) BeginOperation(ctx context.Context, o OperationIntent) error {
 	entry := fmt.Sprintf("begin-op %s %s %s path=%s", o.CallID, o.Name, o.Decision, o.Path)
-	if o.Parent != "" { // a nested call's ID is generated
+	if o.Parent != "" {
 		entry = fmt.Sprintf("begin-op nested %d %s %s", o.Position, o.Name, o.Decision)
 	}
 	return s.step(ctx, "begin-op", entry, func() { s.intents = append(s.intents, o) })
@@ -108,8 +104,6 @@ func (s *fakeStore) entries() []string {
 	return append([]string(nil), s.log...)
 }
 
-// handlerFor answers calls like a workspace handler, noting each call in the
-// store's log so its order relative to the recorder is visible.
 func handlerFor(s *fakeStore) *handler {
 	return &handler{fn: func(ctx context.Context, name string, args json.RawMessage) (string, error) {
 		s.note("call " + name)
@@ -185,7 +179,6 @@ func TestDurableRecordsEachStepAroundDispatch(t *testing.T) {
 		"finish-request completed reported stop usage=nil",
 	})
 
-	// Records correlate with each other and with live progress.
 	if s.starts[0].RequestID != res.RequestID || s.reqEnds[0].RequestID != res.RequestID || s.starts[1].RequestID == res.RequestID || s.reqEnds[1].RequestID != s.starts[1].RequestID {
 		t.Fatalf("request IDs: starts %+v ends %+v run %s", s.starts, s.reqEnds, res.RequestID)
 	}
@@ -316,7 +309,7 @@ func TestDurableOperationSettlementFailureStopsTheRun(t *testing.T) {
 	s := newFakeStore()
 	s.failAt = "finish-op 1"
 	ctx, cancel := deadlineCtx(t, 5*time.Second)
-	s.hooks["finish-op 1"] = cancel // the store failure wins over a concurrent cancellation
+	s.hooks["finish-op 1"] = cancel
 	h := handlerFor(s)
 	res, err := RunDurable(ctx, f.config(), "go", nil, Durable{RunID: "r", Call: h.call, Recorder: s})
 	if err != nil {

@@ -16,10 +16,6 @@ import (
 
 var fileOptions = &syntax.FileOptions{Set: true, While: true, TopLevelControl: true, GlobalReassign: true}
 
-// evaluate runs script in this process, which is a worker. call performs a
-// nested call through the host, and emit sends printed text to it. steps
-// reports a script stopped at the step limit; otherwise err is the host's
-// refusal to go on or the script's own failure with its position.
 func evaluate(script string, tools []Tool, limits Limits, call func(string, json.RawMessage) (string, bool, error), batch func([]Invocation) ([]Outcome, error), emit func(string, bool)) (bool, error) {
 	out := &output{limit: limits.OutputBytes, emit: emit}
 	members := starlark.StringDict{}

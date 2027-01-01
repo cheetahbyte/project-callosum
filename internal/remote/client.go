@@ -10,27 +10,15 @@ import (
 	"github.com/coder/websocket"
 )
 
-// Enrollment is what a client needs to reach one runtime. Registry.Pair
-// returns it without a fingerprint; the host adds the fingerprint of its
-// certificate before showing it. It contains the secret: show it once and
-// carry it to the client over a trusted channel.
 type Enrollment struct {
 	Name        string `json:"name"`
 	Token       string `json:"token"`
-	Fingerprint string `json:"fingerprint"` // see Fingerprint
+	Fingerprint string `json:"fingerprint"`
 	// Address is the runtime's HOST:PORT, without a scheme. Redeeming an
 	// invitation sets it; Registry.Pair does not know it.
 	Address string `json:"address,omitempty"`
 }
 
-// HTTPClient returns a client that reaches only the enrolled runtime. It
-// requires https and a server certificate matching the fingerprint, adds
-// the Authorization header itself, and never follows a redirect. When the
-// certificate does not match, the handshake fails and nothing of the
-// request, the header included, is sent.
-//
-// An enrollment without a fingerprint is refused: the client never learns
-// the certificate from the connection it is about to trust.
 func (e Enrollment) HTTPClient() (*http.Client, error) {
 	if !strings.HasPrefix(e.Token, tokenPrefix) {
 		return nil, errors.New("enrollment has no client token")
@@ -47,7 +35,6 @@ func (e Enrollment) HTTPClient() (*http.Client, error) {
 			// only, so that the same transport can upgrade to a WebSocket.
 			base: &http.Transport{TLSClientConfig: config, Proxy: nil},
 		},
-		// A redirect could name another host; the token is for this one.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}, nil
 }
@@ -59,7 +46,6 @@ type authTransport struct {
 
 func (t *authTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req.URL.Scheme != "https" {
-		// Only a TLS connection is checked against the pin.
 		return nil, fmt.Errorf("refusing to send a client credential over %q: https is required", req.URL.Scheme)
 	}
 	req = req.Clone(req.Context())
@@ -79,6 +65,4 @@ func DialWebSocket(ctx context.Context, client *http.Client, url string) (*webso
 	return websocket.Dial(ctx, url, &websocket.DialOptions{HTTPClient: client})
 }
 
-// CloseIdleConnections closes the idle pinned connections, so that
-// http.Client.CloseIdleConnections reaches them.
 func (t *authTransport) CloseIdleConnections() { t.base.CloseIdleConnections() }

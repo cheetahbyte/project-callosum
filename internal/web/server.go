@@ -18,7 +18,6 @@ import (
 
 const policy = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
-// Server is one foreground API adapter. Closing it does not stop the host.
 type Server struct {
 	http   *http.Server
 	origin string
@@ -26,9 +25,6 @@ type Server struct {
 	err    error // published by closing done
 }
 
-// Listen starts an HTTP adapter on a literal loopback IP and port (0 selects
-// a free port). The token is 32 random bytes encoded as hex. The caller owns
-// the token and the hosted client. Canceling ctx closes the adapter, not its runs.
 func Listen(ctx context.Context, address, token string, c *client.Client) (*Server, error) {
 	addr, err := netip.ParseAddrPort(address)
 	if err != nil || !addr.Addr().IsLoopback() || addr.Addr().Zone() != "" {
@@ -64,13 +60,10 @@ func Listen(ctx context.Context, address, token string, c *client.Client) (*Serv
 	return s, nil
 }
 
-// URL returns the only origin and Host the adapter accepts.
 func (s *Server) URL() string { return s.origin }
 
-// Close stops the listener and HTTP connections, without canceling work.
 func (s *Server) Close() error { return s.http.Close() }
 
-// Wait waits for the listener to stop. Normal closure returns nil.
 func (s *Server) Wait() error { <-s.done; return s.err }
 
 type adapter struct {

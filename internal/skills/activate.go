@@ -8,14 +8,10 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 )
 
-// MaxActive is the most skills one run may activate.
 const MaxActive = 4
 
-// ErrSelection is wrapped by CheckNames for a selection no run accepts.
 var ErrSelection = errors.New("invalid skill selection")
 
-// CheckNames enforces the selection policy for one run: at most MaxActive
-// distinct valid names. It reads nothing.
 func CheckNames(names []string) error {
 	if len(names) > MaxActive {
 		return fmt.Errorf("%w: more than %d skills", ErrSelection, MaxActive)
@@ -31,9 +27,6 @@ func CheckNames(names []string) error {
 	return nil
 }
 
-// ActivationError says why a named skill cannot be activated. Nothing
-// should be sent: a skill the user named that cannot be sent would silently
-// change the task.
 type ActivationError struct {
 	Name string
 	// Skill is the skill that was found but is unusable (Unusable set), or
@@ -54,17 +47,10 @@ func (e *ActivationError) Error() string {
 	return fmt.Sprintf("skill %s source=%s path=%s cannot be used: reason=%s", e.Name, e.Skill.Source, e.Skill.Path, e.Skill.Unusable)
 }
 
-// Activate checks names with CheckNames and loads each skill, in order,
-// with the precedence of Load. Every returned skill is usable and carries
-// its Body. It fails on the first unknown or unusable skill with an
-// *ActivationError, and returns no partial selection. Activation reads
-// files only: it runs nothing and grants nothing.
 func Activate(r Roots, names []string) ([]Skill, error) {
 	return activate(r, names, SourceUser, SourceProject)
 }
 
-// ActivateUser is Activate restricted to the user root, irrespective of the
-// presence of a workspace copy.
 func ActivateUser(home string, names []string) ([]Skill, error) {
 	return activate(Roots{Home: home}, names, SourceUser)
 }
@@ -90,9 +76,6 @@ func activate(r Roots, names []string, sources ...string) ([]Skill, error) {
 	return out, nil
 }
 
-// ForRun is the run input of activated skills, in order, for
-// inference.Durable.Skills or inference.Tools.Skills, which label them as
-// untrusted instructions in the system prompt.
 func ForRun(active []Skill) []inference.Skill {
 	out := make([]inference.Skill, len(active))
 	for i, s := range active {

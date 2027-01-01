@@ -9,8 +9,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/requestid"
 )
 
-// RequestedWorkspace finds the checkout of an accepted request, for placement
-// retries. Duplicate must still verify that the request's input matches.
 func (s *Store) RequestedWorkspace(ctx context.Context, request string) (string, error) {
 	rows, err := s.q.ClientRequest(ctx, nullString(requestid.Key(ctx, request)))
 	if err != nil {
@@ -22,8 +20,6 @@ func (s *Store) RequestedWorkspace(ctx context.Context, request string) (string,
 	return rows[0].Workspace, nil
 }
 
-// ConversationMachine returns the resolved selector of a saved conversation.
-// A blank selector represents history without an explicit machine pin.
 func (s *Store) ConversationMachine(ctx context.Context, workspace, conversation string) (string, error) {
 	id, err := s.resolve(ctx, workspace, conversation)
 	if err != nil {
@@ -90,7 +86,6 @@ func saveConversationSettings(ctx context.Context, q *sqldb.Queries, p *Pending,
 	return nil
 }
 
-// ConversationPlacement reads the exact conversation's checkout and launch choice.
 func (s *Store) ConversationPlacement(ctx context.Context, id string) (checkout, choice string, err error) {
 	row, err := s.q.LatestConversationTarget(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {

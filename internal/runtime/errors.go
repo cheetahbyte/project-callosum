@@ -6,7 +6,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 )
 
-// RefusalReason names why a request was not admitted.
 type RefusalReason string
 
 const (
@@ -27,16 +26,11 @@ const (
 	RefusedSkill            RefusalReason = "skill"
 )
 
-// RefusalError reports that a request was valid but not admitted. Nothing was
-// sent to a model and no run started. Only the fields its Reason names are
-// set; every text is safe to show.
 type RefusalError struct {
-	Reason RefusalReason
-	// Conversation and HandoffOf are as the request named them.
-	Conversation string
-	HandoffOf    string
-	RunID        string
-	// ConversationID and Outcome describe a duplicate's earlier run.
+	Reason         RefusalReason
+	Conversation   string
+	HandoffOf      string
+	RunID          string
 	ConversationID string
 	Outcome        string
 	Detail         string

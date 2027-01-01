@@ -8,10 +8,6 @@ import (
 const TimelineLimit = 200
 
 type (
-	// TimelineView lists the saved runs of the workspace across all its
-	// conversations, most recently started first, at most TimelineLimit.
-	// Truncated reports that older runs exist. It reads the stored runs,
-	// not what a client has seen.
 	TimelineView struct {
 		Version   int            `json:"version"`
 		Runs      []TimelineItem `json:"runs"`

@@ -103,7 +103,6 @@ func TestDurableConversationIsListedSteeredAndContinued(t *testing.T) {
 	_, err = b.Steer(ctx, "no-such-run", wire.SteerRequest{RequestID: "steer-3", Message: "nobody"})
 	wantCode(t, "steering an unknown run", err, wire.CodeUnknownRun)
 
-	// The refused request ID is free again: the same request now continues.
 	cont, err := b.Start(ctx, next)
 	if err != nil || cont.Duplicate || cont.Run.ConversationID != first.ConversationID || cont.Run.RunID == first.RunID {
 		t.Fatalf("continuation = %s, %v; want a new run of %s", dump(cont), err, first.ConversationID)

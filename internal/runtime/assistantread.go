@@ -9,7 +9,6 @@ import (
 )
 
 type (
-	// AssistantsView lists the assistants of the data directory by name.
 	AssistantsView struct {
 		Version    int             `json:"version"`
 		Assistants []AssistantItem `json:"assistants"`
@@ -23,36 +22,27 @@ type (
 		// detail, which has its own, and from a runtime that predates it.
 		Projects []AssistantProjectItem `json:"projects,omitzero"`
 	}
-	// AvatarItem is the assistant's look. Chosen is false for the default derived from its ID.
 	AvatarItem struct {
-		Shape                 string `json:"shape"`
-		Material              string `json:"material"`
-		Color                 string `json:"color"`
-		Chosen                bool   `json:"chosen"`
-		Problem               string `json:"problem,omitempty"`
-		*history.CustomAvatar        // present only for shape "custom"
+		Shape    string `json:"shape"`
+		Material string `json:"material"`
+		Color    string `json:"color"`
+		Chosen   bool   `json:"chosen"`
+		Problem  string `json:"problem,omitempty"`
+		*history.CustomAvatar
 	}
 
-	// AssistantDetailView is everything recorded about one assistant.
-	// Responsibilities of every workspace are listed, each with its
-	// workspace: only one assigned in a workspace can be triggered there.
 	AssistantDetailView struct {
-		Version          int                  `json:"version"`
-		Assistant        AssistantItem        `json:"assistant"`
-		Memory           MemoryItem           `json:"memory"`
-		Responsibilities []ResponsibilityItem `json:"responsibilities"`
-		// Projects are the assistant's current associations (spec 0059); empty once archived.
-		Projects []AssistantProjectItem `json:"projects"`
+		Version          int                    `json:"version"`
+		Assistant        AssistantItem          `json:"assistant"`
+		Memory           MemoryItem             `json:"memory"`
+		Responsibilities []ResponsibilityItem   `json:"responsibilities"`
+		Projects         []AssistantProjectItem `json:"projects"`
 	}
-	// AssistantProjectItem is a project the assistant is assigned to.
 	AssistantProjectItem struct {
-		ID   string `json:"id"`
-		Name string `json:"name"`
-		// Workspace is the checkout that hosts the project's work.
+		ID        string `json:"id"`
+		Name      string `json:"name"`
 		Workspace string `json:"workspace"`
 	}
-	// ResponsibilityItem is a responsibility with the work it
-	// started. Ended is null while it is active.
 	ResponsibilityItem struct {
 		ID        string        `json:"id"`
 		Workspace string        `json:"workspace"`
@@ -61,16 +51,12 @@ type (
 		Ended     *time.Time    `json:"ended"`
 		Work      []TriggerItem `json:"work"`
 	}
-	// MemoryItem is the assistant's MEMORY.md. Problem says why Text could
-	// not be read; it is empty otherwise.
 	MemoryItem struct {
 		Text     string `json:"text"`
 		Path     string `json:"path"`
 		Problem  string `json:"problem"`
 		Revision string `json:"revision,omitempty"`
 	}
-	// TriggerItem is one trigger. RunID and ConversationID are empty and
-	// Outcome is "not_accepted" while no run was accepted for the trigger.
 	TriggerItem struct {
 		ID             string    `json:"id"`
 		Triggered      time.Time `json:"triggered"`
@@ -102,8 +88,6 @@ func (rt *Runtime) ReadAssistants(ctx context.Context) (AssistantsView, error) {
 	return view, nil
 }
 
-// ReadAssistant is InspectAssistant of the assistant called name as a
-// client read view.
 func (rt *Runtime) ReadAssistant(ctx context.Context, name string) (AssistantDetailView, error) {
 	a, err := rt.AssistantByName(ctx, name)
 	if err != nil {

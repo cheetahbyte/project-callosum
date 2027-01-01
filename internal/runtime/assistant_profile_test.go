@@ -29,7 +29,6 @@ func TestAssistantProfilePersistsByStableIDAndClears(t *testing.T) {
 		t.Fatalf("read by name: %v", err)
 	}
 
-	// Profiles are installation-wide and do not require a workspace.
 	opt.Workspace = ""
 	rt = runtime.New(opt)
 	if err := rt.SetAssistantProfile(ctx, a.ID, want); err != nil {
@@ -67,7 +66,6 @@ func TestAssistantProfileIgnoresSavedSkillsAndRefusesNewOnes(t *testing.T) {
 	assertProfile(t, rt, a.ID, want)
 }
 
-// saveLegacySkills writes a selection as earlier versions saved it.
 func saveLegacySkills(t *testing.T, dataDir, id, names string) {
 	t.Helper()
 	db, err := sql.Open("sqlite", "file:"+filepath.Join(dataDir, "history.db")+"?_pragma=busy_timeout(5000)")

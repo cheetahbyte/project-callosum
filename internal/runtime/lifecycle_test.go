@@ -15,16 +15,11 @@ import (
 	"github.com/cheetahbyte/soma/pkg/wire"
 )
 
-// These tests drive the lifecycle of runs through the Runtime API only:
-// every path is explicit, runs are gated with channels inside the fake
-// gateway or a tool call, and outcomes are read back through the API.
-
 const lifeHold = "hold this run"
 
-// lifeGate holds a request inside the gateway until it is opened.
 type lifeGate struct {
-	entered chan struct{} // closed when the held request arrived
-	release chan struct{} // closed to answer it
+	entered chan struct{}
+	release chan struct{}
 	enter   sync.Once
 	open    sync.Once
 }
@@ -33,7 +28,6 @@ func lifeNewGate() *lifeGate {
 	return &lifeGate{entered: make(chan struct{}), release: make(chan struct{})}
 }
 
-// hold marks the request as arrived and blocks until the gate opens.
 func (g *lifeGate) hold() {
 	g.enter.Do(func() { close(g.entered) })
 	<-g.release
@@ -41,9 +35,6 @@ func (g *lifeGate) hold() {
 
 func (g *lifeGate) openGate() { g.open.Do(func() { close(g.release) }) }
 
-// lifeStep answers a request: it holds a request whose last message is
-// lifeHold and then answers "held done", and answers every other request
-// with "answer to <last message>".
 func lifeStep(g *lifeGate) func(int, wire.Request) string {
 	return func(_ int, req wire.Request) string {
 		last := lastText(req)
@@ -101,7 +92,6 @@ func lifeStart(t *testing.T, rt *runtime.Runtime, req runtime.Request, g *lifeGa
 	return r
 }
 
-// finish opens the gate and returns the run's result.
 func (r *lifeRun) finish(t *testing.T, g *lifeGate) (inference.Result, error) {
 	t.Helper()
 	g.openGate()
@@ -109,7 +99,6 @@ func (r *lifeRun) finish(t *testing.T, g *lifeGate) (inference.Result, error) {
 	return r.res, r.err
 }
 
-// lifeRefusal returns err as a refusal with reason, or fails.
 func lifeRefusal(t *testing.T, err error, reason runtime.RefusalReason) *runtime.RefusalError {
 	t.Helper()
 	refusal, ok := errors.AsType[*runtime.RefusalError](err)
@@ -130,8 +119,6 @@ func lifeInputError(t *testing.T, err error, field string) {
 	}
 }
 
-// lifeComplete runs req to completion and returns its result and the
-// accepted turn.
 func lifeComplete(t *testing.T, rt *runtime.Runtime, req runtime.Request) (inference.Result, runtime.Accepted) {
 	t.Helper()
 	var seen events
@@ -142,7 +129,6 @@ func lifeComplete(t *testing.T, rt *runtime.Runtime, req runtime.Request) (infer
 	return res, seen.accepted(t)
 }
 
-// lifeIn returns the path of name inside dir, refusing any other path.
 func lifeIn(t *testing.T, dir, name string) string {
 	t.Helper()
 	if !filepath.IsLocal(name) {
@@ -168,7 +154,6 @@ func TestLifeCancelWhileToolRunsRecordsCancellation(t *testing.T) {
 			if name != "write" || err != nil {
 				return res, err
 			}
-			// The write happened; ask to stop and block until the run stops.
 			once.Do(func() { close(started) })
 			<-ctx.Done()
 			return "", ctx.Err()
@@ -223,7 +208,6 @@ func TestLifeCancelWhileToolRunsRecordsCancellation(t *testing.T) {
 	}
 }
 
-// lifeCrash is the value the barrier panics with to leave a run dead.
 type lifeCrash struct{}
 
 func TestLifeDeadRunIsRecoveredByTheNextRunAndNotResumed(t *testing.T) {
@@ -574,8 +558,6 @@ func TestLifeDurableRunsNeedExplicitAbsolutePaths(t *testing.T) {
 			t.Errorf("%s: error = %v, want %v", c.name, err, c.want)
 		}
 	}
-	// A workspace that resolves but cannot be opened refuses the agent run
-	// before anything is recorded.
 	file := filepath.Join(workspace, "not-a-directory")
 	if err := os.WriteFile(file, nil, 0o600); err != nil {
 		t.Fatal(err)
@@ -652,9 +634,6 @@ func TestLifeTypedReadsRoundTripRecordedText(t *testing.T) {
 	}
 }
 
-// lifeWantTextOnly checks that run runID was a text-only interaction: its
-// request, the one whose last message is prompt, offered no tools, it read
-// no project guidance, and its record reports no tools and no grant.
 func lifeWantTextOnly(t *testing.T, gateway *scripted, rt *runtime.Runtime, runID, prompt string, seen *events) {
 	t.Helper()
 	found := false

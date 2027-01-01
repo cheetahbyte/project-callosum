@@ -6,14 +6,10 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 )
 
-// CatalogModel identifies a target and its supported explicit efforts.
 type CatalogModel = inference.CatalogModel
 
-// CatalogFailure describes one upstream that could not be listed.
 type CatalogFailure = inference.CatalogFailure
 
-// ModelCatalog is a snapshot for selection, not an admission decision.
-// Error describes a global failure. Failures apply to individual upstreams.
 type ModelCatalog struct {
 	Version   int              `json:"version"`
 	Upstreams []string         `json:"upstreams"`
@@ -22,8 +18,6 @@ type ModelCatalog struct {
 	Error     string           `json:"error,omitempty"`
 }
 
-// ModelCatalog contacts Soma on explicit request, without opening history
-// or requiring an already configured upstream or model.
 func (rt *Runtime) ModelCatalog(ctx context.Context) ModelCatalog {
 	out := ModelCatalog{Version: 1, Upstreams: []string{}, Models: []CatalogModel{}, Failures: []CatalogFailure{}}
 	eff, err := rt.loadSettings(inference.Config{})

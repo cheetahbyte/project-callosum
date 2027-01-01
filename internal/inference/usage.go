@@ -48,11 +48,9 @@ type somaUsageWindow struct {
 	ResetsAt      *int64   `json:"resetsAt"`
 }
 
-// ReadUsage fetches only Soma limits. Failure returns no windows and a reason
-// safe for public output; success can return an empty array.
 func ReadUsage(ctx context.Context, cfg Config) ([]UsageWindow, string) {
 	if err := ValidateConnection(cfg); err != nil {
-		return nil, err.Error() // ValidateConnection uses fixed messages
+		return nil, err.Error()
 	}
 	ctx, cancel := context.WithTimeout(ctx, usageTimeout)
 	defer cancel()

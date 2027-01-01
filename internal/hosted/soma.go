@@ -11,8 +11,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-// somaRoutes lets socket and paired clients sign the runtime in to Soma and
-// discover its models. No response carries the token.
 func (h *Host) somaRoutes(mux *http.ServeMux) {
 	durable := func(refusal string, handle http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, req *http.Request) {
@@ -68,7 +66,7 @@ func (h *Host) handleSomaSignIn(w http.ResponseWriter, req *http.Request) {
 }
 
 func (h *Host) handleSomaEnroll(w http.ResponseWriter, req *http.Request) {
-	w.Header().Set("Cache-Control", "no-store") // the start result carries an approval ID
+	w.Header().Set("Cache-Control", "no-store")
 	p, ok := remote.PrincipalFrom(req.Context())
 	if !ok {
 		h.writeError(w, http.StatusForbidden, wire.CodeSomaEnrollmentRequiresPairing, "a delegated Soma enrollment must be started by a paired client")

@@ -17,15 +17,12 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 )
 
-// somaToken is an obviously fake bearer token the fixture accepts.
 const somaToken = "fixture-token-not-a-secret"
 
-// somaFixture is a loopback Soma server speaking protocol 2, as the pinned
-// Soma client expects. Each test scripts its POST /v1/stream behaviour.
 type somaFixture struct {
 	t      *testing.T
 	srv    *httptest.Server
-	stream func(s *somaSession) // runs for each authorized POST /v1/stream
+	stream func(s *somaSession)
 	// request, when set before the first stream, sees each model request.
 	request func(somawire.Request)
 	// other, when set before the first request, serves every other route.
@@ -36,8 +33,8 @@ type somaFixture struct {
 	aborts     chan string
 
 	mu          sync.Mutex
-	streamPosts int // authorized POST /v1/stream requests
-	dispatches  int // streams that started (sent a stream ID)
+	streamPosts int
+	dispatches  int
 }
 
 func newSoma(t *testing.T, stream func(s *somaSession)) *somaFixture {
@@ -52,7 +49,6 @@ func (f *somaFixture) config() inference.Config {
 	return inference.Config{Endpoint: f.srv.URL, Token: somaToken, Upstream: "scripted", Model: "test-model"}
 }
 
-// counts reports the authorized stream POSTs and dispatched streams.
 func (f *somaFixture) counts() (streamPosts, dispatches int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -114,7 +110,7 @@ type somaSession struct {
 	f    *somaFixture
 	w    http.ResponseWriter
 	r    *http.Request
-	quit <-chan struct{} // closed when the test ends
+	quit <-chan struct{}
 }
 
 func (s *somaSession) start() {
@@ -148,8 +144,6 @@ func (s *somaSession) done(text string, stop soma.StopReason, e *somawire.Error)
 	s.line(somawire.Line{Done: true, Message: &m, Error: e})
 }
 
-// wait blocks until the test releases the next step. It is false when the
-// stream's request or the test ended first.
 func (s *somaSession) wait(release <-chan struct{}) bool {
 	select {
 	case <-release:
@@ -161,8 +155,6 @@ func (s *somaSession) wait(release <-chan struct{}) bool {
 	}
 }
 
-// awaitAbort blocks until the client asks to abort this stream ("abort")
-// or the stream's request ends ("request ended").
 func (s *somaSession) awaitAbort() string {
 	select {
 	case id := <-s.f.aborts:
@@ -177,8 +169,6 @@ func (s *somaSession) awaitAbort() string {
 	}
 }
 
-// scripted streams parts one per release, then completes with their
-// concatenation on one more release.
 func scripted(parts []string, release <-chan struct{}) func(*somaSession) {
 	return func(s *somaSession) {
 		s.start()

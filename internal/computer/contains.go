@@ -5,9 +5,6 @@ import (
 	"path/filepath"
 )
 
-// Contains reports whether path, whose links are resolved, is root or below
-// it. It compares directories by identity, not spelling, such as case aliases
-// on macOS.
 func Contains(root, path string) (bool, error) {
 	ancestor, err := os.Stat(root)
 	if err != nil {

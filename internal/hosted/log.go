@@ -11,9 +11,6 @@ import (
 // eventLog is the observable state of one run: a bounded window of its most
 // recent events for cursor replay, and the aggregate that a snapshot at the
 // latest cursor needs. It is not safe for concurrent use; run.mu guards it.
-//
-// Appending is amortized O(1) and does no I/O, so the run's observer never
-// waits on a client. Observers pull from the log with next.
 type eventLog struct {
 	maxEvents, maxBytes int
 
@@ -22,7 +19,7 @@ type eventLog struct {
 	events []entry
 	head   int
 	bytes  int
-	last   uint64 // cursor of the latest event; 0 before the first
+	last   uint64
 
 	diagnostics                                 []wire.Diagnostic
 	finishes                                    []wire.Tool
@@ -37,8 +34,6 @@ type eventLog struct {
 	result                                      *wire.Result
 }
 
-// maxFinishes bounds the finishes kept for handleOperations. Only one that is
-// not saved yet matters there, and a run saves each before its next one.
 const maxFinishes = 64
 
 type entry struct {
@@ -93,7 +88,6 @@ func (l *eventLog) append(ev wire.Event) {
 
 func (l *eventLog) retained() int { return len(l.events) - l.head }
 
-// oldest is the cursor of the oldest retained event, or last+1 when none is.
 func (l *eventLog) oldest() uint64 {
 	if l.retained() == 0 {
 		return l.last + 1
@@ -120,16 +114,6 @@ func (l *eventLog) snapshot() wire.Snapshot {
 	}
 }
 
-// next returns the frames an observer that has applied everything up to
-// pos should receive now, at most limit of them, and whether the last one
-// reports the end of the run. hasPos is false for an observer that knows
-// nothing yet.
-//
-// When event pos+1 is retained, next returns events from there in order.
-// When pos is absent, older than the window or ahead of the log, it returns
-// one snapshot at the latest cursor, which replaces whatever the observer
-// knew. It returns nothing when the observer is up to date with a run that
-// has not ended.
 func (l *eventLog) next(pos uint64, hasPos bool, limit int) ([]wire.Frame, bool) {
 	if hasPos && pos < l.last && pos+1 >= l.oldest() {
 		// The window's cursors are consecutive, so the offset is below

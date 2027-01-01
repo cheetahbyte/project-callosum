@@ -14,12 +14,11 @@ import (
 	"unicode"
 )
 
-// maxDiagnostic bounds the stderr of a failed command kept in its error.
 const maxDiagnostic = 2000
 
 type tool struct {
 	path string
-	env  []string // all of its environment
+	env  []string
 }
 
 // run returns the command's stdout. Cancelling stops the command, not
@@ -46,7 +45,6 @@ func exitCode(err error) int {
 	return -1
 }
 
-// printable makes a command's diagnostics safe to show on a terminal.
 func printable(diag []byte) string {
 	text := strings.ToValidUTF8(string(diag[:min(len(diag), maxDiagnostic)]), "?")
 	return strings.TrimSpace(strings.Map(func(r rune) rune {

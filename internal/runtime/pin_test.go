@@ -7,10 +7,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-// TestLifePinnedFollowUpNeverContinuesTheConversation: a client that shows
-// a working run pins its question to that run. Once the run has ended, or
-// when another run is the live one, the question is refused before
-// anything is sent instead of becoming the conversation's next turn.
 func TestLifePinnedFollowUpNeverContinuesTheConversation(t *testing.T) {
 	rt, _, _ := host(t, runtime.Seams{})
 	g := lifeNewGate()
@@ -26,7 +22,7 @@ func TestLifePinnedFollowUpNeverContinuesTheConversation(t *testing.T) {
 
 	sent := len(gateway.requests())
 	other := pinned
-	other.FollowUpDuring = follow.RunID // a run, but not the conversation's live one
+	other.FollowUpDuring = follow.RunID
 	_, err := rt.Run(deadline(t), other, nil)
 	if refusal := lifeRefusal(t, err, runtime.RefusedFollowUp); refusal.RunID != follow.RunID {
 		t.Errorf("refusal for another run = %+v", refusal)
@@ -66,11 +62,6 @@ func TestLifePinnedFollowUpNeedsItsConversation(t *testing.T) {
 	}
 }
 
-// TestLifeNextTurnIsRefusedWhileTheConversationWorks: a client that only
-// continues conversations (a host) asks for the next turn; while the
-// conversation's latest run is live the message is refused before
-// anything is sent, never answered as a follow-up, and once the run ended
-// the same request continues the conversation.
 func TestLifeNextTurnIsRefusedWhileTheConversationWorks(t *testing.T) {
 	rt, _, _ := host(t, runtime.Seams{})
 	g := lifeNewGate()

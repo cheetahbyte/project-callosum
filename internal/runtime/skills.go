@@ -12,16 +12,10 @@ import (
 
 const MaxSkills = skills.MaxActive
 
-// Skill is a skill directory found in the workspace's .agents/skills
-// ("project") or the user's ("user"). The user's wins a name collision; the
-// project's copy is then ShadowedBy "user". Unusable says why a skill
-// cannot be activated. A listing never holds a skill's instructions.
 type Skill = skills.Skill
 
-// SkillProblem is a skills directory that could not be listed.
 type SkillProblem = skills.Problem
 
-// ActiveSkill describes a skill activated for a run, without its text.
 type ActiveSkill struct {
 	Name, Source, Path string
 	Bytes              int64
@@ -30,28 +24,21 @@ type ActiveSkill struct {
 
 func ValidSkillName(name string) bool { return skills.ValidName(name) }
 
-// Skills lists the skills of the workspace and the user, sorted by name,
-// and the directories that could not be listed. It reads files only:
-// nothing is contacted, run or recorded.
 func (rt *Runtime) Skills() ([]Skill, []SkillProblem) {
 	return skills.List(rt.skillRoots(false))
 }
 
-// SkillsView lists the usable skill choices without paths or instructions.
 type SkillsView struct {
 	Version int         `json:"version"`
 	Skills  []SkillItem `json:"skills"`
 }
 
-// SkillItem is a usable, unshadowed skill in the requested scope.
 type SkillItem struct {
 	Name        string `json:"name"`
 	Source      string `json:"source"`
 	Description string `json:"description"`
 }
 
-// ReadSkills lists selectable skills offline. User-only listings do not
-// read the workspace at all.
 func (rt *Runtime) ReadSkills(userOnly bool) SkillsView {
 	return SkillsView{Version: ReadVersion, Skills: usableSkills(rt.skillRoots(userOnly))}
 }
@@ -75,7 +62,6 @@ func (rt *Runtime) skillRoots(userOnly bool) skills.Roots {
 	return roots
 }
 
-// checkSkillNames refuses a selection no run accepts, reading nothing.
 func checkSkillNames(names []string) error {
 	if err := skills.CheckNames(names); err != nil {
 		return &inference.InputError{Field: "skills", Message: err.Error()}
@@ -83,9 +69,6 @@ func checkSkillNames(names []string) error {
 	return nil
 }
 
-// activate loads the skills an agent run names, in order, and emits each
-// one without its text. The whole selection is refused when one skill is
-// unknown or unusable: sending the rest would silently change the task.
 func (rt *Runtime) activate(names []string, userOnly bool, emit func(Event)) ([]inference.Skill, error) {
 	if len(names) == 0 {
 		return nil, nil
@@ -98,8 +81,6 @@ func (rt *Runtime) activate(names []string, userOnly bool, emit func(Event)) ([]
 	return reportSkills(active, err, emit)
 }
 
-// activateAssistantProfile resolves the current profile once per interactive
-// turn.
 func (rt *Runtime) activateAssistantProfile(ctx context.Context, id string) (inference.AssistantContext, error) {
 	p, err := rt.AssistantProfile(ctx, id)
 	if err != nil {
@@ -136,9 +117,6 @@ func skillBytes(active []inference.Skill) int {
 	return n
 }
 
-// skillLibrary offers every usable skill to an assistant's run on demand
-// (spec 0059). Its main chat sees user skills only; work in a project also
-// sees the project's. Nothing is read until the model loads a skill.
 func (rt *Runtime) skillLibrary(d admission, emit func(Event)) *inference.SkillLibrary {
 	assistant := d.assistantProfileID != "" || d.assistantChatID != "" || d.projectAssignmentWorkID != "" ||
 		d.projectTurnWorkID != "" || d.assistantTriggerID != ""

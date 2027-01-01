@@ -1,12 +1,3 @@
-// Package history keeps durable conversations in a private local SQLite
-// database. A turn is accepted (conversation, run and user message committed
-// together) before any model request and finished with one atomic terminal
-// record. An OS advisory lock, released when its file closes or the process
-// dies, keeps one turn per conversation in flight; no transaction is held
-// across inference.
-//
-// Every error wraps one of the exported sentinels and never includes SQL,
-// parameters, message text or driver output.
 package history
 
 //go:generate sqlc generate -f ../../sqlc.yaml
@@ -38,7 +29,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/requestid"
 )
 
-// Errors returned by this package. Callers match them with errors.Is.
 var (
 	ErrInvalid     = errors.New("invalid history request")
 	ErrNotFound    = errors.New("no conversation with that ID in this working directory")
@@ -49,33 +39,25 @@ var (
 	ErrUnreadable  = errors.New("history database is unreadable or not a Callosum database; it was left unchanged")
 	ErrUnsupported = errors.New("history database was written by a newer callosum; upgrade callosum to read it")
 	ErrStorage     = errors.New("history storage failed")
-	// ErrDiverged reports a store at a schema version that development
-	// builds assigned differently, in a form this callosum does not know.
-	ErrDiverged = errors.New("history database has a schema from a development build of callosum that this version cannot reconcile; it was left unchanged")
+	ErrDiverged    = errors.New("history database has a schema from a development build of callosum that this version cannot reconcile; it was left unchanged")
 
 	ErrRunNotFound   = errors.New("no run with that ID")
 	ErrRunAmbiguous  = errors.New("run ID prefix matches more than one run; use more characters")
 	ErrNoWorkHistory = errors.New("run was recorded before work history existed")
 	ErrNotActive     = errors.New("run is not active: it finished, was recovered, or its process is gone")
 	ErrRunWorkspace  = errors.New("run belongs to a different workspace; use it from its workspace")
-	// ErrRequestReused refuses a turn or steering whose request ID was
-	// already accepted for other input. It is returned with ErrInvalid.
 	ErrRequestReused = errors.New("request ID was already used for other input")
 )
 
-// OutcomeUnfinished marks a turn that was accepted but has no terminal
-// record: it is still running, or its process ended before finishing.
 const OutcomeUnfinished = "unfinished"
 
 const (
 	dbName    = "history.db"
-	appID     = 0x43414c4f // "CALO"
+	appID     = 0x43414c4f
 	idLen     = 32
 	minPrefix = 4
 	openWait  = 10 * time.Second
-	// turnWait bounds how long Begin waits for a briefly held conversation
-	// lock before reporting a conflict.
-	turnWait = 500 * time.Millisecond
+	turnWait  = 500 * time.Millisecond
 )
 
 var outcomes = map[string]bool{"completed": true, "incomplete": true, "cancelled": true, "failed": true}
@@ -100,131 +82,65 @@ var migrations = func() []string {
 	return out
 }()
 
-// Binding identifies a run's destination. Workspace and endpoint are
-// fixed for the conversation; a continuation can explicitly change its target.
 type Binding struct {
 	Workspace, Endpoint, Upstream, Model string
 }
 
-// Summary describes one conversation in a list.
 type Summary struct {
-	ID    string
-	State string // outcome of the latest turn, or OutcomeUnfinished
-	// Updated is the last accepted or finished turn.
+	ID      string
+	State   string
 	Updated time.Time
 }
 
-// Turn is one execution of a conversation: the user prompt, the answer, the
-// outcome and the committed replies with their derived call states.
 type Turn struct {
 	RunID          string
 	Prompt, Answer string
-	// Attachments were sent with Prompt.
-	Attachments []attachment.File
-	// Outcome is a Finish outcome, a recovery disposition (interrupted or
-	// stopped) once one is recorded, or OutcomeUnfinished.
-	Outcome  string
-	Retained bool    // the run retained its tool exchanges for context
-	Replies  []Reply // committed replies in request order; empty for runs without work history
-	// Snapshot is the context a follow-up was answered from, or a
-	// handoff record, sent before its prompt; empty for other runs.
-	Snapshot string
-	// Steering lists the run's steering in acceptance order, with text.
-	Steering []Steering
-	// Notices lists the recorded notices of the run's delegated children,
-	// with text, in record order.
-	Notices []TurnNotice
+	Attachments    []attachment.File
+	Outcome        string
+	Retained       bool
+	Replies        []Reply
+	Snapshot       string
+	Steering       []Steering
+	Notices        []TurnNotice
 }
 
-// Options are the per-run choices of Begin.
 type Options struct {
-	// Name and LaunchChoice describe a new conversation. Machine is resolved;
-	// MachineChoice is the raw request selector used for duplicate detection.
 	Name, LaunchChoice, Machine, MachineChoice string
-	// CheckMachine confirms the pin the runtime used before accepting a continuation.
-	CheckMachine    bool
-	PreviousMachine string
-	// Tools marks an agent run, offered the workspace tools; false is a
-	// text-only run (such as a side question) offered none. This is the
-	// kind of interaction, not a permission (ADR 0011).
-	Tools  bool
-	Retain bool // retain reply text, tool arguments and results for context
-	// ClientRequest is the dedupe key of the request, unique per store.
-	// Callers pass a fresh random value by default.
-	ClientRequest string
-	// Attachments are the stored files sent with the prompt. A resend must
-	// name the same ones.
-	Attachments []attachment.File
-	// ExpectedRunID, when set, requires an exact conversation ID and the
-	// latest accepted turn to match this run ID, under the turn lock.
-	ExpectedRunID string
-	// ModelChoice records the raw request choices (blank fields are omitted).
-	// On a continuation only named upstream/model fields may change.
-	ModelChoice *ModelTarget
-	// Effort is the run's actual effort. Blank sends none.
-	Effort string
-	// ProjectTurnWorkID requires this project work to still hold the conversation at admission.
-	ProjectTurnWorkID string
-	// ProjectAssignmentWorkID requires active membership when admitting an assignment.
-	ProjectAssignmentWorkID string
-	ContinuationReport      string
-	// ProjectSessionReplyTo marks a next turn reporting this session
-	// in a project chat (ProjectTurnWorkID) or an assistant chat (AssistantChatID).
-	ProjectSessionReplyTo string
-	// ProjectChatWorkID binds a first accepted chat turn to its permanent identity.
-	ProjectChatWorkID string
-	// AssistantChatID pins a standalone chat turn to an active assistant.
-	AssistantChatID string
-	// AssistantTriggerID authorizes admission for this recorded trigger.
-	AssistantTriggerID string
-	// QueuedMessageID starts this queued message as the turn. Without it a
-	// conversation with queued messages takes no other turn.
-	QueuedMessageID string
-	// AssistantRoute pins an attributed continuation, never a new or side run.
-	AssistantRoute *AssistantRoute
-	// Check is called inside acceptance with the reconstructed earlier
-	// turns and a follow-up's snapshot or handoff record (else ""). An
-	// error aborts acceptance unchanged and is returned as is, wrapped in a
-	// *HandoffError for a handoff.
-	Check func(prior []Turn, snapshot string) error
-	// SideOf, when set, names a live run (or a unique prefix of its ID) in
-	// the same workspace and binding. The turn then starts a new
-	// conversation as a side run of the same agent, linked to that run.
-	SideOf string
-	// SideKind is the kind of a side run: SideQuestion (the default) has
-	// nothing of the live run's context; SideFollowUp records a snapshot of
-	// it in the acceptance transaction and is answered from it.
-	SideKind string
-	// Delegation, when set, makes the run the root of a delegation tree:
-	// it may Delegate, and its descendants inherit the Policy. Both funcs
-	// are required.
-	Delegation *Policy
-	// HandoffOf, when set, names a conversation (or a unique prefix of its
-	// ID) in the same workspace and binding. The turn then starts a new
-	// conversation linked to it, whose run is sent a handoff record of it
-	// before the prompt. Begin holds that conversation's lock during
-	// acceptance and refuses it with ErrHandoffLive when a live process
-	// holds it.
-	HandoffOf string
-	// HandoffModel lets a handoff bind the new conversation to a model
-	// other than the source's. The workspace, endpoint and upstream must
-	// still match. Set it only for a model the user chose for this request.
-	HandoffModel bool
+	CheckMachine                               bool
+	PreviousMachine                            string
+	Tools                                      bool
+	Retain                                     bool
+	ClientRequest                              string
+	Attachments                                []attachment.File
+	ExpectedRunID                              string
+	ModelChoice                                *ModelTarget
+	Effort                                     string
+	ProjectTurnWorkID                          string
+	ProjectAssignmentWorkID                    string
+	ContinuationReport                         string
+	ProjectSessionReplyTo                      string
+	ProjectChatWorkID                          string
+	AssistantChatID                            string
+	AssistantTriggerID                         string
+	QueuedMessageID                            string
+	AssistantRoute                             *AssistantRoute
+	Check                                      func(prior []Turn, snapshot string) error
+	SideOf                                     string
+	SideKind                                   string
+	Delegation                                 *Policy
+	HandoffOf                                  string
+	HandoffModel                               bool
 }
 
-// DuplicateError reports that the client request was already accepted. No
-// run was created.
 type DuplicateError struct {
 	RunID, ConversationID string
-	Outcome               string // the original run's outcome, as in Turn
+	Outcome               string
 }
 
 func (e *DuplicateError) Error() string {
 	return "history: request ID was already accepted as run " + e.RunID
 }
 
-// RunError reports a run whose records cannot be used: written in a newer
-// format or undecodable. Reason never contains payloads.
 type RunError struct {
 	RunID, Reason string
 }
@@ -233,75 +149,49 @@ func (e *RunError) Error() string {
 	return "history: run " + e.RunID + ": " + e.Reason
 }
 
-// Store is an open history database. It is safe for concurrent use.
 type Store struct {
-	root  *os.Root
-	db    *sql.DB
-	q     *sqldb.Queries
-	now   func() time.Time
-	newID func() string
-	// instance identifies this runtime instance (one Store open).
+	root     *os.Root
+	db       *sql.DB
+	q        *sqldb.Queries
+	now      func() time.Time
+	newID    func() string
 	instance string
-	// failed is set by the first failed write; later writes are refused.
-	failed atomic.Bool
-	// fault, set only by tests, makes the commit of the named write fail.
-	fault func(op string) error
+	failed   atomic.Bool
+	fault    func(op string) error
 
 	closeOnce sync.Once
 	closeErr  error
 }
 
-// Pending is an accepted turn. Its lock is held until Close.
 type Pending struct {
-	Continuation *ContinuationPlan
-	ID, RunID    string
-	Prior        []Turn // earlier turns of the conversation, in order
-	// Unknown lists earlier operations of the conversation, or of the
-	// handed-off conversation, whose effect is unknown or that never
-	// settled, in order. Empty for another new conversation.
-	Unknown []UnknownOperation
-	// Recovered lists the dead runs of the conversation, or of the
-	// handed-off conversation, that Begin recovered.
-	Recovered []Recovery
-	// HandoffOf is the full ID of the conversation a handoff started from;
-	// Snapshot then holds its handoff record.
-	HandoffOf string
-	// SwitchedFrom is the source model of a handoff that switched models.
-	SwitchedFrom string
-	// FollowsRunID is the conversation's previous run, or empty.
-	FollowsRunID string
-	// SideOf is the full ID of the run a side run was started during, and
-	// SideKind its kind.
+	Continuation     *ContinuationPlan
+	ID, RunID        string
+	Prior            []Turn
+	Unknown          []UnknownOperation
+	Recovered        []Recovery
+	HandoffOf        string
+	SwitchedFrom     string
+	FollowsRunID     string
 	SideOf, SideKind string
-	// Snapshot is a follow-up's snapshot or a handoff record, to send
-	// before the prompt.
 	Snapshot         string
-	assistantContext string // fresh assistant context; never persisted
-	// Delegation position: Depth is 0 for a root or a run outside a tree;
-	// AllowsDelegation is true for a delegation root and for a child its
-	// parent enabled; ParentRunID is the delegating run of a child; Tools
-	// reports an agent run (a child always is one). Read only.
+	assistantContext string
 	Depth            int
 	AllowsDelegation bool
 	ParentRunID      string
 	Tools            bool
 
-	// storageRow is the ID of the run's row in the grants table, which the
-	// schema still requires; operations and delegations reference it.
 	storageRow string
-	handoff    HandoffSizes // the parts of a handoff record
-	policy     *Policy      // the tree's rules; nil outside a delegation tree
-	root       string       // the tree's root run
-	sideConv   string       // the conversation of SideOf
-	sideAgent  string       // the agent a continued side chat keeps
+	handoff    HandoffSizes
+	policy     *Policy
+	root       string
+	sideConv   string
+	sideAgent  string
 	s          *Store
 	lock       *os.File
 	retain     bool
 	finished   bool
 }
 
-// Open creates dir (0700) and the database (0600) if needed and applies
-// pending migrations. Concurrent opens are serialized by an OS lock.
 func Open(ctx context.Context, dir string) (*Store, error) {
 	return openWith(ctx, dir, migrations)
 }
@@ -314,7 +204,6 @@ func openWith(ctx context.Context, dir string, migs []string) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("history: data directory: %w", ErrInvalid)
 	}
-	// The data directory is chosen by the caller, never by a repository.
 	if err = os.MkdirAll(dir, 0o700); err != nil { //nolint:gosec // G703: the path is the caller's trusted data directory
 		return nil, fsError("cannot create the data directory", err)
 	}
@@ -338,7 +227,7 @@ func openRoot(ctx context.Context, root *os.Root, migs []string) (*Store, error)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = lock.Close() }() // releasing the lock cannot lose data
+	defer func() { _ = lock.Close() }()
 
 	f, err := openCreate(root, dbName)
 	if err != nil {
@@ -348,15 +237,13 @@ func openRoot(ctx context.Context, root *os.Root, migs []string) (*Store, error)
 		return nil, fsError("cannot open the history database", err)
 	}
 	path := filepath.Join(root.Name(), dbName)
-	// secure_delete overwrites deleted content, also cells that page splits
-	// move, so that forgotten assistant memory leaves no copy in free space.
 	u := url.URL{Scheme: "file", OmitHost: true, Path: path, RawQuery: "_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=synchronous(FULL)&_pragma=secure_delete(1)&_txlock=immediate"}
 	db, err := sql.Open("sqlite", u.String())
 	if err != nil {
 		return nil, storageError("open", err)
 	}
 	if err := migrate(ctx, db, migs); err != nil {
-		_ = db.Close() // the migration error is the one to report
+		_ = db.Close()
 		return nil, err
 	}
 	return &Store{root: root, db: db, q: sqldb.New(db), now: time.Now, newID: randomID, instance: randomID()}, nil
@@ -367,7 +254,7 @@ func migrate(ctx context.Context, db *sql.DB, migs []string) error {
 	if err != nil {
 		return storageError("open", err)
 	}
-	defer func() { _ = conn.Close() }() // returns the connection to the pool
+	defer func() { _ = conn.Close() }()
 	var version, app, objects int
 	if err := conn.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return storageError("read schema version", err)
@@ -384,7 +271,6 @@ func migrate(ctx context.Context, db *sql.DB, migs []string) error {
 	case version > len(migs):
 		return fmt.Errorf("history: schema version %d: %w", version, ErrUnsupported)
 	}
-	// A store at the contested version is identified before any write.
 	held := -1
 	if version == contestedVersion && len(migs) >= sharedVersion {
 		h, err := contestedMigration(ctx, conn, migs)
@@ -398,7 +284,6 @@ func migrate(ctx context.Context, db *sql.DB, migs []string) error {
 		return upgradeErr
 	}
 	version = updated
-	// Switch to WAL only once the file is known to be ours; it persists.
 	if _, err := conn.ExecContext(ctx, "PRAGMA journal_mode = WAL"); err != nil {
 		return storageError("set journal mode", err)
 	}
@@ -421,8 +306,7 @@ func applyMigration(ctx context.Context, conn *sql.Conn, i int, stmt string) err
 	if err != nil {
 		return err
 	}
-	defer func() { _ = tx.Rollback() }() // no-op after Commit
-	// Re-check under the write lock so a racing writer cannot apply it twice.
+	defer func() { _ = tx.Rollback() }()
 	var version int
 	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return err
@@ -439,8 +323,6 @@ func applyMigration(ctx context.Context, conn *sql.Conn, i int, stmt string) err
 	return tx.Commit()
 }
 
-// Close closes the database. Pending turns should be closed first. Later
-// calls return the first result.
 func (s *Store) Close() error {
 	s.closeOnce.Do(func() {
 		err := s.db.Close()
@@ -455,8 +337,6 @@ func (s *Store) Close() error {
 	return s.closeErr
 }
 
-// Failed reports whether a write failed in this process. A failed store
-// refuses every later write without touching the database.
 func (s *Store) Failed() bool { return s.failed.Load() }
 
 func (s *Store) poisoned() error {
@@ -466,14 +346,12 @@ func (s *Store) poisoned() error {
 	return nil
 }
 
-// refusal marks an error that rejects a write without a storage failure.
 type refusal struct{ err error }
 
 func (r *refusal) Error() string { return r.err.Error() }
 
 func refuse(err error) error { return &refusal{err} }
 
-// refuseRunError passes a *RunError on as a refusal and anything else as is.
 func refuseRunError(err error) error {
 	var re *RunError
 	if errors.As(err, &re) {
@@ -482,9 +360,6 @@ func refuseRunError(err error) error {
 	return err
 }
 
-// writeTx runs fn in one immediate transaction and commits it. Errors
-// wrapping ErrInvalid and refusals are returned as they are; any other
-// failure, including the commit, fails the store for later writes.
 func (s *Store) writeTx(ctx context.Context, op string, fn func(q *sqldb.Queries, now int64) error) error {
 	if err := s.poisoned(); err != nil {
 		return err
@@ -496,7 +371,7 @@ func (s *Store) writeTx(ctx context.Context, op string, fn func(q *sqldb.Queries
 	if err != nil {
 		return s.fail(op, err)
 	}
-	defer func() { _ = tx.Rollback() }() // no-op after Commit
+	defer func() { _ = tx.Rollback() }()
 	if err := fn(s.q.WithTx(tx), s.now().UnixNano()); err != nil {
 		var r *refusal
 		switch {
@@ -527,12 +402,11 @@ func (s *Store) writeTx(ctx context.Context, op string, fn func(q *sqldb.Queries
 func (s *Store) fail(op string, err error) error {
 	s.failed.Store(true)
 	if errors.Is(err, ErrStorage) || errors.Is(err, ErrBusy) || errors.Is(err, ErrUnreadable) {
-		return err // already classified by a read inside the transaction
+		return err
 	}
 	return storageError(op, err)
 }
 
-// List returns the conversations of workspace, most recent first.
 func (s *Store) List(ctx context.Context, workspace string) ([]Summary, error) {
 	if workspace == "" {
 		return nil, fmt.Errorf("history: no workspace: %w", ErrInvalid)
@@ -548,8 +422,6 @@ func (s *Store) List(ctx context.Context, workspace string) ([]Summary, error) {
 	return out, nil
 }
 
-// Show returns the turns of a conversation in workspace. id may be a unique
-// prefix of at least four characters.
 func (s *Store) Show(ctx context.Context, workspace, id string) ([]Turn, error) {
 	id, err := s.resolve(ctx, workspace, id)
 	if err != nil {
@@ -558,21 +430,15 @@ func (s *Store) Show(ctx context.Context, workspace, id string) ([]Turn, error) 
 	return turns(ctx, s.q, id)
 }
 
-// Resolve returns the full ID of conversation id (or a unique prefix of at
-// least four characters) in workspace.
 func (s *Store) Resolve(ctx context.Context, workspace, id string) (string, error) {
 	return s.resolve(ctx, workspace, id)
 }
 
-// BoundModel returns the full ID and latest model of a conversation or
-// unique prefix in the given workspace.
 func (s *Store) BoundModel(ctx context.Context, workspace, id string) (conversation, model string, err error) {
 	conversation, b, _, err := s.BoundTarget(ctx, workspace, id)
 	return conversation, b.Model, err
 }
 
-// BoundTarget returns the full conversation ID and its latest target,
-// including the workspace and endpoint that remain fixed across turns.
 func (s *Store) BoundTarget(ctx context.Context, workspace, id string) (string, Binding, string, error) {
 	id, err := s.resolve(ctx, workspace, id)
 	if err != nil {
@@ -585,11 +451,6 @@ func (s *Store) BoundTarget(ctx context.Context, workspace, id string) (string, 
 	return id, Binding{Workspace: c.Workspace, Endpoint: c.Endpoint, Upstream: c.Upstream, Model: c.Model}, c.Effort, nil
 }
 
-// Begin accepts a turn. A blank id starts a new conversation; otherwise id
-// (or a unique prefix) names one in b.Workspace with the same binding.
-// Under the conversation lock it first recovers the conversation's dead
-// runs, then reconstructs the earlier turns and calls o.Check, all in the
-// acceptance transaction with the new run's work record.
 func (s *Store) Begin(ctx context.Context, b Binding, id, prompt string, o Options) (*Pending, error) {
 	switch {
 	case b.Workspace == "" || b.Endpoint == "" || b.Upstream == "" || b.Model == "":
@@ -634,7 +495,7 @@ func (s *Store) Begin(ctx context.Context, b Binding, id, prompt string, o Optio
 	}
 	release, err := s.lockSource(ctx, o.HandoffOf)
 	if err != nil {
-		_ = lock.Close() // nothing was accepted
+		_ = lock.Close()
 		return nil, err
 	}
 	defer release()
@@ -646,16 +507,12 @@ func (s *Store) Begin(ctx context.Context, b Binding, id, prompt string, o Optio
 		p.policy, p.root, p.AllowsDelegation = o.Delegation, p.RunID, true
 	}
 	if err := s.accept(ctx, p, b, isNew, prompt, agent, o); err != nil {
-		_ = lock.Close() // the acceptance error is the one to report
+		_ = lock.Close()
 		return nil, err
 	}
 	return p, nil
 }
 
-// Duplicate returns, without locking or recording anything, the refusal
-// Begin would give the request because its ID was already accepted: a
-// *DuplicateError for the same input, or another error as Begin would
-// return it. It returns nil for an unused or blank request ID.
 func (s *Store) Duplicate(ctx context.Context, b Binding, id, prompt string, o Options) error {
 	if o.ClientRequest == "" {
 		return nil
@@ -668,9 +525,6 @@ func (s *Store) Duplicate(ctx context.Context, b Binding, id, prompt string, o O
 	return err
 }
 
-// unused resolves the targets of a turn as Begin does and refuses it when
-// its request ID was already accepted. It returns the full conversation ID
-// (blank for a new one) and the side run's target.
 func (s *Store) unused(ctx context.Context, b Binding, id, prompt string, o *Options) (string, sqldb.SideTargetRow, error) {
 	id, err := s.targets(ctx, b.Workspace, id, o)
 	if err != nil {
@@ -680,8 +534,6 @@ func (s *Store) unused(ctx context.Context, b Binding, id, prompt string, o *Opt
 	if err != nil {
 		return "", sqldb.SideTargetRow{}, err
 	}
-	// A resent request reports its original run even while that run lives,
-	// and a resent side run even after its target finished.
 	refused, err := duplicate(ctx, s.q, b, id, prompt, *o, side.ConversationID)
 	if err != nil {
 		return "", sqldb.SideTargetRow{}, storageError("check request ID", err)
@@ -692,9 +544,6 @@ func (s *Store) unused(ctx context.Context, b Binding, id, prompt string, o *Opt
 	return id, side, nil
 }
 
-// targets resolves conversation id, unless blank, and o.HandoffOf to full
-// IDs in workspace, and checks that a side run or handoff starts a new
-// conversation.
 func (s *Store) targets(ctx context.Context, workspace, id string, o *Options) (string, error) {
 	switch {
 	case id != "" && (o.SideOf != "" || o.HandoffOf != ""):
@@ -719,11 +568,6 @@ func (s *Store) targets(ctx context.Context, workspace, id string, o *Options) (
 	return id, nil
 }
 
-// lockSource takes the lock of conversation conv, the source of a
-// handoff, to hold through acceptance, so that no run of it starts or ends
-// meanwhile, and returns what releases it. An owner holds it for its whole
-// run and a probe only briefly: a lock still held after turnWait refuses
-// the handoff with ErrHandoffLive. A blank conv takes nothing.
 func (s *Store) lockSource(ctx context.Context, conv string) (func(), error) {
 	if conv == "" {
 		return func() {}, nil
@@ -732,11 +576,9 @@ func (s *Store) lockSource(ctx context.Context, conv string) (func(), error) {
 	if err != nil {
 		return nil, err
 	}
-	return func() { _ = lock.Close() }, nil // releasing the lock cannot lose data
+	return func() { _ = lock.Close() }, nil
 }
 
-// sideRun resolves o.SideOf to a full run ID, defaults o.SideKind, and
-// reads the run. It returns a zero row when o names no run.
 func (s *Store) sideRun(ctx context.Context, o *Options) (sqldb.SideTargetRow, error) {
 	if o.SideOf == "" {
 		if o.SideKind != "" {
@@ -764,8 +606,6 @@ func (s *Store) sideRun(ctx context.Context, o *Options) (sqldb.SideTargetRow, e
 	return t, nil
 }
 
-// sideTarget checks that the run t describes is live in b's workspace with
-// b's binding, and returns its agent.
 func (s *Store) sideTarget(b Binding, t sqldb.SideTargetRow) (string, error) {
 	switch {
 	case t.Workspace != b.Workspace:
@@ -775,7 +615,6 @@ func (s *Store) sideTarget(b Binding, t sqldb.SideTargetRow) (string, error) {
 	case t.Outcome.Valid || t.Decided:
 		return "", fmt.Errorf("history: %w", ErrNotActive)
 	}
-	// Probe without waiting: a held lock means its owner lives.
 	live, err := s.live(t.ConversationID)
 	if err != nil {
 		return "", err
@@ -786,9 +625,6 @@ func (s *Store) sideTarget(b Binding, t sqldb.SideTargetRow) (string, error) {
 	return t.AgentID, nil
 }
 
-// duplicate returns a refusal when o's request was already accepted: a
-// *DuplicateError for the same input, ErrInvalid for other input. sideConv
-// is the conversation of o.SideOf.
 func duplicate(ctx context.Context, q *sqldb.Queries, b Binding, id, prompt string, o Options, sideConv string) (refused, err error) {
 	if o.AssistantRoute != nil {
 		return assistantFollowUpDuplicate(ctx, q, b, o.AssistantRoute.ResponsibilityID, prompt, o)
@@ -863,10 +699,6 @@ func matchesRequestModelChoice(r sqldb.RunRequestModelChoiceRow, endpoint string
 		(choice.Effort == "" || choice.Effort == "default" && r.Effort == "" || choice.Effort == r.Effort)
 }
 
-// Request targets, for deduplication: a new conversation; a message to a
-// conversation, as a continuation or, while it works, a follow-up (which
-// one is decided by liveness, so a resend matches either); a question
-// during a run; a handoff of a conversation.
 const (
 	targetNew     = "new"
 	targetResume  = "resume"
@@ -888,8 +720,6 @@ func requestTarget(id string, o Options, sideConv string) (kind, ref string) {
 	return targetResume, id
 }
 
-// storedTarget is the target of an accepted request. A new conversation's
-// run is its first; a continuation names its conversation.
 func storedTarget(r sqldb.ClientRequestRow) (kind, ref string) {
 	switch {
 	case r.Seq > 1:
@@ -1003,8 +833,6 @@ func recordTurnMetadata(ctx context.Context, q *sqldb.Queries, p *Pending, b Bin
 	})
 }
 
-// ContextPrefix is the context accompanying this run's prompt: a saved
-// snapshot or, for a standalone chat or assistant continuation, the unsaved current brief.
 func (p *Pending) ContextPrefix() string {
 	if p.assistantContext != "" {
 		return p.assistantContext
@@ -1012,9 +840,6 @@ func (p *Pending) ContextPrefix() string {
 	return p.Snapshot
 }
 
-// checkContext builds a new follow-up's snapshot from the rows committed now
-// and calls o.Check with the earlier turns and the snapshot or handoff
-// record.
 func (p *Pending) checkContext(ctx context.Context, q *sqldb.Queries, o Options) error {
 	if p.SideKind == SideFollowUp && p.FollowsRunID == "" {
 		var err error
@@ -1034,8 +859,6 @@ func (p *Pending) checkContext(ctx context.Context, q *sqldb.Queries, o Options)
 	return nil
 }
 
-// insertRun records the accepted run, its prompt, work record and any
-// snapshot.
 func (s *Store) insertRun(ctx context.Context, q *sqldb.Queries, p *Pending, workspace, prompt, agent string, o Options, now int64) error {
 	runSeq, err := q.NextRunSeq(ctx, p.ID)
 	if err != nil {
@@ -1057,8 +880,6 @@ func (s *Store) insertRun(ctx context.Context, q *sqldb.Queries, p *Pending, wor
 	return q.InsertSnapshot(ctx, sqldb.InsertSnapshotParams{RunID: p.RunID, Content: p.Snapshot})
 }
 
-// prepareContinuation checks the binding, recovers the conversation's dead
-// runs (its lock is held, so none of them lives) and reconstructs Prior.
 func (s *Store) prepareContinuation(ctx context.Context, q *sqldb.Queries, p *Pending, b Binding, now, activity int64, o Options) error {
 	latest, err := q.LatestRun(ctx, p.ID)
 	if err != nil {
@@ -1112,9 +933,6 @@ func continuationMatches(c sqldb.LatestConversationTargetRow, b Binding, o Optio
 		(choice.Effort != "" || c.Effort == o.Effort)
 }
 
-// recoverDead records the recovery decision of every unfinished,
-// undecided run of conversation conv, whose lock the caller holds, in q's
-// transaction, and returns them.
 func (s *Store) recoverDead(ctx context.Context, q *sqldb.Queries, conv string, now int64) ([]Recovery, error) {
 	undecided, err := q.UndecidedRuns(ctx)
 	if err != nil {
@@ -1136,26 +954,14 @@ func (s *Store) recoverDead(ctx context.Context, q *sqldb.Queries, conv string, 
 	return out, nil
 }
 
-// Finish is FinishNotice without a failure message.
 func (p *Pending) Finish(ctx context.Context, answer, outcome string) error {
 	return p.FinishNotice(ctx, answer, outcome, "")
 }
 
-// FinishNotice records the terminal outcome, the run's final state and any
-// answer text atomically. outcome is completed, incomplete, cancelled or
-// failed; a non-empty answer with another outcome is partial text. A stored
-// terminal outcome is never rewritten. FinishNotice does not release the
-// lock.
-//
-// For a delegated run it records the notice for its parent in the same
-// transaction: the answer capped at MaxNoticeBytes when completed, else a
-// line from outcome and failure, a safe message (never partial text).
 func (p *Pending) FinishNotice(ctx context.Context, answer, outcome, failure string) error {
 	return p.FinishTranscript(ctx, answer, outcome, failure, "", nil)
 }
 
-// FinishTranscript commits reply boundaries alongside the original text, notice
-// and (for attributed work only) bounded decision candidate.
 func (p *Pending) FinishTranscript(ctx context.Context, answer, outcome, failure, finalReply string, ends []int) error {
 	if !outcomes[outcome] {
 		return fmt.Errorf("history: unknown outcome: %w", ErrInvalid)
@@ -1173,7 +979,7 @@ func (p *Pending) FinishTranscript(ctx context.Context, answer, outcome, failure
 		if err == nil {
 			err = q.SetWorkState(ctx, sqldb.SetWorkStateParams{State: outcome, RunID: p.RunID})
 		}
-		if err == nil { // a no-op for a run that was not delegated
+		if err == nil {
 			err = q.InsertNotice(ctx, sqldb.InsertNoticeParams{
 				Outcome: outcome, Summary: noticeSummary(outcome, answer, failure), Now: now, ChildRunID: p.RunID,
 			})
@@ -1185,7 +991,7 @@ func (p *Pending) FinishTranscript(ctx context.Context, answer, outcome, failure
 			_, err = insertMessage(ctx, q, p, "assistant", answer, now)
 		}
 		if err == nil && len(ends) > 0 {
-			data, _ := json.Marshal(ends) // only integers
+			data, _ := json.Marshal(ends)
 			err = q.SaveCommentary(ctx, sqldb.SaveCommentaryParams{RunID: p.RunID, CommentaryEnds: sql.NullString{String: string(data), Valid: true}})
 		}
 		if err == nil && outcome == "completed" {
@@ -1217,7 +1023,6 @@ func (p *Pending) saveAssistantOutcome(ctx context.Context, q *sqldb.Queries, fi
 	return nil
 }
 
-// Close releases the conversation lock. It is safe to call more than once.
 func (p *Pending) Close() error {
 	if p.lock == nil {
 		return nil
@@ -1230,7 +1035,6 @@ func (p *Pending) Close() error {
 	return nil
 }
 
-// writable reports whether p still accepts writes.
 func (p *Pending) writable() error {
 	switch {
 	case p.finished:
@@ -1241,7 +1045,6 @@ func (p *Pending) writable() error {
 	return nil
 }
 
-// insertMessage appends a message and returns its sequence number.
 func insertMessage(ctx context.Context, q *sqldb.Queries, p *Pending, role, content string, now int64) (int64, error) {
 	seq, err := q.NextMessageSeq(ctx, p.ID)
 	if err != nil {
@@ -1250,7 +1053,6 @@ func insertMessage(ctx context.Context, q *sqldb.Queries, p *Pending, role, cont
 	return seq, q.InsertMessage(ctx, sqldb.InsertMessageParams{ConversationID: p.ID, Seq: seq, RunID: p.RunID, Role: role, Content: content, CreatedAt: now})
 }
 
-// resolve maps a full ID or unique prefix to a conversation in workspace.
 func (s *Store) resolve(ctx context.Context, workspace, id string) (string, error) {
 	if workspace == "" {
 		return "", fmt.Errorf("history: no workspace: %w", ErrInvalid)
@@ -1279,8 +1081,6 @@ func saveRunFailure(ctx context.Context, q *sqldb.Queries, run, outcome, failure
 	return q.InsertRunFailure(ctx, sqldb.InsertRunFailureParams{RunID: run, Message: capNotice(failure)})
 }
 
-// turnOutcome is a run's terminal outcome, else its recovery disposition,
-// else OutcomeUnfinished.
 func turnOutcome(o, disposition sql.NullString) string {
 	switch {
 	case o.Valid:
@@ -1297,7 +1097,6 @@ func randomID() string {
 	return hex.EncodeToString(b)
 }
 
-// storageError classifies err without exposing its text.
 func storageError(op string, err error) error {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return fmt.Errorf("history: %s: %w", op, err)
@@ -1318,9 +1117,6 @@ func storageError(op string, err error) error {
 	return fmt.Errorf("history: %s: %w", op, ErrStorage)
 }
 
-// openCreate opens or creates name in root. A racing creator can make
-// Root.OpenFile with O_CREATE fail with ENOENT (seen on darwin, Go 1.27)
-// although the file then exists, so retry once without O_CREATE.
 func openCreate(root *os.Root, name string) (*os.File, error) {
 	f, err := root.OpenFile(name, os.O_RDWR|os.O_CREATE, 0o600)
 	if errors.Is(err, fs.ErrNotExist) {

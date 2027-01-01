@@ -17,10 +17,6 @@ import (
 	"github.com/cheetahbyte/soma/pkg/wire"
 )
 
-// These tests use the runtime as an embedding program would: no command,
-// no terminal, no child process, no process environment and no current
-// directory. Every path and setting is passed explicitly.
-
 // scripted is a loopback Soma gateway that answers request n with step(n).
 // A reply starting with "error:" is a server error whose message is the rest.
 // step runs on the server's goroutines: it may block to gate a run, and
@@ -55,7 +51,6 @@ func newScriptedWithCatalog(t *testing.T, step func(n int, req wire.Request) str
 
 func (s *scripted) serve(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/v1/abort" {
-		// A cancelled run aborts its request; the fixture has nothing to stop.
 		w.Header().Set("Soma-Protocol", "2")
 		w.WriteHeader(http.StatusNoContent)
 		return
@@ -96,7 +91,6 @@ func (s *scripted) requestedUpstreams() []string {
 	return append([]string(nil), s.upstreams...)
 }
 
-// model is the model configuration that reaches this gateway.
 func (s *scripted) model() inference.Config {
 	return inference.Config{Endpoint: s.srv.URL, Token: "fixture-token", Upstream: "fixture", Model: "test-model"}
 }
@@ -105,7 +99,6 @@ func callBlock(id, name, args string) string {
 	return fmt.Sprintf(`{"type":"tool_call","callId":%q,"name":%q,"args":%s}`, id, name, args)
 }
 
-// calls is an assistant reply asking for tools.
 func calls(blocks ...string) string {
 	return `{"role":"assistant","blocks":[` + strings.Join(blocks, ",") + `],"stopReason":"tool_calls"}`
 }
@@ -114,8 +107,6 @@ func answer(text string) string {
 	return fmt.Sprintf(`{"role":"assistant","blocks":[{"type":"text","text":%q}],"stopReason":"stop"}`, text)
 }
 
-// lastText returns the text of the last message of req, such as a tool
-// result or the prompt.
 func lastText(req wire.Request) string {
 	msg := req.Messages[len(req.Messages)-1]
 	var b strings.Builder
@@ -125,8 +116,6 @@ func lastText(req wire.Request) string {
 	return b.String()
 }
 
-// host returns a runtime with its own data directory and workspace, and
-// both paths. seams may be the zero value.
 func host(t *testing.T, seams runtime.Seams) (rt *runtime.Runtime, workspace, dataDir string) {
 	t.Helper()
 	workspace, err := filepath.EvalSymlinks(t.TempDir())
@@ -144,7 +133,6 @@ func deadline(t *testing.T) context.Context {
 	return ctx
 }
 
-// events collects the events of a run. Its observe is safe to pass to Run.
 type events struct {
 	mu  sync.Mutex
 	all []runtime.Event
@@ -168,7 +156,6 @@ func (e *events) of(kind runtime.EventKind) []runtime.Event {
 	return out
 }
 
-// accepted returns the admitted turn of a run that was accepted.
 func (e *events) accepted(t *testing.T) runtime.Accepted {
 	t.Helper()
 	got := e.of(runtime.EventAccepted)
@@ -178,9 +165,6 @@ func (e *events) accepted(t *testing.T) runtime.Accepted {
 	return *got[0].Accepted
 }
 
-// The tools an agent run is offered, in the order requests list them: every
-// agent run gets the workspace tools; a delegated lead also gets delegation,
-// and a durable root both that and attach_file.
 var (
 	agentTools = []string{"list", "read", "find", "grep", "code", "write", "edit", "shell", "report_feedback"}
 	leadTools  = append(append([]string(nil), agentTools...), "delegate", "delegation_result")
@@ -195,7 +179,6 @@ func toolNames(req wire.Request) []string {
 	return names
 }
 
-// operations returns the operations of rec as "tool:decision:outcome:effect".
 func operations(rec runtime.RunRecord) []string {
 	var out []string
 	for _, e := range rec.Entries {

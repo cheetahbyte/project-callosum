@@ -23,7 +23,6 @@ import (
 )
 
 const (
-	// maxPending bounds the unfinished transfers of one owner.
 	maxPending = 8
 
 	// stagePrefix names the private staging directories. They are inside the
@@ -68,7 +67,7 @@ type pendingKey struct{ owner, id string }
 // the Receiver's.
 type incoming struct {
 	destination string
-	stageName   string // relative to the Receiver's root
+	stageName   string
 	gone        atomic.Bool
 
 	mu      sync.Mutex
@@ -79,8 +78,6 @@ type incoming struct {
 	digest  hash.Hash
 }
 
-// NewReceiver receives into root, an existing directory given as an absolute
-// path. Destinations cannot leave it, not even through symbolic links.
 func NewReceiver(root string) (*Receiver, error) {
 	if !filepath.IsAbs(root) {
 		return nil, errors.New("transfer: the root must be an absolute path")
@@ -135,13 +132,10 @@ func (r *Receiver) Handle(ctx context.Context, owner string, raw json.RawMessage
 	return json.Marshal(res)
 }
 
-// Disconnect discards the unfinished transfers of owner and waits for its
-// requests that are still running. Published content stays.
 func (r *Receiver) Disconnect(owner string) {
 	r.discardAll(func(k pendingKey) bool { return k.owner == owner })
 }
 
-// Close discards all unfinished transfers and releases the root directory.
 func (r *Receiver) Close() error {
 	r.mu.Lock()
 	r.closed = true
@@ -155,7 +149,7 @@ func (r *Receiver) discardAll(match func(pendingKey) bool) {
 	r.mu.Lock()
 	for key, in := range r.pending {
 		if match(key) {
-			in.gone.Store(true) // interrupts a running commit
+			in.gone.Store(true)
 			delete(r.pending, key)
 			found = append(found, in)
 		}
@@ -230,9 +224,9 @@ func (r *Receiver) openStage() (*incoming, error) {
 		if in.archive, err = in.stage.OpenFile(archiveName, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600); err == nil {
 			return in, nil
 		}
-		_ = in.stage.Close() // the error above is the one to report
+		_ = in.stage.Close()
 	}
-	_ = r.root.RemoveAll(in.stageName) // likewise
+	_ = r.root.RemoveAll(in.stageName)
 	return nil, err
 }
 
@@ -252,7 +246,6 @@ func (r *Receiver) take(key pendingKey) (*incoming, error) {
 	return in, nil
 }
 
-// finish discards a transfer obtained from take and forgets it.
 func (r *Receiver) finish(key pendingKey, in *incoming) {
 	r.discard(in)
 	in.mu.Unlock()
@@ -291,13 +284,11 @@ func (r *Receiver) chunk(key pendingKey, offset int64, data []byte) (int64, erro
 	if _, err = in.archive.WriteAt(data, offset); err != nil {
 		return 0, fmt.Errorf("transfer: store chunk: %w", withoutPath(err))
 	}
-	_, _ = in.digest.Write(data) // a hash never returns an error
+	_, _ = in.digest.Write(data)
 	in.size += int64(len(data))
 	return in.size, nil
 }
 
-// commit verifies, unpacks and publishes a transfer. It ends the transfer
-// whatever the result.
 func (r *Receiver) commit(ctx context.Context, key pendingKey, req request) error {
 	in, err := r.take(key)
 	if err != nil {
@@ -342,8 +333,8 @@ func (r *Receiver) unpack(in *incoming, check func() error) error {
 type unpacker struct {
 	stage *os.Root
 	check func() error
-	left  int64           // bytes that may still be written
-	dirs  map[string]bool // directories created so far
+	left  int64
+	dirs  map[string]bool
 	links []stagedLink
 }
 
@@ -394,7 +385,6 @@ func (u *unpacker) add(f *zip.File) error {
 	}
 }
 
-// copy expands f without trusting the size it declares.
 func (u *unpacker) copy(w io.Writer, f *zip.File) error {
 	if f.UncompressedSize64 > uint64(u.left) { //nolint:gosec // G115: left never drops below zero.
 		return errTooLarge
@@ -404,7 +394,7 @@ func (u *unpacker) copy(w io.Writer, f *zip.File) error {
 	if err != nil {
 		return unpackError(err)
 	}
-	defer func() { _ = in.Close() }() // only read from
+	defer func() { _ = in.Close() }()
 	n, err := io.Copy(w, checkedReader{u.check, io.LimitReader(in, size+1)})
 	if err != nil {
 		return unpackError(err)
@@ -431,7 +421,7 @@ func (u *unpacker) addLinks() error {
 	if err != nil {
 		return unpackError(err)
 	}
-	defer func() { _ = top.Close() }() // only read from
+	defer func() { _ = top.Close() }()
 	for _, l := range u.links {
 		if err = u.check(); err != nil {
 			return err
@@ -447,13 +437,10 @@ func unpackError(err error) error {
 	return fmt.Errorf("transfer: unpack: %w", withoutPath(err))
 }
 
-// publish moves the unpacked content to its destination in one exclusive
-// rename, while holding the workspace's writer slot like any other edit.
 func (r *Receiver) publish(in *incoming, check func() error) (err error) {
 	if _, err = in.stage.Lstat(topName); err != nil {
-		return errUnsafeArchive // an empty archive
+		return errUnsafeArchive
 	}
-	// Transfers of this Receiver take turns instead of finding each other busy.
 	r.publishing.Lock()
 	defer r.publishing.Unlock()
 	slot, err := localtools.OpenWritable(r.path)
@@ -463,8 +450,7 @@ func (r *Receiver) publish(in *incoming, check func() error) (err error) {
 	if err != nil {
 		return fmt.Errorf("transfer: take the writer slot: %w", withoutPath(err))
 	}
-	defer func() { _ = slot.Close() }() // only its lock was used
-	// The slot is taken by path: make sure it is the directory written to.
+	defer func() { _ = slot.Close() }()
 	locked, err := os.Stat(r.path)
 	if err != nil {
 		return fmt.Errorf("transfer: check root: %w", withoutPath(err))
@@ -486,12 +472,12 @@ func (r *Receiver) publish(in *incoming, check func() error) (err error) {
 	if err != nil {
 		return fmt.Errorf("transfer: publish: %w", withoutPath(err))
 	}
-	defer func() { _ = from.Close() }() // only read from
+	defer func() { _ = from.Close() }()
 	to, err := r.root.Open(parent)
 	if err != nil {
 		return fmt.Errorf("transfer: publish: %w", withoutPath(err))
 	}
-	defer func() { _ = to.Close() }() // only read from
+	defer func() { _ = to.Close() }()
 	err = renameNew(int(from.Fd()), topName, int(to.Fd()), name)
 	if errors.Is(err, fs.ErrExist) {
 		return errExists

@@ -11,53 +11,26 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 )
 
-// EffortDefault is the reasoning effort that sends none and leaves the
-// upstream's own default. A request or a file names it to hide an effort
-// set by a lower layer.
 const EffortDefault = config.EffortDefault
 
-// Efforts lists the reasoning efforts a request can name besides
-// EffortDefault, lowest first.
 func Efforts() []string { return append([]string(nil), config.Efforts...) }
 
-// Setting is a resolved value and the layer that set it: "request",
-// "connection" (the runtime's Soma sign-in), "env", "project", "user",
-// "account" (the preferences of that sign-in's account), "default" or
-// "conversation".
 type Setting = config.Setting
 
-// SettingsFile is a settings file the runtime looked for, with status
-// "loaded", "absent" or "unavailable".
 type SettingsFile = config.File
 
-// Settings is the model configuration in effect, safe to show. Precedence,
-// highest first: the request, the runtime's Soma connection, the environment defaults, the project file
-// (Workspace/.callosum/config.toml, which may set only model and effort),
-// the user file (DataDir/config.toml), the last known preferences of the
-// connection's Soma account, the built-in default.
 type Settings struct {
-	Workspace   string
-	UserFile    SettingsFile
-	ProjectFile SettingsFile
-	// Endpoint has no value when EndpointRedacted: the endpoint does not
-	// parse or may embed a credential.
+	Workspace        string
+	UserFile         SettingsFile
+	ProjectFile      SettingsFile
 	Endpoint         Setting
 	EndpointRedacted bool
 	Upstream         Setting
 	Model            Setting
-	// Effort is one of Efforts or EffortDefault.
-	Effort Setting
-	// TokenSet says whether a token is known. Its value is never shown; it
-	// comes from the request, the Soma connection or the environment default,
-	// never a settings file.
-	TokenSet bool
+	Effort           Setting
+	TokenSet         bool
 }
 
-// Settings resolves the model configuration a new run with choice as its
-// Request.Model would use, with the source of each setting. It reads at
-// most the two settings files, contacts nothing and opens no history. A
-// missing setting is not an error; a refused file or value is an
-// *inference.InputError ("settings") that names no value.
 func (rt *Runtime) Settings(choice inference.Config) (Settings, error) {
 	eff, err := rt.loadSettings(choice)
 	if err != nil {
@@ -66,15 +39,10 @@ func (rt *Runtime) Settings(choice inference.Config) (Settings, error) {
 	return shownSettings(eff), nil
 }
 
-// loadSettings resolves the layers for a request that chooses choice.
-// Without a usable workspace or data directory their file is not read; the
-// operation that needs the path reports it.
 func (rt *Runtime) loadSettings(choice inference.Config) (config.Effective, error) {
 	return rt.resolveSettings(choice, nil)
 }
 
-// resolveSettings is loadSettings with the account preferences just read, or
-// with the last known ones when account is nil.
 func (rt *Runtime) resolveSettings(choice inference.Config, account *config.Account) (config.Effective, error) {
 	workspace, _ := rt.canonicalWorkspace()
 	home := rt.opt.DataDir
@@ -146,11 +114,6 @@ func shownSettings(eff config.Effective) Settings {
 	return s
 }
 
-// target returns the model configuration of req's run from the resolved
-// settings: it names a setting nothing supplied, validates the request and
-// verifies a configured effort with the gateway's catalog, so that it is
-// applied or refused, never replaced. Nothing was recorded and no
-// inference request was sent when it fails.
 func (rt *Runtime) target(ctx context.Context, eff config.Effective, req Request) (inference.Config, error) {
 	if err := eff.Require(); err != nil {
 		if missing, ok := errors.AsType[*config.MissingError](err); ok {
@@ -180,8 +143,6 @@ func (rt *Runtime) target(ctx context.Context, eff config.Effective, req Request
 	return cfg, nil
 }
 
-// savedTarget resolves a run on saved work without contacting the gateway.
-// An endpoint mismatch is refused before a catalog lookup can send a token.
 func savedTarget(ctx context.Context, store *history.Store, workspace string, eff config.Effective, d admission) (config.Kept, bool, error) {
 	var saved history.Binding
 	var effort string

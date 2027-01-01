@@ -10,7 +10,6 @@ import (
 )
 
 type (
-	// ProjectsView lists the projects of the data directory by name.
 	ProjectsView struct {
 		Version  int           `json:"version"`
 		Projects []ProjectItem `json:"projects"`
@@ -21,7 +20,6 @@ type (
 		CreatedAt time.Time `json:"created_at"`
 	}
 
-	// ProjectReadView is one project with its workspaces and agents.
 	ProjectReadView struct {
 		Version    int             `json:"version"`
 		Project    ProjectItem     `json:"project"`
@@ -32,8 +30,6 @@ type (
 		Path       string    `json:"path"`
 		AttachedAt time.Time `json:"attached_at"`
 	}
-	// AgentItem is a project agent by its latest association. State is
-	// "associated" or "removed"; RemovedAt is nil while associated.
 	AgentItem struct {
 		AssistantID string     `json:"assistant_id"`
 		Name        string     `json:"name"`
@@ -42,14 +38,9 @@ type (
 		RemovedAt   *time.Time `json:"removed_at"`
 		Work        []WorkItem `json:"work"`
 	}
-	// WorkItem is an assignment or takeover. ConversationID is empty for
-	// an assignment whose run was never accepted; FromRunID is the latest
-	// run of a taken-over conversation at the takeover. Responsible tells
-	// whether the agent is still responsible for the conversation's next
-	// step.
 	WorkItem struct {
 		ID             string         `json:"id"`
-		Kind           string         `json:"kind"` // assignment or takeover
+		Kind           string         `json:"kind"`
 		Workspace      string         `json:"workspace"`
 		ConversationID string         `json:"conversation_id"`
 		FromRunID      string         `json:"from_run_id"`
@@ -57,9 +48,6 @@ type (
 		CreatedAt      time.Time      `json:"created_at"`
 		Runs           []AgentRunItem `json:"runs"`
 	}
-	// AgentRunItem is a run the agent was asked to perform. RunID is empty
-	// and Outcome "not_accepted" for one never admitted; Outcome is
-	// otherwise a run outcome, a recovery disposition or "unfinished".
 	AgentRunItem struct {
 		RequestID      string `json:"request_id"`
 		RunID          string `json:"run_id"`
@@ -68,8 +56,6 @@ type (
 		Live           bool   `json:"live"`
 	}
 
-	// AttributionView is who performed each run of a conversation.
-	// HolderID is the assistant responsible for its next step, or empty.
 	AttributionView struct {
 		Version        int                  `json:"version"`
 		ConversationID string               `json:"conversation_id"`
@@ -77,8 +63,6 @@ type (
 		HolderWorkID   string               `json:"holder_work_id"`
 		Runs           []RunAttributionItem `json:"runs"`
 	}
-	// RunAttributionItem names the project agent of one run; AssistantID
-	// is empty for direct work.
 	RunAttributionItem struct {
 		RunID       string `json:"run_id"`
 		AssistantID string `json:"assistant_id"`
@@ -86,19 +70,16 @@ type (
 	}
 )
 
-// ProjectAgentsView contains only current membership in the workspace's project.
 type ProjectAgentsView struct {
 	Version int                    `json:"version"`
 	Agents  []ProjectAgentIdentity `json:"agents"`
 }
 
-// ProjectAgentIdentity identifies a current project agent without work history.
 type ProjectAgentIdentity struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 }
 
-// ReadProjectAgents returns the current workspace's project agents by name.
 func (rt *Runtime) ReadProjectAgents(ctx context.Context) (ProjectAgentsView, error) {
 	v := ProjectAgentsView{Version: ReadVersion, Agents: []ProjectAgentIdentity{}}
 	err := rt.withHistory(ctx, func(s *history.Store, workspace string) error {
@@ -115,8 +96,6 @@ func (rt *Runtime) ReadProjectAgents(ctx context.Context) (ProjectAgentsView, er
 	return v, err
 }
 
-// OutcomeNotAccepted is the outcome of an agent run that was never
-// admitted, in the read views.
 const OutcomeNotAccepted = "not_accepted"
 
 func (rt *Runtime) ReadProjects(ctx context.Context) (ProjectsView, error) {

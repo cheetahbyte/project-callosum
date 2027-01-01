@@ -16,7 +16,6 @@ import (
 	"github.com/cheetahbyte/soma/pkg/wire"
 )
 
-// Efforts lists the reasoning efforts a Config can carry, lowest first.
 var Efforts = slices.Clone(config.ThinkingLevels)
 
 const (
@@ -27,18 +26,6 @@ const (
 	credentialRejected = "Soma rejected the credential; check the Soma token or connect Soma again" //nolint:gosec // G101: a message about a credential, not one.
 )
 
-// CheckEffort verifies, before a run, that the model of cfg supports
-// cfg.Effort, so that the effort is applied rather than replaced: Soma maps
-// an effort a model does not support to the nearest one it does, or drops
-// it, without reporting that. It asks Soma for the upstream's model catalog
-// (one GET /v1/info with the token as a bearer header, no redirects) and
-// sends no inference request. With no effort it contacts nothing and
-// returns nil.
-//
-// It fails closed: an effort the model does not list, a model the catalog
-// does not list and a catalog that cannot be read are all refused with an
-// *InputError (Field "effort", or the field of an invalid target) whose
-// message is safe to show.
 func CheckEffort(ctx context.Context, cfg Config) error {
 	_, err := CheckModel(ctx, cfg)
 	return err
@@ -73,7 +60,6 @@ func CheckModel(ctx context.Context, cfg Config) (int, error) {
 	return 0, effortError("Soma sends no reasoning effort to model %q for %s, so it would not apply", cfg.Model, cfg.Effort)
 }
 
-// Check membership before WireEffort: Soma may otherwise substitute a nearby level.
 func supportedEfforts(m config.ModelInfo) []string {
 	levels := []string{}
 	for _, level := range Efforts {
@@ -90,8 +76,6 @@ func effortError(format string, args ...any) error {
 	return &InputError{Field: "effort", Message: fmt.Sprintf(format, args...)}
 }
 
-// catalog fetches the models Soma lists for the upstream of cfg. On failure
-// it returns a safe reason; server text is never part of it.
 func catalog(ctx context.Context, cfg Config) (models []config.ModelInfo, reason string) {
 	var info wire.Info
 	reason = fetchCatalog(ctx, cfg, "/v1/info?upstream="+url.QueryEscape(cfg.Upstream), &info)
@@ -107,7 +91,6 @@ func fetchCatalog(ctx context.Context, cfg Config, path string, dest any) string
 		return "the Soma endpoint is not a usable URL"
 	}
 	setSomaHeaders(req, cfg)
-	// The credential is never sent to a redirect target.
 	hc, err := httpClient(cfg)
 	if err != nil {
 		return "the registered Soma key is unavailable"
@@ -140,7 +123,6 @@ func fetchCatalog(ctx context.Context, cfg Config, path string, dest any) string
 	return ""
 }
 
-// setSomaHeaders sends the bearer token of cfg, or none with an Identity.
 func setSomaHeaders(req *http.Request, cfg Config) {
 	if cfg.Identity == nil {
 		req.Header.Set("Authorization", "Bearer "+cfg.Token)

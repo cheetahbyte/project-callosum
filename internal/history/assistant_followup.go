@@ -10,22 +10,16 @@ import (
 )
 
 var (
-	// ErrResponsibilityNoConversation means no trigger has admitted a run.
-	ErrResponsibilityNoConversation = errors.New("responsibility has no admitted conversation in this workspace")
-	// ErrResponsibilityAmbiguous means multiple conversations tie for latest.
-	ErrResponsibilityAmbiguous = errors.New("responsibility has multiple equally recent conversations")
-	// ErrResponsibilityTargetChanged means the selected conversation or head changed.
-	ErrResponsibilityTargetChanged = errors.New("responsibility conversation changed before admission; choose again")
-	// ErrResponsibilityOwnershipConflict means a project agent took over.
+	ErrResponsibilityNoConversation    = errors.New("responsibility has no admitted conversation in this workspace")
+	ErrResponsibilityAmbiguous         = errors.New("responsibility has multiple equally recent conversations")
+	ErrResponsibilityTargetChanged     = errors.New("responsibility conversation changed before admission; choose again")
 	ErrResponsibilityOwnershipConflict = errors.New("a project agent is now responsible for the conversation")
 )
 
-// AssistantRoute pins the newest attributed conversation and its head at selection.
 type AssistantRoute struct {
 	ResponsibilityID, ConversationID, HeadRunID, FirstRunID string
 }
 
-// AssistantFollowUpTarget selects only durably linked responsibility conversations.
 func (s *Store) AssistantFollowUpTarget(ctx context.Context, workspace, id string) (AssistantRoute, error) {
 	route, _, err := assistantFollowUpTarget(ctx, s.q, workspace, id)
 	if r, ok := errors.AsType[*refusal](err); ok {
@@ -72,8 +66,6 @@ func assistantFollowUpTarget(ctx context.Context, q *sqldb.Queries, workspace, i
 	return AssistantRoute{ResponsibilityID: id, ConversationID: first.ConversationID, HeadRunID: head[0], FirstRunID: first.FirstRunID}, r, nil
 }
 
-// AssistantFollowUpReplay checks for an earlier submission before routing to
-// the current conversation. A retry never moves to a newer conversation.
 func (s *Store) AssistantFollowUpReplay(ctx context.Context, b Binding, id, prompt string, o Options) error {
 	o.ClientRequest = requestid.Key(ctx, o.ClientRequest)
 	refusal, err := assistantFollowUpDuplicate(ctx, s.q, b, id, prompt, o)
@@ -111,7 +103,6 @@ func assistantFollowUpDuplicate(ctx context.Context, q *sqldb.Queries, b Binding
 	return fmt.Errorf("history: %w: %w", ErrRequestReused, ErrInvalid), nil
 }
 
-// prepareAssistantWork returns the work ID to link to the admitted run.
 func (s *Store) prepareAssistantWork(ctx context.Context, q *sqldb.Queries, workspace string, p *Pending, o Options, now int64) (string, error) {
 	if o.AssistantRoute == nil {
 		return o.AssistantTriggerID, nil
@@ -119,8 +110,6 @@ func (s *Store) prepareAssistantWork(ctx context.Context, q *sqldb.Queries, work
 	return p.RunID, s.acceptAssistantFollowUp(ctx, q, workspace, p, o, now)
 }
 
-// acceptAssistantFollowUp checks the exact target again in the acceptance
-// transaction, which serializes it with new work and EndResponsibility.
 func (s *Store) acceptAssistantFollowUp(ctx context.Context, q *sqldb.Queries, workspace string, p *Pending, o Options, now int64) error {
 	route, r, err := assistantFollowUpTarget(ctx, q, workspace, o.AssistantRoute.ResponsibilityID)
 	if err != nil {

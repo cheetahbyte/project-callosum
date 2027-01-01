@@ -18,8 +18,6 @@ import (
 	"github.com/cheetahbyte/soma/pkg/wire"
 )
 
-// personal is one person's runtime with a data directory of its own. Its
-// environment defaults are env.
 type personal struct {
 	t         *testing.T
 	rt        *runtime.Runtime
@@ -41,7 +39,6 @@ func newPersonal(t *testing.T, env map[string]string) *personal {
 	return p
 }
 
-// restart replaces the runtime and its connector, as a new process would.
 func (p *personal) restart() {
 	if p.soma != nil {
 		p.soma.Close()
@@ -125,7 +122,6 @@ func (p *personal) disconnect() string {
 	return revoke(p.t.Context())
 }
 
-// files names every file of the data directory with its time of change.
 func (p *personal) files() string {
 	p.t.Helper()
 	var b strings.Builder
@@ -145,7 +141,6 @@ func (p *personal) files() string {
 	return b.String()
 }
 
-// rewrite edits the saved connection, as another version would have left it.
 func (p *personal) rewrite(edit func(map[string]any)) {
 	p.t.Helper()
 	data, err := os.ReadFile(p.file())
@@ -227,7 +222,6 @@ func TestSomaSignInKeepsEachPersonsAccountAcrossRestartAndRevocation(t *testing.
 	if res, err := ben.ask(); err != nil || res.Text != "Hello ben." {
 		t.Fatalf("ben's reply = %+v, %v", res, err)
 	}
-	// Reconnecting at the endpoint in use keeps the chosen model.
 	if s := ada.connect(soma, "", "ada"); s.State != runtime.SomaReady || s.Model != "ada-model" {
 		t.Fatalf("reconnected = %+v", s)
 	}
@@ -243,7 +237,7 @@ func TestSomaSignInThatIsNotApprovedSavesNothing(t *testing.T) {
 	}{
 		"cancelled": {func(_ *somatest.Server, p *personal, s runtime.SomaSignIn) { p.soma.Cancel(s.ID) }, runtime.SignInCancelled},
 		"revoked device": {func(_ *somatest.Server, p *personal, _ runtime.SomaSignIn) {
-			p.soma.CancelOwned("phone") // somebody else's revocation changes nothing
+			p.soma.CancelOwned("phone")
 			p.soma.CancelOwned("mac")
 		}, runtime.SignInCancelled},
 		"denied": {func(soma *somatest.Server, _ *personal, s runtime.SomaSignIn) {
@@ -272,8 +266,6 @@ func TestSomaSignInThatIsNotApprovedSavesNothing(t *testing.T) {
 	}
 }
 
-// The token can arrive after the user cancelled: it is neither saved nor
-// left valid.
 func TestCancellingWhileSomaIssuesTheTokenDiscardsIt(t *testing.T) {
 	soma := somatest.New(t)
 	p := newPersonal(t, nil)
@@ -303,7 +295,7 @@ func TestANewSignInReplacesTheOpenOne(t *testing.T) {
 	if first.ID == second.ID || first.UserCode == second.UserCode {
 		t.Fatalf("sign-ins %+v and %+v", first, second)
 	}
-	p.soma.Cancel(first.ID) // a late cancel of the first leaves the second open
+	p.soma.Cancel(first.ID)
 	soma.Approve(second.UserCode, "ada")
 	p.settled(runtime.SignInConnected)
 }
@@ -363,7 +355,6 @@ func TestManualSomaConfigurationStaysUntilASignInIsApproved(t *testing.T) {
 		t.Errorf("settings = %+v, %v", shown, err)
 	}
 
-	// Neither a revoked nor a damaged connection falls back to the operator's token.
 	soma.Revoke("ada")
 	if res, err := p.ask(); err != nil || res.Outcome != inference.OutcomeFailed {
 		t.Errorf("revoked = %+v, %v", res, err)
@@ -412,11 +403,9 @@ func TestChosenSomaModelAppliesToAnExistingAssistantChat(t *testing.T) {
 	if _, err := p.soma.ChooseModel(t.Context(), "ben-upstream", "ben-model", ""); err == nil {
 		t.Error("a model Soma does not list was accepted")
 	}
-	// The slash is spelling, not another server: saved chats stay usable.
 	if s := p.connect(soma, soma.URL+"/", "ada"); s.Endpoint != soma.URL || s.Model != "ada-other" {
 		t.Errorf("reconnected = %+v", s)
 	}
-	// Another server gets neither the old token nor the old model.
 	other := somatest.New(t)
 	if s := p.connect(other, other.URL, "zoe"); s.User != "zoe" || s.Upstream != "" || s.Model != "" {
 		t.Errorf("another server = %+v", s)

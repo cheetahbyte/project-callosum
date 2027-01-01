@@ -17,7 +17,6 @@ func codeCall(id, script string) soma.Block {
 	return callBlock(id, "code", string(args))
 }
 
-// fileHandler answers read with the content of files, as a workspace does.
 func fileHandler(files map[string]string) *handler {
 	return &handler{fn: func(_ context.Context, name string, args json.RawMessage) (string, error) {
 		var a struct{ Path string }
@@ -84,7 +83,6 @@ func TestCodeSendsTheModelOnlyWhatTheScriptPrints(t *testing.T) {
 		t.Fatalf("invocations = %+v", got)
 	}
 
-	// Each nested call is its own operation under the code operation.
 	tools := toolEvents(rec)
 	var shape []string
 	for _, ti := range tools {
@@ -183,7 +181,6 @@ for r in [
 	if got := strings.Split(m.Text(), "\n"); m.IsError || !slices.Equal(got, wantLines) {
 		t.Fatalf("code result = %q", m.Text())
 	}
-	// Only the allowed reads reached the handler; recursive code never did.
 	want := []invocation{{"read", `{"path":"a.txt"}`}, {"read", `{"path":"a.txt"}`}}
 	if got := h.invocations(); !slices.Equal(got, want) {
 		t.Fatalf("invocations = %+v", got)
@@ -424,7 +421,7 @@ func TestDurableNestedIntentFailureNeverRunsTheHandler(t *testing.T) {
 		codeCall("call-1", "tools.read(\"a.txt\")\ntools.read(\"a.txt\")"),
 		callBlock("call-2", "read", `{"path":"a.txt"}`))))
 	s := newFakeStore()
-	s.failAt = "begin-op 2" // the first nested intent
+	s.failAt = "begin-op 2"
 	h := handlerFor(s)
 	res := runDurable(t, f, Durable{RunID: "r", Call: h.call, Recorder: s}, nil)
 	assertStoreFailure(t, res)
@@ -447,7 +444,7 @@ func TestDurableNestedSettlementFailureStopsTheScriptAndTheRun(t *testing.T) {
 		codeCall("call-1", "tools.read(\"a.txt\")\ntools.read(\"a.txt\")"),
 		callBlock("call-2", "read", `{"path":"a.txt"}`))))
 	s := newFakeStore()
-	s.failAt = "finish-op 1" // the first nested settlement
+	s.failAt = "finish-op 1"
 	h := handlerFor(s)
 	res := runDurable(t, f, Durable{RunID: "r", Call: h.call, Recorder: s}, nil)
 	assertStoreFailure(t, res)
@@ -464,15 +461,13 @@ func TestDurableNestedSettlementFailureStopsTheScriptAndTheRun(t *testing.T) {
 	})
 }
 
-// Steering that arrives while a script runs stops it before its next
-// nested call; the code call settles and the run goes on to deliver it.
 func TestSteeringStopsAScriptBeforeItsNextNestedCall(t *testing.T) {
 	f := newFixture(t, scripted(
 		toolReply("", codeCall("call-1", "print(\"one\")\ntools.read(\"a.txt\")\ntools.read(\"a.txt\")\nprint(\"never\")")),
 		reply("Done.", soma.StopEnd, nil),
 	))
 	s := newFakeStore()
-	s.steerAt = "begin-op 3" // the second nested intent
+	s.steerAt = "begin-op 3"
 	h := handlerFor(s)
 	rec := &recorder{}
 	res := runDurable(t, f, Durable{RunID: "r", Call: h.call, Recorder: s}, rec.observe)
@@ -512,8 +507,6 @@ func TestOversizeNestedResultReachesTheScriptAsAnError(t *testing.T) {
 	}
 }
 
-// A script that would need gigabytes ends at its memory limit, as an error
-// the model can recover from; the run and its other calls go on.
 func TestMemoryLimitStopsAScriptAndTheRunGoesOn(t *testing.T) {
 	f := newFixture(t, scripted(
 		toolReply("",

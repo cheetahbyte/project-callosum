@@ -106,7 +106,6 @@ func TestSmallBudgetStopsBeforeUnusableWork(t *testing.T) {
 			res.Failure.Message != "the model did not finish within 2 requests" {
 			t.Fatalf("result = %+v failure=%+v", res, res.Failure)
 		}
-		// Only the first batch had a follow-up request; the second never runs.
 		if n := len(h.invocations()); n != 1 {
 			t.Fatalf("dispatched %d calls, want 1", n)
 		}
@@ -236,9 +235,6 @@ func (g *progressGate) observe(e Event) {
 	}
 }
 
-// assertProgressOrder checks the events of the single tool operation:
-// started, at least two running with increasing Elapsed, finished, and
-// nothing about it (nor any state change) in between or after.
 func assertProgressOrder(t *testing.T, events []Event, name string) ToolInfo {
 	t.Helper()
 	var tools []ToolInfo
@@ -343,7 +339,7 @@ func TestCancelWhileCallRunsEndsProgress(t *testing.T) {
 	h := &handler{fn: func(ctx context.Context, _ string, _ json.RawMessage) (string, error) {
 		<-g.twoRunning
 		cancel()
-		<-g.thirdRunning // still reported while the cancelled call settles
+		<-g.thirdRunning
 		return "", ctx.Err()
 	}}
 	res, err := runAgent(ctx, f.config(), "go", g.observe, h.call)

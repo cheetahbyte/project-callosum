@@ -23,8 +23,6 @@ func enqueueAfter(ctx context.Context, t *testing.T, rt *runtime.Runtime, run wi
 	return m
 }
 
-// awaitQueue waits until the messages of conversation are in the states of
-// want, such as "first=started second=held:cancelled".
 func awaitQueue(ctx context.Context, t *testing.T, rt *runtime.Runtime, conversation, want string) runtime.QueueView {
 	t.Helper()
 	for {

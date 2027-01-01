@@ -12,10 +12,8 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 )
 
-// ErrQuestionUnavailable means the run ended or another client answered.
 var ErrQuestionUnavailable = history.ErrQuestionUnavailable
 
-// UserQuestion belongs to a requesting run and is presented at its originating chat.
 type UserQuestion struct {
 	ID                   string           `json:"id"`
 	ConversationID       string           `json:"conversation_id"`
@@ -29,20 +27,17 @@ type UserQuestion struct {
 	Reason               string           `json:"reason,omitempty"`
 }
 
-// QuestionOption is a selectable reply with an optional comparison preview.
 type QuestionOption struct {
 	ID      string `json:"id"`
 	Label   string `json:"label"`
 	Preview string `json:"preview,omitempty"`
 }
 
-// UserAnswer contains either one exact option ID or custom text.
 type UserAnswer struct {
 	OptionID string `json:"option_id,omitempty"`
 	Custom   string `json:"custom,omitempty"`
 }
 
-// UserQuestionsView lists the local store’s unanswered live questions.
 type UserQuestionsView struct {
 	Version   int            `json:"version"`
 	Questions []UserQuestion `json:"questions"`
@@ -53,7 +48,6 @@ type questionRoute struct {
 	origin, assistant, project string
 }
 
-// ReadUserQuestions reads waiting questions without sending a model request.
 func (rt *Runtime) ReadUserQuestions(ctx context.Context) (UserQuestionsView, error) {
 	view := UserQuestionsView{Version: ReadVersion, Questions: []UserQuestion{}}
 	s, err := rt.openStore(ctx)
@@ -76,7 +70,6 @@ func (rt *Runtime) ReadUserQuestions(ctx context.Context) (UserQuestionsView, er
 	return view, nil
 }
 
-// AnswerUserQuestion saves an exact reply for the original waiting call.
 func (rt *Runtime) AnswerUserQuestion(ctx context.Context, id string, answer UserAnswer) error {
 	answer.Custom = strings.TrimSpace(answer.Custom)
 	if (answer.OptionID == "") == (answer.Custom == "") || len(answer.Custom) > 4000 {
@@ -135,8 +128,6 @@ func (rt *Runtime) askUser(ctx context.Context, s *history.Store, pending *histo
 	for {
 		select {
 		case <-ctx.Done():
-			// A cancelled read must not poison the store; settle the pending question
-			// under the same bounded cleanup policy as finishing the run.
 			cleanup, cancel := rt.bounded(ctx)
 			defer cancel()
 			if err := s.CloseUserQuestion(cleanup, id); err != nil {

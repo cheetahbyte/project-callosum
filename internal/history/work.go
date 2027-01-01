@@ -19,12 +19,10 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/requestid"
 )
 
-const maxLabel = 256 // bytes in a call ID, tool name, finish reason or shell status
+const maxLabel = 256
 
 var (
-	upstreams = map[string]bool{"not_dispatched": true, "reported": true, "unknown": true}
-	// New operations are never denied (ADR 0011); legacy rows may read
-	// "denied" as decision and outcome.
+	upstreams  = map[string]bool{"not_dispatched": true, "reported": true, "unknown": true}
 	decisions  = map[string]bool{"allowed": true, "rejected": true}
 	opOutcomes = map[string]bool{"ok": true, "error": true, "rejected": true, "cancelled": true}
 	effects    = map[string]bool{"none": true, "confirmed": true, "unknown": true, "untracked": true}
@@ -32,50 +30,36 @@ var (
 
 const (
 	noGrantGranter = ""
-	agentRunMode   = "allow_native" // a run offered the workspace tools
-	textRunMode    = "none"         // a run offered no tools
+	agentRunMode   = "allow_native"
+	textRunMode    = "none"
 )
 
-// legacyGrant reports whether a stored grants row with granter is a real
-// grant recorded before ADR 0011.
 func legacyGrant(granter string) bool { return granter != noGrantGranter }
 
-// storedTools reports whether a run whose grants row has mode was offered
-// tools. Every legacy mode but "none" offered some.
 func storedTools(mode string) bool { return mode != textRunMode }
 
-// UnknownOperation is an earlier operation whose effect is unknown, either
-// recorded as unknown or never settled.
 type UnknownOperation struct {
 	RunID, OperationID, Tool string
 }
 
-// Usage is provider-reported token usage. A nil field is missing, which is
-// distinct from zero.
 type Usage struct {
 	Input, Output, CacheRead, CacheWrite *int64
 }
 
-// RequestResult settles a model request.
 type RequestResult struct {
-	Outcome      string // completed, incomplete, cancelled or failed
-	Upstream     string // not_dispatched, reported or unknown
-	FinishReason string // provider finish reason, or empty
+	Outcome      string
+	Upstream     string
+	FinishReason string
 	Usage        Usage
-	Reply        *ReplyRecord // the committed reply, or nil when none arrived
+	Reply        *ReplyRecord
 }
 
-// ReplyRecord is a model reply committed with its request's settlement.
-// Text, call names and arguments are stored only when the run retains
-// context. An aborted reply has no calls.
 type ReplyRecord struct {
 	Text    string
 	Aborted bool
 	Calls   []ReplyCall
 }
 
-// ReplyCall is one call of a reply. Tool is the operational label: an
-// offered tool or "unknown". Name and Arguments are as the model sent them.
 type ReplyCall struct {
 	Position     int
 	CallID, Tool string
@@ -83,36 +67,28 @@ type ReplyCall struct {
 	Arguments    json.RawMessage
 }
 
-// Result is the exact tool result text sent to the model.
 type Result struct {
 	Content string
 	IsError bool
 }
 
-// Digest identifies file content: a lowercase hex SHA-256 and a size in bytes.
 type Digest struct {
 	SHA256 string
 	Size   int64
 }
 
-// Intent records a tool operation before its handler runs.
 type Intent struct {
 	ID, RequestID string
-	// Parent is set for a call a code script made: the ID of the open,
-	// allowed code operation of the same request it runs under. CallID is
-	// then generated and Position counts the script's calls.
-	Parent     string
-	CallID     string // the model's call ID
-	Tool       string
-	Action     string  // one of desktop.Actions for desktop.Tool, or empty
-	Decision   string  // allowed or rejected (invalid arguments)
-	Before     *Digest // expected content before a write, when known
-	Position   int     // the call's position in its reply
-	ArgsSHA256 string  // lowercase hex SHA-256 of the raw arguments, or empty
+	Parent        string
+	CallID        string
+	Tool          string
+	Action        string
+	Decision      string
+	Before        *Digest
+	Position      int
+	ArgsSHA256    string
 }
 
-// Change is a confirmed workspace change. Path is workspace-relative and
-// slash-separated. Before is nil exactly when the file was created.
 type Change struct {
 	Path    string
 	Created bool
@@ -120,30 +96,23 @@ type Change struct {
 	After   Digest
 }
 
-// Settlement settles a tool operation. A confirmed local edit carries a
-// Change; a confirmed remote edit never populates local file history.
 type Settlement struct {
-	Outcome             string // ok, error, rejected or cancelled
-	Effect              string // none, confirmed, unknown or untracked
-	ShellStatus         string // shell exit status category, or empty
+	Outcome             string
+	Effect              string
+	ShellStatus         string
 	ExitCode            *int
 	Change              *Change
-	ConfirmedRemoteEdit bool    // confirmed remotely, not a local workspace Change
-	Result              *Result // what the model was sent; stored only when the run retains context
+	ConfirmedRemoteEdit bool
+	Result              *Result
 }
 
-// GrantRecord is a legacy grant, stored for a run recorded before ADR 0011
-// removed grants. A delegated run's grant reads Via "delegation" and names
-// the parent's grant in DerivedFrom.
 type GrantRecord struct {
 	ID, Mode, Scope, Root, Granter, Via, Duration string
-	DerivedFrom                                   string // the parent's grant of a delegated run, else ""
-	Bounded                                       bool   // false when not bounded by the file-tool scope
+	DerivedFrom                                   string
+	Bounded                                       bool
 	At                                            time.Time
 }
 
-// RequestRecord is a stored model request. An unfinished request has an
-// empty Outcome, Upstream "unknown" and a zero FinishedAt.
 type RequestRecord struct {
 	ID                              string
 	Number                          int
@@ -152,20 +121,14 @@ type RequestRecord struct {
 	Usage                           Usage
 }
 
-// OperationRecord is a stored tool operation. An unsettled operation has an
-// empty Outcome, Effect "unknown" and a zero SettledAt. Decision and
-// Outcome are read as stored: legacy runs may hold "denied".
 type OperationRecord struct {
 	ID, RequestID, CallID, Tool, Decision string
-	// Parent is the code operation a call made by its script ran under.
-	Parent string
-	// LegacyGrantID is the legacy grant the operation was decided under,
-	// for a run recorded before ADR 0011; empty for later runs.
-	LegacyGrantID                string
-	StartedAt, SettledAt         time.Time
-	Outcome, Effect, ShellStatus string
-	ExitCode                     *int
-	Before                       *Digest
+	Parent                                string
+	LegacyGrantID                         string
+	StartedAt, SettledAt                  time.Time
+	Outcome, Effect, ShellStatus          string
+	ExitCode                              *int
+	Before                                *Digest
 }
 
 type ChangeRecord struct {
@@ -175,8 +138,6 @@ type ChangeRecord struct {
 	After             Digest
 }
 
-// Entry is one record of a run in sequence order. Exactly one of Request,
-// Operation and Change is set.
 type Entry struct {
 	Seq       int64
 	Request   *RequestRecord
@@ -186,47 +147,36 @@ type Entry struct {
 
 type RunRecord struct {
 	RunID, ConversationID                                                                            string
-	InstructionSeq                                                                                   int64 // sequence of the user message in the conversation
+	InstructionSeq                                                                                   int64
 	Initiator, AgentID, InstanceID, Computer, Workspace, Provider, Endpoint, Upstream, Model, Effort string
-	State                                                                                            string // stored state
-	Outcome                                                                                          string // terminal outcome, or "" for an incomplete record
+	State                                                                                            string
+	Outcome                                                                                          string
 	StartedAt                                                                                        time.Time
 	FinishedAt                                                                                       time.Time
-	// Tools reports an agent run, offered the workspace tools; false is a
-	// text-only run.
-	Tools bool
-	// LegacyGrant is the grant of a run recorded before ADR 0011, nil for
-	// a later run, which had no grant.
-	LegacyGrant *GrantRecord
-	Entries     []Entry // in sequence order
+	Tools                                                                                            bool
+	LegacyGrant                                                                                      *GrantRecord
+	Entries                                                                                          []Entry
 
-	Format         int // record format of the run
+	Format         int
 	Retained       bool
 	ClientRequest  string
 	FollowsRunID   string
-	SideOf         string // the run a side run was started during, or ""
-	SideKind       string // SideQuestion or SideFollowUp for a side run, else ""
-	SnapshotBytes  int    // the size of a follow-up's snapshot or a handoff record; 0 for other runs
-	HandoffOf      string // the conversation the run's conversation was handed off from, or ""
+	SideOf         string
+	SideKind       string
+	SnapshotBytes  int
+	HandoffOf      string
 	CancelAccepted bool
-	// Live reports that the owning process holds the conversation lock of
-	// this unfinished, undecided run.
-	Live     bool
-	Recovery *Recovery  // the recorded recovery decision, or nil
-	Calls    []Call     // derived calls of committed replies, in order
-	Steering []Steering // in acceptance order, without text
+	Live           bool
+	Recovery       *Recovery
+	Calls          []Call
+	Steering       []Steering
 
-	// Delegation: DelegatedBy is the parent of a delegated run (Initiator
-	// then reads "delegation"), Depth its depth (0 otherwise) and
-	// AllowDelegation its own setting. Children are the runs it delegated,
-	// in admission order.
 	DelegatedBy     string
 	Depth           int
 	AllowDelegation bool
 	Children        []ChildLink
 }
 
-// PathChange is one change of a workspace path by a run.
 type PathChange struct {
 	RunID, ConversationID, OperationID string
 	InstructionSeq, Seq                int64
@@ -235,8 +185,6 @@ type PathChange struct {
 	At                                 time.Time
 }
 
-// insertWork records the run's work record and its storage row in grants
-// during acceptance.
 func (s *Store) insertWork(ctx context.Context, q *sqldb.Queries, p *Pending, workspace, agent string, instruction int64, o Options, now int64) error {
 	err := q.InsertWorkRun(ctx, sqldb.InsertWorkRunParams{
 		RunID: p.RunID, AgentID: agent, InstanceID: s.instance, InstructionSeq: instruction,
@@ -274,8 +222,6 @@ func unknownOperations(ctx context.Context, q *sqldb.Queries, conversation strin
 	return out, nil
 }
 
-// write runs fn in one transaction for an open turn. Errors wrapping
-// ErrInvalid come from this package and are returned as they are.
 func (p *Pending) write(ctx context.Context, op string, fn func(q *sqldb.Queries, now int64) error) error {
 	if err := p.writable(); err != nil {
 		return err
@@ -283,39 +229,19 @@ func (p *Pending) write(ctx context.Context, op string, fn func(q *sqldb.Queries
 	return p.s.writeTx(ctx, op, fn)
 }
 
-// BeginRequest is BeginRequestWith without notices.
 func (p *Pending) BeginRequest(ctx context.Context, id string, number int, steering ...string) error {
 	return p.BeginRequestWith(ctx, id, number, steering, nil)
 }
 
-// Mask names a tool result that a model request is the first to send
-// masked: OperationID is the result's operation, Bytes the original size.
 type Mask struct {
 	OperationID string
 	Bytes       int
 }
 
-// BeginRequestWith is BeginRequestMasked without masks.
 func (p *Pending) BeginRequestWith(ctx context.Context, id string, number int, steering, notices []string) error {
 	return p.BeginRequestMasked(ctx, id, number, steering, notices, nil)
 }
 
-// BeginRequestMasked records model request id, number n of the run, as
-// dispatching, and marks the given pending steering, then the given pending
-// notices (by child run ID), delivered by it in the same transaction. It
-// must commit before the request is sent. Steering or a notice that is not
-// pending for this run fails it with ErrInvalid.
-//
-// It also records masks: the tool results this request is the first to
-// send masked. A mask is an added row that later reconstruction reports as
-// Call.MaskedBy; the operation, its retained result and its reply are not
-// changed. Each mask must name a settled, not yet masked operation of this
-// run's conversation; anything else fails the request with ErrInvalid and
-// records nothing.
-//
-// In a delegation tree it first asks the Policy's Spend with tree totals
-// read in the same transaction; a refusal records nothing, does not fail
-// the store and wraps ErrLimit and the policy's error.
 func (p *Pending) BeginRequestMasked(ctx context.Context, id string, number int, steering, notices []string, masks []Mask) error {
 	if err := validRequest(id, number, steering, notices, masks); err != nil {
 		return err
@@ -385,7 +311,6 @@ func (p *Pending) insertMasks(ctx context.Context, q *sqldb.Queries, id string, 
 	return nil
 }
 
-// FinishRequest settles an unfinished request of this run.
 func (p *Pending) FinishRequest(ctx context.Context, id string, r RequestResult) error {
 	u := r.Usage
 	switch {
@@ -442,8 +367,6 @@ type storedCall struct {
 	Arguments string `json:"arguments"`
 }
 
-// insertReply records the reply's calls and, for a retained run, its text,
-// names and arguments.
 func (p *Pending) insertReply(ctx context.Context, q *sqldb.Queries, requestID string, r *ReplyRecord) error {
 	stored := make([]storedCall, len(r.Calls))
 	for i, c := range r.Calls {
@@ -466,10 +389,6 @@ func (p *Pending) insertReply(ctx context.Context, q *sqldb.Queries, requestID s
 	})
 }
 
-// BeginOperation records an operation intent with its decision. It must
-// commit before the handler runs. While
-// steering is pending for the run it records nothing and returns an error
-// wrapping ErrSteered: the call must not start.
 func (p *Pending) BeginOperation(ctx context.Context, op Intent) error {
 	if err := op.validate(); err != nil {
 		return err
@@ -524,7 +443,6 @@ func (p *Pending) insertOperation(ctx context.Context, q *sqldb.Queries, op Inte
 	if op.Parent == "" {
 		return nil
 	}
-	// Only a nested call names its parent, in the same transaction.
 	return q.SetOperationParent(ctx, sqldb.SetOperationParentParams{ParentID: nullString(op.Parent), ID: op.ID, RunID: p.RunID})
 }
 
@@ -542,8 +460,6 @@ func (op Intent) validate() error {
 	return nil
 }
 
-// FinishOperation settles an unsettled operation of this run and records
-// its workspace change in the same transaction.
 func (p *Pending) FinishOperation(ctx context.Context, id string, st Settlement) error {
 	if !isID(id) {
 		return fmt.Errorf("history: invalid operation: %w", ErrInvalid)
@@ -581,7 +497,6 @@ func (p *Pending) FinishOperation(ctx context.Context, id string, st Settlement)
 		if !p.retain || st.Result == nil {
 			return nil
 		}
-		// A nested result was never sent to the model: nothing to retain.
 		if parent, err := q.OperationParent(ctx, sqldb.OperationParentParams{ID: id, RunID: p.RunID}); err != nil || parent.Valid {
 			return err
 		}
@@ -603,9 +518,6 @@ func insertChange(ctx context.Context, q *sqldb.Queries, runID, opID string, c *
 	})
 }
 
-// Cancel durably records an accepted cancellation: the run is stopping
-// and keeps the first acceptance time. It is idempotent and never changes a
-// terminal state.
 func (p *Pending) Cancel(ctx context.Context) error {
 	return p.write(ctx, "record cancellation", func(q *sqldb.Queries, now int64) error {
 		return q.AcceptCancel(ctx, sqldb.AcceptCancelParams{Now: nullInt(&now), RunID: p.RunID})
@@ -638,8 +550,6 @@ func (st Settlement) validate() error {
 	return nil
 }
 
-// validPath reports whether p is a clean, slash-separated path inside the
-// workspace, as stored in workspace changes.
 func validPath(p string) bool {
 	return p != "." && path.Clean(p) == p && filepath.IsLocal(filepath.FromSlash(p)) && !hasControl(p)
 }
@@ -648,8 +558,6 @@ func (d Digest) valid() bool {
 	return len(d.SHA256) == 64 && strings.Trim(d.SHA256, "0123456789abcdef") == "" && d.Size >= 0
 }
 
-// Inspect returns the work history of a run. runID may be a unique prefix
-// of at least four characters. It reads no transcript text.
 func (s *Store) Inspect(ctx context.Context, runID string) (RunRecord, error) {
 	id, err := s.resolveRun(ctx, runID)
 	if err != nil {
@@ -726,7 +634,6 @@ func (s *Store) Inspect(ctx context.Context, runID string) (RunRecord, error) {
 	return rec, nil
 }
 
-// delegationRecord adds the run's delegation link and children to rec.
 func (s *Store) delegationRecord(ctx context.Context, rec *RunRecord, ended bool) error {
 	link, err := s.q.GetDelegation(ctx, rec.RunID)
 	if err != nil {
@@ -735,10 +642,6 @@ func (s *Store) delegationRecord(ctx context.Context, rec *RunRecord, ended bool
 	if len(link) == 1 {
 		d := link[0]
 		rec.DelegatedBy, rec.Depth, rec.AllowDelegation = d.ParentRunID, int(d.Depth), d.AllowDelegation == 1
-		// The stored initiator keeps its 'user' CHECK value (migration
-		// 0006); report that a parent run started the child. A legacy
-		// child's grant likewise keeps via 'cli_flag'; report its
-		// derivation from the parent's grant.
 		rec.Initiator = "delegation"
 		if rec.LegacyGrant != nil {
 			rec.LegacyGrant.Via, rec.LegacyGrant.DerivedFrom = "delegation", d.ParentGrantID
@@ -748,8 +651,6 @@ func (s *Store) delegationRecord(ctx context.Context, rec *RunRecord, ended bool
 	return err
 }
 
-// entries reads the records of a run; legacy reports a run recorded with a
-// legacy grant, whose operations name it.
 func (s *Store) entries(ctx context.Context, runID string, legacy bool) ([]Entry, error) {
 	reqs, err := s.q.ListRequests(ctx, runID)
 	if err != nil {
@@ -817,8 +718,6 @@ func operationRecord(o sqldb.Operation, legacy bool) *OperationRecord {
 	return rec
 }
 
-// Changes returns the changes of path by runs in workspace, oldest first.
-// rel is workspace-relative and slash-separated.
 func (s *Store) Changes(ctx context.Context, workspace, rel string) ([]PathChange, error) {
 	if workspace == "" || !validPath(rel) {
 		return nil, fmt.Errorf("history: invalid path query: %w", ErrInvalid)
@@ -838,7 +737,6 @@ func (s *Store) Changes(ctx context.Context, workspace, rel string) ([]PathChang
 	return out, nil
 }
 
-// resolveRun maps a full run ID or unique prefix to a run.
 func (s *Store) resolveRun(ctx context.Context, id string) (string, error) {
 	id = strings.ToLower(id)
 	if len(id) < minPrefix || len(id) > idLen || strings.Trim(id, "0123456789abcdef") != "" {
@@ -861,7 +759,6 @@ func isID(s string) bool {
 	return len(s) == idLen && strings.Trim(s, "0123456789abcdef") == ""
 }
 
-// isLabel reports whether s is a short identifier without control characters.
 func isLabel(s string) bool {
 	return len(s) <= maxLabel && !hasControl(s)
 }

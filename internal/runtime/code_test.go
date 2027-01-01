@@ -14,7 +14,6 @@ import (
 	"github.com/cheetahbyte/soma/pkg/wire"
 )
 
-// codeArgs is the arguments object of a code call with script.
 func codeArgs(t *testing.T, script string) string {
 	t.Helper()
 	args, err := json.Marshal(map[string]string{"script": script})
@@ -31,8 +30,6 @@ func write(t *testing.T, workspace, name, content string) {
 	}
 }
 
-// nested returns the operations of rec as "tool:decision:outcome", each
-// marked with "<" when it ran under the code operation parent.
 func nested(rec runtime.RunRecord, parent string) []string {
 	var out []string
 	for _, e := range rec.Entries {
@@ -47,10 +44,6 @@ func nested(rec runtime.RunRecord, parent string) []string {
 	return out
 }
 
-// An ordinary saved coding turn uses Code Mode with no option: the model
-// is sent only what the script prints, each call the script makes is
-// recorded under the code operation, and a later turn is sent the script
-// result and nothing nested.
 func TestOrdinaryTurnRunsACodeScriptAndRecordsEachNestedCall(t *testing.T) {
 	rt, workspace, _ := host(t, runtime.Seams{})
 	write(t, workspace, "a.txt", "keep one\nSECRET-LINE\n")
@@ -81,7 +74,6 @@ print(kept)
 	if got := lastText(gateway.requests()[1]); got != want {
 		t.Fatalf("the model was sent %q", got)
 	}
-	// Progress names the code operation on every nested call.
 	var parent string
 	var progress []string
 	for _, e := range seen.of(runtime.EventProgress) {
@@ -108,8 +100,6 @@ print(kept)
 		t.Fatalf("reply calls = %+v", rec.Calls)
 	}
 
-	// The next turn of the conversation resends the code call with what it
-	// printed; file content the script read never enters the context.
 	next, err := rt.Run(deadline(t), runtime.Request{Prompt: "and now?", Model: gateway.model(), Conversation: seen.accepted(t).ConversationID}, nil)
 	if err != nil || next.Outcome != inference.OutcomeCompleted {
 		t.Fatalf("next: %+v, %v", next, err)
@@ -123,8 +113,6 @@ print(kept)
 	}
 }
 
-// A script that would need gigabytes ends at its memory limit: the model is
-// told why, the turn goes on, and the code call settles in the history.
 func TestMemoryHeavyScriptEndsWithoutEndingTheTurn(t *testing.T) {
 	rt, _, _ := host(t, runtime.Seams{})
 	gateway := newScripted(t, func(n int, _ wire.Request) string {
@@ -149,14 +137,12 @@ func TestMemoryHeavyScriptEndsWithoutEndingTheTurn(t *testing.T) {
 	}
 }
 
-// Cancelling a turn while a script computes stops the script and the turn;
-// the code call is recorded as cancelled.
 func TestCancellingATurnStopsItsComputingScript(t *testing.T) {
 	var cancel func()
 	seams := runtime.Seams{WrapCall: func(call runtime.ToolCall) runtime.ToolCall {
 		return func(ctx context.Context, name string, args json.RawMessage) (string, error) {
 			res, err := call(ctx, name, args)
-			cancel() // the script goes on computing after this call returns
+			cancel()
 			return res, err
 		}
 	}}

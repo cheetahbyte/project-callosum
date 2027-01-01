@@ -10,9 +10,6 @@ import (
 
 type PagedOperation = history.PagedOperation
 
-// ReadOperationsPage lists at most limit tool operations of an exact run after
-// the one with sequence number after, in the order they started, and whether
-// more follow.
 func (rt *Runtime) ReadOperationsPage(ctx context.Context, runID string, after int64, limit int) ([]PagedOperation, bool, error) {
 	store, err := rt.openStore(ctx)
 	if err != nil {
@@ -31,10 +28,6 @@ type ThreadsPageView struct {
 	Next    int64               `json:"next,omitempty"`
 }
 
-// ReadThreadsPage lists the conversations of exactly the checkout at root, most
-// recently active first, from the position before, or the start when it is zero.
-// As in ReadProjectThreads, main chats of assistants are left out. Limit counts
-// the conversations looked at.
 func (rt *Runtime) ReadThreadsPage(ctx context.Context, root string, before int64, limit int) (ThreadsPageView, error) {
 	view := ThreadsPageView{Version: ReadVersion, Threads: []ProjectThreadItem{}}
 	if before == 0 {

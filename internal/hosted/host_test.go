@@ -120,7 +120,7 @@ func TestConcurrentDuplicateStartsCallRunOnce(t *testing.T) {
 		answers <- answer{resp.status, decode[wire.StartResponse](t, resp)}
 	}
 	go send()
-	recv(t, f.entered) // the first start is reserved and its run has not started
+	recv(t, f.entered)
 	for range n - 1 {
 		go send()
 	}
@@ -335,7 +335,6 @@ func testStalledObserver(t *testing.T) {
 	h, listener := newPipeHarness(t, Options{Run: run, WriteTimeout: writeTimeout})
 	h.start("req-1", "hello", http.StatusCreated)
 
-	// A client that reads the response head and first frame, then stops.
 	stalled, err := listener.dial(t.Context(), "", "")
 	if err != nil {
 		t.Fatal(err)
@@ -358,7 +357,7 @@ func testStalledObserver(t *testing.T) {
 	healthy := h.stream("big", "?after=0")
 	healthy.mustNext()
 	close(release)
-	recv(t, returned) // the run's observer never waited on a client
+	recv(t, returned)
 
 	text, res := apply(t, "", 1, healthy.rest())
 	if len(text) != parts*size || res == nil || res.Outcome != "completed" {
@@ -368,7 +367,6 @@ func testStalledObserver(t *testing.T) {
 	if err = stalled.SetReadDeadline(time.Now().Add(waitLimit)); err != nil {
 		t.Fatal(err)
 	}
-	// Let the blocked write reach its deadline before reading again.
 	synctest.Sleep(writeTimeout)
 	n, err := io.Copy(io.Discard, br)
 	if err != nil && !errors.Is(err, net.ErrClosed) && !isReset(err) {
@@ -469,7 +467,6 @@ func TestOldestEndedRunsAreEvicted(t *testing.T) {
 	h.snapshot("run-2")
 	h.snapshot("run-3")
 
-	// The evicted run's request ID is forgotten with it.
 	if got := h.start("req-1", "hello", http.StatusCreated); got.Run.RunID != "run-4" {
 		t.Errorf("resend after eviction = %+v", got)
 	}
@@ -552,7 +549,7 @@ func TestRunFuncThatFailsBeforeStarting(t *testing.T) {
 		case 2:
 			return inference.Result{}, errors.New("secret internal detail")
 		case 3:
-			return inference.Result{Outcome: inference.OutcomeCompleted}, nil // no run ID
+			return inference.Result{Outcome: inference.OutcomeCompleted}, nil
 		default:
 			// Started without an event: the Result names the run.
 			return inference.Result{

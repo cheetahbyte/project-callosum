@@ -22,19 +22,15 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 )
 
-// AssistantAvatar is an assistant's look: a bot-mascot shape, material and hex color.
 type AssistantAvatar = history.AssistantAvatar
 
 var (
-	// AvatarShapes are the built-in shapes of the pinned bot-mascot renderer.
-	AvatarShapes = []string{"chat", "controller", "barbell", "lightbulb", "mug", "sprout", "watering-can"}
-	// AvatarMaterials are its surface materials.
+	AvatarShapes    = []string{"chat", "controller", "barbell", "lightbulb", "mug", "sprout", "watering-can"}
 	AvatarMaterials = []string{"flat", "fluffy", "glass", "matte", "metal", "soft"}
 	avatarColors    = []string{"#ff6a1a", "#3b82f6", "#10b981", "#a855f7", "#f59e0b", "#ec4899", "#14b8a6"}
 	hexColor        = regexp.MustCompile(`^#[0-9a-f]{6}$`)
 )
 
-// SetAssistantAvatar saves an active assistant's look. It starts nothing.
 func (rt *Runtime) SetAssistantAvatar(ctx context.Context, assistantID string, a AssistantAvatar) error {
 	if err := validateAvatar(a); err != nil {
 		return err
@@ -82,7 +78,6 @@ func avatarDefinition(a AssistantAvatar) (string, error) {
 	return string(data), err
 }
 
-// defaultAvatar is stable for an ID, so every client shows the same look before one is chosen.
 func defaultAvatar(assistantID string) AssistantAvatar {
 	h := fnv.New32a()
 	_, _ = h.Write([]byte(assistantID))
@@ -108,7 +103,7 @@ func assistantAvatar(ctx context.Context, store *history.Store, id string) Avata
 		text, err = store.ReadAvatarFile(id)
 	}
 	if errors.Is(err, fs.ErrNotExist) {
-		return base // Removing the live file resets the look to the default.
+		return base
 	}
 	if err == nil {
 		var avatar AssistantAvatar
@@ -136,8 +131,6 @@ func assistantAvatar(ctx context.Context, store *history.Store, id string) Avata
 }
 
 func seedLegacyAvatar(ctx context.Context, store *history.Store, id string, base AvatarItem) (AvatarItem, bool) {
-	// Migrate only if neither file has ever been written. Never overwrite an
-	// external edit, including one published during migration.
 	legacy, ok, readErr := store.LegacyAvatar(ctx, id)
 	if readErr != nil {
 		base.Problem = "avatar.json: could not read the previous avatar"
@@ -163,7 +156,6 @@ func chosenAvatarItem(a AssistantAvatar) AvatarItem {
 	return AvatarItem{Shape: a.Shape, Material: a.Material, Color: a.Color, Chosen: true, CustomAvatar: a.Custom}
 }
 
-// Include the current look so a revision can change just one property.
 func (rt *Runtime) avatarGuidance(ctx context.Context, id string) (string, error) {
 	store, err := rt.openStore(ctx)
 	if err != nil {
@@ -189,14 +181,11 @@ func (rt *Runtime) avatarGuidance(ctx context.Context, id string) (string, error
 		current, repair, example, strings.Join(AvatarShapes, ", "), strings.Join(AvatarMaterials, ", ")), nil
 }
 
-// ValidateAvatarJSON preflights a preset or custom proposal without opening a store.
-// A native renderer still validates the definition before previewing it.
 func ValidateAvatarJSON(definition string) error {
 	_, err := parseAvatarJSON(definition)
 	return err
 }
 
-// PreviewAvatarJSON validates a proposal and returns the same look that would be saved.
 func PreviewAvatarJSON(definition string) (AvatarItem, error) {
 	a, err := parseAvatarJSON(definition)
 	if err != nil {
@@ -205,7 +194,6 @@ func PreviewAvatarJSON(definition string) (AvatarItem, error) {
 	return chosenAvatarItem(a), nil
 }
 
-// SetAssistantAvatarJSON saves a proposal for the given active assistant, not an identity from the proposal.
 func (rt *Runtime) SetAssistantAvatarJSON(ctx context.Context, assistantID, definition string) error {
 	if err := ValidateAvatarJSON(definition); err != nil {
 		return err
@@ -334,7 +322,6 @@ func validateCustomAvatar(a history.CustomAvatar) error {
 		return avatarInput("id", avatarSlugRule)
 	}
 	e := a.Eyes
-	// These ranges and the eye envelope are shared by both bot-mascot versions.
 	if !(e.Scale >= 0.6 && e.Scale <= 1.8) {
 		return avatarInput("eyes.scale", "use a scale from 0.6 to 1.8")
 	}
@@ -378,7 +365,6 @@ func avatarSilhouette(a history.CustomAvatar) (avatarPolygons, error) {
 type avatarPoint struct{ x, y float64 }
 type avatarPolygon []avatarPoint
 
-// avatarPolygons are the subpaths of one shape, filled together by the nonzero rule.
 type avatarPolygons []avatarPolygon
 
 type avatarPathReader string
@@ -399,7 +385,6 @@ func (s *avatarPathReader) number(allowComma bool) (float64, bool) {
 	}
 	*s = (*s)[len(token):]
 	n, err := strconv.ParseFloat(token, 64)
-	// The renderer permits bounded controls outside the safe area, such as x=5 in the spec example.
 	return n, err == nil && n >= -20 && n <= 120
 }
 
@@ -534,7 +519,6 @@ func safeAvatarCurve(start avatarPoint, controls []avatarPoint) bool {
 }
 
 func avatarExtrema(p, q, r, s float64, cubic bool) [2]float64 {
-	// Roots of the derivative in the open unit interval are potential extrema.
 	c, b := q-p, p-2*q+r
 	if !cubic {
 		return [2]float64{-c / b}
@@ -660,8 +644,6 @@ func (p avatarPolygons) fitsEyes(e history.AvatarEyes) bool {
 	return true
 }
 
-// The version 2 rules below follow validate.rs and path.rs of the pinned bot-mascot renderer.
-
 const avatarSlugRule = "use a lowercase slug of 1–40 characters (a-z, 0-9 and inner -)"
 
 var (
@@ -748,7 +730,6 @@ func validateAvatarMouth(m history.AvatarMouth, body avatarPolygons) error {
 	return nil
 }
 
-// avatarMouthOutline traces the lower lip and then the upper one, with rounded corners.
 func avatarMouthOutline(m history.AvatarMouth, sag, open float64) avatarPolygon {
 	const steps, corner = 20, 6
 	half, r := m.Width/2, min(max(0.16*m.Width, 1.6), 2.8)/2
@@ -807,17 +788,15 @@ const (
 	avatarFlatness = 0.02
 )
 
-// avatarPen draws a version 2 path, flattening each curve as it goes.
 type avatarPen struct {
 	done               avatarPolygons
-	outline            avatarPolygon // the open subpath
+	outline            avatarPolygon
 	at, start          avatarPoint
 	control            avatarPoint // the last control point, for S and T
 	degree             int         // of the last curve; 0 after any other command
 	segments, subpaths int
 }
 
-// flattenAvatarOutlines reads the renderer's full path grammar: any number of M L H V C S Q T A Z subpaths.
 func flattenAvatarOutlines(field, path string) (avatarPolygons, error) {
 	if len(path) > maxAvatarPathBytes {
 		return nil, avatarInput(field, "use at most 6000 bytes")
@@ -847,7 +826,7 @@ func flattenAvatarOutlines(field, path string) (avatarPolygons, error) {
 			return nil, avatarInput(field, "coordinates must stay within -20–120, arc radii within 0–120 and arc flags must be a separate 0 or 1")
 		}
 		if up == 'M' {
-			cmd-- // further pairs after a move are lines, M to L and m to l
+			cmd--
 		}
 		if pen.segments > maxAvatarSegments || pen.subpaths > maxAvatarSubpaths {
 			return nil, avatarInput(field, "use at most 400 segments and 16 subpaths")
@@ -876,7 +855,6 @@ func avatarArguments(s string, up byte) (args [7]float64, rest string, ok bool) 
 	return args, s, true
 }
 
-// draw applies one absolute command, or a relative one from origin. It reports false for numbers out of range.
 func (p *avatarPen) draw(up byte, args [7]float64, origin avatarPoint) bool {
 	point := func(i int) avatarPoint { return avatarPoint{origin.x + args[i], origin.y + args[i+1]} }
 	switch up {
@@ -960,7 +938,6 @@ func (p *avatarPen) arc(args [7]float64, to avatarPoint) bool {
 		return false
 	}
 	from := p.at
-	// The renderer rounds radii, so a vanishing one is a straight line there too.
 	if min(rx, ry) < 0.001 || from == to {
 		return p.line(to)
 	}

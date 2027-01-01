@@ -48,8 +48,6 @@ func TestRuntimesShareTheirAccountsDefaultUntilOneIsOverridden(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A change in Soma reaches the next new conversation, without a restart
-	// or a look at the status, but not the runtime with its own choice.
 	soma.Prefer("ada", somatest.Preferences{Upstream: "ada-upstream", Model: "ada-other"})
 	turn(mac, "ada-other", "")
 	soma.Prefer("ada", adaPrefers)
@@ -142,13 +140,10 @@ func TestAccountDefaultReachesAnExistingMainChat(t *testing.T) {
 	say(inference.Config{}, somatest.Turn{Model: "ada-model", Effort: "high"})
 	soma.Prefer("ada", somatest.Preferences{Upstream: "ada-upstream", Model: "ada-other", ReasoningEffort: "low"})
 	say(inference.Config{}, somatest.Turn{Model: "ada-other", Effort: "low"})
-	// What a message names wins, also over the effort.
 	say(inference.Config{Upstream: "ada-upstream", Model: "ada-model", Effort: "medium"}, somatest.Turn{Model: "ada-model", Effort: "medium"})
 	say(inference.Config{Effort: "off"}, somatest.Turn{Model: "ada-other", Effort: "off"})
 }
 
-// A changed preference picks models for new conversations. It neither moves
-// saved ones nor keeps them from being handed off.
 func TestAccountDefaultLeavesSavedConversationsAlone(t *testing.T) {
 	soma := somatest.New(t)
 	soma.Prefer("ada", somatest.Preferences{Upstream: "ada-upstream", Model: "ada-other", ReasoningEffort: "low"})
@@ -206,7 +201,7 @@ func TestDisconnectingRevokesOnlyThisRuntimesToken(t *testing.T) {
 	if s := mac.status(); s.State != runtime.SomaMissing || s.Model != "" || s.SignIn.State != runtime.SignInCancelled || soma.Live() != 1 {
 		t.Errorf("status = %+v, live tokens = %d", s, soma.Live())
 	}
-	soma.Approve(pending.UserCode, "ada") // too late
+	soma.Approve(pending.UserCode, "ada")
 	mac.wantNoConnection()
 	if message := mac.disconnect(); message != "" {
 		t.Errorf("disconnecting again = %q", message)
@@ -232,7 +227,6 @@ func TestDisconnectingWithoutSomasConfirmationSaysWhatToDo(t *testing.T) {
 	}
 }
 
-// A connection from before token IDs were kept can still be revoked.
 func TestDisconnectingAnOlderConnectionRevokesItsToken(t *testing.T) {
 	soma := somatest.New(t)
 	p := newPersonal(t, nil)

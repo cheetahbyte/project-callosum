@@ -20,13 +20,10 @@ func workspace(t *testing.T) string {
 	return dir
 }
 
-// A stop request is answered at once; the owner's observer learns of the
-// ending, so no client has to ask again.
 func TestRequestStopReturnsBeforeTheSettlement(t *testing.T) {
 	f := newFixture(t)
 	owner, other := f.client(), f.client()
 	var ev events
-	// The command ignores SIGTERM, so the job cannot settle within the grace period.
 	h := start(t, owner, jobs.Request{Workspace: f.dir, Command: helperCommand("stubborn", f.path("mark")), Grace: time.Second, Observe: ev.observe})
 	eventually(t, "the command to ignore SIGTERM", func() bool { out, _ := output(t, owner, f.dir, h.ID, 0); return out != "" })
 
@@ -47,15 +44,11 @@ func TestRequestStopReturnsBeforeTheSettlement(t *testing.T) {
 	if last := ev.last(); last.Kind != jobs.EventSettled || last.Job.State != jobs.StateStopped {
 		t.Fatalf("the owner's last event = %+v", last)
 	}
-	// A request for a settled job reports the ending and changes nothing.
 	if j, err := other.RequestStop(t.Context(), f.dir, h.ID); err != nil || j.State != jobs.StateStopped {
 		t.Fatalf("RequestStop after the ending = %+v, %v", j, err)
 	}
 }
 
-// A job holds only its own workspace: another one takes a job meanwhile,
-// and the manager that started both reaches each from either workspace
-// without confusing them.
 func TestJobsInTwoWorkspacesStayApart(t *testing.T) {
 	f := newFixture(t)
 	owner, other := f.client(), f.client()
@@ -73,12 +66,10 @@ func TestJobsInTwoWorkspacesStayApart(t *testing.T) {
 	if list, err := owner.List(t.Context(), second); err != nil || len(list) != 1 || list[0].ID != b.ID {
 		t.Fatalf("List of the second workspace = %+v, %v", list, err)
 	}
-	// From the second workspace the owner still reaches the first job...
 	found, err := owner.Locate(t.Context(), second, a.ID[:8])
 	if err != nil || found.ID != a.ID || found.Workspace != f.dir || found.State != jobs.StateRunning {
 		t.Fatalf("Locate from another workspace = %+v, %v", found, err)
 	}
-	// ...which a client that does not own it does not.
 	if _, err := other.Locate(t.Context(), second, a.ID); !errors.Is(err, jobs.ErrNotFound) {
 		t.Fatalf("Locate by a client that owns nothing: %v", err)
 	}
@@ -92,7 +83,6 @@ func TestJobsInTwoWorkspacesStayApart(t *testing.T) {
 	if j := status(t, other, second, b.ID); j.State != jobs.StateRunning || j.StopRequested {
 		t.Fatalf("stopping the first job touched the second: %+v", j)
 	}
-	// Settled, the first job belongs to its workspace only.
 	if _, err := owner.Locate(t.Context(), second, a.ID); !errors.Is(err, jobs.ErrNotFound) {
 		t.Fatalf("Locate of a settled job of another workspace: %v", err)
 	}
@@ -102,8 +92,6 @@ func TestJobsInTwoWorkspacesStayApart(t *testing.T) {
 	}
 }
 
-// A second job in a workspace is refused at once, naming the first; nothing
-// waits for the slot and nothing is recorded.
 func TestSecondJobInAWorkspaceIsRefusedNamingTheFirst(t *testing.T) {
 	f := newFixture(t)
 	owner, other := f.client(), f.client()
@@ -124,8 +112,6 @@ func TestSecondJobInAWorkspaceIsRefusedNamingTheFirst(t *testing.T) {
 	}
 }
 
-// Clients name a workspace as they know it; its jobs are found under any
-// path to the same directory.
 func TestWorkspaceReachedThroughASymlinkIsTheSameWorkspace(t *testing.T) {
 	f := newFixture(t)
 	m := f.client()

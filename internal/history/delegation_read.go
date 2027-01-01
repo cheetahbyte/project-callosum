@@ -5,16 +5,11 @@ import (
 	"fmt"
 )
 
-// ConversationDelegation is a child admitted by a run of the conversation
-// or by one of its descendants. It includes the saved brief, not the result.
 type ConversationDelegation struct {
 	RunID, ParentRunID, Brief, AgentID, Model, Status string
 	Depth                                             int
 }
 
-// ConversationDelegations reads the roster for an exact, resolved conversation
-// ID in parent-first order. It observes live locks but does not recover dead
-// runs or change their recorded outcomes.
 func (s *Store) ConversationDelegations(ctx context.Context, id string) ([]ConversationDelegation, error) {
 	rows, err := s.q.ConversationDelegations(ctx, id)
 	if err != nil {

@@ -1,9 +1,5 @@
 //go:build darwin || linux
 
-// Acceptance tests for local hosted connectivity: a real host serving
-// hosted.Inference over its Unix socket, a loopback Soma fixture behind it,
-// and real clients in front of it. Steps are gated by channels, never by
-// sleeps.
 package hosted_test
 
 import (
@@ -31,7 +27,6 @@ import (
 
 const testLimit = 20 * time.Second
 
-// errStop is returned from an Observe callback to disconnect on purpose.
 var errStop = errors.New("test disconnected on purpose")
 
 func testCtx(t *testing.T) context.Context {
@@ -41,7 +36,6 @@ func testCtx(t *testing.T) context.Context {
 	return ctx
 }
 
-// shortDir returns a private directory short enough for a socket path.
 func shortDir(t *testing.T) string {
 	t.Helper()
 	dir, err := os.MkdirTemp("/tmp", "hacc-") //nolint:usetesting // t.TempDir paths on macOS exceed the 103-byte sun_path limit
@@ -60,7 +54,6 @@ type testHost struct {
 	result   error
 }
 
-// serveHost listens on path and serves it until stop or the end of the test.
 func serveHost(t *testing.T, path string, opts hosted.Options) *testHost {
 	t.Helper()
 	opts.SocketPath = path
@@ -79,7 +72,6 @@ func serveHost(t *testing.T, path string, opts hosted.Options) *testHost {
 	return th
 }
 
-// stop ends Serve and returns its result.
 func (h *testHost) stop() error {
 	h.stopOnce.Do(func() {
 		h.cancel()
@@ -92,7 +84,6 @@ func (h *testHost) stop() error {
 	return h.result
 }
 
-// observer collects the frames of one Observe or Follow call.
 type observer struct {
 	t      *testing.T
 	frames chan wire.Frame
@@ -106,8 +97,6 @@ func newObserver(t *testing.T) *observer {
 	return &observer{t: t, frames: make(chan wire.Frame, 1024), done: make(chan error, 1)}
 }
 
-// record is the frame callback. stop, when not nil, disconnects after the
-// first frame it accepts.
 func (o *observer) record(stop func(wire.Frame) bool) func(wire.Frame) error {
 	return func(f wire.Frame) error {
 		o.frames <- f
@@ -136,7 +125,6 @@ func follow(ctx context.Context, t *testing.T, c *client.Client, runID string, f
 	return o
 }
 
-// next returns the next frame, failing when the stream ends first.
 func (o *observer) next(ctx context.Context) wire.Frame {
 	o.t.Helper()
 	take := func(f wire.Frame) wire.Frame {
@@ -180,7 +168,6 @@ func (o *observer) untilText(ctx context.Context, text string) {
 	}
 }
 
-// end waits for the call to return and gives every frame it received.
 func (o *observer) end(ctx context.Context) ([]wire.Frame, error) {
 	o.t.Helper()
 	var err error
@@ -199,9 +186,6 @@ func (o *observer) end(ctx context.Context) ([]wire.Frame, error) {
 	}
 }
 
-// fold applies frames to v as a client does, failing on a gap or a
-// duplicate in event cursors, or a snapshot whose cursor disagrees with its
-// frame.
 func fold(t *testing.T, v client.View, frames []wire.Frame) client.View {
 	t.Helper()
 	for _, f := range frames {
@@ -277,8 +261,6 @@ func eventsAfter(frames []wire.Frame, cursor uint64) []wire.Frame {
 	return out
 }
 
-// setup serves a host over a scripted fixture that streams parts, one per
-// release, then completes on one more release.
 func setup(t *testing.T, opts hosted.Options, parts []string) (path string, f *somaFixture, gate chan struct{}) {
 	t.Helper()
 	gate = make(chan struct{})
@@ -315,7 +297,6 @@ func TestTwoClientsObserveTheSameHostedInference(t *testing.T) {
 		oa.untilText(ctx, p)
 	}
 
-	// B joins mid-stream and catches up from a snapshot.
 	ob := observe(ctx, t, b, run.RunID, client.Latest(), nil)
 	if first := ob.next(ctx); first.Snapshot == nil || first.Snapshot.Text != parts[0]+parts[1] || first.Snapshot.Status != wire.StatusActive {
 		t.Fatalf("B's first frame = %s, want an active snapshot with %q", dump(first), parts[0]+parts[1])
@@ -359,13 +340,11 @@ func TestObserverResumesAfterDisconnectWithoutDuplicateWork(t *testing.T) {
 	seen := fold(t, client.View{}, before)
 	last := before[len(before)-1].Cursor
 
-	// The run continues while B is away.
 	for _, p := range parts[2:4] {
 		release(ctx, t, gate)
 		oa.untilText(ctx, p)
 	}
 
-	// Resending the start reports the same run; a changed prompt conflicts.
 	dup, err := a.Start(ctx, wire.StartRequest{RequestID: "req-resume", Prompt: prompt})
 	if err != nil || !dup.Duplicate || dup.Run.RunID != run.RunID {
 		t.Fatalf("resend = %s, %v; want a duplicate of %s", dump(dup), err, run.RunID)
@@ -445,8 +424,6 @@ func TestResumeOutsideReplayWindowFallsBackToSnapshot(t *testing.T) {
 	wantOneStream(t, f)
 }
 
-// proxy forwards Unix socket connections to a host, so a test can break
-// a client's connection or hold back the host's responses.
 type proxy struct {
 	path, target string
 	ln           net.Listener
@@ -603,7 +580,7 @@ func TestStartAbandonedBeforeResponseResendFindsTheRun(t *testing.T) {
 	answer := strings.Join(parts, "")
 	const prompt = "find the run"
 	path, f, gate := setup(t, hosted.Options{}, parts)
-	px := newProxy(t, path, make(chan struct{})) // never releases responses
+	px := newProxy(t, path, make(chan struct{}))
 	starter, b := client.New(px.path), client.New(path)
 
 	startCtx, cancelStart := context.WithCancel(ctx)
@@ -612,7 +589,7 @@ func TestStartAbandonedBeforeResponseResendFindsTheRun(t *testing.T) {
 		_, err := starter.Start(startCtx, wire.StartRequest{RequestID: "req-abandon", Prompt: prompt})
 		errc <- err
 	}()
-	receive(ctx, t, f.dispatched) // the run reached Soma; its response is held back
+	receive(ctx, t, f.dispatched)
 	cancelStart()
 	if err := receive(ctx, t, errc); !errors.Is(err, context.Canceled) {
 		t.Fatalf("abandoned Start = %v, want context.Canceled", err)
@@ -846,7 +823,7 @@ func TestSecretsDoNotCrossTheSocket(t *testing.T) {
 }
 
 func TestListenedSocketAndDirectoryArePrivate(t *testing.T) {
-	dir := filepath.Join(shortDir(t), "run") // missing: the host creates it
+	dir := filepath.Join(shortDir(t), "run")
 	path := filepath.Join(dir, "h.sock")
 	h, err := hosted.Listen(hosted.Options{SocketPath: path, Run: hosted.Inference(newSoma(t, scripted(nil, nil)).config())})
 	if err != nil {

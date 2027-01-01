@@ -13,8 +13,6 @@ import (
 // SOUL.md. Skills stays empty for clients that still expect the field.
 type AssistantProfile = history.AssistantProfile
 
-// AssistantProfile reads saved settings for an active assistant by stable ID.
-// A new assistant has empty settings. Reading does not require a workspace.
 func (rt *Runtime) AssistantProfile(ctx context.Context, id string) (AssistantProfile, error) {
 	s, err := rt.openStore(ctx)
 	if err != nil {
@@ -24,9 +22,6 @@ func (rt *Runtime) AssistantProfile(ctx context.Context, id string) (AssistantPr
 	return s.AssistantProfile(ctx, id)
 }
 
-// SetAssistantProfile replaces the instructions of the active assistant with
-// this stable ID. The description is edited in SOUL.md only. A Revision that
-// is no longer current refuses the save, and so does a skill selection.
 func (rt *Runtime) SetAssistantProfile(ctx context.Context, id string, p AssistantProfile) error {
 	if !utf8.ValidString(p.Instructions) || strings.ContainsRune(p.Instructions, 0) {
 		return &inference.InputError{Field: "instructions", Message: "assistant instructions must be UTF-8 text without NUL bytes"}

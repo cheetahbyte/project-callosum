@@ -11,7 +11,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 )
 
-// MaxChatWorkStarts bounds the conversations a coordination turn can start.
 const MaxChatWorkStarts = 4
 
 type chatWorkStart struct {
@@ -19,8 +18,6 @@ type chatWorkStart struct {
 	start   inference.SessionStart
 }
 
-// chatWorkStarts collects start_work calls of one turn. Tool calls may run
-// concurrently, so it is locked.
 type chatWorkStarts struct {
 	mu       sync.Mutex
 	projects []history.AssistantProject

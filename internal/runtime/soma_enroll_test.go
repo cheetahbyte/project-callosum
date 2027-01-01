@@ -22,8 +22,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-// delegated is a personal runtime whose trusted embedder holds its keys and
-// names the issuer.
 type delegated struct {
 	*personal
 	keys *somatest.Keys
@@ -80,8 +78,6 @@ func (d *delegated) enroll() (string, runtime.SomaEnrollment) {
 	return commit, e
 }
 
-// wantNoSecrets fails when the data directory or status holds a private key,
-// a token or an approval ID.
 func (d *delegated) wantNoSecrets(approvalID string) {
 	d.t.Helper()
 	status, _ := json.Marshal(d.soma.Status(d.t.Context()))
@@ -125,8 +121,6 @@ var approvalPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 func TestDelegatedEnrollmentReachesInferenceOverTLSWithoutABearer(t *testing.T) {
 	soma := somatest.NewDirect(t, "alice", "bob")
 	mac := soma.Authority("alice")
-	// A manual token in the environment must never accompany the key: Soma
-	// refuses requests that carry both.
 	host := newDelegated(t, trusted(soma), map[string]string{"SOMA_TOKEN": "manual-token", "SOMA_UPSTREAM": "local", "SOMA_MODEL": "m1"})
 
 	commit, e := host.enroll()
@@ -139,8 +133,6 @@ func TestDelegatedEnrollmentReachesInferenceOverTLSWithoutABearer(t *testing.T) 
 	}
 	host.wantNoSecrets(e.ApprovalID)
 
-	// Neither a wrong key, expiry nor approval ID approves it. The approval
-	// ID itself is what only the initiating client receives.
 	if status := soma.Authority("bob").Approve(strings.Repeat("0", 64), commit, 0); status == http.StatusNoContent {
 		t.Fatal("an unknown approval ID approved the registration")
 	}
@@ -175,13 +167,12 @@ func TestDelegatedEnrollmentReachesInferenceOverTLSWithoutABearer(t *testing.T) 
 		if res, err := host.ask(); err != nil || res.Outcome != inference.OutcomeCompleted || res.Text != somatest.DirectReply {
 			t.Fatalf("reply = %+v, %v", res, err)
 		}
-		host.restart() // a new process opens the same protected key
+		host.restart()
 	}
 	if soma.UpstreamRequests() != 2 {
 		t.Fatalf("upstream requests = %d", soma.UpstreamRequests())
 	}
 
-	// Revocation applies to the next request.
 	soma.Revoke("alice", registrationID(t, host))
 	if s := host.status(); s.State != runtime.SomaRejected {
 		t.Fatalf("after revocation = %+v", s)
@@ -222,7 +213,6 @@ func TestDisconnectRevokesTheRegistrationAndDestroysItsKey(t *testing.T) {
 		t.Fatalf("keys left after a confirmed revocation: %d", host.keys.Count())
 	}
 	host.wantNoSavedConnection()
-	// The next commitment is a new key: a revoked one cannot register again.
 	if next, err := host.soma.Commitment(t.Context()); err != nil || next == commit {
 		t.Fatalf("next commitment = %q, %v", next, err)
 	}
@@ -304,7 +294,6 @@ func TestUntrustedOrOldServersOfferNoDelegatedEnrollment(t *testing.T) {
 		t.Fatalf("old server: %v", err)
 	}
 
-	// Without the issuer's certificate among the trusted roots, nothing is sent.
 	unverified := newDelegated(t, &runtime.SomaDelegation{Account: "alice", Issuer: soma.Issuer, Keys: &somatest.Keys{}}, nil)
 	if _, err := unverified.soma.Commitment(t.Context()); err != nil {
 		t.Fatal(err)
@@ -325,8 +314,6 @@ func TestKeyedConnectionNeedsItsTrustedIssuerAndKey(t *testing.T) {
 	}
 	host.settled(runtime.SignInConnected)
 
-	// The embedder no longer provides delegation: the manual token does
-	// not stand in for the key.
 	host.del = nil
 	host.restart()
 	if s := host.status(); s.State != runtime.SomaUnavailable {
@@ -339,7 +326,6 @@ func TestKeyedConnectionNeedsItsTrustedIssuerAndKey(t *testing.T) {
 		t.Fatal("a request reached the upstream")
 	}
 
-	// A connection file that combines a token with a key is refused.
 	host.del = del
 	host.restart()
 	host.rewrite(func(m map[string]any) { m["token"] = "manual-token" })

@@ -133,8 +133,6 @@ func awaitDesktop(t *testing.T, b peer) {
 }
 
 func TestOneDesktopControllerPerUser(t *testing.T) {
-	// A second process with different pairing keys must not start an
-	// independent desktop controller for the same logged-in account.
 	dir := shortTempDir(t)
 	t.Setenv("HOME", dir)
 	t.Setenv("PATH", dir)

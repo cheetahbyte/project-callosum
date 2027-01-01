@@ -33,8 +33,6 @@ func runtimeRun(c command, args []string) error {
 	if err != nil {
 		return err
 	}
-	// Check that an owner is serving before admitting a run. Being paired,
-	// connected and advertised are still checked by the hub on dispatch.
 	if _, err = client.Computers(c.ctx); err != nil {
 		return err
 	}
@@ -75,8 +73,6 @@ func execute(ctx context.Context, c command, rt *runtime.Runtime, req runtime.Re
 	return nil
 }
 
-// showTrace reads the durable record, not hub logs or model messages. A
-// cancelled run still renders its recorded operations, without payloads.
 func showTrace(c command, rt *runtime.Runtime, runID string) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(c.ctx), 10*time.Second)
 	defer cancel()

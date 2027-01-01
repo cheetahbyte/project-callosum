@@ -13,7 +13,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 )
 
-// MachinePreference reads a runtime-wide role. An unset role returns an empty selector.
 func (rt *Runtime) MachinePreference(role string) (string, error) {
 	path, err := rt.machinePreferencePath(role)
 	if err != nil {
@@ -33,7 +32,6 @@ func (rt *Runtime) MachinePreference(role string) (string, error) {
 	return value, nil
 }
 
-// SetMachinePreference saves local or an exact paired target. Empty clears the role.
 func (rt *Runtime) SetMachinePreference(role, target string) error {
 	path, err := rt.machinePreferencePath(role)
 	if err != nil {

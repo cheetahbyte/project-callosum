@@ -11,7 +11,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/history/internal/sqldb"
 )
 
-// TranscriptTurn is the visible part of a turn, not context for resuming it.
 type TranscriptTurn struct {
 	ProjectChat                    bool
 	ProjectSessionReply            bool
@@ -25,24 +24,17 @@ type TranscriptTurn struct {
 	Failure                        string
 	Steering                       []Steering
 	Attachments                    []attachment.File
-	Outputs                        []attachment.File // attached to the reply by the run
-	// ChangedPaths names up to TranscriptPaths files the turn wrote, sorted.
-	ChangedPaths []string
+	Outputs                        []attachment.File
+	ChangedPaths                   []string
 }
 
-// TranscriptPaths bounds the changed paths named by a TranscriptTurn.
 const TranscriptPaths = 100
 
-// ToolActivity counts the operations of a turn with one tool and action.
-// Those neither failed nor unknown succeeded; none is both. Action is empty
-// except for desktop operations recorded since schema version 32.
 type ToolActivity struct {
 	Tool, Action           string
 	Count, Failed, Unknown int
 }
 
-// conversationActivity maps each run of a conversation to its operation
-// counts, in order of first use.
 func conversationActivity(ctx context.Context, q *sqldb.Queries, conversation string) (map[string][]ToolActivity, error) {
 	rows, err := q.ConversationActivity(ctx, conversation)
 	if err != nil {
@@ -57,7 +49,6 @@ func conversationActivity(ctx context.Context, q *sqldb.Queries, conversation st
 	return out, nil
 }
 
-// changedPaths reads the files a run wrote, if its activity has any writes.
 func (s *Store) changedPaths(ctx context.Context, run string, activity []ToolActivity) ([]string, error) {
 	if !slices.ContainsFunc(activity, func(a ToolActivity) bool { return a.Tool == "write" || a.Tool == "edit" }) {
 		return nil, nil
@@ -85,9 +76,6 @@ func commentaryEnds(saved sql.NullString, legacyFinal int64, answer int) []int {
 	return nil
 }
 
-// Transcript resolves a conversation or unique prefix in workspace and reads
-// its messages and steering in bulk. Unlike Show, it neither reconstructs nor
-// validates tool exchanges and retained context for every run.
 func (s *Store) Transcript(ctx context.Context, workspace, id string) (string, []TranscriptTurn, error) {
 	id, err := s.resolve(ctx, workspace, id)
 	if err != nil {

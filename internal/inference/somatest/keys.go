@@ -18,7 +18,6 @@ type Keys struct {
 	deleted []string
 }
 
-// Create makes a new P-256 key.
 func (k *Keys) Create(context.Context) (string, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {

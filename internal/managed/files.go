@@ -11,8 +11,6 @@ import (
 	"syscall"
 )
 
-// ensureDir creates dir with mode, or accepts an existing real directory
-// that only this user or root can change. It never changes an existing one.
 func ensureDir(dir string, mode fs.FileMode) error {
 	err := os.Mkdir(dir, 0o700)
 	if err == nil {
@@ -31,7 +29,6 @@ func ensureDir(dir string, mode fs.FileMode) error {
 	return nil
 }
 
-// administrative reports whether only the administrator can change info's file.
 func administrative(info fs.FileInfo) bool {
 	uid, ok := owner(info)
 	return ok && (uid == 0 || uid == os.Geteuid()) && info.Mode().Perm()&0o022 == 0
@@ -45,8 +42,6 @@ func owner(info fs.FileInfo) (int, bool) {
 	return int(st.Uid), true
 }
 
-// trustedExecutable refuses a binary that someone other than the
-// administrator could replace: root runs it, and so does every service.
 func trustedExecutable(path string) error {
 	refused := fmt.Errorf("%s could be replaced by another user; install it as a root-owned file in a root-owned directory such as /usr/local/bin", path)
 	info, err := os.Lstat(path)
@@ -79,7 +74,6 @@ func createFile(path string, data []byte, mode fs.FileMode) error {
 	return writeFile(path, data, mode, os.Link)
 }
 
-// replaceFile atomically replaces the file at path.
 func replaceFile(path string, data []byte, mode fs.FileMode) error {
 	return writeFile(path, data, mode, os.Rename)
 }
@@ -89,7 +83,7 @@ func writeFile(path string, data []byte, mode fs.FileMode, publish func(from, to
 	if err != nil {
 		return err
 	}
-	defer func() { _ = os.Remove(f.Name()) }() // absent after a rename
+	defer func() { _ = os.Remove(f.Name()) }()
 	_, err = f.Write(data)
 	if err == nil {
 		err = f.Chmod(mode)

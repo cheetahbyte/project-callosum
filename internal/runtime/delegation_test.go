@@ -22,23 +22,15 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// Delegation tree tests through Runtime.Run. The root and its children
-// share one scripted gateway, which serves them concurrently: a request
-// belongs to the run whose first message holds a marker (the root prompt
-// or a child's brief). Gates hold a child's request inside the gateway;
-// the tests synchronize on gates and events, never on time.
-
 const (
 	delegRootTask   = "ROOT-TASK"
 	delegNoticeHead = "[Callosum delegated result: child run "
 )
 
-// delegFrom reports whether req belongs to the run whose prompt holds marker.
 func delegFrom(req wire.Request, marker string) bool {
 	return len(req.Messages) > 0 && strings.Contains(req.Messages[0].Text(), marker)
 }
 
-// delegReplies counts the earlier replies of the run that req sends.
 func delegReplies(req wire.Request) int {
 	n := 0
 	for _, m := range req.Messages {
@@ -49,8 +41,6 @@ func delegReplies(req wire.Request) int {
 	return n
 }
 
-// delegHasNotice reports whether req carries the delegated result of child
-// (any child when child is "").
 func delegHasNotice(req wire.Request, child string) bool {
 	for _, m := range req.Messages {
 		if m.Role == soma.RoleUser && strings.Contains(m.Text(), delegNoticeHead+child) {
@@ -68,7 +58,6 @@ func delegBlock(id string, args map[string]any) string {
 	return callBlock(id, "delegate", string(b))
 }
 
-// delegRequests returns the requests of the run whose prompt holds marker.
 func delegRequests(g *scripted, marker string) []wire.Request {
 	var out []wire.Request
 	for _, r := range g.requests() {
@@ -79,7 +68,6 @@ func delegRequests(g *scripted, marker string) []wire.Request {
 	return out
 }
 
-// delegToolResult returns the tool message answering callID in req.
 func delegToolResult(t *testing.T, req wire.Request, callID string) soma.Message {
 	t.Helper()
 	for _, m := range req.Messages {
@@ -103,7 +91,7 @@ func delegToolNames(req wire.Request) []string {
 // on cleanup after newScripted, so that held handlers return before the
 // server closes.
 type delegGate struct {
-	arrived     chan struct{} // closed when the first request is held
+	arrived     chan struct{}
 	release     chan struct{}
 	arriveOnce  sync.Once
 	releaseOnce sync.Once
@@ -113,7 +101,6 @@ func newDelegGate() *delegGate {
 	return &delegGate{arrived: make(chan struct{}), release: make(chan struct{})}
 }
 
-// hold blocks until the gate is opened. It runs on a gateway goroutine.
 func (g *delegGate) hold() {
 	g.arriveOnce.Do(func() { close(g.arrived) })
 	<-g.release
@@ -121,7 +108,6 @@ func (g *delegGate) hold() {
 
 func (g *delegGate) open() { g.releaseOnce.Do(func() { close(g.release) }) }
 
-// delegSignal is a channel closed at most once.
 type delegSignal struct {
 	ch   chan struct{}
 	once sync.Once
@@ -131,7 +117,6 @@ func newDelegSignal() *delegSignal { return &delegSignal{ch: make(chan struct{})
 
 func (s *delegSignal) fire() { s.once.Do(func() { close(s.ch) }) }
 
-// delegAwait fails the test unless ch is closed within the test's bound.
 func delegAwait(t *testing.T, ch <-chan struct{}, what string) {
 	t.Helper()
 	select {
@@ -146,7 +131,6 @@ type delegOutcome struct {
 	err error
 }
 
-// delegStart runs req in the background and returns its outcome channel.
 func delegStart(ctx context.Context, rt *runtime.Runtime, req runtime.Request, observe func(runtime.Event)) <-chan delegOutcome {
 	done := make(chan delegOutcome, 1)
 	go func() {
@@ -167,19 +151,16 @@ func delegResult(t *testing.T, done <-chan delegOutcome) delegOutcome {
 	return delegOutcome{}
 }
 
-// delegAll returns every event seen so far, in order.
 func delegAll(e *events) []runtime.Event {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return append([]runtime.Event(nil), e.all...)
 }
 
-// delegIndex returns the position of the first event of kind for run, or -1.
 func delegIndex(all []runtime.Event, kind runtime.EventKind, runID string) int {
 	return slices.IndexFunc(all, func(e runtime.Event) bool { return e.Kind == kind && e.RunID == runID })
 }
 
-// delegOnly returns the single event of kind, failing otherwise.
 func delegOnly(t *testing.T, seen *events, kind runtime.EventKind) runtime.Event {
 	t.Helper()
 	got := seen.of(kind)
@@ -198,12 +179,6 @@ func delegRecord(t *testing.T, rt *runtime.Runtime, runID string) runtime.RunRec
 	return rec
 }
 
-// TestDelegatedChildResultReachesParent: a root delegates a brief. The
-// child runs with only the brief as a full agent with the workspace tools,
-// but no delegation since the root did not allow it; it settles, and its
-// result reaches the root once, in a later request; the root then
-// completes. The child's record names its parent and reports an agent run
-// without a grant.
 func TestDelegatedChildResultReachesParent(t *testing.T) {
 	rt, _, _ := host(t, runtime.Seams{})
 	brief := "CHECK-A list the workspace"
@@ -211,7 +186,7 @@ func TestDelegatedChildResultReachesParent(t *testing.T) {
 	gateway := newScripted(t, func(_ int, req wire.Request) string {
 		switch {
 		case delegFrom(req, "CHECK-A"):
-			g.hold() // until the root gave its final reply
+			g.hold()
 			return answer("ok CHECK-A finding")
 		case delegHasNotice(req, ""):
 			return answer("root done")
@@ -288,7 +263,6 @@ func TestDelegatedChildResultReachesParent(t *testing.T) {
 	if !childRec.Tools || childRec.LegacyGrant != nil {
 		t.Errorf("child record: tools %v legacy grant %+v", childRec.Tools, childRec.LegacyGrant)
 	}
-	// Navigation lists the root only; ordinary reads still show the child.
 	threads, err := rt.ReadThreads(t.Context())
 	if err != nil || len(threads.Threads) != 1 || threads.Threads[0].ID != seen.accepted(t).ConversationID {
 		t.Errorf("threads: %+v, %v; want only the root conversation", threads, err)
@@ -310,11 +284,6 @@ func TestDelegatedChildResultReachesParent(t *testing.T) {
 	}
 }
 
-// TestChildDelegatesOnlyWhenAllowed: a child the root did not allow to
-// delegate is not offered delegate, and its call is rejected as a tool it
-// was not offered. A child allowed to delegate is offered it; it may not
-// allow its grandchild to delegate, and a grandchild admitted without that
-// is a full agent that is not offered delegate. Every run ends normally.
 func TestChildDelegatesOnlyWhenAllowed(t *testing.T) {
 	rt, _, _ := host(t, runtime.Seams{})
 	gateway := newScripted(t, func(_ int, req wire.Request) string {
@@ -406,11 +375,6 @@ func TestChildDelegatesOnlyWhenAllowed(t *testing.T) {
 	}
 }
 
-// TestChildWritesThroughTheSharedWorkspace: a child edits, with the
-// revision the root's write returned, the file the root wrote: both runs
-// use the root's open workspace. The edit takes effect and is recorded
-// under the child, and the workspace is free for the next agent run once
-// the tree settled.
 func TestChildWritesThroughTheSharedWorkspace(t *testing.T) {
 	rt, workspace, _ := host(t, runtime.Seams{})
 	var mu sync.Mutex
@@ -477,9 +441,6 @@ func TestChildWritesThroughTheSharedWorkspace(t *testing.T) {
 	}
 }
 
-// TestDelegationTreeLimitsRefuse: with as many children working as the
-// tree allows, one more delegate call is refused, starts no run, and the
-// model is told so; the tree then settles normally.
 func TestDelegationTreeLimitsRefuse(t *testing.T) {
 	rt, _, _ := host(t, runtime.Seams{})
 	g := newDelegGate()
@@ -558,9 +519,6 @@ func TestDefaultAgentRunsHaveNoCountBudget(t *testing.T) {
 	}
 }
 
-// TestDelegationTreeSharesTheRequestLimit: the tree's shared request limit
-// counts the root's requests, even if the child uses a different model.
-// Neither the child nor the root sends a request past the limit.
 func TestDelegationTreeSharesTheRequestLimit(t *testing.T) {
 	rt, _, _ := host(t, runtime.Seams{TreeRequests: 1})
 	gateway := newScripted(t, func(_ int, req wire.Request) string {
@@ -653,9 +611,6 @@ func TestCancelStopsChildSubtree(t *testing.T) {
 	}
 }
 
-// delegForced is a root that delegates a held child with CHECK-D and
-// completes with its second request, the last its budget of two allows.
-// Once released, the child writes late.txt, then answers.
 func delegForced(t *testing.T, g *delegGate) *scripted {
 	t.Helper()
 	gateway := newScripted(t, func(_ int, req wire.Request) string {
@@ -683,7 +638,6 @@ func delegForcedRequest(gateway *scripted) runtime.Request {
 	return runtime.Request{Prompt: delegRootTask, Model: model}
 }
 
-// delegObserver collects events and fires on the first event of kind.
 func delegObserver(seen *events, kind runtime.EventKind, on *delegSignal) func(runtime.Event) {
 	return func(e runtime.Event) {
 		seen.observe(e)
@@ -693,10 +647,6 @@ func delegObserver(seen *events, kind runtime.EventKind, on *delegSignal) func(r
 	}
 }
 
-// TestCompletedRootDrainsChild: a root that completes while its child
-// works reports its final result in EventDraining, then waits for the
-// child, which still works in the shared workspace; Run returns that result
-// after EventDrained, and only then is the workspace free.
 func TestCompletedRootDrainsChild(t *testing.T) {
 	rt, workspace, _ := host(t, runtime.Seams{})
 	g := newDelegGate()
@@ -756,9 +706,6 @@ func TestCompletedRootDrainsChild(t *testing.T) {
 	}
 }
 
-// TestDrainInterruptKeepsRootOutcome: cancelling the context while a
-// completed root drains stops the child first and reports so; the root's
-// recorded outcome stays completed.
 func TestDrainInterruptKeepsRootOutcome(t *testing.T) {
 	rt, _, _ := host(t, runtime.Seams{})
 	g := newDelegGate()
@@ -801,8 +748,6 @@ func TestDrainInterruptKeepsRootOutcome(t *testing.T) {
 	}
 }
 
-// delegLock holds the write lock of a history database from a second
-// connection once take is called, until release.
 type delegLock struct {
 	t    *testing.T
 	path string
@@ -811,8 +756,6 @@ type delegLock struct {
 	tx   *sql.Tx
 }
 
-// take begins an immediate write transaction. It runs on a run's
-// goroutine, so it reports failures with t.Error.
 func (l *delegLock) take() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -843,9 +786,6 @@ func (l *delegLock) release() {
 	}
 }
 
-// TestDelegationAdmissionStoreFailure: when the admission of a child
-// cannot commit, no child starts, Run reports ErrStoreFailed and the
-// root's record stays without a terminal outcome.
 func TestDelegationAdmissionStoreFailure(t *testing.T) {
 	lock := &delegLock{t: t}
 	t.Cleanup(lock.release)

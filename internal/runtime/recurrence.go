@@ -17,8 +17,6 @@ const (
 	maxRepeatTimeout  = 24 * time.Hour
 )
 
-// RepeatSchedule is an active interval in this runtime's workspace.
-// Before the first attempt, LastTriggerID and LastStatus are empty.
 type RepeatSchedule struct {
 	ResponsibilityID          string
 	Every, Timeout            time.Duration
@@ -26,8 +24,6 @@ type RepeatSchedule struct {
 	LastTriggerID, LastStatus string
 }
 
-// Repeat enables one interval without starting a run. Repeating identical
-// settings keeps the original due time; changing them requires Unrepeat.
 func (rt *Runtime) Repeat(ctx context.Context, responsibilityID string, every, timeout time.Duration) (RepeatSchedule, error) {
 	if every < minRepeatDuration || every > maxRepeatInterval {
 		return RepeatSchedule{}, repeatDurationError("every", maxRepeatInterval)
@@ -47,14 +43,12 @@ func repeatDurationError(field string, maxDuration time.Duration) error {
 	return &inference.InputError{Field: field, Message: fmt.Sprintf("%s must be between %s and %s", field, minRepeatDuration, maxDuration)}
 }
 
-// Unrepeat prevents future admission without cancelling already accepted work.
 func (rt *Runtime) Unrepeat(ctx context.Context, responsibilityID string) error {
 	return rt.withHistory(ctx, func(s *history.Store, workspace string) error {
 		return s.DropRepeat(ctx, workspace, responsibilityID)
 	})
 }
 
-// Repeats lists the active schedules in this runtime's workspace.
 func (rt *Runtime) Repeats(ctx context.Context) ([]RepeatSchedule, error) {
 	var rows []history.RepeatSchedule
 	err := rt.withHistory(ctx, func(s *history.Store, workspace string) (err error) {
@@ -71,20 +65,10 @@ func (rt *Runtime) Repeats(ctx context.Context) ([]RepeatSchedule, error) {
 	return out, nil
 }
 
-// RepeatEvent reports payload-free owner progress. A waiting event denotes
-// an idle owner; started denotes durable run admission and carries a RunID.
-// A completed event carries the same IDs as started. Slots skipped without
-// an attempted trigger do not carry a trigger or run ID.
 type RepeatEvent struct {
 	ResponsibilityID, TriggerID, RunID, Status string
 }
 
-// ServeRepeats owns foreground dispatch in this runtime's workspace. It
-// polls for edits without holding the workspace writer, consumes due slots
-// before dispatch, and never retries one. Each owner runs at most one
-// attempt at a time; the ordinary runtime also refuses overlapping runs
-// across owners. Cancelling ctx stops the owner and its own active run.
-// observe, if non-nil, is called synchronously and must return promptly.
 func (rt *Runtime) ServeRepeats(ctx context.Context, observe func(RepeatEvent)) error {
 	if observe == nil {
 		observe = func(RepeatEvent) {}
@@ -134,7 +118,7 @@ func (rt *Runtime) ServeRepeats(ctx context.Context, observe func(RepeatEvent)) 
 		if !waiting {
 			observe(RepeatEvent{Status: "waiting"})
 			waiting = true
-			continue // Recheck the clock, schedules and cancellation after notifying.
+			continue
 		}
 		sleep(ctx, delay)
 	}

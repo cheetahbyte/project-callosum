@@ -49,7 +49,7 @@ func TestPrecedenceIsCLIThenEnvironmentThenProjectThenUserThenDefault(t *testing
 		name          string
 		user, project string
 		env           map[string]string
-		model, effort string // command line
+		model, effort string
 		wantModel     config.Setting
 		wantEffort    config.Setting
 	}{

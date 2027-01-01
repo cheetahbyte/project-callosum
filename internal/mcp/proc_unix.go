@@ -10,8 +10,6 @@ import (
 
 func supported() error { return nil }
 
-// checkOwner refuses a definition file that the invoking user does not
-// own or that its group or others can write.
 func checkOwner(info os.FileInfo) error {
 	st, ok := info.Sys().(*syscall.Stat_t)
 	if !ok || int(st.Uid) != os.Geteuid() {
@@ -41,12 +39,11 @@ func startGroup() (*group, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The guard lives until kill, not until any context ends.
 	guard := exec.Command("/bin/sh", "-c", guardScript) //nolint:noctx // kill ends it with its group
 	guard.Dir, guard.Env, guard.Stdin = "/", []string{}, r
 	guard.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	err = guard.Start()
-	_ = r.Close() // the guard holds its own copy
+	_ = r.Close()
 	if err != nil {
 		_ = w.Close()
 		return nil, err
@@ -74,5 +71,5 @@ func (g *group) signal() {
 func (g *group) kill() {
 	g.signal()
 	_ = g.lifeline.Close()
-	_ = g.guard.Wait() // killed by the signal
+	_ = g.guard.Wait()
 }

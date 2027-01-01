@@ -14,12 +14,10 @@ import (
 
 const EvidenceVersion = 1
 
-// evidenceDir holds one private directory per run, with one PNG per operation.
 const evidenceDir = "screenshots"
 
 const pngSignature = "\x89PNG\r\n\x1a\n"
 
-// ErrNoEvidence reports that a run has no intact screenshot of an operation.
 var ErrNoEvidence = errors.New("no such screenshot")
 
 var errEvidenceStore = errors.New("the screenshot could not be saved")
@@ -31,7 +29,6 @@ type EvidenceView struct {
 	Screenshots []Evidence `json:"screenshots"`
 }
 
-// Evidence describes one screenshot, without a path.
 type Evidence struct {
 	OperationID string    `json:"operation_id"`
 	Size        int64     `json:"size"`
@@ -61,7 +58,6 @@ func SaveEvidence(dataDir, runID, operationID string, png []byte) (err error) {
 		}
 	}
 	name := filepath.Join(dir, operationID+".png")
-	// Readers see only a complete file; Link refuses an existing one.
 	temp := name + ".tmp"
 	f, err := root.OpenFile(temp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
@@ -110,8 +106,6 @@ func ListEvidence(dataDir, runID string) (EvidenceView, error) {
 	return view, nil
 }
 
-// ReadEvidence returns the PNG that exactly operationID took in runID, or
-// ErrNoEvidence.
 func ReadEvidence(dataDir, runID, operationID string) ([]byte, error) {
 	if !validSegment(runID) || !validSegment(operationID) {
 		return nil, ErrNoEvidence
@@ -151,7 +145,6 @@ func privateDir(root *os.Root, name string) bool {
 	return err == nil && info.IsDir() && info.Mode().Perm()&0o077 == 0
 }
 
-// validSegment accepts one path element of letters, digits, "-" and "_".
 func validSegment(id string) bool {
 	return id != "" && len(id) <= 128 && strings.Trim(id, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_") == ""
 }

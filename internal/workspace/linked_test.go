@@ -18,7 +18,6 @@ type repo struct {
 	dir string
 }
 
-// gitEnv isolates fixture Git commands from the developer's configuration.
 var gitEnv = []string{
 	"GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_NOSYSTEM=1",
 	"GIT_AUTHOR_NAME=Fixture", "GIT_AUTHOR_EMAIL=fixture@example.invalid",
@@ -34,8 +33,6 @@ func runGit(t *testing.T, dir string, args ...string) string {
 	return out
 }
 
-// tryGit runs a fixture git command; unlike runGit it is safe off the test
-// goroutine.
 func tryGit(t *testing.T, dir string, args ...string) (string, error) {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), "git", append([]string{"-C", dir, "-c", "commit.gpgsign=false"}, args...)...) //nolint:gosec // Fixture git with test-controlled arguments.
@@ -140,8 +137,6 @@ func TestProvisionChecksOutExactRevisionAndKeepsBase(t *testing.T) {
 	}
 }
 
-// The new workspace is a linked worktree that the source repository lists,
-// which is how a client finds and selects it.
 func TestProvisionedWorkspaceIsListedAsALinkedWorktree(t *testing.T) {
 	r := newRepo(t)
 	ws := provision(t, r, "")

@@ -12,11 +12,8 @@ import (
 )
 
 const (
-	// MaxQueuedMessageBytes is the longest queued message.
 	MaxQueuedMessageBytes = history.MaxQueuedMessageBytes
-	// QueuedRequestPrefix starts the request ID of a run that a queued
-	// message started. Clients cannot use it.
-	QueuedRequestPrefix = "queued/"
+	QueuedRequestPrefix   = "queued/"
 
 	queuePoll     = 250 * time.Millisecond
 	queueMaxRetry = 5 * time.Second
@@ -29,27 +26,18 @@ const (
 	QueueDiscarded = history.QueueDiscarded
 )
 
-// Errors of the message queue. With ErrQueuedMessageStarted the returned
-// message names the run to show instead.
 var (
 	ErrQueueNotHeld           = history.ErrQueueNotHeld
 	ErrQueuedMessageNotFound  = history.ErrQueuedMessageNotFound
 	ErrQueuedMessageStarted   = history.ErrQueuedMessageStarted
 	ErrQueuedMessageDiscarded = history.ErrQueuedMessageDiscarded
-	// ErrQueueDeferred leaves a queued message for a later try.
-	ErrQueueDeferred = errors.New("the queued message cannot start yet")
+	ErrQueueDeferred          = errors.New("the queued message cannot start yet")
 )
 
 type (
-	// EnqueueRequest is a message for the turn after run AfterRunID, the run
-	// the client showed as live. If it ended meanwhile, its outcome decides.
 	EnqueueRequest struct {
 		ConversationID, AfterRunID, Message, RequestID string
 	}
-	// QueuedMessage is a message a conversation accepted for a later turn.
-	// HoldReason is set only while held: the outcome of the run before it
-	// (cancelled, failed, incomplete, interrupted, stopped) or why its start
-	// was refused. RunID is set once started.
 	QueuedMessage struct {
 		ID             string    `json:"id"`
 		ConversationID string    `json:"conversation_id"`
@@ -61,9 +49,6 @@ type (
 		CreatedAt      time.Time `json:"created_at"`
 		UpdatedAt      time.Time `json:"updated_at"`
 	}
-	// QueueView is a conversation's queue in acceptance order, with started
-	// and discarded messages. SendNowID is the first held message while it
-	// can be released.
 	QueueView struct {
 		Version        int             `json:"version"`
 		ConversationID string          `json:"conversation_id"`
@@ -73,10 +58,6 @@ type (
 	}
 )
 
-// EnqueueMessage stores a message as the conversation's next turn after the
-// messages before it. ServeQueue starts it; no client is needed. Resending a
-// request ID reports the original message, also after an edit. Side chats,
-// assistant chats and project agent chats are refused.
 func (rt *Runtime) EnqueueMessage(ctx context.Context, req EnqueueRequest) (QueuedMessage, error) {
 	if err := validQueued(req.Message); err != nil {
 		return QueuedMessage{}, err
@@ -96,7 +77,6 @@ func (rt *Runtime) EnqueueMessage(ctx context.Context, req EnqueueRequest) (Queu
 	})
 }
 
-// EditQueuedMessage replaces the text of a message that has not started.
 func (rt *Runtime) EditQueuedMessage(ctx context.Context, conversationID, id, message string) (QueuedMessage, error) {
 	if err := validQueued(message); err != nil {
 		return QueuedMessage{}, err
@@ -106,23 +86,18 @@ func (rt *Runtime) EditQueuedMessage(ctx context.Context, conversationID, id, me
 	})
 }
 
-// DiscardQueuedMessage drops a message that has not started. Repeating it
-// changes nothing.
 func (rt *Runtime) DiscardQueuedMessage(ctx context.Context, conversationID, id string) (QueuedMessage, error) {
 	return rt.queueCall(ctx, func(s *history.Store, workspace string) (history.QueuedMessage, error) {
 		return s.DiscardQueued(ctx, workspace, conversationID, id)
 	})
 }
 
-// ReleaseQueue lets the first held message start ("Send now"). Later
-// messages wait for its run.
 func (rt *Runtime) ReleaseQueue(ctx context.Context, conversationID, id string) (QueuedMessage, error) {
 	return rt.queueCall(ctx, func(s *history.Store, workspace string) (history.QueuedMessage, error) {
 		return s.ReleaseQueued(ctx, workspace, conversationID, id)
 	})
 }
 
-// ReadQueue reads the queue of a conversation in this workspace.
 func (rt *Runtime) ReadQueue(ctx context.Context, conversationID string) (QueueView, error) {
 	store, workspace, err := rt.openHistory(ctx)
 	if err != nil {
@@ -184,11 +159,6 @@ func (rt *Runtime) RunQueuedMessage(ctx context.Context, m QueuedMessage, observ
 	}, observe)
 }
 
-// ServeQueue starts queued messages of this workspace, and of conversations
-// it placed in other checkouts, until ctx ends, then waits for the starts it
-// made. start performs one message and returns when its run ended, or with
-// the error that refused it; nil runs it here. It wraps ErrQueueDeferred to
-// try again later. Any other refusal holds the message.
 func (rt *Runtime) ServeQueue(ctx context.Context, start func(context.Context, QueuedMessage) error) error {
 	if start == nil {
 		start = func(ctx context.Context, m QueuedMessage) error {
@@ -199,7 +169,7 @@ func (rt *Runtime) ServeQueue(ctx context.Context, start func(context.Context, Q
 	d := &queueDispatcher{rt: rt, start: start, busy: map[string]bool{}, retry: map[string]queueRetry{}}
 	defer d.wg.Wait()
 	for ctx.Err() == nil {
-		_ = d.watch(ctx) // opened again after a failed read
+		_ = d.watch(ctx)
 		sleepCheckIn(ctx, queuePoll)
 	}
 	return ctx.Err()
@@ -295,7 +265,6 @@ func (d *queueDispatcher) dispatch(ctx context.Context, m QueuedMessage) {
 	})
 }
 
-// holdQueued changes nothing for a message whose run was accepted.
 func (rt *Runtime) holdQueued(ctx context.Context, id, reason string) error {
 	ctx, cancel := rt.bounded(ctx)
 	defer cancel()

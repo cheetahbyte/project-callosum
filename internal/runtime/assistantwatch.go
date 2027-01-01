@@ -7,7 +7,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/history"
 )
 
-// AssistantResult identifies an assistant execution with a recorded outcome.
 type AssistantResult = history.AssistantResult
 
 // WatchAssistantResults follows this runtime's workspace until ctx ends or

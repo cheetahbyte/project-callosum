@@ -15,7 +15,6 @@ import (
 	"github.com/cheetahbyte/soma/pkg/wire"
 )
 
-// createProject creates the project "callosum" in the workspace of rt.
 func createProject(t *testing.T, rt *runtime.Runtime) runtime.Project {
 	t.Helper()
 	p, err := rt.CreateProject(t.Context(), "callosum")
@@ -50,8 +49,6 @@ func attribution(t *testing.T, rt *runtime.Runtime, conversation string) runtime
 	return a
 }
 
-// directRun runs prompt as ordinary direct work, continuing conversation
-// when it is set, and returns the accepted turn.
 func directRun(t *testing.T, rt *runtime.Runtime, gateway *scripted, conversation, prompt string) runtime.Accepted {
 	t.Helper()
 	var seen events
@@ -80,8 +77,6 @@ func agentTurn(t *testing.T, rt *runtime.Runtime, gateway *scripted, projectID, 
 	return r
 }
 
-// runAgents renders the attribution of each run: the agent's assistant ID,
-// or "direct".
 func runAgents(a runtime.ConversationAttribution) []string {
 	out := make([]string, len(a.Runs))
 	for i, r := range a.Runs {
@@ -123,7 +118,6 @@ func TestProjectStartsWithoutAgentsAndDirectWorkIsUnchanged(t *testing.T) {
 	if attr.HolderID != "" || len(attr.Runs) != 2 || attr.Runs[0].AssistantID != "" || attr.Runs[1].AssistantID != "" {
 		t.Fatalf("direct work attribution = %+v, want two direct runs and no responsible agent", attr)
 	}
-	// An assistant is not an agent of the project until associated.
 	_, _, err := rt.AssignWork(deadline(t), p.ID, a.ID, "anything", runtime.AgentRunOptions{Model: gateway.model()})
 	if !errors.Is(err, runtime.ErrNotProjectAgent) {
 		t.Fatalf("assigning to an unassociated assistant = %v, want ErrNotProjectAgent", err)
@@ -213,7 +207,6 @@ func TestAgentTakesOverDirectConversationWithoutMovingAttribution(t *testing.T) 
 	if got := promptOf(last); got != "start the refactor" {
 		t.Errorf("agent turn context starts with %q, want the direct prompt", got)
 	}
-	// Direct work stays available in the taken-over conversation and stays direct.
 	later := directRun(t, rt, gateway, direct.ConversationID, "one more direct note")
 
 	nextDay := reopen(dataDir, workspace)
@@ -255,8 +248,6 @@ func TestSecondAgentIsAddressedDirectlyAndSharesNoMemory(t *testing.T) {
 		t.Errorf("bob's prompt:\n%s", bobPrompt)
 	}
 
-	// Bob takes over ada's conversation: bob is responsible for its next
-	// step, ada's run stays ada's and ada can no longer take the next step.
 	if _, err := rt.TakeOver(t.Context(), p.ID, bob.ID, adaRun.ConversationID); err != nil {
 		t.Fatal(err)
 	}
@@ -310,15 +301,13 @@ func TestRemovedAgentStartsNothingAndItsWorkStaysAccessible(t *testing.T) {
 	if !agent.Removed() || len(agent.Work) != 1 || agent.Work[0].Runs[0].RunID != run.RunID {
 		t.Fatalf("removed agent view = %+v", agent)
 	}
-	// The conversation stays open to direct work.
 	directRun(t, rt, gateway, run.ConversationID, "I'll finish it myself")
-	addAgent(t, rt, p.ID, a.ID) // associating again is allowed
+	addAgent(t, rt, p.ID, a.ID)
 	if agent := agentOf(t, inspectProject(t, rt, p.ID), a.ID); agent.Removed() || len(agent.Work) != 1 {
 		t.Fatalf("re-added agent = %+v", agent)
 	}
 }
 
-// Acceptance: Active work is never taken over or duplicated.
 func TestTakeoverAndAgentTurnWaitForActiveRun(t *testing.T) {
 	rt, _, _ := host(t, runtime.Seams{})
 	p := createProject(t, rt)
@@ -336,7 +325,6 @@ func TestTakeoverAndAgentTurnWaitForActiveRun(t *testing.T) {
 	})
 	held := assignWork(t, rt, gateway, p.ID, ada.ID, "first pass", "a1")
 
-	// The user continues ada's conversation directly; the run is active.
 	finished := make(chan error, 1)
 	go func() {
 		res, err := rt.Run(deadline(t), runtime.Request{Prompt: "a direct look", Model: gateway.model(), Conversation: held.ConversationID}, nil)
@@ -367,17 +355,11 @@ func TestTakeoverAndAgentTurnWaitForActiveRun(t *testing.T) {
 	if w := agentOf(t, v, bob.ID).Work; len(w) != 0 {
 		t.Fatalf("bob's work = %+v, want none", w)
 	}
-	// Once the run has ended the takeover goes ahead.
 	if _, err := rt.TakeOver(t.Context(), p.ID, bob.ID, held.ConversationID); err != nil {
 		t.Fatalf("takeover after the run ended = %v", err)
 	}
 }
 
-// A direct run that starts in the conversation after AgentTurn checked it
-// and recorded the turn, but before the turn is admitted, makes the turn
-// refused as ErrConversationActive: nothing is sent, the turn leaves no
-// record, and resending its ID once the run ended continues the
-// conversation.
 func TestAgentTurnRacedByADirectRunIsRefusedWithoutTrace(t *testing.T) {
 	var race func()
 	rt, _, _ := host(t, runtime.Seams{Barrier: func(name string) {
@@ -392,7 +374,7 @@ func TestAgentTurnRacedByADirectRunIsRefusedWithoutTrace(t *testing.T) {
 	addAgent(t, rt, p.ID, ada.ID)
 	started, release := make(chan struct{}), make(chan struct{})
 	gateway := newScripted(t, func(n int, _ wire.Request) string {
-		if n == 1 { // the direct run
+		if n == 1 {
 			close(started)
 			<-release
 		}
@@ -406,7 +388,7 @@ func TestAgentTurnRacedByADirectRunIsRefusedWithoutTrace(t *testing.T) {
 			_, err := rt.Run(deadline(t), runtime.Request{Prompt: "a direct look", Model: gateway.model(), Conversation: held.ConversationID}, nil)
 			finished <- err
 		}()
-		select { // the direct run is live before the turn is admitted
+		select {
 		case <-started:
 		case err := <-finished:
 			t.Fatalf("direct run ended before it went live: %v", err)
@@ -573,12 +555,11 @@ func TestCrashedAgentTurnIsShownInterruptedAndNotRerun(t *testing.T) {
 	if refused, ok := errors.AsType[*runtime.RefusalError](err); !ok || refused.Reason != runtime.RefusedDuplicate || refused.RunID != runs[0].RunID {
 		t.Fatalf("resending the crashed turn = %v, want a duplicate of run %s", err, runs[0].RunID)
 	}
-	agentTurn(t, fresh, gateway, p.ID, a.ID, direct.ConversationID, "try again") // recovers the dead run first
+	agentTurn(t, fresh, gateway, p.ID, a.ID, direct.ConversationID, "try again")
 	runs = agentOf(t, inspectProject(t, fresh, p.ID), a.ID).Work[0].Runs
 	if len(runs) != 2 || runs[0].Outcome != "interrupted" || runs[1].Outcome != "completed" {
 		t.Fatalf("agent runs = %+v", runs)
 	}
-	// The direct run, the crashed turn's single request and the retry.
 	if n := len(gateway.requests()); n != 3 {
 		t.Errorf("requests = %d, want 3", n)
 	}
@@ -610,7 +591,6 @@ func TestAgentTurnRefusesTakeoverBetweenPreparationAndAdmission(t *testing.T) {
 		t.Fatalf("requests = %d, want only the initial assignment", n)
 	}
 	takeOver = nil
-	// The rejected attempt left no reservation and Bob can continue.
 	if run, _, err := rt.AgentTurn(deadline(t), p.ID, bob.ID, held.ConversationID, "next pass", opt); err != nil || run.RunID == "" {
 		t.Fatalf("new holder's turn = %+v, %v", run, err)
 	}
