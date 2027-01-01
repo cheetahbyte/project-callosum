@@ -55,6 +55,9 @@ func (rt *Runtime) attachDurableMCP(ctx context.Context, req Request, withTools 
 		}
 		return mcp.NewServerSet(defs), nil
 	}
+	if req.AxonMCP != "" {
+		return rt.attachAxonMCP(req, withTools, emit)
+	}
 	if !withTools || req.chatMCPAssistantID == "" || (goruntime.GOOS != "darwin" && goruntime.GOOS != "linux") {
 		return nil, nil
 	}
@@ -64,6 +67,38 @@ func (rt *Runtime) attachDurableMCP(ctx context.Context, req Request, withTools 
 	}
 	for _, def := range defs {
 		emitMCPAttachment(def, emit)
+	}
+	return mcp.NewServerSet(defs), nil
+}
+
+func (rt *Runtime) attachAxonMCP(req Request, withTools bool, emit func(Event)) (turnMCP, error) {
+	unavailable := func(name, reason string) {
+		emit(Event{Kind: EventMCPUnavailable, MCP: &MCPAttachment{Name: name}, Reason: reason})
+	}
+	if req.sessionRemoteOnly {
+		unavailable("", "Axon's MCP servers are used only by conversations that work on this computer")
+		return nil, nil
+	}
+	if !withTools {
+		return nil, nil
+	}
+	workspace, err := rt.canonicalWorkspace()
+	if err != nil {
+		return nil, err
+	}
+	defs, problems := mcp.LoadAxon(req.AxonMCP, workspace)
+	for _, problem := range problems {
+		unavailable("", problem)
+	}
+	for _, def := range defs {
+		if def.Unavailable != "" {
+			unavailable(def.Name, def.Unavailable)
+			continue
+		}
+		emitMCPAttachment(def, emit)
+	}
+	if len(defs) == 0 {
+		return nil, nil
 	}
 	return mcp.NewServerSet(defs), nil
 }

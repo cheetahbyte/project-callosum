@@ -72,12 +72,16 @@ func runText(ctx context.Context, cfg Config, s runInput, obs Observer) (Result,
 		stored := r.closeRequest(ctx, rec, settledRequest(ctx, reqID, msg, streamErr, toolset{}))
 		if stored && completing(ctx, msg, streamErr) {
 			switch r.finalReply(ctx, s, msg, n) {
+			case finalRetryEmpty:
+				messages, reqID = appendUserText(messages, emptyReplyNote), newID()
+				continue
 			case finalEnded:
 				return r.end(), nil
 			case finalStopped:
 				return r.stopped(ctx), nil
 			case finalContinue:
-				messages, reqID = append(messages, msg), newID()
+				r.emptyRetried = false
+				messages, reqID = appendFinal(messages, msg), newID()
 				continue
 			case finalComplete:
 			}
@@ -154,6 +158,7 @@ type run struct {
 	storeFailure string
 	limited      bool
 	overflow     string
+	emptyRetried bool
 }
 
 func (r *run) emit(e Event) {

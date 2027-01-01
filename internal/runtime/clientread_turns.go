@@ -27,10 +27,11 @@ type (
 	}
 	TurnDetail struct {
 		TurnItem
-		Position int64            `json:"position"`
-		Retained bool             `json:"retained"`
-		Steering []SteeringDetail `json:"steering"`
-		Replies  []ReplyDetail    `json:"replies"`
+		Position  int64            `json:"position"`
+		Retained  bool             `json:"retained"`
+		Compacted bool             `json:"compacted,omitempty"`
+		Steering  []SteeringDetail `json:"steering"`
+		Replies   []ReplyDetail    `json:"replies"`
 	}
 	SteeringDetail struct {
 		SteeringItem
@@ -65,18 +66,19 @@ type (
 		Call    CallDetail `json:"call"`
 	}
 	ConversationContextView struct {
-		Version     int                 `json:"version"`
-		ID          string              `json:"id"`
-		Bytes       int                 `json:"bytes"`
-		Limit       int                 `json:"limit"`
-		User        int                 `json:"user"`
-		Assistant   int                 `json:"assistant"`
-		Calls       int                 `json:"calls"`
-		Results     int                 `json:"results"`
-		Images      int                 `json:"images"`
-		Masked      int                 `json:"masked"`
-		MaskedBytes int                 `json:"masked_bytes"`
-		LastRequest *ContextRequestView `json:"last_request,omitempty"`
+		Version      int                 `json:"version"`
+		ID           string              `json:"id"`
+		Bytes        int                 `json:"bytes"`
+		Limit        int                 `json:"limit"`
+		WindowTokens int                 `json:"window_tokens,omitempty"`
+		User         int                 `json:"user"`
+		Assistant    int                 `json:"assistant"`
+		Calls        int                 `json:"calls"`
+		Results      int                 `json:"results"`
+		Images       int                 `json:"images"`
+		Masked       int                 `json:"masked"`
+		MaskedBytes  int                 `json:"masked_bytes"`
+		LastRequest  *ContextRequestView `json:"last_request,omitempty"`
 	}
 	ContextRequestView struct {
 		Input      int64 `json:"input"`
@@ -101,6 +103,10 @@ func (rt *Runtime) ReadTurnsPage(ctx context.Context, id string, before int64, l
 		if err != nil {
 			return err
 		}
+		compacted, err := store.CompactedRuns(ctx, conversation.ID)
+		if err != nil {
+			return err
+		}
 		work := make(map[string]history.Turn, len(saved))
 		for _, t := range saved {
 			work[t.RunID] = t
@@ -117,7 +123,7 @@ func (rt *Runtime) ReadTurnsPage(ctx context.Context, id string, before int64, l
 			if len(page) > 0 && size+n > turnPageBytes {
 				break
 			}
-			t.Position = i + 1
+			t.Position, t.Compacted = i+1, compacted[t.RunID]
 			size += n
 			page = append(page, t)
 		}
@@ -136,7 +142,7 @@ func turnDetail(item TurnItem, saved history.Turn, budget int) (TurnDetail, int)
 	out := TurnDetail{TurnItem: item, Retained: saved.Retained, Steering: make([]SteeringDetail, len(saved.Steering)), Replies: make([]ReplyDetail, 0, len(saved.Replies))}
 	size := len(item.Prompt) + len(item.Answer)
 	for i, s := range saved.Steering {
-		out.Steering[i] = SteeringDetail{SteeringItem: SteeringItem{State: s.State, Content: s.Content}, RequestID: s.RequestID}
+		out.Steering[i] = SteeringDetail{SteeringItem: SteeringItem{State: s.State, Content: s.Content, Notification: s.Notification}, RequestID: s.RequestID}
 		size += len(s.Content)
 	}
 	for _, r := range saved.Replies {
@@ -202,11 +208,11 @@ func (rt *Runtime) ReadOperation(ctx context.Context, runID, operationID string)
 func (rt *Runtime) ReadContext(ctx context.Context, id string) (ConversationContextView, error) {
 	view := ConversationContextView{Version: ReadVersion}
 	err := rt.withConversation(ctx, id, func(store *history.Store, root string) error {
-		turns, err := store.Show(ctx, root, id)
+		turns, err := store.ContextTurns(ctx, root, id)
 		if err != nil {
 			return err
 		}
-		resolved, target, _, err := store.BoundTarget(ctx, root, id)
+		resolved, model, window, err := store.ContextTarget(ctx, root, id)
 		if err != nil {
 			return err
 		}
@@ -214,10 +220,13 @@ func (rt *Runtime) ReadContext(ctx context.Context, id string) (ConversationCont
 		if err != nil {
 			return err
 		}
-		view.ID, view.Limit = resolved, inference.DefaultContextBytes(target.Model)
+		view.ID, view.Limit, view.WindowTokens = resolved, savedContextLimit(model, window), window
 		view.User, view.Assistant, view.Calls, view.Results, view.Images = parts.User, parts.Assistant, parts.Calls, parts.Results, parts.Images
 		view.Masked, view.MaskedBytes = parts.Masked, parts.MaskedBytes
 		view.Bytes = parts.User + parts.Assistant + parts.Calls + parts.Results + parts.Images
+		if n := len(turns); n > 0 && turns[n-1].Checkpoint != "" {
+			return nil
+		}
 		usage, ok, err := store.LatestUsage(ctx, resolved)
 		if err != nil || !ok {
 			return err

@@ -46,6 +46,8 @@ func diagnostic(ev runtime.Event) *wire.Diagnostic {
 		d.Outstanding, d.Stopped, d.Interrupted = ev.Outstanding, ev.Stopped, ev.Interrupted
 	case runtime.EventMCPAttached:
 		d.Name, d.SHA256 = ev.MCP.Name, ev.MCP.SHA256
+	case runtime.EventMCPUnavailable:
+		d.Name, d.Reason = ev.MCP.Name, ev.Reason
 	default:
 		return nil
 	}

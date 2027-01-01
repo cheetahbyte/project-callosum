@@ -9,7 +9,10 @@ import subprocess
 import tokenize
 
 
-BASELINE = Path('scripts/comments.lock')
+BASELINES = {
+    'apps/axon/': Path('scripts/axon-comments.lock'),
+    '': Path('scripts/comments.lock'),
+}
 SQL = re.compile(r'''(?:'(?:''|[^'])*'|"(?:""|[^"])*"|`[^`]*`|\[[^\]]*\])|(--[^\n]*|/\*.*?\*/)''', re.S)
 SHELL = re.compile(r'''\\.|'(?:[^']*)'|"(?:\\.|[^"\\])*"|(?<!\S)(#[^\n]*)''')
 
@@ -41,11 +44,23 @@ def inventory():
                 yield path, number, value
 
 
-def save(current):
+def scope(path):
+    return next(prefix for prefix in BASELINES if path.startswith(prefix))
+
+
+def load(prefix):
+    groups = json.loads(BASELINES[prefix].read_text())
+    misplaced = [path for path in groups if scope(path) != prefix]
+    if misplaced:
+        raise SystemExit(f'{BASELINES[prefix]}: paths belong in another baseline: {", ".join(misplaced)}')
+    return collections.Counter((path, digest) for path, hashes in groups.items() for digest in hashes)
+
+
+def save(baseline, current):
     groups = collections.defaultdict(list)
     for path, digest in sorted(current.elements()):
         groups[path].append(digest)
-    BASELINE.write_text(json.dumps(groups, separators=(', ', ': ')).replace('], ', '],\n') + '\n')
+    baseline.write_text(json.dumps(groups, separators=(', ', ': ')).replace('], ', '],\n') + '\n')
 
 
 def main():
@@ -53,19 +68,21 @@ def main():
     parser.add_argument('--shrink', action='store_true')
     parser.add_argument('--list', action='store_true')
     args = parser.parse_args()
-    allowed = collections.Counter((p, h) for p, hashes in json.loads(BASELINE.read_text()).items() for h in hashes)
-    current = collections.Counter()
+    allowed = {prefix: load(prefix) for prefix in BASELINES}
+    current = {prefix: collections.Counter() for prefix in BASELINES}
     for path, number, value in inventory():
+        prefix = scope(path)
         key = path, hashlib.sha256(value.encode()).hexdigest()[:20]
-        current[key] += 1
-        if args.list or current[key] > allowed[key]:
+        current[prefix][key] += 1
+        if args.list or current[prefix][key] > allowed[prefix][key]:
             print(f'{path}:{number}: {value}')
-    if current - allowed:
+    if any(current[prefix] - allowed[prefix] for prefix in BASELINES):
         raise SystemExit('New comments: remove prose or record the decision in docs/adr/.')
-    if allowed - current:
-        if not args.shrink:
-            raise SystemExit('Retire removed comments: python3 scripts/check_comments.py --shrink')
-        save(current)
+    retired = [prefix for prefix in BASELINES if allowed[prefix] - current[prefix]]
+    if retired and not args.shrink:
+        raise SystemExit('Retire removed comments: python3 scripts/check_comments.py --shrink')
+    for prefix in retired:
+        save(BASELINES[prefix], current[prefix])
 
 
 if __name__ == '__main__':

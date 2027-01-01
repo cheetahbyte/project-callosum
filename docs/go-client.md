@@ -34,6 +34,8 @@ go run . -workspace /path/to/checkout -models
 | Subagents | `Subagents`, `StopSubagent` |
 | Background jobs | `StartJob`, `Jobs`, `JobOutput`, `StopJob` |
 | Registered MCP servers | `MCPServers`, `CheckMCPServer`, then `StartRequest.MCPServers` |
+| The user's Axon MCP servers, local hosts only | `StartRequest.AxonMCP` with the absolute Axon home, when `HostInfo.AxonMCP` is set |
+| See configured MCP servers, or probe one | `ConfiguredMCP`, `ProbeMCP`, when `HostInfo.MCPHealth` is set |
 | Turns with tool calls and results | `Turns`, `Operation` |
 | Context size, handoff record | `ContextUsage`, `HandoffRecord` |
 | Running work | `ActiveRuns`, `Run`, `LatestRun` |
@@ -48,6 +50,7 @@ go run . -workspace /path/to/checkout -models
 - **Resending is safe with the same request ID.** `Start` and `Steer` never retry. After `ErrUnavailable` or an `*Error`, that call started nothing. After any other error the outcome is unknown: resend the identical request, and the host reports the existing run as `Duplicate`. Keep the ID until the call succeeds.
 - **After a host restart** a run is read from the work history as one snapshot with `Saved` set. A run the host was working on when it stopped is reported ended and is not resumed.
 - **One turn at a time.** `Start` on a conversation that is still working is `CodeConversationBusy`: steer the live run or wait.
+- **Context sizes have two units.** In `ContextUsage`, `Bytes` and the size breakdown count toward `Limit`, the byte limit for the next turn with the same model settings. `WindowTokens` is the model's advertised token window, recorded when the latest turn was accepted; 0 means unknown, as in a turn without a reasoning effort. Compare it only with `LastRequest`, whose input is `Input + CacheRead + CacheWrite` tokens. `LastRequest` is nil when the latest answered request reported no usage. It can predate a model change and does not count the reply or later messages.
 - **Tool events are metadata.** They carry the tool's name, phase and outcome, never arguments or results. For those, see [Tool content](#tool-content). Redacted previews of the running operation arrive as `EventDiagnostic` with `Activity`.
 
 ## Tool content
@@ -56,13 +59,23 @@ go run . -workspace /path/to/checkout -models
 - **Saved.** `StartRequest.Retain` keeps reply text, arguments and results. `Turns` returns the newest turns first by page, each page in conversation order, with result previews of 8 KiB. Pass `Next` as `Before` for older turns; 0 means there are none. `Retained` is false when the run saved no content. `Operation` returns the whole saved result. Calls made inside a `code` script have no saved content.
 - **Read-only.** `StartRequest.ReadOnly` leaves the run `list`, `read`, `find` and `grep`. It excludes MCP servers and delegation.
 
+## MCP server health
+
+`ConfiguredMCP` and `ProbeMCP` read the registered servers, or those of an Axon home when you pass its absolute path. Only local clients can call them.
+
+- **Configured is not connected.** `ConfiguredMCP` reads configuration only. It starts and contacts nothing. `unusable` means the definition is refused, with a `Reason`. `Problems` names configuration that was left out. Disabled Axon servers are not listed.
+- **A probe is one moment.** `ProbeMCP` starts or contacts the one server you name, lists its tools and closes that connection. It can refresh an Axon sign-in. `CheckedAt` says when it ended. It calls no tool.
+- **Neither shows a live connection.** A run opens its own connections when the model first uses a server and closes them after the turn. The SDK does not report their state, so never show a probe as "connected".
+
+`Status` is `ok`, `unusable`, `login_required`, `header_rejected`, `timed_out` or `failed`. `Tools` is nil unless it is `ok`; an empty list means the server offers none. `Incomplete` means the list was cut. Tool names come from the server: treat them as untrusted text. Ending the context stops the probe and its server.
+
 ## Queued messages
 
 `Enqueue` names the run to wait for in `AfterRunID`. When that run completes, the host starts the message as the next turn, also when no client is connected. After a failure or stop the message is held until `ReleaseQueued`. `Settings` belong to the message; what it leaves out follows the conversation. While messages wait, `Start` on the conversation is `CodeConversationBusy`.
 
 ## Background commands
 
-`StartRequest.Background` lets the agent start commands that keep running while it works and after its turn. `Jobs` lists them with the `RunID` that started them; `JobOutput` and `StopJob` work as for other jobs. When one ends by itself, the host tells the agent: it steers the live run, or **starts a new turn without a user message**. Watch `Queue` or `ActiveRuns` to follow that turn. Set `QueueSettings.Background` too for queued messages.
+`StartRequest.Background` lets the agent start commands that keep running while it works and after its turn. `Jobs` lists them with the `RunID` that started them; `JobOutput` and `StopJob` work as for other jobs. When one ends by itself, the host tells the agent: it notifies the live run, or **starts a new turn without a user message**. Watch `Queue` or `ActiveRuns` to follow that turn. A notice to a live run appears among its `Steering` entries and events with `Notification` set; do not show it as the user's message. For idle notices, `QueuedMessage`, `Turn` and `DetailedTurn` carry `Notification`. Editing a queued notice clears the flag. Never infer authorship from the message text. Set `QueueSettings.Background` too for queued messages.
 
 A job started with `StartJob` needs the workspace to itself: it is refused as `CodeBusy` while a run works, and a run is refused while it works.
 
@@ -110,3 +123,9 @@ Recovery restores the latest state of each operation, not every event. These are
 ## Limits
 
 The client has no calls for assistants, attachments' contents or paired network hosts. There is no released version or compatibility promise yet; pin a commit.
+
+## Side questions and summaries
+
+`Client.Aside` answers from a bounded snapshot of a working or idle conversation. It runs without tools in a separate linked conversation. Cancelling the question leaves the original run alone.
+
+`Client.Compact` replaces earlier turns in future model context with a checkpoint, not in saved history. `Client.SummarizeHandoff` returns summary text without starting the next conversation. Both take a `TransferRequest` with optional instructions and require settled work. Summary generation uses the saved model and is not included in reported usage.

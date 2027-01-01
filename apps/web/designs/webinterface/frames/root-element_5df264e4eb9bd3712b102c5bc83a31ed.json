@@ -1,0 +1,1239 @@
+{
+  "element_02cefd40fa8c3ec12b102c7b2f7a31ed": {
+    "kind": "element",
+    "id": "element_02cefd40fa8c3ec12b102c7b2f7a31ed",
+    "parentId": "element_de450956679528662b102c7ad97c31ed",
+    "order": 7.0,
+    "namespace": "svg",
+    "tag": "ellipse",
+    "attributes": {
+      "cx": "37.500",
+      "cy": "46",
+      "rx": "4",
+      "ry": "6",
+      "fill": "#33211a"
+    },
+    "styles": {}
+  },
+  "element_03e0d3c16fad4fd22bc213bd921431ed": {
+    "kind": "element",
+    "id": "element_03e0d3c16fad4fd22bc213bd921431ed",
+    "parentId": "element_7d3ff5a8636ba0342bc213bd72c831ed",
+    "order": 2.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "role": "img",
+      "aria-label": "New chat in project-callosum"
+    },
+    "styles": {}
+  },
+  "element_075df1bb6da888782b102c7a25b031ed": {
+    "kind": "element",
+    "id": "element_075df1bb6da888782b102c7a25b031ed",
+    "parentId": "element_5df264e4eb9bd3712b102c5bc83a31ed",
+    "order": 1024.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "class": "n-app n-phone"
+    },
+    "styles": {}
+  },
+  "element_099023ef63d42d802b102c7aa2c031ed": {
+    "kind": "element",
+    "id": "element_099023ef63d42d802b102c7aa2c031ed",
+    "parentId": "element_6bd9a5a5e0a3da232b102c7a8b4e31ed",
+    "order": 1.0,
+    "namespace": "svg",
+    "tag": "svg",
+    "attributes": {
+      "width": "22",
+      "height": "22",
+      "viewBox": "0 0 24 24",
+      "fill": "#f0f0f1",
+      "stroke": "#f0f0f1",
+      "stroke-width": "2",
+      "stroke-linecap": "round"
+    },
+    "styles": {}
+  },
+  "element_0ab201bde6753f192bc213bd4baa31ed": {
+    "kind": "element",
+    "id": "element_0ab201bde6753f192bc213bd4baa31ed",
+    "parentId": "element_440eda04fa323e2b2bc213bd1cbe31ed",
+    "order": 2.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "role": "img",
+      "aria-label": "Add project"
+    },
+    "styles": {}
+  },
+  "element_13052fb4f1383ee92b102c7b6e0a31ed": {
+    "kind": "element",
+    "id": "element_13052fb4f1383ee92b102c7b6e0a31ed",
+    "parentId": "element_308a830ce460b1792b102c7ad1aa31ed",
+    "order": 3.0,
+    "namespace": "html",
+    "tag": "small",
+    "attributes": {},
+    "styles": {}
+  },
+  "element_14270df569191fda2bc213bdb16431ed": {
+    "kind": "element",
+    "id": "element_14270df569191fda2bc213bdb16431ed",
+    "parentId": "element_c894397a6bec17f02bc213bdb16031ed",
+    "order": 2.0,
+    "namespace": "html",
+    "tag": "i",
+    "attributes": {},
+    "styles": {
+      "background": "var(--color-text)"
+    }
+  },
+  "element_19fb3705df03879b2b102c7ce55e31ed": {
+    "kind": "element",
+    "id": "element_19fb3705df03879b2b102c7ce55e31ed",
+    "parentId": "element_7a20aec25fcd2fce2b102c7ccdec31ed",
+    "order": 1.0,
+    "namespace": "svg",
+    "tag": "svg",
+    "attributes": {
+      "width": "18",
+      "height": "18",
+      "viewBox": "0 0 24 24",
+      "fill": "none",
+      "stroke": "#161718",
+      "stroke-width": "2.200",
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round"
+    },
+    "styles": {}
+  },
+  "element_1bd41c23660034182b102c7af0f031ed": {
+    "kind": "element",
+    "id": "element_1bd41c23660034182b102c7af0f031ed",
+    "parentId": "element_de450956679528662b102c7ad97c31ed",
+    "order": 2.0,
+    "namespace": "svg",
+    "tag": "circle",
+    "attributes": {
+      "cx": "26",
+      "cy": "25.500",
+      "r": "14.500",
+      "fill": "#a8693f"
+    },
+    "styles": {}
+  },
+  "element_1cf67261e02128212bc213bd7a9a31ed": {
+    "kind": "element",
+    "id": "element_1cf67261e02128212bc213bd7a9a31ed",
+    "parentId": "element_7d3ff5a8636ba0342bc213bd72c831ed",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "role": "img",
+      "aria-label": "Options for project-callosum"
+    },
+    "styles": {}
+  },
+  "element_220a4234506e73642bc213bdd88831ed": {
+    "kind": "element",
+    "id": "element_220a4234506e73642bc213bdd88831ed",
+    "parentId": "element_aa0a4753cb25bb072b102c7bd3b631ed",
+    "order": 14.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "class": "n-row n-slim"
+    },
+    "styles": {}
+  },
+  "element_22e86c75c9d3b0832b102c7bc40e31ed": {
+    "kind": "element",
+    "id": "element_22e86c75c9d3b0832b102c7bc40e31ed",
+    "parentId": "element_478e93a1743324142b102c7bb46831ed",
+    "order": 2.0,
+    "namespace": "html",
+    "tag": "p",
+    "attributes": {},
+    "styles": {}
+  },
+  "element_276760ac78ef40ba2b102c7b086431ed": {
+    "kind": "element",
+    "id": "element_276760ac78ef40ba2b102c7b086431ed",
+    "parentId": "element_de450956679528662b102c7ad97c31ed",
+    "order": 4.0,
+    "namespace": "svg",
+    "tag": "circle",
+    "attributes": {
+      "cx": "22.500",
+      "cy": "21.500",
+      "r": "6.200",
+      "fill": "#f0d3a6"
+    },
+    "styles": {}
+  },
+  "element_2e3656d8ee34d9d92b102c7a7baa31ed": {
+    "kind": "element",
+    "id": "element_2e3656d8ee34d9d92b102c7a7baa31ed",
+    "parentId": "element_e2a7424fef49ddf72b102c7a643631ed",
+    "order": 2.0,
+    "namespace": "svg",
+    "tag": "path",
+    "attributes": {
+      "d": "M31 24C31 20.06 29.48 16.48 27 13.8V9.85C28.56 9.3 30.25 9 32 9C40.28 9 47 15.72 47 24C47 32.28 40.28 39 32 39C30.25 39 28.56 38.7 27 38.15V34.2C29.48 31.52 31 27.94 31 24Z"
+    },
+    "styles": {}
+  },
+  "element_2f68b7697812bfa22bc213bd343431ed": {
+    "kind": "element",
+    "id": "element_2f68b7697812bfa22bc213bd343431ed",
+    "parentId": "element_81902e97fb5f3e552bc213bd2c6231ed",
+    "order": 1.0,
+    "namespace": "svg",
+    "tag": "circle",
+    "attributes": {
+      "cx": "5",
+      "cy": "12",
+      "r": "2"
+    },
+    "styles": {}
+  },
+  "element_308a830ce460b1792b102c7ad1aa31ed": {
+    "kind": "element",
+    "id": "element_308a830ce460b1792b102c7ad1aa31ed",
+    "parentId": "element_075df1bb6da888782b102c7a25b031ed",
+    "order": 5.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "class": "n-row",
+      "data-name": "Crumble"
+    },
+    "styles": {}
+  },
+  "element_31ace11d65feb4522bc213bd6af431ed": {
+    "kind": "element",
+    "id": "element_31ace11d65feb4522bc213bd6af431ed",
+    "parentId": "element_93d41b5be50b33852bc213bd632231ed",
+    "order": 1.0,
+    "namespace": "svg",
+    "tag": "path",
+    "attributes": {
+      "d": "M6 9L12 15L18 9"
+    },
+    "styles": {}
+  },
+  "element_387fd789fc89bb992bc213bd14ea31ed": {
+    "kind": "element",
+    "id": "element_387fd789fc89bb992bc213bd14ea31ed",
+    "parentId": "element_fcecc37eff1ca30f2bc213bcf5a631ed",
+    "order": 2.0,
+    "namespace": "svg",
+    "tag": "svg",
+    "attributes": {
+      "width": "14",
+      "height": "14",
+      "viewBox": "0 0 24 24",
+      "fill": "none",
+      "stroke": "#8d9096",
+      "stroke-width": "2.400",
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round"
+    },
+    "styles": {
+      "margin-left": "6px"
+    }
+  },
+  "element_3b11ed54d4e297bb2bc213bdc8de31ed": {
+    "kind": "element",
+    "id": "element_3b11ed54d4e297bb2bc213bdc8de31ed",
+    "parentId": "element_aa0a4753cb25bb072b102c7bd3b631ed",
+    "order": 10.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "class": "n-row n-slim n-sub"
+    },
+    "styles": {}
+  },
+  "element_3bff8cd47544344a2b102c7ba4c431ed": {
+    "kind": "element",
+    "id": "element_3bff8cd47544344a2b102c7ba4c431ed",
+    "parentId": "element_fe6cb84b72d8bcd02b102c7b858031ed",
+    "order": 2.0,
+    "namespace": "svg",
+    "tag": "ellipse",
+    "attributes": {
+      "cx": "39",
+      "cy": "47",
+      "rx": "4",
+      "ry": "7",
+      "fill": "#17203a"
+    },
+    "styles": {}
+  },
+  "element_3e915a715d6023fc2b102c7cc61831ed": {
+    "kind": "element",
+    "id": "element_3e915a715d6023fc2b102c7cc61831ed",
+    "parentId": "element_075df1bb6da888782b102c7a25b031ed",
+    "order": 22.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "class": "n-pill",
+      "data-name": "New chat"
+    },
+    "styles": {
+      "height": "54px",
+      "border-radius": "27px",
+      "padding": "0 9px 0 18px",
+      "font-size": "16px"
+    }
+  },
+  "element_440eda04fa323e2b2bc213bd1cbe31ed": {
+    "kind": "element",
+    "id": "element_440eda04fa323e2b2bc213bd1cbe31ed",
+    "parentId": "element_fcecc37eff1ca30f2bc213bcf5a631ed",
+    "order": 3.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "class": "n-acts"
+    },
+    "styles": {}
+  },
+  "element_44ecc4046c1759122b102c7a549431ed": {
+    "kind": "element",
+    "id": "element_44ecc4046c1759122b102c7a549431ed",
+    "parentId": "element_a5147fc2ece2e9b52b102c7a3d2231ed",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {},
+    "styles": {
+      "display": "flex",
+      "align-items": "center",
+      "gap": "10px",
+      "font-size": "20px",
+      "letter-spacing": "-.3px"
+    }
+  },
+  "element_478e93a1743324142b102c7bb46831ed": {
+    "kind": "element",
+    "id": "element_478e93a1743324142b102c7bb46831ed",
+    "parentId": "element_50943201f3a73afb2b102c7b75de31ed",
+    "order": 2.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {},
+    "styles": {}
+  },
+  "element_4e51c1cdfd7b32d32b102c7b46ee31ed": {
+    "kind": "element",
+    "id": "element_4e51c1cdfd7b32d32b102c7b46ee31ed",
+    "parentId": "element_de450956679528662b102c7ad97c31ed",
+    "order": 9.0,
+    "namespace": "svg",
+    "tag": "ellipse",
+    "attributes": {
+      "cx": "50",
+      "cy": "62",
+      "rx": "7",
+      "ry": "4.500",
+      "fill": "#33211a"
+    },
+    "styles": {}
+  },
+  "element_4f72265c6cd653142bc213bd99e831ed": {
+    "kind": "element",
+    "id": "element_4f72265c6cd653142bc213bd99e831ed",
+    "parentId": "element_a1bb599aec60cf0f2bc213bd99e631ed",
+    "order": 1.0,
+    "namespace": "svg",
+    "tag": "path",
+    "attributes": {
+      "d": "M12 5V19M5 12H19"
+    },
+    "styles": {}
+  },
+  "element_50943201f3a73afb2b102c7b75de31ed": {
+    "kind": "element",
+    "id": "element_50943201f3a73afb2b102c7b75de31ed",
+    "parentId": "element_075df1bb6da888782b102c7a25b031ed",
+    "order": 7.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "class": "n-row",
+      "data-name": "Johannes"
+    },
+    "styles": {}
+  },
+  "element_51b6100056821fd42bc213bdc10831ed": {
+    "kind": "element",
+    "id": "element_51b6100056821fd42bc213bdc10831ed",
+    "parentId": "element_aa0a4753cb25bb072b102c7bd3b631ed",
+    "order": 8.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "class": "n-row n-slim n-sub"
+    },
+    "styles": {}
+  },
+  "element_55233678624309722b102c7aba3431ed": {
+    "kind": "element",
+    "id": "element_55233678624309722b102c7aba3431ed",
+    "parentId": "element_099023ef63d42d802b102c7aa2c031ed",
+    "order": 2.0,
+    "namespace": "svg",
+    "tag": "path",
+    "attributes": {
+      "d": "M17 17L20 20"
+    },
+    "styles": {}
+  },
+  "element_564514c8e79e032b2bc213bd537e31ed": {
+    "kind": "element",
+    "id": "element_564514c8e79e032b2bc213bd537e31ed",
+    "parentId": "element_a88a8e776728bf162bc213bd537c31ed",
+    "order": 1.0,
+    "namespace": "svg",
+    "tag": "path",
+    "attributes": {
+      "d": "M12 5V19M5 12H19"
+    },
+    "styles": {}
+  },
+  "element_589946fce14a33a32bc213bd826e31ed": {
+    "kind": "element",
+    "id": "element_589946fce14a33a32bc213bd826e31ed",
+    "parentId": "element_bacef83b6094b04e2bc213bd826c31ed",
+    "order": 1.0,
+    "namespace": "svg",
+    "tag": "circle",
+    "attributes": {
+      "cx": "5",
+      "cy": "12",
+      "r": "2"
+    },
+    "styles": {}
+  },
+  "element_5df264e4eb9bd3712b102c5bc83a31ed": {
+    "kind": "element",
+    "id": "element_5df264e4eb9bd3712b102c5bc83a31ed",
+    "parentId": "element_0c140fc5b3c8cab32a6e54d36ece31ed",
+    "order": 6144.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "data-name": "Phone · Home",
+      "data-sheet-device": "iphone-18-pro",
+      "data-sheet-status-time": "08:12",
+      "data-sheet-status-tone": "light"
+    },
+    "styles": {
+      "position": "absolute",
+      "width": "402px",
+      "height": "874px",
+      "background": "#ffffff",
+      "overflow": "hidden",
+      "container-type": "inline-size",
+      "left": "80px",
+      "top": "2460px"
+    }
+  },
+  "element_6428550feef7cfa52bc213bd8a4231ed": {
+    "kind": "element",
+    "id": "element_6428550feef7cfa52bc213bd8a4231ed",
+    "parentId": "element_bacef83b6094b04e2bc213bd826c31ed",
+    "order": 3.0,
+    "namespace": "svg",
+    "tag": "circle",
+    "attributes": {
+      "cx": "19",
+      "cy": "12",
+      "r": "2"
+    },
+    "styles": {}
+  },
+  "element_64f677397b5abd1c2b102c7b1fd831ed": {
+    "kind": "element",
+    "id": "element_64f677397b5abd1c2b102c7b1fd831ed",
+    "parentId": "element_de450956679528662b102c7ad97c31ed",
+    "order": 6.0,
+    "namespace": "svg",
+    "tag": "path",
+    "attributes": {
+      "fill": "#f0d3a6",
+      "d": "M50 55C61 55 68 61 68 69C68 77 61 82 50 82C39 82 32 77 32 69C32 61 39 55 50 55Z"
+    },
+    "styles": {}
+  },
+  "element_6bd9a5a5e0a3da232b102c7a8b4e31ed": {
+    "kind": "element",
+    "id": "element_6bd9a5a5e0a3da232b102c7a8b4e31ed",
+    "parentId": "element_a5147fc2ece2e9b52b102c7a3d2231ed",
+    "order": 2.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "class": "n-hit"
+    },
+    "styles": {}
+  },
+  "element_6cfbbbe479bfbf5c2bc213bd43d831ed": {
+    "kind": "element",
+    "id": "element_6cfbbbe479bfbf5c2bc213bd43d831ed",
+    "parentId": "element_81902e97fb5f3e552bc213bd2c6231ed",
+    "order": 3.0,
+    "namespace": "svg",
+    "tag": "circle",
+    "attributes": {
+      "cx": "19",
+      "cy": "12",
+      "r": "2"
+    },
+    "styles": {}
+  },
+  "element_6e7b70c6c8bebcc52b102c7bcbe231ed": {
+    "kind": "element",
+    "id": "element_6e7b70c6c8bebcc52b102c7bcbe231ed",
+    "parentId": "element_50943201f3a73afb2b102c7b75de31ed",
+    "order": 3.0,
+    "namespace": "html",
+    "tag": "small",
+    "attributes": {},
+    "styles": {}
+  },
+  "element_6f9d5147519b47662bc213bde05c31ed": {
+    "kind": "element",
+    "id": "element_6f9d5147519b47662bc213bde05c31ed",
+    "parentId": "element_c1c2c88dd125cb712bc213bde05a31ed",
+    "order": 1.0,
+    "namespace": "svg",
+    "tag": "path",
+    "attributes": {
+      "d": "M9 6L15 12L9 18"
+    },
+    "styles": {}
+  },
+  "element_766c8733e8a393c52bc213bdb16231ed": {
+    "kind": "element",
+    "id": "element_766c8733e8a393c52bc213bdb16231ed",
+    "parentId": "element_c894397a6bec17f02bc213bdb16031ed",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "i",
+    "attributes": {},
+    "styles": {}
+  },
+  "element_7a20aec25fcd2fce2b102c7ccdec31ed": {
+    "kind": "element",
+    "id": "element_7a20aec25fcd2fce2b102c7ccdec31ed",
+    "parentId": "element_3e915a715d6023fc2b102c7cc61831ed",
+    "order": 2.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "class": "n-go"
+    },
+    "styles": {}
+  },
+  "element_7c1d9799e6cfa0732b102c7ae14e31ed": {
+    "kind": "element",
+    "id": "element_7c1d9799e6cfa0732b102c7ae14e31ed",
+    "parentId": "element_de450956679528662b102c7ad97c31ed",
+    "order": 1.0,
+    "namespace": "svg",
+    "tag": "path",
+    "attributes": {
+      "fill": "#a8693f",
+      "d": "M50 20C71 20 86 34 86 54C86 75 71 88 50 88C29 88 14 75 14 54C14 34 29 20 50 20Z"
+    },
+    "styles": {}
+  },
+  "element_7d3ff5a8636ba0342bc213bd72c831ed": {
+    "kind": "element",
+    "id": "element_7d3ff5a8636ba0342bc213bd72c831ed",
+    "parentId": "element_f41d92826455bba82bc213bd5b5031ed",
+    "order": 3.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "class": "n-acts"
+    },
+    "styles": {}
+  },
+  "element_807fc8916e82419c2b102c7a73d831ed": {
+    "kind": "element",
+    "id": "element_807fc8916e82419c2b102c7a73d831ed",
+    "parentId": "element_e2a7424fef49ddf72b102c7a643631ed",
+    "order": 1.0,
+    "namespace": "svg",
+    "tag": "path",
+    "attributes": {
+      "d": "M21 9.85V13.8C18.52 16.48 17 20.06 17 24C17 27.94 18.52 31.52 21 34.2V38.15C19.44 38.7 17.75 39 16 39C7.72 39 1 32.28 1 24C1 15.72 7.72 9 16 9C17.75 9 19.44 9.3 21 9.85Z"
+    },
+    "styles": {}
+  },
+  "element_81902e97fb5f3e552bc213bd2c6231ed": {
+    "kind": "element",
+    "id": "element_81902e97fb5f3e552bc213bd2c6231ed",
+    "parentId": "element_e3d9a0de7ae9b2602bc213bd2c6031ed",
+    "order": 1.0,
+    "namespace": "svg",
+    "tag": "svg",
+    "attributes": {
+      "width": "20",
+      "height": "20",
+      "viewBox": "0 0 24 24",
+      "fill": "#b4b6ba"
+    },
+    "styles": {}
+  },
+  "element_87b3bd4f5eb607d82b102c7ced3031ed": {
+    "kind": "element",
+    "id": "element_87b3bd4f5eb607d82b102c7ced3031ed",
+    "parentId": "element_19fb3705df03879b2b102c7ce55e31ed",
+    "order": 1.0,
+    "namespace": "svg",
+    "tag": "path",
+    "attributes": {
+      "d": "M12 20V4M6 10L12 4L18 10"
+    },
+    "styles": {}
+  },
+  "element_8b052aef6a4327f62bc213bda1bc31ed": {
+    "kind": "element",
+    "id": "element_8b052aef6a4327f62bc213bda1bc31ed",
+    "parentId": "element_ed4aac15ed8dabc12bc213bda1ba31ed",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "span",
+    "attributes": {},
+    "styles": {}
+  },
+  "element_8be0d45effe63ef52b102c7b4ec231ed": {
+    "kind": "element",
+    "id": "element_8be0d45effe63ef52b102c7b4ec231ed",
+    "parentId": "element_ec284e177cacbef82b102c7b46f031ed",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {},
+    "styles": {
+      "font-weight": "600"
+    }
+  },
+  "element_90c6dc2fda2db3af2b102c7caea631ed": {
+    "kind": "element",
+    "id": "element_90c6dc2fda2db3af2b102c7caea631ed",
+    "parentId": "element_075df1bb6da888782b102c7a25b031ed",
+    "order": 20.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {},
+    "styles": {
+      "flex": "1"
+    }
+  },
+  "element_93d41b5be50b33852bc213bd632231ed": {
+    "kind": "element",
+    "id": "element_93d41b5be50b33852bc213bd632231ed",
+    "parentId": "element_f41d92826455bba82bc213bd5b5031ed",
+    "order": 1.0,
+    "namespace": "svg",
+    "tag": "svg",
+    "attributes": {
+      "width": "20",
+      "height": "20",
+      "viewBox": "0 0 24 24",
+      "fill": "none",
+      "stroke": "#f0f0f1",
+      "stroke-width": "2.400",
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round"
+    },
+    "styles": {}
+  },
+  "element_9c270692f21240b52b102c7b952231ed": {
+    "kind": "element",
+    "id": "element_9c270692f21240b52b102c7b952231ed",
+    "parentId": "element_fe6cb84b72d8bcd02b102c7b858031ed",
+    "order": 1.0,
+    "namespace": "svg",
+    "tag": "circle",
+    "attributes": {
+      "cx": "50",
+      "cy": "50",
+      "r": "38",
+      "fill": "#6d8fd6"
+    },
+    "styles": {}
+  },
+  "element_a0997b8a7dc1befe2b102c7b374c31ed": {
+    "kind": "element",
+    "id": "element_a0997b8a7dc1befe2b102c7b374c31ed",
+    "parentId": "element_de450956679528662b102c7ad97c31ed",
+    "order": 8.0,
+    "namespace": "svg",
+    "tag": "ellipse",
+    "attributes": {
+      "cx": "62.500",
+      "cy": "46",
+      "rx": "4",
+      "ry": "6",
+      "fill": "#33211a"
+    },
+    "styles": {}
+  },
+  "element_a1bb599aec60cf0f2bc213bd99e631ed": {
+    "kind": "element",
+    "id": "element_a1bb599aec60cf0f2bc213bd99e631ed",
+    "parentId": "element_03e0d3c16fad4fd22bc213bd921431ed",
+    "order": 1.0,
+    "namespace": "svg",
+    "tag": "svg",
+    "attributes": {
+      "width": "20",
+      "height": "20",
+      "viewBox": "0 0 24 24",
+      "fill": "none",
+      "stroke": "#b4b6ba",
+      "stroke-width": "2.200",
+      "stroke-linecap": "round"
+    },
+    "styles": {}
+  },
+  "element_a5147fc2ece2e9b52b102c7a3d2231ed": {
+    "kind": "element",
+    "id": "element_a5147fc2ece2e9b52b102c7a3d2231ed",
+    "parentId": "element_075df1bb6da888782b102c7a25b031ed",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "class": "n-bar"
+    },
+    "styles": {
+      "padding-left": "8px"
+    }
+  },
+  "element_a6365c437d7c3fae2bc213bd14ec31ed": {
+    "kind": "element",
+    "id": "element_a6365c437d7c3fae2bc213bd14ec31ed",
+    "parentId": "element_387fd789fc89bb992bc213bd14ea31ed",
+    "order": 1.0,
+    "namespace": "svg",
+    "tag": "path",
+    "attributes": {
+      "d": "M6 9L12 15L18 9"
+    },
+    "styles": {}
+  },
+  "element_a88a8e776728bf162bc213bd537c31ed": {
+    "kind": "element",
+    "id": "element_a88a8e776728bf162bc213bd537c31ed",
+    "parentId": "element_0ab201bde6753f192bc213bd4baa31ed",
+    "order": 1.0,
+    "namespace": "svg",
+    "tag": "svg",
+    "attributes": {
+      "width": "20",
+      "height": "20",
+      "viewBox": "0 0 24 24",
+      "fill": "none",
+      "stroke": "#b4b6ba",
+      "stroke-width": "2.200",
+      "stroke-linecap": "round"
+    },
+    "styles": {}
+  },
+  "element_aa0a4753cb25bb072b102c7bd3b631ed": {
+    "kind": "element",
+    "id": "element_aa0a4753cb25bb072b102c7bd3b631ed",
+    "parentId": "element_075df1bb6da888782b102c7a25b031ed",
+    "order": 9.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "class": "n-projects",
+      "data-name": "Projects"
+    },
+    "styles": {}
+  },
+  "element_ab2ca5d25f0478582bc213bde83031ed": {
+    "kind": "element",
+    "id": "element_ab2ca5d25f0478582bc213bde83031ed",
+    "parentId": "element_aa0a4753cb25bb072b102c7bd3b631ed",
+    "order": 16.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "class": "n-sec"
+    },
+    "styles": {}
+  },
+  "element_b3ff8a4ee9cc9e072bc213bdb93631ed": {
+    "kind": "element",
+    "id": "element_b3ff8a4ee9cc9e072bc213bdb93631ed",
+    "parentId": "element_c894397a6bec17f02bc213bdb16031ed",
+    "order": 3.0,
+    "namespace": "html",
+    "tag": "i",
+    "attributes": {},
+    "styles": {}
+  },
+  "element_b768a836e30eb1452b102c7ab26231ed": {
+    "kind": "element",
+    "id": "element_b768a836e30eb1452b102c7ab26231ed",
+    "parentId": "element_099023ef63d42d802b102c7aa2c031ed",
+    "order": 1.0,
+    "namespace": "svg",
+    "tag": "circle",
+    "attributes": {
+      "cx": "11",
+      "cy": "11",
+      "r": "7"
+    },
+    "styles": {}
+  },
+  "element_b9ac9a6af9bab8bd2b102c7b009231ed": {
+    "kind": "element",
+    "id": "element_b9ac9a6af9bab8bd2b102c7b009231ed",
+    "parentId": "element_de450956679528662b102c7ad97c31ed",
+    "order": 3.0,
+    "namespace": "svg",
+    "tag": "circle",
+    "attributes": {
+      "cx": "74",
+      "cy": "25.500",
+      "r": "14.500",
+      "fill": "#a8693f"
+    },
+    "styles": {}
+  },
+  "element_bacef83b6094b04e2bc213bd826c31ed": {
+    "kind": "element",
+    "id": "element_bacef83b6094b04e2bc213bd826c31ed",
+    "parentId": "element_1cf67261e02128212bc213bd7a9a31ed",
+    "order": 1.0,
+    "namespace": "svg",
+    "tag": "svg",
+    "attributes": {
+      "width": "20",
+      "height": "20",
+      "viewBox": "0 0 24 24",
+      "fill": "#b4b6ba"
+    },
+    "styles": {}
+  },
+  "element_c1c2c88dd125cb712bc213bde05a31ed": {
+    "kind": "element",
+    "id": "element_c1c2c88dd125cb712bc213bde05a31ed",
+    "parentId": "element_220a4234506e73642bc213bdd88831ed",
+    "order": 1.0,
+    "namespace": "svg",
+    "tag": "svg",
+    "attributes": {
+      "width": "20",
+      "height": "20",
+      "viewBox": "0 0 24 24",
+      "fill": "none",
+      "stroke": "#b4b6ba",
+      "stroke-width": "2.400",
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round"
+    },
+    "styles": {}
+  },
+  "element_c53feef7f8213cdf2b102c7b180631ed": {
+    "kind": "element",
+    "id": "element_c53feef7f8213cdf2b102c7b180631ed",
+    "parentId": "element_de450956679528662b102c7ad97c31ed",
+    "order": 5.0,
+    "namespace": "svg",
+    "tag": "circle",
+    "attributes": {
+      "cx": "77.500",
+      "cy": "21.500",
+      "r": "6.200",
+      "fill": "#f0d3a6"
+    },
+    "styles": {}
+  },
+  "element_c651ccb66e004bb02bc213bd8a4031ed": {
+    "kind": "element",
+    "id": "element_c651ccb66e004bb02bc213bd8a4031ed",
+    "parentId": "element_bacef83b6094b04e2bc213bd826c31ed",
+    "order": 2.0,
+    "namespace": "svg",
+    "tag": "circle",
+    "attributes": {
+      "cx": "12",
+      "cy": "12",
+      "r": "2"
+    },
+    "styles": {}
+  },
+  "element_c894397a6bec17f02bc213bdb16031ed": {
+    "kind": "element",
+    "id": "element_c894397a6bec17f02bc213bdb16031ed",
+    "parentId": "element_ed4aac15ed8dabc12bc213bda1ba31ed",
+    "order": 2.0,
+    "namespace": "html",
+    "tag": "span",
+    "attributes": {
+      "class": "n-dots"
+    },
+    "styles": {
+      "overflow": "visible"
+    }
+  },
+  "element_cd233d22f8c83f9f2bc213bd3c0631ed": {
+    "kind": "element",
+    "id": "element_cd233d22f8c83f9f2bc213bd3c0631ed",
+    "parentId": "element_81902e97fb5f3e552bc213bd2c6231ed",
+    "order": 2.0,
+    "namespace": "svg",
+    "tag": "circle",
+    "attributes": {
+      "cx": "12",
+      "cy": "12",
+      "r": "2"
+    },
+    "styles": {}
+  },
+  "element_d773db2bfe4d3ecf2b102c7b5e6631ed": {
+    "kind": "element",
+    "id": "element_d773db2bfe4d3ecf2b102c7b5e6631ed",
+    "parentId": "element_ec284e177cacbef82b102c7b46f031ed",
+    "order": 2.0,
+    "namespace": "html",
+    "tag": "p",
+    "attributes": {},
+    "styles": {
+      "color": "#e0a878"
+    }
+  },
+  "element_d9b6151ff4f9b4272b102c7bac9631ed": {
+    "kind": "element",
+    "id": "element_d9b6151ff4f9b4272b102c7bac9631ed",
+    "parentId": "element_fe6cb84b72d8bcd02b102c7b858031ed",
+    "order": 3.0,
+    "namespace": "svg",
+    "tag": "ellipse",
+    "attributes": {
+      "cx": "61",
+      "cy": "47",
+      "rx": "4",
+      "ry": "7",
+      "fill": "#17203a"
+    },
+    "styles": {}
+  },
+  "element_dae86b2e55586ba02bc213bdc8e031ed": {
+    "kind": "element",
+    "id": "element_dae86b2e55586ba02bc213bdc8e031ed",
+    "parentId": "element_3b11ed54d4e297bb2bc213bdc8de31ed",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "span",
+    "attributes": {},
+    "styles": {}
+  },
+  "element_de450956679528662b102c7ad97c31ed": {
+    "kind": "element",
+    "id": "element_de450956679528662b102c7ad97c31ed",
+    "parentId": "element_308a830ce460b1792b102c7ad1aa31ed",
+    "order": 1.0,
+    "namespace": "svg",
+    "tag": "svg",
+    "attributes": {
+      "width": "44",
+      "height": "44",
+      "viewBox": "0 0 100 100"
+    },
+    "styles": {}
+  },
+  "element_e2a7424fef49ddf72b102c7a643631ed": {
+    "kind": "element",
+    "id": "element_e2a7424fef49ddf72b102c7a643631ed",
+    "parentId": "element_44ecc4046c1759122b102c7a549431ed",
+    "order": 1.0,
+    "namespace": "svg",
+    "tag": "svg",
+    "attributes": {
+      "width": "28",
+      "height": "28",
+      "viewBox": "0 0 48 48",
+      "fill": "#f0f0f1"
+    },
+    "styles": {}
+  },
+  "element_e3d9a0de7ae9b2602bc213bd2c6031ed": {
+    "kind": "element",
+    "id": "element_e3d9a0de7ae9b2602bc213bd2c6031ed",
+    "parentId": "element_440eda04fa323e2b2bc213bd1cbe31ed",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "role": "img",
+      "aria-label": "Project options"
+    },
+    "styles": {}
+  },
+  "element_e55919e8f764a4412b102c7bbc3a31ed": {
+    "kind": "element",
+    "id": "element_e55919e8f764a4412b102c7bbc3a31ed",
+    "parentId": "element_478e93a1743324142b102c7bb46831ed",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {},
+    "styles": {
+      "font-weight": "600"
+    }
+  },
+  "element_e67b7fb952c56f622bc213bdd0b431ed": {
+    "kind": "element",
+    "id": "element_e67b7fb952c56f622bc213bdd0b431ed",
+    "parentId": "element_aa0a4753cb25bb072b102c7bd3b631ed",
+    "order": 12.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "class": "n-row n-slim n-sub n-more"
+    },
+    "styles": {}
+  },
+  "element_e8bfa86d5cb17c2a2bc213bdf00431ed": {
+    "kind": "element",
+    "id": "element_e8bfa86d5cb17c2a2bc213bdf00431ed",
+    "parentId": "element_aa0a4753cb25bb072b102c7bd3b631ed",
+    "order": 18.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "class": "n-row n-slim"
+    },
+    "styles": {}
+  },
+  "element_ec284e177cacbef82b102c7b46f031ed": {
+    "kind": "element",
+    "id": "element_ec284e177cacbef82b102c7b46f031ed",
+    "parentId": "element_308a830ce460b1792b102c7ad1aa31ed",
+    "order": 2.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {},
+    "styles": {}
+  },
+  "element_ed4aac15ed8dabc12bc213bda1ba31ed": {
+    "kind": "element",
+    "id": "element_ed4aac15ed8dabc12bc213bda1ba31ed",
+    "parentId": "element_aa0a4753cb25bb072b102c7bd3b631ed",
+    "order": 6.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "class": "n-row n-slim n-sub"
+    },
+    "styles": {}
+  },
+  "element_f41d92826455bba82bc213bd5b5031ed": {
+    "kind": "element",
+    "id": "element_f41d92826455bba82bc213bd5b5031ed",
+    "parentId": "element_aa0a4753cb25bb072b102c7bd3b631ed",
+    "order": 4.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "class": "n-row n-slim"
+    },
+    "styles": {}
+  },
+  "element_f4fbbc83e5f585572b102c7ac9d631ed": {
+    "kind": "element",
+    "id": "element_f4fbbc83e5f585572b102c7ac9d631ed",
+    "parentId": "element_075df1bb6da888782b102c7a25b031ed",
+    "order": 3.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "class": "n-sec"
+    },
+    "styles": {
+      "margin-top": "10px"
+    }
+  },
+  "element_fcecc37eff1ca30f2bc213bcf5a631ed": {
+    "kind": "element",
+    "id": "element_fcecc37eff1ca30f2bc213bcf5a631ed",
+    "parentId": "element_aa0a4753cb25bb072b102c7bd3b631ed",
+    "order": 2.0,
+    "namespace": "html",
+    "tag": "div",
+    "attributes": {
+      "class": "n-sec"
+    },
+    "styles": {}
+  },
+  "element_fe6cb84b72d8bcd02b102c7b858031ed": {
+    "kind": "element",
+    "id": "element_fe6cb84b72d8bcd02b102c7b858031ed",
+    "parentId": "element_50943201f3a73afb2b102c7b75de31ed",
+    "order": 1.0,
+    "namespace": "svg",
+    "tag": "svg",
+    "attributes": {
+      "width": "44",
+      "height": "44",
+      "viewBox": "0 0 100 100"
+    },
+    "styles": {}
+  },
+  "element_ff8e9ed9d7799bc92bc213bdc10a31ed": {
+    "kind": "element",
+    "id": "element_ff8e9ed9d7799bc92bc213bdc10a31ed",
+    "parentId": "element_51b6100056821fd42bc213bdc10831ed",
+    "order": 1.0,
+    "namespace": "html",
+    "tag": "span",
+    "attributes": {},
+    "styles": {}
+  },
+  "text_0c33f9084bf000da2b102c7bcbe431ed": {
+    "kind": "text",
+    "id": "text_0c33f9084bf000da2b102c7bcbe431ed",
+    "parentId": "element_6e7b70c6c8bebcc52b102c7bcbe231ed",
+    "order": 1.0,
+    "text": "4m"
+  },
+  "text_0d55df18de4ec09b2bc213bde05e31ed": {
+    "kind": "text",
+    "id": "text_0d55df18de4ec09b2bc213bde05e31ed",
+    "parentId": "element_220a4234506e73642bc213bdd88831ed",
+    "order": 2.0,
+    "text": "homelab"
+  },
+  "text_29bb52e07f1bbee22b102c7b569431ed": {
+    "kind": "text",
+    "id": "text_29bb52e07f1bbee22b102c7b569431ed",
+    "parentId": "element_8be0d45effe63ef52b102c7b4ec231ed",
+    "order": 1.0,
+    "text": "Crumble"
+  },
+  "text_2addb0a0eb36a7832bc213bda98e31ed": {
+    "kind": "text",
+    "id": "text_2addb0a0eb36a7832bc213bda98e31ed",
+    "parentId": "element_8b052aef6a4327f62bc213bda1bc31ed",
+    "order": 1.0,
+    "text": "Retry slow avatar uploads"
+  },
+  "text_4ae723abdffbfc4d2bc213bde83231ed": {
+    "kind": "text",
+    "id": "text_4ae723abdffbfc4d2bc213bde83231ed",
+    "parentId": "element_ab2ca5d25f0478582bc213bde83031ed",
+    "order": 1.0,
+    "text": "Chats"
+  },
+  "text_754aa16d7186be8c2b102c7b663831ed": {
+    "kind": "text",
+    "id": "text_754aa16d7186be8c2b102c7b663831ed",
+    "parentId": "element_d773db2bfe4d3ecf2b102c7b5e6631ed",
+    "order": 1.0,
+    "text": "Needs you: 3 missing avatars"
+  },
+  "text_78a0f1e7d20fef552bc213bdc8e231ed": {
+    "kind": "text",
+    "id": "text_78a0f1e7d20fef552bc213bdc8e231ed",
+    "parentId": "element_dae86b2e55586ba02bc213bdc8e031ed",
+    "order": 1.0,
+    "text": "SDK review"
+  },
+  "text_8311e632769e38b62b102c7bbc3c31ed": {
+    "kind": "text",
+    "id": "text_8311e632769e38b62b102c7bbc3c31ed",
+    "parentId": "element_e55919e8f764a4412b102c7bbc3a31ed",
+    "order": 1.0,
+    "text": "Johannes"
+  },
+  "text_8433c472d3b8eb772bc213bdd0b631ed": {
+    "kind": "text",
+    "id": "text_8433c472d3b8eb772bc213bdd0b631ed",
+    "parentId": "element_e67b7fb952c56f622bc213bdd0b431ed",
+    "order": 1.0,
+    "text": "Show more"
+  },
+  "text_92b23ac5652e097c2b102c7ac9d831ed": {
+    "kind": "text",
+    "id": "text_92b23ac5652e097c2b102c7ac9d831ed",
+    "parentId": "element_f4fbbc83e5f585572b102c7ac9d631ed",
+    "order": 1.0,
+    "text": "Assistants"
+  },
+  "text_96763626dd64f83f2bc213bdf00631ed": {
+    "kind": "text",
+    "id": "text_96763626dd64f83f2bc213bdf00631ed",
+    "parentId": "element_e8bfa86d5cb17c2a2bc213bdf00431ed",
+    "order": 1.0,
+    "text": "Backup options for MiniPC"
+  },
+  "text_9aa749307fd33bcc2bc213bcfd7831ed": {
+    "kind": "text",
+    "id": "text_9aa749307fd33bcc2bc213bcfd7831ed",
+    "parentId": "element_fcecc37eff1ca30f2bc213bcf5a631ed",
+    "order": 1.0,
+    "text": "Projects"
+  },
+  "text_9d596493542f17be2bc213bdc10c31ed": {
+    "kind": "text",
+    "id": "text_9d596493542f17be2bc213bdc10c31ed",
+    "parentId": "element_ff8e9ed9d7799bc92bc213bdc10a31ed",
+    "order": 1.0,
+    "text": "Context window limits"
+  },
+  "text_b2ddb5fe706da2fe2b102c7b6e0c31ed": {
+    "kind": "text",
+    "id": "text_b2ddb5fe706da2fe2b102c7b6e0c31ed",
+    "parentId": "element_13052fb4f1383ee92b102c7b6e0a31ed",
+    "order": 1.0,
+    "text": "now"
+  },
+  "text_c0a0eabf49053ca82b102c7bc41031ed": {
+    "kind": "text",
+    "id": "text_c0a0eabf49053ca82b102c7bc41031ed",
+    "parentId": "element_22e86c75c9d3b0832b102c7bc40e31ed",
+    "order": 1.0,
+    "text": "Checking the release notes"
+  },
+  "text_cc0edf62616952162b102c7a837c31ed": {
+    "kind": "text",
+    "id": "text_cc0edf62616952162b102c7a837c31ed",
+    "parentId": "element_44ecc4046c1759122b102c7a549431ed",
+    "order": 2.0,
+    "text": "Callosum"
+  },
+  "text_dc6820b8dc96ae112b102c7cc61a31ed": {
+    "kind": "text",
+    "id": "text_dc6820b8dc96ae112b102c7cc61a31ed",
+    "parentId": "element_3e915a715d6023fc2b102c7cc61831ed",
+    "order": 1.0,
+    "text": "What should we build?"
+  },
+  "text_df676fd6e2b4245f2bc213bd72c631ed": {
+    "kind": "text",
+    "id": "text_df676fd6e2b4245f2bc213bd72c631ed",
+    "parentId": "element_f41d92826455bba82bc213bd5b5031ed",
+    "order": 2.0,
+    "text": "project-callosum"
+  }
+}

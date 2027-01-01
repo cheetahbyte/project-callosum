@@ -195,7 +195,7 @@ func (c *agentCommands) notify(j jobs.Job) {
 		if live == "" {
 			break
 		}
-		if _, err = c.rt.Steer(ctx, live, message, id); err == nil {
+		if _, err = store.Notify(ctx, c.workspace, live, message, id); err == nil {
 			return
 		}
 		sleepCheckIn(ctx, queuePoll)
@@ -204,7 +204,7 @@ func (c *agentCommands) notify(j jobs.Job) {
 	if err != nil || outcome != string(inference.OutcomeCompleted) {
 		return
 	}
-	_, _ = c.rt.EnqueueMessage(ctx, EnqueueRequest{ConversationID: c.conversation, AfterRunID: run, Message: message, RequestID: id, Settings: c.settings})
+	_, _ = c.rt.EnqueueMessage(ctx, EnqueueRequest{ConversationID: c.conversation, AfterRunID: run, Message: message, RequestID: id, Settings: c.settings, notification: true})
 }
 
 func (c *agentCommands) notice(ctx context.Context, j jobs.Job) string {

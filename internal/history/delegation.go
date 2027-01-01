@@ -65,6 +65,7 @@ type ChildRequest struct {
 	Brief                          string
 	AllowDelegation                bool
 	Target                         *ModelTarget
+	ContextWindow                  int
 }
 
 type Child struct {
@@ -222,7 +223,7 @@ func (p *Pending) admit(ctx context.Context, q *sqldb.Queries, child *Pending, r
 	if err := p.s.insertRun(ctx, q, child, parent.Workspace, r.Brief, randomID(), o, now); err != nil {
 		return err
 	}
-	if err := recordModelTarget(ctx, q, child.RunID, target, nil, ""); err != nil {
+	if err := recordModelTarget(ctx, q, child.RunID, target, r.ContextWindow, nil, ""); err != nil {
 		return err
 	}
 	return q.InsertDelegation(ctx, sqldb.InsertDelegationParams{
@@ -232,8 +233,11 @@ func (p *Pending) admit(ctx context.Context, q *sqldb.Queries, child *Pending, r
 	})
 }
 
-func recordModelTarget(ctx context.Context, q *sqldb.Queries, run string, target ModelTarget, choice *ModelTarget, expectedRunID string) error {
+func recordModelTarget(ctx context.Context, q *sqldb.Queries, run string, target ModelTarget, window int, choice *ModelTarget, expectedRunID string) error {
 	row := sqldb.InsertRunModelTargetParams{RunID: run, Upstream: target.Upstream, Model: target.Model, Effort: target.Effort}
+	if window > 0 {
+		row.ContextWindow = sql.NullInt64{Int64: int64(window), Valid: true}
+	}
 	if choice != nil {
 		row.RequestedUpstream = sql.NullString{String: choice.Upstream, Valid: true}
 		row.RequestedModel = sql.NullString{String: choice.Model, Valid: true}
@@ -428,7 +432,7 @@ func conversationNotices(ctx context.Context, q *sqldb.Queries, conversation str
 	steered := map[string]int64{}
 	for run, list := range steering {
 		for _, s := range list {
-			if s.State == SteeringDelivered {
+			if s.State == SteeringDelivered && !s.Notification {
 				steered[run]++
 			}
 		}

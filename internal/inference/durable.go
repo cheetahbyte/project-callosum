@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/cheetahbyte/soma/pkg/soma"
 
@@ -116,6 +117,7 @@ type Recorder interface {
 }
 
 type Durable struct {
+	ConversationID  string
 	RunID           string
 	Prior           []Turn
 	MaxContextBytes int
@@ -134,6 +136,7 @@ type Durable struct {
 	Attachments  []Attachment
 	Inbox        Inbox
 	Delegation   *Delegation
+	Environment  *Environment
 	Guidance     string
 	MCP          MCPServer
 	RemoteOnly   bool
@@ -145,7 +148,8 @@ type Durable struct {
 }
 
 type Steer struct {
-	ID, Text string
+	ID, Text     string
+	Notification bool
 }
 
 type Notice struct {
@@ -210,6 +214,9 @@ const (
 )
 
 func steeringText(s Steer) string {
+	if s.Notification {
+		return s.Text
+	}
 	return "[Callosum steering " + s.ID + " from the user; it revises the objective of this work]\n" + s.Text
 }
 
@@ -249,7 +256,7 @@ func appendUserText(msgs []soma.Message, text string) []soma.Message {
 }
 
 type delivery struct {
-	steering     []string
+	steering     []Steer
 	notices      []Notice
 	masked       []MaskedResult
 	contextBytes int
@@ -266,6 +273,17 @@ func (d delivery) noticeIDs() []string {
 	return ids
 }
 
+func (d delivery) steeringIDs() []string {
+	if d.steering == nil {
+		return nil
+	}
+	ids := make([]string, len(d.steering))
+	for i, s := range d.steering {
+		ids[i] = s.ID
+	}
+	return ids
+}
+
 func (r *run) takeInbox(ctx context.Context, src Inbox, msgs []soma.Message) ([]soma.Message, delivery, bool) {
 	if src == nil {
 		return msgs, delivery{}, true
@@ -275,10 +293,7 @@ func (r *run) takeInbox(ctx context.Context, src Inbox, msgs []soma.Message) ([]
 		r.setStoreFailure(storeRequestNotSent)
 		return msgs, delivery{}, false
 	}
-	d := delivery{steering: make([]string, len(steers)), notices: notices}
-	for i, s := range steers {
-		d.steering[i] = s.ID
-	}
+	d := delivery{steering: steers, notices: notices}
 	msgs = appendSteering(msgs, steers)
 	for _, n := range notices {
 		msgs = appendUserText(msgs, noticeText(n))
@@ -290,6 +305,37 @@ func completing(ctx context.Context, msg soma.Message, err error) bool {
 	return ctx.Err() == nil && err == nil && (msg.StopReason == soma.StopEnd || msg.StopReason == "") && !hasCalls(msg)
 }
 
+const emptyReplyNote = "[Callosum runtime notice, not user input: your previous reply was empty. Continue the work or give your answer.]"
+
+func emptyReply(msg soma.Message) bool {
+	return !hasCalls(msg) && strings.TrimSpace(msg.Text()) == ""
+}
+
+func (r *run) retryEmpty(msg soma.Message, requests int) bool {
+	if !emptyReply(msg) || r.emptyRetried || r.budget.requestsExhausted(requests) {
+		return false
+	}
+	r.emptyRetried = true
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.discardReply(msg)
+	return true
+}
+
+func (r *run) discardReply(msg soma.Message) {
+	r.streamed.Reset()
+	r.addUsage(msg.Usage)
+	r.res.Upstream = UpstreamReported
+	r.res.FinishReason = string(msg.StopReason)
+}
+
+func appendFinal(msgs []soma.Message, msg soma.Message) []soma.Message {
+	if emptyReply(msg) {
+		return msgs
+	}
+	return append(msgs, msg)
+}
+
 type finalAction int
 
 const (
@@ -297,9 +343,13 @@ const (
 	finalContinue                    // send another request after the reply
 	finalEnded                       // the run failed; r.mu is held
 	finalStopped                     // the run's context ended or the store failed while idle
+	finalRetryEmpty
 )
 
 func (r *run) finalReply(ctx context.Context, s runInput, msg soma.Message, requests int) finalAction {
+	if r.retryEmpty(msg, requests) {
+		return finalRetryEmpty
+	}
 	if s.inbox == nil {
 		return finalComplete
 	}
@@ -309,7 +359,7 @@ func (r *run) finalReply(ctx context.Context, s runInput, msg soma.Message, requ
 	case err != nil:
 		r.setStoreFailure(storeStopped)
 	case len(c.Steering) > 0:
-		return r.supersede(msg, requests, Event{Kind: EventSteering, Steering: SteeringInfo{Phase: SteeringSuperseded}}, true)
+		return r.supersede(msg, requests, Event{Kind: EventSteering, Steering: SteeringInfo{Phase: SteeringSuperseded, Notification: onlyNotifications(c.Steering)}}, true)
 	case len(c.Notices) > 0:
 		return r.supersede(msg, requests, Event{Kind: EventDelegation, Delegation: DelegationInfo{Phase: DelegationSuperseded}}, false)
 	case c.Closed:
@@ -328,6 +378,10 @@ func (r *run) finalReply(ctx context.Context, s runInput, msg soma.Message, requ
 	return finalComplete
 }
 
+func onlyNotifications(steers []Steer) bool {
+	return !slices.ContainsFunc(steers, func(s Steer) bool { return !s.Notification })
+}
+
 // supersede handles a final reply that something pending kept from
 // completing, emitting e. With keep its text becomes visible and part of
 // the earlier text, as for a tool-use reply; otherwise it is stale and
@@ -338,10 +392,7 @@ func (r *run) supersede(msg soma.Message, requests int, e Event, keep bool) fina
 	if keep {
 		r.settleReply(msg)
 	} else {
-		r.streamed.Reset()
-		r.addUsage(msg.Usage)
-		r.res.Upstream = UpstreamReported
-		r.res.FinishReason = string(msg.StopReason)
+		r.discardReply(msg)
 	}
 	r.emit(e)
 	if r.budget.requestsExhausted(requests) {
@@ -380,8 +431,8 @@ func (r *run) idle(ctx context.Context, s runInput) bool {
 }
 
 func (r *run) delivered(reqID string, d delivery) {
-	for _, id := range d.steering {
-		r.emit(Event{Kind: EventSteering, Steering: SteeringInfo{Phase: SteeringDelivered, ID: id, RequestID: reqID}})
+	for _, s := range d.steering {
+		r.emit(Event{Kind: EventSteering, Steering: SteeringInfo{Phase: SteeringDelivered, ID: s.ID, RequestID: reqID, Notification: s.Notification}})
 	}
 	for _, n := range d.notices {
 		r.emit(Event{Kind: EventDelegation, Delegation: DelegationInfo{Phase: DelegationDelivered, ChildRunID: n.ChildRunID, RequestID: reqID, Superseded: n.Superseded}})
@@ -428,7 +479,7 @@ func RunDurable(ctx context.Context, cfg Config, prompt string, obs Observer, d 
 	system := d.systemPrompt()
 
 	size = win.relieve(msgs, size+len(system))
-	in := runInput{runID: d.RunID, msgs: msgs, system: system, size: size, limit: limit, rec: d.Recorder, inbox: d.Inbox, win: win, mcp: d.MCP, remote: d.Remote}
+	in := runInput{runID: d.RunID, conversationID: d.ConversationID, msgs: msgs, system: system, size: size, limit: limit, rec: d.Recorder, inbox: d.Inbox, win: win, mcp: d.MCP, remote: d.Remote}
 	if del := d.Delegation; del != nil && del.CanDelegate {
 		if d.Call == nil {
 			return Result{}, &InputError{Field: "tools", Message: "delegation requires an agent run with workspace tools"}
@@ -602,17 +653,18 @@ func withSkillLibrary(tools toolset, call toolHandler, l *SkillLibrary) (toolset
 }
 
 type runInput struct {
-	runID  string
-	msgs   []soma.Message
-	system string
-	size   int
-	limit  int
-	rec    Recorder
-	inbox  Inbox
-	del    *Delegation
-	mcp    MCPServer
-	remote RemoteComputer
-	win    *window
+	conversationID string
+	runID          string
+	msgs           []soma.Message
+	system         string
+	size           int
+	limit          int
+	rec            Recorder
+	inbox          Inbox
+	del            *Delegation
+	mcp            MCPServer
+	remote         RemoteComputer
+	win            *window
 }
 
 // r.mu is held or the run is not yet shared.
@@ -645,7 +697,7 @@ func (r *run) openRequest(ctx context.Context, rec Recorder, reqID string, n int
 	if rec == nil {
 		return true
 	}
-	start := RequestStart{RequestID: reqID, Number: n, Steering: d.steering, Notices: d.noticeIDs(), Masked: d.masked}
+	start := RequestStart{RequestID: reqID, Number: n, Steering: d.steeringIDs(), Notices: d.noticeIDs(), Masked: d.masked}
 	err := rec.BeginRequest(context.WithoutCancel(ctx), start)
 	switch {
 	case errors.Is(err, ErrLimit):

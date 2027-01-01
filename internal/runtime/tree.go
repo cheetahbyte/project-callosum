@@ -116,7 +116,7 @@ func (t *tree) delegate(ctx context.Context, n *node, c inference.DelegateCall) 
 	child, err := n.pending.Delegate(wctx, history.ChildRequest{
 		RequestID: c.RequestID, CallID: c.CallID, OperationID: c.OperationID,
 		Brief: c.Brief, AllowDelegation: c.AllowDelegation,
-		Target: &history.ModelTarget{Upstream: cfg.Upstream, Model: cfg.Model, Effort: cfg.Effort},
+		Target: &history.ModelTarget{Upstream: cfg.Upstream, Model: cfg.Model, Effort: cfg.Effort}, ContextWindow: cfg.ContextWindow,
 	})
 	cancel()
 	switch {

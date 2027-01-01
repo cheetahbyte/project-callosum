@@ -16,20 +16,25 @@ type (
 		Position       int64           `json:"position"`
 		StartedAt      time.Time       `json:"started_at"`
 		Prompt         string          `json:"prompt"`
+		Notification   bool            `json:"notification,omitempty"`
 		Steering       []SavedSteering `json:"steering"`
 		Outcome        string          `json:"outcome"`
 		Failure        string          `json:"failure,omitempty"`
 		Answer         string          `json:"answer"`
 		CommentaryEnds []int           `json:"commentary_ends,omitempty"`
 		ElapsedMS      *int64          `json:"elapsed_ms,omitempty"`
+		Activity       []ToolActivity  `json:"activity_summary,omitempty"`
 		ChangedPaths   []string        `json:"changed_paths,omitempty"`
 		Retained       bool            `json:"retained"`
+		Compacted      bool            `json:"compacted,omitempty"`
 		Replies        []SavedReply    `json:"replies"`
 	}
 	SavedSteering struct {
 		RequestID string `json:"request_id,omitempty"`
 		State     string `json:"state"`
 		Content   string `json:"content"`
+
+		Notification bool `json:"notification,omitempty"`
 	}
 	SavedReply struct {
 		RequestID string      `json:"request_id"`
@@ -64,16 +69,17 @@ type (
 		Next  int64          `json:"next,omitempty"`
 	}
 	ContextUsage struct {
-		Bytes       int             `json:"bytes"`
-		Limit       int             `json:"limit"`
-		User        int             `json:"user"`
-		Assistant   int             `json:"assistant"`
-		Calls       int             `json:"calls"`
-		Results     int             `json:"results"`
-		Images      int             `json:"images"`
-		Masked      int             `json:"masked"`
-		MaskedBytes int             `json:"masked_bytes"`
-		LastRequest *ContextRequest `json:"last_request,omitempty"`
+		Bytes        int             `json:"bytes"`
+		Limit        int             `json:"limit"`
+		WindowTokens int             `json:"window_tokens,omitempty"`
+		User         int             `json:"user"`
+		Assistant    int             `json:"assistant"`
+		Calls        int             `json:"calls"`
+		Results      int             `json:"results"`
+		Images       int             `json:"images"`
+		Masked       int             `json:"masked"`
+		MaskedBytes  int             `json:"masked_bytes"`
+		LastRequest  *ContextRequest `json:"last_request,omitempty"`
 	}
 	ContextRequest struct {
 		Input      int64 `json:"input"`
@@ -112,14 +118,15 @@ type (
 		Settings   QueueSettings `json:"settings"`
 	}
 	QueuedMessage struct {
-		ID         string    `json:"id"`
-		RequestID  string    `json:"request_id"`
-		Message    string    `json:"message"`
-		State      string    `json:"state"`
-		HoldReason string    `json:"hold_reason,omitempty"`
-		RunID      string    `json:"run_id,omitempty"`
-		CreatedAt  time.Time `json:"created_at"`
-		UpdatedAt  time.Time `json:"updated_at"`
+		ID           string    `json:"id"`
+		RequestID    string    `json:"request_id"`
+		Message      string    `json:"message"`
+		Notification bool      `json:"notification,omitempty"`
+		State        string    `json:"state"`
+		HoldReason   string    `json:"hold_reason,omitempty"`
+		RunID        string    `json:"run_id,omitempty"`
+		CreatedAt    time.Time `json:"created_at"`
+		UpdatedAt    time.Time `json:"updated_at"`
 	}
 	Queue struct {
 		LiveRunID string          `json:"live_run_id,omitempty"`
@@ -172,6 +179,36 @@ func (c *Client) HandoffRecord(ctx context.Context, conversationID string) (stri
 	}
 	err := c.conversationCall(ctx, http.MethodGet, conversationID, "/handoff", nil, &view)
 	return view.Record, versioned(err, &view.Version)
+}
+
+type (
+	TransferRequest struct {
+		Instructions string `json:"instructions,omitempty"`
+	}
+	Compaction struct {
+		ThroughRunID string `json:"through_run_id"`
+		Summary      string `json:"summary"`
+		BeforeBytes  int    `json:"before_bytes"`
+		AfterBytes   int    `json:"after_bytes"`
+	}
+)
+
+func (c *Client) Compact(ctx context.Context, conversationID string, req TransferRequest) (Compaction, error) {
+	var view struct {
+		Version int `json:"version"`
+		Compaction
+	}
+	err := c.conversationCall(ctx, http.MethodPost, conversationID, "/compact", req, &view)
+	return view.Compaction, versioned(err, &view.Version)
+}
+
+func (c *Client) SummarizeHandoff(ctx context.Context, conversationID string, req TransferRequest) (string, error) {
+	var view struct {
+		Version int    `json:"version"`
+		Summary string `json:"summary"`
+	}
+	err := c.conversationCall(ctx, http.MethodPost, conversationID, "/handoff", req, &view)
+	return view.Summary, versioned(err, &view.Version)
 }
 
 func (c *Client) Subagents(ctx context.Context, conversationID string) ([]Subagent, error) {

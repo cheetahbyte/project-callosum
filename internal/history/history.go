@@ -95,6 +95,7 @@ type Summary struct {
 type Turn struct {
 	RunID          string
 	Prompt, Answer string
+	Notification   bool
 	Attachments    []attachment.File
 	Outcome        string
 	Retained       bool
@@ -102,6 +103,7 @@ type Turn struct {
 	Snapshot       string
 	Steering       []Steering
 	Notices        []TurnNotice
+	Checkpoint     string
 }
 
 type Options struct {
@@ -115,6 +117,7 @@ type Options struct {
 	ExpectedRunID                              string
 	ModelChoice                                *ModelTarget
 	Effort                                     string
+	ContextWindow                              int
 	ProjectTurnWorkID                          string
 	ProjectAssignmentWorkID                    string
 	ContinuationReport                         string
@@ -127,9 +130,11 @@ type Options struct {
 	Check                                      func(prior []Turn, snapshot string) error
 	SideOf                                     string
 	SideKind                                   string
+	SideEnded                                  bool
 	Delegation                                 *Policy
 	HandoffOf                                  string
 	HandoffModel                               bool
+	HandoffSummary                             string
 }
 
 type DuplicateError struct {
@@ -480,7 +485,7 @@ func (s *Store) Begin(ctx context.Context, b Binding, id, prompt string, o Optio
 	}
 	agent := randomID()
 	if o.SideOf != "" {
-		if agent, err = s.sideTarget(b, side); err != nil {
+		if agent, err = s.sideTarget(b, side, o.SideEnded); err != nil {
 			return nil, err
 		}
 	}
@@ -606,12 +611,14 @@ func (s *Store) sideRun(ctx context.Context, o *Options) (sqldb.SideTargetRow, e
 	return t, nil
 }
 
-func (s *Store) sideTarget(b Binding, t sqldb.SideTargetRow) (string, error) {
+func (s *Store) sideTarget(b Binding, t sqldb.SideTargetRow, ended bool) (string, error) {
 	switch {
 	case t.Workspace != b.Workspace:
 		return "", fmt.Errorf("history: %w", ErrRunWorkspace)
 	case t.Endpoint != b.Endpoint || t.Upstream != b.Upstream || t.Model != b.Model:
 		return "", fmt.Errorf("history: %w", ErrMismatch)
+	case ended:
+		return t.AgentID, nil
 	case t.Outcome.Valid || t.Decided:
 		return "", fmt.Errorf("history: %w", ErrNotActive)
 	}
@@ -763,6 +770,11 @@ func (s *Store) accept(ctx context.Context, p *Pending, b Binding, isNew bool, p
 		if err != nil {
 			return err
 		}
+		if len(p.Prior) > 0 {
+			if p.Prior, err = compacted(ctx, q, p.ID, p.Prior); err != nil {
+				return err
+			}
+		}
 		if err := p.checkContext(ctx, q, o); err != nil {
 			return err
 		}
@@ -787,7 +799,7 @@ func (s *Store) prepareTurnConversation(ctx context.Context, q *sqldb.Queries, p
 		err = s.prepareContinuation(ctx, q, p, b, now, activity, o)
 	}
 	if err == nil && p.HandoffOf != "" {
-		err = s.prepareHandoff(ctx, q, p, b, o.HandoffModel, now)
+		err = s.prepareHandoff(ctx, q, p, b, o, now)
 	}
 	return err
 }
@@ -810,9 +822,9 @@ func recordTurnMetadata(ctx context.Context, q *sqldb.Queries, p *Pending, b Bin
 	if err := bindProjectChat(ctx, q, o.ProjectChatWorkID, p.ID); err != nil {
 		return err
 	}
-	if !isNew || o.ModelChoice != nil || o.Effort != "" {
+	if !isNew || o.ModelChoice != nil || o.Effort != "" || o.ContextWindow > 0 {
 		target := ModelTarget{Upstream: b.Upstream, Model: b.Model, Effort: o.Effort}
-		if err := recordModelTarget(ctx, q, p.RunID, target, o.ModelChoice, o.ExpectedRunID); err != nil {
+		if err := recordModelTarget(ctx, q, p.RunID, target, o.ContextWindow, o.ModelChoice, o.ExpectedRunID); err != nil {
 			return err
 		}
 	}

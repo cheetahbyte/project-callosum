@@ -1,0 +1,3888 @@
+{
+  "stylesheet_638652d103e2b67628c8fa2d029c31ed": {
+    "id": "stylesheet_638652d103e2b67628c8fa2d029c31ed",
+    "name": "Imported CSS",
+    "order": 1.0,
+    "rules": {
+      "rule_0027fead5a313bd32b6c6b93a8ee31ed": {
+        "id": "rule_0027fead5a313bd32b6c6b93a8ee31ed",
+        "selector": ".n-btn",
+        "declarations": {
+          "height": "36px",
+          "padding": "0 16px",
+          "border-radius": "18px",
+          "display": "flex",
+          "align-items": "center",
+          "background": "var(--color-hover)",
+          "font-size": "14px",
+          "white-space": "nowrap"
+        },
+        "conditions": [],
+        "order": 227.0
+      },
+      "rule_00c371f00a0fdad52c04a6ab818231ed": {
+        "id": "rule_00c371f00a0fdad52c04a6ab818231ed",
+        "selector": ".n-mate>svg",
+        "declarations": {
+          "width": "36px",
+          "height": "36px"
+        },
+        "conditions": [],
+        "order": 251.0
+      },
+      "rule_00d594a5538cf8f42b102c7d52c831ed": {
+        "id": "rule_00d594a5538cf8f42b102c7d52c831ed",
+        "selector": ".n-row small",
+        "declarations": {
+          "margin-left": "auto",
+          "align-self": "flex-start",
+          "margin-top": "12px",
+          "font-size": "13px",
+          "color": "var(--n-sub)"
+        },
+        "conditions": [],
+        "order": 178.0
+      },
+      "rule_015ed8a883283b6b28c8fa2d123e31ed": {
+        "id": "rule_015ed8a883283b6b28c8fa2d123e31ed",
+        "selector": "*",
+        "declarations": {
+          "box-sizing": "border-box"
+        },
+        "conditions": [],
+        "order": 1.0
+      },
+      "rule_02a302ddbe6722fa29f12dc4e5a431ed": {
+        "id": "rule_02a302ddbe6722fa29f12dc4e5a431ed",
+        "selector": ".pro .compose",
+        "declarations": {
+          "border-radius": "10px",
+          "padding": "14px 10px 10px 14px",
+          "box-shadow": "0 1px 2px #1b1d1c0a"
+        },
+        "conditions": [],
+        "order": 105.0
+      },
+      "rule_03650a1d126b17b72c04a6ac069631ed": {
+        "id": "rule_03650a1d126b17b72c04a6ac069631ed",
+        "selector": ".n-panel",
+        "declarations": {
+          "width": "328px",
+          "padding": "44px 26px"
+        },
+        "conditions": [],
+        "order": 285.0
+      },
+      "rule_0377a3edb8b1dcf62b472a4e219c31ed": {
+        "id": "rule_0377a3edb8b1dcf62b472a4e219c31ed",
+        "selector": ".n-diff,.n-run",
+        "declarations": {
+          "background": "var(--color-code)"
+        },
+        "conditions": [],
+        "order": 185.0
+      },
+      "rule_060724be3d05cf892c0c284d408a31ed": {
+        "id": "rule_060724be3d05cf892c0c284d408a31ed",
+        "selector": ".n-mate .n-dots",
+        "declarations": {
+          "margin-right": "6px"
+        },
+        "conditions": [],
+        "order": 305.0
+      },
+      "rule_069703c3a46836032aff3db0bb0e31ed": {
+        "id": "rule_069703c3a46836032aff3db0bb0e31ed",
+        "selector": ".n-run",
+        "declarations": {
+          "display": "flex",
+          "align-items": "center",
+          "gap": "10px",
+          "height": "40px",
+          "margin-top": "12px",
+          "padding": "0 14px",
+          "background": "#1e1f21",
+          "border-radius": "12px"
+        },
+        "conditions": [],
+        "order": 164.0
+      },
+      "rule_073e0695218b55d929f12dc49f2a31ed": {
+        "id": "rule_073e0695218b55d929f12dc49f2a31ed",
+        "selector": ".pro svg",
+        "declarations": {
+          "width": "16px",
+          "height": "16px",
+          "flex": "none"
+        },
+        "conditions": [],
+        "order": 84.0
+      },
+      "rule_076e0a132f897eff28e290c8184631ed": {
+        "id": "rule_076e0a132f897eff28e290c8184631ed",
+        "selector": ".msg",
+        "declarations": {
+          "align-self": "flex-end",
+          "background": "#f2f3f1",
+          "padding": "13px 18px",
+          "font-size": "16px",
+          "line-height": "25px",
+          "border-radius": "18px",
+          "max-width": "535px"
+        },
+        "conditions": [],
+        "order": 39.0
+      },
+      "rule_097270a9275ea02929f12dc4c64a31ed": {
+        "id": "rule_097270a9275ea02929f12dc4c64a31ed",
+        "selector": ".pro .nav time",
+        "declarations": {
+          "font-size": "12px",
+          "font-weight": "400",
+          "font-variant-numeric": "tabular-nums"
+        },
+        "conditions": [],
+        "order": 92.0
+      },
+      "rule_09a244272a254f3728e290c8379631ed": {
+        "id": "rule_09a244272a254f3728e290c8379631ed",
+        "selector": ".dot",
+        "declarations": {
+          "height": "7px",
+          "width": "7px",
+          "border-radius": "50%",
+          "background": "#34a572"
+        },
+        "conditions": [],
+        "order": 47.0
+      },
+      "rule_0a347d8999234b362c04a6abd79c31ed": {
+        "id": "rule_0a347d8999234b362c04a6abd79c31ed",
+        "selector": ".n-crumble .n-you",
+        "declarations": {
+          "background": "var(--color-assistant-soft)",
+          "color": "var(--color-assistant-text)"
+        },
+        "conditions": [],
+        "order": 272.0
+      },
+      "rule_0b119a2f36ee2339290fa5cb75aa31ed": {
+        "id": "rule_0b119a2f36ee2339290fa5cb75aa31ed",
+        "selector": ".green",
+        "declarations": {
+          "color": "var(--color-success)"
+        },
+        "conditions": [],
+        "order": 69.0
+      },
+      "rule_0b3f4a15c36038582ad6d6b07e3031ed": {
+        "id": "rule_0b3f4a15c36038582ad6d6b07e3031ed",
+        "selector": ".n-act",
+        "declarations": {
+          "display": "flex",
+          "gap": "11px",
+          "padding": "8px 0"
+        },
+        "conditions": [],
+        "order": 144.0
+      },
+      "rule_0cc224e0124c4b2c28c8fa2d58b831ed": {
+        "id": "rule_0cc224e0124c4b2c28c8fa2d58b831ed",
+        "selector": ".dot",
+        "declarations": {
+          "height": "7px",
+          "width": "7px",
+          "border-radius": "50%",
+          "background": "#34a572"
+        },
+        "conditions": [],
+        "order": 22.0
+      },
+      "rule_0ce197940cdaa0db2a7c7ebbd41e31ed": {
+        "id": "rule_0ce197940cdaa0db2a7c7ebbd41e31ed",
+        "selector": ".n-key",
+        "declarations": {
+          "width": "22px",
+          "height": "22px",
+          "border-radius": "7px",
+          "background": "var(--n-hover)",
+          "display": "flex",
+          "align-items": "center",
+          "justify-content": "center",
+          "font-size": "12px",
+          "color": "var(--n-mute)"
+        },
+        "conditions": [],
+        "order": 130.0
+      },
+      "rule_0d06190faf0430562bb59bb6c6dc31ed": {
+        "id": "rule_0d06190faf0430562bb59bb6c6dc31ed",
+        "selector": ".n-projects",
+        "declarations": {
+          "display": "flex",
+          "flex-direction": "column",
+          "flex-shrink": "0"
+        },
+        "conditions": [],
+        "order": 230.0
+      },
+      "rule_0e2f262df1b1482f2b07eaf90c6631ed": {
+        "id": "rule_0e2f262df1b1482f2b07eaf90c6631ed",
+        "selector": ".n-phone .n-thread",
+        "declarations": {
+          "width": "100%",
+          "padding": "12px 0 0"
+        },
+        "conditions": [],
+        "order": 168.0
+      },
+      "rule_0e3179efb946d47e28e290c7e94c31ed": {
+        "id": "rule_0e3179efb946d47e28e290c7e94c31ed",
+        "selector": "*",
+        "declarations": {
+          "box-sizing": "border-box"
+        },
+        "conditions": [],
+        "order": 26.0
+      },
+      "rule_0ef8afa40b9441172b472a4e96f631ed": {
+        "id": "rule_0ef8afa40b9441172b472a4e96f631ed",
+        "selector": ".n-next",
+        "declarations": {
+          "width": "724px",
+          "height": "52px",
+          "font-size": "16px"
+        },
+        "conditions": [],
+        "order": 206.0
+      },
+      "rule_1075abb3a31af91e28e290c800cc31ed": {
+        "id": "rule_1075abb3a31af91e28e290c800cc31ed",
+        "selector": ".selected",
+        "declarations": {
+          "background": "#e2eee7",
+          "color": "#186246",
+          "font-weight": "550"
+        },
+        "conditions": [],
+        "order": 34.0
+      },
+      "rule_1107af2400fb8cb52c04a6aba8a231ed": {
+        "id": "rule_1107af2400fb8cb52c04a6aba8a231ed",
+        "selector": ".n-item.n-more",
+        "declarations": {
+          "color": "var(--color-text-subtle)",
+          "font-size": "13px"
+        },
+        "conditions": [],
+        "order": 259.0
+      },
+      "rule_11e54e648a153bcc2b54a7f28cf831ed": {
+        "id": "rule_11e54e648a153bcc2b54a7f28cf831ed",
+        "selector": ".n-mate p",
+        "declarations": {
+          "margin": "2px 0 0",
+          "width": "176px",
+          "overflow": "hidden",
+          "text-overflow": "ellipsis",
+          "font-size": "13px",
+          "line-height": "18px",
+          "color": "var(--color-text-subtle)"
+        },
+        "conditions": [],
+        "order": 221.0
+      },
+      "rule_13950a5485840ba328c8fa2d318e31ed": {
+        "id": "rule_13950a5485840ba328c8fa2d318e31ed",
+        "selector": ".selected",
+        "declarations": {
+          "background": "#e2eee7",
+          "color": "#186246",
+          "font-weight": "550"
+        },
+        "conditions": [],
+        "order": 9.0
+      },
+      "rule_13b0c5f883e332b22a7c7ebb9d5431ed": {
+        "id": "rule_13b0c5f883e332b22a7c7ebb9d5431ed",
+        "selector": ".n-on",
+        "declarations": {
+          "background": "var(--n-hover)"
+        },
+        "conditions": [],
+        "order": 117.0
+      },
+      "rule_13e0c840bfa6d3a0290fa5cb3ee031ed": {
+        "id": "rule_13e0c840bfa6d3a0290fa5cb3ee031ed",
+        "selector": ".grow",
+        "declarations": {
+          "flex": "1"
+        },
+        "conditions": [],
+        "order": 56.0
+      },
+      "rule_15b9784168c4c06f2c04a6ac25e631ed": {
+        "id": "rule_15b9784168c4c06f2c04a6ac25e631ed",
+        "selector": ".n-line",
+        "declarations": {
+          "height": "24px",
+          "color": "#d3d3d8"
+        },
+        "conditions": [],
+        "order": 293.0
+      },
+      "rule_15cb9c11b2cda9362b472a4e48bc31ed": {
+        "id": "rule_15cb9c11b2cda9362b472a4e48bc31ed",
+        "selector": ".n-thread",
+        "declarations": {
+          "width": "768px",
+          "padding-top": "36px"
+        },
+        "conditions": [],
+        "order": 193.0
+      },
+      "rule_19d691508fb05a842c04a6ab6a0831ed": {
+        "id": "rule_19d691508fb05a842c04a6ab6a0831ed",
+        "selector": ".n-new path",
+        "declarations": {
+          "stroke": "var(--color-text)"
+        },
+        "conditions": [],
+        "order": 246.0
+      },
+      "rule_1bb6a37d3af2b52929f12dc4ddca31ed": {
+        "id": "rule_1bb6a37d3af2b52929f12dc4ddca31ed",
+        "selector": ".pro .body",
+        "declarations": {
+          "font-size": "15px",
+          "line-height": "24px"
+        },
+        "conditions": [],
+        "order": 100.0
+      },
+      "rule_1c88abfd979f9a0e2c04a6abf6ec31ed": {
+        "id": "rule_1c88abfd979f9a0e2c04a6abf6ec31ed",
+        "selector": ".n-q",
+        "declarations": {
+          "font-size": "16px",
+          "padding-bottom": "12px"
+        },
+        "conditions": [],
+        "order": 280.0
+      },
+      "rule_1f3c99e80c21b86f2b472a4ec5e631ed": {
+        "id": "rule_1f3c99e80c21b86f2b472a4ec5e631ed",
+        "selector": ".n-line",
+        "declarations": {
+          "height": "25px"
+        },
+        "conditions": [],
+        "order": 214.0
+      },
+      "rule_1fbaa36320e3b9d22aff3db0a39431ed": {
+        "id": "rule_1fbaa36320e3b9d22aff3db0a39431ed",
+        "selector": ".n-line",
+        "declarations": {
+          "display": "flex",
+          "height": "22px",
+          "white-space": "pre",
+          "color": "#dcdde0"
+        },
+        "conditions": [],
+        "order": 159.0
+      },
+      "rule_20eaeee51fc2f7872c04a6abc7f631ed": {
+        "id": "rule_20eaeee51fc2f7872c04a6abc7f631ed",
+        "selector": ".n-you,.n-bub,.n-brief",
+        "declarations": {
+          "font-size": "15px",
+          "line-height": "24px",
+          "padding": "10px 16px",
+          "border-radius": "18px"
+        },
+        "conditions": [],
+        "order": 269.0
+      },
+      "rule_217849958c6dcbd528c8fa2d50e231ed": {
+        "id": "rule_217849958c6dcbd528c8fa2d50e231ed",
+        "selector": ".green",
+        "declarations": {
+          "color": "#15835a"
+        },
+        "conditions": [],
+        "order": 19.0
+      },
+      "rule_21863ab98afa0cec2a7c7ebbc47831ed": {
+        "id": "rule_21863ab98afa0cec2a7c7ebbc47831ed",
+        "selector": ".n-dock",
+        "declarations": {
+          "width": "720px",
+          "margin-bottom": "24px",
+          "position": "relative",
+          "background": "var(--n-raise)",
+          "border": "1px solid var(--n-line)",
+          "border-radius": "22px",
+          "padding": "20px 10px 10px"
+        },
+        "conditions": [],
+        "order": 127.0
+      },
+      "rule_21b60f03b4c997aa290fa5cb660431ed": {
+        "id": "rule_21b60f03b4c997aa290fa5cb660431ed",
+        "selector": ".body",
+        "declarations": {
+          "font-size": "16px",
+          "line-height": "26px",
+          "margin": "15px 0"
+        },
+        "conditions": [],
+        "order": 66.0
+      },
+      "rule_21d5f8c14100bd492ad6d6b06e8a31ed": {
+        "id": "rule_21d5f8c14100bd492ad6d6b06e8a31ed",
+        "selector": ".n-tabs",
+        "declarations": {
+          "display": "flex",
+          "justify-content": "center",
+          "gap": "2px",
+          "margin-top": "16px",
+          "font-size": "13px",
+          "color": "var(--n-mute)"
+        },
+        "conditions": [],
+        "order": 141.0
+      },
+      "rule_239ed2d0b5f4b6882b472a4e875031ed": {
+        "id": "rule_239ed2d0b5f4b6882b472a4e875031ed",
+        "selector": ".n-box",
+        "declarations": {
+          "width": "768px",
+          "padding": "20px 14px 14px 22px",
+          "font-size": "16px",
+          "border-radius": "var(--radius-panel)"
+        },
+        "conditions": [],
+        "order": 203.0
+      },
+      "rule_24a79a1f971ebe1129d4abbfce1a31ed": {
+        "id": "rule_24a79a1f971ebe1129d4abbfce1a31ed",
+        "selector": ".ask-tag",
+        "declarations": {
+          "margin-left": "auto",
+          "font-size": "13px",
+          "color": "var(--color-accent)"
+        },
+        "conditions": [],
+        "order": 82.0
+      },
+      "rule_24c555187391b8882b07eaf9049031ed": {
+        "id": "rule_24c555187391b8882b07eaf9049031ed",
+        "selector": ".n-app.n-phone",
+        "declarations": {
+          "width": "100%",
+          "height": "100%",
+          "flex-direction": "column",
+          "background": "var(--n-bg)",
+          "padding": "62px 12px 34px"
+        },
+        "conditions": [],
+        "order": 165.0
+      },
+      "rule_2579e22d882f5aee2c04a6ab79ac31ed": {
+        "id": "rule_2579e22d882f5aee2c04a6ab79ac31ed",
+        "selector": ".n-round",
+        "declarations": {
+          "width": "28px",
+          "height": "28px",
+          "background": "transparent"
+        },
+        "conditions": [],
+        "order": 248.0
+      },
+      "rule_258a3b96d1ec780d2b102c7d4af231ed": {
+        "id": "rule_258a3b96d1ec780d2b102c7d4af231ed",
+        "selector": ".n-phone .n-sec",
+        "declarations": {
+          "margin-top": "18px",
+          "padding": "0 8px",
+          "font-size": "14px"
+        },
+        "conditions": [],
+        "order": 175.0
+      },
+      "rule_2759b7ee3c47bd0329f12dc4ddce31ed": {
+        "id": "rule_2759b7ee3c47bd0329f12dc4ddce31ed",
+        "selector": ".pro .step svg",
+        "declarations": {
+          "color": "var(--color-text-subtle)"
+        },
+        "conditions": [],
+        "order": 102.0
+      },
+      "rule_284bbf0807a58b4c28c8fa2d29b831ed": {
+        "id": "rule_284bbf0807a58b4c28c8fa2d29b831ed",
+        "selector": ".grow",
+        "declarations": {
+          "flex": "1"
+        },
+        "conditions": [],
+        "order": 6.0
+      },
+      "rule_2869680c018246232a7c7ebb8dae31ed": {
+        "id": "rule_2869680c018246232a7c7ebb8dae31ed",
+        "selector": ".n-side",
+        "declarations": {
+          "width": "256px",
+          "padding": "0 10px 12px",
+          "display": "flex",
+          "flex-direction": "column"
+        },
+        "conditions": [],
+        "order": 114.0
+      },
+      "rule_28997db73d864309290fa5cb370a31ed": {
+        "id": "rule_28997db73d864309290fa5cb370a31ed",
+        "selector": ".side",
+        "declarations": {
+          "width": "274px",
+          "padding": "0 15px 19px",
+          "display": "flex",
+          "flex-direction": "column",
+          "background": "var(--color-sidebar)",
+          "border-right": "1px solid var(--color-line)"
+        },
+        "conditions": [],
+        "order": 53.0
+      },
+      "rule_299de1a2321bca2b29f12dc4ed7e31ed": {
+        "id": "rule_299de1a2321bca2b29f12dc4ed7e31ed",
+        "selector": ".pro .ask-option",
+        "declarations": {
+          "min-height": "44px",
+          "font-size": "14px"
+        },
+        "conditions": [],
+        "order": 110.0
+      },
+      "rule_2a5feabeeee6b3702c04a6ac164031ed": {
+        "id": "rule_2a5feabeeee6b3702c04a6ac164031ed",
+        "selector": ".n-diff",
+        "declarations": {
+          "background": "var(--color-code)",
+          "border": "1px solid var(--color-line)",
+          "border-radius": "12px",
+          "padding-bottom": "0"
+        },
+        "conditions": [],
+        "order": 290.0
+      },
+      "rule_2a60034c3f2c58ef2b472a4e40e631ed": {
+        "id": "rule_2a60034c3f2c58ef2b472a4e40e631ed",
+        "selector": ".n-item",
+        "declarations": {
+          "height": "40px",
+          "gap": "12px",
+          "border-radius": "var(--radius-control)"
+        },
+        "conditions": [],
+        "order": 190.0
+      },
+      "rule_2e28e675a53fddba29f12dc4b6a431ed": {
+        "id": "rule_2e28e675a53fddba29f12dc4b6a431ed",
+        "selector": ".pro .bar",
+        "declarations": {
+          "width": "3px",
+          "height": "9px",
+          "border-radius": "1px",
+          "background": "var(--color-accent)"
+        },
+        "conditions": [],
+        "order": 89.0
+      },
+      "rule_2e58eaf2ac05f2b828e290c827f031ed": {
+        "id": "rule_2e58eaf2ac05f2b828e290c827f031ed",
+        "selector": ".green",
+        "declarations": {
+          "color": "#15835a"
+        },
+        "conditions": [],
+        "order": 44.0
+      },
+      "rule_2ef187dfb1b157ca2c0c284d580431ed": {
+        "id": "rule_2ef187dfb1b157ca2c0c284d580431ed",
+        "selector": ".n-past .n-when",
+        "declarations": {
+          "margin-top": "36px"
+        },
+        "conditions": [],
+        "order": 310.0
+      },
+      "rule_2ff893e7ef3024442ad6d8d22de831ed": {
+        "id": "rule_2ff893e7ef3024442ad6d8d22de831ed",
+        "selector": ".n-box",
+        "declarations": {
+          "width": "720px",
+          "background": "#28292c",
+          "border": "1px solid var(--n-line)",
+          "border-radius": "24px",
+          "padding": "16px 10px 10px 18px",
+          "font-size": "15px",
+          "line-height": "22px",
+          "color": "var(--n-mute)"
+        },
+        "conditions": [],
+        "order": 150.0
+      },
+      "rule_306cd009b8d3089a29f12dc4ce2431ed": {
+        "id": "rule_306cd009b8d3089a29f12dc4ce2431ed",
+        "selector": ".pro .top svg",
+        "declarations": {
+          "color": "var(--color-text-subtle)"
+        },
+        "conditions": [],
+        "order": 97.0
+      },
+      "rule_312edc2915bee7ff2c04a6abe74631ed": {
+        "id": "rule_312edc2915bee7ff2c04a6abe74631ed",
+        "selector": ".n-main .n-pill",
+        "declarations": {
+          "height": "56px",
+          "border-radius": "20px",
+          "font-size": "15px"
+        },
+        "conditions": [],
+        "order": 277.0
+      },
+      "rule_320a794fb265c872290fa5cb855431ed": {
+        "id": "rule_320a794fb265c872290fa5cb855431ed",
+        "selector": ".bar",
+        "declarations": {
+          "width": "5px",
+          "background": "#167553",
+          "height": "17px",
+          "border-radius": "4px",
+          "transform": "rotate(18deg)"
+        },
+        "conditions": [],
+        "order": 74.0
+      },
+      "rule_344ebcf85ddbaf642bc213be5d6831ed": {
+        "id": "rule_344ebcf85ddbaf642bc213be5d6831ed",
+        "selector": ".n-sub .n-dots",
+        "declarations": {
+          "margin-right": "10px"
+        },
+        "conditions": [],
+        "order": 236.0
+      },
+      "rule_3450d637de843de32aff3db093ee31ed": {
+        "id": "rule_3450d637de843de32aff3db093ee31ed",
+        "selector": ".n-code",
+        "declarations": {
+          "font-family": "ui-monospace,SFMono-Regular,Menlo,monospace",
+          "font-size": "13px",
+          "line-height": "22px"
+        },
+        "conditions": [],
+        "order": 156.0
+      },
+      "rule_3519874c743d24882b07eaf91c1031ed": {
+        "id": "rule_3519874c743d24882b07eaf91c1031ed",
+        "selector": ".n-phone .n-field",
+        "declarations": {
+          "font-size": "16px",
+          "height": "50px"
+        },
+        "conditions": [],
+        "order": 173.0
+      },
+      "rule_352bd84f25fa694728e290c7f8f631ed": {
+        "id": "rule_352bd84f25fa694728e290c7f8f631ed",
+        "selector": ".grow",
+        "declarations": {
+          "flex": "1"
+        },
+        "conditions": [],
+        "order": 31.0
+      },
+      "rule_35d50f048e0020782b472a4eae7031ed": {
+        "id": "rule_35d50f048e0020782b472a4eae7031ed",
+        "selector": ".n-psec",
+        "declarations": {
+          "margin": "36px 0 6px"
+        },
+        "conditions": [],
+        "order": 211.0
+      },
+      "rule_35f0fe901288b0872bb59bb6de5631ed": {
+        "id": "rule_35f0fe901288b0872bb59bb6de5631ed",
+        "selector": ".n-more",
+        "declarations": {
+          "color": "var(--color-text-subtle)"
+        },
+        "conditions": [],
+        "order": 235.0
+      },
+      "rule_369bfd900ff5a7dd2b54a7f27d5231ed": {
+        "id": "rule_369bfd900ff5a7dd2b54a7f27d5231ed",
+        "selector": ".n-new",
+        "declarations": {
+          "height": "46px",
+          "padding": "0 13px",
+          "display": "flex",
+          "align-items": "center",
+          "gap": "12px",
+          "background": "var(--color-field)",
+          "border": "1px solid var(--color-line)",
+          "border-radius": "14px",
+          "font-size": "15px",
+          "white-space": "nowrap"
+        },
+        "conditions": [],
+        "order": 218.0
+      },
+      "rule_37bdd011869b6b262c04a6ab98fc31ed": {
+        "id": "rule_37bdd011869b6b262c04a6ab98fc31ed",
+        "selector": ".n-projects>.n-item:not(.n-sub)",
+        "declarations": {
+          "color": "var(--color-text)"
+        },
+        "conditions": [],
+        "order": 256.0
+      },
+      "rule_38de2fc4059937252b54a7f29ca231ed": {
+        "id": "rule_38de2fc4059937252b54a7f29ca231ed",
+        "selector": ".n-main .n-pill",
+        "declarations": {
+          "padding-left": "12px"
+        },
+        "conditions": [],
+        "order": 226.0
+      },
+      "rule_392484070efc581e2bd271817f8c31ed": {
+        "id": "rule_392484070efc581e2bd271817f8c31ed",
+        "selector": ".n-phone .n-sub",
+        "declarations": {
+          "padding-left": "42px"
+        },
+        "conditions": [],
+        "order": 239.0
+      },
+      "rule_39f00e458377787e2c04a6abb84c31ed": {
+        "id": "rule_39f00e458377787e2c04a6abb84c31ed",
+        "selector": ".n-dots",
+        "declarations": {
+          "width": "13px",
+          "height": "13px",
+          "border-radius": "50%",
+          "border": "2px solid #ffffff24",
+          "border-top-color": "var(--color-text-muted)",
+          "flex-shrink": "0"
+        },
+        "conditions": [],
+        "order": 264.0
+      },
+      "rule_3a8fe93408119fcc28c8fa2d413831ed": {
+        "id": "rule_3a8fe93408119fcc28c8fa2d413831ed",
+        "selector": ".msg",
+        "declarations": {
+          "align-self": "flex-end",
+          "background": "#f2f3f1",
+          "padding": "13px 18px",
+          "font-size": "16px",
+          "line-height": "25px",
+          "border-radius": "18px",
+          "max-width": "535px"
+        },
+        "conditions": [],
+        "order": 14.0
+      },
+      "rule_3aad5a58066eb4eb2a7c7ebbacfe31ed": {
+        "id": "rule_3aad5a58066eb4eb2a7c7ebbacfe31ed",
+        "selector": ".n-top",
+        "declarations": {
+          "width": "100%",
+          "height": "60px",
+          "padding": "0 24px",
+          "display": "flex",
+          "align-items": "center",
+          "gap": "9px",
+          "font-size": "14px"
+        },
+        "conditions": [],
+        "order": 122.0
+      },
+      "rule_3addafe33b5213f1290fa5cb565a31ed": {
+        "id": "rule_3addafe33b5213f1290fa5cb565a31ed",
+        "selector": ".top",
+        "declarations": {
+          "height": "64px",
+          "padding": "0 28px",
+          "border-bottom": "1px solid var(--color-line)"
+        },
+        "conditions": [],
+        "order": 61.0
+      },
+      "rule_3afb1861c6bc36a02ad6d6b05ee031ed": {
+        "id": "rule_3afb1861c6bc36a02ad6d6b05ee031ed",
+        "selector": ".n-crumble .n-go",
+        "declarations": {
+          "background": "var(--n-own)"
+        },
+        "conditions": [],
+        "order": 136.0
+      },
+      "rule_3c93d8e2eb513cc82c04a6ac359031ed": {
+        "id": "rule_3c93d8e2eb513cc82c04a6ac359031ed",
+        "selector": ".n-kw",
+        "declarations": {
+          "color": "#c3a6e3"
+        },
+        "conditions": [],
+        "order": 298.0
+      },
+      "rule_3ca47d7031780ed72b472a4e6fd631ed": {
+        "id": "rule_3ca47d7031780ed72b472a4e6fd631ed",
+        "selector": ".n-dock",
+        "declarations": {
+          "width": "768px",
+          "margin-bottom": "36px",
+          "border-radius": "26px",
+          "padding": "26px 14px 14px"
+        },
+        "conditions": [],
+        "order": 198.0
+      },
+      "rule_3dcd3abe13932ff029d4abbfc64031ed": {
+        "id": "rule_3dcd3abe13932ff029d4abbfc64031ed",
+        "selector": ".ask-title",
+        "declarations": {
+          "font-size": "16px",
+          "line-height": "26px",
+          "font-weight": "600",
+          "color": "var(--color-text)",
+          "margin-bottom": "12px"
+        },
+        "conditions": [],
+        "order": 77.0
+      },
+      "rule_3e8f038c0c5319152c04a6ab5a6231ed": {
+        "id": "rule_3e8f038c0c5319152c04a6ab5a6231ed",
+        "selector": ".n-head svg",
+        "declarations": {
+          "width": "20px",
+          "height": "20px"
+        },
+        "conditions": [],
+        "order": 243.0
+      },
+      "rule_40f41fea6c8623592c04a6ac0e6a31ed": {
+        "id": "rule_40f41fea6c8623592c04a6ac0e6a31ed",
+        "selector": ".n-act",
+        "declarations": {
+          "padding": "9px 0",
+          "font-size": "14px"
+        },
+        "conditions": [],
+        "order": 287.0
+      },
+      "rule_43962833339ecfe32c0c284d502e31ed": {
+        "id": "rule_43962833339ecfe32c0c284d502e31ed",
+        "selector": ".n-text",
+        "declarations": {
+          "margin-top": "22px"
+        },
+        "conditions": [],
+        "order": 307.0
+      },
+      "rule_44c10b06231c590b29f12dc4a6fe31ed": {
+        "id": "rule_44c10b06231c590b29f12dc4a6fe31ed",
+        "selector": ".pro .side svg",
+        "declarations": {
+          "color": "var(--color-text-subtle)"
+        },
+        "conditions": [],
+        "order": 86.0
+      },
+      "rule_44f11f8e2ee6621128e290c8201a31ed": {
+        "id": "rule_44f11f8e2ee6621128e290c8201a31ed",
+        "selector": ".body",
+        "declarations": {
+          "font-size": "16px",
+          "line-height": "26px",
+          "margin": "15px 0"
+        },
+        "conditions": [],
+        "order": 41.0
+      },
+      "rule_458313d29de27c502c04a6abc02031ed": {
+        "id": "rule_458313d29de27c502c04a6abc02031ed",
+        "selector": ".n-sub .n-dots",
+        "declarations": {
+          "margin-right": "6px"
+        },
+        "conditions": [],
+        "order": 266.0
+      },
+      "rule_4595aa880d9be6ff2b176d29008631ed": {
+        "id": "rule_4595aa880d9be6ff2b176d29008631ed",
+        "selector": ".n-item,.n-top,.n-work,.n-tools,.n-act,.n-row,.n-tab,.n-from,.n-run,.n-field,.n-pill",
+        "declarations": {
+          "white-space": "nowrap"
+        },
+        "conditions": [],
+        "order": 181.0
+      },
+      "rule_461efe490e8d5bfe28c8fa2d490c31ed": {
+        "id": "rule_461efe490e8d5bfe28c8fa2d490c31ed",
+        "selector": ".body",
+        "declarations": {
+          "font-size": "16px",
+          "line-height": "26px",
+          "margin": "15px 0"
+        },
+        "conditions": [],
+        "order": 16.0
+      },
+      "rule_463ca9cd089588fd2a7c7ebbb4d231ed": {
+        "id": "rule_463ca9cd089588fd2a7c7ebbb4d231ed",
+        "selector": ".n-you",
+        "declarations": {
+          "align-self": "flex-end",
+          "background": "var(--n-field)",
+          "border-radius": "18px",
+          "padding": "10px 16px",
+          "font-size": "15px",
+          "line-height": "22px"
+        },
+        "conditions": [],
+        "order": 124.0
+      },
+      "rule_466cbc763aa91ff3290fa5cb5e2e31ed": {
+        "id": "rule_466cbc763aa91ff3290fa5cb5e2e31ed",
+        "selector": ".chat",
+        "declarations": {
+          "width": "742px",
+          "align-self": "center",
+          "display": "flex",
+          "flex-direction": "column",
+          "flex": "1",
+          "padding": "42px 0 30px"
+        },
+        "conditions": [],
+        "order": 63.0
+      },
+      "rule_468a6fecc72135622ad6d6b066b431ed": {
+        "id": "rule_468a6fecc72135622ad6d6b066b431ed",
+        "selector": ".n-when",
+        "declarations": {
+          "align-self": "center",
+          "font-size": "12px",
+          "color": "var(--n-sub)",
+          "margin-bottom": "18px"
+        },
+        "conditions": [],
+        "order": 138.0
+      },
+      "rule_4855287510f9779e28c8fa2d608c31ed": {
+        "id": "rule_4855287510f9779e28c8fa2d608c31ed",
+        "selector": ".bar",
+        "declarations": {
+          "width": "5px",
+          "background": "#167553",
+          "height": "17px",
+          "border-radius": "4px",
+          "transform": "rotate(18deg)"
+        },
+        "conditions": [],
+        "order": 24.0
+      },
+      "rule_48709b190d41d48d2a7c7ebbdbf231ed": {
+        "id": "rule_48709b190d41d48d2a7c7ebbdbf231ed",
+        "selector": ".n-field",
+        "declarations": {
+          "margin-top": "10px",
+          "height": "48px",
+          "padding": "0 8px 0 16px",
+          "display": "flex",
+          "align-items": "center",
+          "background": "var(--n-field)",
+          "border-radius": "14px",
+          "font-size": "15px",
+          "color": "var(--n-mute)"
+        },
+        "conditions": [],
+        "order": 132.0
+      },
+      "rule_48a0eea230452fab290fa5cb7d7e31ed": {
+        "id": "rule_48a0eea230452fab290fa5cb7d7e31ed",
+        "selector": ".send",
+        "declarations": {
+          "justify-content": "center",
+          "color": "white",
+          "width": "36px",
+          "height": "36px",
+          "border-radius": "50%",
+          "background": "var(--color-accent)"
+        },
+        "conditions": [],
+        "order": 71.0
+      },
+      "rule_48ce59a0cd94c42a2ad6d6b0860431ed": {
+        "id": "rule_48ce59a0cd94c42a2ad6d6b0860431ed",
+        "selector": ".n-st",
+        "declarations": {
+          "width": "14px",
+          "height": "14px",
+          "margin-top": "3px",
+          "border-radius": "50%",
+          "flex": "none"
+        },
+        "conditions": [],
+        "order": 146.0
+      },
+      "rule_490944da5ca531f42aff3db0844831ed": {
+        "id": "rule_490944da5ca531f42aff3db0844831ed",
+        "selector": ".n-brief",
+        "declarations": {
+          "align-self": "flex-end",
+          "max-width": "500px",
+          "background": "#28292c",
+          "border-radius": "18px",
+          "padding": "10px 16px",
+          "font-size": "15px",
+          "line-height": "22px"
+        },
+        "conditions": [],
+        "order": 153.0
+      },
+      "rule_4a8bb2330860b1512b472a4ea69a31ed": {
+        "id": "rule_4a8bb2330860b1512b472a4ea69a31ed",
+        "selector": ".n-main>div>.n-thread",
+        "declarations": {
+          "width": "720px !important",
+          "padding-top": "52px !important"
+        },
+        "conditions": [],
+        "order": 208.0
+      },
+      "rule_4aa96c7cacaf04782bb59bb6ceb031ed": {
+        "id": "rule_4aa96c7cacaf04782bb59bb6ceb031ed",
+        "selector": ".n-acts>div",
+        "declarations": {
+          "width": "28px",
+          "height": "28px",
+          "border-radius": "8px",
+          "display": "flex",
+          "align-items": "center",
+          "justify-content": "center"
+        },
+        "conditions": [],
+        "order": 232.0
+      },
+      "rule_4bbe2ab8f61eace12b07eaf9143a31ed": {
+        "id": "rule_4bbe2ab8f61eace12b07eaf9143a31ed",
+        "selector": ".n-phone .n-dock",
+        "declarations": {
+          "width": "100%",
+          "margin": "0",
+          "border-radius": "24px",
+          "padding": "20px 8px 8px"
+        },
+        "conditions": [],
+        "order": 170.0
+      },
+      "rule_4bc04d1aa7d9e89028e290c7f12031ed": {
+        "id": "rule_4bc04d1aa7d9e89028e290c7f12031ed",
+        "selector": ".side",
+        "declarations": {
+          "width": "274px",
+          "background": "#f6f7f5",
+          "border-right": "1px solid #eaebe8",
+          "padding": "0 15px 19px",
+          "display": "flex",
+          "flex-direction": "column"
+        },
+        "conditions": [],
+        "order": 28.0
+      },
+      "rule_4c52454d04bad6972c04a6ab895631ed": {
+        "id": "rule_4c52454d04bad6972c04a6ab895631ed",
+        "selector": ".n-item",
+        "declarations": {
+          "height": "34px",
+          "gap": "10px",
+          "font-size": "14px",
+          "border-radius": "8px",
+          "color": "var(--color-text-muted)"
+        },
+        "conditions": [],
+        "order": 253.0
+      },
+      "rule_4c649b365279f4f62b102c7d5a9c31ed": {
+        "id": "rule_4c649b365279f4f62b102c7d5a9c31ed",
+        "selector": ".n-row.n-slim small",
+        "declarations": {
+          "align-self": "center",
+          "margin-top": "0"
+        },
+        "conditions": [],
+        "order": 180.0
+      },
+      "rule_4e32174eb1f836ec29f12dc4ed7831ed": {
+        "id": "rule_4e32174eb1f836ec29f12dc4ed7831ed",
+        "selector": ".pro .send",
+        "declarations": {
+          "width": "30px",
+          "height": "30px",
+          "border-radius": "7px"
+        },
+        "conditions": [],
+        "order": 107.0
+      },
+      "rule_4ee02c3d81c5277d28c8fa2d1a1231ed": {
+        "id": "rule_4ee02c3d81c5277d28c8fa2d1a1231ed",
+        "selector": ".side",
+        "declarations": {
+          "width": "274px",
+          "background": "#f6f7f5",
+          "border-right": "1px solid #eaebe8",
+          "padding": "0 15px 19px",
+          "display": "flex",
+          "flex-direction": "column"
+        },
+        "conditions": [],
+        "order": 3.0
+      },
+      "rule_4f06b678b90cdcf02b472a4e314031ed": {
+        "id": "rule_4f06b678b90cdcf02b472a4e314031ed",
+        "selector": ".n-del",
+        "declarations": {
+          "background": "var(--color-diff-remove)"
+        },
+        "conditions": [],
+        "order": 187.0
+      },
+      "rule_51484dde6971b8392c04a6ac25ea31ed": {
+        "id": "rule_51484dde6971b8392c04a6ac25ea31ed",
+        "selector": ".n-add .n-sign",
+        "declarations": {
+          "color": "var(--color-success)"
+        },
+        "conditions": [],
+        "order": 295.0
+      },
+      "rule_515ae0acb3588eb02b472a4e586031ed": {
+        "id": "rule_515ae0acb3588eb02b472a4e586031ed",
+        "selector": ".n-bub",
+        "declarations": {
+          "margin-top": "6px",
+          "max-width": "580px"
+        },
+        "conditions": [],
+        "order": 195.0
+      },
+      "rule_5325b4f9b27288be2c04a6ab528c31ed": {
+        "id": "rule_5325b4f9b27288be2c04a6ab528c31ed",
+        "selector": ".n-side",
+        "declarations": {
+          "padding": "0 12px 14px",
+          "border-right": "1px solid var(--color-line)"
+        },
+        "conditions": [],
+        "order": 240.0
+      },
+      "rule_550545da26b3a87329f12dc4c64e31ed": {
+        "id": "rule_550545da26b3a87329f12dc4c64e31ed",
+        "selector": ".pro .label",
+        "declarations": {
+          "margin": "20px 10px 6px",
+          "font-size": "12px",
+          "font-weight": "500"
+        },
+        "conditions": [],
+        "order": 94.0
+      },
+      "rule_5535495228b2531928e290c83f6a31ed": {
+        "id": "rule_5535495228b2531928e290c83f6a31ed",
+        "selector": ".bar",
+        "declarations": {
+          "width": "5px",
+          "background": "#167553",
+          "height": "17px",
+          "border-radius": "4px",
+          "transform": "rotate(18deg)"
+        },
+        "conditions": [],
+        "order": 49.0
+      },
+      "rule_57c741069a5e6fd82c04a6abdf7031ed": {
+        "id": "rule_57c741069a5e6fd82c04a6abdf7031ed",
+        "selector": ".n-box,.n-dock",
+        "declarations": {
+          "border-radius": "20px"
+        },
+        "conditions": [],
+        "order": 274.0
+      },
+      "rule_581bbf4a900a9fc02c04a6abfec031ed": {
+        "id": "rule_581bbf4a900a9fc02c04a6abfec031ed",
+        "selector": ".n-field",
+        "declarations": {
+          "margin-top": "4px",
+          "height": "48px",
+          "font-size": "15px",
+          "border-radius": "12px"
+        },
+        "conditions": [],
+        "order": 282.0
+      },
+      "rule_582dd1183a90649f2b472a4e19c631ed": {
+        "id": "rule_582dd1183a90649f2b472a4e19c631ed",
+        "selector": ".n-app",
+        "declarations": {
+          "--n-bg": "var(--color-bg)",
+          "--n-side": "var(--color-sidebar)",
+          "--n-raise": "var(--color-raised)",
+          "--n-field": "var(--color-field)",
+          "--n-line": "var(--color-line)",
+          "--n-hover": "var(--color-hover)",
+          "--n-text": "var(--color-text)",
+          "--n-mute": "var(--color-text-muted)",
+          "--n-sub": "var(--color-text-subtle)",
+          "width": "1780px",
+          "height": "1110px"
+        },
+        "conditions": [],
+        "order": 182.0
+      },
+      "rule_5b4db6962208a5942aff3db0ab6831ed": {
+        "id": "rule_5b4db6962208a5942aff3db0ab6831ed",
+        "selector": ".n-sign",
+        "declarations": {
+          "width": "20px",
+          "flex": "none"
+        },
+        "conditions": [],
+        "order": 161.0
+      },
+      "rule_5c04bf2ea26a02e028e290c808a031ed": {
+        "id": "rule_5c04bf2ea26a02e028e290c808a031ed",
+        "selector": ".top",
+        "declarations": {
+          "height": "64px",
+          "border-bottom": "1px solid #eeefed",
+          "padding": "0 28px"
+        },
+        "conditions": [],
+        "order": 36.0
+      },
+      "rule_5ccfec6702bc84712b472a4ecdba31ed": {
+        "id": "rule_5ccfec6702bc84712b472a4ecdba31ed",
+        "selector": ".n-diff",
+        "declarations": {
+          "margin-top": "20px",
+          "border-radius": "14px",
+          "padding-bottom": "12px"
+        },
+        "conditions": [],
+        "order": 216.0
+      },
+      "rule_5d7452f18b79bffe2b54a7f294cc31ed": {
+        "id": "rule_5d7452f18b79bffe2b54a7f294cc31ed",
+        "selector": ".n-dots i",
+        "declarations": {
+          "width": "5px",
+          "height": "5px",
+          "border-radius": "50%",
+          "background": "var(--color-text-subtle)"
+        },
+        "conditions": [],
+        "order": 223.0
+      },
+      "rule_5e96b0b1011688972c04a6abb07631ed": {
+        "id": "rule_5e96b0b1011688972c04a6abb07631ed",
+        "selector": ".n-acts svg",
+        "declarations": {
+          "width": "16px",
+          "height": "16px"
+        },
+        "conditions": [],
+        "order": 261.0
+      },
+      "rule_5f241fe98a31102528c8fa2d396231ed": {
+        "id": "rule_5f241fe98a31102528c8fa2d396231ed",
+        "selector": ".top",
+        "declarations": {
+          "height": "64px",
+          "border-bottom": "1px solid #eeefed",
+          "padding": "0 28px"
+        },
+        "conditions": [],
+        "order": 11.0
+      },
+      "rule_5f43c96d840e3d342a7c7ebba52831ed": {
+        "id": "rule_5f43c96d840e3d342a7c7ebba52831ed",
+        "selector": ".n-sec",
+        "declarations": {
+          "margin-top": "22px",
+          "height": "30px",
+          "padding": "0 10px",
+          "display": "flex",
+          "align-items": "center",
+          "font-size": "13px",
+          "color": "var(--n-sub)"
+        },
+        "conditions": [],
+        "order": 119.0
+      },
+      "rule_5f73dcd7b93de7e2290fa5cb46b431ed": {
+        "id": "rule_5f73dcd7b93de7e2290fa5cb46b431ed",
+        "selector": ".nav time",
+        "declarations": {
+          "margin-left": "auto",
+          "font-size": "12px",
+          "color": "var(--color-text-subtle)"
+        },
+        "conditions": [],
+        "order": 58.0
+      },
+      "rule_6054599770fec43a2b07eaf90c6431ed": {
+        "id": "rule_6054599770fec43a2b07eaf90c6431ed",
+        "selector": ".n-phone .n-hit",
+        "declarations": {
+          "width": "44px",
+          "height": "44px",
+          "display": "flex",
+          "align-items": "center",
+          "justify-content": "center"
+        },
+        "conditions": [],
+        "order": 167.0
+      },
+      "rule_6108f7ba895a5ee02c04a6ab818031ed": {
+        "id": "rule_6108f7ba895a5ee02c04a6ab818031ed",
+        "selector": ".n-mate",
+        "declarations": {
+          "height": "56px",
+          "gap": "11px",
+          "border-radius": "10px",
+          "font-size": "14px",
+          "font-weight": "500"
+        },
+        "conditions": [],
+        "order": 250.0
+      },
+      "rule_611d0e63d0597cdf2b102c7d52c631ed": {
+        "id": "rule_611d0e63d0597cdf2b102c7d52c631ed",
+        "selector": ".n-row p",
+        "declarations": {
+          "margin": "1px 0 0",
+          "font-size": "14px",
+          "line-height": "19px",
+          "color": "var(--n-sub)"
+        },
+        "conditions": [],
+        "order": 177.0
+      },
+      "rule_64e8841b3fd8bec529f12dc4e5a231ed": {
+        "id": "rule_64e8841b3fd8bec529f12dc4e5a231ed",
+        "selector": ".pro .green.row svg",
+        "declarations": {
+          "color": "var(--color-success)"
+        },
+        "conditions": [],
+        "order": 104.0
+      },
+      "rule_65aa80c792a193822c04a6ac069431ed": {
+        "id": "rule_65aa80c792a193822c04a6ac069431ed",
+        "selector": ".n-next",
+        "declarations": {
+          "font-size": "15px",
+          "height": "46px"
+        },
+        "conditions": [],
+        "order": 284.0
+      },
+      "rule_65bf25973b6b50c12b472a4e219a31ed": {
+        "id": "rule_65bf25973b6b50c12b472a4e219a31ed",
+        "selector": ".n-bub,.n-brief,.n-box,.n-pill",
+        "declarations": {
+          "background": "var(--color-bubble)"
+        },
+        "conditions": [],
+        "order": 184.0
+      },
+      "rule_6b8be772ed8739862ad6d8d235bc31ed": {
+        "id": "rule_6b8be772ed8739862ad6d8d235bc31ed",
+        "selector": ".n-next",
+        "declarations": {
+          "width": "684px",
+          "display": "flex",
+          "align-items": "center",
+          "gap": "14px",
+          "height": "44px",
+          "font-size": "15px",
+          "color": "var(--n-mute)"
+        },
+        "conditions": [],
+        "order": 152.0
+      },
+      "rule_6bbbeae6a490d84c29f12dc4be7831ed": {
+        "id": "rule_6bbbeae6a490d84c29f12dc4be7831ed",
+        "selector": ".pro .nav",
+        "declarations": {
+          "height": "30px",
+          "padding": "0 10px",
+          "gap": "9px"
+        },
+        "conditions": [],
+        "order": 91.0
+      },
+      "rule_6bebfe6daa92ceaa28e290c82fc431ed": {
+        "id": "rule_6bebfe6daa92ceaa28e290c82fc431ed",
+        "selector": ".send",
+        "declarations": {
+          "justify-content": "center",
+          "background": "#146849",
+          "color": "white",
+          "width": "36px",
+          "height": "36px",
+          "border-radius": "50%"
+        },
+        "conditions": [],
+        "order": 46.0
+      },
+      "rule_6c7df2721879c3c92c04a6abcfca31ed": {
+        "id": "rule_6c7df2721879c3c92c04a6abcfca31ed",
+        "selector": ".n-bub+.n-bub",
+        "declarations": {
+          "border-top-left-radius": "6px"
+        },
+        "conditions": [],
+        "order": 271.0
+      },
+      "rule_6d0b5d268d06cf3728c8fa2d58b631ed": {
+        "id": "rule_6d0b5d268d06cf3728c8fa2d58b631ed",
+        "selector": ".send",
+        "declarations": {
+          "justify-content": "center",
+          "background": "#146849",
+          "color": "white",
+          "width": "36px",
+          "height": "36px",
+          "border-radius": "50%"
+        },
+        "conditions": [],
+        "order": 21.0
+      },
+      "rule_6d290e2e8b61281e2a7c7ebbcc4c31ed": {
+        "id": "rule_6d290e2e8b61281e2a7c7ebbcc4c31ed",
+        "selector": ".n-opt",
+        "declarations": {
+          "display": "flex",
+          "align-items": "center",
+          "gap": "12px",
+          "min-height": "42px",
+          "padding": "7px 12px",
+          "border-radius": "12px",
+          "font-size": "15px"
+        },
+        "conditions": [],
+        "order": 129.0
+      },
+      "rule_6d591396b624a704290fa5cb75a831ed": {
+        "id": "rule_6d591396b624a704290fa5cb75a831ed",
+        "selector": ".step",
+        "declarations": {
+          "height": "44px",
+          "color": "var(--color-text-muted)"
+        },
+        "conditions": [],
+        "order": 68.0
+      },
+      "rule_6d64cc4c43b5bc732ad6d6b07e2e31ed": {
+        "id": "rule_6d64cc4c43b5bc732ad6d6b07e2e31ed",
+        "selector": ".n-psec",
+        "declarations": {
+          "margin": "26px 0 4px",
+          "font-size": "13px",
+          "color": "var(--n-sub)"
+        },
+        "conditions": [],
+        "order": 143.0
+      },
+      "rule_6f20216f8a4fc5222b472a4e96f431ed": {
+        "id": "rule_6f20216f8a4fc5222b472a4e96f431ed",
+        "selector": ".n-ask",
+        "declarations": {
+          "font-size": "32px",
+          "line-height": "40px",
+          "margin": "28px 0 36px"
+        },
+        "conditions": [],
+        "order": 205.0
+      },
+      "rule_716413938c9b30022b472a4ebe1431ed": {
+        "id": "rule_716413938c9b30022b472a4ebe1431ed",
+        "selector": ".n-file",
+        "declarations": {
+          "height": "46px",
+          "padding": "0 18px"
+        },
+        "conditions": [],
+        "order": 213.0
+      },
+      "rule_71d1830b5b46a78e2bc213be5d6c31ed": {
+        "id": "rule_71d1830b5b46a78e2bc213be5d6c31ed",
+        "selector": ".n-phone .n-acts",
+        "declarations": {
+          "gap": "0",
+          "margin-right": "-12px"
+        },
+        "conditions": [],
+        "order": 238.0
+      },
+      "rule_71e225baa02931e52aff3db09bc231ed": {
+        "id": "rule_71e225baa02931e52aff3db09bc231ed",
+        "selector": ".n-file",
+        "declarations": {
+          "height": "40px",
+          "padding": "0 14px",
+          "display": "flex",
+          "align-items": "center",
+          "gap": "10px",
+          "font-size": "13px",
+          "color": "var(--n-mute)"
+        },
+        "conditions": [],
+        "order": 158.0
+      },
+      "rule_722ac01d0958b3ef2b54a7f2852631ed": {
+        "id": "rule_722ac01d0958b3ef2b54a7f2852631ed",
+        "selector": ".n-mate",
+        "declarations": {
+          "display": "flex",
+          "align-items": "center",
+          "gap": "12px",
+          "height": "64px",
+          "padding": "0 10px",
+          "border-radius": "14px",
+          "font-size": "15px",
+          "line-height": "20px",
+          "white-space": "nowrap"
+        },
+        "conditions": [],
+        "order": 220.0
+      },
+      "rule_72bd2dfa244d750928e290c800ca31ed": {
+        "id": "rule_72bd2dfa244d750928e290c800ca31ed",
+        "selector": ".nav time",
+        "declarations": {
+          "margin-left": "auto",
+          "color": "#838783",
+          "font-size": "12px"
+        },
+        "conditions": [],
+        "order": 33.0
+      },
+      "rule_734f25ee87360f282c04a6aba0d031ed": {
+        "id": "rule_734f25ee87360f282c04a6aba0d031ed",
+        "selector": ".n-sub",
+        "declarations": {
+          "padding-left": "36px"
+        },
+        "conditions": [],
+        "order": 258.0
+      },
+      "rule_7428420a3f1d4fbb290fa5cb3ede31ed": {
+        "id": "rule_7428420a3f1d4fbb290fa5cb3ede31ed",
+        "selector": ".brand",
+        "declarations": {
+          "height": "74px",
+          "padding": "0 10px",
+          "font-size": "19px",
+          "font-weight": "650",
+          "letter-spacing": "-.7px"
+        },
+        "conditions": [],
+        "order": 55.0
+      },
+      "rule_75da8c9d045e8f9e28c8fa2d318c31ed": {
+        "id": "rule_75da8c9d045e8f9e28c8fa2d318c31ed",
+        "selector": ".nav time",
+        "declarations": {
+          "margin-left": "auto",
+          "color": "#838783",
+          "font-size": "12px"
+        },
+        "conditions": [],
+        "order": 8.0
+      },
+      "rule_75f87fb10229baa52a7c7ebb958231ed": {
+        "id": "rule_75f87fb10229baa52a7c7ebb958231ed",
+        "selector": ".n-item",
+        "declarations": {
+          "height": "34px",
+          "padding": "0 10px",
+          "display": "flex",
+          "align-items": "center",
+          "gap": "10px",
+          "border-radius": "9px",
+          "color": "var(--n-text)"
+        },
+        "conditions": [],
+        "order": 116.0
+      },
+      "rule_77eefe0bef1e48922c04a6ac1e1431ed": {
+        "id": "rule_77eefe0bef1e48922c04a6ac1e1431ed",
+        "selector": ".n-file",
+        "declarations": {
+          "height": "44px",
+          "border-bottom": "1px solid var(--color-line)"
+        },
+        "conditions": [],
+        "order": 292.0
+      },
+      "rule_77f317db3d8725212b472a4e48ba31ed": {
+        "id": "rule_77f317db3d8725212b472a4e48ba31ed",
+        "selector": ".n-top",
+        "declarations": {
+          "height": "76px",
+          "padding": "0 32px",
+          "font-size": "15px"
+        },
+        "conditions": [],
+        "order": 192.0
+      },
+      "rule_78252c7fe5ca24e22c04a6ac359431ed": {
+        "id": "rule_78252c7fe5ca24e22c04a6ac359431ed",
+        "selector": ".n-phone .n-side .n-acts,.n-phone .n-acts",
+        "declarations": {
+          "opacity": "1"
+        },
+        "conditions": [],
+        "order": 300.0
+      },
+      "rule_7837400f37d32a392b472a4e77aa31ed": {
+        "id": "rule_7837400f37d32a392b472a4e77aa31ed",
+        "selector": ".n-opt",
+        "declarations": {
+          "min-height": "54px",
+          "padding": "10px 12px",
+          "font-size": "16px",
+          "gap": "14px"
+        },
+        "conditions": [],
+        "order": 200.0
+      },
+      "rule_795c0fcb113e37aa29d4abbfc64431ed": {
+        "id": "rule_795c0fcb113e37aa29d4abbfc64431ed",
+        "selector": ".ask-last",
+        "declarations": {
+          "border-bottom": "1px solid var(--color-line)"
+        },
+        "conditions": [],
+        "order": 79.0
+      },
+      "rule_7a1e17190ece269f2c04a6ab6a0631ed": {
+        "id": "rule_7a1e17190ece269f2c04a6ab6a0631ed",
+        "selector": ".n-new circle",
+        "declarations": {
+          "fill": "transparent"
+        },
+        "conditions": [],
+        "order": 245.0
+      },
+      "rule_7dfe24baba24094429f12dc4ddc831ed": {
+        "id": "rule_7dfe24baba24094429f12dc4ddc831ed",
+        "selector": ".pro .msg",
+        "declarations": {
+          "font-size": "15px",
+          "line-height": "23px",
+          "padding": "9px 14px",
+          "max-width": "520px"
+        },
+        "conditions": [],
+        "order": 99.0
+      },
+      "rule_7eb021a6162a13d12c04a6abef1a31ed": {
+        "id": "rule_7eb021a6162a13d12c04a6abef1a31ed",
+        "selector": ".n-dock",
+        "declarations": {
+          "padding": "22px 12px 12px"
+        },
+        "conditions": [],
+        "order": 279.0
+      },
+      "rule_80200a1e6867a86f2ad6d8d22de631ed": {
+        "id": "rule_80200a1e6867a86f2ad6d8d22de631ed",
+        "selector": ".n-ask",
+        "declarations": {
+          "font-size": "28px",
+          "line-height": "36px",
+          "font-weight": "500",
+          "letter-spacing": "-.5px",
+          "margin": "20px 0 28px"
+        },
+        "conditions": [],
+        "order": 149.0
+      },
+      "rule_80501fb322715dbd29f12dc4aed231ed": {
+        "id": "rule_80501fb322715dbd29f12dc4aed231ed",
+        "selector": ".pro .mark",
+        "declarations": {
+          "gap": "2px",
+          "height": "14px"
+        },
+        "conditions": [],
+        "order": 88.0
+      },
+      "rule_808063392d7376d328e290c827ee31ed": {
+        "id": "rule_808063392d7376d328e290c827ee31ed",
+        "selector": ".step",
+        "declarations": {
+          "height": "44px",
+          "color": "#535953"
+        },
+        "conditions": [],
+        "order": 43.0
+      },
+      "rule_811264af9e1973922c04a6abc7f431ed": {
+        "id": "rule_811264af9e1973922c04a6abc7f431ed",
+        "selector": ".n-thread",
+        "declarations": {
+          "justify-content": "flex-end",
+          "padding-bottom": "32px"
+        },
+        "conditions": [],
+        "order": 268.0
+      },
+      "rule_821d737bc05621642ad6d6b06e8831ed": {
+        "id": "rule_821d737bc05621642ad6d6b06e8831ed",
+        "selector": ".n-panel",
+        "declarations": {
+          "width": "304px",
+          "border-left": "1px solid var(--n-line)",
+          "padding": "28px 20px",
+          "display": "flex",
+          "flex-direction": "column"
+        },
+        "conditions": [],
+        "order": 140.0
+      },
+      "rule_83a1c3da0f2657c028c8fa2d50e031ed": {
+        "id": "rule_83a1c3da0f2657c028c8fa2d50e031ed",
+        "selector": ".step",
+        "declarations": {
+          "height": "44px",
+          "color": "#535953"
+        },
+        "conditions": [],
+        "order": 18.0
+      },
+      "rule_83cfbd7209008cef2a7c7ebbbca631ed": {
+        "id": "rule_83cfbd7209008cef2a7c7ebbbca631ed",
+        "selector": ".n-work",
+        "declarations": {
+          "display": "flex",
+          "align-items": "center",
+          "gap": "8px",
+          "margin-top": "22px",
+          "color": "var(--n-sub)"
+        },
+        "conditions": [],
+        "order": 126.0
+      },
+      "rule_83ff80c534041b95290fa5cb660231ed": {
+        "id": "rule_83ff80c534041b95290fa5cb660231ed",
+        "selector": ".by",
+        "declarations": {
+          "font-weight": "600",
+          "font-size": "15px",
+          "margin-top": "35px"
+        },
+        "conditions": [],
+        "order": 65.0
+      },
+      "rule_85b431cce66730e42c04a6ac3d6831ed": {
+        "id": "rule_85b431cce66730e42c04a6ac3d6831ed",
+        "selector": ".n-phone .n-sub",
+        "declarations": {
+          "padding-left": "42px"
+        },
+        "conditions": [],
+        "order": 302.0
+      },
+      "rule_85c6549a34ae26ab2b472a4e7f7e31ed": {
+        "id": "rule_85c6549a34ae26ab2b472a4e7f7e31ed",
+        "selector": ".n-field",
+        "declarations": {
+          "margin-top": "16px",
+          "height": "54px",
+          "font-size": "16px",
+          "border-radius": "16px"
+        },
+        "conditions": [],
+        "order": 202.0
+      },
+      "rule_86ef1c5816a93e4429d4abbfc64831ed": {
+        "id": "rule_86ef1c5816a93e4429d4abbfc64831ed",
+        "selector": ".ask-why",
+        "declarations": {
+          "font-size": "13px",
+          "color": "var(--color-text-subtle)"
+        },
+        "conditions": [],
+        "order": 81.0
+      },
+      "rule_87a118960f65d2f12c04a6ab71da31ed": {
+        "id": "rule_87a118960f65d2f12c04a6ab71da31ed",
+        "selector": ".n-sec",
+        "declarations": {
+          "margin-top": "24px",
+          "height": "32px",
+          "font-size": "12px",
+          "font-weight": "500"
+        },
+        "conditions": [],
+        "order": 247.0
+      },
+      "rule_89e556da05d1e2b92c04a6ab912a31ed": {
+        "id": "rule_89e556da05d1e2b92c04a6ab912a31ed",
+        "selector": ".n-mate.n-on",
+        "declarations": {
+          "background": "#ffffff0f"
+        },
+        "conditions": [],
+        "order": 255.0
+      },
+      "rule_8a73314e867e336f28c8fa2d21e631ed": {
+        "id": "rule_8a73314e867e336f28c8fa2d21e631ed",
+        "selector": ".brand",
+        "declarations": {
+          "height": "74px",
+          "padding": "0 10px",
+          "font-size": "19px",
+          "font-weight": "650",
+          "letter-spacing": "-.7px"
+        },
+        "conditions": [],
+        "order": 5.0
+      },
+      "rule_8a9ee2c680c8b6162a7c7ebb85dc31ed": {
+        "id": "rule_8a9ee2c680c8b6162a7c7ebb85dc31ed",
+        "selector": ".n-app *",
+        "declarations": {
+          "box-sizing": "border-box"
+        },
+        "conditions": [],
+        "order": 113.0
+      },
+      "rule_8acef77ea2fccb2c290fa5cb2f3831ed": {
+        "id": "rule_8acef77ea2fccb2c290fa5cb2f3831ed",
+        "selector": ".app",
+        "declarations": {
+          "display": "flex",
+          "width": "1360px",
+          "height": "860px",
+          "font": "14px Inter,sans-serif",
+          "background": "var(--color-bg)",
+          "color": "var(--color-text)"
+        },
+        "conditions": [],
+        "order": 52.0
+      },
+      "rule_8bc51bfbb34d4ec629f12dc4ed7c31ed": {
+        "id": "rule_8bc51bfbb34d4ec629f12dc4ed7c31ed",
+        "selector": ".pro .ask-title",
+        "declarations": {
+          "font-size": "15px",
+          "line-height": "24px",
+          "margin-bottom": "10px"
+        },
+        "conditions": [],
+        "order": 109.0
+      },
+      "rule_8c8763676d3d2f6b2c04a6ac163e31ed": {
+        "id": "rule_8c8763676d3d2f6b2c04a6ac163e31ed",
+        "selector": ".n-tabs",
+        "declarations": {
+          "font-size": "13px"
+        },
+        "conditions": [],
+        "order": 289.0
+      },
+      "rule_8ca9baf7bfe7d0922b472a4e391431ed": {
+        "id": "rule_8ca9baf7bfe7d0922b472a4e391431ed",
+        "selector": ".n-head",
+        "declarations": {
+          "height": "76px",
+          "font-size": "17px"
+        },
+        "conditions": [],
+        "order": 189.0
+      },
+      "rule_8f393d80326bd3e52c0c284d580231ed": {
+        "id": "rule_8f393d80326bd3e52c0c284d580231ed",
+        "selector": ".n-past",
+        "declarations": {
+          "display": "flex",
+          "flex-direction": "column"
+        },
+        "conditions": [],
+        "order": 309.0
+      },
+      "rule_90b4b8768ce995002c04a6ab5a6031ed": {
+        "id": "rule_90b4b8768ce995002c04a6ab5a6031ed",
+        "selector": ".n-head",
+        "declarations": {
+          "height": "68px",
+          "font-size": "15px",
+          "gap": "10px"
+        },
+        "conditions": [],
+        "order": 242.0
+      },
+      "rule_92944a4738048c7529f12dc4ce2231ed": {
+        "id": "rule_92944a4738048c7529f12dc4ce2231ed",
+        "selector": ".pro .top b",
+        "declarations": {
+          "font-weight": "600"
+        },
+        "conditions": [],
+        "order": 96.0
+      },
+      "rule_9356529394f5638a2c04a6abe74431ed": {
+        "id": "rule_9356529394f5638a2c04a6abe74431ed",
+        "selector": ".n-tools",
+        "declarations": {
+          "font-size": "13px",
+          "color": "var(--color-text-muted)"
+        },
+        "conditions": [],
+        "order": 276.0
+      },
+      "rule_9433f33133d04b9d290fa5cb855231ed": {
+        "id": "rule_9433f33133d04b9d290fa5cb855231ed",
+        "selector": ".mark",
+        "declarations": {
+          "display": "flex",
+          "gap": "3px",
+          "align-items": "center",
+          "height": "26px"
+        },
+        "conditions": [],
+        "order": 73.0
+      },
+      "rule_961a86ce0efbbc932b472a4eae6e31ed": {
+        "id": "rule_961a86ce0efbbc932b472a4eae6e31ed",
+        "selector": ".n-tabs",
+        "declarations": {
+          "margin-top": "22px"
+        },
+        "conditions": [],
+        "order": 210.0
+      },
+      "rule_963870e9add234722bb59bb6de5431ed": {
+        "id": "rule_963870e9add234722bb59bb6de5431ed",
+        "selector": ".n-sub>span",
+        "declarations": {
+          "overflow": "hidden",
+          "text-overflow": "ellipsis",
+          "white-space": "nowrap"
+        },
+        "conditions": [],
+        "order": 234.0
+      },
+      "rule_969848495fca3df62aff3db08c1c31ed": {
+        "id": "rule_969848495fca3df62aff3db08c1c31ed",
+        "selector": ".n-text",
+        "declarations": {
+          "font-size": "15px",
+          "line-height": "24px",
+          "margin-top": "18px"
+        },
+        "conditions": [],
+        "order": 155.0
+      },
+      "rule_97413937f48ba0e32b07eaf91c0e31ed": {
+        "id": "rule_97413937f48ba0e32b07eaf91c0e31ed",
+        "selector": ".n-phone .n-q",
+        "declarations": {
+          "font-size": "17px"
+        },
+        "conditions": [],
+        "order": 172.0
+      },
+      "rule_97535295a62ced5228e290c7f8f431ed": {
+        "id": "rule_97535295a62ced5228e290c7f8f431ed",
+        "selector": ".brand",
+        "declarations": {
+          "height": "74px",
+          "padding": "0 10px",
+          "font-size": "19px",
+          "font-weight": "650",
+          "letter-spacing": "-.7px"
+        },
+        "conditions": [],
+        "order": 30.0
+      },
+      "rule_984c5d60bdfe73942c0c284d408831ed": {
+        "id": "rule_984c5d60bdfe73942c0c284d408831ed",
+        "selector": ".n-mate p",
+        "declarations": {
+          "width": "auto"
+        },
+        "conditions": [],
+        "order": 304.0
+      },
+      "rule_98dcba0525bdb6362aff3db0b33c31ed": {
+        "id": "rule_98dcba0525bdb6362aff3db0b33c31ed",
+        "selector": ".n-del",
+        "declarations": {
+          "background": "#e5735f1f"
+        },
+        "conditions": [],
+        "order": 163.0
+      },
+      "rule_9907a17e84ecb7c82b54a7f294d031ed": {
+        "id": "rule_9907a17e84ecb7c82b54a7f294d031ed",
+        "selector": ".n-main .n-pill>svg",
+        "declarations": {
+          "width": "36px",
+          "height": "36px",
+          "padding": "8px",
+          "border-radius": "50%",
+          "background": "var(--color-hover)"
+        },
+        "conditions": [],
+        "order": 225.0
+      },
+      "rule_9967b8d2aefce59c29f12dc4975831ed": {
+        "id": "rule_9967b8d2aefce59c29f12dc4975831ed",
+        "selector": ".pro",
+        "declarations": {
+          "font": "13px/18px Inter,sans-serif"
+        },
+        "conditions": [],
+        "order": 83.0
+      },
+      "rule_99978c59a0c6fee228e290c8107431ed": {
+        "id": "rule_99978c59a0c6fee228e290c8107431ed",
+        "selector": ".chat",
+        "declarations": {
+          "width": "742px",
+          "align-self": "center",
+          "display": "flex",
+          "flex-direction": "column",
+          "flex": "1",
+          "padding": "42px 0 30px"
+        },
+        "conditions": [],
+        "order": 38.0
+      },
+      "rule_9a39840e038df4692c04a6abb84a31ed": {
+        "id": "rule_9a39840e038df4692c04a6abb84a31ed",
+        "selector": ".n-side .n-acts.n-show",
+        "declarations": {
+          "opacity": "1"
+        },
+        "conditions": [],
+        "order": 263.0
+      },
+      "rule_9b0521aab888961c290fa5cb565831ed": {
+        "id": "rule_9b0521aab888961c290fa5cb565831ed",
+        "selector": ".label",
+        "declarations": {
+          "margin": "29px 12px 10px",
+          "font-size": "12px",
+          "font-weight": "550",
+          "color": "var(--color-text-subtle)"
+        },
+        "conditions": [],
+        "order": 60.0
+      },
+      "rule_9b20929845c18abb2ad6d6b05ede31ed": {
+        "id": "rule_9b20929845c18abb2ad6d6b05ede31ed",
+        "selector": ".n-crumble .n-you",
+        "declarations": {
+          "background": "var(--n-own)",
+          "color": "#24160d",
+          "max-width": "480px"
+        },
+        "conditions": [],
+        "order": 135.0
+      },
+      "rule_9cb7637a88aa1c2728c8fa2d413631ed": {
+        "id": "rule_9cb7637a88aa1c2728c8fa2d413631ed",
+        "selector": ".chat",
+        "declarations": {
+          "width": "742px",
+          "align-self": "center",
+          "display": "flex",
+          "flex-direction": "column",
+          "flex": "1",
+          "padding": "42px 0 30px"
+        },
+        "conditions": [],
+        "order": 13.0
+      },
+      "rule_9cd2dc1286b539162a7c7ebbacfc31ed": {
+        "id": "rule_9cd2dc1286b539162a7c7ebbacfc31ed",
+        "selector": ".n-main",
+        "declarations": {
+          "flex": "1",
+          "position": "relative",
+          "display": "flex",
+          "flex-direction": "column",
+          "align-items": "center",
+          "background": "var(--n-bg)",
+          "border-radius": "12px 0 0 12px"
+        },
+        "conditions": [],
+        "order": 121.0
+      },
+      "rule_9edb5eab6beabc0b2c04a6ac2dbe31ed": {
+        "id": "rule_9edb5eab6beabc0b2c04a6ac2dbe31ed",
+        "selector": ".n-num",
+        "declarations": {
+          "color": "#66666d"
+        },
+        "conditions": [],
+        "order": 297.0
+      },
+      "rule_9eedf73bb03382b22b472a4e603431ed": {
+        "id": "rule_9eedf73bb03382b22b472a4e603431ed",
+        "selector": ".n-text",
+        "declarations": {
+          "font-size": "16px",
+          "line-height": "27px"
+        },
+        "conditions": [],
+        "order": 197.0
+      },
+      "rule_9ff2bcf892ddafc329d4abbfbe6e31ed": {
+        "id": "rule_9ff2bcf892ddafc329d4abbfbe6e31ed",
+        "selector": ".ask",
+        "declarations": {
+          "margin": "12px 0 0",
+          "display": "flex",
+          "flex-direction": "column"
+        },
+        "conditions": [],
+        "order": 76.0
+      },
+      "rule_a07b8884312da6ef29f12dc4e5a631ed": {
+        "id": "rule_a07b8884312da6ef29f12dc4e5a631ed",
+        "selector": ".pro .compose .row",
+        "declarations": {
+          "gap": "8px"
+        },
+        "conditions": [],
+        "order": 106.0
+      },
+      "rule_a13d945493dca7442c04a6ac0e6831ed": {
+        "id": "rule_a13d945493dca7442c04a6ac0e6831ed",
+        "selector": ".n-psec",
+        "declarations": {
+          "margin": "30px 0 4px",
+          "font-size": "12px",
+          "font-weight": "500"
+        },
+        "conditions": [],
+        "order": 286.0
+      },
+      "rule_a14e282239c65c032b472a4e296e31ed": {
+        "id": "rule_a14e282239c65c032b472a4e296e31ed",
+        "selector": ".n-add",
+        "declarations": {
+          "background": "var(--color-diff-add)"
+        },
+        "conditions": [],
+        "order": 186.0
+      },
+      "rule_a52691d4af53fae428e290c8184831ed": {
+        "id": "rule_a52691d4af53fae428e290c8184831ed",
+        "selector": ".by",
+        "declarations": {
+          "font-weight": "600",
+          "font-size": "15px",
+          "margin-top": "35px"
+        },
+        "conditions": [],
+        "order": 40.0
+      },
+      "rule_a5dfaef5bc4b4fd62c0c284d485c31ed": {
+        "id": "rule_a5dfaef5bc4b4fd62c0c284d485c31ed",
+        "selector": ".n-app .n-brief+.n-work,.n-app .n-you+.n-work",
+        "declarations": {
+          "margin-top": "28px !important"
+        },
+        "conditions": [],
+        "order": 306.0
+      },
+      "rule_a6f68d5fa051d51629f12dc4a6fc31ed": {
+        "id": "rule_a6f68d5fa051d51629f12dc4a6fc31ed",
+        "selector": ".pro .side",
+        "declarations": {
+          "width": "248px",
+          "padding": "0 10px 10px"
+        },
+        "conditions": [],
+        "order": 85.0
+      },
+      "rule_a7c8899b1c38e07b2c04a6abc01e31ed": {
+        "id": "rule_a7c8899b1c38e07b2c04a6abc01e31ed",
+        "selector": ".n-dots i",
+        "declarations": {
+          "display": "none"
+        },
+        "conditions": [],
+        "order": 265.0
+      },
+      "rule_a80cc7cf1a94f3232c04a6abdf6e31ed": {
+        "id": "rule_a80cc7cf1a94f3232c04a6abdf6e31ed",
+        "selector": ".n-text",
+        "declarations": {
+          "font-size": "15px",
+          "line-height": "25px"
+        },
+        "conditions": [],
+        "order": 273.0
+      },
+      "rule_aa9aa2bb93b3f3a928c8fa2d608a31ed": {
+        "id": "rule_aa9aa2bb93b3f3a928c8fa2d608a31ed",
+        "selector": ".mark",
+        "declarations": {
+          "display": "flex",
+          "gap": "3px",
+          "align-items": "center",
+          "height": "26px"
+        },
+        "conditions": [],
+        "order": 23.0
+      },
+      "rule_aab81dd38d8c24a02a7c7ebbd42031ed": {
+        "id": "rule_aab81dd38d8c24a02a7c7ebbd42031ed",
+        "selector": ".n-why",
+        "declarations": {
+          "font-size": "13px",
+          "line-height": "18px",
+          "color": "var(--n-sub)"
+        },
+        "conditions": [],
+        "order": 131.0
+      },
+      "rule_aae86065b1b3abc6290fa5cb7d7c31ed": {
+        "id": "rule_aae86065b1b3abc6290fa5cb7d7c31ed",
+        "selector": ".compose",
+        "declarations": {
+          "box-shadow": "0 3px 12px #17291a0b",
+          "border-radius": "20px",
+          "padding": "19px 15px 13px 19px",
+          "border": "1px solid var(--color-line-strong)"
+        },
+        "conditions": [],
+        "order": 70.0
+      },
+      "rule_aaf7d3db4cda40552ad6d6b0860231ed": {
+        "id": "rule_aaf7d3db4cda40552ad6d6b0860231ed",
+        "selector": ".n-act p",
+        "declarations": {
+          "margin": "0",
+          "font-size": "13px",
+          "line-height": "18px",
+          "color": "var(--n-sub)"
+        },
+        "conditions": [],
+        "order": 145.0
+      },
+      "rule_ac09c7a1380c547b28e290c7f11e31ed": {
+        "id": "rule_ac09c7a1380c547b28e290c7f11e31ed",
+        "selector": ".app",
+        "declarations": {
+          "display": "flex",
+          "width": "1360px",
+          "height": "860px",
+          "background": "white",
+          "color": "#242824",
+          "font": "14px Inter,sans-serif"
+        },
+        "conditions": [],
+        "order": 27.0
+      },
+      "rule_acb335fa88da39242b472a4e9ec831ed": {
+        "id": "rule_acb335fa88da39242b472a4e9ec831ed",
+        "selector": ".n-main .n-pill",
+        "declarations": {
+          "width": "720px !important",
+          "height": "60px",
+          "border-radius": "30px",
+          "padding": "0 14px 0 20px",
+          "margin-bottom": "36px !important",
+          "font-size": "16px"
+        },
+        "conditions": [],
+        "order": 207.0
+      },
+      "rule_acdee7b62ff2b8032bb59bb6ceae31ed": {
+        "id": "rule_acdee7b62ff2b8032bb59bb6ceae31ed",
+        "selector": ".n-acts",
+        "declarations": {
+          "display": "flex",
+          "align-items": "center",
+          "gap": "4px",
+          "margin-left": "auto"
+        },
+        "conditions": [],
+        "order": 231.0
+      },
+      "rule_ade7ac62716b300c2b07eaf9143831ed": {
+        "id": "rule_ade7ac62716b300c2b07eaf9143831ed",
+        "selector": ".n-phone .n-you,.n-phone .n-bub",
+        "declarations": {
+          "font-size": "16px",
+          "max-width": "318px"
+        },
+        "conditions": [],
+        "order": 169.0
+      },
+      "rule_ae9bfb378bf152e22c04a6ab895431ed": {
+        "id": "rule_ae9bfb378bf152e22c04a6ab895431ed",
+        "selector": ".n-mate p",
+        "declarations": {
+          "margin-top": "0",
+          "font-weight": "400",
+          "font-size": "12.5px"
+        },
+        "conditions": [],
+        "order": 252.0
+      },
+      "rule_aeac12ecd2c270812b102c7d5a9a31ed": {
+        "id": "rule_aeac12ecd2c270812b102c7d5a9a31ed",
+        "selector": ".n-row.n-slim",
+        "declarations": {
+          "min-height": "48px"
+        },
+        "conditions": [],
+        "order": 179.0
+      },
+      "rule_af29a662009fa77028c8fa2d124031ed": {
+        "id": "rule_af29a662009fa77028c8fa2d124031ed",
+        "selector": ".app",
+        "declarations": {
+          "display": "flex",
+          "width": "1360px",
+          "height": "860px",
+          "background": "white",
+          "color": "#242824",
+          "font": "14px Inter,sans-serif"
+        },
+        "conditions": [],
+        "order": 2.0
+      },
+      "rule_affe44e4da8aa3e02b6c6b93b0c031ed": {
+        "id": "rule_affe44e4da8aa3e02b6c6b93b0c031ed",
+        "selector": ".n-btn.n-main-btn",
+        "declarations": {
+          "background": "var(--color-text)",
+          "color": "var(--color-bg)",
+          "font-weight": "500"
+        },
+        "conditions": [],
+        "order": 228.0
+      },
+      "rule_b0de297b81ad009a2c04a6aba8a431ed": {
+        "id": "rule_b0de297b81ad009a2c04a6aba8a431ed",
+        "selector": ".n-acts>div",
+        "declarations": {
+          "width": "26px",
+          "height": "26px"
+        },
+        "conditions": [],
+        "order": 260.0
+      },
+      "rule_b16d902e0acb943028c8fa2d396031ed": {
+        "id": "rule_b16d902e0acb943028c8fa2d396031ed",
+        "selector": ".label",
+        "declarations": {
+          "margin": "29px 12px 10px",
+          "color": "#797e79",
+          "font-size": "12px",
+          "font-weight": "550"
+        },
+        "conditions": [],
+        "order": 10.0
+      },
+      "rule_b18b43260354bea72a7c7ebb9d5631ed": {
+        "id": "rule_b18b43260354bea72a7c7ebb9d5631ed",
+        "selector": ".n-item small,.n-sec small",
+        "declarations": {
+          "margin-left": "auto",
+          "font-size": "12px",
+          "color": "var(--n-sub)"
+        },
+        "conditions": [],
+        "order": 118.0
+      },
+      "rule_b1bb56993e686b8d290fa5cb46b231ed": {
+        "id": "rule_b1bb56993e686b8d290fa5cb46b231ed",
+        "selector": ".nav",
+        "declarations": {
+          "height": "39px",
+          "border-radius": "var(--radius-control)",
+          "color": "var(--color-text-muted)",
+          "padding": "0 var(--space-3)"
+        },
+        "conditions": [],
+        "order": 57.0
+      },
+      "rule_b371c398e98b44542c04a6ac25e831ed": {
+        "id": "rule_b371c398e98b44542c04a6ac25e831ed",
+        "selector": ".n-code",
+        "declarations": {
+          "line-height": "24px"
+        },
+        "conditions": [],
+        "order": 294.0
+      },
+      "rule_b3821a56321211232b472a4e508e31ed": {
+        "id": "rule_b3821a56321211232b472a4e508e31ed",
+        "selector": ".n-you,.n-bub,.n-brief",
+        "declarations": {
+          "font-size": "16px",
+          "line-height": "25px",
+          "padding": "12px 18px",
+          "border-radius": "22px"
+        },
+        "conditions": [],
+        "order": 194.0
+      },
+      "rule_b74aff13a7e5241e29f12dc4c64c31ed": {
+        "id": "rule_b74aff13a7e5241e29f12dc4c64c31ed",
+        "selector": ".pro .selected",
+        "declarations": {
+          "color": "var(--color-text)",
+          "font-weight": "500"
+        },
+        "conditions": [],
+        "order": 93.0
+      },
+      "rule_b77ac398a9efcb1c28e290c8379831ed": {
+        "id": "rule_b77ac398a9efcb1c28e290c8379831ed",
+        "selector": ".mark",
+        "declarations": {
+          "display": "flex",
+          "gap": "3px",
+          "align-items": "center",
+          "height": "26px"
+        },
+        "conditions": [],
+        "order": 48.0
+      },
+      "rule_b9812927bdb9313e29f12dc4ddcc31ed": {
+        "id": "rule_b9812927bdb9313e29f12dc4ddcc31ed",
+        "selector": ".pro .step",
+        "declarations": {
+          "height": "38px",
+          "gap": "10px"
+        },
+        "conditions": [],
+        "order": 101.0
+      },
+      "rule_ba43353317411e132c04a6abf6ee31ed": {
+        "id": "rule_ba43353317411e132c04a6abf6ee31ed",
+        "selector": ".n-opt",
+        "declarations": {
+          "min-height": "52px",
+          "font-size": "15px",
+          "border-radius": "0",
+          "border-top": "1px solid var(--color-line)",
+          "margin": "0 12px",
+          "padding": "10px 0"
+        },
+        "conditions": [],
+        "order": 281.0
+      },
+      "rule_bd752929a35e25a72aff3db0a39631ed": {
+        "id": "rule_bd752929a35e25a72aff3db0a39631ed",
+        "selector": ".n-num",
+        "declarations": {
+          "width": "46px",
+          "padding-right": "14px",
+          "text-align": "right",
+          "color": "var(--n-sub)",
+          "flex": "none"
+        },
+        "conditions": [],
+        "order": 160.0
+      },
+      "rule_be4c317522a786db28e290c8089e31ed": {
+        "id": "rule_be4c317522a786db28e290c8089e31ed",
+        "selector": ".label",
+        "declarations": {
+          "margin": "29px 12px 10px",
+          "color": "#797e79",
+          "font-size": "12px",
+          "font-weight": "550"
+        },
+        "conditions": [],
+        "order": 35.0
+      },
+      "rule_bef7662e8d76006c2b472a4ecdb831ed": {
+        "id": "rule_bef7662e8d76006c2b472a4ecdb831ed",
+        "selector": ".n-code",
+        "declarations": {
+          "line-height": "25px"
+        },
+        "conditions": [],
+        "order": 215.0
+      },
+      "rule_bfbdd4aa0acfbfe12b54a7f28cfa31ed": {
+        "id": "rule_bfbdd4aa0acfbfe12b54a7f28cfa31ed",
+        "selector": ".n-dots",
+        "declarations": {
+          "display": "flex",
+          "gap": "3px",
+          "margin-left": "auto"
+        },
+        "conditions": [],
+        "order": 222.0
+      },
+      "rule_c1695b29353936b52b472a4e8f2231ed": {
+        "id": "rule_c1695b29353936b52b472a4e8f2231ed",
+        "selector": ".n-start",
+        "declarations": {
+          "width": "768px",
+          "margin-top": "330px"
+        },
+        "conditions": [],
+        "order": 204.0
+      },
+      "rule_c29dd35ef34444bd2b07eaf9049231ed": {
+        "id": "rule_c29dd35ef34444bd2b07eaf9049231ed",
+        "selector": ".n-phone .n-bar",
+        "declarations": {
+          "height": "48px",
+          "display": "flex",
+          "align-items": "center",
+          "justify-content": "space-between",
+          "font-size": "17px",
+          "font-weight": "600"
+        },
+        "conditions": [],
+        "order": 166.0
+      },
+      "rule_c3306c630990def32c04a6ab79ae31ed": {
+        "id": "rule_c3306c630990def32c04a6ab79ae31ed",
+        "selector": ".n-round path",
+        "declarations": {
+          "stroke": "var(--color-text-muted)"
+        },
+        "conditions": [],
+        "order": 249.0
+      },
+      "rule_c34281d85123c02a2b102c7d52c431ed": {
+        "id": "rule_c34281d85123c02a2b102c7d52c431ed",
+        "selector": ".n-row",
+        "declarations": {
+          "display": "flex",
+          "align-items": "center",
+          "gap": "14px",
+          "min-height": "64px",
+          "padding": "0 8px",
+          "font-size": "17px",
+          "line-height": "22px"
+        },
+        "conditions": [],
+        "order": 176.0
+      },
+      "rule_c5103e50bf123ad029f12dc4e5a031ed": {
+        "id": "rule_c5103e50bf123ad029f12dc4e5a031ed",
+        "selector": ".pro .green.row",
+        "declarations": {
+          "gap": "6px",
+          "color": "var(--color-text-muted)"
+        },
+        "conditions": [],
+        "order": 103.0
+      },
+      "rule_c7d2068011fc1bb52c04a6abfec231ed": {
+        "id": "rule_c7d2068011fc1bb52c04a6abfec231ed",
+        "selector": ".n-ask",
+        "declarations": {
+          "font-size": "28px",
+          "letter-spacing": "-.6px"
+        },
+        "conditions": [],
+        "order": 283.0
+      },
+      "rule_c7e45f5eba26d8f42b472a4e19c831ed": {
+        "id": "rule_c7e45f5eba26d8f42b472a4e19c831ed",
+        "selector": ".n-crumble",
+        "declarations": {
+          "--n-own": "var(--color-assistant)"
+        },
+        "conditions": [],
+        "order": 183.0
+      },
+      "rule_c81674f46fabcb7d2c04a6ac1e1231ed": {
+        "id": "rule_c81674f46fabcb7d2c04a6ac1e1231ed",
+        "selector": ".n-run",
+        "declarations": {
+          "background": "var(--color-code)",
+          "border": "1px solid var(--color-line)",
+          "border-radius": "12px",
+          "height": "46px"
+        },
+        "conditions": [],
+        "order": 291.0
+      },
+      "rule_c8388982bc72a4d42b472a4e40e831ed": {
+        "id": "rule_c8388982bc72a4d42b472a4e40e831ed",
+        "selector": ".n-sec",
+        "declarations": {
+          "margin-top": "30px",
+          "height": "36px"
+        },
+        "conditions": [],
+        "order": 191.0
+      },
+      "rule_cc1370b42bc84ab528e290c82fc231ed": {
+        "id": "rule_cc1370b42bc84ab528e290c82fc231ed",
+        "selector": ".compose",
+        "declarations": {
+          "border": "1px solid #dadeda",
+          "box-shadow": "0 3px 12px #17291a0b",
+          "border-radius": "20px",
+          "padding": "19px 15px 13px 19px"
+        },
+        "conditions": [],
+        "order": 45.0
+      },
+      "rule_ccc8011530c4e38f2c0c284d67a631ed": {
+        "id": "rule_ccc8011530c4e38f2c0c284d67a631ed",
+        "selector": ".n-past .n-when.n-first",
+        "declarations": {
+          "margin-top": "0"
+        },
+        "conditions": [],
+        "order": 311.0
+      },
+      "rule_cdb319ad6ecaa4712ad6d8d235ba31ed": {
+        "id": "rule_cdb319ad6ecaa4712ad6d8d235ba31ed",
+        "selector": ".n-tools",
+        "declarations": {
+          "display": "flex",
+          "align-items": "center",
+          "gap": "18px",
+          "margin-top": "26px",
+          "font-size": "14px",
+          "color": "var(--n-text)"
+        },
+        "conditions": [],
+        "order": 151.0
+      },
+      "rule_cde36c3c25ca518f29f12dc4b6a631ed": {
+        "id": "rule_cde36c3c25ca518f29f12dc4b6a631ed",
+        "selector": ".pro .bar:nth-child(2)",
+        "declarations": {
+          "height": "14px !important"
+        },
+        "conditions": [],
+        "order": 90.0
+      },
+      "rule_cea5683c98b447b42c04a6abcfc831ed": {
+        "id": "rule_cea5683c98b447b42c04a6abcfc831ed",
+        "selector": ".n-bub",
+        "declarations": {
+          "margin-top": "4px",
+          "max-width": "560px"
+        },
+        "conditions": [],
+        "order": 270.0
+      },
+      "rule_cf30d76f0dd3430228c8fa2d58b431ed": {
+        "id": "rule_cf30d76f0dd3430228c8fa2d58b431ed",
+        "selector": ".compose",
+        "declarations": {
+          "border": "1px solid #dadeda",
+          "box-shadow": "0 3px 12px #17291a0b",
+          "border-radius": "20px",
+          "padding": "19px 15px 13px 19px"
+        },
+        "conditions": [],
+        "order": 20.0
+      },
+      "rule_cf5e80e70bafac092a7c7ebbcc4a31ed": {
+        "id": "rule_cf5e80e70bafac092a7c7ebbcc4a31ed",
+        "selector": ".n-q",
+        "declarations": {
+          "padding": "0 12px 10px",
+          "font-size": "16px",
+          "line-height": "24px",
+          "font-weight": "600",
+          "letter-spacing": "-.1px"
+        },
+        "conditions": [],
+        "order": 128.0
+      },
+      "rule_cf8e9558379317d7290fa5cb6dd631ed": {
+        "id": "rule_cf8e9558379317d7290fa5cb6dd631ed",
+        "selector": ".box",
+        "declarations": {
+          "border": "1px solid #e4e6e3",
+          "border-radius": "13px",
+          "padding": "4px 17px",
+          "margin": "5px 0 7px"
+        },
+        "conditions": [],
+        "order": 67.0
+      },
+      "rule_cfac4686c2fb3d662ad6d6b0765c31ed": {
+        "id": "rule_cfac4686c2fb3d662ad6d6b0765c31ed",
+        "selector": ".n-tab",
+        "declarations": {
+          "padding": "5px 12px",
+          "border-radius": "14px"
+        },
+        "conditions": [],
+        "order": 142.0
+      },
+      "rule_d0f9a660956097fc2c04a6abef1831ed": {
+        "id": "rule_d0f9a660956097fc2c04a6abef1831ed",
+        "selector": ".n-main .n-pill>svg",
+        "declarations": {
+          "box-shadow": "none",
+          "margin": "0 2px 0 6px"
+        },
+        "conditions": [],
+        "order": 278.0
+      },
+      "rule_d1c2c7840d2f406f290fa5cb8d2631ed": {
+        "id": "rule_d1c2c7840d2f406f290fa5cb8d2631ed",
+        "selector": ".small",
+        "declarations": {
+          "font-size": "13px",
+          "color": "var(--color-text-subtle)"
+        },
+        "conditions": [],
+        "order": 75.0
+      },
+      "rule_d2193ab1da902b992bc213be5d6a31ed": {
+        "id": "rule_d2193ab1da902b992bc213be5d6a31ed",
+        "selector": ".n-phone .n-acts>div",
+        "declarations": {
+          "width": "44px",
+          "height": "44px"
+        },
+        "conditions": [],
+        "order": 237.0
+      },
+      "rule_d22b5ffc217eb9182aff3db093f031ed": {
+        "id": "rule_d22b5ffc217eb9182aff3db093f031ed",
+        "selector": ".n-diff",
+        "declarations": {
+          "margin-top": "14px",
+          "background": "#1e1f21",
+          "border-radius": "12px",
+          "overflow": "hidden",
+          "padding-bottom": "8px"
+        },
+        "conditions": [],
+        "order": 157.0
+      },
+      "rule_d3ad955d0f56b8752b472a4eb64231ed": {
+        "id": "rule_d3ad955d0f56b8752b472a4eb64231ed",
+        "selector": ".n-act",
+        "declarations": {
+          "padding": "11px 0",
+          "gap": "13px"
+        },
+        "conditions": [],
+        "order": 212.0
+      },
+      "rule_d4527bd788ae341a2b54a7f2852431ed": {
+        "id": "rule_d4527bd788ae341a2b54a7f2852431ed",
+        "selector": ".n-round",
+        "declarations": {
+          "width": "32px",
+          "height": "32px",
+          "border-radius": "50%",
+          "background": "var(--color-hover)",
+          "display": "flex",
+          "align-items": "center",
+          "justify-content": "center",
+          "margin-left": "auto"
+        },
+        "conditions": [],
+        "order": 219.0
+      },
+      "rule_d4d00d82f5f087052b07eaf9432231ed": {
+        "id": "rule_d4d00d82f5f087052b07eaf9432231ed",
+        "selector": ".n-phone .n-go",
+        "declarations": {
+          "width": "36px",
+          "height": "36px"
+        },
+        "conditions": [],
+        "order": 174.0
+      },
+      "rule_d4e2a600a487f13428e290c800c831ed": {
+        "id": "rule_d4e2a600a487f13428e290c800c831ed",
+        "selector": ".nav",
+        "declarations": {
+          "height": "39px",
+          "padding": "0 12px",
+          "border-radius": "9px",
+          "color": "#444944"
+        },
+        "conditions": [],
+        "order": 32.0
+      },
+      "rule_d5745a57064c93332c04a6aba0ce31ed": {
+        "id": "rule_d5745a57064c93332c04a6aba0ce31ed",
+        "selector": ".n-item>svg",
+        "declarations": {
+          "width": "16px",
+          "height": "16px"
+        },
+        "conditions": [],
+        "order": 257.0
+      },
+      "rule_d60206c384eb0fa128c8fa2d29ba31ed": {
+        "id": "rule_d60206c384eb0fa128c8fa2d29ba31ed",
+        "selector": ".nav",
+        "declarations": {
+          "height": "39px",
+          "padding": "0 12px",
+          "border-radius": "9px",
+          "color": "#444944"
+        },
+        "conditions": [],
+        "order": 7.0
+      },
+      "rule_d621f64b8177c2382a7c7ebb8db031ed": {
+        "id": "rule_d621f64b8177c2382a7c7ebb8db031ed",
+        "selector": ".n-head",
+        "declarations": {
+          "height": "60px",
+          "padding": "0 10px",
+          "display": "flex",
+          "align-items": "center",
+          "gap": "9px",
+          "font-size": "16px",
+          "font-weight": "600",
+          "letter-spacing": "-.2px"
+        },
+        "conditions": [],
+        "order": 115.0
+      },
+      "rule_d651fbcdbc4bcf3e290fa5cb370c31ed": {
+        "id": "rule_d651fbcdbc4bcf3e290fa5cb370c31ed",
+        "selector": ".row,.top,.nav,.brand,.send,.step",
+        "declarations": {
+          "display": "flex",
+          "align-items": "center",
+          "gap": "11px"
+        },
+        "conditions": [],
+        "order": 54.0
+      },
+      "rule_d7546864b2a6420829f12dc4f55031ed": {
+        "id": "rule_d7546864b2a6420829f12dc4f55031ed",
+        "selector": ".pro .ask-tag",
+        "declarations": {
+          "color": "var(--color-text-muted)"
+        },
+        "conditions": [],
+        "order": 111.0
+      },
+      "rule_d846708f8947e3f128c8fa2d413a31ed": {
+        "id": "rule_d846708f8947e3f128c8fa2d413a31ed",
+        "selector": ".by",
+        "declarations": {
+          "font-weight": "600",
+          "font-size": "15px",
+          "margin-top": "35px"
+        },
+        "conditions": [],
+        "order": 15.0
+      },
+      "rule_d8642387872030c02a7c7ebbad0031ed": {
+        "id": "rule_d8642387872030c02a7c7ebbad0031ed",
+        "selector": ".n-thread",
+        "declarations": {
+          "width": "720px",
+          "flex": "1",
+          "display": "flex",
+          "flex-direction": "column",
+          "padding-top": "24px"
+        },
+        "conditions": [],
+        "order": 123.0
+      },
+      "rule_d8943639bbe79bce290fa5cb5e2c31ed": {
+        "id": "rule_d8943639bbe79bce290fa5cb5e2c31ed",
+        "selector": ".main",
+        "declarations": {
+          "flex": "1",
+          "display": "flex",
+          "flex-direction": "column"
+        },
+        "conditions": [],
+        "order": 62.0
+      },
+      "rule_d8b3e6274676b5552ad6d6b05ee231ed": {
+        "id": "rule_d8b3e6274676b5552ad6d6b05ee231ed",
+        "selector": ".n-bub",
+        "declarations": {
+          "align-self": "flex-start",
+          "max-width": "520px",
+          "margin-top": "4px",
+          "background": "#28292c",
+          "border-radius": "18px",
+          "padding": "10px 16px",
+          "font-size": "15px",
+          "line-height": "22px"
+        },
+        "conditions": [],
+        "order": 137.0
+      },
+      "rule_da6aa2386407a0dd2c04a6ac359231ed": {
+        "id": "rule_da6aa2386407a0dd2c04a6ac359231ed",
+        "selector": ".n-fn",
+        "declarations": {
+          "color": "#8cb6e6"
+        },
+        "conditions": [],
+        "order": 299.0
+      },
+      "rule_da7cfbb6b68eb23c2b472a4e6fd831ed": {
+        "id": "rule_da7cfbb6b68eb23c2b472a4e6fd831ed",
+        "selector": ".n-q",
+        "declarations": {
+          "font-size": "18px",
+          "line-height": "26px",
+          "padding-bottom": "14px"
+        },
+        "conditions": [],
+        "order": 199.0
+      },
+      "rule_db8581059048b38529d4abbfc64231ed": {
+        "id": "rule_db8581059048b38529d4abbfc64231ed",
+        "selector": ".ask-option",
+        "declarations": {
+          "display": "flex",
+          "align-items": "center",
+          "gap": "var(--space-3)",
+          "min-height": "52px",
+          "padding": "8px 0",
+          "border-top": "1px solid var(--color-line)",
+          "font-size": "15px",
+          "line-height": "20px",
+          "color": "var(--color-text)"
+        },
+        "conditions": [],
+        "order": 78.0
+      },
+      "rule_dc478dc38d04a6c22c04a6ab623431ed": {
+        "id": "rule_dc478dc38d04a6c22c04a6ab623431ed",
+        "selector": ".n-new",
+        "declarations": {
+          "height": "40px",
+          "padding": "0 10px",
+          "gap": "10px",
+          "border-radius": "10px",
+          "background": "var(--color-hover)",
+          "font-size": "14px",
+          "font-weight": "500"
+        },
+        "conditions": [],
+        "order": 244.0
+      },
+      "rule_de275ef03b99848f29f12dc4ce2631ed": {
+        "id": "rule_de275ef03b99848f29f12dc4ce2631ed",
+        "selector": ".pro .chat",
+        "declarations": {
+          "width": "704px",
+          "padding": "36px 0 24px"
+        },
+        "conditions": [],
+        "order": 98.0
+      },
+      "rule_e16eb24ab3244bf82c0c284d503031ed": {
+        "id": "rule_e16eb24ab3244bf82c0c284d503031ed",
+        "selector": ".n-dock .n-field",
+        "declarations": {
+          "margin-top": "12px"
+        },
+        "conditions": [],
+        "order": 308.0
+      },
+      "rule_e2698c58e8ad30022ad6d8d2261431ed": {
+        "id": "rule_e2698c58e8ad30022ad6d8d2261431ed",
+        "selector": ".n-start",
+        "declarations": {
+          "width": "720px",
+          "margin-top": "248px",
+          "display": "flex",
+          "flex-direction": "column",
+          "align-items": "center"
+        },
+        "conditions": [],
+        "order": 148.0
+      },
+      "rule_e29991c8a3aac1c829f12dc4aed031ed": {
+        "id": "rule_e29991c8a3aac1c829f12dc4aed031ed",
+        "selector": ".pro .brand",
+        "declarations": {
+          "height": "52px",
+          "padding": "0 10px",
+          "gap": "9px",
+          "font-size": "14px",
+          "font-weight": "600",
+          "letter-spacing": "-.1px"
+        },
+        "conditions": [],
+        "order": 87.0
+      },
+      "rule_e2c9e547ada8e62628e290c8201c31ed": {
+        "id": "rule_e2c9e547ada8e62628e290c8201c31ed",
+        "selector": ".box",
+        "declarations": {
+          "border": "1px solid #e4e6e3",
+          "border-radius": "13px",
+          "padding": "4px 17px",
+          "margin": "5px 0 7px"
+        },
+        "conditions": [],
+        "order": 42.0
+      },
+      "rule_e35b9d681d57fc6d2c04a6abc7f231ed": {
+        "id": "rule_e35b9d681d57fc6d2c04a6abc7f231ed",
+        "selector": ".n-top",
+        "declarations": {
+          "height": "68px",
+          "padding": "0 28px",
+          "font-size": "14px"
+        },
+        "conditions": [],
+        "order": 267.0
+      },
+      "rule_e4273a8cb5728398290fa5cb5e3031ed": {
+        "id": "rule_e4273a8cb5728398290fa5cb5e3031ed",
+        "selector": ".msg",
+        "declarations": {
+          "align-self": "flex-end",
+          "padding": "13px 18px",
+          "font-size": "16px",
+          "line-height": "25px",
+          "max-width": "535px",
+          "background": "var(--color-bubble)",
+          "border-radius": "var(--radius-bubble)"
+        },
+        "conditions": [],
+        "order": 64.0
+      },
+      "rule_e442f5b2409bb9772ad6d6b066b631ed": {
+        "id": "rule_e442f5b2409bb9772ad6d6b066b631ed",
+        "selector": ".n-pill",
+        "declarations": {
+          "height": "52px",
+          "padding": "0 10px 0 16px",
+          "display": "flex",
+          "align-items": "center",
+          "gap": "12px",
+          "background": "#28292c",
+          "border": "1px solid var(--n-line)",
+          "border-radius": "26px",
+          "font-size": "15px",
+          "color": "var(--n-mute)"
+        },
+        "conditions": [],
+        "order": 139.0
+      },
+      "rule_e5e944008ff0d3fb28c8fa2d50de31ed": {
+        "id": "rule_e5e944008ff0d3fb28c8fa2d50de31ed",
+        "selector": ".box",
+        "declarations": {
+          "border": "1px solid #e4e6e3",
+          "border-radius": "13px",
+          "padding": "4px 17px",
+          "margin": "5px 0 7px"
+        },
+        "conditions": [],
+        "order": 17.0
+      },
+      "rule_e5f73734884f00fa2a7c7ebbbca431ed": {
+        "id": "rule_e5f73734884f00fa2a7c7ebbbca431ed",
+        "selector": ".n-say",
+        "declarations": {
+          "font-size": "15px",
+          "line-height": "25px",
+          "margin-top": "26px"
+        },
+        "conditions": [],
+        "order": 125.0
+      },
+      "rule_e60fce45b719a2c62b472a4e7f7c31ed": {
+        "id": "rule_e60fce45b719a2c62b472a4e7f7c31ed",
+        "selector": ".n-why",
+        "declarations": {
+          "margin-top": "2px",
+          "line-height": "19px"
+        },
+        "conditions": [],
+        "order": 201.0
+      },
+      "rule_e714959291f3bbbf29d4abbfc64631ed": {
+        "id": "rule_e714959291f3bbbf29d4abbfc64631ed",
+        "selector": ".ask-key",
+        "declarations": {
+          "width": "18px",
+          "text-align": "center",
+          "font-size": "13px",
+          "color": "var(--color-text-subtle)"
+        },
+        "conditions": [],
+        "order": 80.0
+      },
+      "rule_e7fdb7b566b0b48f2c04a6ac3d6631ed": {
+        "id": "rule_e7fdb7b566b0b48f2c04a6ac3d6631ed",
+        "selector": ".n-phone .n-thread",
+        "declarations": {
+          "padding-bottom": "58px"
+        },
+        "conditions": [],
+        "order": 301.0
+      },
+      "rule_e842388989b53d662b472a4ea69c31ed": {
+        "id": "rule_e842388989b53d662b472a4ea69c31ed",
+        "selector": ".n-panel",
+        "declarations": {
+          "width": "348px",
+          "padding": "48px 30px"
+        },
+        "conditions": [],
+        "order": 209.0
+      },
+      "rule_e861ea232d6584452bb59bb6d68231ed": {
+        "id": "rule_e861ea232d6584452bb59bb6d68231ed",
+        "selector": ".n-sub",
+        "declarations": {
+          "padding-left": "40px"
+        },
+        "conditions": [],
+        "order": 233.0
+      },
+      "rule_e8c1c280df1fb9e12aff3db08c1a31ed": {
+        "id": "rule_e8c1c280df1fb9e12aff3db08c1a31ed",
+        "selector": ".n-from",
+        "declarations": {
+          "align-self": "flex-end",
+          "display": "flex",
+          "align-items": "center",
+          "gap": "6px",
+          "margin-bottom": "6px",
+          "font-size": "13px",
+          "color": "var(--n-sub)"
+        },
+        "conditions": [],
+        "order": 154.0
+      },
+      "rule_e976b0f177d028f62b07eaf9143c31ed": {
+        "id": "rule_e976b0f177d028f62b07eaf9143c31ed",
+        "selector": ".n-phone .n-opt",
+        "declarations": {
+          "min-height": "48px",
+          "font-size": "16px"
+        },
+        "conditions": [],
+        "order": 171.0
+      },
+      "rule_e998d4dc27676c8528e290c7f12231ed": {
+        "id": "rule_e998d4dc27676c8528e290c7f12231ed",
+        "selector": ".row,.top,.nav,.brand,.send,.step",
+        "declarations": {
+          "display": "flex",
+          "align-items": "center",
+          "gap": "11px"
+        },
+        "conditions": [],
+        "order": 29.0
+      },
+      "rule_ea2acc84846c66a42c04a6ab912831ed": {
+        "id": "rule_ea2acc84846c66a42c04a6ab912831ed",
+        "selector": ".n-item.n-on",
+        "declarations": {
+          "color": "var(--color-text)",
+          "background": "#ffffff14"
+        },
+        "conditions": [],
+        "order": 254.0
+      },
+      "rule_ec0a9d313086b2d129f12dc4ed7a31ed": {
+        "id": "rule_ec0a9d313086b2d129f12dc4ed7a31ed",
+        "selector": ".pro .dot",
+        "declarations": {
+          "width": "6px",
+          "height": "6px",
+          "margin": "0 5px",
+          "background": "var(--color-success)"
+        },
+        "conditions": [],
+        "order": 108.0
+      },
+      "rule_ecb8abf70108b77a28c8fa2d21e431ed": {
+        "id": "rule_ecb8abf70108b77a28c8fa2d21e431ed",
+        "selector": ".row,.top,.nav,.brand,.send,.step",
+        "declarations": {
+          "display": "flex",
+          "align-items": "center",
+          "gap": "11px"
+        },
+        "conditions": [],
+        "order": 4.0
+      },
+      "rule_ecc6649f7f173ab12a7c7ebb763a31ed": {
+        "id": "rule_ecc6649f7f173ab12a7c7ebb763a31ed",
+        "selector": ".n-app",
+        "declarations": {
+          "--n-bg": "#161718",
+          "--n-side": "#1f2022",
+          "--n-raise": "#232427",
+          "--n-field": "#2d2f32",
+          "--n-line": "#ffffff14",
+          "--n-hover": "#ffffff12",
+          "--n-text": "#f0f0f1",
+          "--n-mute": "#b4b6ba",
+          "--n-sub": "#8d9096",
+          "box-sizing": "border-box",
+          "position": "relative",
+          "display": "flex",
+          "width": "1360px",
+          "height": "860px",
+          "overflow": "hidden",
+          "background": "var(--n-side)",
+          "color": "var(--n-text)",
+          "font": "14px/20px -apple-system,system-ui,sans-serif",
+          "-webkit-font-smoothing": "antialiased"
+        },
+        "conditions": [],
+        "order": 112.0
+      },
+      "rule_ecf66920222b6fb7290fa5cb1f9631ed": {
+        "id": "rule_ecf66920222b6fb7290fa5cb1f9631ed",
+        "selector": "*",
+        "declarations": {
+          "box-sizing": "border-box"
+        },
+        "conditions": [],
+        "order": 51.0
+      },
+      "rule_eecc9921ec4baf6e2c04a6ac0e6c31ed": {
+        "id": "rule_eecc9921ec4baf6e2c04a6ac0e6c31ed",
+        "selector": ".n-st",
+        "declarations": {
+          "width": "8px",
+          "height": "8px",
+          "margin-top": "6px"
+        },
+        "conditions": [],
+        "order": 288.0
+      },
+      "rule_eed13cb13e5158c52b472a4e314231ed": {
+        "id": "rule_eed13cb13e5158c52b472a4e314231ed",
+        "selector": ".n-side",
+        "declarations": {
+          "width": "288px",
+          "padding": "0 14px 18px"
+        },
+        "conditions": [],
+        "order": 188.0
+      },
+      "rule_f12c0189f127d7292b77c3a47d8a31ed": {
+        "id": "rule_f12c0189f127d7292b77c3a47d8a31ed",
+        "selector": ".n-main .n-pill>svg",
+        "declarations": {
+          "width": "20px",
+          "height": "20px",
+          "padding": "0",
+          "margin": "0 8px",
+          "box-shadow": "0 0 0 8px var(--color-hover)"
+        },
+        "conditions": [],
+        "order": 229.0
+      },
+      "rule_f2fc3e3f3324113b2c04a6ab5a5e31ed": {
+        "id": "rule_f2fc3e3f3324113b2c04a6ab5a5e31ed",
+        "selector": ".n-main",
+        "declarations": {
+          "border-radius": "0"
+        },
+        "conditions": [],
+        "order": 241.0
+      },
+      "rule_f30dd70ba844d76e28e290c83f6c31ed": {
+        "id": "rule_f30dd70ba844d76e28e290c83f6c31ed",
+        "selector": ".small",
+        "declarations": {
+          "font-size": "13px",
+          "color": "#747975"
+        },
+        "conditions": [],
+        "order": 50.0
+      },
+      "rule_f4ddc39cb97e2c6829f12dc4c65031ed": {
+        "id": "rule_f4ddc39cb97e2c6829f12dc4c65031ed",
+        "selector": ".pro .top",
+        "declarations": {
+          "height": "52px",
+          "padding": "0 20px",
+          "gap": "6px"
+        },
+        "conditions": [],
+        "order": 95.0
+      },
+      "rule_f59fcb5c1b03efa52c04a6abe74231ed": {
+        "id": "rule_f59fcb5c1b03efa52c04a6abe74231ed",
+        "selector": ".n-box",
+        "declarations": {
+          "padding": "18px 12px 12px 20px",
+          "font-size": "15px"
+        },
+        "conditions": [],
+        "order": 275.0
+      },
+      "rule_f62db7cc902cfb8328c8fa2d608e31ed": {
+        "id": "rule_f62db7cc902cfb8328c8fa2d608e31ed",
+        "selector": ".small",
+        "declarations": {
+          "font-size": "13px",
+          "color": "#747975"
+        },
+        "conditions": [],
+        "order": 25.0
+      },
+      "rule_f64b61408e3b50a22a7c7ebbdbf431ed": {
+        "id": "rule_f64b61408e3b50a22a7c7ebbdbf431ed",
+        "selector": ".n-go",
+        "declarations": {
+          "margin-left": "auto",
+          "width": "32px",
+          "height": "32px",
+          "border-radius": "50%",
+          "background": "#f0f0f1",
+          "color": "#161718",
+          "display": "flex",
+          "align-items": "center",
+          "justify-content": "center"
+        },
+        "conditions": [],
+        "order": 133.0
+      },
+      "rule_f67b74f8b30eb390290fa5cb7d8031ed": {
+        "id": "rule_f67b74f8b30eb390290fa5cb7d8031ed",
+        "selector": ".dot",
+        "declarations": {
+          "height": "7px",
+          "width": "7px",
+          "border-radius": "50%",
+          "background": "#34a572"
+        },
+        "conditions": [],
+        "order": 72.0
+      },
+      "rule_f69927664d4f34172ad6d6b08dd631ed": {
+        "id": "rule_f69927664d4f34172ad6d6b08dd631ed",
+        "selector": ".n-tick",
+        "declarations": {
+          "display": "flex",
+          "gap": "10px",
+          "align-items": "center"
+        },
+        "conditions": [],
+        "order": 147.0
+      },
+      "rule_f9043c5ca2c335c12aff3db0b33a31ed": {
+        "id": "rule_f9043c5ca2c335c12aff3db0b33a31ed",
+        "selector": ".n-add",
+        "declarations": {
+          "background": "#5fb98e1f"
+        },
+        "conditions": [],
+        "order": 162.0
+      },
+      "rule_fa75d3293ea8ebc72c0c284d38b631ed": {
+        "id": "rule_fa75d3293ea8ebc72c0c284d38b631ed",
+        "selector": ".n-mate>div",
+        "declarations": {
+          "flex": "1",
+          "min-width": "0"
+        },
+        "conditions": [],
+        "order": 303.0
+      },
+      "rule_fa866abd83c109862b472a4ecdbc31ed": {
+        "id": "rule_fa866abd83c109862b472a4ecdbc31ed",
+        "selector": ".n-run",
+        "declarations": {
+          "height": "48px",
+          "margin-top": "18px",
+          "padding": "0 18px",
+          "border-radius": "14px"
+        },
+        "conditions": [],
+        "order": 217.0
+      },
+      "rule_fb4cdb3704323be32b54a7f294ce31ed": {
+        "id": "rule_fb4cdb3704323be32b54a7f294ce31ed",
+        "selector": ".n-bub+.n-bub",
+        "declarations": {
+          "border-top-left-radius": "8px"
+        },
+        "conditions": [],
+        "order": 224.0
+      },
+      "rule_fbdf06e0213c7a8d28e290c8107231ed": {
+        "id": "rule_fbdf06e0213c7a8d28e290c8107231ed",
+        "selector": ".main",
+        "declarations": {
+          "flex": "1",
+          "display": "flex",
+          "flex-direction": "column"
+        },
+        "conditions": [],
+        "order": 37.0
+      },
+      "rule_fc613ac882d8746c2c04a6abb07831ed": {
+        "id": "rule_fc613ac882d8746c2c04a6abb07831ed",
+        "selector": ".n-side .n-acts",
+        "declarations": {
+          "opacity": "0"
+        },
+        "conditions": [],
+        "order": 262.0
+      },
+      "rule_fd1a56ab05c3a1192a7c7ebba52a31ed": {
+        "id": "rule_fd1a56ab05c3a1192a7c7ebba52a31ed",
+        "selector": ".n-app svg",
+        "declarations": {
+          "display": "block",
+          "flex": "none"
+        },
+        "conditions": [],
+        "order": 120.0
+      },
+      "rule_fd4a5b6c39c767df290fa5cb4e8631ed": {
+        "id": "rule_fd4a5b6c39c767df290fa5cb4e8631ed",
+        "selector": ".selected",
+        "declarations": {
+          "font-weight": "550",
+          "background": "var(--color-selected)",
+          "color": "var(--color-accent)"
+        },
+        "conditions": [],
+        "order": 59.0
+      },
+      "rule_fd6814d2c41702be2ad6d6b0570c31ed": {
+        "id": "rule_fd6814d2c41702be2ad6d6b0570c31ed",
+        "selector": ".n-crumble",
+        "declarations": {
+          "--n-own": "#e0a878"
+        },
+        "conditions": [],
+        "order": 134.0
+      },
+      "rule_fefce5a30b649c1a28c8fa2d396431ed": {
+        "id": "rule_fefce5a30b649c1a28c8fa2d396431ed",
+        "selector": ".main",
+        "declarations": {
+          "flex": "1",
+          "display": "flex",
+          "flex-direction": "column"
+        },
+        "conditions": [],
+        "order": 12.0
+      },
+      "rule_ff00d715ea2430362c04a6ac2dbc31ed": {
+        "id": "rule_ff00d715ea2430362c04a6ac2dbc31ed",
+        "selector": ".n-del .n-sign",
+        "declarations": {
+          "color": "var(--color-danger)"
+        },
+        "conditions": [],
+        "order": 296.0
+      },
+      "rule_ff156ee530ed0e8d2b472a4e603231ed": {
+        "id": "rule_ff156ee530ed0e8d2b472a4e603231ed",
+        "selector": ".n-work",
+        "declarations": {
+          "margin-top": "26px"
+        },
+        "conditions": [],
+        "order": 196.0
+      }
+    },
+    "ruleOrder": [
+      "rule_015ed8a883283b6b28c8fa2d123e31ed",
+      "rule_af29a662009fa77028c8fa2d124031ed",
+      "rule_4ee02c3d81c5277d28c8fa2d1a1231ed",
+      "rule_ecb8abf70108b77a28c8fa2d21e431ed",
+      "rule_8a73314e867e336f28c8fa2d21e631ed",
+      "rule_284bbf0807a58b4c28c8fa2d29b831ed",
+      "rule_d60206c384eb0fa128c8fa2d29ba31ed",
+      "rule_75da8c9d045e8f9e28c8fa2d318c31ed",
+      "rule_13950a5485840ba328c8fa2d318e31ed",
+      "rule_b16d902e0acb943028c8fa2d396031ed",
+      "rule_5f241fe98a31102528c8fa2d396231ed",
+      "rule_fefce5a30b649c1a28c8fa2d396431ed",
+      "rule_9cb7637a88aa1c2728c8fa2d413631ed",
+      "rule_3a8fe93408119fcc28c8fa2d413831ed",
+      "rule_d846708f8947e3f128c8fa2d413a31ed",
+      "rule_461efe490e8d5bfe28c8fa2d490c31ed",
+      "rule_e5e944008ff0d3fb28c8fa2d50de31ed",
+      "rule_83a1c3da0f2657c028c8fa2d50e031ed",
+      "rule_217849958c6dcbd528c8fa2d50e231ed",
+      "rule_cf30d76f0dd3430228c8fa2d58b431ed",
+      "rule_6d0b5d268d06cf3728c8fa2d58b631ed",
+      "rule_0cc224e0124c4b2c28c8fa2d58b831ed",
+      "rule_aa9aa2bb93b3f3a928c8fa2d608a31ed",
+      "rule_4855287510f9779e28c8fa2d608c31ed",
+      "rule_f62db7cc902cfb8328c8fa2d608e31ed",
+      "rule_0e3179efb946d47e28e290c7e94c31ed",
+      "rule_ac09c7a1380c547b28e290c7f11e31ed",
+      "rule_4bc04d1aa7d9e89028e290c7f12031ed",
+      "rule_e998d4dc27676c8528e290c7f12231ed",
+      "rule_97535295a62ced5228e290c7f8f431ed",
+      "rule_352bd84f25fa694728e290c7f8f631ed",
+      "rule_d4e2a600a487f13428e290c800c831ed",
+      "rule_72bd2dfa244d750928e290c800ca31ed",
+      "rule_1075abb3a31af91e28e290c800cc31ed",
+      "rule_be4c317522a786db28e290c8089e31ed",
+      "rule_5c04bf2ea26a02e028e290c808a031ed",
+      "rule_fbdf06e0213c7a8d28e290c8107231ed",
+      "rule_99978c59a0c6fee228e290c8107431ed",
+      "rule_076e0a132f897eff28e290c8184631ed",
+      "rule_a52691d4af53fae428e290c8184831ed",
+      "rule_44f11f8e2ee6621128e290c8201a31ed",
+      "rule_e2c9e547ada8e62628e290c8201c31ed",
+      "rule_808063392d7376d328e290c827ee31ed",
+      "rule_2e58eaf2ac05f2b828e290c827f031ed",
+      "rule_cc1370b42bc84ab528e290c82fc231ed",
+      "rule_6bebfe6daa92ceaa28e290c82fc431ed",
+      "rule_09a244272a254f3728e290c8379631ed",
+      "rule_b77ac398a9efcb1c28e290c8379831ed",
+      "rule_5535495228b2531928e290c83f6a31ed",
+      "rule_f30dd70ba844d76e28e290c83f6c31ed",
+      "rule_ecf66920222b6fb7290fa5cb1f9631ed",
+      "rule_8acef77ea2fccb2c290fa5cb2f3831ed",
+      "rule_28997db73d864309290fa5cb370a31ed",
+      "rule_d651fbcdbc4bcf3e290fa5cb370c31ed",
+      "rule_7428420a3f1d4fbb290fa5cb3ede31ed",
+      "rule_13e0c840bfa6d3a0290fa5cb3ee031ed",
+      "rule_b1bb56993e686b8d290fa5cb46b231ed",
+      "rule_5f73dcd7b93de7e2290fa5cb46b431ed",
+      "rule_fd4a5b6c39c767df290fa5cb4e8631ed",
+      "rule_9b0521aab888961c290fa5cb565831ed",
+      "rule_3addafe33b5213f1290fa5cb565a31ed",
+      "rule_d8943639bbe79bce290fa5cb5e2c31ed",
+      "rule_466cbc763aa91ff3290fa5cb5e2e31ed",
+      "rule_e4273a8cb5728398290fa5cb5e3031ed",
+      "rule_83ff80c534041b95290fa5cb660231ed",
+      "rule_21b60f03b4c997aa290fa5cb660431ed",
+      "rule_cf8e9558379317d7290fa5cb6dd631ed",
+      "rule_6d591396b624a704290fa5cb75a831ed",
+      "rule_0b119a2f36ee2339290fa5cb75aa31ed",
+      "rule_aae86065b1b3abc6290fa5cb7d7c31ed",
+      "rule_48a0eea230452fab290fa5cb7d7e31ed",
+      "rule_f67b74f8b30eb390290fa5cb7d8031ed",
+      "rule_9433f33133d04b9d290fa5cb855231ed",
+      "rule_320a794fb265c872290fa5cb855431ed",
+      "rule_d1c2c7840d2f406f290fa5cb8d2631ed",
+      "rule_9ff2bcf892ddafc329d4abbfbe6e31ed",
+      "rule_3dcd3abe13932ff029d4abbfc64031ed",
+      "rule_db8581059048b38529d4abbfc64231ed",
+      "rule_795c0fcb113e37aa29d4abbfc64431ed",
+      "rule_e714959291f3bbbf29d4abbfc64631ed",
+      "rule_86ef1c5816a93e4429d4abbfc64831ed",
+      "rule_24a79a1f971ebe1129d4abbfce1a31ed",
+      "rule_9967b8d2aefce59c29f12dc4975831ed",
+      "rule_073e0695218b55d929f12dc49f2a31ed",
+      "rule_a6f68d5fa051d51629f12dc4a6fc31ed",
+      "rule_44c10b06231c590b29f12dc4a6fe31ed",
+      "rule_e29991c8a3aac1c829f12dc4aed031ed",
+      "rule_80501fb322715dbd29f12dc4aed231ed",
+      "rule_2e28e675a53fddba29f12dc4b6a431ed",
+      "rule_cde36c3c25ca518f29f12dc4b6a631ed",
+      "rule_6bbbeae6a490d84c29f12dc4be7831ed",
+      "rule_097270a9275ea02929f12dc4c64a31ed",
+      "rule_b74aff13a7e5241e29f12dc4c64c31ed",
+      "rule_550545da26b3a87329f12dc4c64e31ed",
+      "rule_f4ddc39cb97e2c6829f12dc4c65031ed",
+      "rule_92944a4738048c7529f12dc4ce2231ed",
+      "rule_306cd009b8d3089a29f12dc4ce2431ed",
+      "rule_de275ef03b99848f29f12dc4ce2631ed",
+      "rule_7dfe24baba24094429f12dc4ddc831ed",
+      "rule_1bb6a37d3af2b52929f12dc4ddca31ed",
+      "rule_b9812927bdb9313e29f12dc4ddcc31ed",
+      "rule_2759b7ee3c47bd0329f12dc4ddce31ed",
+      "rule_c5103e50bf123ad029f12dc4e5a031ed",
+      "rule_64e8841b3fd8bec529f12dc4e5a231ed",
+      "rule_02a302ddbe6722fa29f12dc4e5a431ed",
+      "rule_a07b8884312da6ef29f12dc4e5a631ed",
+      "rule_4e32174eb1f836ec29f12dc4ed7831ed",
+      "rule_ec0a9d313086b2d129f12dc4ed7a31ed",
+      "rule_8bc51bfbb34d4ec629f12dc4ed7c31ed",
+      "rule_299de1a2321bca2b29f12dc4ed7e31ed",
+      "rule_d7546864b2a6420829f12dc4f55031ed",
+      "rule_ecc6649f7f173ab12a7c7ebb763a31ed",
+      "rule_8a9ee2c680c8b6162a7c7ebb85dc31ed",
+      "rule_2869680c018246232a7c7ebb8dae31ed",
+      "rule_d621f64b8177c2382a7c7ebb8db031ed",
+      "rule_75f87fb10229baa52a7c7ebb958231ed",
+      "rule_13b0c5f883e332b22a7c7ebb9d5431ed",
+      "rule_b18b43260354bea72a7c7ebb9d5631ed",
+      "rule_5f43c96d840e3d342a7c7ebba52831ed",
+      "rule_fd1a56ab05c3a1192a7c7ebba52a31ed",
+      "rule_9cd2dc1286b539162a7c7ebbacfc31ed",
+      "rule_3aad5a58066eb4eb2a7c7ebbacfe31ed",
+      "rule_d8642387872030c02a7c7ebbad0031ed",
+      "rule_463ca9cd089588fd2a7c7ebbb4d231ed",
+      "rule_e5f73734884f00fa2a7c7ebbbca431ed",
+      "rule_83cfbd7209008cef2a7c7ebbbca631ed",
+      "rule_21863ab98afa0cec2a7c7ebbc47831ed",
+      "rule_cf5e80e70bafac092a7c7ebbcc4a31ed",
+      "rule_6d290e2e8b61281e2a7c7ebbcc4c31ed",
+      "rule_0ce197940cdaa0db2a7c7ebbd41e31ed",
+      "rule_aab81dd38d8c24a02a7c7ebbd42031ed",
+      "rule_48709b190d41d48d2a7c7ebbdbf231ed",
+      "rule_f64b61408e3b50a22a7c7ebbdbf431ed",
+      "rule_fd6814d2c41702be2ad6d6b0570c31ed",
+      "rule_9b20929845c18abb2ad6d6b05ede31ed",
+      "rule_3afb1861c6bc36a02ad6d6b05ee031ed",
+      "rule_d8b3e6274676b5552ad6d6b05ee231ed",
+      "rule_468a6fecc72135622ad6d6b066b431ed",
+      "rule_e442f5b2409bb9772ad6d6b066b631ed",
+      "rule_821d737bc05621642ad6d6b06e8831ed",
+      "rule_21d5f8c14100bd492ad6d6b06e8a31ed",
+      "rule_cfac4686c2fb3d662ad6d6b0765c31ed",
+      "rule_6d64cc4c43b5bc732ad6d6b07e2e31ed",
+      "rule_0b3f4a15c36038582ad6d6b07e3031ed",
+      "rule_aaf7d3db4cda40552ad6d6b0860231ed",
+      "rule_48ce59a0cd94c42a2ad6d6b0860431ed",
+      "rule_f69927664d4f34172ad6d6b08dd631ed",
+      "rule_e2698c58e8ad30022ad6d8d2261431ed",
+      "rule_80200a1e6867a86f2ad6d8d22de631ed",
+      "rule_2ff893e7ef3024442ad6d8d22de831ed",
+      "rule_cdb319ad6ecaa4712ad6d8d235ba31ed",
+      "rule_6b8be772ed8739862ad6d8d235bc31ed",
+      "rule_490944da5ca531f42aff3db0844831ed",
+      "rule_e8c1c280df1fb9e12aff3db08c1a31ed",
+      "rule_969848495fca3df62aff3db08c1c31ed",
+      "rule_3450d637de843de32aff3db093ee31ed",
+      "rule_d22b5ffc217eb9182aff3db093f031ed",
+      "rule_71e225baa02931e52aff3db09bc231ed",
+      "rule_1fbaa36320e3b9d22aff3db0a39431ed",
+      "rule_bd752929a35e25a72aff3db0a39631ed",
+      "rule_5b4db6962208a5942aff3db0ab6831ed",
+      "rule_f9043c5ca2c335c12aff3db0b33a31ed",
+      "rule_98dcba0525bdb6362aff3db0b33c31ed",
+      "rule_069703c3a46836032aff3db0bb0e31ed",
+      "rule_24c555187391b8882b07eaf9049031ed",
+      "rule_c29dd35ef34444bd2b07eaf9049231ed",
+      "rule_6054599770fec43a2b07eaf90c6431ed",
+      "rule_0e2f262df1b1482f2b07eaf90c6631ed",
+      "rule_ade7ac62716b300c2b07eaf9143831ed",
+      "rule_4bbe2ab8f61eace12b07eaf9143a31ed",
+      "rule_e976b0f177d028f62b07eaf9143c31ed",
+      "rule_97413937f48ba0e32b07eaf91c0e31ed",
+      "rule_3519874c743d24882b07eaf91c1031ed",
+      "rule_d4d00d82f5f087052b07eaf9432231ed",
+      "rule_258a3b96d1ec780d2b102c7d4af231ed",
+      "rule_c34281d85123c02a2b102c7d52c431ed",
+      "rule_611d0e63d0597cdf2b102c7d52c631ed",
+      "rule_00d594a5538cf8f42b102c7d52c831ed",
+      "rule_aeac12ecd2c270812b102c7d5a9a31ed",
+      "rule_4c649b365279f4f62b102c7d5a9c31ed",
+      "rule_4595aa880d9be6ff2b176d29008631ed",
+      "rule_582dd1183a90649f2b472a4e19c631ed",
+      "rule_c7e45f5eba26d8f42b472a4e19c831ed",
+      "rule_65bf25973b6b50c12b472a4e219a31ed",
+      "rule_0377a3edb8b1dcf62b472a4e219c31ed",
+      "rule_a14e282239c65c032b472a4e296e31ed",
+      "rule_4f06b678b90cdcf02b472a4e314031ed",
+      "rule_eed13cb13e5158c52b472a4e314231ed",
+      "rule_8ca9baf7bfe7d0922b472a4e391431ed",
+      "rule_2a60034c3f2c58ef2b472a4e40e631ed",
+      "rule_c8388982bc72a4d42b472a4e40e831ed",
+      "rule_77f317db3d8725212b472a4e48ba31ed",
+      "rule_15cb9c11b2cda9362b472a4e48bc31ed",
+      "rule_b3821a56321211232b472a4e508e31ed",
+      "rule_515ae0acb3588eb02b472a4e586031ed",
+      "rule_ff156ee530ed0e8d2b472a4e603231ed",
+      "rule_9eedf73bb03382b22b472a4e603431ed",
+      "rule_3ca47d7031780ed72b472a4e6fd631ed",
+      "rule_da7cfbb6b68eb23c2b472a4e6fd831ed",
+      "rule_7837400f37d32a392b472a4e77aa31ed",
+      "rule_e60fce45b719a2c62b472a4e7f7c31ed",
+      "rule_85c6549a34ae26ab2b472a4e7f7e31ed",
+      "rule_239ed2d0b5f4b6882b472a4e875031ed",
+      "rule_c1695b29353936b52b472a4e8f2231ed",
+      "rule_6f20216f8a4fc5222b472a4e96f431ed",
+      "rule_0ef8afa40b9441172b472a4e96f631ed",
+      "rule_acb335fa88da39242b472a4e9ec831ed",
+      "rule_4a8bb2330860b1512b472a4ea69a31ed",
+      "rule_e842388989b53d662b472a4ea69c31ed",
+      "rule_961a86ce0efbbc932b472a4eae6e31ed",
+      "rule_35d50f048e0020782b472a4eae7031ed",
+      "rule_d3ad955d0f56b8752b472a4eb64231ed",
+      "rule_716413938c9b30022b472a4ebe1431ed",
+      "rule_1f3c99e80c21b86f2b472a4ec5e631ed",
+      "rule_bef7662e8d76006c2b472a4ecdb831ed",
+      "rule_5ccfec6702bc84712b472a4ecdba31ed",
+      "rule_fa866abd83c109862b472a4ecdbc31ed",
+      "rule_369bfd900ff5a7dd2b54a7f27d5231ed",
+      "rule_d4527bd788ae341a2b54a7f2852431ed",
+      "rule_722ac01d0958b3ef2b54a7f2852631ed",
+      "rule_11e54e648a153bcc2b54a7f28cf831ed",
+      "rule_bfbdd4aa0acfbfe12b54a7f28cfa31ed",
+      "rule_5d7452f18b79bffe2b54a7f294cc31ed",
+      "rule_fb4cdb3704323be32b54a7f294ce31ed",
+      "rule_9907a17e84ecb7c82b54a7f294d031ed",
+      "rule_38de2fc4059937252b54a7f29ca231ed",
+      "rule_0027fead5a313bd32b6c6b93a8ee31ed",
+      "rule_affe44e4da8aa3e02b6c6b93b0c031ed",
+      "rule_f12c0189f127d7292b77c3a47d8a31ed",
+      "rule_0d06190faf0430562bb59bb6c6dc31ed",
+      "rule_acdee7b62ff2b8032bb59bb6ceae31ed",
+      "rule_4aa96c7cacaf04782bb59bb6ceb031ed",
+      "rule_e861ea232d6584452bb59bb6d68231ed",
+      "rule_963870e9add234722bb59bb6de5431ed",
+      "rule_35f0fe901288b0872bb59bb6de5631ed",
+      "rule_344ebcf85ddbaf642bc213be5d6831ed",
+      "rule_d2193ab1da902b992bc213be5d6a31ed",
+      "rule_71d1830b5b46a78e2bc213be5d6c31ed",
+      "rule_392484070efc581e2bd271817f8c31ed",
+      "rule_5325b4f9b27288be2c04a6ab528c31ed",
+      "rule_f2fc3e3f3324113b2c04a6ab5a5e31ed",
+      "rule_90b4b8768ce995002c04a6ab5a6031ed",
+      "rule_3e8f038c0c5319152c04a6ab5a6231ed",
+      "rule_dc478dc38d04a6c22c04a6ab623431ed",
+      "rule_7a1e17190ece269f2c04a6ab6a0631ed",
+      "rule_19d691508fb05a842c04a6ab6a0831ed",
+      "rule_87a118960f65d2f12c04a6ab71da31ed",
+      "rule_2579e22d882f5aee2c04a6ab79ac31ed",
+      "rule_c3306c630990def32c04a6ab79ae31ed",
+      "rule_6108f7ba895a5ee02c04a6ab818031ed",
+      "rule_00c371f00a0fdad52c04a6ab818231ed",
+      "rule_ae9bfb378bf152e22c04a6ab895431ed",
+      "rule_4c52454d04bad6972c04a6ab895631ed",
+      "rule_ea2acc84846c66a42c04a6ab912831ed",
+      "rule_89e556da05d1e2b92c04a6ab912a31ed",
+      "rule_37bdd011869b6b262c04a6ab98fc31ed",
+      "rule_d5745a57064c93332c04a6aba0ce31ed",
+      "rule_734f25ee87360f282c04a6aba0d031ed",
+      "rule_1107af2400fb8cb52c04a6aba8a231ed",
+      "rule_b0de297b81ad009a2c04a6aba8a431ed",
+      "rule_5e96b0b1011688972c04a6abb07631ed",
+      "rule_fc613ac882d8746c2c04a6abb07831ed",
+      "rule_9a39840e038df4692c04a6abb84a31ed",
+      "rule_39f00e458377787e2c04a6abb84c31ed",
+      "rule_a7c8899b1c38e07b2c04a6abc01e31ed",
+      "rule_458313d29de27c502c04a6abc02031ed",
+      "rule_e35b9d681d57fc6d2c04a6abc7f231ed",
+      "rule_811264af9e1973922c04a6abc7f431ed",
+      "rule_20eaeee51fc2f7872c04a6abc7f631ed",
+      "rule_cea5683c98b447b42c04a6abcfc831ed",
+      "rule_6c7df2721879c3c92c04a6abcfca31ed",
+      "rule_0a347d8999234b362c04a6abd79c31ed",
+      "rule_a80cc7cf1a94f3232c04a6abdf6e31ed",
+      "rule_57c741069a5e6fd82c04a6abdf7031ed",
+      "rule_f59fcb5c1b03efa52c04a6abe74231ed",
+      "rule_9356529394f5638a2c04a6abe74431ed",
+      "rule_312edc2915bee7ff2c04a6abe74631ed",
+      "rule_d0f9a660956097fc2c04a6abef1831ed",
+      "rule_7eb021a6162a13d12c04a6abef1a31ed",
+      "rule_1c88abfd979f9a0e2c04a6abf6ec31ed",
+      "rule_ba43353317411e132c04a6abf6ee31ed",
+      "rule_581bbf4a900a9fc02c04a6abfec031ed",
+      "rule_c7d2068011fc1bb52c04a6abfec231ed",
+      "rule_65aa80c792a193822c04a6ac069431ed",
+      "rule_03650a1d126b17b72c04a6ac069631ed",
+      "rule_a13d945493dca7442c04a6ac0e6831ed",
+      "rule_40f41fea6c8623592c04a6ac0e6a31ed",
+      "rule_eecc9921ec4baf6e2c04a6ac0e6c31ed",
+      "rule_8c8763676d3d2f6b2c04a6ac163e31ed",
+      "rule_2a5feabeeee6b3702c04a6ac164031ed",
+      "rule_c81674f46fabcb7d2c04a6ac1e1231ed",
+      "rule_77eefe0bef1e48922c04a6ac1e1431ed",
+      "rule_15b9784168c4c06f2c04a6ac25e631ed",
+      "rule_b371c398e98b44542c04a6ac25e831ed",
+      "rule_51484dde6971b8392c04a6ac25ea31ed",
+      "rule_ff00d715ea2430362c04a6ac2dbc31ed",
+      "rule_9edb5eab6beabc0b2c04a6ac2dbe31ed",
+      "rule_3c93d8e2eb513cc82c04a6ac359031ed",
+      "rule_da6aa2386407a0dd2c04a6ac359231ed",
+      "rule_78252c7fe5ca24e22c04a6ac359431ed",
+      "rule_e7fdb7b566b0b48f2c04a6ac3d6631ed",
+      "rule_85b431cce66730e42c04a6ac3d6831ed",
+      "rule_fa75d3293ea8ebc72c0c284d38b631ed",
+      "rule_984c5d60bdfe73942c0c284d408831ed",
+      "rule_060724be3d05cf892c0c284d408a31ed",
+      "rule_a5dfaef5bc4b4fd62c0c284d485c31ed",
+      "rule_43962833339ecfe32c0c284d502e31ed",
+      "rule_e16eb24ab3244bf82c0c284d503031ed",
+      "rule_8f393d80326bd3e52c0c284d580231ed",
+      "rule_2ef187dfb1b157ca2c0c284d580431ed",
+      "rule_ccc8011530c4e38f2c0c284d67a631ed"
+    ]
+  },
+  "stylesheet_66762d281a2e8aed29a5834fd13231ed": {
+    "id": "stylesheet_66762d281a2e8aed29a5834fd13231ed",
+    "name": "theme",
+    "order": 0.0,
+    "rules": {
+      "rule_f8bfa7719d9912f029a5834fc96031ed": {
+        "id": "rule_f8bfa7719d9912f029a5834fc96031ed",
+        "selector": ":root",
+        "declarations": {
+          "--space-1": "4px",
+          "--space-2": "8px",
+          "--space-3": "12px",
+          "--space-4": "16px",
+          "--space-6": "24px",
+          "--space-8": "32px",
+          "--color-danger": "#ee8a78",
+          "--color-success": "#5fb98e",
+          "--radius-bubble": "18px",
+          "--radius-control": "10px",
+          "--radius-panel": "24px",
+          "--color-assistant": "#dba679",
+          "--color-assistant-soft": "#3b2b20",
+          "--color-assistant-text": "#f7e7d8",
+          "--color-bg": "#111112",
+          "--color-bubble": "#1f1f21",
+          "--color-code": "#151516",
+          "--color-diff-add": "#5fb98e14",
+          "--color-diff-remove": "#e5735f14",
+          "--color-field": "#262629",
+          "--color-hover": "#ffffff0d",
+          "--color-line": "#ffffff12",
+          "--color-raised": "#1b1b1d",
+          "--color-sidebar": "#171718",
+          "--color-text": "#ececee",
+          "--color-text-muted": "#a9a9af",
+          "--color-text-subtle": "#85858c"
+        },
+        "conditions": [],
+        "order": 0.0
+      }
+    },
+    "ruleOrder": [
+      "rule_f8bfa7719d9912f029a5834fc96031ed"
+    ]
+  }
+}

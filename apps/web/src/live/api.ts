@@ -18,9 +18,10 @@ export const Thread = type({
   turns: type({
     run_id: 'string',
     prompt: 'string',
+    'notification?': 'boolean',
     outcome: 'string',
     answer: 'string',
-    steering: type({ state: 'string', content: 'string' }).array(),
+    steering: type({ state: 'string', content: 'string', 'notification?': 'boolean' }).array(),
     'attachments?': type({ name: 'string' }).array(),
     'failure?': 'string',
     'commentary_ends?': 'number[]',

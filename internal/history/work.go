@@ -398,7 +398,7 @@ func (p *Pending) BeginOperation(ctx context.Context, op Intent) error {
 		if err != nil {
 			return err
 		}
-		if len(pending) > 0 {
+		if slices.ContainsFunc(pending, func(r sqldb.PendingSteeringRow) bool { return r.Notification == 0 }) {
 			return refuse(fmt.Errorf("history: %w", ErrSteered))
 		}
 		n, err := q.RequestInRun(ctx, sqldb.RequestInRunParams{ID: op.RequestID, RunID: p.RunID})
@@ -628,7 +628,7 @@ func (s *Store) Inspect(ctx context.Context, runID string) (RunRecord, error) {
 	for _, st := range steering {
 		rec.Steering = append(rec.Steering, Steering{
 			ID: st.ID, RunID: id, Seq: int(st.Seq), State: steeringState(st.DeliveredRequestID, r.Outcome.Valid || rec.Recovery != nil),
-			RequestID: st.DeliveredRequestID.String,
+			RequestID: st.DeliveredRequestID.String, Notification: st.Notification == 1,
 		})
 	}
 	return rec, nil

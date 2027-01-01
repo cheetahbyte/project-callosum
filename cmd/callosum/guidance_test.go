@@ -170,8 +170,8 @@ func TestGuidanceSkipsAreVisibleAndRunsContinue(t *testing.T) {
 			if want := "project_guidance=skipped path=AGENTS.md reason=" + tc.want + "\n"; !strings.Contains(diag, want) {
 				t.Errorf("stderr %q lacks %q", diag, want)
 			}
-			if reqs[0].System != "" {
-				t.Errorf("system %q, want none", reqs[0].System)
+			if sys := reqs[0].System; strings.Contains(sys, "project_guidance") || strings.Contains(sys, "AGENTS.md") || strings.Contains(sys, guidanceSentinel) {
+				t.Errorf("system %q, want no project guidance", sys)
 			}
 		})
 	}

@@ -1138,7 +1138,7 @@ func (q *Queries) ConversationRunRequests(ctx context.Context, conversationID st
 }
 
 const conversationSteering = `-- name: ConversationSteering :many
-SELECT s.id, s.run_id, s.seq, s.content, s.delivered_request_id
+SELECT s.id, s.run_id, s.seq, s.content, s.delivered_request_id, s.notification
 FROM steering s JOIN runs r ON r.id = s.run_id
 WHERE r.conversation_id = ?
 ORDER BY r.seq, s.seq
@@ -1150,6 +1150,7 @@ type ConversationSteeringRow struct {
 	Seq                int64
 	Content            string
 	DeliveredRequestID sql.NullString
+	Notification       int64
 }
 
 func (q *Queries) ConversationSteering(ctx context.Context, conversationID string) ([]ConversationSteeringRow, error) {
@@ -1167,6 +1168,7 @@ func (q *Queries) ConversationSteering(ctx context.Context, conversationID strin
 			&i.Seq,
 			&i.Content,
 			&i.DeliveredRequestID,
+			&i.Notification,
 		); err != nil {
 			return nil, err
 		}
@@ -1461,7 +1463,7 @@ func (q *Queries) DeliveredNotice(ctx context.Context, arg DeliveredNoticeParams
 }
 
 const deliveredSteeringCount = `-- name: DeliveredSteeringCount :one
-SELECT count(*) FROM steering WHERE run_id = ? AND delivered_request_id IS NOT NULL
+SELECT count(*) FROM steering WHERE run_id = ? AND delivered_request_id IS NOT NULL AND notification = 0
 `
 
 func (q *Queries) DeliveredSteeringCount(ctx context.Context, runID string) (int64, error) {
@@ -1489,7 +1491,7 @@ func (q *Queries) DiscardQueuedMessage(ctx context.Context, arg DiscardQueuedMes
 }
 
 const editQueuedMessage = `-- name: EditQueuedMessage :execrows
-UPDATE queued_messages SET content = ?, updated_at = ? WHERE id = ? AND state = 'queued'
+UPDATE queued_messages SET content = ?, notification = 0, updated_at = ? WHERE id = ? AND state = 'queued'
 `
 
 type EditQueuedMessageParams struct {
@@ -3156,8 +3158,8 @@ func (q *Queries) InsertProjectWorkspace(ctx context.Context, arg InsertProjectW
 }
 
 const insertQueuedMessage = `-- name: InsertQueuedMessage :exec
-INSERT INTO queued_messages (id, conversation_id, request_id, after_run_id, submitted, content, settings, state, created_at, updated_at)
-VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, 'queued', ?7, ?7)
+INSERT INTO queued_messages (id, conversation_id, request_id, after_run_id, submitted, content, settings, notification, state, created_at, updated_at)
+VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, 'queued', ?8, ?8)
 `
 
 type InsertQueuedMessageParams struct {
@@ -3167,6 +3169,7 @@ type InsertQueuedMessageParams struct {
 	AfterRunID     string
 	Content        string
 	Settings       string
+	Notification   int64
 	Now            int64
 }
 
@@ -3178,6 +3181,7 @@ func (q *Queries) InsertQueuedMessage(ctx context.Context, arg InsertQueuedMessa
 		arg.AfterRunID,
 		arg.Content,
 		arg.Settings,
+		arg.Notification,
 		arg.Now,
 	)
 	return err
@@ -3378,8 +3382,8 @@ func (q *Queries) InsertRunMachineChoice(ctx context.Context, arg InsertRunMachi
 }
 
 const insertRunModelTarget = `-- name: InsertRunModelTarget :exec
-INSERT INTO run_model_targets (run_id, upstream, model, effort, requested_upstream, requested_model, requested_effort, expected_run_id)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO run_model_targets (run_id, upstream, model, effort, requested_upstream, requested_model, requested_effort, expected_run_id, context_window)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertRunModelTargetParams struct {
@@ -3391,6 +3395,7 @@ type InsertRunModelTargetParams struct {
 	RequestedModel    sql.NullString
 	RequestedEffort   sql.NullString
 	ExpectedRunID     sql.NullString
+	ContextWindow     sql.NullInt64
 }
 
 func (q *Queries) InsertRunModelTarget(ctx context.Context, arg InsertRunModelTargetParams) error {
@@ -3403,6 +3408,7 @@ func (q *Queries) InsertRunModelTarget(ctx context.Context, arg InsertRunModelTa
 		arg.RequestedModel,
 		arg.RequestedEffort,
 		arg.ExpectedRunID,
+		arg.ContextWindow,
 	)
 	return err
 }
@@ -3422,7 +3428,7 @@ func (q *Queries) InsertSnapshot(ctx context.Context, arg InsertSnapshotParams) 
 }
 
 const insertSteering = `-- name: InsertSteering :exec
-INSERT INTO steering (id, run_id, seq, content, client_request_id, accepted_at) VALUES (?, ?, ?, ?, ?, ?)
+INSERT INTO steering (id, run_id, seq, content, client_request_id, accepted_at, notification) VALUES (?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertSteeringParams struct {
@@ -3432,6 +3438,7 @@ type InsertSteeringParams struct {
 	Content         string
 	ClientRequestID string
 	AcceptedAt      int64
+	Notification    int64
 }
 
 func (q *Queries) InsertSteering(ctx context.Context, arg InsertSteeringParams) error {
@@ -3442,6 +3449,7 @@ func (q *Queries) InsertSteering(ctx context.Context, arg InsertSteeringParams) 
 		arg.Content,
 		arg.ClientRequestID,
 		arg.AcceptedAt,
+		arg.Notification,
 	)
 	return err
 }
@@ -3492,7 +3500,8 @@ func (q *Queries) IsProjectChat(ctx context.Context, workID string) (bool, error
 
 const latestConversationTarget = `-- name: LatestConversationTarget :one
 SELECT c.workspace, c.endpoint, CAST(coalesce(t.upstream, c.upstream) AS TEXT) AS upstream,
-       CAST(coalesce(t.model, c.model) AS TEXT) AS model, CAST(coalesce(t.effort, '') AS TEXT) AS effort
+       CAST(coalesce(t.model, c.model) AS TEXT) AS model, CAST(coalesce(t.effort, '') AS TEXT) AS effort,
+       CAST(coalesce(t.context_window, 0) AS INTEGER) AS context_window
 FROM conversations c
 LEFT JOIN runs r ON r.conversation_id = c.id
     AND NOT EXISTS (SELECT 1 FROM project_session_replies sr WHERE sr.run_id = r.id)
@@ -3501,11 +3510,12 @@ WHERE c.id = ? ORDER BY r.seq DESC LIMIT 1
 `
 
 type LatestConversationTargetRow struct {
-	Workspace string
-	Endpoint  string
-	Upstream  string
-	Model     string
-	Effort    string
+	Workspace     string
+	Endpoint      string
+	Upstream      string
+	Model         string
+	Effort        string
+	ContextWindow int64
 }
 
 func (q *Queries) LatestConversationTarget(ctx context.Context, id string) (LatestConversationTargetRow, error) {
@@ -3517,6 +3527,7 @@ func (q *Queries) LatestConversationTarget(ctx context.Context, id string) (Late
 		&i.Upstream,
 		&i.Model,
 		&i.Effort,
+		&i.ContextWindow,
 	)
 	return i, err
 }
@@ -3524,7 +3535,7 @@ func (q *Queries) LatestConversationTarget(ctx context.Context, id string) (Late
 const latestRequestUsage = `-- name: LatestRequestUsage :many
 SELECT m.input_tokens, m.cache_read_tokens, m.cache_write_tokens FROM model_requests m
 JOIN runs r ON r.id = m.run_id
-WHERE r.conversation_id = ? AND m.input_tokens IS NOT NULL
+WHERE r.conversation_id = ? AND m.upstream = 'reported'
 ORDER BY m.started_at DESC LIMIT 1
 `
 
@@ -4534,7 +4545,8 @@ func (q *Queries) ListThreadPromptsPage(ctx context.Context, arg ListThreadPromp
 
 const listTurns = `-- name: ListTurns :many
 SELECT r.id, r.outcome, u.content AS prompt, a.content AS answer,
-       w.run_id AS work_run_id, w.format, w.retain_context, rec.disposition, snap.content AS snapshot
+       w.run_id AS work_run_id, w.format, w.retain_context, rec.disposition, snap.content AS snapshot,
+       EXISTS(SELECT 1 FROM queued_messages qm WHERE qm.run_id = r.id AND qm.notification = 1) AS notification
 FROM runs r
 JOIN messages u ON u.run_id = r.id AND u.role = 'user'
 LEFT JOIN messages a ON a.run_id = r.id AND a.role = 'assistant'
@@ -4555,6 +4567,7 @@ type ListTurnsRow struct {
 	RetainContext sql.NullInt64
 	Disposition   sql.NullString
 	Snapshot      sql.NullString
+	Notification  bool
 }
 
 func (q *Queries) ListTurns(ctx context.Context, conversationID string) ([]ListTurnsRow, error) {
@@ -4576,6 +4589,7 @@ func (q *Queries) ListTurns(ctx context.Context, conversationID string) ([]ListT
 			&i.RetainContext,
 			&i.Disposition,
 			&i.Snapshot,
+			&i.Notification,
 		); err != nil {
 			return nil, err
 		}
@@ -4622,7 +4636,7 @@ func (q *Queries) NextMessageSeq(ctx context.Context, conversationID string) (in
 }
 
 const nextQueuedMessage = `-- name: NextQueuedMessage :many
-SELECT seq, id, conversation_id, request_id, after_run_id, submitted, content, state, hold_reason, released_after, run_id, created_at, updated_at, settings FROM queued_messages WHERE conversation_id = ? AND state = 'queued' ORDER BY seq LIMIT 1
+SELECT seq, id, conversation_id, request_id, after_run_id, submitted, content, state, hold_reason, released_after, run_id, created_at, updated_at, settings, notification FROM queued_messages WHERE conversation_id = ? AND state = 'queued' ORDER BY seq LIMIT 1
 `
 
 func (q *Queries) NextQueuedMessage(ctx context.Context, conversationID string) ([]QueuedMessage, error) {
@@ -4649,6 +4663,7 @@ func (q *Queries) NextQueuedMessage(ctx context.Context, conversationID string) 
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.Settings,
+			&i.Notification,
 		); err != nil {
 			return nil, err
 		}
@@ -4977,13 +4992,14 @@ func (q *Queries) PendingNotices(ctx context.Context, parentRunID string) ([]Pen
 }
 
 const pendingSteering = `-- name: PendingSteering :many
-SELECT id, seq, content FROM steering WHERE run_id = ? AND delivered_request_id IS NULL ORDER BY seq
+SELECT id, seq, content, notification FROM steering WHERE run_id = ? AND delivered_request_id IS NULL ORDER BY seq
 `
 
 type PendingSteeringRow struct {
-	ID      string
-	Seq     int64
-	Content string
+	ID           string
+	Seq          int64
+	Content      string
+	Notification int64
 }
 
 func (q *Queries) PendingSteering(ctx context.Context, runID string) ([]PendingSteeringRow, error) {
@@ -4995,7 +5011,12 @@ func (q *Queries) PendingSteering(ctx context.Context, runID string) ([]PendingS
 	var items []PendingSteeringRow
 	for rows.Next() {
 		var i PendingSteeringRow
-		if err := rows.Scan(&i.ID, &i.Seq, &i.Content); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.Seq,
+			&i.Content,
+			&i.Notification,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -5320,7 +5341,7 @@ func (q *Queries) ProjectWorkspaces(ctx context.Context, projectID string) ([]Pr
 }
 
 const queuedMessageRequest = `-- name: QueuedMessageRequest :many
-SELECT seq, id, conversation_id, request_id, after_run_id, submitted, content, state, hold_reason, released_after, run_id, created_at, updated_at, settings FROM queued_messages WHERE request_id = ?
+SELECT seq, id, conversation_id, request_id, after_run_id, submitted, content, state, hold_reason, released_after, run_id, created_at, updated_at, settings, notification FROM queued_messages WHERE request_id = ?
 `
 
 func (q *Queries) QueuedMessageRequest(ctx context.Context, requestID string) ([]QueuedMessage, error) {
@@ -5347,6 +5368,7 @@ func (q *Queries) QueuedMessageRequest(ctx context.Context, requestID string) ([
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.Settings,
+			&i.Notification,
 		); err != nil {
 			return nil, err
 		}
@@ -5362,7 +5384,7 @@ func (q *Queries) QueuedMessageRequest(ctx context.Context, requestID string) ([
 }
 
 const queuedMessages = `-- name: QueuedMessages :many
-SELECT seq, id, conversation_id, request_id, after_run_id, submitted, content, state, hold_reason, released_after, run_id, created_at, updated_at, settings FROM queued_messages WHERE conversation_id = ? ORDER BY seq
+SELECT seq, id, conversation_id, request_id, after_run_id, submitted, content, state, hold_reason, released_after, run_id, created_at, updated_at, settings, notification FROM queued_messages WHERE conversation_id = ? ORDER BY seq
 `
 
 func (q *Queries) QueuedMessages(ctx context.Context, conversationID string) ([]QueuedMessage, error) {
@@ -5389,6 +5411,7 @@ func (q *Queries) QueuedMessages(ctx context.Context, conversationID string) ([]
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.Settings,
+			&i.Notification,
 		); err != nil {
 			return nil, err
 		}
@@ -5653,13 +5676,14 @@ func (q *Queries) RunRequestModelChoice(ctx context.Context, id string) (RunRequ
 }
 
 const runSteering = `-- name: RunSteering :many
-SELECT id, seq, delivered_request_id FROM steering WHERE run_id = ? ORDER BY seq
+SELECT id, seq, delivered_request_id, notification FROM steering WHERE run_id = ? ORDER BY seq
 `
 
 type RunSteeringRow struct {
 	ID                 string
 	Seq                int64
 	DeliveredRequestID sql.NullString
+	Notification       int64
 }
 
 func (q *Queries) RunSteering(ctx context.Context, runID string) ([]RunSteeringRow, error) {
@@ -5671,7 +5695,12 @@ func (q *Queries) RunSteering(ctx context.Context, runID string) ([]RunSteeringR
 	var items []RunSteeringRow
 	for rows.Next() {
 		var i RunSteeringRow
-		if err := rows.Scan(&i.ID, &i.Seq, &i.DeliveredRequestID); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.Seq,
+			&i.DeliveredRequestID,
+			&i.Notification,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -6130,7 +6159,8 @@ SELECT EXISTS(SELECT 1 FROM project_agent_chats c WHERE c.work_id = ar.work_id) 
             AND cr.text <> '' AND substr(a.content, -length(cr.text)) = cr.text)
        END, 0) AS INTEGER) AS legacy_final_bytes,
        CAST((SELECT json_group_array(DISTINCT tool) FROM operations WHERE run_id = r.id) AS TEXT) AS activity,
-       w.format, rec.disposition, CAST(coalesce(rf.message, '') AS TEXT) AS failure
+       w.format, rec.disposition, CAST(coalesce(rf.message, '') AS TEXT) AS failure,
+       EXISTS(SELECT 1 FROM queued_messages qm WHERE qm.run_id = r.id AND qm.notification = 1) AS notification
 FROM runs r
 JOIN messages u ON u.run_id = r.id AND u.role = 'user'
 LEFT JOIN messages a ON a.run_id = r.id AND a.role = 'assistant'
@@ -6158,6 +6188,7 @@ type TranscriptTurnsRow struct {
 	Format              sql.NullInt64
 	Disposition         sql.NullString
 	Failure             string
+	Notification        bool
 }
 
 func (q *Queries) TranscriptTurns(ctx context.Context, conversationID string) ([]TranscriptTurnsRow, error) {
@@ -6185,6 +6216,7 @@ func (q *Queries) TranscriptTurns(ctx context.Context, conversationID string) ([
 			&i.Format,
 			&i.Disposition,
 			&i.Failure,
+			&i.Notification,
 		); err != nil {
 			return nil, err
 		}

@@ -166,7 +166,7 @@ func hostedChatCommand(rt *runtime.Runtime, req runtime.Request, timeout time.Du
 				eventLine(diag, *e)
 				s := e.Steering
 				var b strings.Builder
-				line(&b, inference.Event{Kind: inference.EventSteering, Steering: inference.SteeringInfo{Phase: inference.SteeringPhase(s.Phase), ID: s.ID, RequestID: s.RequestID, Position: s.Position, Tool: s.Tool}})
+				line(&b, inference.Event{Kind: inference.EventSteering, Steering: inference.SteeringInfo{Phase: inference.SteeringPhase(s.Phase), ID: s.ID, RequestID: s.RequestID, Position: s.Position, Tool: s.Tool, Notification: s.Notification}})
 				_, _ = io.WriteString(diag, b.String())
 			case wire.EventText:
 				text = e.Text

@@ -21,6 +21,7 @@ type (
 		Title     string    `json:"title"`
 		State     string    `json:"state"`
 		Updated   time.Time `json:"updated"`
+		SideOf    string    `json:"side_of,omitempty"`
 	}
 	Conversation struct {
 		ID    string `json:"id"`
@@ -30,9 +31,14 @@ type (
 		RunID     string    `json:"run_id"`
 		StartedAt time.Time `json:"started_at"`
 		Prompt    string    `json:"prompt"`
-		Steering  []struct {
+
+		Notification bool `json:"notification,omitempty"`
+
+		Steering []struct {
 			State   string `json:"state"`
 			Content string `json:"content"`
+
+			Notification bool `json:"notification,omitempty"`
 		} `json:"steering"`
 		Outcome        string         `json:"outcome"`
 		Failure        string         `json:"failure,omitempty"`

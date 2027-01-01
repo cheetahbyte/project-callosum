@@ -29,6 +29,8 @@ func convertEvent(ev inference.Event) (wire.Event, bool) {
 			RequestID: ev.Steering.RequestID,
 			Position:  ev.Steering.Position,
 			Tool:      ev.Steering.Tool,
+
+			Notification: ev.Steering.Notification,
 		}}, true
 	default:
 		return wire.Event{}, false

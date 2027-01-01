@@ -37,6 +37,8 @@ type httpConn struct {
 	transport *http.Transport
 	session   string
 	version   string
+	signIn    *axonSignIn
+	token     string
 }
 
 func newHTTPConn(def Definition) *httpConn {
@@ -48,7 +50,7 @@ func newHTTPConn(def Definition) *httpConn {
 		MaxResponseHeaderBytes: maxHeaderBytes,
 	}
 	return &httpConn{
-		url: def.URL, headers: def.Headers, transport: transport,
+		url: def.URL, headers: def.Headers, signIn: def.signIn, transport: transport,
 		client: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	}
 }
@@ -61,6 +63,9 @@ func (h *httpConn) send(ctx context.Context, method string, body []byte) (*http.
 		return nil, &notRunError{reason: "has an address that cannot be requested"}
 	}
 	req.Header = h.headers.Clone()
+	if h.token != "" {
+		req.Header.Set("Authorization", "Bearer "+h.token)
+	}
 	if req.Header.Get("User-Agent") == "" {
 		req.Header.Set("User-Agent", "callosum")
 	}
@@ -93,12 +98,42 @@ func (h *httpConn) send(ctx context.Context, method string, body []byte) (*http.
 	return nil, &notRunError{reason: "could not be reached"}
 }
 
+func (h *httpConn) post(ctx context.Context, msg []byte) (*http.Response, error) {
+	if h.signIn == nil {
+		return h.send(ctx, http.MethodPost, msg)
+	}
+	token, err := h.signIn.token(ctx)
+	if err != nil {
+		return nil, err
+	}
+	h.token = token
+	resp, err := h.send(ctx, http.MethodPost, msg)
+	if err != nil || resp.StatusCode != http.StatusUnauthorized {
+		return resp, err
+	}
+	_ = resp.Body.Close()
+	if token == "" {
+		return nil, errSignInNeeded
+	}
+	if h.token, err = h.signIn.renew(ctx, token); err != nil {
+		return nil, err
+	}
+	return h.send(ctx, http.MethodPost, msg)
+}
+
 func (h *httpConn) refusal(status int) error {
 	switch {
 	case status >= 200 && status < 300:
 		return nil
 	case status == http.StatusUnauthorized, status == http.StatusForbidden:
-		return &notRunError{reason: "needs a sign-in or a valid token"}
+		refused := &notRunError{reason: "needs a sign-in or a valid token"}
+		switch {
+		case h.signIn == nil && len(h.headers) > 0:
+			refused.probe = ProbeHeaderRejected
+		case status == http.StatusUnauthorized:
+			refused.probe = ProbeLoginRequired
+		}
+		return refused
 	case status == http.StatusNotFound && h.session != "":
 		h.session = ""
 		return &notRunError{reason: "ended the session", sessionEnded: true}
@@ -113,7 +148,7 @@ func (h *httpConn) refusal(status int) error {
 }
 
 func (h *httpConn) exchange(ctx context.Context, msg []byte) (func() ([]byte, error), func(), error) {
-	resp, err := h.send(ctx, http.MethodPost, msg) //nolint:bodyclose // done closes it, on every path
+	resp, err := h.post(ctx, msg) //nolint:bodyclose // done closes it, on every path
 	if err != nil {
 		return nil, nil, err
 	}
@@ -231,7 +266,7 @@ func (s *eventStream) next() ([]byte, error) {
 }
 
 func (h *httpConn) notify(ctx context.Context, msg []byte) error {
-	resp, err := h.send(ctx, http.MethodPost, msg)
+	resp, err := h.post(ctx, msg)
 	if err != nil {
 		return err
 	}

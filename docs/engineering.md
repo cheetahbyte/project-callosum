@@ -7,7 +7,7 @@ These are development decisions, not a list of installed dependencies.
 - Use explicit SQL and sqlc. Evaluate `modernc.org/sqlite` for FTS5, startup, binary size and representative workloads before settling on the driver.
 - Start Code Mode evaluation with Starlark and compare JavaScript on real model tasks before a permanent choice. Interpreter selection does not replace isolation.
 - Use OpenAPI for HTTP and explicit typed schemas for WebSocket messages. Generate client types and validators from authoritative contracts. Commit generated code where needed for ordinary builds.
-- TOML configuration precedence, highest first: the request (CLI arguments), environment, project file, user file, Soma account preferences, defaults ([0027](specs/0002-configuration-and-models.md#configuration-and-model-selection-0027)). The runtime resolves it; a client supplies its environment as defaults. Project files cannot override credential protection, client authentication or limits, and cannot cause anything to execute at startup.
+- TOML configuration precedence, highest first: the request (CLI arguments), environment, project file, user file, Soma account preferences, defaults ([configuration](specs/runtime.md#settings--precedence)). The runtime resolves it; a client supplies its environment as defaults. Project files cannot override credential protection, client authentication or limits, and cannot cause anything to execute at startup.
 
 ## Runtime ownership
 
@@ -29,4 +29,4 @@ Establish baselines before setting budgets: cold startup, idle CPU, memory, bina
 
 Run `python3 scripts/check_comments.py` from the root, as CI does. It checks Go (including nested modules), Python, SQL, shell scripts and Git hooks. Go and Python use language parsers; SQL and shell use lexical patterns, so check quoted data and here-documents when diagnosing a finding. Generated Go, build/embed/generate directives, explained lint suppressions, cgo preambles, interpreter lines and sqlc query names are operational inputs. Keep public API guidance in [the client guide](go-client.md) and design rationale in `docs/adr/`.
 
-`--list` shows remaining prose, including historical SQL. `scripts/comments.lock` records one path and content fingerprint per exception. Deleting a comment cannot buy a different comment or another copy. Use `/delete-comment` and `--shrink` to retire entries; the lock should only lose lines. Leave released migration bytes intact.
+`--list` shows remaining prose, including historical SQL. `scripts/comments.lock` records one path and content fingerprint per exception. Deleting a comment cannot buy a different comment or another copy. Use `/delete-comment` and `--shrink` to retire entries; the lock should only lose lines. `scripts/axon-comments.lock` does the same for comments that arrived with the `apps/axon/` import and cannot exempt any other path. `python3 scripts/check_comments_test.py` tests the guard. Leave released migration bytes intact.

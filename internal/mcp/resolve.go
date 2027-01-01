@@ -25,7 +25,7 @@ var errProgramNotFound = errors.New("its program was not found")
 
 func (d Definition) resolve(ctx context.Context) (string, []string, error) {
 	program := d.Command[0]
-	if filepath.IsAbs(program) {
+	if filepath.IsAbs(program) && !d.userPATH {
 		return program, d.Env, nil
 	}
 	env := slices.Clone(d.Env)
@@ -43,6 +43,9 @@ func (d Definition) resolve(ctx context.Context) (string, []string, error) {
 		return "", nil, errors.New("it did not start in time")
 	case ctx.Err() != nil:
 		return "", nil, errors.New("the run stopped before it was started")
+	}
+	if filepath.IsAbs(program) {
+		return program, env, nil
 	}
 	if rest, ok := strings.CutPrefix(program, homePrefix); ok {
 		home := userHome()

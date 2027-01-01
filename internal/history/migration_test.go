@@ -18,10 +18,23 @@ const (
 	contextMasksMigration = 9
 )
 
-const latestVersion = 45
+const latestVersion = 49
 
 type savedHistory struct {
 	conv, run, req, opA, opB string
+}
+
+func olderOperation(t *testing.T, p *Pending, req, callID, tool, decision string, st *Settlement) string {
+	t.Helper()
+	id := randomID()
+	seq, err := p.s.q.NextRecordSeq(t.Context(), p.RunID)
+	must(t, err)
+	execAll(t, p.s.db, stmt{`INSERT INTO operations (id, run_id, seq, request_id, call_id, tool, decision, grant_id, started_at, position)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 0)`, []any{id, p.RunID, seq, req, callID, tool, decision, p.storageRow}})
+	if st != nil {
+		must(t, p.FinishOperation(t.Context(), id, *st))
+	}
+	return id
 }
 
 func versionSevenStore(t *testing.T, dir string) savedHistory {
@@ -31,8 +44,8 @@ func versionSevenStore(t *testing.T, dir string) savedHistory {
 	must(t, err)
 	p := begin(t, s, "", "fix the test", agentRun)
 	req := request(t, p, 1, Usage{Input: i64(3)})
-	a := operation(t, p, req, "read", "allowed", nil, &Settlement{Outcome: "ok", Effect: "none"})
-	b := operation(t, p, req, "grep", "allowed", nil, &Settlement{Outcome: "ok", Effect: "none"})
+	a := olderOperation(t, p, req, "call_a", "read", "allowed", &Settlement{Outcome: "ok", Effect: "none"})
+	b := olderOperation(t, p, req, "call_b", "grep", "allowed", &Settlement{Outcome: "ok", Effect: "none"})
 	must(t, p.Finish(ctx, "done", "completed"))
 	closePending(t, p)
 	closeStore(t, s)

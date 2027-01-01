@@ -245,6 +245,50 @@ func TestQueueSurvivesReopen(t *testing.T) {
 	}
 }
 
+func TestQueuedNotificationKeepsItsOriginAcrossReopen(t *testing.T) {
+	const text = "[Runtime notification] job ended"
+	ctx, dir := t.Context(), t.TempDir()
+	s := open(t, dir)
+	a := turn(t, s, bind("/ws"), "", "work", "", "completed")
+	note, err := s.EnqueueNotification(ctx, "/ws", a.ID, a.RunID, text, "note", "")
+	must(t, err)
+	quoted, err := s.Enqueue(ctx, "/ws", a.ID, a.RunID, text, "quote")
+	must(t, err)
+	rewritten, err := s.EnqueueNotification(ctx, "/ws", a.ID, a.RunID, text, "rewritten", "")
+	must(t, err)
+	rewritten, err = s.EditQueued(ctx, "/ws", a.ID, rewritten.ID, "my own words")
+	must(t, err)
+	closeStore(t, s)
+
+	s = open(t, dir)
+	for i, m := range readQueue(t, s, "/ws", a.ID).Messages {
+		if m.Notification != (i == 0) {
+			t.Errorf("queued message %d = %+v", i, m)
+		}
+	}
+	for _, m := range []QueuedMessage{note, quoted, rewritten} {
+		runQueued(t, s, m, "completed")
+	}
+	closeStore(t, s)
+
+	s = open(t, dir)
+	turns := show(t, s, "/ws", a.ID)
+	_, transcript, err := s.Transcript(ctx, "/ws", a.ID)
+	must(t, err)
+	if len(turns) != 4 || len(transcript) != 4 {
+		t.Fatalf("turns = %d, transcript = %d, want 4", len(turns), len(transcript))
+	}
+	for i := range turns {
+		if want := i == 1; turns[i].Notification != want || transcript[i].Notification != want {
+			t.Errorf("turn %d is a notification: %t, in the transcript %t; want %t", i, turns[i].Notification, transcript[i].Notification, want)
+		}
+	}
+	record, _ := buildHandoff(a.ID, turns)
+	if strings.Count(record, "\nnotification: "+text) != 1 || strings.Count(record, "\nuser: "+text) != 1 {
+		t.Errorf("handoff = %s", record)
+	}
+}
+
 func TestVersionThirtyFourStoreAddsMessageQueue(t *testing.T) {
 	dir := t.TempDir()
 	s, err := openWith(t.Context(), dir, migrations[:34])

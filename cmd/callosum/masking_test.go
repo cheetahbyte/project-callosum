@@ -148,7 +148,7 @@ func TestShrinkingHeadroomMasksOlderResultsAndRecallReadsThemBack(t *testing.T) 
 		t.Fatalf("turn 3: status %d:\n%s", code, diag)
 	}
 	masked := lineFor(t, strings.Split(diag, "\n"), "context_masked ", "results=2")
-	sentBytes := contextBytes(lastRequest(t, p).Messages)
+	sentBytes := contextBytes(lastRequest(t, p).Messages) + len(lastRequest(t, p).System)
 	wantParts(t, masked, "limit="+maskLimit, fmt.Sprintf("context_bytes=%d", sentBytes), fmt.Sprintf("headroom=%d", 50000-sentBytes))
 	if hidden, _ := strconv.Atoi(field(t, masked, " bytes=")); hidden < 40000 {
 		t.Errorf("the masks hide %d bytes: %s", hidden, masked)

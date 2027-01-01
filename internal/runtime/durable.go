@@ -49,7 +49,7 @@ func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, as
 		return inference.Result{}, err
 	}
 	d.MaxContextBytes = cmp.Or(d.MaxContextBytes, cfg.ContextBytes())
-	d.effort = cfg.Effort
+	d.effort, d.contextWindow = cfg.Effort, cfg.ContextWindow
 	binding := history.Binding{Workspace: workspace, Endpoint: cfg.Endpoint, Upstream: cfg.Upstream, Model: cfg.Model}
 	ws, err := rt.openTurnWorkspace(ctx, store, binding, &d)
 	if err != nil {
@@ -90,6 +90,7 @@ func (rt *Runtime) runDurable(ctx context.Context, req Request, limited bool, as
 		rt.scheduleTitle(req.ScheduleTitle, cfg, pending.ID, prompt)
 	}
 	rec := rt.newRecorder(store, pending, ws)
+	in.ConversationID = pending.ID
 	in.RunID, in.Prior, in.Snapshot = pending.RunID, d.priorTurns(store, pending.Prior), pending.ContextPrefix()
 	if pinned, ok := remote.(remoteComputer); ok {
 		pinned.attachments = attachmentPaths(in.Attachments, in.Prior)
@@ -168,6 +169,8 @@ type admission struct {
 	Request
 	limited                  bool
 	effort                   string
+	contextWindow            int
+	environment              *inference.Environment
 	guidance                 string
 	skills                   []inference.Skill
 	assistant                inference.AssistantContext
@@ -186,7 +189,7 @@ type admission struct {
 func (rt *Runtime) turnInput(d admission, call ToolCall, client turnMCP, remote inference.RemoteComputer, emit func(Event)) inference.Durable {
 	in := inference.Durable{
 		MaxContextBytes: d.MaxContextBytes, Call: call, StartSession: d.projectChatStartSession, StartWork: d.assistantChatStartWork, ControlSession: d.assistantChatControl,
-		Remote: remote, RemoteOnly: d.sessionRemoteOnly, ReadOnly: d.ReadOnly, Guidance: d.guidance, Skills: d.skills, Assistant: d.assistant,
+		Remote: remote, RemoteOnly: d.sessionRemoteOnly, ReadOnly: d.ReadOnly, Environment: d.environment, Guidance: d.guidance, Skills: d.skills, Assistant: d.assistant,
 	}
 	if plan := d.continuationPlan; plan != nil {
 		in.ContinueWork = func(step string) error {
@@ -221,9 +224,13 @@ func (rt *Runtime) prepareTurnContext(ctx context.Context, d *admission, ws *loc
 	if d.sessionRemoteOnly {
 		ws = nil
 	}
+	if d.sessionRemoteOnly && d.workspaceTools() {
+		d.environment = &inference.Environment{}
+	}
 	var err error
 	d.guidance = d.assignmentGuidance
 	if ws != nil {
+		d.environment = rt.environment(ctx)
 		d.guidance += projectGuidance(ws, emit)
 	}
 	if ws != nil || d.workspaceBusy {
@@ -270,8 +277,8 @@ func (d admission) historyOptions() history.Options {
 		Tools: d.workspaceTools() && sideOf == "", Retain: d.Retain, ClientRequest: d.RequestID, ExpectedRunID: d.ExpectedRunID,
 		Attachments: d.attachments,
 		ModelChoice: requestModelChoice(d.Model),
-		Effort:      d.effort, SideOf: sideOf, SideKind: d.sideKind,
-		HandoffOf: d.HandoffOf, HandoffModel: d.switchModel,
+		Effort:      d.effort, ContextWindow: d.contextWindow, SideOf: sideOf, SideKind: d.sideKind, SideEnded: d.Aside,
+		HandoffOf: d.HandoffOf, HandoffModel: d.switchModel, HandoffSummary: d.HandoffSummary,
 		AssistantTriggerID: d.assistantTriggerID, AssistantRoute: d.assistantRoute, ProjectTurnWorkID: d.projectTurnWorkID, ProjectChatWorkID: d.projectChatWorkID,
 		QueuedMessageID:         d.queuedMessageID,
 		ProjectAssignmentWorkID: d.projectAssignmentWorkID, ProjectSessionReplyTo: d.projectSessionReplyTo, AssistantChatID: d.assistantChatID,
@@ -385,10 +392,18 @@ func followUpOfLiveRun(ctx context.Context, store *history.Store, workspace stri
 		if d.NextTurn || changed && d.FollowUpDuring == "" {
 			return d, &RefusalError{Reason: RefusedConversationLive, Conversation: conversation, RunID: live}
 		}
-		if d.agentOptions() {
+		if d.agentOptions() || d.AxonMCP != "" {
 			return d, &RefusalError{Reason: RefusedFollowUpOptions, Conversation: conversation, RunID: live}
 		}
 		d.followUpOf, d.Conversation, d.sideOf, d.sideKind = conversation, "", live, history.SideFollowUp
+		return d, nil
+	}
+	if d.Aside {
+		latest, err := store.LatestRun(ctx, workspace, conversation)
+		if err != nil {
+			return d, beginError(err, d)
+		}
+		d.followUpOf, d.Conversation, d.sideOf, d.sideKind = conversation, "", latest, history.SideFollowUp
 		return d, nil
 	}
 	return continueSideChat(ctx, store, workspace, d)
@@ -460,7 +475,9 @@ func handoffError(err error, d admission) error {
 		sizes := he.Sizes
 		r.Handoff, r.Limit = &sizes, le
 		r.SkillBytes = skillBytes(d.skills)
-		r.GuidanceBytes = max(le.Size-sizes.Record-len(d.Prompt)-r.SkillBytes, 0)
+		if d.guidance != "" {
+			r.GuidanceBytes = max(le.Size-sizes.Record-len(d.Prompt)-r.SkillBytes, 0)
+		}
 	case isRun:
 		r.RunID, r.Detail = re.RunID, re.Reason
 	case isInput:
@@ -513,7 +530,7 @@ func (d admission) priorTurns(store *history.Store, turns []history.Turn) []infe
 func priorTurns(store *history.Store, turns []history.Turn) []inference.Turn {
 	out := make([]inference.Turn, len(turns))
 	for i, t := range turns {
-		turn := inference.Turn{Prompt: t.Prompt, Answer: t.Answer, Outcome: t.Outcome, Retained: t.Retained, Snapshot: t.Snapshot, Attachments: sentAttachments(store, t.Attachments)}
+		turn := inference.Turn{Prompt: t.Prompt, Answer: t.Answer, Outcome: t.Outcome, Retained: t.Retained, Snapshot: t.Snapshot, Checkpoint: t.Checkpoint, Attachments: sentAttachments(store, t.Attachments)}
 		reply := map[string]int{}
 		for j, r := range t.Replies {
 			reply[r.RequestID] = j
@@ -526,7 +543,7 @@ func priorTurns(store *history.Store, turns []history.Turn) []inference.Turn {
 			if !ok {
 				before = len(t.Replies)
 			}
-			turn.Steering = append(turn.Steering, inference.PriorSteering{ID: s.ID, Text: s.Content, Before: before})
+			turn.Steering = append(turn.Steering, inference.PriorSteering{ID: s.ID, Text: s.Content, Before: before, Notification: s.Notification})
 		}
 		turn.Notices = priorNotices(t.Notices, reply, len(t.Replies))
 		for _, r := range t.Replies {

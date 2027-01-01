@@ -54,6 +54,19 @@ export function BlockView({ block, previous, chat, chats, expanded, onExpand, on
         <div className={cn('min-w-0', gap)}><Markdown text={block.text} streaming={block.streaming} /></div>
       )
 
+    case 'notice':
+      return (
+        <Collapsible className={gap} open={expanded} onOpenChange={onExpand}>
+          <CollapsibleTrigger className="group flex items-center gap-1.5 rounded-md text-sm text-muted-foreground transition-colors hover:text-foreground">
+            {block.label}
+            <ChevronRightIcon className="size-3.5 transition-transform group-data-panel-open:rotate-90" />
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            <pre className="mt-2 rounded-xl bg-secondary p-3.5 font-mono text-xs break-words whitespace-pre-wrap text-muted-foreground">{block.text}</pre>
+          </CollapsibleContent>
+        </Collapsible>
+      )
+
     case 'work':
       return (
         <Collapsible className={gap} open={expanded} onOpenChange={onExpand}>

@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -216,6 +217,7 @@ type Request struct {
 	Model                       inference.Config
 	MCPServerFile               string
 	MCPServers                  []string
+	AxonMCP                     string
 	ReadOnly                    bool
 	Background                  bool
 	Computer, ComputerWorkspace string
@@ -227,9 +229,11 @@ type Request struct {
 	Ephemeral                   bool
 	Conversation                string
 	FollowUpDuring              string
+	Aside                       bool
 	NextTurn                    bool
 	ExpectedRunID               string
 	HandoffOf                   string
+	HandoffSummary              string
 	AskDuring                   string
 	Retain                      bool
 	RequestID                   string
@@ -287,6 +291,8 @@ func (r *Request) normalize() (limited bool, err error) {
 		return false, &inference.InputError{Field: "ephemeral", Message: "an ephemeral run saves nothing and cannot continue, hand off, ask during or retain saved work"}
 	case exclusive(r.Conversation, r.HandoffOf, r.AskDuring) > 1:
 		return false, &inference.InputError{Field: "request", Message: "a run continues a conversation, hands one off or asks during a run, not several at once"}
+	case r.HandoffSummary != "" && (r.HandoffOf == "" || !validText(r.HandoffSummary, inference.MaxContextBytes)):
+		return false, &inference.InputError{Field: "handoff_summary", Message: "a handoff summary is text and names the conversation it continues"}
 	case r.FollowUpDuring != "" && (r.Conversation == "" || limited || r.Retain || r.MaxContextBytes != 0):
 		return false, &inference.InputError{Field: "follow_up", Message: "a follow-up pinned to a run names its conversation and takes no limits or retention"}
 	case r.ExpectedRunID != "" && !r.NextTurn:
@@ -296,7 +302,7 @@ func (r *Request) normalize() (limited bool, err error) {
 	case len(r.Skills) > 0 && (r.AskDuring != "" || r.FollowUpDuring != ""):
 		return false, &inference.InputError{Field: "skills", Message: "a side question or follow-up is text-only and takes no skills"}
 	}
-	if err := r.validateReadOnly(); err != nil {
+	if err := cmp.Or(r.validateAside(limited), r.validateReadOnly()); err != nil {
 		return false, err
 	}
 	if len(r.Attachments) > 0 && (r.Ephemeral || r.AskDuring != "" || r.FollowUpDuring != "") {
@@ -327,6 +333,13 @@ func (r Request) validateSessionSettings() error {
 	return nil
 }
 
+func (r Request) validateAside(limited bool) error {
+	if r.Aside && (r.Conversation == "" || r.NextTurn || r.FollowUpDuring != "" || r.MaxContextBytes != 0 || r.AxonMCP != "" || admission{Request: r, limited: limited}.agentOptions()) {
+		return &inference.InputError{Field: "aside", Message: "an aside names its conversation, is text-only and takes no limits, retention, machine, MCP server, skills, attachments or questions; nothing was started or sent"}
+	}
+	return nil
+}
+
 func (r Request) validateReadOnly() error {
 	side := r.Ephemeral || r.AskDuring != "" || r.FollowUpDuring != ""
 	switch {
@@ -334,6 +347,8 @@ func (r Request) validateReadOnly() error {
 		return &inference.InputError{Field: "read_only", Message: "a read-only turn is an ordinary saved local turn without MCP servers; nothing was started or sent"}
 	case r.Background && (side || r.ReadOnly || r.Machine != "" || r.Computer != ""):
 		return &inference.InputError{Field: "background", Message: "background commands need an ordinary saved local turn that can change files; nothing was started or sent"}
+	case r.AxonMCP != "" && (side || r.ReadOnly || r.Machine != "" || r.Computer != "" || r.MCPServerFile != "" || len(r.MCPServers) > 0 || !filepath.IsAbs(r.AxonMCP)):
+		return &inference.InputError{Field: "mcp", Message: "Axon's MCP servers need its absolute home directory and an ordinary saved local turn that can change files, without other MCP servers; nothing was started or sent"}
 	case len(r.MCPServers) > 0 && (side || r.MCPServerFile != ""):
 		return &inference.InputError{Field: "mcp", Message: "registered MCP servers need an ordinary saved turn and exclude a definition file; nothing was started or sent"}
 	}
@@ -398,7 +413,7 @@ func (rt *Runtime) runEphemeral(ctx context.Context, req Request, emit func(Even
 	if err != nil {
 		return inference.Result{}, err
 	}
-	tools := inference.Tools{Call: rt.wrap(workspace.Call), Guidance: projectGuidance(workspace, emit), Skills: active}
+	tools := inference.Tools{Call: rt.wrap(workspace.Call), Environment: rt.environment(ctx), Guidance: projectGuidance(workspace, emit), Skills: active}
 	client, err := rt.attachMCP(req.MCPServerFile, emit)
 	if err != nil {
 		return inference.Result{}, err

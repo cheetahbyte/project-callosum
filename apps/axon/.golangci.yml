@@ -1,0 +1,21 @@
+version: "2"
+
+linters:
+  default: standard
+  enable:
+    - gocritic
+    - gocognit
+    - dupl
+    - revive
+    - gosec
+    - exhaustive
+  settings:
+    gocognit:
+      min-complexity: 20
+  exclusions:
+    paths:
+      - dist/
+    rules:
+      - path: _test\.go
+        linters:
+          - gosec

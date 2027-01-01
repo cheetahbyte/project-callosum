@@ -119,6 +119,51 @@ func TestBackgroundCommandRunsBesideItsAgentAndReportsItsEnd(t *testing.T) {
 	e.wantModelRequests(5)
 }
 
+func TestIdleNotificationKeepsItsOriginAfterARestart(t *testing.T) {
+	ctx := testCtx(t)
+	e := newPublicEnv(t, func(n int, s *somaSession) {
+		s.start()
+		if n == 0 {
+			s.toolCall("c1", "start_command", startCommandArgs(t, "until [ -f gate ]; do sleep 0.05; done; echo finished"))
+			return
+		}
+		s.answer("Done.")
+	})
+	h := e.serve(e.runtime(runtime.Seams{}))
+	c := e.open(ctx, callosum.Options{})
+	run := publicStart(ctx, t, c, callosum.StartRequest{RequestID: "bg", Prompt: "Start it", Background: true}).Run
+	awaitTurns(ctx, t, c, run.ConversationID, 1)
+	if err := os.WriteFile(filepath.Join(e.workspace, "gate"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	notice := awaitTurns(ctx, t, c, run.ConversationID, 2)[1]
+	publicStart(ctx, t, c, callosum.StartRequest{RequestID: "quote", Prompt: notice.Prompt, ConversationID: run.ConversationID})
+	awaitTurns(ctx, t, c, run.ConversationID, 3)
+	if err := h.stop(); err != nil {
+		t.Fatal(err)
+	}
+
+	e.serve(e.runtime(runtime.Seams{}))
+	c = e.open(ctx, callosum.Options{})
+	turns := awaitTurns(ctx, t, c, run.ConversationID, 3)
+	conversation, err := c.Conversation(ctx, run.ConversationID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if turns[2].Prompt != turns[1].Prompt || len(conversation.Turns) != 3 {
+		t.Fatalf("turns = %s, conversation = %s", dump(turns), dump(conversation))
+	}
+	for i := range turns {
+		if want := i == 1; turns[i].Notification != want || conversation.Turns[i].Notification != want {
+			t.Errorf("turn %d is a notification: %t, in the conversation %t; want %t", i, turns[i].Notification, conversation.Turns[i].Notification, want)
+		}
+	}
+	queue, err := c.Queue(ctx, run.ConversationID)
+	if err != nil || len(queue.Messages) != 1 || !queue.Messages[0].Notification {
+		t.Errorf("queue = %s, %v", dump(queue), err)
+	}
+}
+
 func TestBackgroundCommandReportsToAWorkingAgent(t *testing.T) {
 	ctx := testCtx(t)
 	hold := make(chan struct{})
@@ -160,6 +205,62 @@ func TestBackgroundCommandReportsToAWorkingAgent(t *testing.T) {
 	}
 	time.Sleep(600 * time.Millisecond)
 	e.wantModelRequests(3)
+}
+
+func TestBackgroundCommandEndingInsideABatchCancelsNoCall(t *testing.T) {
+	ctx := testCtx(t)
+	block := func(id, name, args string) string {
+		return fmt.Sprintf(`{"type":"tool_call","callId":%q,"name":%q,"args":%s}`, id, name, args)
+	}
+	e := newPublicEnv(t, func(n int, s *somaSession) {
+		s.start()
+		switch n {
+		case 0:
+			s.toolCall("c1", "start_command", startCommandArgs(t, "until [ -f gate ]; do sleep 0.05; done; echo finished"))
+		case 1:
+			s.raw(`{"done":true,"message":{"role":"assistant","blocks":[` +
+				block("c2", "shell", startCommandArgs(t, "touch gate; until [ -f go ]; do sleep 0.05; done")) + "," +
+				block("c3", "write", `{"path":"after.txt","content":"written"}`) + `],"stopReason":"tool_calls"}}`)
+		default:
+			s.answer("Done.")
+		}
+	})
+	requests := make(chan somawire.Request, 8)
+	e.f.request = func(r somawire.Request) { requests <- r }
+	e.serve(e.runtime(runtime.Seams{}))
+	c := e.open(ctx, callosum.Options{})
+	run := publicStart(ctx, t, c, callosum.StartRequest{RequestID: "bg", Prompt: "Run it", Background: true, Retain: true}).Run
+	for {
+		conversation, err := c.Conversation(ctx, run.ConversationID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := conversation.Turns; len(got) == 1 && len(got[0].Steering) == 1 {
+			if !got[0].Steering[0].Notification {
+				t.Errorf("the client sees the notice as user steering: %s", dump(got[0].Steering))
+			}
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if err := os.WriteFile(filepath.Join(e.workspace, "go"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	awaitTurns(ctx, t, c, run.ConversationID, 1)
+	if got, err := os.ReadFile(filepath.Join(e.workspace, "after.txt")); err != nil || string(got) != "written" {
+		t.Errorf("the call after the notice left %q, %v", got, err)
+	}
+	publicStart(ctx, t, c, callosum.StartRequest{RequestID: "next", Prompt: "Go on", ConversationID: run.ConversationID})
+	awaitTurns(ctx, t, c, run.ConversationID, 2)
+	<-requests
+	<-requests
+	for _, which := range []string{"working agent", "next turn"} {
+		got := dump((<-requests).Messages)
+		if strings.Count(got, "exited with code 0") != 1 || strings.Contains(got, "from the user") || strings.Contains(got, "not started") {
+			t.Errorf("the %s was sent %s", which, got)
+		}
+	}
+	e.wantModelRequests(4)
 }
 
 func TestStoppedBackgroundCommandReportsNothing(t *testing.T) {

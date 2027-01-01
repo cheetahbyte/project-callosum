@@ -208,11 +208,11 @@ func (h *Host) perform(ctx context.Context, r *run, fn RunFunc, prompt string) (
 func (h *Host) durable(r *run, start wire.StartRequest, target agentTarget) RunFunc {
 	rt := h.opts.Runtime
 	req := runtime.Request{RequestID: start.RequestID, Conversation: start.ConversationID,
-		NextTurn: start.ConversationID != "", ExpectedRunID: start.ExpectedRunID,
+		NextTurn: start.ConversationID != "" && !start.Aside, Aside: start.Aside, ExpectedRunID: start.ExpectedRunID,
 		Name: start.Name, Machine: start.Machine, Placement: runtime.SessionPlacement{Worktree: start.Worktree, Revision: start.Revision, Branch: start.Branch},
 		Skills: start.Skills, Retain: start.Retain, MaxContextBytes: start.MaxContextBytes, MCPServerFile: start.MCPServerFile,
-		AskDuring: start.AskDuring, FollowUpDuring: start.FollowUpDuring, HandoffOf: start.HandoffOf, Questions: start.Questions,
-		ReadOnly: start.ReadOnly, MCPServers: start.MCPServers, Background: start.Background,
+		AskDuring: start.AskDuring, FollowUpDuring: start.FollowUpDuring, HandoffOf: start.HandoffOf, HandoffSummary: start.HandoffSummary, Questions: start.Questions,
+		ReadOnly: start.ReadOnly, MCPServers: start.MCPServers, AxonMCP: start.AxonMCP, Background: start.Background,
 		Model: inference.Config{Upstream: start.Upstream, Model: start.Model, Effort: start.Effort, Detail: start.Detail, Budget: inference.Budget{MaxRequests: start.MaxRequests, MaxCalls: start.MaxCalls}}}
 	if start.NextTurn != nil {
 		req.NextTurn = *start.NextTurn

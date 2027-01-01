@@ -43,6 +43,7 @@ type (
 		RunID               string               `json:"run_id"`
 		StartedAt           time.Time            `json:"started_at,omitzero"`
 		Prompt              string               `json:"prompt"`
+		Notification        bool                 `json:"notification,omitempty"`
 		Attachments         []AttachmentItem     `json:"attachments,omitempty"`
 		Outputs             ReplyFiles           `json:"outputs,omitempty"`
 		Steering            []SteeringItem       `json:"steering"`
@@ -97,8 +98,9 @@ type (
 		Outcome        string `json:"outcome"`
 	}
 	SteeringItem struct {
-		State   string `json:"state"`
-		Content string `json:"content"`
+		State        string `json:"state"`
+		Content      string `json:"content"`
+		Notification bool   `json:"notification,omitempty"`
 	}
 
 	RunView struct {
@@ -187,9 +189,10 @@ type (
 		Path        string `json:"path"`
 	}
 	SteerMeta struct {
-		ID        string `json:"id"`
-		State     string `json:"state"`
-		RequestID string `json:"request_id"`
+		ID           string `json:"id"`
+		State        string `json:"state"`
+		RequestID    string `json:"request_id"`
+		Notification bool   `json:"notification,omitempty"`
 	}
 	ChildItem struct {
 		RunID   string `json:"run_id"`
@@ -273,7 +276,7 @@ func readConversation(ctx context.Context, store *history.Store, workspace, id s
 		}
 		steering := make([]SteeringItem, len(t.Steering))
 		for j, s := range t.Steering {
-			steering[j] = SteeringItem{State: s.State, Content: s.Content}
+			steering[j] = SteeringItem{State: s.State, Content: s.Content, Notification: s.Notification}
 		}
 		if t.ProjectChat {
 			t.Prompt = projectChatMessage(t.Prompt)
@@ -291,7 +294,7 @@ func readConversation(ctx context.Context, store *history.Store, workspace, id s
 			summary = append(summary, ActivityItem(a))
 		}
 		view.Turns = append(view.Turns, TurnItem{
-			RunID: t.RunID, StartedAt: t.StartedAt.UTC(), Prompt: t.Prompt, Attachments: files, Outputs: replyFiles(t.Outputs), Steering: steering, Outcome: t.Outcome, Failure: t.Failure,
+			RunID: t.RunID, StartedAt: t.StartedAt.UTC(), Prompt: t.Prompt, Notification: t.Notification, Attachments: files, Outputs: replyFiles(t.Outputs), Steering: steering, Outcome: t.Outcome, Failure: t.Failure,
 			Answer: t.Answer, CommentaryEnds: t.CommentaryEnds, ElapsedMS: t.ElapsedMS, Activity: t.Activity, ActivitySummary: summary, ChangedPaths: t.ChangedPaths,
 			ProjectSession: firstProjectSession(bySource[t.RunID]), ProjectSessions: parallelProjectSessions(bySource[t.RunID]), ProjectSessionReply: t.ProjectSessionReply,
 		})
@@ -325,7 +328,7 @@ func readRunProgress(ctx context.Context, store *history.Store, live string) (*R
 }
 
 func contextUsage(ctx context.Context, store *history.Store, workspace, id string) (*ContextUsage, error) {
-	turns, err := store.Show(ctx, workspace, id)
+	turns, err := store.ContextTurns(ctx, workspace, id)
 	if err != nil {
 		return nil, err
 	}
@@ -336,11 +339,11 @@ func contextUsage(ctx context.Context, store *history.Store, workspace, id strin
 	if err != nil {
 		return nil, err
 	}
-	_, target, _, err := store.BoundTarget(ctx, workspace, id)
+	_, model, window, err := store.ContextTarget(ctx, workspace, id)
 	if err != nil {
 		return nil, err
 	}
-	usage := &ContextUsage{Limit: inference.DefaultContextBytes(target.Model)}
+	usage := &ContextUsage{Limit: savedContextLimit(model, window)}
 	for _, s := range sizes {
 		usage.Bytes += s.Bytes
 	}
@@ -392,7 +395,7 @@ func (rt *Runtime) ReadRun(ctx context.Context, runID string) (RunView, error) {
 		run.Calls[i] = CallItem{Position: c.Position, CallID: c.CallID, Tool: c.Tool, State: c.State, OperationID: c.OperationID, Path: c.Path}
 	}
 	for i, s := range rec.Steering {
-		run.Steering[i] = SteerMeta{ID: s.ID, State: s.State, RequestID: s.RequestID}
+		run.Steering[i] = SteerMeta{ID: s.ID, State: s.State, RequestID: s.RequestID, Notification: s.Notification}
 	}
 	for i, c := range rec.Children {
 		run.Children[i] = ChildItem{RunID: c.RunID, Depth: c.Depth, Outcome: c.Outcome, Notice: c.Notice}

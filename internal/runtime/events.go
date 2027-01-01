@@ -12,6 +12,7 @@ const (
 	EventProgress              EventKind = "progress"
 	EventGuidance              EventKind = "guidance"
 	EventMCPAttached           EventKind = "mcp_attached"
+	EventMCPUnavailable        EventKind = "mcp_unavailable"
 	EventSettings              EventKind = "settings"
 	EventSkill                 EventKind = "skill"
 	EventRecovered             EventKind = "recovered"

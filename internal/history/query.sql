@@ -6,7 +6,8 @@ LIMIT 2;
 
 -- name: LatestConversationTarget :one
 SELECT c.workspace, c.endpoint, CAST(coalesce(t.upstream, c.upstream) AS TEXT) AS upstream,
-       CAST(coalesce(t.model, c.model) AS TEXT) AS model, CAST(coalesce(t.effort, '') AS TEXT) AS effort
+       CAST(coalesce(t.model, c.model) AS TEXT) AS model, CAST(coalesce(t.effort, '') AS TEXT) AS effort,
+       CAST(coalesce(t.context_window, 0) AS INTEGER) AS context_window
 FROM conversations c
 LEFT JOIN runs r ON r.conversation_id = c.id
     AND NOT EXISTS (SELECT 1 FROM project_session_replies sr WHERE sr.run_id = r.id)
@@ -93,8 +94,8 @@ SELECT CAST(coalesce(max(seq), 0) + 1 AS INTEGER) FROM messages WHERE conversati
 INSERT INTO runs (id, conversation_id, seq, started_at) VALUES (?, ?, ?, ?);
 
 -- name: InsertRunModelTarget :exec
-INSERT INTO run_model_targets (run_id, upstream, model, effort, requested_upstream, requested_model, requested_effort, expected_run_id)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO run_model_targets (run_id, upstream, model, effort, requested_upstream, requested_model, requested_effort, expected_run_id, context_window)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: RunRequestModelChoice :one
 SELECT c.endpoint, CAST(coalesce(t.upstream, c.upstream) AS TEXT) AS upstream,
@@ -135,7 +136,8 @@ UPDATE messages SET commentary_ends = ? WHERE run_id = ? AND role = 'assistant';
 
 -- name: ListTurns :many
 SELECT r.id, r.outcome, u.content AS prompt, a.content AS answer,
-       w.run_id AS work_run_id, w.format, w.retain_context, rec.disposition, snap.content AS snapshot
+       w.run_id AS work_run_id, w.format, w.retain_context, rec.disposition, snap.content AS snapshot,
+       EXISTS(SELECT 1 FROM queued_messages qm WHERE qm.run_id = r.id AND qm.notification = 1) AS notification
 FROM runs r
 JOIN messages u ON u.run_id = r.id AND u.role = 'user'
 LEFT JOIN messages a ON a.run_id = r.id AND a.role = 'assistant'
@@ -157,7 +159,8 @@ SELECT EXISTS(SELECT 1 FROM project_agent_chats c WHERE c.work_id = ar.work_id) 
             AND cr.text <> '' AND substr(a.content, -length(cr.text)) = cr.text)
        END, 0) AS INTEGER) AS legacy_final_bytes,
        CAST((SELECT json_group_array(DISTINCT tool) FROM operations WHERE run_id = r.id) AS TEXT) AS activity,
-       w.format, rec.disposition, CAST(coalesce(rf.message, '') AS TEXT) AS failure
+       w.format, rec.disposition, CAST(coalesce(rf.message, '') AS TEXT) AS failure,
+       EXISTS(SELECT 1 FROM queued_messages qm WHERE qm.run_id = r.id AND qm.notification = 1) AS notification
 FROM runs r
 JOIN messages u ON u.run_id = r.id AND u.role = 'user'
 LEFT JOIN messages a ON a.run_id = r.id AND a.role = 'assistant'
@@ -283,7 +286,7 @@ SELECT * FROM grants WHERE run_id = ?;
 -- name: LatestRequestUsage :many
 SELECT m.input_tokens, m.cache_read_tokens, m.cache_write_tokens FROM model_requests m
 JOIN runs r ON r.id = m.run_id
-WHERE r.conversation_id = ? AND m.input_tokens IS NOT NULL
+WHERE r.conversation_id = ? AND m.upstream = 'reported'
 ORDER BY m.started_at DESC LIMIT 1;
 
 -- name: ListRequests :many
@@ -392,7 +395,7 @@ SELECT s.id, s.run_id, s.content FROM steering s WHERE s.client_request_id = ?;
 SELECT CAST(coalesce(max(seq), 0) + 1 AS INTEGER) FROM steering WHERE run_id = ?;
 
 -- name: InsertSteering :exec
-INSERT INTO steering (id, run_id, seq, content, client_request_id, accepted_at) VALUES (?, ?, ?, ?, ?, ?);
+INSERT INTO steering (id, run_id, seq, content, client_request_id, accepted_at, notification) VALUES (?, ?, ?, ?, ?, ?, ?);
 
 -- name: GetSteering :one
 SELECT s.id, s.run_id, s.seq, s.delivered_request_id, r.conversation_id, r.outcome,
@@ -401,7 +404,7 @@ FROM steering s JOIN runs r ON r.id = s.run_id
 WHERE s.id = ?;
 
 -- name: PendingSteering :many
-SELECT id, seq, content FROM steering WHERE run_id = ? AND delivered_request_id IS NULL ORDER BY seq;
+SELECT id, seq, content, notification FROM steering WHERE run_id = ? AND delivered_request_id IS NULL ORDER BY seq;
 
 -- name: DeliverSteering :execrows
 UPDATE steering SET delivered_request_id = sqlc.arg(request_id), delivered_at = sqlc.arg(now)
@@ -411,10 +414,10 @@ WHERE id = sqlc.arg(id) AND run_id = sqlc.arg(run_id) AND delivered_request_id I
 UPDATE work_runs SET closing_at = coalesce(closing_at, sqlc.arg(now)) WHERE run_id = sqlc.arg(run_id);
 
 -- name: RunSteering :many
-SELECT id, seq, delivered_request_id FROM steering WHERE run_id = ? ORDER BY seq;
+SELECT id, seq, delivered_request_id, notification FROM steering WHERE run_id = ? ORDER BY seq;
 
 -- name: ConversationSteering :many
-SELECT s.id, s.run_id, s.seq, s.content, s.delivered_request_id
+SELECT s.id, s.run_id, s.seq, s.content, s.delivered_request_id, s.notification
 FROM steering s JOIN runs r ON r.id = s.run_id
 WHERE r.conversation_id = ?
 ORDER BY r.seq, s.seq;
@@ -486,7 +489,7 @@ SELECT
      WHERE m.run_id = sqlc.arg(root) OR m.run_id IN (SELECT d.child_run_id FROM delegations d WHERE d.root_run_id = sqlc.arg(root))) AS output_tokens;
 
 -- name: DeliveredSteeringCount :one
-SELECT count(*) FROM steering WHERE run_id = ? AND delivered_request_id IS NOT NULL;
+SELECT count(*) FROM steering WHERE run_id = ? AND delivered_request_id IS NOT NULL AND notification = 0;
 
 -- name: InsertDelegation :exec
 INSERT INTO delegations (child_run_id, parent_run_id, root_run_id, depth, allow_delegation, request_id, call_id, operation_id,
@@ -1155,8 +1158,8 @@ INSERT INTO run_machine_choices (run_id, selector) VALUES (?, ?);
 SELECT selector FROM run_machine_choices WHERE run_id = ?;
 
 -- name: InsertQueuedMessage :exec
-INSERT INTO queued_messages (id, conversation_id, request_id, after_run_id, submitted, content, settings, state, created_at, updated_at)
-VALUES (sqlc.arg(id), sqlc.arg(conversation_id), sqlc.arg(request_id), sqlc.arg(after_run_id), sqlc.arg(content), sqlc.arg(content), sqlc.arg(settings), 'queued', sqlc.arg(now), sqlc.arg(now));
+INSERT INTO queued_messages (id, conversation_id, request_id, after_run_id, submitted, content, settings, notification, state, created_at, updated_at)
+VALUES (sqlc.arg(id), sqlc.arg(conversation_id), sqlc.arg(request_id), sqlc.arg(after_run_id), sqlc.arg(content), sqlc.arg(content), sqlc.arg(settings), sqlc.arg(notification), 'queued', sqlc.arg(now), sqlc.arg(now));
 
 -- name: QueuedMessages :many
 SELECT * FROM queued_messages WHERE conversation_id = ? ORDER BY seq;
@@ -1173,7 +1176,7 @@ JOIN conversations c ON c.id = q.conversation_id
 WHERE q.state = 'queued' ORDER BY q.conversation_id;
 
 -- name: EditQueuedMessage :execrows
-UPDATE queued_messages SET content = ?, updated_at = ? WHERE id = ? AND state = 'queued';
+UPDATE queued_messages SET content = ?, notification = 0, updated_at = ? WHERE id = ? AND state = 'queued';
 
 -- name: DiscardQueuedMessage :execrows
 UPDATE queued_messages SET state = 'discarded', updated_at = ? WHERE id = ? AND state = 'queued';

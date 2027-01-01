@@ -41,6 +41,10 @@ func (rt *Runtime) ReadThreadsPage(ctx context.Context, root string, before int6
 	if err != nil || len(rows) == 0 {
 		return view, err
 	}
+	parents, err := store.SideChatParents(ctx, root)
+	if err != nil {
+		return view, err
+	}
 	name := projectName(ctx, store, root)
 	for _, row := range rows {
 		owner, ownerErr := store.AssistantChatOwner(ctx, row.ID)
@@ -54,6 +58,7 @@ func (rt *Runtime) ReadThreadsPage(ctx context.Context, root string, before int6
 		if readErr != nil {
 			return view, readErr
 		}
+		item.SideOf = parents[row.ID]
 		view.Threads = append(view.Threads, ProjectThreadItem{ThreadItem: item, Project: name})
 	}
 	if more {

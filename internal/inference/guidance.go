@@ -31,11 +31,12 @@ type Tools struct {
 	// launch_failed are ToolError; cancelled is ToolCancelled. Any other
 	// success result is reported to the model as an error saying the
 	// command may have run.
-	Call     func(context.Context, string, json.RawMessage) (string, error)
-	Guidance string
-	MCP      MCPServer
-	Remote   RemoteComputer
-	Skills   []Skill
+	Call        func(context.Context, string, json.RawMessage) (string, error)
+	Environment *Environment
+	Guidance    string
+	MCP         MCPServer
+	Remote      RemoteComputer
+	Skills      []Skill
 }
 
 func RunEphemeral(ctx context.Context, cfg Config, prompt string, obs Observer, t Tools) (Result, error) {
@@ -58,7 +59,7 @@ func RunEphemeral(ctx context.Context, cfg Config, prompt string, obs Observer, 
 		}
 		return runText(ctx, cfg, in, obs)
 	}
-	in.system = systemPrompt(t.Guidance, t.Skills)
+	in.system = systemPrompt(t.Environment, t.Guidance, t.Skills, true)
 	tools := agentTools
 	if t.MCP != nil {
 		in.mcp = t.MCP

@@ -2,7 +2,6 @@ package runtime
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -12,9 +11,10 @@ import (
 )
 
 type IntegrationsView struct {
-	Version int                     `json:"version"`
-	Servers []IntegrationServerView `json:"servers"`
-	Tools   []string                `json:"tools"`
+	Version         int                     `json:"version"`
+	Servers         []IntegrationServerView `json:"servers"`
+	Tools           []string                `json:"tools"`
+	ToolsIncomplete bool                    `json:"tools_incomplete,omitempty"`
 }
 
 type IntegrationServerView struct {
@@ -39,7 +39,7 @@ func (rt *Runtime) Integrations(ctx context.Context, action, value, assistantID 
 		view.Servers = append(view.Servers, IntegrationServerView{Name: entry.Name, AssistantIDs: append([]string{}, entry.AssistantIDs...)})
 	}
 	if action == "test" {
-		view.Tools, err = discoverIntegration(ctx, selected)
+		view.Tools, view.ToolsIncomplete, err = discoverIntegration(ctx, selected)
 		if err != nil {
 			return IntegrationsView{}, err
 		}
@@ -202,23 +202,13 @@ func pinnedIntegrationDefinition(entry history.MCPIntegration, workspace string)
 	return def, nil
 }
 
-func discoverIntegration(ctx context.Context, def mcp.Definition) ([]string, error) {
-	client := mcp.New(def)
-	defer client.Close()
-	result, err := client.Handle(ctx, mcp.ToolList, nil)
-	if stopped := ctx.Err(); stopped != nil {
-		return nil, stopped
+func discoverIntegration(ctx context.Context, def mcp.Definition) (tools []string, incomplete bool, err error) {
+	result, err := mcp.Probe(ctx, def)
+	if err != nil {
+		return nil, false, err
 	}
-	var report mcp.Report
-	if err != nil || json.Unmarshal([]byte(result), &report) != nil {
-		return nil, errors.New("could not discover MCP tools")
+	if result.Status != mcp.ProbeOK {
+		return nil, false, errors.New("the MCP server is unavailable: " + result.Reason)
 	}
-	if report.Status != mcp.StatusOK {
-		return nil, errors.New(report.Message)
-	}
-	tools := make([]string, 0, len(report.Tools))
-	for _, tool := range report.Tools {
-		tools = append(tools, tool.Name)
-	}
-	return tools, nil
+	return result.Tools, result.Incomplete, nil
 }

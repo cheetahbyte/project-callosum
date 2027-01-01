@@ -15,7 +15,7 @@ These sections describe the target architecture and product commitments, not nec
 
 The headless runtime is an embeddable Go library. A client can call it directly or connect to a separately hosted runtime. All backend capabilities are available without an interactive terminal or graphical interface.
 
-Ship headless commands, standalone and persistent runtime modes, client connections and remote computer support in one Go executable. The web interface lives in `apps/web/` and reaches the runtime only through `callosum web`. Other user interfaces live outside this repository. Default to standalone use; start a persistent background runtime only when requested.
+Ship headless commands, standalone and persistent runtime modes, client connections and remote computer support in one Go executable. The web interface lives in `apps/web/` and reaches the runtime only through `callosum web`. Axon TUI (`apps/axon/`) is a separate executable. It uses the public Go client to connect to or start a Callosum host. The terminal owns presentation and editing, not execution or recovery. Default to standalone use; start a persistent background runtime only when requested.
 
 Several authorized clients can observe and direct the same live work. A client can connect to several independent runtimes at once. Connecting does not automatically synchronize conversations, credentials, agents or files between runtimes. See [execution ownership](adr/0003-execution-ownership.md).
 
@@ -39,11 +39,11 @@ A directory on a computer is enough to start a workspace. Tooling, environment s
 
 Support direct connections and outbound connections from remote computers to the runtime. When a computer disconnects, a run can wait, notify, fail or continue independent work. Never silently substitute another computer or assume an interrupted action had no effect. Human observation and takeover are desirable, not required.
 
-Allow concurrent readers but only one Callosum-controlled writer per mutable workspace. Use separate Git worktrees for parallel edits and detect changes made outside Callosum. A [paired Computer](specs/0008-computers-and-workspaces.md#paired-computers-0077) reports its own capabilities. Each agent operation specifies a Computer ID and, for files and commands, a named workspace.
+Allow concurrent readers but only one Callosum-controlled writer per mutable workspace. Use separate Git worktrees for parallel edits and detect changes made outside Callosum. A [paired Computer](specs/hosting-and-computers.md#paired-computers) reports its own capabilities. Each agent operation specifies a Computer ID and, for files and commands, a named workspace.
 
 Capabilities can come from computers, the runtime or external services. Agents can discover them on demand; discovery connects nothing. Choosing which computers and services to connect is explicit user configuration. Browser automation, screenshots, accessibility trees and graphical application control are first-class computer capabilities where available.
 
-Code Mode is a priority: let models compose available operations in a small program and filter results before returning them to model context. Keep ordinary tools available. Every agent run offers it, with no setting to turn it off: a [Starlark script](specs/0003-tools-and-integrations.md#code-mode-0029) calls the read-only workspace tools from an interpreter process of its own with fixed limits on steps, computing time, memory, output and nested calls. The permanent language choice remains open.
+Code Mode is a priority: let models compose available operations in a small program and filter results before returning them to model context. Keep ordinary tools available. Every agent run offers it, with no setting to turn it off: a [Starlark script](specs/storage-and-tools.md#code-mode-codescript) calls the read-only workspace tools from an interpreter process of its own with fixed limits on steps, computing time, memory, output and nested calls. The permanent language choice remains open.
 
 ## Work and communication
 

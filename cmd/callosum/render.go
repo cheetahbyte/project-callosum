@@ -41,6 +41,12 @@ func notice(errOut io.Writer, e runtime.Event) {
 			_, _ = io.WriteString(errOut, "child="+e.RunID+" "+b.String())
 			return
 		}
+	case runtime.EventMCPUnavailable:
+		if e.MCP.Name != "" {
+			_, _ = fmt.Fprintf(&b, "mcp_server=%s state=unavailable reason=%s\n", e.MCP.Name, e.Reason)
+		} else {
+			_, _ = fmt.Fprintf(&b, "mcp=unavailable reason=%s\n", e.Reason)
+		}
 	case runtime.EventMCPAttached:
 		_, _ = fmt.Fprintf(&b, "mcp_server=%s definition_sha256=%s state=not_started\n", e.MCP.Name, e.MCP.SHA256)
 	case runtime.EventGuidance:
@@ -298,9 +304,17 @@ func showConversation(ctx context.Context, rt *runtime.Runtime, id string, out i
 	}
 	var b strings.Builder
 	for _, turn := range turns {
-		_, _ = fmt.Fprintf(&b, "user: %s\n", turn.Prompt)
+		from := "user"
+		if turn.Notification {
+			from = "notification"
+		}
+		_, _ = fmt.Fprintf(&b, "%s: %s\n", from, turn.Prompt)
 		for _, s := range turn.Steering {
-			_, _ = fmt.Fprintf(&b, "steer [%s]: %s\n", s.State, s.Content)
+			kind := "steer"
+			if s.Notification {
+				kind = "notification"
+			}
+			_, _ = fmt.Fprintf(&b, "%s [%s]: %s\n", kind, s.State, s.Content)
 		}
 		_, _ = fmt.Fprintf(&b, "assistant [%s]: %s\n", turn.Outcome, turn.Answer)
 	}

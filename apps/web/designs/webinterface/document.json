@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "model": "web",
+  "schemaVersion": 3,
+  "id": "design_18f7cfb4e1857fc02699c30aff8031ed",
+  "name": "WebInterface",
+  "metadata": {
+    "createdAt": 0.0,
+    "updatedAt": 0.0,
+    "declarationsOrdered": true
+  },
+  "assets": {}
+}

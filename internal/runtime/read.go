@@ -103,6 +103,10 @@ type ContextView struct {
 	Turns               []TurnContext
 }
 
+func savedContextLimit(model string, window int) int {
+	return (inference.Config{Model: model, ContextWindow: window}).ContextBytes()
+}
+
 type TurnContext struct {
 	Outcome  string
 	Bytes    int
@@ -120,13 +124,13 @@ func (rt *Runtime) Context(ctx context.Context, id string, limit int) (ContextVi
 		return ContextView{}, err
 	}
 	defer func() { _ = store.Close() }()
-	conv, target, _, err := store.BoundTarget(ctx, workspace, id)
+	conv, model, window, err := store.ContextTarget(ctx, workspace, id)
 	if limit == 0 {
-		limit = inference.DefaultContextBytes(target.Model)
+		limit = savedContextLimit(model, window)
 	}
 	var turns []history.Turn
 	if err == nil {
-		turns, err = store.Show(ctx, workspace, conv)
+		turns, err = store.ContextTurns(ctx, workspace, conv)
 	}
 	var sizes []inference.TurnSize
 	var relief inference.Relief

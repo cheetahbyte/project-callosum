@@ -29,6 +29,7 @@ func (h *Host) routes() http.Handler {
 	mux := h.mux()
 	h.socketJobs(mux)
 	h.terminalRoutes(mux)
+	h.mcpRoutes(mux)
 	mux.HandleFunc("GET /v1/runs/{id}/operations", h.handleOperations)
 	mux.HandleFunc("GET /v1/history", h.handleHistory)
 	mux.HandleFunc("POST /v1/local-chats", h.handleLocalChat)
@@ -238,8 +239,8 @@ func codingOptionsAllowed(s wire.StartRequest, ordinary, isRemote bool) bool {
 func localCodingOptions(s wire.StartRequest) bool {
 	return s.Name != "" || s.Worktree || s.Revision != "" || s.Branch != "" || s.Machine != "" || len(s.Skills) > 0 ||
 		s.MaxRequests != 0 || s.MaxCalls != 0 || s.Retain || s.MaxContextBytes != 0 || s.MCPServerFile != "" ||
-		s.AskDuring != "" || s.FollowUpDuring != "" || s.HandoffOf != "" || s.NextTurn != nil || s.Questions ||
-		s.Detail || s.ReadOnly || s.Background || len(s.MCPServers) > 0
+		s.AskDuring != "" || s.FollowUpDuring != "" || s.HandoffOf != "" || s.Aside || s.NextTurn != nil || s.Questions ||
+		s.Detail || s.ReadOnly || s.Background || len(s.MCPServers) > 0 || s.AxonMCP != ""
 }
 
 // requestSum identifies the start input without retaining it. Host workspace
