@@ -1,6 +1,6 @@
 # Host personal runtimes on a Linux machine
 
-`callosum server` sets up one runtime per person on a Linux machine with systemd. Each person gets a system account, private directories, a credentials file and a service on its own port. See the [specification](specs/0072-managed-hosting.md) and [decision](adr/0013-managed-hosting.md).
+`callosum server` sets up one runtime per person on a Linux machine with systemd. Each person gets a system account, private directories, a credentials file and a service on its own port. See the [specification](specs/hosting-and-computers.md#managed-hosting--background-services) and [decision](adr/0013-managed-hosting.md).
 
 ## Before you start
 

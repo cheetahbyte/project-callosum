@@ -17,7 +17,7 @@
 
 - During development (including delegated work and concurrency changes), run focused tests for the changed behavior. Never run or delegate the race suite, even if an older plan calls for it.
 - For documentation-only edits, check the diff and relevant links or commands.
-- Before integration, one agent runs the full checks once on the combined change: `go build ./cmd/callosum`, `go test ./...`, `go vet ./...`, and `golangci-lint run ./...`. Reuse passing results for unchanged code, and report failures or skipped checks.
+- Before integration, one agent runs the full checks once on the combined change: `go build ./cmd/callosum`, `go test ./...`, `go vet ./...`, and `golangci-lint run ./...` (plus `./apps/axon/scripts/check.sh` when touching `apps/axon/`). Reuse passing results for unchanged code, and report failures or skipped checks.
 - Fix lint findings at the source; keep any exception specific with an inline explanation.
 - Keep live-model evaluations separate, using DeepSeek for live inference tests without fallback.
 

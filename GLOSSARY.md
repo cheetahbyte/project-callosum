@@ -151,6 +151,14 @@ _Avoid_: Agent, workspace
 A means of interacting with one or more **Runtimes** to observe and direct work.
 _Avoid_: Runtime
 
+**Axon TUI**:
+The interactive terminal client of Callosum (`axon`). It owns presentation and input only, never execution or a native engine.
+_Avoid_: Axon agent, Axon engine
+
+**Direct fetch / Rendered fetch**:
+Retrieval of readable page content via `axon fetch` without (`direct`) or after (`--render`) executing JavaScript.
+_Avoid_: Static browser, browser automation
+
 **Runtime**:
 The owner and coordinator of active **Runs**, including deterministic work that requires no **Agent**. Each **Runtime** serves one person; a person can use several **Runtimes**.
 _Avoid_: Client, computer

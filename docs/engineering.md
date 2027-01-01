@@ -7,7 +7,7 @@ These are development decisions, not a list of installed dependencies.
 - Use explicit SQL and sqlc. Evaluate `modernc.org/sqlite` for FTS5, startup, binary size and representative workloads before settling on the driver.
 - Start Code Mode evaluation with Starlark and compare JavaScript on real model tasks before a permanent choice. Interpreter selection does not replace isolation.
 - Use OpenAPI for HTTP and explicit typed schemas for WebSocket messages. Generate client types and validators from authoritative contracts. Commit generated code where needed for ordinary builds.
-- TOML configuration precedence, highest first: the request (CLI arguments), environment, project file, user file, Soma account preferences, defaults ([0027](specs/0002-configuration-and-models.md#configuration-and-model-selection-0027)). The runtime resolves it; a client supplies its environment as defaults. Project files cannot override credential protection, client authentication or limits, and cannot cause anything to execute at startup.
+- TOML configuration precedence, highest first: the request (CLI arguments), environment, project file, user file, Soma account preferences, defaults ([configuration](specs/runtime.md#settings--precedence)). The runtime resolves it; a client supplies its environment as defaults. Project files cannot override credential protection, client authentication or limits, and cannot cause anything to execute at startup.
 
 ## Runtime ownership
 

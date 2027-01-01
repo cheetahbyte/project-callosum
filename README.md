@@ -34,7 +34,7 @@ go build -o ./callosum ./cmd/callosum
 env PATH="$PWD:$PATH" ./axon-dev
 ```
 
-Axon uses Callosum for all execution. See [interactive usage and legacy sessions](docs/cli.md#axon-tui).
+Axon uses Callosum for all execution. See [Axon TUI documentation](docs/axon.md).
 
 ## Key defaults
 
@@ -51,7 +51,7 @@ Callosum, including the runtime, CLI, web application and [Axon TUI](apps/axon/)
 
 ## Documentation
 
-- [CLI and workflows](docs/cli.md) · [Architecture](docs/architecture.md) · [Specifications](docs/specs/README.md) · [Decisions (ADRs)](docs/adr/)
+- [CLI and workflows](docs/cli.md) · [Axon TUI](docs/axon.md) · [Architecture](docs/architecture.md) · [Specifications](docs/specs/README.md) · [Decisions (ADRs)](docs/adr/)
 - [Engineering guide](docs/engineering.md) · [Roadmap](docs/roadmap.md) · [Glossary](GLOSSARY.md)
 - [Computers](docs/computers.md) · [Background services](docs/background-services.md) · [Managed hosting](docs/managed-hosting.md)
 - [Go client](docs/go-client.md) · [Loopback JSON API](docs/web-api.md)

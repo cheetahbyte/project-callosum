@@ -39,11 +39,11 @@ A directory on a computer is enough to start a workspace. Tooling, environment s
 
 Support direct connections and outbound connections from remote computers to the runtime. When a computer disconnects, a run can wait, notify, fail or continue independent work. Never silently substitute another computer or assume an interrupted action had no effect. Human observation and takeover are desirable, not required.
 
-Allow concurrent readers but only one Callosum-controlled writer per mutable workspace. Use separate Git worktrees for parallel edits and detect changes made outside Callosum. A [paired Computer](specs/0008-computers-and-workspaces.md#paired-computers-0077) reports its own capabilities. Each agent operation specifies a Computer ID and, for files and commands, a named workspace.
+Allow concurrent readers but only one Callosum-controlled writer per mutable workspace. Use separate Git worktrees for parallel edits and detect changes made outside Callosum. A [paired Computer](specs/hosting-and-computers.md#paired-computers) reports its own capabilities. Each agent operation specifies a Computer ID and, for files and commands, a named workspace.
 
 Capabilities can come from computers, the runtime or external services. Agents can discover them on demand; discovery connects nothing. Choosing which computers and services to connect is explicit user configuration. Browser automation, screenshots, accessibility trees and graphical application control are first-class computer capabilities where available.
 
-Code Mode is a priority: let models compose available operations in a small program and filter results before returning them to model context. Keep ordinary tools available. Every agent run offers it, with no setting to turn it off: a [Starlark script](specs/0003-tools-and-integrations.md#code-mode-0029) calls the read-only workspace tools from an interpreter process of its own with fixed limits on steps, computing time, memory, output and nested calls. The permanent language choice remains open.
+Code Mode is a priority: let models compose available operations in a small program and filter results before returning them to model context. Keep ordinary tools available. Every agent run offers it, with no setting to turn it off: a [Starlark script](specs/storage-and-tools.md#code-mode-codescript) calls the read-only workspace tools from an interpreter process of its own with fixed limits on steps, computing time, memory, output and nested calls. The permanent language choice remains open.
 
 ## Work and communication
 
