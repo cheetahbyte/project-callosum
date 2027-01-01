@@ -40,4 +40,4 @@ Callosum, including the runtime, CLI and web application, is licensed under the 
 - [CLI and workflows](docs/cli.md) · [Architecture](docs/architecture.md) · [Specifications](docs/specs/README.md) · [Decisions (ADRs)](docs/adr/)
 - [Engineering guide](docs/engineering.md) · [Roadmap](docs/roadmap.md) · [Glossary](GLOSSARY.md)
 - [Computers](docs/computers.md) · [Background services](docs/background-services.md) · [Managed hosting](docs/managed-hosting.md)
-- [Go client](docs/go-client.md) · [Loopback JSON API](cmd/callosum-web/README.md)
+- [Go client](docs/go-client.md) · [Loopback JSON API](docs/web-api.md)

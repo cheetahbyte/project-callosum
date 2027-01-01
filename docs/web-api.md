@@ -4,7 +4,7 @@ Run `callosum host serve` in the checkout. Use its socket path to start the API 
 
 ```sh
 (umask 077; openssl rand -hex 32 > "$HOME/.callosum-web-token")
-go run ./cmd/callosum-web --socket /absolute/path/to/host.sock \
+go run ./cmd/callosum web --socket /absolute/path/to/host.sock \
   --token-file "$HOME/.callosum-web-token"
 ```
 

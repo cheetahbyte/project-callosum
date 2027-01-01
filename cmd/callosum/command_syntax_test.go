@@ -18,6 +18,8 @@ func TestServiceNestedHelp(t *testing.T) {
 		{"device invite", deviceCommand, []string{"invite", "-h"}, "Usage: callosum device invite [--socket PATH] NAME\n"},
 		{"server user add", serverCommand, []string{"user", "add", "--help"}, "Usage: callosum server user add NAME\n"},
 		{"server hub install", serverCommand, []string{"hub", "install", "--help"}, "Usage: callosum server hub install --listen IP:PORT NAME\n"},
+		{"web", webCommand, []string{"--help"}, "Usage: callosum web [--listen IP:PORT] --socket PATH --token-file FILE\n"},
+		{"review", reviewCommand, []string{"--help"}, "Usage: callosum review --cwd PATH [--untracked] [--timeout DURATION]\n"},
 		{"integration add", integrationCommand, []string{"add", "--help"}, "Usage: callosum integration add ABSOLUTE_FILE\n"},
 		{"soma use", somaCommand, []string{"use", "--help"}, "Usage: callosum soma [--json] use [--account-default] [--effort E] [UPSTREAM] [MODEL]\n"},
 	} {
@@ -42,6 +44,8 @@ func TestServiceUsageDoesNotEchoArguments(t *testing.T) {
 		{deviceCommand, []string{"help", private}},
 		{serverCommand, []string{"init", "--address", "127.0.0.1", "--first-port", private}},
 		{serverCommand, []string{"hub", "install", "--wrong=" + private}},
+		{webCommand, []string{"--socket", "/h.sock", "--token-file", "t", private}},
+		{webCommand, []string{"--socket", private, "--token-file", "t"}},
 		{somaCommand, []string{"--json=" + private, "status"}},
 		{somaCommand, []string{"use", "--account-default", "upstream", private}},
 	} {

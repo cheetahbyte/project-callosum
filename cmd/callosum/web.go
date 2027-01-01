@@ -1,10 +1,8 @@
-// callosum-web exposes a loopback JSON API for one hosted workspace.
 package main
 
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -17,40 +15,36 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/web"
 )
 
-func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	err := serve(ctx, os.Args[1:], os.Stdout, os.Stderr)
-	stop()
-	if err != nil {
-		_, _ = fmt.Fprintln(os.Stderr, "callosum-web:", err)
-		os.Exit(1)
+func webCommand(args []string, out, errOut io.Writer) int {
+	var cli struct {
+		Listen    string `default:"127.0.0.1:8787" placeholder:"IP:PORT"`
+		Socket    string `required:"" placeholder:"PATH"`
+		TokenFile string `required:"" placeholder:"FILE"`
 	}
+	parsed, code := parseCLI("callosum web", &cli, args, out, errOut)
+	if parsed == nil {
+		return code
+	}
+	if !filepath.IsAbs(cli.Socket) || cli.TokenFile == "" {
+		return syntaxMisuse(errOut, contextSyntax(parsed))
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := serveWeb(ctx, cli.Listen, cli.Socket, cli.TokenFile, out); err != nil {
+		_, _ = fmt.Fprintln(errOut, "callosum:", err)
+		return 1
+	}
+	return 0
 }
 
-func serve(ctx context.Context, args []string, out, errOut io.Writer) error {
-	flags := flag.NewFlagSet("callosum-web", flag.ContinueOnError)
-	flags.SetOutput(io.Discard) // Invalid arguments can contain mistyped credentials.
-	addr := flags.String("listen", "127.0.0.1:8787", "literal loopback IP and port")
-	socket := flags.String("socket", "", "absolute path to an already served Callosum host socket (required)")
-	file := flags.String("token-file", "", "private file containing the API token (required)")
-	if err := flags.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			flags.SetOutput(errOut)
-			flags.Usage()
-			return nil
-		}
-		return errors.New("invalid options")
-	}
-	if flags.NArg() != 0 || !filepath.IsAbs(*socket) || *file == "" {
-		return errors.New("supply --socket with an absolute path and --token-file; see --help")
-	}
-	token, err := readToken(*file)
+func serveWeb(ctx context.Context, address, socket, tokenFile string, out io.Writer) error {
+	token, err := readToken(tokenFile)
 	if err != nil {
 		return err
 	}
-	c := client.New(*socket)
+	c := client.New(socket)
 	defer c.CloseIdleConnections()
-	s, err := web.Listen(ctx, *addr, token, c)
+	s, err := web.Listen(ctx, address, token, c)
 	if err != nil {
 		return err
 	}
@@ -64,7 +58,6 @@ func readToken(path string) (string, error) {
 		return "", errors.New("could not open the token file directory")
 	}
 	defer func() { _ = root.Close() }()
-	// Nonblocking open prevents a misplaced FIFO from hanging startup.
 	f, err := root.OpenFile(filepath.Base(path), os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return "", errors.New("could not open the token file")

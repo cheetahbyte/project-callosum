@@ -542,7 +542,7 @@ Proof: [public client](../../internal/hosted/public_client_test.go), [launch](..
 
 ### Behavior
 
-- `callosum-web` adds `GET /api/threads`, `GET /api/threads/{id}` and `GET /api/runs/{id}/events` to its loopback API. The existing address, origin and token checks apply. Local attachment paths are removed.
+- `callosum web` adds `GET /api/threads`, `GET /api/threads/{id}` and `GET /api/runs/{id}/events` to its loopback API. The existing address, origin and token checks apply. Local attachment paths are removed.
 - The event stream is newline-delimited JSON with the host's frames and cursors. It always starts with a snapshot, also after a reconnect, because a cursor from before a host restart is not reliable.
 - Chats are grouped by project. A chat from a checkout that no longer exists belongs to the project recorded for that checkout. Without a record it has no project and is listed under Chats.
 - Closing the page ends observation and never cancels work. Reconnecting starts nothing.

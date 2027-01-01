@@ -10,7 +10,7 @@ Run `bun install --frozen-lockfile` and `bun run dev` in this directory.
 
 ```sh
 (umask 077; openssl rand -hex 32 > ~/.callosum/web-token)
-go run ./cmd/callosum-web --socket "$SOCKET" --token-file ~/.callosum/web-token
+go run ./cmd/callosum web --socket "$SOCKET" --token-file ~/.callosum/web-token
 ```
 
 Then, in this directory:

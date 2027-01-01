@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -12,7 +11,7 @@ import (
 	"testing"
 )
 
-func TestPrintsReportJSON(t *testing.T) {
+func TestReviewPrintsReportJSON(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	dir, err := filepath.EvalSymlinks(t.TempDir())
@@ -29,7 +28,7 @@ func TestPrintsReportJSON(t *testing.T) {
 	}
 
 	var stdout, stderr bytes.Buffer
-	if code := run(context.Background(), []string{"--cwd", dir, "--untracked"}, &stdout, &stderr); code != 0 {
+	if code := run([]string{"review", "--cwd", dir, "--untracked"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr.String())
 	}
 	var raw map[string]any
@@ -58,7 +57,7 @@ func TestPrintsReportJSON(t *testing.T) {
 	}
 }
 
-func TestFailuresUseExitCodesAndStderr(t *testing.T) {
+func TestReviewFailuresUseExitCodesAndStderr(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	cases := map[string]struct {
 		args []string
@@ -71,7 +70,7 @@ func TestFailuresUseExitCodesAndStderr(t *testing.T) {
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
-			if code := run(context.Background(), tc.args, &stdout, &stderr); code != tc.code {
+			if code := run(append([]string{"review"}, tc.args...), &stdout, &stderr); code != tc.code {
 				t.Fatalf("exit %d, want %d", code, tc.code)
 			}
 			if stdout.Len() != 0 || stderr.Len() == 0 {

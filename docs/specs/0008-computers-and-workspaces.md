@@ -105,7 +105,7 @@ The desktop ADE shows the uncommitted changes in the exact checkout, often a lin
 
 ### Behavior
 
-`callosum-review --cwd PATH [--untracked] [--timeout 30s]` prints one JSON object to stdout:
+`callosum review --cwd PATH [--untracked] [--timeout 30s]` prints one JSON object to stdout:
 
 ```json
 {"root": "/abs/checkout", "head": "<commit id or empty>", "branch": "<short name or empty>",
@@ -133,7 +133,7 @@ Reviewing committed history, staging, editing or discarding changes, showing ign
 
 ### Acceptance
 
-`go test ./internal/review ./cmd/callosum-review` uses synthetic repositories with isolated Git configuration. The tests cover:
+`go test ./internal/review ./cmd/callosum` uses synthetic repositories with isolated Git configuration. The tests cover:
 
 - Staged-and-unstaged, renamed and deleted files, and paths with spaces, inspected from a subdirectory.
 - A linked worktree on its own branch, independent of the main checkout.
@@ -174,7 +174,7 @@ Outside a Git repository, an unknown or option-like revision, a missing or relat
 ### Non-goals and gaps
 
 - **No removal.** Neither Callosum nor the app deletes a created checkout. The unmerged branch's removal checks could not exclude a writer outside Callosum changing the checkout between the checks and the delete, so this slice deletes nothing. Remove one with `git worktree remove PATH`, which refuses a dirty checkout.
-- **Review covers uncommitted changes only.** `callosum-review` compares against the checkout's `HEAD`. If an agent commits in the new checkout, Review no longer shows those changes against the base. The base is in the JSON, but nothing diffs against it yet.
+- **Review covers uncommitted changes only.** `callosum review` compares against the checkout's `HEAD`. If an agent commits in the new checkout, Review no longer shows those changes against the base. The base is in the JSON, but nothing diffs against it yet.
 - No branch management, merging back or pushing. No choice of revision in the app. No record of created checkouts in work history. Checkouts are not tied to a conversation.
 
 ### Acceptance
