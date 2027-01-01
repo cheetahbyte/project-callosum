@@ -36,6 +36,8 @@ type Steering struct {
 	State     string
 	RequestID string
 	Content   string
+
+	Notification bool
 }
 
 type SteerReceipt struct {
@@ -57,6 +59,14 @@ func steeringState(delivered sql.NullString, ended bool) string {
 }
 
 func (s *Store) Steer(ctx context.Context, workspace, runID, message, requestID string) (SteerReceipt, error) {
+	return s.acceptSteering(ctx, workspace, runID, message, requestID, false)
+}
+
+func (s *Store) Notify(ctx context.Context, workspace, runID, message, requestID string) (SteerReceipt, error) {
+	return s.acceptSteering(ctx, workspace, runID, message, requestID, true)
+}
+
+func (s *Store) acceptSteering(ctx context.Context, workspace, runID, message, requestID string, notification bool) (SteerReceipt, error) {
 	switch {
 	case workspace == "":
 		return SteerReceipt{}, fmt.Errorf("history: no workspace: %w", ErrInvalid)
@@ -105,11 +115,11 @@ func (s *Store) Steer(ctx context.Context, workspace, runID, message, requestID 
 			return seqErr
 		}
 		rec = SteerReceipt{
-			Steering:       Steering{ID: randomID(), RunID: id, Seq: int(seq), State: SteeringPending, Content: message},
+			Steering:       Steering{ID: randomID(), RunID: id, Seq: int(seq), State: SteeringPending, Content: message, Notification: notification},
 			ConversationID: t.ConversationID, InFlight: "none",
 		}
 		if insertErr := q.InsertSteering(ctx, sqldb.InsertSteeringParams{
-			ID: rec.ID, RunID: id, Seq: seq, Content: message, ClientRequestID: requestID, AcceptedAt: now,
+			ID: rec.ID, RunID: id, Seq: seq, Content: message, ClientRequestID: requestID, AcceptedAt: now, Notification: boolInt(notification),
 		}); insertErr != nil {
 			return insertErr
 		}
@@ -229,7 +239,7 @@ func (p *Pending) PendingSteering(ctx context.Context) ([]Steering, error) {
 func (p *Pending) pending(rows []sqldb.PendingSteeringRow) []Steering {
 	out := make([]Steering, len(rows))
 	for i, r := range rows {
-		out[i] = Steering{ID: r.ID, RunID: p.RunID, Seq: int(r.Seq), State: SteeringPending, Content: r.Content}
+		out[i] = Steering{ID: r.ID, RunID: p.RunID, Seq: int(r.Seq), State: SteeringPending, Content: r.Content, Notification: r.Notification == 1}
 	}
 	return out
 }
@@ -276,7 +286,7 @@ func conversationSteering(ctx context.Context, q *sqldb.Queries, conversation st
 	for _, r := range rows {
 		out[r.RunID] = append(out[r.RunID], Steering{
 			ID: r.ID, RunID: r.RunID, Seq: int(r.Seq), State: steeringState(r.DeliveredRequestID, ended[r.RunID]),
-			RequestID: r.DeliveredRequestID.String, Content: r.Content,
+			RequestID: r.DeliveredRequestID.String, Content: r.Content, Notification: r.Notification == 1,
 		})
 	}
 	return out, nil

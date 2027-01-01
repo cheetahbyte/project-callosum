@@ -132,7 +132,7 @@ func Listen(opts Options) (*Host, error) {
 	if err != nil {
 		return nil, err
 	}
-	info := wire.HostInfo{InstanceID: rand.Text(), PID: os.Getpid(), StartedAt: time.Now().UTC(), Durable: opts.Runtime != nil, Attachments: opts.Runtime != nil, Skills: opts.Runtime != nil, Questions: opts.Runtime != nil, MCPDefinitions: opts.Runtime != nil}
+	info := wire.HostInfo{InstanceID: rand.Text(), PID: os.Getpid(), StartedAt: time.Now().UTC(), Durable: opts.Runtime != nil, Attachments: opts.Runtime != nil, Skills: opts.Runtime != nil, Questions: opts.Runtime != nil, MCPDefinitions: opts.Runtime != nil, AxonMCP: opts.Runtime != nil, MCPHealth: opts.Runtime != nil}
 	var startupRecovery []*wire.Diagnostic
 	info.Version, info.Revision = callosum.Version(), callosum.Revision()
 	if rt := opts.Runtime; rt != nil {

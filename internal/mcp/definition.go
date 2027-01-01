@@ -67,6 +67,9 @@ type Definition struct {
 	StartTimeout time.Duration
 	CallTimeout  time.Duration
 	SHA256       string
+	Unavailable  string
+	userPATH     bool
+	signIn       *axonSignIn
 }
 
 // DefinitionError is a safe reason a definition was refused. It never
@@ -108,7 +111,7 @@ func LoadDefinition(path, workspace string) (Definition, error) {
 	if err = checkOutsideWorkspace(workspace, resolved); err != nil {
 		return Definition{}, err
 	}
-	raw, err := readOwned(resolved)
+	raw, err := readOwned(resolved, MaxDefinitionBytes)
 	if err != nil {
 		return Definition{}, err
 	}
@@ -183,7 +186,7 @@ func checkOutsideWorkspace(workspace, resolved string) error {
 
 // readOwned reads a regular file that passes the ownership check, checked
 // before opening, so that a FIFO never blocks, and again on the open file.
-func readOwned(path string) ([]byte, error) {
+func readOwned(path string, limit int64) ([]byte, error) {
 	before, err := os.Stat(path)
 	if err != nil {
 		return nil, refuse("the file cannot be read")
@@ -202,15 +205,15 @@ func readOwned(path string) ([]byte, error) {
 		return nil, refuse("the file cannot be read")
 	case !info.Mode().IsRegular():
 		return nil, refuse("the file is not a regular file")
-	case info.Size() > MaxDefinitionBytes:
-		return nil, refuse("the file is larger than %d bytes", MaxDefinitionBytes)
+	case info.Size() > limit:
+		return nil, refuse("the file is larger than %d bytes", limit)
 	}
 	if ownerErr := checkOwner(info); ownerErr != nil {
 		return nil, ownerErr
 	}
-	raw, err := io.ReadAll(io.LimitReader(f, MaxDefinitionBytes+1))
-	if err != nil || len(raw) > MaxDefinitionBytes {
-		return nil, refuse("the file cannot be read within %d bytes", MaxDefinitionBytes)
+	raw, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil || int64(len(raw)) > limit {
+		return nil, refuse("the file cannot be read within %d bytes", limit)
 	}
 	return raw, nil
 }

@@ -252,7 +252,7 @@ callosum [WORK FLAGS] handoff ID "prompt"
 #### Headroom view
 
 - **Offline and read-only.** `resume --context ID` (or a unique prefix) contacts no model, needs no Soma settings, records nothing and takes no flag other than `--max-context-bytes`. An unknown, foreign or unreadable conversation fails like `resume ID`, with exit 1.
-- **Report.** The first line is `conversation=ID context_bytes=N limit=L headroom=H`. `N` is what a continuation sends for the earlier turns now, counted exactly as the cap counts it (every text block and tool argument), so a continuation with prompt `P` sends `N + len(P)`, plus any labeled [project guidance](0002-configuration-and-models.md#project-guidance-0024), which counts separately against the cap. `L` is `--max-context-bytes` or the saved model’s default, and `H = max(L - N, 0)` is the largest prompt that still fits.
+- **Report.** The first line is `conversation=ID context_bytes=N limit=L headroom=H`. `N` is what a continuation sends for the earlier turns now, counted exactly as the cap counts it (every text block and tool argument), so a continuation with prompt `P` sends `N + len(P)`, plus any labeled [project guidance](0002-configuration-and-models.md#project-guidance-0024), which counts separately against the cap. `L` is `--max-context-bytes` or the default for the saved model and the window it advertised to the latest run, and `H = max(L - N, 0)` is the largest prompt that still fits.
 - **Per turn,** in order: `turn=K outcome=O bytes=B mode=retained|summary unknown=U`, where `mode` says whether the turn is sent with its exact replies, calls and results or as its answer with a labeled summary, and `U` counts its calls with an unknown effect. No prompt, answer or payload text is shown.
 - **No room.** When `N >= L` a line says so plainly and names `callosum handoff ID "prompt"`. Since [0032](#context-masking-and-recall-0032) the view also counts masked results, and names the handoff only when masking older tool results cannot make room. An unfinished turn gets a note that recovery may change its ending note by a few bytes, since the view itself recovers nothing.
 - **Over-limit continuation.** The existing refusal of `resume ID "msg"` (still exit 1, `nothing was sent`) now also names `callosum resume --context ID` and `callosum handoff ID "prompt"`.
@@ -505,3 +505,7 @@ Test the underlying reads and writes through direct runtime calls with a scripte
 ### Decision
 
 Use one journal per runtime with a workspace filter. Tooling failures can recur across projects, and a standalone assistant chat has no project.
+
+## Background notification origin
+
+Queued background notifications retain their origin after restart. Saved turns and handoff records label them as notifications, not user prompts. Earlier unmarked turns remain unchanged; text alone cannot establish origin.

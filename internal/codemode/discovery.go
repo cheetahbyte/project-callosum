@@ -32,20 +32,36 @@ func installDiscovery(thread *starlark.Thread, tools []Tool, env starlark.String
 }
 
 const discovery = `
-def describe_namespace(name):
+def _scan(name, visit):
     if name == "local":
-        return _catalog.values()
+        for tool in _catalog.values():
+            if visit(tool):
+                return
+        return
     if "mcp_list" not in _catalog:
-        return []
+        return
+    args = {}
     if "server" in _catalog["mcp_list"]["input_schema"]["properties"]:
-        report = tools.mcp_list(server=name)
-    elif name == "mcp":
-        report = tools.mcp_list()
-    else:
-        return []
-    if "error" in report:
-        fail(report["error"])
-    return [dict(t, namespace=name) for t in report.get("tools", [])]
+        args["server"] = name
+    elif name != "mcp":
+        return
+    while True:
+        page = tools.mcp_list(**args)
+        if "error" in page:
+            fail(page["error"])
+        for tool in page.get("tools", []):
+            if visit(dict(tool, namespace=name)):
+                return
+        if page.get("next_offset") == None:
+            if page.get("incomplete"):
+                print("Incomplete tool discovery for %s: %s" % (name, page.get("message", "")))
+            return
+        args["offset"] = page["next_offset"]
+
+def describe_namespace(name):
+    found = []
+    _scan(name, found.append)
+    return found
 
 def _namespaces():
     if "mcp_list" not in _catalog:
@@ -66,21 +82,28 @@ def _namespaces():
 def describe_tool(name):
     if name in _catalog:
         return _catalog[name]
+    found = []
+    def visit(tool):
+        if tool["name"] == name:
+            found.append(tool)
+        return len(found) > 0
     for ns in _namespaces():
-        for tool in describe_namespace(ns):
-            if tool["name"] == name:
-                return tool
+        _scan(ns, visit)
+        if found:
+            return found[0]
     return None
 
 def search_tools(query, limit=10, namespace=None):
     if limit <= 0:
         return []
     matches = []
+    def visit(tool):
+        if query.lower() in (tool["name"] + " " + tool.get("description", "")).lower():
+            matches.append(tool)
+        return len(matches) >= limit
     for ns in ([namespace] if namespace != None else ["local"] + _namespaces()):
-        for t in describe_namespace(ns):
-            if query.lower() in (t["name"] + " " + t.get("description", "")).lower():
-                matches.append(t)
-                if len(matches) >= limit:
-                    return matches
+        _scan(ns, visit)
+        if len(matches) >= limit:
+            break
     return matches
 `

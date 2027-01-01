@@ -1,6 +1,7 @@
 type Content =
   | { type: 'time'; label: string }
   | { type: 'text'; from: 'you' | 'assistant'; text: string; streaming?: boolean; steered?: boolean; files?: string[] }
+  | { type: 'notice'; label: string; text: string }
   | { type: 'work'; label: string; steps: string[] }
   | { type: 'diff'; patch: string }
   | { type: 'command'; command: string; status: 'running' | 'passed' | 'unfinished'; note: string }

@@ -79,7 +79,7 @@ func turns(ctx context.Context, q *sqldb.Queries, conversation string) ([]Turn, 
 	for i, r := range rows {
 		t := Turn{
 			RunID: r.ID, Prompt: r.Prompt, Answer: r.Answer.String, Outcome: turnOutcome(r.Outcome, r.Disposition),
-			Snapshot: r.Snapshot.String, Attachments: files[r.ID], Steering: steering[r.ID], Notices: notices[r.ID],
+			Notification: r.Notification, Snapshot: r.Snapshot.String, Attachments: files[r.ID], Steering: steering[r.ID], Notices: notices[r.ID],
 		}
 		if r.WorkRunID.Valid {
 			if r.Format.Int64 > supportedFormat {

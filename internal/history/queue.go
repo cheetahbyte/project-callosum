@@ -39,6 +39,7 @@ type QueuedMessage struct {
 	Settings                               string
 	State, HoldReason, RunID               string
 	CreatedAt, UpdatedAt                   time.Time
+	Notification                           bool
 }
 
 type Queue struct {
@@ -55,6 +56,14 @@ func (s *Store) Enqueue(ctx context.Context, workspace, id, afterRun, message, r
 }
 
 func (s *Store) EnqueueWith(ctx context.Context, workspace, id, afterRun, message, requestID, settings string) (QueuedMessage, error) {
+	return s.enqueue(ctx, workspace, id, afterRun, message, requestID, settings, false)
+}
+
+func (s *Store) EnqueueNotification(ctx context.Context, workspace, id, afterRun, message, requestID, settings string) (QueuedMessage, error) {
+	return s.enqueue(ctx, workspace, id, afterRun, message, requestID, settings, true)
+}
+
+func (s *Store) enqueue(ctx context.Context, workspace, id, afterRun, message, requestID, settings string, notification bool) (QueuedMessage, error) {
 	if requestID == "" || !isLabel(requestID) || message == "" || len(message) > MaxQueuedMessageBytes {
 		return QueuedMessage{}, fmt.Errorf("history: invalid queued message: %w", ErrInvalid)
 	}
@@ -72,7 +81,7 @@ func (s *Store) EnqueueWith(ctx context.Context, workspace, id, afterRun, messag
 		if len(rows) == 0 {
 			saved = s.newID()
 			return insertQueued(ctx, q, sqldb.InsertQueuedMessageParams{
-				ID: saved, ConversationID: id, RequestID: requestID, AfterRunID: afterRun, Content: message, Settings: settings, Now: now,
+				ID: saved, ConversationID: id, RequestID: requestID, AfterRunID: afterRun, Content: message, Settings: settings, Notification: boolInt(notification), Now: now,
 			})
 		}
 		if rows[0].ConversationID != id || rows[0].Submitted != message || rows[0].Settings != settings {
@@ -445,6 +454,6 @@ func refusedByQueue(err error) bool {
 func queuedMessage(r sqldb.QueuedMessage) QueuedMessage {
 	return QueuedMessage{
 		ID: r.ID, ConversationID: r.ConversationID, RequestID: requestid.Display(r.RequestID), Content: r.Content, Settings: r.Settings,
-		State: r.State, RunID: r.RunID.String, CreatedAt: time.Unix(0, r.CreatedAt), UpdatedAt: time.Unix(0, r.UpdatedAt),
+		State: r.State, RunID: r.RunID.String, CreatedAt: time.Unix(0, r.CreatedAt), UpdatedAt: time.Unix(0, r.UpdatedAt), Notification: r.Notification == 1,
 	}
 }

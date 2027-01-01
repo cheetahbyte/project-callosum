@@ -59,6 +59,8 @@ type PriorNotice struct {
 type PriorSteering struct {
 	ID, Text string
 	Before   int
+
+	Notification bool
 }
 
 type PriorReply struct {
@@ -101,6 +103,7 @@ type PriorResult struct {
 
 const (
 	abortedNote       = "[Callosum: this reply was aborted before it finished]"
+	noAnswerNote      = "[Callosum: this execution completed without a written answer]"
 	summaryHeader     = "[Callosum record: tool arguments and results of this execution were not retained]"
 	confirmedNoResult = "confirmed: this call finished, but its result was not retained"
 	unknownWording    = "this call started but how it ended was not recorded; it may have taken effect, verify before retrying"
@@ -255,8 +258,8 @@ func appendTurn(msgs []soma.Message, t Turn, win *window) ([]soma.Message, error
 	if !turnOutcomes[t.Outcome] {
 		return nil, historyError("an earlier turn has an unknown outcome")
 	}
-	if strings.TrimSpace(t.Prompt) == "" || (t.Outcome == string(OutcomeCompleted) && strings.TrimSpace(t.Answer) == "") {
-		return nil, historyError("a completed earlier turn has no prompt or answer")
+	if strings.TrimSpace(t.Prompt) == "" {
+		return nil, historyError("an earlier turn has no prompt")
 	}
 	msgs = appendPrompt(msgs, promptMessage(t.Snapshot, t.Prompt, t.Attachments))
 	var err error
@@ -270,8 +273,11 @@ func appendTurn(msgs []soma.Message, t Turn, win *window) ([]soma.Message, error
 	if err != nil {
 		return nil, err
 	}
-	if t.Outcome != string(OutcomeCompleted) {
+	switch {
+	case t.Outcome != string(OutcomeCompleted):
 		msgs = appendNote(msgs, endingNote(t.Outcome))
+	case strings.TrimSpace(t.Answer) == "":
+		msgs = appendNote(msgs, noAnswerNote)
 	}
 	for _, n := range t.Notices {
 		if n.Late {
@@ -327,7 +333,7 @@ func steersBefore(steering []PriorSteering, match func(before int) bool) []Steer
 	var out []Steer
 	for _, s := range steering {
 		if match(s.Before) {
-			out = append(out, Steer{ID: s.ID, Text: s.Text})
+			out = append(out, Steer{ID: s.ID, Text: s.Text, Notification: s.Notification})
 		}
 	}
 	return out
@@ -340,7 +346,7 @@ func appendRetained(msgs []soma.Message, replies []PriorReply, steering []PriorS
 		msgs = appendNotices(msgs, notices, at)
 		calls := sentCalls(rp)
 		var blocks []soma.Block
-		if rp.Text != "" {
+		if strings.TrimSpace(rp.Text) != "" || (rp.Text != "" && len(calls) > 0) {
 			blocks = append(blocks, soma.Block{Type: soma.BlockText, Text: rp.Text})
 		}
 		seen := map[string]bool{}
@@ -415,11 +421,11 @@ func appendSummary(msgs []soma.Message, t Turn) ([]soma.Message, error) {
 	switch {
 	case len(lines) > 0:
 		text := summaryHeader + "\n" + strings.Join(lines, "\n")
-		if t.Answer != "" {
+		if strings.TrimSpace(t.Answer) != "" {
 			text += "\n\n" + t.Answer
 		}
 		msgs = append(msgs, assistantMessage(text))
-	case t.Answer != "":
+	case strings.TrimSpace(t.Answer) != "":
 		msgs = append(msgs, assistantMessage(t.Answer))
 	}
 	return msgs, nil

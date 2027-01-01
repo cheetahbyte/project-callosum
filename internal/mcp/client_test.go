@@ -112,7 +112,7 @@ func TestLongToolListsAreBounded(t *testing.T) {
 	def, log := fake(t, mcptest.ModeManyTools)
 	c := open(t, def)
 	r := handle(t, c, ToolList, `{}`)
-	if r.Status != StatusOK || !r.Truncated || r.Omitted == 0 || len(r.Tools)+r.Omitted != maxTools || r.Message == "" {
+	if r.Status != StatusOK || !r.Truncated || !r.Incomplete || r.Omitted == 0 || r.NextOffset != len(r.Tools) || len(r.Tools)+r.Omitted != maxTools || r.Message == "" {
 		t.Fatalf("status=%s truncated=%t shown=%d omitted=%d message=%q", r.Status, r.Truncated, len(r.Tools), r.Omitted, r.Message)
 	}
 	// A name that is not plain is listed and callable, but never reported.
@@ -207,17 +207,151 @@ func TestLargeResultIsCutAndMarked(t *testing.T) {
 	}
 }
 
-func TestLargeSchemasAreOmittedToFit(t *testing.T) {
+func TestLargeSchemasMoveToLaterPages(t *testing.T) {
 	def, _ := fake(t, mcptest.ModeBigSchemas)
-	r := handle(t, open(t, def), ToolList, `{}`)
-	omitted := 0
-	for _, tool := range r.Tools {
-		if tool.SchemaOmitted {
-			omitted++
+	c := open(t, def)
+	tools, pages := listAll(t, c)
+	if pages < 2 || len(tools) != len(mcptest.Tools) {
+		t.Fatalf("%d tools over %d pages", len(tools), pages)
+	}
+	for _, tool := range tools {
+		if tool.SchemaOmitted || len(tool.InputSchema) < 7<<10 {
+			t.Errorf("%s lost its schema", tool.Name)
 		}
 	}
-	if r.Status != StatusOK || !r.Truncated || omitted == 0 || omitted == len(r.Tools) {
-		t.Fatalf("truncated=%t omitted=%d of %d", r.Truncated, omitted, len(r.Tools))
+}
+
+func listAll(t *testing.T, c *Client) ([]ToolInfo, int) {
+	t.Helper()
+	var tools []ToolInfo
+	offset := 0
+	for page := 1; page <= maxTools; page++ {
+		r := handle(t, c, ToolList, `{"offset":`+strconv.Itoa(offset)+`}`)
+		if r.Status != StatusOK || r.Incomplete {
+			t.Fatalf("page at %d: status=%s incomplete=%t message=%q", offset, r.Status, r.Incomplete, r.Message)
+		}
+		tools = append(tools, r.Tools...)
+		if r.NextOffset == 0 {
+			return tools, page
+		}
+		if r.NextOffset != len(tools) {
+			t.Fatalf("next offset %d after %d tools", r.NextOffset, len(tools))
+		}
+		offset = r.NextOffset
+	}
+	t.Fatal("the pages did not end")
+	return nil, 0
+}
+
+func TestLargeCatalogIsEnumeratedOnceAndItsLastToolCalled(t *testing.T) {
+	def, log := fake(t, mcptest.ModeCatalog)
+	c := open(t, def)
+	tools, pages := listAll(t, c)
+	if pages < 2 || len(tools) != mcptest.CatalogSize {
+		t.Fatalf("%d tools over %d pages", len(tools), pages)
+	}
+	size := 0
+	for i, tool := range tools {
+		if tool.Name != mcptest.CatalogTool(i) || tool.SchemaOmitted {
+			t.Fatalf("tool %d = %q, schema omitted %t", i, tool.Name, tool.SchemaOmitted)
+		}
+		size += len(tool.InputSchema)
+	}
+	if size <= listBudget {
+		t.Fatalf("the catalog of %d bytes fits one page", size)
+	}
+	last := tools[len(tools)-1].Name
+	if r := handle(t, c, ToolCall, `{"tool":"`+last+`","arguments":{"text":"reached"}}`); r.Status != StatusOK || r.Content != "reached" || r.Tool != last {
+		t.Fatalf("report = %+v", r)
+	}
+	if lines := logLines(t, log); count(lines, "start") != 1 || count(lines, "list:page-2") != 1 {
+		t.Fatalf("paging asked the server again: %q", lines)
+	}
+}
+
+func TestEscapedDescriptionsStayWithinThePageBound(t *testing.T) {
+	def, _ := fake(t, mcptest.ModeEscaped)
+	if tools, pages := listAll(t, open(t, def)); pages < 2 || len(tools) != 200 {
+		t.Fatalf("%d tools over %d pages", len(tools), pages)
+	}
+}
+
+func TestToolWithAnUnusableNameMakesTheListIncomplete(t *testing.T) {
+	def, _ := fake(t, mcptest.ModeBadName)
+	if r := handle(t, open(t, def), ToolList, `{}`); r.Status != StatusOK || len(r.Tools) != 1 || !r.Incomplete || r.Message == "" {
+		t.Fatalf("report = %+v", r)
+	}
+}
+
+func TestListOffsetOutsideTheCatalog(t *testing.T) {
+	def, log := fake(t, mcptest.ModeDefault)
+	c := open(t, def)
+	for _, args := range []string{`{"offset":-1}`, `{"offset":"x"}`} {
+		if r := handle(t, c, ToolList, args); r.Status != StatusRefused {
+			t.Errorf("%s: report = %+v", args, r)
+		}
+	}
+	if lines := logLines(t, log); lines != nil {
+		t.Fatalf("a refused list started the server: %q", lines)
+	}
+	if r := handle(t, c, ToolList, `{"offset":9999}`); r.Status != StatusOK || len(r.Tools) != 0 || r.NextOffset != 0 || r.Message == "" {
+		t.Fatalf("report past the end = %+v", r)
+	}
+}
+
+func TestFailedCatalogPageInvokesNoTool(t *testing.T) {
+	def, log := fake(t, mcptest.ModeFailedPage)
+	c := open(t, def)
+	if r := handle(t, c, ToolList, `{}`); r.Status != StatusUnavailable || len(r.Tools) != 0 || r.Message == "" {
+		t.Fatalf("report = %+v", r)
+	}
+	if r := handle(t, c, ToolCall, `{"tool":"echo"}`); r.Status != StatusUnavailable {
+		t.Fatalf("call report = %+v", r)
+	}
+	if lines := logLines(t, log); count(lines, "start") != 1 || count(lines, "call:") != 0 {
+		t.Fatalf("log = %q", lines)
+	}
+}
+
+func TestCancellingPendingDiscoveryStopsTheServer(t *testing.T) {
+	def, log := fake(t, mcptest.ModeHangingPage)
+	c := open(t, def)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go func() {
+		for ctx.Err() == nil && count(logLinesQuiet(log), "list:page-2") == 0 {
+			time.Sleep(5 * time.Millisecond)
+		}
+		cancel()
+	}()
+	begin := time.Now()
+	if r := handleCtx(ctx, t, c, ToolCall, `{"tool":"echo"}`); r.Status != StatusUnavailable || time.Since(begin) > 5*time.Second {
+		t.Fatalf("report = %+v after %s", r, time.Since(begin))
+	}
+	assertGone(t, pid(t, log))
+	if lines := logLines(t, log); count(lines, "list:page-2") != 1 || count(lines, "call:") != 0 {
+		t.Fatalf("log = %q", lines)
+	}
+}
+
+func TestServerSetPagesToolsOfOneServer(t *testing.T) {
+	def, _ := fake(t, mcptest.ModeCatalog)
+	s := NewServerSet([]Definition{def})
+	t.Cleanup(s.Close)
+	seen := 0
+	for offset := 0; ; {
+		out, err := s.Handle(t.Context(), ToolList, json.RawMessage(`{"server":"fake","offset":`+strconv.Itoa(offset)+`}`))
+		var r Report
+		if err != nil || json.Unmarshal([]byte(out), &r) != nil || r.Status != StatusOK || len(r.Tools) == 0 {
+			t.Fatalf("page at %d: %q, %v", offset, out, err)
+		}
+		seen += len(r.Tools)
+		if offset = r.NextOffset; offset == 0 {
+			break
+		}
+	}
+	if seen != mcptest.CatalogSize {
+		t.Fatalf("listed %d tools", seen)
 	}
 }
 
@@ -372,7 +506,7 @@ func TestToolListPages(t *testing.T) {
 	}
 	def, _ = fake(t, mcptest.ModeEndlessPages)
 	r := handle(t, open(t, def), ToolList, `{}`)
-	if r.Status != StatusOK || len(r.Tools) != 1 || !r.Truncated || r.Message == "" {
+	if r.Status != StatusOK || len(r.Tools) != 1 || !r.Truncated || !r.Incomplete || r.Message == "" {
 		t.Fatalf("endless report = %+v", r)
 	}
 }

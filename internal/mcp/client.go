@@ -52,9 +52,11 @@ type Report struct {
 	Status string `json:"status"`
 	Server string `json:"server"`
 	// Tool is the called tool, set only when the server listed it.
-	Tool    string     `json:"tool,omitempty"`
-	Tools   []ToolInfo `json:"tools,omitempty"`
-	Omitted int        `json:"omitted,omitempty"`
+	Tool       string     `json:"tool,omitempty"`
+	Tools      []ToolInfo `json:"tools,omitempty"`
+	Omitted    int        `json:"omitted,omitempty"`
+	NextOffset int        `json:"next_offset,omitempty"`
+	Incomplete bool       `json:"incomplete,omitempty"`
 	// Content is the text of a call's result: untrusted server output.
 	Content   string `json:"content,omitempty"`
 	Message   string `json:"message,omitempty"`
@@ -73,14 +75,15 @@ type ToolInfo struct {
 type Client struct {
 	def Definition
 
-	mu      sync.Mutex
-	started bool
-	down    string
-	renewed bool
-	conn    conn
-	nextID  int64
-	tools   []ToolInfo
-	partial bool
+	mu       sync.Mutex
+	started  bool
+	down     string
+	startErr error
+	renewed  bool
+	conn     conn
+	nextID   int64
+	tools    []ToolInfo
+	partial  string
 }
 
 type conn interface {
@@ -97,11 +100,18 @@ type conn interface {
 type notRunError struct {
 	reason       string
 	sessionEnded bool
+	probe        ProbeStatus
 }
 
 func (e *notRunError) Error() string { return e.reason }
 
-func New(def Definition) *Client { return &Client{def: def} }
+func New(def Definition) *Client {
+	c := &Client{def: def}
+	if def.Unavailable != "" {
+		c.down = "the MCP server is unavailable: " + def.Unavailable
+	}
+	return c
+}
 
 func (c *Client) Handle(ctx context.Context, name string, args json.RawMessage) (string, error) {
 	c.mu.Lock()
@@ -109,7 +119,14 @@ func (c *Client) Handle(ctx context.Context, name string, args json.RawMessage) 
 	var r Report
 	switch name {
 	case ToolList:
-		r = c.list(ctx)
+		var a struct {
+			Offset int64 `json:"offset"`
+		}
+		if len(args) > 0 && json.Unmarshal(args, &a) != nil {
+			r = Report{Status: StatusRefused, Message: `the arguments must be {"offset"?: integer}; nothing was sent`}
+		} else {
+			r = c.list(ctx, a.Offset)
+		}
 	case ToolCall:
 		var a struct {
 			Tool      string          `json:"tool"`
@@ -137,28 +154,30 @@ func (c *Client) Close() {
 	c.stop("the MCP client is closed", c.down == "")
 }
 
-func (c *Client) list(ctx context.Context) Report {
+func (c *Client) list(ctx context.Context, offset int64) Report {
+	if offset < 0 {
+		return Report{Status: StatusRefused, Message: "offset must not be negative; nothing was sent"}
+	}
 	if reason := c.ensure(ctx); reason != "" {
 		return Report{Status: StatusUnavailable, Message: reason}
 	}
-	r := Report{Status: StatusOK, Truncated: c.partial}
+	r := Report{Status: StatusOK, Truncated: c.partial != "", Incomplete: c.partial != "", Message: c.partial}
+	if offset > 0 && offset >= int64(len(c.tools)) {
+		r.Message = strings.TrimPrefix(r.Message+fmt.Sprintf("; offset is past the last of %d listed tools", len(c.tools)), "; ")
+		return r
+	}
 	budget := listBudget
-	for i, t := range c.tools {
-		if budget -= len(t.Name) + len(t.Description) + 64; budget < 0 {
-			r.Omitted, r.Truncated = len(c.tools)-i, true
+	for i, t := range c.tools[offset:] {
+		name, _ := json.Marshal(t.Name)
+		description, _ := json.Marshal(t.Description)
+		budget -= len(name) + len(description) + len(t.InputSchema) + 64
+		if budget < 0 {
+			r.NextOffset = int(offset) + i
+			r.Omitted, r.Truncated = len(c.tools)-r.NextOffset, true
 			break
 		}
-		info := ToolInfo{Name: t.Name, Description: t.Description}
-		if t.SchemaOmitted || len(t.InputSchema) > budget {
-			info.SchemaOmitted, r.Truncated = true, true
-		} else {
-			info.InputSchema = t.InputSchema
-			budget -= len(t.InputSchema)
-		}
-		r.Tools = append(r.Tools, info)
-	}
-	if c.partial {
-		r.Message = fmt.Sprintf("the server's tool list did not end within %d pages or %d tools; later tools are not shown", maxListPages, maxTools)
+		r.Truncated = r.Truncated || t.SchemaOmitted
+		r.Tools = append(r.Tools, t)
 	}
 	return r
 }
@@ -186,7 +205,7 @@ func (c *Client) call(ctx context.Context, tool string, args json.RawMessage) Re
 	case errors.Is(err, errNotSent):
 		r.Status, r.Message = StatusUnavailable, "the run stopped before the request was sent"
 	case errors.As(err, &refused) && refused.sessionEnded && !c.renewed:
-		c.renewed, c.started, c.tools, c.partial = true, false, nil, false
+		c.renewed, c.started, c.tools, c.partial = true, false, nil, ""
 		c.conn.close(false)
 		c.conn = nil
 		r.Status, r.Message = StatusUnavailable, "the server ended the session; the call was not run. A later request starts a new session."
@@ -274,6 +293,10 @@ func (c *Client) ensure(ctx context.Context) string {
 	sctx, cancel := context.WithTimeout(ctx, c.def.StartTimeout)
 	defer cancel()
 	if err := c.start(sctx); err != nil {
+		c.startErr = err
+		if errors.Is(sctx.Err(), context.DeadlineExceeded) {
+			c.startErr = errors.Join(err, context.DeadlineExceeded)
+		}
 		c.stop("the MCP server is unavailable: "+err.Error()+"; it is not started again in this run", false)
 	}
 	return c.down
@@ -319,16 +342,18 @@ func (c *Client) start(ctx context.Context) error {
 func handshakeError(during string, err error) error {
 	var refused *notRunError
 	if errors.As(err, &refused) {
-		return errors.New("it " + refused.reason)
+		return &notRunError{reason: "it " + refused.reason, probe: refused.probe}
 	}
 	return fmt.Errorf("%s it %w", during, err)
 }
+
+var listCut = fmt.Sprintf("the server's tool list did not end within %d pages or %d tools; later tools cannot be listed", maxListPages, maxTools)
 
 func (c *Client) discover(ctx context.Context) error {
 	cursor := ""
 	for page := 0; ; page++ {
 		if page == maxListPages {
-			c.partial = true
+			c.partial = listCut
 			return nil
 		}
 		params := map[string]any{}
@@ -351,27 +376,35 @@ func (c *Client) discover(ctx context.Context) error {
 			return errors.New("it could not list its tools")
 		}
 		for _, t := range list.Tools {
-			if t.Name == "" || len(t.Name) > maxToolNameBytes || !utf8.ValidString(t.Name) || c.offers(t.Name) {
+			if t.Name == "" || len(t.Name) > maxToolNameBytes || !utf8.ValidString(t.Name) {
+				c.partial = "the server offers tools whose names cannot be used; they are not listed"
+				continue
+			}
+			if c.offers(t.Name) {
 				continue
 			}
 			if len(c.tools) == maxTools {
-				c.partial = true
+				c.partial = listCut
 				return nil
 			}
-			info := ToolInfo{Name: t.Name}
-			info.Description, _ = fit(t.Description, maxDescriptionBytes)
-			var schema bytes.Buffer
-			if len(t.InputSchema) <= maxSchemaBytes && json.Compact(&schema, t.InputSchema) == nil && strings.HasPrefix(schema.String(), "{") {
-				info.InputSchema = schema.Bytes()
-			} else {
-				info.SchemaOmitted = true
-			}
-			c.tools = append(c.tools, info)
+			c.tools = append(c.tools, boundedTool(t.Name, t.Description, t.InputSchema))
 		}
 		if cursor = list.NextCursor; cursor == "" {
 			return nil
 		}
 	}
+}
+
+func boundedTool(name, description string, inputSchema json.RawMessage) ToolInfo {
+	info := ToolInfo{Name: name}
+	info.Description, _ = fit(description, maxDescriptionBytes)
+	var schema bytes.Buffer
+	if len(inputSchema) <= maxSchemaBytes && json.Compact(&schema, inputSchema) == nil && strings.HasPrefix(schema.String(), "{") {
+		info.InputSchema = schema.Bytes()
+	} else {
+		info.SchemaOmitted = true
+	}
+	return info
 }
 
 // stop makes the server unavailable for reason, unless it already is, and

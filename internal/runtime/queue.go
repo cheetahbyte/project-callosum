@@ -39,6 +39,7 @@ type (
 	EnqueueRequest struct {
 		ConversationID, AfterRunID, Message, RequestID string
 		Settings                                       QueueSettings
+		notification                                   bool
 	}
 	QueueSettings struct {
 		Upstream    string   `json:"upstream,omitempty"`
@@ -58,6 +59,7 @@ type (
 		ConversationID string    `json:"conversation_id"`
 		RequestID      string    `json:"request_id"`
 		Message        string    `json:"message"`
+		Notification   bool      `json:"notification,omitempty"`
 		State          string    `json:"state"`
 		HoldReason     string    `json:"hold_reason,omitempty"`
 		RunID          string    `json:"run_id,omitempty"`
@@ -89,7 +91,11 @@ func (rt *Runtime) EnqueueMessage(ctx context.Context, req EnqueueRequest) (Queu
 		return QueuedMessage{}, err
 	}
 	return rt.queueCall(ctx, func(s *history.Store, workspace string) (history.QueuedMessage, error) {
-		m, err := s.EnqueueWith(ctx, workspace, req.ConversationID, req.AfterRunID, req.Message, req.RequestID, settings)
+		enqueue := s.EnqueueWith
+		if req.notification {
+			enqueue = s.EnqueueNotification
+		}
+		m, err := enqueue(ctx, workspace, req.ConversationID, req.AfterRunID, req.Message, req.RequestID, settings)
 		if errors.Is(err, history.ErrQueueUnsupported) {
 			err = &inference.InputError{Field: "conversation", Message: history.ErrQueueUnsupported.Error() + "; nothing was queued"}
 		}
@@ -160,7 +166,7 @@ func validQueued(message string) error {
 
 func queuedMessage(m history.QueuedMessage) QueuedMessage {
 	return QueuedMessage{
-		ID: m.ID, ConversationID: m.ConversationID, RequestID: m.RequestID, Message: m.Content,
+		ID: m.ID, ConversationID: m.ConversationID, RequestID: m.RequestID, Message: m.Content, Notification: m.Notification,
 		State: m.State, HoldReason: m.HoldReason, RunID: m.RunID, CreatedAt: m.CreatedAt.UTC(), UpdatedAt: m.UpdatedAt.UTC(), settings: m.Settings,
 	}
 }

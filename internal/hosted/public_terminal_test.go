@@ -4,6 +4,7 @@ package hosted_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -334,6 +335,49 @@ func TestPublicClientUsesRegisteredMCPServers(t *testing.T) {
 	}
 }
 
+func TestPublicClientUsesAxonMCPServers(t *testing.T) {
+	ctx := testCtx(t)
+	log := filepath.Join(t.TempDir(), "server.log")
+	home := t.TempDir()
+	config, err := json.Marshal(map[string]any{"mcpServers": map[string]any{
+		"notes": map[string]any{"command": os.Args[0], "env": map[string]string{mcptest.ModeEnv: mcptest.ModeDefault, mcptest.LogEnv: log}},
+		"old":   map[string]any{"type": "sse", "url": "https://mcp.example.com/sse"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(home, "mcp.json"), config, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e := newPublicEnv(t, func(n int, s *somaSession) {
+		s.start()
+		if n == 0 {
+			s.toolCall("m1", "mcp_call", `{"server":"notes","tool":"echo","arguments":{"text":"hi"}}`)
+			return
+		}
+		s.answer("ok")
+	})
+	t.Setenv("HOME", t.TempDir())
+	e.serve(e.runtime(runtime.Seams{}))
+	c := e.open(ctx, callosum.Options{})
+	if !c.Host().AxonMCP {
+		t.Fatal("the host does not report Axon MCP support")
+	}
+	run := publicStart(ctx, t, c, callosum.StartRequest{RequestID: "axon", Prompt: "Use it", AxonMCP: home}).Run
+	var s screen
+	if err = s.follow(ctx, c, run.RunID, callosum.After(0), nil); err != nil {
+		t.Fatal(err)
+	}
+	if data, readErr := os.ReadFile(log); readErr != nil || !strings.Contains(string(data), "call:echo") { //nolint:gosec // G304: a test-owned log.
+		t.Errorf("server log = %q, %v", data, readErr)
+	}
+	if !slices.ContainsFunc(s.frames, func(f callosum.Frame) bool {
+		return f.Event != nil && f.Event.Diagnostic != nil && f.Event.Diagnostic.Kind == "mcp_unavailable" && f.Event.Diagnostic.Name == "old" && f.Event.Diagnostic.Reason != ""
+	}) {
+		t.Errorf("frames = %s, want the unusable server reported", dump(s.frames))
+	}
+}
+
 func TestPairedClientGetsNoTerminalDetail(t *testing.T) {
 	ctx := testCtx(t)
 	e := newDurableEnv(t, nil)
@@ -341,6 +385,7 @@ func TestPairedClientGetsNoTerminalDetail(t *testing.T) {
 	phone := remoteClient(t, h.base, e.pairDevice(ctx, "phone"))
 	for name, req := range map[string]wire.StartRequest{
 		"detail": {RequestID: "a", Prompt: "x", Detail: true}, "read-only": {RequestID: "b", Prompt: "x", ReadOnly: true}, "mcp": {RequestID: "c", Prompt: "x", MCPServers: []string{"n"}},
+		"axon": {RequestID: "d", Prompt: "x", AxonMCP: "/axon"},
 	} {
 		_, err := phone.Start(ctx, req)
 		wantCode(t, name, err, wire.CodeInvalidRequest)

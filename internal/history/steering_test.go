@@ -341,3 +341,39 @@ VALUES (?, 'agent', 'inst', 'local', 'user', 1, 'soma', 'completed', 2, 'req-sid
 		t.Fatalf("migrated turns = %+v", shown)
 	}
 }
+
+func TestNotificationNeitherRefusesCallsNorSupersedesChildren(t *testing.T) {
+	s := open(t, t.TempDir())
+	ctx := context.Background()
+	p := root(t, s, allowAll())
+	child := admit(t, p, 1, false)
+	id := randomID()
+	note, err := s.Notify(ctx, "/ws", p.RunID, "NOTE-TEXT", id)
+	must(t, err)
+	again, err := s.Notify(ctx, "/ws", p.RunID, "NOTE-TEXT", id)
+	must(t, err)
+	if !again.Duplicate || again.ID != note.ID {
+		t.Fatalf("repeated notification = %+v", again)
+	}
+
+	req := reply(t, p, 2, ReplyRecord{Calls: []ReplyCall{call(0, "call_a", "read", `{}`), call(1, "call_b", "read", `{}`)}})
+	settle(t, p, intent(t, p, req, "call_a", "read", "allowed", 0), ok("a"))
+	must(t, child.Pending.FinishNotice(ctx, "ok", "completed", ""))
+	must(t, p.BeginRequestWith(ctx, randomID(), 3, []string{note.ID}, []string{child.RunID}))
+	if l := link(t, s, p.RunID, child.RunID); l.Superseded {
+		t.Fatalf("a notification superseded the child: %+v", l)
+	}
+	turns := show(t, s, "/ws", p.ID)
+	if got := turns[0]; len(got.Steering) != 1 || !got.Steering[0].Notification || got.Steering[0].State != SteeringDelivered || got.Notices[0].Superseded {
+		t.Fatalf("saved turn = %+v", got)
+	}
+	if record, _ := buildHandoff(p.ID, turns); strings.Contains(record, "NOTE-TEXT") {
+		t.Fatalf("a notification became a standing instruction: %s", record)
+	}
+
+	steer(t, s, p, "user correction")
+	err = p.BeginOperation(ctx, Intent{ID: randomID(), RequestID: req, CallID: "call_b", Position: 1, Tool: "read", Decision: "allowed"})
+	if !errors.Is(err, ErrSteered) {
+		t.Fatalf("call after user steering: %v", err)
+	}
+}

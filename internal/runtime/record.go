@@ -119,7 +119,7 @@ func inferenceNotices(notices []history.Notice) []inference.Notice {
 func steers(pending []history.Steering) []inference.Steer {
 	out := make([]inference.Steer, len(pending))
 	for i, s := range pending {
-		out[i] = inference.Steer{ID: s.ID, Text: s.Content}
+		out[i] = inference.Steer{ID: s.ID, Text: s.Content, Notification: s.Notification}
 	}
 	return out
 }

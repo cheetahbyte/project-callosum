@@ -35,6 +35,21 @@ Axon (`internal/prompt/build.go` at `b2a3713`) assembles one system prompt from 
 - **Diagnostics.** stderr shows `project_guidance=loaded path=AGENTS.md bytes=N sha256=HEX trust=untrusted`, or `project_guidance=skipped path=AGENTS.md reason=R` with R one of `absent`, `empty`, `too_large`, `not_text`, `not_regular`, `outside` or `unreadable`. A skip never stops the run.
 - **Retention and logging.** The guidance text never appears in diagnostics, events, results, the transcript or the work history, with or without `--retain-context`. Ephemeral runs still write no Callosum history. Soma and the provider receive it like any other request content.
 
+### Base guidance
+
+Every agent run with workspace tools, from any client, also starts its system prompt with a short Callosum text before the project guidance: stay within the request, look before deciding, agree destructive actions, fix causes and report honestly. It says that only the offered tools exist. For a local workspace it adds the workspace path, platform and current Git branch, read by the runtime at the start of the turn; a turn on a remote Computer gets no local facts. It names no client and counts toward the context limit. Side questions, follow-ups and delegated children do not receive it. The text and facts are sent to the model provider but not saved in history. A handoff refused over the limit counts it under project guidance when there is some, and otherwise does not list it.
+
+Proof: [the requests of durable, ephemeral, read-only and delegated runs](../../internal/runtime/environment_test.go).
+
+### Proposed, not accepted
+
+The [execution parity report](../research/axon-execution-parity.md) suggests these; each would change this contract or [0028](#skills-0028):
+
+- Send the user's `~/.agents/AGENTS.md`, labeled as the user's own, and `AGENTS.md` from ancestor directories.
+- Give delegated children the base text and project guidance.
+- Offer the skill index and `load_skill` to ordinary runs, and honor `disable-model-invocation`.
+- Keep an explicitly selected skill for later turns. This also needs saved state.
+
 ### Resolutions
 
 The requesting agent set the scope: root `AGENTS.md` only, coding modes only (every agent run since ADR 0011), an untrusted label, and no parent traversal, ambient reads, symlink escapes, special files, duplicate injection or raw logging. Remaining choices:

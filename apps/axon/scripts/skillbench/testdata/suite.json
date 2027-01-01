@@ -1,0 +1,10 @@
+{
+  "target": "release-note",
+  "candidate": "Draft product release notes or changelog entries only.",
+  "cases": [
+    {"id":"explicit", "prompt":"Write one release note: AX-42 fixed offline edits disappearing after reconnecting.", "trigger":true, "match":["^Customer impact: .+ \\[area:sync\\]$", "(?i)offline"], "reject":["AX-42"]},
+    {"id":"indirect", "prompt":"Turn AUTH-8 (login no longer times out) into a changelog entry.", "trigger":true, "match":["^Customer impact: .+ \\[area:auth\\]$", "(?i)log.?in|sign.?in"], "reject":["AUTH-8"]},
+    {"id":"near-miss", "prompt":"Write only a conventional commit title for a fix to offline editing.", "trigger":false, "match":["^fix(\\([^)]+\\))?: .*offline"], "reject":["Customer impact:"]},
+    {"id":"control", "prompt":"What is 14 times 7? Reply with only the number.", "trigger":false, "match":["^98$"]}
+  ]
+}

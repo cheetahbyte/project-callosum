@@ -491,6 +491,7 @@ type QueuedMessage struct {
 	CreatedAt      int64
 	UpdatedAt      int64
 	Settings       string
+	Notification   int64
 }
 
 type Recovery struct {
@@ -548,6 +549,7 @@ type RunModelTarget struct {
 	RequestedModel    sql.NullString
 	RequestedEffort   sql.NullString
 	ExpectedRunID     sql.NullString
+	ContextWindow     sql.NullInt64
 }
 
 type RunReplyFile struct {
@@ -568,6 +570,7 @@ type Steering struct {
 	AcceptedAt         int64
 	DeliveredRequestID sql.NullString
 	DeliveredAt        sql.NullInt64
+	Notification       int64
 }
 
 type UserQuestion struct {

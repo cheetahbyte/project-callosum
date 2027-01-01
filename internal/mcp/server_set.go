@@ -52,8 +52,8 @@ func (s *ServerSet) Handle(ctx context.Context, name string, args json.RawMessag
 		}
 		return s.listNames(offset)
 	}
-	if input.Offset != nil {
-		return refusedRoute("offset applies only to listing server names; nothing was sent")
+	if name == ToolCall && input.Offset != nil {
+		return refusedRoute("offset applies only to listing; nothing was sent")
 	}
 	client := s.servers[input.Server]
 	if client == nil {

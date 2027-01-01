@@ -426,14 +426,17 @@ func line(errOut *strings.Builder, event inference.Event) {
 			_, _ = fmt.Fprintf(errOut, "state=%s\n", event.State)
 		}
 	case inference.EventSteering:
-		s := event.Steering
+		s, kind := event.Steering, "steering"
+		if s.Notification {
+			kind = "notification"
+		}
 		switch s.Phase {
 		case inference.SteeringDelivered:
-			_, _ = fmt.Fprintf(errOut, "steering=%s delivered request=%s\n", s.ID, s.RequestID)
+			_, _ = fmt.Fprintf(errOut, "%s=%s delivered request=%s\n", kind, s.ID, s.RequestID)
 		case inference.SteeringCallNotStarted:
 			_, _ = fmt.Fprintf(errOut, "steering pending: call position=%d tool=%s not started\n", s.Position, s.Tool)
 		case inference.SteeringSuperseded:
-			_, _ = fmt.Fprintln(errOut, "steering pending: reply superseded before completion")
+			_, _ = fmt.Fprintf(errOut, "%s pending: reply superseded before completion\n", kind)
 		}
 	case inference.EventDelegation:
 		d := event.Delegation

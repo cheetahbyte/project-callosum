@@ -68,9 +68,9 @@ func capSnapshot(earlier []string, live string) string {
 }
 
 func turnSnapshot(n int, t Turn) string {
-	lines := []string{fmt.Sprintf("Earlier turn %d [%s]", n, t.Outcome), "user: " + t.Prompt}
+	lines := []string{fmt.Sprintf("Earlier turn %d [%s]", n, t.Outcome), t.promptLabel() + ": " + t.Prompt}
 	for _, st := range t.Steering {
-		lines = append(lines, fmt.Sprintf("steer [%s]: %s", st.State, st.Content))
+		lines = append(lines, fmt.Sprintf("%s [%s]: %s", st.label(), st.State, st.Content))
 	}
 	for _, r := range t.Replies {
 		for _, c := range r.Calls {
@@ -81,6 +81,20 @@ func turnSnapshot(n int, t Turn) string {
 		lines = append(lines, "assistant: "+t.Answer)
 	}
 	return strings.Join(lines, "\n")
+}
+
+func (t Turn) promptLabel() string {
+	if t.Notification {
+		return "notification"
+	}
+	return "user"
+}
+
+func (s Steering) label() string {
+	if s.Notification {
+		return "notification"
+	}
+	return "steer"
 }
 
 func callSummary(c Call) string {
@@ -116,7 +130,7 @@ func liveSnapshot(ctx context.Context, q *sqldb.Queries, live Turn) (string, err
 	}
 	lines := []string{"Live run " + live.RunID + " [working]", "objective: " + live.Prompt}
 	for _, st := range live.Steering {
-		lines = append(lines, fmt.Sprintf("steer %s seq=%d [%s]: %s", st.ID, st.Seq, st.State, st.Content))
+		lines = append(lines, fmt.Sprintf("%s %s seq=%d [%s]: %s", st.label(), st.ID, st.Seq, st.State, st.Content))
 	}
 	lines = append(lines, fmt.Sprintf("requests sent: %d", len(reqs)))
 	for _, o := range ops {

@@ -95,6 +95,7 @@ type Summary struct {
 type Turn struct {
 	RunID          string
 	Prompt, Answer string
+	Notification   bool
 	Attachments    []attachment.File
 	Outcome        string
 	Retained       bool
@@ -115,6 +116,7 @@ type Options struct {
 	ExpectedRunID                              string
 	ModelChoice                                *ModelTarget
 	Effort                                     string
+	ContextWindow                              int
 	ProjectTurnWorkID                          string
 	ProjectAssignmentWorkID                    string
 	ContinuationReport                         string
@@ -810,9 +812,9 @@ func recordTurnMetadata(ctx context.Context, q *sqldb.Queries, p *Pending, b Bin
 	if err := bindProjectChat(ctx, q, o.ProjectChatWorkID, p.ID); err != nil {
 		return err
 	}
-	if !isNew || o.ModelChoice != nil || o.Effort != "" {
+	if !isNew || o.ModelChoice != nil || o.Effort != "" || o.ContextWindow > 0 {
 		target := ModelTarget{Upstream: b.Upstream, Model: b.Model, Effort: o.Effort}
-		if err := recordModelTarget(ctx, q, p.RunID, target, o.ModelChoice, o.ExpectedRunID); err != nil {
+		if err := recordModelTarget(ctx, q, p.RunID, target, o.ContextWindow, o.ModelChoice, o.ExpectedRunID); err != nil {
 			return err
 		}
 	}

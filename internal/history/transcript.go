@@ -14,6 +14,7 @@ import (
 type TranscriptTurn struct {
 	ProjectChat                    bool
 	ProjectSessionReply            bool
+	Notification                   bool
 	ProjectWorkID                  string
 	StartedAt                      time.Time
 	CommentaryEnds                 []int
@@ -112,7 +113,7 @@ func (s *Store) Transcript(ctx context.Context, workspace, id string) (string, [
 	for i, r := range rows {
 		out[i] = TranscriptTurn{
 			ProjectChat: r.ProjectChat, ProjectWorkID: r.ProjectWorkID, ProjectSessionReply: r.ProjectSessionReply,
-			RunID: r.ID, Prompt: r.Prompt, Answer: r.Answer.String,
+			RunID: r.ID, Prompt: r.Prompt, Notification: r.Notification, Answer: r.Answer.String,
 			Outcome: turnOutcome(r.Outcome, r.Disposition), Steering: steering[r.ID], Attachments: files[r.ID], Outputs: outputs[r.ID],
 			ActivitySummary: activity[r.ID], StartedAt: time.Unix(0, r.StartedAt), Failure: r.Failure,
 		}

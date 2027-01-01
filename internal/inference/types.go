@@ -117,6 +117,8 @@ type SteeringInfo struct {
 	RequestID string
 	Position  int
 	Tool      string
+
+	Notification bool
 }
 
 type RequestInfo struct {

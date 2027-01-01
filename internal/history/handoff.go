@@ -74,10 +74,10 @@ func buildHandoff(conv string, turns []Turn) (string, HandoffSizes) {
 			lines = append(lines, handoffContext, t.Snapshot)
 			sizes.Context += len(t.Snapshot)
 		}
-		lines = append(lines, "user: "+t.Prompt)
+		lines = append(lines, t.promptLabel()+": "+t.Prompt)
 		sizes.Prompts += len(t.Prompt)
 		for _, st := range t.Steering {
-			if st.State == SteeringDelivered {
+			if st.State == SteeringDelivered && !st.Notification {
 				lines = append(lines, "steer: "+st.Content)
 				sizes.Prompts += len(st.Content)
 			}

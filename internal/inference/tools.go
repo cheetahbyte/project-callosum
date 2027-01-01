@@ -2,6 +2,7 @@ package inference
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -156,7 +157,7 @@ var toolFields = map[string][]field{
 		{name: "window", number: true, desc: "Window ID from an earlier result."},
 		{name: "element", nonEmpty: true, desc: "Element reference from the latest inspect of that window."},
 		{name: "text", desc: "Text to type."}},
-	mcp.ToolList: {},
+	mcp.ToolList: {{name: "offset", number: true, desc: "Number of tools to skip; pass next_offset from the previous page to continue."}},
 	mcp.ToolCall: {
 		{name: "tool", required: true, nonEmpty: true, desc: "The name of a tool of the server."},
 		{name: "arguments", object: true, max: maxMCPArguments, desc: "The tool arguments following its input schema; defaults to {}."}},
@@ -278,9 +279,9 @@ func isDelegation(name string) bool { return name == "delegate" || name == "dele
 
 type toolHandler = func(context.Context, string, json.RawMessage) (string, error)
 
-func (r *run) endToolSession(p soma.Provider) {
+func (r *run) endToolSession(p soma.Provider, sessionID string) {
 	if ender, ok := p.(soma.RunEnder); ok && r.res.Requests > 0 {
-		ender.EndRun(r.res.RunID)
+		ender.EndRun(sessionID)
 	}
 }
 
@@ -301,7 +302,8 @@ func runTools(ctx context.Context, cfg Config, s runInput, obs Observer, call to
 	r.mu.Unlock()
 	stopWatch := context.AfterFunc(ctx, func() { r.setState(StateStopping) })
 	defer stopWatch()
-	defer r.endToolSession(p)
+	sessionID := cmp.Or(s.conversationID, s.runID)
+	defer r.endToolSession(p, sessionID)
 
 	messages := s.msgs
 	for {
@@ -320,18 +322,22 @@ func runTools(ctx context.Context, cfg Config, s runInput, obs Observer, call to
 			return r.stopped(ctx), nil
 		}
 		msg, err := r.stream(ctx, p, soma.Request{
-			SessionID: s.runID, Model: cfg.Model, System: s.system, Messages: sent,
+			SessionID: sessionID, Model: cfg.Model, System: s.system, Messages: sent,
 			Tools: tools.specs, Thinking: cfg.Effort, LoadBlob: r.shots.load,
 		})
 		stored := r.closeRequest(ctx, s.rec, settledRequest(ctx, reqID, msg, err, tools))
 		if stored && completing(ctx, msg, err) {
 			switch r.finalReply(ctx, s, msg, r.res.Requests) {
+			case finalRetryEmpty:
+				messages = appendUserText(messages, emptyReplyNote)
+				continue
 			case finalEnded:
 				return r.end(), nil
 			case finalStopped:
 				return r.stopped(ctx), nil
 			case finalContinue:
-				messages = append(messages, msg)
+				r.emptyRetried = false
+				messages = appendFinal(messages, msg)
 				continue
 			case finalComplete:
 			}
@@ -361,6 +367,7 @@ func runTools(ctx context.Context, cfg Config, s runInput, obs Observer, call to
 		if !ok {
 			return r.stopped(ctx), nil
 		}
+		r.emptyRetried = false
 		messages = append(messages, msg)
 		batch := len(messages)
 		messages = append(messages, results...)

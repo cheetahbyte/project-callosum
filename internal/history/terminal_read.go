@@ -26,12 +26,23 @@ func (s *Store) HandoffRecord(ctx context.Context, workspace, id string) (string
 	return record, sizes, nil
 }
 
+func (s *Store) ContextTarget(ctx context.Context, workspace, id string) (conversation, model string, window int, err error) {
+	if conversation, err = s.resolve(ctx, workspace, id); err != nil {
+		return "", "", 0, err
+	}
+	target, err := s.q.LatestConversationTarget(ctx, conversation)
+	if err != nil {
+		return "", "", 0, storageError("read conversation", err)
+	}
+	return conversation, target.Model, int(target.ContextWindow), nil
+}
+
 func (s *Store) LatestUsage(ctx context.Context, conversation string) (Usage, bool, error) {
 	rows, err := s.q.LatestRequestUsage(ctx, conversation)
 	if err != nil {
 		return Usage{}, false, storageError("read request usage", err)
 	}
-	if len(rows) == 0 {
+	if len(rows) == 0 || !rows[0].InputTokens.Valid {
 		return Usage{}, false, nil
 	}
 	return Usage{Input: intOf(rows[0].InputTokens), CacheRead: intOf(rows[0].CacheReadTokens), CacheWrite: intOf(rows[0].CacheWriteTokens)}, true, nil

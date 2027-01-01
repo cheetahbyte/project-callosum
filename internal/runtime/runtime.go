@@ -216,6 +216,7 @@ type Request struct {
 	Model                       inference.Config
 	MCPServerFile               string
 	MCPServers                  []string
+	AxonMCP                     string
 	ReadOnly                    bool
 	Background                  bool
 	Computer, ComputerWorkspace string
@@ -334,6 +335,8 @@ func (r Request) validateReadOnly() error {
 		return &inference.InputError{Field: "read_only", Message: "a read-only turn is an ordinary saved local turn without MCP servers; nothing was started or sent"}
 	case r.Background && (side || r.ReadOnly || r.Machine != "" || r.Computer != ""):
 		return &inference.InputError{Field: "background", Message: "background commands need an ordinary saved local turn that can change files; nothing was started or sent"}
+	case r.AxonMCP != "" && (side || r.ReadOnly || r.Machine != "" || r.Computer != "" || r.MCPServerFile != "" || len(r.MCPServers) > 0 || !filepath.IsAbs(r.AxonMCP)):
+		return &inference.InputError{Field: "mcp", Message: "Axon's MCP servers need its absolute home directory and an ordinary saved local turn that can change files, without other MCP servers; nothing was started or sent"}
 	case len(r.MCPServers) > 0 && (side || r.MCPServerFile != ""):
 		return &inference.InputError{Field: "mcp", Message: "registered MCP servers need an ordinary saved turn and exclude a definition file; nothing was started or sent"}
 	}
@@ -398,7 +401,7 @@ func (rt *Runtime) runEphemeral(ctx context.Context, req Request, emit func(Even
 	if err != nil {
 		return inference.Result{}, err
 	}
-	tools := inference.Tools{Call: rt.wrap(workspace.Call), Guidance: projectGuidance(workspace, emit), Skills: active}
+	tools := inference.Tools{Call: rt.wrap(workspace.Call), Environment: rt.environment(ctx), Guidance: projectGuidance(workspace, emit), Skills: active}
 	client, err := rt.attachMCP(req.MCPServerFile, emit)
 	if err != nil {
 		return inference.Result{}, err

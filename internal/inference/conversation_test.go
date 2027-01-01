@@ -169,7 +169,6 @@ func TestConversationRejectsInvalidInputBeforeStart(t *testing.T) {
 		{"run id with space", "run", "a b", "p", ok, ctx},
 		{"run id with control", "run", "a\nb", "p", ok, ctx},
 		{"run id too long", "run", strings.Repeat("r", 129), "p", ok, ctx},
-		{"completed turn without answer", "history", "r", "p", []Turn{{Prompt: "q", Answer: " ", Outcome: "completed"}}, ctx},
 		{"completed turn without prompt", "history", "r", "p", []Turn{{Prompt: "", Answer: "a", Outcome: "completed"}}, ctx},
 		{"turn with unknown outcome", "history", "r", "p", []Turn{{Prompt: "q", Answer: "a", Outcome: ""}}, ctx},
 	}

@@ -28,7 +28,7 @@ func withBackground(tools toolset, next toolHandler, run func(context.Context, s
 		return tools, next
 	}
 	specs := []soma.ToolSpec{
-		spec(StartCommandName, "Start a command in the background, such as a development server or a long test run, and return its ID at once. It runs as the OS user beside your own work and can see files while you edit them. It keeps running after this turn. When it ends by itself, a notification arrives in this conversation, so do not poll for it."),
+		spec(StartCommandName, "Use this for background shell jobs instead of shell with &, nohup, or a subagent. Pass the foreground command (e.g. sleep 30) and get its ID immediately. It runs as the OS user beside your own work and can see files while you edit them. It keeps running after this turn. When it ends by itself, a notification arrives in this conversation, so do not poll for it."),
 		spec(CommandOutputName, "Read the state and latest output of a background command, or list this conversation's commands. Returns immediately."),
 		spec(StopCommandName, "Stop a background command and its child processes. A command stopped this way sends no notification."),
 	}

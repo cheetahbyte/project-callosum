@@ -30,10 +30,10 @@ Replace `ID` with a saved conversation ID. Running `./callosum` without argument
 
 ## License
 
-Callosum, including the runtime, CLI and web application, is licensed under the [GNU Affero General Public License, version 3 only](LICENSE) (`AGPL-3.0-only`), with these exceptions:
+Callosum, including the runtime, CLI, web application and [Axon](apps/axon/), is licensed under the [GNU Affero General Public License, version 3 only](LICENSE) (`AGPL-3.0-only`), with these exceptions:
 
 - The public Go SDK (`client/`) and its supporting packages (`internal/hosted/transport/` and `internal/hosted/wire/`) are licensed under the [Apache License 2.0](client/LICENSE) (`Apache-2.0`). This does not extend to the host or runtime.
-- Third-party materials retain their own licenses. See [NOTICE](NOTICE) for LunIcons usage and attribution.
+- Third-party materials retain their own licenses. See [NOTICE](NOTICE) for LunIcons usage and Pi and pi-subagents attribution.
 
 ## Documentation
 

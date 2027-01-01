@@ -42,6 +42,7 @@ type StartRequest struct {
 	Detail     bool     `json:"detail,omitempty"`
 	ReadOnly   bool     `json:"read_only,omitempty"`
 	MCPServers []string `json:"mcp_servers,omitempty"`
+	AxonMCP    string   `json:"axon_mcp,omitempty"`
 	Background bool     `json:"background,omitempty"`
 
 	Attachments []string `json:"attachments,omitempty"`
@@ -96,6 +97,8 @@ type HostInfo struct {
 	// MCPDefinitions reports a host that takes MCP definitions with a URL or
 	// a command that is not an absolute path.
 	MCPDefinitions bool `json:"mcp_definitions,omitempty"`
+	AxonMCP        bool `json:"axon_mcp,omitempty"`
+	MCPHealth      bool `json:"mcp_health,omitempty"`
 }
 
 type StartResponse struct {
@@ -292,6 +295,8 @@ type Steering struct {
 	RequestID string `json:"request_id,omitempty"`
 	Position  int    `json:"position,omitempty"`
 	Tool      string `json:"tool,omitempty"`
+
+	Notification bool `json:"notification,omitempty"`
 }
 
 type Result struct {

@@ -264,7 +264,12 @@ func TestRecoverContextPressure(t *testing.T) {
 		}
 		return answer("done")
 	})
-	_, accepted := lifeComplete(t, rt, runtime.Request{Prompt: "read", Model: gateway.model(), MaxContextBytes: 800})
+	probe := newScripted(t, func(int, wire.Request) string { return answer("ok") })
+	if _, err := rt.Run(deadline(t), runtime.Request{Prompt: "read", Model: probe.model(), Ephemeral: true}, nil); err != nil {
+		t.Fatal(err)
+	}
+	limit := 800 + len(probe.requests()[0].System)
+	_, accepted := lifeComplete(t, rt, runtime.Request{Prompt: "read", Model: gateway.model(), MaxContextBytes: limit})
 	fresh := runtime.New(runtime.Options{DataDir: data, Workspace: workspace})
 	turns, err := fresh.Turns(t.Context(), accepted.ConversationID)
 	if err != nil || len(turns) != 1 || turns[0].Answer != "done" || len(turns[0].Replies) != 7 {

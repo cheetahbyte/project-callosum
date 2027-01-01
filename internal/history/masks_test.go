@@ -118,8 +118,7 @@ func TestVersionSevenStoreMigratesWithoutMasks(t *testing.T) {
 	// checks the Code Mode parent column, which did not exist then.
 	p := retain(t, old, "", "read it", agentRun)
 	req := reply(t, p, 1, ReplyRecord{Calls: []ReplyCall{call(0, "c1", "read", `{"path":"big.txt"}`)}})
-	op := intent(t, p, req, "c1", "read", "allowed", 0)
-	settle(t, p, op, Settlement{Outcome: "ok", Effect: "none"})
+	op := olderOperation(t, p, req, "c1", "read", "allowed", &Settlement{Outcome: "ok", Effect: "none"})
 	reply(t, p, 2, ReplyRecord{Text: "read"})
 	must(t, p.Finish(ctx, "read", "completed"))
 	closePending(t, p)

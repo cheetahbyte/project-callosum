@@ -40,7 +40,16 @@ const (
 	ModeFlood        = "flood"         // sends 300 notifications instead of answering a call
 	ModeBigSchemas   = "big-schemas"   // gives every tool a 7 KiB input schema
 	ModeManyTools    = "many-tools"    // lists 300 tools with 1 KiB descriptions, the first named "odd name"
+	ModeCatalog      = "catalog"
+	ModeBadName      = "bad-name"
+	ModeEscaped      = "escaped"
+	ModeFailedPage   = "failed-page"
+	ModeHangingPage  = "hanging-page"
 )
+
+const CatalogSize = 149
+
+func CatalogTool(i int) string { return fmt.Sprintf("catalog_%03d", i) }
 
 // Tools is every tool the fake server offers. It denies "denied" with a
 // tool error and any tool it does not offer with a JSON-RPC error.
@@ -162,30 +171,29 @@ func (s *server) list(id, params json.RawMessage) {
 		Cursor string `json:"cursor"`
 	}
 	_ = json.Unmarshal(params, &p)
-	names := Tools
-	next := ""
-	switch {
-	case s.mode == ModeEndlessPages:
-		names, next = []string{"echo"}, "again"
-	case s.mode == ModePaged && p.Cursor == "":
-		names, next = Tools[:1], "page-2"
-	case s.mode == ModePaged:
-		names = Tools[1:]
-	case s.mode == ModeManyTools:
-		names = []string{"odd name"}
-		for i := 1; i < 300; i++ {
-			names = append(names, fmt.Sprintf("tool_%03d", i))
-		}
+	if p.Cursor != "" {
+		s.note("list:" + p.Cursor)
 	}
+	if s.mode == ModeFailedPage && p.Cursor != "" {
+		s.error(id, -32000, "no such page")
+		return
+	}
+	names, next := s.page(p.Cursor)
 	tools := make([]map[string]any, len(names))
 	for i, name := range names {
 		schema := map[string]any{"type": "object", "properties": map[string]any{"text": map[string]any{"type": "string"}}}
 		if s.mode == ModeBigSchemas {
 			schema["description"] = strings.Repeat("s", 7<<10)
 		}
+		if s.mode == ModeCatalog {
+			schema["description"] = strings.Repeat("s", 2<<10)
+		}
 		description := "Fake tool " + name + ". " + Injection
 		if s.mode == ModeManyTools {
 			description += strings.Repeat("d", 1<<10)
+		}
+		if s.mode == ModeEscaped {
+			description = strings.Repeat("\x01", 160)
 		}
 		tools[i] = map[string]any{"name": name, "description": description, "inputSchema": schema}
 	}
@@ -194,6 +202,46 @@ func (s *server) list(id, params json.RawMessage) {
 		res["nextCursor"] = next
 	}
 	s.result(id, res)
+}
+
+func (s *server) page(cursor string) (names []string, next string) {
+	names = Tools
+	switch {
+	case s.mode == ModeHangingPage && cursor != "":
+		time.Sleep(time.Hour)
+	case s.mode == ModeFailedPage || s.mode == ModeHangingPage:
+		next = "page-2"
+	case s.mode == ModeCatalog:
+		first, end := 0, CatalogSize/2
+		if cursor == "" {
+			next = "page-2"
+		} else {
+			first, end = end, CatalogSize
+		}
+		names = nil
+		for i := first; i < end; i++ {
+			names = append(names, CatalogTool(i))
+		}
+	case s.mode == ModeEndlessPages:
+		names, next = []string{"echo"}, "again"
+	case s.mode == ModePaged && cursor == "":
+		names, next = Tools[:1], "page-2"
+	case s.mode == ModePaged:
+		names = Tools[1:]
+	case s.mode == ModeBadName:
+		names = []string{"echo", strings.Repeat("n", 200)}
+	case s.mode == ModeEscaped:
+		names = nil
+		for i := range 200 {
+			names = append(names, fmt.Sprintf("escaped_%03d", i))
+		}
+	case s.mode == ModeManyTools:
+		names = []string{"odd name"}
+		for i := 1; i < 300; i++ {
+			names = append(names, fmt.Sprintf("tool_%03d", i))
+		}
+	}
+	return names, next
 }
 
 // Injection is text the fake server puts in every tool description, as a
@@ -226,6 +274,10 @@ func (s *server) call(id, params json.RawMessage) {
 		for range 300 {
 			s.raw(`{"jsonrpc":"2.0","method":"notifications/progress","params":{}}`)
 		}
+	}
+	if s.mode == ModeCatalog && strings.HasPrefix(p.Name, "catalog_") {
+		s.result(id, text(p.Arguments.Text))
+		return
 	}
 	switch p.Name {
 	case "echo":
