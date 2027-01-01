@@ -1,0 +1,3 @@
+{"cursor":4,"snapshot":{"run_id":"cccccccccccccccccccccccccccccccc","conversation_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","cursor":4,"status":"active","state":"streaming","text":"I added"}}
+{"cursor":5,"event":{"kind":"text","text":" an entry."}}
+{"cursor":6,"event":{"kind":"outcome","result":{"outcome":"completed","elapsed_ms":0}}}

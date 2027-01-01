@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { type Block, type Chat, type ModelChoice, initialChats, pageSize, projects as initialProjects, replies } from './data'
+import { useSelected } from '@/lib/selected'
+import { assistants, type Block, type Chat, type ModelChoice, initialChats, pageSize, projects as initialProjects, replies } from './data'
 
 type Stream = { words: string[]; next: number; timer: number }
-
-const idFromHash = () => decodeURIComponent(location.hash.slice(1))
 
 export function useMock() {
   const [chats, setChats] = useState(initialChats)
   const [projects, setProjects] = useState(initialProjects)
-  const [selected, setSelected] = useState(() => idFromHash() || 'crumble')
+  const [selected, open] = useSelected('crumble')
   const [lastSeen, setLastSeen] = useState<Chat[]>()
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [choices, setChoices] = useState<Record<string, ModelChoice>>({})
@@ -21,17 +20,6 @@ export function useMock() {
 
   const update = useCallback((id: string, change: (chat: Chat) => Chat) => {
     setChats(all => all.map(chat => (chat.id === id ? change(chat) : chat)))
-  }, [])
-
-  const open = useCallback((id: string) => {
-    setSelected(id)
-    history.pushState(null, '', `#${id}`)
-  }, [])
-
-  useEffect(() => {
-    const sync = () => setSelected(idFromHash() || 'crumble')
-    addEventListener('popstate', sync)
-    return () => removeEventListener('popstate', sync)
   }, [])
 
   const finish = useCallback((id: string) => {
@@ -183,7 +171,5 @@ export function useMock() {
   const choose = useCallback((id: string, choice: ModelChoice) => setChoices(all => ({ ...all, [id]: choice })), [])
   const setDraft = useCallback((id: string, text: string) => setDrafts(all => ({ ...all, [id]: text })), [])
 
-  return { chats: lastSeen ?? chats, projects, selected, online: !lastSeen, drafts, choices, choose, open, send, stop, resume, answer, loadOlder, toggleHost, create, unqueue, addProject, removeProject, setDraft }
+  return { host: 'MiniPC', readOnly: false, problem: undefined as string | undefined, empty: undefined as string | undefined, assistants, chats: lastSeen ?? chats, projects, selected, online: !lastSeen, drafts, choices, choose, open, send, stop, resume, answer, loadOlder, toggleHost, create, unqueue, addProject, removeProject, setDraft }
 }
-
-export type Mock = ReturnType<typeof useMock>

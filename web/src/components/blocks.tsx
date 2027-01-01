@@ -17,7 +17,7 @@ type Props = {
   expanded: boolean
   onExpand: (expanded: boolean) => void
   onOpen: (id: string) => void
-  onResume: () => void
+  onResume?: () => void
 }
 
 export function BlockView({ block, previous, chat, chats, expanded, onExpand, onOpen, onResume }: Props) {
@@ -40,6 +40,7 @@ export function BlockView({ block, previous, chat, chats, expanded, onExpand, on
             )}>
               {block.text}
             </p>
+            {!!block.files?.length && <span className="max-w-[85%] truncate pr-1 text-xs text-muted-foreground">{block.files.join(', ')}</span>}
             {block.steered && <span className="pr-1 text-xs text-muted-foreground">Added to the current run</span>}
           </div>
         )
@@ -104,25 +105,40 @@ export function BlockView({ block, previous, chat, chats, expanded, onExpand, on
       )
     }
 
+    case 'changes':
+      return (
+        <Collapsible className="mt-5" open={expanded} onOpenChange={onExpand}>
+          <CollapsibleTrigger className="group flex items-center gap-1.5 rounded-md text-sm text-muted-foreground transition-colors hover:text-foreground">
+            Changed {block.paths.length} {block.paths.length === 1 ? 'file' : 'files'}
+            <ChevronRightIcon className="size-3.5 transition-transform group-data-panel-open:rotate-90" />
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            <ul className="mt-2 space-y-1.5 border-l pl-4 font-mono text-[13px] break-all text-muted-foreground">
+              {block.paths.map(path => <li key={path}>{path}</li>)}
+            </ul>
+          </CollapsibleContent>
+        </Collapsible>
+      )
+
     case 'stopped':
-      return <p className="mt-5 text-sm text-muted-foreground">You stopped this run.</p>
+      return <p className="mt-5 text-sm text-muted-foreground">{block.text ?? 'You stopped this run.'}</p>
 
     case 'failure':
       return <Failure block={block} open={expanded} onOpenChange={onExpand} onResume={onResume} />
   }
 }
 
-function Failure({ block, open, onOpenChange, onResume }: { block: Extract<Block, { type: 'failure' }>; open: boolean; onOpenChange: (open: boolean) => void; onResume: () => void }) {
+function Failure({ block, open, onOpenChange, onResume }: { block: Extract<Block, { type: 'failure' }>; open: boolean; onOpenChange: (open: boolean) => void; onResume?: () => void }) {
   return (
     <div role="alert" className="mt-7 flex gap-3">
       <AlertCircleIcon className="mt-0.5 size-5 shrink-0 text-destructive" />
       <div className="min-w-0 flex-1">
         <p className="text-[15px] font-medium">{block.title}</p>
         <p className="mt-1 text-sm text-muted-foreground">{block.detail}</p>
-        <div className="mt-4 flex gap-2">
-          <Button onClick={onResume}>Continue</Button>
-          <Button variant="ghost" aria-expanded={open} onClick={() => onOpenChange(!open)}>{open ? 'Hide details' : 'Show details'}</Button>
-        </div>
+        {(onResume || block.log) && <div className="mt-4 flex gap-2">
+          {onResume && <Button onClick={onResume}>Continue</Button>}
+          {block.log && <Button variant="ghost" aria-expanded={open} onClick={() => onOpenChange(!open)}>{open ? 'Hide details' : 'Show details'}</Button>}
+        </div>}
         {open && <pre className="mt-3 rounded-xl bg-secondary p-3.5 font-mono text-xs whitespace-pre-wrap text-muted-foreground">{block.log}</pre>}
       </div>
     </div>

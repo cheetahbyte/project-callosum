@@ -16,6 +16,7 @@ Local hosted connectivity, remote clients, background chats, desktop runtime rea
 - [Background chats (0085)](#background-chats-0085)
 - [Desktop runtime readiness (0086)](#desktop-runtime-readiness-0086)
 - [Proposed · Public Go client](#proposed--public-go-client)
+- [Web interface](#web-interface)
 
 ---
 
@@ -530,3 +531,29 @@ Stopping or supervising a host, paired network clients, assistants, and migratin
 - [x] Page through 105 conversations of one workspace while the oldest becomes active: none repeats, and another workspace's is absent.
 
 Proof: [public client](../../internal/hosted/public_client_test.go), [launch](../../internal/hosted/public_launch_test.go), [questions and models](../../internal/hosted/public_questions_test.go), [tools](../../internal/hosted/public_tools_test.go), [merge order](../../client/tools_test.go), [history](../../internal/hosted/public_history_test.go), [external caller](../../examples/external-client/main.go).
+
+---
+
+## Web interface
+
+**Accepted** · 1 January 2027 · first slice of M9 (#20) · [plan](../plans/2027-01-01-web-backend.md)
+
+**Outcome.** Open the web interface, see the host's real conversations and read one, including a reply that is still being written. This slice only reads.
+
+### Behavior
+
+- `callosum-web` adds `GET /api/threads`, `GET /api/threads/{id}` and `GET /api/runs/{id}/events` to its loopback API. The existing address, origin and token checks apply. Local attachment paths are removed.
+- The event stream is newline-delimited JSON with the host's frames and cursors. It always starts with a snapshot, also after a reconnect, because a cursor from before a host restart is not reliable.
+- Chats are grouped by project. A chat from a checkout that no longer exists belongs to the project recorded for that checkout. Without a record it has no project and is listed under Chats.
+- Closing the page ends observation and never cancels work. Reconnecting starts nothing.
+- A run that is live in another process cannot be streamed. The page reads the saved conversation repeatedly instead.
+- When the host is unreachable, the page keeps showing what it last read and says so. It keeps trying to reconnect.
+- A failed run without a recorded reason says that no reason was saved.
+
+### Limits
+
+The list holds the newest 100 conversations. Diffs, command text and the position of steered messages are not available. The page shows changed paths and counts per tool.
+
+### Acceptance
+
+Go tests cover each route, a wrong token and origin, a stream that outlives the server's ordinary timeouts, and a client that leaves. The browser checks cover reading, streaming, losing the host and reloading during a reply.

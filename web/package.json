@@ -4,7 +4,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:live": "vite --mode live --host 127.0.0.1",
     "check": "tsc --noEmit",
+    "test": "bun test",
     "build": "bun run check && vite build"
   },
   "dependencies": {
@@ -13,6 +15,7 @@
     "@orbiq-one/bot-mascot": "github:orbiq-one/bot-mascot",
     "@pierre/diffs": "^1.7.3",
     "@streamdown/code": "^2.0.2",
+    "@tanstack/react-query": "^5.109.0",
     "@tanstack/react-virtual": "^3.15.7",
     "arktype": "^3.0.11",
     "class-variance-authority": "^0.7.1",

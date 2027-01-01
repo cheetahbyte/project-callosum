@@ -14,9 +14,16 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/hosted/wire"
 )
 
-const conversationPath = "/api/conversations/"
+const (
+	conversationPath = "/api/conversations/"
+	threadPath       = "/api/threads/"
+)
 
 func (a adapter) api(w http.ResponseWriter, r *http.Request) {
+	if id, ok := eventsPath(r); ok {
+		a.events(w, r, id)
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 	switch {
@@ -32,11 +39,38 @@ func (a adapter) api(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, snap)
+	case r.Method == http.MethodGet && r.URL.Path == "/api/threads":
+		view, err := a.client.ProjectThreads(ctx)
+		if err != nil {
+			upstreamError(w, err, false)
+			return
+		}
+		writeJSON(w, http.StatusOK, view)
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, threadPath):
+		a.thread(ctx, w, strings.TrimPrefix(r.URL.Path, threadPath))
 	case r.Method == http.MethodPost && r.URL.Path == "/api/continue":
 		a.continueConversation(ctx, w, r)
 	default:
 		problem(w, http.StatusNotFound, wire.CodeInvalidRequest, "No such API endpoint.")
 	}
+}
+
+func (a adapter) thread(ctx context.Context, w http.ResponseWriter, id string) {
+	if !fullID(id) {
+		problem(w, http.StatusBadRequest, wire.CodeInvalidRequest, "Enter a full conversation ID.")
+		return
+	}
+	view, err := a.client.Thread(ctx, id)
+	if err != nil {
+		upstreamError(w, err, false)
+		return
+	}
+	for _, turn := range view.Turns {
+		for i := range turn.Attachments {
+			turn.Attachments[i].Path = ""
+		}
+	}
+	writeJSON(w, http.StatusOK, view)
 }
 
 func (a adapter) continueConversation(ctx context.Context, w http.ResponseWriter, r *http.Request) {
@@ -99,6 +133,8 @@ func upstreamError(w http.ResponseWriter, err error, dispatch bool) {
 		problem(w, http.StatusConflict, wire.CodeRequestConflict, "That request ID was already used. Nothing was started.")
 	case client.IsCode(err, wire.CodeUnknownConversation), client.IsCode(err, wire.CodeUnknownRun):
 		problem(w, http.StatusNotFound, wire.CodeUnknownConversation, "No such conversation in this hosted workspace.")
+	case client.IsCode(err, wire.CodeNotOwner):
+		problem(w, http.StatusConflict, wire.CodeNotOwner, "Another process is running this work. It cannot be followed here.")
 	case client.IsCode(err, wire.CodeInvalidRequest):
 		problem(w, http.StatusBadRequest, wire.CodeInvalidRequest, "The host refused the request. Nothing was started.")
 	case client.IsCode(err, wire.CodeShuttingDown), errors.Is(err, client.ErrUnavailable):

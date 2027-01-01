@@ -12,17 +12,20 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
-import { assistants } from '@/mock/data'
+import { Spinner } from '@/components/ui/spinner'
+import { useLive } from '@/live/use-live'
 import { useMock } from '@/mock/use-mock'
 
+const useStore = import.meta.env.MODE === 'live' ? useLive : useMock
+
 export function App() {
-  const mock = useMock()
+  const store = useStore()
   const [searching, setSearching] = useState(false)
   const [panel, setPanel] = useState(false)
   const [sheet, setSheet] = useState(false)
-  const chat = mock.chats.find(item => item.id === mock.selected)
-  const assistant = assistants.find(item => item.id === chat?.assistantId)
-  const project = mock.projects.find(item => item.id === chat?.projectId)
+  const chat = store.chats.find(item => item.id === store.selected)
+  const assistant = store.assistants.find(item => item.id === chat?.assistantId)
+  const project = store.projects.find(item => item.id === chat?.projectId)
 
   useEffect(() => {
     const toggle = (event: KeyboardEvent) => {
@@ -44,7 +47,7 @@ export function App() {
   return (
     <TooltipProvider>
       <SidebarProvider className="h-svh min-h-0" style={{ '--sidebar-width': '17rem', '--assistant': assistant?.color } as React.CSSProperties}>
-        <AppSidebar mock={mock} onSearch={() => setSearching(true)} />
+        <AppSidebar store={store} onSearch={() => setSearching(true)} />
         <SidebarInset className="min-w-0 overflow-hidden">
           <div className="flex min-h-0 flex-1">
             <div className="relative flex min-w-0 flex-1">
@@ -58,7 +61,7 @@ export function App() {
                 )}
                 {chat && assistant && (
                   <button onClick={togglePanel} aria-label={`About ${assistant.name}`} className={cn('group absolute top-3 left-1/2 flex -translate-x-1/2 flex-col items-center outline-none', panel && 'lg:hidden')}>
-                    {!chat.question && <Face live id={assistant.id} state={!mock.online ? 'sleeping' : chat.status === 'running' ? 'working' : 'idle'} className="assistant-face -mb-1.5 size-14" />}
+                    {!chat.question && <Face live id={assistant.id} state={!store.online ? 'sleeping' : chat.status === 'running' ? 'working' : 'idle'} className="assistant-face -mb-1.5 size-14" />}
                     <h1 className="raised relative flex h-8 items-center gap-1 rounded-full border bg-card pr-2 pl-3 text-[15px] font-medium group-hover:bg-secondary group-focus-visible:ring-3 group-focus-visible:ring-ring/50">
                       {assistant.name}
                       <ChevronRightIcon className="size-3 text-muted-foreground" />
@@ -66,11 +69,13 @@ export function App() {
                   </button>
                 )}
               </header>
-              {chat
-                ? <Conversation key={chat.id} chat={chat} mock={mock} />
-                : <NewChat key={mock.selected} projectId={mock.selected.split('/')[1]} mock={mock} />}
+              {store.readOnly && (!chat || store.empty)
+                ? <Empty text={store.empty ?? store.problem ?? (store.online ? 'loading' : `${store.host} isn't responding`)} />
+                : chat
+                ? <Conversation key={chat.id} chat={chat} store={store} />
+                : <NewChat key={store.selected} projectId={store.selected.split('/')[1]} store={store} />}
             </div>
-            {chat && assistant && panel && <ActivityPanel assistant={assistant} chat={chat} chats={mock.chats} online={mock.online} onOpen={mock.open} className="hidden w-85 shrink-0 border-l lg:block" />}
+            {chat && assistant && panel && <ActivityPanel assistant={assistant} chat={chat} chats={store.chats} online={store.online} onOpen={store.open} className="hidden w-85 shrink-0 border-l lg:block" />}
           </div>
           {assistant && (
             <Button variant="ghost" size="icon" aria-label="Activity" aria-pressed={panel} className="absolute top-3 right-3 z-20 hidden rounded-full text-muted-foreground aria-pressed:bg-accent lg:inline-flex" onClick={togglePanel}><SidebarRightIcon /></Button>
@@ -82,9 +87,9 @@ export function App() {
           <SheetContent className="w-85 gap-0 p-0 lg:hidden" style={{ '--assistant': assistant.color } as React.CSSProperties}>
             <SheetTitle className="sr-only">{assistant.name}</SheetTitle>
             <SheetDescription className="sr-only">Activity and memory</SheetDescription>
-            <ActivityPanel assistant={assistant} chat={chat} chats={mock.chats} online={mock.online} onOpen={id => {
+            <ActivityPanel assistant={assistant} chat={chat} chats={store.chats} online={store.online} onOpen={id => {
               setSheet(false)
-              mock.open(id)
+              store.open(id)
             }} />
           </SheetContent>
         </Sheet>
@@ -95,9 +100,9 @@ export function App() {
           <CommandList>
             <CommandEmpty>Nothing found</CommandEmpty>
             <CommandGroup>
-              {mock.chats.map(item => (
+              {store.chats.map(item => (
                 <CommandItem key={item.id} value={`${item.title} ${item.id}`} onSelect={() => {
-                  mock.open(item.id)
+                  store.open(item.id)
                   setSearching(false)
                 }}>{item.title}</CommandItem>
               ))}
@@ -106,5 +111,13 @@ export function App() {
         </Command>
       </CommandDialog>
     </TooltipProvider>
+  )
+}
+
+function Empty({ text }: { text: string }) {
+  return (
+    <div className="flex flex-1 items-center justify-center px-5 text-sm text-muted-foreground">
+      {text === 'loading' ? <Spinner aria-label="Loading" /> : <p role="status">{text}</p>}
+    </div>
   )
 }

@@ -1,11 +1,12 @@
 type Content =
   | { type: 'time'; label: string }
-  | { type: 'text'; from: 'you' | 'assistant'; text: string; streaming?: boolean; steered?: boolean }
+  | { type: 'text'; from: 'you' | 'assistant'; text: string; streaming?: boolean; steered?: boolean; files?: string[] }
   | { type: 'work'; label: string; steps: string[] }
   | { type: 'diff'; patch: string }
   | { type: 'command'; command: string; status: 'running' | 'passed' | 'unfinished'; note: string }
   | { type: 'session'; chatId: string }
-  | { type: 'stopped' }
+  | { type: 'changes'; paths: string[] }
+  | { type: 'stopped'; text?: string }
   | { type: 'failure'; title: string; detail: string; log: string }
 
 export type Block = Content & { id: string }
@@ -23,6 +24,7 @@ export type Chat = {
   projectId?: string
   startedBy?: string
   status: 'idle' | 'running' | 'failed'
+  working?: boolean
   preview?: string
   question?: Question
   queue: string[]
