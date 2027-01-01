@@ -10,13 +10,11 @@ import (
 
 const maxBatchCalls = 32
 
-// Invocation is an encoded nested call in a parallel batch.
 type Invocation struct {
 	Name string          `json:"name"`
 	Args json.RawMessage `json:"args"`
 }
 
-// Outcome is one result in the same position as its invocation.
 type Outcome struct {
 	Text   string `json:"text"`
 	Failed bool   `json:"failed,omitempty"`

@@ -5,9 +5,6 @@ import (
 	"testing"
 )
 
-// The timeline is bounded, newest first, reports that older runs exist,
-// and reads a run in a newer record format as unreadable without failing
-// the others.
 func TestTimelineIsBoundedAndIsolatesUnreadableRuns(t *testing.T) {
 	dir := t.TempDir()
 	ctx := context.Background()

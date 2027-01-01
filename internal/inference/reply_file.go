@@ -7,9 +7,6 @@ import (
 
 const attachFileName = "attach_file"
 
-// ReplyFile is a validated attach_file call. It names either a file by its
-// cleaned workspace-relative Path or the operation that took a Screenshot.
-// Computer and Workspace are both set or both empty, and only with Path.
 type ReplyFile struct {
 	Path       string `json:"path"`
 	Computer   string `json:"computer"`

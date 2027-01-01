@@ -1,4 +1,3 @@
-// Package desktop provides application and window operations on a Computer.
 package desktop
 
 import "context"
@@ -17,7 +16,7 @@ var Actions = []string{"apps", "launch", "windows", "inspect", "click", "type", 
 
 // Request targets an application or window. Run is set by the owning runtime.
 type Request struct {
-	Action  string `json:"action"` // apps, launch, windows, inspect, click, type, screenshot, release
+	Action  string `json:"action"`
 	Run     string `json:"run"`
 	App     string `json:"app,omitempty"` // name, bundle ID or absolute path
 	PID     int    `json:"pid,omitempty"`

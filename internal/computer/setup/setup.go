@@ -1,8 +1,5 @@
 //go:build darwin || linux
 
-// Package setup connects this Computer to Runtimes from their invitations: it
-// pairs, prepares the shared folder and installs or extends the one connector
-// service of the current user.
 package setup
 
 import (
@@ -37,20 +34,17 @@ const (
 	defaultWorkspace = "work"
 )
 
-// ErrDeclined is for Options.Confirm to return when the owner says no.
 var ErrDeclined = errors.New("not confirmed; nothing was paired or installed")
 
-// Access is what the owner allows by confirming.
 type Access struct {
 	User       string
 	New        []string // addresses of the invitations' Runtimes; untrusted text
-	Existing   []string // addresses of Runtimes the connector already serves
+	Existing   []string
 	Workspaces []Workspace
-	Installed  bool // the connector is installed already
-	Running    bool // and will be restarted
+	Installed  bool
+	Running    bool
 }
 
-// Workspace is a named folder. Native access is not confined to it.
 type Workspace struct {
 	Name, Path string
 	Create     bool
@@ -64,14 +58,6 @@ type Options struct {
 	Update  func(context.Context, string, func(background.Current) (background.Job, error), func(context.Context) error) (background.Status, error)
 }
 
-// Run pairs with every invitation and then has one connector serve them, in
-// addition to the Runtimes and Workspaces it already has. The connector does
-// not change unless every pairing succeeds.
-//
-// An invitation works once, but the pairing it produced is found again by the
-// same invitation. Repeating a failed Run therefore finishes it, and pairings
-// that nobody presents an invitation for are never enabled. Errors contain
-// neither invitations nor text from a peer.
 func Run(ctx context.Context, opts Options) (background.Status, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -107,8 +93,8 @@ type setup struct {
 type invitation struct {
 	token string
 	addr  string
-	state string // directory of its pairing
-	done  bool   // that pairing exists
+	state string
+	done  bool
 }
 
 func (s *setup) accept(tokens []string) error {
@@ -189,8 +175,6 @@ func (s *setup) plannedJob(current background.Current) (background.Job, error) {
 	return job, nil
 }
 
-// keep checks that what the connector serves survives a restart, and returns
-// its state directories.
 func (s *setup) keep(current background.Current) ([]string, error) {
 	var states []string
 	for pair := range slices.Chunk(current.Job.Args[2:], 2) {
@@ -226,7 +210,6 @@ func (s *setup) keep(current background.Current) ([]string, error) {
 	return states, nil
 }
 
-// fresh is a connector that shares ~/Work and serves nobody yet.
 func (s *setup) fresh() (background.Job, error) {
 	job := background.Job{Role: background.RoleConnector, Directory: s.home}
 	var err error
@@ -259,8 +242,6 @@ func (s *setup) fresh() (background.Job, error) {
 	return job, nil
 }
 
-// outsideWorkspaces requires that state, which need not exist, is not in a
-// shared folder: the connector refuses to start with exposed keys.
 func (s *setup) outsideWorkspaces(state string) error {
 	existing := state
 	for {
@@ -360,8 +341,6 @@ func explain(ctx context.Context, err error) error {
 	return errors.New("the runtime did not confirm the pairing, and the invitation may be used up. Try it once more; if it is refused, revoke this computer on the runtime if it is listed, and create a new invitation")
 }
 
-// pairedIn reports whether dir holds a usable pairing. No pairing is fine;
-// a damaged one is an error.
 func pairedIn(dir string) (bool, error) {
 	if _, err := os.Lstat(dir); errors.Is(err, fs.ErrNotExist) {
 		return false, nil
@@ -376,8 +355,6 @@ func pairedIn(dir string) (bool, error) {
 	return err == nil, err
 }
 
-// noForegroundDesktop finds a 'computer connect' in a terminal, which would
-// keep the service from starting.
 func noForegroundDesktop(home string) error {
 	dir := filepath.Join(home, ".callosum", "desktop")
 	if _, err := os.Lstat(dir); errors.Is(err, fs.ErrNotExist) {

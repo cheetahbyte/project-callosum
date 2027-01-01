@@ -23,7 +23,6 @@ import (
 // The test binary doubles as the MCP server a definition starts.
 func init() { mcptest.Main() }
 
-// managed is a paired Mac and the personal host whose assistants it manages.
 // No management action may reach a model.
 type managed struct {
 	*durableEnv
@@ -118,7 +117,6 @@ func TestManageAssistantsWithoutStartingWork(t *testing.T) {
 	m.do(ctx, wire.ManageRequest{Action: wire.ManageAvatar, ID: ada, Avatar: json.RawMessage(`{"shape":"mug","material":"glass","color":"#3b82f6"}`)})
 	m.refused(ctx, wire.ManageRequest{Action: wire.ManageAvatar, ID: ada, Avatar: json.RawMessage(`{"shape":"skull","material":"glass","color":"#3b82f6"}`)}, wire.CodeInvalidRequest)
 
-	// The host's own clients see what the paired one saved.
 	local, err := m.host.rt.ReadAssistant(ctx, "ada")
 	if err != nil || dump(local) != dump(m.detail(ctx, ada)) {
 		t.Fatalf("detail = %s\nlocal = %s, %v", dump(m.detail(ctx, ada)), dump(local), err)
@@ -134,7 +132,7 @@ func TestManageAssistantsWithoutStartingWork(t *testing.T) {
 		{Action: wire.ManageRemember, ID: ada, Text: "x"},
 		{Action: wire.ManageProfile, ID: ada},
 		{Action: wire.ManageAssign, ID: ada, Objective: "x"},
-		{Action: wire.ManageDetail, ID: "ada"}, // a name is not an ID
+		{Action: wire.ManageDetail, ID: "ada"},
 	} {
 		m.refused(ctx, req, wire.CodeUnknownAssistant)
 	}
@@ -165,7 +163,6 @@ func TestManageProfileRefusesStaleEdits(t *testing.T) {
 		t.Fatalf("saved profile = %s", dump(saved))
 	}
 
-	// The host's user edits meanwhile; the Mac still holds what it saved.
 	if err := m.host.rt.SetAssistantProfile(ctx, ada, runtime.AssistantProfile{Instructions: "Be thorough."}); err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +240,6 @@ func TestManageAssignmentsStayWithTheirAssistantAndWorkspace(t *testing.T) {
 	}
 }
 
-// definition describes the fake MCP server, which logs its starts to log.
 func definition(t *testing.T, name, mode string) (raw json.RawMessage, log string) {
 	t.Helper()
 	log = filepath.Join(t.TempDir(), "server.log")
@@ -266,7 +262,6 @@ func started(t *testing.T, log string) bool {
 	return strings.Contains(string(data), "start pid=")
 }
 
-// storedDefinitions are the private copies in the host's data directory.
 func (m *managed) storedDefinitions() []string {
 	m.t.Helper()
 	files, err := filepath.Glob(filepath.Join(m.dataDir, "integrations", "*"))
@@ -372,7 +367,6 @@ func TestManageRevocationRefusesChangesAndStopsAServerTest(t *testing.T) {
 		}
 	}
 
-	// Returns while the server still starts: a test does not hold it up.
 	if err := client.New(m.path).RevokeClient(ctx, "mac"); err != nil {
 		t.Fatal(err)
 	}

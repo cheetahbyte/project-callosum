@@ -33,7 +33,6 @@ func TestWatchCommitsCompetingOwnersCancelOnlyTheAcceptedRun(t *testing.T) {
 		}
 	}
 	opt := runtime.CommitWatchOptions{Timeout: time.Minute}
-	// Use separate runtime instances with the same store and checkout.
 	type watcher struct {
 		cancel context.CancelFunc
 		events chan runtime.CommitWatchEvent
@@ -248,7 +247,6 @@ func TestWatchCommitsBaselinesSelectedWorktreeWithoutReplay(t *testing.T) {
 		polls++
 		switch polls {
 		case 1:
-			// Dirty files are not HEAD changes.
 			if err := os.WriteFile(filepath.Join(checkout, "README.md"), []byte("dirty\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}

@@ -19,12 +19,10 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/computer"
 )
 
-// services stands in for the service manager. It runs the connector's real
-// connections, so that hubs see what an installed service would do.
 type services struct {
 	t       *testing.T
 	current background.Current
-	fail    error // of the next installation
+	fail    error
 	stop    func()
 }
 
@@ -57,10 +55,10 @@ func (s *services) run(job background.Job) {
 		s.stop()
 	}
 	states, workspaces := split(job.Args)
-	ctx, cancel := context.WithCancel(context.Background()) // ends in stop
+	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, len(states))
 	for _, dir := range states {
-		lock, err := computer.LockState(dir) // as 'computer connect' does
+		lock, err := computer.LockState(dir)
 		if err != nil {
 			s.t.Error(err)
 		} else {
@@ -148,7 +146,6 @@ func (h hub) invite(t *testing.T) string {
 	return token
 }
 
-// serves waits until the hub sees this computer with the workspace.
 func (h hub) serves(t *testing.T, workspace string) {
 	t.Helper()
 	for until := time.Now().Add(5 * time.Second); time.Now().Before(until); time.Sleep(10 * time.Millisecond) {
@@ -196,7 +193,6 @@ func TestSetupConnectsEveryInvitation(t *testing.T) {
 	}
 }
 
-// A connector that was installed by hand keeps its paths when a runtime joins.
 func TestSetupExtendsACustomConnector(t *testing.T) {
 	for _, running := range []bool{true, false} {
 		t.Run(fmt.Sprintf("running=%t", running), func(t *testing.T) {
@@ -272,7 +268,7 @@ func TestSetupRepeatsAfterServiceFailure(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 	noSecret(t, err.Error(), token)
-	for range 2 { // finishing it, and repeating a finished setup
+	for range 2 {
 		if _, err = Run(t.Context(), Options{Invitations: []string{token}, Update: s.update}); err != nil {
 			t.Fatal(err)
 		}
@@ -298,7 +294,6 @@ func TestSetupKeepsWhatWorkedWhenOneInvitationFails(t *testing.T) {
 	if s.current.Installed {
 		t.Fatal("a partial setup was installed")
 	}
-	// The saved pairing is not enabled without its invitation.
 	if _, err = Run(t.Context(), Options{Invitations: []string{other.invite(t)}, Update: s.update}); err != nil {
 		t.Fatal(err)
 	}
@@ -331,7 +326,6 @@ func TestSetupUnreachableKeepsTheInvitation(t *testing.T) {
 	}
 }
 
-// Obstacles are found while the invitation is still unused.
 func TestSetupRefusesBeforePairing(t *testing.T) {
 	connector := func(home string, args ...string) background.Current {
 		return background.Current{Installed: true, Job: background.Job{

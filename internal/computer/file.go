@@ -159,8 +159,6 @@ func (r fileRoot) open(path string) (*os.File, fs.FileInfo, error) {
 	return nil, nil, errFileKind
 }
 
-// checkPublic refuses the pairing state and the private data that the
-// connected shell is also denied. It resolves links before comparing.
 func (a *agent) checkPublic(source fileRoot, path string, opened fs.FileInfo) error {
 	stat, ok := opened.Sys().(*syscall.Stat_t)
 	if !ok || stat.Nlink != 1 {
@@ -216,8 +214,6 @@ func digestFile(ctx context.Context, f io.ReaderAt, size int64) (string, error) 
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// FetchFile reads a file through exchange, which performs one CapFile
-// request. It returns only complete content that matches the digest.
 func FetchFile(ctx context.Context, path string, exchange func(context.Context, json.RawMessage) (json.RawMessage, error)) ([]byte, error) {
 	var first FileChunk
 	var data bytes.Buffer

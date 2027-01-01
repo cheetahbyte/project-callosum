@@ -2,14 +2,11 @@ package history
 
 import "context"
 
-// AssistantResult identifies an assistant execution with a recorded outcome.
 type AssistantResult struct {
 	TriggerID, AssistantID, ResponsibilityID string
 	RunID, ConversationID, Outcome           string
 }
 
-// WorkspaceAssistantWorkIDs snapshots trigger IDs, including unaccepted and
-// unfinished work, without reading any work content.
 func (s *Store) WorkspaceAssistantWorkIDs(ctx context.Context, workspace string) ([]string, error) {
 	ids, err := s.q.WorkspaceAssistantWorkIDs(ctx, workspace)
 	if err != nil {
@@ -18,7 +15,6 @@ func (s *Store) WorkspaceAssistantWorkIDs(ctx context.Context, workspace string)
 	return ids, nil
 }
 
-// WorkspaceAssistantResults reads only the metadata of durably settled work.
 func (s *Store) WorkspaceAssistantResults(ctx context.Context, workspace string) ([]AssistantResult, error) {
 	rows, err := s.q.WorkspaceAssistantResults(ctx, workspace)
 	if err != nil {

@@ -612,7 +612,6 @@ WHERE assistant_id = ? AND ended_at IS NULL ORDER BY created_at, id LIMIT 1;
 SELECT p.name FROM project_agents pa JOIN projects p ON p.id = pa.project_id
 WHERE pa.assistant_id = ? AND pa.removed_at IS NULL ORDER BY p.name LIMIT 1;
 
--- Include runs accepted before their separate project receipt was linked.
 -- name: AssistantUnsettledRuns :many
 WITH attributed(run_id) AS (
     SELECT aw.run_id FROM assistant_work aw WHERE aw.assistant_id = sqlc.arg(assistant_id)
@@ -893,7 +892,6 @@ SELECT count(*) FROM automation_runs WHERE client_request_id = ?;
 -- name: FindAutomationRun :many
 SELECT * FROM automation_runs WHERE id >= sqlc.arg(low) AND id < sqlc.arg(high) ORDER BY id LIMIT 2;
 
--- The fingerprint is rechecked against the stored record.
 -- name: AutomationIntent :execrows
 UPDATE automation_runs SET intent_at = sqlc.arg(now), state = 'launching'
 WHERE id = sqlc.arg(id) AND intent_at IS NULL AND stopping_at IS NULL
@@ -1102,7 +1100,6 @@ VALUES (?, ?, ?, ?, ?)
 ON CONFLICT DO NOTHING;
 
 -- name: AssistantChatWork :many
--- The receipt identifies the run even if acceptance preceded LinkAgentRun.
 SELECT source_run_id, project_id, project_name, workspace, run_id, conversation_id, outcome, disposition FROM (
 SELECT link.source_run_id, link.project_id, p.name AS project_name, link.workspace,
        session.id AS run_id, session.conversation_id, session.outcome, recovery.disposition, source.seq AS source_seq

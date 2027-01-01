@@ -11,16 +11,13 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 )
 
-// ProjectAgentChatRequestPrefix namespaces the request IDs of dedicated chats.
 const ProjectAgentChatRequestPrefix = "project-chat:"
 
-// ProjectAgentChatsView lists current memberships and their dedicated chats.
 type ProjectAgentChatsView struct {
 	Version int                    `json:"version"`
 	Agents  []ProjectAgentChatItem `json:"agents"`
 }
 
-// ProjectAgentChatItem identifies a permanent chat independently of UI selection.
 type ProjectAgentChatItem struct {
 	ProjectID      string `json:"project_id"`
 	ProjectName    string `json:"project_name"`
@@ -30,7 +27,6 @@ type ProjectAgentChatItem struct {
 	ConversationID string `json:"conversation_id,omitempty"`
 }
 
-// ReadProjectAgentChats lists all active project agents in this store.
 func (rt *Runtime) ReadProjectAgentChats(ctx context.Context) (ProjectAgentChatsView, error) {
 	v := ProjectAgentChatsView{Version: ReadVersion, Agents: []ProjectAgentChatItem{}}
 	s, err := rt.openStore(ctx)
@@ -59,8 +55,6 @@ func projectChatMessage(prompt string) string {
 	return prompt
 }
 
-// ProjectAgentChat sends a message to this project agent's dedicated chat.
-// First acceptance creates the conversation; subsequent turns preserve it.
 func (rt *Runtime) ProjectAgentChat(ctx context.Context, projectID, assistantID, message string, opt AgentRunOptions) (AgentRun, inference.Result, error) {
 	id, err := agentRunID(opt.ID, message)
 	if err != nil {

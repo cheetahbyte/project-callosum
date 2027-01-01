@@ -13,7 +13,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/computer/setup"
 )
 
-// Tests substitute a manager so the CLI never installs a real service.
 var updateBackground = background.Update
 
 const maxSetupInput = 64 << 10
@@ -32,7 +31,6 @@ func setupComputer(c command, args []string) error {
 	return setupFromStdin(c)
 }
 
-// setupFromStdin serves a caller that already has the owner's consent.
 func setupFromStdin(c command) error {
 	text, err := await(c.ctx, func() (string, error) {
 		b, err := io.ReadAll(io.LimitReader(c.in, maxSetupInput+1))

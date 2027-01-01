@@ -2,8 +2,6 @@ package wire
 
 import "slices"
 
-// LocalChatRequest starts a main or dedicated project chat on the private
-// socket. It never accepts a remote client's filesystem paths.
 type LocalChatRequest struct {
 	RequestID   string   `json:"request_id"`
 	AssistantID string   `json:"assistant_id"`
@@ -19,7 +17,6 @@ type LocalChatRequest struct {
 	Workspace   string   `json:"workspace,omitempty"`
 }
 
-// CommandPreview is bounded, redacted and local to the running operation.
 type CommandPreview struct {
 	ID        string `json:"id"`
 	Command   string `json:"command"`

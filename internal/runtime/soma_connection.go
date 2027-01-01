@@ -15,8 +15,6 @@ import (
 )
 
 const (
-	// somaConnectionFile holds the Soma sign-in of a data directory's owner,
-	// token included. Only its owner can read it.
 	somaConnectionFile = "soma.json"
 	maxSomaConnection  = 64 << 10
 )
@@ -33,11 +31,9 @@ type somaConnection struct {
 	Token    string `json:"token,omitempty"`
 	// TokenID names the token at Soma, to revoke it. Scope is what the token
 	// is limited to; it is "" for one with full access, from before scopes.
-	TokenID string `json:"token_id,omitempty"`
-	Scope   string `json:"scope,omitempty"`
-	User    string `json:"user,omitempty"`
-	// Upstream and Model are the target chosen for new work, or "" to follow
-	// the account's preferences. Effort is chosen with them, or "".
+	TokenID  string `json:"token_id,omitempty"`
+	Scope    string `json:"scope,omitempty"`
+	User     string `json:"user,omitempty"`
 	Upstream string `json:"upstream,omitempty"`
 	Model    string `json:"model,omitempty"`
 	Effort   string `json:"effort,omitempty"`
@@ -67,18 +63,14 @@ func (c somaConnection) valid() bool {
 	return false
 }
 
-// keyRef checks an embedder's key reference: opaque, printable, bounded.
 func keyRef(s string) bool {
 	return s != "" && len(s) <= 512 && strings.IndexFunc(s, unicode.IsControl) < 0
 }
 
-// safeRef checks a Soma ID that becomes a path segment.
 func safeRef(s string) bool {
 	return s != "" && len(s) <= 512 && strings.IndexFunc(s, func(r rune) bool { return r <= ' ' || r == '/' || unicode.IsControl(r) }) < 0
 }
 
-// readSomaConnection returns the connection of dataDir, or nil when there is
-// none. It is read for every operation, so that a new sign-in applies at once.
 func readSomaConnection(dataDir string) (*somaConnection, error) {
 	if !filepath.IsAbs(dataDir) {
 		return nil, nil //nolint:nilnil // No data directory holds no connection; other operations report it.
@@ -126,7 +118,7 @@ func writePrivate(dataDir, name string, v any) error {
 	if err != nil {
 		return err
 	}
-	defer func() { _ = os.Remove(f.Name()) }() // absent after the rename
+	defer func() { _ = os.Remove(f.Name()) }()
 	_, err = f.Write(data)
 	if err == nil {
 		err = f.Sync()

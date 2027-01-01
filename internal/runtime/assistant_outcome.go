@@ -68,7 +68,6 @@ func (rt *Runtime) stopContinuation(ctx context.Context, report string) error {
 	return store.StopContinuation(finish, report)
 }
 
-// ResumeAssistantWork picks up committed follow-ups left before admission by this host.
 func (rt *Runtime) ResumeAssistantWork(ctx context.Context) error {
 	owner, err := rt.Workspace()
 	if err != nil && rt.opt.Workspace != "" {

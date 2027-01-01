@@ -11,35 +11,19 @@ import (
 )
 
 type (
-	Conversation = history.Summary
-	// Turn is one prompt of a conversation with its steering and answer.
-	Turn = history.Turn
-	// RunRecord is the work history of one run. Tools reports an agent
-	// run (false: a text-only run). LegacyGrant is set only for a run
-	// recorded before ADR 0011 removed grants; a later run has none.
-	RunRecord = history.RunRecord
-	// GrantRecord is a legacy grant, stored for a run recorded before ADR
-	// 0011. It describes history only and enables nothing.
-	GrantRecord = history.GrantRecord
-	Entry       = history.Entry
-	// OperationRecord is a tool operation of a run record. LegacyGrantID
-	// names the legacy grant of a run recorded before ADR 0011, else empty;
-	// such a run may also read decision and outcome "denied".
+	Conversation    = history.Summary
+	Turn            = history.Turn
+	RunRecord       = history.RunRecord
+	GrantRecord     = history.GrantRecord
+	Entry           = history.Entry
 	OperationRecord = history.OperationRecord
 	Call            = history.Call
-	// ChildLink is a delegated child in its parent's run record.
-	// LegacyMode is the legacy grant mode of a child recorded before ADR
-	// 0011, else empty.
-	ChildLink = history.ChildLink
-	// PathChange is a recorded change of a workspace file.
-	PathChange = history.PathChange
-	Digest     = history.Digest
-	// SteerReceipt confirms recorded steering.
-	SteerReceipt = history.SteerReceipt
-	// Recovery is the recovery decision recorded for a dead run.
-	Recovery = history.Recovery
-	// HandoffSizes are the parts of a handoff record, in bytes.
-	HandoffSizes = history.HandoffSizes
+	ChildLink       = history.ChildLink
+	PathChange      = history.PathChange
+	Digest          = history.Digest
+	SteerReceipt    = history.SteerReceipt
+	Recovery        = history.Recovery
+	HandoffSizes    = history.HandoffSizes
 )
 
 const (
@@ -49,37 +33,18 @@ const (
 	SideFollowUp      = history.SideFollowUp
 )
 
-// Errors of the reads and runs of saved work. Callers match them with
-// errors.Is.
 var (
-	// ErrRunNotFound, ErrRunAmbiguous and ErrNoWorkHistory mean RunRecord
-	// has no record for the ID.
-	ErrRunNotFound   = history.ErrRunNotFound
-	ErrRunAmbiguous  = history.ErrRunAmbiguous
-	ErrNoWorkHistory = history.ErrNoWorkHistory
-	// ErrRequestReused refuses a request whose request ID was already
-	// accepted for other input. Nothing was recorded or sent.
-	ErrRequestReused = history.ErrRequestReused
-	// ErrRunNotActive and ErrRunFinishing refuse steering for a run that
-	// ended, was recovered, lost its process, or whose final reply was
-	// accepted. Nothing was recorded.
-	ErrRunNotActive = history.ErrNotActive
-	ErrRunFinishing = history.ErrFinishing
-	// ErrSteeringInvalid refuses steering whose message or request ID is
-	// invalid; it is also set with ErrRequestReused. Nothing was recorded.
+	ErrRunNotFound     = history.ErrRunNotFound
+	ErrRunAmbiguous    = history.ErrRunAmbiguous
+	ErrNoWorkHistory   = history.ErrNoWorkHistory
+	ErrRequestReused   = history.ErrRequestReused
+	ErrRunNotActive    = history.ErrNotActive
+	ErrRunFinishing    = history.ErrFinishing
 	ErrSteeringInvalid = history.ErrInvalid
 )
 
-// Workspace returns the canonical workspace path: absolute and free of
-// symlinks, the key its conversations and runs are bound to.
 func (rt *Runtime) Workspace() (string, error) { return rt.canonicalWorkspace() }
 
-// Recover records a recovery decision for every dead unfinished run of
-// the data directory, as each durable prompt does before it is accepted,
-// and emits EventRecovered for each decision and EventRecoveryFailed for
-// each run that cannot be read. A run whose owner is alive, in this or
-// another process, is left untouched. Nothing is resumed or retried and no
-// model is contacted. observe may be nil.
 func (rt *Runtime) Recover(ctx context.Context, observe func(Event)) error {
 	store, _, err := rt.openHistory(ctx)
 	if err != nil {
@@ -89,11 +54,8 @@ func (rt *Runtime) Recover(ctx context.Context, observe func(Event)) error {
 	return recoverRuns(ctx, store, serialized(observe))
 }
 
-// ErrStaleRevision refuses a pinned continuation: the latest run changed.
 var ErrStaleRevision = history.ErrStaleRevision
 
-// ConversationRevision returns the latest accepted run of an exact ID in
-// this runtime's workspace. It never contacts a model.
 func (rt *Runtime) ConversationRevision(ctx context.Context, id string) (string, error) {
 	store, workspace, err := rt.openHistory(ctx)
 	if err != nil {
@@ -103,8 +65,6 @@ func (rt *Runtime) ConversationRevision(ctx context.Context, id string) (string,
 	return store.ConversationRevision(ctx, workspace, id)
 }
 
-// ResolveConversation returns the full ID of an exact or uniquely abbreviated
-// conversation in this workspace, without loading its transcript.
 func (rt *Runtime) ResolveConversation(ctx context.Context, id string) (string, error) {
 	store, workspace, err := rt.openHistory(ctx)
 	if err != nil {
@@ -114,7 +74,6 @@ func (rt *Runtime) ResolveConversation(ctx context.Context, id string) (string, 
 	return store.Resolve(ctx, workspace, id)
 }
 
-// ErrConversationNotFound identifies an unknown exact workspace conversation.
 var ErrConversationNotFound = history.ErrNotFound
 
 func (rt *Runtime) Conversations(ctx context.Context) ([]Conversation, error) {
@@ -135,36 +94,23 @@ func (rt *Runtime) Turns(ctx context.Context, id string) ([]Turn, error) {
 	return store.Show(ctx, workspace, id)
 }
 
-// ContextView is what a continuation of a conversation would send now for
-// its earlier turns, against a context limit. It is metadata only.
 type ContextView struct {
-	ConversationID string
-	Bytes          int // total of the turns, earlier masks applied
-	Limit          int
-	// Masked counts the tool results already sent masked, and MaskedBytes
-	// the original bytes they hide.
+	ConversationID      string
+	Bytes               int
+	Limit               int
 	Masked, MaskedBytes int
-	// Relief is what the next continuation would mask under Limit before
-	// its first request, without a prompt. Relief.Results is 0 when the
-	// turns fit; a continuation is refused when Relief.Size still exceeds
-	// Limit.
-	Relief inference.Relief
-	Turns  []TurnContext
+	Relief              inference.Relief
+	Turns               []TurnContext
 }
 
-// TurnContext is what one earlier turn adds to a continuation.
 type TurnContext struct {
 	Outcome  string
 	Bytes    int
-	Retained bool // sent as retained context, otherwise as a summary
-	Unknown  int  // calls whose effect is unknown
-	Masked   int  // tool results sent masked
+	Retained bool
+	Unknown  int
+	Masked   int
 }
 
-// Context measures what a continuation of conversation id would send for
-// its earlier turns under limit bytes (0: model default), and
-// what masking would relieve. It changes nothing and contacts no model.
-// Its errors are safe to show.
 func (rt *Runtime) Context(ctx context.Context, id string, limit int) (ContextView, error) {
 	if limit < 0 || limit > inference.MaxContextBytes {
 		return ContextView{}, &inference.InputError{Field: "context", Message: "the context limit is outside the allowed range"}
@@ -192,7 +138,7 @@ func (rt *Runtime) Context(ctx context.Context, id string, limit int) (ContextVi
 	}
 	if err != nil {
 		if ie, ok := errors.AsType[*inference.InputError](err); ok {
-			err = errors.New(ie.Message) // a record problem, not user input
+			err = errors.New(ie.Message)
 		}
 		return ContextView{}, err
 	}
@@ -219,7 +165,6 @@ func unknownCalls(t history.Turn) int {
 	return n
 }
 
-// RunRecord returns the work history of a run. It reads the store only.
 func (rt *Runtime) RunRecord(ctx context.Context, runID string) (RunRecord, error) {
 	store, _, err := rt.openHistory(ctx)
 	if err != nil {
@@ -229,9 +174,6 @@ func (rt *Runtime) RunRecord(ctx context.Context, runID string) (RunRecord, erro
 	return store.Inspect(ctx, runID)
 }
 
-// Changes returns the recorded changes of the workspace file at path,
-// which may be relative to the workspace or absolute, and may be gone.
-// A path outside the workspace is ErrOutsideWorkspace.
 func (rt *Runtime) Changes(ctx context.Context, path string) ([]PathChange, error) {
 	store, workspace, err := rt.openHistory(ctx)
 	if err != nil {
@@ -245,10 +187,6 @@ func (rt *Runtime) Changes(ctx context.Context, path string) ([]PathChange, erro
 	return store.Changes(ctx, workspace, rel)
 }
 
-// workspacePath resolves arg against workspace (already free of symlinks)
-// and returns it as a slash-separated path inside the workspace. The parent
-// directory is resolved when it exists, so a symlinked spelling of the
-// workspace still matches; the file itself may be gone.
 func workspacePath(workspace, arg string) (string, error) {
 	abs := arg
 	if !filepath.IsAbs(abs) {
@@ -265,9 +203,6 @@ func workspacePath(workspace, arg string) (string, error) {
 	return filepath.ToSlash(rel), nil
 }
 
-// Steer records message as steering for a live run of the workspace. The
-// run delivers it before its next model request. It contacts no model;
-// resending requestID (default: random) records nothing new.
 func (rt *Runtime) Steer(ctx context.Context, runID, message, requestID string) (SteerReceipt, error) {
 	store, workspace, err := rt.openHistory(ctx)
 	if err != nil {

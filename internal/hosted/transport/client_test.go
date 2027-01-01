@@ -16,7 +16,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/hosted/wire"
 )
 
-// socketDir returns a short directory for a Unix socket.
 func socketDir(t *testing.T) string {
 	t.Helper()
 	//nolint:usetesting // t.TempDir paths on macOS exceed the 104-byte Unix socket path limit.
@@ -38,8 +37,6 @@ func listen(t *testing.T, path string) net.Listener {
 	return ln
 }
 
-// serve runs handler on a fresh Unix socket and returns a fast-retrying
-// client for it.
 func serve(t *testing.T, handler http.Handler) *Client {
 	t.Helper()
 	path := filepath.Join(socketDir(t), "h.sock")
@@ -61,8 +58,6 @@ type recorded struct {
 	method, uri, contentType, body string
 }
 
-// recorder answers every request with status and reply, reporting what it
-// received.
 func recorder(t *testing.T, status int, reply any) (http.Handler, <-chan recorded) {
 	t.Helper()
 	got := make(chan recorded, 1)
@@ -192,7 +187,6 @@ func TestNoHostIsUnavailable(t *testing.T) {
 		t.Errorf("message = %q", err)
 	}
 
-	// A stale socket file nobody listens on refuses connections.
 	ln := listen(t, path)
 	if ul, ok := ln.(*net.UnixListener); ok {
 		ul.SetUnlinkOnClose(false)

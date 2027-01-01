@@ -19,21 +19,17 @@ const segmentPrefix = "out-"
 
 func segmentName(start int64) string { return fmt.Sprintf("%s%019d", segmentPrefix, start) }
 
-// outputLog records a command's output in segments, keeping the first one
-// and the two latest. After a write fails it drops everything.
 type outputLog struct {
 	root *os.Root
 	id   string
 
 	f        *os.File
-	off      int64   // bytes stored or dropped by rotation, up to a failed write
-	received int64   // bytes the command wrote, stored or not
-	starts   []int64 // offsets of the kept segments; the last one is open
+	off      int64
+	received int64
+	starts   []int64
 	err      error
 }
 
-// Write never fails: a command must not block or die because its output
-// cannot be stored.
 func (l *outputLog) Write(p []byte) (int, error) {
 	n := len(p)
 	l.received += int64(n)
@@ -50,8 +46,6 @@ func (l *outputLog) Write(p []byte) (int, error) {
 	return n, nil
 }
 
-// rotate starts the segment at the current offset and drops the oldest
-// segment that is neither the first nor one of the two latest.
 func (l *outputLog) rotate() error {
 	if err := l.close(); err != nil {
 		return err
@@ -79,7 +73,6 @@ func (l *outputLog) close() error {
 	return err
 }
 
-// segments returns the offsets of the stored segments of job id, ascending.
 func segments(root *os.Root, id string) []int64 {
 	dir, err := root.Open(id)
 	if err != nil {
@@ -98,8 +91,6 @@ func segments(root *os.Root, id string) []int64 {
 	return starts
 }
 
-// outputBytes returns how many bytes the command of job id has written, as
-// far as they reached a segment.
 func outputBytes(root *os.Root, id string) int64 {
 	starts := segments(root, id)
 	if len(starts) == 0 {
@@ -113,9 +104,6 @@ func outputBytes(root *os.Root, id string) int64 {
 	return last + info.Size()
 }
 
-// copyOutput writes the stored output of job id from offset from to w and
-// returns the offset after the last byte written and the number of bytes
-// that were no longer stored. A gap is written as a line of its own.
 func copyOutput(root *os.Root, id string, from int64, w io.Writer) (next, omitted int64, err error) {
 	next = from
 	for _, start := range segments(root, id) {
@@ -127,7 +115,7 @@ func copyOutput(root *os.Root, id string, from int64, w io.Writer) (next, omitte
 			return next, omitted, errors.New("cannot read the stored output")
 		}
 		n, err := copySegment(f, start, &next, &omitted, w)
-		_ = f.Close() // read-only
+		_ = f.Close()
 		if err != nil {
 			return next, omitted, err
 		}
@@ -136,8 +124,6 @@ func copyOutput(root *os.Root, id string, from int64, w io.Writer) (next, omitte
 	return next, omitted, nil
 }
 
-// copySegment writes the part of the segment starting at start that lies at
-// or after *next, after noting a gap before it.
 func copySegment(f *os.File, start int64, next, omitted *int64, w io.Writer) (int64, error) {
 	if start > *next {
 		gap := start - *next

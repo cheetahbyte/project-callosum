@@ -12,24 +12,15 @@ import (
 )
 
 type (
-	// Project is a named body of work spanning attached workspaces.
-	Project          = history.Project
-	ProjectWorkspace = history.ProjectWorkspace
-	// ProjectAgent is the latest association of an assistant with a project.
-	ProjectAgent = history.ProjectAgent
-	// AgentWork is an assignment or takeover of a project agent.
-	AgentWork = history.AgentWork
-	// AgentRun is a run a project agent was asked to perform, with its
-	// outcome as the history records it.
-	AgentRun = history.AgentRun
-	// ProjectView is everything recorded about a project.
-	ProjectView      = history.ProjectView
-	ProjectAgentView = history.ProjectAgentView
-	// ConversationAttribution is who performed each run of a conversation
-	// and which agent, if any, is responsible for its next step.
+	Project                 = history.Project
+	ProjectWorkspace        = history.ProjectWorkspace
+	ProjectAgent            = history.ProjectAgent
+	AgentWork               = history.AgentWork
+	AgentRun                = history.AgentRun
+	ProjectView             = history.ProjectView
+	ProjectAgentView        = history.ProjectAgentView
 	ConversationAttribution = history.ConversationAttribution
-	// RunAttribution names the project agent of one run, or none.
-	RunAttribution = history.RunAttribution
+	RunAttribution          = history.RunAttribution
 )
 
 const (
@@ -37,71 +28,42 @@ const (
 	WorkTakeover   = history.WorkTakeover
 )
 
-// Errors about projects. Nothing was recorded or sent when one of them is
-// returned.
 var (
-	ErrProjectNotFound = history.ErrProjectNotFound
-	ErrProjectExists   = history.ErrProjectExists
-	// ErrWorkspaceTaken refuses attaching a workspace of another project.
-	ErrWorkspaceTaken = history.ErrWorkspaceTaken
-	// ErrNoProject: the workspace of the Runtime is not attached to the
-	// project (or to any, for ProjectHere).
+	ErrProjectNotFound     = history.ErrProjectNotFound
+	ErrProjectExists       = history.ErrProjectExists
+	ErrWorkspaceTaken      = history.ErrWorkspaceTaken
 	ErrNoProject           = history.ErrNoProject
 	ErrNotProjectAgent     = history.ErrNotProjectAgent
 	ErrAlreadyProjectAgent = history.ErrAlreadyProjectAgent
-	// ErrConversationActive defers a takeover or an agent's turn while a
-	// run of the conversation is active; retry once it has ended.
-	ErrConversationActive = history.ErrConversationActive
-	// ErrNotResponsible refuses an agent's turn in a conversation it is
-	// not responsible for.
-	ErrNotResponsible = history.ErrNotResponsible
-	// ErrWorkReused refuses an assignment or request ID used for other work.
-	ErrWorkReused = history.ErrWorkReused
+	ErrConversationActive  = history.ErrConversationActive
+	ErrNotResponsible      = history.ErrNotResponsible
+	ErrWorkReused          = history.ErrWorkReused
 )
 
-// Request ID prefixes of the runs project agents are asked to perform,
-// followed by the client's ID.
 const (
 	AssignmentRequestPrefix = "project-assignment:"
 	AgentTurnRequestPrefix  = "project-turn:"
-	// MaxProjectName is the longest project name, in bytes.
-	MaxProjectName = 64
-	// MaxInstruction is the longest instruction to an agent, in bytes.
-	MaxInstruction = 16384
-	// MaxAgentRunID is the longest ID of AgentRunOptions.
-	MaxAgentRunID = MaxRequestID - len(AssignmentRequestPrefix)
+	MaxProjectName          = 64
+	MaxInstruction          = 16384
+	MaxAgentRunID           = MaxRequestID - len(AssignmentRequestPrefix)
 )
 
-// AgentRunOptions are the choices of one run of a project agent.
 type AgentRunOptions struct {
-	// ID names the assignment (AssignWork) or the request (AgentTurn) so
-	// that sending it again starts nothing new (default: random), at most
-	// MaxAgentRunID bytes.
-	ID string
-	// Model chooses the model of the run, as Request.Model does.
-	Model inference.Config
-	// Placement applies only to a new assignment.
-	Placement SessionPlacement
-	// Name is the optional display title of a new assignment.
-	Name string
-	// Machine selects local, a saved role, or an exact paired Computer/workspace.
+	ID                 string
+	Model              inference.Config
+	Placement          SessionPlacement
+	Name               string
 	Machine            string
 	beforeAssignment   func(context.Context, string) error
 	codingConversation bool
 	placedSession      bool
-	// ExpectedRunID optionally pins an AgentTurn to the conversation revision.
-	ExpectedRunID string
-	// Skill optionally names one skill for AssistantChat or ProjectAgentChat.
-	Skill string
-	// Attachments are files for AssistantChat or ProjectAgentChat, as in
-	// Request.Attachments.
-	Attachments []string
-	// Questions enables interactive local user questions for chat and its work.
-	Questions         bool
-	questionOrigin    string
-	continuationOwner string
-	// Observe, which may be nil, receives the events of the run.
-	Observe func(Event)
+	ExpectedRunID      string
+	Skill              string
+	Attachments        []string
+	Questions          bool
+	questionOrigin     string
+	continuationOwner  string
+	Observe            func(Event)
 }
 
 func (opt AgentRunOptions) chatSkills() []string {
@@ -111,8 +73,6 @@ func (opt AgentRunOptions) chatSkills() []string {
 	return []string{opt.Skill}
 }
 
-// CreateProject records a project called name, which must be unique, and
-// attaches the workspace of rt to it. It creates no agent.
 func (rt *Runtime) CreateProject(ctx context.Context, name string) (Project, error) {
 	if !validName(name) || len(name) > MaxProjectName {
 		return Project{}, &inference.InputError{Field: "name", Message: fmt.Sprintf("a project name is 1 to %d printable bytes without surrounding space", MaxProjectName)}
@@ -125,8 +85,6 @@ func (rt *Runtime) CreateProject(ctx context.Context, name string) (Project, err
 	return p, err
 }
 
-// AttachToProject attaches the workspace of rt, another checkout, to
-// project projectID. A workspace belongs to at most one project.
 func (rt *Runtime) AttachToProject(ctx context.Context, projectID string) (ProjectWorkspace, error) {
 	var w ProjectWorkspace
 	err := rt.withHistory(ctx, func(s *history.Store, workspace string) (err error) {
@@ -136,7 +94,6 @@ func (rt *Runtime) AttachToProject(ctx context.Context, projectID string) (Proje
 	return w, err
 }
 
-// Projects lists the projects of the data directory by name.
 func (rt *Runtime) Projects(ctx context.Context) ([]Project, error) {
 	var out []Project
 	err := rt.withHistory(ctx, func(s *history.Store, _ string) (err error) {
@@ -155,8 +112,6 @@ func (rt *Runtime) ProjectByName(ctx context.Context, name string) (Project, err
 	return p, err
 }
 
-// ProjectHere returns the project the workspace of rt is attached to, or
-// ErrNoProject.
 func (rt *Runtime) ProjectHere(ctx context.Context) (Project, error) {
 	var p Project
 	err := rt.withHistory(ctx, func(s *history.Store, workspace string) (err error) {
@@ -166,8 +121,6 @@ func (rt *Runtime) ProjectHere(ctx context.Context) (Project, error) {
 	return p, err
 }
 
-// AddProjectAgent associates assistant assistantID with project projectID.
-// The assistant keeps its memory to itself; no work moves.
 func (rt *Runtime) AddProjectAgent(ctx context.Context, projectID, assistantID string) (ProjectAgent, error) {
 	var a ProjectAgent
 	err := rt.withHistory(ctx, func(s *history.Store, _ string) (err error) {
@@ -177,9 +130,6 @@ func (rt *Runtime) AddProjectAgent(ctx context.Context, projectID, assistantID s
 	return a, err
 }
 
-// RemoveProjectAgent removes the association. The agent can no longer be
-// given work in the project; the project, its work and every conversation
-// stay accessible, also to direct work.
 func (rt *Runtime) RemoveProjectAgent(ctx context.Context, projectID, assistantID string) (ProjectAgent, error) {
 	var a ProjectAgent
 	err := rt.withHistory(ctx, func(s *history.Store, _ string) (err error) {
@@ -189,9 +139,6 @@ func (rt *Runtime) RemoveProjectAgent(ctx context.Context, projectID, assistantI
 	return a, err
 }
 
-// InspectProject returns the project's workspaces and agents, each agent's
-// work with its runs and their outcomes as the shared history records
-// them. It records nothing and starts nothing.
 func (rt *Runtime) InspectProject(ctx context.Context, projectID string) (ProjectView, error) {
 	var v ProjectView
 	err := rt.withHistory(ctx, func(s *history.Store, _ string) (err error) {
@@ -201,9 +148,6 @@ func (rt *Runtime) InspectProject(ctx context.Context, projectID string) (Projec
 	return v, err
 }
 
-// ConversationAttribution returns which project agent, if any, performed
-// each run of conversation (or a unique prefix) of the workspace of rt,
-// and which is responsible for its next step.
 func (rt *Runtime) ConversationAttribution(ctx context.Context, conversation string) (ConversationAttribution, error) {
 	var a ConversationAttribution
 	err := rt.withHistory(ctx, func(s *history.Store, workspace string) (err error) {
@@ -213,12 +157,6 @@ func (rt *Runtime) ConversationAttribution(ctx context.Context, conversation str
 	return a, err
 }
 
-// TakeOver makes project agent assistantID responsible for the next step
-// of a saved conversation of the workspace of rt, which must be attached
-// to the project. It starts nothing; earlier runs keep their attribution
-// and direct work in the conversation stays possible. While a run of the
-// conversation is active it is ErrConversationActive. Taking over a
-// conversation the agent is already responsible for records nothing new.
 func (rt *Runtime) TakeOver(ctx context.Context, projectID, assistantID, conversation string) (AgentWork, error) {
 	var w AgentWork
 	err := rt.withHistory(ctx, func(s *history.Store, workspace string) (err error) {
@@ -228,14 +166,6 @@ func (rt *Runtime) TakeOver(ctx context.Context, projectID, assistantID, convers
 	return w, err
 }
 
-// AssignWork gives project agent assistantID independent work: one agent
-// run through Run in a new conversation of the workspace of rt, which must
-// be attached to the project. Its
-// prompt names the project and the agent and quotes the agent's own
-// memory (never another agent's or a responsibility's) and instruction.
-// The run's request ID is AssignmentRequestPrefix and the assignment ID.
-// Resending an assignment ID whose run was accepted starts nothing and is
-// a *RefusalError of reason RefusedDuplicate naming that run.
 func (rt *Runtime) AssignWork(ctx context.Context, projectID, assistantID, instruction string, opt AgentRunOptions) (AgentRun, inference.Result, error) {
 	if opt.Name != "" && !validName(opt.Name) {
 		return AgentRun{}, inference.Result{}, &inference.InputError{Field: "name", Message: "use a printable session name without surrounding space"}
@@ -259,7 +189,6 @@ func (rt *Runtime) AssignWork(ctx context.Context, projectID, assistantID, instr
 	if opt.Placement.Worktree {
 		return rt.assignPlaced(ctx, projectID, assistantID, instruction, id, opt)
 	}
-	// Refuse before creating a coordination link for an unavailable target.
 	if opt.Machine != "" {
 		if _, _, err := rt.selectSessionMachine(ctx, opt.Machine); err != nil {
 			return AgentRun{}, inference.Result{}, err
@@ -290,15 +219,6 @@ func (rt *Runtime) AssignWork(ctx context.Context, projectID, assistantID, instr
 	})
 }
 
-// AgentTurn asks project agent assistantID to take the next step of a
-// conversation it is responsible for (see TakeOver; an assignment's
-// conversation is its agent's): one agent run that continues it through
-// Run. It refuses a conversation another agent,
-// or none, is responsible for (ErrNotResponsible) and one with an active
-// run (ErrConversationActive): never a follow-up, never a second run.
-// A turn refused before its run was accepted, such as by a run that
-// started meanwhile, leaves no record. The run's request ID is
-// AgentTurnRequestPrefix and opt.ID; resending it starts nothing new.
 func (rt *Runtime) AgentTurn(ctx context.Context, projectID, assistantID, conversation, message string, opt AgentRunOptions) (AgentRun, inference.Result, error) {
 	if opt.Skill != "" {
 		return AgentRun{}, inference.Result{}, &inference.InputError{Field: "skills", Message: "explicit skill selection is not supported on a project agent turn"}
@@ -341,10 +261,6 @@ func conversationActive(conversation, live string) error {
 	return fmt.Errorf("conversation %s is working in run %s: %w", conversation, live, ErrConversationActive)
 }
 
-// agentRun records a project agent's run with begin, then starts it
-// through Run and links it once accepted, as Trigger does. With
-// forgetRefused, a run this call recorded that Run did not accept is
-// removed again.
 func (rt *Runtime) agentRun(ctx context.Context, opt AgentRunOptions, forgetRefused bool, begin func(*history.Store, string) (history.AgentBrief, Request, error)) (AgentRun, inference.Result, error) {
 	store, workspace, err := rt.openHistory(ctx)
 	if err != nil {
@@ -383,12 +299,10 @@ func (rt *Runtime) agentRun(ctx context.Context, opt AgentRunOptions, forgetRefu
 	}
 	result, err := rt.Run(ctx, req, observe)
 	if refused, ok := errors.AsType[*RefusalError](err); ok && refused.Reason == RefusedDuplicate && run.RunID == "" {
-		// Accepted by another call meanwhile.
 		run.RunID, run.ConversationID = refused.RunID, refused.ConversationID
 		link(run.RunID)
 	}
 	if refused, ok := errors.AsType[*RefusalError](err); ok && refused.Reason == RefusedConversationLive {
-		// A run of the conversation started after begin checked it.
 		err = conversationActive(refused.Conversation, refused.RunID)
 	}
 	if err != nil && run.RunID == "" && forgetRefused && brief.Recorded {
@@ -411,7 +325,6 @@ func (rt *Runtime) agentRun(ctx context.Context, opt AgentRunOptions, forgetRefu
 	return run, result, errors.Join(err, linkErr)
 }
 
-// agentRunID validates the client's ID (or draws one) and the text.
 func agentRunID(id, text string) (string, error) {
 	if !validText(text, MaxInstruction) {
 		return "", &inference.InputError{Field: "instruction", Message: fmt.Sprintf("an instruction is 1 to %d bytes of text", MaxInstruction)}
@@ -425,8 +338,6 @@ func agentRunID(id, text string) (string, error) {
 	return id, nil
 }
 
-// agentIntro names the agent and the project and quotes the agent's
-// memory.
 func agentIntro(p *strings.Builder, b history.AgentBrief) {
 	fmt.Fprintf(p, "You are %q (assistant ID %s), a project agent of project %q (project ID %s).\n\n",
 		b.Assistant.Name, b.Assistant.ID, b.Project.Name, b.Project.ID)
@@ -466,9 +377,6 @@ func assignmentInstruction(prompt, workID string) string {
 	return ""
 }
 
-// agentTurnPrompt is the prompt of an agent's turn in a conversation it is
-// responsible for. Earlier turns may be the user's direct work or another
-// agent's.
 func agentTurnPrompt(b history.AgentBrief, message string) string {
 	var p strings.Builder
 	agentIntro(&p, b)
@@ -476,7 +384,6 @@ func agentTurnPrompt(b history.AgentBrief, message string) string {
 	return p.String()
 }
 
-// assignmentTitle uses a generated title, when present, without changing the saved task.
 func assignmentTitle(prompt, workID string) string {
 	body, _ := strings.CutSuffix(prompt, assignmentPromptEnd)
 	if i := strings.LastIndex(body, assignmentPromptHeader(workID)); i >= 0 {

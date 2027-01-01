@@ -15,8 +15,8 @@ func ParseCommand(line string) ([]string, error) {
 	var (
 		argv  []string
 		word  strings.Builder
-		open  bool // a word has begun, possibly empty
-		quote rune // the quote that is open, or 0
+		open  bool
+		quote rune
 	)
 	runes := []rune(line)
 	for i := 0; i < len(runes); i++ {

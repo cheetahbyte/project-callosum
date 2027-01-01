@@ -25,10 +25,6 @@ SOMA_MODEL=
 SOMA_TOKEN=
 `
 
-// unitTemplate is a user's service. The host exits when it cannot bind its
-// address, so systemd keeps retrying until the tailnet is up; it never binds
-// another address. Agents run native commands inside this service: the
-// protections limit what they can reach but still let them build and test.
 const unitTemplate = `[Unit]
 Description=Callosum runtime of {name}
 Wants=network-online.target
@@ -86,10 +82,6 @@ func unit(executable string, u User) []byte {
 	).Replace(unitTemplate))
 }
 
-// AddUser provisions and starts a runtime for name. created lists what this
-// call made, also when it fails; nothing is rolled back. Calling it again
-// for the same name finishes an interrupted attempt with the same port. It
-// refuses an account, directory or file that it did not create.
 func (in *Installation) AddUser(ctx context.Context, name string) (u User, created []string, err error) {
 	if !userName.MatchString(name) {
 		return u, nil, errors.New("a user name is 1 to 23 lowercase letters, digits or '-', starting with a letter")
@@ -121,8 +113,6 @@ func (in *Installation) AddUser(ctx context.Context, name string) (u User, creat
 	return u, created, err
 }
 
-// reserve records name with a port before anything is created for it, so
-// that a later call can tell its own leftovers from somebody else's files.
 func (in *Installation) reserve(ctx context.Context, m *manifest, name string) (int, error) {
 	port := m.FirstPort
 	for _, other := range m.Users {
@@ -155,8 +145,6 @@ func (in *Installation) reserve(ctx context.Context, m *manifest, name string) (
 	return len(m.Users) - 1, in.save(*m)
 }
 
-// inUse reports whether another service has the endpoint. An address that
-// is not up yet does not count.
 func inUse(ctx context.Context, endpoint string) bool {
 	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", endpoint)
 	if err == nil {
@@ -178,7 +166,7 @@ func (in *Installation) provision(ctx context.Context, executable string, u User
 			err := createFile(u.Credentials, []byte(environmentTemplate), 0o600)
 			switch {
 			case errors.Is(err, fs.ErrExist):
-				return "", nil // an earlier attempt made it; it may hold settings by now
+				return "", nil
 			case err != nil:
 				return "", err
 			}
@@ -231,9 +219,6 @@ func (in *Installation) ensureAccount(ctx context.Context, u User, account *Acco
 	return made, nil
 }
 
-// ensureHome creates the user's private directories. The home is handed
-// over last: until then only root can enter it, and afterwards root changes
-// nothing below it, where the account could plant links.
 func ensureHome(u User, account Account) (string, error) {
 	made := u.Home
 	if err := os.Mkdir(u.Home, 0o700); errors.Is(err, fs.ErrExist) {
@@ -250,7 +235,7 @@ func ensureHome(u User, account Account) (string, error) {
 		return "", fmt.Errorf("%s is not a private directory of %s", u.Home, u.Account)
 	}
 	if uid != os.Geteuid() {
-		return made, nil // already handed over
+		return made, nil
 	}
 	for _, dir := range []string{u.DataDir, u.Workspace, filepath.Dir(u.Socket)} {
 		if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
@@ -283,11 +268,10 @@ func ensureUnit(path string, content []byte) (string, error) {
 
 func (in *Installation) unitPath(u User) string { return filepath.Join(in.UnitDir, u.Service) }
 
-// lock keeps administrators from provisioning at the same time.
 func (in *Installation) lock() (unlock func(), err error) {
 	dir, err := os.Open(in.ConfigDir)
 	if errors.Is(err, fs.ErrNotExist) {
-		_, err = in.load() // words the missing installation
+		_, err = in.load()
 		return nil, err
 	}
 	if err != nil {

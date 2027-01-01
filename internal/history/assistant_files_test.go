@@ -12,8 +12,6 @@ type legacyInstall struct {
 	dir, ada, bob, ended, vault string
 }
 
-// legacyAssistants writes a store as the version before assistant files left
-// it: ada has notes in SQLite and in a vault, bob has nothing.
 func legacyAssistants(t *testing.T) legacyInstall {
 	t.Helper()
 	l := legacyInstall{dir: t.TempDir(), vault: t.TempDir(), ada: strings.Repeat("a", 32), bob: strings.Repeat("b", 32), ended: strings.Repeat("e", 32)}

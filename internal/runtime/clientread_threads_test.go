@@ -97,7 +97,6 @@ func TestReadThreadsUsesUsableCheckoutsOfTheLocalGitFamily(t *testing.T) {
 	linked := run(reopen(data, second), "Check the linked checkout")
 	unrelated := run(reopen(data, foreign), "Unrelated repository")
 	run(reopen(data, stale), "Old occupant of this path")
-	// A stale registration can resolve into an unrelated repository.
 	if err := os.Rename(stale, stale+".moved"); err != nil {
 		t.Fatal(err)
 	}

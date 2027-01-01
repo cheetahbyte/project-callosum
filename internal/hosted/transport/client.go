@@ -1,37 +1,3 @@
-// Package transport talks to a hosted runtime over its Unix domain socket,
-// following the contract in package wire.
-//
-// Start a run, then follow it to its end. Follow resumes after a
-// disconnect from the last frame it delivered; when the host no longer
-// retains those events it sends a snapshot instead, and a snapshot replaces
-// everything known about the run (View.Apply does this):
-//
-//	c := transport.New(socketPath)
-//	started, err := c.Start(ctx, wire.StartRequest{RequestID: id, Prompt: prompt})
-//	if err != nil {
-//		return err // resending with the same RequestID is safe; see Start
-//	}
-//	view, err := c.Follow(ctx, started.Run.RunID, transport.Latest(), func(f wire.Frame) error {
-//		if f.Snapshot != nil {
-//			redraw(f.Snapshot.Text) // discard what was shown, adopt the snapshot's text
-//		} else if f.Event.Kind == wire.EventText {
-//			show(f.Event.Text)
-//		}
-//		return nil
-//	})
-//
-// For manual control, Observe opens one stream; after it returns
-// ErrDisconnected, call it again with After(cursor of the last frame
-// received).
-//
-// Events are never replayed across a host restart. An in-memory host then
-// knows no earlier run (wire.CodeUnknownRun); a durable host reports an
-// earlier run from its work history as one snapshot (wire.Snapshot.Saved).
-// Host tells them apart and identifies the host process.
-//
-// The package depends on nothing but the contract, so the public client can
-// use it without the runtime. Package client adds the calls that need runtime
-// types.
 package transport
 
 import (
@@ -51,7 +17,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/hosted/wire"
 )
 
-// SocketBase is a placeholder: every connection goes to the socket.
 const SocketBase = "http://callosum"
 
 const (
@@ -61,8 +26,6 @@ const (
 	maxErrorBody = 64 << 10
 )
 
-// ErrUnavailable reports that no host is serving the socket: it is missing
-// or refuses connections.
 var ErrUnavailable = errors.New("hosted runtime unavailable")
 
 // Client is a client for one host, on its socket or, for a paired remote
@@ -71,15 +34,12 @@ type Client struct {
 	Base string
 	HTTP *http.Client
 
-	// Stream and reconnect limits; overridden by tests.
 	maxLine     int
 	backoffMin  time.Duration
 	backoffMax  time.Duration
 	maxAttempts int
 }
 
-// New returns a client for the host serving socketPath. It does not
-// connect until a request is made.
 func New(socketPath string) *Client {
 	dialer := &net.Dialer{}
 	transport := &http.Transport{
@@ -135,7 +95,6 @@ func (c *Client) Start(ctx context.Context, req wire.StartRequest) (wire.StartRe
 	return c.Submit(ctx, "/v1/runs", req)
 }
 
-// Submit posts one start-like request to path, with the semantics of Start.
 func (c *Client) Submit(ctx context.Context, path string, req any) (wire.StartResponse, error) {
 	var resp wire.StartResponse
 	body, err := json.Marshal(req)
@@ -146,17 +105,12 @@ func (c *Client) Submit(ctx context.Context, path string, req any) (wire.StartRe
 	return resp, err
 }
 
-// Host returns the identity of the host serving the socket: its instance
-// ID, which changes when the host restarts, and for a durable host its
-// workspace. Pass a ctx with a deadline: none is imposed here.
 func (c *Client) Host(ctx context.Context) (wire.HostInfo, error) {
 	var info wire.HostInfo
 	err := c.Call(ctx, http.MethodGet, "/v1/host", nil, &info)
 	return info, err
 }
 
-// Snapshot returns the current state of a run. Pass a ctx with a
-// deadline: none is imposed here.
 func (c *Client) Snapshot(ctx context.Context, runID string) (wire.Snapshot, error) {
 	var snap wire.Snapshot
 	path, err := runPath(runID, "")
@@ -167,8 +121,6 @@ func (c *Client) Snapshot(ctx context.Context, runID string) (wire.Snapshot, err
 	return snap, err
 }
 
-// Conversation returns the latest run snapshot of the exact conversation ID.
-// Pass a ctx with a deadline: none is imposed here.
 func (c *Client) Conversation(ctx context.Context, conversationID string) (wire.Snapshot, error) {
 	var snap wire.Snapshot
 	if conversationID == "" {
@@ -178,8 +130,6 @@ func (c *Client) Conversation(ctx context.Context, conversationID string) (wire.
 	return snap, err
 }
 
-// Cancel asks the host to cancel a run and returns its state. It is
-// idempotent. Pass a ctx with a deadline: none is imposed here.
 func (c *Client) Cancel(ctx context.Context, runID string) (wire.Snapshot, error) {
 	var snap wire.Snapshot
 	path, err := runPath(runID, "/cancel")
@@ -190,18 +140,12 @@ func (c *Client) Cancel(ctx context.Context, runID string) (wire.Snapshot, error
 	return snap, err
 }
 
-// List returns the runs the host holds that have not ended, oldest first.
-// Pass a ctx with a deadline: none is imposed here.
 func (c *Client) List(ctx context.Context) ([]wire.Snapshot, error) {
 	var resp wire.RunsResponse
 	err := c.Call(ctx, http.MethodGet, "/v1/runs", nil, &resp)
 	return resp.Runs, err
 }
 
-// Steer records steering for a live run of a durable host. Like Start it
-// never retries; resending the same request is safe and reports the
-// steering already recorded (Duplicate). Pass a ctx with a deadline: none
-// is imposed here.
 func (c *Client) Steer(ctx context.Context, runID string, req wire.SteerRequest) (wire.SteerResponse, error) {
 	var resp wire.SteerResponse
 	path, err := runPath(runID, "/steer")
@@ -223,7 +167,6 @@ func runPath(runID, suffix string) (string, error) {
 	return "/v1/runs/" + url.PathEscape(runID) + suffix, nil
 }
 
-// Call sends one non-stream request and decodes a 2xx response into out.
 func (c *Client) Call(ctx context.Context, method, path string, body []byte, out any) error {
 	var reader io.Reader
 	if body != nil {
@@ -232,7 +175,6 @@ func (c *Client) Call(ctx context.Context, method, path string, body []byte, out
 	return c.Exchange(ctx, method, path, reader, wire.ContentJSON, out)
 }
 
-// Exchange is Call for a body of another content type.
 func (c *Client) Exchange(ctx context.Context, method, path string, body io.Reader, contentType string, out any) error {
 	resp, err := c.Send(ctx, method, path, body, contentType)
 	if err != nil {
@@ -275,8 +217,6 @@ func (c *Client) Send(ctx context.Context, method, path string, body io.Reader, 
 	return resp, nil
 }
 
-// DecodeError turns a non-2xx response into an *Error without echoing an
-// undecodable body.
 func DecodeError(resp *http.Response) *Error {
 	var body wire.ErrorResponse
 	err := json.NewDecoder(io.LimitReader(resp.Body, maxErrorBody)).Decode(&body)
@@ -294,11 +234,8 @@ type Position struct {
 	resume bool
 }
 
-// Latest begins with a fresh snapshot of the run.
 func Latest() Position { return Position{} }
 
-// After resumes after the frame with the given cursor: the host replays
-// the following events when it still retains them, or sends a snapshot.
 func After(cursor uint64) Position { return Position{after: cursor, resume: true} }
 
 func (p Position) query() string {

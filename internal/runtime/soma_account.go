@@ -13,8 +13,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 )
 
-// somaAccountFile holds the last known preferences of the connection's Soma
-// account, for offline views and for work while Soma does not provide them.
 const somaAccountFile = "soma-account.json"
 
 type somaAccount struct {
@@ -50,10 +48,6 @@ func readSomaAccount(dataDir string, conn somaConnection) *config.Account {
 	return &config.Account{Upstream: saved.Upstream, Model: saved.Model, Effort: saved.Effort}
 }
 
-// withAccount returns eff, resolved for req, with the current preferences of
-// the connection's account where they can matter: saved work keeps its target.
-// If Soma does not provide them, eff keeps the last known ones. An ephemeral
-// run writes nothing.
 func (rt *Runtime) withAccount(ctx context.Context, eff config.Effective, req Request) config.Effective {
 	open := func(s config.Setting) bool {
 		return s.Source == config.SourceAccount || s.Source == config.SourceDefault
@@ -64,7 +58,7 @@ func (rt *Runtime) withAccount(ctx context.Context, eff config.Effective, req Re
 	}
 	conn, err := readSomaConnection(rt.opt.DataDir)
 	if err != nil || conn == nil || conn.Endpoint != eff.Endpoint.Value {
-		return eff // The run reads the connection again for its token and reports this.
+		return eff
 	}
 	if account, ok := rt.fetchAccount(ctx, *conn, !req.Ephemeral); ok {
 		if current, err := rt.resolveSettings(req.Model, &account); err == nil {
@@ -92,15 +86,13 @@ func (rt *Runtime) fetchAccount(ctx context.Context, conn somaConnection, save b
 	return account, true
 }
 
-// connectedTarget names the target of a main chat message in choice when the
-// message has none and the Soma connection or its account does.
 func (rt *Runtime) connectedTarget(ctx context.Context, choice inference.Config) inference.Config {
 	if choice.Endpoint != "" || choice.Token != "" || choice.Upstream != "" || choice.Model != "" {
 		return choice
 	}
 	eff, err := rt.loadSettings(choice)
 	if err != nil {
-		return choice // the run reports settings it cannot use
+		return choice
 	}
 	eff = rt.withAccount(ctx, eff, Request{Model: choice})
 	if eff.Model.Source != config.SourceConnection && eff.Model.Source != config.SourceAccount {

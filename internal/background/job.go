@@ -18,8 +18,6 @@ import (
 	"unicode/utf8"
 )
 
-// label names the service of a checked job. Every checkout and data
-// directory has its own runtime; the other roles exist once per user.
 func label(job Job) string {
 	name := "dev.callosum." + job.Role
 	if job.Role == RoleRuntime {
@@ -29,8 +27,6 @@ func label(job Job) string {
 	return name
 }
 
-// check returns job with canonical directories. Its identity is always
-// checked, the rest only when it is about to be installed.
 func (m *manager) check(job Job, install bool) (Job, error) {
 	switch job.Role {
 	case RoleHub, RoleConnector, RoleRuntime:
@@ -89,9 +85,6 @@ func (m *manager) driver(job Job) error {
 	return m.executable(filepath.Join(job.DriverDir, "cua-driver"))
 }
 
-// checkArgs admits only the foreground commands that a role stands for, so
-// that no other command, network listener or stray value is made permanent.
-// Its errors do not repeat arguments, which could be misplaced secrets.
 func checkArgs(job Job) error {
 	refused := fmt.Errorf("the arguments are not those of a %s", job.Role)
 	for _, arg := range job.Args {
@@ -109,7 +102,6 @@ func checkArgs(job Job) error {
 	if job.Role == RoleConnector {
 		command, second = []string{"computer", "connect"}, "--workspace"
 	}
-	// Existing hub registrations still use the old executable and argv.
 	if job.Role == RoleHub && len(job.Args) >= 3 && slices.Equal(job.Args[:3], []string{"computer", "hub", "serve"}) {
 		command = job.Args[:3]
 	}
@@ -162,7 +154,6 @@ func directory(what, path string) (string, error) {
 	return path, nil
 }
 
-// canonical resolves the links in the part of path that exists.
 func canonical(path string) (string, error) {
 	resolved, err := filepath.EvalSymlinks(path)
 	if parent := filepath.Dir(path); errors.Is(err, fs.ErrNotExist) && parent != path {
@@ -180,7 +171,6 @@ func samePath(a, b string) bool {
 	return errA == nil && errB == nil && a == b
 }
 
-// plain refuses text that a definition cannot hold on one line.
 func plain(text string) error {
 	if !utf8.ValidString(text) || strings.ContainsFunc(text, func(r rune) bool {
 		return unicode.IsControl(r) || r == '\uFFFE' || r == '\uFFFF'
@@ -190,7 +180,6 @@ func plain(text string) error {
 	return nil
 }
 
-// owned requires a directory of this user.
 func (m *manager) owned(path string) error {
 	info, err := os.Stat(path)
 	if err != nil {
@@ -202,7 +191,6 @@ func (m *manager) owned(path string) error {
 	return nil
 }
 
-// executable requires a program that no other ordinary user can replace.
 func (m *manager) executable(path string) error {
 	switch {
 	case !filepath.IsAbs(path):

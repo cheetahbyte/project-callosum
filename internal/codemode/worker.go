@@ -11,8 +11,6 @@ import (
 	"time"
 )
 
-// A process is an interpreter worker when workerEnv holds workerToken.
-// Only startWorker sets it, alongside the worker scheduler setting.
 const (
 	workerName  = "callosum-code-worker"
 	workerEnv   = "CALLOSUM_CODE_WORKER"
@@ -27,8 +25,6 @@ const (
 
 const watchInterval = time.Millisecond
 
-// Frame types. The host sends run, then one result per call; the worker
-// sends print and call frames and ends with done.
 const (
 	frameRun         = "run"
 	frameCall        = "call"
@@ -42,12 +38,10 @@ const (
 const maxFrameBytes = 1 << 20
 
 type frame struct {
-	Type string `json:"type"`
-	// run
-	Script string  `json:"script,omitempty"`
-	Tools  []Tool  `json:"tools,omitempty"`
-	Limits *Limits `json:"limits,omitempty"`
-	// call
+	Type    string          `json:"type"`
+	Script  string          `json:"script,omitempty"`
+	Tools   []Tool          `json:"tools,omitempty"`
+	Limits  *Limits         `json:"limits,omitempty"`
 	Name    string          `json:"name,omitempty"`
 	Args    json.RawMessage `json:"args,omitempty"`
 	Calls   []Invocation    `json:"calls,omitempty"`
@@ -91,10 +85,6 @@ func readFrame(r io.Reader) (frame, error) {
 	return f, err
 }
 
-// init turns the process into an interpreter worker when it was started as
-// one, before main or any other package of the executable does anything.
-// An init is the only place that works for every executable that links the
-// runtime, test binaries included, without each main having to cooperate.
 func init() {
 	if os.Getenv(workerEnv) == workerToken {
 		os.Exit(serve(os.Stdin, os.Stdout))
@@ -163,8 +153,6 @@ func serve(in io.Reader, out io.Writer) int {
 	return 0
 }
 
-// computeClock measures the time a script computes: all the time since
-// start that was not spent waiting for the host to answer a call.
 type computeClock struct {
 	mu      sync.Mutex
 	start   time.Time
@@ -194,11 +182,6 @@ func (c *computeClock) computed() time.Duration {
 	return d
 }
 
-// watch ends the process once it holds more memory or has computed for
-// longer than limits allow. It exits rather than asking the interpreter to
-// stop, because one built-in operation can allocate or compute without end
-// between two steps. A huge allocation is counted when it is reserved,
-// before the script can fill it.
 func watch(limits Limits, clock *computeClock) {
 	samples := []metrics.Sample{
 		{Name: "/memory/classes/total:bytes"},

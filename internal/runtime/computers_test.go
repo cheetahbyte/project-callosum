@@ -25,10 +25,9 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-// fakeDriver is a desktop without a screen.
 type fakeDriver struct {
 	png     []byte
-	clicked chan struct{} // when set, click reports here and blocks until cancelled
+	clicked chan struct{}
 
 	mu       sync.Mutex
 	acts     []desktop.Request
@@ -73,8 +72,6 @@ func fixturePNG(t *testing.T) []byte {
 	return b.Bytes()
 }
 
-// newPairedHost is a runtime that is given no hub: it finds the control
-// socket in its data directory, as a local or hosted runtime does.
 func newPairedHost(t *testing.T) (h *computerHost, dataDir string) {
 	t.Helper()
 	dataDir, err := os.MkdirTemp("/tmp", "callosum-") //nolint:usetesting // macOS Unix socket paths are limited to 103 bytes
@@ -99,7 +96,6 @@ func newPairedHost(t *testing.T) (h *computerHost, dataDir string) {
 	return h, dataDir
 }
 
-// connectNative pairs a computer that serves dir and driver natively.
 func (h *computerHost) connectNative(t *testing.T, name, dir string, driver desktop.Driver) string {
 	t.Helper()
 	id, state := h.pair(t, name)
@@ -115,7 +111,6 @@ func (h *computerHost) connectNative(t *testing.T, name, dir string, driver desk
 	return id
 }
 
-// oneCall is a gateway whose model makes one call, then answers.
 func oneCall(t *testing.T, tool, args string) *scripted {
 	t.Helper()
 	return newScripted(t, func(n int, _ wire.Request) string {
@@ -407,8 +402,6 @@ func TestTransferToADisconnectedComputerSendsNothing(t *testing.T) {
 	}
 }
 
-// A reopened conversation says what the run did on a desktop, without what
-// it typed, where, or the invalid arguments of a refused call.
 func TestReopenedTurnSummarizesDesktopActionsWithoutArguments(t *testing.T) {
 	h, dataDir := newPairedHost(t)
 	id := h.connectNative(t, "guest", t.TempDir(), &fakeDriver{png: fixturePNG(t)})

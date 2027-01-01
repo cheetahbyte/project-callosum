@@ -11,16 +11,11 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/remote"
 )
 
-// RemoteConfig explicitly enables a pinned TLS listener alongside the Unix socket.
 type RemoteConfig struct {
-	// Address is a TCP host:port. The host must be explicit.
-	Address string
-	// CertPath and KeyPath, when set, select an existing PEM pair by
-	// absolute path. Otherwise a private pair is kept beside the socket.
+	Address           string
 	CertPath, KeyPath string
 }
 
-// RemoteAddr returns the bound network address, or empty for a socket-only host.
 func (h *Host) RemoteAddr() string {
 	if h.access == nil {
 		return ""
@@ -72,7 +67,6 @@ func (cfg RemoteConfig) certificate(socket string) (tls.Certificate, error) {
 	return cert, nil
 }
 
-// serveAccess starts the optional transport. A nil channel is never ready.
 func (h *Host) serveAccess(ctx context.Context) <-chan error {
 	if h.access == nil {
 		return nil

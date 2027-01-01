@@ -23,8 +23,6 @@ type nested struct {
 	args string
 }
 
-// host answers nested calls from a table keyed by canonical call text and
-// records them in order.
 type host struct {
 	calls   []nested
 	results map[string]string

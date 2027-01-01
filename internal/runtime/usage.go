@@ -6,16 +6,12 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 )
 
-// ProviderUsage is the versioned snapshot of fresh, reported provider windows.
-// A lookup failure has no windows and carries a safe diagnostic in Error.
 type ProviderUsage struct {
 	Version int                     `json:"version"`
 	Windows []inference.UsageWindow `json:"windows"`
 	Error   string                  `json:"error,omitempty"`
 }
 
-// ProviderUsage reads limits with this runtime's Soma settings, without
-// starting a turn, opening history, or requiring an upstream or model.
 func (rt *Runtime) ProviderUsage(ctx context.Context) ProviderUsage {
 	out := ProviderUsage{Version: 1, Windows: []inference.UsageWindow{}}
 	eff, err := rt.loadSettings(inference.Config{})

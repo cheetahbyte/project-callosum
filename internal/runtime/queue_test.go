@@ -12,8 +12,6 @@ import (
 	"github.com/cheetahbyte/soma/pkg/wire"
 )
 
-// queueHost is a host whose dispatched runs reach gateway by environment, as
-// a queued message names no model.
 func queueHost(t *testing.T, gateway *scripted, seams runtime.Seams) (rt *runtime.Runtime, opt runtime.Options) {
 	t.Helper()
 	_, workspace, dataDir := host(t, runtime.Seams{})
@@ -85,7 +83,6 @@ func queueRefused(t *testing.T, rt *runtime.Runtime, conversation string) {
 	_ = lifeRefusal(t, err, runtime.RefusedQueuePending)
 }
 
-// cancelledWithQueue leaves a cancelled run with messages queued behind it.
 func cancelledWithQueue(t *testing.T, rt *runtime.Runtime, g *lifeGate, messages ...string) (runtime.Accepted, []runtime.QueuedMessage) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(deadline(t))

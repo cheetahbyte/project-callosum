@@ -13,16 +13,12 @@ import (
 
 var errLocalAdmin = errors.New("client administration requires the host's Unix socket")
 
-// PairClient creates a credential and returns its one-time enrollment.
-// This request is not retried. After an uncertain failure, list the clients
-// and revoke a credential whose enrollment was lost.
 func (c *Client) PairClient(ctx context.Context, name string) (remote.Enrollment, error) {
 	var enrollment remote.Enrollment
 	err := c.changeClient(ctx, "/v1/clients", name, &enrollment)
 	return enrollment, err
 }
 
-// ListClients returns credential metadata, without tokens or verifiers.
 func (c *Client) ListClients(ctx context.Context) ([]remote.Credential, error) {
 	if c.Base != transport.SocketBase {
 		return nil, errLocalAdmin

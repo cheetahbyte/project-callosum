@@ -10,8 +10,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-// handleReplyFile sends one file of a turn the client can read in that
-// thread. The client names a position, never a path.
 func (h *Host) handleReplyFile(w http.ResponseWriter, req *http.Request) {
 	index, err := strconv.Atoi(req.PathValue("index"))
 	if err != nil {

@@ -12,14 +12,11 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/workspace"
 )
 
-// CommitWatchOptions configures each investigation, not the lifetime of the owner.
 type CommitWatchOptions struct {
 	Timeout time.Duration
 	Model   inference.Config
 }
 
-// CommitWatchEvent reports the baseline (watching), admission (started), or
-// final result or refusal (settled) for the observed HEAD.
 type CommitWatchEvent struct {
 	Status, Head string
 	Work         AssistantWork
@@ -27,11 +24,6 @@ type CommitWatchEvent struct {
 	Err          error
 }
 
-// WatchCommits watches the selected checkout in the foreground. It starts
-// from the current HEAD, not history, and rebases after its own runs so it
-// does not dispatch changes that accumulated while it was working. Canceling
-// ctx stops the watcher and any run it owns. The observer is optional, called
-// synchronously and must return promptly.
 func (rt *Runtime) WatchCommits(ctx context.Context, id string, opt CommitWatchOptions, observe func(CommitWatchEvent)) error {
 	if opt.Timeout < 0 {
 		return &inference.InputError{Field: "timeout", Message: "must not be negative"}
@@ -91,7 +83,6 @@ func (rt *Runtime) WatchCommits(ctx context.Context, id string, opt CommitWatchO
 }
 
 func (rt *Runtime) investigateCommit(ctx context.Context, responsibilityID, head string, opt CommitWatchOptions, observe func(CommitWatchEvent)) (CommitWatchEvent, bool) {
-	// Fixed-width key for the responsibility and full object ID, independent of the owner or clock.
 	id := fmt.Sprintf("commit-%x", sha256.Sum256([]byte(responsibilityID+"\x00"+head)))
 	run, cancel := RunContext(ctx, opt.Timeout)
 	defer cancel()

@@ -1,11 +1,3 @@
-// Package automation runs one explicitly scheduled command without a model.
-//
-// It is the deterministic core of a foreground one-shot run: validate the
-// request, bind it to this computer, wait for the trigger, recheck at
-// dispatch, launch at most once and report one outcome. It keeps no durable
-// state. Acceptance, deduplication and the ownership lock belong to the
-// caller; the launch intent, accepted cancellation and settlement are
-// committed through the Journal the caller supplies.
 package automation
 
 import (
@@ -27,11 +19,8 @@ import (
 )
 
 const (
-	// MaxRequestID is the longest request ID accepted, in bytes.
-	MaxRequestID = 256
-	// MaxOutputBytes bounds what is forwarded from each of stdout and stderr.
-	MaxOutputBytes = 64 << 10
-	// TruncationMarker is written once to a stream whose output was cut.
+	MaxRequestID     = 256
+	MaxOutputBytes   = 64 << 10
 	TruncationMarker = "\n[callosum: output truncated]\n"
 
 	// maxPoll bounds one wait, so that a timer stalled by machine sleep
@@ -41,38 +30,32 @@ const (
 
 type Request struct {
 	RequestID   string
-	At          time.Time // from ParseAt
+	At          time.Time
 	StartWithin time.Duration
 	Timeout     time.Duration
 	Cwd         string
-	Argv        []string // Argv[0] is the executable
+	Argv        []string
 }
 
-// Spec is a syntactically valid request. Its exported fields are what
-// acceptance stores; the argument vector is not among them.
 type Spec struct {
 	RequestID   string
-	At          time.Time // UTC
-	Deadline    time.Time // At + StartWithin, exclusive
+	At          time.Time
+	Deadline    time.Time
 	Timeout     time.Duration
-	Workspace   string // the absolute cwd as given
-	Fingerprint string // SHA-256 over the executable, arguments and cwd
+	Workspace   string
+	Fingerprint string
 
 	argv []string
 }
 
-// Bound is a Spec bound to this computer, OS user and the resolved paths at
-// acceptance. Run refuses to launch if any of them differs at dispatch.
 type Bound struct {
 	Spec
 	Computer string
 	User     string
 
-	exe, dir string // resolved paths
+	exe, dir string
 }
 
-// ParseAt parses an RFC 3339 timestamp with an explicit UTC offset and
-// returns it in UTC.
 func ParseAt(s string) (time.Time, error) {
 	t, err := time.Parse(time.RFC3339, s)
 	if err != nil {
@@ -81,9 +64,6 @@ func ParseAt(s string) (time.Time, error) {
 	return t.UTC(), nil
 }
 
-// Normalize checks everything about req that does not depend on the clock
-// or the file system, so that a resend can be matched to its original run
-// even after the trigger has passed or the workspace is gone.
 func Normalize(req Request) (Spec, error) {
 	switch {
 	case strings.TrimSpace(req.RequestID) == "" || len(req.RequestID) > MaxRequestID || strings.IndexFunc(req.RequestID, unicode.IsControl) >= 0:
@@ -129,9 +109,6 @@ func fingerprint(cwd string, argv []string) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// Bind accepts a new spec at wall time now: the trigger must be in the
-// future, and the executable and workspace must be usable. It records the
-// computer, OS user and resolved paths that dispatch rechecks.
 func Bind(spec Spec, now time.Time) (Bound, error) {
 	if !now.Before(spec.At) {
 		return Bound{}, errors.New("the trigger time must be in the future")
@@ -175,66 +152,51 @@ func identity() (computer, user string, err error) {
 
 type Disposition string
 
-// Dispositions. Only Exited with exit code zero is success.
 const (
-	Missed       Disposition = "missed"        // the deadline passed; nothing launched
-	Refused      Disposition = "refused"       // a dispatch check failed; nothing launched
-	NotStarted   Disposition = "not_started"   // abandoned before launch for the given reason
-	LaunchFailed Disposition = "launch_failed" // the OS did not start the command
-	Exited       Disposition = "exited"        // the command ended; see ExitCode
-	TimedOut     Disposition = "timeout"       // the command was stopped at its timeout
-	Stopped      Disposition = "stopped"       // cancellation was accepted; see Launched
-	Unknown      Disposition = "unknown"       // a launch may have occurred but settlement did not commit
+	Missed       Disposition = "missed"
+	Refused      Disposition = "refused"
+	NotStarted   Disposition = "not_started"
+	LaunchFailed Disposition = "launch_failed"
+	Exited       Disposition = "exited"
+	TimedOut     Disposition = "timeout"
+	Stopped      Disposition = "stopped"
+	Unknown      Disposition = "unknown"
 )
 
 const (
-	ReasonBinding     = "binding_changed"         // computer, user, executable or workspace no longer match
-	ReasonWriterSlot  = "writer_slot_unavailable" // the workspace writer slot could not be taken
-	ReasonClockChange = "clock_stepped_back"      // wall time was before the trigger after intent committed
-	ReasonIntent      = "intent_not_committed"    // the launch intent could not be committed
+	ReasonBinding     = "binding_changed"
+	ReasonWriterSlot  = "writer_slot_unavailable"
+	ReasonClockChange = "clock_stepped_back"
+	ReasonIntent      = "intent_not_committed"
 )
 
-// Outcome is what Run observed. A known exit status does not establish which
-// external effects happened.
 type Outcome struct {
 	Disposition Disposition
-	Reason      string // set for Refused and NotStarted
-	Launched    bool   // the command was started, so native effects are possible
-	ExitCode    *int   // set for Exited
+	Reason      string
+	Launched    bool
+	ExitCode    *int
 }
 
 func (o Outcome) Success() bool {
 	return o.Disposition == Exited && o.ExitCode != nil && *o.ExitCode == 0
 }
 
-// Journal is the durable record of one accepted run. Each method commits
-// before it returns nil. The caller creates it at acceptance, while holding
-// the run's ownership lock.
 type Journal interface {
-	// Intent commits the single launch intent. Nothing is launched unless
-	// it returns nil.
 	Intent(ctx context.Context) error
-	// Stopping commits an accepted cancellation. It is called at most once,
-	// before the command is signalled.
 	Stopping(ctx context.Context) error
-	// Settle commits the settlement and terminal outcome together. It is
-	// called exactly once per Run.
 	Settle(ctx context.Context, o Outcome) error
 }
 
 type Event string
 
-// Events, in the order they can occur.
 const (
-	Waiting  Event = "waiting"  // before the trigger
-	Launched Event = "launched" // the command was started
-	Stopping Event = "stopping" // cancellation or timeout is stopping the command
+	Waiting  Event = "waiting"
+	Launched Event = "launched"
+	Stopping Event = "stopping"
 )
 
-// Options adjusts Run. The zero value uses the wall clock and discards
-// output.
 type Options struct {
-	Stdout, Stderr io.Writer   // receive at most MaxOutputBytes each, live
+	Stdout, Stderr io.Writer
 	Observe        func(Event) // called from Run's goroutine
 	// Now and Sleep replace the wall clock in tests. Sleep returns after d
 	// or when ctx is done.
@@ -242,18 +204,8 @@ type Options struct {
 	Sleep func(ctx context.Context, d time.Duration)
 }
 
-// ErrNotCommitted wraps the error Run returns when settlement was not
-// committed. The durable record then stays unfinished for recovery.
 var ErrNotCommitted = errors.New("automation: outcome not committed")
 
-// Run owns b from acceptance to settlement. It waits for the trigger,
-// rechecks time, bindings and cancellation at dispatch, commits one launch
-// intent, starts the command at most once and settles exactly once. It never
-// retries. Cancelling ctx requests a stop: before launch nothing starts;
-// after launch the command's process group is killed and reaped.
-//
-// The error is non-nil only when settlement did not commit. The outcome is
-// then Unknown if the intent had committed, and otherwise what was observed.
 func Run(ctx context.Context, b Bound, j Journal, o Options) (Outcome, error) {
 	r := run{b: b, j: j, o: o.withDefaults()}
 	out := r.dispatch(ctx)
@@ -294,13 +246,9 @@ type run struct {
 	b      Bound
 	j      Journal
 	o      Options
-	intent bool // the launch intent committed
+	intent bool
 }
 
-// dispatch returns the outcome to settle. It is the only place that decides
-// whether to launch, so cancellation and launch are ordered by this
-// goroutine: a cancellation seen at the last check wins, a later one stops
-// the started command.
 func (r *run) dispatch(ctx context.Context) Outcome {
 	r.o.Observe(Waiting)
 	for {
@@ -320,8 +268,6 @@ func (r *run) dispatch(ctx context.Context) Outcome {
 	if reason := r.b.changed(); reason != "" {
 		return Outcome{Disposition: Refused, Reason: reason}
 	}
-	// The writer slot is held from admission through settlement of the
-	// command, not while waiting for the trigger.
 	slot, err := localtools.OpenNative(r.b.Workspace)
 	if err != nil {
 		return Outcome{Disposition: Refused, Reason: ReasonWriterSlot}
@@ -337,8 +283,6 @@ func (r *run) dispatch(ctx context.Context) Outcome {
 	}
 	r.intent = true
 
-	// The commit took time: decide again whether this is still the launch
-	// that was accepted.
 	now := r.o.Now()
 	switch {
 	case ctx.Err() != nil:
@@ -362,8 +306,6 @@ func (b Bound) changed() string {
 	return ""
 }
 
-// stopped commits the accepted cancellation and returns its outcome. A
-// failed commit is left to settlement, which reports it.
 func (r *run) stopped(ctx context.Context, launched bool) Outcome {
 	_ = r.j.Stopping(context.WithoutCancel(ctx))
 	return Outcome{Disposition: Stopped, Launched: launched}

@@ -12,32 +12,18 @@ import (
 	"strings"
 )
 
-// Linked is a writable workspace provisioned for parallel work: a linked Git
-// worktree, detached at an exact commit, that the source repository lists
-// among its worktrees.
 type Linked struct {
-	ID         string // random identifier, also the directory name
-	Path       string // absolute, symlink-free root of the checkout
-	Repository string // absolute common Git directory shared with the source
-	Base       string // full ID of the commit checked out at provisioning
+	ID         string
+	Path       string
+	Repository string
+	Base       string
 	Created    Creation
 }
 
-// Provision adds a detached linked worktree of the repository containing
-// source at revision (default HEAD) under root, which is created if needed
-// and must lie outside the repository and all of its checkouts. Both paths
-// must be absolute. It creates no branch or commit and does not change the
-// source checkout: its files, index, HEAD and branches. Repository hooks do
-// not run and ambient GIT_* variables are ignored.
-//
-// Provision deletes nothing it did not just create empty.
 func Provision(ctx context.Context, source, revision, root string) (Linked, error) {
 	return ProvisionBranch(ctx, source, revision, root, "")
 }
 
-// ProvisionBranch provisions a worktree and optionally creates a new branch.
-// Created is zero without a branch, or when proof of the creation could not be
-// recorded; the workspace is usable either way.
 func ProvisionBranch(ctx context.Context, source, revision, root, branch string) (Linked, error) {
 	if revision == "" {
 		revision = "HEAD"
@@ -77,13 +63,11 @@ func ProvisionBranch(ctx context.Context, source, revision, root, branch string)
 	if root, err = filepath.EvalSymlinks(root); err != nil {
 		return Linked{}, err
 	}
-	// Check again now that the root exists, in case a link moved it.
 	if err = outsideRepository(ctx, source, repository, root); err != nil {
 		return Linked{}, err
 	}
 	id := strings.ToLower(rand.Text())
 	path := filepath.Join(root, id)
-	// Reserve the path exclusively; git accepts an existing empty directory.
 	if err = os.Mkdir(path, 0o700); err != nil {
 		return Linked{}, err
 	}
@@ -98,7 +82,7 @@ func ProvisionBranch(ctx context.Context, source, revision, root, branch string)
 		_, err = gitWith(ctx, source, quiet, append(args, "--", path, base)...)
 	}
 	if err != nil {
-		_ = os.Remove(path) // Succeeds only while the directory is still empty.
+		_ = os.Remove(path)
 		return Linked{}, err
 	}
 	linked := Linked{ID: id, Path: path, Repository: filepath.Clean(repository), Base: base}
@@ -110,8 +94,6 @@ func ProvisionBranch(ctx context.Context, source, revision, root, branch string)
 	return linked, nil
 }
 
-// worktrees lists the paths of the repository's worktrees, the main one (or
-// the bare repository) first.
 func worktrees(ctx context.Context, dir string) ([]string, error) {
 	out, err := git(ctx, dir, "worktree", "list", "--porcelain", "-z")
 	if err != nil {
@@ -142,8 +124,6 @@ func outsideRepository(ctx context.Context, source, repository, root string) err
 	return nil
 }
 
-// git runs the installed git in dir with repository hooks disabled and
-// without ambient GIT_* variables, which could redirect it elsewhere.
 func git(ctx context.Context, dir string, args ...string) (string, error) {
 	return gitWith(ctx, dir, nil, args...)
 }
@@ -170,17 +150,12 @@ func gitEnvironment() []string {
 	return append(env, "GIT_TERMINAL_PROMPT=0")
 }
 
-// within reports whether path is dir or inside it. It compares file
-// identity, so symbolic links and case-insensitive names cannot hide the
-// relation. A dir that does not exist contains nothing.
 func within(dir, path string) bool {
 	target, err := os.Stat(dir)
 	if err != nil {
 		return false
 	}
 	path = filepath.Clean(path)
-	// Resolve the longest existing prefix; what lies below does not exist
-	// yet and is created inside it.
 	for {
 		if _, statErr := os.Lstat(path); statErr == nil {
 			break
@@ -193,7 +168,7 @@ func within(dir, path string) bool {
 	}
 	resolved, err := filepath.EvalSymlinks(path)
 	if err != nil {
-		return true // Unresolvable: assume the worst.
+		return true
 	}
 	for p := resolved; ; p = filepath.Dir(p) {
 		if info, err := os.Stat(p); err == nil && os.SameFile(info, target) {

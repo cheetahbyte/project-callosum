@@ -17,8 +17,6 @@ import (
 
 const retrying = "LoadState=loaded\nActiveState=activating\nSubState=auto-restart\n"
 
-// withHubs is an installation with the user ada, where starting a hub makes
-// something listen on the endpoint in its definition.
 func withHubs(t *testing.T) (*managed.Installation, *machine) {
 	t.Helper()
 	in, m := initialized(t)
@@ -47,7 +45,6 @@ func freeEndpoint(t *testing.T) string {
 	return ln.Addr().String()
 }
 
-// documentedHub is the unit that the operator guide had people write.
 func documentedHub(in *managed.Installation, endpoint string) string {
 	return `[Unit]
 Description=Callosum Computer hub for ada
@@ -79,7 +76,6 @@ func hubUnit(in *managed.Installation) string {
 	return filepath.Join(in.UnitDir, "callosum-computer@ada.service")
 }
 
-// manualUnit is where the operator guide had people put it.
 func manualUnit(in *managed.Installation) string {
 	return filepath.Join(in.UnitDir, "callosum-hub-ada.service")
 }
@@ -185,7 +181,6 @@ func TestHubNeverTouchesAnEditedDefinition(t *testing.T) {
 	if err != nil || h.State != managed.StateUnmanaged || !strings.Contains(h.Detail, "active") {
 		t.Errorf("status: %+v, %v", h, err)
 	}
-	// Its hub still serves the same state directory, so it can be used.
 	m.invite = func([]string) ([]byte, error) { return []byte("token\n"), nil }
 	if got, err := in.InviteComputer(t.Context(), "ada", "mini"); err != nil || string(got) != "token\n" {
 		t.Errorf("invite: %q, %v", got, err)
@@ -277,7 +272,7 @@ func TestHubInstallRefusesConflictsAndChangesNothing(t *testing.T) {
 
 func TestHubAndTheRuntimeOfASimilarlyNamedUserStaySeparate(t *testing.T) {
 	in, m := withHubs(t)
-	runtime := add(t, in, "hub-ada") // its service is callosum-hub-ada.service
+	runtime := add(t, in, "hub-ada")
 	before := tree(t, filepath.Join(in.UnitDir, runtime.Service))
 	h, err := in.InstallHub(t.Context(), "ada", freeEndpoint(t))
 	if err != nil || h.State != managed.StateReady || h.Service == runtime.Service {
@@ -303,7 +298,7 @@ func TestHubInstallCanBeFinishedAfterAFailure(t *testing.T) {
 	}
 	m.fail = ""
 	serve := m.started
-	m.started = func(service string) { m.services[service] = retrying } // such as an address that is not up
+	m.started = func(service string) { m.services[service] = retrying }
 	if h, err := in.InstallHub(t.Context(), "ada", endpoint); err == nil || h.State != managed.StateRetrying {
 		t.Fatalf("a hub that does not listen: %+v, %v", h, err)
 	}

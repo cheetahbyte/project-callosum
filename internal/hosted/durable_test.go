@@ -1,9 +1,5 @@
 //go:build darwin || linux
 
-// Acceptance tests for a durable host: a real host serving the shared
-// runtime.Runtime over its Unix socket, with a real work history in a temp
-// data directory and workspace, a loopback Soma fixture behind it, and real
-// clients in front of it. Steps are gated by channels, never by sleeps.
 package hosted_test
 
 import (
@@ -28,17 +24,12 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-// durableEnv is what durable hosts and runtimes share: a scripted Soma, a
-// data directory, a workspace and a socket path. Hosts and runtimes made
-// from it see the same history, as a restarted host or another process
-// would.
 type durableEnv struct {
 	t                        *testing.T
 	f                        *somaFixture
 	path, dataDir, workspace string
 }
 
-// newDurableEnv scripts the n-th model request (from 0) with step.
 func newDurableEnv(t *testing.T, step func(n int, s *somaSession)) *durableEnv {
 	t.Helper()
 	var n atomic.Int32
@@ -53,8 +44,6 @@ func newDurableEnv(t *testing.T, step func(n int, s *somaSession)) *durableEnv {
 	}
 }
 
-// runtime returns a new Runtime of the environment. Each has its own
-// history handles and locks, as a separate process does.
 func (e *durableEnv) runtime(seams runtime.Seams) *runtime.Runtime {
 	env := map[string]string{"SOMA_URL": e.f.srv.URL, "SOMA_TOKEN": somaToken, "SOMA_UPSTREAM": "scripted", "SOMA_MODEL": "test-model"}
 	return runtime.New(runtime.Options{
@@ -74,23 +63,19 @@ func (e *durableEnv) wantModelRequests(want int) {
 	}
 }
 
-// secrets are values no frame, snapshot or response may contain.
 func (e *durableEnv) secrets(extra ...string) []string {
 	return append([]string{somaToken, e.f.srv.URL, strings.TrimPrefix(e.f.srv.URL, "http://")}, extra...)
 }
 
-// raw writes one line of a stream response as is.
 func (s *somaSession) raw(line string) {
 	_, _ = io.WriteString(s.w, line+"\n")
 	_ = http.NewResponseController(s.w).Flush()
 }
 
-// toolCall completes the response with a request for one tool call.
 func (s *somaSession) toolCall(id, name, args string) {
 	s.raw(fmt.Sprintf(`{"done":true,"message":{"role":"assistant","blocks":[{"type":"tool_call","callId":%q,"name":%q,"args":%s}],"stopReason":"tool_calls"}}`, id, name, args))
 }
 
-// answer streams text and completes with it.
 func (s *somaSession) answer(text string) {
 	s.text(text)
 	s.done(text, soma.StopEnd, nil)
@@ -115,8 +100,6 @@ func rawStatus(ctx context.Context, t *testing.T, sock, path string, body []byte
 	return resp.StatusCode
 }
 
-// collectAll observes a run to its end from one position and returns
-// every frame.
 func collectAll(ctx context.Context, t *testing.T, c *client.Client, runID string, from client.Position) []wire.Frame {
 	t.Helper()
 	var frames []wire.Frame
@@ -163,14 +146,13 @@ func TestDurableToolRunOutlivesItsStarter(t *testing.T) {
 	e.serve(rt)
 	a, b, c := client.New(e.path), client.New(e.path), client.New(e.path)
 
-	// A starts the run, watches its tool call and the first fragment, then leaves.
 	run := start(ctx, t, a, "req-tool", prompt)
 	if run.ConversationID == "" || run.Saved || run.NotOwned {
 		t.Fatalf("started = %s, want a held run with its conversation", dump(run))
 	}
 	oa := observe(ctx, t, a, run.RunID, client.Latest(), isText(parts[0])).connected(ctx)
-	release(ctx, t, gate) // the tool call
-	release(ctx, t, gate) // the first fragment
+	release(ctx, t, gate)
+	release(ctx, t, gate)
 	framesA, err := oa.end(ctx)
 	if !errors.Is(err, errStop) {
 		t.Fatalf("A's Observe = %v, want the deliberate disconnect", err)
@@ -187,7 +169,6 @@ func TestDurableToolRunOutlivesItsStarter(t *testing.T) {
 		t.Errorf("tool events = %s, want the write from start to finish", dump(tools))
 	}
 
-	// C joins while nobody watches and catches up from a snapshot.
 	oc := observe(ctx, t, c, run.RunID, client.Latest(), nil)
 	first := oc.next(ctx)
 	if s := first.Snapshot; s == nil || s.RunID != run.RunID || s.ConversationID != run.ConversationID || s.Status != wire.StatusActive || s.Text != parts[0] || s.Saved {
@@ -196,7 +177,6 @@ func TestDurableToolRunOutlivesItsStarter(t *testing.T) {
 	release(ctx, t, gate)
 	oc.untilText(ctx, parts[1])
 
-	// B resumes after A's last cursor and gets exactly the missing events.
 	ob := observe(ctx, t, b, run.RunID, client.After(lastA), nil)
 	if f := ob.next(ctx); f.Event == nil || f.Cursor != lastA+1 {
 		t.Fatalf("B's first frame = %s, want the event at cursor %d", dump(f), lastA+1)
@@ -368,7 +348,6 @@ func TestDurableRunsAreReportedFromHistoryAfterARestart(t *testing.T) {
 	}, e.secrets(prompt)...)
 }
 
-// crashed is the value a barrier panics with to leave a run dead.
 type crashed struct{}
 
 func TestDeadRunsAreReportedInterruptedAndNeverResumed(t *testing.T) {
@@ -381,8 +360,6 @@ func TestDeadRunsAreReportedInterruptedAndNeverResumed(t *testing.T) {
 			s.answer("handoff complete")
 		}
 	})
-	// crash runs an agent run in another Runtime that dies once it recorded
-	// its tool call's intent, as a killed process would.
 	crash := func() string {
 		t.Helper()
 		rt := e.runtime(runtime.Seams{Barrier: func(name string) {
@@ -407,14 +384,12 @@ func TestDeadRunsAreReportedInterruptedAndNeverResumed(t *testing.T) {
 		return <-accepted
 	}
 
-	// One run dies before the host starts, and is recovered as it starts.
 	beforeStart := crash()
 	rt := e.runtime(runtime.Seams{})
 	e.serve(rt)
 	if rec, err := rt.RunRecord(ctx, beforeStart); err != nil || rec.Recovery == nil || rec.Recovery.Disposition != "interrupted" {
 		t.Fatalf("run dead before the host started: recovery %+v, %v", rec.Recovery, err)
 	}
-	// Another dies while the host serves, and is recovered when first asked for.
 	whileServing := crash()
 	if rec, err := rt.RunRecord(ctx, whileServing); err != nil || rec.Recovery != nil || rec.Outcome != "" || rec.Live {
 		t.Fatalf("run dead while serving: recovery %+v, outcome %q, live %v, %v", rec.Recovery, rec.Outcome, rec.Live, err)
@@ -437,7 +412,7 @@ func TestDeadRunsAreReportedInterruptedAndNeverResumed(t *testing.T) {
 	if rec, err := rt.RunRecord(ctx, whileServing); err != nil || rec.Recovery == nil || rec.Recovery.Disposition != "interrupted" || rec.Outcome != "" {
 		t.Errorf("run dead while serving after the host reported it: recovery %+v, outcome %q, %v", rec.Recovery, rec.Outcome, err)
 	}
-	e.wantModelRequests(2) // one per dead run; neither was resumed or retried
+	e.wantModelRequests(2)
 
 	src, err := c.Snapshot(ctx, beforeStart)
 	if err != nil {
@@ -485,7 +460,6 @@ func TestRunLiveInAnotherProcessIsNotTakenOver(t *testing.T) {
 	})
 	e.serve(e.runtime(runtime.Seams{}))
 
-	// Another owner, with its own Runtime, works in the workspace.
 	other := e.runtime(runtime.Seams{})
 	accepted := make(chan string, 1)
 	done := make(chan error, 1)
@@ -501,7 +475,7 @@ func TestRunLiveInAnotherProcessIsNotTakenOver(t *testing.T) {
 		done <- err
 	}()
 	liveRun := receive(ctx, t, accepted)
-	receive(ctx, t, e.f.dispatched) // its model request is in flight
+	receive(ctx, t, e.f.dispatched)
 
 	c := client.New(e.path)
 	snap, err := c.Snapshot(ctx, liveRun)
@@ -561,7 +535,6 @@ func TestStartNamingAnotherWorkspaceIsRefused(t *testing.T) {
 		t.Errorf("conversations after refusals = %+v, %v; want none", convs, err)
 	}
 
-	// A symlinked spelling names the same workspace.
 	link := filepath.Join(t.TempDir(), "link")
 	if err := os.Symlink(e.workspace, link); err != nil {
 		t.Fatal(err)

@@ -21,7 +21,6 @@ func (h *Host) socketAdmin(mux *http.ServeMux) {
 }
 
 func (h *Host) handlePairClient(w http.ResponseWriter, req *http.Request) {
-	// This is the one response that carries the bearer token.
 	w.Header().Set("Cache-Control", "no-store")
 	name, ok := h.decodeClientName(w, req)
 	if !ok {
@@ -54,7 +53,6 @@ func (h *Host) handleRevokeClient(w http.ResponseWriter, req *http.Request) {
 	}
 	err := h.access.registry.Revoke(name)
 	if err == nil && h.soma != nil {
-		// The device can no longer choose whose Soma account this runtime uses.
 		h.soma.CancelOwned(name)
 	}
 	switch {

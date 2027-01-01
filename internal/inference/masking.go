@@ -20,23 +20,16 @@ const (
 
 func lowWater(limit int) int { return limit - limit/4 }
 
-// MaskedResult identifies a tool result that a request is the first to
-// send masked.
 type MaskedResult struct {
-	// Handle is the operation ID of the result: OperationIntent.OperationID
-	// for a result of this run, PriorCall.Handle for an earlier one.
 	Handle string
-	// Bytes is the size of the original result.
-	Bytes int
+	Bytes  int
 }
 
-// ContextInfo reports the tool results a request newly masked. Results and
-// handles' contents never appear in it.
 type ContextInfo struct {
 	RequestID    string
-	Masked       int // results newly masked by this request
-	MaskedBytes  int // the original bytes they hide
-	ContextBytes int // the context the request sends, after masking
+	Masked       int
+	MaskedBytes  int
+	ContextBytes int
 	Limit        int
 }
 
@@ -46,20 +39,15 @@ type recallPage struct {
 }
 
 type maskSlot struct {
-	index    int    // of its tool message
-	handle   string // the result's operation ID
-	tool     string // the name the model called
-	detail   string // safe metadata, such as `changed "a.txt"`
+	index    int
+	handle   string
+	tool     string
+	detail   string
 	original string
 	isError  bool
 	masked   bool
-	// payload is set for the result of a call the handler ran: workspace
-	// output, recallable without running anything again. Only a payload
-	// can be masked before the model has seen it.
-	payload bool
-	// page is set for a context_recall result. Its mask names the original
-	// handle and offset; it has no handle of its own.
-	page *recallPage
+	payload  bool
+	page     *recallPage
 }
 
 func (s *maskSlot) mask() string {
@@ -78,12 +66,10 @@ func (s *maskSlot) mask() string {
 		"To read it, call %s with handle %q; it returns pages of at most %d bytes.]", meta, recallName, s.handle, recallPageBytes)
 }
 
-// window tracks the maskable tool results of one run's messages. A nil
-// window masks nothing.
 type window struct {
 	limit   int
-	slots   []*maskSlot          // in message order
-	masked  map[string]*maskSlot // recallable originals by handle
+	slots   []*maskSlot
+	masked  map[string]*maskSlot
 	pending []MaskedResult       // masked, not yet recorded with a request
 	staged  map[string]*maskSlot // results of the batch being dispatched, by call ID
 }
@@ -92,8 +78,6 @@ func newWindow(limit int) *window {
 	return &window{limit: limit, masked: map[string]*maskSlot{}, staged: map[string]*maskSlot{}}
 }
 
-// active reports whether the context holds a mask, so that context_recall
-// is offered.
 func (w *window) active() bool {
 	if w == nil {
 		return false
@@ -106,8 +90,6 @@ func (w *window) active() bool {
 	return false
 }
 
-// add registers the tool message at s.index of msgs and, when s is already
-// masked, replaces its text.
 func (w *window) add(msgs []soma.Message, s *maskSlot) {
 	if w == nil || s.handle == "" {
 		return
@@ -128,10 +110,6 @@ func (w *window) apply(msgs []soma.Message, s *maskSlot) {
 	}
 }
 
-// relieve masks eligible results of msgs, oldest first, when size exceeds
-// the limit, until it is at most the low-water mark or none is left, and
-// returns the new size. Results after the latest assistant message have not
-// been answered by the model yet and stay in full.
 func (w *window) relieve(msgs []soma.Message, size int) int {
 	if w == nil || w.limit == 0 || size <= w.limit {
 		return size
@@ -162,11 +140,6 @@ func (w *window) maskNow(msgs []soma.Message, s *maskSlot, size int) int {
 	return size - (len(s.original) - len(s.mask()))
 }
 
-// fitNewest masks payloads of the newest batch, the results the model has
-// not seen, in call order while size exceeds the limit, and returns the new
-// size. It runs only when masking what the model has seen was not enough.
-// Recalled pages, delegation results and refusal or not-started markers
-// are never masked here, so the size can stay over the limit.
 func (w *window) fitNewest(msgs []soma.Message, size int) int {
 	if w == nil || w.limit == 0 {
 		return size
@@ -192,9 +165,6 @@ func answeredBefore(msgs []soma.Message, i int) bool {
 	return false
 }
 
-// manage masks older results of messages if the context outgrew its limit,
-// notes in d what the next request is the first to send masked, and
-// returns tools with context_recall once a mask exists.
 func (s runInput) manage(messages []soma.Message, d *delivery, tools toolset) ([]soma.Message, toolset) {
 	if s.win == nil {
 		return messages, tools
@@ -214,9 +184,6 @@ func (s runInput) manage(messages []soma.Message, d *delivery, tools toolset) ([
 	return messages, tools
 }
 
-// addPrior registers the result of earlier call c, the last of msgs. Only
-// a confirmed, retained result can be masked: the markers of unknown,
-// unstarted and refused calls always stay.
 func (w *window) addPrior(msgs []soma.Message, c PriorCall, text string, isErr bool) {
 	if c.State != CallConfirmed || c.Result == nil {
 		return
@@ -237,8 +204,6 @@ func (w *window) take() []MaskedResult {
 	return out
 }
 
-// stage notes the settled result text of call c of the batch being
-// dispatched, so that place can register it once it has a message.
 func (w *window) stage(c toolCall, info ToolInfo, text string, isErr bool) {
 	if w == nil || c.parent != "" || mcpEffect(info.MCPStatus) == EffectUnknown || remoteEffect(c, info.RemoteStatus) == EffectUnknown {
 		return
@@ -251,8 +216,6 @@ func (w *window) stage(c toolCall, info ToolInfo, text string, isErr bool) {
 	w.staged[c.id] = s
 }
 
-// place registers the staged results among msgs[from:], the tool messages
-// of the dispatched batch.
 func (w *window) place(msgs []soma.Message, from int) {
 	if w == nil {
 		return
@@ -275,8 +238,6 @@ func pageOf(args json.RawMessage) *recallPage {
 	return &recallPage{handle: a.Handle, offset: a.Offset}
 }
 
-// toolDetail is the safe metadata of a finished operation, worded like the
-// record of an earlier call.
 func toolDetail(info ToolInfo) string {
 	switch {
 	case info.ChangedPath != "":
@@ -289,8 +250,6 @@ func toolDetail(info ToolInfo) string {
 	return ""
 }
 
-// recall answers a validated context_recall call: one page of the original
-// of a result masked in this run's context, or an error text.
 func (w *window) recall(args json.RawMessage) (text string, isErr bool) {
 	p := pageOf(args)
 	var s *maskSlot

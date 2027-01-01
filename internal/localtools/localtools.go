@@ -19,17 +19,6 @@
 //	grep(pattern, path?, glob?, offset?): {"path","pattern","offset","matches":[{"path","line","text"}],
 //	      "files_scanned","files_skipped"?,"next_offset"?,"incomplete"?}
 //
-// find and grep search in-process from path (default "."), in lexical order,
-// through the same root as read. They report symlinks without following
-// them, do not descend into ignoredDirs below the start, and page matches by
-// offset (SearchPageMatches at most). A find pattern with *, ? or [ is a
-// glob over the base name, or the whole path if it contains a slash; other
-// patterns match a case-insensitive substring of the path. grep's pattern is
-// RE2 (linear time); glob filters files like a find pattern. It ignores
-// files with NUL bytes, skips and counts files over MaxGrepFileBytes, and
-// returns line excerpts of at most SearchLineBytes. Each call stops after a
-// deadline or an entry or byte budget and then names it in incomplete.
-//
 // A writable Workspace adds revision to reads of files up to MaxFileBytes,
 // and offers:
 //
@@ -70,10 +59,6 @@
 // their concurrent change is overwritten. Writes are only supported on Linux
 // and macOS. Nothing outside explicit mutations is persisted.
 //
-// OpenNative also offers shell, which runs commands as the OS user. It is not
-// a sandbox: a command can read, change or reach anything the user can,
-// regardless of cwd or the Workspace.
-//
 //	shell(command, cwd?, timeout_seconds?): {"status","exit_code"?,"stdout","stderr","truncated"}
 //
 // command runs as /bin/sh -c in cwd (relative, default ".") with stdin from
@@ -113,10 +98,8 @@ import (
 )
 
 const (
-	// ListPageEntries is the maximum number of entries in one list result.
 	ListPageEntries = 100
-	// ReadPageBytes is the maximum number of content bytes in one read result.
-	ReadPageBytes = 32 << 10
+	ReadPageBytes   = 32 << 10
 	// MaxFileBytes is the largest file a writable Workspace creates, replaces
 	// or reports a revision for.
 	MaxFileBytes = 1 << 20
@@ -128,20 +111,17 @@ const (
 type Workspace struct {
 	root *os.Root
 
-	// Set only for writable Workspaces.
 	key  []byte        // signs revisions issued by this Workspace
 	lock *os.File      // lifetime writer slot; nil on an edit-only Workspace
 	mu   chan struct{} // serializes mutations sharing a lifetime writer slot
 
-	// Set only for native Workspaces.
-	dir       string             // absolute root path, for command cwd
-	shellExec string             // executable used to launch the shell
-	shellArgs []string           // trusted launcher arguments before -c
-	stop      context.Context    // cancelled by Close to stop commands
-	cancel    context.CancelFunc // cancels stop
+	dir       string
+	shellExec string
+	shellArgs []string
+	stop      context.Context
+	cancel    context.CancelFunc
 }
 
-// Open opens the directory at path as a read-only Workspace root.
 func Open(path string) (*Workspace, error) {
 	if path == "" {
 		return nil, errors.New("open workspace: empty path")
@@ -153,17 +133,12 @@ func Open(path string) (*Workspace, error) {
 	return &Workspace{root: root}, nil
 }
 
-// ErrBusy reports that another writable Workspace, in this or another
-// process, holds the writer slot of the directory.
 var ErrBusy = errors.New("another Callosum writer is using this workspace; wait for it to finish")
 
 // ErrMoved reports that the path no longer names the directory that was
 // opened, so its writer slot protects nothing at that path.
 var ErrMoved = errors.New("the workspace was moved or replaced")
 
-// OpenWritable opens the directory at path as a Workspace root that also
-// offers write and edit. It fails with an error wrapping ErrBusy if another
-// writable Workspace, in this or another process, has the directory open.
 func OpenWritable(path string) (*Workspace, error) {
 	w, err := Open(path)
 	if err != nil {
@@ -171,7 +146,7 @@ func OpenWritable(path string) (*Workspace, error) {
 	}
 	dir, err := w.takeWriter()
 	if err != nil {
-		_ = w.root.Close() // best effort: the open or lock error is the one to report
+		_ = w.root.Close()
 		return nil, fmt.Errorf("open workspace: %w", err)
 	}
 	w.enableEdits()
@@ -215,7 +190,7 @@ func (w *Workspace) takeWriter() (*os.File, error) {
 		return nil, err
 	}
 	if !namesDir(w.root.Name(), dir) {
-		_ = releaseDir(dir) // the moved workspace is the error to report
+		_ = releaseDir(dir)
 		return nil, ErrMoved
 	}
 	return dir, nil
@@ -247,8 +222,6 @@ func (w *Workspace) Close() error {
 
 type tool func(context.Context, json.RawMessage) (any, error)
 
-// Call runs the named Tool with JSON arguments and returns its JSON result.
-// On error the result is empty and the error message is safe to show.
 func (w *Workspace) Call(ctx context.Context, name string, args json.RawMessage) (string, error) {
 	var run tool
 	switch {
@@ -367,7 +340,6 @@ var (
 	errFileLarge  = fmt.Errorf("file is larger than %d bytes and cannot be replaced", MaxFileBytes)
 )
 
-// accessError maps a filesystem error to a fixed message without host paths.
 func accessError(err error) error {
 	switch {
 	case errors.Is(err, os.ErrClosed):
@@ -412,11 +384,11 @@ func openKind(root *os.Root, path string, wantDir bool) (*os.File, fs.FileInfo, 
 	}
 	fi, err = f.Stat()
 	if err != nil {
-		_ = f.Close() // read-only; the stat error is the one to report
+		_ = f.Close()
 		return nil, nil, accessError(err)
 	}
 	if !ok(fi) {
-		_ = f.Close() // read-only; nothing was written
+		_ = f.Close()
 		return nil, nil, kindErr
 	}
 	return f, fi, nil
@@ -754,8 +726,6 @@ func (w *Workspace) replace(ctx context.Context, path, rev string, change func([
 			return nil, err
 		}
 		defer func() { _ = dir.Remove(tmp) }()
-		// Recheck just before publishing to narrow the window for external
-		// writers; Callosum writers are already excluded.
 		again, _, err := readCurrent(dir, name)
 		if err != nil {
 			return nil, err
@@ -773,8 +743,6 @@ func (w *Workspace) replace(ctx context.Context, path, rev string, change func([
 	})
 }
 
-// readCurrent returns the content and mode bits of the regular file name in
-// dir, refusing symlinks and files above MaxFileBytes.
 func readCurrent(dir *os.Root, name string) ([]byte, fs.FileMode, error) {
 	fi, err := dir.Lstat(name)
 	if err != nil {
@@ -829,7 +797,7 @@ func writeTemp(dir *os.Root, content []byte, mode fs.FileMode, exact bool) (stri
 		err = closeErr
 	}
 	if err != nil {
-		_ = dir.Remove(name) // best effort: the write error is the one to report
+		_ = dir.Remove(name)
 		return "", accessError(err)
 	}
 	return name, nil

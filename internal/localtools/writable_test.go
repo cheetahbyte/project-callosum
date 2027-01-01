@@ -86,7 +86,6 @@ func fileContent(t *testing.T, path string) string {
 	return string(b)
 }
 
-// names lists every path below dir, so tests can detect leftover or stray files.
 func names(t *testing.T, dir string) []string {
 	t.Helper()
 	var out []string
@@ -178,10 +177,8 @@ func TestWriteReplacesOnlyTheObservedRevision(t *testing.T) {
 	}
 
 	wantMutateErr(t, ws, "write", W{"path": "f.txt", "content": "v3", "revision": rev1}, "read it again")
-	// A revision returned by a mutation is observed and allows chaining.
 	mustMutate(t, ws, "write", W{"path": "f.txt", "content": "v3", "revision": m.Revision})
 
-	// An external change makes the observed revision stale.
 	rev3 := revision(t, ws, "f.txt")
 	write(t, filepath.Join(dir, "f.txt"), "external")
 	wantMutateErr(t, ws, "write", W{"path": "f.txt", "content": "v4", "revision": rev3}, "read it again")
@@ -327,7 +324,6 @@ func TestMutationsAreBounded(t *testing.T) {
 	write(t, filepath.Join(dir, "f.txt"), "seed")
 	ws := openW(t, dir)
 
-	// Files above the limit can be read in pages but never replaced.
 	out, err := call(t, ws, "read", `{"path":"big.txt"}`)
 	if err != nil {
 		t.Fatal(err)
@@ -415,7 +411,6 @@ func TestFailedReplacementLeavesFileAndNoTemporaryFiles(t *testing.T) {
 		t.Fatal("failed replacement changed the file")
 	}
 	wantNames(t, dir, "locked", "locked/f.txt")
-	// The revision is still current, so the same replacement now succeeds.
 	mustMutate(t, ws, "write", W{"path": "locked/f.txt", "content": "new", "revision": rev})
 	wantNames(t, dir, "locked", "locked/f.txt")
 }
@@ -507,7 +502,7 @@ func TestOneWritableWorkspacePerDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	if ws, err := localtools.OpenWritable(dir); err == nil {
-		_ = ws.Close() // the test already fails
+		_ = ws.Close()
 		t.Fatal("second writable workspace opened while the first is open")
 	} else if !strings.Contains(err.Error(), "another Callosum writer") || strings.Contains(err.Error(), dir) {
 		t.Fatalf("second OpenWritable error = %v", err)
@@ -560,12 +555,12 @@ func TestWriterSlotSpansProcesses(t *testing.T) {
 	}
 	line, _ := bufio.NewReader(stdout).ReadString('\n')
 	if strings.TrimSpace(line) != "ready" {
-		_ = stdin.Close() // best effort; the test already fails
+		_ = stdin.Close()
 		_ = cmd.Wait()
 		t.Fatalf("helper did not acquire the writer slot: %q", line)
 	}
 	if ws, err := localtools.OpenWritable(dir); err == nil {
-		_ = ws.Close() // the test already fails
+		_ = ws.Close()
 		t.Error("writable workspace opened while another process holds it")
 	}
 	if err := stdin.Close(); err != nil {

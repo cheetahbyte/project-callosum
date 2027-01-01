@@ -26,9 +26,6 @@ const (
 	retiredDir    = "retired"
 )
 
-// ServeWorkspaceCleanup sweeps now and then every minute until ctx ends. The
-// host runs it without any client. observe, if non-nil, is called after each
-// pass and must return promptly.
 func (rt *Runtime) ServeWorkspaceCleanup(ctx context.Context, observe func(WorkspaceSweepView, error)) error {
 	return rt.serveCleanup(ctx, observe, func() func() { return func() {} })
 }
@@ -63,10 +60,6 @@ func (rt *Runtime) serveCleanup(ctx context.Context, observe func(WorkspaceSweep
 	return ctx.Err()
 }
 
-// SweepWorkspaces makes one pass over the repositories of this data directory
-// that opted in: it settles interrupted retirements, starts or resets grace
-// periods and retires what is due. It needs no workspace. ErrCleanupBusy
-// means that another process is sweeping.
 func (rt *Runtime) SweepWorkspaces(ctx context.Context) (WorkspaceSweepView, error) {
 	return rt.sweepWorkspaces(ctx, rt.squashProof(), 0)
 }
@@ -298,8 +291,6 @@ func (s *workspaceSweep) assess(ctx context.Context, p history.CleanupPolicy, re
 	return c, state, state.blockers[0].Detail, nil
 }
 
-// claim excludes terminals, runs and jobs from the checkout until release, or
-// says who is using it.
 func (s *workspaceSweep) claim(ctx context.Context, path string) (release func(), busy string, err error) {
 	hold, err := s.store.TryRetireCheckout(ctx, path)
 	if errors.Is(err, history.ErrConflict) {
@@ -407,7 +398,6 @@ func (s *workspaceSweep) record(ctx context.Context, r history.CheckoutRetiremen
 	return s.store.RecordRetirementStep(bounded, r.ID, history.RetirementStep{Name: name, Outcome: outcome, Detail: detail, At: s.now()}, state)
 }
 
-// finish records the moved checkout and, only if chosen, removes its branch.
 func (s *workspaceSweep) finish(ctx context.Context, r history.CheckoutRetirement, git workspace.Retirement, policy int64, late string) error {
 	state := history.RetirementRetired
 	if r.DeleteBranch {
@@ -479,8 +469,6 @@ func (s *workspaceSweep) resume(ctx context.Context, r history.CheckoutRetiremen
 	return s.settle(ctx, r, git, "")
 }
 
-// settle records what an unfinished retirement really did. It completes the
-// preservation of a moved checkout but never removes a branch.
 func (s *workspaceSweep) settle(ctx context.Context, r history.CheckoutRetirement, git workspace.Retirement, failure string) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 	defer cancel()
@@ -558,9 +546,6 @@ func (s *workspaceSweep) unsettled(ctx context.Context, r history.CheckoutRetire
 	return errors.New(detail)
 }
 
-// RestoreWorkspace moves a retired checkout back to its path, which must be
-// free, and keeps it from cleanup until it is released. It also ends a
-// retirement that cannot be completed.
 func (rt *Runtime) RestoreWorkspace(ctx context.Context, retirement string) error {
 	store, err := rt.openStore(ctx)
 	if err != nil {

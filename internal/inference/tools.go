@@ -23,8 +23,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/mcp"
 )
 
-// Fixed limits of every agent run; Config.Budget sets the request and
-// total call limits.
 const (
 	maxResultBytes = 64 << 10
 	maxCallIDBytes = 256
@@ -36,15 +34,11 @@ var toolProgressInterval = 30 * time.Second
 
 var truncationMarker = fmt.Sprintf("\n[truncated: the result exceeded %d bytes]", maxResultBytes)
 
-// toolset is the fixed set of tools one run offers. Calls to any other name
-// are rejected without reaching the handler.
 type toolset struct {
-	specs    []soma.ToolSpec
-	names    string // for the model, e.g. "list and read"
-	namedMCP bool
-	// anyComputer means computer calls name their Computer and Workspace.
+	specs       []soma.ToolSpec
+	names       string
+	namedMCP    bool
 	anyComputer bool
-	// pinnedFiles means attach_file reads only the preselected Computer.
 	pinnedFiles bool
 }
 
@@ -57,9 +51,6 @@ func (s toolset) offers(name string) bool {
 	return false
 }
 
-// field describes one tool argument. Strings may be required to be
-// non-empty, at most maxBytes long or one of enum; numbers are integers of at least min
-// and, when max is set, at most max; booleans are true or false.
 type field struct {
 	name       string
 	number     bool
@@ -171,8 +162,6 @@ var toolFields = map[string][]field{
 		{name: "offset", number: true, desc: "Zero-based byte offset to start from; pass next_offset from the previous page to continue."}},
 }
 
-// mutationResult is what the handler must return for a successful write or
-// edit: {"path": the changed path, "revision": its new revision}.
 var mutationResult = []field{{name: "path", required: true, nonEmpty: true}, {name: "revision", required: true, nonEmpty: true}}
 
 func withDesc(f field, desc string) field { f.desc = desc; return f }
@@ -282,19 +271,14 @@ func isMutation(name string) bool { return name == "write" || name == "edit" }
 
 func isDelegation(name string) bool { return name == "delegate" || name == "delegation_result" }
 
-// toolHandler performs one validated tool call. See Tools.Call.
 type toolHandler = func(context.Context, string, json.RawMessage) (string, error)
 
-// Conversation-holding upstreams share one session across all tool requests.
-// A run stopped before its first request has no session to release.
 func (r *run) endToolSession(p soma.Provider) {
 	if ender, ok := p.(soma.RunEnder); ok && r.res.Requests > 0 {
 		ender.EndRun(r.res.RunID)
 	}
 }
 
-// runTools runs a validated agent run, looping until a reply asks for no
-// tools.
 func runTools(ctx context.Context, cfg Config, s runInput, obs Observer, call toolHandler, tools toolset) (Result, error) {
 	p, budget, err := toolProvider(cfg)
 	if err != nil {
@@ -325,8 +309,6 @@ func runTools(ctx context.Context, cfg Config, s runInput, obs Observer, call to
 		if messages, d, ok = r.takeInbox(ctx, s.inbox, messages); !ok {
 			return r.stopped(ctx), nil
 		}
-		// The request-build boundary: mask older results if the context
-		// outgrew its limit, and offer context_recall once a mask exists.
 		var sent []soma.Message
 		sent, tools = s.manage(messages, &d, tools)
 		if !r.beginRequest(ctx, s, reqID, d) {
@@ -382,8 +364,6 @@ func runTools(ctx context.Context, cfg Config, s runInput, obs Observer, call to
 	}
 }
 
-// toolProvider builds the Soma client of an agent run and resolves its
-// budget, or returns an *InputError before the run starts.
 func toolProvider(cfg Config) (soma.Provider, Budget, error) {
 	budget, err := cfg.Budget.resolve()
 	if err != nil {
@@ -408,9 +388,6 @@ func (r *run) admitBatch(msg soma.Message, tools toolset) []toolCall {
 	return calls
 }
 
-// beginRequest admits the next request unless the run is stopping or the
-// request would exceed the context limit even after masking (recorded in
-// r), and records its intent, with what it delivers, through rec.
 func (r *run) beginRequest(ctx context.Context, s runInput, reqID string, d delivery) bool {
 	if s.win != nil && d.contextBytes > s.limit {
 		r.mu.Lock()
@@ -470,9 +447,6 @@ func (r *run) settleReply(msg soma.Message) {
 	r.res.FinishReason = string(msg.StopReason)
 }
 
-// stopped ends a run whose context ended between requests, during a tool
-// or while idle, whose work history could not be saved, or whose next
-// request a shared limit or the context limit refused.
 func (r *run) stopped(ctx context.Context) Result {
 	r.mu.Lock()
 	r.res.Text = r.prior
@@ -503,22 +477,18 @@ func (r *run) end() Result {
 
 type toolCall struct {
 	id, name string
-	position int             // 0-based index among the reply's call blocks
-	offered  bool            // the run offers the tool
-	rawArgs  json.RawMessage // as the model sent them
-	args     json.RawMessage // canonical, when valid
+	position int
+	offered  bool
+	rawArgs  json.RawMessage
+	args     json.RawMessage
 	decision Decision
-	reject   string // model-visible reason a rejected call was not dispatched
-	path     string // cleaned slash path of an allowed file-tool call
-	parent   string // for a call a code script made: the code operation's ID
+	reject   string
+	path     string
+	parent   string
 }
 
 const outsideText = "rejected: file tools take a path relative to the workspace; use shell for anything outside it"
 
-// decide sets the dispatch decision of a call whose arguments are
-// well-formed: file tools take workspace-relative paths, so one that is
-// absolute or leaves the workspace lexically is rejected as an invalid
-// argument. "." stays allowed; write and edit handlers refuse it themselves.
 func (c *toolCall) decide() {
 	c.decision = DecisionAllowed
 	if _, ok := toolFields[c.name]; !ok || c.name == "shell" || c.name == codeTool || isDelegation(c.name) || c.name == recallName || isMCP(c.name) || isRemote(c.name) && !isRemoteFile(c.name) {
@@ -540,8 +510,6 @@ func (c *toolCall) decide() {
 	c.path = clean
 }
 
-// localPath cleans p to a slash path and reports whether it stays in the
-// workspace it is relative to.
 func localPath(p string) (clean string, local bool) {
 	clean = path.Clean(filepath.ToSlash(p))
 	return clean, clean == "." || !path.IsAbs(clean) && filepath.IsLocal(filepath.FromSlash(clean))
@@ -574,8 +542,6 @@ func hasCalls(msg soma.Message) bool {
 	return false
 }
 
-// parseBatch validates a completed reply's tool calls. A non-empty problem
-// is a safe reason to dispatch none of them.
 func parseBatch(msg soma.Message, tools toolset) (calls []toolCall, problem string) {
 	if msg.StopReason != soma.StopToolCalls {
 		return nil, "the model returned tool calls in a reply that did not end for tool use"
@@ -597,9 +563,6 @@ func parseBatch(msg soma.Message, tools toolset) (calls []toolCall, problem stri
 	return calls, ""
 }
 
-// newCall validates one call against tools and decides it: a tool that is
-// not offered or arguments that are not valid, including a file-tool path
-// outside the workspace, are rejected.
 func newCall(id, name string, position int, raw json.RawMessage, tools toolset) toolCall {
 	c := toolCall{id: id, name: name, position: position, offered: tools.offers(name), rawArgs: raw, decision: DecisionRejected}
 	if !c.offered {
@@ -634,8 +597,6 @@ func newCall(id, name string, position int, raw json.RawMessage, tools toolset) 
 	return c
 }
 
-// validCallID reports whether a model call ID can pair a call with its
-// result: present, bounded and free of control characters.
 func validCallID(id string) bool {
 	return id != "" && len(id) <= maxCallIDBytes && strings.IndexFunc(id, unicode.IsControl) < 0
 }
@@ -671,9 +632,6 @@ func encodeArgs(raw json.RawMessage, fields []field) (json.RawMessage, string) {
 	return b.Bytes(), ""
 }
 
-// parseObject decodes one JSON object holding only the given fields, each
-// at most once and of its type, with every required field present. Values
-// are returned re-encoded.
 func parseObject(raw json.RawMessage, fields []field) (map[string]json.RawMessage, string) {
 	notObject, extraField := objectProblems(fields)
 	dec := json.NewDecoder(bytes.NewReader(raw))
@@ -784,7 +742,6 @@ func checkValue(f field, v json.RawMessage) (json.RawMessage, string) {
 	return b, ""
 }
 
-// checkObject accepts any JSON object of at most f.max bytes, compacted.
 func checkObject(f field, v json.RawMessage) (json.RawMessage, string) {
 	q := strconv.Quote(f.name)
 	var compact bytes.Buffer
@@ -797,8 +754,6 @@ func checkObject(f field, v json.RawMessage) (json.RawMessage, string) {
 	return compact.Bytes(), ""
 }
 
-// changedPath validates a successful mutation result for the requested
-// path. It returns the canonical result and the changed path, or ok false.
 func changedPath(result string, args json.RawMessage) (canon, changed string, ok bool) {
 	var req struct{ Path string }
 	if json.Unmarshal(args, &req) != nil {
@@ -824,8 +779,6 @@ type shellReport struct {
 	Truncated *bool   `json:"truncated"`
 }
 
-// parseShellResult strictly validates a shell handler result and returns it
-// with its canonical encoding, or ok false.
 func parseShellResult(result string) (sr shellReport, canon string, ok bool) {
 	dec := json.NewDecoder(strings.NewReader(result))
 	dec.DisallowUnknownFields()
@@ -853,10 +806,6 @@ func parseShellResult(result string) (sr shellReport, canon string, ok bool) {
 	return sr, strings.TrimSuffix(b.String(), "\n"), true
 }
 
-// dispatch runs a validated batch serially. It returns false when the run's
-// context ended or its work history could not be saved; no later call
-// starts then. When pending steering refuses a call's intent, that call
-// and the rest of the batch are answered as not started.
 func (r *run) dispatch(ctx context.Context, s runInput, reqID string, calls []toolCall, call toolHandler) ([]soma.Message, bool) {
 	out := make([]soma.Message, 0, len(calls))
 	for i, c := range calls {
@@ -881,17 +830,16 @@ func (r *run) dispatch(ctx context.Context, s runInput, reqID string, calls []to
 type opStatus int
 
 const (
-	opSettled opStatus = iota // the call settled and has a result
-	opSteered                 // pending steering refused its intent; nothing was recorded
-	opStopped                 // work history could not be saved
+	opSettled opStatus = iota
+	opSteered
+	opStopped
 )
 
-// performed is the settled result of one call, as the model is sent it.
 type performed struct {
 	text    string
 	isErr   bool
 	outcome ToolOutcome
-	png     []byte // a screenshot sent with text, or nil
+	png     []byte
 }
 
 func (r *run) operate(ctx context.Context, s runInput, reqID string, c toolCall, call toolHandler) (soma.Message, opStatus) {
@@ -906,10 +854,6 @@ func (r *run) operate(ctx context.Context, s runInput, reqID string, c toolCall,
 	return soma.Message{Role: soma.RoleTool, CallID: c.id, ToolName: c.name, IsError: res.isErr, Blocks: blocks}, opSettled
 }
 
-// perform records the intent of one call, dispatches or refuses it, and
-// records how it settled. Delegation calls go to s.del and code calls to
-// the script evaluator, never to call. A call with a parent is one a code
-// script made: it is recorded and reported under that operation.
 func (r *run) perform(ctx context.Context, s runInput, reqID string, c toolCall, call toolHandler) (performed, opStatus) {
 	info, status := r.beginOperation(ctx, s, reqID, c)
 	if status != opSettled {
@@ -958,14 +902,11 @@ func (r *run) dispatchOperation(ctx context.Context, s runInput, reqID string, c
 	switch {
 	case c.decision == DecisionRejected:
 	case ctx.Err() != nil:
-		// The run stopped after the intent: nothing is dispatched.
 		text, isErr, outcome = "", false, ToolCancelled
 	case c.name == codeTool:
 		dispatched = true
 		var stopped bool
 		if text, isErr, outcome, stopped = r.runScript(ctx, s, reqID, c, &info, call); stopped {
-			// Work history could not be saved for a nested call: the code
-			// operation stays unsettled, like any call the run did not finish.
 			live.halt()
 			return nil
 		}
@@ -986,7 +927,6 @@ func (r *run) dispatchOperation(ctx context.Context, s runInput, reqID string, c
 		stopProgress()
 		text, isErr, outcome = mcpResult(ctx, res, err, &info)
 	case c.name == recallName:
-		// Reads this run's own context; it never reaches the handler.
 		dispatched, outcome = true, ToolOK
 		if text, isErr = s.win.recall(c.args); isErr {
 			outcome = ToolError
@@ -1027,7 +967,6 @@ func (r *run) finishOperation(ctx context.Context, s runInput, c toolCall, info 
 			end.Effect = remoteEffect(c, info.RemoteStatus)
 		}
 		if c.parent != "" {
-			// The model is sent what the script prints, never this result.
 			end.Result, end.IsError = "", false
 		}
 		if err := rec.FinishOperation(context.WithoutCancel(ctx), end); err != nil {
@@ -1038,9 +977,6 @@ func (r *run) finishOperation(ctx context.Context, s runInput, c toolCall, info 
 	return performed{text: text, isErr: isErr, outcome: outcome, png: res.png}, opSettled
 }
 
-// interpretResult turns a dispatched call's handler result into the text the
-// model sees, whether it is an error, and the outcome. It records shell and
-// changed-path metadata in info.
 func interpretResult(ctx context.Context, c toolCall, res string, err error, info *ToolInfo) (string, bool, ToolOutcome) {
 	switch {
 	case err != nil && ctx.Err() != nil:
@@ -1085,12 +1021,10 @@ type delegateArgs struct {
 
 func decodeDelegateArgs(args json.RawMessage) delegateArgs {
 	var a delegateArgs
-	_ = json.Unmarshal(args, &a) // Already structurally validated.
+	_ = json.Unmarshal(args, &a)
 	return a
 }
 
-// delegationCall performs a validated delegate or delegation_result call
-// through del. dc carries the operation, request and call IDs.
 func delegationCall(ctx context.Context, del *Delegation, dc DelegateCall, c toolCall) (string, bool, ToolOutcome) {
 	var res string
 	var err error
@@ -1159,8 +1093,6 @@ func (r *run) reportRunning(info ToolInfo, begin time.Time) (stop func()) {
 	}
 }
 
-// toolEvent emits a ToolStarted or ToolFinished event; a start counts as
-// a call.
 func (r *run) toolEvent(info ToolInfo) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -1181,8 +1113,6 @@ func (r *run) toolEvent(info ToolInfo) {
 	r.emit(Event{Kind: EventTool, Tool: info})
 }
 
-// capResult bounds text entering model context, cutting on a rune boundary
-// and marking the truncation.
 func capResult(s string) (string, bool) {
 	s = strings.ToValidUTF8(s, "�")
 	if len(s) <= maxResultBytes {

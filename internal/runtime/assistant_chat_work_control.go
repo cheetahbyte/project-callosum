@@ -12,8 +12,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 )
 
-// assistantCodingOwners holds only live turns started by assistant coordination
-// in this process. History supplies scoping; this map confers no authority.
 var assistantCodingOwners sync.Map
 
 type codingOwnerKey struct{ data, run string }
@@ -196,7 +194,6 @@ func (c *codingChatControl) continueWork(ctx context.Context, source Accepted, n
 	defer cancel()
 	var accepted *Accepted
 	model := opt.Model
-	// Keep the caller's connection, not its choice for the main chat.
 	model.Upstream, model.Model, model.Effort = "", "", ""
 	result, err := New(options).Run(workCtx, Request{
 		Prompt: next.message, Model: model, Conversation: next.work.ConversationID,

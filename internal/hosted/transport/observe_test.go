@@ -40,7 +40,6 @@ func line(t *testing.T, f wire.Frame) string {
 	return string(b) + "\n"
 }
 
-// writeStream starts a 200 events response and writes raw, flushed.
 func writeStream(w http.ResponseWriter, raw ...string) {
 	w.Header().Set("Content-Type", wire.ContentStream)
 	w.WriteHeader(http.StatusOK)
@@ -52,7 +51,6 @@ func writeStream(w http.ResponseWriter, raw ...string) {
 	}
 }
 
-// cut closes the connection under the handler, truncating the response.
 func cut(t *testing.T, w http.ResponseWriter) {
 	t.Helper()
 	hj, ok := w.(http.Hijacker)
@@ -112,7 +110,6 @@ func TestObserveDeliversFramesUntilTheEnd(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			c := serve(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				// A frame after the end must not be read.
 				writeStream(w, line(t, textFrame(1, "a")), line(t, textFrame(2, "b")), line(t, tt.last), line(t, textFrame(4, "late")))
 			}))
 			var got []wire.Frame
@@ -292,8 +289,6 @@ func TestViewApply(t *testing.T) {
 	})
 }
 
-// logHost serves a fixed event log, honouring after, and lets each
-// connection decide how many frames to send before cutting it.
 type logHost struct {
 	t      *testing.T
 	events []wire.Frame
@@ -387,7 +382,6 @@ func TestFollowAdoptsSnapshotOnResume(t *testing.T) {
 			cut(t, w)
 			return
 		}
-		// Event 3 is no longer retained: the host falls back to a snapshot.
 		writeStream(w, line(t, snapshotFrame(5, wire.StatusActive, "abcde")), line(t, outcomeFrame(6)))
 	}))
 	view, err := c.Follow(t.Context(), "r1", Latest(), func(wire.Frame) error { return nil })
@@ -409,7 +403,7 @@ func TestFollowStopsWhenHostForgotTheRun(t *testing.T) {
 		if n == 0 {
 			return 2, 0
 		}
-		return 0, http.StatusNotFound // restarted: in-memory state is gone
+		return 0, http.StatusNotFound
 	}}
 	c := serve(t, host)
 	view, err := c.Follow(t.Context(), "r1", After(0), func(wire.Frame) error { return nil })

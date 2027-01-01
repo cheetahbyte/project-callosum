@@ -12,69 +12,42 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/history/internal/sqldb"
 )
 
-// Delegation hands a brief to a child run in a new conversation in the same
-// workspace and endpoint. Admission, the child's terminal record with its notice, notice
-// delivery, the finalization verdict and a subtree stop are each one
-// immediate transaction, so they serialize against each other. Rules
-// (depth, the delegation setting, shared limits) are not decided here: they come from the caller's Policy, called inside those
-// transactions with facts read in them. Only the schema CHECKs on depth and
-// the delegation setting remain as a backstop.
-//
-// Operational rows hold no briefs or results: the brief is the child's user
-// message and a notice's summary lives in the transcript-side
-// delegation_notices table.
-//
-// A child is an agent run, offered the same tools as any other (ADR 0011).
-
-// Bounds of delegation payloads.
 const (
-	MaxBriefBytes  = 16384 // the longest brief a caller should offer; the Policy enforces its own limit
-	MaxNoticeBytes = 8192  // the longest notice summary, marker included
+	MaxBriefBytes  = 16384
+	MaxNoticeBytes = 8192
 )
 
-// noticeCut ends a summary cut to MaxNoticeBytes.
 const noticeCut = "\n[truncated: the delegated result exceeded 8192 bytes]"
 
-// Notice states of ChildLink.Notice.
 const (
-	NoticeNone        = "none"        // the child has not settled
-	NoticePending     = "pending"     // recorded, not yet delivered to the live parent
-	NoticeDelivered   = "delivered"   // sent to the parent in a model request
-	NoticeUndelivered = "undelivered" // the parent ended without receiving it
+	NoticeNone        = "none"
+	NoticePending     = "pending"
+	NoticeDelivered   = "delivered"
+	NoticeUndelivered = "undelivered"
 )
 
 var (
-	// ErrLimit refuses a model request beyond the delegation tree's shared
-	// limits. Nothing was recorded and the store is not failed.
-	ErrLimit = errors.New("the delegation tree reached a shared limit")
-	// ErrRefused refuses an admission by policy or because the parent's
-	// lifecycle admits no more work. Nothing was recorded and the store is
-	// not failed. Its text, "delegation refused: REASON", is safe to show
-	// the model; a policy refusal also wraps the policy's own error.
+	ErrLimit   = errors.New("the delegation tree reached a shared limit")
 	ErrRefused = errors.New("delegation refused")
 )
 
-// AdmissionFacts are what a Policy decides an admission from. They are read
-// in the admission transaction.
 type AdmissionFacts struct {
-	ParentDepth            int  // 0 for the root
-	ParentAllowsDelegation bool // true for the root; a child's own allow_delegation
-	AllowDelegation        bool // requested for the child
-	TreeActive             int  // unsettled descendants in the tree, the root excluded
-	TreeChildren           int  // descendants ever admitted in the tree
-	TreeRequests           int  // model requests recorded across the tree
+	ParentDepth            int
+	ParentAllowsDelegation bool
+	AllowDelegation        bool
+	TreeActive             int
+	TreeChildren           int
+	TreeRequests           int
 	BriefBytes             int
 	// Brief is for validation only. It never reaches an error of this
 	// package; a policy error must not quote it either.
 	Brief string
 }
 
-// SpendFacts are what a Policy decides a model request from. They are read
-// in the request's transaction.
 type SpendFacts struct {
 	Depth                  int
-	TreeLive, TreeRequests int   // TreeLive counts unsettled runs, the root included
-	TreeInput, TreeOutput  int64 // reported tokens across the tree; missing counts as 0
+	TreeLive, TreeRequests int
+	TreeInput, TreeOutput  int64
 }
 
 // Policy decides; nil errors admit. Both funcs must be pure (no I/O, no
@@ -85,75 +58,47 @@ type Policy struct {
 	Spend func(SpendFacts) error
 }
 
-// ModelTarget is the upstream, model and reasoning effort of one run.
-// An empty effort sends none.
 type ModelTarget struct{ Upstream, Model, Effort string }
 
-// ChildRequest is a parent's validated delegation call.
 type ChildRequest struct {
-	RequestID, CallID, OperationID string // the parent's request, call and operation that asked
+	RequestID, CallID, OperationID string
 	Brief                          string
 	AllowDelegation                bool
-	// Target is the complete, validated choice, or nil to inherit the parent run's.
-	// The endpoint is always the parent run's.
-	Target *ModelTarget
+	Target                         *ModelTarget
 }
 
-// Child is an admitted child run.
 type Child struct {
 	RunID, ConversationID string
 	Depth                 int
-	Duplicate             bool     // replayed admission: nothing new, Pending is nil
-	Pending               *Pending // the child's accepted turn, lock held; inherits the parent's Policy
+	Duplicate             bool
+	Pending               *Pending
 }
 
-// Notice is a child's terminal notice for its direct parent.
 type Notice struct {
 	ChildRunID, CallID, Outcome, Summary string
-	// Superseded is set as it would be delivered now (PendingNotices,
-	// CloseVerdict) or as it was delivered (DeliveredNotice).
-	Superseded bool
+	Superseded                           bool
 }
 
-// TurnNotice is a child's notice as a turn of its parent's conversation
-// holds it.
 type TurnNotice struct {
 	Notice
-	// State is NoticeDelivered, NoticeUndelivered (the parent ended without
-	// receiving it) or NoticePending (the parent is live).
-	State string
-	// RequestID is the parent's request that delivered it, or "".
+	State     string
 	RequestID string
 }
 
-// Closing is the finalization verdict of a final reply. At most one of
-// Steering and Notices is set; then the run must make another request.
 type Closing struct {
 	Steering    []Steering
 	Notices     []Notice
-	Outstanding int  // unsettled direct children
-	Closed      bool // acceptance closed: the reply completes the run
+	Outstanding int
+	Closed      bool
 }
 
-// ChildLink describes a child of a run, without brief or summary text.
 type ChildLink struct {
 	RunID, RequestID, CallID, Outcome, Notice, DeliveredRequest string
-	// LegacyMode is the legacy grant mode of a child recorded before ADR
-	// 0011 (none or read_only); empty for a later child.
-	LegacyMode                  string
-	Depth, ObjectiveRev         int
-	AllowDelegation, Superseded bool
+	LegacyMode                                                  string
+	Depth, ObjectiveRev                                         int
+	AllowDelegation, Superseded                                 bool
 }
 
-// Delegate admits a child run for the brief r asks for, in one immediate
-// transaction: the child's conversation, run, user message (the brief),
-// work record as an agent run and its link to the parent's request, call
-// and operation. The child's conversation lock
-// is taken before the commit and held by the returned Pending.
-//
-// The same (request, call) again returns the original child with Duplicate
-// set when the brief, allow_delegation and target match, and fails with ErrInvalid
-// otherwise. A lifecycle or policy refusal wraps ErrRefused.
 func (p *Pending) Delegate(ctx context.Context, r ChildRequest) (Child, error) {
 	switch {
 	case p.lock == nil:
@@ -171,8 +116,6 @@ func (p *Pending) Delegate(ctx context.Context, r ChildRequest) (Child, error) {
 		ID: p.s.newID(), RunID: randomID(), storageRow: randomID(), s: p.s, retain: p.retain,
 		AllowsDelegation: r.AllowDelegation, ParentRunID: p.RunID, Tools: true, policy: p.policy,
 	}
-	// Held from before the commit, so no recovery sweep can see the child
-	// without its owner.
 	lock, err := lockTry(p.s.root, "turns/"+child.ID+".lock")
 	if err != nil {
 		return Child{}, err
@@ -194,7 +137,7 @@ func (p *Pending) Delegate(ctx context.Context, r ChildRequest) (Child, error) {
 		return p.admit(ctx, q, child, r, brief, parent, target, now)
 	})
 	if err != nil || dup != nil {
-		_ = lock.Close() // nothing of the new child was committed
+		_ = lock.Close()
 		if err != nil {
 			return Child{}, err
 		}
@@ -203,8 +146,6 @@ func (p *Pending) Delegate(ctx context.Context, r ChildRequest) (Child, error) {
 	return Child{RunID: child.RunID, ConversationID: child.ID, Depth: child.Depth, Pending: child}, nil
 }
 
-// replay returns the original child of an admission with r's key, or
-// ErrInvalid when that key was admitted with other input.
 func replay(ctx context.Context, q *sqldb.Queries, parent string, r ChildRequest, brief string, target ModelTarget) (*Child, error) {
 	rows, err := q.DelegationByKey(ctx, sqldb.DelegationByKeyParams{ParentRunID: parent, RequestID: r.RequestID, CallID: r.CallID})
 	if err != nil || len(rows) == 0 {
@@ -218,7 +159,6 @@ func replay(ctx context.Context, q *sqldb.Queries, parent string, r ChildRequest
 	return &Child{RunID: d.ChildRunID, ConversationID: d.ConversationID, Depth: int(d.Depth), Duplicate: true}, nil
 }
 
-// admit checks the parent's lifecycle and the policy, then records child.
 func (p *Pending) admit(ctx context.Context, q *sqldb.Queries, child *Pending, r ChildRequest, brief string,
 	parent sqldb.AdmissionParentRow, target ModelTarget, now int64,
 ) error {
@@ -288,7 +228,6 @@ func (p *Pending) admit(ctx context.Context, q *sqldb.Queries, child *Pending, r
 	return q.InsertDelegation(ctx, sqldb.InsertDelegationParams{
 		ChildRunID: child.RunID, ParentRunID: p.RunID, RootRunID: root, Depth: int64(child.Depth),
 		AllowDelegation: boolInt(r.AllowDelegation), RequestID: r.RequestID, CallID: r.CallID, OperationID: r.OperationID,
-		// The parent's storage row in grants, which the schema requires.
 		ParentGrantID: parent.GrantID, BriefSha256: brief, ObjectiveRev: rev, AcceptedAt: now,
 	})
 }
@@ -304,7 +243,6 @@ func recordModelTarget(ctx context.Context, q *sqldb.Queries, run string, target
 	return q.InsertRunModelTarget(ctx, row)
 }
 
-// spend asks the policy whether p may record one more model request.
 func (p *Pending) spend(ctx context.Context, q *sqldb.Queries) error {
 	if p.policy == nil {
 		return nil
@@ -322,8 +260,6 @@ func (p *Pending) spend(ctx context.Context, q *sqldb.Queries) error {
 	return nil
 }
 
-// deliverNotices marks the named pending notices of p's children delivered
-// by request id, with superseded as of now.
 func (p *Pending) deliverNotices(ctx context.Context, q *sqldb.Queries, id string, notices []string, now int64) error {
 	if len(notices) == 0 {
 		return nil
@@ -354,8 +290,6 @@ func (p *Pending) deliverNotices(ctx context.Context, q *sqldb.Queries, id strin
 	return nil
 }
 
-// PendingNotices returns the undelivered notices of the run's children in
-// record order.
 func (p *Pending) PendingNotices(ctx context.Context) ([]Notice, error) {
 	if err := p.writable(); err != nil {
 		return nil, err
@@ -367,8 +301,6 @@ func (p *Pending) PendingNotices(ctx context.Context) ([]Notice, error) {
 	return out, nil
 }
 
-// pendingNotices reads the undelivered notices of a live run's children. A
-// run with an outcome or a recovery decision has none.
 func pendingNotices(ctx context.Context, q *sqldb.Queries, run string) ([]Notice, error) {
 	rows, err := q.PendingNotices(ctx, run)
 	if err != nil || len(rows) == 0 {
@@ -385,9 +317,6 @@ func pendingNotices(ctx context.Context, q *sqldb.Queries, run string) ([]Notice
 	return out, nil
 }
 
-// DeliveredNotice returns the notice of childRunID when it is a direct
-// child of this run and its notice was delivered to this run. Any other ID
-// reports false, alike.
 func (p *Pending) DeliveredNotice(ctx context.Context, childRunID string) (Notice, bool, error) {
 	if !isID(childRunID) {
 		return Notice{}, false, nil
@@ -403,12 +332,6 @@ func (p *Pending) DeliveredNotice(ctx context.Context, childRunID string) (Notic
 	return Notice{ChildRunID: r.ChildRunID, CallID: r.CallID, Outcome: r.Outcome, Summary: r.Summary, Superseded: r.Superseded.Int64 == 1}, true, nil
 }
 
-// CloseVerdict is called when a final reply would complete the run. In one
-// transaction it returns, without changing anything: the pending steering;
-// else the undelivered notices; else, unless force, the number of
-// unsettled direct children. Otherwise it closes acceptance (Closed), after
-// which Steer refuses the run and Delegate refuses it as parent. Finish is
-// still required.
 func (p *Pending) CloseVerdict(ctx context.Context, force bool) (Closing, error) {
 	var c Closing
 	err := p.write(ctx, "close acceptance", func(q *sqldb.Queries, now int64) error {
@@ -441,10 +364,6 @@ func (p *Pending) CloseVerdict(ctx context.Context, force bool) (Closing, error)
 	return c, nil
 }
 
-// StopSubtree records an accepted cancellation for every unsettled
-// descendant of runID, at any depth, in one transaction and returns their
-// run IDs. It works whether or not runID itself has finished, is
-// idempotent and never touches a run with an outcome or recovery decision.
 func (s *Store) StopSubtree(ctx context.Context, runID string) ([]string, error) {
 	if !isID(runID) {
 		return nil, fmt.Errorf("history: invalid run ID: %w", ErrInvalid)
@@ -469,9 +388,6 @@ func (s *Store) StopSubtree(ctx context.Context, runID string) ([]string, error)
 	return stopped, nil
 }
 
-// noticeSummary is a child's notice text: its capped answer when it
-// completed, else a safe line from its outcome and failure message, never
-// partial text.
 func noticeSummary(outcome, answer, failure string) string {
 	switch {
 	case outcome == "completed" && answer == "":
@@ -484,8 +400,6 @@ func noticeSummary(outcome, answer, failure string) string {
 	return capNotice("The delegated run ended with outcome=" + outcome + ": " + failure)
 }
 
-// recoverySummary is the notice text of a child recovered after its owner
-// died: its disposition and call counts.
 func recoverySummary(rec Recovery) string {
 	why := "its process ended before it finished"
 	if rec.Disposition == "stopped" {
@@ -495,7 +409,6 @@ func recoverySummary(rec Recovery) string {
 		rec.Disposition, why, rec.Confirmed, rec.Unknown, rec.NotStarted)
 }
 
-// capNotice cuts s to MaxNoticeBytes on a rune boundary, with a marker.
 func capNotice(s string) string {
 	if len(s) <= MaxNoticeBytes {
 		return s
@@ -507,11 +420,6 @@ func capNotice(s string) string {
 	return s[:cut] + noticeCut
 }
 
-// conversationNotices reads the notices of the children of every run of a
-// conversation, by parent run. Superseded is as delivered, or, for a
-// notice not delivered, as it would be delivered now: whether the parent
-// delivered steering after the brief was issued. steering holds the
-// conversation's steering by run; ended whether each run has ended.
 func conversationNotices(ctx context.Context, q *sqldb.Queries, conversation string, steering map[string][]Steering, ended map[string]bool) (map[string][]TurnNotice, error) {
 	rows, err := q.ConversationNotices(ctx, conversation)
 	if err != nil {
@@ -539,8 +447,6 @@ func conversationNotices(ctx context.Context, q *sqldb.Queries, conversation str
 	return out, nil
 }
 
-// childLinks reads the children of a run whose end (an outcome or recovery
-// decision) is ended.
 func childLinks(ctx context.Context, q *sqldb.Queries, run string, ended bool) ([]ChildLink, error) {
 	rows, err := q.ChildLinks(ctx, run)
 	if err != nil {

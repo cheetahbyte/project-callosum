@@ -14,9 +14,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 )
 
-// reportChatSession runs in the assignment's owner process under the original
-// deadline. Use the source model, not the latest target (a user may have picked
-// another one while the assignment ran). The reporting turn does not change it.
 func (rt *Runtime) reportChatSession(ctx context.Context, source AgentRun, session Accepted, name string, outcome inference.Outcome, result inference.Result, model inference.Config) error {
 	return rt.reportSession(ctx, source.RunID, model, Request{
 		Conversation: source.ConversationID, NextTurn: true,
@@ -90,7 +87,6 @@ func sessionReplyPrompt(intro, project, conversation, name string, outcome infer
 	case inference.OutcomeCompleted:
 		final = result.FinalReply
 	case inference.OutcomeIncomplete, inference.OutcomeCancelled:
-		// Partial text is not a final work result.
 	case inference.OutcomeFailed:
 		failure = fmt.Sprintf("%d model requests started, %d tool calls handled. Verify workspace state before repeating actions.", result.Requests, result.ToolCalls)
 		if result.Failure != nil {
@@ -106,7 +102,6 @@ func sessionReplyPrompt(intro, project, conversation, name string, outcome infer
 		}
 		final = final[:end]
 	}
-	// JSON quotes arbitrary output so it cannot change the event fields.
 	payload, _ := json.Marshal(struct {
 		Conversation string            `json:"conversation_id,omitempty"`
 		Name         string            `json:"name,omitempty"`

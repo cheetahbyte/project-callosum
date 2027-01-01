@@ -2,13 +2,11 @@ package history
 
 import "context"
 
-// ProjectSession is a thread and whether its latest run is live.
 type ProjectSession struct {
 	ThreadPrompt
 	Live bool
 }
 
-// ProjectSessions lists the threads of exactly workspace.
 func (s *Store) ProjectSessions(ctx context.Context, workspace string) ([]ProjectSession, error) {
 	rows, err := s.ListThreadPrompts(ctx, workspace)
 	if err != nil {

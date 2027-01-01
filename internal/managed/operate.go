@@ -14,27 +14,23 @@ import (
 )
 
 const (
-	StateReady      = "ready"      // running and accepting connections
-	StateStarting   = "starting"   // running, but not accepting connections
-	StateRetrying   = "retrying"   // exited; systemd starts it again
-	StateStopped    = "stopped"    // not running
-	StateFailed     = "failed"     // systemd gave up on it
-	StateMissing    = "missing"    // systemd has no such service
-	StateIncomplete = "incomplete" // provisioning did not finish
+	StateReady      = "ready"
+	StateStarting   = "starting"
+	StateRetrying   = "retrying"
+	StateStopped    = "stopped"
+	StateFailed     = "failed"
+	StateMissing    = "missing"
+	StateIncomplete = "incomplete"
 )
 
-// dialTimeout bounds the check whether an endpoint accepts connections.
 const dialTimeout = 2 * time.Second
 
-// UserStatus is what systemd and the endpoint say about a user's runtime.
 type UserStatus struct {
 	User
 	State  string
-	Detail string // how to go on, when State is not ready
+	Detail string
 }
 
-// Status reports every user's runtime in the order they were added. It
-// changes nothing and needs no privileges.
 func (in *Installation) Status(ctx context.Context) ([]UserStatus, error) {
 	m, err := in.load()
 	if err != nil {
@@ -62,7 +58,6 @@ func (in *Installation) status(ctx context.Context, m manifest, r record) (UserS
 	return s, err
 }
 
-// supervised is the state of a service that should listen on endpoint.
 func (in *Installation) supervised(ctx context.Context, service, endpoint string) (state, detail string, err error) {
 	property, err := in.properties(ctx, service)
 	if err != nil {
@@ -108,8 +103,6 @@ func accepts(ctx context.Context, endpoint string) bool {
 	return true
 }
 
-// Invite asks name's running runtime for an invitation for device and
-// returns it. The invitation is a secret: errors never contain it.
 func (in *Installation) Invite(ctx context.Context, name, device string) ([]byte, error) {
 	// The runtime decides which names are valid. This only keeps the name
 	// from being read as an option.

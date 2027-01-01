@@ -7,7 +7,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/history/internal/sqldb"
 )
 
-// ThreadPrompt holds the title source and latest status of a thread.
 type ThreadPrompt struct {
 	Summary
 	FirstPrompt    string
@@ -23,8 +22,6 @@ func (s *Store) SaveConversationTitle(ctx context.Context, id, title string) err
 	})
 }
 
-// ListConversationWorkspaces returns the distinct workspace paths that have at
-// least one saved conversation.
 func (s *Store) ListConversationWorkspaces(ctx context.Context) ([]string, error) {
 	workspaces, err := s.q.ListConversationWorkspaces(ctx)
 	if err != nil {
@@ -33,8 +30,6 @@ func (s *Store) ListConversationWorkspaces(ctx context.Context) ([]string, error
 	return workspaces, nil
 }
 
-// ListThreadPrompts returns the title source and status of each thread in
-// workspace, without loading its turns or their context snapshots.
 func (s *Store) ListThreadPrompts(ctx context.Context, workspace string) ([]ThreadPrompt, error) {
 	rows, err := s.q.ListThreadPrompts(ctx, workspace)
 	if err != nil {

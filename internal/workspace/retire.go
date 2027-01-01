@@ -28,17 +28,11 @@ const (
 	settleTimeout   = 2 * time.Minute
 )
 
-// ErrNotManaged reports a checkout that is not provably the one the runtime
-// created together with its branch.
 var ErrNotManaged = errors.New("the checkout is not provably runtime-created")
 
-// ErrNotRetired reports a checkout that already is at its original path
-// without a retirement lock.
 var ErrNotRetired = errors.New("the checkout is not retired")
 
 type (
-	// Creation proves that the runtime created a worktree and its branch
-	// together. BranchStart is the oldest reflog line of the branch.
 	Creation struct {
 		Token       string `json:"token"`
 		Branch      string `json:"branch"`
@@ -48,8 +42,6 @@ type (
 		Device      uint64 `json:"device"`
 		Inode       uint64 `json:"inode"`
 	}
-	// Retirement moves the checkout at Path to Recovery. Repository is the
-	// common Git directory and Tip the verified commit of Branch.
 	Retirement struct {
 		Repository, Path, Recovery, Branch, Tip string
 		Created                                 Creation
@@ -80,9 +72,6 @@ func captureCreation(ctx context.Context, l Linked, branch string) (Creation, er
 	return c, VerifyCreation(ctx, l.Path, c)
 }
 
-// VerifyCreation returns nil only while the directory at path, its private Git
-// directory and its branch are all still the ones c describes. Any other
-// answer wraps ErrNotManaged or the context's error.
 func VerifyCreation(ctx context.Context, path string, c Creation) error {
 	if err := verifyDirectory(ctx, path, c); err != nil {
 		return err
@@ -162,7 +151,6 @@ func commonDir(ctx context.Context, dir string) (string, error) {
 	return inspectGit(ctx, dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
 }
 
-// Repository returns the canonical common Git directory of dir.
 func Repository(ctx context.Context, dir string) (string, error) {
 	common, err := commonDir(ctx, dir)
 	if err != nil {
@@ -171,8 +159,6 @@ func Repository(ctx context.Context, dir string) (string, error) {
 	return filepath.EvalSymlinks(common)
 }
 
-// LocalBranch returns the commit of a local branch, empty when it does not
-// exist or is symbolic.
 func LocalBranch(ctx context.Context, dir, branch string) (string, error) {
 	ref, err := readBranch(ctx, dir, branch)
 	if err != nil || ref.symbolic {
@@ -197,8 +183,6 @@ func oldestReflog(common, branch string) (string, error) {
 	return line, nil
 }
 
-// Fingerprint identifies the state of HEAD, its branch and both reflogs of the
-// checkout at path. Reading the checkout does not change it.
 func Fingerprint(ctx context.Context, path string) (string, error) {
 	gitDir, err := inspectGit(ctx, path, "rev-parse", "--absolute-git-dir")
 	if err != nil {
@@ -235,8 +219,8 @@ func Fingerprint(ctx context.Context, path string) (string, error) {
 }
 
 type headState struct {
-	branch string // empty when detached
-	commit string // empty when unborn
+	branch string
+	commit string
 }
 
 func readHead(ctx context.Context, dir string) (headState, error) {
@@ -251,11 +235,6 @@ func readHead(ctx context.Context, dir string) (headState, error) {
 	return headState{branch: strings.TrimPrefix(ref, "refs/heads/"), commit: commit}, nil
 }
 
-// RetireCheckout moves the checkout to its recovery path by rename and
-// detaches its HEAD at the tip, discarding nothing. The caller has just
-// inspected the checkout and keeps other runtime work out of it. A non-empty
-// late describes what changed meanwhile and is preserved at the recovery path.
-// After the rename it settles the result even if ctx is cancelled.
 func RetireCheckout(ctx context.Context, r Retirement, barrier func(string)) (late string, err error) {
 	if err = r.check(ctx); err != nil {
 		return "", err
@@ -346,8 +325,6 @@ func settling(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.WithoutCancel(ctx), settleTimeout)
 }
 
-// move renames the checkout and confirms what was moved. It reports stranded
-// when something else was moved and could not be put back.
 func (c Creation) move(from, to string) (stranded bool, err error) {
 	if err = vacant(to); err != nil {
 		return false, err
@@ -524,8 +501,6 @@ func LocateCheckout(ctx context.Context, r Retirement) (place string, err error)
 	return PlaceUnknown, nil
 }
 
-// FinishRetirement completes an interrupted RetireCheckout whose checkout
-// already is at its recovery path. Repeating it is harmless.
 func FinishRetirement(ctx context.Context, r Retirement) (late string, err error) {
 	place, err := LocateCheckout(ctx, r)
 	if err != nil {
@@ -539,8 +514,6 @@ func FinishRetirement(ctx context.Context, r Retirement) (late string, err error
 	return r.finish(settled, nil)
 }
 
-// AbandonRetirement removes the retirement lock of a checkout that was not
-// moved. It leaves any other lock alone.
 func AbandonRetirement(ctx context.Context, r Retirement) error {
 	place, err := LocateCheckout(ctx, r)
 	if err != nil {
@@ -554,9 +527,6 @@ func AbandonRetirement(ctx context.Context, r Retirement) error {
 	return r.unlock(settled, r.Path)
 }
 
-// RetireBranch deletes the local branch of a retired checkout if it is still
-// at the verified tip, merged into target and unused. proof is the squash
-// commit, or empty for an ancestry merge. detail tells why it was kept.
 func RetireBranch(ctx context.Context, r Retirement, target, proof string, barrier func(string)) (deleted bool, detail string, err error) {
 	place, err := LocateCheckout(ctx, r)
 	if err != nil {
@@ -585,8 +555,6 @@ func RetireBranch(ctx context.Context, r Retirement, target, proof string, barri
 	return r.confirmUnused(settled)
 }
 
-// keepBranch returns the commit of target the branch is merged into, or why
-// the branch must stay.
 func (r Retirement) keepBranch(ctx context.Context, target, proof string) (integrated, detail string, err error) {
 	branch, err := readBranch(ctx, r.Repository, r.Branch)
 	if err != nil {
@@ -677,8 +645,6 @@ func (r Retirement) confirmUnused(ctx context.Context) (bool, string, error) {
 	return false, "the branch was put back because " + user + " began using it", nil
 }
 
-// branchUser names a worktree that has the branch checked out or is rebasing
-// or bisecting it, also when its directory is missing.
 func branchUser(ctx context.Context, repository, branch string) (string, error) {
 	ref := "refs/heads/" + branch
 	list, err := inspectGit(ctx, repository, "worktree", "list", "--porcelain", "-z")
@@ -728,10 +694,6 @@ func recordsBranch(gitDir, branch string) (bool, error) {
 	return false, nil
 }
 
-// RestoreCheckout moves a retired checkout back to its original path. It puts
-// HEAD back on the branch only if both are still at the tip or the branch is
-// absent; otherwise HEAD stays detached. An interrupted restore can be
-// repeated.
 func RestoreCheckout(ctx context.Context, r Retirement) error {
 	place, err := LocateCheckout(ctx, r)
 	if err != nil {
@@ -770,7 +732,7 @@ func RestoreCheckout(ctx context.Context, r Retirement) error {
 		return err
 	}
 	if err = r.reattach(settled); err == nil {
-		err = r.unlock(settled, r.Path) // the lock marks a restore to be repeated
+		err = r.unlock(settled, r.Path)
 	}
 	if err != nil {
 		return fmt.Errorf("the checkout is back at %s but not fully restored: %w", r.Path, err)
@@ -812,9 +774,6 @@ func (r Retirement) reattach(ctx context.Context) error {
 	return writeGit(ctx, r.Path, "", "symbolic-ref", "-m", message, "HEAD", "refs/heads/"+r.Branch)
 }
 
-// withoutHooks returns the environment that turns off every hook and the file
-// system monitor. Hooks named in configuration ignore core.hooksPath and are
-// disabled one by one.
 func withoutHooks(ctx context.Context, dir string) ([]string, error) {
 	names, err := inspectGit(ctx, dir, "config", "--null", "--name-only", "--get-regexp", `^hook\..*\.`)
 	if err != nil && !answeredNo(err) {
@@ -833,8 +792,6 @@ func withoutHooks(ctx context.Context, dir string) ([]string, error) {
 	return env, nil
 }
 
-// writeGit runs a changing git command without hooks, a file system monitor
-// or replacement objects.
 func writeGit(ctx context.Context, dir, input string, args ...string) error {
 	quiet, err := withoutHooks(ctx, dir)
 	if err != nil {

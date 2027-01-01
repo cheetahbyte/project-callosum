@@ -14,8 +14,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-// personalHost serves a durable runtime to paired clients. Serving the same
-// environment again restarts it with the same pin and credentials.
 type personalHost struct {
 	*testHost
 	rt   *runtime.Runtime
@@ -88,7 +86,6 @@ func TestHostedAssistantReplySurvivesDisconnectRetryAndRestart(t *testing.T) {
 		t.Fatalf("unused chat = %s", dump(view))
 	}
 
-	// The Mac quits after the first words of the reply.
 	run := say(ctx, t, mac, ada.ID, "message-1", "Hi")
 	watching := observe(ctx, t, mac, run.RunID, client.Latest(), isText("Hello ")).connected(ctx)
 	release(ctx, t, gate)
@@ -97,7 +94,6 @@ func TestHostedAssistantReplySurvivesDisconnectRetryAndRestart(t *testing.T) {
 	}
 	mac.CloseIdleConnections()
 
-	// Reopened, it finds the turn still working and adopts it by resending.
 	reopened := remoteClient(t, h.base, device)
 	if view := readChat(ctx, t, reopened, ada.ID); view.ID != run.ConversationID || len(view.Turns) != 1 ||
 		view.Turns[0].Prompt != "Hi" || view.Turns[0].Outcome != runtime.OutcomeUnfinished {
@@ -116,7 +112,6 @@ func TestHostedAssistantReplySurvivesDisconnectRetryAndRestart(t *testing.T) {
 		wantCode(t, when+": another assistant", conflict, wire.CodeRequestConflict)
 	}
 	conflicts("while working", reopened)
-	// Another device's request IDs are its own, so this is a competing turn.
 	_, err = remoteClient(t, h.base, other).SendAssistantChat(ctx, ada.ID, message)
 	wantCode(t, "competing turn", err, wire.CodeConversationBusy)
 
@@ -246,7 +241,7 @@ func TestHostedAssistantLeavesProjectWorkRunningUntilHostShutdown(t *testing.T) 
 	mac := remoteClient(t, h.base, e.pairDevice(ctx, "mac"))
 	run := say(ctx, t, mac, ada.ID, "plant", "Plant the garden")
 	for range 3 {
-		receive(ctx, t, e.f.dispatched) // the last is the project work
+		receive(ctx, t, e.f.dispatched)
 	}
 	if stopped, stopErr := mac.StopAssistantChat(ctx, ada.ID); stopErr != nil || len(stopped) != 0 {
 		t.Fatalf("stop after the turn = %s, %v; want the project work left alone", dump(stopped), stopErr)
@@ -294,7 +289,6 @@ func TestHostedAssistantRefusals(t *testing.T) {
 	_, err = mac.Start(ctx, wire.StartRequest{RequestID: runtime.AssistantChatRequestPrefix + "x", Prompt: "Hi"})
 	wantCode(t, "reserved request ID", err, wire.CodeInvalidRequest)
 
-	// A turn another process owns is not this host's to stop.
 	done := make(chan error, 1)
 	go func() {
 		_, chatErr := e.runtime(runtime.Seams{}).AssistantChat(ctx, ada.ID, "Hi", runtime.AgentRunOptions{})
@@ -340,14 +334,14 @@ func TestStoppingAnAssistantCatchesATurnNotYetAccepted(t *testing.T) {
 	sent, stopped := make(chan struct{}), make(chan error, 1)
 	go func() {
 		defer close(sent)
-		_, _ = mac.SendAssistantChat(ctx, ada.ID, wire.AssistantChatRequest{RequestID: "one", Prompt: "Work"}) // refused or cancelled
+		_, _ = mac.SendAssistantChat(ctx, ada.ID, wire.AssistantChatRequest{RequestID: "one", Prompt: "Work"})
 	}()
 	receive(ctx, t, entered)
 	go func() {
 		_, err := mac.StopAssistantChat(ctx, ada.ID)
 		stopped <- err
 	}()
-	next(ctx, t, runs) // the host cancelled the starting turn
+	next(ctx, t, runs)
 	close(proceed)
 	if err := receive(ctx, t, stopped); err != nil {
 		t.Fatal(err)

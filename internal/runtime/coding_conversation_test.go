@@ -95,7 +95,6 @@ func TestCodingConversationRefusesUnavailableMachine(t *testing.T) {
 func TestCodingConversationPinsResolvedMachineAcrossOrdinaryResume(t *testing.T) {
 	h := newComputerHost(t)
 	pairedID := h.connectNative(t, "coding-target", t.TempDir(), nil)
-	// Keep the fixture's Unix socket short (macOS limits paths to 103 bytes).
 	data, err := os.MkdirTemp("", "s") //nolint:usetesting // Keep the socket path below the macOS limit.
 	if err != nil {
 		t.Fatal(err)

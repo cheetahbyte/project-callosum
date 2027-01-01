@@ -13,15 +13,11 @@ import (
 )
 
 var (
-	// ErrEventRuleNotFound means the rule is absent from this workspace.
 	ErrEventRuleNotFound = errors.New("no event rule with that ID in this workspace")
-	// ErrEventChanged refuses a different payload under a previously recorded key.
-	ErrEventChanged = errors.New("the event key was already used for a different event")
-	// ErrJobEndingUnknown means no reliable job outcome was recorded.
-	ErrJobEndingUnknown = errors.New("the job lost its owner, so how it ended is unknown")
+	ErrEventChanged      = errors.New("the event key was already used for a different event")
+	ErrJobEndingUnknown  = errors.New("the job lost its owner, so how it ended is unknown")
 )
 
-// Event dispositions describe a single delivery attempt.
 const (
 	EventUnmatched = "unmatched"
 	EventMatched   = "matched"
@@ -30,19 +26,16 @@ const (
 	EventStarted   = "started"
 )
 
-// EventRule matches a set of sources to one workspace responsibility.
 type EventRule struct {
 	ID, ResponsibilityID, Kind, Subject string
 	Sources                             []string
 	CreatedAt                           time.Time
 }
 
-// AssistantEvent is a normalized report keyed within its source.
 type AssistantEvent struct {
 	Source, Kind, Subject, Key, Link, Summary string
 }
 
-// EventDelivery records the result of matching an event to a rule.
 type EventDelivery struct {
 	AssistantEvent
 	ID                                  int64
@@ -76,7 +69,6 @@ func (s *Store) eventTx(ctx context.Context, op string, fn func(tx *sql.Tx, now 
 	return nil
 }
 
-// AddEventRule registers a rule for an active responsibility in this workspace.
 func (s *Store) AddEventRule(ctx context.Context, workspace string, rule EventRule) (EventRule, error) {
 	err := s.eventTx(ctx, "add event rule", func(tx *sql.Tx, now int64) error {
 		if _, err := activeResponsibility(ctx, sqldb.New(tx), workspace, rule.ResponsibilityID); err != nil {
@@ -100,7 +92,6 @@ func (s *Store) AddEventRule(ctx context.Context, workspace string, rule EventRu
 	return rule, nil
 }
 
-// RemoveEventRule prevents new admissions without cancelling accepted runs.
 func (s *Store) RemoveEventRule(ctx context.Context, workspace, id string) error {
 	return s.eventTx(ctx, "remove event rule", func(tx *sql.Tx, _ int64) error {
 		res, err := tx.ExecContext(ctx, `DELETE FROM assistant_event_rules WHERE workspace = ? AND id = ?`, workspace, id)
@@ -115,7 +106,6 @@ func (s *Store) RemoveEventRule(ctx context.Context, workspace, id string) error
 	})
 }
 
-// EventRules lists the rules in this workspace in creation order.
 func (s *Store) EventRules(ctx context.Context, workspace string) (out []EventRule, err error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT r.id, r.responsibility_id, r.kind, r.subject, r.created_at, s.source
 FROM assistant_event_rules r JOIN assistant_event_rule_sources s ON s.rule_id = r.id
@@ -144,7 +134,6 @@ WHERE r.workspace = ? ORDER BY r.created_at, r.id, s.source`, workspace)
 	return out, nil
 }
 
-// RecordEvent matches a source event and stores its deliveries together.
 func (s *Store) RecordEvent(ctx context.Context, workspace string, e AssistantEvent) ([]EventDelivery, error) {
 	var out []EventDelivery
 	changed := false
@@ -219,7 +208,6 @@ WHERE r.workspace = ? AND s.source = ? AND r.kind = ? AND r.subject IN ('', ?) O
 	return out, nil
 }
 
-// EarlierEventPending reports whether a recent delivery of this trigger is awaiting admission.
 func (s *Store) EarlierEventPending(ctx context.Context, d EventDelivery, since time.Time) (bool, error) {
 	var pending bool
 	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM assistant_event_deliveries
@@ -230,7 +218,6 @@ WHERE trigger_id = ? AND id < ? AND disposition = 'matched' AND delivered_at > ?
 	return pending, nil
 }
 
-// BeginEventWork records a trigger for a matching event rule.
 func (s *Store) BeginEventWork(ctx context.Context, workspace, ruleID, id, triggerID, requestID string) (WorkBrief, error) {
 	var active bool
 	if err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM assistant_event_rules WHERE workspace = ? AND id = ?)`, workspace, ruleID).Scan(&active); err != nil {
@@ -242,7 +229,6 @@ func (s *Store) BeginEventWork(ctx context.Context, workspace, ruleID, id, trigg
 	return s.BeginAssistantWork(ctx, workspace, id, triggerID, requestID)
 }
 
-// SettleEvent records the outcome of an admission attempt.
 func (s *Store) SettleEvent(ctx context.Context, id int64, disposition, reason string) error {
 	return s.eventTx(ctx, "settle event", func(tx *sql.Tx, _ int64) error {
 		_, err := tx.ExecContext(ctx, `UPDATE assistant_event_deliveries SET disposition = ?, reason = ? WHERE id = ?`, disposition, reason, id)
@@ -250,7 +236,6 @@ func (s *Store) SettleEvent(ctx context.Context, id int64, disposition, reason s
 	})
 }
 
-// EventDeliveries lists recent attempts in this workspace, newest first.
 func (s *Store) EventDeliveries(ctx context.Context, workspace string, limit int) (out []EventDelivery, err error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT d.id, e.source, e.kind, e.subject, e.dedupe_key, e.link, e.summary,
     d.rule_id, d.responsibility_id, d.trigger_id, d.disposition, d.reason, d.delivered_at,
@@ -280,7 +265,6 @@ WHERE e.workspace = ? ORDER BY d.id DESC LIMIT ?`, workspace, limit)
 	return out, nil
 }
 
-// ReleasedJob checks for a recorded job ending and its originating request.
 func (s *Store) ReleasedJob(ctx context.Context, workspace, id string) (rec JobRecord, requestID string, released bool, err error) {
 	if rec, err = s.Job(ctx, workspace, id); err != nil {
 		return rec, "", false, err

@@ -7,10 +7,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/mcp"
 )
 
-// MCPServer performs a run's mcp_list and mcp_call tools. *mcp.Client and
-// *mcp.ServerSet implement it. The JSON report carries a status that decides
-// the call's outcome and effect.
-// Handle must honor ctx.
 type MCPServer interface {
 	Handle(ctx context.Context, name string, args json.RawMessage) (string, error)
 }
@@ -46,8 +42,6 @@ func requiredMCPServer() field {
 	return f
 }
 
-// withMCP adds the schemas for the attached client without changing the
-// legacy single-file schema or the rest of the run's tools.
 func withMCP(tools toolset, server MCPServer) toolset {
 	if _, named := server.(*mcp.ServerSet); !named {
 		return extend(tools, mcpListSpec, mcpCallSpec)
@@ -63,10 +57,6 @@ func withMCP(tools toolset, server MCPServer) toolset {
 	)
 }
 
-// mcpResult turns the report of a dispatched MCP call into the text the
-// model sees, whether it is an error, and the outcome. It records the
-// status, the listed tool and truncation in info. A result that is
-// not a report counts as unknown: the call may have taken effect.
 func mcpResult(ctx context.Context, res string, err error, info *ToolInfo) (string, bool, ToolOutcome) {
 	var r struct {
 		Status    string `json:"status"`

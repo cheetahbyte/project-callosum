@@ -23,11 +23,8 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-// Synthetic fixtures only: temporary directories and a scripted loopback hub.
-
 const remoteWorkspace = "docs"
 
-// computerHost is a runtime wired to a Computer hub on loopback.
 type computerHost struct {
 	rt        *runtime.Runtime
 	hub       *computer.Hub
@@ -57,7 +54,6 @@ func newComputerHost(t *testing.T) *computerHost {
 	return &computerHost{rt: rt, hub: hub, addr: ln.Addr().String(), workspace: workspace}
 }
 
-// pair pairs a new Computer and returns its ID and state directory.
 func (h *computerHost) pair(t *testing.T, name string) (id, stateDir string) {
 	t.Helper()
 	token, err := h.hub.NewPairing(name, h.addr, time.Minute)
@@ -85,8 +81,6 @@ func (h *computerHost) awaitConnected(t *testing.T, id string, want bool) {
 	}
 }
 
-// startAgent runs the real Computer process logic over dir, exposed as the
-// workspace "docs", until the test ends.
 func (h *computerHost) startAgent(t *testing.T, id, stateDir, dir string) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
@@ -100,16 +94,14 @@ func (h *computerHost) startAgent(t *testing.T, id, stateDir, dir string) {
 	h.awaitConnected(t, id, true)
 }
 
-// peer is a scripted Computer: it registers like a real one but answers
-// operations as the test says. It records every operation frame it receives.
 type peer struct {
 	t         *testing.T
 	h         *computerHost
 	id        string
 	state     string
-	drop      bool // close the connection on receiving an operation
-	brokenAck bool // send ok without an edit result
-	edit      bool // advertise fs.edit
+	drop      bool
+	brokenAck bool
+	edit      bool
 	ops       chan computer.Frame
 	n         atomic.Int32
 	mu        sync.Mutex
@@ -122,7 +114,6 @@ func (h *computerHost) newPeer(t *testing.T, name string, drop bool) *peer {
 	return &peer{t: t, h: h, id: id, state: state, drop: drop, ops: make(chan computer.Frame, 16)}
 }
 
-// connect dials and registers once; it returns when the hub shows it connected.
 func (p *peer) connect() {
 	p.t.Helper()
 	ident, err := computer.LoadOrCreateIdentity(p.state, "peer")
@@ -189,8 +180,6 @@ func (p *peer) awaitOp(t *testing.T) computer.Frame {
 	}
 }
 
-// remoteRun runs one durable, retained run against the selected computer
-// whose scripted model makes one call per entry of names and args.
 func remoteRun(t *testing.T, h *computerHost, computerID string, gateway *scripted) (inference.Result, runtime.Accepted, error) {
 	t.Helper()
 	var seen events
@@ -205,7 +194,6 @@ func remoteRun(t *testing.T, h *computerHost, computerID string, gateway *script
 	return res, acc, err
 }
 
-// toolResults is the text of every tool message of req.
 func toolResults(req wire.Request) string {
 	var b strings.Builder
 	for _, m := range req.Messages {
@@ -348,7 +336,6 @@ func TestDisconnectMidOperationIsInterruptedAndNeverReplayed(t *testing.T) {
 		t.Errorf("model was not told the operation was interrupted: %q", got)
 	}
 
-	// The Computer comes back: nothing is replayed.
 	p.drop = false
 	p.connect()
 	time.Sleep(300 * time.Millisecond)
@@ -418,7 +405,7 @@ func hasOperation(rec runtime.RunRecord, id string) bool {
 
 func TestUnavailableComputerNeverFallsBackToAnotherOrTheLocalWorkspace(t *testing.T) {
 	h := newComputerHost(t)
-	absent := h.newPeer(t, "absent-box", false) // paired, never connects
+	absent := h.newPeer(t, "absent-box", false)
 	other := h.newPeer(t, "other-box", false)
 	other.connect()
 	gateway := newScripted(t, func(n int, _ wire.Request) string {
@@ -427,7 +414,6 @@ func TestUnavailableComputerNeverFallsBackToAnotherOrTheLocalWorkspace(t *testin
 		}
 		return answer("unavailable")
 	})
-	// A local file of the same name must not be served instead.
 	if err := os.WriteFile(filepath.Join(h.workspace, "notes.txt"), []byte("LOCAL-FALLBACK"), 0o600); err != nil {
 		t.Fatal(err)
 	}

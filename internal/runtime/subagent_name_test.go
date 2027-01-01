@@ -7,7 +7,6 @@ import (
 )
 
 func TestSubagentNameIsReadableStableAndVaried(t *testing.T) {
-	// Saved delegates keep their names across versions.
 	const id = "f0540a31d34cb58f56c045ba33b06923"
 	if got, want := subagentName(id), "bold-jaguar"; got != want {
 		t.Errorf("name = %q, want %q", got, want)

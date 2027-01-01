@@ -1,6 +1,5 @@
 package inference
 
-// SessionStart is the assistant's requested assignment, not an accepted run.
 type SessionStart struct {
 	Project      string `json:"project"`
 	Instructions string `json:"instructions"`
@@ -29,7 +28,6 @@ func sessionFields(fields ...field) []field {
 	)
 }
 
-// SessionControl addresses one previously linked coding conversation.
 type SessionControl struct {
 	Action       string `json:"action"`
 	Conversation string `json:"conversation_id"`

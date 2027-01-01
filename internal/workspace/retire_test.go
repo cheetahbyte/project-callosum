@@ -904,7 +904,6 @@ func TestAFailedReattachmentCanBeRepeated(t *testing.T) {
 	f.wantHead(t, f.Path, "feature", f.Tip)
 }
 
-// oldGit puts a git first on PATH that does not know the update-ref command.
 func oldGit(t *testing.T, command string) {
 	t.Helper()
 	installed, err := exec.LookPath("git")

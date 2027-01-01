@@ -11,7 +11,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/hosted/wire"
 )
 
-// LocalHosts reads answering private checkout sockets without starting a runtime.
 func LocalHosts(ctx context.Context, dataDir string) []wire.HostInfo {
 	if !filepath.IsAbs(dataDir) {
 		return nil

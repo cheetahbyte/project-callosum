@@ -22,8 +22,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/remote"
 )
 
-// runtime is a fixture: a registry and certificate in a temporary
-// directory, serving on loopback.
 type runtime struct {
 	registry    *remote.Registry
 	path        string
@@ -50,8 +48,6 @@ func newRuntime(t *testing.T) *runtime {
 	return &runtime{registry: registry, path: path, cert: cert, fingerprint: fingerprint}
 }
 
-// pair enrolls a client the way a host would: the token from the registry,
-// the fingerprint from the runtime's certificate.
 func (r *runtime) pair(t *testing.T, name string) remote.Enrollment {
 	t.Helper()
 	enrollment, err := r.registry.Pair(name)
@@ -62,8 +58,6 @@ func (r *runtime) pair(t *testing.T, name string) remote.Enrollment {
 	return enrollment
 }
 
-// serve serves handler on a loopback port, over TLS unless config is nil,
-// and returns its base URL.
 func serve(t *testing.T, handler http.Handler, config *tls.Config) string {
 	t.Helper()
 	listener, err := remote.Listen(t.Context(), "127.0.0.1:0", config)
@@ -73,7 +67,7 @@ func serve(t *testing.T, handler http.Handler, config *tls.Config) string {
 	server := &http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
-		ErrorLog:          log.New(io.Discard, "", 0), // refused handshakes are expected
+		ErrorLog:          log.New(io.Discard, "", 0),
 	}
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(func() { _ = server.Close() })
@@ -110,7 +104,7 @@ func newRequest(t *testing.T, method, url string) *http.Request {
 
 type response struct {
 	status int
-	code   string // refusal code, if any
+	code   string
 	body   string
 }
 
@@ -130,11 +124,10 @@ func do(t *testing.T, client *http.Client, req *http.Request) response {
 			Code string `json:"code"`
 		} `json:"error"`
 	}
-	_ = json.Unmarshal(body, &refusal) // not every body is a refusal
+	_ = json.Unmarshal(body, &refusal)
 	return response{status: resp.StatusCode, code: refusal.Error.Code, body: string(body)}
 }
 
-// whoami accepts a command and reports the actor.
 func whoami(registry *remote.Registry, accepted *atomic.Int32) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		err := registry.Accept(req.Context(), func() error {
@@ -168,7 +161,7 @@ func TestPairedClientReachesTheRuntimeOverPinnedTLS(t *testing.T) {
 func TestCredentialIsNotSentToAServerWithAnotherCertificate(t *testing.T) {
 	r := newRuntime(t)
 	enrollment := r.pair(t, "laptop")
-	impostor := newRuntime(t) // same software, different certificate
+	impostor := newRuntime(t)
 
 	var requests atomic.Int32
 	var authorization atomic.Value
@@ -266,7 +259,6 @@ func TestRequestsWithoutAValidCredentialNeverReachTheRuntime(t *testing.T) {
 	id, secret, _ := strings.Cut(strings.TrimPrefix(enrollment.Token, "cal1."), ".")
 	_, otherSecret, _ := strings.Cut(strings.TrimPrefix(other.Token, "cal1."), ".")
 
-	// A transport that trusts the pinned certificate but adds no header.
 	bare := &http.Client{Transport: &http.Transport{TLSClientConfig: pinOnly(t, r)}}
 	t.Cleanup(bare.CloseIdleConnections)
 
@@ -320,8 +312,6 @@ func TestRequestsWithoutAValidCredentialNeverReachTheRuntime(t *testing.T) {
 	}
 }
 
-// pinOnly returns a TLS configuration that trusts only the runtime's
-// certificate, for a client that sends exactly the headers a test chooses.
 func pinOnly(t *testing.T, r *runtime) *tls.Config {
 	t.Helper()
 	leaf, err := x509.ParseCertificate(r.cert.Certificate[0])
@@ -346,7 +336,6 @@ func TestRevocationClosesOpenStreamsAndRefusesNewRequests(t *testing.T) {
 	phone := httpClient(t, r.pair(t, "phone"))
 	laptop := httpClient(t, r.pair(t, "laptop"))
 
-	// open starts a stream and waits until the runtime is serving it.
 	open := func(resp *http.Response, err error) *bufio.Reader {
 		if err != nil {
 			t.Fatal(err)
@@ -373,7 +362,6 @@ func TestRevocationClosesOpenStreamsAndRefusesNewRequests(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The revoked client's stream ends without the client doing anything.
 	if rest, err := io.ReadAll(phoneStream); err != nil || len(rest) != 0 {
 		t.Fatalf("revoked stream ended with %q, %v; want a clean end", rest, err)
 	}
@@ -385,8 +373,6 @@ func TestRevocationClosesOpenStreamsAndRefusesNewRequests(t *testing.T) {
 		t.Fatalf("revoked credential got %d %q, want 401 revoked", got.status, got.code)
 	}
 
-	// The other client's stream was still open: it ends only when that
-	// client leaves, and its credential still works.
 	closeLaptop()
 	if got := <-causes; got != "laptop: "+context.Canceled.Error() {
 		t.Fatalf("second stream to end = %q, want the laptop's, by its own close", got)
@@ -450,10 +436,9 @@ func TestRevocationWaitsForACommandBeingAcceptedAndKeepsIt(t *testing.T) {
 			close(committing)
 			<-finish
 			note("accepted")
-			// Accepted work belongs to the runtime, not to the request.
 			work := context.WithoutCancel(req.Context())
 			go func() {
-				<-req.Context().Done() // outlive the revocation
+				<-req.Context().Done()
 				workDone <- work.Err()
 			}()
 			return nil
@@ -554,7 +539,7 @@ func TestPairingRefusesReusedAndInvalidNames(t *testing.T) {
 	}
 
 	for _, name := range []string{
-		"phone", // revoked names stay taken: actors say client:phone
+		"phone",
 		"Phone",
 		"",
 		"two words",
@@ -644,7 +629,6 @@ func TestCertificateIsStableAcrossRestartsAndKeyIsPrivate(t *testing.T) {
 		t.Fatalf("key mode = %v, want 0600", info.Mode().Perm())
 	}
 
-	// A lost key is reported, not papered over with a new identity.
 	if err := os.Remove(keyPath); err != nil {
 		t.Fatal(err)
 	}

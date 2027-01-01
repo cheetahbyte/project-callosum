@@ -9,7 +9,6 @@ import (
 
 type Keys struct{}
 
-// New fails closed when protected custody is not supported.
 func New() (*Keys, error) { return nil, ErrUnavailable }
 
 func (*Keys) Create(context.Context) (string, error) { return "", ErrUnavailable }

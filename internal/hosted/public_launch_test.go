@@ -28,7 +28,6 @@ func commandBinary(t *testing.T) string {
 	return exe
 }
 
-// stopLaunched ends the host serving opts, if any, and waits until it is gone.
 func stopLaunched(t *testing.T, opts callosum.Options) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), testLimit)

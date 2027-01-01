@@ -9,30 +9,26 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/history/internal/sqldb"
 )
 
-// AssistantAvatar is an assistant's chosen look. The runtime validates it.
 type AssistantAvatar struct {
 	Shape, Material, Color string
 	Custom                 *CustomAvatar
 }
 
-// CustomAvatar holds original geometry. ID and Name describe the art, never the assistant.
 type CustomAvatar struct {
-	Version        int        `json:"version,omitzero"` // 2 for Bot Mascot v2, absent for the original form
-	ID             string     `json:"id,omitzero"`      // version 2 only
-	Name           string     `json:"name"`
-	Body           AvatarBody `json:"body"`
-	Eyes           AvatarEyes `json:"eyes"`
-	*AvatarDetails            // version 2 only; nil without any of its fields
+	Version int        `json:"version,omitzero"`
+	ID      string     `json:"id,omitzero"`
+	Name    string     `json:"name"`
+	Body    AvatarBody `json:"body"`
+	Eyes    AvatarEyes `json:"eyes"`
+	*AvatarDetails
 }
 
-// AvatarDetails are the optional colors and markings of a version 2 avatar.
 type AvatarDetails struct {
 	Palette  map[string]string `json:"palette,omitzero"`
 	Features []AvatarFeature   `json:"features,omitzero"`
 	Mouth    *AvatarMouth      `json:"mouth,omitzero"`
 }
 
-// AvatarFeature is a shape painted on the body in a palette color, or "body".
 type AvatarFeature struct {
 	ID    string   `json:"id"`
 	Path  string   `json:"path"`
@@ -40,19 +36,16 @@ type AvatarFeature struct {
 	Raise *float64 `json:"raise,omitzero"`
 }
 
-// AvatarMouth is placed by the midpoint between its corners.
 type AvatarMouth struct {
 	X     float64 `json:"x"`
 	Y     float64 `json:"y"`
 	Width float64 `json:"width"`
 }
 
-// AvatarBody is a silhouette on a 100-square canvas.
 type AvatarBody struct {
 	Path string `json:"path"`
 }
 
-// AvatarEyes positions the midpoint of the pair on the same canvas.
 type AvatarEyes struct {
 	X       float64 `json:"x"`
 	Y       float64 `json:"y"`
@@ -61,18 +54,15 @@ type AvatarEyes struct {
 }
 
 const (
-	// AvatarFile is the optional editable design in the assistant workspace.
 	AvatarFile         = "avatar.json"
 	avatarSnapshot     = ".avatar.last-valid.json"
 	maxAvatarFileBytes = 32 << 10
 )
 
-// ReadAvatarFile reads the live design without following links.
 func (s *Store) ReadAvatarFile(id string) (string, error) {
 	return s.readAvatarFile(id, AvatarFile)
 }
 
-// ReadAvatarSnapshot reads the recovery design without following links.
 func (s *Store) ReadAvatarSnapshot(id string) (string, error) {
 	return s.readAvatarFile(id, avatarSnapshot)
 }
@@ -90,8 +80,6 @@ func (s *Store) readAvatarFile(id, name string) (string, error) {
 	return text, nil
 }
 
-// SaveAvatarFile atomically replaces the live design of an active assistant.
-// definition has already been validated by the runtime.
 func (s *Store) SaveAvatarFile(ctx context.Context, id, definition string) error {
 	return s.writeTx(ctx, "save avatar file", func(q *sqldb.Queries, _ int64) error {
 		if _, err := getActiveAssistant(ctx, q, id); err != nil {
@@ -110,7 +98,6 @@ func (s *Store) SaveAvatarFile(ctx context.Context, id, definition string) error
 	})
 }
 
-// SeedAvatarFile migrates an older look without replacing anything already on disk.
 func (s *Store) SeedAvatarFile(id, definition string) error {
 	dir, err := s.assistantRoot(id, true)
 	if err != nil {
@@ -123,8 +110,6 @@ func (s *Store) SeedAvatarFile(id, definition string) error {
 	return nil
 }
 
-// CacheAvatarFile remembers a validated definition for recovery. A slower reader
-// must not overwrite the snapshot after another reader has seen a newer edit.
 func (s *Store) CacheAvatarFile(ctx context.Context, id, definition string) error {
 	return s.writeTx(ctx, "cache avatar file", func(_ *sqldb.Queries, _ int64) error {
 		dir, err := s.assistantRoot(id, false)
@@ -142,8 +127,6 @@ func (s *Store) CacheAvatarFile(ctx context.Context, id, definition string) erro
 	})
 }
 
-// LegacyAvatar returns the SQLite design from before avatar files. New designs
-// never update this row; it is only a migration source.
 func (s *Store) LegacyAvatar(ctx context.Context, id string) (AssistantAvatar, bool, error) {
 	r, err := s.q.LegacyAssistantAvatar(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {

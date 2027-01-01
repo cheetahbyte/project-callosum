@@ -8,17 +8,10 @@ import (
 	"sync"
 )
 
-// CheckoutFamily lists the canonical working-tree roots in dir's local Git
-// family. Without Git discovery it stays in dir. Stale registrations are
-// not enough to authorize reading another workspace's history.
 func CheckoutFamily(ctx context.Context, dir string) ([]string, error) {
 	return CheckoutFamilyMatching(ctx, dir, nil)
 }
 
-// CheckoutFamilyMatching is like CheckoutFamily, except that when match is
-// non-nil it only validates and returns candidate roots for which match(root)
-// reports true. Skipping candidates that hold no history avoids spawning a Git
-// probe per unused worktree while still authorizing every returned root.
 func CheckoutFamilyMatching(ctx context.Context, dir string, match func(root string) bool) ([]string, error) {
 	common, err := git(ctx, dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	if err != nil {

@@ -8,7 +8,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 )
 
-// Responsibility routing refusals are safe to match with errors.Is.
 var (
 	ErrResponsibilityNoConversation    = history.ErrResponsibilityNoConversation
 	ErrResponsibilityAmbiguous         = history.ErrResponsibilityAmbiguous
@@ -16,18 +15,12 @@ var (
 	ErrResponsibilityOwnershipConflict = history.ErrResponsibilityOwnershipConflict
 )
 
-// ResponsibilityFollowUpOptions chooses a model configuration and observes
-// the new run using the same rules as Run.
 type ResponsibilityFollowUpOptions struct {
-	Model inference.Config
-	// RequestID deduplicates a resend of the same responsibility, prompt and model choice.
+	Model     inference.Config
 	RequestID string
 	Observe   func(Event)
 }
 
-// FollowUpResponsibility continues the latest accepted conversation started
-// for the exact responsibility ID in this workspace. It never starts a
-// different conversation or converts the message to a side question or steering.
 func (rt *Runtime) FollowUpResponsibility(ctx context.Context, id, prompt string, opt ResponsibilityFollowUpOptions) (AssistantWork, inference.Result, error) {
 	if opt.RequestID != "" && !ValidRequestID(opt.RequestID) {
 		return AssistantWork{}, inference.Result{}, &inference.InputError{Field: "request", Message: "the request ID is invalid"}

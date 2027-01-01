@@ -14,7 +14,6 @@ import (
 	"github.com/cheetahbyte/soma/pkg/wire"
 )
 
-// fixtureGit runs git in dir, isolated from the developer's configuration.
 func fixtureGit(t *testing.T, dir string, args ...string) string {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), "git", append([]string{"-C", dir, "-c", "commit.gpgsign=false"}, args...)...) //nolint:gosec // Fixture git with test-controlled arguments.
@@ -28,7 +27,6 @@ func fixtureGit(t *testing.T, dir string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// commitFixture makes dir a synthetic repository with one commit.
 func commitFixture(t *testing.T, dir string) {
 	t.Helper()
 	fixtureGit(t, dir, "init", "-q", "-b", "main")
@@ -39,10 +37,6 @@ func commitFixture(t *testing.T, dir string) {
 	fixtureGit(t, dir, "commit", "-q", "-m", "initial")
 }
 
-// While an agent run works in a checkout, the runtime creates a second,
-// clean linked checkout of the same commit under its data directory. A
-// second agent run there is admitted and writes only there, and its
-// conversation belongs to that checkout, not the busy one.
 func TestCreatedWorkspaceTakesASecondAssignmentWhileTheSourceIsBusy(t *testing.T) {
 	rt, source, dataDir := host(t, runtime.Seams{})
 	commitFixture(t, source)
@@ -99,8 +93,6 @@ func TestCreatedWorkspaceTakesASecondAssignmentWhileTheSourceIsBusy(t *testing.T
 	}
 }
 
-// A workspace given through a symbolic link is created from, and named as,
-// the directory it resolves to, the key its conversations are bound to.
 func TestCreateWorkspaceNamesTheResolvedSource(t *testing.T) {
 	_, source, dataDir := host(t, runtime.Seams{})
 	commitFixture(t, source)
@@ -114,8 +106,6 @@ func TestCreateWorkspaceNamesTheResolvedSource(t *testing.T) {
 	}
 }
 
-// A workspace that is not in a Git repository, or a runtime without a
-// usable data directory, creates nothing.
 func TestCreateWorkspaceRefusesWithoutRepositoryOrDataDir(t *testing.T) {
 	rt, source, dataDir := host(t, runtime.Seams{})
 	if _, err := rt.CreateWorkspace(t.Context(), ""); err == nil {

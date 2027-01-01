@@ -12,26 +12,22 @@ import (
 
 const preferencesTimeout = 3 * time.Second
 
-// CatalogModel identifies a target and its supported explicit efforts.
 type CatalogModel struct {
 	Upstream string   `json:"upstream"`
 	ID       string   `json:"id"`
 	Efforts  []string `json:"efforts"`
 }
 
-// CatalogFailure describes one upstream that could not be listed.
 type CatalogFailure struct {
 	Upstream string `json:"upstream"`
 	Message  string `json:"message"`
 }
 
-// CatalogGroup holds either models or a safe failure message for one upstream.
 type CatalogGroup struct {
 	CatalogFailure
 	Models []CatalogModel
 }
 
-// Preferences are the defaults of a Soma account, each "" without one.
 type Preferences struct {
 	Upstream string `json:"upstream"`
 	Model    string `json:"model"`
@@ -57,8 +53,6 @@ func ReadPreferences(ctx context.Context, cfg Config) (p Preferences, ok bool) {
 	return p, true
 }
 
-// Discover shares one deadline across the whole lookup. Keep results in
-// upstream order regardless of which request finishes first.
 func Discover(ctx context.Context, cfg Config) ([]CatalogGroup, string) {
 	if err := ValidateConnection(cfg); err != nil {
 		return nil, err.Error()
@@ -123,7 +117,6 @@ func discoverGroup(ctx context.Context, cfg Config) CatalogGroup {
 			g.Message = "Soma returned an invalid model name"
 			return g
 		}
-		// Match CheckEffort, which uses the first entry for a model ID.
 		if !seen[m.ID] {
 			g.Models = append(g.Models, CatalogModel{Upstream: cfg.Upstream, ID: m.ID, Efforts: supportedEfforts(m)})
 			seen[m.ID] = true

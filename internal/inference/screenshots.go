@@ -14,8 +14,6 @@ const (
 	screenshotOmitted = "[Callosum: this older screenshot was omitted to save context. Take a new one to see the current state.]"
 )
 
-// screenshots holds the screenshots in a run's context, in memory only, by
-// blob name. The zero value is ready to use.
 type screenshots struct {
 	n    int
 	data map[string][]byte

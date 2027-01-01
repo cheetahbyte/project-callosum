@@ -41,7 +41,7 @@ func TestUncertainDispatchIsSentOnce(t *testing.T) {
 				t.Error("adapter did not issue just a hosted start without browser credentials")
 			}
 			requests.Add(1)
-			panic(http.ErrAbortHandler) // The host received the request, but the reply vanished.
+			panic(http.ErrAbortHandler)
 		}),
 	}
 	t.Cleanup(func() { _ = host.Close() })

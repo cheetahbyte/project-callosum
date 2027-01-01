@@ -80,7 +80,7 @@ func TestCheckEffortAgainstTheCatalog(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		model, effort string
-		want          string // "" when supported, else text the refusal holds
+		want          string
 	}{
 		{"any-level", "xhigh", ""},
 		{"any-level", "off", ""},

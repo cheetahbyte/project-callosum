@@ -7,7 +7,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/history/internal/sqldb"
 )
 
-// Progress is what a run is doing and when its work history last changed.
 type Progress struct {
 	Tool, Action   string
 	Requesting     bool

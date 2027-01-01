@@ -1,5 +1,3 @@
-// Package computercli pairs outbound Computers and selects one of
-// their exposed Workspaces for a foreground Callosum agent run.
 package computercli
 
 import (
@@ -61,7 +59,6 @@ func Run(args []string, in io.Reader, out, diag io.Writer) int {
 	return Legacy(args, in, out, diag)
 }
 
-// Legacy accepts argv from installed callosum-computer services.
 func Legacy(args []string, in io.Reader, out, diag io.Writer) int {
 	if len(args) == 2 && (args[0] == "runtime" || args[0] == "computer") && (args[1] == "--help" || args[1] == "-h" || args[1] == "help") {
 		args = args[1:]

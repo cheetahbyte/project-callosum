@@ -82,7 +82,7 @@ esac
 type fixture struct {
 	*testing.T
 	m    *manager
-	dir  string // the stand-in's state
+	dir  string
 	home string
 }
 
@@ -193,7 +193,7 @@ func onBoth(t *testing.T, test func(*fixture)) {
 func TestLifecycle(t *testing.T) {
 	onBoth(t, func(f *fixture) {
 		job := f.runtimeJob("check out")
-		id := Job{Role: job.Role, Directory: job.Directory, DataDir: job.DataDir} // what other commands know
+		id := Job{Role: job.Role, Directory: job.Directory, DataDir: job.DataDir}
 		before := f.must("status", id, false, false)
 		if after := f.must("install", job, true, true); after.Label != before.Label {
 			f.Errorf("label changed from %s to %s", before.Label, after.Label)
@@ -237,14 +237,12 @@ func TestInstallAgain(t *testing.T) {
 		job := f.hubJob("127.0.0.1:7001")
 		f.must("install", job, true, true)
 
-		// The same service keeps running: its process is not replaced.
 		f.write("pid", "77\n", 0o600)
 		f.must("install", job, true, true)
 		if f.read("pid") != "77\n" {
 			f.Error("an unchanged install restarted the service")
 		}
 
-		// Changed arguments reach the running service, under the same label.
 		f.must("install", f.hubJob("127.0.0.1:7002"), true, true)
 		if loaded := f.read("loaded"); !strings.Contains(loaded, "127.0.0.1:7002") || f.read("pid") == "77\n" {
 			f.Errorf("the service still runs its old definition:\n%s", loaded)
@@ -270,7 +268,6 @@ func TestIdentity(t *testing.T) {
 	if f.must("status", b, false, false).Label == first || f.must("status", other, false, false).Label == first {
 		t.Error("another checkout or data directory shares the service")
 	}
-	// A checkout that was deleted can still be uninstalled.
 	f.must("install", a, true, true)
 	if err := os.Remove(a.Directory); err != nil {
 		t.Fatal(err)
@@ -328,7 +325,6 @@ func TestForeignDefinitionIsLeftAlone(t *testing.T) {
 		f.write(rel, strings.Replace(f.readFile(path), "7001", "7009", 1), 0o600)
 		check("edited", "left as it is")
 
-		// The label is loaded from a file that is not ours.
 		if err := os.Remove(path); err != nil {
 			f.Fatal(err)
 		}
@@ -353,7 +349,6 @@ func TestSystemdStillRunsAForgottenUnit(t *testing.T) {
 	f := newFixture(t, "linux")
 	job := f.hubJob("127.0.0.1:7001")
 	f.must("install", job, true, true)
-	// Its file is gone and systemd was reloaded since.
 	for _, path := range []string{f.definition(job), filepath.Join(f.dir, "path")} {
 		if err := os.Remove(path); err != nil {
 			t.Fatal(err)
@@ -363,9 +358,6 @@ func TestSystemdStillRunsAForgottenUnit(t *testing.T) {
 	f.must("uninstall", job, false, false)
 }
 
-// A hub or runtime waits for what it needs by failing and starting again. A
-// connector retries its connections itself: when it exits with an error,
-// such as after every pairing was revoked, starting it again is no use.
 func TestRestartPolicy(t *testing.T) {
 	for goos, want := range map[string]struct{ failure, crash string }{
 		"darwin": {"<key>SuccessfulExit</key>\n\t\t<false/>", "<key>Crashed</key>\n\t\t<true/>"},
@@ -413,7 +405,7 @@ func TestManagerFailures(t *testing.T) {
 			f.Errorf("got %+v, want the status after the failure", s)
 		}
 		f.write("fail", "", 0o600)
-		f.must("install", job, true, true) // finishes the failed attempt
+		f.must("install", job, true, true)
 
 		f.write("fail", stop, 0o600)
 		if s := f.refused("uninstall", job, "stand-in refuses "+stop); !s.Installed || !s.Running {
@@ -547,7 +539,6 @@ func TestRefusedJobs(t *testing.T) {
 
 const awkward = `a b"c'd\e$HOME ${X} %h;<&>é`
 
-// awkwardConnector has characters in every value that a definition must escape.
 func awkwardConnector(f *fixture) Job {
 	f.Helper()
 	driver := f.mkdir("drivers " + awkward)
@@ -609,8 +600,6 @@ func plistStrings(t *testing.T, content, key string) []string {
 		}
 		start, ok := token.(xml.StartElement)
 		if !ok || start.Name.Local != "key" && start.Name.Local != "string" {
-			// A key of the outer dictionary ends the value; those in the
-			// environment are indented deeper.
 			continue
 		}
 		var text string
@@ -657,7 +646,6 @@ func TestSystemdDefinition(t *testing.T) {
 	}
 }
 
-// A temporary HOME must never lead to the account's real services.
 func TestOtherHomeIsRefused(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skip("without cgo, Linux takes the account's home from HOME")

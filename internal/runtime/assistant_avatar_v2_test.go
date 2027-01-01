@@ -21,7 +21,6 @@ func bearAvatar(t *testing.T) string {
 	return string(data)
 }
 
-// edited replaces exactly one occurrence, so a changed fixture can't turn a case into a no-op.
 func edited(t *testing.T, source, old, replacement string) string {
 	t.Helper()
 	if strings.Count(source, old) != 1 {

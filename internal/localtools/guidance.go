@@ -9,33 +9,27 @@ import (
 	"strings"
 )
 
-// GuidanceFile is the only project guidance file a Workspace reads: AGENTS.md
-// directly in its root. Parent directories are never consulted.
 const GuidanceFile = "AGENTS.md"
 
-// MaxGuidanceBytes is the largest guidance file that is loaded; a larger one
-// is skipped whole rather than cut.
 const MaxGuidanceBytes = 32 << 10
 
 const (
-	SkipAbsent     = "absent"      // no such file
-	SkipEmpty      = "empty"       // only whitespace
-	SkipTooLarge   = "too_large"   // over MaxGuidanceBytes
-	SkipNotText    = "not_text"    // not UTF-8 text without NUL bytes
-	SkipNotRegular = "not_regular" // a directory, FIFO, device or socket
-	SkipOutside    = "outside"     // resolves outside the Workspace, such as a symlink escape
-	SkipUnreadable = "unreadable"  // permission denied, closed Workspace or a read error
+	SkipAbsent     = "absent"
+	SkipEmpty      = "empty"
+	SkipTooLarge   = "too_large"
+	SkipNotText    = "not_text"
+	SkipNotRegular = "not_regular"
+	SkipOutside    = "outside"
+	SkipUnreadable = "unreadable"
 )
 
 // Guidance is the project guidance file of a Workspace. It is untrusted
 // content from the Workspace: it is advice, never a user instruction.
 type Guidance struct {
-	// Text is the exact file content when loaded, otherwise empty.
 	Text string
 	// Size and SHA256 describe the loaded file; they are safe to show.
-	Size   int64
-	SHA256 string
-	// Skipped is the reason the file was not loaded, or empty.
+	Size    int64
+	SHA256  string
 	Skipped string
 }
 

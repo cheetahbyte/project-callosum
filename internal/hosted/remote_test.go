@@ -1,9 +1,5 @@
 //go:build darwin || linux
 
-// Acceptance tests for paired remote clients: a real host serving its
-// socket and a loopback TLS listener with a pinned self-signed
-// certificate, a real client registry in a temporary directory, and real
-// clients on both. Runs are a gated RunFunc driven through channels.
 package hosted_test
 
 import (
@@ -35,12 +31,10 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-// gated is a RunFunc that starts a run only when the test releases it and
-// then reports what the test sends it. Drive one run at a time.
 type gated struct {
 	calls   atomic.Int32
-	entered chan struct{} // one value per call
-	begin   chan struct{} // one value lets one run start
+	entered chan struct{}
+	begin   chan struct{}
 	steps   chan inference.Event
 	acked   chan struct{}
 	end     chan struct{}
@@ -79,7 +73,6 @@ func (g *gated) run(ctx context.Context, _ string, obs inference.Observer) (infe
 	}
 }
 
-// text has the active run report each part once it did.
 func (g *gated) text(ctx context.Context, t *testing.T, parts ...string) {
 	t.Helper()
 	for _, p := range parts {
@@ -131,7 +124,6 @@ func TestServeRemoteRequiresListenerFromRemoteListen(t *testing.T) {
 		})
 	}
 
-	// Rejected inputs must leave the host free to serve a valid listener.
 	ln, err := remote.Listen(t.Context(), "127.0.0.1:0", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -218,7 +210,6 @@ func serveRemote(t *testing.T, opts hosted.Options, ropts hosted.RemoteOptions) 
 	return rh
 }
 
-// enroll pairs a client and returns its enrollment as the user carries it.
 func (rh *remoteHost) enroll(name string) remote.Enrollment {
 	rh.t.Helper()
 	e, err := rh.registry.Pair(name)
@@ -271,8 +262,6 @@ func next(ctx context.Context, t *testing.T, s *client.Subscription) wire.Server
 	return msg
 }
 
-// untilOutcome reads a run's messages to its outcome and returns its
-// frames.
 func untilOutcome(ctx context.Context, t *testing.T, s *client.Subscription, runID string) []wire.Frame {
 	t.Helper()
 	var frames []wire.Frame
@@ -327,7 +316,6 @@ func TestRemoteAndSocketClientsShareOneRun(t *testing.T) {
 		t.Fatalf("first run list = %s, want an empty one", dump(msg))
 	}
 
-	// A remote path names a file of the wrong machine.
 	_, err := laptop.Start(ctx, wire.StartRequest{RequestID: "req-file", Prompt: "p", Attachments: []string{"/etc/hosts"}})
 	wantCode(t, "remote attachment", err, wire.CodeInvalidRequest)
 
@@ -376,7 +364,6 @@ func TestRemoteClientSendsNoSecretToAnotherCertificateAndNeedsACredential(t *tes
 	rh := serveRemote(t, hosted.Options{Run: g.run}, hosted.RemoteOptions{})
 	enrollment := rh.enroll("laptop")
 
-	// An impostor at another address with another certificate.
 	other, err := remote.LoadOrCreateCertificate(filepath.Join(t.TempDir(), "c.pem"), filepath.Join(t.TempDir(), "k.pem"))
 	if err != nil {
 		t.Fatal(err)
@@ -408,7 +395,6 @@ func TestRemoteClientSendsNoSecretToAnotherCertificateAndNeedsACredential(t *tes
 		t.Error("a client for a plaintext URL was created")
 	}
 
-	// Requests to the real host without a valid credential start nothing.
 	bare := &http.Client{Transport: &http.Transport{TLSClientConfig: trustOnly(t, rh.cert)}}
 	t.Cleanup(bare.CloseIdleConnections)
 	_, secret, _ := strings.Cut(strings.TrimPrefix(enrollment.Token, "cal1."), ".")
@@ -450,8 +436,6 @@ func TestRemoteClientSendsNoSecretToAnotherCertificateAndNeedsACredential(t *tes
 	g.wantCalls(t, 0)
 }
 
-// trustOnly is a TLS configuration that trusts exactly cert, for requests
-// whose headers a test chooses.
 func trustOnly(t *testing.T, cert tls.Certificate) *tls.Config {
 	t.Helper()
 	leaf, err := x509.ParseCertificate(cert.Certificate[0])
@@ -463,7 +447,6 @@ func trustOnly(t *testing.T, cert tls.Certificate) *tls.Config {
 	return &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: pool, ServerName: leaf.DNSNames[0]}
 }
 
-// decodeErr reads a refusal; the caller closes the body.
 func decodeErr(t *testing.T, resp *http.Response) wire.Error {
 	t.Helper()
 	var body wire.ErrorResponse
@@ -525,7 +508,6 @@ func TestRevocationClosesStreamsRefusesCommandsAndKeepsAcceptedWork(t *testing.T
 		t.Errorf("held start = %s, want %s", dump(e), wire.CodeRevoked)
 	}
 
-	// The run the phone started continues, and the laptop follows it.
 	g.text(ctx, t, "still working")
 	release(ctx, t, g.end)
 	frames := untilOutcome(ctx, t, laptopSub, run.RunID)
@@ -583,8 +565,6 @@ func TestRemoteRetriesAcrossTwoClientsDoNoDuplicateWorkAndDiscloseNothing(t *tes
 	phone, _ := rh.pair("phone")
 	const prompt = "do the thing"
 
-	// The acknowledgement of a start is lost: the client leaves before the
-	// host answers, then resends.
 	lost, cancel := context.WithCancel(ctx)
 	sent := make(chan error, 1)
 	go func() {
@@ -603,7 +583,6 @@ func TestRemoteRetriesAcrossTwoClientsDoNoDuplicateWorkAndDiscloseNothing(t *tes
 	}
 	g.wantCalls(t, 1)
 
-	// Two concurrent duplicates make one run.
 	var wg sync.WaitGroup
 	responses := make([]wire.StartResponse, 2)
 	errs := make([]error, 2)
@@ -625,8 +604,6 @@ func TestRemoteRetriesAcrossTwoClientsDoNoDuplicateWorkAndDiscloseNothing(t *tes
 	}
 	g.wantCalls(t, 2)
 
-	// Another client's request ID names its own command: the phone neither
-	// adopts nor learns about the laptop's run.
 	other := startGated(ctx, t, phone, g, "req-1", prompt)
 	if other.Duplicate || other.Run.RunID == "run-1" {
 		t.Errorf("the phone's req-1 = %s, want its own new run", dump(other))
@@ -659,10 +636,8 @@ func TestSubscriptionResumesByCursorOrResets(t *testing.T) {
 		last = next(ctx, t, first).Frame.Cursor
 	}
 	_ = first.Close()
-	g.text(ctx, t, "c") // missed while disconnected
+	g.text(ctx, t, "c")
 
-	// Resuming from the last cursor replays exactly the missed event, then
-	// continues live.
 	resumed := subscribe(ctx, t, laptop)
 	send(ctx, t, resumed, wire.ClientMessage{Type: wire.MessageSubscribe, RunID: run.RunID, After: ptr(last), Instance: resumed.Host.InstanceID})
 	if msg := next(ctx, t, resumed); msg.Type != wire.MessageFrame || msg.Frame.Cursor != last+1 || msg.Frame.Event == nil || msg.Frame.Event.Text != "c" {
@@ -673,7 +648,6 @@ func TestSubscriptionResumesByCursorOrResets(t *testing.T) {
 		t.Fatalf("live message = %s, want the next event", dump(msg))
 	}
 
-	// After unsubscribing, the run's events stop.
 	send(ctx, t, resumed, wire.ClientMessage{Type: wire.MessageUnsubscribe, RunID: run.RunID})
 	if msg := next(ctx, t, resumed); msg.Type != wire.MessageUnsubscribed || msg.RunID != run.RunID {
 		t.Fatalf("unsubscribe reply = %s", dump(msg))
@@ -684,8 +658,6 @@ func TestSubscriptionResumesByCursorOrResets(t *testing.T) {
 		t.Fatalf("message after unsubscribing = %s, want only the run list", dump(msg))
 	}
 
-	// A cursor from another host instance, or outside the retained window,
-	// resets with a snapshot of everything so far.
 	g.text(ctx, t, "f", "g", "h", "i")
 	for name, tc := range map[string]struct {
 		instance, reason string
@@ -781,8 +753,6 @@ func TestDurableRemoteRequestIDsStayScopedAcrossARestart(t *testing.T) {
 	registryPath := filepath.Join(dataDir, "clients.json")
 	certPath, keyPath := filepath.Join(dataDir, "cert.pem"), filepath.Join(dataDir, "key.pem")
 
-	// serve runs a durable host with a remote listener on the shared
-	// registry and certificate, as one restart of the runtime.
 	serve := func() (string, func()) {
 		registry, err := remote.Open(registryPath)
 		if err != nil {
@@ -848,8 +818,6 @@ func TestDurableRemoteRequestIDsStayScopedAcrossARestart(t *testing.T) {
 		}
 		wantEnded(t, view, id, answer, "completed")
 	}
-	// Local history may already contain an ID shaped like the old remote
-	// prefix. The raw local ID and its retry must still work unchanged.
 	local := start(ctx, t, socket, "client:laptop/legacy", prompt)
 	complete(socket, local.RunID)
 	started := start(ctx, t, laptop, "req-1", prompt)
@@ -909,7 +877,6 @@ func TestDurableRemoteRequestIDsStayScopedAcrossARestart(t *testing.T) {
 	complete(phone, own.Run.RunID)
 	e.wantModelRequests(6)
 
-	// The work history attributes each run to the client that sent it.
 	for runID, actor := range map[string]string{started.RunID: "client:laptop/", own.Run.RunID: "client:phone/"} {
 		rec, err := rt.RunRecord(ctx, runID)
 		if err != nil {

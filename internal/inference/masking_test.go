@@ -33,7 +33,6 @@ func body(tag string, n int) string {
 	return (tag + strings.Repeat("x", n))[:n]
 }
 
-// confirmedRead is an earlier read call with a retained result.
 func confirmedRead(id, handle, content string) PriorCall {
 	return PriorCall{
 		CallID: id, Name: "read", Tool: "read", Arguments: json.RawMessage(`{"path":"` + id + `.txt"}`),
@@ -41,8 +40,6 @@ func confirmedRead(id, handle, content string) PriorCall {
 	}
 }
 
-// pressured is a retained history of two turns: three reads of 3000, 3000
-// and 100 bytes and a write of unknown effect, then one read of 3000 bytes.
 func pressured() (prior []Turn, a, b, c, d string) {
 	a, b, c, d = body("A-", 3000), body("B-", 3000), body("C-", 100), body("D-", 3000)
 	prior = []Turn{
@@ -95,7 +92,6 @@ func TestContextWithinItsLimitIsSentUnmaskedWithoutRecall(t *testing.T) {
 	prior, a, b, c, d := pressured()
 	f := newFixture(t, answering("ok"))
 	s, rec := newFakeStore(), &recorder{}
-	// One byte more than the context: no pressure.
 	_, size, err := buildContext(prior, "", "do it", nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -166,11 +162,10 @@ func TestPressureMasksOldestLargeResultsInOneBatchAndKeepsEverythingElse(t *test
 func TestRecordedMasksAreSentAgainWithoutNewMasksOrPressure(t *testing.T) {
 	prior, a, b, _, d := pressured()
 	prior[0].Replies[0].Calls[0].Result.Masked = true
-	prior[0].Replies[0].Calls[0].Detail = `changed "x"` // safe metadata is carried into the mask
+	prior[0].Replies[0].Calls[0].Detail = `changed "x"`
 	prior[0].Replies[0].Calls[0].Result.IsError = true
 	f := newFixture(t, answering("ok"))
 	s := newFakeStore()
-	// No tool grant and the default limit: the mask and the tool stay.
 	res := runDurable(t, f, Durable{RunID: "r", Prior: prior, Recorder: s}, nil)
 	if res.Outcome != OutcomeCompleted {
 		t.Fatalf("result = %+v failure = %+v", res, res.Failure)
@@ -212,11 +207,6 @@ func recallCall(id, handle string, offset int) soma.Message {
 	return toolReply("", callBlock(id, "context_recall", fmt.Sprintf(`{"handle":%q,"offset":%d}`, handle, offset)))
 }
 
-// TestRecallPagesReturnExactlyTheOriginal masks a 44 KB result of
-// multi-byte text and has the model page through it. The pages are bounded,
-// split on rune boundaries and concatenate to the original; an earlier page
-// that pressure masks again gets no handle of its own and cannot be
-// recalled.
 func TestRecallPagesReturnExactlyTheOriginal(t *testing.T) {
 	big := strings.Repeat("aé€𝄞-", 4000) // 11 bytes per repeat
 	prior := []Turn{{Prompt: "read it", Answer: "read", Outcome: "completed", Retained: true, Replies: []PriorReply{
@@ -243,8 +233,6 @@ func TestRecallPagesReturnExactlyTheOriginal(t *testing.T) {
 				sess.done(recallCall(fmt.Sprintf("k%d", n), "op-big", next), nil)
 				return
 			}
-			// Everything read. Now try what must be refused: the handle of a
-			// recall operation, an unmasked result, and a bad offset.
 			sess.done(toolReply("",
 				callBlock("bad-page", "context_recall", fmt.Sprintf(`{"handle":%q}`, pageOps[0])),
 				callBlock("bad-unknown", "context_recall", `{"handle":"op-nothing"}`),
@@ -277,8 +265,6 @@ func TestRecallPagesReturnExactlyTheOriginal(t *testing.T) {
 		t.Fatalf("first request masks = %+v", s.starts[0].Masked)
 	}
 
-	// The second page pushed the context over the limit: the first page was
-	// masked again, by a mask that points at the original handle.
 	lastReq := f.bodies[len(f.bodies)-1].Request
 	results := toolResults(lastReq.Messages)
 	if results["cbig"] != wantMask(44000, "op-big") || results["k0"] != wantPageMask("op-big", 0) {
@@ -302,7 +288,6 @@ func TestRecallPagesReturnExactlyTheOriginal(t *testing.T) {
 			t.Errorf("%s is not an error result", m.CallID)
 		}
 	}
-	// Recalls are ordinary recorded operations, and never reach a handler.
 	var names []string
 	for _, o := range s.opEnds {
 		names = append(names, o.Name+"/"+string(o.Outcome))
@@ -314,8 +299,6 @@ func TestRecallPagesReturnExactlyTheOriginal(t *testing.T) {
 	}
 }
 
-// opRecorder is a Recorder that also notes the IDs of context_recall
-// operations in order.
 type opRecorder struct {
 	*fakeStore
 	ops *[]string
@@ -332,9 +315,6 @@ func (r opRecorder) BeginOperation(ctx context.Context, o OperationIntent) error
 	return r.fakeStore.BeginOperation(ctx, o)
 }
 
-// TestPressureInsideARunMasksEarlierResultsButNotTheNewestBatch reads three
-// large files in one run. Each request masks only results the model has
-// already answered.
 func TestPressureInsideARunMasksEarlierResultsButNotTheNewestBatch(t *testing.T) {
 	f := newFixture(t, scripted(
 		toolReply("", callBlock("c1", "read", `{"path":"one"}`)),
@@ -359,9 +339,9 @@ func TestPressureInsideARunMasksEarlierResultsButNotTheNewestBatch(t *testing.T)
 	one, two, three := body("one-", 5000), body("two-", 5000), body("three-", 5000)
 	for i, want := range []map[string]string{
 		{},
-		{"c1": one}, // 5 KB: within the limit
-		{"c1": wantMask(5000, ops["c1"]), "c2": two},                                    // the newest batch stays
-		{"c1": wantMask(5000, ops["c1"]), "c2": wantMask(5000, ops["c2"]), "c3": three}, // and again
+		{"c1": one},
+		{"c1": wantMask(5000, ops["c1"]), "c2": two},
+		{"c1": wantMask(5000, ops["c1"]), "c2": wantMask(5000, ops["c2"]), "c3": three},
 	} {
 		if got := toolResults(f.bodies[i].Request.Messages); !reflect.DeepEqual(got, want) && (len(got) > 0 || len(want) > 0) {
 			t.Fatalf("request %d results = %.300v", i+1, got)
@@ -392,7 +372,6 @@ func TestMaskRecordFailureSendsNothing(t *testing.T) {
 
 func TestContextThatMaskingCannotFitIsRefusedBeforeAnyRequest(t *testing.T) {
 	prior, _, _, _, _ := pressured()
-	// Every large result masked still leaves prompts, calls and small results.
 	var le *LimitError
 	err := CheckContext(600, prior, "next")
 	if !asLimit(err, &le) || le.Limit != 600 || le.Masked != 3 || le.Size <= 600 || le.Size > 2000 {
@@ -408,7 +387,6 @@ func TestContextThatMaskingCannotFitIsRefusedBeforeAnyRequest(t *testing.T) {
 		t.Fatalf("result = %+v", res)
 	}
 	assertLog(t, s, nil)
-	// Within reach of masking, the check passes.
 	if err := CheckContext(8000, prior, "next"); err != nil {
 		t.Fatalf("maskable context refused: %v", err)
 	}
@@ -452,8 +430,6 @@ func TestMeasureAndPlanReportMasksWithoutRecordingThem(t *testing.T) {
 
 func asLimit(err error, target **LimitError) bool { return errors.As(err, target) }
 
-// sentBytes is the context a request carried, counted as the limit counts
-// it: every text and argument, and the system prompt.
 func sentBytes(req wire.Request) int {
 	n := len(req.System)
 	for _, m := range req.Messages {
@@ -464,12 +440,6 @@ func sentBytes(req wire.Request) int {
 	return n
 }
 
-// TestNewestBatchOverTheLimitIsMaskedAndRecalledWithinIt reads two 12 KB
-// files in one reply under a 20000-byte limit. Sending both would exceed
-// the limit, so the request masks the first newest result, which the model
-// has not seen, and offers context_recall; the steering that arrived with
-// the batch is sent in full. The model recalls the original from the
-// handle, and no request ever exceeds the limit.
 func TestNewestBatchOverTheLimitIsMaskedAndRecalledWithinIt(t *testing.T) {
 	one, two := body("one-", 12000), body("two-", 12000)
 	tree := newFakeTree()
@@ -531,8 +501,6 @@ func TestNewestBatchOverTheLimitIsMaskedAndRecalledWithinIt(t *testing.T) {
 		t.Fatalf("context events = %+v", ev)
 	}
 
-	// The recalled page is the recorded original; the masked result's
-	// record was never changed.
 	third := toolResults(f.bodies[2].Request.Messages)
 	if _, _, next, content := page(t, third["k1"]); content != one || next != -1 {
 		t.Fatalf("recall returned %d bytes, next %d", len(content), next)
@@ -540,21 +508,14 @@ func TestNewestBatchOverTheLimitIsMaskedAndRecalledWithinIt(t *testing.T) {
 	if tree.opEnds[0].Result != one || tree.opEnds[1].Result != two {
 		t.Fatal("the recorded results were changed")
 	}
-	// Recall replays nothing: the handler ran only the two reads.
 	if got := h.invocations(); len(got) != 2 {
 		t.Fatalf("handler calls = %v", got)
 	}
-	// The page is not masked, and the masked result stays masked.
 	if third["c1"] != wantMask(12000, opOne) || strings.Contains(third["k1"], "[Callosum: this") {
 		t.Fatalf("request 3 results = %.200v", third)
 	}
 }
 
-// TestNewestRecallPagesThatCannotFitFailBeforeTheRequest recalls two pages
-// of a masked result in one reply under a limit that cannot carry both.
-// Pages are never masked in the batch that returns them, as that would only
-// ask for the same page again, so the run fails with a limit before the
-// next request is recorded or sent; the recall operations stay settled.
 func TestNewestRecallPagesThatCannotFitFailBeforeTheRequest(t *testing.T) {
 	big := body("big-", 44000)
 	prior := []Turn{{Prompt: "read it", Answer: "read", Outcome: "completed", Retained: true, Replies: []PriorReply{

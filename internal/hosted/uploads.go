@@ -22,11 +22,9 @@ import (
 )
 
 const (
-	// maxUpload bounds a message with its files and their part headers.
 	maxUpload = attachment.MaxFiles*attachment.MaxBytes + 2*maxBody
 	// uploadTimeout bounds receiving one; bodyReadTimeout bounds each stall.
 	uploadTimeout = 10 * time.Minute
-	// maxUploading is how many are received at once; others wait.
 	maxUploading  = 2
 	downloadChunk = 64 << 10
 )
@@ -36,17 +34,14 @@ var (
 	refusedAttachment = &refusal{status: http.StatusNotFound, code: wire.CodeUnknownAttachment, message: "the host has no intact saved file at that place of the chat"}
 )
 
-// upload is the files of one message as received from a client, held in a
-// private temporary directory until the runtime has read them.
 type upload struct {
 	dir   string
-	paths []string // chosen by this host, never by the client
+	paths []string
 	ids   []string // name and content of each file, the same for a resend
 }
 
 func (u *upload) discard() { _ = os.RemoveAll(u.dir) }
 
-// isUpload reports whether req carries files, with the boundary of its parts.
 func isUpload(req *http.Request) (boundary string, ok bool) {
 	kind, params, err := mime.ParseMediaType(req.Header.Get("Content-Type"))
 	return params["boundary"], err == nil && kind == wire.ContentUpload
@@ -91,7 +86,6 @@ func (h *Host) receive(w http.ResponseWriter, req *http.Request, boundary string
 	return u, nil
 }
 
-// uploadError is a refusal whose text is safe to show.
 type uploadError struct{ message string }
 
 func (e *uploadError) Error() string { return e.message }
@@ -127,7 +121,6 @@ func (u *upload) fill(parts *multipart.Reader) error {
 	}
 }
 
-// add stores one file under its clean name, in a directory of its own.
 func (u *upload) add(name string, content io.Reader) (err error) {
 	dir := filepath.Join(u.dir, strconv.Itoa(len(u.paths)))
 	if err = os.Mkdir(dir, 0o700); err != nil {
@@ -152,7 +145,6 @@ func (u *upload) add(name string, content io.Reader) (err error) {
 	return nil
 }
 
-// steadyReader ends a body that stalls or takes too long as a whole.
 type steadyReader struct {
 	r   io.Reader
 	rc  *http.ResponseController
@@ -170,8 +162,6 @@ func (s *steadyReader) Read(p []byte) (int, error) {
 	return s.r.Read(p)
 }
 
-// handleAssistantAttachment sends one saved file of a main chat turn. The
-// client names the turn and a position, never a path.
 func (h *Host) handleAssistantAttachment(w http.ResponseWriter, req *http.Request) {
 	index, err := strconv.Atoi(req.PathValue("index"))
 	if err != nil {

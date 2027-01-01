@@ -6,11 +6,8 @@ import (
 	"strings"
 )
 
-// ErrStaleRevision means the conversation no longer ends at the pinned run.
 var ErrStaleRevision = errors.New("history: stale conversation revision")
 
-// ConversationRevision returns the latest accepted run for a full conversation
-// ID in workspace. A prefix is not a stable ID.
 func (s *Store) ConversationRevision(ctx context.Context, workspace, id string) (string, error) {
 	if len(id) != idLen || strings.Trim(id, "0123456789abcdef") != "" {
 		return "", ErrNotFound

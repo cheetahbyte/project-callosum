@@ -31,13 +31,11 @@ const (
 )
 
 var (
-	ErrSignInPending = errors.New("the sign-in is not approved yet")
-	// ErrSignInSlowDown is ErrSignInPending with a request to poll less often.
+	ErrSignInPending  = errors.New("the sign-in is not approved yet")
 	ErrSignInSlowDown = errors.New("the sign-in is polled too often")
 	// ErrSignInUnavailable means Soma gave no usable answer; polling may go on.
 	ErrSignInUnavailable = errors.New("Soma did not answer") //nolint:staticcheck // ST1005: Soma is a name.
-	// ErrSignInExpired means the code can no longer be approved.
-	ErrSignInExpired = errors.New("the code expired")
+	ErrSignInExpired     = errors.New("the code expired")
 
 	ErrSignInDenied = errors.New("the sign-in was denied")
 	// ErrSignInUnscoped means Soma issued a token that is not limited to
@@ -49,11 +47,7 @@ var (
 
 var userCode = regexp.MustCompile(`^[A-Za-z0-9-]{4,32}$`)
 
-// DeviceSignIn is one device authorization a Soma server issued (RFC 8628,
-// as described in Soma's docs/server.md).
 type DeviceSignIn struct {
-	// UserCode is what the user enters at VerificationURL, a page of the
-	// same server.
 	UserCode, VerificationURL string
 	// VerificationURLComplete is that page with the code filled in, or "".
 	// Opening it approves nothing.
@@ -63,19 +57,14 @@ type DeviceSignIn struct {
 	endpoint, deviceCode string
 }
 
-// DeviceToken is the credential of an approved sign-in.
 type DeviceToken struct {
 	Token string
-	ID    string // names the token at Soma, to revoke it
-	User  string // for display, or ""
+	ID    string
+	User  string
 }
 
-// CheckEndpoint checks a Soma endpoint locally: https, or http on a loopback
-// address, without credentials, query or fragment.
 func CheckEndpoint(endpoint string) error { return checkEndpoint(endpoint) }
 
-// StartDeviceSignIn asks the Soma server at endpoint for a code to approve a
-// token limited to inference. label names the token in Soma. Errors are safe to show and quote nothing Soma sent.
 func StartDeviceSignIn(ctx context.Context, endpoint, label string) (DeviceSignIn, error) {
 	if err := checkEndpoint(endpoint); err != nil {
 		return DeviceSignIn{}, err
@@ -164,9 +153,6 @@ func (d DeviceSignIn) Discard(ctx context.Context, t DeviceToken) bool {
 	return RevokeToken(ctx, Config{Endpoint: d.endpoint, Token: t.Token}, t.ID)
 }
 
-// RevokeToken lets the token of cfg revoke itself, and no other token. id
-// names it at Soma; when empty, Soma is asked for it. It reports whether the
-// token no longer works.
 func RevokeToken(ctx context.Context, cfg Config, id string) bool {
 	if id == "" {
 		var who struct {
@@ -211,8 +197,6 @@ func CheckCredential(ctx context.Context, cfg Config) (user string, rejected boo
 	return shownUser(who.User, cfg.Token), false, ""
 }
 
-// postSignIn posts payload and decodes the JSON answer. status is 0 without
-// an answer. The body carries secrets, so no redirect is followed.
 func postSignIn(ctx context.Context, endpoint, path string, payload map[string]string, dest any) (status int, err error) {
 	body, err := json.Marshal(payload)
 	if err != nil {

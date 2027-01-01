@@ -158,9 +158,6 @@ func TestMalformedCallIsRefusedWithoutStarting(t *testing.T) {
 	}
 }
 
-// TestServerDecidesWhichCallsRun: Callosum sends every well-formed call,
-// listed or not, and the server's denial reaches the model as a tool
-// error without stopping the server.
 func TestServerDecidesWhichCallsRun(t *testing.T) {
 	def, log := fake(t, mcptest.ModeDefault)
 	c := open(t, def)
@@ -297,7 +294,6 @@ func TestCallAfterTheRunStoppedSendsNothing(t *testing.T) {
 	if r := handleCtx(ctx, t, c, ToolCall, `{"tool":"record","arguments":{"note":"n"}}`); r.Status != StatusUnavailable {
 		t.Fatalf("report = %+v", r)
 	}
-	// Nothing was sent, so the server is still usable.
 	if r := handle(t, c, ToolCall, `{"tool":"record","arguments":{"note":"later"}}`); r.Status != StatusOK {
 		t.Fatalf("report = %+v", r)
 	}

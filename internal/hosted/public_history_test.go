@@ -50,7 +50,7 @@ func TestPublicClientPagesThroughOneWorkspacesWholeHistory(t *testing.T) {
 		}
 		listed = append(listed, page.Conversations...)
 		if pages == 1 {
-			say(c, "req-again", "Again", ids[0]) // the oldest one moves to the front
+			say(c, "req-again", "Again", ids[0])
 		}
 		if opts.After = page.Next; opts.After == "" {
 			if pages != 3 {

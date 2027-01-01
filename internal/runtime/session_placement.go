@@ -10,7 +10,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/requestid"
 )
 
-// SessionPlacement selects a new local checkout for a new conversation.
 type SessionPlacement struct {
 	Worktree bool
 	Revision string

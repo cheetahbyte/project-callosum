@@ -29,8 +29,6 @@ func TestTranscript(t *testing.T) {
 	}
 	abandon(t, second)
 	closeStore(t, s)
-	// A display read does not decode retained tool calls. Full reconstruction
-	// must still fail closed on the same malformed payload.
 	execAll(t, rawDB(t, dir), stmt{`UPDATE context_replies SET calls = '[' WHERE run_id = ?`, []any{first.RunID}})
 	s = open(t, dir)
 	defer closeStore(t, s)
@@ -44,8 +42,6 @@ func TestTranscript(t *testing.T) {
 	}
 }
 
-// Compare display reads with full reconstruction on the same saved history,
-// excluding process startup, store setup and JSON encoding.
 func BenchmarkTranscript(b *testing.B) {
 	ctx := b.Context()
 	s, err := Open(ctx, b.TempDir())
@@ -105,10 +101,6 @@ func TestLegacyTranscriptRequiresMatchingTerminalReply(t *testing.T) {
 	}
 }
 
-// A turn counts its operations by tool and action in first-use order. An
-// operation that did not succeed is failed, one that may have taken effect
-// is unknown, and none is both. Records from before actions were saved keep
-// their counts.
 func TestTranscriptSummarizesActivityOfOldAndNewRecords(t *testing.T) {
 	ctx := t.Context()
 	dir := t.TempDir()
@@ -126,7 +118,7 @@ func TestTranscriptSummarizesActivityOfOldAndNewRecords(t *testing.T) {
 	operation(t, old, req, "shell", "allowed", nil, settle("cancelled", "none"))
 	operation(t, old, req, "computer_desktop", "rejected", nil, settle("rejected", "none"))
 	operation(t, old, req, "computer_desktop", "allowed", nil, settle("error", "unknown"))
-	operation(t, old, req, "computer_desktop", "allowed", nil, nil) // never settled
+	operation(t, old, req, "computer_desktop", "allowed", nil, nil)
 	must(t, old.Finish(ctx, "done", "completed"))
 	closePending(t, old)
 	closeStore(t, s)
@@ -163,7 +155,6 @@ func TestTranscriptSummarizesActivityOfOldAndNewRecords(t *testing.T) {
 	}
 }
 
-// Only a known desktop action is saved: any other text could be private.
 func TestOperationActionMustBeAKnownDesktopAction(t *testing.T) {
 	s := open(t, t.TempDir())
 	defer closeStore(t, s)

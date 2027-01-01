@@ -9,9 +9,6 @@ import (
 	"github.com/cheetahbyte/soma/pkg/soma"
 )
 
-// MaxContextBytes caps the text a conversation request may carry: every
-// prompt, reply text, tool argument, tool result, summary and marker of the
-// earlier turns plus the new prompt. Run is not subject to it.
 const MaxContextBytes = 4 << 20
 
 func DefaultContextBytes(model string) int {
@@ -33,8 +30,6 @@ func (cfg Config) ContextBytes() int {
 
 const maxRunIDLen = 128
 
-// Turn is one earlier execution of a conversation as recorded by the
-// caller.
 type Turn struct {
 	Prompt, Answer string
 
@@ -42,32 +37,15 @@ type Turn struct {
 	// Outcome is the recorded outcome: "completed", "incomplete",
 	// "cancelled" or "failed"; "interrupted" or "stopped" once recovered;
 	// otherwise "unfinished".
-	Outcome string
-	// Retained is true when the execution retained its replies and tool
-	// results for context. Replies then carry text, arguments and results.
+	Outcome  string
 	Retained bool
 
-	Replies []PriorReply
-	// Snapshot is the context a follow-up was answered from, or a
-	// handoff record, sent before Prompt in the same message; empty for
-	// other turns.
+	Replies  []PriorReply
 	Snapshot string
-	// Steering is the steering the execution delivered, in order.
 	Steering []PriorSteering
-	// Notices are the results of the execution's delegated children: those
-	// it received, in delivery order, then those recorded after it ended
-	// (Late), in record order.
-	Notices []PriorNotice
+	Notices  []PriorNotice
 }
 
-// PriorNotice is the recorded result of a child an earlier execution
-// delegated. Before is as for PriorSteering: a retained turn sends a
-// received result where it was sent, after that request's steering; a
-// summarized turn appends it to the prompt after its steering. A Late
-// result, recorded after the execution ended without reaching it, follows
-// the turn, labeled as never received. Results are evidence the execution
-// received like its answer, not tool payloads, so both kinds of turn send
-// their text.
 type PriorNotice struct {
 	Notice
 	Before int
@@ -83,42 +61,35 @@ type PriorSteering struct {
 	Before   int
 }
 
-// PriorReply is one committed reply of an earlier execution.
 type PriorReply struct {
-	Text    string // retained only
+	Text    string
 	Aborted bool
-	Calls   []PriorCall // in reply order; an aborted reply's calls are never sent
+	Calls   []PriorCall
 }
 
-// CallState is the derived state of an earlier tool call.
 type CallState string
 
-// Earlier call states.
 const (
-	CallConfirmed  CallState = "confirmed"   // settled, with a known effect
-	CallUnknown    CallState = "unknown"     // started, but how it ended was not recorded
-	CallNotStarted CallState = "not_started" // never started
-	CallRefused    CallState = "refused"     // not dispatched: rejected (or, in older history, denied) before it ran
+	CallConfirmed  CallState = "confirmed"
+	CallUnknown    CallState = "unknown"
+	CallNotStarted CallState = "not_started"
+	CallRefused    CallState = "refused" // not dispatched: rejected (or, in older history, denied) before it ran
 )
 
-// PriorCall is one tool call of an earlier reply.
 type PriorCall struct {
-	CallID string
-	Name   string // retained: the name the model sent
-	Tool   string // the offered tool or "unknown"
-	// Arguments are the raw arguments the model sent; retained only.
+	CallID    string
+	Name      string // retained: the name the model sent
+	Tool      string // the offered tool or "unknown"
 	Arguments json.RawMessage
 	State     CallState
-	Result    *PriorResult // retained, settled results only
-	// Detail is safe metadata for summaries, such as `changed "a.txt"`.
-	Detail string
+	Result    *PriorResult
+	Detail    string
 	// Handle is the stable ID of the call's operation. It names the result
 	// when it is masked (MaskedResult.Handle); a confirmed result without
 	// one is never masked.
 	Handle string
 }
 
-// PriorResult is the exact tool result an earlier call sent to the model.
 type PriorResult struct {
 	Content string
 	IsError bool
@@ -128,7 +99,6 @@ type PriorResult struct {
 	Masked bool
 }
 
-// Fixed Callosum texts the model sees for earlier work.
 const (
 	abortedNote       = "[Callosum: this reply was aborted before it finished]"
 	summaryHeader     = "[Callosum record: tool arguments and results of this execution were not retained]"
@@ -148,10 +118,6 @@ var turnOutcomes = map[string]bool{
 	"interrupted": true, "stopped": true, "unfinished": true,
 }
 
-// Validate checks cfg and prompt as RunConversation
-// does before it knows the earlier turns, without contacting Soma. Use it to
-// reject a request before admitting it to durable history. Errors are
-// *InputError values.
 func Validate(_ context.Context, cfg Config, prompt string) error {
 	if err := validate(cfg, prompt); err != nil {
 		return err
@@ -162,29 +128,17 @@ func Validate(_ context.Context, cfg Config, prompt string) error {
 	return nil
 }
 
-// CheckContext rebuilds the context prior and prompt would send and checks
-// it against limit bytes (0 uses the fallback default), without contacting Soma.
-// Use it before admitting a continuation. It returns a *LimitError when the
-// context is too large, and an *InputError for a limit below 0 or above
-// MaxContextBytes ("context") or malformed history ("history").
 func CheckContext(limit int, prior []Turn, prompt string) error {
 	return CheckSnapshotContext(limit, prior, "", prompt)
 }
 
-// CheckSnapshotContext is CheckContext for a run that sends snapshot
-// before prompt, like a durable run with Durable.Snapshot.
 func CheckSnapshotContext(limit int, prior []Turn, snapshot, prompt string) error {
 	return CheckRunContext(limit, prior, snapshot, "", nil, prompt)
 }
 
-// TurnSize is what one earlier turn adds to a continuation's context.
 type TurnSize struct {
-	Bytes int // counted as the context limit counts them, masks applied
-	// Retained is true when the turn is sent with its exact replies, calls
-	// and results; otherwise it is sent as its answer and a labeled summary.
-	Retained bool
-	// Masked counts the turn's tool results that are sent masked, and
-	// MaskedBytes the original bytes they hide.
+	Bytes               int // counted as the context limit counts them, masks applied
+	Retained            bool
 	Masked, MaskedBytes int
 }
 
@@ -218,20 +172,12 @@ func MeasureContext(prior []Turn) ([]TurnSize, error) {
 	return out, nil
 }
 
-// Relief is what masking under pressure would do to a context.
 type Relief struct {
-	// Results is the number of tool results that would be newly masked, and
-	// Bytes the original bytes they hide.
 	Results, Bytes int
 
 	Size int
 }
 
-// PlanRelief reports what a continuation of prior with prompt would mask
-// under limit bytes (0 uses the fallback default), without contacting Soma or
-// recording anything. Results is 0 when the context fits as it is. The
-// continuation is refused when Size still exceeds the limit. Errors are as
-// for CheckContext.
 func PlanRelief(limit int, prior []Turn, prompt string) (Relief, error) {
 	limit, err := contextLimit(limit)
 	if err != nil {
@@ -260,18 +206,6 @@ func contextLimit(limit int) (int, error) {
 	return limit, nil
 }
 
-// RunConversation sends prompt as a follow-up after every earlier turn in
-// prior, in order, under the caller-supplied runID, offering no tools.
-// Each turn is its prompt and then its replies: for a retained turn the
-// exact replies, calls and one result per call in call order, with fixed
-// markers for results that are not confirmed; otherwise a labeled summary
-// of its calls and its answer. A turn that did not complete ends with a
-// fixed note; a completed text-only turn is exactly its prompt and answer.
-// It fails before any request with FailLimit when the rebuilt context
-// exceeds MaxContextBytes, and with an *InputError like Run for invalid
-// input, an invalid runID ("run") or malformed history ("history"), such
-// as a turn without a prompt, a completed turn without an answer or an
-// unknown outcome or call state. Otherwise it behaves like Run.
 func RunConversation(ctx context.Context, cfg Config, runID string, prior []Turn, prompt string, obs Observer) (Result, error) {
 	msgs, size, err := conversationInput(ctx, cfg, runID, prior, "", prompt, nil, nil)
 	if err != nil {
@@ -280,9 +214,6 @@ func RunConversation(ctx context.Context, cfg Config, runID string, prior []Turn
 	return runText(ctx, cfg, runInput{runID: runID, msgs: msgs, size: size, limit: cfg.ContextBytes()}, obs)
 }
 
-// conversationInput validates the input of RunConversation and RunDurable
-// and returns the messages to send and their context size. Maskable
-// results are registered in win, and those already masked are sent masked.
 func conversationInput(ctx context.Context, cfg Config, runID string, prior []Turn, snapshot, prompt string, files []Attachment, win *window) ([]soma.Message, int, error) {
 	if err := Validate(ctx, cfg, prompt); err != nil {
 		return nil, 0, err
@@ -295,9 +226,6 @@ func conversationInput(ctx context.Context, cfg Config, runID string, prior []Tu
 
 func historyError(msg string) error { return &InputError{Field: "history", Message: msg} }
 
-// buildContext returns the messages for prior and prompt, preceded by
-// snapshot when set, and their size: the bytes of every text and argument
-// sent. win, which may be nil, is told of every maskable result.
 func buildContext(prior []Turn, snapshot, prompt string, files []Attachment, win *window) ([]soma.Message, int, error) {
 	var msgs []soma.Message
 	for _, t := range prior {
@@ -310,9 +238,6 @@ func buildContext(prior []Turn, snapshot, prompt string, files []Attachment, win
 	return msgs, messageBytes(msgs), nil
 }
 
-// appendPrompt appends a turn's user message, as extra blocks when the
-// latest message is already a user message: the late results of the turn
-// before.
 func appendPrompt(msgs []soma.Message, m soma.Message) []soma.Message {
 	if n := len(msgs); n > 0 && msgs[n-1].Role == soma.RoleUser {
 		last := msgs[n-1]
@@ -356,8 +281,6 @@ func appendTurn(msgs []soma.Message, t Turn, win *window) ([]soma.Message, error
 	return msgs, nil
 }
 
-// appendNotices appends the received results whose Before index matches,
-// each as user text.
 func appendNotices(msgs []soma.Message, notices []PriorNotice, match func(before int) bool) []soma.Message {
 	for _, n := range notices {
 		if !n.Late && match(n.Before) {
@@ -384,8 +307,6 @@ func messageBytes(msgs []soma.Message) int {
 	return size
 }
 
-// sentCalls returns the calls of rp that are sent: none for an aborted
-// reply, whose calls were incomplete and dispatched nothing.
 func sentCalls(rp PriorReply) []PriorCall {
 	if rp.Aborted {
 		return nil
@@ -393,8 +314,6 @@ func sentCalls(rp PriorReply) []PriorCall {
 	return rp.Calls
 }
 
-// promptMessage is a turn's user message: the snapshot, if any, then the
-// prompt and its attachments.
 func promptMessage(snapshot, prompt string, files []Attachment) soma.Message {
 	m := userMessage(prompt)
 	m.Blocks = append(m.Blocks, attachmentBlocks(files)...)
@@ -414,11 +333,6 @@ func steersBefore(steering []PriorSteering, match func(before int) bool) []Steer
 	return out
 }
 
-// appendRetained appends a retained turn's exact replies, each call
-// followed by exactly one result in call order, with its steering and
-// received results where the run sent them: before the reply of the
-// request that delivered them. Only tool results register in win: a
-// result is evidence the run received, never masked.
 func appendRetained(msgs []soma.Message, replies []PriorReply, steering []PriorSteering, notices []PriorNotice, win *window) ([]soma.Message, error) {
 	for i, rp := range replies {
 		at := func(before int) bool { return before == i }
@@ -438,7 +352,7 @@ func appendRetained(msgs []soma.Message, replies []PriorReply, steering []PriorS
 			blocks = append(blocks, soma.Block{Type: soma.BlockToolCall, CallID: c.CallID, Name: c.Name, Args: c.Arguments})
 		}
 		if len(blocks) == 0 {
-			continue // an empty aborted reply carries nothing
+			continue
 		}
 		if rp.Aborted {
 			blocks = append(blocks, soma.Block{Type: soma.BlockText, Text: abortedNote})
@@ -457,8 +371,6 @@ func appendRetained(msgs []soma.Message, replies []PriorReply, steering []PriorS
 	return appendNotices(appendSteering(msgs, steersBefore(steering, after)), notices, after), nil
 }
 
-// priorResult is the result sent for an earlier call: the retained one, or
-// a fixed marker for its state.
 func priorResult(c PriorCall) (string, bool, error) {
 	switch c.State {
 	case CallConfirmed:
@@ -479,8 +391,6 @@ func priorResult(c PriorCall) (string, bool, error) {
 	return "", false, historyError("an earlier tool call has an unknown state")
 }
 
-// appendSummary appends a turn without retained exchanges: a labeled record
-// of its calls, if any, and its answer. It never sends a call.
 func appendSummary(msgs []soma.Message, t Turn) ([]soma.Message, error) {
 	var lines []string
 	for _, rp := range t.Replies {
@@ -515,8 +425,6 @@ func appendSummary(msgs []soma.Message, t Turn) ([]soma.Message, error) {
 	return msgs, nil
 }
 
-// appendNote appends note as a final assistant text block, in a new
-// assistant message unless the last message is assistant text.
 func appendNote(msgs []soma.Message, note string) []soma.Message {
 	if n := len(msgs); n > 0 && msgs[n-1].Role == soma.RoleAssistant && !hasCalls(msgs[n-1]) {
 		last := msgs[n-1]

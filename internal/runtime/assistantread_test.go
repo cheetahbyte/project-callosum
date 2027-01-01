@@ -8,10 +8,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-// A client reads assistants as typed views: the list is empty without
-// error, memory keeps its scope and a forgotten entry is a tombstone
-// without text, an ended responsibility has an end time, and a trigger
-// shows the run it started. Reading starts nothing.
 func TestClientReadAssistants(t *testing.T) {
 	rt, workspace, _ := host(t, runtime.Seams{})
 	ctx := t.Context()

@@ -16,57 +16,33 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 )
 
-// SomaDelegation lets a trusted embedder enable delegated Soma enrollment
-// (ADR 0016): the runtime registers a protected key of its own for inference
-// and an authority approves it, without a bearer token or a second login.
-// Nil, or any field missing, leaves it disabled: the runtime then offers only
-// device sign-in.
 type SomaDelegation struct {
-	// Issuer is the canonical HTTPS base of Soma,
-	// from trusted configuration only, never from a peer or a redirect.
-	Issuer string
-	// Account is the expected Soma user from trusted provisioning, never a peer.
-	Account string
-	// Roots verify Issuer's certificate; nil uses the system roots.
-	Roots *x509.CertPool
-	Keys  SomaKeys
-	// RequestSigning uses signed HTTPS requests instead of direct mTLS.
+	Issuer         string
+	Account        string
+	Roots          *x509.CertPool
+	Keys           SomaKeys
 	RequestSigning bool
 }
 
-// SomaKeys is a custody of non-exportable signing keys, such as a platform
-// keystore or an isolated supervisor. The runtime stores only references and
-// never sees key material; tools of runs never reach it.
 type SomaKeys interface {
-	// Create makes a new key and returns a reference to it, an opaque
-	// printable name safe to store.
 	Create(ctx context.Context) (ref string, err error)
 	Signer(ref string) (crypto.Signer, error)
 	// Delete destroys the key ref. Deleting an unknown key is not an error.
 	Delete(ref string) error
 }
 
-// ErrSomaEnrollmentUnavailable means this host or its Soma server does not
-// offer delegated enrollment; connect Soma by device sign-in instead.
 var ErrSomaEnrollmentUnavailable = errors.New("delegated Soma enrollment is not available for this host; connect Soma instead")
 
-// SomaEnrollment is what the client that began a delegated enrollment needs
-// for an authority to approve it. Only that client receives it.
 type SomaEnrollment struct {
-	// ID names the attempt, as SomaSignIn.ID, to cancel it.
-	ID         string    `json:"id"`
-	ApprovalID string    `json:"approval_id"`
-	Thumbprint string    `json:"thumbprint"`
-	ExpiresAt  time.Time `json:"expires_at"`
-	// CredentialExpiresAt ends the approved registration, in Unix seconds;
-	// zero is durable. The authority confirms the exact value.
-	CredentialExpiresAt int64 `json:"credential_expires_at"`
+	ID                  string    `json:"id"`
+	ApprovalID          string    `json:"approval_id"`
+	Thumbprint          string    `json:"thumbprint"`
+	ExpiresAt           time.Time `json:"expires_at"`
+	CredentialExpiresAt int64     `json:"credential_expires_at"`
 }
 
-// somaKeyFile names the key committed in invitations and not yet registered.
 const somaKeyFile = "soma-key.json"
 
-// SignInDelegated identifies sign-in through delegated enrollment.
 const SignInDelegated = "delegated"
 
 type pendingKey struct {
@@ -87,7 +63,6 @@ func (rt *Runtime) delegation() *SomaDelegation {
 	return d
 }
 
-// openKey opens ref and checks that it is the pinned key.
 func openKey(d *SomaDelegation, ref, thumbprint string) (*inference.Identity, error) {
 	signer, err := d.Keys.Signer(ref)
 	if err != nil || signer == nil {
@@ -99,8 +74,6 @@ func openKey(d *SomaDelegation, ref, thumbprint string) (*inference.Identity, er
 	return &inference.Identity{Signer: signer, Roots: d.Roots, RequestSigning: d.RequestSigning}, nil
 }
 
-// connectionConfig returns the endpoint and credential of conn. A keyed
-// connection works only with the trusted issuer it was made with.
 func (rt *Runtime) connectionConfig(conn somaConnection) (inference.Config, error) {
 	if !conn.keyed() {
 		return inference.Config{Endpoint: conn.Endpoint, Token: conn.Token}, nil
@@ -133,10 +106,6 @@ func readPendingKey(dataDir string) (*pendingKey, error) {
 	return &k, nil
 }
 
-// Commitment returns the thumbprint of the key this host will register at
-// its trusted issuer, creating that key once. An invitation carries it, so
-// that an authority approves only the key its user expects. It is "" when
-// delegated enrollment is not configured.
 func (c *SomaConnector) Commitment(ctx context.Context) (string, error) {
 	d := c.rt.delegation()
 	if d == nil {
@@ -168,17 +137,11 @@ func (c *SomaConnector) Commitment(ctx context.Context) (string, error) {
 		return "", errors.New("the host could not save its Soma key reference")
 	}
 	if k != nil && k.Ref != ref {
-		_ = d.Keys.Delete(k.Ref) // never registered: it was only committed
+		_ = d.Keys.Delete(k.Ref)
 	}
 	return thumb, nil
 }
 
-// Enroll begins a delegated enrollment of the committed key at the trusted
-// issuer, cancels an open sign-in and waits until Soma started it. owner
-// names the paired client that asked; only it receives the result.
-// credentialExpiresAt is zero for a durable registration, or a Unix time at
-// most a day away. The connection in use stays until the new one is
-// approved and checked.
 func (c *SomaConnector) Enroll(ctx context.Context, owner string, credentialExpiresAt int64) (SomaEnrollment, error) {
 	wait, err := c.StartEnroll(owner, credentialExpiresAt)
 	if err != nil {
@@ -187,8 +150,6 @@ func (c *SomaConnector) Enroll(ctx context.Context, owner string, credentialExpi
 	return wait(ctx)
 }
 
-// StartEnroll is Enroll without waiting for Soma: it checks the request,
-// begins the attempt and returns at once. wait returns what Enroll does.
 func (c *SomaConnector) StartEnroll(owner string, credentialExpiresAt int64) (wait func(context.Context) (SomaEnrollment, error), err error) {
 	d := c.rt.delegation()
 	if d == nil {
@@ -297,8 +258,6 @@ func (c *SomaConnector) runEnroll(ctx context.Context, f *signInFlow, k pendingK
 	}
 }
 
-// installKey saves the registration unless the attempt ended or the
-// committed key changed; the previous connection stays otherwise.
 func (c *SomaConnector) installKey(f *signInFlow, r inference.Registration, k pendingKey, done inference.Registered) {
 	c.mu.Lock()
 	ok := f.view.open()
@@ -377,8 +336,6 @@ func (c *SomaConnector) discardKey(f *signInFlow, r inference.Registration, k pe
 	}
 }
 
-// poll asks until Soma decides or ctx ends, keeping the pending and
-// slow-down rules of device sign-in.
 func poll[T any](ctx context.Context, c *SomaConnector, interval time.Duration, ask func(context.Context) (T, error)) (T, error) {
 	sleep := c.rt.opt.Seams.Sleep
 	if sleep == nil {

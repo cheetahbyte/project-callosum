@@ -97,16 +97,12 @@ func (h *Host) handleAssistantSend(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	if r := h.start(w, req, start, target); r != nil && target.files != nil {
-		<-r.ready // the turn has read the files, even if the client left
+		<-r.ready
 	}
 }
 
-// handleAssistantStop cancels the main chat's current turn, not project work
-// handed off by a completed turn.
 func (h *Host) handleAssistantStop(w http.ResponseWriter, req *http.Request) {
 	assistant := req.PathValue("id")
-	// Collected before reading history: a turn accepted in between is
-	// still among the starting ones.
 	starting, started := h.chatTurns(assistant)
 	view, ref := h.readAssistantChat(req.Context(), assistant)
 	if ref != nil {
@@ -119,7 +115,6 @@ func (h *Host) handleAssistantStop(w http.ResponseWriter, req *http.Request) {
 		if r := started[live]; r != nil {
 			turns = append(turns, r)
 		} else if len(starting) == 0 {
-			// Recovers a dead turn; one live in another process is refused.
 			if r, ref := h.find(req.Context(), live); ref != nil || r.snapshot().NotOwned {
 				if ref == nil {
 					ref = refusedNotOwner
@@ -146,7 +141,7 @@ func (h *Host) handleAssistantStop(w http.ResponseWriter, req *http.Request) {
 		select {
 		case <-r.ready:
 		case <-req.Context().Done():
-			return // the client left; the cancellation stands
+			return
 		}
 		if s := r.snapshot(); s.RunID != "" {
 			stopped = append(stopped, s)
@@ -155,8 +150,6 @@ func (h *Host) handleAssistantStop(w http.ResponseWriter, req *http.Request) {
 	h.writeJSON(w, http.StatusOK, wire.RunsResponse{Runs: stopped})
 }
 
-// chatTurns returns the runs this host holds for the assistant's main chat
-// that have not ended: those not started yet, and the started ones by ID.
 func (h *Host) chatTurns(assistant string) (starting []*run, started map[string]*run) {
 	h.mu.Lock()
 	defer h.mu.Unlock()

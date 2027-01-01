@@ -30,8 +30,6 @@ func putSkill(t *testing.T, root, name, text string) {
 	}
 }
 
-// serveWithHome is servePersonal for a host whose user has skills in home.
-// The returned function reports what the model was sent, in order.
 func (e *durableEnv) serveWithHome(home string) (*personalHost, func() []string) {
 	e.t.Helper()
 	var mu sync.Mutex
@@ -69,7 +67,6 @@ func TestSkillOfTheHostIsListedAndActivatedForOneTurn(t *testing.T) {
 		s.start()
 		s.answer("Done.")
 	})
-	// The host's checkout is not part of a main chat.
 	putSkill(t, e.workspace, "release", "---\nname: release\ndescription: Checkout only\n---\nCHECKOUT_BODY\n")
 	h, sent := e.serveWithHome(home)
 	ada := createHosted(ctx, t, h.rt, "ada")
@@ -159,7 +156,6 @@ func TestSkillTheHostCannotUseStartsNothing(t *testing.T) {
 			t.Errorf("%s refused with %v; want the skill named without a host path", skill, err)
 		}
 	}
-	// Runs in the host's own workspace still take no skill from a paired client.
 	_, err := mac.Start(ctx, hostwire.StartRequest{RequestID: "y", Prompt: "Hi", Skill: "broken"})
 	wantCode(t, "workspace run", err, hostwire.CodeInvalidRequest)
 	if view := readChat(ctx, t, mac, ada.ID); len(view.Turns) != 0 {
@@ -197,7 +193,7 @@ func TestProjectTurnsAreReadOnlyThroughTheOwningAssistant(t *testing.T) {
 	mac := remoteClient(t, h.base, device)
 	source := say(ctx, t, mac, ada.ID, "plant", "Plant the garden")
 	for range 3 {
-		receive(ctx, t, e.f.dispatched) // the last is the project work
+		receive(ctx, t, e.f.dispatched)
 	}
 	started := readChat(ctx, t, mac, ada.ID).Turns[0].ProjectWork
 	if len(started) != 1 {
@@ -210,7 +206,7 @@ func TestProjectTurnsAreReadOnlyThroughTheOwningAssistant(t *testing.T) {
 	}
 	endHostedTurn(ctx, t, mac, source.RunID, "Started.")
 	release(ctx, t, gate)
-	receive(ctx, t, e.f.dispatched) // the report starts after the assignment ends
+	receive(ctx, t, e.f.dispatched)
 
 	_, err = mac.AssistantProjectTurns(ctx, bob.ID, work.RunID)
 	wantCode(t, "another assistant's work", err, hostwire.CodeUnknownRun)
@@ -221,7 +217,6 @@ func TestProjectTurnsAreReadOnlyThroughTheOwningAssistant(t *testing.T) {
 	_, err = mac.AssistantProjectTurns(ctx, strings.Repeat("0", 32), work.RunID)
 	wantCode(t, "unknown assistant", err, hostwire.CodeUnknownAssistant)
 
-	// The host serves another directory after a restart; the work stays readable.
 	if err = h.stop(); err != nil {
 		t.Fatal(err)
 	}

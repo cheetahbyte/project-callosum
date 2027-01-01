@@ -73,7 +73,6 @@ func testCommit(id string, data []byte) request {
 	return request{Action: actionCommit, Transfer: id, Size: int64(len(data)), Digest: hex.EncodeToString(sum[:])}
 }
 
-// testStage sends everything but the commit.
 func testStage(t *testing.T, r *Receiver, owner, id, destination string, data []byte) {
 	t.Helper()
 	if err := testHandle(t.Context(), t, r, owner, request{Action: actionBegin, Transfer: id, Destination: destination}); err != nil {
@@ -179,7 +178,6 @@ func TestReceiverRefusesUnsafeDestination(t *testing.T) {
 }
 
 func TestReceiverBoundsContents(t *testing.T) {
-	// A tiny archive may still expand far beyond its own size.
 	data := testZip(t, testTree(testEntry{topName + "/big", strings.Repeat("0", 1<<20), 0o644}))
 	size := int64(1<<20 + len("content"))
 	for _, tc := range []struct {
@@ -250,7 +248,6 @@ func TestReceiverRefusesInvalidRequests(t *testing.T) {
 			t.Errorf("chunk accepted: %s", name)
 		}
 	}
-	// Refused chunks do not disturb the transfer.
 	if err := testHandle(t.Context(), t, r, "mac", request{Action: actionChunk, Transfer: testID(1), Offset: int64(half), Data: data[half:]}); err != nil {
 		t.Fatal(err)
 	}
@@ -427,7 +424,6 @@ func TestReceiverPublishesWithWriterSlot(t *testing.T) {
 	}
 	testWantNames(t, root)
 
-	// Staging does not occupy the slot, and publishing gives it back.
 	testStage(t, r, "mac", testID(2), "new", data)
 	for _, step := range []string{"staged", "published"} {
 		if writer, err = localtools.OpenWritable(root); err != nil {

@@ -19,9 +19,6 @@ import (
 // shell commands get, never the one of the shell that installs a service.
 const servicePATH = "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
-// A definition starts with a mark that holds the digest of the rest. It
-// tells our definitions from others and from ones that were edited since; it
-// is no protection against this user, who can write both.
 const mark = "Written by callosum, which leaves an edited file alone. sha256:"
 
 var (
@@ -42,8 +39,6 @@ func seal(label string, content []byte) []byte {
 	return content
 }
 
-// readDefinition returns the definition at path, or nil when there is none.
-// It fails for anything that this package did not write for label.
 func readDefinition(path, label string, uid int) ([]byte, error) {
 	info, err := os.Lstat(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -67,7 +62,7 @@ func readDefinition(path, label string, uid int) ([]byte, error) {
 }
 
 func writeDefinition(path string, content []byte) error {
-	f, err := os.CreateTemp(filepath.Dir(path), ".callosum-*") // mode 0600
+	f, err := os.CreateTemp(filepath.Dir(path), ".callosum-*")
 	if err != nil {
 		return err
 	}
@@ -88,7 +83,6 @@ func writeDefinition(path string, content []byte) error {
 // revoked: it starts again only after a crash or at the next login.
 func restartsOnError(job Job) bool { return job.Role != RoleConnector }
 
-// driverDir undoes what environment does to PATH.
 func driverDir(path string) (string, error) {
 	if path == servicePATH {
 		return "", nil
@@ -102,7 +96,6 @@ func driverDir(path string) (string, error) {
 
 type variable struct{ name, value string }
 
-// environment is all that a definition sets.
 func environment(job Job) []variable {
 	path := servicePATH
 	if job.DriverDir != "" {

@@ -13,9 +13,6 @@ import (
 	"syscall"
 )
 
-// bindSocket secures the socket's directory, takes the exclusive lock on
-// path+".lock", replaces a stale socket and binds path with mode 0600. The
-// lock is held until the returned file is closed.
 func bindSocket(path string) (net.Listener, *os.File, error) {
 	if err := secureDir(filepath.Dir(path)); err != nil {
 		return nil, nil, err
@@ -32,9 +29,6 @@ func bindSocket(path string) (net.Listener, *os.File, error) {
 	return ln, lock, nil
 }
 
-// secureDir checks that dir is a real directory owned by the effective user
-// and closed to group and others, creating it when it is missing. It never
-// changes an existing directory.
 func secureDir(dir string) error {
 	fi, err := os.Lstat(dir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -62,8 +56,6 @@ func secureDir(dir string) error {
 	return nil
 }
 
-// lockSocket takes an exclusive, non-blocking flock on name. The lock file
-// is never removed: removing it would let two hosts lock different files.
 func lockSocket(name string) (*os.File, error) {
 	f, err := os.OpenFile(name, os.O_RDWR|os.O_CREATE|syscall.O_NOFOLLOW, 0o600) //nolint:gosec // the path is the caller's socket path in a directory checked by secureDir
 	if err != nil {
@@ -95,8 +87,6 @@ func lockSocket(name string) (*os.File, error) {
 	return f, nil
 }
 
-// bindLocked removes a stale socket at path and binds a new one with mode
-// 0600. The caller holds the socket's lock, so no live host owns path.
 func bindLocked(path string) (net.Listener, error) {
 	fi, err := os.Lstat(path)
 	switch {

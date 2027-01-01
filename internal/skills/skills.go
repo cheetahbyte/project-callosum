@@ -1,13 +1,3 @@
-// Package skills finds Agent Skills (NAME/SKILL.md) in a workspace's
-// .agents/skills directory and the user's ~/.agents/skills directory, and
-// loads one by name with bounded, contained reads.
-//
-// A skill is untrusted instructions. Nothing here runs a skill's files or
-// reads anything in its directory other than SKILL.md.
-//
-//	list, err := skills.List(skills.Roots{Workspace: cwd, Home: home})
-//	s, err := skills.Load(roots, "review") // errors.Is(err, skills.ErrNotFound)
-//	if s.Unusable != "" { ... }
 package skills
 
 import (
@@ -23,7 +13,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/localtools"
 )
 
-// Sources of a skill. The user root wins a collision.
 const (
 	SourceUser    = "user"
 	SourceProject = "project"
@@ -33,8 +22,6 @@ const Dir = ".agents/skills"
 
 const File = "SKILL.md"
 
-// Reasons a skill cannot be used, besides those of localtools (absent,
-// empty, too_large, not_text, not_regular, outside, unreadable).
 const (
 	UnusableNoFrontmatter = "no_frontmatter"
 	UnusableNameMismatch  = "name_mismatch"
@@ -42,44 +29,32 @@ const (
 	UnusableBadName       = "bad_name"
 )
 
-// ErrNotFound is returned by Load when neither root has the skill.
 var ErrNotFound = errors.New("skill not found")
 
 type Roots struct {
-	// Workspace is the workspace directory; skills are read from its
-	// .agents/skills and may not resolve outside it.
 	Workspace string
-	// Home is the user's home directory, or "" when there is none; skills
-	// are read from its .agents/skills, following symlinks.
-	Home string
+	Home      string
 }
 
 type Skill struct {
-	Name        string // the directory name
-	Source      string // SourceUser or SourceProject
-	Path        string // display path: .agents/skills/NAME/SKILL.md or ~/.agents/skills/NAME/SKILL.md
+	Name        string
+	Source      string
+	Path        string
 	Description string
 	// Body is the instructions after the frontmatter, trimmed; set by Load
 	// only. It is untrusted content and is never shown.
 	Body string
 	// Size and SHA256 describe the whole file; they are safe to show.
-	Size     int64
-	SHA256   string
-	Unusable string
-	// ShadowedBy is SourceUser for a project skill the user root overrides.
+	Size       int64
+	SHA256     string
+	Unusable   string
 	ShadowedBy string
 }
 
 var validName = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
-// ValidName reports whether name can name a skill: 1 to 64 lowercase ASCII
-// letters, digits and single inner hyphens.
 func ValidName(name string) bool { return len(name) <= 64 && validName.MatchString(name) }
 
-// Load finds the skill name, first in the user root and then in the
-// project root, and reads it. The user root wins even when its skill is
-// unusable, so that a workspace never substitutes its own copy. It returns
-// ErrNotFound when neither root has a directory of that name.
 func Load(r Roots, name string) (Skill, error) {
 	if !ValidName(name) {
 		return Skill{}, ErrNotFound
@@ -97,14 +72,10 @@ func load(r Roots, name string, sources ...string) (Skill, error) {
 	return Skill{}, ErrNotFound
 }
 
-// Problem is a root that could not be listed.
 type Problem struct {
 	Source, Reason string
 }
 
-// List returns every skill directory of both roots, sorted by name with
-// the user's first on a tie, marking shadowed project skills, and the
-// roots that could not be listed. A missing root is not a problem.
 func List(r Roots) ([]Skill, []Problem) {
 	var out []Skill
 	var problems []Problem
@@ -119,7 +90,7 @@ func List(r Roots) ([]Skill, []Problem) {
 			if ValidName(name) {
 				s = read(r, src, name, false)
 				if s.Unusable == localtoolsAbsent {
-					continue // a directory without SKILL.md is not a skill
+					continue
 				}
 			} else {
 				s = Skill{Name: name, Source: src, Path: displayPath(src, name), Unusable: UnusableBadName}
@@ -137,8 +108,6 @@ func List(r Roots) ([]Skill, []Problem) {
 
 const localtoolsAbsent = localtools.SkipAbsent
 
-// entries lists the directory names in the root of src, skipping dot
-// entries and plain files. A missing root lists nothing.
 func entries(r Roots, src string) ([]string, string) {
 	var list []fs.DirEntry
 	var stat func(name string) (fs.FileInfo, error)
@@ -153,7 +122,7 @@ func entries(r Roots, src string) ([]string, string) {
 			if reason := dirReason(err); reason == "" {
 				return nil, ""
 			}
-			return nil, localtools.SkipUnreadable // symlinks are followed here: nothing escapes
+			return nil, localtools.SkipUnreadable
 		}
 		stat = func(name string) (fs.FileInfo, error) { return os.Stat(filepath.Join(dir, name)) }
 	default:
@@ -161,13 +130,13 @@ func entries(r Roots, src string) ([]string, string) {
 		if err != nil {
 			return nil, dirReason(err)
 		}
-		defer func() { _ = root.Close() }() // read-only
+		defer func() { _ = root.Close() }()
 		f, err := root.Open(filepath.FromSlash(Dir))
 		if err != nil {
 			return nil, dirReason(err)
 		}
 		list, err = f.ReadDir(-1)
-		_ = f.Close() // read-only
+		_ = f.Close()
 		if err != nil {
 			return nil, localtools.SkipUnreadable
 		}
@@ -245,19 +214,15 @@ func displayPath(src, name string) string {
 	return p
 }
 
-// readProject reads through the workspace root: symlinks are followed
-// only while they stay inside it.
 func readProject(workspace, name string) localtools.Guidance {
 	root, err := os.OpenRoot(workspace)
 	if err != nil {
 		return localtools.Guidance{Skipped: localtools.SkipUnreadable}
 	}
-	defer func() { _ = root.Close() }() // read-only
+	defer func() { _ = root.Close() }()
 	return localtools.ReadText(root, filepath.Join(filepath.FromSlash(Dir), name, File))
 }
 
-// readUser resolves symlinks under the user root wherever they point, then
-// reads the file with the same checks.
 func readUser(home, name string) localtools.Guidance {
 	if home == "" {
 		return localtools.Guidance{Skipped: localtools.SkipAbsent}
@@ -273,13 +238,10 @@ func readUser(home, name string) localtools.Guidance {
 	if err != nil {
 		return localtools.Guidance{Skipped: localtools.SkipUnreadable}
 	}
-	defer func() { _ = root.Close() }() // read-only
+	defer func() { _ = root.Close() }()
 	return localtools.ReadText(root, filepath.Base(resolved))
 }
 
-// frontmatter splits a leading "---" block of "key: value" lines from the
-// body. Values may be quoted or a folded (>) or literal (|) block. ok is
-// false without a closed block.
 func frontmatter(src string) (fields map[string]string, body string, ok bool) {
 	src = strings.TrimPrefix(src, "\xef\xbb\xbf")
 	src = strings.ReplaceAll(src, "\r\n", "\n")

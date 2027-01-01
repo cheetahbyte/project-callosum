@@ -31,11 +31,6 @@ var (
 	errNestedStore = errors.New("work history could not be saved")
 )
 
-// runScript evaluates the script of code call c. Every call the script
-// makes is validated and decided like a call of a reply, counted and
-// performed as its own operation under the
-// code operation info. It returns the code call's result; stopped reports
-// that work history could not be saved, and nothing more may run.
 func (r *run) runScript(ctx context.Context, s runInput, reqID string, c toolCall, info *ToolInfo, call toolHandler) (text string, isErr bool, outcome ToolOutcome, stopped bool) {
 	var a struct {
 		Script string `json:"script"`

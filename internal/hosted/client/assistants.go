@@ -18,17 +18,14 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-// ErrNoAttachments reports a host that takes no files with a message.
 var ErrNoAttachments = errors.New("the host does not take attachments")
 
-// Assistants lists the active assistants of a durable host.
 func (c *Client) Assistants(ctx context.Context) (runtime.AssistantsView, error) {
 	var view runtime.AssistantsView
 	err := c.Call(ctx, http.MethodGet, "/v1/assistants", nil, &view)
 	return view, err
 }
 
-// AssistantChat returns the saved transcript of an assistant's main chat.
 func (c *Client) AssistantChat(ctx context.Context, assistantID string) (runtime.ConversationView, error) {
 	var view runtime.ConversationView
 	path, err := assistantPath(assistantID, "/chat")
@@ -102,8 +99,6 @@ func uploadBody(req wire.AssistantChatRequest, files []attachment.Item) (io.Read
 	return io.MultiReader(body...), form.FormDataContentType(), nil
 }
 
-// AssistantAttachment returns the content of a file sent with a turn of an
-// assistant's main chat, by its zero-based index in that turn.
 func (c *Client) AssistantAttachment(ctx context.Context, assistantID, runID string, index int) ([]byte, error) {
 	if runID == "" {
 		return nil, errors.New("empty run ID")
@@ -132,8 +127,6 @@ func (c *Client) AssistantAttachment(ctx context.Context, assistantID, runID str
 	return data, nil
 }
 
-// StopAssistantChat cancels the current turn of an assistant's main chat
-// and returns the turns it stopped: none when the chat was idle.
 func (c *Client) StopAssistantChat(ctx context.Context, assistantID string) ([]wire.Snapshot, error) {
 	path, err := assistantPath(assistantID, "/stop")
 	if err != nil {

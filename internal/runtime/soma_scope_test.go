@@ -24,14 +24,11 @@ func TestSomaSignInGetsATokenLimitedToInference(t *testing.T) {
 	if u := p.rt.ProviderUsage(t.Context()); !strings.Contains(u.Error, "limited to inference") {
 		t.Errorf("usage with a limited token = %+v", u)
 	}
-	// Reading usage is not allowed, but says nothing about the connection.
 	if s := p.status(); s.State != runtime.SomaReady {
 		t.Errorf("status = %+v", s)
 	}
 }
 
-// A code the user types on the ordinary page works wherever the shortcut
-// cannot be trusted.
 func TestSomaApprovalLinkIsUsedOnlyOnTheServersOwnPage(t *testing.T) {
 	for name, page := range map[string]string{
 		"another host": "https://evil.example/oauth/device?user_code=BCDF-0001",
@@ -85,7 +82,6 @@ func TestSomaTokenWithFullAccessIsRevokedAndNeverSaved(t *testing.T) {
 			if want := max(tc.live, 1); soma.Live() != want {
 				t.Errorf("live tokens = %d, want %d", soma.Live(), want)
 			}
-			// The connection made before still works.
 			if res, err := p.ask(); err != nil || res.Text != "Hello ada." {
 				t.Errorf("reply = %+v, %v", res, err)
 			}
@@ -104,8 +100,6 @@ func TestSomaTokenWithFullAccessSavesNothingOnAFreshRuntime(t *testing.T) {
 	p.wantNoConnection()
 }
 
-// The grant of a sign-in that was replaced meanwhile is stale: only the
-// newer sign-in may connect the runtime.
 func TestAReplacedSignInsLateTokenIsDiscarded(t *testing.T) {
 	soma := somatest.New(t)
 	p := newPersonal(t, nil)
@@ -131,7 +125,6 @@ func TestAReplacedSignInsLateTokenIsDiscarded(t *testing.T) {
 	p.wantNoConnection()
 }
 
-// Closing right after the approval must not leave a token nobody holds.
 func TestStoppingWhileSomaIssuesTheTokenDiscardsIt(t *testing.T) {
 	soma := somatest.New(t)
 	p := newPersonal(t, nil)
@@ -151,7 +144,6 @@ func TestStoppingWhileSomaIssuesTheTokenDiscardsIt(t *testing.T) {
 	p.wantNoConnection()
 }
 
-// Connections from before scopes keep working and say what they can do.
 func TestAConnectionFromBeforeScopesKeepsWorking(t *testing.T) {
 	soma := somatest.New(t)
 	p := newPersonal(t, nil)

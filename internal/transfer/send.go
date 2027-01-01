@@ -17,7 +17,6 @@ import (
 	"time"
 )
 
-// abortTimeout bounds the attempt to clean up after a failed transfer.
 const abortTimeout = 10 * time.Second
 
 var errSourceChanged = errors.New("transfer: the source changed while it was being sent")
@@ -39,10 +38,9 @@ func Send(ctx context.Context, source, destination string, exchange func(context
 	if err != nil {
 		return err
 	}
-	defer func() { _ = src.root.Close() }() // only read from
+	defer func() { _ = src.root.Close() }()
 
 	id := newID()
-	// call sends req and checks that the receiver confirms exactly this step.
 	call := func(ctx context.Context, req request, want response) error {
 		req.Transfer, want.Transfer = id, id
 		raw, callErr := json.Marshal(req)
@@ -94,7 +92,7 @@ func Send(ctx context.Context, source, destination string, exchange func(context
 
 func newID() string {
 	b := make([]byte, 16)
-	_, _ = rand.Read(b) // never fails: crypto/rand ends the program instead
+	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
 }
 
@@ -139,13 +137,12 @@ type source struct {
 }
 
 type sourceEntry struct {
-	path   string // relative to root
-	name   string // in the archive
+	path   string
+	name   string
 	info   fs.FileInfo
-	target string // of a symbolic link
+	target string
 }
 
-// openSource lists what to send and refuses anything the receiver would.
 func openSource(ctx context.Context, name string) (*source, error) {
 	if name == "" {
 		return nil, errors.New("transfer: no source given")
@@ -175,7 +172,7 @@ func openSource(ctx context.Context, name string) (*source, error) {
 		err = checkSize(info.Size())
 	}
 	if err != nil {
-		_ = root.Close() // only read from
+		_ = root.Close()
 		return nil, err
 	}
 	return src, nil
@@ -227,8 +224,6 @@ func (s *source) scan(ctx context.Context) error {
 	})
 }
 
-// linkStaysInside reports whether following the link name, and any links on
-// the way, reaches something that exists without ever leaving root.
 func linkStaysInside(root *os.Root, name string) bool {
 	_, err := root.Stat(name)
 	return err == nil
@@ -272,7 +267,7 @@ func (s *source) copyFile(ctx context.Context, w io.Writer, e sourceEntry) error
 	if err != nil {
 		return fmt.Errorf("transfer: source: %w", err)
 	}
-	defer func() { _ = f.Close() }() // only read from
+	defer func() { _ = f.Close() }()
 	info, err := f.Stat()
 	if err != nil {
 		return fmt.Errorf("transfer: source: %w", err)

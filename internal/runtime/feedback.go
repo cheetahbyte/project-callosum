@@ -12,14 +12,11 @@ import (
 
 var errFeedbackNotRecorded = errors.New("not recorded: the feedback journal could not be written; continue your work")
 
-// FeedbackView lists the feedback journal, newest first.
 type FeedbackView struct {
 	Version int            `json:"version"`
 	Entries []FeedbackItem `json:"entries"`
 }
 
-// FeedbackItem is one report with the session it came from. RootRunID and
-// ParentConversationID are set only for a delegated run.
 type FeedbackItem struct {
 	ID                   string    `json:"id"`
 	RecordedAt           time.Time `json:"recorded_at"`
@@ -37,9 +34,6 @@ type FeedbackItem struct {
 	SessionAvailable     bool      `json:"session_available"`
 }
 
-// ReadFeedback reads the journal of this data directory. An empty workspace
-// selects every entry; otherwise it is an absolute path, which may no longer
-// exist.
 func (rt *Runtime) ReadFeedback(ctx context.Context, workspace string) (FeedbackView, error) {
 	if workspace != "" {
 		if !filepath.IsAbs(workspace) {

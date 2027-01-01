@@ -23,8 +23,6 @@ type AssistantFindOptions struct {
 	Limit         int
 }
 
-// AssistantWorkMatch is an exact link to an attributed run, with the matched
-// fields identified but no conversation text.
 type AssistantWorkMatch = history.AssistantWorkMatch
 
 // AssistantFindResult contains the newest matches first (by run start time,

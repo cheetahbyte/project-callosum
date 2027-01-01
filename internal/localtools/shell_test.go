@@ -101,7 +101,6 @@ func TestShellRunsCommandInWorkspace(t *testing.T) {
 		t.Errorf("stdout in cwd sub = %q", r.Stdout)
 	}
 
-	// The other tools remain available.
 	mustMutate(t, ws, "write", map[string]any{"path": "new.txt", "content": "x"})
 	wantErr(t, ws, "nope", `{}`, "list, read, find, grep, write, edit and shell")
 }
@@ -174,7 +173,7 @@ func TestShellKeepsHeadAndTailOfLongOutput(t *testing.T) {
 	const first, last = "FIRST-LINE\n", "LAST-LINE\n"
 	for _, tc := range []struct {
 		name, filler string
-		size         int // bytes the filler writes
+		size         int
 	}{
 		{"ascii", "yes filler | head -c 500000", 500000},
 		// NUL expands to six bytes when escaped, quote and backslash to two.
@@ -225,7 +224,7 @@ func TestShellBoundsOutput(t *testing.T) {
 		// NUL bytes and invalid UTF-8 inflate the most when escaped.
 		"head -c 200000 /dev/zero; head -c 200000 /dev/zero >&2",
 		`yes '"\' | head -c 1000000; printf '\377\001<&>' | head -c 300000 >&2`,
-		"yes", // never ends on its own
+		"yes",
 	} {
 		r, out := shellCtx(context.Background(), t, ws, map[string]any{"command": cmd, "timeout_seconds": 2})
 		if len(out) >= 64<<10 {
@@ -277,7 +276,7 @@ func wantGone(t *testing.T, pidFile string) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	_ = syscall.Kill(pid, syscall.SIGKILL) // best effort; the test already fails
+	_ = syscall.Kill(pid, syscall.SIGKILL)
 	t.Errorf("child %d still running", pid)
 }
 
@@ -312,7 +311,6 @@ func TestShellCancellation(t *testing.T) {
 	}
 	wantGone(t, filepath.Join(dir, "child"))
 
-	// A call cancelled before it starts launches nothing.
 	b, _ := json.Marshal(map[string]any{"command": "touch late"})
 	if _, err := ws.Call(ctx, "shell", b); err == nil || !strings.Contains(err.Error(), "cancelled") {
 		t.Errorf("cancelled call error = %v", err)
@@ -341,11 +339,10 @@ func TestShellHoldsWriterSlot(t *testing.T) {
 	dir := t.TempDir()
 	ws := openN(t, dir)
 	if other, err := localtools.OpenWritable(dir); err == nil {
-		_ = other.Close() // the test already fails
+		_ = other.Close()
 		t.Fatal("writable workspace opened beside a native one")
 	}
 
-	// A mutation waits until a running command has finished.
 	done := make(chan shellResult)
 	go func() {
 		done <- shell(t, ws, map[string]any{"command": "touch started; sleep 1; echo shell > f.txt"})

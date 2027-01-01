@@ -19,15 +19,12 @@ import (
 )
 
 const (
-	StateAbsent    = "absent"    // no hub is installed for the user
-	StateUnmanaged = "unmanaged" // the service definition is not one of ours
+	StateAbsent    = "absent"
+	StateUnmanaged = "unmanaged"
 )
 
-// hubStartWait bounds the wait for a started hub to accept connections.
 const hubStartWait = 10 * time.Second
 
-// hubTemplate also renders the old unit, with its original command, so
-// previously installed and documented units are recognized in place.
 const hubTemplate = `[Unit]
 Description=Callosum Computer hub for {name}
 After=network-online.target
@@ -55,31 +52,25 @@ WantedBy=multi-user.target
 
 var hubListen = regexp.MustCompile(`(?m)^ExecStart=.* --listen (\S+)$`)
 
-// computerName limits what reaches a command line that root runs.
 var computerName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$`)
 
-// Hub is the Computer hub of a user: a second service of the same account.
 type Hub struct {
 	User     string
 	Service  string
-	Endpoint string // empty unless the definition is one of ours
+	Endpoint string
 	State    string
-	Detail   string // how to go on, when State is not ready
+	Detail   string
 }
 
 type hub struct {
 	Hub
 	owner      User
-	executable string // unified callosum CLI
-	legacy     bool   // existing unit runs under the old basename
-	stateDir   string // the hub's identity, pairings and control socket
+	executable string
+	legacy     bool
+	stateDir   string
 	unitPath   string
 }
 
-// hubOf finds r's hub, installed or not. Its service has an '@', which no
-// user name can contain, so it is never the runtime of another user. A hub
-// written by hand from the operator guide keeps its name callosum-hub-NAME,
-// unless that is the runtime of a user called hub-NAME.
 func (in *Installation) hubOf(m manifest, r record) (hub, error) {
 	u := in.describe(m, r)
 	h := hub{
@@ -106,7 +97,6 @@ func (in *Installation) hubOf(m manifest, r record) (hub, error) {
 	return h, h.read()
 }
 
-// findHub returns the hub of a completely provisioned user, installed or not.
 func (in *Installation) findHub(name string) (manifest, hub, error) {
 	m, err := in.load()
 	if err != nil {
@@ -138,8 +128,6 @@ func (h *hub) unit(endpoint string, legacy bool) string {
 	).Replace(hubTemplate)
 }
 
-// read sets State to absent or unmanaged, or else sets Endpoint. A
-// definition is ours only if we would write the same for its endpoint.
 func (h *hub) read() error {
 	info, err := os.Lstat(h.unitPath)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -168,7 +156,6 @@ func (h *hub) read() error {
 	return nil
 }
 
-// Invalid endpoints and edited services stay unmanaged.
 func (h *hub) recognizeUnit(endpoint, definition string) {
 	h.legacy = definition == strings.TrimSpace(h.unit(endpoint, true))
 	if h.legacy || definition == strings.TrimSpace(h.unit(endpoint, false)) {
@@ -176,8 +163,6 @@ func (h *hub) recognizeUnit(endpoint, definition string) {
 	}
 }
 
-// hubEndpoint accepts one specific interface address. Unlike a runtime's it
-// may be on the LAN: Computers need not be on the tailnet.
 func hubEndpoint(listen string) (string, error) {
 	endpoint, err := netip.ParseAddrPort(listen)
 	addr := endpoint.Addr().Unmap()
@@ -187,7 +172,6 @@ func hubEndpoint(listen string) (string, error) {
 	return netip.AddrPortFrom(addr, endpoint.Port()).String(), nil
 }
 
-// observe completes State from systemd and the endpoint.
 func (in *Installation) observe(ctx context.Context, h *hub) error {
 	if h.State == StateAbsent {
 		return nil
@@ -207,8 +191,6 @@ func (in *Installation) observe(ctx context.Context, h *hub) error {
 	return err
 }
 
-// HubStatus reports the hub of name. It changes nothing and needs no
-// privileges.
 func (in *Installation) HubStatus(ctx context.Context, name string) (Hub, error) {
 	_, h, err := in.findHub(name)
 	if err == nil {
@@ -217,7 +199,6 @@ func (in *Installation) HubStatus(ctx context.Context, name string) (Hub, error)
 	return h.Hub, err
 }
 
-// Hubs reports every user's hub, leaving out users without one.
 func (in *Installation) Hubs(ctx context.Context) ([]Hub, error) {
 	m, err := in.load()
 	if err != nil {
@@ -240,11 +221,6 @@ func (in *Installation) Hubs(ctx context.Context) ([]Hub, error) {
 	return all, nil
 }
 
-// InstallHub starts a hub for name on listen, now and at boot, and waits
-// until it accepts connections. After a failure what was created stays;
-// calling it again finishes. A running hub with this endpoint is left
-// running. Another endpoint is refused, since paired Computers dial the old
-// one, and so is a definition that is not ours.
 func (in *Installation) InstallHub(ctx context.Context, name, listen string) (Hub, error) {
 	endpoint, err := hubEndpoint(listen)
 	if err != nil {
@@ -324,8 +300,6 @@ func (in *Installation) awaitHub(ctx context.Context, h hub) (Hub, error) {
 	}
 }
 
-// hubConflict looks for whatever would keep the hub from starting, or that
-// it would keep from starting later.
 func (in *Installation) hubConflict(ctx context.Context, m manifest, h hub, endpoint string) error {
 	for _, r := range m.Users {
 		other, err := in.hubOf(m, r)
@@ -358,17 +332,12 @@ func (h *hub) trustService() error {
 	return nil
 }
 
-// runHub runs a client command of the hub as the account that owns it: root
-// never connects to a socket that the account controls.
 func (in *Installation) runHub(ctx context.Context, h hub, verb string, args ...string) ([]byte, error) {
 	return in.Run(ctx, "runuser", append([]string{"-u", h.owner.Account, "--",
 		"env", "HOME=" + h.owner.Home, "CALLOSUM_HOME=" + h.owner.DataDir,
 		h.executable, "computer", "hub", verb, "--state", h.stateDir}, args...)...)
 }
 
-// InviteComputer asks name's running hub for a pairing token for a Computer
-// called device. The token is a secret: errors never contain it. It works
-// with any hub that serves the user's state directory, also an unmanaged one.
 func (in *Installation) InviteComputer(ctx context.Context, name, device string) ([]byte, error) {
 	if !computerName.MatchString(device) {
 		return nil, errors.New("a Computer name is 1 to 63 letters, digits, '.', '_' or '-', starting with a letter or digit; no invitation was issued")
@@ -387,7 +356,6 @@ func (in *Installation) InviteComputer(ctx context.Context, name, device string)
 	return token, nil
 }
 
-// managedHub returns name's hub if its definition is ours.
 func (in *Installation) managedHub(name string) (hub, error) {
 	_, h, err := in.findHub(name)
 	if err == nil && h.State != "" {
@@ -396,8 +364,6 @@ func (in *Installation) managedHub(name string) (hub, error) {
 	return h, err
 }
 
-// RestartHub restarts or starts name's hub and waits until it accepts
-// connections. Unused invitations become invalid.
 func (in *Installation) RestartHub(ctx context.Context, name string) (Hub, error) {
 	unlock, err := in.lock()
 	if err != nil {
@@ -417,8 +383,6 @@ func (in *Installation) RestartHub(ctx context.Context, name string) (Hub, error
 	return in.awaitHub(ctx, h)
 }
 
-// UninstallHub stops name's hub and removes its service definition. The
-// hub's identity and pairings stay for a later install.
 func (in *Installation) UninstallHub(ctx context.Context, name string) (Hub, error) {
 	unlock, err := in.lock()
 	if err != nil {
@@ -441,8 +405,6 @@ func (in *Installation) UninstallHub(ctx context.Context, name string) (Hub, err
 	return h.Hub, nil
 }
 
-// HubComputers reports the actual paired Computers, not just listener readiness.
-// Query as the owner and decode only inventory data before displaying it.
 func (in *Installation) HubComputers(ctx context.Context, name string) ([]computer.ComputerInfo, error) {
 	_, h, err := in.findHub(name)
 	if err != nil {

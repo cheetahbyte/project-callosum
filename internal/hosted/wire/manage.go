@@ -2,44 +2,31 @@ package wire
 
 import "encoding/json"
 
-// # Managing assistants
-//
-// A durable host lets its clients, on the socket and paired, manage its
-// runtime's assistants, their projects and its MCP integrations:
-//
-//	POST /v1/assistants/manage ManageRequest -> the view the action names, or {}
-//
-// Every action is a runtime operation of the owning host, in that host's
-// workspace; none names a client path, and an unknown or missing field is
-// CodeInvalidRequest. Only ManageTestIntegration starts a server, and no
-// response carries a definition. A disconnect does not tell whether a change
-// was made: read it again before repeating it.
-
 type ManageAction string
 
 const (
-	ManageDetail     ManageAction = "detail" // ID -> runtime.AssistantDetailView
-	ManageCreate     ManageAction = "create" // Name -> runtime.AssistantDetailView
-	ManageRemove     ManageAction = "remove" // ID
+	ManageDetail     ManageAction = "detail"
+	ManageCreate     ManageAction = "create"
+	ManageRemove     ManageAction = "remove"
 	ManageSetMemory  ManageAction = "set-memory"
-	ManageRemember   ManageAction = "remember"    // ID, Text
-	ManageAvatar     ManageAction = "avatar"      // ID, Avatar
-	ManageProfile    ManageAction = "profile"     // ID -> runtime.AssistantProfileView
-	ManageSetProfile ManageAction = "set-profile" // ID, Instructions, Skills, Revision -> runtime.AssistantProfileView
+	ManageRemember   ManageAction = "remember"
+	ManageAvatar     ManageAction = "avatar"
+	ManageProfile    ManageAction = "profile"
+	ManageSetProfile ManageAction = "set-profile"
 
-	ManageProjects      ManageAction = "projects"       // -> runtime.ProjectsView
-	ManageAddProject    ManageAction = "add-project"    // ID, ProjectID
-	ManageRemoveProject ManageAction = "remove-project" // ID, ProjectID
+	ManageProjects      ManageAction = "projects"
+	ManageAddProject    ManageAction = "add-project"
+	ManageRemoveProject ManageAction = "remove-project"
 
-	ManageAssign ManageAction = "assign" // ID, Objective
-	ManageEnd    ManageAction = "end"    // ID, ResponsibilityID
+	ManageAssign ManageAction = "assign"
+	ManageEnd    ManageAction = "end"
 
 	ManageIntegrations        ManageAction = "integrations"
-	ManageAddIntegration      ManageAction = "add-integration"      // Definition
-	ManageTestIntegration     ManageAction = "test-integration"     // Server
-	ManageRemoveIntegration   ManageAction = "remove-integration"   // Server
-	ManageAssignIntegration   ManageAction = "assign-integration"   // ID, Server
-	ManageUnassignIntegration ManageAction = "unassign-integration" // ID, Server
+	ManageAddIntegration      ManageAction = "add-integration"
+	ManageTestIntegration     ManageAction = "test-integration"
+	ManageRemoveIntegration   ManageAction = "remove-integration"
+	ManageAssignIntegration   ManageAction = "assign-integration"
+	ManageUnassignIntegration ManageAction = "unassign-integration"
 )
 
 func (a ManageAction) Changes() bool {
@@ -51,15 +38,12 @@ func (a ManageAction) Changes() bool {
 	}
 }
 
-// ManageRequest is one action with exactly the fields it takes.
 type ManageRequest struct {
-	Action ManageAction `json:"action"`
-	// ID is the stable ID of an active assistant.
-	ID     string  `json:"id,omitempty"`
-	Name   string  `json:"name,omitempty"`
-	Text   string  `json:"text,omitempty"`
-	Memory *string `json:"memory,omitempty"`
-	// Avatar is a preset or custom look, as `callosum assistant avatar` takes it.
+	Action ManageAction    `json:"action"`
+	ID     string          `json:"id,omitempty"`
+	Name   string          `json:"name,omitempty"`
+	Text   string          `json:"text,omitempty"`
+	Memory *string         `json:"memory,omitempty"`
 	Avatar json.RawMessage `json:"avatar,omitempty"`
 	// Instructions replace the profile loaded as Revision; a changed profile
 	// is CodeProfileChanged. Skills must be present and empty.
@@ -78,10 +62,7 @@ type ManageRequest struct {
 }
 
 const (
-	// CodeMemoryChanged is a conflict with newer notes.
-	CodeMemoryChanged ErrorCode = "memory_changed"
-	// CodeProfileChanged is 409: the profile is no longer the one loaded.
+	CodeMemoryChanged  ErrorCode = "memory_changed"
 	CodeProfileChanged ErrorCode = "profile_changed"
-	// CodeManageRefused is 409: the saved state does not allow the change.
-	CodeManageRefused ErrorCode = "manage_refused"
+	CodeManageRefused  ErrorCode = "manage_refused"
 )

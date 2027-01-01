@@ -59,9 +59,6 @@ func databaseShell(ctx context.Context) string {
 	return ""
 }
 
-// loginPATH returns the absolute entries of the PATH that the user's login,
-// interactive shell sets up, or "" when it cannot be read. Nothing else of
-// that shell's environment leaves this function.
 func loginPATH(ctx context.Context) string {
 	ctx, cancel := context.WithTimeout(ctx, shellTimeout)
 	defer cancel()

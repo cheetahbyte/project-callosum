@@ -25,7 +25,6 @@ func allowAll() *Policy {
 	return &Policy{Admit: func(AdmissionFacts) error { return nil }, Spend: func(SpendFacts) error { return nil }}
 }
 
-// root begins an agent run as a delegation root with policy pol in workspace /ws.
 func root(t *testing.T, s *Store, pol *Policy) *Pending {
 	t.Helper()
 	p, err := s.Begin(context.Background(), bind("/ws"), "", "root objective", Options{
@@ -36,8 +35,6 @@ func root(t *testing.T, s *Store, pol *Policy) *Pending {
 	return p
 }
 
-// delegateCall records request n of p with one delegate call and its
-// allowed intent, and returns the matching admission request.
 func delegateCall(t *testing.T, p *Pending, n int, brief string, allow bool) ChildRequest {
 	t.Helper()
 	req := reply(t, p, n, ReplyRecord{Calls: []ReplyCall{call(0, "call_d", "delegate", `{}`)}})
@@ -45,7 +42,6 @@ func delegateCall(t *testing.T, p *Pending, n int, brief string, allow bool) Chi
 	return ChildRequest{RequestID: req, CallID: "call_d", OperationID: op, Brief: brief, AllowDelegation: allow}
 }
 
-// admit delegates through request n of p and returns the new child.
 func admit(t *testing.T, p *Pending, n int, allow bool) Child {
 	t.Helper()
 	c, err := p.Delegate(context.Background(), delegateCall(t, p, n, briefMarker+" check the flags", allow))
@@ -112,7 +108,6 @@ func TestDelegateRecordsChildAtomically(t *testing.T) {
 	if live, err := s.live(c.ConversationID); err != nil || !live {
 		t.Fatalf("child lock held = %t, %v", live, err)
 	}
-	// Another sweep leaves the live child alone.
 	if recs, _ := recoverAll(t, s); len(recs) != 0 {
 		t.Fatalf("recovered a live run: %+v", recs)
 	}
@@ -163,7 +158,6 @@ func TestPolicyRefusalRecordsNothing(t *testing.T) {
 	if s.Failed() || dumpAll(t, dir) != before || count(t, dir, "delegations") != 0 {
 		t.Fatalf("refusal wrote (failed %t)", s.Failed())
 	}
-	// The store still records.
 	if _, err := p.Delegate(context.Background(), ChildRequest{}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("invalid request: %v", err)
 	}
@@ -193,9 +187,7 @@ func TestFailedAdmissionCommitRecordsNothing(t *testing.T) {
 func TestAdmissionLifecycleRefusals(t *testing.T) {
 	ctx := context.Background()
 	for _, tc := range []struct {
-		name string
-		// prepare returns the parent to delegate from, after making it
-		// refuse admission; its request 2 holds the delegate call.
+		name    string
 		prepare func(t *testing.T, s *Store) (*Pending, ChildRequest)
 		want    string
 	}{
@@ -246,7 +238,6 @@ func TestAdmissionLifecycleRefusals(t *testing.T) {
 		})
 	}
 
-	// A completed, draining ancestor still admits.
 	s := open(t, t.TempDir())
 	p := root(t, s, allowAll())
 	c := admit(t, p, 1, true)
@@ -308,9 +299,9 @@ func TestSpendRefusalRecordsNothing(t *testing.T) {
 		return nil
 	}
 	p := root(t, s, pol)
-	c := admit(t, p, 1, false) // tree request 1
+	c := admit(t, p, 1, false)
 	reply(t, c.Pending, 1, ReplyRecord{Text: "partial"})
-	reply(t, p, 2, ReplyRecord{Text: "working"}) // tree request 3
+	reply(t, p, 2, ReplyRecord{Text: "working"})
 	before := dumpAll(t, dir)
 	err := c.Pending.BeginRequest(ctx, randomID(), 2)
 	if !errors.Is(err, ErrLimit) || !errors.Is(err, errPolicy) || s.Failed() || dumpAll(t, dir) != before {
@@ -325,12 +316,10 @@ func TestSpendRefusalRecordsNothing(t *testing.T) {
 	if !slices.Equal(seen, want) {
 		t.Fatalf("spend facts:\n got %+v\nwant %+v", seen, want)
 	}
-	// The store still records: the child's failure and its notice.
 	must(t, c.Pending.FinishNotice(ctx, "", "failed", "limit: the delegation tree reached a shared limit"))
 	if l := link(t, s, p.RunID, c.RunID); l.Outcome != "failed" || l.Notice != NoticePending {
 		t.Fatalf("link = %+v", l)
 	}
-	// A run outside a tree is never asked.
 	plain := begin(t, s, "", "plain", textRun)
 	reply(t, plain, 1, ReplyRecord{Text: "x"})
 	if len(seen) != 4 {
@@ -374,7 +363,6 @@ func TestFinishNoticeAndDelivery(t *testing.T) {
 		t.Fatalf("link = %+v", l)
 	}
 
-	// A long answer is cut on a rune boundary with the marker.
 	long := admit(t, p, 4, false)
 	must(t, long.Pending.FinishNotice(ctx, strings.Repeat("é", 5000), "completed", ""))
 	notices, err = p.PendingNotices(ctx)
@@ -425,7 +413,6 @@ func TestCloseVerdictYieldsForUnsettledChild(t *testing.T) {
 	if v.Outstanding != 1 || v.Closed || len(v.Notices) != 0 || len(v.Steering) != 0 {
 		t.Fatalf("with a working child: %+v", v)
 	}
-	// Steering takes precedence, and the yield keeps the run steerable.
 	st := steer(t, s, p, "focus")
 	if v, err = p.CloseVerdict(ctx, false); err != nil || ids(v.Steering) != st.ID || v.Closed {
 		t.Fatalf("with steering: %+v, %v", v, err)
@@ -442,13 +429,11 @@ func TestCloseVerdictYieldsForUnsettledChild(t *testing.T) {
 		t.Fatalf("after delivery: %+v, %v", v, err)
 	}
 
-	// force closes despite working children.
 	q := root(t, s, allowAll())
 	admit(t, q, 1, false)
 	if v, err = q.CloseVerdict(ctx, true); err != nil || !v.Closed || v.Outstanding != 1 {
 		t.Fatalf("forced: %+v, %v", v, err)
 	}
-	// CloseAcceptance keeps its meaning for runs without children.
 	plain := begin(t, s, "", "plain", textRun)
 	if pending, err := plain.CloseAcceptance(ctx); err != nil || len(pending) != 0 {
 		t.Fatalf("CloseAcceptance = %+v, %v", pending, err)
@@ -554,7 +539,6 @@ func TestChildRecoveryRecordsOneNotice(t *testing.T) {
 	if recs, _ = recoverAll(t, s); len(recs) != 0 || dumpAll(t, dir) != before || count(t, dir, "delegation_notices") != 2 {
 		t.Fatalf("second recovery recorded %+v", recs)
 	}
-	// Continuing the dead child's conversation adds no notice either.
 	cont := begin(t, s, dead.ConversationID, "again", textRun)
 	must(t, cont.Finish(ctx, "x", "completed"))
 	if count(t, dir, "delegation_notices") != 2 {
@@ -573,7 +557,6 @@ func TestDeliverySurvivesReopen(t *testing.T) {
 	req := randomID()
 	must(t, p.BeginRequestWith(ctx, req, 3, nil, []string{delivered.RunID}))
 	must(t, kept.Pending.FinishNotice(ctx, "second", "completed", ""))
-	// The owner dies before delivering the second notice.
 	for _, pending := range []*Pending{delivered.Pending, kept.Pending, p} {
 		closePending(t, pending)
 	}
@@ -607,7 +590,6 @@ func TestSupersededIsStoredAtDelivery(t *testing.T) {
 	before := admit(t, p, 1, false)
 	st := steer(t, s, p, "revised objective")
 	must(t, before.Pending.FinishNotice(ctx, "ok", "completed", ""))
-	// Delivered together: the steering goes first, so the notice is stale.
 	if n, err := p.PendingNotices(ctx); err != nil || len(n) != 1 || n[0].Superseded {
 		t.Fatalf("before the steering is delivered: %+v, %v", n, err)
 	}
@@ -643,8 +625,6 @@ func TestTerminalParentNoticeIsUndelivered(t *testing.T) {
 		t.Fatalf("delivery to an ended parent: %v", err)
 	}
 
-	// A recovered parent: never pending, and the verdict of a later
-	// owner cannot see it either.
 	q := root(t, s, allowAll())
 	orphan := admit(t, q, 1, false)
 	abandon(t, q)
@@ -658,11 +638,6 @@ func TestTerminalParentNoticeIsUndelivered(t *testing.T) {
 	}
 }
 
-// TestTurnsCarryChildNotices: a conversation's turns hold each run's
-// child notices with text: a delivered one with its request and the
-// superseded flag stored at delivery, one recorded after the parent ended
-// as undelivered and superseded as of the parent's delivered steering, and
-// none for a child that has not settled. Reading changes nothing.
 func TestTurnsCarryChildNotices(t *testing.T) {
 	dir := t.TempDir()
 	s := open(t, dir)
@@ -670,7 +645,7 @@ func TestTurnsCarryChildNotices(t *testing.T) {
 	p := root(t, s, allowAll())
 	delivered := admit(t, p, 1, false)
 	late := admit(t, p, 2, false)
-	admit(t, p, 3, false) // still working: no notice
+	admit(t, p, 3, false)
 	must(t, delivered.Pending.FinishNotice(ctx, answerMarker+" first", "completed", ""))
 	req := randomID()
 	must(t, p.BeginRequestWith(ctx, req, 4, nil, []string{delivered.RunID}))
@@ -711,7 +686,7 @@ func TestStopSubtree(t *testing.T) {
 	grand := admit(t, child.Pending, 1, false)
 	done := admit(t, p, 2, false)
 	must(t, done.Pending.FinishNotice(ctx, "ok", "completed", ""))
-	must(t, p.Finish(ctx, "done", "completed")) // a drain: the root has ended
+	must(t, p.Finish(ctx, "done", "completed"))
 
 	want := []string{child.RunID, grand.RunID}
 	slices.Sort(want)
@@ -733,7 +708,6 @@ func TestStopSubtree(t *testing.T) {
 			t.Fatalf("terminal run touched: %+v", rec)
 		}
 	}
-	// The stopped child admits nothing more.
 	if _, err = child.Pending.Delegate(ctx, delegateCall(t, child.Pending, 2, briefMarker, false)); !errors.Is(err, ErrRefused) {
 		t.Fatalf("admission under a stopped run: %v", err)
 	}
@@ -774,8 +748,6 @@ func TestInspectDelegationLinksAndAudit(t *testing.T) {
 	}
 }
 
-// TestDelegationKeepsPayloadsOutOfRecordsAndErrors checks that work history
-// and every error of the delegation paths hold neither brief nor result.
 func TestDelegationKeepsPayloadsOutOfRecordsAndErrors(t *testing.T) {
 	dir := t.TempDir()
 	s := open(t, dir)
@@ -822,7 +794,6 @@ func TestDelegationKeepsPayloadsOutOfRecordsAndErrors(t *testing.T) {
 			}
 		}
 	}
-	// Operational tables hold no payloads either.
 	ops := dumpTables(t, dir, "work_runs", "grants", "model_requests", "operations", "delegations", "recoveries")
 	for _, m := range []string{briefMarker, answerMarker, partialMarker} {
 		if strings.Contains(ops, m) {
@@ -869,9 +840,6 @@ VALUES (?, 'agent', 'inst', 'local', 'user', 1, 'soma', 'completed', 2, 'req-1',
 	}
 }
 
-// TestLegacyGrantRowsStayReadable checks that runs recorded under grants,
-// before ADR 0011, read back with their grants, denied operations and
-// child modes, next to a run recorded now.
 func TestLegacyGrantRowsStayReadable(t *testing.T) {
 	dir := t.TempDir()
 	s := open(t, dir)
@@ -927,7 +895,6 @@ parent_grant_id, brief_sha256, objective_rev, accepted_at) VALUES (?, ?, ?, 1, 0
 		t.Fatalf("legacy child = %+v", cr)
 	}
 
-	// A run recorded now next to them has no legacy grant.
 	for _, tools := range []bool{agentRun, textRun} {
 		p := begin(t, s, "", "new task", tools)
 		if r := inspect(t, s, p.RunID); r.LegacyGrant != nil || r.Tools != tools {

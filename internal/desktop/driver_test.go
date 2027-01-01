@@ -183,7 +183,6 @@ func (f *driverFixture) act(r Request) Response {
 	return res
 }
 
-// refuse expects an error that promises nothing was done.
 func (f *driverFixture) refuse(r Request) string {
 	f.t.Helper()
 	res, err := f.driver.Act(f.t.Context(), r)
@@ -194,7 +193,6 @@ func (f *driverFixture) refuse(r Request) string {
 	return err.Error()
 }
 
-// inspect reads a window and returns the element prefix it announces.
 func (f *driverFixture) inspect(pid, window int) string {
 	f.t.Helper()
 	return snapshotOf(f.t, f.act(Request{Action: "inspect", PID: pid, Window: window}).Text)

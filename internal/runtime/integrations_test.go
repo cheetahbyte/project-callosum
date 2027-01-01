@@ -186,7 +186,6 @@ func TestIntegrationDiscoveryFailureAndCancellationAreSafe(t *testing.T) {
 	if _, err := rt.Integrations(ctx, "test", "slow", ""); err == nil || errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), def) || strings.Contains(err.Error(), "fixture-secret") || !strings.Contains(readMCPLog(t, log), "start pid=") {
 		t.Fatalf("discovery failure = %v", err)
 	}
-	// Use a longer startup timeout to cancel a discovery that really started.
 	held, heldLog := integrationDefinition(t, "held", mcptest.ModeSlowStart, 30)
 	if _, err := rt.Integrations(t.Context(), "add", held, ""); err != nil {
 		t.Fatal(err)

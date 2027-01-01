@@ -43,7 +43,6 @@ func digest(c string, size int64) Digest {
 
 func i64(v int64) *int64 { return &v }
 
-// request records a finished model request and returns its ID.
 func request(t *testing.T, p *Pending, number int, u Usage) string {
 	t.Helper()
 	ctx := context.Background()
@@ -53,7 +52,6 @@ func request(t *testing.T, p *Pending, number int, u Usage) string {
 	return id
 }
 
-// operation records an intent and, if st is not nil, its settlement.
 func operation(t *testing.T, p *Pending, req, tool, decision string, before *Digest, st *Settlement) string {
 	t.Helper()
 	ctx := context.Background()
@@ -69,7 +67,6 @@ func edit(path string, before *Digest, after Digest) *Settlement {
 	return &Settlement{Outcome: "ok", Effect: "confirmed", Change: &Change{Path: path, Created: before == nil, Before: before, After: after}}
 }
 
-// render formats a record with its entries' contents.
 func render(rec RunRecord) string {
 	entries, recovery := rec.Entries, rec.Recovery
 	rec.Entries, rec.Recovery = nil, nil
@@ -162,7 +159,6 @@ func TestWorkHistoryRoundTripAfterReopen(t *testing.T) {
 	request(t, p, 3, Usage{Input: i64(5), Output: i64(7), CacheRead: i64(0), CacheWrite: i64(0)})
 	must(t, p.Finish(ctx, "done", "completed"))
 	closePending(t, p)
-	// A later turn creates another file and replaces src/a.go again.
 	p2 := begin(t, s, p.ID, "again", agentRun)
 	r := request(t, p2, 1, Usage{})
 	operation(t, p2, r, "write", "allowed", nil, edit("new.txt", nil, d2))
@@ -261,7 +257,6 @@ func TestUnsettledOperationReadsUnknownAfterReopen(t *testing.T) {
 	must(t, p.BeginRequest(ctx, r2, 2))
 	must(t, p.Cancel(ctx))
 	must(t, p.Cancel(ctx))
-	// The process ends here: no settlement and no Finish.
 	closePending(t, p)
 	closeStore(t, s)
 
@@ -306,7 +301,6 @@ func TestTerminalOutcomeIsNeverRewritten(t *testing.T) {
 		t.Fatalf("run = %+v", rec)
 	}
 
-	// Another writer stored a terminal outcome first: Finish changes nothing.
 	q := begin(t, s, "", "q2", textRun)
 	_, err := rawDB(t, s.root.Name()).ExecContext(ctx, "UPDATE runs SET outcome = 'failed', finished_at = 1 WHERE id = ?", q.RunID)
 	must(t, err)
@@ -405,7 +399,6 @@ func TestInvalidRecordsWriteNothing(t *testing.T) {
 	if s.Failed() {
 		t.Fatal("a rejected record failed the store")
 	}
-	// A constraint violation is a failed write, not a rejected record.
 	if err := p.BeginRequest(ctx, randomID(), 1); !errors.Is(err, ErrStorage) || !s.Failed() {
 		t.Fatalf("duplicate number: err = %v, failed = %v; want ErrStorage and a failed store", err, s.Failed())
 	}
@@ -433,7 +426,6 @@ func TestAgentAndTextOnlyRunsRoundTripWithoutAGrant(t *testing.T) {
 			t.Errorf("run %s: tools %v, legacy grant %+v; want tools %v and no legacy grant", run[:8], rec.Tools, rec.LegacyGrant, want)
 		}
 	}
-	// The storage row the schema requires carries the no-grant marker.
 	var rows, marked int
 	must(t, rawDB(t, dir).QueryRowContext(t.Context(), "SELECT count(*), count(*) FILTER (WHERE granter = ?) FROM grants", noGrantGranter).
 		Scan(&rows, &marked))
@@ -488,15 +480,11 @@ func tableNames(t *testing.T, db *sql.DB) []string {
 	return tables
 }
 
-// dumpTable renders every column of every row of table as text.
 func dumpTable(t *testing.T, db *sql.DB, table string) string {
 	t.Helper()
 	return dumpQuery(t, db, `SELECT * FROM "`+table+`"`)
 }
 
-// columnDump captures the columns tables have now and returns a func that
-// renders exactly those columns, so that a migration that adds columns can
-// be checked to keep every existing value.
 func columnDump(t *testing.T, dir string, tables ...string) func() string {
 	t.Helper()
 	db := rawDB(t, dir)
@@ -514,7 +502,6 @@ func columnDump(t *testing.T, dir string, tables ...string) func() string {
 	}
 }
 
-// columnsOf returns the quoted column names of table in order.
 func columnsOf(t *testing.T, db *sql.DB, table string) []string {
 	t.Helper()
 	rows, err := db.QueryContext(t.Context(), "SELECT name FROM pragma_table_info(?) ORDER BY cid", table)

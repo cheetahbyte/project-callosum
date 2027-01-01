@@ -7,16 +7,10 @@ import (
 	"testing"
 )
 
-// handoff begins a handoff of conversation src from workspace /ws.
 func handoff(s *Store, src string) (*Pending, error) {
 	return s.Begin(context.Background(), bind("/ws"), "", "carry on", Options{ClientRequest: randomID(), HandoffOf: src})
 }
 
-// TestHandoffRecordQuotesInstructionsAndOmitsPayloads builds the record of
-// a retained, steered run that wrote a file and a later turn: prompts,
-// delivered steering, the tool record and the latest answer appear exactly;
-// reply text, arguments, results, the partial answer and steering that was
-// never delivered do not, and the sizes account for every part.
 func TestHandoffRecordQuotesInstructionsAndOmitsPayloads(t *testing.T) {
 	const (
 		replyText   = "REPLY-TEXT-SECRET"
@@ -80,9 +74,6 @@ func TestHandoffRecordQuotesInstructionsAndOmitsPayloads(t *testing.T) {
 	}
 }
 
-// TestHandoffOfHandoffKeepsEarlierRecord hands off a conversation that was
-// itself handed off: its first turn's record is quoted, so the original
-// standing instructions survive.
 func TestHandoffOfHandoffKeepsEarlierRecord(t *testing.T) {
 	s := open(t, t.TempDir())
 	first := turn(t, s, bind("/ws"), "", "ORIGINAL-INSTRUCTION", "done", "completed")
@@ -99,9 +90,6 @@ func TestHandoffOfHandoffKeepsEarlierRecord(t *testing.T) {
 	}
 }
 
-// TestHandoffRefusesHeldOrDelegatingSource refuses a source whose lock a
-// live owner holds and a source with an unsettled delegated run, recording
-// nothing; once the child settles the handoff is accepted.
 func TestHandoffRefusesHeldOrDelegatingSource(t *testing.T) {
 	dir := t.TempDir()
 	s := open(t, dir)
@@ -129,8 +117,6 @@ func TestHandoffRefusesHeldOrDelegatingSource(t *testing.T) {
 	closePending(t, h)
 }
 
-// TestHandoffRequestTargetsDeduplicate reports a resent handoff and refuses
-// its request ID for a new conversation or a handoff of another source.
 func TestHandoffRequestTargetsDeduplicate(t *testing.T) {
 	s := open(t, t.TempDir())
 	ctx := context.Background()
@@ -184,7 +170,6 @@ VALUES (?, 'agent', 'inst', 'local', 'user', 1, 'soma', 'completed', 2, 'req-1')
 	if rec := inspect(t, s, run); rec.HandoffOf != "" || rec.Outcome != "completed" {
 		t.Fatalf("migrated run = %+v", rec)
 	}
-	// A prompt accepted before handoffs existed still deduplicates as one.
 	var dup *DuplicateError
 	if _, resent := s.Begin(ctx, bind("/ws"), "", "task", Options{ClientRequest: "req-1"}); !errors.As(resent, &dup) || dup.RunID != run {
 		t.Fatalf("resent migrated prompt: %v", err)
@@ -197,9 +182,6 @@ VALUES (?, 'agent', 'inst', 'local', 'user', 1, 'soma', 'completed', 2, 'req-1')
 	}
 }
 
-// TestHandoffSwitchesModelOnlyWhenAllowed binds the new conversation of a
-// handoff to another model only with Options.HandoffModel, never to another
-// endpoint or upstream, and leaves the source bound as it was.
 func TestHandoffSwitchesModelOnlyWhenAllowed(t *testing.T) {
 	dir := t.TempDir()
 	s := open(t, dir)

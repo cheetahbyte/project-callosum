@@ -14,71 +14,47 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/history/internal/sqldb"
 )
 
-// Automation runs are deterministic runs of one scheduled command (spec
-// 0015): no agent, conversation, model, usage or grant. One row holds the
-// run lifecycle and the automation facts. The foreground owner holds the
-// run's lock file from before acceptance until Close or process exit;
-// anyone else can inspect the run, and recovery decides it only once that
-// lock is free. The argument vector and output are never stored.
-
-// Automation is a validated scheduled command as acceptance stores it.
 type Automation struct {
 	RequestID, Workspace, Computer, User, Fingerprint string
 	At, Deadline                                      time.Time
 	Timeout                                           time.Duration
 }
 
-// AutomationRecord is a stored automation run.
 type AutomationRecord struct {
-	RunID, RequestID string
-	// The request inputs an exact resend must repeat; see Matches.
+	RunID, RequestID       string
 	Workspace, Fingerprint string
-	At, Deadline           time.Time // UTC
+	At, Deadline           time.Time
 	Timeout                time.Duration
-	// Bindings made at acceptance.
-	Computer, User string
-	// State is waiting, launching, stopping or the terminal outcome.
-	State string
-	// Outcome is the terminal run outcome (completed, incomplete, cancelled
-	// or failed), or "" while unfinished.
-	Outcome               string
-	StartedAt, FinishedAt time.Time // FinishedAt is zero while unfinished
-	IntentAt, StoppingAt  time.Time // zero when not committed
-	// Settlement, set with Outcome.
-	Disposition, Reason string
-	Launched            bool
-	ExitCode            *int
-	// Live reports that an owner holds the lock of this unfinished,
-	// undecided run.
-	Live     bool
-	Recovery *AutomationRecovery // the recorded recovery decision, or nil
+	Computer, User         string
+	State                  string
+	Outcome                string
+	StartedAt, FinishedAt  time.Time
+	IntentAt, StoppingAt   time.Time
+	Disposition, Reason    string
+	Launched               bool
+	ExitCode               *int
+	Live                   bool
+	Recovery               *AutomationRecovery
 }
 
-// AutomationRecovery is the recorded decision for an automation run whose
-// owner ended before settlement.
 type AutomationRecovery struct {
 	RunID, RequestID string
-	Disposition      string // stopped if cancellation was committed, else interrupted
-	Launch           string // not_started without a launch intent, else unknown
+	Disposition      string
+	Launch           string
 	DecidedAt        time.Time
 }
 
-// Matches reports whether a repeats the request inputs of r exactly. The
-// bindings (computer, user) are not inputs: a resend reports the original
-// run wherever it comes from.
 func (r AutomationRecord) Matches(a Automation) bool {
 	return r.RequestID == a.RequestID && r.Workspace == a.Workspace && r.Fingerprint == a.Fingerprint &&
 		r.At.Equal(a.At) && r.Deadline.Equal(a.Deadline) && r.Timeout == a.Timeout
 }
 
-// AutomationRun is the journal of an accepted automation run. It holds the
-// owner lock until Close. It is not safe for concurrent use.
 type AutomationRun struct {
 	RunID string
 
 	s           *Store
 	lock        *os.File
-	fingerprint string // as accepted; rechecked when the intent commits
+	fingerprint string
 	intent      bool
 	settled     bool
 }
@@ -88,15 +64,10 @@ var (
 		"missed": true, "refused": true, "not_started": true, "launch_failed": true,
 		"exited": true, "timeout": true, "stopped": true, "unknown": true,
 	}
-	// needsIntent lists dispositions that only follow a committed intent.
 	needsIntent = map[string]bool{"launch_failed": true, "exited": true, "timeout": true, "unknown": true}
-	// launchedBy fixes Launched for dispositions that determine it.
-	launchedBy = map[string]bool{"missed": false, "refused": false, "not_started": false, "launch_failed": false, "exited": true, "timeout": true}
-	// withReason lists the dispositions that carry a reason.
-	withReason = map[string]bool{"refused": true, "not_started": true}
+	launchedBy  = map[string]bool{"missed": false, "refused": false, "not_started": false, "launch_failed": false, "exited": true, "timeout": true}
+	withReason  = map[string]bool{"refused": true, "not_started": true}
 
-	// errAccepted marks a request ID accepted between the check and the
-	// acceptance transaction.
 	errAccepted = errors.New("history: request ID was already accepted")
 )
 
@@ -119,8 +90,6 @@ func (a Automation) validate() error {
 
 func reused() error { return fmt.Errorf("history: %w: %w", ErrRequestReused, ErrInvalid) }
 
-// reusedTrigger is the message of the triggers of migration 0013 that
-// refuse a turn or steering reusing an automation run's request ID.
 const reusedTrigger = "callosum: request ID reused by an automation run"
 
 // reusedByAutomation reports whether err is the abort of one of those
@@ -131,15 +100,8 @@ func reusedByAutomation(err error) bool {
 	return errors.As(err, &se) && se.Code() == sqliteConstraintTrigger && strings.Contains(se.Error(), reusedTrigger)
 }
 
-// sqliteConstraintTrigger is SQLITE_CONSTRAINT_TRIGGER, the extended code
-// of RAISE(ABORT, ...).
 const sqliteConstraintTrigger = 1811
 
-// AcceptAutomation commits a new automation run and returns its journal
-// holding the owner lock. For an exact resend (see Matches) it returns the
-// original run's record and a nil journal, takes no lock and writes
-// nothing. A request ID used for other input, by an automation run, a work
-// run or steering, fails with ErrRequestReused and ErrInvalid.
 func (s *Store) AcceptAutomation(ctx context.Context, a Automation) (*AutomationRun, AutomationRecord, error) {
 	if err := a.validate(); err != nil {
 		return nil, AutomationRecord{}, err
@@ -172,9 +134,8 @@ func (s *Store) AcceptAutomation(ctx context.Context, a Automation) (*Automation
 		return txErr
 	})
 	if err != nil {
-		_ = lock.Close() // the acceptance error is the one to report
+		_ = lock.Close()
 		if errors.Is(err, errAccepted) {
-			// Accepted concurrently: report it as a resend would.
 			rec, _, resendErr := s.ResentAutomation(ctx, a)
 			return nil, rec, resendErr
 		}
@@ -186,11 +147,6 @@ func (s *Store) AcceptAutomation(ctx context.Context, a Automation) (*Automation
 	return r, rec, nil
 }
 
-// ResentAutomation reports the original run of an exact resend of a, with
-// found true; ErrRequestReused with ErrInvalid when the request ID was used
-// for other input; and found false when the ID is unused. It writes
-// nothing and needs neither the trigger to be in the future nor the
-// command to exist.
 func (s *Store) ResentAutomation(ctx context.Context, a Automation) (AutomationRecord, bool, error) {
 	rec, found, err := s.FindAutomation(ctx, a.RequestID)
 	switch {
@@ -209,7 +165,6 @@ func (s *Store) ResentAutomation(ctx context.Context, a Automation) (AutomationR
 	return AutomationRecord{}, false, nil
 }
 
-// otherRequest reports whether a work run or steering used req.
 func otherRequest(ctx context.Context, q *sqldb.Queries, req string) (bool, error) {
 	runs, err := q.WorkRunRequest(ctx, nullString(req))
 	if err != nil || len(runs) > 0 {
@@ -219,8 +174,6 @@ func otherRequest(ctx context.Context, q *sqldb.Queries, req string) (bool, erro
 	return len(steering) > 0, err
 }
 
-// requestFree refuses, inside the acceptance transaction, a request ID that
-// an automation run, a work run or steering already uses.
 func requestFree(ctx context.Context, q *sqldb.Queries, req string) error {
 	n, err := q.AutomationRequestUsed(ctx, req)
 	if err != nil {
@@ -239,8 +192,6 @@ func requestFree(ctx context.Context, q *sqldb.Queries, req string) error {
 	return nil
 }
 
-// FindAutomation returns the automation run accepted under requestID. It
-// writes nothing; it probes the owner lock.
 func (s *Store) FindAutomation(ctx context.Context, requestID string) (AutomationRecord, bool, error) {
 	rows, err := s.q.AutomationByRequest(ctx, requestID)
 	if err != nil {
@@ -253,10 +204,6 @@ func (s *Store) FindAutomation(ctx context.Context, requestID string) (Automatio
 	return rec, err == nil, err
 }
 
-// InspectAutomation returns the automation run named by a full ID or a
-// unique prefix of at least four characters. It writes nothing; it probes
-// the owner lock. No automation run is ErrRunNotFound; a prefix matching
-// more than one run of any kind is ErrRunAmbiguous.
 func (s *Store) InspectAutomation(ctx context.Context, idOrPrefix string) (AutomationRecord, error) {
 	id := strings.ToLower(idOrPrefix)
 	if len(id) < minPrefix || len(id) > idLen || strings.Trim(id, "0123456789abcdef") != "" {
@@ -279,8 +226,6 @@ func (s *Store) InspectAutomation(ctx context.Context, idOrPrefix string) (Autom
 	return s.withLiveness(rows[0])
 }
 
-// withLiveness converts row and probes its owner lock when it is unfinished
-// and undecided.
 func (s *Store) withLiveness(row sqldb.AutomationRun) (AutomationRecord, error) {
 	rec := automationRecord(row)
 	if rec.Outcome != "" || rec.Recovery != nil {
@@ -329,7 +274,6 @@ func automationRecord(r sqldb.AutomationRun) AutomationRecord {
 	return rec
 }
 
-// writable reports whether r still accepts journal writes.
 func (r *AutomationRun) writable() error {
 	switch {
 	case r.settled:
@@ -340,7 +284,6 @@ func (r *AutomationRun) writable() error {
 	return nil
 }
 
-// update runs one journal write that must change the run's row.
 func (r *AutomationRun) update(ctx context.Context, op, refusal string, fn func(q *sqldb.Queries, now int64) (int64, error)) error {
 	if err := r.writable(); err != nil {
 		return err
@@ -354,9 +297,6 @@ func (r *AutomationRun) update(ctx context.Context, op, refusal string, fn func(
 	})
 }
 
-// Intent commits the single launch intent. It is refused once committed,
-// after an accepted cancellation, after settlement, and when the stored
-// record no longer carries the fingerprint accepted.
 func (r *AutomationRun) Intent(ctx context.Context) error {
 	err := r.update(ctx, "record launch intent", "the run no longer accepts a launch intent", func(q *sqldb.Queries, now int64) (int64, error) {
 		return q.AutomationIntent(ctx, sqldb.AutomationIntentParams{Now: nullInt(&now), ID: r.RunID, Fingerprint: r.fingerprint})
@@ -367,18 +307,12 @@ func (r *AutomationRun) Intent(ctx context.Context) error {
 	return err
 }
 
-// Stopping commits an accepted cancellation: the run is stopping and keeps
-// the first acceptance time. Repeating it is harmless; after settlement it
-// is refused.
 func (r *AutomationRun) Stopping(ctx context.Context) error {
 	return r.update(ctx, "record cancellation", "the run is already decided", func(q *sqldb.Queries, now int64) (int64, error) {
 		return q.AutomationStopping(ctx, sqldb.AutomationStoppingParams{Now: nullInt(&now), ID: r.RunID})
 	})
 }
 
-// AutomationOutcome is the run outcome Settle records for a disposition:
-// exited with code zero completes the run, stopped cancels it, unknown
-// leaves it incomplete, and every other disposition fails it.
 func AutomationOutcome(disposition string, exitCode *int) string {
 	switch {
 	case disposition == "exited" && exitCode != nil && *exitCode == 0:
@@ -391,9 +325,6 @@ func AutomationOutcome(disposition string, exitCode *int) string {
 	return "failed"
 }
 
-// Settle commits the settlement and the terminal run outcome (see
-// AutomationOutcome) in one transaction, exactly once. A committed outcome
-// or recovery decision is never rewritten.
 func (r *AutomationRun) Settle(ctx context.Context, disposition, reason string, launched bool, exitCode *int) error {
 	invalid := func(what string) error {
 		return fmt.Errorf("history: invalid settlement: %s: %w", what, ErrInvalid)
@@ -430,7 +361,6 @@ func (r *AutomationRun) Settle(ctx context.Context, disposition, reason string, 
 	return err
 }
 
-// Close releases the owner lock. It is safe to call more than once.
 func (r *AutomationRun) Close() error {
 	if r.lock == nil {
 		return nil
@@ -443,9 +373,6 @@ func (r *AutomationRun) Close() error {
 	return nil
 }
 
-// RecoverAutomations records a recovery decision for every unfinished,
-// undecided automation run whose owner lock is free. A run whose lock is
-// held is live and left untouched. It never launches, kills or settles.
 func (s *Store) RecoverAutomations(ctx context.Context) ([]AutomationRecovery, error) {
 	if err := s.poisoned(); err != nil {
 		return nil, err
@@ -470,12 +397,12 @@ func (s *Store) RecoverAutomations(ctx context.Context) ([]AutomationRecovery, e
 func (s *Store) recoverAutomation(ctx context.Context, id string) (AutomationRecovery, bool, error) {
 	lock, err := s.automationLockTry(id)
 	if errors.Is(err, ErrConflict) {
-		return AutomationRecovery{}, false, nil // a live owner holds it
+		return AutomationRecovery{}, false, nil
 	}
 	if err != nil {
 		return AutomationRecovery{}, false, err
 	}
-	defer func() { _ = lock.Close() }() // releasing the lock cannot lose data
+	defer func() { _ = lock.Close() }()
 	var rows []sqldb.AutomationRun
 	err = s.writeTx(ctx, "record automation recovery", func(q *sqldb.Queries, now int64) error {
 		var txErr error

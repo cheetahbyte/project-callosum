@@ -10,10 +10,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-// handleOperations reads a page of a run's tool operations. The order of the
-// reads matters: the run's status comes before the page, so that an operation
-// it shows unfinished in an ended run really has no result, and the finishes
-// come after it, because the run reports a finish before it saves it.
 func (h *Host) handleOperations(w http.ResponseWriter, req *http.Request) {
 	after, limit, ok := pageOf(req.URL.Query(), "after")
 	if !ok {
@@ -51,7 +47,6 @@ func (h *Host) handleOperations(w http.ResponseWriter, req *http.Request) {
 
 const badPage = "a page takes a position of at least 0 and a limit from 1 to 500"
 
-// pageOf reads the position named key, default 0, and the limit of a page.
 func pageOf(q url.Values, key string) (position int64, limit int, ok bool) {
 	limit = wire.DefaultPage
 	var err error

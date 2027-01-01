@@ -19,8 +19,6 @@ var userHome = func() string {
 
 var errProgramNotFound = errors.New("its program was not found")
 
-// resolve returns the program to launch and the server's environment. An
-// absolute command is used as written.
 func (d Definition) resolve(ctx context.Context) (string, []string, error) {
 	program := d.Command[0]
 	if filepath.IsAbs(program) {

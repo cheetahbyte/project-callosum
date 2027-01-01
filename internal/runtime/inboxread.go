@@ -5,13 +5,11 @@ import (
 	"time"
 )
 
-// InboxView is the metadata-only inbox for the current workspace.
 type InboxView struct {
 	Version int             `json:"version"`
 	Items   []InboxReadItem `json:"items"`
 }
 
-// InboxReadItem links a responsibility's latest trigger to its saved work.
 type InboxReadItem struct {
 	AssistantID      string    `json:"assistant_id"`
 	AssistantName    string    `json:"assistant_name"`

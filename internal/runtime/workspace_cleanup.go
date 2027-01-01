@@ -12,9 +12,6 @@ import (
 )
 
 type (
-	// WorkspaceCleanupView previews which checkouts of the workspace's
-	// repository hold finished work (spec 0091). Blockers apply to every
-	// checkout. Retirements are newest first.
 	WorkspaceCleanupView struct {
 		Version     int                       `json:"version"`
 		Policy      WorkspaceCleanupPolicy    `json:"policy"`
@@ -23,8 +20,6 @@ type (
 		Checkouts   []WorkspaceCleanupItem    `json:"checkouts"`
 		Retirements []WorkspaceRetirement     `json:"retirements"`
 	}
-	// WorkspaceCleanupTarget is the integration branch of the enabled policy,
-	// else the detected one. It is empty when no single branch qualifies.
 	WorkspaceCleanupTarget struct {
 		Branch string `json:"branch"`
 		Commit string `json:"commit"`
@@ -50,23 +45,17 @@ type (
 		Blockers      []WorkspaceCleanupBlocker `json:"blockers"`
 		Threads       []ThreadItem              `json:"threads"`
 	}
-	// WorkspaceCleanupMerge is "merged", "unmerged" or "unknown", with
-	// "ancestry" or "squash" evidence when merged.
 	WorkspaceCleanupMerge struct {
 		State    string `json:"state"`
 		Evidence string `json:"evidence"`
 		Commit   string `json:"commit"`
 	}
-	// WorkspaceCleanupBlocker is a stable code and a readable reason.
 	WorkspaceCleanupBlocker struct {
 		Code   string `json:"code"`
 		Detail string `json:"detail"`
 	}
 )
 
-// ReadWorkspaceCleanup inspects the checkouts of the workspace's repository.
-// It changes nothing and contacts no model or provider: a squash merge shows
-// as merged only while the proof of the last sweep still fits.
 func (rt *Runtime) ReadWorkspaceCleanup(ctx context.Context) (WorkspaceCleanupView, error) {
 	store, dir, err := rt.openHistory(ctx)
 	if err != nil {
@@ -172,7 +161,6 @@ func cleanupItem(ctx context.Context, store *history.Store, policy history.Clean
 	return item, nil
 }
 
-// eligibility is every fact a countdown depends on. A change restarts it.
 type eligibility struct {
 	Policy   int64  `json:"policy"`
 	Tip      string `json:"tip"`
@@ -208,7 +196,7 @@ type checkoutState struct {
 	blockers []WorkspaceCleanupBlocker
 	managed  bool
 	activity string
-	key      string // set only without blockers
+	key      string
 }
 
 func assessCheckout(ctx context.Context, store *history.Store, policy history.CleanupPolicy, c workspace.CleanupCheckout, record *history.ManagedCheckout) (checkoutState, error) {
@@ -273,7 +261,6 @@ func assessCheckout(ctx context.Context, store *history.Store, policy history.Cl
 	return state, err
 }
 
-// cleanupActivity tells live work from the pending work the store reports.
 func cleanupActivity(ctx context.Context, store *history.Store, root, pending string) (string, error) {
 	if pending == "" {
 		return "idle", nil

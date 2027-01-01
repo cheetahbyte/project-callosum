@@ -7,15 +7,10 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/history/internal/sqldb"
 )
 
-// ProjectChatSession is the accepted initial run of an assignment from a
-// dedicated project chat turn, not the latest run in the assignment's conversation.
 type ProjectChatSession struct {
 	SourceRunID, ConversationID, RunID, Outcome string
 }
 
-// ProjectChatSessions returns accepted sessions for the exact chat conversation
-// and workspace, newest source turn first. A negative limit returns all sessions.
-// Attribution is historical: removing an agent does not erase its past work.
 func (s *Store) ProjectChatSessions(ctx context.Context, workspace, conversation string, limit int) ([]ProjectChatSession, error) {
 	if conversation == "" {
 		return nil, nil

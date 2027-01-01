@@ -9,9 +9,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/history"
 )
 
-// InboxItem is a metadata-only link to the latest trigger of a responsibility.
-// A trigger without an accepted run has no run or conversation ID and an
-// outcome of "not_accepted". Otherwise Outcome and Live reflect shared history.
 type InboxItem struct {
 	AssistantID, AssistantName, ResponsibilityID string
 	TriggerID, RunID, ConversationID             string
@@ -20,10 +17,6 @@ type InboxItem struct {
 	Live                                         bool
 }
 
-// AssistantInbox returns the latest recorded trigger of each responsibility in
-// this runtime's workspace, including ended responsibilities. It orders work
-// newest first (descending trigger ID for equal timestamps). It starts nothing
-// and neither returns private work content nor contacts a model.
 func (rt *Runtime) AssistantInbox(ctx context.Context) ([]InboxItem, error) {
 	var items []InboxItem
 	err := rt.withHistory(ctx, func(store *history.Store, workspace string) error {
@@ -40,7 +33,6 @@ func (rt *Runtime) AssistantInbox(ctx context.Context) ([]InboxItem, error) {
 				if r.Workspace != workspace || len(r.Work) == 0 {
 					continue
 				}
-				// The history view lists each responsibility's work by time, then ID.
 				w := r.Work[len(r.Work)-1]
 				outcome := w.Outcome
 				if w.RunID == "" {

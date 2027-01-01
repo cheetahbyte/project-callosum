@@ -42,8 +42,6 @@ func (h *Host) handleScreenshot(w http.ResponseWriter, req *http.Request) {
 	h.writeBytes(req.Context(), w, data)
 }
 
-// ownsRun refuses a run that is neither a turn of the assistant's main chat
-// nor one of project work that chat started: the turns its clients can read.
 func (h *Host) ownsRun(ctx context.Context, assistant, run string) *refusal {
 	view, ref := h.readAssistantChat(ctx, assistant)
 	if ref != nil {

@@ -21,7 +21,6 @@ const (
 	manageTestTimeout = manageTimeout + time.Minute
 )
 
-// manageFields are the fields each action takes, all of them required.
 var manageFields = map[wire.ManageAction][]string{
 	wire.ManageDetail:              {"id"},
 	wire.ManageCreate:              {"name"},
@@ -44,8 +43,6 @@ var manageFields = map[wire.ManageAction][]string{
 	wire.ManageUnassignIntegration: {"id", "server"},
 }
 
-// invalidManage says why r is not exactly one known action with its fields,
-// or returns "". It never quotes the request.
 func invalidManage(r wire.ManageRequest) string {
 	takes, known := manageFields[r.Action]
 	if !known {
@@ -74,9 +71,6 @@ func invalidManage(r wire.ManageRequest) string {
 	return string(r.Action) + " takes exactly " + strings.Join(takes, ", ")
 }
 
-// handleManage performs one management action of a durable host. A paired
-// client's change is accepted under the registry, like any command; a server
-// test is slow, so it is accepted first and cancelled by a revocation.
 func (h *Host) handleManage(w http.ResponseWriter, req *http.Request) {
 	var r wire.ManageRequest
 	msg := decodeBody(w, req, &r, "management request")

@@ -11,27 +11,21 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/mcp"
 )
 
-// IntegrationsView exposes only server names, active assignments and the
-// tool names from an explicit test. Definition paths and contents stay private.
 type IntegrationsView struct {
 	Version int                     `json:"version"`
 	Servers []IntegrationServerView `json:"servers"`
 	Tools   []string                `json:"tools"`
 }
 
-// IntegrationServerView identifies a registered server and its active assistant assignments.
 type IntegrationServerView struct {
 	Name         string   `json:"name"`
 	AssistantIDs []string `json:"assistant_ids"`
 }
 
-// ErrIntegrationExists refuses a second server with the same name.
 var ErrIntegrationExists = history.ErrMCPIntegrationExists
 
 var errIntegrationStorage = errors.New("MCP integrations require trusted data storage outside the workspace")
 
-// Integrations manages explicit registrations for this runtime's data
-// directory. Only test starts a server, and it closes it before returning.
 func (rt *Runtime) Integrations(ctx context.Context, action, value, assistantID string) (IntegrationsView, error) {
 	if err := integrationArguments(action, value, assistantID); err != nil {
 		return IntegrationsView{}, err
@@ -114,8 +108,6 @@ func (rt *Runtime) integrationEntries(ctx context.Context, action, value, id str
 	return nil, mcp.Definition{}, history.ErrMCPIntegrationNotFound
 }
 
-// assignedMCP resolves a fresh set for a single assistant without starting
-// anything. An unsafe or changed definition refuses the entire set.
 func (rt *Runtime) assignedMCP(ctx context.Context, assistantID string) ([]mcp.Definition, error) {
 	store, workspace, err := rt.openIntegrationStore(ctx)
 	if err != nil {
@@ -203,7 +195,6 @@ func discoverIntegration(ctx context.Context, def mcp.Definition) ([]string, err
 		return nil, errors.New("could not discover MCP tools")
 	}
 	if report.Status != mcp.StatusOK {
-		// tools/list failures use client-written, payload-free messages.
 		return nil, errors.New(report.Message)
 	}
 	tools := make([]string, 0, len(report.Tools))

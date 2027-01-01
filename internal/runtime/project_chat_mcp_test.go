@@ -64,7 +64,6 @@ func TestProjectChatMCPRoutesAndRefreshesAssignmentsAfterReload(t *testing.T) {
 	}
 	chatIntegration(t, rt, "assign", "alpha", a.ID)
 	chatIntegration(t, rt, "assign", "beta", a.ID)
-	// Use a fresh runtime after registration and assignment.
 	rt = runtime.New(runtime.Options{DataDir: dataDir, Workspace: workspace})
 	betaBefore := readMCPLog(t, betaLog)
 	g := newScripted(t, func(n int, req wire.Request) string {
@@ -144,7 +143,6 @@ func TestProjectChatMCPRejectsChangedDefinitionBeforeDispatch(t *testing.T) {
 	def, log := chatMCPDefinition(t, "changed", mcptest.ModeDefault)
 	chatIntegration(t, rt, "add", def, "")
 	chatIntegration(t, rt, "assign", "changed", a.ID)
-	// Change the pin while leaving a valid, harmless definition.
 	raw, err := os.ReadFile(def) //nolint:gosec // G304: chatMCPDefinition created this fixture under t.TempDir.
 	if err != nil {
 		t.Fatal(err)

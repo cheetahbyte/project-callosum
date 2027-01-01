@@ -12,7 +12,6 @@ import (
 	"testing"
 )
 
-// newRepo creates a synthetic repository with isolated Git configuration.
 func newRepo(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
@@ -190,8 +189,6 @@ func TestUntrackedContentsOnlyOnRequest(t *testing.T) {
 	}
 }
 
-// TestRefusesRepositoryConfiguredPrograms configures every diff-time program
-// hook Git offers and checks none of them runs.
 func TestRefusesRepositoryConfiguredPrograms(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses a shell script")
@@ -312,7 +309,7 @@ func TestIgnoresInheritedGitEnvironment(t *testing.T) {
 }
 
 func TestRejectsDirectoryOutsideRepository(t *testing.T) {
-	newRepo(t) // isolates configuration
+	newRepo(t)
 	_, err := Inspect(context.Background(), t.TempDir(), Options{})
 	if !errors.Is(err, ErrNotRepository) {
 		t.Fatalf("err = %v", err)

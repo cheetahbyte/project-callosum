@@ -61,8 +61,6 @@ func TestActivateKeepsOrderAndRefusesWholeSelection(t *testing.T) {
 	}
 }
 
-// soma is a loopback Soma gateway that answers every request with "done"
-// and records the system prompt and tool names of each.
 type soma struct {
 	mu      sync.Mutex
 	systems []string

@@ -40,7 +40,6 @@ func TestOutsideEditsOfBothFilesReachTheNextChatTurnOfThatAssistantOnly(t *testi
 	checkMemoryInput(t, chat("first"), []string{"ORIGINAL_MEMORY"}, []string{"OTHER_MEMORY"})
 
 	setMemory(t, rt, a.ID, "EDITED_MEMORY")
-	// The header may be written by hand and hold lines of the user's own.
 	soul := "---\nversion: 1\nname: Ada\ndescription: 'Keeps the GARDEN_JOURNAL'\nmood: calm\n---\n\nEDITED_INSTRUCTIONS\n"
 	if err := os.WriteFile(soulPath(t, rt, a.ID), []byte(soul), 0o600); err != nil {
 		t.Fatal(err)
@@ -85,7 +84,6 @@ func TestDamagedAssistantFilesRefuseWorkBeforeAnyModelRequest(t *testing.T) {
 			if n := len(gateway.requests()); n != 0 {
 				t.Errorf("requests = %d, want none", n)
 			}
-			// The assistant stays inspectable, and its file findable, for repair.
 			if view := inspectAssistant(t, rt, a.ID); (view.MemoryProblem != "") != (tc.file == "MEMORY.md") {
 				t.Errorf("view = %+v", view)
 			}

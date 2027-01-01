@@ -85,8 +85,6 @@ func grepLines(r grepResult) []string {
 	return out
 }
 
-// searchTree builds a small project with ignored directories, an escaping
-// symlink and an internal one.
 func searchTree(t *testing.T) (dir, outside string) {
 	t.Helper()
 	outside = t.TempDir()
@@ -123,19 +121,15 @@ func TestFindMatchesNamesRecursivelyWithoutIgnoredDirsOrSymlinks(t *testing.T) {
 		t.Fatalf("find *.go = %+v", r)
 	}
 
-	// Without wildcards the pattern is a case-insensitive substring of the path.
 	if got := foundPaths(mustFind(t, ws, `{"pattern":"RUN/"}`)); !slices.Equal(got, []string{"internal/run/run.go:file", "internal/run/run_test.go:file"}) {
 		t.Fatalf("find RUN/ = %v", got)
 	}
-	// A pattern with a slash matches the whole relative path.
 	if got := foundPaths(mustFind(t, ws, `{"pattern":"internal/*/*_test.go"}`)); !slices.Equal(got, []string{"internal/run/run_test.go:file"}) {
 		t.Fatalf("find path glob = %v", got)
 	}
-	// path narrows the search, and an inside symlink may be the start like in list.
 	if got := foundPaths(mustFind(t, ws, `{"pattern":"*.go","path":"alias/run"}`)); !slices.Equal(got, []string{"alias/run/run.go:file", "alias/run/run_test.go:file"}) {
 		t.Fatalf("find under alias = %v", got)
 	}
-	// An ignored directory is searched when it is named as the start.
 	if got := foundPaths(mustFind(t, ws, `{"pattern":"*.go","path":".git"}`)); !slices.Equal(got, []string{".git/config.go:file"}) {
 		t.Fatalf("find in .git = %v", got)
 	}
@@ -159,7 +153,6 @@ func TestGrepReportsMatchingLinesWithinTheWorkspace(t *testing.T) {
 		t.Fatalf("grep followed a symlink out of the workspace: %s", out)
 	}
 
-	// RE2 syntax, case folding with (?i), and a file name filter.
 	if got := grepLines(mustGrep(t, ws, `{"pattern":"(?i)^# run$|^how","glob":"*.md"}`)); !slices.Equal(got, []string{"README.md:1:# Run", "README.md:2:how to run"}) {
 		t.Fatalf("grep README = %v", got)
 	}
@@ -206,7 +199,6 @@ func TestGrepBoundsLongLines(t *testing.T) {
 	write(t, filepath.Join(dir, "min.js"), strings.Repeat("é", 10000)+"needle"+strings.Repeat("x", 10000))
 	ws := open(t, dir)
 	r := mustGrep(t, ws, `{"pattern":"needle"}`)
-	// The excerpt keeps the match, valid UTF-8 and the size bound.
 	if len(r.Matches) != 1 || len(r.Matches[0].Text) > localtools.SearchLineBytes ||
 		!strings.HasPrefix(r.Matches[0].Text, "é") || !strings.Contains(r.Matches[0].Text, "éneedlex") {
 		t.Fatalf("long line match = %d bytes", len(r.Matches[0].Text))

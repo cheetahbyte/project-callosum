@@ -15,7 +15,6 @@ func (h *Host) hostInfo() wire.HostInfo {
 	return info
 }
 
-// PrepareUpdate closes admission only if no unfinished work can be interrupted.
 func (h *Host) PrepareUpdate(replaced bool) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()

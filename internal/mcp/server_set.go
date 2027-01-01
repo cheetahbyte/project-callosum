@@ -14,7 +14,6 @@ type ServerSet struct {
 	names   []string
 }
 
-// NewServerSet creates lazy clients for the given validated definitions.
 func NewServerSet(defs []Definition) *ServerSet {
 	s := &ServerSet{servers: make(map[string]*Client, len(defs))}
 	for _, def := range defs {
@@ -27,7 +26,6 @@ func NewServerSet(defs []Definition) *ServerSet {
 	return s
 }
 
-// Close stops every client, including those started only for discovery.
 func (s *ServerSet) Close() {
 	for _, name := range s.names {
 		s.servers[name].Close()

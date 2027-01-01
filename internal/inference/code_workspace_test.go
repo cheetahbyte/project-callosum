@@ -14,8 +14,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/localtools"
 )
 
-// codeWorkspace is a small project with a file outside it that a symlink
-// inside it points to.
 func codeWorkspace(t *testing.T) string {
 	t.Helper()
 	dir, outside := t.TempDir(), t.TempDir()
@@ -56,8 +54,6 @@ for p in ["link.txt", "../secret.txt", "missing.txt"]:
     print(p, "error" in tools.read(p))
 `
 
-// The shared runtime runs Code Mode against a real workspace, without the
-// CLI: one code call replaces seven ordinary calls and their results.
 func TestCodeRunsAgainstARealWorkspace(t *testing.T) {
 	ws, err := localtools.OpenNative(codeWorkspace(t))
 	if err != nil {
@@ -93,8 +89,6 @@ func TestCodeRunsAgainstARealWorkspace(t *testing.T) {
 	for _, ti := range finishedTools(rec) {
 		outcomes = append(outcomes, ti.Outcome)
 	}
-	// The symlink out of the workspace fails in the workspace, the lexical
-	// escape is rejected before it, and the missing file is an ordinary error.
 	if !slices.Equal(outcomes, []ToolOutcome{ToolOK, ToolOK, ToolOK, ToolOK, ToolError, ToolRejected, ToolError, ToolOK}) {
 		t.Fatalf("outcomes = %v", outcomes)
 	}

@@ -11,7 +11,6 @@ import (
 // the default path is checked against it so the user learns the fix.
 const maxSocketPath = 103
 
-// SocketPath is the default socket of the host of a canonical workspace.
 func SocketPath(dataDir, workspace string) (string, error) {
 	sum := sha256.Sum256([]byte(workspace))
 	path := filepath.Join(dataDir, "host", hex.EncodeToString(sum[:8])+".sock")

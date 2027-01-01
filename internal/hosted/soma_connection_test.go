@@ -17,7 +17,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-// serveUnconfigured serves a personal runtime with no Soma settings at all.
 func (e *durableEnv) serveUnconfigured() *personalHost {
 	e.t.Helper()
 	rt := runtime.New(runtime.Options{DataDir: e.dataDir, Workspace: e.workspace, Seams: runtime.Seams{Sleep: func(ctx context.Context, _ time.Duration) {
@@ -77,7 +76,7 @@ func TestPairedDevicesConnectTheirOwnRuntimeToSoma(t *testing.T) {
 		device := p.env.pairDevice(ctx, "mac")
 		first := remoteClient(t, p.host.base, device)
 		code := signIn(ctx, t, first, soma.URL).UserCode
-		first.CloseIdleConnections() // the Mac sleeps while its user approves
+		first.CloseIdleConnections()
 		soma.Approve(code, name)
 		p.mac = remoteClient(t, p.host.base, device)
 		if s := signInEnded(ctx, t, p.mac, runtime.SignInConnected); s.State != runtime.SomaReady || s.User != name {
@@ -175,7 +174,6 @@ func TestSomaSignInEndsWithACancelOrTheDevicesRevocation(t *testing.T) {
 	}
 	soma.Approve(pending.UserCode, "ada")
 
-	// Whoever holds a lost device must not finish connecting their account.
 	taken := signIn(ctx, t, lost, soma.URL)
 	if err := client.New(e.path).RevokeClient(ctx, "lost"); err != nil {
 		t.Fatal(err)

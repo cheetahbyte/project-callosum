@@ -21,8 +21,6 @@ import (
 	"github.com/cheetahbyte/soma/pkg/soma"
 )
 
-// Run sends prompt as one inference request through Soma and reports progress
-// to obs. See the package documentation for the contract.
 func Run(ctx context.Context, cfg Config, prompt string, obs Observer) (Result, error) {
 	if err := validate(cfg, prompt); err != nil {
 		return Result{}, err
@@ -30,12 +28,6 @@ func Run(ctx context.Context, cfg Config, prompt string, obs Observer) (Result, 
 	return runText(ctx, cfg, runInput{runID: newID(), msgs: []soma.Message{userMessage(prompt)}}, obs)
 }
 
-// runText starts a run with the supplied ID and sends s.msgs as one
-// request, recording it through s.rec when that is not nil. When the
-// context exceeds s.limit the run fails with FailLimit before any request.
-// With s.inbox it delivers pending steering and results in each request
-// and, when they keep a final reply from completing, sends another request.
-// Input must already be validated.
 func runText(ctx context.Context, cfg Config, s runInput, obs Observer) (Result, error) {
 	p, err := newProvider(cfg)
 	if err != nil {
@@ -98,8 +90,6 @@ func runText(ctx context.Context, cfg Config, s runInput, obs Observer) (Result,
 	}
 }
 
-// notSubmitted ends a run whose cancellation was accepted before its first
-// submission: nothing is sent.
 func (r *run) notSubmitted(ctx context.Context) bool {
 	if ctx.Err() == nil {
 		return false
@@ -150,27 +140,20 @@ type run struct {
 	parallelWorkspaceReads bool
 	obs                    Observer
 	start                  time.Time
-	budget                 Budget // effective limits, resolved once per run
+	budget                 Budget
 	watch                  *watcher
 	shots                  screenshots // used only by the goroutine running the run
 	codeValues             map[string]string
 
-	mu       sync.Mutex
-	res      Result
-	state    State
-	streamed strings.Builder // text streamed for the current reply
-	prior    string          // text of earlier completed replies
-	closed   bool            // no more events
-	// storeFailure is the safe message of the first work-history failure;
-	// once set, the run ends failed with FailStore.
+	mu           sync.Mutex
+	res          Result
+	state        State
+	streamed     strings.Builder
+	prior        string
+	closed       bool
 	storeFailure string
-	// limited is set when a shared limit of the delegation tree refused a
-	// request; the run ends failed with FailLimit.
-	limited bool
-	// overflow is the safe message set when the next request would exceed
-	// the context limit even after masking; the run ends failed with
-	// FailLimit before that request is recorded or sent.
-	overflow string
+	limited      bool
+	overflow     string
 }
 
 func (r *run) emit(e Event) {
@@ -218,8 +201,6 @@ func (r *run) delta(d soma.Delta) {
 func (r *run) complete(ctx context.Context, msg soma.Message, err error) {
 	streamed := r.streamed.String()
 	r.res.Text = r.prior + streamed
-	// After cancellation nothing new becomes visible, even if Soma's settled
-	// reply holds more text than was shown.
 	if final := msg.Text(); ctx.Err() == nil && final != "" && strings.HasPrefix(final, streamed) {
 		r.res.Text, r.res.Unstreamed = r.prior+final, final[len(streamed):]
 	}
@@ -255,7 +236,6 @@ func (r *run) complete(ctx context.Context, msg soma.Message, err error) {
 	r.res.Partial = r.res.Text != "" && r.res.Outcome != OutcomeCompleted
 }
 
-// addUsage counts one reply's reported usage once.
 func (r *run) addUsage(u *soma.Usage) {
 	// Text-only runs count their requests only from the second one.
 	defer func() { r.totals(max(r.res.Requests, 1)) }()
@@ -298,9 +278,9 @@ func upstreamOutcome(pe *soma.ProviderError, reply bool) UpstreamOutcome {
 	case pe.Kind == soma.ErrNetwork || pe.Kind == soma.ErrServer || isGateway(pe):
 		return UpstreamUnknown
 	case pe.Kind == soma.ErrAuth || pe.Kind == soma.ErrDraining || isProtocolError(pe):
-		return UpstreamNotDispatched // Soma refused before any upstream call
+		return UpstreamNotDispatched
 	}
-	return UpstreamReported // a structured rejection answers the request
+	return UpstreamReported
 }
 
 func isGateway(pe *soma.ProviderError) bool {
@@ -312,8 +292,6 @@ func isProtocolError(pe *soma.ProviderError) bool {
 		pe.Status == http.StatusUpgradeRequired
 }
 
-// classify maps a Soma error to a safe category and message. The provider
-// message itself is never returned.
 func classify(pe *soma.ProviderError) (FailureCategory, string) {
 	switch pe.Kind {
 	case soma.ErrAuth:
@@ -331,7 +309,6 @@ func classify(pe *soma.ProviderError) (FailureCategory, string) {
 	case soma.ErrNetwork:
 		return FailTransport, "the connection to Soma failed or the response stream broke; the outcome of the request is unknown"
 	default:
-		// ErrOther and unknown kinds are classified by status below.
 	}
 	switch {
 	case isProtocolError(pe):
@@ -373,7 +350,6 @@ func ValidateTarget(cfg Config) error {
 	return nil
 }
 
-// ValidateConnection checks the Soma endpoint and token locally.
 func ValidateConnection(cfg Config) error {
 	if cfg.Endpoint == "" {
 		return &InputError{Field: "endpoint", Message: "no Soma endpoint is configured"}
@@ -438,7 +414,6 @@ func isLoopback(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// newID returns 128 random bits in hex, for run, request and operation IDs.
 func newID() string {
 	var b [16]byte
 	_, _ = rand.Read(b[:])

@@ -8,8 +8,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/hosted/wire"
 )
 
-// observer applies frames as a client does: a snapshot replaces, an event
-// extends.
 type observer struct {
 	pos    uint64
 	hasPos bool
@@ -36,10 +34,6 @@ func (o *observer) pull(t *testing.T, l *eventLog, limit int) {
 	}
 }
 
-// TestLogReconstructsTextFromAnyPosition appends events of random sizes to
-// logs with random limits while observers at random positions, including
-// disconnected ones that resume from a random earlier cursor, pull at
-// random. Every observer must end with exactly the full text.
 func TestLogReconstructsTextFromAnyPosition(t *testing.T) {
 	rng := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // deterministic test data, not security
 	for round := range 300 {
@@ -63,7 +57,7 @@ func TestLogReconstructsTextFromAnyPosition(t *testing.T) {
 			checkWindow(t, &l)
 			o := obs[rng.IntN(len(obs))]
 			switch rng.IntN(5) {
-			case 0: // reconnect after any cursor the run has reached
+			case 0:
 				o.pos = uint64(rng.IntN(int(l.last) + 1)) //nolint:gosec // small non-negative test values
 				o.hasPos = true
 				o.text = textUpTo(t, &l, o.pos, full.String())
@@ -88,7 +82,6 @@ func TestLogReconstructsTextFromAnyPosition(t *testing.T) {
 	}
 }
 
-// textUpTo is the text a client knows at cursor pos <= l.last.
 func textUpTo(t *testing.T, l *eventLog, pos uint64, full string) string {
 	t.Helper()
 	if pos == l.last {

@@ -66,7 +66,6 @@ func TestAttachmentsAreSentKeptAndReplayed(t *testing.T) {
 		}
 	}
 
-	// The conversation must not depend on the originals.
 	for _, p := range []string{shot, notes} {
 		if err := os.Remove(p); err != nil {
 			t.Fatal(err)

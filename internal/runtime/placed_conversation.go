@@ -6,9 +6,6 @@ import (
 	"path/filepath"
 )
 
-// PlacedConversation returns a runtime for an exact conversation provisioned
-// in a new checkout from this runtime's workspace. Ordinary conversations in
-// other checkouts (even of the same project) do not confer this authority.
 func (rt *Runtime) PlacedConversation(ctx context.Context, id string) (*Runtime, error) {
 	store, origin, err := rt.openHistory(ctx)
 	if err != nil {
@@ -32,8 +29,6 @@ func (rt *Runtime) PlacedConversation(ctx context.Context, id string) (*Runtime,
 	return child, nil
 }
 
-// PlacedConversationOrigin finds the source checkout of an exact conversation
-// in the current checkout. An ordinary unplaced conversation has no origin.
 func (rt *Runtime) PlacedConversationOrigin(ctx context.Context, id string) (string, error) {
 	store, workspace, err := rt.openHistory(ctx)
 	if err != nil {

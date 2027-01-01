@@ -21,8 +21,6 @@ var at = time.Date(2027, 1, 15, 2, 0, 0, 0, time.UTC)
 
 const window = 30 * time.Second
 
-// clock is a controlled wall clock. Sleep runs onSleep, then advances by the
-// requested duration unless onSleep moved the clock itself.
 type clock struct {
 	mu      sync.Mutex
 	now     time.Time
@@ -51,7 +49,6 @@ func (c *clock) Sleep(_ context.Context, d time.Duration) {
 	}
 }
 
-// journal records the calls Run makes and can fail or interfere at each.
 type journal struct {
 	calls     []string
 	onIntent  func()
@@ -91,7 +88,6 @@ type fixture struct {
 	observe func(automation.Event)
 }
 
-// newFixture writes an executable that records one launch, then runs body.
 func newFixture(t *testing.T, body string) *fixture {
 	t.Helper()
 	bin := t.TempDir()
@@ -146,8 +142,6 @@ func (f *fixture) launches() int {
 	return strings.Count(string(b), "\n")
 }
 
-// expect checks the outcome, the journal calls in order, the launch count,
-// and that the journal settled exactly the outcome Run observed.
 func (f *fixture) expect(got automation.Outcome, d automation.Disposition, reason string, launches int, calls ...string) {
 	f.t.Helper()
 	if got.Disposition != d || got.Reason != reason {

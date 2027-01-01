@@ -17,7 +17,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-// writeThenAnswer scripts writes tool rounds, each behind gate, and an answer.
 func writeThenAnswer(writes int, gate <-chan struct{}) func(int, *somaSession) {
 	return func(n int, s *somaSession) {
 		s.start()
@@ -124,7 +123,7 @@ func TestTrackRestoresToolsMissedOutsideTheWindowAndAfterARestart(t *testing.T) 
 		}
 	}
 
-	var restored callosum.RunState // as a restarted program would load it
+	var restored callosum.RunState
 	if err := json.Unmarshal([]byte(dump(ahead)), &restored); err != nil {
 		t.Fatal(err)
 	}

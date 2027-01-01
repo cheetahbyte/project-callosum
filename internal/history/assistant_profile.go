@@ -13,19 +13,13 @@ import (
 
 const noSkills = "[]"
 
-// AssistantProfile is the current description and instructions of an assistant
-// from its SOUL.md.
 type AssistantProfile struct {
-	Description  string `json:"description"`
-	Instructions string `json:"instructions"`
-	// Skills is always empty: earlier selections are ignored (spec 0059).
-	Skills []string `json:"skills"`
-	// Revision identifies the saved state. A save that carries one is refused
-	// when the profile has changed since; an empty one skips the check.
-	Revision string `json:"revision"`
+	Description  string   `json:"description"`
+	Instructions string   `json:"instructions"`
+	Skills       []string `json:"skills"`
+	Revision     string   `json:"revision"`
 }
 
-// AssistantProfile reads current settings for an active assistant by ID.
 func (s *Store) AssistantProfile(ctx context.Context, id string) (AssistantProfile, error) {
 	p, _, err := s.loadProfile(ctx, s.q, id)
 	if r, ok := errors.AsType[*refusal](err); ok {
@@ -57,9 +51,6 @@ func (s *Store) loadProfile(ctx context.Context, q *sqldb.Queries, id string) (A
 	return p, parsed, nil
 }
 
-// SetAssistantProfile replaces the instructions of an active assistant by ID
-// and clears an earlier skill selection. The header of SOUL.md, and with it the description, stays
-// as the user wrote it.
 func (s *Store) SetAssistantProfile(ctx context.Context, id string, p AssistantProfile) error {
 	return s.writeTx(ctx, "save assistant profile", func(q *sqldb.Queries, _ int64) error {
 		current, file, err := s.loadProfile(ctx, q, id)

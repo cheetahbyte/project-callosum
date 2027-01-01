@@ -35,7 +35,6 @@ func TestActivityRedactsObviousSecrets(t *testing.T) {
 
 func TestActivityOutputKeepsABoundedEndWithoutPartialSecrets(t *testing.T) {
 	var o activity.Output
-	// The name of the secret is long gone when its value is still in reach.
 	_, _ = io.WriteString(o.Stdout(), "password="+strings.Repeat("s3cret", 5000))
 	if out, _, cut, _ := o.Preview(activity.Redactor{}); out != "" || !cut {
 		t.Errorf("preview of an unterminated secret = %d bytes, truncated %t", len(out), cut)

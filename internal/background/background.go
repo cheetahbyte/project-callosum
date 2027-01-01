@@ -1,9 +1,5 @@
 //go:build darwin || linux
 
-// Package background installs and controls Callosum's foreground commands as
-// services of the current user: launchd LaunchAgents on macOS and systemd user
-// units on Linux. It changes nothing unless asked, and only definitions that
-// it wrote itself.
 package background
 
 import (
@@ -26,33 +22,21 @@ const (
 	RoleRuntime   = "runtime"
 )
 
-// Job is a foreground command to supervise. Status, stop, start, restart and
-// uninstall need only its identity: Role, and for a runtime also Directory
-// and DataDir. Args are stored in a file, so they must not hold secrets.
 type Job struct {
 	Role       string
-	Executable string   // absolute path; a link is kept, so it can survive an upgrade
-	Directory  string   // absolute working directory: a runtime's checkout, else the home
-	DataDir    string   // absolute CALLOSUM_HOME; runtime only
-	DriverDir  string   // optional directory of cua-driver; connector only
-	Args       []string // without the executable, passed verbatim
+	Executable string // absolute path; a link is kept, so it can survive an upgrade
+	Directory  string
+	DataDir    string
+	DriverDir  string
+	Args       []string
 }
 
-// Status is the state of a service, not of its connections.
 type Status struct {
-	Installed bool   `json:"installed"` // it starts at login
-	Running   bool   `json:"running"`   // it has a process
+	Installed bool   `json:"installed"`
+	Running   bool   `json:"running"`
 	Label     string `json:"label"`
 }
 
-// Manage performs install, status, stop, start, restart or uninstall and
-// returns the resulting status, also with an error as far as it is known.
-//
-// Install also starts the service. Repeating it changes nothing unless the
-// job differs, which replaces the definition and restarts the service. A
-// failed install can leave the service installed; repeating it finishes.
-// Stop lasts until start or the next login. Uninstall removes only the
-// definition. Stop and uninstall end the work of the service.
 func Manage(ctx context.Context, action string, job Job) (Status, error) {
 	m, err := system()
 	if err != nil {
@@ -62,34 +46,28 @@ func Manage(ctx context.Context, action string, job Job) (Status, error) {
 }
 
 type supervisor interface {
-	path(label string) string // of the definition
+	path(label string) string
 	render(label string, job Job) []byte
-	// parse reads back a connector or hub that render wrote.
 	parse(definition []byte) (Job, error)
-	// query reports what the manager has under label. It changes nothing.
 	query(ctx context.Context, label string) (loaded, error)
-	// start runs the installed definition now and at every login.
 	start(ctx context.Context, label string, now loaded) error
-	// stop returns once the process is gone.
 	stop(ctx context.Context, label string) error
-	// disable undoes the login part of start, before the definition goes.
 	disable(ctx context.Context, label string) error
-	// removed tells the manager that the definition is gone.
 	removed(ctx context.Context) error
-	logs(label string) string // where to look after a failure
+	logs(label string) string
 }
 
 type loaded struct {
-	source  string // path of its definition; empty when it is not loaded
+	source  string
 	running bool
 }
 
 type manager struct {
 	sup       supervisor
-	home      string // canonical
+	home      string
 	uid       int
-	startWait time.Duration // for a started service to have a process
-	settle    time.Duration // for an updated service to prove that it stays
+	startWait time.Duration
+	settle    time.Duration
 }
 
 func system() (*manager, error) {
@@ -157,7 +135,7 @@ func (m *manager) manage(ctx context.Context, action string, job Job) (Status, e
 type service struct {
 	*manager
 	label      string
-	definition []byte // nil when it is not installed
+	definition []byte
 	now        loaded
 }
 
@@ -165,8 +143,6 @@ func (s *service) status() Status {
 	return Status{Installed: s.definition != nil, Running: s.now.running, Label: s.label}
 }
 
-// refresh looks at the definition and the service manager. It fails when
-// either has something under this label that is not ours.
 func (s *service) refresh(ctx context.Context) error {
 	path := s.sup.path(s.label)
 	definition, err := readDefinition(path, s.label, s.uid)
@@ -282,7 +258,6 @@ func poll(ctx context.Context, limit time.Duration, done func() bool) bool {
 	return true
 }
 
-// lock keeps two commands from changing services at the same time.
 func lock(dir string) (unlock func(), err error) {
 	f, err := os.Open(dir) //nolint:gosec // The service manager's directory in the user's home.
 	if err != nil {

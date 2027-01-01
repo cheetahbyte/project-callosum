@@ -39,14 +39,12 @@ var (
 
 type windowTarget struct{ pid, window int }
 
-// cuaDriver runs the installed Cua Driver CLI, which reaches the desktop
-// through its own service and permissions.
 type cuaDriver struct {
 	path string
 
 	mu        sync.Mutex
 	session   string
-	snapshots map[string]windowTarget // Latest snapshot of each window read.
+	snapshots map[string]windowTarget
 }
 
 func NewDriver(path string) (Driver, error) {
@@ -356,8 +354,6 @@ func (d *cuaDriver) input(ctx context.Context, r Request) (Response, error) {
 
 var errUnusable = errors.New("the desktop driver gave no usable answer")
 
-// call runs one tool once. Arguments go through stdin, so typed text never
-// appears in the process list, and errors carry no driver prose.
 func (d *cuaDriver) call(ctx context.Context, tool string, args map[string]any, out any) error {
 	args["session"] = d.session
 	input, err := json.Marshal(args)
@@ -395,7 +391,7 @@ func (d *cuaDriver) call(ctx context.Context, tool string, args map[string]any, 
 		var detail struct {
 			Code string `json:"code"`
 		}
-		_ = json.Unmarshal(status.Error, &detail) // The error may be plain text.
+		_ = json.Unmarshal(status.Error, &detail)
 		return fmt.Errorf("the desktop driver refused: %s", code(cmp.Or(status.Code, status.Refusal.Code, detail.Code), "refused"))
 	}
 	if runErr != nil {

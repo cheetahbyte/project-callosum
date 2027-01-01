@@ -91,7 +91,7 @@ func TestSetupStdinFailsSafely(t *testing.T) {
 		}
 		withoutToken(t, diag, token)
 	}
-	out, diag, code := call(t, "", "setup", token) // misplaced
+	out, diag, code := call(t, "", "setup", token)
 	if code != 2 {
 		t.Errorf("exit %d", code)
 	}

@@ -13,9 +13,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-// TestMain runs a fixture instead of the tests when the binary is started
-// as "job-fixture GATE": it prints "ready", waits until the file GATE
-// exists and exits 0. It is the only command a job of these tests runs.
 func TestMain(m *testing.M) {
 	if len(os.Args) == 3 && os.Args[1] == "job-fixture" {
 		fmt.Println("ready")
@@ -43,11 +40,6 @@ func jobManager(t *testing.T, dataDir string) *jobs.Manager {
 	return m
 }
 
-// A background job and an agent run are both writers of a workspace. While
-// the job runs, an agent run there is refused at once, naming the job,
-// before anything is recorded or sent; another workspace is unaffected.
-// Once the job has settled, the refused request runs as if never sent:
-// nothing was queued and nothing is replayed.
 func TestAgentRunIsRefusedWhileAJobHoldsTheWorkspace(t *testing.T) {
 	rt, workspace, dataDir := host(t, runtime.Seams{})
 	gateway := newScripted(t, lifeStep(lifeNewGate()))
@@ -75,7 +67,6 @@ func TestAgentRunIsRefusedWhileAJobHoldsTheWorkspace(t *testing.T) {
 		t.Fatalf("conversations after the refusals = %+v, %v", list, lerr)
 	}
 
-	// Another checkout takes an agent run while the job still runs.
 	elsewhere, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -95,7 +86,6 @@ func TestAgentRunIsRefusedWhileAJobHoldsTheWorkspace(t *testing.T) {
 	if j, err := h.Result(); err != nil || j.State != jobs.StateExited || j.ExitCode == nil || *j.ExitCode != 0 {
 		t.Fatalf("job = %+v, %v", j, err)
 	}
-	// The refused request ID was never used.
 	if res, _ := lifeComplete(t, rt, req); res.Text != "answer to edit while the check runs" {
 		t.Fatalf("run after the job settled = %+v", res)
 	}
@@ -104,8 +94,6 @@ func TestAgentRunIsRefusedWhileAJobHoldsTheWorkspace(t *testing.T) {
 	}
 }
 
-// The reverse: while an agent run works, a job in its workspace is refused
-// at once and leaves no record, and it never ran.
 func TestJobIsRefusedWhileAnAgentRunWorks(t *testing.T) {
 	rt, workspace, dataDir := host(t, runtime.Seams{})
 	g := lifeNewGate()
@@ -134,7 +122,6 @@ func TestJobIsRefusedWhileAnAgentRunWorks(t *testing.T) {
 	<-h.Done()
 }
 
-// A job host names its data directory explicitly, as a durable run does.
 func TestOpenJobsNeedsAnAbsoluteDataDirectory(t *testing.T) {
 	if _, err := runtime.OpenJobs(t.Context(), ""); !errors.Is(err, runtime.ErrNoDataDir) {
 		t.Errorf("no data directory: %v", err)

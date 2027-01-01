@@ -14,22 +14,12 @@ import (
 
 const restoreWait = 2 * time.Minute
 
-// Current is the service that Update found. Job is empty unless Installed.
 type Current struct {
 	Job       Job
 	Installed bool
 	Running   bool
 }
 
-// Update changes the hub or connector based on what is installed, while no
-// other command can change services. plan returns the wanted job and must not
-// change anything. Once that job proves installable, commit does whatever has
-// to happen before the service starts, such as pairing. An error of either
-// leaves the service untouched.
-//
-// Unlike a failed install, a failed update puts an earlier service back, and
-// starts it again if it was running. Without an earlier one the new service
-// can stay installed; repeating the update finishes it.
 func Update(ctx context.Context, role string, plan func(Current) (Job, error), commit func(context.Context) error) (Status, error) {
 	m, err := system()
 	if err != nil {
@@ -75,7 +65,6 @@ func (m *manager) update(ctx context.Context, role string, plan func(Current) (J
 	if err = commit(ctx); err != nil {
 		return s.status(), err
 	}
-	// Commit can take long, and the service manager has other clients.
 	before := s.definition
 	if err = s.refresh(ctx); err != nil {
 		return s.status(), err
@@ -164,7 +153,7 @@ func (s *service) restore(ctx context.Context, previous []byte, run bool) error 
 		return err
 	}
 	if !run {
-		return s.sup.removed(ctx) // the new definition is gone
+		return s.sup.removed(ctx)
 	}
 	if err := s.start(ctx); err != nil {
 		return err

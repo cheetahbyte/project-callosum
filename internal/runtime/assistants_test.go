@@ -13,19 +13,15 @@ import (
 	"github.com/cheetahbyte/soma/pkg/wire"
 )
 
-// done is a gateway whose every request completes with "done".
 func done(t *testing.T) *scripted {
 	t.Helper()
 	return newScripted(t, func(int, wire.Request) string { return answer("done") })
 }
 
-// reopen returns a new Runtime on the data directory and workspace of a
-// host, as a later process would have.
 func reopen(dataDir, workspace string) *runtime.Runtime {
 	return runtime.New(runtime.Options{DataDir: dataDir, Workspace: workspace})
 }
 
-// promptOf returns the prompt of the first request of a run.
 func promptOf(req wire.Request) string {
 	var b strings.Builder
 	for _, block := range req.Messages[0].Blocks {
@@ -59,7 +55,6 @@ func remember(t *testing.T, rt *runtime.Runtime, assistantID, text string) {
 	}
 }
 
-// setMemory replaces MEMORY.md like an editor outside Callosum.
 func setMemory(t *testing.T, rt *runtime.Runtime, assistantID, text string) {
 	t.Helper()
 	path, err := rt.MemoryPath(t.Context(), assistantID)
@@ -80,7 +75,6 @@ func inspectAssistant(t *testing.T, rt *runtime.Runtime, id string) runtime.Assi
 	return v
 }
 
-// trigger triggers responsibilityID on gateway and expects a completed run.
 func trigger(t *testing.T, rt *runtime.Runtime, gateway *scripted, responsibilityID, triggerID string) runtime.AssistantWork {
 	t.Helper()
 	w, res, err := rt.Trigger(deadline(t), responsibilityID, runtime.TriggerOptions{TriggerID: triggerID, Model: gateway.model()})
@@ -171,7 +165,6 @@ func TestTriggeredRunIsAnOrdinaryAgentRunInSharedHistory(t *testing.T) {
 			t.Errorf("prompt lacks %q:\n%s", want, prompt)
 		}
 	}
-	// No new authority: exactly the tools of any durable agent run.
 	if got := toolNames(reqs[0]); !slices.Equal(got, rootTools) {
 		t.Errorf("tools = %v, want %v", got, rootTools)
 	}
@@ -334,7 +327,6 @@ func TestResponsibilityIsUsedOnlyFromItsWorkspace(t *testing.T) {
 	if n := len(gateway.requests()); n != 0 {
 		t.Errorf("requests = %d, want 0", n)
 	}
-	// The assistant itself is not bound to a workspace.
 	v := inspectAssistant(t, other, a.ID)
 	if got := v.Responsibilities[0]; got.Ended() || len(got.Work) != 0 {
 		t.Errorf("responsibility = %+v, want unchanged", got)
@@ -425,7 +417,6 @@ func TestFailedTriggeredRunIsInspectableAndNotRerun(t *testing.T) {
 
 func TestCrashedTriggeredRunIsShownInterruptedAndNotRerun(t *testing.T) {
 	crashing := runtime.Seams{Barrier: func(name string) {
-		// The first reply is committed; the process dies before the run ends.
 		if name == "after-reply" {
 			panic(lifeCrash{})
 		}
@@ -453,13 +444,11 @@ func TestCrashedTriggeredRunIsShownInterruptedAndNotRerun(t *testing.T) {
 	if refused, ok := errors.AsType[*runtime.RefusalError](err); !ok || refused.Reason != runtime.RefusedDuplicate || refused.RunID != dead[0].RunID {
 		t.Fatalf("resending the crashed trigger = %v, want a duplicate of run %s", err, dead[0].RunID)
 	}
-	trigger(t, fresh, gateway, r.ID, "t2") // recovers the dead run first
+	trigger(t, fresh, gateway, r.ID, "t2")
 	work := inspectAssistant(t, fresh, a.ID).Responsibilities[0].Work
 	if len(work) != 2 || work[0].RunID != dead[0].RunID || work[0].Outcome != "interrupted" || work[1].Outcome != "completed" {
 		t.Fatalf("work = %+v", work)
 	}
-	// One request of the crashed run, one of the second trigger: the
-	// crashed run was never sent again.
 	if reqs := gateway.requests(); len(reqs) != 2 {
 		t.Errorf("requests = %d, want 2", len(reqs))
 	}

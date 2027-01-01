@@ -105,9 +105,6 @@ func (l *launchd) render(label string, job Job) []byte {
 
 const desktopBundleID = "com.cheetahbyte.callosum.desktop"
 
-// inDesktopApp reports whether executable is a helper inside the Mac app. The
-// connector then names the app, so that macOS shows its Local Network access
-// and login item as the app's (TN3179). Any other program must not claim it.
 func inDesktopApp(executable string) bool {
 	macOS := filepath.Dir(executable)
 	contents := filepath.Dir(macOS)
@@ -162,7 +159,7 @@ func (l *launchd) parse(definition []byte) (Job, error) {
 
 func escapeXML(text string) string {
 	var b strings.Builder
-	_ = xml.EscapeText(&b, []byte(text)) // a Builder does not fail
+	_ = xml.EscapeText(&b, []byte(text))
 	return b.String()
 }
 
@@ -195,7 +192,7 @@ func (l *launchd) query(ctx context.Context, label string) (loaded, error) {
 }
 
 func (l *launchd) start(ctx context.Context, label string, now loaded) error {
-	if now.source != "" { // it is loaded, but has ended
+	if now.source != "" {
 		_, err := l.ctl.run(ctx, "kickstart", l.domain+"/"+label)
 		return err
 	}

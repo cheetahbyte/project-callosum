@@ -19,10 +19,10 @@ import (
 )
 
 const (
-	maxBody         = 1 << 20 // bytes in a start request
+	maxBody         = 1 << 20
 	maxRequestID    = 128
 	bodyReadTimeout = 30 * time.Second
-	frameBatch      = 128 // events taken from a log per lock
+	frameBatch      = 128
 )
 
 func (h *Host) routes() http.Handler {
@@ -83,17 +83,14 @@ func (h *Host) handleStart(w http.ResponseWriter, req *http.Request) {
 	h.start(w, req, start, agentTarget{})
 }
 
-// agentTarget selects who takes a turn: a project agent, or, without a
-// project, an assistant in its main chat. The zero value is neither.
 type agentTarget struct {
 	localChat              bool
 	project, assistant     string
 	projectChat, questions bool
-	files                  *upload                // sent with a main chat message, or nil
-	queued                 *runtime.QueuedMessage // the queued message the turn starts, or nil
+	files                  *upload
+	queued                 *runtime.QueuedMessage
 }
 
-// mainChat is the assistant whose main chat the turn belongs to, or "".
 func (t agentTarget) mainChat() string {
 	if t.project != "" {
 		return ""
@@ -130,15 +127,11 @@ func (h *Host) handleAgentTurn(w http.ResponseWriter, req *http.Request) {
 	h.start(w, req, input.StartRequest, agentTarget{project: input.ProjectID, assistant: input.AssistantID})
 }
 
-// unsupportedStart says why this kind of host or client cannot use an
-// option of start, or returns "". A main chat takes a skill from any client:
-// it uses the skills of the host's user, never those of a workspace.
 func unsupportedStart(start wire.StartRequest, mainChat, isRemote, durable bool) string {
 	switch {
 	case start.Skill != "" && isRemote && !mainChat:
 		return "skill selection needs a local start"
 	case len(start.Attachments) > 0 && (isRemote || !durable):
-		// Paths of another machine mean nothing here, and must not read this one.
 		return "attachments need a local start on a durable host"
 	case durable:
 		return ""
@@ -152,8 +145,6 @@ func unsupportedStart(start wire.StartRequest, mainChat, isRemote, durable bool)
 	return ""
 }
 
-// start answers a start request. It returns the run holding the request ID,
-// if any, which may not have started yet when the client left.
 func (h *Host) start(w http.ResponseWriter, req *http.Request, start wire.StartRequest, target agentTarget) *run {
 	_, isRemote := remote.PrincipalFrom(req.Context())
 	ordinary := h.opts.Runtime != nil && target.assistant == "" && target.project == ""
@@ -236,8 +227,6 @@ func (h *Host) start(w http.ResponseWriter, req *http.Request, start wire.StartR
 	return reserved
 }
 
-// codingOptionsAllowed reports whether a start may use the coding options it
-// sets. A paired client may only choose an exact machine for an ordinary start.
 func codingOptionsAllowed(s wire.StartRequest, ordinary, isRemote bool) bool {
 	if ordinary && isRemote && runtime.ValidExactMachine(s.Machine) {
 		s.Machine = ""
@@ -245,7 +234,6 @@ func codingOptionsAllowed(s wire.StartRequest, ordinary, isRemote bool) bool {
 	return ordinary && !isRemote || !localCodingOptions(s)
 }
 
-// localCodingOptions reports options unavailable to named targets.
 func localCodingOptions(s wire.StartRequest) bool {
 	return s.Name != "" || s.Worktree || s.Revision != "" || s.Branch != "" || s.Machine != "" || len(s.Skills) > 0 ||
 		s.MaxRequests != 0 || s.MaxCalls != 0 || s.Retain || s.MaxContextBytes != 0 || s.MCPServerFile != "" ||
@@ -260,8 +248,6 @@ func requestSum(start wire.StartRequest) [sha256.Size]byte {
 	return sha256.Sum256(data)
 }
 
-// decodeBody reads one JSON object of a request into v, refusing unknown
-// fields and trailing data. msg is a safe reason when it is invalid.
 func decodeBody(w http.ResponseWriter, req *http.Request, v any, what string) (msg string) {
 	rc := http.NewResponseController(w)
 	_ = rc.SetReadDeadline(time.Now().Add(bodyReadTimeout))
@@ -285,8 +271,6 @@ func decodeObject(body io.Reader, v any, what string) (msg string) {
 	return ""
 }
 
-// decodeStart reads and validates a start request. msg is a safe reason
-// when it is invalid.
 func (h *Host) decodeStart(w http.ResponseWriter, req *http.Request) (start wire.StartRequest, msg string) {
 	if msg = decodeBody(w, req, &start, "start request"); msg != "" {
 		return start, msg
@@ -316,8 +300,6 @@ func (h *Host) validateStart(start wire.StartRequest) string {
 	return ""
 }
 
-// serves reports whether workspace, an absolute path, names the host's
-// workspace. An in-memory host serves none.
 func (h *Host) serves(workspace string) bool {
 	if h.info.Workspace == "" {
 		return false
@@ -347,8 +329,6 @@ func (h *Host) handleSnapshot(w http.ResponseWriter, req *http.Request) {
 	h.writeJSON(w, http.StatusOK, r.snapshotFor(req.Context()))
 }
 
-// owned returns the run named by req that this host can stream or cancel,
-// or writes the refusal.
 func (h *Host) owned(w http.ResponseWriter, req *http.Request) *run {
 	r, ref := h.find(req.Context(), req.PathValue("id"))
 	if ref == nil && r.snapshot().NotOwned {
@@ -361,9 +341,6 @@ func (h *Host) owned(w http.ResponseWriter, req *http.Request) *run {
 	return r
 }
 
-// handleSteer records steering for a live run of a durable host's
-// workspace through the runtime, which delivers it before the run's next
-// model request. The message is never echoed or logged.
 func (h *Host) handleSteer(w http.ResponseWriter, req *http.Request) {
 	var body wire.SteerRequest
 	if msg := decodeBody(w, req, &body, "steer request"); msg != "" {
@@ -422,9 +399,6 @@ func (h *Host) handleCancel(w http.ResponseWriter, req *http.Request) {
 	h.writeJSON(w, http.StatusOK, r.snapshotFor(req.Context()))
 }
 
-// handleEvents streams a run's frames. The observer pulls from the run's
-// log at its own pace; when it falls outside the retained window it gets a
-// snapshot instead, so it never holds back the run or another observer.
 func (h *Host) handleEvents(w http.ResponseWriter, req *http.Request) {
 	ctx := req.Context()
 	defer func() {

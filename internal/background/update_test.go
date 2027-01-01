@@ -59,7 +59,7 @@ func TestSetupCommitsOnlyAnInstallableJob(t *testing.T) {
 		if _, err := f.m.update(f.Context(), RoleConnector, with(bad), commit); err == nil || committed {
 			t.Errorf("commit ran for a job that cannot be installed: %v", err)
 		}
-		f.write("path", "/elsewhere/job\n", 0o600) // not ours
+		f.write("path", "/elsewhere/job\n", 0o600)
 		if _, err := f.m.update(f.Context(), RoleConnector, with(f.connector("one")), commit); err == nil || committed {
 			t.Errorf("commit ran beside a foreign service: %v", err)
 		}
@@ -99,7 +99,6 @@ func TestSetupFailureRestoresTheWorkingConnector(t *testing.T) {
 		check("cannot stop", err, true)
 		f.write("fail", "", 0o600)
 
-		// The wider connector ends at once; the old one can run.
 		script := strings.Replace(f.read("ctl"), `if [ -f "$dir/crash" ]`, `if grep -q '/two' "$dir/loaded"`, 1)
 		f.write("ctl", script, 0o700)
 		_, err = f.m.update(f.Context(), RoleConnector, with(wider), nothing)
@@ -108,7 +107,6 @@ func TestSetupFailureRestoresTheWorkingConnector(t *testing.T) {
 			f.Errorf("not restored: %v", err)
 		}
 
-		// It has a process for a moment and then ends.
 		f.write("ctl", strings.Replace(script, `rm -f "$dir/pid"; else`, `echo 9 > "$dir/pid"; (sleep 0.1; rm -f "$dir/pid") >/dev/null 2>&1 & else`, 1), 0o700)
 		_, err = f.m.update(f.Context(), RoleConnector, with(wider), nothing)
 		check("ends soon", err, true)
@@ -125,7 +123,7 @@ func TestSetupCancelledDuringRestartRestores(t *testing.T) {
 		f.m.settle = 2 * time.Second
 		old := f.connector("one")
 		f.must("install", old, true, true)
-		ctx, cancel := context.WithTimeout(f.Context(), time.Second) // during settle
+		ctx, cancel := context.WithTimeout(f.Context(), time.Second)
 		defer cancel()
 		_, err := f.m.update(ctx, RoleConnector, with(f.connector("one", "two")), nothing)
 		if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "restored") {
@@ -170,7 +168,6 @@ func TestSetupNamesTheAppOnlyFromItsBundle(t *testing.T) {
 				t.Errorf("got %q, want %q", got, test.want)
 			}
 			lintPlist(t, f.definition(app))
-			// Reading it back keeps the program and arguments.
 			now, err := f.m.sup.parse([]byte(f.read("loaded")))
 			if err != nil || now.Executable != app.Executable || !slices.Equal(now.Args, app.Args) {
 				t.Errorf("read back %+v, %v", now, err)

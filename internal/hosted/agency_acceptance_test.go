@@ -56,7 +56,6 @@ func TestHostedProjectAgentTurnSurvivesDisconnect(t *testing.T) {
 		t.Fatalf("agent turn = %+v, %v", turn, err)
 	}
 	runID := turn.Run.RunID
-	// End the initiating client's subscription while the model is gated.
 	_, err = observe(ctx, t, a, runID, client.Latest(), func(wire.Frame) bool { return true }).end(ctx)
 	if !errors.Is(err, errStop) {
 		t.Fatalf("disconnect = %v", err)

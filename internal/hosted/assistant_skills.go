@@ -9,7 +9,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/runtime"
 )
 
-// handleSkills lists the skills a main chat can use: the host user's only.
 func (h *Host) handleSkills(w http.ResponseWriter, _ *http.Request) {
 	h.writeJSON(w, http.StatusOK, h.opts.Runtime.ReadSkills(true))
 }

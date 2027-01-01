@@ -21,13 +21,9 @@ import (
 )
 
 const (
-	invitationPrefix = "callosum-invite."
-	// redeemPath is the one route Handler serves without a credential.
-	redeemPath = "/v1/enroll"
-	// maxRedeem bounds a redemption's request and response bodies.
-	maxRedeem = 4 << 10
-	// redeemReadTimeout bounds how long an unauthenticated peer may take to
-	// send its request body.
+	invitationPrefix  = "callosum-invite."
+	redeemPath        = "/v1/enroll"
+	maxRedeem         = 4 << 10
 	redeemReadTimeout = 10 * time.Second
 )
 
@@ -39,25 +35,18 @@ const CodeInvitationRefused = "invitation_refused"
 // replaced or already used. The runtime does not say which.
 var ErrInvitationRefused = errors.New("the invitation is expired, already used or unknown")
 
-// ErrEnrollmentUncertain reports that the secret was sent but no usable
-// answer arrived: the client may exist. List the runtime's clients and revoke
-// it before inviting the device under another name.
 var ErrEnrollmentUncertain = errors.New("the enrollment outcome is unknown")
 
-// Invitation lets one new device enroll with one runtime, once. It contains
-// a secret: carry it to the device over a trusted channel.
 type Invitation struct {
-	Address     string `json:"address"`     // the runtime's HOST:PORT
-	Fingerprint string `json:"fingerprint"` // see Fingerprint
+	Address     string `json:"address"`
+	Fingerprint string `json:"fingerprint"`
 	Secret      string `json:"secret"`
-	SomaKey     string `json:"soma_key,omitempty"` // committed Soma key thumbprint
+	SomaKey     string `json:"soma_key,omitempty"`
 }
 
-// pendingInvitation is an unredeemed invitation. It lives in memory only:
-// it ends with the process that issued it.
 type pendingInvitation struct {
 	name     string
-	verifier string // see verifier
+	verifier string
 	expires  time.Time
 }
 
@@ -72,9 +61,6 @@ type redeemResponse struct {
 	Token string `json:"token"`
 }
 
-// Invite returns the secret of a new invitation for a client name. The
-// client is created when a device redeems it through Handler, within
-// InvitationLifetime. Inviting a name again replaces its invitation.
 func (r *Registry) Invite(name string) (string, error) {
 	secret := rand.Text()
 	r.mu.Lock()
@@ -100,7 +86,7 @@ func (r *Registry) redeem(secret string) (Enrollment, error) {
 	if i < 0 {
 		return Enrollment{}, ErrInvitationRefused
 	}
-	return r.pair(r.pending[i].name) // ends the invitation when it succeeds
+	return r.pair(r.pending[i].name)
 }
 
 func (r *Registry) handleRedeem(w http.ResponseWriter, req *http.Request) {
@@ -122,11 +108,10 @@ func (r *Registry) handleRedeem(w http.ResponseWriter, req *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
 		w.WriteHeader(http.StatusCreated)
-		_ = json.NewEncoder(w).Encode(redeemResponse{Name: enrollment.Name, Token: enrollment.Token}) // the device may have gone
+		_ = json.NewEncoder(w).Encode(redeemResponse{Name: enrollment.Name, Token: enrollment.Token})
 	}
 }
 
-// Encode returns the invitation as one opaque word. It contains the secret.
 func (i Invitation) Encode() string {
 	data, _ := json.Marshal(i) //nolint:gosec // G117: the invitation exists to carry its secret; the string fields always marshal.
 	return invitationPrefix + base64.RawURLEncoding.EncodeToString(data)
@@ -134,8 +119,6 @@ func (i Invitation) Encode() string {
 
 var somaThumbprint = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 
-// ParseInvitation reads the text Encode returned, ignoring surrounding
-// space. Its error never quotes the text.
 func ParseInvitation(text string) (Invitation, error) {
 	invalid := errors.New("this is not a complete Callosum invitation")
 	encoded, ok := strings.CutPrefix(strings.TrimSpace(text), invitationPrefix)
@@ -167,8 +150,6 @@ func ParseInvitation(text string) (Invitation, error) {
 	return i, nil
 }
 
-// Redeem enrolls this device and returns its own credential. The secret is
-// sent only to the server whose certificate matches the fingerprint.
 func (i Invitation) Redeem(ctx context.Context) (Enrollment, error) {
 	config, err := pinnedTLS(i.Fingerprint)
 	if err != nil {
@@ -213,7 +194,7 @@ func (i Invitation) Redeem(ctx context.Context) (Enrollment, error) {
 	limited := io.LimitReader(resp.Body, maxRedeem)
 	if resp.StatusCode != http.StatusCreated {
 		var refused refusal
-		_ = json.NewDecoder(limited).Decode(&refused) // an undecodable body has no code
+		_ = json.NewDecoder(limited).Decode(&refused)
 		if refused.Error.Code == CodeInvitationRefused {
 			return Enrollment{}, ErrInvitationRefused
 		}

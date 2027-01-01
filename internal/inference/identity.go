@@ -18,11 +18,6 @@ import (
 	somaclient "github.com/cheetahbyte/soma/pkg/client"
 )
 
-// Identity authenticates to Soma with a registered key instead of a bearer
-// token (ADR 0016). Signer must be a protected, non-exportable platform
-// key a trusted embedder supplies; this
-// package never reads or writes key material. Requests with an Identity
-// carry no bearer token and follow no redirect.
 type Identity struct {
 	Signer crypto.Signer
 	// Roots verify Soma's server certificate; nil uses the system roots.
@@ -106,8 +101,6 @@ func (id *Identity) transport(endpoint string) (http.RoundTripper, error) {
 	}, nil
 }
 
-// httpClient returns the client for requests of cfg: with an Identity, one
-// bound to it; otherwise the default transport. Neither follows redirects.
 func httpClient(cfg Config) (*http.Client, error) {
 	c := noRedirects()
 	if cfg.Identity != nil {
@@ -120,7 +113,6 @@ func httpClient(cfg Config) (*http.Client, error) {
 	return c, nil
 }
 
-// checkIdentityEndpoint requires HTTPS for both kinds of key authentication.
 func checkIdentityEndpoint(raw string) error {
 	if err := checkEndpoint(raw); err != nil {
 		return err

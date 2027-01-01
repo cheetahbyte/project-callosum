@@ -30,7 +30,6 @@ func toolReply(text string, blocks ...soma.Block) soma.Message {
 	return m
 }
 
-// scripted answers the n-th stream request (0-based) with replies[n].
 func scripted(replies ...soma.Message) func(s *session) {
 	return func(s *session) {
 		s.f.mu.Lock()
@@ -123,7 +122,6 @@ func TestToolRoundTripFeedsResultsInOrder(t *testing.T) {
 		t.Fatalf("invocations = %v, want %v", got, want)
 	}
 
-	// Both requests offer exactly the agent tools, list and read with path required.
 	for i, b := range f.bodies {
 		tools := b.Request.Tools
 		if got := toolNames(f, i); !slices.Equal(got, []string{"list", "read", "find", "grep", "code", "write", "edit", "shell", "report_feedback"}) {
@@ -137,7 +135,6 @@ func TestToolRoundTripFeedsResultsInOrder(t *testing.T) {
 			t.Fatalf("read schema = %s", tools[1].Schema)
 		}
 	}
-	// The follow-up carries the assistant reply, then paired results in order.
 	msgs := f.bodies[1].Request.Messages
 	if len(msgs) != 4 || msgs[0].Role != soma.RoleUser || msgs[1].Role != soma.RoleAssistant || len(msgs[1].Blocks) != 3 {
 		t.Fatalf("follow-up messages = %+v", msgs)
@@ -149,7 +146,6 @@ func TestToolRoundTripFeedsResultsInOrder(t *testing.T) {
 		}
 	}
 
-	// Progress: one run, two distinct requests, serial tool operations.
 	var reqs []RequestInfo
 	for _, e := range rec.all() {
 		if e.Kind == EventRequest {
@@ -387,7 +383,7 @@ func TestCancelDuringToolStartsNoFurtherWork(t *testing.T) {
 	}
 	h := &handler{fn: func(ctx context.Context, _ string, _ json.RawMessage) (string, error) {
 		cancel()
-		<-stopping // stopping is visible while the tool is still running
+		<-stopping
 		return "", ctx.Err()
 	}}
 	res, err := runAgent(ctx, f.config(), "go", obs, h.call)
@@ -464,7 +460,6 @@ func TestAgentRunOffersSearchWithinTheWorkspace(t *testing.T) {
 	for _, ti := range finishedTools(rec) {
 		got = append(got, fmt.Sprintf("%s:%s:%t", ti.Name, ti.Outcome, ti.Truncated))
 	}
-	// An incomplete search is reported as truncated; paths outside the workspace are rejected.
 	if fmt.Sprint(got) != "[find:ok:false grep:ok:true grep:rejected:false find:rejected:false]" {
 		t.Fatalf("tool events = %v", got)
 	}

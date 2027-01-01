@@ -16,13 +16,9 @@ import (
 )
 
 var (
-	// ErrDisposableUnavailable means no engine command was sent.
 	ErrDisposableUnavailable = errors.New("disposable container engine unavailable")
-	// ErrDisposableIdentity means the requested container's identity or owner could not be verified.
-	ErrDisposableIdentity = errors.New("disposable container identity not verified")
-	// ErrDisposableUncertain means the effect of a dispatched operation could
-	// not be confirmed. No retry or cleanup was attempted.
-	ErrDisposableUncertain = errors.New("disposable operation effect is uncertain; not retried")
+	ErrDisposableIdentity    = errors.New("disposable container identity not verified")
+	ErrDisposableUncertain   = errors.New("disposable operation effect is uncertain; not retried")
 )
 
 const (
@@ -39,9 +35,7 @@ var (
 	disposableOwner = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$")
 )
 
-// DockerDisposableConfig is trusted operator configuration, not client input.
 type DockerDisposableConfig struct {
-	// Executable names the Docker CLI by absolute path; there is no PATH lookup.
 	Executable string
 	// Owner is a stable, distinct scope on the selected Docker engine. It is
 	// a label, not a credential and not an isolation boundary from engine users.
@@ -56,7 +50,6 @@ type DockerDisposableConfig struct {
 // use. Use the same Docker endpoint and owner when reconnecting.
 type DockerDisposable struct{ cfg DockerDisposableConfig }
 
-// DisposableInfo is a fresh, verified snapshot of a managed container.
 type DisposableInfo struct {
 	ID      string `json:"id"`
 	ImageID string `json:"image"`
@@ -65,7 +58,6 @@ type DisposableInfo struct {
 	ExitCode int `json:"exit_code"`
 }
 
-// NewDockerDisposable validates configuration without invoking the engine.
 func NewDockerDisposable(cfg DockerDisposableConfig) (*DockerDisposable, error) {
 	if !filepath.IsAbs(cfg.Executable) || !disposableOwner.MatchString(cfg.Owner) || !validDisposableImage(cfg.ImageID) {
 		return nil, errors.New("disposable configuration requires an absolute CLI path, a valid owner scope and a full sha256 image ID")
@@ -151,7 +143,6 @@ func (d *DockerDisposable) runTask(ctx context.Context, id string) error {
 	return nil
 }
 
-// Inspect reconnects to the container by exact full ID and verifies the owner.
 func (d *DockerDisposable) Inspect(ctx context.Context, id string) (DisposableInfo, error) {
 	return d.inspect(ctx, id, "")
 }
@@ -179,8 +170,6 @@ func (d *DockerDisposable) inspect(ctx context.Context, id, creation string) (Di
 	return DisposableInfo{ID: parsed.ID, ImageID: parsed.ImageID, State: parsed.State, ExitCode: *parsed.ExitCode}, nil
 }
 
-// Retire removes just the verified, inactive container. It does not force a
-// stop, remove volumes or images, or search for other containers to remove.
 func (d *DockerDisposable) Retire(ctx context.Context, id string) error {
 	info, err := d.Inspect(ctx, id)
 	if err != nil {
@@ -208,8 +197,6 @@ func (d *DockerDisposable) mutateContainer(ctx context.Context, action, id strin
 func (d *DockerDisposable) command(ctx context.Context, mutates bool, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, disposableCommandTimeout)
 	defer cancel()
-	// All arguments are fixed switches, constructor-validated configuration,
-	// a per-create token or a verified full ID. No shell is involved.
 	cmd := exec.CommandContext(ctx, d.cfg.Executable, args...) //nolint:gosec // G204: executable comes from trusted operator configuration.
 	cmd.WaitDelay = time.Second
 	var output disposableOutput

@@ -15,16 +15,11 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/workspace"
 )
 
-// checkoutProbe is what a path holds now, whatever Git has registered there.
 type checkoutProbe struct {
 	ProjectCheckout
-	top, family string // empty outside Git
+	top, family string
 }
 
-// inspectCheckouts lists seeds and every worktree registered in their
-// repositories, in that order. A path that no longer holds what a repository
-// registered there is listed as unavailable, and the repository now found
-// there adds nothing.
 func inspectCheckouts(ctx context.Context, seeds []string) ([]ProjectCheckout, error) {
 	probes := probeCheckouts(ctx, seeds)
 	registered := map[string][]string{}
@@ -170,8 +165,6 @@ func registeredHere(gitDir, top string) error {
 	return nil
 }
 
-// registeredCheckouts lists the worktree paths of the repository at dir. One
-// registered twice is listed twice.
 func registeredCheckouts(ctx context.Context, dir, family string) ([]string, error) {
 	out, err := overviewGit(ctx, dir, "worktree", "list", "--porcelain", "-z")
 	if err != nil {
@@ -191,8 +184,6 @@ func registeredCheckouts(ctx context.Context, dir, family string) ([]string, err
 	return paths, nil
 }
 
-// overviewGit only reads: hooks, optional locks and ambient GIT_* variables
-// are off.
 func overviewGit(ctx context.Context, dir string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-c", "core.hooksPath=" + os.DevNull, "--no-optional-locks", "-C", dir}, args...)...) //nolint:gosec // Fixed read-only Git commands.
 	cmd.Env = append(slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, "GIT_") }), "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")

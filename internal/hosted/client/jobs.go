@@ -11,8 +11,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/hosted/wire"
 )
 
-// StartJob submits a command over the local socket. It never retries; to
-// resolve an uncertain start, explicitly resend with the same request ID.
 func (c *Client) StartJob(ctx context.Context, req wire.StartJobRequest) (wire.StartJobResponse, error) {
 	var response wire.StartJobResponse
 	body, err := json.Marshal(req)
@@ -23,8 +21,6 @@ func (c *Client) StartJob(ctx context.Context, req wire.StartJobRequest) (wire.S
 	return response, err
 }
 
-// ListJobs discovers recent jobs on the local socket, newest accepted
-// first. Pass zero for the server's default limit.
 func (c *Client) ListJobs(ctx context.Context, limit int) (wire.JobsResponse, error) {
 	var response wire.JobsResponse
 	path := "/v1/jobs"
@@ -39,7 +35,6 @@ func (c *Client) JobStatus(ctx context.Context, id string) (wire.Job, error) {
 	return c.job(ctx, http.MethodGet, id, "")
 }
 
-// StopJob requests a stop without waiting for the job to settle.
 func (c *Client) StopJob(ctx context.Context, id string) (wire.Job, error) {
 	return c.job(ctx, http.MethodPost, id, "/stop")
 }

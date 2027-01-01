@@ -14,60 +14,35 @@ import (
 )
 
 type (
-	// Assistant is a persistent identity with a unique name.
-	Assistant = history.Assistant
-	// Responsibility is an objective of an assistant in one workspace.
-	Responsibility = history.Responsibility
-	// AssistantWork is one trigger and the run it started, with the run's
-	// outcome as the history records it. RunID is empty while no run was
-	// accepted for the trigger.
-	AssistantWork = history.AssistantWork
-	// AssistantView is everything recorded about an assistant.
-	AssistantView = history.AssistantView
-	// ResponsibilityView is a responsibility with its work.
+	Assistant          = history.Assistant
+	Responsibility     = history.Responsibility
+	AssistantWork      = history.AssistantWork
+	AssistantView      = history.AssistantView
 	ResponsibilityView = history.ResponsibilityView
 )
 
-// Errors about assistants. A trigger recorded before admission can remain
-// visible without a run if its admission is refused.
 var (
-	ErrAssistantNotFound      = history.ErrAssistantNotFound
-	ErrAssistantExists        = history.ErrAssistantExists
-	ErrAssistantArchived      = history.ErrAssistantArchived
-	ErrAssistantInUse         = history.ErrAssistantInUse
-	ErrResponsibilityNotFound = history.ErrResponsibilityNotFound
-	// ErrResponsibilityEnded refuses work and memory for an ended
-	// responsibility, and ending it again.
-	ErrResponsibilityEnded = history.ErrResponsibilityEnded
-	// ErrResponsibilityElsewhere refuses using a responsibility from a
-	// workspace other than the one it was assigned in.
+	ErrAssistantNotFound       = history.ErrAssistantNotFound
+	ErrAssistantExists         = history.ErrAssistantExists
+	ErrAssistantArchived       = history.ErrAssistantArchived
+	ErrAssistantInUse          = history.ErrAssistantInUse
+	ErrResponsibilityNotFound  = history.ErrResponsibilityNotFound
+	ErrResponsibilityEnded     = history.ErrResponsibilityEnded
 	ErrResponsibilityElsewhere = history.ErrResponsibilityElsewhere
-	// ErrTriggerReused refuses a trigger ID recorded for another
-	// responsibility or a request ID already claimed by unrelated work.
-	ErrTriggerReused = history.ErrTriggerReused
-	// ErrAssistantFile reports a SOUL.md or MEMORY.md that needs repair.
-	ErrAssistantFile = history.ErrAssistantFile
-	// ErrAssistantFilesLegacy asks for MigrateAssistantFiles first.
-	ErrAssistantFilesLegacy = history.ErrAssistantFilesLegacy
-	// ErrAssistantProfileChanged refuses a save based on an outdated profile.
+	ErrTriggerReused           = history.ErrTriggerReused
+	ErrAssistantFile           = history.ErrAssistantFile
+	ErrAssistantFilesLegacy    = history.ErrAssistantFilesLegacy
 	ErrAssistantProfileChanged = history.ErrAssistantProfileChanged
 )
 
-// Limits of what a client gives an assistant, in bytes.
 const (
 	MaxAssistantName = 64
 	MaxObjective     = 4096
-	// MaxTriggerID is the longest trigger ID: its run's request ID is
-	// TriggerRequestPrefix followed by it.
-	MaxTriggerID = MaxRequestID - len(TriggerRequestPrefix)
+	MaxTriggerID     = MaxRequestID - len(TriggerRequestPrefix)
 )
 
-// TriggerRequestPrefix starts the request ID of the run a trigger starts,
-// which is derived from the trigger ID alone.
 const TriggerRequestPrefix = "assistant-trigger:"
 
-// CreateAssistant records a new assistant called name, which must be
-// unique, and returns its stable ID.
 func (rt *Runtime) CreateAssistant(ctx context.Context, name string) (Assistant, error) {
 	if !validName(name) {
 		return Assistant{}, &inference.InputError{Field: "name", Message: fmt.Sprintf("an assistant name is 1 to %d printable bytes without surrounding space", MaxAssistantName)}
@@ -80,8 +55,6 @@ func (rt *Runtime) CreateAssistant(ctx context.Context, name string) (Assistant,
 	return a, err
 }
 
-// RemoveAssistant archives an idle assistant that has no active responsibilities
-// or project memberships. History and notes stay, and its name is reserved.
 func (rt *Runtime) RemoveAssistant(ctx context.Context, name string) (Assistant, error) {
 	if !validName(name) {
 		return Assistant{}, &inference.InputError{Field: "name", Message: fmt.Sprintf("an assistant name is 1 to %d printable bytes without surrounding space", MaxAssistantName)}
@@ -94,7 +67,6 @@ func (rt *Runtime) RemoveAssistant(ctx context.Context, name string) (Assistant,
 	return a, err
 }
 
-// Assistants lists the assistants of the data directory by name.
 func (rt *Runtime) Assistants(ctx context.Context) ([]Assistant, error) {
 	var out []Assistant
 	err := rt.withHistory(ctx, func(s *history.Store, _ string) (err error) {
@@ -113,8 +85,6 @@ func (rt *Runtime) AssistantByName(ctx context.Context, name string) (Assistant,
 	return a, err
 }
 
-// Assign gives assistant assistantID a responsibility with objective in
-// the workspace of rt.
 func (rt *Runtime) Assign(ctx context.Context, assistantID, objective string) (Responsibility, error) {
 	if !validText(objective, MaxObjective) {
 		return Responsibility{}, &inference.InputError{Field: "objective", Message: fmt.Sprintf("an objective is 1 to %d bytes of text", MaxObjective)}
@@ -127,10 +97,6 @@ func (rt *Runtime) Assign(ctx context.Context, assistantID, objective string) (R
 	return r, err
 }
 
-// EndResponsibility ends a responsibility of the workspace of rt. It
-// admits no new work or memory afterwards; its memory and earlier work
-// stay. Ending it again is ErrResponsibilityEnded. A trigger that has
-// not yet admitted its run cannot start it after the end.
 func (rt *Runtime) EndResponsibility(ctx context.Context, responsibilityID string) (Responsibility, error) {
 	var r Responsibility
 	err := rt.withHistory(ctx, func(s *history.Store, workspace string) (err error) {
@@ -140,8 +106,6 @@ func (rt *Runtime) EndResponsibility(ctx context.Context, responsibilityID strin
 	return r, err
 }
 
-// Remember appends text to the MEMORY.md of an active assistant. Like the
-// other file operations it needs no workspace.
 func (rt *Runtime) Remember(ctx context.Context, assistantID, text string) error {
 	if strings.TrimSpace(text) == "" || !utf8.ValidString(text) || strings.ContainsRune(text, 0) {
 		return &inference.InputError{Field: "memory", Message: "memory must be non-blank UTF-8 text"}
@@ -154,8 +118,6 @@ func (rt *Runtime) Remember(ctx context.Context, assistantID, text string) error
 	return store.Remember(ctx, assistantID, text)
 }
 
-// MemoryPath returns the path of an assistant's MEMORY.md, also when the file
-// needs repair.
 func (rt *Runtime) MemoryPath(ctx context.Context, assistantID string) (string, error) {
 	store, err := rt.openStore(ctx)
 	if err != nil {
@@ -165,9 +127,6 @@ func (rt *Runtime) MemoryPath(ctx context.Context, assistantID string) (string, 
 	return store.MemoryPath(ctx, assistantID)
 }
 
-// MigrateAssistantFiles moves instructions and notes saved before spec 0070
-// into each assistant's files and returns how many assistants moved. It can
-// be repeated; an assistant that fails keeps its old storage.
 func (rt *Runtime) MigrateAssistantFiles(ctx context.Context) (int, error) {
 	store, err := rt.openStore(ctx)
 	if err != nil {
@@ -177,11 +136,6 @@ func (rt *Runtime) MigrateAssistantFiles(ctx context.Context) (int, error) {
 	return store.MigrateAssistantFiles(ctx)
 }
 
-// InspectAssistant returns the identity, responsibilities, memory and
-// work of an assistant, each trigger with
-// its run and that run's outcome as the shared history records it. It
-// records nothing and starts nothing: an unfinished run whose process died
-// reads as unfinished and not live until a durable run recovers it.
 func (rt *Runtime) InspectAssistant(ctx context.Context, assistantID string) (AssistantView, error) {
 	var v AssistantView
 	err := rt.withHistory(ctx, func(s *history.Store, _ string) (err error) {
@@ -191,38 +145,12 @@ func (rt *Runtime) InspectAssistant(ctx context.Context, assistantID string) (As
 	return v, err
 }
 
-// TriggerOptions are the choices of one trigger.
 type TriggerOptions struct {
-	// TriggerID names the trigger so that sending it again starts nothing
-	// new (default: random), at most MaxTriggerID bytes.
 	TriggerID string
-	// Model chooses the model of the run, as Request.Model does.
-	Model inference.Config
-	// Observe, which may be nil, receives the events of the run.
-	Observe func(Event)
+	Model     inference.Config
+	Observe   func(Event)
 }
 
-// Trigger starts work on responsibility responsibilityID now: the one
-// explicit entry point of assistant work.
-//
-// In one store transaction it refuses an unknown responsibility
-// (ErrResponsibilityNotFound), one of another workspace
-// (ErrResponsibilityElsewhere) or an ended one (ErrResponsibilityEnded),
-// before anything is recorded or sent; otherwise it records the trigger.
-// It then starts an agent run through Run in a new conversation, whose
-// prompt names the assistant and the objective and quotes the assistant's
-// own memory and that responsibility's, never another responsibility's or
-// forgotten text. The run's request ID is TriggerRequestPrefix and the
-// trigger ID. The durable acceptance transaction checks the responsibility
-// again and commits the link alongside the run. If the responsibility was
-// ended in the meantime, the trigger remains recorded without a run.
-//
-// Sending a trigger ID again for which a run was accepted starts nothing:
-// it returns a *RefusalError of reason RefusedDuplicate naming that run.
-// A trigger whose run was not admitted (ErrWorkspaceBusy, a refusal, an
-// invalid request) stays recorded without a run; sending its ID again
-// tries to start it. Otherwise the result and error are those of Run, and
-// the returned work names the trigger and its run.
 func (rt *Runtime) Trigger(ctx context.Context, responsibilityID string, opt TriggerOptions) (AssistantWork, inference.Result, error) {
 	return rt.trigger(ctx, responsibilityID, opt, (*history.Store).BeginAssistantWork, "")
 }
@@ -264,7 +192,6 @@ func (rt *Runtime) trigger(ctx context.Context, responsibilityID string, opt Tri
 	read, cancel := rt.bounded(ctx)
 	defer cancel()
 	if refused, ok := errors.AsType[*RefusalError](err); ok && refused.Reason == RefusedDuplicate {
-		// Accepted by another call meanwhile.
 		work.RunID, work.ConversationID = refused.RunID, refused.ConversationID
 	}
 	if work.RunID != "" {
@@ -275,7 +202,6 @@ func (rt *Runtime) trigger(ctx context.Context, responsibilityID string, opt Tri
 	return work, result, err
 }
 
-// duplicateTrigger refuses a trigger whose run was already accepted.
 func (rt *Runtime) duplicateTrigger(ctx context.Context, store *history.Store, triggerID string) (AssistantWork, inference.Result, error) {
 	w, err := store.AssistantWork(ctx, triggerID)
 	if err != nil {

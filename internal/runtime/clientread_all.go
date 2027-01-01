@@ -11,20 +11,16 @@ import (
 
 const maxProjectThreads = 100
 
-// ProjectThreadsView lists recent project conversations of every checkout.
 type ProjectThreadsView struct {
 	Version int                 `json:"version"`
 	Threads []ProjectThreadItem `json:"threads"`
 }
 
-// ProjectThreadItem is a conversation with the name of its project.
 type ProjectThreadItem struct {
 	ThreadItem
 	Project string `json:"project"`
 }
 
-// ReadProjectThreads lists the most recent conversations of all projects in
-// this runtime, newest first. Main chats of assistants are not among them.
 func (rt *Runtime) ReadProjectThreads(ctx context.Context) (ProjectThreadsView, error) {
 	view := ProjectThreadsView{Version: ReadVersion, Threads: []ProjectThreadItem{}}
 	assistants, err := rt.ReadAssistants(ctx)
@@ -99,8 +95,6 @@ func projectNames(ctx context.Context, threads []ProjectThreadItem) map[string]s
 	return names
 }
 
-// ReadAnyConversation reads one conversation by its exact ID, in whichever
-// checkout it belongs to.
 func (rt *Runtime) ReadAnyConversation(ctx context.Context, id string) (ConversationView, error) {
 	store, err := rt.openStore(ctx)
 	if err != nil {

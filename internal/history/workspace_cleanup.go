@@ -18,11 +18,9 @@ var (
 	ErrCheckoutNotManaged = errors.New("no managed checkout at that path")
 	ErrRetirementNotFound = errors.New("no checkout retirement with that ID")
 	ErrCleanupChanged     = errors.New("the checkout, its cleanup policy or its work changed")
-	// ErrWorkspaceRetired refuses new work in a workspace being retired or retired.
-	ErrWorkspaceRetired = errors.New("this workspace was retired; its files are preserved and can be restored")
+	ErrWorkspaceRetired   = errors.New("this workspace was retired; its files are preserved and can be restored")
 )
 
-// Retirement states. The first three block new work in the workspace.
 const (
 	RetirementRetiring  = "retiring"
 	RetirementRetired   = "retired"
@@ -31,8 +29,6 @@ const (
 	RetirementRestored  = "restored"
 )
 
-// ManagedCheckout is a checkout the runtime created. Repository is the
-// absolute common Git directory and Creation opaque JSON about its origin.
 type ManagedCheckout struct {
 	ID, Path, Repository, Branch, Base, Creation string
 	CreatedAt                                    time.Time
@@ -43,8 +39,6 @@ type ManagedCheckout struct {
 	Reason                                       string
 }
 
-// CleanupPolicy is the cleanup choice of one repository. Revision changes
-// with every changed choice.
 type CleanupPolicy struct {
 	Repository           string
 	Enabled              bool
@@ -56,7 +50,6 @@ type CleanupPolicy struct {
 	UpdatedAt            time.Time
 }
 
-// CheckoutRetirement is one attempt to retire a checkout, with its steps in order.
 type CheckoutRetirement struct {
 	ID, CheckoutID, Repository, Path, Recovery, Branch, Tip, Target, TargetCommit, Evidence, Proof, State string
 	DeleteBranch                                                                                          bool
@@ -64,7 +57,6 @@ type CheckoutRetirement struct {
 	Steps                                                                                                 []RetirementStep
 }
 
-// RetirementStep is one observed step of a retirement.
 type RetirementStep struct {
 	Name, Outcome, Detail string
 	At                    time.Time
@@ -194,8 +186,6 @@ type rowQuerier interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
-// cleanupTx runs fn in one write transaction. Unlike work history, a failed
-// write does not fail the store: a sweep can be repeated.
 func (s *Store) cleanupTx(ctx context.Context, op string, fn func(tx *sql.Tx, now time.Time) error) error {
 	if err := s.poisoned(); err != nil {
 		return err
@@ -217,7 +207,6 @@ func (s *Store) cleanupTx(ctx context.Context, op string, fn func(tx *sql.Tx, no
 	return nil
 }
 
-// RecordManagedCheckout records a checkout the runtime created, once per path.
 func (s *Store) RecordManagedCheckout(ctx context.Context, c ManagedCheckout) (ManagedCheckout, error) {
 	if c.Path == "" || c.Repository == "" {
 		return ManagedCheckout{}, fmt.Errorf("history: incomplete checkout: %w", ErrInvalid)
@@ -246,8 +235,6 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (path) DO NOTHING`,
 	return c, nil
 }
 
-// ManagedCheckouts lists the checkouts of repository, or all when it is
-// empty, in creation order, without retired and partially retired ones.
 func (s *Store) ManagedCheckouts(ctx context.Context, repository string) ([]ManagedCheckout, error) {
 	const op = "list checkouts"
 	rows, err := s.db.QueryContext(ctx, listCheckouts, repository)
@@ -280,8 +267,6 @@ func (s *Store) ManagedCheckoutByID(ctx context.Context, id string) (ManagedChec
 	return c, nil
 }
 
-// SetCheckoutKept excludes a checkout from cleanup or releases it. Either
-// way its countdown starts over.
 func (s *Store) SetCheckoutKept(ctx context.Context, repository, path string, kept bool) error {
 	return s.cleanupTx(ctx, "keep checkout", func(tx *sql.Tx, _ time.Time) error {
 		res, err := tx.ExecContext(ctx, keepCheckout, boolInt(kept), repository, path)
@@ -296,8 +281,6 @@ func (s *Store) SetCheckoutKept(ctx context.Context, repository, path string, ke
 	})
 }
 
-// SaveCleanupPolicy saves the choices of p; the store assigns Revision and
-// UpdatedAt. A changed choice restarts every countdown of the repository.
 func (s *Store) SaveCleanupPolicy(ctx context.Context, p CleanupPolicy) (CleanupPolicy, error) {
 	if p.Repository == "" || p.Grace < 0 {
 		return CleanupPolicy{}, fmt.Errorf("history: invalid cleanup policy: %w", ErrInvalid)
@@ -325,7 +308,6 @@ func (s *Store) SaveCleanupPolicy(ctx context.Context, p CleanupPolicy) (Cleanup
 	return p, nil
 }
 
-// CleanupPolicyFor returns the policy of repository, disabled when none was saved.
 func (s *Store) CleanupPolicyFor(ctx context.Context, repository string) (CleanupPolicy, error) {
 	p, err := policyFor(ctx, s.db, repository)
 	if err != nil {
@@ -334,7 +316,6 @@ func (s *Store) CleanupPolicyFor(ctx context.Context, repository string) (Cleanu
 	return p, nil
 }
 
-// CleanupPolicies lists the enabled policies by repository.
 func (s *Store) CleanupPolicies(ctx context.Context) ([]CleanupPolicy, error) {
 	const op = "list cleanup policies"
 	rows, err := s.db.QueryContext(ctx, selectPolicy+`WHERE enabled = 1 ORDER BY repository`)
@@ -356,9 +337,6 @@ func (s *Store) CleanupPolicies(ctx context.Context) ([]CleanupPolicy, error) {
 	return out, nil
 }
 
-// MarkCheckout records a check made at at. key identifies the facts that
-// make the checkout eligible; an empty one means it is not. The countdown
-// continues only for the same key and a clock that did not go back.
 func (s *Store) MarkCheckout(ctx context.Context, id, key, reason string, at time.Time) (ManagedCheckout, error) {
 	if at.IsZero() {
 		return ManagedCheckout{}, fmt.Errorf("history: no check time: %w", ErrInvalid)
@@ -393,9 +371,6 @@ func (s *Store) MarkCheckout(ctx context.Context, id, key, reason string, at tim
 	return c, nil
 }
 
-// BeginRetirement records that retiring a checkout starts, only while its
-// eligibility under key, the policy at policyRevision and the absence of
-// pending work still hold. From its commit on, new work is refused.
 func (s *Store) BeginRetirement(ctx context.Context, r CheckoutRetirement, policyRevision int64, key string) (CheckoutRetirement, error) {
 	err := s.cleanupTx(ctx, "begin retirement", func(tx *sql.Tx, now time.Time) error {
 		var path, repository string
@@ -440,9 +415,6 @@ func (s *Store) BeginRetirement(ctx context.Context, r CheckoutRetirement, polic
 	return r, nil
 }
 
-// RecordRetirementStep appends step and moves the retirement to state. An
-// abandoned or restored retirement cannot block the workspace again; begin
-// another one. Its checkout starts a fresh countdown.
 func (s *Store) RecordRetirementStep(ctx context.Context, id string, step RetirementStep, state string) (CheckoutRetirement, error) {
 	switch state {
 	case RetirementRetiring, RetirementRetired, RetirementPartial, RetirementAbandoned, RetirementRestored:
@@ -481,8 +453,6 @@ func (s *Store) RecordRetirementStep(ctx context.Context, id string, step Retire
 	return r, nil
 }
 
-// Retirements lists the retirements of repository, or all when it is empty,
-// newest first.
 func (s *Store) Retirements(ctx context.Context, repository string) ([]CheckoutRetirement, error) {
 	out, err := retirements(ctx, s.db, repository, "", "")
 	if err != nil {
@@ -491,8 +461,6 @@ func (s *Store) Retirements(ctx context.Context, repository string) ([]CheckoutR
 	return out, nil
 }
 
-// RetiredWorkspace returns the retirement that refuses new work at or below
-// path, if any.
 func (s *Store) RetiredWorkspace(ctx context.Context, path string) (CheckoutRetirement, bool, error) {
 	if path == "" {
 		return CheckoutRetirement{}, false, fmt.Errorf("history: no workspace: %w", ErrInvalid)
@@ -507,8 +475,6 @@ func (s *Store) RetiredWorkspace(ctx context.Context, path string) (CheckoutReti
 	return list[0], true, nil
 }
 
-// PendingWork says why unsettled or queued work keeps BeginRetirement from
-// starting in workspace, or "" when nothing does.
 func (s *Store) PendingWork(ctx context.Context, workspace string) (string, error) {
 	if workspace == "" {
 		return "", fmt.Errorf("history: no workspace: %w", ErrInvalid)
@@ -520,8 +486,6 @@ func (s *Store) PendingWork(ctx context.Context, workspace string) (string, erro
 	return reason, nil
 }
 
-// WorkspaceRevision returns an opaque value that changes whenever a run or
-// job of workspace is recorded or settles.
 func (s *Store) WorkspaceRevision(ctx context.Context, workspace string) (string, error) {
 	if workspace == "" {
 		return "", fmt.Errorf("history: no workspace: %w", ErrInvalid)
@@ -536,9 +500,7 @@ func (s *Store) WorkspaceRevision(ctx context.Context, workspace string) (string
 const (
 	checkoutLocks = "checkouts"
 	sweepLock     = checkoutLocks + "/sweep.lock"
-	// checkoutWait bounds how long a user of a checkout waits for a
-	// retirement attempt to end.
-	checkoutWait = 10 * time.Second
+	checkoutWait  = 10 * time.Second
 )
 
 func checkoutLock(path string) string {
@@ -559,14 +521,10 @@ func (s *Store) HoldCheckout(ctx context.Context, path string) (release func(), 
 	return releaseLock(f), nil
 }
 
-// TryRetireCheckout excludes every holder of the checkout at path until
-// release, or fails at once with ErrConflict.
 func (s *Store) TryRetireCheckout(ctx context.Context, path string) (release func(), err error) {
 	return s.tryCleanupLock(ctx, checkoutLock(path))
 }
 
-// TryCleanupSweep makes the caller the only sweeper of the data directory
-// until release, or fails at once with ErrConflict.
 func (s *Store) TryCleanupSweep(ctx context.Context) (release func(), err error) {
 	return s.tryCleanupLock(ctx, sweepLock)
 }

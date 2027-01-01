@@ -11,8 +11,6 @@ import (
 	"strings"
 )
 
-// systemd runs units of the user's own service manager. That one starts at
-// login, or at boot when an administrator enables lingering for the user.
 type systemd struct {
 	ctl  tool
 	home string
@@ -70,7 +68,6 @@ func (s *systemd) render(_ string, job Job) []byte {
 	).Replace(userUnitTemplate))
 }
 
-// quoteUnit quotes a word of a unit file; it has no control characters.
 func quoteUnit(word string) string {
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "%", "%%").Replace(word) + `"`
 }
@@ -103,8 +100,6 @@ func (s *systemd) parse(definition []byte) (Job, error) {
 	return job, err
 }
 
-// unquoteUnit splits a line of words that quoteUnit wrote; there is at least
-// one.
 func unquoteUnit(line string) ([]string, error) {
 	bad := errors.New("it has a line that callosum does not write")
 	var words []string
@@ -117,7 +112,7 @@ func unquoteUnit(line string) ([]string, error) {
 		i := 0
 		for ; i < len(rest) && rest[i] != '"'; i++ {
 			if rest[i] == '\\' || rest[i] == '%' {
-				i++ // the character after it stands for itself
+				i++
 				if i == len(rest) {
 					return nil, bad
 				}

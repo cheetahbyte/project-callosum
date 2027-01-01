@@ -18,30 +18,24 @@ import (
 )
 
 type Installation struct {
-	// ConfigDir holds the manifest and the credentials files, StateDir each
-	// person's private directory and UnitDir the service definitions.
 	ConfigDir, StateDir, UnitDir string
-	// Executable is the callosum binary the services run.
-	Executable string
-	// Run executes an administrative command and returns its stdout.
-	Run func(ctx context.Context, name string, args ...string) ([]byte, error)
-	// Lookup finds a local account; false means there is none.
-	Lookup func(account string) (Account, bool, error)
+	Executable                   string
+	Run                          func(ctx context.Context, name string, args ...string) ([]byte, error)
+	Lookup                       func(account string) (Account, bool, error)
 }
 
 type Account struct{ UID, GID int }
 
 type User struct {
 	Name, Account, Service string
-	Endpoint               string // the listen address, HOST:PORT
-	Home                   string // private to Account
-	DataDir                string // the runtime's CALLOSUM_HOME
+	Endpoint               string
+	Home                   string
+	DataDir                string
 	Workspace              string
-	Socket                 string // its directory also keeps the certificate and pairings
-	Credentials            string // the environment file only root can read
+	Socket                 string
+	Credentials            string
 }
 
-// manifest is the stored record of an installation. It holds no secrets.
 type manifest struct {
 	Address    string   `json:"address"`
 	FirstPort  int      `json:"first_port"`
@@ -49,8 +43,6 @@ type manifest struct {
 	Users      []record `json:"users"`
 }
 
-// record is one provisioned person. Ready is false until every step of
-// provisioning succeeded once.
 type record struct {
 	Name  string `json:"name"`
 	Port  int    `json:"port"`
@@ -62,20 +54,15 @@ const (
 	maxPort = 65535
 )
 
-// Tailscale assigns node addresses from these two ranges only.
 var tailnet = []netip.Prefix{
 	netip.MustParsePrefix("100.64.0.0/10"),
 	netip.MustParsePrefix("fd7a:115c:a1e0::/48"),
 }
 
-// userName keeps account names within Linux's 32 bytes.
 var userName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,22}$`)
 
-// safePath matches paths that need no quoting in a service definition.
 var safePath = regexp.MustCompile(`^/[A-Za-z0-9/._+-]+$`)
 
-// Init records the address every runtime listens on and the first port to
-// assign. It refuses to change an existing installation.
 func (in *Installation) Init(ctx context.Context, address string, firstPort int) error {
 	if err := validAddress(address); err != nil {
 		return err
@@ -110,8 +97,6 @@ func (in *Installation) Init(ctx context.Context, address string, firstPort int)
 
 func (in *Installation) manifestPath() string { return filepath.Join(in.ConfigDir, "managed.json") }
 
-// validAddress accepts a literal Tailscale address, or loopback for a
-// trial. Anything else could expose a runtime on the ordinary network.
 func validAddress(address string) error {
 	ip, err := netip.ParseAddr(address)
 	if err == nil && ip.Zone() == "" {
@@ -132,7 +117,6 @@ func encode(m manifest) ([]byte, error) {
 	return append(data, '\n'), err
 }
 
-// load reads and validates the manifest: root acts on what it names.
 func (in *Installation) load() (manifest, error) {
 	var m manifest
 	info, err := os.Lstat(in.manifestPath())

@@ -124,7 +124,6 @@ import (
 
 const tagPrefix = "callosum.soma-runtime."
 
-// Keys owns access to the process's Secure Enclave runtime access group.
 type Keys struct{ group C.CFStringRef }
 
 // New checks entitlement and enclave availability without persisting a key.
@@ -144,7 +143,6 @@ func New() (*Keys, error) {
 	return keys, nil
 }
 
-// Create stores a new non-exportable key.
 func (k *Keys) Create(ctx context.Context) (string, error) {
 	if k == nil || k.group == 0 {
 		return "", ErrUnavailable
@@ -175,7 +173,6 @@ func validRef(ref string) bool {
 	return err == nil
 }
 
-// Signer opens a runtime key and reads its P-256 public point.
 func (k *Keys) Signer(ref string) (crypto.Signer, error) {
 	if k == nil || k.group == 0 {
 		return nil, ErrUnavailable
@@ -204,7 +201,6 @@ func (k *Keys) Signer(ref string) (crypto.Signer, error) {
 	return signer, nil
 }
 
-// Delete removes a runtime key, if present.
 func (k *Keys) Delete(ref string) error {
 	if k == nil || k.group == 0 {
 		return ErrUnavailable

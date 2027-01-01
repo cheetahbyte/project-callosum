@@ -145,8 +145,6 @@ func testPeerExpectRefused(t *testing.T, reply Frame) {
 	}
 }
 
-// testPeer is a connected Computer that answers pings by itself and queues
-// every other frame.
 type testPeer struct {
 	conn   *Conn
 	frames chan Frame
@@ -187,7 +185,6 @@ func testPeerHello(t *testing.T, e *hubTestEnv, id Identity, caps []Capability) 
 	return p
 }
 
-// testPeerConnect says hello and waits until the Hub lists the session.
 func testPeerConnect(t *testing.T, e *hubTestEnv, id Identity, computerID string, caps []Capability) *testPeer {
 	t.Helper()
 	p := testPeerHello(t, e, id, caps)
@@ -276,8 +273,6 @@ func hubTestReq(computerID, capability string) Request {
 	return Request{Computer: computerID, Capability: capability, Workspace: "docs", Args: json.RawMessage(`{"path":"."}`)}
 }
 
-// hubTestRoundTrip performs one operation the peer answers with ok, and
-// returns the op frame the peer saw.
 func hubTestRoundTrip(t *testing.T, e *hubTestEnv, p *testPeer, req Request) Frame {
 	t.Helper()
 	ch := hubTestDo(t.Context(), e, req)
@@ -408,7 +403,6 @@ func TestHubRefusesProtocolMismatch(t *testing.T) {
 	}
 }
 
-// testPeerExpectEOF asserts the Hub closes the connection without a frame.
 func testPeerExpectEOF(t *testing.T, c net.Conn) {
 	t.Helper()
 	if err := c.SetReadDeadline(time.Now().Add(hubTestTimeout)); err != nil {
@@ -491,7 +485,7 @@ func TestHubSilentConnectionDoesNotBlockOthers(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = silent.Close() }()
-	testPeerDial(t, e, testPeerIdentity(t)) // handshake done, no frame
+	testPeerDial(t, e, testPeerIdentity(t))
 
 	start := time.Now()
 	id, cid := hubTestPaired(t, e)
@@ -554,12 +548,12 @@ func TestHubDeniesUnadvertisedOrUnknownWithoutSending(t *testing.T) {
 	p := testPeerConnect(t, e, id, cid, hubTestCaps("fs.list@docs"))
 
 	denied := []Request{
-		{Computer: cid, Capability: CapList, Workspace: "other"},          // workspace not advertised
-		{Computer: cid, Capability: CapRead, Workspace: "docs"},           // capability not advertised
-		{Computer: cid, Capability: "shell", Workspace: "docs"},           // not a protocol capability
-		{Computer: "cmp_unknown", Capability: CapList, Workspace: "docs"}, // unknown computer
-		{Computer: cid, Capability: CapList, Workspace: "Docs"},           // workspace names match exactly
-		{Computer: cid, Capability: CapList, Workspace: "docs"},           // allowed, sent below
+		{Computer: cid, Capability: CapList, Workspace: "other"},
+		{Computer: cid, Capability: CapRead, Workspace: "docs"},
+		{Computer: cid, Capability: "shell", Workspace: "docs"},
+		{Computer: "cmp_unknown", Capability: CapList, Workspace: "docs"},
+		{Computer: cid, Capability: CapList, Workspace: "Docs"},
+		{Computer: cid, Capability: CapList, Workspace: "docs"},
 	}
 	for _, req := range denied[:len(denied)-1] {
 		// Bounded so a regression that sends the op fails instead of hanging.
@@ -570,8 +564,6 @@ func TestHubDeniesUnadvertisedOrUnknownWithoutSending(t *testing.T) {
 			t.Fatalf("Do(%+v) = %+v, want denied", req, out)
 		}
 	}
-	// The first frame the peer receives is the allowed operation: nothing
-	// was sent for the denied ones.
 	op := hubTestRoundTrip(t, e, p, denied[len(denied)-1])
 	if op.Capability != CapList || op.Workspace != "docs" {
 		t.Fatalf("first op = %+v, want the advertised fs.list", op)
@@ -690,7 +682,6 @@ func TestHubClosesSessionThatStopsAnswering(t *testing.T) {
 	if err := c.Write(Frame{Type: TypeHello, Protocol: ProtocolVersion}); err != nil {
 		t.Fatal(err)
 	}
-	// Never read or answer pings: the Hub must time the session out.
 	hubTestEventually(t, "silent session closed", func() bool {
 		ci, _ := e.computer(t, cid)
 		return !ci.Connected
@@ -705,7 +696,6 @@ func TestHubAnswersPingAndKeepsActiveSession(t *testing.T) {
 	if f := p.next(t); f.Type != TypePong {
 		t.Fatalf("peer got %+v, want pong", f)
 	}
-	// Outlive several read deadlines while answering pings.
 	time.Sleep(4 * e.hub.PingInterval)
 	hubTestRoundTrip(t, e, p, hubTestReq(cid, CapList))
 }

@@ -24,24 +24,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/localtools"
 )
 
-// TestMain runs a fixture instead of the tests when the binary is started as
-// "jobs-helper MODE ARG...". Jobs in these tests run only this binary: no
-// shell and no host tools.
-//
-//   - print OUT ERR CODE: write OUT to stdout and ERR to stderr, exit CODE.
-//   - wait GATE: print "ready", wait until the file GATE exists, print
-//     "released" and exit 0.
-//   - spam N: write N numbered lines of 16 bytes and exit 0.
-//   - stubborn MARK: ignore SIGTERM, append this process's ID to the file
-//     MARK and block.
-//   - parent MARK: start "stubborn MARK" as a child, wait for its mark and
-//     exit 0, leaving the child behind.
-//   - env NAME: print whether the variable NAME is set.
-//   - owner HOME WORKSPACE MARK: act as another runtime process: start the
-//     job "stubborn MARK", print its ID and block until killed.
-//   - flood HOME: print "first", wait until it is stored under HOME/jobs,
-//     make the job's directory read-only, then write more than a segment
-//     and "tail".
 func TestMain(m *testing.M) {
 	if len(os.Args) > 2 && os.Args[1] == "jobs-helper" {
 		os.Exit(helper(os.Args[2], os.Args[3:]))
@@ -57,7 +39,7 @@ func helper(mode string, args []string) int {
 	switch mode {
 	case "print":
 		fmt.Print(args[0])
-		_, _ = os.Stderr.WriteString(args[1]) // the test reads what arrived
+		_, _ = os.Stderr.WriteString(args[1])
 		code, _ := strconv.Atoi(args[2])
 		return code
 	case "wait":
@@ -68,7 +50,7 @@ func helper(mode string, args []string) int {
 		n, _ := strconv.Atoi(args[0])
 		w := bufio.NewWriter(os.Stdout)
 		for i := range n {
-			_, _ = fmt.Fprintf(w, "line %010d\n", i) // Flush reports the first error
+			_, _ = fmt.Fprintf(w, "line %010d\n", i)
 		}
 		if err := w.Flush(); err != nil {
 			return 1
@@ -117,14 +99,13 @@ func helper(mode string, args []string) int {
 	return 0
 }
 
-// floodBytes is what the flood fixture writes after "first\n".
 const floodBytes = jobs.SegmentBytes + 4096
 
 func flood(home string) int {
 	fmt.Println("first")
 	dir := ""
 	for dir == "" {
-		segments, _ := filepath.Glob(filepath.Join(home, "jobs", "*", "out-*")) // retried until found
+		segments, _ := filepath.Glob(filepath.Join(home, "jobs", "*", "out-*"))
 		if len(segments) == 1 {
 			if info, err := os.Stat(segments[0]); err == nil && info.Size() > 0 { //nolint:gosec // G703: a segment in the test's temporary data directory
 				dir = filepath.Dir(segments[0])
@@ -151,7 +132,6 @@ func block() {
 	}
 }
 
-// awaitFile blocks until path exists and is not empty.
 func awaitFile(path string) {
 	for {
 		if info, err := os.Stat(path); err == nil && info.Size() > 0 { //nolint:gosec // G703: a fixture path in the test's temporary directory
@@ -175,8 +155,6 @@ func newFixture(t *testing.T) fixture {
 	return fixture{t: t, home: t.TempDir(), dir: dir}
 }
 
-// client opens a job manager on the fixture's data directory, as one more
-// runtime client would.
 func (f fixture) client() *jobs.Manager {
 	f.t.Helper()
 	m, err := jobs.Open(f.t.Context(), f.home)
@@ -271,7 +249,6 @@ func output(t *testing.T, m *jobs.Manager, dir, id string, from int64) (string, 
 	return b.String(), info
 }
 
-// eventually polls until ok, for conditions another process brings about.
 func eventually(t *testing.T, what string, ok func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(30 * time.Second)
@@ -305,7 +282,6 @@ func TestStartReturnsWhileTheCommandRuns(t *testing.T) {
 	var ev events
 	h := start(t, owner, jobs.Request{Workspace: f.dir, Command: helperCommand("wait", gate), Observe: ev.observe})
 
-	// Start is back and the command is still blocked on its gate.
 	eventually(t, "the first output", func() bool { out, _ := output(t, other, f.dir, h.ID, 0); return out == "ready\n" })
 	j := status(t, other, f.dir, h.ID)
 	if j.State != jobs.StateRunning || j.PID == 0 || j.ExitCode != nil || j.StartedAt.IsZero() || !j.EndedAt.IsZero() {
@@ -332,7 +308,6 @@ func TestStartReturnsWhileTheCommandRuns(t *testing.T) {
 	if last := ev.last(); last.Job.State != jobs.StateExited || exitCode(last.Job) != 0 || last.Err != nil {
 		t.Fatalf("terminal event = %+v", last)
 	}
-	// The durable record another client reads agrees with the event.
 	j = status(t, other, f.dir, h.ID)
 	if j.State != jobs.StateExited || exitCode(j) != 0 || j.EndedAt.IsZero() || j.OutputBytes != done.OutputBytes {
 		t.Fatalf("recorded job = %+v", j)
@@ -364,7 +339,6 @@ func TestExitStatusAndBothStreamsAreRecorded(t *testing.T) {
 	if err != nil || len(list) != 1 || list[0].ID != h.ID || list[0].State != jobs.StateExited {
 		t.Fatalf("List = %+v, %v", list, err)
 	}
-	// A unique prefix names the job; another workspace does not see it.
 	if j := status(t, m, f.dir, h.ID[:8]); j.ID != h.ID {
 		t.Fatalf("prefix resolved to %q", j.ID)
 	}
@@ -390,7 +364,6 @@ func TestSecondClientStopsTheJob(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Stop: %v", err)
 	}
-	// SIGTERM ended the command: 128+15.
 	if j.State != jobs.StateStopped || exitCode(j) != 128+int(syscall.SIGTERM) || !j.StopRequested {
 		t.Fatalf("stopped job = %+v", j)
 	}
@@ -401,7 +374,6 @@ func TestSecondClientStopsTheJob(t *testing.T) {
 	if !slices.Contains(kinds, jobs.EventStopping) || kinds[0] != jobs.EventStarted || kinds[len(kinds)-1] != jobs.EventSettled {
 		t.Fatalf("events = %v", kinds)
 	}
-	// Stopping again reports the recorded ending and changes nothing.
 	again, err := other.Stop(t.Context(), f.dir, h.ID)
 	if err != nil || again.State != jobs.StateStopped || !again.EndedAt.Equal(j.EndedAt) {
 		t.Fatalf("second Stop = %+v, %v", again, err)
@@ -443,7 +415,6 @@ func TestProcessGroupIsReapedWithTheCommand(t *testing.T) {
 	if j := settled(t, h); j.State != jobs.StateExited || exitCode(j) != 0 || j.OutputIncomplete {
 		t.Fatalf("job = %+v", j)
 	}
-	// The child ignored SIGTERM and outlived its parent, but not the job.
 	eventually(t, "the left-behind child to be gone", func() bool { return !alive(markedPID(t, mark)) })
 }
 
@@ -492,7 +463,6 @@ func TestLongOutputKeepsItsStartAndEnd(t *testing.T) {
 	if stored := storedBytes(t, filepath.Join(f.home, "jobs", h.ID)); stored > jobs.MaxOutputBytes+4096 {
 		t.Fatalf("%d bytes stored for one job", stored)
 	}
-	// A client that polls with the returned offset gets only what is new.
 	if rest, at := output(t, m, f.dir, h.ID, info.Next); rest != "" || at.Next != total || at.Omitted != 0 {
 		t.Fatalf("output from the end = %q, %+v", rest, at)
 	}
@@ -535,7 +505,6 @@ func TestRefusalsStartAndRecordNothing(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	// Another Callosum writer has the workspace.
 	ws, err := localtools.OpenWritable(f.dir)
 	if err != nil {
 		t.Fatal(err)
@@ -635,7 +604,6 @@ func TestHistoryHoldsNoCommandOrOutput(t *testing.T) {
 			t.Errorf("%s holds the command or its output", name)
 		}
 	}
-	// The managed files hold both until they are removed; the record stays.
 	if out, _ := output(t, m, f.dir, h.ID, 0); out != canary+"\n" {
 		t.Fatalf("output = %q", out)
 	}
@@ -654,9 +622,6 @@ func TestHistoryHoldsNoCommandOrOutput(t *testing.T) {
 	}
 }
 
-// TestOwnerDeath kills the runtime process that owns a job. The job's
-// process group dies with it, the job is reported as unknown rather than
-// with an invented ending, and nothing starts it again.
 func TestOwnerDeath(t *testing.T) {
 	f := newFixture(t)
 	mark := f.path("mark")
@@ -681,7 +646,7 @@ func TestOwnerDeath(t *testing.T) {
 	if err := owner.Process.Kill(); err != nil {
 		t.Fatal(err)
 	}
-	_ = owner.Wait() // killed above
+	_ = owner.Wait()
 
 	eventually(t, "the job to lose its owner", func() bool { return status(t, m, f.dir, id).State == jobs.StateUnknown })
 	j := status(t, m, f.dir, id)
@@ -695,12 +660,11 @@ func TestOwnerDeath(t *testing.T) {
 	if j, err := m.Stop(t.Context(), f.dir, id); !errors.Is(err, jobs.ErrOwnerLost) || j.State != jobs.StateUnknown || j.StopRequested {
 		t.Fatalf("Stop of a job without an owner = %+v, %v", j, err)
 	}
-	// Reopening the runtime inspects; it never starts the command again.
 	again := f.client()
 	if list, err := again.List(t.Context(), f.dir); err != nil || len(list) != 1 || list[0].State != jobs.StateUnknown {
 		t.Fatalf("List after reopening = %+v, %v", list, err)
 	}
-	markedPID(t, mark) // fails if the command was started a second time
+	markedPID(t, mark)
 	if out, _ := output(t, again, f.dir, id, 0); out != "stubborn\n" {
 		t.Fatalf("output kept from before the owner died = %q", out)
 	}
@@ -709,9 +673,6 @@ func TestOwnerDeath(t *testing.T) {
 	}
 }
 
-// injectFault makes the history database refuse writes that match a
-// trigger, as a full disk or a broken database would. The store fails
-// closed after its first failed write.
 func (f fixture) injectFault(trigger string) {
 	f.t.Helper()
 	db, err := sql.Open("sqlite", "file:"+filepath.Join(f.home, "history.db"))
@@ -728,7 +689,6 @@ const failSettlement = `CREATE TRIGGER fail_settlement BEFORE UPDATE OF state ON
 	WHEN NEW.state IN ('exited', 'stopped', 'timed_out', 'launch_failed')
 	BEGIN SELECT RAISE(ABORT, 'injected fault'); END`
 
-// jobCanary is an argument no diagnostic may repeat.
 const jobCanary = "CANARY-ARG-91c2"
 
 func TestAcceptanceThatCannotBeRecordedRunsNothing(t *testing.T) {
@@ -759,7 +719,6 @@ func TestAcceptanceThatCannotBeRecordedRunsNothing(t *testing.T) {
 	if dirs, _ := filepath.Glob(filepath.Join(f.home, "jobs", "*", commandFileName)); len(dirs) != 0 {
 		t.Fatalf("managed files were written: %q", dirs)
 	}
-	// Had the command been dispatched, it would have marked its start by now.
 	time.Sleep(200 * time.Millisecond)
 	if _, err := os.Stat(mark); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("the command ran: %v", err)
@@ -790,7 +749,6 @@ func TestEndingThatCannotBeRecordedIsNotReportedAsSuccess(t *testing.T) {
 	if last.Kind != jobs.EventSettled || !errors.Is(last.Err, history.ErrStorage) || last.Job.State != jobs.StateUnknown || last.Job.ExitCode != nil {
 		t.Fatalf("terminal event = %+v", last)
 	}
-	// Every client agrees: no ending is recorded and none is invented.
 	rec := status(t, f.client(), f.dir, h.ID)
 	if rec.State != jobs.StateUnknown || rec.ExitCode != nil || !rec.EndedAt.IsZero() {
 		t.Fatalf("recorded job = %+v", rec)
@@ -825,7 +783,6 @@ func TestOutputThatCannotBeStoredNeitherBlocksNorFailsTheCommand(t *testing.T) {
 	}
 	f := newFixture(t)
 	t.Cleanup(func() {
-		// Let the fixture's data directory be removed again.
 		dirs, _ := filepath.Glob(filepath.Join(f.home, "jobs", "*"))
 		for _, dir := range dirs {
 			_ = os.Chmod(dir, 0o700) //nolint:gosec // G302: restores the owner's access to a test directory so that it can be deleted
@@ -842,7 +799,6 @@ func TestOutputThatCannotBeStoredNeitherBlocksNorFailsTheCommand(t *testing.T) {
 	if rec.State != jobs.StateExited || !rec.OutputIncomplete || rec.OutputBytes != written {
 		t.Fatalf("recorded job = %+v", rec)
 	}
-	// What was stored before the failure stays readable.
 	out, info := output(t, m, f.dir, h.ID, 0)
 	if !strings.HasPrefix(out, "first\n") || strings.Contains(out, "tail") || int64(len(out)) != jobs.SegmentBytes || info.Next != jobs.SegmentBytes {
 		t.Fatalf("stored output: %d bytes, next %d", len(out), info.Next)

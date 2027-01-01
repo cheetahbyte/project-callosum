@@ -12,8 +12,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/hosted/transport"
 )
 
-// AssistantScreenshots lists the screenshots one run took on paired Computers:
-// a turn of the assistant's main chat or of project work that chat started.
 func (c *Client) AssistantScreenshots(ctx context.Context, assistantID, runID string) (desktop.EvidenceView, error) {
 	var view desktop.EvidenceView
 	path, err := screenshotsPath(assistantID, runID)
@@ -26,7 +24,6 @@ func (c *Client) AssistantScreenshots(ctx context.Context, assistantID, runID st
 	return view, err
 }
 
-// AssistantScreenshot returns the PNG one operation took in that run.
 func (c *Client) AssistantScreenshot(ctx context.Context, assistantID, runID, operationID string) ([]byte, error) {
 	path, err := screenshotsPath(assistantID, runID)
 	if err != nil {

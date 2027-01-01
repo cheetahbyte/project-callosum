@@ -14,7 +14,6 @@ const (
 	feedbackEphemeral  = "not recorded: ephemeral run"
 )
 
-// Feedback is a validated report_feedback call.
 type Feedback struct {
 	Kind       string `json:"kind"`
 	Problem    string `json:"problem"`

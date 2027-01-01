@@ -9,7 +9,6 @@ import (
 
 var discoverModelsSpec = spec(discoverModelsName, "Read the Soma catalog visible to this conversation. Returns exact upstream/model pairs for start_work or delegate, their supported explicit efforts, and the account default when selectable. An effort of default requests the upstream's own default instead of inheriting an effort. Discovery does not start work or change settings.")
 
-// A page stays below the tool result cap even with maximally escaped IDs.
 const discoveryPageSize = 16
 
 type modelChoice struct {

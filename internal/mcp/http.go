@@ -36,7 +36,7 @@ type httpConn struct {
 	client    *http.Client
 	transport *http.Transport
 	session   string
-	version   string // negotiated; "" during initialize
+	version   string
 }
 
 func newHTTPConn(def Definition) *httpConn {
@@ -49,13 +49,10 @@ func newHTTPConn(def Definition) *httpConn {
 	}
 	return &httpConn{
 		url: def.URL, headers: def.Headers, transport: transport,
-		// A redirect could carry the headers to another origin.
 		client: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	}
 }
 
-// send performs one request. Its errors never wrap net/http's, which quote
-// the URL.
 func (h *httpConn) send(ctx context.Context, method string, body []byte) (*http.Response, error) {
 	var connected atomic.Bool
 	traced := httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { connected.Store(true) }})
@@ -96,8 +93,6 @@ func (h *httpConn) send(ctx context.Context, method string, body []byte) (*http.
 	return nil, &notRunError{reason: "could not be reached"}
 }
 
-// refusal words a status other than success. 401, 403, 404 and 405 refuse a
-// request unrun; after any other status it may have run.
 func (h *httpConn) refusal(status int) error {
 	switch {
 	case status >= 200 && status < 300:
@@ -177,7 +172,6 @@ func newEventStream(body io.Reader) *eventStream {
 	return &eventStream{reader: bufio.NewReader(body)}
 }
 
-// line reads up to CR, LF or CRLF.
 func (s *eventStream) line() ([]byte, error) {
 	var line []byte
 	for {
@@ -204,8 +198,6 @@ func (s *eventStream) line() ([]byte, error) {
 	}
 }
 
-// next returns the data of the next message event, or nothing for an event
-// that carries no message.
 func (s *eventStream) next() ([]byte, error) {
 	var data []byte
 	kind, started := "", false

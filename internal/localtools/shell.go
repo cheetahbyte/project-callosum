@@ -18,12 +18,10 @@ import (
 )
 
 const (
-	// DefaultShellTimeout applies when a shell call gives no timeout_seconds.
 	DefaultShellTimeout = 30 * time.Second
 	// MaxShellTimeout is the largest timeout_seconds a shell call may ask for,
 	// long enough for a full test suite in the foreground.
-	MaxShellTimeout = 30 * time.Minute
-	// MaxShellResultBytes bounds the whole JSON result of a shell call.
+	MaxShellTimeout     = 30 * time.Minute
 	MaxShellResultBytes = 64 << 10
 
 	// streamBudget is the encoded JSON size allowed for stdout and for stderr,
@@ -41,24 +39,15 @@ const (
 // is expected to hold a secret.
 var shellEnvKeys = []string{"HOME", "USER", "LOGNAME", "TMPDIR", "LANG"}
 
-// ShellProtection names private runtime locations beyond the default data
-// directory. On macOS, the shell and its descendants cannot read or modify
-// private data here or connect to its Unix control socket. Managed worktrees
-// in DataDir/workspaces remain usable. This is not isolation from hostile
-// software running elsewhere as the same user.
 type ShellProtection struct {
 	DataDir       string
 	ControlSocket string
 }
 
-// OpenNative opens the directory at path like OpenWritable and also offers
-// shell, which runs commands as the OS user, with default path protections
-// on macOS. The workspace is not an access boundary.
 func OpenNative(path string) (*Workspace, error) {
 	return OpenRuntime(path, ShellProtection{})
 }
 
-// OpenRuntime opens a native workspace with the runtime's private paths.
 func OpenRuntime(path string, protection ShellProtection) (*Workspace, error) {
 	return openShellWorkspace(path, OpenWritable, protection)
 }
@@ -143,10 +132,6 @@ func (w *Workspace) shell(ctx context.Context, raw json.RawMessage) (any, error)
 	})
 }
 
-// runShell runs command in its own process group and reaps it. The group is
-// killed on timeout or cancellation, after the shell exits, and when this
-// process dies, so that no command outlives its settlement or its owner;
-// descendants that left the group may survive.
 func (w *Workspace) runShell(ctx context.Context, command, dir string, timeout time.Duration) shellResult {
 	tctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -155,7 +140,7 @@ func (w *Workspace) runShell(ctx context.Context, command, dir string, timeout t
 	cmd := exec.CommandContext(tctx, w.shellExec, args...) //nolint:gosec // G204: intentional execution via the trusted workspace launcher
 	cmd.Dir = dir
 	cmd.Env = shellEnv()
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr // stdin is /dev/null
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if live := activity.OutputOf(ctx); live != nil {
 		cmd.Stdout, cmd.Stderr = io.MultiWriter(&stdout, live.Stdout()), io.MultiWriter(&stderr, live.Stderr())
 	}
@@ -164,7 +149,7 @@ func (w *Workspace) runShell(ctx context.Context, command, dir string, timeout t
 	res := shellResult{Status: "launch_failed"}
 	g, err := StartGroup(ctx)
 	if err == nil {
-		defer g.Kill() // also once the shell exits, before the result returns
+		defer g.Kill()
 		g.Join(cmd)
 		err = cmd.Start()
 	}
@@ -204,8 +189,8 @@ func shellEnv() []string {
 // command never blocks on a full pipe and memory stays bounded.
 type capture struct {
 	head  []byte
-	tail  []byte // the latest bytes after head
-	total int64  // bytes written
+	tail  []byte
+	total int64
 }
 
 func (c *capture) Write(p []byte) (int, error) {
@@ -225,9 +210,6 @@ func (c *capture) Write(p []byte) (int, error) {
 	return written, nil
 }
 
-// text returns the captured stream as valid UTF-8 whose JSON encoding fits in
-// streamBudget, and whether anything was dropped. A stream that does not fit
-// keeps its start and its end, joined by one line counting the bytes omitted.
 func (c *capture) text() (string, bool) {
 	headSrc, tailSrc := c.head, c.tail
 	if c.total == int64(len(c.head)+len(c.tail)) {
@@ -251,8 +233,6 @@ func (c *capture) text() (string, bool) {
 	return valid(headSrc[:h]) + marker + valid(tailSrc[len(tailSrc)-t:]), true
 }
 
-// headLen is the length of the longest prefix of b that ends on a rune
-// boundary and encodes within budget.
 func headLen(b []byte, budget int) int {
 	i, size := 0, 0
 	for i < len(b) && utf8.FullRune(b[i:]) {
@@ -265,8 +245,6 @@ func headLen(b []byte, budget int) int {
 	return i
 }
 
-// tailLen is the length of the longest suffix of b that starts on a rune
-// boundary and encodes within budget.
 func tailLen(b []byte, budget int) int {
 	j, size := len(b), 0
 	for j > 0 {
@@ -290,7 +268,6 @@ func encodedSize(s string) int {
 	return size
 }
 
-// encodedLen is an upper bound on the JSON-encoded size of r.
 func encodedLen(r rune) int {
 	switch {
 	case r == '"', r == '\\', r == '\b', r == '\f', r == '\n', r == '\r', r == '\t':

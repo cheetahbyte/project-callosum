@@ -173,7 +173,6 @@ func TestLoopbackHTTPAndRemoteHTTPSAreAccepted(t *testing.T) {
 
 const sentinel = "sentinel-secret-7f3a9c"
 
-// assertNoSecret fails if the sentinel appears in anything a caller sees.
 func assertNoSecret(t *testing.T, res Result, rec *recorder) {
 	t.Helper()
 	dump := fmt.Sprintf("%+v %#v", res, res)

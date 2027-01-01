@@ -33,19 +33,15 @@ type File struct {
 	Truncated bool   `json:"truncated"`
 }
 
-// Options bound the work. Zero values select the defaults.
 type Options struct {
 	// Untracked includes the contents of untracked files. Without it they
 	// are listed with an empty diff.
-	Untracked bool
-	// MaxFileDiff caps one file's diff in bytes.
-	MaxFileDiff int
-	// MaxTotalDiff caps the sum of all diffs in bytes.
+	Untracked    bool
+	MaxFileDiff  int
 	MaxTotalDiff int
 	// MaxFiles caps how many files receive a diff; the rest are listed
 	// with Truncated set.
-	MaxFiles int
-	// MaxStatus caps git status output in bytes; beyond it Inspect fails.
+	MaxFiles  int
 	MaxStatus int
 }
 
@@ -56,7 +52,6 @@ const (
 	DefaultMaxStatus    = 8 << 20
 )
 
-// ErrNotRepository reports a directory outside any Git work tree.
 var ErrNotRepository = errors.New("not inside a git work tree")
 
 func (o Options) withDefaults() Options {
@@ -154,7 +149,6 @@ func (g runner) files(ctx context.Context, base string, entries []entry, opts Op
 		untracked := e.status == "??"
 		switch {
 		case untracked && !opts.Untracked:
-			// Listed without contents by request.
 		case i >= opts.MaxFiles || remaining <= 0:
 			f.Truncated = true
 		default:
@@ -180,7 +174,7 @@ func (g runner) files(ctx context.Context, base string, entries []entry, opts Op
 type entry struct {
 	status string
 	path   string
-	orig   string // source path of a rename or copy
+	orig   string
 }
 
 func parseStatus(data []byte) ([]entry, error) {
@@ -224,8 +218,6 @@ func parseStatus(data []byte) ([]entry, error) {
 	return entries, nil
 }
 
-// diff compares base with the working tree for one entry, which covers both
-// staged and unstaged changes.
 func (g runner) diff(ctx context.Context, base string, e entry, limit int) ([]byte, bool, error) {
 	args := []string{
 		"diff", "--no-ext-diff", "--no-textconv", "--no-color", "--submodule=short",
@@ -242,8 +234,6 @@ func (g runner) diff(ctx context.Context, base string, e entry, limit int) ([]by
 	return out.data, out.truncated, nil
 }
 
-// untrackedDiff renders a new-file diff without following symlinks or
-// leaving the checkout.
 func untrackedDiff(root *os.Root, path string, limit int) ([]byte, bool, error) {
 	info, err := root.Lstat(path)
 	if err != nil {
@@ -317,8 +307,6 @@ func clip(b []byte, limit int, truncated bool) ([]byte, bool, error) {
 	return b, truncated, nil
 }
 
-// Empty trees per object format. Reading attributes from an empty tree
-// ignores the checkout's .gitattributes.
 const (
 	emptyTreeSHA1   = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 	emptyTreeSHA256 = "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321"
@@ -327,8 +315,8 @@ const (
 type runner struct {
 	env       []string
 	root      string
-	emptyTree string   // attribute source once the format is known
-	overrides []string // extra -c options
+	emptyTree string // attribute source once the format is known
+	overrides []string
 }
 
 type output struct {
@@ -336,16 +324,13 @@ type output struct {
 	truncated bool
 }
 
-// disableFilters blanks every configured filter driver. Attributes from
-// $GIT_DIR/info/attributes still apply despite --attr-source, and a clean
-// filter would otherwise run while diffing stat-dirty files.
 func (g *runner) disableFilters(ctx context.Context) error {
 	out, err := g.run(ctx, g.root, 1<<20, "config", "--null", "--name-only",
 		"--get-regexp", `^filter\..*\.(clean|smudge|process|required)$`)
 	if err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) && exit.ExitCode() == 1 {
-			return nil // none configured
+			return nil
 		}
 		return err
 	}

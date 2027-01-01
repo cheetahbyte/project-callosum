@@ -21,21 +21,15 @@ import (
 	"github.com/cheetahbyte/soma/pkg/wire"
 )
 
-// settingsHost is a runtime whose model configuration comes from the
-// client's environment defaults and the two settings files, never from the
-// test process's own environment.
 type settingsHost struct {
 	t         *testing.T
 	rt        *runtime.Runtime
 	workspace string
 	dataDir   string
 	gateway   *scripted
-	catalog   atomic.Int64 // catalog requests received
+	catalog   atomic.Int64
 }
 
-// newSettingsHost starts a gateway that answers every request with "ok"
-// and lists models for the catalog, and a runtime whose environment
-// defaults reach it. env overrides or adds environment defaults.
 func newSettingsHost(t *testing.T, models []config.ModelInfo, env map[string]string) *settingsHost {
 	t.Helper()
 	h := &settingsHost{t: t}
@@ -113,10 +107,6 @@ func allEfforts(ids ...string) []config.ModelInfo {
 	return out
 }
 
-// A run with no model in its request takes endpoint, token and upstream
-// from the environment defaults and model and effort from the files, a
-// project file over the user file, the environment over both and the
-// request over everything, for saved and ephemeral runs alike.
 func TestSettingsPrecedenceReachesTheProvider(t *testing.T) {
 	const userFile = "model = \"user-model\"\neffort = \"low\"\n"
 	models := allEfforts("user-model", "project-model", "env-model", "request-model")
@@ -160,7 +150,7 @@ func TestSettingsPrecedenceReachesTheProvider(t *testing.T) {
 				}
 				wantCatalog := int64(1)
 				if tc.effort == "" {
-					wantCatalog = 0 // no effort: nothing to verify
+					wantCatalog = 0
 				}
 				if got := h.catalog.Load(); got != wantCatalog {
 					t.Errorf("catalog requests = %d, want %d", got, wantCatalog)
@@ -170,9 +160,6 @@ func TestSettingsPrecedenceReachesTheProvider(t *testing.T) {
 	}
 }
 
-// Settings reports what is in effect with its sources, offline, and never
-// the token or an endpoint that embeds a credential, neither in the view
-// nor in the settings event of a run.
 func TestSettingsViewRedactsCredentials(t *testing.T) {
 	credentialURL := (&url.URL{Scheme: "https", Host: "soma.example", User: url.UserPassword("user", "url-sekret")}).String()
 	h := newSettingsHost(t, nil, map[string]string{"SOMA_URL": credentialURL, "SOMA_MODEL": "env-model"})
@@ -200,7 +187,6 @@ func TestSettingsViewRedactsCredentials(t *testing.T) {
 		t.Error("the settings view opened the history")
 	}
 
-	// With nothing configured every value is unset, and that is no error.
 	bare := runtime.New(runtime.Options{DataDir: h.dataDir + "-none", Workspace: h.workspace})
 	s, err = bare.Settings(inference.Config{})
 	if err != nil || s.Endpoint.Value != "" || s.EndpointRedacted || s.Model.Source != "default" || s.Effort.Value != "default" || s.TokenSet {
@@ -208,9 +194,6 @@ func TestSettingsViewRedactsCredentials(t *testing.T) {
 	}
 }
 
-// A project file may suggest a model and an effort and nothing else. A
-// file that names where data goes or a credential refuses the view and
-// every run before anything is recorded or sent, without showing a value.
 func TestInvalidProjectSettingsRefuseTheRun(t *testing.T) {
 	for name, file := range map[string]string{
 		"endpoint": setting("endpoint", "https://hidden-value.example"),
@@ -242,7 +225,6 @@ func TestInvalidProjectSettingsRefuseTheRun(t *testing.T) {
 	}
 }
 
-// A setting that nothing supplies is named before anything is opened.
 func TestMissingSettingsAreNamed(t *testing.T) {
 	for _, tc := range []struct{ field, unset, hint string }{
 		{"endpoint", "SOMA_URL", "SOMA_URL"},
@@ -265,8 +247,6 @@ func TestMissingSettingsAreNamed(t *testing.T) {
 	}
 }
 
-// An effort the model does not support is refused, never replaced or
-// dropped: nothing is recorded and no inference request is sent.
 func TestUnsupportedEffortIsRefusedBeforeAnythingIsSent(t *testing.T) {
 	h := newSettingsHost(t, []config.ModelInfo{{ID: "m", Thinking: []string{"off", "low"}}}, map[string]string{"SOMA_MODEL": "m"})
 	for _, ephemeral := range []bool{false, true} {
@@ -285,7 +265,6 @@ func TestUnsupportedEffortIsRefusedBeforeAnythingIsSent(t *testing.T) {
 	if list, err := h.rt.Conversations(t.Context()); err != nil || len(list) != 0 {
 		t.Errorf("conversations = %v, %v, want none", list, err)
 	}
-	// A supported effort passes the same check.
 	if res, err := h.rt.Run(deadline(t), runtime.Request{Prompt: "go", Model: inference.Config{Effort: "low"}}, nil); err != nil || res.Outcome != inference.OutcomeCompleted {
 		t.Fatalf("supported effort: %+v, %v", res, err)
 	}
@@ -294,9 +273,6 @@ func TestUnsupportedEffortIsRefusedBeforeAnythingIsSent(t *testing.T) {
 	}
 }
 
-// A saved conversation keeps its model: defaults from the files or the
-// environment that change later do not move it, and a handoff naming a
-// model starts a new conversation and leaves the source on its own model.
 func TestSavedConversationDefaultsAndHandoff(t *testing.T) {
 	env := map[string]string{}
 	h := newSettingsHost(t, nil, nil)
@@ -309,7 +285,6 @@ func TestSavedConversationDefaultsAndHandoff(t *testing.T) {
 	h.user("model = \"first-model\"\n")
 	_, first := lifeComplete(t, h.rt, runtime.Request{Prompt: "start"})
 
-	// The defaults change; the conversation does not.
 	h.project("model = \"project-model\"\n")
 	env["SOMA_MODEL"] = "env-model"
 	var seen events
@@ -320,22 +295,18 @@ func TestSavedConversationDefaultsAndHandoff(t *testing.T) {
 	if s := settingsOf(t, &seen); h.last().Model != "first-model" || s.Model.Value != "first-model" || s.Model.Source != "conversation" {
 		t.Errorf("continuation used model %q, settings %+v", h.last().Model, s.Model)
 	}
-	// A new conversation takes the new default.
 	if lifeComplete(t, h.rt, runtime.Request{Prompt: "fresh"}); h.last().Model != "env-model" {
 		t.Errorf("new conversation used %q", h.last().Model)
 	}
 
-	// A handoff without a model stays on the source's model.
 	_, same := lifeComplete(t, h.rt, runtime.Request{Prompt: "carry on", HandoffOf: first.ConversationID})
 	if h.last().Model != "first-model" || same.SwitchedFrom != "" {
 		t.Errorf("plain handoff used %q, switched from %q", h.last().Model, same.SwitchedFrom)
 	}
-	// A handoff that names a model switches deliberately.
 	_, handed := lifeComplete(t, h.rt, runtime.Request{Prompt: "carry on", HandoffOf: first.ConversationID, Model: inference.Config{Model: "other-model"}})
 	if h.last().Model != "other-model" || handed.SwitchedFrom != "first-model" || handed.HandoffOf != first.ConversationID || handed.ConversationID == first.ConversationID {
 		t.Errorf("handoff used %q, accepted %+v", h.last().Model, handed)
 	}
-	// Both conversations go on with their own model.
 	if lifeComplete(t, h.rt, runtime.Request{Prompt: "next", Conversation: handed.ConversationID}); h.last().Model != "other-model" {
 		t.Errorf("new conversation continued on %q", h.last().Model)
 	}

@@ -14,27 +14,19 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/delegation"
 )
 
-// Decision is the dispatch decision for one tool call. It is not a
-// permission: an agent run may use every tool it is offered.
 type Decision string
 
 const (
 	// DecisionAllowed means the call was dispatched to the handler, or
 	// would have been had the run not stopped first.
-	DecisionAllowed Decision = "allowed"
-	// DecisionRejected means the tool is unknown or not offered, or its
-	// arguments are invalid, including a file-tool path that is absolute
-	// or leaves the workspace lexically. It was not dispatched.
+	DecisionAllowed  Decision = "allowed"
 	DecisionRejected Decision = "rejected"
 )
 
-// RequestStart identifies a model request about to be sent.
 type RequestStart struct {
 	RequestID string
-	Number    int // 1-based within the run
-	// Steering lists the IDs of the steering the request delivers, in
-	// order. Recording the request must mark exactly these delivered.
-	Steering []string
+	Number    int
+	Steering  []string
 	// Notices lists the child run IDs whose results the request delivers,
 	// in order. Recording the request must mark exactly these delivered.
 	Notices []string
@@ -44,7 +36,6 @@ type RequestStart struct {
 	Masked []MaskedResult
 }
 
-// RequestEnd is the settled state of one model request.
 type RequestEnd struct {
 	RequestID string
 	// Outcome is OutcomeCompleted for any settled reply, including one that
@@ -52,20 +43,12 @@ type RequestEnd struct {
 	Outcome      Outcome
 	Upstream     UpstreamOutcome
 	FinishReason string
-	// Usage is this request's reported usage; nil when none was reported.
-	Usage *Usage
-	// Reply is the reply that arrived for the request, settled or aborted;
-	// nil when none arrived. It holds model text and raw arguments, so a
-	// recorder stores them only where context retention allows.
-	Reply *Reply
+	Usage        *Usage
+	Reply        *Reply
 }
 
-// Reply is the model's reply to one request.
 type Reply struct {
-	Text string
-	// Aborted is true when the stream was cancelled, broke or was aborted
-	// before the reply settled. Its calls were incomplete and dispatched
-	// nothing, so Calls is nil then.
+	Text    string
 	Aborted bool
 	// Calls lists the reply's tool call blocks in reply order. It is nil
 	// when the batch has missing, malformed or duplicate call IDs: such a
@@ -73,46 +56,38 @@ type Reply struct {
 	Calls []ReplyCall
 }
 
-// ReplyCall is one tool call block of a reply, as the model sent it.
 type ReplyCall struct {
-	Position  int // 0-based index among the reply's call blocks
+	Position  int
 	CallID    string
-	Tool      string // the offered tool name, or "unknown"
-	Name      string // the name the model sent
+	Tool      string
+	Name      string
 	Arguments json.RawMessage
 }
 
-// OperationIntent describes a tool operation before it is dispatched or
-// refused. It carries no arguments, only their digest.
 type OperationIntent struct {
 	OperationID string
 	// Parent is set for a call a code script made: the operation ID of
 	// that code call, whose intent was recorded before and which settles
 	// after. CallID is then generated, and Position counts the script's
 	// calls from 0.
-	Parent    string
-	RequestID string // the request whose reply asked for the call
-	CallID    string // the model's call ID, to pair with the transcript
-	Position  int    // the call's ReplyCall.Position in that reply
-	Name      string // the offered tool name, or "unknown"
-	// Action is one of desktop.Actions for an allowed desktop call, or empty.
-	Action   string
-	Decision Decision
-	// ArgsSHA256 is the hex SHA-256 of the raw arguments the model sent.
+	Parent     string
+	RequestID  string
+	CallID     string
+	Position   int
+	Name       string
+	Action     string
+	Decision   Decision
 	ArgsSHA256 string
-	// Path is set only for an allowed write or edit: the cleaned,
-	// slash-separated workspace-relative path it targets.
-	Path string
+	Path       string
 }
 
-// OperationEnd is the settled state of one tool operation.
 type OperationEnd struct {
 	OperationID string
-	Parent      string // as in OperationIntent
+	Parent      string
 	Name        string
 	Decision    Decision
 	Outcome     ToolOutcome
-	Dispatched  bool // the handler was called
+	Dispatched  bool
 	ShellStatus string
 	ExitCode    *int
 	ChangedPath string
@@ -133,11 +108,6 @@ type OperationEnd struct {
 // batch are then answered as not started and the run continues. A
 // BeginRequest error wrapping ErrLimit, having recorded nothing, ends the
 // run with FailLimit instead of FailStore.
-// Finish* is called after the request or operation settled; an error stops
-// the run before anything else is sent or run. Every call gets a context
-// that the run's cancellation does not cancel (context.WithoutCancel), so a
-// user's cancellation never turns into a store failure. Calls are made
-// serially from the goroutine running the run.
 type Recorder interface {
 	BeginRequest(context.Context, RequestStart) error
 	FinishRequest(context.Context, RequestEnd) error
@@ -145,85 +115,37 @@ type Recorder interface {
 	FinishOperation(context.Context, OperationEnd) error
 }
 
-// Durable configures a RunDurable run.
 type Durable struct {
-	// RunID is supplied by the caller and validated like RunConversation's.
-	RunID string
-	// Prior holds earlier turns, sent as in RunConversation.
-	Prior []Turn
-	// MaxContextBytes caps the rebuilt context as CheckContext does; 0
-	// uses the model default.
+	RunID           string
+	Prior           []Turn
 	MaxContextBytes int
-	// Call performs tool calls as Tools.Call does. When it is set the run
-	// is an agent run offering the workspace tools; when nil it is
-	// text-only and offers no tools.
-	Call func(context.Context, string, json.RawMessage) (string, error)
-	// AskUser waits for a response to a local interactive question.
-	AskUser func(context.Context, json.RawMessage) (string, error)
-	// RecordFeedback saves a report_feedback call of an agent run. Its error
-	// is sent to the model, and the run continues.
-	RecordFeedback func(context.Context, Feedback) error
-	// AttachFile saves a file with the reply of an agent run and returns a
-	// receipt. Its error is sent to the model, and the run continues. It must
-	// honor ctx and return nil only once the file is saved.
-	AttachFile func(context.Context, ReplyFile) (string, error)
-	// StartSession requests one ordinary assignment after this chat completes.
-	// It is only offered to an agent with workspace tools.
-	StartSession func(SessionStart) error
-	// StartWork requests one assignment in a named project after this
-	// assistant chat turn completes. It is only offered with workspace tools.
-	StartWork func(SessionStart) error
-	// ControlSession is scoped to the main chat that started the linked coding chat.
-	ControlSession func(context.Context, SessionControl) (string, error)
-	ContinueWork   func(string) error
+	Call            func(context.Context, string, json.RawMessage) (string, error)
+	AskUser         func(context.Context, json.RawMessage) (string, error)
+	RecordFeedback  func(context.Context, Feedback) error
+	AttachFile      func(context.Context, ReplyFile) (string, error)
+	StartSession    func(SessionStart) error
+	StartWork       func(SessionStart) error
+	ControlSession  func(context.Context, SessionControl) (string, error)
+	ContinueWork    func(string) error
 	// Recorder is required.
-	Recorder Recorder
-	// Snapshot, when set, is sent before prompt in the same user message:
-	// the context of a contextual follow-up, or a handoff record.
-	Snapshot string
-	// Attachments are sent after the prompt in the same user message.
-	Attachments []Attachment
-	// Inbox, when set, supplies the user's steering of this run and the
-	// results of its delegated children.
-	Inbox Inbox
-	// Delegation, when set with CanDelegate, offers delegate and
-	// delegation_result besides the workspace tools; it requires Call.
-	// nil: no delegation tools, and the run never idles.
-	Delegation *Delegation
-	// Guidance, when set, is the exact content of the workspace's project
-	// guidance file. Every request sends it in its system prompt, labeled as
-	// untrusted advice that is not a user instruction, and it counts toward
-	// the context limit. It is never part of the messages, so a later run of
-	// the conversation, or a delegated child, sends only its own. It
-	// requires an agent run: without Call it is an *InputError ("guidance").
-	Guidance string
-	// MCP is the optional server or assigned server set for this agent run only.
-	MCP MCPServer
-	// Remote, when set, adds the paired Computer tools on the Computer
-	// and Workspace the request selected; it requires Call.
-	// RemoteOnly excludes all local tools for an explicitly placed assignment.
-	RemoteOnly bool
-	Remote     RemoteComputer
-	// Skills, when set, are the skills the user selected for this run.
-	// Every request sends them in its system prompt after any guidance,
-	// labeled as untrusted instructions, and they count toward the context
-	// limit. Like guidance they are never part of the messages and change
-	// no tools. They require an agent run: without Call they are an
-	// *InputError ("skills").
-	Skills []Skill
-	// Assistant supplies the selected assistant's current profile only for
-	// this turn. It can also be used in chat without workspace tools.
-	Assistant AssistantContext
-	// SkillLibrary, with Call, lists available skills and offers load_skill.
+	Recorder     Recorder
+	Snapshot     string
+	Attachments  []Attachment
+	Inbox        Inbox
+	Delegation   *Delegation
+	Guidance     string
+	MCP          MCPServer
+	RemoteOnly   bool
+	Remote       RemoteComputer
+	Skills       []Skill
+	Assistant    AssistantContext
 	SkillLibrary *SkillLibrary
 }
 
-// Steer is one steering message of the user.
 type Steer struct {
 	ID, Text string
 }
 
-// Notice is the recorded result of a direct child run, for its parent.
 type Notice struct {
 	ChildRunID, CallID, Outcome, Summary string
 	// Superseded is set when the user steered the parent after the brief
@@ -231,14 +153,11 @@ type Notice struct {
 	Superseded bool
 }
 
-// Closing is the verdict on a final reply that would complete the run.
 type Closing struct {
-	Steering    []Steer  // pending steering; the reply does not complete
-	Notices     []Notice // undelivered results; the reply does not complete
-	Outstanding int      // unsettled direct children
-	// Closed is true when acceptance closed and the reply completes the
-	// run; then nothing is pending.
-	Closed bool
+	Steering    []Steer
+	Notices     []Notice
+	Outstanding int
+	Closed      bool
 }
 
 // Inbox supplies what a durable run receives between requests. Pending
@@ -255,23 +174,17 @@ type Inbox interface {
 	Close(ctx context.Context, force bool) (Closing, error)
 }
 
-// DelegateCall is one structurally validated delegate call. The child is
-// an agent run with coding tools in the same workspace. Empty target fields
-// inherit from the parent; runtime resolves and checks the resulting target.
 type DelegateCall struct {
 	OperationID, RequestID, CallID string
 	Brief                          string
-	AllowDelegation                bool // normalized child role: true for lead, false for worker
+	AllowDelegation                bool
 	Upstream, Model, Effort        string
 }
 
 // Delegation lets a durable run hand briefs to child runs. When
 // CanDelegate is set, Delegate, Result and Idle are required.
 type Delegation struct {
-	// Role tells a delegated run its own authority. It is empty for the root.
-	Role delegation.Role
-	// CanDelegate offers delegate and delegation_result; otherwise a call
-	// to either is rejected as an unknown tool.
+	Role        delegation.Role
 	CanDelegate bool
 	// Delegate admits a child run and returns its ID. An error's text is
 	// sent to the model as the tool error, and the run continues.
@@ -285,12 +198,8 @@ type Delegation struct {
 	Idle func(context.Context) error
 }
 
-// ErrSteered is wrapped by a Recorder's BeginOperation error when the
-// operation was not recorded because steering is pending.
 var ErrSteered = errors.New("steering is pending; the call was not started")
 
-// ErrLimit is wrapped by a Recorder's BeginRequest error when a shared
-// limit of the delegation tree refused the request; nothing was recorded.
 var ErrLimit = errors.New("the delegation tree reached a shared limit")
 
 const (
@@ -306,8 +215,6 @@ func noticeText(n Notice) string {
 	return labeledNotice(n, "")
 }
 
-// lateNoticeText is the result of a child recorded after the execution
-// that delegated it had ended.
 func lateNoticeText(n Notice) string {
 	return labeledNotice(n, " after the execution that delegated it had ended, which never received it")
 }
@@ -321,9 +228,6 @@ func labeledNotice(n Notice, when string) string {
 	return text + n.Summary
 }
 
-// appendSteering appends each steering message as a user message after the
-// latest message, or as an extra block when the latest message is already
-// a user message.
 func appendSteering(msgs []soma.Message, steers []Steer) []soma.Message {
 	for _, s := range steers {
 		msgs = appendUserText(msgs, steeringText(s))
@@ -331,8 +235,6 @@ func appendSteering(msgs []soma.Message, steers []Steer) []soma.Message {
 	return msgs
 }
 
-// appendUserText appends text as a user message after the latest message,
-// or as an extra block when the latest message is already a user message.
 func appendUserText(msgs []soma.Message, text string) []soma.Message {
 	block := soma.Block{Type: soma.BlockText, Text: text}
 	if n := len(msgs); n > 0 && msgs[n-1].Role == soma.RoleUser {
@@ -344,13 +246,10 @@ func appendUserText(msgs []soma.Message, text string) []soma.Message {
 	return append(msgs, soma.Message{Role: soma.RoleUser, Blocks: []soma.Block{block}})
 }
 
-// delivery is what one request delivers from the inbox, and the tool
-// results it is the first to send masked.
 type delivery struct {
-	steering []string // steering IDs
-	notices  []Notice
-	masked   []MaskedResult
-	// contextBytes is the context the request sends; set with masked.
+	steering     []string
+	notices      []Notice
+	masked       []MaskedResult
 	contextBytes int
 }
 
@@ -365,8 +264,6 @@ func (d delivery) noticeIDs() []string {
 	return ids
 }
 
-// takeInbox reads pending steering and results and appends them to msgs,
-// steering first. ok is false when the store failed (recorded in r).
 func (r *run) takeInbox(ctx context.Context, src Inbox, msgs []soma.Message) ([]soma.Message, delivery, bool) {
 	if src == nil {
 		return msgs, delivery{}, true
@@ -400,12 +297,6 @@ const (
 	finalStopped                     // the run's context ended or the store failed while idle
 )
 
-// finalReply decides on a settled reply that would complete the run after
-// requests requests. Pending steering supersedes it, and its text stays
-// part of the answer; undelivered results make it stale, and its text
-// leaves the answer; outstanding children make the run yield until a
-// result may be pending. At the request limit, or for a run that cannot
-// idle, acceptance closes despite outstanding children.
 func (r *run) finalReply(ctx context.Context, s runInput, msg soma.Message, requests int) finalAction {
 	if s.inbox == nil {
 		return finalComplete
@@ -430,7 +321,6 @@ func (r *run) finalReply(ctx context.Context, s runInput, msg soma.Message, requ
 		}
 		return finalContinue
 	default:
-		// Not closed with nothing pending contradicts the Inbox contract.
 		r.setStoreFailure(storeStopped)
 	}
 	return finalComplete
@@ -462,8 +352,6 @@ func (r *run) supersede(msg soma.Message, requests int, e Event, keep bool) fina
 	return finalContinue
 }
 
-// idle waits, sending nothing, until steering or a result is pending. It
-// returns false when the run's context ended or the store failed.
 func (r *run) idle(ctx context.Context, s runInput) bool {
 	r.setState(StateIdle)
 	for {
@@ -489,7 +377,6 @@ func (r *run) idle(ctx context.Context, s runInput) bool {
 	}
 }
 
-// delivered reports what a recorded request delivers. r.mu is held.
 func (r *run) delivered(reqID string, d delivery) {
 	for _, id := range d.steering {
 		r.emit(Event{Kind: EventSteering, Steering: SteeringInfo{Phase: SteeringDelivered, ID: id, RequestID: reqID}})
@@ -499,7 +386,6 @@ func (r *run) delivered(reqID string, d delivery) {
 	}
 }
 
-// notStarted answers a call that steering kept from starting.
 func (r *run) notStarted(c toolCall) soma.Message {
 	r.mu.Lock()
 	if !r.closed {
@@ -515,22 +401,6 @@ const (
 	storeStopped        = "work history could not be saved; the run stopped before sending or running anything further"
 )
 
-// RunDurable masks older large tool results when the context exceeds
-// d.MaxContextBytes, before the first request and before each later one,
-// records them through RequestStart.Masked and reports them with
-// EventContext; from then on it offers context_recall, even in a text-only
-// run. Below the limit nothing is masked and the tool is not offered.
-//
-// RunDurable runs prompt after the turns in d.Prior under d.RunID,
-// recording each model request and tool operation through d.Recorder before
-// it is dispatched and after it settles. A recorder error stops the run with
-// FailStore; it wins over a concurrent cancellation. Without d.Call it is a
-// text-only run like RunConversation; with it, an agent run like
-// RunEphemeral with the prior turns sent first, and with
-// d.Delegation.CanDelegate it also offers delegate and delegation_result.
-// Delegation or Guidance without d.Call is an *InputError. A rebuilt context over d.MaxContextBytes fails with FailLimit
-// before any request is recorded or sent; a limit below 0 or above the
-// MaxContextBytes constant is an *InputError ("context").
 func RunDurable(ctx context.Context, cfg Config, prompt string, obs Observer, d Durable) (Result, error) {
 	if d.MaxContextBytes == 0 {
 		d.MaxContextBytes = cfg.ContextBytes()
@@ -638,8 +508,6 @@ func durableTools(d Durable) toolset {
 		}
 	}
 	if d.Call == nil {
-		// A text-only run under pressure offers only context_recall, which
-		// never reaches a handler.
 		tools = toolset{}
 	}
 	return tools
@@ -728,22 +596,19 @@ func withSkillLibrary(tools toolset, call toolHandler, l *SkillLibrary) (toolset
 }
 
 type runInput struct {
-	runID string
-	msgs  []soma.Message
-	// system is the system prompt of every request: labeled guidance and
-	// skills, or "".
+	runID  string
+	msgs   []soma.Message
 	system string
-	size   int         // the context size checked against limit, system included
-	limit  int         // the context limit; 0 for runs without one
-	rec    Recorder    // nil for runs without work history
-	inbox  Inbox       // nil for runs without steering or children
-	del    *Delegation // set only when the run can delegate
+	size   int
+	limit  int
+	rec    Recorder
+	inbox  Inbox
+	del    *Delegation
 	mcp    MCPServer
 	remote RemoteComputer
-	win    *window // set for durable runs: masks results under pressure
+	win    *window
 }
 
-// overLimit ends a run whose context exceeds its limit before any request.
 // r.mu is held or the run is not yet shared.
 func (r *run) overLimit(s runInput) bool {
 	if s.limit == 0 || s.size <= s.limit {
@@ -754,7 +619,6 @@ func (r *run) overLimit(s runInput) bool {
 	return true
 }
 
-// setStoreFailure records the first store failure; the run ends with it.
 func (r *run) setStoreFailure(msg string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -763,7 +627,6 @@ func (r *run) setStoreFailure(msg string) {
 	}
 }
 
-// applyStoreFailure makes a recorded store failure the outcome. r.mu is held.
 func (r *run) applyStoreFailure() {
 	if r.storeFailure == "" {
 		return
@@ -772,10 +635,6 @@ func (r *run) applyStoreFailure() {
 	r.res.Partial = r.res.Text != ""
 }
 
-// openRequest records the intent of request n. It returns false when the
-// run must stop: the store failed (recorded in r), a shared limit refused
-// it (recorded in r), or ctx ended after the intent committed, which is
-// recorded as not dispatched.
 func (r *run) openRequest(ctx context.Context, rec Recorder, reqID string, n int, d delivery) bool {
 	if rec == nil {
 		return true
@@ -799,8 +658,6 @@ func (r *run) openRequest(ctx context.Context, rec Recorder, reqID string, n int
 	return false
 }
 
-// closeRequest records a settled request. It returns false when the store
-// failed (recorded in r).
 func (r *run) closeRequest(ctx context.Context, rec Recorder, end RequestEnd) bool {
 	if rec == nil {
 		return true
@@ -812,8 +669,6 @@ func (r *run) closeRequest(ctx context.Context, rec Recorder, end RequestEnd) bo
 	return true
 }
 
-// settledRequest describes one settled request for the recorder: its
-// requestEnd and the reply that arrived, with call tool labels from tools.
 func settledRequest(ctx context.Context, reqID string, msg soma.Message, err error, tools toolset) RequestEnd {
 	end := requestEnd(ctx, reqID, msg, err)
 	if msg.Role == "" || end.Upstream != UpstreamReported {
@@ -845,8 +700,6 @@ func argsDigest(raw json.RawMessage) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// requestEnd describes one settled request from its stream result, with the
-// same upstream and finish-reason rules as complete.
 func requestEnd(ctx context.Context, reqID string, msg soma.Message, err error) RequestEnd {
 	end := RequestEnd{RequestID: reqID, Usage: toUsage(msg.Usage), Outcome: OutcomeFailed, Upstream: UpstreamUnknown}
 	reply := msg.Role != ""
@@ -856,7 +709,6 @@ func requestEnd(ctx context.Context, reqID string, msg soma.Message, err error) 
 	var pe *soma.ProviderError
 	switch {
 	case ctx.Err() != nil:
-		// Soma substitutes an empty reply when the abort was not settled.
 		if msg.Usage != nil || len(msg.Blocks) > 0 {
 			end.Upstream = UpstreamReported
 		}
@@ -869,7 +721,6 @@ func requestEnd(ctx context.Context, reqID string, msg soma.Message, err error) 
 		case soma.StopLength:
 			end.Outcome = OutcomeIncomplete
 		default:
-			// Any other stop reason is not a usable reply.
 		}
 	case errors.As(err, &pe):
 		end.Upstream = upstreamOutcome(pe, reply)
@@ -877,8 +728,6 @@ func requestEnd(ctx context.Context, reqID string, msg soma.Message, err error) 
 	return end
 }
 
-// contextOutcome is the outcome of work stopped by the run's context: a
-// passed deadline fails, a cancellation is cancelled.
 func contextOutcome(err error) Outcome {
 	if errors.Is(err, context.DeadlineExceeded) {
 		return OutcomeFailed

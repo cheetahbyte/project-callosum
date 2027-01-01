@@ -18,11 +18,8 @@ import (
 	"unicode"
 )
 
-// maxDiagnostic bounds the stderr of a failed command kept in its error.
 const maxDiagnostic = 2000
 
-// System returns the installation of this machine. It needs Linux with
-// systemd, and root when administer is set; it changes nothing by itself.
 func System(administer bool) (*Installation, error) {
 	if info, err := os.Stat("/run/systemd/system"); runtime.GOOS != "linux" || err != nil || !info.IsDir() {
 		return nil, errors.New("managed hosting needs Linux with systemd; nothing was changed")
@@ -79,7 +76,6 @@ func runCommand(ctx context.Context, name string, args ...string) ([]byte, error
 	return out.Bytes(), nil
 }
 
-// printable makes a command's diagnostics safe to show on a terminal.
 func printable(diag []byte) string {
 	text := strings.ToValidUTF8(string(diag[:min(len(diag), maxDiagnostic)]), "?")
 	return strings.TrimSpace(strings.Map(func(r rune) rune {

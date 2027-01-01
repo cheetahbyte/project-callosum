@@ -20,18 +20,14 @@ const (
 )
 
 type (
-	// TodayView is the recorded work of every local project that needs an
-	// answer, is running or ended recently, newest first in each section.
 	TodayView struct {
 		Version   int             `json:"version"`
 		ReadAt    time.Time       `json:"read_at"`
 		Decisions []TodayDecision `json:"decisions"`
 		Active    []TodayActive   `json:"active"`
 		Outcomes  []TodayOutcome  `json:"outcomes"`
-		// Errors names the sections that are incomplete.
-		Errors []TodayError `json:"errors,omitempty"`
+		Errors    []TodayError    `json:"errors,omitempty"`
 	}
-	// TodayItem identifies a run and the exact conversation it belongs to.
 	TodayItem struct {
 		RunID            string `json:"run_id"`
 		ConversationID   string `json:"conversation_id"`
@@ -44,8 +40,6 @@ type (
 		ResponsibilityID string `json:"responsibility_id,omitempty"`
 		TriggerID        string `json:"trigger_id,omitempty"`
 	}
-	// TodayDecision is an unanswered question. ConversationID is the chat
-	// that shows it. A question whose owner died is not Answerable.
 	TodayDecision struct {
 		TodayItem
 		ID                   string           `json:"id"`
@@ -57,7 +51,6 @@ type (
 		WaitingSince         time.Time        `json:"waiting_since"`
 		Answerable           bool             `json:"answerable"`
 	}
-	// TodayActive is a live run. Tool names its unsettled operation, if any.
 	TodayActive struct {
 		TodayItem
 		StartedAt      time.Time `json:"started_at"`
@@ -72,15 +65,12 @@ type (
 		StartedAt  time.Time `json:"started_at"`
 		FinishedAt time.Time `json:"finished_at"`
 	}
-	// TodayError reports a section that could not be read completely.
 	TodayError struct {
 		Source  string `json:"source"`
 		Message string `json:"message"`
 	}
 )
 
-// ReadToday combines the work of all projects in this runtime. It needs no
-// workspace, sends no model request and changes no work.
 func (rt *Runtime) ReadToday(ctx context.Context) (TodayView, error) {
 	now := rt.clock()()
 	since := now.Add(-todayOutcomeAge)

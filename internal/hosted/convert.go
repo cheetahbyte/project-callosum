@@ -5,8 +5,6 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 )
 
-// convertEvent maps an inference event to its payload-free wire form. ok is
-// false for a kind the contract does not carry.
 func convertEvent(ev inference.Event) (wire.Event, bool) {
 	switch ev.Kind {
 	case inference.EventStarted:

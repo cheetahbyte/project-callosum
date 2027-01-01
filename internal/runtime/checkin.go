@@ -8,27 +8,18 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/inference"
 )
 
-// CheckInOptions describes one foreground submission of an assistant trigger.
 type CheckInOptions struct {
-	// TriggerOptions supplies a required, nonempty TriggerID and the run choices.
 	TriggerOptions
 	At          time.Time
 	StartWithin time.Duration
 	Timeout     time.Duration
-	// Waiting, if set, is called once before the wait and never on dispatch.
-	Waiting func(CheckInWindow)
+	Waiting     func(CheckInWindow)
 }
 
-// CheckInWindow is the waiting notice, not an acceptance or a durable timer.
 type CheckInWindow struct{ At, Deadline time.Time }
 
-// ErrCheckInMissed means the dispatch window closed without submitting the trigger.
 var ErrCheckInMissed = errors.New("assistant check-in missed its start window; nothing was recorded or sent")
 
-// ScheduleCheckIn waits without opening history or taking the workspace's
-// writer slot. It calls Trigger once if the foreground owner is still live
-// inside [At, At+StartWithin). Timeout starts at dispatch, not submission.
-// A refusal is final for this call; a client can submit a new check-in.
 func (rt *Runtime) ScheduleCheckIn(ctx context.Context, responsibilityID string, opt CheckInOptions) (AssistantWork, inference.Result, error) {
 	switch {
 	case !validTriggerID(opt.TriggerID):
@@ -62,7 +53,7 @@ func (rt *Runtime) ScheduleCheckIn(ctx context.Context, responsibilityID string,
 		if waiting != nil {
 			waiting(CheckInWindow{At: at, Deadline: deadline})
 			waiting = nil
-			continue // Recheck the window and cancellation after notifying the client.
+			continue
 		}
 		// Poll wall time so clock corrections do not leave a stale timer armed.
 		sleep(ctx, min(at.Sub(current), time.Second))

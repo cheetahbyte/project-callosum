@@ -82,7 +82,7 @@ func progressDiagnostic(d *wire.Diagnostic, e inference.Event) *wire.Diagnostic 
 			return d
 		}
 		return nil
-	} // previews belong to the requested turn
+	}
 	d.Kind = string(e.Kind)
 	switch e.Kind {
 	case inference.EventContext:
@@ -121,8 +121,6 @@ func (r *run) snapshotFor(ctx context.Context) wire.Snapshot {
 	return s
 }
 
-// Redacted events still occupy their cursor, so a paired client can resume an
-// event stream without gaps. An empty text fragment does not change its view.
 func publicFrames(frames []wire.Frame) {
 	for i := range frames {
 		f := &frames[i]
@@ -156,8 +154,6 @@ func (r *run) note(d *wire.Diagnostic) {
 		return
 	}
 	if !r.started {
-		// Started remains the first wire event. Earlier notices are replayed
-		// just after it, so both a fresh snapshot and cursor-zero see them.
 		r.pendingDiagnostics = append(r.pendingDiagnostics, d)
 		if len(r.pendingDiagnostics) > 64 {
 			r.pendingDiagnostics = r.pendingDiagnostics[1:]

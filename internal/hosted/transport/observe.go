@@ -15,14 +15,8 @@ import (
 	"github.com/cheetahbyte/project-callosum/internal/hosted/wire"
 )
 
-// ErrDisconnected reports that an events stream broke before the end of
-// the run was reported. Resume with After(cursor of the last frame
-// received).
 var ErrDisconnected = errors.New("events stream disconnected")
 
-// ErrProtocol reports an events stream the client cannot read: a line
-// that is too long, is not a frame, or sets neither or both of Event and
-// Snapshot. Reconnecting is not expected to help.
 var ErrProtocol = errors.New("events stream protocol error")
 
 // Observe opens one events stream and calls fn for each frame in order
@@ -82,9 +76,6 @@ func (c *Client) Observe(ctx context.Context, runID string, from Position, fn fu
 	}
 }
 
-// readLine reads one newline-terminated line into buf, reusing it. A line
-// longer than limit bytes (excluding the newline) is ErrProtocol. A line
-// cut short by EOF or a read error returns that error.
 func readLine(r *bufio.Reader, buf []byte, limit int) ([]byte, error) {
 	buf = buf[:0]
 	for {
@@ -191,12 +182,11 @@ func jitter(d time.Duration) time.Duration {
 	return half + rand.N(half+1) //nolint:gosec // G404: timing spread, not a secret
 }
 
-// View is the client's picture of a run, folded from frames.
 type View struct {
 	RunID          string
-	ConversationID string // from a snapshot of a durable host's run
-	Saved          bool   // the last snapshot was read from the work history
-	Cursor         uint64 // cursor of the last frame applied
+	ConversationID string
+	Saved          bool
+	Cursor         uint64
 	Status         wire.Status
 	Upstream       string
 	Model          string
@@ -205,10 +195,6 @@ type View struct {
 	Result         *wire.Result
 }
 
-// Apply folds one frame into v. A snapshot replaces v. A text event
-// appends to Text, a state event sets State, and an outcome event sets
-// Result and ends the run; any other event marks an unknown status
-// active. An event at or before Cursor is a duplicate and is ignored.
 func (v *View) Apply(f wire.Frame) {
 	if s := f.Snapshot; s != nil {
 		*v = View{

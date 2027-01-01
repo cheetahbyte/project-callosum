@@ -39,30 +39,24 @@ const (
 	hubErrTooLarge     = "the operation arguments are too large; nothing was sent"
 )
 
-// ComputerInfo describes a paired Computer.
-//
 //nolint:revive // exported: the name is fixed by the task contract; a bare Info would not say what it describes.
 type ComputerInfo struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Fingerprint string `json:"fingerprint"`
-	Connected   bool   `json:"connected"`
-	// Capabilities are those advertised by the current connection; empty
-	// when disconnected.
+	ID           string       `json:"id"`
+	Name         string       `json:"name"`
+	Fingerprint  string       `json:"fingerprint"`
+	Connected    bool         `json:"connected"`
 	Capabilities []Capability `json:"capabilities"`
 }
 
 type Request struct {
-	Computer   string // computer ID
+	Computer   string
 	Capability string
 	Workspace  string
 	Args       json.RawMessage
 	// OperationID names the operation so a caller can trace its outcome;
 	// empty generates one. It must be unique among operations.
 	OperationID string
-	// Wait bounds how long to wait for a disconnected Computer to connect;
-	// zero does not wait.
-	Wait time.Duration
+	Wait        time.Duration
 }
 
 type Outcome struct {
@@ -75,11 +69,7 @@ type Outcome struct {
 	Error       string          `json:"error,omitempty"`
 }
 
-// Hub is the Runtime side: it pairs Computers, accepts their outbound
-// connections and dispatches operations the Computer advertises to them.
 type Hub struct {
-	// PingInterval is the keepalive period; a session silent for three
-	// intervals is closed. Zero means 15 seconds. Set it before Serve.
 	PingInterval time.Duration
 
 	id  Identity
@@ -87,10 +77,10 @@ type Hub struct {
 	log *slog.Logger
 
 	mu        sync.Mutex
-	computers map[string]*hubComputer // by ID
-	pairings  map[string]hubPairing   // by pairing ID; memory only
-	sessions  map[string]*hubSession  // by computer ID
-	changed   chan struct{}           // closed and replaced when a session attaches
+	computers map[string]*hubComputer
+	pairings  map[string]hubPairing
+	sessions  map[string]*hubSession
+	changed   chan struct{} // closed and replaced when a session attaches
 }
 
 type hubComputer struct {
@@ -105,12 +95,10 @@ type hubStateDoc struct {
 
 type hubPairing struct {
 	name       string
-	secretHash string // hex SHA-256 of the secret; the secret is not kept
+	secretHash string
 	expires    time.Time
 }
 
-// OpenHub loads or creates the Runtime identity and paired Computers in
-// stateDir. A nil log discards diagnostics.
 func OpenHub(stateDir string, log *slog.Logger) (*Hub, error) {
 	if log == nil {
 		log = slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -166,15 +154,13 @@ func (h *Hub) persistLocked() error {
 	return hubWriteFile(filepath.Join(h.dir, hubStateFile), b)
 }
 
-// hubWriteFile replaces path with data through a temporary file and rename,
-// readable by the owner only.
 func hubWriteFile(path string, data []byte) error {
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".computers-*.tmp")
 	if err != nil {
 		return err
 	}
 	name := tmp.Name()
-	defer func() { _ = os.Remove(name) }() // no-op after a successful rename
+	defer func() { _ = os.Remove(name) }()
 	if err := tmp.Chmod(0o600); err != nil {
 		_ = tmp.Close()
 		return err
@@ -193,9 +179,6 @@ func hubWriteFile(path string, data []byte) error {
 	return os.Rename(name, path)
 }
 
-// NewPairing creates a single-use pairing for a Computer called name with
-// no Workspace policy of its own, returning the token for the Computer operator. addr is
-// the address the Computer should dial; ttl <= 0 means 10 minutes.
 func (h *Hub) NewPairing(name, addr string, ttl time.Duration) (string, error) {
 	if strings.TrimSpace(name) == "" {
 		return "", errors.New("computer: pairing needs a computer name")
@@ -229,7 +212,6 @@ func hubHashSecret(s string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// Computers lists paired Computers sorted by name, then ID.
 func (h *Hub) Computers() []ComputerInfo {
 	h.mu.Lock()
 	out := make([]ComputerInfo, 0, len(h.computers))
@@ -256,8 +238,6 @@ func (h *Hub) Computers() []ComputerInfo {
 	return out
 }
 
-// Revoke unpairs a Computer: it is forgotten, its connection is closed, its
-// in-flight operations settle as interrupted and its identity is refused.
 func (h *Hub) Revoke(id string) error {
 	h.mu.Lock()
 	c, ok := h.computers[id]
@@ -281,9 +261,6 @@ func (h *Hub) Revoke(id string) error {
 	return nil
 }
 
-// Serve accepts Computer connections on ln, a plain TCP listener the Hub
-// wraps in TLS. After ctx is cancelled it closes the listener and every
-// connection, waits for its goroutines and returns nil.
 func (h *Hub) Serve(ctx context.Context, ln net.Listener) error {
 	ping := h.PingInterval
 	if ping <= 0 {
@@ -327,12 +304,9 @@ func (h *Hub) serveConn(ctx context.Context, raw net.Conn, ping time.Duration) {
 	case TypeHello:
 		h.handleHello(conn, first, fp, ping)
 	default:
-		// Anything else grants nothing; close without a reply.
 	}
 }
 
-// preAuth runs the TLS handshake and reads the first frame under one small
-// deadline and size bound.
 func (h *Hub) preAuth(ctx context.Context, raw net.Conn) (*Conn, Frame, string, error) {
 	if err := raw.SetDeadline(time.Now().Add(PreAuthTimeout)); err != nil {
 		return nil, Frame{}, "", err
@@ -367,8 +341,6 @@ func (h *Hub) handlePair(conn *Conn, f Frame, fp string) {
 	_ = conn.Write(Frame{Type: TypePaired, ComputerID: id})
 }
 
-// redeemPairing consumes the pairing on the first attempt and registers the
-// presenting identity if the secret matches.
 func (h *Hub) redeemPairing(f Frame, fp string) (string, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -437,8 +409,6 @@ func (h *Hub) handleHello(conn *Conn, f Frame, fp string, ping time.Duration) {
 	h.log.Info("computer disconnected", "computer", id)
 }
 
-// attach makes s its Computer's session, closing any older one. It fails if
-// the Computer was revoked meanwhile.
 func (h *Hub) attach(s *hubSession) bool {
 	h.mu.Lock()
 	if _, ok := h.computers[s.computerID]; !ok {
@@ -469,7 +439,7 @@ type hubSession struct {
 	hub        *Hub
 	computerID string
 	conn       *Conn
-	caps       []Capability // immutable after creation
+	caps       []Capability
 
 	mu     sync.Mutex
 	ops    map[string]*hubOp
@@ -481,7 +451,7 @@ type hubSession struct {
 
 type hubOp struct {
 	progress chan string
-	outcome  chan Frame // buffered 1; receives at most one frame
+	outcome  chan Frame
 }
 
 func (s *hubSession) close() {
@@ -564,7 +534,6 @@ func (s *hubSession) advertises(capability, workspace string) bool {
 	})
 }
 
-// addOp registers an operation, failing if the session already ended.
 func (s *hubSession) addOp(id string) (*hubOp, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -582,9 +551,6 @@ func (s *hubSession) removeOp(id string) {
 	s.mu.Unlock()
 }
 
-// Do performs one operation on the requested Computer and reports how it
-// settled. It never replays an operation or uses another Computer. progress
-// may be nil.
 func (h *Hub) Do(ctx context.Context, req Request, progress func(string)) Outcome {
 	out := Outcome{
 		OperationID: cmp.Or(req.OperationID, NewID("op_")),
@@ -629,10 +595,6 @@ func (h *Hub) Do(ctx context.Context, req Request, progress func(string)) Outcom
 	return h.awaitOutcome(ctx, s, op, out, progress)
 }
 
-// dispatchable reports whether req names a paired Computer and one of the
-// protocol's Capabilities. Which Workspaces and Capabilities a
-// Computer provides is decided by its operator and learned from what it
-// advertises; the Runtime keeps no second policy (ADR 0011).
 func (h *Hub) dispatchable(req Request) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -640,8 +602,6 @@ func (h *Hub) dispatchable(req Request) bool {
 		(req.Capability == CapDesktop && req.Workspace == desktop.Workspace))
 }
 
-// awaitSession returns the Computer's session, waiting up to wait for one.
-// Without a session it reports disconnected, or cancelled if ctx ended.
 func (h *Hub) awaitSession(ctx context.Context, id string, wait time.Duration) (*hubSession, string) {
 	var expired <-chan time.Time
 	if wait > 0 {

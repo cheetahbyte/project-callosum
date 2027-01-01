@@ -9,8 +9,6 @@ import (
 	"strings"
 )
 
-// ReadHEAD returns the full commit object ID of the checkout containing dir.
-// It resolves only local objects and does not consult ambient Git overrides.
 func ReadHEAD(ctx context.Context, dir string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", "--no-pager", "--no-replace-objects", "rev-parse", "--is-inside-work-tree", "--verify", "HEAD^{commit}")
 	cmd.Dir = dir

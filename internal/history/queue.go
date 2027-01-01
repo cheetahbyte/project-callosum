@@ -34,16 +34,12 @@ var (
 	ErrQueuedMessageDiscarded = errors.New("the queued message was discarded")
 )
 
-// QueuedMessage is one accepted message of a conversation's queue.
 type QueuedMessage struct {
 	ID, ConversationID, RequestID, Content string
 	State, HoldReason, RunID               string
 	CreatedAt, UpdatedAt                   time.Time
 }
 
-// Queue is a conversation's messages in acceptance order. LiveRunID is its
-// live run, if any. Ready is the message that can start now and Releasable
-// the held one that can be released, each as an ID or empty.
 type Queue struct {
 	ConversationID, LiveRunID string
 	Ready, Releasable         string
@@ -51,11 +47,8 @@ type Queue struct {
 	latest                    string
 }
 
-// WaitingConversation is a conversation with unsettled queued messages.
 type WaitingConversation struct{ ID, Workspace string }
 
-// Enqueue accepts message to follow run afterRun of conversation id, which
-// may have ended meanwhile. A resent request reports the original record.
 func (s *Store) Enqueue(ctx context.Context, workspace, id, afterRun, message, requestID string) (QueuedMessage, error) {
 	if requestID == "" || !isLabel(requestID) || message == "" || len(message) > MaxQueuedMessageBytes {
 		return QueuedMessage{}, fmt.Errorf("history: invalid queued message: %w", ErrInvalid)
@@ -118,8 +111,6 @@ func insertQueued(ctx context.Context, q *sqldb.Queries, m sqldb.InsertQueuedMes
 	return err
 }
 
-// lateHold is why the first message of a queue is held although the
-// conversation went on: the run it was written for did not complete.
 func lateHold(ctx context.Context, q *sqldb.Queries, id, afterRun string) (string, error) {
 	next, err := q.NextQueuedMessage(ctx, id)
 	if err != nil || len(next) > 0 {
@@ -157,7 +148,6 @@ func queueable(ctx context.Context, q *sqldb.Queries, id string) error {
 	return nil
 }
 
-// ReadQueue returns the queue of conversation id with derived states.
 func (s *Store) ReadQueue(ctx context.Context, workspace, id string) (Queue, error) {
 	id, err := s.resolve(ctx, workspace, id)
 	if err != nil {
@@ -207,8 +197,6 @@ func (s *Store) readQueueAs(ctx context.Context, id string, owned bool) (Queue, 
 	return out, unfinished, err
 }
 
-// fill derives the states of rows from the outcome of the latest run and
-// from whether a writer owns the conversation.
 func (out *Queue) fill(rows []sqldb.QueuedMessage, outcome string, owned bool) {
 	after := ""
 	switch {
@@ -280,7 +268,7 @@ func latestOutcome(ctx context.Context, q *sqldb.Queries, id string) (run, outco
 func queueOutcome(ctx context.Context, q *sqldb.Queries, run string) (string, error) {
 	r, err := q.SideTarget(ctx, run)
 	if noRows(err) {
-		return "", nil // recorded before work history: nothing can be queued
+		return "", nil
 	}
 	if err != nil {
 		return "", err
@@ -298,7 +286,6 @@ func queueOutcome(ctx context.Context, q *sqldb.Queries, run string) (string, er
 	return OutcomeUnfinished, nil
 }
 
-// EditQueued replaces the text of a message that has not started.
 func (s *Store) EditQueued(ctx context.Context, workspace, conversation, id, message string) (QueuedMessage, error) {
 	if message == "" || len(message) > MaxQueuedMessageBytes {
 		return QueuedMessage{}, fmt.Errorf("history: invalid queued message: %w", ErrInvalid)
@@ -312,8 +299,6 @@ func (s *Store) EditQueued(ctx context.Context, workspace, conversation, id, mes
 	})
 }
 
-// DiscardQueued drops a message that has not started. The others keep their
-// order and stay held if they were.
 func (s *Store) DiscardQueued(ctx context.Context, workspace, conversation, id string) (QueuedMessage, error) {
 	return s.changeQueued(ctx, workspace, conversation, id, func(q *sqldb.Queries, m sqldb.QueuedMessage, now int64) error {
 		if m.State == QueueDiscarded {
@@ -338,8 +323,6 @@ func (s *Store) DiscardQueued(ctx context.Context, workspace, conversation, id s
 	})
 }
 
-// ReleaseQueued lets the first held message start although the run before it
-// did not complete. It holds only for that run.
 func (s *Store) ReleaseQueued(ctx context.Context, workspace, conversation, id string) (QueuedMessage, error) {
 	queue, err := s.ReadQueue(ctx, workspace, conversation)
 	if err != nil {
@@ -361,7 +344,6 @@ func (s *Store) ReleaseQueued(ctx context.Context, workspace, conversation, id s
 	})
 }
 
-// HoldQueued holds a message whose start was refused.
 func (s *Store) HoldQueued(ctx context.Context, id, reason string) error {
 	return s.writeTx(ctx, "hold queued message", func(q *sqldb.Queries, now int64) error {
 		_, err := q.HoldQueuedMessage(ctx, sqldb.HoldQueuedMessageParams{HoldReason: reason, UpdatedAt: now, ID: id})
@@ -369,8 +351,6 @@ func (s *Store) HoldQueued(ctx context.Context, id, reason string) error {
 	})
 }
 
-// changeQueued applies change to a message of conversation. A started one is
-// returned with its run and ErrQueuedMessageStarted.
 func (s *Store) changeQueued(ctx context.Context, workspace, conversation, id string, change func(*sqldb.Queries, sqldb.QueuedMessage, int64) error) (QueuedMessage, error) {
 	conversation, err := s.resolve(ctx, workspace, conversation)
 	if err != nil {
@@ -412,7 +392,6 @@ func (s *Store) queued(ctx context.Context, conversation, id string) (QueuedMess
 	return QueuedMessage{}, fmt.Errorf("history: %w", ErrQueuedMessageNotFound)
 }
 
-// WaitingConversations lists the conversations with unsettled messages.
 func (s *Store) WaitingConversations(ctx context.Context) ([]WaitingConversation, error) {
 	rows, err := s.q.WaitingConversations(ctx)
 	if err != nil {
@@ -425,11 +404,6 @@ func (s *Store) WaitingConversations(ctx context.Context) ([]WaitingConversation
 	return out, nil
 }
 
-// startQueued marks message id started by the turn, in its acceptance
-// transaction, under the conversation lock and after dead runs were
-// recovered. Only the first waiting message can start, and only after a
-// completed run or its release. A blank id changes nothing: the schema
-// refuses that turn while messages wait.
 func (p *Pending) startQueued(ctx context.Context, q *sqldb.Queries, prompt, id string, now int64) error {
 	if id == "" {
 		return nil

@@ -36,15 +36,13 @@ func newInstallation(t *testing.T) *managed.Installation {
 	return in
 }
 
-// machine stands in for the account database and systemd, the two parts of
-// a Linux host a test must not touch.
 type machine struct {
 	accounts map[string]bool
-	services map[string]string // unit name to its `systemctl show` properties
+	services map[string]string
 	invite   func(args []string) ([]byte, error)
-	fail     string               // the command that fails, such as "systemctl enable"
-	started  func(service string) // when set, called as a service starts
-	ran      []string             // commands so far, queries left out
+	fail     string
+	started  func(service string)
+	ran      []string
 }
 
 func (m *machine) lookup(account string) (managed.Account, bool, error) {
@@ -89,7 +87,6 @@ func (m *machine) run(_ context.Context, name string, args ...string) ([]byte, e
 	return nil, nil
 }
 
-// initialized is an installation on loopback with its stand-in machine.
 func initialized(t *testing.T) (*managed.Installation, *machine) {
 	t.Helper()
 	in, m := newInstallation(t), &machine{accounts: map[string]bool{}, services: map[string]string{}}
@@ -109,7 +106,6 @@ func add(t *testing.T, in *managed.Installation, name string) managed.User {
 	return u
 }
 
-// tree maps every path below dirs to its mode and content.
 func tree(t *testing.T, dirs ...string) map[string]string {
 	t.Helper()
 	files := map[string]string{}
@@ -191,7 +187,6 @@ func TestTwoUsersShareNothingPrivate(t *testing.T) {
 				t.Errorf("%s: want mode %#o, got %v, %v", path, want, info, err)
 			}
 		}
-		// Pins and pairings live beside the socket, so it must outlast a reboot.
 		if !strings.HasPrefix(u.Socket, u.Home+"/") {
 			t.Errorf("socket %s is outside %s", u.Socket, u.Home)
 		}
@@ -301,7 +296,6 @@ func TestAddUserRefusesUnsafeAndRepeatedNames(t *testing.T) {
 	}
 }
 
-// listen serves u's endpoint until the test ends.
 func listen(t *testing.T, u managed.User) {
 	t.Helper()
 	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", u.Endpoint)
@@ -430,7 +424,7 @@ func TestCancellationStopsBetweenStepsAndReportsWhatExists(t *testing.T) {
 	in, m := initialized(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	in.Run = func(ctx context.Context, name string, args ...string) ([]byte, error) {
-		defer cancel() // the interrupt arrives during useradd
+		defer cancel()
 		return m.run(ctx, name, args...)
 	}
 	_, created, err := in.AddUser(ctx, "ada")

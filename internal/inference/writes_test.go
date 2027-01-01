@@ -14,7 +14,6 @@ import (
 
 const contentSentinel = "secret-file-content-5be1"
 
-// mutationOK answers write and edit like a workspace handler would.
 func mutationOK(_ context.Context, name string, args json.RawMessage) (string, error) {
 	if name != "write" && name != "edit" {
 		return resultSentinel, nil

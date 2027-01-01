@@ -1,25 +1,3 @@
-// Package codemode evaluates one Starlark script whose only way to reach
-// anything outside itself is a fixed set of host tools:
-//
-//	res, err := codemode.Run(ctx, script, tools, call, limits)
-//
-// The script sees Starlark's own built-ins, json, print and a tools module
-// with one function per offered Tool. It has no load, filesystem, network,
-// environment, clock or process access: every such effect is a tools call,
-// which the host performs and accounts for. Direct calls run one at a time;
-// parallel hands a batch to the host and preserves the order of its outcomes.
-//
-// The interpreter runs in a worker process of its own, never in the
-// caller's: a copy of the running executable, started without inheriting
-// the caller’s environment and talking only over its standard input and output. The
-// worker ends itself when its memory or computing time passes Limits, and
-// the host kills it when ctx ends, so a script cannot exhaust or stall the
-// process that owns the run, even inside a single built-in operation. Any
-// executable that links this package serves as that worker: its init takes
-// over the process when the worker variable is set, before main runs.
-//
-// The worker is a resource boundary, not an OS sandbox: it holds no
-// capability to drop, because the interpreter gives a script none.
 package codemode
 
 import (
@@ -52,32 +30,22 @@ type Tool struct {
 	Params      []string        `json:"params"`
 }
 
-// Call performs one nested tool call with args, a JSON object of the
-// arguments the script passed: strings, integers and booleans, in Params
-// order then keyword order, omitting None. It returns the tool's result,
-// which the script receives decoded when it is JSON and as a string
-// otherwise. failed reports a call that did not succeed: the script then
-// receives {"error": result} and continues. A non-nil error ends the script
-// with that error.
 type Call func(ctx context.Context, name string, args json.RawMessage) (result string, failed bool, err error)
 
 // Limits bounds one script. Every field must be positive.
 type Limits struct {
-	Steps       uint64 // Starlark computation steps
-	OutputBytes int    // bytes of printed output kept
+	Steps       uint64
+	OutputBytes int
 	// MemoryBytes bounds the memory of the interpreter process, its own
 	// baseline of a few megabytes included.
 	MemoryBytes int64
-	// Compute bounds the time the script spends computing; time spent
-	// waiting for a Call is not counted, and is bounded by ctx.
-	Compute time.Duration
+	Compute     time.Duration
 }
 
 type Result struct {
 	// Output is the printed text, one line per print, cut at
 	// Limits.OutputBytes on a rune boundary.
-	Output string
-	// Truncated reports that the script printed more than Output holds.
+	Output    string
 	Truncated bool
 }
 
@@ -93,7 +61,6 @@ func Run(ctx context.Context, script string, tools []Tool, call Call, limits Lim
 	return RunWithBatch(ctx, script, tools, call, nil, limits)
 }
 
-// RunWithBatch delegates parallel calls to batch, or invokes call serially if batch is nil.
 func RunWithBatch(ctx context.Context, script string, tools []Tool, call Call, batch Batch, limits Limits) (Result, error) {
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
@@ -162,11 +129,10 @@ func (w *worker) replyCall(ctx context.Context, req frame, call Call) error {
 type worker struct {
 	stderr fatalPrefix
 	cmd    *exec.Cmd
-	in     *os.File // the worker's standard input
-	out    *os.File // the worker's standard output
+	in     *os.File
+	out    *os.File
 }
 
-// startWorker starts this executable as an interpreter that ctx kills.
 func startWorker(ctx context.Context) (*worker, error) {
 	exe, err := os.Executable()
 	if err != nil {
@@ -192,7 +158,7 @@ func startWorker(ctx context.Context) (*worker, error) {
 	w := &worker{cmd: cmd, in: inW, out: outR}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = inR, outW, &w.stderr
 	err = cmd.Start()
-	_, _ = inR.Close(), outW.Close() // the worker holds its own copies
+	_, _ = inR.Close(), outW.Close()
 	if err != nil {
 		_, _ = inW.Close(), outR.Close()
 		return nil, err
@@ -200,10 +166,8 @@ func startWorker(ctx context.Context) (*worker, error) {
 	return w, nil
 }
 
-// reaped, when set by a test, sees every worker after it ended.
 var reaped func(*os.ProcessState)
 
-// stop kills the worker, if it still runs, and reaps it.
 func (w *worker) stop() {
 	_ = w.cmd.Process.Kill()
 	_ = w.cmd.Wait()
@@ -213,8 +177,6 @@ func (w *worker) stop() {
 	_, _ = w.in.Close(), w.out.Close()
 }
 
-// ended explains why the worker went away without a result: ctx ended, it
-// stopped itself at a limit, or it broke.
 func (w *worker) ended(ctx context.Context) error {
 	err := w.cmd.Wait()
 	if ctx.Err() != nil {
